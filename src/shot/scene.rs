@@ -18,6 +18,7 @@ pub struct Scene {
     pub config: Values,
     pub open: bool,
     pub at: f64,
+    pub item: usize,
     pub zoom: f32,
 }
 
@@ -41,6 +42,7 @@ pub struct State {
     pub inputs: IndexMap<String, Source>,
     pub open: bool,
     pub at: Option<f64>,
+    pub item: usize,
     #[serde(skip)]
     card: Option<&'static str>,
 }
@@ -245,6 +247,7 @@ impl Gallery {
                     config: state.config.clone(),
                     open: state.open,
                     at,
+                    item: state.item,
                     zoom: options.zoom.unwrap_or(2.),
                     name,
                 });

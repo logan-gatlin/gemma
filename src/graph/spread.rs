@@ -69,6 +69,13 @@ impl Shape {
         self.accepts(output) || output.items().is_some_and(|(_, item)| self.takes(&item))
     }
 
+    pub fn count(&self) -> Option<usize> {
+        match self.items().filter(|_| self.is_list())?.0 {
+            ArrayLength::Fixed(length) => Some(length as usize),
+            _ => None,
+        }
+    }
+
     pub fn is_list(&self) -> bool {
         match self {
             Self::Array { length, items } => {

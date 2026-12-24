@@ -1523,11 +1523,7 @@ impl Editor {
             }) => {
                 let steps = f32::from(self.pointer.x - press) * (count as f32 / 300.).max(0.125);
                 let item = (first as f32 + steps).clamp(0., count as f32 - 1.) as usize;
-                let picks = &mut self.worker.picks;
-                if picks.len() <= level {
-                    picks.resize(level + 1, 0);
-                }
-                picks[level] = item;
+                self.pick(level, item);
                 self.ask(window, cx);
                 return;
             }

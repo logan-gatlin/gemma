@@ -28,6 +28,25 @@ function weightAt({ center, reach, soft, normal, edge, smooth }, at) {
   return smooth ? near * near * (3 - 2 * near) : near;
 }
 
+const signs = {
+  reach({ draw, line }, color) {
+    draw.rect(9, 11, 15, 14, { fill: color + "80" });
+    line(24.5, 9, 24.5, 27, color, 1.8);
+  },
+  soft({ draw, line }, color) {
+    line(9.5, 9, 9.5, 27, color, 1.8);
+    for (let i = 0; i < 8; i++) draw.rect(11 + 2 * i, 11, 2, 14, { fill: color + Math.round(150 * (1 - i / 7)).toString(16).padStart(2, "0") });
+  },
+  angle({ path }, color) {
+    path("M9 25H26M9 25L22 11", color, 1.6);
+    path("M19 25A10 10 0 0 0 15.8 17.7", color, 1.2);
+  },
+  tilt({ path }, color) {
+    path("M8 23L20 26L27 20L15 17Z", color + "90", 1.2);
+    path("M17.5 21.5V9M14.5 12L17.5 9L20.5 12", color, 1.6);
+  },
+};
+
 export default {
   name: "Falloff", accent: "#ffb45c", housing: "meter",
   description: "Weigh a place from 0 to 1 by its distance from a line, plane, circle or sphere",
@@ -76,7 +95,8 @@ export default {
       }, (p, r) => {
         const color = unit && !line ? instruments.low : r.color;
         p.well(0, 0, rail, h);
-        p.number(r.value, { x: 9, y: 18, width: rail - 18, size: 14, slots: 1, compact: true, color, unit, entry: r.entry });
+        if (!r.entry) signs[key](p, color);
+        p.number(r.value, { x: r.entry ? 9 : 30, y: 18, width: rail - (r.entry ? 18 : 39), size: 14, slots: 1, compact: true, color, unit, entry: r.entry });
       });
       return ui.ports(control, { input: key });
     };

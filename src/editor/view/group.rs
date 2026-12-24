@@ -141,6 +141,35 @@ impl Editor {
         source.is_some_and(|source| self.worker.previews.flowing.contains(source))
     }
 
+    pub(super) fn counts(&self, data: CardData<'_>) -> HashMap<(bool, String), usize> {
+        let snapshot = &self.worker.snapshot;
+        let shown = data.display.map_or(&[][..], |display| &display.item);
+        let known = |wire: &Connection| {
+            let source = snapshot.routes.source(&wire.from)?;
+            let spec = snapshot.interfaces.get(&source.node)?;
+            spec.outputs.get(&source.port)?.count()
+        };
+        let wires = snapshot.graph.connections.iter();
+        let inputs = wires.filter(|wire| wire.to.node == data.id).map(|wire| {
+            let port = &wire.to.port;
+            let level = data
+                .spec
+                .spread
+                .iter()
+                .position(|ports| ports.contains(port));
+            let count = level.and_then(|level| Some(shown.get(level)?.1));
+            ((true, port.clone()), count.or_else(|| known(wire)))
+        });
+        let outputs = data.spec.outputs.iter().map(|(port, shape)| {
+            let count = shape.count().or_else(|| Some(shown.first()?.1));
+            ((false, port.clone()), count)
+        });
+        let counts = inputs.chain(outputs);
+        counts
+            .filter_map(|(port, count)| Some((port, count?)))
+            .collect()
+    }
+
     pub(super) fn stranded(&self, wire: &Connection) -> bool {
         let snapshot = &self.worker.snapshot;
         let spreads = snapshot.interfaces.get(&wire.to.node).is_some_and(|spec| {

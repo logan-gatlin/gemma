@@ -207,8 +207,11 @@ impl Editor {
             )
         });
         let housing = definition.metadata.housing;
+        let mut items = data.display.iter().flat_map(|display| &display.item);
+        let piled = items.any(|(_, count)| *count > 1);
         let mut card = self
             .shell(housing, data.layout, cx)
+            .when(piled, |s| instruments::pile(s, scale))
             .child(header)
             .child(
                 self.body(data, definition, cx)
@@ -259,7 +262,24 @@ impl Editor {
             if still || count < 2 {
                 return counter;
             }
-            counter.cursor(CursorStyle::ResizeLeftRight).on_mouse_down(
+            let key = |forward: bool| {
+                let next = first.checked_add_signed(if forward { 1 } else { -1 });
+                let next = next.filter(|next| *next < count);
+                instruments::pager(forward, next.is_some(), scale).on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |this, _, window, cx| {
+                        if this.drag.is_none() && this.wire_source.is_none() {
+                            if let Some(next) = next {
+                                this.pick(level, next);
+                                this.ask(window, cx);
+                            }
+                            cx.stop_propagation();
+                        }
+                    }),
+                )
+            };
+            let (back, forth) = (key(false), key(true));
+            let counter = counter.cursor(CursorStyle::ResizeLeftRight).on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |this, e: &MouseDownEvent, _, cx| {
                     if this.drag.is_none() && this.wire_source.is_none() {
@@ -272,9 +292,21 @@ impl Editor {
                         cx.stop_propagation();
                     }
                 }),
-            )
+            );
+            row()
+                .flex_none()
+                .gap(px(2. * scale))
+                .children([back, counter, forth])
         });
         counters.collect()
+    }
+
+    pub(super) fn pick(&mut self, level: usize, item: usize) {
+        let picks = &mut self.worker.picks;
+        if picks.len() <= level {
+            picks.resize(level + 1, 0);
+        }
+        picks[level] = item;
     }
 
     fn shell(&self, housing: gemma::Housing, layout: &CardLayout, cx: &mut Context<Self>) -> Div {
@@ -383,6 +415,11 @@ impl Editor {
             return vec![];
         }
         let quiet = self.drag.is_none() && self.wire_source.is_none();
+        let counts = if live {
+            self.counts(data)
+        } else {
+            HashMap::new()
+        };
         let aimed = |input| {
             let wire = self.wire_source.as_ref();
             live && wire.is_some_and(|wire| wire.from_input() != input)
@@ -411,19 +448,36 @@ impl Editor {
             }
             let lit = live && self.hovers(data.id, port, legend.input)
                 || name.is_none() && aimed(legend.input);
-            cards::place(column(), scaled(bounds, scale))
+            let count = counts.get(&(legend.input, port.to_owned()));
+            let ink = if lit { print.lit } else { print.ink };
+            let (last, first) = legend.lines.split_last().expect("a line of text");
+            let line = |text: String| div().whitespace_nowrap().child(text);
+            let end = row()
+                .w_full()
+                .flex_wrap()
+                .gap_x(px(3. * scale))
+                .when(!legend.input, |s| s.justify_end())
+                .child(line(last.clone()))
+                .children(count.map(|count| {
+                    let list = symbol("list.svg", px(0.72 * print.size * scale), ink);
+                    let number = line(count.to_string());
+                    row().gap_x(px(2.5 * scale)).child(list).child(number)
+                }));
+            let bounds = Bounds::new(
+                bounds.origin - pos(0., print.line),
+                bounds.size + size(px(0.), px(2. * print.line)),
+            );
+            let label = column()
+                .relative()
+                .w_full()
                 .when(!legend.input, |s| s.items_end())
                 .opacity(opacity)
                 .text_size(px(print.size * scale))
                 .line_height(px(print.line * scale))
                 .font_weight(FontWeight(print.weight))
-                .text_color(rgb(if lit { print.lit } else { print.ink }))
-                .children(
-                    legend
-                        .lines
-                        .iter()
-                        .map(|line| div().whitespace_nowrap().child(line.clone())),
-                )
+                .text_color(rgb(ink))
+                .children(first.iter().cloned().map(line))
+                .child(end)
                 .when(legend.clipped && live && quiet, |s| {
                     let area = div().absolute().inset_0();
                     let id = format!("legend:{}:{}:{port}", self.spot(data.id), legend.input);
@@ -445,7 +499,10 @@ impl Editor {
                                 cx.notify();
                             }),
                         )
-                })
+                });
+            cards::place(column(), scaled(bounds, scale))
+                .justify_center()
+                .child(label)
         };
         data.layout.shown().map(label).collect()
     }

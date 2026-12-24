@@ -106,7 +106,7 @@
     "start": {"config": {"at": 0}, "inputs": {"path": {"node": "path", "port": "path"}}},
     "corner": {"config": {"at": 0.25}, "inputs": {"path": {"node": "shape", "port": "path", "config": {"shape": "polygon", "width": 520, "height": 520, "sides": 4}}}},
     "wired": {"inputs": {"path": {"node": "path", "port": "path"}, "at": 0.85}},
-    "list": {"inputs": {"path": {"node": "path", "port": "path"}, "at": {"node": "vector", "inputs": {"in0": 0, "in1": 0.25, "in2": 0.5, "in3": 0.75, "in4": 1}}}},
+    "list": {"item": 15, "inputs": {"path": {"node": "path", "port": "path"}, "at": {"node": "distribute", "port": "index", "config": {"layout": "Line", "count": 35}}}},
     "silent": {"inputs": {"path": {"node": "path", "port": "path"}, "at": {"node": "math"}}},
     "long": {"config": {"at": 0.0001234, "square": 5000}, "inputs": {"path": {"node": "path", "port": "path", "config": {"points": [[-12345.6789, 9876.54321], [120, 80], [0.0001234, -1e9]]}}}}
   },

@@ -23,7 +23,8 @@ function arrow({ draw, line }, [x, y], [ux, uy], length, color) {
 
 function crowd(p, transforms, to) {
   const spots = transforms.map(({ origin, x: [x, y] }) => ({ at: to.at(origin), way: [x, -y] })).filter(({ at }) => inside(at, sheet));
-  const few = spots.length <= 40, r = few ? 3.6 : 2.4;
+  const apart = spots.slice(1).map(({ at: [x, y] }, i) => Math.hypot(x - spots[i].at[0], y - spots[i].at[1])).sort((a, b) => a - b);
+  const few = !(apart[floor(apart.length / 2)] < 20), r = few ? 3.6 : 2;
   if (few) for (const { at, way: [ux, uy] } of spots) {
     arrow(p, at, [uy, -ux], 17, axisInk[1]);
     arrow(p, at, [ux, uy], 17, axisInk[0]);

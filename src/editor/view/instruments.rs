@@ -78,6 +78,25 @@ fn cast(scale: f32) -> Vec<BoxShadow> {
     ]
 }
 
+pub(super) fn pile(card: Div, scale: f32) -> Div {
+    let sheet = |depth: f32, grow: f32, blur: f32, color: u32| BoxShadow {
+        color: rgba(color).into(),
+        offset: pos(4.5 * depth * scale, 5. * depth * scale),
+        blur_radius: px(blur * scale),
+        spread_radius: px(grow * scale),
+        inset: false,
+    };
+    shape(card, 0., scale).shadow(vec![
+        sheet(2.8, 0., 14., 0x00000080),
+        sheet(2., 0., 0.5, 0x171b1eff),
+        sheet(2., -1., 0.5, 0x929a9cff),
+        sheet(1., 1.5, 4., 0x00000070),
+        sheet(1., 0., 0.5, 0x171b1eff),
+        sheet(1., -1., 0.5, 0xaeb5b6ff),
+        sheet(0.2, 1., 3., 0x00000090),
+    ])
+}
+
 pub(super) fn chassis(housing: Housing, scale: f32) -> Div {
     shape(column(), 0., scale)
         .bg(rgb(CASE))
@@ -401,6 +420,19 @@ pub(super) fn counter(item: usize, count: usize, scale: f32) -> Div {
         .font_family("monospace")
         .text_size(u(11.))
         .child(format!("{item:digits$}/{count}"))
+}
+
+pub(super) fn pager(forward: bool, able: bool, scale: f32) -> Div {
+    let u = |n| px(n * scale);
+    key(scale, ButtonStyle::SECONDARY)
+        .size(u(17.))
+        .flex_none()
+        .pb(u(2.))
+        .text_size(u(15.))
+        .font_weight(FontWeight::BOLD)
+        .text_color(rgba(if able { 0x20282cff } else { 0x20282c50 }))
+        .cursor(CursorStyle::PointingHand)
+        .child(if forward { "›" } else { "‹" })
 }
 
 pub(super) fn key(scale: f32, style: ButtonStyle) -> Div {

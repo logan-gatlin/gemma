@@ -32,11 +32,11 @@
   "apply-transform": {
     "point": {"config": {"point": [2, 1, 0]}, "inputs": {
       "transform": {"node": "transform", "port": "transform", "config": {"position": [1, 0.5], "rotation": 30}}}},
-    "list": {"inputs": {
+    "list": {"item": 15, "inputs": {
       "transform": {"node": "transform", "port": "transform", "config": {"position": [-1, 0], "rotation": 30, "scale": [2, 1]}},
-      "point": {"node": "list", "inputs": {
-        "in0": {"node": "list", "inputs": {"in0": 1, "in1": 1}}, "in1": {"node": "list", "inputs": {"in0": -1, "in1": 1}},
-        "in2": {"node": "list", "inputs": {"in0": -1, "in1": -1}}, "in3": {"node": "list", "inputs": {"in0": 1, "in1": -1}}}}}},
+      "point": {"node": "sample-path", "port": "position", "inputs": {
+        "path": {"node": "shape", "port": "path", "config": {"shape": "ellipse", "width": 3, "height": 3}},
+        "at": {"node": "distribute", "port": "index", "config": {"layout": "Line", "count": 35}}}}}},
     "direction": {"config": {"kind": "Direction", "point": [1, 0, 0]}, "inputs": {
       "transform": {"node": "transform", "port": "transform", "config": {"rotation": 65, "scale": [1.5, 1]}}}},
     "normals": {"config": {"kind": "Normal", "point": [1, 1, 0]}, "inputs": {
@@ -652,20 +652,10 @@
    }
   },
   "places": {
+   "item": 15,
    "inputs": {
-    "camera": {
-     "node": "camera",
-     "port": "camera"
-    },
-    "point": {
-     "node": "distribute",
-     "port": "elements",
-     "config": {
-      "layout": "Ring",
-      "count": 9,
-      "radius": 1.5
-     }
-    }
+    "camera": {"node": "camera", "port": "camera"},
+    "point": {"node": "distribute", "port": "elements", "config": {"count": 7, "rows": 5, "spacing": [1, 1], "plane": "Floor"}}
    }
   },
   "no-points": {

@@ -48,7 +48,12 @@ pub(in crate::editor) struct Spare<'a> {
     pub caption: &'a str,
 }
 
+const SHORT: Pixels = px(40.);
+
 fn halves(text: &str, width: impl Fn(&str) -> Pixels) -> Option<([&str; 2], Pixels)> {
+    if width(text) <= SHORT {
+        return None;
+    }
     let cuts = text.match_indices(char::is_whitespace);
     let halves = cuts.map(|(i, _)| [text[..i].trim(), text[i..].trim()]);
     halves

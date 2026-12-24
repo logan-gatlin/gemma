@@ -109,7 +109,7 @@ export function runSheet({ delays, factors, length, total, fault, elapsed, progr
     }
     if (bars.length) p.path(`M${edge - 2} ${bars[0].y - bar / 2}h5V${bars.at(-1).y + bar / 2}h-5M${edge + 3} ${middle}H${gauge - 3}`, low, 1.4);
     else p.text(gauge / 2, middle + 4, "—", dim, 13);
-    const { text: sum, unit } = total == null ? { text: "—", unit: "" } : formatNumber("duration", total);
+    const { text: sum, unit } = total == null ? { text: "—", unit: "" } : formatNumber("duration", total, { digits: 4 });
     p.text(gauge - 8, split + 18.5, (sum + " " + unit).trim(), total == null ? dim : mint, 13, "end", gauge - 14);
   });
   return ui.row([ui.fixed(width, height, root),

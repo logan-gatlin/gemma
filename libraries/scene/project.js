@@ -128,7 +128,7 @@ export default {
   },
   outputs: { position: vector(2), depth: number(), visible: boolean() },
   all: ["point"],
-  labels: { inputs: { point: "Place", depthMap: "Depth map" }, outputs: { position: "Screen XY" } },
+  labels: { inputs: { point: "Place", depthMap: "Depth map" }, outputs: { position: "Screen" } },
   execute({ inputs, connected }) {
     const { camera } = inputs, point = positionOf(inputs.point), mapped = connected.includes("depthMap");
     if (camera === null || point === null) return null;
