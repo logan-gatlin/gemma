@@ -1,6 +1,6 @@
 import { pass } from "./pass.js";
 
-export const kernels = `fn cubic(at: f32) -> f32 {
+const kernels = `fn cubic(at: f32) -> f32 {
   let x = abs(at);
   return select(select(0.0, ((2.5 - 0.5 * x) * x - 4.0) * x + 2.0, x < 2.0), (1.5 * x - 2.5) * x * x + 1.0, x < 1.0);
 }
@@ -38,3 +38,43 @@ export function resample(image, [width, height], { start = [0, 0], length = [wid
   const wide = pass({ width, height: image.texture.height, images: [image], code: shader, settings: { way: [1, 0], start: start[0], length: length[0] } });
   return pass({ width, height, images: [wide], code: shader, settings: { way: [0, 1], start: start[1], length: length[1] } });
 }
+
+const held = "return clamp(i, vec2i(0), size - 1);";
+const folds = {
+  clear: held, held,
+  repeated: "return (i % size + size) % size;",
+  mirrored: "let k = (i % (2 * size) + 2 * size) % (2 * size); return min(k, 2 * size - 1 - k);",
+};
+export const outsides = Object.keys(folds);
+export const taps = outside => `${kernels}fn fold(i: vec2i, size: vec2i) -> vec2i { ${folds[outside]} }
+fn weigh(away: f32, reach: f32) -> f32 { return mix(cubic(away), 0.5 * tent(0.5 * away), reach - 1.0); }
+fn taps(place: vec2f, reach: vec2f) -> vec4f {
+  let size = vec2i(textureDimensions(image0));
+  let first = floor(place - 0.5);
+  let part = place - 0.5 - first;
+  var sum = vec4f(0);
+  var total = 0.0;
+  var least = vec4f(1e9);
+  var most = vec4f(0);
+  var spots: array<vec2i, 4>;
+  var weights: array<vec2f, 4>;
+  for (var i = 0; i < 4; i++) {
+    let away = part - f32(i - 1);
+    spots[i] = fold(vec2i(first) + i - 1, size);
+    weights[i] = vec2f(weigh(away.x, reach.x), weigh(away.y, reach.y));
+  }
+  for (var y = 0; y < 4; y++) {
+    for (var x = 0; x < 4; x++) {
+      let c = textureLoad(image0, vec2i(spots[x].x, spots[y].y), 0);
+      let weight = weights[x].x * weights[y].y;
+      sum += weight * c;
+      total += weight;
+      if (x % 3 != 0 && y % 3 != 0) {
+        least = min(least, c);
+        most = max(most, c);
+      }
+    }
+  }
+  return clamp(sum / total, least, most);
+}
+`;

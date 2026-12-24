@@ -1,7 +1,7 @@
 use super::*;
 use crate::editor::{
     files::Operation,
-    projects,
+    projects::{self, home},
     view::{menu::Whose, stash::Thing},
 };
 
@@ -41,15 +41,17 @@ impl Editor {
                 self.gallery
                     .update(cx, |gallery, cx| gallery.begin(current, window, cx));
             }
+            FileEvent::Choose(errand) => {
+                self.picker = None;
+                self.begin_errand(*errand, window, cx);
+            }
             FileEvent::Moved => {
                 let bar = bar.read(cx);
                 if bar.calls() && !self.authoring.editing() {
                     self.picker = None;
                     self.popup = None;
                 }
-                if !bar.has_input() {
-                    self.authoring.refocus();
-                }
+                self.authoring.refocus();
             }
             FileEvent::Exit(exit) => {
                 if self.may_close(exit.clone(), window, cx) {
@@ -166,6 +168,123 @@ impl Editor {
         gallery
     }
 
+    pub(in crate::editor) fn new_browser(
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Entity<Browser> {
+        let browser = cx.new(|cx| Browser::new(window, cx));
+        cx.observe(&browser, |this, _, cx| this.redraw(cx)).detach();
+        cx.subscribe_in(&browser, window, |this, _, event, window, cx| {
+            let bar = this.file_bar.clone();
+            match event {
+                BrowserEvent::Pick(path) if bar.read(cx).flow.errand() == Some(Errand::File) => {
+                    this.set_file(path.clone(), cx);
+                    bar.update(cx, |bar, cx| bar.cancel(window, cx));
+                }
+                BrowserEvent::Pick(path) => {
+                    bar.update(cx, |bar, cx| bar.pick(path.clone(), window, cx));
+                }
+                BrowserEvent::NewFolder(folder, at) => {
+                    this.name_folder(folder.clone(), *at, window, cx);
+                }
+            }
+        })
+        .detach();
+        browser
+    }
+
+    fn begin_errand(&mut self, errand: Errand, window: &mut Window, cx: &mut Context<Self>) {
+        let present = self.file().map(Path::to_owned).unwrap_or_default();
+        let kind = "Projects".to_owned();
+        let wish = Wish {
+            errand,
+            endings: vec![],
+            kind: kind.clone(),
+        };
+        match errand {
+            Errand::Open => {
+                let start = move || (projects::elsewhere(&present, &kind), String::new());
+                self.browse_files(wish, start, window, cx);
+            }
+            Errand::Save => {
+                let start = move || {
+                    let path = home::suggest(&present).unwrap_or(present);
+                    let folder = path.parent().unwrap_or(&path);
+                    (folder.to_owned(), names::name(&path))
+                };
+                self.browse_files(wish, start, window, cx);
+            }
+            Errand::File => {}
+        }
+    }
+
+    pub(super) fn browse_files(
+        &mut self,
+        wish: Wish,
+        start: impl FnOnce() -> (PathBuf, String) + Send + 'static,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.browser
+            .update(cx, |browser, cx| browser.begin(wish, start, window, cx));
+    }
+
+    pub(in crate::editor::view) fn browser_layer(
+        &mut self,
+        view: gpui::Size<Pixels>,
+        now: Instant,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<Div> {
+        let bar = self.file_bar.read(cx);
+        let stage = Stage {
+            view,
+            now,
+            live: bar.filing(),
+            browsing: bar.choosing(),
+            current: PathBuf::new(),
+            opening: bar.flow.opened().map(Path::to_owned),
+            faces: self.faces.clone(),
+        };
+        if !stage.live && self.browser.read(cx).travel(now) <= 0. {
+            return None;
+        }
+        let (state, alarm) = self.file_bar.update(cx, |bar, cx| {
+            let state = bar.flow.busy().then(|| bar.state(cx)).flatten();
+            (state, bar.raised_alarm(cx))
+        });
+        let pixels = window.scale_factor();
+        let browser = self.browser.clone();
+        let (layer, moving) = browser.update(cx, |browser, cx| {
+            let moving = browser.advance(&stage);
+            let width = |text: &str| self.line_width(text, 13., FontWeight::NORMAL);
+            (browser.layer(&stage, state, pixels, &width, cx), moving)
+        });
+        if moving || !stage.live {
+            cx.on_next_frame(window, |this, _, cx| this.redraw(cx));
+        }
+        layer.map(|layer| layer.children(alarm))
+    }
+
+    pub(in crate::editor::view) fn browser_key(
+        &mut self,
+        stroke: &gpui::Keystroke,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let held = self.held_key.repeats;
+        let browser = self.browser.clone();
+        if !self.file_bar.read(cx).choosing() {
+            return true;
+        }
+        let taken = browser.update(cx, |browser, cx| browser.key(stroke, held, window, cx));
+        if !taken && stroke.key == "escape" {
+            self.file_bar.update(cx, |bar, cx| bar.cancel(window, cx));
+            return true;
+        }
+        taken
+    }
+
     pub(in crate::editor::view) fn gallery_layer(
         &mut self,
         view: gpui::Size<Pixels>,
@@ -187,7 +306,10 @@ impl Editor {
             return None;
         }
         let aside = self.file_bar.update(cx, |bar, cx| bar.aside(cx));
-        let alarm = self.file_bar.update(cx, |bar, cx| bar.gallery_alarm(cx));
+        let alarm = self.file_bar.update(cx, |bar, cx| match bar.filing() {
+            true => None,
+            false => bar.raised_alarm(cx),
+        });
         let pixels = window.scale_factor();
         let (layer, moving) = self.gallery.update(cx, |gallery, cx| {
             let moving = gallery.advance(&stage);
@@ -206,9 +328,6 @@ impl Editor {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        if self.file_bar.read(cx).has_input() {
-            return false;
-        }
         if !self.file_bar.read(cx).browsing() {
             return true;
         }
@@ -398,7 +517,7 @@ mod tests {
             if command == Command::New {
                 bar.flow.made(Ok("other.json".into()));
             } else if command != Command::Save {
-                bar.flow.picked(command, "other.json".into(), true);
+                bar.flow.picked("other.json".into());
             }
             let error = Failure::Other("Read-only".into());
             let rescue = Some(Command::SaveAs);
@@ -539,8 +658,8 @@ mod tests {
 
         fn save_as(&mut self, path: &Path) {
             let next = self.bar.flow.decide(Way::Keep(Command::SaveAs));
-            assert_eq!(next, Next::Choose(Command::SaveAs));
-            let next = self.bar.flow.picked(Command::SaveAs, path.into(), true);
+            assert_eq!(next, Next::Choose(Errand::Save));
+            let next = self.bar.flow.picked(path.into());
             self.follow(next);
         }
 
@@ -638,10 +757,10 @@ mod tests {
         for command in [Command::Save, Command::SaveAs] {
             let mut next = desk.bar.flow.begin(command);
             if command == Command::SaveAs {
-                next = desk.bar.flow.picked(command, desk.file.clone(), true);
+                next = desk.bar.flow.picked(desk.file.clone());
             }
             desk.follow(next);
-            desk.until(|desk| desk.bar.resting()).await;
+            desk.until(|desk| !desk.bar.busy()).await;
             assert_eq!(desk.shown(), REFUSED);
         }
         let text = std::fs::read_to_string(&desk.file).unwrap();

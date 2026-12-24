@@ -284,7 +284,7 @@ fn a_volume_that_ticks_turn_makes_no_steps() {
         };
         rig.beat(beat, late(tick));
     }
-    let steady = (TAU * 440. / f64::from(RATE)).powi(2) as f32;
+    let steady = 0.25 * (TAU * 440. / f64::from(RATE)).powi(2) as f32;
     let worst = bend(&rig.out[2_000..200_000]);
     assert!(worst < steady * 1.1, "{worst} against {steady}");
 }
@@ -349,8 +349,49 @@ fn an_edit_fades_in_and_out() {
         rig.beat(beat, late(tick));
     }
     let worst = bend(&rig.out);
-    assert!(worst < 0.005, "{worst}");
+    assert!(worst < 0.00125, "{worst}");
     assert!(rig.out[182 * 400 + 1400..].iter().all(|s| s[0] == 0.));
+}
+
+#[test]
+fn a_filter_lets_through_what_its_curve_says() {
+    let (middle, ring) = (1000., 4.);
+    for (pass, hz) in [Pass::Low, Pass::High, Pass::Band, Pass::Notch]
+        .into_iter()
+        .flat_map(|pass| [250., 900., 1000., 5000., 15_000.].map(|hz| (pass, hz)))
+    {
+        let mut rig = Rig::new();
+        for tick in 0..120 {
+            let beat = match tick {
+                0 => {
+                    let tone = Voice::Tone { tone: Tone::Sine };
+                    let filter = Voice::Filter { pass, from: [1] };
+                    let voices = vec![(1, tone, vec![hz]), (2, filter, vec![middle, ring])];
+                    start(0, voices, 2)
+                }
+                _ => turn(tick, &[]),
+            };
+            rig.beat(beat, late(tick));
+        }
+        let warp = |hz: f64| (TAU / 2. * hz / f64::from(RATE)).tan();
+        let w = warp(hz) / warp(middle);
+        let over = match pass {
+            Pass::Low => 1.,
+            Pass::High => w * w,
+            Pass::Band => w / ring,
+            Pass::Notch => (1. - w * w).abs(),
+        };
+        let expected = 0.25 * over / (1. - w * w).hypot(w / ring);
+        let power: f64 = rig.out[20_000..44_000]
+            .iter()
+            .map(|s| f64::from(s[0]).powi(2))
+            .sum();
+        let level = (power / 12_000.).sqrt();
+        assert!(
+            (level - expected).abs() < 0.002,
+            "{pass:?} {hz}: {level} against {expected}"
+        );
+    }
 }
 
 #[test]
@@ -526,7 +567,7 @@ fn a_volume_beyond_all_numbers_is_gone_once_it_is_turned_down() {
     let peak = rig.out[60_000..]
         .iter()
         .fold(0_f32, |p, s| p.max(s[0].abs()));
-    assert!((0.9..1.1).contains(&peak), "{peak}");
+    assert!((0.24..0.26).contains(&peak), "{peak}");
 }
 
 fn overhear(rate: u32, true_rate: f64, seconds: f64, gone: std::ops::Range<f64>) -> Vec<Sample> {

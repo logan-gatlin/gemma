@@ -1,8 +1,8 @@
 use super::{
     Editor,
     controls::Entry,
-    playback, trace,
-    worker::{Arrival, Edit, Edited, Fate, Reply, Worker, close},
+    trace,
+    worker::{Arrival, Edited, Fate, Reply, Worker, close},
     workspace::Layout,
 };
 use futures::channel::mpsc::UnboundedReceiver;
@@ -54,9 +54,6 @@ pub(super) struct Hands<'a> {
 }
 
 const UNOPENED: &str = "The project is saved. Open it to go on with its own nodes.";
-
-const MOVED: &str = "The project has its new name. Open it again to go on.";
-const DRAFT: &str = "The code editor has changes that are not applied yet.";
 
 const LOOK: Duration = Duration::from_millis(100);
 
@@ -170,7 +167,6 @@ impl Files {
             Err(error) => {
                 let error = match self.running {
                     Some(Operation::SaveAs(_)) => format!("{UNOPENED} {error}"),
-                    Some(Operation::Rename) => format!("{MOVED} {error}"),
                     _ => error,
                 };
                 self.finish(Err(Failure::Other(error)));
@@ -253,8 +249,6 @@ impl Files {
                 } else if !worker.ready() || unloaded.is_some() {
                     let failure = unloaded.map_or_else(empty, Failure::Other);
                     self.finish(Err(failure));
-                } else if draft {
-                    self.finish(Err(Failure::Other(DRAFT.into())));
                 } else if worker.behind() {
                     self.step = Step::Rename(name, Some(worker.write(layout())));
                 } else {
@@ -375,7 +369,7 @@ fn lost(worker: &Worker, fate: Option<&Fate>, draft: bool) -> Option<String> {
         reasons.push(error);
     }
     if draft {
-        reasons.push(DRAFT);
+        reasons.push("The code editor has changes that are not applied yet.");
     }
     (!reasons.is_empty()).then(|| reasons.join("\n"))
 }
@@ -403,6 +397,9 @@ impl Editor {
     }
 
     pub(super) fn save_file_as(&mut self, path: PathBuf, replace: bool, cx: &mut Context<Self>) {
+        if !replace && self.file() == Some(&*path) {
+            return self.save_file(cx);
+        }
         if self.files.save_as(&self.worker, path, replace) {
             self.advance_files(cx);
         }
@@ -470,31 +467,18 @@ impl Editor {
     ) -> UnboundedReceiver<Reply> {
         self.part_with_picture(cx);
         self.library_layouts.clear();
-        let outcome = self.files.outcome.as_ref();
-        let renamed = outcome.is_some_and(|outcome| outcome.operation == Operation::Rename);
-        let runs = self.worker.status.running;
         let (events, ready) = arrival.relieve(&mut self.worker);
-        let history = std::mem::take(&mut self.history);
-        if !renamed {
-            self.positions.clear();
-            self.placed.clear();
-            self.viewport = Default::default();
-            self.levels = Default::default();
-            self.stash.leave();
-        }
+        self.positions.clear();
+        self.placed.clear();
+        self.viewport = Default::default();
+        self.levels = Default::default();
         self.popup = None;
+        self.stash.leave();
         self.tray.outdate();
         self.picker = None;
         self.authoring.leave();
         self.focus.focus(window, cx);
         let change = self.receive(ready, cx);
-        if renamed {
-            let moved = std::mem::replace(&mut self.history, history);
-            self.history.shift(moved.origin);
-            if !runs {
-                self.worker.queue(Edit::Transport(playback::Command::Pause));
-            }
-        }
         self.show(change, false, window, cx);
         events
     }
@@ -510,6 +494,7 @@ mod tests {
         display::Control,
         playback::Command,
         sources::Paths,
+        worker::Edit,
         workspace::{Event, UNLOADED},
     };
     use futures::StreamExt as _;
@@ -1903,6 +1888,60 @@ mod tests {
         desk.settle().await;
         assert_eq!((desk.project(), desk.value()), ("One", 5));
         assert_eq!(value(&rescued), 5);
+    }
+
+    #[tokio::test]
+    async fn a_project_runs_on_while_its_folder_gets_another_name() {
+        let home = crate::editor::projects::home::tests::shared();
+        let [old, new] = ["Runs on", "Ran on"].map(|name| home.join(name));
+        fs::create_dir_all(old.join("nodes")).unwrap();
+        fs::create_dir(old.join("modules")).unwrap();
+        let more = "export { version } from './deep.js'; export const more = 1;";
+        fs::write(old.join("modules/more.js"), more).unwrap();
+        fs::write(old.join("modules/deep.js"), "export const version = 1;").unwrap();
+        fs::write(old.join("nodes/note.txt"), "here").unwrap();
+        fs::write(old.join("nodes/log.txt"), "").unwrap();
+        let code = |name: &str| {
+            format!(
+                r#"import {{ appendFileSync, readFileSync }} from "node:fs";
+                import {{ version }} from "../modules/more.js";
+                export default {{
+                    name: {name:?},
+                    inputs: {{ value: input(number(), 0) }},
+                    outputs: {{ note: string() }},
+                    connect() {{ appendFileSync("nodes/log.txt", `${{version}}\n`); }},
+                    execute: () => ({{ note: readFileSync("nodes/note.txt", "utf8") }}),
+                }}"#
+            )
+        };
+        fs::write(old.join("nodes/gauge.js"), code("One")).unwrap();
+        write(&old.join("workspace.json"), 1);
+        let mut desk = Desk::start(&old).await;
+        desk.rest().await;
+        desk.set(2);
+        let file = new.join("workspace.json");
+        assert_eq!(desk.rename("Ran on").await, Ok(file.clone()));
+        desk.settle().await;
+        assert_eq!(desk.worker.snapshot.project.root, new);
+        assert_eq!((desk.value(), value(&file), old.exists()), (2, 2, false));
+        desk.rest().await;
+        let log = || fs::read_to_string(new.join("nodes/log.txt")).unwrap();
+        assert_eq!(log(), "1\n");
+        fs::write(new.join("nodes/gauge.js"), code("Two")).unwrap();
+        desk.until(|desk| {
+            let mut kinds = desk.worker.library.values();
+            kinds.any(|kind| kind.metadata.name == "Two")
+        })
+        .await;
+        desk.settle().await;
+        assert_eq!(desk.worker.reload_error, None);
+        assert_eq!(desk.worker.previews.errors.len(), 0);
+        fs::write(new.join("modules/deep.js"), "export const version = 2;").unwrap();
+        while !log().ends_with("2\n") {
+            desk.rest().await;
+        }
+        assert_eq!((desk.value(), desk.worker.sound()), (2, true));
+        assert_eq!(desk.save().await, Ok(file));
     }
 
     #[cfg(unix)]

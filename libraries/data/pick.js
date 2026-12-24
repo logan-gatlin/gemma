@@ -46,7 +46,7 @@ function share(name, words, room) {
 }
 
 function drop({ config: { picks }, used }, port) {
-  if (used.includes(port)) throw `Pick would lose ${port}, which has a cable. Unplug it first.`;
+  if (used.includes(port)) throw `Unplug ${port} first.`;
   return { picks: picks.filter(pick => pick.port !== port) };
 }
 

@@ -475,7 +475,7 @@ pub fn rename(project: &Path, name: &str) -> Result<PathBuf, Refusal> {
         (to.clone(), to)
     };
     stash::relocate(&from, &to)?;
-    if let Some(list) = super::memory() {
+    if let Some(list) = super::memory(super::PROJECTS) {
         let _ = super::follow(&list, &from, &to);
     }
     let new = new.canonicalize()?;

@@ -1,4 +1,5 @@
 import { choice, gp, input, instruments, mediaError, texture, ui, union, vector } from "@gemma/core";
+import { pair } from "./board.js";
 import { resample } from "./resample.js";
 
 const { abs, max, min, round } = Math;
@@ -12,7 +13,7 @@ function placed([width, height], [w, h], mode, align) {
   return { size, room, start: room.map((n, i) => round(n * side[i])) };
 }
 
-const width = 266, height = 154, rim = 12, half = width / 2;
+const width = 266, height = 154, rim = 12;
 function stage(old, size, mode, align) {
   const { size: [w, h], room, start: [x, y] } = placed(old, size, mode, align);
   const left = min(0, x), top = min(0, y), right = max(size[0], x + w), bottom = max(size[1], y + h);
@@ -80,19 +81,12 @@ export default {
       },
       grips: free ? [gp.div().absolute().inset(0).cursor("grab").onDrag(ui.action("move"))] : [],
     });
-    const pair = (key, labels, options) => ui.ports(ui.row(labels.map((label, i) => instruments.numberFace(context, key, {
-      width: half, height: 34, inlineEntry: true, path: [i], ...options,
-    }, (p, { value, color, entry }) => {
-      p.well(0, 0, half, 34);
-      p.text(10, 22, label, instruments.low, 12, "start");
-      p.number(value, { x: 55, width: half - 66, size: 15, slots: 1, compact: true, color, entry });
-    })), { gap: "joined" }), { input: key });
     return [
       ui.ports(face, { input: "image", output: "image" }),
       size?.texture ? ui.ports(ui.labelValue("", instruments.extent(size)), { input: "size" })
-        : pair("size", ["Width", "Height"], { step: 1, min: 1, max: most }),
+        : pair(context, "size", ["Width", "Height"], { step: 1, min: 1, max: most }),
       instruments.bank("fit", modes, { labels: ["Whole", "Fill", "Stretch", "Keep"] }),
-      pair("align", ["Across", "Up"], { step: 0.1, min: -1, max: 1 }),
+      pair(context, "align", ["Across", "Up"], { step: 0.1, min: -1, max: 1 }),
     ];
   },
 };

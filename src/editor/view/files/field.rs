@@ -1,34 +1,49 @@
 use super::{super::super::controls::Target, *};
+use crate::editor::disk::apart;
 
 impl Editor {
     pub(in crate::editor::view) fn choose_file(
         &mut self,
         target: Target,
-        title: &str,
         filters: &[(String, Vec<String>)],
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let Some(current) = self.path_setting(&target).map(str::to_owned) else {
+            return;
+        };
         let root = self.worker.snapshot.project.root.clone();
-        let folder = folder(&root, self.path_setting(&target).unwrap_or_default());
-        let choice = chooser::pick(title, filters, &folder, window, cx);
-        self.controls.choosing = Some(cx.spawn_in(window, async move |this, cx| {
-            let choice = choice.await;
+        let kind = filters.first().map_or("files", |(kind, _)| kind).to_owned();
+        let endings = filters.iter().flat_map(|(_, endings)| endings);
+        let wish = Wish {
+            errand: Errand::File,
+            kind: kind.clone(),
+            endings: endings.map(|ending| ending.to_lowercase()).collect(),
+        };
+        self.drop_all();
+        self.controls.wanting = Some(target);
+        self.file_bar
+            .update(cx, |bar, cx| bar.choose(Errand::File, window, cx));
+        let start = move || beside(&root, &current, projects::folders(&kind));
+        self.browse_files(wish, start, window, cx);
+    }
+
+    pub(super) fn set_file(&mut self, path: PathBuf, cx: &mut Context<Self>) {
+        let Some(target) = self.controls.wanting.take() else {
+            return;
+        };
+        let root = self.worker.snapshot.project.root.clone();
+        let path = apart(move || home::within(&root, &path));
+        self.controls.choosing = Some(cx.spawn(async move |this, cx| {
+            let Some(path) = path.await else { return };
             let _ = this.update(cx, |this, cx| {
-                let still = this.path_setting(&target).is_some();
-                match choice {
-                    Ok(Some(path)) if still => {
-                        let path = home::within(&root, &path);
-                        this.worker
-                            .set_field(&target.node, &target.key, path.into());
-                    }
-                    Err(reason) if still => this.refuse(reason),
-                    _ => {}
+                if this.path_setting(&target).is_some() {
+                    this.worker
+                        .set_field(&target.node, &target.key, path.into());
                 }
                 cx.notify();
             });
         }));
-        cx.notify();
     }
 
     fn path_setting(&self, target: &Target) -> Option<&str> {
@@ -37,12 +52,14 @@ impl Editor {
     }
 }
 
-fn folder(root: &Path, current: &str) -> PathBuf {
+fn beside(root: &Path, current: &str, known: Vec<PathBuf>) -> (PathBuf, String) {
     let present = root.join(current);
-    let near = present.parent().filter(|dir| dir.is_dir());
-    near.filter(|_| !current.is_empty())
-        .unwrap_or(root)
-        .to_owned()
+    let near = present.parent().filter(|_| !current.is_empty());
+    let near = near.filter(|dir| *dir != root || present.is_file());
+    let known = known.iter().map(PathBuf::as_path);
+    let mut folders = near.into_iter().chain(known).chain([root]);
+    let folder = folders.find(|dir| dir.is_dir()).unwrap_or(root);
+    (folder.to_owned(), names::name(Path::new(current)))
 }
 
 #[cfg(all(test, unix))]
@@ -50,12 +67,17 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_dialog_starts_at_the_present_file_or_in_the_project() {
+    fn a_file_is_looked_for_beside_the_present_one_then_where_the_last_one_was() {
         let project = tempfile::tempdir().unwrap();
         let root = project.path();
-        std::fs::create_dir(root.join("assets")).unwrap();
-        assert_eq!(folder(root, "assets/gone.png"), root.join("assets"));
-        assert_eq!(folder(root, "/no such folder/a.png"), root);
-        assert_eq!(folder(root, ""), root);
+        let [assets, last] = ["assets", "last"].map(|name| root.join(name));
+        std::fs::create_dir(&assets).unwrap();
+        std::fs::create_dir(&last).unwrap();
+        let known = [root.join("gone"), last.clone()];
+        let folder = |current| beside(root, current, known.to_vec()).0;
+        assert_eq!(folder("assets/gone.png"), assets);
+        assert_eq!(folder("/no such folder/a.png"), last);
+        assert_eq!([folder("gone.png"), folder("")], [last.clone(), last]);
+        assert_eq!(beside(root, "", vec![]).0, root);
     }
 }

@@ -1,37 +1,34 @@
-mod grid;
-
-use super::*;
+use super::{
+    wall::{self, Shape, Wall, Way, arriving, dots},
+    *,
+};
 use crate::editor::{
     motion::{self, Slide},
     project_preview::{contents, preview},
     projects::{self, Project},
     view::{
-        library::{Reel, Turn, blend, fade},
-        pictures::{Likeness, Picture, Pictures, likeness},
+        library::fade,
+        pictures::{Likeness, Pictures, likeness},
     },
 };
 use gpui::{App, Focusable};
-use gpui_component::{
-    input::{self, InputEvent},
-    scroll::{Scrollbar, ScrollbarMode},
-};
-use grid::{CAPTION, Grid};
+use gpui_component::input::InputEvent;
 use std::collections::HashMap;
 
-const HEAD: f32 = 72.;
-const SEARCH: f32 = 460.;
-const SIDE: f32 = 200.;
-const RADIUS: f32 = 5.;
-const FRAME: f32 = 6.;
-const PLATE: u32 = 0x171b21;
+const CAPTION: f32 = 48.;
+const SHAPE: Shape = Shape {
+    edge: 40.,
+    gap: 28.,
+    least: 340.,
+    columns: 4,
+    caption: CAPTION,
+    rows: 24.,
+};
 const QUIET: u32 = 0xc3cad6;
 
 const OPEN: u64 = 260;
 const SHUT: u64 = 240;
-const STEP: u64 = 160;
-const SCROLL: u64 = 260;
 const SHUFFLE: u64 = 240;
-const ARRIVE: u64 = 140;
 const DIM: u64 = 160;
 
 pub(in crate::editor) enum GalleryEvent {
@@ -63,17 +60,12 @@ pub(in crate::editor) struct Gallery {
     marked: Option<PathBuf>,
     chosen: bool,
     own: bool,
-    grid: Grid,
-    room: f32,
+    wall: Wall,
     open: Slide,
     dim: Slide,
-    frame: [Slide; 2],
-    travel: Slide,
-    reel: Reel,
     shuffle: Option<Shuffle>,
     pictures: Pictures<usize>,
     visit: usize,
-    pointer: Pos,
     looking: Option<Task<()>>,
 }
 
@@ -115,17 +107,12 @@ impl Gallery {
             marked: None,
             chosen: false,
             own: false,
-            grid: Grid::new(0.),
-            room: 0.,
+            wall: Wall::new(SHAPE),
             open: rest,
             dim: rest,
-            frame: [rest; 2],
-            travel: rest,
-            reel: Reel::default(),
             shuffle: None,
             pictures: Pictures::default(),
             visit: 0,
-            pointer: Pos::default(),
             looking: None,
         }
     }
@@ -141,7 +128,7 @@ impl Gallery {
         self.query.clear();
         self.chosen = false;
         self.visit += 1;
-        self.travel = Slide::rest(0.);
+        self.wall.travel = Slide::rest(0.);
         self.own = current.is_some();
         if let Some(current) = &current {
             let known = self.projects.iter().position(|p| p.path == *current);
@@ -222,7 +209,7 @@ impl Gallery {
         let places = (0..self.shown.len()).map(|at| {
             let path = self.projects[self.shown[at]].path.clone();
             let (place, opacity) = self.trace(at, now);
-            (path, (place - pos(0., self.travel.at(now)), opacity))
+            (path, (place - pos(0., self.wall.travel.at(now)), opacity))
         });
         let from = places.collect();
         self.shuffle = Some(Shuffle {
@@ -250,25 +237,26 @@ impl Gallery {
             usize::from(self.own && self.shown.len() > 1 && word.is_empty())
         };
         self.marked = self.project(at).map(|project| project.path.clone());
-        let before = self.travel.at(Instant::now());
-        let start = if searched { 0. } else { self.travel.end() };
-        let after = self.grid.reveal(at, start, self.room, self.shown.len());
-        self.travel = Slide::rest(after);
-        let goal = self.grid.picture(at).origin;
+        let wall = &mut self.wall;
+        let before = wall.travel.at(Instant::now());
+        let start = if searched { 0. } else { wall.travel.end() };
+        let after = wall.grid.reveal(at, start, wall.room, self.shown.len());
+        wall.travel = Slide::rest(after);
+        let goal = wall.grid.picture(at).origin;
         let (now, span) = (Instant::now(), motion::span(SHUFFLE));
         if self.shuffle.is_some() {
-            let [x, y] = self.frame.map(|slide| slide.at(now));
-            self.frame = [
+            let [x, y] = wall.frame.map(|slide| slide.at(now));
+            wall.frame = [
                 Slide::new(x, goal.x.into(), span, now),
                 Slide::new(y + after - before, goal.y.into(), span, now),
             ];
         } else {
-            self.frame = [Slide::rest(goal.x.into()), Slide::rest(goal.y.into())];
+            wall.place(at);
         }
     }
 
     fn trace(&self, at: usize, now: Instant) -> (Pos, f32) {
-        let goal = self.grid.picture(at).origin;
+        let goal = self.wall.grid.picture(at).origin;
         let Some(shuffle) = &self.shuffle else {
             return (goal, 1.);
         };
@@ -276,7 +264,7 @@ impl Gallery {
         match shuffle.from.get(&project.path) {
             Some((from, opacity)) => {
                 let t = shuffle.slide.at(now);
-                let from = *from + pos(0., self.travel.at(now));
+                let from = *from + pos(0., self.wall.travel.at(now));
                 (from + (goal - from) * t, opacity + (1. - opacity) * t)
             }
             None => {
@@ -291,38 +279,15 @@ impl Gallery {
             return;
         };
         self.chosen = true;
-        let goal = self.grid.picture(at).origin;
-        let (now, span) = (Instant::now(), motion::span(STEP));
-        self.frame[0].go(goal.x.into(), span, now);
-        self.frame[1].go(goal.y.into(), span, now);
+        self.wall.mark(at);
         self.marked = Some(path);
     }
 
-    fn scroll(&mut self, offset: f32, span: Duration) {
-        let offset = self.grid.limit(offset, self.shown.len(), self.room);
-        self.travel.go(offset, span, Instant::now());
-    }
-
-    fn go(&mut self, way: grid::Way) {
-        let count = self.shown.len();
-        let at = self.grid.step(self.at(), way, count);
+    fn go(&mut self, way: Way, _: &mut Context<Self>) {
+        let (wall, count) = (&self.wall, self.shown.len());
+        let at = wall.grid.step(self.at(), way, wall.room, count);
         self.mark(at);
-        let goal = self.grid.reveal(at, self.travel.end(), self.room, count);
-        self.scroll(goal, motion::span(SCROLL));
-    }
-
-    fn follow(&mut self) {
-        let offset = self.travel.end();
-        let local = self.pointer - pos(0., HEAD - offset);
-        let mut near = self.grid.visible(offset, self.room, self.shown.len());
-        let under = near.find(|&at| {
-            let mut bounds = self.grid.picture(at);
-            bounds.size.height += px(CAPTION);
-            bounds.contains(&local)
-        });
-        if let Some(at) = under.filter(|_| self.pointer.y > px(HEAD)) {
-            self.mark(at);
-        }
+        self.wall.show(at, count);
     }
 
     pub(in crate::editor::view) fn pick(&mut self, cx: &mut Context<Self>) {
@@ -340,7 +305,8 @@ impl Gallery {
 
     pub(in crate::editor::view) fn chosen(&self) -> Option<(PathBuf, Pos)> {
         let at = self.at();
-        let corner = self.grid.picture(at).origin + pos(24., HEAD + 24. - self.travel.end());
+        let corner =
+            self.wall.grid.picture(at).origin + pos(24., HEAD + 24. - self.wall.travel.end());
         Some((self.project(at)?.path.clone(), corner))
     }
 
@@ -366,39 +332,21 @@ impl Gallery {
         if self.open.at(now) <= 0. && !stage.live {
             return false;
         }
-        let grid = Grid::new(stage.view.width.into());
-        self.room = (f32::from(stage.view.height) - HEAD).max(0.);
-        if self.grid != grid {
-            self.grid = grid;
+        if self.wall.fit(pos(0., HEAD), stage.view) {
             self.shuffle = None;
             self.arrange(false);
         }
-        let turn = self.reel.0.get();
-        let offset = if turn.pulled {
-            turn.offset
-        } else {
-            self.travel.end()
-        };
-        let limited = self.grid.limit(offset, self.shown.len(), self.room);
-        if turn.pulled || limited != offset {
-            self.travel = Slide::rest(limited);
-        }
-        self.reel.0.set(Turn {
-            offset: self.travel.at(now),
-            height: self.grid.total(self.shown.len()),
-            pulled: false,
-        });
+        self.wall.turn(self.shown.len(), now);
         let over = |shuffle: &Shuffle| !shuffle.slide.moving(now);
         if self.shuffle.as_ref().is_some_and(over) {
             self.shuffle = None;
         }
-        let arriving = self.shown.iter().any(|&at| {
+        let arrives = self.shown.iter().any(|&at| {
             let known = self.pictures.get(&self.projects[at].path);
-            known.is_some_and(|(_, since)| now < since + motion::span(ARRIVE))
+            known.is_some_and(|(_, since)| arriving(since, now))
         });
-        let slides = [&self.open, &self.dim, &self.travel];
-        let mut slides = slides.into_iter().chain(&self.frame);
-        arriving || self.shuffle.is_some() || slides.any(|slide| slide.moving(now))
+        let shuffles = arrives || self.shuffle.is_some() || self.wall.moving(now);
+        shuffles || self.open.moving(now) || self.dim.moving(now)
     }
 
     pub(in crate::editor::view) fn layer(
@@ -413,10 +361,10 @@ impl Gallery {
         if t <= 0. {
             return None;
         }
-        let offset = self.travel.at(now);
+        let offset = self.wall.travel.at(now);
         let whole = |v: f32| (v * pixels).round() / pixels;
         let count = self.shown.len();
-        let near = self.grid.visible(offset, self.room, count);
+        let near = self.wall.near(count, now);
         self.order(near.clone(), pixels, &stage.faces, cx);
 
         let hero = self.open.moving(now);
@@ -432,7 +380,7 @@ impl Gallery {
                     && self.place(&project.path).is_none()
                     && left > 0.
                 {
-                    let place = Bounds::new(*place, self.grid.picture(0).size);
+                    let place = Bounds::new(*place, self.wall.grid.picture(0).size);
                     let print = self.print(&project.path, place, pixels, now);
                     wall.push(print.opacity(opacity * left));
                 }
@@ -446,8 +394,8 @@ impl Gallery {
         };
         for at in drawn {
             let (place, opacity) = self.trace(at, now);
-            let bounds = Bounds::new(place + shift, self.grid.picture(at).size);
-            if bounds.top() > px(self.room) || bounds.bottom() + px(CAPTION) < px(0.) {
+            let bounds = Bounds::new(place + shift, self.wall.grid.picture(at).size);
+            if bounds.top() > px(self.wall.room) || bounds.bottom() + px(CAPTION) < px(0.) {
                 continue;
             }
             let project = self.project(at).expect("a picture on the wall");
@@ -470,9 +418,7 @@ impl Gallery {
                 wall.push(self.cover(at, bounds, cx));
             }
         }
-        let [x, y] = self.frame.map(|slide| slide.at(now));
-        let frame = Bounds::new(pos(whole(x), whole(y)) + shift, self.grid.picture(0).size);
-        let hidden = self.grid.limit(f32::MAX, count, self.room);
+        let bar = self.wall.bar(count).filter(|_| stage.live);
         let shade = |strength: f32| ((strength / 24.).clamp(0., 1.) * 255.) as u32;
         let wall = div()
             .absolute()
@@ -482,7 +428,7 @@ impl Gallery {
             .bottom_0()
             .overflow_hidden()
             .children(wall)
-            .when(count > 0, |s| s.child(ring(frame)))
+            .when(count > 0, |s| s.child(self.wall.ring(pixels, now)))
             .when(count == 0, |s| s.child(self.nothing(cx)))
             .child(
                 div()
@@ -493,21 +439,7 @@ impl Gallery {
                     .h(px(18.))
                     .bg(fade(180., BG << 8 | shade(offset), BG << 8)),
             )
-            .when(hidden > 0. && stage.live, |s| {
-                s.child(
-                    div()
-                        .absolute()
-                        .top(px(4.))
-                        .bottom(px(4.))
-                        .right(px(2.))
-                        .w(px(14.))
-                        .child(
-                            Scrollbar::vertical(&self.reel)
-                                .mode(ScrollbarMode::Hover)
-                                .viewport_from_layout(),
-                        ),
-                )
-            });
+            .children(bar);
         let sheet = div()
             .absolute()
             .inset_0()
@@ -516,7 +448,7 @@ impl Gallery {
             .child(wall)
             .child(self.head(stage, aside, cx));
         let hero = hero.map(|at| {
-            let rest = self.grid.picture(at) + pos(0., HEAD - whole(offset));
+            let rest = self.wall.grid.picture(at) + pos(0., HEAD - whole(offset));
             let path = &self.project(at).expect("a picture on the wall").path;
             let window = Bounds::new(Pos::default(), stage.view);
             let print = self.print(path, lerp(window, rest, t), pixels, now);
@@ -537,7 +469,12 @@ impl Gallery {
             .on_mouse_down(MouseButton::Left, |_, window, _| {
                 window.prevent_default();
             });
-        Some(self.keys(gallery, stage.browsing, cx))
+        let free = self.search.read(cx).value().is_empty();
+        Some(if stage.browsing {
+            wall::keys(gallery, free, Self::go, cx)
+        } else {
+            gallery
+        })
     }
 
     fn order(
@@ -547,7 +484,7 @@ impl Gallery {
         faces: &Arc<Faces>,
         cx: &mut Context<Self>,
     ) {
-        let ahead = near.end..(near.end + self.grid.columns).min(self.shown.len());
+        let ahead = near.end..(near.end + self.wall.grid.columns).min(self.shown.len());
         let marked = self.at();
         let mut wanted: Vec<_> = near.chain(ahead).collect();
         wanted.sort_by_key(|&at| at != marked);
@@ -555,8 +492,7 @@ impl Gallery {
         let paths: Vec<_> = paths
             .map(|project| (project.path.clone(), self.visit))
             .collect();
-        let extent = |v: f32| (v * pixels).round().max(1.) as u32;
-        let room = (extent(self.grid.width), extent(self.grid.height));
+        let room = self.wall.extent(pixels);
         let pictures = &mut self.pictures;
         pictures.develop(&paths, room, faces, load, Self::arrived, cx);
     }
@@ -567,60 +503,8 @@ impl Gallery {
     }
 
     fn print(&self, path: &Path, bounds: Bounds<Pixels>, pixels: f32, now: Instant) -> Div {
-        let known = self.pictures.get(path);
-        let likeness = known.and_then(|(likeness, since)| Some((likeness?, since)));
-        let mat = likeness.and_then(|(likeness, _)| likeness.mat());
-        let drawn = matches!(likeness, Some((Likeness::Picture(_), _)));
-        let growth = bounds.size.width / px(self.grid.width);
-        let print = |picture: &Picture| {
-            let extent = |v: u32| px(v as f32 / pixels * growth);
-            let (width, height) = (extent(picture.extent.0), extent(picture.extent.1));
-            let slack = |room: Pixels, own: Pixels| {
-                let half = f32::from(room - own) / 2.;
-                px((half * pixels).floor().max(0.) / pixels)
-            };
-            let (x, y) = (
-                slack(bounds.size.width, width),
-                slack(bounds.size.height, height),
-            );
-            image(&picture.image)
-                .absolute()
-                .left(x)
-                .top(y)
-                .w(width)
-                .h(height)
-                .when(x == px(0.) && y == px(0.), |s| s.rounded(px(RADIUS)))
-        };
-        let shown = |(likeness, since): (&Likeness, Instant)| {
-            let shown = match likeness {
-                Likeness::Picture(picture) => print(picture).into_any_element(),
-                Likeness::Map(map) => map.show().size_full().into_any_element(),
-            };
-            div()
-                .absolute()
-                .inset_0()
-                .overflow_hidden()
-                .opacity(Slide::new(0., 1., motion::span(ARRIVE), since).at(now))
-                .child(shown)
-        };
-        div()
-            .absolute()
-            .left(bounds.left())
-            .top(bounds.top())
-            .w(bounds.size.width)
-            .h(bounds.size.height)
-            .rounded(px(RADIUS))
-            .bg(rgb(mat.unwrap_or(PLATE)))
-            .when(known.is_some() && !drawn, |s| s.child(dots()))
-            .children(likeness.map(shown))
-            .child(
-                div()
-                    .absolute()
-                    .inset_0()
-                    .rounded(px(RADIUS))
-                    .border_1()
-                    .border_color(rgba(0xffffff12)),
-            )
+        let scale = bounds.size.width / px(self.wall.grid.width) / pixels;
+        wall::print(self.pictures.get(path), bounds, scale, dots, now)
     }
 
     fn caption(&self, project: &Project, stage: &Stage) -> Div {
@@ -676,7 +560,7 @@ impl Gallery {
             .size_full()
             .cursor_pointer()
             .on_mouse_move(cx.listener(move |this, e: &MouseMoveEvent, _, cx| {
-                let moved = std::mem::replace(&mut this.pointer, e.position) != e.position;
+                let moved = std::mem::replace(&mut this.wall.pointer, e.position) != e.position;
                 if moved && this.marked.as_ref() != Some(&path) && this.dim.end() == 0. {
                     this.mark(at);
                     cx.notify();
@@ -711,53 +595,18 @@ impl Gallery {
 
     fn wheel(&mut self, e: &ScrollEvent, _: &mut Window, cx: &mut Context<Self>) {
         cx.stop_propagation();
-        self.pointer = e.position;
-        let delta = f32::from(e.delta.pixel_delta(px(36.)).y);
-        let span = if e.delta.precise() {
-            Duration::ZERO
-        } else {
-            motion::span(SCROLL)
-        };
-        self.scroll(self.travel.end() - delta, span);
-        if self.dim.end() == 0. {
-            self.follow();
+        let count = self.shown.len();
+        self.wall.wheel(e, count);
+        if self.dim.end() == 0.
+            && let Some(at) = self.wall.under(count)
+        {
+            self.mark(at);
         }
         cx.notify();
     }
 
-    fn keys(&self, gallery: Div, browsing: bool, cx: &Context<Self>) -> Div {
-        use grid::Way;
-        fn go<A: 'static>(
-            cx: &Context<Gallery>,
-            way: impl Fn(&Gallery) -> Way + 'static,
-        ) -> impl Fn(&A, &mut Window, &mut App) + 'static {
-            cx.listener(move |this, _, _, cx| {
-                let way = way(this);
-                this.go(way);
-                cx.stop_propagation();
-                cx.notify();
-            })
-        }
-        if !browsing {
-            return gallery;
-        }
-        let free = self.search.read(cx).value().is_empty();
-        gallery
-            .capture_action::<input::MoveUp>(go(cx, |_| Way::Up(1)))
-            .capture_action::<input::MoveDown>(go(cx, |_| Way::Down(1)))
-            .capture_action::<input::IndentInline>(go(cx, |_| Way::On))
-            .capture_action::<input::OutdentInline>(go(cx, |_| Way::Back))
-            .capture_action::<input::MovePageUp>(go(cx, |g| Way::Up(g.grid.page(g.room))))
-            .capture_action::<input::MovePageDown>(go(cx, |g| Way::Down(g.grid.page(g.room))))
-            .when(free, |s| {
-                s.capture_action::<input::MoveLeft>(go(cx, |_| Way::Back))
-                    .capture_action::<input::MoveRight>(go(cx, |_| Way::On))
-                    .capture_action::<input::MoveHome>(go(cx, |_| Way::First))
-                    .capture_action::<input::MoveEnd>(go(cx, |_| Way::Last))
-            })
-    }
-
     fn head(&self, stage: &Stage, aside: Div, cx: &Context<Self>) -> Div {
+        let (search, clear) = (Some("search.svg"), Some(Self::clear as _));
         row()
             .absolute()
             .top_0()
@@ -767,10 +616,17 @@ impl Gallery {
             .px(px(SIDE))
             .justify_center()
             .child(
-                self.field(stage.browsing, cx)
-                    .w_full()
-                    .max_w(px(SEARCH))
-                    .when(self.bare(), |s| s.opacity(0.)),
+                wall::field(
+                    &self.search,
+                    search,
+                    "Search projects",
+                    stage.browsing,
+                    clear,
+                    cx,
+                )
+                .w_full()
+                .max_w(px(SEARCH))
+                .when(self.bare(), |s| s.opacity(0.)),
             )
             .child(
                 row()
@@ -783,50 +639,7 @@ impl Gallery {
             )
     }
 
-    fn field(&self, live: bool, cx: &Context<Self>) -> Div {
-        let query = self.search.read(cx).value();
-        let empty = query.is_empty();
-        let hint = row()
-            .absolute()
-            .inset_0()
-            .text_color(rgb(0x92a3a6))
-            .child("Search projects");
-        let text = div().relative().flex_1().min_w_0();
-        let text = text.when(empty, |s| s.child(hint)).map(|s| {
-            if live {
-                let input = Input::new(&self.search).appearance(false);
-                s.child(input.pl_0().text_size(px(14.)))
-            } else {
-                s.child(row().h(px(34.)).truncate().child(query))
-            }
-        });
-        let clear = row()
-            .flex_none()
-            .justify_center()
-            .size(px(28.))
-            .mr(px(3.))
-            .rounded(px(5.))
-            .cursor_pointer()
-            .hover(|s| s.bg(rgb(0x2b3c40)))
-            .child(symbol("close.svg", px(10.), 0xa9babc))
-            .on_mouse_down(MouseButton::Left, cx.listener(Self::clear));
-        row()
-            .min_w_0()
-            .h(px(36.))
-            .pl(px(12.))
-            .gap(px(9.))
-            .rounded(px(6.))
-            .bg(instruments::ramp(0x0d1517, 0x142326))
-            .border_1()
-            .border_color(rgb(0x4a6066))
-            .text_size(px(14.))
-            .child(symbol("search.svg", px(17.), 0xa9babc))
-            .child(text)
-            .when(!empty && live, |s| s.child(clear))
-    }
-
-    fn clear(&mut self, _: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-        cx.stop_propagation();
+    fn clear(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.search.update(cx, |input, cx| {
             input.set_value("", window, cx);
             input.focus(window, cx);
@@ -836,13 +649,11 @@ impl Gallery {
 
     fn nothing(&self, cx: &Context<Self>) -> Div {
         let empty = self.query.is_empty();
-        column()
-            .absolute()
-            .top(px(self.room * 0.3))
-            .left_0()
-            .right_0()
-            .items_center()
-            .gap(px(14.))
+        let clear = cx.listener(|this, _: &MouseDownEvent, window, cx| {
+            cx.stop_propagation();
+            this.clear(window, cx);
+        });
+        wall::nothing(self.wall.room)
             .when(empty && self.bare(), |s| s.child(muted("No projects yet")))
             .when(!empty, |s| {
                 s.child(
@@ -851,54 +662,7 @@ impl Gallery {
                         .text_color(rgb(MUTED))
                         .child(format!("No project matches “{}”", self.query)),
                 )
-                .child(
-                    small("Clear search", false)
-                        .on_mouse_down(MouseButton::Left, cx.listener(Self::clear)),
-                )
+                .child(small("Clear search", false).on_mouse_down(MouseButton::Left, clear))
             })
     }
-}
-
-fn ring(bounds: Bounds<Pixels>) -> Div {
-    let line = |inset: f32, width: f32, color: u32| {
-        div()
-            .absolute()
-            .inset(px(inset))
-            .rounded(px(RADIUS + FRAME - inset))
-            .border(px(width))
-            .border_color(rgb(color))
-    };
-    div()
-        .absolute()
-        .left(bounds.left() - px(FRAME))
-        .top(bounds.top() - px(FRAME))
-        .w(bounds.size.width + px(2. * FRAME))
-        .h(bounds.size.height + px(2. * FRAME))
-        .child(line(0., 4., blend(BG, AMBER, 0.28)))
-        .child(line(0.8, 2.4, AMBER))
-}
-
-fn dots() -> impl IntoElement {
-    canvas(
-        |_, _, _| (),
-        |bounds, _, window, _| {
-            const APART: f32 = 14.;
-            let inside = bounds.size.map(|v| f32::from(v) - APART);
-            window.paint_layer(|window| {
-                let mut y = APART;
-                while y <= inside.height {
-                    let mut x = APART;
-                    while x <= inside.width {
-                        let place = bounds.origin + pos(x, y);
-                        let dot = Bounds::new(place, size(px(1.), px(1.)));
-                        window.paint_quad(fill(dot, rgb(0x343a45)));
-                        x += APART;
-                    }
-                    y += APART;
-                }
-            });
-        },
-    )
-    .absolute()
-    .inset_0()
 }

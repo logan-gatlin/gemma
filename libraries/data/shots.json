@@ -1,4 +1,13 @@
 {
+  "load": {
+    "file": {"config": {"from": "package.json"}},
+    "gone": {"config": {"from": "no/such/file.csv"}},
+    "folder": {"config": {"from": "libraries"}},
+    "picture": {"config": {"from": "libraries/graphics/fonts/NotoSans-Bold.ttf"}},
+    "address": {"config": {"from": "http://127.0.0.1:9/weather.json?key=abc"}},
+    "wired": {"inputs": {"from": "package.json", "every": 60}},
+    "list": {"inputs": {"from": {"node": "list", "inputs": {"in0": "package.json", "in1": "justfile", "in2": "nothing.txt"}}}}
+  },
   "parse": {
     "json": {"inputs": {"text": "{\n  \"city\": \"Lisbon\",\n  \"now\": {\"temperature\": 17.4, \"rain\": false},\n  \"hours\": [\n    {\"at\": \"09:00\", \"temperature\": 15.1, \"clouds\": null},\n    {\"at\": \"12:00\", \"temperature\": 18.9, \"clouds\": 0.4}\n  ]\n}"}},
     "short": {"inputs": {"text": "[{\"city\":\"Lisbon\",\"temperature\":17.4,\"rain\":false},{\"city\":\"Oslo\",\"temperature\":-3.2,\"rain\":false},{\"city\":\"Quito\",\"temperature\":12,\"rain\":true},{\"city\":\"Hanoi\",\"temperature\":21.7,\"rain\":true}]"}},

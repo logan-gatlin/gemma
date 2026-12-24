@@ -979,7 +979,8 @@ impl Editor {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.file_bar.read(cx).gallery() {
+        let bar = self.file_bar.read(cx);
+        if bar.gallery() || bar.filing() {
             self.file_bar
                 .update(cx, |bar, cx| bar.shut_gallery(window, cx));
             return;
@@ -1010,11 +1011,9 @@ impl Editor {
     }
 
     pub(super) fn add_button(&self, now: Instant, cx: &mut Context<Self>) -> Div {
-        let gallery = self.file_bar.read(cx).gallery();
-        let t = self
-            .library_travel(now)
-            .max(self.gallery.read(cx).travel(now));
-        let open = self.picker.is_some() || gallery;
+        let bar = self.file_bar.read(cx);
+        let t = self.library_travel(now).max(self.raised(now, cx));
+        let open = self.picker.is_some() || bar.gallery() || bar.filing();
         row()
             .absolute()
             .left(px(ADD_INSET))
@@ -1323,7 +1322,7 @@ impl Editor {
             )
     }
 
-    fn line_width(&self, text: &str, size: f32, weight: FontWeight) -> f32 {
+    pub(super) fn line_width(&self, text: &str, size: f32, weight: FontWeight) -> f32 {
         let mut font = gpui::font(fonts::TEXT);
         font.weight = weight;
         self.typography.line(text, size, font).into()

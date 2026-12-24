@@ -370,6 +370,7 @@ pub struct Editor {
     wire_source: Option<WireSource>,
     file_bar: gpui::Entity<view::FileBar>,
     gallery: gpui::Entity<view::Gallery>,
+    browser: gpui::Entity<view::Browser>,
     picker: Option<Picker>,
     tray: view::Tray,
     popup: Option<view::Popup>,
@@ -496,6 +497,7 @@ impl Editor {
             wire_source: None,
             file_bar: Self::new_file_bar(window, cx),
             gallery: Self::new_gallery(window, cx),
+            browser: Self::new_browser(window, cx),
             picker: None,
             tray: view::Tray::new(window, cx),
             popup: None,
@@ -774,6 +776,11 @@ impl Editor {
             Reply::Ready { note, .. } => (None, None, note.take()),
             _ => (None, None, None),
         };
+        if let Reply::Edited(Edited { moved, .. }) = &mut reply
+            && let Some((from, to)) = moved.take().map(|moved| *moved)
+        {
+            self.move_drafts(&from, &to, cx);
+        }
         let mut dissolved = Vec::new();
         let mut grouped = None;
         let mut named = None;

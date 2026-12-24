@@ -1,9 +1,9 @@
 import { any, choice, gp, instruments, string, ui } from "@gemma/core";
 import { firstRow, formOf, forms, placeOf, read } from "./formats.js";
+import { heightOf, linesOf, print, sheet, width } from "./page.js";
 import { measure } from "./records.js";
 
-const width = 264, pitch = 17, rows = 6, step = 7.03, gutter = 34, columns = Math.floor((width - gutter - 8) / step);
-const glass = 12 + rows * pitch, height = glass + 32, titles = ["Auto", "First row", "None"];
+const rows = 6, glass = heightOf(rows), height = glass + 32, titles = ["Auto", "First row", "None"];
 
 const examples = {
   JSON: '{\n  "city": "Oslo",\n  "hours": [9, 12, 15]\n}',
@@ -30,31 +30,6 @@ function inks(line, form, names) {
   return colors;
 }
 
-function window(text, form, place, names) {
-  let line = 1, at = 0;
-  const first = place ? Math.max(1, place.line - (place.character ? 1 : 2)) : 1;
-  while (line < first) {
-    at = text.indexOf("\n", at) + 1;
-    line++;
-  }
-  const shown = [];
-  while (shown.length < rows && at <= text.length) {
-    const next = text.indexOf("\n", at), end = next < 0 ? text.length : next;
-    const wrong = place?.line === line, skip = wrong && place.character > columns ? place.character - columns / 2 | 0 : 0;
-    const most = form === "CSV" || end - at < 4 * columns && place ? 1 : rows;
-    const words = text.slice(at + skip, Math.min(end, at + skip + columns * most + 1)).replaceAll("\t", " ").replace(/\r$/, "");
-    const colors = inks(words, form, { ...names, titled: names?.titled && line === 1 });
-    for (let i = 0; i < Math.max(1, words.length) && i < columns * most && shown.length < rows; i += columns) {
-      const cut = i + columns >= columns * most && words.length > i + columns;
-      shown.push({ number: i ? null : line, wrong: wrong && !(i && skip), words: words.slice(i, i + columns - cut) + (cut ? "…" : ""), colors: colors.slice(i, i + columns) });
-    }
-    if (next < 0) break;
-    at = next + 1;
-    line++;
-  }
-  return shown;
-}
-
 export default {
   name: "Parse",
   config: { form: "Auto", names: "Auto" },
@@ -73,34 +48,18 @@ export default {
     const wrong = filled && !!error, place = wrong && placeOf(error), form = config.form === "Auto" ? formOf(text) : config.form;
     const csv = form === "CSV" ? firstRow(text) : null;
     const titled = csv && (config.names === "Auto" ? csv.names : config.names === "First row");
-    const lines = window(text, form, place, csv && { separator: csv.separator, titled });
+    const lines = filled ? linesOf(text, { rows, place, wraps: form !== "CSV",
+      inks: (words, line) => inks(words, form, { separator: csv?.separator, titled: titled && line === 1 }) }) : [];
     const paper = instruments.face(width, height, p => {
       const { mint, low, dim, red } = instruments, middle = (glass + 3 + height) / 2, ink = color => preview || !filled ? dim : color;
-      p.well(0, 0, width, glass);
-      p.line(gutter - 7, 5, gutter - 7, glass - 5, instruments.grid);
+      sheet(p, rows, !filled);
       p.well(0, glass + 3, width, height - glass - 3);
-      p.note(!filled && "—", { y: glass / 2 });
       p.lamp(16, middle, wrong || data !== null && !preview, 5, wrong ? red : mint);
       if (form || filled) p.text(30, middle + 4.5, form ?? "—", wrong ? red : ink(low), 13, "start");
       if (place) p.text(width - 10, middle + 4.5, "Line " + place.line, red, 13, "end");
       else if (data !== null) p.text(width - 10, middle + 4.5, measure(data), ink(mint), 13, "end", width - 90);
     });
-    const print = instruments.face(width, height, ({ draw, veil }) => {
-      const { low, dim, red } = instruments;
-      if (filled) lines.forEach(({ number, words, colors, wrong }, i) => {
-        const y = 6 + pitch * i;
-        if (wrong) draw.rect(5, y, width - 10, pitch, { fill: gp.fade(red, 0.18) });
-        if (number) draw.text(gutter - 12, y + pitch - 5, number, { size: Math.min(10, 50 / String(number).length), color: wrong ? red : dim, align: "end" });
-        for (let from = 0; from < words.length;) {
-          let to = from + 1;
-          while (to < words.length && colors[to] === colors[from]) to++;
-          if (words.slice(from, to).trim()) draw.text(gutter + step * from, y + pitch - 5, words.slice(from, to), { size: 12, color: wrong && colors[from] === dim ? low : colors[from], align: "start" });
-          from = to;
-        }
-      });
-      if (preview) veil({ height: glass });
-    }).fontFamily("monospace").absolute().inset(0);
-    const face = gp.div().sizeFull().relative().child(paper.absolute().inset(0)).child(print);
+    const face = gp.div().sizeFull().relative().child(paper.absolute().inset(0)).child(print(lines, height, preview && glass));
     return [
       instruments.mount(ui.fixed(width, height, face), { text: glass / 2 }, { data: height - 16 }),
       instruments.bank("form", ["Auto", ...forms]),

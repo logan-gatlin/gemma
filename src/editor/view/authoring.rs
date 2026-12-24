@@ -16,7 +16,11 @@ use draft::{Draft, DraftEvent, Title, on_disk};
 use gpui::{App, Entity, Focusable, StyledText};
 use gpui_component::input::{self, Input, InputEvent, InputState};
 use gpui_component::scroll::{Scrollbar, ScrollbarHandle, ScrollbarMode};
-use std::{collections::BTreeMap, ops::Range, path::PathBuf};
+use std::{
+    collections::BTreeMap,
+    ops::Range,
+    path::{Path, PathBuf},
+};
 
 const STARTERS: [(&str, &str); 3] = [
     (
@@ -218,7 +222,9 @@ impl Editor {
         self.show_published(window, cx);
         if std::mem::take(&mut self.authoring.restore) {
             let bar = self.file_bar.read(cx);
-            if bar.has_input() {
+            if bar.choosing() {
+                self.browser
+                    .update(cx, |browser, cx| browser.focus(window, cx));
                 return;
             }
             if bar.browsing() {
@@ -343,6 +349,17 @@ impl Editor {
         if let Some(node) = self.worker.library.get(kind) {
             let path = path_of(&self.worker.snapshot.project, &node.stem);
             self.edit_file(path, window, cx);
+        }
+    }
+
+    pub(in crate::editor) fn move_drafts(
+        &mut self,
+        from: &Path,
+        to: &Path,
+        cx: &mut Context<Self>,
+    ) {
+        for draft in self.authoring.draft.iter().chain(&self.authoring.history) {
+            draft.update(cx, |draft, cx| draft.move_to(from, to, cx));
         }
     }
 
@@ -651,11 +668,15 @@ impl Editor {
         } else if self.popup_key(e, window, cx) || self.file_key(e, window, cx) {
         } else if self.popup.is_some() {
             return;
+        } else if self.file_bar.read(cx).filing() {
+            if !self.browser_key(&e.keystroke, window, cx) {
+                return;
+            }
         } else if self.file_bar.read(cx).gallery() {
             if !self.gallery_key(key, window, cx) {
                 return;
             }
-        } else if self.authoring.editing() || self.file_bar.read(cx).has_input() {
+        } else if self.authoring.editing() {
             return;
         } else if self.picker.is_some() && self.authoring.packages.open {
             if !self.package_key(key, window, cx) {

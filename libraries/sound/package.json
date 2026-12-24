@@ -17,6 +17,8 @@
       "sound": "./sound.js",
       "sound-input": "./sound-input.js",
       "speaker": "./speaker.js",
+      "tone": "./tone.js",
+      "sound-filter": "./sound-filter.js",
       "level": "./level.js",
       "spectrum": "./spectrum.js",
       "waveform": "./waveform.js"

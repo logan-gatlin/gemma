@@ -911,7 +911,7 @@ fn a_card_shows_the_last_report_of_a_run_and_why_it_failed_even_in_a_pause() {
     lab.create("go3");
     await_card(&mut live, "true:500:");
     lab.create("go500");
-    await_card(&mut live, "false::no luck");
+    await_card(&mut live, "false:500:no luck");
     live.update(node(1));
     await_card(&mut live, "false::\"");
 }
@@ -935,7 +935,7 @@ fn a_run_over_a_list_reports_too_and_names_the_item_that_failed() {
     });
     let mut live = lab.live(&[("list", list), ("job", job)], graph);
     live.step();
-    for text in ["4:null", "null:Item 1: no luck"] {
+    for text in ["4:null", "4:Item 1: no luck"] {
         let start = Instant::now();
         loop {
             live.look();
@@ -1067,6 +1067,72 @@ fn a_run_asked_for_again_knows_it_for_every_item_and_so_does_the_run_that_replac
         "{}",
         lab.log()
     );
+}
+
+#[test]
+fn only_the_items_whose_file_has_changed_run_again_even_in_a_pause() {
+    let lab = Lab::new();
+    let names = "export default { outputs: { all: array(string()) }, execute: () => ({ all: ['a', 'b', 'c'] }) }";
+    let job = "import { readFileSync } from 'node:fs';
+        export default { inputs: { name: string() }, outputs: { text: string() },
+        async execute({ inputs: { name }, watchFile }) {
+            watchFile(name);
+            log(name);
+            return { text: readFileSync(name, 'utf8') };
+        } }";
+    fs::write(lab.path("a"), "1").unwrap();
+    fs::write(lab.path("b"), "2").unwrap();
+    let mut live = lab.live(
+        &[("names", names), ("job", job)],
+        json!({
+            "nodes":[{"id":"names","kind":"names"},{"id":"job","kind":"job"}],
+            "connections":[wire(["names", "all"], ["job", "name"])],
+        }),
+    );
+    live.step();
+    live.settle();
+    assert_eq!(live.read("job"), json!({"text":["1", "2", null]}));
+    let expect = |live: &mut Live, text: Value, log: &str| {
+        let start = Instant::now();
+        while live.read("job") != json!({ "text": text }) {
+            assert!(start.elapsed() < LONG, "{log}: {}", lab.log());
+            let progress = live.look();
+            assert!(progress.look.is_some() || progress.running > 0, "{log}");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(lab.log(), log);
+    };
+    fs::write(lab.path("b"), "two").unwrap();
+    expect(&mut live, json!(["1", "two", null]), "a b c b ");
+    fs::write(lab.path("c"), "3").unwrap();
+    expect(&mut live, json!(["1", "two", "3"]), "a b c b c ");
+}
+
+#[test]
+fn a_run_can_ask_for_another_one_later_and_a_pause_puts_it_off() {
+    let lab = Lab::new();
+    let job = "let runs = 0;
+        export default { outputs: { n: number() },
+        async execute({ againIn }) {
+            againIn(0.05);
+            log(++runs);
+            return { n: runs };
+        } }";
+    let mut live = lab.live(
+        &[("job", job)],
+        json!({"nodes":[{"id":"job","kind":"job"}]}),
+    );
+    live.step();
+    live.settle();
+    let start = Instant::now();
+    while start.elapsed() < Duration::from_millis(200) {
+        live.look();
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert_eq!(lab.log(), "1 ");
+    live.step();
+    lab.logs(2);
+    assert!(start.elapsed() < LONG);
 }
 
 #[test]

@@ -16,6 +16,7 @@ pub const FADE: u32 = 240;
 const SOFT: u32 = 10 * FADE;
 const SHOTS: usize = 8;
 const SLIP: f64 = 0.002;
+const CALM: f32 = 0.25;
 pub const LOUDEST: f32 = 1e6;
 
 type Slots = Vec<Option<Box<Voice>>>;
@@ -340,6 +341,10 @@ pub enum Kind {
         phase: f64,
         birth: Ramp,
     },
+    Noise {
+        state: u32,
+        birth: Ramp,
+    },
     Input(Box<Ear>),
     Mix,
     Product,
@@ -357,13 +362,18 @@ pub enum Kind {
 
 impl Kind {
     pub fn tone(tone: Tone, pitch: f32) -> Self {
-        let mut birth = Ramp::at(0.);
-        birth.go(1., FADE);
         Self::Tone {
             tone,
             pitch: Ramp::at(pitch),
             phase: 0.,
-            birth,
+            birth: birth(),
+        }
+    }
+
+    pub fn noise(seed: u32) -> Self {
+        Self::Noise {
+            state: (seed + 1).wrapping_mul(0x9e37_79b9) | 1,
+            birth: birth(),
         }
     }
 
@@ -375,6 +385,12 @@ impl Kind {
             memory: [[0.; 2]; 2],
         }
     }
+}
+
+fn birth() -> Ramp {
+    let mut birth = Ramp::at(0.);
+    birth.go(CALM, FADE);
+    birth
 }
 
 pub struct Voice {
@@ -450,6 +466,14 @@ impl Voice {
                     };
                     *sample = [value; 2];
                     *phase = (*phase + step).fract();
+                }
+            }
+            Kind::Noise { state, birth } => {
+                for sample in out.iter_mut() {
+                    *state ^= *state << 13;
+                    *state ^= *state >> 17;
+                    *state ^= *state << 5;
+                    *sample = [state.cast_signed() as f32 / 2_147_483_648. * birth.next(); 2];
                 }
             }
             Kind::Product => {

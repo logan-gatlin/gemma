@@ -14,7 +14,7 @@ glob = "0.3"
 gpui = "0.3.0"
 gpui_platform = { version = "0.3.0", features = ["wayland", "x11"] }
 gpui-component = { version = "1.1.0", features = ["tree-sitter"] }
-image = { version = "0.25", default-features = false, features = ["png"] }
+image = { version = "0.25", default-features = false, features = ["bmp", "gif", "jpeg", "png", "webp"] }
 indexmap = { version = "2", features = ["serde"] }
 lyon_geom = "1"
 midir = "0.11.2"
@@ -65,10 +65,9 @@ strip = true
 opt-level = 3
 
 [target.'cfg(target_os = "linux")'.dependencies]
-ashpd = { version = "0.14", default-features = false, features = ["async-io", "file_chooser", "raw_handle", "settings", "trash", "wayland"] }
+ashpd = { version = "0.14", default-features = false, features = ["async-io", "settings", "trash"] }
 libc = "0.2"
 raw-window-handle = "0.6"
-url = "2"
 wayland-client = { version = "0.31", features = ["system"] }
 wayland-protocols = { version = "0.32", features = ["client", "staging", "unstable"] }
 x11rb = "0.14"

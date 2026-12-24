@@ -2,9 +2,10 @@ import { dlopen } from "bun:ffi";
 import { deserialize, serialize } from "bun:jsc";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { Console } from "node:console";
-import { constants, existsSync, openSync, readFileSync, writeSync } from "node:fs";
+import { constants, existsSync, openSync, readFileSync, statSync, writeSync } from "node:fs";
+import { stat } from "node:fs/promises";
 import { setPriority, totalmem } from "node:os";
-import { dirname, extname, isAbsolute, join, resolve } from "node:path";
+import { dirname, extname, isAbsolute, join, resolve, sep } from "node:path";
 import { Script } from "node:vm";
 import { receiveMessageOnPort } from "node:worker_threads";
 
@@ -128,6 +129,13 @@ function report(operation, start) {
   write("p" + JSON.stringify([operation, ms, [...probe.nodes.values()]]) + "\n");
   probe.nodes.clear();
 }
+const stampOf = about => about ? [about.mtimeMs, about.size, about.ino].join() : "";
+const disk = {
+  stamp(path) {
+    try { return stampOf(statSync(path)); } catch { return ""; }
+  },
+  look: path => stat(path).then(stampOf, () => ""),
+};
 const watch = { node: null, budget: 0, limited: false, limit, beat: heartbeat() };
 const invoke = new Script("globalThis[Symbol.for('gemma.invoke')]()", { filename: "invoke.js" });
 Object.defineProperty(globalThis, Symbol.for("gemma.invoke"), { value: () => callback() });
@@ -238,7 +246,7 @@ async function handle(request) {
       const parts = ["simulation", "io", "background", "items", "sound", "lists"].map(name => [name, script(name)]);
       dispatch = script("nodes")({
         ...Object.fromEntries(parts), pictures: script("pictures")(totalmem() / 4),
-        watch, api, serialize, deserialize, probe, clocks, explain, Retold, Refused, seconds, resolve, defaultHz: arg.defaultHz, spawn: Bun.isMainThread && spawn,
+        watch, api, serialize, deserialize, probe, clocks, explain, Retold, Refused, seconds, resolve, disk, defaultHz: arg.defaultHz, spawn: Bun.isMainThread && spawn,
       });
       run(() => dispatch(["installUi", arg.ui, !!budget]));
       if (overlay) {
@@ -247,6 +255,10 @@ async function handle(request) {
       }
       return;
     }
+    case "move":
+      moves.push([arg, value]);
+      process.chdir(moved(process.cwd(), arg, value));
+      return dispatch([op, path => moved(path, arg, value)]);
     case "installUi":
       run(() => dispatch(request));
       setup[1].ui = arg;
@@ -278,7 +290,10 @@ class Retold extends Error {
 
 class Refused extends TypeError {}
 
-const clean = text => text.replace(/gemma:(?:\/\/)?(?=\/|[A-Z]:)/g, "").replace(/\?gemma=\d+/g, "");
+const moves = [];
+const moved = (path, from, to) => path === from || path.startsWith(from) && /[\\/]/.test(path[from.length]) ? to + path.slice(from.length) : path;
+
+const clean = text => moves.reduce((text, [from, to]) => text.replaceAll(from + sep, to + sep), text).replace(/gemma:(?:\/\/)?(?=\/|[A-Z]:)/g, "").replace(/\?gemma=\d+/g, "");
 
 const seconds = ms => Number((ms / 1000).toPrecision(2)) + " s";
 

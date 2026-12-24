@@ -163,12 +163,12 @@ const ui = (() => {
     increment: binding => ({ type: "increment", binding }),
     learn: (binding, wish = {}) => ({ type: "learn", binding, wish }),
     device: (binding, of = "sound") => ({ type: "device", binding, of }),
-    file(binding, { title = "Choose a file", filters = [] } = {}) {
+    file(binding, { filters = [] } = {}) {
       const word = /^\w+$/;
-      if (typeof title !== "string" || !Array.isArray(filters) || !filters.every(([name, extensions]) =>
+      if (!Array.isArray(filters) || !filters.every(([name, extensions]) =>
         typeof name === "string" && extensions?.length && extensions.every(e => word.test(e))))
-        throw TypeError("Expected a title and filters such as [\"Images\", [\"png\", \"jpg\"]]");
-      return { type: "file", binding, title, filters };
+        throw TypeError("Expected filters such as [\"Images\", [\"png\", \"jpg\"]]");
+      return { type: "file", binding, filters };
     },
     dragX: (binding, options) => axisDrag("dragX", binding, options),
     dragY: (binding, options) => axisDrag("dragY", binding, options),

@@ -1007,7 +1007,7 @@ fn rename(from: &Path, name: &str, present: &Shared) -> Result<Created, Failure>
             contents,
             ..Revision::first()
         },
-        apart: true,
+        apart: false,
     })
 }
 
@@ -1019,7 +1019,12 @@ fn create(
     loaded: bool,
     present: &Shared,
 ) -> Result<Created, Failure> {
-    let broken = |e: io::Error| Failure::Other(e.to_string());
+    let broken = |e: io::Error| match e.kind() {
+        io::ErrorKind::PermissionDenied => {
+            Failure::Other("You may not write in this folder.".into())
+        }
+        _ => Failure::Other(e.to_string()),
+    };
     let revision = |json: String| Revision {
         contents: Ok(Some(json.into())),
         ..Revision::first()

@@ -1,7 +1,14 @@
 mod common;
+mod shown;
 use common::library_node;
 use gemma::{Engine, Graph, Values};
 use serde_json::{Value, json};
+use std::{
+    io::{Read, Write},
+    net::TcpListener,
+    sync::mpsc,
+    time::{Duration, Instant},
+};
 
 async fn read(text: &str, config: Value, picks: Value) -> Result<Values, String> {
     let mut engine = Engine::new().unwrap();
@@ -98,4 +105,50 @@ async fn pick_gives_a_list_for_each_list_on_the_way() {
     ] {
         assert_eq!(values[port], value, "{port}");
     }
+}
+
+#[tokio::test]
+async fn load_keeps_the_last_text_when_the_server_has_nothing_new_or_fails() {
+    let server = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = format!("http://{}/", server.local_addr().unwrap());
+    let (tell, asked) = mpsc::channel();
+    std::thread::spawn(move || {
+        for answer in [
+            "200 OK\r\netag: \"1\"\r\ncontent-length: 3\r\n\r\none",
+            "304 Not Modified\r\n\r\n",
+            "503 Busy\r\ncontent-length: 4\r\n\r\nlate",
+        ] {
+            let mut client = server.accept().unwrap().0;
+            let mut head = vec![];
+            while !head.ends_with(b"\r\n\r\n") {
+                let mut byte = [0];
+                client.read_exact(&mut byte).unwrap();
+                head.extend(byte);
+            }
+            let head = String::from_utf8(head).unwrap().to_lowercase();
+            write!(client, "HTTP/1.1 {answer}").unwrap();
+            tell.send(head.contains("if-none-match: \"1\"")).unwrap();
+        }
+    });
+    let mut engine = Engine::new().unwrap();
+    engine.register("load", library_node("load")).await.unwrap();
+    let graph: Graph = serde_json::from_value(json!({"nodes": [
+        {"id": "load", "kind": "load", "config": {"from": address, "every": 1}},
+    ]}))
+    .unwrap();
+    let mut live = engine.live(&graph).unwrap();
+    let start = Instant::now();
+    let mut card = String::new();
+    let mut requests = vec![];
+    while !card.contains("(503)") {
+        assert!(start.elapsed() < Duration::from_secs(20), "{card}");
+        live.step().unwrap();
+        requests.extend(asked.try_iter());
+        card = shown::look(&mut live, &["load".into()], None).displays["load"].to_string();
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert_eq!(requests, [false, true, true]);
+    live.refresh(&["load".into()]).unwrap();
+    assert_eq!(live.results()["load"]["text"], "one");
+    assert!(live.errors().is_empty());
 }

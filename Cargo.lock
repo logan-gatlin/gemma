@@ -313,15 +313,10 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b60a01f4fbcba6a522ec4d285893bd0ce36f5987a8b3bf636e6aeb2d2acdf8ac"
 dependencies = [
  "bitflags 2.13.2",
- "futures-channel",
  "futures-util",
  "getrandom 0.4.4",
- "raw-window-handle",
  "serde",
  "serde_repr",
- "wayland-backend",
- "wayland-client",
- "wayland-protocols",
  "zbus 6.8.0",
 ]
 
@@ -1971,7 +1966,6 @@ dependencies = [
  "tree-sitter-wgsl-bevy",
  "unicode-segmentation",
  "ureq",
- "url",
  "wayland-client",
  "wayland-protocols",
  "windows-sys 0.101.0",

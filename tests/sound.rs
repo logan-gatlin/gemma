@@ -262,7 +262,10 @@ fn a_node_hears_what_was_played() {
         peaks.push(lab.live.results()["ear"]["peak"].as_f64().unwrap());
     }
     assert_eq!(peaks[..2], [0., 0.]);
-    assert!(peaks[4..].iter().all(|peak| *peak > 0.99), "{peaks:?}");
+    assert!(
+        peaks[4..].iter().all(|peak| (0.24..=0.25).contains(peak)),
+        "{peaks:?}"
+    );
 }
 
 #[test]

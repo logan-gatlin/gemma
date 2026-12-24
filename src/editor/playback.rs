@@ -77,6 +77,7 @@ pub(super) struct Playback {
     pub status: Status,
     pub progress: Progress,
     pub held: bool,
+    seen: Instant,
     window: Duration,
     slice: Duration,
     anchor: Instant,
@@ -106,6 +107,7 @@ impl Playback {
             status,
             progress: Progress::default(),
             held: false,
+            seen: now,
             window: WINDOW,
             slice: WINDOW,
             anchor: now,
@@ -250,12 +252,17 @@ impl Playback {
         Some((Duration::from_secs_f64(self.wall_position(now)), leap))
     }
 
-    pub fn awaits_results(&self) -> Option<Duration> {
-        let waits = self.progress.running > 0
-            && !self.status.running
-            && !self.held
-            && self.status.fault.is_none();
-        waits.then_some(RESULTS)
+    pub fn sleep_until_look(&self, now: Instant) -> Option<Duration> {
+        let paused = !self.status.running;
+        if self.held || self.status.fault.is_some() || !paused && self.progress.next.is_some() {
+            return None;
+        }
+        let results = (paused && self.progress.running > 0).then_some(RESULTS);
+        let look = self.progress.look.map(|seconds| {
+            Duration::from_secs_f64(seconds)
+                .saturating_sub(now.saturating_duration_since(self.seen))
+        });
+        results.into_iter().chain(look).min()
     }
 
     fn anchor(&mut self, now: Instant, position: f64) {
@@ -279,6 +286,7 @@ impl Playback {
         }
         let previous = self.progress;
         self.progress = progress;
+        self.seen = now;
         self.status.position = progress.time;
         self.status.active = progress.next.is_some();
         if !self.status.runs() {

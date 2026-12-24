@@ -1,51 +1,18 @@
 import { choice, gp, input, instruments, mediaError, texture, transform, transforms, ui } from "@gemma/core";
 import { clip, grip, pin } from "./board.js";
 import { pass } from "./pass.js";
-import { kernels, resample } from "./resample.js";
+import { outsides, resample, taps } from "./resample.js";
 
-const held = "return clamp(i, vec2i(0), size - 1);";
-const folds = {
-  clear: held, held,
-  repeated: "return (i % size + size) % size;",
-  mirrored: "let k = (i % (2 * size) + 2 * size) % (2 * size); return min(k, 2 * size - 1 - k);",
-};
-const code = outside => kernels + `fn fold(i: vec2i, size: vec2i) -> vec2i { ${folds[outside]} }
-fn weigh(away: f32, reach: f32) -> f32 { return mix(cubic(away), 0.5 * tent(0.5 * away), reach - 1.0); }
-fn draw(at: vec2f) -> vec4f {
+const code = outside => taps(outside) + `fn draw(at: vec2f) -> vec4f {
   let size = vec2i(textureDimensions(image0));
   let place = vec2f(dot(settings.across, vec3f(at, 1)), dot(settings.down, vec3f(at, 1)));
   let slope = vec2f(length(settings.across.xy), length(settings.down.xy));
   let cover = ${outside === "clear" ? "saturate(place / slope + 0.5) - saturate((place - vec2f(size)) / slope + 0.5)" : "vec2f(1)"};
   if (cover.x * cover.y <= 0.0) { return vec4f(0); }
-  let first = floor(place - 0.5);
-  let part = place - 0.5 - first;
-  var sum = vec4f(0);
-  var total = 0.0;
-  var least = vec4f(1e9);
-  var most = vec4f(0);
-  var spots: array<vec2i, 4>;
-  var weights: array<vec2f, 4>;
-  for (var i = 0; i < 4; i++) {
-    let away = part - f32(i - 1);
-    spots[i] = fold(vec2i(first) + i - 1, size);
-    weights[i] = vec2f(weigh(away.x, settings.reach.x), weigh(away.y, settings.reach.y));
-  }
-  for (var y = 0; y < 4; y++) {
-    for (var x = 0; x < 4; x++) {
-      let c = textureLoad(image0, vec2i(spots[x].x, spots[y].y), 0);
-      let weight = weights[x].x * weights[y].y;
-      sum += weight * c;
-      total += weight;
-      if (x % 3 != 0 && y % 3 != 0) {
-        least = min(least, c);
-        most = max(most, c);
-      }
-    }
-  }
-  return cover.x * cover.y * clamp(sum / total, least, most);
+  return cover.x * cover.y * taps(place, settings.reach);
 }`;
 const nothing = "fn draw(at: vec2f) -> vec4f { return vec4f(0); }";
-const still = transforms.identity(2), choices = Object.keys(folds);
+const still = transforms.identity(2);
 const { abs, atan2, cos, floor, hypot, log2, max, min, PI, round, sin } = Math;
 
 function place(image, through, outside) {
@@ -62,7 +29,7 @@ function place(image, through, outside) {
   return pass({ width, height, images: [copy], code: code(outside), settings: { across, down, reach: halved.map(n => 2 ** (n % 1)) } });
 }
 
-const face = { width: 266, height: 182 }, margin = [36, 30], foot = 16, ring = 34, near = 14;
+const face = { width: 266, height: 182 }, margin = [36, 30], foot = 16, ring = 34, near = ring + 13;
 const center = [face.width / 2, (face.height - foot) / 2];
 const inside = ([x, y]) => [max(10, min(face.width - 10, x)), max(10, min(face.height - foot - 6, y))];
 const scaleOf = ({ width, height }) => min(...[width, height].map((n, i) => 2 * (center[i] - margin[i]) / n));
@@ -78,7 +45,8 @@ function stage(size, through) {
     const away = corner.map((n, i) => n - at([0, 0])[i]), length = hypot(...away) || 1;
     return inside(away.map((n, i) => middle[i] + n * max(1, near / length)));
   });
-  return { scale, middle, corners, pins, knob: [middle[0] + ring * cos(angle), middle[1] - ring * sin(angle)] };
+  const reach = hypot(...corners[0].map((n, i) => n - at([0, 0])[i])), on = away => [middle[0] + away * cos(angle), middle[1] - away * sin(angle)];
+  return { scale, middle, corners, pins, small: reach < near, tiny: reach < 24, spoke: on(reach < 24 ? reach + 3 : 0), knob: on(ring) };
 }
 
 const travel = ({ dx, dy }, side) => [dx * side, dy * side];
@@ -91,7 +59,7 @@ export default {
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
     <path d="M2 5V2H5M13 2H16V5M16 13V16H13M5 16H2V13"/><path d="m9.6 4.6 3.8 5-5 3.8-3.8-5Z" fill="currentColor" fill-opacity=".35"/>
   </svg>`,
-  inputs: { image: texture(), transform: input(transform(2), still), outside: input(choice(...choices), "clear") },
+  inputs: { image: texture(), transform: input(transform(2), still), outside: input(choice(...outsides), "clear") },
   outputs: { image: texture() },
   execute({ inputs: { image, transform: through, outside } }) {
     if ([image, through, outside].includes(null)) return null;
@@ -131,18 +99,19 @@ export default {
     const through = instruments.sample(context, "transform"), shown = image && through && stage(image.texture, through);
     const over = shown && gp.div().absolute().inset(4).overflowHidden().child(gp.div().absolute().left(-4).top(-4).size(face.width, face.height)
       .child(instruments.face(face.width, face.height, p => {
-        const { corners, pins, middle: [x, y], knob } = shown, { amber, ivory } = instruments;
-        for (const line of clip([...corners, corners[0]], face)) {
+        const { corners, pins, middle: [x, y], small, tiny, spoke, knob } = shown, { amber, ivory } = instruments;
+        if (!tiny) for (const line of clip([...corners, corners[0]], face)) {
           const outline = "M" + line.map(point => point.map(n => n.toFixed(1)).join(" ")).join("L");
           p.path(outline, "#0b1013b0", 3.6);
           p.path(outline, amber, 1.6);
         }
+        if (small) p.path(pins.map((at, i) => `M${corners[i].join(" ")}L${at.join(" ")}`).join(""), amber + "90", 1);
         p.draw.circle(x, y, ring, { stroke: "#0b1013a0", strokeWidth: 4 });
         p.draw.circle(x, y, ring, { stroke: ivory, strokeWidth: 1.6 });
-        p.path(`M${x} ${y}L${knob.join(" ")}`, "#0b1013a0", 3.6);
-        p.path(`M${x} ${y}L${knob.join(" ")}`, ivory, 1.6);
+        p.path(`M${spoke.join(" ")}L${knob.join(" ")}`, "#0b1013a0", 3.6);
+        p.path(`M${spoke.join(" ")}L${knob.join(" ")}`, ivory, 1.6);
         pins.forEach(at => pin(p, at, { r: 5.5, locked, dot: amber }));
-        pin(p, [x, y], { locked, cross: true });
+        if (!tiny) pin(p, [x, y], { locked, cross: true });
         pin(p, knob, { locked, dot: "#ff7658" });
       }).absolute().inset(0))
       .children(locked ? [] : [
@@ -168,7 +137,7 @@ export default {
     });
     return [
       instruments.mount(panel, { image: 50, transform: 120 }, { image: center[1] }),
-      instruments.bank("outside", choices, { labels: ["Clear", "Held", "Repeated", "Mirrored"] }),
+      instruments.bank("outside", outsides, { labels: ["Clear", "Held", "Repeated", "Mirrored"] }),
     ];
   },
 };

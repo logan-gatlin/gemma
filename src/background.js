@@ -1,7 +1,7 @@
 ((api) => {
   "use strict";
   const { io, clocks, probe, sameValue, emptyOutputs, outputs, freezeTree, trace, Retold,
-    pack, unpack, perform, spawn, each, pictures, kept } = api;
+    pack, unpack, perform, spawn, each, pictures, items, disk, kept } = api;
   const THREADS = 8;
   const IDLE = 30_000;
   const GRACE = 100;
@@ -10,12 +10,14 @@
   const NATIVE_GRACE = 10_000;
   const LINGER = 60_000;
   const REPORTS = 16;
+  const ROUND = 1_000, SETTLED = 100, RESTLESS = 2_000, GLANCE = 20, BATCH = 64;
 
   const threads = new Map();
   const ending = new Set();
   const waiting = new Set();
   const jobs = new Map();
-  let steps = [], reported = false;
+  const seen = new Map();
+  let steps = [], reported = false, looking = false, looked = -Infinity, unsure = false, news = false, moment;
 
   function close(thread) {
     if (threads.get(thread.id) === thread) threads.delete(thread.id);
@@ -108,6 +110,7 @@
     clocks.leave();
     run.again ||= job.again;
     job.again = false;
+    job.until = undefined;
     job.run = job.last = Object.assign(run, values, packed);
     jobs.set(job.id, job);
     if (!packed.error) return waiting.add(run);
@@ -121,6 +124,8 @@
       const { value, error, state } = result(run, reply);
       job.run = undefined;
       job.result = { value, error };
+      job.until = reply.until && { ...reply.until, from: clocks.wall() };
+      job.told = step.spread.length ? state : freezeTree(reply.told ?? null);
       if (reply.passing) repeat(job, run.again);
       job.limit = Math.max(HANGS, 4 * (clocks.wall() - (run.posted ?? clocks.wall())));
       if ((step.def.remembers || step.spread.length) && run.posted)
@@ -178,7 +183,62 @@
     return !job?.last || !!job.run || !!job.result || !same(job.last, { step, inputs });
   }
 
-  const report = sample => sample?.job?.run?.report ?? null;
+  function report(step, sample) {
+    const { run, told = null } = sample?.job ?? {};
+    return run?.report ?? (told && step.spread.length ? items.toldBy(step, told) : told);
+  }
+
+  const settled = ({ since, first }, now) => now - since >= SETTLED || since - first >= RESTLESS;
+
+  async function look(paths) {
+    looking = true;
+    for (const path of seen.keys()) if (!paths.has(path)) seen.delete(path);
+    const all = [...paths];
+    for (let i = 0; i < all.length; i += BATCH) await Promise.all(all.slice(i, i + BATCH).map(async path => {
+      const stamp = await disk.look(path), at = clocks.wall(), old = seen.get(path);
+      if (old?.stamp === stamp) old.at = at;
+      else seen.set(path, { stamp, at, since: at, first: old && !settled(old, at) ? old.first : at });
+    }));
+    looked = clocks.wall();
+    looking = false;
+    news = true;
+  }
+
+  function moved({ files, from }) {
+    const now = clocks.wall();
+    let found = false;
+    for (const [path, stamp] of files) {
+      const file = seen.get(path);
+      if (!file || file.at <= from || file.stamp === stamp) continue;
+      found ||= settled(file, now);
+      unsure = true;
+    }
+    return found;
+  }
+
+  function follow(time, progress) {
+    const plays = time == null || time !== moment, waits = [], paths = new Set();
+    moment = time;
+    if (news) unsure = false;
+    for (const job of jobs.values()) {
+      const { until } = job;
+      if (!until) continue;
+      if (plays && until.due !== null && until.due <= clocks.now() || news && moved(until)) {
+        repeat(job, false);
+        progress.io_changed = true;
+        continue;
+      }
+      if (plays && until.due !== null) waits.push(until.due - clocks.now());
+      for (const [path] of until.files) paths.add(path);
+    }
+    news = false;
+    if (paths.size) {
+      const wait = looked + (unsure ? SETTLED : ROUND) - clocks.wall();
+      if (!looking && wait <= 0) look(paths);
+      waits.push(looking ? GLANCE : wait);
+    }
+    if (waits.length) progress.look = Math.max(0, Math.min(...waits)) / 1000;
+  }
 
   const running = () => jobs.values().reduce((count, job) => count + (job.run ? 1 : 0), 0);
 
@@ -220,6 +280,7 @@
     });
     const { state, progress } = batch, { samples, observed = samples, tick } = state;
     live.state = state;
+    follow(time, progress);
     each(steps, step => {
       const sample = observed.get(step.id);
       if (!sample || sample.refused) return;
@@ -310,11 +371,11 @@
         return run || leave();
       }
       const current = run = { controller: new AbortController() };
-      let message;
+      let message, draft;
       pictures.patient(task.patience);
       try {
         const { value: [inputs, previous], handles } = unpack(task);
-        const draft = {
+        draft = {
           signal: run.controller.signal, state: previous?.state ?? null, again: task.again, fresh: task.again,
           report(value) {
             if (run !== current) return;
@@ -332,7 +393,7 @@
         message = { error: trace(error), passing: error?.passing };
       }
       pictures.rest();
-      if (run === current) end(message);
+      if (run === current) end({ ...message, told: draft?.told, until: draft && items.untilOf(draft) });
     };
   }
 

@@ -14,6 +14,21 @@
     "wired": {"inputs": {"sound0": {"node": "@gemma/sound#sound", "port": "sound", "config": {"path": "tests/sounds/beat.opus"}}}, "at": 0.5},
     "several": {"config": {"device": "Starship/Matisse HD Audio Controller Digital Stereo (IEC958)"}, "inputs": {"sound0": {"node": "@gemma/sound#sound", "port": "sound", "config": {"path": "tests/sounds/beat.opus"}}, "sound1": {"node": "@gemma/sound#sound", "port": "sound", "config": {"path": "tests/sounds/chirp.webm"}}, "sound2": {"node": "@gemma/sound#sound", "port": "sound"}, "sound3": {"node": "@gemma/sound#sound", "port": "sound"}, "sound4": {"node": "@gemma/sound#sound", "port": "sound"}}, "at": 0.5}
   },
+  "tone": {
+    "triangle": {"config": {"wave": "Triangle", "frequency": 55}, "at": 0.5},
+    "saw": {"config": {"wave": "Saw", "frequency": 2000}, "at": 0.5},
+    "square": {"config": {"wave": "Square", "frequency": 20000}, "at": 0.5},
+    "deep": {"config": {"frequency": 4}, "at": 0.5},
+    "noise": {"config": {"wave": "Noise"}, "at": 0.5},
+    "wired": {"inputs": {"frequency": 261.63}, "at": 0.5}
+  },
+  "sound-filter": {
+    "low": {"config": {"frequency": 400, "resonance": 4}, "inputs": {"sound": {"node": "@gemma/sound#tone", "port": "sound"}}, "at": 0.5},
+    "high": {"config": {"pass": "High"}, "inputs": {"sound": {"node": "@gemma/sound#tone", "port": "sound"}}, "at": 0.5},
+    "band": {"config": {"pass": "Band", "resonance": 8}, "inputs": {"sound": {"node": "@gemma/sound#tone", "port": "sound"}}, "at": 0.5},
+    "notch": {"config": {"pass": "Notch"}, "inputs": {"sound": {"node": "@gemma/sound#tone", "port": "sound"}}, "at": 0.5},
+    "wired": {"inputs": {"sound": {"node": "@gemma/sound#tone", "port": "sound"}, "frequency": 12000, "resonance": 20}, "at": 0.5}
+  },
   "level": {
     "playing": {"inputs": {"sound": {"node": "@gemma/sound#sound", "port": "sound", "config": {"path": "tests/sounds/beat.opus"}}}, "at": 1.1},
     "bass": {"config": {"low": 30, "high": 160}, "inputs": {"sound": {"node": "@gemma/sound#sound", "port": "sound", "config": {"path": "tests/sounds/beat.opus"}}}, "at": 1.1},

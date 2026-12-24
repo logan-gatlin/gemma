@@ -655,6 +655,13 @@ impl Editor {
         self.focus.focus(window, cx);
     }
 
+    fn begin_title(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let own = self.choices().is_some_and(|choices| choices.own);
+        if own && !self.file_bar.read(cx).busy() {
+            self.type_title(window, cx);
+        }
+    }
+
     fn type_title(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let name = self.file_bar.read(cx).about().0;
         let input = cx.new(|cx| InputState::new(window, cx).default_value(name));
@@ -742,6 +749,12 @@ impl Editor {
         match key.key.as_str() {
             "f10" if !held.modified() && first => self.open_menu(window, cx),
             "menu" | "f10" if menu && first => self.open_selection_menu(window, cx),
+            "f2" if !held.modified() && first && self.selected.is_empty() => {
+                if self.file().and_then(home::own).is_some() {
+                    self.open_menu(window, cx);
+                    self.begin_title(window, cx);
+                }
+            }
             "a" if command && first => self.select_all_cards(),
             "d" if command && first => self.duplicate_cards(),
             "f" | "home" if !held.modified() && first => {

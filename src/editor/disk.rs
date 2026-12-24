@@ -1,8 +1,10 @@
+use futures::channel::oneshot;
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs::{self, Metadata},
     io,
     path::{Path, PathBuf},
+    thread,
     time::{Duration, SystemTime},
 };
 use tempfile::{NamedTempFile, TempDir};
@@ -88,7 +90,21 @@ pub(super) fn rights(path: &Path) -> io::Result<fs::Permissions> {
     Ok(rights)
 }
 
-fn plain(error: io::Error) -> io::Error {
+pub(super) fn apart<T: Send + 'static>(
+    work: impl FnOnce() -> T + Send + 'static,
+) -> impl Future<Output = Option<T>> {
+    let (tell, told) = oneshot::channel();
+    let thread = thread::Builder::new().name("gemma-disk".into());
+    let started = thread.spawn(move || {
+        let _ = tell.send(work());
+    });
+    async move {
+        started.ok()?;
+        told.await.ok()
+    }
+}
+
+pub(super) fn plain(error: io::Error) -> io::Error {
     let said = error.to_string();
     let said = said.split(" at path ").next().unwrap_or(&said);
     let said = said.split(" (os error ").next().unwrap_or(said);

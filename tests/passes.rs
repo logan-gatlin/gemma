@@ -142,7 +142,14 @@ async fn library() -> Option<Engine> {
         let source = source.replace("ROOT", env!("CARGO_MANIFEST_DIR"));
         engine.register(kind, source).await.unwrap();
     }
-    for kind in ["delay", "motion-map", "place-image", "resize"] {
+    for kind in [
+        "delay",
+        "motion-map",
+        "place-image",
+        "resize",
+        "time-map",
+        "warp",
+    ] {
         engine.register(kind, library_node(kind)).await.unwrap();
     }
     let probe = graph(json!([{"id": "flat", "kind": "flat"}]), &[]);
@@ -287,22 +294,32 @@ async fn a_resized_picture_lies_where_it_is_aligned() {
 }
 
 #[tokio::test]
-async fn a_placed_picture_moves_like_a_drawing() {
+async fn placed_and_warped_pictures_move_like_drawings() {
     let Some(mut engine) = library().await else {
         return;
     };
     let placed = |x: [f64; 2], y: [f64; 2], origin: [f64; 2]| json!({"transform": {"x": x, "y": y, "origin": origin}});
+    let warp = json!({"amount": [2, 1], "outside": "clear"});
     let nodes = json!([
         {"id": "flat", "kind": "flat", "config": {"color": [1, 0, 0, 1], "size": [6, 4]}},
+        {"id": "white", "kind": "flat", "config": {"color": [1, 1, 1, 1]}},
+        {"id": "clear", "kind": "flat", "config": {"color": [0, 0, 0, 0]}},
         {"id": "moved", "kind": "place-image", "config": placed([1., 0.], [0., 1.], [2., 1.])},
         {"id": "turned", "kind": "place-image", "config": placed([0., 1.], [-1., 0.], [1., 0.])},
+        {"id": "pushed", "kind": "warp", "config": warp},
+        {"id": "still", "kind": "warp", "config": warp},
     ]);
-    let ends = ["moved:image", "turned:image"].map(|end| ("flat:image", end));
+    let mut ends = ["moved:image", "turned:image", "pushed:image", "still:image"]
+        .map(|end| ("flat:image", end))
+        .to_vec();
+    ends.extend([("white:image", "pushed:map"), ("clear:image", "still:map")]);
     let mut plan = engine.compile(&graph(nodes, &ends)).unwrap();
     plan.run().unwrap();
     let mut covered = |node| covered(plan.read_buffer(node, "image", None).unwrap(), 6);
     assert_eq!(covered("moved"), ["..####", "..####", "..####", "......"]);
     assert_eq!(covered("turned"), ["..####"; 4]);
+    assert_eq!(covered("pushed"), covered("moved"));
+    assert_eq!(covered("still"), ["######"; 4]);
 }
 
 #[tokio::test]
@@ -357,17 +374,28 @@ async fn pictures_that_no_longer_fit_on_the_card_wait_in_main_memory() {
     };
     let nodes = json!([
         {"id": "trail", "kind": "trail"}, {"id": "delay", "kind": "delay", "config": {"delay": 0.5}},
+        {"id": "white", "kind": "flat", "config": {"color": [1, 1, 1, 1]}},
+        {"id": "past", "kind": "time-map", "config": {"length": 0.5}},
     ]);
-    let g = graph(nodes, &[("trail:image", "delay:value")]);
+    let g = graph(
+        nodes,
+        &[
+            ("trail:image", "delay:value"),
+            ("trail:image", "past:image"),
+            ("white:image", "past:map"),
+        ],
+    );
     let mut live = engine.live(&g).unwrap();
     for tick in 1..100 {
         live.step().unwrap();
         assert!(live.errors().is_empty(), "{tick}: {:?}", live.errors());
     }
-    let ids = ["trail", "delay"].map(String::from);
+    let ids = ["trail", "delay", "past"].map(String::from);
     live.refresh(&ids).unwrap();
     let old = first(live.read_buffer("delay", "value", None).unwrap());
     let new = first(live.read_buffer("trail", "image", None).unwrap());
+    let past = first(live.read_buffer("past", "image", None).unwrap());
+    assert_eq!(past, old);
     assert_eq!((old, new), ([110, 0, 0, 255], [168, 0, 0, 255]));
     let taken = live.results()["trail"]["taken"].as_u64().unwrap();
     assert!((8 << 20..=16 << 20).contains(&taken), "{taken}");

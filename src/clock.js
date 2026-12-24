@@ -1,6 +1,6 @@
 ((AsyncLocalStorage) => {
   "use strict";
-  const wall = performance.now.bind(performance);
+  const wall = performance.now.bind(performance), start = performance.timeOrigin;
   const outside = new AsyncLocalStorage();
   let tick = 0, hz = 1, timed = false;
 
@@ -92,6 +92,7 @@
 
   return Object.freeze({
     wall,
+    now: () => start + wall(),
     note: simulated,
     outside: fn => outside.run(true, fn),
     enter(at, rate) {

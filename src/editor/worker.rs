@@ -16,6 +16,7 @@ use futures::channel::mpsc as asynchronous;
 use gemma::{
     Endpoint, Graph, Interface, Routes, Values,
     devices::{Devices, Wish},
+    project::moved,
 };
 use serde_json::Value;
 
@@ -214,6 +215,7 @@ enum Job {
     Restore(Revision, Option<PathBuf>),
     Reload(Checks),
     CommitUi(Library, Arc<Drawing>, Box<Sources>),
+    Move(PathBuf, PathBuf, mpsc::Receiver<()>),
     Edit(Instant, Edit),
     Layout(Option<Vec<String>>, Option<NumberDraft>),
     Frame(FrameRequest),
@@ -258,6 +260,7 @@ pub struct Edited {
     pub checked: Vec<String>,
     pub replacement: Option<Replacement>,
     pub library: Option<Library>,
+    pub moved: Option<Box<(PathBuf, PathBuf)>>,
     pub snapshot: Snapshot,
     pub added: Option<(String, Pos)>,
     pub pasted: Option<Box<Pasted>>,
@@ -565,18 +568,7 @@ fn run(
         snapshot: Snapshot::new(&doc, &catalog),
         interrupt: doc.live.interrupt_handle(),
     })?;
-    let events = replies.clone();
-    let watch = paths.clone();
-    thread::Builder::new()
-        .name("gemma-files".into())
-        .spawn(move || {
-            watch.watch(Ok(initial), stop, |old, new| {
-                let checks = new
-                    .map(|files| Catalog::check_changes(old, files))
-                    .unwrap_or_default();
-                events.unbounded_send(Reply::SourcesChanged(checks)).is_ok()
-            });
-        })?;
+    watch(&paths, initial, stop, replies)?;
     if let Some(turn) = turn {
         if turn.recv().is_err() {
             return Ok(());
@@ -587,6 +579,25 @@ fn run(
     }
     serve(doc, catalog, paths, jobs, replies, clock, painter);
     Ok(())
+}
+
+fn watch(
+    paths: &Paths,
+    initial: Sources,
+    stop: mpsc::Receiver<()>,
+    replies: &Replies,
+) -> std::io::Result<()> {
+    let (events, paths) = (replies.clone(), paths.clone());
+    let watch = move || {
+        paths.watch(Ok(initial), stop, |old, new| {
+            let checks = new
+                .map(|files| Catalog::check_changes(old, files))
+                .unwrap_or_default();
+            events.unbounded_send(Reply::SourcesChanged(checks)).is_ok()
+        });
+    };
+    let thread = thread::Builder::new().name("gemma-files".into());
+    thread.spawn(watch).map(drop)
 }
 
 fn shipped(files: &Sources) -> Option<(Document, Catalog)> {
@@ -759,7 +770,7 @@ impl Flipped {
 fn serve(
     mut doc: Document,
     mut catalog: Catalog,
-    paths: Paths,
+    mut paths: Paths,
     jobs: mpsc::Receiver<Job>,
     replies: &Replies,
     mut clock: Playback,
@@ -821,9 +832,9 @@ fn serve(
         } else {
             clock.sleep_until_next(now)
         };
-        let paused = clock.awaits_results();
+        let look = clock.sleep_until_look(now);
         let developing = (!portraits.is_empty()).then_some(DEVELOPING);
-        let wait = [wait.or(paused), developing].into_iter().flatten().min();
+        let wait = [wait.or(look), developing].into_iter().flatten().min();
         let job = if put_off.is_some() && !clock.hides(now, drawn) {
             put_off.take().unwrap()
         } else if let Some(wait) = wait {
@@ -832,8 +843,8 @@ fn serve(
                 Err(mpsc::RecvTimeoutError::Disconnected) => break,
                 Err(mpsc::RecvTimeoutError::Timeout) => {
                     let now = Instant::now();
-                    let result = if paused.is_some() {
-                        let at = Duration::from_secs_f64(clock.progress.time);
+                    let result = if look.is_some() {
+                        let at = clock.target(now);
                         clock.advance(&mut doc.live, at)
                     } else if clock.window_due(now) {
                         clock.play(&mut doc.live, now)
@@ -1043,6 +1054,19 @@ fn serve(
                     Err(e) => refused(&files, e),
                 },
             }
+        } else if let Job::Move(from, to, stop) = job {
+            paths.root = moved(&paths.root, &from, &to);
+            catalog.sources.move_to(&from, &to);
+            let told = doc.live.move_to(&from, &to).map_err(|e| e.to_string());
+            let watch = watch(&paths, catalog.sources.clone(), stop, replies);
+            if let Err(error) = told.and(watch.map_err(|e| e.to_string())) {
+                clock.fault(error);
+            }
+            Reply::Edited(Edited {
+                moved: Some(Box::new((from, to))),
+                snapshot: Snapshot::new(&doc, &catalog),
+                ..Edited::default()
+            })
         } else if let Job::CommitUi(library, port_cap, files) = job {
             match doc.live.install_ui(&files.ui) {
                 Ok(()) => {
@@ -1208,7 +1232,8 @@ pub struct Worker {
     paint_due: bool,
     pub picks: Vec<usize>,
     dirty: Option<Checks>,
-    _watch: mpsc::Sender<()>,
+    moved: Option<(PathBuf, PathBuf)>,
+    watch: mpsc::Sender<()>,
     pub project_warning: Option<String>,
     pub reload_error: Option<String>,
     pub package_message: Option<Result<String, String>>,
@@ -1315,7 +1340,8 @@ impl Worker {
                 paint_due: false,
                 picks: Vec::new(),
                 dirty: None,
-                _watch: watch,
+                moved: None,
+                watch,
                 project_warning: lost_project,
                 reload_error: None,
                 package_message: None,
@@ -1384,9 +1410,15 @@ impl Worker {
             && self.idle_frame.is_some()
             && self.pending.is_empty()
             && self.dirty.is_none()
+            && self.moved.is_none()
             && !self.restore
             && !self.needs_layout
             && !self.stale_preview
+    }
+
+    pub fn busy(&self, id: &str) -> bool {
+        let card = self.previews.displays.get(id);
+        card.is_some_and(|card| card.busy)
     }
 
     pub fn awaits_faces(&self) -> bool {
@@ -1482,6 +1514,7 @@ impl Worker {
             && self.pending.is_empty()
             && !self.stale_preview
             && self.dirty.is_none()
+            && self.moved.is_none()
             && !self.restore
         {
             self.request(vec![], None);
@@ -1847,6 +1880,11 @@ impl Worker {
             self.passing &= self.state == State::Validating;
             self.idle_frame = None;
             Job::Edit(at, edit)
+        } else if let Some((from, to)) = self.moved.take() {
+            self.state = State::Reloading;
+            let (watch, stop) = mpsc::channel();
+            self.watch = watch;
+            Job::Move(from, to, stop)
         } else if let Some(checks) = self.dirty.take() {
             self.state = State::Reloading;
             Job::Reload(checks)

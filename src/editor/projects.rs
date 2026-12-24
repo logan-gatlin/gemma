@@ -1,7 +1,7 @@
 pub(super) mod home;
 
 use super::{disk::blank, sources::Paths};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use std::{
     collections::{BTreeMap, HashSet},
     ffi::OsStr,
@@ -12,7 +12,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-const USUAL: &str = "workspace.json";
+pub(super) const USUAL: &str = "workspace.json";
 
 const DEPTH: usize = 3;
 const FOLDERS: usize = 1500;
@@ -21,6 +21,11 @@ const TIME: Duration = Duration::from_millis(1500);
 const SIZE: u64 = 16 << 20;
 const MEMORY: usize = 60;
 const RECENT: usize = 24;
+const USED: usize = 4;
+const PROJECTS: &str = "recent.json";
+const FOLDERS_USED: &str = "folders.json";
+
+type Folders = BTreeMap<String, Vec<PathBuf>>;
 
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct Project {
@@ -75,19 +80,28 @@ struct Nodes {
     nodes: Vec<serde::de::IgnoredAny>,
 }
 
+fn start(path: &Path) -> io::Result<Option<(Vec<u8>, fs::File)>> {
+    let mut file = fs::File::open(path)?;
+    let mut start = Vec::new();
+    Read::by_ref(&mut file).take(4096).read_to_end(&mut start)?;
+    let word = b"\"graph\"";
+    let right = start.windows(word.len()).any(|part| part == word);
+    Ok(right.then_some((start, file)))
+}
+
+pub(super) fn looks_right(path: &Path) -> bool {
+    start(path).is_ok_and(|start| start.is_some())
+}
+
 fn worth_showing(path: &Path) -> bool {
     let data = fs::metadata(path);
     if !data.is_ok_and(|data| data.is_file() && data.len() <= SIZE) {
         return false;
     }
     let read = || -> io::Result<bool> {
-        let mut file = fs::File::open(path)?;
-        let mut start = Vec::new();
-        Read::by_ref(&mut file).take(4096).read_to_end(&mut start)?;
-        let word = b"\"graph\"";
-        if !start.windows(word.len()).any(|part| part == word) {
+        let Some((start, file)) = start(path)? else {
             return Ok(false);
-        }
+        };
         let all = io::BufReader::new(io::Cursor::new(start).chain(file));
         let head: Head = serde_json::from_reader(all)?;
         Ok(!head.graph.nodes.is_empty())
@@ -313,12 +327,12 @@ pub(super) fn matches(project: &Project, query: &str) -> bool {
 
 static WRITING: Mutex<()> = Mutex::new(());
 
-fn memory() -> Option<PathBuf> {
+fn memory(file: &str) -> Option<PathBuf> {
     let folder = dirs::state_dir().or_else(dirs::data_local_dir)?;
-    Some(folder.join("gemma/recent.json"))
+    Some(folder.join("gemma").join(file))
 }
 
-fn remembered(list: &Path) -> Vec<PathBuf> {
+fn remembered<T: DeserializeOwned + Default>(list: &Path) -> T {
     let text = fs::read(list).unwrap_or_default();
     serde_json::from_slice(&text).unwrap_or_default()
 }
@@ -330,28 +344,58 @@ pub(super) fn last() -> Option<PathBuf> {
 }
 
 fn recent() -> Vec<PathBuf> {
-    memory().map_or(vec![], |list| remembered(&list))
+    memory(PROJECTS).map_or(vec![], |list| remembered(&list))
+}
+
+pub(super) fn folders(kind: &str) -> Vec<PathBuf> {
+    let known: Option<Folders> = memory(FOLDERS_USED).map(|list| remembered(&list));
+    known
+        .and_then(|mut known| known.remove(kind))
+        .unwrap_or_default()
+}
+
+pub(super) fn elsewhere(present: &Path, kind: &str) -> PathBuf {
+    let usual = usize::from(present.ends_with(USUAL));
+    let around = present.ancestors().nth(1 + usual).map(Path::to_owned);
+    let known = home::folder();
+    let apart = around.filter(|dir| known.as_ref().is_none_or(|home| !dir.starts_with(home)));
+    let mut folders = apart
+        .into_iter()
+        .chain(folders(kind))
+        .chain(dirs::home_dir());
+    let found = folders.find(|dir| !dir.as_os_str().is_empty() && dir.is_dir());
+    found.unwrap_or_else(|| "/".into())
+}
+
+pub(super) fn use_folder(kind: &str, folder: &Path) {
+    if let Some(list) = memory(FOLDERS_USED) {
+        let _ = revise(&list, |known: &mut Folders| {
+            put_first(known.entry(kind.to_owned()).or_default(), folder, USED);
+        });
+    }
 }
 
 pub(super) fn visit(path: &Path) {
     let short_lived = [std::env::temp_dir(), "/tmp".into(), "/var/tmp".into()];
     if !short_lived.iter().any(|dir| path.starts_with(dir))
-        && let Some(list) = memory()
+        && let Some(list) = memory(PROJECTS)
     {
         let _ = remember(&list, path);
     }
 }
 
 fn remember(list: &Path, path: &Path) -> io::Result<()> {
-    revise(list, |paths| {
-        paths.retain(|old| old != path);
-        paths.insert(0, path.to_owned());
-        paths.truncate(MEMORY);
-    })
+    revise(list, |paths| put_first(paths, path, MEMORY))
+}
+
+fn put_first(paths: &mut Vec<PathBuf>, path: &Path, most: usize) {
+    paths.retain(|old| old != path);
+    paths.insert(0, path.to_owned());
+    paths.truncate(most);
 }
 
 fn follow(list: &Path, from: &Path, to: &Path) -> io::Result<()> {
-    revise(list, |paths| {
+    revise(list, |paths: &mut Vec<PathBuf>| {
         for path in paths {
             if path == from {
                 *path = to.to_owned();
@@ -362,15 +406,18 @@ fn follow(list: &Path, from: &Path, to: &Path) -> io::Result<()> {
     })
 }
 
-fn revise(list: &Path, change: impl FnOnce(&mut Vec<PathBuf>)) -> io::Result<()> {
+fn revise<T>(list: &Path, change: impl FnOnce(&mut T)) -> io::Result<()>
+where
+    T: Clone + Default + DeserializeOwned + PartialEq + Serialize,
+{
     let _alone = WRITING.lock();
-    let old = remembered(list);
-    let mut paths = old.clone();
-    change(&mut paths);
-    if paths == old {
+    let old: T = remembered(list);
+    let mut new = old.clone();
+    change(&mut new);
+    if new == old {
         return Ok(());
     }
-    let text = serde_json::to_vec_pretty(&paths)?;
+    let text = serde_json::to_vec_pretty(&new)?;
     let folder = list.parent().unwrap_or(list);
     fs::create_dir_all(folder)?;
     let mut file = blank(folder)?;
@@ -537,21 +584,19 @@ mod tests {
     fn the_last_file_comes_first_and_the_list_stays_short() {
         let (_folder, root) = folder();
         let list = root.join("state/recent.json");
+        let known = || remembered::<Vec<PathBuf>>(&list);
         let file = |n: usize| PathBuf::from(format!("/w/{n}.json"));
         for n in (0..MEMORY + 5).chain([MEMORY, MEMORY]) {
             remember(&list, &file(n)).unwrap();
         }
-        let paths = remembered(&list);
+        let paths = known();
         assert_eq!(paths.len(), MEMORY);
         assert_eq!(paths[..2], [file(MEMORY), file(MEMORY + 4)]);
         follow(&list, Path::new("/w"), Path::new("/v")).unwrap();
-        assert_eq!(
-            remembered(&list)[0],
-            Path::new("/v").join(format!("{MEMORY}.json"))
-        );
+        assert_eq!(known()[0], Path::new("/v").join(format!("{MEMORY}.json")));
         fs::write(&list, "{").unwrap();
-        assert!(remembered(&list).is_empty());
+        assert!(known().is_empty());
         remember(&list, &file(1)).unwrap();
-        assert_eq!(remembered(&list), [file(1)]);
+        assert_eq!(known(), [file(1)]);
     }
 }

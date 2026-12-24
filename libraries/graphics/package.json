@@ -38,6 +38,8 @@
       "resize": "./resize.js",
       "image-size": "./image-size.js",
       "place-image": "./place-image.js",
+      "warp": "./warp.js",
+      "time-map": "./time-map.js",
       "shape": "./shape.js",
       "path": "./path.js",
       "paint": "./paint.js",

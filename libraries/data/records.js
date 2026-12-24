@@ -6,6 +6,14 @@ const own = Object.hasOwn, known = value => value !== null && value !== undefine
 export const typeNames = Object.keys(types);
 export const isRecord = value => known(value) && typeof value === "object" && !Array.isArray(value) && !own(value, "resourceId");
 
+const counts = name => String(name >>> 0) === name && name !== "4294967295";
+
+function inOrder(names) {
+  const first = names.findIndex(name => !counts(name));
+  if (first < 1) return names;
+  return [...names.filter(name => !counts(name)), ...names.filter(counts)];
+}
+
 const part = (value, step) => typeof step === "number" ? Array.isArray(value) ? value[step] : undefined
   : known(value) && typeof value === "object" && !Array.isArray(value) && own(value, step) ? value[step] : undefined;
 
@@ -116,7 +124,7 @@ export function look(data, place) {
   const seen = { place: [...path] };
   while (search() && found.some(holds)) path.push(true);
   const records = found.filter(isRecord), lists = found.filter(Array.isArray);
-  if (records.length) seen.steps = [...new Set(records.flatMap(Object.keys))];
+  if (records.length) seen.steps = inOrder([...new Set(records.flatMap(Object.keys))]);
   else if (lists.length) seen.count = Math.max(...lists.map(({ length }) => length));
   else seen.alone = found[0] ?? null;
   return { ...seen, path };

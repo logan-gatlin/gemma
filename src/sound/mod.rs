@@ -49,6 +49,7 @@ pub enum Pass {
 pub enum Voice {
     Clip { file: PathBuf, turn: u32 },
     Tone { tone: Tone },
+    Noise {},
     Input { device: String },
     Mix { from: Vec<Id> },
     Product { from: Vec<Id> },
@@ -59,7 +60,7 @@ pub enum Voice {
 impl Voice {
     fn from(&self) -> &[Id] {
         match self {
-            Self::Clip { .. } | Self::Tone { .. } | Self::Input { .. } => &[],
+            Self::Clip { .. } | Self::Tone { .. } | Self::Noise {} | Self::Input { .. } => &[],
             Self::Mix { from } | Self::Product { from } => from,
             Self::Filter { from, .. } | Self::Echo { from, .. } => from,
         }

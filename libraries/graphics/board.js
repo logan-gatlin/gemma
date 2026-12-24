@@ -136,6 +136,17 @@ export function grip([x, y], action, r = 11, data) {
   return gp.div().absolute().left(x - r).top(y - r).size(2 * r).cursor("grab").onDrag(ui.action(action, data));
 }
 
+export function pair(context, key, labels, options) {
+  const width = 133, height = 34;
+  return ui.ports(ui.row(labels.map((label, i) => instruments.numberFace(context, key, {
+    width, height, inlineEntry: true, path: [i], ...options,
+  }, (p, { value, color, entry, unit }) => {
+    p.well(0, 0, width, height);
+    p.text(10, 22, label, instruments.low, 12, "start");
+    p.number(value, { x: 55, width: width - 66, size: 15, slots: 1, compact: true, color, entry, unit });
+  })), { gap: "joined" }), { input: key });
+}
+
 export function slats() {
   const steel = gp.canvas(({ draw, width, height }) => {
     for (let i = 0; i < 3; i++) draw.rect(0, i * height / 3, width, height / 3 - 0.8, { fill: gp.linear("#f2f5f3", "#97a3a7") });

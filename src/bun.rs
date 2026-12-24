@@ -1,4 +1,4 @@
-use crate::{profiler, scripts::Scripts, words};
+use crate::{profiler, project::moved, scripts::Scripts, words};
 use serde_json::{Value, json};
 use std::{
     collections::{HashMap, HashSet},
@@ -427,6 +427,23 @@ impl Bun {
             overlay,
             Some(&self.interrupt),
         )
+    }
+
+    pub fn move_to(&mut self, from: &Path, to: &Path) -> Result<(), String> {
+        self.root = moved(&self.root, from, to);
+        self.session = Arc::new(());
+        for command in Arc::make_mut(&mut self.setup) {
+            let mut request: Value = serde_json::from_slice(command).map_err(|e| e.to_string())?;
+            if request[0] == "register"
+                && let Some(origin) = request[3].as_str()
+            {
+                request[3] = json!(moved(Path::new(origin), from, to));
+                let mut bytes = serde_json::to_vec(&request).map_err(|e| e.to_string())?;
+                bytes.push(b'\n');
+                *command = Arc::new(bytes);
+            }
+        }
+        self.request(&json!(["move", from, to])).map(drop)
     }
 
     fn spawn(&mut self) -> Result<(), String> {

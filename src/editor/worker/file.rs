@@ -6,7 +6,7 @@ use crate::editor::{
     workspace::{Event, Layout, MISSING, Revision, Store, Workspace},
 };
 use futures::{StreamExt as _, channel::mpsc as asynchronous, executor::block_on};
-use gemma::Graph;
+use gemma::{Graph, project::moved};
 use std::{
     path::{Path, PathBuf},
     sync::mpsc,
@@ -95,7 +95,6 @@ pub struct Arrival {
 impl Arrival {
     pub fn relieve(self, worker: &mut Worker) -> (asynchronous::UnboundedReceiver<Reply>, Reply) {
         let mut old = std::mem::replace(worker, self.worker);
-        worker.step = old.step;
         if let Some(file) = &old.file {
             file.store.leave();
         }
@@ -311,9 +310,16 @@ impl Worker {
                 let Some(next) = file.next.take_if(|next| next.number == number) else {
                     return;
                 };
-                file.away &= result.is_ok();
+                let renamed = std::mem::take(&mut file.away);
                 file.moved = Some(result.map(|made| {
                     close(std::mem::replace(&mut file.store, next.store));
+                    if renamed && made.path.ends_with("workspace.json") {
+                        let folder = |path: &Path| path.parent().map(Path::to_owned);
+                        self.moved = folder(&file.path).zip(folder(&made.path));
+                    }
+                    if let Some((from, to)) = &self.moved {
+                        file.root = moved(&file.root, from, to);
+                    }
                     file.path = made.path;
                     self.project_warning = None;
                     file.loaded = true;

@@ -399,7 +399,7 @@ pub struct History {
     past: Vec<Step>,
     future: Vec<Step>,
     open: Option<u64>,
-    pub(super) origin: Pos,
+    origin: Pos,
     trip: Option<Trip>,
 }
 

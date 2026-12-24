@@ -728,6 +728,7 @@ pub struct Progress {
     pub io_changed: bool,
     #[serde(default)]
     pub running: usize,
+    pub look: Option<f64>,
     #[serde(skip)]
     pub restarted: bool,
 }
@@ -769,6 +770,11 @@ impl TryFrom<crate::PreviewFrame> for DisplayFrame {
 }
 
 impl LiveGraph {
+    pub fn move_to(&mut self, from: &Path, to: &Path) -> Result<(), Error> {
+        let runtime = &mut self.engine.runtime;
+        runtime.move_to(from, to).map_err(Error::Runtime)
+    }
+
     pub fn install_ui(&mut self, source: &str) -> Result<(), Error> {
         self.engine
             .request(json!(["installUi", source]))

@@ -1,18 +1,58 @@
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf, is_separator};
 
-pub fn typed(text: &str, folder: &Path, home: Option<&Path>) -> Option<PathBuf> {
-    let text = text.trim();
-    if text.is_empty() {
-        return None;
-    }
-    let path = match (text.strip_prefix('~'), home) {
-        (Some(""), Some(home)) => home.to_owned(),
-        (Some(rest), Some(home)) if rest.starts_with(std::path::is_separator) => {
-            home.join(rest.trim_start_matches(std::path::is_separator))
-        }
-        _ => folder.join(text),
+fn plain(text: &str) -> String {
+    let text = text.trim().trim_matches(['"', '\'']);
+    let Some(address) = text.strip_prefix("file://") else {
+        return text.into();
     };
-    Some(path)
+    let mut parts = address.split('%');
+    let mut bytes = parts.next().unwrap_or_default().as_bytes().to_vec();
+    for part in parts {
+        let code = part.get(..2).and_then(|n| u8::from_str_radix(n, 16).ok());
+        bytes.push(code.unwrap_or(b'%'));
+        bytes.extend_from_slice(&part.as_bytes()[if code.is_some() { 2 } else { 0 }..]);
+    }
+    String::from_utf8_lossy(&bytes).into_owned()
+}
+
+pub fn typed(text: &str, base: &Path, home: Option<&Path>) -> Option<(PathBuf, String)> {
+    let mut text = plain(text);
+    if text == "~" || text.ends_with("/..") {
+        text.push('/');
+    }
+    let (folder, name) = text.split_at(text.rfind(is_separator)? + 1);
+    let inner = folder.strip_prefix('~').zip(home);
+    let folder = match inner.filter(|(rest, _)| rest.starts_with(is_separator)) {
+        Some((rest, home)) => home.join(rest.trim_start_matches(is_separator)),
+        None => base.join(folder),
+    };
+    let mut tidy = PathBuf::new();
+    for part in folder.components() {
+        match part {
+            Component::CurDir => {}
+            Component::ParentDir => _ = tidy.pop(),
+            part => tidy.push(part),
+        }
+    }
+    Some((tidy, name.to_owned()))
+}
+
+pub fn trail(folder: &Path, home: Option<&Path>) -> Vec<(String, PathBuf)> {
+    let home = home.filter(|home| folder.starts_with(home));
+    let mut parts: Vec<_> = folder
+        .ancestors()
+        .take_while(|path| home.is_none_or(|home| path.starts_with(home)))
+        .map(|path| {
+            let name = match path.file_name() {
+                _ if home == Some(path) => "Home".into(),
+                Some(name) => name.to_string_lossy().into_owned(),
+                None => path.display().to_string(),
+            };
+            (name, path.to_owned())
+        })
+        .collect();
+    parts.reverse();
+    parts
 }
 
 pub fn full(path: &Path, home: Option<&Path>) -> String {
@@ -62,17 +102,27 @@ mod tests {
     #[test]
     fn typed_paths_start_at_home_or_in_the_folder_of_the_file() {
         let (folder, home) = (Path::new("/p/songs"), Some(Path::new("/home/ada")));
-        let typed = |text| typed(text, folder, home);
-        assert_eq!(typed("  "), None);
-        assert_eq!(typed("beat.json"), Some("/p/songs/beat.json".into()));
-        assert_eq!(typed(" /x/beat.json\n"), Some("/x/beat.json".into()));
-        assert_eq!(typed("~/beat.json"), Some("/home/ada/beat.json".into()));
-        assert_eq!(typed("~"), Some("/home/ada".into()));
-        assert_eq!(typed("~beat.json"), Some("/p/songs/~beat.json".into()));
-        assert_eq!(
-            super::typed("~/a", folder, None),
-            Some("/p/songs/~/a".into())
-        );
+        let typed = |text, home| {
+            let (folder, name) = typed(text, folder, home)?;
+            Some((folder.to_str()?.to_owned(), name))
+        };
+        for (text, folder, name) in [
+            (" /x/beat.json\n", "/x", "beat.json"),
+            ("/", "/", ""),
+            ("~/beat.json", "/home/ada", "beat.json"),
+            ("~", "/home/ada", ""),
+            ("old/beat", "/p/songs/old", "beat"),
+            ("../b//", "/p/b", ""),
+            ("./../..", "/", ""),
+            ("'/x/a b.png'", "/x", "a b.png"),
+            ("file:///x/a%20b%C3%A4.png", "/x", "a b\u{e4}.png"),
+            ("/x/100%.png", "/x", "100%.png"),
+        ] {
+            assert_eq!(typed(text, home), Some((folder.into(), name.into())));
+        }
+        assert_eq!([typed("  ", home), typed("beat", home)], [None, None]);
+        let odd = typed("~/a", None);
+        assert_eq!(odd, Some(("/p/songs/~".into(), "a".into())));
     }
 
     #[cfg(unix)]

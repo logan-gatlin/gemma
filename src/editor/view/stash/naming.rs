@@ -10,6 +10,7 @@ use crate::editor::{
 };
 use gpui::{Entity, Subscription};
 use gpui_component::input::{Input, InputEvent, InputState};
+use std::{fs, io::ErrorKind};
 
 const ROWS: f32 = 5.5;
 const ROW: f32 = 30.;
@@ -21,6 +22,7 @@ enum Goal {
         at: usize,
     },
     Rename(Thing),
+    Folder(PathBuf),
 }
 
 pub(in crate::editor::view) struct Naming {
@@ -106,6 +108,16 @@ impl Editor {
         if let Some((name, _)) = self.named_thing(&thing) {
             self.open_naming(Goal::Rename(thing), name, at, window, cx);
         }
+    }
+
+    pub(in crate::editor::view) fn name_folder(
+        &mut self,
+        above: PathBuf,
+        at: Pos,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.open_naming(Goal::Folder(above), String::new(), at, window, cx);
     }
 
     fn open_naming(
@@ -279,6 +291,20 @@ impl Editor {
                 });
                 (work, None)
             }
+            Goal::Folder(above) => {
+                let (folder, title) = (above.join(&name), name.clone());
+                let work = cx.background_spawn(async move {
+                    fs::create_dir(&folder).map_err(|error| match error.kind() {
+                        ErrorKind::AlreadyExists => Refusal::Taken(title),
+                        ErrorKind::PermissionDenied => {
+                            Refusal::Other("You may not make anything in this folder.".into())
+                        }
+                        _ => error.into(),
+                    })?;
+                    Ok(Some(folder))
+                });
+                (work, None)
+            }
             Goal::Save { cards, mains, at } => {
                 let (cards, main) = (cards.clone(), mains[*at].clone());
                 let folder = folder(&self.worker.snapshot.project.root);
@@ -315,6 +341,15 @@ impl Editor {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let made = |naming: &mut Naming| matches!(naming.goal, Goal::Folder(_));
+        if self.naming().is_some_and(made)
+            && let Ok(Some(folder)) = done
+        {
+            self.shut_popup(window, cx);
+            return self
+                .browser
+                .update(cx, |browser, cx| browser.made(folder, window, cx));
+        }
         if let Ok(Some(project)) = &done {
             self.gallery
                 .update(cx, |gallery, _| gallery.keep_mark(project.clone()));
@@ -417,6 +452,7 @@ impl Editor {
                 let name = self.named_thing(thing).map(|(name, _)| name);
                 (format!("Rename {}", name.unwrap_or_default()), None)
             }
+            Goal::Folder(_) => ("New folder".into(), None),
             Goal::Save { cards, mains, at } => {
                 notes = self.notes(cards, &mains[*at]);
                 let text = naming.field.read(cx).value();
@@ -475,6 +511,7 @@ impl Editor {
         let verb = match &naming.goal {
             _ if busy => "Saving",
             Goal::Rename(_) => "Rename",
+            Goal::Folder(_) => "Make",
             Goal::Save { .. } if sure => "Replace",
             Goal::Save { .. } => "Save",
         };

@@ -2,15 +2,16 @@ import { createTexture, input, instruments, string, texture, ui } from "@gemma/c
 import { readImage } from "./image-file.js";
 
 const height = 148;
-const kinds = { title: "Choose an image", filters: [["Images", ["jpg", "jpeg", "jfif", "png", "webp", "gif", "bmp"]]] };
+const kinds = { filters: [["Images", ["jpg", "jpeg", "jfif", "png", "webp", "gif", "bmp"]]] };
 
 export default {
   name: "Image",
   inputs: { path: input(string(), "") },
   outputs: { image: texture() },
   labels: { inputs: { path: "File" } },
-  async execute({ inputs: { path }, signal }) {
+  async execute({ inputs: { path }, signal, watchFile }) {
     if (!path) return null;
+    watchFile(path);
     const { data, ...size } = await readImage(path, signal);
     return { image: createTexture(size, data) };
   },
@@ -21,10 +22,7 @@ export default {
       instruments.mount(instruments.picturePanel(image,
         { width: 212, height, name, sized: true, fault: image || busy ? undefined : error }), {}, { image: height / 2 }),
       ui.textLine("path", { hint: "From the project folder" }),
-      instruments.springKeys([
-        [ui.file("path", kinds), "Choose…", ports.path.connected],
-        [ui.again(), "Reload", !path],
-      ]),
+      instruments.springKeys([[ui.file("path", kinds), "Choose…", ports.path.connected]], { width: 212 }),
     ];
   },
 

@@ -4,6 +4,7 @@
   const kinds = {
     clip: { fixed: { file: "string" }, numbers: ["position"] },
     tone: { fixed: { tone: ["sine", "triangle", "saw", "square"] }, numbers: ["frequency"] },
+    noise: { numbers: [] },
     input: { fixed: { device: "string" }, numbers: [] },
     mix: { many: true, numbers: null },
     product: { many: true, numbers: [] },
@@ -66,6 +67,19 @@
     asked.clear();
     return paths;
   }
+
+  function move(place) {
+    for (const known of [files, users]) {
+      const entries = [...known];
+      known.clear();
+      for (const [file, value] of entries) known.set(place(file), value);
+    }
+    const paths = wants();
+    for (const file of paths) asked.add(place(file));
+    for (const { fixed } of voices.values()) if (fixed.file) fixed.file = place(fixed.file);
+  }
+
+  const follows = () => files.size > 0;
 
   const opening = () => users.keys().reduce((count, file) => count + (files.get(file)?.whole ? 0 : 1), 0);
 
@@ -219,5 +233,5 @@
     loose = true;
   }
 
-  return { isSound, enter, spot, begin, create, open, learn, wants, opening, collect, listen, receive, reset, listens: () => taps.size > 0, leave() { owner = undefined; } };
+  return { isSound, enter, spot, begin, create, open, learn, wants, move, opening, follows, collect, listen, receive, reset, listens: () => taps.size > 0, leave() { owner = undefined; } };
 })

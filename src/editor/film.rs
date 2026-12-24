@@ -11,6 +11,7 @@ use std::{
 mod screen;
 
 const PATIENCE: Duration = Duration::from_secs(30);
+const RESULTS: Duration = Duration::from_secs(5);
 const MARGIN: f32 = 14.;
 const PLUG: f32 = 58.;
 const BITS: u16 = 16;
@@ -105,6 +106,7 @@ impl Editor {
                     return self.wrap(None, problems, cx);
                 }
                 film.phase = Phase::Settling;
+                film.since = Instant::now();
                 let subject = &scene.subject;
                 self.go_to(subject, window.viewport_size());
                 self.settle_view();
@@ -115,7 +117,11 @@ impl Editor {
                 self.worker.queue(Edit::Transport(Command::Seek(at)));
                 cx.notify();
             }
-            Phase::Settling if self.worker.settled() && self.canvas.still() => {
+            Phase::Settling
+                if self.worker.settled()
+                    && self.canvas.still()
+                    && (film.since.elapsed() > RESULTS || !self.worker.busy(&scene.subject)) =>
+            {
                 let opened = scene.open && self.open_case(&scene.subject);
                 if !opened && self.frame_subject(scene.zoom, window) {
                     self.film.as_mut().unwrap().frame += 1;

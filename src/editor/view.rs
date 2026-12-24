@@ -34,7 +34,7 @@ pub(super) use authoring::Authoring;
 use cables::{Connections, Face, Jack, Ports, Ring};
 use cards::Wire;
 pub(super) use cards::{Canvas, Change};
-pub(super) use files::{Exit, FileBar, Gallery};
+pub(super) use files::{Browser, Exit, FileBar, Gallery};
 use gemma::Place;
 pub(super) use glimpse::{Faces, Glimpse};
 use gpui::{
@@ -871,8 +871,13 @@ impl Editor {
         self.picker.is_none()
             && !self.authoring.editing()
             && self.popup.is_none()
-            && !files.has_input()
+            && !files.filing()
             && !files.gallery()
+    }
+
+    fn raised(&self, now: Instant, cx: &gpui::App) -> f32 {
+        let gallery = self.gallery.read(cx).travel(now);
+        gallery.max(self.browser.read(cx).travel(now))
     }
 
     fn canvas_free(&self) -> bool {
@@ -905,7 +910,9 @@ impl Render for Editor {
         let view = window.viewport_size();
         self.advance_library(view, now, window, cx);
         let gallery = self.gallery_layer(view, now, window, cx);
-        let raised = self.gallery.read(cx).travel(now);
+        let browser = self.browser_layer(view, now, window, cx);
+        let files = self.browser.read(cx).travel(now) > 0.;
+        let raised = self.raised(now, cx);
         let covered = raised >= 1.;
         let diving = self.advance_dive(view, now);
         let opening = if self.viewport.size().is_none() {
@@ -1096,7 +1103,10 @@ impl Render for Editor {
             )
             .children(library)
             .children(gallery)
-            .when(self.file().is_some(), |s| s.child(self.add_button(now, cx)))
+            .children(browser)
+            .when(self.file().is_some() || files, |s| {
+                s.child(self.add_button(now, cx))
+            })
             .children(flying)
             .children(self.remark(cx))
             .children(popup)
@@ -1113,7 +1123,9 @@ impl Render for Editor {
                         })),
                 )
             })
-            .when_some(self.draft_panel(), |s, panel| s.child(panel))
+            .when_some(self.draft_panel().filter(|_| !files), |s, panel| {
+                s.child(panel)
+            })
             .children(cover)
             .children(last)
             .map(|s| {

@@ -252,8 +252,8 @@ impl Tree<'_> {
                     let Some(old) = spec.config.get(&target.key) else {
                         return;
                     };
-                    if let Press::File { title, filters, .. } = &action {
-                        this.choose_file(target.clone(), title, filters, window, cx);
+                    if let Press::File { filters, .. } = &action {
+                        this.choose_file(target.clone(), filters, window, cx);
                         return;
                     }
                     if let Press::Learn { wish, .. } = &action {

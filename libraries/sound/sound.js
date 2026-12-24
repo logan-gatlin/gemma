@@ -2,7 +2,6 @@ import { boolean, createSound, input, instruments, number, role, sound, string, 
 
 const width = 264, height = 124, rim = 10, foot = 14, middle = 57, reach = 38, columns = 122;
 const kinds = {
-  title: "Choose a sound",
   filters: [["Sounds", ["wav", "flac", "mp3", "m4a", "aac", "ogg", "oga", "opus", "aiff", "aif", "caf", "mka", "webm", "mkv", "mp4", "mov"]]],
 };
 

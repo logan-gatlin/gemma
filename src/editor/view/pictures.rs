@@ -1,6 +1,7 @@
 use super::{Faces, Glimpse};
-use crate::editor::workspace::Workspace;
-use gpui::{AppContext as _, Context, RenderImage, Task};
+use crate::editor::{disk::apart, workspace::Workspace};
+use gpui::{Context, RenderImage, Task};
+use image::ImageDecoder as _;
 use std::{
     collections::HashMap,
     io::Cursor,
@@ -46,7 +47,7 @@ pub fn likeness(
     faces: &Faces,
     room: Extent,
 ) -> Option<Likeness> {
-    if let Some(picture) = png.and_then(|png| picture(&png, room)) {
+    if let Some(picture) = png.and_then(|png| picture(png, room)) {
         return Some(Likeness::Picture(picture));
     }
     let map = Glimpse::of(contents().filter(|_| faces.known())?, faces)?;
@@ -79,6 +80,10 @@ impl<V: Clone + PartialEq + 'static> Pictures<V> {
     pub fn get(&self, path: &Path) -> Option<(Option<&Likeness>, Instant)> {
         let print = self.prints.get(path)?;
         Some((print.likeness.as_ref(), print.since))
+    }
+
+    pub fn give_up(&mut self) {
+        self.coming.clear();
     }
 
     fn put(&mut self, path: PathBuf, mut print: Print<V>) {
@@ -120,10 +125,10 @@ impl<V: Clone + PartialEq + 'static> Pictures<V> {
                 continue;
             }
             let (file, known) = (path.clone(), faces.clone());
-            let made = cx.background_spawn(async move { load(&file, &known, room) });
+            let made = apart(move || load(&file, &known, room));
             let (file, faces, version) = (path.clone(), faces.clone(), version.clone());
             let task = cx.spawn(async move |this, cx| {
-                let likeness = made.await;
+                let likeness = made.await.flatten();
                 let _ = this.update(cx, |this, cx| {
                     let print = Print {
                         likeness,
@@ -140,13 +145,22 @@ impl<V: Clone + PartialEq + 'static> Pictures<V> {
     }
 }
 
-fn picture(png: &[u8], room: Extent) -> Option<Picture> {
-    let mut reader = image::ImageReader::with_format(Cursor::new(png), image::ImageFormat::Png);
+pub fn picture(bytes: Vec<u8>, room: Extent) -> Option<Picture> {
+    let mut reader = image::ImageReader::new(Cursor::new(bytes));
+    reader = reader.with_guessed_format().ok()?;
     let mut limits = image::Limits::default();
     limits.max_image_width = Some(LARGEST);
     limits.max_image_height = Some(LARGEST);
     reader.limits(limits);
-    let mut source = reader.decode().ok()?.into_rgba8();
+    let mut decoder = reader.into_decoder().ok()?;
+    let turned = decoder.orientation().ok()?;
+    let mut source = image::DynamicImage::from_decoder(decoder).ok()?;
+    let (width, height) = (2 * room.0, 2 * room.1);
+    if source.width() > width || source.height() > height {
+        source = source.thumbnail(width, height);
+    }
+    source.apply_orientation(turned);
+    let mut source = source.into_rgba8();
     back(&mut source);
     let extent = fit(source.dimensions(), room);
     let mut pixels = if extent == source.dimensions() {
@@ -250,20 +264,20 @@ mod tests {
             (40..50, 50..70) => Rgba([10, 20, 30, 255]),
             _ => Rgba([236, 226, 203, 255]),
         });
-        let print = picture(&png(&page), (320, 200)).unwrap();
+        let print = picture(png(&page), (320, 200)).unwrap();
         assert_eq!((print.extent, print.mat), ((150, 200), Some(0xece2cb)));
         assert_eq!(print.image.as_bytes(0).unwrap()[..4], [203, 226, 236, 255]);
         let scene = RgbaImage::from_fn(160, 100, |x, _| Rgba([x as u8, 0, 0, 255]));
-        assert_eq!(picture(&png(&scene), (320, 200)).unwrap().mat, None);
+        assert_eq!(picture(png(&scene), (320, 200)).unwrap().mat, None);
         let ink = |color: u8| {
             let text = RgbaImage::from_fn(90, 120, |x, y| match (x, y) {
                 (40..50, 50..70) => Rgba([color, color, color, 255]),
                 _ => Rgba([0; 4]),
             });
-            let print = picture(&png(&text), (320, 200)).unwrap();
+            let print = picture(png(&text), (320, 200)).unwrap();
             print.mat.unwrap().to_be_bytes()[1..].to_vec()
         };
         assert_eq!((ink(0), ink(255)), (PAPER.to_vec(), SLATE.to_vec()));
-        assert!(picture(b"not a picture", (320, 200)).is_none());
+        assert!(picture(b"not a picture".to_vec(), (320, 200)).is_none());
     }
 }

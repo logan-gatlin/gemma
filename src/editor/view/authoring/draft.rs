@@ -10,6 +10,7 @@ use super::{
     surface::Surface,
     *,
 };
+use gemma::project::moved;
 use gpui::{App, ClipboardItem, EventEmitter, FocusHandle, RenderImage};
 use gpui_component::input::RopeExt;
 use search::{Search, Tool};
@@ -238,6 +239,17 @@ impl Draft {
     pub fn lock(&mut self, error: String, cx: &mut Context<Self>) {
         self.origin.iter_mut().for_each(|o| o.editable = false);
         self.reject(error, cx);
+    }
+
+    pub fn move_to(&mut self, from: &Path, to: &Path, cx: &mut Context<Self>) {
+        if let Some(origin) = &mut self.origin {
+            origin.path = moved(&origin.path, from, to);
+            origin.root = moved(&origin.root, from, to);
+        }
+        if let Destination::File { path, .. } = &mut self.destination {
+            *path = moved(path, from, to);
+        }
+        self.follow(cx);
     }
 
     pub fn follow(&mut self, cx: &mut Context<Self>) {

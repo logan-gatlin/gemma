@@ -163,7 +163,6 @@ pub enum Press {
     },
     File {
         binding: String,
-        title: String,
         #[serde(default)]
         filters: Vec<(String, Vec<String>)>,
     },

@@ -430,6 +430,7 @@ impl Desk {
                 Kind::Clip(Box::new(clip))
             }
             Voice::Tone { tone } => Kind::tone(*tone, number(0)),
+            Voice::Noise {} => Kind::noise(slot),
             Voice::Input { device } => {
                 if !self.awake {
                     return None;
@@ -749,7 +750,11 @@ fn turn(seat: &Seat, which: usize, value: Option<f64>, rate: f64, change: &mut C
     let value = tame(value);
     let value = match (&seat.voice, which) {
         (
-            Voice::Clip { .. } | Voice::Input { .. } | Voice::Mix { .. } | Voice::Product { .. },
+            Voice::Clip { .. }
+            | Voice::Noise {}
+            | Voice::Input { .. }
+            | Voice::Mix { .. }
+            | Voice::Product { .. },
             _,
         ) => return,
         (Voice::Echo { .. }, 0) => value * rate,

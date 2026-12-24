@@ -7,7 +7,7 @@ use super::{
 };
 use gemma::{
     Kit, Project, Scripts,
-    project::{SCRIPTS, module_file},
+    project::{SCRIPTS, module_file, moved},
 };
 use regex::Regex;
 use sha2::{Digest, Sha256};
@@ -102,6 +102,21 @@ impl Sources {
                     .get(key)
                     .is_some_and(|old| old != path)
             })
+    }
+
+    pub fn move_to(&mut self, from: &Path, to: &Path) {
+        let place = |path: &PathBuf| moved(path, from, to);
+        let shared = self.shared.iter();
+        let shared = shared.map(|(path, text)| (place(path), text.clone()));
+        let imports = std::mem::take(&mut self.imports).into_iter();
+        self.shared = Arc::new(shared.collect());
+        self.imports = imports.map(|(path, text)| (place(&path), text)).collect();
+        self.project = Arc::new(self.project.moved(from, to));
+        if let Some(gemma) = &mut self.gemma {
+            gemma.base = place(&gemma.base);
+        }
+        let scripts = Arc::make_mut(&mut self.scripts);
+        scripts.libraries = scripts.libraries.as_ref().map(place);
     }
 
     pub fn path(&self, stem: &str) -> PathBuf {

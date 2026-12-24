@@ -1,18 +1,20 @@
-mod chooser;
+mod browser;
 mod field;
 mod flow;
 mod gallery;
 mod names;
 mod seam;
+mod wall;
 
 use super::{
     super::{projects::home, workspace::UNLOADED},
     *,
 };
-use chooser::Choice;
+pub(in crate::editor) use browser::Browser;
+use browser::{BrowserEvent, Wish};
 pub(super) use flow::Command;
 pub(in crate::editor) use flow::Exit;
-use flow::{Code, Failure, Request, Risk, SAVE, SAVE_AS, Trouble};
+use flow::{Code, Errand, Failure, Request, Risk, SAVE, SAVE_AS, Trouble};
 use flow::{FOREIGN, Next, Question, Step, Way};
 pub(in crate::editor) use gallery::Gallery;
 use gallery::{GalleryEvent, Stage};
@@ -28,6 +30,9 @@ pub(super) const LIT: u32 = 0x2d333e;
 
 pub(super) const TOP: f32 = ADD_INSET + ADD_SIZE + 7.;
 const SAID: Duration = Duration::from_secs(2);
+const HEAD: f32 = 72.;
+const SEARCH: f32 = 460.;
+const SIDE: f32 = 200.;
 const PATIENCE: Duration = Duration::from_millis(300);
 
 #[derive(Clone, Default, PartialEq)]
@@ -48,6 +53,7 @@ impl Status {
 pub(super) enum FileEvent {
     Begin,
     Browse,
+    Choose(Errand),
     Moved,
     Send(Request),
     Exit(Exit),
@@ -66,9 +72,8 @@ pub(in crate::editor) struct FileBar {
     status: Status,
     flow: flow::Flow,
     away: Option<String>,
-    dialog: Option<Task<()>>,
+    making: Option<Task<()>>,
     fresh: Option<PathBuf>,
-    field: Option<(Entity<InputState>, String)>,
     said: Option<Task<()>>,
     title: String,
 }
@@ -150,16 +155,20 @@ fn user_folder() -> Option<PathBuf> {
 }
 
 impl FileBar {
-    pub(super) fn has_input(&self) -> bool {
-        matches!(self.flow.step, Step::Typing(_))
-    }
-
     pub(super) fn covers(&self) -> bool {
-        self.status.editing && (self.flow.open() || self.waiting())
+        self.status.editing && (self.flow.open() || self.waiting() || self.choosing())
     }
 
     fn waiting(&self) -> bool {
-        self.flow.cancellable() || self.flow.leaving()
+        self.flow.opening() || self.flow.leaving()
+    }
+
+    pub(super) fn filing(&self) -> bool {
+        self.flow.errand().is_some()
+    }
+
+    pub(super) fn choosing(&self) -> bool {
+        matches!(self.flow.step, Step::Choosing(_))
     }
 
     pub(super) fn gallery(&self) -> bool {
@@ -282,7 +291,7 @@ impl FileBar {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Verdict {
-        if self.flow.cancellable() {
+        if self.flow.opening() {
             self.cancel(window, cx);
         }
         let next = self.leave(code, unsaved, refused, exit);
@@ -321,7 +330,7 @@ impl FileBar {
             Next::Browse => cx.emit(FileEvent::Browse),
             Next::Make => {
                 let made = cx.background_spawn(async { home::begin() });
-                self.dialog = Some(cx.spawn_in(window, async move |this, cx| {
+                self.making = Some(cx.spawn_in(window, async move |this, cx| {
                     let made = made.await.map_err(|error| error.to_string());
                     let _ = this.update_in(cx, |this, window, cx| {
                         this.fresh = made.as_ref().ok().cloned();
@@ -330,15 +339,7 @@ impl FileBar {
                     });
                 }));
             }
-            Next::Choose(command) => {
-                let choice = chooser::choose(command, &self.start(command), window, cx);
-                self.dialog = Some(cx.spawn_in(window, async move |this, cx| {
-                    let choice = choice.await;
-                    let _ = this.update_in(cx, |this, window, cx| {
-                        this.chosen(command, choice, window, cx);
-                    });
-                }));
-            }
+            Next::Choose(errand) => cx.emit(FileEvent::Choose(errand)),
             Next::Send(request) => {
                 self.said = None;
                 cx.emit(FileEvent::Send(request));
@@ -353,9 +354,6 @@ impl FileBar {
                 }));
             }
         }
-        if !self.has_input() {
-            self.field = None;
-        }
         if let Some(fresh) = self.fresh.take_if(|fresh| !self.flow.wants(fresh))
             && fresh != self.status.path
         {
@@ -366,75 +364,26 @@ impl FileBar {
         cx.notify();
     }
 
-    fn start(&self, command: Command) -> PathBuf {
-        let current = &self.status.path;
-        let new = match command {
-            Command::SaveAs => home::suggest(current),
-            _ => user_folder()
-                .filter(|_| self.flow.homeless)
-                .map(|dir| dir.join("workspace.json")),
-        };
-        new.unwrap_or_else(|| current.clone())
-    }
-
-    fn chosen(
-        &mut self,
-        command: Command,
-        choice: Choice,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let next = match choice {
-            Ok(Some(path)) => self.flow.picked(command, path, true),
-            Ok(None) => self.flow.cancel(),
-            Err(reason) => {
-                let start = self.start(command);
-                let start = match command {
-                    Command::Open => start.parent().unwrap_or(&start).join(""),
-                    _ => start,
-                };
-                let start = names::full(&start, user_folder().as_deref());
-                let name = start.rfind(std::path::is_separator).map_or(0, |at| at + 1);
-                let name = name..start.len();
-                let field = cx.new(|cx| InputState::new(window, cx).default_value(start));
-                field.update(cx, |field, cx| {
-                    field.focus(window, cx);
-                    field.set_selected_range(name, cx);
-                });
-                self.field = Some((field, reason));
-                self.flow.step = Step::Typing(command);
-                Next::Nothing
-            }
-        };
-        self.follow(next, window, cx);
-    }
-
     fn pick(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
-        let next = self.flow.picked(Command::Open, path, true);
+        let next = self.flow.picked(path);
         self.follow(next, window, cx);
     }
 
     pub(super) fn shut_gallery(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let filing = self.filing();
         self.cancel(window, cx);
-        if self.browsing() {
+        if self.browsing() && !filing {
             self.cancel(window, cx);
         }
     }
 
-    fn submit_path(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let (Step::Typing(command), Some((field, _))) = (&self.flow.step, &self.field) else {
-            return;
-        };
-        let folder = self.status.path.parent().unwrap_or(Path::new(""));
-        let text = field.read(cx).value();
-        if let Some(path) = names::typed(&text, folder, user_folder().as_deref()) {
-            let next = self.flow.picked(*command, path, false);
-            self.follow(next, window, cx);
-        }
+    fn choose(&mut self, errand: Errand, window: &mut Window, cx: &mut Context<Self>) {
+        let next = self.flow.choose(errand);
+        self.follow(next, window, cx);
     }
 
     fn cancel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.dialog = None;
+        self.making = None;
         let next = self.flow.cancel();
         self.follow(next, window, cx);
     }
@@ -459,10 +408,9 @@ impl FileBar {
         let key = e.keystroke.key.as_str();
         let enter = matches!(key, "enter" | "return");
         match &self.flow.step {
-            Step::Typing(_) if enter => self.submit_path(window, cx),
-            Step::Typing(_) if key != "escape" => return false,
+            Step::Choosing(_) => return false,
             _ if key == "escape" && self.waiting() => self.cancel(window, cx),
-            Step::Asking(..) | Step::Typing(_) => match key {
+            Step::Asking(..) => match key {
                 "escape" => self.cancel(window, cx),
                 "up" | "left" => self.flow.mark_next(true),
                 "down" | "right" => self.flow.mark_next(false),
@@ -484,7 +432,6 @@ impl FileBar {
     pub(super) fn state(&self, cx: &Context<Self>) -> Option<Div> {
         let opening = |path: &Path| (format!("Opening {}", names::known(path)), MUTED);
         let (text, color) = match &self.flow.step {
-            Step::Choosing(_) => ("Choosing a file".into(), MUTED),
             Step::Making => ("Making a project".into(), MUTED),
             Step::Running(Request::Open { path, .. }) => opening(path),
             Step::Running(_) => ("Saving".into(), MUTED),
@@ -499,7 +446,7 @@ impl FileBar {
             .text_size(px(13.))
             .text_color(rgb(color))
             .child(text);
-        let cancel = self.flow.cancellable().then(|| {
+        let cancel = self.flow.opening().then(|| {
             row()
                 .size(px(28.))
                 .flex_none()
@@ -523,8 +470,6 @@ impl FileBar {
     pub(super) fn panel(&self, cx: &Context<Self>) -> Option<Div> {
         let panel = match &self.flow.step {
             Step::Asking(question, at) => self.question(question, *at, cx),
-            Step::Typing(command) => self.typing(*command, cx)?,
-            Step::Choosing(_) if self.covers() => self.wait("Choosing a file".into(), cx),
             Step::Running(request) if self.covers() => {
                 let (verb, path) = match request {
                     Request::Open { path, .. } => ("Opening", path),
@@ -541,7 +486,7 @@ impl FileBar {
                 this.cancel(window, cx);
             })
         };
-        let covering = self.status.editing || self.gallery();
+        let covering = self.status.editing || self.gallery() || self.filing();
         let beside = div()
             .absolute()
             .inset_0()
@@ -665,38 +610,6 @@ impl FileBar {
         div().child(panel.with_animation("wait", Animation::new(PATIENCE), late))
     }
 
-    fn typing(&self, command: Command, cx: &Context<Self>) -> Option<Div> {
-        let (field, reason) = self.field.as_ref()?;
-        let (title, verb) = match command {
-            Command::Open => ("Path of the project to open", "Open"),
-            _ => ("Path to save the project to", "Save"),
-        };
-        let cancel = cx.listener(|this, _: &MouseDownEvent, window, cx| {
-            cx.stop_propagation();
-            this.cancel(window, cx);
-        });
-        let submit = cx.listener(|this, _: &MouseDownEvent, window, cx| {
-            cx.stop_propagation();
-            this.submit_path(window, cx);
-        });
-        Some(
-            panel(400.)
-                .child(label(title))
-                .child(
-                    div()
-                        .rounded(px(6.))
-                        .bg(rgb(BG))
-                        .child(Input::new(field).appearance(false).text_size(px(13.))),
-                )
-                .child(muted(reason.as_str()))
-                .child(
-                    buttons()
-                        .child(small("Cancel", false).on_mouse_down(MouseButton::Left, cancel))
-                        .child(small(verb, true).on_mouse_down(MouseButton::Left, submit)),
-                ),
-        )
-    }
-
     fn aside(&self, cx: &Context<Self>) -> Div {
         if self.flow.busy()
             && let Some(state) = self.state(cx)
@@ -727,7 +640,7 @@ impl FileBar {
         row().flex_none().children([browse, new].map(way))
     }
 
-    fn gallery_alarm(&self, cx: &Context<Self>) -> Option<Div> {
+    fn raised_alarm(&self, cx: &Context<Self>) -> Option<Div> {
         let trouble = self.flow.trouble.as_ref()?;
         let alarm = self.trouble(trouble, cx);
         let place = row().absolute().left_0().right_0().bottom(px(20.));
@@ -745,7 +658,11 @@ impl FileBar {
             cx.notify();
         });
         let ways = trouble.ways.iter();
-        let ways = ways.filter(|way| !self.gallery() || **way != Command::Open);
+        let ways = ways.filter(|way| match self.flow.errand() {
+            Some(Errand::Save) => **way != Command::SaveAs,
+            Some(_) => **way != Command::Open,
+            None => !self.gallery() || **way != Command::Open,
+        });
         let ways: Vec<_> = ways.collect();
         let more = !ways.is_empty();
         let ways = buttons().children(ways.into_iter().map(|&way| {

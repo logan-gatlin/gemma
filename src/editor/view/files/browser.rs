@@ -1,0 +1,901 @@
+mod folder;
+mod places;
+
+use super::{
+    wall::{self, Shape, Wall, Way, arriving},
+    *,
+};
+use crate::editor::{
+    disk::apart,
+    motion::{self, Slide},
+    project_preview::{bounded, contents, preview},
+    projects,
+    view::{
+        library::fade,
+        pictures::{Likeness, Pictures, likeness, picture},
+    },
+};
+use folder::{Kind, Listing, Sieve, read, refusal};
+use futures::{StreamExt as _, channel::mpsc};
+use gpui::{ClickEvent, Focusable as _};
+use gpui_component::input::InputEvent;
+use places::{Place, around};
+use std::{ffi::OsString, process::Stdio, time::SystemTime};
+
+const TRAIL: f32 = 40.;
+const PLACES: f32 = 184.;
+const CAPTION: f32 = 38.;
+const NAME: f32 = 12.5;
+const LINE: f32 = 16.;
+const SHAPE: Shape = Shape {
+    edge: 18.,
+    gap: 18.,
+    least: 148.,
+    columns: 12,
+    caption: CAPTION,
+    rows: 16.,
+};
+const QUIET: u32 = 0xc3cad6;
+const FOLDER: u32 = 0x7f8da3;
+const OPEN: u64 = 260;
+const SHUT: u64 = 200;
+const ARRIVE: u64 = 140;
+const LARGEST: u64 = 128 << 20;
+const PICTURES: [&str; 8] = ["png", "jpg", "jpeg", "jfif", "webp", "gif", "bmp", "json"];
+const FILMS: [&str; 5] = ["mp4", "mov", "mkv", "webm", "avi"];
+
+pub(in crate::editor) enum BrowserEvent {
+    Pick(PathBuf),
+    NewFolder(PathBuf, Pos),
+}
+
+pub(in crate::editor::view) struct Wish {
+    pub errand: Errand,
+    pub kind: String,
+    pub endings: Vec<String>,
+}
+
+pub(in crate::editor) struct Browser {
+    input: Entity<InputState>,
+    text: String,
+    name: String,
+    wish: Wish,
+    base: PathBuf,
+    folder: PathBuf,
+    listing: Listing,
+    trouble: Option<String>,
+    shown: Vec<u32>,
+    sieve: Sieve,
+    marked: Option<OsString>,
+    chosen: bool,
+    waiting: bool,
+    places: Vec<Vec<Place>>,
+    wall: Wall,
+    open: Slide,
+    arrived: Option<Slide>,
+    pictures: Pictures<Option<SystemTime>>,
+    reading: Option<Task<()>>,
+    finding: Option<Task<()>>,
+}
+
+impl EventEmitter<BrowserEvent> for Browser {}
+
+fn pictured(entry: &folder::Entry) -> bool {
+    match entry.kind {
+        Kind::Project { .. } => true,
+        Kind::File => PICTURES.iter().chain(&FILMS).any(|e| *e == entry.ending()),
+        Kind::Folder | Kind::Lost => false,
+    }
+}
+
+fn film(path: &Path, (width, height): (u32, u32)) -> Option<Vec<u8>> {
+    let mut from = OsString::from("file:");
+    from.push(path);
+    let (width, height) = (2 * width, 2 * height);
+    let size = format!("scale={width}:{height}:force_original_aspect_ratio=decrease");
+    let made = std::process::Command::new("ffmpeg")
+        .args(["-v", "error", "-nostdin", "-i"])
+        .arg(from)
+        .args(["-frames:v", "1", "-vf", &size, "-c:v", "png"])
+        .args(["-f", "image2pipe", "-"])
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .output();
+    let made = made.ok()?;
+    made.status.success().then_some(made.stdout)
+}
+
+fn load(path: &Path, faces: &Faces, room: (u32, u32)) -> Option<Likeness> {
+    let ending = path.extension()?.to_string_lossy().to_lowercase();
+    let picture = |bytes| picture(bytes, room).map(Likeness::Picture);
+    match ending.as_str() {
+        "json" => likeness(preview(path), || contents(path), faces, room),
+        ending if FILMS.contains(&ending) => picture(film(path, room)?),
+        _ => picture(bounded(path, LARGEST)?),
+    }
+}
+
+impl Browser {
+    pub(in crate::editor) fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let input = cx.new(|cx| InputState::new(window, cx));
+        cx.subscribe_in(&input, window, |this, _, e: &InputEvent, window, cx| {
+            if matches!(e, InputEvent::Change) {
+                this.typed(window, cx);
+            }
+        })
+        .detach();
+        Self {
+            input,
+            text: String::new(),
+            name: String::new(),
+            wish: Wish {
+                errand: Errand::Open,
+                kind: String::new(),
+                endings: vec![],
+            },
+            base: PathBuf::new(),
+            folder: PathBuf::new(),
+            listing: Listing::default(),
+            trouble: None,
+            shown: vec![],
+            sieve: Sieve::default(),
+            marked: None,
+            chosen: false,
+            waiting: false,
+            places: vec![],
+            wall: Wall::new(SHAPE),
+            open: Slide::rest(0.),
+            arrived: None,
+            pictures: Pictures::default(),
+            reading: None,
+            finding: None,
+        }
+    }
+
+    pub(in crate::editor::view) fn begin(
+        &mut self,
+        wish: Wish,
+        start: impl FnOnce() -> (PathBuf, String) + Send + 'static,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.leave(PathBuf::new());
+        self.write("", window, cx);
+        self.sieve.all = false;
+        self.sieve.endings = wish.endings.clone();
+        let kind = wish.kind.clone();
+        let places = apart(move || places::find(&kind));
+        self.finding = Some(cx.spawn(async move |this, cx| {
+            let places = places.await.unwrap_or_default();
+            let _ = this.update(cx, |this, cx| {
+                this.places = places;
+                cx.notify();
+            });
+        }));
+        self.wish = wish;
+        let start = apart(start);
+        self.reading = Some(cx.spawn_in(window, async move |this, cx| {
+            if let Some((folder, name)) = start.await {
+                let _ = this.update_in(cx, |this, window, cx| {
+                    this.land(folder, name, window, cx);
+                });
+            }
+        }));
+        cx.notify();
+    }
+
+    fn saves(&self) -> bool {
+        self.wish.errand == Errand::Save
+    }
+
+    fn write(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.text = text.to_owned();
+        self.name = text.to_owned();
+        let query = if self.saves() { "" } else { text };
+        self.sieve.query = query.to_lowercase();
+        let stem = self
+            .saves()
+            .then(|| text.strip_suffix(".json").unwrap_or(text).len());
+        self.input.update(cx, |input, cx| {
+            input.set_value(text.to_owned(), window, cx);
+            if let Some(stem) = stem {
+                input.set_selected_range(0..stem, cx);
+            }
+        });
+    }
+
+    fn land(&mut self, folder: PathBuf, name: String, window: &mut Window, cx: &mut Context<Self>) {
+        if self.saves() {
+            self.write(&name, window, cx);
+        }
+        self.base = folder.clone();
+        self.visit(folder, window, cx);
+        self.marked = (!self.saves()).then(|| name.into());
+    }
+
+    fn leave(&mut self, folder: PathBuf) {
+        self.folder = folder;
+        self.listing = Listing::default();
+        self.trouble = None;
+        self.shown.clear();
+        self.marked = None;
+        self.chosen = false;
+        self.waiting = false;
+        self.arrived = None;
+        self.pictures.give_up();
+        self.wall.travel = Slide::rest(0.);
+    }
+
+    fn visit(&mut self, folder: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+        self.leave(folder.clone());
+        let projects = self.wish.errand != Errand::File;
+        let (tell, mut news) = mpsc::unbounded();
+        drop(apart(move || {
+            let send = |listing| tell.unbounded_send(Ok(listing)).is_ok();
+            let read = read(&folder, projects, send, || !tell.is_closed());
+            if let Err(error) = read {
+                let _ = tell.unbounded_send(Err(refusal(error)));
+            }
+        }));
+        self.reading = Some(cx.spawn_in(window, async move |this, cx| {
+            while let Some(news) = news.next().await {
+                let _ = this.update_in(cx, |this, window, cx| this.hear(news, window, cx));
+            }
+        }));
+        cx.notify();
+    }
+
+    fn hear(&mut self, news: Result<Listing, String>, window: &mut Window, cx: &mut Context<Self>) {
+        match news {
+            Ok(listing) => {
+                self.listing = listing;
+                self.arrange();
+            }
+            Err(trouble) => self.trouble = Some(trouble),
+        }
+        let now = Instant::now();
+        self.arrived
+            .get_or_insert(Slide::new(0., 1., motion::span(ARRIVE), now));
+        if std::mem::take(&mut self.waiting) {
+            self.submit(window, cx);
+        }
+        cx.notify();
+    }
+
+    fn typed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let text = self.input.read(cx).value();
+        if self.text == *text {
+            return;
+        }
+        self.text = text.to_string();
+        let typed = names::typed(&text, &self.base, user_folder().as_deref());
+        let (folder, name) = typed.unwrap_or_else(|| (self.base.clone(), self.text.clone()));
+        self.name = name.trim().to_owned();
+        if !self.saves() {
+            self.sieve.query = self.name.to_lowercase();
+        }
+        self.chosen = false;
+        self.waiting = false;
+        if folder == self.folder {
+            self.wall.travel = Slide::rest(0.);
+            self.marked = None;
+            self.arrange();
+        } else {
+            self.visit(folder, window, cx);
+        }
+        cx.notify();
+    }
+
+    fn go(
+        &mut self,
+        folder: PathBuf,
+        mark: Option<OsString>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let name = if self.saves() {
+            std::mem::take(&mut self.name)
+        } else {
+            String::new()
+        };
+        self.write(&name, window, cx);
+        self.base = folder.clone();
+        self.visit(folder, window, cx);
+        self.marked = mark;
+        self.focus(window, cx);
+    }
+
+    fn up(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(above) = self.folder.parent().map(Path::to_owned) {
+            let own = self.folder.file_name().map(OsString::from);
+            self.go(above, own, window, cx);
+        }
+    }
+
+    pub(in crate::editor::view) fn focus(&self, window: &mut Window, cx: &mut gpui::App) {
+        window.focus(&self.input.focus_handle(cx), cx);
+    }
+
+    fn at(&self) -> Option<usize> {
+        let marked = self.marked.as_ref()?;
+        let mut shown = self.shown.iter();
+        shown.position(|&at| self.listing.entries[at as usize].name == *marked)
+    }
+
+    fn entry(&self, at: usize) -> Option<&folder::Entry> {
+        self.listing.entries.get(*self.shown.get(at)? as usize)
+    }
+
+    fn arrange(&mut self) {
+        self.shown = self.listing.sift(&self.sieve);
+        let kept = self.at();
+        let wanted = self.marked.is_some() && !self.listing.whole;
+        if kept.is_none() && !wanted {
+            let best = self.sieve.best(&self.listing, &self.shown);
+            let best = self.entry(best).filter(|_| !self.saves());
+            self.marked = best.map(|entry| entry.name.clone());
+        }
+        let at = self.at().unwrap_or(0);
+        let wall = &mut self.wall;
+        let offset = wall.travel.end();
+        let offset = wall.grid.reveal(at, offset, wall.room, self.shown.len());
+        wall.travel = Slide::rest(offset);
+        wall.place(at);
+    }
+
+    fn mark(&mut self, at: usize) {
+        if let Some(name) = self.entry(at).map(|entry| entry.name.clone()) {
+            self.marked = Some(name);
+            self.wall.mark(at);
+        }
+    }
+
+    fn step(&mut self, way: Way, _: &mut Context<Self>) {
+        let (wall, count) = (&self.wall, self.shown.len());
+        let next = self
+            .at()
+            .map(|at| wall.grid.step(at, way, wall.room, count));
+        let at = next.unwrap_or(0);
+        self.mark(at);
+        self.chosen = count > 0;
+        self.wall.show(at, count);
+    }
+
+    fn open(&mut self, at: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(entry) = self.entry(at) else { return };
+        let path = self.folder.join(&entry.name);
+        let text = entry.text.clone();
+        match entry.kind {
+            Kind::Lost => {}
+            Kind::Folder => self.go(path, None, window, cx),
+            Kind::Project { folder: true } if self.saves() => {
+                self.name = projects::USUAL.into();
+                self.go(path, None, window, cx);
+            }
+            _ if self.saves() => {
+                self.write(&text, window, cx);
+                self.base = self.folder.clone();
+                self.chosen = false;
+            }
+            Kind::Project { folder: true } => self.pick(path.join(projects::USUAL), cx),
+            _ => self.pick(path, cx),
+        }
+        cx.notify();
+    }
+
+    fn pick(&self, path: PathBuf, cx: &mut Context<Self>) {
+        let (kind, folder) = (self.wish.kind.clone(), self.folder.clone());
+        drop(apart(move || projects::use_folder(&kind, &folder)));
+        cx.emit(BrowserEvent::Pick(path));
+    }
+
+    fn submit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.trouble.is_some() {
+            return;
+        }
+        if !self.listing.whole {
+            self.waiting = true;
+            return;
+        }
+        if !self.saves() || self.chosen {
+            if let Some(at) = self.at() {
+                self.open(at, window, cx);
+            }
+            return;
+        }
+        let mut entries = self.listing.entries.iter();
+        let folder = entries.any(|entry| entry.kind == Kind::Folder && entry.text == self.name);
+        let path = self.folder.join(&self.name);
+        if folder {
+            self.name.clear();
+            self.go(path, None, window, cx);
+        } else if !self.name.is_empty() {
+            self.pick(path, cx);
+        }
+    }
+
+    fn sift(&mut self, change: impl FnOnce(&mut Sieve), cx: &mut Context<Self>) {
+        change(&mut self.sieve);
+        self.arrange();
+        cx.notify();
+    }
+
+    pub(in crate::editor::view) fn made(
+        &mut self,
+        folder: PathBuf,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.go(folder, None, window, cx);
+    }
+
+    pub(in crate::editor::view) fn key(
+        &mut self,
+        stroke: &gpui::Keystroke,
+        held: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let command = stroke.modifiers.secondary(cx);
+        match stroke.key.as_str() {
+            "enter" | "return" if held => {}
+            "enter" | "return" => self.submit(window, cx),
+            "escape" if !self.saves() && !self.text.is_empty() => self.clear(window, cx),
+            "backspace" if self.text.is_empty() && !held => self.up(window, cx),
+            "up" if stroke.modifiers.alt => self.up(window, cx),
+            "h" if command => self.sift(|sieve| sieve.hidden = !sieve.hidden, cx),
+            _ => return false,
+        }
+        true
+    }
+
+    fn clear(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.go(self.base.clone(), None, window, cx);
+    }
+
+    pub(in crate::editor::view) fn travel(&self, now: Instant) -> f32 {
+        self.open.at(now)
+    }
+
+    pub(in crate::editor::view) fn advance(&mut self, stage: &Stage) -> bool {
+        let now = stage.now;
+        let (open, span) = if stage.live { (1., OPEN) } else { (0., SHUT) };
+        self.open.go(open, motion::span(span), now);
+        if self.open.at(now) <= 0. && !stage.live {
+            return false;
+        }
+        if self.wall.fit(pos(PLACES, HEAD + TRAIL), stage.view) {
+            self.arrange();
+        }
+        let count = self.shown.len();
+        self.wall.turn(count, now);
+        let arrives = self.wall.near(count, now).any(|at| {
+            let shown = self.entry(at).map(|entry| self.shown_by(entry));
+            let known = shown.and_then(|path| self.pictures.get(&path));
+            known.is_some_and(|(_, since)| arriving(since, now))
+        });
+        let comes = self.arrived.is_some_and(|slide| slide.moving(now));
+        arrives || comes || self.wall.moving(now) || self.open.moving(now)
+    }
+
+    pub(in crate::editor::view) fn layer(
+        &mut self,
+        stage: &Stage,
+        state: Option<Div>,
+        pixels: f32,
+        width: &dyn Fn(&str) -> f32,
+        cx: &mut Context<Self>,
+    ) -> Option<Div> {
+        let now = stage.now;
+        let t = self.open.at(now);
+        if t <= 0. {
+            return None;
+        }
+        let count = self.shown.len();
+        let near = self.wall.near(count, now);
+        self.order(near.clone(), pixels, &stage.faces, cx);
+        let marked = self.at();
+        let others = near.clone().filter(|at| Some(*at) != marked);
+        let last = marked.filter(|at| near.contains(at));
+        let tiles: Vec<_> = others
+            .chain(last)
+            .map(|at| self.tile(at, Some(at) == marked, pixels, stage, cx))
+            .collect();
+        let offset = self.wall.travel.at(now);
+        let shade = ((offset / 24.).clamp(0., 1.) * 255.) as u32;
+        let clear = BG << 8;
+        let wall = div()
+            .absolute()
+            .top(px(HEAD + TRAIL))
+            .left(px(PLACES))
+            .right_0()
+            .bottom_0()
+            .overflow_hidden()
+            .on_scroll(cx.listener(Self::wheel))
+            .opacity(self.arrived.map_or(1., |slide| slide.at(now)))
+            .when(marked.is_some(), |s| s.child(self.wall.ring(pixels, now)))
+            .children(tiles)
+            .when(count == 0, |s| s.children(self.nothing(cx)))
+            .child(
+                div()
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .right_0()
+                    .h(px(18.))
+                    .bg(fade(180., clear | shade, clear)),
+            )
+            .children(self.wall.bar(count).filter(|_| stage.live));
+        let room = f32::from(stage.view.width) - PLACES - SHAPE.edge;
+        let sheet = div()
+            .absolute()
+            .inset_0()
+            .opacity(t)
+            .bg(rgb(BG))
+            .text_color(rgb(TEXT))
+            .child(wall)
+            .child(self.shelf(cx))
+            .child(self.trail(room, width, cx))
+            .child(self.head(stage, state, cx));
+        if !stage.live {
+            return Some(sheet);
+        }
+        let sheet = sheet
+            .occlude()
+            .on_scroll(|_, _, cx| cx.stop_propagation())
+            .on_mouse_down(MouseButton::Left, |_, window, _| {
+                window.prevent_default();
+            });
+        let free = self.text.is_empty() || self.saves() && self.chosen;
+        Some(if stage.browsing {
+            wall::keys(sheet, free, Self::step, cx)
+        } else {
+            sheet
+        })
+    }
+
+    fn shown_by(&self, entry: &folder::Entry) -> PathBuf {
+        let path = self.folder.join(&entry.name);
+        match entry.kind {
+            Kind::Project { folder: true } => path.join(projects::USUAL),
+            _ => path,
+        }
+    }
+
+    fn order(
+        &mut self,
+        near: std::ops::Range<usize>,
+        pixels: f32,
+        faces: &Arc<Faces>,
+        cx: &mut Context<Self>,
+    ) {
+        let ahead = near.end..(near.end + self.wall.grid.columns).min(self.shown.len());
+        let wanted = near.chain(ahead).filter_map(|at| self.entry(at));
+        let wanted: Vec<_> = wanted
+            .filter(|entry| pictured(entry))
+            .map(|entry| (self.shown_by(entry), entry.changed))
+            .collect();
+        if self.listing.whole {
+            let room = self.wall.extent(pixels);
+            let pictures = &mut self.pictures;
+            pictures.develop(&wanted, room, faces, load, Self::drawn, cx);
+        }
+    }
+
+    fn drawn<'a>(
+        this: &'a mut Self,
+        cx: &mut Context<Self>,
+    ) -> &'a mut Pictures<Option<SystemTime>> {
+        cx.notify();
+        &mut this.pictures
+    }
+
+    fn tile(&self, at: usize, marked: bool, pixels: f32, stage: &Stage, cx: &Context<Self>) -> Div {
+        let now = stage.now;
+        let entry = self.entry(at).expect("a file on the wall");
+        let offset = (self.wall.travel.at(now) * pixels).round() / pixels;
+        let bounds = self.wall.grid.picture(at) - pos(0., offset);
+        let known = self.pictures.get(&self.shown_by(entry));
+        let known = known.or_else(|| (!pictured(entry)).then_some((None, now)));
+        let bare = || {
+            let sign = match entry.kind {
+                Kind::Folder => symbol("folder.svg", px(46.), FOLDER).into_any_element(),
+                Kind::Lost => muted("Leads nowhere").into_any_element(),
+                Kind::Project { .. } => return wall::dots(),
+                Kind::File => {
+                    let ending = one_line(div()).child(entry.ending().to_uppercase());
+                    ending
+                        .max_w_full()
+                        .px(px(8.))
+                        .text_size(px(15.))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(rgb(FOLDER))
+                        .into_any_element()
+                }
+            };
+            let place = row().absolute().inset_0().justify_center();
+            place.child(sign).into_any_element()
+        };
+        let picture = Bounds::new(Pos::default(), bounds.size);
+        let picture = wall::print(known, picture, 1. / pixels, bare, now);
+        let opening = stage
+            .opening
+            .as_ref()
+            .is_some_and(|open| open.starts_with(self.folder.join(&entry.name)));
+        let name = if opening { "Opening" } else { &entry.text };
+        let color = if marked { TEXT } else { QUIET };
+        let name = div()
+            .text_size(px(NAME))
+            .line_height(px(LINE))
+            .text_color(rgb(color))
+            .line_clamp(if marked { 6 } else { 2 })
+            .text_ellipsis()
+            .child(name.to_owned());
+        let tile = div()
+            .absolute()
+            .left(bounds.left())
+            .top(bounds.top())
+            .w(bounds.size.width)
+            .child(picture.relative())
+            .child(
+                div()
+                    .mt(px(6.))
+                    .pb(px(4.))
+                    .when(marked, |s| s.bg(rgb(BG)))
+                    .child(name),
+            );
+        if !stage.browsing {
+            return tile;
+        }
+        let area = div()
+            .id(("file", at))
+            .absolute()
+            .top_0()
+            .left_0()
+            .w_full()
+            .h(bounds.size.height + px(CAPTION))
+            .cursor_pointer()
+            .on_mouse_move(cx.listener(move |this, e: &MouseMoveEvent, _, cx| {
+                let moved = std::mem::replace(&mut this.wall.pointer, e.position) != e.position;
+                if moved && this.at() != Some(at) {
+                    this.mark(at);
+                    this.chosen = !this.saves();
+                    cx.notify();
+                }
+            }))
+            .on_click(cx.listener(move |this, e: &ClickEvent, window, cx| {
+                if e.click_count() < 2 {
+                    this.open(at, window, cx);
+                }
+            }));
+        tile.child(area)
+    }
+
+    fn wheel(&mut self, e: &ScrollEvent, _: &mut Window, cx: &mut Context<Self>) {
+        let count = self.shown.len();
+        self.wall.wheel(e, count);
+        if let Some(at) = self.wall.under(count) {
+            self.mark(at);
+            self.chosen = !self.saves();
+        }
+        cx.notify();
+    }
+
+    fn shelf(&self, cx: &Context<Self>) -> impl IntoElement + use<> {
+        let own = around(&self.places, &self.folder);
+        let places = self.places.iter().filter(|places| !places.is_empty());
+        let groups = places.enumerate().map(|(group, places)| {
+            let places = places.iter().enumerate().map(|(i, place)| {
+                let here = own == Some(place);
+                let path = place.path.clone();
+                let line = row()
+                    .h(px(28.))
+                    .px(px(10.))
+                    .rounded(px(6.))
+                    .cursor_pointer()
+                    .text_size(px(13.))
+                    .text_color(rgb(if here { TEXT } else { QUIET }))
+                    .when(here, |s| s.bg(rgb(PANEL)))
+                    .hover(|s| s.bg(rgb(LIT)))
+                    .child(one_line(div()).child(place.name.clone()))
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |this, _, window, cx| {
+                            this.go(path.clone(), None, window, cx);
+                        }),
+                    );
+                let path = names::full(&place.path, user_folder().as_deref());
+                super::super::controls::full_label(line, format!("place {group} {i}"), &path)
+            });
+            column().children(places)
+        });
+        column()
+            .id("places")
+            .absolute()
+            .top(px(HEAD))
+            .bottom_0()
+            .left_0()
+            .w(px(PLACES))
+            .pl(px(ADD_INSET))
+            .pr(px(10.))
+            .pb(px(16.))
+            .gap(px(14.))
+            .overflow_y_scroll()
+            .children(groups)
+    }
+
+    fn trail(&self, room: f32, width: &dyn Fn(&str) -> f32, cx: &Context<Self>) -> Div {
+        const APART: f32 = 28.;
+        const TOOLS: f32 = 230.;
+        let mut parts = names::trail(&self.folder, user_folder().as_deref());
+        let mut left = room - TOOLS;
+        let fit = parts.iter().rev().take_while(|(name, _)| {
+            left -= width(name) + APART;
+            left >= 0.
+        });
+        let first = parts.len().saturating_sub(fit.count().max(1));
+        if first > 0 {
+            parts.drain(..first - 1);
+            parts[0].0 = "…".into();
+        }
+        let last = parts.len().saturating_sub(1);
+        let parts = parts.into_iter().enumerate().map(|(at, (name, path))| {
+            let name = one_line(div()).child(name);
+            let part = row()
+                .h(px(28.))
+                .px(px(6.))
+                .min_w_0()
+                .rounded(px(6.))
+                .text_size(px(13.))
+                .child(name);
+            let part = if at == last {
+                part.text_color(rgb(TEXT))
+            } else {
+                part.text_color(rgb(MUTED))
+                    .flex_none()
+                    .cursor_pointer()
+                    .hover(|s| s.bg(rgb(LIT)))
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |this, _, window, cx| {
+                            this.go(path.clone(), None, window, cx);
+                        }),
+                    )
+            };
+            row()
+                .min_w_0()
+                .when(at < last, |s| s.flex_none())
+                .gap(px(4.))
+                .when(at > 0, |s| {
+                    s.child(symbol("collapsed.svg", px(6.), 0x5f6876))
+                })
+                .child(part)
+        });
+        row()
+            .absolute()
+            .top(px(HEAD))
+            .left(px(PLACES + SHAPE.edge - 6.))
+            .right(px(ADD_INSET))
+            .h(px(28.))
+            .gap(px(4.))
+            .child(row().flex_1().min_w_0().gap(px(4.)).children(parts))
+            .child(self.tools(cx))
+    }
+
+    fn tools(&self, cx: &Context<Self>) -> Div {
+        let tool = |text: &str, on: bool| {
+            row()
+                .h(px(28.))
+                .px(px(10.))
+                .rounded(px(6.))
+                .flex_none()
+                .cursor_pointer()
+                .text_size(px(12.))
+                .text_color(rgb(if on { TEXT } else { MUTED }))
+                .when(on, |s| s.bg(rgb(LIT)))
+                .hover(|s| s.text_color(rgb(TEXT)))
+                .child(text.to_owned())
+        };
+        let newest = tool("Newest first", self.sieve.newest).on_mouse_down(
+            MouseButton::Left,
+            cx.listener(|this, _, _, cx| {
+                this.sift(|sieve| sieve.newest = !sieve.newest, cx);
+            }),
+        );
+        let second = if self.saves() {
+            let folder = self.folder.clone();
+            tool("New folder", false).on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |_, e: &MouseDownEvent, _, cx| {
+                    cx.emit(BrowserEvent::NewFolder(folder.clone(), e.position));
+                }),
+            )
+        } else {
+            tool("All files", self.sieve.all).on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _, _, cx| {
+                    this.sift(|sieve| sieve.all = !sieve.all, cx);
+                }),
+            )
+        };
+        row().flex_none().gap(px(4.)).child(newest).child(second)
+    }
+
+    fn head(&self, stage: &Stage, state: Option<Div>, cx: &Context<Self>) -> Div {
+        let (icon, hint, clear) = if self.saves() {
+            (None, "Name", None)
+        } else {
+            let clear: fn(&mut Self, &mut Window, &mut Context<Self>) = Self::clear;
+            (
+                Some("search.svg"),
+                "Search here, or go to a path",
+                Some(clear),
+            )
+        };
+        let field = wall::field(&self.input, icon, hint, stage.browsing, clear, cx);
+        let save = self.saves().then(|| {
+            small("Save", true).h(px(36.)).px(px(16.)).on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _, window, cx| {
+                    this.chosen = false;
+                    this.submit(window, cx);
+                }),
+            )
+        });
+        row()
+            .absolute()
+            .top_0()
+            .left_0()
+            .right_0()
+            .h(px(HEAD))
+            .px(px(SIDE))
+            .gap(px(8.))
+            .justify_center()
+            .child(field.w_full().max_w(px(SEARCH)))
+            .children(save)
+            .child(
+                row()
+                    .absolute()
+                    .right(px(ADD_INSET))
+                    .top(px(ADD_INSET))
+                    .h(px(ADD_SIZE))
+                    .children(state),
+            )
+    }
+
+    fn nothing(&self, cx: &Context<Self>) -> Option<Div> {
+        let say = |text: String| {
+            let text = one_line(div()).text_color(rgb(MUTED)).child(text);
+            wall::nothing(self.wall.room).child(text.max_w(px(SEARCH)))
+        };
+        if let Some(trouble) = &self.trouble {
+            return Some(say(trouble.clone()));
+        }
+        if !self.listing.whole {
+            let late = |text: Div, time| text.opacity(if time < 1. { 0. } else { 1. });
+            let text = say("Reading the folder".into());
+            let text = text.with_animation("reading", Animation::new(PATIENCE), late);
+            return Some(div().absolute().inset_0().child(text));
+        }
+        if !self.sieve.query.is_empty() {
+            return Some(say(format!("Nothing here is called “{}”.", self.name)));
+        }
+        let (hidden, others) = self.listing.left_out(&self.sieve);
+        if others > 0 && !self.saves() {
+            let all = cx.listener(|this, _: &MouseDownEvent, _, cx| {
+                cx.stop_propagation();
+                this.sift(|sieve| sieve.all = true, cx);
+            });
+            let text = format!("No {} here.", self.wish.kind.to_lowercase());
+            let all = small("Show all files", false).on_mouse_down(MouseButton::Left, all);
+            return Some(say(text).child(all));
+        }
+        Some(say(if others > 0 {
+            "No folders here.".into()
+        } else if hidden > 0 {
+            "Only hidden files here. Ctrl+H shows them.".into()
+        } else {
+            "This folder is empty.".into()
+        }))
+    }
+}

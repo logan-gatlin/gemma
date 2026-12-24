@@ -1,6 +1,6 @@
 (({
   simulation: makeScheduler, io: makeIO, background: makeBackground, items: makeItems, pictures: makePictures,
-  sound: makeSound, lists, watch, api, serialize, deserialize, defaultHz, probe, clocks, explain, Retold, Refused, seconds, resolve, spawn,
+  sound: makeSound, lists, watch, api, serialize, deserialize, defaultHz, probe, clocks, explain, Retold, Refused, seconds, resolve, disk, spawn,
 }) => {
   const { color, inWords, isList, light, literal, mesh, mustMatch, struct, tuple, ui, vector } = api;
   const definitions = new Map();
@@ -1362,9 +1362,9 @@
       get openSound() { return sound.open; },
       get report() {
         return value => {
-          const draft = this[DRAFT], told = Object.isFrozen(value) ? value : freezeTree(snapshot(value, "report"));
-          if (draft.report) draft.report(told);
-          else draft.told = told;
+          const draft = this[DRAFT], told = snapshot(value, "report", true);
+          draft.report?.(told);
+          draft.told = told;
         };
       },
     },
@@ -1385,6 +1385,19 @@
     background: {
       get signal() { return this[DRAFT].signal; },
       get again() { return !!this[DRAFT].again; },
+      get watchFile() {
+        return path => {
+          if (typeof path !== "string" || !path) fail("watchFile", "expected the path of a file or a folder");
+          const files = this[DRAFT].files ??= new Map(), file = resolve(path);
+          if (!files.has(file)) files.set(file, disk.stamp(file));
+        };
+      },
+      get againIn() {
+        return seconds => {
+          if (!(seconds >= 0)) fail("againIn", "expected a number of seconds");
+          this[DRAFT].due = Math.min(this[DRAFT].due ?? Infinity, clocks.now() + 1000 * seconds);
+        };
+      },
     },
     remembers: {
       get changed() { return key => this[PAST] !== null && !sameValue(this[PAST].inputs[key], this[RAW][key]); },
@@ -1618,6 +1631,7 @@
       function run(values, clock, previous, draft) {
         const result = runNode(self, values, outputs, clock, previous, draft);
         if (holds) pictures.hold(result, draws);
+        if (def.remembers && draft.state) pictures.hold(draft.state, true);
         return result;
       }
 
@@ -1780,7 +1794,7 @@
   }
 
   const pictures = makePictures({ lists, light, buffers, Undrawn, Retold, trace, fail });
-  const items = makeItems({ lists, mustMatch, sameValue, sizeOf: value => sizeOf(value, true), emptyOutputs, ticksFor, freezeTree, excuse, join: joinComponents, admit, valued, hand, spoiled, Swift, spot: sound.spot });
+  const items = makeItems({ lists, mustMatch, sameValue, sizeOf: value => sizeOf(value, true), emptyOutputs, ticksFor, freezeTree, excuse, join: joinComponents, admit, valued, hand, spoiled, Swift, spot: sound.spot, disk, clocks });
   const Simulation = makeScheduler({
     evaluate, resolveValues, sameValue, emptyOutputs, items, each, holds: step => io.holds(step), awake: id => io.awake(id), begin(clock) { moment = clock; }, tidy,
   });
@@ -1921,6 +1935,7 @@
       progress.continuous = true;
       progress.next ??= (state.tick + 1) / live.hz;
     }
+    if (sound.follows()) progress.look = Math.min(progress.look ?? 1, 1);
     return progress;
   }
 
@@ -1935,7 +1950,7 @@
   }
 
   const background = makeBackground({
-    io, clocks, probe, sameValue, emptyOutputs, freezeTree, trace, Retold, pack, unpack, spawn, each, pictures, kept,
+    io, clocks, probe, sameValue, emptyOutputs, freezeTree, trace, Retold, pack, unpack, spawn, each, pictures, items, disk, kept,
     outputs: received,
     perform: ({ id, entry, call }, inputs, previous, draft) => call ? standalone(...call, draft)
       : buildPlan([id], [entry]).get(id).run(inputs, null, previous, draft),
@@ -2049,7 +2064,9 @@
     return [value, samples(data)];
   }
 
-  function wantedIn(id, step, { inputs, value, all }) {
+  const reportOf = (step, sample) => background.report(step, sample) ?? sample?.told ?? null;
+
+  function wantedIn(id, step, { inputs, value, all }, report) {
     const wanted = [], seen = new Set(), { pixels } = step.def;
     const add = (path, room) => handle => {
       if (!handle.texture || seen.has(handle)) return;
@@ -2060,6 +2077,7 @@
       pictures.find(ports === value ? cardTexture(id, ports[port]) : ports[port], add(port + ".", pictures.ROOM));
     for (const ports of [all?.inputs, all?.outputs]) for (const port in ports) if (reads(pixels, port))
       pictures.find(ports[port], add("all " + port + ".", pictures.roomFor(ports[port].length)));
+    pictures.find(report, add("report ", pictures.roomFor(9)));
     return wanted;
   }
 
@@ -2070,9 +2088,9 @@
       const step = live.plan.get(id), pixels = step?.def.pixels;
       const sample = seen(step, observed.get(id)), old = sent.rows.get(id);
       if (!sample || !pixels) return;
-      const known = old?.pixels === pixels ? old : null;
-      if (known && !pictures.late(id) && known.inputs === sample.inputs && known.value === sample.value) return;
-      pictures.follow(id, wantedIn(id, step, sample), wait);
+      const known = old?.pixels === pixels ? old : null, report = reportOf(step, sample);
+      if (known && !pictures.late(id) && known.inputs === sample.inputs && known.value === sample.value && known.report === report) return;
+      pictures.follow(id, wantedIn(id, step, sample, report), wait);
       for (const [ports, before] of [[sample.inputs, known?.inputs], [sample.value, known?.value]])
         for (const port in ports) if (ports[port] !== before?.[port] && reads(pixels, port)) pictures.find(ports[port], mold);
     });
@@ -2117,7 +2135,7 @@
       const old = sent.rows.get(id), step = live.plan.get(id), sample = seen(step, samples.get(id));
       const inputs = sample?.inputs ?? null, value = sample?.value ?? null, points = sample?.tracePoints;
       const { delayWindow, item, all, busy = works(step, sample) } = sample ?? {};
-      const pixels = step?.def.pixels, looks = pictures.shownIn(id), report = background.report(sample) ?? sample?.told ?? null, error = sample?.error ?? faultOf(id) ?? null;
+      const pixels = step?.def.pixels, looks = pictures.shownIn(id), report = reportOf(step, sample), error = sample?.error ?? faultOf(id) ?? null;
       late ||= pictures.late(id) || busy && !step.storage && !step.def.background;
       if (old && old.looks.length === looks.list.length && old.looks.every((view, i) => view === looks.list[i]) &&
           old.delayWindow === delayWindow && old.points === points && old.pixels === pixels && old.busy === busy &&
@@ -2127,7 +2145,7 @@
         continue;
       }
       const numbers = new Set(), groups = [inputs, value, all?.inputs, all?.outputs];
-      const plain = groups.every(ports => !ports || Object.values(ports).every(pictures.isLight));
+      const plain = pictures.isLight(report) && groups.every(ports => !ports || Object.values(ports).every(pictures.isLight));
       const lend = (part, ...how) => {
         const known = typeof part === "string" ? sent.texts : sent.numbers;
         if (!known.has(part)) known.set(part, ++sent.serial);
@@ -2137,8 +2155,9 @@
         return "\0" + number;
       };
       let read = pixels;
-      const text = JSON.stringify([inputs, value, all], plain ? undefined : function (key, item) {
+      const text = JSON.stringify([inputs, value, all, report], plain ? undefined : function (key, item) {
         if (this === inputs || this === value || this === all?.inputs || this === all?.outputs) read = reads(pixels, key);
+        else if (report !== null && item === report) read = true;
         if (this === value && read) item = cardTexture(id, item);
         if (typeof item === "string" && item.startsWith("\0")) return "\0" + item;
         if (key !== "" && item !== all && !groups.includes(item) && pictures.isHeavy(item)) return lend(item, null, item, pixels);
@@ -2146,7 +2165,7 @@
         const data = buffers.get(item), part = item.texture ? read && looks.parts.get(item) || pictures.blank(item, unread(pixels))
           : data instanceof Undrawn && !read ? data : item;
         return lend(part, item.texture ? part : item, read, pixels);
-      }).slice(0, -1) + "," + JSON.stringify([points, delayWindow, busy, item, report, error]).slice(1);
+      }).slice(0, -1) + "," + JSON.stringify([points, delayWindow, busy, item, error]).slice(1);
       next.set(id, { inputs, value, points, delayWindow, pixels, busy, item, all, report, error, plain, text, media: [...numbers], looks: looks.list });
     }
     const blocks = [], counts = [];
@@ -2319,7 +2338,7 @@
         : handle.mesh ? Object.fromEntries(Object.entries(data).map(([k,v]) => [k,floats(v)])) : floats(data));
       shown.media.set(number, freezeTree(handle));
     }
-    for (const [id, [inputs, value, all, tracePoints, delayWindow, busy, item, report, error], numbers, plain] of rows) {
+    for (const [id, [inputs, value, all, report, tracePoints, delayWindow, busy, item, error], numbers, plain] of rows) {
       const refs = new Map(numbers);
       const revive = item => {
         if (typeof item === "string") return !item.startsWith("\0") ? item
@@ -2329,7 +2348,7 @@
       };
       const read = plain ? item => item : revive;
       shown.rows.set(id, {
-        cache: inputs && freezeTree({inputs:read(inputs), value:read(value), tracePoints:tracePoints ?? undefined, delayWindow, busy, item:item ?? undefined, all:all ? read(all) : undefined, report, error}),
+        cache: inputs && freezeTree({inputs:read(inputs), value:read(value), tracePoints:tracePoints ?? undefined, delayWindow, busy, item:item ?? undefined, all:all ? read(all) : undefined, report:read(report), error}),
         media: refs.values().toArray(),
       });
     }
@@ -2418,7 +2437,7 @@
     const { display, config, shapes, outputs, bindings } = step;
     const busy = cache?.busy ?? works(step, cache);
     const facts = {
-      busy, item: cache?.all?.at ?? 0, report: cache?.report ?? background.report(cache) ?? cache?.told ?? null, error: reason(cache?.error ?? faultOf(step.id)),
+      busy, item: cache?.all?.at ?? 0, report: cache?.report ?? background.report(step, cache) ?? cache?.told ?? null, error: reason(cache?.error ?? faultOf(step.id)),
     };
     const input = name => cache?.inputs[name] ?? null;
     const result = (name) => cache?.value?.[name] ?? null;
@@ -2936,6 +2955,9 @@
         exposed.clear();
         return;
       case "touch": return touch(arg);
+      case "move":
+        for (const { request } of definitions.values()) if (request[3]) request[3] = arg(request[3]);
+        return sound.move(arg);
       case "learn": return learn(arg);
       case "hear": return sound.receive(arg, config, values);
       case "advance": {

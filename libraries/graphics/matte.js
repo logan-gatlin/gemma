@@ -42,6 +42,6 @@ export async function cutOut({ inputs: { image, mask, edge }, again, signal, rep
   const rough = mask && coverage(stencil(mask, opaque(pixels(mask)) ? "Luminance" : "Alpha", pixels), size, { feather: 0 });
   const { data, mask: level } = await separate({
     module: models.module, picture: { ...size, data: picture.data }, rough, edge: Math.min(4, Math.max(0, edge)),
-  }, signal, report);
+  }, signal, report).finally(() => report(null));
   return { image: createTexture(size, data), mask: createTexture({ ...size, format: "r8" }, level) };
 }

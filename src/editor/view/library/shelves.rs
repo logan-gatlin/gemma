@@ -630,7 +630,7 @@ mod tests {
             "@gemma/data",
             "Data",
             "Read texts and files, and take values out of them",
-            "Parse parse, Pick pick",
+            "Load load, Parse parse, Pick pick",
         ),
         (
             "@gemma/math",
@@ -684,7 +684,8 @@ mod tests {
             "@gemma/sound",
             "Sound",
             "Play, mix and measure sound",
-            "Level level, Sound sound, Sound Input sound-input, Speaker speaker, Spectrum spectrum, Waveform waveform",
+            "Level level, Sound sound, Sound Filter sound-filter, Sound Input sound-input, Speaker speaker, \
+             Spectrum spectrum, Tone tone, Waveform waveform",
         ),
     ];
 

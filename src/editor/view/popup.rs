@@ -57,7 +57,10 @@ impl Editor {
 
     pub(super) fn shut_popup(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.popup = None;
-        if self.file_bar.read(cx).browsing() {
+        if self.file_bar.read(cx).choosing() {
+            self.browser
+                .update(cx, |browser, cx| browser.focus(window, cx));
+        } else if self.file_bar.read(cx).browsing() {
             self.gallery
                 .update(cx, |gallery, cx| gallery.focus(window, cx));
         } else if self.picker.is_some() {

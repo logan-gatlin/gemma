@@ -70,6 +70,50 @@ impl Label {
     }
 }
 
+pub fn moved(path: &Path, from: &Path, to: &Path) -> PathBuf {
+    match path.strip_prefix(from) {
+        Ok(rest) => to.iter().chain(rest).collect(),
+        Err(_) => path.to_owned(),
+    }
+}
+
+impl Project {
+    pub fn moved(&self, from: &Path, to: &Path) -> Self {
+        let place = |path: &PathBuf| moved(path, from, to);
+        let named = |paths: &BTreeMap<String, PathBuf>| {
+            let paths = paths.iter();
+            paths
+                .map(|(key, path)| (key.clone(), place(path)))
+                .collect()
+        };
+        let packages = self.packages.iter().map(|(key, package)| {
+            let package = Package {
+                dir: place(&package.dir),
+                nodes: named(&package.nodes),
+                modules: package.modules.iter().map(place).collect(),
+                ..package.clone()
+            };
+            (key.clone(), package)
+        });
+        let (manifests, problems) = (self.manifests.iter(), self.problems.iter());
+        Self {
+            root: place(&self.root),
+            libraries: self.libraries.as_ref().map(place),
+            packages: packages.collect(),
+            workspaces: named(&self.workspaces),
+            nodes: named(&self.nodes),
+            modules: self.modules.iter().map(place).collect(),
+            manifests: manifests
+                .map(|(path, text)| (place(path), text.clone()))
+                .collect(),
+            problems: problems
+                .map(|(path, text)| (place(path), text.clone()))
+                .collect(),
+            ..self.clone()
+        }
+    }
+}
+
 pub fn package_name(name: &str) -> bool {
     let part = |s: &str| {
         !s.is_empty()
