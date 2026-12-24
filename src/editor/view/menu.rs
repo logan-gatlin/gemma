@@ -357,13 +357,13 @@ impl Editor {
         let sound = status.fault.is_none();
         let word = |text| div().flex_1().child(text);
         let time = self.time();
-        let (icon, play) = match status.running {
+        let (icon, play) = match status.runs() {
             true => ("pause.svg", "Pause"),
             false => ("play.svg", "Play"),
         };
         let time = word(time)
             .text_size(px(15.))
-            .text_color(rgb(if status.running { TEXT } else { MUTED }));
+            .text_color(rgb(if status.runs() { TEXT } else { MUTED }));
         let step = Choice::new(Item::Step, "Step").icon("step.svg");
         let keys = vec![
             Choice::new(Item::Reset, "Reset to 0 s").icon("start.svg"),

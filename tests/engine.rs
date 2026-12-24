@@ -1416,14 +1416,14 @@ async fn interrupting_a_slow_frame_allows_the_next_config_to_run() {
     let mut g = single("slow");
     let mut live = engine.live(&g).unwrap();
     let interrupt = live.interrupt_handle();
+    let other = interrupt.clone();
     let cancel = std::thread::spawn(move || {
         std::thread::sleep(std::time::Duration::from_millis(100));
-        assert!(interrupt.terminate_execution());
-        interrupt
+        other.cancel();
     });
     let ids = ["n".into()];
-    assert!(live.refresh(&ids).is_err());
-    assert!(cancel.join().unwrap().cancel_terminate_execution());
+    assert!(interrupt.job(|| live.refresh(&ids)).is_err());
+    cancel.join().unwrap();
     g.nodes[0].config.insert("slow".into(), json!(false));
     live.update(&g).unwrap();
     assert!(!live.refresh(&ids).unwrap());

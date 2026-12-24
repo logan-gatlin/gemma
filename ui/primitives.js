@@ -108,9 +108,6 @@ class Element {
   flex1() {
     return this.style({ flex_grow: 1, flex_shrink: 1, flex_basis: "0%" });
   }
-  flexNone() {
-    return this.style({ flex_grow: 0, flex_shrink: 0, flex_basis: "auto" });
-  }
   grow(n = 1) {
     return this.style({ flex_grow: n });
   }
@@ -122,9 +119,6 @@ class Element {
   }
   justifyCenter() {
     return this.style({ justify_content: "Center" });
-  }
-  justifyBetween() {
-    return this.style({ justify_content: "SpaceBetween" });
   }
   center() {
     return this.flex().itemsCenter().justifyCenter();
@@ -150,20 +144,11 @@ class Element {
   maxWidth(n) {
     return this.style({ max_size: { width: length(n) } });
   }
-  minHeight(n) {
-    return this.style({ min_size: { height: length(n) } });
-  }
-  maxHeight(n) {
-    return this.style({ max_size: { height: length(n) } });
-  }
   padding(x, y = x) {
     return this.style({ padding: edges(x, y) });
   }
   paddingX(n) {
     return this.style({ padding: { left: length(n), right: length(n) } });
-  }
-  paddingY(n) {
-    return this.style({ padding: { top: length(n), bottom: length(n) } });
   }
   margin(x, y = x) {
     return this.style({ margin: edges(x, y) });

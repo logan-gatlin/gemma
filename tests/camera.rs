@@ -150,7 +150,7 @@ async fn landmarks_fall_where_the_lens_puts_them() {
 async fn the_matrix_the_inverse_and_the_projection_are_one_camera() {
     let mut engine = library().await;
     let source = r#"
-        import { createCamera, depthFromBuffer, lenses, project, projectLine, unproject } from "VIEW";
+        import { createCamera, lenses, project, projectLine, unproject } from "VIEW";
         let seed = 1;
         const random = (from, to) => from + (to - from) * ((seed = seed * 48271 % 2147483647) / 2147483647);
         const point = () => [0, 1, 2].map(() => random(-10, 10));
@@ -172,7 +172,7 @@ async fn the_matrix_the_inverse_and_the_projection_are_one_camera() {
               const inside = [x / w, y / w].every(n => Math.abs(n) <= 1) && z / w >= 0 && z / w <= 1;
               if (inside !== (state === "visible")) throw Error("clip space disagrees about " + JSON.stringify([camera, at]));
               errors.push(far([(x / w + 1) / 2 * width, (1 - y / w) / 2 * height], position));
-              errors.push(far([depthFromBuffer(camera, z / w)], [depth]), far(unproject(camera, position, depth), at));
+              errors.push(far(unproject(camera, position, depth), at));
               checked++;
             }
             worst = Math.max(worst, ...errors);

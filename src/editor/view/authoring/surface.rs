@@ -661,7 +661,7 @@ impl Surface {
                     mark(m, 0x52442b, false, window);
                 }
                 mark(&range, 0x284f79, false, window);
-                if let Some(marked) = &draft.marked {
+                if let Some(marked) = &buffer.marked {
                     mark(marked, BLUE, true, window);
                 }
                 line.paint(origin, self.height, window, cx);

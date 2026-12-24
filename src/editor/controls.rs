@@ -3,11 +3,12 @@ use super::clipboard::Transfer;
 use super::display::{AlphaBindings, Control, Language, single_line};
 use super::document::LONGEST_NAME;
 use super::history::Way;
+use super::typing::Typist;
 use super::*;
 use gemma::Values;
 use gpui::{ClipboardItem, KeyDownEvent, Size};
 use serde_json::{Value, json};
-use std::{borrow::Cow, f64::consts::TAU, sync::Arc};
+use std::{borrow::Cow, cell::Cell, f64::consts::TAU, ops::Range, rc::Rc, sync::Arc};
 
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Hsv {
@@ -334,6 +335,7 @@ pub struct Entry {
     pub initial_number: Option<f64>,
     pub buffer: Buffer,
     pub(super) press: Option<Pixels>,
+    pub(super) caret: Rc<Cell<Option<Bounds<Pixels>>>>,
 }
 
 impl Entry {
@@ -345,6 +347,7 @@ impl Entry {
             initial_number,
             buffer,
             press: None,
+            caret: Rc::default(),
         }
     }
 
@@ -369,24 +372,29 @@ impl Entry {
             && self.buffer.selection.range() == (0..self.buffer.text.len())
     }
 
-    fn insert(&mut self, text: &str, paste: bool) -> Result<(), &'static str> {
+    fn insert(
+        &mut self,
+        text: &str,
+        put: impl FnOnce(&mut Buffer, &str),
+    ) -> Result<(), &'static str> {
         let text = text.trim_matches(['\r', '\n']).replace("\r\n", " ");
         let text = text.replace(char::is_control, " ");
-        if text.is_empty() {
+        let marked = self.buffer.marked.clone();
+        if text.is_empty() && marked.is_none() {
             return Ok(());
         }
-        let range = self.buffer.selection.range();
+        let range = marked.unwrap_or_else(|| self.buffer.selection.range());
         let kept = self.buffer.text.slice(..range.start).chars().count()
             + self.buffer.text.slice(range.end..).chars().count();
         if kept + text.chars().count() > self.target.room() {
             return Err(NO_ROOM);
         }
-        if paste {
-            self.buffer.paste(&text, false);
-        } else {
-            self.buffer.type_text(&text);
-        }
+        put(&mut self.buffer, &text);
         Ok(())
+    }
+
+    fn paste(&mut self, text: &str) -> Result<(), &'static str> {
+        self.insert(text, |page, text| page.paste(text, false))
     }
 
     fn travel(&mut self, way: Way) -> bool {
@@ -962,7 +970,7 @@ impl Editor {
             None => {}
             Some(Transfer::Paste) => {
                 if let Some(text) = cx.read_from_clipboard().and_then(|s| s.text())
-                    && let Err(error) = entry.insert(&text, true)
+                    && let Err(error) = entry.paste(&text)
                 {
                     self.refuse(error);
                 }
@@ -993,19 +1001,34 @@ impl Editor {
             "left" | "right" => buffer.horizontal(key == "right", extend, word),
             "backspace" | "delete" => buffer.delete(key == "delete", word),
             "a" if command => buffer.select(0..buffer.text.len()),
-            _ if command => return false,
-            _ => {
-                if let Some(text) = stroke
-                    .key_char
-                    .as_deref()
-                    .or_else(|| (key.chars().count() == 1).then_some(key))
-                    && let Err(error) = entry.insert(text, false)
-                {
-                    self.refuse(error);
-                }
-            }
+            _ => return !command,
         }
         true
+    }
+}
+
+impl Typist for Editor {
+    fn page(&mut self) -> Option<&mut Buffer> {
+        Some(&mut self.controls.entry.as_mut()?.buffer)
+    }
+
+    fn enter(&mut self, text: &str, put: impl FnOnce(&mut Buffer, &str), cx: &mut Context<Self>) {
+        let Some(entry) = &mut self.controls.entry else {
+            return;
+        };
+        self.controls.typed = Some(std::time::Instant::now());
+        if let Err(error) = entry.insert(text, put) {
+            self.refuse(error);
+        }
+        cx.notify();
+    }
+
+    fn caret(&mut self, _: Range<usize>) -> Option<Bounds<Pixels>> {
+        self.controls.entry.as_ref()?.caret.get()
+    }
+
+    fn index(&mut self, _: Pos) -> Option<usize> {
+        None
     }
 }
 
@@ -1013,6 +1036,10 @@ impl Editor {
 mod tests {
     use super::*;
     use crate::editor::display::Widget;
+
+    fn write(entry: &mut Entry, text: &str) -> Result<(), &'static str> {
+        entry.insert(text, |page, text| page.write(None, text))
+    }
 
     #[test]
     fn nullable_rows_distinguish_an_empty_contact_from_text() {
@@ -1062,12 +1089,12 @@ mod tests {
             (&weight, "12.5\n", "12.5"),
         ] {
             let mut entry = field(target.clone());
-            entry.insert(copied, true).unwrap();
+            entry.paste(copied).unwrap();
             assert_eq!(entry.buffer.text, text);
         }
         let mut entry = field(name);
-        entry.insert(&"a".repeat(LONGEST_NAME), true).unwrap();
-        assert_eq!(entry.insert("b", false), Err(NO_ROOM));
+        entry.paste(&"a".repeat(LONGEST_NAME)).unwrap();
+        assert_eq!(write(&mut entry, "b"), Err(NO_ROOM));
         assert_eq!(entry.buffer.text.len(), LONGEST_NAME);
     }
 
@@ -1093,12 +1120,12 @@ mod tests {
         let mut entry = Entry::new(name, None, "Group".into());
         assert!(!entry.travel(Way::Undo));
         for letter in ["S", "u", "n"] {
-            entry.insert(letter, false).unwrap();
+            write(&mut entry, letter).unwrap();
         }
         entry.buffer.delete(false, false);
-        entry.insert("m", false).unwrap();
+        write(&mut entry, "m").unwrap();
         for text in [" of", " all"] {
-            entry.insert(text, true).unwrap();
+            entry.paste(text).unwrap();
         }
         let texts = ["Sum of all", "Sum of", "Sum", "Su", "Sun", "Group"];
         for text in texts {
@@ -1109,7 +1136,7 @@ mod tests {
         assert!(entry.travel(Way::Redo));
         assert_eq!(entry.buffer.text, "Sun");
         assert!(!entry.selected());
-        entry.insert("s", false).unwrap();
+        write(&mut entry, "s").unwrap();
         assert!(entry.travel(Way::Redo));
         assert_eq!(entry.buffer.text, "Suns");
     }
@@ -1121,7 +1148,7 @@ mod tests {
         entry.buffer.move_to(4, false);
         entry.buffer.horizontal(true, true, false);
         assert_eq!(entry.buffer.selected(), "e\u{301}");
-        entry.insert("and", true).unwrap();
+        entry.paste("and").unwrap();
         assert_eq!(entry.buffer.text, "Ice and sea");
         entry.buffer.select(0..entry.buffer.text.len());
         assert!(entry.selected() && entry.buffer.dirty());
@@ -1144,7 +1171,7 @@ mod tests {
         let start = original.find("room").unwrap();
         entry.buffer.select(start..start + 4);
         assert_eq!(&line[entry.buffer.selection.range()], "room");
-        entry.insert("bank", true).unwrap();
+        entry.paste("bank").unwrap();
         assert_eq!(entry.buffer.text, "雪\r\nFog\nbank 🚲");
         assert!(entry.travel(Way::Undo));
         assert!(!entry.buffer.dirty());
@@ -1154,11 +1181,11 @@ mod tests {
     fn an_oversized_paste_does_not_turn_into_a_different_number() {
         let target = Input::Weight(Target::new("mix-1", "weights"), "in0".into());
         let mut entry = Entry::new(target, None, "2.5".into());
-        assert!(entry.insert(&"1".repeat(257), true).is_err());
+        assert!(entry.paste(&"1".repeat(257)).is_err());
         assert_eq!(entry.buffer.selected(), "2.5");
         assert!(!entry.travel(Way::Undo));
         entry.buffer.horizontal(false, false, false);
-        entry.insert("1", false).unwrap();
+        write(&mut entry, "1").unwrap();
         entry.buffer.delete(true, false);
         assert_eq!(entry.buffer.text, "1.5");
         entry.buffer.delete(false, false);

@@ -16,7 +16,7 @@ impl Speaker {
         }
         let session = self.session.get_or_insert_default();
         let pace = f64::from(live.simulation_hz()) * status.rate;
-        let pace = status.running.then_some(pace);
+        let pace = status.runs().then_some(pace);
         if pace != self.pace {
             match pace {
                 Some(pace) => session.play(pace),

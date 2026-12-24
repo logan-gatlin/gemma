@@ -402,7 +402,7 @@ fn unexpected_bun_exit_preserves_the_registered_graph_on_restart() {
     let error = live
         .register_at("stopped", "process.exit(17); export default {};", None)
         .unwrap_err();
-    assert!(error.to_string().contains("Bun exited"), "{error}");
+    assert!(error.to_string().contains("crashed"), "{error}");
     assert!(live.metadata("stopped").is_none());
     live.refresh_at(&ids, std::time::Duration::from_secs(1))
         .unwrap();

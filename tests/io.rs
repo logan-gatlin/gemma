@@ -226,29 +226,25 @@ fn cancelling_a_draft_leaves_the_live_process_and_connection_intact() {
     let pid = live.results()["dev"]["pid"].clone();
     let mut stage = live.validation(None).unwrap();
     let interrupt = live.interrupt_handle();
+    let other = interrupt.clone();
     let started = dir.path().join("started");
     let cancel = std::thread::spawn(move || {
         let now = Instant::now();
         while !started.exists() && now.elapsed() < Duration::from_secs(1) {
             std::thread::sleep(Duration::from_millis(2));
         }
-        assert!(interrupt.terminate_execution());
-        interrupt
+        other.cancel();
     });
-    let error = stage
-        .register_at(
-            "draft",
-            r#"
+    let draft = r#"
         import {writeFileSync} from "node:fs";
         writeFileSync("started","1");
         while(true) {}
         export default {};
-    "#,
-            None,
-        )
-        .unwrap_err();
-    assert!(cancel.join().unwrap().cancel_terminate_execution());
-    assert!(error.to_string().contains("cancelled"), "{error}");
+    "#;
+    let result = interrupt.job(|| stage.register_at("draft", draft, None));
+    cancel.join().unwrap();
+    let error = result.unwrap_err().to_string();
+    assert!(error.contains("stopped"), "{error}");
     drop(stage);
     live.advance_to(Duration::from_secs(4), 1).unwrap();
     live.refresh_at(&["dev".into()], Duration::from_secs(4))

@@ -1,5 +1,5 @@
 const instruments = (() => {
-  const prints = goods(), ink = "#292e32", legendInk = "#424b50", alloy = "#d8dbdb", ivory = "#f5f4ec";
+  const { on, ...prints } = goods(), ink = "#292e32", legendInk = "#424b50", alloy = "#d8dbdb", ivory = "#f5f4ec";
   const glass = "#142326", mint = "#78edcb", amber = "#ffb45c", red = "#ff9386";
   const low = "#b1c4c4", dim = "#597074", grid = "#2c4345";
   const axisInk = ["#a53527", "#17623a", "#19538e"];
@@ -121,7 +121,7 @@ const instruments = (() => {
       well: (...args) => well(draw, ...args),
       ...materials({ draw, path, line }),
     };
-    return Object.assign(p, prints.on(p));
+    return Object.assign(p, on(p));
   }
 
   function face(width, height, paint) {
@@ -648,11 +648,10 @@ const instruments = (() => {
   }
 
   return Object.freeze({
-    ink, alloy, ivory, glass, mint, amber, red, low, dim, grid, axisInk, tone, tint, sample, lacking, travel, magnifier, colorHex: hexColor,
-    face, portCap, portLabel, plate, screen, legend, compactLeverHeight, switchRow, toggle, latchingSwitch,
-    momentaryKey, trigger, knob, ticks, dialFace,
-    field, number, numberFace, scaleField, readout: numericReadout, formatNumber,
-    source, encoder, incoming, addInput, bank, springKeys, program, sheets, keycap, colorFace, channels, unlit, clip,
+    ink, ivory, glass, mint, amber, red, low, dim, grid, axisInk, tone, tint, sample, lacking, travel, magnifier, colorHex: hexColor,
+    face, portCap, portLabel, plate, screen, switchRow, toggle, latchingSwitch,
+    momentaryKey, trigger, number, numberFace, scaleField, readout: numericReadout, formatNumber,
+    source, encoder, addInput, bank, springKeys, program, sheets, keycap, colorFace, channels, unlit, clip,
     ...meters(pathPoint), ...relays(pathPoint, glow), ...scopes(pathPoint), ...curves(pathPoint),
     ...pictures(), ...prints,
   });

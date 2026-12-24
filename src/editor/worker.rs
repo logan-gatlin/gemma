@@ -1028,7 +1028,8 @@ fn serve(
             }
             let known = ports(&doc);
             let refits = edit.refits();
-            let reply = evaluate(&mut doc, &mut catalog, edit);
+            let interrupt = doc.live.interrupt_handle();
+            let reply = interrupt.job(|| evaluate(&mut doc, &mut catalog, edit));
             setting |= travel
                 && matches!(&reply, Reply::Edited(Edited { checked, .. }) if !checked.is_empty());
             if matches!(reply, Reply::Edited(Edited { error: None, .. })) {
@@ -1355,7 +1356,7 @@ impl Worker {
         if self.state == State::Publishing
             && let Some(handle) = &self.interrupt
         {
-            handle.terminate_execution();
+            handle.cancel();
             self.state = State::Cancelling;
         }
         self.state == State::Cancelling
@@ -1878,7 +1879,7 @@ impl Worker {
         }
         let interrupted = self.state == State::Cancelling;
         if interrupted && let Some(handle) = &self.interrupt {
-            handle.cancel_terminate_execution();
+            handle.resume();
         }
         let passing =
             matches!(reply, Reply::Layout { .. }) && std::mem::take(&mut self.stale_preview);
@@ -2093,7 +2094,7 @@ impl Worker {
                     if !previews.transitioning {
                         self.moving.clear();
                     }
-                    let moves = status.running && (previews.scrolling || wake);
+                    let moves = status.runs() && (previews.scrolling || wake);
                     if previews.late || previews.transitioning || moves {
                         self.idle_frame = None;
                     }
@@ -2116,7 +2117,7 @@ impl Worker {
 impl Drop for Worker {
     fn drop(&mut self) {
         if let Some(handle) = &self.interrupt {
-            handle.terminate_execution();
+            handle.end();
         }
     }
 }

@@ -1,6 +1,30 @@
 use super::*;
-use crate::editor::stash::nodes::SHELF;
-use gpui::ElementInputHandler;
+use crate::editor::{
+    stash::nodes::SHELF,
+    typing::{Typing, Typist},
+};
+
+impl Typist for Draft {
+    fn page(&mut self) -> Option<&mut Buffer> {
+        Some(&mut self.buffer)
+    }
+
+    fn enter(&mut self, text: &str, put: impl FnOnce(&mut Buffer, &str), cx: &mut Context<Self>) {
+        if self.can_edit() && self.writable() {
+            put(&mut self.buffer, text);
+            self.changed(cx);
+        }
+    }
+
+    fn caret(&mut self, range: Range<usize>) -> Option<Bounds<Pixels>> {
+        self.surface.caret_bounds(&self.buffer, range)
+    }
+
+    fn index(&mut self, at: Pos) -> Option<usize> {
+        let inside = self.surface.bounds.contains(&at);
+        inside.then(|| self.surface.hit(&self.buffer, at, false))
+    }
+}
 
 impl Draft {
     fn editor(&self, cx: &mut Context<Self>) -> Div {
@@ -12,14 +36,10 @@ impl Draft {
                     this.surface.layout(bounds, &this.buffer, window)
                 })
             },
-            move |bounds, (), window, cx| {
+            move |_, (), window, cx| {
                 paint.update(cx, |draft, cx| {
                     if draft.can_edit() {
-                        window.handle_input(
-                            &draft.focus,
-                            ElementInputHandler::new(bounds, paint.clone()),
-                            cx,
-                        );
+                        window.handle_input(&draft.focus, Typing(paint.clone()), cx);
                     }
                     draft.surface.paint(draft, window, cx);
                     if draft.drag.is_some() {

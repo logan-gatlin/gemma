@@ -46,7 +46,7 @@ impl Editor {
             (node.id.clone(), info)
         });
         State {
-            running: worker.status.running,
+            running: worker.status.runs(),
             simulation_hz: worker.snapshot.graph.simulation_hz,
             rate: worker.status.rate,
             fault: worker.status.fault.clone(),

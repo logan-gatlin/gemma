@@ -27,6 +27,7 @@ mod speaker;
 mod stash;
 mod surface;
 mod trace;
+mod typing;
 mod view;
 mod wires;
 mod worker;

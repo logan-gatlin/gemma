@@ -14,6 +14,7 @@ use gpui::{Axis, ContentMask, ShapedLine};
 use serde_json::{Value, json};
 use std::{
     cell::{Cell, RefCell},
+    ops::Range,
     rc::Rc,
     sync::Arc,
 };
@@ -249,6 +250,8 @@ impl Editor {
             text.push_str(&single_line(unit));
         }
         let selection = entry.buffer.selection;
+        let marked = entry.buffer.marked.clone();
+        let caret = entry.caret.clone();
         let whole = entry.selected();
         let layout = Rc::new(RefCell::new(None::<(ShapedLine, Pixels)>));
         let painted = layout.clone();
@@ -289,14 +292,21 @@ impl Editor {
                 window.with_content_mask(Some(ContentMask { bounds }), |window| {
                     let height = (font * 1.3).min(bounds.size.height);
                     let top = bounds.center().y - height * 0.5;
-                    if !whole {
-                        let range = selection.range();
+                    let bar = |range: Range<usize>, y, height| {
                         let from = line.x_for_index(range.start);
                         let to = line.x_for_index(range.end);
-                        let origin = point(left + from.min(to), top);
-                        let width = (to - from).abs().max(cursor);
+                        let origin = point(left + from.min(to), y);
+                        Bounds::new(origin, size((to - from).abs().max(cursor), height))
+                    };
+                    caret.set(Some(bar(selection.head..selection.head, top, height)));
+                    if !whole {
+                        let range = selection.range();
                         let ink = if range.is_empty() { TEXT } else { 0x284f79 };
-                        window.paint_quad(fill(Bounds::new(origin, size(width, height)), rgb(ink)));
+                        window.paint_quad(fill(bar(range, top, height), rgb(ink)));
+                    }
+                    if let Some(marked) = marked {
+                        let line = bar(marked, top + height - cursor, cursor);
+                        window.paint_quad(fill(line, rgb(BLUE)));
                     }
                     let _ = line.paint(
                         point(left, top),
@@ -377,6 +387,7 @@ impl Editor {
     ) -> Div {
         let origin = Rc::new(Cell::new(px(0.)));
         let left = origin.clone();
+        let caret = entry.caret.clone();
         let stops: Vec<_> = control
             .entry_stops
             .iter()
@@ -387,6 +398,7 @@ impl Editor {
             canvas(
                 move |bounds, _, _| {
                     left.set(bounds.left() - px(CONTROL_RADIUS * scale));
+                    caret.set(Some(bounds));
                 },
                 |_, _, _, _| {},
             )

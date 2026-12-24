@@ -1,4 +1,3 @@
-mod ime;
 mod imports;
 pub(super) use imports::Origin;
 mod panel;
@@ -142,7 +141,6 @@ pub(super) struct Draft {
     pub error: Option<Diagnostic>,
     validation: Option<Arc<Validation>>,
     checking_wgsl: Option<gpui::Task<()>>,
-    pub marked: Option<Range<usize>>,
     pub matches: Vec<Range<usize>>,
     tool: Option<Search>,
     find_origin: Selection,
@@ -205,7 +203,6 @@ impl Draft {
             error: None,
             validation: None,
             checking_wgsl: None,
-            marked: None,
             matches: vec![],
             tool: None,
             find_origin: Selection::default(),
@@ -226,7 +223,7 @@ impl Draft {
         matches!(self.destination, Destination::New | Destination::NewIn(_))
             && self.can_edit()
             && self.tool.is_none()
-            && self.marked.is_none()
+            && self.buffer.marked.is_none()
             && !self.buffer.dirty()
     }
 
@@ -310,7 +307,7 @@ impl Draft {
     fn confirm(&mut self, mode: Mode, window: &mut Window, cx: &mut Context<Self>) {
         self.close_tool(window, cx);
         self.drag = None;
-        self.marked = None;
+        self.buffer.marked = None;
         self.mode = mode;
         self.answer = 0;
         cx.notify();
@@ -431,7 +428,6 @@ impl Draft {
             }
             self.interact(false, cx);
         } else if self.writable() {
-            self.marked = None;
             self.buffer.tab(reverse);
             self.changed(cx);
         }
@@ -486,7 +482,7 @@ impl Draft {
         match key {
             "escape" if self.imports.is_some() => self.imports = None,
             "escape" if self.tool.is_some() => self.close_tool(window, cx),
-            "escape" if self.marked.is_some() => self.marked = None,
+            "escape" if self.buffer.marked.is_some() => {}
             "escape" => self.cancel(window, cx),
             "s" if cmd => self.submit(window, cx),
             "w" if cmd && self.can_edit() => self.cancel(window, cx),
@@ -620,7 +616,7 @@ impl Draft {
         }
         window.prevent_default();
         cx.stop_propagation();
-        self.marked = None;
+        self.buffer.marked = None;
         if self.buffer.revision != revision {
             self.changed(cx);
         } else {
@@ -641,7 +637,6 @@ impl Draft {
             return;
         }
         self.focus.focus(window, cx);
-        self.marked = None;
         self.surface.ensure_layout(&self.buffer, window);
         let gutter = self.buffer.language.code()
             && e.position.x < self.surface.bounds.left() + self.surface.gutter - px(5.);

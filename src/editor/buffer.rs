@@ -72,6 +72,7 @@ pub(super) struct Buffer {
     pub language: Language,
     pub text: Rope,
     pub selection: Selection,
+    pub marked: Option<Range<usize>>,
     pub syntax: Option<Box<SyntaxHighlighter>>,
     pub revision: usize,
     original: Rope,
@@ -132,6 +133,7 @@ impl Buffer {
             language,
             syntax,
             selection: Selection::at(if language.code() { 0 } else { value.len() }),
+            marked: None,
             revision: 0,
             undo: vec![],
             redo: vec![],
@@ -224,6 +226,7 @@ impl Buffer {
 
     pub fn select(&mut self, selection: impl Into<Selection>) {
         self.selection = selection.into();
+        self.marked = None;
         self.group = None;
     }
 
@@ -316,6 +319,7 @@ impl Buffer {
 
     fn edit(&mut self, range: Range<usize>, replacement: &str, group: Group) {
         let end = range.start + replacement.len();
+        self.marked = None;
         if range.is_empty() && replacement.is_empty() {
             return;
         }
@@ -407,10 +411,51 @@ impl Buffer {
         self.select(first.start..first.start + value.len());
     }
 
-    pub fn compose(&mut self, range: Range<usize>, text: &str, commit: bool) {
-        self.edit(range, text, Group::Composition);
-        if commit {
+    pub fn utf16(&self, range: Range<usize>) -> Range<usize> {
+        let place = |at| self.text.offset_to_offset_utf16(at);
+        place(range.start)..place(range.end)
+    }
+
+    pub fn bytes(&self, range: Range<usize>) -> Range<usize> {
+        let place = |at| self.text.offset_utf16_to_offset(at);
+        place(range.start)..place(range.end)
+    }
+
+    fn target(&self, range: Option<Range<usize>>) -> Range<usize> {
+        let range = range.map(|range| self.bytes(range));
+        let range = range.or_else(|| self.marked.clone());
+        range.unwrap_or_else(|| self.selection.range())
+    }
+
+    pub fn write(&mut self, range: Option<Range<usize>>, text: &str) {
+        if self.marked.is_some() {
+            self.edit(self.target(range), text, Group::Composition);
             self.group = None;
+        } else if range.is_some() {
+            self.replace(self.target(range), text);
+        } else {
+            self.type_text(text);
+        }
+    }
+
+    pub fn mark(
+        &mut self,
+        range: Option<Range<usize>>,
+        text: &str,
+        selected: Option<Range<usize>>,
+    ) {
+        if text.is_empty() && self.marked.is_none() {
+            return;
+        }
+        let range = self.target(range);
+        let (start, end) = (range.start, range.start + text.len());
+        self.edit(range, text, Group::Composition);
+        self.marked = (start < end).then_some(start..end);
+        if let Some(selected) = selected {
+            let base = self.utf16(start..start).start;
+            let place = |at| self.text.offset_utf16_to_offset(base.saturating_add(at));
+            let place = |at| place(at).min(end);
+            self.selection = (place(selected.start)..place(selected.end)).into();
         }
     }
 
@@ -927,9 +972,12 @@ mod tests {
     fn a_composition_is_one_undo_even_when_it_replaces_a_selection() {
         let mut b = Buffer::new("a placeholder", Language::Text);
         b.select(2..b.text.len());
-        b.compose(b.selection.range(), "に", false);
-        b.compose(2..b.text.len(), "日本", false);
-        b.compose(2..b.text.len(), "日本語", true);
+        b.mark(None, "", None);
+        assert_eq!(b.selected(), "placeholder");
+        b.mark(None, "に", None);
+        b.mark(None, "日本", Some(1..2));
+        assert_eq!(b.selected(), "本");
+        b.write(None, "日本語");
         assert_eq!(b.text.to_string(), "a 日本語");
         b.undo(false);
         assert!(!b.dirty());

@@ -224,11 +224,11 @@ impl Editor {
     }
 
     pub(super) fn advance_animation(&mut self, now: Instant) {
-        self.canvas.clock.advance(now, self.worker.status.running);
+        self.canvas.clock.advance(now, self.worker.status.runs());
     }
 
     pub(super) fn animate_lights(&mut self, cx: &mut Context<Self>) {
-        if !self.worker.status.running || self.canvas.clock.next.is_some() {
+        if !self.worker.status.runs() || self.canvas.clock.next.is_some() {
             return;
         }
         self.canvas.clock.next = Some(cx.spawn(async move |this, cx| {

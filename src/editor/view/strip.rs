@@ -162,7 +162,7 @@ impl Editor {
         let status = &self.worker.status;
         let micros = (status.position * 1e6).round() as u64;
         let digits = match micros {
-            _ if status.running => 1,
+            _ if status.runs() => 1,
             micros if micros.is_multiple_of(1000) => 3,
             _ => 6,
         };

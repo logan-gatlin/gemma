@@ -144,7 +144,3 @@ export function covered(camera, { width, height }, depths, { position, depth }, 
   const pixel = h / height / scaleAt(camera, depth);
   return depth > surface + pixel + tolerance;
 }
-
-export function depthFromBuffer({ angle, near, far }, z) {
-  return angle ? near * far / (far - z * (far - near)) : near + z * (far - near);
-}

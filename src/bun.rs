@@ -22,7 +22,9 @@ struct State {
     limit: Duration,
     deadline: Option<Instant>,
     expired: bool,
+    job: bool,
     cancelled: bool,
+    ended: bool,
     stopped: bool,
     broken: bool,
     running: bool,
@@ -30,6 +32,16 @@ struct State {
     validation: Option<Interrupt>,
     stuck: Option<usize>,
 }
+
+impl State {
+    fn halted(&self) -> bool {
+        self.ended || self.job && self.cancelled
+    }
+}
+
+const HALTED: &str = "This was stopped.";
+const ENDLESS: &str = "The code never finished and was stopped.";
+const CRASHED: &str = "The engine crashed.";
 
 struct Beat {
     file: NamedTempFile,
@@ -65,20 +77,40 @@ impl Beat {
 pub struct Interrupt(Arc<(Mutex<State>, Condvar)>);
 
 impl Interrupt {
-    pub fn terminate_execution(&self) -> bool {
-        let mut state = self.0.0.lock().unwrap();
-        state.cancelled = true;
-        if !state.running {
-            let validation = state.validation.take();
-            drop(state);
-            return validation.is_some_and(|stage| stage.terminate_execution());
-        }
-        state.broken = true;
-        state.child.as_mut().is_some_and(|c| c.kill().is_ok())
+    pub fn job<T>(&self, work: impl FnOnce() -> T) -> T {
+        self.0.0.lock().unwrap().job = true;
+        let result = work();
+        self.0.0.lock().unwrap().job = false;
+        result
     }
 
-    pub fn cancel_terminate_execution(&self) -> bool {
-        std::mem::take(&mut self.0.0.lock().unwrap().cancelled)
+    pub fn cancel(&self) {
+        self.halt(|state| state.cancelled = true);
+    }
+
+    pub fn resume(&self) {
+        self.0.0.lock().unwrap().cancelled = false;
+    }
+
+    pub fn end(&self) {
+        self.halt(|state| state.ended = true);
+    }
+
+    fn halt(&self, order: impl FnOnce(&mut State)) {
+        let mut state = self.0.0.lock().unwrap();
+        order(&mut state);
+        if !state.halted() {
+            return;
+        }
+        if state.running {
+            state.broken = true;
+            if let Some(child) = &mut state.child {
+                let _ = child.kill();
+            }
+        } else if let Some(stage) = state.validation.take() {
+            drop(state);
+            stage.end();
+        }
     }
 
     pub fn stopped(&self) -> bool {
@@ -281,7 +313,7 @@ impl Pipes {
         let (kind, line) = loop {
             let mut kind = [0];
             if self.output.read(&mut kind)? == 0 {
-                return Err(io::Error::other("Bun exited without a response"));
+                return Err(io::ErrorKind::UnexpectedEof.into());
             }
             let mut line = Vec::new();
             self.output.read_until(b'\n', &mut line)?;
@@ -305,9 +337,7 @@ impl Pipes {
                 floats: kind == b'f',
                 bytes: self.block(&line)?,
             })),
-            _ => Err(io::Error::other(
-                "Unexpected output on the Bun control pipe",
-            )),
+            _ => Err(io::ErrorKind::InvalidData.into()),
         }
     }
 
@@ -348,8 +378,8 @@ impl Bun {
         let interrupt = Interrupt::default();
         if let Some(parent) = parent {
             let mut state = parent.0.0.lock().unwrap();
-            if state.cancelled {
-                return Err("JavaScript execution cancelled".into());
+            if state.halted() {
+                return Err(HALTED.into());
             }
             state.validation = Some(interrupt.clone());
         }
@@ -449,8 +479,8 @@ impl Bun {
         let (lock, wake) = &*interrupt.0;
         {
             let mut state = lock.lock().unwrap();
-            if state.cancelled {
-                return Err("JavaScript execution cancelled".into());
+            if state.halted() {
+                return Err(HALTED.into());
             }
             state.running = true;
             if budget.is_some() {
@@ -466,12 +496,12 @@ impl Bun {
         state.running = false;
         state.broken |= result.is_err() || state.expired;
         if std::mem::take(&mut state.expired) {
-            return Err("The engine stopped responding".into());
+            return Err(ENDLESS.into());
         }
-        if state.cancelled {
-            return Err("JavaScript execution cancelled".into());
+        if state.halted() {
+            return Err(HALTED.into());
         }
-        result.map_err(|e| e.to_string())?
+        result.map_err(|_| CRASHED.to_owned())?
     }
 
     fn forward(&mut self, bytes: &[u8]) -> Result<Response, String> {
@@ -497,20 +527,20 @@ impl Bun {
             if !self.disabled.add(&self.interrupt, plan) {
                 return result;
             }
-            self.restarted = true;
         }
     }
 
     fn attempt(&mut self, bytes: &[u8], blocks: &[&[u8]]) -> Result<Response, String> {
         let dead = {
             let mut state = self.interrupt.0.0.lock().unwrap();
-            if state.cancelled {
-                return Err("JavaScript execution cancelled".into());
+            if state.halted() {
+                return Err(HALTED.into());
             }
             std::mem::take(&mut state.broken)
         };
         if dead {
             self.stop();
+            self.restarted |= matches!(self.plan, Some(("live", _)));
         }
         if self.pipes.is_none()
             && let Err(error) = self.spawn()

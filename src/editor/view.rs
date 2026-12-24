@@ -22,6 +22,7 @@ mod strip;
 mod surface;
 use super::{
     display::{ButtonColor, single_line},
+    typing::Typing,
     wires::{Flow, Look, Trail},
     *,
 };
@@ -973,6 +974,13 @@ impl Render for Editor {
             .relative()
             .size_full()
             .track_focus(&self.focus)
+            .when(self.controls.entry.is_some(), |s| {
+                let (focus, typing) = (self.focus.clone(), Typing(cx.entity()));
+                let paint = move |_, (), window: &mut Window, cx: &mut gpui::App| {
+                    window.handle_input(&focus, typing, cx);
+                };
+                s.child(canvas(|_, _, _| (), paint).absolute().size_0())
+            })
             .when(self.canvas_focused(cx) && self.canvas_free(), |s| {
                 Self::library_shortcuts(s, cx)
             })

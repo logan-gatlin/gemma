@@ -33,13 +33,17 @@ impl Status {
         }
     }
 
+    pub fn runs(&self) -> bool {
+        self.running && self.fault.is_none()
+    }
+
     pub fn looks_like(&self, other: &Self) -> bool {
         self.running == other.running
             && self.rate == other.rate
             && self.slow == other.slow
             && self.fault == other.fault
             && (!self.slow || self.speed == other.speed)
-            && (self.running || self.position == other.position)
+            && (self.runs() || self.position == other.position)
     }
 }
 
@@ -119,7 +123,7 @@ impl Playback {
     }
 
     fn wall_position(&self, now: Instant) -> f64 {
-        let elapsed = if self.status.running {
+        let elapsed = if self.status.runs() {
             now.saturating_duration_since(self.anchor).as_secs_f64() * self.status.rate
         } else {
             0.
@@ -153,7 +157,7 @@ impl Playback {
     }
 
     pub fn sleep_until_next(&self, now: Instant) -> Option<Duration> {
-        let next = self.progress.next.filter(|_| self.status.running)?;
+        let next = self.progress.next.filter(|_| self.status.runs())?;
         Some(self.sleep_until(next, now))
     }
 
@@ -168,7 +172,7 @@ impl Playback {
     }
 
     pub fn sleep_until_window(&self, now: Instant) -> Option<Duration> {
-        let end = self.window_end().filter(|_| self.status.running)?;
+        let end = self.window_end().filter(|_| self.status.runs())?;
         Some(self.sleep_until(end, now))
     }
 
@@ -196,7 +200,7 @@ impl Playback {
         self.measurement = (now, position);
         self.slow_since = None;
         self.status.slow = false;
-        self.status.speed = if self.status.running {
+        self.status.speed = if self.status.runs() {
             self.status.rate
         } else {
             0.
@@ -213,7 +217,7 @@ impl Playback {
         self.progress = progress;
         self.status.position = progress.time;
         self.status.active = progress.next.is_some();
-        if !self.status.running {
+        if !self.status.runs() {
             return;
         }
         if previous.next.is_none() || !self.status.active {
@@ -254,10 +258,9 @@ impl Playback {
     }
 
     pub fn fault(&mut self, error: String) {
-        self.status.running = false;
+        self.status.fault = Some(trace::message(&error).to_owned());
         self.speaker.rest();
         self.anchor(Instant::now(), self.progress.time);
-        self.status.fault = Some(trace::message(&error).to_owned());
     }
 
     pub fn restart(&mut self, now: Instant) {
@@ -413,6 +416,22 @@ mod tests {
                     assert!(!clock.status.slow);
                 }
             }
+        }
+    }
+
+    #[test]
+    fn a_fault_stops_the_clock_until_a_reset_and_then_it_goes_on_as_before() {
+        let start = Instant::now();
+        let mut clock = single(start);
+        for running in [true, false] {
+            clock.status.running = running;
+            clock.observe(start, tick(0., 0.01));
+            clock.fault("Broken".into());
+            let later = start + Duration::from_secs(1);
+            assert!(!clock.due(later) && clock.target(later).is_zero());
+            clock.restart(later);
+            clock.observe(later, tick(0., 0.01));
+            assert_eq!(clock.sleep_until_next(later).is_some(), running);
         }
     }
 

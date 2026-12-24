@@ -1162,7 +1162,7 @@ fn a_dead_process_is_noticed_while_its_child_still_has_the_output() {
     let start = Instant::now();
     let error = live.graph.step().unwrap_err().to_string();
     assert!(start.elapsed() < LONG, "{:?}", start.elapsed());
-    assert!(error.contains("exited without a response"), "{error}");
+    assert!(error.contains("crashed"), "{error}");
     live.update(graph(false));
     live.step();
     let tick = live.tick.unwrap();

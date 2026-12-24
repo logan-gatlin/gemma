@@ -65,7 +65,7 @@ impl Draft {
         if !self.can_edit() || kind == Tool::Replace && !self.writable() {
             return;
         }
-        self.marked = None;
+        self.buffer.marked = None;
         self.drag = None;
         self.find_origin = self.buffer.selection;
         let mut value = String::new();
