@@ -70,17 +70,17 @@ async fn letters_start_40_ms_apart_and_take_300_ms_each() {
     };
     for step in -10..=60 {
         let elapsed = f64::from(step) * 10.;
-        let out = at(elapsed);
+        let out = at(elapsed / 1000.);
         let expected: Vec<_> = (0..5)
             .map(|i| clamp((elapsed - 40. * f64::from(i)) / 300.))
             .collect();
         close(&out["progress"], &expected);
-        assert_eq!(out["total"], 460);
+        assert!((out["total"].as_f64().unwrap() - 0.46).abs() < 1e-12);
     }
     assert_eq!(at(0.)["progress"], json!([0, 0, 0, 0, 0]));
-    assert_eq!(at(460.)["progress"], json!([1, 1, 1, 1, 1]));
-    assert_eq!(at(300.)["progress"][0], 1);
-    assert_eq!(at(160.)["progress"][4], 0);
+    assert_eq!(at(0.46)["progress"], json!([1, 1, 1, 1, 1]));
+    assert_eq!(at(0.3)["progress"][0], 1);
+    assert_eq!(at(0.16)["progress"][4], 0);
 }
 
 #[tokio::test]
@@ -150,8 +150,8 @@ async fn a_stagger_handles_empty_and_unusual_settings() {
             let config = json!({"by":by,"from":from});
             assert_eq!(run(config.clone(), json!({"elements":[]})), json!([[], 0]));
             assert_eq!(
-                run(config, json!({"elements":[[3, 4]],"elapsed":150})),
-                json!([[0.5], 300])
+                run(config, json!({"elements":[[3, 4]],"elapsed":0.15})),
+                json!([[0.5], 0.3])
             );
         }
     }
@@ -168,20 +168,17 @@ async fn a_stagger_handles_empty_and_unusual_settings() {
     );
     for duration in [0, -50] {
         for (elapsed, on) in [
-            (-1, [0, 0, 0]),
-            (0, [1, 0, 0]),
-            (39, [1, 0, 0]),
-            (40, [1, 1, 0]),
-            (80, [1, 1, 1]),
+            (-0.001, [0, 0, 0]),
+            (0., [1, 0, 0]),
+            (0.039, [1, 0, 0]),
+            (0.04, [1, 1, 0]),
+            (0.08, [1, 1, 1]),
         ] {
             let config = json!({"duration":duration,"elements":3,"elapsed":elapsed});
-            assert_eq!(run(config, none.clone()), json!([on, 80]));
+            assert_eq!(run(config, none.clone()), json!([on, 0.08]));
         }
     }
-    assert_eq!(
-        run(none.clone(), json!({"elapsed":null})),
-        json!([null, 460])
-    );
+    assert_eq!(run(none.clone(), json!({"elapsed":null}))[0], Value::Null);
     for key in ["elements", "offset", "duration", "by", "from"] {
         assert_eq!(
             run(none.clone(), json!({(key):null})),
@@ -277,8 +274,6 @@ fn wave() -> Graph {
     graph(
         json!([
             {"id":"clock","kind":"clock"},
-            {"id":"ms","kind":"math","config":{"op":"multiply"}},
-            {"id":"thousand","kind":"fixed","config":{"value":1000}},
             {"id":"title","kind":"stagger"},
             {"id":"boxes","kind":"points","config":{"value":[[0, 0], [1, 0], [2, 0]]}},
             {"id":"wave","kind":"falloff","config":{"mode":"Edge","soft":1}},
@@ -288,12 +283,10 @@ fn wave() -> Graph {
             {"id":"ripple","kind":"stagger","config":{"by":"Distance"}}
         ]),
         &[
-            ("clock", "value", "ms", "a"),
             ("clock", "value", "wave", "reach"),
             ("clock", "value", "loose", "reach"),
-            ("thousand", "value", "ms", "b"),
-            ("ms", "value", "title", "elapsed"),
-            ("ms", "value", "ripple", "elapsed"),
+            ("clock", "value", "title", "elapsed"),
+            ("clock", "value", "ripple", "elapsed"),
             ("boxes", "value", "wave", "elements"),
             ("points", "value", "loose", "elements"),
             ("points", "value", "ripple", "elements"),
@@ -553,4 +546,32 @@ async fn handles_on_the_scope_set_the_field_and_leave_wired_values_alone() {
         Some(json!({"center":[2, 1, 0.5]}))
     );
     assert_eq!(hub(none, grid, json!({"center":[0, 0]})).await, None);
+}
+
+#[tokio::test]
+async fn a_pulse_keeps_its_place_when_the_rate_changes() {
+    let engine = library(&["pulse"]).await;
+    let mut graph = graph(json!([{"id":"p","kind":"pulse"}]), &[]);
+    graph.simulation_hz = 1000;
+    let mut live = engine.live(&graph).unwrap();
+    let mut look = |rate: Value, ms: u64| {
+        graph.nodes[0].config.insert("rate".into(), rate);
+        live.update(&graph).unwrap();
+        live.refresh_at(&["p".into()], Duration::from_millis(ms))
+            .unwrap();
+        assert!(live.errors().is_empty(), "{:?}", live.errors());
+        live.results()["p"]["value"].as_f64().unwrap()
+    };
+    for (rate, ms, phase) in [
+        (0.5, 1500, 0.75),
+        (0., 1500, 0.75),
+        (0., 9000, 0.75),
+        (2., 9000, 0.75),
+        (2., 9250, 1.25),
+        (-1., 9250, 1.25),
+        (-1., 10_000, 0.5),
+    ] {
+        let expected = (1. - (std::f64::consts::TAU * phase).cos()) / 2.;
+        assert!((look(json!(rate), ms) - expected).abs() < 0.02, "{ms}");
+    }
 }

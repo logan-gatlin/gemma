@@ -37,7 +37,7 @@ fn near(found: &Value, expected: f64, why: &str) {
 #[tokio::test]
 async fn smooth_covers_all_but_a_hundredth_of_a_jump_in_its_time_at_every_rate() {
     for hz in RATES {
-        let config = json!({"rise":500,"fall":2000});
+        let config = json!({"rise":0.5,"fall":2});
         let run = track("smooth", hz, config, "t >= 1 && t < 2 ? 10 : 0", "value").await;
         let at = |seconds: f64| &run[(seconds * f64::from(hz)) as usize]["value"];
         near(at(1.), 0., "before the jump shows");
@@ -52,7 +52,7 @@ async fn smooth_covers_all_but_a_hundredth_of_a_jump_in_its_time_at_every_rate()
 async fn spring_follows_the_exact_swing_at_every_rate() {
     for hz in RATES {
         for bounce in [0., 0.3, 1.] {
-            let config = json!({"time":800,"bounce":bounce});
+            let config = json!({"time":0.8,"bounce":bounce});
             let run = track("spring", hz, config, "t >= 1 ? 1 : 0", "value").await;
             let loss = -f64::ln(bounce);
             let damping = if bounce > 0. {
@@ -102,7 +102,7 @@ async fn accumulate_adds_a_rate_without_drift() {
 #[tokio::test]
 async fn trail_reads_the_past_between_the_ticks() {
     for hz in RATES {
-        let run = track("trail", hz, json!({"length":700,"count":3}), "t", "value").await;
+        let run = track("trail", hz, json!({"length":0.7,"count":3}), "t", "value").await;
         for (tick, expected) in [(hz / 2, [0., 0.15, 0.5]), (4 * hz, [3.3, 3.65, 4.])] {
             let trail = run[tick as usize]["trail"].as_array().unwrap();
             for (found, expected) in trail.iter().zip(expected) {

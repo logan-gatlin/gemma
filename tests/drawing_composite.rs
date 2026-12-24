@@ -179,7 +179,7 @@ fn trail(fails: i64) -> Value {
     json!([
         {"id":"tally","kind":"tally","config":{"fails":fails}}, {"id":"white","kind":"white"},
         {"id":"over","kind":COMPOSITE,"config":{"mode":"Add"}}, {"id":"cut","kind":MASK},
-        {"id":"wait","kind":DELAY,"config":{"ms":1}}
+        {"id":"wait","kind":DELAY,"config":{"delay":0.001}}
     ])
 }
 
@@ -195,7 +195,7 @@ async fn a_trail_paints_on_every_tick_so_it_never_has_to_catch_up() {
 
     let nodes = json!([
         {"id":"ink","kind":"ink"}, {"id":"size","kind":"size"},
-        {"id":"wait","kind":DELAY,"config":{"ms":1}}
+        {"id":"wait","kind":DELAY,"config":{"delay":0.001}}
     ]);
     let around = [
         "ink.image size.image",
@@ -226,10 +226,10 @@ async fn a_failed_picture_stops_a_trail_at_its_tick_and_the_next_one_starts_over
 
 #[tokio::test]
 async fn a_delay_passes_on_the_picture_of_an_earlier_tick_and_keeps_within_its_limit() {
-    let graph = |side: u32, delay: u32| {
+    let graph = |side: u32, delay: f64| {
         json!([
             {"id":"front","kind":"ink"}, {"id":"back","kind":"ink","config":{"width":side,"height":side}},
-            {"id":"over","kind":COMPOSITE}, {"id":"wait","kind":DELAY,"config":{"ms":delay}}
+            {"id":"over","kind":COMPOSITE}, {"id":"wait","kind":DELAY,"config":{"delay":delay}}
         ])
     };
     let wires = [
@@ -237,16 +237,16 @@ async fn a_delay_passes_on_the_picture_of_an_earlier_tick_and_keeps_within_its_l
         "back.image over.background",
         "over.image wait.value",
     ];
-    let mut live = run(graph(2, 3), &wires).await;
+    let mut live = run(graph(2, 0.003), &wires).await;
     play(&mut live, 100, &["wait", "front"]);
     assert_eq!(live.results()["front"]["painted"], 0);
     assert!(read(&mut live, "wait", "value").iter().all(|p| p[1] == 97));
 
-    let mut live = run(graph(2896, 1000), &wires).await;
+    let mut live = run(graph(2896, 1.), &wires).await;
     let error = live.advance_to(ms(900), usize::MAX).unwrap_err();
     assert!(error.to_string().contains("queue full at wait"), "{error}");
     let sheet = [wires[0], wires[1], "back.image wait.value"];
-    let mut live = run(graph(2896, 1000), &sheet).await;
+    let mut live = run(graph(2896, 1.), &sheet).await;
     play(&mut live, 900, &["front"]);
     assert_eq!(live.results()["front"]["painted"], 0);
 }

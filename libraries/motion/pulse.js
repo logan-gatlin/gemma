@@ -1,19 +1,21 @@
 import { input, instruments, number, ui } from "@gemma/core";
 
-const waveform = (rate, seconds) => (1 - Math.cos(2 * Math.PI * rate * seconds)) / 2;
-
 export default {
   housing: "console",
   name: "Pulse",
   inputs: { rate: input(number(), 0.5) },
   outputs: { value: number() },
-  execute({ inputs: { rate } }) {
-    if (rate === null) return null;
-    return { value: waveform(rate, performance.now() / 1000) };
+  stateful: true,
+  execute({ inputs: { rate }, previous, saveState, recordTrace }) {
+    const now = performance.now() / 1000, prior = previous?.state ?? { start: 0, since: 0, rate };
+    const phase = (prior.start + prior.rate * (now - prior.since)) % 1;
+    if (!previous || rate !== prior.rate) saveState({ start: phase, since: now, rate });
+    const value = rate === null ? null : (1 - Math.cos(2 * Math.PI * phase)) / 2;
+    recordTrace(phase, value);
+    return { value };
   },
   display(context) {
-    const rate = instruments.sample(context, "rate");
-    const swing = instruments.pendulum(context.output("value"), rate, rate * performance.now() / 1000);
+    const swing = instruments.pendulum(context.output("value"), instruments.sample(context, "rate"), context.trace?.points.at(-1)[1] ?? 0);
     return [
       ui.ports(swing, { output: "value" }),
       instruments.encoder(context, "rate", { min: 0, max: 2, step: 0.01, unit: "Hz", output: false }),

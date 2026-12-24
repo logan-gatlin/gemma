@@ -733,20 +733,25 @@ fn serve(
         } else {
             clock.sleep_until_next(now)
         };
-        let job = if let Some(wait) = wait {
+        let paused = clock.awaits_results();
+        let job = if let Some(wait) = wait.or(paused) {
             match jobs.recv_timeout(wait) {
                 Ok(job) => job,
                 Err(mpsc::RecvTimeoutError::Disconnected) => break,
                 Err(mpsc::RecvTimeoutError::Timeout) => {
                     let now = Instant::now();
-                    let changed = if clock.window_due(now) {
-                        clock.play(&mut doc.live, now).unwrap_or_else(|e| {
-                            clock.fault(e);
-                            true
-                        })
+                    let result = if paused.is_some() {
+                        let at = Duration::from_secs_f64(clock.progress.time);
+                        clock.advance(&mut doc.live, at)
+                    } else if clock.window_due(now) {
+                        clock.play(&mut doc.live, now)
                     } else {
-                        clock.due(now)
+                        Ok(clock.due(now))
                     };
+                    let changed = result.unwrap_or_else(|e| {
+                        clock.fault(e);
+                        true
+                    });
                     if changed && !notified {
                         if replies.unbounded_send(Reply::SimulationDue).is_err() {
                             break;
@@ -2551,6 +2556,28 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_picture_opens_during_a_pause() {
+        let (folder, paths) = Paths::fixture();
+        std::fs::copy("tests/images/cutout.png", folder.path().join("a.png")).unwrap();
+        let (mut worker, mut events) = Worker::start_at(paths);
+        worker.receive(next(&mut events).await).unwrap();
+        worker.queue(Edit::Transport(Command::Pause));
+        worker.queue(Edit::Add("image".into(), Pos::default()));
+        let ids = ["image-4".to_owned()];
+        drain(&mut worker, &mut events, &ids).await;
+        worker.set_field("image-4", "path", Value::String("a.png".into()));
+        drain(&mut worker, &mut events, &ids).await;
+        let position = worker.status.position;
+        while !worker.previews.flowing.contains(&port("image-4", "image")) {
+            let reply = tokio::time::timeout(Duration::from_secs(10), next(&mut events)).await;
+            worker.receive(reply.expect("no picture")).unwrap();
+            drain(&mut worker, &mut events, &ids).await;
+        }
+        assert!(!worker.previews.displays["image-4"].busy);
+        assert_eq!(worker.status.position, position);
+    }
+
+    #[tokio::test]
     async fn paused_edits_set_levels_and_only_ticks_can_count_presses() {
         let (_folder, paths) = Paths::fixture();
         let (mut worker, mut events) = Worker::start_at(paths);
@@ -4031,7 +4058,7 @@ mod tests {
         use serde_json::json;
 
         fn width(worker: &Worker) -> &Control {
-            let Widget::Integer(control) = worker.previews.displays["n"]
+            let Widget::Number(control) = worker.previews.displays["n"]
                 .widgets
                 .last()
                 .unwrap()
@@ -4045,15 +4072,15 @@ mod tests {
 
         let (folder, paths) = Paths::fixture();
         std::fs::write(folder.path().join("workspace.json"), r#"{"graph":{
-          "nodes":[{"id":"b","kind":"boolean"},{"id":"n","kind":"changed","config":{"width":9007199254740991}}],
+          "nodes":[{"id":"b","kind":"boolean"},{"id":"n","kind":"changed","config":{"width":86400000}}],
           "connections":[{"from":{"node":"b","port":"value"},"to":{"node":"n","port":"value"}}]
         }}"#).unwrap();
         let (mut worker, mut events) = Worker::start_at(paths);
         worker.receive(next(&mut events).await).unwrap();
         let ids = ["b".to_owned(), "n".to_owned()];
         drain(&mut worker, &mut events, &ids).await;
-        let field = Field::new("n", width(&worker), true, FieldPart::Scalar);
-        let initial = 9_007_199_254_740_991_i64;
+        let field = Field::new("n", width(&worker), false, FieldPart::Scalar);
+        let initial = 86_400_000_f64;
         assert_eq!(width(&worker).unit, "d");
         worker.start_scrub();
         for pixels in 1..=MAX_PENDING * 2 {
@@ -4092,7 +4119,7 @@ mod tests {
         let reading = worker.scrub_readout(&field).unwrap();
         assert_eq!((reading.text.as_str(), reading.unit.as_str()), ("1", "ms"));
         assert_eq!(worker.snapshot.interfaces["n"].config["width"], initial);
-        for expected in [initial, 1, 86_400_000, 1] {
+        for expected in [86_832_000., 0.001, 86_400., 0.001] {
             worker.dispatch_controls();
             let reply = match ack.take() {
                 Some(event) => event,
@@ -4123,8 +4150,8 @@ mod tests {
         fs::write(
             root.join("nodes/timer.js"),
             r#"export default {
-            config:{ms:100}, validate:{ms:n=>{ while (n > 1e12) {} return true; }},
-            display:[ui.integer("ms",{profile:"duration",min:1})]
+            config:{time:0.1}, validate:{time:n=>{ while (n > 1e9) {} return true; }},
+            display:[ui.number("time",{profile:"duration",min:0.001})]
         }"#,
         )
         .unwrap();
@@ -4137,24 +4164,24 @@ mod tests {
         worker.receive(next(&mut events).await).unwrap();
         let ids = ["n".to_owned()];
         drain(&mut worker, &mut events, &ids).await;
-        let Widget::Integer(control) = &worker.previews.displays["n"].widgets[0] else {
+        let Widget::Number(control) = &worker.previews.displays["n"].widgets[0] else {
             panic!("expected a duration")
         };
-        let field = Field::new("n", control, true, FieldPart::Scalar);
+        let field = Field::new("n", control, false, FieldPart::Scalar);
         for text in ["10000000000000", "1ms"] {
             worker.start_scrub();
-            worker.edit_number(&field, json!({"kind":"parse","initial":100,"text":text}));
+            worker.edit_number(&field, json!({"kind":"parse","initial":0.1,"text":text}));
         }
         while worker.scrub_readout(&field).is_none() {
             worker.receive(next(&mut events).await).unwrap();
         }
-        assert_eq!(worker.scrub_readout(&field).unwrap().value, 1.);
+        assert_eq!(worker.scrub_readout(&field).unwrap().value, 0.001);
         let error = worker.receive(next(&mut events).await).unwrap_err();
         assert!(error.contains("timed out"), "{error}");
-        assert_eq!(worker.scrub_readout(&field).unwrap().value, 1.);
+        assert_eq!(worker.scrub_readout(&field).unwrap().value, 0.001);
         drain(&mut worker, &mut events, &ids).await;
         assert!(worker.scrub_readout(&field).is_none());
-        assert_eq!(worker.snapshot.interfaces["n"].config["ms"], 1);
+        assert_eq!(worker.snapshot.interfaces["n"].config["time"], 0.001);
     }
 
     #[tokio::test]
@@ -4172,14 +4199,14 @@ mod tests {
         fs::write(
             root.join("nodes/meter.js"),
             r#"export default {
-          config:{ms:999},validate:{ms: n=>n<=1100},
-          display:[ui.integer("ms",{profile:"duration",min:1})]
+          config:{time:0.999},validate:{time: n=>n<=1.1},
+          display:[ui.number("time",{profile:"duration",min:0.001})]
         }"#,
         )
         .unwrap();
         fs::write(
             root.join("workspace.json"),
-            r#"{"graph":{"nodes":[{"id":"n","kind":"meter","config":{"ms":999}}]}}"#,
+            r#"{"graph":{"nodes":[{"id":"n","kind":"meter","config":{"time":0.999}}]}}"#,
         )
         .unwrap();
         let ids = ["n".to_owned()];
@@ -4190,11 +4217,11 @@ mod tests {
         worker.queue(Edit::Transport(Command::Pause));
         drain(&mut worker, &mut events, &ids).await;
         let original = worker.previews.displays["n"].clone();
-        let Widget::Integer(control) = &original.widgets[0] else {
+        let Widget::Number(control) = &original.widgets[0] else {
             panic!("expected a number")
         };
-        let field = Field::new("n", control, true, FieldPart::Scalar);
-        let drag = |pixels| json!({"kind":"scrub","initial":999,"pixels":pixels,"fine":false});
+        let field = Field::new("n", control, false, FieldPart::Scalar);
+        let drag = |pixels| json!({"kind":"scrub","initial":0.999,"pixels":pixels,"fine":false});
         for dx in [4, 10, 20] {
             worker.start_scrub();
             worker.edit_number(&field, drag(dx));
@@ -4216,10 +4243,10 @@ mod tests {
             assert_eq!(readout.text, text);
             assert_eq!(readout.unit, "s");
             assert!(worker.state == State::Validating);
-            assert_eq!(worker.snapshot.interfaces["n"].config["ms"], 999);
-            assert_eq!(worker.snapshot.graph.nodes[0].config["ms"], 999);
+            assert_eq!(worker.snapshot.interfaces["n"].config["time"], 0.999);
+            assert_eq!(worker.snapshot.graph.nodes[0].config["time"], 0.999);
         }
-        for expected in [1019, 1049, 1099] {
+        for expected in [1.019, 1.049, 1.099] {
             worker.dispatch_controls();
             let reply = if let Some(reply) = ack.take() {
                 reply
@@ -4227,14 +4254,14 @@ mod tests {
                 next_from_graph(&mut worker, &mut events).await
             };
             worker.receive(reply).unwrap();
-            assert_eq!(worker.snapshot.interfaces["n"].config["ms"], expected);
+            assert_eq!(worker.snapshot.interfaces["n"].config["time"], expected);
             assert_eq!(worker.scrub_readout(&field).unwrap().text, "1.099");
         }
         drain(&mut worker, &mut events, &ids).await;
         assert!(worker.scrub_readout(&field).is_none());
         let confirmed = &worker.previews.displays["n"];
         assert!(original.same_layout(confirmed));
-        let Widget::Integer(c) = &confirmed.widgets[0] else {
+        let Widget::Number(c) = &confirmed.widgets[0] else {
             panic!("expected a number")
         };
         assert_eq!(c.formatted.as_deref(), Some("1.099"));
@@ -4251,7 +4278,7 @@ mod tests {
         assert!(worker.receive(rejected).is_err());
         worker.receive(late).unwrap();
         assert!(worker.scrub_readout(&field).is_none());
-        assert_eq!(worker.snapshot.interfaces["n"].config["ms"], 1099);
+        assert_eq!(worker.snapshot.interfaces["n"].config["time"], 1.099);
     }
 
     #[tokio::test]

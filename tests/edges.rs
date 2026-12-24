@@ -62,22 +62,22 @@ fn half_an_emoji_harms_neither_the_frame_nor_the_engine() {
 }
 
 const WAIT: &str =
-    "export default { delay: 'ms', inputs: { v: any(), ms: input(number(), 1000) }, outputs: { v: any() },
+    "export default { delay: 'wait', inputs: { v: any(), wait: input(number(), 1) }, outputs: { v: any() },
         execute: ({ inputs }) => ({ v: inputs.v }) };";
 const GIVE: &str =
-    "export default { config: { v: null, ms: null }, outputs: { v: any(), ms: number() },
+    "export default { config: { v: null, wait: null }, outputs: { v: any(), wait: number() },
     execute: ({ config }) => config };";
 
 #[test]
 fn a_delay_ends_on_the_last_value_it_was_given() {
     let nodes = json!([{"id": "g", "kind": "give"}, {"id": "w", "kind": "wait"}]);
-    let mut graph = graph(nodes, &[("g.v", "w.v"), ("g.ms", "w.ms")]);
+    let mut graph = graph(nodes, &[("g.v", "w.v"), ("g.wait", "w.wait")]);
     let mut live = engine(&[("give", GIVE), ("wait", WAIT)])
         .live(&graph)
         .unwrap();
     let ids = ["w".to_owned()];
     let mut shown = |at: u64, v: Value, wait: Value| {
-        for (key, value) in [("v", v), ("ms", wait)] {
+        for (key, value) in [("v", v), ("wait", wait)] {
             graph.nodes[0].config.insert(key.into(), value);
         }
         live.update(&graph).unwrap();
@@ -89,22 +89,22 @@ fn a_delay_ends_on_the_last_value_it_was_given() {
     };
     for (at, v, wait, out) in [
         (0, 1, json!(0), json!(1)),
-        (100, 2, json!(1000), json!(1)),
-        (200, 3, json!(100), json!(1)),
-        (400, 3, json!(100), json!(3)),
-        (1500, 3, json!(100), json!(3)),
-        (1600, 4, json!(1000), json!(3)),
+        (100, 2, json!(1), json!(1)),
+        (200, 3, json!(0.1), json!(1)),
+        (400, 3, json!(0.1), json!(3)),
+        (1500, 3, json!(0.1), json!(3)),
+        (1600, 4, json!(1), json!(3)),
         (1700, 4, json!(0), json!(4)),
-        (1800, 5, json!(1000), json!(4)),
+        (1800, 5, json!(1), json!(4)),
         (1900, 5, json!(null), json!(null)),
         (3000, 5, json!(null), json!(null)),
-        (3100, 5, json!(100), json!(null)),
-        (3300, 5, json!(100), json!(5)),
+        (3100, 5, json!(0.1), json!(null)),
+        (3300, 5, json!(0.1), json!(5)),
     ] {
         assert_eq!(shown(at, json!(v), wait), (out, None), "{at}");
     }
     let error = shown(3400, json!(5), json!(-2)).1.unwrap();
-    assert!(error.contains("ms: Expected a duration of 0 ms or more, got -2"));
+    assert!(error.contains("wait: Expected 0 or more seconds, got -2"));
 }
 
 #[test]

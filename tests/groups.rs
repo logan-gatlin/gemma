@@ -197,7 +197,7 @@ fn running(graph: &Graph) -> LiveGraph {
 async fn a_node_keeps_its_state_when_it_goes_into_a_group_and_comes_out() {
     let nodes = json!([
         {"id": "high", "kind": "compare"},
-        {"id": "later", "kind": "delay", "config": {"ms": 5}},
+        {"id": "later", "kind": "delay", "config": {"delay": 0.005}},
         {"id": "sum", "kind": "sum"},
         {"id": "one", "kind": "number", "config": number(1.)},
         {"id": "count", "kind": "counter"},

@@ -72,8 +72,8 @@ export default {
   inputs: {
     elapsed: input(number(), 0),
     elements: input(union(number(), array(any())), 5),
-    offset: input(number(), 40),
-    duration: input(number(), 300),
+    offset: input(number(), 0.04),
+    duration: input(number(), 0.3),
     by: input(choice(...measures), "Order"),
     from: input(choice(...origins), "First"),
   },

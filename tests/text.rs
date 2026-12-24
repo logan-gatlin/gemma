@@ -507,7 +507,7 @@ async fn an_edit_reaches_all_lists_in_the_same_frame() {
         json!([
             {"id":"typed","kind":"typed"},
             {"id":"layout","kind":"text-layout"},
-            {"id":"stagger","kind":"stagger","config":{"elapsed":170,"offset":30,"duration":100}},
+            {"id":"stagger","kind":"stagger","config":{"elapsed":0.17,"offset":0.03,"duration":0.1}},
             {"id":"select","kind":"select"}
         ]),
         &[
@@ -828,20 +828,20 @@ async fn stagger_and_falloff_reveal_a_text_as_in_the_recipes() {
         let inputs = json!({"elements":text,"progress":out[port]});
         run(&mut engine, "select", select, inputs)["elements"].clone()
     };
-    let by_order = json!({"elapsed":390});
+    let by_order = json!({"elapsed":0.39});
     let shown = look(&reveal("stagger", "progress", by_order, json!({})));
     assert_eq!(shown, "Tob······");
-    let typewriter = json!({"elapsed":85,"duration":0});
+    let typewriter = json!({"elapsed":0.085,"duration":0});
     let still = json!({"shift":[0, 0]});
     let shown = look(&reveal("stagger", "progress", typewriter, still));
     assert_eq!(shown, "Tob      ");
-    let mut from_center = |elapsed: u32| {
-        let config = json!({"elapsed":elapsed,"by":"Distance","from":"Center","offset":0.45});
+    let mut from_center = |elapsed: f64| {
+        let config = json!({"elapsed":elapsed,"by":"Distance","from":"Center","offset":0.00045});
         look(&reveal("stagger", "progress", config, json!({})))
     };
-    assert_eq!(from_center(300), "·······o·");
-    assert_eq!(from_center(350), "·obeo·not");
-    assert_eq!(from_center(400), "Tobeornot");
+    assert_eq!(from_center(0.3), "·······o·");
+    assert_eq!(from_center(0.35), "·obeo·not");
+    assert_eq!(from_center(0.4), "Tobeornot");
     let x = |i: usize| text[i]["position"][0].as_f64().unwrap();
     let front = json!({"reach":x(3) + 1.,"soft":60});
     let expected: String = (0..9)

@@ -798,7 +798,7 @@ async fn one_edit_to_the_original_changes_every_copy() {
 #[tokio::test]
 async fn the_timing_of_a_title_becomes_a_wave_of_blocks() {
     let engine = library().await;
-    let made = |ms: f64, blocks: bool| {
+    let made = |time: f64, blocks: bool| {
         let distance = if blocks {
             json!("Distance")
         } else {
@@ -816,7 +816,7 @@ async fn the_timing_of_a_title_becomes_a_wave_of_blocks() {
             {"id":"title","kind":"distribute","config":{"layout":"Line","spacing":[50, 50]}},
             {"id":"block","kind":"mesh","config":{"divisions":1}},
             {"id":"floor","kind":"distribute","config":{"plane":"Floor","count":9,"rows":9,"spacing":[1.2, 1.2]}},
-            {"id":"timing","kind":"stagger","config":{"elapsed":ms,"offset":40,"duration":300,"by":distance,"from":from}},
+            {"id":"timing","kind":"stagger","config":{"elapsed":time,"offset":0.04,"duration":0.3,"by":distance,"from":from}},
             {"id":"show","kind":"instance","config":{"scale":[1, 4, 1],"held":"Base"}},
         ]);
         let [original, places] = if blocks {
@@ -836,16 +836,16 @@ async fn the_timing_of_a_title_becomes_a_wave_of_blocks() {
     };
     let mut live = engine.live(&made(0., false)).unwrap();
     let ids = ["show", "timing", "floor"].map(String::from);
-    let height = |ms: f64, steps: f64| 1. + 3. * ((ms - 40. * steps) / 300.).clamp(0., 1.);
-    for ms in [0., 40., 130., 300., 459., 460., 1000.] {
-        live.update(&made(ms, false)).unwrap();
+    let height = |time: f64, steps: f64| 1. + 3. * ((time - 0.04 * steps) / 0.3).clamp(0., 1.);
+    for time in [0., 0.04, 0.13, 0.3, 0.459, 0.46, 1.] {
+        live.update(&made(time, false)).unwrap();
         live.refresh(&ids).unwrap();
         let copies = &live.results()["show"]["copies"];
-        let expected = [0., 1., 2., 3., 4.].map(|i| [0., 60. * height(ms, i)]);
+        let expected = [0., 1., 2., 3., 4.].map(|i| [0., 60. * height(time, i)]);
         agree(&outlines(copies, 1), &expected);
     }
-    for ms in [0., 40., 130., 300., 500., 2000.] {
-        live.update(&made(ms, true)).unwrap();
+    for time in [0., 0.04, 0.13, 0.3, 0.5, 2.] {
+        live.update(&made(time, true)).unwrap();
         live.refresh(&ids).unwrap();
         let places = each(&live.results()["floor"]["elements"], "position");
         let away = |at: &Value| {
@@ -856,7 +856,7 @@ async fn the_timing_of_a_title_becomes_a_wave_of_blocks() {
             .as_array()
             .unwrap()
             .iter()
-            .map(|at| [0., height(ms, away(at))])
+            .map(|at| [0., height(time, away(at))])
             .collect();
         agree(&spans(&mut live, "show", 1), &expected);
     }
@@ -871,7 +871,7 @@ async fn elements_carry_order_index_and_position_to_other_nodes() {
             {"id":"b2","order":1,"position":[30, -40]}, {"id":"a2","order":0,"position":[30, 0]},
         ],"shape":{"items":{"fields":{"id":"string","order":"number","position":{"length":2,"items":"number"}}},"length":"*"}}},
         {"id":"places","kind":"distribute"},
-        {"id":"timing","kind":"stagger","config":{"elapsed":190,"offset":100,"duration":200}},
+        {"id":"timing","kind":"stagger","config":{"elapsed":0.19,"offset":0.1,"duration":0.2}},
         {"id":"field","kind":"falloff","config":{"shape":"Circle","reach":35,"soft":0}},
         {"id":"block","kind":"mesh","config":{"divisions":1}},
         {"id":"timed","kind":"instance","config":{"move":[0, 10, 0]}},

@@ -1,4 +1,4 @@
-let gpu, device, flags, smoothly, lost, software;
+let gpu, device, flags, smoothly, lost, software, works = false;
 let resident, turn = Promise.resolve();
 const pipelines = new Map(), clients = new Set();
 
@@ -42,6 +42,7 @@ async function open() {
     pipelines.clear();
   });
   flags = globals;
+  works = true;
   smoothly = device.createSampler({ magFilter: "linear", minFilter: "linear", mipmapFilter: "linear" });
 }
 
@@ -89,7 +90,7 @@ async function pipeline(code, job) {
     });
   } finally {
     const error = await device.popErrorScope();
-    if (error) throw Error(error.message);
+    if (error) throw Error("WGSL: " + error.message.replace(/\bgemma\d+_/g, ""));
   }
   if (pipelines.size === 128) pipelines.delete(pipelines.keys().next().value);
   pipelines.set(key, made);
@@ -119,17 +120,20 @@ function paint(encoder, to, program, resources, mesh) {
 }
 
 const refused = Error("No hardware WebGPU adapter"), forgotten = Error("The GPU device was lost");
+const full = Error("The graphics card has too little free memory for this picture.");
 async function render(job) {
   if (lost) device = lost = undefined;
   if (!device) await open();
   if (job.hardware && software) throw refused;
+  device.pushErrorScope("out-of-memory");
   device.pushErrorScope("validation");
   const spent = [];
   try {
     await encode(job, spent);
   } finally {
-    const error = await device.popErrorScope();
+    const error = await device.popErrorScope(), short = await device.popErrorScope();
     for (const item of spent) item.destroy();
+    if (short) throw full;
     if (error || lost) throw Error(error?.message ?? lost);
   }
 }
@@ -254,7 +258,7 @@ async function answer(client, data) {
   } catch (error) {
     message.fill(0);
     new TextEncoder().encodeInto(String(error.message ?? error), message);
-    status = error === refused ? -3 : error === forgotten ? -4 : device ? -1 : -2;
+    status = error === refused ? -3 : error === forgotten ? -4 : error === full ? -5 : works ? -1 : -2;
     for (const { data } of resident.values()) data.destroy();
     resident.clear();
     client.stale = false;

@@ -3,7 +3,7 @@ import { boolean, choice, mesh, number, optional, string, struct, texture, trans
 export const modes = ["Directional", "Ambient", "Point", "Spot"];
 export const lightShape = struct({
   mode: choice(...modes), toward: vector(3), color: vector(3), intensity: number(),
-  position: optional(vector(3)), angle: optional(number()), shadows: optional(boolean()),
+  position: optional(vector(3)), reach: optional(number()), angle: optional(number()), shadows: optional(boolean()),
 });
 export const sampling = ["Off", "5×", "9×"];
 export const shaderShape = struct({ source: string() });
@@ -28,6 +28,8 @@ export const objectShape = struct({
 export const frameShape = struct({
   color: texture({ format: "rgba16f" }), depth: texture({ format: "r32f" }), ids: texture({ format: "r32f" }),
 });
+export const linear = c => c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+export const display = c => c <= 0.0031308 ? c * 12.92 : 1.055 * c ** (1 / 2.4) - 0.055;
 export const transfer = `fn linearRGB(c: vec3f) -> vec3f {
   return select(pow(max(vec3f(0), (c + 0.055) / 1.055), vec3f(2.4)), c / 12.92, c <= vec3f(0.04045));
 }

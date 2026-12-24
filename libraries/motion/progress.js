@@ -31,9 +31,9 @@ export default {
   inputs: {
     start: role("optional", boolean()),
     reset: role("optional", boolean()),
-    duration: input(number(), 1000),
+    duration: input(number(), 1),
   },
-  validate: { duration: ms => Number.isFinite(ms) && ms > 0 },
+  validate: { duration: n => Number.isFinite(n) && n > 0 },
   outputs: { progress: number() },
   execute({ inputs, config, previous, rises, tick, simulationHz, saveState }) {
     const { start, reset, duration } = inputs;
@@ -45,16 +45,17 @@ export default {
     else if (pressed || (held && first == null)) first = tick;
 
     if (duration != null && !(duration > 0)) throw RangeError("Duration must be positive");
-    let time = first == null ? 0 : (tick - first) * 1000 / simulationHz;
-    if (duration != null && time > 0 && time >= duration - 1e-6) {
+    const length = duration == null ? Infinity : duration * simulationHz;
+    let ran = first == null ? 0 : tick - first;
+    if (ran > 0 && ran >= length - 1e-6) {
       if (held) {
-        time %= duration;
-        if (time < 1e-6 || time >= duration - 1e-6) time = 0;
-        first = tick - time * simulationHz / 1000;
-      } else time = duration;
+        ran %= length;
+        if (ran < 1e-6 || ran >= length - 1e-6) ran = 0;
+        first = tick - ran;
+      } else ran = length;
     }
     if (first !== (previous?.state ?? null)) saveState(first);
-    return duration == null ? null : { progress: time / duration };
+    return duration == null ? null : { progress: ran / length };
   },
   display(context) {
     const { config, ports, output } = context;

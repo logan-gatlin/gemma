@@ -5,7 +5,7 @@ const budget = 768 * 1024 * 1024, longest = connect ? 10_000 : 1500;
 const flag = new Int32Array(new SharedArrayBuffer(8)), message = new Uint8Array(new SharedArrayBuffer(4096));
 const recipes = new WeakMap(), resident = new Map();
 let worker, fault, serial = 0, pixels, pending;
-let software = false;
+let software = false, short = false;
 
 const kinds = { 1: "f32", 2: "vec2f", 3: "vec3f", 4: "vec4f" };
 const listOf = value => typeof value === "number" ? [value] : Array.from(value);
@@ -189,6 +189,8 @@ function finish(limit) {
   worker.unref();
   pending = undefined;
   const status = Atomics.load(flag, 0);
+  const again = status === -5 && !short;
+  short = again;
   if (status > 0) {
     software = status === 2;
     return true;
@@ -196,9 +198,9 @@ function finish(limit) {
   const error = new TextDecoder().decode(message.slice()).replace(/\0+$/, "").trim();
   resident.clear();
   if (status === -3) software = true;
-  if (status === -3 || status === -4) return false;
+  if (status === -3 || status === -4 || again) return false;
   if (status === -2) fault = "This picture needs WebGPU. " + error;
-  throw Error(status === -2 ? fault : "WGSL: " + error);
+  throw Error(status === -2 ? fault : error);
 }
 
 function draw(output) {

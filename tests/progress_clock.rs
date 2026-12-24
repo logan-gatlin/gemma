@@ -40,11 +40,10 @@ fn graph(hz: u32, first: u32, held: bool, duration: f64) -> Graph {
 #[tokio::test]
 async fn playback_matches_the_tick_times_and_stays_exact_at_the_seams() {
     for hz in [24, 30, 60, 90, 144, 1000, 44_100] {
-        let ms = |tick: u32| f64::from(tick) * 1000. / f64::from(hz);
         let length = 7;
         for held in [false, true] {
             let mut engine = engine().await;
-            let g = graph(hz, 3, held, ms(length));
+            let g = graph(hz, 3, held, f64::from(length) / f64::from(hz));
             let mut plan = engine.compile(&g).unwrap();
             for tick in 0u32..60 {
                 let r = plan.run().unwrap();
@@ -72,7 +71,7 @@ async fn playback_matches_the_tick_times_and_stays_exact_at_the_seams() {
 #[tokio::test]
 async fn looping_carries_fractional_time_across_passes() {
     let mut engine = engine().await;
-    let graph = graph(1000, 0, true, 2.5);
+    let graph = graph(1000, 0, true, 0.0025);
     let mut plan = engine.compile(&graph).unwrap();
     for expected in [0., 0.4, 0.8, 0.2, 0.6, 0., 0.4] {
         assert_eq!(plan.run().unwrap()["p"]["progress"], expected);
@@ -82,7 +81,7 @@ async fn looping_carries_fractional_time_across_passes() {
 #[tokio::test]
 async fn off_tick_reads_and_seeks_stand_on_the_earlier_tick() {
     let mut engine = engine().await;
-    let g = graph(60, 6, true, 400.);
+    let g = graph(60, 6, true, 0.4);
     let played: Vec<_> = {
         let mut plan = engine.compile(&g).unwrap();
         (0..90).map(|_| plan.run().unwrap()["p"].clone()).collect()
@@ -121,7 +120,7 @@ async fn off_tick_reads_and_seeks_stand_on_the_earlier_tick() {
             "live tick {tick}"
         );
     }
-    let edited = graph(60, 6, true, 800.);
+    let edited = graph(60, 6, true, 0.8);
     live.reset().unwrap();
     live.refresh_at(&["p".into()], Duration::from_millis(300))
         .unwrap();

@@ -413,7 +413,7 @@ impl Measure<'_> {
             Some("duration") => {
                 let full =
                     reading("-000000000.00000000", "d").max(reading("-0000000000000000", "ms"));
-                let editable = if local.abs() >= 86_400_000. {
+                let editable = if local.abs() >= 86_400. {
                     full
                 } else {
                     let local_reading = |n: &str, suffix| {

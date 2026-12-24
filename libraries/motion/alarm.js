@@ -6,14 +6,14 @@ export default {
   tags: ["boolean", "clock", "alarm", "countdown", "timer", "pulse", "window", "loop"],
   stateful: true,
   inputs: {
-    time: input(number(), 1), width: input(number(), 100),
+    time: input(number(), 1), width: input(number(), 0.1),
     start: role("optional", boolean()), reset: role("optional", boolean()),
   },
   config: { startPressed: false, resetPressed: false },
   validate: { width: x => Number.isFinite(x) && x > 0 },
   outputs: { value: boolean(), remaining: number() },
   labels: { inputs: { width: "Ring for" }, outputs: { value: "Ringing", remaining: "Time left" } },
-  execute({ inputs, config, previous, tick, simulationHz, ticksForMs, saveState }) {
+  execute({ inputs, config, previous, tick, simulationHz, ticksFor, saveState }) {
     const { time, width } = inputs;
     const prior = previous?.state;
     if (inputs.reset || config.resetPressed) {
@@ -27,14 +27,11 @@ export default {
     if (finished) due = null;
     if (due === null && (inputs.start || config.startPressed) && time != null) {
       if (time <= 0) finished = true;
-      else {
-        const nearest = Math.round(time * simulationHz);
-        due = tick + (time > nearest / simulationHz ? nearest + 1 : nearest);
-      }
+      else due = tick + ticksFor(time);
     }
     if (finished && width != null) {
       if (!(width > 0)) throw RangeError("Ring for must be positive");
-      until = Math.max(until, tick + ticksForMs(width));
+      until = Math.max(until, tick + ticksFor(width));
     }
     if ((due !== null && !Number.isSafeInteger(due)) || !Number.isSafeInteger(until))
       throw RangeError("Alarm exceeds simulation time range");

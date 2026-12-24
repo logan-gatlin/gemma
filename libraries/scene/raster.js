@@ -4,7 +4,7 @@ import { previews } from "./preview.js";
 import { compute } from "./pass.js";
 import { materials } from "./artwork.js";
 import { gpuFrame } from "./wgsl.js";
-import { standard } from "./material.js";
+import { display, linear, standard } from "./material.js";
 
 function pattern(order) {
   const places = order.length, all = (1 << places) - 1, center = 1 << (places >> 1);
@@ -44,11 +44,6 @@ function reserve(more) {
   bends = grown(bends, 9 * inked.length);
 }
 
-function brightness(cosine) {
-  const half = (1 + cosine) / 2;
-  return half * half;
-}
-
 let red, green, blue;
 function colorAt(t, x, y) {
   const o = 9 * t, nx = bends[o] * x + bends[o + 1] * y + bends[o + 2];
@@ -57,7 +52,7 @@ function colorAt(t, x, y) {
   red = green = blue = 0;
   for (const { mode, toward, color, intensity } of lights) {
     const level = mode === "Ambient" ? intensity :
-      intensity * brightness((nx * toward[0] + ny * toward[1] + nz * toward[2]) / length);
+      intensity * Math.max(0, nx * toward[0] + ny * toward[1] + nz * toward[2]) / length;
     red += level * color[0];
     green += level * color[1];
     blue += level * color[2];
@@ -243,7 +238,7 @@ function later(t, ax, ay, bx, by, cx, cy) {
   backs[o + 6] = cy;
 }
 
-function place(camera, { position, normal, transform, closed, inks: own, uv, face }, first, object) {
+function place(camera, { position, normal, transform, closed, inks: own, uv, face, fades }, first, object) {
   const { eye, frame } = camera, scale = scaleAt(camera, 1);
   const held = transforms.solid(transform ?? transforms.identity(3)), start = held.origin.map((n, i) => n - eye[i]);
   const [xx, xy, xz, x0, yx, yy, yz, y0, zx, zy, zz, z0] = [camera.right, camera.up, camera.forward].flatMap(axis =>
@@ -288,7 +283,7 @@ function place(camera, { position, normal, transform, closed, inks: own, uv, fac
     planes[3 * t] = gx;
     planes[3 * t + 1] = gy;
     planes[3 * t + 2] = (perspective ? nz : -lie) / facing - gx * cx - gy * cy;
-    if (gpu) gpu.attributes(t, object, face?.[i / 3] ?? 0, uv, i / 9 * 6, at, o, sx, sy);
+    if (gpu) gpu.attributes(t, object, face?.[i / 3] ?? 0, fades?.[i / 9] ?? 1, uv, i / 9 * 6, at, o, sx, sy);
     inked[t] = own ? first + own[i / 9] : first;
     const k0 = normal[i], k1 = normal[i + 1], k2 = normal[i + 2];
     if (k0 === normal[i + 3] && k1 === normal[i + 4] && k2 === normal[i + 5] &&
@@ -342,7 +337,8 @@ function bend(t, normal, i, o, turn, mirror, sx, sy) {
 
 let picture = new Int32Array(0), depths = new Float32Array(0);
 let inks = new Float64Array(0);
-const byte = n => Math.round(Math.max(0, Math.min(255, n)));
+const steps = 65536, bytes = Uint8Array.from({ length: steps + 1 }, (_, i) => Math.round(255 * display(i / steps)));
+const byte = n => bytes[Math.max(0, Math.min(steps, n * steps + 0.5)) | 0];
 const pack = (r, g, b, alpha) => alpha + 0.5 << 24 | byte(b) << 16 | byte(g) << 8 | byte(r);
 
 function blend(start, x, y) {
@@ -396,12 +392,15 @@ function paint() {
   }
 }
 
-const one = [1, 1, 1];
-export function draw(camera, size, objects, lamps, { source = standard, aa = "9×", maps = [] } = {}, cpu = false) {
+const one = [1, 1, 1], light = n => linear(Math.max(0, n));
+const shining = ({ color, intensity, reach, ...lamp }) => ({
+  ...lamp, color: color.map(light), intensity: lamp.position ? intensity * reach * reach : intensity,
+});
+export function draw(camera, size, objects, lamps, { source = standard, aa = "9×", maps = [], solid = false } = {}, cpu = false) {
   ({ width, height } = size);
-  lights = lamps;
+  lights = lamps.map(shining);
   ({ places, all, center, across, down, countOf, middleX, middleY, reach } = patterns[aa]);
-  const palette = materials(objects, source);
+  const palette = materials(objects, source, solid);
   palette.maps = maps;
   if (maps.length || lights.some(l => l.position)) palette.basic = false;
   gpu = cpu ? null : gpuFrame(camera, width, height, lights, palette, patterns[aa].offsets);
@@ -420,7 +419,7 @@ export function draw(camera, size, objects, lamps, { source = standard, aa = "9�
   lists = backCount = 0;
   count = 1;
   inks = Float64Array.from(objects.flatMap(({ color, tints = one }) =>
-    tints.map((n, k) => 255 * Math.max(0, Math.min(1, n * color[k % 3])))));
+    tints.map((n, k) => Math.min(1, light(n) * light(color[k % 3])))));
   let first = 0;
   for (const [index, object] of objects.entries()) {
     place(camera, object, first, index);

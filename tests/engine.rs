@@ -2116,7 +2116,7 @@ async fn displays_follow_deliveries_without_advancing_the_graph() {
             r#"
             let draws = 0;
             export default {
-              delay: "ms", inputs: { ms: input(number(), 50), value: input(number(), 7) },
+              delay: "wait", inputs: { wait: input(number(), 0.05), value: input(number(), 7) },
               outputs: { value: number() },
               execute: ({inputs}) => ({ value: inputs.value }),
               display: ({ports, output}) => [

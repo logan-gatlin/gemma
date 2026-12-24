@@ -12,13 +12,13 @@ export default {
     <path d="M1.5 14.5h3C6 6.5 9 4 16.5 3.5"/><path d="M4.5 10V3.5H8" stroke-width="1.2" opacity=".6"/>
   </svg>`,
   stateful: true,
-  inputs: { value: followed, rise: input(number(), 300), fall: input(number(), 300) },
+  inputs: { value: followed, rise: input(number(), 0.3), fall: input(number(), 0.3) },
   validate: { rise: duration, fall: duration },
   outputs: { value: number() },
   labels: { outputs: { value: "Result" } },
   execute: context => follow(context, ({ gap }, shift) => {
     const { inputs: { rise, fall }, delta } = context, time = gap => gap < 0 ? rise : fall;
-    const rest = gap * left(delta * 1000, time(gap)) + shift;
+    const rest = gap * left(delta, time(gap)) + shift;
     return { gap: time(rest) > 0 ? rest : 0 };
   }),
   display: context => [chase(context), ...["rise", "fall"].map(key => bent(context, key, { min: 0, format: "duration" }, (p, plot) => {

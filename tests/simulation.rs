@@ -122,7 +122,7 @@ async fn feedback_reads_the_previous_tick_and_executes_once_in_either_node_order
         .await
         .unwrap();
     let mut g = graph(
-        json!([{"id":"n","kind":"increment"},{"id":"d","kind":"delay","config":{"ms":0.01}}]),
+        json!([{"id":"n","kind":"increment"},{"id":"d","kind":"delay","config":{"delay":1e-05}}]),
         &[("n", "y", "d", "value"), ("d", "value", "n", "x")],
     );
     for _ in 0..2 {
@@ -152,7 +152,7 @@ async fn each_feedback_path_needs_its_own_fixed_positive_delay() {
         .await
         .unwrap();
     let mut g = graph(
-        json!([{"id":"n","kind":"add"},{"id":"d","kind":"delay","config":{"ms":0}},
+        json!([{"id":"n","kind":"add"},{"id":"d","kind":"delay","config":{"delay":0}},
                {"id":"width","kind":"number","config":{"value":1}}]),
         &[("n", "y", "d", "value"), ("d", "value", "n", "x")],
     );
@@ -160,9 +160,9 @@ async fn each_feedback_path_needs_its_own_fixed_positive_delay() {
         engine.check(&g),
         Err(Error::Graph(GraphError::InstantFeedback(_)))
     ));
-    g.nodes[1].config.insert("ms".into(), json!(1));
+    g.nodes[1].config.insert("delay".into(), json!(0.001));
     engine.check(&g).unwrap();
-    for (a, output, b, input) in [("width", "value", "d", "ms"), ("n", "y", "n", "other")] {
+    for (a, output, b, input) in [("width", "value", "d", "delay"), ("n", "y", "n", "other")] {
         g.connections.push(
             serde_json::from_value(json!({
                 "from":{"node":a,"port":output},"to":{"node":b,"port":input}
@@ -237,7 +237,7 @@ async fn delay_processes_every_sample_at_2khz_even_for_slow_consumers() {
         json!([
             {"id":"a","kind":"test-window","config":{"start":0.001,"width":1}},
             {"id":"b","kind":"test-window","config":{"start":0.0015,"width":1}},
-            {"id":"and","kind":"logic"}, {"id":"wait","kind":"delay","config":{"ms":10}},
+            {"id":"and","kind":"logic"}, {"id":"wait","kind":"delay","config":{"delay":0.01}},
             {"id":"c","kind":"counter"},{"id":"time","kind":"sample"},
             {"id":"clock","kind":"clock"}
         ]),
@@ -293,7 +293,7 @@ async fn advancing_and_rewinding_a_timed_feedback_loop_preserves_every_update() 
             {"id":"seed","kind":"number","config":{"value":10}},
             {"id":"initial","kind":"switch","config":{"choices":[null,null]}},
             {"id":"plus","kind":"plus"},
-            {"id":"delay","kind":"delay","config":{"ms":10}}
+            {"id":"delay","kind":"delay","config":{"delay":0.01}}
         ]),
         &[
             ("seed", "value", "initial", "case1"),
@@ -334,7 +334,7 @@ async fn alarm_latches_each_preset_and_loops_only_while_start_is_high() {
     let engine = library(&["alarm", "boolean", "number"]).await;
     let mut g = graph(
         json!([
-            {"id":"timer","kind":"alarm","config":{"width":2}},
+            {"id":"timer","kind":"alarm","config":{"width":0.002}},
             {"id":"go","kind":"boolean"},
             {"id":"stop","kind":"boolean"},
             {"id":"setting","kind":"number","config":{"value":0.005}}
@@ -393,10 +393,10 @@ async fn alarm_uses_whole_ticks_and_rings_across_overlapping_cycles() {
     let mut engine = library(&["alarm"]).await;
     let mut g = graph(
         json!([
-            {"id":"fast","kind":"alarm","config":{"time":0.001,"width":0.1,"startPressed":true}},
+            {"id":"fast","kind":"alarm","config":{"time":0.001,"width":0.0001,"startPressed":true}},
             {"id":"zero","kind":"alarm","config":{"time":0,"startPressed":true}},
-            {"id":"overlap","kind":"alarm","config":{"time":0.02,"width":35,"startPressed":true}},
-            {"id":"exact","kind":"alarm","config":{"time":2.007,"width":1,"startPressed":true}}
+            {"id":"overlap","kind":"alarm","config":{"time":0.02,"width":0.035,"startPressed":true}},
+            {"id":"exact","kind":"alarm","config":{"time":2.007,"width":0.001,"startPressed":true}}
         ]),
         &[],
     );
@@ -425,7 +425,7 @@ async fn an_edge_pulse_restarts_instead_of_flickering() {
     let g = graph(
         json!([
             {"id":"window","kind":"test-window","config":{"start":0.05,"width":30}},
-            {"id":"pulse","kind":"changed","config":{"width":100}},
+            {"id":"pulse","kind":"changed","config":{"width":0.1}},
             {"id":"count","kind":"counter"}
         ]),
         &[
@@ -496,7 +496,7 @@ async fn external_input_and_delay_delivery_are_read_on_the_same_tick() {
         json!([
             {"id":"before","kind":"boolean","config":{"value":true}},
             {"id":"after","kind":"boolean","config":{"value":true}},
-            {"id":"delayed","kind":"delay","config":{"ms":10}},
+            {"id":"delayed","kind":"delay","config":{"delay":0.01}},
             {"id":"and","kind":"logic"},
             {"id":"counter","kind":"counter"}
         ]),
@@ -605,7 +605,7 @@ async fn a_full_delay_queue_fails_atomically_and_reset_clears_it() {
     let mut g = graph(
         json!([
             {"id":"source","kind":"fast"},
-            {"id":"wait","kind":"delay","config":{"ms":1000}}
+            {"id":"wait","kind":"delay","config":{"delay":1}}
         ]),
         &[("source", "n", "wait", "value")],
     );
@@ -631,10 +631,10 @@ async fn retrying_a_failed_batch_preserves_deliveries_and_history() {
         .register(
             "sequence",
             r#"export default {
-        stateful:true, outputs:{value:number(),ms:number()},
+        stateful:true, outputs:{value:number(),wait:number()},
         execute({tick}) {
             const n = Math.min(tick, 1023);
-            return {value:n,ms:5};
+            return {value:n,wait:0.005};
         }
     }"#,
         )
@@ -669,7 +669,7 @@ async fn retrying_a_failed_batch_preserves_deliveries_and_history() {
         ]),
         &[
             ("source", "value", "wait", "value"),
-            ("source", "ms", "wait", "ms"),
+            ("source", "wait", "wait", "delay"),
             ("wait", "value", "sink", "v"),
         ],
     );
@@ -687,7 +687,7 @@ async fn delay_samples_the_final_level_after_edits_at_one_paused_time() {
     let mut g = graph(
         json!([
             {"id":"button","kind":"button"},
-            {"id":"wait","kind":"delay","config":{"ms":10}},
+            {"id":"wait","kind":"delay","config":{"delay":0.01}},
             {"id":"count","kind":"counter"}
         ]),
         &[
@@ -725,8 +725,8 @@ async fn independent_edges_that_arrive_together_through_delays_are_atomic() {
         json!([
             {"id":"a","kind":"test-window","config":{"start":0,"width":1}},
             {"id":"b","kind":"test-window","config":{"start":0.002,"width":1}},
-            {"id":"left","kind":"delay","config":{"ms":2}},
-            {"id":"right","kind":"delay","config":{"ms":1}},
+            {"id":"left","kind":"delay","config":{"delay":0.002}},
+            {"id":"right","kind":"delay","config":{"delay":0.001}},
             {"id":"and","kind":"logic"},
             {"id":"count","kind":"counter"}
         ]),
@@ -757,7 +757,7 @@ async fn transport_retains_in_flight_values_and_invalidates_the_queue_after_a_re
         json!([
            {"id":"n","kind":"number","config":{"value":1}},
            {"id":"other","kind":"number","config":{"value":5}},
-           {"id":"wait","kind":"delay","config":{"ms":10}}
+           {"id":"wait","kind":"delay","config":{"delay":0.01}}
         ]),
         &[("n", "value", "wait", "value")],
     );
@@ -791,7 +791,7 @@ async fn a_long_feedback_path_learns_one_anchor_type_and_propagates_the_seed() {
         .register(
             "anchor",
             r#"export default {
-      delay:"ms",inputs:{n:number(),ms:input(number(),1)},outputs:{n:number()},execute:({inputs})=>({n:inputs.n ?? 9})
+      delay:"wait",inputs:{n:number(),wait:input(number(),0.001)},outputs:{n:number()},execute:({inputs})=>({n:inputs.n ?? 9})
     }"#,
         )
         .await
@@ -897,7 +897,7 @@ async fn a_loop_needs_a_delay_and_an_output_that_fits() {
           "simulation_hz": 1000,
           "nodes":[
             {"id":"f","kind":"inc"},{"id":"other","kind":"inc"},
-            {"id":"d","kind":"delay","config":{"ms":1}}
+            {"id":"d","kind":"delay","config":{"delay":0.001}}
           ],
           "connections":[
             {"from":{"node":"f","port":"y"},"to":{"node":"d","port":"value"}},
@@ -943,7 +943,7 @@ async fn closing_a_live_loop_does_not_recirculate_the_old_open_input() {
         .await
         .unwrap();
     let mut g = graph(
-        json!([{"id":"a","kind":"pass"},{"id":"b","kind":"pass"},{"id":"d","kind":"delay","config":{"ms":1}}]),
+        json!([{"id":"a","kind":"pass"},{"id":"b","kind":"pass"},{"id":"d","kind":"delay","config":{"delay":0.001}}]),
         &[("a", "y", "b", "x"), ("b", "y", "d", "value")],
     );
     let mut live = engine.live(&g).unwrap();
@@ -1032,7 +1032,7 @@ fn oscillator() -> Graph {
     let mut g = graph(
         json!([
             {"id":"clock","kind":"clock"},
-            {"id":"wait","kind":"delay","config":{"ms":250}},
+            {"id":"wait","kind":"delay","config":{"delay":0.25}},
             {"id":"seed","kind":"boolean","config":{"value":false}},
             {"id":"level","kind":"switch","config":{"choices":[null,null]}},
             {"id":"invert","kind":"logic","config":{"op":"NOT"}},
@@ -1065,7 +1065,7 @@ async fn an_oscillator_counts_every_edge_even_in_one_jump() {
     let mut live = engine.live(&g).unwrap();
     live.refresh_at(&ids, ms(250)).unwrap();
     assert_eq!(live.results()["rises"]["value"], 1);
-    g.nodes[1].config.insert("ms".to_owned(), json!(0));
+    g.nodes[1].config.insert("delay".to_owned(), json!(0));
     assert!(matches!(
         live.update(&g),
         Err(Error::Graph(GraphError::InstantFeedback(_)))
@@ -1127,9 +1127,9 @@ fn narrow_window() -> Graph {
             {"id":"n","kind":"counter"},
             {"id":"capture","kind":"sample"},
             {"id":"previous","kind":"previous"},
-            {"id":"transport","kind":"delay","config":{"ms":2}},
+            {"id":"transport","kind":"delay","config":{"delay":0.002}},
             {"id":"kick","kind":"compare","config":{"op":"<"}},
-            {"id":"exact","kind":"alarm","config":{"time":0.039,"width":2}},
+            {"id":"exact","kind":"alarm","config":{"time":0.039,"width":0.002}},
             {"id":"edges","kind":"counter"},
             {"id":"rise","kind":"sample"}
         ]),
@@ -1305,7 +1305,7 @@ async fn live_sampling_and_edits_cannot_inject_clock_ticks() {
         );
     }
     let w = g.nodes.iter_mut().find(|n| n.id == "exact").unwrap();
-    w.config.insert("width".into(), json!(2.5));
+    w.config.insert("width".into(), json!(0.0025));
     live.update(&g).unwrap();
     live.refresh_at(&ids, ms(40)).unwrap();
     assert_eq!(live.results(), &shown);
@@ -1321,7 +1321,7 @@ async fn live_sampling_and_edits_cannot_inject_clock_ticks() {
 async fn mixed_feedback_agrees_across_seeks_subsamples_and_live_step_budgets() {
     let mut g = oscillator();
     g.simulation_hz = 1000;
-    g.nodes[1].config.insert("ms".into(), json!(7.25));
+    g.nodes[1].config.insert("delay".into(), json!(0.00725));
     let other = narrow_window();
     assert_eq!(other.nodes[0].id, "clock");
     g.nodes.extend(other.nodes.into_iter().skip(1));
@@ -1458,8 +1458,8 @@ async fn direct_forwarded_transformed_and_delayed_clocks_sample_the_same_tick() 
         {"id":"time","kind":"@gemma/motion#clock"},
         {"id":"clock","kind":"relay"},
         {"id":"scale","kind":"scale"},
-        {"id":"zero","kind":"delay","config":{"ms":0}},
-        {"id":"late","kind":"delay","config":{"ms":2}},
+        {"id":"zero","kind":"delay","config":{"delay":0}},
+        {"id":"late","kind":"delay","config":{"delay":0.002}},
         {"id":"window","kind":"test-window","config":{"start":0.039,"width":2}},
         {"id":"unrelated","kind":"test-window","config":{"start":0.0395,"width":0.25}},
         {"id":"direct","kind":"sample"},{"id":"via","kind":"sample"},
@@ -1580,7 +1580,7 @@ async fn selecting_a_clock_with_the_same_starting_value_changes_future_samples()
         &[
             ("width", "value", "selector", "case0"),
             ("clock", "value", "selector", "case1"),
-            ("width", "value", "wire", "ms"),
+            ("width", "value", "wire", "delay"),
             ("selector", "value", "wire", "value"),
             ("wire", "value", "window", "time"),
             ("window", "value", "n", "count"),
@@ -1642,7 +1642,7 @@ async fn the_rate_round_trips_and_only_a_successful_rate_change_resets_history()
     let engine = library(&["number", "relay", "delay"]).await;
     let mut g: Graph = serde_json::from_value(json!({
         "nodes":[{"id":"n","kind":"number","config":{"value":1}},
-                 {"id":"d","kind":"delay","config":{"ms":2}}],
+                 {"id":"d","kind":"delay","config":{"delay":0.002}}],
         "connections":[{"from":{"node":"n","port":"value"},"to":{"node":"d","port":"value"}}]
     }))
     .unwrap();
@@ -1750,11 +1750,11 @@ async fn state_is_private_frozen_and_committed_once_per_tick_including_on_consta
 async fn positive_durations_round_up_once_for_delays_and_edge_pulses() {
     let mut engine = library(&["test-window", "delay", "rising-edge"]).await;
     for hz in [60, 120, 240, 1000, 44100] {
-        for (width, ticks) in [(0.001, 1), (1000. / hz as f64, 1), (1001. / hz as f64, 2)] {
+        for (width, ticks) in [(1e-6, 1), (1. / hz as f64, 1), (1.001 / hz as f64, 2)] {
             let mut g = graph(
                 json!([
                     {"id":"source","kind":"test-window","config":{"start":1. / hz as f64,"width":1000}},
-                    {"id":"d","kind":"delay","config":{"ms":width}},
+                    {"id":"d","kind":"delay","config":{"delay":width}},
                     {"id":"rise","kind":"rising-edge","config":{"width":width}}
                 ]),
                 &[
@@ -1769,14 +1769,14 @@ async fn positive_durations_round_up_once_for_delays_and_edge_pulses() {
                 assert_eq!(
                     row["rise"]["value"],
                     i > 0 && i <= ticks,
-                    "at {i}, {hz} Hz, {width} ms"
+                    "at {i}, {hz} Hz, {width} s"
                 );
                 let delayed = if i < ticks {
                     Value::Null
                 } else {
                     json!(i > ticks)
                 };
-                assert_eq!(row["d"]["value"], delayed, "at {i}, {hz} Hz, {width} ms");
+                assert_eq!(row["d"]["value"], delayed, "at {i}, {hz} Hz, {width} s");
             }
         }
     }
@@ -1813,7 +1813,7 @@ async fn a_failed_delay_input_cannot_retract_a_value_already_read_inside_the_loo
         .register(
             "memory",
             r#"export default {
-        delay:"ms", inputs:{n:number(),ms:input(number(),1)}, outputs:{n:number()},
+        delay:"wait", inputs:{n:number(),wait:input(number(),0.001)}, outputs:{n:number()},
         execute({inputs}) {
             if (performance.now()===1) throw Error("failed capture");
             return {n:inputs.n};
@@ -1860,7 +1860,7 @@ async fn simultaneous_deliveries_from_one_delay_keep_only_the_latest_sample() {
             "source",
             r#"export default {
         stateful:true, outputs:{v:boolean(), width:number()},
-        execute({tick}) { return {v:tick===1, width: Math.max(1, 3-tick)}; }
+        execute({tick}) { return {v:tick===1, width: Math.max(1, 3-tick) / 1000}; }
     }"#,
         )
         .await
@@ -1871,7 +1871,7 @@ async fn simultaneous_deliveries_from_one_delay_keep_only_the_latest_sample() {
         ]),
         &[
             ("s", "v", "d", "value"),
-            ("s", "width", "d", "ms"),
+            ("s", "width", "d", "delay"),
             ("d", "value", "c", "count"),
         ],
     );
@@ -1901,7 +1901,7 @@ async fn a_wired_zero_delay_passes_through_even_during_off_grid_reads() {
         ]),
         &[
             ("clock", "value", "d", "value"),
-            ("width", "value", "d", "ms"),
+            ("width", "value", "d", "delay"),
         ],
     );
     let mut plan = engine.compile(&g).unwrap();
@@ -1935,7 +1935,7 @@ async fn a_tick_takes_over_no_preview_of_another_time_input_or_failure() {
             {"id":"b","kind":"number","config":{"value":5}},
             {"id":"check","kind":"check"}, {"id":"late","kind":"late"},
             {"id":"after","kind":"relay"}, {"id":"sum","kind":"sum"},
-            {"id":"wait","kind":"delay","config":{"ms":2}}
+            {"id":"wait","kind":"delay","config":{"delay":0.002}}
         ]),
         &[
             ("a", "value", "check", "x"),
@@ -1961,11 +1961,11 @@ async fn a_tick_takes_over_no_preview_of_another_time_input_or_failure() {
         }
         assert_eq!(json!(values), expected, "at {at} ms");
     };
-    let set = |g: &mut Graph, node: usize, key: &str, value: i32| {
-        g.nodes[node].config.insert(key.into(), json!(value));
+    let set = |g: &mut Graph, node: usize, key: &str, value: Value| {
+        g.nodes[node].config.insert(key.into(), value);
     };
     look(&g, 0, json!([1, 1000, 1000, 1, null]));
-    set(&mut g, 0, "value", 2);
+    set(&mut g, 0, "value", json!(2));
     look(&g, 0, json!([2, 2000, 2000, 1, null]));
     look(&g, 1, json!([2, 2001, 2001, 3, null]));
     look(&g, 2, json!([2, 2002, 2002, 5, 1]));
@@ -1974,19 +1974,19 @@ async fn a_tick_takes_over_no_preview_of_another_time_input_or_failure() {
     look(&g, 3, json!([5, 5003, 5003, 7, 2]));
     g.connections[0].from.node = "a".into();
     look(&g, 4, json!([2, 2004, 2004, 9, 2]));
-    set(&mut g, 0, "value", 99);
+    set(&mut g, 0, "value", json!(99));
     look(&g, 4, json!([null, 4, 4, 9, 2]));
-    set(&mut g, 0, "value", 3);
+    set(&mut g, 0, "value", json!(3));
     look(&g, 5, json!([3, 3005, 3005, 12, 2]));
-    set(&mut g, 0, "value", 99);
+    set(&mut g, 0, "value", json!(99));
     look(&g, 5, json!([null, 5, 5, 12, 2]));
     look(&g, 6, json!([null, 6, 6, 12, 2]));
-    set(&mut g, 0, "value", 4);
+    set(&mut g, 0, "value", json!(4));
     look(&g, 6, json!([4, 4006, 4006, 12, 2]));
     look(&g, 7, json!([4, 4007, 4007, 16, 3]));
-    set(&mut g, 6, "ms", 0);
+    set(&mut g, 6, "delay", json!(0));
     look(&g, 7, json!([4, 4007, 4007, 16, 4]));
-    set(&mut g, 6, "ms", 2);
-    set(&mut g, 0, "value", 6);
+    set(&mut g, 6, "delay", json!(0.002));
+    set(&mut g, 0, "value", json!(6));
     look(&g, 7, json!([6, 6007, 6007, 16, 3]));
 }

@@ -220,7 +220,7 @@
         const bypass = step.delaySource && committed?.delayTicks === 0 && !step.def.stateful
           && valueOf(step.delaySource, samples) === 0;
         if (step.storage && !bypass) {
-          if (!strict && !step.sink) {
+          if (!strict && (!step.sink || step.def.background)) {
             const inputs = resolveValues(step, read(step, samples));
             samples.set(step.id, { ...committed, inputs, value: committed?.value ?? emptyOutputs(step.outputs) });
           }

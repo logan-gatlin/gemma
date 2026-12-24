@@ -811,7 +811,7 @@
     }
     const background = Object.prototype.toString.call(execute) === "[object AsyncFunction]";
     if (delay !== undefined && (typeof delay !== "string" || !delay))
-      fail("delay", "expected the name of a millisecond input");
+      fail("delay", "expected the name of an input with seconds");
     if (delay !== undefined && background)
       fail("delay", "an async execute has no fixed delay. Connect a Delay node to an output instead");
     if (typeof stateful !== "boolean") fail("stateful", "expected a boolean");
@@ -1441,10 +1441,10 @@
     return value;
   }
 
-  function ticksForMs(ms, hz) {
-    if (!(ms >= 0 && ms < Infinity)) throw RangeError("Expected a duration of 0 ms or more, got " + ms);
-    const nearest = Math.round(ms * hz / 1000);
-    const ticks = ms > nearest * 1000 / hz ? nearest + 1 : nearest;
+  function ticksFor(seconds, hz) {
+    if (!(seconds >= 0 && seconds < Infinity)) throw RangeError("Expected 0 or more seconds, got " + seconds);
+    const nearest = Math.round(seconds * hz);
+    const ticks = seconds > nearest / hz * (1 + 1e-12) ? nearest + 1 : nearest;
     if (!Number.isSafeInteger(ticks)) throw RangeError("Duration exceeds simulation time range");
     return ticks;
   }
@@ -1464,7 +1464,7 @@
     }
     if (def.stateful) {
       Object.assign(context, clock);
-      context.ticksForMs = ms => ticksForMs(ms, clock.simulationHz);
+      context.ticksFor = seconds => ticksFor(seconds, clock.simulationHz);
       context.recordTrace = (input, output) => {
         const scalar = n => Number.isFinite(n) || typeof n === "boolean" ? n : null;
         draft.point = [clock.tick / clock.simulationHz, scalar(input), scalar(output)];
@@ -1683,7 +1683,7 @@
     try {
       if (delay !== undefined) {
         try {
-          delayTicks = ticksForMs(inputs[delay], clock.simulationHz);
+          delayTicks = ticksFor(inputs[delay], clock.simulationHz);
         } catch (error) {
           fail(delay, error.message);
         }
@@ -1758,7 +1758,7 @@
   }
 
   const received = (step, value) => checkedOutputs(step.id, step.def, step.outputs, value, { ...step.dimensions });
-  const io = makeIO({ sameValue, sizeOf, trace, outside: clocks.outside, outputs: received });
+  const io = makeIO({ sameValue, sizeOf, trace, outside: clocks.outside, wall: clocks.wall, outputs: received });
 
   function standalone(kind, config, values, draft) {
     const { config: settings, inputs: declared, locals, input_components: groups } =

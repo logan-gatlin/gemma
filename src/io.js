@@ -1,10 +1,11 @@
 ((api) => {
   "use strict";
-  const { sameValue, sizeOf, outputs, trace, outside } = api;
+  const { sameValue, sizeOf, outputs, trace, outside, wall } = api;
   const sessions = new Map();
   const MAX_PENDING = 65536;
   const MAX_BYTES = 128 * 1024 * 1024;
-  let queued = 0, bytes = 0, pending = 0, writing = 0, changed = false;
+  const STILL = 500, SLOWEST = 8_000;
+  let queued = 0, bytes = 0, pending = 0, writing = 0, changed = false, ticked = 0, still = STILL;
   let connected = [];
 
   const close = session => outside(() => session.controller.abort());
@@ -16,20 +17,31 @@
     changed = true;
   }
 
+  function drop(session, count) {
+    for (; count > 0; count--) {
+      const { size } = session.queue.pop();
+      bytes -= size;
+      queued--;
+    }
+  }
+
   function open(step) {
     const { id, config } = step;
     const controller = new AbortController();
     const { signal } = controller;
     const session = { id, controller, signal, step, serial: 0, queue: [], head: 0 };
     sessions.set(id, session);
-    function emit(value) {
+    function emit(value, { latest = false } = {}) {
       if (signal.aborted) return false;
       try {
         const data = outputs(step, value);
         const size = sizeOf(data);
+        const waiting = session.queue.length - session.head;
+        if (wall() - ticked > still) drop(session, waiting);
+        else if (latest && waiting && session.queue.at(-1).latest) drop(session, 1);
         if (queued >= MAX_PENDING || bytes + size > MAX_BYTES)
-          throw RangeError("Input queue full. Reduce the source rate and reset.");
-        session.queue.push({ value: data, size });
+          throw RangeError("Input queue full. Reduce the source rate, or emit with { latest: true }, and reset.");
+        session.queue.push({ value: data, size, latest });
         queued++;
         bytes += size;
         return true;
@@ -76,8 +88,7 @@
       const next = plan?.get(id);
       if (next?.signature === session.step.signature && next?.def.connect === session.step.def.connect) continue;
       close(session);
-      queued -= session.queue.length - session.head;
-      for (let i = session.head; i < session.queue.length; ++i) bytes -= session.queue[i].size;
+      drop(session, session.queue.length - session.head);
       sessions.delete(id);
     }
   }
@@ -87,7 +98,6 @@
     const last = new Map(), deliveries = [];
     let offset = 0;
     function incoming(samples) {
-      options.incoming?.(samples);
       for (const session of sessions.values()) {
         const event = session.queue[session.head + offset];
         if (event) samples.set(session.id, { ...samples.get(session.id), value: event.value });
@@ -105,7 +115,7 @@
       }
       return options.committed?.(samples);
     }
-    const batch = live.advance(time, { ...options, incoming: queued ? incoming : options.incoming, committed });
+    const batch = live.advance(time, { ...options, incoming: queued ? incoming : undefined, committed });
     if (!batch.progress.steps && !options.before) committed(batch.state.samples, batch.progress.time);
     if (offset) for (const session of sessions.values()) {
       const end = Math.min(session.queue.length, session.head + offset);
@@ -120,6 +130,10 @@
       }
     }
     live.state = batch.state;
+    if (batch.progress.steps) {
+      ticked = wall();
+      still = Math.max(STILL, SLOWEST / live.hz);
+    }
     for (const args of deliveries) send(...args);
     batch.progress.listening = connected.some(step => !sessions.get(step.id)?.signal.aborted);
     batch.progress.io_changed = changed;

@@ -48,7 +48,7 @@ async fn only_the_three_controls_take_cables_and_the_bar_has_one_output() {
 #[tokio::test]
 async fn a_duration_must_be_positive() {
     let mut engine = bench(&[]).await;
-    for duration in [0., -100.] {
+    for duration in [0., -0.1] {
         let saved = values(json!({ "duration": duration }));
         assert!(engine.resolve("progress", &saved).is_err());
         let error = engine
@@ -78,8 +78,8 @@ fn playing(held: bool) -> Graph {
             {"id":"clock","kind":"clock"},
             {"id":"zero","kind":"number","config":{"value":0}},
             {"id":"on","kind":"compare","config":{"op":op}},
-            {"id":"go","kind":"delay","config":{"ms":200}},
-            {"id":"p","kind":"progress","config":{"duration":450}}
+            {"id":"go","kind":"delay","config":{"delay":0.2}},
+            {"id":"p","kind":"progress","config":{"duration":0.45}}
         ]),
         &[
             ("clock", "value", "on", "a"),
@@ -140,7 +140,7 @@ async fn buttons_and_cables_retrigger_reset_and_drive_keyframes() {
         json!([
             {"id":"go","kind":"button"},
             {"id":"stop","kind":"boolean"},
-            {"id":"p","kind":"progress","config":{"duration":100}},
+            {"id":"p","kind":"progress","config":{"duration":0.1}},
             {"id":"keys","kind":"keyframes","config":{"keys":[
                 {"at":0,"value":-0.5,"shape":"linear"},{"at":1,"value":1.5,"shape":"linear"}
             ]}}
@@ -246,7 +246,7 @@ async fn held_start_repeats_until_release_then_finishes_the_current_pass() {
             1000,
             json!([
                 {"id":"go","kind":"boolean"},
-                {"id":"p","kind":"progress","config":{"duration":100}}
+                {"id":"p","kind":"progress","config":{"duration":0.1}}
             ]),
             &[("go", "value", "p", "start")],
         );

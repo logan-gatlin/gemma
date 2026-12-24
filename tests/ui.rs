@@ -1179,7 +1179,7 @@ async fn scrolls_both_edges(detector: &str) {
             .unwrap();
     }
     let mut graph: Graph = serde_json::from_value(json!({
-        "nodes":[{"id":"lever","kind":"boolean","config":{"value":false}},{"id":"d","kind":detector,"config":{"width":750}}],
+        "nodes":[{"id":"lever","kind":"boolean","config":{"value":false}},{"id":"d","kind":detector,"config":{"width":0.75}}],
         "connections":[{"from":{"node":"lever","port":"value"},"to":{"node":"d","port":"value"}}]
     })).unwrap();
     let mut live = engine.live(&graph).unwrap();
@@ -1256,12 +1256,12 @@ async fn detectors_keep_their_history_when_a_cable_comes_or_goes() {
             "simulation_hz": 1000,
             "nodes":[
                 {"id":"lever","kind":"boolean","config":{"value":false}},
-                {"id":"ms","kind":"number","config":{"value":750}},
-                {"id":"d","kind":detector,"config":{"width":750}}
+                {"id":"length","kind":"number","config":{"value":0.75}},
+                {"id":"d","kind":detector,"config":{"width":0.75}}
             ],
             "connections":[
                 {"from":{"node":"lever","port":"value"},"to":{"node":"d","port":"value"}},
-                {"from":{"node":"ms","port":"value"},"to":{"node":"d","port":"width"}}
+                {"from":{"node":"length","port":"value"},"to":{"node":"d","port":"width"}}
             ]
         }))
         .unwrap();
@@ -1474,8 +1474,8 @@ async fn hourglass_finishes_its_cycle_after_delivery_and_ignores_bypass() {
     }
     let graph: Graph = serde_json::from_value(json!({
         "nodes":[{"id":"source","kind":"number","config":{"value":1}},
-            {"id":"d","kind":"delay","config":{"ms":2100}},
-            {"id":"idle","kind":"delay","config":{"ms":0}}],
+            {"id":"d","kind":"delay","config":{"delay":2.1}},
+            {"id":"idle","kind":"delay","config":{"delay":0}}],
         "connections":[{"from":{"node":"source","port":"value"},"to":{"node":"d","port":"value"}},
             {"from":{"node":"source","port":"value"},"to":{"node":"idle","port":"value"}}]
     }))
@@ -1995,7 +1995,7 @@ async fn duration_edits_round_trip_and_follow_the_displayed_unit() {
         .register(
             "timer",
             r#"export default {
-        config:{ms:1},display:[ui.integer("ms",{profile:"duration",min:1})]
+        config:{time:1},display:[ui.number("time",{profile:"duration",min:0.001})]
     }"#,
         )
         .await
@@ -2003,19 +2003,21 @@ async fn duration_edits_round_trip_and_follow_the_displayed_unit() {
     let mut graph = single("timer");
     let mut live = engine.live(&graph).unwrap();
     for (ms, unit, step) in [
-        (999, "ms", 1),
-        (1000, "s", 100),
-        (1500, "s", 100),
-        (59999, "s", 100),
-        (60000, "min", 6000),
-        (90000, "min", 6000),
-        (3599999, "min", 6000),
-        (3600000, "h", 360000),
-        (86399999, "h", 360000),
-        (86400000, "d", 8640000),
-        (86400001, "d", 8640000),
+        (999., "ms", 1.),
+        (1000., "s", 100.),
+        (1500., "s", 100.),
+        (59999., "s", 100.),
+        (60000., "min", 6000.),
+        (90000., "min", 6000.),
+        (3599999., "min", 6000.),
+        (3600000., "h", 360000.),
+        (86399999., "h", 360000.),
+        (86400000., "d", 8640000.),
+        (86400001., "d", 8640000.),
     ] {
-        graph.nodes[0].config.insert("ms".into(), json!(ms));
+        graph.nodes[0]
+            .config
+            .insert("time".into(), json!(ms / 1000.));
         live.update(&graph).unwrap();
         let frame = live.render(&["n".into()]).unwrap();
         let field = &frame.displays["n"]["widgets"][0];
@@ -2025,21 +2027,23 @@ async fn duration_edits_round_trip_and_follow_the_displayed_unit() {
                 "n",
                 "$gemma.number",
                 &json!({
-                    "binding":"ms","profile":"duration","integer":true,"min":1,"gesture":gesture
+                    "binding":"time","profile":"duration","min":0.001,"gesture":gesture
                 }),
             )
-            .unwrap()["ms"]
-                .clone()
+            .unwrap()["time"]
+                .as_f64()
+                .map(|n| (n * 1e9).round() / 1e6)
+                .unwrap()
         };
-        assert_eq!(edit(json!({"kind":"parse","text":field["formatted"]})), ms);
+        assert_eq!(edit(json!({"kind":"parse","text":field["editText"]})), ms);
         for (text, expected) in [
-            ("1ms", 1),
-            ("2s", 2000),
-            ("1.5m", 90000),
-            ("1 min", 60000),
-            ("2 M", 120000),
-            ("0.5h", 1800000),
-            ("1d", 86400000),
+            ("1ms", 1.),
+            ("2s", 2000.),
+            ("1.5m", 90000.),
+            ("1 min", 60000.),
+            ("2 M", 120000.),
+            ("0.5h", 1800000.),
+            ("1d", 86400000.),
         ] {
             assert_eq!(
                 edit(json!({"kind":"parse","text":text})),
@@ -2048,14 +2052,14 @@ async fn duration_edits_round_trip_and_follow_the_displayed_unit() {
             );
         }
         assert_eq!(edit(json!({"kind":"step","direction":1})), ms + step);
-        if ms == 90000 {
+        if ms == 90_000. {
             assert_eq!(field["formatted"], "1.5");
-            assert_eq!(edit(json!({"kind":"parse","text":"1.25 s"})), 1250);
-            assert_eq!(edit(json!({"kind":"parse","text":"0 ms"})), 1);
-            assert_eq!(edit(json!({"kind":"parse","text":"3.7 ms"})), 4);
-            for (fine, expected) in [(false, 102000), (true, 91200)] {
+            assert_eq!(edit(json!({"kind":"parse","text":"1.25 s"})), 1250.);
+            assert_eq!(edit(json!({"kind":"parse","text":"0 ms"})), 1.);
+            assert_eq!(edit(json!({"kind":"parse","text":"3.7 ms"})), 3.7);
+            for (fine, expected) in [(false, 102_000.), (true, 91_200.)] {
                 assert_eq!(
-                    edit(json!({"kind":"scrub","initial":ms,"pixels":20.0003,"fine":fine})),
+                    edit(json!({"kind":"scrub","initial":ms / 1000.,"pixels":20.0003,"fine":fine})),
                     expected
                 );
             }
@@ -2078,7 +2082,7 @@ async fn calibrated_scrubs_drop_pointer_noise_and_keep_fractions() {
         ("default", 3., 40.0006, true, 3.1),
         ("default", 0.7, 4., false, 0.8),
         ("percentage", 0.5, 40.0006, false, 0.6),
-        ("duration", 3., 40.0006, false, 8.),
+        ("duration", 0.003, 40.0006, false, 0.008),
         ("default", 3., 40.5, false, 4.0125),
         ("default", 3., 0.25, false, 3.0063),
         ("default", third, 40.0006, false, third + 1.),
@@ -2254,10 +2258,10 @@ async fn a_missing_reading_keeps_the_whole_dash_inside_the_register() {
 async fn number_profiles_preserve_edit_tokens_and_numeric_types() {
     let mut engine = editor();
     engine.register("fields", r#"export default {
-      config:{level:1.2345678901234567,ratio:0.29,ms:0.001,count:32,big:1e120,tiny:-1e-110,items:[0.123456789,"123"]},
+      config:{level:1.2345678901234567,ratio:0.29,time:0.000001,count:32,big:1e120,tiny:-1e-110,items:[0.123456789,"123"]},
       display:[
         instruments.number("level"), instruments.number("ratio",{format:"percentage"}),
-        instruments.number("ms",{format:"duration"}), instruments.number("count",{format:"integer"}),
+        instruments.number("time",{format:"duration"}), instruments.number("count",{format:"integer"}),
         ui.number("big"), ui.number("tiny"), ui.readout(ui.bind("level")),
         ui.item("items",{index:0}), ui.item("items",{index:1}), ui.readout(ui.bind("count"),{compact:true})
       ]
@@ -2278,7 +2282,7 @@ async fn number_profiles_preserve_edit_tokens_and_numeric_types() {
     assert_eq!(w[7]["formatted"], "0.1235");
     assert!(w[8]["formatted"].is_null());
     assert_eq!(w[9]["formatted"], "32.000");
-    for (i, value) in [1.2345678901234567, 0.29, 0.001, 32., 1e120, -1e-110]
+    for (i, value) in [1.2345678901234567, 0.29, 0.000001, 32., 1e120, -1e-110]
         .into_iter()
         .enumerate()
     {

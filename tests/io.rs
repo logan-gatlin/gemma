@@ -281,7 +281,7 @@ fn failed_batch_keeps_device_inputs_queued_and_discarded_ticks_never_write() {
         .register_at(
             "delay",
             r#"export default {
-        delay:"ms",inputs:{n:number(),ms:input(number(),1)},outputs:{n:number()},
+        delay:"delay",inputs:{n:number(),delay:input(number(),0.001)},outputs:{n:number()},
         execute:({inputs})=>({n:inputs.n})
     }"#,
             None,
@@ -301,7 +301,7 @@ fn failed_batch_keeps_device_inputs_queued_and_discarded_ticks_never_write() {
     let mut g = graph(json!({
         "simulation_hz": 1000,
         "nodes":[{"id":"src","kind":"source"},{"id":"out","kind":"writer"},
-                 {"id":"d","kind":"delay","config":{"ms":9007199254740990_u64}}],
+                 {"id":"d","kind":"delay","config":{"delay":9007199254740.99}}],
         "connections":[
             {"from":{"node":"src","port":"n"},"to":{"node":"d","port":"n"}},
             {"from":{"node":"src","port":"n"},"to":{"node":"out","port":"n"}}
@@ -313,7 +313,7 @@ fn failed_batch_keeps_device_inputs_queued_and_discarded_ticks_never_write() {
     assert!(err.to_string().contains("simulation time range"), "{err}");
     let log = dir.path().join("log");
     assert_eq!(fs::read_to_string(&log).unwrap(), "0=null ");
-    g.nodes[2].config.insert("ms".into(), 1.into());
+    g.nodes[2].config.insert("delay".into(), 0.001.into());
     live.update(&g).unwrap();
     for (tick, n) in [(1, 7), (2, 8)] {
         assert_eq!(live.step().unwrap().tick, Some(tick));
@@ -323,4 +323,51 @@ fn failed_batch_keeps_device_inputs_queued_and_discarded_ticks_never_write() {
     }
     assert_eq!(live.results()["d"]["n"], 7);
     assert_eq!(fs::read_to_string(&log).unwrap(), "0=null 1=7 2=8 ");
+}
+
+#[test]
+fn a_pause_and_a_fast_source_leave_the_newest_value() {
+    let dir = tempfile::tempdir_in("target").unwrap();
+    let mut engine = runtime(dir.path());
+    engine
+        .register_at(
+            "source",
+            r#"
+        import {existsSync,writeFileSync} from "node:fs";
+        export default {config:{latest:false},outputs:{n:number()},async connect({config,emit}) {
+            for (let n = 1; n <= 9; n++) emit({n},config);
+            while (!existsSync("go")) await Bun.sleep(1);
+            for (let n = 10; n <= 70_000; n++) emit({n},config);
+            writeFileSync("sent"+config.latest,"");
+        }};
+    "#,
+            None,
+        )
+        .unwrap();
+    let mut live = engine
+        .live(&graph(json!({"simulation_hz":1000,"nodes":[
+            {"id":"each","kind":"source"},{"id":"newest","kind":"source","config":{"latest":true}}
+        ]})))
+        .unwrap();
+    let mut read = |tick: u64| {
+        let ids = ["each", "newest"].map(String::from);
+        live.advance_to(Duration::from_millis(tick), 1).unwrap();
+        live.refresh_at(&ids, Duration::from_millis(tick)).unwrap();
+        assert!(live.errors().is_empty(), "{:?}", live.errors());
+        ids.map(|id| live.results()[&id]["n"].clone())
+    };
+    assert_eq!(read(0), [Value::Null, Value::Null]);
+    assert_eq!(read(1), [json!(1), json!(9)]);
+    assert_eq!(read(2), [json!(2), json!(9)]);
+    std::thread::sleep(Duration::from_millis(700));
+    fs::write(dir.path().join("go"), "").unwrap();
+    let start = Instant::now();
+    while !["sentfalse", "senttrue"]
+        .iter()
+        .all(|name| dir.path().join(name).exists())
+    {
+        assert!(start.elapsed() < Duration::from_secs(10));
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    assert_eq!(read(3), [json!(70_000), json!(70_000)]);
 }

@@ -453,25 +453,25 @@ async fn a_mesh_of_another_mesh_never_has_to_catch_up_and_takes_up_room_in_a_del
             },
         }";
     let wait = "export default {
-        delay: 'ms', inputs: { value: any(), ms: input(number(), 1) },
+        delay: 'wait', inputs: { value: any(), wait: input(number(), 0.001) },
         outputs: ({ shapes }) => ({ value: shapes.value }), execute: ({ forward }) => forward('value'),
     }";
     let mut engine = Engine::new().unwrap();
     engine.register("step", step).await.unwrap();
     engine.register("wait", wait).await.unwrap();
-    let graph = |vertices: u32, ms: u32, path: &[&str]| -> Graph {
+    let graph = |vertices: u32, wait: f64, path: &[&str]| -> Graph {
         let port = |id: &str| if id == "wait" { "value" } else { "mesh" };
         let end = |id: &str| json!({"node": id, "port": port(id)});
         let wire = |ids: &[&str]| json!({"from": end(ids[0]), "to": end(ids[1])});
         let wires: Vec<_> = path.windows(2).map(wire).collect();
         serde_json::from_value(json!({"simulation_hz":1000,"nodes":[
             {"id":"a","kind":"step","config":{"vertices":vertices}}, {"id":"b","kind":"step"},
-            {"id":"wait","kind":"wait","config":{"ms":ms}}
+            {"id":"wait","kind":"wait","config":{"wait":wait}}
         ],"connections":wires}))
         .unwrap()
     };
     let end = Duration::from_secs(10);
-    let mut live = engine.live(&graph(1, 1, &["a", "wait", "a"])).unwrap();
+    let mut live = engine.live(&graph(1, 0.001, &["a", "wait", "a"])).unwrap();
     assert!(live.advance_to(end, usize::MAX).unwrap().reached);
     live.refresh_at(&["a".into()], end).unwrap();
     assert_eq!(live.results()["a"]["built"], 10_000);
@@ -479,7 +479,7 @@ async fn a_mesh_of_another_mesh_never_has_to_catch_up_and_takes_up_room_in_a_del
     assert_eq!(last, MediaBuffer::F32(vec![10_000.]));
 
     let mut fill = |path: &[&str]| {
-        live.update(&graph(1_000_000, 900, path)).unwrap();
+        live.update(&graph(1_000_000, 0.9, path)).unwrap();
         live.reset().unwrap();
         live.advance_to(Duration::from_secs(1), usize::MAX)
     };

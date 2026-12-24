@@ -394,7 +394,7 @@ fn places_go_on_into_the_nodes_that_use_them() {
             (
                 "wave",
                 "@gemma/motion#stagger",
-                json!({"elements":3,"elapsed":170}),
+                json!({"elements":3,"elapsed":0.17}),
             ),
             ("many", "@gemma/graphics#sample-path", none.clone()),
             ("chord", "@gemma/graphics#path", none.clone()),

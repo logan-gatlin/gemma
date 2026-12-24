@@ -14,7 +14,7 @@ function powerOf(n) {
 }
 
 function unavailable(palette, reason) {
-  if (!palette.basic) throw Error("This material needs WebGPU. " + reason);
+  if (!palette.basic) throw Error("This picture needs WebGPU. " + reason);
   return null;
 }
 
@@ -26,14 +26,17 @@ function slope(ax, ay, bx, by) {
 export function gpuFrame(camera, width, height, lights, palette, samples) {
   if (process.env.GEMMA_RENDER === "cpu") return unavailable(palette, "CPU rendering selected.");
   if (Math.max(width, height) > 8192) return unavailable(palette, "Frame exceeds the GPU texture limit.");
-  if (palette.images.length + palette.maps.length > 16) throw Error("Render needs at most 16 pictures and shadow maps combined.");
+  const pictures = palette.images.length, shadows = palette.maps.length;
+  if (pictures + shadows > 16)
+    throw Error(`Render can use 16 material pictures and lights with shadows together. This scene has ${pictures + shadows}.`);
   const columns = Math.ceil(width / tile), rows = Math.ceil(height / tile);
   const bins = new Array(columns * rows);
   let faces = new Float64Array(7 * 1024), count = 0, references = 0;
+  const views = palette.maps.flatMap(map => map.views);
   const extra = palette.physical || palette.blend;
   const stride = (palette.uv ? 32 : 20) + (extra ? 4 : 0);
   let triangles = new Float32Array(128 * stride);
-  function attributes(t, id, face, uv, start, points, o, sx, sy) {
+  function attributes(t, id, face, fade, uv, start, points, o, sx, sy) {
     if ((t + 1) * stride * 4 > limit) return;
     const at = t * stride;
     if (at >= triangles.length) {
@@ -41,12 +44,12 @@ export function gpuFrame(camera, width, height, lights, palette, samples) {
       next.set(triangles);
       triangles = next;
     }
-    const style = palette.styles[id];
+    const style = palette.styles[id], opacity = style.opacity * fade;
     triangles[at + 7] = face;
     triangles[at + 11] = id + 1;
     triangles[at + 15] = style.image + 32 * style.shader;
-    triangles[at + 19] = style.opacity;
-    if (extra) triangles.set([style.roughness, style.metal, style.environment, Number(style.blend)], at + stride - 4);
+    triangles[at + 19] = opacity;
+    if (extra) triangles.set([style.roughness, style.metal, style.environment, style.soft ? 2 : Number(opacity < 1 && !palette.solid)], at + stride - 4);
     if (palette.uv && uv) coordinates(triangles, at + 20, uv, start, points, o, sx, sy, width / 2, height / 2, camera.angle > 0);
   }
   function triangle(t, ax, ay, bx, by, cx, cy) {
@@ -110,7 +113,7 @@ export function gpuFrame(camera, width, height, lights, palette, samples) {
       triangles[offset + 2] = a - nearA;
       triangles[offset + 3] = b - nearB;
       for (let k = 0; k < 3; k++) {
-        triangles[offset + 16 + k] = inks[3 * inked[i] + k] / 255;
+        triangles[offset + 16 + k] = inks[3 * inked[i] + k];
         for (let j = 0; j < 3; j++) triangles[offset + 4 * (j + 1) + k] = bends[9 * i + 3 * j + k];
       }
     }
@@ -119,32 +122,32 @@ export function gpuFrame(camera, width, height, lights, palette, samples) {
       width, height, camera.near, Math.min(camera.far, (2 - 2 ** -23) * 2 ** 127),
       ...camera.eye, camera.angle ? 1 : 0, ...camera.right, w / scale, ...camera.up, h / scale,
       ...camera.forward, lights.length,
-      ...palette.maps.flatMap(({ camera: c, bias }) => [...c.matrix, ...c.eye, bias, ...c.forward, Number(c.angle > 0)]),
+      ...views.flatMap(({ camera: c, bias }) => [...c.matrix, ...c.eye, bias, ...c.forward, Number(c.angle > 0)]),
       ...(lights.length ? lights.flatMap(l => [
         ...l.toward, Number(l.mode === "Ambient"), ...l.color, l.intensity, ...(l.position ?? [0,0,0]), Number(!!l.position),
-        l.angle ? Math.cos(l.angle * Math.PI / 360) : -1, l.start ?? 0, l.count ?? 0, 0,
+        l.angle ? Math.cos(l.angle * Math.PI / 360) : -1, l.start ?? 0, l.count ?? 0, l.sheet ?? 0,
       ]) : Array(16).fill(0)),
     ]);
     const inputs = [scene, triangles.slice(0, total * stride), Float32Array.from(slopes), spots, lists];
-    return { code: program(palette, samples), buffers: inputs, images: palette.images.concat(palette.maps.map(m => m.depth)), mipmaps: !!palette.images.length };
+    return { code: program(palette, samples, views.length), buffers: inputs, images: palette.images.concat(palette.maps.map(m => m.depth)), mipmaps: !!palette.images.length };
   }
   return { triangle, finish, attributes };
 }
 
-function program(palette, offsets) {
+function program(palette, offsets, views) {
   const n = offsets.length;
   return shaders(palette.programs) + `
 ${surfaceType}
 struct Lamp {
   toward: vec3f, ambient: f32, color: vec3f, power: f32, origin: vec3f, local: f32,
-  cone: f32, start: f32, maps: f32, pad: f32,
+  cone: f32, start: f32, maps: f32, sheet: f32,
 }
 struct Shadow { matrix: mat4x4f, eye: vec3f, bias: f32, forward: vec3f, local: f32 }
 struct Scene {
   size: vec2f, near: f32, far: f32,
   eye: vec3f, perspective: f32, right: vec3f, spanX: f32, up: vec3f, spanY: f32,
   forward: vec3f, count: f32,
-  ${palette.maps.length ? `maps: array<Shadow, ${palette.maps.length}>,` : ""}
+  ${palette.maps.length ? `maps: array<Shadow, ${views}>,` : ""}
   lights: array<Lamp>,
 }
 struct Triangle {
@@ -198,7 +201,7 @@ fn surface(t: Triangle, p: vec2f, near: f32) -> Surface {
   let depth = depthOf(near);
   let offset = scene.right * ((uv.x - 0.5) * scene.spanX) + scene.up * ((0.5 - uv.y) * scene.spanY);
   let position = scene.eye + scene.forward * depth + offset * select(1.0, depth, scene.perspective > 0.0);
-  let color = ${palette.linear ? "linearRGB(t.color) * linearRGB(artwork(t, q).rgb)" : "t.color"};
+  let color = ${palette.images.length ? "t.color * linearRGB(artwork(t, q).rgb)" : "t.color"};
   var light = vec3f(0.0);
   ${palette.physical ? `let view = select(-scene.forward, normalize(scene.eye - position), scene.perspective > 0.0);
   var reflectionLight = reflection(t, view, normal, color);` : ""}
@@ -220,15 +223,14 @@ fn surface(t: Triangle, p: vec2f, near: f32) -> Surface {
       reflectionLight += lamp.color * power * brdf(t, normal, toward, view, color);
       continue;
     }` : ""}
-    let cosine = 0.5 + 0.5 * dot(normal, toward);
-    light += lamp.color * power * select(cosine * cosine, 1.0, lamp.ambient > 0.0);
+    light += lamp.color * power * select(max(0.0, dot(normal, toward)), 1.0, lamp.ambient > 0.0);
   }
   return Surface(color, color * light${palette.physical ? " + reflectionLight" : ""}, normal, position, depth, uv, coordinates(t, q), u32(t.face), u32(t.objectID));
 }
 
 fn paintSurface(t: u32, p: vec2f, near: f32) -> vec3f {
   let s = surface(triangles[t], p, near);
-  return ${palette.programs.length > 1 ? "selectShader(u32(triangles[t].style) / 32u, s)" : "shade(s)"};
+  return gemmaShade(u32(triangles[t].style) / 32u, s);
 }
 ${palette.blend ? transparency : ""}
 @compute @workgroup_size(8, 8)
@@ -252,7 +254,7 @@ fn gemmaRender(@builtin(global_invocation_id) id: vec3u) {
       ${palette.blend ? "if (triangles[t].blend != 0.0) { continue; }" : ""}
       let d = middle + gemmaStep(t, taps[k] - 0.5);
       if (winner[k] == 0u || d > closest[k]) {
-        ${palette.alpha ? "if (artwork(triangles[t], vec3f(pixel + taps[k], 1)).a < 0.5) { continue; }" : ""}
+        ${palette.alpha ? "if (triangles[t].opacity * artwork(triangles[t], vec3f(pixel + taps[k], 1)).a < 0.5) { continue; }" : ""}
         closest[k] = d;
         winner[k] = t;
       }
@@ -286,8 +288,7 @@ fn gemmaRender(@builtin(global_invocation_id) id: vec3u) {
   }`}
   let result = rgb / max(1e-7, covered);
   let alpha = covered / ${n}.0;
-  let linear = ${palette.linear ? "result" : "linearRGB(result)"};
-  textureStore(radiance, id.xy, vec4f(clamp(linear, vec3f(-65504), vec3f(65504)), alpha));
-  textureStore(image, id.xy, gemmaLevels(vec4f(${palette.linear ? "displayRGB(result)" : "result"}, alpha)));
+  textureStore(radiance, id.xy, vec4f(clamp(result, vec3f(-65504), vec3f(65504)), alpha));
+  textureStore(image, id.xy, gemmaLevels(vec4f(displayRGB(result), alpha)));
 }`;
 }

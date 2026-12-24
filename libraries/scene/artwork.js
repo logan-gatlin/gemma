@@ -1,48 +1,60 @@
 import { standard } from "./material.js";
 
-export function materials(objects, source) {
+export function materials(objects, source, solid = false) {
   const programs = [], images = [];
   const index = (list, item) => list.includes(item) ? list.indexOf(item) : list.push(item) - 1;
-  let uv = false, alpha = false;
-  const styles = objects.map(({ material, uv: coords }, id) => {
+  let uv = false, alpha = false, blend = false;
+  const styles = objects.map(({ material, uv: coords, fades }, id) => {
     const code = material?.shader?.source ?? source;
     const image = material?.image, opacity = Math.max(0, Math.min(1, material?.tint[3] ?? 1));
     if (image || /\bmeshUV\b/.test(code)) {
       if (!coords?.length) throw Error("Object " + (id + 1) + " needs mesh UVs for its material.");
       uv = true;
     }
-    if (image || opacity < 1) alpha = true;
+    const soft = !solid && material?.alpha === "Blend", fading = opacity < 1 || !!fades;
+    if (image || fading) alpha = true;
+    if (soft || fading && !solid) blend = true;
     return {
       roughness: material?.roughness == null ? -1 : Math.max(0.045, Math.min(1, material.roughness)),
       metal: Math.max(0, Math.min(1, material?.metal ?? 0)),
-      blend: material?.alpha === "Blend",
+      soft,
       environment: material?.environment ? index(images, material.environment) + 1 : 0,
       shader: index(programs, code), image: image ? index(images, image) + 1 : 0, opacity };
   });
-  if (images.length > 16) throw Error("Render supports up to 16 distinct material images per scene.");
   if (!programs.length) programs.push(source);
-  const physical = styles.some(s => s.roughness >= 0), blend = styles.some(s => s.blend);
+  const physical = styles.some(s => s.roughness >= 0);
   const basic = !alpha && !physical && !blend && programs.every(code => code === standard);
-  return { styles, programs, images, basic, uv, alpha, physical, blend, linear: objects.some(o => o.material) };
+  return { styles, programs, images, basic, uv, alpha, physical, blend, solid };
+}
+
+const token = /\/\/[^\n]*|\/\*[\s\S]*?\*\/|\s+|[\p{XID_Start}_]\p{XID_Continue}*|\.?\d[\w.]*|[^]/gu;
+const word = /^[\p{XID_Start}_]/u, blank = /^(?:\s|\/[/*])/;
+
+function own(code, prefix) {
+  const parts = code.match(token) ?? [], places = parts.flatMap((part, i) => blank.test(part) ? [] : [i]);
+  const names = new Set(), kept = new Set();
+  let depth = 0, struct = -1;
+  places.forEach((place, i) => {
+    const part = parts[place], before = parts[places[i - 1]], next = parts[places[i + 1]];
+    if (part === "{") depth++;
+    else if (part === "}" && --depth === struct) struct = -1;
+    if (!word.test(part)) return;
+    if (part === "struct") struct = depth;
+    if (before === "." || before === "@" || parts[places[i - 3]] === "@" && parts[places[i - 2]] === "builtin") kept.add(place);
+    else if (struct >= 0 && depth > struct && next === ":") kept.add(place);
+    if (depth || !["fn", "const", "override", "alias", "struct", "var"].includes(part)) return;
+    let at = i + 1;
+    if (parts[places[at]] === "<") while (parts[places[at++]] !== ">" && at < places.length);
+    names.add(parts[places[at]]);
+  });
+  return parts.map((part, i) => names.has(part) && !kept.has(i) ? prefix + part : part).join("");
 }
 
 export function shaders(programs) {
-  if (programs.length === 1) return programs[0];
-  const unique = programs.map((code, id) => {
-    const declarations = /\b(?:fn|const|override|alias|struct|var(?:\s*<[^>]+>)?)\s+(\w+)/g;
-    const names = new Set();
-    let braces = 0;
-    for (const [token, name] of code.matchAll(new RegExp(declarations.source + "|[{}]|//[^\\n]*|/\\*[\\s\\S]*?\\*/", "g"))) {
-      if (token === "{") braces++;
-      else if (token === "}") braces--;
-      else if (name && !braces) names.add(name);
-    }
-    return code.replace(/\b\w+\b/g, word => names.has(word) ? "material" + id + "_" + word : word);
-  });
-  return unique.join("\n") + `
-fn selectShader(id: u32, s: Surface) -> vec3f {
+  return programs.map((code, id) => own(code, `gemma${id}_`)).join("\n") + `
+fn gemmaShade(id: u32, s: Surface) -> vec3f {
   switch id {
-    ${programs.map((_, i) => `case ${i}u: { return material${i}_shade(s); }`).join("\n    ")}
+    ${programs.map((_, i) => `case ${i}u: { return gemma${i}_shade(s); }`).join("\n    ")}
     default: { return s.lit; }
   }
 }`;
@@ -81,10 +93,10 @@ fn artwork(t: Triangle, p: vec3f) -> vec4f {
       let dy = (coordinates(t, p + vec3f(0,1,0)) - uv) * size;
       let lod = max(0.0, 0.5 * log2(max(dot(dx,dx), dot(dy,dy))));
       let c = textureSampleLevel(art${i}, artSampler, at, lod);
-      return vec4f(c.rgb / max(1e-6, c.a), c.a * t.opacity);
+      return vec4f(c.rgb / max(1e-6, c.a), c.a);
     }`).join("\n    ")}
     default: {}
   }` : ""}
-  return vec4f(1,1,1,t.opacity);
+  return vec4f(1);
 }`;
 }

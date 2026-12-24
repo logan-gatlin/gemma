@@ -269,7 +269,7 @@ fn an_interrupted_tick_ends_like_one_where_nothing_was_slow() {
                 if (inputs.image) try { readBuffer(inputs.image); } catch {}
                 return { n }; } };";
         let later =
-            "export default { delay: 'ms', inputs: { n: number(), ms: input(number(), 20) },
+            "export default { delay: 'wait', inputs: { n: number(), wait: input(number(), 0.02) },
             outputs: { n: number() }, execute: ({ inputs }) => ({ n: inputs.n ?? 0 }) };";
         let slow = "export default { config: { on: true }, inputs: { n: number() },
             outputs: { n: number(), image: texture() },

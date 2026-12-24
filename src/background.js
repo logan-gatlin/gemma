@@ -6,6 +6,7 @@
   const IDLE = 30_000;
   const GRACE = 100;
   const PATIENCE = 1_000;
+  const HANGS = 5_000;
   const NATIVE_GRACE = 10_000;
   const LINGER = 60_000;
 
@@ -111,6 +112,7 @@
       const { value, error, state } = result(run, reply);
       job.run = undefined;
       job.result = { value, error };
+      job.limit = Math.max(HANGS, 4 * (clocks.wall() - (run.posted ?? clocks.wall())));
       if (step.def.remembers && run.posted)
         job.previous = Object.freeze({ inputs, outputs: value, config: step.config, state });
     }
@@ -140,9 +142,11 @@
       if (run) run.outdated = undefined;
     } else if (!run || waiting.has(run)) {
       start(job, values, run);
-    } else if (!values.step.def.remembers && edited(run.step, values.step)) {
+    } else if (!values.step.def.remembers) {
       run.outdated ??= clocks.wall();
-      if (clocks.wall() - run.outdated < PATIENCE) return;
+      const { limit = HANGS } = job, waited = clocks.wall() - run.outdated;
+      if (waited < (edited(run.step, values.step) ? PATIENCE : limit)) return;
+      if (waited >= limit) job.limit = 2 * limit;
       cancel(run);
       start(job, values);
     }
@@ -169,36 +173,45 @@
     }
   }
 
+  function deliver(live) {
+    const done = jobs.values().filter(job => job.result).toArray();
+    if (!done.length) return false;
+    const { state } = live, samples = new Map(state.samples);
+    for (const job of done) {
+      samples.set(job.id, { ...samples.get(job.id), ...job.result });
+      job.result = undefined;
+    }
+    live.state = { ...state, samples, observed: state.observed ?? state.samples };
+    return true;
+  }
+
   function advance(live, time, options) {
     if (!steps.length) return io.advance(live, time, options);
-    let arrived = jobs.values().some(job => job.result);
+    const delivered = deliver(live);
     const batch = io.advance(live, time, {
       ...options,
-      incoming(samples) {
-        if (!arrived) return;
-        arrived = false;
-        for (const { id, result } of jobs.values())
-          if (result) samples.set(id, { ...samples.get(id), ...result });
-      },
       committed: samples => steps.some(step => {
         const sample = samples.get(step.id), job = sample?.job;
         return job && !job.run && !(job.last && same(job.last, { step, inputs: sample.inputs }));
       }),
     });
-    const { state, progress } = batch;
+    const { state, progress } = batch, { samples, observed = samples, tick } = state;
     live.state = state;
-    if (progress.steps) {
-      for (const job of jobs.values()) job.result = undefined;
-      each(steps, step => {
-        const sample = state.samples.get(step.id);
-        if (sample) want(sample.job, { step, inputs: sample.inputs, tick: state.tick, hz: live.hz });
-      });
-      pump();
+    each(steps, step => {
+      const sample = observed.get(step.id);
+      if (!sample) return;
+      if (!sample.job) samples.set(step.id, Object.assign(sample, { job: { id: step.id } }));
+      want(sample.job, { step, inputs: sample.inputs, tick, hz: live.hz });
+    });
+    pump();
+    if (delivered && !progress.steps) {
+      state.edited = progress.io_changed = true;
+      progress.next ??= (tick + 1) / live.hz;
     }
     progress.running = running();
-    if (steps.some(step => !state.samples.has(step.id) || busy(step, state.samples.get(step.id)))) {
+    if (steps.some(step => !observed.has(step.id) || busy(step, observed.get(step.id)))) {
       progress.continuous = true;
-      progress.next ??= (state.tick + 1) / live.hz;
+      progress.next ??= (tick + 1) / live.hz;
     }
     return batch;
   }

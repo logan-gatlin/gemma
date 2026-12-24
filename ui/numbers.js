@@ -93,15 +93,17 @@ numberProfiles.percentage = {
 };
 
 const durationUnits = [["d", 86400000], ["h", 3600000], ["min", 60000], ["s", 1000], ["ms", 1]];
-function parseTime(text, defaultScale, storageScale) {
+function parseTime(text, defaultScale) {
   const match = /^([+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?)\s*([a-z]+)?$/i.exec(text.trim());
   if (!match) return NaN;
-  const suffix = match[2]?.toLowerCase();
-  const unit = suffix === "m" ? "min" : suffix;
-  const scale = unit ? durationUnits.find(([name]) => name === unit)?.[1] : defaultScale;
-  const value = Number(match[1]);
-  return scale < storageScale ? value / (storageScale / scale) : value * (scale / storageScale);
+  const suffix = match[2]?.toLowerCase(), unit = suffix === "m" ? "min" : suffix;
+  return inSeconds(Number(match[1]), unit ? durationUnits.find(([name]) => name === unit)?.[1] : defaultScale);
 }
+const inSeconds = (value, scale) => scale < 1000 ? value * scale / 1000 : value * (scale / 1000);
+const inMs = seconds => {
+  const whole = Math.round(seconds * 1000);
+  return Math.abs(whole / 1000 - seconds) <= 1e-12 * Math.abs(seconds) ? whole : seconds * 1000;
+};
 
 numberProfiles.clock = {
   ...numberProfiles.default,
@@ -124,7 +126,7 @@ numberProfiles.clock = {
   },
   parse(text) {
     const token = text.trim();
-    if (!token.includes(":")) return parseTime(token, 1000, 1000);
+    if (!token.includes(":")) return parseTime(token, 1000);
     const parts = /^([+-]?)(?:(\d+):)?(\d+):([0-5]?\d)(\.\d+)?$/.exec(token);
     if (!parts || (parts[2] && Number(parts[3]) >= 60)) return NaN;
     const seconds = Number(parts[2] ?? 0) * 3600 + Number(parts[3]) * 60 + Number(parts[4]);
@@ -133,38 +135,32 @@ numberProfiles.clock = {
 };
 
 numberProfiles.duration = (() => {
-  const unitFor = value => durationUnits.find(([, scale]) => Math.abs(value) >= scale) ?? durationUnits.at(-1);
+  const unitFor = ms => durationUnits.find(([, scale]) => Math.abs(ms) >= scale) ?? durationUnits.at(-1);
   return {
     hint: "Enter a time, for example 250ms or 1.5s.",
     format(value, options = {}) {
-      const [unit, scale] = unitFor(value);
-      if (!Number.isSafeInteger(value)) {
-        const scaled = value / scale;
-        const edit = scaled * scale === value ? String(scaled) : value + "ms";
-        return { text: decimal(scaled, options), edit, unit };
+      const ms = inMs(value), [unit, scale] = unitFor(ms);
+      const edit = n => inSeconds(n, scale) === value ? String(n) : value + "s";
+      if (Number.isSafeInteger(ms)) for (let places = 0; places <= 8; places++) {
+        const n = Number((ms / scale).toFixed(places));
+        if (Math.round(n * scale) === ms) return { text: String(n), edit: edit(n), unit };
       }
-      for (let places = 0; places <= 8; places++) {
-        const n = Number((value / scale).toFixed(places));
-        if (Math.round(n * scale) === value) {
-          const edit = n * scale === value || options.integer || options.type === "integer" ? String(n) : value + "ms";
-          return { text: String(n), edit, unit };
-        }
-      }
-      return { text: String(value), unit: "ms" };
+      return { text: decimal(ms / scale, options), edit: edit(ms / scale), unit };
     },
     parse(text, current) {
-      return parseTime(text, unitFor(current)[1], 1);
+      return parseTime(text, unitFor(inMs(current))[1]);
     },
     step(value, direction) {
-      return value + direction * Math.max(1, unitFor(value)[1] / 10);
+      const ms = inMs(value);
+      return (ms + direction * Math.max(1, unitFor(ms)[1] / 10)) / 1000;
     },
     scrub(initial, pixels, fine) {
-      const scale = unitFor(initial)[1];
+      const from = inMs(initial), scale = unitFor(from)[1];
       const floor = scale === 1 ? 1 / 8 : 0.005;
-      const rate = adaptiveRate(initial / scale, floor);
+      const rate = adaptiveRate(from / scale, floor);
       const step = scale * rate / (fine ? 10 : 1);
-      return rate > floor || scale > 1 ? initial + Math.sign(pixels) * Math.round(Math.abs(pixels)) * step
-        : calibratedScrub(initial, pixels, step);
+      return (rate > floor || scale > 1 ? from + Math.sign(pixels) * Math.round(Math.abs(pixels)) * step
+        : calibratedScrub(from, pixels, step)) / 1000;
     },
   };
 })();

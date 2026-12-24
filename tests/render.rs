@@ -64,7 +64,7 @@ const SUN: &str = "
     import { lightShape } from 'ROOT/libraries/scene/material.js';
     import { lightFrom } from 'ROOT/libraries/scene/raster.js';
     export default {
-        config: { around: -20, above: 50, fill: 0.3 }, outputs: { lights: array(lightShape) },
+        config: { around: -20, above: 50, fill: 0.15 }, outputs: { lights: array(lightShape) },
         execute: ({ config: { around, above, fill } }) => ({ lights: [
             { mode: 'Directional', toward: lightFrom(around, above), color: [1, 1, 1], intensity: 1 - fill },
             { mode: 'Ambient', toward: [0, 0, 0], color: [1, 1, 1], intensity: fill },
@@ -386,16 +386,33 @@ impl World {
             }
             let normal = (0..3).fold([0.; 3], |sum, k| add(sum, triangle.normals[k], shares[k]));
             let side = if facing > 0. { -1. } else { 1. };
-            let half = 0.5 + side * dot(normal, self.light) / length(normal) / 2.;
+            let facing = side * dot(normal, self.light) / length(normal);
             first = Some(Hit {
                 depth,
-                level: self.fill + (1. - self.fill) * half * half,
+                level: self.fill + (1. - self.fill) * facing.max(0.),
                 thing: triangle.thing,
                 face: triangle.face,
-                back: facing > 0.,
+                back: side < 0.,
             });
         }
         first
+    }
+}
+
+fn linear(n: f64) -> f64 {
+    let n = n.clamp(0., 1.);
+    if n <= 0.04045 {
+        n / 12.92
+    } else {
+        ((n + 0.055) / 1.055).powf(2.4)
+    }
+}
+
+fn display(n: f64) -> f64 {
+    if n <= 0.0031308 {
+        255. * n * 12.92
+    } else {
+        255. * (1.055 * n.powf(1. / 2.4) - 0.055)
     }
 }
 
@@ -470,7 +487,7 @@ fn shoot(engine: &mut Engine, scene: &Scene) -> Shot {
             above.sin(),
             around.cos() * above.cos(),
         ],
-        fill: number("fill", 0.3),
+        fill: number("fill", 0.15),
     };
     let image = &results["render"]["image"]["texture"];
     let [width, height] = ["width", "height"].map(|key| image[key].as_u64().unwrap() as usize);
@@ -555,14 +572,15 @@ fn compare(shot: &Shot, colors: &[Vec3], name: &str) -> Seen {
             seen.edges += 1;
         }
         for channel in 0..3 {
-            let shades = met
+            let levels = met
                 .iter()
-                .map(|hit| 255. * hit.level * colors[hit.thing][channel].clamp(0., 1.));
-            let mean = shades.clone().sum::<f64>() / met.len() as f64;
-            let spread = shades.clone().fold(0., f64::max) - shades.fold(f64::INFINITY, f64::min);
-            let error = (f64::from(pixel[channel]) - mean).abs();
+                .map(|hit| hit.level * linear(colors[hit.thing][channel]));
+            let mean = levels.clone().sum::<f64>() / met.len() as f64;
+            let spread = levels.clone().fold(0., f64::max) - levels.fold(f64::INFINITY, f64::min);
+            let ends = [-1., 1.].map(|way| mean + way * 0.25 * spread).map(display);
+            let level = f64::from(pixel[channel]);
             assert!(
-                error <= 0.51 + 0.2 * spread,
+                (ends[0] - 0.55..=ends[1] + 0.55).contains(&level),
                 "{at}: {pixel:?}, not {mean} with a spread of {spread}"
             );
         }
@@ -737,7 +755,7 @@ async fn a_pin_on_a_face_keeps_its_pixel_and_hides_behind_surfaces(mut engine: E
                 let [x, y] = position.map(|n| n as usize);
                 let pixel = shot.pixel(y * shot.width + x);
                 for (level, share) in pixel.iter().zip(things[0].color) {
-                    let expected = 255. * share * first.level;
+                    let expected = display(linear(share) * first.level);
                     assert!(
                         (f64::from(*level) - expected).abs() <= 1.,
                         "{at}: {pixel:?}"
@@ -857,8 +875,8 @@ async fn copies_show_like_the_same_things_set_up_one_by_one(mut engine: Engine) 
         json!({"shape":"Sphere","divisions":4}),
         json!({"shape":"Plane","height":1.6,"divisions":1}),
     ] {
-        for (opacity, count) in [(1, 5), (0, 4)] {
-            let things = copies[..count].iter().map(|&(at, degrees, amount)| {
+        {
+            let things = copies.iter().map(|&(at, degrees, amount)| {
                 let way = turned([0.3 * amount, 0.8 * amount, 0.], degrees);
                 let part = |n: f64| 1. + (n - 1.) * amount;
                 let place = json!({
@@ -869,7 +887,7 @@ async fn copies_show_like_the_same_things_set_up_one_by_one(mut engine: Engine) 
             let things: Vec<_> = things.collect();
             let camera = json!({"angle":32,"frame":[192, 108]});
             let single = Scene::new(camera, json!({"around":30}), &things);
-            let config = json!({"move":[0.3, 0.8, 0],"scale":pose,"opacity":opacity});
+            let config = json!({"move":[0.3, 0.8, 0],"scale":pose});
             let together = single
                 .clone()
                 .node("original", "mesh", mesh.clone())
@@ -885,9 +903,9 @@ async fn copies_show_like_the_same_things_set_up_one_by_one(mut engine: Engine) 
             let rays = (0..192 * 108).step_by(7).map(|i| [i % 192, i / 192]);
             let hits = rays.filter_map(|at| single.world.look(single.place(at.map(f64::from))));
             let seen: BTreeSet<_> = hits.map(|hit| hit.thing).collect();
-            assert_eq!(seen.len(), count, "{mesh}: {seen:?}");
-            assert!(same_shape(&single, &together), "{mesh}, {opacity}");
-            assert!(same_colors(&single, &together), "{mesh}, {opacity}");
+            assert_eq!(seen.len(), 5, "{mesh}: {seen:?}");
+            assert!(same_shape(&single, &together), "{mesh}");
+            assert!(same_colors(&single, &together), "{mesh}");
         }
     }
 }
@@ -901,10 +919,7 @@ async fn a_mesh_brings_a_color_for_each_triangle_and_no_alpha_takes_it_away(mut 
             [85, 85, 85],
         ),
         ([[2., -1., 0.4, 1.]; 3], [255, 0, 102]),
-        (
-            [[1., 1., 1., 0.], [1., 1., 1., 0.01], [1., 1., 1., 0.]],
-            [255; 3],
-        ),
+        ([[1., 1., 1., 1.]; 3], [255; 3]),
         ([[1., 1., 1., 0.]; 3], [0, 0, 255]),
     ];
     let mut look = |size: usize, tint: Option<Vec3>| -> Vec<([u8; 3], f32)> {
@@ -947,12 +962,40 @@ async fn a_mesh_brings_a_color_for_each_triangle_and_no_alpha_takes_it_away(mut 
     let at = [4., 4., 4., 4., 5.];
     assert!(look(4, None).into_iter().eq(expected.into_iter().zip(at)));
     let less: Vec<_> = look(4, Some([0.6, 1., 1.])).iter().map(|n| n.0).collect();
-    assert_eq!(less[1], [51, 85, 85]);
+    assert_eq!(less[1], [47, 85, 85]);
     assert_eq!([less[2], less[4]], [expected[2], expected[4]]);
     let plain = look(3, None);
     assert_eq!(plain[..4], look(4, None)[..4]);
     assert_eq!(plain[4], ([255; 3], 4.));
     assert!(look(1, None).iter().all(|&n| n == ([214, 214, 209], 4.)));
+}
+
+#[tokio::test]
+async fn a_faint_copy_lets_through_what_is_behind_it() {
+    let Some(mut engine) = library_on("gpu").await else {
+        return;
+    };
+    let camera = json!({"projection":"Orthographic","height":1,"eye":[0, 0, 5],"target":[0, 0, 0],"frame":[9, 9]});
+    let mut center = |opacity: f64| {
+        let scene = Scene::default()
+            .node("render", "render", json!({}))
+            .seen_from(camera.clone())
+            .lit(json!({"fill":1}))
+            .node("mesh", "mesh", json!({"divisions":1}))
+            .node("white", "vectors", json!({"value":[[1, 1, 1]]}))
+            .node("stands", "stands", json!({"stands":[[[0, 0, 0], 0, 1]]}))
+            .node("copy", "instance", json!({"opacity":opacity}))
+            .cable("mesh:mesh", "copy:original")
+            .cable("stands:elements", "copy:elements")
+            .cable("white:first", "copy:color")
+            .cable("copy:copies", "render:mesh");
+        let mut plan = engine.compile(&scene.graph()).unwrap();
+        plan.run().unwrap();
+        bytes(plan.read_buffer("render", "image", None).unwrap())[4 * 40..4 * 41].to_vec()
+    };
+    assert_eq!(center(1.), [255; 4]);
+    assert_eq!(center(0.4), [255, 255, 255, 102]);
+    assert_eq!(center(0.), [0; 4]);
 }
 
 struct Desk(LiveGraph);
@@ -1418,7 +1461,7 @@ async fn cards_keep_their_controls_and_tell_the_cause_when_the_gpu_refuses_a_pro
     let mut live = engine.live(&graph(fine_image, fine_shade)).unwrap();
     let mut presenter = gemma::Presenter::default();
     let own = format!("fn passPixel() {{}}\n{fine_image}");
-    let clash = "fn linearRGB(c: vec3f) -> vec3f { return c; }\nfn shade(s: Surface) -> vec3f { return linearRGB(s.lit); }";
+    let broken = "const glow = 1.0;\nfn shade(s: Surface) -> vec3f { return s.lit * glow + glov; }";
     for (image, shade, failed, cause) in [
         (fine_image, fine_shade, &[][..], ""),
         (
@@ -1430,9 +1473,9 @@ async fn cards_keep_their_controls_and_tell_the_cause_when_the_gpu_refuses_a_pro
         (fine_image, fine_shade, &[], ""),
         (
             fine_image,
-            clash,
+            broken,
             &["render", "tone", "image"],
-            "redeclaration of 'linearRGB'",
+            "unresolved value 'glov'",
         ),
         (fine_image, fine_shade, &[], ""),
     ] {

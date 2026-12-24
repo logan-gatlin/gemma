@@ -15,8 +15,8 @@
   },
   "delay": {
     "settled": {"inputs": {"value": 1}, "at": 1.5},
-    "flipping": {"config": {"ms": 2000}, "inputs": {"value": 1}, "at": 0.15},
-    "running": {"config": {"ms": 400}, "inputs": {"value": {"node": "trig", "inputs": {"value": {"node": "clock"}}}}, "at": 3.15}
+    "flipping": {"config": {"delay": 2}, "inputs": {"value": 1}, "at": 0.15},
+    "running": {"config": {"delay": 0.4}, "inputs": {"value": {"node": "trig", "inputs": {"value": {"node": "clock"}}}}, "at": 3.15}
   },
   "hold": {
     "unplugged": {"config": {"enabled": true}},

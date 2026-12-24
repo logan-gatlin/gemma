@@ -81,6 +81,11 @@ impl Live {
         progress
     }
 
+    fn look(&mut self) -> Progress {
+        let time = Duration::from_millis(self.tick.unwrap());
+        self.graph.advance_to(time, 1).unwrap()
+    }
+
     #[track_caller]
     fn settle(&mut self) -> Progress {
         assert!(self.graph.settle(LONG).unwrap(), "a run does not end");
@@ -239,6 +244,93 @@ fn only_a_tick_with_a_new_value_or_setting_starts_a_run() {
     run(&mut live);
     assert_eq!(lab.log(), "1:0 1:5 2:5 ");
     assert_eq!(live.read("job"), json!({"n":7}));
+}
+
+#[test]
+fn a_pause_stops_the_time_but_no_run() {
+    let lab = Lab::new();
+    let job = "export default { config: { n: 1 }, outputs: { n: number() },
+        async execute({ config: { n } }) {
+            log(n);
+            await file('go' + n);
+            if (n === 2) throw Error('no luck');
+            return { n: 10 * n };
+        } }";
+    let next = "export default { inputs: { n: number() }, outputs: { n: number() },
+        execute: ({ inputs }) => ({ n: inputs.n && inputs.n + 1 }) }";
+    let count =
+        "export default { stateful: true, inputs: { n: number() }, outputs: { n: number() },
+        execute: ({ changed, previous }) => ({ n: (previous?.outputs.n ?? 0) + changed('n') }) }";
+    let graph = |n: u32| {
+        json!({
+            "nodes":[
+                {"id":"job","kind":"job","config":{"n":n}},
+                {"id":"next","kind":"next"},
+                {"id":"count","kind":"count"},
+            ],
+            "connections":[wire(["job", "n"], ["next", "n"]), wire(["job", "n"], ["count", "n"])],
+        })
+    };
+    let nodes = [TICK, ("job", job), ("next", next), ("count", count)];
+    let mut live = lab.live(&nodes, json!({"nodes":[{"id":"tick","kind":"tick"}]}));
+    live.step();
+    for (n, shown) in [(1, Some(11)), (2, None), (3, Some(31))] {
+        live.update(graph(n));
+        assert_eq!(live.look().running, 1);
+        assert!(live.busy("job"));
+        lab.create(&format!("go{n}"));
+        assert!(live.graph.settle(LONG).unwrap());
+        let progress = live.look();
+        assert!(progress.io_changed && progress.next.is_some());
+        assert_eq!((progress.tick, progress.running), (Some(0), 0));
+        assert!(!live.busy("job"));
+        assert_eq!(live.read("next"), json!({"n":shown}));
+        assert_eq!(live.error("job").contains("no luck"), n == 2);
+        assert!(!live.look().io_changed);
+    }
+    assert_eq!(live.read("count"), json!({"n":null}));
+    for _ in 0..3 {
+        live.step();
+    }
+    assert_eq!(live.read("count"), json!({"n":0}));
+    live.update(graph(1));
+    live.look();
+    live.settle();
+    live.step();
+    assert_eq!(live.read("count"), json!({"n":1}));
+    assert_eq!(lab.log(), "1 2 3 1 ");
+}
+
+#[test]
+fn a_run_that_never_ends_gives_way_to_a_newer_value() {
+    let lab = Lab::new();
+    let job = "export default { inputs: { n: number() }, outputs: { n: number() },
+        async execute({ inputs: { n }, signal }) {
+            log(n);
+            signal.addEventListener('abort', () => log('stop'));
+            if (n === 1) await new Promise(() => {});
+            return { n };
+        } }";
+    let source = "export default { config: { n: 1 }, outputs: { n: number() }, execute: ({ config }) => config }";
+    let graph = |n: u32| {
+        json!({
+            "nodes":[{"id":"source","kind":"source","config":{"n":n}},{"id":"job","kind":"job"}],
+            "connections":[wire(["source", "n"], ["job", "n"])],
+        })
+    };
+    let mut live = lab.live(&[("source", source), ("job", job)], graph(1));
+    live.step();
+    lab.logs(1);
+    live.update(graph(2));
+    let start = Instant::now();
+    while live.read("job")["n"].is_null() {
+        live.look();
+        assert!(start.elapsed() < 2 * LONG);
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert!(start.elapsed() > Duration::from_secs(4));
+    assert_eq!(live.read("job"), json!({"n":2}));
+    assert_eq!(lab.log(), "1 stop 2 ");
 }
 
 #[test]
@@ -697,7 +789,7 @@ fn a_mesh_takes_up_room_in_a_delay_once_a_run_has_made_it() {
         ("source", "{ outputs: port, execute: big }"),
         ("job", "{ inputs: port, outputs: port, execute: async () => big() }"),
         ("blink", "{ stateful: true, inputs: port, outputs: port, execute: ({ inputs, tick }) => tick % 2 ? inputs : null }"),
-        ("wait", "{ delay: 'ms', inputs: { ...port, ms: input(number(), 900) }, outputs: port, execute: ({ forward }) => forward('mesh') }"),
+        ("wait", "{ delay: 'wait', inputs: { ...port, wait: input(number(), 0.9) }, outputs: port, execute: ({ forward }) => forward('mesh') }"),
     ]
     .map(|(kind, node)| (kind, format!("{big} {node}")));
     let nodes = nodes.each_ref().map(|(kind, node)| (*kind, node.as_str()));

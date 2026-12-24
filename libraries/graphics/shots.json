@@ -126,7 +126,7 @@
   "select": {
     "title": {"inputs": {
       "elements": {"node": "text-layout", "port": "elements", "inputs": {"text": "Letters arrive\none by one"}},
-      "progress": {"node": "stagger", "port": "progress", "config": {"elapsed": 600}, "inputs": {"elements": {"node": "text-layout", "port": "elements", "inputs": {"text": "Letters arrive\none by one"}}}}
+      "progress": {"node": "stagger", "port": "progress", "config": {"elapsed": 0.6}, "inputs": {"elements": {"node": "text-layout", "port": "elements", "inputs": {"text": "Letters arrive\none by one"}}}}
     }},
     "rest": {"inputs": {"elements": {"node": "text-layout", "port": "elements", "inputs": {"text": "At rest"}}}},
     "letters": {"config": {"by": "Characters", "first": 3, "count": 4, "progress": 0.35, "shift": [0, 90], "ease": "Linear", "opacity": 0.4}, "inputs": {
@@ -135,7 +135,7 @@
       "elements": {"node": "text-layout", "port": "elements", "inputs": {"text": "Make this\npop today"}}}},
     "leave": {"config": {"by": "Lines", "first": 2, "motion": "Leave", "shift": [60, -220], "rotation": -50}, "inputs": {
       "elements": {"node": "text-layout", "port": "elements", "inputs": {"text": "This line stays\nthis one goes", "color": [0.1, 0.35, 0.85]}},
-      "progress": {"node": "stagger", "port": "progress", "config": {"elapsed": 300, "elements": 11}}
+      "progress": {"node": "stagger", "port": "progress", "config": {"elapsed": 0.3, "elements": 11}}
     }},
     "wired": {"config": {"by": "Words"}, "inputs": {
       "elements": {"node": "text-layout", "port": "elements", "inputs": {"text": "Held by\nits cables"}},
@@ -143,7 +143,7 @@
     }},
     "short": {"inputs": {
       "elements": {"node": "text-layout", "port": "elements", "inputs": {"text": "Five letters go"}},
-      "progress": {"node": "stagger", "port": "progress", "config": {"elapsed": 200, "elements": 5}}
+      "progress": {"node": "stagger", "port": "progress", "config": {"elapsed": 0.2, "elements": 5}}
     }},
     "beyond": {"config": {"by": "Lines", "first": 4, "count": 2, "progress": 0}, "inputs": {"elements": {"node": "text-layout", "port": "elements", "inputs": {"text": "Only two\nlines here"}}}},
     "blank": {"inputs": {"elements": {"node": "text-layout", "port": "elements", "inputs": {"text": ""}}}},

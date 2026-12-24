@@ -1,7 +1,7 @@
 import { boolean, gp, instruments, number, ui, union } from "@gemma/core";
 
 export const followed = union(number(), boolean());
-export const duration = ms => Number.isFinite(ms) && ms >= 0;
+export const duration = n => Number.isFinite(n) && n >= 0;
 
 export function follow({ inputs, previous, tick, simulationHz, saveState, recordTrace }, move) {
   if (Object.values(inputs).includes(null)) {
@@ -65,7 +65,7 @@ export function bent(context, key, options, paint) {
       p.number(value, { x: 118, width: width - 128, size: 16, slots: 1, compact: true, format: options.format, color, entry });
     }), { input: key });
 }
-export const stretch = ms => Math.max(0, ms) / (Math.max(0, ms) + 500);
+export const stretch = seconds => Math.max(0, seconds) / (Math.max(0, seconds) + 0.5);
 
 export function draw(p, { x, y, w, h, color }, sample) {
   let d = "";

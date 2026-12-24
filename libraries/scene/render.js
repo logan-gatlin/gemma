@@ -13,8 +13,8 @@ const sizes = { Full: 1, Half: 1 / 2, Quarter: 1 / 4 };
 const mostPixels = 7680 * 4320;
 const clay = [0.84, 0.84, 0.82], white = [1, 1, 1];
 const daylight = [
-  { mode: "Directional", toward: lightFrom(-20, 50), color: white, intensity: 0.7 },
-  { mode: "Ambient", toward: [0, 0, 0], color: white, intensity: 0.3 },
+  { mode: "Directional", toward: lightFrom(-20, 50), color: white, intensity: 0.85 },
+  { mode: "Ambient", toward: [0, 0, 0], color: white, intensity: 0.15 },
 ];
 
 const missing = { camera: "No camera", mesh: "No mesh", lights: "No light", shader: "No shader" };
@@ -24,12 +24,16 @@ const lack = (inputs, connected) => missing[Object.keys(missing).find(key =>
 const listOf = value => Array.isArray(value) ? value : [value];
 
 function painted({ position, normal, uv, face }, color, width) {
-  const count = position.length / 9, inks = new Int32Array(count), tints = [];
+  const count = position.length / 9, inks = new Int32Array(count), tints = [], fades = width === 4 && new Float32Array(count);
   const mean = at => (color[at] + color[at + width] + color[at + 2 * width]) / 3;
-  let kept = 0, red, green, blue;
+  let kept = 0, faded = false, red, green, blue;
   for (let i = 0; i < count; i++) {
     const at = 3 * width * i;
-    if (width === 4 && Math.max(color[at + 3], color[at + 7], color[at + 11]) <= 0) continue;
+    if (fades) {
+      fades[kept] = Math.max(0, Math.min(1, mean(at + 3)));
+      if (!fades[kept]) continue;
+      faded ||= fades[kept] < 1;
+    }
     const r = mean(at), g = mean(at + 1), b = mean(at + 2);
     if (r !== red || g !== green || b !== blue) tints.push(red = r, green = g, blue = b);
     inks[kept] = tints.length / 3 - 1;
@@ -41,7 +45,7 @@ function painted({ position, normal, uv, face }, color, width) {
     }
     kept++;
   }
-  return { position: position.subarray(0, 9 * kept), normal: normal.subarray(0, 9 * kept), uv, face, tints, inks };
+  return { position: position.subarray(0, 9 * kept), normal: normal.subarray(0, 9 * kept), uv, face, tints, inks, ...(faded && { fades }) };
 }
 
 const surfaces = new WeakMap();

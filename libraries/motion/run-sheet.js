@@ -16,7 +16,7 @@ function division(total) {
 
 export function adjust({ start, dx, shift, data: { key, units } }) {
   if (!dx) return {};
-  const step = shift ? 0.1 : 1;
+  const step = shift ? 0.0001 : 0.001;
   const delta = Math.round(dx * units / step) * step;
   const value = Number((start[key] + delta).toPrecision(12));
   return { [key]: key === "duration" ? Math.max(0, value) : value };
@@ -28,7 +28,7 @@ export function runSheet({ delays, factors, length, total, fault, elapsed, progr
   const at = Array.from({ length: rows }, (_, i) => rows === count ? i : Math.round(i * (count - 1) / (rows - 1)));
   const pitch = rows ? Math.min(25, (bottom - top) / rows) : 0, y0 = (top + bottom) / 2 - pitch * rows / 2;
   const bar = pitch * 0.72;
-  const step = total > 0 ? division(total) || total : 10;
+  const step = total > 0 ? division(total) || total : 0.01;
   const span = Math.max(step, Math.ceil((total || 0) / step) * step);
   const unit = span / (right - left) || 1;
   const x = time => left + time / unit;
@@ -81,7 +81,7 @@ export function runSheet({ delays, factors, length, total, fault, elapsed, progr
   const root = gp.div().sizeFull().relative().child(sheet.absolute().inset(0));
   if (count && !ports.elapsed.connected) {
     root.child(gp.div().absolute().left(left).top(0).size(right - left, bottom + 10).cursor("ew-resize")
-      .onDrag(ui.dragX("elapsed", { min: 0, max: span, step: 1 })));
+      .onDrag(ui.dragX("elapsed", { min: 0, max: span, step: 0.001 })));
   }
   for (const { start, end, y, factor } of bars) {
     const grip = (key, begin, end, slope) => {

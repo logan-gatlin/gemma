@@ -1,7 +1,7 @@
 import { any, array, input, instruments, integer, number, ui, vector } from "@gemma/core";
 import { track } from "./track.js";
 
-const longest = 60_000, most = 1000;
+const longest = 60, most = 1000;
 const media = shape => shape !== null && typeof shape === "object" &&
   (["texture", "audio", "mesh"].some(kind => Object.hasOwn(shape, kind)) || Object.values(shape).some(media));
 
@@ -23,8 +23,8 @@ export default {
     <path d="M1.8 13.6v0M5 9.6v0" stroke-width="1.8"/><path d="M8.4 8.2v0" stroke-width="2.8"/><circle cx="13.6" cy="6" r="2.6"/>
   </svg>`,
   stateful: true,
-  inputs: { value: any(), length: input(number(), 1000), count: input(number(), 10) },
-  validate: { length: ms => ms >= 0 && ms <= longest, count: integer({ min: 1, max: most }) },
+  inputs: { value: any(), length: input(number(), 1), count: input(number(), 10) },
+  validate: { length: n => n >= 0 && n <= longest, count: integer({ min: 1, max: most }) },
   outputs({ shapes, connected }) {
     if (media(shapes.value)) throw "Trail keeps numbers, points and texts, not pictures, sounds or meshes.";
     return { trail: connected.includes("value") ? array(shapes.value) : vector() };
@@ -34,7 +34,7 @@ export default {
       saveState(null);
       return null;
     }
-    const span = Math.max(0, Math.min(longest, length)) / 1000 * simulationHz;
+    const span = Math.max(0, Math.min(longest, length)) * simulationHz;
     const past = [...(previous?.state ?? []), value].slice(-Math.ceil(span) - 1), last = past.length - 1;
     saveState(past);
     const parts = Math.max(1, Math.min(most, Math.floor(count))) - 1;

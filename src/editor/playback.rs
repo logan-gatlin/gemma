@@ -61,6 +61,7 @@ const PATIENCE: Duration = Duration::from_millis(250);
 const SHORT: Duration = Duration::from_millis(60);
 const SETTLE: Duration = Duration::from_secs(10);
 const SUSTAINED: Duration = Duration::from_secs(3);
+const RESULTS: Duration = Duration::from_millis(16);
 
 pub(super) struct Playback {
     pub status: Status,
@@ -152,6 +153,14 @@ impl Playback {
     pub fn due(&self, now: Instant) -> bool {
         self.sleep_until_next(now)
             .is_some_and(|wait| wait.is_zero())
+    }
+
+    pub fn awaits_results(&self) -> Option<Duration> {
+        let waits = self.progress.running > 0
+            && !self.status.running
+            && !self.held
+            && self.status.fault.is_none();
+        waits.then_some(RESULTS)
     }
 
     fn anchor(&mut self, now: Instant, position: f64) {
