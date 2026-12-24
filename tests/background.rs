@@ -1,5 +1,7 @@
+mod shown;
 use gemma::{Engine, Graph, LiveGraph, MediaBuffer, Presenter, Progress};
 use serde_json::{Value, json};
+use shown::look;
 use std::{
     fs,
     io::{Read, Write},
@@ -103,7 +105,7 @@ impl Live {
     }
 
     fn busy(&mut self, id: &str) -> bool {
-        let frame = self.graph.present(&[id.into()], None).unwrap();
+        let frame = look(&mut self.graph, &[id.into()], None);
         frame.displays[id]
             .get("busy")
             .is_some_and(|busy| busy == true)
@@ -203,9 +205,9 @@ fn only_a_tick_with_a_new_value_or_setting_starts_a_run() {
     let mut presenter = Presenter::default();
     let mut look = |live: &mut Live| {
         live.graph.template("job").unwrap();
-        live.graph.render(&ids).unwrap();
-        live.graph.present(&ids, None).unwrap();
-        live.graph.displays(&ids).unwrap();
+        look(&mut live.graph, &ids, None);
+        look(&mut live.graph, &ids, None);
+        look(&mut live.graph, &ids, None);
         let draw = live.graph.prepare_preview(&ids, None, false);
         let frame = draw(&mut presenter).unwrap();
         assert_eq!(
@@ -893,7 +895,7 @@ fn a_card_shows_the_last_report_of_a_run_and_why_it_failed_even_in_a_pause() {
             if let Some(display) = draw(&mut presenter).unwrap().displays.get("job") {
                 card = display.to_string();
             }
-            let frame = live.graph.present(&["job".into()], None).unwrap();
+            let frame = look(&mut live.graph, &["job".into()], None);
             let shown = frame.displays["job"].to_string();
             if changed && card.contains(text) && shown.contains(text) {
                 return;
@@ -935,7 +937,7 @@ fn a_run_over_a_list_reports_too_and_names_the_item_that_failed() {
         let start = Instant::now();
         loop {
             live.look();
-            let frame = live.graph.present(&["job".into()], None).unwrap();
+            let frame = look(&mut live.graph, &["job".into()], None);
             let card = frame.displays["job"].to_string();
             if card.contains(text) {
                 break;
@@ -1072,7 +1074,7 @@ fn async_nodes_refresh_on_request_and_save_only_when_triggered() {
         assert_eq!(written(), file);
     }
     assert_eq!(live.read("save"), json!({"saved": 1}));
-    let frame = live.graph.present(&["forecast".into()], None).unwrap();
+    let frame = look(&mut live.graph, &["forecast".into()], None);
     assert_eq!(frame.displays["forecast"].get("error"), None);
 }
 

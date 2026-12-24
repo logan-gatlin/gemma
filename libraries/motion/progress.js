@@ -1,4 +1,5 @@
-import { boolean, input, instruments, number, role, ui } from "@gemma/core";
+import { input, instruments, number, ui } from "@gemma/core";
+import { keys } from "./transport.js";
 
 const panelWidth = 228;
 
@@ -27,26 +28,15 @@ export default {
     <path d="M1.5 14.5h3L13 5.5h3.5M9 1.5v15"/><circle cx="9" cy="9.8" r="2" fill="currentColor" stroke="none"/>
   </svg>`,
   stateful: true,
-  config: { startPressed: false, resetPressed: false },
-  inputs: {
-    start: role("optional", boolean()),
-    reset: role("optional", boolean()),
-    duration: input(number(), 1),
-  },
-  validate: { duration: n => Number.isFinite(n) && n > 0 },
+  config: keys.config,
+  inputs: { duration: input(number(), 1), ...keys.inputs },
   outputs: { progress: number() },
-  execute({ inputs, config, previous, rises, tick, simulationHz, saveState }) {
-    const { start, reset, duration } = inputs;
-    const held = start || config.startPressed;
-    const pressed = rises("start") ||
-      (config.startPressed && !previous?.config.startPressed);
-    let first = previous?.state ?? null;
-    if (reset || config.resetPressed) first = null;
-    else if (pressed || (held && first == null)) first = tick;
-
-    if (duration != null && !(duration > 0)) throw RangeError("Duration must be positive");
-    const length = duration == null ? Infinity : duration * simulationHz;
-    let ran = first == null ? 0 : tick - first;
+  execute(context) {
+    const { inputs: { duration }, previous, tick, simulationHz, saveState } = context;
+    const { held, pressed, reset } = keys.read(context), prior = previous?.state ?? null;
+    let first = reset ? null : pressed || held && prior === null ? tick : prior;
+    const length = duration === null ? Infinity : Math.max(1, duration * simulationHz);
+    let ran = first === null ? 0 : tick - first;
     if (ran > 0 && ran >= length - 1e-6) {
       if (held) {
         ran %= length;
@@ -54,20 +44,12 @@ export default {
         first = tick - ran;
       } else ran = length;
     }
-    if (first !== (previous?.state ?? null)) saveState(first);
-    return duration == null ? null : { progress: ran / length };
+    if (first !== prior) saveState(first);
+    return duration === null ? null : { progress: ran / length };
   },
-  display(context) {
-    const { config, ports, output } = context;
-    const key = (port, red) => {
-      const binding = port + "Pressed";
-      const down = config[binding] || ports[port].value === true;
-      return ui.ports(instruments.momentaryKey(binding, down, port, { width: panelWidth, red }), { input: port });
-    };
-    return [
-      bar(output("progress")),
-      instruments.number(context, "duration", { format: "duration", min: 0.001 }),
-      ui.column([key("start", true), key("reset", false)]),
-    ];
-  },
+  display: context => [
+    bar(context.output("progress")),
+    instruments.number(context, "duration", { format: "duration", min: 0.001 }),
+    keys.display(context, panelWidth),
+  ],
 };

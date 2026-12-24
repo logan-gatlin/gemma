@@ -657,7 +657,6 @@ pub struct Progress {
     pub next: Option<f64>,
     pub steps: usize,
     pub queued: usize,
-    pub continuous: bool,
     #[serde(default)]
     pub listening: bool,
     #[serde(default)]
@@ -872,15 +871,11 @@ impl LiveGraph {
     }
 
     pub fn step(&mut self) -> Result<Progress, Error> {
-        self.advance_inner(None, 1, false)
+        self.advance_inner(None, 1)
     }
 
     pub fn advance_to(&mut self, target: Duration, limit: usize) -> Result<Progress, Error> {
-        self.advance_inner(Some(target), limit, false)
-    }
-
-    pub fn advance_before(&mut self, target: Duration, limit: usize) -> Result<Progress, Error> {
-        self.advance_inner(Some(target), limit, true)
+        self.advance_inner(Some(target), limit)
     }
 
     pub fn play_to(&mut self, target: Duration, slice: Duration) -> Result<Progress, Error> {
@@ -925,19 +920,14 @@ impl LiveGraph {
         }
     }
 
-    fn advance_inner(
-        &mut self,
-        target: Option<Duration>,
-        limit: usize,
-        before: bool,
-    ) -> Result<Progress, Error> {
+    fn advance_inner(&mut self, target: Option<Duration>, limit: usize) -> Result<Progress, Error> {
         if limit == 0 {
             return Err(Error::Execution(
                 "The simulation step budget must be positive".into(),
             ));
         }
         self.idle_requests = None;
-        let options = json!({"limit": limit, "before": before, "awake": self.shows_clock()});
+        let options = json!({"limit": limit, "awake": self.shows_clock()});
         let result = self
             .engine
             .request(json!(["advance", target.map(|d| d.as_secs_f64()), options]))
@@ -954,37 +944,6 @@ impl LiveGraph {
         self.results.clear();
         self.errors.clear();
         Ok(())
-    }
-
-    pub fn displays(
-        &mut self,
-        ids: &[String],
-    ) -> Result<BTreeMap<String, serde_json::Value>, Error> {
-        let result = self
-            .engine
-            .request(json!(["displays", ids]))
-            .map_err(Error::Execution)?;
-        decode(result)
-    }
-
-    pub fn render(&mut self, ids: &[String]) -> Result<DisplayFrame, Error> {
-        self.render_inspecting(ids, None)
-    }
-
-    pub fn render_inspecting(
-        &mut self,
-        ids: &[String],
-        output: Option<&Endpoint>,
-    ) -> Result<DisplayFrame, Error> {
-        self.draw(ids, output, true)
-    }
-
-    pub fn present(
-        &mut self,
-        ids: &[String],
-        output: Option<&Endpoint>,
-    ) -> Result<DisplayFrame, Error> {
-        self.draw(ids, output, false)
     }
 
     pub fn pick(&mut self, items: Vec<usize>) {
@@ -1056,20 +1015,6 @@ impl LiveGraph {
                 .map_err(Error::Execution)?;
             Ok((old.try_into()?, new.try_into()?))
         }
-    }
-
-    fn draw(
-        &mut self,
-        ids: &[String],
-        output: Option<&Endpoint>,
-        refresh: bool,
-    ) -> Result<DisplayFrame, Error> {
-        self.idle_requests = None;
-        let result = self
-            .engine
-            .request(json!(["render", {"visible": ids, "inspect": output}, refresh]))
-            .map_err(Error::Execution);
-        decode(result?)
     }
 
     pub fn refresh(&mut self, requested: &[String]) -> Result<bool, Error> {

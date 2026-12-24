@@ -1,4 +1,4 @@
-import { any, array, input, instruments, integer, isList, number, ui } from "@gemma/core";
+import { any, array, input, instruments, isList, number, ui } from "@gemma/core";
 import { track } from "./track.js";
 
 const longest = 60, most = 1000;
@@ -23,18 +23,17 @@ export default {
     <path d="M1.8 13.6v0M5 9.6v0" stroke-width="1.8"/><path d="M8.4 8.2v0" stroke-width="2.8"/><circle cx="13.6" cy="6" r="2.6"/>
   </svg>`,
   stateful: true,
-  inputs: { value: any(), length: input(number(), 1), count: input(number(), 10) },
-  validate: { length: n => n >= 0 && n <= longest, count: integer({ min: 1, max: most }) },
+  inputs: { value: any(), duration: input(number(), 1), count: input(number(), 10) },
   outputs({ shapes, connected }) {
     if (media(shapes.value)) throw "Trail keeps numbers, points and texts, not pictures, sounds or meshes.";
     return { trail: array(connected.includes("value") ? shapes.value : number()) };
   },
-  execute({ inputs: { value, length, count }, previous, simulationHz, saveState }) {
-    if (value === null || length === null || count === null) {
+  execute({ inputs: { value, duration, count }, previous, simulationHz, saveState }) {
+    if (value === null || duration === null || count === null) {
       saveState(null);
       return null;
     }
-    const span = Math.max(0, Math.min(longest, length)) * simulationHz;
+    const span = Math.max(0, Math.min(longest, duration)) * simulationHz;
     const past = [...(previous?.state ?? []), value].slice(-Math.ceil(span) - 1), last = past.length - 1;
     saveState(past);
     const parts = Math.max(1, Math.min(most, Math.floor(count))) - 1;
@@ -45,7 +44,7 @@ export default {
   },
   display: context => [
     ui.ports(track(context.output("trail"), isList(context.ports.value.shape ?? any())), { input: "value", output: "trail" }),
-    instruments.number(context, "length", { compact: true, min: 0, max: longest, format: "duration" }),
+    instruments.number(context, "duration", { compact: true, min: 0, max: longest, format: "duration" }),
     instruments.number(context, "count", { compact: true, min: 1, max: most, format: "integer" }),
   ],
 };

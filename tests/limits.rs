@@ -1,5 +1,7 @@
+mod shown;
 use gemma::{Engine, Graph, LiveGraph, Presenter};
 use serde_json::{Value, json};
+use shown::look;
 use std::{
     sync::{Mutex, MutexGuard, PoisonError},
     time::{Duration, Instant},
@@ -40,19 +42,14 @@ const CLOCK: &str =
     "export default { outputs: { n: number() }, execute: () => ({ n: performance.now() }) };";
 const WORK: &str = "let runs = 0;
 export default {
-    inputs: { n: number() }, outputs: { n: number() },
+    config: { runs: 0 }, inputs: { n: number() }, outputs: { n: number() },
     execute({ inputs: { n } }) { runs++; if (n > 1000) for (;;); return { n }; },
-    display: () => [ui.labelValue(String(performance.now()), String(runs))],
+    actions: { count: () => ({ runs }) },
 };";
 
-fn runs(live: &mut LiveGraph, id: &str) -> usize {
-    let display = &live.displays(&[id.to_owned()]).unwrap()[id];
-
-    display["widgets"][0]["value"]
-        .as_str()
-        .unwrap()
-        .parse()
-        .unwrap()
+fn runs(live: &mut LiveGraph, id: &str) -> u64 {
+    let counted = live.ui_action(id, "count", &json!({})).unwrap();
+    counted["runs"].as_u64().unwrap()
 }
 
 #[test]
@@ -69,7 +66,7 @@ fn many_quick_nodes_may_take_longer_together_than_one_may_alone() {
     let progress = live.advance_to(ms(0), 1).unwrap();
     assert!(start.elapsed() > ms(1125));
     assert!(progress.reached && !progress.restarted);
-    let frame = live.render(&ids).unwrap();
+    let frame = look(&mut live, &ids, None);
     assert!(frame.errors.is_empty(), "{:?}", frame.errors);
 }
 
@@ -85,7 +82,7 @@ fn only_the_slow_nodes_of_a_row_are_switched_off() {
     });
     let mut live = live(300, &[("work", work)], &graph(json!(nodes), &[]));
     live.advance_to(ms(0), 1).unwrap();
-    let frame = live.render(&ids).unwrap();
+    let frame = look(&mut live, &ids, None);
     assert_eq!(frame.errors.keys().collect::<Vec<_>>(), ["b", "d"]);
     assert!(
         frame.errors["b"].starts_with("b.execute timed out after 0.3 s."),
@@ -110,9 +107,9 @@ fn a_node_that_ran_out_of_time_tries_again_with_another_value() {
         for _ in 0..3 {
             live.update(&with(n)).unwrap();
             live.advance_to(ms(10 * tick), 100).unwrap();
-            let frame = live.present(&ids, None).unwrap();
+            let frame = look(&mut live, &ids, None);
             assert_eq!(frame.errors.contains_key("w"), fails, "{n}");
-            assert_eq!(runs(&mut live, "w"), tick as usize + 1, "{n}");
+            assert_eq!(runs(&mut live, "w"), tick + 1, "{n}");
         }
     }
 }
@@ -130,7 +127,7 @@ fn a_node_on_a_clock_waits_before_it_tries_again() {
     while runs(&mut live, "w") < 2 {
         tick += 10;
         assert!(live.advance_to(ms(tick), 100).unwrap().next.is_some());
-        std::thread::sleep(ms(1));
+        std::thread::sleep(ms(20));
     }
     assert!(start.elapsed() > ms(1800));
 }

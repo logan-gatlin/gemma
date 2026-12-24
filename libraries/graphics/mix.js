@@ -8,10 +8,9 @@ function weightedInputs(inputs, weights, prefix = "in", binding = "weights") {
     const suffix = key.slice(prefix.length);
     if (!/^(0|[1-9][0-9]*)$/.test(suffix)) continue;
     const port = binding + "." + key;
-    const weight = Object.hasOwn(inputs, port) ? inputs[port] : weights[key] ?? 1;
-    if (weight === null) continue;
-    if (weight < 0 || !Number.isFinite(total + weight))
-      throw RangeError("Expected non-negative weights with a finite sum");
+    const given = Object.hasOwn(inputs, port) ? inputs[port] : weights[key] ?? 1;
+    if (given === null) continue;
+    const weight = Math.max(0, Math.min(1e300, given));
     active.push({ key, value, weight });
     total += weight;
   }

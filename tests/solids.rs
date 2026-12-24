@@ -1,9 +1,11 @@
 mod common;
+mod shown;
 
 use common::library_node;
 use gemma::{Engine, Graph, LiveGraph, MediaBuffer, Values};
 use serde::Deserialize;
 use serde_json::{Value, json};
+use shown::look;
 use std::{
     collections::{BTreeMap, BTreeSet},
     f64::consts::PI,
@@ -1179,7 +1181,7 @@ impl Hand {
     }
 
     fn face(&mut self) -> Value {
-        let face = self.live.displays(&["n".into()]).unwrap()["n"].clone();
+        let face = look(&mut self.live, &["n".into()], None).displays["n"].clone();
         assert!(face["error"].is_null(), "{face}");
         face
     }
@@ -1386,7 +1388,7 @@ async fn both_faces_draw_whatever_arrives() {
                 live.update(&graph(kind, &inputs, json!({"view":view})))
                     .unwrap();
                 live.refresh(&["n".into()]).unwrap();
-                let face = live.displays(&["n".into()]).unwrap()["n"].clone();
+                let face = look(&mut live, &["n".into()], None).displays["n"].clone();
                 assert!(face["error"].is_null(), "{kind} {name}: {}", face["error"]);
                 let mut found = Vec::new();
                 canvases(&face, &mut found);

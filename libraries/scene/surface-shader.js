@@ -1,5 +1,5 @@
 import { input, instruments, string, ui } from "@gemma/core";
-import { shaderShape, standard, surfaceType } from "./material.js";
+import { shaderShape, standard, surfaceType } from "./shapes.js";
 
 const validation = {
   suffix: `${surfaceType}

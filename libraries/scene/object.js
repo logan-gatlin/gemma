@@ -1,5 +1,5 @@
 import { instruments, role, ui } from "@gemma/core";
-import { coating, geometry, objectShape, placement } from "./material.js";
+import { materialShape, geometry, objectShape, placement } from "./shapes.js";
 import { reading } from "./rows.js";
 
 export default {
@@ -10,7 +10,7 @@ export default {
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round">
     <path d="M9 1 16 5V13L9 17 2 13V5ZM2 5 9 9 16 5M9 9V17"/>
   </svg>`,
-  inputs: { mesh: geometry, transform: role("optional", placement), material: role("optional", coating) },
+  inputs: { mesh: geometry, transform: role("optional", placement), material: role("optional", materialShape) },
   outputs: { object: objectShape },
   pixels: false,
   execute({ inputs, connected }) {

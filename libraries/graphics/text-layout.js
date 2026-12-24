@@ -2,7 +2,7 @@ import { choice, color, input, instruments, number, role, string, ui, vector } f
 import { board, grip, hairline, pan, paper, picture, pin, proof, rescale, settle, squareRule, strip, view } from "./board.js";
 import { drawing } from "./drawing.js";
 import { weights } from "./font.js";
-import { path } from "./path.js";
+import { path } from "./knots.js";
 import { assemble, cut, groups, pieces, silhouette, units } from "./pieces.js";
 import { typeset } from "./typeset.js";
 

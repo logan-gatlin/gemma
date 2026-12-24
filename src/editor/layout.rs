@@ -1067,6 +1067,7 @@ impl CardLayout {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::shown::look;
     use serde_json::{Value, json};
 
     fn layout(widgets: Value, expanded: HashSet<Target>) -> CardLayout {
@@ -1870,7 +1871,7 @@ mod tests {
         for (on, role) in [(false, Optional), (true, Required)] {
             graph.nodes[0].config.insert("on".into(), json!(on));
             live.update(&graph).unwrap();
-            let frame = live.render(&["n".into()]).unwrap();
+            let frame = look(&mut live, &["n".into()], None);
             let display: Display = serde_json::from_value(frame.displays["n"].clone()).unwrap();
             assert_eq!(display.error, None);
             assert_eq!(

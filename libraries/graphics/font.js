@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { transform } from "./path.js";
+import { transform } from "./knots.js";
 
 const files = { Regular: "NotoSans-Regular.ttf", Medium: "NotoSans-Medium.ttf", Bold: "NotoSans-Bold.ttf" };
 export const weights = Object.keys(files);

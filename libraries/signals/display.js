@@ -5,7 +5,7 @@ function timingDisplay(context, mode) {
   const ends = { input: "value", output: "value" };
   return [
     ui.ports(instruments.changeScope(context.trace, value, result, mode), ends),
-    instruments.number(context, "width", { format: "duration", min: 0.001 }),
+    instruments.number(context, "duration", { format: "duration", min: 0.001 }),
   ];
 }
 

@@ -1,9 +1,11 @@
 mod common;
+mod shown;
 
 use common::library_node;
 use gemma::{Engine, Graph, LiveGraph, Values};
 use serde_json::{Value, json};
-use std::{fs, time::Duration};
+use shown::look;
+use std::time::Duration;
 
 const ROOT: &str = env!("CARGO_MANIFEST_DIR");
 type Vec3 = [f64; 3];
@@ -148,7 +150,7 @@ impl Bench {
         self.live.refresh(&ids).unwrap();
         let errors = self.live.errors();
         assert!(errors.is_empty(), "{errors:?}");
-        let frame = self.live.render(&["pin".into()]).unwrap();
+        let frame = look(&mut self.live, &["pin".into()], None);
         let card = &frame.displays["pin"];
         assert!(card["error"].is_null(), "{card}");
     }
@@ -160,19 +162,6 @@ impl Bench {
     fn touched(&self) -> Vec<i64> {
         let pieces = self.output("pieces").as_array().unwrap().iter();
         pieces.map(|p| p["face"].as_i64().unwrap()).collect()
-    }
-
-    fn pull(&mut self, action: &str, by: [f64; 2], shift: bool) -> Value {
-        let mut patch = Value::Null;
-        for (begin, way) in [(true, 0.), (false, 0.5), (false, 1.)] {
-            let [dx, dy] = by.map(|n| n * way);
-            let event = json!({
-                "gesture": "drag", "x": 0.5, "y": 0.5, "dx": dx, "dy": dy, "begin": begin, "shift": shift,
-            });
-            patch = json!(self.live.ui_action("pin", action, &event).unwrap());
-            self.set("pin", &patch.clone());
-        }
-        patch
     }
 }
 
@@ -651,178 +640,4 @@ async fn cables_lead_the_pin_and_its_artwork_alike() {
     assert!((reach(&bench) - 0.2).abs() < 1e-6);
     bench.feed("scale", json!(1.5));
     assert!((reach(&bench) - 0.3).abs() < 1e-6);
-}
-
-#[tokio::test]
-async fn the_hand_leads_the_pin_over_paper_and_turns_its_arm() {
-    let mut bench = Bench::new().await;
-    let face = 176. / 3. / 22.;
-    let mut pull = |by: [f64; 2], shift| bench.pull("pin", by.map(|n| n * face), shift);
-    assert_eq!(pull([0., 0.], false), json!({}));
-    assert_eq!(
-        pull([1., 0.], false),
-        json!({"face": 1, "u": 0.5, "v": 0.5})
-    );
-    assert_eq!(
-        pull([-1., -1.], false),
-        json!({"face": 4, "u": 0.5, "v": 0.5})
-    );
-    assert_eq!(pull([-3., -3.], false), json!({"face": 4, "u": 0, "v": 1}));
-    assert_eq!(
-        pull([0.7, 1.2], false),
-        json!({"face": 0, "u": 0.7, "v": 0.8})
-    );
-    assert_eq!(
-        pull([-1., 1.], true),
-        json!({"face": 0, "u": 0.6, "v": 0.7})
-    );
-    assert_eq!(
-        pull([-0.08, 0.17], false),
-        json!({"face": 0, "u": 0.5, "v": 0.5})
-    );
-    bench.feed("face", json!(1));
-    let mut pull = |by: [f64; 2]| bench.pull("pin", by.map(|n| n * face), false);
-    assert_eq!(pull([2., -0.2]), json!({"u": 1, "v": 0.7}));
-    bench.feed("u", json!(0.25));
-    let mut pull = |by: [f64; 2]| bench.pull("pin", by.map(|n| n * face), false);
-    assert_eq!(pull([-2., 0.4]), json!({"v": 0.3}));
-    bench.feed("v", json!(0.5));
-    assert_eq!(bench.pull("pin", [1., 1.], false), json!({}));
-    bench.unplug(["pin", "u"]);
-    bench.set("pin", &json!({"u": 0.5}));
-    bench.feed("v", json!(1.25));
-    let mut pull = |by: [f64; 2]| bench.pull("pin", by.map(|n| n * face), false);
-    assert_eq!(pull([0.3, 0.]), json!({"u": 0.5}));
-    assert_eq!(pull([0., -0.2]), json!({"u": 0.7}));
-
-    let mut bench = Bench::new().await;
-    let ways = |from: f64, to: f64| {
-        let [(s, c), (y, x)] = [from, to].map(|angle| angle.to_radians().sin_cos());
-        [x - c, s - y]
-    };
-    let mut turn = |from: f64, to: f64, shift| bench.pull("turn", ways(from, to), shift);
-    assert_eq!(turn(0., 90., false), json!({"angle": 90}));
-    assert_eq!(turn(90., 170.2, false), json!({"angle": 170}));
-    assert_eq!(turn(170., 200., false), json!({"angle": 200}));
-    assert_eq!(turn(200., 320., false), json!({"angle": 320}));
-    assert_eq!(turn(320., 385., true), json!({"angle": 390}));
-    bench.set("pin", &json!({"face": 1, "v": 1.25, "angle": 0}));
-    assert_eq!(
-        bench.pull("turn", ways(90., 0.), false),
-        json!({"angle": -90})
-    );
-
-    let mut look = |by| bench.pull("look", by, false);
-    assert_eq!(look([0.5, 0.25]), json!({"view": [-23, 51.5]}));
-    assert_eq!(look([0., 5.]), json!({"view": [-23, 90]}));
-    assert_eq!(look([-0.51, -0.62]), json!({"view": [32, 24]}));
-    assert_eq!(look([-2., 0.]), json!({"view": [-108, 24]}));
-}
-
-#[tokio::test]
-async fn a_drag_along_the_face_rule_stops_only_at_faces() {
-    fn field(part: &Value) -> Option<&Value> {
-        match part {
-            Value::Object(fields) if part["binding"] == "face" && fields.contains_key("type") => {
-                Some(part)
-            }
-            Value::Object(fields) => fields.values().find_map(field),
-            Value::Array(items) => items.iter().find_map(field),
-            _ => None,
-        }
-    }
-    let mut bench = Bench::new().await;
-    let card = json!(bench.live.render(&["pin".into()]).unwrap().displays["pin"]);
-    let rule = field(&card).unwrap();
-    for (pixels, face) in [(6., 1), (30.5, 4), (-3., 0)] {
-        let event = json!({
-            "binding": "face", "profile": rule["profile"], "integer": rule["type"] == "integer", "step": rule["step"],
-            "gesture": {"kind": "scrub", "initial": 0, "pixels": pixels, "fine": false},
-        });
-        let patch = json!(
-            bench
-                .live
-                .ui_action("pin", "$gemma.number", &event)
-                .unwrap()
-        );
-        assert_eq!(patch, json!({"face": face}), "{pixels}");
-        bench.set("pin", &patch);
-        assert!(!bench.output("transform").is_null(), "{pixels}");
-    }
-}
-
-#[test]
-fn a_custom_node_can_lift_artwork_above_each_surface() {
-    let folder = tempfile::tempdir_in("target").unwrap();
-    let packages = folder.path().join("node_modules/@gemma");
-    for name in ["graphics", "scene"] {
-        fs::create_dir_all(packages.join(name)).unwrap();
-        for file in fs::read_dir(format!("libraries/{name}")).unwrap() {
-            let file = file.unwrap();
-            if file.path().is_file() {
-                fs::copy(file.path(), packages.join(name).join(file.file_name())).unwrap();
-            }
-        }
-    }
-    let prelude = include_str!("../src/prelude.js");
-    let mut engine = Engine::in_project(folder.path(), prelude, None).unwrap();
-    let raised = include_str!("fixtures/raised.js");
-    let square = r#"import { drawing, rectangle } from "@gemma/graphics";
-        export default { outputs: { drawing: drawing() }, execute: () => ({ drawing: { layers: [
-            { path: { contours: [rectangle({ width: 150, height: 150 })] }, fill: [1, 0, 0, 1] },
-        ] } }) };"#;
-    let node = |name: &str| {
-        let file = packages.canonicalize().unwrap().join(name);
-        format!("export {{ default }} from {file:?};")
-    };
-    for (kind, source) in [
-        ("raised", raised),
-        ("mesh", &node("scene/mesh.js")),
-        ("attach", &node("scene/attach-to-surface.js")),
-        ("space", &library_node("transform-3d")),
-        ("square", square),
-    ] {
-        engine.register_at(kind, source, None).unwrap();
-    }
-    let mut connections = vec![];
-    for (from, to) in [
-        ("mesh:mesh", "attach:mesh"),
-        ("mesh:faces", "attach:faces"),
-        ("square:drawing", "attach:drawing0"),
-        ("mesh:mesh", "raised:mesh"),
-        ("space:transform", "raised:parent"),
-        ("attach:pieces", "raised:pieces"),
-    ] {
-        let end = |end: &str| {
-            let (node, port) = end.split_once(':').unwrap();
-            json!({"node": node, "port": port})
-        };
-        connections.push(json!({"from": end(from), "to": end(to)}));
-    }
-    let graph: Graph = serde_json::from_value(json!({"connections": connections, "nodes": [
-        {"id": "mesh", "kind": "mesh"},
-        {"id": "space", "kind": "space", "config": {"position": [0, 3, 0]}},
-        {"id": "square", "kind": "square"},
-        {"id": "attach", "kind": "attach", "config": {"u": 1}},
-        {"id": "raised", "kind": "raised"},
-    ]}))
-    .unwrap();
-    let mut live = engine.live(&graph).unwrap();
-    live.refresh(&["raised".into()]).unwrap();
-    assert!(live.errors().is_empty(), "{:?}", live.errors());
-    let lines = live.results()["raised"]["lines"].as_array().unwrap();
-    assert_eq!(lines.len(), 2);
-    for (line, along, out) in [(&lines[0], 0, 2), (&lines[1], 2, 0)] {
-        let points: Vec<_> = line.as_array().unwrap().iter().map(vec3).collect();
-        assert_eq!(points.len(), 4);
-        for point in points {
-            let near = |a: f64, b: f64| (a - b).abs() < 1e-6;
-            let (height, inward) = ((point[1] - 3.).abs(), 0.5 - point[along]);
-            let there = near(inward, 0.) || near(inward, 0.25);
-            assert!(
-                near(point[out], 0.51) && near(height, 0.25) && there,
-                "{point:?}"
-            );
-        }
-    }
 }

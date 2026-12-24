@@ -1,6 +1,6 @@
 import { boolean, role, transforms, ui } from "@gemma/core";
 import { historyShape, poses } from "./frame.js";
-import { frameShape } from "./material.js";
+import { frameShape } from "./shapes.js";
 import { reading } from "./rows.js";
 import { compute } from "./pass.js";
 import { scaleAt } from "./view.js";

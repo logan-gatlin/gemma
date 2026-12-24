@@ -3,7 +3,7 @@ import { physical, transparency } from "./lighting.js";
 import { visibility } from "./shadows.js";
 import { scaleAt } from "./view.js";
 import { artwork, coordinates, shaders } from "./artwork.js";
-import { surfaceType } from "./material.js";
+import { surfaceType } from "./shapes.js";
 
 const tile = 16, limit = 128 * 1024 * 1024, maxReferences = 4_000_000;
 const finer = 2 ** 23 * 1022;

@@ -18,7 +18,7 @@
     "empty": {"inputs": {"duration": {"node": "@gemma/math#math"}}, "at": 0.4},
     "long": {"config": {"duration": 1234567.890125}}
   },
-  "keyframes": {
+  "curve": {
     "guides": {"config": {"keys": [{"at": 0, "value": 0.12}, {"at": 1, "value": -0.14}]}},
     "upper-guide": {"config": {"selected": 0, "keys": [{"at": 0, "value": 1.12}, {"at": 1, "value": 0}]}},
     "wired": {"inputs": {"position": 0.35}},
@@ -38,40 +38,40 @@
     "fast": {"config": {"rate": 4}, "at": 0.1}
   },
   "alarm": {
-    "counting": {"config": {"time": 90.5, "startPressed": true}, "at": 3.25},
-    "ringing": {"config": {"width": 0.5}, "inputs": {"start": {"node": "compare", "config": {"op": "<"}, "inputs": {"a": {"node": "clock"}, "b": 0.01}}}, "at": 1.2},
-    "looping": {"inputs": {"time": 1.25, "width": 0.5, "start": true}, "at": 2.75},
+    "counting": {"config": {"duration": 90.5, "startPressed": true}, "at": 3.25},
+    "ringing": {"config": {"ring": 0.5}, "inputs": {"start": {"node": "compare", "config": {"op": "<"}, "inputs": {"a": {"node": "clock"}, "b": 0.01}}}, "at": 1.2},
+    "looping": {"inputs": {"duration": 1.25, "ring": 0.5, "start": true}, "at": 2.75},
     "reset": {"config": {"resetPressed": true}, "inputs": {"start": true}},
-    "wired": {"inputs": {"time": 3598.76, "width": 1.25, "start": true, "reset": false}, "at": 2},
-    "next-day": {"config": {"time": 97845.678}},
-    "long": {"config": {"time": 1234567.125, "width": 86400}},
-    "missing": {"inputs": {"time": {"node": "sample", "inputs": {"value": 1}}}}
+    "wired": {"inputs": {"duration": 3598.76, "ring": 1.25, "start": true, "reset": false}, "at": 2},
+    "next-day": {"config": {"duration": 97845.678}},
+    "long": {"config": {"duration": 1234567.125, "ring": 86400}},
+    "missing": {"inputs": {"duration": {"node": "sample", "inputs": {"value": 1}}}}
   },
   "stagger": {
     "running": {"config": {"elapsed": 0.23}},
-    "wired": {"config": {"from": "Center"}, "inputs": {"elapsed": {"node": "clock"}, "elements": {"node": "vector", "inputs": {"in0": 1, "in1": 1, "in2": 1, "in3": 1, "in4": 1, "in5": 1, "in6": 1}}}, "at": 0.25},
+    "wired": {"config": {"from": "Center"}, "inputs": {"elapsed": {"node": "clock"}, "elements": {"node": "list", "inputs": {"in0": 1, "in1": 1, "in2": 1, "in3": 1, "in4": 1, "in5": 1, "in6": 1}}}, "at": 0.25},
     "distance": {"config": {"by": "Distance", "from": "Center", "elapsed": 0.42, "offset": 0.12}, "inputs": {"elements": {"node": "distribute", "port": "elements", "config": {"count": 7, "rows": 5, "spacing": [1, 1]}}}},
-    "one": {"config": {"elapsed": 0.3}, "inputs": {"elements": {"node": "vector", "inputs": {"in0": 1}}}},
-    "empty": {"config": {"elapsed": 0.1}, "inputs": {"elements": {"node": "vector"}}},
+    "one": {"config": {"elapsed": 0.3}, "inputs": {"elements": {"node": "list", "inputs": {"in0": 1}}}},
+    "empty": {"config": {"elapsed": 0.1}, "inputs": {"elements": {"node": "list"}}},
     "many": {"config": {"from": "Edges", "elapsed": 6}, "inputs": {"elements": {"node": "distribute", "port": "elements", "config": {"layout": "Line", "count": 500}}}},
     "instant": {"config": {"duration": 0, "offset": -0.09, "elapsed": 0.2}},
-    "no-position": {"config": {"by": "Distance"}, "inputs": {"elements": {"node": "vector", "inputs": {"in0": "A", "in1": "B"}}}},
+    "no-position": {"config": {"by": "Distance"}, "inputs": {"elements": {"node": "list", "inputs": {"in0": "A", "in1": "B"}}}},
     "missing-time": {"inputs": {"elapsed": {"node": "math", "config": {"op": "divide"}, "inputs": {"a": 1, "b": 0}}}},
     "long": {"config": {"offset": 1.2345678, "duration": 98765.432, "elapsed": 10000000, "from": "Last"}, "inputs": {"elements": {"node": "distribute", "port": "elements", "config": {"layout": "Line", "count": 4096}}}},
     "open": {"config": {"elapsed": 0.23}, "open": true}
   },
   "falloff": {
-    "line": {"config": {"reach": -1.5, "soft": 4}, "inputs": {"element": {"node": "vector", "inputs": {"in0": {"node": "vector", "inputs": {"in0": -3, "in1": 1.5}}, "in1": {"node": "vector", "inputs": {"in0": -1, "in1": 1.5}}, "in2": {"node": "vector", "inputs": {"in0": 1, "in1": 1.5}}, "in3": {"node": "vector", "inputs": {"in0": 3, "in1": 1.5}}, "in4": {"node": "vector", "inputs": {"in0": -3, "in1": 0}}, "in5": {"node": "vector", "inputs": {"in0": -1, "in1": 0}}, "in6": {"node": "vector", "inputs": {"in0": 1, "in1": 0}}, "in7": {"node": "vector", "inputs": {"in0": 3, "in1": 0}}, "in8": {"node": "vector", "inputs": {"in0": -3, "in1": -1.5}}, "in9": {"node": "vector", "inputs": {"in0": -1, "in1": -1.5}}, "in10": {"node": "vector", "inputs": {"in0": 1, "in1": -1.5}}, "in11": {"node": "vector", "inputs": {"in0": 3, "in1": -1.5}}}}}},
+    "line": {"config": {"reach": -1.5, "soft": 4}, "inputs": {"element": {"node": "list", "inputs": {"in0": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": -3, "in1": 1.5}}, "in1": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": -1, "in1": 1.5}}, "in2": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": 1, "in1": 1.5}}, "in3": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": 3, "in1": 1.5}}, "in4": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": -3, "in1": 0}}, "in5": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": -1, "in1": 0}}, "in6": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": 1, "in1": 0}}, "in7": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": 3, "in1": 0}}, "in8": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": -3, "in1": -1.5}}, "in9": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": -1, "in1": -1.5}}, "in10": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": 1, "in1": -1.5}}, "in11": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": 3, "in1": -1.5}}}}}},
     "circle": {"config": {"shape": "Circle", "reach": 1.2, "soft": 1.8, "center": [-1, 0.5, 0]}, "item": 15, "inputs": {"element": {"node": "distribute", "port": "elements", "config": {"count": 7, "rows": 5, "spacing": [1, 1]}}}},
-    "wave": {"config": {"mode": "Edge", "reach": 0.6, "soft": 1.5, "angle": 35}, "inputs": {"element": {"node": "vector", "inputs": {"in0": {"node": "vector", "inputs": {"in0": -3, "in1": 1.5}}, "in1": {"node": "vector", "inputs": {"in0": -1, "in1": 1.5}}, "in2": {"node": "vector", "inputs": {"in0": 1, "in1": 1.5}}, "in3": {"node": "vector", "inputs": {"in0": 3, "in1": 1.5}}, "in4": {"node": "vector", "inputs": {"in0": -3, "in1": 0}}, "in5": {"node": "vector", "inputs": {"in0": -1, "in1": 0}}, "in6": {"node": "vector", "inputs": {"in0": 1, "in1": 0}}, "in7": {"node": "vector", "inputs": {"in0": 3, "in1": 0}}, "in8": {"node": "vector", "inputs": {"in0": -3, "in1": -1.5}}, "in9": {"node": "vector", "inputs": {"in0": -1, "in1": -1.5}}, "in10": {"node": "vector", "inputs": {"in0": 1, "in1": -1.5}}, "in11": {"node": "vector", "inputs": {"in0": 3, "in1": -1.5}}}}}},
-    "ground": {"config": {"shape": "Circle", "mode": "Edge", "reach": 1.8, "soft": 1.2, "center": [0, 0.8, 0]}, "inputs": {"element": {"node": "vector", "inputs": {"in0": {"node": "vector", "inputs": {"in0": -2, "in1": 0, "in2": -1.5}}, "in1": {"node": "vector", "inputs": {"in0": 0, "in1": 0, "in2": -1.5}}, "in2": {"node": "vector", "inputs": {"in0": 2, "in1": 0, "in2": -1.5}}, "in3": {"node": "vector", "inputs": {"in0": -2, "in1": 0, "in2": 0}}, "in4": {"node": "vector", "inputs": {"in0": 0, "in1": 0, "in2": 0}}, "in5": {"node": "vector", "inputs": {"in0": 2, "in1": 0, "in2": 0}}, "in6": {"node": "vector", "inputs": {"in0": -2, "in1": 0, "in2": 1.5}}, "in7": {"node": "vector", "inputs": {"in0": 0, "in1": 0, "in2": 1.5}}, "in8": {"node": "vector", "inputs": {"in0": 2, "in1": 0, "in2": 1.5}}}}}},
-    "driven": {"config": {"mode": "Edge"}, "inputs": {"element": {"node": "vector", "inputs": {"in0": {"node": "vector", "inputs": {"in0": -3, "in1": 1.5}}, "in1": {"node": "vector", "inputs": {"in0": -1, "in1": 1.5}}, "in2": {"node": "vector", "inputs": {"in0": 1, "in1": 1.5}}, "in3": {"node": "vector", "inputs": {"in0": 3, "in1": 1.5}}, "in4": {"node": "vector", "inputs": {"in0": -3, "in1": 0}}, "in5": {"node": "vector", "inputs": {"in0": -1, "in1": 0}}, "in6": {"node": "vector", "inputs": {"in0": 1, "in1": 0}}, "in7": {"node": "vector", "inputs": {"in0": 3, "in1": 0}}, "in8": {"node": "vector", "inputs": {"in0": -3, "in1": -1.5}}, "in9": {"node": "vector", "inputs": {"in0": -1, "in1": -1.5}}, "in10": {"node": "vector", "inputs": {"in0": 1, "in1": -1.5}}, "in11": {"node": "vector", "inputs": {"in0": 3, "in1": -1.5}}}}, "center": {"node": "vector", "inputs": {"in0": -3, "in1": -1}}, "reach": 2.5, "angle": 20}},
-    "hard": {"config": {"soft": 0, "angle": 90, "reach": 0}, "inputs": {"element": {"node": "vector", "inputs": {"in0": {"node": "vector", "inputs": {"in0": 1, "in1": -2}}, "in1": {"node": "vector", "inputs": {"in0": 1, "in1": 0}}, "in2": {"node": "vector", "inputs": {"in0": 1, "in1": 2}}}}}},
-    "missing-element": {"inputs": {"element": {"node": "vector", "inputs": {"in0": {"node": "math", "config": {"op": "divide"}, "inputs": {"a": 1, "b": 0}}, "in1": 1}}}},
-    "missing-reach": {"inputs": {"element": {"node": "vector", "inputs": {"in0": {"node": "vector", "inputs": {"in0": -3, "in1": 1.5}}, "in1": {"node": "vector", "inputs": {"in0": -1, "in1": 1.5}}, "in2": {"node": "vector", "inputs": {"in0": 1, "in1": 1.5}}, "in3": {"node": "vector", "inputs": {"in0": 3, "in1": 1.5}}, "in4": {"node": "vector", "inputs": {"in0": -3, "in1": 0}}, "in5": {"node": "vector", "inputs": {"in0": -1, "in1": 0}}, "in6": {"node": "vector", "inputs": {"in0": 1, "in1": 0}}, "in7": {"node": "vector", "inputs": {"in0": 3, "in1": 0}}, "in8": {"node": "vector", "inputs": {"in0": -3, "in1": -1.5}}, "in9": {"node": "vector", "inputs": {"in0": -1, "in1": -1.5}}, "in10": {"node": "vector", "inputs": {"in0": 1, "in1": -1.5}}, "in11": {"node": "vector", "inputs": {"in0": 3, "in1": -1.5}}}}, "reach": {"node": "math", "config": {"op": "divide"}, "inputs": {"a": 1, "b": 0}}}},
-    "long": {"config": {"center": [-12345.678, 98765.4321, -1.234e-05], "reach": 123456.789, "soft": 4567.8912, "shape": "Circle"}, "inputs": {"element": {"node": "vector", "inputs": {"in0": 100000, "in1": 110000.5}}}},
-    "parts": {"config": {"reach": 1, "soft": 4}, "inputs": {"element": {"node": "vector", "inputs": {"in0": 3, "in1": 1}}}, "open": true},
-    "open": {"config": {"angle": -30, "tilt": 15, "center": [0.5, -0.25, 1]}, "inputs": {"element": {"node": "vector", "inputs": {"in0": -1, "in1": 1}}}, "open": true}
+    "wave": {"config": {"mode": "Edge", "reach": 0.6, "soft": 1.5, "angle": 35}, "inputs": {"element": {"node": "list", "inputs": {"in0": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": -3, "in1": 1.5}}, "in1": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": -1, "in1": 1.5}}, "in2": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": 1, "in1": 1.5}}, "in3": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": 3, "in1": 1.5}}, "in4": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": -3, "in1": 0}}, "in5": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": -1, "in1": 0}}, "in6": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": 1, "in1": 0}}, "in7": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": 3, "in1": 0}}, "in8": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": -3, "in1": -1.5}}, "in9": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": -1, "in1": -1.5}}, "in10": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": 1, "in1": -1.5}}, "in11": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": 3, "in1": -1.5}}}}}},
+    "ground": {"config": {"shape": "Circle", "mode": "Edge", "reach": 1.8, "soft": 1.2, "center": [0, 0.8, 0]}, "inputs": {"element": {"node": "list", "inputs": {"in0": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": -2, "in1": 0, "in2": -1.5}}, "in1": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": 0, "in1": 0, "in2": -1.5}}, "in2": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": 2, "in1": 0, "in2": -1.5}}, "in3": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": -2, "in1": 0, "in2": 0}}, "in4": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": 0, "in1": 0, "in2": 0}}, "in5": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": 2, "in1": 0, "in2": 0}}, "in6": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": -2, "in1": 0, "in2": 1.5}}, "in7": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": 0, "in1": 0, "in2": 1.5}}, "in8": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": 2, "in1": 0, "in2": 1.5}}}}}},
+    "driven": {"config": {"mode": "Edge"}, "inputs": {"element": {"node": "list", "inputs": {"in0": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": -3, "in1": 1.5}}, "in1": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": -1, "in1": 1.5}}, "in2": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": 1, "in1": 1.5}}, "in3": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": 3, "in1": 1.5}}, "in4": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": -3, "in1": 0}}, "in5": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": -1, "in1": 0}}, "in6": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": 1, "in1": 0}}, "in7": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": 3, "in1": 0}}, "in8": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": -3, "in1": -1.5}}, "in9": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": -1, "in1": -1.5}}, "in10": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": 1, "in1": -1.5}}, "in11": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": 3, "in1": -1.5}}}}, "center": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": -3, "in1": -1}}, "reach": 2.5, "angle": 20}},
+    "hard": {"config": {"soft": 0, "angle": 90, "reach": 0}, "inputs": {"element": {"node": "list", "inputs": {"in0": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": 1, "in1": -2}}, "in1": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": 1, "in1": 0}}, "in2": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": 1, "in1": 2}}}}}},
+    "missing-element": {"inputs": {"element": {"node": "list", "inputs": {"in0": {"node": "math", "config": {"op": "divide"}, "inputs": {"a": 1, "b": 0}}, "in1": 1}}}},
+    "missing-reach": {"inputs": {"element": {"node": "list", "inputs": {"in0": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": -3, "in1": 1.5}}, "in1": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": -1, "in1": 1.5}}, "in2": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": 1, "in1": 1.5}}, "in3": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": 3, "in1": 1.5}}, "in4": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": -3, "in1": 0}}, "in5": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": -1, "in1": 0}}, "in6": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": 1, "in1": 0}}, "in7": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": 3, "in1": 0}}, "in8": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": -3, "in1": -1.5}}, "in9": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": -1, "in1": -1.5}}, "in10": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": 1, "in1": -1.5}}, "in11": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": 3, "in1": -1.5}}}}, "reach": {"node": "math", "config": {"op": "divide"}, "inputs": {"a": 1, "b": 0}}}},
+    "long": {"config": {"center": [-12345.678, 98765.4321, -1.234e-05], "reach": 123456.789, "soft": 4567.8912, "shape": "Circle"}, "inputs": {"element": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": 100000, "in1": 110000.5}}}},
+    "parts": {"config": {"reach": 1, "soft": 4}, "inputs": {"element": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": 3, "in1": 1}}}, "open": true},
+    "open": {"config": {"angle": -30, "tilt": 15, "center": [0.5, -0.25, 1]}, "inputs": {"element": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": -1, "in1": 1}}}, "open": true}
   },
   "smooth": {
     "switched": {"config": {"rise": 0.2, "fall": 0.9}, "inputs": {"value": {"node": "compare", "inputs": {"a": {"node": "pulse", "config": {"rate": 0.4}}, "b": 0.5}}}, "at": 5.2},
@@ -81,10 +81,10 @@
   },
   "spring": {
     "switched": {"inputs": {"value": {"node": "compare", "inputs": {"a": {"node": "pulse", "config": {"rate": 0.4}}, "b": 0.5}}}, "at": 5.4},
-    "moving": {"config": {"time": 1.5, "bounce": 0.7}, "inputs": {"value": {"node": "math", "config": {"op": "multiply"}, "inputs": {"a": {"node": "pulse", "config": {"rate": 0.8}}, "b": 40}}}, "at": 4.3},
-    "still": {"config": {"bounce": 0}, "inputs": {"value": 0.35, "time": 12}, "at": 1},
-    "endless": {"config": {"bounce": 1, "time": 0.9}, "inputs": {"value": {"node": "compare", "inputs": {"a": {"node": "pulse", "config": {"rate": 0.2}}, "b": 0.5}}}, "at": 5.4},
-    "long": {"config": {"time": 123456.789}, "inputs": {"value": -1234567.891}, "at": 1}
+    "moving": {"config": {"duration": 1.5, "bounce": 0.7}, "inputs": {"value": {"node": "math", "config": {"op": "multiply"}, "inputs": {"a": {"node": "pulse", "config": {"rate": 0.8}}, "b": 40}}}, "at": 4.3},
+    "still": {"config": {"bounce": 0}, "inputs": {"value": 0.35, "duration": 12}, "at": 1},
+    "endless": {"config": {"bounce": 1, "duration": 0.9}, "inputs": {"value": {"node": "compare", "inputs": {"a": {"node": "pulse", "config": {"rate": 0.2}}, "b": 0.5}}}, "at": 5.4},
+    "long": {"config": {"duration": 123456.789}, "inputs": {"value": -1234567.891}, "at": 1}
   },
   "accumulate": {
     "running": {"inputs": {"rate": 12.5}, "at": 3.4},
@@ -96,17 +96,17 @@
   "noise": {
     "running": {"inputs": {"place": {"node": "clock"}}, "at": 6.3},
     "rough": {"config": {"detail": 0.6, "seed": 3}, "inputs": {"place": {"node": "clock"}}, "at": 6.3},
-    "point": {"inputs": {"place": {"node": "vector", "inputs": {"in0": 2.5, "in1": 1.2}}, "detail": 0.4, "seed": 12}},
+    "point": {"inputs": {"place": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": 2.5, "in1": 1.2}}, "detail": 0.4, "seed": 12}},
     "long": {"config": {"place": -1234567.891, "seed": -123456789, "detail": 1}},
     "missing": {"inputs": {"place": {"node": "math"}}}
   },
   "trail": {
-    "moving": {"inputs": {"value": {"node": "trig", "config": {"function": "sin"}, "inputs": {"value": {"node": "math", "config": {"op": "multiply"}, "inputs": {"a": {"node": "clock"}, "b": 4}}}}}, "at": 3},
-    "point": {"inputs": {"value": {"node": "vector", "inputs": {"in0": {"node": "trig", "config": {"function": "cos"}, "inputs": {"value": {"node": "math", "config": {"op": "multiply"}, "inputs": {"a": {"node": "clock"}, "b": 3}}}}, "in1": {"node": "trig", "config": {"function": "sin"}, "inputs": {"value": {"node": "math", "config": {"op": "multiply"}, "inputs": {"a": {"node": "clock"}, "b": 4.5}}}}}}}, "config": {"length": 1.5, "count": 16}, "at": 3},
+    "moving": {"inputs": {"value": {"node": "trig", "config": {"function": "sin"}, "inputs": {"value": {"node": "math", "config": {"op": "multiply"}, "inputs": {"a": {"node": "clock"}, "b": 230}}}}}, "at": 3},
+    "point": {"inputs": {"value": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": {"node": "trig", "config": {"function": "cos"}, "inputs": {"value": {"node": "math", "config": {"op": "multiply"}, "inputs": {"a": {"node": "clock"}, "b": 170}}}}, "in1": {"node": "trig", "config": {"function": "sin"}, "inputs": {"value": {"node": "math", "config": {"op": "multiply"}, "inputs": {"a": {"node": "clock"}, "b": 255}}}}}}}, "config": {"duration": 1.5, "count": 16}, "at": 3},
     "still": {"inputs": {"value": 4}, "at": 2},
-    "started": {"inputs": {"value": {"node": "clock"}, "length": 2}, "at": 0.6},
-    "switched": {"inputs": {"value": {"node": "compare", "config": {"op": "<"}, "inputs": {"a": {"node": "trig", "config": {"function": "sin"}, "inputs": {"value": {"node": "math", "config": {"op": "multiply"}, "inputs": {"a": {"node": "clock"}, "b": 4}}}}, "b": 0}}}, "config": {"length": 2, "count": 24}, "at": 3},
+    "started": {"inputs": {"value": {"node": "clock"}, "duration": 2}, "at": 0.6},
+    "switched": {"inputs": {"value": {"node": "compare", "config": {"op": "<"}, "inputs": {"a": {"node": "trig", "config": {"function": "sin"}, "inputs": {"value": {"node": "math", "config": {"op": "multiply"}, "inputs": {"a": {"node": "clock"}, "b": 230}}}}, "b": 0}}}, "config": {"duration": 2, "count": 24}, "at": 3},
     "text": {"inputs": {"value": "hello"}, "at": 2},
-    "long": {"inputs": {"value": {"node": "trig", "config": {"function": "sin"}, "inputs": {"value": {"node": "math", "config": {"op": "multiply"}, "inputs": {"a": {"node": "clock"}, "b": 4}}}}}, "config": {"length": 60, "count": 1000}, "at": 9}
+    "long": {"inputs": {"value": {"node": "trig", "config": {"function": "sin"}, "inputs": {"value": {"node": "math", "config": {"op": "multiply"}, "inputs": {"a": {"node": "clock"}, "b": 230}}}}}, "config": {"duration": 60, "count": 1000}, "at": 9}
   }
 }

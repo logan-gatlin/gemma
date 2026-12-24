@@ -4,7 +4,7 @@ import { previews } from "./preview.js";
 import { compute } from "./pass.js";
 import { materials } from "./artwork.js";
 import { gpuFrame } from "./wgsl.js";
-import { standard } from "./material.js";
+import { standard } from "./shapes.js";
 
 function pattern(order) {
   const places = order.length, all = (1 << places) - 1, center = 1 << (places >> 1);

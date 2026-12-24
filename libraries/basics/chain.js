@@ -3,8 +3,11 @@ import { common, describe } from "./lists.js";
 
 const width = 212, pitch = 36, strip = 46;
 const flat = shape => isList(itemOf(shape)) ? itemOf(itemOf(shape)) : itemOf(shape);
-const laid = (list, shape) => list && isList(itemOf(shape)) ? list.flatMap(items => items ?? []) : list;
 const reach = shape => isList(itemOf(shape)) ? "*" : lengthOf(shape);
+function laid(list, shape) {
+  if (!list) return reach(shape) === "*" ? null : Array(reach(shape)).fill(null);
+  return isList(itemOf(shape)) ? list.flatMap(items => items ?? []) : list;
+}
 
 function wagon({ draw }, x, y, w, h, color) {
   draw.rect(x, y - h / 2, w, h, { radius: 4, fill: "#0b1012", shadow: { y: 1.5, blur: 2, color: "#0b1013a0" } });
@@ -19,7 +22,7 @@ function goodsOn(list, x, y, room, height, wide) {
 function face(lists, kind) {
   const chip = instruments.chipWidth(lists.find(list => list?.length), kind) - 2;
   const { tray, low, jackets } = instruments, rows = Math.max(1, lists.length), height = rows * pitch + strip, end = height - strip / 2 + 1;
-  const total = lists.reduce((sum, list) => sum + (list?.length ?? 0), 0), ready = lists.length && lists.every(Boolean);
+  const total = lists.reduce((sum, list) => sum + (list?.length ?? 0), 0), ready = lists.some(Boolean);
   const labels = [], notes = [], wagons = [];
   lists.forEach((list, i) => {
     const y = (i + 0.5) * pitch, color = jackets[i % jackets.length];
@@ -73,8 +76,8 @@ export default {
     return { value: array(type ?? any(), lengths.length && lengths.every(Number.isInteger) ? lengths.reduce((a, b) => a + b) : "*") };
   },
   execute({ inputs, shapes }) {
-    const lists = Object.keys(inputs).map(name => laid(inputs[name], shapes[name]));
-    return !lists.length || lists.includes(null) ? null : { value: withGaps(lists.flat()) };
+    const lists = Object.keys(inputs).map(name => laid(inputs[name], shapes[name])).filter(Boolean);
+    return lists.length ? { value: withGaps(lists.flat()) } : null;
   },
   display({ ports }) {
     const names = Object.keys(ports), first = Object.values(ports).find(({ connected }) => connected);

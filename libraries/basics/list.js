@@ -1,5 +1,7 @@
-import { any, array, instruments, number, ui, variadic, vector } from "@gemma/core";
+import { any, array, choice, instruments, number, ui, variadic, vector, withGaps } from "@gemma/core";
 import { common, describe } from "./lists.js";
+
+const kinds = ["List", "Vector"];
 
 function itemShape(shapes, connected) {
   const wired = Object.entries(shapes).map(([name, shape]) => connected.includes(name) ? shape : undefined);
@@ -11,21 +13,23 @@ function itemShape(shapes, connected) {
 
 export default {
   name: "List",
-  inputs: { in: variadic(any()) },
-  labels: { inputs: { in: "Item" }, outputs: { value: "List" } },
-  outputs({ shapes, connected }) {
-    const item = itemShape(shapes, connected), count = Object.keys(shapes).length;
-    return { value: item === "number" && count > 1 && count < 5 ? vector(count) : array(item, count) };
+  config: { kind: "List" },
+  validate: { kind: choice(...kinds) },
+  inputs: ({ config }) => ({ in: variadic(config.kind === "Vector" ? number() : any()) }),
+  labels: ({ config }) => ({ inputs: { in: "Item" }, outputs: { value: config.kind } }),
+  outputs({ shapes, connected, config }) {
+    const count = Object.keys(shapes).length;
+    return { value: config.kind === "Vector" ? vector(count) : array(itemShape(shapes, connected), count) };
   },
-  execute({ inputs }) {
+  execute({ inputs, config }) {
     const value = Object.values(inputs);
-    return value.includes(null) ? null : { value };
+    return config.kind === "Vector" && value.includes(null) ? null : { value: withGaps(value) };
   },
-  display({ ports }) {
+  display({ ports, config }) {
     const wires = Object.entries(ports), add = instruments.addInput("in");
     const loom = wires.reduce((part, [input], i) => ui.ports(part, { input, at: (i + 0.5) / wires.length }),
-      instruments.loom(wires.map(([, { value }]) => value !== null)));
-    return [ui.column([ui.ports(loom, { output: "value" }), add], { gap: "normal" })];
+      instruments.loom(wires.map(([, { value }]) => value !== null), config.kind === "Vector"));
+    return [ui.column([ui.ports(loom, { output: "value" }), instruments.bank("kind", kinds), add], { gap: "normal" })];
   },
 
   description: "Join values of one type into a list",

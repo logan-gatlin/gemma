@@ -223,7 +223,6 @@
     }
     progress.running = running();
     if (steps.some(step => !observed.has(step.id) || busy(step, observed.get(step.id)))) {
-      progress.continuous = true;
       progress.next ??= (tick + 1) / live.hz;
     }
     return batch;

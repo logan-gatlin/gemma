@@ -1,8 +1,10 @@
 mod common;
+mod shown;
 
 use common::library_node;
 use gemma::{Engine, Graph, LiveGraph, MediaBuffer, Values};
 use serde_json::{Value, json};
+use shown::look;
 use std::{f64::consts::PI, fs, time::Duration};
 
 async fn library(code: &str) -> Value {
@@ -505,7 +507,6 @@ async fn dashes_keep_their_place_and_go_round_the_start_of_an_outline() {
         const along = (pattern, offset) => d.dash(line, pattern, offset).contours.map(({ knots }) => [knots[0][0], knots.at(-1)[0]]);
         const size = { width: 300, height: 100, center: [100, 0] };
         const dots = d.pixels([stroked(line, { width: 20, dash: [0, 40], cap: "round" })], size);
-        const fails = pattern => { try { d.dash(line, pattern); } catch (error) { return error.message; } };
         return {
             plain: along([30, 20], 0),
             forward: along([30, 20], 10),
@@ -518,7 +519,7 @@ async fn dashes_keep_their_place_and_go_round_the_start_of_an_outline() {
             two: d.dash({ contours: [...line.contours, ...line.contours] }, [60, 60], 0).contours.length,
             unending: d.dash(square, [500, 20], 0).contours[0] === square.contours[0],
             fine: d.dash(line, [1e-7, 1e-7], 0).contours[0] === line.contours[0],
-            negative: fails([10, -5]),
+            negative: d.dash(line, [10, -5]) === line,
         };"#,
     )
     .await;
@@ -542,10 +543,7 @@ async fn dashes_keep_their_place_and_go_round_the_start_of_an_outline() {
     assert_eq!(result["two"], 2);
     assert_eq!(result["unending"], true);
     assert_eq!(result["fine"], true);
-    assert_eq!(
-        result["negative"],
-        "Expected dashes and gaps of zero or more"
-    );
+    assert_eq!(result["negative"], true);
 }
 
 #[tokio::test]
@@ -1041,10 +1039,10 @@ async fn a_shape_follows_its_pins_and_the_other_end_of_a_line_stays() {
     hand.pull("last", STILL, [80., 40.], false);
     assert_eq!(ends(&hand), json!([[-300, -150], [300, 190]]));
 
-    let graph = json!({"nodes":[{"id":"n","kind":"shape","config":line},{"id":"k","kind":"vector"},{"id":"a","kind":"number","config":{"value":10}}],
+    let graph = json!({"nodes":[{"id":"n","kind":"shape","config":line},{"id":"k","kind":"list"},{"id":"a","kind":"number","config":{"value":10}}],
         "connections":[wire("position", "value"),
             {"from":{"node":"a","port":"value"},"to":{"node":"k","port":"in0"}},{"from":{"node":"a","port":"value"},"to":{"node":"k","port":"in1"}}]});
-    let mut hand = Hand::new(&["shape", "number", "vector"], graph, grip).await;
+    let mut hand = Hand::new(&["shape", "number", "list"], graph, grip).await;
     assert_eq!(ends(&hand), json!([[-190, -140], [210, 160]]));
     hand.pull("last", STILL, [40., 0.], false);
     assert_eq!(ends(&hand), json!([[-230, -140], [250, 160]]));
@@ -1157,11 +1155,11 @@ async fn a_curve_is_drawn_bent_and_taken_apart_on_its_paper() {
 
 #[tokio::test]
 async fn a_cable_moves_the_points_of_a_curve_and_leaves_its_bends() {
-    let mut graph = json!({"nodes":[{"id":"n","kind":"path","config":{"bends":["auto","free"],"handles":[null,[-80,0,0,120]],"selected":3}},{"id":"list","kind":"vector"}],"connections":[]});
+    let mut graph = json!({"nodes":[{"id":"n","kind":"path","config":{"bends":["auto","free"],"handles":[null,[-80,0,0,120]],"selected":3}},{"id":"list","kind":"list"}],"connections":[]});
     for (i, [x, y]) in [[-400, 0], [0, 200], [400, 0]].into_iter().enumerate() {
         let [pair, a, b] = ["p", "x", "y"].map(|name| format!("{name}{i}"));
         let nodes = graph["nodes"].as_array_mut().unwrap();
-        nodes.push(json!({"id":pair,"kind":"vector"}));
+        nodes.push(json!({"id":pair,"kind":"list"}));
         nodes.push(json!({"id":a,"kind":"number","config":{"value":x}}));
         nodes.push(json!({"id":b,"kind":"number","config":{"value":y}}));
         let wires = graph["connections"].as_array_mut().unwrap();
@@ -1175,7 +1173,7 @@ async fn a_cable_moves_the_points_of_a_curve_and_leaves_its_bends() {
     }
     let wires = graph["connections"].as_array_mut().unwrap();
     wires.push(json!({"from":{"node":"list","port":"value"},"to":{"node":"n","port":"points"}}));
-    let kinds = ["path", "vector", "number"];
+    let kinds = ["path", "list", "number"];
     let mut hand = Hand::new(&kinds, graph, [308., 198., 0.22]).await;
     let knots = hand.output("path")["contours"][0]["knots"].clone();
     assert_eq!(knots.as_array().unwrap().len(), 3);
@@ -1190,7 +1188,7 @@ async fn a_cable_moves_the_points_of_a_curve_and_leaves_its_bends() {
     assert_eq!(bent["handles"][1], json!([-80, 0, 50, 120]));
 
     let ids = ["n".to_string()];
-    let display = hand.live.render(&ids).unwrap().displays["n"].clone();
+    let display = look(&mut hand.live, &ids, None).displays["n"].clone();
     assert_eq!(display["error"], Value::Null, "{display}");
     assert!(display.to_string().contains(r#""formatted":"200.000""#));
 }

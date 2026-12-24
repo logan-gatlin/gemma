@@ -88,7 +88,7 @@ function meters(pathPoint) {
     });
   }
 
-  function loom(live, pitch = 34) {
+  function loom(live, bound, pitch = 34) {
     const { face } = instruments, width = fieldSize.width, height = Math.max(1, live.length) * pitch;
     return ui.fixed(width, height, face(width, height, p => {
       const { draw, path } = p, { linear } = gp, y = height / 2, n = live.length;
@@ -114,9 +114,16 @@ function meters(pathPoint) {
       path(shade, "#000000b0", thick + 1);
       runs.forEach((run, i) => path(run, live[i] ? jackets[i % jackets.length] : "#59656a", thick));
       path(light, "#ffffff48", 0.25 * thick);
+      const sleeve = instruments.travel("sleeve", bound ? 118 : width + 8);
       for (const x of [136, 176]) {
+        if (x > sleeve) continue;
         draw.rect(x, y - half - 1.8, 5.4, 2 * half + 3.6, { radius: 1.6, fill: "#0a0d0e", shadow: p.cast(1) });
         draw.rect(x + 0.6, y - half - 1.2, 4.2, 2 * half + 2.4, { radius: 1.2, fill: linear("#fbfcf9", "#a5afb2") });
+      }
+      if (sleeve < width) {
+        p.rod(sleeve + half + 5, y, width + 4, y, 2 * half + 7);
+        draw.rect(sleeve, y - half - 6, 9, 2 * half + 12, { radius: 2.5, fill: "#0a0d0e", shadow: p.cast(1.4) });
+        draw.rect(sleeve + 0.8, y - half - 5.2, 7.4, 2 * half + 10.4, { radius: 2, fill: linear("#fbfcf9", "#a5afb2") });
       }
       p.lip(0, 0, width, height, { ends: 4 });
     }));

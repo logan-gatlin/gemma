@@ -577,6 +577,7 @@ impl Document {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::shown::look;
 
     fn refresh(doc: &mut Document) {
         let ids = doc.live.interfaces().keys().cloned().collect::<Vec<_>>();
@@ -812,7 +813,7 @@ mod tests {
     async fn cables_follow_a_swap_and_release_their_consumer_on_delete() {
         let mut doc = Document::demo().await.unwrap();
         let window = doc.add("alarm").unwrap();
-        let to = port(&window, "time");
+        let to = port(&window, "duration");
         let source = doc.add("clock").unwrap();
         doc.connect(port(&source, "value"), to.clone()).unwrap();
         let replacement = doc.swap(&source, "number").unwrap();
@@ -861,7 +862,7 @@ mod tests {
     #[tokio::test]
     async fn rejected_drops_leave_no_slots_and_wired_nulls_keep_their_slot() {
         let mut doc = Document::demo().await.unwrap();
-        let vector = doc.add("vector").unwrap();
+        let vector = doc.add("list").unwrap();
         let empty_mix = doc.add("mix").unwrap();
         let ghost = port("mix-3", "in");
         let before = doc.graph.connections.clone();
@@ -875,7 +876,9 @@ mod tests {
         }
         doc.open_input(port(&empty_mix, "in")).unwrap();
         doc.connect(port(&empty_mix, "mean"), ghost).unwrap();
-        let frame = doc.live.render(&["mix-3".into()]).unwrap();
+        let ids = ["mix-3".into()];
+        doc.live.refresh(&ids).unwrap();
+        let frame = look(&mut doc.live, &ids, None);
         assert_eq!(frame.displays["mix-3"]["active"], json!(["in0", "in1"]));
         assert_eq!(
             doc.live.interfaces()["mix-3"].variadic["in"].members,
@@ -883,7 +886,8 @@ mod tests {
         );
         doc.connect(port("color-1", "color"), port(&empty_mix, "in"))
             .unwrap();
-        let frame = doc.live.render(&["mix-3".into()]).unwrap();
+        doc.live.refresh(&ids).unwrap();
+        let frame = look(&mut doc.live, &ids, None);
         assert_eq!(
             frame.displays["mix-3"]["active"],
             json!(["in0", "in1", "in2"])
@@ -958,7 +962,7 @@ mod tests {
         let repeat = doc.add("repeat").unwrap();
         doc.connect(port("color-1", "color"), port(&repeat, "samples"))
             .unwrap();
-        let vector = doc.swap("color-1", "vector").unwrap();
+        let vector = doc.swap("color-1", "list").unwrap();
         assert_eq!(doc.graph.connections.len(), 2);
         assert_eq!(
             doc.graph
@@ -969,7 +973,7 @@ mod tests {
             1
         );
         assert!(!doc.live.interfaces().contains_key("color-1"));
-        assert!(doc.live.interfaces()[&vector].config.is_empty());
+        assert_eq!(doc.live.interfaces()[&vector].config["kind"], "List");
         let color = doc.swap(&vector, "color").unwrap();
         assert_eq!(doc.graph.connections.len(), 2);
         assert!(
@@ -1147,7 +1151,7 @@ mod tests {
     async fn a_swap_checks_the_type_and_delay_on_the_return_leg() {
         let mut doc = Document::demo().await.unwrap();
         let repeat = doc.add("repeat").unwrap();
-        let vector = doc.add("vector").unwrap();
+        let vector = doc.add("list").unwrap();
         let target = port(&repeat, "samples");
         let original = doc.graph.connections[0].clone();
         doc.connect(port(&vector, "value"), target.clone()).unwrap();

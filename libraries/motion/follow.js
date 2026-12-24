@@ -1,7 +1,6 @@
 import { boolean, gp, instruments, number, ui, union } from "@gemma/core";
 
 export const followed = union(number(), boolean());
-export const duration = n => Number.isFinite(n) && n >= 0;
 
 export function follow({ inputs, previous, tick, simulationHz, saveState, recordTrace }, move) {
   if (Object.values(inputs).includes(null)) {

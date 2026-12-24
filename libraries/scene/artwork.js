@@ -1,4 +1,4 @@
-import { standard } from "./material.js";
+import { standard } from "./shapes.js";
 
 export function materials(objects, source, solid = false) {
   const programs = [], images = [];

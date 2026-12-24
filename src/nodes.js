@@ -1610,11 +1610,8 @@
   }
 
   function ticksFor(seconds, hz) {
-    if (!(seconds >= 0 && seconds < Infinity)) throw RangeError("Expected 0 or more seconds, got " + seconds);
-    const nearest = Math.round(seconds * hz);
-    const ticks = seconds > nearest / hz * (1 + 1e-12) ? nearest + 1 : nearest;
-    if (!Number.isSafeInteger(ticks)) throw RangeError("Duration exceeds simulation time range");
-    return ticks;
+    const ticks = Math.min(Math.max(0, seconds) * hz, 2 ** 52), nearest = Math.round(ticks);
+    return ticks > nearest * (1 + 1e-12) ? nearest + 1 : nearest;
   }
 
   const [ID, RAW, PAST, OUTPUTS, CLOCK, DRAFT] = ["id", "inputs", "previous", "outputs", "clock", "draft"].map(Symbol);
@@ -1902,14 +1899,6 @@
     return bytes;
   }
 
-  function delayTicksOf(delay, inputs, clock) {
-    try {
-      return ticksFor(inputs[delay], clock.simulationHz);
-    } catch (error) {
-      fail(delay, error.message);
-    }
-  }
-
   function evaluate(step, raw, old, clock, strict, state) {
     const inputs = resolveValues(step, raw);
     if (step.def.connect) {
@@ -1944,7 +1933,7 @@
     step.media.last = watch.node;
     clocks.enter(tick, clock.simulationHz);
     try {
-      if (delay !== undefined && !spread) delayTicks = delayTicksOf(delay, inputs, clock);
+      if (delay !== undefined && !spread) delayTicks = ticksFor(inputs[delay], clock.simulationHz);
       if (timeout) throw Error(timeout.error);
       const value = step.def.background ? background.wait(step, inputs, clock, draft, previous)
         : Object.freeze(step.run(inputs, clock, previous, draft));
@@ -1980,7 +1969,7 @@
   }
 
   const pictures = makePictures({ lists, light, buffers, images, Undrawn, trace, fail });
-  const items = makeItems({ lists, sameValue, sizeOf: value => sizeOf(value, true), emptyOutputs, delayTicksOf, freezeTree, trace, join: joinComponents });
+  const items = makeItems({ lists, sameValue, sizeOf: value => sizeOf(value, true), emptyOutputs, ticksFor, freezeTree, trace, join: joinComponents });
   const Simulation = makeScheduler({
     evaluate, resolveValues, sameValue, emptyOutputs, items, each, holds: step => io.holds(step), begin(clock) { moment = clock; }, tidy,
   });
@@ -2120,7 +2109,7 @@
 
   function inputsOf(id) {
     const { samples, observed = samples } = live.state;
-    const sample = observed.get(id) ?? live.preview([id]).state.observed.get(id);
+    const sample = observed.get(id) ?? live.glance(id);
     return seen(live.plan.get(id), sample)?.inputs ?? {};
   }
 
@@ -2130,42 +2119,25 @@
       ...items.shown(step, sample.inputs, sample.value, sample.previous) };
   }
 
-  function refresh(requested, time, { editor = false, inspect, present = false } = {}) {
+  function refresh(requested, time) {
     const visible = new Set(requested);
-    const demand = inspect ? [...requested, inspect.node] : requested;
-    const { state, progress, groups } = editor ? live.preview(demand, present)
-      : live.advance(time, { requested: demand, observe: time != null });
+    const { state, progress, groups } = live.advance(time, { requested, observe: time != null });
     const samples = state.observed ?? state.samples;
-    let animate = progress.continuous || progress.next != null;
-    const errors = Object.create(null), updates = Object.create(null);
-    const flowing = [], next = new Map();
+    const errors = Object.create(null), updates = Object.create(null), next = new Map();
     for (const group of groups) {
-      for (const step of group) {
-        const { id } = step;
+      for (const { id } of group) {
         const sample = samples.get(id);
         if (!sample) continue;
-        if (sample.error || io.error(id)) errors[id] = sample.error ?? io.error(id);
+        const error = sample.error ?? io.error(id);
+        if (error) errors[id] = error;
         const value = expose(id, sample.value);
-        if (editor) {
-          for (const port of Object.keys(value)) {
-            if (value[port] !== null) flowing.push({ node: id, port });
-          }
-        } else if (visible.has(id)) {
-          if (published.get(id) !== value) updates[id] = lists.bare(value);
-          next.set(id, value);
-        }
+        if (!visible.has(id)) continue;
+        if (published.get(id) !== value) updates[id] = lists.bare(value);
+        next.set(id, value);
       }
     }
-    if (editor) {
-      const displays = describeAll(requested, String(state.tick), samples);
-      animate ||= showsClock();
-      const sample = inspect ? wireValue(samples.get(inspect.node)?.value[inspect.port]) : undefined;
-      const response = JSON.stringify({ displays, errors, animate, sample, flowing });
-      live.state = state;
-      return response;
-    }
     const removed = Array.from(published.keys()).filter((id) => !next.has(id));
-    const response = JSON.stringify({ updates, removed, errors, animate });
+    const response = JSON.stringify({ updates, removed, errors, animate: progress.next != null });
     live.state = state;
     published = next;
     return response;
@@ -2540,12 +2512,6 @@
     const json = '{"displays":{' + changed.join() + '},"parts":[' + parts.join() + '],"prints":[' + prints.join() + '],"dropped":' + JSON.stringify(dropped) +
       ',"animate":' + animate + ',"transitioning":' + transitioning + ',"awake":' + showsClock() + "}";
     return contents.length ? { json, blocks: contents } : json;
-  }
-
-  function describeAll(ids, stamp, samples) {
-    const displays = {};
-    each(ids, id => { displays[id] = describe(live.plan.get(id), stamp, seen(live.plan.get(id), samples.get(id))); });
-    return displays;
   }
 
   function describe(step, stamp, cache, tick = Math.max(0, live.state.tick), cursor = tick / live.hz, entry, frame) {
@@ -3100,12 +3066,6 @@
         }
         return JSON.stringify(display);
       }
-      case "displays":
-        return JSON.stringify(describeAll(arg, false, live.state.observed ?? live.state.samples));
-      case "render":
-        return withFreshBuffers(() => refresh(arg.visible, null, {
-          editor: true, inspect: arg.inspect, present: !config,
-        }));
       case "refresh":
         return withFreshBuffers(() => refresh(arg, config));
       case "shutdown":

@@ -1,4 +1,4 @@
-import { polyline } from "./path.js";
+import { polyline } from "./knots.js";
 
 const { PI, abs, atan2, cos, hypot, max, min, sin, tan } = Math;
 const arm = angle => 4 / 3 * tan(angle / 4);

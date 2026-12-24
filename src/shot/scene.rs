@@ -373,7 +373,7 @@ impl Plan<'_> {
                 inputs: IndexMap::new(),
             };
             let feed = match source {
-                Source::Boolean(on) => basic("@gemma/basics#boolean", "value", json!(on)),
+                Source::Boolean(on) => basic("@gemma/basics#toggle", "value", json!(on)),
                 Source::Number(n) => basic("@gemma/basics#number", "value", json!(n)),
                 Source::Text(text) => basic("@gemma/basics#text", "text", json!(text)),
                 Source::Color(rgb) => basic("@gemma/graphics#color", "color", json!(rgb)),
@@ -459,8 +459,8 @@ mod tests {
     #[test]
     fn nodes_are_found_by_file_id_and_unique_title() {
         let gallery = gallery();
-        for name in ["vector", "@gemma/basics#vector", "list"] {
-            assert_eq!(gallery.find(name).unwrap().label, "vector");
+        for name in ["trim-path", "@gemma/graphics#trim-path", "Trim Path"] {
+            assert_eq!(gallery.find(name).unwrap().label, "trim-path");
         }
         assert!(gallery.find("dial").err().unwrap().contains("no node"));
         for name in ["group", "Group"] {

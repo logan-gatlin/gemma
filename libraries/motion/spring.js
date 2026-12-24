@@ -1,5 +1,5 @@
 import { input, instruments, number } from "@gemma/core";
-import { bent, chase, draw, duration, follow, followed, stretch } from "./follow.js";
+import { bent, chase, draw, follow, followed, stretch } from "./follow.js";
 
 function dampingOf(bounce) {
   const loss = -Math.log(Math.max(0, Math.min(1, bounce)));
@@ -24,18 +24,17 @@ export default {
     <path d="M9 1.5V3l5 1.8-10 3 10 3-10 3L9 15v1.5"/>
   </svg>`,
   stateful: true,
-  inputs: { value: followed, time: input(number(), 0.5), bounce: input(number(), 0.3) },
-  validate: { time: duration, bounce: n => n >= 0 && n <= 1 },
+  inputs: { value: followed, duration: input(number(), 0.5), bounce: input(number(), 0.3) },
   outputs: { value: number() },
   labels: { outputs: { value: "Result" } },
   execute: context => follow(context, (state, shift) => {
-    const { inputs: { time, bounce }, delta } = context, next = swing(state, bounce, delta / time);
-    return time > 0 ? { gap: next.gap + shift, speed: next.speed } : null;
+    const { inputs: { duration, bounce }, delta } = context, next = swing(state, bounce, delta / duration);
+    return duration > 0 ? { gap: next.gap + shift, speed: next.speed } : null;
   }),
   display(context) {
     return [
       chase(context),
-      bent(context, "time", { min: 0, format: "duration" }, (p, plot) => {
+      bent(context, "duration", { min: 0, format: "duration" }, (p, plot) => {
         const reach = stretch(plot.value);
         draw(p, plot, t => 1 - swing({ gap: 1, speed: 0 }, 0, t / reach).gap);
         p.draw.circle(plot.x + plot.w * reach, plot.y, 3.6, { fill: plot.color });

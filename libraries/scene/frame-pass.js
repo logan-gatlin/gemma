@@ -1,6 +1,6 @@
 import { input, instruments, light, number, role, string, texture, ui } from "@gemma/core";
 import { historyShape, poses } from "./frame.js";
-import { frameShape } from "./material.js";
+import { frameShape } from "./shapes.js";
 import { compute, levelsOf } from "./pass.js";
 import { reading } from "./rows.js";
 

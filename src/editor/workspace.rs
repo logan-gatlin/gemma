@@ -1053,6 +1053,7 @@ fn create(
 mod tests {
     use super::*;
     use crate::editor::sources::Paths;
+    use crate::shown::look;
     use serde_json::json;
     use std::sync::Barrier;
 
@@ -1373,10 +1374,8 @@ mod tests {
             serde_json::from_value(json!({"advanced":true,"held":true,"sticky":true})).unwrap(),
         )
         .unwrap();
-        let raw = doc
-            .live
-            .displays(std::slice::from_ref(&id))
-            .unwrap()
+        let raw = look(&mut doc.live, std::slice::from_ref(&id), None)
+            .displays
             .remove(&id)
             .unwrap();
         let displays = [(id, serde_json::from_value(raw).unwrap())].into();

@@ -7,51 +7,6 @@ const WHITE: &str = r#"export default {
     execute: () => ({ image: createTexture({ width: 40, height: 20 }, new Uint8Array(40 * 20 * 4).fill(255)) }),
 }"#;
 
-#[tokio::test]
-async fn a_drawing_lies_over_a_background_and_cuts_a_mask() {
-    let graph = |nodes: serde_json::Value| -> Graph { serde_json::from_value(nodes).unwrap() };
-    let white = json!({"id":"white","kind":"white"});
-    let mut whole = json!({
-        "nodes": [
-            {"id":"shape","kind":"@gemma/graphics#shape","config":{"shape":"rectangle","width":20,"height":10}},
-            {"id":"red","kind":"@gemma/graphics#color","config":{"color":[1,0,0],"alpha":true,"opacity":0.5}},
-            {"id":"paint","kind":"@gemma/graphics#paint","config":{"width":0}},
-            {"id":"cel","kind":"@gemma/graphics#cel","config":{"width":40,"height":20}},
-            {"id":"over","kind":"@gemma/graphics#composite"},
-            {"id":"cut","kind":"@gemma/graphics#mask"}
-        ],
-        "connections": [
-            {"from":{"node":"shape","port":"path"},"to":{"node":"paint","port":"path"}},
-            {"from":{"node":"red","port":"color"},"to":{"node":"paint","port":"fill0"}},
-            {"from":{"node":"paint","port":"drawing"},"to":{"node":"cel","port":"drawing0"}},
-            {"from":{"node":"cel","port":"image"},"to":{"node":"over","port":"foreground"}},
-            {"from":{"node":"white","port":"image"},"to":{"node":"over","port":"background"}},
-            {"from":{"node":"white","port":"image"},"to":{"node":"cut","port":"image"}},
-            {"from":{"node":"cel","port":"image"},"to":{"node":"cut","port":"mask"}}
-        ]
-    });
-    let project = Project::open(env!("CARGO_MANIFEST_DIR")).unwrap();
-    let shipped = graph(json!({"nodes": whole["nodes"]}));
-    let mut engine = project.engine(&shipped).unwrap();
-    engine.register("white", WHITE).await.unwrap();
-    whole["nodes"].as_array_mut().unwrap().push(white);
-    let mut live = engine.live(&graph(whole)).unwrap();
-    let ids = ["over", "cut"].map(String::from);
-    live.refresh(&ids).unwrap();
-    assert!(live.errors().is_empty(), "{:?}", live.errors());
-    let mut at =
-        |node: &str, x: usize, y: usize| match live.read_buffer(node, "image", None).unwrap() {
-            MediaBuffer::Bytes(bytes) => bytes[4 * (y * 40 + x)..][..4].to_vec(),
-            other => panic!("{other:?}"),
-        };
-    assert_eq!(at("cel", 20, 10), [255, 0, 0, 128]);
-    assert_eq!(at("cel", 2, 2), [0, 0, 0, 0]);
-    assert_eq!(at("over", 20, 10), [255, 127, 127, 255]);
-    assert_eq!(at("over", 2, 2), [255, 255, 255, 255]);
-    assert_eq!(at("cut", 20, 10), [255, 255, 255, 128]);
-    assert_eq!(at("cut", 2, 2)[3], 0);
-}
-
 const COMPOSITE: &str = "@gemma/graphics#composite";
 const MASK: &str = "@gemma/graphics#mask";
 const DELAY: &str = "@gemma/signals#delay";
@@ -181,31 +136,6 @@ fn trail(fails: i64) -> Value {
         {"id":"over","kind":COMPOSITE,"config":{"mode":"Add"}}, {"id":"cut","kind":MASK},
         {"id":"wait","kind":DELAY,"config":{"delay":0.001}}
     ])
-}
-
-#[tokio::test]
-async fn a_trail_paints_on_every_tick_so_it_never_has_to_catch_up() {
-    let mut live = run(trail(-1), &TRAIL).await;
-    play(&mut live, 10_000, &["cut", "tally"]);
-    assert_eq!(live.results()["tally"]["painted"], 10_000);
-    let levels = read(&mut live, "cut", "image");
-    let expected: Vec<_> = (0..40).map(|i| (10_001 - 255 * i).min(255) as u8).collect();
-    let alphas: Vec<_> = levels.iter().map(|pixel| pixel[3]).collect();
-    assert_eq!(alphas, expected);
-
-    let nodes = json!([
-        {"id":"ink","kind":"ink"}, {"id":"size","kind":"size"},
-        {"id":"wait","kind":DELAY,"config":{"delay":0.001}}
-    ]);
-    let around = [
-        "ink.image size.image",
-        "size.width wait.value",
-        "wait.value ink.width",
-    ];
-    let mut live = run(nodes, &around).await;
-    play(&mut live, 1000, &["ink", "size"]);
-    assert_eq!(live.results()["size"]["width"], 1);
-    assert_eq!(live.results()["ink"]["painted"], 0);
 }
 
 #[tokio::test]

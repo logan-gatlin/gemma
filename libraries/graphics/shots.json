@@ -47,7 +47,7 @@
     "line": {"config": {"shape": "line"}},
     "ellipse": {"config": {"shape": "ellipse", "position": [120, 40], "width": 260, "height": 260}},
     "polygon": {"config": {"shape": "polygon", "corner": 30, "sides": 5}},
-    "wired": {"inputs": {"position": {"node": "vector", "inputs": {"in0": 150, "in1": -40}}, "width": 320, "corner": 40}},
+    "wired": {"inputs": {"position": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": 150, "in1": -40}}, "width": 320, "corner": 40}},
     "silent": {"inputs": {"width": {"node": "math"}}},
     "long": {"config": {"position": [-1234.5678, 98765.4321], "width": 1234567.891, "height": 0.0001234, "corner": 1e-9}}
   },
@@ -56,12 +56,12 @@
     "closed": {"config": {"points": [[-250, -250], [250, -250], [250, 100], [0, 300], [-250, 100]], "bends": ["sharp", "sharp", "sharp", "auto", "sharp"], "selected": 0, "ends": "closed"}},
     "empty": {"config": {"points": [], "selected": 0}},
     "wired": {"config": {"selected": 1}, "inputs": {"points": {"node": "list", "inputs": {
-      "in0": {"node": "vector", "inputs": {"in0": -400, "in1": 0}},
-      "in1": {"node": "vector", "inputs": {"in0": -100, "in1": 200}},
-      "in2": {"node": "vector", "inputs": {"in0": 200, "in1": -150}},
-      "in3": {"node": "vector", "inputs": {"in0": 450, "in1": 50}}
+      "in0": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": -400, "in1": 0}},
+      "in1": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": -100, "in1": 200}},
+      "in2": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": 200, "in1": -150}},
+      "in3": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": 450, "in1": 50}}
     }}}},
-    "silent": {"inputs": {"points": {"node": "list", "inputs": {"in0": {"node": "vector", "inputs": {"in0": 1, "in1": {"node": "math"}}}}}}},
+    "silent": {"inputs": {"points": {"node": "list", "inputs": {"in0": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": 1, "in1": {"node": "math"}}}}}}},
     "long": {"config": {"points": [[-12345.6789, 9876.54321], [120, 80], [0.0001234, -1e9]], "selected": 0, "square": 5000}}
   },
   "paint": {
@@ -76,7 +76,7 @@
     }},
     "dashed": {"config": {"cap": "round", "square": 50}, "inputs": {
       "path": {"node": "path", "port": "path"}, "fill0": [1, 0.4, 0.2], "stroke": [0.9, 0.15, 0.3], "width": 12,
-      "dash": {"node": "vector", "inputs": {"in0": 40, "in1": 28}}, "offset": 10
+      "dash": {"node": "list", "inputs": {"in0": 40, "in1": 28}}, "offset": 10
     }},
     "silent": {"inputs": {"path": {"node": "shape", "port": "path", "inputs": {"width": {"node": "math"}}}, "stroke": {"node": "sample", "inputs": {"value": [1, 0, 0]}}}},
     "long": {"config": {"offset": -1234567.891, "dash": [12345.678, 0.0001234], "square": 5000}, "inputs": {"path": {"node": "shape", "port": "path", "config": {"width": 60000, "height": 20000}}, "width": 1234.5678}}
@@ -118,7 +118,7 @@
     "scripts": {"config": {"size": 110}, "inputs": {"text": "Καλημέρα κόσμε\nСъешь ещё булок\nTo\u0301xic Ẹ̀kọ́ ǖ AVATAR"}},
     "unprintable": {"config": {"size": 120}, "inputs": {"text": "Here → there\n≈ 3 km"}},
     "blank": {"inputs": {"text": " \n "}},
-    "wired": {"inputs": {"text": "Cables", "position": {"node": "vector", "inputs": {"in0": 100, "in1": -50}}, "size": 240, "leading": 1, "tracking": 80,
+    "wired": {"inputs": {"text": "Cables", "position": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": 100, "in1": -50}}, "size": 240, "leading": 1, "tracking": 80,
       "color": {"node": "color", "port": "color", "config": {"color": [0.9, 0.2, 0.3], "alpha": true, "opacity": 0.5}}}},
     "silent": {"inputs": {"text": "No size", "size": {"node": "math"}}},
     "long": {"config": {"size": 20.123456, "leading": -1234.5678, "tracking": 1e-9, "position": [-1234.5678, 98765.4321]}, "inputs": {"text": "Out of the window"}},
@@ -136,15 +136,15 @@
       "elements": {"node": "text-layout", "port": "elements", "inputs": {"text": "Make this\npop today"}}}},
     "leave": {"config": {"by": "Lines", "first": 2, "motion": "Leave", "shift": [60, -220], "rotation": -50}, "inputs": {
       "elements": {"node": "text-layout", "port": "elements", "inputs": {"text": "This line stays\nthis one goes", "color": [0.1, 0.35, 0.85]}},
-      "progress": {"node": "stagger", "port": "progress", "config": {"elapsed": 0.3}, "inputs": {"elements": {"node": "vector", "inputs": {"in0": 0, "in1": 1, "in2": 2, "in3": 3, "in4": 4, "in5": 5, "in6": 6, "in7": 7, "in8": 8, "in9": 9, "in10": 10}}}}
+      "progress": {"node": "stagger", "port": "progress", "config": {"elapsed": 0.3}, "inputs": {"elements": {"node": "list", "inputs": {"in0": 0, "in1": 1, "in2": 2, "in3": 3, "in4": 4, "in5": 5, "in6": 6, "in7": 7, "in8": 8, "in9": 9, "in10": 10}}}}
     }},
     "wired": {"config": {"by": "Words"}, "inputs": {
       "elements": {"node": "text-layout", "port": "elements", "inputs": {"text": "Held by\nits cables"}},
-      "progress": 0.5, "first": 2, "count": 2, "shift": {"node": "vector", "inputs": {"in0": 120, "in1": -90}}, "rotation": 20, "scale": 1.4, "opacity": 0.3
+      "progress": 0.5, "first": 2, "count": 2, "shift": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": 120, "in1": -90}}, "rotation": 20, "scale": 1.4, "opacity": 0.3
     }},
     "short": {"inputs": {
       "elements": {"node": "text-layout", "port": "elements", "inputs": {"text": "Five letters go"}},
-      "progress": {"node": "stagger", "port": "progress", "config": {"elapsed": 0.2}, "inputs": {"elements": {"node": "vector", "inputs": {"in0": 0, "in1": 1, "in2": 2, "in3": 3, "in4": 4}}}}
+      "progress": {"node": "stagger", "port": "progress", "config": {"elapsed": 0.2}, "inputs": {"elements": {"node": "list", "inputs": {"in0": 0, "in1": 1, "in2": 2, "in3": 3, "in4": 4}}}}
     }},
     "beyond": {"config": {"by": "Lines", "first": 4, "count": 2, "progress": 0}, "inputs": {"elements": {"node": "text-layout", "port": "elements", "inputs": {"text": "Only two\nlines here"}}}},
     "blank": {"inputs": {"elements": {"node": "text-layout", "port": "elements", "inputs": {"text": ""}}}},

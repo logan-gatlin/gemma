@@ -262,7 +262,7 @@ function relays(pathPoint, glow) {
 
   function balance(a, b, result, op) {
     const { plate, ink } = instruments;
-    const passing = { "<": "<", "≤": "<=", "=": "=", "≠": "<>", "≥": "=>", ">": ">" }[op] ?? "";
+    const passing = { "<": "<", "≤": "<=", "≥": "=>", ">": ">" }[op] ?? "";
     return mount(plate(98, p => {
       const { draw, line, path, text } = p, { linear } = gp;
       const x = 84, y = 88.5, stop = 0.98;

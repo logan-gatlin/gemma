@@ -639,7 +639,7 @@ mod tests {
     #[tokio::test]
     async fn groups_nest_and_come_apart_in_any_order() {
         let mut doc = Document::demo().await.unwrap();
-        let (hold, list) = (doc.add("hold").unwrap(), doc.add("vector").unwrap());
+        let (hold, list) = (doc.add("hold").unwrap(), doc.add("list").unwrap());
         doc.connect(port("mix-3", "mean"), port(&hold, "value"))
             .unwrap();
         doc.connect(port(&hold, "value"), port(&list, "in"))

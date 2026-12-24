@@ -4,13 +4,12 @@
   const MAX_QUEUED = 65536;
   const MAX_BYTES = 128 * 1024 * 1024;
 
-  function tickAt(time, hz, before = false) {
+  function tickAt(time, hz) {
     const nearest = Math.round(time * hz);
     if (!Number.isSafeInteger(nearest) || !Number.isFinite(time) || time < 0)
       throw RangeError("Invalid simulation time");
     const aligned = Math.round(time * 1e9) === Math.round(nearest / hz * 1e9);
-    if (!aligned) return Math.floor(time * hz);
-    return before ? nearest - 1 : nearest;
+    return aligned ? nearest : Math.floor(time * hz);
   }
 
   function clockAt(tick, hz) {
@@ -41,7 +40,6 @@
     }
 
     store(id, tick, value, serial = ++this.serial) {
-      if (!Number.isSafeInteger(tick)) throw RangeError(id + ": Delay exceeds simulation time range");
       const bucket = this.writable(tick);
       const slot = new Map(bucket.get(tick));
       const replaced = slot.get(id);
@@ -253,21 +251,18 @@
         : def.stateful || !!def.connect || media.timed || !!samples.get(id)?.timed || !!samples.get(id)?.passing));
     }
 
-    preview(requested, present) {
-      const groups = this.demand(requested);
-      const state = present ? this.state : { ...this.state };
-      if (!present) this.observe(state, false, groups);
-      return { state, groups, progress: {
-        continuous: !present && (this.continuous(groups, state.observed) || state.delays.size > 0),
-      } };
+    glance(id) {
+      const state = { ...this.state };
+      this.observe(state, false, this.demand([id]));
+      return state.observed.get(id);
     }
 
-    advance(seconds, { requested, strict = false, limit = Infinity, before = false,
+    advance(seconds, { requested, strict = false, limit = Infinity,
       observe = false, awake = false, incoming, committed } = {}) {
       const { hz } = this;
       const nextTick = this.state.tick + 1;
       if (seconds == null && !Number.isSafeInteger(nextTick)) throw RangeError("Simulation time range exceeded");
-      const target = seconds == null ? nextTick : tickAt(seconds, hz, before);
+      const target = seconds == null ? nextTick : tickAt(seconds, hz);
       const base = strict && target < this.state.tick ? initialState() : this.state;
       if (target < base.tick)
         throw RangeError("Simulation time cannot move backwards. Reset before seeking.");
@@ -291,12 +286,12 @@
       }
       if ((observe || state.edited || (!steps && base.observed)) && state.tick >= 0)
         this.observe(state, strict, groups);
-      const continuous = awake || this.continuous(groups, state.observed ?? state.samples);
-      const active = continuous || state.delays.size || state.tick < 0 || (state.edited && this.history.length);
+      const active = awake || state.delays.size || state.tick < 0 || (state.edited && this.history.length) ||
+        this.continuous(groups, state.observed ?? state.samples);
       return { state, groups, progress: {
         reached: state.tick === target, tick: state.tick < 0 ? null : state.tick,
         time: Math.max(0, state.tick) / hz, next: active ? (state.tick + 1) / hz : null,
-        steps, continuous, queued: state.delays.size,
+        steps, queued: state.delays.size,
       } };
     }
   };

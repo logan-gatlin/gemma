@@ -1,6 +1,6 @@
 import { createTexture } from "@gemma/core";
 import { colorAt } from "./drawing.js";
-import { flatten } from "./path.js";
+import { flatten } from "./knots.js";
 import { Edges, scan } from "./raster.js";
 import { dash, rings } from "./stroke.js";
 

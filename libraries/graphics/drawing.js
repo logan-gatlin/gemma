@@ -1,5 +1,5 @@
 import { array, choice, number, optional, struct, union, vector } from "@gemma/core";
-import { bounds as pathBounds, path, transform as moved } from "./path.js";
+import { bounds as pathBounds, path, transform as moved } from "./knots.js";
 import { dash, outline } from "./stroke.js";
 
 const { abs, hypot, max, min, round, sqrt } = Math;

@@ -1,5 +1,5 @@
 use super::*;
-use crate::editor::display::Display;
+use crate::{editor::display::Display, shown::look};
 use serde_json::{Value, json};
 
 fn width(text: &str, role: Type) -> Pixels {
@@ -404,7 +404,7 @@ async fn a_missing_sample_cannot_move_a_wired_field_or_its_neighbor() {
     let mut sample = |time| {
         live.refresh_at(&ids, std::time::Duration::from_secs(time))
             .unwrap();
-        let mut data = live.displays(&ids).unwrap();
+        let mut data = look(&mut live, &ids, None).displays;
         let d: Display = serde_json::from_value(data.remove("n").unwrap()).unwrap();
         assert_eq!(d.error, None);
         let card = CardLayout::measured(

@@ -100,11 +100,10 @@ fn a_delay_ends_on_the_last_value_it_was_given() {
         (3000, 5, json!(null), json!(null)),
         (3100, 5, json!(0.1), json!(null)),
         (3300, 5, json!(0.1), json!(5)),
+        (3400, 6, json!(-2), json!(6)),
     ] {
         assert_eq!(shown(at, json!(v), wait), (out, None), "{at}");
     }
-    let error = shown(3400, json!(5), json!(-2)).1.unwrap();
-    assert!(error.contains("wait: Expected 0 or more seconds, got -2"));
 }
 
 #[test]

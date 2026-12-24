@@ -2094,6 +2094,7 @@ impl Drop for Worker {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::shown::look;
     use futures::StreamExt;
 
     fn previews(raw: BTreeMap<String, Value>, errors: BTreeMap<String, String>) -> Previews {
@@ -2985,11 +2986,11 @@ mod tests {
         .unwrap();
         let (mut worker, mut events) = Worker::start_at(paths);
         worker.receive(next(&mut events).await).unwrap();
-        for kind in ["dial", "boolean", "delay"] {
+        for kind in ["dial", "toggle", "delay"] {
             worker.queue(Edit::Add(kind.into(), Pos::default()));
         }
         for (from, to, input) in [
-            ("boolean-5", "delay-6", "value"),
+            ("toggle-5", "delay-6", "value"),
             ("delay-6", "dial-4", "off"),
         ] {
             let from = WireSource::Output(port(from, "value"));
@@ -3012,7 +3013,7 @@ mod tests {
         check_time(&worker);
 
         worker.queue(Edit::Transport(Command::Play));
-        worker.set_field("boolean-5", "value", Value::Bool(true));
+        worker.set_field("toggle-5", "value", Value::Bool(true));
         let asleep = |worker: &Worker| shown(worker) == "off" && !worker.status.active;
         until(&mut worker, &mut events, &ids[0], asleep).await;
         let position = worker.status.position;
@@ -3020,7 +3021,7 @@ mod tests {
         drain(&mut worker, &mut events, &["mix-3".to_owned()]).await;
         assert_eq!(worker.status.position, position);
 
-        worker.set_field("boolean-5", "value", Value::Bool(false));
+        worker.set_field("toggle-5", "value", Value::Bool(false));
         let awake = |worker: &Worker| worker.status.position >= position + 0.15;
         until(&mut worker, &mut events, &ids[0], awake).await;
         worker.queue(Edit::Transport(Command::Reset));
@@ -3225,7 +3226,8 @@ mod tests {
         .unwrap();
         let mut live = engine.live(&graph).unwrap();
         let ids = live.interfaces().keys().cloned().collect::<Vec<_>>();
-        let frame = live.render(&ids).unwrap();
+        live.refresh(&ids).unwrap();
+        let frame = look(&mut live, &ids, None);
         let views = previews(frame.displays, frame.errors);
         for display in views.displays.values() {
             assert_eq!(display.error, None);
@@ -4154,38 +4156,38 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn typed_width_supersedes_a_burst_of_pointer_motion_before_the_graph_replies() {
+    async fn typed_duration_supersedes_a_burst_of_pointer_motion_before_the_graph_replies() {
         use crate::editor::{
             controls::{Field, FieldPart},
             display::{Control, Widget},
         };
         use serde_json::json;
 
-        fn width(worker: &Worker) -> &Control {
+        fn duration(worker: &Worker) -> &Control {
             let Widget::Number(control) = worker.previews.displays["n"]
                 .widgets
                 .last()
                 .unwrap()
                 .content()
             else {
-                panic!("expected the output width field")
+                panic!("expected the duration field")
             };
-            assert_eq!(control.binding, "width");
+            assert_eq!(control.binding, "duration");
             control
         }
 
         let (folder, paths) = Paths::fixture();
         std::fs::write(folder.path().join("workspace.json"), r#"{"graph":{
-          "nodes":[{"id":"b","kind":"boolean"},{"id":"n","kind":"changed","config":{"width":86400000}}],
+          "nodes":[{"id":"b","kind":"toggle"},{"id":"n","kind":"changed","config":{"duration":86400000}}],
           "connections":[{"from":{"node":"b","port":"value"},"to":{"node":"n","port":"value"}}]
         }}"#).unwrap();
         let (mut worker, mut events) = Worker::start_at(paths);
         worker.receive(next(&mut events).await).unwrap();
         let ids = ["b".to_owned(), "n".to_owned()];
         drain(&mut worker, &mut events, &ids).await;
-        let field = Field::new("n", width(&worker), false, FieldPart::Scalar);
+        let field = Field::new("n", duration(&worker), false, FieldPart::Scalar);
         let initial = 86_400_000_f64;
-        assert_eq!(width(&worker).unit, "d");
+        assert_eq!(duration(&worker).unit, "d");
         worker.start_scrub();
         for pixels in 1..=MAX_PENDING * 2 {
             worker.edit_number(
@@ -4222,7 +4224,7 @@ mod tests {
         }
         let reading = worker.scrub_readout(&field).unwrap();
         assert_eq!((reading.text.as_str(), reading.unit.as_str()), ("1", "ms"));
-        assert_eq!(worker.snapshot.interfaces["n"].config["width"], initial);
+        assert_eq!(worker.snapshot.interfaces["n"].config["duration"], initial);
         for expected in [86_832_000., 0.001, 86_400., 0.001] {
             worker.dispatch_controls();
             let reply = match ack.take() {
@@ -4230,12 +4232,12 @@ mod tests {
                 None => next(&mut events).await,
             };
             worker.receive(reply).unwrap();
-            assert_eq!(worker.snapshot.interfaces["n"].config["width"], expected);
+            assert_eq!(worker.snapshot.interfaces["n"].config["duration"], expected);
         }
         drain(&mut worker, &mut events, &ids).await;
         assert!(worker.scrub_readout(&field).is_none());
-        assert_eq!(width(&worker).formatted.as_deref(), Some("1"));
-        assert_eq!(width(&worker).unit, "ms");
+        assert_eq!(duration(&worker).formatted.as_deref(), Some("1"));
+        assert_eq!(duration(&worker).unit, "ms");
         assert!(worker.status.running && worker.status.fault.is_none());
     }
 
@@ -4646,7 +4648,8 @@ mod tests {
             serde_json::from_value(serde_json::json!({"nodes":[{"id":"n","kind":"composite"}]}))
                 .unwrap();
         let mut live = engine.live(&graph).unwrap();
-        let frame = live.render(&["n".into()]).unwrap();
+        live.refresh(&["n".into()]).unwrap();
+        let frame = look(&mut live, &["n".into()], None);
         let result = previews(frame.displays, frame.errors);
         assert!(result.errors.is_empty(), "{:?}", result.errors);
         let d = &result.displays["n"];

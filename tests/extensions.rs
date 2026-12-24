@@ -139,13 +139,13 @@ async fn packed_resources_use_immutable_handles_and_explicit_readback() {
     assert!(plan.read_buffer("t", "points", Some("missing")).is_err());
     drop(plan);
     let mut live = e.live(&g).unwrap();
-    let frame = live.render(&["t".into()]).unwrap();
-    assert!(frame.errors.is_empty(), "{:?}", frame.errors);
+    live.refresh(&["t".into()]).unwrap();
+    assert!(live.errors().is_empty(), "{:?}", live.errors());
     assert_eq!(
         live.read_buffer("t", "points", Some("position")).unwrap(),
         MediaBuffer::F32(vec![0., 0., 0., 1., 0., 0.])
     );
-    live.render(&[]).unwrap();
+    live.refresh(&[]).unwrap();
     assert!(live.read_buffer("t", "image", None).is_err());
 }
 

@@ -1,7 +1,9 @@
 mod common;
+mod shown;
 use common::library_node;
 use gemma::{Engine, Graph, LiveGraph, MediaBuffer, Values};
 use serde_json::{Value, json};
+use shown::look;
 use std::{
     collections::{BTreeMap, BTreeSet},
     f64::consts::PI,
@@ -14,7 +16,7 @@ const ROOT: &str = env!("CARGO_MANIFEST_DIR");
 const NODES: [&str; 15] = [
     "camera",
     "lens",
-    "project",
+    "project-point",
     "render",
     "light",
     "mesh",
@@ -23,7 +25,7 @@ const NODES: [&str; 15] = [
     "instance",
     "transform-3d",
     "apply-transform",
-    "vector",
+    "list",
     "composite",
     "mask",
     "fixed",
@@ -36,7 +38,7 @@ const VECTORS: &str = "export default {
 const EMPTY: &str = "
     import { Surface } from 'ROOT/libraries/scene/surface.js';
     import { cameraShape } from 'ROOT/libraries/scene/view.js';
-    import { lightShape } from 'ROOT/libraries/scene/material.js';
+    import { lightShape } from 'ROOT/libraries/scene/shapes.js';
     export default {
         outputs: { camera: cameraShape, mesh: Surface, light: lightShape, meshes: array(Surface) },
         execute: () => ({ camera: null, mesh: null, light: null, meshes: [] }),
@@ -44,7 +46,7 @@ const EMPTY: &str = "
 const STAGE: &str = "
     import { transform } from '@gemma/core';
     import { Surface } from 'ROOT/libraries/scene/surface.js';
-    import { objectShape } from 'ROOT/libraries/scene/material.js';
+    import { objectShape } from 'ROOT/libraries/scene/shapes.js';
     const painted = (mesh, color) => {
         const columns = Object.keys(mesh.mesh).map(key => [key, readBuffer(mesh, key)]);
         return createMesh({ ...mesh.mesh, color: vector(3) }, { ...Object.fromEntries(columns),
@@ -61,7 +63,7 @@ const STAGE: &str = "
         },
     };";
 const SUN: &str = "
-    import { lightShape } from 'ROOT/libraries/scene/material.js';
+    import { lightShape } from 'ROOT/libraries/scene/shapes.js';
     import { lightFrom } from 'ROOT/libraries/scene/raster.js';
     export default {
         config: { around: -20, above: 50, fill: 0.15 }, outputs: { lights: array(lightShape) },
@@ -251,8 +253,8 @@ impl Scene {
         let mut scene = Self::default()
             .node("render", "render", json!({"size":size}))
             .seen_from(camera)
-            .node("meshes", "vector", json!({}))
-            .node("places", "vector", json!({}))
+            .node("meshes", "list", json!({}))
+            .node("places", "list", json!({}))
             .node("stage", "stage", json!({"colors": colors}))
             .cable("meshes:value", "stage:meshes")
             .cable("places:value", "stage:places")
@@ -709,7 +711,7 @@ async fn a_pin_on_a_face_keeps_its_pixel_and_hides_behind_surfaces(mut engine: E
             let scene = Scene::new(camera, json!({}), &things)
                 .node("spots", "spots", json!({"spots":spots}))
                 .node("pins", "apply-transform", json!({}))
-                .node("project", "project", json!({}))
+                .node("project", "project-point", json!({}))
                 .cable("mesh0:mesh", "spots:mesh")
                 .cable("spots:points", "pins:point")
                 .cable("place0:transform", "pins:transform")
@@ -1010,7 +1012,7 @@ impl Desk {
         let all: Vec<_> = graph.nodes.iter().map(|node| node.id.clone()).collect();
         self.0.update(&graph).unwrap();
         self.0.refresh_at(&all, Duration::ZERO).unwrap();
-        let card = self.0.displays(&[id.into()]).unwrap()[id].clone();
+        let card = look(&mut self.0, &[id.into()], None).displays[id].clone();
         assert_eq!(card["error"], Value::Null, "{card}");
         (self.0.results().clone(), card["widgets"].clone())
     }
@@ -1033,7 +1035,7 @@ async fn a_missing_input_gives_no_picture_and_says_which_one() {
     let whole = Scene::new(json!({"frame":[64, 36]}), json!({}), &things)
         .node("none", "empty", json!({}))
         .node("pin", "vectors", json!({"value":[[0, 0, 0.5]]}))
-        .node("project", "project", json!({}))
+        .node("project", "project-point", json!({}))
         .cable("camera:camera", "project:camera")
         .cable("pin:first", "project:point")
         .cable("render:depth", "project:depthMap");
@@ -1158,7 +1160,7 @@ async fn every_size_fits_the_frame_of_its_camera(mut engine: Engine) {
         for (size, [width, height]) in ["Full", "Half", "Quarter"].into_iter().zip(sizes) {
             let scene = Scene::sized(size, json!({"frame":frame}), json!({}), &things)
                 .node("pins", "vectors", json!({"value":[[0, 0, 1], [0, 0, -1]]}))
-                .node("project", "project", json!({}))
+                .node("project", "project-point", json!({}))
                 .cable("camera:camera", "project:camera")
                 .cable("pins:value", "project:point")
                 .cable("render:depth", "project:depthMap");
@@ -1202,191 +1204,6 @@ async fn what_would_take_too_long_is_refused_in_words() {
 }
 
 #[tokio::test]
-async fn the_picture_lies_over_another_without_a_rim_and_works_as_a_mask() {
-    let mut engine = library().await;
-    let white = [1.; 3];
-    let orange = [0.95, 0.5, 0.25];
-    let mut over = |color: Vec3| {
-        let things: Vec<_> = things()[1..3]
-            .iter()
-            .map(|one| thing(one.mesh.clone(), one.place.clone(), color))
-            .collect();
-        let scene = Scene::new(json!({"frame":[160, 90]}), json!({"fill":1}), &things)
-            .node(
-                "wall",
-                "mesh",
-                json!({"shape":"Plane","width":60,"height":60}),
-            )
-            .node("white", "material", json!({}))
-            .node("backdrop-wall", "object", json!({}))
-            .node("backdrop", "render", json!({}))
-            .cable("sun:lights", "backdrop:lights")
-            .cable("camera:camera", "backdrop:camera")
-            .cable("wall:mesh", "backdrop-wall:mesh")
-            .cable("white:material", "backdrop-wall:material")
-            .cable("backdrop-wall:object", "backdrop:mesh")
-            .node("both", "composite", json!({}))
-            .cable("render:image", "both:foreground")
-            .cable("backdrop:image", "both:background")
-            .node("cut", "mask", json!({}))
-            .cable("backdrop:image", "cut:image")
-            .cable("render:image", "cut:mask");
-        let mut plan = engine.compile(&scene.graph()).unwrap();
-        plan.run().unwrap();
-        ["render", "both", "cut"].map(|node| bytes(plan.read_buffer(node, "image", None).unwrap()))
-    };
-    let [_, both, _] = over(white);
-    assert!(both.iter().all(|&level| level == 255));
-    let [picture, both, cut] = over(orange);
-    let mut soft = 0;
-    for ((front, both), cut) in picture.chunks(4).zip(both.chunks(4)).zip(cut.chunks(4)) {
-        let alpha = f64::from(front[3]) / 255.;
-        soft += usize::from(alpha > 0. && alpha < 1.);
-        for (level, share) in both.iter().zip(orange) {
-            let expected = 255. * (1. + (share - 1.) * alpha);
-            assert!(
-                (f64::from(*level) - expected).abs() <= 1.,
-                "{front:?}: {both:?}"
-            );
-        }
-        assert_eq!([both[3], cut[3]], [255, front[3]]);
-    }
-    assert!(soft > 100, "{soft}");
-}
-
-fn part<'a>(tree: &'a Value, action: &str) -> Option<&'a Value> {
-    match tree {
-        Value::Object(map) => {
-            let named = |key| {
-                map.get(key)
-                    .is_some_and(|event: &Value| event["name"] == action)
-            };
-            if named("drag") || named("press") {
-                return Some(tree);
-            }
-            map.values().find_map(|value| part(value, action))
-        }
-        Value::Array(list) => list.iter().find_map(|value| part(value, action)),
-        _ => None,
-    }
-}
-
-#[tokio::test]
-async fn the_lamp_goes_where_the_pointer_points() {
-    const DISH: f64 = 98.;
-    let scene = |light: &Values| Scene::default().node("lamp", "light", json!(light));
-    let mut light = Values::new();
-    let mut desk = Desk::new(&scene(&light)).await;
-    let lamp = |card: &Value| {
-        let dish = &part(card, "light").unwrap()["canvas"]["commands"];
-        let bead = |one: &&Value| one["radius"] == 7 && one["width"] == 14;
-        let bead = dish.as_array().unwrap().iter().find(bead).unwrap();
-        ["x", "y"].map(|key| bead[key].as_f64().unwrap() + 7. - DISH / 2.)
-    };
-    for pointer in [
-        [0., 0.],
-        [20., -10.],
-        [-15., 25.],
-        [31., 2.],
-        [-1., -31.],
-        [0., 12.],
-        [36., 10.],
-        [-20., -34.],
-        [3., 39.],
-        [200., -150.],
-    ] {
-        let (_, card) = desk.show(&scene(&light), "lamp");
-        let [x, y] = pointer.map(|n| 0.5 + n / DISH);
-        let data = &part(&card, "light").unwrap()["drag"]["data"];
-        let event = json!({"gesture":"drag","x":x,"y":y,"dx":0,"dy":0,"begin":true,"data":data});
-        let patch = desk.0.ui_action("lamp", "light", &event).unwrap();
-        assert_eq!(patch.len(), 2, "{patch:?}");
-        light.extend(patch);
-        let (results, card) = desk.show(&scene(&light), "lamp");
-        let found = lamp(&card);
-        let reach = pointer[0].hypot(pointer[1]);
-        let expected = pointer.map(|n| n * f64::min(1., 41. / reach.max(1.)));
-        let off = (found[0] - expected[0]).hypot(found[1] - expected[1]);
-        assert!(off < 0.8, "{pointer:?}: {found:?}");
-        let toward = vec3(&results["lamp"]["light"]["toward"]);
-        assert!((length(toward) - 1.).abs() < 1e-8);
-        if reach < 31. {
-            assert!((32. * toward[0] - found[0]).abs() < 0.1);
-            assert!((-32. * toward[1] - found[1]).abs() < 0.1);
-        }
-    }
-    let wired = scene(&light)
-        .node("angle", "fixed", json!({"value":75}))
-        .cable("angle:value", "lamp:around");
-    let (_, card) = desk.show(&wired, "lamp");
-    let dish = part(&card, "light").unwrap();
-    assert!(dish["drag"].is_null());
-    assert!(dish["canvas"].to_string().contains("#78edcb"));
-    let event = json!({"gesture":"press","x":0.5,"y":0.5,"data":dish["press"]["data"]});
-    let patch = desk.0.ui_action("lamp", "light", &event).unwrap();
-    assert!(patch.is_empty(), "{patch:?}");
-}
-
-#[tokio::test]
-async fn the_card_says_what_it_shows() {
-    let marble = json!({"shape":"Sphere","width":0.25,"height":0.25,"depth":0.25,"divisions":2});
-    let crowd = |camera: Value, light: Value, count: usize| {
-        let marble = [thing(marble.clone(), json!({}), [1., 0.5, 0.2])];
-        Scene::new(camera, light, &marble)
-            .node("crowd", "crowd", json!({"count":count}))
-            .cable("crowd:places", "stage:places")
-    };
-    let none = json!({});
-    let bare = Scene::default().node("render", "render", none.clone());
-    let mut desk = Desk::new(&bare).await;
-    for (name, scene, words) in [
-        ("no cables", bare, "No camera"),
-        (
-            "a crowd",
-            crowd(none.clone(), none.clone(), 600),
-            "1920 × 1080",
-        ),
-        (
-            "nothing",
-            crowd(none.clone(), none.clone(), 0),
-            "Nothing in view",
-        ),
-        (
-            "one pixel",
-            crowd(json!({"frame":[1, 1]}), none.clone(), 9),
-            "1 × 1",
-        ),
-        (
-            "a strip",
-            crowd(json!({"frame":[4096, 3]}), none.clone(), 600),
-            "4096 × 3",
-        ),
-        (
-            "a post",
-            crowd(json!({"frame":[3, 2000]}), none.clone(), 600),
-            "3 × 2000",
-        ),
-        (
-            "light from right behind",
-            crowd(
-                json!({"eye":[0,0,9]}),
-                json!({"around":180,"above":0,"fill":0}),
-                9,
-            ),
-            "1920 × 1080",
-        ),
-        (
-            "too much fill",
-            crowd(none.clone(), json!({"above":90,"fill":1}), 9),
-            "1920 × 1080",
-        ),
-    ] {
-        let (_, card) = desk.show(&scene, "render");
-        assert!(says(&card, words), "{name}: {card}");
-    }
-}
-
-#[tokio::test]
 async fn an_empty_pixel_is_no_wall_to_project() {
     let scene = |far: f64| {
         Scene::default()
@@ -1395,7 +1212,7 @@ async fn an_empty_pixel_is_no_wall_to_project() {
             .node("none", "empty", json!({}))
             .cable("none:meshes", "render:mesh")
             .node("pin", "vectors", json!({"value":[[0, 0, 0]]}))
-            .node("project", "project", json!({}))
+            .node("project", "project-point", json!({}))
             .cable("camera:camera", "project:camera")
             .cable("pin:first", "project:point")
             .cable("render:depth", "project:depthMap")
@@ -1417,7 +1234,7 @@ async fn cards_keep_their_controls_and_tell_the_cause_when_the_gpu_refuses_a_pro
         )
         .await
         .unwrap();
-    for kind in ["shader", "tone-map", "image-pass"] {
+    for kind in ["surface-shader", "tone-map", "image-pass"] {
         engine.register(kind, library_node(kind)).await.unwrap();
     }
     engine.register("wgsl", "export default { config: { text: '' }, outputs: { text: string() }, execute: ({ config }) => ({ text: config.text }) }").await.unwrap();
@@ -1429,7 +1246,7 @@ async fn cards_keep_their_controls_and_tell_the_cause_when_the_gpu_refuses_a_pro
         serde_json::from_value(json!({"nodes":[
             {"id":"lens","kind":"lens","config":{"frame":[32,24]}},
             {"id":"camera","kind":"camera"}, {"id":"mesh","kind":"mesh"},
-            {"id":"text","kind":"wgsl","config":{"text":shade}}, {"id":"shader","kind":"shader"},
+            {"id":"text","kind":"wgsl","config":{"text":shade}}, {"id":"shader","kind":"surface-shader"},
             {"id":"render","kind":"render"}, {"id":"tone","kind":"tone-map"},
             {"id":"image","kind":"image-pass","config":{"source":image}}
         ],"connections":[

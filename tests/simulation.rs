@@ -1,7 +1,9 @@
 mod common;
+mod shown;
 use common::library_node;
 use gemma::{Engine, Error, Graph, GraphError, Shape};
 use serde_json::{Value, json};
+use shown::look;
 
 async fn library(kinds: &[&str]) -> Engine {
     let mut engine = Engine::new().unwrap();
@@ -331,18 +333,18 @@ async fn advancing_and_rewinding_a_timed_feedback_loop_preserves_every_update() 
 
 #[tokio::test]
 async fn alarm_latches_each_preset_and_loops_only_while_start_is_high() {
-    let engine = library(&["alarm", "boolean", "number"]).await;
+    let engine = library(&["alarm", "toggle", "number"]).await;
     let mut g = graph(
         json!([
-            {"id":"timer","kind":"alarm","config":{"width":0.002}},
-            {"id":"go","kind":"boolean"},
-            {"id":"stop","kind":"boolean"},
+            {"id":"timer","kind":"alarm","config":{"ring":0.002}},
+            {"id":"go","kind":"toggle"},
+            {"id":"stop","kind":"toggle"},
             {"id":"setting","kind":"number","config":{"value":0.005}}
         ]),
         &[
             ("go", "value", "timer", "start"),
             ("stop", "value", "timer", "reset"),
-            ("setting", "value", "timer", "time"),
+            ("setting", "value", "timer", "duration"),
         ],
     );
     let mut live = engine.live(&g).unwrap();
@@ -373,19 +375,25 @@ async fn alarm_latches_each_preset_and_loops_only_while_start_is_high() {
     g.nodes[0]
         .config
         .insert("startPressed".into(), false.into());
-    check(44, &g, None, true);
+    check(42, &g, Some(0.002), false);
+    g.nodes[0].config.insert("startPressed".into(), true.into());
+    check(43, &g, Some(0.003), false);
+    g.nodes[0]
+        .config
+        .insert("startPressed".into(), false.into());
+    check(46, &g, None, true);
     g.nodes[0].config.insert("resetPressed".into(), true.into());
-    check(45, &g, None, false);
+    check(47, &g, None, false);
     g.nodes[0]
         .config
         .insert("resetPressed".into(), false.into());
     g.nodes[1].config.insert("value".into(), true.into());
-    check(46, &g, Some(0.003), false);
+    check(48, &g, Some(0.003), false);
     g.nodes[2].config.insert("value".into(), true.into());
-    check(47, &g, None, false);
-    check(50, &g, None, false);
+    check(49, &g, None, false);
+    check(52, &g, None, false);
     g.nodes[2].config.insert("value".into(), false.into());
-    check(51, &g, Some(0.003), false);
+    check(53, &g, Some(0.003), false);
 }
 
 #[tokio::test]
@@ -393,10 +401,10 @@ async fn alarm_uses_whole_ticks_and_rings_across_overlapping_cycles() {
     let mut engine = library(&["alarm"]).await;
     let mut g = graph(
         json!([
-            {"id":"fast","kind":"alarm","config":{"time":0.001,"width":0.0001,"startPressed":true}},
-            {"id":"zero","kind":"alarm","config":{"time":0,"startPressed":true}},
-            {"id":"overlap","kind":"alarm","config":{"time":0.02,"width":0.035,"startPressed":true}},
-            {"id":"exact","kind":"alarm","config":{"time":2.007,"width":0.001,"startPressed":true}}
+            {"id":"fast","kind":"alarm","config":{"duration":0.001,"ring":0.0001,"startPressed":true}},
+            {"id":"zero","kind":"alarm","config":{"duration":0,"startPressed":true}},
+            {"id":"overlap","kind":"alarm","config":{"duration":0.02,"ring":0.035,"startPressed":true}},
+            {"id":"exact","kind":"alarm","config":{"duration":2.007,"ring":0.001,"startPressed":true}}
         ]),
         &[],
     );
@@ -425,7 +433,7 @@ async fn an_edge_pulse_restarts_instead_of_flickering() {
     let g = graph(
         json!([
             {"id":"window","kind":"test-window","config":{"start":0.05,"width":30}},
-            {"id":"pulse","kind":"changed","config":{"width":0.1}},
+            {"id":"pulse","kind":"changed","config":{"duration":0.1}},
             {"id":"count","kind":"counter"}
         ]),
         &[
@@ -491,11 +499,11 @@ async fn a_large_chain_runs_with_a_flat_stack() {
 
 #[tokio::test]
 async fn external_input_and_delay_delivery_are_read_on_the_same_tick() {
-    let engine = library(&["boolean", "delay", "logic", "counter"]).await;
+    let engine = library(&["toggle", "delay", "logic", "counter"]).await;
     let mut g = graph(
         json!([
-            {"id":"before","kind":"boolean","config":{"value":true}},
-            {"id":"after","kind":"boolean","config":{"value":true}},
+            {"id":"before","kind":"toggle","config":{"value":true}},
+            {"id":"after","kind":"toggle","config":{"value":true}},
             {"id":"delayed","kind":"delay","config":{"delay":0.01}},
             {"id":"and","kind":"logic"},
             {"id":"counter","kind":"counter"}
@@ -508,7 +516,7 @@ async fn external_input_and_delay_delivery_are_read_on_the_same_tick() {
         ],
     );
     let mut live = engine.live(&g).unwrap();
-    let p = live.advance_before(ms(10), 10).unwrap();
+    let p = live.advance_to(ms(9), 10).unwrap();
     assert!(p.reached);
     assert_eq!(p.steps, 10);
     assert_eq!(p.time, 0.009);
@@ -536,7 +544,9 @@ async fn batch_completion_respects_the_precision_of_the_simulation_clock() {
     let first = live.advance_to(target, 2).unwrap();
     assert!(!first.reached);
     assert_eq!(first.next, Some(2. / 120.));
-    let before = live.advance_before(target, 1).unwrap();
+    let before = live
+        .advance_to(Duration::from_secs_f64(1. / 120.), 1)
+        .unwrap();
     assert!(before.reached);
     assert_eq!(before.steps, 0);
     assert_eq!(before.time, 1. / 120.);
@@ -572,7 +582,7 @@ async fn repeated_reads_and_failed_edits_do_not_shift_an_exact_tick() {
     g.simulation_hz = 120;
     let mut live = engine.live(&g).unwrap();
     let tick = Duration::from_secs_f64(1. / 120.);
-    let p = live.advance_before(tick, 10).unwrap();
+    let p = live.advance_to(Duration::ZERO, 10).unwrap();
     assert_eq!(p.next, Some(1. / 120.));
     g.nodes[0].kind = "missing".into();
     assert!(live.update(&g).is_err());
@@ -580,7 +590,7 @@ async fn repeated_reads_and_failed_edits_do_not_shift_an_exact_tick() {
     let ids = ["c".into()];
     for _ in 0..3 {
         assert_eq!(live.advance_to(tick, 1).unwrap().steps, 0);
-        live.present(&ids, None).unwrap();
+        look(&mut live, &ids, None);
         live.refresh_at(&ids, tick).unwrap();
         assert_eq!(live.results()["c"]["sample"], 2);
         assert_eq!(live.results()["c"]["t"], 1000. / 120.);
@@ -764,7 +774,9 @@ async fn transport_retains_in_flight_values_and_invalidates_the_queue_after_a_re
     let mut live = engine.live(&g).unwrap();
     let ids = ["wait".to_owned()];
     for i in 0..3 {
-        live.advance_before(ms(i), 20).unwrap();
+        if i > 0 {
+            live.advance_to(ms(i - 1), 20).unwrap();
+        }
         g.nodes[0].config.insert("value".into(), json!(i + 1));
         live.update(&g).unwrap();
         assert_eq!(live.advance_to(ms(i), 20).unwrap().queued, i as usize + 1);
@@ -1075,7 +1087,7 @@ fn oscillator() -> Graph {
         json!([
             {"id":"clock","kind":"clock"},
             {"id":"wait","kind":"delay","config":{"delay":0.25}},
-            {"id":"seed","kind":"boolean","config":{"value":false}},
+            {"id":"seed","kind":"toggle","config":{"value":false}},
             {"id":"level","kind":"switch","config":{"choices":[null,null]}},
             {"id":"invert","kind":"logic","config":{"op":"NOT"}},
             {"id":"rises","kind":"counter"},
@@ -1141,7 +1153,7 @@ async fn watchdog_quarantines_a_clock_that_stalls_after_the_first_step() {
     live.advance_to(ms(0), 1).unwrap();
     let p = live.advance_to(ms(10), 1).unwrap();
     assert!(p.next.is_some());
-    let report = live.present(&ids, None).unwrap();
+    let report = look(&mut live, &ids, None);
     assert!(
         report
             .errors
@@ -1171,7 +1183,7 @@ fn narrow_window() -> Graph {
             {"id":"previous","kind":"previous"},
             {"id":"transport","kind":"delay","config":{"delay":0.002}},
             {"id":"kick","kind":"compare","config":{"op":"<"}},
-            {"id":"exact","kind":"alarm","config":{"time":0.039,"width":0.002}},
+            {"id":"exact","kind":"alarm","config":{"duration":0.039,"ring":0.002}},
             {"id":"edges","kind":"counter"},
             {"id":"rise","kind":"sample"}
         ]),
@@ -1200,7 +1212,7 @@ fn narrow_window() -> Graph {
 async fn window_engine() -> Engine {
     library(&[
         "number", "clock", "sample", "compare", "logic", "counter", "previous", "delay", "alarm",
-        "boolean", "switch",
+        "toggle", "switch",
     ])
     .await
 }
@@ -1339,7 +1351,7 @@ async fn live_sampling_and_edits_cannot_inject_clock_ticks() {
     for _ in 0..4 {
         live.refresh_at(&ids, ms(40)).unwrap();
         assert_eq!(live.results(), &shown);
-        let view = live.present(&ids, Some(&endpoint)).unwrap();
+        let view = look(&mut live, &ids, Some(&endpoint));
         assert_eq!(view.sample.as_deref(), Some("0.04"));
         assert_eq!(
             view.displays["probe"]["plots"]["output:time"],
@@ -1347,7 +1359,7 @@ async fn live_sampling_and_edits_cannot_inject_clock_ticks() {
         );
     }
     let w = g.nodes.iter_mut().find(|n| n.id == "exact").unwrap();
-    w.config.insert("width".into(), json!(0.0025));
+    w.config.insert("ring".into(), json!(0.0025));
     live.update(&g).unwrap();
     live.refresh_at(&ids, ms(40)).unwrap();
     assert_eq!(live.results(), &shown);
@@ -1412,7 +1424,7 @@ async fn mixed_feedback_agrees_across_seeks_subsamples_and_live_step_budgets() {
                     break;
                 }
                 assert_eq!(progress.steps, budget);
-                live.present(&["level".into()], None).unwrap();
+                look(&mut live, &["level".into()], None);
             }
             live.refresh_at(&ids, target).unwrap();
             assert!(live.errors().is_empty());
@@ -1589,7 +1601,10 @@ async fn off_grid_reads_show_the_last_tick_of_pure_and_stateful_clocks() {
     let mut live = engine.live(&g).unwrap();
     let ids = ["result".into()];
     live.refresh_at(&ids, Duration::from_micros(39500)).unwrap();
-    assert_eq!(live.displays(&ids).unwrap()["result"]["driven"]["x"], 78);
+    assert_eq!(
+        look(&mut live, &ids, None).displays["result"]["driven"]["x"],
+        78
+    );
     assert_eq!(live.results()["result"]["x"], 78);
     assert_eq!(live.results()["result"]["y"], 78);
     live.refresh_at(&ids, ms(60)).unwrap();
@@ -1636,10 +1651,7 @@ async fn selecting_a_clock_with_the_same_starting_value_changes_future_samples()
     live.advance_to(ms(39), 100).unwrap();
     let contact = serde_json::from_value(json!({"node":"selector","port":"value"})).unwrap();
     assert_eq!(
-        live.present(&ids, Some(&contact))
-            .unwrap()
-            .sample
-            .as_deref(),
+        look(&mut live, &ids, Some(&contact)).sample.as_deref(),
         Some("0.039")
     );
     live.refresh_at(&ids, ms(100)).unwrap();
@@ -1699,8 +1711,8 @@ async fn the_rate_round_trips_and_only_a_successful_rate_change_resets_history()
     let mut live = engine.live(&g).unwrap();
     let ids = ["d".into()];
     for _ in 0..3 {
-        live.render(&ids).unwrap();
-        live.present(&ids, None).unwrap();
+        look(&mut live, &ids, None);
+        look(&mut live, &ids, None);
     }
     let first = live.step().unwrap();
     assert_eq!((first.tick, first.time, first.queued), (Some(0), 0., 1));
@@ -1776,12 +1788,12 @@ async fn state_is_private_frozen_and_committed_once_per_tick_including_on_consta
     drop(plan);
     let mut live = engine.live(&g).unwrap();
     let ids = ["a".into()];
-    live.render(&ids).unwrap();
+    look(&mut live, &ids, None);
     assert_eq!(live.step().unwrap().tick, Some(0));
     live.refresh_at(&ids, ms(10)).unwrap();
     for _ in 0..4 {
-        live.render(&ids).unwrap();
-        live.present(&ids, None).unwrap();
+        look(&mut live, &ids, None);
+        look(&mut live, &ids, None);
     }
     live.refresh(&ids).unwrap();
     assert_eq!(live.results()["a"]["sum"], 2);
@@ -1797,7 +1809,7 @@ async fn positive_durations_round_up_once_for_delays_and_edge_pulses() {
                 json!([
                     {"id":"source","kind":"test-window","config":{"start":1. / hz as f64,"width":1000}},
                     {"id":"d","kind":"delay","config":{"delay":width}},
-                    {"id":"rise","kind":"rising-edge","config":{"width":width}}
+                    {"id":"rise","kind":"rising-edge","config":{"duration":width}}
                 ]),
                 &[
                     ("source", "value", "d", "value"),
@@ -1996,7 +2008,7 @@ async fn a_tick_takes_over_no_preview_of_another_time_input_or_failure() {
         let mut values = Vec::new();
         for id in &ids {
             let port = serde_json::from_value(json!({"node":id,"port":"value"})).unwrap();
-            let frame = live.present(&ids, Some(&port)).unwrap();
+            let frame = look(&mut live, &ids, Some(&port));
             values.push(serde_json::from_str::<Value>(&frame.sample.unwrap()).unwrap());
             let failed = values[0].is_null();
             assert_eq!(frame.errors.contains_key("check"), failed, "at {at} ms");

@@ -4,6 +4,9 @@ mod fonts;
 mod icons;
 mod profile;
 mod shot;
+#[cfg(test)]
+#[path = "../tests/shown/mod.rs"]
+mod shown;
 
 use editor::Editor;
 use gpui::{App, AppContext, Bounds, WindowBounds, WindowOptions, px, size};

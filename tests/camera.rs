@@ -1,13 +1,15 @@
 mod common;
+mod shown;
 use common::library_node;
 use gemma::{Engine, Graph, MediaBuffer, Values};
 use serde_json::{Value, json};
+use shown::look;
 use std::time::Duration;
 
 const ROOT: &str = env!("CARGO_MANIFEST_DIR");
 
 async fn prepare(mut engine: Engine) -> Engine {
-    for kind in ["camera", "lens", "project"] {
+    for kind in ["camera", "lens", "project-point"] {
         engine.register(kind, library_node(kind)).await.unwrap();
     }
     let points = "export default {
@@ -50,7 +52,7 @@ fn camera(engine: &mut Engine, mut config: Value) -> Value {
 fn project(engine: &mut Engine, camera: &Value, point: Value) -> Values {
     let inputs = values(json!({"camera": camera, "point": point}));
     engine
-        .execute("project", &Values::new(), &inputs)
+        .execute("project-point", &Values::new(), &inputs)
         .unwrap()
         .into_iter()
         .collect()
@@ -274,7 +276,7 @@ async fn a_depth_map_hides_what_lies_behind_its_surfaces() {
         let graph = graph(
             json!([
                 {"id":"camera","kind":"camera"}, {"id":"balls","kind":"balls"},
-                {"id":"project","kind":"project","config":{"tolerance":tolerance}},
+                {"id":"project","kind":"project-point","config":{"tolerance":tolerance}},
             ]),
             &[
                 ["camera", "camera", "balls", "camera"],
@@ -333,7 +335,7 @@ async fn points_on_a_surface_are_visible_at_any_slope() {
                     {"id":"camera","kind":"camera","config":{"eye":eye}},
                     {"id":"other","kind":"camera","config":{"eye":eye}},
                     {"id":"balls","kind":"balls"}, {"id":"points","kind":"points","config":{"value":points}},
-                    {"id":"project","kind":"project"}, {"id":"free","kind":"project"},
+                    {"id":"project","kind":"project-point"}, {"id":"free","kind":"project-point"},
                 ])
             };
             let wires = [
@@ -413,7 +415,7 @@ async fn the_controls_follow_the_pointer_and_leave_cables_alone() {
     let mut drag = |g: &mut Graph, action: &str, dx: f64, dy: f64| {
         live.update(g).unwrap();
         live.refresh_at(&ids, Duration::ZERO).unwrap();
-        let face = live.displays(&ids).unwrap()["c"].clone();
+        let face = look(&mut live, &ids, None).displays["c"].clone();
         assert!(face["error"].is_null(), "{face}");
         let mut patch = Values::new();
         for (begin, share) in [(true, 0.), (false, 0.3), (false, 1.)] {
@@ -426,7 +428,11 @@ async fn the_controls_follow_the_pointer_and_leave_cables_alone() {
             live.update(g).unwrap();
         }
         live.refresh_at(&ids, Duration::ZERO).unwrap();
-        (face, patch, live.displays(&ids).unwrap()["c"].clone())
+        (
+            face,
+            patch,
+            look(&mut live, &ids, None).displays["c"].clone(),
+        )
     };
 
     for (action, dx, dy) in [

@@ -16,7 +16,7 @@
     "nodes": {
       "clock": "./clock.js",
       "progress": "./progress.js",
-      "keyframes": "./keyframes.js",
+      "curve": "./curve.js",
       "pulse": "./pulse.js",
       "alarm": "./alarm.js",
       "stagger": "./stagger.js",

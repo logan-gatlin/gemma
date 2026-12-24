@@ -280,7 +280,7 @@ mod tests {
     #[tokio::test]
     async fn a_hold_without_its_source_keeps_the_type() {
         let mut doc = Document::demo().await.unwrap();
-        let source = doc.add("boolean").unwrap();
+        let source = doc.add("toggle").unwrap();
         let hold = doc.add("hold").unwrap();
         let counter = doc.add("counter").unwrap();
         let output = port(&hold, "value");

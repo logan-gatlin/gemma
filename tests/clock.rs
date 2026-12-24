@@ -1,5 +1,7 @@
 mod common;
+mod shown;
 
+use shown::look;
 use std::time::{Duration, Instant, SystemTime};
 
 use common::library_node;
@@ -231,7 +233,7 @@ async fn dates_with_arguments_and_the_other_tools_of_date_stay_as_they_were() {
 async fn a_node_runs_at_every_tick_only_while_it_reads_the_clock() {
     let mut engine = Engine::new().unwrap();
     engine
-        .register("boolean", library_node("boolean"))
+        .register("toggle", library_node("toggle"))
         .await
         .unwrap();
     engine
@@ -267,7 +269,7 @@ async fn a_node_runs_at_every_tick_only_while_it_reads_the_clock() {
     let mut g = graph(
         1000,
         json!([
-            {"id":"lever","kind":"boolean"},{"id":"n","kind":"sometimes"},
+            {"id":"lever","kind":"toggle"},{"id":"n","kind":"sometimes"},
             {"id":"after","kind":"after"},{"id":"still","kind":"still"}
         ]),
         &[["lever", "value", "n", "on"], ["n", "now", "after", "x"]],
@@ -352,17 +354,14 @@ async fn displays_show_the_tick_of_the_values_wherever_the_cursor_is() {
         let mut live = engine.live(&graph(hz, nodes, &[])).unwrap();
         let mut presenter = Presenter::default();
         let shown = |display: &Value| display["widgets"][0]["text"].as_str().unwrap().to_owned();
-        assert_eq!(shown(&live.displays(&ids).unwrap()["n"]), "0 0 0");
+        assert_eq!(shown(&look(&mut live, &ids, None).displays["n"]), "0 0 0");
         let frame = live.prepare_preview(&ids, None, false)(&mut presenter).unwrap();
         assert_eq!(shown(&frame.displays["n"]), "0 0 0");
         live.advance_to(Duration::from_nanos(39_999_999), 100)
             .unwrap();
-        assert_eq!(shown(&live.displays(&ids).unwrap()["n"]), text);
-        assert_eq!(shown(&live.render(&ids).unwrap().displays["n"]), text);
-        assert_eq!(
-            shown(&live.present(&ids, None).unwrap().displays["n"]),
-            text
-        );
+        assert_eq!(shown(&look(&mut live, &ids, None).displays["n"]), text);
+        assert_eq!(shown(&look(&mut live, &ids, None).displays["n"]), text);
+        assert_eq!(shown(&look(&mut live, &ids, None).displays["n"]), text);
         for cursor in [None, Some(0), Some(39_400), Some(49_900), Some(3_000_100)] {
             let cursor = cursor.map(Duration::from_micros);
             let frame = live.prepare_preview_at(&ids, None, false, cursor)(&mut presenter).unwrap();
@@ -380,12 +379,12 @@ async fn displays_show_the_tick_of_the_values_wherever_the_cursor_is() {
 #[tokio::test]
 async fn traces_scroll_in_whole_ticks() {
     let mut engine = editor();
-    for kind in ["boolean", "rising-edge"] {
+    for kind in ["toggle", "rising-edge"] {
         engine.register(kind, library_node(kind)).await.unwrap();
     }
     let mut g = graph(
         10,
-        json!([{"id":"lever","kind":"boolean"},{"id":"n","kind":"rising-edge"}]),
+        json!([{"id":"lever","kind":"toggle"},{"id":"n","kind":"rising-edge"}]),
         &[["lever", "value", "n", "value"]],
     );
     let mut live = engine.live(&g).unwrap();
@@ -616,7 +615,7 @@ async fn a_live_connection_keeps_the_real_clocks_and_no_other_node_sees_them() {
     for tick in 0.. {
         assert!(Instant::now() < limit, "{seen:?}");
         live.advance_to(Duration::from_millis(tick), 1).unwrap();
-        let values = live.present(&ids, None).unwrap();
+        let values = look(&mut live, &ids, None);
         assert!(values.errors.is_empty(), "{:?}", values.errors);
         live.refresh_at(&ids[1..], Duration::from_millis(tick))
             .unwrap();

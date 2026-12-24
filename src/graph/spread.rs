@@ -98,7 +98,10 @@ pub(super) fn spread<'a>(
     loop {
         let apart = |port: &&String| {
             let (wanted, shape) = (&declared[*port], &given[*port]);
-            !wanted.accepts(shape) && wanted.takes(shape)
+            let one = |(_, item): (_, Shape)| wanted.accepts(&item);
+            let one_by_one = shape.is_list() && *wanted != Shape::Any && !wanted.is_list();
+            one_by_one && shape.items().is_some_and(one)
+                || !wanted.accepts(shape) && wanted.takes(shape)
         };
         let mut chosen: Vec<_> = ports.clone().filter(apart).collect();
         if chosen.is_empty() {

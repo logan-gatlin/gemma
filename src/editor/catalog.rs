@@ -973,6 +973,7 @@ impl Catalog {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::shown::look;
     use std::fs;
 
     #[test]
@@ -1003,7 +1004,8 @@ mod tests {
         doc.set(&id, Values::from([("count".into(), 3.into())]))
             .unwrap();
         let label = |doc: &mut Document| {
-            doc.live.displays(std::slice::from_ref(&id)).unwrap()[&id]["widgets"][0]["text"].clone()
+            look(&mut doc.live, std::slice::from_ref(&id), None).displays[&id]["widgets"][0]["text"]
+                .clone()
         };
         assert_eq!(label(&mut doc), "First 3");
         let renamed = version("Renamed", 5);
@@ -1440,7 +1442,7 @@ mod tests {
                     "export default {name:'Compass'}".into(),
                 )
                 .unwrap();
-            catalog.trash(&mut doc, "vector").unwrap();
+            catalog.trash(&mut doc, "list").unwrap();
             catalog
                 .apply(
                     &mut doc,
@@ -1450,7 +1452,7 @@ mod tests {
                 .unwrap();
             let saved = paths.read().unwrap();
             assert_eq!(saved.nodes["message"], source);
-            assert!(!saved.nodes.contains_key("vector"));
+            assert!(!saved.nodes.contains_key("list"));
             assert_eq!(saved.nodes["number"], "export default {name:'Compass'}");
             assert!(!saved.nodes.contains_key("compass"));
             assert!(
@@ -1466,7 +1468,7 @@ mod tests {
         }
         let (_, catalog) = Catalog::open(paths.read().unwrap()).unwrap();
         let entries = &catalog.entries;
-        assert!(!entries.contains_key("vector"));
+        assert!(!entries.contains_key("list"));
         assert_eq!(entries["mix"].metadata.name, "Local");
         assert!(entries.values().any(|t| t.metadata.name == "Compass"));
         let search = Search::new("caption lab");

@@ -1,7 +1,7 @@
 import { choice, color, gp, input, instruments, number, role, ui, variadic, vector } from "@gemma/core";
 import { board, clip, glass, hex, pan, picture, rescale, slats, squareRule, strip, view } from "./board.js";
 import { bounds, drawing, recall } from "./drawing.js";
-import { path } from "./path.js";
+import { path } from "./knots.js";
 
 const { abs, hypot, max, min, round } = Math;
 const sheet = { width: 264, height: 154 }, accent = "#ff9f6b";

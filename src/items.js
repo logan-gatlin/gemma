@@ -1,6 +1,6 @@
 ((api) => {
   "use strict";
-  const { lists: { isPacked, isHoled, gather, at, matches }, sameValue, sizeOf, emptyOutputs, delayTicksOf, freezeTree, trace, join } = api;
+  const { lists: { isPacked, isHoled, gather, at, matches }, sameValue, sizeOf, emptyOutputs, ticksFor, freezeTree, trace, join } = api;
   let picks = [];
 
   const plural = n => n + (n === 1 ? " item" : " items");
@@ -142,7 +142,7 @@
         draft.state = { token, serial, arrived: serial, own: old?.own ?? null };
         return empty;
       }
-      const ticks = delayTicksOf(def.delay, inputs, clock);
+      const ticks = ticksFor(inputs[def.delay], clock.simulationHz);
       draft.state = old?.own?.state ?? null;
       const pending = run(inputs, clock, old?.own ?? null, draft);
       const own = def.remembers ? Object.freeze({ inputs, outputs: Object.freeze(pending), config, state: draft.state }) : null;

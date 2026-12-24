@@ -846,7 +846,7 @@ mod tests {
         let (first, second) = (root.join("workspace.json"), two.join("Größe 🎛.json"));
         let mut desk = Desk::start(&root).await;
         for kind in [
-            "basics#boolean",
+            "basics#toggle",
             "signals#hold",
             "signals#counter",
             "signals#switch",

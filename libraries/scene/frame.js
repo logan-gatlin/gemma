@@ -1,5 +1,5 @@
 import { struct, texture } from "@gemma/core";
-import { frameShape } from "./material.js";
+import { frameShape } from "./shapes.js";
 
 export const poses = new WeakMap();
 export const historyShape = struct({

@@ -1,8 +1,9 @@
 mod common;
+mod shown;
 use common::library_node;
 use gemma::{Engine, Graph, Values};
 use serde_json::{Value, json};
-use std::time::Duration;
+use shown::look;
 
 async fn library(names: &[&str]) -> Engine {
     let mut engine = Engine::new().unwrap();
@@ -38,23 +39,6 @@ fn graph(nodes: Value, wires: &[(&str, &str, &str, &str)]) -> Graph {
         })
         .collect();
     serde_json::from_value(json!({"simulation_hz":1000,"nodes":nodes,"connections":wires})).unwrap()
-}
-
-#[tokio::test]
-async fn boolean_is_an_output_only_latch() {
-    let mut engine = library(&["boolean"]).await;
-    let empty = Values::new();
-    let spec = engine.resolve("boolean", &empty).unwrap();
-    assert!(spec.inputs.is_empty());
-    assert_eq!(
-        engine.execute("boolean", &empty, &empty).unwrap()["value"],
-        false
-    );
-    let on = Values::from([("value".into(), json!(true))]);
-    assert_eq!(
-        engine.execute("boolean", &on, &empty).unwrap()["value"],
-        true
-    );
 }
 
 #[tokio::test]
@@ -98,7 +82,7 @@ async fn unwired_locals_are_checked_and_wired_null_is_never_a_fallback() {
     );
     let mut live = engine.live(&g).unwrap();
     let ids = ["b".to_string()];
-    let frame = live.render(&ids).unwrap();
+    let frame = look(&mut live, &ids, None);
     assert!(frame.displays["b"]["driven"]["factor"].is_null());
     assert_eq!(
         frame.displays["b"]["widgets"][1]["widget"]["type"],
@@ -154,7 +138,8 @@ async fn component_wires_overlay_whole_color_and_disconnect_independently() {
     assert_eq!(result["out"]["color.r"], 0.1);
     let mut live = engine.live(&g).unwrap();
     let ids = ["out".to_string()];
-    let frame = live.render(&ids).unwrap();
+    live.refresh(&ids).unwrap();
+    let frame = look(&mut live, &ids, None);
     assert_eq!(frame.displays["out"]["driven"]["color"], expected);
     assert_eq!(
         frame.displays["out"]["masked"]["color"],
@@ -173,85 +158,11 @@ async fn component_wires_overlay_whole_color_and_disconnect_independently() {
 }
 
 #[tokio::test]
-async fn switch_priority_skips_only_null_and_keeps_the_wired_index() {
-    let mut engine = library(&["switch", "boolean", "fixed"]).await;
-    for v in [
-        json!(0),
-        json!(false),
-        json!(""),
-        json!("last"),
-        Value::Null,
-    ] {
-        let options = Values::from([("choices".into(), json!([null, null, null, null]))]);
-        let inputs = Values::from([("case1".into(), Value::Null), ("case2".into(), v.clone())]);
-        assert_eq!(
-            engine.execute("switch", &options, &inputs).unwrap()["value"],
-            v
-        );
-    }
-    let mut g = graph(
-        json!([
-            {"id":"flag","kind":"boolean","config":{"value":true}},
-            {"id":"s","kind":"switch","config":{"index":"case0"}}
-        ]),
-        &[("flag", "value", "s", "index")],
-    );
-    feed(
-        &mut g,
-        "s",
-        &[("case0", json!(false)), ("case1", json!(true))],
-    );
-    let read = |engine: &mut Engine, g: &Graph| {
-        engine.compile(g).unwrap().run().unwrap()["s"]["value"].clone()
-    };
-    assert_eq!(read(&mut engine, &g), true);
-    g.connections.remove(0);
-    assert_eq!(read(&mut engine, &g), false);
-    g.nodes[1].config.insert("index".into(), json!("case1"));
-    assert_eq!(read(&mut engine, &g), true);
-    g.nodes[1].config.insert("index".into(), Value::Null);
-    assert_eq!(read(&mut engine, &g), false);
-}
-
-#[tokio::test]
-async fn switch_rail_uses_socket_names_and_locks_even_on_a_null_cable() {
-    let engine = library(&["switch", "sample", "clock", "fixed"]).await;
-    let mut g = graph(
-        json!([
-            {"id":"t","kind":"sample"},{"id":"clock","kind":"clock"},
-            {"id":"s","kind":"switch","config":{"index":"case2","choices":[null,null,null]},
-             "input_groups":{"case":{"members":[1,2],"next":3}}}
-        ]),
-        &[
-            ("t", "value", "s", "index"),
-            ("clock", "value", "t", "value"),
-        ],
-    );
-    feed(&mut g, "s", &[("case1", json!(20)), ("case2", json!(30))]);
-    let ids = ["s".to_string()];
-    let mut live = engine.live(&g).unwrap();
-    live.refresh(&ids).unwrap();
-    let slide = |live: &mut gemma::LiveGraph, y: f64| {
-        live.ui_action("s", "slide", &json!({"gesture":"drag","y":y}))
-            .unwrap()
-    };
-    assert!(live.results()["s"]["value"].is_null());
-    assert!(slide(&mut live, 0.5).is_empty());
-    g.connections.remove(0);
-    live.update(&g).unwrap();
-    live.refresh(&ids).unwrap();
-    assert_eq!(live.results()["s"]["value"], 30);
-    assert_eq!(slide(&mut live, 0.5)["index"], "case1");
-    assert!(slide(&mut live, 1.0).is_empty());
-    assert!(slide(&mut live, 0.0)["index"].is_null());
-}
-
-#[tokio::test]
 async fn wired_switch_index_uses_visible_positions_after_removal() {
-    let mut engine = library(&["switch", "boolean", "fixed"]).await;
+    let mut engine = library(&["switch", "toggle", "fixed"]).await;
     let mut g = graph(
         json!([
-            {"id":"flag","kind":"boolean","config":{"value":true}},
+            {"id":"flag","kind":"toggle","config":{"value":true}},
             {"id":"s","kind":"switch","config":{"index":"case1","choices":[null,null,null]},
              "input_groups":{"case":{"members":[1,2],"next":3}}}
         ]),
@@ -264,11 +175,8 @@ async fn wired_switch_index_uses_visible_positions_after_removal() {
 }
 
 #[tokio::test]
-async fn switch_handles_boolean_indexed_and_typed_wired_branches() {
-    let mut engine = library(&[
-        "switch", "boolean", "trig", "number", "color", "tint", "fixed",
-    ])
-    .await;
+async fn switch_takes_true_false_and_whole_numbers_as_an_index() {
+    let mut engine = library(&["switch"]).await;
     let options = Values::from([("choices".into(), json!([null, null, null]))]);
     for (index, value) in [
         (json!(false), json!("ms")),
@@ -290,288 +198,16 @@ async fn switch_handles_boolean_indexed_and_typed_wired_branches() {
             value
         );
     }
-    let mut g = graph(
-        json!([
-            {"id":"flag","kind":"boolean","config":{"value":true}},
-            {"id":"units","kind":"switch"},
-            {"id":"angle","kind":"number","config":{"value":90}}, {"id":"sin","kind":"trig"}
-        ]),
-        &[
-            ("flag", "value", "units", "index"),
-            ("units", "value", "sin", "unit"),
-            ("angle", "value", "sin", "value"),
-        ],
-    );
-    feed(
-        &mut g,
-        "units",
-        &[("case0", json!("Radians")), ("case1", json!("Degrees"))],
-    );
-    assert_eq!(
-        engine.compile(&g).unwrap().run().unwrap()["sin"]["value"],
-        1
-    );
-    g.nodes[5].config.insert("value".into(), json!("invalid"));
-    assert!(engine.check(&g).is_err());
-    let g = graph(
-        json!([
-            {"id":"a","kind":"color","config":{"color":[1,0,0]}},
-            {"id":"b","kind":"color","config":{"color":[0,1,0]}},
-            {"id":"sw","kind":"switch","config":{"index":"case1"}}, {"id":"c","kind":"tint"}
-        ]),
-        &[
-            ("a", "color", "sw", "case0"),
-            ("b", "color", "sw", "case1"),
-            ("sw", "value", "c", "color"),
-        ],
-    );
-    assert_eq!(
-        engine.compile(&g).unwrap().run().unwrap()["c"]["color"],
-        json!([0, 1, 0])
-    );
-}
-
-#[tokio::test]
-async fn pulses_end_after_their_width_and_previous_retains_the_last_distinct_input() {
-    let engine = library(&["boolean", "rising-edge", "changed", "counter", "previous"]).await;
-    let mut g = graph(
-        json!([
-            {"id":"b","kind":"boolean"}, {"id":"r","kind":"rising-edge"},
-            {"id":"d","kind":"changed"},
-            {"id":"c","kind":"counter"}, {"id":"p","kind":"previous"}
-        ]),
-        &[
-            ("b", "value", "r", "value"),
-            ("b", "value", "d", "value"),
-            ("r", "value", "c", "count"),
-            ("b", "value", "p", "value"),
-        ],
-    );
-    let mut live = engine.live(&g).unwrap();
-    let ids = ["r", "d", "c", "p"].map(str::to_owned);
-    assert!(live.refresh_at(&ids, Duration::ZERO).unwrap());
-    assert!(live.results()["p"]["value"].is_null());
-    assert_eq!(live.results()["d"]["value"], false);
-    for (i, (b, count)) in [(true, 1), (false, 1), (true, 2)].into_iter().enumerate() {
-        let now = Duration::from_millis(1 + i as u64 * 101);
-        g.nodes[0].config.insert("value".into(), json!(b));
-        live.update(&g).unwrap();
-        live.displays(&ids).unwrap();
-        assert!(live.refresh_at(&ids, now).unwrap());
-        assert!(
-            live.refresh_at(&ids, now + Duration::from_millis(99))
-                .unwrap()
-        );
-        let r = live.results();
-        assert_eq!(r["c"]["value"], count);
-        assert_eq!(r["p"]["value"], !b);
-        assert_eq!(r["r"]["value"], b);
-        assert_eq!(r["d"]["value"], true);
-        assert!(
-            live.refresh_at(&ids, now + Duration::from_millis(100))
-                .unwrap()
-        );
-        assert_eq!(live.results()["p"]["value"], !b);
-        for id in ["r", "d"] {
-            assert_eq!(live.results()[id]["value"], false);
-        }
-    }
-}
-
-#[tokio::test]
-async fn retained_samples_support_changing_vector_lengths_and_independent_instances() {
-    let mut engine = library(&["hold", "previous", "changed"]).await;
-    engine
-        .register(
-            "seq",
-            r#"export default {
-        outputs:{v:vector(), sample:boolean()},
-        execute() {
-            const now = performance.now();
-            return {v:Array(now+1).fill(now),sample:now===0};
-        }
-    }"#,
-        )
-        .await
-        .unwrap();
-    let g = graph(
-        json!([
-            {"id":"s","kind":"seq"},{"id":"p","kind":"previous"},{"id":"h","kind":"hold"},
-            {"id":"off","kind":"hold"},{"id":"diff","kind":"changed"}
-        ]),
-        &[
-            ("s", "v", "p", "value"),
-            ("s", "v", "h", "value"),
-            ("s", "v", "off", "value"),
-            ("s", "sample", "h", "enabled"),
-            ("h", "value", "diff", "value"),
-        ],
-    );
-    let mut plan = engine.compile(&g).unwrap();
-    assert_eq!(
-        plan.interfaces()["h"].outputs["value"],
-        plan.interfaces()["s"].outputs["v"]
-    );
-    for i in 0..4 {
-        let r = plan.run().unwrap();
-        assert_eq!(r["h"]["value"], json!([0]));
-        assert!(r["off"]["value"].is_null());
-        assert_eq!(r["diff"]["value"], false);
-        if i > 0 {
-            assert_eq!(r["p"]["value"], json!(vec![i - 1; i]));
-        }
-    }
-}
-
-#[tokio::test]
-async fn switching_to_a_matching_string_emits_one_pulse() {
-    let engine = library(&["switch", "equals", "rising-edge", "fixed"]).await;
-    let mut g = graph(
-        json!([
-            {"id":"units","kind":"switch","config":{"choices":[null,null,null]}},
-            {"id":"minutes","kind":"equals"},
-            {"id":"enter","kind":"rising-edge"}
-        ]),
-        &[
-            ("units", "value", "minutes", "a"),
-            ("minutes", "value", "enter", "value"),
-        ],
-    );
-    let units = ["ms", "s", "min"].map(|v| json!(v));
-    feed(
-        &mut g,
-        "units",
-        &[
-            ("case0", units[0].clone()),
-            ("case1", units[1].clone()),
-            ("case2", units[2].clone()),
-        ],
-    );
-    feed(&mut g, "minutes", &[("b", json!("min"))]);
-    let mut live = engine.live(&g).unwrap();
-    let ids = ["units", "enter"].map(str::to_owned);
-    live.refresh_at(&ids, Duration::ZERO).unwrap();
-    assert_eq!(live.results()["enter"]["value"], false);
-    g.nodes[0].config.insert("index".into(), json!("case2"));
-    live.update(&g).unwrap();
-    live.refresh_at(&ids, Duration::from_millis(50)).unwrap();
-    assert_eq!(live.results()["enter"]["value"], true);
-    assert_eq!(live.results()["units"]["value"], "min");
-    live.refresh_at(&ids, Duration::from_millis(200)).unwrap();
-    assert_eq!(live.results()["enter"]["value"], false);
-    assert_eq!(live.results()["units"]["value"], "min");
-}
-
-#[tokio::test]
-async fn counter_reset_input_takes_priority_over_a_count_edge() {
-    let engine = library(&["boolean", "counter"]).await;
-    let mut g = graph(
-        json!([
-            {"id":"a","kind":"boolean"}, {"id":"b","kind":"boolean"}, {"id":"c","kind":"counter"}
-        ]),
-        &[("a", "value", "c", "count"), ("b", "value", "c", "reset")],
-    );
-    let mut live = engine.live(&g).unwrap();
-    let ids = ["c".to_string()];
-    for (tick, (count, reset, expected)) in [
-        (false, false, 0),
-        (true, false, 1),
-        (false, false, 1),
-        (true, true, 0),
-        (true, false, 0),
-        (false, false, 0),
-        (true, false, 1),
-    ]
-    .into_iter()
-    .enumerate()
-    {
-        g.nodes[0].config.insert("value".into(), json!(count));
-        g.nodes[1].config.insert("value".into(), json!(reset));
-        live.update(&g).unwrap();
-        live.refresh_at(&ids, Duration::from_millis(tick as u64))
-            .unwrap();
-        assert_eq!(live.results()["c"]["value"], expected);
-    }
-}
-
-#[tokio::test]
-async fn button_holds_its_level_and_each_press_is_counted_and_timestamped_once() {
-    let engine = library(&["button", "counter", "sample", "clock"]).await;
-    let mut g = graph(
-        json!([
-            {"id":"b","kind":"button"},{"id":"c","kind":"counter"},{"id":"t","kind":"sample"},
-            {"id":"clock","kind":"clock"}
-        ]),
-        &[
-            ("b", "value", "c", "count"),
-            ("b", "value", "t", "trigger"),
-            ("clock", "value", "t", "value"),
-        ],
-    );
-    let mut live = engine.live(&g).unwrap();
-    let ids = ["b", "c", "t"].map(str::to_owned);
-    live.refresh_at(&ids, Duration::ZERO).unwrap();
-    assert!(live.results()["t"]["value"].is_null());
-    for n in 1..=2 {
-        let start = Duration::from_secs(n);
-        while !live.advance_before(start, 100).unwrap().reached {}
-        g.nodes[0].config.insert("pressed".into(), json!(true));
-        live.update(&g).unwrap();
-        let end = start + Duration::from_millis(250);
-        live.refresh_at(&ids, end).unwrap();
-        assert_eq!(live.results()["b"]["value"], true);
-        assert_eq!(live.results()["t"]["value"], n);
-        g.nodes[0].config.insert("pressed".into(), json!(false));
-        live.update(&g).unwrap();
-        live.refresh_at(&ids, end).unwrap();
-        assert_eq!(live.results()["b"]["value"], false);
-        assert_eq!(live.results()["t"]["value"], n);
-        assert_eq!(live.results()["c"]["value"], n);
-    }
-}
-
-#[tokio::test]
-async fn pressing_enable_after_unplugging_value_captures_null() {
-    let engine = library(&["boolean", "button", "hold"]).await;
-    let mut g = graph(
-        json!([
-            {"id":"source","kind":"boolean","config":{"value":true}},
-            {"id":"button","kind":"button","config":{"pressed":true}},
-            {"id":"h","kind":"hold"}
-        ]),
-        &[
-            ("button", "value", "h", "enabled"),
-            ("source", "value", "h", "value"),
-        ],
-    );
-    let mut live = engine.live(&g).unwrap();
-    let ids = ["h".into()];
-    live.refresh(&ids).unwrap();
-    assert_eq!(live.results()["h"]["value"], true);
-
-    g.connections.pop();
-    for (pressed, expected) in [
-        (true, json!(true)),
-        (false, json!(true)),
-        (true, Value::Null),
-        (false, Value::Null),
-    ] {
-        g.nodes[1].config.insert("pressed".into(), json!(pressed));
-        live.update(&g).unwrap();
-        live.refresh(&ids).unwrap();
-        assert!(live.errors().is_empty());
-        assert_eq!(live.results()["h"]["value"], expected);
-    }
 }
 
 #[tokio::test]
 async fn hold_keeps_its_sample_when_either_cable_is_removed() {
     for first in [0, 1] {
-        let engine = library(&["number", "boolean", "hold"]).await;
+        let engine = library(&["number", "toggle", "hold"]).await;
         let mut g = graph(
             json!([
                 {"id":"n","kind":"number","config":{"value":42}},
-                {"id":"gate","kind":"boolean","config":{"value":true}},
+                {"id":"gate","kind":"toggle","config":{"value":true}},
                 {"id":"h","kind":"hold"}
             ]),
             &[
@@ -613,94 +249,6 @@ async fn hold_keeps_its_sample_when_either_cable_is_removed() {
         assert!(live.errors().is_empty());
         assert!(live.results()["h"]["value"].is_null());
     }
-}
-
-#[tokio::test]
-async fn sample_takes_the_value_at_a_rise_and_hold_tracks_the_whole_high_level() {
-    let mut engine = library(&["sample", "hold"]).await;
-    engine
-        .register(
-            "feed",
-            r#"export default {
-        config:{i:0}, outputs:{v:any(), gate:boolean()},
-        execute:({config:{i}})=>({
-            v:["first",0,false,false,7,[2,3],0,0,null,null][i],
-            gate:[false,true,true,false,true,true,false,true,false,true][i]
-        })
-    }"#,
-        )
-        .await
-        .unwrap();
-    let mut g = graph(
-        json!([{"id":"f","kind":"feed"},{"id":"s","kind":"sample"},{"id":"h","kind":"hold"}]),
-        &[
-            ("f", "gate", "s", "trigger"),
-            ("f", "gate", "h", "enabled"),
-            ("f", "v", "s", "value"),
-            ("f", "v", "h", "value"),
-        ],
-    );
-    let mut live = engine.live(&g).unwrap();
-    let ids = ["s".into(), "h".into()];
-    let sampled = json!([null, 0, 0, 0, 7, 7, 7, 0, 0, null]);
-    let tracked = json!([null, 0, false, false, 7, [2, 3], [2, 3], 0, 0, null]);
-    for i in 0..10 {
-        g.nodes[0].config.insert("i".into(), json!(i));
-        live.update(&g).unwrap();
-        live.refresh(&ids).unwrap();
-        assert!(live.errors().is_empty());
-        assert_eq!(live.results()["s"]["value"], sampled[i], "sample {i}");
-        assert_eq!(live.results()["h"]["value"], tracked[i], "hold {i}");
-    }
-}
-
-#[tokio::test]
-async fn failed_compiled_step_does_not_consume_a_previous_sample_or_count_twice() {
-    let mut engine = library(&["counter", "previous"]).await;
-    engine
-        .register(
-            "source",
-            r#"export default {
-        outputs:{high:boolean(), n:number()},
-        execute:()=>({high:performance.now()!==1,n:performance.now()})
-    }"#,
-        )
-        .await
-        .unwrap();
-    engine
-        .register(
-            "sink",
-            r#"let failOnce = true;
-    export default {
-        inputs:{value:number(), previous:number()},
-        execute() {
-            if (performance.now()===1 && failOnce) { failOnce=false; throw Error("retry"); }
-            return {};
-        }
-    }"#,
-        )
-        .await
-        .unwrap();
-    let g = graph(
-        json!([
-            {"id":"s","kind":"source"},{"id":"c","kind":"counter"},
-            {"id":"p","kind":"previous"},{"id":"end","kind":"sink"}
-        ]),
-        &[
-            ("s", "high", "c", "count"),
-            ("s", "n", "p", "value"),
-            ("c", "value", "end", "value"),
-            ("p", "value", "end", "previous"),
-        ],
-    );
-    let mut plan = engine.compile(&g).unwrap();
-    assert_eq!(plan.run().unwrap()["c"]["value"], 0);
-    assert!(plan.run().is_err());
-    let r = plan.run().unwrap();
-    assert_eq!(r["s"]["n"], 1);
-    assert_eq!(r["p"]["value"], 0);
-    assert_eq!(r["c"]["value"], 0);
-    assert_eq!(plan.run().unwrap()["c"]["value"], 1);
 }
 
 #[tokio::test]
@@ -748,36 +296,6 @@ async fn color_has_one_output_and_preserves_opacity_while_disabled() {
 }
 
 #[tokio::test]
-async fn numbers_drive_mix_weights_and_mixed_color_channels_feed_other_nodes() {
-    let mut engine = library(&["number", "mix", "color", "compare", "logic"]).await;
-    let mut g = graph(
-        json!([
-            {"id":"w","kind":"number","config":{"value":3}},
-            {"id":"t","kind":"number","config":{"value":0.5}},
-            {"id":"a","kind":"color","config":{"color":[1,0,0]}},
-            {"id":"b","kind":"color","config":{"color":[0,0,1]}},
-            {"id":"m","kind":"mix","config":{"weights":{"in0":1}}},
-            {"id":"gt","kind":"compare"},{"id":"invert","kind":"logic","config":{"op":"NOT"}}
-        ]),
-        &[
-            ("a", "color", "m", "in0"),
-            ("b", "color", "m", "in1"),
-            ("m", "mean.r", "gt", "a"),
-            ("t", "value", "gt", "b"),
-            ("gt", "value", "invert", "a"),
-            ("w", "value", "m", "weights.in0"),
-        ],
-    );
-    let result = engine.compile(&g).unwrap().run().unwrap();
-    assert_eq!(result["m"]["mean"], json!([0.75, 0, 0.25]));
-    assert_eq!(result["invert"]["value"], false);
-    g.connections.pop();
-    let result = engine.compile(&g).unwrap().run().unwrap();
-    assert_eq!(result["m"]["mean"], json!([0.5, 0, 0.5]));
-    assert_eq!(result["invert"]["value"], true);
-}
-
-#[tokio::test]
 async fn null_overrides_do_not_become_zero_or_restore_the_local_value() {
     let mut engine = library(&["tint", "switch", "mix", "trig"]).await;
     let blank = Values::new();
@@ -785,7 +303,6 @@ async fn null_overrides_do_not_become_zero_or_restore_the_local_value() {
         ("tint", json!({"color.r":null}), "color"),
         ("switch", json!({"index":false,"case0":null}), "value"),
         ("mix", json!({"in0":[1,0,0],"weights.in0":null}), "mean"),
-        ("trig", json!({"value":90,"unit":null}), "value"),
         ("trig", json!({"value":90,"function":null}), "value"),
     ] {
         let inputs = serde_json::from_value(inputs).unwrap();

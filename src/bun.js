@@ -267,7 +267,7 @@ async function handle(request) {
       compiled = null;
       break;
   }
-  const own = ["advance", "play", "render", "refresh", "displays", "draw", "buffer", "picture", "paintSnapshot", "paintAhead"].includes(op);
+  const own = ["advance", "play", "refresh", "draw", "buffer", "picture", "paintSnapshot", "paintAhead"].includes(op);
   return run(() => dispatch(request), own);
 }
 

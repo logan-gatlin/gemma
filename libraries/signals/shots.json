@@ -16,19 +16,19 @@
   "delay": {
     "settled": {"inputs": {"value": 1}, "at": 1.5},
     "flipping": {"config": {"delay": 2}, "inputs": {"value": 1}, "at": 0.15},
-    "running": {"config": {"delay": 0.4}, "inputs": {"value": {"node": "trig", "inputs": {"value": {"node": "clock"}}}}, "at": 3.15}
+    "running": {"config": {"delay": 0.4}, "inputs": {"value": {"node": "trig", "inputs": {"value": {"node": "math", "config": {"op": "multiply"}, "inputs": {"a": {"node": "clock"}, "b": 57}}}}}, "at": 3.15}
   },
   "hold": {
     "unplugged": {"config": {"enabled": true}},
     "long": {"config": {"enabled": true}, "inputs": {"value": "Signal from the northern observatory"}},
     "waiting": {"inputs": {"value": -123456789.98765}},
     "tracking": {"config": {"enabled": true}, "inputs": {"value": 0.62}},
-    "holding": {"inputs": {"value": {"node": "trig", "inputs": {"value": {"node": "clock"}}}, "enabled": {"node": "compare", "inputs": {"a": {"node": "pulse", "port": "value", "config": {"rate": 0.5}}, "b": 0.5}}}, "at": 2.2}
+    "holding": {"inputs": {"value": {"node": "trig", "inputs": {"value": {"node": "math", "config": {"op": "multiply"}, "inputs": {"a": {"node": "clock"}, "b": 57}}}}, "enabled": {"node": "compare", "inputs": {"a": {"node": "pulse", "port": "value", "config": {"rate": 0.5}}, "b": 0.5}}}, "at": 2.2}
   },
   "previous": {
     "wired": {"inputs": {"value": {"node": "counter", "inputs": {"count": {"node": "compare", "inputs": {"a": {"node": "pulse", "port": "value", "config": {"rate": 1}}, "b": 0.5}}}}}, "at": 4.2}
   },
   "sample": {
-    "taken": {"inputs": {"value": {"node": "trig", "inputs": {"value": {"node": "clock"}}}, "trigger": {"node": "compare", "inputs": {"a": {"node": "pulse", "port": "value", "config": {"rate": 1}}, "b": 0.5}}}, "at": 2.7}
+    "taken": {"inputs": {"value": {"node": "trig", "inputs": {"value": {"node": "math", "config": {"op": "multiply"}, "inputs": {"a": {"node": "clock"}, "b": 57}}}}, "trigger": {"node": "compare", "inputs": {"a": {"node": "pulse", "port": "value", "config": {"rate": 1}}, "b": 0.5}}}, "at": 2.7}
   }
 }

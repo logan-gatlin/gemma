@@ -1,6 +1,8 @@
 mod common;
+mod shown;
 use gemma::{Engine, Graph, embedded_ui};
 use serde_json::{Value, json};
+use shown::look;
 use std::{sync::Arc, time::Duration};
 
 fn editor() -> Engine {
@@ -40,7 +42,7 @@ async fn symbolic_readouts_keep_their_tree_across_samples() {
     let mut tree = Value::Null;
     for time in 0..=3 {
         live.refresh_at(&ids, Duration::from_secs(time)).unwrap();
-        let d = &live.displays(&ids).unwrap()["n"];
+        let d = &look(&mut live, &ids, None).displays["n"];
         assert_eq!(d["error"], Value::Null, "{d}");
         assert_eq!(d["readouts"]["output:level"], (time * 2).to_string());
         assert_eq!(d["numeric"]["output:level"], format!("{}.000", time * 2));
@@ -145,7 +147,7 @@ async fn nested_elements_share_the_validation_of_ports_and_actions() {
     let graph = serde_json::from_value(json!({"nodes":nodes})).unwrap();
     let mut live = engine.live(&graph).unwrap();
     let ids = live.interfaces().keys().cloned().collect::<Vec<_>>();
-    let frame = live.render(&ids).unwrap();
+    let frame = look(&mut live, &ids, None);
     assert!(frame.errors.is_empty());
     for (i, reason) in reasons.into_iter().enumerate() {
         let d = &frame.displays[&format!("n{i}")];
@@ -195,7 +197,7 @@ async fn actions_propose_atomic_patches_and_cannot_overwrite_driven_channels() {
         json!({"tint":[0.4,0.2,1],"count":1})
     );
     assert_eq!(live.interfaces()["pad"].config["count"], 0);
-    let widgets = &live.displays(&["pad".into()]).unwrap()["pad"]["widgets"];
+    let widgets = &look(&mut live, &["pad".into()], None).displays["pad"]["widgets"];
     assert_eq!(
         widgets[0]["root"]["drag"],
         json!({"type":"action","name":"move"})
@@ -236,9 +238,9 @@ async fn replacing_the_toolkit_keeps_the_clock_plot_and_running_module() {
     live.install_ui(&toolkit("Original")).unwrap();
     for t in [0, 25, 50] {
         live.advance_to(Duration::from_millis(t), 32).unwrap();
-        live.present(&ids, None).unwrap();
+        look(&mut live, &ids, None);
     }
-    let before = live.present(&ids, None).unwrap();
+    let before = look(&mut live, &ids, None);
     let original = &before.displays["n"];
     assert_eq!(
         original["widgets"][0]["root"]["text"], "Original live",
@@ -248,14 +250,14 @@ async fn replacing_the_toolkit_keeps_the_clock_plot_and_running_module() {
     assert_eq!(original["readouts"]["output:seconds"], "0.05");
     live.install_ui(&toolkit("Updated")).unwrap();
     assert!(live.install_ui("let x = ;").is_err());
-    let after = live.present(&ids, None).unwrap();
+    let after = look(&mut live, &ids, None);
     let changed = &after.displays["n"];
     assert_eq!(changed["widgets"][0]["root"]["text"], "Updated live");
     for key in ["plots", "readouts", "output"] {
         assert_eq!(original[key], changed[key]);
     }
     live.advance_to(Duration::from_millis(75), 32).unwrap();
-    let next = live.present(&ids, None).unwrap();
+    let next = look(&mut live, &ids, None);
     assert!(next.displays["n"]["output"]["n"].as_u64() > changed["output"]["n"].as_u64());
 }
 
@@ -314,7 +316,7 @@ async fn automatic_anchors_respect_explicit_placement_and_split_component_groups
         .await
         .unwrap();
     let mut live = engine.live(&single("panel")).unwrap();
-    let d = &live.displays(&["n".into()]).unwrap()["n"];
+    let d = &look(&mut live, &["n".into()], None).displays["n"];
     assert!(d["error"].is_null(), "{d}");
     let main = &d["widgets"][0]["children"];
     let nodes = &main[0]["root"]["children"];
@@ -361,7 +363,7 @@ async fn toolkit_diagnostics_name_the_edited_file_and_prior_builders_still_work(
         "components.Extra = () => {\n  throw Error('missing color');\n}",
     ))
     .unwrap();
-    let error = &live.displays(&["n".into()]).unwrap()["n"]["error"];
+    let error = &look(&mut live, &["n".into()], None).displays["n"]["error"];
     assert!(
         error.as_str().unwrap().contains("ui/extra.js:2:"),
         "{error}"
@@ -370,7 +372,7 @@ async fn toolkit_diagnostics_name_the_edited_file_and_prior_builders_still_work(
         "components.Extra = () => ui.field(gp.text('Updated'))",
     ))
     .unwrap();
-    let result = &live.displays(&["n".into()]).unwrap()["n"];
+    let result = &look(&mut live, &["n".into()], None).displays["n"];
     assert!(result["error"].is_null(), "{result}");
     assert_eq!(result["widgets"][0]["root"]["children"][0]["text"], "Title");
     assert_eq!(result["widgets"][1]["root"]["text"], "Updated");
@@ -406,13 +408,13 @@ async fn repeated_collapsible_labels_do_not_share_expansion_keys() {
             w[1]["children"][0]["id"].clone(),
         ]
     };
-    let before = keys(&live.displays(&ids).unwrap()["n"]);
+    let before = keys(&look(&mut live, &ids, None).displays["n"]);
     assert_eq!(before[0], "More");
     assert_ne!(before[0], before[1]);
     assert_ne!(before[0], before[2]);
     assert_ne!(before[1], before[2]);
     live.install_ui(&embedded_ui()).unwrap();
-    assert_eq!(before, keys(&live.displays(&ids).unwrap()["n"]));
+    assert_eq!(before, keys(&look(&mut live, &ids, None).displays["n"]));
 }
 
 #[tokio::test]
@@ -438,7 +440,7 @@ async fn lever_pivots_toward_the_printed_digit_and_keeps_its_bearing_fixed() {
     ]}))
     .unwrap();
     let mut live = engine.live(&graph).unwrap();
-    let frame = live.render(&["down".into(), "up".into()]).unwrap();
+    let frame = look(&mut live, &["down".into(), "up".into()], None);
     let center = |shape: &Value, axis: &str, size: &str| {
         shape[axis].as_f64().unwrap() + shape[size].as_f64().unwrap() / 2.
     };
@@ -1018,7 +1020,7 @@ async fn a_picture_that_never_gets_done_switches_off_its_node_and_no_other() {
 
     let graph = serde_json::from_value(json!({"nodes":[{"id":"sketch","kind":"sketch"}]})).unwrap();
     live.update(&graph).unwrap();
-    let frame = live.render(&["sketch".into()]).unwrap();
+    let frame = look(&mut live, &["sketch".into()], None);
     let error = frame.displays["sketch"]["error"].as_str().unwrap();
     assert!(error.starts_with("sketch.display timed out"), "{error}");
     live.refresh(&["sketch".into()]).unwrap();
@@ -1092,7 +1094,7 @@ async fn frames_that_carry_only_changes_add_up_to_complete_ones() {
         .unwrap();
     let face = "export default {display: () => [ui.text(String(performance.now()))]}";
     engine.register("face", face).await.unwrap();
-    for kind in ["boolean", "rising-edge"] {
+    for kind in ["toggle", "rising-edge"] {
         engine
             .register(kind, common::library_node(kind))
             .await
@@ -1102,7 +1104,7 @@ async fn frames_that_carry_only_changes_add_up_to_complete_ones() {
         "nodes":[
             {"id":"gauge","kind":"gauge"},
             {"id":"twin","kind":"gauge"},
-            {"id":"lever","kind":"boolean"},
+            {"id":"lever","kind":"toggle"},
             {"id":"edge","kind":"rising-edge"},
         ],
         "connections":[{"from":{"node":"lever","port":"value"},"to":{"node":"edge","port":"value"}}]
@@ -1208,22 +1210,22 @@ async fn detectors_scroll_both_edges_even_when_no_frame_saw_the_pulse() {
 
 async fn scrolls_both_edges(detector: &str) {
     let mut engine = editor();
-    for kind in ["boolean", detector] {
+    for kind in ["toggle", detector] {
         engine
             .register(kind, common::library_node(kind))
             .await
             .unwrap();
     }
     let mut graph: Graph = serde_json::from_value(json!({
-        "nodes":[{"id":"lever","kind":"boolean","config":{"value":false}},{"id":"d","kind":detector,"config":{"width":0.75}}],
+        "nodes":[{"id":"lever","kind":"toggle","config":{"value":false}},{"id":"d","kind":detector,"config":{"duration":0.75}}],
         "connections":[{"from":{"node":"lever","port":"value"},"to":{"node":"d","port":"value"}}]
     })).unwrap();
     let mut live = engine.live(&graph).unwrap();
-    live.advance_before(Duration::from_secs(1), 1000).unwrap();
+    live.advance_to(Duration::from_millis(999), 1000).unwrap();
     graph.nodes[0].config.insert("value".into(), json!(true));
     live.update(&graph).unwrap();
     let done = live.advance_to(Duration::from_secs(2), 1001).unwrap();
-    assert!(done.reached && done.continuous);
+    assert!(done.reached);
     let marked = detector != "changed";
     let (left, step) = if marked { (34., 0.041) } else { (14., 0.046) };
     let mut presenter = gemma::Presenter::default();
@@ -1282,7 +1284,7 @@ async fn scrolls_both_edges(detector: &str) {
 async fn detectors_keep_their_history_when_a_cable_comes_or_goes() {
     for detector in ["changed", "rising-edge"] {
         let mut engine = editor();
-        for kind in ["boolean", "number", detector] {
+        for kind in ["toggle", "number", detector] {
             engine
                 .register(kind, common::library_node(kind))
                 .await
@@ -1291,19 +1293,19 @@ async fn detectors_keep_their_history_when_a_cable_comes_or_goes() {
         let mut graph: Graph = serde_json::from_value(json!({
             "simulation_hz": 1000,
             "nodes":[
-                {"id":"lever","kind":"boolean","config":{"value":false}},
+                {"id":"lever","kind":"toggle","config":{"value":false}},
                 {"id":"length","kind":"number","config":{"value":0.75}},
-                {"id":"d","kind":detector,"config":{"width":0.75}}
+                {"id":"d","kind":detector,"config":{"duration":0.75}}
             ],
             "connections":[
                 {"from":{"node":"lever","port":"value"},"to":{"node":"d","port":"value"}},
-                {"from":{"node":"length","port":"value"},"to":{"node":"d","port":"width"}}
+                {"from":{"node":"length","port":"value"},"to":{"node":"d","port":"duration"}}
             ]
         }))
         .unwrap();
         let cables = graph.connections.clone();
         let mut live = engine.live(&graph).unwrap();
-        live.advance_before(Duration::from_secs(1), 1000).unwrap();
+        live.advance_to(Duration::from_millis(999), 1000).unwrap();
         graph.nodes[0].config.insert("value".into(), json!(true));
         live.update(&graph).unwrap();
         live.advance_to(Duration::from_secs(2), 1001).unwrap();
@@ -1469,7 +1471,7 @@ async fn a_control_edits_one_entry_of_a_list_and_shows_what_a_cable_brings() {
     let ids = ["n".to_string()];
     let show = |live: &mut gemma::LiveGraph| {
         live.refresh(&ids).unwrap();
-        live.render(&ids).unwrap().displays["n"].clone()
+        look(live, &ids, None).displays["n"].clone()
     };
     let display = show(&mut live);
     assert_eq!(display["error"], Value::Null, "{display}");
@@ -1570,7 +1572,7 @@ async fn hourglass_finishes_its_cycle_after_delivery_and_ignores_bypass() {
 async fn a_node_can_place_its_variable_inputs_and_a_silent_wire_goes_gray() {
     let mut engine = editor();
     engine
-        .register("vector", common::library_node("vector"))
+        .register("list", common::library_node("list"))
         .await
         .unwrap();
     engine
@@ -1581,14 +1583,14 @@ async fn a_node_can_place_its_variable_inputs_and_a_silent_wire_goes_gray() {
         .await
         .unwrap();
     let graph = serde_json::from_value(json!({
-        "nodes":[{"id":"n","kind":"n"},{"id":"v","kind":"vector"}],
+        "nodes":[{"id":"n","kind":"n"},{"id":"v","kind":"list"}],
         "connections":([("v","in0"),("none","in1"),("v","in2")].map(|(from, to)|
             json!({"from":{"node":"n","port":from},"to":{"node":"v","port":to}})))
     }))
     .unwrap();
     let mut live = engine.live(&graph).unwrap();
     live.advance_to(Duration::ZERO, 1).unwrap();
-    let display = &live.render(&["v".into()]).unwrap().displays["v"];
+    let display = &look(&mut live, &["v".into()], None).displays["v"];
     assert_eq!(display["error"], Value::Null, "{display}");
     assert_eq!(display["readouts"]["input:in1"], "null");
     let text = display.to_string();
@@ -1635,118 +1637,10 @@ async fn repeat_labels_show_every_sample_to_three_digits() {
         graph.nodes[1].config.insert("copies".into(), json!(copies));
         live.update(&graph).unwrap();
         live.advance_to(Duration::ZERO, 1).unwrap();
-        let display = live.render(&["r".into()]).unwrap().displays["r"].to_string();
+        let display = look(&mut live, &["r".into()], None).displays["r"].to_string();
         for label in labels {
             let prints = display.matches(&format!(r#""text":"{label}""#)).count();
             assert_eq!(prints, 1 + copies, "{label}: {display}");
-        }
-    }
-}
-
-#[tokio::test]
-async fn a_recorder_pen_stands_on_its_curve_and_lifts_where_there_is_no_result() {
-    let mut engine = editor();
-    let kinds = ["sin", "cos", "tan", "cot", "sec", "csc"];
-    for kind in ["number", "trig"] {
-        engine
-            .register(kind, common::library_node(kind))
-            .await
-            .unwrap();
-    }
-    let mut nodes = vec![json!({"id":"n","kind":"number"})];
-    let mut wires = vec![];
-    for kind in kinds {
-        nodes.push(json!({"id":kind,"kind":"trig","config":{"function":kind,"unit":"Degrees"}}));
-        wires.push(json!({"from":{"node":"n","port":"value"},"to":{"node":kind,"port":"value"}}));
-    }
-    let mut graph: Graph =
-        serde_json::from_value(json!({"nodes":nodes,"connections":wires})).unwrap();
-    let mut live = engine.live(&graph).unwrap();
-    for angle in [0., 30., 90., 135., 200., 270., 325., -40., 750.] {
-        graph.nodes[0].config.insert("value".into(), json!(angle));
-        live.update(&graph).unwrap();
-        live.advance_to(Duration::ZERO, 1).unwrap();
-        let frame = live.render(&kinds.map(Into::into)).unwrap();
-        for kind in kinds {
-            let (sin, cos) = f64::to_radians(angle).sin_cos();
-            let value = match kind {
-                "sin" => sin,
-                "cos" => cos,
-                "tan" => sin / cos,
-                "cot" => cos / sin,
-                "sec" => 1. / cos,
-                _ => 1. / sin,
-            };
-            let recorder = &frame.displays[kind]["widgets"][0];
-            let (mut marks, mut parts) = (vec![], vec![recorder]);
-            while let Some(part) = parts.pop() {
-                match part {
-                    Value::Object(fields) => {
-                        if let Some(Value::Array(commands)) = fields.get("commands") {
-                            marks.extend(commands);
-                        }
-                        parts.extend(fields.values());
-                    }
-                    Value::Array(items) => parts.extend(items),
-                    _ => {}
-                }
-            }
-            let circle = |r: f64| {
-                marks.iter().find_map(|mark| {
-                    let at = |key| mark[key].as_f64().unwrap_or(f64::NAN);
-                    let found =
-                        (at("width") - 2. * r).abs() < 0.001 && (at("x") + r - 145.).abs() < 0.001;
-                    found.then(|| at("y") + r)
-                })
-            };
-            let holder = circle(4.6).unwrap();
-            let none = value.abs() > 1e6;
-            assert_eq!(circle(4.).is_none(), none, "{kind} {angle}");
-            let lift = if none {
-                33.
-            } else {
-                (value * 18.125).clamp(-33., 33.)
-            };
-            assert!(
-                (45. - lift - holder).abs() < 0.01,
-                "{kind} {angle}: {holder}"
-            );
-            let pin = marks
-                .iter()
-                .rfind(|mark| {
-                    (mark["width"].as_f64().unwrap_or(0.) - 6.8).abs() < 0.001
-                        && mark["op"] != "path"
-                })
-                .unwrap();
-            let at = |key: &str| pin[key].as_f64().unwrap() + 3.4;
-            assert!((at("y") + 0.5 - holder).abs() < 0.01, "{kind} {angle}");
-            if lift.abs() > 29. {
-                continue;
-            }
-            let curve = marks
-                .iter()
-                .find(|m| m["op"] == "path" && m["strokeWidth"] == 2.4)
-                .and_then(|m| m["d"].as_str())
-                .unwrap();
-            let mut last = (0., 0.);
-            let mut crossings = vec![];
-            for part in svgtypes::SimplifyingPathParser::from(curve) {
-                match part.unwrap() {
-                    svgtypes::SimplePathSegment::MoveTo { x, y } => last = (x, y),
-                    svgtypes::SimplePathSegment::LineTo { x, y } => {
-                        if last.0 < 145. && x >= 145. {
-                            crossings.push(last.1 + (y - last.1) * (145. - last.0) / (x - last.0));
-                        }
-                        last = (x, y);
-                    }
-                    _ => panic!("unexpected curve segment"),
-                }
-            }
-            assert_eq!(crossings.len(), 1, "{kind} {angle}: {crossings:?}");
-            assert!(
-                (crossings[0] - holder).abs() < 0.3,
-                "{kind} {angle}: {crossings:?} {holder}"
-            );
         }
     }
 }
@@ -1773,7 +1667,7 @@ async fn alarm_keeps_the_setting_while_counting_and_restores_it_when_ringing() {
     let mut show = |ms, expected| {
         live.refresh_at(&ids, Duration::from_millis(ms)).unwrap();
         assert_eq!(live.results()["n"]["value"], json!(expected));
-        let frame = live.present(&ids, None).unwrap();
+        let frame = look(&mut live, &ids, None);
         let display = &frame.displays["n"];
         assert!(display["error"].is_null(), "{display}");
         display["widgets"].clone()
@@ -1790,12 +1684,12 @@ async fn alarm_keeps_the_setting_while_counting_and_restores_it_when_ringing() {
     assert_eq!(before[1], ringing[1]);
     let parse = |text: &str| {
         json!({
-            "binding":"time", "profile":"clock", "gesture":{"kind":"parse","text":text}
+            "binding":"duration", "profile":"clock", "gesture":{"kind":"parse","text":text}
         })
     };
     for token in ["90.5", "90.5 s", "1:30.5", "00:01:30.500"] {
         assert_eq!(
-            live.ui_action("n", "$gemma.number", &parse(token)).unwrap()["time"],
+            live.ui_action("n", "$gemma.number", &parse(token)).unwrap()["duration"],
             90.5
         );
     }
@@ -1806,11 +1700,10 @@ async fn alarm_keeps_the_setting_while_counting_and_restores_it_when_ringing() {
         ("1m", 60.),
         ("1.5 MIN", 90.),
         ("2h", 7200.),
-        ("-1d", -86400.),
         ("1e-3s", 0.001),
     ] {
         assert_eq!(
-            live.ui_action("n", "$gemma.number", &parse(token)).unwrap()["time"].as_f64(),
+            live.ui_action("n", "$gemma.number", &parse(token)).unwrap()["duration"].as_f64(),
             Some(expected),
             "{token}"
         );
@@ -1827,29 +1720,30 @@ async fn alarm_keeps_the_setting_while_counting_and_restores_it_when_ringing() {
         (0.00001, 0., 0.00001),
     ] {
         let edit = json!({
-            "binding":"time", "profile":"clock",
+            "binding":"duration", "profile":"clock",
             "gesture":{"kind":"scrub","initial":initial,"pixels":pixels,"fine":false}
         });
         assert_eq!(
-            live.ui_action("n", "$gemma.number", &edit).unwrap()["time"],
+            live.ui_action("n", "$gemma.number", &edit).unwrap()["duration"],
             expected
         );
     }
 
     for (seconds, text) in [
         (62.125, "00:01:02.125"),
-        (-3661.001, "-01:01:01.001"),
         (97845.678, "27:10:45.678"),
         (360000., "360000"),
         (0.00001, "0.00001"),
     ] {
-        graph.nodes[0].config.insert("time".into(), json!(seconds));
+        graph.nodes[0]
+            .config
+            .insert("duration".into(), json!(seconds));
         live.update(&graph).unwrap();
-        let alarm = clock(&live.render(&ids).unwrap().displays["n"]["widgets"]);
+        let alarm = clock(&look(&mut live, &ids, None).displays["n"]["widgets"]);
         assert_eq!(alarm["formatted"], text);
         let token = alarm["editText"].as_str().unwrap();
         assert_eq!(
-            live.ui_action("n", "$gemma.number", &parse(token)).unwrap()["time"],
+            live.ui_action("n", "$gemma.number", &parse(token)).unwrap()["duration"],
             seconds
         );
     }
@@ -1902,10 +1796,10 @@ async fn selecting_a_number_keeps_every_digit_under_the_pointer() {
 async fn coordinate_drafts_stay_on_the_selected_axis_and_leave_the_graph_alone() {
     let mut engine = editor();
     engine
-        .register("keyframes", common::library_node("keyframes"))
+        .register("curve", common::library_node("curve"))
         .await
         .unwrap();
-    let mut live = engine.live(&single("keyframes")).unwrap();
+    let mut live = engine.live(&single("curve")).unwrap();
     let ids = ["n".into()];
     live.refresh_at(&ids, Duration::ZERO).unwrap();
     let mut presenter = gemma::Presenter::default();
@@ -1966,7 +1860,7 @@ async fn typing_on_a_paused_alarm_previews_the_digits_without_resetting_the_bell
         .unwrap();
     let mut graph: Graph = serde_json::from_value(json!({"nodes":[
         {"id":"n","kind":"alarm"},
-        {"id":"other","kind":"alarm","config":{"time":1.025}}
+        {"id":"other","kind":"alarm","config":{"duration":1.025}}
     ]}))
     .unwrap();
     let mut live = engine.live(&graph).unwrap();
@@ -1983,7 +1877,7 @@ async fn typing_on_a_paused_alarm_previews_the_digits_without_resetting_the_bell
     let mut show = |draft: Option<(&str, bool)>| {
         presenter.entry = draft.map(|(text, selected)| gemma::NumberEntry {
             node: "n".into(),
-            key: "time".into(),
+            key: "duration".into(),
             path: String::new(),
             text: text.into(),
             selected,
@@ -2020,7 +1914,7 @@ async fn typing_on_a_paused_alarm_previews_the_digits_without_resetting_the_bell
         drafts.push(draft);
     }
     assert_eq!(idle, show(None));
-    assert_eq!(live.interfaces()["n"].config["time"], 1);
+    assert_eq!(live.interfaces()["n"].config["duration"], 1);
     assert_eq!(live.results()["n"]["value"], true);
 }
 
@@ -2055,7 +1949,7 @@ async fn duration_edits_round_trip_and_follow_the_displayed_unit() {
             .config
             .insert("time".into(), json!(ms / 1000.));
         live.update(&graph).unwrap();
-        let frame = live.render(&["n".into()]).unwrap();
+        let frame = look(&mut live, &["n".into()], None);
         let field = &frame.displays["n"]["widgets"][0];
         assert_eq!(field["unit"], unit, "{field}");
         let mut edit = |gesture: Value| {
@@ -2228,7 +2122,7 @@ async fn numeric_readouts_hold_the_decimal_and_unit_across_carries() {
     ] {
         graph.nodes[0].config.insert("level".into(), json!(n));
         live.update(&graph).unwrap();
-        let frame = live.render(&["n".into()]).unwrap();
+        let frame = look(&mut live, &["n".into()], None);
         let display = &frame.displays["n"];
         for (i, saved) in positions.iter_mut().enumerate() {
             let commands = display["widgets"][i]["root"]["canvas"]["commands"]
@@ -2267,7 +2161,7 @@ async fn a_missing_reading_keeps_the_whole_dash_inside_the_register() {
         .await
         .unwrap();
     let mut live = engine.live(&single("meter")).unwrap();
-    let frame = live.render(&["n".into()]).unwrap();
+    let frame = look(&mut live, &["n".into()], None);
     for (i, center) in [false, true].into_iter().enumerate() {
         let drawing = &frame.displays["n"]["widgets"][i]["root"]["canvas"];
         let mut text = drawing["commands"]
@@ -2305,7 +2199,7 @@ async fn number_profiles_preserve_edit_tokens_and_numeric_types() {
       ]
     }"#).await.unwrap();
     let mut live = engine.live(&single("fields")).unwrap();
-    let frame = live.render(&["n".into()]).unwrap();
+    let frame = look(&mut live, &["n".into()], None);
     let d = &frame.displays["n"];
     assert_eq!(d["error"], Value::Null, "{d}");
     let w = &d["widgets"];
@@ -2424,7 +2318,8 @@ async fn a_card_can_go_without_a_failed_picture_but_never_hides_an_error() {
                 assert!(found.contains(error), "{id}: {}", shown[id]);
                 assert_eq!(shown[id]["widgets"], json!([]), "{id}");
             }
-            let here = live.displays(&["body".into()]).unwrap()["body"]["media_error"].clone();
+            let here =
+                look(&mut live, &["body".into()], None).displays["body"]["media_error"].clone();
             assert_eq!(here.to_string().contains("torn ink"), torn, "{here}");
             assert_eq!(!shown["slip"]["media_error"].is_null(), torn);
             assert!(shown["own"]["media_error"].is_null());

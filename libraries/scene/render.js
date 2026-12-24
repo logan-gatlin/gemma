@@ -1,7 +1,7 @@
 import { array, choice, glance, instruments, mediaError, readBuffer, role, texture, ui, union } from "@gemma/core";
 import { poses } from "./frame.js";
 import { draw, isClosed, lightFrom, mostTriangles } from "./raster.js";
-import { frameShape, geometry as Mesh, objectShape, lightShape, sampling, shaderShape } from "./material.js";
+import { frameShape, geometry as Mesh, objectShape, lightShape, sampling, shaderShape } from "./shapes.js";
 import { shadowMaps } from "./shadows.js";
 import { colorWidth } from "./surface.js";
 import { cameraShape, mapSize } from "./view.js";

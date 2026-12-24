@@ -16,7 +16,7 @@
     "nodes": {
       "math": "./math.js",
       "trig": "./trig.js",
-      "remap": "./remap.js",
+      "linear-interpolate": "./linear-interpolate.js",
       "range": "./range.js",
       "clamp": "./clamp.js",
       "compare": "./compare.js",

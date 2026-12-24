@@ -6,10 +6,10 @@ export default {
   </svg>`,
   accent: "#c5acff",
   name: "Equals", description: "Test whether two values match",
-  tags: ["equal", "compare", "choice", "condition"],
+  tags: ["equal", "compare", "choice", "condition", "empty", "has value"],
   inputs: { a: any(), b: any() },
   outputs: { value: boolean() },
   labels: { outputs: { value: "Result" } },
-  execute: ({ inputs: { a, b } }) => a === null || b === null ? null : { value: equalValues(a, b) },
+  execute: ({ inputs: { a, b } }) => ({ value: equalValues(a, b) }),
   display: context => [instruments.equality(context.output("value"))],
 };

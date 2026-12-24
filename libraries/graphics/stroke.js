@@ -1,11 +1,10 @@
-import { measure, pointAt, polyline, segments, steps, still, straight, tangentAt } from "./path.js";
+import { measure, pointAt, polyline, segments, steps, still, straight, tangentAt } from "./knots.js";
 
 const { PI, abs, acos, atan2, ceil, cos, hypot, max, min, sin, tan } = Math;
 const miterLimit = 10;
 
 export function dash(path, pattern, offset = 0) {
-  const lengths = pattern.length % 2 ? [...pattern, ...pattern] : pattern;
-  if (lengths.some(n => !(n >= 0))) throw RangeError("Expected dashes and gaps of zero or more");
+  const lengths = (pattern.length % 2 ? [...pattern, ...pattern] : pattern).map(n => max(0, n));
   const period = lengths.reduce((sum, n) => sum + n, 0);
   if (!lengths.some((n, i) => i % 2 && n > 0)) return path;
   return { contours: path.contours.flatMap(contour => cut(contour, lengths, period, offset)) };

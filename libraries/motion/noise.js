@@ -1,4 +1,4 @@
-import { input, instruments, integer, number, union } from "@gemma/core";
+import { input, instruments, number, union } from "@gemma/core";
 import { place, positionOf } from "./elements.js";
 import { bent, draw } from "./follow.js";
 import { terrain } from "./terrain.js";
@@ -16,7 +16,7 @@ export default {
     detail: input(number(), 0),
     seed: input(number(), 0),
   },
-  validate: { place: number(), detail: n => n >= 0 && n <= 1, seed: integer() },
+  validate: { place: number() },
   outputs: { value: number() },
   execute({ inputs: { place, detail, seed } }) {
     if (place === null || detail === null || seed === null) return null;

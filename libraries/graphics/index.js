@@ -1,4 +1,4 @@
-export { path, knot, polyline, segments, straight, pointAt, tangentAt, split, join, reverse, steps, flatten, nearest, measure } from "./path.js";
+export { path, knot, polyline, segments, straight, pointAt, tangentAt, split, join, reverse, steps, flatten, nearest, measure } from "./knots.js";
 export { tape, trim } from "./tape.js";
 export { rounded, line, rectangle, ellipse, polygon, through } from "./outlines.js";
 export { dash, rings, outline } from "./stroke.js";

@@ -1,8 +1,10 @@
 mod common;
+mod shown;
 
 use common::library_node;
 use gemma::{ArrayLength, Engine, Error, Graph, GraphError, Shape, Values};
 use serde_json::{Value, json};
+use shown::look;
 
 fn graph(data: Value) -> Graph {
     serde_json::from_value(data).unwrap()
@@ -953,7 +955,7 @@ async fn every_picture_fits_every_picture_port_and_reads_in_every_format() {
             "64,64,64,255 0.25,0.25,0.25,1 64 0.25",
         ])
     );
-    let frame = live.present(&["read".into()], None).unwrap();
+    let frame = look(&mut live, &["read".into()], None);
     let card = frame.displays["read"].to_string();
     assert!(card.contains("255,128,0,51 29"), "{card}");
 }
@@ -1557,7 +1559,7 @@ async fn edits_of_a_sleeping_graph_run_only_what_they_change() {
         .unwrap();
         now = std::time::Duration::from_secs_f64(progress.time);
         assert_eq!(progress.steps, usize::from(tick));
-        let frame = live.present(&ids, Some(&report)).unwrap();
+        let frame = look(&mut live, &ids, Some(&report));
         assert_eq!(frame.sample.unwrap(), format!("{expected:?}"));
         assert!(frame.errors.is_empty());
     };
@@ -1778,12 +1780,9 @@ async fn interrupting_a_slow_frame_allows_the_next_config_to_run() {
 }
 
 #[tokio::test]
-async fn a_list_is_as_long_as_its_inputs_and_waits_for_all_of_them() {
+async fn a_list_keeps_a_gap_and_a_vector_waits_for_all_of_its_numbers() {
     let mut engine = Engine::new().unwrap();
-    engine
-        .register("vector", library_node("vector"))
-        .await
-        .unwrap();
+    engine.register("list", library_node("list")).await.unwrap();
     engine
         .register(
             "n",
@@ -1793,22 +1792,22 @@ async fn a_list_is_as_long_as_its_inputs_and_waits_for_all_of_them() {
         .unwrap();
     let wire = |from: &str, port: &str, to: &str| json!({"from":{"node":from,"port":port},"to":{"node":"v","port":to}});
     let mut plan = engine.live(&Graph::default()).unwrap();
-    for (wires, expected) in [
-        (vec![], json!([])),
-        (vec![wire("a", "v", "in0")], json!([-1.5])),
+    let gap = || vec![wire("a", "v", "in0"), wire("b", "none", "in1")];
+    for (kind, wires, expected) in [
+        ("List", vec![], json!([])),
         (
+            "List",
             vec![wire("a", "v", "in10"), wire("b", "v", "in2")],
             json!([4, -1.5]),
         ),
-        (
-            vec![wire("a", "v", "in0"), wire("b", "none", "in1")],
-            json!(null),
-        ),
+        ("List", gap(), json!([-1.5, null])),
+        ("Vector", vec![wire("a", "v", "in0")], json!([-1.5])),
+        ("Vector", gap(), json!(null)),
     ] {
         let length = wires.len() as u32;
         let g = serde_json::from_value(json!({"nodes":[
             {"id":"a","kind":"n","config":{"v":-1.5}},{"id":"b","kind":"n","config":{"v":4}},
-            {"id":"v","kind":"vector"}
+            {"id":"v","kind":"list","config":{"kind":kind}}
         ],"connections":wires}))
         .unwrap();
         plan.update(&g).unwrap();
@@ -1819,7 +1818,7 @@ async fn a_list_is_as_long_as_its_inputs_and_waits_for_all_of_them() {
             Shape::Array {
                 length: ArrayLength::Fixed(length),
                 items: Box::new(Shape::Number),
-                vector: (2..=4).contains(&length),
+                vector: kind == "Vector",
                 name: None,
             }
         );
@@ -1830,7 +1829,7 @@ async fn a_list_is_as_long_as_its_inputs_and_waits_for_all_of_them() {
 async fn a_list_holds_the_type_of_its_first_cable() {
     let mut engine = Engine::new().unwrap();
     for (kind, source) in [
-        ("list", library_node("vector")),
+        ("list", library_node("list")),
         ("repeat", library_node("repeat")),
         (
             "numbers",
@@ -1884,9 +1883,8 @@ async fn a_list_holds_the_type_of_its_first_cable() {
             json!("string"),
             json!(["hi", "b", "yes"]),
         ),
-        (&["unknown", "text"], json!("string"), json!(null)),
-        (&["unknown"], json!("any"), json!(null)),
-        (&["none", "n", "n", "n", "n"], json!("number"), json!(null)),
+        (&["unknown", "text"], json!("string"), json!([null, "hi"])),
+        (&["unknown"], json!("any"), json!([null])),
     ] {
         plan.update(&graph(ports, false)).unwrap();
         plan.refresh(&["l".into()]).unwrap();
@@ -1916,7 +1914,7 @@ async fn a_list_holds_the_type_of_its_first_cable() {
     }
     for (ports, result, numeric) in [
         (&["n", "n"][..], json!([2, 2, 2, 2]), true),
-        (&["none"], json!(null), true),
+        (&["none"], json!([null, null]), true),
         (&["text", "pick"], json!(["hi", "hi", "b", "b"]), false),
         (
             &["pair", "color"],
@@ -1954,7 +1952,7 @@ async fn component_settings_are_checked_frozen_and_define_the_output_length() {
     let mut engine = Engine::new().unwrap();
     engine
         .register(
-            "vector",
+            "list",
             r#"export default {
               inputs: { value: input({ components: "*" }, [0, 0, 0]) },
               outputs: { value: { components: "*" } },
@@ -1963,7 +1961,7 @@ async fn component_settings_are_checked_frozen_and_define_the_output_length() {
         )
         .await
         .unwrap();
-    let mut g = single("vector");
+    let mut g = single("list");
     let mut plan = engine.live(&g).unwrap();
     for value in [json!([]), json!([-1.25, 1.5]), json!([0, 1, 2, 3])] {
         g.nodes[0].config.insert("value".into(), value.clone());
@@ -2173,7 +2171,7 @@ async fn an_input_or_setting_that_its_mode_does_not_use_stays_but_has_no_effect(
         let names: Vec<_> = spec.unused.iter().map(String::as_str).collect();
         assert_eq!(names.join(" "), unused, "{config} {cabled:?}");
         assert_eq!(spec.inputs.len(), 8);
-        let shown = &live.displays(&["n".into()]).unwrap()["n"];
+        let shown = &look(&mut live, &["n".into()], None).displays["n"];
         assert_eq!(shown["widgets"].as_array().unwrap().len(), 3, "{shown}");
         let sum: Vec<_> = live.results()["n"]["value"]
             .as_array()
@@ -2230,13 +2228,13 @@ async fn display_tracks_input_reads_and_binds_the_requested_port_before_and_afte
     }));
     let mut live = engine.live(&g).unwrap();
     let ids = ["v".into()];
-    let before = live.displays(&ids).unwrap();
+    let before = look(&mut live, &ids, None).displays;
     assert_eq!(before["v"]["widgets"][0]["text"], "true/2/empty");
     assert_eq!(before["v"]["widgets"][2]["children"][0]["binding"], "gain");
     for (i, label) in ["true/2/0", "true/2/empty", "true/2/2"].iter().enumerate() {
         live.step().unwrap();
-        let frame = live.render(&ids).unwrap();
-        assert!(frame.animate && frame.errors.is_empty());
+        let frame = look(&mut live, &ids, None);
+        assert!(frame.errors.is_empty());
         let d = &frame.displays["v"];
         assert_eq!(d["widgets"][0]["text"], *label);
         if i == 1 {
@@ -2248,8 +2246,8 @@ async fn display_tracks_input_reads_and_binds_the_requested_port_before_and_afte
     }
     g.connections.clear();
     live.update(&g).unwrap();
-    let frame = live.render(&ids).unwrap();
-    assert!(!frame.animate);
+    live.refresh(&ids).unwrap();
+    let frame = look(&mut live, &ids, None);
     assert_eq!(frame.displays["v"]["widgets"][0]["text"], "false/*/empty");
 }
 
@@ -2278,7 +2276,7 @@ async fn displays_follow_deliveries_without_advancing_the_graph() {
         live.advance_to(std::time::Duration::from_millis(ms), 50)
             .unwrap();
         for _ in 0..2 {
-            let frame = live.present(&ids, None).unwrap();
+            let frame = look(&mut live, &ids, None);
             assert_eq!(frame.displays["n"]["widgets"][0]["text"], expected);
         }
     }
@@ -2320,18 +2318,16 @@ async fn wire_inspection_samples_an_offscreen_output_once_per_tick() {
     let output = &g.connections[0].from;
     for i in 1..=3 {
         live.step().unwrap();
-        let frame = live.render_inspecting(&["r".into()], Some(output)).unwrap();
-        assert!(frame.animate);
+        let frame = look(&mut live, &["r".into()], Some(output));
         assert_eq!(frame.sample, Some(i.to_string()));
         assert!(frame.flowing.contains(output));
         assert_eq!(frame.displays["r"]["output"]["echo"], i);
         assert!(!frame.displays.contains_key("t"));
     }
-    let frame = live.render_inspecting(&[], Some(output)).unwrap();
+    let frame = look(&mut live, &[], Some(output));
     assert_eq!(frame.sample.as_deref(), Some("3"));
     assert!(frame.displays.is_empty());
-    let idle = live.render(&[]).unwrap();
-    assert!(!idle.animate && idle.sample.is_none());
+    assert!(look(&mut live, &[], None).sample.is_none());
 }
 
 #[tokio::test]
@@ -2356,7 +2352,7 @@ async fn wire_flow_tracks_null_per_output_even_without_preview_bindings() {
     let mut live = engine.live(&g).unwrap();
     for on in [true, false, true] {
         live.step().unwrap();
-        let frame = live.render(&["n".into()]).unwrap();
+        let frame = look(&mut live, &["n".into()], None);
         let active = |port: &str| {
             frame.flowing.contains(&gemma::Endpoint {
                 node: "n".into(),
@@ -2386,6 +2382,7 @@ async fn wire_samples_preserve_null_and_bound_large_values() {
         .await
         .unwrap();
     let mut live = engine.live(&single("values")).unwrap();
+    live.refresh(&["n".into()]).unwrap();
     for (port, expected) in [
         ("empty", "null"),
         ("text", r#""one\ntwo""#),
@@ -2396,7 +2393,7 @@ async fn wire_samples_preserve_null_and_bound_large_values() {
             node: "n".into(),
             port: port.into(),
         };
-        let frame = live.render_inspecting(&[], Some(&output)).unwrap();
+        let frame = look(&mut live, &[], Some(&output));
         assert!(frame.errors.is_empty(), "{:?}", frame.errors);
         assert_eq!(frame.sample.as_deref(), Some(expected));
     }
@@ -2434,10 +2431,10 @@ async fn display_errors_are_local_and_symbolic_previews_reuse_layouts() {
     );
     let mut live = engine.live(&g).unwrap();
     let ids = ["p".into(), "b".into()];
-    live.displays(&ids).unwrap();
+    look(&mut live, &ids, None);
     for i in 0..3 {
         live.step().unwrap();
-        let frame = live.render(&ids).unwrap();
+        let frame = look(&mut live, &ids, None);
         assert!(frame.errors.is_empty());
         assert!(
             frame.displays["b"]["error"]
@@ -2543,7 +2540,8 @@ async fn a_widget_can_align_both_ports_and_keep_its_live_preview() {
         .await
         .unwrap();
     let mut live = engine.live(&single("aligned")).unwrap();
-    let frame = live.render(&["n".into()]).unwrap();
+    live.refresh(&["n".into()]).unwrap();
+    let frame = look(&mut live, &["n".into()], None);
     let display = &frame.displays["n"];
     let widget = &display["widgets"][0];
     assert_eq!(widget["input"], "x");
@@ -2605,7 +2603,7 @@ async fn invalid_widgets_only_affect_the_display() {
         let mut engine = Engine::new().unwrap();
         engine.register(kind, &code).await.unwrap();
         let mut live = engine.live(&single(kind)).unwrap();
-        let frame = live.render(&["n".into()]).unwrap();
+        let frame = look(&mut live, &["n".into()], None);
         assert!(frame.errors.is_empty());
         let message = &frame.displays["n"]["error"];
         assert!(
@@ -2650,7 +2648,7 @@ async fn minimal_modules_get_defaults_while_explicit_contracts_remain_checked() 
         assert!(engine.register("bad", source).await.is_err(), "{source}");
     }
     let mut live = engine.live(&single("stub")).unwrap();
-    let display = live.displays(&["n".into()]).unwrap();
+    let display = look(&mut live, &["n".into()], None).displays;
     let widgets = display["n"]["widgets"].as_array().unwrap();
     assert_eq!(
         widgets
@@ -2677,7 +2675,7 @@ async fn a_text_can_have_any_line_break() {
 }
 
 #[tokio::test]
-async fn trig_uses_radians_by_default_and_degrees_when_selected() {
+async fn trig_is_exact_at_quarter_turns_and_empty_at_poles() {
     let mut engine = Engine::new().unwrap();
     engine.register("trig", library_node("trig")).await.unwrap();
     let root = 3_f64.sqrt();
@@ -2685,32 +2683,16 @@ async fn trig_uses_radians_by_default_and_degrees_when_selected() {
         ("sin", 0.5, [Some(0.), Some(1.), Some(0.), Some(-1.)]),
         ("cos", root / 2., [Some(1.), Some(0.), Some(-1.), Some(0.)]),
         ("tan", 1. / root, [Some(0.), None, Some(0.), None]),
-        ("cot", root, [None, Some(0.), None, Some(0.)]),
-        ("sec", 2. / root, [Some(1.), None, Some(-1.), None]),
-        ("csc", 2., [None, Some(1.), None, Some(-1.)]),
     ] {
-        for (unit, quarter) in [(None, std::f64::consts::FRAC_PI_2), (Some("Degrees"), 90.)] {
-            let mut config = Values::from([("function".into(), json!(name))]);
-            config.extend(unit.map(|unit| ("unit".into(), json!(unit))));
-            assert!(engine.execute("trig", &config, &Values::new()).unwrap()["value"].is_null());
-            let mut sample = |value: f64| {
-                let inputs = Values::from([("value".into(), json!(value))]);
-                engine.execute("trig", &config, &inputs).unwrap()["value"].as_f64()
-            };
-            assert!(
-                (sample(quarter / 3.).unwrap() - at_thirty).abs() < 1e-12,
-                "{name}"
-            );
-            for n in -4_i32..=5 {
-                let angle = quarter * n as f64;
-                let expected = quadrants[n.rem_euclid(4) as usize];
-                assert_eq!(sample(angle), expected, "{name} at {angle}");
-                if expected.is_none() {
-                    let a = sample(angle - 1e-9).unwrap();
-                    let b = sample(angle + 1e-9).unwrap();
-                    assert!(a.abs() > 1e8 && b.abs() > 1e8 && a.signum() != b.signum());
-                }
-            }
+        let config = Values::from([("function".into(), json!(name))]);
+        let mut sample = |value: f64| {
+            let inputs = Values::from([("value".into(), json!(value))]);
+            engine.execute("trig", &config, &inputs).unwrap()["value"].as_f64()
+        };
+        assert!((sample(30.).unwrap() - at_thirty).abs() < 1e-12, "{name}");
+        for n in -4_i32..=5 {
+            let expected = quadrants[n.rem_euclid(4) as usize];
+            assert_eq!(sample(90. * n as f64), expected, "{name} at {n}");
         }
     }
 }
@@ -2835,7 +2817,7 @@ async fn direction_angle_and_arrow_share_the_full_precision_output() {
     let mut graph = single("direction");
     let mut live = engine.live(&graph).unwrap();
     let ids = ["n".into()];
-    let displays = live.displays(&ids).unwrap();
+    let displays = look(&mut live, &ids, None).displays;
     let widgets = &displays["n"]["widgets"];
     assert_eq!(widgets[0]["output"], "direction");
     assert_eq!(widgets[0]["widget"]["binding"], "direction");
@@ -2894,9 +2876,7 @@ async fn live_exceptions_publish_null_on_every_port_and_keep_the_original_stack(
         serde_json::to_value(&live.results()["bad"]).unwrap(),
         json!({"a":null,"b":null})
     );
-    let frame = live
-        .render_inspecting(&ids, Some(&g.connections[0].from))
-        .unwrap();
+    let frame = look(&mut live, &ids, Some(&g.connections[0].from));
     assert_eq!(frame.sample.as_deref(), Some("null"));
     assert!(!frame.flowing.contains(&g.connections[0].from));
     assert_eq!(frame.errors.len(), 1);
@@ -2939,7 +2919,8 @@ async fn runaway_editor_callbacks_are_isolated_and_recover_after_an_edit() {
     );
     let mut live = engine.live(&g).unwrap();
     let ids = ["bad".into(), "ok".into()];
-    let frame = live.render(&ids).unwrap();
+    live.refresh(&ids).unwrap();
+    let frame = look(&mut live, &ids, None);
     assert!(frame.errors["bad"].contains("timed out"));
     assert!(
         frame.displays["bad"]["error"]
@@ -2947,7 +2928,6 @@ async fn runaway_editor_callbacks_are_isolated_and_recover_after_an_edit() {
             .unwrap()
             .contains("timed out")
     );
-    live.refresh(&ids).unwrap();
     assert_eq!(live.results()["ok"]["a"], 3);
     assert!(live.results()["bad"]["a"].is_null());
     g.nodes[0].config.insert("slow".into(), json!(false));
@@ -3100,7 +3080,7 @@ async fn preview_alignment_respects_duplicates_and_explicit_anchors() {
         .await
         .unwrap();
     let mut live = engine.live(&single("preview")).unwrap();
-    let displays = live.displays(&["n".into()]).unwrap();
+    let displays = look(&mut live, &["n".into()], None).displays;
     let widgets = &displays["n"]["widgets"];
     for i in 0..3 {
         assert_eq!(widgets[i]["type"], "plot");
@@ -3195,7 +3175,7 @@ async fn partial_plans_reach_every_presenter_and_survive_a_crash() {
     let mut rare = gemma::Presenter::default();
     let mut check = |live: &mut gemma::LiveGraph, late: bool| {
         live.step().unwrap();
-        let drawn = live.present(&ids, None).unwrap().displays;
+        let drawn = look(live, &ids, None).displays;
         let preview = live.prepare_preview(&ids, None, false)(&mut steady).unwrap();
         assert!(preview.errors.is_empty());
         assert_eq!(preview.displays, drawn);

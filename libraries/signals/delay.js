@@ -7,7 +7,6 @@ export default {
   tags: ["wait", "feedback", "later", "lag", "transport"],
   delay: "delay",
   inputs: { value: any(), delay: input(number(), 0.1) },
-  validate: { delay: x => Number.isFinite(x) && x >= 0 },
   outputs: ({ shapes }) => ({ value: shapes.value }),
   execute: ({ forward }) => forward("value"),
   display: context => [

@@ -1,5 +1,7 @@
+mod shown;
 use gemma::{Engine, Graph, LiveGraph};
 use serde_json::{Value, json};
+use shown::look;
 use std::{
     fs,
     path::Path,
@@ -66,11 +68,10 @@ fn no_device_is_opened_by_registration_previews_or_offline_replay() {
     let mut live = engine.live(&plan).unwrap();
     live.template("device").unwrap();
     live.refresh_at(&["dev".into()], Duration::ZERO).unwrap();
-    live.present(&["dev".into()], None).unwrap();
+    look(&mut live, &["dev".into()], None);
     assert!(!log.exists());
     drive(&mut live, |live| {
-        live.present(&["dev".into()], None)
-            .unwrap()
+        look(live, &["dev".into()], None)
             .flowing
             .iter()
             .any(|e| e.port == "n")
@@ -90,7 +91,7 @@ fn no_device_is_opened_by_registration_previews_or_offline_replay() {
     );
     live.update(&plan).unwrap();
     live.step().unwrap();
-    live.present(&[], None).unwrap();
+    look(&mut live, &[], None);
     drop(live);
     assert_eq!(
         fs::read_to_string(&log).unwrap(),
@@ -154,7 +155,7 @@ fn async_writes_stay_in_order() {
     live.step().unwrap();
     for _ in 0..3 {
         assert_eq!(live.advance_to(Duration::ZERO, 1).unwrap().steps, 0);
-        live.present(&[], None).unwrap();
+        look(&mut live, &[], None);
     }
     drive(&mut live, |_| {
         fs::read_to_string(&file)
@@ -183,12 +184,9 @@ fn stale_results_are_ignored_and_bad_outputs_are_reported_on_the_device() {
     plan.nodes[0].config.insert("mode".into(), 2.into());
     live.update(&plan).unwrap();
     drive(&mut live, |live| {
-        live.present(&["s".into()], None)
-            .unwrap()
-            .errors
-            .contains_key("s")
+        look(live, &["s".into()], None).errors.contains_key("s")
     });
-    let frame = live.present(&["s".into()], None).unwrap();
+    let frame = look(&mut live, &["s".into()], None);
     assert!(
         frame.errors["s"].contains("expected number"),
         "{:?}",
@@ -218,8 +216,7 @@ fn cancelling_a_draft_leaves_the_live_process_and_connection_intact() {
     let plan = graph(json!({"nodes":[{"id":"dev","kind":"device"}]}));
     let mut live = engine.live(&plan).unwrap();
     drive(&mut live, |live| {
-        live.present(&["dev".into()], None)
-            .unwrap()
+        look(live, &["dev".into()], None)
             .flowing
             .iter()
             .any(|e| e.port == "pid")
@@ -280,8 +277,8 @@ fn failed_batch_keeps_device_inputs_queued_and_discarded_ticks_never_write() {
         .register_at(
             "delay",
             r#"export default {
-        delay:"delay",inputs:{n:boolean(),delay:input(number(),0.001)},outputs:{n:boolean()},
-        execute:({inputs})=>({n:inputs.n})
+        delay:"delay",inputs:{n:boolean(),delay:input(number(),0.001)},outputs:{n:boolean(),load:string()},
+        execute:({inputs})=>({n:inputs.n,load:"x".repeat(inputs.n && inputs.delay > 1 ? 7e7 : 0)})
     }"#,
             None,
         )
@@ -300,7 +297,7 @@ fn failed_batch_keeps_device_inputs_queued_and_discarded_ticks_never_write() {
     let mut g = graph(json!({
         "simulation_hz": 1000,
         "nodes":[{"id":"src","kind":"source"},{"id":"out","kind":"writer"},
-                 {"id":"d","kind":"delay","config":{"delay":9007199254740.99}}],
+                 {"id":"d","kind":"delay","config":{"delay":2}}],
         "connections":[
             {"from":{"node":"src","port":"n"},"to":{"node":"d","port":"n"}},
             {"from":{"node":"src","port":"n"},"to":{"node":"out","port":"n"}}
@@ -309,7 +306,7 @@ fn failed_batch_keeps_device_inputs_queued_and_discarded_ticks_never_write() {
     let mut live = engine.live(&g).unwrap();
     assert_eq!(live.step().unwrap().tick, Some(0));
     let err = live.advance_to(Duration::from_millis(2), 2).unwrap_err();
-    assert!(err.to_string().contains("simulation time range"), "{err}");
+    assert!(err.to_string().contains("Delay queue full at d"), "{err}");
     let log = dir.path().join("log");
     assert_eq!(fs::read_to_string(&log).unwrap(), "0=null ");
     g.nodes[2].config.insert("delay".into(), 0.001.into());
@@ -406,7 +403,7 @@ fn only_a_setting_that_connect_reads_opens_the_device_again() {
     let mut turn = |live: &mut LiveGraph| {
         for _ in 0..2 {
             live.step().unwrap();
-            live.present(&[], None).unwrap();
+            look(live, &[], None);
             tick += 1;
         }
         live.refresh_at(

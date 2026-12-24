@@ -73,7 +73,7 @@ function scopes(pathPoint) {
       p.rod(corner[0] - 26 * uy, corner[1] + 26 * ux, corner[0] + 26 * uy, corner[1] - 26 * ux, 4, "brass");
       p.rod(...point(now, -33), ...point(now, 33), 4, "brass");
       p.disc(cx, middle, 4, "steel", { shadow: false });
-      const parked = linkage.gate === undefined, gate = parked ? 4.5 : cx + linkage.gate * unit;
+      const gate = linkage.gate ? cx + unit : 4.5;
       const guide = cx + rim + 3.4, ends = [middle - stop - 7, middle + stop + 7];
       for (const end of ends) p.rod(3, end, guide, end, 2.6);
       p.rod(gate, ends[0], gate, ends[1], 3.4);
@@ -85,7 +85,7 @@ function scopes(pathPoint) {
       draw.rect(cx - rim, y - 6, 2 * rim, 12, { radius: 6, stroke: "#0b101330", strokeWidth: 4.4 });
       draw.rect(cx - rim, y - 6.5, 2 * rim, 12, { radius: 6, stroke: "#39454a", strokeWidth: 3.8 });
       draw.rect(cx - rim + 0.8, y - 5.7, 2 * rim - 1.6, 10.4, { radius: 5.2, stroke: "#c3cccd", strokeWidth: 2.2 });
-      p.disc(parked ? corner[0] : gate, y - 0.5, 3.4, "brass", { shadow: false });
+      p.disc(linkage.gate ? gate : corner[0], y - 0.5, 3.4, "brass", { shadow: false });
       line(cx - rim + 6, y - 5.2, cx + rim - 6, y - 5.2, "#f9fcfb", 0.9);
       p.rod(cx + rim - 1, y, pen, y, 4);
       draw.rect(guide - 3.6, y - 5.5, 7.2, 11, { radius: 2.5, fill: "#39454a", shadow: p.cast(1.2) });
@@ -302,8 +302,8 @@ function scopes(pathPoint) {
   function alarm(context) {
     const { mint, low, dim, numberFace } = instruments;
     const active = context.output("value"), status = 20;
-    const clock = { width: 248, height: 90, header: 30, format: "clock", inlineEntry: true };
-    const setting = numberFace(context, "time", clock, (p, { value, text, unit, color, center, entry }) => {
+    const clock = { width: 248, height: 90, header: 30, format: "clock", inlineEntry: true, min: 0 };
+    const setting = numberFace(context, "duration", clock, (p, { value, text, unit, color, center, entry }) => {
       p.well(0, 0, p.width, p.height);
       const remaining = context.output("remaining");
       const reading = value == null ? "--:--:--.---" : text + unit;
@@ -326,7 +326,7 @@ function scopes(pathPoint) {
       const digits = countdown ? countdown.text + countdown.unit : reading;
       alarmDigits(p, entry?.text ?? digits, color, center, entry);
     });
-    return ui.ports(ui.ports(setting, { input: "time", output: "remaining" }), { output: "value", at: status / clock.height });
+    return ui.ports(ui.ports(setting, { input: "duration", output: "remaining" }), { output: "value", at: status / clock.height });
   }
 
   function pendulum(level, rate, phase) {

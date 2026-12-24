@@ -1,7 +1,9 @@
 mod common;
+mod shown;
 use common::library_node;
 use gemma::{Engine, Graph, LiveGraph, Values};
 use serde_json::{Value, json};
+use shown::look;
 use std::time::Duration;
 
 const PAPER: (f64, f64) = (320., 188.);
@@ -13,7 +15,7 @@ fn place(at: f64, value: f64) -> (f64, f64) {
 async fn engine() -> Engine {
     let mut engine =
         Engine::for_editor(include_str!("../src/prelude.js"), Duration::from_secs(2)).unwrap();
-    for kind in ["number", "keyframes", "remap", "range"] {
+    for kind in ["number", "curve", "linear-interpolate", "range"] {
         engine.register(kind, library_node(kind)).await.unwrap();
     }
     engine
@@ -22,7 +24,7 @@ async fn engine() -> Engine {
 fn sample(engine: &mut Engine, keys: &Value, position: f64) -> Option<f64> {
     let config = Values::from([("keys".into(), keys.clone()), ("selected".into(), json!(0))]);
     let inputs = Values::from([("position".into(), json!(position))]);
-    engine.execute("keyframes", &config, &inputs).unwrap()["value"].as_f64()
+    engine.execute("curve", &config, &inputs).unwrap()["value"].as_f64()
 }
 
 fn samples(engine: &mut Engine, keys: &Value) -> Vec<f64> {
@@ -58,7 +60,7 @@ impl Bench {
         let graph: Graph = serde_json::from_value(json!({
             "nodes":[
                 {"id":"n","kind":"number","config":{"value":0.45}},
-                {"id":"k","kind":"keyframes","config":{"keys":keys,"selected":selected}}
+                {"id":"k","kind":"curve","config":{"keys":keys,"selected":selected}}
             ],
             "connections":[{"from":{"node":"n","port":"value"},"to":{"node":"k","port":"position"}}]
         }))
@@ -108,7 +110,8 @@ impl Bench {
     }
 
     fn display(&mut self) -> Value {
-        let display = self.live.render(&["k".into()]).unwrap().displays["k"].clone();
+        self.live.refresh(&["k".into()]).unwrap();
+        let display = look(&mut self.live, &["k".into()], None).displays["k"].clone();
         assert!(display["error"].is_null(), "{display}");
         json!(display)
     }
@@ -153,7 +156,7 @@ async fn a_curve_passes_through_its_keys_and_holds_its_ends() {
     assert!(curve.windows(2).all(|w| w[0] <= w[1]), "{curve:?}");
     assert!((curve[100] - 0.5).abs() < 1e-9);
 
-    let nothing = engine.execute("keyframes", &Values::new(), &Values::new());
+    let nothing = engine.execute("curve", &Values::new(), &Values::new());
     assert!(nothing.unwrap()["value"].is_null());
 }
 
@@ -198,10 +201,7 @@ async fn keyframes_reject_broken_settings_with_a_reason() {
             ("keys".into(), keys.clone()),
             ("selected".into(), json!(selected)),
         ]);
-        let error = engine
-            .resolve("keyframes", &config)
-            .unwrap_err()
-            .to_string();
+        let error = engine.resolve("curve", &config).unwrap_err().to_string();
         assert!(error.contains(reason), "{keys}: {error}");
     }
 }
@@ -622,7 +622,8 @@ async fn an_edited_curve_survives_saving_and_reopening() {
     let graph: Graph = serde_json::from_str(&text).unwrap();
     let engine = engine().await;
     let mut live = engine.live(&graph).unwrap();
-    let again = json!(live.render(&["k".into()]).unwrap().displays["k"]);
+    live.refresh(&["k".into()]).unwrap();
+    let again = json!(look(&mut live, &["k".into()], None).displays["k"]);
     let before = bench.display();
     for part in ["widgets", "output", "input"] {
         assert_eq!(again[part], before[part], "{part}");
@@ -644,13 +645,17 @@ async fn remap_scales_a_unit_input_and_preserves_overshoot() {
     ] {
         let config = Values::from([("toLow".into(), json!(low)), ("toHigh".into(), json!(high))]);
         let inputs = Values::from([("value".into(), json!(value))]);
-        let output = engine.execute("remap", &config, &inputs).unwrap();
+        let output = engine
+            .execute("linear-interpolate", &config, &inputs)
+            .unwrap();
         assert_eq!(output["value"].as_f64(), Some(expected));
     }
     for name in ["value", "toLow", "toHigh"] {
         let mut inputs = Values::from([("value".into(), json!(0.5))]);
         inputs.insert(name.into(), Value::Null);
-        let output = engine.execute("remap", &Values::new(), &inputs).unwrap();
+        let output = engine
+            .execute("linear-interpolate", &Values::new(), &inputs)
+            .unwrap();
         assert!(output["value"].is_null());
     }
 }

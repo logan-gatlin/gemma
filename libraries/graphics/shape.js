@@ -1,7 +1,7 @@
 import { choice, input, instruments, number, ui, vector } from "@gemma/core";
 import { board, clip, grip, outline, pin, rescale, settle, squareRule, view } from "./board.js";
 import { ellipse, line, maxSides, polygon, rectangle } from "./outlines.js";
-import { path } from "./path.js";
+import { path } from "./knots.js";
 
 const shapes = {
   line: { print: "Line", outline: line },

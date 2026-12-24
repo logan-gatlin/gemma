@@ -1,5 +1,5 @@
 import { gp, instruments, ui } from "@gemma/core";
-import { shapes } from "./curve.js";
+import { shapes } from "./keys.js";
 
 const size = 108, center = size / 2, reach = 32;
 const directions = [[0, 1], [1, 0], [0, -1], [-1, 0]];

@@ -1,4 +1,4 @@
-import { measure, segments, still, tangentAt } from "./path.js";
+import { measure, segments, still, tangentAt } from "./knots.js";
 
 const { abs, floor, max, min } = Math;
 

@@ -620,14 +620,14 @@ mod tests {
             "@gemma/basics",
             "Basics",
             "Create and assemble values",
-            "Button button, Chain chain, Filter filter, Item item, List vector, Number number, \
-             Repeat repeat, Sort sort, Text text, Toggle boolean, Total total",
+            "Button button, Chain chain, Filter filter, Item item, List list, Number number, \
+             Repeat repeat, Sort sort, Text text, Toggle toggle, Total total",
         ),
         (
             "@gemma/math",
             "Math",
             "Calculate and compare values",
-            "Clamp clamp, Compare compare, Equals equals, Linear Interpolate remap, Logic logic, \
+            "Clamp clamp, Compare compare, Equals equals, Linear Interpolate linear-interpolate, Logic logic, \
              Math math, Range range, Trig trig",
         ),
         (
@@ -641,7 +641,7 @@ mod tests {
             "@gemma/motion",
             "Motion",
             "Drive animation and timing",
-            "Accumulate accumulate, Alarm alarm, Clock clock, Curve keyframes, Falloff falloff, \
+            "Accumulate accumulate, Alarm alarm, Clock clock, Curve curve, Falloff falloff, \
              Noise noise, Progress progress, Pulse pulse, Smooth smooth, Spring spring, \
              Stagger stagger, Trail trail",
         ),
@@ -660,8 +660,8 @@ mod tests {
             "Apply Transform apply-transform, Attach to Surface attach-to-surface, Camera camera, \
              Deform deform, Distribute distribute, Extrude extrude, Frame History frame-history, \
              Frame Pass frame-pass, Image Pass image-pass, Instance instance, Lens lens, Light light, \
-             Material material, Mesh mesh, Object object, Parent parent, Project Point project, \
-             Render render, Surface Shader shader, Sweep sweep, Tone Map tone-map, \
+             Material material, Mesh mesh, Object object, Parent parent, Project Point project-point, \
+             Render render, Surface Shader surface-shader, Sweep sweep, Tone Map tone-map, \
              Transform transform, Transform 3D transform-3d",
         ),
     ];
@@ -913,7 +913,7 @@ mod tests {
         tag("math#math", "times", "");
         tag("signals#sample", "Time", "Keep a value");
         tag("motion#clock", "time", "Read the time");
-        tag("basics#vector", "colors", "Join colors");
+        tag("basics#list", "colors", "Join colors");
         let time = stock(&library, &labels, None, "time", device, ticket);
         let time = Arrangement::new(time, 800., plate);
         let names: Vec<_> = time.spots.iter().map(|spot| spot.name.as_str()).collect();
@@ -929,7 +929,7 @@ mod tests {
         let swap = stock(
             &library,
             &labels,
-            Some("@gemma/basics#vector"),
+            Some("@gemma/basics#list"),
             "list",
             device,
             ticket,
@@ -961,7 +961,7 @@ mod tests {
             saved: Arc::new(Saved::sample(name, Some(node), kind)),
             trouble: kind.is_none().then(|| "It is damaged.".into()),
         };
-        let [mix, shader] = ["@gemma/graphics#mix", "@gemma/scene#shader"];
+        let [mix, shader] = ["@gemma/graphics#mix", "@gemma/scene#surface-shader"];
         let mut rack = Rack {
             tile: size(px(160.), px(100.)),
             ..Default::default()

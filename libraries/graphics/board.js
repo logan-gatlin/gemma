@@ -1,6 +1,6 @@
 import { gp, instruments, ui } from "@gemma/core";
 import { data, markup, transform } from "./drawing.js";
-import { flatten } from "./path.js";
+import { flatten } from "./knots.js";
 
 export const pitch = 22, scaleHeight = 25;
 const sizes = [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000];

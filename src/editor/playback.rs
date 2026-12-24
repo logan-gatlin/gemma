@@ -344,6 +344,7 @@ impl Playback {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::shown::look;
 
     fn single(start: Instant) -> Playback {
         Playback {
@@ -609,7 +610,7 @@ mod tests {
             assert_eq!(clock.progress.tick, Some(ms));
             live.refresh_at(&ids, time).unwrap();
             assert_eq!(live.results()["b"]["n"], serde_json::json!(value));
-            let frame = live.present(&ids, None).unwrap();
+            let frame = look(&mut live, &ids, None);
             assert_eq!(frame.displays["b"].get("busy").is_some(), busy);
         }
     }
@@ -755,7 +756,7 @@ mod tests {
                 .unwrap()
         );
         assert_eq!(clock.progress.tick, Some(11));
-        let shown = live.present(&["t".into()], None).unwrap();
+        let shown = look(&mut live, &["t".into()], None);
         assert!(shown.errors.is_empty());
         live.refresh_at(&["t".into()], Duration::from_millis(11))
             .unwrap();

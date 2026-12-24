@@ -1,6 +1,6 @@
 import { choice, gp, input, instruments, number, ui } from "@gemma/core";
 import { board, outline, proof, rescale, squareRule, view } from "./board.js";
-import { path } from "./path.js";
+import { path } from "./knots.js";
 import { carriage, practice, chevron, clamp, inside, neat, pull, rest, stand } from "./rail.js";
 import { tape, trim } from "./tape.js";
 

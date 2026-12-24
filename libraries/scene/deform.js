@@ -1,5 +1,5 @@
 import { createMesh, input, instruments, number, readBuffer, string, ui } from "@gemma/core";
-import { geometry } from "./material.js";
+import { geometry } from "./shapes.js";
 import { compute } from "./pass.js";
 import { reading } from "./rows.js";
 

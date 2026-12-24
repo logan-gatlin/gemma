@@ -1,5 +1,7 @@
+mod shown;
 use gemma::{Engine, Graph, MediaBuffer, Project, Values};
 use serde_json::{Value, json};
+use shown::look;
 use std::collections::BTreeMap;
 
 const PICTURE: &str = r#"export default {
@@ -738,7 +740,7 @@ async fn faces_show_every_kind_of_picture_without_an_error() {
     for (i, (node, config, wires)) in states.into_iter().enumerate() {
         let graph = Bench::graph(node, config, wires);
         let mut live = Bench::new().await.0.live(&graph).unwrap();
-        let shown = &live.displays(&["n".into()]).unwrap()["n"];
+        let shown = &look(&mut live, &["n".into()], None).displays["n"];
         assert_eq!(shown["error"], Value::Null, "{i}: {shown}");
         assert_eq!(live.errors(), &Default::default());
     }

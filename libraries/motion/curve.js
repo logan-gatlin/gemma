@@ -1,148 +1,133 @@
-export const low = -0.5, high = 1.5;
-export const gap = 0.001;
-const ease = 0.42;
+import { equalValues, instruments, number, ui } from "@gemma/core";
+import { keypad } from "./keypad.js";
+import * as curve from "./keys.js";
 
-export const shapes = ["hold", "linear", "bezier"];
-const shapeOf = key => key.shape ?? "bezier";
-const clamp = (n, from, to) => Math.max(from, Math.min(to, n));
-const tidy = n => Math.round(n * 1000) / 1000 || 0;
+const stretchOf = ({ keys, selected }) => Math.min(selected, keys.length - 2);
 
-export function flaw(keys) {
-  if (keys.length < 2) return "a curve needs two keys";
-  for (const [i, { at, value, in: before, out, shape = "bezier" }] of keys.entries()) {
-    if (!(at >= 0 && at <= 1)) return "keys lie between 0 and 1";
-    if (i && !(at > keys[i - 1].at)) return "keys must be in order, each at its own time";
-    if (!(value >= low && value <= high)) return `values lie between ${low} and ${high}`;
-    if (!shapes.includes(shape)) return "a shape is one of " + shapes.join(", ");
-    if (![before, out].every(arm => arm === undefined || (arm.length === 2 && arm.every(Number.isFinite))))
-      return "an arm is a time and a value";
-    if (before?.[0] > 0 || out?.[0] < 0) return "arms must not cross their key";
-  }
+function arms(settings) {
+  const { keys, selected } = settings, stretch = stretchOf(settings);
+  return [[selected, "in"], [selected, "out"], [stretch, "out"], [stretch + 1, "in"]]
+    .filter(([key, side], i, all) => curve.active(keys, key, side) && all.findIndex(([k, s]) => k === key && s === side) === i)
+    .map(([key, side]) => {
+      const { at, value } = keys[key], [time, level] = curve.arm(keys, key, side);
+      return { key, side, from: [at, value], to: [at + time, value + level] };
+    });
 }
+const stretches = keys => keys.slice(1).map((_, i) => ({ shape: keys[i].shape ?? "bezier", points: curve.points(keys, i) }));
 
-export function active(keys, i, side) {
-  const from = side === "in" ? i - 1 : i;
-  return from >= 0 && from < keys.length - 1 && shapeOf(keys[from]) === "bezier";
-}
-
-function pair(keys, i) {
-  const a = keys[i], b = keys[i + 1], length = b.at - a.at;
-  const cut = ({ value }, [time, level]) => {
-    const room = level < 0 ? value - low : high - value, share = level ? Math.min(1, room / Math.abs(level)) : 1;
-    return [time * share, level * share];
+function grip(settings, press) {
+  const { keys } = settings, { point } = instruments.paper;
+  let held = null, near = Infinity;
+  const reach = (part, place, limit) => {
+    const [x, y] = point(place), distance = Math.hypot(x - press[0], y - press[1]);
+    if (distance <= limit && distance < near) [held, near] = [part, distance];
   };
-  const out = cut(a, a.out ?? [ease * length, 0]), into = cut(b, b.in ?? [-ease * length, 0]);
-  const x = out[0] / length, y = -into[0] / length, reach = Math.max(1, x + y - Math.sqrt(x * y));
-  return [out, into].map(([time, level]) => [time / reach, level / reach]);
-}
-export const arm = (keys, i, side) => side === "in" ? pair(keys, i - 1)[1] : pair(keys, i)[0];
-
-export function points(keys, i) {
-  const a = keys[i], b = keys[i + 1], [out, into] = pair(keys, i);
-  return [[a.at, a.value], [a.at + out[0], a.value + out[1]], [b.at + into[0], b.value + into[1]], [b.at, b.value]];
+  keys.forEach(({ at, value }, key) => reach({ key }, [at, value], 11));
+  for (const { key, side, to } of arms(settings)) reach({ key, side }, to, 10);
+  if (held) return held;
+  const { distance, time } = instruments.nearest(stretches(keys), press);
+  return distance <= 9 ? { time: Math.max(0, Math.min(1, Math.round(time * 1000) / 1000)) } : null;
 }
 
-function solve([a, b, c, d], time) {
-  const length = d[0] - a[0], f = (time - a[0]) / length;
-  const x1 = 3 * (b[0] - a[0]) / length, x2 = 3 * (c[0] - b[0]) / length - x1, x3 = 1 - x1 - x2;
-  let from = 0, to = 1, s = f;
-  for (let i = 0; i < 64; i++) {
-    const miss = ((x3 * s + x2) * s + x1) * s - f, step = miss / ((3 * x3 * s + 2 * x2) * s + x1);
-    if (Math.abs(step) < 1e-16 || miss === 0) break;
-    if (miss > 0) to = s;
-    else from = s;
-    s = s - step > from && s - step < to ? s - step : (from + to) / 2;
-  }
-  return s;
+function changes(config, next) {
+  return Object.fromEntries(Object.entries(next).filter(([key, value]) => !equalValues(value, config[key])));
 }
+const pick = (options, x) => options[Math.min(options.length - 1, Math.floor(x * options.length))];
 
-export function sample(keys, time) {
-  const first = keys[0], last = keys.at(-1);
-  if (time <= first.at) return first.value;
-  if (time >= last.at) return last.value;
-  let i = 0;
-  while (keys[i + 1].at <= time) i++;
-  const a = keys[i], b = keys[i + 1], shape = shapeOf(a);
-  if (time === a.at || shape === "hold") return a.value;
-  if (shape === "linear") return a.value + (b.value - a.value) * ((time - a.at) / (b.at - a.at));
-  const bend = points(keys, i), s = solve(bend, time), r = 1 - s, [p, q, u, v] = bend.map(point => point[1]);
-  return r * r * r * p + 3 * r * r * s * q + 3 * r * s * s * u + s * s * s * v;
-}
-
-function align(keys, i, side, aspect) {
-  const key = keys[i], other = side === "in" ? "out" : "in";
-  if (!active(keys, i, side)) return;
-  const [time, value] = arm(keys, i, other), [x, y] = arm(keys, i, side);
-  const reach = Math.hypot(time * aspect, value);
-  if (!reach) return;
-  const length = Math.hypot(x * aspect, y) / reach;
-  key[side] = [-time * length || 0, -value * length || 0];
-}
-
-const copy = keys => keys.map(key => ({ ...key }));
-
-export function move(keys, i, [time, value], { detent = 0 } = {}) {
-  if (!time && !value) return keys;
-  const next = copy(keys), key = next[i], [from, to] = span(keys, i);
-  if (time) key.at = clamp(tidy(key.at + time), from, to);
-  if (value) key.value = clamp(tidy(key.value + value), low, high);
-  for (const stop of [0, 1]) if (value && Math.abs(key.value - stop) < detent) key.value = stop;
-  return next;
-}
-
-export function span(keys, i) {
-  const from = i ? tidy(keys[i - 1].at + gap) : 0;
-  return [from, i < keys.length - 1 ? Math.max(from, tidy(keys[i + 1].at - gap)) : 1];
-}
-
-export function bend(keys, i, side, [time, value], { detent, aspect, least, linked, current }) {
-  const other = side === "in" ? "out" : "in";
-  const next = copy(keys), key = next[i], [x, y] = arm(keys, i, side), sign = side === "in" ? -1 : 1;
-  if (!linked && current[i][other]) key[other] = current[i][other];
-  if (!time && !value) return next;
-  const length = Math.max(Math.abs(keys[i + sign].at - key.at), Math.abs(x));
-  let ahead = clamp(sign * tidy(x + time), 0, length), level = clamp(tidy(y + value), low - key.value, high - key.value);
-  if (Math.abs(level) < detent) level = 0;
-  const reach = Math.hypot(ahead * aspect, level);
-  if (reach < least) [ahead, level] = reach ? [ahead * least / reach, level * least / reach] : [least / aspect, 0];
-  key[side] = [sign * ahead || 0, level];
-  if (linked) align(next, i, other, aspect);
-  return next;
-}
-
-export function insert(keys, time) {
-  const next = copy(keys), value = clamp(sample(keys, time), low, high), last = keys.length - 1;
-  if (keys.some(key => Math.abs(key.at - time) < gap)) return { keys, index: null };
-  const before = keys.findIndex(key => key.at > time), index = before < 0 ? last + 1 : before;
-  if (index === 0 || index > last) {
-    const end = next[index ? last : 0], shape = shapeOf(keys[index ? last - 1 : 0]), side = index ? "out" : "in";
-    const length = Math.abs(end.at - time) * ease;
-    end[side] = [index ? length : -length, 0];
-    if (index) end.shape = shape;
-    next.splice(index, 0, { at: time, value, shape, [index ? "in" : "out"]: [index ? -length : length, 0] });
-    return { keys: next, index };
-  }
-  const a = next[index - 1], b = next[index], shape = shapeOf(a), key = { at: time, value, shape };
-  if (shape === "bezier") {
-    const [p, q, u, v] = points(keys, index - 1), s = solve([p, q, u, v], time);
-    const mix = (m, n) => [m[0] + (n[0] - m[0]) * s, m[1] + (n[1] - m[1]) * s], way = (m, n) => [n[0] - m[0], n[1] - m[1]];
-    const pq = mix(p, q), qu = mix(q, u), uv = mix(u, v), left = mix(pq, qu), right = mix(qu, uv), middle = [time, value];
-    a.out = way(p, pq);
-    key.in = way(middle, left);
-    key.out = way(middle, right);
-    b.in = way(v, uv);
-  }
-  next.splice(index, 0, key);
-  return { keys: next, index };
-}
-
-export function remove(keys, i) {
-  return keys.length <= 2 ? keys : keys.toSpliced(i, 1);
-}
-
-export function reshape(keys, i, shape) {
-  if (shapeOf(keys[i]) === shape) return keys;
-  const next = copy(keys);
-  next[i].shape = shape;
-  return next;
-}
+export default {
+  name: "Curve", accent: "#ffb45c",
+  description: "Drag points to shape a curve that maps position to value",
+  tags: ["keyframes", "animation", "animate", "easing", "ease", "envelope", "bezier", "spline", "interpolate", "tween",
+    "ramp", "graph", "automation", "overshoot", "hold", "step", "linear", "key", "point"],
+  icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M4.4 13.4C9.6 13.4 8.4 4.6 13.6 4.6"/>
+    <path d="M2.7 11.7h3.4v3.4H2.7ZM11.9 2.9h3.4v3.4h-3.4Z" fill="currentColor" stroke="none"/>
+  </svg>`,
+  config: {
+    keys: [
+      { at: 0, value: 0, shape: "bezier" },
+      { at: 1, value: 1, shape: "bezier" },
+    ],
+    selected: 1,
+  },
+  inputs: { position: number() },
+  outputs: { value: number() },
+  validate({ config: { keys, selected } }) {
+    const reason = curve.flaw(keys);
+    if (reason) throw RangeError(reason);
+    if (!Number.isInteger(selected) || selected < 0 || selected >= keys.length) throw RangeError("selected must be one of the keys");
+  },
+  execute({ inputs: { position }, config: { keys } }) {
+    return { value: position === null ? null : curve.sample(keys, position) };
+  },
+  actions: {
+    edit({ config, start, from, dx, dy, shift }) {
+      const { width, height, time, unit } = instruments.paper;
+      const held = grip(start, [from.x * width, from.y * height]);
+      if (!held) return {};
+      const fine = shift && !held.side ? 0.1 : 1;
+      const way = [dx * width / time * fine, -dy * height / unit * fine];
+      const detent = fine === 1 ? 3 / unit : 0;
+      let { keys, selected } = start;
+      if (held.side) {
+        keys = curve.bend(keys, held.key, held.side, way, {
+          detent, aspect: time / unit, least: 15 / unit, linked: shift, current: config.keys,
+        });
+      } else {
+        selected = held.key;
+        if (selected === undefined) {
+          const added = curve.insert(keys, held.time);
+          if (added.index === null) return {};
+          keys = added.keys;
+          selected = added.index;
+        }
+        keys = curve.move(keys, selected, way, { detent });
+      }
+      return changes(config, { keys, selected });
+    },
+    nextPoint({ config: { keys, selected } }) {
+      return { selected: (selected + 1) % keys.length };
+    },
+    nudge({ config, data: { dx, dy }, shift }) {
+      const step = shift ? 0.001 : 0.01;
+      return changes(config, { keys: curve.move(config.keys, config.selected, [dx * step, dy * step]) });
+    },
+    shape({ config, x }) {
+      return changes(config, { keys: curve.reshape(config.keys, stretchOf(config), pick(curve.shapes, x)) });
+    },
+    add({ config }) {
+      const { keys } = config, i = stretchOf(config), time = Math.round((keys[i].at + keys[i + 1].at) * 500) / 1000;
+      const added = curve.insert(keys, time);
+      return added.index === null ? {} : { keys: added.keys, selected: added.index };
+    },
+    remove({ config, x, y, data }) {
+      const { keys, selected } = config, { width, height } = instruments.paper;
+      if (keys.length <= 2) return {};
+      let index = selected;
+      if (data?.atPointer) {
+        const hit = grip(config, [x * width, y * height]);
+        if (hit?.key == null || hit.side) return {};
+        index = hit.key;
+      }
+      return changes(config, {
+        keys: curve.remove(keys, index),
+        selected: index > selected ? selected : Math.max(0, selected - 1),
+      });
+    },
+  },
+  display(context) {
+    const { config, ports } = context, { keys, selected } = config, stretch = stretchOf(config);
+    const [from, to] = curve.span(keys, selected);
+    const position = ports.position.value, value = context.output("value");
+    return [
+      ui.column([
+        instruments.passage(["position", position], ["value", value]),
+        instruments.wireBoard({
+          keys, selected, stretch, stretches: stretches(keys), arms: arms(config), position, value,
+        }, ui.action("edit"), ui.action("remove", { atPointer: true })),
+        instruments.coordinates(context, ["at", from, to], ["value", curve.low, curve.high], ui.action("nextPoint")),
+      ], { gap: "joined" }),
+      keypad(config, stretch),
+    ];
+  },
+};

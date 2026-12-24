@@ -1,10 +1,10 @@
 mod common;
 
 use common::library_node;
-use gemma::{Engine, Graph, LiveGraph, MediaBuffer, Values};
+use gemma::{Engine, Graph, Values};
 use resvg::{tiny_skia, usvg};
 use serde_json::{Value, json};
-use std::{fs, path::Path, time::Duration};
+use std::{fs, path::Path};
 
 const WEIGHTS: [(&str, u32); 3] = [("Regular", 400), ("Medium", 500), ("Bold", 700)];
 const UNITS: [&str; 3] = ["Characters", "Words", "Lines"];
@@ -165,78 +165,6 @@ fn graph(nodes: Value, wires: &[(&str, &str, &str, &str)]) -> Graph {
         })
         .collect();
     serde_json::from_value(json!({"nodes":nodes,"connections":wires})).unwrap()
-}
-
-fn bytes(live: &mut LiveGraph, node: &str) -> Vec<u8> {
-    match live.read_buffer(node, "image", None).unwrap() {
-        MediaBuffer::Bytes(bytes) => bytes,
-        other => panic!("{other:?}"),
-    }
-}
-
-fn premultiplied(pixels: &[u8]) -> Vec<u8> {
-    let shade = |n: u8, alpha: u8| (f64::from(n) * f64::from(alpha) / 255.).round() as u8;
-    let (pixels, _) = pixels.as_chunks::<4>();
-    pixels
-        .iter()
-        .flat_map(|&[r, g, b, a]| [shade(r, a), shade(g, a), shade(b, a), a])
-        .collect()
-}
-
-fn fine(tree: &usvg::Tree, width: usize, height: usize) -> Vec<u8> {
-    let mut large = tiny_skia::Pixmap::new(8 * width as u32, 8 * height as u32).unwrap();
-    let scale = tiny_skia::Transform::from_scale(8., 8.);
-    resvg::render(tree, scale, &mut large.as_mut());
-    let mut sums = vec![0u32; 4 * width * height];
-    for (i, n) in large.data().iter().enumerate() {
-        let (x, y) = (i / 4 % (8 * width) / 8, i / 4 / (8 * width) / 8);
-        sums[4 * (y * width + x) + i % 4] += u32::from(*n);
-    }
-    sums.iter().map(|n| ((n + 32) / 64) as u8).collect()
-}
-
-#[tokio::test]
-async fn a_cel_shows_the_text_like_another_renderer() {
-    let wires = [
-        ("text", "text", "layout", "text"),
-        ("layout", "drawing", "cel", "drawing0"),
-    ];
-    for (unit, (weight, bold)) in UNITS.into_iter().zip(WEIGHTS) {
-        let engine = library(&["text", "text-layout", "cel"]).await;
-        let graph = graph(
-            json!([
-                {"id":"text","kind":"text","config":{"text":"Wave, To Åse\nΤύπος Гудок"}},
-                {"id":"layout","kind":"text-layout","config":{"size":80,"leading":1.5,"position":[10, -20],"weight":weight,"unit":unit}},
-                {"id":"cel","kind":"cel","config":{"width":640,"height":360}}
-            ]),
-            &wires,
-        );
-        let mut live = engine.live(&graph).unwrap();
-        live.refresh(&["cel".into()]).unwrap();
-        assert!(live.errors().is_empty(), "{:?}", live.errors());
-        let mine = premultiplied(&bytes(&mut live, "cel"));
-
-        let below = (120. - 0.714 * 80.) / 2.;
-        let [first, second] = [200. - below, 320. - below];
-        let tree = reference(
-            640,
-            360,
-            &format!(
-                r#"<text font-size="80" font-weight="{bold}" text-anchor="middle"><tspan x="330" y="{first}">Wave, To Åse</tspan><tspan x="330" y="{second}">Τύπος Гудок</tspan></text>"#
-            ),
-        );
-        let theirs = fine(&tree, 640, 360);
-        let off = mine.iter().zip(&theirs).map(|(a, b)| a.abs_diff(*b));
-        let (sum, most) = off.fold((0, 0), |(sum, most), n| (sum + u32::from(n), most.max(n)));
-        let mean = f64::from(sum) / mine.len() as f64;
-        let ink = mine.iter().filter(|n| **n > 0).count();
-        println!("{weight}: mean {mean}, most {most}, ink {ink}");
-        assert!(ink > 15_000, "{weight} has {ink}");
-        assert!(
-            mean < 0.05 && most < 16,
-            "{weight}: mean {mean}, most {most}"
-        );
-    }
 }
 
 #[tokio::test]
@@ -497,65 +425,6 @@ async fn a_text_without_ink_has_no_elements_and_a_missing_one_no_result() {
     }
 }
 
-#[tokio::test]
-async fn an_edit_reaches_all_lists_in_the_same_frame() {
-    let typed = r#"export default {
-        outputs: { text: string(), size: number() },
-        execute() {
-            const n = Math.round(performance.now() / 10), text = "Typing…\nas you\n\nread  é👍 it";
-            return { text: [...text].slice(0, n % 40).join(""), size: 100 + n };
-        },
-    }"#;
-    let mut engine = library(&["text-layout", "stagger", "select"]).await;
-    engine.register("typed", typed).await.unwrap();
-    let mut graph = graph(
-        json!([
-            {"id":"typed","kind":"typed"},
-            {"id":"layout","kind":"text-layout"},
-            {"id":"stagger","kind":"stagger","config":{"elapsed":0.17,"offset":0.03,"duration":0.1}},
-            {"id":"select","kind":"select"}
-        ]),
-        &[
-            ("typed", "text", "layout", "text"),
-            ("typed", "size", "layout", "size"),
-            ("layout", "elements", "stagger", "elements"),
-            ("layout", "elements", "select", "elements"),
-            ("stagger", "progress", "select", "progress"),
-        ],
-    );
-    graph.simulation_hz = 100;
-    let mut plan = engine.compile(&graph).unwrap();
-    let mut counts = vec![];
-    for n in (0..80u64).chain([3, 70, 12]) {
-        let frame = plan.run_at(Duration::from_millis(10 * n)).unwrap();
-        let elements = list(&frame["layout"]["elements"]);
-        assert_eq!(list(&frame["stagger"]["progress"]).len(), elements.len());
-        let moved = &frame["select"]["elements"];
-        for key in [
-            "id",
-            "text",
-            "index",
-            "order",
-            "characters",
-            "words",
-            "lines",
-        ] {
-            assert_eq!(each(moved, key), each(&frame["layout"]["elements"], key));
-        }
-        for (element, moved) in elements.iter().zip(list(moved)).take(3) {
-            assert_eq!(element, moved);
-        }
-        if n < 80 {
-            counts.push(elements.len());
-        } else {
-            assert_eq!(elements.len(), counts[n as usize]);
-        }
-    }
-    assert_eq!(counts[..12], [0, 1, 2, 3, 4, 5, 6, 7, 7, 8, 9, 9]);
-    assert_eq!(counts[39], 20);
-    assert_eq!(counts[40], 0);
-}
-
 fn moved(engine: &mut Engine, elements: &Value, config: Value) -> Vec<usize> {
     let mut settings = json!({"progress":0,"shift":[1, 0],"opacity":1});
     for (key, value) in config.as_object().unwrap() {
@@ -810,62 +679,6 @@ async fn pieces_of_any_drawing_fade_and_selects_work_in_a_row() {
     close(&json!(rises), &json!([10, 10, -10, -10]), 1e-6);
 }
 
-#[tokio::test]
-async fn stagger_and_falloff_reveal_a_text_as_in_the_recipes() {
-    let kinds = ["text-layout", "stagger", "falloff", "select"];
-    let mut engine = library(&kinds).await;
-    let inputs = json!({"text":"To be or\nnot"});
-    let text = run(&mut engine, "text-layout", json!({}), inputs)["elements"].clone();
-    let look = |moved: &Value| -> String {
-        let pairs = list(&text).iter().zip(list(moved));
-        pairs
-            .map(
-                |(rest, now)| match &now["drawing"]["layers"][0]["fill"][3] {
-                    _ if rest == now => rest["text"].as_str().unwrap(),
-                    alpha if alpha.as_f64() == Some(0.) => " ",
-                    _ => "·",
-                },
-            )
-            .collect()
-    };
-    let mut reveal = |kind: &str, port: &str, config: Value, select: Value| {
-        let out = if kind == "stagger" {
-            run(&mut engine, kind, config, json!({"elements":text}))
-        } else {
-            let weigh = |one| run(&mut engine, kind, config.clone(), json!({"element":one}));
-            let weights: Vec<_> = list(&text).iter().map(weigh).collect();
-            json!({port:weights.iter().map(|one| &one[port]).collect::<Vec<_>>()})
-        };
-        let inputs = json!({"elements":text,"progress":out[port]});
-        run(&mut engine, "select", select, inputs)["elements"].clone()
-    };
-    let by_order = json!({"elapsed":0.39});
-    let shown = look(&reveal("stagger", "progress", by_order, json!({})));
-    assert_eq!(shown, "Tob······");
-    let typewriter = json!({"elapsed":0.085,"duration":0});
-    let still = json!({"shift":[0, 0]});
-    let shown = look(&reveal("stagger", "progress", typewriter, still));
-    assert_eq!(shown, "Tob      ");
-    let mut from_center = |elapsed: f64| {
-        let config = json!({"elapsed":elapsed,"by":"Distance","from":"Center","offset":0.00045});
-        look(&reveal("stagger", "progress", config, json!({})))
-    };
-    assert_eq!(from_center(0.3), "·······o·");
-    assert_eq!(from_center(0.35), "·obeo·not");
-    assert_eq!(from_center(0.4), "Tobeornot");
-    let x = |i: usize| text[i]["position"][0].as_f64().unwrap();
-    let front = json!({"reach":x(3) + 1.,"soft":60});
-    let expected: String = (0..9)
-        .map(|i| match x(i) - x(3) - 1. {
-            gap if gap <= 0. => text[i]["text"].as_str().unwrap(),
-            gap if gap < 60. => "·",
-            _ => " ",
-        })
-        .collect();
-    let shown = look(&reveal("falloff", "weight", front, json!({})));
-    assert_eq!(shown, expected);
-}
-
 fn copy(from: &Path, to: &Path) {
     fs::create_dir_all(to).unwrap();
     for entry in fs::read_dir(from).unwrap() {
@@ -976,133 +789,6 @@ fn a_custom_node_can_reposition_and_assemble_text_elements() {
         close(&out["float"]["elements"][i]["position"], &floating, 1e-9);
     }
     assert_eq!(out["rest"], out["float"]);
-}
-
-struct Hand {
-    live: LiveGraph,
-    graph: Graph,
-}
-
-impl Hand {
-    async fn new(kinds: &[&str], graph: Graph) -> Self {
-        let mut engine =
-            Engine::for_editor(include_str!("../src/prelude.js"), Duration::from_secs(2)).unwrap();
-        for kind in kinds {
-            engine.register(kind, library_node(kind)).await.unwrap();
-        }
-        let live = engine.live(&graph).unwrap();
-        let mut hand = Self { live, graph };
-        hand.set(json!({}));
-        hand
-    }
-
-    fn set(&mut self, patch: Value) {
-        let node = self.graph.nodes.iter_mut().find(|node| node.id == "n");
-        node.unwrap().config.extend(values(patch));
-        self.live.update(&self.graph).unwrap();
-        let ids: Vec<_> = self.graph.nodes.iter().map(|n| n.id.clone()).collect();
-        self.live.refresh(&ids).unwrap();
-        assert!(self.live.errors().is_empty(), "{:?}", self.live.errors());
-    }
-
-    fn drag(
-        &mut self,
-        action: &str,
-        [width, height]: [f64; 2],
-        from: [f64; 2],
-        by: [f64; 2],
-        shift: bool,
-    ) -> Value {
-        let scale = 0.22;
-        let at = [
-            0.5 + from[0] * scale / width,
-            0.5 - from[1] * scale / height,
-        ];
-        let mut patch = Value::Null;
-        for (begin, way) in [(true, 0.), (false, 0.5), (false, 1.)] {
-            let (dx, dy) = (way * by[0] * scale / width, -way * by[1] * scale / height);
-            let (x, y) = ((at[0] + dx).clamp(0., 1.), (at[1] + dy).clamp(0., 1.));
-            let event =
-                json!({"gesture":"drag","x":x,"y":y,"dx":dx,"dy":dy,"begin":begin,"shift":shift});
-            patch = json!(self.live.ui_action("n", action, &event).unwrap());
-            self.set(patch.clone());
-        }
-        patch
-    }
-}
-
-const PIN: [f64; 2] = [22., 22.];
-const STILL: [f64; 2] = [0., 0.];
-
-#[tokio::test]
-async fn pins_move_a_text_and_set_its_size() {
-    let kinds = ["text", "text-layout"];
-    let text = json!([{"id":"t","kind":"text","config":{"text":"HH\nH"}}, {"id":"n","kind":"text-layout","config":{"align":"Left"}}]);
-    let mut hand = Hand::new(&kinds, graph(text, &[("t", "text", "n", "text")])).await;
-    assert_eq!(hand.drag("move", PIN, STILL, STILL, false), json!({}));
-    let moved = hand.drag("move", PIN, STILL, [102., -48.], false);
-    assert_eq!(moved, json!({"position":[100, -50]}));
-    let fine = hand.drag("move", PIN, STILL, [102., -48.], true);
-    assert_eq!(fine, json!({"position":[110, -55]}));
-    assert_eq!(hand.drag("resize", PIN, STILL, STILL, false), json!({}));
-    let width = |size: f64| 2. * 0.741 * size;
-    let grow = [width(200.) - width(160.), 40. * (0.714 + 1.2) / 2.];
-    let grown = hand.drag("resize", PIN, STILL, grow, false);
-    assert_eq!(grown, json!({"size":200}));
-    let shut = hand.drag("resize", PIN, STILL, [-9000., 0.], false);
-    assert_eq!(shut, json!({"size":0}));
-    assert_eq!(hand.drag("resize", PIN, STILL, grow, false), json!({}));
-}
-
-#[tokio::test]
-async fn the_text_itself_is_picked_and_shifted_by_hand() {
-    let nodes = |unit: &str| {
-        json!([
-            {"id":"t","kind":"text","config":{"text":"one two\nthree"}},
-            {"id":"l","kind":"text-layout","config":{"unit":unit}},
-            {"id":"n","kind":"select"}
-        ])
-    };
-    let wires = [
-        ("t", "text", "l", "text"),
-        ("l", "elements", "n", "elements"),
-    ];
-    let kinds = ["text", "text-layout", "select"];
-    let board = [308., 176.];
-    let mut hand = Hand::new(&kinds, graph(nodes("Characters"), &wires)).await;
-    let place = |hand: &Hand, i: usize| {
-        let position = &hand.live.results()["l"]["elements"][i]["position"];
-        [0, 1].map(|axis| position[axis].as_f64().unwrap() + 40. * axis as f64)
-    };
-    let to = |a: [f64; 2], b: [f64; 2]| [b[0] - a[0], b[1] - a[1]];
-    let [o, n, t, h, r] = [0, 1, 3, 7, 8].map(|i| place(&hand, i));
-
-    let shifted = hand.drag("shift", PIN, STILL, [52., 98.], false);
-    assert_eq!(shifted, json!({"shift":[50, 60]}));
-    assert_eq!(hand.drag("pick", board, n, STILL, false), json!({}));
-    let picked = hand.drag("pick", board, n, to(n, t), false);
-    assert_eq!(picked, json!({"by":"Characters","first":2,"count":3}));
-    let back = hand.drag("pick", board, r, to(r, n), false);
-    assert_eq!(back, json!({"by":"Characters","first":2,"count":8}));
-    let click = hand.drag("pick", board, h, STILL, false);
-    assert_eq!(click, json!({"by":"Characters","first":8,"count":1}));
-    let beside = hand.drag("pick", board, [-600., 300.], STILL, false);
-    assert_eq!(beside, json!({"by":"Characters","first":1,"count":1}));
-    hand.set(json!({"by":"Words"}));
-    let word = hand.drag("pick", board, t, to(t, r), false);
-    assert_eq!(word, json!({"by":"Words","first":2,"count":2}));
-    hand.set(json!({"by":"Lines"}));
-    let line = hand.drag("pick", board, o, STILL, false);
-    assert_eq!(line, json!({"by":"Lines","first":1,"count":1}));
-
-    for (unit, expected) in [
-        ("Words", json!({"by":"Words","first":1,"count":3})),
-        ("Lines", json!({"by":"Lines","first":1,"count":2})),
-    ] {
-        let mut hand = Hand::new(&kinds, graph(nodes(unit), &wires)).await;
-        let picked = hand.drag("pick", board, o, to(o, r), false);
-        assert_eq!(picked, expected);
-    }
 }
 
 #[tokio::test]

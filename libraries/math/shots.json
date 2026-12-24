@@ -8,8 +8,11 @@
     "long": {"config": {"op": "multiply"}, "inputs": {"a": -1234567.891, "b": 0.00001234}}
   },
   "trig": {
-    "wired": {"inputs": {"value": 2.2}},
-    "tan-degrees": {"config": {"function": "tan", "unit": "Degrees"}, "inputs": {"value": 60}}
+    "wired": {"inputs": {"value": 126}},
+    "cos": {"config": {"function": "cos"}, "inputs": {"value": 30}},
+    "tan": {"config": {"function": "tan"}, "inputs": {"value": 60}},
+    "pole": {"config": {"function": "tan"}, "inputs": {"value": 90}},
+    "list": {"inputs": {"value": {"node": "list", "inputs": {"in0": 30, "in1": 200, "in2": 300}}}}
   },
   "clamp": {
     "wired": {"inputs": {"value": 0.35}},
@@ -18,7 +21,7 @@
     "reversed": {"inputs": {"value": 25}, "config": {"min": 100, "max": 0}},
     "long": {"inputs": {"value": -1234567.891}, "config": {"min": -2000000, "max": -0.00001234}}
   },
-  "remap": {
+  "linear-interpolate": {
     "wired": {"inputs": {"value": 0.35}, "config": {"toLow": -90, "toHigh": 90}},
     "beyond": {"inputs": {"value": 1.12}, "config": {"toHigh": 100}},
     "reversed": {"inputs": {"value": 0.25}, "config": {"toLow": 1, "toHigh": -1}},
@@ -28,11 +31,13 @@
   },
   "compare": {
     "greater": {"inputs": {"a": 3, "b": 2}},
-    "less": {"config": {"op": "≤"}, "inputs": {"a": -1, "b": 4}}
+    "less": {"config": {"op": "≤"}, "inputs": {"a": -1, "b": 4}},
+    "most": {"config": {"op": "≥"}, "inputs": {"a": 4, "b": 4}}
   },
   "equals": {
     "same": {"inputs": {"a": 4, "b": 4}},
-    "different": {"inputs": {"a": "yes", "b": "no"}}
+    "different": {"inputs": {"a": "yes", "b": "no"}},
+    "one-empty": {"inputs": {"a": 1}}
   },
   "logic": {
     "or": {"config": {"op": "OR"}, "inputs": {"a": false, "b": false}},

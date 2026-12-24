@@ -9,7 +9,7 @@
       {"id": "math-8", "kind": "@gemma/math#math", "config": {"op": "multiply"}},
       {"id": "trig-9", "kind": "@gemma/math#trig"},
       {"id": "math-10", "kind": "@gemma/math#math", "config": {"op": "multiply"}},
-      {"id": "number-11", "kind": "@gemma/basics#number", "config": {"value": 2}},
+      {"id": "number-11", "kind": "@gemma/basics#number", "config": {"value": 120}},
       {"id": "number-12", "kind": "@gemma/basics#number", "config": {"value": 0.5}},
       {"id": "number-13", "kind": "@gemma/basics#number", "config": {"value": 3}},
       {"id": "math-14", "kind": "@gemma/math#math", "config": {"op": "add"}},
