@@ -625,7 +625,7 @@ async fn a_full_delay_queue_fails_atomically_and_reset_clears_it() {
 }
 
 #[tokio::test]
-async fn retrying_a_failed_batch_preserves_out_of_order_deliveries_and_history() {
+async fn retrying_a_failed_batch_preserves_deliveries_and_history() {
     let mut engine = library(&["delay"]).await;
     engine
         .register(
@@ -634,8 +634,7 @@ async fn retrying_a_failed_batch_preserves_out_of_order_deliveries_and_history()
         stateful:true, outputs:{value:number(),ms:number()},
         execute({tick}) {
             const n = Math.min(tick, 1023);
-            const arrival = 5000 + (n*253)%1024;
-            return {value:n,ms:(arrival-n)/1000};
+            return {value:n,ms:5};
         }
     }"#,
         )
@@ -650,7 +649,7 @@ async fn retrying_a_failed_batch_preserves_out_of_order_deliveries_and_history()
         execute({inputs,tick,previous,changed}) {
             if (!changed("v")) return {count:previous?.outputs.count ?? 0};
             const n = previous.outputs.count;
-            if (tick !== 5000+n || (inputs.v*253)%1024 !== n)
+            if (tick !== 5000+n || inputs.v !== n)
                 throw Error("wrong value or order");
             if (n === 511 && failOnce) {
                 failOnce = false;

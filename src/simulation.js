@@ -1,6 +1,6 @@
 ((api) => {
   "use strict";
-  const { evaluate, resolveValues, sameValue, emptyOutputs, sizeOf, each } = api;
+  const { evaluate, resolveValues, sameValue, emptyOutputs, sizeOf, each, begin } = api;
   const MAX_QUEUED = 65536;
   const MAX_BYTES = 128 * 1024 * 1024;
 
@@ -27,6 +27,7 @@
       this.buckets = prior ? prior.buckets.slice() : [];
       this.written = new Set();
       this.size = prior?.size ?? 0;
+      this.serial = prior?.serial ?? 0;
       this.bytes = prior?.bytes ?? 0;
     }
 
@@ -39,7 +40,7 @@
       return this.buckets[key];
     }
 
-    store(id, tick, value) {
+    store(id, tick, value, serial = ++this.serial) {
       if (!Number.isSafeInteger(tick)) throw RangeError(id + ": Delay exceeds simulation time range");
       const bucket = this.writable(tick);
       const slot = new Map(bucket.get(tick));
@@ -50,7 +51,7 @@
       if (this.size > MAX_QUEUED || this.bytes > MAX_BYTES)
         throw RangeError("Simulation paused. Delay queue full at " + id +
           ". Reduce the delay or the input rate, then reset.");
-      slot.set(id, { value, bytes });
+      slot.set(id, { value, bytes, serial });
       bucket.set(tick, slot);
     }
 
@@ -58,9 +59,9 @@
       const slot = this.buckets[tick % BUCKETS]?.get(tick);
       if (!slot) return;
       this.writable(tick).delete(tick);
-      for (const [id, {value, bytes}] of slot) {
+      for (const [id, { value, bytes, serial }] of slot) {
         const sample = samples.get(id);
-        if (sample.delayTicks !== 0) samples.set(id, { ...sample, value });
+        if (serial > (sample.arrived ?? 0)) samples.set(id, { ...sample, value, arrived: serial });
         this.bytes -= bytes;
         this.size--;
       }
@@ -70,8 +71,8 @@
       for (const bucket of prior.buckets) {
         if (!bucket) continue;
         for (const [tick, slot] of bucket) {
-          for (const [id, {value}] of slot) {
-            if (ids.has(id)) this.store(id, tick, value);
+          for (const [id, { value, serial }] of slot) {
+            if (ids.has(id)) this.store(id, tick, value, serial);
           }
         }
       }
@@ -88,7 +89,7 @@
 
   function changed(step, samples, tick, old) {
     if (!old?.raw || step.timeout !== old.timeout) return true;
-    if (old.timed && old.tick !== tick) return true;
+    if ((old.timed || step.media.timed) && old.tick !== tick) return true;
     return step.wires.some((wire, i) => !sameValue(valueOf(wire[1], samples), old.raw[i]));
   }
 
@@ -99,6 +100,7 @@
   function runTick(steps, state, clock, strict, force) {
     const { samples, delays, edited, observed: previews = state.previews } = state;
     const time = clock.tick / clock.simulationHz;
+    begin(clock);
     delays.deliver(clock.tick, samples);
     run(steps, samples, step => {
       const old = samples.get(step.id);
@@ -110,6 +112,7 @@
         return;
       }
       const sample = evaluate(step, read(step, samples), old, clock, strict, { edited, ticking: true });
+      if (step.def.delay !== undefined) sample.arrived = sample.delayTicks === 0 ? delays.serial : old?.arrived;
       if (sample.delayTicks > 0) {
         sample.value = old?.value ?? emptyOutputs(step.outputs);
         const prior = old?.delayWindow;
@@ -119,7 +122,7 @@
           delays.store(step.id, due, sample.pending);
           sample.delayWindow = {
             start: sample.delayWindow?.start ?? time,
-            until: Math.max(sample.delayWindow?.until ?? 0, due / clock.simulationHz),
+            until: due / clock.simulationHz,
           };
         }
       }
@@ -152,6 +155,7 @@
       const state = this.state;
       state.tick = prior.state.tick;
       state.edited = true;
+      state.delays.serial = prior.state.delays.serial;
       state.previews = new Map();
       const previews = prior.state.observed ?? prior.state.previews;
       const retained = new Set();
@@ -209,6 +213,7 @@
     observe(state, strict, groups) {
       const samples = new Map(state.samples);
       const clock = clockAt(Math.max(0, state.tick), this.hz);
+      begin(clock);
       const { edited } = state;
       run(groups.flat(), samples, step => {
         const committed = samples.get(step.id);
@@ -233,8 +238,8 @@
     }
 
     continuous(groups, samples) {
-      return groups.some(group => group.some(({ id, def, timeout }) => timeout ? timeout.waiting
-        : def.stateful || !!def.connect || !!samples.get(id)?.timed));
+      return groups.some(group => group.some(({ id, def, timeout, media }) => timeout ? timeout.waiting
+        : def.stateful || !!def.connect || media.timed || !!samples.get(id)?.timed));
     }
 
     preview(requested, present) {

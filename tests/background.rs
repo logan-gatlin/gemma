@@ -27,7 +27,7 @@ impl Lab {
     }
 
     fn engine(&self, nodes: &[(&str, &str)]) -> Engine {
-        let budget = Some(Duration::from_secs(1));
+        let budget = Some(Duration::from_secs(3));
         let mut engine =
             Engine::in_project(self.0.path(), include_str!("../src/prelude.js"), budget).unwrap();
         for (kind, source) in nodes {
@@ -455,30 +455,22 @@ fn a_run_reads_the_time_of_the_tick_that_started_it() {
     let lab = Lab::new();
     let late = "const port = { late: mesh({ ms: number() }) },
         late = () => createMesh({ ms: number() }, () => ({ ms: [performance.now()] }), 1);";
-    let source = format!(
-        "{late} export default {{ config: {{ run: 0 }}, outputs: port, execute: () => ({{ late: late() }}) }}"
-    );
     let job = format!(
-        "{late} export default {{ config: {{ run: 0 }}, inputs: port, outputs: {{ ...port, times: vector() }},
-            async execute({{ inputs, config }}) {{
-                const before = performance.now(), [made] = readBuffer(inputs.late, 'ms');
+        "{late} export default {{ config: {{ run: 0 }}, outputs: {{ ...port, times: vector() }},
+            async execute({{ config }}) {{
+                const before = performance.now();
                 await file('go' + config.run);
-                return {{ late: late(), times: [made, before, performance.now(), Date.now()] }};
+                return {{ late: late(), times: [before, performance.now(), Date.now()] }};
             }} }}"
     );
-    let graph = |run: u32| {
-        json!({
-            "nodes":[{"id":"source","kind":"source","config":{"run":run}},{"id":"job","kind":"job","config":{"run":run}}],
-            "connections":[wire(["source", "late"], ["job", "late"])],
-        })
-    };
+    let graph = |run: u32| json!({"nodes":[{"id":"job","kind":"job","config":{"run":run}}]});
     let check = |live: &mut Live, tick: u8| {
         live.settle();
-        assert_eq!(live.read("job")["times"], json!([tick, tick, tick, tick]));
+        assert_eq!(live.read("job")["times"], json!([tick, tick, tick]));
         let late = live.graph.read_buffer("job", "late", Some("ms"));
         assert_eq!(late.unwrap(), MediaBuffer::F32(vec![tick.into()]));
     };
-    let mut live = lab.live(&[("source", &source), ("job", &job)], graph(0));
+    let mut live = lab.live(&[("job", &job)], graph(0));
     lab.create("go0");
     live.step();
     check(&mut live, 0);

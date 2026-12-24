@@ -98,6 +98,16 @@
       hz = rate;
       timed = false;
     },
+    within({ tick: at, simulationHz: rate }, run, heard) {
+      const outer = [tick, hz, timed];
+      [tick, hz, timed] = [at, rate, false];
+      try {
+        return run();
+      } finally {
+        if (timed) heard();
+        [tick, hz, timed] = outer;
+      }
+    },
     leave() {
       tick = 0;
       return timed;

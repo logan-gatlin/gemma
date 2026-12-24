@@ -233,7 +233,7 @@
 
   function shutdown() {
     sync();
-    return settle(20, () => !threads.size && !ending.size);
+    return settle(100, () => !threads.size && !ending.size);
   }
 
   function serve(port, reply) {

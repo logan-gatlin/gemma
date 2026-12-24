@@ -60,13 +60,13 @@
     }
     read() {
       if (!this.samples) {
-        const maker = live.plan.get(this.#maker?.id), expired = this.#expired ?? maker?.timeout?.error;
+        const frame = this.#maker, maker = live.plan.get(frame?.id), expired = this.#expired ?? maker?.timeout?.error;
         if (expired) throw Error(expired);
-        const reader = watch.node, own = maker && (reader?.id !== maker.id || reader.display);
-        if (own) enter(maker, this.#maker.raw, { data: this });
+        const reader = watch.node, own = frame && (reader?.id !== frame.id || reader.display);
+        if (own) enter(frame.step, frame.raw, { data: this });
         const start = probe.on ? probe.now() : 0;
         try {
-          this.samples = this.#make();
+          this.samples = own ? this.#shoot(frame) : this.#make();
           if (own) finished++;
           this.#make = this.#maker = null;
         } finally {
@@ -75,6 +75,10 @@
         }
       }
       return this.samples;
+    }
+    #shoot(frame) {
+      const { media } = frame.step;
+      return clocks.within(media.last === frame ? moment : frame.clock, this.#make, () => { media.timed = true; });
     }
     expire(error) { this.#expired = error; }
     failure() {
@@ -89,12 +93,11 @@
     }
   }
 
-  const LOOP = { loop: true };
-  let finished = 0, now = 0;
-  function enter({ id, index }, raw, { loop = false, data, display = false, cache } = {}) {
-    watch.node = { id, raw, loop, data, display, cache, start: now || clocks.wall(), inner: 0 };
+  let finished = 0, now = 0, moment;
+  function enter(step, raw, { clock, data, display = false, cache }) {
+    watch.node = { step, id: step.id, raw, clock, data, display, cache, start: now || clocks.wall(), inner: 0 };
     now = 0;
-    watch.beat(2 * index + (display ? 2 : 1));
+    watch.beat(2 * step.index + (display ? 2 : 1));
   }
 
   function leave(outer) {
@@ -179,7 +182,7 @@
 
   function waiting(make, size) {
     const data = new Undrawn(make, size);
-    if (watch.node?.loop && data.layered) data.read();
+    if (watch.node?.step.feedback != null && data.layered) data.read();
     return data;
   }
 
@@ -553,8 +556,11 @@
   }
 
   function snapshot(value, path, ancestors) {
-    if (isScalar(value)) return value;
+    if (isScalar(value)) return value === 0 ? 0 : value;
+    if (value === undefined) fail(path, "has no value");
+    if (typeof value === "number") fail(path, "expected a finite number, got " + value);
     if (typeof value === "function") fail(path, "unexpected function. Did you mean " + value.name + "()?");
+    if (typeof value !== "object") fail(path, "expected plain data, got " + typeof value);
     ancestors ??= new Set();
     if (ancestors.has(value)) fail(path, "recursive reference");
     ancestors.add(value);
@@ -562,12 +568,14 @@
     if (Array.isArray(value)) {
       copy = [];
       for (const item of value)
-        copy.push(isScalar(item) ? item : snapshot(item, path + "[" + copy.length + "]", ancestors));
+        copy.push(item === 0 ? 0 : isScalar(item) ? item : snapshot(item, path + "[" + copy.length + "]", ancestors));
     } else {
+      const kind = Object.getPrototypeOf(value)?.constructor;
+      if (kind && kind !== Object) fail(path, "expected plain data, got " + (kind.name || "a class"));
       copy = {};
       for (const key of Object.keys(record(value, path))) {
         const item = value[key];
-        put(copy, key, isScalar(item) ? item : snapshot(item, path + "." + key, ancestors));
+        put(copy, key, item === 0 ? 0 : isScalar(item) ? item : snapshot(item, path + "." + key, ancestors));
       }
     }
     ancestors.delete(value);
@@ -1321,7 +1329,7 @@
         if (spec.optional) continue;
         fail(path, "missing " + name);
       }
-      const item = value[name];
+      const item = value[name] === 0 ? 0 : value[name];
       found++;
       put(checked, name, (ports && item === null) || matches(spec, item)
         ? item : checkedValue(spec.optional ?? spec, item, path + "." + name, dims));
@@ -1365,6 +1373,7 @@
   }
 
   function checkedValue(spec, value, path, dims) {
+    if (value === 0) value = 0;
     if (matches(spec, value) || spec[lasting] && known.get(value) === spec) return value;
     if (spec === "any") {
       if (buffers.has(value) || images.has(value)) return value;
@@ -1420,7 +1429,7 @@
     for (let i = 0; i < length; i++) {
       if (!Object.hasOwn(value, i)) fail(`${path}[${i}]`, "missing array item");
       const type = spec.tuple ? spec.tuple[i] : spec.items, item = value[i];
-      copy.push(matches(type, item) ? item : checkedValue(type, item, `${path}[${i}]`, dims));
+      copy.push(item === 0 && type === "number" ? 0 : matches(type, item) ? item : checkedValue(type, item, `${path}[${i}]`, dims));
     }
     Object.freeze(copy);
     if (long) scalars.set(copy, spec.items);
@@ -1433,7 +1442,7 @@
   }
 
   function ticksForMs(ms, hz) {
-    if (!Number.isFinite(ms) || ms < 0) throw RangeError("Expected a non-negative duration in milliseconds");
+    if (!(ms >= 0 && ms < Infinity)) throw RangeError("Expected a duration of 0 ms or more, got " + ms);
     const nearest = Math.round(ms * hz / 1000);
     const ticks = ms > nearest * 1000 / hz ? nearest + 1 : nearest;
     if (!Number.isSafeInteger(ticks)) throw RangeError("Duration exceeds simulation time range");
@@ -1620,6 +1629,7 @@
         timeout: reusable?.timeout,
         displayTimeout: reusable?.displayTimeout,
         past: reusable?.past,
+        media: reusable?.media ?? { timed: false, last: null },
         history: reusable?.history ?? new Map(),
         display: def.display,
         variadic,
@@ -1660,15 +1670,24 @@
     const previous = old?.previous ?? null;
     const draft = { state: previous?.state ?? null };
     const { tick } = clock;
+    const { delay } = step.def;
     let delayTicks = 0, timeout;
+    if (delay !== undefined && inputs[delay] === null) return { raw, inputs, previous, tick, value: emptyOutputs(step.outputs), delayTicks };
     if (step.timeout) {
       if (mustWait(step, raw, old, state)) ({ timeout } = step);
       else retry(step, "timeout");
     }
-    enter(step, raw, step.feedback != null ? LOOP : undefined);
+    enter(step, raw, { clock });
+    step.media.last = watch.node;
     clocks.enter(tick, clock.simulationHz);
     try {
-      if (step.def.delay !== undefined) delayTicks = ticksForMs(inputs[step.def.delay], clock.simulationHz);
+      if (delay !== undefined) {
+        try {
+          delayTicks = ticksForMs(inputs[delay], clock.simulationHz);
+        } catch (error) {
+          fail(delay, error.message);
+        }
+      }
       if (timeout) throw Error(timeout.error);
       const value = step.def.background ? background.wait(step, inputs, clock, draft, previous)
         : step.run(inputs, clock, previous, draft);
@@ -1699,7 +1718,9 @@
     }
   }
 
-  const Simulation = makeScheduler({ evaluate, resolveValues, sameValue, emptyOutputs, sizeOf, each });
+  const Simulation = makeScheduler({
+    evaluate, resolveValues, sameValue, emptyOutputs, sizeOf, each, begin(clock) { moment = clock; },
+  });
 
   function compile(order, entries, hz) {
     const sim = new Simulation(buildPlan(order, entries), hz, undefined, true);
@@ -1714,7 +1735,7 @@
   }
 
   function sameValue(a, b) {
-    if (Object.is(a, b)) return true;
+    if (a === b || Object.is(a, b)) return true;
     if (a === null || b === null || typeof a !== "object" || typeof b !== "object") return false;
     if (Array.isArray(a)) {
       if (!Array.isArray(b) || a.length !== b.length) return false;

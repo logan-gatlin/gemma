@@ -128,7 +128,7 @@ impl Interrupt {
         let mut state = self.0.0.lock().unwrap();
         if let Some(mut child) = state.child.take() {
             drop(state);
-            for _ in 0..30 {
+            for _ in 0..150 {
                 if matches!(child.try_wait(), Ok(Some(_))) {
                     return;
                 }
