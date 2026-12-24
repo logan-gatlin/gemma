@@ -2,7 +2,7 @@
   simulation: makeScheduler, io: makeIO, background: makeBackground, items: makeItems, pictures: makePictures,
   sound: makeSound, lists, watch, api, defaultHz, probe, clocks, explain, Retold, Refused, seconds, spawn,
 }) => {
-  const { color, isList, light, literal, mesh, mustMatch, struct, texture, tuple, ui, vector } = api;
+  const { color, inWords, isList, light, literal, mesh, mustMatch, struct, texture, tuple, ui, vector } = api;
   const definitions = new Map();
   let lastDefinition;
   let toolkit, editorUi = false;
@@ -1390,9 +1390,54 @@
     return values;
   }
 
+  function shapeIn(value, exact) {
+    if (value === null) return literal(null);
+    if (isSound(value)) return "sound";
+    if (typeof value !== "object") return exact || typeof value === "boolean" ? literal(value) : typeof value;
+    if (value.mesh && buffers.has(value)) return { mesh: {} };
+    if (value.texture && buffers.has(value)) return { texture: { width: value.texture.width, height: value.texture.height } };
+    if (!Array.isArray(value) && !lists.isPacked(value)) return { fields: mapRecord(value, "value", () => "any") };
+    const kinds = Array.from({ length: Math.min(value.length, 100) }, (_, i) => lists.at(value, i))
+      .filter(item => item !== null).map(item => typeof item === "boolean" ? "boolean" : shapeIn(item));
+    const [items = "any"] = kinds;
+    return { length: value.length, items: kinds.every(kind => sameValue(kind, items)) ? items : "any" };
+  }
+
+  function misfit(label, spec, value) {
+    const wrong = (type, item) => {
+      try { return checkedValue(type, item, label, true) === undefined; } catch { return true; }
+    };
+    const parts = spec.fields ?? spec.mesh, within = spec.fields ? value : value?.mesh;
+    if (parts && within && typeof within === "object" && !Array.isArray(within)) {
+      const missing = Object.keys(parts).find(key => !parts[key].optional && !Object.hasOwn(within, key));
+      if (missing) return `${label} needs “${missing}”, but it is missing.`;
+      const bad = spec.fields && Object.keys(parts).find(key => Object.hasOwn(value, key) && wrong(parts[key].optional ?? parts[key], value[key]));
+      if (bad) return misfit(`“${bad}” in ${label}`, parts[bad].optional ?? parts[bad], value[bad]);
+    }
+    if (spec.items && Array.isArray(value) && (spec.length === "*" || spec.length === value.length)) {
+      const i = value.findIndex(item => item !== null && wrong(spec.items, item));
+      if (i >= 0) return misfit(`item ${i + 1} of ${label}`, spec.items, value[i]);
+    }
+    const exact = [spec, ...spec.union ?? []].some(type => type.literal != null);
+    return `${label} needs ${inWords(spec)}, but ${inWords(shapeIn(value, exact))} arrived.`;
+  }
+
   function admit(step, name, value) {
-    return value === null || !step.unsure.has(name) ? value
-      : checkedValue(step.wants[name], value, step.id + ".inputs." + name, true);
+    if (value === null || !step.unsure.has(name)) return value;
+    const seen = typeof value === "object" ? step.seen[name] ??= new WeakMap() : null;
+    let result = seen?.get(value);
+    if (!result) {
+      try {
+        result = { value: checkedValue(step.wants[name], value, name, true) };
+      } catch (error) {
+        if (!(error instanceof TypeError)) throw error;
+        const sentence = misfit(step.labels[name], step.wants[name], value);
+        result = { error: new Refused(sentence[0].toUpperCase() + sentence.slice(1)) };
+      }
+      seen?.set(value, result);
+    }
+    if (result.error) throw result.error;
+    return result.value;
   }
 
   function resolveValues(step, raw, refused) {
@@ -1472,6 +1517,7 @@
         wired,
         parts: new Set(spread.flat()),
         unsure: new Set(unsure),
+        seen: Object.create(null),
         delaySource: def.delay === undefined ? undefined : sources[def.delay],
         run,
         signature,

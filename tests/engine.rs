@@ -2832,7 +2832,7 @@ async fn a_value_of_unknown_type_is_checked_where_it_arrives() {
     let mut engine = Engine::new().unwrap();
     engine.register("double", DOUBLE).await.unwrap();
     let mut live = engine.live(&Graph::default()).unwrap();
-    let wrong = "d.inputs.n: expected number, got string";
+    let wrong = "N needs a number, but text arrived.";
     let (one, many) = ("any()", "array(any())");
     for (i, (shape, value, expected, error)) in [
         (one, json!(3), json!(6), None),
