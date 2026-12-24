@@ -72,10 +72,7 @@ impl Sources {
     }
 
     pub fn writable(&self, stem: &str) -> bool {
-        match stem.split_once('#') {
-            Some((nodes::SHELF, _)) | None => true,
-            Some((name, _)) => self.project.packages.get(name).is_some_and(|p| p.editable),
-        }
+        editable(&self.project, split(stem).0)
     }
 
     pub fn save(
@@ -122,6 +119,15 @@ impl Sources {
         }
         Ok(())
     }
+}
+
+pub(super) fn split(stem: &str) -> (&str, &str) {
+    stem.split_once('#').unwrap_or(("", stem))
+}
+
+pub(super) fn editable(project: &Project, owner: &str) -> bool {
+    let packages = &project.packages;
+    ["", nodes::SHELF].contains(&owner) || packages.get(owner).is_some_and(|p| p.editable)
 }
 
 pub(super) fn path_of(project: &Project, stem: &str) -> PathBuf {

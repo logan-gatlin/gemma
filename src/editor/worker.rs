@@ -80,6 +80,7 @@ pub enum Edit {
     Paste(Box<Paste>),
     Fit(Box<Fit>),
     Reset(Vec<String>),
+    Trash(String),
     Publish(Destination, String),
     Delete(HashSet<String>),
     Connect(WireSource, Endpoint),
@@ -121,7 +122,7 @@ enum Trace {
 impl Edit {
     fn lasts(&self) -> bool {
         match self {
-            Self::Transport(_) => false,
+            Self::Transport(_) | Self::Trash(_) => false,
             Self::Package(action) => matches!(action, Action::Move { .. }),
             _ => true,
         }
@@ -162,7 +163,7 @@ impl Edit {
             Self::Set { .. } | Self::Action { .. } => "change setting",
             Self::Publish(Destination::Text(_), _) => "change text",
             Self::SimulationHz(_) => "change simulation rate",
-            Self::Publish(..) | Self::Package(_) => return None,
+            Self::Publish(..) | Self::Package(_) | Self::Trash(_) => return None,
             Self::Transport(_) | Self::Travel(..) => return None,
         })
     }
@@ -395,6 +396,10 @@ fn evaluate(doc: &mut Document, catalog: &mut Catalog, edit: Edit) -> Reply {
         Edit::Publish(dest, source) => {
             changed = !matches!(dest, Destination::Text(_));
             catalog.apply(doc, dest, source).map_err(Refusal::from)
+        }
+        Edit::Trash(kind) => {
+            changed = true;
+            catalog.trash(doc, &kind).map_err(Refusal::from)
         }
         Edit::Add(kind, _) | Edit::AddTo(_, kind, _) | Edit::Swap(_, kind, _)
             if !catalog.entries.get(&kind).is_some_and(|t| t.listed) =>

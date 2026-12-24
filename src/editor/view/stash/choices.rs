@@ -1,8 +1,9 @@
 use super::*;
 use crate::editor::{
+    catalog::IN_USE,
     stash::{
         Fit, Goal,
-        nodes::{Own, Twins},
+        nodes::{self, Own, Twins},
     },
     view::menu,
 };

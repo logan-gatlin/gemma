@@ -17,10 +17,6 @@ const daylight = [
   { mode: "Ambient", toward: [0, 0, 0], color: white, intensity: 0.15 },
 ];
 
-const missing = { camera: "No camera", mesh: "No mesh", lights: "No light", shader: "No shader" };
-const lack = (inputs, connected) => missing[Object.keys(missing).find(key =>
-  inputs[key] === null && (key === "camera" || key === "mesh" || connected.includes(key)))];
-
 const listOf = value => Array.isArray(value) ? value : [value];
 
 function painted({ position, normal, uv, face }, color, width) {
@@ -116,10 +112,11 @@ export default {
   labels: { inputs: { shader: "Surface shader" }, outputs: { depth: "Depth map", frame: "Raw frame" } },
   pixels: ["image", "depth"],
   execute({ inputs, config, connected }) {
-    if (lack(inputs, connected)) return null;
-    const { camera } = inputs, size = mapSize(camera, sizes[config.size]);
+    const { camera, mesh } = inputs;
+    if (!camera || !mesh || connected.some(key => inputs[key] === null)) return null;
+    const size = mapSize(camera, sizes[config.size]);
     if (size.width * size.height > mostPixels) throw "The picture is too large.";
-    const objects = objectsOf(inputs.mesh);
+    const objects = objectsOf(mesh);
     if (objects.reduce((sum, { position }) => sum + position.length / 9, 0) > mostTriangles) throw "There are too many triangles.";
     const { lamps, maps } = shadowMaps(objects, connected.includes("lights") ? listOf(inputs.lights) : daylight, draw);
     const { image, depth, color, ids } = draw(camera, size, objects, lamps, { maps, source: inputs.shader?.source, aa: config.aa });
@@ -127,22 +124,21 @@ export default {
     return { image, depth, frame: color ? { color, depth, ids } : null };
   },
   display(context) {
-    const { config, ports } = context, connected = Object.keys(ports).filter(key => ports[key].connected);
-    const inputs = Object.fromEntries(Object.keys(ports).map(key => [key, instruments.sample(context, key) ?? null]));
+    const { config, ports } = context, camera = ports.camera.value;
     const image = context.output("image"), depth = context.output("depth");
     const fault = image && mediaError(image), measured = depth && !mediaError(depth) ? depth : null;
     const screen = panel(glass, p => {
       p.well(0, 0, pane, glass);
-      if (!image) return p.text(pane / 2, glass / 2 + 5, lack(inputs, connected) ?? "—", instruments.low, 14, "middle", pane - 24);
+      if (!image) return p.text(pane / 2, glass / 2 + 5, instruments.lacking(ports) ?? "—", instruments.low, 14, "middle", pane - 24);
       if (fault) instruments.complain(p, fault, pane, glass - foot);
       else show(p, image, rim, rim, pane - 2 * rim, glass - 2 * rim - foot);
-      const size = mapSize(inputs.camera, sizes[config.size]);
+      const size = mapSize(camera, sizes[config.size]);
       p.text(pane / 2, glass - 7, size.width + " × " + size.height, instruments.low, 11);
     });
     const pitch = 36, level = i => glass / 2 + (i - (jacks.length - 1) / 2) * pitch;
     return [
       instruments.mount(screen, Object.fromEntries(jacks.map((input, i) => [input, level(i)])), { image: glass / 2 }),
-      ui.ports(panel(line, p => gauge(p, measured, inputs.camera)), { output: "depth" }),
+      ui.ports(panel(line, p => gauge(p, measured, camera)), { output: "depth" }),
       ui.ports(panel(line, p => {
         p.well(0, 0, pane, line);
         p.text(pane - 12, 20, context.output("frame") ? "Linear HDR   ·   Depth   ·   IDs" : "—", instruments.low, 13, "end");

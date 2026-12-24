@@ -29,7 +29,6 @@ enum Mode {
     Checking,
     Stopping,
     Discard { close_window: bool },
-    Remove,
     Changed,
 }
 
@@ -38,7 +37,6 @@ impl Mode {
         match self {
             Self::Editing | Self::Checking | Self::Stopping => &[],
             Self::Discard { .. } => &["Keep editing", "Discard"],
-            Self::Remove => &["Keep editing", "Move"],
             Self::Changed => &["Keep editing", "Load the file", "Replace the file"],
         }
     }
@@ -382,25 +380,19 @@ impl Draft {
         }
     }
 
-    fn submit(&mut self, remove: bool, window: &mut Window, cx: &mut Context<Self>) {
+    fn submit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.checking() {
             return;
         }
         if !self.writable() || self.installing {
             return;
         }
-        if remove && self.mode != Mode::Remove {
-            self.confirm(Mode::Remove, window, cx);
+        self.follow(cx);
+        if matches!(self.disk, Disk::Changed(_)) {
+            self.confirm(Mode::Changed, window, cx);
             return;
         }
-        if !remove {
-            self.follow(cx);
-            if matches!(self.disk, Disk::Changed(_)) {
-                self.confirm(Mode::Changed, window, cx);
-                return;
-            }
-        }
-        if !remove && self.buffer.language == Language::Wgsl {
+        if self.buffer.language == Language::Wgsl {
             self.checking_wgsl = None;
             if let Some(error) =
                 wgsl::check(&self.buffer.text.to_string(), self.validation.as_deref())
@@ -416,12 +408,10 @@ impl Draft {
         self.confirm(Mode::Checking, window, cx);
         self.error = None;
         let mut dest = self.destination.clone();
-        if let Destination::File { path, expected } = &mut dest {
-            if remove {
-                dest = Destination::Remove(std::mem::take(path));
-            } else if self.disk == Disk::Gone {
-                *expected = None;
-            }
+        if let Destination::File { expected, .. } = &mut dest
+            && self.disk == Disk::Gone
+        {
+            *expected = None;
         }
         cx.emit(DraftEvent::Publish(dest));
     }
@@ -429,14 +419,13 @@ impl Draft {
     fn accept(&mut self, answer: usize, window: &mut Window, cx: &mut Context<Self>) {
         match self.mode {
             _ if answer == 0 => self.cancel(window, cx),
-            Mode::Remove => self.submit(true, window, cx),
             Mode::Discard { close_window: true } => cx.emit(DraftEvent::Quit),
             Mode::Discard { .. } => cx.emit(DraftEvent::Close),
             Mode::Changed => {
                 let text = self.take_disk();
                 if answer > 1 {
                     text.iter().for_each(|text| self.buffer.start_from(text));
-                    return self.submit(false, window, cx);
+                    return self.submit(window, cx);
                 }
                 self.confirm(Mode::Editing, window, cx);
                 if let Some(text) = text {
@@ -543,7 +532,7 @@ impl Draft {
             "escape" if self.tool.is_some() => self.close_tool(window, cx),
             "escape" if self.marked.is_some() => self.marked = None,
             "escape" => self.cancel(window, cx),
-            "s" if cmd && self.mode != Mode::Remove => self.submit(false, window, cx),
+            "s" if cmd => self.submit(window, cx),
             "w" if cmd && self.can_edit() => self.cancel(window, cx),
             _ if self.mode.asks() => match key {
                 "tab" => self.tab(shift, window, cx),
@@ -580,7 +569,7 @@ impl Draft {
             "enter" | "return" if query == Some(Tool::Replace) => self.replace_match(false, cx),
             "enter" | "return" if query.is_some() => self.next_result(shift, window, cx),
             _ if query.is_some() => return,
-            "enter" | "return" if cmd => self.submit(false, window, cx),
+            "enter" | "return" if cmd => self.submit(window, cx),
             "enter" | "return" => self.buffer.newline(),
             "tab" => self.tab(shift, window, cx),
             "a" if cmd => self.buffer.select(0..self.buffer.text.len()),

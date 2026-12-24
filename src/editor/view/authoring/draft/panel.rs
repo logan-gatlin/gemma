@@ -76,7 +76,6 @@ impl Draft {
                 (place, "Save")
             }
             Destination::Text(_) => (self.title.field.clone().unwrap_or_default(), "Apply"),
-            Destination::Remove(_) => unreachable!(),
         };
         let (caption, color) = match &self.disk {
             _ if !self.writable() && !["", SHELF].contains(&owner) => {
@@ -96,10 +95,6 @@ impl Draft {
         };
         if self.mode.asks() {
             let (question, remark) = match self.mode {
-                Mode::Remove if self.buffer.dirty() => {
-                    ("Move the node to the trash?", "Unsaved edits will be lost.")
-                }
-                Mode::Remove => ("Move the node to the trash?", ""),
                 Mode::Changed => (
                     "Something else has changed this file.",
                     "After loading it, Undo brings your text back.",
@@ -218,7 +213,7 @@ impl Draft {
                     )
                     .on_mouse_down(
                         MouseButton::Left,
-                        cx.listener(|this, _, window, cx| this.submit(false, window, cx)),
+                        cx.listener(|this, _, window, cx| this.submit(window, cx)),
                     ),
             )
         })
@@ -283,17 +278,6 @@ impl Draft {
                     } else {
                         label("Valid").text_color(rgb(0x80dbc0))
                     })
-                },
-            )
-            .when(
-                self.writable()
-                    && self.can_edit()
-                    && self.origin.as_ref().is_some_and(|origin| origin.removable),
-                |s| {
-                    s.child(item(0xff9b94).child("Delete node").on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(|this, _, window, cx| this.submit(true, window, cx)),
-                    ))
                 },
             )
     }

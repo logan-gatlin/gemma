@@ -12,8 +12,6 @@ const sampleGrid = () => ({ original: previewBox().mesh, elements: places });
 
 const { max, min } = Math;
 const keys = ["original", "elements", "amount", "move", "turn", "scale", "color", "opacity"];
-const words = { elements: "places", amount: "strength" };
-const missing = (values, connected) => keys.find(key => values[key] == null && (key !== "color" || connected.includes(key)));
 
 const wide = 254;
 const bars = amounts => ui.fixed(wide, 28, glass(draw => {
@@ -56,15 +54,16 @@ export default {
   labels: { inputs: { elements: "Places", amount: "Strength" } },
   pixels: ["original"],
   execute({ inputs, config, connected }) {
-    return { copies: missing(inputs, connected) ? null : makeCopies(inputs, config) };
+    const missing = keys.some(key => inputs[key] == null && (key !== "color" || connected.includes(key)));
+    return { copies: missing ? null : makeCopies(inputs, config) };
   },
   actions: { look },
   display(context) {
-    const { config, ports } = context, connected = Object.keys(ports).filter(key => ports[key].connected);
+    const { config, ports } = context;
     const values = Object.fromEntries(keys.map(key => [key, instruments.sample(context, key)])), { original, amount, color } = values;
     const preview = !ports.original.connected && !ports.elements.connected && !Array.isArray(amount);
     const shown = preview ? { ...values, ...sampleGrid() } : values;
-    const lacks = missing(shown, connected), made = lacks ? { fault: "No " + (words[lacks] ?? lacks) } : arrangeCopies(shown, config);
+    const fault = instruments.lacking(ports, preview ? keys.slice(2) : keys), made = fault ? { fault } : arrangeCopies(shown, config);
 
     const flat = original && !isMesh(original), many = Array.isArray(amount);
     const row = (key, cells) => ui.ports(ui.row(cells), { input: key });

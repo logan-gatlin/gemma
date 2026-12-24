@@ -358,6 +358,7 @@ pub struct Editor {
     files: files::Files,
     remembered: Option<std::path::PathBuf>,
     pointer: Pos,
+    place: Option<Pos>,
     remark: Option<view::Remark>,
     inspector: Option<String>,
     film: Option<film::Film>,
@@ -478,6 +479,7 @@ impl Editor {
             files: Default::default(),
             remembered: None,
             pointer: Pos::default(),
+            place: None,
             remark: None,
             inspector: None,
             film: None,
@@ -897,7 +899,7 @@ impl Editor {
             }
         }
         if let Some(note) = note {
-            self.say(self.pointed().filter(|_| edited), note, cx);
+            self.say(self.place.filter(|_| edited), note, cx);
         }
         if refresh_ports {
             self.controls
@@ -1537,6 +1539,7 @@ impl Editor {
     }
 
     fn finish(&mut self, e: &MouseUpEvent, window: &mut Window, cx: &mut Context<Self>) {
+        self.act_at(e.position);
         if e.button == MouseButton::Left {
             self.release_button(cx);
         }

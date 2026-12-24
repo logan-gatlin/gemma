@@ -191,7 +191,7 @@ export default {
       text(cx + 9, plane === "Floor" ? paper.height - 7 : 15, letters[1], axisInk[plane === "Floor" ? 2 : 1], 12);
       if (kind === "Path" && guide) outline(p, guide, at, paper, accent);
       const note = fault ?? (made.kind && !elements.length && kind === "Path" && values.count >= 1 ? "The path has no length"
-        : wired && !made.kind ? "No path or points" : null);
+        : instruments.lacking(ports, ["guide", ...keys.filter(key => isUsed(kind, key))]));
       if (note) return text(cx, cy - 8, note, instruments.ink, 14);
       const inside = ([x, y]) => x > -10 && x < paper.width + 10 && y > -10 && y < paper.height + 10;
       const seen = elements.filter((_, i) => inside(shown[i])), top = plane === "Floor" ? [0, 0, 1] : [0, 1, 0];

@@ -120,15 +120,14 @@ function bend(drawing, [w, h], nodes, shown) {
   }) };
 }
 
-export function folded({ mesh, faces, parent, placed, pieces, view, rows }) {
+export function folded({ mesh, faces, parent, placed, pieces, view, rows, note }) {
   const [around, above] = view.map(n => n * degree), { mint, low, ivory } = instruments;
   const { width } = glass, height = 35 * rows - 7, [cx, cy] = [width / 2, height / 2];
   const right = [cos(around), 0, -sin(around)], up = [-sin(around) * sin(above), cos(above), -cos(around) * sin(above)];
   const toward = [sin(around) * cos(above), sin(above), cos(around) * cos(above)];
   const look = v => [right, up, toward].map(axis => dot(axis, v));
-  const missing = !mesh ? "No mesh" : !faces?.length ? "No faces" : null;
   let picture = "", stand = null;
-  if (!missing) {
+  if (mesh && faces?.length) {
     const holder = transforms.solid(parent ?? transforms.identity(3)), solid = shapes(mesh), { sheets } = plan(faces);
     const parts = faces.flatMap(({ id, corners, neighbors }, i) => {
       const shape = solid.get(id);
@@ -192,7 +191,7 @@ export function folded({ mesh, faces, parent, placed, pieces, view, rows }) {
   const layer = paint => instruments.face(width, height, paint).absolute().size(width, height);
   const board = gp.div().sizeFull().relative().child(layer(p => {
     p.well(0, 0, width, height);
-    if (missing) p.text(cx, cy + 5, missing, low, 14);
+    if (!picture) p.text(cx, cy + 5, note, low, 14);
   }).left(0).top(0));
   const inside = gp.div().absolute().left(3).top(3).size(width - 6, height - 6).overflowHidden();
   if (picture) inside.child(gp.svg(`<svg viewBox="${-cx} ${-cy} ${width} ${height}">${picture}</svg>`, { width, height })
@@ -315,7 +314,7 @@ function pointer(ways, angle) {
   return tip.map(n => n * arm / length);
 }
 
-export function mat({ preview, faces, spot, angle, net, unit, bare, held, fixed }) {
+export function mat({ preview, faces, spot, angle, net, unit, bare, held, fixed, note }) {
   const { width, height } = table, sheet = faces?.length ? arrange(faces) : null, { linear } = gp;
   const layer = paint => instruments.face(width, height, paint).absolute().left(0).top(0).size(width, height);
   const board = gp.div().sizeFull().relative().child(layer(p => {
@@ -326,7 +325,7 @@ export function mat({ preview, faces, spot, angle, net, unit, bare, held, fixed 
     for (let x = width / 2 % pitch; x < width; x += pitch) grid += `M${x} 1V${height - 1}`;
     for (let y = height / 2 % pitch; y < height; y += pitch) grid += `M1 ${y}H${width - 1}`;
     path(grid, "#d8f0e01e", 0.8);
-    if (!sheet) return p.text(width / 2, height / 2 + 5, "No faces", "#c9e2d6", 14);
+    if (!sheet) return p.text(width / 2, height / 2 + 5, note, "#c9e2d6", 14);
     if (bare) return;
     const outline = by => sheet.outlines.map(points => trail(points.map(q => sheet.px(q).map((n, i) => n + by[i]))) + "Z").join("");
     draw.path(outline([0.8, 2]), { fill: "#0b101340", nonzero: true });

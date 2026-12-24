@@ -144,11 +144,11 @@ export default {
     const { camera, point, depthMap } = inputs, ready = camera !== null && point !== null;
     const clear = camera !== null && isClear(inputs, mapped), seen = ready ? survey(inputs, mapped && clear) : null;
     const verdict = !mapped || !camera || clear ? undefined
-      : !depthMap ? "No depth map" : inputs.tolerance === null ? "No tolerance" : "Wrong map shape";
+      : instruments.lacking(ports, ["depthMap", "tolerance"]) ?? "Wrong map shape";
 
     const map = depthMap?.texture;
     const view = ui.fixed(width, glass, instruments.face(width, glass, p => {
-      finder(p, camera, { width, height: glass, fault: "No camera" },
+      finder(p, camera, { width, height: glass, fault: instruments.lacking(ports, ["camera"]) },
         view => mapped && clear && relief(p, inputs, view));
       if (!camera) return;
       const others = ports.point.all.map(positionOf).filter((point, i) => point && i !== item);

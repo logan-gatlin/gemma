@@ -18,12 +18,12 @@ impl Remark {
 }
 
 impl Editor {
-    pub(in crate::editor) fn pointed(&self) -> Option<Pos> {
-        (self.pointer != Pos::default()).then_some(self.pointer)
+    pub(in crate::editor) fn act_at(&mut self, at: Pos) {
+        self.place = Some(at).filter(|at| *at != Pos::default());
     }
 
     pub(in crate::editor) fn refuse(&mut self, refusal: impl Into<Refusal>) {
-        self.refuse_at(self.pointed(), refusal);
+        self.refuse_at(self.place, refusal);
     }
 
     pub(in crate::editor) fn refuse_at(

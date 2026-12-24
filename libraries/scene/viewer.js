@@ -119,7 +119,7 @@ export function viewer(context, { mesh, faces, flat, effective }) {
     text(width - 12, ports.mesh + 4, mesh ? mesh.vertices / 3 + " tris" : "—", mint, 12, "end");
     text(width - 12, ports.faces + 4, faces ? "list of " + faces.length : "—", mint, 12, "end");
     if (!mesh || !faces) {
-      text(...center, "—", low, 24);
+      text(...center, instruments.lacking(context.ports) ?? "—", low, 14);
       return;
     }
     const bar = ladder(46 / scale), length = bar * scale;

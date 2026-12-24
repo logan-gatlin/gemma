@@ -68,11 +68,11 @@ function reachOf(elements) {
   return reaches.get(elements);
 }
 
-const plural = (n, one, many = one + "s") => n + " " + (n === 1 ? one : many);
+const plural = (n, one) => n + " " + one + (n === 1 ? "" : "s");
 function faultOf({ original, elements, amount, move, scale }) {
   const { length } = elements;
   if (length > limit) return "At most " + limit.toLocaleString("en");
-  if (Array.isArray(amount) && amount.length !== length) return plural(amount.length, "amount") + " for " + plural(length, "copy", "copies");
+  if (Array.isArray(amount) && amount.length !== length) return plural(amount.length, "strength") + " for " + plural(length, "place");
   const reach = reachOf(elements);
   if (reach === null) return "Position missing";
   if (isMesh(original) && original.vertices / 3 * length > mostTriangles) return "Too many triangles";

@@ -2,6 +2,7 @@ use crate::editor::{
     Pos,
     catalog::{Library, Search, SearchRank},
     pos,
+    sources::split,
     stash::{Kinds, Saved, nodes::SHELF},
 };
 use gemma::project::Label;
@@ -97,10 +98,6 @@ pub struct Stock {
 pub struct Shelf {
     pub sign: Sign,
     pub stock: Vec<Stock>,
-}
-
-pub fn package(stem: &str) -> &str {
-    stem.split_once('#').map_or("", |(package, _)| package)
 }
 
 impl Sign {
@@ -218,7 +215,7 @@ pub fn stock(
     let mut rows = BTreeMap::new();
     for (key, definition) in library {
         let swapped = Some(key.as_str()) == current;
-        let package = package(&definition.stem);
+        let package = split(&definition.stem).0;
         let row = rows.entry(package).or_insert_with(|| row(package));
         let listed = definition.listed && !swapped && kinds.tile(key) == key;
         row.lasts |= listed;
@@ -308,8 +305,7 @@ pub fn stock(
         }
         let stock = stock.into_iter().map(|((_, stem, _), mut item)| {
             if item.ware.is_none() && names[&item.name] > 1 {
-                let id = stem.split_once('#').map_or(&*stem, |(_, id)| id);
-                item.origin = Some(id.to_owned());
+                item.origin = Some(split(&stem).1.to_owned());
             }
             let ticket = ticket(&item.name, item.origin.as_deref());
             let ticket = ticket + item.pile.map_or(0., |_| PILE);

@@ -1772,6 +1772,7 @@
         spread,
         wants: inputs,
         labels: spec.labels.inputs,
+        roles: spec.roles ?? {},
         bindings,
         wires: bindings.filter(([, from]) => from),
         fixed: localValues(Object.fromEntries(bindings.map(([name]) => [name, null])), locals, wired),
@@ -2489,6 +2490,8 @@
             key,
             Object.freeze({
               connected: !!source,
+              required: !step.roles[key],
+              label: step.labels[key],
               shape: shapes[key],
               get value() {
                 const value = input(key);

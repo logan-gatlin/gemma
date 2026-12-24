@@ -466,7 +466,7 @@ async fn an_amount_takes_a_copy_a_part_of_the_way() {
         expect(near(first({ turn: [0, 0, 90] })[2], [0, Math.SQRT2]) && near(first({ turn: [0, 0, 90] })[4], [-Math.SQRT2, 0]));
 
         const faulty = (n, amount) => spread({ original: area([0, 0]), elements: Array(n).fill(0), amount });
-        expect(faulty(5, [1, 1, 1]) === "3 amounts for 5 copies" && faulty(2, [1]) === "1 amount for 2 copies" && faulty(1, []) === "0 amounts for 1 copy");
+        expect(faulty(5, [1, 1, 1]) === "3 strengths for 5 places" && faulty(2, [1]) === "1 strength for 2 places" && faulty(1, []) === "0 strengths for 1 place");
         expect(faulty(0, []).layers.length === 0);
         "#,
     )
@@ -1159,7 +1159,7 @@ async fn the_faces_name_what_is_wrong() {
     for (config, given, text) in [
         (json!({"count":101,"rows":100}), None, "At most 10,000"),
         (json!({}), Some(&twice), "ID repeated"),
-        (json!({}), Some(&Value::Null), "No path or points"),
+        (json!({}), Some(&Value::Null), "No guide"),
     ] {
         let wires = given.map(|_| ("given:value", "n:guide"));
         let nodes = nodes(config, given.cloned().unwrap_or_default(), &place);
@@ -1194,7 +1194,7 @@ async fn the_faces_name_what_is_wrong() {
         (vec![block, five, ("tint:value", "n:color")], "No color"),
         (
             vec![block, five, ("three:index", "n:amount")],
-            "3 amounts for 5 copies",
+            "3 strengths for 5 places",
         ),
         (
             vec![block, ("many:elements", "n:elements")],

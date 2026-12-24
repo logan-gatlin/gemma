@@ -1,4 +1,4 @@
-import { role, ui } from "@gemma/core";
+import { instruments, role, ui } from "@gemma/core";
 import { coating, geometry, objectShape, placement } from "./material.js";
 import { reading } from "./rows.js";
 
@@ -19,13 +19,14 @@ export default {
     return { object: { geometry: mesh, ...(transform && { placement: transform }), ...(material && { material }) } };
   },
   display({ ports }) {
-    const { mesh, transform, material } = ports;
-    const row = (key, text) => ui.ports(reading(text, !!ports[key].value),
-      { input: key, ...(key === "transform" && { output: "object" }) });
+    const row = (key, print, plain) => {
+      const { value } = ports[key], text = value ? print(value) : instruments.lacking(ports, [key]) ?? plain;
+      return ui.ports(reading(text, !!value), { input: key, ...(key === "transform" && { output: "object" }) });
+    };
     return [
-      row("mesh", mesh.value ? mesh.value.vertices / 3 + " triangles" : "No mesh"),
-      row("transform", transform.value ? transform.value.origin.map(n => +n.toFixed(2)).join("   ") : "Origin"),
-      row("material", material.value ? material.value.image ? "Textured" : "Tinted" : "Scene"),
+      row("mesh", ({ vertices }) => vertices / 3 + " triangles"),
+      row("transform", ({ origin }) => origin.map(n => +n.toFixed(2)).join("   "), "Origin"),
+      row("material", ({ image }) => image ? "Textured" : "Tinted", "Scene"),
     ];
   },
 };

@@ -20,7 +20,7 @@ const solids = kept((profile, path, divisions, join, start, end, roll) =>
   sweep(sections(profile, divisions, true), rails(path, divisions, join, start, end), roll), 2);
 
 function faultOf(path, profile) {
-  if (!path) return "—";
+  if (!path) return "Too large";
   if (!guides(path)) return "The path has no length";
   return profile && !sections(profile, 1, true).walls.length ? "The profile is empty" : null;
 }
@@ -93,7 +93,8 @@ export default {
     const [path, profile] = preview ? [bend, dieShape] : ["path", "profile"].map(key => ports[key].value).map(path => path && fits(path) ? path : null);
     const [roll, start, end] = ["roll", "start", "end"].map(key => instruments.sample(context, key)), share = n => n === null ? null : clamp(n);
     const values = { path, profile, roll, start: share(start), end: share(end) };
-    const fault = faultOf(path, profile), look = fault ? null : lookAt(config, path, profile), handles = [];
+    const fault = instruments.lacking(ports, preview ? [] : ["path"]) ?? faultOf(path, profile);
+    const look = fault ? null : lookAt(config, path, profile), handles = [];
     if (look && !Object.values(values).includes(null)) for (const [key, action] of [["start", "pullStart"], ["end", "pullEnd"]]) {
       if (ports[key].connected) continue;
       const guide = guides(path), { position: [x, y], tangent: [tx, ty] } = guide.at(values[key] * guide.length);

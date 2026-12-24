@@ -10,7 +10,8 @@ use super::{
 };
 use crate::editor::{
     catalog::NodeKind,
-    stash::{Kinds, Saved, discard, folder, list, nodes, remove},
+    sources::{editable, split},
+    stash::{Kinds, Saved, folder, in_trash, list, remove},
 };
 use choices::Choices;
 use gpui::{ScrollHandle, Task};
@@ -20,7 +21,6 @@ use photos::Photos;
 use std::{io, path::PathBuf, sync::Arc};
 
 const MARGIN: f32 = 8.;
-const IN_USE: &str = "Cards of this project use it.";
 
 #[derive(Default)]
 pub(in crate::editor) struct Stash {
@@ -135,9 +135,10 @@ impl Editor {
         }
     }
 
-    pub(super) fn homemade(&self, kind: &str) -> bool {
+    pub(super) fn owns(&self, kind: &str) -> bool {
+        let project = &self.worker.snapshot.project;
         let kind = self.worker.library.get(kind);
-        kind.is_some_and(|kind| !nodes::id(&kind.stem).unwrap_or(&kind.stem).contains('#'))
+        kind.is_some_and(|kind| editable(project, split(&kind.stem).0))
     }
 
     fn used_here(&self, thing: &Thing) -> bool {
@@ -149,18 +150,16 @@ impl Editor {
     }
 
     pub(super) fn throw_away(&mut self, thing: Thing, at: Pos, cx: &mut Context<Self>) {
-        let Some((name, path)) = self.named_thing(&thing) else {
-            return;
-        };
-        if self.used_here(&thing) {
-            return self.refuse_at(at, IN_USE);
+        match thing {
+            Thing::Node(kind) => {
+                self.act_at(at);
+                self.worker.queue(Edit::Trash(kind));
+            }
+            Thing::Saved(saved) => {
+                let done = in_trash(&saved.name);
+                self.do_with_library(move || remove(&saved.path), done, at, cx);
+            }
         }
-        let work = move || match thing {
-            Thing::Node(_) => discard(&path),
-            Thing::Saved(_) => remove(&path),
-        };
-        let done = format!("{name} is in the trash.");
-        self.do_with_library(work, done, at, cx);
     }
 
     fn do_with_library(

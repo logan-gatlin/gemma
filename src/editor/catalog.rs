@@ -3,9 +3,12 @@ use super::sources::Paths;
 use super::{
     controls::Target,
     display::Display,
-    document::Document,
-    sources::{Sources, path_of},
-    stash::nodes::{self, Own},
+    document::{Document, NODE_GONE},
+    sources::{Sources, path_of, split},
+    stash::{
+        in_trash,
+        nodes::{self, Own},
+    },
 };
 use gemma::{Interface, Metadata, Project, Values};
 use std::{
@@ -16,6 +19,8 @@ use std::{
 
 type Displays = BTreeMap<String, Arc<Display>>;
 
+pub const IN_USE: &str = "Cards of this project use it.";
+
 #[derive(Clone)]
 pub enum Destination {
     New,
@@ -24,7 +29,6 @@ pub enum Destination {
         path: PathBuf,
         expected: Option<Arc<str>>,
     },
-    Remove(PathBuf),
     Text(Target),
 }
 
@@ -283,7 +287,7 @@ impl Search {
         if !matches {
             return None;
         }
-        let (package, id) = origin.split_once('#').unwrap_or(("", &origin));
+        let (package, id) = split(&origin);
         Some([
             name != self.joined,
             shelf != self.joined && package != self.joined,
@@ -844,6 +848,22 @@ impl Catalog {
         super::packages::write(path, expected, Some(source)).map_err(could_not_save)
     }
 
+    pub fn trash(&mut self, doc: &mut Document, kind: &str) -> Result<(), String> {
+        let entry = self.entries.get(kind).filter(|entry| entry.listed);
+        let entry = entry.ok_or(NODE_GONE)?;
+        if doc.graph.nodes.iter().any(|node| node.kind == kind) {
+            return Err(IN_USE.into());
+        }
+        let (stem, name) = (&entry.stem, in_trash(&entry.metadata.name));
+        let known = !self.sources.read_errors.contains_key(stem);
+        self.sources
+            .save(stem, known.then_some(&*entry.source), None)
+            .map_err(|error| error.to_string())?;
+        self.entries.remove(kind);
+        doc.note = Some(name);
+        Ok(())
+    }
+
     pub fn apply(
         &mut self,
         doc: &mut Document,
@@ -873,20 +893,6 @@ impl Catalog {
             Text(target) => {
                 let values = Values::from([(target.key.clone(), source.into())]);
                 return Ok(doc.set(&target.node, values)?);
-            }
-            Remove(path) => {
-                let node = node_at(&self.entries, &self.sources.project, path);
-                if let Some((kind, entry)) = node.filter(|(_, entry)| entry.listed) {
-                    let (kind, entry) = (kind.clone(), entry.clone());
-                    let known = !self.sources.read_errors.contains_key(&entry.stem);
-                    self.sources
-                        .save(&entry.stem, known.then_some(&*entry.source), None)
-                        .map_err(could_not_save)?;
-                    let entry = self.entries.get_mut(&kind).expect("a listed node");
-                    Arc::make_mut(entry).listed = false;
-                    self.prune(doc);
-                }
-                return Ok(());
             }
             New | NewIn(_) => (None, None),
         };
@@ -1193,21 +1199,25 @@ mod tests {
         let external = catalog.sources.nodes["color"].replace("Color", "External");
         fs::write(&path, &external).unwrap();
         let links = doc.graph.connections.clone();
-        for dest in [file(&catalog, "color"), Destination::Remove(path.clone())] {
-            let err = catalog
-                .apply(&mut doc, dest, "export default {}".into())
-                .unwrap_err();
-            assert!(err.contains("just changed on disk"), "{err}");
-            assert_eq!(fs::read_to_string(&path).unwrap(), external);
-            assert_eq!(node_kind(&doc, "color-1"), "color");
-            assert_eq!(doc.graph.connections, links);
-            assert!(catalog.entries["color"].listed);
-        }
+        let err = catalog
+            .apply(
+                &mut doc,
+                file(&catalog, "color"),
+                "export default {}".into(),
+            )
+            .unwrap_err();
+        assert!(err.contains("just changed on disk"), "{err}");
+        assert_eq!(node_kind(&doc, "color-1"), "color");
+        assert_eq!(doc.graph.connections, links);
+        doc.delete(&["color-1", "color-2"].map(str::to_owned).into())
+            .unwrap();
+        let err = catalog.trash(&mut doc, "color").unwrap_err();
+        assert!(err.contains("just changed on disk"), "{err}");
+        assert_eq!(fs::read_to_string(&path).unwrap(), external);
+        assert!(catalog.entries["color"].listed);
         catalog.reload(&mut doc, paths.read().unwrap()).unwrap();
-        assert_eq!(
-            catalog.entries[node_kind(&doc, "color-1")].metadata.name,
-            "External"
-        );
+        let mut nodes = catalog.entries.values();
+        assert!(nodes.any(|node| node.metadata.name == "External"));
     }
 
     #[test]
@@ -1391,22 +1401,14 @@ mod tests {
         assert_eq!(node_kind(&doc, "color-1"), revised);
         assert_eq!(node_kind(&doc, "color-2"), revised);
         assert_eq!(catalog.entries[&revised].metadata.name, "color");
-        catalog
-            .apply(
-                &mut doc,
-                Destination::Remove(catalog.sources.path("color")),
-                String::new(),
-            )
-            .unwrap();
-        assert!(!catalog.entries[&revised].listed);
-        assert_eq!(doc.graph.nodes.len(), 4);
-        doc.live
-            .refresh(&["color-1".into(), "color-2".into(), third])
-            .unwrap();
-        let (reopened, catalog) = Catalog::open(paths.read().unwrap()).unwrap();
+        assert_eq!(catalog.trash(&mut doc, &revised).unwrap_err(), IN_USE);
+        let cards = ["color-1", "color-2", &third].map(str::to_owned);
+        doc.delete(&cards.into()).unwrap();
+        catalog.trash(&mut doc, &revised).unwrap();
+        assert_eq!(doc.note.as_deref(), Some("color is in the trash."));
+        let (_, catalog) = Catalog::open(paths.read().unwrap()).unwrap();
         assert!(!catalog.entries.contains_key("color"));
         assert!(catalog.entries.contains_key("mix"));
-        assert!(reopened.graph.nodes.is_empty());
     }
 
     #[test]
@@ -1430,13 +1432,7 @@ mod tests {
                     "export default {name:'Compass'}".into(),
                 )
                 .unwrap();
-            catalog
-                .apply(
-                    &mut doc,
-                    Destination::Remove(catalog.sources.path("vector")),
-                    String::new(),
-                )
-                .unwrap();
+            catalog.trash(&mut doc, "vector").unwrap();
             catalog
                 .apply(
                     &mut doc,

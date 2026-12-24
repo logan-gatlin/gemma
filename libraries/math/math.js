@@ -32,8 +32,7 @@ const operations = { ...pairs, ...singles }, names = Object.keys(operations);
 const unary = op => Object.hasOwn(singles, op);
 
 function calculate(op, a, b) {
-  if (op == null) return { value: null, fault: "No operation" };
-  if (a == null || (!unary(op) && b == null)) return { value: null };
+  if (op == null || a == null || (!unary(op) && b == null)) return { value: null };
   const { of, fault } = operations[op], reason = fault?.(a, b);
   if (reason) return { value: null, fault: reason };
   const value = of(a, b);
@@ -62,7 +61,8 @@ export default {
     const strip = group => Object.entries(group).map(([name, { print }]) => [name, print]);
     return [
       instruments.calculation({
-        a, b, sign, unary: unary(op), result: context.output("value"), fault: calculate(op, a, b).fault,
+        a, b, sign, unary: unary(op), result: context.output("value"),
+        fault: instruments.lacking(context.ports, ["op"]) ?? calculate(op, a, b).fault,
         format: whole ? "integer" : "default",
       }),
       instruments.sheets(context, "op", [

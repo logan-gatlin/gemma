@@ -11,7 +11,6 @@ pub(in crate::editor::view::authoring) struct Origin {
     pub root: PathBuf,
     pub owner: String,
     pub editable: bool,
-    pub removable: bool,
 }
 
 impl Draft {

@@ -21,7 +21,7 @@ pub use groups::{LONGEST_NAME, NEW_PORT, TOO_FEW, dissolve};
 pub use refusal::Refusal;
 pub use variants::{Batch, Brought};
 
-const NODE_GONE: &str = "That node is gone.";
+pub const NODE_GONE: &str = "That node is gone.";
 const GROUP_GONE: &str = "That group is gone.";
 
 pub struct Document {
@@ -140,7 +140,7 @@ impl Document {
             gemma::Engine::for_editor(include_str!("../prelude.js"), super::catalog::BUDGET)?;
         let project = gemma::Project::open(env!("CARGO_MANIFEST_DIR"))?;
         for (kind, path) in &project.nodes {
-            let name = kind.split_once('#').map_or(kind.as_str(), |(_, name)| name);
+            let name = super::sources::split(kind).1;
             engine.register_at(name, &std::fs::read_to_string(path)?, Some(path))?;
         }
         let graph = super::workspace::Workspace::bare().graph;

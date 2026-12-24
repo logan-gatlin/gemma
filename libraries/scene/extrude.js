@@ -12,8 +12,8 @@ const example = { contours: [polygon({ width: 255, height: 255, sides: 6, corner
 const solids = kept(extrude, 2);
 const shown = divisions => min(divisions, 16);
 
-function faultOf(path, depth, section) {
-  if (!path || depth === null) return "—";
+function faultOf(path, section) {
+  if (!path) return "Too large";
   if (section.box) return null;
   return path.contours.some(contour => contour.closed) ? "The area is 0" : "The path is open";
 }
@@ -86,7 +86,8 @@ export default {
     const { config, ports } = context, preview = !ports.path.connected;
     const given = preview ? example : ports.path.value, path = given && fits(given) ? given : null;
     const depth = instruments.sample(context, "depth");
-    const drawn = path && sections(path, shown(config.divisions)), fault = faultOf(path, depth, drawn);
+    const drawn = path && sections(path, shown(config.divisions));
+    const fault = instruments.lacking(ports, preview ? ["depth"] : ["path", "depth"]) ?? faultOf(path, drawn);
     const look = !fault && lookAt(config.view, drawn.box, max(depth, config.depth)), deep = max(0, depth);
     const ruler = look && caliper(look, drawn.box, deep), free = !ports.depth.connected;
     const glass = solidGlass({

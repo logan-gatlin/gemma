@@ -41,24 +41,15 @@ export function aim(eye, target, up) {
 }
 
 export function lensFault({ lens, angle, height, frame, clip }) {
-  if (lens == null) return "No lens";
   if (!validFrame(frame)) return "Invalid frame";
   if (!validClip(clip)) return "Invalid clipping planes";
-  if (lens === "Perspective") {
-    if (angle == null) return "No view angle";
-    if (!(angle > 0 && angle < 180)) return "Angle must be 0 to 180°";
-  } else {
-    if (height == null) return "No view height";
-    if (!(height > 0)) return "Height must be above 0";
-  }
+  if (lens === "Perspective") return angle > 0 && angle < 180 ? undefined : "Angle must be 0 to 180°";
+  return height > 0 ? undefined : "Height must be above 0";
 }
 
 export function cameraFault(settings) {
   const { eye, target, up } = settings;
-  if (!eye) return "No position";
-  if (!target) return "No target";
-  if (!aim(eye, target, up)) return "Position is on target";
-  return lensFault(settings);
+  return eye && target && aim(eye, target, up) ? lensFault(settings) : "Position is on target";
 }
 
 export function createCamera(settings) {

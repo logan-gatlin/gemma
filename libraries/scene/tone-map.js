@@ -33,9 +33,9 @@ export default {
       settings: { exposure: Math.max(-32, Math.min(32, exposure)), soft: Number(config.mode === "Soft") },
       preview: panelView }) };
   },
-  display({ output }) {
+  display({ ports, output }) {
     return [
-      ui.ports(instruments.picturePanel(output("image"), "No frame"), { input: "frame", output: "image" }),
+      ui.ports(instruments.picturePanel(output("image"), instruments.lacking(ports) ?? "—"), { input: "frame", output: "image" }),
       ui.number("exposure", { unit: "EV", step: 0.25, min: -32, max: 32 }),
       instruments.bank("mode", modes),
     ];

@@ -88,7 +88,7 @@ impl Editor {
         match &spot.ware {
             Some(ware) => Some(Thing::Saved(ware.saved.clone())),
             None => self
-                .homemade(&spot.kind)
+                .owns(&spot.kind)
                 .then(|| Thing::Node(spot.kind.clone())),
         }
     }

@@ -240,7 +240,7 @@ export function screen(values, { places, fault }, config, copies, wired, preview
   const over = layer(p => {
     const { path, text, draw, line } = p, print = flat ? instruments.ink : instruments.low;
     if (ready && !flat) paintMesh(p, values, places, frame, eye);
-    if (preview) {
+    if (preview && ready) {
       draw.rect(10, 9, 61, 17, { radius: 2, fill: instruments.glass, stroke: "#688680" });
       text(40, 21, "PREVIEW", instruments.low, 10);
     }

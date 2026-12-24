@@ -19,8 +19,8 @@ function settingsOf(config, inputs, connected) {
   const oriented = !!pose && !connected.includes("target");
   let target = read("target");
   if (oriented) {
-    const length = Math.hypot(...pose.z);
-    target = length ? eye.map((n, i) => n - pose.z[i] / length) : null;
+    const length = Math.hypot(...pose.z) || 1;
+    target = eye.map((n, i) => n - pose.z[i] / length);
   }
   const lens = connected.includes("lens") ? inputs.lens : plain;
   return { ...lens, lens: lens?.projection, eye, target, up, oriented };
@@ -234,7 +234,7 @@ export default {
     const connected = Object.keys(ports).filter(key => ports[key].connected);
     const inputs = Object.fromEntries(connected.map(key => [key, ports[key].value]));
     const settings = settingsOf(config, inputs, connected);
-    const camera = createCamera(settings), fault = cameraFault(settings);
+    const camera = createCamera(settings), fault = instruments.lacking(ports) ?? cameraFault(settings);
 
     const view = instruments.face(width, glass, p => {
       const tools = finder(p, camera, { width, height: glass, fault });

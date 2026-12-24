@@ -257,7 +257,7 @@ export function solidGlass({ preview, mesh, faces, scale, fault }, paint, handle
   const panel = instruments.face(width, height, p => {
     const { draw, path, text: print } = p, mint = instruments.mint;
     p.well(0, 0, width, height);
-    if (preview) {
+    if (preview && !fault) {
       draw.rect(width - 73, 14, 61, 17, { radius: 2, stroke: "#688680" });
       print(width - 43, 26, "PREVIEW", low, 10);
     }
@@ -269,7 +269,7 @@ export function solidGlass({ preview, mesh, faces, scale, fault }, paint, handle
       print(width - 12, height - 22, instruments.formatNumber("default", bar, { compact: true }).text, low, 11, "end");
     }
     paint(p);
-    if (fault) print(...center, fault, low, fault === "—" ? 24 : 14);
+    if (fault) print(...center, fault, low, 14);
     handles.forEach(({ at: [x, y], way }, i) => {
       if (handles.slice(i + 1).some(({ at }) => hypot(at[0] - x, at[1] - y) < 4)) return;
       if (!way) {

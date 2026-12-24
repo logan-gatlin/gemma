@@ -714,9 +714,10 @@ impl Editor {
                         let _ = editor.update(cx, |this, cx| this.motion(e, window, cx));
                     }
                 });
-                window.on_mouse_event(move |_: &MouseDownEvent, phase, _, cx| {
+                window.on_mouse_event(move |e: &MouseDownEvent, phase, _, cx| {
                     if phase.capture() {
                         let _ = pressed.update(cx, |this, cx| {
+                            this.act_at(e.position);
                             this.files.pressed();
                             this.controls.claims_press = false;
                             this.begin_step();
@@ -976,6 +977,7 @@ impl Render for Editor {
             .on_mouse_up_out(MouseButton::Middle, cx.listener(Self::finish))
             .capture_key_down(cx.listener(|this, e: &KeyDownEvent, _, cx| {
                 this.held_key.press(&e.keystroke, e.is_held, Instant::now());
+                this.act_at(this.pointer);
                 this.begin_step();
                 if e.keystroke.key != "escape" {
                     this.dismiss_remark(cx);

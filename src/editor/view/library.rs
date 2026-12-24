@@ -8,6 +8,7 @@ use super::*;
 use crate::editor::{
     layout::Type,
     motion::{self, Slide},
+    sources::split,
     stash::{Saved, nodes::SHELF},
 };
 use flight::Flight;
@@ -785,7 +786,7 @@ impl Editor {
         } else if let Some(swap) = &order.swap
             && last.is_none_or(|last| last.swap != order.swap)
         {
-            let package = shelves::package(&library[kinds.tile(swap)].stem);
+            let package = split(&library[kinds.tile(swap)].stem).0;
             let mut groups = plan.groups.iter();
             let group = groups.position(|group| group.sign.package == package);
             group.and_then(|group| plan.first_of(group))
@@ -1030,7 +1031,7 @@ impl Editor {
             Some(id) => Some(Picker::Swap(id)),
             None if swap && !self.selected.is_empty() => {
                 let error = "Select a single node to replace it.";
-                return self.refuse_at(aim.or(self.pointed()), error);
+                return self.refuse_at(aim.or(self.place), error);
             }
             None => Some(Picker::Add { aim }),
         };
@@ -1485,7 +1486,7 @@ impl Editor {
         let origin = match ware {
             Some(_) => format!("Variant of {}", meta.name),
             None => self.brief(
-                match shelves::package(&kind.stem) {
+                match split(&kind.stem).0 {
                     SHELF => OWN,
                     "" => PROJECT,
                     package => package,

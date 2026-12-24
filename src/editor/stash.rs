@@ -126,6 +126,10 @@ impl<'a> Kinds<'a> {
     }
 }
 
+pub fn in_trash(name: &str) -> String {
+    format!("{name} is in the trash.")
+}
+
 pub enum Goal {
     Add {
         canvas: Option<String>,

@@ -74,7 +74,7 @@ export default {
   labels: { inputs: { angle: "View angle", height: "Ortho height" } },
   execute({ inputs, config }) {
     const { projection, angle, height } = inputs, { frame, clip } = config;
-    if (lensFault({ lens: projection, angle, height, frame, clip })) return null;
+    if (!projection || lensFault({ lens: projection, angle, height, frame, clip })) return null;
     return { lens: { projection, angle: angle ?? config.angle, height: height ?? config.height, frame, clip } };
   },
   actions: {

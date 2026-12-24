@@ -44,6 +44,10 @@ const instruments = (() => {
   };
   const tone = value => value == null ? dim : value === false ? low : mint;
   const sample = ({ config, ports }, key) => ports[key]?.connected ? ports[key].value : config[key];
+  function lacking(ports, keys = Object.keys(ports)) {
+    const key = keys.find(key => ports[key].value === null && (ports[key].connected || ports[key].required));
+    return key && "No " + ports[key].label.replace(/^[A-Z](?=[a-z])/, letter => letter.toLowerCase());
+  }
 
   function short(value, limit = 3) {
     if (value == null) return "—";
@@ -647,7 +651,7 @@ const instruments = (() => {
   }
 
   return Object.freeze({
-    ink, alloy, ivory, glass, mint, amber, low, dim, grid, axisInk, tone, tint, sample, short, travel, magnifier, colorHex: hexColor,
+    ink, alloy, ivory, glass, mint, amber, low, dim, grid, axisInk, tone, tint, sample, lacking, short, travel, magnifier, colorHex: hexColor,
     face, portCap, portLabel, plate, screen, legend, compactLeverHeight, switchRow, toggle, latchingSwitch,
     momentaryKey, trigger, knob, ticks, dialFace,
     field, number, numberFace, scaleField, readout: numericReadout, formatNumber,

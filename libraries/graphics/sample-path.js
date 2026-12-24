@@ -101,7 +101,7 @@ export default {
     const spot = length > 0 && place && stand(line, at, 0, to), shown = spot && inside(spot.place, sheet);
 
     const face = board({ ...size, keys: "rescale" }, p => {
-      if (!path) return p.text(sheet.width / 2, sheet.height / 2 + 5, "No path", "#6d7b80", 14);
+      if (!path) return p.text(sheet.width / 2, sheet.height / 2 + 5, instruments.lacking(ports, ["path"]), "#6d7b80", 14);
       if (path === practice) proof(p);
       outline(p, path, to, sheet, accent, { trace: true });
       if (place && line) outline(p, line.slice(0, place.distance), to, sheet, accent);

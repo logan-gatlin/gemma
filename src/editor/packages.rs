@@ -1,7 +1,7 @@
 use super::{
     catalog::Catalog,
     disk::{blank, rights},
-    sources::Sources,
+    sources::{Sources, split},
     stash::{self, nodes},
 };
 use gemma::{
@@ -257,7 +257,7 @@ pub(super) fn node_file(
     expected: Option<&str>,
     source: Option<&str>,
 ) -> Result<(), String> {
-    let (owner, id) = stem.split_once('#').unwrap_or(("", stem));
+    let (owner, id) = split(stem);
     let dir = owner_dir(&files.project, owner)?;
     let manifest = dir.join("package.json");
     let (before, mut data) = read_json(&manifest)?;
@@ -340,11 +340,8 @@ impl Catalog {
             let Some(path) = project.nodes.get(&entry.stem) else {
                 continue;
             };
-            let dir = entry
-                .stem
-                .split_once('#')
-                .and_then(|(owner, _)| project.packages.get(owner))
-                .map_or(&project.root, |p| &p.dir);
+            let package = project.packages.get(split(&entry.stem).0);
+            let dir = package.map_or(&project.root, |p| &p.dir);
             entries.push((path.as_path(), entry.source.as_ref(), dir.as_path()));
         }
         imports(&project.root, &entries, true)
@@ -389,7 +386,7 @@ impl Catalog {
     fn move_node(&mut self, kind: &str, target: &str) -> Result<String, String> {
         let entry = self.entries.get(kind).ok_or("Unknown node")?;
         let project = &self.sources.project;
-        let (owner, id) = entry.stem.split_once('#').unwrap_or(("", &entry.stem));
+        let (owner, id) = split(&entry.stem);
         if !entry.listed
             || !self.sources.writable(&entry.stem)
             || nodes::id(&entry.stem).is_some()
@@ -677,7 +674,7 @@ pub(super) fn imports(
 mod tests {
     use super::*;
     use crate::editor::{
-        catalog::Destination,
+        catalog::{Destination, node_at},
         sources::Paths,
         workspace::{Layout, Workspace},
     };
@@ -1041,9 +1038,9 @@ mod tests {
             .unwrap();
         assert!(path.exists());
         assert!(paths.read().unwrap() == catalog.sources);
-        catalog
-            .apply(&mut doc, Destination::Remove(path.clone()), String::new())
-            .unwrap();
+        let show = node_at(&catalog.entries, &catalog.sources.project, &path);
+        let show = show.unwrap().0.clone();
+        catalog.trash(&mut doc, &show).unwrap();
         assert!(!path.exists());
         assert!(!paths.read().unwrap().nodes.contains_key("show"));
         assert_eq!(read_json(&manifest).unwrap().1["gemma"]["nodes"], json!({}));

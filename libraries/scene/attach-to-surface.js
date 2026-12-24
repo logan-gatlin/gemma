@@ -66,18 +66,20 @@ export default {
   actions,
   display(context) {
     const { config, ports } = context, read = key => instruments.sample(context, key), locked = key => ports[key].connected;
+    const lacking = (...keys) => instruments.lacking(ports, keys);
     const preview = !locked("mesh") && !locked("faces");
     const { mesh, faces } = preview ? previewBox() : { mesh: ports.mesh.value, faces: recall(ports.faces.value) };
     const parent = locked("parent") ? ports.parent.value : transforms.identity(3);
     const [face, u, v, angle] = ["face", "u", "v", "angle"].map(read), known = !!faces?.length && ![face, u, v].includes(null);
     const spot = known ? locate(faces, { face, u, v }) : null, names = layers(ports);
     const cut = context.output("pieces"), placed = context.output("transform");
-    const fault = preview || !known ? undefined : !spot ? "No face " + face : spot.lost ? "Off the surface" : !mesh ? "No mesh"
-      : !parent ? "No parent" : !placed && angle !== null ? "Not on the mesh" : undefined;
+    const fault = preview || !known ? undefined : !spot ? "No face " + face : spot.lost ? "Off the surface"
+      : lacking("mesh", "parent") ?? (placed || angle === null ? undefined : "Not on the mesh");
     const pin = preview && spot && angle !== null ? pose(mesh, spot, angle) : null;
     const setting = (key, options) => instruments.scaleField(context, key, { width: 264, ...options });
     const jacks = ["mesh", "faces", "parent", ...names, "drawing"];
-    const view = folded({ mesh, faces, parent, placed: pin && parent ? transforms.join(parent, pin) : placed, pieces: cut, view: config.view, rows: jacks.length });
+    const view = folded({ mesh, faces, parent, placed: pin && parent ? transforms.join(parent, pin) : placed, pieces: cut,
+      view: config.view, rows: jacks.length, note: lacking("mesh", "faces") ?? "—" });
     return [ui.row([
       ui.column([
         instruments.mount(view, Object.fromEntries(jacks.map((input, i) => [input, 14 + 35 * i]))),
@@ -93,7 +95,7 @@ export default {
       ui.column([
         mat({
           preview, faces, spot, angle, net: context.output("net"), unit: config.unit, bare: config.sheet === "Clear",
-          held: locked("u") && locked("v"), fixed: locked("angle"),
+          held: locked("u") && locked("v"), fixed: locked("angle"), note: lacking("faces") ?? "—",
         }),
         ui.column([
           ui.ports(place(faces, preview ? null : spot, fault), { output: "transform" }),

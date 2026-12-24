@@ -1,7 +1,7 @@
 use super::*;
 use crate::editor::{
     packages::{Action, module_path},
-    stash::nodes::SHELF,
+    sources::{editable, split},
 };
 
 #[derive(Clone)]
@@ -319,7 +319,7 @@ impl Editor {
         let project = &self.worker.snapshot.project;
         let package = project.packages.get(owner);
         let root = owner.is_empty();
-        let editable = root || package.is_some_and(|p| p.editable);
+        let editable = editable(project, owner);
         let title = if root { "Project" } else { owner };
         let mut body = column().gap(px(5.)).px(px(20.)).py(px(15.)).child(
             row()
@@ -390,7 +390,7 @@ impl Editor {
         body = body.child(actions);
         let mut count = 0;
         for (key, entry) in &self.worker.library {
-            if !entry.listed || entry.stem.split_once('#').map_or("", |(p, _)| p) != owner {
+            if !entry.listed || split(&entry.stem).0 != owner {
                 continue;
             }
             if count == 0 {
@@ -626,7 +626,6 @@ impl Editor {
         let project = &self.worker.snapshot.project;
         let root = project.root.clone();
         let mut known = true;
-        let mut removable = false;
         let (path, owner) = match dest {
             Destination::New => (root.join("nodes/draft.js"), ""),
             Destination::NewIn(name) => (project.packages.get(name)?.dir.join("draft.js"), &**name),
@@ -635,11 +634,7 @@ impl Editor {
                 let mut packages = project.packages.iter();
                 let package = packages.find(|(_, package)| path.starts_with(&package.dir));
                 let owner = match (node, package) {
-                    (Some((kind, node)), _) => {
-                        let mut cards = self.worker.snapshot.graph.nodes.iter();
-                        removable = !cards.any(|card| card.kind == *kind);
-                        node.stem.split_once('#').map_or("", |(owner, _)| owner)
-                    }
+                    (Some((_, node)), _) => split(&node.stem).0,
                     (None, Some((owner, _))) => owner,
                     (None, None) => "",
                 };
@@ -655,14 +650,11 @@ impl Editor {
             }
             _ => return None,
         };
-        let editable =
-            ["", SHELF].contains(&owner) || project.packages.get(owner).is_some_and(|p| p.editable);
         Some(draft::Origin {
             path,
             root,
             owner: owner.to_owned(),
-            editable: editable && known,
-            removable,
+            editable: editable(project, owner) && known,
         })
     }
 

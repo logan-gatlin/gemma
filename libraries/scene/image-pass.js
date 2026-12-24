@@ -79,7 +79,7 @@ export default {
     const reading = ({ name, initial, image }) => ports[name].connected ? ui.readout(ui.input(name))
       : ui.labelValue("", image ? null : initial);
     return [
-      ui.ports(instruments.picturePanel(output("result"), ports.image.value ? "Waiting for input" : "No image"), { input: "image", output: "result" }),
+      ui.ports(instruments.picturePanel(output("result"), instruments.lacking(ports) ?? "—"), { input: "image", output: "result" }),
       instruments.program(context, "source", validation),
       ...parameters(config.source).map(field => ui.ports(reading(field), { input: field.name })),
     ];

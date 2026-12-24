@@ -1052,7 +1052,7 @@ async fn a_missing_input_gives_no_picture_and_says_which_one() {
     for (port, from, words) in [
         ("camera", "camera", "No camera"),
         ("mesh", "mesh", "No mesh"),
-        ("lights", "light", "No light"),
+        ("lights", "light", "No lights"),
     ] {
         let port = format!("render:{port}");
         let lost = look(&whole.clone().cable(&format!("none:{from}"), &port), words);
