@@ -1,4 +1,4 @@
-import { any, boolean, equalValues, instruments } from "@gemma/core";
+import { boolean, equalValues, instruments, one } from "@gemma/core";
 
 export default {
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
@@ -7,7 +7,7 @@ export default {
   accent: "#c5acff",
   name: "Equals", description: "Test whether two values match",
   tags: ["equal", "compare", "choice", "condition", "empty", "has value"],
-  inputs: { a: any(), b: any() },
+  inputs: { a: one(), b: one() },
   outputs: { value: boolean() },
   labels: { outputs: { value: "Result" } },
   execute: ({ inputs: { a, b } }) => ({ value: equalValues(a, b) }),

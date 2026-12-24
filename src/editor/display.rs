@@ -1,4 +1,5 @@
 use super::{
+    layout::PREVIEW_ROWS,
     parts::Part,
     surface::{Drawing, Surface},
 };
@@ -128,6 +129,23 @@ pub struct Page {
     pub footer: bool,
     pub sheet: bool,
     pub hint: String,
+    pub rows: usize,
+    pub shows: Vec<Piece>,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Piece {
+    pub text: String,
+    #[serde(default)]
+    pub blank: Option<Blank>,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq)]
+#[serde(rename_all = "lowercase")]
+pub enum Blank {
+    Open,
+    Filled,
 }
 
 impl Default for Page {
@@ -140,6 +158,8 @@ impl Default for Page {
             footer: true,
             sheet: false,
             hint: "Write text…".into(),
+            rows: PREVIEW_ROWS,
+            shows: Vec::new(),
         }
     }
 }

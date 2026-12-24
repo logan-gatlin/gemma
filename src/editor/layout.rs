@@ -565,7 +565,7 @@ impl Measure<'_> {
                 ..
             } if language.multiline_preview() => {
                 let inset = PREVIEW_PADDING + 1.;
-                let mut page = PREVIEW_ROWS as f32 * PREVIEW_LINE_HEIGHT + 2. * inset;
+                let mut page = style.rows as f32 * PREVIEW_LINE_HEIGHT + 2. * inset;
                 if style.footer {
                     page += PREVIEW_FOOTER;
                 }

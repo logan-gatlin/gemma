@@ -144,7 +144,7 @@ impl Noun {
 
     fn of(shape: &Shape) -> Self {
         match shape {
-            Shape::Any => Self {
+            Shape::Any | Shape::One => Self {
                 many: "values".into(),
                 ..Self::mass("anything")
             },

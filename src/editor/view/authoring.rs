@@ -8,12 +8,12 @@ use crate::editor::{
     buffer,
     catalog::{Destination, NodeKind, node_at},
     controls::Target,
-    display::{Language, Page},
-    layout::{PREVIEW_FOOTER, PREVIEW_LINE_HEIGHT, PREVIEW_PADDING, PREVIEW_ROWS, SHEET_STACK},
+    display::{Blank, Language, Page, Piece},
+    layout::{PREVIEW_FOOTER, PREVIEW_LINE_HEIGHT, PREVIEW_PADDING, SHEET_STACK},
     sources::path_of,
 };
 use draft::{Draft, DraftEvent, Title, on_disk};
-use gpui::{App, Entity, Focusable};
+use gpui::{App, Entity, Focusable, StyledText};
 use gpui_component::input::{self, Input, InputEvent, InputState};
 use gpui_component::scroll::{Scrollbar, ScrollbarHandle, ScrollbarMode};
 use std::{collections::BTreeMap, ops::Range, path::PathBuf};
@@ -170,11 +170,27 @@ fn panel() -> Div {
         .overflow_hidden()
 }
 
-fn field_preview(value: &str, language: Language) -> Option<String> {
+fn filled(pieces: &[Piece]) -> StyledText {
+    let mut text = String::new();
+    let mut marks = Vec::new();
+    for piece in pieces {
+        let start = text.len();
+        text.push_str(&piece.text.replace('\t', "  "));
+        let color = match piece.blank {
+            Some(Blank::Filled) => 0x1c5da6,
+            Some(Blank::Open) => 0x99703a,
+            None => continue,
+        };
+        marks.push((start..text.len(), gpui::Hsla::from(rgb(color)).into()));
+    }
+    StyledText::new(text).with_highlights(marks)
+}
+
+fn field_preview(value: &str, language: Language, rows: usize) -> Option<String> {
     if language.multiline_preview() {
         let mut lines = value.lines().skip_while(|line| line.trim().is_empty());
         let mut preview = String::new();
-        for (index, line) in lines.by_ref().take(PREVIEW_ROWS).enumerate() {
+        for (index, line) in lines.by_ref().take(rows).enumerate() {
             if index != 0 {
                 preview.push('\n');
             }
@@ -436,7 +452,7 @@ impl Editor {
         let u = |n| px(n * self.camera.scale());
         let code = !language.multiline_preview();
         let sheet = page.sheet && !code;
-        let preview = value.and_then(|text| field_preview(text, language));
+        let preview = value.and_then(|text| field_preview(text, language, page.rows));
         let lines = value.unwrap_or_default().split('\n').count();
         let info = row()
             .gap(u(5.))
@@ -514,7 +530,7 @@ impl Editor {
         } else {
             field
                 .py(u(PREVIEW_PADDING))
-                .children((1..=PREVIEW_ROWS).map(|n| {
+                .children((1..=page.rows).map(|n| {
                     div()
                         .absolute()
                         .left(u(if sheet { 0. } else { 8. }))
@@ -533,7 +549,11 @@ impl Editor {
                         .when(page.monospace, |s| s.font_family(fonts::CODE))
                         .when_some(page.size, |s, size| s.text_size(u(size)))
                         .when(!page.wrap, |s| s.whitespace_nowrap())
-                        .children(preview.or_else(|| value.map(|_| page.hint.clone()))),
+                        .map(|s| match (&page.shows[..], preview) {
+                            ([], Some(text)) => s.child(text),
+                            ([], None) => s.children(value.map(|_| page.hint.clone())),
+                            (pieces, _) => s.child(filled(pieces)),
+                        }),
                 )
                 .when(page.footer, |s| {
                     s.child(info.h(u(PREVIEW_FOOTER)).flex_none())
@@ -697,20 +717,20 @@ mod tests {
     #[test]
     fn field_previews_show_content_even_after_blank_lines_and_json_braces() {
         assert_eq!(
-            field_preview("\n\nChapter 1\nHeading", Language::Text).as_deref(),
+            field_preview("\n\nChapter 1\nHeading", Language::Text, 5).as_deref(),
             Some("Chapter 1\nHeading")
         );
         assert_eq!(
-            field_preview("{\n  \"size\": 24,\n  \"color\": 0\n}", Language::Json).as_deref(),
+            field_preview("{\n  \"size\": 24,\n  \"color\": 0\n}", Language::Json, 5).as_deref(),
             Some("{ \"size\": 24…")
         );
-        assert_eq!(field_preview(" \n ", Language::Text), None);
+        assert_eq!(field_preview(" \n ", Language::Text, 5), None);
         assert_eq!(
-            field_preview("Résumé\r\n\r\n  café\n\tend", Language::Text).as_deref(),
+            field_preview("Résumé\r\n\r\n  café\n\tend", Language::Text, 5).as_deref(),
             Some("Résumé\n\n  café\n  end")
         );
         assert_eq!(
-            field_preview("one\ntwo\nthree\nfour\nfive\nsix", Language::Text).as_deref(),
+            field_preview("one\ntwo\nthree\nfour\nfive\nsix", Language::Text, 5).as_deref(),
             Some("one\ntwo\nthree\nfour\nfive…")
         );
     }

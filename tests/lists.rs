@@ -97,3 +97,13 @@ async fn chain_joins_lists_and_opens_lists_of_lists() {
     let found = run("chain", json!({}), &[points]).await;
     assert_eq!(found["value"], json!([[0, 4], [2, 6]]));
 }
+
+#[tokio::test]
+async fn text_writes_values_the_way_each_place_asks() {
+    let numbers = ("n", "number()", json!([12.5, -0.001, 0.1 + 0.2, null]));
+    let words = json!({"text": "{n} {n:00.0} {open} {\"n\": 1}"});
+    let found = run("text", words, &[numbers]).await;
+    let rest = "{open} {\"n\": 1}";
+    let lines = ["12.5 12.5", "-0.001 00.0", "0.3 00.3"].map(|line| format!("{line} {rest}"));
+    assert_eq!(found["text"], json!([lines[0], lines[1], lines[2], null]));
+}

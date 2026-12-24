@@ -162,7 +162,7 @@ impl Step<'_> {
         let mut shapes = declared.clone();
         for (port, shape) in &mut shapes {
             let empty = !self.sources.contains_key(port) && !interface.locals.contains_key(port);
-            if empty && *shape == Shape::Any {
+            if empty && shape.is_open() {
                 *shape = Shape::NULL;
             }
         }
@@ -177,7 +177,7 @@ impl Step<'_> {
                 if !inferring {
                     return Err(GraphError::UnknownNode(from.node.clone()));
                 }
-                if *expected == Shape::Any {
+                if expected.is_open() {
                     shapes[port] = Shape::NULL;
                 }
                 continue;
@@ -188,7 +188,7 @@ impl Step<'_> {
                 }
                 return Err(GraphError::UnknownOutput(from.clone()));
             };
-            let untyped = *actual == Shape::NULL && *expected != Shape::Any;
+            let untyped = *actual == Shape::NULL && !expected.is_open();
             if !untyped && (!inferring || expected.takes(actual)) {
                 shapes[port] = actual.clone();
             }
@@ -213,7 +213,10 @@ impl Step<'_> {
                     expected: Box::new(declared[port].clone()),
                 });
             }
-            shapes[port] = declared[port].clone();
+            shapes[port] = match &declared[port] {
+                Shape::One => Shape::Any,
+                shape => shape.clone(),
+            };
         }
         Ok(InputShapes {
             levels,

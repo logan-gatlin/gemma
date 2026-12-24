@@ -892,8 +892,10 @@
     return JSON.stringify({config, inputs, outputs});
   }
 
+  const wanted = shape => shape === "one" ? "any" : shape;
+
   function shape(value, path, field = false, ancestors) {
-    if (["number", "boolean", "string", "sound", "any"].includes(value)) return value;
+    if (["number", "boolean", "string", "sound", "any", "one"].includes(value)) return value;
     if (typeof value === "string") fail(path, `unknown shape "${value}"`);
     if (typeof value === "function") fail(path, "expected a shape. Did you mean " + value.name + "()?");
     record(value, path);
@@ -1512,7 +1514,7 @@
         continue;
       }
       const { kind, sources, actual: shapes, feedback, unsure = [], spread = [], interface: spec } = entry;
-      const { config, inputs, variadic } = spec, outputs = mapRecord(spec.outputs, "outputs", common);
+      const { config, variadic } = spec, inputs = mapRecord(spec.inputs, "inputs", wanted), outputs = mapRecord(spec.outputs, "outputs", common);
       const { input_components, output_components } = spec;
       const def = withComponents(definitions.get(kind), { ...outputs, ...inputs }, input_components, output_components);
       def.connected = Object.freeze(Object.keys(sources));
@@ -1748,7 +1750,7 @@
     const wired = new Set(Object.keys(values));
     const inputs = joinComponents(withComponents(def, declared, groups), localValues(raw, locals, wired), wired);
     for (const key of Object.keys(values)) {
-      if (declared[key] === "any") declared[key] = valueShape(values[key]);
+      if (["any", "one"].includes(declared[key])) declared[key] = valueShape(values[key]);
       const variants = declared[key]?.union;
       if (variants?.every(s => s.items === "number" && Number.isInteger(s.length))) {
         if (values[key] === null) declared[key] = { literal: null };

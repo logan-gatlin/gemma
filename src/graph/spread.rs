@@ -43,7 +43,7 @@ fn one_of(shapes: impl IntoIterator<Item = Shape>) -> Option<Shape> {
 }
 
 impl Shape {
-    fn items(&self) -> Option<(ArrayLength, Self)> {
+    pub(crate) fn items(&self) -> Option<(ArrayLength, Self)> {
         match self {
             Self::Array { length, items, .. } => Some((*length, (**items).clone())),
             Self::Tuple { tuple } => {

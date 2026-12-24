@@ -1,17 +1,67 @@
-import { instruments, ui } from "@gemma/core";
-import { source } from "./source.js";
+import { boolean, instruments, number, role, string, ui, union } from "@gemma/core";
 
-export default source({
+const blank = /\{(\p{L}(?: ?[\p{L}\p{M}\p{N}_-]){0,40})(?::(0{1,20})(?:\.(0{1,20}))?)?\}/gu;
+const line = 19, most = 1200;
+
+let recent = [];
+
+function partsOf(text) {
+  const known = recent.find(([key]) => key === text);
+  if (known) return known[1];
+  const parts = [];
+  let from = 0;
+  for (const { 0: whole, 1: name, 2: digits = "", 3: places = "", index } of text.matchAll(blank)) {
+    parts.push({ whole: text.slice(from, index) }, { whole, name, places: places.length, width: digits.length + (places ? places.length + 1 : 0) });
+    from = index + whole.length;
+  }
+  parts.push({ whole: text.slice(from) });
+  recent = [[text, parts], ...recent.slice(0, 7)];
+  return parts;
+}
+
+const names = text => [...new Set(partsOf(text).map(({ name }) => name).filter(Boolean))];
+
+function written(value, { places, width }) {
+  if (typeof value !== "number") return String(value);
+  if (!width) return String(Number(value.toPrecision(12)));
+  const size = Math.abs(value).toFixed(places);
+  return (value < 0 && Number(size) ? "-" : "") + size.padStart(width, "0");
+}
+
+function pieces(text, ports) {
+  const shown = [];
+  let room = most;
+  for (const part of partsOf(text)) {
+    const port = ports[part.name], known = port?.connected && port.value !== null;
+    const words = (known ? written(port.value, part) : part.whole).slice(0, Math.max(0, room)).toWellFormed();
+    if (words) shown.push({ text: words, ...part.name && { blank: known ? "filled" : "open" } });
+    room -= words.length;
+  }
+  return shown;
+}
+
+export default {
   name: "Text",
-  output: "text",
-  value: "",
-  display: () => [
-    ui.column([instruments.clip(), instruments.source("text", ui.textEditor("text", { page: { sheet: true } }))], { gap: "joined" }),
-  ],
-
-  description: "A text that you write",
-  tags: ["string", "message"],
+  description: "A text that you write. A {name} in it gets a port",
+  tags: ["string", "message", "template", "format", "insert", "label", "caption", "number to text", "decimals", "concat"],
   icon: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 18 18" fill="currentColor">
     <path d="M4 2h10v1.6H10V15H8V3.6H4Z"/>
   </svg>`,
-});
+  config: { text: "" },
+  inputs: ({ config }) => Object.fromEntries(names(config.text).map(name => [name, role("optional", union(number(), string(), boolean()))])),
+  outputs: { text: string() },
+  labels: ({ config }) => ({ inputs: Object.fromEntries(names(config.text).map(name => [name, name])) }),
+  execute({ config, inputs, connected }) {
+    if (connected.some(name => inputs[name] === null)) return null;
+    let text = "";
+    for (const part of partsOf(config.text)) text += part.name && connected.includes(part.name) ? written(inputs[part.name], part) : part.whole;
+    return { text };
+  },
+  display({ config: { text }, ports }) {
+    const jacks = names(text), rows = Math.max(5, 2 * jacks.length), height = rows * line + 43;
+    let paper = ui.textEditor("text", { page: {
+      sheet: true, rows, hint: "Write text…\n{name} makes a port", ...jacks.length && { shows: pieces(text, ports) } } });
+    for (const [i, input] of jacks.entries()) paper = ui.ports(paper, { input, at: line * (2 * i + 1) / height });
+    return [ui.column([instruments.clip(), instruments.source("text", paper)], { gap: "joined" })];
+  },
+};

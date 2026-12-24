@@ -20,6 +20,10 @@ export function any() {
   return "any";
 }
 
+export function one() {
+  return "one";
+}
+
 export function components(...names) {
   return { components: names };
 }

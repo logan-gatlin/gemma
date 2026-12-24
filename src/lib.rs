@@ -39,6 +39,7 @@ pub enum ArrayLength {
 #[serde(rename_all = "lowercase", deny_unknown_fields)]
 pub enum Shape {
     Any,
+    One,
     Number,
     Boolean,
     String,
@@ -121,7 +122,7 @@ impl Shape {
     };
 
     pub fn is_open(&self) -> bool {
-        [Self::Any, Self::NULL].contains(self)
+        [Self::Any, Self::One, Self::NULL].contains(self)
     }
 
     pub fn accepts(&self, output: &Shape) -> bool {
@@ -136,7 +137,8 @@ impl Shape {
         use Shape::*;
         match (self, output) {
             (Any, _) => true,
-            (_, Any) => open,
+            (_, Any | One) => open,
+            (One, _) => !output.is_list() || output.items().is_none(),
             (_, Union { union }) => union.iter().all(|member| self.matches(member, port, open)),
             (Union { union }, _) => union
                 .iter()

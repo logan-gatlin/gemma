@@ -561,9 +561,7 @@ impl Engine {
         if self.metadata[&node.kind].remembers {
             let last = previous.and_then(|all| all.get(&node.id));
             for (port, shape) in &mut shapes.actual {
-                if interface.inputs[port] != crate::Shape::Any
-                    || interface.locals.contains_key(port)
-                {
+                if !interface.inputs[port].is_open() || interface.locals.contains_key(port) {
                     continue;
                 }
                 let nothing = matches!(pass, Pass::Once) || !step.sources.contains_key(port);

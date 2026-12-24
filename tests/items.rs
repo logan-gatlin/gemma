@@ -74,6 +74,8 @@ const NODES: &[(&str, &str)] = &[
         execute: ({ inputs: { v } }) => v === null ? null : { v: v.toReversed() }"),
     ("before", "stateful: true, inputs: { x: any() }, outputs: ({ shapes }) => ({ y: shapes.x }),
         execute: ({ previous }) => ({ y: previous?.inputs.x ?? null })"),
+    ("same", "inputs: { a: one(), b: one() }, outputs: { y: boolean() }, execute: ({ inputs: { a, b } }) => ({ y: equalValues(a, b) })"),
+    ("loose", "inputs: { x: any() }, outputs: { y: any() }, execute: ({ inputs: { x } }) => ({ y: x })"),
     ("spoil", "inputs: { list: any() }, outputs: { y: number() }, execute({ inputs: { list } }) { list[0] = 9; return { y: 1 }; }"),
     ("pass", "inputs: { x: any() }, outputs: ({ shapes }) => ({ y: shapes.x }), execute: ({ forward }) => forward('x', 'y')"),
 ];
@@ -299,6 +301,32 @@ fn a_port_for_anything_goes_along_when_another_port_runs_the_node_per_item() {
     assert_eq!(lab.see("whole", "y"), json!(["a", "b"]));
     assert_eq!(lab.see("each", "y"), json!(["a", null]));
     assert_eq!(lab.see("shared", "y"), json!([[1, 2, 3], null]));
+}
+
+#[test]
+fn a_port_for_one_of_any_type_takes_the_items_of_a_list() {
+    let mut lab = Lab::new(
+        json!({
+            "words": ["words", ["a", "b"]], "points": ["points", [[1, 2, 3], [3, 2, 1]]], "three": ["three", [1, 2, 3]],
+            "grid": ["grid", [[1, 2], [3]]], "x": ["number", 1], "loose": "loose",
+            "empty": "same", "point": "same", "cell": "same", "unknown": "same",
+        }),
+        &[
+            "words.out > empty.a",
+            "points.out > point.a",
+            "three.out > point.b",
+            "grid.out > cell.a",
+            "x.out > cell.b",
+            "words.out > loose.x",
+            "loose.y > unknown.a",
+            "words.out > unknown.b",
+        ],
+    );
+    lab.step();
+    assert_eq!(lab.see("empty", "y"), json!([false, false]));
+    assert_eq!(lab.see("point", "y"), json!([true, false]));
+    assert_eq!(lab.see("cell", "y"), json!([[true, false], [false]]));
+    assert_eq!(lab.see("unknown", "y"), json!([false, false]));
 }
 
 #[test]

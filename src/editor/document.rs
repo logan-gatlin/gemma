@@ -204,6 +204,8 @@ impl Document {
                         return Err(err.into());
                     }
                 }
+                Err(Error::Graph(GraphError::UnknownInput(to)))
+                    if changed.contains(&to.node) && self.renamed(candidate, &to) => {}
                 Err(Error::Graph(GraphError::UnknownOutput(from)))
                     if removing || self.graph.behind(changed).contains(from.node.as_str()) =>
                 {
@@ -227,6 +229,46 @@ impl Document {
             }
             prune_weights(candidate, self.live.interfaces());
         }
+    }
+
+    fn renamed(&mut self, candidate: &mut Graph, to: &Endpoint) -> bool {
+        let Some(node) = candidate.nodes.iter().find(|node| node.id == to.node) else {
+            return false;
+        };
+        let Some(old) = self.live.interfaces().get(&to.node) else {
+            return false;
+        };
+        let old = old.inputs.clone();
+        let Ok(new) = self.live.preview_node(node, Default::default()) else {
+            return false;
+        };
+        let new = new.inputs;
+        let Some(place) = old.get_index_of(&to.port) else {
+            return false;
+        };
+        let stays = |port: &String| new.contains_key(port);
+        let before = old.keys().take(place).rposition(stays);
+        let start = before.map_or(0, |at| at + 1);
+        let gone = old
+            .keys()
+            .skip(start)
+            .take_while(|port| !stays(port))
+            .count();
+        let from = before.map_or(0, |at| new.get_index_of(&old.keys()[at]).unwrap() + 1);
+        let come: Vec<_> = new
+            .keys()
+            .skip(from)
+            .take_while(|port| !old.contains_key(*port))
+            .collect();
+        if gone != come.len() {
+            return false;
+        }
+        for wire in &mut candidate.connections {
+            if wire.to == *to {
+                wire.to.port.clone_from(come[place - start]);
+            }
+        }
+        true
     }
 
     pub fn add(&mut self, kind: &str) -> Result<String, Refusal> {
@@ -655,6 +697,40 @@ mod tests {
             .connect(port("either", "more"), port("sum", "b"))
             .unwrap_err();
         assert_eq!(error.text, "either has no output more.");
+    }
+
+    #[tokio::test]
+    async fn a_cable_follows_an_input_that_a_setting_renames() {
+        let mut doc = Document::demo().await.unwrap();
+        let (text, number) = (doc.add("text").unwrap(), doc.add("number").unwrap());
+        let write = |doc: &mut Document, words: &str| {
+            doc.set(&text, Values::from([("text".into(), json!(words))]))
+        };
+        let wired = |doc: &Document| {
+            let mut wires = doc.graph.connections.iter();
+            wires
+                .find(|wire| wire.to.node == text)
+                .unwrap()
+                .to
+                .port
+                .clone()
+        };
+        write(&mut doc, "{name} and {other}").unwrap();
+        doc.connect(port(&number, "value"), port(&text, "other"))
+            .unwrap();
+        write(&mut doc, "{first name} or {last name}").unwrap();
+        assert_eq!(wired(&doc), "last name");
+        write(&mut doc, "{title} {first} {last name}").unwrap();
+        write(&mut doc, "{title} {name}").unwrap_err();
+        write(&mut doc, "{title} {first} {name}").unwrap();
+        assert_eq!(wired(&doc), "name");
+        write(&mut doc, "{title} {first} {last name}").unwrap();
+        let error = write(&mut doc, "{first name}").unwrap_err();
+        assert_eq!(
+            error.text,
+            "Text would lose last name, which has a cable. Unplug it first."
+        );
+        assert_eq!(wired(&doc), "last name");
     }
 
     #[tokio::test]

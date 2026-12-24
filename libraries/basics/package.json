@@ -21,6 +21,7 @@
       "list": "./list.js",
       "repeat": "./repeat.js",
       "item": "./item.js",
+      "find": "./find.js",
       "sort": "./sort.js",
       "filter": "./filter.js",
       "total": "./total.js",

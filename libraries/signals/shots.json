@@ -5,7 +5,8 @@
     "auto": {"inputs": {"case1": 0.5}}
   },
   "changed": {
-    "wired": {"inputs": {"value": {"node": "compare", "inputs": {"a": {"node": "pulse", "port": "value", "config": {"rate": 1}}, "b": 0.5}}}, "at": 3.3}
+    "wired": {"inputs": {"value": {"node": "compare", "inputs": {"a": {"node": "pulse", "port": "value", "config": {"rate": 1}}, "b": 0.5}}}, "at": 3.3},
+    "each": {"inputs": {"value": {"node": "math", "config": {"op": "floor"}, "inputs": {"a": {"node": "math", "config": {"op": "multiply"}, "inputs": {"a": {"node": "clock"}, "b": {"node": "list", "inputs": {"in0": 1, "in1": 3, "in2": 0}}}}}}}, "at": 3.05, "item": 1}
   },
   "rising-edge": {
     "wired": {"inputs": {"value": {"node": "compare", "inputs": {"a": {"node": "pulse", "port": "value", "config": {"rate": 1}}, "b": 0.5}}}, "at": 3.3}
