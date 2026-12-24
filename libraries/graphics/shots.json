@@ -142,7 +142,7 @@
     "camera":{"node":"camera","port":"camera","inputs":{"lens":{"node":"lens","port":"lens","config":{"frame":[480,320]}}}},
     "mesh":{"node":"mesh","port":"mesh","config":{"shape":"Sphere","width":4,"height":4,"depth":4}}
    }}}},
-   "map": {"config":{"deep":true,"source":"@group(0) @binding(3) var fog: texture_2d<f32>; // @depth\n\nfn draw(at: vec2f) -> vec4f {\n  let fog = textureLoad(fog, vec2i(at), 0).x;\n  return vec4f(fog * vec3f(0.4, 0.7, 1.0), 1.0);\n}"},
+   "map": {"config":{"source":"@group(0) @binding(3) var fog: texture_2d<f32>; // @depth\n\nfn draw(at: vec2f) -> vec4f {\n  let fog = textureLoad(fog, vec2i(at), 0).x;\n  return vec4f(fog * vec3f(0.4, 0.7, 1.0), 1.0);\n}"},
     "inputs":{"fog":{"node":"render","port":"image","inputs":{
     "camera":{"node":"camera","port":"camera","inputs":{"lens":{"node":"lens","port":"lens","config":{"frame":[480,320]}}}},
     "mesh":{"node":"mesh","port":"mesh","config":{"shape":"Sphere","width":4,"height":4,"depth":4}}

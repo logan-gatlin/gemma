@@ -1,8 +1,8 @@
-import { gp, input, instruments, role, transform, ui, union, vector } from "@gemma/core";
-import { box, crop, finder, finderSize, legend, nice } from "./panels.js";
+import { gp, input, instruments, role, transform, ui, union, vector, vectors } from "@gemma/core";
+import { box, crop, finder, finderSize, legend } from "./panels.js";
 import { aim, cameraFault, cameraShape, createCamera, lenses, lensFault, lensShape, optics } from "./view.js";
 
-const { ink } = instruments;
+const { ink } = instruments, { dot, minus, unit } = vectors;
 const places = ["eye", "target"], plain = { projection: lenses[0], ...optics };
 const { width, height: glass } = finderSize;
 const board = 168, rail = 66, heights = width - rail, plan = heights - 6, half = board / 2, throwOf = half - 14;
@@ -18,17 +18,14 @@ function settingsOf(config, inputs, connected) {
   const eye = pose ? pose.origin : position, up = pose ? pose.y : [0, 1, 0];
   const oriented = !!pose && !connected.includes("target");
   let target = read("target");
-  if (oriented) {
-    const length = Math.hypot(...pose.z) || 1;
-    target = eye.map((n, i) => n - pose.z[i] / length);
-  }
+  if (oriented) target = minus(eye, unit(pose.z) ?? pose.z);
   const lens = connected.includes("lens") ? inputs.lens : plain;
   return { ...lens, lens: lens?.projection, eye, target, up, oriented };
 }
 
 function fit(settings) {
   const points = settings.oriented ? ["eye"] : places;
-  return nice(Math.max(closest, ...points.flatMap(key => (settings[key] ?? []).map(Math.abs))));
+  return gp.roundUp(Math.max(closest, ...points.flatMap(key => (settings[key] ?? []).map(Math.abs))));
 }
 
 function slide(key, along) {
@@ -41,14 +38,14 @@ function slide(key, along) {
       const moved = place[i] + move[i] * grip * reach / throwOf;
       place[i] = Number((Math.round(moved / snap) * snap).toPrecision(10));
     }
-    return { [key]: place, reach: Math.max(reach, nice(Math.max(closest, ...place.map(Math.abs)))) };
+    return { [key]: place, reach: Math.max(reach, gp.roundUp(Math.max(closest, ...place.map(Math.abs)))) };
   };
 }
 
 function zoom(factor) {
   return ({ config, inputs, connected }) => {
     const least = fit(settingsOf(config, inputs, connected));
-    return { reach: Math.max(least, nice(Math.max(config.reach, least) * factor)) };
+    return { reach: Math.max(least, gp.roundUp(Math.max(config.reach, least) * factor)) };
   };
 }
 
@@ -56,14 +53,12 @@ function orbit({ start, inputs, connected, dx, dy }) {
   if (connected.includes("eye")) return {};
   const { eye, target, up } = settingsOf(start, inputs, connected);
   if (!target) return {};
-  const offset = eye.map((n, i) => n - target[i]);
-  const distance = Math.hypot(...offset);
+  const offset = minus(eye, target), distance = Math.hypot(...offset);
   if (!distance) return {};
   const { right, up: ahead } = aim([0, 0, 0], up, [0, 0, -1]);
-  const along = axis => offset.reduce((sum, n, i) => sum + n * axis[i], 0);
-  const azimuth = Math.atan2(along(right), along(ahead)) - dx * Math.PI;
+  const azimuth = Math.atan2(dot(offset, right), dot(offset, ahead)) - dx * Math.PI;
   const limit = 89.5 * Math.PI / 180;
-  const height = clamp(Math.asin(clamp(along(up) / distance, -1, 1)) + dy * Math.PI / 2, -limit, limit);
+  const height = clamp(Math.asin(clamp(dot(offset, up) / distance, -1, 1)) + dy * Math.PI / 2, -limit, limit);
   const flat = distance * Math.cos(height), snap = 10 ** (Math.floor(Math.log10(distance)) - 3);
   return { eye: target.map((n, i) => {
     const place = n + flat * (Math.sin(azimuth) * right[i] + Math.cos(azimuth) * ahead[i]) + distance * Math.sin(height) * up[i];
@@ -109,7 +104,7 @@ function rider(p, x, y, key, driven) {
 
 function table(settings, camera, config, connected) {
   const least = fit(settings), reach = Math.max(config.reach, least);
-  const scale = throwOf / reach, units = nice(reach / 5), step = units * scale;
+  const scale = throwOf / reach, units = gp.roundUp(reach / 5), step = units * scale;
   const center = [plan / 2, half];
   const px = n => gp.round(clamp(n * scale, -throwOf, throwOf));
   const sheet = instruments.face(width, board, p => {
@@ -123,7 +118,7 @@ function table(settings, camera, config, connected) {
       }
       path(grid, "#b9cbc6", 0.8);
     }
-    const [x, y, z] = ["#a53527", "#17623a", "#19538e"];
+    const [x, y, z] = instruments.axisInk;
     line(2, half, plan - 2, half, x, 1.2);
     line(center[0], 2, center[0], board - 2, z, 1.2);
     line(heights + 2, half, width - 2, half, y, 1.2);
@@ -186,7 +181,7 @@ function table(settings, camera, config, connected) {
 
 function readout(settings) {
   const { eye, target } = settings;
-  const distance = eye && target ? Math.hypot(...eye.map((n, i) => n - target[i])) : null;
+  const distance = eye && target ? Math.hypot(...minus(eye, target)) : null;
   const display = instruments.face(width, 34, p => {
     const format = n => instruments.formatNumber("default", n, { compact: true, digits: 5 }).text;
     const size = lensFault(settings) ? "—"

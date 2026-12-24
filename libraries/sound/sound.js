@@ -37,19 +37,24 @@ function tape(name, note, fault, file, position, loop) {
   const { mint, amber, low } = instruments, base = height - 8;
   return instruments.face(width, height, p => {
     p.well(0, 0, width, height);
-    if (name) p.text(rim, base, name, file ? mint : low, 11, "start", width - (file ? 80 : 20));
+    if (name) p.text(rim, base, name, file ? mint : low, 11, "start", width - (file ? 126 : 20));
     if (!file) return void (fault ? instruments.complain(p, fault, width, height - foot) : p.text(width / 2, middle + 5, note, low, 13));
-    p.text(width - rim, base, time(file.seconds), low, 11, "end");
+    const length = time(file.seconds), end = width - rim - 11 * instruments.measure("/" + length) - 6, at = around(position, file.seconds, loop);
+    p.text(width - rim, base, length, low, 11, "end");
+    if (at !== null) {
+      p.text(end, base, time(Math.max(0, Math.min(file.seconds, at))), "#f3f8ef", 11, "end");
+      p.text(end + 3, base, "/", low, 11, "start");
+    }
     if (file.shape.length) p.draw.path(outline(file.shape), { fill: "#4f9c89" });
     else p.line(rim, middle, width - rim, middle, "#4f9c89", 1.2);
     if (loop) {
       p.path(`M${width - rim} 22V16q0-4-4-4H${rim + 4}q-4 0-4 4V21`, amber, 1.6);
       p.path(`M${rim - 3.4} 18.6L${rim} 23L${rim + 3.4} 18.6`, amber, 1.6);
     }
-    if (position === null || !(file.seconds > 0)) return;
-    const at = around(position, file.seconds, loop) / file.seconds, x = rim + (width - 2 * rim) * Math.max(0, Math.min(1, at));
-    if (at < 1) p.draw.rect(x, 4, width - 4 - x, height - foot - 8, { fill: "#14252899" });
-    p.line(x, 26, x, height - foot - 12, at < 0 || at >= 1 ? low : "#f3f8ef", 1.6);
+    if (at === null || !(file.seconds > 0)) return;
+    const part = at / file.seconds, x = rim + (width - 2 * rim) * Math.max(0, Math.min(1, part));
+    if (part < 1) p.draw.rect(x, 4, width - 4 - x, height - foot - 8, { fill: "#14252899" });
+    p.line(x, 26, x, height - foot - 12, part < 0 || part >= 1 ? low : "#f3f8ef", 1.6);
   });
 }
 
@@ -62,6 +67,7 @@ export default {
   </svg>`,
   inputs: { path: input(string(), ""), position: role("optional", number()), loop: input(boolean(), false) },
   outputs: { sound: sound(), length: number() },
+  labels: { inputs: { path: "File", position: "Time" } },
   execute({ inputs: { path, position, loop }, connected, openSound, report }) {
     if (!path) return null;
     const file = openSound(path);
@@ -81,7 +87,7 @@ export default {
       instruments.mount(ui.fixed(width, height, panel), { position: middle, path: height - 12 }, { sound: middle, length: height - 12 }),
       instruments.springKeys([[ui.file("path", kinds), "Choose…", ports.path.connected]], { width }),
       instruments.bank("loop", [false, true], { width }),
-      ui.details([ui.textEditor("path", { label: "From the project folder" })], { id: "path", label: "Path" }),
+      ui.details([ui.textEditor("path", { label: "From the project folder" })], { id: "path", label: "File" }),
     ];
   },
 };

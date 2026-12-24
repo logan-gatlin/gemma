@@ -1,3 +1,4 @@
+import { vectors } from "@gemma/core";
 import { createSurface } from "./surface.js";
 import { column, rail } from "./rail.js";
 import { section } from "./section.js";
@@ -189,9 +190,8 @@ function writeWall(out, bands, stops, id) {
   }
 }
 function flat(a, b, c) {
-  const [ux, uy, uz] = b.map((n, i) => n - a[i]), [wx, wy, wz] = c.map((n, i) => n - a[i]);
-  const n = [uy * wz - uz * wy, uz * wx - ux * wz, ux * wy - uy * wx], long = hypot(...n);
-  return long > 1e-9 * (hypot(ux, uy, uz) + hypot(wx, wy, wz)) ** 2 ? n.map(n => n / long) : null;
+  const [one, two] = [b, c].map(end => vectors.minus(end, a)), normal = vectors.cross(one, two);
+  return hypot(...normal) > 1e-9 * (hypot(...one) + hypot(...two)) ** 2 ? vectors.unit(normal) : null;
 }
 
 export function sweep(section, rails, roll = 0) {

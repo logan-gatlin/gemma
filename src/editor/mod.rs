@@ -434,6 +434,7 @@ impl Editor {
             async {}
         })
         .detach();
+        cx.on_release(|this, _| this.worker.part()).detach();
         cx.spawn_in(window, async move |this, cx| {
             while let Some(reply) = events.next().await {
                 match this

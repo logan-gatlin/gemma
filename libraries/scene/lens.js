@@ -1,5 +1,4 @@
 import { choice, gp, input, instruments, number, ui, vector } from "@gemma/core";
-import { nice } from "./panels.js";
 import { lenses, lensShape, optics } from "./view.js";
 
 const least = 1e-6, width = 284, fields = 100, ringWidth = width - fields - 7;
@@ -13,7 +12,7 @@ function barrel(context, settings) {
     const { draw, line, text } = p, mid = ringWidth / 2;
     p.opening(0, 0, ringWidth, 66);
     draw.rect(4, 4, ringWidth - 8, 58, { fill: gp.linear("#20292d", "#475157") });
-    const angle = key === "angle", step = angle ? 10 : nice(Math.max(0.001, active / 5));
+    const angle = key === "angle", step = angle ? 10 : gp.roundUp(Math.max(0.001, active / 5));
     const index = (active ?? 0) / step;
     for (let i = -14; i <= 14; i++) {
       const tick = Math.floor(index * 5) + i, n = tick * step / 5;
@@ -85,7 +84,7 @@ export default {
       if (!dx) return {};
       const travel = dx * ringWidth / (75 * 0.55) / (shift ? 10 : 1);
       if (key === "angle") return { angle: clamp(Math.round((start.angle - travel * 10) * 10) / 10, 1, 179) };
-      return { height: Math.max(0.001, Number((start.height - travel * nice(start.height / 5)).toPrecision(5))) };
+      return { height: Math.max(0.001, Number((start.height - travel * gp.roundUp(start.height / 5)).toPrecision(5))) };
     },
   },
   display(context) {

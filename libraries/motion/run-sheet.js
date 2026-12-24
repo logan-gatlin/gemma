@@ -4,11 +4,6 @@ const width = 252, height = 192;
 const left = 13, right = width - 13, top = 30, bottom = height - 35, scale = height - 14;
 const rowsMost = 34;
 
-function division(total) {
-  const base = 10 ** Math.floor(Math.log10(total / 10));
-  return base * [1, 2, 5, 10].find(n => total / (n * base) <= 10);
-}
-
 export function adjust({ start, dx, shift, data: { key, units } }) {
   if (!dx) return {};
   const step = shift ? 0.0001 : 0.001;
@@ -23,7 +18,7 @@ export function runSheet({ delays, factors, length, total, fault, elapsed, progr
   const at = Array.from({ length: rows }, (_, i) => rows === count ? i : Math.round(i * (count - 1) / (rows - 1)));
   const pitch = rows ? Math.min(25, (bottom - top) / rows) : 0, y0 = (top + bottom) / 2 - pitch * rows / 2;
   const bar = pitch * 0.72;
-  const step = total > 0 ? division(total) || total : 0.01;
+  const step = total > 0 ? gp.roundUp(total / 10) || total : 0.01;
   const span = Math.max(step, Math.ceil((total || 0) / step) * step);
   const unit = span / (right - left) || 1;
   const x = time => left + time / unit;
@@ -57,7 +52,7 @@ export function runSheet({ delays, factors, length, total, fault, elapsed, progr
         }
       }
     }
-    if (fault || !count) text(width / 2, (top + bottom) / 2 + 4, fault ?? (delays ? "No items" : "—"), "#77796f", 12);
+    if (fault || !count) text(width / 2, (top + bottom) / 2 + 4, fault ?? (delays ? "Empty" : "—"), "#77796f", 12);
     if (total != null) {
       text(left, scale + 2, "0", ink, 12, "start");
       const { text: end, unit: scaleUnit } = formatNumber("duration", span);

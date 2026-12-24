@@ -32,6 +32,14 @@ pub(super) fn popup_panel() -> Div {
 }
 
 impl Editor {
+    pub(super) fn object_to_name(&mut self, reason: &str) -> bool {
+        match self.popup.as_mut().map(|popup| &mut popup.face) {
+            Some(Face::Naming(naming)) => naming.object(reason),
+            Some(Face::Choices(choices)) => choices.object(reason),
+            _ => false,
+        }
+    }
+
     pub(super) fn drop_all(&mut self) {
         self.commit_entry();
         self.cancel_wire();
@@ -166,7 +174,7 @@ impl Editor {
         let shut = || {
             cx.listener(|this: &mut Self, _: &MouseDownEvent, window, cx| {
                 cx.stop_propagation();
-                if !this.popup_busy() {
+                if !this.popup_busy() && !this.leave_title(window, cx) {
                     this.shut_popup(window, cx);
                 }
             })

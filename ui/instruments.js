@@ -2,7 +2,7 @@ const instruments = (() => {
   const { on, ...prints } = goods(), ink = "#292e32", legendInk = "#424b50", ivory = "#f5f4ec";
   const glass = "#142326", mint = "#78edcb", amber = "#ffb45c", red = "#ff9386";
   const low = "#b1c4c4", dim = "#597074", grid = "#2c4345";
-  const axisInk = ["#a53527", "#17623a", "#19538e"];
+  const axisInk = ["#a53527", "#17623a", "#19538e"], axisGlow = ["#ff7a66", "#5fdc92", "#6fb4ff"];
   const linear = gp.linear;
   const clamp = n => Math.max(0, Math.min(1, n));
   function travel(key, target, ms = 300, state = target) {
@@ -117,9 +117,8 @@ const instruments = (() => {
     return Object.assign(p, on(p));
   }
 
-  function face(width, height, paint) {
-    return gp.canvas(args => paint(tools(args)), { width, height }).fontFamily("Noto Sans");
-  }
+  const painted = (width, height, paint) => gp.canvas(args => paint(tools(args)), { width, height });
+  const face = (width, height, paint) => painted(width, height, paint).fontFamily("Noto Sans");
   function portCap() {
     return face(28, 28, ({ draw, cast, line }) => {
       draw.circle(14, 14, 12, { fill: "#1d2326", shadow: cast(1.5) });
@@ -357,14 +356,15 @@ const instruments = (() => {
     return field(context, ui.number(key, options));
   }
   function numberFace(context, key, options, paint) {
-    const { width = fieldSize.width, height = 44, header = 0, ...settings } = options;
+    const { width = fieldSize.width, height = 44, header = 0, port, ...settings } = options;
     if (typeof paint !== "function") throw TypeError("Expected a number face painter");
     if ("inlineEntry" in settings && typeof settings.inlineEntry !== "boolean")
       throw TypeError("Expected a boolean inlineEntry option");
     if (!Number.isFinite(header) || header < 0 || height - header < fieldSize.height)
       throw RangeError("A number face needs room for a field below its header");
-    const control = ui.number(key, { ...settings, standalone: true });
-    const value = valueAt(sample(context, key), control.path), connected = context.ports[key]?.connected ?? false;
+    const control = ui.number(key, { ...settings, standalone: true }), { ports } = context;
+    const shown = ports[port]?.connected ?? false, connected = shown || (ports[key]?.connected ?? false);
+    const held = connected ? ports[key].value : context.config[key], value = Number.isFinite(held) ? held : valueAt(held, control.path);
     const { text, unit } = formatField(control.profile, value, control, connected);
     const center = (header + height) / 2;
     const color = value == null ? dim : connected ? mint : amber;
@@ -372,7 +372,8 @@ const instruments = (() => {
     let entryStops;
     const entry = settings.inlineEntry && !connected && draft?.key === key &&
       (draft.path ?? "") === (control.path ?? "") ? inlineNumberEntry(draft, stops => { entryStops = stops; }) : null;
-    const panel = face(width, height, p => paint(p, { value, text, unit, connected, color, center, entry }));
+    const panel = painted(width, height, p => paint(p, { value, text, unit, connected, color, center, entry }));
+    if (shown) return ui.fixed(width, height, panel);
     return {
       ...control, face: panel.build(width, height).canvas, faceHeader: header,
       ...(entryStops && { entryStops }),
@@ -428,9 +429,11 @@ const instruments = (() => {
   function springKeys(keys, { width = fieldSize.width, height = 34 } = {}) {
     const cap = "#efeee6", bed = gp.row().sizeFull().padding(keyPadding).gap(1).rounded(keyBedRadius).bg("#202628").overflowHidden();
     for (const [action, label, locked] of keys) {
+      const words = gp.text(label).color(locked ? "#6c777b" : ink).weight(600), long = 13 * prints.measure(label) > width / keys.length - 20;
       const key = gp.row().absolute().inset(0).justifyCenter()
         .child(keycap(false, locked ? "#a9b1b2" : cap))
-        .child(gp.text(label).truncate().color(locked ? "#6c777b" : ink).weight(600).fontSize(13));
+        .child(long ? words.overflowHidden().paddingX(8).fontSize(11).style({ text: { line_clamp: 2, text_align: "Center", line_height: length(13) } })
+          : words.truncate().fontSize(13));
       const press = typeof action === "string" ? ui.action(action) : action;
       if (press.type === "action" || !locked) key.onPress(press);
       if (locked) key.cursor("OperationNotAllowed");
@@ -490,7 +493,7 @@ const instruments = (() => {
   }
 
   return Object.freeze({
-    ink, ivory, glass, mint, amber, red, low, dim, grid, axisInk, tone, tint, sample, lacking, travel, glow, magnifier, colorHex: hexColor,
+    ink, ivory, glass, mint, amber, red, low, dim, grid, axisInk, axisGlow, tone, tint, sample, lacking, travel, glow, magnifier, colorHex: hexColor,
     face, portCap, plate, screen, knob, mount, switchRow, toggle, number, numberFace, scaleField, readout: numericReadout, formatNumber,
     encoder, incoming, addInput, bank, springKeys, program, sheets, keycap, colorFace, channels, unlit, ...pictures(), ...prints,
   });

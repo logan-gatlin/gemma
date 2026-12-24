@@ -1,14 +1,14 @@
-import { array, number, struct, transforms, vector } from "@gemma/core";
+import { array, number, struct, transforms, vector, vectors } from "@gemma/core";
 import { bounds, dash, drawing, outline, transform } from "@gemma/graphics";
 import { area, crop, cut, flipped, line, off } from "./clipping.js";
 import { surfacePoints } from "./surface.js";
 
-const { abs, floor, hypot, log2, max, min } = Math;
+const { abs, floor, hypot, log2, max, min } = Math, { cross, minus, mix, plus, times, unit } = vectors;
 
 export const Pieces = array(struct({ face: number(), size: vector(2), drawing: drawing() }, "drawing piece"));
 
 export const along = ([a, b, c, d], [x, y]) => [a * x + c * y, b * x + d * y];
-export const at = (map, point) => along(map, point).map((n, i) => n + map[4 + i]);
+export const at = (map, point) => plus(along(map, point), map.slice(4));
 export const chain = (outer, inner) =>
   [...along(outer, inner), ...along(outer, inner.slice(2)), ...at(outer, inner.slice(4))];
 export const inverse = ([a, b, c, d, e, f]) => {
@@ -17,7 +17,6 @@ export const inverse = ([a, b, c, d, e, f]) => {
 };
 export const still = [1, 0, 0, 1, 0, 0];
 
-const between = (a, b, t) => a.map((n, i) => n + (b[i] - n) * t);
 export const distance = (a, b) => hypot(b[0] - a[0], b[1] - a[1]);
 
 export const memo = build => {
@@ -33,8 +32,7 @@ function glue(a, k, b, e) {
   if (!start || !end) return null;
   const one = distance(from, to), two = distance(start, end);
   if (!(one > 0 && two > 0)) return null;
-  const [ux, uy] = between(from, to, 1 / one).map((n, i) => n - from[i]);
-  const [vx, vy] = between(start, end, 1 / two).map((n, i) => n - start[i]), grow = two / one;
+  const [ux, uy] = times(minus(to, from), 1 / one), [vx, vy] = times(minus(end, start), 1 / two), grow = two / one;
   const turn = [grow * vx * ux + vy * uy, grow * vy * ux - vx * uy, grow * vx * uy - vy * ux, grow * vy * uy + vx * ux];
   const [x, y] = along(turn, from);
   return [...turn, start[0] - x, start[1] - y];
@@ -104,7 +102,7 @@ export const plan = memo(faces => {
 const mostSteps = 1000;
 function walk({ cells, slack }, { cell, point, turn, lost }, step) {
   let way = along(turn, step);
-  if (lost) return { cell, point: point.map((n, i) => n + way[i]), turn, lost };
+  if (lost) return { cell, point: plus(point, way), turn, lost };
   const passed = new Map();
   for (let count = 0; count < mostSteps; count++) {
     const { lines, links } = cells[cell], length = hypot(...way);
@@ -116,14 +114,14 @@ function walk({ cells, slack }, { cell, point, turn, lost }, step) {
       const reached = max(0, off(line, point)) / out, same = abs(reached - part) < 1e-12 && exit >= 0;
       if (same ? out > steep : reached < part) exit = i, part = reached, steep = out;
     });
-    if (exit < 0) return { cell, point: point.map((n, i) => n + way[i]), turn };
-    const gone = way.map(n => n * part), link = links[exit];
-    point = point.map((n, i) => n + gone[i]);
-    way = way.map((n, i) => n - gone[i]);
-    if (!link) return { cell, point: point.map((n, i) => n + way[i]), turn, lost: true };
-    const key = cell + " " + exit, before = passed.get(key), left = hypot(...way), course = way.map(n => n / left);
+    if (exit < 0) return { cell, point: plus(point, way), turn };
+    const gone = times(way, part), link = links[exit];
+    point = plus(point, gone);
+    way = minus(way, gone);
+    if (!link) return { cell, point: plus(point, way), turn, lost: true };
+    const key = cell + " " + exit, before = passed.get(key), left = hypot(...way), course = times(way, 1 / left);
     if (before && left && before.left > left && distance(before.point, point) < slack && distance(before.course, course) < 1e-9) {
-      way = way.map(n => n * (left % (before.left - left)) / left);
+      way = times(way, left % (before.left - left) / left);
       passed.clear();
     } else passed.set(key, { point, left, course });
     ({ cell } = link);
@@ -140,7 +138,7 @@ export function nearest({ points, lines, links }, goal, slack = 0) {
     if (links[i]?.inside) return;
     const b = points[(i + 1) % points.length], length = distance(a, b);
     const t = length ? ((goal[0] - a[0]) * (b[0] - a[0]) + (goal[1] - a[1]) * (b[1] - a[1])) / length ** 2 : 0;
-    const point = between(a, b, max(0, min(1, t))), away = distance(point, goal);
+    const point = mix(a, b, max(0, min(1, t))), away = distance(point, goal);
     if (away < best.away - slack) best = { point, away };
   });
   return best;
@@ -156,7 +154,7 @@ export function locate(faces, { face, u, v }) {
     if (away < near - slack) near = away, spot = { cell, point, turn: still.slice(0, 4) };
   }
   if (near) {
-    const [x, y] = goal.map((n, i) => n - spot.point[i]);
+    const [x, y] = minus(goal, spot.point);
     spot = walk(surface, walk(surface, spot, [x, 0]), [0, y]);
   }
   const sheet = sheets[cells[spot.cell].face], [s, t] = spot.point.map((n, i) => n / sheet.size[i]);
@@ -170,18 +168,12 @@ export function axes({ turn }, angle) {
 }
 
 const finder = memo(surfacePoints);
-const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
-const unit = v => {
-  const length = hypot(...v);
-  return length > 0 ? v.map(n => n / length || 0) : null;
-};
-
 export function pose(mesh, spot, angle) {
   const found = spot.lost ? null : finder(mesh)(spot.face, spot.u, spot.v);
   if (!found) return null;
   const { position, normal } = found, [right, up] = axes(spot, angle);
   const tangent = found.tangent ?? unit(cross([0, 1, 0], normal)) ?? [1, 0, 0], bitangent = cross(normal, tangent);
-  const x = unit(tangent.map((n, i) => n * right + bitangent[i] * up)) ?? tangent;
+  const x = unit(plus(times(tangent, right), bitangent, up)) ?? tangent;
   return { x, y: cross(normal, x), z: normal, origin: position };
 }
 
@@ -209,7 +201,7 @@ function patches({ cells, own, largest, slack }, spot, reach) {
     .filter(shape => shape.length > 2 && area(shape) > 1e-8 * cells[cell].area);
   const middle = [0, 1].map(axis => points.reduce((sum, p) => sum + p[axis] / points.length, 0));
   const trace = 1e-6 * largest, onEdge = !spot.lost && lines.some(line => line && off(line, spot.point) < trace);
-  const eye = onEdge ? between(spot.point, middle, min(1, trace / distance(spot.point, middle))) : spot.point;
+  const eye = onEdge ? mix(spot.point, middle, min(1, trace / distance(spot.point, middle))) : spot.point;
 
   const share = (shape, patch, other) => {
     const [a, b] = [patch.eye, other.eye], length = distance(a, b);
@@ -238,9 +230,9 @@ function patches({ cells, own, largest, slack }, spot, reach) {
       const seen = shapes.flat().filter(p => abs(off(lines[i], p)) <= slack).map(p => distance(from, p) / length);
       const [low, high] = [min(...seen), max(...seen)];
       if (!(high - low > 1e-9)) return;
-      const window = [between(from, to, low), between(from, to, high)], [x, y] = [0, 1].map(k => window[1][k] - window[0][k]);
+      const window = [mix(from, to, low), mix(from, to, high)], [x, y] = minus(window[1], window[0]);
       const t = ((patch.eye[0] - window[0][0]) * x + (patch.eye[1] - window[0][1]) * y) / (x * x + y * y);
-      const away = distance(patch.eye, between(...window, max(0, min(1, t))));
+      const away = distance(patch.eye, mix(...window, max(0, min(1, t))));
       if (away >= reach) return;
       const [a, b, sight] = [...window, patch.eye].map(p => at(link.map, p));
       waiting.push({
@@ -259,7 +251,7 @@ function patches({ cells, own, largest, slack }, spot, reach) {
 export function spread(faces, drawings, spot, { angle, scale }) {
   if (!scale) return [];
   const surface = plan(faces), { cells, sheets, largest, slack } = surface;
-  const map = [...axes(spot, angle).map(n => n * scale), ...spot.point];
+  const map = [...times(axes(spot, angle), scale), ...spot.point];
   const fine = 2 ** floor(log2(5e-4 * largest / abs(scale)));
   const layers = drawings.flatMap(drawing => fills(drawing)(fine));
   const reach = max(0, ...layers.flatMap(({ box }) => box.map(corner => distance(at(map, corner), spot.point))));

@@ -1,12 +1,9 @@
-import { createMesh, mesh, number, readBuffer, transforms, union, vector } from "@gemma/core";
+import { createMesh, mesh, number, readBuffer, transforms, union, vector, vectors } from "@gemma/core";
 import { bounds, drawing } from "@gemma/graphics";
 import { drawnAt, faultOf, placesOf, standing } from "./places.js";
 import { colorWidth } from "./surface.js";
 
-const { sqrt } = Math;
-const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
-const mix = (from, to, share) => share ? from.map((n, i) => n + (to[i] - n) * share) : from;
-
+const { sqrt } = Math, { cross, dot, mix, times } = vectors;
 const mostTriangles = 300_000;
 
 export const isMesh = value => value?.mesh !== undefined;
@@ -53,13 +50,17 @@ export function painter(original) {
   };
 }
 
+export function facing({ x, y, z }) {
+  const ways = [cross(y, z), cross(z, x), cross(x, y)], mirrored = dot(x, ways[0]) < 0;
+  return { mirrored, normal: mirrored ? ways.map(way => times(way, -1)) : ways };
+}
+
 function meshCopies(original, places) {
   const count = original.vertices, total = count * places.length, columns = {};
   const size = spec => spec === "number" ? 1 : spec.length;
   const maps = places.map(({ transform }) => {
-    const { x, y, z, origin } = transform, rows = [cross(y, z), cross(z, x), cross(x, y)];
-    const mirrored = x[0] * rows[0][0] + x[1] * rows[0][1] + x[2] * rows[0][2] < 0;
-    return { transform, mirrored, position: [x, y, z, origin], normal: [...rows.map(row => row.map(n => mirrored ? -n : n)), [0, 0, 0]] };
+    const { x, y, z, origin } = transform, { mirrored, normal } = facing(transform);
+    return { transform, mirrored, position: [x, y, z, origin], normal: [...normal, [0, 0, 0]] };
   });
   function reader(name, width) {
     const plain = readBuffer(original, name);

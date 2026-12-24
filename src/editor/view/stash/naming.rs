@@ -35,6 +35,12 @@ pub(in crate::editor::view) struct Naming {
 }
 
 impl Naming {
+    pub(in crate::editor::view) fn object(&mut self, reason: &str) -> bool {
+        self.work = None;
+        self.trouble = Some(reason.to_owned());
+        true
+    }
+
     fn settle(&mut self) {
         self.replace = None;
         self.trouble = None;
@@ -239,6 +245,7 @@ impl Editor {
     }
 
     fn submit_name(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let open = self.file().map(Path::to_owned);
         let Some(naming) = self.naming() else { return };
         let name = match title(&naming.field.read(cx).value()) {
             Ok(name) => name,
@@ -247,6 +254,13 @@ impl Editor {
                 return cx.notify();
             }
         };
+        if let Goal::Rename(Thing::Project(project)) = &naming.goal
+            && open.as_ref() == Some(project)
+        {
+            naming.trouble = None;
+            naming.work = Some(Task::ready(()));
+            return self.retitle(name, window, cx);
+        }
         let agreed = naming.replace.as_ref().is_some_and(|old| alike(old, &name));
         let (work, said): (gpui::Task<Result<Option<PathBuf>, Refusal>>, _) = match &naming.goal {
             Goal::Rename(thing) => {
@@ -322,10 +336,7 @@ impl Editor {
                 }
             }
             (Err(Refusal::Taken(old)), Some(_)) => naming.replace = Some(old),
-            (Err(Refusal::Taken(old)), None) => {
-                naming.trouble = Some(taken(&old));
-            }
-            (Err(Refusal::Other(reason)), _) => naming.trouble = Some(reason),
+            (Err(refusal), _) => naming.trouble = Some(refusal.text()),
         }
         cx.notify();
     }
@@ -458,7 +469,7 @@ impl Editor {
             if sure {
                 format!("Replace {old}? The old one goes to the trash.")
             } else {
-                taken(&old)
+                Refusal::Taken(old).text()
             }
         });
         let verb = match &naming.goal {

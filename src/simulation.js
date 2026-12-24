@@ -12,8 +12,15 @@
     return aligned ? nearest : Math.floor(time * hz);
   }
 
-  function clockAt(tick, hz) {
-    return { tick, frame: tick, delta: tick === 0 ? 0 : 1 / hz, simulationHz: hz };
+  function clockAt(tick, hz, ticks = 1) {
+    return { tick, frame: tick, delta: tick === 0 ? 0 : ticks / hz, simulationHz: hz };
+  }
+
+  const newer = entries => entries.filter(({ serial }, i) => entries.every((other, k) => k >= i || other.serial < serial));
+
+  function outcome(entries) {
+    const last = entries.at(-1), fired = entries.findLast(({ value }) => Object.values(value).includes(true));
+    return !fired || fired === last || sameValue(fired.value, last.value) ? [last] : [fired, last];
   }
 
   function initialState() {
@@ -61,6 +68,40 @@
         this.bytes -= bytes;
         this.size--;
       }
+    }
+
+    gather(tick) {
+      const past = [];
+      for (const bucket of this.buckets) for (const [due, slot] of bucket ?? []) if (due <= tick) past.push([due, slot]);
+      const waiting = new Map();
+      for (const [due, slot] of past.sort(([a], [b]) => a - b)) {
+        this.writable(due).delete(due);
+        for (const [id, entry] of slot) {
+          this.bytes -= entry.bytes;
+          this.size--;
+          if (!waiting.has(id)) waiting.set(id, []);
+          waiting.get(id).push(entry);
+        }
+      }
+      for (const [id, entries] of waiting) {
+        if (!(entries[0].value instanceof Map)) {
+          this.schedule(id, tick, outcome(newer(entries)));
+          continue;
+        }
+        const lanes = new Map();
+        for (const { value } of entries) for (const [token, lane] of value) lanes.set(token, [...lanes.get(token) ?? [], lane]);
+        const ends = lanes.entries().map(([token, lane]) => outcome(newer(lane)).map(entry => [token, entry])).toArray();
+        const turns = [0, 1].map(i => new Map(ends.flatMap(end => end[i] ? [end[i]] : []))).filter(({ size }) => size);
+        this.schedule(id, tick, turns.map(value => ({ value, serial: entries.at(-1).serial })));
+      }
+    }
+
+    schedule(id, tick, [now, then]) {
+      this.store(id, tick, now.value, now.serial);
+      if (!then) return;
+      const next = this.buckets[(tick + 1) % BUCKETS]?.get(tick + 1)?.get(id);
+      if (then.value instanceof Map) this.store(id, tick + 1, new Map([...then.value, ...next?.value ?? []]), next?.serial ?? then.serial);
+      else if (!next) this.store(id, tick + 1, then.value, then.serial);
     }
 
     each(visit) {
@@ -239,7 +280,7 @@
       return state.observed.get(id);
     }
 
-    advance(seconds, { requested, strict = false, limit = Infinity, skip = false,
+    advance(seconds, { requested, strict = false, limit = Infinity, skip = false, leap = false,
       observe = false, awake: shown = false, incoming, committed } = {}) {
       const { hz } = this;
       const nextTick = this.state.tick + 1;
@@ -253,10 +294,15 @@
       const groups = this.demand(requested);
       const running = observe ? this.history : groups;
       const order = running.flat();
-      let steps = 0;
+      let steps = 0, ticks = 1;
+      if (leap && target > state.tick) {
+        ticks = target - state.tick;
+        state.tick = target - 1;
+        state.delays.gather(target);
+      }
       if (!running.length && observe) state.tick = target;
       while (state.tick < target && steps < limit) {
-        const clock = clockAt(++state.tick, hz);
+        const clock = clockAt(++state.tick, hz, ticks);
         incoming?.(state.samples);
         runTick(order, state, clock, strict, strict && seconds == null);
         state.edited = false;

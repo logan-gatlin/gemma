@@ -1,4 +1,4 @@
-import { number, string, struct, transforms, vector } from "@gemma/core";
+import { number, string, struct, transforms, vector, vectors } from "@gemma/core";
 import { measure } from "@gemma/graphics";
 
 const { abs, atan2, floor, max, PI } = Math;
@@ -73,7 +73,7 @@ export function arrange({ layout, guide, ...settings }) {
   const origin = layout === "Path" ? [0, 0, 0] : originOf(position, plane), places = stands[layout]({ ...settings, guide });
   const last = max(1, places.length - 1), tidy = v => v.map(n => n + 0);
   const elements = places.map(({ id, at, lean }, i) => ({
-    id, order: i, index: i / last, position: tidy(lay(at).map((n, axis) => n + origin[axis])),
+    id, order: i, index: i / last, position: tidy(vectors.plus(lay(at), origin)),
     rotation: turn === "Upright" ? [0, 0, 0] : tidy(turnBy(lean)),
   }));
   return elements.every(({ position }) => position.every(n => abs(n) < 1e30)) ? { elements } : { fault: "Too large" };

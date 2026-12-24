@@ -1,8 +1,9 @@
-import { array, color, createMesh, input, instruments, itemOf, lengthOf, members, number, role, struct, transforms, ui, union, vector } from "@gemma/core";
+import { array, color, createMesh, input, instruments, itemOf, lengthOf, members, number, role, struct, transforms, ui, union, vector, vectors } from "@gemma/core";
 import { assemble, bounds, drawing, pieces, silhouette, specimen, transform } from "@gemma/graphics";
 import { around, blank, board, grip, hairline, pan, picture, pin, proof, settle, view } from "@gemma/graphics/board.js";
-import { extentOf, boxAround, home, look, screen, width, height } from "./copies-screen.js";
+import { extentOf, boxAround, lookAround, screen, width, height } from "./copies-screen.js";
 import { boxOf } from "./copies.js";
+import { angles, home } from "./orbit.js";
 import { drawnAt, faultOf, joined, part, placeOf, placesOf, spot, whole } from "./places.js";
 import { fields, glass, letters, plural, reading } from "./rows.js";
 
@@ -66,8 +67,8 @@ const bars = (amounts, wide, tall) => glass(draw => {
 });
 
 function flat({ from, by, drawing, fault }, amount, { preview, locked }) {
-  const { boxes, at } = stage(from ?? [], by ?? placeOf({ position: [0, 0] })), last = from?.at(-1);
-  const start = last ? last.position : [0, 0], rod = by && [start, [start[0] + by.position[0], start[1] + by.position[1]]].map(at.at);
+  const { boxes, at } = stage(from ?? [], by ?? placeOf({ position: [0, 0] })), last = from?.at(-1), note = fault ?? (last ? null : "Empty");
+  const rod = last && [last.position, vectors.plus(last.position, by.position)].map(at.at);
   const base = (p, size) => {
     blank(p, size);
     if (from) hairline(p, silhouette(from), at, sheet);
@@ -82,11 +83,11 @@ function flat({ from, by, drawing, fault }, amount, { preview, locked }) {
   };
   return board({ ...sheet, sheet: base, picture: drawing && picture([drawing], sheet, at) }, p => {
     if (preview) proof(p);
-    if (fault) return p.text(width / 2, height / 2 + 5, fault, instruments.ink, 14, "middle", width - 24);
-    if (last) hairline(p, silhouette([posed(last, { ...by, opacity: 1 })]), at, sheet, { stroke: "#1a2023a0", fill: "#1a202318" });
+    if (note) return p.text(width / 2, height / 2 + 5, note, instruments.ink, 14, "middle", width - 24);
+    hairline(p, silhouette([posed(last, { ...by, opacity: 1 })]), at, sheet, { stroke: "#1a2023a0", fill: "#1a202318" });
     p.rod(...rod[0], ...rod[1], 3);
     pin(p, rod[1], { locked });
-  }, rod && !fault && !locked ? [grip(rod[1], "move")] : []);
+  }, note || locked ? [] : [grip(rod[1], "move")]);
 }
 
 let mark;
@@ -103,7 +104,7 @@ function solid({ elements, by, shares, fault }, own, eye) {
   const far = n => n > 1.25 ? 2 ** ceil(log2(n)) : 1, high = far(max(...shares)), lowest = 1 - far(1 - min(...shares));
   const steps = Array.from({ length: 13 }, (_, i) => placed(part(by, lowest + (high - lowest) * i / 12)));
   return screen({
-    original: marker(), view: eye, none: "No places", extent: extentOf(extentOf(box, steps), own.map(({ position, rotation }) => transforms.from({ position, rotation }))),
+    original: marker(), view: eye, extent: extentOf(extentOf(box, steps), own.map(({ position, rotation }) => transforms.from({ position, rotation }))),
     places: elements.map(place => ({ at: place.position, color: place.color, opacity: place.opacity, transform: placed(place) })),
   });
 }
@@ -130,7 +131,7 @@ export default {
   validate: {
     amount: value => typeof value === "number", move: value => value.length === 3,
     turn: value => value.length === 3, scale: value => value.length === 3,
-    view: value => Array.isArray(value) && value.length === 2 && value.every(Number.isFinite) && Math.abs(value[1]) <= 90,
+    view: angles,
   },
   outputs({ shapes: { elements }, connected }) {
     if (!connected.includes("elements")) return { drawing: drawing(), elements: pieces() };
@@ -146,7 +147,7 @@ export default {
     return fault ? null : inputs.elements.layers ? { drawing } : drawn ? { drawing, elements } : { elements };
   },
   actions: {
-    look,
+    look: lookAround,
     move({ start, inputs, connected, dx, dy, shift }) {
       const given = connected.includes("elements") ? inputs.elements : specimen();
       const values = Object.fromEntries(settings.map(key => [key, connected.includes(key) ? inputs[key] : start[key]]));

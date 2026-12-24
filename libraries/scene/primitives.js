@@ -1,4 +1,7 @@
+import { vectors } from "@gemma/core";
 import { createSurface, gridColumns } from "./surface.js";
+
+const { unit } = vectors;
 
 const sides = [
   { name: "Front", right: [1, 0, 0], up: [0, 1, 0], out: [0, 0, 1] },
@@ -25,10 +28,6 @@ function lines(divisions, round) {
   });
 }
 
-const unit = v => {
-  const length = Math.sqrt(v[0] ** 2 + v[1] ** 2 + v[2] ** 2);
-  return v.map(n => n / length);
-};
 const pointOf = (side, s, t, round) => round ? unit(onCube(side, s, t)) : onCube(side, s, t);
 
 function remember(cache, limit, key, build) {

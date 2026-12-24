@@ -1,11 +1,11 @@
-import { gp, instruments, ui } from "@gemma/core";
+import { gp, instruments, ui, vectors } from "@gemma/core";
 import { dash, markup, polyline } from "@gemma/graphics";
 import { grip, pin as peg, proof } from "@gemma/graphics/board.js";
 import { along, at, axes, chain, inverse, nearest, plan } from "./attachment.js";
-import { mark, reach, settle, start, trail, turn } from "./surface-view.js";
+import { mark, reach, settle, start, turn } from "./surface-view.js";
 import { rhythm, unfold } from "./unfolding.js";
 
-const { ceil, hypot, log10, max, min } = Math;
+const { ceil, hypot, log10, max, min } = Math, { plus, times } = vectors;
 const table = { width: 300, height: 230, margin: 27 }, arm = 22;
 
 function arrange(faces) {
@@ -29,7 +29,7 @@ export const actions = {
     const by = [dx, -dy].map(n => n * 2 * reach / sheet.scale * (shift ? 0.1 : 1));
     const place = (point, { size }) => point.map((n, i) => settle(n / size[i], size[i] * sheet.scale, shift));
     if (free.length === 3) {
-      const hand = foot.map((n, i) => n + by[i]);
+      const hand = plus(foot, by);
       let best = { away: Infinity };
       cells.forEach(cell => {
         const found = nearest(cell, at(inverse(sheet.places[cell.face]), hand));
@@ -51,7 +51,7 @@ export const actions = {
 };
 function pointer(ways, angle) {
   const tip = along(ways, axes({ turn: [1, 0, 0, 1] }, angle)), length = hypot(...tip) || 1;
-  return tip.map(n => n * arm / length);
+  return times(tip, arm / length);
 }
 
 function ruler({ path, text }, scale, unit) {
@@ -74,7 +74,7 @@ export function mat({ preview, mesh, spot, angle, net, unit, sized, bare, held, 
     path(grid, "#d8f0e01e", 0.8);
     if (!sheet) return p.text(width / 2, height / 2 + 5, note, "#c9e2d6", 14);
     if (bare) return;
-    const outline = by => sheet.outlines.map(points => trail(points.map(q => sheet.px(q).map((n, i) => n + by[i]))) + "Z").join("");
+    const outline = by => sheet.outlines.map(points => gp.trail(points.map(q => plus(sheet.px(q), by)), true)).join("");
     draw.path(outline([0.8, 2]), { fill: "#0b101340", nonzero: true });
     draw.path(outline([0, 0]), { fill: "#f7f3e6", nonzero: true });
   }));
@@ -88,19 +88,19 @@ export function mat({ preview, mesh, spot, angle, net, unit, sized, bare, held, 
     board.child(layer(p => {
       const { draw, path } = p, ink = bare ? "#eaf5ee" : "#263034";
       const dashes = sheet.folds.map(edge => edge.map(sheet.px)).flatMap(edge => dash({ contours: [polyline(edge)] }, rhythm(edge, 1)).contours);
-      if (dashes.length) path(dashes.map(({ knots }) => trail(knots)).join(""), ink + "b0", 1.1);
-      if (sheet.outlines.length) path(sheet.outlines.map(points => trail(points.map(sheet.px)) + "Z").join(""), ink, 1.4);
+      if (dashes.length) path(dashes.map(({ knots }) => gp.trail(knots)).join(""), ink + "b0", 1.1);
+      if (sheet.outlines.length) path(sheet.outlines.map(points => gp.trail(points.map(sheet.px), true)).join(""), ink, 1.4);
       faces.forEach(({ id }, i) => {
         const at = mark(sheet.corners[i].map(sheet.px));
         if (at) p.text(at[0], at[1] + 4, String(id), ink + "c0", 11);
       });
+      if (preview) proof(p, "#28594c");
       if (sized) ruler(p, sheet.scale, unit);
       if (tip) {
         p.rod(x, y, ...end, 3.4);
         draw.circle(...end, 5, { fill: fixed ? "#59666b" : "#6e1a12", shadow: p.cast(1.2) });
         draw.circle(...end, 4, { fill: fixed ? linear("#e4e9e9", "#98a4a8") : linear("#ff8a70", "#c8281a") });
       }
-      if (preview) proof(p);
       if (place) peg(p, [x, y], { cross: true, locked: held });
       draw.rect(0.5, 0.5, width - 1, height - 1, { radius: 4, stroke: "#5e686b", strokeWidth: 1 });
       p.lip(0, 0, width, height, { ends: 5 });

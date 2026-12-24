@@ -408,7 +408,7 @@
 
   Object.defineProperty(globalThis, Symbol.for("gemma.media"), {
     value: Object.freeze({
-      createTexture, createMesh, readBuffer, glance: (handle, format) => pictures.glance(handle, format), print: bytes => new Print(bytes), mediaError,
+      createTexture, createMesh, readBuffer, glance: (handle, format) => pictures.glance(handle, format), shrink: (...args) => pictures.shrink(...args), print: bytes => new Print(bytes), mediaError,
       equalValues: sameValue, withGaps: lists.mark, createSound: sound.create,
       get card() { return pictures.card; },
     }),
@@ -1601,8 +1601,18 @@
 
   function excuse(draft, error, clock, ticks = 0) {
     const text = trace(error);
-    if (error?.passing) draft.passing = { error: text, until: clock ? clock.tick + Math.max(ticks, clock.simulationHz / 2) : 0 };
+    if (error?.passing) draft.passing = { error: text, late: error.passing === "late", until: clock ? clock.tick + Math.max(ticks, clock.simulationHz / 2) : 0 };
     return text;
+  }
+
+  const TRIES = 7;
+
+  function stillWaits(passing, old, tick) {
+    if (!passing?.late) return false;
+    passing.times = 1 + (old?.passing?.times ?? 0);
+    if (passing.times > TRIES) return false;
+    passing.until = tick;
+    return true;
   }
 
   function evaluate(step, raw, old, clock, strict, state) {
@@ -1653,9 +1663,10 @@
         tracePoints = points.slice(first);
         tracePoints.push(draft.point);
       }
+      const still = stillWaits(draft.passing, old, tick);
       const passing = draft.passing ?? (old?.passing?.until > tick ? old.passing : undefined);
       return {
-        raw, inputs, value, waits: draft.waits, error: draft.fault ?? passing?.error, passing,
+        raw, inputs, value, waits: draft.waits, error: still ? undefined : draft.fault ?? passing?.error, passing,
         tick, timed: clocks.leave() || !!draft.timed, tracePoints, traced: items.picks, told: draft.told, played: draft.played, rest: draft.rest,
           ...step.def.answers && { came: old?.came, rows: spread ? items.rows(step, inputs) : [inputs] },
         previous: step.def.remembers || spread || delays
@@ -1663,9 +1674,9 @@
       };
     } catch (error) {
       if (strict) throw strictly(step, error);
-      const timed = clocks.leave(), text = excuse(draft, error, clock);
-      return { raw, inputs, previous, tick, timed: timeout ? timeout.timed : timed, value: delays && old ? old.value : emptyOutputs(step.outputs),
-        tracePoints: old?.tracePoints, traced: old?.traced, error: timeout?.error ?? text, timeout, passing: draft.passing };
+      const timed = clocks.leave(), text = excuse(draft, error, clock), still = stillWaits(draft.passing, old, tick);
+      return { raw, inputs, previous, tick, timed: timeout ? timeout.timed : timed, value: (delays || still) && old ? old.value : emptyOutputs(step.outputs),
+        tracePoints: old?.tracePoints, traced: old?.traced, error: still ? undefined : timeout?.error ?? text, timeout, passing: draft.passing };
     } finally {
       if (probe.on) probe.add("execute", step.id, start);
       sound.leave();
@@ -1852,10 +1863,12 @@
     return seen(live.plan.get(id), sample)?.inputs ?? {};
   }
 
+  const works = (step, sample) => background.busy(step, sample) || !!sample?.passing?.late && !sample.error;
+
   function seen(step, sample) {
     if (!sample || !step?.spread.length)
       return step?.def.delay === undefined || !sample ? sample : { ...sample, delayWindow: sample.previous?.state?.window };
-    return { ...sample, busy: background.busy(step, sample),
+    return { ...sample, busy: works(step, sample),
       ...items.shown(step, sample.inputs, sample.value, sample.previous) };
   }
 
@@ -1984,9 +1997,9 @@
     for (const id of visible) {
       const old = sent.rows.get(id), step = live.plan.get(id), sample = seen(step, samples.get(id));
       const inputs = sample?.inputs ?? null, value = sample?.value ?? null, points = sample?.tracePoints;
-      const { delayWindow, item, all, busy = background.busy(step, sample) } = sample ?? {};
+      const { delayWindow, item, all, busy = works(step, sample) } = sample ?? {};
       const pixels = step?.def.pixels, looks = pictures.shownIn(id), report = background.report(sample) ?? sample?.told ?? null, error = sample?.error ?? io.error(id) ?? null;
-      late ||= pictures.late(id);
+      late ||= pictures.late(id) || busy && !step.storage && !step.def.background;
       if (old && old.looks.length === looks.list.length && old.looks.every((view, i) => view === looks.list[i]) &&
           old.delayWindow === delayWindow && old.points === points && old.pixels === pixels && old.busy === busy &&
           old.report === report && old.error === error && sameValue(old.item, item) && sameValue(old.inputs, inputs) &&
@@ -2257,7 +2270,7 @@
   function describe(step, cache, tick = Math.max(0, live.state.tick), cursor = tick / live.hz, entry, frame) {
     if (!step) fail("display", "unknown node");
     const { display, config, shapes, outputs, bindings } = step;
-    const busy = cache?.busy ?? background.busy(step, cache);
+    const busy = cache?.busy ?? works(step, cache);
     const facts = {
       busy, item: cache?.all?.at ?? 0, report: cache?.report ?? background.report(cache) ?? cache?.told ?? null, error: reason(cache?.error ?? io.error(step.id)),
     };

@@ -51,7 +51,16 @@ shot *args:
       exec "$@"' shot "${shoot[@]}"
 
 test:
-    {{burst}} bash -c 'cargo fmt --check && cargo clippy --locked --all-targets -- -D warnings && cargo test --locked --all-targets'
+    #!/usr/bin/env bash
+    exec {{burst}} bash -c '
+      set -e
+      cargo fmt --check
+      mkdir -p target
+      (cd ui && cat $(grep -o "[a-z]*\.js" order.json)) > target/ui.js
+      bunx --bun oxlint@1.99.0 src libraries
+      bunx --bun oxlint@1.99.0 --no-ignore target/ui.js
+      cargo clippy --locked --all-targets -- -D warnings
+      cargo test --locked --all-targets'
 
 export +args: editor
     #!/usr/bin/env bash

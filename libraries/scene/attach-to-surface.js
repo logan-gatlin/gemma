@@ -1,9 +1,9 @@
 import { input, instruments, number, transform, ui } from "@gemma/core";
 import { locate, pose } from "./attachment.js";
+import { angles, home } from "./orbit.js";
 import { previewBox } from "./primitives.js";
 import { Surface } from "./surface.js";
 import { actions, solid, width } from "./surface-view.js";
-import { home } from "./viewer.js";
 
 const height = 230;
 
@@ -31,7 +31,7 @@ export default {
   inputs: { mesh: Surface, face: input(number(), 0), u: input(number(), 0.5), v: input(number(), 0.5), angle: input(number(), 0) },
   outputs: { transform: transform(3) },
   config: { view: home },
-  validate: { view: v => Array.isArray(v) && v.length === 2 && v.every(Number.isFinite) && Math.abs(v[1]) <= 90 },
+  validate: { view: angles },
   execute({ inputs }) {
     if (Object.values(inputs).includes(null)) return null;
     const { mesh, angle } = inputs, spot = locate(mesh.faces, inputs);

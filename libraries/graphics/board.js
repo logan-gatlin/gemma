@@ -213,7 +213,5 @@ export function hairline({ draw }, path, { matrix }, { width, height }, { stroke
   if (knots && knots < 2000) draw.path(data({ contours }), { stroke, strokeWidth: 0.7, round: true, nonzero: true, ...paint });
 }
 
-export function proof(p, x = 9, y = 9) {
-  p.draw.rect(x, y, 62, 17, { radius: 2, fill: "#f5f1df", stroke: "#7c8b83" });
-  p.text(x + 31, y + 12, "PREVIEW", "#526560", 10);
-}
+export const proof = ({ draw, width, height }, ground = "#f1ecdb") =>
+  draw.rect(1, 1, width - 2, height - 2, { radius: 3, fill: gp.fade(ground, 0.6) });

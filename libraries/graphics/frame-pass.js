@@ -5,9 +5,9 @@ const initial = `@compute @workgroup_size(8, 8)
 fn main(@builtin(global_invocation_id) id: vec3u) {
   let p = vec2i(id.xy);
   if (any(id.xy >= textureDimensions(image))) { return; }
-  let c = lightOf(textureLoad(image, p, 0));
+  let c = textureLoad(image, p, 0);
   textureStore(field, p, vec4f(brightnessOf(c)));
-  textureStore(result, p, pictureOf(vec4f(c.rgb * amount, c.a)));
+  textureStore(result, p, vec4f(c.rgb * amount, c.a));
 }`;
 
 const suffix = `

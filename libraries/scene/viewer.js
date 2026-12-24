@@ -1,28 +1,19 @@
-import { gp, instruments, readBuffer, ui } from "@gemma/core";
+import { gp, instruments, readBuffer, ui, vectors } from "@gemma/core";
+import { behind, orbit, scaleBar, shade, turned } from "./orbit.js";
 import { plural } from "./rows.js";
 import { surfacePoints } from "./surface.js";
 
 export const width = 290;
 const height = 254, center = [127, 121], jack = 72;
-const light = [-0.4, 0.75, 0.53];
-const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-export const home = [32, 24];
-const degree = Math.PI / 180;
+const { dot, plus } = vectors;
 
-export function turned({ start, dx, dy }, [w, h] = [width, height]) {
-  if (!dx && !dy) return {};
-  const [around, above] = start.view, pace = 0.6;
-  const next = [around - dx * w * pace, Math.max(-90, Math.min(90, above + dy * h * pace))];
-  next[0] = ((next[0] + 180) % 360 + 360) % 360 - 180;
-  const near = next.every((n, i) => Math.abs(n - home[i]) < 4);
-  return { view: near ? home : next.map(n => Math.round(10 * n) / 10) };
-}
+export const lookAround = drag => turned(drag, [width, height]);
 
 const arc = (x, y, rx, ry, from, to) => Array.from({ length: 25 }, (_, i) => {
-  const a = (from + (to - from) * i / 24) * degree;
+  const a = (from + (to - from) * i / 24) * Math.PI / 180;
   return [x + rx * Math.cos(a), y + ry * Math.sin(a)];
 });
-const digits = [
+export const digits = [
   [arc(0, 0, 0.3, 0.5, 0, 360)],
   [[[-0.2, 0.3], [0.05, 0.5], [0.05, 0], [0.05, -0.5]]],
   [[...arc(0, 0.2, 0.29, 0.3, 160, -30), [-0.3, -0.5], [0, -0.5], [0.32, -0.5]]],
@@ -35,31 +26,16 @@ const digits = [
   [[[-0.17, -0.5], [0.12, -0.16], ...arc(0, 0.2, 0.29, 0.3, -20, -380)]],
 ];
 
-const blend = (a, b, t) => "#" + [1, 3, 5].map(i => {
-  const [from, to] = [a, b].map(c => parseInt(c.slice(i, i + 2), 16));
-  return Math.round(from + (to - from) * t).toString(16).padStart(2, "0");
-}).join("");
-
-const ladder = most => {
-  const power = 10 ** Math.floor(Math.log10(most));
-  return [5, 2, 1].map(n => n * power).find(n => n <= most * (1 + 1e-9));
-};
-export { blend, digits, ladder, light };
-
 export function viewer(context, { mesh, flat, effective }) {
   const { config } = context;
   const sizes = effective(key => instruments.sample(context, key)).map(n => Math.max(0, n ?? 0));
-  const [around, above] = config.view.map(n => n * degree);
-  const right = [Math.cos(around), 0, -Math.sin(around)];
-  const toward = [Math.sin(around) * Math.cos(above), Math.sin(above), Math.cos(around) * Math.cos(above)];
-  const up = [-Math.sin(around) * Math.sin(above), Math.cos(above), -Math.cos(around) * Math.sin(above)];
+  const { right, up, toward, look } = orbit(config.view);
 
   const saved = effective(key => config[key]);
   const reach = Math.hypot(...sizes.map((n, axis) => Math.max(n, saved[axis]))) / 2 || 1;
   const scale = 105 / 2 ** (Math.ceil(Math.log2(Math.max(1e-15, reach)) * 2) / 2);
   const handles = [];
   const place = p => [center[0] + scale * dot(p, right), center[1] - scale * dot(p, up)];
-  const at = ([x, y]) => x.toFixed(2) + " " + y.toFixed(2);
 
   const { low, ivory } = instruments;
   const gauges = mesh ? [0, 1, 2].map(measure).filter(Boolean) : [];
@@ -105,8 +81,7 @@ export function viewer(context, { mesh, flat, effective }) {
     }
     return p => {
       const { draw, text, path } = p;
-      path("M" + at(beside(from, 4)) + "L" + at(beside(from, 10)) + "M" + at(beside(to, 4)) + "L" + at(beside(to, 10)) +
-        "M" + at(beside(from, 7)) + "L" + at(beside(to, 7)), low, 1);
+      path([[beside(from, 4), beside(from, 10)], [beside(to, 4), beside(to, 10)], [beside(from, 7), beside(to, 7)]].map(gp.trail).join(""), low, 1);
       for (const end of [from, to]) draw.circle(...beside(end, 7), 3.2, { fill: color, stroke: "#172528" });
       if (long < 19) return;
       draw.rect(x - 27, y - 9, 54, 18, { radius: 3, fill: "#142326", stroke: color });
@@ -125,9 +100,7 @@ export function viewer(context, { mesh, flat, effective }) {
     }
     const { faces } = mesh;
     text(width - 12, jack + 20, plural(faces.length, "face"), low, 12, "end");
-    const bar = ladder(46 / scale), length = bar * scale;
-    path(`M12 ${height - 16}v5h${length.toFixed(2)}v-5`, low, 1.4);
-    text(12, height - 21, instruments.formatNumber("default", bar, { compact: true }).text, low, 11, "start");
+    scaleBar(p, [12, height - 16], scale);
     paintMesh();
     for (const gauge of gauges) gauge(p);
 
@@ -155,27 +128,21 @@ export function viewer(context, { mesh, flat, effective }) {
           for (let r = 0; r < last; r++) {
             if (!shown(c, r)) continue;
             const v = read(normal, vertex(ticks[c], ticks[r])), w = read(normal, vertex(ticks[c + 1], ticks[r + 1]));
-            const m = v.map((x, k) => x + w[k]), size = Math.hypot(...m) || 1;
-            const glow = (light[0] * dot(m, right) + light[1] * dot(m, up) + light[2] * dot(m, toward)) / size;
-            const shade = front[c][r] ? Math.round(20 * Math.max(0, 0.35 + 0.65 * glow)) : -1;
-            const quad = "M" + [grid[c][r], grid[c + 1][r], grid[c + 1][r + 1], grid[c][r + 1]].map(at).join("L") + "Z";
-            fills.set(shade, (fills.get(shade) ?? "") + quad);
+            const color = front[c][r] ? shade(look(plus(v, w))) : behind;
+            fills.set(color, (fills.get(color) ?? "") + gp.trail([grid[c][r], grid[c + 1][r], grid[c + 1][r + 1], grid[c][r + 1]], true));
           }
         }
         for (let i = 0; i <= last; i++) {
           for (let k = 0; k < last; k++) {
             let lines = "";
-            if (shown(i, k) || shown(i - 1, k)) lines += "M" + at(grid[i][k]) + "L" + at(grid[i][k + 1]);
-            if (shown(k, i) || shown(k, i - 1)) lines += "M" + at(grid[k][i]) + "L" + at(grid[k + 1][i]);
+            if (shown(i, k) || shown(i - 1, k)) lines += gp.trail([grid[i][k], grid[i][k + 1]]);
+            if (shown(k, i) || shown(k, i - 1)) lines += gp.trail([grid[k][i], grid[k + 1][i]]);
             if (i % last) cells += lines;
             else edges += lines;
           }
         }
       });
-      for (const [shade, d] of fills) {
-        const color = shade < 0 ? "#1d3435" : blend("#1a4742", "#5fb9a2", shade / 20);
-        draw.path(d, { fill: color, stroke: color, strokeWidth: 0.6 });
-      }
+      for (const [color, d] of fills) draw.path(d, { fill: color, stroke: color, strokeWidth: 0.6 });
       if (cells) path(cells, mint + "48", 0.7);
       if (edges) path(edges, mint, 1.6);
       paintDigits();
@@ -192,12 +159,12 @@ export function viewer(context, { mesh, flat, effective }) {
         const [left, end, bottom, top] = frame.map(spot => place(spot.position));
         const small = Math.min(Math.hypot(end[0] - left[0], end[1] - left[1]) / 0.6, Math.hypot(top[0] - bottom[0], top[1] - bottom[1]));
         if (small < 9) continue;
-        path(digits[id].map(stroke => "M" + stroke.map(point => at(place(on(point).position))).join("L")).join(""),
+        path(digits[id].map(stroke => gp.trail(stroke.map(point => place(on(point).position)))).join(""),
           ivory, Math.min(2.2, 0.6 + small * 0.05));
       }
     }
   });
-  const board = gp.div().relative().sizeFull().child(panel.absolute().inset(0).cursor("grab").onDrag(ui.action("turn")));
+  const board = gp.div().relative().sizeFull().child(panel.absolute().inset(0).cursor("grab").onDrag(ui.action("look")));
   for (const { point: [x, y], w, h, ...data } of handles) {
     board.child(gp.div().absolute().left(x - w / 2).top(y - h / 2).size(w, h).rounded(4)
       .cursor("grab").hover({ bg: "#ffb45c33" }).onDrag(ui.action("resize", data)));

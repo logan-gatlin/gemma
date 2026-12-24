@@ -1,8 +1,8 @@
 import { input, instruments, number, ui } from "@gemma/core";
 import { stepsOf, Surface } from "./surface.js";
-import { home } from "./viewer.js";
+import { angles, home } from "./orbit.js";
 import { path, polygon } from "@gemma/graphics";
-import { glassWidth, grasp, paintSolid, sight, solidGlass, turnGlass } from "./solid-view.js";
+import { glassWidth, grasp, lookAround, paintSolid, sight, solidGlass } from "./solid-view.js";
 import { capId, extrude, kept, sections, wallId } from "./solids.js";
 import { fits } from "./trace.js";
 
@@ -74,15 +74,13 @@ export default {
   outputs: { mesh: Surface },
   labels: { inputs: { divisions: "Curve steps" } },
   config: { view: home },
-  validate: {
-    view: v => Array.isArray(v) && v.length === 2 && v.every(Number.isFinite) && Math.abs(v[1]) <= 90,
-  },
+  validate: { view: angles },
   execute({ inputs }) {
     if (Object.values(inputs).includes(null)) return null;
     const { path, depth, divisions } = inputs;
     return { mesh: solids(sections(path, stepsOf(divisions)), max(0, depth)) };
   },
-  actions: { turn: turnGlass, pullBack: pull(-1), pullFront: pull(1) },
+  actions: { look: lookAround, pullBack: pull(-1), pullFront: pull(1) },
   display(context) {
     const { config, ports } = context, preview = !ports.path.connected;
     const given = preview ? example : ports.path.value, path = given && fits(given) ? given : null;
@@ -101,8 +99,8 @@ export default {
         outward: end => [0, 0, end ? 1 : -1], onCap: ([x, y], end) => [x, y, (end ? 0.5 : -0.5) * deep],
         wallId: wall => wallId(drawn, wall), capId: (cap, end) => capId(drawn, cap, end),
       }]);
-      if (ruler) measured(p, ruler, free);
-    }, ruler && free ? ruler.ends.map((at, end) => ({ at, action: end ? "pullFront" : "pullBack" })) : []);
+    }, ruler && free ? ruler.ends.map((at, end) => ({ at, action: end ? "pullFront" : "pullBack" })) : [],
+    p => ruler && measured(p, ruler, free));
     return [
       glass,
       ui.column([

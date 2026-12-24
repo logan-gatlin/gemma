@@ -1,29 +1,22 @@
-import { gp, instruments, readBuffer, ui } from "@gemma/core";
+import { gp, instruments, readBuffer, ui, vectors } from "@gemma/core";
 import { bounds, flatten, markup, transform } from "@gemma/graphics";
 import { grip, pin as peg, proof } from "@gemma/graphics/board.js";
 import { along, distance, inverse, locate, memo, plan, pose } from "./attachment.js";
 import { cut } from "./clipping.js";
+import { behind, orbit, shade, turned } from "./orbit.js";
 import { previewBox } from "./primitives.js";
-import { blend, light, turned } from "./viewer.js";
 
-const { abs, atan2, ceil, cos, floor, hypot, max, min, PI, round, sin } = Math;
+const { abs, atan2, ceil, floor, hypot, max, min, PI, round } = Math, { cross, dot, minus, mix, plus, times } = vectors;
 const degree = PI / 180, arm = 40;
 export const reach = 11, width = 300;
 
-const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
-const n2 = n => round(100 * n) / 100 || 0;
-export const trail = points => "M" + points.map(([x, y]) => n2(x) + " " + n2(y)).join("L");
-
 export function mark(outline) {
-  const [a] = outline, middle = [0, 1].map(k => outline.reduce((sum, p) => sum + p[k] / outline.length, 0));
-  const between = (a, b, t) => [0, 1].map(k => a[k] + (b[k] - a[k]) * t);
-  const clear = p => outline.every((from, i) => {
-    const to = outline.at(i - 1), way = [0, 1].map(k => to[k] - from[k]), long = way[0] ** 2 + way[1] ** 2;
-    const on = long ? ((p[0] - from[0]) * way[0] + (p[1] - from[1]) * way[1]) / long : 0;
-    return distance(p, between(from, to, max(0, min(1, on)))) >= 7.5;
+  const corners = outline.map(p => p.slice(0, 2)), middle = times(corners.reduce((sum, p) => plus(sum, p)), 1 / corners.length);
+  const clear = p => corners.every((from, i) => {
+    const way = minus(corners.at(i - 1), from), long = dot(way, way), on = long ? dot(minus(p, from), way) / long : 0;
+    return distance(p, plus(from, way, max(0, min(1, on)))) >= 7.5;
   });
-  return Array.from({ length: 41 }, (_, i) => between(a, middle, i / 40)).find(clear);
+  return Array.from({ length: 41 }, (_, i) => mix(corners[0], middle, i / 40)).find(clear);
 }
 
 const steps = 12;
@@ -41,12 +34,12 @@ const shapes = memo(mesh => {
       return [1 - one - two, one, two];
     } };
   };
-  const mix = (i, parts) => [0, 1, 2].map(k => parts.reduce((sum, part, j) => sum + part * position[3 * (i + j) + k], 0));
+  const weigh = (i, parts) => [0, 1, 2].map(k => parts.reduce((sum, part, j) => sum + part * position[3 * (i + j) + k], 0));
   return new Map(Array.from(triangles, ([id, own]) => {
     const kept = own.map(i => ({ i, ...shares(i) })).filter(({ area }) => area);
     if (!kept.length) return [id, null];
-    const largest = kept.reduce((a, b) => b.area > a.area * 1.001 ? b : a), flat = (u, v) => mix(largest.i, largest.at(u, v));
-    const size = hypot(...flat(1, 1).map((n, k) => n - flat(0, 0)[k])) || 1, stride = max(1, floor(kept.length / 64));
+    const largest = kept.reduce((a, b) => b.area > a.area * 1.001 ? b : a), flat = (u, v) => weigh(largest.i, largest.at(u, v));
+    const size = hypot(...minus(flat(1, 1), flat(0, 0))) || 1, stride = max(1, floor(kept.length / 64));
     if (kept.every(({ i }, n) => n % stride || [i, i + 1, i + 2].every(j =>
       flat(uv[2 * j], uv[2 * j + 1]).every((n, k) => abs(n - position[3 * j + k]) < 1e-4 * size)))) return [id, { flat }];
     const nodes = Array(steps + 1).fill().map(() => Array(steps + 1).fill(null));
@@ -58,20 +51,14 @@ const shapes = memo(mesh => {
       const [[c0, c1], [r0, r1]] = [range(0), range(1)];
       for (let c = c0; c <= c1; c++) for (let r = r0; r <= r1; r++) {
         const parts = nodes[c][r] ? null : at(c / steps, r / steps);
-        if (parts?.every(n => n > -1e-5)) nodes[c][r] = mix(i, parts);
+        if (parts?.every(n => n > -1e-5)) nodes[c][r] = weigh(i, parts);
       }
     }
     return [id, { nodes }];
   }));
 });
 
-const back = "#1d3435";
-const shade = normal => blend("#1a4742", "#5fb9a2", max(0, round(20 * (0.35 + 0.65 * dot(normal, light) / (hypot(...normal) || 1))) / 20));
-
-const facing = points => points.reduce((sum, a, i) => {
-  const b = points[(i + 1) % points.length];
-  return cross(a, b).map((n, k) => sum[k] + n / 2);
-}, [0, 0, 0]);
+const facing = points => points.reduce((sum, a, i) => plus(sum, cross(a, points[(i + 1) % points.length]), 0.5), [0, 0, 0]);
 
 function lay(drawing, [a, b, c, d, e, f], id) {
   const large = 100 * max(1, hypot(a, b), hypot(c, d));
@@ -105,21 +92,18 @@ function bend(drawing, [w, h], nodes, shown) {
     }) : path.contours;
     const contours = flatten({ contours: kept }, 0.02 * min(...cell)).map(({ points }) => ({ closed: true, knots: points.flatMap((a, i) => {
       const b = points[(i + 1) % points.length], n = max(1, ceil(max(...cell.map((size, k) => abs(b[k] - a[k]) / size)) - 1e-6));
-      return Array.from({ length: n }, (_, j) => [...place(a.map((from, k) => from + (b[k] - from) * j / n)), 0, 0, 0, 0]);
+      return Array.from({ length: n }, (_, j) => [...place(mix(a, b, j / n)), 0, 0, 0, 0]);
     }) }));
     if (!contours.length) return [];
     const middle = [(left + right) / 2, (bottom + top) / 2], o = place(middle);
     const [x, y] = [0, 1].map(k => place(middle.map((n, i) => n + (i === k ? cell[k] / 4 : 0))).map((n, i) => (n - o[i]) / (cell[k] / 4)));
-    const map = [...x, ...y, ...o.map((n, i) => n - x[i] * middle[0] - y[i] * middle[1])];
+    const map = [...x, ...y, ...plus(plus(o, x, -middle[0]), y, -middle[1])];
     return [{ path: { contours }, fill: transform({ layers: [{ path: { contours: [] }, fill }] }, map).layers[0].fill }];
   }) };
 }
 
 function stage(mesh, view, height) {
-  const [around, above] = view.map(n => n * degree), solid = shapes(mesh), { sheets } = plan(mesh.faces);
-  const right = [cos(around), 0, -sin(around)], up = [-sin(around) * sin(above), cos(above), -cos(around) * sin(above)];
-  const toward = [sin(around) * cos(above), sin(above), cos(around) * cos(above)];
-  const look = v => [right, up, toward].map(axis => dot(axis, v));
+  const { look } = orbit(view), solid = shapes(mesh), { sheets } = plan(mesh.faces);
   const parts = mesh.faces.flatMap(({ id, corners }, i) => {
     const shape = solid.get(id);
     return shape ? [{ id, i, size: sheets[i].size, shape,
@@ -129,9 +113,9 @@ function stage(mesh, view, height) {
     const [low, high] = all.reduce(([low, high], p) => [min(low, p[k]), max(high, p[k])], [Infinity, -Infinity]);
     return (low + high) / 2 || 0;
   });
-  const seen = p => look(p.map((n, k) => n - middle[k]));
+  const seen = p => look(minus(p, middle));
   const scale = 0.4 * height / (all.reduce((most, p) => max(most, hypot(...seen(p))), 0) || 1);
-  return { look, parts, scale, on: p => seen(p).map(n => n * scale) };
+  return { look, parts, scale, on: p => times(seen(p), scale) };
 }
 
 function painted({ parts, on }, faces, pieces) {
@@ -143,8 +127,8 @@ function painted({ parts, on }, faces, pieces) {
   const drawn = parts.flatMap(({ id, i, size, shape, points }) => {
     const drawing = art.get(id), depth = points => points.reduce((sum, p) => sum + p[2] / points.length, 0);
     if (shape.flat) {
-      const outline = points.map(on), near = front(outline), d = trail(flip(outline)) + "Z";
-      if (!near) return open ? [{ depth: depth(outline), svg: paint(d, back) + edge(d) }] : [];
+      const outline = points.map(on), near = front(outline), d = gp.trail(flip(outline), true);
+      if (!near) return open ? [{ depth: depth(outline), svg: paint(d, behind) + edge(d) }] : [];
       const [o, a, b] = [[0, 0], [1, 0], [0, 1]].map(uv => on(shape.flat(...uv)));
       const map = [(a[0] - o[0]) / size[0], (a[1] - o[1]) / size[0], (b[0] - o[0]) / size[1], (b[1] - o[1]) / size[1], o[0], o[1]];
       return [{ depth: depth(outline), svg: paint(d, shade(facing(outline))) + (drawing ? lay(drawing, map, `f${i}-`) : "") + edge(d, true) }];
@@ -153,7 +137,7 @@ function painted({ parts, on }, faces, pieces) {
     const cells = nodes.slice(1).map((_, c) => nodes[c].slice(1).map((_, r) => {
       const corners = [nodes[c][r], nodes[c + 1][r], nodes[c + 1][r + 1], nodes[c][r + 1]];
       if (corners.includes(null)) return null;
-      const d = trail(flip(corners)) + "Z", near = front(corners);
+      const d = gp.trail(flip(corners), true), near = front(corners);
       if (near) {
         const color = shade(facing(corners));
         fills.set(color, (fills.get(color) ?? "") + d);
@@ -164,9 +148,9 @@ function painted({ parts, on }, faces, pieces) {
     for (let k = 0; k < steps; k++) for (const [c, r, from, to] of [
       [k, 0, [k, 0], [k + 1, 0]], [steps - 1, k, [steps, k], [steps, k + 1]],
       [k, steps - 1, [k, steps], [k + 1, steps]], [0, k, [0, k], [0, k + 1]],
-    ]) if (cells[c][r]) rim += trail(flip([nodes[from[0]][from[1]], nodes[to[0]][to[1]]]));
+    ]) if (cells[c][r]) rim += gp.trail(flip([nodes[from[0]][from[1]], nodes[to[0]][to[1]]]));
     return [
-      ...(open && far.length ? [{ depth: -Infinity, svg: paint(far.join(""), back) }] : []),
+      ...(open && far.length ? [{ depth: -Infinity, svg: paint(far.join(""), behind) }] : []),
       ...(fills.size ? [{ depth: depth(nodes.flat().filter(Boolean)), svg: Array.from(fills, ([color, d]) => paint(d, color)).join("") +
         (drawing ? markup(bend(drawing, size, nodes, cells.map(column => column.map(near => near === true))), { width: 0, height: 0, id: `f${i}-` }) : "") + edge(rim, true) }] : []),
     ];
@@ -183,7 +167,7 @@ function* marks(scene, faces) {
 }
 
 const footing = ({ look, on }, { x, y, z, origin }) => ({
-  foot: on(origin), near: look(z)[2] > 0, tips: [x, y, z].map(axis => look(axis).map(n => n * arm)),
+  foot: on(origin), near: look(z)[2] > 0, tips: [x, y, z].map(axis => times(look(axis), arm)),
 });
 const upright = tip => hypot(tip[0], tip[1]) > reach;
 
@@ -200,14 +184,14 @@ export function solid({ mesh, view, height, pieces, placed, preview, held, fixed
   const end = tip => [spot[0] + tip[0], spot[1] - tip[1]];
   board.child(layer(p => {
     const { draw } = p, { linear } = gp;
-    if (preview) proof(p);
     if (scene) for (const { id, at: [x, y] } of marks(scene, mesh.faces))
       for (const [by, ink] of [[1, "#0c1517b0"], [0, instruments.ivory]]) p.text(cx + x, cy - y + 4 + by, String(id), ink, 12);
+    if (preview) proof(p, instruments.glass);
     if (!stand) return;
-    const inks = ["#ff7a66", "#5fdc92", "#6fb4ff"], dim = stand.near ? "" : "70";
+    const dim = stand.near ? "" : "70";
     for (const [i, tip] of [...stand.tips.entries()].toSorted(([, a], [, b]) => a[2] - b[2])) {
       if (stand.near) p.line(...spot, ...end(tip), "#0c1517c0", 4.6);
-      p.line(...spot, ...end(tip), inks[i] + dim, 2.4);
+      p.line(...spot, ...end(tip), instruments.axisGlow[i] + dim, 2.4);
     }
     if (!fixed && upright(stand.tips[0])) draw.circle(...end(stand.tips[0]), 5, { fill: linear("#ff8a70", "#c8281a"), stroke: "#6e1a12", shadow: p.cast(1.2) });
     peg(p, spot, { cross: true, locked: held });
@@ -249,15 +233,15 @@ function* triangles({ parts, on }, faces, only) {
 }
 
 function shares(corners, hand) {
-  const [a, b, c] = corners.map(({ at }) => at), [one, two, out] = [b, c, hand].map(p => [p[0] - a[0], p[1] - a[1]]);
+  const [a, b, c] = corners.map(({ at }) => at), [one, two, out] = [b, c, hand].map(p => minus(p, a));
   const area = one[0] * two[1] - one[1] * two[0];
   const s = (out[0] * two[1] - out[1] * two[0]) / area, t = (one[0] * out[1] - one[1] * out[0]) / area;
   if (s >= 0 && t >= 0 && s + t <= 1) return { away: 0, parts: [1 - s - t, s, t] };
   let best = { away: Infinity };
   for (const k of [0, 1, 2]) {
-    const n = (k + 1) % 3, from = corners[k].at, way = corners[n].at.map((to, axis) => to - from[axis]), long = way[0] ** 2 + way[1] ** 2;
+    const n = (k + 1) % 3, from = corners[k].at, way = minus(corners[n].at, from), long = way[0] ** 2 + way[1] ** 2;
     const on = long ? max(0, min(1, ((hand[0] - from[0]) * way[0] + (hand[1] - from[1]) * way[1]) / long)) : 0;
-    const away = distance(from.map((m, axis) => m + way[axis] * on), hand);
+    const away = distance(plus(from, way, on), hand);
     if (away < best.away) best = { away, parts: [0, 1, 2].map(i => i === k ? 1 - on : i === n ? on : 0) };
   }
   return best;
@@ -266,10 +250,10 @@ function shares(corners, hand) {
 function struck(scene, faces, hand, only) {
   let best = null;
   for (const { id, size, corners } of triangles(scene, faces, only)) {
-    const { away, parts } = shares(corners, hand), mix = values => parts.reduce((sum, part, i) => sum + part * values[i], 0);
-    const depth = mix(corners.map(({ at }) => at[2]));
+    const { away, parts } = shares(corners, hand), weigh = values => dot(parts, values);
+    const depth = weigh(corners.map(({ at }) => at[2]));
     if (!best || away < best.away - 1e-6 || away <= best.away + 1e-6 && depth > best.depth)
-      best = { away, depth, id, size, uv: [0, 1].map(k => mix(corners.map(({ uv }) => uv[k]))) };
+      best = { away, depth, id, size, uv: [0, 1].map(k => weigh(corners.map(({ uv }) => uv[k]))) };
   }
   return best;
 }
@@ -279,7 +263,7 @@ export const actions = height => ({
   pin(drag) {
     const { start: { view }, dx, dy, shift } = drag, { mesh, spot, face, free } = start(drag), placed = spot && pose(mesh, spot, 0);
     if (!placed || !dx && !dy) return {};
-    const scene = stage(mesh, view, height), hand = [dx, -dy].map((n, i) => scene.on(placed.origin)[i] + n * 2 * reach * (shift ? 0.1 : 1));
+    const scene = stage(mesh, view, height), hand = plus(scene.on(placed.origin).slice(0, 2), [dx, -dy], 2 * reach * (shift ? 0.1 : 1));
     const best = struck(scene, mesh.faces, hand, free.includes("face") && free.length === 3 ? undefined : face);
     if (!best) return {};
     const [u, v] = best.uv.map((n, i) => settle(n, best.size[i] * scene.scale, shift)), found = { face: best.id, u, v };
@@ -289,6 +273,6 @@ export const actions = height => ({
     const { mesh, spot, angle } = start(drag), [flat, now] = spot && angle !== null ? [0, angle].map(angle => pose(mesh, spot, angle)) : [];
     if (!flat || !drag.dx && !drag.dy) return {};
     const { look } = stage(mesh, drag.start.view, height), [x, y] = [flat.x, flat.y].map(look);
-    return turn(drag, [x[0], x[1], y[0], y[1]], look(now.x).map(n => n * arm));
+    return turn(drag, [x[0], x[1], y[0], y[1]], times(look(now.x), arm));
   },
 });

@@ -1,8 +1,8 @@
-import { transforms } from "@gemma/core";
+import { transforms, vectors } from "@gemma/core";
 import { compute } from "@gemma/graphics/pass.js";
 import { createCamera } from "./view.js";
 
-const cache = new WeakMap();
+const cache = new WeakMap(), { minus, plus, times } = vectors;
 const axes = [[1,0,0], [-1,0,0], [0,1,0], [0,-1,0], [0,0,1], [0,0,-1]];
 const sheet = `@group(0) @binding(0) var sheet: texture_storage_2d<r32float, write>;
 ${axes.map((_, i) => `@group(0) @binding(${i + 1}) var side${i}: texture_2d<f32>;`).join("\n")}
@@ -31,7 +31,7 @@ function bounds(objects) {
     }
   }
   const center = min.map((n,i) => (n + max[i]) / 2);
-  const radius = Math.max(0.001, Math.hypot(...max.map((n,i) => n - center[i])));
+  const radius = Math.max(0.001, Math.hypot(...minus(max, center)));
   return { center, radius };
 }
 
@@ -45,11 +45,11 @@ function shadowOf(objects, lamp, draw) {
   if (found) return found.shadow;
   const { center, radius } = bounds(objects);
   const local = !!lamp.position, point = lamp.mode === "Point";
-  const eye = lamp.position ?? center.map((n, i) => n + lamp.toward[i] * 2 * radius);
-  const far = radius + Math.hypot(...center.map((n,i) => n - eye[i]));
+  const eye = lamp.position ?? plus(center, lamp.toward, 2 * radius);
+  const far = radius + Math.hypot(...minus(center, eye));
   const size = point ? 256 : 512;
-  const views = (point ? axes : [lamp.toward.map(n => -n)]).map(axis => {
-    const camera = createCamera({ eye, target: eye.map((n, i) => n + axis[i]), up: [0,1,0],
+  const views = (point ? axes : [times(lamp.toward, -1)]).map(axis => {
+    const camera = createCamera({ eye, target: plus(eye, axis), up: [0,1,0],
       frame: [size, size], clip: [far * 1e-5, far * 1.01], lens: local ? "Perspective" : "Orthographic",
       angle: point ? 90 : lamp.angle, height: radius * 2.01 });
     const casters = objects.map(o => ({ ...o, material: o.material && { ...o.material, shader: null } }));

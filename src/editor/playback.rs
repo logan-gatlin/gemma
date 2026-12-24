@@ -62,6 +62,10 @@ impl Default for Status {
 }
 
 const WINDOW: Duration = Duration::from_millis(8);
+const MISSED: Duration = Duration::from_secs(1);
+const TRUST: Duration = Duration::from_secs(3);
+const PROVEN: Duration = Duration::from_secs(2);
+const UNSEEN: Duration = Duration::from_millis(100);
 const PATIENCE: Duration = Duration::from_millis(250);
 const SHORT: Duration = Duration::from_millis(60);
 const SETTLE: Duration = Duration::from_secs(10);
@@ -79,6 +83,8 @@ pub(super) struct Playback {
     origin: f64,
     measurement: (Instant, f64),
     slow_since: Option<Instant>,
+    trust: Duration,
+    aimed: Instant,
     speaker: Speaker,
     pub devices: Option<Devices>,
 }
@@ -106,6 +112,8 @@ impl Playback {
             origin: 0.,
             measurement: (now, 0.),
             slow_since: None,
+            trust: Duration::ZERO,
+            aimed: now,
             speaker: Speaker::default(),
             devices: None,
         }
@@ -206,6 +214,40 @@ impl Playback {
             .is_some_and(|wait| wait.is_zero())
     }
 
+    fn late(&self, now: Instant) -> Option<Duration> {
+        let end = self.window_end().filter(|_| self.status.runs())?;
+        let late = (self.wall_position(now) - end) / self.status.rate;
+        let period = self.progress.next? - self.progress.time;
+        let usual = (period / self.status.rate).max(self.window.as_secs_f64());
+        (late > usual).then(|| Duration::from_secs_f64(late))
+    }
+
+    pub fn hides(&self, now: Instant, drawn: Instant) -> bool {
+        let recent = now.saturating_duration_since(drawn) < UNSEEN;
+        recent && !self.trust.is_zero() && self.late(now).is_some()
+    }
+
+    fn aim(&mut self, now: Instant) -> Option<(Duration, bool)> {
+        let end = self.window_end().filter(|_| self.status.fault.is_none())?;
+        let since = now.saturating_duration_since(self.aimed);
+        self.aimed = self.aimed.max(now);
+        let mut leap = false;
+        if let Some(late) = self.late(now) {
+            let trust = std::mem::take(&mut self.trust);
+            let left = trust.saturating_sub(since);
+            if late <= MISSED && !left.is_zero() {
+                self.trust = left;
+            } else if late > MISSED && trust >= PROVEN {
+                leap = true;
+            } else {
+                (self.origin, self.anchor) = (end, now);
+            }
+        } else {
+            self.trust = (self.trust + since).min(TRUST);
+        }
+        Some((Duration::from_secs_f64(self.wall_position(now)), leap))
+    }
+
     pub fn awaits_results(&self) -> Option<Duration> {
         let waits = self.progress.running > 0
             && !self.status.running
@@ -216,6 +258,7 @@ impl Playback {
 
     fn anchor(&mut self, now: Instant, position: f64) {
         self.anchor = now;
+        self.aimed = now;
         self.origin = position;
         self.measurement = (now, position);
         self.slow_since = None;
@@ -233,7 +276,6 @@ impl Playback {
             self.restart(now);
         }
         let previous = self.progress;
-        let end = self.window_end();
         self.progress = progress;
         self.status.position = progress.time;
         self.status.active = progress.next.is_some();
@@ -245,14 +287,6 @@ impl Playback {
                 self.anchor(now, progress.time);
             }
             return;
-        }
-        if previous.next.is_some_and(|next| next <= progress.time) {
-            let jitter = (0.0005 * self.status.rate).min((progress.time - previous.time) * 0.1);
-            let late = end.is_some_and(|end| self.wall_position(now) - end > jitter);
-            if late || !progress.reached {
-                self.origin = progress.time;
-                self.anchor = now;
-            }
         }
 
         let elapsed = now
@@ -291,6 +325,7 @@ impl Playback {
         self.status.fault = None;
         self.status.position = 0.;
         self.status.active = false;
+        self.trust = Duration::ZERO;
         self.anchor(now, 0.);
     }
 
@@ -385,15 +420,17 @@ impl Playback {
     }
 
     pub fn play(&mut self, live: &mut LiveGraph, at: Instant) -> Result<bool, String> {
-        let Some(end) = self.window_end().filter(|_| self.status.fault.is_none()) else {
+        let Some((target, leap)) = self.aim(at) else {
             return Ok(false);
         };
         self.touch(live)?;
-        let target = Duration::from_secs_f64(self.wall_position(at).min(end));
         let dispatch = Instant::now();
-        let progress = live
-            .play_to(target, self.slice)
-            .map_err(|e| e.to_string())?;
+        let progress = if leap {
+            live.leap_to(target)
+        } else {
+            live.play_to(target, self.slice)
+        };
+        let progress = progress.map_err(|e| e.to_string())?;
         self.observe(dispatch, progress);
         self.speak(live);
         Ok(progress.steps > 0 || progress.io_changed)
@@ -422,32 +459,6 @@ mod tests {
     }
 
     #[test]
-    fn a_stall_never_creates_extra_playback_time_at_any_rate() {
-        for rate in [0.25, 0.5, 1., 2., 4.] {
-            for interval in [0.0005, 0.008333, 0.25] {
-                let start = Instant::now();
-                let mut clock = single(start);
-                clock.status.rate = rate;
-                clock.observe(start, tick(0., interval));
-                let resume = start + Duration::from_secs(10);
-                let period = Duration::from_secs_f64(interval / rate);
-                assert_eq!(clock.target(resume), Duration::from_secs_f64(interval));
-                clock.observe(resume, tick(interval, interval));
-                assert_eq!(clock.sleep_until_next(resume), Some(period));
-                assert_eq!(clock.target(start), Duration::from_secs_f64(interval));
-                for i in 2..=100 {
-                    let dispatch = resume + period * (i - 1);
-                    let time = f64::from(i) * interval;
-                    assert_eq!(clock.target(dispatch), Duration::from_secs_f64(time));
-                    clock.observe(dispatch, tick(time, interval));
-                    assert_eq!(clock.sleep_until_next(dispatch), Some(period));
-                    assert!(!clock.status.slow);
-                }
-            }
-        }
-    }
-
-    #[test]
     fn a_fault_stops_the_clock_until_a_reset_and_then_it_goes_on_as_before() {
         let start = Instant::now();
         let mut clock = single(start);
@@ -463,79 +474,145 @@ mod tests {
         }
     }
 
-    #[test]
-    fn warns_under_sustained_load_and_recovers_without_running_fast() {
-        let start = Instant::now();
-        let mut clock = single(start);
-        clock.observe(start, tick(0., 0.01));
-        for i in 1..=200 {
-            let now = start + Duration::from_millis(20 * i);
-            let time = i as f64 * 0.01;
-            assert_eq!(clock.target(now), Duration::from_secs_f64(time));
-            clock.observe(now, tick(time, 0.01));
-            assert_eq!(clock.sleep_until_next(now), Some(Duration::from_millis(10)));
-            assert_eq!(clock.status.slow, i >= 169);
+    fn beat(tick: u64, hz: f64, reached: bool) -> Progress {
+        Progress {
+            reached,
+            time: tick as f64 / hz,
+            next: Some((tick + 1) as f64 / hz),
+            ..Default::default()
         }
-        assert!((clock.status.speed - 0.5).abs() < 1e-10);
-        for i in 1..=50 {
-            let now = start + Duration::from_millis(4000 + 10 * i);
-            let time = 2. + i as f64 * 0.01;
-            assert_eq!(clock.target(now), Duration::from_secs_f64(time));
-            clock.observe(now, tick(time, 0.01));
-            assert!(clock.status.speed <= 1. + 1e-10);
-        }
-        assert!(!clock.status.slow);
-        assert_eq!(clock.status.position, 2.5);
-        let idle = start + Duration::from_secs(5);
-        clock.observe(
-            idle,
-            Progress {
-                time: 2.51,
-                ..Default::default()
-            },
-        );
-        assert_eq!(clock.sleep_until_next(idle), None);
-        assert!(!clock.status.slow);
     }
 
-    #[test]
-    fn a_long_stall_or_a_short_slowdown_does_not_warn() {
-        let start = Instant::now();
-        let mut clock = single(start);
-        clock.observe(start, tick(0., 0.01));
-        let mut now = start;
-        let mut ticks = 0;
-        let mut run = |count: u32, wait: u64| {
-            for _ in 0..count {
-                now += Duration::from_millis(wait);
-                ticks += 1;
-                clock.observe(now, tick(f64::from(ticks) * 0.01, 0.01));
-                assert!(!clock.status.slow);
+    struct Show {
+        clock: Playback,
+        now: Instant,
+        hz: f64,
+        tick: u64,
+        ran: u64,
+        leaps: u32,
+        lost: f64,
+    }
+
+    impl Show {
+        fn new(hz: f64, rate: f64) -> Self {
+            let now = Instant::now();
+            let mut clock = Playback::new(now);
+            clock.status.rate = rate;
+            clock.observe(now, beat(0, hz, true));
+            Self {
+                clock,
+                now,
+                hz,
+                tick: 0,
+                ran: 0,
+                leaps: 0,
+                lost: 0.,
             }
-        };
-        run(1, 10_000);
-        run(100, 10);
-        for _ in 0..5 {
-            run(100, 20);
-            run(100, 10);
+        }
+
+        fn run(&mut self, seconds: f64, cost: f64) {
+            let (cost, end) = (Duration::from_secs_f64(cost), seconds + self.elapsed());
+            while self.elapsed() < end {
+                self.now += self.clock.sleep_until_window(self.now).unwrap();
+                let wall = self.clock.wall_position(self.now);
+                let (target, leap) = self.clock.aim(self.now).unwrap();
+                self.lost += wall - target.as_secs_f64();
+                let goal = (target.as_secs_f64() * self.hz + 1e-6) as u64;
+                let (dispatch, stop) = (self.now, self.now + WINDOW);
+                if leap {
+                    self.leaps += 1;
+                    self.tick = goal - 1;
+                }
+                while self.tick < goal && (self.now < stop || self.now == dispatch) {
+                    self.tick += 1;
+                    self.ran += 1;
+                    self.now += cost;
+                }
+                let progress = beat(self.tick, self.hz, self.tick == goal);
+                self.clock.observe(dispatch, progress);
+            }
+        }
+
+        fn elapsed(&self) -> f64 {
+            (self.now - self.clock.anchor).as_secs_f64()
+                + (self.clock.origin + self.lost) / self.clock.status.rate
+        }
+
+        fn hang(&mut self, seconds: f64) {
+            self.now += Duration::from_secs_f64(seconds);
+        }
+
+        fn late(&self) -> f64 {
+            self.elapsed() - (self.clock.progress.time + self.lost) / self.clock.status.rate
         }
     }
 
     #[test]
-    fn ordinary_jitter_and_callback_cost_fit_within_the_period() {
-        let start = Instant::now();
-        let mut clock = single(start);
-        clock.observe(start, tick(0., 1.));
-        for i in 1..=6 {
-            let dispatch = start + Duration::from_secs(i) + Duration::from_micros(150);
-            clock.observe(dispatch, tick(i as f64, 1.));
-            let finish = dispatch + Duration::from_millis(180);
-            assert!(!clock.status.slow);
-            assert_eq!(
-                clock.sleep_until_next(finish),
-                Some(Duration::from_micros(819850))
-            );
+    fn a_project_that_keeps_up_loses_no_time_and_makes_up_for_a_stall() {
+        for rate in [0.25, 1., 4.] {
+            for hz in [24., 120., 1000.] {
+                let mut show = Show::new(hz, rate);
+                show.run(4., 0.0001);
+                for seconds in [0.05, 0.4, 0.95] {
+                    show.hang(seconds);
+                    show.run(1., 0.0001);
+                    assert!(show.late() < 0.01 + 1. / hz / rate, "{hz} {rate}");
+                }
+                assert_eq!((show.ran, show.leaps), (show.tick, 0));
+                assert!(show.lost < 1e-6 && !show.clock.status.slow);
+            }
         }
+    }
+
+    #[test]
+    fn a_long_hang_is_one_leap_and_the_next_one_soon_after_it_is_lost() {
+        let mut show = Show::new(120., 1.);
+        show.run(4., 0.001);
+        show.hang(7.);
+        show.run(1., 0.001);
+        assert!(show.leaps == 1 && show.late() < 0.02 && show.lost < 1e-6);
+        show.hang(7.);
+        show.run(1., 0.001);
+        assert!(show.leaps == 1 && (show.lost - 7.).abs() < 0.02);
+        assert!(!show.clock.status.slow);
+    }
+
+    #[test]
+    fn a_hang_at_the_start_is_lost() {
+        let mut show = Show::new(120., 1.);
+        show.hang(0.5);
+        show.run(1., 0.001);
+        assert!(show.leaps == 0 && (show.lost - 0.5).abs() < 0.02);
+    }
+
+    #[test]
+    fn a_project_that_is_too_heavy_slows_down_and_never_runs_ahead() {
+        for cost in [0.0085, 0.02, 0.3, 1.5] {
+            let mut show = Show::new(120., 1.);
+            show.run(4., 0.001);
+            show.run(20., cost);
+            assert!(show.leaps <= 1);
+            let (ran, leaps, at) = (show.ran, show.leaps, show.tick);
+            show.run(20., cost);
+            assert_eq!((show.tick - at, show.leaps), (show.ran - ran, leaps));
+            assert!(show.late() < 0.05 + cost, "{cost}: {}", show.late());
+            assert_eq!(show.clock.status.slow, cost > 0.01);
+            show.run(6., 0.001);
+            assert!(!show.clock.status.slow && show.late() < 0.02);
+        }
+    }
+
+    #[test]
+    fn pictures_wait_for_missed_ticks_but_not_for_long() {
+        let mut show = Show::new(120., 1.);
+        let drawn = show.now + Duration::from_secs(5);
+        show.run(4., 0.001);
+        assert!(!show.clock.hides(show.now, show.now));
+        show.hang(0.5);
+        assert!(show.clock.hides(show.now, show.now));
+        assert!(!show.clock.hides(drawn, drawn - UNSEEN));
+        show.run(10., 0.05);
+        assert!(!show.clock.hides(show.now, show.now));
     }
 
     #[test]
@@ -695,20 +772,6 @@ mod tests {
         }
     }
 
-    fn windows(start: Instant, count: u32, cost: Duration) -> Playback {
-        let mut clock = Playback::new(start);
-        clock.observe(start, tick(0., 0.001));
-        let mut now = start;
-        for _ in 0..count {
-            now += clock.sleep_until_window(now).unwrap();
-            let time = (clock.window_end().unwrap() * 1000.).round() / 1000.;
-            assert!(clock.window_due(now));
-            clock.observe(now, tick(time, 0.001));
-            now += cost;
-        }
-        clock
-    }
-
     #[test]
     fn a_window_holds_the_ticks_of_eight_milliseconds_at_every_speed() {
         let start = Instant::now();
@@ -734,47 +797,6 @@ mod tests {
             },
         );
         assert_eq!(clock.window_end(), Some(0.001));
-    }
-
-    #[test]
-    fn full_windows_keep_real_time_and_slow_ones_lose_it() {
-        let start = Instant::now();
-        let clock = windows(start, 125, Duration::from_millis(5));
-        assert!((clock.status.position - 1.).abs() < 1e-9);
-        assert_eq!(clock.wall_position(start + Duration::from_secs(1)), 1.);
-        assert!(!clock.status.slow);
-
-        let clock = windows(start, 250, Duration::from_millis(16));
-        assert!((clock.status.position - 2.).abs() < 1e-9);
-        assert!((clock.status.speed - 0.5).abs() < 0.02);
-        assert!(clock.status.slow);
-    }
-
-    #[test]
-    fn a_stalled_or_unfinished_window_is_never_made_up_for() {
-        let start = Instant::now();
-        let mut clock = Playback::new(start);
-        clock.observe(start, tick(0., 0.001));
-        let resume = start + Duration::from_secs(10);
-        assert_eq!(clock.window_end(), Some(0.008));
-        clock.observe(resume, tick(0.008, 0.001));
-        assert_eq!(
-            clock.sleep_until_window(resume),
-            Some(Duration::from_millis(8))
-        );
-        let next = resume + Duration::from_millis(8);
-        clock.observe(
-            next,
-            Progress {
-                reached: false,
-                ..tick(0.011, 0.001)
-            },
-        );
-        assert_eq!(clock.wall_position(next), 0.011);
-        assert_eq!(
-            clock.sleep_until_window(next),
-            Some(Duration::from_millis(8))
-        );
     }
 
     #[test]

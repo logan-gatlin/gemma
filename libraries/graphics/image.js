@@ -8,6 +8,7 @@ export default {
   name: "Image",
   inputs: { path: input(string(), "") },
   outputs: { image: texture() },
+  labels: { inputs: { path: "File" } },
   async execute({ inputs: { path }, signal }) {
     if (!path) return null;
     const { data, ...size } = await readImage(path, signal);
@@ -23,7 +24,7 @@ export default {
         [ui.file("path", kinds), "Choose…", ports.path.connected],
         [ui.again(), "Reload", !path],
       ]),
-      ui.details([ui.textEditor("path", { label: "From the project folder" })], { id: "path", label: "Path" }),
+      ui.details([ui.textEditor("path", { label: "From the project folder" })], { id: "path", label: "File" }),
     ];
   },
 

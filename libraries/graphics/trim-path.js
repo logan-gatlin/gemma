@@ -72,9 +72,9 @@ export default {
 
     const face = board({ ...size, keys: "rescale" }, p => {
       if (!path) return p.text(sheet.width / 2, sheet.height / 2 + 5, instruments.lacking(ports, ["path"]), "#6d7b80", 14);
-      if (path === practice) proof(p);
       outline(p, path, at, sheet, accent, { trace: true });
       outline(p, kept, at, sheet, accent);
+      if (path === practice) proof(p);
       for (const { key, side, place, along: [ux, uy] } of shown) {
         if (side) clamp(p, place, [side * ux, side * uy], locked(key));
         else {

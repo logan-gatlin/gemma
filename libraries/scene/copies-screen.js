@@ -1,29 +1,13 @@
-import { gp, instruments, readBuffer, ui } from "@gemma/core";
-import { checks, picture } from "@gemma/graphics/board.js";
-import { anchorOf, boxOf, isMesh, painter } from "./copies.js";
+import { gp, instruments, readBuffer, ui, vectors } from "@gemma/core";
+import { checks, picture, proof } from "@gemma/graphics/board.js";
+import { anchorOf, boxOf, facing, isMesh, painter } from "./copies.js";
+import { light, orbit, scaleBar, turned } from "./orbit.js";
 import { dots } from "./rows.js";
 
-const { abs, ceil, cos, floor, hypot, log10, max, min, PI, round, sin, sqrt } = Math;
+const { abs, ceil, cos, floor, hypot, max, min, round, sin, sqrt } = Math, { cross, dot, minus, unit } = vectors;
 export const width = 320, height = 276;
-const middle = [width / 2, height / 2], rim = 14;
-const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-const minus = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
-const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
-const xyz = [0, 1, 2];
-
-export const home = [32, 24];
-export function look({ start, dx, dy }) {
-  if (!dx && !dy) return {};
-  const pace = 0.6, around = start.view[0] - dx * width * pace, above = max(-90, min(90, start.view[1] + dy * height * pace));
-  const next = [((around + 180) % 360 + 360) % 360 - 180, above];
-  return { view: next.every((n, i) => abs(n - home[i]) < 4) ? home : next.map(n => round(10 * n) / 10) };
-}
-function sight([around, above]) {
-  const [a, b] = [around, above].map(n => n * PI / 180), right = [cos(a), 0, -sin(a)];
-  const toward = [sin(a) * cos(b), sin(b), cos(a) * cos(b)];
-  return { right, toward, up: cross(toward, right), above: b };
-}
-const front = sight([0, 0]);
+const middle = [width / 2, height / 2], rim = 14, xyz = [0, 1, 2], front = orbit([0, 0]);
+export const lookAround = drag => turned(drag, [width, height]);
 
 export const boxAround = points => xyz.map(axis => points.reduce(([low, high], p) => [min(low, p[axis]), max(high, p[axis])], [Infinity, -Infinity]));
 export function extentOf(box, ways) {
@@ -42,16 +26,10 @@ export function extentOf(box, ways) {
 function frameOf(extent, eye) {
   if (!extent?.every(([low]) => low < Infinity)) return { center: [0, 0, 0], half: [0, 0, 0], scale: 1 };
   const center = extent.map(([low, high]) => (low + high) / 2), half = extent.map(([low, high]) => (high - low) / 2);
-  const across = eye === front ? half[0] : hypot(half[0], half[2]);
-  const tall = eye === front ? half[1] : across * abs(sin(eye.above)) + half[1] * cos(eye.above);
+  const across = eye === front ? half[0] : hypot(half[0], half[2]), tall = across * abs(eye.toward[1]) + half[1] * eye.up[1];
   const scale = min((middle[0] - rim) / across, (middle[1] - rim) / tall);
   return { center, half, scale: Number.isFinite(scale) ? scale : 1 };
 }
-
-const ladder = most => {
-  const power = 10 ** floor(log10(most));
-  return [5, 2, 1].map(n => n * power).find(n => n <= most * (1 + 1e-9));
-};
 
 const mostSides = 40;
 function sidesOf(position, box) {
@@ -126,8 +104,7 @@ function bodyOf(original) {
   return body;
 }
 
-const shade = ([r, g, b, a = 1], light = 1) => gp.hex([r * light, g * light, b * light, a]);
-const beam = ["#ff7a66", "#5fdc92", "#6fb4ff"], light = [-0.4, 0.75, 0.53];
+const lit = ([r, g, b, a = 1], share) => gp.hex([r * share, g * share, b * share, a]);
 const mostParts = 3600, mostBodies = 1200;
 
 function farFirst(places, toward) {
@@ -136,21 +113,17 @@ function farFirst(places, toward) {
   return places.map(place => ({ place, depth: depth(place) })).sort((a, b) => a.depth - b.depth).map(({ place }) => place);
 }
 
-function normals({ x, y, z }) {
-  const [a, b, c] = [cross(y, z), cross(z, x), cross(x, y)], sign = dot(x, a) < 0 ? -1 : 1;
-  return ([u, v, w]) => {
-    const out = [a[0] * u + b[0] * v + c[0] * w, a[1] * u + b[1] * v + c[1] * w, a[2] * u + b[2] * v + c[2] * w];
-    const length = sign * hypot(out[0], out[1], out[2]);
-    return length ? [out[0] / length, out[1] / length, out[2] / length] : [0, 0, 0];
-  };
+function normals(transform) {
+  const { normal: [a, b, c] } = facing(transform);
+  return ([u, v, w]) => unit(xyz.map(axis => a[axis] * u + b[axis] * v + c[axis] * w)) ?? [0, 0, 0];
 }
 
 function paintMesh({ draw, path }, original, places, frame, eye) {
   const { center, half, scale } = frame, { right, up, toward } = eye;
-  const turn = v => [scale * dot(v, right), -scale * dot(v, up)];
-  const px = p => { const [x, y] = turn(minus(p, center)); return [middle[0] + x, middle[1] + y]; };
+  const flat = v => [scale * dot(v, right), -scale * dot(v, up)];
+  const px = p => { const [x, y] = flat(minus(p, center)); return [middle[0] + x, middle[1] + y]; };
 
-  const step = ladder(26 / scale), [[x0, x1], [z0, z1]] = [0, 2].map(axis => [center[axis] - half[axis], center[axis] + half[axis]]);
+  const step = gp.roundUp(12 / scale), [[x0, x1], [z0, z1]] = [0, 2].map(axis => [center[axis] - half[axis], center[axis] + half[axis]]);
   const lines = (from, to) => [from, ...Array.from({ length: max(0, ceil(to / step) - floor(from / step) - 1) }, (_, i) => (floor(from / step) + 1 + i) * step), to];
   path([...lines(x0, x1).map(x => [[x, 0, z0], [x, 0, z1]]), ...lines(z0, z1).map(z => [[x0, 0, z], [x1, 0, z]])]
     .map(line => gp.trail(line.map(px))).join(""), "#3a5a58", 0.8);
@@ -166,7 +139,7 @@ function paintMesh({ draw, path }, original, places, frame, eye) {
   }
   const { sides, closed, shell } = bodyOf(original), solid = sides && places.length * sides.length <= mostParts * (closed ? 2 : 1);
   for (const place of farFirst(places, toward)) {
-    const t = place.transform, [x, y, z] = [t.x, t.y, t.z].map(turn), [ox, oy] = px(t.origin);
+    const t = place.transform, [x, y, z] = [t.x, t.y, t.z].map(flat), [ox, oy] = px(t.origin);
     const put = p => [ox + p[0] * x[0] + p[1] * y[0] + p[2] * z[0], oy + p[0] * x[1] + p[1] * y[1] + p[2] * z[1]];
     if (!solid) {
       const paint = paintOf(place, 0);
@@ -175,23 +148,22 @@ function paintMesh({ draw, path }, original, places, frame, eye) {
     }
     const shown = [], outward = normals(t);
     for (const { normal, vertex, loops } of sides) {
-      const out = outward(normal), facing = dot(out, toward), paint = paintOf(place, vertex);
-      if (!paint[3] || closed && facing <= 0 && paint[3] === 1) continue;
-      const glow = light[0] * dot(out, right) + light[1] * dot(out, up) + light[2] * facing;
+      const out = outward(normal), near = dot(out, toward), paint = paintOf(place, vertex);
+      if (!paint[3] || closed && near <= 0 && paint[3] === 1) continue;
       const d = loops.map(loop => gp.trail(loop.map(put), true)).join("");
-      shown.push({ facing, d, fill: shade(paint, max(0.2, 0.4 + 0.6 * abs(glow)) * (facing < 0 ? 0.6 : 1)) });
+      shown.push({ near, d, fill: lit(paint, max(0.2, 0.4 + 0.6 * abs(dot(eye.look(out), light))) * (near < 0 ? 0.6 : 1)) });
     }
-    for (const { d, fill } of shown.sort((a, b) => a.facing - b.facing)) draw.path(d, { fill, ...(places.length < 400 && { stroke: "#0c1517b0", strokeWidth: 0.7 }) });
+    for (const { d, fill } of shown.sort((a, b) => a.near - b.near)) draw.path(d, { fill, ...(places.length < 400 && { stroke: "#0c1517b0", strokeWidth: 0.7 }) });
   }
 }
 
 function shadeBall(draw, points, paint, steps) {
   const mean = [0, 1].map(axis => points.reduce((sum, p) => sum + p[axis], 0) / points.length);
-  const lit = points.reduce((best, p) => p[0] * light[0] - p[1] * light[1] > best[0] * light[0] - best[1] * light[1] ? p : best);
-  const spot = mean.map((n, axis) => n + 0.55 * (lit[axis] - n));
+  const near = points.reduce((best, p) => p[0] * light[0] - p[1] * light[1] > best[0] * light[0] - best[1] * light[1] ? p : best);
+  const spot = mean.map((n, axis) => n + 0.55 * (near[axis] - n));
   for (let i = 0; i < steps; i++) {
     const share = i / steps, outline = gp.trail(points.map(p => p.map((n, axis) => n + (spot[axis] - n) * share * 0.95)), true);
-    draw.path(outline, { fill: shade(paint, steps > 1 ? 0.42 + 0.58 * (i + 1) / steps : 0.8), ...(i ? {} : { stroke: "#0c1517b0", strokeWidth: 0.7 }) });
+    draw.path(outline, { fill: lit(paint, steps > 1 ? 0.42 + 0.58 * (i + 1) / steps : 0.8), ...(i ? {} : { stroke: "#0c1517b0", strokeWidth: 0.7 }) });
   }
 }
 
@@ -206,9 +178,9 @@ function crowd(draw, copies) {
   for (const { fill, places } of groups.values()) dots(draw, places, 2, fill);
 }
 
-export function screen({ original, places, extent, fault, view, copies, preview, none }) {
+export function screen({ original, places, extent, fault, view, copies, preview }) {
   const flat = !!original && !isMesh(original), ready = !!places;
-  const eye = flat ? front : sight(view), frame = ready && frameOf(extent, eye);
+  const eye = flat ? front : orbit(view), frame = ready && frameOf(extent, eye);
   const layer = paint => instruments.face(width, height, paint).absolute().inset(0);
   const back = layer(p => {
     if (!flat) return p.well(0, 0, width, height);
@@ -216,20 +188,15 @@ export function screen({ original, places, extent, fault, view, copies, preview,
     checks(p, 1, 1, width - 2, height - 2, 10);
   });
   const over = layer(p => {
-    const { path, text, draw, line } = p, print = flat ? instruments.ink : instruments.low;
+    const { text, line } = p, print = flat ? instruments.ink : instruments.low;
     if (ready && !flat) paintMesh(p, original, places, frame, eye);
-    if (preview && ready) {
-      draw.rect(10, 9, 61, 17, { radius: 2, fill: instruments.glass, stroke: "#688680" });
-      text(40, 21, "PREVIEW", instruments.low, 10);
-    }
+    if (preview) proof(p, instruments.glass);
     if (flat) p.lip(0, 0, width, height, { ends: 5 });
-    if (!ready) return text(...middle.map((n, i) => n + 5 * i), fault, print, 14, "middle", width - 24);
-    if (!places.length) return text(middle[0], middle[1] + 5, none, print, 14);
-    const bar = ladder(46 / frame.scale), length = bar * frame.scale;
-    path(`M12 ${height - 16}v5h${length.toFixed(2)}v-5`, print, 1.4);
-    text(12, height - 21, instruments.formatNumber("default", bar, { compact: true }).text, print, 11, "start");
+    const note = !ready ? fault : !places.length && "Empty";
+    if (note) return text(middle[0], middle[1] + 5, note, print, 14, "middle", width - 24);
+    scaleBar(p, [12, height - 16], frame.scale, { color: print });
     if (!flat) for (const axis of xyz)
-      line(width - 26, height - 24, width - 26 + 15 * eye.right[axis], height - 24 - 15 * eye.up[axis], beam[axis], 2);
+      line(width - 26, height - 24, width - 26 + 15 * eye.right[axis], height - 24 - 15 * eye.up[axis], instruments.axisGlow[axis], 2);
   });
   const root = gp.div().sizeFull().relative().child(back);
   if (ready && flat && copies) root.child(picture([copies], { width, height }, { scale: frame.scale, center: frame.center }));

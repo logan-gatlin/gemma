@@ -1,5 +1,6 @@
 use super::*;
 use crate::editor::{
+    files::Operation,
     projects,
     view::{menu::Whose, stash::Thing},
 };
@@ -92,12 +93,52 @@ impl Editor {
         };
         self.remember_file(cx);
         let outcome = self.files.outcome.take();
-        self.file_bar.update(cx, |bar, cx| {
-            bar.update(status, window);
-            if let Some(outcome) = outcome {
-                bar.answer(outcome.result.map(drop), window, cx);
+        self.file_bar
+            .update(cx, |bar, _| bar.update(status, window));
+        match outcome {
+            Some(outcome) if outcome.operation == Operation::Rename => {
+                self.retitled(outcome.result, window, cx);
             }
-        });
+            Some(outcome) => self.file_bar.update(cx, |bar, cx| {
+                bar.answer(outcome.result.map(drop), window, cx);
+            }),
+            None => {}
+        }
+    }
+
+    pub(in crate::editor::view) fn retitle(
+        &mut self,
+        name: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.file().map(projects::title).as_ref() == Some(&name) {
+            return self.shut_popup(window, cx);
+        }
+        self.rename_file(name, cx);
+    }
+
+    fn retitled(
+        &mut self,
+        result: Result<PathBuf, Failure>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match result {
+            Ok(project) => {
+                self.gallery
+                    .update(cx, |gallery, _| gallery.keep_mark(project));
+                self.look_again(cx);
+                self.shut_popup(window, cx);
+            }
+            Err(Failure::Other(reason) | Failure::Unsaved(reason)) => {
+                if !self.object_to_name(&reason) {
+                    self.refuse_at(pos(MENU_LEFT, TOP), reason);
+                }
+            }
+            Err(Failure::Exists(_)) => {}
+        }
+        cx.notify();
     }
 
     pub(in crate::editor) fn new_gallery(
@@ -354,7 +395,9 @@ mod tests {
             let mut bar = FileBar::default();
             bar.sync_status(failed.clone());
             bar.flow.begin(command);
-            if command != Command::Save {
+            if command == Command::New {
+                bar.flow.made(Ok("other.json".into()));
+            } else if command != Command::Save {
                 bar.flow.picked(command, "other.json".into(), true);
             }
             let error = Failure::Other("Read-only".into());

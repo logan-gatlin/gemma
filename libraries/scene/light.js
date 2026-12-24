@@ -24,7 +24,7 @@ function light({ config, connected, x, y }) {
   return { above, around: Math.round(Math.atan2(toward[0], toward[2]) / radians) + 0 };
 }
 
-const rgb = (color, level) => gp.hex(color.slice(0, 3).map(n => rules.toScreen(rules.fromLight(rules.linear(Math.max(0, n)) * level))));
+const rgb = (color, level) => gp.hex(color.slice(0, 3).map(n => rules.display(Math.min(1, rules.linear(Math.max(0, n)) * level))));
 
 function matte({ draw }, [x, y, z], color, intensity) {
   const steps = 40, side = z < 0 ? -1 : 1, flat = Math.max(1e-9, Math.hypot(x, y)), depth = Math.abs(z);

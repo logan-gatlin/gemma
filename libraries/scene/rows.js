@@ -16,19 +16,15 @@ export const glass = paint => gp.canvas(({ draw, width, height }) => {
 export const reading = (text, live, width = 212) => ui.fill({ width, height: 28 }, glass((draw, width) =>
   draw.text(width / 2, 19, text, { size: 14, align: "middle", color: live ? instruments.mint : instruments.dim })));
 export function fields(context, key, axes, width = 80) {
-  const { connected, value } = context.ports[key];
-  if (connected && typeof value === "number") return [ui.readout(ui.input(key), { label: "", compact: true })];
-  return axes.map(i => {
-    if (i === null || connected && value?.length <= i) return shut(width);
-    const paint = (p, n, entry) => {
+  const { connected, value } = context.ports[key], angle = key === "turn", gap = 7;
+  const cell = (width, path) => instruments.numberFace(context, key, { width, height: 28, inlineEntry: true, step: angle ? 1 : 0.01, ...path },
+    (p, { value, connected, entry }) => {
       p.draw.rect(0.5, 0.5, width - 1, 27, { radius: 3, fill: connected ? "#c3d9d2" : "#fffdf3", stroke: entry ? "#b23b23" : "#a4acab" });
-      p.number(n, { x: 6, width: width - 12, compact: true, slots: 1, size: 14, color: connected ? "#145947" : instruments.ink,
-        unit: key === "turn" ? "°" : "", unitColor: instruments.ink, entry });
-    };
-    if (connected) return ui.fixed(width, 28, instruments.face(width, 28, p => paint(p, value?.[i] ?? null)));
-    return instruments.numberFace(context, key, { width, height: 28, inlineEntry: true, path: [i], step: key === "turn" ? 1 : 0.01 },
-      (p, r) => paint(p, r.value, r.entry));
-  });
+      p.number(value, { x: 6, width: width - 12, compact: true, slots: 1, size: 14, color: connected ? "#145947" : instruments.ink,
+        unit: angle ? "°" : "", unitColor: instruments.ink, entry });
+    });
+  if (connected && Number.isFinite(value)) return [cell(axes.length * (width + gap) - gap)];
+  return axes.map(i => i === null || connected && value?.length <= i ? shut(width) : cell(width, { path: [i] }));
 }
 
 export function dots(draw, places, size, fill) {

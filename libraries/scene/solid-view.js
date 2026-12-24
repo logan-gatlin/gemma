@@ -1,33 +1,24 @@
-import { gp, instruments, ui } from "@gemma/core";
+import { gp, instruments, ui, vectors } from "@gemma/core";
+import { behind, orbit, scaleBar, shade, turned } from "./orbit.js";
 import { plural } from "./rows.js";
-import { blend, digits, ladder, light, turned } from "./viewer.js";
-import { grip } from "@gemma/graphics/board.js";
+import { digits } from "./viewer.js";
+import { grip, proof } from "@gemma/graphics/board.js";
 
-const { abs, cos, floor, hypot, max, min, round, sin, sqrt } = Math;
+const { abs, floor, hypot, max, min } = Math, { dot, mix, plus, unit } = vectors;
 export const glassWidth = 322;
 const width = glassWidth, height = 228, center = [126, 112], radius = 94;
 const jacks = { path: 24, mesh: 109 };
 export const grasp = 18;
-export const turnGlass = drag => turned(drag, [width, height]);
-const mostPaths = 4000, mostSides = 8000, mostCells = 400, mostPairs = 2e5, shades = 12;
+export const lookAround = drag => turned(drag, [width, height]);
+const mostPaths = 4000, mostSides = 8000, mostCells = 400, mostPairs = 2e5;
 
-const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-const mix = (a, b, t) => a.map((n, i) => n + (b[i] - n) * t);
-const unit = n => n.map(x => x / (sqrt(dot(n, n)) || 1));
 const spanOf = ({ stops }) => [stops[0].u, stops.at(-1).u];
 const short = ([p, q]) => mix(p, q, min(1, 2 / (hypot(q[0] - p[0], q[1] - p[1]) || 1)));
-const text = ([x, y]) => x.toFixed(2) + " " + y.toFixed(2);
 
-export function sight([around, above], middle, reach) {
-  const [a, b] = [around, above].map(n => n * Math.PI / 180), scale = radius / reach;
-  const right = [cos(a), 0, -sin(a)], up = [-sin(a) * sin(b), cos(b), -cos(a) * sin(b)];
+export function sight(view, middle, reach) {
+  const eye = orbit(view), { right, up } = eye, scale = radius / reach;
   const x0 = center[0] - scale * dot(middle, right), y0 = center[1] + scale * dot(middle, up);
-  return {
-    right, up, scale, toward: [sin(a) * cos(b), sin(b), cos(a) * cos(b)],
-    at: ([x, y, z]) => [
-      x0 + scale * (x * right[0] + y * right[1] + z * right[2]), y0 - scale * (x * up[0] + y * up[1] + z * up[2]),
-    ],
-  };
+  return { ...eye, scale, at: v => [x0 + scale * dot(v, right), y0 - scale * dot(v, up)] };
 }
 
 function layers(shapes, [dx, dy], open = false) {
@@ -108,16 +99,12 @@ export const paintSolid = (p, look, bodies) => [true, false].some(sorted => {
   for (const [d, options] of paths) p.draw.path(d, options);
   return true;
 });
-function picture(look, bodies, sorted) {
-  const { ivory, mint } = instruments, { at, scale, toward } = look, seen = [], paths = [];
+function picture(eye, bodies, sorted) {
+  const { ivory, mint } = instruments, { at, look, scale, toward } = eye, seen = [], paths = [];
   const fill = (d, options) => paths.push([d, options]), path = (d, stroke, strokeWidth) => fill(d, { stroke, strokeWidth, round: true });
   const order = (shapes, times, ...rest) => sorted && shapes.length > 1 && shapes.length ** 2 * times <= mostPairs ? layers(shapes, ...rest) : [shapes.map((_, i) => i)];
   const lines = (pieces, color, weight) => {
     for (let i = 0; i < pieces.length; i += mostSides / 2) path(pieces.slice(i, i + mostSides / 2).join(""), color, weight);
-  };
-  const shadeOf = way => {
-    const n = unit(way), glow = light[0] * dot(n, look.right) + light[1] * dot(n, look.up) + light[2] * dot(n, toward);
-    return blend("#1a4742", "#5fb9a2", round(shades * max(0, 0.35 + 0.65 * glow)) / shades);
   };
 
   const solids = bodies.map(body => {
@@ -148,14 +135,14 @@ function picture(look, bodies, sorted) {
       const fills = new Map(), faint = [], strong = [], ends = [[], []], quads = [];
       for (const k of layer.flatMap(index => runs[index])) {
         const { wall, a, b, i: step } = strips[k], from = spot(a.point, i), to = spot(b.point, i), far = spot(b.point, i + 1), near = spot(a.point, i + 1);
-        const n = normal(a), m = normal(b), side = sides[k], color = side > 0 ? shadeOf(n.map((x, axis) => x + m[axis])) : "#1d3435", quad = [from, to, far, near];
+        const n = normal(a), m = normal(b), side = sides[k], color = side > 0 ? shade(look(plus(n, m))) : behind, quad = [from, to, far, near];
         if (!fills.has(color)) fills.set(color, []);
-        fills.get(color).push("M" + quad.map(text).join("L") + "Z");
+        fills.get(color).push(gp.trail(quad, true));
         quads.push(quad), seen.push({ id: wallId(wall), i, loops: [quad] });
         if (plain) continue;
         const line = (a, b, border) => {
-          if (border) strong.push("M" + text(a) + "L" + text(b));
-          else if (min(hypot(to[0] - from[0], to[1] - from[1]), hypot(near[0] - from[0], near[1] - from[1])) > 3) faint.push("M" + text(a) + "L" + text(b));
+          if (border) strong.push(gp.trail([a, b]));
+          else if (min(hypot(to[0] - from[0], to[1] - from[1]), hypot(near[0] - from[0], near[1] - from[1])) > 3) faint.push(gp.trail([a, b]));
         };
         const starts = !step || sides[k - 1] !== side, stops = step === wall.stops.length - 2 || sides[k + 1] !== side;
         if (!narrow.has(wall)) {
@@ -175,7 +162,7 @@ function picture(look, bodies, sorted) {
       for (const end of [0, 1]) for (const own of ends[end]) {
         const others = body.ends.at((end ? i + 1 : i - 1) % facing.length)?.[1 - end], far = ([[x, y]]) => hypot(x - own[0][0], y - own[0][1]);
         const next = others?.reduce((best, line) => far(line) < far(best) ? line : best, others[0]);
-        if (next && far(next) < 2) joints.push("M" + [short(own), own[0], next[0], short(next)].map(text).join("L"));
+        if (next && far(next) < 2) joints.push(gp.trail([short(own), own[0], next[0], short(next)]));
       }
       lines(joints, mint, 1.6);
       painted.push({ ends, quads });
@@ -190,8 +177,8 @@ function picture(look, bodies, sorted) {
     const normal = body.outward(end);
     if (!body.section.caps.length || dot(normal, toward) < 1e-6) return;
     const caps = body.rims.map(loops => loops.map(loop => loop.map(point => body.spot(point, ring))));
-    const d = thinned(caps.flat()).map(loop => "M" + loop.map(text).join("L") + "Z").join("");
-    fill(d, { fill: shadeOf(normal), nonzero: true });
+    const d = thinned(caps.flat()).map(loop => gp.trail(loop, true)).join("");
+    fill(d, { fill: shade(look(normal)), nonzero: true });
     path(d, mint, 1.6);
     caps.forEach((loops, i) => seen.push({ id: body.capId(body.section.caps[i], end), i: ring, loops }));
   }
@@ -214,10 +201,10 @@ function picture(look, bodies, sorted) {
     if (small < 9) return;
     const strokes = glyphs.flatMap((glyph, i) => (glyph === "-" ? [[[-0.2, 0], [0.2, 0]]] : digits[glyph])
       .map(stroke => stroke.map(([x, y]) => place([x + (i - (glyphs.length - 1) / 2) * pitch, y])).filter(Boolean)));
-    path(strokes.map(stroke => "M" + stroke.map(({ at }) => text(at)).join("L")).join(""), ivory, min(2.2, 0.6 + small * 0.05));
+    path(strokes.map(stroke => gp.trail(stroke.map(({ at }) => at))).join(""), ivory, min(2.2, 0.6 + small * 0.05));
   }
   const middle = ({ stops }, normal) => half => {
-    const normals = stops.map(stop => unit(normal(stop)));
+    const normals = stops.map(stop => unit(normal(stop)) ?? [0, 0, 0]);
     const facing = u => {
       const { k, t } = within(stops, u - floor(u), stop => stop.u);
       return mix(normals[k - 1], normals[k], t);
@@ -253,24 +240,18 @@ function picture(look, bodies, sorted) {
   return paths;
 }
 
-export function solidGlass({ preview, mesh, scale, fault }, paint, handles = []) {
+export function solidGlass({ preview, mesh, scale, fault }, paint, handles = [], measure) {
   const { amber, low, tint } = instruments, { linear } = gp;
   const panel = instruments.face(width, height, p => {
-    const { draw, path, text: print } = p, mint = instruments.mint;
+    const { draw, text } = p, { mint } = instruments;
     p.well(0, 0, width, height);
-    if (preview && !fault) {
-      draw.rect(width - 73, 14, 61, 17, { radius: 2, stroke: "#688680" });
-      print(width - 43, 26, "PREVIEW", low, 10);
-    }
-    print(width - 12, jacks.mesh + 4, mesh ? mesh.vertices / 3 + " tris" : "—", mint, 12, "end");
-    if (mesh) print(width - 12, jacks.mesh + 20, plural(mesh.faces.length, "face"), low, 12, "end");
-    if (scale) {
-      const bar = ladder(46 / scale), length = bar * scale;
-      path(`M${width - 12} ${height - 17}v5h${(-length).toFixed(2)}v-5`, low, 1.4);
-      print(width - 12, height - 22, instruments.formatNumber("default", bar, { compact: true }).text, low, 11, "end");
-    }
     paint(p);
-    if (fault) print(...center, fault, low, 14);
+    if (preview && !fault) proof(p, instruments.glass);
+    text(width - 12, jacks.mesh + 4, mesh ? mesh.vertices / 3 + " tris" : "—", mint, 12, "end");
+    if (mesh) text(width - 12, jacks.mesh + 20, plural(mesh.faces.length, "face"), low, 12, "end");
+    if (scale) scaleBar(p, [width - 12, height - 17], scale, { side: -1 });
+    measure?.(p);
+    if (fault) text(...center, fault, low, 14);
     handles.forEach(({ at: [x, y], way }, i) => {
       if (handles.slice(i + 1).some(({ at }) => hypot(at[0] - x, at[1] - y) < 4)) return;
       if (!way) {
@@ -278,14 +259,14 @@ export function solidGlass({ preview, mesh, scale, fault }, paint, handles = [])
         draw.circle(x, y, 4.4, { fill: linear(tint(amber, 0.4), amber) });
         return;
       }
-      const on = (far, side) => text([x + far * way[0] - side * way[1], y + far * way[1] + side * way[0]]);
-      const head = `M${on(8, 0)}L${on(-4.5, 6)}L${on(-2, 0)}L${on(-4.5, -6)}Z`;
+      const head = gp.trail([[8, 0], [-4.5, 6], [-2, 0], [-4.5, -6]]
+        .map(([far, side]) => [x + far * way[0] - side * way[1], y + far * way[1] + side * way[0]]), true);
       draw.path(head, { fill: "#12191b", stroke: "#12191b", strokeWidth: 2.6, round: true });
       draw.path(head, { fill: tint(amber, 0.15) });
     });
   });
   const glass = gp.div().sizeFull().relative()
-    .child(gp.div().absolute().inset(0).child(panel).cursor("grab").onDrag(ui.action("turn")))
+    .child(gp.div().absolute().inset(0).child(panel).cursor("grab").onDrag(ui.action("look")))
     .children(handles.map(({ at, action }) => grip(at, action, grasp / 2)));
   return instruments.mount(ui.fixed(width, height, glass), { path: jacks.path }, { mesh: jacks.mesh });
 }

@@ -18,7 +18,7 @@ fn draw(at: vec2f) -> vec4f {
   var least = vec4f(1e9);
   var most = vec4f(0);
   for (var i = i32(ceil(middle - 2.0 * reach - 0.5)); f32(i) + 0.5 < middle + 2.0 * reach; i++) {
-    let c = part(line + vec2i(settings.way) * clamp(i, 0, size - 1));
+    let c = textureLoad(image0, line + vec2i(settings.way) * clamp(i, 0, size - 1), 0);
     let far = (f32(i) + 0.5 - middle) / reach;
     let weight = cubic(far);
     sum += weight * c;
@@ -28,17 +28,8 @@ fn draw(at: vec2f) -> vec4f {
       most = max(most, c);
     }
   }
-  return whole(clamp(sum / total, least, most));
+  return clamp(sum / total, least, most);
 }`;
-const across = `fn part(at: vec2i) -> vec4f {
-  let light = lightOf(textureLoad(image0, at, 0));
-  return vec4f(light.rgb * light.a, light.a);
-}
-fn whole(c: vec4f) -> vec4f { return c; }
-${code}`;
-const down = `fn part(at: vec2i) -> vec4f { return textureLoad(image0, at, 0); }
-fn whole(c: vec4f) -> vec4f { return pictureOf(vec4f(c.rgb / max(c.a, 1e-5), c.a)); }
-${code}`;
 
 const { abs, max, min, round } = Math;
 const modes = ["whole", "fill", "stretch", "keep"], most = 8192;
@@ -82,8 +73,8 @@ export default {
     if ([image, size, fit, align].includes(null)) return null;
     const old = pixels(image), [width, height] = pixels(size), { size: [w, h], start: [x, y] } = placed(old, [width, height], fit, align);
     if (old[0] === width && old[1] === height && w === width && h === height) return { image };
-    const wide = pass({ width, height: old[1], images: [image], code: across, deep: true, settings: { way: [1, 0], start: x, length: w } });
-    return { image: pass({ width, height, images: [wide], code: down, settings: { way: [0, 1], start: y, length: h } }) };
+    const wide = pass({ width, height: old[1], images: [image], code, settings: { way: [1, 0], start: x, length: w } });
+    return { image: pass({ width, height, images: [wide], code, settings: { way: [0, 1], start: y, length: h } }) };
   },
   actions: {
     move({ start, inputs, dx, dy, shift }) {

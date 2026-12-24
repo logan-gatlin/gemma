@@ -30,7 +30,7 @@ function parameters(source) {
   }
   const used = new Set();
   for (const { name } of fields) {
-    if (["image", "source", "result", "size", "settings", "deep", "__proto__"].includes(name) || used.has(name))
+    if (["image", "source", "result", "size", "settings", "__proto__"].includes(name) || used.has(name))
       throw "Choose another input name for " + name;
     used.add(name);
   }
@@ -45,7 +45,7 @@ export default {
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round">
     <rect x="1.5" y="3" width="15" height="12" rx="2"/><path d="m4 12 3-4 3 3 2-2 2 3M9 3v12"/>
   </svg>`,
-  config: { source: initial, deep: false },
+  config: { source: initial },
   inputs({ config }) {
     const values = parameters(config.source).map(({ name, shape, image }) => [name, image ? shape : role("override", shape)]);
     return { image: texture(), source: input(string(), config.source), ...Object.fromEntries(values) };
@@ -71,7 +71,7 @@ export default {
       settings[name] = inputs[name];
       initialize += `${name} = settings.${name}; `;
     }
-    return { result: pass({ width, height, code: source, images, implicitImages: 1, settings, initialize, deep: config.deep }) };
+    return { result: pass({ width, height, code: source, images, implicitImages: 1, settings, initialize }) };
   },
   display(context) {
     const { config, ports, output } = context;
@@ -81,7 +81,6 @@ export default {
       ui.ports(instruments.picturePanel(output("result"), instruments.lacking(ports) ?? "—"), { input: "image", output: "result" }),
       instruments.program(context, "source", validation),
       ...parameters(config.source).map(field => ui.ports(reading(field), { input: field.name })),
-      ui.toggle("deep", { label: "16-bit" }),
     ];
   },
 };

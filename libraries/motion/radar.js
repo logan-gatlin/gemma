@@ -1,9 +1,9 @@
-import { gp, instruments, ui } from "@gemma/core";
+import { gp, instruments, ui, vectors } from "@gemma/core";
 import { boundsOf } from "./elements.js";
 
 const width = 234, height = 216;
 const plot = { x: 5, y: 5, w: width - 10, h: height - 32 };
-const levels = 24, haze = 0.54;
+const levels = 24, haze = 0.54, { dot, minus, plus, times } = vectors;
 
 const exact = n => Math.round(n * 1e15) / 1e15;
 export function directionOf(angle, tilt) {
@@ -17,7 +17,6 @@ const nice = n => {
   return base * [1, 1.5, 2, 3, 4, 5, 7.5, 10].find(step => step * base >= n * (1 - 1e-9));
 };
 const near = n => Math.max(-1e5, Math.min(1e5, n)) || 0;
-const dot = (a, b) => a[0] * b[0] + a[1] * b[1];
 
 const views = [
   { name: "XY", right: [0, 1], up: [1, 1], through: 2 },
@@ -66,7 +65,7 @@ function paintField({ draw, trace, path }, field, view, section, weightAt) {
   }
   if (field.normal) {
     const [u, v] = [section.way[0], -section.way[1]], long = 400;
-    const offset = dot(section.way, section.center.map((n, i) => n - view.middle[i]));
+    const offset = dot(section.way, minus(section.center, view.middle));
     const across = far => {
       const t = far === null ? -long : Math.max(-long, Math.min(long, (offset + section.at(far)) * view.scale)), x = plot.w / 2 + u * t, y = plot.h / 2 + v * t;
       return [[x - v * long, y + u * long], [x + v * long, y - u * long]];
@@ -193,12 +192,12 @@ function mountHandles(root, field, view, section, free) {
     .size(knob).rounded(knob / 2).hover({ bg: "#ffb45c26" }).cursor("grab").onDrag(action));
   const distance = section.at(field.reach), shown = Math.abs(distance) * view.scale < 18 ? 18 / view.scale : Math.abs(distance);
   const side = distance < 0 && shown === -distance ? -1 : 1;
-  const grip = way && (free.reach || free.angle) && way.map(n => n * side * shown);
+  const grip = way && (free.reach || free.angle) && times(way, side * shown);
   const inside = ([x, y]) => [Math.max(8, Math.min(plot.w - 8, x)), Math.max(8, Math.min(plot.h - 8, y))];
-  const front = grip && view.screen(section.center.map((n, i) => n + grip[i])), tip = front && inside(front), seat = inside(hub);
+  const front = grip && view.screen(plus(section.center, grip)), tip = front && inside(front), seat = inside(hub);
   const outer = way && section.at(field.reach + field.soft);
   const direction = field.normal ? way : [Math.SQRT1_2, Math.SQRT1_2];
-  const rim = direction && view.screen(section.center.map((n, i) => n + outer * direction[i]));
+  const rim = direction && view.screen(plus(section.center, direction, outer));
   if (rim && field.normal) {
     rim[0] -= direction[1] * 27;
     rim[1] -= direction[0] * 27;

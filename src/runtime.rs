@@ -939,6 +939,10 @@ impl LiveGraph {
         self.advance_inner(Some(target), 1, json!({"skip": true}))
     }
 
+    pub fn leap_to(&mut self, target: Duration) -> Result<Progress, Error> {
+        self.advance_inner(Some(target), 1, json!({"leap": true}))
+    }
+
     pub fn play_to(&mut self, target: Duration, slice: Duration) -> Result<Progress, Error> {
         self.idle_requests = None;
         self.learn()?;

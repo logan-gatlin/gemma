@@ -1,4 +1,4 @@
-import { gp, instruments, ui } from "@gemma/core";
+import { gp, instruments, ui, vectors } from "@gemma/core";
 import {
   clamp, coordinates, drags, free, hold, mark, neighbors, shrink, sizeFor, sizes, snap, tidy, windowHeight, wound, zoomKeys,
 } from "./table.js";
@@ -83,7 +83,7 @@ export function sheet({ position, rotation, scale, pivot, connected, square: cho
   const px = ([x, y]) => [origin[0] + x / size * square, origin[1] - y / size * square];
   const { axisInk } = instruments, { linear } = gp;
   const locked = Object.fromEntries(["position", "rotation", "scale", "pivot"].map(key => [key, !free(connected, key)]));
-  const hub = present ? px(position.map((n, i) => n + pivot[i])) : null;
+  const hub = present ? px(vectors.plus(position, pivot)) : null;
   const [ux, uy] = present ? heading(rotation) : [1, 0];
   const k = present ? shrink(uniform, largest) * square : square;
   const card = ([x, y]) => {
@@ -98,8 +98,7 @@ export function sheet({ position, rotation, scale, pivot, connected, square: cho
   const dimensions = present && [[0, -1], [-1, 0]].map((edge, i) => {
     const sign = Math.sign(uniform[1 - i]) || 1;
     const outward = i ? [-ux * sign, -uy * sign] : [-uy * sign, ux * sign];
-    const center = card(edge).map((n, j) => n + outward[j] * 18);
-    return { center, outward };
+    return { center: vectors.plus(card(edge), outward, 18), outward };
   });
 
   function hang(p) {

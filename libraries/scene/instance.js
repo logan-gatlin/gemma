@@ -1,7 +1,8 @@
 import { array, choice, instruments, mesh, ui, union, vector } from "@gemma/core";
 import { drawing } from "@gemma/graphics";
 import { boxOf, copied, copiesOf, holds, isMesh } from "./copies.js";
-import { extentOf, home, look, screen, width } from "./copies-screen.js";
+import { extentOf, lookAround, screen, width } from "./copies-screen.js";
+import { angles, home } from "./orbit.js";
 import { spot } from "./places.js";
 import { plural, reading } from "./rows.js";
 import { previewBox } from "./primitives.js";
@@ -21,17 +22,14 @@ export default {
     elements: array(spot),
   },
   config: { held: "Origin", view: home },
-  validate: {
-    held: choice(...holds),
-    view: value => Array.isArray(value) && value.length === 2 && value.every(Number.isFinite) && Math.abs(value[1]) <= 90,
-  },
+  validate: { held: choice(...holds), view: angles },
   outputs: ({ shapes, connected }) => ({ copies: connected.includes("original") ? copiesOf(shapes.original) : drawing() }),
   labels: { inputs: { original: "Drawing or mesh", elements: "Places" } },
   pixels: ["original"],
   execute({ inputs: { original, elements }, config: { held } }) {
     return { copies: original && elements && copied(original, elements, held).copies || null };
   },
-  actions: { look },
+  actions: { look: lookAround },
   display(context) {
     const { config: { held, view }, ports } = context, preview = !ports.original.connected && !ports.elements.connected;
     const [original, elements] = preview ? [previewBox(), sampleGrid] : [ports.original.value, ports.elements.value];
@@ -42,7 +40,7 @@ export default {
       told("original", "Drawing or mesh", value => isMesh(value) ? "Mesh, " + plural(value.vertices / 3, "triangle") : "Drawing"),
       told("elements", "Points", value => plural(value.length, "place")),
       ui.ports(screen({
-        original, places, view, preview, ...made, none: "No copies", extent: places && extentOf(boxOf(original), places.map(({ transform }) => transform)),
+        original, places, view, preview, ...made, extent: places && extentOf(boxOf(original), places.map(({ transform }) => transform)),
       }), { output: "copies" }),
       instruments.bank("held", holds, { label: "Held at", width }),
     ])];

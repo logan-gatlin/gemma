@@ -1,4 +1,4 @@
-import { boolean, instruments, mediaError, role, texture, transforms, ui } from "@gemma/core";
+import { boolean, instruments, mediaError, role, texture, transforms, ui, vectors } from "@gemma/core";
 import { compute, levelsOf } from "@gemma/graphics/pass.js";
 import { finder } from "./panels.js";
 import { thingsShape } from "./shapes.js";
@@ -51,7 +51,7 @@ function mapToLast(object, old) {
 
 const known = ({ camera, mesh, depth, ids }) => !!(camera && mesh && depth && ids);
 const alike = (a, b) => a.texture.width === b.texture.width && a.texture.height === b.texture.height;
-const follows = (a, b) => a.lens === b.lens && a.forward.reduce((sum, n, i) => sum + n * b.forward[i], 0) > 0;
+const follows = (a, b) => a.lens === b.lens && vectors.dot(a.forward, b.forward) > 0;
 
 export default {
   name: "Motion Map",
@@ -73,9 +73,9 @@ export default {
     if (!mapFits(camera, depth.texture) || !alike(depth, ids)) throw "Both maps must be drawn through this camera, in one size.";
     const before = previous?.inputs, reuse = !!before && known(before) && !reset && alike(depth, before.depth) && follows(camera, before.camera);
     const last = reuse ? before : inputs, things = listOf(mesh), old = listOf(last.mesh);
-    const scaled = (axis, i) => axis.map(n => n * camera.frame[i] / scaleAt(camera, 1));
+    const [across, down] = [camera.right, camera.up].map((axis, i) => vectors.times(axis, camera.frame[i] / scaleAt(camera, 1)));
     const data = new Float32Array([...last.camera.matrix, ...last.camera.eye, Number(reuse), ...last.camera.forward, Number(camera.angle > 0),
-      ...camera.eye, 0, ...camera.forward, 0, ...scaled(camera.right, 0), 0, ...scaled(camera.up, 1), 0,
+      ...camera.eye, 0, ...camera.forward, 0, ...across, 0, ...down, 0,
       ...(things.length ? things.flatMap((thing, i) => mapToLast(thing, old[i])) : zero)]);
     const { width, height } = depth.texture;
     return compute({ width, height, code, buffers: [data], targets: { motion: "rgba16f" },

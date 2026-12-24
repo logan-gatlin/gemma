@@ -1,4 +1,4 @@
-import { choice, number, struct, vector } from "@gemma/core";
+import { choice, number, struct, vector, vectors } from "@gemma/core";
 
 export const lenses = ["Perspective", "Orthographic"];
 
@@ -19,13 +19,7 @@ export const cameraShape = struct({
 const parking = 1000;
 const slack = 1e-9;
 
-const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-const minus = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
-const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
-function unit(v) {
-  const length = Math.hypot(...v);
-  return length > 0 && Number.isFinite(length) ? v.map(n => n / length + 0) : null;
-}
+const { cross, dot, minus, mix, times, unit } = vectors;
 const tangent = angle => Math.tan(angle * Math.PI / 360);
 
 export function aim(eye, target, up) {
@@ -63,7 +57,7 @@ export function createCamera(settings) {
 function matrixOf({ eye, right, up, forward, angle, height, frame, near, far }) {
   const half = angle ? tangent(angle) : height / 2, aspect = frame[0] / frame[1];
   const deep = angle ? far / (far - near) : 1 / (far - near);
-  const row = (axis, scale, offset = 0) => [...axis.map(n => n * scale), offset - dot(axis, eye) * scale];
+  const row = (axis, scale, offset = 0) => [...times(axis, scale), offset - dot(axis, eye) * scale];
   const rows = [
     row(right, 1 / (half * aspect)), row(up, 1 / half), row(forward, deep, -near * deep),
     angle ? row(forward, 1) : [0, 0, 0, 1],
@@ -108,7 +102,7 @@ export function trim(from, to, planes) {
     else if (b < 0) end = Math.min(end, a / (a - b));
   }
   if (!(start < end)) return null;
-  return [start, end].map(t => from.map((n, i) => n + (to[i] - n) * t));
+  return [start, end].map(share => mix(from, to, share));
 }
 
 export function projectLine(camera, from, to) {

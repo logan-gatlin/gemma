@@ -58,7 +58,8 @@ ${Array.from({ length: count }, (_, i) => `@group(0) @binding(${i + 2}) var imag
 ${mesh ? solid : full}
 @fragment fn passPixel(${mesh ? "p: PassPoint" : "@builtin(position) at: vec4f"}) -> @location(0) vec4f {
   ${mesh ? "meshUV = p.uv; faceID = p.face; meshNormal = p.normal;" : ""}
-  ${initialize}return draw(${mesh ? "p.at.xy, p.position, p.color" : "at.xy"});
+  ${initialize}let passed = draw(${mesh ? "p.at.xy, p.position, p.color" : "at.xy"});
+  return vec4f(passed.rgb, saturate(passed.a));
 }`;
 }
 
@@ -96,7 +97,7 @@ function start() {
   try {
     const url = new URL("./pass-worker.js", import.meta.url);
     worker = connect ? connect(url) : new Worker(url);
-    worker.postMessage({ signals, note, card: budget.card, light: light.edges });
+    worker.postMessage({ signals, note, card: budget.card });
     worker.unref();
   } catch (error) {
     new TextEncoder().encodeInto("This picture needs WebGPU. " + error.message, note);
@@ -411,7 +412,7 @@ function outputs(width, height, job, images, mesh, formats, fallback, previews =
   if (![width, height].every(n => Number.isInteger(n) && n > 0 && n <= 8192))
     throw `A picture can have 1 to 8192 pixels a side, not ${width} × ${height}.`;
   const targets = Object.entries(formats).map(([name, format]) => {
-    if (!["rgba8", "r32f", "rgba16f"].includes(format)) throw TypeError("Unexpected target format " + format);
+    if (!["rgba16f", "r32f"].includes(format)) throw TypeError("Unexpected target format " + format);
     return { id: ++serial, name, format };
   });
   const program = programOf(job, mesh, targets);
@@ -458,9 +459,8 @@ export function passSuffix(settings, count, mesh = false) {
   return program("", pack(settings).fields, count, mesh);
 }
 
-export function pass({ width, height, code, settings = {}, images = [], mesh = null, initialize = "", implicitImages = images.length, deep = false }) {
+export function pass({ width, height, code, settings = {}, images = [], mesh = null, initialize = "", implicitImages = images.length }) {
   const { fields, numbers } = pack(settings);
   const shader = "diagnostic(off, derivative_uniformity);\n" + program(code, fields, implicitImages, mesh, initialize);
-  const fine = deep || images.some(image => image && !image.texture.format.endsWith("8"));
-  return outputs(width, height, { code: shader, numbers }, images.slice(), mesh, { image: fine ? "rgba16f" : "rgba8" }).image;
+  return outputs(width, height, { code: shader, numbers }, images.slice(), mesh, { image: "rgba16f" }).image;
 }

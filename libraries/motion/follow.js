@@ -25,7 +25,7 @@ const width = 212, height = 92, edge = 5, now = width - 13, rate = 24;
 export function scaleOf(low, high) {
   const span = high - low;
   if (!(span > 1e-9 * Math.max(1, Math.abs(low), Math.abs(high)))) return [low - 1, high + 1];
-  const base = 10 ** Math.floor(Math.log10(span / 2)), step = base * [1, 2, 5, 10].find(n => span / (n * base) <= 4);
+  const step = gp.roundUp(span / 4);
   return [Math.floor(low / step + 1e-6) * step, Math.ceil(high / step - 1e-6) * step];
 }
 

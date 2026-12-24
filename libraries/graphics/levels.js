@@ -3,9 +3,9 @@ import { pass } from "./pass.js";
 import { bars, histogram } from "./tones.js";
 
 const code = `fn draw(at: vec2f) -> vec4f {
-  let c = lightOf(textureLoad(image0, vec2i(at), 0));
-  let part = clamp((displayRGB(c.rgb) - settings.black) / settings.span, vec3f(0), vec3f(100));
-  return pictureOf(vec4f(linearRGB(pow(part, vec3f(1.0 / settings.gamma))), c.a));
+  let c = textureLoad(image0, vec2i(at), 0);
+  let part = clamp((displayRGB(c.rgb / max(c.a, 1e-5)) - settings.black) / settings.span, vec3f(0), vec3f(100));
+  return vec4f(linearRGB(pow(part, vec3f(1.0 / settings.gamma))) * c.a, c.a);
 }`;
 const { abs, log2, max, min, round, sign } = Math;
 const steepest = 10, least = 1e-6;
@@ -30,7 +30,7 @@ export default {
   execute({ inputs: { image, black, gamma, white } }) {
     if ([image, black, gamma, white].includes(null)) return null;
     const { width, height } = image.texture;
-    return { image: pass({ width, height, images: [image], code, deep: true,
+    return { image: pass({ width, height, images: [image], code,
       settings: { black, span: spanOf(black, white), gamma: curved(gamma) } }) };
   },
   actions: {

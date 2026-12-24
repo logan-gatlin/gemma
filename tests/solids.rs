@@ -1224,7 +1224,7 @@ async fn a_pulled_end_of_a_solid_stays_under_the_pointer() {
     assert_eq!(hand.drag("pullBack", MIDDLE, [0., 0.], false), json!({}));
 
     let mesh = hand.live.results()["n"]["mesh"].clone();
-    let patch = hand.drag("turn", MIDDLE, [322., 228.].map(|side| 20. / side), false);
+    let patch = hand.drag("look", MIDDLE, [322., 228.].map(|side| 20. / side), false);
     assert_eq!(patch["view"], json!([20, 36]));
     assert_eq!(hand.live.results()["n"]["mesh"], mesh);
     hand.set(json!({"view":[0, 0]}));

@@ -19,7 +19,7 @@ export default {
       rest();
       return { value: false, remaining: null };
     }
-    let { due, until } = prior, ended = due === tick;
+    let { due, until } = prior, ended = due !== null && due <= tick;
     if (ended) due = null;
     if (duration !== null && (pressed || held && due === null)) {
       due = tick + ticksFor(duration);

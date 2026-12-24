@@ -1,8 +1,9 @@
-import { array, choice, gp, input, instruments, number, transforms, ui, union, vector } from "@gemma/core";
+import { array, choice, gp, input, instruments, number, transforms, ui, union, vector, vectors } from "@gemma/core";
 import { bounds, path } from "@gemma/graphics";
 import { board, outline, pin, pitch, settle, squareRule, view } from "@gemma/graphics/board.js";
 import { arrange, element, layouts, limit, originOf, planeNames, total } from "./layouts.js";
 import { dots, fields, letters, reading } from "./rows.js";
+import { sizes } from "./table.js";
 
 const { abs, atan2, floor, hypot, max, min, PI, round } = Math;
 const paper = { width: 264, height: 242 }, accent = "#8fd0c0", ink = "#2b6a5e";
@@ -17,15 +18,14 @@ function extentOf(places) {
   return places.length ? [range(0), range(1)] : [[0, 0], [0, 0]];
 }
 
-const squares = Array.from({ length: 33 }, (_, i) => Number([1, 2, 5][i % 3] + "e" + (floor(i / 3) - 3)));
 const roomFor = spare => [paper.width, paper.height].map(n => (n / 2 - 12 - spare) / pitch), least = spare => (18 + spare) / pitch;
 
 function scalesOf(places, wired) {
-  if (wired || !places.length) return squares;
+  if (wired || !places.length) return sizes;
   const extent = extentOf(places), room = roomFor(0), size = max(...extent.map(([low, high]) => high - low));
   const need = max(...extent.flatMap((range, axis) => range.map(n => abs(n) / room[axis])));
-  const fit = squares.find(n => n >= need) ?? squares.at(-1);
-  return squares.filter(n => n >= fit && (n === fit || !size || size / n >= least(0)));
+  const fit = sizes.find(n => n >= need) ?? sizes.at(-1);
+  return sizes.filter(n => n >= fit && (n === fit || !size || size / n >= least(0)));
 }
 
 const steps = n => max(0, floor(n) - 1) / 2;
@@ -166,7 +166,7 @@ export default {
     const arm = middle && elements.length ? armOf(layout, values) : null;
     const pins = [
       ...middle ? [{ at: at.at(middle), action: "move", cross: true, locked: connected.includes("position") }] : [],
-      ...arm ? [{ at: at.at(middle.map((n, axis) => n + arm[axis])), action: "pull", locked: held(layout, connected) }] : [],
+      ...arm ? [{ at: at.at(vectors.plus(middle, arm)), action: "pull", locked: held(layout, connected) }] : [],
     ].filter(({ at: [x, y] }) => x > -6 && x < paper.width + 6 && y > -6 && y < paper.height + 6);
 
     const face = board({ ...paper, square, squares: scales }, p => {

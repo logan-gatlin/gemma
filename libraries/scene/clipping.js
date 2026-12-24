@@ -1,3 +1,4 @@
+import { vectors } from "@gemma/core";
 import { join, polyline, segments, split, straight } from "@gemma/graphics";
 
 const { abs, hypot, max, min, round, sqrt } = Math;
@@ -15,7 +16,7 @@ export function crop(points, lines) {
     for (let i = 0; i < points.length; i++) {
       const next = i + 1 < points.length ? i + 1 : 0, a = points[i], b = points[next], part = away[i] / (away[i] - away[next]);
       if (away[i] >= 0) kept.push(a);
-      if (away[i] < 0 !== away[next] < 0) kept.push(a.map((n, k) => n + (b[k] - n) * part));
+      if (away[i] < 0 !== away[next] < 0) kept.push(vectors.mix(a, b, part));
     }
     points = kept;
   }

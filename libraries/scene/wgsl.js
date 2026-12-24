@@ -285,6 +285,6 @@ fn gemmaRender(@builtin(global_invocation_id) id: vec3u) {
   }`}
   let result = rgb / max(1e-7, covered);
   let alpha = covered / ${n}.0;
-  textureStore(image, id.xy, pictureOf(vec4f(clamp(result, vec3f(-65504), vec3f(65504)), alpha)));
+  textureStore(image, id.xy, vec4f(clamp(result, vec3f(-65504), vec3f(65504)) * alpha, alpha));
 }`;
 }

@@ -11,7 +11,8 @@ use crate::editor::{
     controls::Target,
     history::Way,
     playback::Command,
-    stash::{Fit, Goal, Saved},
+    projects::home,
+    stash::{self, Fit, Goal, Saved},
 };
 use gpui::{Entity, Focusable as _, Keystroke, ScrollHandle};
 use gpui_component::input::{Input, InputState};
@@ -36,17 +37,40 @@ pub(super) enum Whose {
     Device(Target, Vec<String>),
 }
 
-struct Rates {
+#[derive(Clone, Copy, PartialEq)]
+enum Subject {
+    Title,
+    Rate,
+}
+
+struct Typing {
+    subject: Subject,
     input: Entity<InputState>,
-    invalid: bool,
+    trouble: Option<String>,
 }
 
 pub(super) struct Choices {
     pub whose: Whose,
     mark: Option<usize>,
     reveal: bool,
-    rates: Option<Rates>,
+    typing: Option<Typing>,
+    own: bool,
     scroll: ScrollHandle,
+}
+
+impl Choices {
+    fn types(&self, subject: Subject) -> Option<&Typing> {
+        let typing = self.typing.as_ref();
+        typing.filter(|typing| typing.subject == subject)
+    }
+
+    pub fn object(&mut self, reason: &str) -> bool {
+        let typing = self.typing.as_mut();
+        let typing = typing.filter(|typing| typing.subject == Subject::Title);
+        typing
+            .map(|typing| typing.trouble = Some(reason.to_owned()))
+            .is_some()
+    }
 }
 
 #[derive(Clone)]
@@ -58,6 +82,7 @@ pub(super) enum Item {
     Rate,
     Hertz(u32),
     Field,
+    Title,
     Travel(Way),
     File(File),
     NewNode,
@@ -98,6 +123,7 @@ impl Item {
                 | Self::Rate
                 | Self::Hertz(_)
                 | Self::Field
+                | Self::Title
                 | Self::Travel(_)
         )
     }
@@ -109,7 +135,7 @@ pub(super) struct Choice {
     keys: &'static str,
     side: Option<String>,
     icon: Option<&'static str>,
-    trouble: Option<String>,
+    under: Option<String>,
     able: bool,
     chosen: bool,
 }
@@ -122,7 +148,7 @@ impl Choice {
             keys: "",
             side: None,
             icon: None,
-            trouble: None,
+            under: None,
             able: true,
             chosen: false,
         }
@@ -143,7 +169,7 @@ impl Choice {
     pub fn unless(self, trouble: Option<String>) -> Self {
         Self {
             able: trouble.is_none(),
-            trouble,
+            under: trouble,
             ..self
         }
     }
@@ -319,7 +345,8 @@ impl Editor {
             whose,
             mark: None,
             reveal: false,
-            rates: None,
+            typing: None,
+            own: self.file().and_then(home::own).is_some(),
             scroll: ScrollHandle::new(),
         };
         self.open_popup(at, Face::Choices(choices));
@@ -344,7 +371,7 @@ impl Editor {
 
     fn lines(&self, choices: &Choices, cx: &gpui::App) -> Vec<Line> {
         match &choices.whose {
-            Whose::Main => self.main_lines(choices.rates.as_ref(), cx),
+            Whose::Main => self.main_lines(choices, cx),
             Whose::Library => vec![
                 Choice::new(Item::NewNode, "New node").into(),
                 Choice::new(Item::Packages, "Packages").into(),
@@ -356,7 +383,8 @@ impl Editor {
         }
     }
 
-    fn main_lines(&self, rates: Option<&Rates>, cx: &gpui::App) -> Vec<Line> {
+    fn main_lines(&self, choices: &Choices, cx: &gpui::App) -> Vec<Line> {
+        let rates = choices.types(Subject::Rate);
         let status = &self.worker.status;
         let sound = status.fault.is_none();
         let word = |text| div().flex_1().child(text);
@@ -399,11 +427,9 @@ impl Editor {
                 chosen: hz == rate,
                 ..Choice::new(Item::Hertz(rate), rate.to_string())
             });
-            let note = if rates.invalid {
-                let most = gemma::MAX_SIMULATION_HZ;
-                muted(format!("Use a whole number from 1 to {most}.")).text_color(rgb(AMBER))
-            } else {
-                muted("Changing the rate restarts at 0 s.")
+            let note = match &rates.trouble {
+                Some(trouble) => muted(trouble.clone()).text_color(rgb(AMBER)),
+                None => muted("Changing the rate restarts at 0 s."),
             };
             clock.extend([
                 Line::Keys(div().flex_1(), own.into()),
@@ -422,9 +448,39 @@ impl Editor {
             let choice = Choice::new(Item::File(file), file.name()).keys(file.keys());
             choice.able(!bar.busy()).into()
         });
-        let about = [Line::Note(bar.about())];
-        let files = about.into_iter().chain(files).collect();
-        paragraphs([clock, ways.into(), files])
+        let (name, folder, trouble) = bar.about();
+        let note = |text: String| muted(text).px(px(9.)).pb(px(6.));
+        let mut project: Vec<Line> = match choices.types(Subject::Title) {
+            Some(typing) => {
+                let under = match typing.trouble.clone() {
+                    Some(trouble) => note(trouble).text_color(rgb(AMBER)),
+                    None => note(folder),
+                };
+                vec![
+                    Line::Field(Choice::new(Item::Title, "")),
+                    Line::Note(under.pt(px(4.)).text_size(px(12.))),
+                ]
+            }
+            None if choices.own => vec![
+                Choice {
+                    under: Some(folder),
+                    ..Choice::new(Item::Title, name).keys("F2")
+                }
+                .able(!bar.busy())
+                .into(),
+            ],
+            None => vec![Line::Note(
+                column()
+                    .px(px(9.))
+                    .py(px(5.))
+                    .gap(px(2.))
+                    .child(library::one_line(label(name)))
+                    .child(muted(folder).min_w_0()),
+            )],
+        };
+        project.extend(trouble.map(|text| Line::Note(note(text).text_color(rgb(AMBER)))));
+        project.extend(files);
+        paragraphs([clock, ways.into(), project])
     }
 
     fn canvas_lines(&self, cx: &gpui::App) -> Vec<Line> {
@@ -451,15 +507,22 @@ impl Editor {
         let Some(choices) = self.choices() else {
             return false;
         };
-        let typing = choices.rates.as_ref();
-        let typing = typing.is_some_and(|rates| rates.input.focus_handle(cx).is_focused(window));
+        let typing = choices.typing.as_ref();
+        let typing = typing.filter(|typing| typing.input.focus_handle(cx).is_focused(window));
+        let typing = typing.map(|typing| typing.subject);
         let mark = choices.mark;
         let plain = !stroke.modifiers.modified();
         match stroke.key.as_str() {
+            "escape" if typing == Some(Subject::Title) => {
+                if let Some(choices) = self.choices_mut().filter(|_| first) {
+                    choices.typing = None;
+                    self.focus.focus(window, cx);
+                }
+            }
             "escape" | "f10" | "menu" if first => self.shut_popup(window, cx),
             key @ ("up" | "down") if plain => self.move_mark(key, window, cx),
-            "enter" | "return" if typing => self.submit_simulation_hz(window, cx),
-            _ if typing => return false,
+            "enter" | "return" if first && typing.is_some() => self.submit_typing(window, cx),
+            _ if typing.is_some() => return false,
             key @ ("left" | "right") if plain && mark.is_some() => self.move_mark(key, window, cx),
             key => {
                 let marked = matches!(key, "enter" | "return" | "space") && plain;
@@ -495,15 +558,20 @@ impl Editor {
         }
         let likely = |at: usize| all[at].chosen || matches!(all[at].item, Item::Play);
         let mark = next(&rows, choices.mark, key, |at| all[at].able, likely);
-        let field = mark.is_some_and(|at| matches!(all[at].item, Item::Field));
+        let typed = |item: &Item| match item {
+            Item::Field => Some(Subject::Rate),
+            Item::Title => Some(Subject::Title),
+            _ => None,
+        };
+        let subject = mark.and_then(|at| typed(&all[at].item));
         let Some(choices) = self.choices_mut() else {
             return;
         };
         choices.mark = mark;
         choices.reveal = true;
-        match &choices.rates {
-            Some(rates) if field => {
-                rates.input.update(cx, |input, cx| input.focus(window, cx));
+        match &choices.typing {
+            Some(typing) if subject == Some(typing.subject) => {
+                (typing.input).update(cx, |input, cx| input.focus(window, cx));
             }
             _ => self.focus.focus(window, cx),
         }
@@ -523,7 +591,8 @@ impl Editor {
             Item::Step => self.worker.queue(Edit::Transport(Command::Step)),
             Item::Speed(rate) => self.worker.queue(Edit::Transport(Command::Rate(rate))),
             Item::Hertz(hz) => self.set_simulation_hz(hz, window, cx),
-            Item::Field => self.submit_simulation_hz(window, cx),
+            Item::Field => self.submit_typing(window, cx),
+            Item::Title => self.type_title(window, cx),
             Item::Rate => self.toggle_rates(window, cx),
             Item::Travel(way) => self.travel(way, cx),
             Item::File(command) => self
@@ -574,13 +643,45 @@ impl Editor {
             let most = gemma::MAX_SIMULATION_HZ;
             InputState::new(window, cx).placeholder(format!("Other, 1 to {most}"))
         });
-        if let Some(choices) = self.choices_mut()
-            && choices.rates.take().is_none()
-        {
-            let invalid = false;
-            choices.rates = Some(Rates { input, invalid });
+        if let Some(choices) = self.choices_mut() {
+            let shown = choices.types(Subject::Rate).is_some();
+            choices.typing = (!shown).then_some(Typing {
+                subject: Subject::Rate,
+                input,
+                trouble: None,
+            });
         }
         self.focus.focus(window, cx);
+    }
+
+    fn type_title(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let name = self.file_bar.read(cx).about().0;
+        let input = cx.new(|cx| InputState::new(window, cx).default_value(name));
+        let Some(choices) = self.choices_mut() else {
+            return;
+        };
+        if choices.types(Subject::Title).is_some() {
+            return self.submit_typing(window, cx);
+        }
+        input.update(cx, |input, cx| {
+            input.focus(window, cx);
+            input.select_all(window, cx);
+        });
+        choices.typing = Some(Typing {
+            subject: Subject::Title,
+            input,
+            trouble: None,
+        });
+    }
+
+    pub(super) fn leave_title(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let choices = self.choices();
+        let typing = choices.and_then(|choices| choices.types(Subject::Title));
+        let fresh = typing.is_some_and(|typing| typing.trouble.is_none());
+        if fresh {
+            self.submit_typing(window, cx);
+        }
+        fresh
     }
 
     fn set_simulation_hz(&mut self, hz: u32, window: &mut Window, cx: &mut Context<Self>) {
@@ -588,26 +689,32 @@ impl Editor {
             self.worker.queue(Edit::SimulationHz(hz));
         }
         if let Some(choices) = self.choices_mut() {
-            choices.rates = None;
+            choices.typing = None;
             choices.mark = None;
         }
         self.focus.focus(window, cx);
     }
 
-    fn submit_simulation_hz(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let rates = self
-            .choices_mut()
-            .and_then(|choices| choices.rates.as_mut());
-        let Some(Rates { input, invalid }) = rates else {
-            return;
+    fn submit_typing(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let typing = self.choices_mut().and_then(|it| it.typing.as_mut());
+        let Some(typing) = typing else { return };
+        typing.trouble = None;
+        let text = typing.input.read(cx).value();
+        let trouble = match typing.subject {
+            Subject::Rate => match text.trim().parse() {
+                Ok(hz @ 1..=gemma::MAX_SIMULATION_HZ) => {
+                    return self.set_simulation_hz(hz, window, cx);
+                }
+                _ => format!("Use a whole number from 1 to {}.", gemma::MAX_SIMULATION_HZ),
+            },
+            Subject::Title => match stash::title(&text) {
+                Ok(name) => return self.retitle(name, window, cx),
+                Err(trouble) => trouble,
+            },
         };
-        let hz = input.read(cx).value().trim().parse::<u32>();
-        if let Ok(hz @ 1..=gemma::MAX_SIMULATION_HZ) = hz {
-            self.set_simulation_hz(hz, window, cx);
-        } else {
-            *invalid = true;
-            input.update(cx, |input, cx| input.focus(window, cx));
-        }
+        typing.trouble = Some(trouble);
+        (typing.input).update(cx, |input, cx| input.focus(window, cx));
+        cx.notify();
     }
 
     pub(super) fn canvas_key(
@@ -684,16 +791,17 @@ impl Editor {
                         let line = super::row().h(px(LINE)).pl(px(9.)).pr(px(2.));
                         line.child(label).children(keys)
                     }
-                    Line::Field(_) => {
+                    Line::Field(choice) => {
                         at += 1;
-                        let input = choices.rates.as_ref().map(|rates| {
-                            let input = Input::new(&rates.input).appearance(false);
+                        let input = choices.typing.as_ref().map(|typing| {
+                            let input = Input::new(&typing.input).appearance(false);
                             let field = div().min_w_0().flex_1().rounded(px(6.)).bg(rgb(BG));
                             field.child(input.text_size(px(12.)))
                         });
-                        let apply = action("Apply", false, cx, Self::submit_simulation_hz);
+                        let apply = (!choice.text.is_empty())
+                            .then(|| action(&choice.text, false, cx, Self::submit_typing));
                         let line = super::row().px(px(9.)).gap(px(6.));
-                        line.children(input).child(apply)
+                        line.children(input).children(apply)
                     }
                 }
                 .flex_none(),
@@ -730,12 +838,12 @@ impl Editor {
             }
             _ => None,
         };
-        let trouble = choice.trouble;
+        let under = choice.under;
         let words = column()
             .flex_1()
             .min_w_0()
             .child(library::one_line(div()).child(choice.text))
-            .children(trouble.map(|trouble| muted(trouble).text_size(px(12.))));
+            .children(under.map(|under| muted(under).text_size(px(12.))));
         let keys = (!choice.keys.is_empty()).then(|| printed(choice.keys));
         let side = choice.side.or(keys);
         let part = row()

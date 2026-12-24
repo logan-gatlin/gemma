@@ -2,10 +2,6 @@ import { input, instruments, number, texture, ui, union, vector } from "@gemma/c
 import { grip, pin } from "./board.js";
 import { pass } from "./pass.js";
 
-const lit = `fn draw(at: vec2f) -> vec4f {
-  let light = lightOf(textureLoad(image0, vec2i(at), 0));
-  return vec4f(light.rgb * light.a, light.a);
-}`;
 const fold = `fn fold(at: vec2f) -> vec2f {
   return 1.0 - abs(1.0 - 2.0 * fract(0.5 * abs(at / vec2f(textureDimensions(image0)))));
 }
@@ -27,7 +23,7 @@ const shrink = fold + `fn draw(at: vec2f) -> vec4f {
   }
   return sum / total;
 }`;
-const soften = fold + `fn soften(at: vec2f) -> vec4f {
+const soften = fold + `fn draw(at: vec2f) -> vec4f {
   let middle = at / mix(vec2f(1), vec2f(settings.scale), settings.way);
   let place = dot(middle, settings.way);
   let first = floor(place - settings.reach) + 0.5;
@@ -42,12 +38,6 @@ const soften = fold + `fn soften(at: vec2f) -> vec4f {
     total += both;
   }
   return sum / total;
-}
-`;
-const across = soften + "fn draw(at: vec2f) -> vec4f { return soften(at); }";
-const down = soften + `fn draw(at: vec2f) -> vec4f {
-  let light = soften(at);
-  return pictureOf(vec4f(light.rgb / max(light.a, 1e-5), light.a));
 }`;
 
 function reduced(size, radius) {
@@ -64,14 +54,14 @@ function reduced(size, radius) {
 
 export function blur(image, radius) {
   const { width, height } = image.texture, [x, y] = [width, height].map((size, i) => reduced(size, radius[i]));
-  let soft = pass({ width, height, images: [image], code: lit, deep: true });
+  let soft = image;
   const draw = (width, height, code, settings) => { soft = pass({ width, height, images: [soft], code, settings }); };
   for (let i = 1; i < Math.max(x.sizes.length, y.sizes.length); i++) {
     const [across, down] = [x, y].map(({ sizes }) => sizes[i] ?? sizes.at(-1)), last = soft.texture;
     draw(across, down, shrink, { scale: [last.width / across, last.height / down] });
   }
-  draw(width, y.sizes.at(-1), across, { ...x.settings, way: [1, 0] });
-  draw(width, height, down, { ...y.settings, way: [0, 1] });
+  draw(width, y.sizes.at(-1), soften, { ...x.settings, way: [1, 0] });
+  draw(width, height, soften, { ...y.settings, way: [0, 1] });
   return soft;
 }
 

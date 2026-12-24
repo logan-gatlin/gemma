@@ -1,8 +1,8 @@
 use super::{
     Editor,
     controls::Entry,
-    trace,
-    worker::{Arrival, Edited, Fate, Reply, Worker, close},
+    playback, trace,
+    worker::{Arrival, Edit, Edited, Fate, Reply, Worker, close},
     workspace::Layout,
 };
 use futures::channel::mpsc::UnboundedReceiver;
@@ -17,6 +17,7 @@ pub(super) enum Operation {
     Open(PathBuf),
     Save,
     SaveAs(PathBuf),
+    Rename,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -38,6 +39,7 @@ enum Step {
     Idle,
     Save(Option<u64>),
     SaveAs(PathBuf, bool),
+    Rename(String, Option<u64>),
     Moving,
     Open {
         discard: bool,
@@ -52,6 +54,9 @@ pub(super) struct Hands<'a> {
 }
 
 const UNOPENED: &str = "The project is saved. Open it to go on with its own nodes.";
+
+const MOVED: &str = "The project has its new name. Open it again to go on.";
+const DRAFT: &str = "The code editor has changes that are not applied yet.";
 
 const LOOK: Duration = Duration::from_millis(100);
 
@@ -99,6 +104,14 @@ impl Files {
         let begun = self.begin(worker, Operation::SaveAs(path.clone()));
         if begun {
             self.step = Step::SaveAs(path, replace);
+        }
+        begun
+    }
+
+    pub fn rename(&mut self, worker: &Worker, name: String) -> bool {
+        let begun = self.begin(worker, Operation::Rename);
+        if begun {
+            self.step = Step::Rename(name, None);
         }
         begun
     }
@@ -157,6 +170,7 @@ impl Files {
             Err(error) => {
                 let error = match self.running {
                     Some(Operation::SaveAs(_)) => format!("{UNOPENED} {error}"),
+                    Some(Operation::Rename) => format!("{MOVED} {error}"),
                     _ => error,
                 };
                 self.finish(Err(Failure::Other(error)));
@@ -226,6 +240,25 @@ impl Files {
                     self.finish(Err(empty()));
                 } else {
                     worker.save_as(path, replace, layout());
+                    self.step = Step::Moving;
+                }
+            }
+            Step::Rename(name, change) => {
+                let fate = change.map(|change| worker.fate(change));
+                let unloaded = worker.workspace_error.clone();
+                if let Some(Fate::Failed(error)) = fate {
+                    self.finish(Err(Failure::Other(error)));
+                } else if !worker.quiet() || matches!(fate, Some(Fate::Waiting)) {
+                    self.step = Step::Rename(name, change);
+                } else if !worker.ready() || unloaded.is_some() {
+                    let failure = unloaded.map_or_else(empty, Failure::Other);
+                    self.finish(Err(failure));
+                } else if draft {
+                    self.finish(Err(Failure::Other(DRAFT.into())));
+                } else if worker.behind() {
+                    self.step = Step::Rename(name, Some(worker.write(layout())));
+                } else {
+                    worker.rename(name);
                     self.step = Step::Moving;
                 }
             }
@@ -342,7 +375,7 @@ fn lost(worker: &Worker, fate: Option<&Fate>, draft: bool) -> Option<String> {
         reasons.push(error);
     }
     if draft {
-        reasons.push("The code editor has changes that are not applied yet.");
+        reasons.push(DRAFT);
     }
     (!reasons.is_empty()).then(|| reasons.join("\n"))
 }
@@ -371,6 +404,13 @@ impl Editor {
 
     pub(super) fn save_file_as(&mut self, path: PathBuf, replace: bool, cx: &mut Context<Self>) {
         if self.files.save_as(&self.worker, path, replace) {
+            self.advance_files(cx);
+        }
+        cx.notify();
+    }
+
+    pub(super) fn rename_file(&mut self, name: String, cx: &mut Context<Self>) {
+        if self.files.rename(&self.worker, name) {
             self.advance_files(cx);
         }
         cx.notify();
@@ -430,18 +470,31 @@ impl Editor {
     ) -> UnboundedReceiver<Reply> {
         self.part_with_picture(cx);
         self.library_layouts.clear();
+        let outcome = self.files.outcome.as_ref();
+        let renamed = outcome.is_some_and(|outcome| outcome.operation == Operation::Rename);
+        let runs = self.worker.status.running;
         let (events, ready) = arrival.relieve(&mut self.worker);
-        self.positions.clear();
-        self.placed.clear();
-        self.viewport = Default::default();
-        self.levels = Default::default();
+        let history = std::mem::take(&mut self.history);
+        if !renamed {
+            self.positions.clear();
+            self.placed.clear();
+            self.viewport = Default::default();
+            self.levels = Default::default();
+            self.stash.leave();
+        }
         self.popup = None;
-        self.stash.leave();
         self.tray.outdate();
         self.picker = None;
         self.authoring.leave();
         self.focus.focus(window, cx);
         let change = self.receive(ready, cx);
+        if renamed {
+            let moved = std::mem::replace(&mut self.history, history);
+            self.history.shift(moved.origin);
+            if !runs {
+                self.worker.queue(Edit::Transport(playback::Command::Pause));
+            }
+        }
         self.show(change, false, window, cx);
         events
     }
@@ -457,7 +510,6 @@ mod tests {
         display::Control,
         playback::Command,
         sources::Paths,
-        worker::Edit,
         workspace::{Event, UNLOADED},
     };
     use futures::StreamExt as _;
@@ -635,6 +687,12 @@ mod tests {
 
         async fn save_as(&mut self, path: &Path, replace: bool) -> Result<PathBuf, Failure> {
             self.begin_save_as(path, replace);
+            self.outcome().await
+        }
+
+        async fn rename(&mut self, name: &str) -> Result<PathBuf, Failure> {
+            assert!(self.files.rename(&self.worker, name.into()));
+            self.advance();
             self.outcome().await
         }
 
@@ -1480,6 +1538,29 @@ mod tests {
         assert!(!desk.worker.unsaved());
         assert_eq!(value(&active), 2);
         assert_eq!(desk.open(&second).await, Ok(second));
+    }
+
+    #[tokio::test]
+    async fn an_open_file_takes_another_name_and_goes_on_under_it() {
+        let (_folder, root) = project("One");
+        let [old, taken, new] =
+            ["song", "taken", "Night"].map(|n| root.join(n).with_extension("json"));
+        write(&old, 1);
+        write(&taken, 9);
+        let mut desk = Desk::start(&root).await;
+        assert_eq!(desk.open(&old).await, Ok(old.clone()));
+        desk.set(2);
+        let reason = "There is already one with the name taken.json.";
+        assert_eq!(desk.rename("taken").await, other(reason));
+        desk.set(3);
+        desk.settle().await;
+        assert_eq!((value(&old), value(&taken)), (3, 9));
+        desk.set(4);
+        assert_eq!(desk.rename("Night").await, Ok(new.clone()));
+        assert_eq!((value(&new), desk.value(), old.exists()), (4, 4, false));
+        desk.set(5);
+        desk.settle().await;
+        assert_eq!((value(&new), old.exists()), (5, false));
     }
 
     #[tokio::test]

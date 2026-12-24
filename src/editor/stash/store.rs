@@ -216,6 +216,15 @@ pub enum Refusal {
     Other(String),
 }
 
+impl Refusal {
+    pub fn text(self) -> String {
+        match self {
+            Self::Taken(name) => format!("There is already one with the name {name}."),
+            Self::Other(reason) => reason,
+        }
+    }
+}
+
 impl From<io::Error> for Refusal {
     fn from(error: io::Error) -> Self {
         Self::Other(error.to_string())

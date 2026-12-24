@@ -1,4 +1,4 @@
-import { gp, instruments, transforms, ui } from "@gemma/core";
+import { gp, instruments, transforms, ui, vectors } from "@gemma/core";
 import { project } from "./stage.js";
 import { coordinates, mark, sizes, windowHeight } from "./table.js";
 
@@ -8,13 +8,13 @@ const height = 150, square = 16;
 export function scope({ width = scopeWidth, frames, mechanism, before = [], after = [], faint = 0, kind, editable, solid, result, count, label, fault }) {
   const view = solid ? v => project(v.length === 2 ? [...v, 0] : v) : v => [v[0], -v[1]];
   const axes = t => solid ? transforms.solid(t) : t, keys = solid ? ["x", "y", "z"] : ["x", "y"];
-  const tips = t => keys.map(key => axes(t)[key].map((n, i) => n + axes(t).origin[i]));
+  const tips = t => keys.map(key => vectors.plus(axes(t)[key], axes(t).origin));
   const left = 8, foot = 24, half = [(width - 8 - left) / 2, (height - 8 - foot) / 2];
   const middle = [left + half[0], 8 + half[1]];
-  const all = [...frames.flatMap(({ of }) => [of.origin, ...tips(of)]), ...before, ...after].map(view);
+  const all = [...frames.flatMap(frame => [frame.origin, ...tips(frame)]), ...before, ...after].map(view);
   const need = all.reduce((n, [x, y]) => Math.max(n, Math.abs(x) * square / half[0], Math.abs(y) * square / half[1]), 0);
   const size = !need ? (editable ? 0.5 : 1) : sizes.find(n => n >= need * (1 - 1e-9) && n >= (editable ? 0.5 : 1e-3)) ?? sizes.at(-1);
-  const px = v => { const [x, y] = view(v); return [middle[0] + x / size * square, middle[1] + y / size * square]; };
+  const scale = square / instruments.travel("size", size), px = v => vectors.plus(middle, view(v), scale);
   const window = height + 6, tall = count ? window + windowHeight : height;
 
   const screen = instruments.face(width, tall, p => {

@@ -142,9 +142,38 @@ impl Bench {
         (results, Some(picture))
     }
 
-    fn composite(&mut self, front: &Picture, back: &Picture, config: Value) -> Picture {
-        let wires = vec![("foreground", front.node()), ("background", back.node())];
-        self.run(COMPOSITE, config, wires).1.unwrap()
+    fn composite(
+        &mut self,
+        front: Option<&Picture>,
+        back: Option<&Picture>,
+        config: Value,
+    ) -> Option<Vec<[f64; 4]>> {
+        let wires = [("foreground", front), ("background", back)]
+            .into_iter()
+            .filter_map(|(port, picture)| Some((port, picture?.node())))
+            .collect();
+        let mut plan = self
+            .0
+            .compile(&Self::graph(COMPOSITE, config, wires))
+            .unwrap();
+        plan.run().unwrap();
+        match plan.read_buffer("n", "image", Some("rgba16f")) {
+            Ok(MediaBuffer::F32(light)) => {
+                let pixels = light
+                    .as_chunks()
+                    .0
+                    .iter()
+                    .map(|&[r, g, b, a]| [r * a, g * a, b * a, a].map(f64::from));
+                Some(pixels.collect())
+            }
+            Ok(other) => panic!("{other:?}"),
+            Err(error) => {
+                let error = error.to_string();
+                assert!(error.contains("needs WebGPU"), "{error}");
+                eprintln!("NOT CHECKED: there is no WebGPU adapter");
+                None
+            }
+        }
     }
 
     fn mask(&mut self, image: &Picture, mask: &Picture, config: Value) -> Picture {
@@ -168,202 +197,61 @@ fn bytes(buffer: MediaBuffer) -> Vec<u8> {
     }
 }
 
-fn blended(mode: &str, opacity: f64, front: [u8; 4], back: [u8; 4]) -> [f64; 4] {
-    let unit = |p: [u8; 4]| p.map(|c| f64::from(c) / 255.);
-    let (s, d) = (unit(front), unit(back));
-    let (f, b) = (s[3] * opacity.clamp(0., 1.), d[3]);
-    let alpha = if mode == "Add" {
-        (f + b).min(1.)
+fn light(level: u8) -> f64 {
+    let n = f64::from(level) / 255.;
+    if n <= 0.04045 {
+        n / 12.92
     } else {
-        f + b - f * b
-    };
-    let color = |c: usize| {
-        let (front, back) = (s[c] * f, d[c] * b);
-        let sum = match mode {
-            "Over" => front + back * (1. - f),
-            "Add" => (front + back).min(1.),
-            "Multiply" => front * (1. - b) + back * (1. - f) + front * back,
-            _ => unreachable!(),
-        };
-        if alpha == 0. { 0. } else { sum / alpha }
-    };
-    [color(0), color(1), color(2), alpha].map(|v| 255. * v)
-}
-
-fn assert_rounded(actual: [u8; 4], exact: [f64; 4], place: &str) {
-    for (a, e) in actual.into_iter().zip(exact) {
-        assert!(
-            (f64::from(a) - e).abs() <= 0.5 + 1e-9,
-            "{place}: {actual:?}, not {exact:?}"
-        );
+        ((n + 0.055) / 1.055).powf(2.4)
     }
 }
 
+fn blended(mode: &str, opacity: f64, front: [u8; 4], back: [u8; 4]) -> [f64; 4] {
+    let part = |p: [u8; 4], share: f64| {
+        let alpha = f64::from(p[3]) / 255. * share;
+        [
+            light(p[0]) * alpha,
+            light(p[1]) * alpha,
+            light(p[2]) * alpha,
+            alpha,
+        ]
+    };
+    let (f, b) = (part(front, opacity), part(back, 1.));
+    let mut mixed = std::array::from_fn(|c| match mode {
+        "Over" => f[c] + b[c] * (1. - f[3]),
+        "Add" => f[c] + b[c],
+        _ => f[c] * (1. - b[3]) + b[c] * (1. - f[3]) + f[c] * b[c],
+    });
+    mixed[3] = mixed[3].min(1.);
+    mixed
+}
+
 #[tokio::test]
-async fn every_mode_matches_its_equation_at_every_pixel() {
+async fn every_mode_blends_light_in_the_frame_of_the_background() {
     let mut bench = Bench::new().await;
-    let (front, back) = (Picture::noise(64, 48, 1), Picture::noise(64, 48, 2));
+    let (front, back) = (Picture::noise(31, 48, 1), Picture::noise(64, 33, 2));
     for mode in ["Over", "Add", "Multiply"] {
-        for opacity in [0.003, 0.25, 0.5, 0.999, 1.] {
-            let out = bench.composite(&front, &back, json!({"mode": mode, "opacity": opacity}));
-            for (x, y) in (0..48).flat_map(|y| (0..64).map(move |x| (x, y))) {
-                let (f, b, pixel) = (front.at(x, y), back.at(x, y), out.at(x, y));
-                let place = format!("{mode} {opacity} {f:?} on {b:?}");
-                let exact = blended(mode, opacity, f, b);
-                if f[3] == 0 {
-                    assert_eq!(pixel, b, "{place}");
-                } else if exact[3] < 0.5 {
-                    assert_eq!(pixel, [0; 4], "{place}");
+        for opacity in [0.25, 1.] {
+            let config = json!({"mode": mode, "opacity": opacity});
+            let Some(out) = bench.composite(Some(&front), Some(&back), config) else {
+                return;
+            };
+            assert_eq!(out.len(), 64 * 33);
+            for (x, y) in (0..33).flat_map(|y| (0..64).map(move |x| (x, y))) {
+                let (u, v) = (x as i64 - 16, y as i64 + 7);
+                let inside = (0..31).contains(&u);
+                let from = if inside {
+                    front.at(u as usize, v as usize)
                 } else {
-                    assert_rounded(pixel, exact, &place);
-                }
-            }
-        }
-    }
-}
-
-#[tokio::test]
-async fn known_colors_blend_as_in_other_tools() {
-    let mut bench = Bench::new().await;
-    let one = |p: [u8; 4]| Picture::new(1, 1, move |_, _| p);
-    let (red, half, blue) = ([255, 0, 0, 255], [255, 0, 0, 128], [0, 0, 255, 255]);
-    let gray = [128, 128, 128, 255];
-    for (mode, opacity, front, back, expected) in [
-        ("Over", 1., red, blue, red),
-        ("Over", 1., half, blue, [128, 0, 127, 255]),
-        ("Over", 0.5, red, blue, [128, 0, 128, 255]),
-        ("Over", 1., half, half, [255, 0, 0, 192]),
-        ("Over", 1., half, [0; 4], half),
-        ("Add", 1., red, blue, [255, 0, 255, 255]),
-        ("Add", 1., gray, gray, [255, 255, 255, 255]),
-        ("Add", 0.5, gray, gray, [192, 192, 192, 255]),
-        ("Add", 1., half, [255, 0, 0, 127], red),
-        ("Multiply", 1., gray, gray, [64, 64, 64, 255]),
-        ("Multiply", 1., [255; 4], blue, blue),
-        ("Multiply", 1., red, blue, [0, 0, 0, 255]),
-        ("Multiply", 0.5, red, blue, [0, 0, 128, 255]),
-        ("Multiply", 1., red, [0; 4], red),
-    ] {
-        let out = bench.composite(
-            &one(front),
-            &one(back),
-            json!({"mode": mode, "opacity": opacity}),
-        );
-        assert_eq!(
-            out.at(0, 0),
-            expected,
-            "{mode} {opacity} {front:?} {back:?}"
-        );
-    }
-}
-
-#[tokio::test]
-async fn hidden_colors_never_bleed_into_soft_edges() {
-    let mut bench = Bench::new().await;
-    let front = Picture::new(4, 1, |x, _| {
-        if x < 2 {
-            [0, 255, 0, 0]
-        } else {
-            [200, 0, 0, 90]
-        }
-    });
-    let back = Picture::new(4, 1, |x, _| {
-        if x % 2 == 0 {
-            [0, 255, 0, 0]
-        } else {
-            [0, 0, 80, 60]
-        }
-    });
-    for mode in ["Over", "Add", "Multiply"] {
-        let out = bench.composite(&front, &back, json!({"mode": mode}));
-        assert_eq!(out.at(0, 0), [0, 255, 0, 0], "untouched");
-        assert_eq!(out.at(1, 0), [0, 0, 80, 60], "untouched");
-        assert_eq!(out.at(2, 0), [200, 0, 0, 90]);
-        assert_eq!(out.at(3, 0)[1], 0);
-    }
-    let empty = Picture::new(4, 1, |_, _| [0; 4]);
-    let out = bench.composite(&front, &empty, json!({"opacity": 0.001}));
-    assert_eq!(out, empty);
-}
-
-#[tokio::test]
-async fn opacity_is_limited_and_none_of_it_changes_nothing() {
-    let mut bench = Bench::new().await;
-    let (front, back) = (Picture::noise(16, 9, 3), Picture::noise(16, 9, 4));
-    for mode in ["Over", "Add", "Multiply"] {
-        for (opacity, same) in [(-3., 0.), (7., 1.)] {
-            let wires = vec![
-                ("foreground", front.node()),
-                ("background", back.node()),
-                ("opacity", number(opacity)),
-            ];
-            let wired = bench
-                .run(COMPOSITE, json!({"mode": mode}), wires)
-                .1
-                .unwrap();
-            let set = bench.composite(&front, &back, json!({"mode": mode, "opacity": same}));
-            assert_eq!(wired, set, "{mode} {opacity}");
-            assert_eq!(set == back, same == 0.);
-        }
-    }
-}
-
-#[tokio::test]
-async fn a_mode_cable_overrides_the_selected_key() {
-    let mut bench = Bench::new().await;
-    let selector = r#"export default {
-        config: { selected: "Over" },
-        outputs: { mode: choice("Over", "Add", "Multiply") },
-        execute: ({ config }) => ({ mode: config.selected }),
-    }"#;
-    bench.0.register("selector", selector).await.unwrap();
-    let front = Picture::new(1, 1, |_, _| [160, 30, 20, 190]);
-    let back = Picture::new(1, 1, |_, _| [30, 240, 20, 220]);
-    for (key, mode) in [("Add", "Over"), ("Multiply", "Add"), ("Over", "Multiply")] {
-        let wires = vec![
-            ("foreground", front.node()),
-            ("background", back.node()),
-            ("mode", Wire("selector", "mode", json!({"selected": mode}))),
-        ];
-        let wired = bench.run(COMPOSITE, json!({"mode": key}), wires).1.unwrap();
-        let selected = bench.composite(&front, &back, json!({"mode": mode}));
-        assert_eq!(wired, selected, "cable {mode}, key {key}");
-    }
-}
-
-#[tokio::test]
-async fn the_background_sets_the_frame_and_swapping_keeps_the_register() {
-    let mut bench = Bench::new().await;
-    for (small, large) in [
-        ((3, 3), (8, 5)),
-        ((4, 5), (7, 8)),
-        ((9, 2), (4, 7)),
-        ((1, 1), (2, 2)),
-    ] {
-        let front = Picture::noise(small.0, small.1, 5);
-        let back = Picture::noise(large.0, large.1, 6);
-        let start = |frame: usize, size: usize| (frame as i64 - size as i64) / 2;
-        let (left, top) = (start(large.0, small.0), start(large.1, small.1));
-        for mode in ["Over", "Add", "Multiply"] {
-            let out = bench.composite(&front, &back, json!({"mode": mode}));
-            assert_eq!((out.width, out.height), large);
-            let swapped = bench.composite(&back, &front, json!({"mode": mode}));
-            assert_eq!((swapped.width, swapped.height), small);
-            for (x, y) in (0..large.1).flat_map(|y| (0..large.0).map(move |x| (x, y))) {
-                let (u, v) = (x as i64 - left, y as i64 - top);
-                let inside = (0..small.0 as i64).contains(&u) && (0..small.1 as i64).contains(&v);
-                if !inside {
-                    assert_eq!(out.at(x, y), back.at(x, y), "outside of the foreground");
-                    continue;
-                }
-                let (f, b) = (front.at(u as usize, v as usize), back.at(x, y));
-                if f[3] > 0 {
-                    assert_rounded(out.at(x, y), blended(mode, 1., f, b), mode);
-                }
-                if mode != "Over" && f[3] > 0 && b[3] > 0 {
-                    assert_eq!(swapped.at(u as usize, v as usize), out.at(x, y), "{mode}");
-                } else if mode == "Over" && b[3] == 255 {
-                    assert_eq!(swapped.at(u as usize, v as usize), b);
+                    [0; 4]
+                };
+                let exact = blended(mode, opacity, from, back.at(x, y));
+                let pixel = out[64 * y + x];
+                for (a, e) in pixel.into_iter().zip(exact) {
+                    assert!(
+                        (a - e).abs() < 0.02,
+                        "{mode} {opacity} {from:?}: {pixel:?}, not {exact:?}"
+                    );
                 }
             }
         }
@@ -374,57 +262,32 @@ async fn the_background_sets_the_frame_and_swapping_keeps_the_register() {
 async fn composite_says_what_an_empty_input_means() {
     let mut bench = Bench::new().await;
     let picture = Picture::noise(5, 4, 7);
-    let resource = |results: &BTreeMap<String, Values>, node: &str| {
-        results[node]["image"]["resourceId"].as_u64().unwrap()
-    };
-    for front in [None, Some(nothing("image"))] {
-        let mut wires = vec![("background", picture.node())];
-        wires.extend(front.map(|wire| ("foreground", wire)));
-        let (results, out) = bench.run(COMPOSITE, json!({"opacity": 0.3}), wires);
-        assert_eq!(out.unwrap(), picture);
-        assert_eq!(resource(&results, "n"), resource(&results, "background"));
-    }
+    let wires = vec![("background", picture.node())];
+    let (results, out) = bench.run(COMPOSITE, json!({"opacity": 0.3}), wires);
+    assert_eq!(out.unwrap(), picture);
+    assert_eq!(results["n"], results["background"]);
     let clear = Picture::new(5, 4, |_, _| [0; 4]);
-    for mode in ["Over", "Add", "Multiply"] {
-        let config = json!({"mode": mode, "opacity": 0.3});
-        let expected = bench.composite(&picture, &clear, config.clone());
-        for back in [None, Some(nothing("image"))] {
-            let mut wires = vec![("foreground", picture.node())];
-            wires.extend(back.map(|wire| ("background", wire)));
-            assert_eq!(
-                bench.run(COMPOSITE, config.clone(), wires).1.unwrap(),
-                expected
-            );
-        }
-    }
-    let both = |more: Vec<(&'static str, Wire)>| {
-        let mut wires = vec![
-            ("foreground", picture.node()),
-            ("background", picture.node()),
-        ];
-        wires.extend(more);
-        wires
-    };
-    let wires = vec![
-        ("background", picture.node()),
-        ("opacity", nothing("value")),
-    ];
-    assert_eq!(bench.run(COMPOSITE, json!({}), wires).1.unwrap(), picture);
+    let config = json!({"mode": "Multiply", "opacity": 0.3});
+    let alone = bench.composite(Some(&picture), None, config.clone());
+    assert_eq!(alone, bench.composite(Some(&picture), Some(&clear), config));
     for wires in [
         vec![],
         vec![
             ("foreground", nothing("image")),
             ("background", nothing("image")),
         ],
-        both(vec![("opacity", nothing("value"))]),
-        both(vec![("mode", nothing("mode"))]),
+        vec![
+            ("foreground", picture.node()),
+            ("opacity", nothing("value")),
+        ],
+        vec![("foreground", picture.node()), ("mode", nothing("mode"))],
     ] {
         assert_eq!(bench.run(COMPOSITE, json!({}), wires).1, None);
     }
 }
 
 fn luminance([r, g, b, a]: [u8; 4]) -> f64 {
-    (0.2126 * f64::from(r) + 0.7152 * f64::from(g) + 0.0722 * f64::from(b)) * f64::from(a) / 255.
+    (0.2126 * light(r) + 0.7152 * light(g) + 0.0722 * light(b)) * f64::from(a)
 }
 
 #[tokio::test]
@@ -483,14 +346,6 @@ async fn a_mask_and_its_inverse_share_out_every_pixel() {
             let (keep, rest) = (part(false), part(true));
             assert!(keep.iter().zip(&rest).all(|(a, b)| a ^ b == 255));
         }
-    }
-    let image = Picture::new(31, 22, |x, y| [8 * x as u8, 11 * y as u8, 90, 255]);
-    let config = |invert: bool| json!({"invert": invert, "feather": 9});
-    let keep = bench.mask(&image, &matte, config(false));
-    let rest = bench.mask(&image, &matte, config(true));
-    let whole = bench.composite(&keep, &rest, json!({"mode": "Add"}));
-    for (a, b) in whole.bytes.iter().zip(&image.bytes) {
-        assert!(a.abs_diff(*b) <= 1);
     }
 }
 

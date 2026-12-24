@@ -67,7 +67,7 @@ function register({ a, b, sign = "", alone, result, fault, whole }) {
     const caret = sign === "^";
     p.text(12, (alone ? first : second) + (caret ? 11 : 6), sign, amber, caret ? 25 : sign.length > 1 ? 15 : 20, "start");
     if (fault) p.text(right, total + 5, fault, low, 14, "end", right - 12);
-    else if (typeof result === "function") wave(result, total, 42, 2);
+    else if (typeof result === "function") wave(result, total, 38, 2);
     else p.number(result, { x: 12, width: right - 12, y: total, size: 28, digits: 10, format: whole ? "integer" : "default", color: mint });
     const shut = instruments.travel("shutter", alone ? 32 : 0);
     if (shut > 0.5) p.shutter(3, second - 16, width - 6, shut);

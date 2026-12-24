@@ -426,6 +426,7 @@ struct Shot {
     width: usize,
     height: usize,
     image: Vec<u8>,
+    light: Vec<f32>,
     depth: Vec<f32>,
     ids: Vec<f32>,
     results: BTreeMap<String, Values>,
@@ -498,6 +499,10 @@ fn shoot(engine: &mut Engine, scene: &Scene) -> Shot {
         width,
         height,
         image: bytes(plan.read_buffer("render", "image", None).unwrap()),
+        light: floats(
+            plan.read_buffer("render", "image", Some("rgba16f"))
+                .unwrap(),
+        ),
         depth: floats(plan.read_buffer("render", "depth", Some("r32f")).unwrap()),
         ids: floats(plan.read_buffer("render", "ids", Some("r32f")).unwrap()),
         results,
@@ -584,11 +589,11 @@ fn compare(shot: &Shot, colors: &[Vec3], name: &str) -> Seen {
             let mean = levels.clone().sum::<f64>() / met.len() as f64;
             let spread = levels.clone().fold(0., f64::max) - levels.fold(f64::INFINITY, f64::min);
             let ends = [-1., 1.].map(|way| mean + way * 0.25 * spread).map(display);
-            let level = f64::from(pixel[channel]);
-            let slack = 0.55 + level / 1024.;
+            let level = display(f64::from(shot.light[4 * i + channel]));
+            let slack = 0.5 + level / 1024.;
             assert!(
                 (ends[0] - slack..=ends[1] + slack).contains(&level),
-                "{at}: {pixel:?}, not {mean} with a spread of {spread}"
+                "{at}: {level}, not {mean} with a spread of {spread}"
             );
         }
     }
@@ -639,7 +644,7 @@ async fn light_above_white_stays_in_the_picture(mut engine: Engine) {
         plan.read_buffer("render", "image", Some("rgba16f"))
             .unwrap(),
     );
-    let expected = color.map(|c| display(4. * linear(c)) / 255.);
+    let expected = color.map(|c| 4. * linear(c));
     for (shown, n) in image.iter().zip([&expected[..], &[1.]].concat()) {
         assert!((f64::from(*shown) - n).abs() < 2e-3, "{:?}", &image[..4]);
     }
@@ -981,8 +986,8 @@ async fn a_mesh_brings_a_color_for_each_triangle_and_no_alpha_takes_it_away(mut 
     let expected = squares.map(|square| square.1);
     let at = [4., 4., 4., 4., 5.];
     assert!(look(4, None).into_iter().eq(expected.into_iter().zip(at)));
-    let less: Vec<_> = look(4, Some([0.6, 1., 1.])).iter().map(|n| n.0).collect();
-    assert_eq!(less[1], [47, 85, 85]);
+    let less: Vec<_> = look(4, Some([0.5, 1., 1.])).iter().map(|n| n.0).collect();
+    assert_eq!(less[1], [38, 85, 85]);
     assert_eq!([less[2], less[4]], [expected[2], expected[4]]);
     let plain = look(3, None);
     assert_eq!(plain[..4], look(4, None)[..4]);

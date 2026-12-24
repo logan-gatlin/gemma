@@ -1,9 +1,9 @@
 const [DONE, LOST, KIND, HELD] = [0, 1, 2, 3];
 const MB = 1 << 20, samples = 4, pause = 2000, rounds = 240;
-const depths = { rgba8unorm: 4, r8unorm: 1, r32float: 4, rgba16float: 8, depth32float: 4 };
+const depths = { "rgba8unorm-srgb": 4, r8unorm: 1, r32float: 4, rgba16float: 8, depth32float: 4 };
 const features = ["float32-filterable", "texture-component-swizzle"];
 const programs = new Map(), clients = new Set(), free = [];
-let gpu, device, flags, refusal, light, smoothly, blank, kind = 0, card = 0;
+let gpu, device, flags, refusal, smoothly, blank, kind = 0, card = 0;
 let allocated = 0, round = 0, resting, turn = Promise.resolve();
 
 const corner = `@vertex fn passCorner(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
@@ -17,10 +17,8 @@ const corner = `@vertex fn passCorner(@builtin(vertex_index) i: u32) -> @builtin
   let small = vec2u(room);
   `;
 const tools = {
-  open: "let c = textureLoad(source, p, 0); return vec4f(fromFile(c.rgb) * c.a, c.a); }",
   join: "let c = textureLoad(source, p, 0); return vec4f(c.rgb * c.a, c.a); }",
   part: "let c = textureLoad(source, p, 0); return vec4f(c.rgb / max(c.a, 1e-5), c.a); }",
-  show: "let c = textureLoad(source, p, 0); return vec4f(toScreen(c.rgb / max(c.a, 1e-5)), c.a); }",
   halve: `let q = 2u * p; let r = min(q + 1u, size - 1u);
   return 0.25 * (textureLoad(source, q, 0) + textureLoad(source, vec2u(q.x, r.y), 0)
     + textureLoad(source, vec2u(r.x, q.y), 0) + textureLoad(source, r, 0)); }`,
@@ -29,12 +27,12 @@ const tools = {
   var c = vec4f(0);
   for (var y = start.y; y < end.y; y++) { for (var x = start.x; x < end.x; x++) { c += textureLoad(source, vec2u(x, y), 0); } }
   c /= f32((end.x - start.x) * (end.y - start.y));
-  return vec4f(toScreen(c.rgb / max(c.a, 1e-5)), c.a); }`,
+  return vec4f(c.rgb / max(c.a, 1e-5), c.a); }`,
   pick: "return textureLoad(source, (2u * p + 1u) * size / (2u * small), 0); }",
 };
 
 const full = { message: "There is too little free memory." };
-const storage = format => ({ r8: "r8unorm", r32f: "r32float", rgba16f: "rgba16float" })[format] ?? "rgba8unorm";
+const storage = { rgba8: "rgba8unorm-srgb", rgba16f: "rgba16float", r8: "r8unorm", r32f: "r32float" };
 const seen = (thing, view = {}) => thing.createView(thing.format.startsWith("rgba") ? view : { ...view, swizzle: "rrr1" });
 
 function tell(cell, value) {
@@ -70,7 +68,7 @@ async function open() {
       }
     });
     smoothly = device.createSampler({ magFilter: "linear", minFilter: "linear", mipmapFilter: "linear" });
-    blank = (await surface(1, 1, "rgba8unorm")).thing;
+    blank = (await surface(1, 1, storage.rgba8)).thing;
   } catch (error) {
     kind = -1;
     refusal = "This picture needs WebGPU. " + said(error);
@@ -112,7 +110,7 @@ function give(...items) {
 function surface(width, height, format, { mips = 1, sampleCount = 1 } = {}) {
   const { GPUTextureUsage: usage } = flags;
   const use = sampleCount > 1 ? usage.RENDER_ATTACHMENT : usage.TEXTURE_BINDING | usage.RENDER_ATTACHMENT |
-    usage.COPY_SRC | usage.COPY_DST | (format === "r8unorm" || mips > 1 ? 0 : usage.STORAGE_BINDING);
+    usage.COPY_SRC | usage.COPY_DST | ([storage.rgba8, storage.r8].includes(format) || mips > 1 ? 0 : usage.STORAGE_BINDING);
   const bytes = Math.ceil(depths[format] * width * height * sampleCount * (mips > 1 ? 4 / 3 : 1));
   return take([format, width, height, mips, sampleCount].join(), bytes, () =>
     device.createTexture({ size: [width, height], format, mipLevelCount: mips, sampleCount, usage: use }));
@@ -172,7 +170,7 @@ const tool = (name, format) => known(name + " " + format, () => {
   const layout = device.createBindGroupLayout({ entries: [
     { binding: 0, visibility: FRAGMENT, texture: {} }, { binding: 1, visibility: FRAGMENT, buffer: { type: "uniform" } },
   ] });
-  const module = device.createShaderModule({ code: light + corner + tools[name] });
+  const module = device.createShaderModule({ code: corner + tools[name] });
   return device.createRenderPipeline({
     layout: device.createPipelineLayout({ bindGroupLayouts: [layout] }),
     vertex: { module, entryPoint: "passCorner" }, fragment: { module, entryPoint: "passPixel", targets: [{ format }] },
@@ -186,7 +184,7 @@ function pipeline({ code, entry, buffers, mipmaps, corners, inputs, targets }) {
     const { VERTEX, FRAGMENT, COMPUTE } = flags.GPUShaderStage, pictures = inputs.map(() => ({ texture: {} }));
     const bindings = entry ? [
       ...buffers.map(() => ({ buffer: { type: "read-only-storage" } })),
-      ...targets.map(t => ({ storageTexture: { format: storage(t.format) } })),
+      ...targets.map(t => ({ storageTexture: { format: storage[t.format] } })),
       ...(mipmaps ? [{ sampler: {} }] : []), ...pictures,
     ] : [{ buffer: { type: "uniform" } }, { sampler: {} }, ...pictures];
     const layout = device.createBindGroupLayout({ entries: bindings.map((spec, binding) => ({
@@ -205,7 +203,7 @@ function pipeline({ code, entry, buffers, mipmaps, corners, inputs, targets }) {
         multisample: { count: samples },
         depthStencil: { format: "depth32float", depthWriteEnabled: true, depthCompare: "less-equal" },
       }),
-      fragment: { module, entryPoint: "passPixel", targets: targets.map(t => ({ format: storage(t.format) })) },
+      fragment: { module, entryPoint: "passPixel", targets: targets.map(t => ({ format: storage[t.format] })) },
     });
   });
 }
@@ -256,11 +254,11 @@ async function upload(batch, { spills, pictures }, { id, width, height, format, 
     if (Atomics.load(slot.cells, 0) !== 1) throw Error("This picture could not be read back from the graphics card.");
     ({ data } = slot);
   }
-  const direct = slot || !format.startsWith("rgba"), item = await surface(width, height, storage(format));
-  const raw = direct ? item : await surface(width, height, storage(format));
+  const direct = slot || !format.startsWith("rgba"), item = await surface(width, height, storage[format]);
+  const raw = direct ? item : await surface(width, height, storage[format]);
   device.queue.writeTexture({ texture: raw.thing }, data, { bytesPerRow: data.byteLength / height }, [width, height]);
   if (!direct) {
-    await convert(batch, format === "rgba8" ? "open" : "join", raw.thing, item.thing);
+    await convert(batch, "join", raw.thing, item.thing);
     batch.spent.push(raw);
   }
   pictures.set(id, { item });
@@ -274,7 +272,7 @@ async function draw(batch, { pictures }, job, targets) {
     const from = pictures.get(id);
     views.push(seen(!from?.item ? blank : mipmaps ? await filtered(batch, from) : from.item.thing));
   }
-  for (const { format } of job.targets) targets.push(await surface(width, height, storage(format)));
+  for (const { format } of job.targets) targets.push(await surface(width, height, storage[format]));
   const encoder = device.createCommandEncoder();
   if (entry) {
     const buffers = [];
@@ -347,8 +345,8 @@ async function read(batch, { pictures }, { id, slot, width, height, format }) {
   if (!slot.data.length) return () => settle(slot, 1);
   const { item } = picture, { thing } = item, whole = thing.width === width && thing.height === height;
   if (whole && format === "r32f") return copy(batch, item, slot);
-  const small = await surface(width, height, storage(format));
-  const name = format === "r32f" ? "pick" : !whole ? "shrink" : format === "rgba16f" ? "part" : "show";
+  const small = await surface(width, height, storage[format]);
+  const name = format === "r32f" ? "pick" : whole ? "part" : "shrink";
   await convert(batch, name, thing, small.thing);
   batch.spent.push(small);
   return copy(batch, small, slot);
@@ -435,7 +433,7 @@ function listen(port) {
       return;
     }
     Object.assign(client, data);
-    ({ card, light } = data);
+    ({ card } = data);
     clients.add(client);
     if (kind > 0) tell(KIND, kind);
     else turn = turn.then(() => device || open());

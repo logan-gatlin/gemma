@@ -1,4 +1,4 @@
-import { createMesh, mesh, number, readBuffer, vector } from "@gemma/core";
+import { createMesh, mesh, number, readBuffer, vector, vectors } from "@gemma/core";
 
 const attributes = { position: vector(3), normal: vector(3), uv: vector(2), face: number() };
 
@@ -31,13 +31,7 @@ export function gridColumns(faces) {
   return { position, normal, uv, face };
 }
 
-const scaled = (v, n) => v.map(x => x * n);
-const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
-const unit = v => {
-  const length = Math.hypot(...v);
-  return length > 0 ? scaled(v, 1 / length) : null;
-};
+const { plus, dot, cross, unit } = vectors;
 
 export function surfacePoints(handle) {
   const [position, normal, uv, face] = Object.keys(attributes).map(key => readBuffer(handle, key));
@@ -70,7 +64,7 @@ export function surfacePoints(handle) {
       return ((position[3 * i + 3 + k] - p) * one + (position[3 * i + 6 + k] - p) * two) / area;
     });
     const n = unit(mix(normal)), along = step(dv2, -dv1), up = step(-du2, du1);
-    const flat = d => unit(d.map((x, k) => x - dot(d, n) * n[k]));
+    const flat = way => unit(plus(way, n, -dot(way, n)));
     const tangent = flat(along) ?? (flat(up) && cross(flat(up), n));
     return { position: mix(position), normal: n, tangent, bitangent: tangent && cross(n, tangent) };
   };

@@ -157,7 +157,21 @@ export function transform(dimensions) {
   return struct(Object.fromEntries([...names, "origin"].map(name => [name, vector(dimensions)])), dimensions + "D transform");
 }
 
+export const vectors = Object.freeze({
+  plus: (a, b, share = 1) => a.map((n, i) => n + share * b[i]),
+  minus: (a, b) => a.map((n, i) => n - b[i]),
+  times: (a, share) => a.map(n => n * share),
+  mix: (a, b, share) => a.map((n, i) => n + (b[i] - n) * share),
+  dot: (a, b) => a[0] * b[0] + a[1] * b[1] + (a.length > 2 ? a[2] * b[2] : 0),
+  cross: (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]],
+  unit(v) {
+    const length = Math.hypot(...v);
+    return length > 0 && length < Infinity ? v.map(n => n / length + 0) : null;
+  },
+});
+
 export const transforms = (() => {
+  const { plus, times, dot, cross, unit } = vectors;
   const flat = t => t.z === undefined;
   const lift = v => v.length === 2 ? [v[0], v[1], 0] : v;
   const make = (axes, origin) => {
@@ -165,8 +179,6 @@ export const transforms = (() => {
     return z ? { x, y, z, origin: o } : { x, y, origin: o };
   };
   const solid = t => flat(t) ? make([lift(t.x), lift(t.y), [0, 0, 1]], lift(t.origin)) : t;
-  const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
-  const dot = (a, b) => a.reduce((sum, n, i) => sum + n * b[i], 0);
 
   function turn(degrees) {
     const angle = degrees % 360, quarter = angle / 90;
@@ -185,7 +197,7 @@ export const transforms = (() => {
   }
   function point(t, p) {
     const moved = direction(t, p), origin = moved.length === 3 ? lift(t.origin) : t.origin;
-    return moved.map((n, i) => n + origin[i]);
+    return plus(moved, origin);
   }
 
   function from({ position = [0, 0], rotation = 0, scale = 1, pivot = [0, 0] } = {}) {
@@ -204,7 +216,7 @@ export const transforms = (() => {
       const [c, s] = turn(rotation);
       axes = [[c, s], [-s, c]];
     }
-    axes = axes.map((axis, i) => axis.map(n => n * (typeof scale === "number" ? scale : scale[i])));
+    axes = axes.map((axis, i) => times(axis, typeof scale === "number" ? scale : scale[i]));
     const [p, v] = deep ? [lift(position), lift(pivot)] : [position, pivot];
     const held = direction(make(axes, p), v);
     return make(axes, p.map((n, i) => n + v[i] - held[i]));
@@ -239,13 +251,12 @@ export const transforms = (() => {
   }
 
   function rotation(t) {
-    const unit = v => { const n = Math.hypot(...v); return n > 0 ? v.map(c => c / n) : null; };
     if (flat(t)) {
       const x = unit(t.x) ?? unit([t.y[1], -t.y[0]]) ?? [1, 0];
       return make([x, [-x[1], x[0]]], [0, 0]);
     }
     const x = unit(t.x) ?? unit(cross(t.y, t.z)) ?? [1, 0, 0];
-    const across = v => unit(v.map((n, i) => n - dot(v, x) * x[i]));
+    const across = v => unit(plus(v, x, -dot(v, x)));
     const y = across(t.y) ?? across(cross(t.z, x)) ?? across([0, 1, 0]) ?? [0, 0, 1];
     return make([x, y, cross(x, y)], [0, 0, 0]);
   }
@@ -263,10 +274,7 @@ export const light = (() => {
   const linear = c => c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
   const display = c => c <= 0.0031308 ? c * 12.92 : 1.055 * c ** (1 / 2.4) - 0.055;
   return Object.freeze({
-    linear,
-    fromLight: display,
-    fromFile: c => c,
-    toScreen: c => c > 0 ? c < 1 ? c : 1 : 0,
+    linear, display,
     brightness: (r, g, b) => (2126 * r + 7152 * g + 722 * b) / 10000,
     wgsl: `fn linearRGB(c: vec3f) -> vec3f {
   return select(pow(max(vec3f(0), (c + 0.055) / 1.055), vec3f(2.4)), c / 12.92, c <= vec3f(0.04045));
@@ -274,20 +282,8 @@ export const light = (() => {
 fn displayRGB(c: vec3f) -> vec3f {
   return select(1.055 * pow(max(c, vec3f(0)), vec3f(1.0 / 2.4)) - 0.055, c * 12.92, c <= vec3f(0.0031308));
 }
-fn lightOf(picture: vec4f) -> vec4f {
-  return vec4f(linearRGB(picture.rgb / max(picture.a, 1e-5)), picture.a);
-}
-fn pictureOf(light: vec4f) -> vec4f {
-  return vec4f(displayRGB(light.rgb) * light.a, light.a);
-}
 fn brightnessOf(picture: vec4f) -> f32 {
   return dot(picture.rgb, vec3f(0.2126, 0.7152, 0.0722));
-}`,
-    edges: `fn fromFile(c: vec3f) -> vec3f {
-  return c;
-}
-fn toScreen(c: vec3f) -> vec3f {
-  return clamp(c, vec3f(0), vec3f(1));
 }`,
   });
 })();

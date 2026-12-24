@@ -9,42 +9,6 @@ function overlap(frame, picture) {
   };
 }
 
-export const modes = ["Over", "Add", "Multiply"];
-
-export function layer(frame, front, mode, opacity) {
-  if (!(opacity > 0)) return;
-  const { left, top, x0, x1, y0, y1 } = overlap(frame, front);
-  const out = frame.data, src = front.data, strength = Math.min(1, opacity) / 255;
-  const add = mode === "Add", multiply = mode === "Multiply", over = !add && !multiply;
-  for (let y = y0; y < y1; y++) {
-    let i = 4 * (y * frame.width + x0), j = 4 * ((y - top) * front.width + x0 - left);
-    for (const end = i + 4 * (x1 - x0); i < end; i += 4, j += 4) {
-      const f = src[j + 3] * strength;
-      if (f === 0) continue;
-      if (over && f === 1) {
-        out[i] = src[j];
-        out[i + 1] = src[j + 1];
-        out[i + 2] = src[j + 2];
-        out[i + 3] = 255;
-        continue;
-      }
-      const b = out[i + 3] / 255, alpha = add ? Math.min(1, f + b) : f + b - f * b;
-      const level = (255 * alpha + 0.5) | 0;
-      if (level === 0) {
-        out[i] = out[i + 1] = out[i + 2] = out[i + 3] = 0;
-        continue;
-      }
-      const behind = add ? b : b * (1 - f), meet = multiply ? f * b / 255 : 0, alone = multiply ? f * (1 - b) : f;
-      for (let c = 0; c < 3; c++) {
-        const s = src[j + c], d = out[i + c];
-        const sum = s * alone + d * behind + s * d * meet;
-        out[i + c] = ((add && sum > 255 ? 255 : sum) / alpha + 0.5) | 0;
-      }
-      out[i + 3] = level;
-    }
-  }
-}
-
 export const channels = ["Alpha", "Luminance"];
 
 export function stencil(picture, channel, read) {

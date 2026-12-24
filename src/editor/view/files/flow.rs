@@ -16,7 +16,7 @@ impl Command {
 
     pub fn name(self) -> &'static str {
         match self {
-            Self::New => "New project…",
+            Self::New => "New project",
             Self::Open => "Open…",
             Self::Save => "Save",
             Self::SaveAs => "Save As…",
@@ -119,6 +119,7 @@ pub enum Step {
     #[default]
     Rest,
     Browsing,
+    Making,
     Choosing(Command),
     Typing(Command),
     Asking(Question, Way),
@@ -156,6 +157,7 @@ pub const SAVE_AS: &[Command] = &[Command::SaveAs];
 pub enum Next {
     Nothing,
     Browse,
+    Make,
     Choose(Command),
     Send(Request),
     Written,
@@ -181,7 +183,10 @@ pub struct Flow {
 
 impl Flow {
     pub fn busy(&self) -> bool {
-        matches!(self.step, Step::Choosing(_) | Step::Running(_))
+        matches!(
+            self.step,
+            Step::Making | Step::Choosing(_) | Step::Running(_)
+        )
     }
 
     pub fn opening(&self) -> bool {
@@ -224,8 +229,13 @@ impl Flow {
         if self.busy() || self.homeless && saves {
             return Next::Nothing;
         }
-        if self.step == Step::Browsing && matches!(command, Command::New | Command::Open) {
-            return self.choose_from_gallery(command);
+        match (&self.step, command) {
+            (Step::Browsing, Command::New) => {
+                self.trouble = None;
+                return self.start(command);
+            }
+            (Step::Browsing, Command::Open) => return self.choose_file(),
+            _ => {}
         }
         self.gallery = false;
         self.cancel();
@@ -233,36 +243,57 @@ impl Flow {
         self.start(command)
     }
 
-    pub fn choose_from_gallery(&mut self, command: Command) -> Next {
-        if self.step != Step::Browsing {
-            return Next::Nothing;
-        }
+    fn choose_file(&mut self) -> Next {
         self.trouble = None;
-        self.step = Step::Choosing(command);
-        Next::Choose(command)
+        self.step = Step::Choosing(Command::Open);
+        Next::Choose(Command::Open)
     }
 
-    pub fn not_made(&mut self, path: &Path, reason: &str) -> Next {
-        self.trouble = Some(Trouble {
-            title: format!("Could not make {}", names::known(path)),
-            reason: reason.into(),
-            ways: &[Command::New],
-        });
-        self.step = self.home();
-        Next::Nothing
+    pub fn made(&mut self, made: Result<PathBuf, String>) -> Next {
+        if self.step != Step::Making {
+            return Next::Nothing;
+        }
+        match made {
+            Ok(path) => self.open_now(path, false),
+            Err(reason) => {
+                self.trouble = Some(Trouble {
+                    title: "Could not make a new project".into(),
+                    reason,
+                    ways: &[Command::New],
+                });
+                self.step = self.home();
+                Next::Nothing
+            }
+        }
+    }
+
+    pub fn wants(&self, project: &Path) -> bool {
+        let next = match (&self.step, &self.then) {
+            (Step::Running(Request::Open { path, .. }), _)
+            | (Step::Asking(Question::Discard { path, .. }, _), _)
+            | (_, Some(Then::Open(path))) => Some(path),
+            _ => None,
+        };
+        next.is_some_and(|path| path == project)
     }
 
     fn start(&mut self, command: Command) -> Next {
-        if command == Command::Save {
-            return self.send(Request::Save);
+        match command {
+            Command::Save => self.send(Request::Save),
+            Command::New => {
+                self.step = Step::Making;
+                Next::Make
+            }
+            Command::Open => {
+                self.gallery = true;
+                self.step = Step::Browsing;
+                Next::Browse
+            }
+            Command::SaveAs => {
+                self.step = Step::Choosing(command);
+                Next::Choose(command)
+            }
         }
-        if command == Command::Open {
-            self.gallery = true;
-            self.step = Step::Browsing;
-            return Next::Browse;
-        }
-        self.step = Step::Choosing(command);
-        Next::Choose(command)
     }
 
     fn send(&mut self, request: Request) -> Next {
@@ -569,6 +600,34 @@ mod tests {
     }
 
     #[test]
+    fn a_new_project_opens_at_once_and_is_wanted_until_its_question_is_answered() {
+        let new = || PathBuf::from("/w/Untitled/workspace.json");
+        for command in [None, Some(Command::Open)] {
+            let mut flow = Flow::default();
+            command.map(|command| flow.begin(command));
+            let (home, gallery) = (flow.step.clone(), flow.gallery());
+            assert_eq!(flow.begin(Command::New), Next::Make);
+            assert_eq!(flow.begin(Command::New), Next::Nothing);
+            assert_eq!(
+                flow.made(Ok(new())),
+                open("/w/Untitled/workspace.json", false)
+            );
+            let blocked = Err(Failure::Unsaved("Disk full".into()));
+            assert_eq!(answer(&mut flow, blocked), Next::Nothing);
+            assert!(flow.wants(&new()));
+            flow.decide(Way::Cancel);
+            assert!(!flow.wants(&new()));
+            assert_eq!((&flow.step, flow.gallery()), (&home, gallery));
+
+            flow.begin(Command::New);
+            assert_eq!(flow.made(Err("Disk full".into())), Next::Nothing);
+            assert_eq!((&flow.step, flow.gallery()), (&home, gallery));
+            assert_eq!(flow.trouble.unwrap().ways, [Command::New]);
+        }
+        assert_eq!(Flow::default().made(Ok(new())), Next::Nothing);
+    }
+
+    #[test]
     fn nothing_is_replaced_before_someone_agrees() {
         let exists = || Err(Failure::Exists("/w/beat.json".into()));
         let mut flow = Flow::default();
@@ -688,7 +747,12 @@ mod tests {
                         return self.answer(self.disk.clone().map_or(Ok(()), Err));
                     }
                 }
-                Next::Nothing | Next::Browse | Next::Send(_) | Next::Choose(_) | Next::Written => {}
+                Next::Nothing
+                | Next::Browse
+                | Next::Make
+                | Next::Send(_)
+                | Next::Choose(_)
+                | Next::Written => {}
             }
             let asks = matches!(self.flow.step, Step::Asking(..));
             if asks {
@@ -1050,7 +1114,7 @@ mod tests {
         for command in [Command::Open, Command::SaveAs] {
             let mut desk = Desk::new(0, true, full());
             desk.flow.begin(command);
-            desk.flow.choose_from_gallery(Command::Open);
+            desk.flow.begin(Command::Open);
             desk.press_close();
             assert_eq!((desk.closed, desk.asked, desk.saves), (false, 1, 1));
             let question = desk.flow.step.clone();
@@ -1070,7 +1134,7 @@ mod tests {
         for command in [Command::Open, Command::SaveAs] {
             let mut flow = Flow::default();
             flow.begin(command);
-            flow.choose_from_gallery(Command::Open);
+            flow.begin(Command::Open);
             flow.cancel();
             assert_eq!(flow.begin(Command::Save), Next::Send(Request::Save));
             assert_eq!(flow.picked(command, COPY.into(), true), Next::Nothing);

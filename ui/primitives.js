@@ -261,38 +261,15 @@ function whole(data) {
   return Buffer.from(data.buffer, data.byteOffset, data.byteLength);
 }
 
-function mean(data, width, height, columns, rows) {
-  const sums = new Float64Array(4 * columns * rows), counts = new Float64Array(columns * rows);
-  const across = Int32Array.from({ length: width }, (_, x) => Math.floor(x * columns / width));
-  for (let y = 0, i = 0; y < height; y++) {
-    const row = Math.floor(y * rows / height) * columns;
-    for (let x = 0; x < width; x++, i++) {
-      const at = row + across[x], alpha = data[4 * i + 3];
-      for (let c = 0; c < 3; c++) sums[4 * at + c] += data[4 * i + c] * alpha;
-      sums[4 * at + 3] += alpha;
-      counts[at]++;
-    }
-  }
-  const out = Buffer.alloc(4 * columns * rows);
-  for (let at = 0; at < counts.length; at++) {
-    const alpha = sums[4 * at + 3];
-    if (!alpha) continue;
-    for (let c = 0; c < 3; c++) out[4 * at + c] = Math.round(sums[4 * at + c] / alpha);
-    out[4 * at + 3] = Math.round(alpha / counts[at]);
-  }
-  return out;
-}
-
 const shrunk = new WeakMap();
 function shrink(image, columns, rows) {
   const known = shrunk.get(image), wanted = columns + " " + rows;
   if (known?.wanted === wanted) return known.small;
   const seen = globalThis[Symbol.for("gemma.core")].glance(image);
   if (!seen) return null;
-  const { width, height, data } = seen;
+  const { width, height } = seen, media = globalThis[Symbol.for("gemma.media")];
   if (width < 1.5 * columns && height < 1.5 * rows) [columns, rows] = [width, height];
-  const out = columns === width && rows === height ? whole(data) : mean(data, width, height, columns, rows);
-  const small = { columns, rows, pixels: globalThis[Symbol.for("gemma.media")].print(out) };
+  const small = { columns, rows, pixels: media.print(whole(media.shrink(seen, seen.data, columns, rows).data)) };
   shrunk.set(image, { wanted, small });
   return small;
 }
@@ -311,6 +288,10 @@ const gp = Object.freeze({
   hex: channels => "#" + channels.map(byte).join(""),
   fade: (color, share) => color + byte(share),
   blend: (from, to, share) => gp.hex([0, 1, 2].map(i => (channel(from, i) * (1 - share) + channel(to, i) * share) / 255)),
+  roundUp(n) {
+    const power = 10 ** Math.floor(Math.log10(n) + 1e-9), digit = n / power;
+    return Number((power * [1, 2, 5, 10].find(step => digit <= step * (1 + 1e-9))).toPrecision(1));
+  },
   div: () => new Element(),
   row: () => new Element().flex().itemsCenter(),
   column: () => new Element().flex().style({ flex_direction: "Column" }),

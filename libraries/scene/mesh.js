@@ -1,7 +1,8 @@
 import { choice, input, instruments, number, ui } from "@gemma/core";
+import { angles, home } from "./orbit.js";
 import { largest, surfaceOf } from "./primitives.js";
 import { stepsOf, Surface } from "./surface.js";
-import { width as glassWidth, home, resize, turned, viewer } from "./viewer.js";
+import { width as glassWidth, lookAround, resize, viewer } from "./viewer.js";
 
 const shapes = ["Box", "Sphere", "Plane"], dimensions = ["width", "height", "depth"];
 
@@ -22,17 +23,14 @@ export default {
     divisions: input(number(), 16),
   },
   when: { depth: { shape: ["Box", "Sphere"] } },
-  validate: {
-    shape: choice(...shapes),
-    view: v => Array.isArray(v) && v.length === 2 && v.every(Number.isFinite) && Math.abs(v[1]) <= 90,
-  },
+  validate: { shape: choice(...shapes), view: angles },
   outputs: { mesh: Surface },
   execute({ inputs, config }) {
     const { shape } = config, size = sizesOf(shape, key => inputs[key]);
     if (Math.max(...size) > largest) throw "The mesh is too large.";
     return { mesh: surfaceOf(shape, size, stepsOf(inputs.divisions)) };
   },
-  actions: { turn: turned, resize },
+  actions: { look: lookAround, resize },
   display(context) {
     const { shape } = context.config, flat = shape === "Plane";
     const wired = Object.values(context.ports).some(port => port.connected);

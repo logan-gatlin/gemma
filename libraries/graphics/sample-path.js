@@ -4,7 +4,7 @@ import { path } from "./knots.js";
 import { carriage, practice, inside, neat, pull, rest, stand } from "./rail.js";
 import { tape } from "./tape.js";
 
-const { abs, atan2, floor } = Math, { axisInk } = instruments;
+const { abs, atan2, floor } = Math, { axisInk, axisGlow } = instruments;
 const sheet = { width: 264, height: 154 }, accent = "#b18cff", row = 30;
 
 function survey(path, at) {
@@ -33,7 +33,7 @@ function crowd(p, transforms, to) {
 }
 
 const lines = ["transform", "position", "tangent", "normal", "distance", "length"];
-const inks = { tangent: "#ff8f7d", normal: "#74dc9f" };
+const inks = { tangent: axisGlow[0], normal: axisGlow[1] };
 function register(results, fault) {
   const { low, dim, mint } = instruments, width = sheet.width, names = lines, right = width - 12;
   const panel = instruments.face(width, names.length * row, p => {
@@ -102,11 +102,11 @@ export default {
 
     const face = board({ ...size, keys: "rescale" }, p => {
       if (!path) return p.text(sheet.width / 2, sheet.height / 2 + 5, instruments.lacking(ports, ["path"]), "#6d7b80", 14);
-      if (path === practice) proof(p);
       outline(p, path, to, sheet, accent, { trace: true });
       if (place && line) outline(p, line.slice(0, place.distance), to, sheet, accent);
       const others = output.all("transform").filter((transform, i) => transform && i !== context.item);
       if (others.length) crowd(p, others, to);
+      if (path === practice) proof(p);
       if (!shown) return;
       const { place: at, along: [ux, uy] } = spot, ink = carriage(p, at, [ux, uy], wired);
       arrow(p, at, [uy, -ux], 36, axisInk[1]);

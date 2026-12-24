@@ -1,6 +1,7 @@
 use super::{Origin, Replies, Reply, State, Worker};
 use crate::editor::{
     files::Failure,
+    projects::home,
     sources::{Code, Paths},
     workspace::{Event, Layout, MISSING, Revision, Store, Workspace},
 };
@@ -25,6 +26,7 @@ pub(super) struct File {
     overtaken: u64,
     next: Option<Next>,
     moved: Option<Result<bool, Failure>>,
+    away: bool,
 }
 
 struct Next {
@@ -51,6 +53,7 @@ impl File {
             overtaken: 0,
             next: None,
             moved: None,
+            away: false,
         };
         (file, revision)
     }
@@ -92,10 +95,13 @@ pub struct Arrival {
 impl Arrival {
     pub fn relieve(self, worker: &mut Worker) -> (asynchronous::UnboundedReceiver<Reply>, Reply) {
         let mut old = std::mem::replace(worker, self.worker);
+        worker.step = old.step;
         if let Some(file) = &old.file {
             file.store.leave();
         }
         let start = self.start;
+        let left = old.file().filter(|file| worker.file() != Some(*file));
+        let left = left.map(Path::to_owned);
         thread::Builder::new()
             .name("gemma-close".into())
             .spawn(move || {
@@ -109,6 +115,7 @@ impl Arrival {
                 }
                 drop(old);
                 let _ = start.send(());
+                left.iter().for_each(|file| home::sweep(file));
             })
             .expect("close a workspace");
         (self.events, self.ready)
@@ -122,6 +129,16 @@ pub fn close<T: Send + 'static>(old: T) {
 }
 
 impl Worker {
+    pub fn part(&mut self) {
+        if !self.unsaved()
+            && let Some(file) = self.file.take()
+        {
+            let path = file.path.clone();
+            drop(file);
+            home::sweep(&path);
+        }
+    }
+
     pub fn file(&self) -> Option<&Path> {
         self.file.as_ref().map(|file| file.path.as_path())
     }
@@ -250,22 +267,37 @@ impl Worker {
     pub fn save_as(&mut self, path: PathBuf, replace: bool, layout: Layout) {
         let mut workspace = self.capture(layout);
         workspace.code = self.code();
+        self.move_file(|file, notify| {
+            workspace.project = Some(file.root.clone());
+            let (active, loaded) = (file.path.clone(), file.loaded);
+            (file.store).create(path, replace, workspace, active, loaded, notify)
+        });
+    }
+
+    pub fn rename(&mut self, name: String) {
+        self.move_file(|file, notify| {
+            file.away = true;
+            file.store.rename(file.path.clone(), name, notify)
+        });
+    }
+
+    fn move_file(&mut self, begin: impl FnOnce(&mut File, Box<dyn Fn(Event) + Send>) -> Store) {
         let Some(file) = &mut self.file else { return };
-        workspace.project = Some(file.root.clone());
         let number = file.number + 1;
         let events = self.replies.clone();
-        let (active, loaded) = (file.path.clone(), file.loaded);
         let notify = move |event| {
             let _ = events.unbounded_send(Reply::Disk(number, event));
         };
-        let store = file
-            .store
-            .create(path, replace, workspace, active, loaded, notify);
+        let store = begin(file, Box::new(notify));
         file.next = Some(Next {
             store,
             number,
             change: file.changes,
         });
+    }
+
+    pub(super) fn away(&self) -> bool {
+        self.file.as_ref().is_some_and(|file| file.away)
     }
 
     pub fn moved(&mut self) -> Option<Result<bool, Failure>> {
@@ -279,6 +311,7 @@ impl Worker {
                 let Some(next) = file.next.take_if(|next| next.number == number) else {
                     return;
                 };
+                file.away &= result.is_ok();
                 file.moved = Some(result.map(|made| {
                     close(std::mem::replace(&mut file.store, next.store));
                     file.path = made.path;

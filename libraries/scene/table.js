@@ -32,28 +32,29 @@ export function mark(n) {
 }
 
 export const windowHeight = 28;
+function cells(p, left, y, parts, options) {
+  const cell = (p.width - left - 1) / parts.length;
+  parts.forEach(([letter, value, unit], i) => {
+    const x = left + i * cell;
+    if (i) p.line(x - 7, y + 8, x - 7, y + windowHeight - 8, "#48605e");
+    p.text(x, y + 18.5, letter, instruments.low, 12, "start");
+    p.number(value, { x: x + 10, y: y + windowHeight / 2, width: cell - 22, unit, ...options });
+  });
+}
 export function coordinates(p, y, values, count, { label, fault } = {}) {
-  const inset = label ? 50 : 11, cell = (p.width - inset - 5) / count;
+  const left = label ? 50 : 11;
   p.well(0, y, p.width, windowHeight);
   if (label) p.text(9, y + 18.5, label, instruments.low, 12, "start");
-  if (fault) return p.text(p.width - 10, y + 18.5, fault, instruments.amber, 12, "end", p.width - inset - 10);
-  for (let i = 0; i < count; i++) {
-    const x = inset + i * cell;
-    p.text(x, y + 18.5, "XYZ"[i], instruments.low, 12, "start");
-    p.number(values?.[i], { x: x + 12, y: y + windowHeight / 2, width: cell - 20, size: 16, digits: 6 });
-  }
+  if (fault) return p.text(p.width - 10, y + 18.5, fault, instruments.amber, 12, "end", p.width - left - 10);
+  cells(p, left, y, Array.from({ length: count }, (_, i) => ["XYZ"[i], values?.[i]]), { size: 16, digits: 6 });
 }
 
 export function whole(p, y, held, solid) {
-  const { low } = instruments, left = 11, pitch = (p.width - left - 5) / 4;
   const lengths = held && [held.x, held.y, ...(held.z ? [held.z] : [])].map(axis => Number(Math.hypot(...axis).toPrecision(6)));
   const angle = held && tidy(Math.round(Math.atan2(held.x[1], held.x[0]) * 18000 / Math.PI) / 100), at = held?.origin ?? [];
   p.well(0, y, p.width, windowHeight);
-  [["X", at[0]], ["Y", at[1]], solid ? ["Z", at[2]] : ["∠", angle, "°"], ["×", lengths && Math.max(...lengths)]].forEach(([letter, value, unit], i) => {
-    const x = left + pitch * i;
-    p.text(x, y + 18.5, letter, low, 12, "start");
-    p.number(value, { x: x + 10, y: y + windowHeight / 2, width: pitch - 17, size: 13, slots: 1, digits: 3, compact: true, unit });
-  });
+  cells(p, 11, y, [["X", at[0]], ["Y", at[1]], solid ? ["Z", at[2]] : ["∠", angle, "°"], ["×", lengths && Math.max(...lengths)]],
+    { size: 13, slots: 1, digits: 5, compact: true });
 }
 
 export const zoomKeys = {
@@ -81,22 +82,17 @@ export function neighbors(size, fits) {
 }
 
 export function graduation(context, key, i, width, height) {
-  const axis = key + "." + "xyz"[i], letter = !context.ports[axis] && "XYZ"[i], angle = key === "rotation";
-  const driven = context.ports[key]?.connected || context.ports[axis]?.connected;
-  const settings = { width, height, inlineEntry: true, step: angle ? 1 : 0.01 };
-  if (i !== undefined) settings.path = [i];
-  const paint = (p, { value, entry }) => {
+  const port = key + "." + "xyz"[i], letter = !context.ports[port] && "XYZ"[i], angle = key === "rotation";
+  const settings = { width, height, port, inlineEntry: true, step: angle ? 1 : 0.01, ...(i !== undefined && { path: [i] }) };
+  return instruments.numberFace(context, key, settings, (p, { value, connected, entry }) => {
     const y = height / 2, c = instruments.axisInk[i] ?? instruments.ink;
     p.draw.rect(0, 0, width, height, { fill: "#d8dfdf" });
-    p.draw.rect(5, 3, width - 10, height - 6, { radius: 3, stroke: entry ? "#be561d" : "#a4acab", fill: driven ? "#bdcfcc" : "#fffdf1" });
+    p.draw.rect(5, 3, width - 10, height - 6, { radius: 3, stroke: entry ? "#be561d" : "#a4acab", fill: connected ? "#bdcfcc" : "#fffdf1" });
     if (i !== undefined) p.draw.rect(5.5, 3.5, 3.5, height - 7, { radius: 2.5, fill: c });
     if (letter) p.text(13, y + 4.5, letter, c, 12, "start");
-    p.number(value, { x: letter ? 26 : 13, width: width - (letter ? 37 : 24), y, compact: true, slots: 1, size: 14, color: driven ? "#16574e" : instruments.ink,
+    p.number(value, { x: letter ? 26 : 13, width: width - (letter ? 37 : 24), y, compact: true, slots: 1, size: 14, color: connected ? "#16574e" : instruments.ink,
       entry, unit: angle ? "°" : "", unitColor: c });
-  };
-  if (!driven) return instruments.numberFace(context, key, settings, paint);
-  const v = context.ports[key].value, n = Array.isArray(v) ? v[i] : v;
-  return ui.fixed(width, height, instruments.face(width, height, p => paint(p, { value: n })));
+  });
 }
 
 const signs = {

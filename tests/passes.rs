@@ -10,8 +10,8 @@ use std::{
 const FLAT: &str = "
     import { pass } from 'ROOT/libraries/graphics/pass.js';
     export default {
-        config: { color: [0, 0, 0, 1], size: [4, 2], deep: false }, outputs: { image: texture() },
-        execute: ({ config: { color, size: [width, height], deep } }) => ({ image: pass({ width, height, deep,
+        config: { color: [0, 0, 0, 1], size: [4, 2] }, outputs: { image: texture() },
+        execute: ({ config: { color, size: [width, height] } }) => ({ image: pass({ width, height,
             settings: { color }, code: 'fn draw(at: vec2f) -> vec4f { return settings.color; }' }) }),
     };";
 const SUM: &str = "
@@ -42,6 +42,10 @@ const GRAY: &str = "
             image: createTexture({ width: 4, height: 2, format }, Array(format === 'rgba16f' ? 32 : 8).fill(level)),
         }),
     };";
+const LEVELS: &str = "export default {
+    outputs: { image: texture() },
+    execute: () => ({ image: createTexture({ width: 256, height: 1 }, Uint8Array.from({ length: 1024 }, (_, i) => i % 4 < 3 ? i >> 2 : 255)) }),
+};";
 const ANSWERS: &str = "export default {
     outputs: { text: string() },
     execute() {
@@ -58,7 +62,7 @@ const ANSWERS: &str = "export default {
 };";
 const TRAIL: &str = "
     import { budget, pass } from 'ROOT/libraries/graphics/pass.js';
-    budget.card = 8 * 1024 * 1024;
+    budget.card = 16 * 1024 * 1024;
     export default {
         stateful: true, outputs: { image: texture(), taken: number() },
         execute({ previous }) {
@@ -127,6 +131,7 @@ async fn library() -> Option<Engine> {
         ("sum", SUM),
         ("scale", SCALE),
         ("gray", GRAY),
+        ("levels", LEVELS),
         ("trail", TRAIL),
         ("view", VIEW),
         ("reader", READER),
@@ -181,7 +186,7 @@ async fn a_pass_reads_an_empty_picture_as_transparent() {
         return;
     };
     let nodes = json!([
-        {"id": "flat", "kind": "flat", "config": {"color": [0.2, 0.4, 0.6, 1]}},
+        {"id": "flat", "kind": "flat", "config": {"color": [0.0331, 0.1329, 0.3185, 1]}},
         {"id": "empty", "kind": "empty"}, {"id": "sum", "kind": "sum"},
     ]);
     let g = graph(nodes, &[("empty:image", "sum:a"), ("flat:image", "sum:b")]);
@@ -192,12 +197,12 @@ async fn a_pass_reads_an_empty_picture_as_transparent() {
 }
 
 #[tokio::test]
-async fn a_pass_keeps_the_depth_of_its_picture_and_reads_gray_as_gray() {
+async fn a_pass_reads_and_writes_light_whatever_its_picture_holds() {
     let Some(mut engine) = library().await else {
         return;
     };
     let nodes = json!([
-        {"id": "flat", "kind": "flat", "config": {"color": [0.2, 0.4, 0.6, 1], "deep": true}},
+        {"id": "flat", "kind": "flat", "config": {"color": [0.0331, 0.1329, 0.3185, 1]}},
         {"id": "dim", "kind": "scale", "config": {"factor": 0.002}},
         {"id": "lit", "kind": "scale", "config": {"factor": 1000}},
         {"id": "mask", "kind": "gray", "config": {"level": 51}},
@@ -206,6 +211,7 @@ async fn a_pass_keeps_the_depth_of_its_picture_and_reads_gray_as_gray() {
         {"id": "near", "kind": "scale", "config": {"factor": 0.0001}},
         {"id": "own", "kind": "gray", "config": {"format": "rgba16f", "level": 1}},
         {"id": "low", "kind": "scale", "config": {"factor": 0.2}},
+        {"id": "levels", "kind": "levels"}, {"id": "same", "kind": "scale"},
     ]);
     let wires = [
         ("flat:image", "dim:image"),
@@ -213,14 +219,22 @@ async fn a_pass_keeps_the_depth_of_its_picture_and_reads_gray_as_gray() {
         ("mask:image", "half:image"),
         ("depth:image", "near:image"),
         ("own:image", "low:image"),
+        ("levels:image", "same:image"),
     ];
     let mut plan = engine.compile(&graph(nodes, &wires)).unwrap();
     plan.run().unwrap();
     let mut read = |node| first(plan.read_buffer(node, "image", None).unwrap());
-    assert_eq!(read("lit"), [102, 204, 255, 255]);
-    assert_eq!(read("half"), [102, 102, 102, 255]);
-    assert_eq!(read("near"), [102, 102, 102, 255]);
-    assert_eq!(read("low"), [51, 51, 51, 255]);
+    let mut check = |node, expected: [u8; 4]| {
+        let found = read(node);
+        let near = found.iter().zip(expected).all(|(a, b)| a.abs_diff(b) < 2);
+        assert!(near, "{node}: {found:?}, not {expected:?}");
+    };
+    check("lit", [73, 141, 209, 255]);
+    check("half", [170, 170, 170, 255]);
+    check("near", [170, 170, 170, 255]);
+    check("low", [124, 124, 124, 255]);
+    let mut whole = |node| plan.read_buffer(node, "image", None).unwrap();
+    assert_eq!(whole("same"), whole("levels"));
 }
 
 #[tokio::test]
@@ -330,9 +344,9 @@ async fn pictures_that_no_longer_fit_on_the_card_wait_in_main_memory() {
     live.refresh(&ids).unwrap();
     let old = first(live.read_buffer("delay", "value", None).unwrap());
     let new = first(live.read_buffer("trail", "image", None).unwrap());
-    assert_eq!((old, new), ([40, 0, 0, 255], [100, 0, 0, 255]));
+    assert_eq!((old, new), ([110, 0, 0, 255], [168, 0, 0, 255]));
     let taken = live.results()["trail"]["taken"].as_u64().unwrap();
-    assert!((4 << 20..=8 << 20).contains(&taken), "{taken}");
+    assert!((8 << 20..=16 << 20).contains(&taken), "{taken}");
 }
 
 #[tokio::test]
@@ -341,7 +355,7 @@ async fn a_card_goes_on_until_its_picture_has_arrived() {
         return;
     };
     let nodes = json!([
-        {"id": "flat", "kind": "flat", "config": {"color": [0.2, 0.4, 0.6, 1]}}, {"id": "view", "kind": "view"},
+        {"id": "flat", "kind": "flat", "config": {"color": [0.0331, 0.1329, 0.3185, 1]}}, {"id": "view", "kind": "view"},
     ]);
     let mut live = engine
         .live(&graph(nodes, &[("flat:image", "view:image")]))
@@ -373,7 +387,7 @@ async fn a_node_on_its_own_thread_waits_there_for_a_picture_of_the_card() {
         return;
     };
     let nodes = json!([
-        {"id": "flat", "kind": "flat", "config": {"color": [0.2, 0.4, 0.6, 1]}}, {"id": "good", "kind": "reader"},
+        {"id": "flat", "kind": "flat", "config": {"color": [0.0331, 0.1329, 0.3185, 1]}}, {"id": "good", "kind": "reader"},
         {"id": "torn", "kind": "torn"}, {"id": "bad", "kind": "reader"},
     ]);
     let wires = [("flat:image", "good:image"), ("torn:image", "bad:image")];

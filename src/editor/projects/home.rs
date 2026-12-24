@@ -4,6 +4,7 @@ use crate::editor::{
     project_preview::copy_preview,
     sources::Code,
     stash::{self, Refusal, Trashed, discard},
+    workspace::{EMPTY, Workspace},
 };
 use gemma::Graph;
 use std::{
@@ -15,6 +16,7 @@ use std::{
 };
 
 const MARKS: [&str; 3] = ["package.json", "nodes", USUAL];
+const UNTITLED: &str = "Untitled";
 const ENTRIES: usize = 20_000;
 const BYTES: u64 = 4 << 30;
 
@@ -47,26 +49,25 @@ fn is_gemma(root: &Path) -> bool {
     root.join("libraries/core/package.json").is_file()
 }
 
-pub fn suggest(current: Option<&Path>) -> Option<PathBuf> {
+pub fn suggest(file: &Path) -> Option<PathBuf> {
     let folder = folder()?;
-    let name = match current {
-        None => "Untitled".to_owned(),
-        Some(file) => {
-            let mut around = file.ancestors().skip(1);
-            let gemma = around.find(|dir| is_gemma(dir));
-            let stands = file.parent().is_some_and(Path::is_dir);
-            if gemma.is_none() && stands && !file.starts_with(&folder) {
-                return None;
-            }
-            if gemma == file.parent() {
-                "Untitled".into()
-            } else {
-                title(file)
-            }
-        }
+    let mut around = file.ancestors().skip(1);
+    let gemma = around.find(|dir| is_gemma(dir));
+    let stands = file.parent().is_some_and(Path::is_dir);
+    if gemma.is_none() && stands && !file.starts_with(&folder) {
+        return None;
+    }
+    let name = if gemma == file.parent() {
+        UNTITLED.into()
+    } else {
+        title(file)
     };
-    fs::create_dir_all(&folder).ok()?;
-    let entries = fs::read_dir(&folder).ok()?.flatten();
+    free(&folder, &name).ok()
+}
+
+fn free(folder: &Path, name: &str) -> io::Result<PathBuf> {
+    fs::create_dir_all(folder)?;
+    let entries = fs::read_dir(folder)?.flatten();
     let taken: HashSet<_> = entries
         .map(|entry| {
             let path = entry.path();
@@ -79,13 +80,47 @@ pub fn suggest(current: Option<&Path>) -> Option<PathBuf> {
         })
         .collect();
     let mut names = (0..).map(|n| match n {
-        0 => name.clone(),
-        n if name == "Untitled" => format!("{name} {}", n + 1),
+        0 => name.to_owned(),
+        n if name == UNTITLED => format!("{name} {}", n + 1),
         1 => format!("{name} copy"),
         n => format!("{name} copy {n}"),
     });
     let free = |name: &String| !taken.contains(&title(&Path::new(name).join(USUAL)).to_lowercase());
-    Some(folder.join(names.find(free)?))
+    Ok(folder.join(names.find(free).expect("endless names")))
+}
+
+fn untitled(name: &str) -> bool {
+    name.strip_prefix(UNTITLED).is_some_and(|rest| {
+        let number = rest.strip_prefix(' ');
+        rest.is_empty() || number.is_some_and(|n| n.parse::<u32>().is_ok())
+    })
+}
+
+pub fn begin() -> io::Result<PathBuf> {
+    let folder = folder().ok_or_else(|| io::Error::other("There is no folder for projects."))?;
+    create(&free(&folder, UNTITLED)?, EMPTY.as_bytes())
+}
+
+pub fn sweep(project: &Path) {
+    let folder = project.parent().unwrap_or(project);
+    let name = folder.file_name().unwrap_or_default();
+    if !untitled(&name.to_string_lossy()) || !project.ends_with(USUAL) {
+        return;
+    }
+    let bare = |entry: fs::DirEntry| match entry.file_name() {
+        name if name == USUAL => true,
+        name if name == "nodes" => {
+            fs::read_dir(entry.path()).is_ok_and(|mut nodes| nodes.next().is_none())
+        }
+        _ => false,
+    };
+    let bare = fs::read_dir(folder).is_ok_and(|mut entries| entries.all(|e| e.is_ok_and(bare)));
+    let empty = || Workspace::read(project).is_ok_and(|workspace| workspace.is_empty());
+    if folder.parent() == self::folder().as_deref() && bare && empty() {
+        let _ = fs::remove_file(project);
+        let _ = fs::remove_dir(folder.join("nodes"));
+        let _ = fs::remove_dir(folder);
+    }
 }
 
 fn ending(path: &Path) -> bool {
@@ -535,20 +570,39 @@ pub(in crate::editor) mod tests {
         fs::rename(file.parent().unwrap(), &moved).unwrap();
         assert_eq!(root(&moved.join(USUAL)), Some(moved.clone()));
 
-        assert_eq!(
-            suggest(Some(&moved.join(USUAL))),
-            Some(home.join("Dawn copy"))
-        );
+        assert_eq!(suggest(&moved.join(USUAL)), Some(home.join("Dawn copy")));
         create(&home.join("Dawn copy"), b"").unwrap();
+        assert_eq!(suggest(&moved.join(USUAL)), Some(home.join("Dawn copy 2")));
+        assert_eq!(suggest(Path::new("/night.json")), None);
         assert_eq!(
-            suggest(Some(&moved.join(USUAL))),
-            Some(home.join("Dawn copy 2"))
-        );
-        assert_eq!(suggest(Some(Path::new("/night.json"))), None);
-        assert_eq!(
-            suggest(Some(Path::new("/gone/night.json"))),
+            suggest(Path::new("/gone/night.json")),
             Some(home.join("Night"))
         );
+    }
+
+    #[test]
+    fn a_new_project_takes_the_next_free_name_and_goes_again_only_while_it_is_bare() {
+        let top = shared();
+        let new = || begin().unwrap();
+        let name = |file: &Path| {
+            let folder = file.parent().unwrap().strip_prefix(top).unwrap();
+            folder.to_str().unwrap().to_owned()
+        };
+        fs::create_dir(top.join("untitled 2")).unwrap();
+        let (one, three) = (new(), new());
+        assert_eq!([name(&one), name(&three)], ["Untitled", "Untitled 3"]);
+        sweep(&one);
+        assert!(!one.parent().unwrap().exists() && three.is_file());
+        assert_eq!(new(), one);
+
+        put(one.with_file_name("nodes/a.js"), "");
+        sweep(&one);
+        put(three.clone(), &graph(&["a"]));
+        sweep(&three);
+        let named = create(&top.join("Untitled song"), EMPTY.as_bytes()).unwrap();
+        sweep(&named);
+        assert!(one.is_file() && three.is_file() && named.is_file());
+        fs::remove_dir(top.join("untitled 2")).unwrap();
     }
 
     #[test]

@@ -79,9 +79,10 @@ function goods() {
     }
 
     function wave(of, x, y, width, height, color, weight = 1.6) {
-      const count = Math.max(12, Math.round(width / 2.5));
-      const at = i => `${(x + width * i / count).toFixed(1)} ${(y - height / 2 * Math.max(-1, Math.min(1, of(i / count)))).toFixed(1)}`;
-      p.path("M" + Array.from({ length: count + 1 }, (_, i) => at(i)).join("L"), color, weight);
+      const count = Math.max(5, Math.round(width / (2.2 * weight))), pitch = width / count;
+      const tall = i => Math.max(0.04, ...[0, 0.25, 0.5, 0.75, 1].map(k => Math.min(1, Math.abs(of((i + k) / count))))) * height / 2;
+      p.path(Array.from({ length: count }, (_, i) => `M${(x + (i + 0.5) * pitch).toFixed(1)} ${(y - tall(i)).toFixed(1)}v${(2 * tall(i)).toFixed(1)}`).join(""),
+        color, weight);
     }
 
     function value(value, { x, y, width, size = 18, height = 1.3 * size, color, digits, shape }) {

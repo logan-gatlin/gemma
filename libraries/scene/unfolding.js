@@ -1,10 +1,8 @@
 import { polyline } from "@gemma/graphics";
-import { at, chain, gather, memo, plan, still } from "./attachment.js";
+import { at, chain, distance, gather, memo, plan, still } from "./attachment.js";
 import { area, crop, line } from "./clipping.js";
 
-const { hypot, max, min, round } = Math;
-
-const apart = (a, b) => hypot(b[0] - a[0], b[1] - a[1]);
+const { max, min, round } = Math;
 
 export const unfold = memo(faces => {
   const { sheets, joints, cells, own, largest } = plan(faces), places = [], space = 0.25 * largest;
@@ -45,9 +43,9 @@ export const unfold = memo(faces => {
   const folds = [], cuts = [], near = 1e-6 * largest;
   settled.forEach((points, face) => points.forEach((from, i) => {
     const to = points[(i + 1) % points.length], joint = joints[face][i];
-    if (apart(from, to) <= near) return;
+    if (distance(from, to) <= near) return;
     const other = joint && settled[joint.face], ends = other && [other[(joint.edge + 1) % other.length], other[joint.edge]];
-    const together = ends && [from, to].every((p, k) => apart(p, ends[k]) <= near);
+    const together = ends && [from, to].every((p, k) => distance(p, ends[k]) <= near);
     if (!together) cuts.push([from, to]);
     else if (face < joint.face || face === joint.face && i < joint.edge) folds.push([from, to]);
   }));
@@ -58,8 +56,8 @@ function join(edges, near) {
   const left = edges.slice(), outlines = [];
   while (left.length) {
     const [[first, second]] = left.splice(0, 1), outline = [first];
-    for (let end = second; apart(end, first) > near;) {
-      const next = left.findIndex(([from]) => apart(from, end) <= near);
+    for (let end = second; distance(end, first) > near;) {
+      const next = left.findIndex(([from]) => distance(from, end) <= near);
       if (next < 0) break;
       const [[from, to]] = left.splice(next, 1);
       outline.push(from), end = to;
@@ -75,7 +73,7 @@ const frame = points => points.reduce(([left, bottom, right, top], [x, y]) =>
 const paper = [0.97, 0.953, 0.9, 1], ink = [0.15, 0.19, 0.21, 1];
 
 export function rhythm([from, to], pen) {
-  const length = apart(from, to), step = length / (max(1, round((length / pen + 3) / 7)) - 3 / 7);
+  const length = distance(from, to), step = length / (max(1, round((length / pen + 3) / 7)) - 3 / 7);
   return [step * 4 / 7, step * 3 / 7];
 }
 

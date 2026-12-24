@@ -830,23 +830,27 @@ async fn input_shapes_propagate_through_a_graph_before_execution() {
 }
 
 #[tokio::test]
-async fn a_still_node_runs_again_after_an_error_that_can_pass() {
+async fn a_node_waits_for_a_late_picture_and_says_so_after_a_while() {
     let mut engine = Engine::new().unwrap();
     let source = "let tries = 0;
         export default { outputs: { tries: number() }, execute() {
             const { card } = globalThis[Symbol.for('gemma.media')];
-            if (!tries++) throw card.trouble('late');
+            if (tries++ < 8) throw card.trouble('late');
             return { tries };
         } };";
     engine.register("shy", source).await.unwrap();
     let mut live = engine.live(&single("shy")).unwrap();
+    for _ in 0..7 {
+        live.refresh(&["n".into()]).unwrap();
+        assert!(live.errors().is_empty());
+    }
     live.refresh(&["n".into()]).unwrap();
     assert!(live.errors()["n"].contains("still at work"));
     live.advance_to(std::time::Duration::from_secs(1), 120)
         .unwrap();
     live.refresh(&["n".into()]).unwrap();
     assert!(live.errors().is_empty());
-    assert_eq!(live.results()["n"]["tries"], 2);
+    assert_eq!(live.results()["n"]["tries"], 9);
 }
 
 #[tokio::test]
@@ -878,15 +882,15 @@ async fn every_picture_fits_every_picture_port_and_reads_in_every_format() {
     assert_eq!(
         live.results()["read"]["text"],
         json!([
-            "255,128,0,51 1,0.502,0,0.2 29 0.114",
-            "255,64,0,255 2,0.25,-1,1 136 0.532",
-            "51,51,51,255 0.2,0.2,0.2,1 51 0.2",
-            "64,64,64,255 0.25,0.25,0.25,1 64 0.25",
+            "255,128,0,51 1,0.216,0,0.2 19 0.073",
+            "255,137,0,255 2,0.25,-1,1 136 0.532",
+            "124,124,124,255 0.2,0.2,0.2,1 51 0.2",
+            "137,137,137,255 0.25,0.25,0.25,1 64 0.25",
         ])
     );
     let frame = look(&mut live, &["read".into()], None);
     let card = frame.displays["read"].to_string();
-    assert!(card.contains("255,128,0,51 29"), "{card}");
+    assert!(card.contains("255,128,0,51 19"), "{card}");
 }
 
 #[tokio::test]

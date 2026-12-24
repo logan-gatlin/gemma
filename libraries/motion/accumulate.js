@@ -18,11 +18,11 @@ export default {
   inputs: { rate: number(), reset: role("optional", boolean()) },
   outputs: { value: number() },
   labels: { outputs: { value: "Total" } },
-  execute({ inputs: { rate, reset }, previous, simulationHz, saveState, rest }) {
+  execute({ inputs: { rate, reset }, previous, delta, simulationHz, saveState, rest }) {
     if (reset || !rate) rest();
     let state = previous?.state ?? { sum: 0, rest: 0 };
     if (reset || previous?.inputs.reset) state = { sum: 0, rest: 0 };
-    else if (previous) state = add(state, previous.inputs.rate ?? 0);
+    else if (previous) state = add(state, (previous.inputs.rate ?? 0) * Math.round(delta * simulationHz));
     saveState(state);
     return { value: (state.sum + state.rest) / simulationHz };
   },

@@ -62,12 +62,7 @@ impl Lab {
             "simulation_hz": 1000,
             "nodes": [
                 {"id": "source", "kind": "@gemma/graphics#image", "config": {"path": path}},
-                {"id": "next", "kind": "@gemma/graphics#composite"},
             ],
-            "connections": [{
-                "from": {"node": "source", "port": "image"},
-                "to": {"node": "next", "port": "foreground"},
-            }],
         }))
         .unwrap()
     }
@@ -82,13 +77,13 @@ impl Lab {
         assert!(self.live.settle(LONG).unwrap());
         let tick = self.live.step().unwrap().tick.unwrap();
         let time = Duration::from_millis(tick);
-        self.live.refresh_at(&["next".into()], time).unwrap();
-        let image = self.live.results()["next"]["image"].clone();
+        self.live.refresh_at(&["source".into()], time).unwrap();
+        let image = self.live.results()["source"]["image"].clone();
         if image.is_null() {
             return None;
         }
         assert_eq!(image["texture"]["format"], "rgba8");
-        let buffer = self.live.read_buffer("next", "image", None).unwrap();
+        let buffer = self.live.read_buffer("source", "image", None).unwrap();
         let MediaBuffer::Bytes(bytes) = buffer else {
             panic!("expected bytes")
         };

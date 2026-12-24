@@ -20,7 +20,7 @@ use std::collections::HashMap;
 
 const HEAD: f32 = 72.;
 const SEARCH: f32 = 460.;
-const SIDE: f32 = 190.;
+const SIDE: f32 = 200.;
 const RADIUS: f32 = 5.;
 const FRAME: f32 = 6.;
 const FRAME_COLOR: u32 = 0xffb45c;
@@ -767,7 +767,12 @@ impl Gallery {
             .h(px(HEAD))
             .px(px(SIDE))
             .justify_center()
-            .child(self.field(stage.browsing, cx).w_full().max_w(px(SEARCH)))
+            .child(
+                self.field(stage.browsing, cx)
+                    .w_full()
+                    .max_w(px(SEARCH))
+                    .when(self.bare(), |s| s.opacity(0.)),
+            )
             .child(
                 row()
                     .absolute()
@@ -839,14 +844,7 @@ impl Gallery {
             .right_0()
             .items_center()
             .gap(px(14.))
-            .when(empty && self.bare(), |s| {
-                let new = cx.listener(|_, _: &MouseDownEvent, _, cx| {
-                    cx.stop_propagation();
-                    cx.emit(GalleryEvent::New);
-                });
-                s.child(muted("No projects yet"))
-                    .child(small("New project…", true).on_mouse_down(MouseButton::Left, new))
-            })
+            .when(empty && self.bare(), |s| s.child(muted("No projects yet")))
             .when(!empty, |s| {
                 s.child(
                     library::one_line(div())

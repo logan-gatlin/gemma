@@ -33,7 +33,7 @@ use super::{
     stash::{Fit, Fitted, Goal, Note},
     surface::Drawing,
     trace,
-    workspace::{self, Layout, Revision, Workspace},
+    workspace::{self, EMPTY, Layout, Revision, Workspace},
 };
 pub(super) use file::{Arrival, Fate, close};
 
@@ -509,8 +509,6 @@ fn evaluate(doc: &mut Document, catalog: &mut Catalog, edit: Edit) -> Reply {
 type Replies = asynchronous::UnboundedSender<Reply>;
 const MAX_PENDING: usize = 4096;
 
-const EMPTY: &str = r#"{"graph":{"nodes":[]}}"#;
-
 enum Origin {
     Scene(String),
     File(PathBuf, Option<mpsc::Receiver<()>>),
@@ -788,6 +786,8 @@ fn serve(
     let mut notified = false;
     let mut flipped = Flipped::default();
     let mut portraits: VecDeque<(Vec<String>, mpsc::Sender<_>)> = VecDeque::new();
+    let mut drawn = Instant::now();
+    let mut put_off = None;
     loop {
         while let Some((nodes, picture)) = portraits.pop_front() {
             let taken = doc.live.picture(&nodes);
@@ -821,7 +821,9 @@ fn serve(
         let paused = clock.awaits_results();
         let developing = (!portraits.is_empty()).then_some(DEVELOPING);
         let wait = [wait.or(paused), developing].into_iter().flatten().min();
-        let job = if let Some(wait) = wait {
+        let job = if put_off.is_some() && !clock.hides(now, drawn) {
+            put_off.take().unwrap()
+        } else if let Some(wait) = wait {
             match jobs.recv_timeout(wait) {
                 Ok(job) => job,
                 Err(mpsc::RecvTimeoutError::Disconnected) => break,
@@ -839,7 +841,7 @@ fn serve(
                         clock.fault(e);
                         true
                     });
-                    if changed && !notified {
+                    if changed && !notified && !clock.hides(Instant::now(), drawn) {
                         if replies.unbounded_send(Reply::SimulationDue).is_err() {
                             break;
                         }
@@ -853,6 +855,11 @@ fn serve(
         } else {
             break;
         };
+        let frame = matches!(job, Job::Frame(_));
+        if frame && put_off.is_none() && clock.hides(Instant::now(), drawn) {
+            put_off = Some(job);
+            continue;
+        }
         let at = match &job {
             Job::StartScrub(_)
             | Job::StartAhead(_)
@@ -870,7 +877,7 @@ fn serve(
                 clock.fault(e);
                 true
             });
-            if changed && !notified && !matches!(job, Job::Frame(_)) {
+            if changed && !notified && !frame && !clock.hides(Instant::now(), drawn) {
                 if replies.unbounded_send(Reply::SimulationDue).is_err() {
                     break;
                 }
@@ -927,6 +934,7 @@ fn serve(
             if paint.send(Box::new(finish)).is_err() {
                 break;
             }
+            drawn = Instant::now();
             continue;
         } else if let Job::Restore(revision, file) = job {
             let result = revision
@@ -1922,7 +1930,7 @@ impl Worker {
             return Ok(());
         }
         if let Reply::SourcesChanged(checks) = reply {
-            self.dirty = Some(checks);
+            self.dirty = (!self.away()).then_some(checks);
             return Ok(());
         }
         let reloading = self.state == State::Reloading;

@@ -28,14 +28,17 @@ export default {
     if (media(shapes.value)) throw "Trail keeps numbers, points and texts, not pictures, sounds or meshes.";
     return { trail: array(connected.includes("value") ? shapes.value : number()) };
   },
-  execute({ inputs: { value, duration, count }, previous, simulationHz, saveState, rest }) {
+  execute({ inputs: { value, duration, count }, previous, delta, simulationHz, saveState, rest }) {
     if (value === null || duration === null || count === null) {
       saveState(null);
       rest();
       return null;
     }
     const span = Math.max(0, Math.min(longest, duration)) * simulationHz;
-    const past = [...(previous?.state ?? []), value].slice(-Math.ceil(span) - 1), last = past.length - 1;
+    const room = Math.ceil(span) + 1, ticks = Math.round(delta * simulationHz), old = previous?.state ?? [];
+    const missed = old.length ? Math.min(ticks - 1, room) : 0;
+    const passed = Array.from({ length: missed }, (_, i) => between(old.at(-1), value, 1 - (missed - i) / ticks));
+    const past = [...old, ...passed, value].slice(-room), last = past.length - 1;
     saveState(past);
     const parts = Math.max(1, Math.min(most, Math.floor(count))) - 1;
     return { trail: Array.from({ length: parts + 1 }, (_, i) => {

@@ -1,4 +1,5 @@
-import { gp, instruments, transforms, ui } from "@gemma/core";
+import { gp, instruments, transforms, ui, vectors } from "@gemma/core";
+import { orbit } from "./orbit.js";
 import {
   axisFree, clamp, coordinates, drags, free, hold, neighbors, shrink, sizeFor, sizes, snap, whole, windowHeight, wound, zoomKeys,
 } from "./table.js";
@@ -6,15 +7,7 @@ import {
 const square = 21, width = 270, height = 190, middle = [width / 2, height / 2 - 6], reach = [4, 3, 4];
 const windows = [height + 6, height + 10 + windowHeight], tall = windows[1] + windowHeight;
 const ring = 62, largest = 2.2, plate = [width - 60, height - 34];
-export const beam = ["#ff7a66", "#5fdc92", "#6fb4ff"];
-
-const yaw = 30 * Math.PI / 180, pitch = 22 * Math.PI / 180;
-const right = [Math.cos(yaw), 0, -Math.sin(yaw)];
-const up = [-Math.sin(yaw) * Math.sin(pitch), Math.cos(pitch), -Math.cos(yaw) * Math.sin(pitch)];
-export const toward = [Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch)];
-const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-const add = (a, b, k = 1) => a.map((n, i) => n + k * b[i]);
-const times = (a, k) => a.map(n => n * k);
+const { dot, plus, times } = vectors, { right, up, toward } = orbit([30, 22]);
 export const project = v => [dot(right, v), -dot(up, v)];
 
 function gimbal([, y, z]) {
@@ -23,7 +16,7 @@ function gimbal([, y, z]) {
 }
 const around = ([from, to], degrees) => {
   const angle = degrees * Math.PI / 180;
-  return add(times(from, Math.cos(angle)), to, Math.sin(angle));
+  return plus(times(from, Math.cos(angle)), to, Math.sin(angle));
 };
 const loose = (connected, i) => [0, 1, 2].slice(i).every(j => axisFree(connected, "rotation", j));
 
@@ -75,7 +68,7 @@ export function stage({ position, rotation, scale, pivot, connected, square: cho
   const hub = present && position.map((n, i) => (n + pivot[i]) / size);
   const offset = present ? project(hub).map((v, i) => clamp(v * square, i ? 29 : 56) - v * square) : [0, 0];
   const px = v => project(v).map((n, i) => middle[i] + offset[i] + n * square);
-  const colors = instruments.axisInk;
+  const { axisInk: colors, axisGlow } = instruments;
 
   const room = instruments.face(width, height, p => {
     const { path, line } = p;
@@ -101,20 +94,20 @@ export function stage({ position, rotation, scale, pivot, connected, square: cho
   if (present) {
     const [x, y] = px(hub), foot = px([hub[0], 0, hub[2]]);
     const hoops = gimbal(rotation), turns = [0, 1, 2].map(i => loose(connected, i));
-    const beads = hoops.map((hoop, i) => add([x, y], project(around(hoop, rotation[i])), ring));
+    const beads = hoops.map((hoop, i) => plus([x, y], project(around(hoop, rotation[i])), ring));
     const [slides, lifts, sinks] = [0, 1, 2].map(i => axisFree(connected, "position", i));
 
     const uniform = typeof scale === "number" ? [scale, scale, scale] : scale, k = shrink(uniform, largest);
     const basis = transforms.from({ rotation });
     const turned = transforms.from({ rotation, scale: uniform.map(n => n * k) });
-    const at = v => px(add(hub, transforms.direction(turned, v.map((n, i) => n - pivot[i] / size))));
+    const at = v => px(plus(hub, transforms.direction(turned, plus(v, pivot, -1 / size))));
     const tags = [];
     for (const [axis, key] of ["x", "y", "z"].entries()) {
       const ray = project(basis[key]), length = Math.hypot(...ray);
       if (length < 0.2) continue;
       const tip = at([0, 1, 2].map(j => j === axis ? 1 : 0));
       const center = [0, 18, -18, 36, -36].map(offset => {
-        const [u, v] = add(add([x, y], ray, 94 / length), [-ray[1], ray[0]], offset / length);
+        const [u, v] = plus(plus([x, y], ray, 94 / length), [-ray[1], ray[0]], offset / length);
         return [Math.max(21, Math.min(width - 21, u)), Math.max(13, Math.min(height - 36, v))];
       }).find(([u, v]) => ![...beads, foot, ...tags.map(t => t.center)].some(([a, b]) =>
         Math.abs(u - a) < 37 && Math.abs(v - b) < 21));
@@ -130,7 +123,7 @@ export function stage({ position, rotation, scale, pivot, connected, square: cho
         let d = "", open = false;
         for (let a = 0; a <= 360; a += 6) {
           const v = around(hoops[i], a), shown = dot(toward, v) >= -0.001 === near;
-          if (shown) d += (open ? "L" : "M") + gp.point(add([x, y], project(v), ring));
+          if (shown) d += (open ? "L" : "M") + gp.point(plus([x, y], project(v), ring));
           open = shown;
         }
         path(d, colors[i] + (near ? "de" : "55"), near ? 2 : 1.4);
@@ -150,7 +143,7 @@ export function stage({ position, rotation, scale, pivot, connected, square: cho
         const from = at([0, 0, 0]), to = at(times(axis, 1.4));
         if (Math.hypot(to[0] - from[0], to[1] - from[1]) < 1) return;
         line(...from, ...to, "#0c1517b0", 4.5);
-        line(...from, ...to, beam[i], 2.4);
+        line(...from, ...to, axisGlow[i], 2.4);
       });
       [2, 1, 0].forEach(i => hoop(i, true));
 
@@ -163,7 +156,7 @@ export function stage({ position, rotation, scale, pivot, connected, square: cho
         draw.circle(cx, cy, r + 1.4, { fill: "#0c1517" });
         draw.circle(cx, cy, r, { fill: on ? linear(instruments.tint(color, 0.45), color) : linear("#dfe4e5", "#8d999c") });
       };
-      beads.forEach((at, i) => bead(at, 5.6, beam[i], turns[i]));
+      beads.forEach((at, i) => bead(at, 5.6, axisGlow[i], turns[i]));
       bead(foot, 4.6, "#b7c1c3", slides || sinks);
       p.disc(x, y, 6.5, slides || lifts ? "brass" : "steel");
     };

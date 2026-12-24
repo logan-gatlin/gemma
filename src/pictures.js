@@ -15,6 +15,9 @@
     rgba8: { channels: 4, Type: Uint8Array, most: 255 }, rgba16f: { channels: 4, Type: Float16Array, most: 1 },
     r8: { channels: 1, Type: Uint8Array, most: 255 }, r32f: { channels: 1, Type: Float32Array, most: 1 },
   };
+  const lights = Float32Array.from({ length: 256 }, (_, n) => light.linear(n / 255)), steps = 65535;
+  const shades = Uint8Array.from({ length: steps + 1 }, (_, n) => 255 * light.display(n / steps) + 0.5);
+  const part = n => n > 0 ? n < 1 ? n : 1 : 0, shade = n => shades[part(n) * steps + 0.5 | 0];
   const patiences = { tick: 1500, thread: 10_000, export: 90_000 };
   let taken = 0, fresh = 0, round = 0, patience = patiences.tick;
 
@@ -136,16 +139,18 @@
     return data instanceof Type ? data : new Type(data.buffer, data.byteOffset, data.byteLength / Type.BYTES_PER_ELEMENT);
   }
 
+  const entry = format => format === "rgba8" ? c => lights[c] : formats[format].most === 1 ? c => c : c => c / 255;
+
   function turn(data, from, to) {
     if (from === to) return data;
     const { most } = formats[from], { Type, most: full } = formats[to], bytes = Type === Uint8Array;
     const colored = from.startsWith("rgba"), step = colored ? 4 : 1, count = data.length / step;
-    const enter = most === 1 ? c => c : c => light.fromFile(c / most), leave = bytes ? c => 255 * light.toScreen(c) + 0.5 : c => c;
+    const enter = entry(from), leave = bytes ? shade : n => n, level = bytes ? n => 255 * part(n) + 0.5 : n => n;
     if (!to.startsWith("rgba")) {
       const out = new Type(count);
       for (let i = 0, at = 0; i < count; i++, at += step) {
-        const one = colored ? light.brightness(data[at], data[at + 1], data[at + 2]) * (data[at + 3] / most) / most : data[at] / most;
-        out[i] = bytes ? 255 * Math.min(1, Math.max(0, one)) + 0.5 : one;
+        const one = enter(data[at]);
+        out[i] = level(colored ? light.brightness(one, enter(data[at + 1]), enter(data[at + 2])) * data[at + 3] / most : one);
       }
       return out;
     }
@@ -155,7 +160,7 @@
         out[i] = leave(enter(data[at]));
         out[i + 1] = leave(enter(data[at + 1]));
         out[i + 2] = leave(enter(data[at + 2]));
-        out[i + 3] = bytes ? 255 * Math.min(1, Math.max(0, data[at + 3] / most)) + 0.5 : data[at + 3] / most;
+        out[i + 3] = level(data[at + 3] / most);
       } else {
         out[i] = out[i + 1] = out[i + 2] = leave(enter(data[at]));
         out[i + 3] = full;
@@ -205,14 +210,14 @@
       return { ...size, format, data: out };
     }
     const out = new Uint8ClampedArray(4 * columns * rows), { most } = formats[format];
-    const shade = most === 1 ? c => 255 * light.toScreen(c) : c => c;
+    const enter = entry(format);
     for (let row = 0, i = 0; row < rows; row++) for (let x = 0; x < across.length; x += tapsX, i += 4) {
       let r = 0, g = 0, b = 0, a = 0;
       for (let y = row * tapsY; y < (row + 1) * tapsY; y++) for (let k = x; k < x + tapsX; k++) {
         const at = 4 * (down[y] * width + across[k]), alpha = data[at + 3];
-        r += data[at] * alpha;
-        g += data[at + 1] * alpha;
-        b += data[at + 2] * alpha;
+        r += enter(data[at]) * alpha;
+        g += enter(data[at + 1]) * alpha;
+        b += enter(data[at + 2]) * alpha;
         a += alpha;
       }
       if (!a) continue;
@@ -344,7 +349,7 @@
   }
 
   return {
-    Seen, ROOM, card: Object.freeze({ wait, answer, trouble, words }), patient(kind) { patience = patiences[kind]; }, bytesOf, formatOf, read, samplesOf, receive, find, hold, land, tidy, flush, rest, follow, shownIn, late, blank, roomFor, glance, faultOf, portrait,
+    Seen, ROOM, card: Object.freeze({ wait, answer, trouble, words }), patient(kind) { patience = patiences[kind]; }, bytesOf, formatOf, read, samplesOf, receive, find, hold, land, tidy, flush, rest, follow, shownIn, late, blank, roomFor, glance, shrink, faultOf, portrait,
     enlist: desk => desks.add(desk), grow(bytes) { fresh += bytes; }, leave: id => rows.delete(id), rows,
   };
 })

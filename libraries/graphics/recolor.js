@@ -5,8 +5,8 @@ import { pass } from "./pass.js";
 import { bars, histogram } from "./tones.js";
 
 const code = count => `fn draw(at: vec2f) -> vec4f {
-  let c = lightOf(textureLoad(image0, vec2i(at), 0));
-  let level = brightnessOf(vec4f(displayRGB(c.rgb), c.a));
+  let c = textureLoad(image0, vec2i(at), 0);
+  let level = brightnessOf(vec4f(displayRGB(c.rgb / max(c.a, 1e-5)), 1));
   var color = settings.colors[0];
   for (var i = 1; i < ${count}; i++) {
     let start = settings.stops[i - 1].x;
@@ -14,7 +14,7 @@ const code = count => `fn draw(at: vec2f) -> vec4f {
       color = mix(settings.colors[i - 1], settings.colors[i], saturate((level - start) / max(settings.stops[i].x - start, 1e-6)));
     }
   }
-  return pictureOf(vec4f(linearRGB(color.rgb), c.a * color.a));
+  return c.a * color.a * vec4f(linearRGB(color.rgb), 1);
 }`;
 const { abs, max, min, round } = Math;
 const plain = [[0, 0, 0, 1], [1, 1, 1, 1]];
@@ -53,7 +53,7 @@ export default {
     const { image } = inputs, shade = gradient(inks(inputs), inputs, config.stops);
     if (!image || !shade) return null;
     const { width, height } = image.texture, { colors, stops } = shade;
-    return { image: pass({ width, height, images: [image], code: code(colors.length), deep: true,
+    return { image: pass({ width, height, images: [image], code: code(colors.length),
       settings: { colors, stops: stops.map(stop => [stop]) } }) };
   },
   actions: {

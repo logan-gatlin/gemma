@@ -88,8 +88,8 @@ function lanes(list) {
   const sounds = list.filter(Boolean), shown = sounds.slice(0, 24), step = (height - 12) / shown.length;
   return instruments.face(width, height, p => {
     p.well(0, 0, width, height);
-    shown.forEach((value, i) => p.wave(instruments.ripple(value), edge, 6 + (i + 0.5) * step, width - 2 * edge, Math.min(44, 1.5 * step),
-      tones[i % tones.length], shown.length > 8 ? 1 : 1.6));
+    shown.forEach((value, i) => p.wave(instruments.ripple(value), edge, 6 + (i + 0.5) * step, width - 2 * edge, Math.min(40, 0.86 * step),
+      tones[i % tones.length]));
   });
 }
 

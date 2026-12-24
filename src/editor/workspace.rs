@@ -29,6 +29,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+pub(super) const EMPTY: &str = r#"{"graph":{"nodes":[]}}"#;
 pub(super) const MISSING: &str = "The file does not exist.";
 const NO_PROJECT: &str = "This is not a project.";
 pub(super) const UNLOADED: &str =
@@ -244,6 +245,10 @@ impl Workspace {
 
     pub fn fresh() -> &'static str {
         include_str!("starter.json")
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.graph.nodes.is_empty() && self.graph.groups.is_empty()
     }
 
     #[cfg(test)]
@@ -771,9 +776,28 @@ impl Store {
         loaded: bool,
         notify: impl Fn(Event) + Send + 'static,
     ) -> Self {
+        self.follow(notify, move |present| {
+            create(&path, replace, workspace, &active, loaded, present)
+        })
+    }
+
+    pub fn rename(
+        &self,
+        from: PathBuf,
+        name: String,
+        notify: impl Fn(Event) + Send + 'static,
+    ) -> Self {
+        self.follow(notify, move |present| rename(&from, &name, present))
+    }
+
+    fn follow(
+        &self,
+        notify: impl Fn(Event) + Send + 'static,
+        make: impl FnOnce(&Shared) -> Result<Created, Failure> + Send + 'static,
+    ) -> Self {
         let present = self.shared.clone();
         Self::spawn(move |inbox, shared| {
-            let created = create(&path, replace, workspace, &active, loaded, &present);
+            let created = make(&present);
             let next = created.as_ref().ok().cloned();
             notify(Event::Created(created));
             if let Some(Created { path, revision, .. }) = next {
@@ -971,6 +995,22 @@ pub(super) fn place(path: &Path) -> io::Result<PathBuf> {
     }
 }
 
+fn rename(from: &Path, name: &str, present: &Shared) -> Result<Created, Failure> {
+    let turn = present.replacing.lock().unwrap();
+    let path = home::rename(from, name).map_err(|refusal| Failure::Other(refusal.text()))?;
+    present.leave();
+    drop(turn);
+    let contents = read(&path).map_err(|e| Failure::Other(e.to_string()))?;
+    Ok(Created {
+        path,
+        revision: Revision {
+            contents,
+            ..Revision::first()
+        },
+        apart: true,
+    })
+}
+
 fn create(
     chosen: &Path,
     replace: bool,
@@ -998,6 +1038,7 @@ fn create(
         let (path, json) = copied.map_err(broken)?;
         present.leave();
         present.settle();
+        home::sweep(active);
         return Ok(Created {
             path,
             revision: revision(json),
@@ -1057,6 +1098,9 @@ fn create(
     present.leave();
     drop(turn);
     present.settle();
+    if path != active {
+        home::sweep(active);
+    }
     Ok(Created {
         path,
         revision: revision(json),

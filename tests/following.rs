@@ -2,7 +2,7 @@ mod common;
 use common::library_node;
 use gemma::{Engine, Graph, Values};
 use serde_json::{Value, json};
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, time::Duration};
 
 const RATES: [u32; 4] = [24, 60, 120, 1000];
 
@@ -108,6 +108,40 @@ async fn trail_reads_the_past_between_the_ticks() {
             for (found, expected) in trail.iter().zip(expected) {
                 near(found, expected, "trail");
             }
+        }
+    }
+}
+
+#[tokio::test]
+async fn accumulate_and_trail_count_the_ticks_that_a_leap_left_out() {
+    for (kind, port, out, config) in [
+        ("accumulate", "rate", "value", json!({})),
+        ("trail", "value", "trail", json!({"duration":1,"count":3})),
+    ] {
+        let mut engine = Engine::new().unwrap();
+        let source = "export default { outputs: { t: number(), two: number() },
+            execute: () => ({ t: performance.now() / 1000, two: 2 }) }";
+        engine.register("source", source).await.unwrap();
+        engine.register("node", library_node(kind)).await.unwrap();
+        let from = if kind == "trail" { "t" } else { "two" };
+        let graph: Graph = serde_json::from_value(json!({
+            "simulation_hz": 120,
+            "nodes": [{"id":"source","kind":"source"},{"id":"node","kind":"node","config":config}],
+            "connections": [{"from":{"node":"source","port":from},"to":{"node":"node","port":port}}],
+        }))
+        .unwrap();
+        let mut live = engine.live(&graph).unwrap();
+        let [half, two] = [0.5, 2.].map(Duration::from_secs_f64);
+        live.advance_to(half, 1000).unwrap();
+        live.leap_to(two).unwrap();
+        live.refresh_at(&["node".into()], two).unwrap();
+        let found = &live.results()["node"][out];
+        if kind == "trail" {
+            for (i, expected) in [1., 1.5, 2.].into_iter().enumerate() {
+                near(&found[i], expected, "trail");
+            }
+        } else {
+            near(found, 4., "total");
         }
     }
 }

@@ -399,6 +399,63 @@ async fn an_alarm_rings_after_its_time_and_repeats_while_start_is_held() {
 }
 
 #[tokio::test]
+async fn an_alarm_that_was_due_in_a_leap_rings_once() {
+    let engine = library(&["alarm"]).await;
+    let config = json!({"duration":0.005,"ring":0.002,"startPressed":true});
+    let g = graph(json!([{"id":"a","kind":"alarm","config":config}]), &[]);
+    let mut live = engine.live(&g).unwrap();
+    live.advance_to(ms(3), 10).unwrap();
+    live.leap_to(ms(100)).unwrap();
+    let rings = [100, 101, 102, 104, 105].map(|at| {
+        live.refresh_at(&["a".into()], ms(at)).unwrap();
+        live.results()["a"]["value"] == true
+    });
+    assert_eq!(rings, [true, true, false, false, true]);
+}
+
+#[tokio::test]
+async fn a_leap_is_one_long_tick_that_brings_what_was_on_its_way() {
+    let mut engine = library(&["delay"]).await;
+    let source = "export default {
+        outputs: { n: number(), pulse: boolean(), delays: array(number()) },
+        execute() {
+            const n = Math.round(performance.now());
+            return { n, pulse: n === 3, delays: [0.01, 0.005] };
+        }
+    }";
+    let memory = "export default {
+        stateful: true, outputs: { delta: number(), runs: number() },
+        execute: ({ delta, previous }) => ({ delta, runs: (previous?.outputs.runs ?? 0) + 1 })
+    }";
+    engine.register("source", source).await.unwrap();
+    engine.register("memory", memory).await.unwrap();
+    let late = |id: &str| json!({"id":id,"kind":"delay","config":{"delay":0.01}});
+    let g = graph(
+        json!([{"id":"s","kind":"source"},{"id":"m","kind":"memory"},late("n"),late("pulse"),late("list")]),
+        &[
+            ("s", "n", "n", "value"),
+            ("s", "pulse", "pulse", "value"),
+            ("s", "pulse", "list", "value"),
+            ("s", "delays", "list", "delay"),
+        ],
+    );
+    let mut live = engine.live(&g).unwrap();
+    live.advance_to(ms(5), 10).unwrap();
+    let progress = live.leap_to(ms(500)).unwrap();
+    assert_eq!((progress.tick, progress.steps), (Some(500), 1));
+    let ids = ["m", "n", "pulse", "list"].map(String::from);
+    for (at, n, pulse) in [(500, 5, true), (501, 5, false), (510, 500, false)] {
+        live.refresh_at(&ids, ms(at)).unwrap();
+        let results = live.results();
+        assert_eq!(results["n"]["value"], n);
+        assert_eq!(results["pulse"]["value"], pulse);
+        assert_eq!(results["list"]["value"], json!([pulse, pulse]));
+        assert_eq!(results["m"]["runs"], at - 500 + 7);
+        assert_eq!(results["m"]["delta"], if at == 500 { 0.495 } else { 0.001 });
+    }
+}
+
+#[tokio::test]
 async fn a_large_chain_runs_with_a_flat_stack() {
     use gemma::{Connection, Endpoint, Node};
     let mut engine = Engine::new().unwrap();

@@ -339,12 +339,10 @@ function bend(t, normal, i, o, turn, mirror, sx, sy) {
 
 let picture = new Float16Array(0), whole = new BigUint64Array(0), depths = new Float32Array(0), ids = new Float32Array(0);
 let inks = new Float64Array(0);
-const steps = 65536, shades = Float16Array.from({ length: steps + 1 }, (_, i) => light.fromLight(i / steps));
-const shade = n => n >= 0 && n <= 1 ? shades[n * steps + 0.5 | 0] : light.fromLight(Math.min(65504, n));
 function put(at, r, g, b, alpha) {
-  picture[4 * at] = shade(r);
-  picture[4 * at + 1] = shade(g);
-  picture[4 * at + 2] = shade(b);
+  picture[4 * at] = Math.min(65504, r);
+  picture[4 * at + 1] = Math.min(65504, g);
+  picture[4 * at + 2] = Math.min(65504, b);
   picture[4 * at + 3] = alpha;
 }
 

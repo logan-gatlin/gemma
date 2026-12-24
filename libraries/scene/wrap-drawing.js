@@ -2,13 +2,13 @@ import { choice, input, instruments, number, role, ui, variadic } from "@gemma/c
 import { drawing, ellipse, polygon } from "@gemma/graphics";
 import { locate, Pieces, pieces, spread } from "./attachment.js";
 import { actions, mat } from "./net-view.js";
+import { angles, home } from "./orbit.js";
 import { previewBox } from "./primitives.js";
 import { plural } from "./rows.js";
 import { kept } from "./solids.js";
 import { Surface } from "./surface.js";
 import { actions as sights, solid, width } from "./surface-view.js";
 import { net, unfold } from "./unfolding.js";
-import { home } from "./viewer.js";
 
 const low = 203;
 const layers = values => Object.keys(values).filter(name => /^drawing\d+$/.test(name));
@@ -29,7 +29,7 @@ const words = (text, color) => ui.fixed(width, 28, instruments.face(width, 28, p
 function covered(faces, pieces) {
   if (!pieces) return words();
   const names = pieces.map(({ face }) => faces?.find(({ id }) => id === face)?.name).filter(name => name !== undefined);
-  return names.length ? words(plural(names.length, "piece") + ": " + names.join(", "), instruments.mint) : words("None", instruments.low);
+  return names.length ? words(plural(names.length, "piece") + ": " + names.join(", "), instruments.mint) : words("Empty", instruments.low);
 }
 const sized = (faces, unit) => faces?.length ? words("Drawing, " + unfold(faces).size
   .map(n => instruments.formatNumber("default", n * unit, { compact: true }).text).join(" × ") + " px", instruments.mint) : words();
@@ -57,7 +57,7 @@ export default {
   config: { sheet: "Paper", view: home },
   validate: {
     sheet: choice("Paper", "Clear"),
-    view: v => Array.isArray(v) && v.length === 2 && v.every(Number.isFinite) && Math.abs(v[1]) <= 90,
+    view: angles,
   },
   execute({ inputs, config }) {
     const { mesh, face, u, v, angle, pixels } = inputs;
@@ -77,7 +77,7 @@ export default {
     const missing = mesh && !spot && ![face, u, v].includes(null) && "No face " + face;
     return [ui.row([
       ui.column([
-        instruments.mount(solid({ mesh, view: config.view, height: Math.max(low, 35 * jacks.length - 7), pieces: shown?.pieces, note }),
+        instruments.mount(solid({ preview, mesh, view: config.view, height: Math.max(low, 35 * jacks.length - 7), pieces: shown?.pieces, note }),
           Object.fromEntries(jacks.map((input, i) => [input, 14 + 35 * i]))),
         ui.column([
           setting("face", { format: "integer" }),
@@ -94,7 +94,7 @@ export default {
         }),
         ui.column([
           ui.ports(missing ? words(missing, instruments.amber) : covered(mesh?.faces, cut), { output: "pieces" }),
-          ui.ports(sized(pixels !== null && mesh?.faces, unit), { output: "net" }),
+          ui.ports(sized(context.output("net") && mesh.faces, unit), { output: "net" }),
           instruments.bank("sheet", ["Paper", "Clear"], { label: "Backing" }),
         ]),
       ], { gap: "section" }),

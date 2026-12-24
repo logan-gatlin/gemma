@@ -3,10 +3,10 @@ import { pass } from "./pass.js";
 
 const modes = ["Soft", "Clip"];
 const code = `fn draw(at: vec2f) -> vec4f {
-  let c = lightOf(textureLoad(image0, vec2i(at), 0));
-  let light = max(c.rgb, vec3f(0)) * exp2(settings.exposure);
+  let c = textureLoad(image0, vec2i(at), 0);
+  let light = max(c.rgb, vec3f(0)) / max(c.a, 1e-5) * exp2(settings.exposure);
   let mapped = select(light, light / (1.0 + light), settings.soft > 0.0);
-  return pictureOf(vec4f(mapped, c.a));
+  return vec4f(mapped * c.a, c.a);
 }`;
 
 export default {

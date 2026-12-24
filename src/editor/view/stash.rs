@@ -39,10 +39,6 @@ pub(super) enum Thing {
     Project(PathBuf),
 }
 
-fn taken(name: &str) -> String {
-    format!("There is already one with the name {name}.")
-}
-
 impl Stash {
     pub(in crate::editor) fn wear(&mut self, node: &str, name: String) {
         self.worn.insert(node.to_owned(), name);
@@ -168,8 +164,7 @@ impl Editor {
                 match result {
                     Ok(Some(note)) => this.say(at, note, cx),
                     Ok(None) => {}
-                    Err(Refusal::Taken(name)) => this.refuse_at(at, taken(&name)),
-                    Err(Refusal::Other(reason)) => this.refuse_at(at, reason),
+                    Err(refusal) => this.refuse_at(at, refusal.text()),
                 }
                 this.look_again(cx);
                 cx.notify();
@@ -187,14 +182,15 @@ impl Editor {
         let Some(own) = home::own(project) else {
             return Some("It is not in your projects folder.");
         };
-        if self.file().is_some_and(|file| file.starts_with(&own)) {
+        let open = |file: &Path| file.starts_with(&own) && (whole || file != project);
+        if self.file().is_some_and(open) {
             return Some("It is open.");
         }
         let shared = whole && self.gallery.read(cx).shares(&own, project);
         shared.then_some("Its folder has other projects in it.")
     }
 
-    fn look_again(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn look_again(&mut self, cx: &mut Context<Self>) {
         self.rescan_stash(cx);
         if self.file_bar.read(cx).gallery() {
             let current = self.file().map(Path::to_owned);

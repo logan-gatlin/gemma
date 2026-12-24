@@ -1,20 +1,14 @@
-import { gp, instruments } from "@gemma/core";
+import { gp, instruments, vectors } from "@gemma/core";
 import { projectLine, trim, unproject } from "./view.js";
 
 export const finderSize = { width: 284, height: 158 };
-const { ivory } = instruments;
+const { axisGlow, ivory } = instruments, { mix, plus, times } = vectors;
 const ground = "#2b4a47", lines = "#4d7470";
-const axisColors = ["#ff9386", "#8fdc9c", "#8cc0ff"];
-
-export const nice = n => {
-  const power = 10 ** Math.floor(Math.log10(n) + 1e-9), digit = n / power;
-  return Number((power * [1, 2, 5, 10].find(step => digit <= step * (1 + 1e-9))).toPrecision(1));
-};
 
 export function crop(points, planes) {
   for (const plane of planes) points = points.flatMap((a, i) => {
     const b = points[(i + 1) % points.length], from = plane(a), to = plane(b);
-    const cut = from < 0 !== to < 0 ? [a.map((n, k) => n + (b[k] - n) * from / (from - to))] : [];
+    const cut = from < 0 !== to < 0 ? [mix(a, b, from / (from - to))] : [];
     return from < 0 ? cut : [a, ...cut];
   });
   return points;
@@ -56,7 +50,7 @@ export function finder(p, camera, { x = 0, y = 0, width, height, margin = 12, fa
   if (floor.length > 2) draw.path(gp.trail(floor, true), { fill: ground });
   under?.(view);
 
-  const step = nice(camera.height / 8), aim = camera.eye.map((n, i) => n + camera.forward[i] * camera.distance);
+  const step = gp.roundUp(camera.height / 8), aim = plus(camera.eye, camera.forward, camera.distance);
   const [ox, oz] = [aim[0], aim[2]].map(n => Math.round(n / step) * step);
   let grid = "";
   for (let i = -12; i <= 12; i++) for (const [a, b] of [
@@ -68,15 +62,15 @@ export function finder(p, camera, { x = 0, y = 0, width, height, margin = 12, fa
   }
   if (grid) path(grid, lines, 0.8);
 
-  const reach = nice(camera.height / 5);
+  const reach = gp.roundUp(camera.height / 5);
   ["X", "Y", "Z"].forEach((name, i) => {
     const tip = [0, 0, 0];
     tip[i] = reach;
     const seen = sight([0, 0, 0], tip);
     if (!seen) return;
-    line(...seen[0], ...seen[1], axisColors[i], 1.8);
-    const beyond = sight(tip, tip.map(n => n * 1.3));
-    if (beyond) text(beyond[1][0], beyond[1][1] + 4, name, axisColors[i], 11);
+    line(...seen[0], ...seen[1], axisGlow[i], 1.8);
+    const beyond = sight(tip, times(tip, 1.3));
+    if (beyond) text(beyond[1][0], beyond[1][1] + 4, name, axisGlow[i], 11);
   });
   const tools = { ...view, sight, inner };
   scene?.(tools);

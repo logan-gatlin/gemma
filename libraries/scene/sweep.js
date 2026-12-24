@@ -1,8 +1,8 @@
-import { choice, input, instruments, number, ui } from "@gemma/core";
+import { choice, input, instruments, number, ui, vectors } from "@gemma/core";
 import { stepsOf, Surface } from "./surface.js";
-import { home } from "./viewer.js";
+import { angles, home } from "./orbit.js";
 import { knot, path, rectangle } from "@gemma/graphics";
-import { glassWidth, grasp, solidGlass, turnGlass } from "./solid-view.js";
+import { glassWidth, grasp, lookAround, solidGlass } from "./solid-view.js";
 import { kept, rails, sections, sweep } from "./solids.js";
 import { die, dieFace, guides, lookAt, paintSweep } from "./sweep-view.js";
 import { fits } from "./trace.js";
@@ -40,7 +40,7 @@ const slide = name => ({ start, config, connected, inputs, dx, dy, shift }) => {
     held = forward > 0 === ends.end - ends.start > 0.5 ? "start" : "end";
   }
 
-  const [from, to] = held === "start" ? [0, ends.end] : [ends.start, 1], hand = spots[held].map((n, i) => n + travel[i]), count = 400;
+  const [from, to] = held === "start" ? [0, ends.end] : [ends.start, 1], hand = vectors.plus(spots[held], travel), count = 400;
   const points = Array.from({ length: count + 1 }, (_, i) => spot(from + (to - from) * i / count));
   const strides = points.slice(1).map(([x, y], i) => hypot(x - points[i][0], y - points[i][1])), long = strides.reduce((sum, n) => sum + n, 0);
   if (!long) return {};
@@ -79,16 +79,13 @@ export default {
   outputs: { mesh: Surface },
   labels: { inputs: { divisions: "Curve steps" } },
   config: { join: "miter", view: home },
-  validate: {
-    join: choice(...Object.keys(joins)),
-    view: v => Array.isArray(v) && v.length === 2 && v.every(Number.isFinite) && abs(v[1]) <= 90,
-  },
+  validate: { join: choice(...Object.keys(joins)), view: angles },
   execute({ inputs, config: { join } }) {
     if (Object.values(inputs).includes(null)) return null;
     const { path, profile, roll, start, end, divisions } = inputs;
     return { mesh: solids(profile, path, stepsOf(divisions), join, clamp(start), clamp(end), roll) };
   },
-  actions: { turn: turnGlass, turnDie, pullStart: slide("start"), pullEnd: slide("end") },
+  actions: { look: lookAround, turnDie, pullStart: slide("start"), pullEnd: slide("end") },
   display(context) {
     const { ports } = context, preview = !ports.path.connected && !ports.profile.connected;
     const config = { ...context.config, divisions: instruments.sample(context, "divisions") };
@@ -100,8 +97,8 @@ export default {
     if (look && !Object.values(values).includes(null)) for (const [key, action] of [["start", "pullStart"], ["end", "pullEnd"]]) {
       if (ports[key].connected) continue;
       const guide = guides(path), { position: [x, y], tangent: [tx, ty] } = guide.at(values[key] * guide.length);
-      const at = look.at([x, y, 0]), way = look.at([x + tx, y + ty, 0]).map((n, i) => (n - at[i]) / look.scale), long = hypot(...way);
-      handles.push({ at, action, way: key === "end" && long > 0.15 ? way.map(n => n / long) : null });
+      const at = look.at([x, y, 0]), way = vectors.minus(look.at([x + tx, y + ty, 0]), at);
+      handles.push({ at, action, way: key === "end" && hypot(...way) > 0.15 * look.scale ? vectors.unit(way) : null });
     }
     return [
       solidGlass({ preview, mesh: context.output("mesh"), scale: look?.scale, fault },

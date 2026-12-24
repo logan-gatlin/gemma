@@ -1,4 +1,4 @@
-import { boolean, gp, input, instruments, transform, transforms, ui, union, vector } from "@gemma/core";
+import { boolean, gp, input, instruments, transform, transforms, ui, union, vector, vectors } from "@gemma/core";
 import { depths, finite, spread } from "./placing.js";
 import { scope } from "./scope.js";
 import { coordinates, whole, windowHeight } from "./table.js";
@@ -15,7 +15,7 @@ function hold({ child, parent, position, rotation, scale }) {
   return { ...held, origin };
 }
 
-function linkage(parent, held, coupled) {
+function linkage(parent, held, reach) {
   return (p, px, tips) => {
     const { draw, line } = p;
     const a = parent && px(parent.origin), b = held && px(held.origin);
@@ -27,10 +27,11 @@ function linkage(parent, held, coupled) {
       }
       return;
     }
-    if (b && coupled) {
-      line(...a, ...b, "#070e10", 12);
-      line(...a, ...b, "#a5b7b7", 9);
-      line(...a, ...b, "#405458", 4);
+    if (b && reach) {
+      const end = vectors.mix(a, b, reach);
+      line(...a, ...end, "#070e10", 12);
+      line(...a, ...end, "#a5b7b7", 9);
+      line(...a, ...end, "#405458", 4);
     }
     const plate = (of, center, color, metal) => {
       const [x, y] = center, [u, v] = tips(of).map(px).map(t => [t[0] - x, t[1] - y]);
@@ -50,6 +51,7 @@ function linkage(parent, held, coupled) {
 
 const pane = 272;
 const glass = paint => ui.fixed(pane, windowHeight, instruments.face(pane, windowHeight, paint));
+const parts = ["position", "rotation", "scale"];
 
 export default {
   name: "Parent",
@@ -74,11 +76,13 @@ export default {
   },
   display(context) {
     const { ports } = context, values = Object.fromEntries(Object.keys(ports).map(key => [key, instruments.sample(context, key)]));
-    const parent = ports.parent.value, held = hold({ ...values, parent, child: ports.child.value });
+    const parent = ports.parent.value, made = hold({ ...values, parent, child: ports.child.value }), held = made && finite(made) ? made : null;
+    const ways = parts.map(key => values[key]).join(), moving = held && Object.fromEntries(Object.entries(held)
+      .map(([axis, way]) => [axis, way.map((n, i) => instruments.travel(axis + i, n, 300, ways))]));
     const solid = ["parent", "child"].some(key => ports[key].connected && depths(ports[key].shape).includes(3));
     const screen = scope({
-      width: pane, frames: [...(parent ? [{ of: parent, quiet: true }] : []), ...(held ? [{ of: held }] : [])], solid,
-      mechanism: linkage(parent, held, values.position),
+      width: pane, frames: [parent, held].filter(Boolean), solid,
+      mechanism: linkage(parent, moving, instruments.travel("reach", values.position ? 1 : 0)),
     });
     return [
       instruments.mount(screen.face, { parent: screen.tall / 2 - 20, child: screen.tall / 2 + 20 }),
@@ -86,7 +90,7 @@ export default {
         ui.ports(glass(p => whole(p, 0, held, solid)), { output: "transform" }),
         ui.ports(glass(p => coordinates(p, 0, held?.origin, solid ? 3 : 2)), { output: "position" }),
       ]),
-      ui.column(["position", "rotation", "scale"].map(key =>
+      ui.column(parts.map(key =>
         instruments.bank(key, [false, true], { labels: ["Stays", "Follows"], width: pane })), { gap: "tight" }),
     ];
   },
