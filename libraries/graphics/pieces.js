@@ -1,5 +1,5 @@
 import { array, number, string, struct, vector } from "@gemma/core";
-import { drawing, transform } from "./drawing.js";
+import { drawing, joined, partsOf, transform } from "./drawing.js";
 import { typeset } from "./typeset.js";
 
 const range = vector(2);
@@ -11,11 +11,8 @@ export const pieces = () => type;
 
 const { round } = Math;
 const tidy = n => round(n * 1e6) / 1e6 || 0;
-const tidied = ({ contours }) => ({ contours: contours.map(({ closed, knots }) => ({ closed, knots: knots.map(knot => knot.map(tidy)) })) });
-const moved = (drawing, matrix) => ({ layers: transform(drawing, matrix).layers.map(layer => ({ ...layer, path: tidied(layer.path) })) });
-const placed = ({ contours }, x, y) => ({ contours: contours.map(({ closed, knots }) => ({
-  closed, knots: knots.map(knot => [tidy(knot[0] + x), tidy(knot[1] + y), knot[2], knot[3], knot[4], knot[5]]),
-})) });
+export const tidied = ({ contours }) => ({ contours: contours.map(({ closed, knots }) => ({ closed, knots: knots.map(knot => knot.map(tidy)) })) });
+const placed = ({ position: [x, y], drawing }) => transform(drawing, [1, 0, 0, 1, x, y]).layers;
 
 export const units = { Characters: "character", Words: "word", Lines: "line" };
 
@@ -37,22 +34,17 @@ export function cut({ lines, letters, unit }, by, fill) {
   });
 }
 
-export const silhouette = elements => ({ contours: elements.flatMap(({ position: [x, y], drawing }) =>
-  drawing.layers.flatMap(({ path }) => placed(path, x, y).contours)) });
+export const silhouette = elements => joined(elements.flatMap(placed).flatMap(({ path }) => partsOf(path)));
 
 const flat = ({ fill, stroke }) => Array.isArray(fill) && !stroke;
 
 export function assemble(elements) {
   const layers = [];
-  for (const { position: [x, y], drawing } of elements) for (const layer of drawing.layers) {
-    if (!flat(layer)) {
-      layers.push(...moved({ layers: [layer] }, [1, 0, 0, 1, x, y]).layers);
-      continue;
-    }
-    if (!layer.fill[3]) continue;
-    const last = layers.at(-1), path = placed(layer.path, x, y);
-    if (last && flat(last) && last.fill.every((n, i) => n === layer.fill[i])) last.path.contours.push(...path.contours);
-    else layers.push({ ...layer, path });
+  for (const layer of elements.flatMap(placed)) {
+    if (flat(layer) && !layer.fill[3]) continue;
+    const last = layers.at(-1), path = partsOf(layer.path);
+    if (last && flat(last) && flat(layer) && last.fill.every((n, i) => n === layer.fill[i])) last.path.push(...path);
+    else layers.push({ ...layer, path: [...path] });
   }
   return { layers };
 }

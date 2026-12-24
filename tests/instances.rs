@@ -56,7 +56,7 @@ async fn probe(code: &str) -> Value {
         }};
         const posed = (item, values) => pose.execute({{ inputs: {{ ...fresh(pose), ...values }}, shapes: {{ elements: types.array(item) }}, connected: Object.keys(values), report() {{}} }});
         const area = (...points) => ({{ layers: [{{ path: {{ contours: [g.polyline(points, true)] }}, fill: [0, 0, 0, 1] }}] }});
-        const knots = ({{ path }}) => path.contours[0].knots.map(knot => knot.slice(0, 2));
+        const knots = ({{ path }}) => g.joined(path).contours[0].knots.map(knot => knot.slice(0, 2));
         const solid = ({{ divisions = 1, shape = "Box", ...sizes }} = {{}}) => mesh.execute({{
             inputs: {{ width: 1, height: 1, depth: 1, divisions, ...sizes }}, config: {{ shape }},
         }}).mesh;

@@ -494,14 +494,14 @@ fn a_custom_node_can_reposition_and_assemble_text_elements() {
     let package = folder.join("node_modules/@gemma/graphics");
     copy(Path::new("libraries/graphics"), &package);
     let mut engine = Engine::in_project(&folder, include_str!("../src/prelude.js"), None).unwrap();
-    let made = r#"import { assemble, cut, font, silhouette, typeset } from "@gemma/graphics";
+    let made = r#"import { assemble, cut, font, joined, silhouette, typeset } from "@gemma/graphics";
         export default {
             outputs: { same: any(), places: any(), rows: any(), font: any() },
             execute() {
                 const layout = typeset({ text: "AV\n\tH", position: [0, 0], size: 1000, leading: 1, tracking: 0, align: "Left", weight: "Regular" });
                 const elements = cut(layout, "Characters", [0, 0, 0, 1]), face = font("Regular"), H = face.glyph("H");
                 return {
-                    same: { drawing: assemble(elements), path: silhouette(elements), elements },
+                    same: { drawing: { layers: [{ path: joined(assemble(elements).layers[0].path), fill: [0, 0, 0, 1] }] }, path: silhouette(elements), elements },
                     places: layout.letters.map(({ x, y, width }) => [x, y, width]),
                     rows: layout.rows.map(({ y, left, right }) => [y, left, right]),
                     font: [face.em, face.capHeight, face.width(H), face.outline(H).contours.length],

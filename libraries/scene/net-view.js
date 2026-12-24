@@ -1,7 +1,8 @@
 import { gp, instruments, ui, vectors } from "@gemma/core";
 import { dash, markup, polyline } from "@gemma/graphics";
 import { grip, pin as peg } from "@gemma/graphics/board.js";
-import { along, at, axes, chain, inverse, nearest, plan } from "./attachment.js";
+import { chain } from "@gemma/graphics/drawing.js";
+import { along, at, axes, inverse, nearest, plan } from "./attachment.js";
 import { mark, reach, settle, start, tag, turn } from "./surface-view.js";
 import { rhythm, unfold } from "./unfolding.js";
 

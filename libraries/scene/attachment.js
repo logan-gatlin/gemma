@@ -1,5 +1,6 @@
 import { array, number, struct, transforms, vector, vectors } from "@gemma/core";
-import { bounds, dash, drawing, outline, transform } from "@gemma/graphics";
+import { bounds, dash, drawing, joined, outline, transform } from "@gemma/graphics";
+import { chain, still } from "@gemma/graphics/drawing.js";
 import { area, crop, cut, flipped, line, off } from "./clipping.js";
 import { surfacePoints } from "./surface.js";
 
@@ -9,13 +10,10 @@ export const Pieces = array(struct({ face: number(), size: vector(2), drawing: d
 
 export const along = ([a, b, c, d], [x, y]) => [a * x + c * y, b * x + d * y];
 export const at = (map, point) => plus(along(map, point), map.slice(4));
-export const chain = (outer, inner) =>
-  [...along(outer, inner), ...along(outer, inner.slice(2)), ...at(outer, inner.slice(4))];
 export const inverse = ([a, b, c, d, e, f]) => {
   const area = a * d - b * c, turn = [d / area, -b / area, -c / area, a / area];
   return [...turn, ...along(turn, [-e, -f])];
 };
-export const still = [1, 0, 0, 1, 0, 0];
 
 export const distance = (a, b) => hypot(b[0] - a[0], b[1] - a[1]);
 
@@ -180,8 +178,8 @@ export function pose(mesh, spot, angle) {
 const fills = memo(drawing => {
   const known = new Map();
   return fine => {
-    if (!known.has(fine)) known.set(fine, drawing.layers.flatMap(({ path, fill, stroke }) => {
-      const inside = { contours: path.contours.filter(contour => contour.closed) };
+    if (!known.has(fine)) known.set(fine, drawing.layers.flatMap(({ path: given, fill, stroke }) => {
+      const path = joined(given), inside = { contours: path.contours.filter(contour => contour.closed) };
       const covered = stroke?.width > 0 ? outline(dash(path, stroke.dash, stroke.offset), stroke, fine) : { contours: [] };
       return [[inside, fill], [covered, stroke?.paint]].flatMap(([path, fill]) => {
         const box = fill && bounds(path);
@@ -266,8 +264,8 @@ export function spread(faces, drawings, spot, { angle, scale }) {
         return !side || corners.some(corner => off(side, corner) > 0);
       }));
       if (!near.length) return [];
-      const { path, fill } = transform({ layers: [layer] }, total).layers[0];
-      const contours = near.flatMap(shape => cut(path.contours, shape, slack));
+      const { path, fill } = transform({ layers: [layer] }, total).layers[0], whole = joined(path);
+      const contours = near.flatMap(shape => cut(whole.contours, shape, slack));
       return contours.length ? [{ face, order, fill, contours, map: total }] : [];
     });
   });
@@ -280,8 +278,8 @@ export function gather(cuts, places) {
     const layer = { path: { contours }, fill }, moved = place ? transform({ layers: [layer] }, place).layers[0] : layer;
     const same = layers.findLast(other => other.order === order &&
       (Array.isArray(fill) || other.whole.every((n, i) => abs(n - whole[i]) <= 1e-6 * (i < 4 ? size : 1 + abs(n)))));
-    if (same) same.layer.path.contours.push(...moved.path.contours);
-    else layers.push({ order, whole, layer: { ...moved, path: { contours: [...moved.path.contours] } } });
+    if (same) same.layer.path.contours.push(...joined(moved.path).contours);
+    else layers.push({ order, whole, layer: { ...moved, path: { contours: [...joined(moved.path).contours] } } });
   }
   return layers.map(({ layer }) => layer);
 }

@@ -1408,7 +1408,8 @@
       return value;
     }
     if (spec.union) {
-      if (spec.union.some(member => matches(member, value) || Object.hasOwn(member, "literal") && member.literal === value)) return value;
+      const last = known.get(value);
+      if (spec.union.some(member => member === last || matches(member, value) || Object.hasOwn(member, "literal") && member.literal === value)) return value;
       const failures = [];
       for (const member of spec.union) {
         try {
@@ -1435,7 +1436,7 @@
     const long = length >= LONG && typeof spec.items === "string" && spec.items !== "any";
     if (long && scalars.get(value) === spec.items) return value;
     const copy = [];
-    let marked = lists.isHoled(value);
+    let marked = lists.isHoled(value), same = true;
     const holed = marked;
     for (let i = 0; i < length; i++) {
       const type = spec.tuple ? spec.tuple[i] : spec.items, item = value[i];
@@ -1443,12 +1444,12 @@
       const checked = item === 0 && type === "number" ? 0 : matches(type, item) || holed && item === null ? item
         : checkedValue(type, item, `${path}[${i}]`, wide);
       if (checked === null || lists.isHoled(checked) || lists.isPacked(checked) || lists.isNested(checked)) marked = true;
+      same &&= Object.is(checked, item);
       copy.push(checked);
     }
-    if (marked) lists.seal(copy);
-    else Object.freeze(copy);
-    if (long) scalars.set(copy, spec.items);
-    return passed(spec, copy);
+    const checked = marked ? lists.seal(copy) : same && Object.isFrozen(value) ? value : Object.freeze(copy);
+    if (long) scalars.set(checked, spec.items);
+    return passed(spec, checked);
   }
 
   const numeric = new WeakMap();

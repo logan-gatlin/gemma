@@ -19,7 +19,8 @@ const TOOLS: &str = r#"
     import { surfacePoints } from "ROOT/libraries/scene/surface.js";
     import mesh from "ROOT/libraries/scene/mesh.js";
     import pinned from "ROOT/libraries/scene/attach-to-surface.js";
-    import { at, chain, locate, pieces, plan, pose, spread, still } from "ROOT/libraries/scene/attachment.js";
+    import { at, locate, pieces, plan, pose, spread } from "ROOT/libraries/scene/attachment.js";
+    import { chain, still } from "ROOT/libraries/graphics/drawing.js";
     import { net, unfold } from "ROOT/libraries/scene/unfolding.js";
     const { abs, floor, hypot, max, min } = Math;
     const solid = (settings = {}) => {

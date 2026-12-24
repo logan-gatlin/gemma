@@ -8,7 +8,7 @@ const paint = union(vector(4), struct({
 }, "gradient"));
 const type = struct({
   layers: array(struct({
-    path: path(),
+    path: union(array(struct({ path: path(), at: vector(6) })), path()),
     fill: optional(paint),
     stroke: optional(struct({
       paint, width: number(), offset: number(), dash: array(number()),
@@ -43,12 +43,19 @@ function repaint(paint, matrix) {
   return { ...paint, from, to: [from[0] + x - along * px, from[1] + y - along * py] };
 }
 
+export const chain = ([a, b, c, d, e, f], [g, h, i, j, k, l]) =>
+  [a * g + c * h, b * g + d * h, a * i + c * j, b * i + d * j, a * k + c * l + e, b * k + d * l + f];
+export const still = [1, 0, 0, 1, 0, 0];
+export const partsOf = path => path.contours ? [{ path, at: still }] : path;
+export const joined = path => path.contours ? path : { contours: path.flatMap(({ path, at }) => moved(path, at).contours) };
+
 export function transform(value, matrix) {
   if (value.contours) return moved(value, matrix);
+  if (matrix.every((n, i) => n === still[i])) return value;
   const scale = sqrt(abs(matrix[0] * matrix[3] - matrix[1] * matrix[2]));
   return {
     layers: value.layers.map(({ path, fill, stroke }) => ({
-      path: moved(path, matrix),
+      path: partsOf(path).map(({ path, at }) => ({ path, at: chain(matrix, at) })),
       ...(fill && { fill: repaint(fill, matrix) }),
       ...(stroke && { stroke: {
         ...stroke, paint: repaint(stroke.paint, matrix),
@@ -62,8 +69,8 @@ const reach = { butt: 0, round: 1, square: Math.SQRT2 };
 
 export function bounds(value) {
   if (value.contours) return pathBounds(value);
-  return value.layers.flatMap(({ path, fill, stroke }) => {
-    const box = pathBounds(path);
+  return value.layers.flatMap(({ path: given, fill, stroke }) => {
+    const path = joined(given), box = pathBounds(path);
     if (!box) return [];
     const shut = path.contours.filter(contour => contour.closed);
     const area = fill && (shut.length === path.contours.length ? box : pathBounds({ contours: shut }));
@@ -204,7 +211,7 @@ export function markup({ layers }, { width, height, scale = 1, center = [0, 0], 
     return `${name}="url(#${key})"`;
   };
   const shapes = layers.map(({ path, fill, stroke }) => {
-    const { width, cap, join, offset } = stroke ?? {}, look = recall(path);
+    const { width, cap, join, offset } = stroke ?? {}, look = recall(joined(path));
     let text = "";
     const inside = fill ? look(`area ${digits}`, ({ contours }) => {
       const closed = { contours: contours.filter(contour => contour.closed) };

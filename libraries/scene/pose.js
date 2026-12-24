@@ -28,9 +28,9 @@ function pieceOf(item) {
   }
   return centered.get(item);
 }
-const posed = (piece, { position, rotation, scale, color, opacity }) => ({
-  ...piece, position: piece.position.map((n, axis) => n + position[axis]),
-  drawing: { layers: drawnAt(piece.drawing, transforms.from({ rotation, scale }), color, opacity) },
+const turned = change => ({ ...change, transform: transforms.from({ rotation: change.rotation, scale: change.scale }) });
+const posed = (piece, { position, transform, color, opacity }) => ({
+  ...piece, position: piece.position.map((n, axis) => n + position[axis]), drawing: { layers: drawnAt(piece.drawing, transform, color, opacity) },
 });
 
 function arrange({ elements, amount, ...change }, drawn) {
@@ -39,7 +39,7 @@ function arrange({ elements, amount, ...change }, drawn) {
   if (shares.length !== length) return { fault: plural(shares.length, "strength") + " for " + plural(length, "item") };
   if (!drawn) return { shares, by, ...moved(list, by, shares) };
   if (outsize(by)) return { fault: outsize(by) };
-  const parts = new Map(), partAt = share => parts.get(share) ?? parts.set(share, part(by, share)).get(share);
+  const parts = new Map(), partAt = share => parts.get(share) ?? parts.set(share, turned(part(by, share))).get(share);
   const from = list.map(pieceOf), to = from.map((piece, i) => shares[i] ? posed(piece, partAt(shares[i])) : piece);
   return { shares, by, from, drawing: assemble(to), elements: to.map((piece, i) => list[i].drawing ? piece : assemble([piece])) };
 }
@@ -92,7 +92,7 @@ function flat({ from, by, drawing, fault }, amount, { preview, locked }) {
   return board({ ...sheet, note, sheet: base, picture: drawing && picture([drawing], sheet, at) }, p => {
     if (preview) p.veil({ ground: instruments.paper });
     for (const [i, dx, dy] of [[0, 15, 0], [1, 0, -15]]) p.line(width - 26, height - 14, width - 26 + dx, height - 14 + dy, instruments.axisInk[i], 2);
-    hairline(p, silhouette([posed(last, { ...by, opacity: 1 })]), at, sheet, { stroke: "#1a2023a0", fill: "#1a202318" });
+    hairline(p, silhouette([posed(last, turned({ ...by, opacity: 1 }))]), at, sheet, { stroke: "#1a2023a0", fill: "#1a202318" });
     p.rod(...rod[0], ...rod[1], 3);
     pin(p, rod[1], { locked });
   }, note || locked ? [] : [grip(rod[1], "move")]);

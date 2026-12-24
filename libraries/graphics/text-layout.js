@@ -3,7 +3,7 @@ import { board, grip, hairline, paper, picture, pin, rescale, settle, squareRule
 import { drawing } from "./drawing.js";
 import { weights } from "./font.js";
 import { path } from "./knots.js";
-import { assemble, cut, groups, pieces, silhouette, units } from "./pieces.js";
+import { assemble, cut, groups, pieces, silhouette, tidied, units } from "./pieces.js";
 import { typeset } from "./typeset.js";
 
 const { hypot, max, min } = Math;
@@ -65,8 +65,8 @@ export default {
   execute({ inputs, config: { align, weight, unit }, connected }) {
     const ink = connected.includes("color") ? inputs.color : black;
     if (ink === null || inputs.text === null || measures.some(key => inputs[key] === null)) return null;
-    const elements = cut(typeset({ ...inputs, align, weight }), unit, rgba(ink));
-    return { drawing: assemble(elements), path: silhouette(elements), elements };
+    const fill = rgba(ink), elements = cut(typeset({ ...inputs, align, weight }), unit, fill), path = tidied(silhouette(elements));
+    return { drawing: { layers: fill[3] && path.contours.length ? [{ path, fill }] : [] }, path, elements };
   },
   actions: {
     rescale,
