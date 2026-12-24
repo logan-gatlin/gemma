@@ -334,12 +334,20 @@ async fn a_motion_map_follows_objects_and_leaves_out_what_was_hidden() {
         assert!(live.errors().is_empty(), "{:?}", live.errors());
     }
     live.refresh(&["motion".into()]).unwrap();
-    let motion = live.read_buffer("motion", "motion", Some("rgba16f"));
-    let still = [0., 0., 1., 1.];
-    let none = [0., 0., 0., 1.];
-    let moved = [-1., 0., 1., 1.];
-    let expected = [none, moved, moved, none, still, still, still, none];
-    assert_eq!(motion.unwrap(), MediaBuffer::F32(expected.concat()));
+    let mut read = |port, format| live.read_buffer("motion", port, Some(format)).unwrap();
+    let moved = [
+        [0.; 2],
+        [-1., 0.],
+        [-1., 0.],
+        [0.; 2],
+        [0.; 2],
+        [0.; 2],
+        [0.; 2],
+        [0.; 2],
+    ];
+    assert_eq!(read("motion", "rg32f"), MediaBuffer::F32(moved.concat()));
+    let known = vec![0., 1., 1., 0., 1., 1., 1., 0.];
+    assert_eq!(read("known", "r32f"), MediaBuffer::F32(known));
 }
 
 #[tokio::test]

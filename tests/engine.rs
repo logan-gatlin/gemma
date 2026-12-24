@@ -858,10 +858,10 @@ async fn every_picture_fits_every_picture_port_and_reads_in_every_format() {
     let mut engine = Engine::new().unwrap();
     let make = "export default {
         outputs: { list: array(texture()) },
-        execute: () => ({ list: Object.entries({ rgba8: [255, 128, 0, 51], rgba16f: [2, 0.25, -1, 1], r8: [51], r32f: [0.25] })
+        execute: () => ({ list: Object.entries({ rgba8: [255, 128, 0, 51], rgba16f: [2, 0.25, -1, 1], r8: [51], r32f: [0.25], rg32f: [0.25, -3] })
             .map(([format, samples]) => createTexture({ width: 1, height: 1, format }, samples)) }),
     }";
-    let read = "const show = image => ['rgba8', 'rgba16f', 'r8', 'r32f']
+    let read = "const show = image => ['rgba8', 'rgba16f', 'r8', 'r32f', 'rg32f']
         .map(format => Array.from(readBuffer(image, format), n => Math.round(1000 * n) / 1000).join()).join(' ');
     export default {
         pixels: true, inputs: { image: texture() }, outputs: { text: string() },
@@ -882,10 +882,11 @@ async fn every_picture_fits_every_picture_port_and_reads_in_every_format() {
     assert_eq!(
         live.results()["read"]["text"],
         json!([
-            "255,128,0,51 1,0.216,0,0.2 19 0.073",
-            "255,137,0,255 2,0.25,-1,1 136 0.532",
-            "124,124,124,255 0.2,0.2,0.2,1 51 0.2",
-            "137,137,137,255 0.25,0.25,0.25,1 64 0.25",
+            "255,128,0,51 1,0.216,0,0.2 19 0.073 1,0.216",
+            "255,137,0,255 2,0.25,-1,1 136 0.532 2,0.25",
+            "124,124,124,255 0.2,0.2,0.2,1 51 0.2 0.2,0.2",
+            "137,137,137,255 0.25,0.25,0.25,1 64 0.25 0.25,0.25",
+            "137,0,0,255 0.25,-3,0,1 0 -2.092 0.25,-3",
         ])
     );
     let frame = look(&mut live, &["read".into()], None);

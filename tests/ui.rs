@@ -701,40 +701,67 @@ async fn waiting_pictures_in_a_list_keep_their_samples_apart() {
 }
 
 #[tokio::test]
-async fn a_picture_on_a_card_keeps_its_pixels_or_takes_their_mean() {
-    let mut engine = editor();
+async fn a_picture_on_a_card_keeps_its_pixels_or_takes_their_mean_and_numbers_get_colors() {
     let source = r#"export default {
-        outputs: { color: texture(), gray: texture() },
+        config: { read: false }, outputs: { color: texture(), gray: texture(), number: texture(), vector: texture() },
         execute: () => ({
             color: createTexture({ width: 2, height: 2 }, [10,20,30,255, 200,100,50,128, 9,9,9,0, 0,0,0,255]),
             gray: createTexture({ width: 2, height: 2, format: "r8" }, [0,7,128,255]),
+            number: createTexture({ width: 2, height: 1, format: "r32f" }, [-1, 0.5]),
+            vector: createTexture({ width: 2, height: 1, format: "rg32f" }, [0, 0, -3, 0]),
         }),
-        display({ output }) {
-            const shown = [];
-            for (const port of ["color", "gray"]) for (const density of [2, 1]) {
-                const { image } = gp.image(output(port), { width: 1, height: 1, density }).build(1, 1);
-                shown.push([image.columns, image.rows, ...image.pixels.bytes].join());
-            }
-            shown.push(glance(output("color")).data.join(), glance(output("gray"), "r8").data.join());
-            return [ui.field(gp.text(shown.join(" ")))];
+        display({ config, output }) {
+            const looks = [["color", 2], ["color", 1], ["gray", 2], ["gray", 1], ["number", 2], ["vector", 2]];
+            const images = looks.map(([port, density]) => gp.image(output(port), { width: 1, height: 1, density }));
+            const literal = config.read && glance(output("color")).data.join() + " " + glance(output("gray"), "r8").data.join();
+            return [ui.field(gp.column().children([...images, gp.text(literal)]))];
         },
     }"#;
-    engine.register("print", source).await.unwrap();
-    let mut live = engine.live(&single("print")).unwrap();
-    live.advance_to(Duration::ZERO, 1).unwrap();
-    let preview =
-        live.prepare_preview(&["n".into()], None, false)(&mut gemma::Presenter::default()).unwrap();
-    let shown = &preview.displays["n"];
-    assert_eq!(shown["error"], Value::Null, "{shown}");
-    let expected = [
-        "2,2,10,20,30,255,200,100,50,128,0,0,0,0,0,0,0,255",
-        "1,1,96,47,28,160",
-        "2,2,0,0,0,255,46,46,46,255,188,188,188,255,255,255,255,255",
-        "1,1,166,166,166,255",
-        "10,20,30,255,200,100,50,128,9,9,9,0,0,0,0,255",
-        "0,7,128,255",
-    ];
-    assert!(shown.to_string().contains(&expected.join(" ")), "{shown}");
+    let mut presenter = gemma::Presenter::default();
+    for read in [false, true] {
+        let mut engine = editor();
+        engine.register("print", source).await.unwrap();
+        let mut graph = single("print");
+        graph.nodes[0].config.insert("read".into(), json!(read));
+        let mut live = engine.live(&graph).unwrap();
+        live.advance_to(Duration::ZERO, 1).unwrap();
+        let frame = live.prepare_frame(&["n".into()], None, false, None)(&mut presenter).unwrap();
+        let shown: Value = serde_json::from_str(frame.displays["n"].get()).unwrap();
+        assert_eq!(shown["error"], Value::Null, "{shown}");
+        let literal = "10,20,30,255,200,100,50,128,9,9,9,0,0,0,0,255 0,7,128,255";
+        assert_eq!(shown.to_string().contains(literal), read, "{shown}");
+        let children = &shown["widgets"][0]["root"]["children"];
+        let images = children.as_array().unwrap().iter().filter_map(|child| {
+            let part = &frame.parts[&(child["image"].as_u64()? as u32)];
+            let image: Value = serde_json::from_str(part.get()).unwrap();
+            let bytes = &frame.prints[&(image["pixels"].as_u64()? as u32)];
+            Some((
+                image["columns"].clone(),
+                image["rows"].clone(),
+                bytes.to_vec(),
+            ))
+        });
+        let expected = [
+            (
+                2,
+                2,
+                vec![10, 20, 30, 255, 200, 100, 50, 128, 9, 9, 9, 0, 0, 0, 0, 255],
+            ),
+            (1, 1, vec![96, 47, 28, 160]),
+            (
+                2,
+                2,
+                vec![
+                    0, 0, 0, 255, 46, 46, 46, 255, 188, 188, 188, 255, 255, 255, 255, 255,
+                ],
+            ),
+            (1, 1, vec![166, 166, 166, 255]),
+            (2, 1, vec![63, 137, 255, 255, 188, 188, 188, 255]),
+            (2, 1, vec![0, 0, 0, 255, 0, 157, 157, 255]),
+        ];
+        let expected = expected.map(|(columns, rows, bytes)| (json!(columns), json!(rows), bytes));
+        assert_eq!(images.collect::<Vec<_>>(), expected);
+    }
 }
 
 #[tokio::test]

@@ -256,20 +256,37 @@ class Drawing {
   }
 }
 
-function whole(data) {
-  for (let at = 0; at < data.length; at += 4) if (!data[at + 3]) data[at] = data[at + 1] = data[at + 2] = 0;
-  return Buffer.from(data.buffer, data.byteOffset, data.byteLength);
+function tinted(numbers, step) {
+  const { display } = globalThis[Symbol.for("gemma.core")].light, out = new Uint8Array(4 * numbers.length / step);
+  const length = i => step === 2 ? Math.hypot(numbers[i], numbers[i + 1]) : Math.abs(numbers[i]);
+  let most = 1;
+  for (let i = 0; i < numbers.length; i += step) if (length(i) > most && length(i) < Infinity) most = length(i);
+  const top = gp.roundUp(most);
+  for (let i = 0, at = 0; i < numbers.length; i += step, at += 4) {
+    const long = length(i), share = Math.min(1, long / top) || 0, x = numbers[i] / long, y = step === 2 ? numbers[i + 1] / long : 0;
+    const tint = step === 2 ? [x, 0.866 * y - 0.5 * x, -0.866 * y - 0.5 * x].map(n => (0.5 + 0.5 * n) ** 2) : x < 0 ? [0.05, 0.25, 1] : [1, 1, 1];
+    for (let k = 0; k < 3; k++) out[at + k] = share && 255 * display(share * tint[k]) + 0.5;
+    out[at + 3] = 255;
+  }
+  return out;
 }
 
 const shrunk = new WeakMap();
 function shrink(image, columns, rows) {
   const known = shrunk.get(image), wanted = columns + " " + rows;
   if (known?.wanted === wanted) return known.small;
-  const seen = globalThis[Symbol.for("gemma.core")].glance(image);
-  if (!seen) return null;
-  const { width, height } = seen, media = globalThis[Symbol.for("gemma.media")];
-  if (width < 1.5 * columns && height < 1.5 * rows) [columns, rows] = [width, height];
-  const small = { columns, rows, pixels: media.print(whole(media.shrink(seen, seen.data, columns, rows).data)) };
+  const media = globalThis[Symbol.for("gemma.media")], view = media.view(image);
+  if (!view) return null;
+  const { width, height, format } = view, close = width < 1.5 * columns && height < 1.5 * rows;
+  if (close) [columns, rows] = [width, height];
+  let pixels = view.print;
+  if (!close || format !== "rgba8") {
+    const numbers = format.endsWith("32f") && (format === "rg32f" ? 2 : 1), seen = media.glance(image, numbers ? format : "rgba8");
+    if (!seen) return null;
+    const { data } = media.shrink(seen, seen.data, columns, rows);
+    pixels = media.print(numbers ? tinted(data, numbers) : data);
+  }
+  const small = { columns, rows, pixels };
   shrunk.set(image, { wanted, small });
   return small;
 }

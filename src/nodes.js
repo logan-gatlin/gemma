@@ -409,6 +409,11 @@
   Object.defineProperty(globalThis, Symbol.for("gemma.media"), {
     value: Object.freeze({
       createTexture, createMesh, readBuffer, glance: (handle, format) => pictures.glance(handle, format), shrink: (...args) => pictures.shrink(...args), print: bytes => new Print(bytes), mediaError,
+      view(handle) {
+        const view = pictures.viewOf(handle);
+        if (view) view.print ??= new Print(view.data, view.number);
+        return view;
+      },
       equalValues: sameValue, withGaps: lists.mark, createSound: sound.create,
       get card() { return pictures.card; },
     }),
@@ -508,11 +513,11 @@
   }
 
   class Print {
-    constructor(bytes) {
-      this.bytes = bytes;
+    constructor(bytes, number) {
+      Object.assign(this, { bytes, number });
       Object.freeze(this);
     }
-    toJSON() { return Bun.hash(this.bytes).toString(36); }
+    toJSON() { return String(this.number ?? Bun.hash(this.bytes)); }
   }
 
   const settled = new WeakSet(), MARKED = 16;
@@ -2069,7 +2074,7 @@
     each([...media], ([number, item]) => {
       const first = blocks.length;
       const data = mediaData(...item, a => blocks.push(a) - 1 - first);
-      counts.push(blocks.length - first);
+      counts.push([blocks.length - first, !!data[0]?.texture]);
       contents.push([number, data]);
     });
     const json = '{"rows":[' + Array.from(next, ([id, row]) =>
@@ -2222,7 +2227,12 @@
         continue;
       }
       if (handle.texture) {
-        const [width, high, format, s] = data ?? [], view = data && { width, height: high, format, data: format === "r32f" ? floats(s) : bytes(s) };
+        const [width, high, format, s] = data ?? [], samples = data && first !== null ? pictures.samplesOf(format, bytes(s)) : null;
+        if (shown.media.has(number)) {
+          buffers.get(shown.media.get(number)).view.data = samples;
+          continue;
+        }
+        const view = data && { width, height: high, format, number, data: samples };
         handle.resourceId = -number;
         buffers.set(handle, new pictures.Seen(view, height, rgba));
       } else buffers.set(handle, data === null ? new Undrawn(() => fail("mesh", height), 0)
@@ -2268,7 +2278,11 @@
       const frame = motion === false ? undefined : {
         now, moving: false, tracks: old?.step.kind === step.kind ? old.tracks : undefined,
       };
-      const display = describe(step, cache, tick, cursor, draft, frame);
+      const lacking = pictures.missing.length, display = describe(step, cache, tick, cursor, draft, frame);
+      if (pictures.missing.length > lacking) {
+        step.layout = undefined;
+        return;
+      }
       const moving = !!frame?.moving && display.error === undefined;
       transitioning ||= moving;
       if (step.layout?.animation || step.displayTimeout?.waiting) animate = true;
@@ -2308,13 +2322,13 @@
     for (const [content, number] of staged) {
       if (typeof content === "string") parts.push("[" + number + "," + content + "]");
       else {
-        prints.push(number);
-        contents.push(content.bytes);
+        prints.push([number, content.number]);
+        if (content.number === undefined) contents.push(content.bytes);
       }
     }
     const { dropped } = shown;
     shown.dropped = [];
-    const json = '{"displays":{' + changed.join() + '},"parts":[' + parts.join() + '],"prints":[' + prints.join() + '],"dropped":' + JSON.stringify(dropped) +
+    const json = '{"displays":{' + changed.join() + '},"parts":[' + parts.join() + '],"prints":' + JSON.stringify(prints) + ',"dropped":' + JSON.stringify(dropped) + ',"missing":' + JSON.stringify([...new Set(pictures.missing.splice(0))]) +
       ',"animate":' + animate + ',"transitioning":' + transitioning + ',"awake":' + showsClock() + "}";
     return contents.length ? { json, blocks: contents } : json;
   }

@@ -14,11 +14,14 @@
   const formats = {
     rgba8: { channels: 4, Type: Uint8Array, most: 255 }, rgba16f: { channels: 4, Type: Float16Array, most: 1 },
     r8: { channels: 1, Type: Uint8Array, most: 255 }, r32f: { channels: 1, Type: Float32Array, most: 1 },
+    rg32f: { channels: 2, Type: Float32Array, most: 1 },
   };
+  const holdsNumbers = format => formats[format].Type === Float32Array;
   const lights = Float32Array.from({ length: 256 }, (_, n) => light.linear(n / 255)), steps = 65535;
   const shades = Uint8Array.from({ length: steps + 1 }, (_, n) => 255 * light.display(n / steps) + 0.5);
   const part = n => n > 0 ? n < 1 ? n : 1 : 0, shade = n => shades[part(n) * steps + 0.5 | 0];
   const patiences = { tick: 1500, thread: 10_000, export: 90_000 };
+  const missing = [];
   let taken = 0, fresh = 0, round = 0, patience = patiences.tick;
 
   const trouble = passing => ({ message: troubles[passing], passing });
@@ -37,7 +40,7 @@
   }
 
   function formatOf(name) {
-    if (!Object.hasOwn(formats, name)) fail("texture", "expected rgba8, rgba16f, r8 or r32f");
+    if (!Object.hasOwn(formats, name)) fail("texture", "expected rgba8, rgba16f, r8, r32f or rg32f");
     return formats[name];
   }
 
@@ -159,12 +162,24 @@
 
   const entry = format => format === "rgba8" ? c => lights[c] : formats[format].most === 1 ? c => c : c => c / 255;
 
+  function filled(pairs) {
+    const out = new Float32Array(2 * pairs.length);
+    for (let i = 0; i < pairs.length; i += 2) out.set([pairs[i], pairs[i + 1], 0, 1], 2 * i);
+    return out;
+  }
+
   function turn(data, from, to) {
     if (from === to) return data;
-    const { most } = formats[from], { Type, most: full } = formats[to], bytes = Type === Uint8Array;
-    const colored = from.startsWith("rgba"), step = colored ? 4 : 1, count = data.length / step;
+    const { most, channels: step } = formats[from], { Type, most: full, channels } = formats[to], bytes = Type === Uint8Array;
+    const colored = step === 4, count = data.length / step;
     const enter = entry(from), leave = bytes ? shade : n => n, level = bytes ? n => 255 * part(n) + 0.5 : n => n;
-    if (!to.startsWith("rgba")) {
+    if (step === 2) return turn(filled(data), "rgba16f", to);
+    if (channels === 2) {
+      const out = new Type(2 * count);
+      for (let i = 0; i < count; i++) for (let k = 0; k < 2; k++) out[2 * i + k] = enter(data[step * i + (colored ? k : 0)]);
+      return out;
+    }
+    if (channels === 1) {
       const out = new Type(count);
       for (let i = 0, at = 0; i < count; i++, at += step) {
         const one = enter(data[at]);
@@ -211,9 +226,11 @@
     const size = { width: columns, height: rows };
     if (columns === width && rows === height && format !== "rgba16f") return { ...size, format, data };
     const spots = (count, size, taps) => Int32Array.from({ length: count * taps }, (_, i) => Math.floor((i + 0.5) * size / (count * taps)));
-    if (format === "r32f") {
-      const across = spots(columns, width, 1), down = spots(rows, height, 1), out = new Float32Array(columns * rows);
-      for (let y = 0, i = 0; y < rows; y++) for (let x = 0; x < columns; x++) out[i++] = data[down[y] * width + across[x]];
+    if (holdsNumbers(format)) {
+      const { channels } = formats[format], across = spots(columns, width, 1), down = spots(rows, height, 1);
+      const out = new Float32Array(channels * columns * rows);
+      for (let y = 0, i = 0; y < rows; y++) for (const x of across)
+        for (let k = 0; k < channels; k++) out[i++] = data[channels * (down[y] * width + x) + k];
       return { ...size, format, data: out };
     }
     const tapsX = Math.min(TAPS, Math.ceil(width / columns)), tapsY = Math.min(TAPS, Math.ceil(height / rows)), taps = tapsX * tapsY;
@@ -339,14 +356,23 @@
     return ROOM.map(n => Math.max(LEAST, Math.floor(n / share)));
   }
 
-  function glance(handle, format = "rgba8") {
+  function viewOf(handle) {
     if (!handle?.texture || !buffers.has(handle)) fail("glance", "expected a picture");
     const data = buffers.get(handle), view = data instanceof Seen ? data.view : look(handle, ROOM, true);
     const error = data instanceof Seen ? data.error : view.error;
     if (error) throw new Retold(error);
+    return view;
+  }
+
+  function glance(handle, format = "rgba8") {
+    const view = viewOf(handle);
     if (!view) return null;
     formatOf(format);
     const { width, height, format: own, data: samples } = view;
+    if (!samples) {
+      missing.push(view.number);
+      return null;
+    }
     return { width, height, format, data: own === format ? samples.slice() : turn(samples, own, format) };
   }
 
@@ -367,7 +393,7 @@
   }
 
   return {
-    Seen, ROOM, card: Object.freeze({ wait, answer, trouble, words }), patient(kind) { patience = patiences[kind]; }, bytesOf, formatOf, read, samplesOf, receive, find: weigh, isPlain, isLight, isHeavy, hold, land, tidy, flush, rest, follow, shownIn, late, blank, roomFor, glance, shrink, faultOf, portrait,
+    Seen, ROOM, card: Object.freeze({ wait, answer, trouble, words }), patient(kind) { patience = patiences[kind]; }, bytesOf, formatOf, read, samplesOf, receive, find: weigh, isPlain, isLight, isHeavy, hold, land, tidy, flush, rest, follow, shownIn, late, blank, roomFor, viewOf, glance, missing, shrink, faultOf, portrait,
     enlist: desk => desks.add(desk), grow(bytes) { fresh += bytes; }, leave: id => rows.delete(id), rows,
   };
 })

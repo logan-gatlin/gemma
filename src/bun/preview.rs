@@ -18,7 +18,8 @@ struct Row {
 struct Medium {
     number: u64,
     data: Box<RawValue>,
-    blocks: Vec<Vec<u8>>,
+    blocks: Vec<Arc<Vec<u8>>>,
+    picture: bool,
 }
 
 #[derive(Default)]
@@ -33,7 +34,7 @@ pub(super) struct Samples {
 struct Report {
     rows: Vec<(String, Box<RawValue>, Vec<u64>, bool)>,
     media: Vec<(u64, Box<RawValue>)>,
-    blocks: Vec<usize>,
+    blocks: Vec<(usize, bool)>,
     tick: Box<RawValue>,
     errors: BTreeMap<String, String>,
     sample: Option<String>,
@@ -52,13 +53,16 @@ impl Samples {
             .values()
             .flat_map(|row| row.media.iter().cloned())
             .collect();
-        let mut blocks = blocks.into_iter();
-        for ((number, data), count) in report.media.drain(..).zip(report.blocks.drain(..)) {
+        let mut blocks = blocks.into_iter().map(Arc::new);
+        for ((number, data), (count, picture)) in
+            report.media.drain(..).zip(report.blocks.drain(..))
+        {
             self.media += 1;
             let medium = Medium {
                 number: self.media,
                 data,
                 blocks: blocks.by_ref().take(count).collect(),
+                picture,
             };
             known.insert(number, Arc::new(medium));
         }
@@ -112,7 +116,7 @@ impl Bun {
             "visible": visible, "inspect": inspect, "layout": layout, "fresh": fresh, "picks": self.picks,
         }]))?;
         let (mut report, blocks): (Report, _) = decode(response)?;
-        if report.blocks.iter().sum::<usize>() != blocks.len() {
+        if report.blocks.iter().map(|(count, _)| count).sum::<usize>() != blocks.len() {
             return Err("Incomplete media in the display snapshot".into());
         }
         self.samples.accept(&mut report, blocks);
@@ -276,7 +280,7 @@ struct Paint<'a> {
     motion: bool,
     visible: Vec<&'a str>,
     rows: Vec<PaintedRow<'a>>,
-    media: Vec<(u64, &'a RawValue, usize)>,
+    media: Vec<(u64, &'a RawValue, Option<usize>)>,
     #[serde(skip_serializing_if = "Option::is_none")]
     ahead: Option<&'a Ahead>,
 }
@@ -285,8 +289,9 @@ struct Paint<'a> {
 struct Painted {
     displays: HashMap<String, Arc<RawValue>>,
     parts: Vec<(u32, Arc<RawValue>)>,
-    prints: Vec<u32>,
+    prints: Vec<(u32, Option<u64>)>,
     dropped: Vec<u32>,
+    missing: Vec<u64>,
     animate: bool,
     awake: bool,
     transitioning: bool,
@@ -429,70 +434,97 @@ impl Presenter {
             .filter(|(id, row)| shown.rows.get(id).is_none_or(|old| !Arc::ptr_eq(old, row)))
             .collect();
         let report = &snapshot.report;
-        let new: BTreeMap<_, _> = changed
+        let known: BTreeMap<_, _> = snapshot
+            .rows
             .iter()
             .flat_map(|(_, row)| &row.media)
-            .filter(|(_, medium)| !held.contains(&medium.number))
             .map(|(_, medium)| (medium.number, medium))
             .collect();
-        let (mut media, mut blocks) = (Vec::new(), Vec::new());
-        for (number, medium) in new {
-            media.push((number, &*medium.data, blocks.len()));
-            blocks.extend(medium.blocks.iter().map(Vec::as_slice));
-        }
-        let mut request = serde_json::to_vec(&(
-            if ahead.is_some() {
+        let mut wanted: Vec<_> = known
+            .values()
+            .filter(|medium| !held.contains(&medium.number))
+            .map(|medium| (medium, !medium.picture))
+            .collect();
+        let steady = Ahead {
+            begin: false,
+            steps: Vec::new(),
+        };
+        let mut paint = Paint {
+            fresh,
+            whole,
+            tick: &report.tick,
+            playhead: snapshot.playhead,
+            entry: self.entry.as_ref(),
+            entry_selection: self.entry_selection,
+            motion: self.motion,
+            visible: snapshot.rows.iter().map(|(id, _)| id.as_str()).collect(),
+            rows: changed
+                .iter()
+                .map(|(id, row)| {
+                    let media = row.media.iter().map(|(name, m)| (*name, m.number));
+                    (id.as_str(), &*row.values, media.collect(), row.plain)
+                })
+                .collect(),
+            media: vec![],
+            ahead,
+        };
+        let bun = self.runtime.as_mut().unwrap();
+        let (mut animate, mut transitioning) = (false, false);
+        let shows_clock = loop {
+            let mut blocks: Vec<&[u8]> = Vec::new();
+            for (medium, lent) in wanted {
+                let first = lent.then_some(blocks.len());
+                if lent {
+                    blocks.extend(medium.blocks.iter().map(|block| block.as_slice()));
+                }
+                paint.media.push((medium.number, &medium.data, first));
+            }
+            let operation = if ahead.is_some() {
                 "paintAhead"
             } else {
                 "paintSnapshot"
-            },
-            Paint {
-                fresh,
-                whole,
-                tick: &report.tick,
-                playhead: snapshot.playhead,
-                entry: self.entry.as_ref(),
-                entry_selection: self.entry_selection,
-                motion: self.motion,
-                visible: snapshot.rows.iter().map(|(id, _)| id.as_str()).collect(),
-                rows: changed
-                    .iter()
-                    .map(|(id, row)| {
-                        let media = row.media.iter().map(|(name, m)| (*name, m.number));
-                        (id.as_str(), &*row.values, media.collect(), row.plain)
-                    })
-                    .collect(),
-                media,
-                ahead,
-            },
-        ))
-        .map_err(|e| e.to_string())?;
-        request.push(b'\n');
-        let bun = self.runtime.as_mut().unwrap();
-        let (painted, prints): (Painted, _) = decode(bun.forward_blocks(&request, &blocks)?)?;
-        if painted.prints.len() != prints.len() {
-            return Err("Incomplete pictures in the display frame".into());
-        }
-        shown.rows.extend(
-            changed
-                .into_iter()
-                .map(|(id, row)| (id.clone(), row.clone())),
-        );
-        shown.displays.extend(painted.displays);
-        if !painted.parts.is_empty() || !painted.dropped.is_empty() {
-            let parts = Arc::make_mut(&mut shown.parts);
-            parts.extend(painted.parts);
-            let prints = painted
-                .prints
-                .into_iter()
-                .zip(prints.into_iter().map(Arc::new));
-            let held = Arc::make_mut(&mut shown.prints);
-            held.extend(prints);
-            for number in painted.dropped {
-                parts.remove(&number);
-                held.remove(&number);
+            };
+            let mut request =
+                serde_json::to_vec(&(operation, &paint)).map_err(|e| e.to_string())?;
+            request.push(b'\n');
+            let (painted, blocks): (Painted, _) = decode(bun.forward_blocks(&request, &blocks)?)?;
+            animate |= painted.animate;
+            transitioning |= painted.transitioning;
+            shown.displays.extend(painted.displays);
+            if !painted.parts.is_empty() || !painted.dropped.is_empty() {
+                let parts = Arc::make_mut(&mut shown.parts);
+                parts.extend(painted.parts);
+                let prints = Arc::make_mut(&mut shown.prints);
+                let mut blocks = blocks.into_iter().map(Arc::new);
+                for (part, number) in painted.prints {
+                    let bytes = match number {
+                        Some(number) => known.get(&number).and_then(|m| m.blocks.first().cloned()),
+                        None => blocks.next(),
+                    };
+                    prints.insert(part, bytes.ok_or("A picture of the display is missing")?);
+                }
+                for number in painted.dropped {
+                    parts.remove(&number);
+                    prints.remove(&number);
+                }
             }
-        }
+            if painted.missing.is_empty() {
+                break painted.awake;
+            }
+            let missing = painted.missing.iter();
+            wanted = missing
+                .map(|number| Some((known.get(number)?, true)))
+                .collect::<Option<_>>()
+                .ok_or("A picture of the display is missing")?;
+            paint.fresh = false;
+            paint.rows.clear();
+            paint.media.clear();
+            paint.ahead = ahead.is_some().then_some(&steady);
+        };
+        let rows = changed.into_iter();
+        shown
+            .rows
+            .extend(rows.map(|(id, row)| (id.clone(), row.clone())));
         let displays = snapshot
             .rows
             .iter()
@@ -508,10 +540,10 @@ impl Presenter {
             prints,
             sample: report.sample.clone(),
             errors: report.errors.clone(),
-            animate: painted.animate,
+            animate,
             late: report.late,
-            transitioning: painted.transitioning,
-            shows_clock: painted.awake,
+            transitioning,
+            shows_clock,
             basis: Basis {
                 origin: Some(Arc::new(Origin {
                     root: snapshot.root.clone(),

@@ -9,7 +9,7 @@ const pictures = new WeakMap(), programs = new Map(), held = new Map();
 let worker, serial = 0, used = 0, sent = 0, losses = 0, room = Infinity, restless = false, idle, batch = empty();
 
 const kinds = { 1: "f32", 2: "vec2f", 3: "vec3f", 4: "vec4f" };
-const gray = format => format === "r8" || format === "r32f";
+const gray = format => format === "r8" || format === "r32f", holdsNumbers = format => format.endsWith("32f");
 const samplesOf = handle => readBuffer(handle, handle.texture.format);
 const bytesOf = handle => {
   const { buffer, byteOffset, byteLength } = samplesOf(handle);
@@ -88,7 +88,7 @@ function empty() {
   return { drop: new Map(), spills: [], uploads: [], jobs: [], reads: [] };
 }
 
-const stride = format => ({ rgba16f: 8, r8: 1 })[format] ?? 4;
+const stride = format => ({ rgba16f: 8, rg32f: 8, r8: 1 })[format] ?? 4;
 const weigh = ({ width, height, format }) => stride(format) * width * height;
 const again = picture => !picture || !!(picture.recipe || picture.sampled || picture.stored);
 
@@ -370,7 +370,7 @@ class Picture {
     const kind = wait ? adapter() : Atomics.load(signals, KIND);
     if (!wait && (!kind || sent - Atomics.load(signals, DONE) >= ahead)) return;
     if (local(this)) return false;
-    const work = plan(this), format = this.texture.format === "r32f" ? "r32f" : "rgba8";
+    const work = plan(this), format = holdsNumbers(this.texture.format) ? this.texture.format : "rgba8";
     commit(work);
     const view = { width, height, format }, slot = this.ask(work, view, weigh(view));
     return { take: wait => this.take(work, view, slot, wait) };
@@ -386,7 +386,7 @@ class Picture {
     }
     trust(work);
     const { buffer, byteOffset, length } = slot.data;
-    return { ...view, data: view.format === "r32f" ? new Float32Array(buffer, byteOffset, length / 4) : slot.data };
+    return { ...view, data: holdsNumbers(view.format) ? new Float32Array(buffer, byteOffset, length / 4) : slot.data };
   }
 }
 
@@ -412,7 +412,7 @@ function outputs(width, height, job, images, mesh, formats, fallback, previews =
   if (![width, height].every(n => Number.isInteger(n) && n > 0 && n <= 8192))
     throw `A picture can have 1 to 8192 pixels a side, not ${width} × ${height}.`;
   const targets = Object.entries(formats).map(([name, format]) => {
-    if (!["rgba16f", "r32f"].includes(format)) throw TypeError("Unexpected target format " + format);
+    if (!["rgba16f", "r32f", "rg32f"].includes(format)) throw TypeError("Unexpected target format " + format);
     return { id: ++serial, name, format };
   });
   const program = programOf(job, mesh, targets);

@@ -10,34 +10,37 @@ const code = `struct View {
   models: array<mat4x4f>,
 }
 @group(0) @binding(0) var<storage, read> view: View;
-@group(0) @binding(1) var motion: texture_storage_2d<rgba16float, write>;
-@group(0) @binding(2) var depth: texture_2d<f32>;
-@group(0) @binding(3) var ids: texture_2d<f32>;
-@group(0) @binding(4) var oldDepth: texture_2d<f32>;
-@group(0) @binding(5) var oldIDs: texture_2d<f32>;
+@group(0) @binding(1) var motion: texture_storage_2d<rg32float, write>;
+@group(0) @binding(2) var known: texture_storage_2d<r32float, write>;
+@group(0) @binding(3) var depth: texture_2d<f32>;
+@group(0) @binding(4) var ids: texture_2d<f32>;
+@group(0) @binding(5) var oldDepth: texture_2d<f32>;
+@group(0) @binding(6) var oldIDs: texture_2d<f32>;
 
-fn vectorAt(p: vec2i, size: vec2f) -> vec4f {
+fn vectorAt(p: vec2i, size: vec2f) -> vec3f {
   let id = u32(textureLoad(ids, p, 0).x);
-  if (view.enabled == 0 || id == 0u || id > arrayLength(&view.models)) { return vec4f(0, 0, 0, 1); }
+  if (view.enabled == 0 || id == 0u || id > arrayLength(&view.models)) { return vec3f(0); }
   let uv = (vec2f(p) + 0.5) / size;
   let z = textureLoad(depth, p, 0).x;
   let span = view.right * (uv.x - 0.5) + view.up * (0.5 - uv.y);
   let world = view.eye + view.forward * z + span * select(1.0, z, view.perspective > 0);
   let back = view.models[id - 1u] * vec4f(world, 1.0);
   let clip = view.last * back;
-  if (clip.w <= 0 || any(abs(clip.xy) >= vec2f(clip.w))) { return vec4f(0, 0, 0, 1); }
+  if (clip.w <= 0 || any(abs(clip.xy) >= vec2f(clip.w))) { return vec3f(0); }
   let old = clip.xy / clip.w * vec2f(0.5, -0.5) + 0.5;
   let pixel = vec2i(old * size);
   let expected = dot(view.previousForward, back.xyz - view.previousEye);
   let error = abs(textureLoad(oldDepth, pixel, 0).x - expected);
   let valid = u32(textureLoad(oldIDs, pixel, 0).x) == id && error <= max(1e-4, expected * 0.01);
-  return vec4f((old - uv) * size, select(0.0, 1.0, valid), 1);
+  return vec3f((old - uv) * size, select(0.0, 1.0, valid));
 }
 @compute @workgroup_size(8,8)
 fn main(@builtin(global_invocation_id) id: vec3u) {
   let size = textureDimensions(motion);
   if (any(id.xy >= size)) { return; }
-  textureStore(motion, id.xy, vectorAt(vec2i(id.xy), vec2f(size)));
+  let found = vectorAt(vec2i(id.xy), vec2f(size));
+  textureStore(motion, id.xy, vec4f(found.xy, 0, 0));
+  textureStore(known, id.xy, vec4f(found.z));
 }`;
 
 const size = { width: 266, height: 154 };
@@ -55,7 +58,7 @@ const follows = (a, b) => a.lens === b.lens && vectors.dot(a.forward, b.forward)
 
 export default {
   name: "Motion Map",
-  description: "Find where each visible point was one tick ago. Red and green count pixels, blue is 0 where the point was hidden or its mesh is new",
+  description: "Find where each visible point was one tick ago, and which points were visible then",
   tags: ["velocity", "motion", "vector", "history", "temporal", "previous", "reprojection", "motion blur"],
   accent: "#8fd0c0",
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5">
@@ -64,8 +67,8 @@ export default {
   stateful: true,
   pixels: ["motion"],
   inputs: { camera: cameraShape, mesh: thingsShape, depth: texture(), ids: texture(), reset: role("optional", boolean()) },
-  labels: { inputs: { depth: "Depth map", ids: "Object map" }, outputs: { motion: "Motion map" } },
-  outputs: { motion: texture() },
+  labels: { inputs: { depth: "Depth map", ids: "Object map" }, outputs: { motion: "Motion map", known: "Seen before" } },
+  outputs: { motion: texture(), known: texture() },
   execute({ inputs, connected, previous, changed, rest }) {
     const { camera, mesh, depth, ids, reset } = inputs;
     if (previous && !Object.keys(inputs).some(changed)) rest();
@@ -78,7 +81,7 @@ export default {
       ...camera.eye, 0, ...camera.forward, 0, ...across, 0, ...down, 0,
       ...(things.length ? things.flatMap((thing, i) => mapToLast(thing, old[i])) : zero)]);
     const { width, height } = depth.texture;
-    return compute({ width, height, code, buffers: [data], targets: { motion: "rgba16f" },
+    return compute({ width, height, code, buffers: [data], targets: { motion: "rg32f", known: "r32f" },
       images: [depth, ids, last.depth, last.ids].map(levelsOf) });
   },
   display({ ports, output, error }) {
@@ -89,7 +92,8 @@ export default {
         finder(p, ports.camera.value, { ...size, under: view => p.picture(motion, view.left, view.top, view.w, view.h) })));
     return [
       instruments.mount(screen, { camera: 55, mesh: 99 }, { motion: 77 }),
-      ui.column([map("depth"), map("ids"), ui.ports(ui.labelValue("", connected && value !== null ? value ? "On" : "Off" : null), { input: "reset" })]),
+      ui.column([map("depth"), map("ids"), ui.ports(ui.labelValue("", connected && value !== null ? value ? "On" : "Off" : null), { input: "reset" }),
+        ui.ports(ui.labelValue("", instruments.extent(output("known"))), { output: "known" })]),
     ];
   },
 };

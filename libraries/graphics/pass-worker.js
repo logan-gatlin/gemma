@@ -1,6 +1,6 @@
 const [DONE, LOST, KIND, HELD] = [0, 1, 2, 3];
 const MB = 1 << 20, samples = 4, pause = 2000, rounds = 240, page = 65536;
-const depths = { "rgba8unorm-srgb": 4, r8unorm: 1, r32float: 4, rgba16float: 8, depth32float: 4 };
+const depths = { "rgba8unorm-srgb": 4, r8unorm: 1, r32float: 4, rg32float: 8, rgba16float: 8, depth32float: 4 };
 const features = ["float32-filterable", "texture-component-swizzle"];
 const programs = new Map(), clients = new Set(), free = [];
 let gpu, device, flags, refusal, smoothly, blank, kind = 0, card = 0;
@@ -32,8 +32,8 @@ const tools = {
 };
 
 const full = { message: "There is too little free memory." };
-const storage = { rgba8: "rgba8unorm-srgb", rgba16f: "rgba16float", r8: "r8unorm", r32f: "r32float" };
-const seen = (thing, view = {}) => thing.createView(thing.format.startsWith("rgba") ? view : { ...view, swizzle: "rrr1" });
+const storage = { rgba8: "rgba8unorm-srgb", rgba16f: "rgba16float", r8: "r8unorm", r32f: "r32float", rg32f: "rg32float" };
+const seen = (thing, view = {}) => thing.createView(/^r\d/.test(thing.format) ? { ...view, swizzle: "rrr1" } : view);
 const looks = new WeakMap(), faces = new WeakMap();
 
 function once(map, thing, make) {
@@ -363,9 +363,10 @@ async function read(batch, { pictures }, { id, slot, width, height, format }) {
   if (picture.fault) return () => settle(slot, -1, picture.fault);
   if (!slot.data.length) return () => settle(slot, 1);
   const { item } = picture, { thing } = item, whole = thing.width === width && thing.height === height;
-  if (whole && format === "r32f") return copy(batch, item, slot);
+  const numeric = format.endsWith("32f");
+  if (whole && numeric) return copy(batch, item, slot);
   const small = await surface(width, height, storage[format]);
-  const name = format === "r32f" ? "pick" : whole ? "part" : "shrink";
+  const name = numeric ? "pick" : whole ? "part" : "shrink";
   await convert(batch, name, thing, small.thing);
   batch.spent.push(small);
   return copy(batch, small, slot);

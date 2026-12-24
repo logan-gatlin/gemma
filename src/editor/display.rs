@@ -413,7 +413,10 @@ fn pixels(mut bytes: Vec<u8>, columns: u32, rows: u32) -> Result<Arc<gpui::Rende
         return Err("image: expected 1 to 2048 pixels on a side".into());
     }
     for pixel in bytes.as_chunks_mut::<4>().0 {
-        pixel.swap(0, 2);
+        match pixel[3] {
+            0 => *pixel = [0; 4],
+            _ => pixel.swap(0, 2),
+        }
     }
     let bgra = image::RgbaImage::from_raw(columns, rows, bytes)
         .filter(|image| image.as_raw().len() == 4 * columns as usize * rows as usize)
