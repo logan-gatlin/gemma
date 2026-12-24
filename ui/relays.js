@@ -210,7 +210,7 @@ function relays(pathPoint, glow) {
     const { face, mint, low, tint } = instruments;
     const width = 212, height = 95, y = height / 2, top = 22, bottom = height - top;
     const lamp = face(width, height, p => {
-      const { draw, line, path } = p, { linear } = gp, x = 141.5, r = 42, on = result === true;
+      const { draw, line, path, text } = p, { linear } = gp, x = 141.5, r = 42, on = result === true;
       const bend = x - 78, lens = r - 9, weight = 2.4;
       const unary = op === "NOT", curved = op === "OR" || op === "XOR";
       const pins = unary ? [0] : [-7, 7];
@@ -222,10 +222,11 @@ function relays(pathPoint, glow) {
       for (const [i, center] of [top, bottom].entries()) {
         const active = i < pins.length, end = y + (pins[i] ?? 12);
         const stop = active ? x : x - r + 2;
-        const d = `M10 ${center}H${bend}L${bend + Math.abs(end - center)} ${end}H${stop}`;
+        const d = `M0 ${center}H${bend}L${bend + Math.abs(end - center)} ${end}H${stop}`;
         if (active) lead(d, i ? b : a);
         else path(d, "#a3adaf", weight);
-        p.lamp(10, center, active ? i ? b : a : null, 6);
+        p.well(5, center - 11, 48, 22, 4);
+        p.value(active ? i ? b : a : null, { x: 10, y: center, width: 37, size: 13 });
       }
       draw.circle(x, y, r, { fill: "#20272a", shadow: p.cast(1.8) });
       draw.circle(x, y, r - 0.7, { fill: linear("#fbfcf9", "#7c888c") });
@@ -253,10 +254,8 @@ function relays(pathPoint, glow) {
         }
         line(x + (unary ? 18 : curved ? 16 : 14), y, x + lens, y, color, weight);
       }
-      if (result == null) {
-        const at = op == null ? y : y + 22;
-        line(x - 7, at, x + 7, at, low, 2.2);
-      } else draw.circle(x - 14, y - 21, 3, { fill: on ? "#ffffff" : "#ffffff50" });
+      if (result != null) draw.circle(x - 14, y - 21, 3, { fill: on ? "#ffffff" : "#ffffff50" });
+      text(x, y + 25.5, instruments.caption(result), color, 11);
     });
     return mount(ui.fixed(width, height, lamp), { a: top, b: bottom }, { value: y });
   }
