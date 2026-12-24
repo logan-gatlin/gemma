@@ -145,7 +145,7 @@ impl Editor {
                 cx.listener(|this, _, window, cx| {
                     cx.stop_propagation();
                     this.tray.menu = Some(Menu::default());
-                    this.focus.focus(window);
+                    this.focus.focus(window, cx);
                     cx.notify();
                 }),
             )
@@ -268,12 +268,12 @@ impl Editor {
     fn use_tool(&mut self, tool: Tool, window: &mut Window, cx: &mut Context<Self>) {
         self.tray.menu = None;
         match tool {
-            Tool::NewNode => self.edit_source(catalog::Destination::New, window, cx),
+            Tool::NewNode => self.new_node(catalog::Destination::New, window, cx),
             Tool::Packages => self.open_packages(window, cx),
             Tool::EditSource => {
                 if let Some(kind) = self.selected_source().map(str::to_owned) {
                     self.picker = None;
-                    self.edit_source(catalog::Destination::Kind(kind), window, cx);
+                    self.edit_node(&kind, window, cx);
                 }
             }
         }

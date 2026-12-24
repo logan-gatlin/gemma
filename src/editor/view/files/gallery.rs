@@ -13,7 +13,7 @@ use crate::editor::{
 use gpui::{App, Focusable};
 use gpui_component::{
     input::{self, InputEvent},
-    scroll::{Scrollbar, ScrollbarShow},
+    scroll::{Scrollbar, ScrollbarMode},
 };
 use grid::{CAPTION, Grid};
 use std::collections::HashMap;
@@ -172,12 +172,8 @@ impl Gallery {
         }));
     }
 
-    pub(in crate::editor::view) fn focus(&self, window: &mut Window, cx: &App) {
-        window.focus(&self.search.focus_handle(cx));
-    }
-
-    pub(in crate::editor::view) fn retired(&mut self) -> Vec<std::sync::Arc<gpui::RenderImage>> {
-        std::mem::take(&mut self.pictures.retired)
+    pub(in crate::editor::view) fn focus(&self, window: &mut Window, cx: &mut App) {
+        window.focus(&self.search.focus_handle(cx), cx);
     }
 
     fn searched(&mut self, cx: &mut Context<Self>) {
@@ -477,7 +473,9 @@ impl Gallery {
                         .right(px(2.))
                         .w(px(14.))
                         .child(
-                            Scrollbar::vertical(&self.reel).scrollbar_show(ScrollbarShow::Hover),
+                            Scrollbar::vertical(&self.reel)
+                                .mode(ScrollbarMode::Hover)
+                                .viewport_from_layout(),
                         ),
                 )
             });
@@ -506,7 +504,7 @@ impl Gallery {
         }
         let gallery = gallery
             .occlude()
-            .on_scroll_wheel(cx.listener(Self::wheel))
+            .on_scroll(cx.listener(Self::wheel))
             .on_mouse_down(MouseButton::Left, |_, window, _| {
                 window.prevent_default();
             });
@@ -654,7 +652,7 @@ impl Gallery {
             .child(area)
     }
 
-    fn wheel(&mut self, e: &ScrollWheelEvent, _: &mut Window, cx: &mut Context<Self>) {
+    fn wheel(&mut self, e: &ScrollEvent, _: &mut Window, cx: &mut Context<Self>) {
         cx.stop_propagation();
         self.pointer = e.position;
         let delta = f32::from(e.delta.pixel_delta(px(36.)).y);
@@ -831,7 +829,7 @@ fn dots() -> impl IntoElement {
         |bounds, _, window, _| {
             const APART: f32 = 14.;
             let inside = bounds.size.map(|v| f32::from(v) - APART);
-            window.paint_layer(bounds, |window| {
+            window.paint_layer(|window| {
                 let mut y = APART;
                 while y <= inside.height {
                     let mut x = APART;

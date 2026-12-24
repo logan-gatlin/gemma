@@ -440,9 +440,6 @@ impl Editor {
     ) -> UnboundedReceiver<Reply> {
         self.part_with_picture(cx);
         self.library_layouts.clear();
-        for definition in self.worker.library.values() {
-            self.retired_images.retire(definition.icon.clone());
-        }
         let (events, ready) = arrival.relieve(&mut self.worker);
         self.positions.clear();
         self.placed.clear();
@@ -452,7 +449,7 @@ impl Editor {
         self.tray.outdate();
         self.picker = None;
         self.authoring.leave();
-        self.focus.focus(window);
+        self.focus.focus(window, cx);
         let change = self.receive(ready, cx);
         self.show(change, false, window, cx);
         events
@@ -708,7 +705,7 @@ mod tests {
         serde_json::from_value(json!({"positions":{"g":[x, y]}})).unwrap()
     }
 
-    fn key(name: &str) -> Keystroke {
+    fn key(name: &'static str) -> Keystroke {
         Keystroke::parse(name).unwrap()
     }
 
@@ -1823,6 +1820,21 @@ mod tests {
         assert!(kinds.into_iter().any(|kind| kind == "@gemma/signals#hold"));
     }
 
+    #[tokio::test]
+    async fn a_project_whose_folder_is_gone_goes_on_under_another_name() {
+        let home = crate::editor::projects::home::tests::shared();
+        let (folder, root) = project("One");
+        let mut desk = Desk::start(&root).await;
+        drop(folder);
+        desk.set(5);
+        let rescued = home.join("Rescued/workspace.json");
+        let made = desk.save_as(&home.join("Rescued"), false).await;
+        assert_eq!(made, Ok(rescued.clone()));
+        desk.settle().await;
+        assert_eq!((desk.project(), desk.value()), ("One", 5));
+        assert_eq!(value(&rescued), 5);
+    }
+
     #[cfg(unix)]
     #[tokio::test]
     async fn a_copy_takes_pictures_along_and_points_to_other_files() {
@@ -1894,7 +1906,12 @@ mod tests {
             }
         }
         found.sort();
-        let expected = ["assets/B.PNG", "assets/a.png", "workspace.json"];
+        let expected = [
+            "assets/B.PNG",
+            "assets/a.png",
+            "target/a.png",
+            "workspace.json",
+        ];
         assert_eq!(found, expected.map(PathBuf::from));
         assert_eq!(fs::read(own.join("assets/a.png")).unwrap(), picture);
         let saved = json(&own.join("workspace.json"));
@@ -1903,7 +1920,7 @@ mod tests {
             images[0].to_owned(),
             images[1].to_owned(),
             away.to_str().unwrap().to_owned(),
-            there("target/a.png"),
+            images[3].to_owned(),
             there(".private/a.png"),
             there(".env"),
             there("Cargo.toml"),
@@ -2342,8 +2359,9 @@ mod tests {
             let named = |name: &str| source.replace("One", name);
             let (applied, edited) = (named("Applied"), named("Edited"));
             let restored = source.to_owned();
-            let kind = Destination::Kind("gauge".into());
-            desk.worker.queue(Edit::Publish(kind, applied.clone()));
+            let gauge = &desk.worker.library["gauge"];
+            let gauge = Destination::of(gauge, &desk.worker.snapshot.project);
+            desk.worker.queue(Edit::Publish(gauge, applied.clone()));
             desk.settle().await;
             let code = one.join("nodes/gauge.js");
             assert_eq!(fs::read_to_string(&code).unwrap(), applied);

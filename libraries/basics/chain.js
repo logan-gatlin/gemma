@@ -1,0 +1,86 @@
+import { any, array, instruments, ui, variadic, withGaps } from "@gemma/core";
+import { common, describe, isNested, itemOf, lengthOf } from "./lists.js";
+
+const width = 212, pitch = 36, strip = 46;
+const flat = shape => isNested(itemOf(shape)) ? itemOf(itemOf(shape)) : itemOf(shape);
+const laid = (list, shape) => list && isNested(itemOf(shape)) ? list.flatMap(items => items ?? []) : list;
+const reach = shape => isNested(itemOf(shape)) ? "*" : lengthOf(shape);
+
+function wagon({ draw }, x, y, w, h, color) {
+  draw.rect(x, y - h / 2, w, h, { radius: 4, fill: "#0b1012", shadow: { y: 1.5, blur: 2, color: "#0b1013a0" } });
+  draw.rect(x + 0.7, y - h / 2 + 0.7, w - 1.4, h - 1.4, { radius: 3.4, fill: gp.linear(instruments.tint(color, 0.2), instruments.tint(color, -0.25)) });
+}
+
+function goodsOn(list, x, y, room, height, wide) {
+  const fits = Math.floor((room + 4) / (wide + 4)), shown = list.length > fits ? Math.max(0, Math.floor((room - 10) / (wide + 4))) : list.length;
+  return { shown, labels: list.slice(0, shown).map((value, i) => ({ value, x: x + wide / 2 + i * (wide + 4), y, width: wide, height })) };
+}
+
+function face(lists) {
+  const chip = instruments.chipWidth(lists.find(list => list?.length)) - 2;
+  const { tray, low, jackets } = instruments, rows = Math.max(1, lists.length), height = rows * pitch + strip, end = height - strip / 2 + 1;
+  const total = lists.reduce((sum, list) => sum + (list?.length ?? 0), 0), ready = lists.length && lists.every(Boolean);
+  const labels = [], notes = [], wagons = [];
+  lists.forEach((list, i) => {
+    const y = (i + 0.5) * pitch, color = jackets[i % jackets.length];
+    if (!list) return void notes.push([width / 2, y + 4, "—", low]);
+    const count = String(list.length), tail = 12 + 7 * count.length, on = goodsOn(list, 14, y, width - 26 - tail, 22, chip);
+    wagons.push([8, y, width - 16, 28, color]);
+    labels.push(...on.labels);
+    notes.push([width - 14, y + 4.5, count, "#ffffff", "end"]);
+    if (on.shown < list.length) notes.push([14 + on.shown * (chip + 4), y + 3, "…", "#ffffff", "start"]);
+  });
+  const cars = lists.map((list, i) => ({ list, color: jackets[i % jackets.length] })).filter(({ list }) => list?.length);
+  if (ready && cars.length) {
+    const room = width - 12 - (cars.length - 1) * 7, least = Math.min(18, room / cars.length), spare = room - least * cars.length;
+    const wide = Math.min(chip, (room - cars.length * 6) / total - 4);
+    let x = 6;
+    cars.forEach(({ list, color }, i) => {
+      const w = wide >= 0.5 * chip ? list.length * (wide + 4) + 4 : least + spare * list.length / total;
+      wagons.push([x, end, w, 30, color, i]);
+      if (wide >= 0.5 * chip) labels.push(...goodsOn(list, x + 4, end, w, 22, wide).labels);
+      else if (w > 8 + 7.5 * String(list.length).length) notes.push([x + w / 2, end + 4.5, String(list.length), "#ffffff"]);
+      x += w + 7;
+    });
+  }
+  return [tray(width, height, labels, p => {
+    p.opening(0, 0, width, height, { fill: "#232d31" });
+    p.draw.rect(1, height - strip, width - 2, strip - 1, { fill: "#141b1e" });
+    p.rod(3, end + 17, width - 3, end + 17, 3);
+    for (const [x, y, w, h, color, coupled] of wagons) {
+      if (coupled) p.rod(x - 8, y + 6, x + 1, y + 6, 4, "brass");
+      wagon(p, x, y, w, h, color);
+    }
+    for (const [x, y, text, color, align = "middle"] of notes) p.text(x, y, text, color, 12, align);
+    if (ready && !total) p.text(width / 2, end + 4, "Empty", low, 13);
+  }, p => p.lip(0, 0, width, height)), height, end];
+}
+
+export default {
+  name: "Chain", accent: "#8fc7ff",
+  description: "Put lists end to end in one list",
+  tags: ["join", "concatenate", "append", "merge", "combine", "extend", "flatten", "union", "array", "list"],
+  icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M1.8 5.5h5.4v7H1.8zM10.8 5.5h5.4v7h-5.4zM7.2 9h3.6"/>
+  </svg>`,
+  inputs: { list: variadic(array(any())) },
+  labels: { inputs: { list: "List" }, outputs: { value: "Chain" } },
+  outputs({ shapes, connected }) {
+    const wired = Object.entries(shapes).map(([name, shape]) => connected.includes(name) ? shape : undefined);
+    const type = common(wired.map(shape => shape && flat(shape)), (a, b) =>
+      `List ${b.at} holds ${describe(b.type, 1)}, but list ${a.first} holds ${describe(a.type, 1)}`);
+    const lengths = wired.filter(Boolean).map(reach);
+    return { value: array(type ?? any(), lengths.length && lengths.every(Number.isInteger) ? lengths.reduce((a, b) => a + b) : "*") };
+  },
+  execute({ inputs, shapes }) {
+    const lists = Object.keys(inputs).map(name => laid(inputs[name], shapes[name]));
+    return !lists.length || lists.includes(null) ? null : { value: withGaps(lists.flat()) };
+  },
+  display({ ports }) {
+    const names = Object.keys(ports), [panel, height, end] = face(names.map(name => laid(ports[name].value, ports[name].shape)));
+    return [ui.column([
+      instruments.mount(ui.fixed(width, height, panel), Object.fromEntries(names.map((name, i) => [name, (i + 0.5) * pitch])), { value: end }),
+      instruments.addInput("list"),
+    ])];
+  },
+};

@@ -11,6 +11,7 @@ pub(in crate::editor::view::authoring) struct Origin {
     pub root: PathBuf,
     pub owner: String,
     pub editable: bool,
+    pub removable: bool,
 }
 
 impl Draft {
@@ -127,7 +128,7 @@ impl Draft {
                                 }),
                             ));
                     } else {
-                        line = line.child(muted("Unresolved").text_color(rgb(0xffb079)).flex_1());
+                        line = line.child(muted("Unresolved").text_color(rgb(AMBER)).flex_1());
                         if let Some(spec) = import
                             .name
                             .clone()

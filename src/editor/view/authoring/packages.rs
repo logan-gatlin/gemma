@@ -3,7 +3,6 @@ use crate::editor::{
     packages::{Action, module_path},
     stash::nodes::SHELF,
 };
-use std::path::PathBuf;
 
 #[derive(Clone)]
 enum Prompt {
@@ -103,7 +102,7 @@ impl Editor {
         {
             state.owner.clear();
         }
-        self.focus.focus(window);
+        self.focus.focus(window, cx);
         cx.notify();
     }
 
@@ -118,7 +117,7 @@ impl Editor {
                 .queue(Edit::Package(Action::Review(name.clone())));
         }
         if matches!(prompt, Prompt::Confirm(_) | Prompt::Move(_)) {
-            self.focus.focus(window);
+            self.focus.focus(window, cx);
         } else {
             state.field.update(cx, |field, cx| {
                 field.set_value("", window, cx);
@@ -142,7 +141,7 @@ impl Editor {
         state.prompt = None;
         self.worker.package_message = None;
         self.worker.queue(Edit::Package(action));
-        self.focus.focus(window);
+        self.focus.focus(window, cx);
         cx.notify();
     }
 
@@ -157,7 +156,7 @@ impl Editor {
                 if self.authoring.packages.prompt.take().is_none() {
                     self.focus_picker(window, cx);
                 } else {
-                    self.focus.focus(window);
+                    self.focus.focus(window, cx);
                 }
             }
             "enter" | "return" => {
@@ -192,7 +191,7 @@ impl Editor {
                 match module_path(&self.worker.snapshot.project, &owner, &name) {
                     Ok(path) if !path.exists() => {
                         self.authoring.packages.prompt = None;
-                        self.edit_module(path, true, window, cx);
+                        self.edit_file(path, window, cx);
                     }
                     Ok(_) => {
                         self.worker.package_message = Some(Err("That file already exists".into()))
@@ -203,39 +202,6 @@ impl Editor {
             }
         };
         self.manage(action, window, cx);
-    }
-
-    fn edit_module(
-        &mut self,
-        path: PathBuf,
-        new: bool,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let previous = if new {
-            None
-        } else {
-            match std::fs::read_to_string(&path) {
-                Ok(source) => Some(std::sync::Arc::<str>::from(source)),
-                Err(e) => {
-                    self.worker.package_message = Some(Err(e.to_string()));
-                    return;
-                }
-            }
-        };
-        let title = Title {
-            name: path.file_name().unwrap().to_string_lossy().into_owned(),
-            icon: None,
-            field: Some("Shared module".into()),
-        };
-        let text = previous.as_deref().unwrap_or("export {};\n");
-        let language = Language::module(&path);
-        let destination = Destination::Module {
-            path,
-            previous: previous.clone(),
-        };
-        let draft = cx.new(|cx| Draft::new(destination, title, language, text, window, cx));
-        self.begin_edit(draft, window, cx);
     }
 
     fn package_form(&self, action: &Prompt, cx: &Context<Self>) -> Div {
@@ -402,7 +368,7 @@ impl Editor {
             .my(px(6.))
             .when(editable, |s| {
                 s.child(click("New node", true, cx, move |this, window, cx| {
-                    this.edit_source(target.clone(), window, cx)
+                    this.new_node(target.clone(), window, cx)
                 }))
                 .child(prompt("New file", Prompt::File, cx))
                 .child(prompt("Add package", Prompt::Install, cx))
@@ -440,7 +406,7 @@ impl Editor {
                 .filter(|n| n.kind == *key)
                 .count();
             let kind = key.clone();
-            let dest = Destination::Kind(kind.clone());
+            let edited = kind.clone();
             let placement = kind.clone();
             body = body.child(
                 item()
@@ -464,7 +430,7 @@ impl Editor {
                         if editable { "Edit" } else { "View" },
                         false,
                         cx,
-                        move |this, window, cx| this.edit_source(dest.clone(), window, cx),
+                        move |this, window, cx| this.edit_node(&edited, window, cx),
                     )),
             );
         }
@@ -487,7 +453,7 @@ impl Editor {
                                 .truncate(),
                         )
                         .child(click("Edit", false, cx, move |this, window, cx| {
-                            this.edit_module(path.clone(), false, window, cx)
+                            this.edit_file(path.clone(), window, cx)
                         })),
                 );
             }
@@ -577,7 +543,7 @@ impl Editor {
                             this.authoring.packages.owner = owner.clone();
                             this.authoring.packages.prompt = None;
                             this.worker.package_message = None;
-                            this.focus.focus(window);
+                            this.focus.focus(window, cx);
                             cx.notify();
                         }),
                     ),
@@ -619,11 +585,11 @@ impl Editor {
         } else if let Some(result) = &self.worker.package_message {
             Some(match result {
                 Ok(s) => (s.clone(), TEXT),
-                Err(s) => (s.clone(), 0xffb079),
+                Err(s) => (s.clone(), AMBER),
             })
         } else {
             let trouble = self.worker.code_trouble();
-            trouble.map(|(_, error)| (error, 0xffb079))
+            trouble.map(|(_, error)| (error, AMBER))
         };
         if let Some((text, color)) = status {
             p = p.child(
@@ -659,44 +625,44 @@ impl Editor {
     pub(super) fn draft_origin(&self, dest: &Destination) -> Option<draft::Origin> {
         let project = &self.worker.snapshot.project;
         let root = project.root.clone();
-        let (path, owner, editable) = match dest {
-            Destination::Kind(key) => {
-                let stem = &self.worker.library.get(key)?.stem;
-                let owner = stem.split_once('#').map_or("", |(o, _)| o);
-                (
-                    project.nodes.get(stem)?.clone(),
-                    owner.to_owned(),
-                    ["", SHELF].contains(&owner)
-                        || project.packages.get(owner).is_some_and(|p| p.editable),
-                )
-            }
-            Destination::New => (root.join("nodes/draft.js"), String::new(), true),
-            Destination::NewIn(name) => (
-                project.packages.get(name)?.dir.join("draft.js"),
-                name.clone(),
-                true,
-            ),
-            Destination::Module { path, previous } => {
-                let owner = project
-                    .packages
-                    .iter()
-                    .find(|(_, p)| path.starts_with(&p.dir));
-                let editable = previous.is_none()
-                    || (path.starts_with(root.join("modules")) && project.modules.contains(path))
-                    || owner.is_some_and(|(_, p)| p.editable && p.modules.contains(path));
-                (
-                    path.clone(),
-                    owner.map_or_else(String::new, |(key, _)| key.clone()),
-                    editable,
-                )
+        let mut known = true;
+        let mut removable = false;
+        let (path, owner) = match dest {
+            Destination::New => (root.join("nodes/draft.js"), ""),
+            Destination::NewIn(name) => (project.packages.get(name)?.dir.join("draft.js"), &**name),
+            Destination::File { path, expected } => {
+                let node = node_at(&self.worker.library, project, path);
+                let mut packages = project.packages.iter();
+                let package = packages.find(|(_, package)| path.starts_with(&package.dir));
+                let owner = match (node, package) {
+                    (Some((kind, node)), _) => {
+                        let mut cards = self.worker.snapshot.graph.nodes.iter();
+                        removable = !cards.any(|card| card.kind == *kind);
+                        node.stem.split_once('#').map_or("", |(owner, _)| owner)
+                    }
+                    (None, Some((owner, _))) => owner,
+                    (None, None) => "",
+                };
+                known = node.is_some()
+                    || expected.is_none()
+                    || match package {
+                        Some((_, package)) => package.modules.contains(path),
+                        None => {
+                            path.starts_with(root.join("modules")) && project.modules.contains(path)
+                        }
+                    };
+                (path.clone(), owner)
             }
             _ => return None,
         };
+        let editable =
+            ["", SHELF].contains(&owner) || project.packages.get(owner).is_some_and(|p| p.editable);
         Some(draft::Origin {
             path,
             root,
-            owner,
-            editable,
+            owner: owner.to_owned(),
+            editable: editable && known,
+            removable,
         })
     }
 
@@ -706,7 +672,6 @@ impl Editor {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let project = &self.worker.snapshot.project;
         let error = if self
             .authoring
             .draft
@@ -720,14 +685,7 @@ impl Editor {
         } else if !path.is_file() {
             "This file has moved. Refresh the imports list."
         } else {
-            if let Some((key, _)) = self.worker.library.iter().find(|(_, entry)| {
-                entry.listed && project.nodes.get(&entry.stem).is_some_and(|p| p == path)
-            }) {
-                self.edit_source(Destination::Kind(key.clone()), window, cx);
-            } else {
-                self.edit_module(path.to_owned(), false, window, cx);
-            }
-            return;
+            return self.edit_file(path.to_owned(), window, cx);
         };
         if let Some(draft) = &self.authoring.draft {
             draft.update(cx, |d, cx| d.reject(error.into(), cx));

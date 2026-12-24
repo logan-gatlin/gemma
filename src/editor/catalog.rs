@@ -4,11 +4,15 @@ use super::{
     controls::Target,
     display::Display,
     document::{Document, describe},
-    sources::Sources,
+    sources::{Sources, path_of},
     stash::nodes::{self, Own},
 };
-use gemma::{Interface, Metadata, Values};
-use std::{collections::BTreeMap, sync::Arc};
+use gemma::{Interface, Metadata, Project, Values};
+use std::{
+    collections::BTreeMap,
+    path::{Path, PathBuf},
+    sync::Arc,
+};
 
 type Displays = BTreeMap<String, Arc<Display>>;
 
@@ -16,13 +20,22 @@ type Displays = BTreeMap<String, Arc<Display>>;
 pub enum Destination {
     New,
     NewIn(String),
-    Module {
-        path: std::path::PathBuf,
-        previous: Option<Arc<str>>,
+    File {
+        path: PathBuf,
+        expected: Option<Arc<str>>,
     },
-    Kind(String),
-    Remove(String),
+    Remove(PathBuf),
     Text(Target),
+}
+
+#[cfg(test)]
+impl Destination {
+    pub fn of(node: &NodeKind, project: &Project) -> Self {
+        Self::File {
+            path: path_of(project, &node.stem),
+            expected: Some(node.source.clone()),
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -42,6 +55,24 @@ pub struct Rejected {
     pub trace: Arc<str>,
     runnable: Arc<str>,
     pub placeholder: bool,
+}
+
+pub fn node_at<'a>(
+    library: &'a Library,
+    project: &Project,
+    file: &Path,
+) -> Option<(&'a String, &'a Arc<NodeKind>)> {
+    let at = |listed| {
+        let mut nodes = library
+            .iter()
+            .filter(move |(_, node)| node.listed == listed);
+        nodes.find(|(_, node)| path_of(project, &node.stem) == file)
+    };
+    at(true).or_else(|| at(false))
+}
+
+fn could_not_save(error: std::io::Error) -> String {
+    format!("Could not save. {error}")
 }
 
 pub(super) const BUDGET: std::time::Duration = std::time::Duration::from_secs(2);
@@ -406,7 +437,7 @@ impl Catalog {
             .nodes
             .insert(id.to_owned(), to);
         sources
-            .save(id, Some(&own.source))
+            .save(id, None, Some(&own.source))
             .map_err(|e| format!("Could not copy {name} into the project. {e}"))?;
         let checks = Checks {
             files: Some(Arc::new(sources.clone())),
@@ -788,13 +819,38 @@ impl Catalog {
             .retain(|kind, entry| entry.listed || doc.graph.nodes.iter().any(|n| n.kind == *kind));
     }
 
+    fn save_module(
+        &self,
+        doc: &mut Document,
+        path: &Path,
+        expected: Option<&str>,
+        source: &str,
+    ) -> Result<(), String> {
+        let mut stage = doc
+            .live
+            .validation(Some((path, source)))
+            .map_err(|e| e.to_string())?;
+        for (key, entry) in &self.entries {
+            let origin = self.sources.path(&entry.stem);
+            stage
+                .register_at(key, entry.runnable(), Some(&origin))
+                .map_err(NodeKind::diagnostic)?;
+            if entry.rejected.is_none() {
+                NodeKind::resolve(&mut stage, key, entry.runnable())
+                    .map_err(|e| format!("{}: {e}", entry.stem))?;
+            }
+        }
+        let whole = doc.loose.whole(&doc.graph).into_owned();
+        Document::new(stage).fit(whole).map_err(describe)?;
+        super::packages::write(path, expected, Some(source)).map_err(could_not_save)
+    }
+
     pub fn apply(
         &mut self,
         doc: &mut Document,
         dest: Destination,
         source: String,
     ) -> Result<(), String> {
-        let save_error = |e| format!("Could not save node library: {e}");
         use Destination::*;
         let prefix = match &dest {
             NewIn(name) => {
@@ -803,30 +859,17 @@ impl Catalog {
             }
             _ => String::new(),
         };
-        let previous = match &dest {
-            Module { path, previous } => {
-                if previous.is_some() && !self.sources.shared.contains_key(path) {
-                    return Err("The shared file is no longer part of this project".into());
+        let (previous, expected) = match &dest {
+            File { path, expected } => {
+                let expected = expected.as_deref();
+                let node = node_at(&self.entries, &self.sources.project, path);
+                let Some((kind, entry)) = node else {
+                    return self.save_module(doc, path, expected, &source);
+                };
+                if !self.sources.writable(&entry.stem) {
+                    return Err("Fork this library in Packages to edit it.".into());
                 }
-                let mut stage = doc
-                    .live
-                    .validation(Some((path, &source)))
-                    .map_err(|e| e.to_string())?;
-                for (key, entry) in &self.entries {
-                    let origin = self.sources.path(&entry.stem);
-                    stage
-                        .register_at(key, entry.runnable(), Some(&origin))
-                        .map_err(NodeKind::diagnostic)?;
-                    if entry.rejected.is_none() {
-                        NodeKind::resolve(&mut stage, key, entry.runnable())
-                            .map_err(|e| format!("{}: {e}", entry.stem))?;
-                    }
-                }
-                let whole = doc.loose.whole(&doc.graph).into_owned();
-                Document::new(stage).fit(whole).map_err(describe)?;
-                super::packages::write(path, previous.as_deref(), Some(&source))
-                    .map_err(save_error)?;
-                return Ok(());
+                (Some(kind.clone()), expected)
             }
             Text(target) => {
                 return doc.set(
@@ -834,27 +877,23 @@ impl Catalog {
                     Values::from([(target.key.clone(), source.into())]),
                 );
             }
-            Remove(kind) => {
-                let entry = self.entries.get_mut(kind).ok_or("Unknown node kind")?;
-                self.sources.save(&entry.stem, None).map_err(save_error)?;
-                Arc::make_mut(entry).listed = false;
-                self.prune(doc);
+            Remove(path) => {
+                let node = node_at(&self.entries, &self.sources.project, path);
+                if let Some((kind, entry)) = node.filter(|(_, entry)| entry.listed) {
+                    let (kind, entry) = (kind.clone(), entry.clone());
+                    let known = !self.sources.read_errors.contains_key(&entry.stem);
+                    self.sources
+                        .save(&entry.stem, known.then_some(&*entry.source), None)
+                        .map_err(could_not_save)?;
+                    let entry = self.entries.get_mut(&kind).expect("a listed node");
+                    Arc::make_mut(entry).listed = false;
+                    self.prune(doc);
+                }
                 return Ok(());
             }
-            Kind(kind) => {
-                if !self.entries.get(kind).is_some_and(|t| t.listed) {
-                    return Err(
-                        "Node kind changed or was removed. Reopen it to edit the latest version."
-                            .into(),
-                    );
-                }
-                if !self.sources.writable(&self.entries[kind].stem) {
-                    return Err("Fork this library in Packages to edit it.".into());
-                }
-                Some(kind)
-            }
-            New | NewIn(_) => None,
+            New | NewIn(_) => (None, None),
         };
+        let previous = previous.as_ref();
 
         let kind = self.next_kind(doc);
         let draft = format!("{prefix}draft");
@@ -902,12 +941,13 @@ impl Catalog {
             None => self.new_stem(&definition.metadata.name, &prefix),
         };
         let definition = definition.with_file(&stem, &self.sources);
-        if let Err(error) = self.sources.save(&definition.stem, Some(&source)) {
+        let saved = self.sources.save(&definition.stem, expected, Some(&source));
+        if let Err(error) = saved {
             if let Some((graph, loose)) = rollback {
                 doc.commit(graph, false)?;
                 doc.loose = loose;
             }
-            return Err(save_error(error));
+            return Err(could_not_save(error));
         }
         if let Some(old) = previous {
             self.entries.remove(old);
@@ -962,6 +1002,10 @@ mod tests {
         assert_eq!(label(&mut doc), "Strict 0");
         catalog.reload(&mut doc, version("Fixed", 4)).unwrap();
         assert_eq!(label(&mut doc), "Fixed 3");
+    }
+
+    fn file(catalog: &Catalog, kind: &str) -> Destination {
+        Destination::of(&catalog.entries[kind], &catalog.sources.project)
     }
 
     fn node_kind<'a>(doc: &'a Document, id: &str) -> &'a str {
@@ -1151,14 +1195,11 @@ mod tests {
         let external = catalog.sources.nodes["color"].replace("Color", "External");
         fs::write(&path, &external).unwrap();
         let links = doc.graph.connections.clone();
-        for dest in [
-            Destination::Kind("color".into()),
-            Destination::Remove("color".into()),
-        ] {
+        for dest in [file(&catalog, "color"), Destination::Remove(path.clone())] {
             let err = catalog
                 .apply(&mut doc, dest, "export default {}".into())
                 .unwrap_err();
-            assert!(err.contains("changed on disk"), "{err}");
+            assert!(err.contains("just changed on disk"), "{err}");
             assert_eq!(fs::read_to_string(&path).unwrap(), external);
             assert_eq!(node_kind(&doc, "color-1"), "color");
             assert_eq!(doc.graph.connections, links);
@@ -1172,6 +1213,23 @@ mod tests {
     }
 
     #[test]
+    fn saving_the_code_of_a_removed_node_brings_its_file_back() {
+        let (_folder, paths) = Paths::fixture();
+        let (mut doc, mut catalog) = with_starter(paths.read().unwrap());
+        let path = catalog.sources.path("color");
+        let source = catalog.sources.nodes["color"].replace("Color", "Paint");
+        fs::remove_file(&path).unwrap();
+        catalog.reload(&mut doc, paths.read().unwrap()).unwrap();
+        assert!(!catalog.entries["color"].listed);
+        let expected = None;
+        let dest = Destination::File { path, expected };
+        catalog.apply(&mut doc, dest, source.clone()).unwrap();
+        assert_eq!(paths.read().unwrap().nodes["color"], source);
+        let node = &catalog.entries[node_kind(&doc, "color-1")];
+        assert!(node.listed && node.metadata.name == "Paint");
+    }
+
+    #[test]
     fn only_unnamed_modules_take_their_file_name() {
         let folder = tempfile::tempdir_in("target").unwrap();
         let paths = Paths {
@@ -1179,7 +1237,7 @@ mod tests {
         };
         let mut files = paths.read().unwrap();
         files
-            .save("custom", Some("export default {name:'candidate'}"))
+            .save("custom", None, Some("export default {name:'candidate'}"))
             .unwrap();
         let (mut doc, mut catalog) = Catalog::open(files).unwrap();
         assert_eq!(catalog.entries["custom"].metadata.name, "candidate");
@@ -1193,7 +1251,7 @@ mod tests {
             catalog.ensure(&mut doc, &kind).unwrap();
             let id = doc.add(&kind).unwrap();
             catalog
-                .apply(&mut doc, Destination::Kind(kind), source.into())
+                .apply(&mut doc, file(&catalog, &kind), source.into())
                 .unwrap();
             kind = node_kind(&doc, &id).to_owned();
             assert_eq!(catalog.entries[&kind].metadata.name, expected);
@@ -1281,7 +1339,7 @@ mod tests {
             "export default source({ execute: () => ({ color: [0, 1, 0] }),",
         );
         catalog
-            .apply(&mut doc, Destination::Kind("color".into()), updated.clone())
+            .apply(&mut doc, file(&catalog, "color"), updated.clone())
             .unwrap();
         let kind = node_kind(&doc, "color-1").to_string();
         assert_eq!(node_kind(&doc, "color-2"), kind);
@@ -1319,7 +1377,7 @@ mod tests {
         ] {
             assert!(
                 catalog
-                    .apply(&mut doc, Destination::Kind(kind.clone()), bad.into())
+                    .apply(&mut doc, file(&catalog, &kind), bad.into())
                     .is_err()
             );
             for id in ["color-1", "color-2", &third] {
@@ -1328,11 +1386,7 @@ mod tests {
             assert_eq!(doc.graph.connections, links);
         }
         catalog
-            .apply(
-                &mut doc,
-                Destination::Kind(kind),
-                "export default {}".into(),
-            )
+            .apply(&mut doc, file(&catalog, &kind), "export default {}".into())
             .unwrap();
         assert!(doc.graph.connections.is_empty());
         let revised = node_kind(&doc, &third).to_string();
@@ -1342,7 +1396,7 @@ mod tests {
         catalog
             .apply(
                 &mut doc,
-                Destination::Remove(revised.clone()),
+                Destination::Remove(catalog.sources.path("color")),
                 String::new(),
             )
             .unwrap();
@@ -1374,21 +1428,21 @@ mod tests {
             catalog
                 .apply(
                     &mut doc,
-                    Destination::Kind("number".into()),
+                    file(&catalog, "number"),
                     "export default {name:'Compass'}".into(),
                 )
                 .unwrap();
             catalog
                 .apply(
                     &mut doc,
-                    Destination::Remove("vector".into()),
+                    Destination::Remove(catalog.sources.path("vector")),
                     String::new(),
                 )
                 .unwrap();
             catalog
                 .apply(
                     &mut doc,
-                    Destination::Kind("mix".into()),
+                    file(&catalog, "mix"),
                     "export default {name:'Local'}".into(),
                 )
                 .unwrap();

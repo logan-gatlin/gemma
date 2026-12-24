@@ -67,14 +67,6 @@ impl Display {
         self.item.clone_from(&previous.item);
     }
 
-    pub fn image_ids(&self) -> Vec<gpui::ImageId> {
-        let mut ids = Vec::new();
-        for widget in &self.widgets {
-            widget.visit_svgs(&mut |image| ids.push(image.texture.id));
-        }
-        ids
-    }
-
     pub fn same_layout(&self, other: &Self) -> bool {
         same_layout(&self.widgets, &other.widgets)
             && (self.readouts == other.readouts
@@ -593,27 +585,6 @@ impl Widget {
                 Some(binding)
             }
             _ => None,
-        }
-    }
-
-    pub fn visit_svgs(&self, visit: &mut impl FnMut(&SvgImage)) {
-        match self {
-            Self::Surface(surface) => surface.root.visit(&mut |node| {
-                if let Some(image) = &node.image {
-                    visit(image);
-                }
-            }),
-            Self::Svg(image) => visit(image),
-            Self::Ports { widget, .. } => widget.visit_svgs(visit),
-            Self::Row { children, .. }
-            | Self::Column { children, .. }
-            | Self::Grid { children, .. }
-            | Self::Details { children, .. } => {
-                for child in children {
-                    child.visit_svgs(visit);
-                }
-            }
-            _ => {}
         }
     }
 

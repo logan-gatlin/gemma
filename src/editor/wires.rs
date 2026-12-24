@@ -1,6 +1,5 @@
 use super::*;
 use lyon_geom::{CubicBezierSegment as Cubic, LineSegment};
-use mesh::Mesh;
 use std::rc::Rc;
 
 #[derive(Clone)]
@@ -310,23 +309,20 @@ impl WirePath {
         self
     }
 
-    fn coats(&self, look: Look) -> Vec<(Mesh, gpui::Rgba)> {
+    pub fn paint(&self, look: Look, origin: Pos, window: &mut Window) {
         if self.points.len() < 2 {
-            return vec![];
+            return;
         }
-        let first = self.points[0];
         let line: Vec<_> = (0..self.points.len())
             .map(|i| {
                 let d = self.points[(i + 1).min(self.points.len() - 1)]
                     - self.points[i.saturating_sub(1)];
                 let unit = d.try_normalize().unwrap_or(lyon_geom::vector(1., 0.));
                 let normal = pos(-unit.y, unit.x) * self.paint_scale;
-                let at = self.points[i] - first;
-                (pos(at.x, at.y), normal)
+                (origin + Pos::from(self.points[i]), normal)
             })
             .collect();
-        let r = cable::RADIUS;
-        let coat = |offset: f32, width: f32, color: u32, opacity: f32| {
+        let mut coat = |offset: f32, width: f32, color: u32, opacity: f32| {
             let mut ink = gpui::rgb(color);
             ink.a = opacity;
             if !look.live && !look.selected && !look.hovered {
@@ -335,40 +331,33 @@ impl WirePath {
                 ink.g = gray;
                 ink.b = gray;
             }
-            let points = line.iter().map(|(at, normal)| *at + *normal * offset);
-            (Mesh::polyline(points, width * self.paint_scale), ink)
+            let edge = |side: f32| {
+                let out = offset + width * side;
+                line.iter().map(move |(at, normal)| *at + *normal * out)
+            };
+            polygon(edge(0.5).chain(edge(-0.5).rev()), ink, window);
         };
-        let mut coats = vec![coat(1.7, 2. * r + 0.6, 0x000000, 0.32)];
+        let r = cable::RADIUS;
+        coat(1.7, 2. * r + 0.6, 0x000000, 0.32);
         if look.selected || look.hovered {
             let color = if look.selected { 0xffca69 } else { 0xa6d7fa };
-            coats.push(coat(
+            coat(
                 0.,
                 2. * r + 2.5 / self.paint_scale.sqrt(),
                 color,
                 if look.selected { 1. } else { 0.67 },
-            ));
+            );
         }
         let strands: &[f32] = if look.strands { &[1., 0., -1.] } else { &[0.] };
         let thin = if look.strands { cable::STRAND } else { r };
         for place in strands {
             let at = place * 2. * (r - thin);
-            coats.extend([
-                coat(at, 2. * thin, 0x1b222c, 1.),
-                coat(at - thin * 0.12, thin * 1.72, 0x343c47, 1.),
-                coat(at - thin * 0.25, thin * 1.36, 0x4b5561, 1.),
-                coat(at - thin * 0.42, thin * 0.9, 0x5b6672, 1.),
-                coat(at - thin * 0.53, thin * 0.42, 0x717d89, 1.),
-            ]);
+            coat(at, 2. * thin, 0x1b222c, 1.);
+            coat(at - thin * 0.12, thin * 1.72, 0x343c47, 1.);
+            coat(at - thin * 0.25, thin * 1.36, 0x4b5561, 1.);
+            coat(at - thin * 0.42, thin * 0.9, 0x5b6672, 1.);
+            coat(at - thin * 0.53, thin * 0.42, 0x717d89, 1.);
         }
-        coats
-    }
-
-    pub fn paint(&self, origin: Pos, window: &mut Window) {
-        Jacket::new(self.clone(), Look::LIVE).paint(origin + self.start(), window);
-    }
-
-    pub fn start(&self) -> Pos {
-        self.points.first().copied().unwrap_or_default().into()
     }
 
     fn segments(&self, mut visit: impl FnMut(&LineSegment<f32>)) {
@@ -440,7 +429,7 @@ pub(super) struct Look {
 }
 
 impl Look {
-    const LIVE: Self = Self {
+    pub const LIVE: Self = Self {
         live: true,
         selected: false,
         hovered: false,
@@ -448,36 +437,18 @@ impl Look {
     };
 }
 
-pub(super) struct Jacket {
-    path: WirePath,
-    look: Look,
-    coats: Vec<(Mesh, gpui::Rgba)>,
-}
-
-impl Jacket {
-    pub fn new(path: WirePath, look: Look) -> Self {
-        Self {
-            coats: path.coats(look),
-            path,
-            look,
-        }
-    }
-
-    pub fn fits(&self, path: &WirePath, look: Look) -> bool {
-        let (old, new) = (&self.path.points, &path.points);
-        self.look == look
-            && self.path.paint_scale == path.paint_scale
-            && old.len() == new.len()
-            && old.iter().zip(new).all(|(a, b)| {
-                let drift = (*a - old[0]) - (*b - new[0]);
-                drift.x.abs() < 0.01 && drift.y.abs() < 0.01
-            })
-    }
-
-    pub fn paint(&self, start: Pos, window: &mut Window) {
-        for (mesh, ink) in &self.coats {
-            mesh.paint(start, *ink, window);
-        }
+pub(super) fn polygon(
+    corners: impl IntoIterator<Item = Pos>,
+    ink: impl Into<gpui::Background>,
+    window: &mut Window,
+) {
+    let style = gpui::FillOptions {
+        fill_rule: gpui::FillRule::NonZero,
+    };
+    let mut path = gpui::PathBuilder::fill().with_style(gpui::PathStyle::Fill(style));
+    path.add_polygon(&corners.into_iter().collect::<Vec<_>>(), true);
+    if let Ok(path) = path.build() {
+        window.paint_path(path, ink);
     }
 }
 

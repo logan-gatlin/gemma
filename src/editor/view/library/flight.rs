@@ -181,6 +181,7 @@ pub(super) fn raised(scale: f32, height: f32) -> Div {
             offset: pos(0., 10. * height),
             blur_radius: px(18. * height),
             spread_radius: px(0.),
+            inset: false,
         }])
     })
 }

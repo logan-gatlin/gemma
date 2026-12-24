@@ -1,5 +1,7 @@
 use super::{buffer::Buffer, *};
-use gpui::{App, ContentMask, Font, LineFragment, ShapedLine, TextRun};
+use gpui::{
+    App, ContentMask, Font, IndentAdjustment, LineFragment, ShapedLine, TextAlign, TextRun,
+};
 use gpui_component::{RopeExt, highlighter::HighlightTheme};
 use std::{cell::Cell, rc::Rc, sync::LazyLock};
 use unicode_segmentation::UnicodeSegmentation;
@@ -35,6 +37,9 @@ pub(super) struct Scroll {
 }
 
 impl ScrollbarHandle for Scroll {
+    fn viewport_bounds(&self) -> Bounds<Pixels> {
+        Bounds::default()
+    }
     fn offset(&self) -> Pos {
         self.offset.get()
     }
@@ -122,7 +127,14 @@ impl Line {
                 break;
             }
             if x + part.shaped.width >= clip.left() {
-                let _ = part.shaped.paint(point(x, origin.y), height, window, cx);
+                let _ = part.shaped.paint(
+                    point(x, origin.y),
+                    height,
+                    TextAlign::Left,
+                    None,
+                    window,
+                    cx,
+                );
             }
         }
     }
@@ -213,20 +225,14 @@ impl Surface {
                 raw
             };
             let expanded = text.replace('\t', "  ");
-            let ascii = text.is_ascii();
             let tabs: Vec<_> = text.match_indices('\t').map(|(i, _)| base + i).collect();
             let mut start = base;
-            for boundary in wrapper.wrap_line(&[LineFragment::text(&expanded)], width) {
-                let mut end = source_offset(base, &tabs, boundary.ix);
-                if !ascii && end > start {
-                    let line = &text[start - base..];
-                    end = start
-                        + line
-                            .grapheme_indices(true)
-                            .take_while(|(i, _)| start + i <= end)
-                            .last()
-                            .map_or(0, |(i, _)| i);
-                }
+            for boundary in wrapper.wrap_line(
+                &[LineFragment::text(&expanded)],
+                width,
+                IndentAdjustment::SameIndent,
+            ) {
+                let end = source_offset(base, &tabs, boundary.ix);
                 if end > start && end < base + text.len() {
                     self.wrapped.push(start..end);
                     start = end;
@@ -284,7 +290,7 @@ impl Surface {
             let value = part.replace('\t', "  ");
             let mut runs = vec![];
             if let Some(syntax) = &buffer.syntax {
-                for (part, style) in syntax.styles(&(start..end), &SYNTAX) {
+                for (part, style) in syntax.styles(&(start..end), &*SYNTAX) {
                     let len = part.len() + tabs.partition_point(|&i| i < part.end)
                         - tabs.partition_point(|&i| i < part.start);
                     let mut run = self.run(len, TEXT);
@@ -426,7 +432,7 @@ impl Surface {
         }
     }
 
-    pub fn wheel(&mut self, event: &ScrollWheelEvent) {
+    pub fn wheel(&mut self, event: &ScrollEvent) {
         let mut delta = event.delta.pixel_delta(self.height);
         if event.modifiers.shift && delta.x == px(0.) {
             delta = point(delta.y, px(0.));
@@ -613,6 +619,8 @@ impl Surface {
                     let _ = label.paint(
                         point(left - px(17.) - label.width, origin.y),
                         self.height,
+                        TextAlign::Left,
+                        None,
                         window,
                         cx,
                     );

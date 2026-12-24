@@ -1,6 +1,5 @@
 use super::{
     display::{Source, SvgImage},
-    mesh::Shapes,
     parts::{Part, Shared},
 };
 use gpui::{AbsoluteLength, DefiniteLength, Hsla, Length, StyleRefinement, Styled};
@@ -250,14 +249,14 @@ impl Part for StyleRefinement {
             || style.flex_grow.is_some_and(|n| n < 0.)
             || style.flex_shrink.is_some_and(|n| n < 0.)
             || style.opacity.is_some_and(|n| !(0. ..=1.).contains(&n))
-            || matches!(style.grid_cols, Some(0 | 1025..))
-            || matches!(style.grid_rows, Some(0 | 1025..))
-            || style.text.as_ref().is_some_and(|text| {
-                text.line_clamp == Some(0)
-                    || text.font_size.is_some_and(|length| match length {
-                        AbsoluteLength::Pixels(n) => !(0. < f32::from(n) && f32::from(n) <= 1024.),
-                        AbsoluteLength::Rems(n) => !(0. < n.0 && n.0 <= 64.),
-                    })
+            || [style.grid_cols, style.grid_rows]
+                .iter()
+                .flatten()
+                .any(|grid| !(1..=1024).contains(&grid.repeat))
+            || style.text.line_clamp == Some(0)
+            || style.text.font_size.is_some_and(|length| match length {
+                AbsoluteLength::Pixels(n) => !(0. < f32::from(n) && f32::from(n) <= 1024.),
+                AbsoluteLength::Rems(n) => !(0. < n.0 && n.0 <= 64.),
             })
         {
             return Err(D::Error::custom(
@@ -318,23 +317,17 @@ impl Style {
             && a.grid_rows == b.grid_rows
             && a.grid_location == b.grid_location
             && a.scrollbar_width == b.scrollbar_width
-            && match (&a.text, &b.text) {
-                (Some(a), Some(b)) => {
-                    a.font_family == b.font_family
-                        && a.font_size == b.font_size
-                        && a.font_features == b.font_features
-                        && a.font_fallbacks == b.font_fallbacks
-                        && a.line_height == b.line_height
-                        && a.font_weight == b.font_weight
-                        && a.font_style == b.font_style
-                        && a.white_space == b.white_space
-                        && a.text_overflow == b.text_overflow
-                        && a.text_align == b.text_align
-                        && a.line_clamp == b.line_clamp
-                }
-                (None, None) => true,
-                _ => false,
-            }
+            && a.text.font_family == b.text.font_family
+            && a.text.font_size == b.text.font_size
+            && a.text.font_features == b.text.font_features
+            && a.text.font_fallbacks == b.text.font_fallbacks
+            && a.text.line_height == b.text.line_height
+            && a.text.font_weight == b.text.font_weight
+            && a.text.font_style == b.text.font_style
+            && a.text.white_space == b.text.white_space
+            && a.text.text_overflow == b.text.text_overflow
+            && a.text.text_align == b.text.text_align
+            && a.text.line_clamp == b.text.line_clamp
     }
 
     pub fn project(&self, zoom: f32) -> StyleRefinement {
@@ -397,19 +390,17 @@ impl Style {
         {
             absolute(n, zoom);
         }
-        if let Some(text) = &mut s.text {
-            if let Some(n) = &mut text.font_size {
-                absolute(n, zoom);
-            }
-            if let Some(DefiniteLength::Absolute(n)) = &mut text.line_height {
-                absolute(n, zoom);
-            }
-            if let Some(line) = &mut text.underline {
-                line.thickness *= zoom;
-            }
-            if let Some(line) = &mut text.strikethrough {
-                line.thickness *= zoom;
-            }
+        if let Some(n) = &mut s.text.font_size {
+            absolute(n, zoom);
+        }
+        if let Some(DefiniteLength::Absolute(n)) = &mut s.text.line_height {
+            absolute(n, zoom);
+        }
+        if let Some(line) = &mut s.text.underline {
+            line.thickness *= zoom;
+        }
+        if let Some(line) = &mut s.text.strikethrough {
+            line.thickness *= zoom;
         }
         for shadow in s.box_shadow.iter_mut().flatten() {
             shadow.offset *= zoom;
@@ -472,7 +463,7 @@ pub enum Command {
     },
     Path {
         #[serde(deserialize_with = "path")]
-        d: Vec<SimplePathSegment>,
+        d: Arc<[SimplePathSegment]>,
         fill: Option<Hsla>,
         stroke: Option<Hsla>,
         #[serde(default = "one")]
@@ -481,8 +472,6 @@ pub enum Command {
         round: bool,
         #[serde(default)]
         nonzero: bool,
-        #[serde(skip)]
-        shapes: Shapes,
     },
     Text {
         x: f32,
@@ -580,7 +569,7 @@ fn commands<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<Arc<Command>>, D::Err
     Ok(commands)
 }
 
-fn path<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<SimplePathSegment>, D::Error> {
+fn path<'de, D: Deserializer<'de>>(d: D) -> Result<Arc<[SimplePathSegment]>, D::Error> {
     use SimplePathSegment::*;
     let data = String::deserialize(d)?;
     let mut segments = vec![];
@@ -605,7 +594,7 @@ fn path<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<SimplePathSegment>, D::Er
         }
         segments.push(part);
     }
-    Ok(segments)
+    Ok(segments.into())
 }
 
 #[cfg(test)]
@@ -632,7 +621,7 @@ mod tests {
             assert_eq!(s.padding.left, Some(px(6. * scale).into()));
             assert_eq!(s.gap.width, Some(px(4. * scale).into()));
             assert_eq!(s.border_widths.top, Some(px(scale).into()));
-            let text = s.text.unwrap();
+            let text = s.text;
             assert_eq!(text.font_size, Some(px(13. * scale).into()));
             assert_eq!(text.line_height, Some(relative(1.5)));
         }

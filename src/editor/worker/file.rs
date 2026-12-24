@@ -1,7 +1,7 @@
 use super::{Origin, Replies, Reply, State, Worker};
 use crate::editor::{
     files::Failure,
-    sources::Paths,
+    sources::{Code, Paths},
     workspace::{Event, Layout, MISSING, Revision, Store, Workspace},
 };
 use futures::{StreamExt as _, channel::mpsc as asynchronous, executor::block_on};
@@ -235,8 +235,21 @@ impl Worker {
         }
     }
 
+    fn code(&self) -> Code {
+        let project = &self.snapshot.project;
+        let nodes = self.library.values().filter_map(|node| {
+            let path = project.nodes.get(&node.stem)?;
+            Some((path.clone(), node.source.as_bytes().to_vec()))
+        });
+        let mut code = Code::clone(&self.snapshot.shared);
+        code.extend(project.manifests.clone());
+        code.extend(nodes);
+        code
+    }
+
     pub fn save_as(&mut self, path: PathBuf, replace: bool, layout: Layout) {
         let mut workspace = self.capture(layout);
+        workspace.code = self.code();
         let Some(file) = &mut self.file else { return };
         workspace.project = Some(file.root.clone());
         let number = file.number + 1;

@@ -4,8 +4,6 @@ mod fonts;
 mod icons;
 mod profile;
 mod shot;
-#[cfg(target_os = "linux")]
-mod x11;
 
 use editor::Editor;
 use gpui::{App, AppContext, Bounds, WindowBounds, WindowOptions, px, size};
@@ -23,7 +21,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         shot::Role::Film(scenes) => Some(scenes),
         shot::Role::Exit(code) => std::process::exit(code),
     };
-    let app = gpui::Application::new().with_assets(icons::Icons);
+    let app = gpui_platform::application().with_assets(icons::Icons);
     app.run(move |cx: &mut App| {
         if let Err(error) = cx.text_system().add_fonts(fonts::all()) {
             eprintln!("Gemma could not load its fonts: {error}");
@@ -31,9 +29,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         gpui_component::init(cx);
         Editor::bind_library_keys(cx);
         Theme::change(ThemeMode::Dark, None, cx);
-        if let Some(family) = fonts::code(cx) {
-            Theme::global_mut(cx).mono_font_family = family;
-        }
+        let code = fonts::code(cx);
+        Theme::update(cx, |theme| {
+            if cfg!(target_os = "linux") {
+                theme.font_family = "Adwaita Sans".into();
+            }
+            if let Some(family) = code {
+                theme.mono_font_family = family;
+            }
+        });
         LanguageRegistry::singleton().register(
             "javascript",
             &LanguageConfig::new(
@@ -67,7 +71,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 "",
             ),
         );
-        cx.on_window_closed(|cx| {
+        cx.on_window_closed(|cx, _| {
             if cx.windows().is_empty() {
                 cx.quit();
             }
@@ -82,7 +86,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         } else {
             Bounds::centered(None, size(px(1180.), px(760.)), cx)
         };
-        cx.open_window(
+        let window = cx.open_window(
             WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
                 window_min_size: Some(size(px(820.), px(570.))),
@@ -91,16 +95,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             },
             move |window, cx| {
                 window.set_window_title("Gemma");
-                #[cfg(target_os = "linux")]
-                x11::request_first_frame(window, cx);
                 let editor = cx.new(|cx| match scenes {
                     Some(scenes) => Editor::filming(scenes, window, cx),
                     None => Editor::new(window, cx),
                 });
                 cx.new(|cx| Root::new(editor, window, cx))
             },
-        )
-        .unwrap();
+        );
+        cx.spawn(async move |_| {
+            window.await.expect("a window");
+        })
+        .detach();
         cx.activate(true);
     });
     Ok(())

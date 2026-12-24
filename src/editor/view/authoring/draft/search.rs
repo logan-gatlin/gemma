@@ -33,12 +33,12 @@ impl Search {
         }
     }
 
-    pub(super) fn tab(&self, reverse: bool, window: &mut Window, cx: &App) -> bool {
+    pub(super) fn tab(&self, reverse: bool, window: &mut Window, cx: &mut App) -> bool {
         match (self.focused(window, cx), &self.replacement, reverse) {
             (Some(Tool::Find), Some(replacement), false) => {
-                replacement.focus_handle(cx).focus(window)
+                replacement.focus_handle(cx).focus(window, cx)
             }
-            (Some(Tool::Replace), _, true) => self.query.focus_handle(cx).focus(window),
+            (Some(Tool::Replace), _, true) => self.query.focus_handle(cx).focus(window, cx),
             _ => return false,
         }
         true
@@ -112,7 +112,7 @@ impl Draft {
     pub(super) fn close_tool(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.tool = None;
         self.matches.clear();
-        self.focus.focus(window);
+        self.focus.focus(window, cx);
         self.interact(false, cx);
     }
 
@@ -335,7 +335,7 @@ impl Draft {
                             cx.listener(move |this, _, window, cx| {
                                 this.replace_match(all, cx);
                                 if all {
-                                    this.focus.focus(window);
+                                    this.focus.focus(window, cx);
                                 }
                             }),
                         ),

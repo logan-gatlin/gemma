@@ -32,7 +32,6 @@ pub struct Film {
 
 impl Film {
     pub fn new(scenes: Vec<Scene>) -> Self {
-        super::mesh::hold_still();
         Self {
             scenes: scenes.into(),
             phase: Phase::Loading,

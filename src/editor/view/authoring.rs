@@ -2,20 +2,22 @@ mod draft;
 mod packages;
 mod surface;
 
+use super::files::AMBER;
 use super::*;
 use crate::editor::{
     buffer,
-    catalog::{Destination, NodeKind},
+    catalog::{Destination, NodeKind, node_at},
     controls::Target,
     display::{Language, Page},
     layout::{PREVIEW_FOOTER, PREVIEW_LINE_HEIGHT, PREVIEW_PADDING, PREVIEW_ROWS, SHEET_STACK},
+    sources::path_of,
 };
-use draft::{Draft, DraftEvent, Title};
+use draft::{Draft, DraftEvent, Title, on_disk};
 use gpui::{App, Entity, Focusable};
 use gpui_component::ActiveTheme;
 use gpui_component::input::{self, Input, InputEvent, InputState};
-use gpui_component::scroll::{Scrollbar, ScrollbarHandle, ScrollbarShow};
-use std::{collections::BTreeMap, ops::Range};
+use gpui_component::scroll::{Scrollbar, ScrollbarHandle, ScrollbarMode};
+use std::{collections::BTreeMap, ops::Range, path::PathBuf};
 
 const STARTERS: [(&str, &str); 3] = [
     (
@@ -91,6 +93,12 @@ impl Authoring {
         self.packages.open = false;
         self.draft = None;
         self.history.clear();
+    }
+
+    pub(in crate::editor) fn follow_files(&self, cx: &mut Context<Editor>) {
+        for draft in self.history.iter().chain(&self.draft) {
+            draft.update(cx, |draft, cx| draft.follow(cx));
+        }
     }
 
     pub(super) fn packages_open(&self) -> bool {
@@ -199,17 +207,19 @@ impl Editor {
                 return;
             }
             if bar.browsing() {
-                self.gallery.read(cx).focus(window, cx);
+                self.gallery
+                    .update(cx, |gallery, cx| gallery.focus(window, cx));
                 return;
             }
             if bar.covers() {
-                self.focus.focus(window);
+                self.focus.focus(window, cx);
             } else if let Some(draft) = &self.authoring.draft {
-                window.focus(&draft.read(cx).focus);
+                let focus = draft.read(cx).focus.clone();
+                focus.focus(window, cx);
             } else if self.picker.is_some() && !self.authoring.packages.open {
                 self.focus_search(window, cx);
             } else {
-                self.focus.focus(window);
+                self.focus.focus(window, cx);
             }
         }
     }
@@ -265,40 +275,9 @@ impl Editor {
                             this.resume_draft(cx);
                         }
                     }
-                    DraftEvent::Remove | DraftEvent::Apply => {
-                        let current = draft.read(cx);
-                        let mut dest = current.destination.clone();
-                        if let Destination::Kind(key) = &dest {
-                            let target = current
-                                .origin
-                                .as_ref()
-                                .and_then(|origin| {
-                                    this.worker.library.iter().find(|(_, entry)| {
-                                        entry.listed
-                                            && this.worker.snapshot.project.nodes.get(&entry.stem)
-                                                == Some(&origin.path)
-                                    })
-                                })
-                                .or_else(|| this.worker.library.get_key_value(key));
-                            let Some((kind, _)) = target.filter(|(_, entry)| {
-                                entry.listed && current.buffer.started_with(&entry.source)
-                            }) else {
-                                draft.update(cx, |d, cx| {
-                                    d.reject(
-                                        "The node changed on disk. Reopen it before saving.".into(),
-                                        cx,
-                                    )
-                                });
-                                return;
-                            };
-                            dest = if matches!(action, DraftEvent::Remove) {
-                                Destination::Remove(kind.clone())
-                            } else {
-                                Destination::Kind(kind.clone())
-                            };
-                        }
-                        this.worker
-                            .queue(Edit::Publish(dest, current.buffer.text.to_string()));
+                    DraftEvent::Publish(dest) => {
+                        let text = draft.read(cx).buffer.text.to_string();
+                        this.worker.queue(Edit::Publish(dest.clone(), text));
                     }
                 }
                 cx.notify();
@@ -326,7 +305,7 @@ impl Editor {
             .map(AsRef::as_ref)
     }
 
-    pub(super) fn edit_source(
+    pub(super) fn new_node(
         &mut self,
         dest: Destination,
         window: &mut Window,
@@ -335,25 +314,52 @@ impl Editor {
         if self.file_bar.read(cx).opening() {
             return;
         }
-        let definition = match &dest {
-            Destination::New | Destination::NewIn(_) => None,
-            Destination::Kind(key) => self.worker.library.get(key).map(AsRef::as_ref),
-            _ => return,
-        };
-        if definition.is_none() && !matches!(dest, Destination::New | Destination::NewIn(_)) {
-            return;
-        }
         let title = Title {
-            name: definition.map_or_else(|| "New node".into(), |t| t.metadata.name.clone()),
-            icon: definition.map(|t| t.icon.clone()),
+            name: "New node".into(),
+            icon: None,
             field: None,
         };
-        let text = definition.map_or(STARTERS[0].1, |t| &*t.source);
-        let language = definition
-            .and_then(|entry| self.worker.snapshot.project.nodes.get(&entry.stem))
-            .map_or(Language::JavaScript, |path| Language::module(path));
-        let draft = cx.new(|cx| Draft::new(dest, title, language, text, window, cx));
+        let text = STARTERS[0].1;
+        let draft = cx.new(|cx| Draft::new(dest, title, Language::JavaScript, text, window, cx));
         self.begin_edit(draft, window, cx);
+    }
+
+    pub(super) fn edit_node(&mut self, kind: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(node) = self.worker.library.get(kind) {
+            let path = path_of(&self.worker.snapshot.project, &node.stem);
+            self.edit_file(path, window, cx);
+        }
+    }
+
+    pub(super) fn edit_file(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+        if self.file_bar.read(cx).opening() {
+            return;
+        }
+        let project = &self.worker.snapshot.project;
+        let node = node_at(&self.worker.library, project, &path).map(|(_, node)| node);
+        let found = on_disk(&path);
+        let (expected, trouble) = match found {
+            Ok(text) => (text, None),
+            Err(error) => (None, Some(error.to_string())),
+        };
+        let spare = node.map_or("export {};\n", |node| &node.source);
+        let text = expected.as_deref().unwrap_or(spare);
+        let file = path.file_name().unwrap_or_default().to_string_lossy();
+        let title = Title {
+            name: node.map_or_else(|| file.into(), |node| node.metadata.name.clone()),
+            icon: node.map(|node| node.icon.clone()),
+            field: None,
+        };
+        let language = Language::module(&path);
+        let dest = Destination::File {
+            path,
+            expected: expected.clone(),
+        };
+        let draft = cx.new(|cx| Draft::new(dest, title, language, text, window, cx));
+        self.begin_edit(draft.clone(), window, cx);
+        if let Some(error) = trouble {
+            draft.update(cx, |draft, cx| draft.lock(error, cx));
+        }
     }
 
     fn edit_text(
@@ -562,7 +568,7 @@ impl Editor {
                 MouseButton::Left,
                 cx.listener(move |this, _, window, cx| {
                     cx.stop_propagation();
-                    this.edit_source(Destination::Kind(kind.clone()), window, cx);
+                    this.edit_node(&kind, window, cx);
                 }),
             )
     }

@@ -259,7 +259,7 @@ impl Editor {
         if self.picker.is_some() {
             self.focus_search(window, cx);
         } else {
-            self.focus.focus(window);
+            self.focus.focus(window, cx);
         }
         cx.notify();
     }

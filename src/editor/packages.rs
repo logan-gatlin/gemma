@@ -1,5 +1,6 @@
 use super::{
     catalog::Catalog,
+    disk::{blank, rights},
     sources::Sources,
     stash::{self, nodes},
 };
@@ -101,38 +102,45 @@ fn pretty(data: &Value) -> String {
     serde_json::to_string_pretty(data).unwrap() + "\n"
 }
 
-pub(super) fn write(path: &Path, expected: Option<&str>, source: Option<&str>) -> io::Result<()> {
-    let dir = path.parent().unwrap();
-    let mut replacement = if let Some(text) = source {
-        fs::create_dir_all(dir)?;
-        let mut file = tempfile::NamedTempFile::new_in(dir)?;
-        file.write_all(text.as_bytes())?;
-        Some(file)
-    } else {
-        None
-    };
-    if let Some(expected) = expected {
-        if fs::symlink_metadata(path)?.file_type().is_symlink()
-            || fs::read_to_string(path)? != expected
-        {
-            return Err(io::Error::other(format!(
-                "{} changed on disk. Reopen it before saving.",
-                path.display()
-            )));
-        }
-        if let Some(file) = replacement.take() {
-            file.as_file()
-                .set_permissions(fs::metadata(path)?.permissions())?;
-            file.persist(path)?;
-        } else {
-            stash::discard(path)?;
-        }
-    } else if let Some(file) = replacement {
-        file.persist_noclobber(path)?;
-    } else {
-        return Err(io::Error::other("Missing file"));
+fn changed(path: &Path) -> io::Error {
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    io::Error::other(format!("{name} has just changed on disk. Try again."))
+}
+
+fn differs(path: &Path, expected: &str) -> io::Result<bool> {
+    match fs::read_to_string(path) {
+        Ok(text) => Ok(text != expected),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(true),
+        Err(e) => Err(e),
     }
-    Ok(())
+}
+
+pub(super) fn write(path: &Path, expected: Option<&str>, source: Option<&str>) -> io::Result<()> {
+    let real = expected.and_then(|_| path.canonicalize().ok());
+    let real = real.as_deref().unwrap_or(path);
+    let fill = |text: &str| {
+        let dir = real.parent().unwrap();
+        fs::create_dir_all(dir)?;
+        let mut file = blank(dir)?;
+        file.write_all(text.as_bytes()).map(|()| file)
+    };
+    let file = source.map(fill).transpose()?;
+    if let Some(expected) = expected
+        && differs(path, expected)?
+    {
+        return Err(changed(path));
+    }
+    match file {
+        None => stash::discard(path),
+        Some(file) if expected.is_none() => match file.persist_noclobber(path) {
+            Err(e) if e.error.kind() == io::ErrorKind::AlreadyExists => Err(changed(path)),
+            result => Ok(result.map(drop)?),
+        },
+        Some(file) => {
+            file.as_file().set_permissions(rights(real)?)?;
+            Ok(file.persist(real).map(drop)?)
+        }
+    }
 }
 
 pub(super) fn copy_package(src: &Path, dst: &Path) -> io::Result<()> {
@@ -246,6 +254,7 @@ fn create(project: &Project, name: &str, from: Option<&str>) -> Result<String, S
 pub(super) fn node_file(
     files: &mut Sources,
     stem: &str,
+    expected: Option<&str>,
     source: Option<&str>,
 ) -> Result<(), String> {
     let (owner, id) = stem.split_once('#').unwrap_or(("", stem));
@@ -254,12 +263,8 @@ pub(super) fn node_file(
     let (before, mut data) = read_json(&manifest)?;
     let known = files.project.manifests.get(&manifest);
     if known.map(Vec::as_slice) != Some(before.as_bytes()) {
-        return Err(format!(
-            "{} changed on disk. Wait for the editor to reload.",
-            manifest.display()
-        ));
+        return Err(changed(&manifest).to_string());
     }
-    let expected = files.nodes.get(stem).map(String::as_str);
     let path = files.path(stem);
     if owner.is_empty() && data["gemma"]["nodes"].get(id).is_none() {
         return write(&path, expected, source).map_err(|e| e.to_string());
@@ -269,14 +274,14 @@ pub(super) fn node_file(
     }
     let entry = &mut data["gemma"]["nodes"][id];
     if source.is_some() {
-        if expected.is_some() || !entry.is_null() {
+        if !entry.is_null() {
             return Err(format!("Node {stem} already exists"));
         }
         let rel = path.strip_prefix(dir).map_err(|e| e.to_string())?;
         *entry = json!(format!("./{}", rel.to_string_lossy().replace('\\', "/")));
     } else {
         if !entry.as_str().is_some_and(|v| dir.join(v) == path) {
-            return Err("Node path changed on disk".into());
+            return Err(changed(&manifest).to_string());
         }
         data["gemma"]["nodes"].as_object_mut().unwrap().remove(id);
     }
@@ -472,11 +477,12 @@ impl Catalog {
             test.register_at(&stem, &entry.source, Some(&dest))
                 .map_err(|e| format!("Resolve imports in {target} before moving. {e}"))?;
             test.template(&stem).map_err(|e| e.to_string())?;
+            let source = Some(&*entry.source);
             modified
-                .save(&stem, Some(&entry.source))
+                .save(&stem, None, source)
                 .map_err(|e| e.to_string())?;
-            if let Err(e) = modified.save(&entry.stem, None) {
-                let _ = modified.save(&stem, None);
+            if let Err(e) = modified.save(&entry.stem, source, None) {
+                let _ = modified.save(&stem, source, None);
                 return Err(e.to_string());
             }
             Ok(())
@@ -749,9 +755,9 @@ mod tests {
         library
             .apply(
                 &mut doc,
-                Destination::Module {
+                Destination::File {
                     path: path.clone(),
-                    previous: None,
+                    expected: None,
                 },
                 "export const triple = (v:number) => v*3;".into(),
             )
@@ -983,17 +989,36 @@ mod tests {
             .manage(&Action::Create("local".into()))
             .unwrap();
         let mut files = paths.read().unwrap();
-        files.save("local#one", Some("export default {};")).unwrap();
+        let source = Some("export default {};");
+        files.save("local#one", None, source).unwrap();
         assert!(paths.read().unwrap() == files);
-        files.save("local#one", None).unwrap();
+        files.save("local#one", source, None).unwrap();
         assert!(paths.read().unwrap() == files);
         let manifest = paths.root.join("libraries/local/package.json");
         let mut changed = read_json(&manifest).unwrap().1;
         changed["description"] = json!("external");
         fs::write(&manifest, pretty(&changed)).unwrap();
-        assert!(files.save("local#two", Some("export default {};")).is_err());
+        assert!(files.save("local#two", None, source).is_err());
         assert!(!files.path("local#two").exists());
         assert_eq!(read_json(&manifest).unwrap().1, changed);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_linked_file_changes_behind_its_link_and_stays_when_the_link_goes() {
+        let folder = tempfile::tempdir_in("target").unwrap();
+        fs::create_dir(folder.path().join("nodes")).unwrap();
+        let [real, link] = ["real.js", "nodes/link.js"].map(|name| folder.path().join(name));
+        fs::write(&real, "one").unwrap();
+        std::os::unix::fs::symlink("../real.js", &link).unwrap();
+        write(&link, Some("one"), Some("two")).unwrap();
+        assert!(link.is_symlink());
+        assert_eq!(fs::read_to_string(&real).unwrap(), "two");
+        let error = write(&link, Some("one"), Some("three")).unwrap_err();
+        assert!(error.to_string().contains("link.js has just changed"));
+        write(&link, Some("two"), None).unwrap();
+        assert!(!link.is_symlink() && real.is_file());
+        assert!(write(&link, Some("two"), Some("three")).is_err());
     }
 
     #[test]
@@ -1006,25 +1031,20 @@ mod tests {
         let (mut doc, mut catalog) = Catalog::open(paths.read().unwrap()).unwrap();
         let error = &catalog.entries["show"].rejected.as_ref().unwrap().trace;
         assert!(error.contains("tools/demo.ts"), "{error}");
+        let path = paths.root.join("tools/demo.ts");
+        let dest = Destination::File {
+            path: path.clone(),
+            expected: None,
+        };
         catalog
-            .apply(
-                &mut doc,
-                Destination::Kind("show".into()),
-                "export default {name:'Fixed'};".into(),
-            )
+            .apply(&mut doc, dest, "export default {name:'Fixed'};".into())
             .unwrap();
-        assert!(paths.root.join("tools/demo.ts").exists());
+        assert!(path.exists());
         assert!(paths.read().unwrap() == catalog.sources);
-        let mut kinds = catalog.entries.iter();
-        let key = kinds
-            .find(|(_, entry)| entry.stem == "show")
-            .unwrap()
-            .0
-            .clone();
         catalog
-            .apply(&mut doc, Destination::Remove(key), String::new())
+            .apply(&mut doc, Destination::Remove(path.clone()), String::new())
             .unwrap();
-        assert!(!paths.root.join("tools/demo.ts").exists());
+        assert!(!path.exists());
         assert!(!paths.read().unwrap().nodes.contains_key("show"));
         assert_eq!(read_json(&manifest).unwrap().1["gemma"]["nodes"], json!({}));
     }
@@ -1050,9 +1070,9 @@ mod tests {
         let (mut doc, mut catalog) = Catalog::open(paths.read().unwrap()).unwrap();
         catalog.ensure(&mut doc, "one").unwrap();
         let id = doc.add("one").unwrap();
-        let dest = Destination::Module {
+        let dest = Destination::File {
             path: module.clone(),
-            previous: Some(original.into()),
+            expected: Some(original.into()),
         };
         let error = catalog
             .apply(&mut doc, dest.clone(), "export const renamed = 5;".into())
@@ -1078,7 +1098,7 @@ mod tests {
             catalog
                 .apply(&mut doc, dest, "export const value=0;".into())
                 .unwrap_err()
-                .contains("changed on disk")
+                .contains("just changed on disk")
         );
     }
 

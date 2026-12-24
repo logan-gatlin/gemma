@@ -175,15 +175,15 @@ pub(super) fn line() -> Div {
 }
 
 impl Editor {
-    pub(super) fn open_menu(&mut self, window: &mut Window) {
+    pub(super) fn open_menu(&mut self, window: &mut Window, cx: &mut gpui::App) {
         self.drop_all();
         self.menu = Menu(Some(Open::default()));
-        self.focus.focus(window);
+        self.focus.focus(window, cx);
     }
 
-    fn shut_menu(&mut self, window: &mut Window) {
+    fn shut_menu(&mut self, window: &mut Window, cx: &mut gpui::App) {
         self.menu.shut();
-        self.focus.focus(window);
+        self.focus.focus(window, cx);
     }
 
     pub(super) fn drop_all(&mut self) {
@@ -267,7 +267,7 @@ impl Editor {
                 }
             }
         }
-        self.focus.focus(window);
+        self.focus.focus(window, cx);
     }
 
     pub(super) fn canvas_key(
@@ -287,7 +287,7 @@ impl Editor {
             }
             return true;
         }
-        let command = held.secondary() && held.number_of_modifiers() == 1;
+        let command = held.secondary(cx) && held.number_of_modifiers() == 1;
         let item = match key.key.as_str() {
             "menu" | "f10"
                 if key.key == "menu" || held.shift && held.number_of_modifiers() == 1 =>
@@ -325,7 +325,7 @@ impl Editor {
         let hz = input.read(cx).value().trim().parse::<u32>();
         if let Ok(hz @ 1..=gemma::MAX_SIMULATION_HZ) = hz {
             self.set_simulation_hz(hz);
-            self.focus.focus(window);
+            self.focus.focus(window, cx);
         } else {
             *invalid = true;
             input.update(cx, |input, cx| input.focus(window, cx));
@@ -347,14 +347,14 @@ impl Editor {
                 return false;
             }
             if first {
-                self.open_menu(window);
+                self.open_menu(window, cx);
             }
             return true;
         };
         let typing = self.menu.typing(window, cx);
         let at = if typing { Some(Item::Field) } else { open.at };
         match key {
-            "escape" | "f10" if first => self.shut_menu(window),
+            "escape" | "f10" if first => self.shut_menu(window, cx),
             "enter" | "return" if typing => self.submit_simulation_hz(window, cx),
             "up" | "down" if !held.modified() => self.go(at, key, window, cx),
             _ if typing => return false,
@@ -387,7 +387,7 @@ impl Editor {
             Some(rates) if at == Some(Item::Field) => {
                 rates.input.update(cx, |input, cx| input.focus(window, cx));
             }
-            _ => self.focus.focus(window),
+            _ => self.focus.focus(window, cx),
         }
     }
 
@@ -412,7 +412,7 @@ impl Editor {
         let open =
             |this: &mut Self, _: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>| {
                 cx.stop_propagation();
-                this.open_menu(window);
+                this.open_menu(window, cx);
                 cx.notify();
             };
         let button = row()
@@ -531,7 +531,7 @@ impl Editor {
         let shut = || {
             cx.listener(|this: &mut Self, _: &MouseDownEvent, window, cx| {
                 cx.stop_propagation();
-                this.shut_menu(window);
+                this.shut_menu(window, cx);
                 cx.notify();
             })
         };
@@ -799,7 +799,7 @@ impl Editor {
             return Some(files::warning(title.to_owned(), reason).child(reset));
         }
         let (title, reason) = self.code_warning()?;
-        if self.warning_away.as_ref() == Some(&reason) {
+        if self.warning_away.as_ref() == Some(&reason) || self.file_bar.read(cx).tells(&reason) {
             return None;
         }
         let panel = files::warning(title.to_owned(), reason.clone());

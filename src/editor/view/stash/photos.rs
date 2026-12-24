@@ -19,11 +19,9 @@ impl Editor {
         cx: &mut Context<Self>,
     ) {
         let wanted: Vec<_> = wanted.iter().filter_map(|saved| saved.picture()).collect();
-        let photos = &mut self.stash.photos;
-        photos.develop(&wanted, room, load, Self::photo_arrived, cx);
-        for image in std::mem::take(&mut photos.retired) {
-            self.retired_images.retire(image);
-        }
+        self.stash
+            .photos
+            .develop(&wanted, room, load, Self::photo_arrived, cx);
     }
 
     fn photo_arrived<'a>(this: &'a mut Self, cx: &mut Context<Self>) -> &'a mut Photos {

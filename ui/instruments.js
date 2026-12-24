@@ -647,12 +647,12 @@ const instruments = (() => {
   }
 
   return Object.freeze({
-    ink, alloy, ivory, glass, mint, amber, low, dim, grid, axisInk, tone, tint, sample, short, travel, magnifier,
+    ink, alloy, ivory, glass, mint, amber, low, dim, grid, axisInk, tone, tint, sample, short, travel, magnifier, colorHex: hexColor,
     face, portCap, portLabel, plate, screen, legend, compactLeverHeight, switchRow, toggle, latchingSwitch,
     momentaryKey, trigger, knob, ticks, dialFace,
     field, number, numberFace, scaleField, readout: numericReadout, formatNumber,
     source, encoder, incoming, addInput, bank, springKeys, program, sheets, keycap, colorFace, channels, unlit, clip,
     ...meters(pathPoint), ...relays(pathPoint, glow), ...scopes(pathPoint), ...curves(pathPoint),
-    ...pictures(),
+    ...pictures(), ...goods(),
   });
 })();

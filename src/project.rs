@@ -4,7 +4,7 @@ use sha2::{Digest, Sha256};
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs,
-    io::{Read, Seek, Write},
+    io::{ErrorKind, Read, Seek, Write},
     path::{Component, Path, PathBuf},
     sync::LazyLock,
 };
@@ -83,6 +83,10 @@ pub fn package_name(name: &str) -> bool {
     } else {
         part(name)
     }
+}
+
+pub fn no_folder(dir: &Path) -> String {
+    format!("The folder {} does not exist.", dir.display())
 }
 
 fn parse(manifest: &[u8]) -> Result<Value, String> {
@@ -204,10 +208,11 @@ impl Project {
         last: Option<&Self>,
         used: &mut BTreeSet<PathBuf>,
     ) -> Result<Self, String> {
-        let root = dir
-            .as_ref()
-            .canonicalize()
-            .map_err(|e| format!("{}: {e}", dir.as_ref().display()))?;
+        let dir = dir.as_ref();
+        let root = dir.canonicalize().map_err(|e| match e.kind() {
+            ErrorKind::NotFound => no_folder(dir),
+            _ => format!("{}: {e}", dir.display()),
+        })?;
         let mut project = Self {
             root: root.clone(),
             manifests: last.map(|last| last.manifests.clone()).unwrap_or_default(),

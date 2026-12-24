@@ -1,0 +1,116 @@
+import { any, array, boolean, choice, instruments, literal, mapLength, number, role, string, ui, union, withGaps } from "@gemma/core";
+import { lengthOf, mustMatch } from "./lists.js";
+
+const ways = ["Rising", "Falling"], ranks = { boolean: 0, number: 1, string: 2 };
+const texts = new Intl.Collator("en", { numeric: true });
+const sortable = value => Object.hasOwn(ranks, typeof value);
+
+function compare(a, b) {
+  if (typeof a !== typeof b) return ranks[typeof a] - ranks[typeof b];
+  return typeof a === "string" ? texts.compare(a, b) : a - b;
+}
+
+function orderOf(keys, way) {
+  const sign = way === "Falling" ? -1 : 1, full = [], empty = [];
+  keys.forEach((key, i) => (key === null ? empty : full).push(i));
+  return full.sort((a, b) => sign * compare(keys[a], keys[b])).concat(empty);
+}
+
+const width = 212, edge = 8, few = 6;
+
+function scaleOf(keys, order, way) {
+  const last = order.findLast(at => keys[at] !== null) ?? order[0], ends = [order[0], last];
+  if (!ends.some(at => typeof keys[at] === "string")) return { levels: keys, ends: ends.map(at => Number(keys[at])) };
+  const levels = keys.map(() => null);
+  order.forEach((at, i) => { if (keys[at] !== null) levels[at] = way === "Falling" ? order.length - i : i + 1; });
+  return { levels, ends: [0, order.length] };
+}
+
+function bars({ draw, line }, { levels, ends }, order, base, color) {
+  const room = 42, count = Math.min(98, levels.length), step = (width - 2 * edge) / count;
+  const low = Math.min(0, ...ends), high = Math.max(0, ...ends), wide = (step - Math.min(1, 0.25 * step)).toFixed(2);
+  let d = "";
+  const y = n => base - room * (high === low ? 0 : (n / 2 - low / 2) / (high / 2 - low / 2)), zero = y(0);
+  for (let i = 0; i < count; i++) {
+    const at = Math.floor(i * levels.length / count), level = levels[order ? order[at] : at];
+    if (level === null) continue;
+    const top = y(Number(level));
+    d += `M${(edge + i * step).toFixed(2)} ${Math.min(zero, top).toFixed(2)}h${wide}v${Math.max(1, Math.abs(top - zero)).toFixed(2)}h-${wide}Z`;
+  }
+  if (low < 0) line(edge, zero, width - edge, zero, "#59706f", 1);
+  if (d) draw.path(d, { fill: color });
+}
+
+const rows = { list: 21, by: 49, sorted: 113, order: 144 }, height = 158;
+
+function face({ list, by, wired, order, way, note }) {
+  const { mint, low, tray, caption, travel } = instruments, colors = instruments.jackets.map(color => instruments.tint(color, 0.18));
+  const count = list?.length ?? 0, chips = count <= few, keyed = wired && chips;
+  const from = chips ? keyed ? 60 : 38 : 52, to = chips ? 96 : 84;
+  const room = (width - 2 * edge) / Math.max(count, 1), pitch = chips ? Math.min(66, room) : room;
+  const place = i => width / 2 + (i + 0.5 - count / 2) * pitch;
+  const ends = order && chips ? order.map((at, i) => travel(`end:${at}`, place(i))) : null;
+  const card = { width: pitch - 4, height: 27 };
+  const labels = chips && list ? [
+    ...list.map((value, i) => ({ value, x: place(i), y: rows.list, ...card })),
+    ...(order ?? []).map((at, i) => ({ value: list[at], x: ends[i], y: rows.sorted, ...card })),
+  ] : [];
+  return tray(width, height, labels, p => {
+    p.opening(0, 0, width, height, { fill: "#232d31" });
+    if (!list) return;
+    if (!count || note) p.text(width / 2, note ? 100 : height / 2 + 4, note ?? "Empty", low, 13);
+    if (keyed && by) by.forEach((key, i) => p.text(place(i), rows.by + 4, key === null ? "—" : caption(key, 3, true, 4), key === null ? low : mint, 11, "middle", pitch - 3));
+    if (!order || !count) return;
+    if (!chips) {
+      const scale = scaleOf(by ?? list, order, way);
+      bars(p, scale, null, 50, "#7f9599");
+      bars(p, scale, order, 130, mint);
+    }
+    const drawn = Math.min(count, 48), middle = (from + to) / 2;
+    const cords = Array.from({ length: drawn }, (_, k) => {
+      const i = Math.floor((k + 0.5) * count / drawn), [a, b] = [place(order[i]), chips ? ends[i] : place(i)].map(x => x.toFixed(2));
+      return `M${a} ${from}C${a} ${middle + 4} ${b} ${middle - 4} ${b} ${to}`;
+    });
+    if (chips) {
+      p.path(cords.join(""), "#00000070", 5.4);
+      cords.forEach((cord, i) => p.path(cord, colors[order[i] % colors.length], 3.4));
+    } else p.path(cords.join(""), mint + "48", 1);
+    if (chips) order.forEach((at, i) => p.text(ends[i], rows.order + 4, String(at), colors[at % colors.length], 13));
+    else {
+      const names = order.slice(0, 12).map(String);
+      let line = names[0];
+      for (const name of names.slice(1)) if ((line + name).length < 24) line += "  " + name;
+      p.text(edge + 2, rows.order + 4, line + "  …", low, 12, "start", width - 2 * edge);
+    }
+  }, p => p.lip(0, 0, width, height));
+}
+
+export default {
+  name: "Sort", accent: "#8fc7ff",
+  description: "Put a list in order, by its own numbers or texts or by a second list",
+  tags: ["order", "arrange", "rank", "ascending", "descending", "alphabetical", "smallest", "largest", "array", "list"],
+  icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+    <path d="M3 14.8v-3.2M7 14.8V9M11 14.8V6.2M15 14.8V3"/>
+  </svg>`,
+  config: { way: "Rising" },
+  validate: { way: choice(...ways) },
+  inputs: { list: array(any()), by: role("optional", array(union(number(), string(), boolean(), literal(null)))) },
+  outputs: ({ shapes }) => ({ list: mapLength(shapes.list, n => n), order: array(number(), lengthOf(shapes.list)) }),
+  labels: { outputs: { list: "Sorted" } },
+  execute({ inputs: { list, by }, config, connected }) {
+    const keys = connected.includes("by") ? by : list;
+    if (!list || !keys || !keys.every(key => key === null || sortable(key))) return null;
+    mustMatch(["List", "By"], list, keys);
+    const order = orderOf(keys, config.way);
+    return { list: withGaps(order.map(i => list[i])), order };
+  },
+  display(context) {
+    const { ports: { list, by } } = context, order = context.output("order");
+    const note = list.value?.length && !by.connected && !order ? "Sort by what?" : null;
+    const panel = face({ list: list.value, by: by.connected ? by.value : null, wired: by.connected, order, way: context.config.way, note });
+    return [
+      instruments.mount(ui.fixed(width, height, panel), { list: rows.list, by: rows.by }, { list: rows.sorted, order: rows.order }, { by: "optional" }),
+      instruments.bank("way", ways, { width }),
+    ];
+  },
+};

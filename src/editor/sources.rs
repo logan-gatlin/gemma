@@ -19,13 +19,15 @@ use std::{
     time::Duration,
 };
 
+pub(super) type Code = BTreeMap<PathBuf, Vec<u8>>;
+
 #[derive(Clone, PartialEq, Eq)]
 pub(super) struct Sources {
     pub project: Arc<Project>,
     pub prelude: String,
     pub scripts: Arc<Scripts>,
     pub ui: String,
-    pub shared: BTreeMap<PathBuf, Vec<u8>>,
+    pub shared: Arc<Code>,
     imports: BTreeMap<PathBuf, Option<Vec<u8>>>,
     pub nodes: BTreeMap<String, String>,
     pub read_errors: BTreeMap<String, String>,
@@ -66,15 +68,7 @@ impl Sources {
     }
 
     pub fn path(&self, stem: &str) -> PathBuf {
-        if let Some(path) = self.project.nodes.get(stem) {
-            return path.clone();
-        }
-        if let Some((name, id)) = stem.split_once('#')
-            && let Some(package) = self.project.packages.get(name)
-        {
-            return package.dir.join(format!("{id}.js"));
-        }
-        self.project.root.join(format!("nodes/{stem}.js"))
+        path_of(&self.project, stem)
     }
 
     pub fn writable(&self, stem: &str) -> bool {
@@ -84,26 +78,24 @@ impl Sources {
         }
     }
 
-    pub fn save(&mut self, stem: &str, source: Option<&str>) -> io::Result<()> {
+    pub fn save(
+        &mut self,
+        stem: &str,
+        expected: Option<&str>,
+        source: Option<&str>,
+    ) -> io::Result<()> {
         if !self.writable(stem) {
             return Err(io::Error::other(
                 "Fork the installed library before editing it.",
             ));
         }
         let path = self.path(stem);
-        let previous = self.nodes.get(stem).map(String::as_str);
-        if let Some(error) = self.read_errors.get(stem) {
-            if source.is_none() || path.try_exists()? {
-                return Err(io::Error::other(error.clone()));
-            }
-            packages::write(&path, None, source)?;
-            self.read_errors.remove(stem);
-        } else if nodes::id(stem).is_some() {
-            packages::write(&path, previous, source)?;
+        if nodes::id(stem).is_some() {
+            packages::write(&path, expected, source)?;
         } else if let Some((package, id)) = stem.split_once('#')
-            && (previous.is_none() || source.is_none())
+            && (source.is_none() || !self.nodes.contains_key(stem))
         {
-            packages::node_file(self, stem, source).map_err(io::Error::other)?;
+            packages::node_file(self, stem, expected, source).map_err(io::Error::other)?;
             let pkg = Arc::make_mut(&mut self.project)
                 .packages
                 .get_mut(package)
@@ -114,10 +106,11 @@ impl Sources {
                 pkg.nodes.remove(id);
             }
         } else if source.is_none() && self.project.root.join("package.json").is_file() {
-            packages::node_file(self, stem, source).map_err(io::Error::other)?;
+            packages::node_file(self, stem, expected, source).map_err(io::Error::other)?;
         } else {
-            packages::write(&path, previous, source)?;
+            packages::write(&path, expected, source)?;
         }
+        self.read_errors.remove(stem);
         if let Some(source) = source {
             self.nodes.insert(stem.to_owned(), source.to_owned());
             Arc::make_mut(&mut self.project)
@@ -129,6 +122,18 @@ impl Sources {
         }
         Ok(())
     }
+}
+
+pub(super) fn path_of(project: &Project, stem: &str) -> PathBuf {
+    if let Some(path) = project.nodes.get(stem) {
+        return path.clone();
+    }
+    if let Some((name, id)) = stem.split_once('#')
+        && let Some(package) = project.packages.get(name)
+    {
+        return package.dir.join(format!("{id}.js"));
+    }
+    project.root.join(format!("nodes/{stem}.js"))
 }
 
 #[derive(Clone)]
@@ -310,7 +315,7 @@ impl Paths {
         let files = (project.modules.iter().chain(modules).cloned())
             .chain(locks)
             .chain(own.map(|dir| dir.join("tsconfig.json")));
-        let mut shared = BTreeMap::new();
+        let mut shared = Code::new();
         for path in files {
             if let Ok(text) = fs::read(&path) {
                 shared.insert(path.clone(), text);
@@ -346,7 +351,7 @@ impl Paths {
             nodes: BTreeMap::new(),
             read_errors: BTreeMap::new(),
             imports: BTreeMap::new(),
-            shared,
+            shared: Arc::new(shared),
         };
         for (stem, path) in &files.project.nodes {
             let source = read(path).unwrap_or_else(|error| {
@@ -360,10 +365,7 @@ impl Paths {
     }
 }
 
-fn same_manifests(
-    files: &BTreeMap<PathBuf, Vec<u8>>,
-    previous: &BTreeMap<PathBuf, Vec<u8>>,
-) -> bool {
+fn same_manifests(files: &Code, previous: &Code) -> bool {
     let same = |(path, new): (&PathBuf, &Vec<u8>)| {
         previous.get(path).is_some_and(|old| {
             new == old || unlabeled(new).is_some_and(|new| unlabeled(old) == Some(new))

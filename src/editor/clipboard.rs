@@ -242,7 +242,7 @@ mod tests {
 
     #[test]
     fn both_families_of_shortcuts_mean_the_same() {
-        let of = |text: &str| Transfer::of(&Keystroke::parse(text).unwrap());
+        let of = |text: &'static str| Transfer::of(&Keystroke::parse(text).unwrap());
         for (text, transfer) in [
             ("ctrl-x", Transfer::Cut),
             ("shift-delete", Transfer::Cut),

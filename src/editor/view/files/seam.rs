@@ -11,14 +11,11 @@ impl Editor {
         cx.subscribe_in(&bar, window, Self::file_event).detach();
         let editor = cx.weak_entity();
         window.on_window_should_close(cx, move |window, cx| {
-            let editor = editor.clone();
-            let wish = window.spawn(cx, async move |cx| {
-                let _ = editor.update_in(cx, |this, window, cx| {
-                    this.close(Exit::default(), window, cx);
-                });
-            });
-            wish.detach();
-            false
+            editor
+                .update(cx, |this, cx| {
+                    this.asked_to_close(Exit::default(), window, cx)
+                })
+                .unwrap_or(true)
         });
         bar
     }
@@ -139,14 +136,11 @@ impl Editor {
         let aside = self.file_bar.update(cx, |bar, cx| bar.aside(cx));
         let alarm = self.file_bar.update(cx, |bar, cx| bar.gallery_alarm(cx));
         let pixels = window.scale_factor();
-        let (layer, moving, retired) = self.gallery.update(cx, |gallery, cx| {
+        let (layer, moving) = self.gallery.update(cx, |gallery, cx| {
             let moving = gallery.advance(&stage);
             let layer = gallery.layer(&stage, aside, pixels, cx);
-            (layer, moving, gallery.retired())
+            (layer, moving)
         });
-        for image in retired {
-            self.retired_images.retire(image);
-        }
         if moving || !stage.live {
             cx.on_next_frame(window, |this, _, cx| this.redraw(cx));
         }

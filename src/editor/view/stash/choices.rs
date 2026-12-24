@@ -1,6 +1,5 @@
 use super::*;
 use crate::editor::{
-    catalog::Destination,
     stash::{
         Fit, Goal,
         nodes::{Own, Twins},
@@ -135,7 +134,7 @@ impl Editor {
             ..Choices::default()
         };
         self.open_popup(at, Face::Choices(choices));
-        self.focus.focus(window);
+        self.focus.focus(window, cx);
         self.rescan_stash(cx);
         cx.notify();
     }
@@ -327,7 +326,7 @@ impl Editor {
             }
             Item::Save(cards) => self.name_saved(cards, at, window, cx),
             Item::Browse(kind) => self.browse_variants(kind, window, cx),
-            Item::Edit(kind) => self.edit_source(Destination::Kind(kind), window, cx),
+            Item::Edit(kind) => self.edit_node(&kind, window, cx),
             Item::Put(kind) => self.put_in_library(&kind, at, cx),
             Item::Take(kind) => self.take_from_library(&kind, at, cx),
             Item::Rename(thing) => self.rename_thing(thing, at, window, cx),

@@ -624,7 +624,8 @@ mod tests {
             "@gemma/basics",
             "Basics",
             "Create and assemble values",
-            "Button button, List vector, Number number, Repeat repeat, Text text, Toggle boolean",
+            "Button button, Chain chain, Filter filter, Item item, List vector, Number number, \
+             Repeat repeat, Sort sort, Text text, Toggle boolean, Total total",
         ),
         (
             "@gemma/math",
@@ -912,7 +913,7 @@ mod tests {
         assert_eq!(search("sources"), []);
         let start = stock(&library, &labels, None, "al", device, ticket);
         let start = Arrangement::new(start, 800., plate);
-        assert_eq!(start.spots[0].name, "Equals");
+        assert_eq!(start.spots[0].name, "Total");
         assert_eq!(start.spots[start.best].name, "Alarm");
         let mut tag = |key: &str, tag: &str, description: &str| {
             let entry = Arc::make_mut(library.get_mut(&format!("@gemma/{key}")).unwrap());

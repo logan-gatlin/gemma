@@ -11,10 +11,12 @@ use super::{
     surface::Surface,
     *,
 };
-use gpui::{App, ClipboardItem, EventEmitter, FocusHandle, RenderImage, Timer};
+use gpui::{App, ClipboardItem, EventEmitter, FocusHandle, RenderImage};
 use gpui_component::input::RopeExt;
 use search::{Search, Tool};
 use std::{
+    fs, io,
+    path::Path,
     sync::Arc,
     time::{Duration, Instant},
 };
@@ -28,13 +30,58 @@ enum Mode {
     Stopping,
     Discard { close_window: bool },
     Remove,
+    Changed,
+}
+
+impl Mode {
+    fn answers(self) -> &'static [&'static str] {
+        match self {
+            Self::Editing | Self::Checking | Self::Stopping => &[],
+            Self::Discard { .. } => &["Keep editing", "Discard"],
+            Self::Remove => &["Keep editing", "Move"],
+            Self::Changed => &["Keep editing", "Load the file", "Replace the file"],
+        }
+    }
+
+    fn asks(self) -> bool {
+        !self.answers().is_empty()
+    }
+}
+
+#[derive(Debug, PartialEq)]
+enum Disk {
+    Same,
+    Changed(Arc<str>),
+    Gone,
+}
+
+pub(super) fn on_disk(path: &Path) -> io::Result<Option<Arc<str>>> {
+    match fs::read_to_string(path) {
+        Ok(text) => Ok(Some(text.into())),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error),
+    }
+}
+
+fn compare(buffer: &mut Buffer, expected: &mut Option<Arc<str>>, found: Option<Arc<str>>) -> Disk {
+    if found == *expected {
+        return Disk::Same;
+    }
+    let Some(text) = found else {
+        return Disk::Gone;
+    };
+    if buffer.dirty() && buffer.text != *text {
+        return Disk::Changed(text);
+    }
+    buffer.load(&text);
+    *expected = Some(text);
+    Disk::Same
 }
 
 pub(super) enum DraftEvent {
     Open(std::path::PathBuf),
     Install { owner: String, spec: String },
-    Apply,
-    Remove,
+    Publish(Destination),
     Stop,
     Close,
     Quit,
@@ -138,7 +185,8 @@ pub(super) struct Draft {
     pub cursor_visible: bool,
     blink: Instant,
     mode: Mode,
-    destructive_selected: bool,
+    answer: usize,
+    disk: Disk,
     pub error: Option<Diagnostic>,
     validation: Option<Arc<Validation>>,
     checking_wgsl: Option<gpui::Task<()>>,
@@ -168,10 +216,12 @@ impl Draft {
             Buffer::new(text, language)
         };
         let focus = cx.focus_handle();
-        focus.focus(window);
+        focus.focus(window, cx);
         cx.spawn(async move |this, cx| {
             loop {
-                Timer::after(Duration::from_millis(550)).await;
+                cx.background_executor()
+                    .timer(Duration::from_millis(550))
+                    .await;
                 if this
                     .update(cx, |this, cx| {
                         if this.blink.elapsed() >= Duration::from_millis(500) && this.can_edit() {
@@ -198,7 +248,8 @@ impl Draft {
             cursor_visible: true,
             blink: Instant::now(),
             mode: Mode::Editing,
-            destructive_selected: false,
+            answer: 0,
+            disk: Disk::Same,
             error: None,
             validation: None,
             checking_wgsl: None,
@@ -233,6 +284,37 @@ impl Draft {
 
     pub fn writable(&self) -> bool {
         self.origin.as_ref().is_none_or(|o| o.editable)
+    }
+
+    pub fn lock(&mut self, error: String, cx: &mut Context<Self>) {
+        self.origin.iter_mut().for_each(|o| o.editable = false);
+        self.reject(error, cx);
+    }
+
+    pub fn follow(&mut self, cx: &mut Context<Self>) {
+        let Destination::File { path, expected } = &mut self.destination else {
+            return;
+        };
+        let Ok(found) = on_disk(path) else {
+            return;
+        };
+        let revision = self.buffer.revision;
+        self.disk = compare(&mut self.buffer, expected, found);
+        if self.buffer.revision != revision {
+            self.changed(cx);
+            self.surface.reveal = false;
+        }
+        cx.notify();
+    }
+
+    fn take_disk(&mut self) -> Option<Arc<str>> {
+        let Disk::Changed(text) = std::mem::replace(&mut self.disk, Disk::Same) else {
+            return None;
+        };
+        if let Destination::File { expected, .. } = &mut self.destination {
+            *expected = Some(text.clone());
+        }
+        Some(text)
     }
 
     pub fn stopped(&mut self, cx: &mut Context<Self>) {
@@ -276,7 +358,7 @@ impl Draft {
         self.drag = None;
         self.marked = None;
         self.mode = mode;
-        self.destructive_selected = false;
+        self.answer = 0;
         cx.notify();
     }
 
@@ -311,6 +393,13 @@ impl Draft {
             self.confirm(Mode::Remove, window, cx);
             return;
         }
+        if !remove {
+            self.follow(cx);
+            if matches!(self.disk, Disk::Changed(_)) {
+                self.confirm(Mode::Changed, window, cx);
+                return;
+            }
+        }
         if !remove && self.buffer.language == Language::Wgsl {
             self.checking_wgsl = None;
             if let Some(error) =
@@ -326,20 +415,35 @@ impl Draft {
         }
         self.confirm(Mode::Checking, window, cx);
         self.error = None;
-        cx.emit(if remove {
-            DraftEvent::Remove
-        } else {
-            DraftEvent::Apply
-        });
+        let mut dest = self.destination.clone();
+        if let Destination::File { path, expected } = &mut dest {
+            if remove {
+                dest = Destination::Remove(std::mem::take(path));
+            } else if self.disk == Disk::Gone {
+                *expected = None;
+            }
+        }
+        cx.emit(DraftEvent::Publish(dest));
     }
 
-    fn accept_confirmation(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    fn accept(&mut self, answer: usize, window: &mut Window, cx: &mut Context<Self>) {
         match self.mode {
+            _ if answer == 0 => self.cancel(window, cx),
             Mode::Remove => self.submit(true, window, cx),
             Mode::Discard { close_window: true } => cx.emit(DraftEvent::Quit),
-            Mode::Discard {
-                close_window: false,
-            } => cx.emit(DraftEvent::Close),
+            Mode::Discard { .. } => cx.emit(DraftEvent::Close),
+            Mode::Changed => {
+                let text = self.take_disk();
+                if answer > 1 {
+                    text.iter().for_each(|text| self.buffer.start_from(text));
+                    return self.submit(false, window, cx);
+                }
+                self.confirm(Mode::Editing, window, cx);
+                if let Some(text) = text {
+                    self.buffer.load(&text);
+                    self.changed(cx);
+                }
+            }
             _ => {}
         }
     }
@@ -364,8 +468,10 @@ impl Draft {
     }
 
     fn tab(&mut self, reverse: bool, window: &mut Window, cx: &mut Context<Self>) {
-        if matches!(self.mode, Mode::Discard { .. } | Mode::Remove) {
-            self.destructive_selected = !self.destructive_selected;
+        if self.mode.asks() {
+            let count = self.mode.answers().len();
+            let step = if reverse { count - 1 } else { 1 };
+            self.answer = (self.answer + step) % count;
             cx.notify();
             return;
         }
@@ -376,7 +482,7 @@ impl Draft {
             && tool.focused(window, cx).is_some()
         {
             if !tool.tab(reverse, window, cx) {
-                self.focus.focus(window);
+                self.focus.focus(window, cx);
             }
             self.interact(false, cx);
         } else if self.writable() {
@@ -439,13 +545,11 @@ impl Draft {
             "escape" => self.cancel(window, cx),
             "s" if cmd && self.mode != Mode::Remove => self.submit(false, window, cx),
             "w" if cmd && self.can_edit() => self.cancel(window, cx),
-            _ if matches!(self.mode, Mode::Discard { .. } | Mode::Remove) => match key {
+            _ if self.mode.asks() => match key {
                 "tab" => self.tab(shift, window, cx),
-                "left" | "right" => self.destructive_selected = key == "right",
-                "enter" | "return" if self.destructive_selected => {
-                    self.accept_confirmation(window, cx)
-                }
-                "enter" | "return" => self.cancel(window, cx),
+                "left" => self.answer = self.answer.saturating_sub(1),
+                "right" => self.answer = (self.answer + 1).min(self.mode.answers().len() - 1),
+                "enter" | "return" => self.accept(self.answer, window, cx),
                 _ => {}
             },
             _ if !self.can_edit() => {}
@@ -591,7 +695,7 @@ impl Draft {
         if !self.can_edit() {
             return;
         }
-        self.focus.focus(window);
+        self.focus.focus(window, cx);
         self.marked = None;
         self.surface.ensure_layout(&self.buffer, window);
         let gutter = self.buffer.language.code()
@@ -608,7 +712,9 @@ impl Draft {
             clicks,
             _scroll: cx.spawn_in(window, async move |this, cx| {
                 loop {
-                    Timer::after(Duration::from_millis(35)).await;
+                    cx.background_executor()
+                        .timer(Duration::from_millis(35))
+                        .await;
                     if this
                         .update_in(cx, |this, window, cx| {
                             let position = window.mouse_position();
@@ -655,6 +761,34 @@ impl Draft {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_draft_takes_over_a_changed_file_until_someone_types() {
+        let text = |text: &str| Some(Arc::<str>::from(text));
+        let mut expected = text("one\ntwo\nthree\n");
+        let mut b = Buffer::new(expected.as_deref().unwrap(), Language::JavaScript);
+        b.move_to(b.go_to("3:3").unwrap(), false);
+        let disk = compare(&mut b, &mut expected, text("one\n// new\ntwo\nthree\n"));
+        assert_eq!(disk, Disk::Same);
+        assert_eq!(b.position(b.selection.head), (4, 3));
+        assert!(!b.dirty());
+
+        b.type_text("x");
+        let typed = b.text.to_string();
+        let found = text("other");
+        let disk = compare(&mut b, &mut expected, found.clone());
+        assert_eq!(disk, Disk::Changed("other".into()));
+        assert_eq!(compare(&mut b, &mut expected, None), Disk::Gone);
+        assert_eq!(b.text.to_string(), typed);
+        assert_ne!(expected, found);
+
+        let disk = compare(&mut b, &mut expected, text(&typed));
+        assert_eq!((disk, b.dirty()), (Disk::Same, false));
+        b.load("other");
+        b.undo(false);
+        assert_eq!(b.text.to_string(), typed);
+        assert!(b.dirty());
+    }
 
     #[tokio::test]
     async fn a_bun_module_error_points_at_the_bad_token_after_a_surrogate_pair() {

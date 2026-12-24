@@ -1,0 +1,115 @@
+import { array, audio, boolean, choice, instruments, literal, number, string, struct, texture, ui, union, vector, withGaps } from "@gemma/core";
+import { itemOf, lengthOf } from "./lists.js";
+
+const numeric = [number(), vector(2), vector(3), vector(4)];
+const countable = [string(), boolean(), texture(), audio(), struct({})];
+
+const ways = {
+  Sum: (a, b) => a + b,
+  Mean: (a, b) => a + b,
+  Min: Math.min,
+  Max: Math.max,
+  Count: null,
+};
+const measured = value => typeof value === "number" || Array.isArray(value);
+const each = (a, b, of) => Array.isArray(a) ? a.map((n, i) => of(n, b[i])) : of(a, b);
+const finite = value => [value].flat().every(Number.isFinite);
+
+function add(list, way, none) {
+  let held = null, count = 0;
+  const running = list.map(value => {
+    if (value === null) return null;
+    count++;
+    if (way === "Count") return count;
+    held = held === null ? value : each(held, value, ways[way]);
+    return way === "Mean" ? each(held, held, n => n / count) : held;
+  });
+  return { value: way === "Count" ? count : running.findLast(value => value !== null) ?? (way === "Sum" ? none : null), running };
+}
+
+const width = 236, height = 104, edge = 9, base = height - 12, tones = ["#ff8f7d", "#7de39a", "#7db8ff", "#d9b3ff"];
+
+function graph(list, running, way) {
+  const { mint, low } = instruments, count = list?.length ?? 0;
+  return instruments.face(width, height, p => {
+    p.well(0, 0, width, height);
+    if (!list) return;
+    if (!count) return void p.text(width / 2, height / 2 + 4, "Empty", low, 13);
+    if (!running) return void p.text(width / 2, height / 2 + 4, "Numbers only", low, 13);
+    const columns = Math.min(109, count), step = (width - 2 * edge) / columns, gap = Math.min(1.5, 0.25 * step);
+    const parts = Array.isArray(running.find(value => value !== null)) ? running.find(value => value !== null).length : 0;
+    const of = (value, part) => value === null ? null : parts ? value[part] : value;
+    const stacked = way === "Sum" || way === "Count", dense = stacked && count > 48, tracks = Array.from({ length: parts || 1 }, (_, i) => i);
+    let least = 0, most = 0;
+    for (const value of stacked ? running : list) if (value !== null) for (const part of tracks) {
+      const n = parts ? value[part] : value;
+      least = Math.min(least, n);
+      most = Math.max(most, n);
+    }
+    const y = n => Math.round(100 * (base - (base - 14) * (most === least ? 0 : (n / 2 - least / 2) / (most / 2 - least / 2)))) / 100;
+    const wide = Math.round(100 * (step - gap)) / 100;
+    if (least < 0) p.line(edge, y(0), width - edge, y(0), instruments.grid, 1);
+    for (const part of tracks) {
+      let bars = "", trace = "", pen = "M", before = 0;
+      for (let k = 0; k < columns; k++) {
+        const i = Math.floor((k + 1) * count / columns) - 1, value = of(list[i], part), now = of(running[i], part), x = Math.round(100 * (edge + k * step)) / 100;
+        if (now === null) {
+          pen = "M";
+          continue;
+        }
+        const [a, b] = dense ? [y(0), y(now)] : stacked ? [y(before), y(now)] : [y(0), y(value)], top = Math.min(a, b);
+        bars += `M${x} ${top}h${wide}v${Math.max(1, Math.abs(a - b)).toFixed(2)}h-${wide}Z`;
+        trace += `${pen === "M" ? `M${x} ${y(now)}` : `H${x}V${y(now)}`}h${wide}`;
+        [pen, before] = ["", now];
+      }
+      if (bars && !parts) p.draw.path(bars, { fill: dense ? "#5fae9c60" : stacked ? "#5fae9c" : "#58777b" });
+      if (trace) p.path(trace, parts ? tones[part] : "#e8f4ee", parts ? 2 : 1.6);
+      const end = of(running.findLast(value => value !== null) ?? null, part);
+      if (end === null) continue;
+      const level = instruments.travel(`level:${part}`, y(end), 300, way);
+      p.line(edge, level, width - 2, level, (parts ? tones[part] : mint) + "90", 1.2);
+    }
+  });
+}
+
+export default {
+  name: "Total", accent: "#8fc7ff",
+  description: "Make one number from a list of numbers",
+  tags: ["sum", "add", "mean", "average", "min", "minimum", "least", "smallest", "max", "maximum", "greatest", "largest", "count", "length", "size",
+    "running total", "cumulative", "reduce", "center", "array", "list"],
+  icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M13.8 5V3H4.2l5 6-5 6h9.6v-2"/>
+  </svg>`,
+  config: { way: "Sum" },
+  validate: { way: choice(...Object.keys(ways)) },
+  inputs: { list: array(union(...numeric, ...countable, literal(null))) },
+  outputs({ shapes: { list }, config, connected }) {
+    const item = connected.includes("list") && config.way !== "Count" ? itemOf(list) : number();
+    const known = numeric.map(shape => JSON.stringify(shape));
+    const value = (item.union ?? [item]).every(shape => known.includes(JSON.stringify(shape))) ? item : number();
+    return { value, running: array(value, lengthOf(list)) };
+  },
+  labels: ({ config }) => ({ outputs: { value: config.way, running: "So far" } }),
+  execute({ inputs: { list }, config: { way }, shapes }) {
+    if (!list || way !== "Count" && !list.every(value => value === null || measured(value))) return null;
+    const item = itemOf(shapes.list), { value, running } = add(list, way, item.items ? Array(item.length).fill(0) : 0);
+    if (value !== null && !finite(value)) return null;
+    return { value, running: withGaps(running) };
+  },
+  display(context) {
+    const list = context.ports.list.value, value = context.output("value"), { way } = context.config;
+    const panel = graph(list, context.output("running"), way);
+    const result = instruments.plate(44, p => {
+      p.well(0, 0, width, 44);
+      if (Array.isArray(value)) value.forEach((n, i) => p.number(n, { x: 10 + i * (width - 14) / value.length, y: 22, width: (width - 14) / value.length - 6, size: 15, digits: 5, color: tones[i] }));
+      else p.number(value, { x: 12, y: 22, width: width - 24, size: 24, digits: 10, format: way === "Count" ? "integer" : "default" });
+    }, width);
+    return [
+      ui.column([
+        instruments.mount(ui.fixed(width, height, panel), { list: height / 2 }, { running: height / 2 }),
+        ui.ports(result, { output: "value" }),
+      ], { gap: "joined" }),
+      instruments.bank("way", Object.keys(ways), { width }),
+    ];
+  },
+};

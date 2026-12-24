@@ -1,4 +1,5 @@
-use super::{USUAL, skipped, title};
+use super::{USUAL, apart, title};
+use crate::editor::sources::Code;
 use gemma::Graph;
 use std::{
     collections::HashSet,
@@ -48,7 +49,8 @@ pub fn suggest(current: Option<&Path>) -> Option<PathBuf> {
         Some(file) => {
             let mut around = file.ancestors().skip(1);
             let gemma = around.find(|dir| is_gemma(dir));
-            if gemma.is_none() && !file.starts_with(&folder) {
+            let stands = file.parent().is_some_and(Path::is_dir);
+            if gemma.is_none() && stands && !file.starts_with(&folder) {
                 return None;
             }
             if gemma == file.parent() {
@@ -241,12 +243,15 @@ pub type Carry<'a> = dyn FnMut(&str, bool) -> io::Result<String> + 'a;
 pub fn copy(
     root: &Path,
     (folder, file): (&Path, &Path),
+    code: &Code,
     workspace: impl FnOnce(&mut Carry) -> io::Result<String>,
 ) -> io::Result<(PathBuf, String)> {
     let mut text = String::new();
     make(folder, |stage| {
-        let mut copy = Copy::new(root)?;
-        if is_gemma(root) {
+        let mut copy = Copy::new(root);
+        if !root.is_dir() {
+            copy.recall(code, stage)?;
+        } else if is_gemma(root) {
             for part in ["nodes", "modules"] {
                 let (from, to) = (copy.root.join(part), stage.join(part));
                 if !from.is_dir() {
@@ -273,7 +278,7 @@ pub fn copy(
 fn plain(path: &Path) -> bool {
     path.components().all(|part| match part {
         Component::CurDir => true,
-        Component::Normal(name) => !skipped(&name.to_string_lossy()),
+        Component::Normal(name) => !apart(&name.to_string_lossy()),
         _ => false,
     })
 }
@@ -305,12 +310,25 @@ struct Copy {
 }
 
 impl Copy {
-    fn new(root: &Path) -> io::Result<Self> {
-        Ok(Self {
-            root: root.canonicalize()?,
+    fn new(root: &Path) -> Self {
+        Self {
+            root: root.canonicalize().unwrap_or(root.into()),
             entries: ENTRIES,
             bytes: BYTES,
-        })
+        }
+    }
+
+    fn recall(&self, code: &Code, to: &Path) -> io::Result<()> {
+        for (path, text) in code {
+            if let Ok(path) = path.strip_prefix(&self.root)
+                && plain(path)
+            {
+                let to = to.join(path);
+                fs::create_dir_all(to.parent().unwrap_or(&to))?;
+                write(&to, text)?;
+            }
+        }
+        Ok(())
     }
 
     fn all(&mut self, to: &Path) -> io::Result<()> {
@@ -342,7 +360,9 @@ impl Copy {
             let (path, name) = (entry.path(), entry.file_name());
             let (to, kind) = (to.join(&name), entry.file_type()?);
             let name = name.to_string_lossy();
-            if skipped(&name) {
+            let workspace = name == USUAL
+                || from == self.root && name.ends_with(".json") && super::worth_showing(&path);
+            if apart(&name) || workspace {
                 continue;
             }
             let left = self.entries.checked_sub(1);
@@ -350,13 +370,8 @@ impl Copy {
             if kind.is_symlink() {
                 self.link(&path, &to)?;
             } else if kind.is_dir() {
-                if !path.join(USUAL).exists() {
-                    self.folder(&path, &to)?;
-                }
-            } else if kind.is_file()
-                && name != USUAL
-                && !(from == self.root && name.ends_with(".json") && super::worth_showing(&path))
-            {
+                self.folder(&path, &to)?;
+            } else if kind.is_file() {
                 self.file(&path, &to)?;
             }
         }
@@ -465,7 +480,11 @@ pub(in crate::editor) mod tests {
             suggest(Some(&moved.join(USUAL))),
             Some(home.join("Dawn copy 2"))
         );
-        assert_eq!(suggest(Some(Path::new("/art/night.json"))), None);
+        assert_eq!(suggest(Some(Path::new("/night.json"))), None);
+        assert_eq!(
+            suggest(Some(Path::new("/gone/night.json"))),
+            Some(home.join("Night"))
+        );
     }
 
     #[test]
@@ -478,6 +497,7 @@ pub(in crate::editor) mod tests {
             "assets/a.png",
             "package.json",
             "node_modules/b/b.js",
+            "other/dist/b.js",
         ] {
             put(old.join(file), "{}");
         }
@@ -488,7 +508,7 @@ pub(in crate::editor) mod tests {
         put(top.join("outside.png"), "outside");
         let new = top.join("new");
         let place = (&*new, Path::new(USUAL));
-        let names = copy(&old, place, |carry| {
+        let names = copy(&old, place, &Code::new(), |carry| {
             let paths = [
                 "assets/a.png",
                 "other/cover.png",
@@ -509,6 +529,8 @@ pub(in crate::editor) mod tests {
         ];
         assert_eq!(text, expected.join("\n"));
         assert_eq!(fs::read(new.join("other/cover.png")).unwrap(), b"cover");
+        assert!(new.join("other/dist/b.js").is_file());
+        assert!(!new.join("other").join(USUAL).exists());
         let mut names: Vec<_> = fs::read_dir(&new).unwrap().flatten().collect();
         names.sort_by_key(|entry| entry.file_name());
         let names: Vec<_> = names.iter().map(|entry| entry.file_name()).collect();
@@ -518,7 +540,7 @@ pub(in crate::editor) mod tests {
         put(old.join("libraries/core/package.json"), "{}");
         let new = top.join("newer");
         let place = (&*new, Path::new(USUAL));
-        copy(&old, place, |carry| {
+        copy(&old, place, &Code::new(), |carry| {
             for path in ["assets/a.png", "night.json/..", "gone.png", USUAL, ""] {
                 assert_eq!(carry(path, true)?, path);
             }
@@ -541,13 +563,13 @@ pub(in crate::editor) mod tests {
         let top = folder.path().canonicalize().unwrap();
         let root = top.join("project");
         put(top.join("outside/a.png"), "private");
-        for file in ["assets/a.png", ".env", "target/a.png", ".git/a.png"] {
+        for file in ["assets/a.png", ".env", "node_modules/a.png", ".git/a.png"] {
             put(root.join(file), "");
         }
         for (target, link) in [
             ("a.png", "own.png"),
             ("../.env", "hidden.png"),
-            ("../target/a.png", "built.png"),
+            ("../node_modules/a.png", "installed.png"),
             ("../../outside/a.png", "away.png"),
             ("../../outside", "away"),
         ] {
@@ -561,12 +583,12 @@ pub(in crate::editor) mod tests {
             "",
             "assets",
             ".env",
-            "target/a.png",
+            "node_modules/a.png",
             ".git/a.png",
             "../outside/a.png",
             "assets/../assets/a.png",
             "assets/hidden.png",
-            "assets/built.png",
+            "assets/installed.png",
             "assets/away.png",
             "assets/away/a.png",
             root.join("assets/a.png").to_str().unwrap(),
@@ -626,7 +648,8 @@ pub(in crate::editor) mod tests {
         put(old.join("nodes/a.js"), "");
         fs::set_permissions(old.join("nodes"), fs::Permissions::from_mode(0o750)).unwrap();
         let new = top.join("new");
-        copy(&old, (&new, Path::new(USUAL)), |_| Ok("new".into())).unwrap();
+        let place = (&*new, Path::new(USUAL));
+        copy(&old, place, &Code::new(), |_| Ok("new".into())).unwrap();
         assert_eq!(state(&new).1, 0o700);
         assert_eq!(
             state(&new.join("nodes")).1 & 0o027,

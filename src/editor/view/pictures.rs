@@ -34,7 +34,6 @@ struct Print<V> {
 pub struct Pictures<V> {
     prints: HashMap<PathBuf, Print<V>>,
     coming: HashMap<PathBuf, Task<()>>,
-    pub retired: Vec<Arc<RenderImage>>,
 }
 
 impl<V> Default for Pictures<V> {
@@ -42,7 +41,6 @@ impl<V> Default for Pictures<V> {
         Self {
             prints: HashMap::new(),
             coming: HashMap::new(),
-            retired: vec![],
         }
     }
 }
@@ -65,26 +63,14 @@ impl<V: Clone + PartialEq + 'static> Pictures<V> {
             since: since.unwrap_or_else(Instant::now),
         };
         self.prints.insert(path, print);
-        self.retire(old);
-    }
-
-    fn retire(&mut self, print: Option<Print<V>>) {
-        let picture = print.and_then(|print| print.picture);
-        self.retired.extend(picture.map(|picture| picture.image));
     }
 
     fn forget(&mut self, wanted: &[(PathBuf, V)]) {
         if self.prints.len() <= KEPT + wanted.len() {
             return;
         }
-        let far = self
-            .prints
-            .keys()
-            .filter(|path| !wanted.iter().any(|(near, _)| near == *path));
-        for path in far.cloned().collect::<Vec<_>>() {
-            let print = self.prints.remove(&path);
-            self.retire(print);
-        }
+        self.prints
+            .retain(|path, _| wanted.iter().any(|(near, _)| near == path));
     }
 
     pub fn develop<T: 'static>(

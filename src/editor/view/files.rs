@@ -229,6 +229,11 @@ impl FileBar {
         }
     }
 
+    pub(super) fn tells(&self, reason: &str) -> bool {
+        let lasting = self.status.trouble.as_ref();
+        lasting.is_some_and(|trouble| trouble.reason == reason)
+    }
+
     fn shown(&self) -> Option<&Trouble> {
         let lasting = self.status.trouble.as_ref();
         let own = self.flow.trouble.as_ref();
@@ -460,7 +465,7 @@ impl FileBar {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        if let Some(command) = Command::pressed(&e.keystroke) {
+        if let Some(command) = Command::pressed(&e.keystroke, cx) {
             if !e.is_held && !self.status.editing {
                 self.command(command, window, cx);
             }

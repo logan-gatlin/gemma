@@ -123,7 +123,7 @@ impl Buffer {
         let text = Rope::from(value);
         let syntax = language.code().then(|| {
             let mut parser = Box::new(SyntaxHighlighter::new(&language.name().to_lowercase()));
-            parser.update(None, &text);
+            parser.update(None, &text, None);
             parser
         });
         Self {
@@ -140,8 +140,29 @@ impl Buffer {
         }
     }
 
-    pub fn started_with(&self, source: &str) -> bool {
-        self.original == source
+    pub fn load(&mut self, new: &str) {
+        let old = self.text.to_string();
+        let start = (old.char_indices().zip(new.chars()))
+            .find(|((_, a), b)| a != b)
+            .map_or(old.len().min(new.len()), |((at, _), _)| at);
+        let ends = (old[start..].chars().rev()).zip(new[start..].chars().rev());
+        let same = ends.take_while(|(a, b)| a == b);
+        let tail: usize = same.map(|(c, _)| c.len_utf8()).sum();
+        let range = start..old.len() - tail;
+        let end = new.len() - tail;
+        let Selection { anchor, head } = self.selection;
+        self.edit(range.clone(), &new[start..end], Group::Single);
+        let [anchor, head] = [anchor, head].map(|at| match at {
+            at if at <= range.start => at,
+            at if at >= range.end => at - range.end + end,
+            _ => end,
+        });
+        self.select(Selection { anchor, head });
+        self.start_from(new);
+    }
+
+    pub fn start_from(&mut self, text: &str) {
+        self.original = Rope::from(text);
     }
 
     pub fn dirty(&self) -> bool {
@@ -276,17 +297,19 @@ impl Buffer {
 
     fn changed(&mut self, previous: &Rope, range: Range<usize>, end: usize) {
         if let Some(parser) = &mut self.syntax {
-            parser.update(
-                Some(InputEdit {
-                    start_byte: range.start,
-                    old_end_byte: range.end,
-                    new_end_byte: end,
-                    start_position: previous.offset_to_point(range.start),
-                    old_end_position: previous.offset_to_point(range.end),
-                    new_end_position: self.text.offset_to_point(end),
-                }),
-                &self.text,
-            );
+            let point = |text: &Rope, offset| {
+                let at = text.offset_to_point(offset);
+                tree_sitter::Point::new(at.row, at.column)
+            };
+            let edit = InputEdit {
+                start_byte: range.start,
+                old_end_byte: range.end,
+                new_end_byte: end,
+                start_position: point(previous, range.start),
+                old_end_position: point(previous, range.end),
+                new_end_position: point(&self.text, end),
+            };
+            parser.update(Some(edit), &self.text, None);
         }
         self.revision += 1;
     }

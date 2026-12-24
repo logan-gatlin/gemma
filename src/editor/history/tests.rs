@@ -619,7 +619,7 @@ async fn the_history_stays_small_and_shares_what_is_the_same() {
 
 #[test]
 fn shortcuts_are_the_usual_ones() {
-    let way = |keys: &str| Way::of(&Keystroke::parse(keys).unwrap());
+    let way = |keys: &'static str| Way::of(&Keystroke::parse(keys).unwrap());
     for keys in ["ctrl-z", "cmd-z"] {
         assert_eq!(way(keys), Some(Way::Undo));
     }

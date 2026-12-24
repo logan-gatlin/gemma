@@ -1,7 +1,7 @@
 use super::*;
 use cable::{Head, Joint, Port};
 use instruments::ramp;
-use mesh::Mesh;
+use wires::polygon;
 
 #[derive(Clone, PartialEq)]
 pub(super) struct Mount {
@@ -146,7 +146,7 @@ impl Fitting {
     fn shadow(&self, radius: f32, depth: f32, window: &mut Window) {
         let r = px(radius * self.scale);
         let bounds = Bounds::new(self.center - point(r, r), size(r * 2., r * 2.));
-        window.paint_shadows(
+        window.paint_drop_shadows(
             bounds,
             r.into(),
             &[gpui::BoxShadow {
@@ -154,16 +154,18 @@ impl Fitting {
                 offset: pos(0., depth * self.scale),
                 blur_radius: px(depth * 1.3 * self.scale),
                 spread_radius: px(0.),
+                inset: false,
             }],
         );
     }
 
     fn line(&self, a: Pos, b: Pos, width: f32, color: u32, window: &mut Window) {
-        Mesh::line(a * self.scale, b * self.scale, width * self.scale).paint(
-            self.center,
-            rgb(color),
-            window,
-        );
+        let mut path = gpui::PathBuilder::stroke(px(width * self.scale));
+        path.move_to(self.at(a));
+        path.line_to(self.at(b));
+        if let Ok(path) = path.build() {
+            window.paint_path(path, rgb(color));
+        }
     }
 
     fn socket(&self, window: &mut Window) {
@@ -199,11 +201,7 @@ impl Fitting {
             local(length - 2., 5.),
             local(0., 8.),
         ];
-        Mesh::convex(&sleeve.map(|p| p * self.scale)).paint(
-            self.center,
-            ramp(0x5b636a, 0x0d1217),
-            window,
-        );
+        polygon(sleeve.map(|p| self.at(p)), ramp(0x5b636a, 0x0d1217), window);
         for x in [13., 17., 21.] {
             if x + 1. < length {
                 self.line(local(x, -4.7), local(x, 4.7), 1.3, 0x151a1f, window);
@@ -277,7 +275,7 @@ impl Fitting {
                         let (a, b) = if input { (tail, root) } else { (root, tail) };
                         WirePath::new(a, b, None, self.scale)
                             .raised(tip_lift)
-                            .paint(outlet.center, window);
+                            .paint(Look::LIVE, outlet.center, window);
                     }
                     outlet.boot(pos(sign, 0.), length, window);
                     plug.boot(pos(-sign, 0.), length, window);
@@ -519,7 +517,7 @@ impl Editor {
                     |_, _, _| (),
                     move |bounds, _, window, _| {
                         for (path, _) in &moving.loose {
-                            path.paint(bounds.origin, window);
+                            path.paint(Look::LIVE, bounds.origin, window);
                         }
                         for (path, tip) in moving.loose {
                             let (head, turn) = match tip {

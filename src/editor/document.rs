@@ -385,10 +385,8 @@ impl Document {
             .filter(|c| c.to.node == id)
             .collect();
         for (prefix, group) in &defaults.variadic {
-            if group.items.is_some() {
-                continue;
-            }
-            for index in 0..incoming.len() {
+            let first = group.items.as_ref().map_or(0, |_| group.members.len());
+            for index in first..first + incoming.len() {
                 defaults
                     .inputs
                     .insert(format!("{prefix}{index}"), group.shape.clone());
@@ -406,9 +404,16 @@ impl Document {
             .iter()
             .map(|c| {
                 let actual = &specs[&c.from.node].outputs[&c.from.port];
-                compatible_ports(&old.inputs, &c.to.port, &defaults.inputs, |input| {
-                    input.takes(actual)
-                })
+                let mut ports =
+                    compatible_ports(&old.inputs, &c.to.port, &defaults.inputs, |input| {
+                        input.takes(actual)
+                    });
+                let role = old.role(&c.to.port);
+                ports.sort_by_key(|&port| {
+                    let (name, _) = defaults.inputs.get_index(port).unwrap();
+                    *name != c.to.port && defaults.role(name) != role
+                });
+                ports
             })
             .collect();
         candidate
@@ -423,6 +428,19 @@ impl Document {
                 wire.to.node = new_id.clone();
                 wire.to.port = defaults.inputs.get_index(port).unwrap().0.clone();
                 candidate.connections.push(wire);
+            }
+        }
+        for (prefix, group) in &defaults.variadic {
+            let row = |c: &Connection| c.to.port.strip_prefix(prefix)?.parse::<u32>().ok();
+            let taken = candidate.connections.iter().filter(|c| c.to.node == new_id);
+            let first = group.members.len();
+            if group.items.is_some()
+                && let Some(last) = taken.filter_map(row).max()
+                && last >= first as u32
+            {
+                let rows = node.input_group(prefix, first);
+                rows.members.extend(first as u32..=last);
+                rows.next = u64::from(last) + 1;
             }
         }
 
@@ -1218,6 +1236,21 @@ mod tests {
             shape_label(&doc.live.interfaces()[&first].outputs["repeated"]),
             "vec6"
         );
+    }
+
+    #[tokio::test]
+    async fn a_swap_gives_a_node_that_lists_its_inputs_a_row_for_each_cable() {
+        let mut doc = Document::demo().await.unwrap();
+        for id in ["color-1", "color-2"] {
+            let to = port("mix-3", "in");
+            doc.connect(port(id, "color"), to).unwrap();
+        }
+        let new = doc.swap("mix-3", "switch").unwrap();
+        let cables = doc.graph.connections.iter();
+        let rows: Vec<_> = cables.map(|c| c.to.port.as_str()).collect();
+        assert_eq!(rows, ["case0", "case1", "case2", "case3"]);
+        assert_eq!(doc.live.interfaces()[&new].variadic["case"].members, rows);
+        assert_eq!(doc.note, None);
     }
 
     #[tokio::test]

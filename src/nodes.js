@@ -435,7 +435,7 @@
   Object.defineProperty(globalThis, Symbol.for("gemma.media"), {
     value: Object.freeze({
       createTexture, createAudio, createMesh, readBuffer, mediaError, textureFromPixels, texturePixels,
-      equalValues: sameValue,
+      equalValues: sameValue, withGaps: list => items.seal(list),
     }),
   });
 
@@ -1495,7 +1495,7 @@
     },
   };
 
-  function contextOf(id, def, config) {
+  function contextOf(id, def, config, shapes) {
     const { remembers, background, stateful } = def;
     function Context(inputs, outputs, clock, previous, draft) {
       this.inputs = inputs;
@@ -1505,7 +1505,7 @@
       this[DRAFT] = draft;
     }
     const able = { every: true, background, stateful, remembers, forgets: !remembers };
-    Context.prototype = Object.create(null, Object.getOwnPropertyDescriptors({ config, connected: def.connected, [ID]: id }));
+    Context.prototype = Object.create(null, Object.getOwnPropertyDescriptors({ config, shapes, connected: def.connected, [ID]: id }));
     for (const [name, members] of Object.entries(abilities))
       if (able[name]) Object.defineProperties(Context.prototype, Object.getOwnPropertyDescriptors(members));
     return Context;
@@ -1644,7 +1644,7 @@
         return resolved = { contract, dims, from: asked ? open.map(name => values[name]) : [] };
       }
 
-      const self = { id, def, Context: contextOf(id, def, config) };
+      const self = { id, def, Context: contextOf(id, def, config, freezeTree(substitute(shapes, dimensions))) };
       const binds = Object.values(outputs).some(spec => hasLength(spec, isDimension));
       function run(values, clock, previous, draft) {
         const { contract, dims } = resolve(values);
@@ -1861,7 +1861,7 @@
     const clock = { tick: 0, frame: 0, delta: 0, simulationHz: defaultHz };
     if (def.background && spawn)
       return background.wait({ id: kind, def: instance, outputs, dimensions: dims, call: [kind, config, values] }, null, clock, {});
-    return runNode({ id: kind, def: instance, Context: contextOf(kind, instance, settings) }, inputs, outputs, clock, dims, null, draft);
+    return runNode({ id: kind, def: instance, Context: contextOf(kind, instance, settings, shapes) }, inputs, outputs, clock, dims, null, draft);
   }
 
   const background = makeBackground({

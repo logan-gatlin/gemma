@@ -1,4 +1,4 @@
-import { any, array, instruments, integer, mapLength, ui, vector } from "@gemma/core";
+import { any, array, instruments, integer, mapLength, ui, vector, withGaps } from "@gemma/core";
 
 const maxItems = 16 * 1024 * 1024;
 const bounds = { min: 1, max: 0xffffffff };
@@ -26,7 +26,7 @@ export default {
     const repeated = new Array(size);
     for (let i = 0; i < samples.length; ++i)
       repeated.fill(samples[i], i * copies, (i + 1) * copies);
-    return { repeated };
+    return { repeated: withGaps(repeated) };
   },
   display({ ports, config }) {
     const samples = ports.samples.value;

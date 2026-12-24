@@ -2,16 +2,16 @@ use super::{
     Camera, Editor, GRID, LEAST_ZOOM, Pos,
     catalog::{Catalog, Library, NodeKind},
     controls::Target,
-    disk::{Seen, same_file},
+    disk::{Seen, blank, rights, same_file},
     display::{Display, Widget},
     document::{Batch, Document, Loose},
     files::Failure,
     pos,
     projects::home,
-    sources::Paths,
+    sources::{Code, Paths},
     surface::Press,
 };
-use gemma::{Graph, Node, NodeGroup};
+use gemma::{Graph, Node, NodeGroup, project};
 use gpui::{Bounds, Pixels, Size};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -48,6 +48,8 @@ pub(super) struct Workspace {
     pub brought: Vec<Batch>,
     #[serde(skip)]
     files: BTreeMap<(usize, String), bool>,
+    #[serde(skip)]
+    pub code: Code,
 }
 
 pub(super) struct Applied {
@@ -311,6 +313,7 @@ impl Workspace {
             layout,
             brought: vec![],
             files,
+            code: Code::new(),
         }
     }
 
@@ -636,8 +639,7 @@ fn read(path: &Path) -> io::Result<Contents> {
 }
 
 fn no_folder(folder: &Path) -> io::Error {
-    let reason = format!("The folder {} does not exist.", folder.display());
-    io::Error::new(io::ErrorKind::NotFound, reason)
+    io::Error::new(io::ErrorKind::NotFound, project::no_folder(folder))
 }
 
 #[derive(Clone)]
@@ -899,14 +901,6 @@ fn encode(workspace: &Workspace) -> io::Result<String> {
     Ok(json)
 }
 
-fn rights(path: &Path) -> io::Result<fs::Permissions> {
-    let rights = fs::metadata(path)?.permissions();
-    if rights.readonly() {
-        return Err(io::Error::other("The file is read-only."));
-    }
-    Ok(rights)
-}
-
 fn save(
     path: &Path,
     known: &mut Contents,
@@ -927,7 +921,7 @@ fn save(
             _ => Err(e),
         };
     }
-    let mut file = tempfile::NamedTempFile::new_in(path.parent().unwrap()).map_err(plain)?;
+    let mut file = blank(path.parent().unwrap())?;
     file.as_file_mut().write_all(json.as_bytes())?;
     file.as_file().sync_all()?;
     let _turn = shared.replacing.lock().unwrap();
@@ -961,24 +955,6 @@ pub(super) fn place(path: &Path) -> io::Result<PathBuf> {
     }
 }
 
-fn blank(folder: &Path) -> io::Result<tempfile::NamedTempFile> {
-    let mut options = tempfile::Builder::new();
-    options.prefix(".gemma-");
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt as _;
-        options.permissions(fs::Permissions::from_mode(0o666));
-    }
-    options.tempfile_in(folder).map_err(plain)
-}
-
-fn plain(error: io::Error) -> io::Error {
-    match error.to_string().split_once(" at path ") {
-        Some((reason, _)) => io::Error::new(error.kind(), reason),
-        None => error,
-    }
-}
-
 fn create(
     chosen: &Path,
     replace: bool,
@@ -998,7 +974,8 @@ fn create(
     {
         let root = root.clone();
         workspace.project = None;
-        let copied = home::copy(&root, (&folder, &file), |carry| {
+        let code = std::mem::take(&mut workspace.code);
+        let copied = home::copy(&root, (&folder, &file), &code, |carry| {
             workspace.carry_files(carry)?;
             encode(&workspace)
         });

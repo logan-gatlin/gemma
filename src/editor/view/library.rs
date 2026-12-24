@@ -12,11 +12,11 @@ use crate::editor::{
 };
 use flight::Flight;
 use gemma::profiler;
-use gpui::{AnyView, App, Entity, Focusable, ScrollHandle, StyleRefinement, Task, WeakEntity};
+use gpui::{AnyView, App, Entity, Focusable, ScrollHandle, StyleRefinement, WeakEntity};
 use gpui_component::{
     ActiveTheme,
     input::{self, Input, InputEvent, InputState},
-    scroll::{Scrollbar, ScrollbarHandle, ScrollbarShow},
+    scroll::{Scrollbar, ScrollbarHandle, ScrollbarMode},
 };
 use head::Menu;
 use print::{Pose, Print};
@@ -103,6 +103,10 @@ pub(super) struct Turn {
 }
 
 impl ScrollbarHandle for Reel {
+    fn viewport_bounds(&self) -> Bounds<Pixels> {
+        Bounds::default()
+    }
+
     fn offset(&self) -> Pos {
         pos(0., -self.0.get().offset)
     }
@@ -264,8 +268,6 @@ pub(in crate::editor) struct Tray {
     lifts: HashMap<String, Slide>,
     devices: HashMap<String, Entity<Device>>,
     drawn: HashMap<String, Bounds<Pixels>>,
-    restless: HashSet<String>,
-    settling: Option<Task<()>>,
     flight: Option<Flight>,
     published: Option<String>,
     unfolded: Option<String>,
@@ -306,8 +308,6 @@ impl Tray {
             lifts: HashMap::new(),
             devices: HashMap::new(),
             drawn: HashMap::new(),
-            restless: HashSet::new(),
-            settling: None,
             flight: None,
             published: None,
             unfolded: None,
@@ -596,34 +596,7 @@ impl Device {
             text,
             print: print.clone(),
         });
-        if let Some(print) = &print {
-            Self::develop(print, cx);
-        }
         print
-    }
-
-    fn develop(print: &Rc<Print>, cx: &mut Context<Self>) {
-        let paths = print.paths();
-        if paths.is_empty() {
-            return;
-        }
-        let pictures = cx.background_spawn(async move {
-            let _span = profiler::span("library: pictures");
-            paths.iter().map(mesh::Group::picture).collect()
-        });
-        let print = Rc::downgrade(print);
-        cx.spawn(async move |this, cx| {
-            let pictures = pictures.await;
-            let Some(print) = print.upgrade() else {
-                return;
-            };
-            print.develop(pictures);
-            let _ = this.update(cx, |this, cx| {
-                cx.notify();
-                let _ = this.editor.update(cx, |editor, cx| editor.redraw(cx));
-            });
-        })
-        .detach();
     }
 }
 
@@ -649,16 +622,7 @@ impl Render for Device {
         let _span = profiler::node_span("library: no print", &self.kind);
         let (editor, kind) = (self.editor.clone(), self.kind.clone());
         let bounds = Bounds::new(look.place, stand.bounds.size.map(|v| v * growth));
-        whole
-            .children(Self::card(&editor, &kind, bounds, scale, look.lift, cx))
-            .child(canvas(
-                |_, _, _| (),
-                move |_, _, _, cx| {
-                    if mesh::take_restless() {
-                        let _ = editor.update(cx, |editor, cx| editor.settle_device(kind, cx));
-                    }
-                },
-            ))
+        whole.children(Self::card(&editor, &kind, bounds, scale, look.lift, cx))
     }
 }
 
@@ -678,14 +642,6 @@ fn risen(rest: Bounds<Pixels>, lift: f32) -> (Bounds<Pixels>, f32) {
     (bounds, 1. + growth)
 }
 
-fn over(bounds: Bounds<Pixels>) -> Div {
-    let level = canvas(
-        |_, _, _| (),
-        |bounds, _, window, _| window.paint_layer(bounds, |_| ()),
-    );
-    cards::place(div(), bounds).child(level.size_full())
-}
-
 pub(super) fn blend(from: u32, to: u32, t: f32) -> u32 {
     let part = |shift: u32| {
         let at = |color: u32| (color >> shift & 0xff) as f32;
@@ -703,7 +659,7 @@ pub(super) fn fade(angle: f32, from: u32, to: u32) -> gpui::Background {
 }
 
 pub(super) fn one_line(text: Div) -> Div {
-    text.min_w_0().line_clamp(1).text_ellipsis()
+    text.min_w_0().truncate()
 }
 
 const HEAVY: &str = "Noto Sans";
@@ -754,24 +710,6 @@ impl Editor {
         part
     }
 
-    fn settle_device(&mut self, kind: String, cx: &mut Context<Self>) {
-        self.tray.restless.insert(kind);
-        if self.tray.settling.is_none() {
-            self.tray.settling = Some(cx.spawn(async move |this, cx| {
-                cx.background_executor().timer(mesh::STILL).await;
-                let _ = this.update(cx, |this, cx| {
-                    this.tray.settling = None;
-                    for kind in std::mem::take(&mut this.tray.restless) {
-                        if let Some(device) = this.tray.devices.get(&kind) {
-                            App::notify(cx, device.entity_id());
-                        }
-                    }
-                    this.redraw(cx);
-                });
-            }));
-        }
-    }
-
     fn swap_kind(&self) -> Option<&str> {
         let Picker::Swap(id) = self.picker.as_ref()? else {
             return None;
@@ -782,7 +720,7 @@ impl Editor {
     pub(super) fn focus_picker(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.authoring.close_packages();
         if self.picker.is_none() {
-            self.focus.focus(window);
+            self.focus.focus(window, cx);
         } else {
             self.tray.search.update(cx, |input, cx| {
                 input.set_value("", window, cx);
@@ -791,13 +729,13 @@ impl Editor {
         }
     }
 
-    pub(super) fn shut_library(&mut self, window: &mut Window) {
+    pub(super) fn shut_library(&mut self, window: &mut Window, cx: &mut App) {
         self.picker = None;
-        self.focus.focus(window);
+        self.focus.focus(window, cx);
     }
 
-    pub(super) fn focus_search(&self, window: &mut Window, cx: &App) {
-        window.focus(&self.tray.search.focus_handle(cx));
+    pub(super) fn focus_search(&self, window: &mut Window, cx: &mut App) {
+        window.focus(&self.tray.search.focus_handle(cx), cx);
     }
 
     fn restock(&mut self, cx: &App) {
@@ -897,7 +835,7 @@ impl Editor {
         }
         let spot = self.tray.spot().cloned();
         match key {
-            "escape" => self.shut_library(window),
+            "escape" => self.shut_library(window, cx),
             "enter" | "return" => {
                 if let Some(spot) = spot {
                     self.place(&spot.key, None, window, cx);
@@ -905,7 +843,7 @@ impl Editor {
             }
             "e" if cmd => {
                 if let Some(spot) = spot.filter(|spot| !spot.kind.is_empty()) {
-                    self.edit_source(catalog::Destination::Kind(spot.kind), window, cx);
+                    self.edit_node(&spot.kind, window, cx);
                 }
             }
             "down" | "up" if cmd => {
@@ -942,7 +880,7 @@ impl Editor {
         if !usable {
             return;
         }
-        self.focus.focus(window);
+        self.focus.focus(window, cx);
         let view = window.viewport_size();
         match self.picker.take() {
             Some(Picker::Add { aim }) => {
@@ -1198,6 +1136,7 @@ impl Editor {
                 offset: pos(4., 0.),
                 blur_radius: px(26.),
                 spread_radius: px(0.),
+                inset: false,
             }])
             .child(deck)
             .child(self.tray_front(cx));
@@ -1208,7 +1147,7 @@ impl Editor {
         }
         let dismiss = || {
             cx.listener(|this, _: &MouseDownEvent, window, cx| {
-                this.shut_library(window);
+                this.shut_library(window, cx);
                 cx.stop_propagation();
                 cx.notify();
             })
@@ -1222,7 +1161,7 @@ impl Editor {
             .on_mouse_down(
                 MouseButton::Middle,
                 cx.listener(|this, e, window, cx| {
-                    this.shut_library(window);
+                    this.shut_library(window, cx);
                     this.start(e, window, cx);
                 }),
             );
@@ -1276,7 +1215,7 @@ impl Editor {
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|this, _, window, cx| {
-                    this.shut_library(window);
+                    this.shut_library(window, cx);
                     cx.stop_propagation();
                     cx.notify();
                 }),
@@ -1389,7 +1328,7 @@ impl Editor {
                 )
         };
         let strip = px(CHOICE * groups.len() as f32 + 8.);
-        let more = f32::from(tray.index.max_offset().height + tray.index.offset().y);
+        let more = f32::from(tray.index.max_offset().y + tray.index.offset().y);
         column()
             .absolute()
             .left(px(ADD_INSET - 4.))
@@ -1452,12 +1391,10 @@ impl Editor {
         column()
             .flex_1()
             .min_w_0()
-            .child(
-                label(name)
-                    .line_height(px(14.))
-                    .line_clamp(lines)
-                    .text_ellipsis(),
-            )
+            .child(label(name).line_height(px(14.)).map(|name| match lines {
+                1 => name.truncate(),
+                _ => name.line_clamp(lines).text_ellipsis(),
+            }))
             .children(origin.map(|origin| {
                 let origin = self.brief(origin, room, 10.5, FontWeight::NORMAL, cx);
                 div()
@@ -1799,10 +1736,12 @@ impl Editor {
             let same = known && device.read(cx).look == look;
             let picture = AnyView::from(device.clone());
             let picture = cards::place(div(), Bounds::new(corner, bounds.size)).child(if same {
-                picture.cached(StyleRefinement::default().size_full())
+                picture
+                    .cached(StyleRefinement::default().size_full())
+                    .into_any_element()
             } else {
                 device.update(cx, |device, _| device.look = look);
-                picture
+                picture.into_any_element()
             });
             if rail > px(0.) {
                 devices.push(cards::place(div(), front).overflow_hidden().child(picture));
@@ -1864,7 +1803,7 @@ impl Editor {
             .w(clip.size.width)
             .h(clip.size.height)
             .overflow_hidden()
-            .on_scroll_wheel(cx.listener(Self::scroll_shelves))
+            .on_scroll(cx.listener(Self::scroll_shelves))
             .bg(rgb(cabinet::FACE))
             .child(
                 cards::place(div(), view)
@@ -1877,7 +1816,6 @@ impl Editor {
                     .child(cabinet::sides(view))
                     .children(feet),
             )
-            .child(over(view))
             .children(devices)
             .children(covers)
             .child(shade(180., offset).top_0())
@@ -1890,12 +1828,14 @@ impl Editor {
                     .right(px(2.))
                     .w(px(16.))
                     .child(
-                        Scrollbar::vertical(&self.tray.reel).scrollbar_show(ScrollbarShow::Always),
+                        Scrollbar::vertical(&self.tray.reel)
+                            .mode(ScrollbarMode::Always)
+                            .viewport_from_layout(),
                     ),
             )
     }
 
-    fn scroll_shelves(&mut self, e: &ScrollWheelEvent, _: &mut Window, cx: &mut Context<Self>) {
+    fn scroll_shelves(&mut self, e: &ScrollEvent, _: &mut Window, cx: &mut Context<Self>) {
         cx.stop_propagation();
         self.pointer = e.position;
         let delta = f32::from(e.delta.pixel_delta(px(28.)).y);

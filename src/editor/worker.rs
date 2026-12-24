@@ -27,7 +27,7 @@ use super::{
     packages::Action,
     parts::Displays,
     playback::{Command, Playback, Status},
-    sources::{Paths, Sources},
+    sources::{Code, Paths, Sources},
     stash::{Fit, Fitted, Goal},
     workspace::{self, Layout, Revision, Workspace},
 };
@@ -36,6 +36,7 @@ pub(super) use file::{Arrival, Fate, close};
 #[derive(Default)]
 pub struct Snapshot {
     pub project: Arc<gemma::Project>,
+    shared: Arc<Code>,
     pub graph: Graph,
     pub loose: Loose,
     pub brought: Vec<Batch>,
@@ -49,6 +50,7 @@ impl Snapshot {
         let routes = doc.routes();
         Self {
             project: catalog.sources.project.clone(),
+            shared: catalog.sources.shared.clone(),
             graph: doc.graph.clone(),
             loose: doc.loose.clone(),
             brought: doc.batches(),
@@ -3566,8 +3568,9 @@ mod tests {
         let (_folder, paths) = Paths::fixture();
         let (mut worker, mut events) = Worker::start_at(paths);
         worker.receive(next(&mut events).await).unwrap();
+        let color = Destination::of(&worker.library["color"], &worker.snapshot.project);
         worker.queue(Edit::Publish(
-            Destination::Kind("color".into()),
+            color,
             "export default { inputs() { while (true) {} } }".into(),
         ));
         worker.request(vec![], None);
@@ -4630,7 +4633,7 @@ mod tests {
                 };
                 use super::super::surface::Command;
                 use svgtypes::SimplePathSegment::{LineTo, MoveTo};
-                let mut trace = Vec::new();
+                let mut trace = std::sync::Arc::from([]);
                 scope.root.visit(&mut |part| {
                     for mark in part.canvas.iter().flat_map(|drawing| &drawing.commands) {
                         if let Command::Path {
@@ -4649,7 +4652,7 @@ mod tests {
                 for (x, expected) in [91.4, 118.2, 145., 171.8, 198.6].into_iter().zip(heights) {
                     let mut intersections = Vec::new();
                     let mut previous = None;
-                    for segment in &trace {
+                    for segment in trace.iter() {
                         match *segment {
                             MoveTo { x, y } => previous = Some((x, y)),
                             LineTo { x: end, y: height } => {
@@ -4782,7 +4785,7 @@ mod tests {
         use svgtypes::SimplePathSegment::{ClosePath, CurveTo, LineTo, MoveTo};
         let marks = &dial.root.canvas.as_ref().unwrap().commands;
         assert!(marks.iter().any(|mark| matches!(&**mark,
-        super::super::surface::Command::Path { d, .. } if matches!(d.as_slice(),
+        super::super::surface::Command::Path { d, .. } if matches!(&**d,
             [MoveTo { x, y }, LineTo { x: a, y: top }, .., CurveTo { x: b, y: bottom, .. }, ClosePath]
             if *x > 75. && *x < 99. && (*y - 58.).abs() < 0.01 && (a - b).abs() < 0.01
                 && *a < *x && (top + bottom - 116.).abs() < 0.01 && *top < *bottom

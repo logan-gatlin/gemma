@@ -1,9 +1,11 @@
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs::{self, Metadata},
+    io,
     path::{Path, PathBuf},
     time::{Duration, SystemTime},
 };
+use tempfile::NamedTempFile;
 
 const RECENT: Duration = Duration::from_secs(3);
 
@@ -56,6 +58,32 @@ pub(super) fn same_file(a: &Path, b: &Path) -> bool {
     }
     a.canonicalize()
         .is_ok_and(|a| b.canonicalize().is_ok_and(|b| a == b))
+}
+
+pub(super) fn blank(folder: &Path) -> io::Result<NamedTempFile> {
+    let mut options = tempfile::Builder::new();
+    options.prefix(".gemma-");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        options.permissions(fs::Permissions::from_mode(0o666));
+    }
+    options.tempfile_in(folder).map_err(plain)
+}
+
+pub(super) fn rights(path: &Path) -> io::Result<fs::Permissions> {
+    let rights = fs::metadata(path)?.permissions();
+    if rights.readonly() {
+        return Err(io::Error::other("The file is read-only."));
+    }
+    Ok(rights)
+}
+
+fn plain(error: io::Error) -> io::Error {
+    match error.to_string().split_once(" at path ") {
+        Some((reason, _)) => io::Error::new(error.kind(), reason),
+        None => error,
+    }
 }
 
 #[derive(Default)]

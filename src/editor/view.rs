@@ -18,7 +18,7 @@ mod surface;
 use super::{
     display::{ButtonColor, single_line},
     document::socket_label,
-    wires::{Flow, Jacket, Look},
+    wires::{Flow, Look},
     *,
 };
 pub(super) use authoring::Authoring;
@@ -29,7 +29,7 @@ pub(super) use files::{Exit, FileBar, Gallery};
 use gemma::Place;
 use gpui::{
     CursorStyle, FontWeight, KeyDownEvent, KeyUpEvent, ModifiersChangedEvent, MouseButton,
-    ScrollWheelEvent, canvas, fill, linear_color_stop, linear_gradient, prelude::*, rgb, rgba,
+    ScrollEvent, canvas, fill, linear_color_stop, linear_gradient, prelude::*, rgb, rgba,
 };
 use group::scaled;
 pub(super) use group::{ADD_INPUT, ADD_OUTPUT, clear_area};
@@ -97,8 +97,8 @@ fn muted(text: impl Into<String>) -> Div {
 }
 
 struct PaintedWire {
-    jacket: Rc<Jacket>,
-    start: Pos,
+    path: WirePath,
+    look: Look,
     light: Option<Light>,
 }
 
@@ -522,10 +522,10 @@ impl Editor {
         let x = px(6. + inset * scale);
         let y = px(5. + PORT_RADIUS * scale);
         let corner = match (socket.input, above) {
-            (true, true) => gpui::Corner::BottomRight,
-            (true, false) => gpui::Corner::TopRight,
-            (false, true) => gpui::Corner::BottomLeft,
-            (false, false) => gpui::Corner::TopLeft,
+            (true, true) => gpui::Anchor::BottomRight,
+            (true, false) => gpui::Anchor::TopRight,
+            (false, true) => gpui::Anchor::BottomLeft,
+            (false, false) => gpui::Anchor::TopLeft,
         };
         Some(
             gpui::anchored()
@@ -600,9 +600,9 @@ impl Editor {
         gpui::anchored()
             .position(self.pointer + pos(14., if above { -14. } else { 18. }))
             .anchor(if above {
-                gpui::Corner::BottomLeft
+                gpui::Anchor::BottomLeft
             } else {
-                gpui::Corner::TopLeft
+                gpui::Anchor::TopLeft
             })
             .snap_to_window_with_margin(px(8.))
             .child(
@@ -676,7 +676,7 @@ impl Editor {
                     f32::from(camera.pan.x).rem_euclid(spacing),
                     f32::from(camera.pan.y).rem_euclid(spacing),
                 );
-                window.paint_layer(bounds, |window| {
+                window.paint_layer(|window| {
                     let mut dot = fill(Bounds::new(origin, size(px(2.), px(2.))), rgb(dots))
                         .corner_radii(px(1.));
                     let mut x = start.x;
@@ -691,9 +691,9 @@ impl Editor {
                     }
                 });
                 for wire in &wires {
-                    wire.jacket.paint(origin + wire.start, window);
+                    wire.path.paint(wire.look, origin, window);
                 }
-                window.paint_layer(bounds, |window| {
+                window.paint_layer(|window| {
                     for light in wires.iter().filter_map(|wire| wire.light.as_ref()) {
                         light.flow.paint(&light.points, light.width, origin, window);
                     }
@@ -751,17 +751,15 @@ impl Editor {
             .on_mouse_down(MouseButton::Left, cx.listener(Self::start))
             .on_mouse_down(MouseButton::Middle, cx.listener(Self::start))
             .on_mouse_down(MouseButton::Right, cx.listener(Self::right_click))
-            .on_scroll_wheel(cx.listener(|this, e: &ScrollWheelEvent, window, cx| {
+            .on_scroll(cx.listener(|this, e: &ScrollEvent, window, cx| {
                 if this.authoring.editing() {
                     return;
                 }
                 this.settle_view();
                 this.pointer = e.position;
                 let least = Camera::least_zoom(&this.canvas_bounds(), window.viewport_size());
-                if this
-                    .camera
-                    .scroll(this.pointer, e.delta, e.modifiers, least)
-                {
+                let held = [e.modifiers.shift, e.modifiers.secondary(cx)];
+                if this.camera.scroll(this.pointer, e.delta, held, least) {
                     this.save_workspace();
                 }
                 this.move_selection();
@@ -810,7 +808,6 @@ impl Render for Editor {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let mut phases = profiling::Phases::begin();
         self.restore_focus(window, cx);
-        self.schedule_image_cleanup(window, cx);
         let now = Instant::now();
         self.advance_animation(now);
         let sliding = self.advance_section(now);
@@ -872,7 +869,6 @@ impl Render for Editor {
             let source = self.worker.snapshot.routes.source(&wire.from);
             wires.push(Wire {
                 path,
-                to: wire.to.clone(),
                 look: Look {
                     live: self.flows(wire),
                     selected: self.selected_wire.as_ref() == Some(wire),

@@ -25,6 +25,7 @@ pub(super) fn shadow(scale: f32, depth: f32, blur: f32, color: u32) -> BoxShadow
         offset: pos(0., depth * scale),
         blur_radius: px(blur * scale),
         spread_radius: px(0.),
+        inset: false,
     }
 }
 
@@ -275,7 +276,7 @@ fn engrave(window: &mut Window, center: Pos, height: Pixels, scale: f32) {
     let width = px(1.5 * scale);
     let groove = Bounds::centered_at(center, size(width, height));
     let radius = width * 0.5;
-    window.paint_shadows(groove, radius.into(), &[shadow(scale, 1., 0.4, 0xffffffcf)]);
+    window.paint_drop_shadows(groove, radius.into(), &[shadow(scale, 1., 0.4, 0xffffffcf)]);
     window.paint_quad(fill(groove, rgb(0x999f9f)).corner_radii(radius));
 }
 

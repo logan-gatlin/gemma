@@ -1,8 +1,4 @@
-use super::{
-    cables::Ports,
-    wires::{Jacket, Lights},
-    *,
-};
+use super::{cables::Ports, wires::Lights, *};
 use gemma::profiler;
 use gpui::{AnyView, App, Entity, StyleRefinement, Task, WeakEntity};
 use std::{
@@ -30,10 +26,9 @@ impl Render for Card {
             .editor
             .update(cx, |editor, cx| editor.card(&self.id, &self.face.ports, cx));
         drop(build);
-        let (editor, id) = (self.editor.clone(), self.id.clone());
         let paint = Rc::new(Cell::new(None));
         let begin = profiler::recording().map(|_| {
-            let (paint, id) = (paint.clone(), id.clone());
+            let (paint, id) = (paint.clone(), self.id.clone());
             canvas(
                 |_, _, _| (),
                 move |_, _, _, _| paint.set(profiler::node_span("card: paint", &id)),
@@ -44,15 +39,7 @@ impl Render for Card {
             .size_full()
             .children(begin)
             .children(card.ok().map(|card| place(card, self.face.bounds)))
-            .child(canvas(
-                |_, _, _| (),
-                move |_, _, _, cx| {
-                    drop(paint.take());
-                    if mesh::take_restless() {
-                        let _ = editor.update(cx, |editor, cx| editor.settle(id, cx));
-                    }
-                },
-            ))
+            .child(canvas(|_, _, _| (), move |_, _, _, _| drop(paint.take())))
     }
 }
 
@@ -73,9 +60,6 @@ pub(in crate::editor) struct Canvas {
     asking: bool,
     clock: Clock,
     label: Option<Task<()>>,
-    restless: HashSet<String>,
-    settling: Option<Task<()>>,
-    jackets: HashMap<Endpoint, Rc<Jacket>>,
     lights: Lights,
 }
 
@@ -98,20 +82,12 @@ impl Canvas {
             asking: false,
             clock: Clock::default(),
             label: None,
-            restless: HashSet::new(),
-            settling: None,
-            jackets: HashMap::new(),
             lights: Lights::default(),
         }
     }
 
     pub fn still(&self) -> bool {
-        !self.due
-            && !self.asking
-            && self.owed.is_empty()
-            && self.restless.is_empty()
-            && self.settling.is_none()
-            && self.clock.next.is_none()
+        !self.due && !self.asking && self.owed.is_empty() && self.clock.next.is_none()
     }
 
     pub fn owe(&mut self, ids: impl IntoIterator<Item = String>) {
@@ -146,7 +122,6 @@ pub(in crate::editor) enum Change {
 
 pub(super) struct Wire {
     pub path: WirePath,
-    pub to: Endpoint,
     pub look: Look,
     pub flow: Flow,
 }
@@ -223,54 +198,23 @@ impl Editor {
         });
     }
 
-    fn settle(&mut self, id: String, cx: &mut Context<Self>) {
-        self.canvas.restless.insert(id);
-        if self.canvas.settling.is_none() {
-            self.canvas.settling = Some(cx.spawn(async move |this, cx| {
-                cx.background_executor().timer(mesh::STILL).await;
-                let _ = this.update(cx, |this, cx| {
-                    this.canvas.settling = None;
-                    let ids = std::mem::take(&mut this.canvas.restless);
-                    this.canvas.owe(ids);
-                    this.redraw(cx);
-                });
-            }));
-        }
-    }
-
     pub(super) fn painted(
         &mut self,
         wires: Vec<Wire>,
         view: gpui::Size<Pixels>,
     ) -> Vec<PaintedWire> {
-        let mut old = std::mem::take(&mut self.canvas.jackets);
         if wires.iter().any(|wire| wire.look.live) {
             let routes = wires.iter().map(|w| (w.path.clone(), w.look.live));
             self.canvas.lights.update(routes.collect(), view);
         }
         let painted = wires.into_iter().enumerate().map(|(i, wire)| {
-            let Wire {
-                path,
-                to,
-                look,
-                flow,
-            } = wire;
-            let start = path.start();
+            let Wire { path, look, flow } = wire;
             let light = look.live.then(|| Light {
                 flow,
                 points: self.canvas.lights.along(i),
                 width: path.light_width(),
             });
-            let jacket = old
-                .remove(&to)
-                .filter(|jacket| jacket.fits(&path, look))
-                .unwrap_or_else(|| Rc::new(Jacket::new(path, look)));
-            self.canvas.jackets.insert(to, jacket.clone());
-            PaintedWire {
-                jacket,
-                start,
-                light,
-            }
+            PaintedWire { path, look, light }
         });
         painted.collect()
     }
@@ -341,9 +285,10 @@ impl Editor {
             let place = place(div(), Bounds::new(corner, bounds.size));
             shown.push(place.child(if same {
                 view.cached(StyleRefinement::default().size_full())
+                    .into_any_element()
             } else {
                 card.update(cx, |card, _| card.face = face);
-                view
+                view.into_any_element()
             }));
             self.canvas.cards.insert(id.clone(), card);
         }

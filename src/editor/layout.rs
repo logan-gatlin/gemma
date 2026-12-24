@@ -64,7 +64,7 @@ pub(super) enum Type {
 }
 
 pub(super) struct Typography {
-    system: Arc<gpui::WindowTextSystem>,
+    system: std::rc::Rc<gpui::WindowTextSystem>,
     style: gpui::TextStyle,
 }
 
@@ -126,7 +126,12 @@ impl Typography {
         let mut run = self.style.to_run(text.len());
         run.font = font;
         self.system
-            .layout_line(&text, px(size), &[run], None)
+            .layout_line(
+                gpui::SharedString::from(text.into_owned()),
+                px(size),
+                &[run],
+                None,
+            )
             .width
             .ceil()
     }
@@ -1926,7 +1931,6 @@ mod tests {
             assert_eq!(register.contains("#f2f5f3"), unary, "{op}");
             let display: Display = serde_json::from_value(raw).unwrap();
             assert_eq!(display.error, None);
-            assert!(display.image_ids().is_empty());
             let spec = &live.interfaces()["n"];
             assert_eq!(display.role("b") == Some(gemma::Role::Optional), unary);
             let card = CardLayout::new("n", spec, &display.widgets, &HashSet::new());

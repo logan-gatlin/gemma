@@ -3,16 +3,15 @@ use crate::editor::{
     controls::{Field, FieldPart, Gesture, Target},
     display::Display,
     layout::KeyRows,
-    mesh::{Brush, Cut, Mesh, Shapes},
     surface::{Align, Anchor, Command, Drag as SurfaceDrag, Drawing, Fill, Press, Primitive},
 };
 use gpui::{
-    AnyElement, App, AvailableSpace, Element, ElementId, GlobalElementId, InspectorElementId,
-    LayoutId, MouseMoveEvent, Size,
+    AnyElement, App, AvailableSpace, Element, ElementId, FillOptions, FillRule, GlobalElementId,
+    InspectorElementId, LayoutId, LineCap, LineJoin, MouseMoveEvent, PathBuilder, PathStyle, Size,
+    StrokeOptions, TextAlign,
 };
 use gpui_component::ActiveTheme;
-use lyon_tessellation::path::Path;
-use std::{cell::RefCell, rc::Rc, time::Instant};
+use std::{cell::RefCell, rc::Rc, sync::Arc, time::Instant};
 use svgtypes::SimplePathSegment as Segment;
 
 type Locations = Rc<RefCell<Vec<(LayoutId, Vec<Anchor>)>>>;
@@ -23,12 +22,6 @@ struct Measure {
     anchors: Vec<Anchor>,
 }
 
-impl IntoElement for Measure {
-    type Element = Self;
-    fn into_element(self) -> Self {
-        self
-    }
-}
 impl Element for Measure {
     type RequestLayoutState = ();
     type PrepaintState = ();
@@ -127,13 +120,10 @@ impl Tree<'_> {
         let scale = self.scale;
         let mut el = div();
         *el.style() = part.style.project(scale);
-        if let Some(text) = &mut el.style().text
-            && text
-                .font_family
-                .as_ref()
-                .is_some_and(|name| name == "monospace")
+        if let Some(family) = &mut el.style().text.font_family
+            && *family == "monospace"
         {
-            text.font_family = Some(cx.theme().mono_font_family.clone());
+            *family = cx.theme().mono_font_family.clone();
         }
         if root {
             el.style()
@@ -439,93 +429,95 @@ impl Editor {
     }
 }
 
-fn outline(segments: &[Segment], sx: f32, sy: f32) -> Path {
-    let p = |x: f64, y: f64| pos(x as f32 * sx, y as f32 * sy).into();
-    let mut path = Path::svg_builder();
-    for part in segments {
-        match *part {
-            Segment::MoveTo { x, y } => _ = path.move_to(p(x, y)),
-            Segment::LineTo { x, y } => _ = path.line_to(p(x, y)),
-            Segment::CurveTo {
-                x1,
-                y1,
-                x2,
-                y2,
-                x,
-                y,
-            } => _ = path.cubic_bezier_to(p(x1, y1), p(x2, y2), p(x, y)),
-            Segment::Quadratic { x1, y1, x, y } => {
-                _ = path.quadratic_bezier_to(p(x1, y1), p(x, y));
-            }
-            Segment::ClosePath => path.close(),
-        }
-    }
-    path.build()
+#[derive(Clone)]
+pub(super) struct Shape {
+    outline: Arc<[Segment]>,
+    stretch: [f32; 2],
+    stroke: Option<StrokeOptions>,
+    nonzero: bool,
+    pub color: gpui::Hsla,
 }
 
-pub(super) trait Pen<'a> {
+impl Shape {
+    pub fn paint(&self, origin: Pos, scale: f32, window: &mut Window) {
+        let [sx, sy] = self.stretch.map(|v| v * scale);
+        let p = |x: f64, y: f64| origin + pos(x as f32 * sx, y as f32 * sy);
+        let style = match self.stroke {
+            Some(stroke) => PathStyle::Stroke(StrokeOptions {
+                line_width: stroke.line_width * scale,
+                ..stroke
+            }),
+            None if self.nonzero => PathStyle::Fill(FillOptions {
+                fill_rule: FillRule::NonZero,
+            }),
+            None => PathStyle::Fill(FillOptions::default()),
+        };
+        let mut path = PathBuilder::default().with_style(style);
+        for part in &*self.outline {
+            match *part {
+                Segment::MoveTo { x, y } => path.move_to(p(x, y)),
+                Segment::LineTo { x, y } => path.line_to(p(x, y)),
+                Segment::CurveTo {
+                    x1,
+                    y1,
+                    x2,
+                    y2,
+                    x,
+                    y,
+                } => path.cubic_bezier_to(p(x, y), p(x1, y1), p(x2, y2)),
+                Segment::Quadratic { x1, y1, x, y } => path.curve_to(p(x, y), p(x1, y1)),
+                Segment::ClosePath => path.close(),
+            }
+        }
+        if let Ok(path) = path.build() {
+            window.paint_path(path, self.color);
+        }
+    }
+}
+
+pub(super) trait Pen {
     fn window(&mut self) -> &mut Window;
     fn shadow(&mut self, bounds: Bounds<Pixels>, radius: Pixels, shadow: gpui::BoxShadow);
     fn quad(&mut self, quad: gpui::PaintQuad);
-    fn path(
-        &mut self,
-        shapes: &'a Shapes,
-        cut: Cut,
-        color: gpui::Hsla,
-        make: impl FnOnce() -> Mesh,
-    );
+    fn shape(&mut self, bounds: Bounds<Pixels>, shape: Shape);
     fn line(&mut self, line: gpui::ShapedLine, at: Pos, color: gpui::Hsla);
 }
 
-struct Paint<'a, 'w> {
-    brush: Brush<'a>,
-    window: &'w mut Window,
-    cx: &'w mut App,
+struct Paint<'a> {
+    window: &'a mut Window,
+    cx: &'a mut App,
 }
 
-impl<'a> Pen<'a> for Paint<'a, '_> {
+impl Pen for Paint<'_> {
     fn window(&mut self) -> &mut Window {
         self.window
     }
 
     fn shadow(&mut self, bounds: Bounds<Pixels>, radius: Pixels, shadow: gpui::BoxShadow) {
-        self.brush.lift(self.window);
-        self.window.paint_shadows(bounds, radius.into(), &[shadow]);
+        self.window
+            .paint_drop_shadows(bounds, radius.into(), &[shadow]);
     }
 
     fn quad(&mut self, quad: gpui::PaintQuad) {
-        self.brush.lift(self.window);
         self.window.paint_quad(quad);
     }
 
-    fn path(
-        &mut self,
-        shapes: &'a Shapes,
-        cut: Cut,
-        color: gpui::Hsla,
-        make: impl FnOnce() -> Mesh,
-    ) {
-        self.brush.paint(shapes, cut, color, make);
+    fn shape(&mut self, bounds: Bounds<Pixels>, shape: Shape) {
+        shape.paint(bounds.origin, 1., self.window);
     }
 
     fn line(&mut self, line: gpui::ShapedLine, at: Pos, _: gpui::Hsla) {
-        self.brush.lift(self.window);
-        let _ = line.paint(at, line.ascent + line.descent, self.window, self.cx);
+        let height = line.ascent + line.descent;
+        let _ = line.paint(at, height, TextAlign::Left, None, self.window, self.cx);
     }
 }
 
 impl Drawing {
     pub(super) fn paint(&self, b: Bounds<Pixels>, window: &mut Window, cx: &mut App) {
-        let mut paint = Paint {
-            brush: Brush::new(b.origin),
-            window,
-            cx,
-        };
-        self.compose(b, &mut paint);
-        paint.brush.lift(paint.window);
+        self.compose(b, &mut Paint { window, cx });
     }
 
-    pub(super) fn compose<'a>(&'a self, b: Bounds<Pixels>, pen: &mut impl Pen<'a>) {
+    pub(super) fn compose(&self, b: Bounds<Pixels>, pen: &mut impl Pen) {
         let sx = f32::from(b.size.width) / self.width;
         let sy = f32::from(b.size.height) / self.height;
         let scale = sx.min(sy);
@@ -560,6 +552,7 @@ impl Drawing {
                                 offset: pos(shadow.x * sx, shadow.y * sy),
                                 blur_radius: px(shadow.blur * scale),
                                 spread_radius: px(0.),
+                                inset: false,
                             },
                         );
                     }
@@ -587,24 +580,35 @@ impl Drawing {
                     stroke_width,
                     round,
                     nonzero,
-                    shapes,
                 } => {
-                    for (color, stroke) in [(fill, false), (stroke, true)] {
-                        let Some(color) = color else { continue };
-                        let cut = Cut {
-                            width: sx,
-                            height: sy,
-                            stroke,
-                        };
-                        pen.path(shapes, cut, *color, || {
-                            let outline = outline(d, sx, sy);
-                            if stroke {
-                                Mesh::stroke(&outline, stroke_width * scale, *round)
-                            } else {
-                                Mesh::fill(&outline, *nonzero)
-                            }
-                        });
-                    }
+                    let stretch = [sx, sy];
+                    let mut draw = |color: &Option<gpui::Hsla>, stroke| {
+                        if let Some(color) = *color {
+                            let shape = Shape {
+                                outline: d.clone(),
+                                stretch,
+                                stroke,
+                                nonzero: *nonzero,
+                                color,
+                            };
+                            pen.shape(b, shape);
+                        }
+                    };
+                    let (line_cap, line_join) = if *round {
+                        (LineCap::Round, LineJoin::Round)
+                    } else {
+                        (LineCap::Butt, LineJoin::Miter)
+                    };
+                    draw(fill, None);
+                    draw(
+                        stroke,
+                        Some(StrokeOptions {
+                            line_width: stroke_width * scale,
+                            line_cap,
+                            line_join,
+                            ..Default::default()
+                        }),
+                    );
                 }
                 Command::Text {
                     x,

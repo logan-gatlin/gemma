@@ -1,6 +1,6 @@
 use super::names;
 pub(super) use crate::editor::files::Failure;
-use gpui::{EntityId, Keystroke};
+use gpui::{App, EntityId, Keystroke};
 use std::path::{Path, PathBuf};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -36,9 +36,13 @@ impl Command {
         }
     }
 
-    pub fn pressed(stroke: &Keystroke) -> Option<Self> {
+    pub fn pressed(stroke: &Keystroke, cx: &App) -> Option<Self> {
+        Self::called(stroke, stroke.modifiers.secondary(cx))
+    }
+
+    fn called(stroke: &Keystroke, secondary: bool) -> Option<Self> {
         let held = stroke.modifiers;
-        if !held.secondary() || held.number_of_modifiers() != 1 + u8::from(held.shift) {
+        if !secondary || held.number_of_modifiers() != 1 + u8::from(held.shift) {
             return None;
         }
         match (stroke.key.to_ascii_lowercase().as_str(), held.shift) {
@@ -489,18 +493,21 @@ mod tests {
 
     #[test]
     fn shortcuts_need_their_exact_modifiers() {
-        let pressed = |stroke: &str| Command::pressed(&Keystroke::parse(stroke).unwrap());
-        assert_eq!(pressed("secondary-o"), Some(Command::Open));
-        assert_eq!(pressed("secondary-s"), Some(Command::Save));
-        assert_eq!(pressed("secondary-shift-s"), Some(Command::SaveAs));
+        let pressed = |stroke: &'static str| {
+            let stroke = Keystroke::parse(stroke).unwrap();
+            Command::called(&stroke, stroke.modifiers.control)
+        };
+        assert_eq!(pressed("ctrl-o"), Some(Command::Open));
+        assert_eq!(pressed("ctrl-s"), Some(Command::Save));
+        assert_eq!(pressed("ctrl-shift-s"), Some(Command::SaveAs));
         for other in [
             "o",
             "s",
             "shift-s",
             "alt-s",
-            "secondary-alt-s",
-            "secondary-shift-o",
-            "secondary-w",
+            "ctrl-alt-s",
+            "ctrl-shift-o",
+            "ctrl-w",
         ] {
             assert_eq!(pressed(other), None, "{other}");
         }

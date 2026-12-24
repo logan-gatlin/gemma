@@ -234,8 +234,9 @@ pub(super) fn foot(device: Bounds<Pixels>, lift: f32, there: bool) -> gpui::Canv
                     offset: Pos::default(),
                     blur_radius: px(blur),
                     spread_radius: px(0.),
+                    inset: false,
                 };
-                window.paint_shadows(bounds, px(2.).into(), &[shadow]);
+                window.paint_drop_shadows(bounds, px(2.).into(), &[shadow]);
             };
             shade(base(6., -2., 2.), 8. + 5. * lift, 0.5 - 0.15 * lift);
             shade(base(3., -2., 0.), 3. + 6. * lift, 0.9 - 0.45 * lift);

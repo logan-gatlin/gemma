@@ -1,4 +1,5 @@
 function meters(pathPoint) {
+  const jackets = ["#d2584a", "#3f9d68", "#4a86cc", "#9169bd", "#d9a441", "#4fa8ad"];
   function register(p, x, y, width, height, value, color, positions = 6) {
     p.well(x, y, width, height);
     p.number(value, { x: x + 7, y: y + height / 2, width: width - 14, size: height * 0.6, color, digits: positions });
@@ -89,7 +90,6 @@ function meters(pathPoint) {
 
   function loom(live, pitch = 34) {
     const { face } = instruments, width = fieldSize.width, height = Math.max(1, live.length) * pitch;
-    const jackets = ["#d2584a", "#3f9d68", "#4a86cc", "#9169bd", "#d9a441", "#4fa8ad"];
     return ui.fixed(width, height, face(width, height, p => {
       const { draw, path } = p, { linear } = gp, y = height / 2, n = live.length;
       p.opening(0, 0, width, height, { fill: "#2a3439" });
@@ -123,20 +123,8 @@ function meters(pathPoint) {
   }
 
   function copies(values, count, fault) {
-    const { plate, mint, low } = instruments;
+    const { plate, mint, low, caption, measure } = instruments;
     const list = Array.isArray(values) ? values : [null];
-    const print = (n, digits, bare, letters) => {
-      if (Array.isArray(n) && n.length <= 4 && n.every(Number.isFinite)) {
-        const items = n.join(",");
-        if (items.length <= 7) return "[" + items + "]";
-      }
-      if (!Number.isFinite(n)) return instruments.short(n, letters);
-      const size = Math.abs(n);
-      if (size && (size >= 1e5 || size < 1e-3)) return n.toExponential(digits - 1).replace(/\.?0*e\+?/, "e");
-      const text = String(Number(n.toPrecision(Math.max(digits, String(Math.floor(size)).length))));
-      return bare ? text.replace(/^(-?)0\./, "$1.") : text;
-    };
-    const measure = text => Array.from(text).reduce((sum, c) => sum + (c === "." || c === "-" ? 0.32 : 0.62), 0);
     const n = Number.isSafeInteger(count) && count > 0 ? count : 1;
     return plate(84, p => {
       const { draw, line, path, text } = p, { linear } = gp;
@@ -157,7 +145,7 @@ function meters(pathPoint) {
       const shown = fault ? [] : list.slice(0, 9);
       const numeric = shown.every(value => value == null || Number.isFinite(value));
       const formats = [[3, false, 5], [3, true, 3], [2, true, 2]].map(([digits, bare, letters]) => {
-        const names = shown.map(value => print(value, digits, bare, letters));
+        const names = shown.map(value => caption(value, digits, bare, letters));
         const widest = Math.max(1, ...names.map(measure));
         const least = Math.max(17.5, (numeric ? 8 : 9.5) * widest + 2.4);
         const label = Math.max(least, Math.min(fitted, numeric ? 32 : 64));
@@ -203,5 +191,5 @@ function meters(pathPoint) {
     });
   }
 
-  return { register, counter, clock, loom, copies };
+  return { jackets, register, counter, clock, loom, copies };
 }

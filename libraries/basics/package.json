@@ -19,7 +19,12 @@
       "button": "./button.js",
       "boolean": "./boolean.js",
       "vector": "./vector.js",
-      "repeat": "./repeat.js"
+      "repeat": "./repeat.js",
+      "item": "./item.js",
+      "sort": "./sort.js",
+      "filter": "./filter.js",
+      "total": "./total.js",
+      "chain": "./chain.js"
     }
   }
 }

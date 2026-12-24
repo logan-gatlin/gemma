@@ -6,8 +6,8 @@ use crate::editor::{
 };
 use gemma::Values;
 use gpui::{
-    AbsoluteLength, DefiniteLength, Hsla, Length, Refineable, RenderImage, Rgba, Style,
-    TextStyleRefinement, WhiteSpace,
+    AbsoluteLength, DefiniteLength, GridTemplateMinSize, Hsla, Length, Refineable, RenderImage,
+    Rgba, Style, TextStyleRefinement, WhiteSpace,
 };
 use resvg::tiny_skia::{Path, PathBuilder};
 use serde_json::Value;
@@ -192,18 +192,23 @@ fn edges<T: Clone + std::fmt::Debug + Default + PartialEq, U>(
     }
 }
 
-fn extent(size: &gpui::Size<Length>) -> css::Size<css::Dimension> {
+fn extent<T>(size: &gpui::Size<Length>, f: impl Fn(Length) -> T) -> css::Size<T> {
     css::Size {
-        width: dimension(size.width),
-        height: dimension(size.height),
+        width: f(size.width),
+        height: f(size.height),
     }
 }
 
 fn boxed(style: &Style) -> css::Style {
     use css::{fr, minmax, repeat};
-    let tracks = |count: Option<u16>| {
-        let track = || minmax(css::length(0_f32), fr(1_f32));
-        count.map_or_else(Vec::new, |count| vec![repeat(count, vec![track()])])
+    let tracks = |grid: Option<gpui::GridTemplate>| {
+        let track = |min_size| match min_size {
+            GridTemplateMinSize::Zero => minmax(css::length(0_f32), fr(1_f32)),
+            GridTemplateMinSize::MinContent => minmax(css::min_content(), fr(1_f32)),
+            GridTemplateMinSize::MaxContent => minmax(css::length(0_f32), css::max_content()),
+        };
+        let repeated = |grid: gpui::GridTemplate| repeat(grid.repeat, vec![track(grid.min_size)]);
+        grid.map(repeated).into_iter().collect()
     };
     let place = |range: &std::ops::Range<gpui::GridPlacement>| css::Line {
         start: range.start.into(),
@@ -217,17 +222,17 @@ fn boxed(style: &Style) -> css::Style {
         },
         position: style.position.into(),
         inset: edges(&style.inset, flexible),
-        size: extent(&style.size),
-        min_size: extent(&style.min_size),
-        max_size: extent(&style.max_size),
+        size: extent(&style.size, dimension),
+        min_size: extent(&style.min_size, flexible),
+        max_size: extent(&style.max_size, flexible),
         aspect_ratio: style.aspect_ratio,
         margin: edges(&style.margin, flexible),
         padding: edges(&style.padding, definite),
         border: edges(&style.border_widths, length),
-        align_items: style.align_items.map(Into::into),
+        align_items: style.align_items.map(Into::into).unwrap_or_default(),
         align_self: style.align_self.map(Into::into),
-        align_content: style.align_content.map(Into::into),
-        justify_content: style.justify_content.map(Into::into),
+        align_content: style.align_content.map(Into::into).unwrap_or_default(),
+        justify_content: style.justify_content.map(Into::into).unwrap_or_default(),
         gap: css::Size {
             width: definite(style.gap.width),
             height: definite(style.gap.height),
@@ -399,7 +404,7 @@ impl<'a> Tree<'a> {
                     flex_grow: 1.,
                     flex_basis: css::Dimension::length(0.),
                     gap: gap(keys, false),
-                    align_items: Some(css::AlignItems::Center),
+                    align_items: css::AlignItems::CENTER,
                     ..css::Style::default()
                 };
                 rows.push(builder.group(style, row?)?);
@@ -437,24 +442,23 @@ impl<'a> Tree<'a> {
             width: AvailableSpace::Definite(w),
             height: AvailableSpace::Definite(h),
         };
-        let measure = |known: css::Size<Option<f32>>,
-                       room: css::Size<AvailableSpace>,
-                       _,
-                       words: Option<&mut (String, Words)>,
-                       _: &css::Style| {
-            let Some((text, words)) = words else {
-                return css::Size::ZERO;
+        let measure = |inputs, _, words: Option<&mut (String, Words)>, style: &css::Style| {
+            let size = |known: css::Size<Option<f32>>, room: css::Size<AvailableSpace>| {
+                let Some((text, words)) = words else {
+                    return css::Size::ZERO;
+                };
+                let room = known.width.or(match room.width {
+                    AvailableSpace::Definite(width) => Some(width),
+                    _ => None,
+                });
+                let lines = words.lines(text, room);
+                let width = |line: &String| ink::width(line.trim_end(), words.size, words.weight);
+                css::Size {
+                    width: lines.iter().map(width).fold(0., f32::max).ceil(),
+                    height: words.height() * lines.len().max(1) as f32,
+                }
             };
-            let room = known.width.or(match room.width {
-                AvailableSpace::Definite(width) => Some(width),
-                _ => None,
-            });
-            let lines = words.lines(text, room);
-            let width = |line: &String| ink::width(line.trim_end(), words.size, words.weight);
-            css::Size {
-                width: lines.iter().map(width).fold(0., f32::max).ceil(),
-                height: words.height() * lines.len().max(1) as f32,
-            }
+            taffy::compute_leaf_layout(inputs, style, |_, _| 0., size)
         };
         nodes
             .compute_layout_with_measure(root.id, room, measure)

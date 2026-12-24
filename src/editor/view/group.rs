@@ -7,7 +7,6 @@ use super::{
 use crate::editor::{
     controls::{Input, Target},
     layout::{LEGEND_SIZE, VALUE_PAD},
-    mesh::Mesh,
 };
 use gemma::{Housing, NodeGroup, Place};
 
@@ -44,17 +43,6 @@ fn beside(cards: Bounds<Pixels>, bar: gpui::Size<Pixels>, view: gpui::Size<Pixel
     point(x.clamp(margin, widest), y.clamp(first, last))
 }
 
-fn thread(from: Pos, to: Pos) -> impl Iterator<Item = Pos> {
-    const STEPS: usize = 14;
-    let reach = ((to.x - from.x) * 0.5).max(px(5.));
-    let (a, b) = (from + point(reach, px(0.)), to - point(reach, px(0.)));
-    (0..=STEPS).map(move |i| {
-        let t = i as f32 / STEPS as f32;
-        let s = 1. - t;
-        from * (s * s * s) + a * (3. * s * s * t) + b * (3. * s * t * t) + to * (t * t * t)
-    })
-}
-
 struct Trouble<'a> {
     number: usize,
     id: &'a str,
@@ -74,18 +62,22 @@ struct Glimpse {
 
 impl Glimpse {
     fn paint(&self, origin: Pos, scale: f32, window: &mut Window) {
-        let opening = window.content_mask().bounds;
-        window.paint_layer(opening, |window| self.paint_threads(origin, scale, window));
-        window.paint_layer(opening, |window| self.paint_plates(origin, scale, window));
+        window.paint_layer(|window| self.paint_threads(origin, scale, window));
+        window.paint_layer(|window| self.paint_plates(origin, scale, window));
     }
 
     fn paint_threads(&self, origin: Pos, scale: f32, window: &mut Window) {
         for (live, width, color) in [(false, 1.5, 0x71828a), (true, 1.7, MINT)] {
             let threads = self.threads.iter().filter(|(.., on)| *on == live);
-            for threads in threads.collect::<Vec<_>>().chunks(500) {
-                let lines = threads.iter().map(|(from, to, _)| thread(*from, *to));
-                let lines = lines.map(|points| points.map(|p| p * scale));
-                Mesh::polylines(lines, width * scale).paint(origin, rgb(color), window);
+            for (from, to, _) in threads {
+                let mut path = gpui::PathBuilder::stroke(px(width * scale));
+                let bend = point(((to.x - from.x) * 0.5).max(px(5.)), px(0.));
+                let place = |p: Pos| origin + p * scale;
+                path.move_to(place(*from));
+                path.cubic_bezier_to(place(*to), place(*from + bend), place(*to - bend));
+                if let Ok(path) = path.build() {
+                    window.paint_path(path, rgb(color));
+                }
             }
         }
     }
@@ -612,16 +604,5 @@ mod tests {
         place(-280., 300., 300., 150.);
         place(870., 300., 300., 150.);
         place(300., 590., 300., 150.);
-    }
-
-    #[test]
-    fn threads_run_level_out_of_a_jack_even_when_they_turn_back() {
-        for to in [pos(60., 30.), pos(-40., 12.), pos(3., 0.)] {
-            let points: Vec<_> = thread(Pos::default(), to).collect();
-            assert_eq!(points.first(), Some(&Pos::default()));
-            let end = *points.last().unwrap() - to;
-            assert!(end.x.abs() < px(1e-3) && end.y.abs() < px(1e-3));
-            assert!(points[1].x > px(0.));
-        }
     }
 }

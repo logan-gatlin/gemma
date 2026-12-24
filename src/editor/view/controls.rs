@@ -298,7 +298,14 @@ impl Editor {
                         let ink = if range.is_empty() { TEXT } else { 0x284f79 };
                         window.paint_quad(fill(Bounds::new(origin, size(width, height)), rgb(ink)));
                     }
-                    let _ = line.paint(point(left, top), height, window, cx);
+                    let _ = line.paint(
+                        point(left, top),
+                        height,
+                        gpui::TextAlign::Left,
+                        None,
+                        window,
+                        cx,
+                    );
                 });
             },
         );
@@ -895,14 +902,7 @@ fn register(text: String, empty: bool, scale: f32) -> Div {
         .justify_center()
         .px(px(5. * scale))
         .when(empty, |s| s.text_color(rgb(0x839796)))
-        .child(
-            div()
-                .w_full()
-                .text_center()
-                .line_clamp(1)
-                .text_ellipsis()
-                .child(text),
-        )
+        .child(div().w_full().text_center().truncate().child(text))
 }
 
 fn item_text(value: &Value, nullable: bool) -> String {

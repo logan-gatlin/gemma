@@ -1,0 +1,75 @@
+import { any, array, boolean, instruments, literal, role, ui, union } from "@gemma/core";
+import { itemOf, mustMatch } from "./lists.js";
+
+const width = 212, height = 132, edge = 8, belt = 42, few = 6, rows = { list: 23, keep: 68, pit: 101 };
+
+const kept = (list, keep) => i => list[i] !== null && (!keep || keep[i] === true);
+
+function face(list, keep, wired) {
+  const { mint, low, tray, travel } = instruments, count = list?.length ?? 0, chips = count <= few;
+  const passes = list && (!wired || keep?.length === count) ? kept(list, keep) : null, flags = passes && chips ? list.map((_, i) => passes(i)) : null;
+  const pitch = Math.min(66, (width - 2 * edge) / Math.max(1, count)), left = (width - count * pitch) / 2, x = i => left + (i + 0.5) * pitch;
+  const falls = flags ? flags.map((on, i) => travel(`fall:${i}`, on ? 0 : 1)) : [];
+  const labels = !chips || !list ? [] : list.map((value, i) => ({ value, x: x(i), width: pitch - 5, height: 27,
+    y: rows.list + (rows.pit - rows.list) * (falls[i] ?? 0) ** 2, opacity: 1 - 0.55 * (falls[i] ?? 0) }));
+  return tray(width, height, labels, p => {
+    const { draw, text } = p;
+    p.opening(0, 0, width, height, { fill: "#232d31" });
+    draw.rect(1, belt + 3, width - 2, height - belt - 4, { fill: gp.linear("#161e21", "#0b1012") });
+    if (wired && chips) draw.rect(1, rows.keep - 9, width - 2, 18, { fill: "#2a373b" });
+    p.rod(4, belt, width - 4, belt, 5);
+    if (!list) return;
+    if (!count) text(width / 2, rows.list + 4, "Empty", low, 13);
+    if (!passes) return;
+    if (chips) flags.forEach((on, i) => {
+      const half = pitch / 2 - 2, open = falls[i];
+      if (open > 0) {
+        draw.rect(x(i) - half, belt - 3.5, 2 * half, 8, { fill: "#161e21" });
+        for (const side of [-1, 1]) {
+          const turn = open * 1.35, reach = Math.min(0.8 * half, 14);
+          p.rod(x(i) + side * half, belt, x(i) + side * (half - reach * Math.cos(turn)), belt + reach * Math.sin(turn), 3.4);
+        }
+      }
+      if (wired) text(x(i), rows.keep + 4, keep[i] === null ? "—" : keep[i] ? "True" : "False", keep[i] ? mint : low, 11);
+    });
+    else {
+      const columns = Math.min(98, count), step = (width - 2 * edge) / columns;
+      let pass = "", drop = "", total = 0;
+      for (let k = 0; k < columns; k++) {
+        const first = Math.floor(k * count / columns), last = Math.floor((k + 1) * count / columns);
+        let on = 0;
+        for (let i = first; i < last; i++) on += passes(i);
+        total += on;
+        const share = on / (last - first), at = edge + k * step, w = step - Math.min(1, 0.25 * step);
+        if (share) pass += `M${at} ${belt - 4}h${w}v${-28 * share}h${-w}Z`;
+        if (share < 1) drop += `M${at} ${belt + 31}h${w}v${28 * (1 - share)}h${-w}Z`;
+      }
+      if (pass) draw.path(pass, { fill: mint });
+      if (drop) draw.path(drop, { fill: "#75868a" });
+      text(width / 2, height - 9, `${total} of ${count}`, low, 12);
+    }
+  }, p => p.lip(0, 0, width, height));
+}
+
+export default {
+  name: "Filter", accent: "#8fc7ff",
+  description: "Keep the items of a list that are marked yes",
+  tags: ["keep", "remove", "drop", "where", "mask", "cull", "delete", "empty", "compact", "array", "list"],
+  icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M2 3h14l-5.4 6.4v5.2l-3.2-1.8V9.4z"/>
+  </svg>`,
+  inputs: { list: array(any()), keep: role("optional", array(union(boolean(), literal(null)))) },
+  outputs: ({ shapes }) => ({ list: array(itemOf(shapes.list)) }),
+  labels: { outputs: { list: "Kept" } },
+  execute({ inputs: { list, keep }, connected }) {
+    const wired = connected.includes("keep");
+    if (!list || wired && !keep) return null;
+    if (wired) mustMatch(["List", "Keep"], list, keep);
+    const passes = kept(list, keep);
+    return { list: list.filter((_, i) => passes(i)) };
+  },
+  display({ ports: { list, keep } }) {
+    const panel = face(list.value, keep.value, keep.connected);
+    return [instruments.mount(ui.fixed(width, height, panel), { list: rows.list, keep: rows.keep }, { list: rows.list }, { keep: "optional" })];
+  },
+};

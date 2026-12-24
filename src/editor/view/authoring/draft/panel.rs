@@ -33,7 +33,9 @@ impl Draft {
                 });
             },
         );
-        let scroll = Scrollbar::new(&self.surface.scroll).scrollbar_show(ScrollbarShow::Always);
+        let scroll = Scrollbar::new(&self.surface.scroll)
+            .mode(ScrollbarMode::Always)
+            .viewport_from_layout();
         div()
             .relative()
             .flex_1()
@@ -54,7 +56,7 @@ impl Draft {
                 MouseButton::Left,
                 cx.listener(|this, _, _, _| this.drag = None),
             )
-            .on_scroll_wheel(cx.listener(|this, event: &ScrollWheelEvent, _, cx| {
+            .on_scroll(cx.listener(|this, event: &ScrollEvent, _, cx| {
                 this.surface.wheel(event);
                 cx.stop_propagation();
                 cx.notify();
@@ -62,27 +64,28 @@ impl Draft {
     }
 
     fn toolbar(&self, cx: &Context<Self>) -> Div {
+        let owner = self.origin.as_ref().map_or("", |origin| &origin.owner);
         let (caption, action) = match &self.destination {
-            Destination::New | Destination::NewIn(_) => ("", "Create node"),
-            Destination::Module { .. } => ("Shared module", "Save file"),
-            Destination::Kind(_) => {
-                let owner = self.origin.as_ref().map(|origin| &*origin.owner);
+            Destination::New | Destination::NewIn(_) => (String::new(), "Create node"),
+            Destination::File { .. } => {
                 let place = match owner {
-                    Some(SHELF) => "In the library",
-                    Some("") => "In this project",
-                    _ => "All nodes of this kind",
+                    SHELF => "In the library".into(),
+                    "" => "In this project".into(),
+                    owner => format!("In {owner}"),
                 };
-                (place, "Save changes")
+                (place, "Save")
             }
-            Destination::Text(_) => (self.title.field.as_deref().unwrap_or_default(), "Apply"),
+            Destination::Text(_) => (self.title.field.clone().unwrap_or_default(), "Apply"),
             Destination::Remove(_) => unreachable!(),
         };
-        let caption = if self.writable() {
-            caption
-        } else if self.origin.as_ref().is_some_and(|o| !o.owner.is_empty()) {
-            "Read only · Fork in Packages to edit"
-        } else {
-            "Read only"
+        let (caption, color) = match &self.disk {
+            _ if !self.writable() && !["", SHELF].contains(&owner) => {
+                ("Read only · Fork in Packages to edit".into(), MUTED)
+            }
+            _ if !self.writable() => ("Read only".into(), MUTED),
+            Disk::Same => (caption, MUTED),
+            Disk::Changed(_) => ("Changed on disk".into(), AMBER),
+            Disk::Gone => ("Removed from disk".into(), AMBER),
         };
         let bar = row().h(px(54.)).px(px(14.)).gap(px(9.)).flex_none();
         let cancel = |name: &str| {
@@ -91,46 +94,35 @@ impl Draft {
                 cx.listener(|this, _, window, cx| this.cancel(window, cx)),
             )
         };
-        if matches!(self.mode, Mode::Discard { .. } | Mode::Remove) {
-            let (question, verb) = match self.mode {
-                Mode::Remove => ("Move the node to the trash?", "Move"),
-                Mode::Discard { close_window: true } => ("Discard changes and quit?", "Discard"),
-                _ => ("Discard changes?", "Discard"),
+        if self.mode.asks() {
+            let (question, remark) = match self.mode {
+                Mode::Remove if self.buffer.dirty() => {
+                    ("Move the node to the trash?", "Unsaved edits will be lost.")
+                }
+                Mode::Remove => ("Move the node to the trash?", ""),
+                Mode::Changed => (
+                    "Something else has changed this file.",
+                    "After loading it, Undo brings your text back.",
+                ),
+                Mode::Discard { close_window: true } => ("Discard changes and quit?", ""),
+                _ => ("Discard changes?", ""),
             };
-            let border = |selected| rgb(if selected { BLUE } else { 0x2d333e });
+            let answers = self.mode.answers().iter().enumerate();
+            let last = self.mode.answers().len() - 1;
             return bar
-                .child(label(question).min_w_0().truncate())
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .truncate()
-                        .when(self.mode == Mode::Remove, |s| {
-                            s.child(
-                                muted(if self.buffer.dirty() {
-                                    "Unsaved edits will be lost."
-                                } else {
-                                    "Its cards run until this project closes."
-                                })
-                                .truncate(),
-                            )
-                        }),
-                )
-                .child(
-                    cancel("Keep editing")
+                .child(label(question).flex_none())
+                .child(muted(remark).flex_1().min_w_0().truncate())
+                .children(answers.map(|(at, answer)| {
+                    let edge = if at == self.answer { BLUE } else { 0x2d333e };
+                    button(answer, false)
                         .border_1()
-                        .border_color(border(!self.destructive_selected)),
-                )
-                .child(
-                    button(verb, false)
-                        .border_1()
-                        .border_color(border(self.destructive_selected))
-                        .text_color(rgb(0xff9b94))
+                        .border_color(rgb(edge))
+                        .when(at == last, |s| s.text_color(rgb(0xff9b94)))
                         .on_mouse_down(
                             MouseButton::Left,
-                            cx.listener(|this, _, window, cx| this.accept_confirmation(window, cx)),
-                        ),
-                );
+                            cx.listener(move |this, _, window, cx| this.accept(at, window, cx)),
+                        )
+                }));
         }
         let bar = bar
             .child(if let Some(icon) = &self.title.icon {
@@ -149,14 +141,14 @@ impl Draft {
                         label(self.title.name.clone())
                             .text_size(px(17.))
                             .min_w_0()
-                            .line_clamp(1)
-                            .text_ellipsis(),
+                            .truncate(),
                     )
                     .when(self.buffer.dirty(), |s| {
                         s.child(div().size(px(6.)).flex_none().rounded_full().bg(rgb(BLUE)))
                     })
                     .when(!caption.is_empty(), |s| {
-                        s.child(muted(caption).text_size(px(13.)).min_w_0().truncate())
+                        let caption = muted(caption).text_color(rgb(color));
+                        s.child(caption.text_size(px(13.)).min_w_0().truncate())
                     }),
             );
         if self.mode == Mode::Stopping {
@@ -177,7 +169,7 @@ impl Draft {
                         let mut buffer = Self::starter(text);
                         buffer.revision = this.buffer.revision + 1;
                         this.buffer = buffer;
-                        this.focus.focus(window);
+                        this.focus.focus(window, cx);
                         this.changed(cx);
                     }),
                 )
@@ -265,7 +257,7 @@ impl Draft {
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(|this, _, window, cx| {
-                            this.focus.focus(window);
+                            this.focus.focus(window, cx);
                             this.surface.toggle_wrap();
                             cx.notify();
                         }),
@@ -296,7 +288,7 @@ impl Draft {
             .when(
                 self.writable()
                     && self.can_edit()
-                    && matches!(self.destination, Destination::Kind(_)),
+                    && self.origin.as_ref().is_some_and(|origin| origin.removable),
                 |s| {
                     s.child(item(0xff9b94).child("Delete node").on_mouse_down(
                         MouseButton::Left,
@@ -325,7 +317,7 @@ impl Draft {
                         .on_mouse_down(
                             MouseButton::Left,
                             cx.listener(move |this, _, window, cx| {
-                                this.focus.focus(window);
+                                this.focus.focus(window, cx);
                                 this.buffer.move_to(offset, false);
                                 this.interact(false, cx);
                             }),
@@ -411,7 +403,7 @@ impl Render for Draft {
                 cx.stop_propagation();
                 this.open_tool(Tool::Find, window, cx);
             }))
-            .on_scroll_wheel(|_, _, cx| cx.stop_propagation())
+            .on_scroll(|_, _, cx| cx.stop_propagation())
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |this, _, window, cx| {

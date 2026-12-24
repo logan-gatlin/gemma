@@ -12,7 +12,6 @@ mod groups;
 mod held_key;
 mod history;
 mod layout;
-mod mesh;
 mod motion;
 mod packages;
 mod parts;
@@ -22,7 +21,6 @@ mod profiling;
 pub(crate) mod project_preview;
 mod projects;
 mod pull;
-mod retired_images;
 mod sources;
 mod stash;
 mod surface;
@@ -41,8 +39,8 @@ use document::{NEW_PORT, TOO_FEW};
 use futures::{StreamExt, channel::mpsc::UnboundedReceiver};
 use gemma::{Connection, Endpoint};
 use gpui::{
-    Bounds, Context, FocusHandle, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent,
-    MouseUpEvent, Pixels, Point, ScrollDelta, Window, point, px, size,
+    Bounds, Context, FocusHandle, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
+    Pixels, Point, ScrollDelta, Window, point, px, size,
 };
 use stash::{Fit, Goal, Saved};
 use std::{
@@ -81,14 +79,20 @@ impl Camera {
         (screen - self.pan) / self.scale()
     }
 
-    fn scroll(&mut self, pointer: Pos, scroll: ScrollDelta, held: Modifiers, least: f32) -> bool {
+    fn scroll(
+        &mut self,
+        pointer: Pos,
+        scroll: ScrollDelta,
+        [shift, zoom]: [bool; 2],
+        least: f32,
+    ) -> bool {
         let way = scroll.pixel_delta(px(28.));
-        let sideways = held.shift || way.x.abs() > way.y.abs();
-        if held.secondary() || !scroll.precise() && !sideways {
+        let sideways = shift || way.x.abs() > way.y.abs();
+        if zoom || !scroll.precise() && !sideways {
             self.zoom_at(pointer, scroll, least);
             return true;
         }
-        self.pan += match (scroll, held.shift) {
+        self.pan += match (scroll, shift) {
             (_, true) => point(way.x + way.y, px(0.)),
             (ScrollDelta::Lines(_), _) => point(way.x, px(0.)),
             _ => way,
@@ -323,8 +327,6 @@ pub struct Editor {
     measure_layout: bool,
     crowded: bool,
     typography: layout::Typography,
-    svg_images: HashMap<gpui::ImageId, std::sync::Arc<gpui::RenderImage>>,
-    retired_images: retired_images::RetiredImages,
     positions: HashMap<String, Pos>,
     placed: HashMap<String, Pos>,
     order: Vec<String>,
@@ -388,7 +390,7 @@ impl Editor {
     ) -> Self {
         use gpui_component::ActiveTheme as _;
         let focus = cx.focus_handle();
-        focus.focus(window);
+        focus.focus(window, cx);
         cx.observe_window_activation(window, |this, window, cx| {
             if !window.is_window_active() {
                 this.held_key = Default::default();
@@ -451,8 +453,6 @@ impl Editor {
             measure_layout: false,
             crowded: false,
             typography: layout::Typography::new(window, cx.theme().font_family.clone()),
-            svg_images: HashMap::new(),
-            retired_images: Default::default(),
             positions: HashMap::new(),
             placed: HashMap::new(),
             order: Vec::new(),
@@ -559,6 +559,9 @@ impl Editor {
             return Change::Nothing;
         }
         self.files.hear(&reply);
+        if matches!(reply, Reply::SourcesChanged(_)) {
+            self.authoring.follow_files(cx);
+        }
         if matches!(reply, Reply::Disk(_, workspace::Event::Saved(..))) {
             let state = |editor: &Self| (editor.unsaved(), editor.worker.save_error.clone());
             let before = state(self);
@@ -603,7 +606,6 @@ impl Editor {
                 ..
             }
         );
-        let canvas_only = matches!(reply, Reply::Canvas(_));
         let restored = match &mut reply {
             Reply::Ready {
                 workspace: Ok(layout),
@@ -665,7 +667,6 @@ impl Editor {
                     .is_some_and(|other| std::sync::Arc::ptr_eq(other, definition))
                 {
                     self.library_layouts.remove(kind);
-                    self.retired_images.retire(definition.icon.clone());
                 }
             }
         }
@@ -735,7 +736,6 @@ impl Editor {
                         .same_layout(&library[kind].display)
             });
         }
-        let mut images_changed = library_changed || full_layout && !canvas_only;
         if let Some(updates) = updates {
             for (id, next) in updates {
                 let previous = self.worker.previews.displays.get(id);
@@ -744,10 +744,6 @@ impl Editor {
                 }
                 if previous.is_none_or(|prev| !prev.same_layout(next)) {
                     changed.insert(id.clone());
-                }
-                if !images_changed {
-                    images_changed =
-                        previous.is_none_or(|prev| prev.image_ids() != next.image_ids());
                 }
             }
         }
@@ -900,23 +896,6 @@ impl Editor {
             self.controls
                 .closed
                 .retain(|socket| socket.can_close(&self.worker.snapshot));
-        }
-        if images_changed {
-            let mut images = HashMap::new();
-            let definitions = self.worker.library.values().map(|t| &t.display);
-            for display in self.worker.previews.displays.values().chain(definitions) {
-                for widget in &display.widgets {
-                    widget.visit_svgs(&mut |image| {
-                        images.insert(image.texture.id, image.texture.clone());
-                    });
-                }
-            }
-            for (id, image) in self.svg_images.drain() {
-                if !images.contains_key(&id) {
-                    self.retired_images.retire(image);
-                }
-            }
-            self.svg_images = images;
         }
         if full_layout {
             self.relayout();
@@ -1780,9 +1759,9 @@ mod camera_tests {
     #[test]
     fn fingers_move_the_canvas_and_a_wheel_zooms() {
         let pointer = pos(300., 200.);
-        let none = Modifiers::default();
-        let shift = Modifiers::shift();
-        let zoom = Modifiers::secondary_key();
+        let none = [false, false];
+        let shift = [true, false];
+        let zoom = [false, true];
         let fingers = |x, y| ScrollDelta::Pixels(pos(x, y));
         let wheel = |x, y| ScrollDelta::Lines(point(x, y));
         for (scroll, held, pan) in [

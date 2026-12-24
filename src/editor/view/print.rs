@@ -1,19 +1,16 @@
-use super::{surface::Pen, *};
-use crate::editor::{
-    mesh::{Cut, Group, Mesh, Picture, Shapes},
-    surface::Drawing,
+use super::{
+    surface::{Pen, Shape},
+    *,
 };
+use crate::editor::surface::Drawing;
 use gpui::{
     AnyElement, App, AvailableSpace, BoxShadow, ContentMask, Corners, Display, Element, ElementId,
     GlobalElementId, Hsla, InspectorElementId, Interactivity, LayoutId, Length, LineLayout,
     ObjectFit, PaintQuad, Refineable, RenderImage, ShapedLine, SharedString, Style,
-    StyleRefinement, TextAlign, TextOverflow, TextStyleRefinement, TransformationMatrix,
-    Visibility, WhiteSpace, WrapBoundary, WrappedLine,
+    StyleRefinement, StyledText, TextAlign, TextLayout, TextStyleRefinement, TransformationMatrix,
+    Visibility, WrapBoundary,
 };
-use std::{
-    cell::{Cell, OnceCell, RefCell},
-    sync::Arc,
-};
+use std::{cell::Cell, sync::Arc};
 
 pub(super) type Div = Part<gpui::Div>;
 type Paint = Rc<dyn Fn(Bounds<Pixels>, f32, &mut Window)>;
@@ -165,14 +162,6 @@ struct Inked {
     ink: Ink,
 }
 
-impl IntoElement for Inked {
-    type Element = Self;
-
-    fn into_element(self) -> Self {
-        self
-    }
-}
-
 impl Element for Inked {
     type RequestLayoutState = ();
     type PrepaintState = ();
@@ -219,71 +208,21 @@ impl Element for Inked {
     }
 }
 
-#[derive(Default)]
-struct Page {
-    lines: Vec<WrappedLine>,
-    height: Pixels,
-    align: TextAlign,
-    color: Hsla,
-    wrap: Option<Pixels>,
-    size: Option<gpui::Size<Pixels>>,
-}
-
-fn write(text: SharedString, window: &mut Window) -> Option<(LayoutId, Rc<RefCell<Page>>)> {
+fn write(
+    text: SharedString,
+    window: &mut Window,
+    cx: &mut App,
+) -> Option<(LayoutId, TextLayout, TextAlign, Hsla)> {
     let style = window.text_style();
-    let mut runs = vec![style.to_run(text.len())];
     if style.background_color.is_some()
         || style.underline.is_some()
         || style.strikethrough.is_some()
     {
         return None;
     }
-    let font_size = style.font_size.to_pixels(window.rem_size());
-    let height = style
-        .line_height
-        .to_pixels(font_size.into(), window.rem_size());
-    let page = Rc::new(RefCell::new(Page {
-        height,
-        align: style.text_align,
-        color: style.color,
-        ..Page::default()
-    }));
-    let written = page.clone();
-    let id = window.request_measured_layout(Style::default(), move |known, room, window, cx| {
-        let room = known.width.or(match room.width {
-            AvailableSpace::Definite(width) => Some(width),
-            _ => None,
-        });
-        let wrap = room.filter(|_| style.white_space == WhiteSpace::Normal);
-        let mut page = page.borrow_mut();
-        if let Some(size) = page.size
-            && (wrap.is_none() || wrap == page.wrap)
-        {
-            return size;
-        }
-        let text = match (&style.text_overflow, room) {
-            (Some(TextOverflow::Truncate(end)), Some(room)) => {
-                let room = style.line_clamp.map_or(room, |lines| room * lines);
-                let mut wrapper = cx.text_system().line_wrapper(style.font(), font_size);
-                wrapper.truncate_line(text.clone(), room, end, &mut runs)
-            }
-            _ => text.clone(),
-        };
-        let lines = window
-            .text_system()
-            .shape_text(text, font_size, &runs, wrap, style.line_clamp);
-        page.lines = lines.map(|lines| lines.into_vec()).unwrap_or_default();
-        page.wrap = wrap;
-        let mut size = gpui::Size::<Pixels>::default();
-        for line in &page.lines {
-            let line = line.size(height);
-            size.height += line.height;
-            size.width = size.width.max(line.width).ceil();
-        }
-        page.size = Some(size);
-        size
-    });
-    Some((id, written))
+    let mut text = StyledText::new(text);
+    let (id, _) = text.request_layout(None, None, window, cx);
+    Some((id, text.layout().clone(), style.text_align, style.color))
 }
 
 struct Laid {
@@ -294,7 +233,7 @@ struct Laid {
 
 enum Matter {
     Parts { parts: Vec<Laid>, glows: bool },
-    Text(Rc<RefCell<Page>>),
+    Text(TextLayout, TextAlign, Hsla),
     Paint(Paint, f32),
     Scene(Arc<Drawing>, TextStyleRefinement),
     Image(Arc<RenderImage>),
@@ -310,11 +249,11 @@ fn lay(
     let text = (element.downcast_mut::<SharedString>().cloned())
         .or_else(|| Some((*element.downcast_mut::<&'static str>()?).into()));
     if let Some(text) = text {
-        let (id, page) = write(text, window)?;
+        let (id, layout, align, color) = write(text, window, cx)?;
         return Some(Laid {
             id,
             style: Style::default(),
-            matter: Matter::Text(page),
+            matter: Matter::Text(layout, align, color),
         });
     }
     let Inked { style: own, ink } = element.downcast_mut::<Inked>()?;
@@ -362,7 +301,7 @@ enum Stamp {
     Plate { quad: Box<PaintQuad>, glows: bool },
     Text(Line),
     Paint(Paint, f32),
-    Shapes(Group, OnceCell<Picture>),
+    Shape(Shape),
     Image(Arc<RenderImage>, Corners<Pixels>),
     Symbol(&'static str, Hsla),
 }
@@ -439,38 +378,14 @@ impl Pose {
 }
 
 impl Mark {
-    fn footing(&self) -> Bounds<Pixels> {
+    fn reach(&self) -> Bounds<Pixels> {
         let bounds = match &self.stamp {
-            Stamp::Shadow(_, shadow) => (self.bounds + shadow.offset).dilate(shadow.spread_radius),
+            Stamp::Shadow(_, shadow) => {
+                (self.bounds + shadow.offset).dilate(shadow.spread_radius + shadow.blur_radius * 3.)
+            }
             _ => self.bounds,
         };
         self.clip.map_or(bounds, |clip| bounds.intersect(&clip))
-    }
-
-    fn reach(&self) -> Bounds<Pixels> {
-        let Stamp::Shadow(_, shadow) = &self.stamp else {
-            return self.footing();
-        };
-        let bounds = (self.bounds + shadow.offset).dilate(shadow.spread_radius);
-        let bounds = bounds.dilate(shadow.blur_radius * 3.);
-        self.clip.map_or(bounds, |clip| bounds.intersect(&clip))
-    }
-
-    fn kinds(&self) -> [u8; 2] {
-        match &self.stamp {
-            Stamp::Shadow(..) => [0, 0],
-            Stamp::Plate { .. } => [1, 1],
-            Stamp::Paint(..) => [0, 1],
-            Stamp::Shapes(..) => [2, 5],
-            Stamp::Symbol(..) => [4, 4],
-            Stamp::Text(_) => [4, 5],
-            Stamp::Image(..) => [5, 5],
-        }
-    }
-
-    fn hides(&self, next: &Self) -> bool {
-        let ([_, last], [first, _]) = (self.kinds(), next.kinds());
-        last > first || last == first && last >= 4
     }
 
     fn paint(&self, corner: Pos, pose: Pose, window: &mut Window, cx: &mut App) {
@@ -491,8 +406,9 @@ impl Mark {
                     offset: shadow.offset * pose.scale,
                     blur_radius: scaled(shadow.blur_radius),
                     spread_radius: scaled(shadow.spread_radius),
+                    inset: shadow.inset,
                 };
-                window.paint_shadows(bounds, corners.map(|v| scaled(*v)), &[shadow]);
+                window.paint_drop_shadows(bounds, corners.map(|v| scaled(*v)), &[shadow]);
             }
             Stamp::Plate { quad, glows } => {
                 let glow = if *glows { pose.glow } else { 1. };
@@ -516,17 +432,14 @@ impl Mark {
                 }
             }
             Stamp::Paint(paint, scale) => paint(bounds, scale * pose.scale, window),
-            Stamp::Shapes(group, picture) => match picture.get() {
-                Some(picture) if pose.scale == 1. => picture.paint(corner, window),
-                _ => group.paint(corner, pose.scale, window),
-            },
+            Stamp::Shape(shape) => shape.paint(bounds.origin, pose.scale, window),
             Stamp::Image(image, corners) => {
                 let corners = corners.map(|v| scaled(*v));
-                let _ = window.paint_image(bounds, corners, image.clone(), 0, false);
+                let _ = window.paint_image(bounds, bounds, corners, image.clone(), 0, false);
             }
             Stamp::Symbol(file, color) => {
                 let whole = TransformationMatrix::default();
-                let _ = window.paint_svg(bounds, (*file).into(), whole, *color, cx);
+                let _ = window.paint_svg(bounds, (*file).into(), None, whole, *color, cx);
             }
         });
     }
@@ -552,19 +465,18 @@ impl Sheet {
         let bounds = window.layout_bounds(id) - self.corner;
         let opacity = opacity * style.opacity.unwrap_or(1.);
         let glows = matches!(matter, Matter::Parts { glows: true, .. });
-        let [below, above] = plates(&style, bounds, opacity, glows, window.rem_size());
-        let within = |inner: Option<Bounds<Pixels>>| match (clip, inner) {
-            (Some(clip), Some(inner)) => Some(clip.intersect(&inner)),
-            (clip, inner) => inner.or(clip),
-        };
-        let plate = |(inner, stamp)| Mark {
+        let (below, above) = plates(&style, bounds, opacity, glows, window.rem_size());
+        let plate = |stamp| Mark {
             bounds,
-            clip: within(inner),
+            clip,
             stamp,
         };
         self.marks.extend(below.into_iter().map(plate));
         let mask = style.overflow_mask(bounds, window.rem_size());
-        let clip = within(mask.map(|mask| mask.bounds));
+        let clip = match (clip, mask.map(|mask| mask.bounds)) {
+            (Some(clip), Some(mask)) => Some(clip.intersect(&mask)),
+            (clip, mask) => mask.or(clip),
+        };
         let mut stamp = |bounds, stamp| {
             self.marks.push(Mark {
                 bounds,
@@ -578,18 +490,16 @@ impl Sheet {
                     self.add(part, clip, opacity, window)?;
                 }
             }
-            Matter::Text(page) => {
-                let page = page.take();
-                let color = page.color.opacity(opacity);
+            Matter::Text(layout, align, color) => {
+                let color = color.opacity(opacity);
+                let height = layout.line_height();
                 let mut room = bounds;
-                for line in &page.lines {
+                for line in layout.line_layouts() {
                     let whole = &line.unwrapped_layout;
-                    let wraps = &line.wrap_boundaries;
-                    let text = Line::new(whole, wraps, room, page.height, page.align, color);
-                    let height = line.size(page.height).height;
-                    let extent = size(whole.width.max(room.size.width), height);
+                    let text = Line::new(whole, &line.wrap_boundaries, room, height, align, color);
+                    let extent = size(whole.width.max(room.size.width), line.size(height).height);
                     stamp(Bounds::new(room.origin, extent), Stamp::Text(text));
-                    room.origin.y += height;
+                    room.origin.y += extent.height;
                 }
             }
             Matter::Paint(paint, scale) if opacity == 1. => {
@@ -599,10 +509,8 @@ impl Sheet {
                 window.with_text_style(Some(text), |window| {
                     let mut pen = Etching {
                         marks: &mut self.marks,
-                        corner: bounds.origin,
                         clip,
                         opacity,
-                        grouped: false,
                         window,
                     };
                     scene.compose(bounds, &mut pen);
@@ -634,7 +542,7 @@ fn plates(
     opacity: f32,
     glows: bool,
     rem: Pixels,
-) -> [Vec<(Option<Bounds<Pixels>>, Stamp)>; 2] {
+) -> (Vec<Stamp>, Option<Stamp>) {
     let corners = style
         .corner_radii
         .to_pixels(rem)
@@ -644,7 +552,7 @@ fn plates(
             color: shadow.color.opacity(opacity),
             ..shadow.clone()
         };
-        (None, Stamp::Shadow(corners, shadow))
+        Stamp::Shadow(corners, shadow)
     });
     let mut below: Vec<_> = shadows.collect();
     let plate = |quad: PaintQuad| Stamp::Plate {
@@ -657,46 +565,31 @@ fn plates(
     };
     let background = style.background.as_ref().and_then(gpui::Fill::color);
     if let Some(background) = background.filter(|color| !color.is_transparent()) {
-        below.push((None, plate(fill(bounds, background.opacity(opacity)))));
+        below.push(plate(fill(bounds, background.opacity(opacity))));
     }
     let widths = style.border_widths.to_pixels(rem);
-    let mut above = vec![];
-    if let Some(color) = style.border_color
-        && !color.is_transparent()
-        && widths.any(|width| *width != px(0.))
-    {
-        let widest = widths.max();
-        let end = widest.max(corners.max());
-        let (left, right) = (bounds.left(), bounds.right());
-        let (top, bottom) = (bounds.top() + end, bounds.bottom() - end);
-        for side in [
-            [bounds.origin, point(right, top)],
-            [point(right - widest, top), point(right, bottom)],
-            [point(left, bottom), bounds.bottom_right()],
-            [point(left, top), point(left + widest, bottom)],
-        ] {
-            let quad = fill(bounds, color.opacity(0.))
-                .border_widths(widths)
-                .border_color(color.opacity(opacity));
-            let [from, to] = side;
-            above.push((Some(Bounds::from_corners(from, to)), plate(quad)));
-        }
-    }
-    [below, above]
+    let color = style.border_color.filter(|color| !color.is_transparent());
+    let above = color
+        .filter(|_| widths.any(|width| *width != px(0.)))
+        .map(|color| {
+            let quad = fill(bounds, color.opacity(0.));
+            plate(
+                quad.border_widths(widths)
+                    .border_color(color.opacity(opacity)),
+            )
+        });
+    (below, above)
 }
 
 struct Etching<'a> {
     marks: &'a mut Vec<Mark>,
-    corner: Pos,
     clip: Option<Bounds<Pixels>>,
     opacity: f32,
-    grouped: bool,
     window: &'a mut Window,
 }
 
 impl Etching<'_> {
     fn stamp(&mut self, bounds: Bounds<Pixels>, stamp: Stamp) {
-        self.grouped = matches!(stamp, Stamp::Shapes(..));
         self.marks.push(Mark {
             bounds,
             clip: self.clip,
@@ -705,7 +598,7 @@ impl Etching<'_> {
     }
 }
 
-impl<'a> Pen<'a> for Etching<'_> {
+impl Pen for Etching<'_> {
     fn window(&mut self) -> &mut Window {
         self.window
     }
@@ -722,25 +615,9 @@ impl<'a> Pen<'a> for Etching<'_> {
         self.stamp(quad.bounds, Stamp::Plate { quad, glows: false });
     }
 
-    fn path(&mut self, shapes: &'a Shapes, cut: Cut, color: Hsla, make: impl FnOnce() -> Mesh) {
-        if !self.grouped {
-            let group = Group::new(self.corner, self.window.scale_factor());
-            let empty = Bounds::new(self.corner, gpui::Size::default());
-            self.stamp(empty, Stamp::Shapes(group, OnceCell::new()));
-        }
-        let Some(Mark {
-            bounds,
-            stamp: Stamp::Shapes(group, _),
-            ..
-        }) = self.marks.last_mut()
-        else {
-            return;
-        };
-        group.push(
-            shapes.get(cut, Instant::now(), make),
-            color.opacity(self.opacity),
-        );
-        *bounds = group.bounds();
+    fn shape(&mut self, bounds: Bounds<Pixels>, mut shape: Shape) {
+        shape.color = shape.color.opacity(self.opacity);
+        self.stamp(bounds, Stamp::Shape(shape));
     }
 
     fn line(&mut self, line: ShapedLine, at: Pos, color: Hsla) {
@@ -752,39 +629,9 @@ impl<'a> Pen<'a> for Etching<'_> {
     }
 }
 
-fn layers(marks: Vec<Mark>) -> Vec<Vec<Mark>> {
-    let mut sorted: Vec<(usize, Mark)> = vec![];
-    for mark in marks {
-        let footing = mark.footing();
-        let below = sorted.iter();
-        let below = below.filter(|(_, below)| below.footing().intersects(&footing));
-        let place = below.map(|(place, _)| place + 1).max();
-        sorted.push((place.unwrap_or(0), mark));
-    }
-    sorted.sort_by_key(|(place, mark)| (*place, mark.kinds()[0]));
-    let mut layers: Vec<Vec<Mark>> = vec![];
-    for (_, mark) in sorted {
-        let reach = mark.reach();
-        let above = |lower: &Mark| lower.reach().intersects(&reach);
-        let layer = (layers.iter().enumerate().rev())
-            .filter_map(|(i, layer)| {
-                let mut below = layer.iter().filter(|lower| above(lower)).peekable();
-                below.peek()?;
-                Some(i + usize::from(below.any(|lower| lower.hides(&mark))))
-            })
-            .max()
-            .unwrap_or(0);
-        if layer == layers.len() {
-            layers.push(vec![]);
-        }
-        layers[layer].push(mark);
-    }
-    layers
-}
-
 pub(super) struct Print {
     bounds: Bounds<Pixels>,
-    layers: Vec<Vec<Mark>>,
+    marks: Vec<Mark>,
 }
 
 impl Print {
@@ -808,10 +655,10 @@ impl Print {
             marks: vec![],
         };
         sheet.add(whole, None, 1., window)?;
-        let bounds = sheet.marks.iter().map(Mark::footing);
+        let bounds = sheet.marks.iter().map(Mark::reach);
         Some(Self {
             bounds: bounds.reduce(|a, b| a.union(&b)).unwrap_or_default(),
-            layers: layers(sheet.marks),
+            marks: sheet.marks,
         })
     }
 
@@ -832,34 +679,8 @@ impl Print {
         if !bounds.intersects(&window.content_mask().bounds) {
             return;
         }
-        for layer in &self.layers {
-            window.paint_layer(bounds, |window| {
-                for mark in layer {
-                    mark.paint(corner, pose, window, cx);
-                }
-            });
-        }
-    }
-
-    fn shapes(&self) -> impl Iterator<Item = (&Group, &OnceCell<Picture>)> {
-        self.layers
-            .iter()
-            .flatten()
-            .filter_map(|mark| match &mark.stamp {
-                Stamp::Shapes(group, picture) => Some((group, picture)),
-                _ => None,
-            })
-    }
-
-    pub(super) fn paths(&self) -> Vec<Group> {
-        self.shapes().map(|(group, _)| group.clone()).collect()
-    }
-
-    pub(super) fn develop(&self, pictures: Vec<Option<Picture>>) {
-        for ((_, place), picture) in self.shapes().zip(pictures) {
-            if let Some(picture) = picture {
-                let _ = place.set(picture);
-            }
+        for mark in &self.marks {
+            mark.paint(corner, pose, window, cx);
         }
     }
 }
@@ -868,141 +689,20 @@ impl Print {
 mod tests {
     use super::*;
 
-    fn mark(bounds: Bounds<Pixels>, stamp: Stamp) -> Mark {
-        Mark {
-            bounds,
-            clip: None,
-            stamp,
-        }
-    }
-
-    fn plate(bounds: Bounds<Pixels>) -> Mark {
-        let quad = Box::new(fill(bounds, gpui::red()));
-        mark(bounds, Stamp::Plate { quad, glows: false })
-    }
-
-    fn square(x: f32, y: f32, side: f32) -> Bounds<Pixels> {
-        Bounds::new(pos(x, y), size(px(side), px(side)))
-    }
-
-    fn painted(layers: &[Vec<Mark>]) -> Vec<&Mark> {
-        let mut painted = vec![];
-        for layer in layers {
-            let mut layer: Vec<_> = layer.iter().collect();
-            layer.sort_by_key(|mark| mark.kinds()[0]);
-            painted.extend(layer);
-        }
-        painted
-    }
-
-    #[test]
-    fn layers_keep_the_order_of_all_marks_that_touch() {
-        let mut seed = 7_u32;
-        let mut next = |end: u32| {
-            seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
-            (seed >> 16) % end
-        };
-        for _ in 0..200 {
-            let mut marks = vec![];
-            for i in 0..24 {
-                let (x, y) = (next(60) as f32, next(60) as f32);
-                let bounds = Bounds::new(pos(x, y), size(px(10. + i as f32), px(12.)));
-                let shadow = BoxShadow {
-                    color: gpui::black(),
-                    offset: pos(0., 1.),
-                    blur_radius: px(2.),
-                    spread_radius: px(0.),
-                };
-                marks.push(match next(4) {
-                    0 => mark(bounds, Stamp::Shadow(Corners::default(), shadow)),
-                    1 => mark(bounds, Stamp::Symbol("", gpui::red())),
-                    2 => mark(bounds, Stamp::Paint(Rc::new(|_, _, _| ()), 1.)),
-                    _ => plate(bounds),
-                });
-            }
-            let footings: Vec<_> = marks.iter().map(Mark::footing).collect();
-            let reaches: Vec<_> = marks.iter().map(Mark::reach).collect();
-            let mut places: Vec<usize> = vec![];
-            for (i, footing) in footings.iter().enumerate() {
-                let below = (0..i).filter(|old| footings[*old].intersects(footing));
-                places.push(below.map(|old| places[old] + 1).max().unwrap_or(0));
-            }
-            let mut alone: Vec<usize> = (0..marks.len()).collect();
-            alone.sort_by_key(|i| (places[*i], marks[*i].kinds()[0]));
-            let layers = layers(marks);
-            let order: Vec<usize> = (painted(&layers).iter())
-                .map(|mark| f32::from(mark.bounds.size.width) as usize - 10)
-                .collect();
-            assert_eq!(order.len(), alone.len());
-            let when = |i: usize| order.iter().position(|other| *other == i);
-            for (n, below) in alone.iter().enumerate() {
-                for above in &alone[n + 1..] {
-                    if reaches[*below].intersects(&reaches[*above]) {
-                        assert!(when(*below) < when(*above), "{below} {above}");
-                    }
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn marks_that_do_not_touch_share_a_layer() {
-        let row = (0..20).flat_map(|i| {
-            let x = 20. * i as f32;
-            [plate(square(x, 0., 16.)), plate(square(x + 4., 4., 8.))]
-        });
-        let layers = layers(row.collect());
-        assert_eq!(layers.len(), 1);
-        assert_eq!(layers[0].len(), 40);
-        let symbol = |x| mark(square(x, 0., 16.), Stamp::Symbol("", gpui::red()));
-        let count = |marks| super::layers(marks).len();
-        assert_eq!(count(vec![symbol(0.), symbol(20.)]), 1);
-        assert_eq!(count(vec![symbol(0.), symbol(8.)]), 2);
-        assert_eq!(count(vec![symbol(0.), plate(square(8., 0., 16.))]), 2);
-    }
-
-    #[test]
-    fn a_shadow_falls_on_the_mark_beside_it() {
-        let shadow = |blur| {
-            let shadow = BoxShadow {
-                color: gpui::black(),
-                offset: Pos::default(),
-                blur_radius: px(blur),
-                spread_radius: px(0.),
-            };
-            let stamp = Stamp::Shadow(Corners::default(), shadow);
-            mark(square(12., 0., 10.), stamp)
-        };
-        let count = |blur| {
-            let marks = vec![plate(square(0., 0., 10.)), shadow(0.), shadow(blur)];
-            super::layers(marks).len()
-        };
-        assert_eq!(count(0.5), 1);
-        assert_eq!(count(1.), 2);
-    }
-
     #[test]
     fn a_border_fades_into_its_own_color() {
-        let bounds = square(0., 0., 40.);
+        let bounds = Bounds::new(Pos::default(), size(px(40.), px(40.)));
         let white = gpui::white().opacity(0.5);
         let mut frame = gpui::div().border_2().border_color(white).rounded(px(6.));
         let mut style = Style::default();
         style.refine(frame.style());
-        let [below, above] = plates(&style, bounds, 0.5, false, px(16.));
+        let (below, above) = plates(&style, bounds, 0.5, false, px(16.));
         assert!(below.is_empty());
-        assert_eq!(above.len(), 4);
-        let mut area = 0.;
-        for (clip, stamp) in above {
-            let clip = clip.unwrap();
-            area += f32::from(clip.size.width) * f32::from(clip.size.height);
-            let Stamp::Plate { quad, .. } = stamp else {
-                panic!("a border is a quad");
-            };
-            assert_eq!(quad.bounds, bounds);
-            assert_eq!(quad.border_color, white.opacity(0.5));
-            assert_eq!(quad.background, gpui::white().opacity(0.).into());
-        }
-        assert_eq!(area, 40. * 40. - 36. * 28.);
+        let Some(Stamp::Plate { quad, .. }) = above else {
+            panic!("a border is a quad");
+        };
+        assert_eq!(quad.border_color, white.opacity(0.5));
+        assert_eq!(quad.background, gpui::white().opacity(0.).into());
     }
 
     #[test]

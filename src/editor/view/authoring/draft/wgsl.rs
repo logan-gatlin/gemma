@@ -22,7 +22,9 @@ impl Draft {
         let validation = self.validation.clone();
         let revision = self.buffer.revision;
         self.checking_wgsl = Some(cx.spawn(async move |this, cx| {
-            Timer::after(Duration::from_millis(180)).await;
+            cx.background_executor()
+                .timer(Duration::from_millis(180))
+                .await;
             let error = cx
                 .background_spawn(async move { check(&text.to_string(), validation.as_deref()) })
                 .await;

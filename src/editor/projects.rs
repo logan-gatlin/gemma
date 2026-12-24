@@ -95,8 +95,12 @@ fn worth_showing(path: &Path) -> bool {
     read().unwrap_or(false)
 }
 
+fn apart(name: &str) -> bool {
+    name.starts_with('.') || name == "node_modules"
+}
+
 fn skipped(name: &str) -> bool {
-    name.starts_with('.') || matches!(name, "node_modules" | "target" | "dist" | "build")
+    apart(name) || matches!(name, "target" | "dist" | "build")
 }
 
 struct Search {

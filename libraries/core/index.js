@@ -258,3 +258,4 @@ export const mediaError = (...args) => media().mediaError(...args);
 export const textureFromPixels = (...args) => media().textureFromPixels(...args);
 export const texturePixels = (...args) => media().texturePixels(...args);
 export const equalValues = (...args) => media().equalValues(...args);
+export const withGaps = (...args) => media().withGaps(...args);

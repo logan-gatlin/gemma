@@ -76,13 +76,13 @@ mod tests {
             self
         }
 
-        fn press(&mut self, key: &str) -> bool {
+        fn press(&mut self, key: &'static str) -> bool {
             let key = Keystroke::parse(key).unwrap();
             self.held.press(&key, false, self.now);
             !self.held.repeats
         }
 
-        fn release(&mut self, key: &str) -> &mut Self {
+        fn release(&mut self, key: &'static str) -> &mut Self {
             let key = Keystroke::parse(key).unwrap();
             self.held.release(&key, self.now);
             self
