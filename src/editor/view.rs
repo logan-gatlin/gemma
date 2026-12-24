@@ -633,7 +633,7 @@ impl Editor {
                 .snap_to_window_with_margin(px(8.))
                 .child(
                     row()
-                        .max_w(px(320.).min(view.width - px(16.)))
+                        .max_w(px(420.).min(view.width - px(16.)))
                         .px(px(9.))
                         .py(px(5.))
                         .gap(px(6.))
@@ -645,13 +645,16 @@ impl Editor {
                         .text_size(px(12.))
                         .child(label(name).text_color(rgb(BLUE)).truncate())
                         .children(kind.map(|kind| muted(kind).min_w_0().truncate()))
-                        .when(socket.can_close(&self.worker.snapshot), |s| {
-                            s.child(if self.controls.closed.contains(socket) {
-                                "· Right-click to reopen"
-                            } else {
-                                "· Right-click to close"
-                            })
-                        })
+                        .when(
+                            !self.capped(socket) && socket.can_close(&self.worker.snapshot),
+                            |s| {
+                                s.child(if self.controls.closed.contains(socket) {
+                                    "· Right-click to reopen"
+                                } else {
+                                    "· Right-click to close"
+                                })
+                            },
+                        )
                         .when(self.unused(socket), |s| s.child("· Not in use"))
                         .when(
                             socket.input

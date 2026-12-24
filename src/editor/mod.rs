@@ -1227,7 +1227,11 @@ impl Editor {
     }
 
     fn shut(&self, socket: &Socket) -> bool {
-        self.controls.closed.contains(socket) || self.unused(socket) && !self.wired(socket)
+        self.controls.closed.contains(socket) || self.capped(socket)
+    }
+
+    fn capped(&self, socket: &Socket) -> bool {
+        self.unused(socket) && !self.wired(socket)
     }
 
     fn unused(&self, socket: &Socket) -> bool {
@@ -1599,12 +1603,12 @@ impl Editor {
                 }
                 Drag::Wire { again } => {
                     let under = self.node_at(self.camera.unproject(self.pointer));
-                    let back = under
-                        .and_then(|(_, end)| end)
-                        .is_some_and(|end| self.grips(&end));
+                    let end = under.and_then(|(_, end)| end);
+                    let back = end.as_ref().is_some_and(|end| self.grips(end));
+                    let shut = end.as_ref().is_some_and(|end| self.shut(end));
                     if let Some(end) = self.target_port() {
                         self.complete_wire(end, true);
-                    } else if again && back {
+                    } else if again && back || shut {
                         self.cancel_wire();
                     }
                 }
@@ -1633,6 +1637,7 @@ impl Editor {
                 Some((_, Some(socket))) if self.unused_port(&socket) => {
                     Edit::RemovePort(socket.endpoint)
                 }
+                Some((_, Some(socket))) if self.capped(&socket) => return,
                 Some((_, Some(socket))) if socket.can_close(&self.worker.snapshot) => {
                     if self.worker.pending_connections().any(|(source, target)| {
                         let end = if socket.input {
