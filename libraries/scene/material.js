@@ -3,7 +3,7 @@ import { boolean, choice, mesh, number, optional, string, struct, texture, trans
 export const modes = ["Directional", "Ambient", "Point", "Spot"];
 export const lightShape = struct({
   mode: choice(...modes), toward: vector(3), color: vector(3), intensity: number(),
-  position: optional(vector(3)), reach: optional(number()), angle: optional(number()), shadows: optional(boolean()),
+  position: optional(vector(3)), angle: optional(number()), shadows: optional(boolean()),
 }, "light");
 export const sampling = ["Off", "5×", "9×"];
 export const shaderShape = struct({ source: string() }, "surface shader");

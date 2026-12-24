@@ -89,13 +89,12 @@ export default {
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">
     <circle cx="9" cy="9" r="3.6"/><path d="M9 1v2M9 15v2M1 9h2M15 9h2M3 3l1.5 1.5M13.5 13.5 15 15M3 15l1.5-1.5M13.5 4.5 15 3"/>
   </svg>`,
-  config: { mode: modes[0], shadows: "Off", position: [0, 3, 3], reach: 4, angle: 55, around: -20, above: 50, intensity: 1, color: [1, 1, 1] },
+  config: { mode: modes[0], shadows: "Off", position: [0, 3, 3], angle: 55, around: -20, above: 50, intensity: 1, color: [1, 1, 1] },
   validate: { mode: choice(...modes), shadows: choice("Off", "On") },
   inputs({ config, requested = [] }) {
     const local = ["Point", "Spot"].includes(config.mode);
     return {
       ...((local || requested.includes("position")) && { position: input(vector(3), config.position) }),
-      ...((local || requested.includes("reach")) && { reach: input(number(), config.reach) }),
       ...((config.mode === "Spot" || requested.includes("angle")) && { angle: input(number(), config.angle) }),
       around: input(number(), config.around), above: input(number(), config.above), intensity: input(number(), config.intensity),
       color: input(union(vector(3), vector(4)), config.color),
@@ -103,13 +102,13 @@ export default {
   },
   outputs: { light: lightShape },
   labels: { inputs: { angle: "Cone" } },
-  execute({ config: { mode, shadows }, inputs: { around, above, color, intensity, position, reach, angle } }) {
+  execute({ config: { mode, shadows }, inputs: { around, above, color, intensity, position, angle } }) {
     const aimed = mode === "Directional" || mode === "Spot", local = mode === "Spot" || mode === "Point";
     if (!color || intensity == null || (aimed && (around == null || above == null)) ||
-        (local && (!position || reach == null)) || (mode === "Spot" && angle == null)) return null;
+        (local && !position) || (mode === "Spot" && angle == null)) return null;
     return { light: { mode, toward: aimed ? lightFrom(around, above) : [0, 0, 0],
       color: color.slice(0, 3), intensity: Math.max(0, intensity),
-      ...(local && { position, reach: Math.max(0, reach) }), ...(mode === "Spot" && { angle: Math.max(1, Math.min(179, angle)) }),
+      ...(local && { position }), ...(mode === "Spot" && { angle: Math.max(1, Math.min(179, angle)) }),
       ...(mode !== "Ambient" && shadows === "On" && { shadows: true }) } };
   },
   actions: { light },
@@ -131,7 +130,6 @@ export default {
     return [
       instruments.bank("mode", modes, { labels: ["Sun", "Ambient", "Point", "Spot"] }),
       ...(ports.position ? [ui.column([letters([0, 1, 2], axis), ui.ports(ui.row(fields(context, "position", [0, 1, 2], axis)), { input: "position" })], { gap: "tight" })] : []),
-      ...(ports.reach ? [ui.number("reach", { min: 0, step: 0.1 })] : []),
       ...(ports.angle ? [ui.number("angle", { unit: "°", min: 1, max: 179, step: 1 })] : []),
       ui.row([
         ui.column([

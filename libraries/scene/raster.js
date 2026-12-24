@@ -393,8 +393,9 @@ function paint() {
 }
 
 const one = [1, 1, 1], light = n => linear(Math.max(0, n));
-const shining = ({ color, intensity, reach, ...lamp }) => ({
-  ...lamp, color: color.map(light), intensity: lamp.position ? intensity * reach * reach : intensity,
+const brightness = 4 ** 2;
+const shining = ({ color, intensity, ...lamp }) => ({
+  ...lamp, color: color.map(light), intensity: lamp.position ? intensity * brightness : intensity,
 });
 export function draw(camera, size, objects, lamps, { source = standard, aa = "9×", maps = [], solid = false } = {}, cpu = false) {
   ({ width, height } = size);

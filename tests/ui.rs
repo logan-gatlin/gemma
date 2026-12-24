@@ -2082,6 +2082,8 @@ async fn calibrated_scrubs_drop_pointer_noise_and_keep_fractions() {
         ("default", 3., 40.0006, true, 3.1),
         ("default", 0.7, 4., false, 0.8),
         ("percentage", 0.5, 40.0006, false, 0.6),
+        ("percentage", 1., 40.0006, false, 1.1),
+        ("percentage", 16., 40.0006, false, 18.),
         ("duration", 0.003, 40.0006, false, 0.008),
         ("default", 3., 40.5, false, 4.0125),
         ("default", 3., 0.25, false, 3.0063),

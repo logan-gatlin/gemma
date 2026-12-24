@@ -89,7 +89,10 @@ numberProfiles.percentage = {
     return Number.isNaN(parseScalar(token)) ? NaN : Number(shiftDecimal(token, -2));
   },
   step: (value, direction) => value + direction / 100,
-  scrub: (initial, pixels, fine) => calibratedScrub(initial, pixels, 1 / (fine ? 4000 : 400)),
+  scrub(initial, pixels, fine, { min, max }) {
+    const rate = min != null && max != null ? 1 / 400 : adaptiveRate(initial / 2, 1 / 400);
+    return calibratedScrub(initial, pixels, rate / (fine ? 10 : 1));
+  },
 };
 
 const durationUnits = [["d", 86400000], ["h", 3600000], ["min", 60000], ["s", 1000], ["ms", 1]];
