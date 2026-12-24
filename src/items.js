@@ -97,7 +97,7 @@
         return { inputs: values, last, state: last?.state ?? null, point: undefined, fault: undefined, rest: false,
           loose: true, fresh: draft.fresh, signal: draft.signal, report: draft.report, waits: draft.waits, full: draft.full };
       }
-      const named = (i, text) => `Item ${i + 1} of ${count}: ${text}`;
+      const named = (i, text) => `Item ${i}: ${text}`;
       function blame(i, one, text) {
         faults.set(i, text);
         if (!one.passing) return;

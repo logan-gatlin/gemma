@@ -6,7 +6,7 @@ const { amber, ivory, mint, picturePanel } = instruments, wide = 266, small = { 
 
 function counted({ stage, done, total }) {
   if (stage === "Downloading") return `${Math.floor(done)} of ${Math.round(total)} MB`;
-  return total ? `${done + 1} of ${total}` : "";
+  return total ? `${done} of ${total}` : "";
 }
 
 const gauge = (width, state, done) => ui.fixed(width, small.height, instruments.face(width, small.height, p => {

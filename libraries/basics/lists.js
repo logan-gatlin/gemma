@@ -25,7 +25,7 @@ export function common(shapes, complain) {
       const kind = member.literal === undefined ? member : typeof member.literal;
       if (kind === "any") continue;
       const both = type === undefined ? kind : join(type, kind);
-      if (both === undefined) throw complain({ type, first: first + 1 }, { type: kind, at: i + 1 }) + ". A list holds one type.";
+      if (both === undefined) throw complain({ type, first }, { type: kind, at: i }) + ". A list holds one type.";
       first ??= i;
       type = both;
     }

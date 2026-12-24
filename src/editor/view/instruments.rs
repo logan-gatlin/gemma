@@ -429,7 +429,7 @@ pub(super) fn counter(item: usize, count: usize, scale: f32) -> Div {
         .px(u(5.))
         .flex_none()
         .text_size(u(11.))
-        .child(format!("{item:digits$}/{count}"))
+        .child(format!("{item:>digits$}/{count}"))
 }
 
 pub(super) fn pager(forward: bool, able: bool, scale: f32) -> Div {

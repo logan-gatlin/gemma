@@ -75,7 +75,7 @@ export default {
   inputs: {
     elements: pieces(),
     progress: input(union(number(), array(number())), 1),
-    first: input(number(), 1),
+    first: input(number(), 0),
     count: input(number(), 1),
     shift: input(vector(2), [0, -40]),
     rotation: input(number(), 0),
@@ -147,7 +147,7 @@ export default {
         listed ? ui.ports(ui.labelValue("", planned && numbers !== planned.expected ? `${numbers} of ${planned.expected}` : `${numbers} values`), { input: "progress" })
           : setting("progress", percent),
         ui.column([
-          setting("first", { format: "integer", min: 1 }),
+          setting("first", { format: "integer", min: 0 }),
           setting("count", { format: "integer", min: 0 }),
         ], { gap: "joined" }),
         ui.ports(ui.column([

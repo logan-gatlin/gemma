@@ -244,10 +244,10 @@ impl Editor {
     fn item_counters(&self, data: CardData<'_>, still: bool, cx: &mut Context<Self>) -> Vec<Div> {
         let scale = self.camera.scale();
         let items = data.display.iter().flat_map(|display| &display.item);
-        let counters = items.enumerate().map(|(level, &(first, count))| {
-            let number = if count == 0 { 0 } else { first + 1 };
-            let counter = instruments::counter(number, count, scale);
-            if still || count < 2 {
+        let levels = items.enumerate().filter(|(_, (_, count))| *count > 1);
+        let counters = levels.map(|(level, &(first, count))| {
+            let counter = instruments::counter(first, count, scale);
+            if still {
                 return counter;
             }
             let key = |forward: bool| {

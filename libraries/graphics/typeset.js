@@ -45,7 +45,7 @@ export function typeset({ text, size, leading, tracking, align, weight, position
   const step = leading * em, extra = tracking / 1000 * em, lines = text.split(lineBreak);
   const rows = [], letters = [], missing = new Set();
   const first = y + (step * (lines.length - 1) - cap) / 2;
-  let word = 0, line = 0;
+  let word = -1, line = 0;
   lines.forEach((content, i) => {
     const row = shape(face, content), printed = row.map(letter => letter.glyphs.some(({ glyph }) => face.outline(glyph).contours.length));
     const last = printed.lastIndexOf(true), baseline = first - step * i;
@@ -62,7 +62,7 @@ export function typeset({ text, size, leading, tracking, align, weight, position
       apart = false;
       if (letter.missing) missing.add(letter.missing);
       letters.push({
-        character: letters.length + 1, word, line: line + 1, row: i, start: letter.start, end: letter.end,
+        character: letters.length, word, line, row: i, start: letter.start, end: letter.end,
         x: left + letter.x * unit + k * extra, y: baseline, width: letter.width * unit,
         glyphs: letter.glyphs.map(({ glyph, x, y }) => ({ outline: face.outline(glyph), x: x * unit, y: y * unit })),
       });

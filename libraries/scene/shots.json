@@ -24,7 +24,7 @@
   "apply-transform": {
     "point": {"config": {"point": [2, 1, 0]}, "inputs": {
       "transform": {"node": "transform", "port": "transform", "config": {"position": [1, 0.5], "rotation": 30}}}},
-    "list": {"item": 15, "inputs": {
+    "list": {"item": 14, "inputs": {
       "transform": {"node": "transform", "port": "transform", "config": {"position": [-1, 0], "rotation": 30, "scale": [2, 1]}},
       "point": {"node": "sample-path", "port": "position", "inputs": {
         "path": {"node": "shape", "port": "path", "config": {"shape": "ellipse", "width": 3, "height": 3}},
@@ -369,7 +369,7 @@
    }
   },
   "places": {
-   "item": 15,
+   "item": 14,
    "inputs": {
     "camera": {"node": "camera", "port": "camera"},
     "point": {"node": "distribute", "port": "elements", "config": {"count": 7, "rows": 5, "spacing": [1, 1], "plane": "Floor"}}

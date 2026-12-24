@@ -8,7 +8,7 @@ export function materials(objects, source, solid = false) {
     const code = material?.shader?.source ?? source;
     const image = material?.image, opacity = Math.max(0, Math.min(1, material?.tint[3] ?? 1));
     if (image || /\bmeshUV\b/.test(code)) {
-      if (!coords?.length) throw "Object " + (id + 1) + " needs UVs for its material.";
+      if (!coords?.length) throw "Object " + id + " needs UVs for its material.";
       uv = true;
     }
     const soft = !solid && material?.alpha === "Blend", fading = opacity < 1 || !!fades;

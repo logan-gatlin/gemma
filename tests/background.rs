@@ -930,7 +930,7 @@ fn a_run_over_a_list_reports_too_and_names_the_item_that_failed() {
     });
     let mut live = lab.live(&[("list", list), ("job", job)], graph);
     live.step();
-    for text in ["4:null", "null:Item 2 of 2: no luck"] {
+    for text in ["4:null", "null:Item 1: no luck"] {
         let start = Instant::now();
         loop {
             live.look();

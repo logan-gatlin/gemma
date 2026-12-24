@@ -451,7 +451,7 @@ async fn pressing_the_point_number_cycles_the_selection_without_editing_the_curv
         let display = bench.display();
         let row = &display["widgets"][0]["children"][2]["children"];
         let badge = &row[0]["root"];
-        let label = format!("P{:02}", from + 1);
+        let label = format!("P{from:02}");
         assert!(
             badge["canvas"]["commands"]
                 .as_array()

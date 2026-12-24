@@ -1549,15 +1549,15 @@ async fn a_list_holds_the_type_of_its_first_cable() {
     for (ports, message) in [
         (
             &["n", "text"][..],
-            "Item 2 is text, but item 1 is a number. A list holds one type.",
+            "Item 1 is text, but item 0 is a number. A list holds one type.",
         ),
         (
             &["color", "n"],
-            "Item 2 is a number, but item 1 is a color. A list holds one type.",
+            "Item 1 is a number, but item 0 is a color. A list holds one type.",
         ),
         (
             &["mixed"],
-            "Item 1 can be a number or text. A list holds one type.",
+            "Item 0 can be a number or text. A list holds one type.",
         ),
     ] {
         let error = plan.update(&graph(ports, false)).unwrap_err().to_string();

@@ -707,7 +707,7 @@
     }
     for (const [key, { members, weights }] of Object.entries(groups)) {
       members.forEach((name, i) => {
-        const place = members.length > 1 ? " " + (i + 1) : "";
+        const place = members.length > 1 ? " " + i : "";
         labels[name] = typeof stated[key] === "function" ? String(stated[key](i, members.length)) : print(key) + place;
         if (weights !== undefined) labels[weights + "." + name] = "Weight" + place;
       });
@@ -1439,7 +1439,7 @@
     }
     if (spec.items && Array.isArray(value) && (spec.length === "*" || spec.length === value.length)) {
       const i = value.findIndex(item => item !== null && wrong(spec.items, item));
-      if (i >= 0) return misfit(`item ${i + 1} of ${label}`, spec.items, value[i]);
+      if (i >= 0) return misfit(`item ${i} of ${label}`, spec.items, value[i]);
     }
     const exact = [spec, ...spec.union ?? []].some(type => type.literal != null);
     return `${label} needs ${inWords(spec)}, but ${inWords(shapeIn(value, exact))} arrived.`;
@@ -2505,7 +2505,7 @@
             const port = weights + "." + name;
             if (anchors.input.has(port)) return [];
             return ui.ports({
-              type: "weight", binding: weights, name, label: "Input " + (i + 1),
+              type: "weight", binding: weights, name, label: "Input " + i,
               wired: step.wired.has(port),
             }, { input: port });
           });

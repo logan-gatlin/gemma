@@ -23,7 +23,7 @@ export default {
   },
   outputs: { image: texture() },
   labels: { inputs: {
-    drawing: (i, count) => count === 1 ? "Drawing" : i === 0 ? "Back" : i === count - 1 ? "Front" : "Layer " + (i + 1),
+    drawing: (i, count) => count === 1 ? "Drawing" : i === 0 ? "Back" : i === count - 1 ? "Front" : "Layer " + i,
     scale: "Resolution",
   } },
   pixels: false,

@@ -273,9 +273,9 @@ async fn a_text_comes_apart_into_letters_words_and_lines() {
     for (i, letter) in list(&letters).iter().enumerate() {
         assert_eq!(letter["order"], i);
         close(&letter["index"], &json!(i as f64 / 19.), 1e-12);
-        assert_eq!(letter["characters"], json!([i + 1, i + 1]));
+        assert_eq!(letter["characters"], json!([i, i]));
         assert_eq!(letter["words"][0], letter["words"][1]);
-        let line = if i < 9 { 1 } else { 2 };
+        let line = usize::from(i >= 9);
         assert_eq!(letter["lines"], json!([line, line]));
     }
     assert_eq!(letters[2]["id"], "o#0");
@@ -289,23 +289,23 @@ async fn a_text_comes_apart_into_letters_words_and_lines() {
     );
     assert_eq!(
         each(&words, "characters"),
-        json!([[1, 3], [4, 9], [10, 16], [17, 20]])
+        json!([[0, 2], [3, 8], [9, 15], [16, 19]])
     );
     assert_eq!(
         each(&words, "words"),
-        json!([[1, 1], [2, 2], [3, 3], [4, 4]])
+        json!([[0, 0], [1, 1], [2, 2], [3, 3]])
     );
     assert_eq!(
         each(&words, "lines"),
-        json!([[1, 1], [1, 1], [2, 2], [2, 2]])
+        json!([[0, 0], [0, 0], [1, 1], [1, 1]])
     );
     let (lines, ..) = cut("Lines");
     assert_eq!(
         each(&lines, "text"),
         json!(["Two  words,", "one\u{a0}more line"])
     );
-    assert_eq!(each(&lines, "characters"), json!([[1, 9], [10, 20]]));
-    assert_eq!(each(&lines, "words"), json!([[1, 2], [3, 4]]));
+    assert_eq!(each(&lines, "characters"), json!([[0, 8], [9, 19]]));
+    assert_eq!(each(&lines, "words"), json!([[0, 1], [2, 3]]));
     assert_eq!(each(&lines, "index"), json!([0, 1]));
     assert_eq!(cut("Lines").0[0]["order"], 0);
 
@@ -315,11 +315,7 @@ async fn a_text_comes_apart_into_letters_words_and_lines() {
         close(&same_path, &path, 3e-6);
         for piece in list(&pieces) {
             let first = piece["characters"][0].as_u64().unwrap() as usize;
-            close(
-                &piece["position"][1],
-                &letters[first - 1]["position"][1],
-                0.,
-            );
+            close(&piece["position"][1], &letters[first]["position"][1], 0.);
         }
     }
     assert_eq!(list(&drawing["layers"]).len(), 1);
@@ -438,7 +434,7 @@ fn moved(engine: &mut Engine, elements: &Value, config: Value) -> Vec<usize> {
         .map(|(i, (before, after))| {
             let [from, to] = [before, after].map(|e| e["position"][0].as_f64().unwrap());
             assert!((to - from - 1.).abs() < 2e-6);
-            i + 1
+            i
         })
         .collect()
 }
@@ -455,22 +451,22 @@ async fn a_range_picks_characters_words_or_lines() {
         let config = json!({"by":by,"first":first,"count":count});
         moved(&mut engine, elements, config)
     };
-    let all: Vec<usize> = (1..=11).collect();
+    let all: Vec<usize> = (0..11).collect();
     let picks: [(&str, f64, f64, &[usize]); 14] = [
         ("All", 7., 0., &all),
-        ("Characters", 2., 3., &[2, 3, 4]),
-        ("Characters", 11., 5., &[11]),
-        ("Characters", -1., 3., &[1]),
-        ("Characters", 2.9, 1.9, &[2]),
-        ("Words", 2., 1., &[4, 5, 6]),
-        ("Words", 2., 2., &all[3..]),
-        ("Lines", 1., 1., &all[..6]),
-        ("Lines", 2., 1., &all[6..]),
-        ("Lines", 3., 1., &[]),
-        ("Words", 1., 0., &[]),
-        ("Words", 1., -2., &[]),
+        ("Characters", 1., 3., &[1, 2, 3]),
+        ("Characters", 10., 5., &[10]),
+        ("Characters", -2., 3., &[0]),
+        ("Characters", 1.9, 1.9, &[1]),
+        ("Words", 1., 1., &[3, 4, 5]),
+        ("Words", 1., 2., &all[3..]),
+        ("Lines", 0., 1., &all[..6]),
+        ("Lines", 1., 1., &all[6..]),
+        ("Lines", 2., 1., &[]),
+        ("Words", 0., 0., &[]),
+        ("Words", 0., -2., &[]),
         ("Characters", 1e9, 1e9, &[]),
-        ("Characters", 1., 1e300, &all),
+        ("Characters", 0., 1e300, &all),
     ];
     for (by, first, count, expected) in picks {
         assert_eq!(
@@ -479,11 +475,11 @@ async fn a_range_picks_characters_words_or_lines() {
             "{by} {first} {count}"
         );
     }
-    assert_eq!(pick(&words, "Characters", 5., 3.), [2, 3]);
-    assert_eq!(pick(&words, "Words", 3., 1.), [3]);
-    assert_eq!(pick(&words, "Lines", 1., 1.), [1, 2]);
-    assert_eq!(pick(&lines, "Words", 2., 1.), [1]);
-    assert_eq!(pick(&lines, "Characters", 6., 2.), [1, 2]);
+    assert_eq!(pick(&words, "Characters", 4., 3.), [1, 2]);
+    assert_eq!(pick(&words, "Words", 2., 1.), [2]);
+    assert_eq!(pick(&words, "Lines", 0., 1.), [0, 1]);
+    assert_eq!(pick(&lines, "Words", 1., 1.), [0]);
+    assert_eq!(pick(&lines, "Characters", 5., 2.), [0, 1]);
 }
 
 #[tokio::test]
@@ -509,7 +505,7 @@ async fn each_piece_takes_its_own_progress() {
         )
     };
     let all = json!({});
-    let word = json!({"by":"Words","first":2});
+    let word = json!({"by":"Words","first":1});
     let whole = json!([0, 0.2, 0.4, 0.6, 0.8, 1]);
     assert_eq!(
         shifts(all.clone(), whole.clone()),
@@ -624,7 +620,7 @@ async fn pieces_of_any_drawing_fade_and_selects_work_in_a_row() {
     let gradient = |alpha: f64| json!({"gradient":"linear","from":[-10, 0],"to":[10, 0],"stops":[[0, 1, 0, 0, alpha], [1, 0, 0, 1, alpha / 2.]]});
     let element = |x: f64, layers: Value| {
         json!({"id":x.to_string(),"index":0,"order":0,"position":[x, 5],"drawing":{"layers":layers},
-            "text":"","characters":[1, 1],"words":[1, 1],"lines":[1, 1]})
+            "text":"","characters":[0, 0],"words":[0, 0],"lines":[0, 0]})
     };
     let stroke = |paint: Value| json!({"paint":paint,"width":2,"offset":0,"dash":[],"cap":"round","join":"round"});
     let layers = |alpha: f64| {
@@ -650,8 +646,8 @@ async fn pieces_of_any_drawing_fade_and_selects_work_in_a_row() {
         let config = json!({"by":"Words","first":first,"progress":0,"opacity":1,"shift":shift});
         run(&mut engine, "select", config, json!({"elements":elements}))
     };
-    let once = chain(&text["elements"], 1, json!([0, 10]));
-    let twice = chain(&once["elements"], 2, json!([0, -10]));
+    let once = chain(&text["elements"], 0, json!([0, 10]));
+    let twice = chain(&once["elements"], 1, json!([0, -10]));
     let rises: Vec<f64> = list(&twice["elements"])
         .iter()
         .zip(list(&text["elements"]))

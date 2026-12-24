@@ -107,7 +107,7 @@
     "start": {"config": {"at": 0}, "inputs": {"path": {"node": "path", "port": "path"}}},
     "corner": {"config": {"at": 0.25}, "inputs": {"path": {"node": "shape", "port": "path", "config": {"shape": "polygon", "width": 520, "height": 520, "sides": 4}}}},
     "wired": {"inputs": {"path": {"node": "path", "port": "path"}, "at": 0.85}},
-    "list": {"item": 15, "inputs": {"path": {"node": "path", "port": "path"}, "at": {"node": "stagger", "port": "progress", "config": {"elapsed": 34, "offset": 1, "duration": 34, "from": "Last"}, "inputs": {"elements": {"node": "distribute", "port": "elements", "config": {"layout": "Line", "count": 35}}}}}},
+    "list": {"item": 14, "inputs": {"path": {"node": "path", "port": "path"}, "at": {"node": "stagger", "port": "progress", "config": {"elapsed": 34, "offset": 1, "duration": 34, "from": "Last"}, "inputs": {"elements": {"node": "distribute", "port": "elements", "config": {"layout": "Line", "count": 35}}}}}},
     "silent": {"inputs": {"path": {"node": "path", "port": "path"}, "at": {"node": "math"}}},
     "long": {"config": {"at": 0.0001234, "square": 5000}, "inputs": {"path": {"node": "path", "port": "path", "config": {"points": [[-12345.6789, 9876.54321], [120, 80], [0.0001234, -1e9]]}}}}
   },
@@ -130,23 +130,23 @@
       "progress": {"node": "stagger", "port": "progress", "config": {"elapsed": 0.6}, "inputs": {"elements": {"node": "text-layout", "port": "elements", "inputs": {"text": "Letters arrive\none by one"}}}}
     }},
     "rest": {"inputs": {"elements": {"node": "text-layout", "port": "elements", "inputs": {"text": "At rest"}}}},
-    "letters": {"config": {"by": "Characters", "first": 3, "count": 4, "progress": 0.35, "shift": [0, 90], "opacity": 0.4}, "inputs": {
+    "letters": {"config": {"by": "Characters", "first": 2, "count": 4, "progress": 0.35, "shift": [0, 90], "opacity": 0.4}, "inputs": {
       "elements": {"node": "text-layout", "port": "elements", "inputs": {"text": "Letters"}}}},
-    "word": {"config": {"by": "Words", "first": 3, "progress": 1.15, "shift": [0, 0], "scale": 0, "opacity": 1}, "inputs": {
+    "word": {"config": {"by": "Words", "first": 2, "progress": 1.15, "shift": [0, 0], "scale": 0, "opacity": 1}, "inputs": {
       "elements": {"node": "text-layout", "port": "elements", "inputs": {"text": "Make this\npop today"}}}},
-    "leave": {"config": {"by": "Lines", "first": 2, "shift": [60, -220], "rotation": -50}, "inputs": {
+    "leave": {"config": {"by": "Lines", "first": 1, "shift": [60, -220], "rotation": -50}, "inputs": {
       "elements": {"node": "text-layout", "port": "elements", "inputs": {"text": "This line stays\nthis one goes", "color": [0.1, 0.35, 0.85]}},
       "progress": {"node": "curve", "config": {"keys": [{"at": 0, "value": 1}, {"at": 1, "value": 0}]}, "inputs": {"position": {"node": "stagger", "port": "progress", "config": {"elapsed": 0.3}, "inputs": {"elements": {"node": "list", "inputs": {"in0": 0, "in1": 1, "in2": 2, "in3": 3, "in4": 4, "in5": 5, "in6": 6, "in7": 7, "in8": 8, "in9": 9, "in10": 10}}}}}}
     }},
     "wired": {"config": {"by": "Words"}, "inputs": {
       "elements": {"node": "text-layout", "port": "elements", "inputs": {"text": "Held by\nits cables"}},
-      "progress": 0.5, "first": 2, "count": 2, "shift": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": 120, "in1": -90}}, "rotation": 20, "scale": 1.4, "opacity": 0.3
+      "progress": 0.5, "first": 1, "count": 2, "shift": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": 120, "in1": -90}}, "rotation": 20, "scale": 1.4, "opacity": 0.3
     }},
     "short": {"inputs": {
       "elements": {"node": "text-layout", "port": "elements", "inputs": {"text": "Five letters go"}},
       "progress": {"node": "stagger", "port": "progress", "config": {"elapsed": 0.2}, "inputs": {"elements": {"node": "list", "inputs": {"in0": 0, "in1": 1, "in2": 2, "in3": 3, "in4": 4}}}}
     }},
-    "beyond": {"config": {"by": "Lines", "first": 4, "count": 2, "progress": 0}, "inputs": {"elements": {"node": "text-layout", "port": "elements", "inputs": {"text": "Only two\nlines here"}}}},
+    "beyond": {"config": {"by": "Lines", "first": 3, "count": 2, "progress": 0}, "inputs": {"elements": {"node": "text-layout", "port": "elements", "inputs": {"text": "Only two\nlines here"}}}},
     "blank": {"inputs": {"elements": {"node": "text-layout", "port": "elements", "inputs": {"text": ""}}}},
     "silent": {"inputs": {"elements": {"node": "text-layout", "port": "elements", "inputs": {"text": "No progress"}}, "progress": {"node": "math"}}},
     "long": {"config": {"by": "Characters", "first": 1234567, "count": 7654321, "progress": 0.123456789, "shift": [-1234.5678, 98765.4321], "rotation": 12345.678, "scale": 1234.5678, "opacity": 0.00123},

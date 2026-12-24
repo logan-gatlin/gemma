@@ -157,7 +157,7 @@ function curves(pathPoint) {
     const index = instruments.face(badge, height, p => {
       base(p, true, false);
       p.draw.rect(12, 6, 52, 21, { radius: 2, fill: ink });
-      p.text(38, 21, "P" + String(selected + 1).padStart(2, "0"), lcd, 13, "middle", 48);
+      p.text(38, 21, "P" + String(selected).padStart(2, "0"), lcd, 13, "middle", 48);
     });
     index.cursor("pointer").onPress(nextPoint);
     const field = (axis, [name, min, max]) => instruments.numberFace(context, "keys",

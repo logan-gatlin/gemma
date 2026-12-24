@@ -459,13 +459,13 @@ fn an_item_that_fails_leaves_a_hole_and_the_others_go_on() {
     assert_eq!(lab.see("length", "y"), json!(4));
     let error = lab.error("strict").unwrap();
     assert!(
-        error.starts_with("Item 2 of 4: ") && error.contains("below zero: -2"),
+        error.starts_with("Item 1: ") && error.contains("below zero: -2"),
         "{error}"
     );
     lab.step();
     let error = lab.error("strict").unwrap();
     assert!(
-        error.starts_with("Item 4 of 4: ") && error.contains("below zero: -4"),
+        error.starts_with("Item 3: ") && error.contains("below zero: -4"),
         "{error}"
     );
     lab.step();

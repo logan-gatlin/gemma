@@ -109,7 +109,7 @@ impl Editor {
                 self.go_to(subject, window.viewport_size());
                 self.settle_view();
                 self.selected.clear();
-                self.worker.picks = vec![scene.item.saturating_sub(1)];
+                self.worker.picks = vec![scene.item];
                 self.worker.set(subject, scene.config);
                 let at = Duration::from_secs_f64(scene.at);
                 self.worker.queue(Edit::Transport(Command::Seek(at)));
