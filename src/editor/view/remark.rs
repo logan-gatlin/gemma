@@ -1,19 +1,19 @@
-use super::{files::RED, *};
-use crate::editor::document::Refusal;
+use super::{files::RED, strip::action, *};
+use crate::editor::{document::Refusal, stash::Note};
 use gpui::{AnyElement, Task};
 
 const SHOWN: Duration = Duration::from_secs(5);
 
 pub(in crate::editor) struct Remark {
     at: Option<Pos>,
-    pub text: String,
+    pub note: Note,
     cards: Vec<String>,
     end: Option<Task<()>>,
 }
 
 impl Remark {
     pub fn refusal(&self) -> Option<&str> {
-        self.end.is_none().then_some(&self.text)
+        self.end.is_none().then_some(&self.note.text)
     }
 }
 
@@ -34,7 +34,7 @@ impl Editor {
         let Refusal { text, cards } = refusal.into();
         self.remark = Some(Remark {
             at: at.into(),
-            text,
+            note: text.into(),
             cards,
             end: None,
         });
@@ -43,16 +43,18 @@ impl Editor {
     pub(in crate::editor) fn say(
         &mut self,
         at: impl Into<Option<Pos>>,
-        text: String,
+        note: impl Into<Note>,
         cx: &mut Context<Self>,
     ) {
+        let note = note.into();
+        let shown = SHOWN * if note.trashed.is_some() { 2 } else { 1 };
         let end = cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(SHOWN).await;
+            cx.background_executor().timer(shown).await;
             let _ = this.update(cx, Self::dismiss_remark);
         });
         self.remark = Some(Remark {
             at: at.into(),
-            text,
+            note,
             cards: vec![],
             end: Some(end),
         });
@@ -76,17 +78,25 @@ impl Editor {
         remark.is_some_and(|remark| remark.refusal().is_some())
     }
 
-    pub(super) fn remark(&self) -> Option<AnyElement> {
+    pub(super) fn remark(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let remark = self.remark.as_ref()?;
         let ink = remark.refusal().map_or(TEXT, |_| RED);
-        let text = div()
+        let undo = remark.note.trashed.clone().map(|trashed| {
+            let undo = move |this: &mut Self, _: &mut Window, cx: &mut Context<Self>| {
+                this.bring_back(trashed.clone(), cx);
+            };
+            action("Undo", true, cx, undo).occlude()
+        });
+        let text = row()
             .max_w(px(380.))
+            .gap(px(10.))
             .px(px(12.))
             .py(px(8.))
             .rounded(px(6.))
             .bg(rgb(PANEL))
             .text_color(rgb(ink))
-            .child(remark.text.clone());
+            .child(div().min_w_0().child(remark.note.text.clone()))
+            .children(undo);
         Some(match remark.at {
             Some(at) => gpui::anchored()
                 .position(at + pos(12., 16.))

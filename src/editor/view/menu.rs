@@ -76,8 +76,8 @@ pub(super) enum Item {
     Save(Vec<String>),
     Browse(String),
     Edit(String),
-    Put(String),
-    Take(String),
+    Put(String, bool),
+    Take(String, bool),
     Rename(Thing),
     Copy(PathBuf),
     Folder(PathBuf),
@@ -328,14 +328,14 @@ impl Editor {
     fn choices(&self) -> Option<&Choices> {
         match &self.popup.as_ref()?.face {
             Face::Choices(choices) => Some(choices),
-            Face::Naming(_) => None,
+            _ => None,
         }
     }
 
     fn choices_mut(&mut self) -> Option<&mut Choices> {
         match &mut self.popup.as_mut()?.face {
             Face::Choices(choices) => Some(choices),
-            Face::Naming(_) => None,
+            _ => None,
         }
     }
 
@@ -505,7 +505,7 @@ impl Editor {
         }
     }
 
-    fn take_choice(&mut self, item: Item, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn take_choice(&mut self, item: Item, window: &mut Window, cx: &mut Context<Self>) {
         let Some(at) = self.popup.as_ref().map(|popup| popup.at) else {
             return;
         };
@@ -551,8 +551,8 @@ impl Editor {
             Item::Save(cards) => self.name_saved(cards, at, window, cx),
             Item::Browse(kind) => self.browse_variants(kind, window, cx),
             Item::Edit(kind) => self.edit_node(&kind, window, cx),
-            Item::Put(kind) => self.put_in_library(&kind, at, cx),
-            Item::Take(kind) => self.take_from_library(&kind, at, cx),
+            Item::Put(kind, agreed) => self.put_in_library(&kind, agreed, at, cx),
+            Item::Take(kind, agreed) => self.take_from_library(&kind, agreed, at, cx),
             Item::Rename(thing) => self.rename_thing(thing, at, window, cx),
             Item::Copy(project) => self.copy_project(project, at, cx),
             Item::Folder(path) => cx.reveal_path(&path),

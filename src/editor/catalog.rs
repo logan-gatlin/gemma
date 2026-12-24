@@ -6,7 +6,7 @@ use super::{
     document::{Document, NODE_GONE},
     sources::{Sources, path_of, split},
     stash::{
-        in_trash,
+        Note,
         nodes::{self, Own},
     },
 };
@@ -853,7 +853,9 @@ impl Catalog {
             }
         }
         Document::new(stage).fit(&doc.loose.whole(&doc.graph))?;
-        super::packages::write(path, expected, Some(source)).map_err(could_not_save)
+        super::packages::write(path, expected, Some(source))
+            .map(drop)
+            .map_err(could_not_save)
     }
 
     pub fn trash(&mut self, doc: &mut Document, kind: &str) -> Result<(), String> {
@@ -862,13 +864,14 @@ impl Catalog {
         if doc.graph.nodes.iter().any(|node| node.kind == kind) {
             return Err(IN_USE.into());
         }
-        let (stem, name) = (&entry.stem, in_trash(&entry.metadata.name));
+        let stem = &entry.stem;
         let known = !self.sources.read_errors.contains_key(stem);
-        self.sources
+        let trashed = self
+            .sources
             .save(stem, known.then_some(&*entry.source), None)
             .map_err(|error| error.to_string())?;
+        doc.note = Some(Note::in_trash(&entry.metadata.name, trashed));
         self.entries.remove(kind);
-        doc.note = Some(name);
         Ok(())
     }
 
@@ -1415,9 +1418,13 @@ mod tests {
         let cards = ["color-1", "color-2", &third].map(str::to_owned);
         doc.delete(&cards.into()).unwrap();
         catalog.trash(&mut doc, &revised).unwrap();
-        assert_eq!(doc.note.as_deref(), Some("color is in the trash."));
-        let (_, catalog) = Catalog::open(paths.read().unwrap()).unwrap();
-        assert!(!catalog.entries.contains_key("color"));
+        let Note { text, trashed } = doc.note.take().unwrap();
+        assert_eq!(text, "color is in the trash.");
+        let files = paths.read().unwrap();
+        assert!(!files.nodes.contains_key("color"));
+        trashed.unwrap().restore().unwrap();
+        assert!(paths.read().unwrap().nodes.contains_key("color"));
+        let (_, catalog) = Catalog::open(files).unwrap();
         assert!(catalog.entries.contains_key("mix"));
     }
 

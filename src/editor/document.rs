@@ -6,6 +6,7 @@ use gemma::{
 use serde_json::json;
 use std::collections::{BTreeMap, HashSet};
 
+use super::stash::Note;
 #[cfg(test)]
 use super::words;
 
@@ -30,7 +31,7 @@ pub struct Document {
     pub(super) next_id: usize,
     pub(super) brought: Vec<Brought>,
     pub(super) loose: Loose,
-    pub(super) note: Option<String>,
+    pub(super) note: Option<Note>,
 }
 
 fn compatible_ports(
@@ -407,7 +408,7 @@ impl Document {
         }
         let cables = self.graph.connections.len();
         self.commit(candidate, true)?;
-        self.note = fit::left_out(0, cables - self.graph.connections.len());
+        self.note = fit::left_out(0, cables - self.graph.connections.len()).map(Note::from);
         self.next_id += 1;
         Ok(new_id)
     }

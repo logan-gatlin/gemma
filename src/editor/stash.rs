@@ -1,5 +1,6 @@
 pub mod nodes;
 mod store;
+mod trash;
 
 use super::{
     catalog::{Catalog, Library, NodeKind},
@@ -12,9 +13,10 @@ use super::{
 use nodes::{Own, Twins};
 use std::{collections::BTreeSet, path::PathBuf, sync::Arc};
 pub use store::{
-    Draft, NODES, Refusal, Setup, alike, discard, folder, list, picture, relocate, remove, rename,
-    save, title,
+    Draft, NODES, Refusal, Setup, alike, folder, list, picture, relocate, remove, rename, save,
+    title,
 };
+pub use trash::{Manifest, Note, Trashed, discard};
 
 #[derive(Debug, PartialEq)]
 pub struct Saved {
@@ -125,10 +127,6 @@ impl<'a> Kinds<'a> {
             None => format!("It needs the node {lost}, which is not in the library."),
         })
     }
-}
-
-pub fn in_trash(name: &str) -> String {
-    format!("{name} is in the trash.")
 }
 
 pub enum Goal {

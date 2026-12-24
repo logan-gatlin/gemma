@@ -3,7 +3,7 @@ use super::workspace::Workspace;
 use super::{
     disk::Seen,
     packages, projects,
-    stash::{self, nodes},
+    stash::{self, Trashed, nodes},
 };
 use gemma::{
     Kit, Project, Scripts,
@@ -117,19 +117,21 @@ impl Sources {
         stem: &str,
         expected: Option<&str>,
         source: Option<&str>,
-    ) -> io::Result<()> {
+    ) -> io::Result<Option<Trashed>> {
         if !self.writable(stem) {
             return Err(io::Error::other(
                 "Fork the installed package before editing it.",
             ));
         }
         let path = self.path(stem);
+        let trashed;
         if nodes::id(stem).is_some() {
-            packages::write(&path, expected, source)?;
+            trashed = packages::write(&path, expected, source)?;
         } else if let Some((package, id)) = stem.split_once('#')
             && (source.is_none() || !self.nodes.contains_key(stem))
         {
-            packages::node_file(self, stem, expected, source).map_err(io::Error::other)?;
+            trashed =
+                packages::node_file(self, stem, expected, source).map_err(io::Error::other)?;
             let pkg = Arc::make_mut(&mut self.project)
                 .packages
                 .get_mut(package)
@@ -140,9 +142,10 @@ impl Sources {
                 pkg.nodes.remove(id);
             }
         } else if source.is_none() && self.project.root.join("package.json").is_file() {
-            packages::node_file(self, stem, expected, source).map_err(io::Error::other)?;
+            trashed =
+                packages::node_file(self, stem, expected, source).map_err(io::Error::other)?;
         } else {
-            packages::write(&path, expected, source)?;
+            trashed = packages::write(&path, expected, source)?;
         }
         self.read_errors.remove(stem);
         if let Some(source) = source {
@@ -154,7 +157,7 @@ impl Sources {
             self.nodes.remove(stem);
             Arc::make_mut(&mut self.project).nodes.remove(stem);
         }
-        Ok(())
+        Ok(trashed)
     }
 }
 

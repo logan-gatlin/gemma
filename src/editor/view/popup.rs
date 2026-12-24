@@ -1,6 +1,6 @@
 use super::{
-    files::EDGE,
-    menu::{Choices, Whose},
+    files::{EDGE, buttons, panel, small},
+    menu::{Choices, Item, WIDTH, Whose},
     stash::Naming,
     *,
 };
@@ -16,6 +16,7 @@ pub(in crate::editor) struct Popup {
 pub(super) enum Face {
     Choices(Choices),
     Naming(Naming),
+    Asking(String, Item),
 }
 
 pub(super) fn popup_panel() -> Div {
@@ -69,6 +70,17 @@ impl Editor {
             None => false,
             Some(Face::Choices(_)) => self.choices_key(&e.keystroke, window, cx),
             Some(Face::Naming(_)) => self.naming_key(&e.keystroke.key, window, cx),
+            Some(Face::Asking(_, item)) => {
+                let item = item.clone();
+                match e.keystroke.key.as_str() {
+                    "escape" => self.shut_popup(window, cx),
+                    "enter" | "return" if !self.held_key.repeats => {
+                        self.take_choice(item, window, cx);
+                    }
+                    _ => {}
+                }
+                true
+            }
         }
     }
 
@@ -100,9 +112,34 @@ impl Editor {
                 }
             }
             Some(Face::Naming(_)) => _ = self.naming_key(way, window, cx),
-            None => {}
+            _ => {}
         }
         cx.notify();
+    }
+
+    pub(super) fn ask_first(&mut self, question: String, item: Item, at: Pos) {
+        self.open_popup(at, Face::Asking(question, item));
+    }
+
+    fn question(text: &str, item: &Item, cx: &mut Context<Self>) -> gpui::AnyElement {
+        let item = item.clone();
+        let cancel = cx.listener(|this, _: &MouseDownEvent, window, cx| {
+            cx.stop_propagation();
+            this.shut_popup(window, cx);
+        });
+        let agree = cx.listener(move |this, _: &MouseDownEvent, window, cx| {
+            cx.stop_propagation();
+            this.take_choice(item.clone(), window, cx);
+        });
+        panel(WIDTH)
+            .child(label(text.to_owned()))
+            .child(muted("The old one goes to the trash."))
+            .child(
+                buttons()
+                    .child(small("Cancel", false).on_mouse_down(MouseButton::Left, cancel))
+                    .child(small("Replace", true).on_mouse_down(MouseButton::Left, agree)),
+            )
+            .into_any_element()
     }
 
     pub(super) fn popup(
@@ -120,6 +157,7 @@ impl Editor {
             }
             Face::Choices(_) => (None, self.choices_panel(most, window, cx)),
             Face::Naming(naming) => (self.ring(naming), Some(self.naming_panel(naming, cx))),
+            Face::Asking(text, item) => (None, Some(Self::question(text, item, cx))),
         };
         let Some(panel) = panel else {
             self.popup = None;

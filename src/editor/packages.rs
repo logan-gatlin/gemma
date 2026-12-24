@@ -2,7 +2,7 @@ use super::{
     catalog::Catalog,
     disk::{blank, rights},
     sources::{Sources, split},
-    stash::{self, nodes},
+    stash::{self, Manifest, Trashed, nodes},
 };
 use gemma::{
     Project, bun_command,
@@ -115,7 +115,11 @@ fn differs(path: &Path, expected: &str) -> io::Result<bool> {
     }
 }
 
-pub(super) fn write(path: &Path, expected: Option<&str>, source: Option<&str>) -> io::Result<()> {
+pub(super) fn write(
+    path: &Path,
+    expected: Option<&str>,
+    source: Option<&str>,
+) -> io::Result<Option<Trashed>> {
     let real = expected.and_then(|_| path.canonicalize().ok());
     let real = real.as_deref().unwrap_or(path);
     let fill = |text: &str| {
@@ -134,11 +138,11 @@ pub(super) fn write(path: &Path, expected: Option<&str>, source: Option<&str>) -
         None => stash::discard(path),
         Some(file) if expected.is_none() => match file.persist_noclobber(path) {
             Err(e) if e.error.kind() == io::ErrorKind::AlreadyExists => Err(changed(path)),
-            result => Ok(result.map(drop)?),
+            result => Ok(result.map(|_| None)?),
         },
         Some(file) => {
             file.as_file().set_permissions(rights(real)?)?;
-            Ok(file.persist(real).map(drop)?)
+            Ok(file.persist(real).map(|_| None)?)
         }
     }
 }
@@ -256,7 +260,7 @@ pub(super) fn node_file(
     stem: &str,
     expected: Option<&str>,
     source: Option<&str>,
-) -> Result<(), String> {
+) -> Result<Option<Trashed>, String> {
     let (owner, id) = split(stem);
     let dir = owner_dir(&files.project, owner)?;
     let manifest = dir.join("package.json");
@@ -291,8 +295,9 @@ pub(super) fn node_file(
             .nodes
             .iter()
             .any(|(other, file)| other != stem && file == &path);
+    let mut trashed = None;
     if change_file {
-        write(&path, expected, source).map_err(|e| e.to_string())?;
+        trashed = write(&path, expected, source).map_err(|e| e.to_string())?;
     }
     let updated = pretty(&data);
     if let Err(error) = write(&manifest, Some(&before), Some(&updated)) {
@@ -302,8 +307,15 @@ pub(super) fn node_file(
         return Err(error.to_string());
     }
     let manifests = &mut Arc::make_mut(&mut files.project).manifests;
-    manifests.insert(manifest, updated.into_bytes());
-    Ok(())
+    manifests.insert(manifest.clone(), updated.clone().into_bytes());
+    if let Some(trashed) = &mut trashed {
+        trashed.manifest = Some(Manifest {
+            path: manifest,
+            before,
+            after: updated,
+        });
+    }
+    Ok(trashed)
 }
 
 pub(super) fn module_path(project: &Project, owner: &str, name: &str) -> Result<PathBuf, String> {
@@ -990,8 +1002,12 @@ mod tests {
         let source = Some("export default {};");
         files.save("local#one", None, source).unwrap();
         assert!(paths.read().unwrap() == files);
-        files.save("local#one", source, None).unwrap();
+        let whole = files.clone();
+        let trashed = files.save("local#one", source, None).unwrap();
         assert!(paths.read().unwrap() == files);
+        trashed.unwrap().restore().unwrap();
+        assert!(paths.read().unwrap() == whole);
+        whole.clone().save("local#one", source, None).unwrap();
         let manifest = paths.root.join("libraries/local/package.json");
         let mut changed = read_json(&manifest).unwrap().1;
         changed["description"] = json!("external");

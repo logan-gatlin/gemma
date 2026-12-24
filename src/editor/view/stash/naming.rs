@@ -151,7 +151,7 @@ impl Editor {
     pub(in crate::editor::view) fn popup_busy(&self) -> bool {
         self.popup.as_ref().is_some_and(|popup| match &popup.face {
             Face::Naming(naming) => naming.work.is_some(),
-            Face::Choices(_) => false,
+            _ => false,
         })
     }
 
@@ -248,7 +248,7 @@ impl Editor {
             }
         };
         let agreed = naming.replace.as_ref().is_some_and(|old| alike(old, &name));
-        let (work, said): (gpui::Task<Result<(), Refusal>>, _) = match &naming.goal {
+        let (work, said): (gpui::Task<Result<Option<PathBuf>, Refusal>>, _) = match &naming.goal {
             Goal::Rename(thing) => {
                 let thing = thing.clone();
                 let Some((old, path)) = self.named_thing(&thing) else {
@@ -257,10 +257,11 @@ impl Editor {
                 let name = name.clone();
                 let work = cx.background_spawn(async move {
                     match thing {
-                        Thing::Node(_) => nodes::rename(&path, &old, &name),
-                        Thing::Saved(_) => rename(&path, &name).map(drop),
-                        Thing::Project(_) => home::rename(&path, &name),
+                        Thing::Node(_) => nodes::rename(&path, &old, &name)?,
+                        Thing::Saved(_) => _ = rename(&path, &name)?,
+                        Thing::Project(_) => return home::rename(&path, &name).map(Some),
                     }
+                    Ok(None)
                 });
                 (work, None)
             }
@@ -272,8 +273,10 @@ impl Editor {
                     return self.shut_popup(window, cx);
                 };
                 let node = draft.setup.node.clone();
-                let work =
-                    cx.background_spawn(async move { save(&folder, draft, agreed).map(drop) });
+                let work = cx.background_spawn(async move {
+                    save(&folder, draft, agreed)?;
+                    Ok(None)
+                });
                 (work, Some((main, node)))
             }
         };
@@ -292,12 +295,16 @@ impl Editor {
 
     fn named(
         &mut self,
-        done: Result<(), Refusal>,
+        done: Result<Option<PathBuf>, Refusal>,
         name: String,
         said: Option<(String, Option<String>)>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if let Ok(Some(project)) = &done {
+            self.gallery
+                .update(cx, |gallery, _| gallery.keep_mark(project.clone()));
+        }
         self.look_again(cx);
         let Some(at) = self.popup.as_ref().map(|popup| popup.at) else {
             return;
@@ -316,7 +323,7 @@ impl Editor {
             }
             (Err(Refusal::Taken(old)), Some(_)) => naming.replace = Some(old),
             (Err(Refusal::Taken(old)), None) => {
-                naming.trouble = Some(format!("There is already one with the name {old}."));
+                naming.trouble = Some(taken(&old));
             }
             (Err(Refusal::Other(reason)), _) => naming.trouble = Some(reason),
         }
@@ -451,7 +458,7 @@ impl Editor {
             if sure {
                 format!("Replace {old}? The old one goes to the trash.")
             } else {
-                format!("There is already one with the name {old}.")
+                taken(&old)
             }
         });
         let verb = match &naming.goal {

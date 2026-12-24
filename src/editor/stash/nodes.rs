@@ -1,4 +1,7 @@
-use super::store::{NODES, Refusal, discard, title};
+use super::{
+    discard,
+    store::{NODES, Refusal, title},
+};
 use crate::editor::{
     catalog::{Library, NodeKind},
     packages,
@@ -109,11 +112,17 @@ impl Own {
         }
     }
 
-    pub fn put(&self, folder: &Path) -> io::Result<()> {
+    pub fn put(&self, folder: &Path, agreed: bool) -> Result<(), Refusal> {
         if let Some(old) = self.kept(folder) {
+            if fs::read_to_string(&old)? == *self.source {
+                return Ok(());
+            }
+            if !agreed {
+                return Err(Refusal::Taken(self.name.clone()));
+            }
             discard(&old)?;
         }
-        self.write(folder)
+        Ok(self.write(folder)?)
     }
 
     fn kept(&self, folder: &Path) -> Option<PathBuf> {
@@ -129,6 +138,7 @@ impl Own {
             None,
             Some(&self.source),
         )
+        .map(drop)
     }
 
     fn file(&self) -> String {
@@ -140,7 +150,7 @@ impl Own {
 pub fn take(own: &Path, copy: &Path) -> io::Result<()> {
     let source = fs::read_to_string(own)?;
     discard(copy)?;
-    packages::write(copy, None, Some(&source))
+    packages::write(copy, None, Some(&source)).map(drop)
 }
 
 pub fn rename(path: &Path, old: &str, new: &str) -> Result<(), Refusal> {
@@ -148,7 +158,8 @@ pub fn rename(path: &Path, old: &str, new: &str) -> Result<(), Refusal> {
     let source = fs::read_to_string(path)?;
     let text = renamed(&source, old, &new)
         .ok_or_else(|| Refusal::Other("Its code makes the name. Change it there.".into()))?;
-    Ok(packages::write(path, Some(&source), Some(&text))?)
+    packages::write(path, Some(&source), Some(&text))?;
+    Ok(())
 }
 
 fn renamed(source: &str, old: &str, new: &str) -> Option<String> {

@@ -239,7 +239,7 @@ impl Editor {
         .into_iter()
         .filter_map(|(what, error)| Some(format!("{what}: {}", explain(error.as_ref()?))))
         .collect();
-        problems.extend(self.remark.iter().map(|remark| explain(&remark.text)));
+        problems.extend(self.remark.iter().map(|remark| explain(&remark.note.text)));
         let subject = self.film.as_ref().expect("a film").subject();
         for node in &worker.snapshot.graph.nodes {
             let Some(definition) = worker.library.get(&node.kind) else {

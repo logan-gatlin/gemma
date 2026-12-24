@@ -4,7 +4,7 @@ use gemma::{Connection, Endpoint, Error, Graph, LiveGraph, Node};
 use serde_json::Value;
 
 use super::{Document, Refusal};
-use crate::editor::words;
+use crate::editor::{stash::Note, words};
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Loose {
@@ -147,7 +147,7 @@ impl Document {
         let loose = self.fit(&graph)?;
         let settings = loose.settings.iter();
         let settings = settings.filter(|setting| setting.left.is_none());
-        self.note = left_out(settings.count(), loose.cables.len());
+        self.note = left_out(settings.count(), loose.cables.len()).map(Note::from);
         Ok(())
     }
 

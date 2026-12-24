@@ -334,6 +334,11 @@ impl Gallery {
         }
     }
 
+    pub(in crate::editor::view) fn keep_mark(&mut self, project: PathBuf) {
+        self.chosen = true;
+        self.marked = Some(project);
+    }
+
     pub(in crate::editor::view) fn chosen(&self) -> Option<(PathBuf, Pos)> {
         let at = self.at();
         let corner = self.grid.picture(at).origin + pos(24., HEAD + 24. - self.travel.end());

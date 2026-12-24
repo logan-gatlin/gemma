@@ -30,7 +30,7 @@ use super::{
     parts::Displays,
     playback::{Command, Playback, Status},
     sources::{Code, Paths, Sources},
-    stash::{Fit, Fitted, Goal},
+    stash::{Fit, Fitted, Goal, Note},
     workspace::{self, Layout, Revision, Workspace},
 };
 pub(super) use file::{Arrival, Fate, close};
@@ -256,7 +256,7 @@ pub struct Edited {
     pub fitted: Option<Box<Fitted>>,
     pub faces: BTreeMap<String, Arc<Display>>,
     pub port: Option<Box<Endpoint>>,
-    pub note: Option<String>,
+    pub note: Option<Note>,
     pub error: Option<Refusal>,
 }
 
@@ -282,7 +282,7 @@ pub enum Reply {
         controls: Option<Box<Previews>>,
         workspace: Result<Layout, String>,
         first_run: bool,
-        note: Option<String>,
+        note: Option<Note>,
         warning: Option<String>,
         library: Library,
         snapshot: Snapshot,
@@ -2265,7 +2265,7 @@ mod tests {
             panic!("not open");
         };
         assert_eq!(
-            note.as_deref(),
+            note.as_ref().map(|note| &*note.text),
             Some("Left out 1 setting and 1 cable that no longer fit.")
         );
         worker.receive(reply).unwrap();

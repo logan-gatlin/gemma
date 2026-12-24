@@ -13,13 +13,12 @@ use crate::editor::{
     clipboard::Transfer,
     projects::{self, home},
     sources::{editable, split},
-    stash::{Kinds, Saved, folder, in_trash, list, remove},
+    stash::{Kinds, Note, Refusal, Saved, Trashed, folder, list, remove},
 };
 use gpui::{ScrollHandle, Task};
 pub(super) use naming::Naming;
 use photos::Photos;
 use std::{
-    io,
     path::{Path, PathBuf},
     sync::Arc,
 };
@@ -38,6 +37,10 @@ pub(super) enum Thing {
     Node(String),
     Saved(Arc<Saved>),
     Project(PathBuf),
+}
+
+fn taken(name: &str) -> String {
+    format!("There is already one with the name {name}.")
 }
 
 impl Stash {
@@ -128,31 +131,45 @@ impl Editor {
                 self.act_at(at);
                 self.worker.queue(Edit::Trash(kind));
             }
-            Thing::Saved(saved) => {
-                let done = in_trash(&saved.name);
-                self.do_with_library(move || remove(&saved.path), done, at, cx);
-            }
-            Thing::Project(path) => {
-                let done = in_trash(&projects::title(&path));
-                self.do_with_library(move || home::remove(&path), done, at, cx);
-            }
+            Thing::Saved(saved) => self.work(at, cx, move || {
+                Ok(Some(Note::in_trash(&saved.name, remove(&saved.path)?)))
+            }),
+            Thing::Project(path) => self.work(at, cx, move || {
+                let name = projects::title(&path);
+                Ok(Some(Note::in_trash(&name, home::remove(&path)?)))
+            }),
         }
     }
 
-    fn do_with_library(
+    pub(super) fn bring_back(&mut self, trashed: Trashed, cx: &mut Context<Self>) {
+        self.work(self.pointer, cx, move || {
+            trashed.restore()?;
+            Ok(None)
+        });
+    }
+
+    pub(super) fn copy_project(&mut self, project: PathBuf, at: Pos, cx: &mut Context<Self>) {
+        self.work(at, cx, move || {
+            home::duplicate(&project)?;
+            Ok(None)
+        });
+    }
+
+    fn work(
         &mut self,
-        work: impl FnOnce() -> io::Result<()> + Send + 'static,
-        done: String,
         at: Pos,
         cx: &mut Context<Self>,
+        work: impl FnOnce() -> Result<Option<Note>, Refusal> + Send + 'static,
     ) {
         let work = cx.background_spawn(async move { work() });
         cx.spawn(async move |this, cx| {
             let result = work.await;
             let _ = this.update(cx, |this, cx| {
                 match result {
-                    Ok(()) => this.say(at, done, cx),
-                    Err(error) => this.refuse_at(at, error.to_string()),
+                    Ok(Some(note)) => this.say(at, note, cx),
+                    Ok(None) => {}
+                    Err(Refusal::Taken(name)) => this.refuse_at(at, taken(&name)),
+                    Err(Refusal::Other(reason)) => this.refuse_at(at, reason),
                 }
                 this.look_again(cx);
                 cx.notify();
@@ -175,21 +192,6 @@ impl Editor {
         }
         let shared = whole && self.gallery.read(cx).shares(&own, project);
         shared.then_some("Its folder has other projects in it.")
-    }
-
-    pub(super) fn copy_project(&mut self, project: PathBuf, at: Pos, cx: &mut Context<Self>) {
-        let work = cx.background_spawn(async move { home::duplicate(&project) });
-        cx.spawn(async move |this, cx| {
-            let result = work.await;
-            let _ = this.update(cx, |this, cx| {
-                if let Err(error) = result {
-                    this.refuse_at(at, error.to_string());
-                }
-                this.look_again(cx);
-                cx.notify();
-            });
-        })
-        .detach();
     }
 
     fn look_again(&mut self, cx: &mut Context<Self>) {

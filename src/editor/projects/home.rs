@@ -2,7 +2,7 @@ use super::{USUAL, apart, title};
 use crate::editor::{
     project_preview::copy_preview,
     sources::Code,
-    stash::{self, Refusal, discard},
+    stash::{self, Refusal, Trashed, discard},
 };
 use gemma::Graph;
 use std::{
@@ -432,10 +432,10 @@ fn owned(project: &Path) -> io::Result<PathBuf> {
     own(project).ok_or_else(|| io::Error::other("It is not in your projects folder."))
 }
 
-pub fn rename(project: &Path, name: &str) -> Result<(), Refusal> {
+pub fn rename(project: &Path, name: &str) -> Result<PathBuf, Refusal> {
     let name = stash::title(name).map_err(Refusal::Other)?;
     if name == title(project) {
-        return Ok(());
+        return Ok(project.to_owned());
     }
     let (from, old) = (owned(project)?, project.canonicalize()?);
     let (to, new) = if from.is_dir() {
@@ -449,8 +449,9 @@ pub fn rename(project: &Path, name: &str) -> Result<(), Refusal> {
     if let Some(list) = super::memory() {
         let _ = super::follow(&list, &from, &to);
     }
-    copy_preview(&old, &new.canonicalize()?);
-    Ok(())
+    let new = new.canonicalize()?;
+    copy_preview(&old, &new);
+    Ok(new)
 }
 
 pub fn duplicate(project: &Path) -> io::Result<()> {
@@ -480,7 +481,7 @@ pub fn duplicate(project: &Path) -> io::Result<()> {
     Ok(())
 }
 
-pub fn remove(project: &Path) -> io::Result<()> {
+pub fn remove(project: &Path) -> io::Result<Option<Trashed>> {
     discard(&owned(project)?)
 }
 
@@ -759,8 +760,10 @@ pub(in crate::editor) mod tests {
         duplicate(&new).unwrap();
         let copy = top.join("Night copy");
         assert!(copy.join(USUAL).is_file() && copy.join("nodes/a.js").is_file());
-        remove(&copy.join(USUAL)).unwrap();
+        let trashed = remove(&copy.join(USUAL)).unwrap().unwrap();
         assert!(!copy.exists() && new.is_file());
+        trashed.restore().unwrap();
+        assert!(copy.join("nodes/a.js").is_file());
 
         let folder = tempfile::tempdir_in("target").unwrap();
         let own = put(folder.path().join(USUAL), "{}");

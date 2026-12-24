@@ -1,4 +1,4 @@
-use super::{Card, Own, Saved};
+use super::{Card, Own, Saved, Trashed, discard};
 use crate::editor::{disk::Stamp, project_preview::bounded, projects::home, workspace::Workspace};
 use gemma::{Graph, Project};
 use serde::{Deserialize, Serialize};
@@ -38,39 +38,6 @@ pub fn folder(_: &Path) -> Option<PathBuf> {
             .map(|dir| dir.join("Gemma").join("Library")),
     };
     folder.map(|dir| dir.canonicalize().unwrap_or(dir))
-}
-
-pub fn discard(path: &Path) -> io::Result<()> {
-    if fs::symlink_metadata(path).is_err_and(|e| e.kind() == io::ErrorKind::NotFound) {
-        return Ok(());
-    }
-    #[cfg(test)]
-    let gone = match path.is_dir() {
-        true => fs::remove_dir_all(path),
-        false => fs::remove_file(path),
-    };
-    #[cfg(not(test))]
-    let gone = trashed(path);
-    gone.map_err(|error| io::Error::other(format!("It could not go to the trash. {error}")))
-}
-
-#[cfg(all(not(test), target_os = "linux"))]
-fn trashed(path: &Path) -> io::Result<()> {
-    if path.is_symlink() {
-        return fs::remove_file(path);
-    }
-    let file = fs::File::open(path)?;
-    let trashed = ashpd::desktop::trash::trash_file(&file);
-    futures::executor::block_on(trashed).map_err(io::Error::other)
-}
-
-#[cfg(all(not(test), target_os = "macos"))]
-fn trashed(path: &Path) -> io::Result<()> {
-    use objc2_foundation::{NSFileManager, NSURL};
-    let url = NSURL::from_file_path(path).ok_or(io::ErrorKind::InvalidInput)?;
-    NSFileManager::defaultManager()
-        .trashItemAtURL_resultingItemURL_error(&url, None)
-        .map_err(|error| io::Error::other(error.localizedDescription().to_string()))
 }
 
 #[derive(Serialize, Deserialize)]
@@ -458,12 +425,12 @@ pub fn relocate(from: &Path, to: &Path) -> Result<(), Refusal> {
     Ok(fs::rename(from, to)?)
 }
 
-pub fn remove(saved: &Path) -> io::Result<()> {
-    discard(saved)?;
+pub fn remove(saved: &Path) -> io::Result<Option<Trashed>> {
+    let trashed = discard(saved)?;
     if let Some(shelf) = saved.parent() {
         let _ = fs::remove_dir(shelf);
     }
-    Ok(())
+    Ok(trashed)
 }
 
 fn brought(saved: &Path, path: &str) -> Option<PathBuf> {
@@ -826,7 +793,10 @@ pub(in crate::editor) mod tests {
         desk.fit(&saved, goal).unwrap();
         assert_eq!(desk.doc.graph.nodes.len(), 2);
         let note = desk.doc.note.take().unwrap();
-        assert_eq!(note, "Left out 1 setting and 1 cable that no longer fit.");
+        assert_eq!(
+            note.text,
+            "Left out 1 setting and 1 cable that no longer fit."
+        );
     }
 
     #[test]
@@ -936,7 +906,7 @@ pub(in crate::editor) mod tests {
         other.keep(&desk.shelf).unwrap();
         let kept = desk.shelf.join("Nodes/dial.js");
         assert_eq!(fs::read_to_string(&kept).unwrap(), dial(1));
-        other.put(&desk.shelf).unwrap();
+        other.put(&desk.shelf, true).unwrap();
         assert_eq!(fs::read_to_string(&kept).unwrap(), dial(2));
 
         let mut desk = {

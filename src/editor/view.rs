@@ -1052,7 +1052,7 @@ impl Render for Editor {
             .children(gallery)
             .when(self.file().is_some(), |s| s.child(self.add_button(now, cx)))
             .children(flying)
-            .children(self.remark())
+            .children(self.remark(cx))
             .children(popup)
             .when_some(self.film.as_ref(), |s, film| {
                 s.child(
