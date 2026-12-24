@@ -41,22 +41,18 @@ pub fn render(
     } else {
         Cow::Borrowed(icon)
     };
-    let mut options = usvg::Options {
+    static FONTS: LazyLock<usvg::FontdbResolver> = LazyLock::new(usvg::FontdbResolver::system);
+    let options = usvg::Options {
         style_sheet: Some(format!("svg {{ color: #{accent:06x}; }}")),
-        image_href_resolver: usvg::ImageHrefResolver {
-            resolve_string: Box::new(|_, _| None),
-            resolve_data: Box::new(|_, _, _| None),
-        },
         ..Default::default()
     };
-    if svg.contains("<text") {
-        static FONTS: LazyLock<Arc<usvg::fontdb::Database>> = LazyLock::new(|| {
-            let mut db = usvg::fontdb::Database::new();
-            db.load_system_fonts();
-            Arc::new(db)
-        });
-        options.fontdb = FONTS.clone();
-    }
+    let resolvers = usvg::Resolvers {
+        image_href: usvg::ImageHrefResolver {
+            resolve_string: Box::new(|_, _, _| None),
+            resolve_data: Box::new(|_, _, _, _| None),
+        },
+        font: &*FONTS,
+    };
     let fit = |size: usvg::Size| {
         let (w, h) = (size.width(), size.height());
         let scale = (width as f32 / w).min(height as f32 / h);
@@ -64,10 +60,10 @@ pub fn render(
         let dy = (height as f32 - h * scale) / 2.;
         tiny_skia::Transform::from_row(scale, 0., 0., scale, dx, dy)
     };
-    if let Some(pixmap) = coverage::render(&svg, &options, (width, height), fit) {
+    if let Some(pixmap) = coverage::render(&svg, &options, &resolvers, (width, height), fit) {
         return Ok(texture(pixmap));
     }
-    let tree = usvg::Tree::from_str(&svg, &options).map_err(|e| e.to_string())?;
+    let tree = usvg::Tree::from_str(&svg, &options, &resolvers).map_err(|e| e.to_string())?;
     let mut pixmap = tiny_skia::Pixmap::new(width, height).ok_or("invalid SVG dimensions")?;
     resvg::render(&tree, fit(tree.size()), &mut pixmap.as_mut());
     Ok(texture(pixmap))

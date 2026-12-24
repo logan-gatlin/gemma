@@ -1,7 +1,7 @@
 use sha2::{Digest, Sha256};
 use std::{
     env, fs,
-    io::{self, Read},
+    io::{self, Cursor, Read},
     path::{Path, PathBuf},
     time::Duration,
 };
@@ -23,20 +23,21 @@ fn asset() -> String {
     format!("bun-{os}-{arch}{libc}{cpu}.zip")
 }
 
-fn digest(mut reader: impl Read) -> io::Result<String> {
-    let mut hash = Sha256::new();
-    io::copy(&mut reader, &mut hash)?;
-    Ok(format!("{:x}", hash.finalize()))
+fn digest(bytes: &[u8]) -> String {
+    let hash = Sha256::digest(bytes);
+    hash.iter().map(|b| format!("{b:02x}")).collect()
 }
 
-fn fetch(name: &str, expected: &str, path: &Path) -> Result<(), Box<dyn std::error::Error>> {
+fn fetch(name: &str, expected: &str, path: &Path) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
     if let Some(source) = env::var_os("GEMMA_BUN_ARCHIVE") {
         let source = PathBuf::from(source);
         println!("cargo:rerun-if-changed={}", source.display());
         fs::copy(source, path)?;
     } else {
-        if path.is_file() && digest(fs::File::open(path)?)? == expected {
-            return Ok(());
+        if let Ok(bytes) = fs::read(path)
+            && digest(&bytes) == expected
+        {
+            return Ok(bytes);
         }
         let url = format!("https://github.com/oven-sh/bun/releases/download/bun-v{VERSION}/{name}");
         let mut response = ureq::get(&url)
@@ -49,10 +50,11 @@ fn fetch(name: &str, expected: &str, path: &Path) -> Result<(), Box<dyn std::err
             &mut fs::File::create(path)?,
         )?;
     }
-    if digest(fs::File::open(path)?)? != expected {
+    let bytes = fs::read(path)?;
+    if digest(&bytes) != expected {
         return Err(format!("SHA-256 mismatch for Bun {VERSION} {name}").into());
     }
-    Ok(())
+    Ok(bytes)
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -67,16 +69,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .ok_or_else(|| format!("No bundled Bun release for {}", env::var("TARGET").unwrap()))?
         .0;
     let path = PathBuf::from(env::var_os("OUT_DIR").unwrap()).join("bun.zip");
-    fetch(&name, sha, &path).map_err(|e| format!(
+    let archive = fetch(&name, sha, &path).map_err(|e| format!(
         "Could not bundle Bun {VERSION} ({name}): {e}. Set GEMMA_BUN_ARCHIVE to the official release ZIP for an offline build."
     ))?;
-    let mut zip = zip::ZipArchive::new(fs::File::open(path)?)?;
+    let mut zip = zip::ZipArchive::new(Cursor::new(archive))?;
     let executable = zip
         .file_names()
+        .flatten()
         .find(|name| matches!(name.rsplit('/').next(), Some("bun" | "bun.exe")))
         .ok_or("Missing Bun executable in archive")?
-        .to_owned();
-    let hash = digest(zip.by_name(&executable)?)?;
+        .into_owned();
+    let mut bytes = vec![];
+    zip.by_name(&executable)?.read_to_end(&mut bytes)?;
+    let hash = digest(&bytes);
     println!("cargo:rustc-env=BUN_ENTRY={executable}");
     println!("cargo:rustc-env=BUN_SHA256={hash}");
     println!("cargo:rustc-env=BUN_VERSION={VERSION}");

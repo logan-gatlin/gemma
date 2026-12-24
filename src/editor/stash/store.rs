@@ -54,16 +54,23 @@ pub fn discard(path: &Path) -> io::Result<()> {
     gone.map_err(|error| io::Error::other(format!("It could not go to the trash. {error}")))
 }
 
-#[cfg(not(test))]
-fn trashed(path: &Path) -> Result<(), trash::Error> {
-    #[allow(unused_mut)]
-    let mut trash = trash::TrashContext::default();
-    #[cfg(target_os = "macos")]
-    {
-        use trash::macos::{DeleteMethod, TrashContextExtMacos as _};
-        trash.set_delete_method(DeleteMethod::NsFileManager);
+#[cfg(all(not(test), target_os = "linux"))]
+fn trashed(path: &Path) -> io::Result<()> {
+    if path.is_symlink() {
+        return fs::remove_file(path);
     }
-    trash.delete(path)
+    let file = fs::File::open(path)?;
+    let trashed = ashpd::desktop::trash::trash_file(&file);
+    futures::executor::block_on(trashed).map_err(io::Error::other)
+}
+
+#[cfg(all(not(test), target_os = "macos"))]
+fn trashed(path: &Path) -> io::Result<()> {
+    use objc2_foundation::{NSFileManager, NSURL};
+    let url = NSURL::from_file_path(path).ok_or(io::ErrorKind::InvalidInput)?;
+    NSFileManager::defaultManager()
+        .trashItemAtURL_resultingItemURL_error(&url, None)
+        .map_err(|error| io::Error::other(error.localizedDescription().to_string()))
 }
 
 #[derive(Serialize, Deserialize)]

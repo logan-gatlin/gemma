@@ -1,7 +1,7 @@
 use sha2::{Digest, Sha256};
 use std::{
     env, fs,
-    io::{self, Cursor, Write},
+    io::{self, BufRead, BufReader, Cursor, Write},
     path::{Path, PathBuf},
     process::Command,
     sync::Mutex,
@@ -32,9 +32,19 @@ fn valid(path: &Path) -> io::Result<bool> {
             return Ok(false);
         }
     }
+    let mut file = BufReader::with_capacity(1 << 16, fs::File::open(path)?);
     let mut hash = Sha256::new();
-    io::copy(&mut fs::File::open(path)?, &mut hash)?;
-    Ok(format!("{:x}", hash.finalize()) == env!("BUN_SHA256"))
+    loop {
+        let bytes = file.fill_buf()?;
+        if bytes.is_empty() {
+            let hash = hash.finalize();
+            let hash: String = hash.iter().map(|b| format!("{b:02x}")).collect();
+            return Ok(hash == env!("BUN_SHA256"));
+        }
+        hash.update(bytes);
+        let read = bytes.len();
+        file.consume(read);
+    }
 }
 
 fn install(dir: &Path) -> io::Result<PathBuf> {

@@ -104,7 +104,7 @@ pub(super) fn check(text: &str, validation: Option<&Validation>) -> Option<Diagn
         ValidationError::Function {
             handle,
             name,
-            source: FunctionError::InvalidReturnType(_),
+            source: FunctionError::InvalidReturnType { .. },
             ..
         } => {
             if let Some(result) = &module.functions[*handle].result {
@@ -137,7 +137,9 @@ mod tests {
         let bad = "// α\nfn readSample(s: Sample) -> f32 { return s.typo; }";
         assert_eq!(run(bad).unwrap().offset, bad.find("typo"));
         let bad_return = run("fn readSample(s: Sample) -> f32 { return true; }").unwrap();
-        assert!(bad_return.summary.contains("must return f32"));
+        assert_eq!(bad_return.summary, "expected `f32`, found `bool`");
+        let no_return = run("fn readSample(s: Sample) -> f32 { return; }").unwrap();
+        assert!(no_return.summary.contains("must return f32"));
         let partial = "fn readSample(s: Sample) -> f32 { return s.value;";
         let error = run(partial).unwrap();
         assert_eq!(error.offset, Some(partial.len()), "{}", error.full);

@@ -1,4 +1,4 @@
-use rodio::{Decoder, OutputStreamBuilder, Source};
+use rodio::{Decoder, DeviceSinkBuilder, Source};
 use std::{io::Cursor, sync::mpsc, thread, time::Duration};
 
 #[derive(Clone, Copy)]
@@ -34,7 +34,7 @@ impl Audio {
         let _ = thread::Builder::new()
             .name("cable sounds".into())
             .spawn(move || {
-                let Ok(mut stream) = OutputStreamBuilder::open_default_stream() else {
+                let Ok(mut stream) = DeviceSinkBuilder::open_default_sink() else {
                     return;
                 };
                 stream.log_on_drop(false);
@@ -48,11 +48,13 @@ impl Audio {
 #[cfg(test)]
 mod tests {
     use super::*;
+
     #[test]
     fn clicks_are_distinct_bounded_and_decay_to_silence() {
         let [seat, release] = [Click::Seat, Click::Release].map(|click| {
             let source = click.source();
-            assert_eq!((source.channels(), source.sample_rate()), (1, 48_000));
+            let (channels, rate) = (source.channels().get(), source.sample_rate().get());
+            assert_eq!((channels, rate), (1, 48_000));
             source.collect::<Vec<_>>()
         });
         assert_ne!(seat, release);

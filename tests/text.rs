@@ -63,14 +63,19 @@ fn close(actual: &Value, expected: &Value, tolerance: f64) {
 }
 
 fn reference(width: u32, height: u32, text: &str) -> usvg::Tree {
-    let mut options = usvg::Options::default();
-    options
-        .fontdb_mut()
-        .load_fonts_dir("libraries/graphics/fonts");
+    let fonts = usvg::FontdbResolver::new(|| {
+        let mut fonts = usvg::fontdb::Database::new();
+        fonts.load_fonts_dir("libraries/graphics/fonts");
+        fonts
+    });
+    let resolvers = usvg::Resolvers {
+        font: &fonts,
+        ..Default::default()
+    };
     let svg = format!(
         r#"<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" font-family="Noto Sans" xml:space="preserve">{text}</svg>"#
     );
-    usvg::Tree::from_str(&svg, &options).unwrap()
+    usvg::Tree::from_str(&svg, &Default::default(), &resolvers).unwrap()
 }
 
 type Contour = Vec<[f64; 2]>;

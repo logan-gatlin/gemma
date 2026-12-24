@@ -665,7 +665,8 @@ async fn pictures_agree_with_another_renderer_and_with_the_face_of_a_node() {
         let mine = premultiplied(&mine);
         let tree = resvg::usvg::Tree::from_str(
             drawing["svg"].as_str().unwrap(),
-            &resvg::usvg::Options::default(),
+            &Default::default(),
+            &Default::default(),
         )
         .unwrap();
         let mut theirs = resvg::tiny_skia::Pixmap::new(160, 120).unwrap();

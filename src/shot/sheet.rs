@@ -1,6 +1,6 @@
 use image::{Rgb, RgbImage, imageops};
 use resvg::{tiny_skia, usvg};
-use std::{path::Path, sync::Arc};
+use std::path::Path;
 
 const GAP: u32 = 16;
 const LABEL: u32 = 26;
@@ -65,8 +65,9 @@ fn write(sheet: &mut RgbImage, text: &str, x: u32, y: u32) {
     for font in crate::fonts::all() {
         fonts.load_font_data(font.into_owned());
     }
-    let options = usvg::Options {
-        fontdb: Arc::new(fonts),
+    let fonts = usvg::FontdbResolver::new(move || fonts);
+    let resolvers = usvg::Resolvers {
+        font: &fonts,
         ..Default::default()
     };
     let width = sheet.width() - x;
@@ -74,7 +75,7 @@ fn write(sheet: &mut RgbImage, text: &str, x: u32, y: u32) {
         r##"<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{LABEL}"><text
         x="2" y="18" font-family="Noto Sans" font-size="15" fill="#e8ecf4">{text}</text></svg>"##
     );
-    let Ok(tree) = usvg::Tree::from_str(&svg, &options) else {
+    let Ok(tree) = usvg::Tree::from_str(&svg, &Default::default(), &resolvers) else {
         return;
     };
     let mut line = tiny_skia::Pixmap::new(width, LABEL).unwrap();

@@ -79,6 +79,7 @@ impl Dialog<'_> {
             },
         };
         use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
+        use url::Url;
 
         let owner = (gpui::guess_compositor() == "Wayland").then(|| {
             let surface = HasWindowHandle::window_handle(window).ok()?.as_raw();
@@ -127,9 +128,12 @@ impl Dialog<'_> {
                 }
             };
             match chosen.await {
-                Ok(files) => match files.uris().first().map(|uri| uri.to_file_path()) {
-                    Some(Ok(path)) => Ok(Some(path)),
-                    Some(Err(())) => Err("The file is not on this computer.".into()),
+                Ok(files) => match files.uris().first() {
+                    Some(uri) => Url::parse(uri.as_str())
+                        .ok()
+                        .and_then(|uri| uri.to_file_path().ok())
+                        .map(Some)
+                        .ok_or_else(|| "The file is not on this computer.".into()),
                     None => Ok(None),
                 },
                 Err(Error::Response(ResponseError::Cancelled | ResponseError::Other)) => Ok(None),

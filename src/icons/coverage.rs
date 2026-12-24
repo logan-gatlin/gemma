@@ -61,6 +61,7 @@ thread_local! {
 pub fn render(
     svg: &str,
     options: &usvg::Options,
+    resolvers: &usvg::Resolvers,
     (width, height): (u32, u32),
     fit: impl Fn(usvg::Size) -> Transform,
 ) -> Option<Pixmap> {
@@ -70,7 +71,7 @@ pub fn render(
     }
     SHAPES.with_borrow_mut(|known| {
         let (short, starts, mut shapes) = shorten(svg, &long, known)?;
-        let picture = plain_tree(&short, &starts, options).and_then(|tree| {
+        let picture = plain_tree(&short, &starts, options, resolvers).and_then(|tree| {
             let mut picture = Picture {
                 map: Pixmap::new(width, height)?,
                 shapes: &mut shapes,
@@ -139,7 +140,12 @@ fn shorten(
     Some((short, starts, shapes))
 }
 
-fn plain_tree(short: &str, starts: &[usize], options: &usvg::Options) -> Option<usvg::Tree> {
+fn plain_tree(
+    short: &str,
+    starts: &[usize],
+    options: &usvg::Options,
+    resolvers: &usvg::Resolvers,
+) -> Option<usvg::Tree> {
     let parsing = ParsingOptions {
         allow_dtd: true,
         ..ParsingOptions::default()
@@ -161,7 +167,7 @@ fn plain_tree(short: &str, starts: &[usize], options: &usvg::Options) -> Option<
     if starts.next().is_some() {
         return None;
     }
-    usvg::Tree::from_xmltree(&document, options).ok()
+    usvg::Tree::from_xmltree(&document, options, resolvers).ok()
 }
 
 impl Shape {
@@ -169,14 +175,14 @@ impl Shape {
         let svg = format!(
             r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1"><path d="{data}"/></svg>"#
         );
-        let tree = usvg::Tree::from_str(&svg, &usvg::Options::default()).ok()?;
+        let tree = usvg::Tree::from_str(&svg, &Default::default(), &Default::default()).ok()?;
         let [usvg::Node::Path(path)] = tree.root().children() else {
             return None;
         };
         Some(Self {
             data: data.to_owned(),
             path: path.data().clone(),
-            bounds: path.bounding_box(),
+            bounds: path.bounding_box()?,
             covers: Vec::new(),
         })
     }
@@ -406,9 +412,13 @@ fn shader(paint: &usvg::Paint, opacity: usvg::Opacity) -> Option<Option<Shader<'
     };
     let stops = |gradient: &usvg::BaseGradient| {
         let stops = gradient.stops().iter();
-        stops
-            .map(|s| GradientStop::new(s.offset().get(), color(s.color(), s.opacity() * opacity)))
-            .collect()
+        (gradient.color_interpolation() == usvg::ColorInterpolation::SRGB).then(|| {
+            stops
+                .map(|s| {
+                    GradientStop::new(s.offset().get(), color(s.color(), s.opacity() * opacity))
+                })
+                .collect()
+        })
     };
     let spread = |gradient: &usvg::BaseGradient| match gradient.spread_method() {
         usvg::SpreadMethod::Pad => SpreadMode::Pad,
@@ -420,15 +430,16 @@ fn shader(paint: &usvg::Paint, opacity: usvg::Opacity) -> Option<Option<Shader<'
         usvg::Paint::LinearGradient(g) => LinearGradient::new(
             (g.x1(), g.y1()).into(),
             (g.x2(), g.y2()).into(),
-            stops(g),
+            stops(g)?,
             spread(g),
             g.transform(),
         ),
         usvg::Paint::RadialGradient(g) => RadialGradient::new(
             (g.fx(), g.fy()).into(),
+            g.fr().get(),
             (g.cx(), g.cy()).into(),
             g.r().get(),
-            stops(g),
+            stops(g)?,
             spread(g),
             g.transform(),
         ),
@@ -461,12 +472,11 @@ mod tests {
     }
 
     fn covered(svg: &str) -> Option<Pixmap> {
-        render(svg, &usvg::Options::default(), SIZE, fit)
+        render(svg, &Default::default(), &Default::default(), SIZE, fit)
     }
 
     fn check(svg: &str) {
-        let options = usvg::Options::default();
-        let tree = usvg::Tree::from_str(svg, &options).unwrap();
+        let tree = usvg::Tree::from_str(svg, &Default::default(), &Default::default()).unwrap();
         let mut plain = Pixmap::new(SIZE.0, SIZE.1).unwrap();
         resvg::render(&tree, fit(tree.size()), &mut plain.as_mut());
         for _ in 0..2 {
@@ -644,6 +654,10 @@ mod tests {
                 r#"<pattern id="p" width="9" height="9" patternUnits="userSpaceOnUse"><path d="M0 0H9V9Z"/>
                 </pattern><path d="{long}" fill="url(#p)"/>"#
             ),
+            format!(
+                r##"<linearGradient id="g" color-interpolation="linearRGB"><stop/><stop offset="1"
+                stop-color="red"/></linearGradient><path d="{long}" fill="url(#g)"/>"##
+            ),
             format!(r##"<path id="p" d="{long}"/><use href="#p" x="30"/>"##),
             format!(r##"<g id="p">{shape}</g><use href="#p" x="30"/>"##),
             format!(r#"<style>path {{ fill: red }}</style>{shape}"#),
@@ -662,11 +676,17 @@ mod tests {
 
     #[test]
     fn what_stays_is_bounded() {
-        let options = usvg::Options::default();
         for petals in 0..12 {
             let shape = flower(f32::from(petals as u8));
             let svg = svg(&format!(r#"<path d="{shape}" stroke="red"/>"#));
-            render(&svg, &options, (2048, 1024), fit).unwrap();
+            render(
+                &svg,
+                &Default::default(),
+                &Default::default(),
+                (2048, 1024),
+                fit,
+            )
+            .unwrap();
             let size: usize = SHAPES.with_borrow(|shapes| shapes.iter().map(Shape::size).sum());
             assert!(size > 0 && size <= MOST);
         }
