@@ -209,7 +209,6 @@ impl Plan {
     }
 }
 
-#[derive(Clone)]
 struct Stuck {
     step: Arc<PlanStep>,
     display: bool,
@@ -219,13 +218,35 @@ impl Stuck {
     fn request(&self) -> Vec<u8> {
         format!("{}\n", json!(["disable", self.step.id, self.display])).into_bytes()
     }
+}
 
-    fn find(interrupt: &Interrupt, plan: &Plan, known: &[Self]) -> Option<Self> {
-        let code = interrupt.0.0.lock().unwrap().stuck.take()?;
-        let step = plan.steps.get(code / 2)?.clone();
+#[derive(Default)]
+struct Disabled(Vec<Stuck>);
+
+impl Disabled {
+    fn add(&mut self, interrupt: &Interrupt, plan: &Plan) -> bool {
+        let Some(code) = interrupt.0.0.lock().unwrap().stuck.take() else {
+            return false;
+        };
+        let Some(step) = plan.steps.get(code / 2) else {
+            return false;
+        };
         let display = code % 2 == 1;
-        let old = |old: &Self| old.display == display && Arc::ptr_eq(&old.step, &step);
-        (!known.iter().any(old)).then_some(Self { step, display })
+        let known = |old: &Stuck| old.display == display && Arc::ptr_eq(&old.step, step);
+        if self.0.iter().any(known) {
+            return false;
+        }
+        let step = step.clone();
+        self.0.push(Stuck { step, display });
+        true
+    }
+
+    fn keep(&mut self, plan: &Plan) {
+        self.0.retain(|stuck| plan.has(&stuck.step));
+    }
+
+    fn requests(&self) -> Vec<Arc<Vec<u8>>> {
+        self.0.iter().map(|s| Arc::new(s.request())).collect()
     }
 }
 
@@ -310,7 +331,7 @@ pub(crate) struct Bun {
     plan: Option<(&'static str, Arc<Plan>)>,
     samples: preview::Samples,
     pub picks: Vec<usize>,
-    stuck: Vec<Stuck>,
+    disabled: Disabled,
     pub restarted: bool,
 }
 
@@ -348,7 +369,7 @@ impl Bun {
             plan: None,
             samples: Default::default(),
             picks: Vec::new(),
-            stuck: Vec::new(),
+            disabled: Disabled::default(),
             restarted: false,
         };
         bun.request(&json!(["init", {
@@ -405,8 +426,8 @@ impl Bun {
             .plan
             .as_ref()
             .map(|(operation, plan)| Arc::new(plan.request(operation, None)));
-        let stuck: Vec<_> = self.stuck.iter().map(|s| Arc::new(s.request())).collect();
-        for command in self.setup.iter().chain(&plan).chain(&stuck) {
+        let disabled = self.disabled.requests();
+        for command in self.setup.iter().chain(&plan).chain(&disabled) {
             Self::send(
                 &self.interrupt,
                 self.budget,
@@ -473,10 +494,9 @@ impl Bun {
             let Some(("live", plan)) = &self.plan else {
                 return result;
             };
-            let Some(stuck) = Stuck::find(&self.interrupt, plan, &self.stuck) else {
+            if !self.disabled.add(&self.interrupt, plan) {
                 return result;
-            };
-            self.stuck.push(stuck);
+            }
             self.restarted = true;
         }
     }
@@ -528,7 +548,7 @@ impl Bun {
             "clearBuffers" => self.plan = None,
             "reset" => {
                 self.session = Arc::new(());
-                self.stuck.clear();
+                self.disabled = Disabled::default();
             }
             _ => {}
         }
@@ -549,7 +569,7 @@ impl Bun {
         let plan = Plan::new(steps, hz, previous.as_deref());
         self.call(&plan.request(operation, previous.as_deref()), &[])?;
         self.samples.forget(&plan);
-        self.stuck.retain(|stuck| plan.has(&stuck.step));
+        self.disabled.keep(&plan);
         self.plan = Some((operation, Arc::new(plan)));
         Ok(())
     }

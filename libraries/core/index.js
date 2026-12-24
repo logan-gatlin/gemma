@@ -30,22 +30,6 @@ export function rgb() {
   return components("r", "g", "b");
 }
 
-export const dimension = (() => {
-  let next = 0;
-  return function dimension() {
-    return Object.freeze({ dimension: ++next });
-  };
-})();
-
-export function isDimension(value) {
-  return (
-    Number.isSafeInteger(value?.dimension) &&
-    value.dimension > 0 &&
-    value.dimension <= 0xffffffff &&
-    Object.keys(value).length === 1
-  );
-}
-
 export function texture(options = {}) {
   return { texture: { width: "*", height: "*", ...options } };
 }
@@ -59,11 +43,7 @@ export function mesh(attributes) {
 }
 
 export function array(items, length = "*") {
-  if (
-    length !== "*" &&
-    !isDimension(length) &&
-    (!Number.isInteger(length) || length < 0 || length > 0xffffffff)
-  ) {
+  if (length !== "*" && (!Number.isInteger(length) || length < 0 || length > 0xffffffff)) {
     throw new RangeError('array length must be "*" or a non-negative integer up to 4294967295');
   }
   return { length, items };
@@ -71,7 +51,7 @@ export function array(items, length = "*") {
 
 export function vector(length) {
   const open = arguments.length === 0;
-  if (!open && !isDimension(length) && (!Number.isInteger(length) || length < 0 || length > 0xffffffff)) {
+  if (!open && (!Number.isInteger(length) || length < 0 || length > 0xffffffff)) {
     throw new RangeError("vector length must be a non-negative integer up to 4294967295");
   }
   return { ...array(number(), open ? "*" : length), vector: true };

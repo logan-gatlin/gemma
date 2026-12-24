@@ -1,4 +1,4 @@
-use gemma::{ArrayLength, Engine, Error, Graph, GraphError, MediaBuffer, Shape, Values};
+use gemma::{Engine, Graph, MediaBuffer, Values};
 use serde_json::json;
 use std::time::Duration;
 
@@ -17,94 +17,6 @@ async fn engine(src: &str, dst: &str) -> Engine {
     e.register("src", src).await.unwrap();
     e.register("dst", dst).await.unwrap();
     e
-}
-
-#[tokio::test]
-async fn dimensions_bind_per_instance_and_reject_contradictions_before_execution() {
-    let mut e = engine(
-        "export default {outputs:()=>({a:vector(2),b:vector(3)}),execute:()=>({a:[1,2],b:[1,2,3]})}",
-        include_str!("fixtures/add.js"),
-    ).await;
-    assert!(matches!(
-        e.check(&graph(&[("a", "a"), ("b", "b")])),
-        Err(Error::Graph(GraphError::Mismatch { .. }))
-    ));
-    let mut g = graph(&[("a", "a"), ("a", "b")]);
-    let mut other = graph(&[("b", "a"), ("b", "b")]);
-    other.nodes[1].id = "u".into();
-    g.nodes.push(other.nodes.pop().unwrap());
-    for mut w in other.connections {
-        w.to.node = "u".into();
-        g.connections.push(w);
-    }
-    let mut live = e.live(&g).unwrap();
-    for (name, n) in [("t", 2), ("u", 3)] {
-        assert!(matches!(live.interfaces()[name].outputs["sum"],
-                Shape::Array { length: ArrayLength::Fixed(k), .. } if k == n));
-    }
-    live.refresh(&["t".into(), "u".into()]).unwrap();
-    assert_eq!(live.results()["t"]["sum"], json!([2, 4]));
-    assert_eq!(live.results()["u"]["sum"], json!([2, 4, 6]));
-}
-
-#[tokio::test]
-async fn runtime_equality_rebinds_after_null_and_error_and_does_not_validate_input_elements() {
-    let e = engine(
-        r#"export default {
-      outputs:()=>({a:vector(),b:vector()}),
-      execute() {
-        const n = performance.now();
-        return {a:Array(n).fill(1),b:n===0?null:n===2?[]:Array(n).fill(2)};
-      }
-    }"#,
-        include_str!("fixtures/add.js"),
-    )
-    .await;
-    let mut g = graph(&[("a", "a"), ("b", "b")]);
-    g.simulation_hz = 1000;
-    let mut live = e.live(&g).unwrap();
-    for expected in [json!(null), json!([3]), json!(false), json!([3, 3, 3])] {
-        assert!(live.refresh(&["t".into()]).unwrap());
-        if expected == false {
-            assert!(
-                live.errors()["t"].contains("dimension"),
-                "{:?}",
-                live.errors()
-            );
-        } else {
-            assert_eq!(live.results()["t"]["sum"], expected);
-        }
-    }
-    let mut e = engine(
-        "export default {}",
-        r#"const n=dimension();export default {
-        inputs:()=>({a:vector(n),b:vector(n)}),outputs:()=>({x:number()}),execute:()=>({x:1})}"#,
-    )
-    .await;
-    let mut inputs = Values::from([
-        ("a".into(), json!(["unchecked"])),
-        ("b".into(), json!([null])),
-    ]);
-    assert!(e.execute("dst", &Values::new(), &inputs).is_ok());
-    inputs.insert("b".into(), json!([]));
-    assert!(e.execute("dst", &Values::new(), &inputs).is_err());
-}
-
-#[tokio::test]
-async fn dimensions_cross_nested_inputs_and_outputs_and_reject_ragged_rows() {
-    let mut e = engine(
-        r#"const n=dimension();export default {
-        inputs:()=>({a:array(vector(n))}), outputs:()=>({x:vector(n)}), execute:()=>({x:[0]})}"#,
-        r#"const n=dimension();export default {outputs:()=>({x:vector(n),y:vector(n)}),execute:()=>({x:[],y:[1]})}"#,
-    ).await;
-    for a in [json!([[1, 2]]), json!([[1], [2, 3]])] {
-        assert!(
-            e.execute("src", &Values::new(), &Values::from([("a".into(), a)]))
-                .is_err()
-        );
-    }
-    assert!(e.execute("dst", &Values::new(), &Values::new()).is_err());
-    assert!(e.execute("src", &Values::new(), &Values::new()).is_ok());
 }
 
 #[tokio::test]
@@ -219,14 +131,10 @@ async fn a_reader_gets_the_real_size_and_the_pixels_of_a_picture() {
             outputs: { image: texture() },
             execute: () => ({ image: createTexture({ width: 1, height: 2 }, [0, 0, 255, 64, 255, 0, 0, 255]) }),
         }"#,
-        r#"let size;
-      export default {
-        inputs:()=>({image:texture()}),
-        outputs({ shapes: {image} }) {
-          size=[image.texture.width,image.texture.height];
-          return {size:vector(2),pixel:vector(4)};
-        },
-        execute:({ inputs: {image} })=>image ? {size,pixel:Array.from(readBuffer(image).subarray(0,4))} : null
+        r#"export default {
+        inputs: { image: texture() },
+        outputs: { size: vector(2), pixel: vector(4) },
+        execute:({ inputs: {image} })=>image ? {size:[image.texture.width,image.texture.height],pixel:Array.from(readBuffer(image).subarray(0,4))} : null
       }"#,
     )
     .await;
@@ -474,89 +382,6 @@ async fn a_mesh_of_another_mesh_never_has_to_catch_up_and_takes_up_room_in_a_del
 }
 
 #[tokio::test]
-async fn dynamic_refinement_cannot_change_channels_or_discard_equality() {
-    for out in [
-        "d ? vector() : vector(n)",
-        "texture({width:d ? 1 : 2})",
-        "mesh({x:vector(d ? 3 : 2)})",
-    ] {
-        let mut e = engine(
-            "export default {outputs:()=>({x:vector()}),execute:()=>({x:[1]})}",
-            &format!(
-                r#"const n=dimension(); export default {{
-                inputs:()=>({{x:vector(n)}}),
-                outputs({{ shapes: {{x}} }}) {{ const d=typeof x.length==="number";return {{v:{out}}}; }}
-            }}"#
-            ),
-        )
-        .await;
-        let mut plan = e.compile(&graph(&[("x", "x")])).unwrap();
-        assert!(plan.run().is_err(), "{out}");
-    }
-}
-
-#[tokio::test]
-async fn known_length_constrains_a_wildcard_wire_and_open_ports() {
-    let mut e = engine(
-        "export default {outputs:()=>({a:vector(),b:vector(3)}),execute:()=>({a:[1,2],b:null})}",
-        include_str!("fixtures/add.js"),
-    )
-    .await;
-    let mut plan = e.compile(&graph(&[("a", "a"), ("b", "b")])).unwrap();
-    assert!(matches!(
-        plan.interfaces()["t"].outputs["sum"],
-        Shape::Array {
-            length: ArrayLength::Fixed(3),
-            ..
-        }
-    ));
-    assert!(
-        plan.run()
-            .unwrap_err()
-            .to_string()
-            .contains("expected length 3")
-    );
-    drop(plan);
-    let mut plan = e.compile(&graph(&[("b", "b")])).unwrap();
-    assert!(matches!(
-        plan.interfaces()["t"].outputs["sum"],
-        Shape::Array {
-            length: ArrayLength::Fixed(3),
-            ..
-        }
-    ));
-    assert!(plan.run().unwrap()["t"]["sum"].is_null());
-}
-
-#[tokio::test]
-async fn constrained_union_uses_producers_branch_and_rechecks_late_bindings() {
-    let mut e = engine(
-        r#"export default {
-          outputs:()=>({x:union(vector(2),vector(3)),y:vector(3)}),
-          execute:()=>({x:[1,2],y:[1,2,3]})
-        }"#,
-        r#"const N=dimension(); export default {
-          inputs:()=>({a:union(string(),vector(N)),b:vector(N)}),
-          outputs:()=>({z:vector(N)}), execute:()=>({z:[0,0,0]})
-        }"#,
-    )
-    .await;
-    for ports in [[("x", "a"), ("y", "b")], [("x", "b"), ("y", "a")]] {
-        assert!(matches!(
-            e.check(&graph(&ports)),
-            Err(Error::Graph(GraphError::Mismatch { .. }))
-        ));
-    }
-    let mut plan = e.compile(&graph(&[("x", "a")])).unwrap();
-    assert!(
-        plan.run()
-            .unwrap_err()
-            .to_string()
-            .contains("expected length 2")
-    );
-}
-
-#[tokio::test]
 async fn failed_runs_and_dropped_plans_release_readback() {
     let mut e = engine(
         include_str!("fixtures/media.js"),
@@ -582,7 +407,7 @@ async fn failed_runs_and_dropped_plans_release_readback() {
 }
 
 #[tokio::test]
-async fn shared_texture_keeps_independent_union_witnesses() {
+async fn one_picture_fits_two_unions() {
     let mut e = engine(
         r#"export default {
             outputs: () => ({ a: union(texture(), mesh({x: number()})), b: union(mesh({x: number()}), texture()) }),
@@ -591,11 +416,10 @@ async fn shared_texture_keeps_independent_union_witnesses() {
                 return { a: image, b: image };
             }
         }"#,
-        r#"const N = dimension();
-        const media = union(mesh({x: number()}), texture({width: N}));
+        r#"const media = union(mesh({x: number()}), texture());
         export default {
             inputs: () => ({ a: media, b: media }),
-            outputs: () => ({ sample: vector(N) }),
+            outputs: () => ({ sample: vector(1) }),
             execute: ({ inputs: {a, b} }) => ({ sample: [readBuffer(a)[0] + readBuffer(b)[0]] })
         }"#,
     )

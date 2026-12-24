@@ -70,7 +70,7 @@
       const reusable = !draft.fresh && old?.by === signature &&
         shared.every(name => sameValue(inputs[name], previous.inputs[name]));
       const columns = names.map(() => new Array(count)), past = names.map(name => previous?.outputs[name] ?? null);
-      const kept = keeps ? new Array(count) : null, rests = def.stateful ? new Array(count) : null;
+      const kept = keeps ? new Array(count) : null, rests = def.everyTick ? new Array(count) : null;
       const chosen = Math.min(picks[depth] ?? 0, count - 1);
       const faults = new Map(), earlier = new Map(old?.faults), base = { ...inputs };
 

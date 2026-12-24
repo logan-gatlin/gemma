@@ -109,7 +109,7 @@
     delays.deliver(clock.tick, samples);
     run(steps, samples, step => {
       const old = samples.get(step.id);
-      const always = (step.def.stateful && !old?.rest) || (force && !step.def.background);
+      const always = (step.def.everyTick && !old?.rest) || (force && !step.def.background);
       if (!always && !changed(step, samples, clock.tick, old)) return;
       const preview = !always && !step.storage && previews?.get(step.id);
       if (preview && !changed(step, samples, clock.tick, preview)) {
@@ -148,7 +148,7 @@
         if (step.feedback != null && group?.[0].feedback === step.feedback) group.push(step);
         else this.groups.push([step]);
         const delay = step.def.delay;
-        step.storage = step.def.stateful || !!step.def.connect ||
+        step.storage = step.def.everyTick || !!step.def.connect ||
           (step.def.background && (!compiled || step.def.remembers)) ||
           (delay !== undefined && (step.wired.has(delay) || step.locals[delay] !== 0));
       }
@@ -227,7 +227,7 @@
       const { edited } = state;
       run(groups.flat(), samples, step => {
         const committed = samples.get(step.id);
-        const bypass = step.delaySource && committed?.delayTicks === 0 && !step.def.stateful
+        const bypass = step.delaySource && committed?.delayTicks === 0 && !step.def.everyTick
           && valueOf(step.delaySource, samples) === 0;
         if (step.storage && !bypass) {
           if (!strict && (!step.sink || step.def.background)) {
@@ -249,7 +249,7 @@
 
     continuous(groups, samples) {
       return groups.some(group => group.some(({ id, def, timeout, media }) => timeout ? timeout.waiting
-        : def.stateful && !samples.get(id)?.rest || !!def.connect || media.timed || !!samples.get(id)?.timed || !!samples.get(id)?.passing ||
+        : def.everyTick && !samples.get(id)?.rest || !!def.connect || media.timed || !!samples.get(id)?.timed || !!samples.get(id)?.passing ||
           def.speaker !== undefined && samples.get(id)?.value?.[def.speaker] != null));
     }
 

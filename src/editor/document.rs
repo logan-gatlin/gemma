@@ -906,15 +906,14 @@ mod tests {
             .register(
                 "inspect",
                 r#"
-            const N = dimension();
             export default {
                 inputs: () => ({
-                    image: texture({width:N}),
-                    depth: texture({width:N}),
+                    image: texture({width:2}),
+                    depth: texture({width:2}),
                     points: mesh({position:vector(3)}),
-                    samples: vector(N)
+                    samples: vector(2)
                 }),
-                outputs: () => ({out:vector(N)}),
+                outputs: () => ({out:vector(2)}),
                 execute: ({ inputs: {image} }) => ({out:image ? Array(image.texture.width).fill(1) : null})
             }
         "#,
@@ -923,8 +922,6 @@ mod tests {
             .unwrap();
         let source = doc.add("media").unwrap();
         let target = doc.add("inspect").unwrap();
-        let samples = &doc.live.interfaces()[&target].inputs["samples"];
-        assert_eq!(words::kind(samples), "list of numbers");
         for name in ["image", "depth", "points"] {
             doc.connect(port(&source, name), port(&target, name))
                 .unwrap();

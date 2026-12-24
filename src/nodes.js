@@ -2,7 +2,7 @@
   simulation: makeScheduler, io: makeIO, background: makeBackground, items: makeItems, pictures: makePictures,
   sound: makeSound, lists, watch, api, defaultHz, probe, clocks, spawn,
 }) => {
-  const { color, isDimension, isList, light, literal, mesh, struct, texture, tuple, ui, vector } = api;
+  const { color, isList, light, literal, mesh, struct, texture, tuple, ui, vector } = api;
   const definitions = new Map();
   let lastDefinition;
   let toolkit, editorUi = false;
@@ -164,7 +164,7 @@
   function mustWait(step, raw, old, { edited, ticking }) {
     const { timeout } = step;
     timeout.raw ??= raw;
-    const same = sameValues(raw, timeout.raw), clock = timeout.timed || step.def.stateful;
+    const same = sameValues(raw, timeout.raw), clock = timeout.timed || step.def.everyTick;
     if (!same && old?.raw && !sameValues(raw, old.raw)) {
       if (edited && !(ticking && timeout.moving)) return false;
       if (!edited) timeout.moving = true;
@@ -207,7 +207,7 @@
     exactKeys(options, ["width", "height"], path);
     for (const field of ["width", "height"]) {
       const v = options[field];
-      if (v !== "*" && !isDimension(v)) extent(v, path + "." + field, 1);
+      if (v !== "*") extent(v, path + "." + field, 1);
     }
     return { texture: { ...options } };
   }
@@ -379,7 +379,7 @@
       if (isSound(item)) fail("sound", "a node that runs in the background cannot take a sound");
       if (!places.has(item)) {
         if (Array.isArray(item)) return item.map(copy);
-        if (!buffers.has(item) && !lists.isPacked(item))
+        if (!bulk(item))
           return Object.fromEntries(Object.entries(item).map(([key, value]) => [key, copy(value)]));
         places.set(item, BigInt(places.size));
         media.push(lists.isPacked(item) ? { list: item.data, rows: item.rows, cols: item.cols, holed: lists.isHoled(item) } : lend(item, sends));
@@ -578,13 +578,12 @@
         });
       } else {
         const spec = shape(rule, "validate." + key);
-        checks.push((config, dims) => checkedValue(spec, config[key], path, dims));
+        checks.push(config => checkedValue(spec, config[key], path));
       }
     }
     return (config) => {
       freezeTree(config);
-      const dims = {};
-      for (const check of checks) check(config, dims);
+      for (const check of checks) check(config);
       if (custom) {
         const result = rules(Object.freeze({ config }));
         if (result === false) fail("config", "validation failed");
@@ -837,17 +836,14 @@
     });
     const check = validator(saved, definition.validate, locals);
     function validate(config) {
-      const dims = {};
-      for (const [key, local] of locals) {
-        checkedValue(local.shape, config[key], "config." + key, dims);
-      }
+      for (const [key, local] of locals) checkedValue(local.shape, config[key], "config." + key);
       return check(config);
     }
     const config = validate(saved);
     definitions.set(kind, {
       config, inputs, outputs, execute, connect, validate, display, actions, accent, delay, pixels, all, events, speaker, locals, when: uses,
       labels: labelsOf(labels),
-      background, request, stateful: stateful && !background, remembers: stateful,
+      background, request, everyTick: stateful && !background, remembers: stateful,
     });
     return JSON.stringify({
       name: name.trim(),
@@ -947,13 +943,8 @@
     exactKeys(value, ["length", "items", ...value.vector === true ? ["vector", ...naming(value, path)] : []], path);
     const { length, items } = value;
     if (value.vector && items !== "number") fail(path, "expected numbers in a vector");
-    if (
-      length !== "*" &&
-      !isDimension(length) &&
-      (!Number.isInteger(length) || length < 0 || length > 0xffffffff)
-    ) {
+    if (length !== "*" && (!Number.isInteger(length) || length < 0 || length > 0xffffffff))
       fail(path, 'expected an array length or "*"');
-    }
     return listShape(value, length, shape(items, path + ".items", false, ancestors));
   }
 
@@ -991,7 +982,7 @@
       if (spec && Object.hasOwn(spec, "input")) {
         exactKeys(spec, ["input", "value"], path);
         ports[key] = shape(spec.input, path);
-        locals[key] = def.locals.has(key) ? config[key] : checkedValue(ports[key], spec.value, path, {});
+        locals[key] = def.locals.has(key) ? config[key] : checkedValue(ports[key], spec.value, path);
         continue;
       }
       if (!spec || !Object.hasOwn(spec, "variadic")) {
@@ -1033,7 +1024,7 @@
           const name = key + i;
           const value = config[items][i] ?? null;
           ports[name] = item;
-          locals[name] = value === null ? null : checkedValue(item, value, name, {});
+          locals[name] = value === null ? null : checkedValue(item, value, name);
           return name;
         });
         groups[key] = { shape: item, members, items, min };
@@ -1048,7 +1039,7 @@
           const port = weights + "." + name;
           if (Object.hasOwn(declarations, port)) fail(path, "reserved weight port " + port);
           ports[port] = "number";
-          locals[port] = checkedValue("number", config[weights][name] ?? 1, port, {});
+          locals[port] = checkedValue("number", config[weights][name] ?? 1, port);
         }
       }
     }
@@ -1088,63 +1079,6 @@
     return value;
   }
 
-  function mapLengths(spec, transform, declared) {
-    if (typeof spec === "string" || Object.hasOwn(spec, "literal") || spec.mesh) return spec;
-    if (declared?.optional && !spec.optional) declared = declared.optional;
-    if (spec.optional)
-      return { optional: mapLengths(spec.optional, transform, declared?.optional) };
-    if (spec.fields)
-      return {
-        ...spec,
-        fields: Object.fromEntries(
-          Object.entries(spec.fields).map(([k, v]) => [
-            k,
-            mapLengths(v, transform, declared?.fields?.[k]),
-          ]),
-        ),
-      };
-    if (spec.tuple || spec.union) {
-      const key = spec.tuple ? "tuple" : "union";
-      return {
-        [key]: spec[key].map((v, i) =>
-          mapLengths(
-            v,
-            transform,
-            key === "union"
-              ? (declared?.union?.[i] ?? declared)
-              : (declared?.tuple?.[i] ?? declared?.items),
-          ),
-        ),
-      };
-    }
-    if (spec.texture) {
-      const { width, height } = spec.texture, known = declared?.texture;
-      return { texture: { width: transform(width, known?.width), height: transform(height, known?.height) } };
-    }
-    return listShape(spec, transform(spec.length, declared?.length), mapLengths(spec.items, transform, declared?.items));
-  }
-
-  function inputShapes(actual, declared) {
-    return mapLengths(
-      { fields: actual },
-      (n, expected) => (typeof n === "number" ? n : isDimension(expected) ? expected : "*"),
-      { fields: declared },
-    ).fields;
-  }
-
-  function substitute(ports, dims) {
-    if (!Object.keys(dims).length) return ports;
-    return mapLengths({ fields: ports }, (n) => (isDimension(n) ? (dims[n.dimension] ?? n) : n))
-      .fields;
-  }
-
-  function bindLength(token, n, dims, path) {
-    if (!isDimension(token) || !Number.isInteger(n)) return;
-    const id = token.dimension;
-    if ((dims[id] ??= n) !== n)
-      fail(path, `dimension N${id} expected length ${dims[id]}, got ${n}`);
-  }
-
   function feedbackShape(spec) {
     if (!spec.union) return spec;
     const unique = new Map();
@@ -1160,33 +1094,20 @@
     return { union: Array.from(unique.values()) };
   }
 
-  function resolveOutputs(outputs, config, shapes, dims, connected, feedback = false) {
+  function resolveOutputs(outputs, config, shapes, connected, feedback = false) {
     const ports = outputs(Object.freeze({
-      config: freezeTree(config), shapes: freezeTree(substitute(shapes, dims)),
+      config: freezeTree(config), shapes: freezeTree(shapes),
       connected: Object.freeze(connected),
     }));
     const [expanded, components] = expandPorts(ports, "outputs", config);
-    const declared = substitute(mapRecord(expanded, "outputs", shape), dims);
+    const declared = mapRecord(expanded, "outputs", shape);
     if (feedback) {
       for (const key of Object.keys(declared)) declared[key] = feedbackShape(declared[key]);
     }
     return [declared, components];
   }
 
-  function hasLength(spec, test) {
-    if (typeof spec === "string") return false;
-    if (spec.texture) return Object.values(spec.texture).some(test);
-    if (spec.optional) return hasLength(spec.optional, test);
-    if (spec.items) return test(spec.length) || hasLength(spec.items, test);
-    const members = spec.union ?? spec.tuple ?? (spec.fields && Object.values(spec.fields));
-    return !!members && members.some((v) => hasLength(v, test));
-  }
-
-  function variable(spec) {
-    return hasLength(spec, (n) => n === "*" || isDimension(n));
-  }
-
-  function mediaMatches(spec, value, path, dims) {
+  function mediaMatches(spec, value, path) {
     const key = spec.texture ? "texture" : "mesh";
     if (!buffers.has(value) || !value[key]) fail(path, "expected a live " + key + " handle");
     for (const [k, expected] of Object.entries(spec[key])) {
@@ -1198,129 +1119,12 @@
             ? actual === "number"
             : actual !== "number" && expected.length === actual.length;
         if (!matches) fail(path, "incompatible attribute " + k);
-      } else if (isDimension(expected)) bindLength(expected, actual, dims, path);
-      else if (expected !== "*" && actual !== expected) fail(path, "incompatible " + key + "." + k);
+      } else if (expected !== "*" && actual !== expected) fail(path, "incompatible " + key + "." + k);
     }
     return value;
   }
 
-  const unionMembers = new WeakMap();
-
-  function specialize(spec, values, dims) {
-    if (!variable(spec)) return spec;
-    values = values.filter((value) => value != null);
-    if (!values.length) return spec;
-    if (spec.texture) {
-      const refined = { ...spec.texture };
-      for (const [field, token] of Object.entries(refined)) {
-        if (token !== "*" && !isDimension(token)) continue;
-        const sizes = values.map((v) => v.texture[field]);
-        for (const n of sizes) bindLength(token, n, dims, field);
-        if (sizes.every((n) => n === sizes[0])) refined[field] = sizes[0];
-      }
-      return { texture: refined };
-    }
-    if (spec.optional) return { optional: specialize(spec.optional, values, dims) };
-    if (spec.union) {
-      return {
-        union: spec.union.map((member, index) => {
-          if (!variable(member)) return member;
-          const samples = values.filter((value) => {
-            if (unionMembers.has(value)) return unionMembers.get(value) === index;
-            const sameKind = (other) => {
-              if (Array.isArray(value) || lists.isPacked(value)) return other.items || other.tuple;
-              if (buffers.has(value))
-                return (
-                  (other.texture && value.texture) ||
-                  (other.mesh && value.mesh)
-                );
-              return typeof value === "object" && other.fields;
-            };
-            return sameKind(member) && spec.union.filter(sameKind).length === 1;
-          });
-          return specialize(member, samples, dims);
-        }),
-      };
-    }
-    if (spec.fields) {
-      return {
-        ...spec,
-        fields: Object.fromEntries(
-          Object.entries(spec.fields).map(([key, field]) => [
-            key,
-            specialize(
-              field,
-              values.map((value) => (Object.hasOwn(value, key) ? value[key] : undefined)),
-              dims,
-            ),
-          ]),
-        ),
-      };
-    }
-    if (spec.tuple) {
-      return {
-        tuple: spec.tuple.map((item, i) =>
-          specialize(
-            item,
-            values.map((value) => lists.at(value, i)),
-            dims,
-          ),
-        ),
-      };
-    }
-    const length = values[0].length;
-    if (isDimension(spec.length))
-      for (const value of values) bindLength(spec.length, value.length, dims, "inputs");
-    const even = typeof spec.length !== "number" && values.every((value) => value.length === length);
-    return listShape(spec, even ? length : spec.length,
-      variable(spec.items) ? specialize(spec.items, values.flatMap(list => lists.isPacked(list) ? [sampleOf(list)] : list), dims) : spec.items);
-  }
-
-  function refinesLength(expected, actual, dims, path) {
-    if (expected === "*" || expected === actual) return true;
-    if (!isDimension(expected)) return false;
-    if (isDimension(actual)) return expected.dimension === actual.dimension;
-    if (typeof actual !== "number") return false;
-    bindLength(expected, actual, dims, path);
-    return true;
-  }
-
-  function checkRefinement(expected, actual, path, dims) {
-    if (expected === actual) return;
-    if (Object.hasOwn(expected, "literal") && expected.literal === actual.literal) return;
-    if (expected.mesh && actual.mesh) {
-      checkRefinement({ fields: expected.mesh }, { fields: actual.mesh }, path, dims);
-    } else if (expected.texture && actual.texture) {
-      for (const [k, v] of Object.entries(expected.texture))
-        if (!refinesLength(v, actual.texture[k], dims, path))
-          fail(path, "incompatible texture." + k);
-    } else if (expected.optional && actual.optional) {
-      checkRefinement(expected.optional, actual.optional, path + ".optional", dims);
-    } else if ((expected.tuple && actual.tuple) || (expected.union && actual.union)) {
-      const key = expected.tuple ? "tuple" : "union";
-      if (expected[key].length !== actual[key].length) {
-        fail(path, "output shape conflicts with the compiled declaration");
-      }
-      expected[key].forEach((member, i) =>
-        checkRefinement(member, actual[key][i], path + "." + key + "[" + i + "]", dims),
-      );
-    } else if (expected.fields && actual.fields) {
-      exactKeys(actual.fields, Object.keys(expected.fields), path);
-      for (const [name, field] of Object.entries(expected.fields)) {
-        checkRefinement(field, actual.fields[name], `${path}.${name}`, dims);
-      }
-    } else if (
-      expected.items &&
-      actual.items &&
-      refinesLength(expected.length, actual.length, dims, path)
-    ) {
-      checkRefinement(expected.items, actual.items, path + ".items", dims);
-    } else {
-      fail(path, "output shape conflicts with the compiled declaration");
-    }
-  }
-
-  function checkedRecord(fields, value, path, dims, ports = false, loose = false) {
+  function checkedRecord(fields, value, path, ports = false, loose = false) {
     plain(value, path);
     const checked = {};
     let found = 0;
@@ -1333,7 +1137,7 @@
       const item = value[name] === 0 ? 0 : value[name];
       found++;
       put(checked, name, (ports && item === null) || matches(spec, item)
-        ? item : loose && rowOf(spec, item) || checkedValue(spec.optional ?? spec, ports ? compact(item) : item, path + "." + name, dims));
+        ? item : loose && rowOf(spec, item) || checkedValue(spec.optional ?? spec, ports ? compact(item) : item, path + "." + name));
     }
     const names = Object.keys(value);
     if (names.length > found) {
@@ -1356,7 +1160,7 @@
   }
 
   const types = new Map(), known = new WeakMap(), lasting = Symbol("lasting");
-  const scalars = new WeakMap(), samples = new WeakMap();
+  const scalars = new WeakMap();
   const { LONG } = lists;
   function common(spec) {
     if (typeof spec === "string") return spec;
@@ -1368,14 +1172,14 @@
       for (const part of ["items", "optional"]) if (spec[part]) type[part] = common(spec[part]);
       for (const part of ["tuple", "union"]) if (spec[part]) type[part] = spec[part].map(common);
       const inner = spec.fields ? Object.values(spec.fields) : spec.tuple ?? [spec.items];
-      type[lasting] = inner.some(item => typeof item === "object") && !hasLength(spec, isDimension);
+      type[lasting] = inner.some(item => typeof item === "object");
       if (types.size >= 1000) types.clear();
       types.set(key, Object.freeze(type));
     }
     return type;
   }
 
-  function checkedValue(spec, value, path, dims) {
+  function checkedValue(spec, value, path) {
     if (value === 0) value = 0;
     if (matches(spec, value) || spec[lasting] && known.get(value) === spec) return value;
     if (spec === "any") {
@@ -1384,33 +1188,16 @@
     }
     if (typeof spec === "string")
       fail(path, `expected ${spec}, got ${typeof value === "number" ? value : typeof value}`);
-    if (spec.texture || spec.mesh) return mediaMatches(spec, value, path, dims);
+    if (spec.texture || spec.mesh) return mediaMatches(spec, value, path);
     if (Object.hasOwn(spec, "literal")) {
       if (value !== spec.literal) fail(path, "expected literal " + JSON.stringify(spec.literal));
       return value;
     }
     if (spec.union) {
       const failures = [];
-      for (const [index, member] of spec.union.entries()) {
+      for (const member of spec.union) {
         try {
-          const branch = { ...dims };
-          let checked = checkedValue(member, value, path, branch);
-          Object.assign(dims, branch);
-          if (checked !== null && typeof checked === "object") {
-            if (unionMembers.has(checked) && unionMembers.get(checked) !== index) {
-              if (buffers.has(checked)) {
-                const data = buffers.get(checked);
-                checked = Object.freeze({ ...checked });
-                buffers.set(checked, data);
-              } else if (lists.isPacked(checked)) {
-                checked = twinOf(checked, samples.get(checked));
-              } else {
-                checked = Object.freeze(Array.isArray(checked) ? [...checked] : { ...checked });
-              }
-            }
-            unionMembers.set(checked, index);
-          }
-          return checked;
+          return checkedValue(member, value, path);
         } catch (error) {
           if (!(error instanceof TypeError)) throw error;
           failures.push(error.message);
@@ -1418,15 +1205,17 @@
       }
       fail(path, "no union member matched (" + failures.join(" | ") + ")");
     }
-    if (spec.fields) return passed(spec, checkedRecord(spec.fields, value, path, dims));
+    if (spec.fields) return passed(spec, checkedRecord(spec.fields, value, path));
     if (lists.isPacked(value) && (spec.tuple || valued(spec.items))) value = lists.open(value);
     if (!Array.isArray(value) && !lists.isPacked(value)) fail(path, "expected an array");
     const length = value.length;
     const expected = spec.tuple ? spec.tuple.length : spec.length;
-    bindLength(expected, length, dims, path);
     if (typeof expected === "number" && length !== expected)
       fail(path, `expected length ${expected}, got ${length}`);
-    if (lists.isPacked(value)) return checkedList(spec.items, value, path, dims);
+    if (lists.isPacked(value)) {
+      checkedValue(spec.items, value.first(), path + "[0]");
+      return value;
+    }
     const long = length >= LONG && typeof spec.items === "string" && spec.items !== "any";
     if (long && scalars.get(value) === spec.items) return value;
     const copy = [];
@@ -1436,7 +1225,7 @@
       const type = spec.tuple ? spec.tuple[i] : spec.items, item = value[i];
       if (item === undefined && !Object.hasOwn(value, i)) fail(`${path}[${i}]`, "missing array item");
       const checked = item === 0 && type === "number" ? 0 : matches(type, item) || holed && item === null ? item
-        : checkedValue(type, item, `${path}[${i}]`, dims);
+        : checkedValue(type, item, `${path}[${i}]`);
       if (checked === null || lists.isHoled(checked) || lists.isPacked(checked) || lists.isNested(checked)) marked = true;
       copy.push(checked);
     }
@@ -1468,21 +1257,6 @@
       row.push(n + 0);
     }
     return row;
-  }
-
-  const sampleOf = list => samples.get(list)?.value ?? list.first();
-
-  function twinOf(list, sample) {
-    const twin = lists.twin(list);
-    samples.set(twin, sample);
-    return twin;
-  }
-
-  function checkedList(spec, list, path, dims) {
-    const value = checkedValue(spec, list.first(), path + "[0]", dims), old = samples.get(list);
-    if (old && old.spec !== spec) return twinOf(list, { spec, value });
-    samples.set(list, { spec, value });
-    return list;
   }
 
   function mayBeLong(spec) {
@@ -1536,7 +1310,7 @@
         };
       },
     },
-    stateful: {
+    everyTick: {
       get tick() { return this[CLOCK].tick; },
       get frame() { return this[CLOCK].frame; },
       get delta() { return this[CLOCK].delta; },
@@ -1565,7 +1339,7 @@
   }
 
   function contextOf(id, def, config, shapes, wants, gives) {
-    const { remembers, background, stateful } = def, taken = longPorts(wants), given = longPorts(gives);
+    const { remembers, background, everyTick } = def, taken = longPorts(wants), given = longPorts(gives);
     const long = taken.length > 0 || remembers && given.length > 0;
     function Context(inputs, outputs, clock, previous, draft) {
       this.inputs = long ? lists.view(inputs, taken) : inputs;
@@ -1578,14 +1352,14 @@
       this[CLOCK] = clock;
       this[DRAFT] = draft;
     }
-    const able = { every: true, background, stateful, remembers, forgets: !remembers, short: !long };
+    const able = { every: true, background, everyTick, remembers, forgets: !remembers, short: !long };
     Context.prototype = Object.create(null, Object.getOwnPropertyDescriptors({ config, shapes, connected: def.connected, [ID]: id }));
     for (const [name, members] of Object.entries(abilities))
       if (able[name]) Object.defineProperties(Context.prototype, Object.getOwnPropertyDescriptors(members));
     return Context;
   }
 
-  function runNode({ id, def, Context }, inputs, outputs, clock, dims, previous = null, draft = {}) {
+  function runNode({ id, def, Context }, inputs, outputs, clock, previous = null, draft = {}) {
     let value;
     sound.begin();
     try {
@@ -1594,8 +1368,8 @@
       throw brokenRun(id, error);
     }
     if (def.background)
-      return value.then(value => endRun(id, def, outputs, value, dims, draft.loose), error => { throw brokenRun(id, error); });
-    return endRun(id, def, outputs, value, dims, draft.loose);
+      return value.then(value => endRun(id, def, outputs, value, draft.loose), error => { throw brokenRun(id, error); });
+    return endRun(id, def, outputs, value, draft.loose);
   }
 
   function brokenRun(id, error) {
@@ -1603,12 +1377,12 @@
     return callbackError(id, "execute", error);
   }
 
-  function endRun(id, def, outputs, value, dims, loose) {
+  function endRun(id, def, outputs, value, loose) {
     if (!lists.settle()) fail(id + ".inputs", "a node must not change a list that it gets. Change a copy, such as [...list]");
-    return checkedOutputs(id, def, outputs, value, dims, loose);
+    return checkedOutputs(id, def, outputs, value, loose);
   }
 
-  function checkedOutputs(id, def, outputs, value, dims, loose) {
+  function checkedOutputs(id, def, outputs, value, loose) {
     if (value === null) return emptyOutputs(outputs);
     if (value === undefined)
       fail(id + ".outputs", "execute returned undefined. Did you forget to return a value?");
@@ -1624,7 +1398,7 @@
       value = { ...value };
       group.ports.forEach((port, i) => { value[port] = value[key]?.[i] ?? null; });
     }
-    return checkedRecord(outputs, value, id + ".outputs", dims, true, loose);
+    return checkedRecord(outputs, value, id + ".outputs", true, loose);
   }
 
   function localValues(raw, locals, wired) {
@@ -1672,7 +1446,7 @@
         plan.set(id, old ?? fail(id, "missing plan entry"));
         continue;
       }
-      const { kind, sources, actual, dimensions = {}, patterns, feedback, spread = [], interface: spec } = entry;
+      const { kind, sources, actual: shapes, feedback, spread = [], interface: spec } = entry;
       const { config, inputs, variadic } = spec, outputs = mapRecord(spec.outputs, "outputs", common);
       const { input_components, output_components } = spec;
       const def = withComponents(definitions.get(kind), input_components, output_components);
@@ -1681,61 +1455,18 @@
         name,
         Object.hasOwn(sources, name) ? sources[name] : null,
       ]);
-      const shapes = inputShapes(actual, patterns ?? inputs);
-      const constraints = Object.entries(patterns ?? {}).filter(
-        ([name, pattern]) => Object.hasOwn(sources, name) && hasLength(pattern, isDimension),
-      );
-      const dynamic =
-        Object.values(shapes).some(variable) ||
-        constraints.some(([, pattern]) =>
-          hasLength(pattern, (n) => isDimension(n) && dimensions[n.dimension] === undefined),
-        );
       freezeTree(config);
-      const open = Object.keys(shapes).filter(name => variable(shapes[name]) || constraints.some(([key]) => key === name));
-      let resolved, asked = constraints.length > 0 || Object.values(shapes).some(spec => hasLength(spec, isDimension));
-      const declared = ({ shapes, ...context }) => def.outputs(Object.freeze({
-        ...context,
-        get shapes() {
-          asked = true;
-          return shapes;
-        },
-      }));
-
-      function resolve(values) {
-        if (resolved && (!resolved.from.length || resolved.from.every((value, i) => value === values[open[i]]))) return resolved;
-        const dims = { ...dimensions };
-        let contract = outputs;
-        for (const [name, pattern] of constraints) specialize(pattern, [values[name]], dims);
-        if (dynamic && !def.remembers && feedback == null) {
-          const concrete = specialize({ fields: substitute(shapes, dims) }, [values], dims).fields;
-          let groups;
-          try {
-            [contract, groups] = resolveOutputs(declared, config, concrete, dims, Object.keys(sources));
-          } catch (error) {
-            throw callbackError(id, "outputs", error);
-          }
-          for (const [key, names] of Object.entries(groups)) {
-            if (def.compounds.get(key)?.outputs) continue;
-            for (const name of names) delete contract[key + "." + name];
-          }
-          checkRefinement({ fields: outputs }, { fields: contract }, `${id}.outputs`, dims);
-          if (!asked) contract = mapRecord(contract, "outputs", common);
-        }
-        return resolved = { contract, dims, from: asked ? open.map(name => values[name]) : [] };
-      }
-
-      const self = { id, def, Context: contextOf(id, def, config, freezeTree(substitute(shapes, dimensions)), inputs, outputs) };
-      const binds = Object.values(outputs).some(spec => hasLength(spec, isDimension));
-      const draws = feedback != null || !!(def.stateful || def.remembers), holds = !def.background && (draws ||
+      freezeTree(shapes);
+      const self = { id, def, Context: contextOf(id, def, config, shapes, inputs, outputs) };
+      const draws = feedback != null || !!def.remembers, holds = !def.background && (draws ||
         def.delay !== undefined && (Object.hasOwn(sources, def.delay) || spec.locals?.[def.delay] !== 0));
       function run(values, clock, previous, draft) {
-        const { contract, dims } = resolve(values);
-        const result = runNode(self, values, contract, clock, binds ? { ...dims } : dims, previous, draft);
+        const result = runNode(self, values, outputs, clock, previous, draft);
         if (holds) pictures.hold(result, draws);
         return result;
       }
 
-      const signature = JSON.stringify([kind, sources, spec, shapes, dimensions, patterns, spread]);
+      const signature = JSON.stringify([kind, sources, spec, shapes, spread]);
       const reusable = old?.signature === signature ? old : undefined;
       const locals = freezeTree(spec.locals ?? {});
       const wired = new Set(def.connected);
@@ -1750,7 +1481,6 @@
         wires: bindings.filter(([, from]) => from),
         fixed: localValues(Object.fromEntries(bindings.map(([name]) => [name, null])), locals, wired),
         def,
-        dimensions,
         locals,
         wired,
         parts: new Set(spread.flat()),
@@ -1768,7 +1498,7 @@
         display: def.display,
         variadic,
         config,
-        shapes: freezeTree(substitute(shapes, dimensions)),
+        shapes,
         outputs,
         entry,
       };
@@ -1909,8 +1639,9 @@
       keys.every((key) => Object.hasOwn(b, key) && sameValue(a[key], b[key]));
   }
 
-  const received = (step, value) => step.spread?.length && !step.def.connect ? items.receive(step, value) : Object.freeze(checkedOutputs(step.id, step.def, step.outputs, value, { ...step.dimensions }));
-  const whole = value => buffers.has(value) || isSound(value) || lists.isPacked(value);
+  const received = (step, value) => step.spread?.length && !step.def.connect ? items.receive(step, value) : Object.freeze(checkedOutputs(step.id, step.def, step.outputs, value));
+  const bulk = value => buffers.has(value) || lists.isPacked(value);
+  const whole = value => bulk(value) || isSound(value);
   const io = makeIO({ lists, sameValue, sizeOf, emptyOutputs, trace, whole, outside: clocks.outside, wall: clocks.wall, outputs: received });
 
   function standalone(kind, config, given, draft) {
@@ -1928,7 +1659,6 @@
     const def = definitions.get(kind);
     const wired = new Set(Object.keys(values));
     const inputs = joinComponents(withComponents(def, groups), localValues(raw, locals, wired), wired);
-    const dims = {};
     for (const key of Object.keys(values)) {
       if (declared[key] === "any") declared[key] = valueShape(values[key]);
       const variants = declared[key]?.union;
@@ -1940,14 +1670,13 @@
         }
       }
     }
-    const shapes = specialize({ fields: declared }, [inputs], dims).fields;
-    const [outputs, projected] = resolveOutputs(def.outputs, settings, shapes, dims, Object.keys(values));
+    const [outputs, projected] = resolveOutputs(def.outputs, settings, declared, Object.keys(values));
     const instance = withComponents(def, groups, projected);
     instance.connected = Object.freeze(Object.keys(values));
     const clock = { tick: 0, frame: 0, delta: 0, simulationHz: defaultHz };
     if (def.background && spawn)
-      return background.wait({ id: kind, def: instance, outputs, dimensions: dims, call: [kind, config, values] }, null, clock, {});
-    return runNode({ id: kind, def: instance, Context: contextOf(kind, instance, settings, shapes, declared, outputs) }, inputs, outputs, clock, dims, null, draft);
+      return background.wait({ id: kind, def: instance, outputs, call: [kind, config, values] }, null, clock, {});
+    return runNode({ id: kind, def: instance, Context: contextOf(kind, instance, settings, declared, declared, outputs) }, inputs, outputs, clock, null, draft);
   }
 
   function sounds({ tick, samples }) {
@@ -2041,7 +1770,7 @@
   function isPlain(value) {
     if (typeof value === "string") return !value.startsWith("\0");
     if (value === null || typeof value !== "object") return true;
-    if (buffers.has(value) || lists.isPacked(value)) return false;
+    if (bulk(value)) return false;
     if (Array.isArray(value)) return value.every(item => typeof item === "number" || isPlain(item));
     return Object.values(value).every(isPlain);
   }
@@ -2151,7 +1880,7 @@
         if (this === inputs || this === value || this === all?.inputs || this === all?.outputs) read = reads(pixels, key);
         if (this === value && read) item = cardTexture(id, item);
         if (typeof item === "string" && item.startsWith("\0")) return "\0" + item;
-        if (!buffers.has(item) && !lists.isPacked(item)) return item;
+        if (!bulk(item)) return item;
         const data = buffers.get(item), part = item.texture ? read && looks.parts.get(item) || pictures.blank(item, unread(pixels))
           : data instanceof Undrawn && !read ? data : item;
         if (!sent.numbers.has(part)) sent.numbers.set(part, ++sent.serial);
@@ -2862,7 +2591,7 @@
   }
 
   return (payload, module) => {
-    const [operation, arg, config, values, dimensions, declaredInputs, connected, feedback] = payload;
+    const [operation, arg, config, values, extra, more] = payload;
     switch (operation) {
       case "installUi": {
         const next = compileUi(arg);
@@ -2912,12 +2641,11 @@
       case "misfits":
         return JSON.stringify(misfits(arg, config));
       case "inputs":
-        return JSON.stringify(resolveInputs(arg, config, values, dimensions));
+        return JSON.stringify(resolveInputs(arg, config, values, extra));
       case "outputs": {
         const { outputs, labels } = definitions.get(arg);
-        const [ports, components] = resolveOutputs(
-          outputs, config, inputShapes(values, declaredInputs), dimensions, connected, feedback);
-        return JSON.stringify([ports, components, printLabels(labels({ config, connected }).outputs, ports, components)]);
+        const [ports, components] = resolveOutputs(outputs, config, values, extra, more);
+        return JSON.stringify([ports, components, printLabels(labels({ config, connected: extra }).outputs, ports, components)]);
       }
       case "execute":
         return withFreshBuffers(() => JSON.stringify(expose(arg, standalone(arg, config, values))));
@@ -2985,7 +2713,7 @@
       case "play": {
         exposed.clear();
         const end = clocks.wall() + config;
-        if (dimensions) sound.receive(...dimensions, declaredInputs);
+        if (extra) sound.receive(...extra, more);
         let steps = 0, io_changed = false;
         const beats = [];
         for (;;) {

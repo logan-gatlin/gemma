@@ -152,8 +152,6 @@ pub(crate) struct Group<'a> {
 pub(crate) struct InputShapes {
     pub levels: Vec<Level>,
     pub actual: Ports,
-    pub patterns: Ports,
-    pub dimensions: crate::Dimensions,
 }
 
 impl Step<'_> {
@@ -164,7 +162,6 @@ impl Step<'_> {
         inferring: bool,
     ) -> Result<InputShapes, GraphError> {
         let declared = &interface.inputs;
-        let mut dimensions = crate::Dimensions::new();
         let mut shapes = declared.clone();
         for (port, shape) in &mut shapes {
             let empty = !self.sources.contains_key(port) && !interface.locals.contains_key(port);
@@ -201,37 +198,26 @@ impl Step<'_> {
         }
         let given = shapes.clone();
         let levels = spread::spread(self.sources.keys(), declared, &mut shapes);
-        let mut patterns;
-        loop {
-            let previous = dimensions.len();
-            patterns = declared.clone();
-            for (port, from) in &self.sources {
-                if !patterns[port].match_source(&shapes[port], true, &mut dimensions) {
-                    if inferring {
-                        patterns[port] = declared[port].clone();
-                        shapes[port] = declared[port].clone();
-                        continue;
-                    }
-                    return Err(GraphError::Mismatch {
-                        from: from.clone(),
-                        to: Endpoint {
-                            node: self.node.id.clone(),
-                            port: port.clone(),
-                        },
-                        actual: Box::new(given[port].clone()),
-                        expected: Box::new(declared[port].clone()),
-                    });
-                }
+        for (port, from) in &self.sources {
+            if declared[port].accepts(&shapes[port]) {
+                continue;
             }
-            if previous == dimensions.len() {
-                break;
+            if !inferring {
+                return Err(GraphError::Mismatch {
+                    from: from.clone(),
+                    to: Endpoint {
+                        node: self.node.id.clone(),
+                        port: port.clone(),
+                    },
+                    actual: Box::new(given[port].clone()),
+                    expected: Box::new(declared[port].clone()),
+                });
             }
+            shapes[port] = declared[port].clone();
         }
         Ok(InputShapes {
             levels,
             actual: shapes,
-            patterns,
-            dimensions,
         })
     }
 }

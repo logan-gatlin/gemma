@@ -185,17 +185,16 @@ async fn variadic_groups_expand_only_real_wires_and_share_dimension_constraints(
             "source",
             r#"
         export default {
-          outputs: () => ({ rgb: vector(3), xy: vector(2), title: string() }),
-          execute: () => ({ rgb: [1,2,3], xy: [4,5], title: "hello" })
+          outputs: () => ({ rgb: vector(3), title: string() }),
+          execute: () => ({ rgb: [1,2,3], title: "hello" })
         }"#,
         )
         .await
         .unwrap();
     engine.register("join", r#"
-        const N = dimension();
         export default {
-          inputs: () => ({ point: variadic(vector(N)), bias: number(), label: variadic(string()) }),
-          outputs: ({ shapes }) => ({ first: vector(N), keys: array(string(), Object.keys(shapes).length) }),
+          inputs: () => ({ point: variadic(vector()), bias: number(), label: variadic(string()) }),
+          outputs: ({ shapes }) => ({ first: shapes.point2 ?? vector(), keys: array(string(), Object.keys(shapes).length) }),
           execute: ({ inputs }) => ({ first: inputs.point2 ?? null, keys: Object.keys(inputs) })
         }"#).await.unwrap();
     let mut g = graph(json!({
@@ -217,11 +216,6 @@ async fn variadic_groups_expand_only_real_wires_and_share_dimension_constraints(
         );
         assert_eq!(result["j"]["first"], json!([1, 2, 3]));
     }
-    g.connections[0].from.port = "xy".into();
-    assert!(matches!(
-        engine.check(&g),
-        Err(Error::Graph(GraphError::Mismatch { .. }))
-    ));
     for malformed in ["point", "point01", "point-1", "point4294967296"] {
         g.connections[0].to.port = malformed.into();
         assert!(matches!(
@@ -961,174 +955,6 @@ async fn every_picture_fits_every_picture_port_and_reads_in_every_format() {
 }
 
 #[tokio::test]
-async fn runtime_lengths_refine_output_checks_for_graphs_and_single_nodes() {
-    let mut engine = Engine::new().unwrap();
-    engine
-        .register(
-            "source",
-            r#"
-        const frames = [[], [1,2,3], [4]];
-        export default {
-          config: {}, inputs: () => ({}),
-          outputs: () => ({ x: { length: "*", items: "number" } }),
-          execute: () => ({ x: frames.shift() })
-        }"#,
-        )
-        .await
-        .unwrap();
-    engine
-        .register("repeat", library_node("repeat"))
-        .await
-        .unwrap();
-    engine
-        .register(
-            "bad",
-            r#"
-        export default {
-          config: {},
-          inputs: () => ({ x: { length: "*", items: "number" } }),
-          outputs: ({ shapes: { x } }) => ({ y: x }),
-          execute: () => ({ y: [] })
-        }"#,
-        )
-        .await
-        .unwrap();
-
-    let inputs = Values::from([("x".to_owned(), json!([1, 2, 3]))]);
-    let err = engine
-        .execute("bad", &Values::new(), &inputs)
-        .unwrap_err()
-        .to_string();
-    assert!(
-        err.contains("bad.outputs.y: expected length 3, got 0"),
-        "{err}"
-    );
-
-    let g = graph(json!({
-        "nodes": [{"id":"s","kind":"source"},{"id":"r","kind":"repeat"},{"id":"b","kind":"bad"}],
-        "connections": [wire("s","x","r","samples"),wire("r","repeated","b","x")]
-    }));
-    let mut plan = engine.compile(&g).unwrap();
-    assert_eq!(plan.run().unwrap()["b"]["y"], json!([]));
-    for length in [6, 2] {
-        let err = plan.run().unwrap_err().to_string();
-        assert!(
-            err.contains(&format!("b.outputs.y: expected length {length}, got 0")),
-            "{err}"
-        );
-    }
-}
-
-#[tokio::test]
-async fn outputs_are_declared_again_only_when_a_shape_can_have_changed() {
-    let mut engine = Engine::new().unwrap();
-    for (kind, source) in [
-        (
-            "clock",
-            "export default {
-                outputs: { tick: number(), half: number() },
-                execute: () => ({ tick: performance.now(), half: Math.floor(performance.now() / 2) }),
-            }",
-        ),
-        (
-            "list",
-            "export default {
-                inputs: { half: number() }, outputs: { list: vector() },
-                execute: ({ inputs: { half } }) => ({ list: Array(1 + half).fill(1) }),
-            }",
-        ),
-    ] {
-        engine.register(kind, source).await.unwrap();
-    }
-    for (kind, outputs) in [
-        ("plain", "() => ({ y: vector(), calls: called() })"),
-        (
-            "shaped",
-            "({ shapes: { x } }) => ({ y: x, calls: called() })",
-        ),
-    ] {
-        let source = format!(
-            "let calls = 0;
-            const called = () => {{ calls++; return number(); }};
-            export default {{
-                inputs: {{ x: vector(), tick: number() }}, outputs: {outputs},
-                execute: ({{ inputs: {{ x }} }}) => ({{ y: x.length === 4 ? [1, 1, 1, 'no'] : x, calls }}),
-            }}"
-        );
-        engine.register(kind, source).await.unwrap();
-    }
-    for (kind, more) in [("plain", [0., 0., 0., 0.]), ("shaped", [0., 1., 1., 2.])] {
-        let g = graph(json!({
-            "simulation_hz": 1000,
-            "nodes": [{"id":"c","kind":"clock"}, {"id":"l","kind":"list"}, {"id":"n","kind":kind}],
-            "connections": [wire("c","half","l","half"), wire("c","tick","n","tick"), wire("l","list","n","x")]
-        }));
-        let mut plan = engine.compile(&g).unwrap();
-        let mut run = |tick| plan.run_at(std::time::Duration::from_millis(tick));
-        let mut calls = |tick| run(tick).unwrap()["n"]["calls"].as_f64().unwrap();
-        let first = calls(0);
-        assert_eq!([1, 2, 3, 4].map(|tick| calls(tick) - first), more, "{kind}");
-        let error = run(6).unwrap_err().to_string();
-        assert!(error.contains("n.outputs.y[3]: expected number"), "{error}");
-        assert_eq!(run(8).unwrap()["n"]["y"], json!([1, 1, 1, 1, 1]), "{kind}");
-    }
-}
-
-#[tokio::test]
-async fn a_named_length_follows_the_values_of_every_tick() {
-    let mut engine = Engine::new().unwrap();
-    for (kind, source) in [
-        (
-            "source",
-            "export default {
-                outputs: { x: union(vector(2), vector(3)) },
-                execute: () => ({ x: Array(2 + performance.now() % 2).fill(1) }),
-            }",
-        ),
-        (
-            "same-length",
-            "const N = dimension();
-            export default {
-                inputs: { x: union(string(), vector(N)) }, outputs: { y: vector(N) },
-                execute: ({ inputs: { x } }) => ({ y: performance.now() < 4 ? x : [1, 1] }),
-            }",
-        ),
-        (
-            "pair",
-            "const N = dimension();
-            export default {
-                outputs: { a: vector(N), b: vector(N) },
-                execute() {
-                    const a = Array(1 + performance.now()).fill(1);
-                    return { a, b: performance.now() < 3 ? a : [1] };
-                },
-            }",
-        ),
-    ] {
-        engine.register(kind, source).await.unwrap();
-    }
-    let g = graph(json!({
-        "nodes": [{"id":"s","kind":"source"}, {"id":"n","kind":"same-length"}],
-        "connections": [wire("s","x","n","x")]
-    }));
-    for (mut g, port, last, message) in [
-        (g, "y", 4, "expected length 3, got 2"),
-        (single("pair"), "b", 2, "expected length 4, got 1"),
-    ] {
-        g.simulation_hz = 1000;
-        let mut plan = engine.compile(&g).unwrap();
-        let mut run = |tick| plan.run_at(std::time::Duration::from_millis(tick));
-        for tick in 0..=last {
-            let length = if port == "y" { 2 + tick % 2 } else { 1 + tick };
-            let expected = json!(vec![1; length as usize]);
-            assert_eq!(run(tick).unwrap()["n"][port], expected);
-        }
-        let error = run(last + 1).unwrap_err().to_string();
-        assert!(error.contains(message), "{error}");
-    }
-}
-
-#[tokio::test]
 async fn a_checked_value_passes_through_a_node_without_a_copy() {
     let mut engine = Engine::new().unwrap();
     let list = "const list = id => array(struct({ id, at: vector(2) }));";
@@ -1301,57 +1127,6 @@ async fn a_list_must_not_miss_an_item() {
 }
 
 #[tokio::test]
-async fn a_shared_value_has_its_own_place_in_every_union() {
-    let mut engine = Engine::new().unwrap();
-    let shapes = "const points = struct({ points: array(vector(2)) });
-        const names = struct({ names: array(string()) });";
-    for (kind, source) in [
-        (
-            "source",
-            "export default {
-                outputs: { x: points },
-                execute: () => ({ x: { points: [[1, 2], [3, 4], [5, 6]] } }),
-            }",
-        ),
-        (
-            "split",
-            "export default {
-                inputs: { x: points },
-                outputs: { a: union(points, names), b: union(names, points) },
-                execute: ({ inputs: { x } }) => ({ a: x, b: x }),
-            }",
-        ),
-        (
-            "lengths",
-            "const same = (shape, member) => array(number(), shape.union[member].fields.points.length);
-            export default {
-                config: { a: 3, b: 3 },
-                inputs: { a: union(points, names), b: union(points, names) },
-                outputs: ({ shapes: { a, b } }) => ({ a: same(a, 0), b: same(b, 1) }),
-                execute: ({ config }) => ({ a: Array(config.a).fill(0), b: Array(config.b).fill(0) }),
-            }",
-        ),
-    ] {
-        let source = format!("{shapes}\n{source}");
-        engine.register(kind, source).await.unwrap();
-    }
-    let mut run = |a, b| {
-        let g = graph(json!({
-            "nodes": [{"id":"s","kind":"source"}, {"id":"p","kind":"split"},
-                      {"id":"n","kind":"lengths","config":{"a":a,"b":b}}],
-            "connections": [wire("s","x","p","x"), wire("p","a","n","a"), wire("p","b","n","b")]
-        }));
-        engine.compile(&g)?.run()
-    };
-    run(3, 3).unwrap();
-    for (a, b, port) in [(1, 3, "a"), (3, 1, "b")] {
-        let error = run(a, b).unwrap_err().to_string();
-        let message = format!("n.outputs.{port}: expected length 3, got 1");
-        assert!(error.contains(&message), "{error}");
-    }
-}
-
-#[tokio::test]
 async fn components_that_a_sample_reveals_stay_in_their_vector() {
     let mut engine = Engine::new().unwrap();
     engine
@@ -1394,65 +1169,6 @@ async fn components_that_a_sample_reveals_stay_in_their_vector() {
     let mut plan = engine.compile(&g).unwrap();
     assert_eq!(plan.interfaces()["e"].outputs.len(), 3);
     assert_eq!(plan.run().unwrap()["e"]["y"], json!([7, 8]));
-}
-
-#[tokio::test]
-async fn runtime_declarations_cannot_break_compiled_connections() {
-    let mut engine = Engine::new().unwrap();
-    engine
-        .register(
-            "source",
-            r#"
-        export default {
-          config: {}, inputs: () => ({}),
-          outputs: () => ({ x: { length: "*", items: "number" } }),
-          execute: () => ({ x: [0,1] })
-        }"#,
-        )
-        .await
-        .unwrap();
-    engine.register("contradiction", r#"
-        export default {
-          config: {}, inputs: () => ({ x: { length: "*", items: "number" } }),
-          outputs: ({ shapes: { x } }) => ({ y: { length: x.length === "*" ? 3 : x.length, items:"number" } }),
-          execute: ({ inputs: { x } }) => ({ y: x })
-        }"#).await.unwrap();
-    let g = graph(json!({
-        "nodes": [{"id":"s","kind":"source"},{"id":"b","kind":"contradiction"}],
-        "connections": [wire("s","x","b","x")]
-    }));
-    let err = engine.compile(&g).unwrap().run().unwrap_err().to_string();
-    assert!(err.contains("b.outputs.y: output shape conflicts"), "{err}");
-}
-
-#[tokio::test]
-async fn nested_lengths_are_concrete_only_when_rows_agree() {
-    let mut engine = Engine::new().unwrap();
-    engine
-        .register(
-            "rows",
-            r#"
-        const row = { length: "*", items: "number" };
-        export default {
-          config: {},
-          inputs: () => ({ data: { fields: { rows: { length: "*", items: row } } } }),
-          outputs: ({ shapes: { data } }) => ({ sample: data.fields.rows.items }),
-          execute: () => ({ sample: [] })
-        }"#,
-        )
-        .await
-        .unwrap();
-    let mut run = |rows| {
-        let inputs = Values::from([("data".into(), json!({ "rows": rows }))]);
-        engine.execute("rows", &Values::new(), &inputs)
-    };
-    run(json!([])).unwrap();
-    run(json!([[1], [2, 3]])).unwrap();
-    let err = run(json!([[1, 2], [3, 4]])).unwrap_err().to_string();
-    assert!(
-        err.contains("rows.outputs.sample: expected length 2, got 0"),
-        "{err}"
-    );
 }
 
 #[tokio::test]
@@ -1659,8 +1375,8 @@ async fn live_output_failure_clears_only_its_branch_and_recovers_next_frame() {
             r#"
         export default {
           config: {}, inputs: () => ({samples: vector()}),
-          outputs: ({ shapes: {samples} }) => ({out: samples}),
-          execute: ({ inputs: {samples} }) => ({out: samples.length === 2 ? [] : samples})
+          outputs: () => ({out: vector()}),
+          execute: ({ inputs: {samples} }) => ({out: samples.length === 2 ? ["two"] : samples})
         }"#,
         )
         .await
@@ -1681,7 +1397,7 @@ async fn live_output_failure_clears_only_its_branch_and_recovers_next_frame() {
     assert!(live.refresh(&ids).unwrap());
     assert_eq!(live.results()["r"]["repeated"], json!([0, 0]));
     assert!(live.refresh(&ids).unwrap());
-    assert!(live.errors()["b"].contains("b.outputs.out: expected length 2"));
+    assert!(live.errors()["b"].contains("b.outputs.out[0]: expected number"));
     assert!(live.results()["r"]["repeated"].is_null());
     assert_eq!(live.results()["good"]["repeated"], json!([0, 0, 0, 0]));
     assert!(live.refresh(&ids).unwrap());

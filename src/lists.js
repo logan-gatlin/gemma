@@ -88,7 +88,6 @@
   const isPacked = value => value instanceof Packed;
   const isHoled = value => value !== null && typeof value === "object" && holes.has(value);
   const isNested = value => value !== null && typeof value === "object" && nests.has(value);
-  const twin = ({ data, rows, cols }, holed) => new Packed(data, rows, cols, holed);
 
   function pack(list, empties = holes.has(list)) {
     const { length } = list;
@@ -197,7 +196,7 @@
   }
 
   return {
-    LONG, isPacked, isHoled, isNested, bytes, pack, mark, seal, gather, at, matches, equal, open, lend, settle, twin,
+    LONG, isPacked, isHoled, isNested, bytes, pack, mark, seal, gather, at, matches, equal, open, lend, settle,
     view: (values, names) => each(values, lend, names),
     bare: values => each(values, open),
     load: (data, rows, cols, holed) => new Packed(data, rows, cols, holed),

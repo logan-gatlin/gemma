@@ -32,8 +32,6 @@ pub enum ArrayLength {
     Any,
     #[serde(untagged)]
     Fixed(u32),
-    #[serde(untagged)]
-    Symbol { dimension: u32 },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -101,28 +99,18 @@ pub struct Texture {
     pub height: ArrayLength,
 }
 
-pub(crate) type Dimensions = std::collections::BTreeMap<u32, u32>;
-
 impl std::fmt::Display for ArrayLength {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Any => f.write_str("*"),
             Self::Fixed(n) => write!(f, "{n}"),
-            Self::Symbol { dimension } => write!(f, "N{dimension}"),
         }
     }
 }
 
 impl ArrayLength {
-    fn accepts(self, actual: Self, dims: &mut Dimensions) -> bool {
-        match (self, actual) {
-            (Self::Any, _) => true,
-            (Self::Symbol { dimension }, Self::Fixed(n)) => {
-                *dims.entry(dimension).or_insert(n) == n
-            }
-            (Self::Symbol { .. }, _) => true,
-            _ => self == actual,
-        }
+    fn accepts(self, actual: Self) -> bool {
+        self == Self::Any || self == actual
     }
 }
 
@@ -136,56 +124,15 @@ impl Shape {
     }
 
     pub fn accepts(&self, output: &Shape) -> bool {
-        let mut dims = Dimensions::new();
-        if !self.clone().match_source(output, true, &mut dims) {
-            return false;
-        }
-        dims.is_empty() || self.clone().match_source(output, true, &mut dims)
+        self.matches(output, true)
     }
 
-    pub(crate) fn match_source(
-        &mut self,
-        output: &Shape,
-        port: bool,
-        dims: &mut Dimensions,
-    ) -> bool {
+    fn matches(&self, output: &Shape, port: bool) -> bool {
         use Shape::*;
-        match (&mut *self, output) {
+        match (self, output) {
             (Any, _) => true,
-            (_, Union { union }) => {
-                let mut common: Option<Dimensions> = None;
-                let mut patterns = Vec::with_capacity(union.len());
-                for member in union {
-                    let mut branch = dims.clone();
-                    let mut pattern = self.clone();
-                    if !pattern.match_source(member, port, &mut branch) {
-                        return false;
-                    }
-                    patterns.push(pattern);
-                    if let Some(shared) = &mut common {
-                        shared.retain(|k, v| branch.get(k) == Some(v));
-                    } else {
-                        common = Some(branch);
-                    }
-                }
-                if let Some(shared) = common {
-                    *dims = shared;
-                }
-                *self = Union { union: patterns };
-                true
-            }
-            (Union { union }, _) => {
-                for pattern in &*union {
-                    let mut branch = dims.clone();
-                    let mut pattern = pattern.clone();
-                    if pattern.match_source(output, port, &mut branch) {
-                        *dims = branch;
-                        *self = pattern;
-                        return true;
-                    }
-                }
-                false
-            }
+            (_, Union { union }) => union.iter().all(|member| self.matches(member, port)),
+            (Union { union }, _) => union.iter().any(|member| member.matches(output, port)),
             (
                 _,
                 Literal {
@@ -193,12 +140,11 @@ impl Shape {
                 },
             ) if port => true,
             (Texture { texture: a }, Texture { texture: b }) => {
-                a.width.accepts(b.width, dims) && a.height.accepts(b.height, dims)
+                a.width.accepts(b.width) && a.height.accepts(b.height)
             }
-            (Mesh { mesh: a }, Mesh { mesh: b }) => a.iter_mut().all(|(k, v)| {
-                b.get(k)
-                    .is_some_and(|actual| v.match_source(actual, false, dims))
-            }),
+            (Mesh { mesh: a }, Mesh { mesh: b }) => a
+                .iter()
+                .all(|(k, v)| b.get(k).is_some_and(|actual| v.matches(actual, false))),
 
             (
                 Number,
@@ -225,19 +171,17 @@ impl Shape {
                     items: elements,
                     ..
                 },
-            ) => length.accepts(*produced, dims) && items.match_source(elements, port, dims),
+            ) => length.accepts(*produced) && items.matches(elements, port),
             (Tuple { tuple }, Tuple { tuple: produced }) => {
                 tuple.len() == produced.len()
                     && tuple
-                        .iter_mut()
+                        .iter()
                         .zip(produced)
-                        .all(|(input, output)| input.match_source(output, false, dims))
+                        .all(|(input, output)| input.matches(output, false))
             }
             (Array { length, items, .. }, Tuple { tuple }) => {
-                length.accepts(ArrayLength::Fixed(tuple.len() as u32), dims)
-                    && tuple
-                        .iter()
-                        .all(|item| items.clone().match_source(item, port, dims))
+                length.accepts(ArrayLength::Fixed(tuple.len() as u32))
+                    && tuple.iter().all(|item| items.matches(item, port))
             }
             (
                 Tuple { tuple },
@@ -246,28 +190,21 @@ impl Shape {
                     items,
                     ..
                 },
-            ) => {
-                tuple.len() == *n as usize
-                    && tuple
-                        .iter_mut()
-                        .all(|item| item.match_source(items, false, dims))
-            }
+            ) => tuple.len() == *n as usize && tuple.iter().all(|item| item.matches(items, false)),
             (
                 Record { fields, .. },
                 Record {
                     fields: produced, ..
                 },
             ) => fields
-                .iter_mut()
+                .iter()
                 .all(|(name, input)| match (input, produced.get(name)) {
                     (Optional { .. }, None) => true,
                     (Optional { optional }, Some(Optional { optional: actual })) => {
-                        optional.match_source(actual, false, dims)
+                        optional.matches(actual, false)
                     }
-                    (Optional { optional }, Some(actual)) => {
-                        optional.match_source(actual, false, dims)
-                    }
-                    (input, Some(actual)) => input.match_source(actual, false, dims),
+                    (Optional { optional }, Some(actual)) => optional.matches(actual, false),
+                    (input, Some(actual)) => input.matches(actual, false),
                     (_, None) => false,
                 }),
             _ => self == output,

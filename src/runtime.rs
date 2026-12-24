@@ -230,8 +230,6 @@ impl Engine {
         let shapes = crate::graph::InputShapes {
             levels: Vec::new(),
             actual: interface.inputs.clone(),
-            patterns: interface.inputs.clone(),
-            dimensions: Default::default(),
         };
         self.resolve_outputs(kind, kind, &mut interface, &shapes, &[], false)?;
         Ok(interface)
@@ -265,8 +263,6 @@ impl Engine {
             kind,
             interface.config,
             shapes.actual,
-            shapes.dimensions,
-            shapes.patterns,
             connected,
             feedback
         ]);
@@ -419,8 +415,6 @@ impl Engine {
                 )?;
                 if let Some(plan) = &mut plan {
                     let json = json!({
-                        "dimensions": inputs.dimensions,
-                        "patterns": inputs.patterns,
                         "actual": inputs.actual,
                         "id": step.node.id,
                         "kind": step.node.kind,

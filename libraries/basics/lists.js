@@ -1,7 +1,7 @@
-import { isDimension, members } from "@gemma/core";
+import { members } from "@gemma/core";
 
 const isObject = x => x !== null && typeof x === "object";
-const isLength = x => x === "*" || typeof x === "number" || isDimension(x);
+const isLength = x => x === "*" || typeof x === "number";
 
 const marks = ["vector", "name"];
 

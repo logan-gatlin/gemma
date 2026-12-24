@@ -1,4 +1,4 @@
-use super::{Bun, Interrupt, Plan, Response, Scripts, Stuck};
+use super::{Bun, Disabled, Interrupt, Plan, Response, Scripts};
 use crate::Endpoint;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::{Value, json, value::RawValue};
@@ -303,7 +303,7 @@ pub struct Presenter {
     runtime: Option<Bun>,
     plan: Option<Arc<Plan>>,
     shown: Option<Shown>,
-    stuck: Vec<Stuck>,
+    disabled: Disabled,
 }
 
 impl Presenter {
@@ -333,17 +333,16 @@ impl Presenter {
             self.prepare(snapshot)?;
             let result = self.paint(snapshot, whole, ahead);
             let interrupt = &self.runtime.as_ref().unwrap().interrupt;
-            let Some(stuck) = Stuck::find(interrupt, &snapshot.plan, &self.stuck) else {
+            if !self.disabled.add(interrupt, &snapshot.plan) {
                 return result;
-            };
-            self.stuck.push(stuck);
+            }
         }
     }
 
     fn prepare(&mut self, snapshot: &Snapshot) -> Result<(), String> {
         let reset = |bun: &Bun| !Arc::ptr_eq(&bun.session, &snapshot.session);
         if self.runtime.as_ref().is_some_and(reset) {
-            self.stuck.clear();
+            self.disabled = Disabled::default();
         }
         if self.runtime.as_ref().is_none_or(|bun| {
             reset(bun)
@@ -367,7 +366,7 @@ impl Presenter {
                 plan: None,
                 samples: Samples::default(),
                 picks: Vec::new(),
-                stuck: Vec::new(),
+                disabled: Disabled::default(),
                 restarted: false,
             });
             self.plan = None;
@@ -397,9 +396,11 @@ impl Presenter {
         {
             let request = snapshot.plan.request("previewPlan", self.plan.as_deref());
             bun.forward(&request)?;
-            self.stuck.retain(|stuck| snapshot.plan.has(&stuck.step));
-            for stuck in self.stuck.iter().filter(|_| self.plan.is_none()) {
-                bun.forward(&stuck.request())?;
+            self.disabled.keep(&snapshot.plan);
+            if self.plan.is_none() {
+                for request in self.disabled.requests() {
+                    bun.forward(&request)?;
+                }
             }
             self.plan = Some(snapshot.plan.clone());
             if let Some(shown) = &mut self.shown {

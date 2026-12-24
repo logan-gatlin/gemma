@@ -215,7 +215,7 @@ impl Noun {
         }
         let item = |list: &Shape| match list {
             Shape::Array {
-                length: ArrayLength::Any | ArrayLength::Symbol { .. },
+                length: ArrayLength::Any,
                 items,
                 vector: false,
                 ..

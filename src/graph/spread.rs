@@ -45,13 +45,7 @@ fn one_of(shapes: impl IntoIterator<Item = Shape>) -> Option<Shape> {
 impl Shape {
     fn items(&self) -> Option<(ArrayLength, Self)> {
         match self {
-            Self::Array { length, items, .. } => {
-                let length = match length {
-                    ArrayLength::Symbol { .. } => ArrayLength::Any,
-                    known => *known,
-                };
-                Some((length, (**items).clone()))
-            }
+            Self::Array { length, items, .. } => Some((*length, (**items).clone())),
             Self::Tuple { tuple } => {
                 let length = ArrayLength::Fixed(tuple.len() as u32);
                 Some((length, one_of(tuple.iter().cloned())?))
