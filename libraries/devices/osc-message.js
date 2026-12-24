@@ -17,6 +17,6 @@ function argument(value) {
 }
 
 export function message(address, value) {
-  const parts = [value].flat(Infinity).filter(part => part !== null).map(argument);
+  const parts = value.flat(Infinity).filter(part => part !== null).map(argument);
   return parts.length ? Buffer.concat([text(address), text("," + parts.map(([tag]) => tag).join("")), ...parts.map(([, bytes]) => bytes)]) : null;
 }

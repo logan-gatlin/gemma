@@ -8,16 +8,15 @@ autotests = false
 [dependencies]
 ffmpeg-sys-next = { version = "9.1.1", default-features = false, features = ["avcodec", "avformat", "swscale"] }
 film-length = { path = "length" }
-gemma-shared = { path = "../shared" }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["float_roundtrip"] }
-tempfile = "3"
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
 [dev-dependencies]
 gemma = { path = ".." }
+tempfile = "3"
 tokio = { version = "1", features = ["time"] }
 
 [[test]]

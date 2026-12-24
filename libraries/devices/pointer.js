@@ -1,8 +1,7 @@
-import { boolean, instruments, ui, vector } from "@gemma/core";
+import { boolean, clamp, instruments, ui, vector } from "@gemma/core";
 
 const { dim, low, mint } = instruments;
 const width = 212, height = 126, foot = 20, edge = 8, field = [width - 2 * edge, height - 2 * edge], screen = [1920, 1080];
-const clamp = n => Math.max(-0.5, Math.min(0.5, n));
 
 export default {
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
@@ -21,13 +20,13 @@ export default {
   execute: ({ config, arrived }) => arrived ?? { position: config.position, size: screen, pressed: false },
   actions: {
     move: ({ x, y }) => ({
-      position: [(x - 0.5) * width, height / 2 - y * (height + foot)].map((n, i) => Math.round(clamp(n / field[i]) * screen[i])),
+      position: [(x - 0.5) * width, height / 2 - y * (height + foot)].map((n, i) => Math.round(clamp(n / field[i], -0.5, 0.5) * screen[i])),
     }),
   },
   display({ config, output }) {
     const [x, y] = output("position") ?? config.position, pressed = output("pressed");
     const size = output("size") ?? screen;
-    const at = [width / 2 + clamp(x / size[0]) * field[0], height / 2 - clamp(y / size[1]) * field[1]];
+    const at = [width / 2 + clamp(x / size[0], -0.5, 0.5) * field[0], height / 2 - clamp(y / size[1], -0.5, 0.5) * field[1]];
     const pad = instruments.face(width, height + foot, p => {
       p.well(0, 0, width, height + foot);
       p.graticule(edge, edge, width - edge, height - edge, 8, 4);

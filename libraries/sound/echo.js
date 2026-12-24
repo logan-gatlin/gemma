@@ -1,9 +1,8 @@
-import { createSound, input, instruments, number, sound, ui } from "@gemma/core";
+import { clamp, createSound, input, instruments, number, sound, ui } from "@gemma/core";
 import { seconds, viewOf } from "./timeline.js";
 
 const width = 288, height = 112, rim = 14, top = 14, foot = height - 24, span = width - 2 * rim, tall = foot - top;
 const shortest = 0.001, longest = 60, most = 0.98;
-const within = (n, from, to) => Math.max(from, Math.min(to, n));
 
 function scope(time, feedback, free, sounding) {
   const { mint, amber, low, glass } = instruments, color = sounding ? mint : low;
@@ -40,22 +39,22 @@ export default {
   execute({ inputs: { sound, time, feedback }, connected }) {
     if (!connected.includes("sound") || time === null || feedback === null) return null;
     return { sound: createSound("echo", {
-      from: createSound("mix", { from: sound }), time: within(time, shortest, longest), feedback: within(feedback, 0, most),
+      from: createSound("mix", { from: sound }), time: clamp(time, shortest, longest), feedback: clamp(feedback, 0, most),
     }) };
   },
   actions: {
     move({ start, connected, dx, dy, shift }) {
       const fine = shift ? 0.1 : 1, view = viewOf(start.time, 2);
       return {
-        ...dx && !connected.includes("time") && { time: Number(within(start.time + dx * width / span * view * fine, 0.01, view).toFixed(3)) },
-        ...dy && !connected.includes("feedback") && { feedback: Number(within(start.feedback - dy * height / tall * fine, 0, most).toFixed(2)) },
+        ...dx && !connected.includes("time") && { time: Number(clamp(start.time + dx * width / span * view * fine, 0.01, view).toFixed(3)) },
+        ...dy && !connected.includes("feedback") && { feedback: Number(clamp(start.feedback - dy * height / tall * fine, 0, most).toFixed(2)) },
       };
     },
   },
   display(context) {
     const { ports } = context, [time, feedback] = ["time", "feedback"].map(key => instruments.sample(context, key));
     const free = !(ports.time.connected && ports.feedback.connected);
-    const face = scope(time === null ? null : within(time, shortest, longest), feedback === null ? null : within(feedback, 0, most), free, ports.sound.value !== null);
+    const face = scope(time === null ? null : clamp(time, shortest, longest), feedback === null ? null : clamp(feedback, 0, most), free, ports.sound.value !== null);
     if (free) face.cursor("grab").onDrag(ui.action("move"));
     return [
       instruments.mount(ui.fixed(width, height, face), { sound: height / 2 }, { sound: height / 2 }),

@@ -63,7 +63,6 @@ export default {
     <path d="M9 2v8" stroke-width="3"/>
   </svg>`,
   accent: "#82bfff",
-  housing: "pedal",
   name: "Toggle",
   config: { value: false },
   outputs: { value: boolean() },

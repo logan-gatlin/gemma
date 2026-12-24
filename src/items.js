@@ -7,15 +7,26 @@ export default (api) => {
 
   const empties = spec => spec === "any" || spec.literal === null || !!spec.union?.some(empties);
 
-  function takes(spec, value) {
-    if (!isHoled(value) || spec === "any") return true;
-    if (spec.union) return spec.union.some(member => takes(member, value));
-    if (!spec.items) return false;
-    if (isPacked(value)) return empties(spec.items);
-    return value.every(item => item === null ? empties(spec.items) : takes(spec.items, item));
+  function gapIn(spec, value) {
+    if (!isHoled(value) || spec === "any") return null;
+    if (spec.union) {
+      const gaps = spec.union.map(member => gapIn(member, value));
+      return gaps.includes(null) ? null : gaps[0];
+    }
+    const free = !!spec.items && empties(spec.items), deep = !isPacked(value);
+    if (free && !deep) return null;
+    for (let i = 0; i < value.length; i++) {
+      const item = at(value, i), inner = item === null ? free ? null : [] : deep ? gapIn(spec.items ?? spec, item) : null;
+      if (inner) return [i, ...inner];
+    }
+    return null;
   }
 
-  const fitted = (step, name, value) => admit(step, name, takes(step.wants[name], value) ? value : null);
+  function fitted(step, name, value) {
+    const gap = gapIn(step.wants[name], value);
+    if (gap) throw `I${gap.reduce((label, i) => `item ${i} of ${label}`, step.labels[name]).slice(1)} is empty.`;
+    return admit(step, name, value);
+  }
 
   function mend(step, name, value, refused) {
     try {
@@ -260,7 +271,7 @@ export default (api) => {
         const kinds = names.map((name, k) => scalars[contract[name]] ?? (from ? columns[k][from - 1] === null ? null : layoutFor(columns[k][from - 1])
           : old?.by === signature && isPacked(past[k]) ? past[k].layout : null));
         if (kinds.includes(undefined) || from === 64) direct = false;
-        if (!direct || kinds.includes(null) || ports.some((port, k) => step.unsure.has(port) && fits[port] !== lists[k].layout)) return from;
+        if (!direct || kinds.includes(null) || ports.some((port, k) => step.unsure.has(port) && fits[port]?.key !== lists[k].layout.key)) return from;
         direct = false;
         const outs = kinds.map(kind => grow(kind, count));
         if (outs.some(({ columns: own, layout, skip }, k) => !layout.fill(own, columns[k].slice(0, from), skip))) return from;

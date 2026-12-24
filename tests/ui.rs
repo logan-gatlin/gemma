@@ -23,52 +23,6 @@ fn single(kind: &str) -> Graph {
 }
 
 #[tokio::test]
-async fn symbolic_readouts_keep_their_tree_across_samples() {
-    let mut engine = editor();
-    engine
-        .register(
-            "meter",
-            r##"
-        let calls = 0;
-        export default {
-          inputs:{ gain:input(number(), 2) }, outputs:{level:number()},
-          execute:({inputs}) => ({level:performance.now() / 1000 * inputs.gain}),
-          display() {
-            return [ui.column([
-              ui.ports(ui.field(gp.text(++calls)), {input:"gain"}),
-              ui.fill({width:180,height:68}, gp.column().gap(4).children([
-                gp.text("Level").height(28),
-                gp.readout(ui.output("level")).ports({output:"level",at:0.75}),
-              ]))
-            ])];
-          },
-        }"##,
-        )
-        .await
-        .unwrap();
-    let mut live = engine.live(&single("meter")).unwrap();
-    let ids = ["n".to_string()];
-    let mut tree = Value::Null;
-    for time in 0..=3 {
-        live.refresh_at(&ids, Duration::from_secs(time)).unwrap();
-        let d = &look(&mut live, &ids, None).displays["n"];
-        assert_eq!(d["error"], Value::Null, "{d}");
-        assert_eq!(d["readouts"]["output:level"], (time * 2).to_string());
-        assert_eq!(d["numeric"]["output:level"], (time * 2).to_string());
-        if time == 0 {
-            tree = d["widgets"].clone();
-        }
-        assert_eq!(tree, d["widgets"]);
-    }
-    let children = &tree[0]["children"];
-    assert_eq!(children[0]["widget"]["root"]["text"], "1");
-    assert_eq!(
-        children[1]["root"]["children"][1]["anchors"],
-        json!([{"output":"level","at":0.75}])
-    );
-}
-
-#[tokio::test]
 async fn nested_elements_share_the_validation_of_ports_and_actions() {
     let mut engine = editor();
     engine.register("bad",r#"
@@ -86,7 +40,7 @@ async fn nested_elements_share_the_validation_of_ports_and_actions() {
               case 6: field.onPress(ui.flip("bad")); break;
               case 7: field.onDrag(ui.slide("bad",{min:3,max:2})); break;
               case 8: return [ui.fixed(0,12,field)];
-              case 9: return [ui.field(gp.readout(ui.output("missing")))];
+              case 9: return [ui.readout(ui.input("missing"))];
               case 10: field.onPress(ui.hold("flag")).onDrag(ui.slide("bad")); break;
               case 11: return [ui.field(gp.canvas(async () => {}))];
               case 12: return [ui.row([], {gap:-2})];
@@ -128,7 +82,7 @@ async fn nested_elements_share_the_validation_of_ports_and_actions() {
         "boolean setting",
         "range to slide",
         "Slot width",
-        "unknown output",
+        "unknown input",
         "press or a drag",
         "synchronous",
         "gap must be",
@@ -189,7 +143,7 @@ async fn actions_propose_atomic_patches_and_cannot_overwrite_driven_channels() {
         .unwrap();
     engine.register("pad",r#"
         export default {
-          inputs:{level:input(number(),0.1), tint:input(components("r","g","b"),[0,0.2,0])}, config:{count:0},
+          inputs:{level:input(number(),0.1), tint:input({ components: ["r","g","b"] },[0,0.2,0])}, config:{count:0},
           actions:{
             move(event) {
               if(!Object.isFrozen(event) || !Object.isFrozen(event.config.tint)) throw Error("mutable input");
@@ -319,19 +273,16 @@ async fn replacing_the_toolkit_keeps_the_clock_plot_and_running_module() {
         original["widgets"][0]["root"]["text"], "Original live",
         "{original}"
     );
-    assert_eq!(original["readouts"]["output:seconds"], "0.05");
+    assert_eq!(original["widgets"][2]["widget"]["root"]["text"], "0.05");
     live.install_ui(&toolkit("Updated")).unwrap();
     assert!(live.install_ui("let x = ;").is_err());
     let after = look(&mut live, &ids, None);
     let changed = &after.displays["n"];
     assert_eq!(changed["widgets"][0]["root"]["text"], "Updated live");
-    assert_eq!(original["readouts"], changed["readouts"]);
+    assert_eq!(original["widgets"][1], changed["widgets"][1]);
     live.advance_to(Duration::from_millis(75), 32).unwrap();
     let next = look(&mut live, &ids, None);
-    assert_ne!(
-        next.displays["n"]["readouts"]["output:n"],
-        changed["readouts"]["output:n"]
-    );
+    assert_ne!(next.displays["n"]["widgets"][1], changed["widgets"][1]);
 }
 
 #[tokio::test]
@@ -370,36 +321,43 @@ async fn automatic_anchors_respect_explicit_placement() {
             "panel",
             r#"
         export default {
-          inputs:{level:input(number(),0), tint:input(components("r","g","b"),[0,0,0])},
+          inputs:{level:input(number(),0), tint:input({ components: ["r","g","b"] },[0,0,0]), term:variadic(number())},
           outputs:{level:number(), signal:number()},
           display:[
-            ui.fixed(200,120,gp.column().children([
+            ui.fixed(200,120,gp.div().children([
               gp.text("Level").onDrag(ui.slide("level")),
-              gp.readout(ui.output("signal")),
               gp.text("Red").ports({input:"tint.r"}),
-              gp.readout(ui.input("tint.g")),
-              gp.readout(ui.output("level")),
             ])),
+            ui.readout(ui.output("signal")),
+            ui.readout(ui.input("tint.g")),
+            ui.readout(ui.output("level")),
             ui.ports(ui.field(gp.text("Out")),{output:"level"}),
+            ui.readout(ui.input("term1")),
           ],
         }
     "#,
         )
         .await
         .unwrap();
-    let mut live = engine.live(&single("panel")).unwrap();
+    let mut graph = single("panel");
+    graph.nodes[0].pinned_inputs = ["term0", "term1", "term2"].map(String::from).into();
+    let mut live = engine.live(&graph).unwrap();
     let d = &look(&mut live, &["n".into()], None).displays["n"];
     assert!(d["error"].is_null(), "{d}");
-    let widgets = &d["widgets"];
+    let widgets = d["widgets"].as_array().unwrap();
     let nodes = &widgets[0]["root"]["children"];
     assert_eq!(nodes[0]["anchors"], json!([{"input":"level"}]));
-    assert_eq!(nodes[1]["anchors"], json!([{"output":"signal"}]));
-    assert_eq!(nodes[2]["anchors"], json!([{"input":"tint.r"}]));
-    assert_eq!(nodes[3]["anchors"], json!([{"input":"tint.g"}]));
-    assert!(nodes[4]["anchors"].is_null());
-    assert_eq!(widgets[1]["output"], "level");
-    assert_eq!(widgets.as_array().unwrap().len(), 3);
-    assert_eq!(widgets[2]["input"], "tint.b");
+    assert_eq!(nodes[1]["anchors"], json!([{"input":"tint.r"}]));
+    assert_eq!(widgets[1]["output"], "signal");
+    assert_eq!(widgets[2]["input"], "tint.g");
+    assert_eq!(widgets[3]["type"], "surface");
+    assert_eq!(widgets[4]["output"], "level");
+    assert_eq!(widgets[5]["input"], "term1");
+    assert_eq!(widgets[6]["input"], "tint.b");
+    let rows = widgets[7]["children"].as_array().unwrap().iter();
+    let rows = rows.map(|row| row["input"].as_str().unwrap());
+    assert!(rows.eq(["term0", "term2", "term"]));
+    assert_eq!(widgets.len(), 8);
 }
 
 #[tokio::test]
@@ -472,25 +430,23 @@ async fn isolated_previews_read_committed_values_without_reexecuting_or_sharing_
     let first = live.prepare_preview(&ids, None, false);
     live.advance_to(Duration::from_millis(50), 32).unwrap();
     let mut renderer = gemma::Presenter::default();
-    let old = first(&mut renderer).unwrap();
-    assert_eq!(
-        old.displays["n"]["readouts"]["output:now"], "25",
-        "{:?}",
-        old.displays
-    );
+    let shown = |seen: gemma::DisplayFrame| {
+        seen.displays["n"]["widgets"][0]["widget"]["root"]["text"].clone()
+    };
+    assert_eq!(shown(first(&mut renderer).unwrap()), "25");
     live.install_ui(embedded_ui()).unwrap();
     let new = live.prepare_preview(&ids, None, false)(&mut renderer).unwrap();
-    assert_eq!(new.displays["n"]["readouts"]["output:now"], "50");
+    assert_eq!(shown(new), "50");
     let mut graph = single("watch");
     graph.simulation_hz = 100;
     live.update(&graph).unwrap();
     live.advance_to(Duration::from_millis(10), 2).unwrap();
     let retimed = live.prepare_preview(&ids, None, false)(&mut renderer).unwrap();
-    assert_eq!(retimed.displays["n"]["readouts"]["output:now"], "10");
+    assert_eq!(shown(retimed), "10");
     live.reset().unwrap();
     live.advance_to(Duration::ZERO, 1).unwrap();
     let reset = live.prepare_preview(&ids, None, false)(&mut renderer).unwrap();
-    assert_eq!(reset.displays["n"]["readouts"]["output:now"], "0");
+    assert_eq!(shown(reset), "0");
 }
 
 #[tokio::test]
@@ -534,8 +490,9 @@ async fn isolated_previews_preserve_media() {
         live.prepare_preview(&ids, None, false)(&mut gemma::Presenter::default()).unwrap();
     for id in &ids {
         let display = &preview.displays[id];
-        assert_eq!(display["readouts"]["output:image"], "1 × 1", "{display}");
         assert_eq!(display["error"], Value::Null);
+        let shown = &display["widgets"][0]["widget"]["root"];
+        assert!(shown["children"][0]["image"].is_object(), "{shown}");
     }
 }
 
@@ -688,7 +645,7 @@ async fn a_picture_on_a_card_keeps_its_pixels_or_takes_their_mean_and_numbers_ge
             const looks = [["color", 2], ["color", 1], ["gray", 2], ["gray", 1], ["number", 2], ["vector", 2]];
             const images = looks.map(([port, density]) => gp.image(output(port), { width: 1, height: 1, density }));
             const literal = config.read && glance(output("color")).data.join() + " " + glance(output("gray"), "r8").data.join();
-            return [ui.field(gp.column().children([...images, gp.text(literal)]))];
+            return [ui.field(gp.div().children([...images, gp.text(literal)]))];
         },
     }"#;
     let mut presenter = gemma::Presenter::default();
@@ -1653,7 +1610,7 @@ async fn hourglass_finishes_its_cycle_after_delivery_and_ignores_bypass() {
 }
 
 #[tokio::test]
-async fn a_node_can_place_its_variable_inputs_and_a_silent_wire_goes_gray() {
+async fn a_growing_card_places_its_inputs_and_keeps_their_values_through_an_edit() {
     let mut engine = editor();
     engine
         .register("list", common::library_node("list"))
@@ -1666,29 +1623,31 @@ async fn a_node_can_place_its_variable_inputs_and_a_silent_wire_goes_gray() {
         )
         .await
         .unwrap();
-    let graph = serde_json::from_value(json!({
+    let wire =
+        |from: &str, to: &str| json!({"from":{"node":"n","port":from},"to":{"node":"v","port":to}});
+    let mut graph: Graph = serde_json::from_value(json!({
         "nodes":[{"id":"n","kind":"n"},{"id":"v","kind":"list"}],
-        "connections":([("v","in0"),("none","in1"),("v","in2")].map(|(from, to)|
-            json!({"from":{"node":"n","port":from},"to":{"node":"v","port":to}})))
+        "connections":[wire("v", "in0"), wire("none", "in1"), wire("v", "in2")]
     }))
     .unwrap();
     let mut live = engine.live(&graph).unwrap();
     live.advance_to(Duration::ZERO, 1).unwrap();
     let display = &look(&mut live, &["v".into()], None).displays["v"];
     assert_eq!(display["error"], Value::Null, "{display}");
-    assert_eq!(display["readouts"]["input:in1"], "null");
     let text = display.to_string();
     for socket in ["in0", "in1", "in2", "in"] {
         assert_eq!(text.matches(&format!(r#""input":"{socket}""#)).count(), 1);
     }
-    for (jacket, wires) in [
-        ("#d2584a", 1),
-        ("#3f9d68", 0),
-        ("#59656a", 1),
-        ("#4a86cc", 1),
-    ] {
-        assert_eq!(text.matches(jacket).count(), wires, "{jacket}");
-    }
+    let jackets = |text: &str| {
+        ["#d2584a", "#3f9d68", "#59656a", "#4a86cc"].map(|jacket| text.matches(jacket).count())
+    };
+    assert_eq!(jackets(&text), [1, 0, 1, 1]);
+    let added = serde_json::from_value(wire("v", "in3")).unwrap();
+    graph.connections.push(added);
+    live.update(&graph).unwrap();
+    let face = live.prepare_preview(&["v".into()], None, true);
+    let face = face(&mut gemma::Presenter::default()).unwrap();
+    assert_eq!(jackets(&face.displays["v"].to_string()), [1, 0, 2, 1]);
 }
 
 #[tokio::test]
@@ -1701,7 +1660,7 @@ async fn repeat_labels_show_every_sample_to_three_digits() {
     engine
         .register(
             "list",
-            "export default {config:{value:[0]},outputs:({config})=>({value:vector(config.value.length)}),execute:({config})=>({value:config.value})}",
+            "export default {config:{value:[0]},outputs:({config})=>({value:array(number(), config.value.length)}),execute:({config})=>({value:config.value})}",
         )
         .await
         .unwrap();

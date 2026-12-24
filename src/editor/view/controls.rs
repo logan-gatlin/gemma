@@ -2,7 +2,7 @@ use super::*;
 use crate::editor::controls::{ControlDrag, Entry, Field, Gesture, Input, Move, Target};
 use crate::editor::display::{Language, Page, Widget, legible};
 use crate::editor::layout::{
-    CAPTION_LINE, CONTROL_HEIGHT, GAP, LEGEND_SIZE, TIGHT_GAP, VALUE_PAD, WidgetLayout, field_label,
+    CAPTION_LINE, CONTROL_HEIGHT, GAP, LEGEND_SIZE, TIGHT_GAP, WidgetLayout, field_label,
 };
 use gpui::{ContentMask, ShapedLine};
 use std::{
@@ -19,13 +19,6 @@ pub(super) const TYPING_CONTEXT: &str = "GemmaTyping";
 
 pub(super) fn draggable(element: Div, gesture: Gesture, cx: &mut Context<Editor>) -> Div {
     drag_area(element, gesture, size(px(0.), px(0.)), cx)
-}
-
-pub(super) fn claimed(element: Div, cx: &mut Context<Editor>) -> Div {
-    element.on_mouse_down(
-        MouseButton::Right,
-        cx.listener(|this, _, _, _| this.controls.claims_press = true),
-    )
 }
 
 fn drag_area(
@@ -103,7 +96,6 @@ fn drag_with_handle(
                 .bottom(inset.height),
         )
         .on_mouse_down(button, cx.listener(press))
-        .when(button == MouseButton::Left, |s| claimed(s, cx))
 }
 
 fn field_row(layout: &WidgetLayout, name: Div, value: Div, height: Pixels, scale: f32) -> Div {
@@ -298,7 +290,7 @@ impl Editor {
         let down = active.clone();
         let pressed = offset.clone();
         let moving = active.clone();
-        claimed(register, cx)
+        register
             .cursor(CursorStyle::IBeam)
             .on_mouse_down(
                 MouseButton::Left,
@@ -345,7 +337,7 @@ impl Editor {
         text: String,
         cx: &mut Context<Self>,
     ) -> Div {
-        claimed(element, cx).on_mouse_down(
+        element.on_mouse_down(
             MouseButton::Left,
             cx.listener(move |this, e: &MouseDownEvent, window, cx| {
                 if window.default_prevented() {
@@ -404,30 +396,6 @@ fn field_name(text: &str, scale: f32) -> Div {
         .text_size(px(LEGEND_SIZE * scale))
 }
 
-fn register(text: String, empty: bool, scale: f32) -> Div {
-    instruments::readout(scale)
-        .flex_1()
-        .justify_center()
-        .px(px(5. * scale))
-        .when(empty, |s| s.text_color(rgb(0x839796)))
-        .child(div().w_full().text_center().truncate().child(text))
-}
-
-fn readout_text(reading: Option<&str>) -> (String, bool) {
-    let Some(text) = reading.filter(|s| *s != "null") else {
-        return ("—".to_owned(), true);
-    };
-    (text.to_owned(), false)
-}
-
-fn numeric_register(text: String, scale: f32) -> Div {
-    instruments::readout(scale)
-        .flex_1()
-        .justify_end()
-        .px(px(VALUE_PAD * scale))
-        .child(div().min_w_0().truncate().text_right().child(text))
-}
-
 fn locked_field(element: Div, cx: &mut Context<Editor>) -> Div {
     let cover = Editor::part_of_canvas(div().absolute().inset_0(), cx);
     element.child(cover.cursor(CursorStyle::OperationNotAllowed))
@@ -438,41 +406,8 @@ impl Editor {
         let Some(display) = card.display else {
             return div();
         };
-        let scale = self.camera.scale();
-        let mut body = div().absolute().inset_0();
-        for (prefix, group) in &card.spec.variadic {
-            if card.layout.placed.contains(prefix) {
-                continue;
-            }
-            for name in &group.members {
-                let index = card.spec.inputs.get_index_of(name).unwrap();
-                let center = card.layout.ports.offset(true, index);
-                let item = if group.pinned.get(name) == Some(&gemma::PinnedInput::Open) {
-                    row().child(
-                        label("Drop a cable here")
-                            .text_color(rgb(LEGEND))
-                            .text_size(px(12. * scale)),
-                    )
-                } else {
-                    let id = format!("input:{name}");
-                    let reading = display.readouts.get(&id).map(String::as_str);
-                    let (text, empty) = readout_text(reading);
-                    row().child(match display.numeric.get(&id) {
-                        Some(number) => numeric_register(number.clone(), scale),
-                        None => register(text, empty, scale),
-                    })
-                };
-                body = body.child(
-                    item.absolute()
-                        .left(card.layout.inner(true) * scale)
-                        .right(card.layout.inner(false) * scale)
-                        .top((center.y - px(ROW * 0.5)) * scale)
-                        .h(px(ROW * scale)),
-                );
-            }
-        }
         let spot = self.spot(card.id);
-        body.children(
+        div().absolute().inset_0().children(
             display
                 .widgets
                 .iter()
@@ -674,20 +609,5 @@ impl Editor {
                 cx.notify();
             }),
         )
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn empty_registers_are_quiet_but_a_literal_null_string_is_a_reading() {
-        for reading in [None, Some("null")] {
-            assert_eq!(readout_text(reading), ("—".to_owned(), true));
-        }
-        for reading in ["0", "false", r#""null""#, "[null, 0]"] {
-            assert_eq!(readout_text(Some(reading)), (reading.to_owned(), false));
-        }
     }
 }

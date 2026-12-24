@@ -1,6 +1,7 @@
 use crate::{common::library_node, patience::until, shown};
 use gemma::{Engine, Graph, Values};
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 use std::{
     io::{Read, Write},
     net::TcpListener,
@@ -134,6 +135,18 @@ async fn load_keeps_the_last_text_folder_sorts_by_numbers_table_and_record_take_
             tell.send(head.contains("if-none-match: \"1\"")).unwrap();
         }
     });
+    let gone = format!("http://127.0.0.1:9/{}", std::process::id());
+    let texts = dirs::cache_dir().unwrap().join("gemma/texts");
+    let last = |source: &str| {
+        let name = Sha256::digest(source);
+        texts.join(
+            name.iter()
+                .map(|byte| format!("{byte:02x}"))
+                .collect::<String>(),
+        )
+    };
+    std::fs::create_dir_all(&texts).unwrap();
+    std::fs::write(last(&gone), "before").unwrap();
     let mut engine = Engine::new().unwrap();
     for kind in ["load", "folder", "table", "record"] {
         engine.register(kind, library_node(kind)).await.unwrap();
@@ -142,6 +155,7 @@ async fn load_keeps_the_last_text_folder_sorts_by_numbers_table_and_record_take_
         {"id": "table", "kind": "table"},
         {"id": "record", "kind": "record"},
         {"id": "load", "kind": "load", "config": {"from": address, "every": 1}},
+        {"id": "gone", "kind": "load", "config": {"from": gone}},
         {"id": "folder", "kind": "folder", "config": {"path": place.path(), "kind": "Images"}},
     ], "connections": [
         {"from": {"node": "folder", "port": "files"}, "to": {"node": "record", "port": "field1"}},
@@ -161,8 +175,21 @@ async fn load_keeps_the_last_text_folder_sorts_by_numbers_table_and_record_take_
         }
     });
     assert_eq!(requests, [false, true, true]);
-    live.refresh(&["load".into(), "folder".into()]).unwrap();
+    until(|| {
+        live.step().unwrap();
+        live.refresh(&["load".into(), "gone".into(), "folder".into()])
+            .unwrap();
+        !live.results()["folder"]["files"].is_null()
+    });
     assert_eq!(live.results()["load"]["text"], "one");
+    assert_eq!(live.results()["gone"]["text"], "before");
+    let shown = shown::look(&mut live, &["gone".into()], None);
+    let card = shown.displays["gone"].to_string();
+    assert!(card.contains("does not answer"), "{card}");
+    assert_eq!(std::fs::read_to_string(last(&address)).unwrap(), "one");
+    for source in [&address, &gone] {
+        std::fs::remove_file(last(source)).unwrap();
+    }
     let found = &live.results()["folder"];
     let whole = |name| place.path().join(name);
     let files = json!([whole("b2.png"), whole("b10.PNG")]);

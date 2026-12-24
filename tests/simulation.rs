@@ -101,7 +101,7 @@ async fn feedback_requires_a_finite_shape_and_checks_the_return_connection() {
     ));
 }
 
-use std::time::Duration;
+use std::{sync::Arc, time::Duration};
 fn ms(t: u64) -> Duration {
     Duration::from_millis(t)
 }
@@ -950,7 +950,12 @@ async fn closing_a_live_loop_does_not_recirculate_the_old_open_input() {
         .await
         .unwrap();
     let mut g = graph(
-        json!([{"id":"a","kind":"pass"},{"id":"b","kind":"pass"},{"id":"d","kind":"delay","config":{"delay":0.001}}]),
+        json!([
+            {"id":"a","kind":"pass"},
+            {"id":"b","kind":"pass"},
+            {"id":"d","kind":"delay","config":{"delay":0.001}},
+            {"id":"e","kind":"pass"}
+        ]),
         &[("a", "y", "b", "x"), ("b", "y", "d", "value")],
     );
     let mut live = engine.live(&g).unwrap();
@@ -969,6 +974,24 @@ async fn closing_a_live_loop_does_not_recirculate_the_old_open_input() {
     for id in ids {
         assert!(live.results()[&id]["y"].is_null());
     }
+
+    let mut last = live.interfaces().clone();
+    for (node, key, value, asked) in [
+        (3, "x", 7., &["e"][..]),
+        (2, "delay", 0.002, &["a", "b", "d"]),
+        (3, "x", 8., &["e"]),
+    ] {
+        g.nodes[node].config.insert(key.into(), json!(value));
+        live.update(&g).unwrap();
+        let old = std::mem::replace(&mut last, live.interfaces().clone());
+        let new = last
+            .iter()
+            .filter(|(id, spec)| !Arc::ptr_eq(&old[*id], spec));
+        assert_eq!(new.map(|(id, _)| id).collect::<Vec<_>>(), asked);
+    }
+    live.refresh_at(&["b".into(), "e".into()], ms(9)).unwrap();
+    assert!(live.errors().is_empty(), "{:?}", live.errors());
+    assert_eq!(live.results()["e"]["y"], 8);
 }
 
 #[tokio::test]
@@ -1273,7 +1296,7 @@ async fn live_sampling_and_edits_cannot_inject_clock_ticks() {
             const time = performance.now() / 1000;
             return {time,frame,delta,samples:(previous?.outputs.samples ?? 0)+1};
         },
-        display:[ui.readout(ui.output("time"))]
+        display:({output}) => [ui.field(gp.text(output("time")))]
     }"#,
         )
         .await
@@ -1300,7 +1323,7 @@ async fn live_sampling_and_edits_cannot_inject_clock_ticks() {
         assert_eq!(live.results(), &shown);
         let view = look(&mut live, &ids, Some(&endpoint));
         assert_eq!(view.sample.as_deref(), Some("0.04"));
-        assert_eq!(view.displays["probe"]["readouts"]["output:time"], "0.04");
+        assert_eq!(view.displays["probe"]["widgets"][0]["root"]["text"], "0.04");
     }
     let w = g.nodes.iter_mut().find(|n| n.id == "exact").unwrap();
     w.config.insert("ring".into(), json!(0.0025));

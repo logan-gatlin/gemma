@@ -545,11 +545,16 @@ impl Project {
     pub fn engine(&self, graph: &Graph) -> Result<Engine, Error> {
         let mut engine = Engine::in_project(&self.root, crate::embedded_prelude(), None)?;
         for node in &graph.nodes {
-            if engine.metadata(&node.kind).is_none() {
-                self.register(&mut engine, &node.kind)?;
-            }
+            self.equip(&mut engine, &node.kind)?;
         }
         Ok(engine)
+    }
+
+    pub fn equip(&self, engine: &mut Engine, kind: &str) -> Result<(), Error> {
+        if engine.metadata(kind).is_some() {
+            return Ok(());
+        }
+        self.register(engine, kind)
     }
 
     pub fn register(&self, engine: &mut Engine, kind: &str) -> Result<(), Error> {

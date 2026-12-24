@@ -1,6 +1,7 @@
 import { input, instruments, texture, ui, union, vector } from "@gemma/core";
 import { passes, shaderOf } from "./pass.js";
 import { feed, language, row, startsOf } from "./program.js";
+import { pixels, widest } from "./resample.js";
 
 const results = {
   picture: { adds: "var<private> NAME: vec4f;", format: "rgba16f", value: name => `vec4f(${name}.rgb, saturate(${name}.a))` },
@@ -22,8 +23,7 @@ const start = `input image: picture;
 fn draw(at: vec2f) -> vec4f {
   return look(image, at);
 }`;
-const most = 8192, measure = { name: "size", type: "vec2f", parts: ["Width", "Height"], options: { min: 1, max: most, step: 1 } };
-const pixels = size => size && (size.texture ? [size.texture.width, size.texture.height] : size.map(n => Math.max(1, Math.min(most, Math.round(n)))));
+const measure = { name: "size", type: "vec2f", parts: ["Width", "Height"], options: { min: 1, max: widest, step: 1 } };
 function recipe({ code, initialize, also }, given, size) {
   return { ...given, code, settings: { ...given.settings, size }, implicitImages: 0, initialize: "size = settings.size; " + initialize, also };
 }

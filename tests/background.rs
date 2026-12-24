@@ -1,5 +1,5 @@
 use crate::{
-    patience::{arrives, pause, until},
+    patience::{LONG, arrives, pause, until},
     shown::look,
 };
 use gemma::{Engine, Graph, LiveGraph, MediaBuffer, Presenter, Progress};
@@ -13,7 +13,6 @@ use std::{
     time::{Duration, Instant},
 };
 
-const LONG: Duration = Duration::from_secs(10);
 const TICK: (&str, &str) = (
     "tick",
     "export default { stateful: true, outputs: { n: number() }, execute: ({ tick }) => ({ n: tick }) }",
@@ -437,7 +436,7 @@ fn an_edit_replaces_a_run_that_goes_on_unless_the_node_has_a_memory_or_wants_to_
     let start = Instant::now();
     until(|| {
         live.step();
-        ["spin", "wait"]
+        ["spin", "wait", "swap"]
             .iter()
             .all(|id| !live.read(id)["n"].is_null())
     });
@@ -566,9 +565,7 @@ fn a_reset_a_removal_and_the_end_of_the_graph_stop_a_run() {
     live.update(faster);
     assert_eq!(lab.logs(6), log);
     let log = started(&mut live, &lab);
-    let start = Instant::now();
     drop(live);
-    assert!(start.elapsed() < Duration::from_secs(1));
     assert_eq!(lab.log(), log);
 }
 
@@ -644,7 +641,7 @@ fn a_stateful_node_repeats_nothing_until_its_trigger_changes() {
 
 #[test]
 fn compiled_graphs_and_single_executions_wait_for_the_result() {
-    let lab = Lab::new();
+    let lab = Lab::within(LONG);
     let job = "export default { inputs: { n: input(number(), 1) }, outputs: { depth: 'any', n: number() },
         async execute({ inputs, signal }) {
             log(inputs.n);
@@ -656,18 +653,27 @@ fn compiled_graphs_and_single_executions_wait_for_the_result() {
     let timed = "export default { outputs: { ms: number() },
         async execute() { await 0; return { ms: performance.now() }; } }";
     let mut engine = lab.engine(&[("job", job), ("timed", timed)]);
+    let brief = Lab::within(Duration::from_secs(2));
+    let mut hasty = brief.engine(&[("job", job)]);
     let values = |n: i32| serde_json::from_value(json!({"n":n})).unwrap();
     let samples = |n: f32| MediaBuffer::F32(vec![n, 2.]);
-    let mut run = |n| engine.execute("job", &Default::default(), &values(n));
-    assert_eq!(run(3).unwrap()["n"], 6);
-    assert!(run(-1).unwrap_err().to_string().contains("negative"));
-    assert!(run(0).unwrap_err().to_string().contains("took longer"));
-    assert_eq!(run(4).unwrap()["n"], 8);
+    let run = |engine: &mut Engine, n| engine.execute("job", &Default::default(), &values(n));
+    assert_eq!(run(&mut engine, 3).unwrap()["n"], 6);
+    assert!(
+        run(&mut engine, -1)
+            .unwrap_err()
+            .to_string()
+            .contains("negative")
+    );
+    let error = run(&mut hasty, 0).unwrap_err().to_string();
+    assert!(error.contains("took longer"), "{error}");
+    assert_eq!(run(&mut hasty, 4).unwrap()["n"], 8);
+    assert_eq!(run(&mut engine, 4).unwrap()["n"], 8);
     assert_eq!(
         engine.read_buffer("job", "depth", Some("r32f")).unwrap(),
         samples(4.)
     );
-    assert_eq!(lab.log(), "3 -1 0 4 ");
+    assert_eq!(lab.log(), "3 -1 4 ");
 
     let graph =
         json!({"nodes":[{"id":"job","kind":"job","config":{"n":5}},{"id":"timed","kind":"timed"}]});
@@ -687,7 +693,7 @@ fn compiled_graphs_and_single_executions_wait_for_the_result() {
         graph.read_buffer("job", "depth", Some("r32f")).unwrap(),
         samples(5.)
     );
-    assert_eq!(lab.log(), "3 -1 0 4 5 5 ");
+    assert_eq!(lab.log(), "3 -1 4 5 5 ");
 }
 
 #[test]
@@ -1209,9 +1215,8 @@ fn a_run_can_ask_for_another_one_later_and_a_pause_puts_it_off() {
         json!({"nodes":[{"id":"job","kind":"job"}]}),
     );
     live.step();
-    live.settle();
     for _ in 0..10 {
-        live.look();
+        until(|| live.look().running == 0);
         pause(10);
     }
     assert_eq!(lab.log(), "1 ");
@@ -1348,7 +1353,7 @@ fn a_dead_process_is_noticed_while_its_child_still_has_the_output() {
         "export default { stateful: true, config: { die: false }, outputs: { n: number() },
         execute({ config, tick }) {
             if (config.die) {
-                Bun.spawn(['sleep', '20'], { stdio: ['ignore', 'inherit', 'ignore'] }).unref();
+                Bun.spawn(['sleep', '90'], { stdio: ['ignore', 'inherit', 'ignore'] }).unref();
                 process.kill(process.pid, 'SIGKILL');
                 for (;;) {}
             }

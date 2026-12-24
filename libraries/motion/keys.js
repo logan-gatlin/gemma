@@ -1,3 +1,5 @@
+import { clamp } from "@gemma/core";
+
 export const low = -0.5, high = 1.5;
 export const gap = 0.001;
 const ease = 0.42;
@@ -10,7 +12,6 @@ const eases = {
 };
 export const forms = ["hold", "linear", ...Object.keys(eases)];
 const shapeOf = key => key.shape ?? "bezier";
-const clamp = (n, from, to) => Math.max(from, Math.min(to, n));
 const tidy = n => Math.round(n * 1000) / 1000 || 0;
 
 export function flaw(keys) {

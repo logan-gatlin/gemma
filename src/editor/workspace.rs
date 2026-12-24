@@ -9,9 +9,10 @@ use super::{
     projects::home,
     sources::{Code, Paths},
     surface::Press,
+    view::clear_area,
 };
 use gemma::{Graph, Node, NodeGroup, project, words::misread};
-use gpui::{Bounds, Pixels, Size};
+use gpui::{Bounds, Context, Pixels, Size};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{
@@ -40,6 +41,12 @@ const RETRY: [Duration; 2] = [
     pace(Duration::from_secs(8)),
 ];
 const PATIENCE: Duration = Duration::from_secs(5);
+
+#[derive(Default)]
+pub(super) struct Look {
+    seen: Option<View>,
+    moves: bool,
+}
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -71,15 +78,17 @@ pub(super) struct Layout {
     order: Vec<String>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     closed: Vec<super::Socket>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     camera: Option<View>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub film: Option<f64>,
 }
 
-#[derive(Clone, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct View {
+pub(super) struct View {
     zoom: f32,
+    center: Option<[f64; 2]>,
 }
 
 fn xy(p: Pos) -> [f64; 2] {
@@ -96,6 +105,7 @@ fn centroid(points: impl ExactSizeIterator<Item = [f64; 2]>) -> [f64; 2] {
 pub(super) struct Viewport {
     size: Option<Size<Pixels>>,
     file_origin: [f64; 2],
+    goal: Option<View>,
 }
 
 impl Viewport {
@@ -114,6 +124,16 @@ impl Viewport {
         self.size
     }
 
+    pub(super) fn seen(&self, camera: Camera) -> Option<View> {
+        let Some(size) = self.size else {
+            return self.goal.clone();
+        };
+        (camera.log_zoom >= LEAST_ZOOM).then(|| View {
+            zoom: camera.scale(),
+            center: Some(xy(camera.unproject(size.center())).map(f64::round)),
+        })
+    }
+
     fn save(&mut self, layout: &mut Layout) {
         self.file_origin = layout.rebase().map(|v| -v);
     }
@@ -124,7 +144,6 @@ impl Viewport {
         camera: &mut Camera,
         positions: &HashMap<String, Pos>,
     ) -> (Pos, bool) {
-        let zoom = layout.camera.as_ref().map_or(1., |view| view.zoom);
         let [ox, oy] = self.file_origin;
         let anchored = positions.iter().any(|(id, &at)| {
             layout
@@ -135,10 +154,10 @@ impl Viewport {
         self.file_origin = layout.rebase();
         let [x, y] = self.file_origin;
         let moved = pos((x - ox) as f32, (y - oy) as f32);
-        if anchored && (saved_zoom(*camera) - zoom).abs() <= f32::EPSILON * zoom {
+        if anchored {
             camera.pan += moved * camera.scale();
         } else {
-            camera.log_zoom = zoom.log2();
+            self.goal.clone_from(&layout.camera);
             self.size = None;
         }
         (moved, anchored)
@@ -154,20 +173,24 @@ impl Viewport {
             Some(old) if old == view => return false,
             Some(old) => camera.pan += view.center() - old.center(),
             None => {
-                if camera.log_zoom <= LEAST_ZOOM {
-                    camera.log_zoom = Camera::least_zoom(cards, view);
-                }
-                let [x, y] = centroid(cards.iter().map(|card| xy(card.center())));
-                camera.pan = view.center() - pos(x as f32, y as f32) * camera.scale();
+                let goal = self.goal.take();
+                let goal = goal.and_then(|goal| Some((goal.zoom, goal.center?)));
+                let all = cards.iter().copied().reduce(|a, b| a.union(&b));
+                *camera = match (goal, all) {
+                    (None, Some(all)) => Camera::framing(all, clear_area(view), 1.),
+                    (goal, _) => {
+                        let (zoom, [x, y]) = goal.unwrap_or((1., [0., 0.]));
+                        Camera {
+                            pan: view.center() - pos(x as f32, y as f32) * zoom,
+                            log_zoom: zoom.log2(),
+                        }
+                    }
+                };
                 camera.keep_visible(cards, view);
             }
         }
         true
     }
-}
-
-fn saved_zoom(camera: Camera) -> f32 {
-    camera.scale().max(LEAST_ZOOM.exp2())
 }
 
 pub(super) fn visit_presses(widgets: &[Widget], visit: &mut dyn FnMut(&Press)) {
@@ -402,9 +425,7 @@ impl Layout {
             placed: places(placed),
             order: order.to_vec(),
             closed: closed.to_vec(),
-            camera: Some(View {
-                zoom: saved_zoom(camera),
-            }),
+            camera: viewport.seen(camera),
             film: None,
         };
         viewport.save(&mut layout);
@@ -416,10 +437,11 @@ impl Layout {
             .positions
             .values()
             .chain(self.placed.values())
+            .chain(self.camera.iter().filter_map(|view| view.center.as_ref()))
             .flatten()
             .any(|v| !(*v as f32).is_finite())
         {
-            return Err("Node positions must be finite".into());
+            return Err("Positions must be finite".into());
         }
         if let Some(camera) = &self.camera
             && !(0.25..=4.).contains(&camera.zoom)
@@ -436,7 +458,9 @@ impl Layout {
 
     fn rebase(&mut self) -> [f64; 2] {
         let [x, y] = self.grid_origin();
-        for p in self.positions.values_mut().chain(self.placed.values_mut()) {
+        let center = self.camera.as_mut().and_then(|view| view.center.as_mut());
+        let places = self.positions.values_mut().chain(self.placed.values_mut());
+        for p in places.chain(center) {
             p[0] -= x;
             p[1] -= y;
         }
@@ -548,9 +572,42 @@ impl Layout {
 }
 
 impl Editor {
-    pub(super) fn save_workspace(&mut self) {
-        if !self.worker.can_save() {
-            self.worker.changed();
+    pub(super) fn follow_look(&mut self, opened: bool, cx: &mut Context<Self>) {
+        let (camera, viewport) = self.levels.outermost(self.camera, &mut self.viewport);
+        let seen = viewport.seen(camera);
+        if seen == self.look.seen {
+            return;
+        }
+        self.look.seen = seen;
+        self.look.moves = !opened && self.worker.can_save();
+        if self.look.moves {
+            self.save_workspace(cx);
+        }
+    }
+
+    pub(super) fn save_workspace(&mut self, cx: &mut Context<Self>) {
+        self.worker.changed();
+        if self.saving.is_none() {
+            self.saving = Some(cx.spawn(async move |this, cx| {
+                loop {
+                    cx.background_executor().timer(LOOK).await;
+                    let moves = this.update(cx, |this, _| {
+                        let moves = std::mem::take(&mut this.look.moves);
+                        if !moves {
+                            this.store_workspace();
+                        }
+                        moves
+                    });
+                    if !moves.unwrap_or_default() {
+                        break;
+                    }
+                }
+            }));
+        }
+    }
+
+    pub(super) fn store_workspace(&mut self) {
+        if self.saving.take().is_none() || !self.worker.can_save() {
             return;
         }
         let (camera, viewport) = self.levels.outermost(self.camera, &mut self.viewport);
@@ -576,7 +633,6 @@ impl Editor {
             &mut Viewport::default(),
         );
         layout.complete(graph);
-        layout.camera = None;
         layout.rebase();
         layout
     }
@@ -590,6 +646,7 @@ impl Editor {
     }
 
     pub(super) fn restore_layout(&mut self, mut layout: Layout) {
+        self.saving = None;
         self.drag = None;
         self.wire_source = None;
         self.cables = Default::default();
@@ -1124,115 +1181,55 @@ mod tests {
     use std::sync::Barrier;
 
     #[test]
-    fn opening_centers_the_cards_at_saved_zoom() {
-        let mut layout: Layout = serde_json::from_value(json!({
-            "positions":{
-                "a":[2200000000.25, -1100000000.5],
-                "b":[2200000330.25, -1099999978.5],
-                "c":[2200000814.25, -1099999692.5]
-            },
-            "camera":{"zoom":0.75}
-        }))
-        .unwrap();
-        layout.validate().unwrap();
-        let mut viewport = Viewport::default();
-        let mut camera = Camera::default();
-        viewport.restore(&mut layout, &mut camera, &HashMap::new());
-        let [a, b, c] = ["a", "b", "c"].map(|id| {
-            let [x, y] = layout.positions[id];
-            assert!(x.abs() < 500. && y.abs() < 500.);
-            pos(x as f32, y as f32)
-        });
-        assert_eq!(b - a, pos(330., 22.));
-        assert_eq!(c - a, pos(814., 308.));
-        let cards =
-            [(a, 200., 100.), (b, 240., 160.), (c, 360., 200.)].map(|(at, width, height)| {
-                Bounds::new(at, gpui::size(gpui::px(width), gpui::px(height)))
-            });
-        let view = gpui::size(gpui::px(1210.), gpui::px(780.));
-        assert!(viewport.update(&mut camera, view, &cards));
-        assert_eq!(camera.scale(), 0.75);
-        let [a, b, c] = cards.map(|card| camera.project(card.center()));
-        let error = (a + b + c) / 3. - view.center();
-        assert!(error.x.abs().max(error.y.abs()) < gpui::px(0.001));
-        assert_eq!(
-            serde_json::to_value(&layout).unwrap()["camera"],
-            json!({"zoom":0.75})
-        );
-
-        camera.pan += pos(55., -85.);
-        let focus = camera.unproject(view.center());
-        let larger = gpui::size(gpui::px(1600.), gpui::px(900.));
-        viewport.update(&mut camera, larger, &cards);
-        assert_eq!(camera.project(focus), larger.center());
-    }
-
-    #[test]
-    fn opening_shows_whole_cards_when_space_allows_and_never_centers_a_void() {
-        use gpui::{px, size};
-        let view = size(px(1180.), px(760.));
-        let card = |x, y| Bounds::new(pos(x, y), size(px(302.), px(200.)));
-        let open = |cards: &[Bounds<Pixels>]| {
-            let mut camera = Camera::default();
-            Viewport::default().update(&mut camera, view, cards);
-            assert_eq!(camera.scale(), 1.);
-            camera
-        };
-        for span in [744., 870.] {
-            let cards = [
-                card(0., 0.),
-                card(0., 240.),
-                card(372., 120.),
-                card(span, 120.),
-            ];
-            let camera = open(&cards);
-            for card in cards {
-                assert!(camera.project(card.origin).x >= px(0.));
-                assert!(camera.project(card.bottom_right()).x <= view.width);
-            }
-            assert_eq!(camera.project(pos(0., 220.)).y, view.center().y);
-        }
-        let far = [card(-3500., -1800.), card(3500., 1800.)];
-        let camera = open(&far);
-        assert!(
-            far.iter()
-                .any(|card| camera.project(card.center()) == view.center())
-        );
-    }
-
-    #[test]
-    fn a_view_of_everything_opens_as_one_again() {
-        use gpui::{px, size};
-        let window = size(px(1180.), px(760.));
-        let at = HashMap::from([("a".to_owned(), pos(0., 0.)), ("b".into(), pos(9000., 0.))]);
-        let cards = [0., 9000.].map(|x| Bounds::new(pos(x, 0.), size(px(302.), px(200.))));
+    fn opening_shows_what_one_saw_last() {
+        let window = |x, y| gpui::size(gpui::px(x), gpui::px(y));
+        let far = pos(1100000., -2200000.);
+        let at = HashMap::from([("a".to_owned(), far), ("b".into(), far + pos(330., 22.))]);
         let mut camera = Camera {
-            log_zoom: Camera::least_zoom(&cards, window),
-            ..Camera::default()
+            pan: pos(200., 100.) - far * 0.75,
+            log_zoom: 0.75_f32.log2(),
         };
+        let mut viewport = Viewport::of(window(1210., 780.));
         let mut layout = Layout {
             positions: at.iter().map(|(id, &p)| (id.clone(), xy(p))).collect(),
-            camera: Some(View {
-                zoom: saved_zoom(camera),
-            }),
+            camera: viewport.seen(camera),
             ..Layout::default()
         };
-        assert_eq!(layout.camera.as_ref().unwrap().zoom, 0.25);
+        let before = camera.project(at["b"]) - viewport.size().unwrap().center();
+        viewport.save(&mut layout);
         layout.validate().unwrap();
 
-        let mut viewport = Viewport::of(window);
-        let before = camera;
-        viewport.restore(&mut layout, &mut camera, &at);
-        assert!(viewport.has(window) && camera.log_zoom == before.log_zoom);
-
-        let mut camera = Camera::default();
+        let view = window(1600., 900.);
         let mut viewport = Viewport::default();
         viewport.restore(&mut layout, &mut camera, &HashMap::new());
-        viewport.update(&mut camera, window, &cards);
-        assert_eq!(camera.log_zoom, before.log_zoom);
-        for card in cards {
-            assert!(camera.project(card.origin).x >= px(0.));
-            assert!(camera.project(card.bottom_right()).x <= window.width);
+        assert_eq!(viewport.seen(camera), layout.camera);
+        let [places, _] = layout.places();
+        let card = Bounds::new(places["b"], window(200., 100.));
+        assert!(viewport.update(&mut camera, view, &[card]));
+        let off = camera.project(places["b"]) - view.center() - before;
+        assert!(off.magnitude() < 1.);
+        assert_eq!(viewport.seen(camera), layout.camera);
+    }
+
+    #[test]
+    fn opening_without_a_view_shows_every_card() {
+        use gpui::{px, size};
+        let window = size(px(1180.), px(760.));
+        let mut layout = Layout::default();
+        for span in [400., 1400., 9000.] {
+            let cards = [0., span].map(|x| Bounds::new(pos(x, 0.), size(px(302.), px(200.))));
+            let mut camera = Camera::default();
+            let mut viewport = Viewport::default();
+            viewport.restore(&mut layout, &mut camera, &HashMap::new());
+            viewport.update(&mut camera, window, &cards);
+            assert_eq!(camera.scale() == 1., span == 400.);
+            for card in cards {
+                assert!(camera.project(card.origin).x >= px(0.));
+                assert!(camera.project(card.bottom_right()).x <= window.width);
+            }
+            layout.camera = viewport.seen(camera);
+            assert_eq!(layout.camera.is_none(), span == 9000.);
+            layout.camera = None;
         }
     }
 
@@ -1282,7 +1279,7 @@ mod tests {
         assert_eq!(layout.positions["solo"], [0., 0.]);
         let center = pos(133., 92.);
         viewport.update(&mut camera, view, &[Bounds::new(center, Size::default())]);
-        assert_eq!(camera.project(center), view.center());
+        assert_eq!(camera.project(center), clear_area(view).center());
     }
 
     #[test]
@@ -1301,7 +1298,10 @@ mod tests {
         assert_eq!(layout.positions.len(), 2);
         assert_eq!(layout.positions["b"], [-11., 13.]);
         assert!(layout.positions["a"][0] - layout.positions["b"][0] > 300.);
-        layout.camera = Some(View { zoom: 0. });
+        layout.camera = Some(View {
+            zoom: 0.,
+            center: None,
+        });
         assert!(layout.validate().is_err());
     }
 

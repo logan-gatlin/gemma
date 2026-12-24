@@ -35,7 +35,7 @@ mod wires;
 mod worker;
 mod workspace;
 mod wrap;
-pub use disk::{FULL, plain, stage};
+pub use disk::{FULL, develop, plain, stage};
 use layout::CardLayout;
 use placement::GroupMove;
 use view::Change;
@@ -95,25 +95,17 @@ impl Camera {
         (screen - self.pan) / self.scale()
     }
 
-    fn scroll(
-        &mut self,
-        pointer: Pos,
-        scroll: ScrollDelta,
-        [shift, zoom]: [bool; 2],
-        least: f32,
-    ) -> bool {
+    fn scroll(&mut self, pointer: Pos, scroll: ScrollDelta, [shift, zoom]: [bool; 2], least: f32) {
         let way = scroll.pixel_delta(px(28.));
         let sideways = shift || way.x.abs() > way.y.abs();
         if zoom || !scroll.precise() && !sideways {
-            self.zoom_at(pointer, scroll, least);
-            return true;
+            return self.zoom_at(pointer, scroll, least);
         }
         self.pan += match (scroll, shift) {
             (_, true) => point(way.x + way.y, px(0.)),
             (ScrollDelta::Lines(_), _) => point(way.x, px(0.)),
             _ => way,
         };
-        false
     }
 
     fn zoom_at(&mut self, pointer: Pos, scroll: ScrollDelta, least: f32) {
@@ -134,21 +126,11 @@ const FALLBACK_WIDTH: f32 = layout::FIELD + 2. * (RAIL + layout::GAP);
 const HEADER: f32 = 32.;
 const BODY_MARGIN: f32 = 17.;
 const BODY_TOP: f32 = HEADER + BODY_MARGIN;
-const ROW: f32 = 46.;
 const FACE_INSET: f32 = 3.;
 const RAIL: f32 = 68.;
 const BARE_RAIL: f32 = 38.;
 
-const fn side_rail(housing: gemma::Housing) -> f32 {
-    match housing {
-        gemma::Housing::Console => 5.,
-        _ => 0.,
-    }
-}
-
-const fn port_inset(housing: gemma::Housing) -> f32 {
-    (RAIL + FACE_INSET + side_rail(housing)) * 0.5
-}
+const PORT_INSET: f32 = (RAIL + FACE_INSET) * 0.5;
 
 fn lay_out(layouts: &mut HashMap<String, CardLayout>, id: String, layout: CardLayout) -> bool {
     let size = layout.bounds.size;
@@ -197,7 +179,16 @@ impl Socket {
         self.input == input && self.endpoint.node == node && self.endpoint.port == port
     }
 
+    fn wired(&self, snapshot: &worker::Snapshot) -> bool {
+        let mut wires = snapshot.graph.connections.iter();
+        wires.any(|wire| self.endpoint == *if self.input { &wire.to } else { &wire.from })
+    }
+
     fn can_close(&self, snapshot: &worker::Snapshot) -> bool {
+        self.closes(snapshot) && !self.wired(snapshot)
+    }
+
+    fn closes(&self, snapshot: &worker::Snapshot) -> bool {
         let Endpoint { node, port } = &self.endpoint;
         let Some(spec) = snapshot.interfaces.get(node) else {
             return false;
@@ -214,18 +205,8 @@ impl Socket {
                     .variadic
                     .values()
                     .any(|group| group.members.contains(port))
-                && !snapshot
-                    .graph
-                    .connections
-                    .iter()
-                    .any(|wire| wire.to == self.endpoint)
         } else {
             spec.outputs.contains_key(port)
-                && !snapshot
-                    .graph
-                    .connections
-                    .iter()
-                    .any(|wire| wire.from == self.endpoint)
         }
     }
 }
@@ -364,6 +345,7 @@ pub struct Editor {
     cursor: wrap::Cursor,
     camera: Camera,
     viewport: workspace::Viewport,
+    look: workspace::Look,
     levels: groups::Levels,
     held_key: held_key::HeldKey,
     history: history::History,
@@ -381,6 +363,7 @@ pub struct Editor {
     strip: view::Strip,
     authoring: view::Authoring,
     files: files::Files,
+    saving: Option<gpui::Task<()>>,
     remembered: Option<std::path::PathBuf>,
     lasting: Option<f64>,
     pointer: Pos,
@@ -443,7 +426,11 @@ impl Editor {
             async {}
         })
         .detach();
-        cx.on_release(|this, _| this.worker.part()).detach();
+        cx.on_release(|this, _| {
+            this.store_workspace();
+            this.worker.part();
+        })
+        .detach();
         cx.spawn_in(window, async move |this, cx| {
             while let Some(reply) = events.next().await {
                 match this
@@ -466,6 +453,7 @@ impl Editor {
             }
             let _ = this.update(cx, |editor, cx| {
                 if !editor.worker.stopped() {
+                    editor.store_workspace();
                     let reason = "Gemma's engine crashed. Open the project again to go on.";
                     let _ = editor.worker.receive(Reply::Failed(reason.into()));
                 }
@@ -495,6 +483,7 @@ impl Editor {
             order: Vec::new(),
             camera: Camera::default(),
             viewport: Default::default(),
+            look: Default::default(),
             levels: Default::default(),
             held_key: Default::default(),
             history: Default::default(),
@@ -512,6 +501,7 @@ impl Editor {
             strip: view::Strip::default(),
             authoring: view::Authoring::new(window, cx),
             files: Default::default(),
+            saving: None,
             remembered: None,
             lasting: None,
             pointer: Pos::default(),
@@ -685,6 +675,9 @@ impl Editor {
                 for id in &edited.bare {
                     self.stash.unwear(id);
                 }
+                let shut = edited.shut.as_deref();
+                let shut = shut.filter(|port| !self.controls.closed.contains(port));
+                self.controls.closed.extend(shut.cloned());
             }
         }
         let save = match &reply {
@@ -718,6 +711,9 @@ impl Editor {
         }
         let package = matches!(&reply, Reply::Edited(e) if e.package.is_some());
         let submitted = self.worker.publishing();
+        if matches!(reply, Reply::Failed(_)) {
+            self.store_workspace();
+        }
         let stopped = self.worker.submission_stopped(&reply);
         let updates = match &reply {
             Reply::Frame(Ok((frame, _)))
@@ -763,10 +759,7 @@ impl Editor {
                     .library
                     .get(kind)
                     .zip(library.get(kind))
-                    .is_some_and(|(old, new)| {
-                        old.metadata.name == new.metadata.name
-                            && old.metadata.housing == new.metadata.housing
-                    })
+                    .is_some_and(|(old, new)| old.metadata.name == new.metadata.name)
             };
             for node in &self.worker.snapshot.graph.nodes {
                 if !same_header(&node.kind) {
@@ -907,8 +900,7 @@ impl Editor {
                     &t.display.widgets,
                     &t.metadata.name,
                     &|label, role| self.typography.width(label, role),
-                )
-                .with_housing(t.metadata.housing);
+                );
                 self.measure_layout |= layout.needs_measurement();
                 self.library_layouts.insert(kind.clone(), layout);
             }
@@ -964,7 +956,7 @@ impl Editor {
         }
         self.meet_entry();
         if save && (!package || library_changed) {
-            self.save_workspace();
+            self.save_workspace(cx);
         }
         if full_layout || !changed.is_empty() {
             self.update_hover();
@@ -1036,10 +1028,9 @@ impl Editor {
         let definition = self.worker.library.get(&node.kind);
         let name = definition.map_or(node.kind.as_str(), |t| t.metadata.name.as_str());
         let title = spec.labels.title.as_deref().unwrap_or(name);
-        let housing = definition.map(|t| t.metadata.housing).unwrap_or_default();
         let width = |label: &str, role| self.typography.width(label, role);
         let widgets = self.widgets(&node.id);
-        CardLayout::measured(spec, widgets, title, &width).with_housing(housing)
+        CardLayout::measured(spec, widgets, title, &width)
     }
 
     fn card_data<'a>(&'a self, id: &'a str) -> CardData<'a> {
@@ -1101,7 +1092,7 @@ impl Editor {
                             PORT_RADIUS
                         });
                         let along = if input { delta.x } else { -delta.x };
-                        along >= -edge && along <= px(RAIL - layout.inset)
+                        along >= -edge && along <= px(RAIL - PORT_INSET)
                     } else {
                         let attached = self.worker.snapshot.graph.connections.iter().any(|link| {
                             let end = if input { &link.to } else { &link.from };
@@ -1109,13 +1100,6 @@ impl Editor {
                         });
                         let (left, right) =
                             cable::Port::new(input, attached).hit_span(input, holding);
-                        let right =
-                            if input && spec.pinned_input(port) == Some(gemma::PinnedInput::Open) {
-                                f32::from(card.layout.bounds.size.width - card.layout.inner(false))
-                                    - layout.inset
-                            } else {
-                                right
-                            };
                         (px(left)..=px(right)).contains(&delta.x)
                     };
                     if inside {
@@ -1212,7 +1196,7 @@ impl Editor {
     }
 
     fn capped(&self, socket: &Socket) -> bool {
-        self.unused(socket) && !self.wired(socket)
+        self.unused(socket) && !socket.wired(&self.worker.snapshot)
     }
 
     fn unused(&self, socket: &Socket) -> bool {
@@ -1220,12 +1204,47 @@ impl Editor {
         socket.input && spec.is_some_and(|spec| spec.unused.contains(&socket.endpoint.port))
     }
 
-    fn wired(&self, socket: &Socket) -> bool {
-        let wires = &self.worker.snapshot.graph.connections;
-        wires.iter().any(|wire| wire.to == socket.endpoint)
+    fn port_click(&self, socket: &Socket) -> Option<(&'static str, Option<Edit>)> {
+        let snapshot = &self.worker.snapshot;
+        let end = &socket.endpoint;
+        if end.port == NEW_PORT {
+            return None;
+        }
+        if self.unused_port(socket) {
+            return Some(("remove", Some(Edit::RemovePort(end.clone()))));
+        }
+        if self.capped(socket) {
+            return None;
+        }
+        if self.controls.closed.contains(socket) {
+            return Some(("open", None));
+        }
+        let wired = socket.wired(snapshot);
+        if socket.closes(snapshot) {
+            let mut wires = self.worker.pending_connections();
+            let coming = wires.any(|(source, target)| {
+                *end == *if socket.input {
+                    source.input_end(target)
+                } else if source.from_input() {
+                    target
+                } else {
+                    source.anchor()
+                }
+            });
+            return Some(if wired || coming {
+                ("disconnect and close", Some(Edit::Close(socket.clone())))
+            } else {
+                ("close", None)
+            });
+        }
+        let spec = snapshot.interfaces.get(&end.node)?;
+        if socket.input && spec.removable(&end.port) {
+            return Some(("remove", Some(Edit::RemoveInput(end.clone()))));
+        }
+        wired.then(|| ("disconnect", Some(Edit::Disconnect(socket.clone()))))
     }
 
-    fn toggle_port(&mut self, socket: Socket) {
+    fn toggle_port(&mut self, socket: Socket, cx: &mut Context<Self>) {
         let mut ports = self.controls.closed.iter();
         if let Some(at) = ports.position(|port| *port == socket) {
             self.record_step("open port", None);
@@ -1234,7 +1253,7 @@ impl Editor {
             self.record_step("close port", None);
             self.controls.closed.push(socket);
         }
-        self.save_workspace();
+        self.save_workspace(cx);
     }
 
     fn complete_wire(&mut self, end: Socket, on_release: bool) {
@@ -1492,7 +1511,7 @@ impl Editor {
             self.record_move(group);
         }
         if matches!(drag, Drag::Move(_) | Drag::Wire { .. }) {
-            self.save_workspace();
+            self.save_workspace(cx);
         }
         let view = window.viewport_size();
         if e.position.x >= px(0.)
@@ -1547,43 +1566,14 @@ impl Editor {
             self.cancel_wire();
         } else if self.drag.is_none() {
             let edit = match self.node_at(self.camera.unproject(e.position)) {
-                Some((_, Some(socket))) if socket.endpoint.port == NEW_PORT => return,
-                Some((_, Some(socket))) if self.unused_port(&socket) => {
-                    Edit::RemovePort(socket.endpoint)
-                }
-                Some((_, Some(socket))) if self.capped(&socket) => return,
-                Some((_, Some(socket))) if socket.can_close(&self.worker.snapshot) => {
-                    if self.worker.pending_connections().any(|(source, target)| {
-                        let end = if socket.input {
-                            source.input_end(target)
-                        } else if source.from_input() {
-                            target
-                        } else {
-                            source.anchor()
-                        };
-                        *end == socket.endpoint
-                    }) {
-                        return;
+                Some((_, Some(socket))) => match self.port_click(&socket) {
+                    Some((_, Some(edit))) => edit,
+                    Some((_, None)) => {
+                        self.toggle_port(socket, cx);
+                        return cx.notify();
                     }
-                    self.toggle_port(socket);
-                    cx.notify();
-                    return;
-                }
-                Some((id, Some(socket))) if socket.input => {
-                    let spec = &self.worker.snapshot.interfaces[id];
-                    if spec.variadic.contains_key(&socket.endpoint.port) {
-                        return;
-                    }
-                    if spec.pinned_input(&socket.endpoint.port).is_some()
-                        || spec.removable_item(&socket.endpoint.port)
-                    {
-                        Edit::RemoveInput(socket.endpoint)
-                    } else {
-                        Edit::Disconnect(socket)
-                    }
-                }
-                Some((_, Some(socket))) => Edit::Disconnect(socket),
-                Some((_, None)) if self.controls.claims_press => return,
+                    None => return,
+                },
                 Some((id, None)) => {
                     let id = id.to_owned();
                     return self.open_card_menu(&id, e.position, window, cx);
@@ -1712,8 +1702,7 @@ mod camera_tests {
             };
             let mut camera = before;
             let fixed = camera.unproject(pointer);
-            let zoomed = camera.scroll(pointer, scroll, held, -2.);
-            assert_eq!(zoomed, pan.is_none(), "{scroll:?} {held:?}");
+            camera.scroll(pointer, scroll, held, -2.);
             if let Some(pan) = pan {
                 assert_eq!(camera.log_zoom, before.log_zoom);
                 close(camera.pan, before.pan + pan);

@@ -736,8 +736,7 @@ mod tests {
         doc.open_input(port("b", "in")).unwrap();
         doc.connect(port("a", "count"), row.clone()).unwrap();
         doc.disconnect(&row, true).unwrap();
-        let spec = &doc.live.interfaces()["b"];
-        assert_eq!(spec.pinned_input("in0"), Some(gemma::PinnedInput::Open));
+        assert!(doc.live.interfaces()["b"].removable("in0"));
         assert!(doc.graph.connections.is_empty());
         doc.remove_input(&row).unwrap();
         assert!(doc.live.interfaces()["b"].variadic["in"].members.is_empty());
@@ -1008,7 +1007,7 @@ mod tests {
         refresh(&mut doc);
         assert_eq!(
             doc.live.results()[&repeat]["repeated"],
-            json!([1, 1, 0.5, 0.5, 0, 0])
+            json!([[1, 0.5, 0], [1, 0.5, 0]])
         );
         assert_eq!(
             doc.live.results()["mix-3"]["mean"],
@@ -1031,7 +1030,7 @@ mod tests {
             .connections
             .retain(|wire| wire.from != port("color-2", "color"));
         let new = doc.swap("mix-3", "repeat").unwrap();
-        assert_eq!(doc.graph.connections.len(), 2);
+        assert_eq!(doc.graph.connections.len(), 3);
         assert!(
             doc.graph
                 .connections
@@ -1048,11 +1047,11 @@ mod tests {
         );
         assert_eq!(
             words::kind(&doc.live.interfaces()[&new].outputs["repeated"]),
-            "list of 6 numbers"
+            "list of 2 colors"
         );
         assert_eq!(
             words::kind(&doc.live.interfaces()[&first].outputs["repeated"]),
-            "list of 6 numbers"
+            "list of 2 colors"
         );
     }
 
@@ -1199,7 +1198,8 @@ mod tests {
     async fn failed_rewire_preserves_existing_links_and_previews() {
         let mut doc = Document::demo().await.unwrap();
         let repeat = doc.add("repeat").unwrap();
-        doc.connect(port("color-1", "color"), port(&repeat, "samples"))
+        let number = doc.add("number").unwrap();
+        doc.connect(port(&number, "value"), port(&repeat, "samples"))
             .unwrap();
         refresh(&mut doc);
         assert_eq!(
@@ -1207,7 +1207,7 @@ mod tests {
                 .as_array()
                 .unwrap()
                 .len(),
-            6
+            2
         );
         let before = serde_json::to_value(&doc.graph).unwrap();
         let input = port("mix-3", "in1");
@@ -1216,7 +1216,7 @@ mod tests {
             .unwrap_err();
         assert_eq!(
             bad.text,
-            "Mix takes a color for Color 1, but Repeat gives a list of 6 numbers."
+            "Mix takes a color for Color 1, but Repeat gives a list of 2 numbers."
         );
         assert_eq!(bad.cards, ["mix-3".to_owned(), repeat.clone()]);
         assert!(

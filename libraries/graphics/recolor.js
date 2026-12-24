@@ -1,4 +1,4 @@
-import { array, color, gp, instruments, literal, mediaError, role, texture, ui, union, variadic } from "@gemma/core";
+import { array, color, gp, instruments, literal, mediaError, numbered, role, texture, ui, union, variadic } from "@gemma/core";
 import { drop, places, rgba } from "./gradient.js";
 import { pass } from "./pass.js";
 import { bars, histogram } from "./tones.js";
@@ -17,7 +17,7 @@ const code = count => `fn draw(at: vec2f) -> vec4f {
 }`;
 const { abs, max, min, round } = Math;
 const plain = [[0, 0, 0, 1], [1, 1, 1, 1]];
-const inks = (values, connected) => Object.keys(values).filter(name => /^color\d+$/.test(name) && (values[name] !== null || connected.includes(name)));
+const inks = (values, connected) => numbered(values, "color").filter(name => values[name] !== null || connected.includes(name));
 const strip = { width: 266, height: 76 }, room = { x: 14, y: 8, w: strip.width - 28, h: 38 }, bar = { y: 50, h: 15 };
 const reach = 12;
 

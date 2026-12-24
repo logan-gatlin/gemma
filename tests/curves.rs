@@ -552,6 +552,7 @@ async fn the_bead_stands_on_the_wire_and_no_state_moves_the_card() {
             }
             bench.live.update(&bench.graph).unwrap();
             let display = bench.display();
+            let value = bench.live.results()["k"]["value"].as_f64();
             let found: Vec<_> = display["widgets"]
                 .as_array()
                 .unwrap()
@@ -575,7 +576,7 @@ async fn the_bead_stands_on_the_wire_and_no_state_moves_the_card() {
                 assert!(bead.is_none());
                 continue;
             };
-            let value = display["output"]["value"].as_f64().unwrap();
+            let value = value.unwrap();
             let bead = bead.unwrap();
             let radius = bead["radius"].as_f64().unwrap();
             let x = bead["x"].as_f64().unwrap() + radius;

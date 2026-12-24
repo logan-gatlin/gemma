@@ -22,7 +22,7 @@ pub use graph::{
     Node, NodeGroup, Place, Routes, Settings,
 };
 pub use runtime::{
-    CompiledGraph, DisplayFrame, Engine, Error, Housing, LiveGraph, MediaBuffer, Metadata, Picture,
+    CompiledGraph, DisplayFrame, Engine, Error, LiveGraph, MediaBuffer, Metadata, Picture,
     Progress, Reel, Verdict, ui_metrics,
 };
 pub use scripts::{Code, Kit, Scripts, embedded_prelude, embedded_ui, ui_source};
@@ -235,18 +235,12 @@ impl Shape {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub enum PinnedInput {
-    Open,
-    Connected,
-}
-
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Variadic {
     pub shape: Shape,
     pub members: Vec<String>,
-    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
-    pub pinned: std::collections::BTreeMap<String, PinnedInput>,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
+    pub pinned: std::collections::BTreeSet<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub items: Option<String>,
     #[serde(default, skip_serializing_if = "is_zero")]
@@ -303,11 +297,12 @@ pub struct Interface {
 }
 
 impl Interface {
-    pub fn removable_item(&self, name: &str) -> bool {
+    pub fn removable(&self, name: &str) -> bool {
         self.variadic.values().any(|group| {
-            group.items.is_some()
-                && group.members.len() > group.min
-                && group.members.iter().any(|n| n == name)
+            group.pinned.contains(name)
+                || group.items.is_some()
+                    && group.members.len() > group.min
+                    && group.members.iter().any(|n| n == name)
         })
     }
 
@@ -345,11 +340,5 @@ impl Interface {
 
     pub fn role(&self, input: &str) -> Role {
         self.roles.get(input).copied().unwrap_or_default()
-    }
-
-    pub fn pinned_input(&self, name: &str) -> Option<PinnedInput> {
-        self.variadic
-            .values()
-            .find_map(|group| group.pinned.get(name).copied())
     }
 }

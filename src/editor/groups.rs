@@ -71,7 +71,7 @@ impl Levels {
 }
 
 impl Camera {
-    fn framing(bounds: Bounds<Pixels>, area: Bounds<Pixels>, most: f32) -> Self {
+    pub(super) fn framing(bounds: Bounds<Pixels>, area: Bounds<Pixels>, most: f32) -> Self {
         let scale = (area.size.width / bounds.size.width)
             .min(area.size.height / bounds.size.height)
             .clamp(SMALLEST, most);
@@ -112,9 +112,6 @@ impl Camera {
     }
 
     pub(super) fn keep_visible(&mut self, cards: &[Bounds<Pixels>], view: gpui::Size<Pixels>) {
-        let Some(all) = cards.iter().copied().reduce(|a, b| a.union(&b)) else {
-            return;
-        };
         let area = view::clear_area(view);
         let seen = |card: &Bounds<Pixels>| {
             Bounds::new(self.project(card.origin), self.project_size(card.size)).intersects(&area)
@@ -129,7 +126,6 @@ impl Camera {
                 self.pan = view.center() - near.center() * self.scale();
             }
         }
-        self.pull_in(all, view);
     }
 
     fn pull_in(&mut self, all: Bounds<Pixels>, view: gpui::Size<Pixels>) {
@@ -642,13 +638,10 @@ impl Editor {
             return;
         };
         self.settle_view();
-        let before = self.camera;
-        self.camera = Camera::framing(all, view::clear_area(view), before.scale().max(1.));
+        let most = self.camera.scale().max(1.);
+        self.camera = Camera::framing(all, view::clear_area(view), most);
         self.camera.keep_visible(&cards, view);
         self.update_hover();
-        if self.camera.log_zoom != before.log_zoom && self.open_group().is_none() {
-            self.save_workspace();
-        }
     }
 
     pub(super) fn look_at(&mut self, ids: &HashSet<String>) {
@@ -690,7 +683,7 @@ impl Editor {
         ids.filter(|id| self.here(id))
     }
 
-    pub(super) fn escape(&mut self) {
+    pub(super) fn escape(&mut self, cx: &mut Context<Self>) {
         let told = self.drop_remark();
         if self.fold_strip() || self.inspector.take().is_some() {
         } else if self.wire_source.is_some() {
@@ -700,7 +693,7 @@ impl Editor {
                 self.positions.extend(group.origins.clone());
             }
             self.end_drag();
-            self.save_workspace();
+            self.save_workspace(cx);
         } else if self.selected_wire.take().is_some() || !self.selected.is_empty() {
             self.selected.clear();
         } else if !told && !self.held_key.repeats {

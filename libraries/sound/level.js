@@ -1,5 +1,6 @@
 import { gp, input, instruments, number, sound, ui } from "@gemma/core";
 import { axis, highest, levels, lowest, pitch, place, scale } from "./analysis.js";
+import { lamps } from "./meter.js";
 
 const { abs, max, min, round } = Math;
 const bars = 48, edges = scale(bars), rail = 100, row = instruments.jack, keys = ["low", "high"];
@@ -32,16 +33,12 @@ function scope(band, free, shown) {
 }
 
 function gauge(level) {
-  const { mint, amber, red } = instruments, step = meter.room / meter.steps;
+  const step = meter.room / meter.steps;
   return instruments.face(meter.width, meter.height, p => {
     p.well(0, 0, meter.width, meter.height);
     if (level === null) return void p.note("—");
-    const marks = {}, on = round(level * meter.steps);
-    for (let i = 0; i < meter.steps; i++) {
-      const color = i >= on ? "#2b3d41" : i > meter.steps - 3 ? red : i > meter.steps - 7 ? amber : mint;
-      marks[color] = (marks[color] ?? "") + `M${(12 + (i + 0.5) * step).toFixed(1)} 11v${meter.height - 22}`;
-    }
-    for (const [color, d] of Object.entries(marks)) p.draw.path(d, { stroke: color, strokeWidth: step - 2.4 });
+    const on = round(level * meter.steps);
+    lamps(p, meter.steps, i => i < on, i => `M${(12 + (i + 0.5) * step).toFixed(1)} 11v${meter.height - 22}`, step - 2.4);
     p.number(gp.round(level), { x: meter.room + 16, width: meter.width - meter.room - 27, size: 15, digits: 3 });
   });
 }

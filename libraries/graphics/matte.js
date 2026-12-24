@@ -1,9 +1,9 @@
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { createTexture, readBuffer } from "@gemma/core";
+import { createTexture } from "@gemma/core";
+import { pixels } from "./monitor.js";
 import { coverage, stencil } from "./pixels.js";
 
-const pixels = (image, format = "rgba8") => ({ ...image.texture, format, data: readBuffer(image, format) });
 const crowded = /out of (device |host )?memory|OUT_OF_\w*MEMORY|allocat|insufficient|Invalid Buffer/i;
 const exhausted = "There is not enough free memory for this picture. Close other programs and try again.";
 

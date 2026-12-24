@@ -29,7 +29,7 @@ const printer = ({ ports: { value, trigger }, output }) => instruments.face(widt
 });
 
 export default {
-  name: "Sample", housing: "meter", accent: "#61e3c2",
+  name: "Sample", accent: "#61e3c2",
   description: "Take over a value whenever Trigger turns on, and keep it",
   tags: ["capture", "store", "sample and hold", "edge", "memory", "state", "timestamp", "time"],
   stateful: true,

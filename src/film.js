@@ -1,64 +1,38 @@
 export default (api) => {
   "use strict";
-  const { fail, freezeTree, resolve, wall, place, texture, program, sharing, makeHelper } = api;
-  const { closeSync } = process.getBuiltinModule("node:fs");
-  const ROW = 8192, NEAR = 0.001, IDLE = 3000, PATIENCE = 90_000;
-  const MISSING = "FFmpeg 9 was not found on this computer";
-  const ALONE = "Gemma's program for films, gemma-film, is missing";
-  const readers = new Map();
-  let serial = 0, patient = false;
-
-  const ended = error => () => readers.values().filter(reader => !reader.error).map(({ film }) => ({ film, error })).toArray();
-  const { start, tell, hear, pause } = makeHelper({ program, mute: ended(MISSING), over: ended("This film could not be read any further") });
-
-  function open(reader) {
-    Object.assign(reader, { film: ++serial, facts: null, error: null, held: new Map() });
-    try {
-      start();
-      tell({ film: reader.film, open: reader.file });
-    } catch {
-      reader.error = ALONE;
-    }
-  }
-
-  function close(reader) {
-    if (reader.ring !== undefined) closeSync(reader.ring);
-    reader.ring = undefined;
-    tell({ film: reader.film, close: null });
-  }
-
-  function reset() {
-    readers.values().forEach(close);
-    readers.clear();
-  }
+  const { fail, freezeTree, resolve, wall, place, program, makeReaders } = api;
+  const NEAR = 0.001, PATIENCE = 90_000;
+  const missing = "FFmpeg 9 was not found on this computer";
+  const alone = "Gemma's program for films, gemma-film, is missing";
+  let patient = false;
+  const { readers, close, tell, hear, load, use, flush, reset, pause } = makeReaders({
+    name: "film", program, missing, alone, broken: "This film makes the program that reads it crash", tries: 2,
+    blank: () => ({ facts: null, held: new Map() }),
+  });
 
   const covers = ([from, to], at) => from <= at && at < to;
   const gap = ([from, to], at) => Math.max(0, from - at, at - to);
 
-  function take(news) {
+  function news() {
     const touched = new Set();
-    for (const { film, facts, ring, size, slots, error, changed, slot, from, to } of news) {
-      const reader = readers.values().find(reader => reader.film === film);
-      if (!reader) continue;
+    for (const [reader, { facts, slots, error, changed, slot, from, to }] of hear()) {
       if (changed) {
         close(reader);
-        open(reader);
-        reader.asks = true;
+        Object.assign(reader, { crashes: 0, asks: true });
       } else if (error) {
         reader.error = error;
       } else if (facts) {
-        reader.facts = freezeTree(facts);
-        Object.assign(reader, { ring: sharing.open(ring), size, slots });
+        Object.assign(reader, { facts: freezeTree(facts), slots });
         if (patient) reader.shown = undefined;
         if (!reader.shown) reader.face = reader.facts;
       } else {
         reader.held.set(slot, [from, to]);
-        if (reader.shown?.film !== film) Object.assign(reader, { shown: undefined, face: reader.facts });
+        if (reader.shown?.turn !== reader.turn) Object.assign(reader, { shown: undefined, face: reader.facts });
         reader.asks ||= reader.held.size === reader.slots;
         const { wish, shown } = reader;
         if (!wish || shown && gap([from, to], wish.at) >= gap(shown.span, wish.at)) continue;
       }
-      touched.add(reader.id);
+      for (const id of reader.users.keys()) touched.add(id);
     }
     return touched;
   }
@@ -66,16 +40,8 @@ export default (api) => {
   function until(done) {
     for (const end = wall() + PATIENCE; !done();) {
       if (wall() > end) throw "This film took too long to read";
-      const news = hear();
-      if (news.length) take(news);
-      else pause();
+      if (!news().size) pause();
     }
-  }
-
-  function load(reader, slot) {
-    const { ring: file, size } = reader, data = sharing.read({ file, at: slot * size, size });
-    if (!data) throw "The pictures of this film are gone";
-    return texture(ROW, data.length / ROW, data);
   }
 
   function ask(reader) {
@@ -87,27 +53,27 @@ export default (api) => {
     };
     const free = [...held].sort(([, a], [, b]) => far(a) - far(b)).slice(slots * 3 >> 2).map(([slot]) => slot);
     for (const slot of free) held.delete(slot);
-    tell({ film: reader.film, want: { at, back, free } });
+    tell(reader, { want: { at, back, free } });
   }
 
   function settle(reader, at) {
     const exact = () => reader.held.values().some(span => covers(span, at));
     while (!reader.error && !(reader.facts && exact())) {
-      if (reader.facts) ask(reader);
-      until(() => reader.error || reader.facts && (exact() || reader.held.size === reader.slots));
+      const { facts, turn } = reader;
+      if (facts) ask(reader);
+      until(() => reader.error || reader.facts && (!facts || reader.turn !== turn || exact() || reader.held.size === reader.slots));
     }
   }
 
   function show(reader, seconds) {
     if (!Number.isFinite(seconds)) fail("film", "expected a time in seconds");
     const at = Math.max(0, seconds) + NEAR, { wish } = reader, step = at - (wish?.at ?? at);
-    reader.used = wall();
     reader.wish = { at, back: step ? step < 0 && step > -1 : !!wish?.back };
     if (patient) settle(reader, at);
     else reader.asks ||= !wish || step !== 0;
     if (reader.error) throw reader.error;
     let best = reader.shown, slot;
-    for (const [place, span] of reader.held) if (!best || gap(span, at) < gap(best.span, at)) [slot, best] = [place, { span, film: reader.film }];
+    for (const [place, span] of reader.held) if (!best || gap(span, at) < gap(best.span, at)) [slot, best] = [place, { span, turn: reader.turn }];
     if (slot !== undefined) {
       best.picture = load(reader, slot);
       reader.shown = best;
@@ -115,38 +81,26 @@ export default (api) => {
     return reader.shown?.picture ?? null;
   }
 
-  function find(path) {
+  function open(path) {
     if (typeof path !== "string" || !path.trim()) fail("openFilm", "expected the path of a film");
     const spot = place() ?? fail("openFilm", "only execute can open a film, and not in the background");
-    const file = resolve(path), key = JSON.stringify([spot, file]);
-    let reader = readers.get(key);
-    if (!reader) {
-      readers.set(key, reader = { id: spot[0], file });
-      open(reader);
-    }
-    reader.used = wall();
+    const file = resolve(path), reader = use(JSON.stringify([spot, file]), spot[0], file);
     if (patient) until(() => reader.facts || reader.error);
-    if (reader.error) throw reader.error === MISSING || reader.error === ALONE ? reader.error : `${reader.error}: ${path}`;
+    if (reader.error) throw [missing, alone].includes(reader.error) ? reader.error : `${reader.error}: ${path}`;
     return reader.face && Object.freeze({ ...reader.face, show: seconds => show(reader, seconds) });
   }
 
-  function flush(alive) {
+  function look(ranAt) {
     for (const reader of readers.values()) {
-      if (!reader.asks || !reader.facts || reader.error) continue;
+      if (!reader.asks || !reader.facts || !reader.wish || reader.error) continue;
       ask(reader);
       reader.asks = false;
     }
-    const last = new Map();
-    for (const { id, used } of readers.values()) last.set(id, Math.max(used, last.get(id) ?? 0));
-    for (const [key, reader] of readers) {
-      if (alive(reader.id) && last.get(reader.id) - reader.used < IDLE) continue;
-      close(reader);
-      readers.delete(key);
-    }
+    flush(ranAt);
   }
 
-  const late = ({ film, facts, error, wish, shown }) => !error && (!facts || !!wish && (shown?.film !== film || !covers(shown.span, wish.at)));
+  const late = ({ turn, facts, error, wish, shown }) => !error && (!facts || !!wish && (shown?.turn !== turn || !covers(shown.span, wish.at)));
   const waiting = () => readers.values().reduce((count, reader) => count + (late(reader) ? 1 : 0), 0);
 
-  return { open: find, news: () => take(hear()), flush, waiting, reset, patient(value) { patient = value; } };
+  return { open, news, flush: look, waiting, reset, patient(value) { patient = value; } };
 };

@@ -21,14 +21,17 @@ function outline(shape) {
 }
 
 function tape(fault, file, position, loop) {
-  const { low } = instruments, at = file && instruments.around(position, file.seconds, loop);
+  const { amber, low } = instruments, at = file && instruments.around(position, file.seconds, loop);
   return instruments.face(width, height, p => {
     p.well(0, 0, width, height);
     instruments.reelFoot(p, { width, base: height - 8, seconds: file?.seconds, at });
     if (!file) return void (fault ? instruments.complain(p, fault, width, height - foot) : p.note("—", { y: middle }));
     if (file.shape.length) p.draw.path(outline(file.shape), { fill: "#4f9c89" });
     else p.line(rim, middle, width - rim, middle, "#4f9c89", 1.2);
-    if (loop) instruments.loopMark(p, width);
+    if (loop) {
+      p.path(`M${width - rim} 22V16q0-4-4-4H${rim + 4}q-4 0-4 4V21`, amber, 1.6);
+      p.path(`M${rim - 3.4} 18.6L${rim} 23L${rim + 3.4} 18.6`, amber, 1.6);
+    }
     if (at === null || !(file.seconds > 0)) return;
     const part = at / file.seconds, x = rim + (width - 2 * rim) * Math.max(0, Math.min(1, part));
     if (part < 1) p.draw.rect(x, 4, width - 4 - x, height - foot - 8, { fill: "#14252899" });

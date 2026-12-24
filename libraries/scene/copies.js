@@ -1,7 +1,7 @@
 import { createMesh, union } from "@gemma/core";
 import { bounds, drawing } from "@gemma/graphics";
 import { numbersOf } from "./moved.js";
-import { crowd, drawnAt, faultOf, placesOf } from "./places.js";
+import { crowd, drawnAt, faultOf, isFrames, placesOf, withoutGaps } from "./places.js";
 import { added, merged, product, Recipe, row, rowOf, spanOf, still, transformAt, withCopies } from "./recipe.js";
 import { meshBox, once } from "./surface.js";
 
@@ -67,9 +67,9 @@ function meshCopies(thing, places, anchor, made) {
 }
 
 function solidCopies(original, places, held) {
-  const things = Array.isArray(original) ? original : [original], made = {};
+  const things = (Array.isArray(original) ? original : [original]).filter(Boolean), made = {};
   if (things.some(thing => !isMesh(geometryOf(thing)))) throw "Dots cannot be copied.";
-  const count = things.reduce((sum, thing) => sum + (places.length ?? 1) * (recipeOf(geometryOf(thing))?.count ?? 1), 0);
+  const count = things.reduce((sum, thing) => sum + places.length * (recipeOf(geometryOf(thing))?.count ?? 1), 0);
   if (count > most) throw `This makes ${count.toLocaleString("en")} copies. At most ${most.toLocaleString("en")} work.`;
   let hold;
   const anchor = () => hold ??= anchorOf(things, held);
@@ -77,16 +77,16 @@ function solidCopies(original, places, held) {
     const { placement, rig, ...rest } = thing, geometry = meshCopies(thing, places, anchor, made);
     return isMesh(thing) ? geometry : { ...rest, geometry };
   };
-  return Object.assign(made, { copies: Array.isArray(original) ? original.map(copy) : copy(original) });
+  return Object.assign(made, { copies: Array.isArray(original) ? original.map(thing => thing && copy(thing)) : copy(original) });
 }
 
 const known = new WeakMap();
 export function copied(original, elements, held) {
   const own = known.get(original) ?? known.set(original, new WeakMap()).get(original), last = own.get(elements);
   if (last?.held === held && !last.broken) return last;
-  const single = !!elements.origin, flat = !!original.layers, crowded = !single && crowd(elements, flat ? mostDrawings : most);
+  const list = withoutGaps(elements), frames = isFrames(list), flat = !!original.layers, crowded = crowd(list, flat ? mostDrawings : most);
   if (crowded) return { fault: crowded };
-  const places = single ? elements : placesOf(elements), fault = !single && faultOf(places);
+  const places = frames ? list : placesOf(list), fault = !frames && faultOf(places);
   if (fault) return { fault };
   const made = Object.assign((flat ? flatCopies : solidCopies)(original, places, held), { held });
   own.set(elements, made);

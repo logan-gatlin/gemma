@@ -173,7 +173,7 @@ impl Worker {
         match self.state {
             State::Stopped => true,
             State::Idle | State::Rendering | State::Reloading => {
-                self.pending.is_empty() && !self.restore
+                (self.pending.is_empty() || self.held()) && !self.restore
             }
             _ => false,
         }

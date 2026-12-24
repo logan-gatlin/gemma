@@ -122,7 +122,6 @@ function cloud(context, view) {
 }
 
 const titleOf = ({ source }) => program(source).title ?? "Force";
-const listOf = value => (Array.isArray(value) ? value : [value]).filter(Boolean);
 
 export default {
   name: "Particles",
@@ -138,14 +137,14 @@ export default {
   config: { view: home },
   validate: { view: angles },
   inputs: {
-    places: role("optional", union(spots, array(spot))), forces: role("optional", union(forceShape, array(union(forceShape, literal(null))))),
+    places: role("optional", union(spots, array(spot))), forces: role("optional", array(union(forceShape, literal(null)))),
     rate: input(number(), 100), duration: input(number(), 2), velocity: input(vector(3), [0, 200, 0]),
     spread: input(number(), 20), variation: input(number(), 0.3), seed: input(number(), 0),
   },
   outputs: { places: points({ ...types, ...Object.fromEntries(Object.keys(looks).map(name => [name, optional(types[name])])) }, "place"), age: array(number()) },
   execute({ inputs: { places: given, forces, ...inputs }, config: { view }, connected, previous, saveState, delta, report }) {
     const from = given ? placesOf(given) : connected.includes("places") ? null : origin;
-    const next = advance(previous?.state ?? start, { places: from, forces: listOf(forces), ...inputs }, delta), { places, age } = next, count = age.length;
+    const next = advance(previous?.state ?? start, { places: from, forces: forces?.filter(Boolean) ?? [], ...inputs }, delta), { places, age } = next, count = age.length;
     saveState(next.state);
     report(() => ({
       ...(count && portrait([places], view, next.state.frame && { box: next.state.frame })), count, begun: next.state.time > 0,
@@ -155,7 +154,7 @@ export default {
   },
   actions: { look: lookAround },
   display(context) {
-    const { config: { view }, ports: { places, forces }, report, error } = context, list = listOf(forces.value ?? []);
+    const { config: { view }, ports: { places, forces }, report, error } = context, list = forces.value?.filter(Boolean) ?? [];
     const preview = !places.connected && !report?.begun, shown = preview ? cloud(context, view) : report;
     return [ui.row([
       ui.column([

@@ -72,16 +72,6 @@ enum Pass {
     Feedback,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Housing {
-    #[default]
-    Panel,
-    Pedal,
-    Console,
-    Meter,
-}
-
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Metadata {
     pub name: String,
@@ -91,10 +81,10 @@ pub struct Metadata {
     pub tags: Vec<String>,
     pub icon: String,
     pub accent: u32,
-    pub housing: Housing,
     pub delay: Option<String>,
     pub remembers: bool,
     pub connected: bool,
+    pub speaker: bool,
     pub view: Vec<String>,
     pub window: Option<String>,
 }
@@ -224,9 +214,17 @@ impl Seen {
 }
 
 struct Settled {
-    seen: Seen,
-    interface: Arc<Interface>,
-    step: Arc<PlanStep>,
+    feedback: Option<usize>,
+    seen: Vec<Seen>,
+    made: Vec<(Arc<Interface>, Arc<PlanStep>)>,
+}
+
+impl Settled {
+    fn holds(&self, steps: &[Step<'_>], feedback: Option<usize>, interfaces: &Interfaces) -> bool {
+        self.feedback == feedback
+            && self.seen.len() == steps.len()
+            && (self.seen.iter().zip(steps)).all(|(seen, step)| seen.holds(step, interfaces))
+    }
 }
 
 struct Resolved {
@@ -267,7 +265,14 @@ impl Engine {
         timeout: Option<Duration>,
         ui: &str,
     ) -> Result<Self, Error> {
-        Self::in_project_with_scripts(root, prelude, timeout, ui, Scripts::embedded().into())
+        let scripts = Scripts::embedded().into();
+        Self::in_project_with_scripts(root, prelude, timeout, ui, scripts, None)
+    }
+
+    pub fn under(stop: &Interrupt, root: &Path) -> Result<Self, Error> {
+        let scripts = Scripts::embedded().into();
+        let (prelude, ui) = (embedded_prelude(), embedded_ui());
+        Self::in_project_with_scripts(root, prelude, None, ui, scripts, Some(stop))
     }
 
     pub fn in_project_with_scripts(
@@ -276,9 +281,10 @@ impl Engine {
         timeout: Option<Duration>,
         ui: &str,
         scripts: std::sync::Arc<Scripts>,
+        parent: Option<&Interrupt>,
     ) -> Result<Self, Error> {
         Ok(Self {
-            runtime: Bun::new(root, scripts, prelude, ui, timeout, None, None)
+            runtime: Bun::new(root, scripts, prelude, ui, timeout, None, parent)
                 .map_err(Error::Runtime)?,
             metadata: BTreeMap::new(),
             ports: PortCache::default(),
@@ -332,6 +338,8 @@ impl Engine {
             levels: Vec::new(),
             actual: interface.inputs.clone(),
             unsure: Vec::new(),
+            single: Vec::new(),
+            flat: Vec::new(),
         };
         self.resolve_outputs(kind, kind, &mut interface, &shapes, &[], false)?;
         Ok(interface)
@@ -435,19 +443,22 @@ impl Engine {
         let mut interfaces = Interfaces::new();
         let mut settled = HashMap::new();
         for (index, group) in graph.schedule()?.into_iter().enumerate() {
-            let lone = group.steps.first().filter(|_| !group.feedback);
-            if let Some(step) = lone
-                && let Some(same) = previous.and_then(|last| last.settled.get(&step.node.id))
-                && same.seen.holds(step, &interfaces)
+            let feedback = group.feedback.then_some(index);
+            let first = group.steps[0].node.id.clone();
+            if let Some(same) = previous.and_then(|last| last.settled.get(&first))
+                && same.holds(&group.steps, feedback, &interfaces)
             {
-                let id = &step.node.id;
-                interfaces.insert(id.clone(), same.interface.clone());
-                plan.push(same.step.clone());
-                settled.insert(id.clone(), same.clone());
+                for (interface, step) in &same.made {
+                    interfaces.insert(step.id.clone(), interface.clone());
+                    plan.push(step.clone());
+                }
+                settled.insert(first, same.clone());
                 continue;
             }
+            let steps = group.steps.iter();
+            let seen = steps.map(|step| Seen::new(step, &interfaces)).collect();
+            let mut made = Vec::with_capacity(group.steps.len());
             let mut members = Vec::new();
-            let mut seen = lone.map(|step| Seen::new(step, &interfaces));
             for mut step in group.steps {
                 let spec = self.declare_step(&step)?;
                 step.sources.retain(|port, _| !spec.unused.contains(port));
@@ -527,32 +538,41 @@ impl Engine {
                     "id": step.node.id,
                     "kind": step.node.kind,
                     "sources": step.sources,
-                    "feedback": group.feedback.then_some(index),
+                    "feedback": feedback,
                     "unsure": inputs.unsure,
+                    "single": inputs.single,
+                    "flat": inputs.flat,
                     "spread": inputs.levels.iter().map(|level| &level.ports).collect::<Vec<_>>(),
                     "interface": spec,
                 });
                 let look = self.metadata[&step.node.kind].look(&step.node.config);
-                plan.push(Arc::new(PlanStep {
+                let planned = Arc::new(PlanStep {
                     id: step.node.id.clone(),
                     json: serde_json::to_vec(&json)?.into(),
                     look: serde_json::to_vec(&look)?,
-                }));
+                });
                 self.finish(&step, &mut spec, &inputs);
                 if group.feedback && interfaces[&step.node.id].outputs != spec.outputs {
                     return Err(GraphError::FeedbackType(vec![step.node.id.clone()]).into());
                 }
                 let interface = Arc::new(spec);
-                if let (Some(seen), Some(step)) = (seen.take(), plan.last()) {
-                    let same = Settled {
-                        seen,
-                        interface: interface.clone(),
-                        step: step.clone(),
-                    };
-                    settled.insert(step.id.clone(), Arc::new(same));
-                }
+                plan.push(planned.clone());
+                made.push((interface.clone(), planned));
                 interfaces.insert(step.node.id.clone(), interface);
             }
+            let same = Settled {
+                feedback,
+                seen,
+                made,
+            };
+            settled.insert(first, Arc::new(same));
+        }
+        let lost = |from: &&Endpoint| {
+            let spec = interfaces.get(&from.node);
+            spec.is_some_and(|spec| !spec.outputs.contains_key(&from.port))
+        };
+        if let Some(from) = graph.connections.iter().map(|c| &c.from).find(lost) {
+            return Err(GraphError::UnknownOutput(from.clone()).into());
         }
         let resolved = Resolved {
             interfaces,
@@ -656,16 +676,11 @@ impl Engine {
                 .values_mut()
                 .filter(|g| g.items.is_none())
             {
-                for name in &group.members {
-                    if let Some(pin) = pins.take(name) {
-                        let state = if wired(name) {
-                            crate::PinnedInput::Connected
-                        } else {
-                            crate::PinnedInput::Open
-                        };
-                        group.pinned.insert(pin, state);
-                    }
-                }
+                group.pinned = group
+                    .members
+                    .iter()
+                    .filter_map(|name| pins.take(name))
+                    .collect();
             }
             if let Some(port) = pins.pop_first() {
                 return Err(GraphError::InvalidPin(Endpoint {
@@ -1453,11 +1468,11 @@ impl CompiledGraph<'_> {
 
     pub fn export_only(
         &mut self,
-        node: &str,
+        from: &Endpoint,
         sound: bool,
         shown: &BTreeMap<String, Values>,
     ) -> Result<(), Error> {
-        let order = json!(["export", node, sound, shown]);
+        let order = json!(["export", from, sound, shown]);
         let told = self.engine.request(order);
         told.map(drop).map_err(Error::Execution)
     }

@@ -1,6 +1,6 @@
 export default (api) => {
   "use strict";
-  const { sameValue, sizeOf, emptyOutputs, outputs, trace, whole, outside, wall, lists: { seal, gather, open: spelled, bare } } = api;
+  const { sameValue, sizeOf, emptyOutputs, outputs, trace, whole, outside, wall, lists: { seal, bare } } = api;
   const sessions = new Map();
   const MAX_PENDING = 65536;
   const MAX_BYTES = 128 * 1024 * 1024;
@@ -32,27 +32,11 @@ export default (api) => {
     return !copy ? value : Array.isArray(copy) ? seal(copy) : Object.freeze(copy);
   }
 
-  function arrive(session, value) {
-    const lists = session.step.def.events;
-    const data = outputs(session.step, value && {
-      ...session.turn.newest ?? emptyOutputs(session.step.outputs), ...Object.fromEntries(lists.map(name => [name, []])), ...value,
-    });
-    const count = lists.reduce((count, name) => count + (data[name]?.length ?? 0), 0);
-    if (count) {
-      const lots = lists.map(name => data[name] ?? []), size = sizeOf(lots);
-      session.arrived.push({ lots, count, size });
-      session.count += count;
-      session.bytes += size;
-      while (session.arrived.length > 1 && (session.count > MAX_PENDING || session.bytes > MAX_BYTES)) {
-        const oldest = session.arrived.shift();
-        session.count -= oldest.count;
-        session.bytes -= oldest.size;
-      }
-    }
-    const rest = lists.length ? Object.freeze({ ...data, ...Object.fromEntries(lists.map(name => [name, null])) }) : data;
-    const { turn } = session, late = wall() - ticked > still;
-    turn.waiting = turn.waiting && !late ? press(turn.shown, turn.waiting, rest) : rest;
-    turn.newest = rest;
+  function arrive({ step, turn }, value) {
+    const data = outputs(step, value && { ...turn.newest ?? emptyOutputs(step.outputs), ...value });
+    const late = wall() - ticked > still;
+    turn.waiting = turn.waiting && !late ? press(turn.shown, turn.waiting, data) : data;
+    turn.newest = data;
   }
 
   function settings(session) {
@@ -66,12 +50,10 @@ export default (api) => {
   }
 
   function open(step) {
-    const { id } = step, { events } = step.def;
-    const controller = new AbortController();
+    const { id } = step, controller = new AbortController();
     const { signal } = controller;
     const session = {
-      id, controller, signal, step, watches: [], busy: 0, complaint: null, serial: 0, read: Object.create(null), arrived: [], count: 0, bytes: 0,
-      turn: { filled: events.length > 0 },
+      id, controller, signal, step, watches: [], busy: 0, complaint: null, serial: 0, read: Object.create(null), turn: {},
     };
     const config = settings(session);
     sessions.set(id, session);
@@ -109,8 +91,6 @@ export default (api) => {
     signal.addEventListener("abort", () => { altered ||= session.watches.length > 0; });
     session.ready = Promise.resolve().then(async () => {
       if (signal.aborted) return;
-      for (const name of events)
-        if (!step.outputs[name]?.items) throw TypeError("events: expected " + name + " to be an output with a list");
       const receive = await outside(() => step.def.connect(Object.freeze({ id, config, signal, emit, watch, complain, sent })));
       if (receive !== undefined && typeof receive !== "function")
         throw TypeError("connect must return a function or nothing");
@@ -149,15 +129,6 @@ export default (api) => {
     if (!step || next.def.connect !== step.def.connect) return false;
     return next.signature === step.signature || !signal.aborted && next.kind === step.kind && sameValue(next.outputs, step.outputs) &&
       Object.keys(read).every(key => sameValue(read[key], next.config[key]));
-  }
-
-  function take(session, turn, chunks) {
-    const { step: { outputs, def: { events } } } = session, { shown, waiting, newest } = turn;
-    const present = waiting ?? shown ?? emptyOutputs(outputs);
-    const value = !events.length ? present : Object.freeze({ ...present, ...Object.fromEntries(events.map((name, i) =>
-      [name, chunks.length === 1 ? chunks[0].lots[i] : gather(chunks.flatMap(({ lots }) => spelled(lots[i])))])) });
-    const rest = waiting && !sameValue(waiting, newest) ? newest : undefined;
-    return [value, { shown: present, waiting: rest, newest, filled: chunks.length > 0 }];
   }
 
   function touch(news, valueOf) {
@@ -202,8 +173,7 @@ export default (api) => {
   function awake(id) {
     const session = sessions.get(id);
     if (!session) return true;
-    const { turn, arrived } = session;
-    return !session.signal.aborted && !idles(session) || !!turn.waiting || turn.filled || arrived.length > 0;
+    return !session.signal.aborted && !idles(session) || !!session.turn.waiting;
   }
 
   function sync(plan) {
@@ -225,11 +195,10 @@ export default (api) => {
     const turns = new Map();
     function incoming(samples) {
       for (const session of sessions.values()) {
-        const turn = turns.get(session) ?? session.turn, chunks = turns.has(session) ? [] : session.arrived;
-        if (!turn.waiting && !turn.filled && !chunks.length) continue;
-        const [value, next] = take(session, turn, chunks);
-        samples.set(session.id, { ...samples.get(session.id), ...session.step.def.answers ? { raw: undefined, came: value } : { value } });
-        turns.set(session, next);
+        const { waiting, newest } = turns.get(session) ?? session.turn;
+        if (!waiting) continue;
+        samples.set(session.id, { ...samples.get(session.id), ...session.step.def.answers ? { raw: undefined, came: waiting } : { value: waiting } });
+        turns.set(session, { shown: waiting, waiting: sameValue(waiting, newest) ? undefined : newest, newest });
       }
     }
     function committed(samples, at) {
@@ -246,7 +215,7 @@ export default (api) => {
     }
     const batch = live.advance(time, { ...options, incoming, committed });
     if (!batch.progress.steps && !options.before) committed(batch.state.samples, batch.progress.time);
-    for (const [session, turn] of turns) Object.assign(session, { turn, arrived: [], count: 0, bytes: 0 });
+    for (const [session, turn] of turns) session.turn = turn;
     live.state = batch.state;
     if (batch.progress.steps) {
       ticked = wall();

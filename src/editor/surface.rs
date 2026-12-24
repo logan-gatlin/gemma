@@ -1,5 +1,5 @@
 use super::{
-    display::{Source, SvgImage},
+    display::SvgImage,
     parts::{Part, Shared},
 };
 use gemma::devices::Wish;
@@ -68,7 +68,6 @@ pub struct Primitive {
     pub armed: Option<Style>,
     pub sent: Option<Sent>,
     pub text: Option<String>,
-    pub source: Option<Source>,
     #[serde(default, deserialize_with = "image")]
     pub image: Option<Arc<SvgImage>>,
     pub canvas: Option<Arc<Drawing>>,
@@ -130,7 +129,6 @@ impl Primitive {
                 .all(|(a, b)| a.same_place(b))
             && self.style.same_layout(&other.style)
             && self.text == other.text
-            && self.source == other.source
             && self.children.len() == other.children.len()
             && self
                 .children

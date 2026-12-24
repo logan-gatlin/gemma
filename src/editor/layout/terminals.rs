@@ -16,7 +16,6 @@ impl CardLayout {
             header: Bounds::default(),
             short_title: None,
             ports,
-            placed: HashSet::new(),
             widgets: vec![],
             text_fields: vec![],
             legends,

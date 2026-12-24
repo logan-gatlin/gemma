@@ -1,7 +1,7 @@
-import { gp, instruments, transforms, ui, vectors } from "@gemma/core";
+import { clamp, gp, instruments, transforms, ui, vectors } from "@gemma/core";
 import { orbit } from "./orbit.js";
 import {
-  axisFree, clamp, coordinates, drags, free, hold, neighbors, shrink, sizeFor, sizes, snap, whole, windowHeight, wound, zoomKeys,
+  axisFree, coordinates, drags, free, hold, neighbors, shrink, sizeFor, sizes, snap, whole, windowHeight, wound, zoomKeys,
 } from "./table.js";
 
 const square = 26, width = 270, height = 7 * instruments.jack - 34, middle = [width / 2, height / 2 - 6], reach = [4, 3, 4];
@@ -48,7 +48,7 @@ function slide(axes, size, side, tall = side) {
     const by = [(x * b[1] - y * b[0]) / area, (y * a[0] - x * a[1]) / area];
     const position = [...start.position];
     axes.forEach((i, j) => {
-      const pin = clamp(position[i] + start.pivot[i] + by[j], reach[i] * size);
+      const pin = clamp(position[i] + start.pivot[i] + by[j], -reach[i] * size, reach[i] * size);
       position[i] = snap(pin - start.pivot[i], shift ? size : size / 20);
     });
     return { position, square: size };
@@ -66,7 +66,7 @@ export function stage({ position, rotation, scale, pivot, connected, square: cho
   const size = present ? sizeFor({ position, pivot, square: chosen }, reach) : chosen;
   const steps = neighbors(size, next => !present || sizeFor({ position, pivot, square: next }, reach) === next);
   const hub = present && position.map((n, i) => (n + pivot[i]) / size);
-  const offset = present ? project(hub).map((v, i) => clamp(v * square, i ? height / 2 - 80 : 42) - v * square) : [0, 0];
+  const offset = present ? project(hub).map((v, i) => clamp(v * square, i ? 80 - height / 2 : -42, i ? height / 2 - 80 : 42) - v * square) : [0, 0];
   const px = v => project(v).map((n, i) => middle[i] + offset[i] + n * square);
   const { axisInk: colors, axisGlow } = instruments;
 

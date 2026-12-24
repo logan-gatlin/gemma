@@ -111,6 +111,10 @@ fn values_that_cannot_be_kept_are_named() {
     for (value, message) in [
         ("{ x: 0 / 0 }", "x: expected a finite number, got NaN"),
         ("[1 / 0]", "v[0]: expected a finite number, got Infinity"),
+        (
+            "new Float32Array([1, NaN])",
+            "v[1]: expected a finite number, got NaN",
+        ),
         ("{ a: undefined }", "a: has no value"),
         ("new Map()", "v: expected plain data, got Map"),
     ] {

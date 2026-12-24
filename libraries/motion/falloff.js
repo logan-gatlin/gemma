@@ -62,7 +62,7 @@ const signs = {
 };
 
 export default {
-  name: "Falloff", accent: "#ffb45c", housing: "meter",
+  name: "Falloff", accent: "#ffb45c",
   description: "Weigh a place from 0 to 1 by its distance from a line, plane, circle or sphere",
   tags: ["field", "influence", "effector", "wave", "ripple", "line", "plane", "circle", "sphere", "radial", "distance",
     "soft", "gradient", "mask", "per element", "animation"],

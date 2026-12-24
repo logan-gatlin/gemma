@@ -77,17 +77,7 @@ impl Document {
             }
         };
         let (giver, taker) = (card(from, homes[0]), card(to, homes[1]));
-        match words::lacking(expected, actual) {
-            Some(part) => format!(
-                "{taker} needs “{part}” in the {} for {port}, which {giver} does not give.",
-                words::kind(actual)
-            ),
-            None => format!(
-                "{taker} takes {} for {port}, but {giver} gives {}.",
-                words::a_kind(expected),
-                words::a_kind(actual)
-            ),
-        }
+        words::refusal(&taker, port, &giver, expected, actual)
     }
 
     pub fn failure(&self, error: Error) -> Refusal {

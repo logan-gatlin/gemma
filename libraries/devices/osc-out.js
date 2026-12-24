@@ -12,7 +12,7 @@ export default {
   accent: "#ffb45c",
   name: "OSC Out", description: "Send values to other programs and devices",
   tags: ["osc", "network", "udp", "touchosc", "message", "send", "remote", "ableton", "resolume", "output"],
-  inputs: { value: union(one, array(union(one, array(one)))), address: input(string(), "/value"), host, port: portInput(9000) },
+  inputs: { value: array(union(one, array(one))), address: input(string(), "/value"), host, port: portInput(9000) },
   labels: { inputs: { host: "Send to" } },
   outputs: {},
   connect(node) {

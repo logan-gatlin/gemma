@@ -2,7 +2,6 @@ import { choice, input, instruments, number, ui } from "@gemma/core";
 
 export default {
   name: "Pair",
-  housing: "console",
   inputs: {
     a: input(number(), 1), b: input(number(), 2),
     mode: input(choice("Add", "Subtract"), "Add"),

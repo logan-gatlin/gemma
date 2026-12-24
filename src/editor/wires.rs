@@ -8,7 +8,6 @@ use std::{cell::RefCell, rc::Rc};
 #[derive(Clone)]
 pub(super) struct PortLayout {
     pub width: f32,
-    pub inset: f32,
     pub inputs: Vec<Option<f32>>,
     pub outputs: Vec<Option<f32>>,
     feet: [Vec<f32>; 2],
@@ -20,7 +19,6 @@ impl PortLayout {
     pub fn new(width: f32, feet: [Vec<f32>; 2]) -> Self {
         Self {
             width,
-            inset: port_inset(gemma::Housing::Panel),
             inputs: vec![None; feet[0].len()],
             outputs: vec![None; feet[1].len()],
             feet,
@@ -118,9 +116,9 @@ impl PortLayout {
         let side = if input { &self.inputs } else { &self.outputs };
         pos(
             if input {
-                self.inset
+                PORT_INSET
             } else {
-                self.width - self.inset
+                self.width - PORT_INSET
             },
             side[index].expect("finished port layout"),
         )
@@ -991,7 +989,7 @@ mod tests {
                 let shoulder = camera.project(head.shoulder);
                 let toward = lane.unwrap_or(shoulder.y) - base.y;
                 assert!(f32::from(start.y - base.y).signum() == f32::from(toward).signum());
-                assert!(start.x - base.x >= px(cable::MAX_PORT_INSET * scale - 0.001));
+                assert!(start.x - base.x >= px(PORT_INSET * scale - 0.001));
                 check_tangents(&path, base, shoulder);
                 for step in 0..=100 {
                     let remaining = step as f32 / 100.;
@@ -1035,12 +1033,12 @@ mod tests {
     fn each_side_centers_its_own_stack() {
         let mut ports = PortLayout::new(FALLBACK_WIDTH, [vec![28.; 3], vec![28.; 1]]);
         ports.finish(200.);
-        assert_eq!(ports.offset(true, 0), pos(ports.inset, 58.));
-        assert_eq!(ports.offset(true, 1), pos(ports.inset, 100.));
-        assert_eq!(ports.offset(true, 2), pos(ports.inset, 142.));
+        assert_eq!(ports.offset(true, 0), pos(PORT_INSET, 58.));
+        assert_eq!(ports.offset(true, 1), pos(PORT_INSET, 100.));
+        assert_eq!(ports.offset(true, 2), pos(PORT_INSET, 142.));
         assert_eq!(
             ports.offset(false, 0),
-            pos(FALLBACK_WIDTH - ports.inset, 100.)
+            pos(FALLBACK_WIDTH - PORT_INSET, 100.)
         );
     }
 
@@ -1069,10 +1067,10 @@ mod tests {
         ports.inputs[1] = Some(85.);
         ports.outputs[0] = Some(85.);
         ports.finish(200.);
-        assert_eq!(ports.offset(true, 0), pos(ports.inset, 85.));
+        assert_eq!(ports.offset(true, 0), pos(PORT_INSET, 85.));
         assert_eq!(
             ports.offset(false, 0),
-            pos(FALLBACK_WIDTH - ports.inset, 85.)
+            pos(FALLBACK_WIDTH - PORT_INSET, 85.)
         );
         for i in 0..3 {
             for j in 0..i {

@@ -97,8 +97,8 @@ function goods() {
     }
 
     function value(value, { key, x, y, width, size = 18, height = 1.3 * size, color, digits, shape }) {
-      const { tone, dim, red } = instruments, box = [x, y - height / 2, width, height];
-      const ink = value == null ? color ? color + "80" : dim : broken(value) ? red : color ?? tone(value);
+      const { dim, low, mint, red } = instruments, box = [x, y - height / 2, width, height];
+      const ink = value == null ? color ? color + "80" : dim : broken(value) ? red : color ?? (value === false ? low : mint);
       if (Number.isFinite(value)) return p.number(value, { key, x, y, width, size, digits, color: ink });
       if (pictured(value)) return picture(value, ...box, { align: "end", backed: true });
       if (isColor(value, shape)) return swatch(value, ...box);

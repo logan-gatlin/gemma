@@ -120,6 +120,7 @@ impl Sources {
             Some(super::catalog::BUDGET),
             &self.ui,
             self.scripts.clone(),
+            None,
         )
         .and_then(|engine| engine.live(&Default::default()))
         .map_err(|e| e.to_string())

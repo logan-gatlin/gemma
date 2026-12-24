@@ -109,7 +109,6 @@ pub(super) struct CardLayout {
     pub header: Bounds<Pixels>,
     pub short_title: Option<String>,
     pub ports: PortLayout,
-    pub placed: HashSet<String>,
     pub widgets: Vec<WidgetLayout>,
     pub text_fields: Vec<TextField>,
     pub legends: Vec<Legend>,
@@ -140,16 +139,6 @@ pub(super) struct WidgetLayout {
     tracks: Option<Box<Tracks>>,
     keys: Option<Box<KeyFit>>,
     sockets: Sockets,
-}
-
-fn mounts(widgets: &[Widget], socket: &str) -> bool {
-    widgets.iter().any(|widget| match widget {
-        Widget::Ports { input, widget, .. } => {
-            input.as_deref() == Some(socket) || mounts(std::slice::from_ref(widget), socket)
-        }
-        Widget::Row { children, .. } | Widget::Column { children, .. } => mounts(children, socket),
-        _ => false,
-    })
 }
 
 impl WidgetLayout {
@@ -268,48 +257,26 @@ impl Measure<'_> {
 }
 
 impl CardLayout {
-    pub fn with_housing(mut self, housing: gemma::Housing) -> Self {
-        for ports in std::iter::once(&mut self.ports).chain(&mut self.original) {
-            ports.inset = port_inset(housing);
-        }
-        self
-    }
-
     pub fn footprint(&self) -> Bounds<Pixels> {
         let mut bounds = self.bounds;
         if !self.ports.inputs.is_empty() {
-            let reach = px((-cable::Port::LOCKED.span().0 - self.ports.inset).max(0.));
+            let reach = px((-cable::Port::LOCKED.span().0 - PORT_INSET).max(0.));
             bounds.origin.x -= reach;
             bounds.size.width += reach;
         }
         if !self.ports.outputs.is_empty() {
-            bounds.size.width += px((cable::Port::OUTLET.span().1 - self.ports.inset).max(0.));
+            bounds.size.width += px((cable::Port::OUTLET.span().1 - PORT_INSET).max(0.));
         }
         bounds
     }
 
-    pub fn places(&self, port: &str) -> bool {
-        let group = port.trim_end_matches(|c: char| c.is_ascii_digit());
-        group != port && self.placed.contains(group)
-    }
-
     pub fn reserve_row(&mut self, y: Pixels) {
         self.bounds.size.height += px(PORT_STEP);
-        for ports in std::iter::once(&mut self.ports).chain(&mut self.original) {
-            for slot in ports.inputs.iter_mut().chain(&mut ports.outputs).flatten() {
-                if px(*slot) >= y {
-                    *slot += PORT_STEP;
-                }
+        let ports = &mut self.ports;
+        for slot in ports.inputs.iter_mut().chain(&mut ports.outputs).flatten() {
+            if px(*slot) >= y {
+                *slot += PORT_STEP;
             }
-        }
-        for (rect, _) in &mut self.pending {
-            rect.origin.y += px(PORT_STEP);
-        }
-        for widget in &mut self.widgets {
-            widget.bounds.origin.y += px(PORT_STEP);
-        }
-        for field in &mut self.text_fields {
-            field.bounds.origin.y += px(PORT_STEP);
         }
     }
 
@@ -333,41 +300,18 @@ impl CardLayout {
             width,
         };
         let mut group = measure.group(widgets, Flow::Column, Packing::default());
-        let placed: HashSet<String> = spec
-            .variadic
-            .iter()
-            .filter(|(key, group)| group.items.is_some() || mounts(widgets, key))
-            .map(|(key, _)| key.clone())
-            .collect();
-        let groups = spec.variadic.iter().enumerate();
-        let rows: Vec<usize> = groups
-            .filter(|(_, (key, _))| !placed.contains(*key))
-            .flat_map(|(i, (_, group))| {
-                let members = group.members.iter();
-                members
-                    .map(|name| spec.inputs.get_index_of(name).unwrap())
-                    .chain([spec.inputs.len() + i])
-            })
-            .collect();
-        let min_width = if rows.is_empty() { MIN_BODY } else { FIELD };
         let title_width = width(title, Type::Title).min(px(MAX_CAPTION));
-        let body_width = group.bounds.size.width.max(px(min_width)).max(title_width);
+        let body_width = group.bounds.size.width.max(px(MIN_BODY)).max(title_width);
         group.stretch = true;
         group.assign(body_width, Align::Center);
         measure.align_columns(widgets, &mut group.children);
         group.place(&measure);
         let short_title = measure.shortened(title, body_width, Type::Title);
-        let body_top = if rows.is_empty() {
-            BODY_TOP
-        } else {
-            HEADER + 9.
-        };
         let mut card = Self {
             bounds: Bounds::default(),
             header: Bounds::default(),
             short_title,
             ports,
-            placed,
             widgets: vec![],
             text_fields: vec![],
             legends,
@@ -377,19 +321,13 @@ impl CardLayout {
         let width = card.inner(true) + body_width + card.inner(false);
         card.ports.width = width.into();
         card.header.size = size(width, px(HEADER));
-        let top = card.ports.fill(true, &rows, body_top);
-        card.bounds.size = size(width, px(top + BODY_MARGIN) + group.bounds.size.height);
+        let height = px(BODY_TOP + BODY_MARGIN) + group.bounds.size.height;
+        card.bounds.size = size(width, height);
         let left = card.inner(true);
         for (widget, mut item) in widgets.iter().zip(group.children) {
-            item.bounds.origin += point(left, px(top));
+            item.bounds.origin += point(left, px(BODY_TOP));
             card.arrange(widget, &item, Pos::default());
             card.widgets.push(item);
-        }
-        if !rows.is_empty() {
-            let slots = card.ports.inputs.iter().enumerate();
-            let fixed = slots.filter(|(_, slot)| slot.is_none());
-            let fixed: Vec<_> = fixed.map(|(index, _)| index).collect();
-            card.ports.fill(true, &fixed, top);
         }
         if !card.pending.is_empty() {
             card.original = Some(card.ports.clone());
@@ -685,26 +623,6 @@ mod tests {
     }
 
     #[test]
-    fn sparse_and_empty_groups_each_end_with_one_add_row_above_fixed_inputs() {
-        let spec: gemma::Interface = serde_json::from_value(json!({
-            "config": {}, "outputs": {},
-            "inputs": {"bias":"number", "term0":"number", "term8":"number"},
-            "variadic": {
-                "term":{"shape":"number", "members":["term0","term8"]},
-                "other":{"shape":"number", "members":[]}
-            }
-        }))
-        .unwrap();
-        let card = CardLayout::new(&spec, &[]);
-        let mut y = card.ports.offset(true, 1).y;
-        assert_eq!(card.ports.inputs.len(), 5);
-        for slot in [1, 2, 3, 4, 0] {
-            assert_eq!(card.ports.offset(true, slot).y, y);
-            y += px(PORT_STEP);
-        }
-    }
-
-    #[test]
     fn controls_center_between_both_columns_even_without_sockets() {
         let widgets: Vec<Widget> = serde_json::from_value(json!([
             {"type":"surface","width":124,"height":124,"root":{}},
@@ -752,7 +670,7 @@ mod tests {
         );
         assert_eq!(
             card.ports.offset(false, 0),
-            point(card.bounds.right() - px(card.ports.inset), dial.center().y)
+            point(card.bounds.right() - px(PORT_INSET), dial.center().y)
         );
         assert!(dial.top() > card.widgets[0].bounds.bottom());
     }
@@ -861,7 +779,7 @@ mod tests {
                         return [
                             ui.ports(instruments.screen(80, () => {}), {input: "a", output: "out", role}),
                             ui.row([ui.ports(ui.field(gp.text("B")), {input: "b", role: "override"})]),
-                            ui.fixed(200, 40, gp.column().child(gp.div().height(40).ports({input: "c", role}))),
+                            ui.fixed(200, 40, gp.div().child(gp.div().height(40).ports({input: "c", role}))),
                         ];
                     },
                 }"#,

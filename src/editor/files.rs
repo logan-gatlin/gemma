@@ -55,6 +55,8 @@ pub(super) struct Hands<'a> {
 
 const UNOPENED: &str = "The project is saved. Open it to go on with its own nodes.";
 
+pub(super) const BUSY: &str = "Another file command is still running.";
+
 const LOOK: Duration = Duration::from_millis(100);
 
 #[derive(Default)]
@@ -113,6 +115,12 @@ impl Files {
         begun
     }
 
+    pub fn renaming(&self) -> bool {
+        let done = self.outcome.as_ref().map(|outcome| &outcome.operation);
+        let mut both = self.running.iter().chain(done);
+        both.any(|operation| matches!(operation, Operation::Rename(_)))
+    }
+
     pub fn cancel(&mut self) {
         if matches!(self.running, Some(Operation::Open(_))) {
             self.running = None;
@@ -126,7 +134,7 @@ impl Files {
         let refusal = if worker.file().is_none() && !opens {
             "This project does not come from a file."
         } else if self.running.is_some() {
-            "Another file command is still running."
+            BUSY
         } else {
             self.running = Some(operation);
             self.outcome = None;
@@ -410,6 +418,7 @@ impl Editor {
     pub(super) fn rename_file(&mut self, name: String, step: bool, cx: &mut Context<Self>) {
         let from = self.file().filter(|_| step).map(projects::title);
         if self.files.rename(&self.worker, name, from) {
+            self.worker.holds = true;
             self.advance_files(cx);
         }
         cx.notify();
@@ -952,7 +961,7 @@ mod tests {
                 .map(|(i, id)| (id.clone(), json!([22. * i as f64, -44.5 * i as f64])))
                 .collect::<serde_json::Map<_, _>>(),
             "order": ids.iter().rev().collect::<Vec<_>>(),
-            "camera": {"zoom": 0.75}
+            "camera": {"zoom": 0.75, "center": [12.0, -8.0]}
         });
         desk.layout = serde_json::from_value(layout.clone()).unwrap();
         assert_eq!(desk.save().await, Ok(first.clone()));
@@ -1667,13 +1676,17 @@ mod tests {
         }
         assert!(desk.files.save(&desk.worker));
         desk.advance();
-        for _ in 0..2 {
+        for first in [true, false] {
             desk.rest().await;
+            if !first && !desk.worker.unsaved() {
+                break;
+            }
             assert!(desk.worker.quiet());
             assert!(desk.worker.unsaved());
             assert_eq!(desk.worker.save_error, None);
             assert_eq!(desk.files.outcome, None);
-            fs::write(&pipe, &text).unwrap();
+            let (pipe, text) = (pipe.clone(), text.clone());
+            std::thread::spawn(move || fs::write(pipe, text));
         }
         assert_eq!(desk.outcome().await, Ok(active.clone()));
         assert!(!desk.worker.unsaved());

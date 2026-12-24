@@ -1,5 +1,6 @@
-import { array, createSound, instruments, sound, ui, union, variadic } from "@gemma/core";
+import { array, createSound, instruments, literal, sound, ui, union, variadic } from "@gemma/core";
 import { loudness } from "./analysis.js";
+import { lamps } from "./meter.js";
 
 const steps = 30;
 const { abs, max, min, round, sqrt } = Math;
@@ -12,17 +13,12 @@ function peak({ rate, samples }) {
 }
 
 function strip(level, lit, drag) {
-  const { mint, amber, red, formatNumber } = instruments;
-  const { text, unit } = formatNumber("percentage", level ?? 1, { places: 0 });
+  const { text, unit } = instruments.formatNumber("percentage", level ?? 1, { places: 0 });
   return instruments.fader({
     at: level === undefined ? undefined : placeOf(level), text: text + " " + unit, off: !level, mark: whole, drag,
     meter(p, { x, w, meter }) {
-      const marks = {}, step = w / steps;
-      for (let i = 0; i < steps; i++) {
-        const color = i >= lit ? "#2b3d41" : i > steps - 3 ? red : i > steps - 7 ? amber : mint;
-        marks[color] = (marks[color] ?? "") + `M${(x + (i + 0.5) * step).toFixed(1)} ${meter - 2.5}v5`;
-      }
-      for (const [color, d] of Object.entries(marks)) p.draw.path(d, { stroke: color, strokeWidth: step - 2 });
+      const step = w / steps;
+      lamps(p, steps, i => i < lit, i => `M${(x + (i + 0.5) * step).toFixed(1)} ${meter - 2.5}v5`, step - 2);
     },
   });
 }
@@ -36,12 +32,12 @@ export default {
   </svg>`,
   config: { levels: {} },
   validate: { levels: levels => Object.values(levels).every(level => Number.isFinite(level) && level >= 0) },
-  inputs: { sound: variadic(union(sound(), array(sound()))) },
+  inputs: { sound: variadic(array(union(sound(), literal(null)))) },
   labels: { inputs: { sound: "Sound" } },
   outputs: { sound: sound() },
   execute({ inputs, config: { levels }, listen, report }) {
     const channels = Object.entries(inputs).map(([name, value]) => {
-      const from = [value].flat().filter(Boolean);
+      const from = (value ?? []).filter(Boolean);
       return { name, played: from.length > 0, sound: createSound("mix", { from, levels: from.map(() => levels[name] ?? 1) }) };
     });
     report(Object.fromEntries(channels.filter(({ played }) => played).map(({ name, sound }) => [name, peak(listen(sound))])));

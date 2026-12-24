@@ -14,7 +14,6 @@ use std::{
     thread,
     time::{Duration, Instant, SystemTime},
 };
-use tempfile::NamedTempFile;
 
 const ROOM: usize = 192 << 20;
 const AHEAD: usize = 8;
@@ -66,7 +65,7 @@ impl Line {
 
 struct Desk {
     reader: Reader,
-    ring: NamedTempFile,
+    ring: Arc<File>,
     held: Vec<Option<(f64, f64)>>,
     wish: Option<(f64, bool)>,
     run: Option<(f64, f64)>,
@@ -75,10 +74,9 @@ struct Desk {
 }
 
 impl Desk {
-    fn open(path: &Path) -> Result<Self, String> {
+    fn open(path: &Path, ring: Arc<File>) -> Result<Self, String> {
         film_length::readable(path)?;
         let reader = Reader::open(path)?;
-        let ring = gemma_shared::make().map_err(|e| e.to_string())?;
         let slots = (ROOM / reader.size.max(1)).clamp(FEWEST, MOST);
         Ok(Self {
             reader,
@@ -166,8 +164,8 @@ impl Desk {
         let slot = self.held.iter().position(Option::is_none).unwrap();
         self.reader.write(&picture, &mut self.bytes)?;
         let place = (slot * self.bytes.len()) as u64;
-        let ring = self.ring.as_file();
-        ring.write_all_at(&self.bytes, place)
+        self.ring
+            .write_all_at(&self.bytes, place)
             .map_err(|e| format!("No room for the pictures of this film: {e}"))?;
         self.held[slot] = Some((starts, ends));
         self.shown = Instant::now();
@@ -176,14 +174,13 @@ impl Desk {
     }
 }
 
-fn run(path: &Path, orders: &Receiver<Order>, line: &Line) {
+fn run(path: &Path, ring: Arc<File>, orders: &Receiver<Order>, line: &Line) {
     let first = stamp(path);
     let (mut newest, mut checked) = (first, Instant::now());
-    let mut desk = match Desk::open(path) {
+    let mut desk = match Desk::open(path, ring) {
         Ok(desk) => {
             line.say(json!({
                 "facts": desk.reader.facts,
-                "ring": desk.ring.path(),
                 "size": desk.reader.size,
                 "slots": desk.held.len(),
             }));
@@ -232,7 +229,7 @@ pub fn serve() {
         libc::setpriority(libc::PRIO_PROCESS, 0, 5);
         ffmpeg_sys_next::av_log_set_level(ffmpeg_sys_next::AV_LOG_QUIET);
     }
-    let pipe = Arc::new(unsafe { File::from_raw_fd(3) });
+    let [pipe, ring] = [3, 4].map(|file| Arc::new(unsafe { File::from_raw_fd(file) }));
     let mut films = HashMap::<u32, Sender<Order>>::new();
     for letter in BufReader::new(&*pipe).lines() {
         let Ok(letter) = letter else { break };
@@ -247,7 +244,8 @@ pub fn serve() {
                     film,
                 };
                 films.insert(film, tell);
-                thread::spawn(move || run(&path, &orders, &line));
+                let ring = ring.clone();
+                thread::spawn(move || run(&path, ring, &orders, &line));
             }
             Order::Close(()) => {
                 films.remove(&film);

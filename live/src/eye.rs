@@ -23,7 +23,6 @@ use pipewire::{
 };
 use serde_json::json;
 use std::{cell::RefCell, os::unix::fs::FileExt, ptr::null_mut, rc::Rc, slice};
-use tempfile::NamedTempFile;
 use zune_core::{bytestream::ZCursor, colorspace::ColorSpace, options::DecoderOptions};
 use zune_jpeg::JpegDecoder;
 
@@ -32,7 +31,7 @@ struct Sight {
     shape: Option<Shape>,
     held: *mut pw_buffer,
     asked: bool,
-    ring: Option<(NamedTempFile, usize)>,
+    room: usize,
     told: Option<Facts>,
     bytes: Vec<u8>,
 }
@@ -189,18 +188,15 @@ impl Sight {
     fn tell(&mut self, facts: Facts) -> std::io::Result<()> {
         let size = self.bytes.len().next_multiple_of(ROW);
         let mut news = json!({ "picture": true });
-        let (ring, known) = match self.ring.take() {
-            Some(ring) if ring.1 >= size && ring.1 <= size * 4 => (ring, true),
-            _ => ((gemma_shared::make()?, size), false),
-        };
-        let (ring, size) = self.ring.insert(ring);
-        let size = *size;
-        if !known {
-            ring.as_file().set_len(size as u64)?;
-            news["ring"] = json!(ring.path());
+        let fits = self.room >= size && self.room <= size * 4;
+        if !fits {
+            self.line.ring.set_len(size as u64)?;
+        }
+        self.line.ring.write_all_at(&self.bytes, 0)?;
+        if !fits {
+            self.room = size;
             news["size"] = size.into();
         }
-        ring.as_file().write_all_at(&self.bytes, 0)?;
         if self.told.as_ref() != Some(&facts) {
             news["facts"] = json!(facts);
             self.told = Some(facts);
@@ -255,7 +251,7 @@ impl Eye {
             shape: None,
             held: null_mut(),
             asked: true,
-            ring: None,
+            room: 0,
             told: None,
             bytes: vec![],
         }));
@@ -302,6 +298,6 @@ impl Eye {
     pub fn next(&self) {
         let mut sight = self.sight.borrow_mut();
         sight.asked = true;
-        sight.show(&self.stream);
+        sight.see(&self.stream);
     }
 }

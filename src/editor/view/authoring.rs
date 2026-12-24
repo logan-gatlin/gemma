@@ -569,7 +569,7 @@ impl Editor {
         } else {
             content
         };
-        controls::claimed(content, cx)
+        content
             .cursor(CursorStyle::IBeam)
             .group("text-field")
             .on_mouse_down(

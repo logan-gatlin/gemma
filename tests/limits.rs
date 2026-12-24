@@ -102,13 +102,16 @@ fn a_node_that_ran_out_of_time_tries_again_with_another_value() {
     let ids = ["w".to_owned()];
     let mut live = live(100, &[("value", VALUE), ("work", WORK)], &with(5));
     live.advance_to(ms(0), 1).unwrap();
+    let mut before = runs(&mut live, "w");
     for (tick, (n, fails)) in (1..).zip([(5000, true), (6, false), (5000, true), (4999, true)]) {
-        for _ in 0..3 {
+        for new in [true, false, false] {
             live.update(&with(n)).unwrap();
             live.advance_to(ms(10 * tick), 100).unwrap();
             let frame = look(&mut live, &ids, None);
             assert_eq!(frame.errors.contains_key("w"), fails, "{n}");
-            assert_eq!(runs(&mut live, "w"), tick + 1, "{n}");
+            let after = runs(&mut live, "w");
+            assert_eq!(after > before, new, "{n}");
+            before = after;
         }
     }
 }
@@ -122,11 +125,11 @@ fn a_node_on_a_clock_waits_before_it_tries_again() {
     let mut live = live(100, &kinds, &graph(nodes, &[("t.n", "w.n")]));
     let start = Instant::now();
     live.advance_to(ms(0), 1).unwrap();
-    let mut tick = 0;
+    let (mut tick, first) = (0, runs(&mut live, "w"));
     until(|| {
         tick += 10;
         assert!(live.advance_to(ms(tick), 100).unwrap().next.is_some());
-        runs(&mut live, "w") >= 2
+        runs(&mut live, "w") > first
     });
     assert!(start.elapsed() > ms(600));
 }

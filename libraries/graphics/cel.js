@@ -1,11 +1,11 @@
-import { gp, input, instruments, number, plural, role, texture, ui, variadic } from "@gemma/core";
+import { array, gp, input, instruments, literal, number, numbered, plural, role, texture, ui, union, variadic } from "@gemma/core";
 import { picture as sketch } from "./board.js";
 import { drawing } from "./drawing.js";
 import { picture } from "./picture.js";
 
 const { ceil, max, min, round } = Math;
 const table = { width: 264, height: 184 }, field = { x: 11, y: 10, width: 242, height: 138 }, accent = "#7fd6d0", leastScale = 0.01;
-const layers = values => Object.keys(values).filter(name => /^drawing\d+$/.test(name));
+const stacked = lists => lists.flatMap(list => list ?? []).filter(Boolean);
 
 export default {
   name: "Cel",
@@ -16,7 +16,7 @@ export default {
     <path d="M5.5 2H16V11H5.5Z" stroke="#ffd27a"/><path d="M2 6V16H13" stroke="#7fd6d0"/>
   </svg>`,
   inputs: {
-    drawing: role("optional", variadic(drawing())),
+    drawing: role("optional", variadic(array(union(drawing(), literal(null))))),
     width: input(number(), 1920),
     height: input(number(), 1080),
     scale: input(number(), 1),
@@ -30,12 +30,12 @@ export default {
   execute({ inputs }) {
     const { width, height } = inputs;
     if ([width, height, inputs.scale].includes(null)) return null;
-    const drawings = layers(inputs).map(name => inputs[name]).filter(value => value !== null);
+    const drawings = stacked(numbered(inputs, "drawing").map(name => inputs[name]));
     const scale = max(leastScale, inputs.scale), pixels = length => max(1, round(length * scale));
     return { image: picture(drawings, { width: pixels(width), height: pixels(height), scale }) };
   },
   display(context) {
-    const { ports } = context, { sample } = instruments, names = layers(ports), image = context.output("image");
+    const { ports } = context, { sample } = instruments, names = numbered(ports, "drawing"), image = context.output("image");
     const sides = ["width", "height"].map(key => sample(context, key));
     const framed = !sides.includes(null), [width, height] = sides.map(length => max(1, length));
     const scale = framed ? min(field.width / width, field.height / height) : 0, w = width * scale, h = height * scale;
@@ -49,7 +49,7 @@ export default {
     })];
     if (framed && image) {
       const size = { width: max(1, ceil(w)), height: max(1, ceil(h)) };
-      const drawings = names.map(name => ports[name].value).filter(value => value !== null);
+      const drawings = stacked(names.map(name => ports[name].value));
       parts.push(gp.div().absolute().left(x).top(y).size(w, h).overflowHidden()
         .child(sketch(drawings, size, { scale }).left((w - size.width) / 2).top((h - size.height) / 2)));
     }
@@ -68,7 +68,7 @@ export default {
       p.disc(table.width / 2, 168.2, 4.8, "steel", { shadow: false });
       p.lip(0, 0, table.width, table.height, { ends: 5 });
     }));
-    const count = value => value && plural(value.layers.length, "part");
+    const count = list => list && (list.length === 1 && list[0] ? plural(list[0].layers.length, "part") : plural(list.length, "drawing"));
     return [
       ui.ports(ui.fixed(table.width, table.height, gp.div().sizeFull().relative().children(parts)), { output: "image" }),
       ui.column([

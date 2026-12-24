@@ -1,4 +1,4 @@
-import { array, boolean, gp, input, instruments, number, optional, role, string, struct, ui, union } from "@gemma/core";
+import { array, boolean, gp, input, instruments, literal, number, optional, role, string, struct, ui, union } from "@gemma/core";
 import { lookAround, solidScreen } from "./copies-screen.js";
 import { reachOf } from "./copies.js";
 import { angles, home } from "./orbit.js";
@@ -11,17 +11,18 @@ const rows = 4, pitch = 24, rim = 12, glass = 8 + rows * pitch, lane = 14, bar =
 const thing = struct({ ...objectShape.fields, rig: optional(rigShape) }, "object");
 
 const now = () => performance.now() / 1000;
-const listOf = objects => Array.isArray(objects) ? objects : [objects];
 
 function animationsOf(objects) {
   const found = new Map();
-  for (const { rig } of listOf(objects)) for (const { name, seconds } of rig?.animations ?? []) found.set(name, max(seconds, found.get(name) ?? 0));
+  for (const object of objects) for (const { name, seconds } of object?.rig?.animations ?? []) found.set(name, max(seconds, found.get(name) ?? 0));
   return found;
 }
 
 function played(objects, name, at, loop) {
   const poses = new Map();
-  return listOf(objects).map(({ rig, ...rest }) => {
+  return objects.map(object => {
+    if (!object) return null;
+    const { rig, ...rest } = object;
     const index = rig ? rig.animations.findIndex(animation => animation.name === name) : -1;
     if (index < 0) return rest;
     if (!poses.has(rig.tracks)) poses.set(rig.tracks, pose(rig, index, instruments.around(at, rig.animations[index].seconds, loop)));
@@ -29,7 +30,7 @@ function played(objects, name, at, loop) {
   });
 }
 
-const boxOf = (objects, name) => listOf(objects).map(thing => thing.rig?.animations.find(animation => animation.name === name)?.box ?? reachOf([thing]))
+const boxOf = (objects, name) => objects.filter(Boolean).map(thing => thing.rig?.animations.find(animation => animation.name === name)?.box ?? reachOf([thing]))
   .filter(Boolean).reduce((all, box) => all ? all.map(([low, high], axis) => [min(low, box[axis][0]), max(high, box[axis][1])]) : box, null);
 
 export default {
@@ -41,7 +42,7 @@ export default {
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round">
     <circle cx="10.4" cy="3.4" r="1.7"/><path d="M9.6 6.6 7.4 10.4l3 2 .4 3.6M7.6 10.8 5 13.4 2.6 13M9.4 6.8 6 7 4.4 9M9.8 7l2 2.4 2.8-.2"/>
   </svg>`,
-  inputs: { objects: union(thing, array(thing)), animation: input(string(), ""), position: role("optional", number()), loop: input(boolean(), true) },
+  inputs: { objects: array(union(thing, literal(null))), animation: input(string(), ""), position: role("optional", number()), loop: input(boolean(), true) },
   config: { view: home, top: 0 },
   view: ["top"],
   validate: { view: angles, top: value => Number.isInteger(value) && value >= 0 },
@@ -53,8 +54,8 @@ export default {
     if (!objects || [animation, at, loop].includes(null)) return null;
     const all = animationsOf(objects), name = animation || all.keys().next().value;
     const things = played(objects, name, at, loop);
-    report(() => portrait(things, view, { box: boxOf(objects, name) }));
-    return { objects: Array.isArray(objects) ? things : things[0], length: all.get(name) ?? null };
+    report(() => portrait(things.filter(Boolean), view, { box: boxOf(objects, name) }));
+    return { objects: things, length: all.get(name) ?? null };
   },
   actions: {
     look: lookAround,

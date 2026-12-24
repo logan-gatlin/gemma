@@ -1,7 +1,7 @@
-import { input, instruments, number, ui, union } from "@gemma/core";
+import { input, instruments, literal, number, role, ui, union } from "@gemma/core";
 import { place, positionOf } from "./elements.js";
 import { bent, draw } from "./follow.js";
-import { level, smallest, terrain } from "./terrain.js";
+import { level, smallest, startOf, terrain } from "./terrain.js";
 import { perlin } from "./perlin.js";
 
 export default {
@@ -13,22 +13,22 @@ export default {
   </svg>`,
   inputs: {
     place: input(union(number(), place), 0),
-    size: input(number(), 1),
+    size: role("override", input(union(number(), literal(null)), null)),
     detail: input(number(), 0),
     seed: input(number(), 0),
   },
   validate: { place: number() },
   outputs: { value: number() },
-  execute({ inputs }) {
-    const { place, ...look } = inputs;
-    return Object.values(inputs).includes(null) ? null : { value: level(positionOf(place), look) };
+  execute({ inputs, connected }) {
+    const { place, detail, seed } = inputs, size = connected.includes("size") ? inputs.size : inputs.size ?? startOf(place);
+    return [place, size, detail, seed].includes(null) ? null : { value: level(positionOf(place), { size, detail, seed }) };
   },
   actions: { slide: terrain.slide },
   display(context) {
-    const [place, size, detail, seed] = ["place", "size", "detail", "seed"].map(key => instruments.sample(context, key));
+    const [place, size, detail, seed] = ["place", "size", "detail", "seed"].map(key => instruments.sample(context, key)), start = startOf(place);
     return [
-      terrain(context, { place: positionOf(place), size, detail, seed }),
-      ui.number("size", { min: smallest }),
+      terrain(context, { place: positionOf(place), start, size: size ?? start, detail, seed }),
+      ui.number("size", { min: smallest, from: context.ports.size.connected ? undefined : size ?? start }),
       bent("detail", { min: 0, max: 1, format: "percentage" }, (p, plot) =>
         draw(p, plot, t => perlin([4 + 3 * t], Math.max(0, Math.min(1, plot.value)), 1))),
       ui.number("seed", { format: "integer" }),

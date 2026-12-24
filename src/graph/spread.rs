@@ -65,7 +65,87 @@ impl Shape {
     }
 
     pub fn takes(&self, output: &Self) -> bool {
-        self.accepts(output) || output.items().is_some_and(|(_, item)| self.takes(&item))
+        self.holds(output) || self.flattened(output).is_some()
+    }
+
+    fn holds(&self, output: &Self) -> bool {
+        self.fits(output) || self.spreads(output)
+    }
+
+    pub(super) fn flattened(&self, output: &Self) -> Option<Self> {
+        let flat = output.flat().filter(|_| !self.holds(output));
+        flat.filter(|flat| self.holds(flat))
+    }
+
+    fn flat(&self) -> Option<Self> {
+        let mut flat = self.clone();
+        match &mut flat {
+            Self::Array {
+                vector: true,
+                length: length @ ArrayLength::Fixed(3),
+                name: None,
+                ..
+            } => *length = ArrayLength::Fixed(2),
+            Self::Array {
+                vector: false,
+                items,
+                ..
+            } => **items = items.flat()?,
+            Self::Union { union } => {
+                for member in union.iter_mut().filter(|member| **member != Self::NULL) {
+                    *member = member.flat()?;
+                }
+            }
+            _ => return None,
+        }
+        Some(flat)
+    }
+
+    fn spreads(&self, output: &Self) -> bool {
+        self.accepts(output) || output.items().is_some_and(|(_, item)| self.spreads(&item))
+    }
+
+    pub(super) fn wraps(&self, output: &Self) -> bool {
+        match (self, output) {
+            (_, Self::Union { union }) => {
+                let mut members = union.iter().filter(|member| **member != Self::NULL);
+                members.all(|member| self.wraps(member))
+            }
+            (Self::Union { union }, _) => {
+                let whole = |member: &Self| member.accepts(output) && !member.wraps(output);
+                union.iter().any(|member| member.wraps(output)) && !union.iter().any(whole)
+            }
+            (
+                Self::Array {
+                    vector: false,
+                    length,
+                    items,
+                    ..
+                },
+                _,
+            ) => {
+                let vector = matches!(output, Self::Array { vector: true, .. });
+                length.accepts(ArrayLength::Fixed(1))
+                    && items.accepts(output)
+                    && (vector || !self.accepts(output))
+            }
+            _ => false,
+        }
+    }
+
+    pub(super) fn fits(&self, output: &Self) -> bool {
+        let fit = |shape: &Self| self.accepts(shape) || self.wraps(shape);
+        fit(output) || matches!(output, Self::Union { union } if union.iter().all(fit))
+    }
+
+    pub(super) fn wrapped(self) -> Self {
+        Self::Array {
+            length: ArrayLength::Fixed(1),
+            vector: false,
+            points: false,
+            name: None,
+            items: Box::new(self),
+        }
     }
 
     pub fn count(&self) -> Option<usize> {
@@ -96,7 +176,7 @@ pub(super) fn spread<'a>(
             let one = |(_, item): (_, Shape)| item != Shape::Any && wanted.accepts(&item);
             let one_by_one = shape.is_list() && *wanted != Shape::Any && !wanted.is_list();
             one_by_one && shape.items().is_some_and(one)
-                || !wanted.accepts(shape) && wanted.takes(shape)
+                || !wanted.accepts(shape) && wanted.spreads(shape)
         };
         let mut chosen: Vec<_> = ports.clone().filter(apart).collect();
         if chosen.is_empty() {

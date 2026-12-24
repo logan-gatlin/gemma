@@ -57,7 +57,7 @@ export default {
     const { at = null, since = null, now = at, trouble = error } = report ?? {}, failed = !!from && !busy && !!trouble;
     const old = failed && text !== null, lines = text === null ? [] : linesOf(text, { rows: old ? rows - 1 : rows, inks: line => Array(line.length).fill(mint) });
     const paper = instruments.face(width, height, p => {
-      const middle = glass + 3 + (height - glass - 3) / 2, time = !from ? "" : failed ? since && "since " + clock(since, now) : text !== null && at ? clock(at, now) : "";
+      const middle = glass + 3 + (height - glass - 3) / 2, time = !from ? "" : old ? "from " + clock(at, now) : failed ? since && "since " + clock(since, now) : text !== null && at ? clock(at, now) : "";
       sheet(p, rows, text === "" || !from && text === null);
       if (failed && text === null) instruments.complain(p, trouble, width, glass);
       p.well(0, glass + 3, width, height - glass - 3);

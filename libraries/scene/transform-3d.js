@@ -1,7 +1,9 @@
-import { components, input, instruments, number, transform, ui, union, vector } from "@gemma/core";
+import { input, instruments, number, transform, ui, union, vector } from "@gemma/core";
 import { finite, place } from "./placing.js";
 import { actions, stage } from "./stage.js";
 import { header, rail, setting, sizes } from "./table.js";
+
+const axes = { components: ["x", "y", "z"] };
 
 export default {
   name: "Transform 3D",
@@ -12,8 +14,8 @@ export default {
     <path d="M9 10V2M7 4l2-2 2 2M9 10l-6.5 4M9 10l6.5 4M2.5 11.4V14h2.600M15.5 11.4V14h-2.600"/>
   </svg>`,
   inputs: {
-    position: input(components("x", "y", "z"), [0, 0, 0]),
-    rotation: input(components("x", "y", "z"), [0, 0, 0]),
+    position: input(axes, [0, 0, 0]),
+    rotation: input(axes, [0, 0, 0]),
     scale: input(union(number(), vector(3)), [1, 1, 1]),
     pivot: input(vector(3), [0, 0, 0]),
   },

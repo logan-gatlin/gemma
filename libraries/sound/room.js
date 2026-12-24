@@ -1,13 +1,12 @@
-import { createSound, gp, input, instruments, number, sound, ui } from "@gemma/core";
+import { clamp, createSound, gp, input, instruments, number, sound, ui } from "@gemma/core";
 import { seconds, viewOf } from "./timeline.js";
 
 const height = 118, plan = { width: 124, middle: height / 2, least: 22, most: 98 }, fade = { width: 164, rim: 13, top: 13, foot: height - 24 };
 const smallest = 1, largest = 80, briefest = 0.05, longest = 60, speed = 343, shades = 10;
 const span = fade.width - 2 * fade.rim, tall = fade.foot - fade.top;
 const { abs, log, max, min, sin } = Math;
-const within = (n, from, to) => max(from, min(to, n));
-const part = size => log(within(size, smallest, largest) / smallest) / log(largest / smallest);
-const sizeAt = t => smallest * (largest / smallest) ** within(t, 0, 1);
+const part = size => log(clamp(size, smallest, largest) / smallest) / log(largest / smallest);
+const sizeAt = t => smallest * (largest / smallest) ** clamp(t);
 const rough = i => abs(sin(127.1 * i + 311.7) * 43758.5453) % 1;
 
 function rays(size, decay, side) {
@@ -69,7 +68,7 @@ export default {
   execute({ inputs: { sound, size, decay }, connected }) {
     if (!connected.includes("sound") || size === null || decay === null) return null;
     return { sound: createSound("room", {
-      from: createSound("mix", { from: sound }), size: within(size, smallest, largest), decay: within(decay, briefest, longest),
+      from: createSound("mix", { from: sound }), size: clamp(size, smallest, largest), decay: clamp(decay, briefest, longest),
     }) };
   },
   actions: {
@@ -78,14 +77,14 @@ export default {
     },
     end({ start, dx, shift }) {
       const view = viewOf(start.decay, 4);
-      return dx ? { decay: Number(within(start.decay + dx * fade.width / span * view * (shift ? 0.1 : 1), briefest, view).toFixed(2)) } : {};
+      return dx ? { decay: Number(clamp(start.decay + dx * fade.width / span * view * (shift ? 0.1 : 1), briefest, view).toFixed(2)) } : {};
     },
   },
   display(context) {
     const { ports } = context, sounding = ports.sound.value !== null, free = key => !ports[key].connected;
     const [size, decay] = [["size", smallest, largest], ["decay", briefest, longest]].map(([key, from, to]) => {
       const value = instruments.sample(context, key);
-      return value === null ? null : within(value, from, to);
+      return value === null ? null : clamp(value, from, to);
     });
     const left = hall(size, decay, free("size"), sounding), right = tail(decay, free("decay"), sounding);
     if (free("size")) left.cursor("ew-resize").onDrag(ui.action("wall"));

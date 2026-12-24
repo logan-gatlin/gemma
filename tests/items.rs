@@ -1,5 +1,5 @@
 use crate::patience::until;
-use gemma::{Engine, Error, Graph, GraphError, LiveGraph, Presenter, Shape};
+use gemma::{Engine, Graph, LiveGraph, Presenter, Shape};
 use serde_json::{Value, json};
 use std::{fs, time::Duration};
 
@@ -87,6 +87,9 @@ const NODES: &[(&str, &str)] = &[
     ("spoil", "inputs: { list: any() }, outputs: { y: number() }, execute({ inputs: { list } }) { list[0] = 9; return { y: 1 }; }"),
     ("cells", "inputs: { rows: any() }, outputs: { name: array(string()), n: array(number()) },
         execute: ({ inputs, column }) => Object.fromEntries(['name', 'n'].map(key => [key, column('rows', key) ?? withGaps(inputs.rows.map(row => row[key]))]))"),
+    ("many", "inputs: { list: array(any()) }, outputs: ({ shapes }) => ({ list: shapes.list }), execute: ({ inputs: { list } }) => ({ list })"),
+    ("nest", "inputs: { list: array(array(number())) }, outputs: { list: array(array(number())) }, execute: ({ inputs: { list } }) => ({ list })"),
+    ("spots", "inputs: { list: array(vector(2)) }, outputs: { list: array(vector(2)) }, execute: ({ inputs: { list } }) => ({ list })"),
     ("pass", "inputs: { x: any() }, outputs: ({ shapes }) => ({ y: shapes.x }), execute: ({ forward }) => forward('x', 'y')"),
 ];
 
@@ -101,6 +104,9 @@ const TYPES: &[(&str, &str)] = &[
     ("words", "array(string())"),
     ("flags", "array(boolean())"),
     ("rows", "any()"),
+    ("word", "string()"),
+    ("tint", "color(3)"),
+    ("mixed", "union(number(), array(number()))"),
 ];
 
 struct Lab {
@@ -235,6 +241,71 @@ fn a_port_for_one_runs_its_node_once_per_item_and_a_port_for_a_list_takes_it_who
 }
 
 #[test]
+fn a_single_thing_at_a_port_for_a_list_is_a_list_of_one() {
+    let mut lab = Lab::new(
+        json!({
+            "one": ["number", 4, null, 5], "word": ["word", "abc"], "three": ["three", [1, 2, 3]],
+            "row": ["numbers", [1, 2]], "grid": ["grid", [[1, 2], [3]]], "points": ["points", [[1, 2, 3]]],
+            "any": ["rows", 4, [1, 2], null, "x"], "mixed": ["mixed", 6, [1, 2], null],
+            "sum": "sum", "parts": "sum", "rows": "sum", "loose": "sum", "either": "sum",
+            "text": "many", "vector": "many", "list": "many", "lists": "many", "vectors": "many",
+            "nest": "nest", "nests": "nest", "unknown": "many",
+        }),
+        &[
+            "one.out > sum.list",
+            "three.out > parts.list",
+            "grid.out > rows.list",
+            "any.out > loose.list",
+            "mixed.out > either.list",
+            "word.out > text.list",
+            "three.out > vector.list",
+            "row.out > list.list",
+            "grid.out > lists.list",
+            "points.out > vectors.list",
+            "row.out > nest.list",
+            "grid.out > nests.list",
+            "any.out > unknown.list",
+        ],
+    );
+    let vector = json!({"items": "number", "length": 3, "vector": true});
+    let alone = json!({"items": vector, "length": 1});
+    assert_eq!(lab.shape("vector", "list"), alone);
+    assert_eq!(
+        lab.shape("text", "list"),
+        json!({"items": "string", "length": 1})
+    );
+    lab.step();
+    for (node, port, value) in [
+        ("sum", "y", json!(4)),
+        ("parts", "y", json!(6)),
+        ("rows", "y", json!([3, 3])),
+        ("loose", "y", json!(4)),
+        ("either", "y", json!(6)),
+        ("text", "list", json!(["abc"])),
+        ("vector", "list", json!([[1, 2, 3]])),
+        ("list", "list", json!([1, 2])),
+        ("lists", "list", json!([[1, 2], [3]])),
+        ("vectors", "list", json!([[1, 2, 3]])),
+        ("nest", "list", json!([[1, 2]])),
+        ("nests", "list", json!([[1, 2], [3]])),
+        ("unknown", "list", json!([4])),
+    ] {
+        assert_eq!(lab.see(node, port), value, "{node}");
+    }
+    lab.step();
+    assert_eq!(lab.see("sum", "y"), Value::Null);
+    assert_eq!(lab.see("loose", "y"), json!(3));
+    assert_eq!(lab.see("either", "y"), json!(3));
+    assert_eq!(lab.see("unknown", "list"), json!([1, 2]));
+    lab.step();
+    assert_eq!(lab.see("sum", "y"), json!(5));
+    assert_eq!(lab.see("either", "y"), Value::Null);
+    assert_eq!(lab.see("unknown", "list"), Value::Null);
+    let error = lab.step().error("loose").unwrap();
+    assert!(error.contains("a list of numbers, but text"), "{error}");
+}
+
+#[test]
 fn lists_that_meet_must_be_equally_long() {
     let mut lab = Lab::new(
         json!({"a": ["numbers", [1, 2], [1, 2, 3], [1]], "b": ["numbers", [5, 6]], "add": "add"}),
@@ -291,6 +362,38 @@ fn a_list_on_a_component_port_makes_a_list_of_vectors() {
         &["xs.out > place.at.x"],
     );
     assert_eq!(lab.step().see("place", "at"), json!([[7, 2], [8, 2]]));
+}
+
+#[test]
+fn a_port_for_two_numbers_leaves_the_third_of_a_place_out() {
+    let many: Vec<_> = (0..100).map(|i| json!([i, i + 1, 9])).collect();
+    let flat: Vec<_> = (0..100).map(|i| json!([i, i + 1])).collect();
+    let mut lab = Lab::new(
+        json!({
+            "three": ["three", [1, 2, 3]], "points": ["points", [[1, 2, 3], [4, 5, 6]]], "many": ["points", many],
+            "any": ["rows", [1, 2, 3]], "color": ["tint", [1, 0, 0]],
+            "one": "place", "each": "place", "long": "place", "loose": "place", "sole": "spots", "list": "spots",
+        }),
+        &[
+            "three.out > one.at",
+            "points.out > each.at",
+            "many.out > long.at",
+            "any.out > loose.at",
+            "three.out > sole.list",
+            "points.out > list.list",
+        ],
+    );
+    lab.step();
+    assert_eq!(lab.see("one", "at"), json!([1, 2]));
+    assert_eq!(lab.see("each", "at"), json!([[1, 2], [4, 5]]));
+    assert_eq!(lab.see("long", "at"), json!(flat));
+    assert_eq!(lab.see("loose", "at"), json!([1, 2]));
+    assert_eq!(lab.see("sole", "list"), json!([[1, 2]]));
+    assert_eq!(lab.see("list", "list"), json!([[1, 2], [4, 5]]));
+    let two: Shape =
+        serde_json::from_value(json!({"items": "number", "length": 2, "vector": true})).unwrap();
+    assert!(two.takes(&lab.live.interfaces()["three"].outputs["out"]));
+    assert!(!two.accepts(&lab.live.interfaces()["color"].outputs["out"]));
 }
 
 #[test]
@@ -533,6 +636,9 @@ fn a_node_decides_what_an_empty_item_means() {
     assert_eq!(lab.see("gaps", "list"), json!([1, null, 0, 3]));
     assert_eq!(lab.see("after", "y"), json!([1, 0, 0, 3]));
     assert_eq!(lab.see("sum", "y"), Value::Null);
+    let error = lab.error("sum").unwrap();
+    assert_eq!(error, "Item 1 of List is empty.");
+    assert_eq!(lab.error("gaps"), None);
     assert_eq!(lab.see("none", "y"), Value::Null);
 }
 
@@ -785,14 +891,9 @@ fn a_list_of_the_wrong_items_is_refused_with_its_whole_type() {
         json!({"in": ["words", ["a"]], "double": "double"}),
         &["in.out > double.x"],
     );
-    let Err(Error::Graph(GraphError::Mismatch {
-        actual, expected, ..
-    })) = engine(&folder).check(&graph)
-    else {
-        panic!("a list of words went into a number");
-    };
-    assert!(matches!(*actual, Shape::Array { .. }));
-    assert_eq!(*expected, Shape::Number);
+    let error = engine(&folder).check(&graph).unwrap_err().to_string();
+    let said = "double takes a number for x, but in gives a list of text.";
+    assert_eq!(error, said);
 }
 
 #[test]

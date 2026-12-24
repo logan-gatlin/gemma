@@ -1,6 +1,6 @@
-import { gp, instruments, ui, vectors } from "@gemma/core";
+import { clamp, gp, instruments, ui, vectors } from "@gemma/core";
 import {
-  clamp, coordinates, drags, free, hold, mark, neighbors, shrink, sizeFor, sizes, snap, tidy, windowHeight, wound, zoomKeys,
+  coordinates, drags, free, hold, mark, neighbors, shrink, sizeFor, sizes, snap, tidy, windowHeight, wound, zoomKeys,
 } from "./table.js";
 
 const square = 24, width = 270, height = 254 + instruments.jack, top = 20, left = 32;
@@ -46,7 +46,7 @@ for (const size of sizes) {
     const moved = travel(event, w, h);
     const position = start.position.map((n, i) => {
       if (!axes.includes(i) || !moved[i]) return n;
-      const limit = reach[i] * size, pin = clamp(n + start.pivot[i] + moved[i] / square * size, limit);
+      const limit = reach[i] * size, pin = clamp(n + start.pivot[i] + moved[i] / square * size, -limit, limit);
       return snap(pin - start.pivot[i], shift ? size : size / 20);
     });
     return { position, square: size };
@@ -59,7 +59,7 @@ for (const size of sizes) {
     const by = moved.map((n, i) => {
       if (!n) return 0;
       const at = start.position[i] + start.pivot[i], limit = reach[i] * size;
-      return snap(clamp(at + n / square * size, limit) - at, shift ? size : size / 20);
+      return snap(clamp(at + n / square * size, -limit, limit) - at, shift ? size : size / 20);
     });
     const angle = start.rotation * Math.PI / 180, c = Math.cos(angle), s = Math.sin(angle);
     const held = ["position", "rotation", "scale"].every(key => free(connected, key)) && start.scale.every(Boolean);
@@ -78,7 +78,7 @@ export function sheet({ position, rotation, scale, pivot, connected, square: cho
   const origin = middle.map((n, i) => {
     if (!present) return n;
     const shift = (position[i] + pivot[i]) / size * square * (i ? -1 : 1);
-    return n + clamp(shift, i ? 59 : 45) - shift;
+    return n + clamp(shift, i ? -59 : -45, i ? 59 : 45) - shift;
   });
   const px = ([x, y]) => [origin[0] + x / size * square, origin[1] - y / size * square];
   const { axisInk } = instruments, { linear } = gp;

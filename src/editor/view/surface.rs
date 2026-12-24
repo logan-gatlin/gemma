@@ -177,16 +177,6 @@ impl Tree<'_> {
                 el.child(text.clone())
             };
         }
-        let typing = matches!(edit, Some((.., Some(_))));
-        if let Some(source) = part.source.as_ref().filter(|_| !typing) {
-            let id = source.id();
-            if let Some(number) = self.display.numeric.get(&id) {
-                el = el.text_right().child(number.clone());
-            } else {
-                let reading = self.display.readouts.get(&id).filter(|s| *s != "null");
-                el = el.child(reading.cloned().unwrap_or_else(|| "—".into()));
-            }
-        }
         let stated = matches!(edit, Some((.., Some((entry, _)))) if entry.states_unit());
         for (i, child) in part.children.iter().enumerate().filter(|_| !stated) {
             el = el.child(self.element(child, false, &format!("{path}.{i}"), cx));
@@ -251,7 +241,7 @@ impl Tree<'_> {
             let target = Target::new(self.node, name);
             let place = Rc::new(std::cell::Cell::new(Bounds::default()));
             let swatch = place.clone();
-            el = controls::claimed(el, cx)
+            el = el
                 .child(
                     canvas(move |bounds, _, _| place.set(bounds), |_, _, _, _| {})
                         .absolute()
@@ -273,7 +263,7 @@ impl Tree<'_> {
                 node: self.node.to_owned(),
                 port: input.clone(),
             };
-            el = controls::claimed(el, cx).on_mouse_down(
+            el = el.on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |this, _, window, cx| {
                     window.prevent_default();
@@ -301,7 +291,7 @@ impl Tree<'_> {
                 }));
             }
             let action = press.clone();
-            el = controls::claimed(el, cx).on_mouse_down(
+            el = el.on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |this, _, window, cx| {
                     if window.default_prevented() {

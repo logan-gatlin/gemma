@@ -1,4 +1,4 @@
-import { any, array, input, instruments, itemOf, number, ui } from "@gemma/core";
+import { any, array, input, instruments, itemOf, number, ui, union, vector } from "@gemma/core";
 import { example } from "./lists.js";
 
 const width = 212, height = 112, middle = width / 2, row = 76;
@@ -41,7 +41,7 @@ export default {
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round">
     <path d="M1.8 11h3.6v4.6H1.8zM12.6 11h3.6v4.6h-3.6z"/><path d="M6.6 2.4h4.8v5.4H6.6z" fill="currentColor"/>
   </svg>`,
-  inputs: { list: array(any()), position: input(number(), 0) },
+  inputs: { list: union(vector(), array(any())), position: input(number(), 0) },
   all: ["position"],
   outputs: ({ shapes }) => ({ item: itemOf(shapes.list) }),
   execute: ({ inputs: { list, position } }) => ({ item: at(list, position) }),

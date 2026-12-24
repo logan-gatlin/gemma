@@ -9,7 +9,7 @@ export const added = { copy: number(), color: vector(4) };
 export const withCopies = attributes => mesh({ ...attributes, ...added });
 
 export function rowsOf(places, [a, b, c]) {
-  if (places.origin) return product(rowOf(places), rowOf({ ...transforms.identity(3), origin: [-a, -b, -c] }));
+  if (!places.points) return product(Float64Array.from(places.flatMap(frame => [...rowOf(frame)])), rowOf({ ...transforms.identity(3), origin: [-a, -b, -c] }));
   const rows = new Float64Array(row * places.length), [position, rotation, scale, color, opacity] = Object.keys(whole).map(name => readBuffer(places, name));
   const way = new Float64Array(9);
   for (let i = 0; i < places.length; i++) {
@@ -93,7 +93,7 @@ export class Recipe {
   constructor(original, inner, places, anchor, placement) {
     this.base = inner?.base ?? original;
     this.each = inner?.count ?? 1;
-    this.count = (places.length ?? 1) * this.each;
+    this.count = places.length * this.each;
     this.#places = places;
     this.#anchor = anchor;
     this.#inner = placement ? product(rowOf(placement), inner?.rows ?? still) : inner?.rows;

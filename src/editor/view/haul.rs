@@ -233,7 +233,7 @@ impl Editor {
             },
             input: true,
         };
-        if self.wired(&socket) {
+        if socket.wired(&self.worker.snapshot) {
             let spec = self.worker.snapshot.interfaces.get(id);
             let port = spec.map_or(key, |spec| spec.name(true, &socket.endpoint.port));
             return Err(refuse(format!("{name} gets {port} from a cable.")));

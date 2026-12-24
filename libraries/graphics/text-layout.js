@@ -2,13 +2,13 @@ import { choice, color, input, instruments, number, string, ui, vector } from "@
 import { board, grip, hairline, paper, picture, pin, rescale, settle, squareRule, strip, view } from "./board.js";
 import { drawing } from "./drawing.js";
 import { weights } from "./font.js";
+import { rgba } from "./gradient.js";
 import { path } from "./knots.js";
 import { assemble, cut, groups, pieces, silhouette, tidied, units } from "./pieces.js";
 import { typeset } from "./typeset.js";
 
 const { hypot, max, min } = Math;
 const sheet = { width: 308, height: 176 }, accent = "#a5d86e";
-const rgba = ([r, g, b, a = 1]) => [r, g, b, a].map(n => max(0, min(1, n)));
 const specimen = "Aa Bb\nCc Dd";
 const measures = ["size", "leading", "tracking", "position"];
 

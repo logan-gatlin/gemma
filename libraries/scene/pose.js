@@ -33,7 +33,7 @@ const posed = (piece, { position, transform, color, opacity }) => ({
 
 function arrange({ elements, amount, ...change }, drawn) {
   const list = drawn ? drawingsOf(elements) : placesOf(elements), { length } = list, by = changeOf(change);
-  const shares = Array.isArray(amount) ? drawn ? amount : Float64Array.from(amount) : new Array(length).fill(amount);
+  const shares = Array.isArray(amount) ? Float64Array.from(amount) : new Array(length).fill(amount);
   if (shares.length !== length) return { fault: plural(shares.length, "strength") + " for " + plural(length, "item") };
   if (!drawn) return { shares, by, ...moved(list, by, shares) };
   if (outsize(by)) return { fault: outsize(by) };
@@ -128,7 +128,7 @@ export default {
   </svg>`,
   inputs: {
     elements: union(drawing(), array(union(drawing(), piece)), spots, array(point)),
-    amount: input(union(number(), array(number())), 1),
+    amount: input(union(number(), array(union(number(), literal(null)))), 1),
     move: input(union(vector(2), vector(3)), [0, 0, 0]),
     turn: input(union(number(), vector(3)), [0, 0, 0]),
     scale: input(union(number(), vector(2), vector(3)), [1, 1, 1]),

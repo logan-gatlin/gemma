@@ -1,8 +1,7 @@
-import { boolean, instruments, number, ui } from "@gemma/core";
+import { boolean, clamp, instruments, number, ui } from "@gemma/core";
 import { learn, parted, plate, tall, width } from "./learn.js";
 
 const bothWays = control => /stick (sideways|up and down)|^Pitch bend/.test(control);
-const clamp = value => Math.max(0, Math.min(1, value));
 const answer = value => ({ value, pressed: value > 0.5 });
 
 export default {

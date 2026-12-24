@@ -185,11 +185,10 @@ export default (api) => {
     }
 
     reuse(prior) {
-      const state = this.state;
+      const state = this.state, shown = prior.state.observed ?? prior.state.previews ?? prior.state.samples;
       state.tick = prior.state.tick;
       state.edited = true;
       state.previews = new Map();
-      const previews = prior.state.observed ?? prior.state.previews;
       const retained = new Set();
       for (const group of this.groups) {
         if (group[0].feedback != null && group.some(step => {
@@ -199,24 +198,29 @@ export default (api) => {
             !sameValue(old.spread, step.spread);
         })) continue;
         for (const step of group) {
-          const old = prior.plan.get(step.id);
+          const old = prior.plan.get(step.id), cache = prior.state.samples.get(step.id), preview = shown.get(step.id);
           if (!old || (old.feedback != null) !== (step.feedback != null)) continue;
-          const preview = previews?.get(step.id);
-          if (preview && !step.storage && old.signature === step.signature) state.previews.set(step.id, preview);
-          const cache = prior.state.samples.get(step.id);
-          if (!cache) continue;
           if (old.signature === step.signature) {
+            if (preview) state.previews.set(step.id, preview);
+            if (!cache) continue;
             state.samples.set(step.id, cache);
             retained.add(step.id);
-          } else if (step.def.connect ? holds(step) : old.def.execute === step.def.execute &&
-              sameValue(old.outputs, step.outputs) && sameValue(old.spread, step.spread)) {
-            const rewired = !sameValue(step.bindings, old.bindings);
+            continue;
+          }
+          const rewired = !sameValue(step.bindings, old.bindings), empty = { value: emptyOutputs(step.outputs), previous: null };
+          const goesOn = old.def.execute === step.def.execute && sameValue(old.outputs, step.outputs) && sameValue(old.spread, step.spread);
+          const carried = sample => ({
+            ...sample, raw: undefined, came: undefined, error: step.def.background ? sample.error : undefined,
+            ...rewired && step.def.delay !== undefined && empty,
+          });
+          if (preview?.inputs && old.def.execute === step.def.execute) {
+            const inputs = Object.fromEntries(Object.entries(preview.inputs).map(([name, value]) =>
+              [name, sameValue(old.shapes[name], step.shapes[name]) ? value : null]));
+            state.previews.set(step.id, { ...goesOn ? carried(preview) : empty, inputs });
+          }
+          if (cache && (step.def.connect ? holds(step) : goesOn)) {
+            state.samples.set(step.id, carried(cache));
             if (!rewired && step.storage) retained.add(step.id);
-            state.samples.set(step.id, {
-              ...cache, raw: undefined, came: undefined, error: step.def.background ? cache.error : undefined,
-              value: rewired && step.def.delay !== undefined ? emptyOutputs(step.outputs) : cache.value,
-              previous: rewired && step.def.delay !== undefined ? null : cache.previous,
-            });
           }
         }
       }

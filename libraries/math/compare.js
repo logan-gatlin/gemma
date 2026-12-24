@@ -53,7 +53,6 @@ export default {
     <path d="M2 13.5a7.2 7.2 0 0 1 14 0M4 16.2h10M9 13.5l3.4-6"/>
   </svg>`,
   accent: "#c5acff",
-  housing: "meter",
   name: "Compare", description: "Compare numbers or test a threshold",
   tags: ["condition", "less", "greater"],
   inputs: {

@@ -22,11 +22,5 @@ function reels() {
     p.text(end + 3, base, "/", low, 11, "start");
   }
 
-  function loopMark(p, width) {
-    const { amber } = instruments;
-    p.path(`M${width - rim} 22V16q0-4-4-4H${rim + 4}q-4 0-4 4V21`, amber, 1.6);
-    p.path(`M${rim - 3.4} 18.6L${rim} 23L${rim + 3.4} 18.6`, amber, 1.6);
-  }
-
-  return { around, reelFoot, loopMark };
+  return { around, reelFoot };
 }

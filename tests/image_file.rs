@@ -1,8 +1,7 @@
+use crate::patience::LONG;
 use gemma::{Graph, LiveGraph, MediaBuffer, Project};
 use serde_json::json;
 use std::{fs, path::Path, time::Duration};
-
-const LONG: Duration = Duration::from_secs(10);
 
 struct Photo {
     width: u64,

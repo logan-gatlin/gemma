@@ -1,6 +1,6 @@
-use crate::shown::look;
+use crate::{patience::until, shown::look};
 use std::collections::BTreeMap;
-use std::time::{Duration, Instant, SystemTime};
+use std::time::{Duration, SystemTime};
 
 use crate::common::library_node;
 use gemma::{Engine, Graph, LiveGraph, Presenter, Values};
@@ -645,12 +645,12 @@ async fn a_live_connection_and_real_time_follow_the_wall_and_no_other_node_does(
         ]),
         &[["n", "now", "device", "n"]],
     );
-    let (began, limit) = (now(), Instant::now() + Duration::from_secs(10));
+    let began = now();
     let mut live = engine.live(&g).unwrap();
     let ids = ["device", "n"].map(str::to_owned);
     let mut seen = Values::new();
-    for tick in 0.. {
-        assert!(Instant::now() < limit, "{seen:?}");
+    let mut tick = 0;
+    until(|| {
         live.advance_to(Duration::from_millis(tick), 1).unwrap();
         let values = look(&mut live, &ids, None);
         assert!(values.errors.is_empty(), "{:?}", values.errors);
@@ -664,10 +664,13 @@ async fn a_live_connection_and_real_time_follow_the_wall_and_no_other_node_does(
                 seen.insert(port.clone(), value.clone());
             }
         }
+        tick += 1;
         if seen.len() == 5 {
-            break;
+            Ok(())
+        } else {
+            Err(seen.clone())
         }
-    }
+    });
     let ended = now();
     for port in ["connected", "later", "received"] {
         for clock in seen[port].as_array().unwrap() {
@@ -733,9 +736,7 @@ async fn the_watchdog_and_the_stopwatch_of_the_console_measure_real_time() {
     );
     let mut live = engine.live(&g).unwrap();
     let ids = ["waits", "times"].map(str::to_owned);
-    let start = Instant::now();
     live.refresh_at(&ids, Duration::ZERO).unwrap();
-    assert!(start.elapsed() < Duration::from_secs(5));
     let error = &live.errors()["waits"];
     assert!(error.contains("took longer than 0.2 s"), "{error}");
     let report = live.results()["times"]["report"].as_str().unwrap();

@@ -91,6 +91,18 @@ pub fn all(names: impl IntoIterator<Item = String>, most: usize) -> Option<Strin
     list(counted(names.into_iter().collect()), most)
 }
 
+fn there(item: &Shape) -> Shape {
+    let Shape::Union { union } = item else {
+        return item.clone();
+    };
+    let given = union.iter().filter(|shape| **shape != Shape::NULL);
+    let mut union: Vec<_> = given.cloned().collect();
+    match union.len() {
+        1 => union.remove(0),
+        _ => Shape::Union { union },
+    }
+}
+
 struct Noun {
     bare: String,
     one: String,
@@ -174,7 +186,7 @@ impl Noun {
                 vector,
                 ..
             } => {
-                let item = Self::of(items);
+                let item = Self::of(&there(items));
                 match length {
                     ArrayLength::Fixed(0) => Self::thing("empty list"),
                     ArrayLength::Fixed(n) if *vector => Self::set(count(*n as usize, "number")),
@@ -235,7 +247,7 @@ impl Noun {
                 items,
                 vector: false,
                 ..
-            } => Some((**items).clone()),
+            } => Some(there(items)),
             _ => None,
         };
         let repeated: Vec<_> = shapes.iter().filter_map(|shape| item(shape)).collect();
@@ -288,7 +300,7 @@ pub fn a_kind(shape: &Shape) -> String {
     Noun::of(shape).one
 }
 
-pub fn lacking<'a>(expected: &'a Shape, actual: &Shape) -> Option<&'a str> {
+fn lacking<'a>(expected: &'a Shape, actual: &Shape) -> Option<&'a str> {
     let missing = |fields: &'a Ports, whole: fn(Ports) -> Shape| {
         let taken = |(key, shape): &(&String, &Shape)| {
             let part = Ports::from([((*key).clone(), (*shape).clone())]);
@@ -318,6 +330,20 @@ pub fn lacking<'a>(expected: &'a Shape, actual: &Shape) -> Option<&'a str> {
         _ => None,
     };
     field.map(|(key, _)| key.as_str())
+}
+
+pub fn refusal(taker: &str, port: &str, giver: &str, expected: &Shape, actual: &Shape) -> String {
+    match lacking(expected, actual) {
+        Some(part) => format!(
+            "{taker} needs “{part}” in the {} for {port}, which {giver} does not give.",
+            kind(actual)
+        ),
+        None => format!(
+            "{taker} takes {} for {port}, but {giver} gives {}.",
+            a_kind(expected),
+            a_kind(actual)
+        ),
+    }
 }
 
 pub fn kind_of(name: &str, shape: &Shape) -> Option<String> {
@@ -468,7 +494,7 @@ mod tests {
                 "1, 2 or 3 numbers",
             ),
             (
-                json!({"union": [picture, list(picture.clone())]}),
+                json!({"union": [picture, list(json!({"union": [picture, {"literal": null}]}))]}),
                 "one or more images",
                 "one or more images",
             ),

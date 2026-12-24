@@ -131,6 +131,9 @@ impl Editor {
                     && self.canvas.still()
                     && (film.since.elapsed() > RESULTS || !self.worker.busy(&scene.subject)) =>
             {
+                if film.since.elapsed() <= RESULTS && !self.told(scene.error.as_deref()) {
+                    return true;
+                }
                 let lit = scene.lit && self.light(&scene.subject, cx);
                 if !lit && self.frame_subject(scene.zoom, window) {
                     self.film.as_mut().unwrap().frame += 1;
@@ -241,6 +244,14 @@ impl Editor {
             [whole(corner.x) as i16, whole(corner.y) as i16],
             [whole(extent.width) as u16, whole(extent.height) as u16],
         )
+    }
+
+    fn told(&self, error: Option<&str>) -> bool {
+        error.is_none_or(|error| {
+            self.problems()
+                .iter()
+                .any(|problem| problem.contains(error))
+        })
     }
 
     fn problems(&self) -> Vec<String> {

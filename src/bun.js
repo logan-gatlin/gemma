@@ -17,7 +17,7 @@ import toolkit from "./ui.js";
 import { dlopen } from "bun:ffi";
 import { deserialize, serialize } from "bun:jsc";
 import { AsyncLocalStorage } from "node:async_hooks";
-import { constants, existsSync, openSync, promises, readFileSync, realpathSync, statSync, writeSync } from "node:fs";
+import { constants, existsSync, openSync, promises, readFileSync, readlinkSync, readSync, realpathSync, statSync, writeSync } from "node:fs";
 import { setPriority, totalmem } from "node:os";
 import { dirname, extname, isAbsolute, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -166,15 +166,53 @@ const disk = {
   },
   look: path => promises.stat(path).then(stampOf, () => ""),
 };
-const watch = { node: null, budget: 0, limited: false, limit, beat: heartbeat() };
+const NEARLY = 0.9, starved = starvation();
+const watch = { node: null, budget: 0, limited: false, limit, starved: 0, awaited: null, beat: heartbeat(), again: () => {} };
 const invoke = new Script("globalThis[Symbol.for('gemma.invoke')]()", { filename: "invoke.js" });
 Object.defineProperty(globalThis, Symbol.for("gemma.invoke"), { value: () => callback() });
 
-function limit(fn, timeout = budget) {
+const LATE = "ERR_SCRIPT_EXECUTION_TIMEOUT";
+function starvation() {
+  if (process.platform !== "linux") return () => 0;
+  let file;
+  const text = Buffer.alloc(64);
+  return () => {
+    try {
+      file ??= openSync("/proc/thread-self/schedstat", "r");
+      return Number(text.latin1Slice(0, readSync(file, text, 0, 64, 0)).split(" ")[1]) / 1e6;
+    } catch {
+      return 0;
+    }
+  };
+}
+
+function timesOf(thread) {
+  try {
+    const [stat, times] = ["stat", "schedstat"].map(name => readFileSync(`/proc/self/task/${thread}/${name}`, "latin1"));
+    const [ran, late] = times.split(" ").map(ns => ns / 1e6);
+    return { ran, late, ready: stat[stat.lastIndexOf(")") + 2] === "R" };
+  } catch {
+    return { ran: 0, late: 0, ready: false };
+  }
+}
+
+function limit(fn, timeout = budget, again = watch.again) {
   if (!timeout) return fn();
-  callback = fn;
-  try { return invoke.runInThisContext({ timeout }); }
-  finally { callback = null; }
+  for (let wait = timeout;;) {
+    const start = wall(), before = starved();
+    callback = fn;
+    watch.awaited = null;
+    try { return invoke.runInThisContext({ timeout: Math.ceil(wait) }); }
+    catch (error) {
+      if (error?.code !== LATE) throw error;
+      watch.starved = starved() - before + (watch.awaited?.() ?? 0);
+      const passed = wall() - start, had = passed - watch.starved;
+      if (had >= NEARLY * timeout) throw error;
+      wait = Math.min(4 * wait, Math.max(1.25 * wait, timeout * passed / Math.max(had, 1)));
+      watch.beat();
+      again();
+    } finally { callback = null; }
+  }
 }
 
 function heartbeat() {
@@ -182,10 +220,10 @@ function heartbeat() {
   if (!Bun.isMainThread || !path?.endsWith(".beat")) return () => {};
   try {
     const cells = new Uint32Array(Bun.mmap(path, { shared: true }).buffer, 0, 2);
-    return node => { cells[1] = node; cells[0]++; };
+    return (node = cells[1]) => { cells[1] = node; cells[0]++; };
   } catch {
     const cells = new Uint32Array(2), file = openSync(path, "r+");
-    return node => {
+    return (node = cells[1]) => {
       cells[1] = node;
       cells[0]++;
       writeSync(file, cells, 0, 8, 0);
@@ -222,12 +260,21 @@ function spawn(requests, closed) {
   const worker = new Worker(setup[1].file);
   const { port1: port, port2 } = new MessageChannel();
   const flag = new Int32Array(new SharedArrayBuffer(4));
-  const code = new Int32Array(new SharedArrayBuffer(4));
+  const code = new Int32Array(new SharedArrayBuffer(4)), id = new Int32Array(new SharedArrayBuffer(4));
   worker.addEventListener("close", closed);
-  worker.postMessage({ port: port2, flag, code, requests: [setup, ...requests] }, [port2]);
+  worker.postMessage({ port: port2, flag, code, id, requests: [setup, ...requests] }, [port2]);
   return {
     port, flag, connect,
     native: () => Atomics.load(code, 0) === NATIVE,
+    starved() {
+      let old = timesOf(Atomics.load(id, 0)), then = wall();
+      return () => {
+        const times = timesOf(Atomics.load(id, 0)), now = wall();
+        const starved = times.ready ? now - then - (times.ran - old.ran) : times.late - old.late;
+        [old, then] = [times, now];
+        return starved;
+      };
+    },
     take() {
       for (let next; (next = receiveMessageOnPort(port));) {
         if (!next.message.connect) return next.message;
@@ -269,7 +316,7 @@ async function handle(request) {
       }
       const api = await import(core);
       Object.defineProperty(globalThis, Symbol.for("gemma.core"), { value: api });
-      new Script(arg.prelude, { filename: "prelude.js" }).runInThisContext(budget ? { timeout: budget } : {});
+      new Script(arg.prelude, { filename: "prelude.js" }).runInThisContext();
       dispatch = nodes({
         simulation, io, background, items, sound, helper, film, live, pages, lists: lists(), toolkit, toolkitText, pictures: pictures(totalmem() / 4),
         watch, api, serialize, deserialize, probe, clocks, sharing, sheet, explain, Retold, Refused, seconds, resolve: placeOf, disk, defaultHz: arg.defaultHz, programs: arg.programs, spawn: Bun.isMainThread && spawn,
@@ -334,7 +381,7 @@ function toolkitText() {
 
 function explain(error, locate = stack => stack) {
   if (error instanceof Retold) return error.text;
-  if (error?.code === "ERR_SCRIPT_EXECUTION_TIMEOUT") return `The code took longer than ${seconds(budget)} and was stopped.`;
+  if (error?.code === LATE) return `The code took longer than ${seconds(budget)} and was stopped.`;
   try {
     const [first] = error?.errors ?? [], place = (first ?? error)?.position;
     if (place) return clean((first ?? error).message + `\n    at ${place.file}:${place.line}:${place.column}`);
@@ -416,7 +463,7 @@ function watchNative(code) {
 
 async function serveThread() {
   const { data } = await new Promise(resolve => addEventListener("message", resolve, { once: true }));
-  const { port, flag, code, requests } = data;
+  const { port, flag, code, id, requests } = data;
   watchNative(code);
   const reply = (message, transfer = []) => {
     port.postMessage(message, transfer);
@@ -429,7 +476,10 @@ async function serveThread() {
     reply({ connect: String(url), port: port2 }, [port2]);
     return port1;
   };
-  if (process.platform === "linux") try { setPriority(10); } catch {}
+  if (process.platform === "linux") try {
+    Atomics.store(id, 0, Number(readlinkSync("/proc/thread-self").split("/").at(-1)));
+    setPriority(10);
+  } catch {}
   try {
     for (const request of requests) await handle(request);
     dispatch(["serve", port, reply]);

@@ -24,10 +24,6 @@ export function one() {
   return "one";
 }
 
-export function components(...names) {
-  return { components: names };
-}
-
 export const endings = {
   Images: ["jpg", "jpeg", "jfif", "png", "webp", "gif", "bmp"],
   Films: ["mp4", "mov", "m4v", "mkv", "webm", "avi", "mts", "m2ts", "ts", "mpg", "mpeg", "mxf", "wmv", "flv", "ogv", "gif"],
@@ -45,6 +41,8 @@ export const fileFault = (error, path, what = "file") => `${typeof error === "st
 export function plural(count, thing) {
   return `${count.toLocaleString("en")} ${thing}${count === 1 ? "" : "s"}`;
 }
+
+export const clamp = (n, low = 0, high = 1) => Math.max(low, Math.min(high, n));
 
 export function mustMatch(names, a, b) {
   if (a.length !== b.length) throw `${names[0]} has ${plural(a.length, "item")}, but ${names[1]} has ${b.length.toLocaleString("en")}.`;
@@ -84,6 +82,8 @@ export function color(channels) {
 export function variadic(shape, options = {}) {
   return { variadic: shape, ...options };
 }
+
+export const numbered = (ports, name) => Object.keys(ports).filter(key => new RegExp(`^${name}\\d+$`).test(key));
 
 export function struct(fields, name) {
   return name === undefined ? { fields } : { fields, name };
@@ -155,7 +155,7 @@ export const isList = shape => members(shape).some(({ items, vector }) => items 
 export function itemOf(shape) {
   const items = members(shape).flatMap(list => list.tuple ?? list.items ?? []).flatMap(members);
   const kinds = [...new Map(items.map(item => [JSON.stringify(item), item])).values()];
-  return kinds.length > 1 ? union(...kinds) : kinds[0] ?? any();
+  return !kinds.length || kinds.includes(any()) ? any() : kinds.length > 1 ? union(...kinds) : kinds[0];
 }
 
 export function lengthOf(shape) {

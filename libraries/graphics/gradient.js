@@ -1,8 +1,8 @@
-import { gp } from "@gemma/core";
+import { clamp, gp } from "@gemma/core";
 
-const { max, min } = Math;
+const { max } = Math;
 
-export const rgba = ([r, g, b, a = 1]) => [r, g, b, a].map(n => max(0, min(1, n)));
+export const rgba = ([r, g, b, a = 1]) => [r, g, b, a].map(n => clamp(n));
 
 export function places(stops, names, { ends = false } = {}) {
   const last = names.length - 1;

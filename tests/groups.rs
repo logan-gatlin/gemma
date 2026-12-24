@@ -190,6 +190,13 @@ async fn ports_have_the_types_of_the_nodes_at_the_other_end() {
     assert!(Shape::String.accepts(&nothing));
     assert_eq!(ports["g/out"].inputs["number"], Shape::Any);
     assert!(ports["g/in"].inputs.is_empty() && ports["g/out"].outputs.is_empty());
+
+    let mut graph = graph;
+    graph.connections[4].from.port = "gone".into();
+    assert!(matches!(
+        engine.check(&graph),
+        Err(Error::Graph(GraphError::UnknownOutput(from))) if from == port("relay", "gone")
+    ));
 }
 
 fn running(graph: &Graph) -> LiveGraph {

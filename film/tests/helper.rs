@@ -15,7 +15,7 @@ use std::{
 struct Film {
     child: Child,
     lines: BufReader<UnixStream>,
-    ring: Option<File>,
+    ring: File,
     facts: Value,
     size: usize,
     slots: usize,
@@ -35,17 +35,14 @@ impl Film {
         ours.set_read_timeout(Some(Duration::from_secs(30)))
             .unwrap();
         let mut command = Command::new(env!("CARGO_BIN_EXE_gemma-film"));
-        let fd = theirs.as_raw_fd();
+        let ring = tempfile::tempfile().unwrap();
+        let given = [theirs.as_raw_fd(), ring.as_raw_fd()];
         let give = move || {
-            let given = unsafe {
-                if fd == 3 {
-                    libc::fcntl(3, libc::F_SETFD, 0)
-                } else {
-                    libc::dup2(fd, 3)
+            let apart = given.map(|file| unsafe { libc::fcntl(file, libc::F_DUPFD_CLOEXEC, 5) });
+            for (place, file) in (3..).zip(apart) {
+                if unsafe { libc::dup2(file, place) } < 0 {
+                    return Err(std::io::Error::last_os_error());
                 }
-            };
-            if given < 0 {
-                return Err(std::io::Error::last_os_error());
             }
             Ok(())
         };
@@ -53,7 +50,7 @@ impl Film {
         let mut film = Self {
             child,
             lines: BufReader::new(ours),
-            ring: None,
+            ring,
             facts: Value::Null,
             size: 0,
             slots: 0,
@@ -67,9 +64,6 @@ impl Film {
         film.facts = news["facts"].clone();
         film.size = news["size"].as_u64().unwrap() as usize;
         film.slots = news["slots"].as_u64().unwrap() as usize;
-        let ring = news["ring"].as_str().unwrap();
-        film.ring = Some(File::open(ring).unwrap());
-        fs::remove_file(ring).unwrap();
         Ok(film)
     }
 
@@ -110,13 +104,12 @@ impl Film {
     fn number(&self, slot: usize) -> usize {
         let part = &self.facts["parts"][0];
         let of = |key: &str| part[key].as_u64().unwrap();
-        let ring = self.ring.as_ref().unwrap();
         (0..16)
             .filter(|i| {
                 let mut bytes = [0; 2];
                 let place = of("start") + 8 * of("row") + (8 * i + 4) * of("step");
                 let whole = (slot * self.size) as u64 + place;
-                ring.read_exact_at(&mut bytes, whole).unwrap();
+                self.ring.read_exact_at(&mut bytes, whole).unwrap();
                 let value = u32::from(u16::from_le_bytes(bytes)) >> of("shift");
                 value & ((1 << of("depth")) - 1) > 1 << (of("depth") - 1)
             })

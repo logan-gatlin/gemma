@@ -1,4 +1,4 @@
-import { choice, input, instruments, number, plural, ui, vectors } from "@gemma/core";
+import { choice, clamp, input, instruments, number, plural, ui, vectors } from "@gemma/core";
 import { stepsOf, Surface } from "./surface.js";
 import { angles, home } from "./orbit.js";
 import { knot, path, rectangle } from "@gemma/graphics";
@@ -8,7 +8,6 @@ import { die, dieFace, guides, lookAt, paintSweep } from "./sweep-view.js";
 import { fits } from "./trace.js";
 
 const { PI, abs, atan2, floor, hypot, log10, max, min, round } = Math;
-const clamp = n => max(0, min(1, n));
 const joins = { miter: "Sharp", round: "Round", bevel: "Cut" };
 
 const bend = { contours: [{ closed: false, knots: [

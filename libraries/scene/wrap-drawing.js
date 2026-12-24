@@ -1,4 +1,4 @@
-import { choice, input, instruments, number, plural, role, ui, variadic } from "@gemma/core";
+import { array, choice, input, instruments, literal, number, numbered, plural, role, ui, union, variadic } from "@gemma/core";
 import { drawing, ellipse, polygon } from "@gemma/graphics";
 import { locate, Pieces, pieces, spread } from "./attachment.js";
 import { actions, mat } from "./net-view.js";
@@ -10,7 +10,7 @@ import { actions as sights, solid, width } from "./surface-view.js";
 import { net, unfold } from "./unfolding.js";
 
 const low = 203, least = 0.001;
-const layers = values => Object.keys(values).filter(name => /^drawing\d+$/.test(name));
+const stacked = lists => lists.flatMap(list => list ?? []).filter(Boolean);
 const sticker = { layers: [
   { path: { contours: [ellipse({ width: 127, height: 127 })] }, fill: [1, 0.42, 0.2, 1] },
   { path: { contours: [polygon({ width: 77, height: 77, sides: 3 })] }, fill: [1, 0.93, 0.6, 1] },
@@ -42,7 +42,7 @@ export default {
   </svg>`,
   inputs: {
     mesh: Surface,
-    drawing: role("optional", variadic(drawing())),
+    drawing: role("optional", variadic(array(union(drawing(), literal(null))))),
     face: input(number(), 0),
     u: input(number(), 0.5),
     v: input(number(), 0.5),
@@ -60,15 +60,15 @@ export default {
   execute({ inputs, config }) {
     const { mesh, face, u, v, angle, scale } = inputs;
     if ([mesh, face, u, v, angle, scale].includes(null)) return null;
-    return wrapped(mesh.faces, face, u, v, angle, 1 / Math.max(least, scale), config.sheet, ...layers(inputs).map(name => inputs[name]).filter(Boolean));
+    return wrapped(mesh.faces, face, u, v, angle, 1 / Math.max(least, scale), config.sheet, ...stacked(numbered(inputs, "drawing").map(name => inputs[name])));
   },
   actions: { ...actions, look: sights(low).look },
   display(context) {
     const { config, ports } = context, read = key => instruments.sample(context, key), locked = key => ports[key].connected;
-    const preview = !locked("mesh"), mesh = preview ? previewBox() : ports.mesh.value, names = layers(ports);
+    const preview = !locked("mesh"), mesh = preview ? previewBox() : ports.mesh.value, names = numbered(ports, "drawing");
     const [face, u, v, angle] = ["face", "u", "v", "angle"].map(read), scale = read("scale"), unit = 1 / Math.max(least, scale ?? 1);
     const spot = mesh && ![face, u, v].includes(null) ? locate(mesh.faces, { face, u, v }) : null, cut = context.output("pieces");
-    const given = names.map(name => ports[name].value).filter(Boolean), shown = !preview ? { pieces: cut, net: context.output("net") }
+    const given = stacked(names.map(name => ports[name].value)), shown = !preview ? { pieces: cut, net: context.output("net") }
       : spot && angle !== null && scale !== null && wrapped(mesh.faces, face, u, v, angle, unit, config.sheet, ...given.length ? given : [sticker]);
     const jacks = ["mesh", ...names, "drawing"], { jack } = instruments;
     const missing = mesh && !spot && ![face, u, v].includes(null) && "No face " + face;

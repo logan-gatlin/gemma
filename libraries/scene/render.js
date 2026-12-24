@@ -1,6 +1,6 @@
-import { array, choice, glance, instruments, mediaError, plural, role, texture, ui, union } from "@gemma/core";
+import { array, choice, glance, instruments, literal, mediaError, plural, role, texture, ui, union } from "@gemma/core";
 import { paint } from "./painting.js";
-import { lightFrom, lightShape, shaderShape, standard, thingsShape } from "./shapes.js";
+import { lightFrom, lightShape, listOf, shaderShape, standard, thingsShape } from "./shapes.js";
 import { cameraShape, createCamera, lenses, mapSize, optics, stand } from "./view.js";
 
 const pane = 284, glass = 222, line = 30;
@@ -12,7 +12,6 @@ const plain = createCamera({ ...stand, up: [0, 1, 0], lens: lenses[0], ...optics
 const sun = { mode: "Directional", toward: lightFrom(-20, 50), color: white, intensity: 0.85 };
 const sky = { mode: "Ambient", toward: [0, 0, 0], color: white, intensity: 0.15 };
 
-const listOf = value => Array.isArray(value) ? value : [value];
 const lit = lights => lights.some(({ mode }) => mode === "Ambient") ? lights : [...lights, sky];
 
 const ranges = new WeakMap();
@@ -57,7 +56,7 @@ export default {
   inputs: {
     camera: role("override", cameraShape),
     mesh: thingsShape,
-    lights: role("override", union(lightShape, array(lightShape))),
+    lights: role("override", array(union(lightShape, literal(null)))),
     shader: role("override", shaderShape),
   },
   config: { size: "Full" },
@@ -70,7 +69,7 @@ export default {
     if (!mesh || connected.some(key => inputs[key] === null)) return null;
     const size = mapSize(camera, sizes[config.size]);
     if (size.width * size.height > mostPixels) throw "The picture is too large.";
-    const lamps = lit(connected.includes("lights") ? listOf(inputs.lights) : [sun]);
+    const lamps = lit(connected.includes("lights") ? inputs.lights.filter(Boolean) : [sun]);
     const { image, maps } = paint(camera, size, listOf(mesh), lamps, inputs.shader ?? standard);
     return { image, ...maps() };
   },
@@ -84,7 +83,7 @@ export default {
       ui.ports(panel(line, p => gauge(p, measured, camera)), { output: "depth" }),
       ui.ports(panel(line, p => {
         p.well(0, 0, pane, line);
-        const things = context.output("ids") && ports.mesh.value, count = things?.points ? things.length : listOf(things).filter(Boolean).length;
+        const things = context.output("ids") && ports.mesh.value, count = things?.points ? things.length : things?.filter(Boolean).length;
         p.text(pane - 12, line / 2 + 5, count ? plural(count, things.points ? "dot" : "object") : "—", count ? instruments.mint : instruments.dim, 14, "end");
       }), { output: "ids" }),
       instruments.bank("size", Object.keys(sizes), { label: "Size" }),

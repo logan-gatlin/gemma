@@ -2,7 +2,7 @@ use crate::{
     patience::{pause, until},
     shown::look,
 };
-use gemma::{Engine, Graph, LiveGraph, devices};
+use gemma::{Endpoint, Engine, Graph, LiveGraph, devices};
 use serde_json::{Value, json};
 use std::{fs, path::Path, time::Duration};
 
@@ -249,7 +249,7 @@ fn cancelling_a_draft_leaves_the_live_process_and_connection_intact() {
 }
 
 #[test]
-fn a_tick_takes_all_events_and_the_newest_value_and_misses_no_press() {
+fn a_tick_takes_the_newest_value_and_misses_no_press() {
     let dir = tempfile::tempdir_in("target").unwrap();
     let mut engine = runtime(dir.path());
     engine
@@ -257,13 +257,11 @@ fn a_tick_takes_all_events_and_the_newest_value_and_misses_no_press() {
             "source",
             r#"
         import {existsSync,writeFileSync} from "node:fs";
-        export default {events:["all"],outputs:{all:array(number()),n:number(),on:boolean()},async connect({emit}) {
-            const send = n => emit({all:[n],n,on:n === 4 || n === 10});
-            for (let n = 1; n <= 9; n++) send(n);
+        export default {outputs:{n:number(),on:boolean()},async connect({emit}) {
+            for (let n = 1; n <= 9; n++) emit({n,on:n === 4});
             emit({n:9,on:false});
             while (!existsSync("go")) await Bun.sleep(1);
-            for (let n = 10; n <= 69_900; n++) send(n);
-            emit({all:Array.from({length:100},(_, i) => 69_901 + i),n:70_000});
+            for (let n = 10; n <= 20; n++) emit({n,on:n === 10});
             writeFileSync("sent","");
         }};
     "#,
@@ -282,21 +280,13 @@ fn a_tick_takes_all_events_and_the_newest_value_and_misses_no_press() {
         assert!(live.errors().is_empty(), "{:?}", live.errors());
         json!(live.results()["s"])
     };
-    assert_eq!(read(0), json!({"all":null,"n":null,"on":null}));
-    let first: Vec<_> = (1..=9).collect();
-    assert_eq!(read(1), json!({"all":first,"n":9,"on":true}));
-    assert_eq!(read(2), json!({"all":[],"n":9,"on":false}));
+    assert_eq!(read(0), json!({"n":null,"on":null}));
+    assert_eq!(read(1), json!({"n":9,"on":true}));
+    assert_eq!(read(2), json!({"n":9,"on":false}));
     pause(550);
     fs::write(dir.path().join("go"), "").unwrap();
     until(|| dir.path().join("sent").exists());
-    let late = read(3);
-    let all = late["all"].as_array().unwrap();
-    assert_eq!(
-        (all.len(), &all[0], &all[65_436], &all[65_535]),
-        (65_536, &json!(4465), &json!(69_901), &json!(70_000))
-    );
-    assert_eq!((&late["n"], &late["on"]), (&json!(70_000), &json!(false)));
-    assert_eq!(read(4), json!({"all":[],"n":70_000,"on":false}));
+    assert_eq!(read(3), json!({"n":20,"on":false}));
 }
 
 #[test]
@@ -555,7 +545,11 @@ fn an_export_refuses_only_the_live_input_it_needs() {
         ]}));
         let shown = serde_json::from_value(json!({"dial":{"n":7}})).unwrap();
         let mut film = engine.compile(&plan).unwrap();
-        let made = film.export_only("face", sound, &shown);
+        let from = Endpoint {
+            node: "face".into(),
+            port: "n".into(),
+        };
+        let made = film.export_only(&from, sound, &shown);
         let made = made.and_then(|()| film.run());
         let made = made.map(|made| made["face"]["n"].as_f64().unwrap());
         match (made, told) {

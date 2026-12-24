@@ -1,4 +1,4 @@
-import { gp, input, instruments, role, transform, ui, union, vector, vectors } from "@gemma/core";
+import { clamp, gp, input, instruments, role, transform, ui, union, vector, vectors } from "@gemma/core";
 import { box, crop, finder, finderSize } from "./panels.js";
 import { aim, cameraFault, cameraShape, createCamera, lenses, lensFault, lensShape, optics, stand } from "./view.js";
 
@@ -10,7 +10,6 @@ const titles = { eye: "Eye", target: "Target" }, jacks = { eye: 18, target: 18 +
 const rods = { eye: heights + 18, target: heights + 48 }, grip = 28;
 const closest = 0.1;
 
-const clamp = (n, min, max) => Math.max(min, Math.min(max, n));
 
 function settingsOf(config, inputs, connected) {
   const read = key => connected.includes(key) ? inputs[key] : config[key];

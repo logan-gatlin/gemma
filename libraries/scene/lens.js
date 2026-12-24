@@ -1,9 +1,8 @@
-import { choice, gp, input, instruments, number, ui, vector } from "@gemma/core";
+import { choice, clamp, gp, input, instruments, number, ui, vector } from "@gemma/core";
 import { lenses, lensShape, optics } from "./view.js";
 
 const least = 1e-4, width = 284, fields = 100, ringWidth = width - fields - 7;
 const ordered = ([near, far]) => [Math.max(least, near), Math.max(least * (1 + 1e-9), near * (1 + 1e-9), far)];
-const clamp = (n, min, max) => Math.max(min, Math.min(max, n));
 
 function barrel(context, settings) {
   const key = settings.projection === "Orthographic" ? "height" : "angle";

@@ -9,7 +9,18 @@ const LINE: f32 = 1. / 60.;
 const BOUNCE: Duration = Duration::from_millis(25);
 
 fn key_name(key: &str) -> Option<String> {
-    if matches!(key, "" | "space" | "escape" | "tab") {
+    let kept = [
+        "",
+        "space",
+        "escape",
+        "tab",
+        "delete",
+        "backspace",
+        "f",
+        "home",
+    ];
+    let numbered = key.strip_prefix('f').unwrap_or_default();
+    if kept.contains(&key) || numbered.parse::<u8>().is_ok() {
         return None;
     }
     let mut letters = key.chars();
@@ -123,9 +134,21 @@ impl Editor {
         });
     }
 
+    fn wheel_at(&self, at: Pos) -> bool {
+        let Some((id, _)) = self.node_at(self.camera.unproject(at)) else {
+            return false;
+        };
+        let learning = self.controls.learning.as_ref();
+        learning.is_some_and(|target| target.node == id)
+            || self.worker.devices.takes(MOUSE_WHEEL)
+                && self.worker.snapshot.interfaces.get(id).is_some_and(|spec| {
+                    let mut values = spec.config.values();
+                    values.any(|value| value == MOUSE_WHEEL)
+                })
+    }
+
     pub(super) fn turn_wheel(&mut self, e: &ScrollEvent) -> bool {
-        let wanted = self.controls.learning.is_some() || self.worker.devices.takes(MOUSE_WHEEL);
-        if !wanted || e.modifiers.modified() {
+        if e.modifiers.modified() || !self.wheel_at(e.position) {
             return false;
         }
         let delta = e.delta;
@@ -142,12 +165,17 @@ impl Editor {
             cx.stop_propagation();
             return;
         }
-        let Some(name) = key_name(&key.key).filter(|_| !key.modifiers.modified()) else {
+        if key.modifiers.modified() {
+            return;
+        }
+        if learning {
+            cx.stop_propagation();
+        }
+        let Some(name) = key_name(&key.key) else {
             return;
         };
         let typing = self.controls.entry.is_some() || !self.canvas_focused(cx);
         if learning || !typing && self.worker.devices.takes(&name) {
-            cx.stop_propagation();
             self.hands.released.remove(&name);
             self.touch(&name, json!(1));
         }

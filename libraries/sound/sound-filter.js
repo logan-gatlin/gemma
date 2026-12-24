@@ -1,9 +1,9 @@
-import { choice, createSound, input, instruments, number, sound, ui } from "@gemma/core";
+import { choice, clamp, createSound, input, instruments, number, sound, ui } from "@gemma/core";
 import { axis, pitch, place } from "./analysis.js";
 
 const width = 288, height = 128, rim = 10, top = 9, foot = height - 22, span = width - 2 * rim;
 const loudest = 28, range = 76, least = 0.1, most = 20, rate = 48000;
-const { log10, max, min, PI, sqrt, tan } = Math;
+const { log10, max, PI, sqrt, tan } = Math;
 const passes = {
   Low: () => 1,
   High: w => w * w,
@@ -12,12 +12,11 @@ const passes = {
 };
 const names = Object.keys(passes);
 
-const within = (n, from, to) => max(from, min(to, n));
-const heightOf = level => top + (foot - top) * within((loudest - 20 * log10(max(1e-9, level))) / range, 0, 1);
-const warp = hz => tan(PI * within(hz / rate, 1e-6, 0.4999));
+const heightOf = level => top + (foot - top) * clamp((loudest - 20 * log10(max(1e-9, level))) / range);
+const warp = hz => tan(PI * clamp(hz / rate, 1e-6, 0.4999));
 
 function gain(pass, hz, frequency, resonance) {
-  const w = warp(hz) / warp(within(frequency, 10, 0.49 * rate)), k = 1 / resonance;
+  const w = warp(hz) / warp(clamp(frequency, 10, 0.49 * rate)), k = 1 / resonance;
   return passes[pass](w, k) / sqrt((1 - w * w) ** 2 + (k * w) ** 2);
 }
 
@@ -28,7 +27,7 @@ function scope(pass, frequency, resonance, free, sounding) {
     p.line(rim, zero, width - rim, zero, grid, 1);
     axis(p, rim, foot, span);
     if (pass === null || frequency === null || resonance === null) return;
-    const at = within(place(max(1, frequency)), 0, 1), around = Array.from({ length: 41 }, (_, i) => at + (i - 20) / 400);
+    const at = clamp(place(max(1, frequency))), around = Array.from({ length: 41 }, (_, i) => at + (i - 20) / 400);
     const steps = [...Array.from({ length: 90 }, (_, i) => i / 89), ...around.filter(t => t >= 0 && t <= 1)].sort((a, b) => a - b);
     const tall = steps.map(t => heightOf(gain(pass, pitch(t), frequency, resonance))), silent = i => !(tall[i] < foot);
     const points = steps.map((t, i) => `${(rim + span * t).toFixed(1)} ${tall[i].toFixed(1)}`);
@@ -51,22 +50,22 @@ export default {
   outputs: { sound: sound() },
   execute({ inputs: { sound, frequency, resonance, pass } }) {
     if (sound === null || frequency === null || resonance === null || pass === null) return null;
-    return { sound: createSound("filter", { pass: pass.toLowerCase(), from: sound, frequency, resonance: within(resonance, least, most) }) };
+    return { sound: createSound("filter", { pass: pass.toLowerCase(), from: sound, frequency, resonance: clamp(resonance, least, most) }) };
   },
   actions: {
     bend({ start, connected, dx, dy, shift }) {
-      const fine = shift ? 0.1 : 1, at = within(place(max(1, start.frequency)), 0, 1) + dx * width / span * fine;
-      const level = 20 * log10(within(start.resonance, least, most)) - dy * height / (foot - top) * range * fine;
+      const fine = shift ? 0.1 : 1, at = clamp(place(max(1, start.frequency))) + dx * width / span * fine;
+      const level = 20 * log10(clamp(start.resonance, least, most)) - dy * height / (foot - top) * range * fine;
       return {
-        ...dx && !connected.includes("frequency") && { frequency: Number(pitch(within(at, 0, 1)).toPrecision(3)) },
-        ...dy && !connected.includes("resonance") && { resonance: Number(within(10 ** (level / 20), least, most).toPrecision(2)) },
+        ...dx && !connected.includes("frequency") && { frequency: Number(pitch(clamp(at)).toPrecision(3)) },
+        ...dy && !connected.includes("resonance") && { resonance: Number(clamp(10 ** (level / 20), least, most).toPrecision(2)) },
       };
     },
   },
   display(context) {
     const { ports } = context, [frequency, resonance, pass] = ["frequency", "resonance", "pass"].map(key => instruments.sample(context, key));
     const free = !(ports.frequency.connected && ports.resonance.connected);
-    const face = scope(pass, frequency, resonance === null ? null : within(resonance, least, most), free, ports.sound.value !== null);
+    const face = scope(pass, frequency, resonance === null ? null : clamp(resonance, least, most), free, ports.sound.value !== null);
     if (free) face.cursor("grab").onDrag(ui.action("bend"));
     return [
       instruments.mount(ui.fixed(width, height, face), { sound: height / 2 }, { sound: height / 2 }),

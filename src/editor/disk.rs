@@ -1,8 +1,13 @@
 use futures::channel::oneshot;
+use gemma::Picture;
+use image::{
+    ExtendedColorType, ImageEncoder as _, ImageError,
+    codecs::png::{CompressionType, FilterType, PngEncoder},
+};
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap},
     fs::{self, Metadata},
-    io,
+    io::{self, BufWriter, Write as _},
     path::{Path, PathBuf},
     sync::{Arc, mpsc},
     thread,
@@ -92,6 +97,31 @@ pub(super) fn blank(folder: &Path) -> io::Result<NamedTempFile> {
 
 pub fn stage(folder: &Path) -> io::Result<TempDir> {
     unfinished(0o777).tempdir_in(folder).map_err(plain)
+}
+
+pub fn develop(picture: &Picture, path: &Path, replace: bool) -> io::Result<()> {
+    let mut file = blank(path.parent().unwrap_or(path))?;
+    let mut paper = BufWriter::new(&mut file);
+    let Picture {
+        width,
+        height,
+        pixels,
+    } = picture;
+    let (small, best) = (CompressionType::Default, FilterType::Adaptive);
+    PngEncoder::new_with_quality(&mut paper, small, best)
+        .write_image(pixels, *width, *height, ExtendedColorType::Rgba8)
+        .map_err(|error| match error {
+            ImageError::IoError(error) => plain(error),
+            error => io::Error::other(error),
+        })?;
+    paper.flush().map_err(plain)?;
+    drop(paper);
+    let kept = if replace {
+        file.persist(path)
+    } else {
+        file.persist_noclobber(path)
+    };
+    kept.map(drop).map_err(|failure| plain(failure.error))
 }
 
 pub(super) fn rights(path: &Path) -> io::Result<fs::Permissions> {
@@ -310,11 +340,15 @@ mod tests {
             }
             item * 10
         };
-        let patience = Duration::from_millis(150);
-        let done = each(vec![0, 1, 2, 4], patience, work, || true);
+        let done = each(vec![0, 1, 2, 4], Duration::from_millis(500), work, || true);
         assert_eq!(done, [Some(0), None, Some(20), Some(40)]);
         drop(hold);
-        let done = each(vec![1; 9], patience, |_| thread::park(), || true);
+        let done = each(
+            vec![1; 9],
+            Duration::from_millis(20),
+            |_| thread::park(),
+            || true,
+        );
         assert_eq!(done, [None; 9]);
     }
 

@@ -1,4 +1,4 @@
-import { any, gp, instruments, ui } from "@gemma/core";
+import { any, clamp, gp, instruments, ui } from "@gemma/core";
 import { blockOf, clear, columnsOf, kindOf, recordsOf } from "./formats.js";
 
 const width = 440, gutter = 48, side = 26, head = 28, pitch = 24, rows = 8, most = 4, bar = 14, room = 10_000;
@@ -6,7 +6,6 @@ const page = rows * pitch, inner = width - gutter - side;
 
 const isPlace = n => Number.isInteger(n) && n >= 0;
 const isTexts = list => Array.isArray(list) && list.every(text => typeof text === "string");
-const clamp = (n, least, last) => Math.max(least, Math.min(last, n));
 const sides = { number: "Right", comma: "Right", truth: "Center" }, numeric = words => sides[kindOf(1, () => words, clear)] === "Right";
 
 function columnAt({ rows }, k) {

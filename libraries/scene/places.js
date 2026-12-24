@@ -1,11 +1,10 @@
-import { array, color, createPoints, number, optional, points, readBuffer, struct, transforms, union, vector } from "@gemma/core";
+import { array, clamp, color, createPoints, number, optional, points, readBuffer, struct, transforms, union, vector } from "@gemma/core";
 import { transform } from "@gemma/graphics";
 import { columnOf } from "@gemma/graphics/pass.js";
 import { positionOf } from "@gemma/motion/elements.js";
 import { limit } from "./layouts.js";
 
-const { abs, atan2, floor, hypot, max, min, PI } = Math;
-const clamp = n => max(0, min(1, n));
+const { abs, atan2, floor, hypot, max, PI } = Math;
 
 export const point = union(number(), array(number()));
 export const place = {
@@ -31,9 +30,10 @@ export function vectorsOf(places, name) {
   return items ? Array.from({ length: places.length }, (_, i) => Array.from(data.subarray(length * i, length * (i + 1)))) : Array.from(data);
 }
 
+const widthOf = type => type.items ? type.length : 1;
 const known = new WeakMap(), tidied = Object.fromEntries(names.map(name => [name, new WeakMap()])), blanks = {};
 function fits(name, data) {
-  const width = whole[name].length ?? 1, last = name === "color" ? 3 : name === "opacity" ? 0 : -1;
+  const width = widthOf(whole[name]), last = name === "color" ? 3 : name === "opacity" ? 0 : -1;
   for (let i = 0; i < data.length; i++) {
     const n = data[i];
     if (n !== n || i % width === last && !(n >= 0 && n <= 1)) return false;
@@ -60,6 +60,19 @@ export function placesOf(elements) {
       : createPoints({ ...elements.points, ...whole }, { ...elements.columns, ...Object.fromEntries(names.map(name => [name, tidyColumn(elements, name)])) }, elements.length, elements));
   }
   return known.get(elements);
+}
+
+export const isFrames = elements => !elements.points && !!elements.find(item => item !== null)?.origin;
+export function withoutGaps(elements) {
+  if (!elements.points) return elements.includes(null) ? elements.filter(item => item !== null) : elements;
+  const width = widthOf(elements.points.position), position = readBuffer(elements, "position"), kept = [];
+  for (let i = 0; i < elements.length; i++) if (!Number.isNaN(position[width * i])) kept.push(i);
+  if (kept.length === elements.length) return elements;
+  const places = placesOf(elements);
+  return createPoints(whole, Object.fromEntries(names.map(name => {
+    const data = readBuffer(places, name), wide = widthOf(whole[name]);
+    return [name, Float64Array.from({ length: wide * kept.length }, (_, k) => data[wide * kept[floor(k / wide)] + k % wide])];
+  })), kept.length);
 }
 
 function within(list, most) {

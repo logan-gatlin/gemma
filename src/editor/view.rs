@@ -171,11 +171,10 @@ impl Editor {
                     .justify_center(),
             )
         });
-        let housing = definition.metadata.housing;
         let mut items = data.display.iter().flat_map(|display| &display.item);
         let piled = items.any(|(_, count)| *count > 1);
         let mut card = self
-            .shell(housing, cx)
+            .shell(cx)
             .child(self.rails(data.layout))
             .when(piled, |s| instruments::pile(s, scale))
             .child(header)
@@ -285,9 +284,9 @@ impl Editor {
         picks[level] = item;
     }
 
-    fn shell(&self, housing: gemma::Housing, cx: &mut Context<Self>) -> Div {
+    fn shell(&self, cx: &mut Context<Self>) -> Div {
         let scale = self.camera.scale();
-        let case = instruments::chassis(housing, scale);
+        let case = instruments::chassis(scale);
         written(Self::part_of_canvas(case, cx), scale).capture_any_mouse_down(cx.listener(
             |this, e: &MouseDownEvent, window, cx| {
                 if e.button == MouseButton::Left && this.wire_source.is_some() {
@@ -301,7 +300,7 @@ impl Editor {
     fn rails(&self, layout: &CardLayout) -> impl IntoElement + use<> {
         instruments::grooves(
             self.camera.scale(),
-            layout.ports.inset,
+            PORT_INSET,
             [true, false].map(|input| layout.rail(input)),
         )
     }
@@ -580,8 +579,8 @@ impl Editor {
             &interface.outputs
         };
         let shape = side.get(&port.port)?;
-        let pinned = socket.input && interface.pinned_input(&port.port).is_some();
         let open = !socket.input && self.worker.snapshot.routes.source(port).is_none();
+        let click = self.port_click(socket);
         let name = interface.name(socket.input, &port.port);
         let kind = if open {
             Some("Nothing connected".into())
@@ -593,8 +592,7 @@ impl Editor {
             .project(self.try_socket_point(port, socket.input)?);
         let scale = self.camera.scale();
         let above = point.y > px(48. + PORT_RADIUS * scale);
-        let inset = self.layouts[&port.node].ports.inset;
-        let x = px(6. + inset * scale);
+        let x = px(6. + PORT_INSET * scale);
         let y = px(5. + PORT_RADIUS * scale);
         let corner = match (socket.input, above) {
             (true, true) => gpui::Anchor::BottomRight,
@@ -621,16 +619,6 @@ impl Editor {
                         .gap(px(6.))
                         .child(label(name).text_color(rgb(BLUE)).truncate())
                         .children(kind.map(|kind| muted(kind).min_w_0().truncate()))
-                        .when(
-                            !self.capped(socket) && socket.can_close(&self.worker.snapshot),
-                            |s| {
-                                s.child(if self.controls.closed.contains(socket) {
-                                    "· Right-click to reopen"
-                                } else {
-                                    "· Right-click to close"
-                                })
-                            },
-                        )
                         .when(self.unused(socket), |s| s.child("· Not in use"))
                         .when(
                             socket.input
@@ -645,13 +633,7 @@ impl Editor {
                                 })
                             },
                         )
-                        .when(pinned, |s| s.child("· Pinned"))
-                        .when(socket.input && interface.removable_item(&port.port), |s| {
-                            s.child("· Right-click to remove input")
-                        })
-                        .when(self.unused_port(socket), |s| {
-                            s.child("· Right-click to remove")
-                        }),
+                        .children(click.map(|(does, _)| format!("· Right-click to {does}"))),
                 ),
         )
     }
@@ -713,7 +695,6 @@ impl Editor {
                         let _ = pressed.update(cx, |this, cx| {
                             this.act_at(e.position);
                             this.files.pressed();
-                            this.controls.claims_press = false;
                             this.begin_step();
                             this.dismiss_remark(cx);
                         });
@@ -787,9 +768,7 @@ impl Editor {
                 this.pointer = e.position;
                 let least = Camera::least_zoom(&this.canvas_bounds(), window.viewport_size());
                 let held = [e.modifiers.shift, e.modifiers.secondary(cx)];
-                if this.camera.scroll(this.pointer, e.delta, held, least) {
-                    this.save_workspace();
-                }
+                this.camera.scroll(this.pointer, e.delta, held, least);
                 this.move_selection();
                 this.update_hover();
                 this.redraw(cx);
@@ -859,7 +838,8 @@ impl Render for Editor {
         let raised = self.raised(now, cx);
         let covered = raised >= 1.;
         let diving = self.advance_dive(view, now);
-        let opening = if self.viewport.size().is_none() {
+        let opened = self.viewport.size().is_none();
+        let opening = if opened {
             self.canvas_bounds()
         } else {
             Vec::new()
@@ -867,6 +847,7 @@ impl Render for Editor {
         if self.viewport.update(&mut self.camera, view, &opening) {
             self.update_hover();
         }
+        self.follow_look(opened, cx);
         let viewport = Bounds::new(Pos::default(), view);
         let graph = &self.worker.snapshot.graph;
         let shown =
@@ -1023,7 +1004,7 @@ impl Render for Editor {
                         this.worker.play_or_pause();
                     }
                     "backspace" | "delete" => this.delete(),
-                    "escape" => this.escape(),
+                    "escape" => this.escape(cx),
                     "w" if e.keystroke.modifiers.control || e.keystroke.modifiers.platform => {
                         this.close(Exit::default(), window, cx)
                     }

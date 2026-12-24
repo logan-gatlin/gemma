@@ -337,9 +337,7 @@ const gp = Object.freeze({
   },
   div: () => new Element(),
   row: () => new Element().flex().itemsCenter(),
-  column: () => new Element().flex().style({ flex_direction: "Column" }),
   text: text => new Element({ text: String(text ?? "—") }),
-  readout: source => new Element({ source }),
   svg(markup, { width = 212, height = 100 } = {}) {
     if (typeof markup !== "string" || !markup.trim()) throw TypeError("Expected inline SVG markup");
     if (![width, height].every(n => Number.isInteger(n) && n >= 1 && n <= 1024))

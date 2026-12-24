@@ -8,7 +8,7 @@ use std::{
 };
 use tokio::time::timeout;
 
-const LONG: Duration = Duration::from_secs(60);
+pub const LONG: Duration = Duration::from_secs(60);
 const POLL: Duration = Duration::from_millis(20);
 
 pub trait Answer {

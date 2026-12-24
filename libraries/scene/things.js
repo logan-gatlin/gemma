@@ -1,4 +1,4 @@
-import { light, transforms, vectors } from "@gemma/core";
+import { clamp, light, transforms, vectors } from "@gemma/core";
 import { boxOf, isMesh, recipeOf } from "./copies.js";
 import { dotsOf } from "./dots.js";
 import { spanOf } from "./recipe.js";
@@ -9,7 +9,6 @@ const clay = [0.84, 0.84, 0.82], white = [1, 1, 1], still = transforms.identity(
 export const finest = 1.5, marks = { soft: 1, art: 2, around: 4, closed: 8, repeat: 16 };
 
 export const lit = n => light.linear(max(0, n));
-const portion = n => max(0, min(1, n));
 
 const middleOf = box => box.map(([low, high]) => (low + high) / 2), reachOf = box => box.map(([low, high]) => (high - low) / 2);
 
@@ -69,9 +68,9 @@ function finish(data, at, { soft, art, around, closed, columns, spots, each, mid
   const tint = material?.tint ?? (columns.color || spots || each ? white : clay), { roughness, metal } = material ?? {};
   data[at + 3] = index + 1;
   data[at + 7] = roughness == null ? -1 : max(0.045, min(1, roughness));
-  data[at + 11] = portion(metal ?? 0);
+  data[at + 11] = clamp(metal ?? 0);
   data[at + 15] = marks.soft * soft + marks.art * !!art + marks.around * !!around + marks.closed * closed + marks.repeat * !!material?.repeat;
-  data[at + 19] = portion(tint[3] ?? 1);
+  data[at + 19] = clamp(tint[3] ?? 1);
   for (let k = 0; k < 3; k++) {
     data[at + 16 + k] = lit(tint[k]);
     data[at + 20 + k] = middle[k];

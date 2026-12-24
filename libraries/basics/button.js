@@ -26,7 +26,6 @@ export default {
     <path d="M6.5 7v5m5-5v5M2 16v-4h14v4Z"/>
   </svg>`,
   accent: "#82bfff",
-  housing: "pedal",
   name: "Button", description: "True while the button is pressed",
   tags: ["gate", "trigger", "manual"],
   config: { pressed: false },

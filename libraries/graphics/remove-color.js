@@ -1,4 +1,4 @@
-import { color, glance, gp, input, instruments, light, mediaError, number, texture, ui } from "@gemma/core";
+import { clamp, color, glance, gp, input, instruments, light, mediaError, number, texture, ui } from "@gemma/core";
 import { compute } from "./pass.js";
 
 const code = `struct Settings { key: vec3f, tolerance: f32, order: vec3f, softness: f32, lean: f32, full: f32, tinted: f32 }
@@ -55,11 +55,11 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   textureStore(mask, id.xy, vec4f(kept * c.a));
 }`;
 const { abs, ceil, hypot, max, min, round, sqrt } = Math;
-const unit = n => max(0, min(1, n)), hard = 0.001, lights = Float64Array.from({ length: 256 }, (_, n) => light.linear(n / 255));
+const hard = 0.001, lights = Float64Array.from({ length: 256 }, (_, n) => light.linear(n / 255));
 
 function traits(value) {
-  const key = value.slice(0, 3).map(n => light.linear(unit(n))), order = [0, 1, 2].sort((a, b) => key[b] - key[a]), [most, middle, least] = order.map(i => key[i]);
-  const full = most - least, t = unit((full / (most + 0.02) - 0.15) / 0.25);
+  const key = value.slice(0, 3).map(n => light.linear(clamp(n))), order = [0, 1, 2].sort((a, b) => key[b] - key[a]), [most, middle, least] = order.map(i => key[i]);
+  const full = most - least, t = clamp((full / (most + 0.02) - 0.15) / 0.25);
   return { key, order, full, lean: full && (middle - least) / full, tinted: t * t * (3 - 2 * t) };
 }
 
@@ -68,8 +68,8 @@ function differenceFrom({ key, order: [i, j, k], full, lean, tinted }) {
     const u = c[i] - c[k], v = c[j] - c[k];
     const share = max(0, min(u - (1 - lean) * v, (1 - lean) * u + lean * v)) / (1 - lean + lean * lean) / max(full, 1e-5), most = max(key[i], 1e-5);
     const rest = key.map((n, k) => c[k] - share * n), white = max(...rest), pale = white / max(white + share * most, 1e-5), far = max(...key.map((n, k) => abs(c[k] - n) / max(n, 1 - n)));
-    const other = max(unit(1 - share) ** (1 + unit(1 - 2 * pale)), (pale * unit(share)) ** 2, -min(...rest) / most);
-    return unit(far + (other - far) * tinted);
+    const other = max(clamp(1 - share) ** (1 + clamp(1 - 2 * pale)), (pale * clamp(share)) ** 2, -min(...rest) / most);
+    return clamp(far + (other - far) * tinted);
   };
 }
 
@@ -108,7 +108,7 @@ export default {
     if ([image, value, tolerance, softness].includes(null)) return null;
     const { width, height } = image.texture, { key, order, full, lean, tinted } = traits(value);
     return compute({ width, height, code, images: [image], targets: { image: "rgba16f", mask: "r32f" },
-      buffers: [Float32Array.of(...key, unit(tolerance), ...order, max(hard, softness), lean, full, tinted, 0)] });
+      buffers: [Float32Array.of(...key, clamp(tolerance), ...order, max(hard, softness), lean, full, tinted, 0)] });
   },
   actions: {
     pick({ inputs: { image }, x, y }) {
@@ -128,11 +128,11 @@ export default {
       const { tolerance, softness } = { ...start, ...inputs };
       if (!dx || tolerance === null || softness === null) return {};
       const spot = [from.x * chart.width, from.y * chart.height], ends = { tolerance: [tolerance, 1], softness: [tolerance + softness, 0] };
-      const away = key => hypot(room.x + unit(ends[key][0]) * room.w - spot[0], (room.y + ends[key][1] * room.h - spot[1]) / 2);
+      const away = key => hypot(room.x + clamp(ends[key][0]) * room.w - spot[0], (room.y + ends[key][1] * room.h - spot[1]) / 2);
       const key = Object.keys(ends).filter(key => !connected.includes(key)).sort((a, b) => away(a) - away(b))[0];
       if (!key) return {};
-      const moved = unit(ends[key][0]) + dx * chart.width / room.w * (shift ? 0.1 : 1);
-      return { [key]: round(1000 * (key === "tolerance" ? unit(moved) : max(0, min(1, moved) - tolerance))) / 1000 };
+      const moved = clamp(ends[key][0]) + dx * chart.width / room.w * (shift ? 0.1 : 1);
+      return { [key]: round(1000 * (key === "tolerance" ? clamp(moved) : max(0, min(1, moved) - tolerance))) / 1000 };
     },
   },
   display(context) {
@@ -140,7 +140,7 @@ export default {
     const [value, tolerance, softness] = ["color", "tolerance", "softness"].map(key => instruments.sample(context, key));
     const known = tolerance !== null && softness !== null, heaps = image && value && mediaError(image) === null ? sorted(image, value) : null;
     const { amber, mint } = instruments, tone = key => ports[key].connected ? mint : amber;
-    const x = part => room.x + room.w * unit(part), foot = room.y + room.h;
+    const x = part => room.x + room.w * clamp(part), foot = room.y + room.h;
     const scope = instruments.face(chart.width, chart.height, p => {
       const { draw, path } = p;
       p.well(0, 0, chart.width, chart.height);
@@ -148,7 +148,7 @@ export default {
         if (level) draw.rect(x(i / bars), foot - level * room.h, room.w / bars + 0.3, level * room.h, { fill: color });
       });
       if (!known) return;
-      const start = unit(tolerance), end = start + max(hard, softness), cut = min(1, end), top = foot - room.h * (cut - start) / (end - start);
+      const start = clamp(tolerance), end = start + max(hard, softness), cut = min(1, end), top = foot - room.h * (cut - start) / (end - start);
       const line = `M${x(0)} ${foot}H${x(start)}L${x(cut)} ${top}${end < 1 ? `H${x(1)}` : ""}`;
       draw.path(`M${x(0)} ${room.y}V${foot}H${x(start)}L${x(cut)} ${top}V${room.y}Z`, { fill: "#0b1013a0" });
       path(line, "#0b1013b0", 3.6);

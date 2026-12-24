@@ -30,4 +30,5 @@ export const objectShape = struct({
   geometry: solid, placement: optional(placement), material: optional(materialShape),
 }, "object");
 
-export const thingsShape = union(spots, geometry, array(union(geometry, literal(null))), objectShape, array(union(objectShape, literal(null))));
+export const thingsShape = union(spots, array(union(geometry, objectShape, literal(null))));
+export const listOf = things => things.points ? [things] : things;

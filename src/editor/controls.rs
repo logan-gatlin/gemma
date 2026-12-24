@@ -310,7 +310,6 @@ impl Series {
 #[derive(Default)]
 pub struct Controls {
     pub pressed: Option<Target>,
-    pub(super) claims_press: bool,
     pub(super) sliding: Option<(Target, std::time::Instant)>,
     series: Series,
     pub entry: Option<Entry>,

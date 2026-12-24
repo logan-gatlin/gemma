@@ -128,7 +128,7 @@ impl CardLayout {
     }
 
     pub fn hub(&self, input: bool) -> f32 {
-        self.ports.inset - (RAIL - self.rail(input)) * 0.5
+        PORT_INSET - (RAIL - self.rail(input)) * 0.5
     }
 
     pub fn legend_bounds(&self, legend: &Legend) -> Bounds<Pixels> {

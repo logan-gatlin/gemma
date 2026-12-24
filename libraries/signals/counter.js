@@ -5,7 +5,6 @@ export default {
     <path d="M3 4v10M7 4v10M11 4v10M15 4v10M1 13L17 5"/>
   </svg>`,
   accent: "#61e3c2",
-  housing: "meter",
   name: "Counter", description: "Count how often a signal turns on, until reset",
   tags: ["add", "rise", "count", "reset"],
   stateful: true,

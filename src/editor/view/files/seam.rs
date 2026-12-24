@@ -444,7 +444,7 @@ impl Editor {
     fn asked_to_close(&mut self, exit: Exit, window: &mut Window, cx: &mut Context<Self>) -> bool {
         self.remark = None;
         if matches!(self.drag, Some(Drag::Move(_))) {
-            self.save_workspace();
+            self.save_workspace(cx);
         }
         self.may_close(exit, window, cx)
     }

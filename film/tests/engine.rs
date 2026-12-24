@@ -1,7 +1,7 @@
 use crate::{films::film, patience::until};
-use gemma::{Engine, Graph, MediaBuffer};
+use gemma::{Engine, Graph, LiveGraph, MediaBuffer};
 use serde_json::{Value, json};
-use std::time::Duration;
+use std::{fs, path::Path, process::Command, time::Duration};
 
 const TELLER: &str = "export default {
     config: { path: '', times: [0] }, outputs: { number: number() },
@@ -79,4 +79,66 @@ fn every_film_shows_its_own_colors() {
             assert!(shown.abs_diff(wanted) <= 3, "{name}: {:?}", &picture[..4]);
         }
     }
+}
+
+#[cfg(target_os = "linux")]
+fn reader(film: &Path) -> Option<String> {
+    let reads = |program: &Path| {
+        let own = fs::read_link(program.join("exe")).is_ok_and(|exe| exe.ends_with("gemma-film"));
+        let files = fs::read_dir(program.join("fd")).into_iter().flatten();
+        let mut files = files.flatten().filter(|_| own);
+        files.any(|file| fs::read_link(file.path()).is_ok_and(|file| file == film))
+    };
+    let programs = fs::read_dir("/proc").unwrap().flatten();
+    let found = programs
+        .map(|program| program.path())
+        .find(|at| reads(at))?;
+    Some(found.file_name()?.to_str()?.to_owned())
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_film_that_brings_its_reader_down_twice_stays_out_alone() {
+    let folder = tempfile::tempdir().unwrap();
+    let films = ["bad", "good"].map(|name| folder.path().join(name));
+    for copy in &films {
+        fs::copy(film("plain.mp4"), copy).unwrap();
+    }
+    let ids = ["bad", "good"].map(str::to_owned);
+    let node = |i: usize| {
+        let config = json!({ "path": films[i], "times": [0] });
+        json!({ "id": ids[i], "kind": "teller", "config": config })
+    };
+    let mut engine = Engine::new().unwrap();
+    engine.register_at("teller", TELLER, None).unwrap();
+    let mut live = engine.live(&graph(&json!([node(0), node(1)]))).unwrap();
+    let mut time = Duration::ZERO;
+    let mut play = |done: &dyn Fn(&LiveGraph) -> bool| {
+        until(|| {
+            time += Duration::from_millis(5);
+            live.advance_to(time, usize::MAX).unwrap();
+            live.refresh_at(&ids, time).unwrap();
+            done(&live).then_some(()).ok_or(live.errors().clone())
+        });
+    };
+    let shows = |live: &LiveGraph, i: usize| live.results()[&ids[i]]["number"] == 0;
+    play(&|live| shows(live, 0) && shows(live, 1));
+    let [bad, good] = [0, 1].map(|i| reader(&films[i]).unwrap());
+    let kill = |program: &str| {
+        let killed = Command::new("kill").args(["-9", program]).status();
+        assert!(killed.unwrap().success());
+    };
+    kill(&bad);
+    let next = std::cell::RefCell::new(None);
+    play(&|_| {
+        *next.borrow_mut() = reader(&films[0]).filter(|program| *program != bad);
+        next.borrow().is_some()
+    });
+    kill(&next.take().unwrap());
+    play(&|live| {
+        let error = live.errors().get(&ids[0]);
+        error.is_some_and(|error| error.contains("crash")) && shows(live, 1)
+    });
+    assert_eq!(reader(&films[0]), None);
+    assert_eq!(reader(&films[1]), Some(good));
 }

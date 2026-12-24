@@ -16,7 +16,7 @@ export default {
   drives: true,
   config: { device: "" },
   validate: { device: value => typeof value === "string" },
-  inputs: { send: role("optional", union(one, array(union(one, array(one))))), speed: input(number(), 9600) },
+  inputs: { send: role("optional", array(union(one, array(one)))), speed: input(number(), 9600) },
   outputs: { value: any() },
   connect({ config, watch, emit }) {
     const { device } = config;

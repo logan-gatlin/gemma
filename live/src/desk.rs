@@ -68,6 +68,7 @@ impl Mail {
 pub struct Line {
     pub live: u64,
     pipe: Rc<File>,
+    pub ring: Rc<File>,
 }
 
 impl Line {
@@ -236,6 +237,7 @@ struct Desk {
     context: ContextRc,
     mail: Mail,
     pipe: Rc<File>,
+    ring: Rc<File>,
     post: Sender<Word>,
 }
 
@@ -296,6 +298,7 @@ impl Desk {
             let line = Line {
                 live,
                 pipe: self.pipe.clone(),
+                ring: self.ring.clone(),
             };
             let key = device
                 .split_once('#')
@@ -503,7 +506,7 @@ pub fn serve() {
     let (post, letters) = channel();
     let inbox = mail.clone();
     let _letters = letters.attach(main.loop_(), move |word| inbox.put(Event::Word(word)));
-    let pipe = unsafe { File::from_raw_fd(3) };
+    let [pipe, ring] = [3, 4].map(|file| unsafe { File::from_raw_fd(file) });
     let orders = pipe.try_clone().expect("the engine's line");
     let sender = post.clone();
     thread::spawn(move || {
@@ -520,6 +523,7 @@ pub fn serve() {
         context,
         mail: mail.clone(),
         pipe: Rc::new(pipe),
+        ring: Rc::new(ring),
         post,
     };
     loop {

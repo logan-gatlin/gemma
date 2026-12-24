@@ -2,7 +2,6 @@ import { input, instruments, number, ui } from "@gemma/core";
 import { pendulum } from "./pendulum.js";
 
 export default {
-  housing: "console",
   name: "Pulse",
   inputs: { rate: input(number(), 0.5) },
   outputs: { value: number() },

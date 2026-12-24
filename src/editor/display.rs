@@ -45,12 +45,9 @@ pub(super) fn legible(text: &str) -> (String, Rc<[usize]>) {
 #[serde(default)]
 pub struct Display {
     pub widgets: Vec<Widget>,
-    pub input: Values,
-    pub output: Values,
-    pub readouts: HashMap<String, String>,
-    pub numeric: HashMap<String, String>,
     pub driven: Values,
     pub masked: HashMap<String, Vec<bool>>,
+    pub merged: Values,
     pub item: Vec<(usize, usize)>,
     pub counts: [HashMap<String, usize>; 2],
     pub busy: bool,
@@ -66,13 +63,6 @@ impl Display {
         }
     }
 
-    pub fn same_samples(&self, other: &Self) -> bool {
-        self.input == other.input
-            && self.output == other.output
-            && self.item == other.item
-            && self.counts == other.counts
-    }
-
     pub fn same_case(&self, other: &Self) -> bool {
         self.item == other.item
             && self.counts == other.counts
@@ -81,17 +71,8 @@ impl Display {
             && self.media_error == other.media_error
     }
 
-    pub fn keep_samples(&mut self, previous: &Self) {
-        self.input.clone_from(&previous.input);
-        self.output.clone_from(&previous.output);
-        self.item.clone_from(&previous.item);
-        self.counts.clone_from(&previous.counts);
-    }
-
     pub fn same_layout(&self, other: &Self) -> bool {
         same_layout(&self.widgets, &other.widgets)
-            && (self.readouts == other.readouts
-                || !self.widgets.iter().any(Widget::has_nested_ports))
     }
 
     pub fn role(&self, input: &str) -> Option<gemma::Role> {
@@ -111,12 +92,7 @@ impl Display {
     pub fn effective<'a>(&'a self, key: &str, config: &'a Values) -> &'a Value {
         self.driven
             .get(key)
-            .or_else(|| {
-                self.masked
-                    .contains_key(key)
-                    .then(|| self.input.get(key))
-                    .flatten()
-            })
+            .or_else(|| self.merged.get(key))
             .or_else(|| config.get(key))
             .unwrap_or(&Value::Null)
     }
@@ -264,22 +240,6 @@ pub enum Widget {
         #[serde(flatten)]
         packing: Packing,
     },
-}
-
-#[derive(Clone, Deserialize, PartialEq)]
-#[serde(tag = "kind", content = "key", rename_all = "lowercase")]
-pub enum Source {
-    Input(String),
-    Output(String),
-}
-
-impl Source {
-    pub fn id(&self) -> String {
-        match self {
-            Self::Input(key) => format!("input:{key}"),
-            Self::Output(key) => format!("output:{key}"),
-        }
-    }
 }
 
 #[derive(Eq, Hash, PartialEq)]
@@ -456,17 +416,6 @@ impl Widget {
                 children.iter().for_each(|child| child.visit_surfaces(f));
             }
             _ => {}
-        }
-    }
-
-    fn has_nested_ports(&self) -> bool {
-        match self {
-            Self::Surface(s) => s.root.has_anchors(),
-            Self::Ports { widget, .. } => widget.has_nested_ports(),
-            Self::Row { children, .. } | Self::Column { children, .. } => {
-                children.iter().any(Self::has_nested_ports)
-            }
-            _ => false,
         }
     }
 

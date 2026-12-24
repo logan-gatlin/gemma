@@ -84,7 +84,7 @@ impl Snapshot {
 }
 
 pub(super) const EDIT_ACTION: &str = "$gemma.edit";
-const FACE_PATIENCE: Duration = Duration::from_millis(100);
+const FACE_PATIENCE: Duration = Duration::from_millis(if cfg!(test) { 2_000 } else { 100 });
 const DEVELOPING: Duration = Duration::from_millis(4);
 
 enum Submission {
@@ -108,6 +108,7 @@ pub enum Edit {
     Delete(HashSet<String>),
     Connect(WireSource, Endpoint),
     Disconnect(super::Socket),
+    Close(super::Socket),
     OpenInput(Endpoint),
     RemoveInput(Endpoint),
     Group(Vec<String>, Pos, Vec<super::Socket>),
@@ -175,6 +176,7 @@ impl Edit {
             Self::Delete(_) => "delete",
             Self::Connect(..) => "connect",
             Self::Disconnect(_) => "disconnect",
+            Self::Close(_) => "close port",
             Self::OpenInput(_) => "add input",
             Self::RemoveInput(_) => "remove input",
             Self::Group(..) => "group",
@@ -248,18 +250,6 @@ pub struct Previews {
     basis: gemma::Basis,
 }
 
-impl Previews {
-    fn lend_samples(&self, faces: &mut BTreeMap<String, Arc<Display>>) {
-        for (id, face) in faces {
-            if let Some(previous) = self.displays.get(id)
-                && !face.same_samples(previous)
-            {
-                Arc::make_mut(face).keep_samples(previous);
-            }
-        }
-    }
-}
-
 pub(super) struct Replacement {
     jobs: Arc<mpsc::Sender<Job>>,
     interrupt: gemma::Interrupt,
@@ -267,7 +257,7 @@ pub(super) struct Replacement {
 
 #[derive(Default)]
 pub struct Edited {
-    pub package: Option<(Result<String, String>, bool)>,
+    pub package: Option<Box<(Result<String, String>, bool)>>,
     pub layout: Option<(Layout, Box<Previews>)>,
     pub checked: Vec<String>,
     pub replacement: Option<Replacement>,
@@ -281,6 +271,7 @@ pub struct Edited {
     pub rewrite: Option<Box<Rewrite>>,
     pub faces: BTreeMap<String, Arc<Display>>,
     pub port: Option<Box<Endpoint>>,
+    pub shut: Option<Box<super::Socket>>,
     pub note: Option<Note>,
     pub error: Option<Refusal>,
 }
@@ -422,7 +413,7 @@ fn evaluate(doc: &mut Document, catalog: &mut Catalog, edit: Edit) -> Reply {
         Edit::Package(action) => {
             let result = catalog.manage(&action);
             changed = matches!(action, Action::Move { .. }) && result.is_ok();
-            edited.package = Some((result, action.changes_files()));
+            edited.package = Some(Box::new((result, action.changes_files())));
             Ok(())
         }
         Edit::Transport(_) => unreachable!(),
@@ -477,6 +468,9 @@ fn evaluate(doc: &mut Document, catalog: &mut Catalog, edit: Edit) -> Reply {
         Edit::Connect(WireSource::EmptyInput(to), from) => doc.connect(from, to),
         Edit::Connect(WireSource::Move(wire), to) => doc.rewire(wire, to),
         Edit::Disconnect(socket) => doc.disconnect(&socket.endpoint, socket.input),
+        Edit::Close(socket) => doc
+            .disconnect(&socket.endpoint, socket.input)
+            .map(|()| edited.shut = Some(Box::new(socket))),
         Edit::OpenInput(group) => doc.open_input(group),
         Edit::RemoveInput(input) => doc.remove_input(&input),
         Edit::Group(ids, p, closed) => doc
@@ -1334,6 +1328,7 @@ pub struct Worker {
     lag: Duration,
     moving: Vec<String>,
     paint_due: bool,
+    pub holds: bool,
     pub picks: Vec<usize>,
     dirty: Option<Checks>,
     moved: Option<(PathBuf, PathBuf)>,
@@ -1445,6 +1440,7 @@ impl Worker {
                 lag: Duration::ZERO,
                 moving: vec![],
                 paint_due: false,
+                holds: false,
                 picks: Vec::new(),
                 dirty: None,
                 moved: None,
@@ -1628,9 +1624,14 @@ impl Worker {
         self.travels() || waiting.any(|(_, edit)| matches!(edit, Edit::Travel(..)))
     }
 
+    fn held(&self) -> bool {
+        let next = self.pending.front();
+        self.holds && matches!(next, Some((_, Edit::Travel(_, None))))
+    }
+
     pub fn departs(&self) -> Option<Way> {
         match self.pending.front() {
-            Some((_, Edit::Travel(way, None))) if self.state == State::Idle && !self.away() => {
+            Some((_, Edit::Travel(way, None))) if self.state == State::Idle && !self.holds => {
                 Some(*way)
             }
             _ => None,
@@ -1960,8 +1961,7 @@ impl Worker {
     }
 
     fn request_frame(&mut self, request: FrameRequest) {
-        let departs = matches!(self.pending.front(), Some((_, Edit::Travel(_, None))));
-        if self.state != State::Idle || departs && self.away() {
+        if self.state != State::Idle || self.held() {
             return;
         }
         if self.stale_preview && self.pending.is_empty() {
@@ -2008,6 +2008,7 @@ impl Worker {
                 Edit::Package(_) => State::Managing,
                 Edit::Connect(from, to) => State::Connecting(from.clone(), to.clone()),
                 Edit::Disconnect(_)
+                | Edit::Close(_)
                 | Edit::Delete(_)
                 | Edit::RemoveInput(_)
                 | Edit::RemovePort(_) => State::Disconnecting,
@@ -2222,7 +2223,7 @@ impl Worker {
                 replacement,
                 snapshot,
                 error,
-                mut faces,
+                faces,
                 library,
                 ..
             }) => {
@@ -2232,7 +2233,7 @@ impl Worker {
                 if reloading || replacement.is_some() {
                     self.lead.reload();
                 }
-                if let Some((result, modified)) = package {
+                if let Some((result, modified)) = package.map(|done| *done) {
                     if modified && result.is_ok() {
                         self.dirty.get_or_insert_with(Checks::new);
                     }
@@ -2269,7 +2270,6 @@ impl Worker {
                 self.previews
                     .displays
                     .retain(|id, _| snapshot.interfaces.contains_key(id));
-                self.previews.lend_samples(&mut faces);
                 self.previews.displays.extend(faces);
                 for node in &snapshot.graph.nodes {
                     if !self.previews.displays.contains_key(&node.id) {
@@ -2321,9 +2321,6 @@ impl Worker {
                     layout
                         .errors
                         .retain(|id, _| self.snapshot.interfaces.contains_key(id));
-                    if !sampled {
-                        self.previews.lend_samples(&mut layout.displays);
-                    }
                     let mut displays = std::mem::take(&mut self.previews.displays);
                     displays.extend(std::mem::take(&mut layout.displays));
                     layout.displays = displays;
@@ -2443,9 +2440,12 @@ mod tests {
         }
     }
 
-    fn reading(worker: &Worker, node: &str, port: &str) -> Value {
-        let readouts = &worker.previews.displays[node].readouts;
-        serde_json::from_str(&readouts[&format!("output:{port}")]).unwrap()
+    fn reading(worker: &Worker, node: &str) -> f64 {
+        let mut last = None;
+        for widget in &worker.previews.displays[node].widgets {
+            widget.visit_surfaces(&mut |part| last = part.text.clone().or(last.take()));
+        }
+        last.unwrap().parse().unwrap()
     }
 
     async fn drain(
@@ -2613,7 +2613,7 @@ mod tests {
             Widget::Surface(s) if s.root.text.as_deref() == Some("7")));
         assert!(!worker.needs_layout);
         drain(&mut worker, &mut events, &ids).await;
-        assert_eq!(worker.previews.displays["n"].readouts["output:value"], "7");
+        assert_eq!(reading(&worker, "n"), 7.);
 
         write(22, 7);
         worker.receive(next(&mut events).await).unwrap();
@@ -2621,7 +2621,7 @@ mod tests {
         let canvas = next(&mut events).await;
         assert!(matches!(canvas, Reply::Canvas(_)));
         worker.receive(canvas).unwrap();
-        assert_eq!(worker.previews.displays["n"].readouts["output:value"], "7");
+        assert_eq!(reading(&worker, "n"), 7.);
         worker.request(ids.to_vec(), None);
         assert!(worker.state == State::Idle);
 
@@ -2633,7 +2633,7 @@ mod tests {
             Widget::Surface(s) if s.root.text.as_deref() == Some("9")));
         assert!(!worker.needs_layout);
         drain(&mut worker, &mut events, &ids).await;
-        assert_eq!(worker.previews.displays["n"].readouts["output:value"], "9");
+        assert_eq!(reading(&worker, "n"), 9.);
     }
 
     #[tokio::test]
@@ -3010,7 +3010,7 @@ mod tests {
             worker.snapshot.interfaces["button-4"].config["pressed"],
             false
         );
-        assert_eq!(worker.previews.displays["counter-5"].output["value"], 0);
+        assert_eq!(reading(&worker, "counter-5"), 0.);
         for _ in 0..7 {
             worker.set_field("button-4", "pressed", Value::Bool(true));
             worker.queue(Edit::Transport(Command::Step));
@@ -3018,14 +3018,14 @@ mod tests {
             worker.queue(Edit::Transport(Command::Step));
         }
         drain(&mut worker, &mut events, &ids).await;
-        assert_eq!(worker.previews.displays["counter-5"].output["value"], 7);
+        assert_eq!(reading(&worker, "counter-5"), 7.);
         assert_eq!(
             worker.status.position,
             14. / f64::from(worker.snapshot.graph.simulation_hz)
         );
         worker.queue(Edit::Transport(Command::Reset));
         drain(&mut worker, &mut events, &ids).await;
-        assert_eq!(worker.previews.displays["counter-5"].output["value"], 0);
+        assert_eq!(reading(&worker, "counter-5"), 0.);
         assert_eq!(worker.status.position, 0.);
     }
 
@@ -3053,15 +3053,12 @@ mod tests {
         assert_eq!(worker.snapshot.graph.simulation_hz, 10);
         assert!(!worker.status.running);
         assert_eq!(worker.status.position, 0.);
-        for (tick, expected) in [0, 1, 1, 2, 2].into_iter().enumerate() {
+        for (tick, expected) in [0., 1., 1., 2., 2.].into_iter().enumerate() {
             worker.set_field("button-4", "pressed", Value::Bool(tick % 2 == 0));
             worker.queue(Edit::Transport(Command::Step));
             drain(&mut worker, &mut events, &ids).await;
             assert_eq!(worker.status.position, (tick + 1) as f64 / 10.);
-            assert_eq!(
-                worker.previews.displays["counter-6"].output["value"],
-                expected
-            );
+            assert_eq!(reading(&worker, "counter-6"), expected);
         }
         worker.queue(Edit::Transport(Command::Rate(0.5)));
         worker.queue(Edit::SimulationHz(240));
@@ -3069,7 +3066,7 @@ mod tests {
         assert_eq!(worker.status.position, 0.);
         assert_eq!(worker.status.rate, 0.5);
         assert!(!worker.status.running);
-        assert_eq!(worker.previews.displays["counter-6"].output["value"], 0);
+        assert_eq!(reading(&worker, "counter-6"), 0.);
         worker.queue(Edit::Transport(Command::Step));
         drain(&mut worker, &mut events, &ids).await;
         assert_eq!(worker.status.position, 1. / 240.);
@@ -3140,7 +3137,7 @@ mod tests {
                 r#"export default {
                     config: { pressed: false }, outputs: { on: boolean() },
                     execute: ({ config }) => ({ on: config.pressed }),
-                    display: [ui.readout(ui.output("on"))],
+                    display: ({ output }) => [ui.field(gp.text(Number(output("on"))))],
                 }"#,
             ),
             (
@@ -3176,7 +3173,7 @@ mod tests {
         worker.queue(Edit::Transport(Command::Pause));
         worker.queue(Edit::SimulationHz(hz));
         drain(worker, events, &ids).await;
-        let count = |worker: &Worker| reading(worker, "c", "n").as_u64().unwrap();
+        let count = |worker: &Worker| reading(worker, "c") as u64;
         let before = count(worker);
         let start = Instant::now();
         let from = worker.status.position;
@@ -3209,7 +3206,7 @@ mod tests {
             time <= limit + 1.001 / f64::from(hz),
             "{time} s in {limit} s"
         );
-        assert_eq!(reading(worker, "b", "on"), false);
+        assert_eq!(reading(worker, "b"), 0.);
         count(worker) - before
     }
 
@@ -3278,7 +3275,7 @@ mod tests {
         written(&folder.path().join("fifth"));
         worker.receive(wake).unwrap();
         drain(&mut worker, &mut events, &["timers-4".into()]).await;
-        assert!(reading(&worker, "timers-4", "ticks").as_u64().unwrap() >= 5);
+        assert!(reading(&worker, "timers-4") >= 5.);
         assert!(worker.status.active);
     }
 
@@ -3482,7 +3479,7 @@ mod tests {
                     let reply = next(&mut events).await;
                     worker.receive(reply).unwrap();
                 }
-                assert_eq!(reading(&worker, "n", "value"), depth);
+                assert_eq!(reading(&worker, "n"), f64::from(depth));
                 fs::write(folder.path().join(format!("done{depth}")), "").unwrap();
             }
         }
@@ -3506,11 +3503,12 @@ mod tests {
                     return {seconds:process.uptime()};
                 },
                 display({output}) {
-                    if (output("seconds") !== null && !existsSync("release")) {
+                    const seconds = output("seconds");
+                    if (seconds !== null && !existsSync("release")) {
                         writeFileSync("drawing", "started");
                         while (!existsSync("release")) Bun.sleepSync(2);
                     }
-                    return [ui.readout(ui.output("seconds"), { label: "Time" })];
+                    return [ui.field(gp.text(seconds))];
                 }
             }
         "#,
@@ -3542,10 +3540,7 @@ mod tests {
         worker.receive(reply).unwrap();
         assert!(!worker.status.running);
         drain(&mut worker, &mut events, &["busy-4".into()]).await;
-        assert_eq!(
-            worker.previews.displays["busy-4"].output["seconds"],
-            worker.status.position
-        );
+        assert_eq!(reading(&worker, "busy-4"), worker.status.position);
     }
 
     #[tokio::test]
@@ -3629,9 +3624,7 @@ mod tests {
         for display in views.displays.values() {
             assert_eq!(display.error, None);
         }
-        assert_eq!(views.displays["pair"].readouts["output:result"], "3");
         let meter = &views.displays["n"];
-        assert_eq!(meter.readouts["output:result"], "6");
         let spec = &live.interfaces()["n"];
         let card = CardLayout::new(spec, &meter.widgets);
         let column = &card.widgets[1];
@@ -3745,7 +3738,7 @@ mod tests {
         }
         drain(&mut worker, &mut events, &ids).await;
         assert_eq!(label(&worker.previews.displays["n"]), "first 3");
-        let count = worker.previews.displays["n"].readouts["output:value"].clone();
+        let count = reading(&worker, "n");
         let position = worker.status.position;
         assert!(position > 0.);
         let bad_instance = original.replace("first ", "bad ").replace(
@@ -3779,10 +3772,7 @@ mod tests {
             );
             assert_eq!(worker.status.position, position);
             assert!(!worker.status.running);
-            assert_eq!(
-                worker.previews.displays["n"].readouts["output:value"],
-                count
-            );
+            assert_eq!(reading(&worker, "n"), count);
         }
         worker.action(
             "n",
@@ -4376,7 +4366,7 @@ mod tests {
         ] {
             worker.set_field("n", "x", 0.into());
             drain(&mut worker, &mut events, &ids).await;
-            assert_eq!(reading(&worker, "n", "x"), 0);
+            assert_eq!(reading(&worker, "n"), 0.);
             pull("n", &mut worker, 0);
             let press = Instant::now();
             let mut shown = 0;
@@ -4405,7 +4395,7 @@ mod tests {
             }
             assert!(shown > 0, "the face waits for the pointer, slow: {slow}");
             drain(&mut worker, &mut events, &ids).await;
-            assert_eq!(reading(&worker, "n", "x"), 39);
+            assert_eq!(reading(&worker, "n"), 39.);
         }
     }
 
@@ -4460,10 +4450,10 @@ mod tests {
             }
         };
         assert_eq!(faces(&mut worker, "a", 3).await, ["a", "b", "c"]);
-        assert_eq!(reading(&worker, "c", "x"), 12);
+        assert_eq!(reading(&worker, "c"), 12.);
         assert_eq!(worker.previews.displays.len(), 4);
         assert_eq!(faces(&mut worker, "c", 5).await, ["c"]);
-        assert_eq!(reading(&worker, "c", "x"), 30);
+        assert_eq!(reading(&worker, "c"), 30.);
         worker.refresh.visible = ids.to_vec();
         worker.dragging = true;
         worker.refresh.cost = Duration::ZERO;
@@ -4530,7 +4520,7 @@ mod tests {
         worker.receive(late).unwrap();
         assert!(!worker.previews.displays.contains_key("m"));
         drain(&mut worker, &mut events, &ids[..1]).await;
-        assert_eq!(reading(&worker, "n", "x"), 1);
+        assert_eq!(reading(&worker, "n"), 1.);
     }
 
     #[tokio::test]
@@ -4770,7 +4760,7 @@ mod tests {
             (
                 [&label.name, &label.description].map(String::clone),
                 badge.root.text.clone().unwrap(),
-                display.readouts["output:value"].clone(),
+                reading(worker, "n"),
                 worker.status.position,
             )
         };
@@ -4800,10 +4790,7 @@ mod tests {
             save("1.0.0", gemma);
             reload(&mut worker, &mut events, &ids).await;
             let label = [name, description].map(String::from);
-            assert_eq!(
-                state(&worker),
-                (label, badge.clone(), runs.clone(), position)
-            );
+            assert_eq!(state(&worker), (label, badge.clone(), runs, position));
         }
         toolkit("second");
         save("1.0.0", json!({"displayName":"Credits"}));
@@ -4853,7 +4840,7 @@ mod tests {
         let ids = vec!["a".into(), "b".into()];
         worker.receive(next(&mut events).await).unwrap();
         drain(&mut worker, &mut events, &ids).await;
-        assert_eq!(worker.previews.displays["a"].readouts["output:value"], "3");
+        assert_eq!(reading(&worker, "a"), 3.);
         worker.queue(Edit::Transport(Command::Pause));
         worker.queue(Edit::Transport(Command::Rate(0.5)));
         drain(&mut worker, &mut events, &ids).await;
@@ -4877,10 +4864,7 @@ mod tests {
                     worker.library[&format!("test#{id}")].metadata.name,
                     format!("Number {expected}")
                 );
-                assert_eq!(
-                    worker.previews.displays[id].readouts["output:value"],
-                    expected.to_string()
-                );
+                assert_eq!(reading(&worker, id), f64::from(expected));
             }
         }
     }

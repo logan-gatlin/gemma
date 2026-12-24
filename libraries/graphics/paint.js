@@ -1,4 +1,4 @@
-import { array, choice, color, gp, input, instruments, literal, number, plural, role, ui, union, variadic, vector } from "@gemma/core";
+import { array, choice, color, gp, input, instruments, literal, number, numbered, plural, role, ui, union, variadic, vector } from "@gemma/core";
 import { board, clip, glass, picture, rescale, slats, squareRule, strip, view } from "./board.js";
 import { bounds, drawing, recall } from "./drawing.js";
 import { drop, places, rgba } from "./gradient.js";
@@ -11,7 +11,6 @@ const example = { contours: [ellipse({ width: 440, height: 440 })] };
 const parts = n => round(1000 * n) / 1000;
 
 const closed = path => path?.contours.some(contour => contour.closed && contour.knots.length > 1) ?? false;
-const fills = values => Object.keys(values).filter(name => /^fill\d+$/.test(name));
 
 function rod(config, path) {
   const [left, bottom, right, top] = recall(path)("box", bounds), [x0, y0, x1, y1] = config[config.gradient];
@@ -21,7 +20,7 @@ function rod(config, path) {
 }
 
 function painted(path, config, values) {
-  const layer = { path }, used = fills(values).filter(name => values[name] !== null), { stroke, width, dash, offset } = values;
+  const layer = { path }, used = numbered(values, "fill").filter(name => values[name] !== null), { stroke, width, dash, offset } = values;
   if (used.length > 1 && closed(path)) {
     const { from, to } = rod(config, path), at = places(config.stops, used);
     layer.fill = { gradient: config.gradient, from, to, stops: used.map((name, i) => [at[i], ...rgba(values[name])]) };
@@ -76,7 +75,7 @@ export default {
   actions: {
     rescale,
     grade({ start, inputs, connected, from: hand, dx, dy, shift }) {
-      const used = fills(inputs).filter(name => inputs[name] !== null), path = connected.includes("path") ? inputs.path : example;
+      const used = numbered(inputs, "fill").filter(name => inputs[name] !== null), path = connected.includes("path") ? inputs.path : example;
       if (used.length < 2 || !closed(path)) return {};
       const { from, to, half } = rod(start, path), { at, scale } = view({ ...sheet, square: start.square });
       const [a, b] = [at(from), at(to)], along = [b[0] - a[0], b[1] - a[1]], square = along[0] ** 2 + along[1] ** 2;
@@ -108,7 +107,7 @@ export default {
     },
   },
   display(context) {
-    const { config, ports } = context, preview = !ports.path.connected, path = preview ? example : ports.path.value, names = fills(ports);
+    const { config, ports } = context, preview = !ports.path.connected, path = preview ? example : ports.path.value, names = numbered(ports, "fill");
     const size = { ...sheet, square: config.square }, { at, scale } = view(size);
     const colors = names.map(name => ports[name].value && rgba(ports[name].value)), used = names.filter((_, i) => colors[i]);
     const values = Object.fromEntries([...names, "stroke", "width", "dash", "offset"].map(key => [key, ports[key].value]));
@@ -127,7 +126,7 @@ export default {
       });
     }
     const face = board({ ...size, keys: "rescale", note: !path && "—", sheet: glass, picture: result && picture([result], sheet, { scale }) }, p => {
-      if (preview) p.veil({ ground: instruments.clear });
+      if (preview) p.veil({ ground: "#e2e6e7" });
       if (!graded) return;
       const [a, b] = ends, radius = hypot(b[0] - a[0], b[1] - a[1]);
       if (config.gradient === "radial" && max(abs(a[0]), abs(a[1]), radius) < 1e5) p.draw.circle(...a, radius, { stroke: "#1a202390", strokeWidth: 1 });

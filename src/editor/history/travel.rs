@@ -1,6 +1,7 @@
 use super::{Aside, Cards, Changes, History, State, Trip, View, Way};
 use crate::editor::{
     catalog::{Rewrite, node_at},
+    files::BUSY,
     *,
 };
 
@@ -142,14 +143,19 @@ impl Editor {
     }
 
     pub(in crate::editor) fn depart(&mut self, cx: &mut Context<Self>) {
+        self.worker.holds = self.files.renaming();
         while let Some(way) = self.worker.departs() {
             let goal = self.with_history(None, |history, view| {
                 let now = history.state(view);
                 history.depart(way, now)
             });
             if let Some([from, to]) = self.history.renames() {
-                self.history.arrive(true, None);
+                let busy = self.files.running.is_some();
+                self.history.arrive(!busy, None);
                 self.worker.send_to(None);
+                if busy {
+                    return self.refuse(BUSY);
+                }
                 if self.file().map(projects::title) == Some(from) {
                     return self.rename_file(to, false, cx);
                 }

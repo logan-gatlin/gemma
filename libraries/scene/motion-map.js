@@ -1,7 +1,7 @@
 import { boolean, createTexture, instruments, mediaError, role, texture, transforms, ui, vectors } from "@gemma/core";
 import { compute, levelsOf } from "@gemma/graphics/pass.js";
 import { finder } from "./panels.js";
-import { thingsShape } from "./shapes.js";
+import { listOf, thingsShape } from "./shapes.js";
 import { cameraShape, mapFits, scaleAt } from "./view.js";
 
 const code = `struct View {
@@ -48,7 +48,7 @@ const side = 64, wheel = createTexture({ width: side, height: side, format: "rg3
   const [x, y] = [(i >> 1) % side, Math.floor(i / 2 / side)].map(n => 1 - (2 * n + 1) / side);
   return (i % 2 ? y : x) / Math.max(1, Math.hypot(x, y));
 }));
-const zero = Array(16).fill(0), listOf = value => Array.isArray(value) ? value : [value];
+const zero = Array(16).fill(0);
 function mapToLast(object, old) {
   if (!object || !old || (old.geometry ?? old) !== (object.geometry ?? object)) return zero;
   const solid = t => transforms.solid(t ?? transforms.identity(3));

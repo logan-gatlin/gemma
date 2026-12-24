@@ -19,14 +19,17 @@ use tempfile::NamedTempFile;
 mod bundle;
 mod preview;
 mod program;
+mod starved;
 use bundle::hex;
 pub use bundle::{bun_command, carry_bun};
 pub use preview::{Ahead, Basis, Presenter, PreviewFrame};
+use starved::Starved;
 
 #[derive(Default)]
 struct State {
     child: Option<Child>,
     beat: Option<Beat>,
+    starved: Option<Starved>,
     limit: Duration,
     deadline: Option<Instant>,
     expired: bool,
@@ -128,6 +131,10 @@ impl Interrupt {
         }
     }
 
+    pub fn ended(&self) -> bool {
+        self.0.0.lock().unwrap().ended
+    }
+
     pub fn stopped(&self) -> bool {
         self.0.0.lock().unwrap().stopped
     }
@@ -147,9 +154,14 @@ impl Interrupt {
                     let limit = state.limit;
                     if state.beat.as_mut().is_some_and(Beat::moves) {
                         state.deadline = Some(Instant::now() + limit);
+                        state.starved = None;
                         state = wake.wait_timeout(state, limit / 16).unwrap().0;
                         continue;
                     }
+                    let process = state.child.as_ref().map_or(0, Child::id);
+                    let waited = state.starved.get_or_insert_default().since(process);
+                    let deadline = deadline + waited;
+                    state.deadline = Some(deadline);
                     let left = deadline.saturating_duration_since(Instant::now());
                     if left.is_zero() {
                         state.expired = true;
@@ -175,11 +187,17 @@ impl Interrupt {
         let mut state = self.0.0.lock().unwrap();
         if let Some(mut child) = state.child.take() {
             drop(state);
-            for _ in 0..150 {
-                if matches!(child.try_wait(), Ok(Some(_))) {
-                    return;
+            let mut starved = Starved::default();
+            let mut more = starved.since(child.id()) + Duration::from_millis(150);
+            while more > Duration::from_millis(10) {
+                let end = Instant::now() + more;
+                while Instant::now() < end {
+                    if matches!(child.try_wait(), Ok(Some(_))) {
+                        return;
+                    }
+                    std::thread::sleep(Duration::from_millis(1));
                 }
-                std::thread::sleep(Duration::from_millis(1));
+                more = starved.since(child.id());
             }
             let _ = child.kill();
             let _ = child.wait();
@@ -614,6 +632,7 @@ impl Bun {
             if budget.is_some() {
                 let start = std::mem::take(&mut state.starting).then_some(START);
                 state.deadline = Some(Instant::now() + state.limit + start.unwrap_or_default());
+                state.starved = None;
                 if state.unwatched {
                     wake.notify_one();
                 }

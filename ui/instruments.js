@@ -1,5 +1,5 @@
 const instruments = (() => {
-  const { on, ...prints } = goods(), { ink, legend, ivory, glass, mint, amber, red, jack } = host, [clear] = host.checks, paper = "#f1ecdb", odd = "#b04e00";
+  const { on, ...prints } = goods(), { ink, legend, ivory, glass, mint, amber, red, jack } = host, paper = "#f1ecdb", odd = "#b04e00";
   const low = "#b1c4c4", dim = "#597074", grid = "#2c4345";
   const axisInk = ["#a53527", "#17623a", "#19538e"], axisGlow = ["#ff7a66", "#5fdc92", "#6fb4ff"];
   const linear = gp.linear;
@@ -34,7 +34,6 @@ const instruments = (() => {
   }
 
   const tint = (color, fraction) => gp.blend(color, fraction < 0 ? "#000000" : "#ffffff", Math.abs(fraction));
-  const tone = value => value == null ? dim : value === false ? low : mint;
   const sample = ({ config, ports }, key) => ports[key]?.connected ? ports[key].value : config[key];
 
   function well(draw, x, y, w, h, r = corners.display) {
@@ -269,25 +268,6 @@ const instruments = (() => {
   }
   const slideFader = (at, { dx, shift }) => clamp(at + dx * track.width / track.w * (shift ? 0.1 : 1));
 
-  function colorLamp(value, { width = fieldSize.width } = {}) {
-    const height = 66, x = width / 2, y = height / 2, h = y - 3, w = x - 2, ear = 17, color = hexColor(value);
-    return ui.fixed(width, height, face(width, height, p => {
-      const { draw, line } = p;
-      const ring = (inset, fill, shadow, ends = ear, lift = 0) => draw.rect(x - w + ends + inset, y - h + inset - lift,
-        2 * (w - ends - inset), 2 * (h - inset), { radius: 13 - inset, fill, ...(shadow ? { shadow } : {}) });
-      const glow = color ? Math.max(...[1, 3, 5].map(i => parseInt(color.slice(i, i + 2), 16))) / 255 : 0;
-      ring(0, "#20272a", p.cast(1.6), 0);
-      ring(0.7, linear("#fbfcf9", "#7c888c"), undefined, 0);
-      for (const side of [-1, 1]) p.screw(x + side * (w - 11.5), y, 5);
-      ring(5, linear("#4d585c", "#e4e9e8"));
-      ring(6.2, "#07090a");
-      ring(7.4, color ? tint(color, -0.22) : linear("#1c2729", "#465757"), glow ? { blur: 8 * glow, color: color + "b0" } : undefined);
-      if (!color) return line(x - 9, y, x + 9, y, low, 2);
-      ring(8.5, color, undefined, ear, 1);
-      draw.rect(x - w + 34, y - h + 12, 2 * w - 68, 4, { radius: 2, fill: "#ffffff40" });
-    }));
-  }
-
   const edge = 10, grounds = {
     glass: { cut: well, ink: mint, quiet: low, axes: axisGlow, marks: ["#48605e", low], needle: mint },
     paper: { cut: slip, ink, quiet: legend, axes: axisInk, marks: ["#aca892", "#47463c"], needle: "#d83a26" },
@@ -461,7 +441,7 @@ const instruments = (() => {
   }
 
   return Object.freeze({
-    jack, ink, legend, ivory, glass, paper, clear, mint, amber, red, low, dim, grid, odd, axisInk, axisGlow, tone, tint, sample, travel, glow, magnifier, colorHex: hexColor,
-    face, painted, portCap, screen, pane, inkOf, inlay, ledger, mount, formatNumber, encoder, addInput, crossKey, bank, springKeys, sendLamp, sheets, fader, slideFader, gauge, colorLamp, colorField: colors.field, colorList: colors.list, colorWheel: colors.wheel, opacityFace: colors.opacity, opacityAt: colors.slide, readHex: colors.read, splitColor: colors.split, joinColor: colors.join, moveColor: colors.moved, ...pictures(), ...reels(), ...pianos(), ...prints,
+    jack, ink, legend, ivory, glass, paper, mint, amber, red, low, dim, grid, odd, axisInk, axisGlow, tint, sample, travel, glow, magnifier, colorHex: hexColor,
+    face, painted, portCap, screen, pane, inkOf, inlay, ledger, mount, formatNumber, encoder, addInput, crossKey, bank, springKeys, sendLamp, sheets, fader, slideFader, gauge, colorField: colors.field, colorList: colors.list, colorWheel: colors.wheel, opacityFace: colors.opacity, opacityAt: colors.slide, readHex: colors.read, splitColor: colors.split, joinColor: colors.join, moveColor: colors.moved, ...pictures(), ...reels(), ...pianos(), ...prints,
   });
 })();

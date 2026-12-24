@@ -162,7 +162,6 @@ async fn variadic_groups_expand_only_real_wires_and_share_dimension_constraints(
 
 #[tokio::test]
 async fn pinned_inputs_round_trip_per_group_and_supply_null_until_connected() {
-    use gemma::PinnedInput::{Connected, Open};
     let mut engine = Engine::new().unwrap();
     engine
         .register(
@@ -188,11 +187,8 @@ async fn pinned_inputs_round_trip_per_group_and_supply_null_until_connected() {
         let mut compiled = engine.compile(&restored).unwrap();
         let b = &compiled.interfaces()["b"];
         assert_eq!(b.variadic["left"].members, ["left3", "left10"]);
-        assert_eq!(b.variadic["left"].pinned.len(), 2);
-        assert_eq!(b.variadic["right"].pinned.len(), 1);
-        assert_eq!(b.pinned_input("left3"), Some(Connected));
-        assert_eq!(b.pinned_input("left10"), Some(Open));
-        assert_eq!(b.pinned_input("right1"), None);
+        assert!(b.variadic["left"].pinned.iter().eq(["left10", "left3"]));
+        assert!(b.variadic["right"].pinned.iter().eq(["right2"]));
         assert_eq!(compiled.run().unwrap()["b"]["out"], 3);
     }
     for invalid in ["fixed", "left", "right01", "gone2"] {
@@ -788,7 +784,7 @@ async fn input_shapes_propagate_through_a_graph_before_execution() {
             r#"
         export default {
           config: {},
-          inputs: () => ({ x: { length: 6, items: "number" } }),
+          inputs: () => ({ x: array(color(3), 2) }),
           outputs: () => ({}),
           execute: () => ({})
         }"#,
@@ -819,7 +815,7 @@ async fn input_shapes_propagate_through_a_graph_before_execution() {
         assert_eq!(plan.interfaces(), &checked);
         assert_eq!(
             plan.run().unwrap()["r"]["repeated"],
-            json!([1, 1, 0, 0, 0, 0])
+            json!([[1, 0, 0], [1, 0, 0]])
         );
     }
     g.nodes[1].config.insert("copies".into(), json!(3));
@@ -1336,7 +1332,7 @@ async fn live_output_failure_clears_only_its_branch_and_recovers_next_frame() {
             r#"
         export default {
           config: {}, inputs: () => ({}),
-          outputs: () => ({samples: vector()}),
+          outputs: () => ({samples: array(number())}),
           execute: () => ({samples: Array(performance.now() + 1).fill(0)})
         }"#,
         )
@@ -1347,8 +1343,8 @@ async fn live_output_failure_clears_only_its_branch_and_recovers_next_frame() {
             "bad",
             r#"
         export default {
-          config: {}, inputs: () => ({samples: vector()}),
-          outputs: () => ({out: vector()}),
+          config: {}, inputs: () => ({samples: array(number())}),
+          outputs: () => ({out: array(number())}),
           execute: ({ inputs: {samples} }) => ({out: samples.length === 2 ? ["two"] : samples})
         }"#,
         )
@@ -1746,7 +1742,7 @@ async fn open_and_null_ports_run_in_standalone_compiled_and_live_graphs() {
             r#"
         export default {
           config: {}, inputs: () => ({}),
-          outputs: () => ({ samples: vector(), active: "boolean" }),
+          outputs: () => ({ samples: array(number()), active: "boolean" }),
           execute() {
             const now = performance.now();
             if (now === 0) return null;
@@ -1832,7 +1828,7 @@ async fn an_input_or_setting_that_its_mode_does_not_use_stays_but_has_no_effect(
             r#"export default {
           config:{plain:"On", note:"Hi"},
           inputs:{
-            guide:any(), kind:input(string(),"Line"), radius:input(number(),2), at:input(components("x","y"),[1,2]),
+            guide:any(), kind:input(string(),"Line"), radius:input(number(),2), at:input({ components: ["x","y"] },[1,2]),
             rows:input(number(),3), extra:number(),
           },
           when:{
@@ -1956,18 +1952,12 @@ async fn display_tracks_input_reads_and_binds_the_requested_port_before_and_afte
     let before = look(&mut live, &ids, None).displays;
     assert_eq!(before["v"]["widgets"][0]["root"]["text"], "true/2/empty");
     assert_eq!(before["v"]["widgets"][2]["binding"], "gain");
-    for (i, label) in ["true/2/0", "true/2/empty", "true/2/2"].iter().enumerate() {
+    for label in ["true/2/0", "true/2/empty", "true/2/2"] {
         live.step().unwrap();
         let frame = look(&mut live, &ids, None);
         assert!(frame.errors.is_empty());
         let d = &frame.displays["v"];
-        assert_eq!(d["widgets"][0]["root"]["text"], *label);
-        let scaled = if i == 1 {
-            "null".to_owned()
-        } else {
-            format!("[{}, 4]", i * 2)
-        };
-        assert_eq!(d["readouts"]["output:scaled"], scaled);
+        assert_eq!(d["widgets"][0]["root"]["text"], label);
     }
     g.connections.clear();
     live.update(&g).unwrap();
@@ -2032,7 +2022,7 @@ async fn wire_inspection_samples_an_offscreen_output_once_per_tick() {
         export default {
           inputs: () => ({ value: number() }),
           outputs: () => ({ echo: number() }),
-          display: () => [ui.readout(ui.output("echo"))],
+          display: ({ output }) => [ui.field(gp.text(output("echo")))],
           execute: ({ inputs: { value } }) => ({ echo: value })
         }"#,
         )
@@ -2050,7 +2040,7 @@ async fn wire_inspection_samples_an_offscreen_output_once_per_tick() {
         assert_eq!(frame.sample, Some(i.to_string()));
         assert!(frame.flowing.contains(output));
         assert_eq!(
-            frame.displays["r"]["readouts"]["output:echo"],
+            frame.displays["r"]["widgets"][0]["root"]["text"],
             i.to_string()
         );
         assert!(!frame.displays.contains_key("t"));
@@ -2132,7 +2122,8 @@ async fn wire_samples_preserve_null_and_bound_large_values() {
 
 #[tokio::test]
 async fn display_errors_are_local_and_symbolic_previews_reuse_layouts() {
-    let mut engine = Engine::new().unwrap();
+    let limit = std::time::Duration::from_secs(2);
+    let mut engine = Engine::for_editor(include_str!("../src/prelude.js"), limit).unwrap();
     engine
         .register(
             "meter",
@@ -2175,8 +2166,8 @@ async fn display_errors_are_local_and_symbolic_previews_reuse_layouts() {
         );
         assert_eq!(frame.displays["p"]["widgets"][0]["root"]["text"], "1");
         assert_eq!(
-            frame.displays["p"]["readouts"],
-            json!({"output:level":i.to_string()})
+            frame.displays["p"]["widgets"][1]["widget"]["root"]["text"],
+            i.to_string()
         );
     }
 }
@@ -2214,7 +2205,7 @@ async fn node_names_are_display_metadata_and_fall_back_to_the_registration_key()
 }
 
 #[tokio::test]
-async fn a_widget_can_align_both_ports_and_keep_its_live_preview() {
+async fn a_widget_can_align_both_ports() {
     let mut engine = Engine::new().unwrap();
     engine
         .register(
@@ -2235,7 +2226,6 @@ async fn a_widget_can_align_both_ports_and_keep_its_live_preview() {
     let widget = &display["widgets"][0];
     assert_eq!(widget["input"], "x");
     assert_eq!(widget["output"], "x");
-    assert_eq!(display["readouts"]["output:x"], "[1, 2]");
 }
 
 #[tokio::test]

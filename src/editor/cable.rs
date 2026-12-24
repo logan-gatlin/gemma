@@ -7,8 +7,7 @@ pub(super) const RADIUS: f32 = 3.55;
 pub(super) const STRAND: f32 = 1.35;
 pub(super) const LIP: f32 = 12.5;
 pub(super) const CAP: f32 = 10.5;
-pub(super) const MAX_PORT_INSET: f32 = port_inset(gemma::Housing::Console);
-pub(super) const BEZEL_EDGE: f32 = MAX_PORT_INSET + RADIUS;
+pub(super) const BEZEL_EDGE: f32 = PORT_INSET + RADIUS;
 pub(super) const TAIL: f32 = BEZEL_EDGE;
 pub(super) const BODY: f32 = TAIL + 2.;
 const GAP: f32 = 4.;
@@ -193,7 +192,7 @@ impl Port {
 }
 
 pub(super) fn tilt(delta: Pos) -> f32 {
-    let limit = (MAX_PORT_INSET / TAIL).acos();
+    let limit = (PORT_INSET / TAIL).acos();
     let slope = f32::from(delta.y).atan2(f32::from(delta.x).max(2. * TAIL));
     (0.8 * slope).clamp(-limit, limit)
 }
@@ -578,7 +577,7 @@ impl Cables {
             .returning
             .iter()
             .filter_map(|r| r.unplug.as_ref())
-            .filter(|u| u.reserve && u.target.node == node && !layout.places(&u.target.port))
+            .filter(|u| u.reserve && u.target.node == node && layout.widgets.is_empty())
             .map(|u| u.local.y)
             .collect::<Vec<_>>();
         rows.sort_by(|a, b| f32::from(*a).total_cmp(&f32::from(*b)));

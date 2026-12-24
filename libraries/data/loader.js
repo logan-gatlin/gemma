@@ -1,7 +1,8 @@
 import { readFile, stat } from "node:fs/promises";
+import { recall, remember } from "./last.js";
 import { decode, isAddress } from "./texts.js";
 
-const most = 100e6, room = 200e6, silence = 30_000, soon = 1_000, first = 5, longest = 300, pace = 200, crowd = 60;
+const most = 100e6, room = 200e6, silence = 30_000, soon = 1_000, first = 5, longest = 300, pace = 200, crowd = 60, hurry = 1_000, minute = 60_000;
 const large = "This is larger than 100 MB";
 const sources = new Map(), servers = new Map();
 
@@ -70,6 +71,10 @@ async function load(entry, source) {
     if (isAddress(source)) await turn(source);
     entry.text = await (isAddress(source) ? request(entry, source) : read(source));
     Object.assign(entry, { at: Date.now(), trouble: null, since: null, tries: 0 });
+    if (isAddress(source) && entry.at - entry.kept >= minute) {
+      entry.kept = entry.at;
+      remember(source, entry.text);
+    }
   } catch (error) {
     entry.trouble = typeof error === "string" ? error : reasons[error.code] ?? { code: error.code, message: error.message };
     entry.since ??= Date.now();
@@ -92,12 +97,15 @@ function shed(kept) {
 }
 
 async function answer({ source, every, again }) {
-  if (!sources.has(source)) sources.set(source, { text: null, at: null, trouble: null, since: null, tries: 0, wait: 0, asked: -Infinity, etag: null, modified: null });
+  if (!sources.has(source)) sources.set(source, { text: null, at: null, trouble: null, since: null, tries: 0, wait: 0, asked: -Infinity, kept: -Infinity, etag: null, modified: null });
   const entry = sources.get(source), web = isAddress(source), left = () => entry.asked + 1000 * pause(entry, every) - Date.now();
   entry.used = Date.now();
   if (!web) await load(entry, source);
-  else if (entry.loading || left() <= 0 || again && Date.now() - entry.asked > soon)
-    await (entry.loading ??= load(entry, source).finally(() => { entry.loading = null; }));
+  else if (entry.loading || left() <= 0 || again && Date.now() - entry.asked > soon) {
+    if (entry.text === null) Object.assign(entry, recall(source));
+    entry.loading ??= load(entry, source).finally(() => { entry.loading = null; });
+    await (entry.text !== null && entry.asked === -Infinity ? Promise.race([entry.loading, Bun.sleep(hurry)]) : entry.loading);
+  }
   shed(entry);
   const { text, at, trouble, since } = entry, next = left() / 1000;
   return { text, at, trouble, since, now: Date.now(), next: web && next < Infinity ? Math.max(0, next) : null };

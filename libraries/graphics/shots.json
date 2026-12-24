@@ -50,6 +50,7 @@
     "long": {"config": {"edge": 1234.56789}}
   },
   "shape": {
+    "place": {"inputs": {"position": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": 80, "in1": 40, "in2": 500}}}},
     "line": {"config": {"shape": "line"}},
     "ellipse": {"config": {"shape": "ellipse", "position": [120, 40], "width": 260, "height": 260}},
     "polygon": {"config": {"shape": "polygon", "corner": 30, "sides": 5}},
@@ -58,6 +59,7 @@
     "long": {"config": {"position": [-1234.5678, 98765.4321], "width": 1234567.891, "height": 0.0001234, "corner": 1e-9}}
   },
   "path": {
+    "gap": {"config": {"selected": 3}, "inputs": {"points": {"node": "list", "inputs": {"in0": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": -250, "in1": -80}}, "in1": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": -100, "in1": 90}}, "in2": {"node": "previous", "inputs": {"value": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": 0, "in1": 0}}}}, "in3": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": 100, "in1": -90}}, "in4": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": 250, "in1": 80}}}}}},
     "smooth": {"config": {"points": [[-500, -200], [-150, 150], [250, -50], [550, 250]], "bends": ["auto", "smooth", "free", "auto"], "handles": [null, [-150, -20, 260, 34.667], [-40, 160, 120, 180], null], "selected": 1}},
     "closed": {"config": {"points": [[-250, -250], [250, -250], [250, 100], [0, 300], [-250, 100]], "bends": ["sharp", "sharp", "sharp", "auto", "sharp"], "selected": 0, "ends": "closed"}},
     "empty": {"config": {"points": [], "selected": 0}},
@@ -89,6 +91,7 @@
     "long": {"config": {"offset": -1234567.891, "dash": [12345.678, 0.0001234], "square": 5000}, "inputs": {"path": {"node": "shape", "port": "path", "config": {"width": 60000, "height": 20000}}, "width": 1234.5678}}
   },
   "cel": {
+    "several": {"inputs": {"drawing0": {"node": "paint", "port": "drawing", "config": {"fill": [[0.2, 0.5, 0.75]], "width": 0}, "inputs": {"path": {"node": "shape", "port": "path", "config": {"shape": "rectangle", "width": 1700, "height": 500}}}}, "drawing1": {"node": "paint", "port": "drawing", "config": {"fill": [[0.95, 0.45, 0.3]], "width": 0}, "inputs": {"path": {"node": "shape", "port": "path", "config": {"shape": "ellipse", "width": 300, "height": 300}, "inputs": {"position": {"node": "list", "inputs": {"in0": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": -500, "in1": 0}}, "in1": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": 0, "in1": 0}}, "in2": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": 500, "in1": 0}}}}}}}}}},
     "layers": {"inputs": {
       "drawing0": {"node": "paint", "port": "drawing", "config": {"fill": [[0.1, 0.25, 0.45]]}, "inputs": {"path": {"node": "shape", "port": "path", "config": {"width": 1500, "height": 800, "corner": 120}}, "width": 0}},
       "drawing1": {"node": "paint", "port": "drawing", "config": {"fill": [[1, 0.8, 0.3], [1, 0.35, 0.3]]}, "inputs": {"path": {"node": "shape", "port": "path", "config": {"shape": "ellipse", "position": [250, 60], "width": 500, "height": 500}}, "width": 0}},

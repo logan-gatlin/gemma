@@ -1,4 +1,4 @@
-import { array, createSound, gp, instruments, sound, ui, union, variadic } from "@gemma/core";
+import { array, createSound, gp, instruments, literal, sound, ui, union, variadic } from "@gemma/core";
 import { measure, meter, width } from "./meter.js";
 
 const height = 124, pitch = instruments.jack, cone = 56;
@@ -32,7 +32,7 @@ export default {
   </svg>`,
   speaker: true,
   config: { device: "" },
-  inputs: { sound: variadic(union(sound(), array(sound()))) },
+  inputs: { sound: variadic(array(union(sound(), literal(null)))) },
   labels: { inputs: { sound: "Sound" } },
   outputs: {},
   execute({ inputs, config: { device }, play, listen, report }) {

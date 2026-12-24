@@ -65,9 +65,12 @@ export default () => {
 
   function layoutOf(fields, cols = 0, loose = false) {
     const key = JSON.stringify([fields, cols, loose]);
-    if (!layouts.has(key)) layouts.set(key, Object.freeze({
-      fields, cols, loose, bare: fields[0][0] === null, widths: fields.map(([, width]) => width), ...compile(fields, cols, loose),
-    }));
+    if (!layouts.has(key)) {
+      if (layouts.size >= 1000) for (const [key, { bare }] of layouts) if (!bare) layouts.delete(key);
+      layouts.set(key, Object.freeze({
+        key, fields, cols, loose, bare: fields[0][0] === null, widths: fields.map(([, width]) => width), ...compile(fields, cols, loose),
+      }));
+    }
     return layouts.get(key);
   }
   const bares = new Map();
@@ -331,6 +334,27 @@ export default () => {
     list.forEach(solid);
     return Object.freeze(mark(list));
   }
+  const soles = new WeakMap();
+  function sole(value) {
+    if (typeof value !== "object") return Object.freeze([value]);
+    if (!soles.has(value)) soles.set(value, seal([value]));
+    return soles.get(value);
+  }
+  const flats = new WeakMap();
+  function flat(value) {
+    if (value === null || !Array.isArray(value) && !isPacked(value)) return value;
+    if (!flats.has(value)) flats.set(value, flattened(value));
+    return flats.get(value);
+  }
+  function flattened(value) {
+    if (value.length === 3 && Array.isArray(value) && value.every(Number.isFinite)) return Object.freeze(value.slice(0, 2));
+    const list = isPacked(value) ? value : pack(value) ?? value;
+    if (!isPacked(list)) return seal(list.map(flat));
+    if (list.layout !== bareOf(3)) return value;
+    const { columns: [from], length } = list, to = room(length, 2);
+    for (let i = 0; i < length; i++) to[2 * i] = from[3 * i], to[2 * i + 1] = from[3 * i + 1];
+    return new Packed([to], bareOf(2), length, holes.has(list));
+  }
   const blanks = new Map();
   function nulls(length) {
     if (!blanks.has(length)) {
@@ -404,7 +428,7 @@ export default () => {
   }
 
   return {
-    LONG, isPacked, isHoled, isNested, bytes, pack, adopt, mark, seal, gather, grow, layoutFor, at, matches, equal, same, open, lend, settle, view, table, columnOf,
+    LONG, isPacked, isHoled, isNested, bytes, pack, adopt, mark, seal, sole, flat, gather, grow, layoutFor, at, matches, equal, same, open, lend, settle, view, table, columnOf,
     bare: values => view(values, open),
     load: ({ columns, fields, cols, loose, length, holed }) => new Packed(columns, layoutOf(fields, cols, loose), length, holed),
     send: value => ({ columns: value.held, fields: value.layout.fields, cols: value.layout.cols, loose: value.layout.loose, length: value.length, holed: holes.has(value) }),

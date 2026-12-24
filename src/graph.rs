@@ -4,7 +4,7 @@ use std::sync::Arc;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
-use crate::{Interface, Interfaces, Ports, Shape, Values};
+use crate::{Interface, Interfaces, Ports, Shape, Values, words};
 
 mod groups;
 mod spread;
@@ -124,11 +124,15 @@ impl std::fmt::Display for Endpoint {
     }
 }
 
+fn some(cards: &[String]) -> String {
+    words::list(cards.iter().cloned(), 3).unwrap_or_default()
+}
+
 #[derive(Debug, Error)]
 pub enum GraphError {
     #[error("Simulation rate must be between 1 and {MAX_SIMULATION_HZ} Hz, got {0}.")]
     SimulationRate(u32),
-    #[error("Feedback needs a positive Delay with a fixed duration in every loop. Check {0:?}.")]
+    #[error("Feedback needs a positive Delay with a fixed duration in every loop. Check {}.", some(.0))]
     InstantFeedback(Vec<String>),
     #[error("node ID cannot be empty")]
     EmptyId,
@@ -148,14 +152,14 @@ pub enum GraphError {
     Crossing { from: Endpoint, to: Endpoint },
     #[error("group {0:?} {1}")]
     Group(String, String),
-    #[error("cannot connect {from} ({actual:?}) to {to} ({expected:?})")]
+    #[error("{}", words::refusal(&.to.node, &.to.port, &.from.node, .expected, .actual))]
     Mismatch {
         from: Endpoint,
         to: Endpoint,
         actual: Box<Shape>,
         expected: Box<Shape>,
     },
-    #[error("Feedback needs a finite, stable type. Check for recursive shapes in {0:?}.")]
+    #[error("Feedback needs a finite, stable type. Check for recursive shapes in {}.", some(.0))]
     FeedbackType(Vec<String>),
 }
 
@@ -174,6 +178,8 @@ pub(crate) struct InputShapes {
     pub levels: Vec<Level>,
     pub actual: Ports,
     pub unsure: Vec<String>,
+    pub single: Vec<String>,
+    pub flat: Vec<String>,
 }
 
 impl Step<'_> {
@@ -184,7 +190,7 @@ impl Step<'_> {
         inferring: bool,
     ) -> Result<InputShapes, GraphError> {
         let declared = &interface.inputs;
-        let mut shapes = declared.clone();
+        let (mut shapes, mut flat) = (declared.clone(), Vec::new());
         for (port, shape) in &mut shapes {
             let empty = !self.sources.contains_key(port) && !interface.locals.contains_key(port);
             if empty && shape.is_open() {
@@ -214,18 +220,25 @@ impl Step<'_> {
                 return Err(GraphError::UnknownOutput(from.clone()));
             };
             let untyped = *actual == Shape::NULL && !expected.is_open();
-            if !untyped && (!inferring || expected.takes(actual)) {
+            if let Some(flattened) = expected.flattened(actual) {
+                flat.push(port.clone());
+                shapes[port] = flattened;
+            } else if !untyped && (!inferring || expected.takes(actual)) {
                 shapes[port] = actual.clone();
             }
         }
         let given = shapes.clone();
         let levels = spread::spread(self.sources.keys(), declared, &mut shapes);
-        let mut unsure = Vec::new();
+        let (mut unsure, mut single) = (Vec::new(), Vec::new());
         for (port, from) in &self.sources {
+            if declared[port].wraps(&shapes[port]) {
+                single.push(port.clone());
+                shapes[port] = shapes[port].clone().wrapped();
+            }
             if declared[port].sure_of(&shapes[port]) {
                 continue;
             }
-            if declared[port].accepts(&shapes[port]) {
+            if declared[port].fits(&shapes[port]) {
                 unsure.push(port.clone());
             } else if !inferring {
                 return Err(GraphError::Mismatch {
@@ -247,6 +260,8 @@ impl Step<'_> {
             levels,
             actual: shapes,
             unsure,
+            single,
+            flat,
         })
     }
 }

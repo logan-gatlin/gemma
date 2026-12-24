@@ -1,6 +1,6 @@
 use super::{
     Editor,
-    disk::{apart, blank},
+    disk::{apart, blank, develop},
     document::Refusal,
     files::Failure,
     helper, trace,
@@ -9,7 +9,6 @@ use crate::export::{Export, News, Trouble, name, saved};
 use futures::{StreamExt as _, channel::mpsc};
 use gemma::{Endpoint, Picture};
 use gpui::{Context, Task, Window};
-use image::{ExtendedColorType, ImageFormat};
 use std::{
     io::{self, BufWriter, PipeReader, PipeWriter, Write as _},
     path::{Path, PathBuf},
@@ -42,30 +41,6 @@ fn failed(error: impl std::fmt::Display) -> Failure {
 
 fn folder(path: &Path) -> &Path {
     path.parent().unwrap_or(path)
-}
-
-fn develop(picture: &Picture, path: &Path, replace: bool) -> Result<(), Failure> {
-    let mut file = blank(folder(path)).map_err(failed)?;
-    let mut paper = BufWriter::new(&mut file);
-    let Picture {
-        width,
-        height,
-        pixels,
-    } = picture;
-    let (kind, format) = (ExtendedColorType::Rgba8, ImageFormat::Png);
-    image::write_buffer_with_format(&mut paper, pixels, *width, *height, kind, format)
-        .map_err(failed)?;
-    paper.flush().map_err(failed)?;
-    drop(paper);
-    let kept = if replace {
-        file.persist(path)
-    } else {
-        file.persist_noclobber(path)
-    };
-    kept.map(drop).map_err(|failure| match failure.error {
-        error if error.kind() == io::ErrorKind::AlreadyExists => Failure::Exists(path.into()),
-        error => failed(error),
-    })
 }
 
 fn make(
@@ -149,7 +124,11 @@ impl Editor {
             let Some((feeds, graph)) = feeds else {
                 let photo = photo.as_ref().and_then(|photo| photo.as_ref().as_ref());
                 let photo = photo.ok_or_else(|| failed("The card shows no picture now."))?;
-                return develop(photo, &path, replace).map(|()| None);
+                let made = develop(photo, &path, replace);
+                return made.map(|()| None).map_err(|error| match error.kind() {
+                    io::ErrorKind::AlreadyExists => Failure::Exists(path),
+                    _ => failed(error),
+                });
             };
             blank(folder(&path)).map_err(failed)?;
             let feeds = feeds.recv().map_err(failed)?.map_err(failed)?;
@@ -175,7 +154,7 @@ impl Editor {
                         if this.film_length() != seconds {
                             this.record_step("change film length", None);
                             this.lasting = Some(seconds);
-                            this.save_workspace();
+                            this.save_workspace(cx);
                         }
                         Ok(())
                     }

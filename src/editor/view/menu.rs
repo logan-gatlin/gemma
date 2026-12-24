@@ -638,7 +638,7 @@ impl Editor {
         match key.key.as_str() {
             "f10" if !held.modified() && first => self.open_menu(window, cx),
             "menu" | "f10" if menu && first => self.open_selection_menu(window, cx),
-            "f2" if !held.modified() && first && self.selected.is_empty() => {
+            "f2" if !held.modified() && first && self.selected_group().is_none() => {
                 let own = self.file().filter(|path| home::own(path).is_some());
                 if let Some(path) = own.filter(|_| !self.file_bar.read(cx).busy()) {
                     let thing = Thing::Project(path.to_owned());

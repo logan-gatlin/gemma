@@ -1,4 +1,4 @@
-import { color, gp, input, instruments, number, ui } from "@gemma/core";
+import { clamp, color, gp, input, instruments, number, ui } from "@gemma/core";
 
 const width = 252, height = 40, switchWidth = 82, gap = 4, sliderWidth = width - switchWidth - gap;
 
@@ -19,8 +19,8 @@ function alphaSwitch(on) {
   return panel.cursor("pointer").onPress(ui.flip("alpha"));
 }
 
-const unit = n => Math.max(0, Math.min(1, n)), parts = ["hue", "saturation", "brightness"];
-const mixed = (hue, saturation, brightness) => ({ hue: hue / 360 - Math.floor(hue / 360), saturation: unit(saturation), value: unit(brightness) });
+const parts = ["hue", "saturation", "brightness"];
+const mixed = (hue, saturation, brightness) => ({ hue: hue / 360 - Math.floor(hue / 360), saturation: clamp(saturation), value: clamp(brightness) });
 const settings = ({ hue, saturation, value }) => ({ hue: 360 * hue, saturation, brightness: value });
 
 export default {
@@ -32,7 +32,7 @@ export default {
   execute({ config: { alpha }, inputs: { hue, saturation, brightness, opacity } }) {
     if ([hue, saturation, brightness, alpha ? opacity : 1].includes(null)) return null;
     const color = instruments.joinColor(mixed(hue, saturation, brightness));
-    return { color: alpha ? [...color, unit(opacity)] : color };
+    return { color: alpha ? [...color, clamp(opacity)] : color };
   },
   actions: {
     type({ text, config }) {
@@ -50,10 +50,10 @@ export default {
     const opacity = alpha ? instruments.sample(context, "opacity") : context.config.opacity, driven = alpha && ports.opacity.connected;
     const color = values.includes(null) ? null : mixed(...values), solid = color && instruments.joinColor(color);
     const wheel = instruments.colorWheel(context, "hue", {
-      color, code: alpha ? solid && opacity !== null ? [...solid, unit(opacity)] : null : solid, action: "turn", type: "type",
+      color, code: alpha ? solid && opacity !== null ? [...solid, clamp(opacity)] : null : solid, action: "turn", type: "type",
       wired: { hue: ports.hue.connected, saturation: ports.saturation.connected, value: ports.brightness.connected },
     });
-    const slider = instruments.opacityFace([...solid ?? [0, 0, 0], unit(opacity ?? 0)], { width: sliderWidth, off: !alpha || opacity === null, wired: driven });
+    const slider = instruments.opacityFace([...solid ?? [0, 0, 0], clamp(opacity ?? 0)], { width: sliderWidth, off: !alpha || opacity === null, wired: driven });
     const held = alpha && !driven ? slider.cursor("ew-resize").onDrag(ui.action("slideOpacity")) : slider.cursor("OperationNotAllowed");
     const face = gp.div().relative().size(width, 281).child(wheel).child(alphaSwitch(alpha).size(switchWidth, height).absolute().left(0).top(241))
       .child(held.size(sliderWidth, height).absolute().left(switchWidth + gap).top(241));

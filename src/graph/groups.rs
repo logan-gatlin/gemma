@@ -137,6 +137,25 @@ impl Graph {
         found
     }
 
+    pub fn feeding<'a>(
+        &'a self,
+        nodes: impl IntoIterator<Item = &'a str>,
+    ) -> Result<HashSet<String>, GraphError> {
+        let routes = self.routes()?;
+        let mut found = HashSet::new();
+        let mut next: Vec<_> = nodes.into_iter().map(str::to_owned).collect();
+        while let Some(id) = next.pop() {
+            if found.contains(&id) {
+                continue;
+            }
+            let arriving = self.connections.iter().filter(|wire| wire.to.node == id);
+            let sources = arriving.filter_map(|wire| routes.source(&wire.from));
+            next.extend(sources.map(|from| from.node.clone()));
+            found.insert(id);
+        }
+        Ok(found)
+    }
+
     pub fn only(mut self, nodes: &HashSet<String>) -> Self {
         let groups = self.groups.iter();
         let groups = groups.flat_map(|group| [group.id.clone(), group.inlet(), group.outlet()]);

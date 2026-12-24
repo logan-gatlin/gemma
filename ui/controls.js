@@ -114,7 +114,7 @@ function lower(w, env, at) {
     Object.hasOwn(env.driven, key)
       ? env.driven[key]
       : Object.hasOwn(env.masked, key)
-        ? env.input[key]
+        ? env.merged[key]
         : env.config[key];
   switch (w.type) {
     case "readout":

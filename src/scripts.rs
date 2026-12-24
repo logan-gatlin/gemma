@@ -10,7 +10,7 @@ pub type Code = BTreeMap<PathBuf, Vec<u8>>;
 pub type Texts = BTreeMap<String, String>;
 
 const ORDER: &str = "ui/order.json";
-const TOOLKIT: &str = "ui, gp, instruments, lower, compose, defaultDisplay, openEdit, editSetting, editedNumber, readPath, steady, turnColor: colors.turn";
+const TOOLKIT: &str = "ui, gp, instruments, lower, compose, defaultDisplay, openEdit, editSetting, editedNumber, readPath, turnColor: colors.turn";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Scripts {

@@ -1,6 +1,6 @@
 use super::{marks::Pen, *};
+use gemma::ui_metrics::AMBER;
 pub(super) use gemma::ui_metrics::{CONTROL_RADIUS, DETAIL_RADIUS, INK, IVORY, LEGEND, MINT};
-use gemma::{Housing, ui_metrics::AMBER};
 use gpui::{Background, BoxShadow};
 
 pub(super) fn ramp(from: u32, to: u32) -> Background {
@@ -27,9 +27,8 @@ pub(super) fn shape(el: Div, inset: f32, scale: f32) -> Div {
     el.rounded(px((CASE_RADIUS - inset) * scale))
 }
 
-fn plates(housing: Housing, scale: f32) -> [Div; 3] {
+fn plates(scale: f32) -> [Div; 3] {
     let u = |n| px(n * scale);
-    let rail = side_rail(housing);
     let layer = |inset, bottom| {
         shape(
             div().absolute().inset(u(inset)).bottom(u(bottom)),
@@ -38,20 +37,12 @@ fn plates(housing: Housing, scale: f32) -> [Div; 3] {
         )
     };
     [
-        layer(0., 2.).bg(if rail > 0. {
-            ramp(0x656c70, 0x262b30)
-        } else {
-            ramp(0xffffff, 0x767d80)
-        }),
+        layer(0., 2.).bg(ramp(0xffffff, 0x767d80)),
         layer(1., 3.5)
-            .left(u(rail + 1.))
-            .right(u(rail + 1.))
             .border(u(0.75))
             .border_color(rgba(0x22283060))
             .bg(ramp(0xf8f9f6, 0x9ca2a4)),
         layer(FACE_INSET, 6.)
-            .left(u(rail + FACE_INSET))
-            .right(u(rail + FACE_INSET))
             .border(u(0.8))
             .border_color(rgba(0xffffff74))
             .bg(ramp(0xe9eae7, 0xc1c6c7)),
@@ -86,11 +77,11 @@ pub(super) fn pile(card: Div, scale: f32) -> Div {
     ])
 }
 
-pub(super) fn chassis(housing: Housing, scale: f32) -> Div {
+pub(super) fn chassis(scale: f32) -> Div {
     shape(column(), 0., scale)
         .bg(rgb(CASE))
         .shadow(cast(scale))
-        .children(plates(housing, scale))
+        .children(plates(scale))
 }
 
 pub(super) fn header(
@@ -101,7 +92,7 @@ pub(super) fn header(
 ) -> Div {
     let u = |n| px(n * scale);
     let [left, right] = [true, false].map(|input| layout.hub(input) - PORT_RADIUS);
-    let gap = port_inset(Housing::Panel) - PORT_RADIUS - (RAIL - BARE_RAIL) * 0.5;
+    let gap = PORT_INSET - PORT_RADIUS - (RAIL - BARE_RAIL) * 0.5;
     let room = f32::from(layout.inner(true)) - left - 2. * PORT_RADIUS;
     row()
         .h(layout.header.size.height * scale)

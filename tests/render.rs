@@ -1,5 +1,5 @@
 use crate::common::{graphics, library_node, needs_graphics};
-use crate::shown::look;
+use crate::{patience::until, shown::look};
 use gemma::{Engine, Graph, LiveGraph, MediaBuffer, Values};
 use serde_json::{Value, json};
 use std::{
@@ -1419,8 +1419,15 @@ async fn cards_keep_their_controls_and_tell_the_cause_when_the_gpu_refuses_a_pro
         (fine_image, fine_shade, &[], ""),
     ] {
         live.update(&graph(image, shade)).unwrap();
-        live.refresh_at(&ids, Duration::ZERO).unwrap();
-        let frame = live.prepare_preview(&ids, None, false)(&mut presenter).unwrap();
+        let frame = until(|| {
+            live.refresh_at(&ids, Duration::ZERO).unwrap();
+            let frame = live.prepare_preview(&ids, None, false)(&mut presenter).unwrap();
+            let late = frame.displays.values().any(|card| {
+                let reason = card["media_error"].as_str().unwrap_or_default();
+                reason.contains("still at work")
+            });
+            if late { Err(late) } else { Ok(frame) }
+        });
         for (id, control) in [("render", "size"), ("image", "source")] {
             let card = &frame.displays[id];
             assert_eq!(card["error"], Value::Null, "{id}: {card}");

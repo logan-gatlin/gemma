@@ -15,6 +15,13 @@ export default () => {
     return { path, file };
   }
 
+  function hidden() {
+    const { path, file } = make();
+    unlinkSync(path);
+    made.delete(path);
+    return file;
+  }
+
   function open(path) {
     const file = openSync(path, "r");
     unlinkSync(path);
@@ -72,5 +79,5 @@ export default () => {
     return { take, give, put };
   }
 
-  return { make, open, read, write, makeSheet };
+  return { make, hidden, open, read, write, makeSheet };
 };

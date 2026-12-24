@@ -38,6 +38,11 @@ function curve(config, points) {
 
 const draw = (config, points) => ({ contours: points.length ? [curve(config, points)] : [] });
 
+function present(list, config) {
+  const order = list.flatMap((point, i) => point ? [i] : []), pick = set => order.map(i => set[i]);
+  return { order, points: pick(list), own: { ends: config.ends, bends: pick(config.bends), handles: pick(config.handles) } };
+}
+
 function arms({ closed, knots }, i) {
   const n = knots.length;
   if (!knots[i] || n < 2) return [];
@@ -72,7 +77,7 @@ export default {
     <path d="M3 14C3 5 15 13 15 4" stroke="#b18cff"/>
     <circle cx="3" cy="14" r="1.6" fill="#ffd27a"/><circle cx="15" cy="4" r="1.6" fill="#ffd27a"/>
   </svg>`,
-  inputs: { points: input(array(vector(2)), [[-300, -100], [-100, 100], [100, -100], [300, 100]]) },
+  inputs: { points: input(array(union(vector(2), literal(null))), [[-300, -100], [-100, 100], [100, -100], [300, 100]]) },
   outputs: { path: path() },
   config: { bends: [], handles: [], selected: 3, ends: "open", square: 100 },
   view: ["selected", "square"],
@@ -82,13 +87,16 @@ export default {
   },
   pixels: false,
   execute({ inputs: { points }, config }) {
-    return points && { path: draw(config, points) };
+    if (!points) return null;
+    const { points: known, own } = present(points, config);
+    return { path: draw(own, known) };
   },
   actions: {
     rescale,
     draw(event) {
-      const { start, inputs, from, dx, dy, shift } = event, wired = event.connected.includes("points");
-      const points = wired ? inputs.points ?? [] : start.points, n = points.length;
+      const { inputs, from, dx, dy, shift } = event, wired = event.connected.includes("points");
+      const { order, points, own } = present(wired ? inputs.points ?? [] : event.start.points, event.start), n = points.length;
+      const start = { ...event.start, ...own, selected: order.indexOf(event.start.selected) };
       const contour = curve(start, points), at = view({ ...paper, square: start.square });
       const place = [from.x * paper.width, from.y * paper.height];
       const moved = dx || dy, reach = (shift ? 0.1 : 1) / at.scale;
@@ -106,11 +114,11 @@ export default {
           const share = arms(contour, i).length < 2 ? 1 : length / pull;
           set[other] = -set[k] * share, set[other + 1] = -set[k + 1] * share;
         }
-        return { bends: replaced(start.bends, i, bend, "auto"), handles: replaced(start.handles, i, set, null) };
+        return { bends: replaced(event.start.bends, order[i], bend, "auto"), handles: replaced(event.start.handles, order[i], set, null) };
       }
       if (held.index !== undefined) {
         const i = held.index;
-        return { selected: i, ...(moved && { points: points.with(i, travel(points[i])) }) };
+        return { selected: order[i], ...(moved && !wired && { points: points.with(i, travel(points[i])) }) };
       }
       if (wired) return {};
 
@@ -144,12 +152,12 @@ export default {
     },
   },
   display(context) {
-    const { config, ports } = context, wired = ports.points.connected, { selected } = config;
-    const points = instruments.sample(context, "points") ?? [];
-    const path = context.output("path") ?? draw(config, points), contour = path.contours[0];
+    const { config, ports } = context, wired = ports.points.connected;
+    const { order, points, own } = present(instruments.sample(context, "points") ?? [], config), selected = order.indexOf(config.selected);
+    const path = context.output("path") ?? draw(own, points), contour = path.contours[0];
     const at = view({ ...paper, square: config.square }), chosen = points[selected] !== undefined;
     const inside = ([x, y]) => x > -8 && x < paper.width + 8 && y > -8 && y < paper.height + 8;
-    const hands = contour && config.bends[selected] !== "sharp"
+    const hands = contour && own.bends[selected] !== "sharp"
       ? arms(contour, selected).map(({ side }) => at.at(tip(contour.knots[selected], side))) : [];
     const pins = points.map((point, i) => [at.at(point), i])
       .filter(([place, i]) => inside(place) && (points.length <= maxPins || i === selected));
@@ -180,11 +188,11 @@ export default {
           .left(x - 9).top(y - 9).size(18).cursor(i < pins.length && wired ? "pointer" : "grab"))),
     ]);
 
-    const place = ["X", "Y"].map((label, axis) => ui.number("points", { path: [selected, axis], label, step: 10 }));
+    const place = ["X", "Y"].map((label, axis) => ui.number("points", { path: [config.selected, axis], label, step: 10 }));
     return [
       ui.ports(ui.ports(face, { input: "points" }), { output: "path" }),
       ui.select("bends", {
-        options: Object.keys(bends), labels: Object.values(bends), color: instruments.amber, wrap: false, index: selected, missing: "auto",
+        options: Object.keys(bends), labels: Object.values(bends), color: instruments.amber, wrap: false, index: config.selected, missing: "auto",
       }),
       ui.row([...place, instruments.springKeys([["remove", "Remove", wired || !chosen]], { width: 82 })]),
       instruments.bank("ends", ["open", "closed"], { labels: ["Open", "Closed"] }),

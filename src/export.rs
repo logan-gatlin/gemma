@@ -1,11 +1,12 @@
 use crate::editor;
 use gemma::{
-    Endpoint, Engine, Graph, MediaBuffer, Project, Values, project,
+    Endpoint, Engine, Graph, Interrupt, MediaBuffer, Picture, Project, Values, project,
     sound::{FILM, Sample},
 };
+use image::{DynamicImage, RgbaImage, imageops::FilterType};
 use serde::{Deserialize, Serialize};
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     error::Error,
     fmt,
     fs::{self, File},
@@ -13,10 +14,10 @@ use std::{
     ops::Range,
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
-    sync::atomic::{AtomicBool, Ordering},
     thread,
     time::Duration,
 };
+use tempfile::TempDir;
 
 type Failure = Box<dyn Error>;
 
@@ -24,8 +25,6 @@ const USAGE: &str = "just export WORKSPACE NODE PORT FILE.png|FILE.mp4 [--start 
 const FRAME: &str = "\n    at ";
 const STEPS: f32 = 120.;
 const LARGEST: u32 = 16384;
-
-static STOP: AtomicBool = AtomicBool::new(false);
 
 #[derive(Serialize, Deserialize)]
 pub struct Export {
@@ -92,9 +91,11 @@ pub fn command(args: impl Iterator<Item = String>) -> i32 {
 fn serve() {
     let mut job = String::new();
     let asked = io::stdin().read_line(&mut job);
-    thread::spawn(|| {
+    let stop = Interrupt::default();
+    let ends = stop.clone();
+    thread::spawn(move || {
         let _ = io::copy(&mut io::stdin(), &mut io::sink());
-        STOP.store(true, Ordering::Relaxed);
+        ends.end();
     });
     #[cfg(target_os = "linux")]
     unsafe {
@@ -107,7 +108,7 @@ fn serve() {
     };
     let made = asked.map_err(Failure::from).and_then(|_| {
         let job: Export = serde_json::from_str(&job)?;
-        job.write(|share| tell(&News::Share(share)))
+        job.write(&stop, |share| tell(&News::Share(share)))
     });
     tell(&match made {
         Ok(sound) => News::Done { sound },
@@ -199,17 +200,12 @@ fn run(mut args: impl Iterator<Item = String>) -> Result<String, Failure> {
     }
     job.frames = start..start.checked_add(count).ok_or("Frame range too large")?;
     let file = job.file.clone();
-    let sound = job.write(|_| {})?;
+    let sound = job.write(&Interrupt::default(), |_| {})?;
     Ok(saved(&file, sound))
 }
 
-struct Frame {
-    size: (u32, u32),
-    pixels: Vec<u8>,
-}
-
 impl Export {
-    fn write(self, mut tell: impl FnMut(f32)) -> Result<bool, Failure> {
+    fn write(mut self, stop: &Interrupt, mut tell: impl FnMut(f32)) -> Result<bool, Failure> {
         let ending = self.file.extension().unwrap_or_default();
         let film = ending.eq_ignore_ascii_case("mp4");
         if !film && !ending.eq_ignore_ascii_case("png") {
@@ -233,13 +229,42 @@ impl Export {
         if !self.replace
             && let Some(file) = files.iter().find(|file| file.exists())
         {
-            return Err(format!("{} exists already. Use --force.", file.display()).into());
+            return Err(taken(file));
         }
-        let folder = editor::stage(folder(&self.file)?)?;
+        let folder = folder(&self.file)?;
+        let stage = film.then(|| editor::stage(folder)).transpose()?;
         let project = Project::open(&self.root)?;
-        let mut engine = project.engine(&self.graph)?;
-        let made = self.make(&mut engine, folder.path(), film, &mut tell);
+        let mut engine = Engine::under(stop, &self.root)?;
+        self.graph = self.needed(&project, &mut engine, film)?;
+        let made = self.make(&mut engine, stop, stage.as_ref(), &mut tell);
         made.map_err(|error| self.blame(&engine, error))
+    }
+
+    fn needed(
+        &self,
+        project: &Project,
+        engine: &mut Engine,
+        sound: bool,
+    ) -> Result<Graph, Failure> {
+        let nodes = &self.graph.nodes;
+        if !nodes.iter().any(|node| node.id == self.from.node) {
+            return Err(format!("There is no {}.", self.from.node).into());
+        }
+        let mut needed = self.graph.feeding([&*self.from.node])?;
+        if sound {
+            let mut kinds: BTreeSet<_> = nodes.iter().map(|node| &*node.kind).collect();
+            kinds.retain(|kind| {
+                let _ = project.equip(engine, kind);
+                engine.metadata(kind).is_some_and(|meta| meta.speaker)
+            });
+            let speakers = nodes.iter().filter(|node| kinds.contains(&*node.kind));
+            needed.extend(self.graph.feeding(speakers.map(|node| &*node.id))?);
+        }
+        let graph = self.graph.clone().only(&needed);
+        for node in &graph.nodes {
+            project.equip(engine, &node.kind)?;
+        }
+        Ok(graph)
     }
 
     fn blame(&self, engine: &Engine, error: Failure) -> Failure {
@@ -257,22 +282,21 @@ impl Export {
     fn make(
         &self,
         engine: &mut Engine,
-        folder: &Path,
-        film: bool,
+        stop: &Interrupt,
+        stage: Option<&TempDir>,
         tell: &mut impl FnMut(f32),
     ) -> Result<bool, Failure> {
         let mut plan = engine.compile(&self.graph)?;
-        plan.export_only(&self.from.node, film, &self.shown)?;
+        plan.export_only(&self.from, stage.is_some(), &self.shown)?;
         let time = |frame: u32| {
             Duration::from_nanos(u64::from(frame) * 1_000_000_000 / u64::from(self.fps) + 1000)
         };
         let start = time(self.frames.start);
-        let mut reel = film.then(|| Reel::new(self, folder, start)).transpose()?;
+        let mut reel = stage
+            .map(|stage| Reel::new(self, stop, stage.path(), start))
+            .transpose()?;
         let mut told = -1.;
         for (done, frame) in self.frames.clone().enumerate() {
-            if STOP.load(Ordering::Relaxed) {
-                return Err("Stopped".into());
-            }
             let share = (done as f32 / self.frames.len() as f32 * STEPS).floor() / STEPS;
             if share > told {
                 tell(share);
@@ -281,18 +305,20 @@ impl Export {
             let Endpoint { node, port } = &self.from;
             let at = f64::from(frame) / f64::from(self.fps);
             let values = plan.run_at(time(frame)).map_err(|error| when(&error, at))?;
-            let given = values
-                .get(node)
-                .ok_or_else(|| format!("There is no {node}."))?;
-            let size = given.get(port).map(|given| &given["texture"]);
+            let given = values.get(node).and_then(|given| given.get(port));
+            let size = given.map(|given| &given["texture"]);
             let size = size.filter(|size| size.is_object());
             let size = size.map(|size| {
                 let side = |side| size[side].as_u64().unwrap_or(0) as u32;
                 (side("width"), side("height"))
             });
             let taken = match size {
-                Some(size) => match plan.read_buffer(node, port, None)? {
-                    MediaBuffer::Bytes(pixels) => Some(Frame { size, pixels }),
+                Some((width, height)) => match plan.read_buffer(node, port, None)? {
+                    MediaBuffer::Bytes(pixels) => Some(Picture {
+                        width,
+                        height,
+                        pixels,
+                    }),
                     MediaBuffer::F32(_) => None,
                 },
                 None => None,
@@ -302,7 +328,7 @@ impl Export {
                 reel.expose(taken, at)?;
             } else {
                 let taken = taken.ok_or_else(|| format!("There is no picture at {at:.2} s."))?;
-                self.still(&taken, frame, folder)?;
+                self.still(taken, frame)?;
             }
         }
         let Some(mut reel) = reel else {
@@ -318,22 +344,28 @@ impl Export {
         file.replace("%04d", &format!("{frame:04}")).into()
     }
 
-    fn still(&self, taken: &Frame, frame: u32, folder: &Path) -> Result<(), Failure> {
-        let picture = folder.join("picture.png");
-        let (width, height) = self.size.unwrap_or(taken.size);
-        check(width, height)?;
-        let mut maker = Maker::start(
-            Command::new("ffmpeg")
-                .args(["-v", "error", "-y"])
-                .args(raw("rgba", taken.size, self.fps))
-                .args(["-vf", &format!("scale={width}:{height}")])
-                .args(["-frames:v", "1", "-update", "1"])
-                .arg(&picture),
-        )?;
-        maker.feed(&taken.pixels)?;
-        maker.finish()?;
-        Ok(fs::rename(picture, self.shot(frame))?)
+    fn still(&self, mut picture: Picture, frame: u32) -> Result<(), Failure> {
+        if let Some((width, height)) = self.size {
+            check(width, height)?;
+            let paper = RgbaImage::from_raw(picture.width, picture.height, picture.pixels);
+            let paper = DynamicImage::from(paper.ok_or("This picture is not complete.")?);
+            let paper = paper.resize_exact(width, height, FilterType::CatmullRom);
+            picture = Picture {
+                width,
+                height,
+                pixels: paper.into_bytes(),
+            };
+        }
+        let file = self.shot(frame);
+        editor::develop(&picture, &file, self.replace).map_err(|error| match error.kind() {
+            io::ErrorKind::AlreadyExists => taken(&file),
+            _ => error.into(),
+        })
     }
+}
+
+fn taken(file: &Path) -> Failure {
+    format!("{} exists already. Use --force.", file.display()).into()
 }
 
 fn check(width: u32, height: u32) -> Result<(), Failure> {
@@ -355,6 +387,7 @@ fn raw(format: &str, (width, height): (u32, u32), fps: u32) -> [String; 10] {
 }
 
 struct Reel {
+    stop: Interrupt,
     camera: Option<(Maker, (u32, u32))>,
     late: u32,
     fps: u32,
@@ -366,8 +399,14 @@ struct Reel {
 }
 
 impl Reel {
-    fn new(job: &Export, folder: &Path, start: Duration) -> Result<Self, Failure> {
+    fn new(
+        job: &Export,
+        stop: &Interrupt,
+        folder: &Path,
+        start: Duration,
+    ) -> Result<Self, Failure> {
         Ok(Self {
+            stop: stop.clone(),
             camera: None,
             late: 0,
             fps: job.fps,
@@ -399,11 +438,12 @@ impl Reel {
                 .args(["-vf", &look])
                 .args(codec.split_whitespace())
                 .arg(self.folder.join("picture.mp4")),
+            &self.stop,
         )
     }
 
-    fn expose(&mut self, taken: Option<Frame>, at: f64) -> Result<(), Failure> {
-        let size = taken.as_ref().map(|taken| taken.size);
+    fn expose(&mut self, taken: Option<Picture>, at: f64) -> Result<(), Failure> {
+        let size = taken.as_ref().map(|taken| (taken.width, taken.height));
         if self.camera.is_none() {
             let Some(size) = size else {
                 self.late += 1;
@@ -414,14 +454,15 @@ impl Reel {
         let Some((camera, size)) = &mut self.camera else {
             return Ok(());
         };
-        let dark = || vec![0; 4 * size.0 as usize * size.1 as usize];
+        let (width, height) = *size;
+        let dark = || vec![0; 4 * width as usize * height as usize];
         for _ in 0..std::mem::take(&mut self.late) {
             camera.feed(&dark())?;
         }
         let Some(mut taken) = taken else {
             return camera.feed(&dark());
         };
-        if taken.size != *size {
+        if (taken.width, taken.height) != *size {
             return Err(format!("The picture changes its size at {at:.2} s.").into());
         }
         for pixel in taken.pixels.as_chunks_mut::<4>().0 {
@@ -464,6 +505,7 @@ impl Reel {
                 .arg(sound)
                 .args(to.split(' '))
                 .arg(&both),
+            &self.stop,
         )?;
         maker.finish()?;
         fs::rename(both, file)?;
@@ -472,12 +514,13 @@ impl Reel {
 }
 
 struct Maker {
+    stop: Interrupt,
     child: Child,
     said: File,
 }
 
 impl Maker {
-    fn start(command: &mut Command) -> Result<Self, Failure> {
+    fn start(command: &mut Command, stop: &Interrupt) -> Result<Self, Failure> {
         let said = tempfile::tempfile()?;
         let command = command.stdin(Stdio::piped()).stdout(Stdio::null());
         let child = command.stderr(said.try_clone()?).spawn();
@@ -485,7 +528,11 @@ impl Maker {
             io::ErrorKind::NotFound => "Gemma needs FFmpeg for this. Please install it.".into(),
             _ => format!("FFmpeg does not start: {}", editor::plain(error)),
         })?;
-        Ok(Self { child, said })
+        Ok(Self {
+            stop: stop.clone(),
+            child,
+            said,
+        })
     }
 
     fn feed(&mut self, bytes: &[u8]) -> Result<(), Failure> {
@@ -497,7 +544,7 @@ impl Maker {
     fn finish(mut self) -> Result<(), Failure> {
         drop(self.child.stdin.take());
         loop {
-            if STOP.load(Ordering::Relaxed) {
+            if self.stop.ended() {
                 return Err("Stopped".into());
             }
             match self.child.try_wait()? {
@@ -528,5 +575,73 @@ impl Drop for Maker {
     fn drop(&mut self) {
         let _ = self.child.kill();
         let _ = self.child.wait();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::patience::until;
+    use serde_json::json;
+    use std::net::TcpListener;
+
+    fn job(nodes: &[(&str, &str)]) -> (TempDir, Export) {
+        let folder = tempfile::tempdir().unwrap();
+        fs::create_dir(folder.path().join("nodes")).unwrap();
+        for (kind, source) in nodes {
+            let file = folder.path().join("nodes").join(format!("{kind}.js"));
+            fs::write(file, format!("export default {source}")).unwrap();
+        }
+        let cards = nodes
+            .iter()
+            .map(|(kind, _)| json!({"id": kind, "kind": kind}));
+        let graph = json!({"nodes": cards.collect::<Vec<_>>()});
+        let job = Export {
+            root: folder.path().to_owned(),
+            graph: serde_json::from_value(graph).unwrap(),
+            shown: BTreeMap::new(),
+            from: Endpoint {
+                node: nodes[0].0.into(),
+                port: "image".into(),
+            },
+            file: folder.path().join("a.png"),
+            frames: 0..1,
+            fps: 60,
+            size: None,
+            replace: false,
+        };
+        (folder, job)
+    }
+
+    #[test]
+    fn a_broken_node_that_gives_nothing_to_the_picture_does_not_stop_it() {
+        let paint = "{ outputs: { image: texture(1, 1) }, execute: () => ({
+            image: createTexture({ width: 1, height: 1 }, new Uint8Array([1, 2, 3, 4])) }) }";
+        let (_folder, job) = job(&[("paint", paint), ("broken", "{ outputs: 5 ")]);
+        let file = job.file.clone();
+        job.write(&Interrupt::default(), |_| {}).unwrap();
+        let pixels = image::open(file).unwrap().into_rgba8().into_raw();
+        assert_eq!(pixels, [1, 2, 3, 4]);
+    }
+
+    #[test]
+    fn a_stopped_export_ends_an_engine_that_waits_without_end() {
+        let server = TcpListener::bind("127.0.0.1:0").unwrap();
+        let there = server.local_addr().unwrap();
+        let stuck = format!(
+            "{{ outputs: {{ image: texture(1, 1) }},
+                async execute() {{ await fetch('http://{there}'); return {{ image: null }}; }} }}"
+        );
+        let (folder, job) = job(&[("stuck", &stuck)]);
+        let stop = Interrupt::default();
+        let ends = stop.clone();
+        let made = thread::spawn(move || job.write(&stop, |_| {}).unwrap_err().to_string());
+        let (mut engine, _) = server.accept().unwrap();
+        ends.end();
+        engine.set_nonblocking(true).unwrap();
+        until(|| engine.read(&mut [0; 4096]).is_ok_and(|count| count == 0));
+        assert!(made.join().unwrap().starts_with("This was stopped."));
+        let left = fs::read_dir(folder.path()).unwrap().count();
+        assert_eq!(left, 1);
     }
 }

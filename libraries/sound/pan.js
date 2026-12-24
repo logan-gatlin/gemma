@@ -1,8 +1,7 @@
-import { createSound, gp, input, instruments, number, sound, ui } from "@gemma/core";
+import { clamp, createSound, gp, input, instruments, number, sound, ui } from "@gemma/core";
 
 const width = 264, height = 124, ear = { x: width / 2, y: height - 26, r: 19 }, reach = 82;
-const { asin, cos, max, min, PI, sin, SQRT2 } = Math;
-const within = n => max(-1, min(1, n));
+const { asin, cos, PI, sin, SQRT2 } = Math;
 
 function gains(position) {
   const far = SQRT2 * sin(PI / 4 * (1 - Math.abs(position))), near = SQRT2 * cos(PI / 4 * (1 - Math.abs(position)));
@@ -44,17 +43,17 @@ export default {
   inputs: { sound: sound(), position: input(number(), 0) },
   outputs: { sound: sound() },
   execute: ({ inputs: { sound, position } }) =>
-    sound === null || position === null ? null : { sound: createSound("pan", { from: sound, position: within(position) }) },
+    sound === null || position === null ? null : { sound: createSound("pan", { from: sound, position: clamp(position, -1, 1) }) },
   actions: {
     swing({ start, dx, shift }) {
       if (!dx) return {};
-      const place = sin(PI / 2 * within(start.position)) + dx * width / reach * (shift ? 0.1 : 1), position = asin(within(place)) * 2 / PI;
+      const place = sin(PI / 2 * clamp(start.position, -1, 1)) + dx * width / reach * (shift ? 0.1 : 1), position = asin(clamp(place, -1, 1)) * 2 / PI;
       return { position: Math.abs(position) < 0.02 && !shift ? 0 : Number(position.toFixed(2)) };
     },
   },
   display(context) {
     const { ports } = context, held = instruments.sample(context, "position"), free = !ports.position.connected;
-    const face = scene(held === null ? null : within(held), free, ports.sound.value !== null);
+    const face = scene(held === null ? null : clamp(held, -1, 1), free, ports.sound.value !== null);
     if (free) face.cursor("ew-resize").onDrag(ui.action("swing"));
     return [
       instruments.mount(ui.fixed(width, height, face), { sound: height / 2 }, { sound: height / 2 }),

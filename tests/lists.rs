@@ -38,6 +38,81 @@ async fn item_counts_from_zero_and_gives_nothing_beyond_the_ends() {
 }
 
 #[tokio::test]
+async fn item_picks_a_number_from_a_vector_and_a_thing_from_a_list() {
+    let mut engine = Engine::new().unwrap();
+    engine.register("item", library_node("item")).await.unwrap();
+    let mut nodes = vec![json!({"id": "free", "kind": "item"})];
+    let mut wires = vec![];
+    let cases = [
+        (
+            "place",
+            "vector(3)",
+            "[7, 8, 9]",
+            1,
+            json!("number"),
+            json!(8),
+        ),
+        (
+            "tint",
+            "color(3)",
+            "[1, 0.5, 0]",
+            0,
+            json!("number"),
+            json!(1),
+        ),
+        (
+            "places",
+            "array(vector(3))",
+            "[[7, 8, 9], [4, 5, 6]]",
+            1,
+            json!({"items": "number", "length": 3, "vector": true}),
+            json!([4, 5, 6]),
+        ),
+        (
+            "alone",
+            "array(vector(3), 1)",
+            "[[7, 8, 9]]",
+            0,
+            json!({"items": "number", "length": 3, "vector": true}),
+            json!([7, 8, 9]),
+        ),
+        (
+            "word",
+            "string()",
+            "'abc'",
+            0,
+            json!("string"),
+            json!("abc"),
+        ),
+        ("loose", "any()", "[7, 8, 9]", 2, json!("any"), json!(9)),
+    ];
+    for (id, shape, value, position, ..) in &cases {
+        let source = format!(
+            "export default {{ outputs: {{ value: {shape} }}, execute: () => ({{ value: {value} }}) }}"
+        );
+        engine.register(id, source).await.unwrap();
+        let item = format!("item-{id}");
+        nodes.push(json!({"id": id, "kind": id}));
+        nodes.push(json!({"id": item, "kind": "item", "config": {"position": position}}));
+        wires.push(
+            json!({"from": {"node": id, "port": "value"}, "to": {"node": item, "port": "list"}}),
+        );
+    }
+    let graph: Graph =
+        serde_json::from_value(json!({"nodes": nodes, "connections": wires})).unwrap();
+    let mut plan = engine.compile(&graph).unwrap();
+    let shape = |id: &str| serde_json::to_value(&plan.interfaces()[id].outputs["item"]).unwrap();
+    assert_eq!(shape("free"), "any");
+    for (id, .., wanted, _) in &cases {
+        assert_eq!(shape(&format!("item-{id}")), *wanted, "{id}");
+    }
+    let results = plan.run().unwrap();
+    for (id, .., wanted) in &cases {
+        assert_eq!(results[&format!("item-{id}")]["item"], *wanted, "{id}");
+    }
+}
+
+#[tokio::test]
 async fn sort_keeps_equal_keys_in_place_and_puts_empty_ones_last() {
     let list = ("list", "string()", json!(["a", "b", "c", "d", "e"]));
     let given = [list, ("by", "number()", json!([2, null, 1, 2, 1]))];

@@ -8,7 +8,7 @@ use crate::editor::{
     controls::{Input, Target},
     layout::{LEGEND_SIZE, VALUE_PAD},
 };
-use gemma::{Housing, NodeGroup, Place};
+use gemma::{NodeGroup, Place};
 
 pub(in crate::editor) const ADD_INPUT: &str = "Add input";
 pub(in crate::editor) const ADD_OUTPUT: &str = "Add output";
@@ -243,7 +243,7 @@ impl Editor {
             self.trouble(&group.id, &issues),
             self.chosen(data).then(|| rgb(BLUE).into()),
         ];
-        self.shell(Housing::Panel, cx)
+        self.shell(cx)
             .child(self.rails(data.layout))
             .child(header)
             .child(self.window_inside(data, group, &troubles))
@@ -268,7 +268,7 @@ impl Editor {
             data.layout,
             scale,
         );
-        self.shell(Housing::Panel, cx)
+        self.shell(cx)
             .child(header.child(instruments::grip(scale)))
             .children(self.port_labels(data, true, true, cx))
             .children(outlines(

@@ -611,14 +611,14 @@ async fn objects_are_copied_and_moved_as_one_thing() {
         r#"
         const placement = transforms.from({ position: [0, 2, 1], rotation: [0, 0, 30], scale: [1, 3, 1] }), material = { tint: [1, 0, 0, 1] };
         const parts = [{ name: "post", geometry: solid(), placement, material }, { name: "foot", geometry: solid({ width: 2 }) }];
-        const moved = columns(spread({ original: parts[0].geometry, elements: placement })).position, foot = columns(parts[1].geometry).position;
+        const moved = columns(spread({ original: parts[0].geometry, elements: [placement] })).position, foot = columns(parts[1].geometry).position;
         const both = createMesh({ position: types.vector(3) }, { position: [...moved, ...foot] }), size = 3 * 36;
         const place = { position: [5, 1, 0], rotation: [10, 20, 30], scale: [2, 1, 1] };
-        for (const elements of [[place, { position: [-3, 0, 2] }], transforms.from(place)]) for (const held of ["Origin", "Middle", "Base"]) {
+        for (const elements of [[place, { position: [-3, 0, 2] }], [transforms.from(place)]]) for (const held of ["Origin", "Middle", "Base"]) {
             const copies = spread({ original: parts, elements, held }), whole = columns(spread({ original: both, elements, held })).position;
             copies.forEach(({ geometry }, i) => {
                 const { position } = columns(geometry);
-                for (let k = 0; k < (elements.length ?? 1); k++)
+                for (let k = 0; k < elements.length; k++)
                     expect(near(row(position, k, size), row(whole, 2 * k + i, size), 1e-5), held, i, k);
             });
             expect(copies[0].name === "post" && copies[0].material === material && !copies[0].placement, copies[0]);

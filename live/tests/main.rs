@@ -79,7 +79,7 @@ fn a_camera_shows_its_newest_picture_while_the_project_plays() {
     let first = show.past(0);
     let later = show.past(first + 5);
 
-    until(|| camera.count() > later + 10);
+    until(|| camera.count() > later + 15);
     let waiting = show.past(later);
     assert!(show.past(waiting) > later + 10);
 

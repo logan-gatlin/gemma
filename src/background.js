@@ -4,7 +4,7 @@ export default (api) => {
     pack, unpack, opening, perform, spawn, each, pictures, items, disk, kept, watch } = api;
   const THREADS = 8;
   const IDLE = 30_000;
-  const GRACE = 100;
+  const GRACE = 100, TRIFLE = 10;
   const BUDGET = watch.budget || 2_000;
   const PATIENCE = BUDGET / 2;
   const HANGS = 2.5 * BUDGET;
@@ -168,8 +168,11 @@ export default (api) => {
     if (waiting.delete(run)) return;
     const { thread } = run;
     thread.port.postMessage("abort");
-    setTimeout(() => {
+    const starved = thread.starved();
+    setTimeout(function stop() {
       if (thread.run !== run) return;
+      const more = starved();
+      if (more >= TRIFLE) return setTimeout(stop, more);
       release(thread, true);
       pump();
     }, thread.native() ? NATIVE_GRACE : GRACE);
@@ -189,9 +192,15 @@ export default (api) => {
       cancel(run);
       start(job, values);
     } else if (!values.step.def.remembers) {
-      run.outdated ??= clocks.wall();
-      const { limit = HANGS } = job, waited = clocks.wall() - run.outdated;
-      if (waited < (edited(run.step, values.step) ? PATIENCE : limit)) return;
+      run.outdated ??= { since: clocks.wall(), starved: run.thread.starved() };
+      const { limit = HANGS } = job, { outdated } = run, most = edited(run.step, values.step) ? PATIENCE : limit;
+      let waited = clocks.wall() - outdated.since;
+      if (waited >= most) {
+        const starved = outdated.starved();
+        outdated.since += starved;
+        waited -= starved;
+      }
+      if (waited < most) return;
       if (waited >= limit) job.limit = 2 * limit;
       cancel(run);
       start(job, values);
@@ -334,6 +343,7 @@ export default (api) => {
     pictures.flush();
     const thread = threadFor(step);
     Atomics.store(thread.flag, 0, 0);
+    watch.awaited = thread.starved();
     post(thread, run, "export");
     setImmediate(() => {
       if (thread.run === run) release(thread, true);
@@ -357,9 +367,11 @@ export default (api) => {
     return done();
   }
 
-  function shutdown() {
+  async function shutdown() {
     sync();
-    return settle(100, () => !threads.size && !ending.size);
+    const starved = [...threads.values(), ...ending].map(thread => thread.starved());
+    for (let ms = GRACE; ms >= TRIFLE; ms = Math.max(0, ...starved.map(more => more())))
+      if (await settle(ms, () => !threads.size && !ending.size)) return;
   }
 
   function serve(port, reply) {

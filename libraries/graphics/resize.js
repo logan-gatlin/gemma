@@ -1,9 +1,8 @@
 import { choice, gp, input, instruments, mediaError, texture, ui, union, vector } from "@gemma/core";
-import { resample } from "./resample.js";
+import { pixels, resample, widest } from "./resample.js";
 
 const { abs, max, min, round } = Math;
-const modes = ["whole", "fill", "stretch", "keep"], most = 8192;
-const pixels = size => size && (size.texture ? [size.texture.width, size.texture.height] : size.map(n => max(1, min(most, round(n)))));
+const modes = ["whole", "fill", "stretch", "keep"];
 
 function placed([width, height], [w, h], mode, align) {
   const by = mode === "whole" ? min(w / width, h / height) : mode === "fill" ? max(w / width, h / height) : 1;
@@ -85,7 +84,7 @@ export default {
     return [
       ui.ports(face, { input: "image", output: "image" }),
       size?.texture ? ui.ports(ui.readout(instruments.extent(size)), { input: "size" })
-        : ui.vector("size", ["Width", "Height"], { step: 1, min: 1, max: most }),
+        : ui.vector("size", ["Width", "Height"], { step: 1, min: 1, max: widest }),
       instruments.bank("fit", modes, { labels: ["Whole", "Fill", "Stretch", "Keep"] }),
       ui.vector("align", ["Across", "Up"], { step: 0.1, min: -1, max: 1 }),
     ];
