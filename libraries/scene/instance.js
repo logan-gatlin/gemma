@@ -1,93 +1,50 @@
-import { array, choice, color, input, instruments, mesh, number, role, ui, union, vector } from "@gemma/core";
+import { array, choice, instruments, mesh, ui, union, vector } from "@gemma/core";
 import { drawing } from "@gemma/graphics";
-import { pan } from "@gemma/graphics/board.js";
-import { placed } from "@gemma/motion/elements.js";
-import { arrangeCopies, copiesOf, holds, isMesh, makeCopies } from "./copies.js";
-import { home, look, screen } from "./copies-screen.js";
-import { fields, glass, letters, reading } from "./rows.js";
+import { boxOf, copied, copiesOf, holds, isMesh } from "./copies.js";
+import { extentOf, home, look, screen, width } from "./copies-screen.js";
+import { spot } from "./places.js";
+import { plural, reading } from "./rows.js";
 import { previewBox } from "./primitives.js";
 
-const places = Array.from({ length: 9 }, (_, i) => [(i % 3 - 1) * 1.6, 0, (Math.floor(i / 3) - 1) * 1.6]);
-const sampleGrid = () => ({ original: previewBox(), elements: places });
-
-const { max, min } = Math;
-const keys = ["original", "elements", "amount", "move", "turn", "scale", "color", "opacity"];
-
-const wide = 254;
-const bars = amounts => ui.fixed(wide, 28, glass(draw => {
-  const top = max(1, ...amounts), count = min(amounts.length, 120), step = (wide - 16) / count;
-  let d = "";
-  for (let i = 0; i < count; i++) {
-    const tall = max(1, 18 * max(0, amounts[Math.floor(i * amounts.length / count)]) / top), x = 8 + i * step;
-    d += `M${x.toFixed(2)} 23V${(23 - tall).toFixed(2)}H${(x + step - min(1.4, step * 0.3)).toFixed(2)}V23Z`;
-  }
-  if (d) draw.path(d, { fill: instruments.mint });
-}));
+const sampleGrid = Array.from({ length: 9 }, (_, i) => [(i % 3 - 1) * 1.6, 0, (Math.floor(i / 3) - 1) * 1.6]);
 
 export default {
   name: "Instance",
-  description: "Copies of one drawing or mesh, each posed by an amount of its own",
-  tags: ["copy", "copies", "clone", "cloner", "duplicate", "repeat", "scatter", "geometry", "blocks", "wave", "stagger", "falloff",
-    "move", "rotate", "scale", "tint", "color", "opacity", "2d", "3d"],
+  description: "Copy a drawing or a mesh to every place of a list",
+  tags: ["copy", "copies", "clone", "cloner", "duplicate", "repeat", "scatter", "geometry", "blocks", "2d", "3d"],
   accent: "#8fd0c0",
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round">
     <rect x="2" y="9.5" width="4" height="6" fill="currentColor"/><rect x="7" y="6" width="4" height="9.5"/><rect x="12" y="2.5" width="4" height="13"/>
   </svg>`,
   inputs: {
     original: union(drawing(), mesh({ position: vector(3) })),
-    elements: placed,
-    amount: input(union(number(), array(number())), 1),
-    move: input(union(vector(2), vector(3)), [0, 0, 0]),
-    turn: input(union(number(), vector(3)), [0, 0, 0]),
-    scale: input(union(number(), vector(2), vector(3)), [1, 1, 1]),
-    color: role("optional", color()),
-    opacity: input(number(), 1),
+    elements: array(spot),
   },
   config: { held: "Origin", view: home },
   validate: {
-    amount: value => typeof value === "number", move: value => value.length === 3,
-    turn: value => value.length === 3, scale: value => value.length === 3,
     held: choice(...holds),
     view: value => Array.isArray(value) && value.length === 2 && value.every(Number.isFinite) && Math.abs(value[1]) <= 90,
   },
   outputs: ({ shapes, connected }) => ({ copies: connected.includes("original") ? copiesOf(shapes.original) : drawing() }),
-  labels: { inputs: { elements: "Places", amount: "Strength" } },
+  labels: { inputs: { original: "Drawing or mesh", elements: "Places" } },
   pixels: ["original"],
-  execute({ inputs, config, connected }) {
-    const missing = keys.some(key => inputs[key] == null && (key !== "color" || connected.includes(key)));
-    return { copies: missing ? null : makeCopies(inputs, config) };
+  execute({ inputs: { original, elements }, config: { held } }) {
+    return { copies: original && elements && copied(original, elements, held).copies || null };
   },
   actions: { look },
   display(context) {
-    const { config, ports } = context;
-    const values = Object.fromEntries(keys.map(key => [key, instruments.sample(context, key)])), { original, amount, color } = values;
-    const preview = !ports.original.connected && !ports.elements.connected && !Array.isArray(amount);
-    const shown = preview ? { ...values, ...sampleGrid() } : values;
-    const fault = instruments.lacking(ports, preview ? keys.slice(2) : keys), made = fault ? { fault } : arrangeCopies(shown, config);
-
-    const flat = original && !isMesh(original), many = Array.isArray(amount);
-    const row = (key, cells) => ui.ports(ui.row(cells), { input: key });
-    const told = (key, hint, text) => ui.ports(reading(
-      !ports[key].connected ? hint : values[key] == null ? "—" : text(values[key]), values[key] != null, wide), { input: key });
-    const count = (n, one) => n.toLocaleString("en") + " " + one + (n === 1 ? "" : "s");
-    return [ui.row([
-      ui.column([
-        told("original", "Drawing or mesh", value => isMesh(value) ? "Mesh, " + count(value.vertices / 3, "triangle") : "Drawing"),
-        told("elements", "Points", value => count(value.length, "place")),
-        many ? row("amount", [bars(amount)])
-          : instruments.scaleField(context, "amount", { width: wide, step: 0.01, span: [0, 1] }),
-        ui.column([
-          ui.column([letters([0, 1, 2]), row("move", fields(context, "move", [0, 1, flat ? null : 2]))], { gap: "tight" }),
-          row("turn", fields(context, "turn", [0, 1, 2])),
-          row("scale", fields(context, "scale", [0, 1, flat ? null : 2])),
-        ], { gap: "normal" }),
-        row("color", [ui.fill({ width: wide, height: 28 }, pan(color && [...color.slice(0, 3), color[3] ?? 1].map(n => max(0, min(1, n)))))]),
-        instruments.scaleField(context, "opacity", { width: wide, format: "percentage", min: 0, max: 1, span: [0, 1] }),
-      ]),
-      ui.column([
-        ui.ports(screen(shown, made, config, context.output("copies"), ports.amount.connected, preview), { output: "copies" }),
-        instruments.bank("held", holds, { label: "Held at" }),
-      ]),
-    ], { gap: "section", align: "start" })];
+    const { config: { held, view }, ports } = context, preview = !ports.original.connected && !ports.elements.connected;
+    const [original, elements] = preview ? [previewBox(), sampleGrid] : [ports.original.value, ports.elements.value];
+    const fault = !preview && instruments.lacking(ports), { places, ...made } = fault ? { fault } : copied(original, elements, held);
+    const told = (key, hint, text) => ui.ports(reading(ports[key].connected ? ports[key].value ? text(ports[key].value) : "—" : hint,
+      !!ports[key].value, width), { input: key });
+    return [ui.column([
+      told("original", "Drawing or mesh", value => isMesh(value) ? "Mesh, " + plural(value.vertices / 3, "triangle") : "Drawing"),
+      told("elements", "Points", value => plural(value.length, "place")),
+      ui.ports(screen({
+        original, places, view, preview, ...made, none: "No copies", extent: places && extentOf(boxOf(original), places.map(({ transform }) => transform)),
+      }), { output: "copies" }),
+      instruments.bank("held", holds, { label: "Held at", width }),
+    ])];
   },
 };

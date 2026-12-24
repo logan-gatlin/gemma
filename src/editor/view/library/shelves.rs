@@ -651,8 +651,8 @@ mod tests {
             "Graphics",
             "Draw paths, mix colors and composite images",
             "Cel cel, Color color, Composite composite, Frame Pass frame-pass, Image image, \
-             Image Pass image-pass, Mask mask, Mix mix, Paint paint, Path path, Refine Edge refine-edge, \
-             Remove Background remove-background, Sample Path sample-path, Select select, Shape shape, \
+             Image Pass image-pass, Mask mask, Mix mix, Paint paint, Path path, Pick Text pick-text, Refine Edge refine-edge, \
+             Remove Background remove-background, Sample Path sample-path, Shape shape, \
              Text Layout text-layout, Tone Map tone-map, Trim Path trim-path",
         ),
         (
@@ -661,7 +661,7 @@ mod tests {
             "Transform geometry and project it through a camera",
             "Apply Transform apply-transform, Attach to Surface attach-to-surface, Camera camera, \
              Deform deform, Distribute distribute, Extrude extrude, Instance instance, Lens lens, \
-             Light light, Material material, Mesh mesh, Motion Map motion-map, Object object, Parent parent, \
+             Light light, Material material, Mesh mesh, Motion Map motion-map, Object object, Parent parent, Pose pose, \
              Project Point project-point, Render render, Surface Shader surface-shader, Sweep sweep, \
              Transform transform, Transform 3D transform-3d, Wrap Drawing wrap-drawing",
         ),

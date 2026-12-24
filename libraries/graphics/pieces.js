@@ -1,14 +1,15 @@
 import { array, number, string, struct, vector } from "@gemma/core";
 import { drawing, transform } from "./drawing.js";
+import { typeset } from "./typeset.js";
 
 const range = vector(2);
 const type = array(struct({
   id: string(), index: number(), order: number(), position: vector(2), drawing: drawing(),
   text: string(), characters: range, words: range, lines: range,
-}, "text element"));
+}, "text piece"));
 export const pieces = () => type;
 
-const { PI, cos, max, min, round, sin } = Math;
+const { round } = Math;
 const tidy = n => round(n * 1e6) / 1e6 || 0;
 const tidied = ({ contours }) => ({ contours: contours.map(({ closed, knots }) => ({ closed, knots: knots.map(knot => knot.map(tidy)) })) });
 const moved = (drawing, matrix) => ({ layers: transform(drawing, matrix).layers.map(layer => ({ ...layer, path: tidied(layer.path) })) });
@@ -56,22 +57,7 @@ export function assemble(elements) {
   return { layers };
 }
 
-const faded = (paint, alpha) => Array.isArray(paint) ? [...paint.slice(0, 3), tidy(paint[3] * alpha)]
-  : { ...paint, stops: paint.stops.map(stop => [...stop.slice(0, 4), tidy(stop[4] * alpha)]) };
-
-export function pose(element, { shift, rotation, scale, opacity }, away) {
-  if (!away) return element;
-  const size = max(0, 1 + (scale - 1) * away), angle = rotation * away * PI / 180;
-  const alpha = 1 + (max(0, min(1, opacity)) - 1) * max(0, min(1, away));
-  const x = size * cos(angle), y = size * sin(angle);
-  const { layers } = size === 1 && !angle ? element.drawing : moved(element.drawing, [x, y, -y, x, 0, 0]);
-  return {
-    ...element,
-    position: element.position.map((n, axis) => tidy(n + shift[axis] * away)),
-    drawing: { layers: layers.map(({ fill, stroke, ...layer }) => ({
-      ...layer,
-      ...(fill && { fill: faded(fill, alpha) }),
-      ...(stroke && { stroke: { ...stroke, paint: faded(stroke.paint, alpha) } }),
-    })) },
-  };
-}
+let example;
+export const specimen = () => example ??= cut(typeset({
+  text: "Aa Bb\nCc Dd", size: 168, weight: "Medium", align: "Center", position: [0, 0], tracking: 0, leading: 1.25,
+}), "Characters", [0.12, 0.16, 0.16, 1]);

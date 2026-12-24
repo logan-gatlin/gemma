@@ -675,7 +675,7 @@ async fn range_places_a_value_between_two_ends() {
         (0.5, 1., -1., Some(0.25)),
         (150., 0., 100., Some(1.5)),
         (0., -1.7e308, 1.7e308, Some(0.5)),
-        (3., 3., 3., None),
+        (1., 1., 1., Some(0.)),
     ] {
         let config = Values::from([("low".into(), json!(low)), ("high".into(), json!(high))]);
         let inputs = Values::from([("value".into(), json!(value))]);

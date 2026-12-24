@@ -34,6 +34,8 @@
       "tone-map": "./tone-map.js",
       "blur": "./blur.js",
       "levels": "./levels.js",
+      "recolor": "./recolor.js",
+      "resize": "./resize.js",
       "shape": "./shape.js",
       "path": "./path.js",
       "paint": "./paint.js",
@@ -41,7 +43,7 @@
       "trim-path": "./trim-path.js",
       "sample-path": "./sample-path.js",
       "text-layout": "./text-layout.js",
-      "select": "./select.js"
+      "pick-text": "./pick-text.js"
     }
   }
 }

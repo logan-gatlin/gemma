@@ -6,4 +6,4 @@ export { drawing, colorAt, transform, bounds, data, markup } from "./drawing.js"
 export { pixels, picture } from "./picture.js";
 export { font, weights } from "./font.js";
 export { typeset } from "./typeset.js";
-export { pieces, units, cut, assemble, silhouette, pose } from "./pieces.js";
+export { pieces, units, cut, assemble, silhouette, specimen } from "./pieces.js";

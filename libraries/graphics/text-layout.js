@@ -55,6 +55,7 @@ export default {
     color: role("optional", color()),
   },
   outputs: { drawing: drawing(), path: path(), elements: pieces() },
+  labels: { outputs: { elements: "Text pieces" } },
   config: { weight: "Regular", align: "Center", unit: "Characters", square: 100 },
   validate: {
     weight: choice(...weights), align: choice("Left", "Center", "Right"), unit: choice(...Object.keys(units)), square: squareRule,

@@ -137,7 +137,7 @@ async fn library() -> Option<Engine> {
         let source = source.replace("ROOT", env!("CARGO_MANIFEST_DIR"));
         engine.register(kind, source).await.unwrap();
     }
-    for kind in ["delay", "motion-map"] {
+    for kind in ["delay", "motion-map", "resize"] {
         engine.register(kind, library_node(kind)).await.unwrap();
     }
     let probe = graph(json!([{"id": "flat", "kind": "flat"}]), &[]);
@@ -238,6 +238,41 @@ async fn a_blur_is_as_wide_as_its_radius_however_small_its_copies() {
     for (radius, wanted) in radii.iter().zip([2., 6., 40., 130.]) {
         assert!((radius / wanted - 1.).abs() < 0.01, "{radii:?}");
     }
+}
+
+#[tokio::test]
+async fn a_resized_picture_lies_where_it_is_aligned() {
+    let Some(mut engine) = library().await else {
+        return;
+    };
+    let nodes = json!([
+        {"id": "flat", "kind": "flat", "config": {"color": [1, 0, 0, 1]}},
+        {"id": "whole", "kind": "resize", "config": {"size": [8, 8], "align": [0, 1]}},
+        {"id": "fill", "kind": "resize", "config": {"size": [3, 3], "fit": "fill"}},
+        {"id": "keep", "kind": "resize", "config": {"size": [6, 4], "fit": "keep", "align": [1, -1]}},
+    ]);
+    let ends = ["whole:image", "fill:image", "keep:image"].map(|end| ("flat:image", end));
+    let mut plan = engine.compile(&graph(nodes, &ends)).unwrap();
+    plan.run().unwrap();
+    let mut covered = |node, width: usize| {
+        let MediaBuffer::Bytes(bytes) = plan.read_buffer(node, "image", None).unwrap() else {
+            panic!("expected bytes")
+        };
+        let alphas: String = bytes
+            .chunks(4)
+            .map(|c| if c[3] == 255 { '#' } else { '.' })
+            .collect();
+        let rows: Vec<_> = (0..alphas.len() / width)
+            .map(|y| alphas[y * width..][..width].to_owned())
+            .collect();
+        rows
+    };
+    assert_eq!(
+        covered("whole", 8),
+        [["########"; 4], ["........"; 4]].concat()
+    );
+    assert_eq!(covered("fill", 3), ["###"; 3]);
+    assert_eq!(covered("keep", 6), ["......", "......", "..####", "..####"]);
 }
 
 #[tokio::test]

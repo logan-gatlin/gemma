@@ -42,6 +42,7 @@
       "attach-to-surface": "./attach-to-surface.js",
       "wrap-drawing": "./wrap-drawing.js",
       "distribute": "./distribute.js",
+      "pose": "./pose.js",
       "instance": "./instance.js",
       "camera": "./camera.js",
       "lens": "./lens.js",

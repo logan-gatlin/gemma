@@ -13,7 +13,7 @@ use std::{
 type Vec3 = [f64; 3];
 
 const ROOT: &str = env!("CARGO_MANIFEST_DIR");
-const NODES: [&str; 15] = [
+const NODES: [&str; 16] = [
     "camera",
     "lens",
     "project-point",
@@ -23,6 +23,7 @@ const NODES: [&str; 15] = [
     "object",
     "material",
     "instance",
+    "pose",
     "transform-3d",
     "apply-transform",
     "list",
@@ -910,11 +911,13 @@ async fn copies_show_like_the_same_things_set_up_one_by_one(mut engine: Engine) 
                 .node("original", "mesh", mesh.clone())
                 .node("stands", "stands", json!({"stands":copies}))
                 .node("gold", "vectors", json!({"value":[gold]}))
-                .node("copies", "instance", config)
+                .node("poses", "pose", config)
+                .node("copies", "instance", json!({}))
                 .cable("original:mesh", "copies:original")
-                .cable("stands:elements", "copies:elements")
-                .cable("stands:amounts", "copies:amount")
-                .cable("gold:first", "copies:color")
+                .cable("stands:elements", "poses:elements")
+                .cable("stands:amounts", "poses:amount")
+                .cable("gold:first", "poses:color")
+                .cable("poses:elements", "copies:elements")
                 .cable("copies:copies", "render:mesh");
             let [single, together] = [single, together].map(|scene| shoot(&mut engine, &scene));
             let rays = (0..192 * 108).step_by(7).map(|i| [i % 192, i / 192]);
@@ -1001,10 +1004,12 @@ async fn a_faint_copy_lets_through_what_is_behind_it() {
             .node("mesh", "mesh", json!({"divisions":1}))
             .node("white", "vectors", json!({"value":[[1, 1, 1]]}))
             .node("stands", "stands", json!({"stands":[[[0, 0, 0], 0, 1]]}))
-            .node("copy", "instance", json!({"opacity":opacity}))
+            .node("pose", "pose", json!({"opacity":opacity}))
+            .node("copy", "instance", json!({}))
             .cable("mesh:mesh", "copy:original")
-            .cable("stands:elements", "copy:elements")
-            .cable("white:first", "copy:color")
+            .cable("stands:elements", "pose:elements")
+            .cable("white:first", "pose:color")
+            .cable("pose:elements", "copy:elements")
             .cable("copy:copies", "render:mesh");
         let mut plan = engine.compile(&scene.graph()).unwrap();
         plan.run().unwrap();

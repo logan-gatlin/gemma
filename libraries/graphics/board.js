@@ -8,13 +8,19 @@ const sizes = [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000];
 export const squareRule = value => Number.isFinite(value) && value > 0;
 squareRule.message = "expected a number above zero";
 
-export function view({ width, height, square }) {
-  const scale = pitch / square, x0 = width / 2, y0 = height / 2;
+export function view({ width, height, square, scale = pitch / square, center = [0, 0] }) {
+  const x0 = width / 2 - center[0] * scale, y0 = height / 2 + center[1] * scale;
   return {
-    scale, matrix: [scale, 0, 0, -scale, x0, y0],
+    scale, center, matrix: [scale, 0, 0, -scale, x0, y0],
     at: ([x, y]) => [x0 + x * scale, y0 - y * scale],
     from: ([x, y]) => [(x - x0) / scale, (y0 - y) / scale],
   };
+}
+
+export function around(box, size, rim) {
+  if (!box) return view({ ...size, square: 100 });
+  const [left, bottom, right, top] = box, scale = Math.min((size.width - 2 * rim) / (right - left), (size.height - 2 * rim) / (top - bottom));
+  return view({ ...size, center: [(left + right) / 2, (bottom + top) / 2], scale: Number.isFinite(scale) ? scale : 1 });
 }
 
 export function settle(value, square, fine) {
@@ -22,9 +28,10 @@ export function settle(value, square, fine) {
   return Number((Math.round(value / step) * step).toFixed(6)) || 0;
 }
 
+export const blank = ({ draw }, { width, height }) => draw.rect(0, 0, width, height, { fill: gp.linear("#f7f3e4", "#ebe6d2") });
 export function paper(p, { width, height }) {
-  const { draw, path } = p, { linear } = gp;
-  draw.rect(0, 0, width, height, { fill: linear("#f7f3e4", "#ebe6d2") });
+  const { path } = p;
+  blank(p, { width, height });
   let grid = "";
   for (let x = width / 2 % pitch; x < width; x += pitch) grid += `M${x} 1V${height}`;
   for (let y = height / 2 % pitch; y < height; y += pitch) grid += `M1 ${y}H${width - 1}`;
@@ -170,12 +177,13 @@ export function pan(color) {
 }
 
 export function board({ width, height, square, squares = sizes, keys, sheet = paper, picture }, paint, parts = []) {
-  const { linear } = gp, tall = height + scaleHeight;
+  const { linear } = gp, ruled = square !== undefined, tall = height + (ruled ? scaleHeight : 0);
   const step = by => keys ? ui.action(keys, { by }) : ui.set("square", stepped(squares, square, by));
   const layer = paint => instruments.face(width, tall, paint).absolute().inset(0);
   const front = layer(p => {
     const { draw, text } = p;
     paint(p);
+    if (!ruled) return p.lip(0, 0, width, height, { ends: 5 });
     p.lip(0, 0, width, height + 1, { ends: 5 });
     draw.rect(0, height, width, scaleHeight, { fill: "#39454a", shadow: { y: -1, blur: 2, color: "#0b101360" } });
     draw.rect(0, height + 1, width, scaleHeight - 1, { fill: linear("#fbfcfb", "#a9b4b7") });
@@ -189,8 +197,7 @@ export function board({ width, height, square, squares = sizes, keys, sheet = pa
     .child(interior)
     .child(layer(({ draw }) => draw.rect(0, 0, width, tall, { radius: 3, stroke: "#39454a", strokeWidth: 1.4 })))
     .children(parts)
-    .child(key("−", step(-1)).left(5).top(height + 3))
-    .child(key("+", step(1)).right(5).top(height + 3)));
+    .children(ruled ? [key("−", step(-1)).left(5).top(height + 3), key("+", step(1)).right(5).top(height + 3)] : []));
 }
 
 export const strip = (label, key, prints) => ui.select(key, {

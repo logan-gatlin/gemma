@@ -17,8 +17,8 @@ const sticker = { layers: [
   { path: { contours: [polygon({ width: 230, height: 230, sides: 3 })] }, fill: [1, 0.93, 0.6, 1] },
 ] };
 
-const wrapped = kept((faces, face, u, v, angle, scale, unit, sheet, ...drawings) => {
-  const spot = locate(faces, { face, u, v }), cuts = spot && spread(faces, drawings, spot, { angle, scale: scale / unit });
+const wrapped = kept((faces, face, u, v, angle, unit, sheet, ...drawings) => {
+  const spot = locate(faces, { face, u, v }), cuts = spot && spread(faces, drawings, spot, { angle, scale: 1 / unit });
   return spot && { pieces: pieces(faces, cuts), net: net(faces, cuts, { unit, bare: sheet === "Clear" }) };
 });
 
@@ -50,29 +50,28 @@ export default {
     u: input(number(), 0.5),
     v: input(number(), 0.5),
     angle: input(number(), 0),
-    scale: input(number(), 1),
-    unit: input(number(), 300),
+    pixels: input(number(), 300),
   },
   outputs: { pieces: Pieces, net: drawing() },
-  labels: { outputs: { pieces: "Drawing pieces", net: "Flat net" } },
+  labels: { inputs: { pixels: "Pixels per unit" }, outputs: { pieces: "Drawing pieces", net: "Flat net" } },
   config: { sheet: "Paper", view: home },
   validate: {
     sheet: choice("Paper", "Clear"),
     view: v => Array.isArray(v) && v.length === 2 && v.every(Number.isFinite) && Math.abs(v[1]) <= 90,
   },
   execute({ inputs, config }) {
-    const { mesh, face, u, v, angle, scale, unit } = inputs;
-    if ([mesh, face, u, v, angle, scale, unit].includes(null)) return null;
-    return wrapped(mesh.faces, face, u, v, angle, scale, Math.max(1, unit), config.sheet, ...layers(inputs).map(name => inputs[name]).filter(Boolean));
+    const { mesh, face, u, v, angle, pixels } = inputs;
+    if ([mesh, face, u, v, angle, pixels].includes(null)) return null;
+    return wrapped(mesh.faces, face, u, v, angle, Math.max(1, pixels), config.sheet, ...layers(inputs).map(name => inputs[name]).filter(Boolean));
   },
   actions: { ...actions, look: sights(low).look },
   display(context) {
     const { config, ports } = context, read = key => instruments.sample(context, key), locked = key => ports[key].connected;
     const preview = !locked("mesh"), mesh = preview ? previewBox() : ports.mesh.value, names = layers(ports);
-    const [face, u, v, angle, scale] = ["face", "u", "v", "angle", "scale"].map(read), unit = Math.max(1, read("unit") ?? 1);
+    const [face, u, v, angle] = ["face", "u", "v", "angle"].map(read), pixels = read("pixels"), unit = Math.max(1, pixels ?? 1);
     const spot = mesh && ![face, u, v].includes(null) ? locate(mesh.faces, { face, u, v }) : null, cut = context.output("pieces");
     const given = names.map(name => ports[name].value).filter(Boolean), shown = !preview ? { pieces: cut, net: context.output("net") }
-      : spot && angle !== null && scale !== null && wrapped(mesh.faces, face, u, v, angle, scale, unit, config.sheet, ...given.length ? given : [sticker]);
+      : spot && angle !== null && pixels !== null && wrapped(mesh.faces, face, u, v, angle, unit, config.sheet, ...given.length ? given : [sticker]);
     const setting = (key, options) => instruments.scaleField(context, key, { width, ...options });
     const jacks = ["mesh", ...names, "drawing"], note = instruments.lacking(ports, ["mesh"]) ?? "—";
     const missing = mesh && !spot && ![face, u, v].includes(null) && "No face " + face;
@@ -85,18 +84,17 @@ export default {
           setting("u", { step: 0.01, span: [0, 1] }),
           setting("v", { step: 0.01, span: [0, 1] }),
           setting("angle", { unit: "°", step: 1, pitch: 5 }),
-          setting("scale", { format: "percentage", pitch: 0.1 }),
-          setting("unit", { unit: "px", min: 1, step: 10, pitch: 10 }),
+          setting("pixels", { unit: "px", min: 1, step: 10, pitch: 10 }),
         ], { gap: "joined" }),
       ], { gap: "section" }),
       ui.column([
         mat({
-          preview, mesh, spot, angle, net: shown?.net, unit, bare: config.sheet === "Clear",
+          preview, mesh, spot, angle, net: shown?.net, unit, sized: pixels !== null, bare: config.sheet === "Clear",
           held: locked("u") && locked("v"), fixed: locked("angle"), note,
         }),
         ui.column([
           ui.ports(missing ? words(missing, instruments.amber) : covered(mesh?.faces, cut), { output: "pieces" }),
-          ui.ports(sized(mesh?.faces, unit), { output: "net" }),
+          ui.ports(sized(pixels !== null && mesh?.faces, unit), { output: "net" }),
           instruments.bank("sheet", ["Paper", "Clear"], { label: "Backing" }),
         ]),
       ], { gap: "section" }),

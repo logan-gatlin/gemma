@@ -2,10 +2,10 @@ import { gp, instruments, ui } from "@gemma/core";
 import { dash, markup, polyline } from "@gemma/graphics";
 import { grip, pin as peg, proof } from "@gemma/graphics/board.js";
 import { along, at, axes, chain, inverse, nearest, plan } from "./attachment.js";
-import { reach, settle, start, trail, turn } from "./surface-view.js";
+import { mark, reach, settle, start, trail, turn } from "./surface-view.js";
 import { rhythm, unfold } from "./unfolding.js";
 
-const { hypot, max, min } = Math;
+const { ceil, hypot, log10, max, min } = Math;
 const table = { width: 300, height: 230, margin: 27 }, arm = 22;
 
 function arrange(faces) {
@@ -54,7 +54,14 @@ function pointer(ways, angle) {
   return tip.map(n => n * arm / length);
 }
 
-export function mat({ preview, mesh, spot, angle, net, unit, bare, held, fixed, note }) {
+function ruler({ path, text }, scale, unit) {
+  const units = 10 ** ceil(log10(16 / scale)), end = 10 + units * scale, y = table.height - 11, ink = "#d8f0e0";
+  const [long, pixels] = [units, units * unit].map(n => instruments.formatNumber("default", n, { compact: true }).text);
+  path(`M10 ${y - 4}V${y + 4}M10 ${y}H${end}M${end} ${y - 4}V${y + 4}`, ink, 1.4);
+  text(end + 7, y + 4, `${long} ${units === 1 ? "unit" : "units"} = ${pixels} px`, ink, 12, "start");
+}
+
+export function mat({ preview, mesh, spot, angle, net, unit, sized, bare, held, fixed, note }) {
   const { width, height } = table, faces = mesh?.faces, sheet = faces?.length ? arrange(faces) : null, { linear } = gp;
   const layer = paint => instruments.face(width, height, paint).absolute().left(0).top(0).size(width, height);
   const board = gp.div().sizeFull().relative().child(layer(p => {
@@ -84,12 +91,10 @@ export function mat({ preview, mesh, spot, angle, net, unit, bare, held, fixed, 
       if (dashes.length) path(dashes.map(({ knots }) => trail(knots)).join(""), ink + "b0", 1.1);
       if (sheet.outlines.length) path(sheet.outlines.map(points => trail(points.map(sheet.px)) + "Z").join(""), ink, 1.4);
       faces.forEach(({ id }, i) => {
-        const corners = sheet.corners[i].map(sheet.px), [a, b, c] = [corners[0], corners[1], corners.at(-1)];
-        const [one, two] = [b, c].map(q => hypot(q[0] - a[0], q[1] - a[1]));
-        if (min(one, two) < 22) return;
-        const [tx, ty] = a.map((n, k) => n + 8 * (b[k] - a[k]) / one + 8 * (c[k] - a[k]) / two);
-        p.text(tx, ty + 4, String(id), ink + "c0", 11);
+        const at = mark(sheet.corners[i].map(sheet.px));
+        if (at) p.text(at[0], at[1] + 4, String(id), ink + "c0", 11);
       });
+      if (sized) ruler(p, sheet.scale, unit);
       if (tip) {
         p.rod(x, y, ...end, 3.4);
         draw.circle(...end, 5, { fill: fixed ? "#59666b" : "#6e1a12", shadow: p.cast(1.2) });

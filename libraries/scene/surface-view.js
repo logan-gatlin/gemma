@@ -15,6 +15,17 @@ const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a
 const n2 = n => round(100 * n) / 100 || 0;
 export const trail = points => "M" + points.map(([x, y]) => n2(x) + " " + n2(y)).join("L");
 
+export function mark(outline) {
+  const [a] = outline, middle = [0, 1].map(k => outline.reduce((sum, p) => sum + p[k] / outline.length, 0));
+  const between = (a, b, t) => [0, 1].map(k => a[k] + (b[k] - a[k]) * t);
+  const clear = p => outline.every((from, i) => {
+    const to = outline.at(i - 1), way = [0, 1].map(k => to[k] - from[k]), long = way[0] ** 2 + way[1] ** 2;
+    const on = long ? ((p[0] - from[0]) * way[0] + (p[1] - from[1]) * way[1]) / long : 0;
+    return distance(p, between(from, to, max(0, min(1, on)))) >= 7.5;
+  });
+  return Array.from({ length: 41 }, (_, i) => between(a, middle, i / 40)).find(clear);
+}
+
 const steps = 12;
 const shapes = memo(mesh => {
   const [position, uv, face] = ["position", "uv", "face"].map(key => readBuffer(mesh, key)), triangles = new Map();
@@ -163,6 +174,14 @@ function painted({ parts, on }, faces, pieces) {
   return drawn.toSorted((a, b) => a.depth - b.depth).map(({ svg }) => svg).join("");
 }
 
+function* marks(scene, faces) {
+  for (const { id, i, shape } of scene.parts) {
+    const outline = faces[i].corners.map(([u, v]) => shape.flat ? shape.flat(u, v) : shape.nodes[round(u * steps)]?.[round(v * steps)]);
+    const points = outline.every(Boolean) ? outline.map(scene.on) : [], at = points.length && facing(points)[2] > 0 && mark(points);
+    if (at && struck(scene, faces, at)?.id === id) yield { id, at };
+  }
+}
+
 const footing = ({ look, on }, { x, y, z, origin }) => ({
   foot: on(origin), near: look(z)[2] > 0, tips: [x, y, z].map(axis => look(axis).map(n => n * arm)),
 });
@@ -182,6 +201,8 @@ export function solid({ mesh, view, height, pieces, placed, preview, held, fixed
   board.child(layer(p => {
     const { draw } = p, { linear } = gp;
     if (preview) proof(p);
+    if (scene) for (const { id, at: [x, y] } of marks(scene, mesh.faces))
+      for (const [by, ink] of [[1, "#0c1517b0"], [0, instruments.ivory]]) p.text(cx + x, cy - y + 4 + by, String(id), ink, 12);
     if (!stand) return;
     const inks = ["#ff7a66", "#5fdc92", "#6fb4ff"], dim = stand.near ? "" : "70";
     for (const [i, tip] of [...stand.tips.entries()].toSorted(([, a], [, b]) => a[2] - b[2])) {
@@ -242,20 +263,25 @@ function shares(corners, hand) {
   return best;
 }
 
+function struck(scene, faces, hand, only) {
+  let best = null;
+  for (const { id, size, corners } of triangles(scene, faces, only)) {
+    const { away, parts } = shares(corners, hand), mix = values => parts.reduce((sum, part, i) => sum + part * values[i], 0);
+    const depth = mix(corners.map(({ at }) => at[2]));
+    if (!best || away < best.away - 1e-6 || away <= best.away + 1e-6 && depth > best.depth)
+      best = { away, depth, id, size, uv: [0, 1].map(k => mix(corners.map(({ uv }) => uv[k]))) };
+  }
+  return best;
+}
+
 export const actions = height => ({
   look: drag => turned(drag, [width, height]),
   pin(drag) {
     const { start: { view }, dx, dy, shift } = drag, { mesh, spot, face, free } = start(drag), placed = spot && pose(mesh, spot, 0);
     if (!placed || !dx && !dy) return {};
     const scene = stage(mesh, view, height), hand = [dx, -dy].map((n, i) => scene.on(placed.origin)[i] + n * 2 * reach * (shift ? 0.1 : 1));
-    let best = { away: Infinity };
-    for (const { id, size, corners } of triangles(scene, mesh.faces, free.includes("face") && free.length === 3 ? undefined : face)) {
-      const { away, parts } = shares(corners, hand), mix = values => parts.reduce((sum, part, i) => sum + part * values[i], 0);
-      const depth = mix(corners.map(({ at }) => at[2]));
-      if (away < best.away - 1e-6 || away <= best.away + 1e-6 && depth > best.depth)
-        best = { away, depth, id, size, uv: [0, 1].map(k => mix(corners.map(({ uv }) => uv[k]))) };
-    }
-    if (!best.size) return {};
+    const best = struck(scene, mesh.faces, hand, free.includes("face") && free.length === 3 ? undefined : face);
+    if (!best) return {};
     const [u, v] = best.uv.map((n, i) => settle(n, best.size[i] * scene.scale, shift)), found = { face: best.id, u, v };
     return Object.fromEntries(free.map(key => [key, found[key]]));
   },

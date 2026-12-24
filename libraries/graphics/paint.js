@@ -1,12 +1,12 @@
 import { choice, color, gp, input, instruments, number, role, ui, variadic, vector } from "@gemma/core";
 import { board, clip, glass, pan, picture, rescale, slats, squareRule, strip, view } from "./board.js";
 import { bounds, drawing, recall } from "./drawing.js";
+import { drop, places, rgba } from "./gradient.js";
 import { path } from "./knots.js";
 
 const { abs, hypot, max, min, round } = Math;
 const sheet = { width: 264, height: 154 }, accent = "#ff9f6b";
 const black = [0, 0, 0, 1];
-const rgba = ([r, g, b, a = 1]) => [r, g, b, a].map(n => max(0, min(1, n)));
 const parts = n => round(1000 * n) / 1000;
 
 const closed = path => path?.contours.some(contour => contour.closed && contour.knots.length > 1) ?? false;
@@ -24,18 +24,6 @@ function choose(stack, last, forward, aside) {
   const off = inner.length && abs(forward) > abs(aside) && (end ? forward < 0 : forward > 0);
   if (end !== undefined && !off) return end;
   return forward < 0 ? inner[0] : inner.at(-1);
-}
-
-function places({ stops }, names) {
-  const last = names.length - 1;
-  let reached = 0;
-  return names.map((name, i) => reached = i === last ? 1 : i ? max(reached, stops[name] ?? i / last) : 0);
-}
-
-function drop({ draw, cast }, [x, y], [r, g, b], radius) {
-  draw.circle(x, y, radius, { fill: "#0f1416", shadow: cast(1.4) });
-  draw.circle(x, y, radius - 0.9, { fill: gp.linear("#8b979c", "#262e31") });
-  draw.circle(x, y, radius - 2.5, { fill: gp.hex([r, g, b]), stroke: "#ffffffb0", strokeWidth: 0.7 });
 }
 
 export default {
@@ -72,7 +60,7 @@ export default {
     if (path === null) return null;
     const layer = { path }, used = fills(inputs).filter(name => inputs[name] !== null);
     if (used.length > 1 && closed(path)) {
-      const { from, to } = rod(config, path), at = places(config, used);
+      const { from, to } = rod(config, path), at = places(config.stops, used);
       layer.fill = { gradient: config.gradient, from, to, stops: used.map((name, i) => [at[i], ...rgba(inputs[name])]) };
     } else if (used.length && closed(path)) layer.fill = rgba(inputs[used[0]]);
     const ink = connected.includes("stroke") ? inputs.stroke : black;
@@ -88,7 +76,7 @@ export default {
       if (used.length < 2 || !closed(inputs.path)) return {};
       const { from, to, half } = rod(start, inputs.path), { at, scale } = view({ ...sheet, square: start.square });
       const [a, b] = [at(from), at(to)], along = [b[0] - a[0], b[1] - a[1]], square = along[0] ** 2 + along[1] ** 2;
-      const press = [hand.x * sheet.width, hand.y * sheet.height], stops = places(start, used), last = used.length - 1;
+      const press = [hand.x * sheet.width, hand.y * sheet.height], stops = places(start.stops, used), last = used.length - 1;
       const travel = [dx * sheet.width, dy * sheet.height].map(n => shift ? n / 10 : n);
       let stack = [], near = 12;
       stops.forEach((t, i) => {
@@ -127,7 +115,7 @@ export default {
       const { from, to } = rod(config, path);
       ends = [at(from), at(to)];
       const [[x0, y0], [x1, y1]] = ends;
-      places(config, used).forEach((t, i) => {
+      places(config.stops, used).forEach((t, i) => {
         const [x, y] = [x0 + (x1 - x0) * t, y0 + (y1 - y0) * t];
         if (x > -10 && x < sheet.width + 10 && y > -10 && y < sheet.height + 10)
           beads.push({ place: [x, y], color: colors[names.indexOf(used[i])], end: i === 0 || i === used.length - 1 });

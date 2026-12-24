@@ -13,13 +13,13 @@ export default {
   labels: { outputs: { value: "Position" } },
   execute({ inputs: { value, low, high } }) {
     if (value === null || low === null || high === null) return null;
-    const position = (value / 2 - low / 2) / (high / 2 - low / 2);
+    const position = low === high ? 0 : (value / 2 - low / 2) / (high / 2 - low / 2);
     return { value: Number.isFinite(position) ? position : null };
   },
   display(context) {
     const [value, low, high] = ["value", "low", "high"].map(key => instruments.sample(context, key));
     const result = context.output("value"), missing = [value, low, high].some(n => n == null);
-    const fault = result !== null || missing ? null : low === high ? "The ends are equal" : "Too large";
+    const fault = result !== null || missing ? null : "Too large";
     return [rangePanel(context, { first: "low", last: "high", arrows: -1 }, { value, result, part: result, fault })];
   },
 };

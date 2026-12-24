@@ -1,15 +1,11 @@
-import { createMesh, equalValues, mesh, number, readBuffer, transforms, union, vector } from "@gemma/core";
-import { bounds, drawing, transform } from "@gemma/graphics";
-import { positionOf } from "@gemma/motion/elements.js";
-import { limit } from "./layouts.js";
-import { plural } from "./rows.js";
+import { createMesh, mesh, number, readBuffer, transforms, union, vector } from "@gemma/core";
+import { bounds, drawing } from "@gemma/graphics";
+import { drawnAt, faultOf, placesOf, standing } from "./places.js";
 import { colorWidth } from "./surface.js";
 
-const { abs, max, min, sqrt } = Math;
-const clamp = n => max(0, min(1, n));
+const { sqrt } = Math;
 const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 const mix = (from, to, share) => share ? from.map((n, i) => n + (to[i] - n) * share) : from;
-const largest = value => typeof value === "number" ? abs(value) : value.reduce((most, n) => max(most, abs(n)), 0);
 
 const mostTriangles = 300_000;
 
@@ -29,105 +25,35 @@ export function boxOf(original) {
 function measureBox(original) {
   if (!isMesh(original)) {
     const box = bounds(original);
-    return box && [[box[0], box[1], 0], [box[2], box[3], 0]];
+    return box && [[box[0], box[2]], [box[1], box[3]], [0, 0]];
   }
   if (!original.vertices) return null;
-  const position = readBuffer(original, "position"), low = [0, 1, 2].map(() => Infinity), high = low.map(n => -n);
+  const position = readBuffer(original, "position"), box = [0, 1, 2].map(() => [Infinity, -Infinity]);
   for (let i = 0; i < position.length; i++) {
-    const axis = i % 3, n = position[i];
-    if (n < low[axis]) low[axis] = n;
-    if (n > high[axis]) high[axis] = n;
+    const range = box[i % 3], n = position[i];
+    if (n < range[0]) range[0] = n;
+    if (n > range[1]) range[1] = n;
   }
-  return [low, high];
+  return box;
 }
 
 export const holds = ["Origin", "Middle", "Base"];
 export function anchorOf(original, held) {
   const box = held === "Origin" ? null : boxOf(original);
   if (!box) return [0, 0, 0];
-  const [low, high] = box, middle = low.map((n, axis) => (n + high[axis]) / 2);
-  return held === "Base" ? [middle[0], low[1], middle[2]] : middle;
+  const middle = box.map(([low, high]) => (low + high) / 2);
+  return held === "Base" ? middle.with(1, box[1][0]) : middle;
 }
 
-export function poseOf({ move, turn, scale }, share) {
-  const part = (value, rest) => typeof value === "number" ? rest + (value - rest) * share : value.map(n => rest + (n - rest) * share);
-  return transforms.from({ position: part(move, 0), rotation: part(turn, 0), scale: part(scale, 1) });
-}
-
-const reaches = new WeakMap();
-function reachOf(elements) {
-  if (!reaches.has(elements)) {
-    const positions = elements.map(positionOf);
-    reaches.set(elements, positions.every(Boolean) ? largest(positions.map(largest)) : null);
-  }
-  return reaches.get(elements);
-}
-
-function faultOf({ original, elements, amount, move, scale }) {
-  const { length } = elements;
-  if (length > limit) return "At most " + limit.toLocaleString("en");
-  if (Array.isArray(amount) && amount.length !== length) return plural(amount.length, "strength") + " for " + plural(length, "place");
-  const reach = reachOf(elements);
-  if (reach === null) return "Position missing";
-  if (isMesh(original) && original.vertices / 3 * length > mostTriangles) return "Too many triangles";
-  const most = 1 + largest(amount);
-  if (reach + most * largest(move) > 1e30 || most * (1 + largest(scale)) > 1e15) return "Too large";
-}
-
-const grounds = new WeakMap();
-function groundOf(elements) {
-  if (!grounds.has(elements)) grounds.set(elements, elements.map(element => {
-    const rotation = element?.rotation, turns = typeof rotation === "number" || rotation?.length === 3;
-    return transforms.from({ position: positionOf(element), rotation: turns ? rotation : 0 });
-  }));
-  return grounds.get(elements);
-}
-
-function join({ x, y, z, origin }, pose) {
-  const turn = ([a, b, c]) => [x[0] * a + y[0] * b + z[0] * c || 0, x[1] * a + y[1] * b + z[1] * c || 0, x[2] * a + y[2] * b + z[2] * c || 0];
-  const [a, b, c] = turn(pose.origin);
-  return { x: turn(pose.x), y: turn(pose.y), z: turn(pose.z), origin: [a + origin[0] || 0, b + origin[1] || 0, c + origin[2] || 0] };
-}
-
-function place({ original, elements, amount, color, opacity, ...settings }, config) {
-  const hold = transforms.from({ position: anchorOf(original, config.held).map(n => -n) }), poses = new Map();
-  const poseAt = share => {
-    if (!poses.has(share)) {
-      poses.set(share, {
-        pose: transforms.join(poseOf(settings, share), hold), opacity: clamp(1 + (opacity - 1) * share),
-        tint: color ? clamp(share) * clamp(color[3] ?? 1) : 0,
-      });
-    }
-    return poses.get(share);
-  };
-  return groundOf(elements).map((at, i) => {
-    const { pose, opacity, tint } = poseAt(typeof amount === "number" ? amount : amount[i]);
-    return { at, transform: join(at, pose), opacity, tint };
-  });
-}
-
-function drawCopies({ layers }, places, color) {
-  const result = [];
-  for (const { transform: { x, y, origin }, tint, opacity } of places) {
-    if (!opacity || x[0] * y[1] === x[1] * y[0]) continue;
-    const over = ([r, g, b, a]) => [...mix([r, g, b], color, tint), a * opacity];
-    const paint = value => !tint && opacity === 1 ? value : Array.isArray(value) ? over(value)
-      : { ...value, stops: value.stops.map(([at, ...rest]) => [at, ...over(rest)]) };
-    for (const { path, fill, stroke } of transform({ layers }, [x[0], x[1], y[0], y[1], origin[0], origin[1]]).layers)
-      result.push({ path, ...(fill && { fill: paint(fill) }), ...(stroke && { stroke: { ...stroke, paint: paint(stroke.paint) } }) });
-  }
-  return { layers: result };
-}
-
-export function painter(original, color) {
+export function painter(original) {
   const size = colorWidth(original), own = size && readBuffer(original, "color");
-  return ({ tint, opacity }, vertex) => {
+  return ({ color, opacity }, vertex) => {
     const [r, g, b, a = 1] = own ? own.subarray(size * vertex, size * (vertex + 1)) : [1, 1, 1];
-    return [...mix([r, g, b], color, tint), a * opacity];
+    return [...mix([r, g, b], color, color[3]), a * opacity];
   };
 }
 
-function meshCopies(original, places, color) {
+function meshCopies(original, places) {
   const count = original.vertices, total = count * places.length, columns = {};
   const size = spec => spec === "number" ? 1 : spec.length;
   const maps = places.map(({ transform }) => {
@@ -169,44 +95,42 @@ function meshCopies(original, places, color) {
   }
   const own = colorWidth(original), read = own && reader("color", own);
   const copy = columns.copy = new Float32Array(total), paint = columns.color = new Float32Array(4 * total).fill(1);
-  places.forEach(({ tint, opacity }, k) => {
+  places.forEach(({ color, opacity }, k) => {
     copy.fill(k, count * k, count * (k + 1));
     const given = own && read(maps[k]);
     for (let i = 0; i < count; i++) {
       const to = 4 * (count * k + i);
       if (own) for (let c = 0; c < own; c++) paint[to + c] = given[own * i + c];
-      if (tint) for (let c = 0; c < 3; c++) paint[to + c] += (color[c] - paint[to + c]) * tint;
+      if (color[3]) for (let c = 0; c < 3; c++) paint[to + c] += (color[c] - paint[to + c]) * color[3];
       paint[to + 3] *= opacity;
     }
   });
   return columns;
 }
 
-function drawn(entry) {
-  if (!entry.drawn && isMesh(entry.result)) try { readBuffer(entry.result, "copy"); } catch { return false; }
-  return entry.drawn = true;
+function readable(copies) {
+  if (isMesh(copies)) try { readBuffer(copies, "copy"); } catch { return false; }
+  return true;
 }
 
-function kept(build) {
-  const known = new WeakMap();
-  return (values, config) => {
-    const { original, elements, amount, move, turn, scale, color, opacity } = values, { held } = config;
-    const key = [held, opacity, move, turn, scale, color, amount, elements], recent = known.get(original) ?? [];
-    const last = recent.find(entry => key.every((part, i) => equalValues(entry.key[i], part)));
-    const entry = last && drawn(last) ? last : { key, result: build(values, config) };
-    if (entry !== recent[0]) known.set(original, [entry, ...recent.filter(other => other !== last)].slice(0, 2));
-    return entry.result;
+const known = new WeakMap();
+export function copied(original, elements, held) {
+  const own = known.get(original) ?? known.set(original, new WeakMap()).get(original), last = own.get(elements);
+  if (last?.held === held && (last.read ||= readable(last.copies))) return last;
+  const given = placesOf(elements), solid = isMesh(original);
+  const fault = faultOf(given) ?? (solid && original.vertices / 3 * given.length > mostTriangles ? "Too many triangles" : null);
+  if (fault) return { fault };
+  let places;
+  const made = {
+    held,
+    get places() {
+      if (places) return places;
+      const hold = anchorOf(original, held).map(n => -n);
+      return places = given.map(place => ({ at: place.position, color: place.color, opacity: place.opacity, transform: standing(place, hold) }));
+    },
   };
+  made.copies = solid ? createMesh({ ...original.mesh, ...added }, () => meshCopies(original, made.places), original.vertices * given.length)
+    : { layers: made.places.flatMap(({ transform, color, opacity }) => drawnAt(original, transform, color, opacity)) };
+  own.set(elements, made);
+  return made;
 }
-
-export const arrangeCopies = kept((values, config) => {
-  const fault = faultOf(values);
-  return fault ? { fault } : { places: place(values, config) };
-});
-
-export const makeCopies = kept((values, config) => {
-  const { original, elements, color } = values;
-  if (faultOf(values)) return null;
-  if (!isMesh(original)) return drawCopies(original, place(values, config), color);
-  return createMesh({ ...original.mesh, ...added }, () => meshCopies(original, place(values, config), color), original.vertices * elements.length);
-});

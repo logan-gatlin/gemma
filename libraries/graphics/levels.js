@@ -1,28 +1,18 @@
-import { glance, gp, input, instruments, light, mediaError, number, texture, ui } from "@gemma/core";
+import { gp, input, instruments, mediaError, number, texture, ui } from "@gemma/core";
 import { pass } from "./pass.js";
+import { bars, histogram } from "./tones.js";
 
 const code = `fn draw(at: vec2f) -> vec4f {
   let c = lightOf(textureLoad(image0, vec2i(at), 0));
   let part = clamp((displayRGB(c.rgb) - settings.black) / settings.span, vec3f(0), vec3f(100));
   return pictureOf(vec4f(linearRGB(pow(part, vec3f(1.0 / settings.gamma))), c.a));
 }`;
-const { abs, ceil, log2, max, min, round, sign, sqrt } = Math;
+const { abs, log2, max, min, round, sign } = Math;
 const steepest = 10, least = 1e-6;
 const curved = gamma => max(1 / steepest, min(steepest, gamma));
 const spanOf = (black, white) => abs(white - black) < least ? least : white - black;
 
 const rail = 86, row = 34, chart = { width: 180, height: 3 * row }, room = { x: 11, y: 7, w: chart.width - 22, h: chart.height - 33 };
-const bars = 64;
-
-function histogram(image) {
-  const seen = glance(image);
-  if (!seen) return null;
-  const { width, height, data } = seen, step = ceil(sqrt(width * height / 1e4)), counts = new Float64Array(bars);
-  for (let y = 0; y < height; y += step) for (let x = 0, at = 4 * y * width; x < width; x += step, at += 4 * step)
-    counts[min(bars - 1, light.brightness(data[at], data[at + 1], data[at + 2]) * bars / 255 | 0)] += data[at + 3];
-  const most = max(...counts);
-  return most ? counts.map(count => sqrt(count / most)) : null;
-}
 
 const keys = ["black", "gamma", "white"], shades = ["#14191b", "#8d9798", "#fbfcf8"];
 const placesOf = ({ black, gamma, white }) => [black, black + (white - black) * 0.5 ** curved(gamma), white];

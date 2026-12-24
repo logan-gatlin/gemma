@@ -1,10 +1,10 @@
-import { gp, instruments, readBuffer, transforms, ui } from "@gemma/core";
+import { gp, instruments, readBuffer, ui } from "@gemma/core";
 import { checks, picture } from "@gemma/graphics/board.js";
-import { anchorOf, boxOf, isMesh, painter, poseOf } from "./copies.js";
+import { anchorOf, boxOf, isMesh, painter } from "./copies.js";
 import { dots } from "./rows.js";
 
-const { abs, ceil, cos, floor, hypot, log10, log2, max, min, PI, round, sin, sqrt } = Math;
-export const width = 264, height = 276;
+const { abs, ceil, cos, floor, hypot, log10, max, min, PI, round, sin, sqrt } = Math;
+export const width = 320, height = 276;
 const middle = [width / 2, height / 2], rim = 14;
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const minus = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
@@ -25,37 +25,23 @@ function sight([around, above]) {
 }
 const front = sight([0, 0]);
 
-function stepsOf(shares) {
-  const far = n => n > 1.25 ? 2 ** ceil(log2(n)) : 1, high = far(max(...shares)), low = 1 - far(1 - min(...shares));
-  return Array.from({ length: 13 }, (_, i) => low + (high - low) * i / 12);
-}
-function fit(values, places, config, eye, wired) {
-  const { original, amount } = values, box = boxOf(original), anchor = anchorOf(original, config.held);
-  if (!box || !places.length) return { center: [0, 0, 0], half: [0, 0, 0], scale: 1 };
-  const corners = Array.from({ length: 8 }, (_, i) => xyz.map(axis => box[i >> axis & 1][axis] - anchor[axis]));
-  const known = extents.get(places) ?? {}, shares = () => [amount].flat();
-  extents.set(places, known);
-  const frame = (name, steps) => frameOf(known[name] ??= extentOf(values, places, corners, steps()), eye);
-  const all = frame("all", () => stepsOf(shares())), near = !wired && frame("near", shares);
-  return near.scale > 3 * all.scale ? near : all;
-}
-const extents = new WeakMap();
-function extentOf(values, places, corners, steps) {
-  const span = points => xyz.map(axis => points.reduce(([low, high], p) => [min(low, p[axis]), max(high, p[axis])], [Infinity, -Infinity]));
-  const reach = span(steps.flatMap(share => corners.map(corner => transforms.point(poseOf(values, share), corner))));
-  const core = reach.map(([low, high]) => (low + high) / 2), size = reach.map(([low, high]) => (high - low) / 2);
-  const extent = xyz.map(axis => {
+export const boxAround = points => xyz.map(axis => points.reduce(([low, high], p) => [min(low, p[axis]), max(high, p[axis])], [Infinity, -Infinity]));
+export function extentOf(box, ways) {
+  if (!box) return null;
+  const core = box.map(([low, high]) => (low + high) / 2), size = box.map(([low, high]) => (high - low) / 2);
+  return xyz.map(axis => {
     let low = Infinity, high = -Infinity;
-    for (const { at: { x, y, z, origin } } of places) {
+    for (const { x, y, z, origin } of ways) {
       const [a, b, c] = [x[axis], y[axis], z[axis]], mid = a * core[0] + b * core[1] + c * core[2] + origin[axis];
       const far = abs(a) * size[0] + abs(b) * size[1] + abs(c) * size[2];
       low = min(low, mid - far), high = max(high, mid + far);
     }
     return [low, high];
   });
-  return { center: extent.map(([low, high]) => (low + high) / 2), half: extent.map(([low, high]) => (high - low) / 2) };
 }
-function frameOf({ center, half }, eye) {
+function frameOf(extent, eye) {
+  if (!extent?.every(([low]) => low < Infinity)) return { center: [0, 0, 0], half: [0, 0, 0], scale: 1 };
+  const center = extent.map(([low, high]) => (low + high) / 2), half = extent.map(([low, high]) => (high - low) / 2);
   const across = eye === front ? half[0] : hypot(half[0], half[2]);
   const tall = eye === front ? half[1] : across * abs(sin(eye.above)) + half[1] * cos(eye.above);
   const scale = min((middle[0] - rim) / across, (middle[1] - rim) / tall);
@@ -68,8 +54,8 @@ const ladder = most => {
 };
 
 const mostSides = 40;
-function sidesOf(position, [low, high]) {
-  const reach = max(...minus(high, low)) || 1, planes = new Map();
+function sidesOf(position, box) {
+  const low = box.map(([low]) => low), reach = max(...box.map(([low, high]) => high - low)) || 1, planes = new Map();
   const cell = i => xyz.reduce((sum, axis) => sum * 65536 + round((position[i + axis] - low[axis]) / reach * 60000), 0);
   for (let i = 0; i + 8 < position.length; i += 9) {
     const [a, b, c] = [i, i + 3, i + 6].map(k => [position[k], position[k + 1], position[k + 2]]);
@@ -145,9 +131,8 @@ const beam = ["#ff7a66", "#5fdc92", "#6fb4ff"], light = [-0.4, 0.75, 0.53];
 const mostParts = 3600, mostBodies = 1200;
 
 function farFirst(places, toward) {
-  const first = places[0]?.at.origin;
-  const wide = xyz.map(axis => places.some(({ at: { origin } }) => abs(origin[axis] - first[axis]) > 1e-9 * (1 + abs(first[axis]))));
-  const depth = ({ transform: { origin } }) => xyz.reduce((sum, axis) => sum + (wide[axis] ? origin[axis] * toward[axis] : 0), 0);
+  const first = places[0]?.at, wide = xyz.map(axis => places.some(({ at }) => abs(at[axis] - first[axis]) > 1e-9 * (1 + abs(first[axis]))));
+  const depth = ({ at }) => xyz.reduce((sum, axis) => sum + (wide[axis] ? at[axis] * toward[axis] : 0), 0);
   return places.map(place => ({ place, depth: depth(place) })).sort((a, b) => a.depth - b.depth).map(({ place }) => place);
 }
 
@@ -160,7 +145,7 @@ function normals({ x, y, z }) {
   };
 }
 
-function paintMesh({ draw, path }, { original, color }, places, frame, eye) {
+function paintMesh({ draw, path }, original, places, frame, eye) {
   const { center, half, scale } = frame, { right, up, toward } = eye;
   const turn = v => [scale * dot(v, right), -scale * dot(v, up)];
   const px = p => { const [x, y] = turn(minus(p, center)); return [middle[0] + x, middle[1] + y]; };
@@ -171,7 +156,7 @@ function paintMesh({ draw, path }, { original, color }, places, frame, eye) {
     .map(line => gp.trail(line.map(px))).join(""), "#3a5a58", 0.8);
 
   if (!original.vertices) return;
-  const paintOf = painter(original, color);
+  const paintOf = painter(original);
   if (places.length > mostBodies) {
     const [a, b, c] = anchorOf(original, "Middle");
     return crowd(draw, places.map(place => {
@@ -196,7 +181,7 @@ function paintMesh({ draw, path }, { original, color }, places, frame, eye) {
       const d = loops.map(loop => gp.trail(loop.map(put), true)).join("");
       shown.push({ facing, d, fill: shade(paint, max(0.2, 0.4 + 0.6 * abs(glow)) * (facing < 0 ? 0.6 : 1)) });
     }
-    for (const { d, fill } of shown.sort((a, b) => a.facing - b.facing)) draw.path(d, { fill, stroke: "#0c1517b0", strokeWidth: 0.7 });
+    for (const { d, fill } of shown.sort((a, b) => a.facing - b.facing)) draw.path(d, { fill, ...(places.length < 400 && { stroke: "#0c1517b0", strokeWidth: 0.7 }) });
   }
 }
 
@@ -221,9 +206,9 @@ function crowd(draw, copies) {
   for (const { fill, places } of groups.values()) dots(draw, places, 2, fill);
 }
 
-export function screen(values, { places, fault }, config, copies, wired, preview) {
-  const { original } = values, flat = !!original && !isMesh(original), ready = !!places;
-  const eye = flat ? front : sight(config.view), frame = ready && fit(values, places, config, eye, wired);
+export function screen({ original, places, extent, fault, view, copies, preview, none }) {
+  const flat = !!original && !isMesh(original), ready = !!places;
+  const eye = flat ? front : sight(view), frame = ready && frameOf(extent, eye);
   const layer = paint => instruments.face(width, height, paint).absolute().inset(0);
   const back = layer(p => {
     if (!flat) return p.well(0, 0, width, height);
@@ -232,14 +217,14 @@ export function screen(values, { places, fault }, config, copies, wired, preview
   });
   const over = layer(p => {
     const { path, text, draw, line } = p, print = flat ? instruments.ink : instruments.low;
-    if (ready && !flat) paintMesh(p, values, places, frame, eye);
+    if (ready && !flat) paintMesh(p, original, places, frame, eye);
     if (preview && ready) {
       draw.rect(10, 9, 61, 17, { radius: 2, fill: instruments.glass, stroke: "#688680" });
       text(40, 21, "PREVIEW", instruments.low, 10);
     }
     if (flat) p.lip(0, 0, width, height, { ends: 5 });
     if (!ready) return text(...middle.map((n, i) => n + 5 * i), fault, print, 14, "middle", width - 24);
-    if (!places.length) return text(middle[0], middle[1] + 5, "No copies", print, 14);
+    if (!places.length) return text(middle[0], middle[1] + 5, none, print, 14);
     const bar = ladder(46 / frame.scale), length = bar * frame.scale;
     path(`M12 ${height - 16}v5h${length.toFixed(2)}v-5`, print, 1.4);
     text(12, height - 21, instruments.formatNumber("default", bar, { compact: true }).text, print, 11, "start");

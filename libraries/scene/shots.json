@@ -99,12 +99,13 @@
   "plane": {"inputs": {"mesh": {"node": "mesh", "port": "mesh", "config": {"shape": "Plane", "width": 1.6}}, "drawing0": {"node": "paint", "port": "drawing", "inputs": {"path": {"node": "shape", "port": "path", "config": {"shape": "ellipse", "width": 210, "height": 210}}, "fill0": [1, 0.42, 0.2]}, "config": {"width": 0}}, "drawing1": {"node": "paint", "port": "drawing", "inputs": {"path": {"node": "shape", "port": "path", "config": {"shape": "polygon", "sides": 3, "width": 130, "height": 130}}, "fill0": [1, 0.93, 0.6]}, "config": {"width": 0}}}, "config": {"u": 0.94}},
   "list": {"item": 1, "inputs": {"mesh": {"node": "mesh", "port": "mesh"}, "u": {"node": "list", "inputs": {"in0": 0.3, "in1": 1}}, "drawing0": {"node": "paint", "port": "drawing", "inputs": {"path": {"node": "shape", "port": "path", "config": {"shape": "ellipse", "width": 210, "height": 210}}, "fill0": [1, 0.42, 0.2]}, "config": {"width": 0}}}},
   "off": {"inputs": {"mesh": {"node": "mesh", "port": "mesh", "config": {"shape": "Plane", "width": 1.6}}, "drawing0": {"node": "paint", "port": "drawing", "inputs": {"path": {"node": "shape", "port": "path", "config": {"shape": "ellipse", "width": 210, "height": 210}}, "fill0": [1, 0.42, 0.2]}, "config": {"width": 0}}, "drawing1": {"node": "paint", "port": "drawing", "inputs": {"path": {"node": "shape", "port": "path", "config": {"shape": "polygon", "sides": 3, "width": 130, "height": 130}}, "fill0": [1, 0.93, 0.6]}, "config": {"width": 0}}}, "config": {"u": 1.1}},
-  "wired": {"inputs": {"mesh": {"node": "mesh", "port": "mesh"}, "drawing0": {"node": "paint", "port": "drawing", "inputs": {"path": {"node": "shape", "port": "path", "config": {"shape": "ellipse", "width": 210, "height": 210}}, "fill0": [1, 0.42, 0.2]}, "config": {"width": 0}}, "face": 1, "u": 0.3, "v": 0.6, "angle": 15, "scale": 1.5}},
+  "wired": {"inputs": {"mesh": {"node": "mesh", "port": "mesh"}, "drawing0": {"node": "paint", "port": "drawing", "inputs": {"path": {"node": "shape", "port": "path", "config": {"shape": "ellipse", "width": 210, "height": 210}}, "fill0": [1, 0.42, 0.2]}, "config": {"width": 0}}, "face": 1, "u": 0.3, "v": 0.6, "angle": 15}},
   "clear": {"inputs": {"mesh": {"node": "mesh", "port": "mesh"}, "drawing0": {"node": "paint", "port": "drawing", "inputs": {"path": {"node": "shape", "port": "path", "config": {"shape": "ellipse", "width": 210, "height": 210}}, "fill0": [1, 0.42, 0.2]}, "config": {"width": 0}}, "drawing1": {"node": "paint", "port": "drawing", "inputs": {"path": {"node": "shape", "port": "path", "config": {"shape": "polygon", "sides": 3, "width": 130, "height": 130}}, "fill0": [1, 0.93, 0.6]}, "config": {"width": 0}}}, "config": {"u": 0.9, "sheet": "Clear"}},
   "hidden": {"inputs": {"mesh": {"node": "mesh", "port": "mesh"}, "drawing0": {"node": "paint", "port": "drawing", "inputs": {"path": {"node": "shape", "port": "path", "config": {"shape": "ellipse", "width": 210, "height": 210}}, "fill0": [1, 0.42, 0.2]}, "config": {"width": 0}}}, "config": {"face": 2}},
   "no-face": {"inputs": {"mesh": {"node": "mesh", "port": "mesh"}, "drawing0": {"node": "paint", "port": "drawing", "inputs": {"path": {"node": "shape", "port": "path", "config": {"shape": "ellipse", "width": 210, "height": 210}}, "fill0": [1, 0.42, 0.2]}, "config": {"width": 0}}}, "config": {"face": 7}},
   "missing": {"inputs": {"mesh": {"node": "mesh", "port": "mesh"}, "drawing0": {"node": "paint", "port": "drawing", "inputs": {"path": {"node": "shape", "port": "path", "config": {"shape": "ellipse", "width": 210, "height": 210}}, "fill0": [1, 0.42, 0.2]}, "config": {"width": 0}}, "u": {"node": "previous", "inputs": {"value": 0.5}}}},
-  "long": {"inputs": {"mesh": {"node": "mesh", "port": "mesh", "config": {"width": 1234.5, "height": 987.25, "depth": 3210.75}}, "drawing0": {"node": "paint", "port": "drawing", "inputs": {"path": {"node": "shape", "port": "path", "config": {"shape": "ellipse", "width": 400000, "height": 400000}}, "fill0": [1, 0.42, 0.2]}, "config": {"width": 0}}}, "config": {"u": -12.3456, "v": 1234.5678, "angle": -1234.5, "scale": 1.23456}}
+  "extruded": {"inputs": {"mesh": {"node": "extrude", "port": "mesh", "inputs": {"path": {"node": "shape", "port": "path", "config": {"shape": "polygon", "sides": 5}}}}, "drawing0": {"node": "paint", "port": "drawing", "inputs": {"path": {"node": "shape", "port": "path", "config": {"shape": "ellipse", "width": 110, "height": 110}}, "fill0": [1, 0.42, 0.2]}, "config": {"width": 0}}}, "config": {"face": -1, "pixels": 1}},
+  "long": {"inputs": {"mesh": {"node": "mesh", "port": "mesh", "config": {"width": 1234.5, "height": 987.25, "depth": 3210.75}}, "drawing0": {"node": "paint", "port": "drawing", "inputs": {"path": {"node": "shape", "port": "path", "config": {"shape": "ellipse", "width": 400000, "height": 400000}}, "fill0": [1, 0.42, 0.2]}, "config": {"width": 0}}}, "config": {"u": -12.3456, "v": 1234.5678, "angle": -1234.5}}
  },
  "camera": {
   "orthographic": {
@@ -540,21 +541,8 @@
    "mesh": {"node": "mesh", "port": "mesh", "config": {"width": 3, "height": 2.4, "depth": 3, "divisions": 1}},
    "lights": {"node": "previous", "inputs": {"value": {"node": "light", "port": "light"}}}
   }},
-  "copies": {"inputs": {
-   "camera": {"node": "camera", "port": "camera", "config": {"eye": [8, 11, 16], "target": [0, 0.5, 0]}},
-   "mesh": {"node": "instance", "port": "copies", "config": {"scale": [1, 4, 1], "held": "Base"}, "inputs": {
-    "original": {"node": "mesh", "port": "mesh", "config": {"divisions": 1}},
-    "elements": {"node": "distribute", "port": "elements", "config": {"plane": "Floor", "count": 9, "rows": 9, "spacing": [1.2, 1.2]}},
-    "color": [1, 0.62, 0.22],
-    "amount": {"node": "falloff", "port": "weight", "config": {"shape": "Circle", "mode": "Edge", "reach": 3.4, "soft": 2.4}, "inputs": {
-     "element": {"node": "distribute", "port": "elements", "config": {"plane": "Floor", "count": 9, "rows": 9, "spacing": [1.2, 1.2]}}
-    }}
-   }}
-  }},
-  "gaps": {"inputs": {
-   "camera": {"node": "camera", "port": "camera", "config": {"eye": [8, 11, 16], "target": [0, 0.5, 0]}},
-   "mesh": {"node": "object", "port": "object", "inputs": {"mesh": {"node": "instance", "port": "copies", "config": {"opacity": 0, "held": "Base"}, "inputs": {"original": {"node": "mesh", "port": "mesh", "config": {"height": 2, "divisions": 1}}, "elements": {"node": "distribute", "port": "elements", "config": {"plane": "Floor", "count": 9, "rows": 9, "spacing": [1.2, 1.2]}}, "amount": {"node": "falloff", "port": "weight", "config": {"shape": "Circle", "center": [1.2, 0, 2.4], "reach": 2.6, "soft": 0}, "inputs": {"element": {"node": "distribute", "port": "elements", "config": {"plane": "Floor", "count": 9, "rows": 9, "spacing": [1.2, 1.2]}}}}}}, "material": {"node": "material", "port": "material", "inputs": {"tint": [0.45, 0.72, 0.95]}}}}
-  }}
+  "copies": {"inputs": {"camera": {"node": "camera", "port": "camera", "config": {"eye": [8, 11, 16], "target": [0, 0.5, 0]}}, "mesh": {"node": "instance", "port": "copies", "config": {"held": "Base"}, "inputs": {"original": {"node": "mesh", "port": "mesh", "config": {"divisions": 1}}, "elements": {"node": "pose", "port": "elements", "config": {"scale": [1, 4, 1]}, "inputs": {"elements": {"node": "distribute", "port": "elements", "config": {"plane": "Floor", "count": 9, "rows": 9, "spacing": [1.2, 1.2]}}, "color": [1, 0.62, 0.22], "amount": {"node": "falloff", "port": "weight", "config": {"shape": "Circle", "mode": "Edge", "reach": 3.4, "soft": 2.4}, "inputs": {"element": {"node": "distribute", "port": "elements", "config": {"plane": "Floor", "count": 9, "rows": 9, "spacing": [1.2, 1.2]}}}}}}}}}},
+  "gaps": {"inputs": {"camera": {"node": "camera", "port": "camera", "config": {"eye": [8, 11, 16], "target": [0, 0.5, 0]}}, "mesh": {"node": "object", "port": "object", "inputs": {"mesh": {"node": "instance", "port": "copies", "config": {"held": "Base"}, "inputs": {"original": {"node": "mesh", "port": "mesh", "config": {"height": 2, "divisions": 1}}, "elements": {"node": "pose", "port": "elements", "config": {"opacity": 0}, "inputs": {"elements": {"node": "distribute", "port": "elements", "config": {"plane": "Floor", "count": 9, "rows": 9, "spacing": [1.2, 1.2]}}, "amount": {"node": "falloff", "port": "weight", "config": {"shape": "Circle", "center": [1.2, 0, 2.4], "reach": 2.6, "soft": 0}, "inputs": {"element": {"node": "distribute", "port": "elements", "config": {"plane": "Floor", "count": 9, "rows": 9, "spacing": [1.2, 1.2]}}}}}}}}, "material": {"node": "material", "port": "material", "inputs": {"tint": [0.45, 0.72, 0.95]}}}}}}
  },
  "distribute": {
   "line": {"config": {"layout": "Line", "angle": 20}},
@@ -572,134 +560,50 @@
   "too-many": {"config": {"count": 500, "rows": 30}},
   "long": {"config": {"layout": "Line", "count": 10, "spacing": [1234.5678, 0.0001], "angle": -123.456, "position": [-98765.432, 0.000123, -7]}}
  },
+ "pose": {
+  "title": {"config": {"move": [0, -60, 0], "opacity": 0}, "inputs": {"elements": {"node": "text-layout", "port": "elements", "inputs": {"text": "Letters arrive\none by one"}}, "amount": {"node": "curve", "config": {"keys": [{"at": 0, "value": 1}, {"at": 1, "value": 0}]}, "inputs": {"position": {"node": "stagger", "port": "progress", "config": {"elapsed": 0.6}, "inputs": {"elements": {"node": "text-layout", "port": "elements", "inputs": {"text": "Letters arrive\none by one"}}}}}}}},
+  "text": {"config": {"move": [0, 70, 0], "turn": [0, 0, 15]}, "inputs": {"elements": {"node": "text-layout", "port": "elements", "inputs": {"text": "One change\nfor all"}}}},
+  "rest": {"inputs": {"elements": {"node": "text-layout", "port": "elements", "inputs": {"text": "At rest"}}}},
+  "words": {"config": {"turn": [0, 60, 0], "scale": [1.2, 1.2, 1], "amount": 0.5}, "inputs": {"elements": {"node": "text-layout", "port": "elements", "config": {"unit": "Words"}, "inputs": {"text": "Words turn\nin space", "color": [0.1, 0.35, 0.85]}}, "color": [1, 0.3, 0.1]}},
+  "far": {"config": {"move": [900, -500, 0]}, "inputs": {"elements": {"node": "text-layout", "port": "elements", "inputs": {"text": "Gone"}}}},
+  "drawings": {"config": {"turn": [0, 0, 45], "scale": [1.4, 0.6, 1]}, "inputs": {"elements": {"node": "paint", "port": "drawing", "config": {"width": 0}, "inputs": {"path": {"node": "shape", "port": "path", "config": {"shape": "rectangle", "width": 100, "height": 140, "corner": 16}, "inputs": {"position": {"node": "list", "inputs": {"in0": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": -150, "in1": 0}}, "in1": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": 0, "in1": 0}}, "in2": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": 150, "in1": 0}}}}}}, "fill0": [0.95, 0.45, 0.3]}}, "amount": {"node": "list", "inputs": {"in0": 0, "in1": 0.5, "in2": 1}}}},
+  "one-drawing": {"config": {"scale": [1.5, 1.5, 1], "turn": [0, 0, 30]}, "inputs": {"elements": {"node": "paint", "port": "drawing", "config": {"width": 0}, "inputs": {"path": {"node": "shape", "port": "path", "config": {"shape": "polygon", "sides": 5, "width": 200, "height": 200}}, "fill0": [1, 0.75, 0.2]}}}},
+  "wired-text": {"inputs": {"elements": {"node": "text-layout", "port": "elements", "inputs": {"text": "Held by\nits cables"}}, "amount": 0.5, "move": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": 120, "in1": -90}}, "turn": 20, "scale": 1.4, "opacity": 0.3, "color": [0.9, 0.2, 0.2]}},
+  "short": {"inputs": {"elements": {"node": "text-layout", "port": "elements", "inputs": {"text": "Five letters go"}}, "amount": {"node": "stagger", "port": "progress", "config": {"elapsed": 0.2}, "inputs": {"elements": {"node": "list", "inputs": {"in0": 0, "in1": 1, "in2": 2, "in3": 3, "in4": 4}}}}}},
+  "blank": {"inputs": {"elements": {"node": "text-layout", "port": "elements", "inputs": {"text": ""}}}},
+  "silent": {"inputs": {"elements": {"node": "text-layout", "port": "elements", "inputs": {"text": "No strength"}}, "amount": {"node": "math"}}},
+  "drawing": {"config": {"move": [0, 40, 0], "turn": [0, 0, 45], "scale": [1.3, 1.3, 1]}, "inputs": {"elements": {"node": "distribute", "port": "elements", "config": {"layout": "Line", "spacing": [60, 60]}}, "amount": {"node": "falloff", "port": "weight", "config": {"center": [-60, 0, 0], "reach": 0, "soft": 180}, "inputs": {"element": {"node": "distribute", "port": "elements", "config": {"layout": "Line", "spacing": [60, 60]}}}}}},
+  "wave": {"config": {"scale": [1, 4, 1]}, "inputs": {"elements": {"node": "distribute", "port": "elements", "config": {"plane": "Floor", "count": 9, "rows": 9, "spacing": [1.2, 1.2]}}, "color": [1, 0.55, 0.2], "amount": {"node": "falloff", "port": "weight", "config": {"shape": "Circle", "mode": "Edge", "reach": 3, "soft": 2.4}, "inputs": {"element": {"node": "distribute", "port": "elements", "config": {"plane": "Floor", "count": 9, "rows": 9, "spacing": [1.2, 1.2]}}}}}},
+  "ring": {"config": {"scale": [0.6, 2, 0.6]}, "inputs": {"elements": {"node": "distribute", "port": "elements", "config": {"layout": "Ring", "count": 12, "radius": 3}}}},
+  "balls": {"config": {"move": [0, 2, 0]}, "inputs": {"elements": {"node": "distribute", "port": "elements", "config": {"layout": "Line", "plane": "Floor", "spacing": [1.4, 1.4], "count": 7}}, "color": [0.3, 0.75, 1], "amount": {"node": "stagger", "port": "progress", "config": {"elapsed": 6, "offset": 1, "duration": 6, "from": "Last"}, "inputs": {"elements": {"node": "distribute", "port": "elements", "config": {"layout": "Line", "count": 7}}}}}},
+  "cards": {"config": {"turn": [0, 120, 0], "opacity": 0.35}, "inputs": {"elements": {"node": "distribute", "port": "elements", "config": {"layout": "Line", "plane": "Floor", "spacing": [1.1, 1.1], "count": 6}}, "color": [1, 0.3, 0.4], "amount": {"node": "stagger", "port": "progress", "config": {"elapsed": 5, "offset": 1, "duration": 5, "from": "Last"}, "inputs": {"elements": {"node": "distribute", "port": "elements", "config": {"layout": "Line", "count": 6}}}}}},
+  "reveal": {"config": {"move": [0, -70, 0], "scale": [0.4, 0.4, 1], "opacity": 0}, "inputs": {"elements": {"node": "distribute", "port": "elements", "config": {"layout": "Line", "count": 7, "spacing": [52, 52]}}, "amount": {"node": "curve", "config": {"keys": [{"at": 0, "value": 1}, {"at": 1, "value": 0}]}, "inputs": {"position": {"node": "stagger", "port": "progress", "config": {"elapsed": 0.3}, "inputs": {"elements": {"node": "distribute", "port": "elements", "config": {"layout": "Line", "count": 7, "spacing": [52, 52]}}}}}}}},
+  "beyond": {"config": {"move": [0, 60, 0], "turn": [0, 0, 15]}, "inputs": {"elements": {"node": "distribute", "port": "elements", "config": {"layout": "Line", "count": 4}}, "amount": 3}},
+  "driven": {"inputs": {"elements": {"node": "distribute", "port": "elements", "config": {"plane": "Floor", "layout": "Line", "count": 4, "spacing": [2, 2]}}, "amount": 0.5, "move": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": 0, "in1": 1.6}}, "turn": 70, "scale": 0.4, "opacity": 0.8, "color": [0.95, 0.3, 0.6]}},
+  "mismatch": {"inputs": {"elements": {"node": "distribute", "port": "elements", "config": {"layout": "Line"}}, "amount": {"node": "stagger", "port": "progress", "config": {"elapsed": 2, "offset": 1, "duration": 2, "from": "Last"}, "inputs": {"elements": {"node": "distribute", "port": "elements", "config": {"layout": "Line", "count": 3}}}}}},
+  "one": {"config": {"turn": [25, 40, 0], "view": [-20, 55]}, "inputs": {"elements": {"node": "distribute", "port": "elements", "config": {"layout": "Line", "count": 1, "plane": "Floor", "position": [0, 1, 0]}}}},
+  "many": {"config": {"scale": [1, 8, 1]}, "inputs": {"elements": {"node": "distribute", "port": "elements", "config": {"plane": "Floor", "count": 30, "rows": 30, "spacing": [1.2, 1.2]}}, "color": [1, 0.55, 0.2], "amount": {"node": "falloff", "port": "weight", "config": {"shape": "Circle", "mode": "Edge", "reach": 10, "soft": 5}, "inputs": {"element": {"node": "distribute", "port": "elements", "config": {"plane": "Floor", "count": 30, "rows": 30, "spacing": [1.2, 1.2]}}}}}},
+  "crowd": {"config": {"scale": [1, 14, 1]}, "inputs": {"elements": {"node": "distribute", "port": "elements", "config": {"plane": "Floor", "count": 60, "rows": 60, "spacing": [1.2, 1.2]}}, "color": [1, 0.55, 0.2], "amount": {"node": "falloff", "port": "weight", "config": {"shape": "Circle", "mode": "Edge", "reach": 22, "soft": 9}, "inputs": {"element": {"node": "distribute", "port": "elements", "config": {"plane": "Floor", "count": 60, "rows": 60, "spacing": [1.2, 1.2]}}}}}},
+  "dots": {"config": {"scale": [0.3, 0.3, 1]}, "inputs": {"elements": {"node": "distribute", "port": "elements", "config": {"count": 60, "rows": 60, "spacing": [12, 12]}}, "color": [1, 0.4, 0.2], "amount": {"node": "falloff", "port": "weight", "config": {"shape": "Circle", "mode": "Edge", "reach": 200, "soft": 120}, "inputs": {"element": {"node": "distribute", "port": "elements", "config": {"count": 60, "rows": 60, "spacing": [12, 12]}}}}}},
+  "long": {"config": {"move": [-98765.432, 0.000123, -7], "turn": [-1234.5, 360, 0.001], "scale": [1234.567, -0.0001, 1], "opacity": 0.123456, "amount": -0.123456}, "inputs": {"elements": {"node": "distribute", "port": "elements", "config": {"layout": "Line", "count": 3}}}}
+ },
  "instance": {
-  "drawing": {"config": {"move": [0, 40, 0], "turn": [0, 0, 45], "scale": [1.3, 1.3, 1]}, "inputs": {
-   "original": {"node": "paint", "port": "drawing", "config": {"width": 0}, "inputs": {
-    "path": {"node": "shape", "port": "path", "config": {"shape": "rectangle", "width": 44, "height": 44}},
-    "fill0": [0.24, 0.62, 0.9]
-   }},
-   "elements": {"node": "distribute", "port": "elements", "config": {"layout": "Line", "spacing": [60, 60]}},
-   "amount": {"node": "falloff", "port": "weight", "config": {"center": [-60, 0, 0], "reach": 0, "soft": 180}, "inputs": {
-    "element": {"node": "distribute", "port": "elements", "config": {"layout": "Line", "spacing": [60, 60]}}
-   }}
-  }},
-  "wave": {"config": {"scale": [1, 4, 1], "held": "Base"}, "inputs": {
-   "original": {"node": "mesh", "port": "mesh", "config": {"divisions": 1}},
-   "elements": {"node": "distribute", "port": "elements", "config": {"plane": "Floor", "count": 9, "rows": 9, "spacing": [1.2, 1.2]}},
-   "color": [1, 0.55, 0.2],
-   "amount": {"node": "falloff", "port": "weight", "config": {"shape": "Circle", "mode": "Edge", "reach": 3, "soft": 2.4}, "inputs": {
-    "element": {"node": "distribute", "port": "elements", "config": {"plane": "Floor", "count": 9, "rows": 9, "spacing": [1.2, 1.2]}}
-   }}
-  }},
-  "ring": {"config": {"scale": [0.6, 2, 0.6], "held": "Base"}, "inputs": {
-   "original": {"node": "mesh", "port": "mesh"},
-   "elements": {"node": "distribute", "port": "elements", "config": {"layout": "Ring", "count": 12, "radius": 3}}
-  }},
-  "balls": {"config": {"move": [0, 2, 0]}, "inputs": {
-   "original": {"node": "mesh", "port": "mesh", "config": {"shape": "Sphere"}},
-   "elements": {"node": "distribute", "port": "elements", "config": {"layout": "Line", "plane": "Floor", "spacing": [1.4, 1.4], "count": 7}},
-   "color": [0.3, 0.75, 1],
-   "amount": {"node": "stagger", "port": "progress", "config": {"elapsed": 6, "offset": 1, "duration": 6, "from": "Last"}, "inputs": {"elements": {"node": "distribute", "port": "elements", "config": {"layout": "Line", "count": 7}}}}
-  }},
-  "cards": {"config": {"turn": [0, 120, 0], "opacity": 0.35}, "inputs": {
-   "original": {"node": "mesh", "port": "mesh", "config": {"shape": "Plane", "divisions": 4}},
-   "elements": {"node": "distribute", "port": "elements", "config": {"layout": "Line", "plane": "Floor", "spacing": [1.1, 1.1], "count": 6}},
-   "color": [1, 0.3, 0.4],
-   "amount": {"node": "stagger", "port": "progress", "config": {"elapsed": 5, "offset": 1, "duration": 5, "from": "Last"}, "inputs": {"elements": {"node": "distribute", "port": "elements", "config": {"layout": "Line", "count": 6}}}}
-  }},
-  "reveal": {"config": {"move": [0, -70, 0], "scale": [0.4, 0.4, 1], "opacity": 0, "held": "Middle"}, "inputs": {
-   "original": {"node": "paint", "port": "drawing", "config": {"width": 4, "linear": [0, 1, 0, -1]}, "inputs": {
-    "path": {"node": "shape", "port": "path", "config": {"shape": "rectangle", "width": 40, "height": 64, "corner": 10}},
-    "fill0": [1, 0.82, 0.25],
-    "fill1": [0.95, 0.3, 0.35],
-    "stroke": [0.35, 0.08, 0.2]
-   }},
-   "elements": {"node": "distribute", "port": "elements", "config": {"layout": "Line", "count": 7, "spacing": [52, 52]}},
-   "amount": {"node": "curve", "config": {"keys": [{"at": 0, "value": 1}, {"at": 1, "value": 0}]}, "inputs": {"position": {"node": "stagger", "port": "progress", "config": {"elapsed": 0.3}, "inputs": {
-    "elements": {"node": "distribute", "port": "elements", "config": {"layout": "Line", "count": 7, "spacing": [52, 52]}}
-   }}}}
-  }},
-  "path": {"config": {"held": "Middle"}, "inputs": {
-   "original": {"node": "paint", "port": "drawing", "config": {"width": 0}, "inputs": {
-    "path": {"node": "shape", "port": "path", "config": {"shape": "polygon", "width": 26, "height": 26}},
-    "fill0": [0.2, 0.5, 0.75]
-   }},
-   "elements": {"node": "distribute", "port": "elements", "config": {"layout": "Path", "count": 15}, "inputs": {"guide": {"node": "path", "port": "path"}}}
-  }},
-  "units": {"config": {"scale": [0.004, 0.004, 1]}, "inputs": {
-   "original": {"node": "paint", "port": "drawing", "config": {"width": 0}, "inputs": {
-    "path": {"node": "shape", "port": "path", "config": {"shape": "rectangle", "width": 400, "height": 300}},
-    "fill0": [0.24, 0.62, 0.9]
-   }},
-   "elements": {"node": "distribute", "port": "elements", "config": {"layout": "Ring", "count": 8, "radius": 3}}
-  }},
-  "beyond": {"config": {"move": [0, 60, 0], "turn": [0, 0, 15]}, "inputs": {
-   "original": {"node": "paint", "port": "drawing", "config": {"width": 0}, "inputs": {
-    "path": {"node": "shape", "port": "path", "config": {"shape": "rectangle", "width": 60, "height": 40}},
-    "fill0": [0.95, 0.45, 0.3]
-   }},
-   "elements": {"node": "distribute", "port": "elements", "config": {"layout": "Line", "count": 4}},
-   "amount": 3
-  }},
-  "driven": {"inputs": {
-   "original": {"node": "mesh", "port": "mesh", "config": {"divisions": 1}},
-   "elements": {"node": "distribute", "port": "elements", "config": {"plane": "Floor", "layout": "Line", "count": 4, "spacing": [2, 2]}},
-   "amount": 0.5,
-   "move": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": 0, "in1": 1.6}},
-   "turn": 70,
-   "scale": 0.4,
-   "opacity": 0.8,
-   "color": [0.95, 0.3, 0.6]
-  }},
+  "drawing": {"inputs": {"original": {"node": "paint", "port": "drawing", "config": {"width": 0}, "inputs": {"path": {"node": "shape", "port": "path", "config": {"shape": "rectangle", "width": 44, "height": 44}}, "fill0": [0.24, 0.62, 0.9]}}, "elements": {"node": "pose", "port": "elements", "config": {"move": [0, 40, 0], "turn": [0, 0, 45], "scale": [1.3, 1.3, 1]}, "inputs": {"elements": {"node": "distribute", "port": "elements", "config": {"layout": "Line", "spacing": [60, 60]}}, "amount": {"node": "falloff", "port": "weight", "config": {"center": [-60, 0, 0], "reach": 0, "soft": 180}, "inputs": {"element": {"node": "distribute", "port": "elements", "config": {"layout": "Line", "spacing": [60, 60]}}}}}}}},
+  "wave": {"config": {"held": "Base"}, "inputs": {"original": {"node": "mesh", "port": "mesh", "config": {"divisions": 1}}, "elements": {"node": "pose", "port": "elements", "config": {"scale": [1, 4, 1]}, "inputs": {"elements": {"node": "distribute", "port": "elements", "config": {"plane": "Floor", "count": 9, "rows": 9, "spacing": [1.2, 1.2]}}, "color": [1, 0.55, 0.2], "amount": {"node": "falloff", "port": "weight", "config": {"shape": "Circle", "mode": "Edge", "reach": 3, "soft": 2.4}, "inputs": {"element": {"node": "distribute", "port": "elements", "config": {"plane": "Floor", "count": 9, "rows": 9, "spacing": [1.2, 1.2]}}}}}}}},
+  "ring": {"config": {"held": "Base"}, "inputs": {"original": {"node": "mesh", "port": "mesh"}, "elements": {"node": "pose", "port": "elements", "config": {"scale": [0.6, 2, 0.6]}, "inputs": {"elements": {"node": "distribute", "port": "elements", "config": {"layout": "Ring", "count": 12, "radius": 3}}}}}},
+  "balls": {"inputs": {"original": {"node": "mesh", "port": "mesh", "config": {"shape": "Sphere"}}, "elements": {"node": "pose", "port": "elements", "config": {"move": [0, 2, 0]}, "inputs": {"elements": {"node": "distribute", "port": "elements", "config": {"layout": "Line", "plane": "Floor", "spacing": [1.4, 1.4], "count": 7}}, "color": [0.3, 0.75, 1], "amount": {"node": "stagger", "port": "progress", "config": {"elapsed": 6, "offset": 1, "duration": 6, "from": "Last"}, "inputs": {"elements": {"node": "distribute", "port": "elements", "config": {"layout": "Line", "count": 7}}}}}}}},
+  "cards": {"inputs": {"original": {"node": "mesh", "port": "mesh", "config": {"shape": "Plane", "divisions": 4}}, "elements": {"node": "pose", "port": "elements", "config": {"turn": [0, 120, 0], "opacity": 0.35}, "inputs": {"elements": {"node": "distribute", "port": "elements", "config": {"layout": "Line", "plane": "Floor", "spacing": [1.1, 1.1], "count": 6}}, "color": [1, 0.3, 0.4], "amount": {"node": "stagger", "port": "progress", "config": {"elapsed": 5, "offset": 1, "duration": 5, "from": "Last"}, "inputs": {"elements": {"node": "distribute", "port": "elements", "config": {"layout": "Line", "count": 6}}}}}}}},
+  "reveal": {"config": {"held": "Middle"}, "inputs": {"original": {"node": "paint", "port": "drawing", "config": {"width": 4, "linear": [0, 1, 0, -1]}, "inputs": {"path": {"node": "shape", "port": "path", "config": {"shape": "rectangle", "width": 40, "height": 64, "corner": 10}}, "fill0": [1, 0.82, 0.25], "fill1": [0.95, 0.3, 0.35], "stroke": [0.35, 0.08, 0.2]}}, "elements": {"node": "pose", "port": "elements", "config": {"move": [0, -70, 0], "scale": [0.4, 0.4, 1], "opacity": 0}, "inputs": {"elements": {"node": "distribute", "port": "elements", "config": {"layout": "Line", "count": 7, "spacing": [52, 52]}}, "amount": {"node": "curve", "config": {"keys": [{"at": 0, "value": 1}, {"at": 1, "value": 0}]}, "inputs": {"position": {"node": "stagger", "port": "progress", "config": {"elapsed": 0.3}, "inputs": {"elements": {"node": "distribute", "port": "elements", "config": {"layout": "Line", "count": 7, "spacing": [52, 52]}}}}}}}}}},
+  "path": {"config": {"held": "Middle"}, "inputs": {"original": {"node": "paint", "port": "drawing", "config": {"width": 0}, "inputs": {"path": {"node": "shape", "port": "path", "config": {"shape": "polygon", "width": 26, "height": 26}}, "fill0": [0.2, 0.5, 0.75]}}, "elements": {"node": "distribute", "port": "elements", "config": {"layout": "Path", "count": 15}, "inputs": {"guide": {"node": "path", "port": "path"}}}}},
+  "units": {"inputs": {"original": {"node": "paint", "port": "drawing", "config": {"width": 0}, "inputs": {"path": {"node": "shape", "port": "path", "config": {"shape": "rectangle", "width": 400, "height": 300}}, "fill0": [0.24, 0.62, 0.9]}}, "elements": {"node": "pose", "port": "elements", "config": {"scale": [0.004, 0.004, 1]}, "inputs": {"elements": {"node": "distribute", "port": "elements", "config": {"layout": "Ring", "count": 8, "radius": 3}}}}}},
   "no-elements": {"inputs": {"original": {"node": "mesh", "port": "mesh", "config": {"divisions": 1}}}},
-  "mismatch": {"inputs": {
-   "original": {"node": "mesh", "port": "mesh", "config": {"divisions": 1}},
-   "elements": {"node": "distribute", "port": "elements", "config": {"layout": "Line"}},
-   "amount": {"node": "stagger", "port": "progress", "config": {"elapsed": 2, "offset": 1, "duration": 2, "from": "Last"}, "inputs": {"elements": {"node": "distribute", "port": "elements", "config": {"layout": "Line", "count": 3}}}}
-  }},
-  "none": {"inputs": {
-   "original": {"node": "mesh", "port": "mesh", "config": {"divisions": 1}},
-   "elements": {"node": "distribute", "port": "elements", "config": {"count": 0}}
-  }},
-  "one": {"config": {"turn": [25, 40, 0], "held": "Middle", "view": [-20, 55]}, "inputs": {
-   "original": {"node": "mesh", "port": "mesh", "config": {"divisions": 1}},
-   "elements": {"node": "distribute", "port": "elements", "config": {"layout": "Line", "count": 1, "plane": "Floor", "position": [0, 1, 0]}}
-  }},
-  "many": {"config": {"scale": [1, 8, 1], "held": "Base"}, "inputs": {
-   "original": {"node": "mesh", "port": "mesh", "config": {"divisions": 1}},
-   "elements": {"node": "distribute", "port": "elements", "config": {"plane": "Floor", "count": 30, "rows": 30, "spacing": [1.2, 1.2]}},
-   "color": [1, 0.55, 0.2],
-   "amount": {"node": "falloff", "port": "weight", "config": {"shape": "Circle", "mode": "Edge", "reach": 10, "soft": 5}, "inputs": {
-    "element": {"node": "distribute", "port": "elements", "config": {"plane": "Floor", "count": 30, "rows": 30, "spacing": [1.2, 1.2]}}
-   }}
-  }},
-  "crowd": {"config": {"scale": [1, 14, 1], "held": "Base"}, "inputs": {
-   "original": {"node": "mesh", "port": "mesh", "config": {"divisions": 1}},
-   "elements": {"node": "distribute", "port": "elements", "config": {"plane": "Floor", "count": 60, "rows": 60, "spacing": [1.2, 1.2]}},
-   "color": [1, 0.55, 0.2],
-   "amount": {"node": "falloff", "port": "weight", "config": {"shape": "Circle", "mode": "Edge", "reach": 22, "soft": 9}, "inputs": {
-    "element": {"node": "distribute", "port": "elements", "config": {"plane": "Floor", "count": 60, "rows": 60, "spacing": [1.2, 1.2]}}
-   }}
-  }},
-  "dots": {"config": {"scale": [0.3, 0.3, 1], "held": "Middle"}, "inputs": {
-   "original": {"node": "paint", "port": "drawing", "config": {"width": 0}, "inputs": {
-    "path": {"node": "shape", "port": "path", "config": {"shape": "ellipse", "width": 10, "height": 10}},
-    "fill0": [0.16, 0.35, 0.55]
-   }},
-   "elements": {"node": "distribute", "port": "elements", "config": {"count": 60, "rows": 60, "spacing": [12, 12]}},
-   "color": [1, 0.4, 0.2],
-   "amount": {"node": "falloff", "port": "weight", "config": {"shape": "Circle", "mode": "Edge", "reach": 200, "soft": 120}, "inputs": {
-    "element": {"node": "distribute", "port": "elements", "config": {"count": 60, "rows": 60, "spacing": [12, 12]}}
-   }}
-  }},
-  "too-many": {"inputs": {
-   "original": {"node": "mesh", "port": "mesh"},
-   "elements": {"node": "distribute", "port": "elements", "config": {"plane": "Floor", "count": 10, "rows": 10, "spacing": [1.2, 1.2]}}
-  }},
-  "long": {"config": {"move": [-98765.432, 0.000123, -7], "turn": [-1234.5, 360, 0.001], "scale": [1234.567, -0.0001, 1], "opacity": 0.123456, "amount": -0.123456}, "inputs": {
-   "original": {"node": "mesh", "port": "mesh", "config": {"divisions": 1}},
-   "elements": {"node": "distribute", "port": "elements", "config": {"layout": "Line", "count": 3}}
-  }}
+  "none": {"inputs": {"original": {"node": "mesh", "port": "mesh", "config": {"divisions": 1}}, "elements": {"node": "distribute", "port": "elements", "config": {"count": 0}}}},
+  "one": {"config": {"held": "Middle", "view": [-20, 55]}, "inputs": {"original": {"node": "mesh", "port": "mesh", "config": {"divisions": 1}}, "elements": {"node": "pose", "port": "elements", "config": {"turn": [25, 40, 0]}, "inputs": {"elements": {"node": "distribute", "port": "elements", "config": {"layout": "Line", "count": 1, "plane": "Floor", "position": [0, 1, 0]}}}}}},
+  "many": {"config": {"held": "Base"}, "inputs": {"original": {"node": "mesh", "port": "mesh", "config": {"divisions": 1}}, "elements": {"node": "pose", "port": "elements", "config": {"scale": [1, 8, 1]}, "inputs": {"elements": {"node": "distribute", "port": "elements", "config": {"plane": "Floor", "count": 30, "rows": 30, "spacing": [1.2, 1.2]}}, "color": [1, 0.55, 0.2], "amount": {"node": "falloff", "port": "weight", "config": {"shape": "Circle", "mode": "Edge", "reach": 10, "soft": 5}, "inputs": {"element": {"node": "distribute", "port": "elements", "config": {"plane": "Floor", "count": 30, "rows": 30, "spacing": [1.2, 1.2]}}}}}}}},
+  "crowd": {"config": {"held": "Base"}, "inputs": {"original": {"node": "mesh", "port": "mesh", "config": {"divisions": 1}}, "elements": {"node": "pose", "port": "elements", "config": {"scale": [1, 14, 1]}, "inputs": {"elements": {"node": "distribute", "port": "elements", "config": {"plane": "Floor", "count": 60, "rows": 60, "spacing": [1.2, 1.2]}}, "color": [1, 0.55, 0.2], "amount": {"node": "falloff", "port": "weight", "config": {"shape": "Circle", "mode": "Edge", "reach": 22, "soft": 9}, "inputs": {"element": {"node": "distribute", "port": "elements", "config": {"plane": "Floor", "count": 60, "rows": 60, "spacing": [1.2, 1.2]}}}}}}}},
+  "dots": {"config": {"held": "Middle"}, "inputs": {"original": {"node": "paint", "port": "drawing", "config": {"width": 0}, "inputs": {"path": {"node": "shape", "port": "path", "config": {"shape": "ellipse", "width": 10, "height": 10}}, "fill0": [0.16, 0.35, 0.55]}}, "elements": {"node": "pose", "port": "elements", "config": {"scale": [0.3, 0.3, 1]}, "inputs": {"elements": {"node": "distribute", "port": "elements", "config": {"count": 60, "rows": 60, "spacing": [12, 12]}}, "color": [1, 0.4, 0.2], "amount": {"node": "falloff", "port": "weight", "config": {"shape": "Circle", "mode": "Edge", "reach": 200, "soft": 120}, "inputs": {"element": {"node": "distribute", "port": "elements", "config": {"count": 60, "rows": 60, "spacing": [12, 12]}}}}}}}},
+  "too-many": {"inputs": {"original": {"node": "mesh", "port": "mesh"}, "elements": {"node": "distribute", "port": "elements", "config": {"plane": "Floor", "count": 10, "rows": 10, "spacing": [1.2, 1.2]}}}},
+  "long": {"inputs": {"original": {"node": "mesh", "port": "mesh", "config": {"divisions": 1}}, "elements": {"node": "pose", "port": "elements", "config": {"move": [-98765.432, 0.000123, -7], "turn": [-1234.5, 360, 0.001], "scale": [1234.567, -0.0001, 1], "opacity": 0.123456, "amount": -0.123456}, "inputs": {"elements": {"node": "distribute", "port": "elements", "config": {"layout": "Line", "count": 3}}}}}}
  },
  "extrude": {
   "box": {

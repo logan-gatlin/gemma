@@ -44,14 +44,16 @@ async fn probe(code: &str) -> Value {
         import * as g from "{ROOT}/libraries/graphics/index.js";
         import distribute from "{ROOT}/libraries/scene/distribute.js";
         import instance from "{ROOT}/libraries/scene/instance.js";
+        import pose from "{ROOT}/libraries/scene/pose.js";
         import mesh from "{ROOT}/libraries/scene/mesh.js";
         const {{ createMesh, readBuffer, transforms }} = types, {{ abs, hypot, max, min, round }} = Math;
         const fresh = node => ({{ ...node.config, ...Object.fromEntries(Object.entries(node.inputs).map(([key, port]) => [key, port.value])) }});
         const make = values => layouts.arrange({{ ...fresh(distribute), ...values }}).elements;
-        const spread = values => {{
-            const all = {{ ...fresh(instance), ...values }}, {{ fault }} = copies.arrangeCopies(all, all);
-            return fault ?? copies.makeCopies(all, all);
+        const spread = ({{ original, elements, held = "Origin" }}) => {{
+            const made = copies.copied(original, elements, held);
+            return made.fault ?? made.copies;
         }};
+        const posed = (item, values) => pose.execute({{ inputs: {{ ...fresh(pose), ...values }}, shapes: {{ elements: types.array(item) }}, connected: Object.keys(values) }});
         const area = (...points) => ({{ layers: [{{ path: {{ contours: [g.polyline(points, true)] }}, fill: [0, 0, 0, 1] }}] }});
         const knots = ({{ path }}) => path.contours[0].knots.map(knot => knot.slice(0, 2));
         const solid = ({{ divisions = 1, shape = "Box", ...sizes }} = {{}}) => mesh.execute({{
@@ -345,65 +347,64 @@ async fn a_layout_without_an_answer_says_why() {
 }
 
 #[tokio::test]
-async fn a_copy_is_scaled_then_turned_then_moved_on_its_place() {
+async fn a_copy_is_scaled_then_turned_then_moved_to_its_place() {
     probe(
         r#"
-        const corner = values => knots(spread({
-            original: area([0, 0], [20, 0], [20, 10]), elements: [[100, 50]], move: [10, 5, 0], turn: [0, 0, 90], scale: [2, 3, 1], ...values,
-        }).layers[0])[2];
-        for (const [values, place] of [
-            [{}, [80, 95]],
-            [{ held: "Middle" }, [95, 75]],
-            [{ held: "Base" }, [80, 75]],
-            [{ elements: [{ position: [100, 50], rotation: 90 }] }, [55, 30]],
-            [{ elements: [{ position: [100, 50, 7], rotation: [0, 0, 90] }] }, [55, 30]],
-            [{ amount: 0 }, [120, 60]],
-            [{ amount: 0, held: "Middle" }, [110, 55]],
-            [{ amount: 0, held: "Base" }, [110, 60]],
-            [{ move: [10, 5], turn: 90, scale: [2, 3] }, [80, 95]],
-            [{ move: [0, 0], turn: 0, scale: 2 }, [140, 70]],
-        ]) expect(near(corner(values), place), values, corner(values));
+        const corner = (place, held) => knots(spread({ original: area([0, 0], [20, 0], [20, 10]), elements: [place], held }).layers[0])[2];
+        const place = { position: [110, 55, 0], rotation: [0, 0, 90], scale: [2, 3, 1] };
+        for (const [given, held, at] of [
+            [place, "Origin", [80, 95]], [place, "Middle", [95, 75]], [place, "Base", [80, 75]],
+            [[100, 50], "Origin", [120, 60]], [[100, 50], "Middle", [110, 55]], [[100, 50], "Base", [110, 60]], [100, "Origin", [120, 10]],
+            [{ position: [110, 55], rotation: 90, scale: [2, 3] }, "Origin", [80, 95]], [{ position: [100, 50], scale: 2 }, "Origin", [140, 70]],
+        ]) expect(near(corner(given, held), at), given, held, corner(given, held));
         "#,
     )
     .await;
 }
 
 #[tokio::test]
-async fn an_amount_takes_a_copy_a_part_of_the_way() {
+async fn a_pose_goes_as_far_as_its_strength() {
     probe(
         r#"
-        const amount = [0, 0.25, 0.5, 1, 1.5, -0.5], elements = amount.map(() => 0);
-        const first = values => spread({ original: area([1, 1], [2, 1], [2, 2]), elements, amount, ...values }).layers.map(layer => knots(layer)[0]);
-        const moved = values => first({ move: [10, 0, 0], ...values }).map(([x]) => x - 1);
-        expect(near(moved({}), [0, 2.5, 5, 10, 15, -5]), moved({}));
-        expect(near(moved({ amount: 0.3 }), elements.map(() => 3)));
-        expect(near(first({ scale: [1, 4, 1] }).map(([, y]) => y), [1, 1.75, 2.5, 4, 5.5, -0.5]));
-        expect(near(first({ turn: [0, 0, 90] })[2], [0, Math.SQRT2]) && near(first({ turn: [0, 0, 90] })[4], [-Math.SQRT2, 0]));
+        const place = types.struct({ position: types.vector(3) }), way = v => transforms.from({ rotation: v });
+        const at = (own, values) => posed(place, { elements: [own], amount: [1], ...values }).elements[0];
+        const wall = { position: [1, 2, 3], rotation: [0, 90, 0], scale: [2, 3, 4], color: [0, 0, 1, 0.5], opacity: 0.5, id: "a" };
+        const half = at(wall, { amount: [0.5], move: [2, 4, 0], turn: [0, 0, 90], scale: [3, 1, 0], color: [1, 0, 0], opacity: 0.5 });
+        expect(half.id === "a" && near(half.position, [1, 4, 2]) && near(half.scale, [4, 3, 2]) && half.opacity === 0.375, half);
+        expect(near(half.color, [2 / 3, 0, 1 / 3, 0.75]), half.color);
+        for (const [own, turn] of [[[20, 30, 40], [50, -60, 70]], [[0, 90, 0], [0, 0, 45]], [[10, 20, 0], [0, 180, 30]], [[0, 0, 0], [5, 6, 7]]]) {
+            const whole = way(at({ position: [0, 0, 0], rotation: own }, { turn }).rotation), both = transforms.join(way(own), way(turn));
+            for (const axis of ["x", "y", "z"]) expect(near(whole[axis], both[axis]), own, turn);
+        }
+        const steps = posed(place, { elements: [0, 0, 0, 0], amount: [0, 1, 1.5, -1], move: [10, 0, 0], scale: 0, opacity: 0 }).elements;
+        expect(near(steps.map(({ position: [x] }) => x), [0, 10, 15, -10]) && near(steps.map(({ scale: [x] }) => x), [1, 0, 0, 2]));
+        expect(near(steps.map(({ opacity }) => opacity), [1, 0, 0, 1]));
 
-        const faulty = (n, amount) => spread({ original: area([0, 0]), elements: Array(n).fill(0), amount });
-        expect(faulty(5, [1, 1, 1]) === "3 strengths for 5 places" && faulty(2, [1]) === "1 strength for 2 places" && faulty(1, []) === "0 strengths for 1 place");
-        expect(faulty(0, []).layers.length === 0);
+        const box = area([0, 0], [20, 0], [20, 10]), piece = { position: [100, 50], drawing: box, text: "A" };
+        const { elements: [turned], drawing } = posed(types.struct({ position: types.vector(2), drawing: g.drawing() }),
+            { elements: [piece], amount: 1, move: [5, 6, 0], turn: 90, scale: 2, color: [1, 1, 1], opacity: 0.5 });
+        expect(near(turned.position, [105, 56]) && turned.text === "A" && near(knots(turned.drawing.layers[0])[2], [-20, 40]) && near(knots(drawing.layers[0])[2], [85, 96]), turned);
+        expect(near(turned.drawing.layers[0].fill, [1, 1, 1, 0.5]));
+        const [large] = posed(g.drawing(), { elements: [box], scale: 3 }).elements;
+        expect(near(knots(large.layers[0]).flat(), [-20, -10, 40, -10, 40, 20]), large);
         "#,
     )
     .await;
 }
 
 #[tokio::test]
-async fn color_and_opacity_follow_the_amount_too() {
+async fn color_and_opacity_of_a_place_change_its_copy() {
     probe(
         r#"
         const fade = { gradient: "linear", from: [0, 0], to: [10, 0], stops: [[0, 0, 0, 0, 1], [1, 1, 1, 1, 0.5]] };
         const stroke = { paint: fade, width: 2, offset: 1, dash: [3], cap: "round", join: "miter" };
         const original = { layers: [{ path: { contours: [g.polyline([[0, 0], [10, 0], [10, 10]], true)] }, fill: [0.2, 0.4, 0.6, 0.5], stroke }] };
-        const shown = values => spread({ original, elements: [0], color: [1, 0, 0], opacity: 0.2, ...values }).layers;
-        expect(JSON.stringify(shown({ amount: 0 })) === JSON.stringify(original.layers), shown({ amount: 0 }));
-        const [half] = shown({ amount: 0.5 });
+        const shown = (...places) => spread({ original, elements: places.map(place => ({ position: 0, ...place })) }).layers;
+        expect(JSON.stringify(shown({})) === JSON.stringify(original.layers), shown({}));
+        const [half] = shown({ color: [1, 0, 0, 0.5], opacity: 0.6 });
         expect(near(half.fill, [0.6, 0.2, 0.3, 0.3]), half.fill);
         expect(near(half.stroke.paint.stops.flat(), [0, 0.5, 0, 0, 0.6, 1, 1, 0.5, 0.5, 0.3]), half.stroke.paint);
-        expect(near(shown({ amount: 1, color: [1, 0, 0, 0.5] })[0].fill, [0.6, 0.2, 0.3, 0.1]));
-        expect(near(shown({ amount: 1, color: undefined })[0].fill, [0.2, 0.4, 0.6, 0.1]));
-        expect(near(shown({ amount: 3, opacity: 1 })[0].fill, [1, 0, 0, 0.5]) && near(shown({ amount: -1 })[0].fill, [0.2, 0.4, 0.6, 0.5]));
-        expect(shown({ elements: [0, 0, 0], amount: [0, 1, 0.5], opacity: 0 }).length === 2);
+        expect(near(shown({ color: [1, 0, 0] })[0].fill, [1, 0, 0, 0.5]) && shown({}, { opacity: 0 }, { opacity: 0.5 }).length === 2);
         const [large] = shown({ scale: [2, 2, 1] });
         expect(near([large.stroke.width, large.stroke.offset, ...large.stroke.dash, ...large.stroke.paint.to], [4, 2, 6, 20, 0]), large.stroke);
         "#,
@@ -415,12 +416,11 @@ async fn color_and_opacity_follow_the_amount_too() {
 async fn a_drawing_turns_in_space_like_a_card() {
     probe(
         r#"
-        const card = values => spread({ original: area([0, 0], [10, 0], [10, 4]), elements: [0], ...values }).layers.map(layer => knots(layer).flat());
-        const flat = [0, 0, 10, 0, 10, 4];
-        expect(near(card({ turn: [0, 60, 0] })[0], [0, 0, 5, 0, 5, 4]) && near(card({ turn: [60, 0, 0] })[0], [0, 0, 10, 0, 10, 2]));
-        expect(near(card({ turn: [0, 180, 0] })[0], [0, 0, -10, 0, -10, 4]));
-        expect(!card({ turn: [0, 90, 0] }).length && !card({ turn: [90, 0, 0] }).length && !card({ scale: [0, 1, 1] }).length);
-        expect(near(card({ move: [0, 0, 70], scale: [1, 1, 9] })[0], flat) && near(card({ elements: [[0, 0, -30]] })[0], flat));
+        const card = place => spread({ original: area([0, 0], [10, 0], [10, 4]), elements: [{ position: 0, ...place }] }).layers.map(layer => knots(layer).flat());
+        expect(near(card({ rotation: [0, 60, 0] })[0], [0, 0, 5, 0, 5, 4]) && near(card({ rotation: [60, 0, 0] })[0], [0, 0, 10, 0, 10, 2]));
+        expect(near(card({ rotation: [0, 180, 0] })[0], [0, 0, -10, 0, -10, 4]));
+        expect(!card({ rotation: [0, 90, 0] }).length && !card({ rotation: [90, 0, 0] }).length && !card({ scale: [0, 1, 1] }).length);
+        expect(near(card({ position: [0, 0, 70], scale: [1, 1, 9] })[0], [0, 0, 10, 0, 10, 4]));
         "#,
     )
     .await;
@@ -432,7 +432,7 @@ async fn blocks_grow_from_the_ground_they_stand_on() {
         r#"
         const amount = [0, 0.2, 0.4, 0.6, 0.8, 1], elements = make({ plane: "Floor", count: 3, rows: 2, spacing: 1.5, position: [1, 2, 3] });
         const original = solid({ divisions: 2 }), count = original.vertices, plain = columns(original);
-        const blocks = spread({ original, elements, amount, scale: [1, 4, 1], held: "Base" }), { position, normal, uv, face, copy, color } = columns(blocks);
+        const blocks = spread({ original, elements: elements.map((place, i) => ({ ...place, scale: [1, 1 + 3 * amount[i], 1] })), held: "Base" }), { position, normal, uv, face, copy, color } = columns(blocks);
         expect(blocks.vertices === 6 * count && Object.keys(blocks.mesh).join() === "position,normal,uv,face,copy,color", blocks);
         elements.forEach(({ position: [x, y, z] }, k) => {
             const at = Array.from({ length: count }, (_, i) => row(position, count * k + i)), range = axis => [min(...at.map(p => p[axis])), max(...at.map(p => p[axis]))];
@@ -457,15 +457,11 @@ async fn a_turn_of_the_view_makes_no_other_copies() {
     probe(
         r#"
         const inputs = { ...fresh(instance), original: solid(), elements: [[0, 0, 0], [2, 0, 0]] };
-        const run = (values = {}, config = {}) => instance.execute({
-            inputs: { ...inputs, ...values }, config: { ...instance.config, ...config }, connected: ["original", "elements"],
-        }).copies;
+        const run = (values = {}, config = {}) => instance.execute({ inputs: { ...inputs, ...values }, config: { ...instance.config, ...config } }).copies;
         const first = run();
         expect(run({}, { view: [10, 20] }) === first);
-        for (const other of [run({ scale: [1, 2, 1] }), run({ elements: [[0, 0, 0], [3, 0, 0]] }), run({}, { held: "Base" }), run({ original: solid() })])
+        for (const other of [run({ elements: [[0, 0, 0], [3, 0, 0]] }), run({}, { held: "Base" }), run({ original: solid() })])
             expect(other !== first && other.resourceId !== first.resourceId);
-        const tall = columns(run({ scale: [1, 2, 1] })).position;
-        expect(max(...tall.filter((_, i) => i % 3 === 1)) === 1);
         "#,
     )
     .await;
@@ -480,8 +476,8 @@ async fn the_outside_of_a_copied_mesh_stays_outside() {
             [[1, 3, 0.5], [20, 30, 40]], [[-1, 1, 1], [0, 0, 0]], [[2, -1, -3], [50, 0, 0]], [[-1, -2, -3], [0, 70, 10]],
         ]) {
             const original = solid({ shape, divisions: 4 }), plain = columns(original);
-            const values = { ...fresh(instance), original, elements: [{ position: [4, 5, 6], rotation: [0, 45, 0] }], scale, turn, held: "Middle" };
-            const { places: [{ transform }] } = copies.arrangeCopies(values, values), { position, normal, uv, face } = columns(spread(values));
+            const values = { ...fresh(instance), original, elements: [{ position: [4, 5, 6], rotation: turn, scale }], held: "Middle" };
+            const { places: [{ transform }] } = copies.copied(original, values.elements, "Middle"), { position, normal, uv, face } = columns(spread(values));
             const inward = scale.reduce((sign, n) => sign * n, 1) < 0;
             for (let i = 0; i < original.vertices; i += 3) {
                 const [a, b, c] = [0, 1, 2].map(k => row(position, i + k)), out = cross(minus(b, a), minus(c, a)), center = minus(a, [4, 5, 6]);
@@ -496,7 +492,7 @@ async fn the_outside_of_a_copied_mesh_stays_outside() {
                 }
             }
         }
-        const { position, normal } = columns(spread({ original: solid(), elements: [0], scale: [1, 0, 1], turn: [0, 0, 90] }));
+        const { position, normal } = columns(spread({ original: solid(), elements: [{ position: 0, scale: [1, 0, 1], rotation: [0, 0, 90] }] }));
         for (let i = 0; i < 36; i++) expect(near(position[3 * i], 0, 1e-6) && near(hypot(...row(normal, i)), 1, 1e-6), i, row(normal, i));
 
         const ring = make({ layout: "Ring", plane: "Floor", count: 7, radius: 5, angle: 20 }), original = solid(), { face } = columns(original);
@@ -517,7 +513,7 @@ async fn a_copied_mesh_keeps_its_columns_and_takes_a_tint() {
         const { vector, number } = types, corners = [0, 0, 0, 1, 0, 0, 0, 1, 0];
         const colored = (size, color) => createMesh({ position: vector(3), color: vector(size), copy: number(), heat: number() },
             { position: corners, color, copy: [9, 9, 9], heat: [0.5, 1, 2] });
-        const tinted = values => columns(spread({ elements: [0, 0, 0], amount: [0, 0.5, 1], color: [1, 0, 0, 0.5], opacity: 0.5, ...values }));
+        const elements = [0, 0.5, 1].map(share => ({ position: 0, color: [1, 0, 0, share / 2], opacity: 1 - share / 2 })), tinted = values => columns(spread({ elements, ...values }));
         const white = tinted({ original: solid() }).color;
         expect(near([0, 36, 72].flatMap(i => row(white, i, 4)), [1, 1, 1, 1, 1, 0.75, 0.75, 0.75, 1, 0.5, 0.5, 0.5]), [0, 36, 72].map(i => row(white, i, 4)));
         const own = tinted({ original: colored(4, [0, 0, 1, 0.5, 0, 1, 0, 1, 0, 0, 0, 0]) });
@@ -530,9 +526,8 @@ async fn a_copied_mesh_keeps_its_columns_and_takes_a_tint() {
         expect(near(row(three.color, 0, 4), [0, 0, 1, 1]) && near(row(three.color, 6, 4), [0.5, 0, 0.5, 0.5]));
         expect(near(own.heat, [0.5, 1, 2, 0.5, 1, 2, 0.5, 1, 2]) && near(own.copy, [0, 0, 0, 1, 1, 1, 2, 2, 2]));
         for (const original of [solid(), colored(4, [0, 0, 1, 0.5, 0, 1, 0, 1, 0, 0, 0, 0]), colored(3, [0, 0, 1, 0, 1, 0, 0, 0, 0])]) {
-            const values = { ...fresh(instance), original, elements: [0, 0, 0], amount: [0, 0.3, 1], color: [1, 0.5, 0, 0.5], opacity: 0.25 };
-            const paint = copies.painter(original, values.color), { color } = columns(copies.makeCopies(values, values));
-            copies.arrangeCopies(values, values).places.forEach((place, k) => {
+            const made = copies.copied(original, elements, "Origin"), paint = copies.painter(original), { color } = columns(made.copies);
+            made.places.forEach((place, k) => {
                 for (let i = 0; i < original.vertices; i++)
                     expect(near(paint(place, i), row(color, original.vertices * k + i, 4), 1e-6), k, i);
             });
@@ -544,8 +539,8 @@ async fn a_copied_mesh_keeps_its_columns_and_takes_a_tint() {
         expect(spread({ original: triangles(3000), elements: Array(100).fill(0) }).vertices === 900_000);
         expect(spread({ original: triangles(3001), elements: Array(100).fill(0) }) === "Too many triangles");
         expect(spread({ original: area(), elements: Array(10_001).fill(0) }) === "At most 10,000");
-        expect(spread({ original: area(), elements: ["A"] }) === "Position missing");
-        expect(spread({ original: solid(), elements: [0], scale: 1e31 }) === "Too large");
+        expect(spread({ original: area(), elements: [["A"]] }) === "Position missing");
+        expect(spread({ original: solid(), elements: [{ position: 0, scale: 1e31 }] }) === "Too large");
         "#,
     )
     .await;
@@ -558,13 +553,12 @@ async fn a_wave_builds_only_the_meshes_that_someone_reads() {
         let read = 0;
         const { vector } = types, corners = [0, 0, 0, 1, 0, 0, 0, 1, 0];
         const original = createMesh({ position: vector(3) }, () => { read++; return { position: corners }; }, 3);
-        const values = { ...fresh(instance), original, elements: make({ count: 100, rows: 100 }), held: "Middle", scale: [1, 4, 1] };
-        const amount = tick => values.elements.map(({ index }) => index * tick / 50);
-        const ticks = Array.from({ length: 50 }, (_, tick) => copies.makeCopies({ ...values, amount: amount(tick) }, values));
+        const elements = make({ count: 100, rows: 100 }), wave = tick => elements.map(place => ({ ...place, scale: [1, 1 + 3 * place.index * tick / 50, 1] }));
+        const ticks = Array.from({ length: 50 }, (_, tick) => spread({ original, elements: wave(tick), held: "Middle" }));
         expect(read === 0 && ticks.every(copies => copies.vertices === 30_000), read);
-        const height = copies => max(...columns(copies).position.filter((_, i) => i % 3 === 1)), top = make({ count: 100, rows: 100 })[0].position[1];
+        const height = copies => max(...columns(copies).position.filter((_, i) => i % 3 === 1)), top = elements[0].position[1];
         expect(near(height(ticks[0]), top + 0.5, 1e-3) && read === 1, height(ticks[0]), top);
-        const { position } = columns(ticks[49]), last = values.elements.at(-1).position;
+        const { position } = columns(ticks[49]), last = elements.at(-1).position;
         expect(near(row(position, 29_999), [last[0] - 0.5, last[1] + 0.5 * (1 + 3 * 49 / 50), 0], 1e-3) && read === 1, row(position, 29_999), last);
         "#,
     )
@@ -575,8 +569,7 @@ async fn a_wave_builds_only_the_meshes_that_someone_reads() {
 async fn a_missing_value_leaves_no_copies() {
     let mut engine = library().await;
     let drawing = json!({"layers":[{"path":{"contours":[{"closed":true,"knots":[[0, 0, 0, 0, 0, 0], [1, 1, 0, 0, 0, 0]]}]},"fill":[1, 1, 1, 1]}]});
-    let all = json!({"original":drawing,"elements":[[1, 2], [3, 4]],"amount":[0, 1],"move":[1, 2],"turn":30,
-        "scale":2,"color":[1, 0, 0],"opacity":0.5});
+    let all = json!({"original":drawing,"elements":[[1, 2], [3, 4]]});
     let mut copies = |inputs: &Value| {
         let out = engine.execute("instance", &Values::new(), &values(inputs.clone()));
         out.unwrap()["copies"].clone()
@@ -587,15 +580,10 @@ async fn a_missing_value_leaves_no_copies() {
         inputs[key] = Value::Null;
         assert!(copies(&inputs).is_null(), "{key}");
     }
-    let mut inputs = all.clone();
-    inputs["amount"] = json!([0, 0.5, 1]);
-    assert!(copies(&inputs).is_null());
 
     for (kind, config) in [
         ("instance", json!({"held":"Top"})),
         ("instance", json!({"view":[0, 91]})),
-        ("instance", json!({"move":[1, 2]})),
-        ("instance", json!({"amount":[1]})),
         ("distribute", json!({"layout":"Spiral"})),
         ("distribute", json!({"plane":"Side"})),
         ("distribute", json!({"square":0})),
