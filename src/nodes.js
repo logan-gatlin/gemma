@@ -306,6 +306,29 @@
     return resource(spec, data, { vertices });
   }
 
+  function telling(pixels) {
+    const shades = new Map(), stride = 4 * Math.ceil(pixels.length / 160000);
+    let count = 0;
+    for (let i = 0; i < pixels.length; i += stride, count++) {
+      const shade = [0, 1, 2, 3].reduce((sum, part) => sum << 4 | pixels[i + part] >> 4, 0);
+      shades.set(shade, (shades.get(shade) ?? 0) + 1);
+    }
+    return Math.max(...shades.values()) <= count * 0.985;
+  }
+
+  const first = value => Array.isArray(value) ? first(value.find(item => item !== null)) : value;
+
+  function picture(ids) {
+    const { samples, observed = samples } = live.state;
+    let found = null;
+    each(ids.flatMap(id => Object.values(observed.get(id)?.value ?? {}).map(first)), value => {
+      if (found || value?.texture?.format !== "rgba8" || !draw(value)) return;
+      const { width, height } = value.texture, pixels = bufferFor(value);
+      if (telling(pixels)) found = { json: JSON.stringify([width, height]), blocks: [pixels] };
+    });
+    return found;
+  }
+
   const exposed = new Map();
   function withFreshBuffers(evaluate) {
     exposed.clear();
@@ -2800,6 +2823,7 @@
         each([exposed.get(arg)?.get(config)], handle => { buffer = bufferFor(handle, values); });
         return buffer;
       }
+      case "picture": return picture(arg);
       case "clearDefinition":
         lastDefinition = null;
         return;

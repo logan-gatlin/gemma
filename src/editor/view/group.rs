@@ -1,6 +1,7 @@
 use super::{
     diagnostics::{Issue, badges},
-    instruments::{CONTROL_RADIUS, DETAIL_RADIUS, IVORY, MINT, ramp},
+    glimpse::{Glimpse, Plate, Thread},
+    instruments::{CONTROL_RADIUS, DETAIL_RADIUS, IVORY, ramp},
     menu::action,
     *,
 };
@@ -47,75 +48,6 @@ struct Trouble<'a> {
     number: usize,
     id: &'a str,
     issues: Vec<Issue<'a>>,
-}
-
-struct Plate {
-    bounds: Bounds<Pixels>,
-    band: Option<u32>,
-    trouble: Option<u32>,
-}
-
-struct Glimpse {
-    plates: Vec<Plate>,
-    threads: Vec<(Pos, Pos, bool)>,
-}
-
-impl Glimpse {
-    fn paint(&self, origin: Pos, scale: f32, window: &mut Window) {
-        window.paint_layer(|window| self.paint_threads(origin, scale, window));
-        window.paint_layer(|window| self.paint_plates(origin, scale, window));
-    }
-
-    fn paint_threads(&self, origin: Pos, scale: f32, window: &mut Window) {
-        for (live, width, color) in [(false, 1.5, 0x71828a), (true, 1.7, MINT)] {
-            let threads = self.threads.iter().filter(|(.., on)| *on == live);
-            for (from, to, _) in threads {
-                let mut path = gpui::PathBuilder::stroke(px(width * scale));
-                let bend = point(((to.x - from.x) * 0.5).max(px(5.)), px(0.));
-                let place = |p: Pos| origin + p * scale;
-                path.move_to(place(*from));
-                path.cubic_bezier_to(place(*to), place(*from + bend), place(*to - bend));
-                if let Ok(path) = path.build() {
-                    window.paint_path(path, rgb(color));
-                }
-            }
-        }
-    }
-
-    fn paint_plates(&self, origin: Pos, scale: f32, window: &mut Window) {
-        for plate in &self.plates {
-            let at = |bounds: Bounds<Pixels>| {
-                Bounds::new(
-                    origin + bounds.origin * scale,
-                    bounds.size.map(|v| v * scale),
-                )
-            };
-            let short = plate.bounds.size.width.min(plate.bounds.size.height);
-            let radius = px(DETAIL_RADIUS).min(short * 0.25) * scale;
-            if let Some(color) = plate.trouble {
-                let ring = at(plate.bounds.dilate(px(1.6)));
-                window.paint_quad(fill(ring, rgb(color)).corner_radii(radius + px(1.6 * scale)));
-            }
-            let shade = plate.bounds + pos(0., 1.);
-            window.paint_quad(fill(at(shade), rgba(0x070b0da0)).corner_radii(radius));
-            let face = if plate.band.is_some() {
-                ramp(0xf0f1ee, 0xb3babb)
-            } else {
-                ramp(0x8f9a9e, 0x6c777b)
-            };
-            window.paint_quad(fill(at(plate.bounds), face).corner_radii(radius));
-            if let Some(color) = plate.band {
-                let mut band = plate.bounds;
-                band.size.height = (band.size.height * 0.28).max(px(1.8)).min(px(4.));
-                let corners = gpui::Corners {
-                    top_left: radius,
-                    top_right: radius,
-                    ..Default::default()
-                };
-                window.paint_quad(fill(at(band), rgb(color)).corner_radii(corners));
-            }
-        }
-    }
 }
 
 fn lip(scale: f32) -> [Div; 3] {
@@ -166,7 +98,7 @@ impl Editor {
     fn look_into(&self, group: &NodeGroup, troubles: &[Trouble<'_>]) -> Option<Glimpse> {
         let view = self.glimpse(group)?;
         let snapshot = &self.worker.snapshot;
-        let plate = |id: &str, band| {
+        let plate = |id: &str, band, icon| {
             let bounds = self.layouts.get(id)?.bounds + *self.positions.get(id)?;
             let inside = snapshot.insides.get(id);
             let trouble = troubles.iter().find(|trouble| {
@@ -175,12 +107,14 @@ impl Editor {
             Some(Plate {
                 bounds: Bounds::new(view.project(bounds.origin), view.project_size(bounds.size)),
                 band,
+                icon,
                 trouble: trouble.and_then(|trouble| Some(trouble.issues.first()?.badge.color)),
             })
         };
         let members = group.members.iter().filter_map(|id| {
-            let accent = self.node_definition(id).map(|kind| kind.metadata.accent);
-            plate(id, Some(accent.unwrap_or(IVORY)))
+            let kind = self.node_definition(id);
+            let accent = kind.map_or(IVORY, |kind| kind.metadata.accent);
+            plate(id, Some(accent), kind.map(|kind| kind.icon.clone()))
         });
         let panels = [group.inlet(), group.outlet()];
         let wires = snapshot.insides[&group.id].wires.iter();
@@ -188,14 +122,16 @@ impl Editor {
             let wire = &snapshot.graph.connections[number];
             let from = self.try_socket_point(&wire.from, false)?;
             let to = self.try_socket_point(&wire.to, true)?;
-            Some((view.project(from), view.project(to), self.flows(wire)))
+            Some(Thread {
+                from: view.project(from),
+                to: view.project(to),
+                lit: self.flows(wire),
+                strands: self.stranded(wire),
+            })
         });
+        let panels = panels.iter().filter_map(|id| plate(id, None, None));
         Some(Glimpse {
-            plates: panels
-                .iter()
-                .filter_map(|id| plate(id, None))
-                .chain(members)
-                .collect(),
+            plates: panels.chain(members).collect(),
             threads: threads.collect(),
         })
     }

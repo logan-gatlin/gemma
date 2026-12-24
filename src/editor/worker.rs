@@ -201,6 +201,7 @@ enum Job {
     Edit(Instant, Edit),
     Layout(Option<Vec<String>>, Option<NumberDraft>),
     Frame(FrameRequest),
+    Picture(Vec<String>, mpsc::Sender<Option<gemma::Picture>>),
 }
 
 #[derive(Default)]
@@ -772,6 +773,7 @@ fn serve(
         let at = match &job {
             Job::StartScrub(_)
             | Job::StartAhead(_)
+            | Job::Picture(..)
             | Job::Edit(
                 _,
                 Edit::Transport(Command::Reset | Command::Seek(_) | Command::Overflow),
@@ -796,6 +798,9 @@ fn serve(
             continue;
         } else if let Job::StartAhead(requests) = job {
             ahead::start(requests, replies);
+            continue;
+        } else if let Job::Picture(nodes, picture) = job {
+            let _ = picture.send(doc.live.picture(&nodes).ok().flatten());
             continue;
         } else if let Job::Edit(at, Edit::Transport(command)) = job {
             if let Err(error) = clock.command(&mut doc.live, command, at) {
@@ -1739,6 +1744,12 @@ impl Worker {
         if self.jobs.send(job).is_err() {
             self.state = State::Stopped;
         }
+    }
+
+    pub fn picture(&self, nodes: Vec<String>) -> mpsc::Receiver<Option<gemma::Picture>> {
+        let (picture, answer) = mpsc::channel();
+        let _ = self.jobs.send(Job::Picture(nodes, picture));
+        answer
     }
 
     pub fn obsolete(&self, reply: &Reply) -> bool {

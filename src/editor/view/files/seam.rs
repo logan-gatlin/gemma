@@ -129,6 +129,7 @@ impl Editor {
             browsing: bar.browsing(),
             current: bar.status.path.clone(),
             opening: bar.flow.opened().map(Path::to_owned),
+            faces: self.faces.clone(),
         };
         if !stage.live && self.gallery.read(cx).travel(now) <= 0. {
             return None;

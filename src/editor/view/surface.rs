@@ -420,6 +420,7 @@ impl Editor {
             });
         }
         if resized {
+            self.meet_faces();
             self.tray.restale();
         }
         if changed {

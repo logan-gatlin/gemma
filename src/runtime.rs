@@ -131,6 +131,12 @@ pub enum MediaBuffer {
     F32(Vec<f32>),
 }
 
+pub struct Picture {
+    pub width: u32,
+    pub height: u32,
+    pub pixels: Vec<u8>,
+}
+
 struct Memo<T> {
     answers: HashMap<Vec<u8>, (u64, T)>,
     round: u64,
@@ -774,6 +780,19 @@ impl LiveGraph {
         attribute: Option<&str>,
     ) -> Result<MediaBuffer, Error> {
         self.engine.read_buffer(node, port, attribute)
+    }
+
+    pub fn picture(&mut self, ids: &[String]) -> Result<Option<Picture>, Error> {
+        let found = self.engine.request(json!(["picture", ids]));
+        let Response::Blocks { json, mut blocks } = found.map_err(Error::Execution)? else {
+            return Ok(None);
+        };
+        let (width, height) = serde_json::from_slice(&json)?;
+        Ok(blocks.pop().map(|pixels| Picture {
+            width,
+            height,
+            pixels,
+        }))
     }
 
     pub async fn register(&mut self, kind: &str, source: &str) -> Result<(), Error> {

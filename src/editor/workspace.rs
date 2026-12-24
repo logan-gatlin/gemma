@@ -442,6 +442,7 @@ impl Layout {
         })
     }
 
+    #[cfg(test)]
     pub fn stack(&self) -> (&[String], HashSet<Target>) {
         (&self.order, self.expanded.iter().cloned().collect())
     }

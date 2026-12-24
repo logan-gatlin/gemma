@@ -11,7 +11,9 @@ use super::{
 };
 use nodes::{Own, Twins};
 use std::{collections::BTreeSet, path::PathBuf, sync::Arc};
-pub use store::{Draft, NODES, Refusal, Setup, discard, folder, list, remove, rename, save, title};
+pub use store::{
+    Draft, NODES, Refusal, Setup, discard, folder, list, picture, remove, rename, save, title,
+};
 
 #[derive(Debug, PartialEq)]
 pub struct Saved {
@@ -23,8 +25,10 @@ pub struct Saved {
     pub cards: Vec<Card>,
     pub guests: usize,
     damage: Option<String>,
-    stamps: [Option<Stamp>; 2],
+    pub stamps: Stamps,
 }
+
+pub type Stamps = [Option<Stamp>; 2];
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Card {

@@ -32,7 +32,7 @@ pub use graph::{
     Node, NodeGroup, Place, Routes,
 };
 pub use runtime::{
-    CompiledGraph, DisplayFrame, Engine, Error, Housing, LiveGraph, MediaBuffer, Metadata,
+    CompiledGraph, DisplayFrame, Engine, Error, Housing, LiveGraph, MediaBuffer, Metadata, Picture,
     Progress, embedded_prelude, embedded_ui, ui_metrics, ui_source,
 };
 use serde::{Deserialize, Serialize};

@@ -86,6 +86,29 @@ impl Camera {
         }
     }
 
+    pub(super) fn overlooking(
+        cards: &[Bounds<Pixels>],
+        area: Bounds<Pixels>,
+        least: f32,
+        most: f32,
+    ) -> Option<Self> {
+        let all = cards.iter().copied().reduce(|a, b| a.union(&b))?;
+        let mut view = Self::framing(all, area, most);
+        if view.scale() < least {
+            let middle = |axis: fn(&Pos) -> Pixels| {
+                let mut centers: Vec<_> = cards.iter().map(|card| axis(&card.center())).collect();
+                centers.sort();
+                centers[centers.len() / 2]
+            };
+            let middle = point(middle(|p| p.x), middle(|p| p.y));
+            view = Self {
+                pan: area.center() - middle * least,
+                log_zoom: least.log2(),
+            };
+        }
+        Some(view)
+    }
+
     pub(super) fn least_zoom(cards: &[Bounds<Pixels>], view: gpui::Size<Pixels>) -> f32 {
         let all = cards.iter().copied().reduce(|a, b| a.union(&b));
         all.map_or(LEAST_ZOOM, |all| {

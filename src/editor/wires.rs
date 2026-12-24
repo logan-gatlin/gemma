@@ -188,14 +188,6 @@ impl WirePath {
         }
     }
 
-    pub fn seated(source: Pos, target: Pos, lane: Option<Pixels>) -> Self {
-        Self::to_head(source, cable::Head::straight(target), lane, 1.)
-    }
-
-    pub fn trace(&self) -> impl Iterator<Item = Pos> {
-        self.points.iter().map(|&at| at.into())
-    }
-
     fn to_head(source: Pos, head: cable::Head, lane: Option<Pixels>, scale: f32) -> Self {
         let (outlet, approach) = if let Some(y) = lane {
             let toward = |dy| cable::tilt(point(px(0.), dy / scale));

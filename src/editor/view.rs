@@ -4,6 +4,7 @@ mod cards;
 mod controls;
 mod diagnostics;
 mod files;
+mod glimpse;
 mod group;
 mod instruments;
 mod library;
@@ -27,6 +28,7 @@ use cards::Wire;
 pub(super) use cards::{Canvas, Change};
 pub(super) use files::{Exit, FileBar, Gallery};
 use gemma::Place;
+pub(super) use glimpse::{Faces, Glimpse};
 use gpui::{
     CursorStyle, FontWeight, KeyDownEvent, KeyUpEvent, ModifiersChangedEvent, MouseButton,
     ScrollEvent, canvas, fill, linear_color_stop, linear_gradient, prelude::*, rgb, rgba,

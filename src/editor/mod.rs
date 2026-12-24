@@ -18,7 +18,7 @@ mod parts;
 mod placement;
 mod playback;
 mod profiling;
-pub(crate) mod project_preview;
+mod project_preview;
 mod projects;
 mod pull;
 mod sources;
@@ -361,6 +361,7 @@ pub struct Editor {
     inspector: Option<String>,
     film: Option<film::Film>,
     album: project_preview::Camera,
+    faces: Arc<view::Faces>,
 }
 
 impl Editor {
@@ -480,6 +481,7 @@ impl Editor {
             inspector: None,
             film: None,
             album: Default::default(),
+            faces: Default::default(),
         }
     }
 
@@ -857,7 +859,6 @@ impl Editor {
             self.picture_later(cx);
         }
         if library_changed {
-            self.publish_kinds();
             self.tray.restale();
             self.library_layouts
                 .retain(|kind, _| self.worker.library.get(kind).is_some_and(|t| t.listed));
@@ -878,6 +879,7 @@ impl Editor {
                 self.measure_layout |= layout.needs_measurement();
                 self.library_layouts.insert(kind.clone(), layout);
             }
+            self.meet_faces();
         }
         let refresh_ports = edited || restored.is_some();
         if let Some(layout) = restored {

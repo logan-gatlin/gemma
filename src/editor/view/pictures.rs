@@ -1,3 +1,5 @@
+use super::{Faces, Glimpse};
+use crate::editor::workspace::Workspace;
 use gpui::{AppContext as _, Context, RenderImage, Task};
 use std::{
     collections::HashMap,
@@ -24,9 +26,37 @@ pub struct Picture {
     pub mat: Option<u32>,
 }
 
-struct Print<V> {
-    picture: Option<Picture>,
+pub enum Likeness {
+    Picture(Picture),
+    Map(Arc<Glimpse>),
+}
+
+impl Likeness {
+    pub fn mat(&self) -> Option<u32> {
+        match self {
+            Self::Picture(picture) => picture.mat,
+            Self::Map(_) => None,
+        }
+    }
+}
+
+pub fn likeness(
+    png: Option<Vec<u8>>,
+    contents: impl FnOnce() -> Option<Workspace>,
+    faces: &Faces,
     room: Extent,
+) -> Option<Likeness> {
+    if let Some(picture) = png.and_then(|png| picture(&png, room)) {
+        return Some(Likeness::Picture(picture));
+    }
+    let map = Glimpse::of(contents().filter(|_| faces.known())?, faces)?;
+    Some(Likeness::Map(Arc::new(map)))
+}
+
+struct Print<V> {
+    likeness: Option<Likeness>,
+    room: Extent,
+    faces: Arc<Faces>,
     version: V,
     since: Instant,
 }
@@ -46,22 +76,17 @@ impl<V> Default for Pictures<V> {
 }
 
 impl<V: Clone + PartialEq + 'static> Pictures<V> {
-    pub fn get(&self, path: &Path) -> Option<(Option<&Picture>, Instant)> {
+    pub fn get(&self, path: &Path) -> Option<(Option<&Likeness>, Instant)> {
         let print = self.prints.get(path)?;
-        Some((print.picture.as_ref(), print.since))
+        Some((print.likeness.as_ref(), print.since))
     }
 
-    fn put(&mut self, path: PathBuf, picture: Option<Picture>, room: Extent, version: V) {
+    fn put(&mut self, path: PathBuf, mut print: Print<V>) {
         self.coming.remove(&path);
         let old = self.prints.remove(&path);
-        let shown = old.as_ref().is_some_and(|old| old.picture.is_some());
-        let since = old.as_ref().filter(|_| shown).map(|old| old.since);
-        let print = Print {
-            picture,
-            room,
-            version,
-            since: since.unwrap_or_else(Instant::now),
-        };
+        if let Some(old) = old.as_ref().filter(|old| old.likeness.is_some()) {
+            print.since = old.since;
+        }
         self.prints.insert(path, print);
     }
 
@@ -77,7 +102,8 @@ impl<V: Clone + PartialEq + 'static> Pictures<V> {
         &mut self,
         wanted: &[(PathBuf, V)],
         room: Extent,
-        load: fn(&Path) -> Option<Vec<u8>>,
+        faces: &Arc<Faces>,
+        load: fn(&Path, &Faces, Extent) -> Option<Likeness>,
         arrive: for<'t> fn(&'t mut T, &mut Context<T>) -> &'t mut Self,
         cx: &mut Context<T>,
     ) {
@@ -86,19 +112,27 @@ impl<V: Clone + PartialEq + 'static> Pictures<V> {
             if self.coming.len() >= AT_ONCE {
                 return;
             }
-            let known = self.prints.get(path);
-            if known.is_some_and(|print| print.room == room && print.version == *version)
-                || self.coming.contains_key(path)
-            {
+            let known = self.prints.get(path).is_some_and(|print| {
+                let same = print.room == room && print.version == *version;
+                same && Arc::ptr_eq(&print.faces, faces)
+            });
+            if known || self.coming.contains_key(path) {
                 continue;
             }
-            let file = path.clone();
-            let made = cx.background_spawn(async move { picture(&load(&file)?, room) });
-            let (file, version) = (path.clone(), version.clone());
+            let (file, known) = (path.clone(), faces.clone());
+            let made = cx.background_spawn(async move { load(&file, &known, room) });
+            let (file, faces, version) = (path.clone(), faces.clone(), version.clone());
             let task = cx.spawn(async move |this, cx| {
-                let picture = made.await;
+                let likeness = made.await;
                 let _ = this.update(cx, |this, cx| {
-                    arrive(this, cx).put(file, picture, room, version);
+                    let print = Print {
+                        likeness,
+                        room,
+                        faces,
+                        version,
+                        since: Instant::now(),
+                    };
+                    arrive(this, cx).put(file, print);
                 });
             });
             self.coming.insert(path.clone(), task);

@@ -15,7 +15,7 @@ pub const NODES: &str = "Nodes";
 const GROUPS: &str = "Groups";
 const VARIANTS: &str = "Variants";
 pub const FILE: &str = "setup.json";
-pub const PICTURE: &str = "picture.png";
+const PICTURE: &str = "picture.png";
 const FILES: &str = "files";
 const LONGEST: usize = 60;
 const LARGEST: u64 = 16 << 20;
@@ -186,11 +186,10 @@ impl Saved {
         }
         saved
     }
+}
 
-    pub fn picture(&self) -> Option<(PathBuf, Stamp)> {
-        let stamp = self.stamps[1].clone()?;
-        Some((self.path.join(PICTURE), stamp))
-    }
+pub fn picture(folder: &Path) -> Option<Vec<u8>> {
+    bounded(&folder.join(PICTURE), LARGEST)
 }
 
 pub fn list(folder: &Path, known: &[Arc<Saved>]) -> Vec<Arc<Saved>> {

@@ -3,11 +3,11 @@ mod grid;
 use super::*;
 use crate::editor::{
     motion::{self, Slide},
-    project_preview::preview,
+    project_preview::{contents, preview},
     projects::{self, Project},
     view::{
         library::{Reel, Turn, blend, fade},
-        pictures::{Picture, Pictures},
+        pictures::{Likeness, Picture, Pictures, likeness},
     },
 };
 use gpui::{App, Focusable};
@@ -47,6 +47,7 @@ pub(in crate::editor::view) struct Stage {
     pub browsing: bool,
     pub current: PathBuf,
     pub opening: Option<PathBuf>,
+    pub faces: Arc<Faces>,
 }
 
 struct Shuffle {
@@ -77,6 +78,10 @@ pub(in crate::editor) struct Gallery {
 }
 
 impl EventEmitter<GalleryEvent> for Gallery {}
+
+fn load(project: &Path, faces: &Faces, room: (u32, u32)) -> Option<Likeness> {
+    likeness(preview(project), || contents(project), faces, room)
+}
 
 fn lerp(from: Bounds<Pixels>, to: Bounds<Pixels>, t: f32) -> Bounds<Pixels> {
     let part = |a: Pixels, b: Pixels| a + (b - a) * t;
@@ -388,7 +393,7 @@ impl Gallery {
         let whole = |v: f32| (v * pixels).round() / pixels;
         let count = self.shown.len();
         let near = self.grid.visible(offset, self.room, count);
-        self.order(near.clone(), pixels, cx);
+        self.order(near.clone(), pixels, &stage.faces, cx);
 
         let hero = self.open.moving(now);
         let hero = hero.then(|| self.place(&stage.current)).flatten();
@@ -511,7 +516,13 @@ impl Gallery {
         Some(self.keys(gallery, stage.browsing, cx))
     }
 
-    fn order(&mut self, near: std::ops::Range<usize>, pixels: f32, cx: &mut Context<Self>) {
+    fn order(
+        &mut self,
+        near: std::ops::Range<usize>,
+        pixels: f32,
+        faces: &Arc<Faces>,
+        cx: &mut Context<Self>,
+    ) {
         let ahead = near.end..(near.end + self.grid.columns).min(self.shown.len());
         let marked = self.at();
         let mut wanted: Vec<_> = near.chain(ahead).collect();
@@ -523,7 +534,7 @@ impl Gallery {
         let extent = |v: f32| (v * pixels).round().max(1.) as u32;
         let room = (extent(self.grid.width), extent(self.grid.height));
         let pictures = &mut self.pictures;
-        pictures.develop(&paths, room, preview, Self::arrived, cx);
+        pictures.develop(&paths, room, faces, load, Self::arrived, cx);
     }
 
     fn arrived<'a>(this: &'a mut Self, cx: &mut Context<Self>) -> &'a mut Pictures<usize> {
@@ -533,11 +544,11 @@ impl Gallery {
 
     fn print(&self, path: &Path, bounds: Bounds<Pixels>, pixels: f32, now: Instant) -> Div {
         let known = self.pictures.get(path);
-        let empty = matches!(known, Some((None, _)));
-        let picture = known.and_then(|(picture, since)| Some((picture?, since)));
-        let mat = picture.and_then(|(picture, _)| picture.mat);
+        let likeness = known.and_then(|(likeness, since)| Some((likeness?, since)));
+        let mat = likeness.and_then(|(likeness, _)| likeness.mat());
+        let drawn = matches!(likeness, Some((Likeness::Picture(_), _)));
         let growth = bounds.size.width / px(self.grid.width);
-        let shown = |(picture, since): (&Picture, Instant)| {
+        let print = |picture: &Picture| {
             let extent = |v: u32| px(v as f32 / pixels * growth);
             let (width, height) = (extent(picture.extent.0), extent(picture.extent.1));
             let slack = |room: Pixels, own: Pixels| {
@@ -548,7 +559,6 @@ impl Gallery {
                 slack(bounds.size.width, width),
                 slack(bounds.size.height, height),
             );
-            let arrived = Slide::new(0., 1., motion::span(ARRIVE), since).at(now);
             image(&picture.image)
                 .absolute()
                 .left(x)
@@ -556,7 +566,18 @@ impl Gallery {
                 .w(width)
                 .h(height)
                 .when(x == px(0.) && y == px(0.), |s| s.rounded(px(RADIUS)))
-                .opacity(arrived)
+        };
+        let shown = |(likeness, since): (&Likeness, Instant)| {
+            let shown = match likeness {
+                Likeness::Picture(picture) => print(picture).into_any_element(),
+                Likeness::Map(map) => map.show().size_full().into_any_element(),
+            };
+            div()
+                .absolute()
+                .inset_0()
+                .overflow_hidden()
+                .opacity(Slide::new(0., 1., motion::span(ARRIVE), since).at(now))
+                .child(shown)
         };
         div()
             .absolute()
@@ -566,8 +587,8 @@ impl Gallery {
             .h(bounds.size.height)
             .rounded(px(RADIUS))
             .bg(rgb(mat.unwrap_or(PLATE)))
-            .when(empty, |s| s.child(dots()))
-            .children(picture.map(shown))
+            .when(known.is_some() && !drawn, |s| s.child(dots()))
+            .children(likeness.map(shown))
             .child(
                 div()
                     .absolute()
