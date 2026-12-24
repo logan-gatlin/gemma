@@ -176,11 +176,17 @@ export const strip = (label, key, prints) => ui.select(key, {
 });
 
 export function hairline({ draw }, path, { matrix }, { width, height }, { stroke = "#1a202366", ...paint } = {}) {
-  const contours = transform(path, matrix).contours.filter(({ knots }) => [width, height].every((size, axis) => {
-    const places = knots.map(knot => knot[axis]), low = Math.min(...places), high = Math.max(...places);
-    return low < size && high > 0 && high - low < 1e5;
-  }));
-  const knots = contours.reduce((sum, contour) => sum + contour.knots.length, 0);
-  if (knots && knots < 2000) draw.path(data({ contours }), { stroke, strokeWidth: 0.7, round: true, nonzero: true, ...paint });
+  const contours = [];
+  let count = 0;
+  for (const contour of path.contours) {
+    const { contours: [shown] } = transform({ contours: [contour] }, matrix), { knots } = shown;
+    if (![width, height].every((size, axis) => {
+      const places = knots.map(knot => knot[axis]), low = Math.min(...places), high = Math.max(...places);
+      return low < size && high > 0 && high - low < 1e5;
+    })) continue;
+    contours.push(shown), count += knots.length;
+    if (count >= 2000) return;
+  }
+  if (count) draw.path(data({ contours }), { stroke, strokeWidth: 0.7, round: true, nonzero: true, ...paint });
 }
 

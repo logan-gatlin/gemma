@@ -3,7 +3,9 @@
     "mod": {"config": {"op": "mod"}, "inputs": {"a": 13, "b": 12}},
     "sqrt": {"config": {"op": "sqrt"}, "inputs": {"a": 16}},
     "divide-by-zero": {"config": {"op": "divide"}, "inputs": {"a": 5, "b": 0}},
-    "missing-b": {"config": {"op": "subtract"}, "inputs": {"a": 5}},
+    "typed": {"config": {"op": "multiply", "b": 2.5}, "inputs": {"a": 5}},
+    "typed-long": {"config": {"op": "add", "b": -1234567.891}, "inputs": {"a": 5}},
+    "one-sound": {"inputs": {"a": {"node": "@gemma/sound#sound", "port": "sound", "config": {"path": "tests/sounds/beat.opus"}}}},
     "unused-b": {"config": {"op": "round"}, "inputs": {"a": -12.75, "b": 4}},
     "long": {"config": {"op": "multiply"}, "inputs": {"a": -1234567.891, "b": 0.00001234}},
     "quieter": {"config": {"op": "multiply"}, "inputs": {"a": {"node": "@gemma/sound#sound", "port": "sound", "config": {"path": "tests/sounds/beat.opus"}}, "b": 0.4}},
@@ -40,7 +42,8 @@
   "compare": {
     "greater": {"inputs": {"a": 3, "b": 2}},
     "less": {"config": {"op": "≤"}, "inputs": {"a": -1, "b": 4}},
-    "most": {"config": {"op": "≥"}, "inputs": {"a": 4, "b": 4}}
+    "most": {"config": {"op": "≥"}, "inputs": {"a": 4, "b": 4}},
+    "typed": {"config": {"b": 0.5}, "inputs": {"a": 0.72}}
   },
   "equals": {
     "same": {"inputs": {"a": 4, "b": 4}},

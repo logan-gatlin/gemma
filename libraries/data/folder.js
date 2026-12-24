@@ -1,16 +1,9 @@
 import { readdir, stat } from "node:fs/promises";
 import { join } from "node:path";
-import { array, choice, endings, gp, input, instruments, plural, string, ui } from "@gemma/core";
+import { array, choice, endings, fileFault, gp, input, instruments, plural, string, ui } from "@gemma/core";
 
 const width = 264, rows = 6, pitch = 18, glass = 12 + rows * pitch, height = glass + 32, kinds = ["All", ...Object.keys(endings)];
 const { compare } = new Intl.Collator("en", { numeric: true, sensitivity: "base" });
-const reasons = {
-  ENOENT: "There is no such folder",
-  ENOTDIR: "This is a file, not a folder",
-  EACCES: "Gemma may not read this folder",
-  EPERM: "Gemma may not read this folder",
-};
-
 const nameOf = path => path.split(/[\\/]/).findLast(Boolean) ?? path;
 const passes = (name, kind) => kind === "All" || endings[kind].includes(name.slice(name.lastIndexOf(".") + 1).toLowerCase());
 
@@ -25,7 +18,7 @@ export default {
   async execute({ config: { kind }, inputs: { path }, watchFile }) {
     if (!path?.trim()) return null;
     const folder = watchFile(path), near = /^\s*file:/i.test(path) ? folder : path.trim();
-    const entries = await readdir(folder, { withFileTypes: true }).catch(error => { throw reasons[error.code] ?? error.message; });
+    const entries = await readdir(folder, { withFileTypes: true }).catch(error => { throw fileFault(error, path.trim(), "folder"); });
     const files = [], folders = [];
     for (const entry of entries.sort((a, b) => compare(a.name, b.name))) {
       const own = join(near, entry.name), about = entry.isSymbolicLink() ? await stat(own).catch(() => null) : entry;

@@ -5,8 +5,8 @@ use crate::editor::stash::{
     rename, save, title,
 };
 use crate::editor::view::popup::Face;
-use gpui::{Entity, Subscription};
-use gpui_component::input::{Input, InputEvent, InputState};
+use gpui::Entity;
+use gpui_component::input::InputState;
 use std::{fs, io::ErrorKind};
 
 const ROWS: f32 = 5.5;
@@ -32,22 +32,9 @@ pub(in crate::editor::view) struct Naming {
     goal: Goal,
     hover: Option<usize>,
     field: Entity<InputState>,
-    trouble: Option<String>,
+    tried: String,
     work: Option<Task<()>>,
     scroll: ScrollHandle,
-    _changes: Subscription,
-}
-
-impl Naming {
-    pub(in crate::editor::view) fn object(&mut self, reason: &str) -> bool {
-        self.work = None;
-        self.trouble = Some(reason.to_owned());
-        true
-    }
-
-    fn settle(&mut self) {
-        self.trouble = None;
-    }
 }
 
 impl Editor {
@@ -132,28 +119,20 @@ impl Editor {
         let field = cx.new(|cx| {
             InputState::new(window, cx)
                 .placeholder("Name")
-                .default_value(name)
+                .default_value(name.clone())
         });
         field.update(cx, |field, cx| {
             field.focus(window, cx);
             field.select_all(window, cx);
         });
-        let changes = cx.subscribe(&field, |this, _, e: &InputEvent, cx| {
-            if matches!(e, InputEvent::Change)
-                && let Some(naming) = this.naming()
-            {
-                naming.settle();
-                cx.notify();
-            }
-        });
+        cx.observe(&field, |_, _, cx| cx.notify()).detach();
         let naming = Naming {
             goal,
             hover: None,
             field,
-            trouble: None,
+            tried: name,
             work: None,
             scroll: ScrollHandle::new(),
-            _changes: changes,
         };
         self.open_popup(at, Face::Naming(naming));
         cx.notify();
@@ -163,6 +142,12 @@ impl Editor {
         match &mut self.popup.as_mut()?.face {
             Face::Naming(naming) => Some(naming),
             _ => None,
+        }
+    }
+
+    pub(in crate::editor::view) fn naming_over(&mut self) {
+        if let Some(naming) = self.naming() {
+            naming.work = None;
         }
     }
 
@@ -193,7 +178,6 @@ impl Editor {
                     *at = (*at + if key == "up" { n - 1 } else { 1 }) % n;
                     naming.hover = None;
                     naming.scroll.scroll_to_item(*at);
-                    naming.settle();
                 }
             }
             _ => return false,
@@ -249,6 +233,7 @@ impl Editor {
                 main: main.to_owned(),
                 node,
                 about: String::new(),
+                tags: vec![],
                 workspace: self.capture(&graph),
             },
             nodes: nodes.collect(),
@@ -257,20 +242,36 @@ impl Editor {
         })
     }
 
+    pub(in crate::editor::view) fn leave_name(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let naming = self.naming();
+        let new = naming.is_some_and(|naming| {
+            let name = naming.field.read(cx).value();
+            !name.trim().is_empty() && *name != *naming.tried
+        });
+        if new {
+            self.submit_name(window, cx);
+        }
+        new
+    }
+
     fn submit_name(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let open = self.file().map(Path::to_owned);
         let Some(naming) = self.naming() else { return };
-        let name = match title(&naming.field.read(cx).value()) {
+        naming.tried = naming.field.read(cx).value().to_string();
+        let name = match title(&naming.tried) {
             Ok(name) => name,
             Err(trouble) => {
-                naming.trouble = Some(trouble);
+                self.refuse(trouble);
                 return cx.notify();
             }
         };
         if let Goal::Rename(Thing::Project(project)) = &naming.goal
             && open.as_ref() == Some(project)
         {
-            naming.trouble = None;
             naming.work = Some(Task::ready(()));
             return self.retitle(name, window, cx);
         }
@@ -330,7 +331,6 @@ impl Editor {
             });
         });
         if let Some(naming) = self.naming() {
-            naming.trouble = None;
             naming.work = Some(work);
         }
         cx.notify();
@@ -370,7 +370,7 @@ impl Editor {
                     self.say(at, note, cx);
                 }
             }
-            Err(refusal) => naming.trouble = Some(refusal.text()),
+            Err(refusal) => self.refuse(refusal.text()),
         }
         cx.notify();
     }
@@ -447,11 +447,8 @@ impl Editor {
         let mut notes = vec![];
         let mut old = None;
         let (heading, choice) = match &naming.goal {
-            Goal::Rename(thing) => {
-                let name = self.named_thing(thing).map(|(name, _)| name);
-                (format!("Rename {}", name.unwrap_or_default()), None)
-            }
-            Goal::Folder(_) => ("New folder".into(), None),
+            Goal::Rename(_) => (None, None),
+            Goal::Folder(_) => (Some("New folder".into()), None),
             Goal::Save { cards, mains, at } => {
                 notes = self.notes(cards, &mains[*at]);
                 let text = naming.field.read(cx).value();
@@ -463,7 +460,7 @@ impl Editor {
                         Some(_) => "Save group".to_owned(),
                         None => format!("Save as variant of {}", name(main)),
                     };
-                    (heading, None)
+                    (Some(heading), None)
                 } else {
                     let names: Vec<_> = mains.iter().map(|id| name(id)).collect();
                     let numbered = |i: usize| {
@@ -495,7 +492,7 @@ impl Editor {
                         Some(_) => "Save group",
                         None => "Save as variant of",
                     };
-                    (heading.to_owned(), Some(list))
+                    (Some(heading.to_owned()), Some(list))
                 }
             }
         };
@@ -508,32 +505,17 @@ impl Editor {
             Goal::Save { .. } if replaces => "Replace",
             Goal::Save { .. } => "Save",
         };
-        let cancel = button("Cancel", false, cx, |this: &mut Self, window, cx| {
-            if !this.popup_busy() {
-                this.shut_popup(window, cx);
-            }
-        });
         let submit = button(verb, true, cx, |this: &mut Self, window, cx| {
             if !this.popup_busy() {
                 this.submit_name(window, cx);
             }
         });
-        let input = Input::new(&naming.field)
-            .appearance(false)
-            .text_size(px(13.));
         panel(WIDTH)
-            .child(label(heading))
+            .children(heading.map(|heading: String| label(heading)))
             .children(choice)
-            .child(div().rounded(px(6.)).bg(rgb(BG)).child(input))
+            .child(field(&naming.field, submit))
             .children(notes.into_iter().map(muted))
             .children(warning.map(|text| muted(text).text_color(rgb(AMBER))))
-            .children(
-                naming
-                    .trouble
-                    .clone()
-                    .map(|text| muted(text).text_color(rgb(RED))),
-            )
-            .child(buttons().child(cancel).child(submit))
             .id("naming")
             .into_any_element()
     }
@@ -591,7 +573,6 @@ impl Editor {
                         && let Goal::Save { at: old, .. } = &mut naming.goal
                     {
                         *old = at;
-                        naming.settle();
                     }
                     cx.notify();
                 }),

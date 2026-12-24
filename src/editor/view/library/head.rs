@@ -12,6 +12,15 @@ impl Editor {
             .px(px(END))
             .justify_center()
             .child(self.tray_search(live, cx))
+            .child(
+                row()
+                    .absolute()
+                    .left(px(MENU_LEFT))
+                    .top(px(ADD_INSET))
+                    .h(px(ADD_SIZE))
+                    .gap(px(14.))
+                    .children(self.words(cx)),
+            )
             .child(self.menu_button(cx))
     }
 

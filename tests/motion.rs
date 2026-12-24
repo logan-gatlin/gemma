@@ -62,8 +62,8 @@ async fn letters_start_40_ms_apart_and_take_300_ms_each() {
         engine
             .execute(
                 "stagger",
-                &values(json!({"elapsed":elapsed})),
-                &values(json!({"elements":[1, 1, 1, 1, 1]})),
+                &values(json!({})),
+                &values(json!({"elapsed":elapsed,"elements":[1, 1, 1, 1, 1]})),
             )
             .unwrap()
     };
@@ -88,15 +88,15 @@ async fn the_earliest_element_starts_at_once_wherever_a_stagger_begins() {
     let mut starts = |settings: Value, count: usize| {
         let mut config = values(json!({"offset":100,"duration":100}));
         config.extend(values(settings));
-        let elements = values(json!({"elements":vec![0; count]}));
+        let mut inputs = values(json!({"elapsed":0,"elements":vec![0; count]}));
         let total = {
-            let out = engine.execute("stagger", &config, &elements).unwrap();
+            let out = engine.execute("stagger", &config, &inputs).unwrap();
             out["total"].as_f64().unwrap()
         };
         let mut delays = vec![f64::NAN; 0];
         for tick in 0..=(total / 10.) as i32 {
-            config.insert("elapsed".into(), json!(tick * 10));
-            let out = engine.execute("stagger", &config, &elements).unwrap();
+            inputs.insert("elapsed".into(), json!(tick * 10));
+            let out = engine.execute("stagger", &config, &inputs).unwrap();
             let progress: Vec<f64> = serde_json::from_value(out["progress"].clone()).unwrap();
             delays.resize(progress.len(), f64::NAN);
             for (delay, p) in delays.iter_mut().zip(progress) {
@@ -161,8 +161,10 @@ async fn a_stagger_handles_empty_and_unusual_settings() {
             (0.04, [1, 1, 0]),
             (0.08, [1, 1, 1]),
         ] {
-            let config = json!({"duration":duration,"elapsed":elapsed});
-            assert_eq!(run(config, row(3)), json!([on, 0.08]));
+            let mut inputs = row(3);
+            inputs["elapsed"] = json!(elapsed);
+            let config = json!({"duration":duration});
+            assert_eq!(run(config, inputs), json!([on, 0.08]));
         }
     }
     assert_eq!(run(json!({}), json!({})), json!([null, null]));
@@ -194,7 +196,8 @@ async fn distance_uses_points_numbers_and_records_and_order_can_group() {
     let mut run = |config: Value, elements: Value| {
         let mut settings = values(json!({"by":"Distance","offset":100,"duration":100}));
         settings.extend(values(config));
-        let inputs = values(json!({"elements":elements}));
+        let elapsed = settings.swap_remove("elapsed");
+        let inputs = values(json!({"elapsed":elapsed,"elements":elements}));
         let out = engine.execute("stagger", &settings, &inputs).unwrap();
         (out["progress"].clone(), out["total"].clone())
     };

@@ -63,17 +63,10 @@ export function runSheet({ delays, factors, length, total, fault, elapsed, progr
       const cursor = gp.round(Math.max(left, Math.min(right, x(elapsed))));
       line(cursor, 12, cursor, bottom + 7, "#c9371c", 1.8);
       path(`M${cursor - 4} ${bottom + 9}l4 -6 4 6Z`, "#c9371c", 1, "#c9371c");
-      if (ports.elapsed.connected) return p.lip(0, 0, width, height, { ends: 7 });
-      draw.rect(cursor - 10, 3, 20, 13, { radius: 3, fill: linear("#fbfcfb", "#98a4a8"), stroke: "#434c50", shadow: p.cast(1.6) });
-      for (const dx of [-4, 0, 4]) line(cursor + dx, 6, cursor + dx, 13, "#4d5a5f", 1.2);
     }
     p.lip(0, 0, width, height, { ends: 7 });
   });
   const root = gp.div().sizeFull().relative().child(sheet.absolute().inset(0));
-  if (count && !ports.elapsed.connected) {
-    root.child(gp.div().absolute().left(left).top(0).size(right - left, bottom + 10).cursor("ew-resize")
-      .onDrag(ui.slide("elapsed", { min: 0, max: span, step: 0.001 })));
-  }
   for (const { start, end, y, factor } of bars) {
     const grip = (key, begin, end, slope) => {
       if (ports[key].connected || !slope || end <= begin) return;

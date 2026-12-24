@@ -1,7 +1,8 @@
 import { gp, instruments, readBuffer, ui, vectors } from "@gemma/core";
 import { bounds, flatten, markup, transform } from "@gemma/graphics";
 import { grip, pin as peg } from "@gemma/graphics/board.js";
-import { along, distance, inverse, locate, memo, plan, pose } from "./attachment.js";
+import { memo } from "@gemma/graphics/drawing.js";
+import { along, distance, inverse, locate, plan, pose } from "./attachment.js";
 import { cut } from "./clipping.js";
 import { behind, orbit, shade, turned } from "./orbit.js";
 import { previewBox } from "./primitives.js";

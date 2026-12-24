@@ -678,14 +678,16 @@ fn refreshed(doc: &Document, catalog: &Catalog, replacement: Option<Replacement>
 }
 
 pub struct Notice {
+    pub word: &'static str,
     pub title: &'static str,
     pub reason: String,
     pub restore: bool,
 }
 
 impl Notice {
-    pub fn new(title: &'static str, reason: impl Into<String>) -> Self {
+    pub fn new(word: &'static str, title: &'static str, reason: impl Into<String>) -> Self {
         Self {
+            word,
             title,
             reason: reason.into(),
             restore: false,
@@ -1492,13 +1494,22 @@ impl Worker {
         let broken = self.reload_error.as_ref().map(|error| {
             let said = trace::brief(error, &project.root);
             let reason = format!("{said}\nGemma goes on with the last version that worked.");
-            Notice::new("The code has a mistake", reason)
+            Notice::new("Code mistake", "The code has a mistake", reason)
         });
-        let manifest = || Some(Notice::new("Problem in the project", project.trouble()?));
+        let manifest = || {
+            Some(Notice::new(
+                "Project problem",
+                "Problem in the project",
+                project.trouble()?,
+            ))
+        };
         let missing = || {
             let names = gemma::words::list(project.missing.iter().cloned(), 5)?;
-            let mut notice =
-                Notice::new("Packages are missing", format!("Not installed: {names}."));
+            let mut notice = Notice::new(
+                "Packages missing",
+                "Packages are missing",
+                format!("Not installed: {names}."),
+            );
             notice.restore = true;
             Some(notice)
         };

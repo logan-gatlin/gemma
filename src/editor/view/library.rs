@@ -32,7 +32,6 @@ const SOCKET: f32 = 11.;
 const SOCKET_GAP: f32 = 6.;
 const SOCKET_WIDTH: f32 = 230.;
 const SOCKETS_GAP: f32 = 16.;
-const BANNER: f32 = 44.;
 const INDEX_WIDTH: f32 = 134.;
 const INDEX_PAD: f32 = 12.;
 const SHELVES: f32 = ADD_INSET + INDEX_WIDTH + 24.;
@@ -58,11 +57,11 @@ struct Space {
 }
 
 impl Space {
-    fn new(view: gpui::Size<Pixels>, banner: bool) -> Self {
+    fn new(view: gpui::Size<Pixels>) -> Self {
         let large = view.width >= px(1500.) && view.height >= px(900.);
         let (scale, shelf) = if large { (0.52, 1016.) } else { (0.41, 836.) };
         let around = SHELVES + PAD + FRONT;
-        let top = HEAD + if banner { BANNER } else { 0. };
+        let top = HEAD;
         Self {
             scale,
             width: (f32::from(view.width) - CANVAS).min(shelf + around),
@@ -702,7 +701,7 @@ impl Editor {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.tray.space = Space::new(view, self.worker.code_trouble().is_some());
+        self.tray.space = Space::new(view);
         self.restock(cx);
         let open = self.picker.is_some();
         let packages = self.authoring.packages_open();
@@ -1087,21 +1086,6 @@ impl Editor {
             .child(self.tray_index(now, cx).top(px(space.top + 8.)))
             .child(self.tray_caption(window))
             .child(self.tray_head(live, cx))
-            .when_some(self.worker.code_trouble(), |s, trouble| {
-                s.child(
-                    row()
-                        .absolute()
-                        .top(px(HEAD))
-                        .left_0()
-                        .right_0()
-                        .h(px(BANNER))
-                        .px(px(PAD))
-                        .bg(rgb(PANEL))
-                        .text_size(px(13.))
-                        .text_color(rgb(AMBER))
-                        .child(div().line_clamp(2).child(trouble.reason)),
-                )
-            })
     }
 
     fn tray_index(&self, now: Instant, cx: &Context<Self>) -> Div {

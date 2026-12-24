@@ -54,7 +54,7 @@ export default (memory) => (api) => {
     }
   }
 
-  const weights = new WeakMap(), HEAVY = 256;
+  const weights = new WeakMap(), HEAVY = 64;
 
   function weigh(value, visit) {
     if (typeof value === "string") return value.startsWith("\0") ? NaN : 1 + (value.length >> 4);

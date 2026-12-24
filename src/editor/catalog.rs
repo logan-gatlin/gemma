@@ -281,8 +281,11 @@ impl Search {
     pub fn rank_saved(&self, saved: &Saved, node: &str, by_node: bool) -> Option<SearchRank> {
         let [name, node] = [&saved.name, node].map(|text| search_key(text, true));
         let about = search_key(&saved.about, false);
+        let tags = saved.tags.iter().map(|tag| search_key(tag, true));
+        let tags: Vec<_> = tags.collect();
         let named = |word: &String| name.contains(word);
-        let own = |word: &String| named(word) || about.contains(word);
+        let tagged = |word: &String| tags.iter().any(|tag| tag.contains(word));
+        let own = |word: &String| named(word) || about.contains(word) || tagged(word);
         let words = || self.words.iter();
         let whole = words().all(|word| own(word) || node.contains(word));
         (whole && (by_node || words().any(own))).then(|| {
@@ -293,7 +296,7 @@ impl Search {
                 !words().all(named),
                 !name.starts_with(&self.joined),
                 !name.contains(&self.joined),
-                true,
+                !tags.contains(&self.joined),
                 true,
             ]
         })

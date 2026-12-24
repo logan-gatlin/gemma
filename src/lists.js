@@ -404,7 +404,7 @@ export default () => {
   }
 
   return {
-    LONG, isPacked, isHoled, isNested, bytes, pack, adopt, mark, seal, gather, grow, layoutFor, at, matches, equal, open, lend, settle, view, table, columnOf,
+    LONG, isPacked, isHoled, isNested, bytes, pack, adopt, mark, seal, gather, grow, layoutFor, at, matches, equal, same, open, lend, settle, view, table, columnOf,
     bare: values => view(values, open),
     load: ({ columns, fields, cols, loose, length, holed }) => new Packed(columns, layoutOf(fields, cols, loose), length, holed),
     send: value => ({ columns: value.held, fields: value.layout.fields, cols: value.layout.cols, loose: value.layout.loose, length: value.length, holed: holes.has(value) }),

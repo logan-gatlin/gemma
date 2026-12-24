@@ -2,6 +2,11 @@
   "main": "shader",
   "node": "Shader",
   "about": "From one color to another along an angle. Black to white makes an even map",
+  "tags": [
+    "ramp",
+    "linear gradient",
+    "blend"
+  ],
   "workspace": {
     "graph": {
       "nodes": [

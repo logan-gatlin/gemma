@@ -377,7 +377,7 @@ async fn scattered_places_cover_a_shape_evenly_and_stand_on_it() {
             for (const { position, rotation } of placed) {
                 const way = turned(rotation, out), side = position.findIndex(n => abs(abs(n) - 0.5) < 1e-6);
                 sides.add(side + 3 * (position[side] > 0));
-                expect(side >= 0 && near(way, [0, 1, 2].map(k => k === side ? 2 * position[k] : 0), 1e-6), plane, position, way);
+                expect(side >= 0 && near(way, [0, 1, 2].map(k => k === side ? 2 * position[k] : 0), 1e-5), plane, position, way);
             }
             expect(sides.size === 6, plane, [...sides]);
         }

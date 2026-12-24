@@ -54,6 +54,8 @@ pub struct Setup {
     pub node: Option<String>,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub about: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tags: Vec<String>,
     pub workspace: Workspace,
 }
 
@@ -145,6 +147,7 @@ impl Saved {
             cards: vec![],
             guests: 0,
             about: String::new(),
+            tags: vec![],
             shipped: false,
             damage: None,
             stamps,
@@ -162,6 +165,7 @@ impl Saved {
                 (saved.cards, saved.guests) = cards(graph, &setup.main, &setup.workspace);
                 saved.node = setup.node;
                 saved.about = setup.about;
+                saved.tags = setup.tags;
             }
             Err(damage) => saved.damage = Some(damage),
         }
@@ -588,6 +592,7 @@ pub(in crate::editor) mod tests {
                 main: main.id.clone(),
                 node: Some(title),
                 about: String::new(),
+                tags: vec![],
                 workspace,
             }
         }

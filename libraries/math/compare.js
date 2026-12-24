@@ -57,7 +57,7 @@ export default {
   name: "Compare", description: "Compare numbers or test a threshold",
   tags: ["condition", "less", "greater"],
   inputs: {
-    a: number(), b: number(), op: input(choice(...tests), ">"),
+    a: number(), b: input(number(), 0), op: input(choice(...tests), ">"),
   },
   outputs: { value: boolean() },
   labels: { inputs: { op: "Operation" }, outputs: { value: "Result" } },
@@ -66,10 +66,11 @@ export default {
     return { value: [a < b, a <= b, a >= b, a > b][tests.indexOf(op)] };
   },
   display(context) {
-    const { a, b } = context.ports, op = instruments.sample(context, "op");
+    const [a, b, op] = ["a", "b", "op"].map(key => instruments.sample(context, key));
     return [
-      instruments.mount(ui.fixed(width, height, meter(a.value, b.value, context.output("value"), op)), { a: 23, b: 75 }, { value: 49 }),
+      instruments.mount(ui.fixed(width, height, meter(a, b, context.output("value"), op)), { a: 49 }, { value: 49 }),
       instruments.bank("op", tests),
+      ui.number("b"),
     ];
   },
 };

@@ -692,7 +692,7 @@ impl Editor {
 
     pub(super) fn escape(&mut self) {
         let told = self.drop_remark();
-        if self.inspector.take().is_some() {
+        if self.fold_strip() || self.inspector.take().is_some() {
         } else if self.wire_source.is_some() {
             self.cancel_wire();
         } else if self.drag.is_some() {

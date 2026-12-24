@@ -72,7 +72,7 @@ function select(w, value, driven) {
   }
   const slot = ui.fill({ width: w.width, height: 34 }, gp.row().sizeFull().padding(keyPadding)
     .rounded(keyBedRadius).bg("#202628").children(cells));
-  const group = w.wrap === false ? slot : { ...slot, keys: { labels, inset: keyPadding, gap: 0 } };
+  const group = { ...slot, ...(w.unused && { unused: true }), ...(w.wrap !== false && { keys: { labels, inset: keyPadding, gap: 0 } }) };
   return w.label ? { ...group, label: w.label } : group;
 }
 

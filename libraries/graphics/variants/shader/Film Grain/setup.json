@@ -2,6 +2,9 @@
   "main": "shader",
   "node": "Shader",
   "about": "Add the grain of old film. Wire a clock to Time to keep it moving",
+  "tags": [
+    "analog"
+  ],
   "workspace": {
     "graph": {
       "nodes": [

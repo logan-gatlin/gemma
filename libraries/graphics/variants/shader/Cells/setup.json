@@ -2,6 +2,10 @@
   "main": "shader",
   "node": "Shader",
   "about": "Voronoi cells, like foam, stones or cracked earth",
+  "tags": [
+    "worley",
+    "cellular"
+  ],
   "workspace": {
     "graph": {
       "nodes": [

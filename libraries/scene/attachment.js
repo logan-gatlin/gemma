@@ -1,6 +1,6 @@
 import { array, number, struct, transforms, vector, vectors } from "@gemma/core";
 import { bounds, dash, drawing, joined, outline, transform } from "@gemma/graphics";
-import { chain, still } from "@gemma/graphics/drawing.js";
+import { chain, memo, still } from "@gemma/graphics/drawing.js";
 import { area, crop, cut, flipped, line, off } from "./clipping.js";
 import { surfacePoints } from "./surface.js";
 
@@ -16,14 +16,6 @@ export const inverse = ([a, b, c, d, e, f]) => {
 };
 
 export const distance = (a, b) => hypot(b[0] - a[0], b[1] - a[1]);
-
-export const memo = build => {
-  const known = new WeakMap();
-  return key => {
-    if (!known.has(key)) known.set(key, build(key));
-    return known.get(key);
-  };
-};
 
 function glue(a, k, b, e) {
   const from = a[k], to = a[(k + 1) % a.length], start = b[(e + 1) % b.length], end = b[e];

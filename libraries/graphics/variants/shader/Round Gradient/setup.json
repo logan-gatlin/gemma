@@ -2,6 +2,11 @@
   "main": "shader",
   "node": "Shader",
   "about": "From one color in the middle to another at the edge",
+  "tags": [
+    "radial gradient",
+    "ramp",
+    "spot"
+  ],
   "workspace": {
     "graph": {
       "nodes": [

@@ -2,6 +2,10 @@
   "main": "shader",
   "node": "Shader",
   "about": "Darken toward the corners",
+  "tags": [
+    "lens",
+    "border"
+  ],
   "workspace": {
     "graph": {
       "nodes": [

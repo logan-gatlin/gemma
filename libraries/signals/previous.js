@@ -20,6 +20,7 @@ export default {
   </svg>`,
   accent: "#61e3c2",
   name: "Previous", description: "The value from before the last change",
+  tags: ["last", "before", "earlier", "old", "past", "history", "memory", "change", "difference", "delta"],
   stateful: true,
   inputs: { value: any() },
   outputs: ({ shapes }) => ({ value: shapes.value }),

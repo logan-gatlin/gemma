@@ -2,6 +2,11 @@
   "main": "shader",
   "node": "Shader",
   "about": "Cut into big square pixels, like a mosaic",
+  "tags": [
+    "blocks",
+    "censor",
+    "low res"
+  ],
   "workspace": {
     "graph": {
       "nodes": [

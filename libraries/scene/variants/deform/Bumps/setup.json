@@ -2,6 +2,11 @@
   "main": "deform",
   "node": "Deform",
   "about": "Push the surface out and in with soft noise",
+  "tags": [
+    "displace",
+    "rough",
+    "terrain"
+  ],
   "workspace": {
     "graph": {
       "nodes": [

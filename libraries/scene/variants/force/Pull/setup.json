@@ -2,6 +2,12 @@
   "main": "force",
   "node": "Force",
   "about": "Draw particles to a point, or push them away from it",
+  "tags": [
+    "attractor",
+    "attract",
+    "repel",
+    "magnet"
+  ],
   "workspace": {
     "graph": {
       "nodes": [

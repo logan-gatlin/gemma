@@ -2,6 +2,10 @@
   "main": "force",
   "node": "Force",
   "about": "Carry particles along, or slow them down when it is still",
+  "tags": [
+    "drag",
+    "air resistance"
+  ],
   "workspace": {
     "graph": {
       "nodes": [

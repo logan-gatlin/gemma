@@ -2,6 +2,11 @@
   "main": "shader",
   "node": "Shader",
   "about": "Mirror one slice around a center",
+  "tags": [
+    "mirror",
+    "symmetry",
+    "reflect"
+  ],
   "workspace": {
     "graph": {
       "nodes": [

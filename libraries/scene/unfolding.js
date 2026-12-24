@@ -1,6 +1,6 @@
 import { polyline } from "@gemma/graphics";
-import { chain, still } from "@gemma/graphics/drawing.js";
-import { at, distance, gather, memo, plan } from "./attachment.js";
+import { chain, memo, still } from "@gemma/graphics/drawing.js";
+import { at, distance, gather, plan } from "./attachment.js";
 import { area, crop, line } from "./clipping.js";
 
 const { max, min, round } = Math;

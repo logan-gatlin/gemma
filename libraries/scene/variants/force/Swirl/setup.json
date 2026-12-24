@@ -2,6 +2,11 @@
   "main": "force",
   "node": "Force",
   "about": "Turn particles around an axis",
+  "tags": [
+    "vortex",
+    "spin",
+    "orbit"
+  ],
   "workspace": {
     "graph": {
       "nodes": [

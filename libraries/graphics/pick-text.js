@@ -1,6 +1,6 @@
 import { gp, input, choice, instruments, number, ui } from "@gemma/core";
 import { around, blank, board, hairline, picture, strip } from "./board.js";
-import { bounds, drawing } from "./drawing.js";
+import { bounds, drawing, memo } from "./drawing.js";
 import { assemble, pieces, silhouette, specimen } from "./pieces.js";
 
 const { floor, max, min } = Math;
@@ -26,6 +26,10 @@ function boxes(elements) {
 }
 const frame = places => around(places.length ? places.reduce(([l, b, r, t], { left, bottom, right, top }) =>
   [min(l, left), min(b, bottom), max(r, right), max(t, top)], [Infinity, Infinity, -Infinity, -Infinity]) : null, sheet, 26);
+const still = memo(elements => {
+  const places = boxes(elements), at = frame(places);
+  return { places, at, outline: silhouette(elements), picture: picture([assemble(elements)], sheet, at) };
+});
 
 function nearest(all, [x, y]) {
   const outside = (n, low, high) => max(low - n, n - high, 0);
@@ -63,7 +67,7 @@ export default {
     pick({ start: { by }, inputs, connected, from, dx, dy }) {
       const elements = connected.includes("elements") ? inputs.elements : specimen();
       if (!elements?.length) return {};
-      const places = boxes(elements), at = frame(places);
+      const { places, at } = still(elements);
       const [a, b] = [[from.x, from.y], [from.x + dx, from.y + dy]]
         .map(([x, y]) => elements[nearest(places, at.from([x * sheet.width, y * sheet.height]))][by.toLowerCase()]);
       const first = min(a[0], b[0]);
@@ -73,15 +77,15 @@ export default {
   display(context) {
     const { config: { by }, ports } = context, preview = !ports.elements.connected;
     const elements = preview ? specimen() : ports.elements.value ?? [], range = { first: instruments.sample(context, "first"), count: instruments.sample(context, "count") };
-    const places = boxes(elements), at = frame(places), known = range.first !== null && range.count !== null;
+    const { places, at, outline, picture } = still(elements), known = range.first !== null && range.count !== null;
     const picked = new Set(known ? split(elements, range, by).picked : []);
     const base = (p, size) => {
       blank(p, size);
       const marked = marker(places.filter((_, i) => picked.has(elements[i])), at);
       if (marked) p.draw.path(marked, { fill: "#ffd84ac0" });
     };
-    const face = board({ ...sheet, note: !elements.length && "—", sheet: base, picture: picture([assemble(elements)], sheet, at) }, p => {
-      hairline(p, silhouette(elements), at, sheet);
+    const face = board({ ...sheet, note: !elements.length && "—", sheet: base, picture }, p => {
+      hairline(p, outline, at, sheet);
       if (preview) p.veil({ ground: instruments.paper });
     }, [gp.div().absolute().inset(0).cursor("text").onDrag(ui.action("pick"))]);
     return [ui.column([

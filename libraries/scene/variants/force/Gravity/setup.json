@@ -2,6 +2,9 @@
   "main": "force",
   "node": "Force",
   "about": "Pull everything one way",
+  "tags": [
+    "fall"
+  ],
   "workspace": {
     "graph": {
       "nodes": [

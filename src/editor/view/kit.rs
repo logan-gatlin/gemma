@@ -1,5 +1,6 @@
 use super::*;
 pub(super) use gemma::ui_metrics::{AMBER, MINT, RED};
+use gpui_component::input::{Input, InputState};
 
 pub(super) const BG: u32 = 0x101216;
 pub(super) const PANEL: u32 = 0x191c22;
@@ -87,6 +88,17 @@ pub(super) fn buttons() -> Div {
     row().mt(px(4.)).gap(px(7.)).justify_end()
 }
 
+pub(super) fn field(input: &gpui::Entity<InputState>, apply: Div) -> Div {
+    let input = Input::new(input).appearance(false).text_size(px(13.));
+    let input = div()
+        .min_w_0()
+        .flex_1()
+        .rounded(px(6.))
+        .bg(rgb(BG))
+        .child(input);
+    row().gap(px(6.)).child(input).child(apply)
+}
+
 pub(super) fn sheet() -> Div {
     column()
         .rounded(px(10.))
@@ -100,13 +112,6 @@ pub(super) fn sheet() -> Div {
 
 pub(super) fn panel(width: f32) -> Div {
     sheet().w(px(width)).gap(px(8.)).p(px(12.))
-}
-
-pub(super) fn warning(title: impl Into<String>, reason: String) -> Div {
-    panel(340.)
-        .relative()
-        .child(label(title).pr(px(24.)).text_color(rgb(AMBER)))
-        .child(muted(reason))
 }
 
 pub(super) fn question(

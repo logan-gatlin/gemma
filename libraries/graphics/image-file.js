@@ -1,12 +1,11 @@
 import { readFile, stat } from "node:fs/promises";
 import { inflateSync } from "node:zlib";
+import { fileFault } from "@gemma/core";
 import { toSrgb } from "./color-profile.js";
 
 const megapixels = 100;
 
 const reasons = {
-  ENOENT: "There is no such file",
-  EACCES: "Gemma may not read this file",
   ERR_IMAGE_UNKNOWN_FORMAT: "This is not a picture that Gemma can read, such as a JPEG or PNG",
   ERR_IMAGE_FORMAT_UNSUPPORTED: "This computer cannot read this kind of picture, only others such as JPEG and PNG",
   ERR_IMAGE_DECODE_FAILED: "This picture is damaged",
@@ -47,13 +46,21 @@ export async function decodeImage(bytes, opaque = false) {
   }
 }
 
-export async function readBytes(path, signal) {
+export async function readBytes(path, signal, name = path) {
   try {
-    if (!(await stat(path)).isFile()) throw Error("This is not a file");
+    const about = await stat(path);
+    if (!about.isFile() && !about.isDirectory()) throw "This is not a file";
     return await readFile(path, { signal });
   } catch (error) {
-    throw reasons[error.code] ?? error.message;
+    throw fileFault(error, name);
   }
 }
 
-export const readImage = async (path, signal) => decodeImage(await readBytes(path, signal));
+export async function readImage(path, signal, name = path) {
+  const bytes = await readBytes(path, signal, name);
+  try {
+    return await decodeImage(bytes);
+  } catch (reason) {
+    throw fileFault(reason, name);
+  }
+}

@@ -36,6 +36,12 @@ export const endings = {
   Texts: ["txt", "csv", "tsv", "json", "geojson", "xml", "rss", "atom", "svg", "html", "htm", "md", "log", "srt", "vtt", "ics", "gpx", "kml", "yaml", "yml"],
 };
 
+const refused = what => `Gemma may not read this ${what}`, faults = {
+  ENOENT: what => `There is no such ${what}`, EACCES: refused, EPERM: refused,
+  EISDIR: () => "This is a folder, not a file", ENOTDIR: () => "This is a file, not a folder",
+};
+export const fileFault = (error, path, what = "file") => `${typeof error === "string" ? error : faults[error.code]?.(what) ?? error.message}: ${path}`;
+
 export function plural(count, thing) {
   return `${count.toLocaleString("en")} ${thing}${count === 1 ? "" : "s"}`;
 }

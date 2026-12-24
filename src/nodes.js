@@ -494,7 +494,7 @@ export default ({
       }
       same = false;
       kept.push(piece);
-      for (const item of deserialize(piece)) list.push(settle(item, handles));
+      for (const item of deserialize(piece)) list.push(settle(item, i => handles[i]));
       yield;
     }
     if (same) return old;
@@ -526,16 +526,21 @@ export default ({
     return unposted({ ...list, columns });
   }
 
-  function settle(item, handles) {
-    if (typeof item === "bigint") return handles[item];
-    if (item === null || typeof item !== "object") return item;
-    for (const key in item) {
-      const part = item[key];
+  function settleAll(item, find) {
+    const keys = Array.isArray(item) ? null : Object.keys(item), { length } = keys ?? item;
+    for (let i = 0; i < length; i++) {
+      const key = keys ? keys[i] : i, part = item[key];
       if (typeof part !== "bigint" && (part === null || typeof part !== "object")) continue;
-      const next = settle(part, handles);
+      const next = settle(part, find);
       if (next !== part) item[key] = next;
     }
-    return Object.freeze(Array.isArray(item) ? lists.mark(item) : item);
+    return item;
+  }
+
+  function settle(item, find) {
+    if (typeof item === "bigint") return find(item);
+    if (item === null || typeof item !== "object") return item;
+    return Object.freeze(Array.isArray(item) ? lists.mark(settleAll(item, find)) : settleAll(item, find));
   }
 
   function pack(root, { known = [], sends = false, cuts = false } = {}) {
@@ -577,7 +582,7 @@ export default ({
       } else handles.push(resource(handle, size === undefined ? data
         : new Undrawn(parcel ? () => pictures.receive(handle.texture.format, parcel) : null, size, data)));
     }
-    return { value: settle(value, handles), handles, joined };
+    return { value: settle(value, i => handles[i]), handles, joined };
   }
 
   function unpack(...parcel) {
@@ -2341,7 +2346,7 @@ export default ({
 
   const TRACE_SECONDS = 4;
   const scrolls = (points, cursor) => points?.at(-1)[0] > cursor - TRACE_SECONDS;
-  const sent = { rows: new Map(), flowing: null, serial: 0, numbers: new WeakMap(), texts: new Map() };
+  const sent = { rows: new Map(), flowing: null, serial: 0, numbers: new WeakMap(), texts: new Map(), met: new WeakSet() }, BRIEFLY = 1024;
 
   const inPieces = item => written.has(item) || item !== null && typeof item === "object" && !(item.length > 1024) &&
     pictures.find(item) >= PIECE && Object.values(item).some(inPieces);
@@ -2351,7 +2356,7 @@ export default ({
     ", so its display gets the size only";
 
   function mediaData(value, read, pixels, bytes) {
-    if (value === null) return [null, bytes(read instanceof Uint8Array ? read : new Uint8Array(serialize(read)))];
+    if (value === null) return [null, pixels ? null : bytes(read instanceof Uint8Array ? read : new Uint8Array(serialize(read))), pixels ? read : undefined];
     if (value === false) try {
       return read ? [false, bytes(Array.isArray(read) ? spelled.get(read) ?? spell(read) : lists.numbersOf(read)), Array.isArray(read)] : [false, null, unread(pixels)];
     } catch (error) {
@@ -2420,12 +2425,13 @@ export default ({
     if (handle.mesh) try { columnsOf(data instanceof Undrawn ? data.read() : data); } catch {}
   }
 
-  function previewSnapshot({visible, inspect, layout, fresh, picks}) {
+  function previewSnapshot({visible, inspect, layout, picks, fresh, last}) {
     items.pick(picks);
     if (fresh) {
       sent.rows.clear();
       sent.flowing = null;
     }
+    sent.serial = Math.max(sent.serial, last);
     const {state} = live;
     const samples = state.observed ?? state.samples;
     const errors = Object.create(null), flowing = [];
@@ -2445,8 +2451,35 @@ export default ({
     const steady = layout || sent.flowing?.length === flowing.length && flowing.every((name, i) => name === sent.flowing[i]);
     const held = new Set();
     for (const { media } of sent.rows.values()) for (const number of media) held.add(number);
-    for (const [text, number] of sent.texts) if (!held.has(number)) sent.texts.delete(text);
+    for (const [text, { number }] of sent.texts) if (!held.has(number)) sent.texts.delete(text);
     const next = new Map(), media = new Map();
+    const lend = (part, uses, describe) => {
+      const known = typeof part === "string" ? sent.texts : sent.numbers;
+      let entry = known.get(part);
+      if (!held.has(entry?.number) && !media.has(entry?.number)) {
+        const parts = new Set(), data = describe(parts);
+        known.set(part, entry = { number: ++sent.serial, parts });
+        media.set(entry.number, data);
+      }
+      uses.add(entry.number);
+      for (const number of entry.parts) uses.add(number);
+      return entry.number;
+    };
+    const lendWhole = (item, uses) => lend(item, uses, parts => {
+      const body = typeof item === "string" ? item : thinned(item, parts);
+      return [null, body, body === item && pictures.find(item) < BRIEFLY];
+    });
+    const thinned = (item, uses) => {
+      let copy;
+      for (const key of Array.isArray(item) ? item.keys() : Object.keys(item)) {
+        const part = item[key];
+        if (part === null || typeof part !== "object" || !pictures.isHeavy(part)) continue;
+        const again = sent.numbers.has(part) || sent.met.has(part), next = again ? BigInt(lendWhole(part, uses)) : part.contours ? part : thinned(part, uses);
+        if (!again) sent.met.add(part);
+        if (next !== part) (copy ??= Array.isArray(item) ? item.slice() : { ...item })[key] = next;
+      }
+      return copy ?? item;
+    };
     let late = false;
     for (const id of visible) {
       const old = sent.rows.get(id), step = live.plan.get(id), sample = seen(step, samples.get(id));
@@ -2464,14 +2497,7 @@ export default ({
       }
       const numbers = new Set(), groups = [inputs, value, all?.inputs, all?.outputs];
       const plain = pictures.isLight(report) && groups.every(ports => !ports || Object.values(ports).every(pictures.isLight));
-      const lend = (part, ...how) => {
-        const known = typeof part === "string" ? sent.texts : sent.numbers;
-        if (!known.has(part)) known.set(part, ++sent.serial);
-        const number = known.get(part);
-        numbers.add(number);
-        if (!held.has(number)) media.set(number, how);
-        return "\0" + number;
-      };
+      const lent = (part, ...how) => lend(part, numbers, () => how);
       let read = pixels;
       const text = JSON.stringify([inputs, value, all, report], plain ? undefined : function (key, item) {
         if (this === inputs || this === value || this === all?.inputs || this === all?.outputs) read = reads(pixels, key);
@@ -2480,18 +2506,22 @@ export default ({
         if (typeof item === "string" && item.startsWith("\0")) return "\0" + item;
         const list = posted(item);
         if (list) {
-          const lent = column => column.desk && !read ? lend(lists.tokenOf(column), false, null, pixels) : lend(column, false, column, pixels);
-          return "\0{" + JSON.stringify({ ...list, columns: list.columns.map(column => Number(lent(column).slice(1))) }).slice(1);
+          const before = this === inputs ? old?.inputs : this === value ? old?.value : null, ago = posted(before?.[key] ?? null)?.columns ?? [];
+          return "\0{" + JSON.stringify({ ...list, columns: list.columns.map((column, i) => {
+            if (column.desk && !read) return lent(lists.tokenOf(column), false, null, pixels);
+            if (ago[i] && lists.same(column, ago[i]) && sent.numbers.has(ago[i])) sent.numbers.set(column, sent.numbers.get(ago[i]));
+            return lend(column, numbers, parts => [false, Array.isArray(column) && !spelled.has(column) ? thinned(column, parts) : column, pixels]);
+          }) }).slice(1);
         }
         if (key !== "" && item !== all && !groups.includes(item) && pictures.isHeavy(item)) {
           const { pieces } = written.get(item) ?? {};
-          if (pieces) return "\0[" + pieces.map(piece => lend(piece, null, piece, pixels).slice(1)) + "]";
-          if (!inPieces(item)) return lend(item, null, item, pixels);
+          if (pieces) return "\0[" + pieces.map(piece => lent(piece, null, piece, false)) + "]";
+          if (!inPieces(item)) return "\0" + lendWhole(item, numbers);
         }
         if (!bulk(item)) return item;
         const data = buffers.get(item), part = item.texture ? read && looks.parts.get(item) || pictures.blank(item, unread(pixels))
           : data instanceof Undrawn && !read ? data : item;
-        return lend(part, item.texture ? part : item, read, pixels);
+        return "\0" + lent(part, item.texture ? part : item, read, pixels);
       }).slice(0, -1) + "," + JSON.stringify([points, delayWindow, busy, item, error]).slice(1);
       next.set(id, { inputs, value, points, delayWindow, pixels, busy, item, all, report, error, plain, text, media: [...numbers], looks: looks.list });
     }
@@ -2659,14 +2689,15 @@ export default ({
 
   const showsClock = () => live.plan.values().some(step => step.clockTick !== undefined);
 
-  function joined(text, refs) {
-    const read = JSON.parse(text), numbers = (read.columns ?? read).map(number => refs.get(number)), key = text + numbers;
-    if (!shown.lists.has(key)) {
-      const parts = numbers.map(number => shown.media.get(number));
-      shown.lists.set(key, [numbers, read.columns ? unposted({ ...read, columns: parts }) : Object.freeze(lists.mark([].concat(...parts)))]);
+  function joined(text) {
+    if (!shown.lists.has(text)) {
+      const read = JSON.parse(text), numbers = read.columns ?? read, parts = numbers.map(number => shown.media.get(number));
+      shown.lists.set(text, [numbers, read.columns ? unposted({ ...read, columns: parts }) : Object.freeze(lists.mark([].concat(...parts)))]);
     }
-    return shown.lists.get(key)[1];
+    return shown.lists.get(text)[1];
   }
+
+  const lentPart = number => shown.media.get(Number(number));
 
   function paintSnapshot({fresh, whole, tick, playhead, visible, rows, media, motion, windows, ahead}, blocks) {
     if (fresh) {
@@ -2677,11 +2708,12 @@ export default ({
       const bytes = s => blocks[first + s];
       const floats = s => new Float32Array(bytes(s).buffer);
       if (handle === null) {
-        shown.media.set(number, freezeTree(deserialize(bytes(data))));
+        shown.media.set(number, data === null ? freezeTree(height) : settle(deserialize(bytes(data)), lentPart));
         continue;
       }
       if (handle === false) {
-        shown.media.set(number, data === null ? { desk: true, read: () => fail("points", height) } : height ? deserialize(bytes(data)) : new Float64Array(bytes(data).buffer));
+        shown.media.set(number, data === null ? { desk: true, read: () => fail("points", height) }
+          : height ? settleAll(deserialize(bytes(data)), lentPart) : new Float64Array(bytes(data).buffer));
         continue;
       }
       if (handle.texture) {
@@ -2698,18 +2730,17 @@ export default ({
       shown.media.set(number, freezeTree(handle));
     }
     for (const [id, [inputs, value, all, report, tracePoints, delayWindow, busy, item, error], numbers, plain] of rows) {
-      const refs = new Map(numbers);
       const revive = item => {
         if (typeof item === "string") return !item.startsWith("\0") ? item
-          : item[1] === "\0" ? item.slice(1) : item[1] === "[" || item[1] === "{" ? joined(item.slice(1), refs)
-          : shown.media.get(refs.get(Number(item.slice(1))));
+          : item[1] === "\0" ? item.slice(1) : item[1] === "[" || item[1] === "{" ? joined(item.slice(1))
+          : shown.media.get(Number(item.slice(1)));
         if (Array.isArray(item)) return lists.mark(item.map(revive));
         return item && typeof item === "object" ? Object.fromEntries(Object.entries(item).map(([k,v]) => [k,revive(v)])) : item;
       };
       const read = plain ? item => item : revive;
       shown.rows.set(id, {
         cache: inputs && freezeTree({inputs:read(inputs), value:read(value), tracePoints:tracePoints ?? undefined, delayWindow, busy, item:item ?? undefined, all:all ? read(all) : undefined, report:read(report), error}),
-        media: refs.values().toArray(),
+        media: numbers,
       });
     }
     if (rows.length && shown.media.size) {

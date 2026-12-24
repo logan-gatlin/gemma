@@ -11,7 +11,7 @@ use std::{
 
 struct Row {
     values: Box<RawValue>,
-    media: Vec<(u64, Arc<Medium>)>,
+    media: Vec<Arc<Medium>>,
     plain: bool,
 }
 
@@ -22,11 +22,31 @@ struct Medium {
     picture: bool,
 }
 
+type Rows = HashMap<String, Arc<Row>>;
+
+const HIDDEN: usize = 256 << 20;
+
+fn crowded<'a>(rows: &Rows, visible: impl Iterator<Item = &'a String>) -> bool {
+    let visible: HashSet<_> = visible
+        .filter_map(|id| rows.get(id))
+        .map(Arc::as_ptr)
+        .collect();
+    let (seen, hidden): (Vec<_>, Vec<_>) = rows
+        .values()
+        .partition(|row| visible.contains(&Arc::as_ptr(row)));
+    let seen = seen.iter().flat_map(|row| &row.media);
+    let mut known: HashSet<_> = seen.map(|medium| medium.number).collect();
+    let hidden = hidden.iter().flat_map(|row| &row.media);
+    let hidden = hidden.filter(|medium| known.insert(medium.number));
+    let blocks = hidden.flat_map(|medium| &medium.blocks);
+    blocks.map(|block| block.len()).sum::<usize>() > HIDDEN
+}
+
 #[derive(Default)]
 pub(super) struct Samples {
-    rows: HashMap<String, Arc<Row>>,
+    rows: Rows,
     flowing: Arc<HashSet<Endpoint>>,
-    media: u64,
+    last: u64,
     lost: bool,
 }
 
@@ -51,15 +71,19 @@ impl Samples {
         let mut known: HashMap<_, _> = self
             .rows
             .values()
-            .flat_map(|row| row.media.iter().cloned())
+            .flat_map(|row| {
+                row.media
+                    .iter()
+                    .map(|medium| (medium.number, medium.clone()))
+            })
             .collect();
         let mut blocks = blocks.into_iter().map(Arc::new);
         for ((number, data), (count, picture)) in
             report.media.drain(..).zip(report.blocks.drain(..))
         {
-            self.media += 1;
+            self.last = self.last.max(number);
             let medium = Medium {
-                number: self.media,
+                number,
                 data,
                 blocks: blocks.by_ref().take(count).collect(),
                 picture,
@@ -69,7 +93,7 @@ impl Samples {
         for (id, values, media, plain) in report.rows.drain(..) {
             let media = media
                 .into_iter()
-                .filter_map(|number| Some((number, known.get(&number)?.clone())))
+                .filter_map(|number| known.get(&number).cloned())
                 .collect();
             let row = Row {
                 values,
@@ -113,11 +137,15 @@ impl Bun {
         let fresh = std::mem::replace(&mut self.samples.lost, true);
         self.request(&json!(["draw", visible, self.picks, wait]))?;
         let response = self.request(&json!(["snapshot", {
-            "visible": visible, "inspect": inspect, "layout": layout, "fresh": fresh, "picks": self.picks,
+            "visible": visible, "inspect": inspect, "layout": layout, "picks": self.picks,
+            "fresh": fresh, "last": self.samples.last,
         }]))?;
         let (mut report, blocks): (Report, _) = decode(response)?;
         if report.blocks.iter().map(|(count, _)| count).sum::<usize>() != blocks.len() {
             return Err("Incomplete media in the display snapshot".into());
+        }
+        if fresh {
+            self.samples.rows.clear();
         }
         self.samples.accept(&mut report, blocks);
         let rows = visible
@@ -125,7 +153,7 @@ impl Bun {
             .map(|id| Some((id.clone(), self.samples.rows.get(id)?.clone())))
             .collect::<Option<_>>()
             .ok_or("Incomplete display snapshot")?;
-        self.samples.lost = false;
+        self.samples.lost = crowded(&self.samples.rows, visible.iter());
         Ok(Snapshot {
             root: self.root.clone(),
             scripts: self.scripts.clone(),
@@ -225,7 +253,7 @@ pub struct PreviewFrame {
 #[derive(Clone, Default)]
 pub struct Basis {
     origin: Option<Arc<Origin>>,
-    rows: HashMap<String, Arc<Row>>,
+    rows: Rows,
 }
 
 struct Origin {
@@ -244,6 +272,9 @@ impl Basis {
     pub fn update(&mut self, newer: Self) {
         if let Some(origin) = newer.origin {
             origin.plan.keep(&mut self.rows);
+            if crowded(&self.rows, newer.rows.keys()) {
+                self.rows.clear();
+            }
             self.rows.extend(newer.rows);
             self.origin = Some(origin);
         }
@@ -292,13 +323,13 @@ pub struct Ahead {
 
 #[derive(Default)]
 struct Shown {
-    rows: HashMap<String, Arc<Row>>,
+    rows: Rows,
     displays: HashMap<String, Arc<RawValue>>,
     parts: Arc<HashMap<u32, Arc<RawValue>>>,
     prints: Arc<HashMap<u32, Arc<Vec<u8>>>>,
 }
 
-type PaintedRow<'a> = (&'a str, &'a RawValue, Vec<(u64, u64)>, bool);
+type PaintedRow<'a> = (&'a str, &'a RawValue, Vec<u64>, bool);
 
 #[derive(Serialize)]
 struct Paint<'a> {
@@ -463,14 +494,15 @@ impl Presenter {
         whole: bool,
         ahead: Option<&Ahead>,
     ) -> Result<PreviewFrame, String> {
-        let previous = self.shown.take().filter(|_| !whole);
+        let crowded = |shown: &Shown| crowded(&shown.rows, snapshot.rows.iter().map(|(id, _)| id));
+        let previous = self.shown.take().filter(|shown| !whole && !crowded(shown));
         let fresh = previous.is_none();
         let mut shown = previous.unwrap_or_default();
         let held: HashSet<_> = shown
             .rows
             .values()
             .flat_map(|row| &row.media)
-            .map(|(_, medium)| medium.number)
+            .map(|medium| medium.number)
             .collect();
         let changed: Vec<_> = snapshot
             .rows
@@ -482,7 +514,7 @@ impl Presenter {
             .rows
             .iter()
             .flat_map(|(_, row)| &row.media)
-            .map(|(_, medium)| (medium.number, medium))
+            .map(|medium| (medium.number, medium))
             .collect();
         let mut wanted: Vec<_> = known
             .values()
@@ -504,7 +536,7 @@ impl Presenter {
             rows: changed
                 .iter()
                 .map(|(id, row)| {
-                    let media = row.media.iter().map(|(name, m)| (*name, m.number));
+                    let media = row.media.iter().map(|medium| medium.number);
                     (id.as_str(), &*row.values, media.collect(), row.plain)
                 })
                 .collect(),

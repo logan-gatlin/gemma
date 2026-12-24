@@ -33,7 +33,7 @@
   },
   "lights": {
     "few": {"lit": true, "inputs": {"levels": {"node": "@gemma/basics#list", "inputs": {"in0": 0.1, "in1": 1, "in2": 0.6, "in3": 0.3, "in4": 0, "in5": 0.8}}}},
-    "many": {"inputs": {"levels": {"node": "@gemma/motion#stagger", "port": "progress", "config": {"elapsed": 3, "duration": 2}, "inputs": {"elements": {"node": "@gemma/scene#distribute", "port": "elements", "config": {"layout": "Line", "count": 120}}}}}},
+    "many": {"inputs": {"levels": {"node": "@gemma/motion#stagger", "port": "progress", "config": {"duration": 2}, "inputs": {"elapsed": 3, "elements": {"node": "@gemma/scene#distribute", "port": "elements", "config": {"layout": "Line", "count": 120}}}}}},
     "wired": {"inputs": {"host": "10.0.0.40", "universe": 3}}
   },
   "pointer": {

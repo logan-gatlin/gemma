@@ -388,6 +388,8 @@ const instruments = (() => {
       key: (box, press) => put(gp.div().rounded(3).hover({ bg: touched }).cursor("pointer").onPress(press), ...box),
     };
   }
+  const inlay = (key, value, look) =>
+    new Element(pane(value, { binding: key, path: "", rules: {} }, { ...look, key }).root).size(look.width, look.height);
   function encoder(context, key, { value = sample(context, key), unit, ...rules } = {}) {
     const { min, max, step = 0.025 } = rules, from = Number.isFinite(value) ? value : undefined;
     return ui.row([context.ports[key]?.connected ? dial(value, rules) : knob(key, value, { min, max, step }), ui.number(key, { ...rules, unit, from, label: "", width: 123, height: 43, size: 22 })]);
@@ -460,6 +462,6 @@ const instruments = (() => {
 
   return Object.freeze({
     jack, ink, legend, ivory, glass, paper, clear, mint, amber, red, low, dim, grid, odd, axisInk, axisGlow, tone, tint, sample, travel, glow, magnifier, colorHex: hexColor,
-    face, painted, portCap, screen, pane, inkOf, ledger, mount, formatNumber, encoder, addInput, crossKey, bank, springKeys, sendLamp, sheets, fader, slideFader, gauge, colorLamp, colorField: colors.field, colorList: colors.list, colorWheel: colors.wheel, opacityFace: colors.opacity, opacityAt: colors.slide, readHex: colors.read, splitColor: colors.split, joinColor: colors.join, moveColor: colors.moved, ...pictures(), ...reels(), ...pianos(), ...prints,
+    face, painted, portCap, screen, pane, inkOf, inlay, ledger, mount, formatNumber, encoder, addInput, crossKey, bank, springKeys, sendLamp, sheets, fader, slideFader, gauge, colorLamp, colorField: colors.field, colorList: colors.list, colorWheel: colors.wheel, opacityFace: colors.opacity, opacityAt: colors.slide, readHex: colors.read, splitColor: colors.split, joinColor: colors.join, moveColor: colors.moved, ...pictures(), ...reels(), ...pianos(), ...prints,
   });
 })();

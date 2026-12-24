@@ -2,6 +2,11 @@
   "main": "shader",
   "node": "Shader",
   "about": "Correct the gamma of a file that comes out too pale",
+  "tags": [
+    "srgb to linear",
+    "decode",
+    "color space"
+  ],
   "workspace": {
     "graph": {
       "nodes": [

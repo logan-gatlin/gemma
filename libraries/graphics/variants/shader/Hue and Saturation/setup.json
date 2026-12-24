@@ -2,6 +2,15 @@
   "main": "shader",
   "node": "Shader",
   "about": "Turn all colors around the wheel, and make them stronger, paler or brighter",
+  "tags": [
+    "hsv",
+    "hsl",
+    "color grading",
+    "color correction",
+    "vibrance",
+    "desaturate",
+    "lightness"
+  ],
   "workspace": {
     "graph": {
       "nodes": [

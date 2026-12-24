@@ -1,6 +1,6 @@
 import { createPoints, number, string, struct, transforms, vector } from "@gemma/core";
 import { joined, measure } from "@gemma/graphics";
-import { scatter } from "./scatter.js";
+import { scatter, solidsOf } from "./scatter.js";
 
 const { abs, atan2, floor, max, PI } = Math;
 export const limit = 1_000_000;
@@ -89,7 +89,7 @@ function numbered(length, id) {
 export function arrange({ layout, guide, ...settings }) {
   const { plane, turn, position } = settings, laid = plane === "Floor";
   if (Object.values(settings).includes(null) || ["Path", "Scatter"].includes(layout) && !guide) return {};
-  if (layout === "Path" && guide.mesh) return { fault: "A mesh has no path" };
+  if (layout === "Path" && solidsOf(guide)) return { fault: "A mesh has no path" };
   const wanted = total(layout, settings);
   if (wanted > limit) return { fault: "At most " + limit.toLocaleString("en") };
   if (layout === "Scatter") {

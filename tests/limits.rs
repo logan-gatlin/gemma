@@ -136,6 +136,8 @@ fn a_node_that_blocks_the_engine_is_named_and_the_rest_goes_on() {
     let _turn = alone();
     let nodes = json!([
         {"id": "n", "kind": "count"}, {"id": "bad", "kind": "block"}, {"id": "end", "kind": "work"},
+        {"id": "seven", "kind": "long", "config": {"n": 7}},
+        {"id": "eight", "kind": "long", "config": {"n": 8}},
     ]);
     let mut graph = graph(nodes, &[("n.n", "end.n")]);
     let count = "export default { stateful: true, outputs: { n: number() },
@@ -143,14 +145,31 @@ fn a_node_that_blocks_the_engine_is_named_and_the_rest_goes_on() {
     let block = "export default { config: { on: true }, outputs: { n: number() },
         execute({ config }) { if (config.on && performance.now() > 4) Bun.sleepSync(60_000); return { n: 1 }; },
         display({ config }) { if (config.on) Bun.sleepSync(60_000); return []; } };";
-    let nodes = [("count", count), ("block", block), ("work", WORK)];
+    let long = "export default { config: { n: 0 }, outputs: { list: array(array(number())) },
+        execute: ({ config: { n } }) => ({ list: Array.from({ length: 200 }, () => [n, 1]) }),
+        display: ({ output }) => [ui.field(gp.text(String(output('list')[199][0])))] };";
+    let nodes = [
+        ("count", count),
+        ("block", block),
+        ("work", WORK),
+        ("long", long),
+    ];
     let mut live = live(100, &nodes, &graph);
     let ids = ["n", "bad", "end"].map(String::from);
+    let mut long = ["seven", "eight"].map(String::from);
     let mut presenter = Presenter::default();
     let mut restarts = 0;
     for tick in 0..20 {
         let progress = live.advance_to(ms(tick), 1).unwrap();
         restarts += u32::from(progress.restarted);
+        if progress.restarted {
+            long.reverse();
+        }
+        let frame = live.prepare_frame(&long, None, false, None)(&mut presenter).unwrap();
+        for (id, n) in [("seven", "7"), ("eight", "8")] {
+            let display = frame.displays[id].get();
+            assert!(display.contains(&format!("\"text\":\"{n}\"")), "{display}");
+        }
     }
     assert_eq!(restarts, 1);
     let frame = live.prepare_preview(&ids, None, false)(&mut presenter).unwrap();

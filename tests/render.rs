@@ -1373,10 +1373,10 @@ async fn cards_keep_their_controls_and_tell_the_cause_when_the_gpu_refuses_a_pro
     let Some(mut engine) = editor().await else {
         return;
     };
-    for kind in ["surface-shader", "tone-map", "shader"] {
+    for kind in ["surface-shader", "shader"] {
         engine.register(kind, library_node(kind)).await.unwrap();
     }
-    let ids = ["render", "tone", "image"].map(String::from);
+    let ids = ["render", "image"].map(String::from);
     let fine_image =
         "input image: picture;\nfn draw(at: vec2f) -> vec4f { return look(image, at); }";
     let fine_shade = "fn shade(s: Surface) -> vec3f { return s.lit; }";
@@ -1387,13 +1387,13 @@ async fn cards_keep_their_controls_and_tell_the_cause_when_the_gpu_refuses_a_pro
             {"id":"camera","kind":"camera"}, {"id":"mesh","kind":"mesh"},
             {"id":"light","kind":"light","config":{"shadows":true}},
             {"id":"shader","kind":"surface-shader","config":{"source":shade}},
-            {"id":"render","kind":"render"}, {"id":"tone","kind":"tone-map"},
+            {"id":"render","kind":"render"},
             {"id":"image","kind":"shader","config":{"source":image}}
         ],"connections":[
             wire("lens","lens","camera","lens"),
             wire("camera","camera","render","camera"), wire("mesh","mesh","render","mesh"),
             wire("light","light","render","lights"), wire("shader","shader","render","shader"),
-            wire("render","image","tone","image"), wire("tone","image","image","image")
+            wire("render","image","image","image")
         ]}))
         .unwrap()
     };
@@ -1413,7 +1413,7 @@ async fn cards_keep_their_controls_and_tell_the_cause_when_the_gpu_refuses_a_pro
         (
             fine_image,
             broken,
-            &["render", "tone", "image"],
+            &["render", "image"],
             "unresolved value 'glov'",
         ),
         (fine_image, fine_shade, &[], ""),
@@ -1421,11 +1421,7 @@ async fn cards_keep_their_controls_and_tell_the_cause_when_the_gpu_refuses_a_pro
         live.update(&graph(image, shade)).unwrap();
         live.refresh_at(&ids, Duration::ZERO).unwrap();
         let frame = live.prepare_preview(&ids, None, false)(&mut presenter).unwrap();
-        for (id, control) in [
-            ("render", "size"),
-            ("tone", "exposure"),
-            ("image", "source"),
-        ] {
+        for (id, control) in [("render", "size"), ("image", "source")] {
             let card = &frame.displays[id];
             assert_eq!(card["error"], Value::Null, "{id}: {card}");
             assert!(

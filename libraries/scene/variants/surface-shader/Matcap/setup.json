@@ -2,6 +2,10 @@
   "main": "shader",
   "node": "Surface Shader",
   "about": "Paint with the picture of a ball. Its colors and highlights land on every surface",
+  "tags": [
+    "material capture",
+    "sphere map"
+  ],
   "workspace": {
     "graph": {
       "nodes": [

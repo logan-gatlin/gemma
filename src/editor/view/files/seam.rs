@@ -47,7 +47,7 @@ impl Editor {
             }
             FileEvent::Moved => {
                 let bar = bar.read(cx);
-                if bar.calls() && !self.authoring.editing() {
+                if bar.asks() && !self.authoring.editing() {
                     self.picker = None;
                     self.popup = None;
                 }
@@ -60,6 +60,13 @@ impl Editor {
                 return;
             }
             FileEvent::CloseWindow => return close(window),
+            FileEvent::Failed(trouble) => {
+                let bar = bar.read(cx);
+                if trouble.ways != SAVE || !self.reveal_trouble(bar.trouble()) {
+                    let text = format!("{}. {}", trouble.title, trouble.reason);
+                    self.offer(text, bar.offers(trouble));
+                }
+            }
             FileEvent::Send(request) => match request.clone() {
                 Request::Open { path, discard } => self.open_file(path, discard, cx),
                 Request::Stop => self.cancel_open(cx),
@@ -108,7 +115,6 @@ impl Editor {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.settle_warning();
         let Some(status) = self.file_status() else {
             return;
         };
@@ -116,6 +122,7 @@ impl Editor {
         let outcome = self.files.outcome.take();
         self.file_bar
             .update(cx, |bar, _| bar.update(status, window));
+        self.settle_strip(cx);
         match outcome {
             Some(Outcome {
                 operation: Operation::Rename(former),
@@ -160,9 +167,8 @@ impl Editor {
                 self.shut_popup(window, cx);
             }
             Err(Failure::Other(reason) | Failure::Unsaved(reason)) => {
-                if !self.object_to_name(&reason) {
-                    self.refuse_at(pos(MENU_LEFT, TOP), reason);
-                }
+                self.naming_over();
+                self.refuse(reason);
             }
             Err(Failure::Exists(_)) => {}
         }
@@ -277,9 +283,8 @@ impl Editor {
         if !stage.live && self.browser.read(cx).travel(now) <= 0. {
             return None;
         }
-        let (state, alarm) = self.file_bar.update(cx, |bar, cx| {
-            let state = bar.flow.busy().then(|| bar.state(cx)).flatten();
-            (state, bar.raised_alarm(cx))
+        let state = self.file_bar.update(cx, |bar, cx| {
+            bar.flow.busy().then(|| bar.state(cx)).flatten()
         });
         let pixels = window.scale_factor();
         let browser = self.browser.clone();
@@ -291,7 +296,7 @@ impl Editor {
         if moving || !stage.live {
             cx.on_next_frame(window, |this, _, cx| this.redraw(cx));
         }
-        layer.map(|layer| layer.children(alarm))
+        layer
     }
 
     pub(in crate::editor::view) fn browser_key(
@@ -335,10 +340,6 @@ impl Editor {
             return None;
         }
         let aside = self.file_bar.update(cx, |bar, cx| bar.aside(cx));
-        let alarm = self.file_bar.update(cx, |bar, cx| match bar.filing() {
-            true => None,
-            false => bar.raised_alarm(cx),
-        });
         let pixels = window.scale_factor();
         let (layer, moving) = self.gallery.update(cx, |gallery, cx| {
             let moving = gallery.advance(&stage);
@@ -348,7 +349,7 @@ impl Editor {
         if moving || !stage.live {
             cx.on_next_frame(window, |this, _, cx| this.redraw(cx));
         }
-        layer.map(|layer| layer.children(alarm))
+        layer
     }
 
     pub(in crate::editor::view) fn gallery_key(
@@ -411,7 +412,8 @@ impl Editor {
 
     fn may_close(&mut self, exit: Exit, window: &mut Window, cx: &mut Context<Self>) -> bool {
         if self.authoring.checking(cx) {
-            self.file_bar.update(cx, |bar, cx| bar.stay(exit, cx));
+            self.file_bar
+                .update(cx, |bar, cx| bar.stay(exit, window, cx));
             return false;
         }
         self.commit_entry();
@@ -531,42 +533,6 @@ mod tests {
     use futures::{StreamExt as _, channel::mpsc::UnboundedReceiver};
     use serde_json::{Value, json};
 
-    #[test]
-    fn a_successful_retry_clears_only_the_active_file_save_warning() {
-        let current = Status {
-            path: "current.json".into(),
-            ..Status::default()
-        };
-        let mut failed = current.clone();
-        failed.trouble = Some(Trouble {
-            title: "Not saved".into(),
-            reason: "Read-only".into(),
-            ways: SAVE,
-        });
-        for command in Command::ALL {
-            let mut bar = FileBar::default();
-            bar.sync_status(failed.clone());
-            bar.flow.begin(command);
-            if command == Command::New {
-                bar.flow.made(Ok("other.json".into()));
-            } else if command != Command::Save {
-                bar.flow.picked("other.json".into());
-            }
-            let error = Failure::Other("Read-only".into());
-            let rescue = Some(Command::SaveAs);
-            bar.flow.answered(Err(error), &current.path, rescue);
-            bar.sync_status(failed.clone());
-            let warning = bar.shown().unwrap().clone();
-            assert!(warning.title.starts_with("Could not"));
-            bar.sync_status(current.clone());
-            if command == Command::Save {
-                assert!(bar.shown().is_none());
-            } else {
-                assert_eq!(bar.shown(), Some(&warning));
-            }
-        }
-    }
-
     struct Desk {
         _folder: tempfile::TempDir,
         file: PathBuf,
@@ -577,6 +543,7 @@ mod tests {
         code: Code,
         asks_code: bool,
         closed: bool,
+        failed: Option<Trouble>,
     }
 
     const START: [f64; 2] = [-28., 0.];
@@ -618,6 +585,7 @@ mod tests {
                 code,
                 asks_code: false,
                 closed: false,
+                failed: None,
             };
             desk.step().await;
             desk
@@ -668,7 +636,8 @@ mod tests {
         }
 
         fn shown(&self) -> (&str, &str, &[Command]) {
-            let shown = self.bar.shown().expect("a panel");
+            let lasting = self.bar.status.trouble.as_ref();
+            let shown = lasting.expect("a lasting trouble");
             (&shown.title, &shown.reason, shown.ways)
         }
 
@@ -712,6 +681,7 @@ mod tests {
                 Next::Exit(exit) => self.close(exit),
                 Next::AskCode => self.asks_code = true,
                 Next::CloseWindow => self.closed = true,
+                Next::Failed(trouble) => self.failed = Some(trouble),
                 Next::Nothing => {}
                 next => panic!("{next:?}"),
             }
@@ -761,7 +731,13 @@ mod tests {
         std::fs::write(file, text).unwrap();
     }
 
-    const REFUSED: (&str, &str, &[Command]) = ("Could not save Beat", UNLOADED, SAVE_AS);
+    fn refused() -> Option<Trouble> {
+        Some(Trouble {
+            title: "Could not save Beat".into(),
+            reason: UNLOADED.into(),
+            ways: SAVE_AS,
+        })
+    }
 
     #[tokio::test]
     async fn a_file_that_did_not_load_keeps_no_window_open() {
@@ -779,7 +755,7 @@ mod tests {
         let next = desk.bar.flow.begin(Command::Save);
         desk.follow(next);
         desk.until(|desk| desk.bar.resting()).await;
-        assert_eq!(desk.shown(), REFUSED);
+        assert_eq!(desk.failed.take(), refused());
 
         desk.close(Exit::default());
         assert!(desk.closed);
@@ -788,7 +764,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_refusal_ends_when_the_file_loads_at_last() {
+    async fn a_trouble_ends_when_the_file_loads_at_last() {
         let mut desk = Desk::start(vec![], unreadable).await;
         for command in [Command::Save, Command::SaveAs] {
             let mut next = desk.bar.flow.begin(command);
@@ -797,13 +773,13 @@ mod tests {
             }
             desk.follow(next);
             desk.until(|desk| !desk.bar.busy()).await;
-            assert_eq!(desk.shown(), REFUSED);
+            assert_eq!(desk.failed.take(), refused());
         }
         let text = std::fs::read_to_string(&desk.file).unwrap();
         let text = text.replace(r#""grid":"#, r#""graph":"#);
         std::fs::write(&desk.file, text).unwrap();
         desk.until(|desk| !desk.worker.never_loaded()).await;
-        assert!(desk.bar.shown().is_none());
+        assert_eq!(desk.bar.status.trouble, None);
 
         std::fs::write(&desk.file, "{").unwrap();
         desk.until(|desk| desk.worker.workspace_error.is_some())

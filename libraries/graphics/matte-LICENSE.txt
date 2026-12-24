@@ -1,4 +1,4 @@
-Parts of Remove Background and Refine Edge are ported from the projects below.
+Parts of Remove Background are ported from the projects below.
 The weights of the models are not part of Gemma. The nodes download them from
 their authors: BiRefNet_HR-matting (MIT) and vitmatte-base-distinctions-646
 (Apache-2.0). They also download ONNX Runtime (MIT) from npm.

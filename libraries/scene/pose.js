@@ -1,6 +1,7 @@
 import { array, color, createPoints, input, instruments, itemOf, lengthOf, literal, members, number, plural, readBuffer, role, struct, transforms, ui, union, vector, vectors } from "@gemma/core";
 import { assemble, bounds, drawing, pieces, silhouette, specimen, transform } from "@gemma/graphics";
 import { around, blank, board, grip, hairline, picture, pin, settle, view } from "@gemma/graphics/board.js";
+import { memo } from "@gemma/graphics/drawing.js";
 import { lookAround, solidScreen } from "./copies-screen.js";
 import { copied, reachOf } from "./copies.js";
 import { marker } from "./marker.js";
@@ -20,15 +21,11 @@ const kindsOf = shape => members(shape).flatMap(one => one.fields ? [one] : memb
 const piece = struct({ position: union(vector(2), vector(3)), drawing: drawing() }, "text piece");
 const isDrawn = shape => kindsOf(shape).every(({ fields }) => fields?.layers || fields?.drawing);
 
-const centered = new WeakMap();
-function pieceOf(item) {
-  if (item.drawing) return item;
-  if (!centered.has(item)) {
-    const [left, bottom, right, top] = bounds(item) ?? [0, 0, 0, 0], position = [(left + right) / 2, (bottom + top) / 2];
-    centered.set(item, { position, drawing: transform(item, [1, 0, 0, 1, -position[0], -position[1]]) });
-  }
-  return centered.get(item);
-}
+const centered = memo(item => {
+  const [left, bottom, right, top] = bounds(item) ?? [0, 0, 0, 0], position = [(left + right) / 2, (bottom + top) / 2];
+  return { position, drawing: transform(item, [1, 0, 0, 1, -position[0], -position[1]]) };
+});
+const piecesOf = memo(given => drawingsOf(given).map(item => item.drawing ? item : centered(item)));
 const turned = change => ({ ...change, transform: transforms.from({ rotation: change.rotation, scale: change.scale }) });
 const posed = (piece, { position, transform, color, opacity }) => ({
   ...piece, position: piece.position.map((n, axis) => n + position[axis]), drawing: { layers: drawnAt(piece.drawing, transform, color, opacity) },
@@ -41,7 +38,7 @@ function arrange({ elements, amount, ...change }, drawn) {
   if (!drawn) return { shares, by, ...moved(list, by, shares) };
   if (outsize(by)) return { fault: outsize(by) };
   const parts = new Map(), partAt = share => parts.get(share) ?? parts.set(share, turned(part(by, share))).get(share);
-  const from = list.map(pieceOf), to = from.map((piece, i) => shares[i] ? posed(piece, partAt(shares[i])) : piece);
+  const from = piecesOf(elements), to = from.map((piece, i) => shares[i] ? posed(piece, partAt(shares[i])) : piece);
   return { shares, by, from, drawing: assemble(to), elements: to.map((piece, i) => list[i].drawing ? piece : assemble([piece])) };
 }
 
@@ -52,10 +49,12 @@ function rangeOf(list) {
   return [low, high];
 }
 
+const outlineOf = memo(silhouette);
+const boxesOf = memo(from => from.map(({ position: [x, y], drawing }) => ({ x, y, box: bounds(drawing) ?? [0, 0, 0, 0] })));
+
 const rim = 34;
 function stage(from, by) {
-  const boxes = from.map(({ position: [x, y], drawing }) => ({ x, y, box: bounds(drawing) ?? [0, 0, 0, 0] }));
-  const turn = transforms.from(by), rest = boxAround(boxes.flatMap(({ x, y, box: [l, b, r, t] }) => [[x + l, y + b], [x + r, y + t]]));
+  const boxes = boxesOf(from), turn = transforms.from(by), rest = boxAround(boxes.flatMap(({ x, y, box: [l, b, r, t] }) => [[x + l, y + b], [x + r, y + t]]));
   const at = around(from.length ? [rest[0][0], rest[1][0], rest[0][1], rest[1][1]] : null, sheet, rim);
   const far = boxes.flatMap(({ x, y, box: [l, b, r, t] }) => [[l, b], [r, b], [r, t], [l, t]].map(corner => {
     const [u, v] = transforms.point(turn, corner);
@@ -80,7 +79,7 @@ function flat({ from, by, drawing, fault }, amount, { preview, locked }) {
   const rod = last && [last.position, vectors.plus(last.position, by.position)].map(at.at);
   const base = (p, size) => {
     blank(p, size);
-    if (from) hairline(p, silhouette(from), at, sheet);
+    if (from) hairline(p, outlineOf(from), at, sheet);
     if (!from || !Array.isArray(amount)) return;
     const rows = new Map(boxes.map(({ y }) => [y, Infinity]));
     for (const { y, box } of boxes) rows.set(y, min(rows.get(y), y + box[1]));
@@ -163,7 +162,7 @@ export default {
       const given = connected.includes("elements") ? inputs.elements : specimen();
       const values = Object.fromEntries(settings.map(key => [key, connected.includes(key) ? inputs[key] : start[key]]));
       if (!given || !dx && !dy || settings.some(key => values[key] === null)) return {};
-      const from = drawingsOf(given).map(pieceOf), { at } = stage(from, changeOf(values)), own = from.at(-1)?.position ?? [0, 0], reach = 22 / at.scale, way = shift ? 0.1 : 1;
+      const from = piecesOf(given), { at } = stage(from, changeOf(values)), own = from.at(-1)?.position ?? [0, 0], reach = 22 / at.scale, way = shift ? 0.1 : 1;
       const [x, y] = [dx * reach * way, -dy * reach * way].map((n, axis) => {
         const half = ([width, height][axis] / 2 - 8) / at.scale, low = at.center[axis] - half - own[axis];
         return settle(max(low, min(low + 2 * half, start.move[axis] + n)), 10 ** floor(log10(reach)), shift);

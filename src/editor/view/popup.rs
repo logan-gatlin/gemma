@@ -27,14 +27,6 @@ pub(super) enum Face {
 }
 
 impl Editor {
-    pub(super) fn object_to_name(&mut self, reason: &str) -> bool {
-        match self.popup.as_mut().map(|popup| &mut popup.face) {
-            Some(Face::Naming(naming)) => naming.object(reason),
-            Some(Face::Choices(choices)) => choices.object(reason),
-            _ => false,
-        }
-    }
-
     pub(super) fn drop_all(&mut self) {
         self.commit_entry();
         self.cancel_wire();
@@ -245,11 +237,12 @@ impl Editor {
             self.popup = None;
             return None;
         };
+        let note = self.popup_note(cx);
         let shut = || {
             cx.listener(|this: &mut Self, _: &MouseDownEvent, window, cx| {
                 cx.stop_propagation();
                 this.commit_entry();
-                if !this.popup_busy() && !this.leave_title(window, cx) {
+                if !this.popup_busy() && !this.leave_name(window, cx) {
                     this.shut_popup(window, cx);
                 }
             })
@@ -264,7 +257,13 @@ impl Editor {
         let place = gpui::anchored()
             .position(at)
             .snap_to_window_with_margin(px(MARGIN))
-            .child(panel);
+            .child(
+                column()
+                    .items_start()
+                    .gap(px(APART))
+                    .child(panel)
+                    .children(note),
+            );
         Some(
             div()
                 .absolute()

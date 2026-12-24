@@ -6,6 +6,7 @@ mod names;
 mod seam;
 mod takes;
 
+use super::strip::{Cure, Lasting};
 use super::{
     super::{projects::home, workspace::UNLOADED},
     *,
@@ -50,6 +51,7 @@ pub(super) enum FileEvent {
     Choose(Errand),
     Moved,
     Send(Request),
+    Failed(Trouble),
     Exit(Exit),
     CloseWindow,
 }
@@ -65,7 +67,6 @@ pub(super) enum Verdict {
 pub(in crate::editor) struct FileBar {
     status: Status,
     flow: flow::Flow,
-    away: Option<String>,
     making: Option<Task<()>>,
     fresh: Option<PathBuf>,
     said: Option<Task<()>>,
@@ -131,10 +132,6 @@ impl FileBar {
         self.flow.open()
     }
 
-    pub(super) fn calls(&self) -> bool {
-        self.flow.open() || self.flow.trouble.is_some()
-    }
-
     pub(super) fn update(&mut self, status: Status, window: &mut Window) {
         self.sync_status(status);
         let title = if self.flow.homeless {
@@ -149,37 +146,33 @@ impl FileBar {
     }
 
     fn sync_status(&mut self, status: Status) {
-        let over = |own: &Trouble| own.ways == SAVE || own.reason == UNLOADED;
-        if self.status.trouble.is_some()
-            && status.trouble.is_none()
-            && self.flow.trouble.as_ref().is_some_and(over)
-        {
-            self.flow.trouble = None;
-        }
         self.status = status;
         self.flow.homeless = self.status.path.as_os_str().is_empty();
-        let lasting = self.status.trouble.as_ref();
-        if lasting.is_none_or(|trouble| self.away.as_ref() != Some(&trouble.title)) {
-            self.away = None;
-        }
     }
 
-    pub(super) fn tells(&self, reason: &str) -> bool {
-        let lasting = self.status.trouble.as_ref();
-        lasting.is_some_and(|trouble| trouble.reason == reason)
+    pub(super) fn trouble(&self) -> Option<Lasting> {
+        let trouble = self.status.trouble.as_ref()?;
+        let word = match self.status.rescue() {
+            Some(_) => "Not saved",
+            None => "Not loaded",
+        };
+        let cures = trouble.ways.iter().copied().map(Cure::File).collect();
+        Some(Lasting::new(
+            word,
+            trouble.title.clone(),
+            trouble.reason.clone(),
+            cures,
+        ))
     }
 
-    fn shown(&self) -> Option<&Trouble> {
-        let lasting = self.status.trouble.as_ref();
-        let own = self.flow.trouble.as_ref();
-        own.or(lasting.filter(|_| self.away.is_none()))
-    }
-
-    fn put_away(&mut self) {
-        let own = self.flow.trouble.take();
-        if own.is_none_or(|own| own.ways.contains(&Command::SaveAs)) {
-            self.away = self.status.trouble.as_ref().map(|t| t.title.clone());
-        }
+    fn offers(&self, trouble: &Trouble) -> Vec<Command> {
+        let ways = trouble.ways.iter().copied();
+        let ways = ways.filter(|way| match self.flow.errand() {
+            Some(errand) if errand.saves() => *way != Command::SaveAs,
+            Some(_) => *way != Command::Open,
+            None => !self.gallery() || *way != Command::Open,
+        });
+        ways.collect()
     }
 
     pub(super) fn command(
@@ -205,8 +198,8 @@ impl FileBar {
 
     fn answered(&mut self, answer: Result<(), Failure>) -> Next {
         let rescue = self.status.rescue();
-        let next = self.flow.answered(answer, &self.status.path, rescue);
-        if let Some(own) = &mut self.flow.trouble
+        let mut next = self.flow.answered(answer, &self.status.path, rescue);
+        if let Next::Failed(own) = &mut next
             && own.reason == UNLOADED
         {
             own.ways = SAVE_AS;
@@ -251,9 +244,9 @@ impl FileBar {
         cx.notify();
     }
 
-    pub(super) fn stay(&mut self, exit: Exit, cx: &mut Context<Self>) {
-        self.flow.stay(exit, &self.status.path);
-        cx.notify();
+    pub(super) fn stay(&mut self, exit: Exit, window: &mut Window, cx: &mut Context<Self>) {
+        let next = self.flow.stay(exit, &self.status.path);
+        self.follow(next, window, cx);
     }
 
     fn follow(&mut self, next: Next, window: &mut Window, cx: &mut Context<Self>) {
@@ -274,6 +267,7 @@ impl FileBar {
                 }));
             }
             Next::Choose(errand) => cx.emit(FileEvent::Choose(errand)),
+            Next::Failed(trouble) => cx.emit(FileEvent::Failed(trouble)),
             Next::Send(request) => {
                 self.said = None;
                 cx.emit(FileEvent::Send(request));
@@ -350,7 +344,6 @@ impl FileBar {
                 }
             }
             Step::Browsing if key == "escape" => self.cancel(window, cx),
-            Step::Rest if key == "escape" && self.shown().is_some() => self.put_away(),
             _ => return self.covers(),
         }
         cx.notify();
@@ -363,8 +356,6 @@ impl FileBar {
             Step::Making => ("Making a project".into(), MUTED),
             Step::Running(Request::Open { path, .. }) => opening(path),
             Step::Running(_) => ("Saving".into(), MUTED),
-            _ if self.status.rescue().is_some() => ("Not saved".into(), AMBER),
-            _ if self.status.trouble.is_some() => ("Not loaded".into(), AMBER),
             _ if self.said.is_some() => ("Saved".into(), MINT),
             _ if self.status.loading => opening(&self.status.path),
             _ => return None,
@@ -431,18 +422,16 @@ impl FileBar {
         Some(div().absolute().inset_0().child(beside).child(panel))
     }
 
-    pub(super) fn about(&self) -> (String, String, Option<String>) {
+    pub(super) fn about(&self) -> (String, String) {
         let path = &self.status.path;
         let mut above = path.ancestors().skip(1);
         if path.ends_with("workspace.json") {
             above.next();
         }
         let folder = above.next().unwrap_or(path);
-        let trouble = self.status.trouble.as_ref();
         (
             names::known(path),
             names::full(folder, user_folder().as_deref()),
-            trouble.map(|at| format!("{}. {}", at.title, at.reason)),
         )
     }
 
@@ -564,36 +553,5 @@ impl FileBar {
         let browse = (Command::Open, "Browse…");
         let new = (Command::New, Command::New.name());
         row().flex_none().children([browse, new].map(way))
-    }
-
-    fn raised_alarm(&self, cx: &Context<Self>) -> Option<Div> {
-        let trouble = self.flow.trouble.as_ref()?;
-        let alarm = self.trouble(trouble, cx);
-        let place = row().absolute().left_0().right_0().bottom(px(20.));
-        Some(place.justify_center().child(alarm.occlude()))
-    }
-
-    pub(super) fn alarm(&self, cx: &Context<Self>) -> Option<Div> {
-        Some(self.trouble(self.shown()?, cx))
-    }
-
-    fn trouble(&self, trouble: &Trouble, cx: &Context<Self>) -> Div {
-        let ways = trouble.ways.iter();
-        let ways = ways.filter(|way| match self.flow.errand() {
-            Some(errand) if errand.saves() => **way != Command::SaveAs,
-            Some(_) => **way != Command::Open,
-            None => !self.gallery() || **way != Command::Open,
-        });
-        let ways: Vec<_> = ways.collect();
-        let more = !ways.is_empty();
-        let ways = buttons().children(ways.into_iter().map(|&way| {
-            button(way.name(), false, cx, move |this: &mut Self, window, cx| {
-                this.command(way, window, cx);
-            })
-        }));
-        let alarm = warning(trouble.title.clone(), trouble.reason.clone());
-        alarm
-            .when(more, |s| s.child(ways))
-            .child(corner(cross(cx, |this: &mut Self, _, _| this.put_away())))
     }
 }

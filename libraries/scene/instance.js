@@ -20,7 +20,7 @@ function kindOf(value) {
 export default {
   name: "Instance",
   description: "Copy a drawing, a mesh or objects to every place of a list, or move them with one transform",
-  tags: ["copy", "copies", "clone", "cloner", "duplicate", "repeat", "scatter", "geometry", "blocks", "2d", "3d"],
+  tags: ["copy", "copies", "clone", "cloner", "duplicate", "repeat", "scatter", "geometry", "blocks", "2d", "3d", "instance on points"],
   accent: "#8fd0c0",
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round">
     <rect x="2" y="9.5" width="4" height="6" fill="currentColor"/><rect x="7" y="6" width="4" height="9.5"/><rect x="12" y="2.5" width="4" height="13"/>

@@ -2,6 +2,11 @@
   "main": "deform",
   "node": "Deform",
   "about": "Send waves across the mesh. Wire a clock to Shift to let them run",
+  "tags": [
+    "ripple",
+    "sine",
+    "water"
+  ],
   "workspace": {
     "graph": {
       "nodes": [

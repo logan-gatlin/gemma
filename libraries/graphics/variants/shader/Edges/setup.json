@@ -2,6 +2,12 @@
   "main": "shader",
   "node": "Shader",
   "about": "Draw the outlines of everything that stands out",
+  "tags": [
+    "edge detection",
+    "sobel",
+    "contour",
+    "line art"
+  ],
   "workspace": {
     "graph": {
       "nodes": [

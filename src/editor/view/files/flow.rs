@@ -212,6 +212,7 @@ pub enum Next {
     Choose(Errand),
     Send(Request),
     Written,
+    Failed(Trouble),
     AskCode,
     Exit(Exit),
     CloseWindow,
@@ -226,7 +227,6 @@ enum Then {
 #[derive(Default)]
 pub struct Flow {
     pub step: Step,
-    pub trouble: Option<Trouble>,
     then: Option<Then>,
     gallery: bool,
     errand: Option<Errand>,
@@ -282,22 +282,17 @@ impl Flow {
             return Next::Nothing;
         }
         match (&self.step, command) {
-            (Step::Browsing, Command::New) => {
-                self.trouble = None;
-                return self.start(command);
-            }
+            (Step::Browsing, Command::New) => return self.start(command),
             (Step::Browsing, Command::Open) => return self.choose(Errand::Open),
             _ => {}
         }
         self.gallery = false;
         self.errand = None;
         self.cancel();
-        self.trouble = None;
         self.start(command)
     }
 
     pub fn choose(&mut self, errand: Errand) -> Next {
-        self.trouble = None;
         self.errand = Some(errand);
         self.step = Step::Choosing(errand);
         Next::Choose(errand)
@@ -310,13 +305,12 @@ impl Flow {
         match made {
             Ok(path) => self.open_now(path, false),
             Err(reason) => {
-                self.trouble = Some(Trouble {
+                self.step = self.home();
+                Next::Failed(Trouble {
                     title: "Could not make a new project".into(),
                     reason,
                     ways: &[Command::New],
-                });
-                self.step = self.home();
-                Next::Nothing
+                })
             }
         }
     }
@@ -365,12 +359,10 @@ impl Flow {
             }
             Step::Browsing => {
                 self.gallery = self.homeless;
-                self.trouble = None;
                 Next::Nothing
             }
             Step::Choosing(_) => {
                 self.errand = None;
-                self.trouble = None;
                 Next::Nothing
             }
             _ => Next::Nothing,
@@ -394,7 +386,6 @@ impl Flow {
             },
             _ => return Next::Nothing,
         };
-        self.trouble = None;
         self.send(request)
     }
 
@@ -427,8 +418,7 @@ impl Flow {
         }
         let lost = match failed {
             failed @ Some((Request::SaveAs { .. } | Request::Export { .. }, _)) if safe => {
-                self.stay(Exit { given, failed }, present);
-                return Next::Nothing;
+                return self.stay(Exit { given, failed }, present);
             }
             Some((request @ Request::SaveAs { .. }, reason)) => {
                 let trouble = Trouble::new(&request, reason, present);
@@ -471,10 +461,10 @@ impl Flow {
         }
     }
 
-    pub fn stay(&mut self, exit: Exit, present: &Path) {
-        if let Some((request, reason)) = exit.failed {
-            self.trouble = Some(Trouble::new(&request, reason, present));
-        }
+    pub fn stay(&self, exit: Exit, present: &Path) -> Next {
+        exit.failed.map_or(Next::Nothing, |(request, reason)| {
+            Next::Failed(Trouble::new(&request, reason, present))
+        })
     }
 
     pub fn answered(
@@ -525,9 +515,8 @@ impl Flow {
             let failed = Some((request, reason));
             return Next::Exit(Exit { given, failed });
         }
-        self.trouble = Some(Trouble::new(&request, reason, present));
         self.step = self.home();
-        Next::Nothing
+        Next::Failed(Trouble::new(&request, reason, present))
     }
 
     pub fn decide(&mut self, way: Way) -> Next {
@@ -656,7 +645,7 @@ mod tests {
         assert_eq!(flow.step, Step::Browsing);
         let late = Err(Failure::Other("too late".into()));
         assert_eq!(answer(&mut flow, late), Next::Nothing);
-        assert_eq!((&flow.step, &flow.trouble), (&Step::Browsing, &None));
+        assert_eq!(flow.step, Step::Browsing);
     }
 
     #[test]
@@ -665,9 +654,11 @@ mod tests {
         assert_eq!(flow.begin(Command::Open), Next::Browse);
         assert_eq!(flow.begin(Command::Open), Next::Choose(Errand::Open));
         flow.picked("/w/gone.json".into());
-        assert_eq!(answer(&mut flow, failed("No such file")), Next::Nothing);
+        assert!(matches!(
+            answer(&mut flow, failed("No such file")),
+            Next::Failed(_)
+        ));
         assert_eq!(flow.step, Step::Choosing(Errand::Open));
-        assert!(flow.trouble.is_some());
         flow.picked("/w/slow.json".into());
         assert_eq!(flow.cancel(), Next::Send(Request::Stop));
         assert_eq!(flow.step, Step::Choosing(Errand::Open));
@@ -675,12 +666,13 @@ mod tests {
         assert_eq!((&flow.step, flow.gallery()), (&Step::Browsing, true));
 
         flow.picked("/w/gone.json".into());
-        assert_eq!(answer(&mut flow, failed("No such file")), Next::Nothing);
+        assert!(matches!(
+            answer(&mut flow, failed("No such file")),
+            Next::Failed(_)
+        ));
         assert_eq!((&flow.step, flow.gallery()), (&Step::Browsing, true));
-        assert!(flow.trouble.is_some());
         let sent = flow.picked("/w/a.json".into());
         assert_eq!(sent, open("/w/a.json", false));
-        assert!(flow.trouble.is_none());
         assert_eq!(answer(&mut flow, Ok(())), Next::Nothing);
         assert_eq!((&flow.step, flow.gallery()), (&Step::Rest, false));
 
@@ -688,7 +680,7 @@ mod tests {
         flow.picked("/w/gone.json".into());
         let _ = answer(&mut flow, failed("No such file"));
         flow.cancel();
-        assert_eq!((&flow.step, &flow.trouble), (&Step::Rest, &None));
+        assert_eq!(flow.step, Step::Rest);
         flow.begin(Command::Open);
         assert_eq!(flow.begin(Command::Save), Next::Send(Request::Save));
         assert!(!flow.gallery());
@@ -717,9 +709,11 @@ mod tests {
             assert_eq!((&flow.step, flow.gallery()), (&home, gallery));
 
             flow.begin(Command::New);
-            assert_eq!(flow.made(Err("Disk full".into())), Next::Nothing);
+            let Next::Failed(trouble) = flow.made(Err("Disk full".into())) else {
+                panic!("{:?}", flow.step)
+            };
             assert_eq!((&flow.step, flow.gallery()), (&home, gallery));
-            assert_eq!(flow.trouble.unwrap().ways, [Command::New]);
+            assert_eq!(trouble.ways, [Command::New]);
         }
         assert_eq!(Flow::default().made(Ok(new())), Next::Nothing);
     }
@@ -815,6 +809,7 @@ mod tests {
         risk: Risk,
         disk: Option<Failure>,
         slow: bool,
+        trouble: Option<Trouble>,
         closed: bool,
         asks_code: bool,
         asked: usize,
@@ -847,6 +842,7 @@ mod tests {
             match next {
                 Next::Exit(exit) => return self.exit(exit),
                 Next::CloseWindow => self.closed = true,
+                Next::Failed(trouble) => self.trouble = Some(trouble),
                 Next::AskCode => {
                     assert_eq!(self.flow.step, Step::Rest, "a panel hides the question");
                     self.asks_code = true;
@@ -936,7 +932,7 @@ mod tests {
         let gone = "/w/gone.json".into();
         desk.flow.picked(gone);
         desk.answer(failed("No such file"));
-        assert!(desk.flow.trouble.is_some());
+        assert!(desk.trouble.is_some());
         desk.press_close();
         assert_eq!((desk.closed, desk.asked, desk.saves), (true, 0, 0));
     }
@@ -1221,13 +1217,14 @@ mod tests {
         let Next::Exit(exit) = answer(&mut desk.flow, failed("Read-only folder")) else {
             panic!("{:?}", desk.flow.step)
         };
-        desk.flow.stay(exit, Path::new(SONG));
+        let next = desk.flow.stay(exit, Path::new(SONG));
+        desk.follow(next);
         assert!(desk.stays());
-        let trouble = desk.flow.trouble.as_ref().unwrap();
+        let trouble = desk.trouble.unwrap();
         assert_eq!(trouble.title, "Could not save copy.json");
         assert_eq!(trouble.reason, "Read-only folder");
-        desk.flow.stay(Exit::default(), Path::new(SONG));
-        assert!(desk.flow.trouble.is_some());
+        let next = desk.flow.stay(Exit::default(), Path::new(SONG));
+        assert_eq!(next, Next::Nothing);
     }
 
     #[test]
@@ -1238,7 +1235,7 @@ mod tests {
         desk.press_close();
         desk.answer(failed("Read-only folder"));
         assert!(desk.stays());
-        let trouble = desk.flow.trouble.as_ref().unwrap();
+        let trouble = desk.trouble.take().unwrap();
         assert_eq!(trouble.title, "Could not save copy.json");
         assert_eq!(trouble.reason, "Read-only folder");
         desk.press_close();
@@ -1298,9 +1295,10 @@ mod tests {
                 flow.picked(path.into());
             }
             let failed = Err(Failure::Other("No such file".into()));
-            assert_eq!(answer(&mut flow, failed), Next::Nothing);
+            let Next::Failed(trouble) = answer(&mut flow, failed) else {
+                panic!("{:?}", flow.step)
+            };
             assert!(!flow.busy());
-            let trouble = flow.trouble.take().unwrap();
             assert_eq!(trouble.reason, "No such file");
             (trouble.title, trouble.ways)
         };
@@ -1316,11 +1314,6 @@ mod tests {
             trouble(Command::Save, ""),
             ("Could not save song.json".into(), SAVE)
         );
-        flow.begin(Command::Save);
-        let _ = answer(&mut flow, Err(Failure::Other("Disk full".into())));
-        assert!(flow.trouble.is_some());
-        flow.begin(Command::Save);
-        assert!(flow.trouble.is_none());
     }
 
     #[test]

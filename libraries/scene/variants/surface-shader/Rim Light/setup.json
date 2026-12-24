@@ -2,6 +2,11 @@
   "main": "shader",
   "node": "Surface Shader",
   "about": "Let the edges glow, as if a lamp stood behind",
+  "tags": [
+    "fresnel",
+    "backlight",
+    "outline"
+  ],
   "workspace": {
     "graph": {
       "nodes": [

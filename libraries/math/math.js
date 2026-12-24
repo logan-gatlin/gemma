@@ -1,4 +1,4 @@
-import { any, choice, createSound, input, instruments, members, number, sound, union } from "@gemma/core";
+import { any, choice, createSound, gp, input, instruments, members, number, sound, ui, union } from "@gemma/core";
 
 function modulo(a, b) {
   const rest = a % b, n = rest && rest < 0 !== b < 0 ? rest + b : rest;
@@ -33,7 +33,11 @@ const operations = { ...pairs, ...singles }, names = Object.keys(operations);
 const unary = op => Object.hasOwn(singles, op);
 
 const isSound = value => value?.sound !== undefined;
-const both = levels => (a, b) => isSound(a) && isSound(b) ? { kind: "mix", from: [a, b], levels } : { fault: `${isSound(a) ? "B" : "A"} must be a sound` };
+const both = levels => (...parts) => {
+  const odd = parts.findIndex(part => !isSound(part) && part !== 0), heard = part => isSound(part);
+  if (odd >= 0) return { fault: `${"AB"[odd]} must be a sound` };
+  return { kind: "mix", from: parts.filter(heard), levels: levels.filter((_, i) => heard(parts[i])) };
+};
 const louder = (a, level) => ({ kind: "mix", from: [a], levels: [level] });
 const sounding = {
   add: both([1, 1]),
@@ -55,15 +59,16 @@ function calculate(op, a, b) {
 
 const width = 212, height = 133, right = width - 12, first = 19, second = first + instruments.jack, rule = 83, total = 108;
 
-function register({ a, b, sign = "", alone, result, fault }) {
+function register({ a, b, sign = "", alone, typed, result, fault }) {
   const { amber, mint, low, dim, heard, ripple } = instruments;
-  return instruments.screen(height, p => {
+  const glass = instruments.face(width, height, p => {
+    p.well(0, 0, width, height);
     p.line(12, rule, right, rule, dim, 1.4);
     const figure = { x: 58, width: right - 58, size: 18, digits: 10, color: mint };
     const from = sign.length > 1 ? 72 : 40, wave = (of, y, height, weight) => p.wave(of, from, y, right - from, height, mint, weight);
     const show = (value, y) => heard(value) ? wave(ripple(value), y, 25) : p.number(value, { ...figure, y });
     show(a, first);
-    if (!alone) show(b, second);
+    if (!alone && !typed) show(b, second);
     const caret = sign === "^";
     p.text(12, (alone ? first : second) + (caret ? 11 : 6), sign, amber, caret ? 25 : sign.length > 1 ? 15 : 20, "start");
     if (fault) p.text(right, total + 5, fault, low, 14, "end", right - 12);
@@ -72,6 +77,9 @@ function register({ a, b, sign = "", alone, result, fault }) {
     const shut = instruments.travel("shutter", alone ? 32 : 0);
     if (shut > 0.5) p.shutter(3, second - 16, width - 6, shut);
   });
+  const face = gp.div().sizeFull().relative().child(glass.absolute().inset(0));
+  if (typed && !alone) face.child(instruments.inlay("b", b, { width: 154, height: 28, size: 18 }).absolute().left(54).top(second - 14));
+  return ui.fixed(width, height, face);
 }
 
 export default {
@@ -80,11 +88,11 @@ export default {
   tags: ["+", "-", "*", "×", "/", "÷", "%", "^", "add", "plus", "sum", "subtract", "minus", "difference", "multiply", "times", "product", "divide",
     "quotient", "ratio", "modulo", "modulus", "remainder", "wrap", "cycle", "power", "exponent", "minimum", "maximum",
     "negate", "invert", "absolute", "floor", "ceiling", "round", "square root", "exponential", "logarithm", "sound", "mix", "volume", "gain", "louder", "quieter", "fade",
-    "note", "midi", "pitch", "frequency", "hertz", "hz"],
+    "note", "midi", "pitch", "frequency", "hertz", "hz", "integer", "whole number"],
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">
     <path d="M5 2.2v5.6M2.2 5h5.6M10.6 5h5.2M3 11l4 4M7 11l-4 4M10.6 13h5.2M13.2 10.2v.1M13.2 15.7v.1"/>
   </svg>`,
-  inputs: { a: union(number(), sound()), b: union(number(), sound()), op: input(choice(...names), "add") },
+  inputs: { a: union(number(), sound()), b: input(union(number(), sound()), 0), op: input(choice(...names), "add") },
   when: { b: { op: Object.keys(pairs) } },
   outputs({ shapes, connected }) {
     const kinds = ["a", "b"].filter(key => connected.includes(key)).map(key => members(shapes[key])), may = kind => kinds.flat().includes(kind);
@@ -98,14 +106,14 @@ export default {
   },
   display(context) {
     const op = instruments.sample(context, "op"), { print, sign = print } = operations[op] ?? {};
-    const { ports } = context, a = ports.a.value, b = ports.b.value, alone = unary(op);
+    const { ports } = context, a = ports.a.value, b = instruments.sample(context, "b"), alone = unary(op);
     const { kind, fault } = calculate(op, a, b), wave = value => isSound(value) ? instruments.ripple(value) : () => value;
     const mixed = kind && (([x, y]) => t => operations[op].of(x(t), y(t)))([wave(a), wave(b)]);
     const strip = group => Object.entries(group).map(([name, { print }]) => [name, print]);
     return [
       instruments.mount(register({
-        a, b, sign, alone, result: mixed ?? context.output("value"), fault,
-      }), { a: first, b: second }, { value: total }, { b: alone ? "optional" : "required" }),
+        a, b, sign, alone, typed: !ports.b.connected, result: mixed ?? context.output("value"), fault,
+      }), { a: first, b: second }, { value: total }),
       instruments.sheets(context, "op", [
         { label: "A and B", options: strip(pairs) }, { label: "A only", options: strip(singles) },
       ]),

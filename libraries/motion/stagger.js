@@ -1,10 +1,11 @@
-import { any, array, choice, input, instruments, lengthOf, number, ui } from "@gemma/core";
+import { any, array, choice, input, instruments, lengthOf, number, role, ui } from "@gemma/core";
 import { boundsOf, positionsOf } from "./elements.js";
 import { adjust, runSheet } from "./run-sheet.js";
 
 const measures = ["Order", "Distance"], origins = ["First", "Center", "Edges", "Last"];
 const example = Array.from({ length: 5 }, (_, i) => i);
 
+const now = total => instruments.around(performance.now() / 1000, total + 1, true);
 const middle = ([min, max]) => min + (max - min) / 2;
 function rangeOf(numbers) {
   let min = Infinity, max = -Infinity;
@@ -63,7 +64,7 @@ export default {
     <path d="M2.6 3.4h6.2M5.9 9h6.2M9.2 14.6h6.2"/>
   </svg>`,
   inputs: {
-    elapsed: input(number(), 0),
+    elapsed: role("optional", number()),
     elements: array(any()),
     offset: input(number(), 0.04),
     duration: input(number(), 0.3),
@@ -72,17 +73,19 @@ export default {
   },
   outputs: ({ shapes }) => ({ progress: array(number(), lengthOf(shapes.elements)), total: number() }),
   labels: { inputs: { elements: "List", by: "Order by", from: "Start from" } },
-  execute({ inputs, column }) {
-    const { elapsed, offset, duration, by, from } = inputs, order = by === "Order" && column("elements", "order", "number") || undefined;
+  execute({ inputs, connected, column }) {
+    const { offset, duration, by, from } = inputs, order = by === "Order" && column("elements", "order", "number") || undefined;
     const { delays, length, total = null } = schedule({ elements: order ?? inputs.elements, order, offset, duration, by, from });
-    return { progress: !delays || elapsed === null ? null : delays.map(delay => progressAt(elapsed, delay, length)), total };
+    const elapsed = !delays ? null : connected.includes("elapsed") ? inputs.elapsed : now(total);
+    return { progress: elapsed === null ? null : delays.map(delay => progressAt(elapsed, delay, length)), total };
   },
   actions: { adjust },
   display(context) {
     const { ports } = context, preview = !ports.elements.connected;
-    const inputs = Object.fromEntries(["elapsed", "elements", "offset", "duration", "by", "from"].map(key => [key, instruments.sample(context, key)]));
+    const inputs = Object.fromEntries(["elements", "offset", "duration", "by", "from"].map(key => [key, instruments.sample(context, key)]));
     if (preview) inputs.elements = example;
-    const plan = schedule(inputs, true), { delays, length } = plan, { elapsed } = inputs;
+    const plan = schedule(inputs, true), { delays, length, total } = plan;
+    const elapsed = ports.elapsed.connected ? ports.elapsed.value : delays ? now(total) : null;
     const progress = preview && delays && elapsed !== null
       ? delays.map(delay => progressAt(elapsed, delay, length)) : context.output("progress");
     const sheet = runSheet({ ...plan, elapsed, progress, ports, preview });
@@ -90,7 +93,7 @@ export default {
     return [
       ui.row([
         ui.column([
-          ui.number("elapsed", time),
+          ui.ports(ui.readout(elapsed, time), { input: "elapsed" }),
           ui.ports(ui.readout(preview ? null : inputs.elements?.length, { ...window, format: "integer" }), { input: "elements" }),
           ui.number("offset", time),
           ui.number("duration", { ...time, min: 0 }),

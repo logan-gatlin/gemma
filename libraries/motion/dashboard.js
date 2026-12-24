@@ -23,7 +23,6 @@ export function dashboard(rate, sum) {
       const [x, y] = dial(lean(n), reach + 10 + 6 * Math.abs(Math.sin(lean(n))));
       text(x, y + 4, String(n).replace("-", "−"), ink, 11.5);
     }
-    text(width - 16, 82, "/s", ink, 13);
     const angle = travel("needle", rate === null ? -1.45 : lean(rate), 300, rate !== null);
     const [from, to] = [dial(angle, 15), dial(angle, reach - 3)];
     line(from[0], from[1] + 2.5, to[0], to[1] + 2.5, "#0b10132c", 2.8);
@@ -34,5 +33,5 @@ export function dashboard(rate, sum) {
     p.well(0, gauge + 8, width, height - gauge - 8);
     p.number(sum, { x: 12, y: total, width: width - 24, size: 25, digits: 9, color: mint });
   });
-  return instruments.mount(ui.fixed(width, height, panel), { rate: gauge / 2, reset: total }, { value: total });
+  return instruments.mount(ui.fixed(width, height, panel), { reset: total }, { value: total });
 }

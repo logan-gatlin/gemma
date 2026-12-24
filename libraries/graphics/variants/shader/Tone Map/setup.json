@@ -1,0 +1,28 @@
+{
+  "main": "shader",
+  "node": "Shader",
+  "about": "Make a picture brighter or darker by stops, and bring light above white back into view",
+  "tags": [
+    "exposure",
+    "stops",
+    "hdr",
+    "highlights",
+    "color grading",
+    "gain",
+    "roll off"
+  ],
+  "workspace": {
+    "graph": {
+      "nodes": [
+        {
+          "id": "shader",
+          "kind": "@gemma/graphics#shader",
+          "config": {
+            "source": "name Tone Map;\ninput image: picture;\ninput exposure: f32 = 0, -10 to 10 EV;\ninput soft: bool = true;\n\nfn draw(at: vec2f) -> vec4f {\n  let c = look(image, at);\n  let light = max(c.rgb, vec3f(0)) / max(c.a, 1e-5) * exp2(exposure);\n  return vec4f(select(light, light / (1 + light), soft) * c.a, c.a);\n}"
+          }
+        }
+      ],
+      "connections": []
+    }
+  }
+}

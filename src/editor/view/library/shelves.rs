@@ -676,9 +676,9 @@ mod tests {
             "Graphics",
             "Draw paths, mix colors and composite images",
             "Cel cel, Color color, Composite composite, Image image, \
-             Mask mask, Mix mix, Paint paint, Path path, Pick Text pick-text, Refine Edge refine-edge, \
+             Mask mask, Mix mix, Paint paint, Path path, Pick Text pick-text, \
              Remove Background remove-background, Sample Path sample-path, Shader shader, Shape shape, \
-             Text Layout text-layout, Tone Map tone-map, Trim Path trim-path",
+             Text Layout text-layout, Trim Path trim-path",
         ),
         (
             "@gemma/scene",
@@ -1003,7 +1003,8 @@ mod tests {
             ..Default::default()
         };
         let mut soft = [ware("Dusk", "Mix", Some(mix)), ware("Torn", "Mix", None)];
-        Arc::get_mut(&mut soft[0].saved).unwrap().about = "Evening light".into();
+        let dusk = Arc::get_mut(&mut soft[0].saved).unwrap();
+        (dusk.about, dusk.tags) = ("Evening light".into(), vec!["Sun set".into()]);
         rack.kinds.insert(mix.into(), soft.into());
         let glow = ware("Dusk glow", "Surface Shader", Some(shader));
         rack.kinds.insert(shader.into(), vec![glow]);
@@ -1051,6 +1052,7 @@ mod tests {
         assert_eq!(names(&find(&rack, None, "elsewhere")), ["Dusk far"]);
         assert_eq!(names(&find(&rack, None, "mix")), ["Mix", "Sound Mix"]);
         assert_eq!(names(&find(&rack, None, "evening")), ["Dusk"]);
+        assert_eq!(names(&find(&rack, None, "sunset")), ["Dusk"]);
 
         let swap = find(&rack, Some(mix), "");
         assert!(!swap.spots.iter().any(|spot| spot.key == mix));

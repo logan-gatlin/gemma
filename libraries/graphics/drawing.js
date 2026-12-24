@@ -18,6 +18,14 @@ const type = struct({
 }, "drawing");
 export const drawing = () => type;
 
+export const memo = build => {
+  const known = new WeakMap();
+  return key => {
+    if (!known.has(key)) known.set(key, build(key));
+    return known.get(key);
+  };
+};
+
 export function colorAt(stops, at) {
   const next = stops.findIndex(stop => stop[0] > at);
   if (next === 0) return stops[0].slice(1);

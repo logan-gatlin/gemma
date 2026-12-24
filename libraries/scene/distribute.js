@@ -1,14 +1,14 @@
 import { any, array, choice, gp, input, instruments, number, plural, readBuffer, role, transforms, ui, union, vector, vectors } from "@gemma/core";
 import { bounds, drawing, path } from "@gemma/graphics";
 import { board, outline, pin, pitch, settle, squareRule, view } from "@gemma/graphics/board.js";
-import { boxOf, copied } from "./copies.js";
+import { copied, reachOf } from "./copies.js";
 import { lookAround, solidScreen } from "./copies-screen.js";
 import { arrange, element, layouts, limit, lineOf, originOf, planeNames, sized, total } from "./layouts.js";
 import { marker } from "./marker.js";
 import { angles, home } from "./orbit.js";
 import { portrait } from "./portrait.js";
-import { areasOf } from "./scatter.js";
-import { geometry } from "./shapes.js";
+import { areasOf, solidsOf } from "./scatter.js";
+import { geometry, objectShape } from "./shapes.js";
 import { sizes } from "./table.js";
 
 const { abs, atan2, floor, hypot, max, min, PI, round, sqrt } = Math;
@@ -161,27 +161,27 @@ function studs({ draw, path: stroke }, spots, tipOf, gap) {
 }
 
 const guidedBy = ["Path", "Scatter"];
-const nameOf = guide => guide.mesh ? "Mesh" : guide.layers ? "Drawing" : "Path";
+const nameOf = guide => guide.mesh ? "Mesh" : solidsOf(guide) ? plural([guide].flat().length, "object") : guide.layers ? "Drawing" : "Path";
 
-function covered(mesh, places, view) {
-  const box = boxOf(mesh);
+function covered(solids, places, view) {
+  const things = solids.map(({ mesh, placement }) => ({ geometry: mesh, placement, material: { tint: [0.13, 0.27, 0.26, 1] } })), box = reachOf(things);
   if (!places || !box) return null;
   const size = min(0.08, 1.6 / sqrt(max(1, places.length))) * max(...box.map(([low, high]) => high - low));
   const marks = places.length ? [{ ...copied(marker(size), places, "Origin").copies, material: { tint: [0.6, 1, 0.85, 1] } }] : [];
-  return portrait([{ geometry: mesh, material: { tint: [0.13, 0.27, 0.26, 1] } }, ...marks], view);
+  return { ...portrait([...things, ...marks], view), length: places.length };
 }
 
 export default {
   name: "Distribute",
   description: "Places on a line, a ring, a grid or a path, or all over a shape, as many as you say or one for each item of a list",
   tags: ["clone", "cloner", "copies", "array", "repeat", "layout", "line", "ring", "circle", "radial", "grid", "path",
-    "scatter", "random", "sprinkle", "seed", "surface", "area", "fill", "mesh", "position", "order", "index", "elements", "items", "list", "wall", "gallery", "2d", "3d"],
+    "scatter", "random", "sprinkle", "seed", "surface", "area", "fill", "mesh", "position", "order", "index", "elements", "items", "list", "wall", "gallery", "2d", "3d", "distribute points on faces"],
   accent,
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round">
     <circle cx="9" cy="9" r="6" stroke-opacity=".45"/><g fill="currentColor" stroke="none"><circle cx="15" cy="9" r="2.1"/><circle cx="9" cy="3" r="2.1"/><circle cx="3" cy="9" r="2.1"/><circle cx="9" cy="15" r="2.1"/></g>
   </svg>`,
   inputs: {
-    guide: union(path(), drawing(), geometry),
+    guide: union(path(), drawing(), geometry, objectShape, array(objectShape)),
     items: role("override", array(any())),
     count: input(number(), 5),
     rows: input(number(), 5),
@@ -209,7 +209,7 @@ export default {
   pixels: [],
   execute({ inputs: { items, ...inputs }, config: { view, ...config }, connected, report }) {
     const { guide } = inputs, { places, fault } = arrange({ ...config, ...inputs, ...connected.includes("items") && { items } });
-    if (config.layout === "Scatter" && guide?.mesh) report(() => fault ? { fault } : covered(guide, places, view));
+    if (config.layout === "Scatter" && guide && solidsOf(guide)) report(() => fault ? { fault } : covered(solidsOf(guide), places, view));
     return places ? { elements: places } : null;
   },
   actions,
@@ -219,11 +219,11 @@ export default {
     const values = Object.fromEntries(keys.map(key => [key, instruments.sample(context, key)]));
     const { items } = ports;
     if (items.connected) values.items = items.value;
-    const guide = guided ? ports.guide.value : null, solid = scattered && !!ports.guide.shape?.mesh;
-    const { fault, places: made } = solid ? { places: context.output("elements") } : arrange({ ...config, ...values, guide });
+    const guide = guided ? ports.guide.value : null, solid = scattered && !!guide && !!solidsOf(guide);
+    const { fault, places: made } = solid ? { places: report?.length >= 0 ? report : null } : arrange({ ...config, ...values, guide });
     Object.assign(values, sized(layout, values));
     const flat = flatten[plane], places = spotsOf(solid ? null : made, plane), { count } = places, own = extentOf(places);
-    const box = guide && !guide.mesh && bounds(guide), sides = box && [[box[0], box[2]], [box[1], box[3]]];
+    const box = guide && !solidsOf(guide) && bounds(guide), sides = box && [[box[0], box[2]], [box[1], box[3]]];
     const extent = sides && count ? own.map(([low, high], axis) => [min(low, sides[axis][0]), max(high, sides[axis][1])]) : sides ?? (count ? own : null);
     const scales = scalesOf(extent, !guided && connected.some(key => key !== "items"));
     const square = scales.includes(config.square) ? config.square : scales[0];
@@ -277,7 +277,7 @@ export default {
     }, pins.filter(({ locked }) => !locked).map(({ at: [x, y], action }) => gp.div().absolute().left(x - side / 2).top(y - side / 2)
       .size(side).cursor("grab").onDrag(ui.action(action, { square }))));
 
-    const strip = (label, key, options) => ui.select(key, { options, label, color: instruments.amber, wrap: false });
+    const strip = (label, key, options, unused) => ui.select(key, { options, label, unused, color: instruments.amber, wrap: false });
     return [ui.row([
       ui.column([
         ui.select("layout", { options: layouts, wrap: false, color: instruments.amber }),
@@ -293,8 +293,8 @@ export default {
       ]),
       ui.column([
         ui.ports(face, { output: "elements" }),
-        strip("Plane", "plane", planeNames),
-        strip("Turn", "turn", ["Follow", "Upright"]),
+        strip("Plane", "plane", planeNames, solid && config.turn === "Upright"),
+        strip("Turn", "turn", ["Follow", "Upright"], scattered && !!guide && !solid),
       ]),
     ], { gap: "section", align: "start" })];
   },

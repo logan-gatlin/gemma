@@ -1,4 +1,4 @@
-use super::*;
+use super::{files::Command, *};
 use crate::editor::{document::Refusal, history::Way, stash::Note};
 use gpui::{AnyElement, Task};
 
@@ -9,6 +9,7 @@ pub(in crate::editor) struct Remark {
     at: Option<Pos>,
     pub note: Note,
     cards: Vec<String>,
+    ways: Vec<Command>,
     end: Option<Task<()>>,
     step: Option<u64>,
 }
@@ -38,9 +39,17 @@ impl Editor {
             at: at.into(),
             note: trace::message(&text).to_owned().into(),
             cards,
+            ways: vec![],
             end: None,
             step: None,
         });
+    }
+
+    pub(super) fn offer(&mut self, refusal: String, ways: Vec<Command>) {
+        self.refuse_at(None, refusal);
+        if let Some(remark) = &mut self.remark {
+            remark.ways = ways;
+        }
     }
 
     pub(in crate::editor) fn say(
@@ -59,6 +68,7 @@ impl Editor {
             at: at.into(),
             note,
             cards: vec![],
+            ways: vec![],
             end: Some(end),
             step: self.history.last(),
         });
@@ -112,17 +122,20 @@ impl Editor {
         remark.is_some_and(|remark| remark.refusal().is_some())
     }
 
-    pub(super) fn remark(
-        &self,
-        view: gpui::Size<Pixels>,
-        cx: &mut Context<Self>,
-    ) -> Option<AnyElement> {
+    fn note(&self, cx: &mut Context<Self>) -> Option<Div> {
         let remark = self.remark.as_ref()?;
         let ink = remark.refusal().map_or(TEXT, |_| AMBER);
         let lasts = remark.note.trashed.is_some();
         let undo = lasts.then(|| {
             let undo = |this: &mut Self, _: &mut Window, cx: &mut Context<Self>| this.take_back(cx);
             button("Undo", true, cx, undo).occlude()
+        });
+        let ways = remark.ways.iter().map(|&way| {
+            button(way.name(), false, cx, move |this: &mut Self, window, cx| {
+                this.file_bar
+                    .update(cx, |bar, cx| bar.command(way, window, cx));
+            })
+            .occlude()
         });
         let text = tip()
             .flex()
@@ -133,6 +146,7 @@ impl Editor {
             .text_color(rgb(ink))
             .child(div().min_w_0().child(remark.note.text.clone()))
             .children(undo)
+            .children(ways)
             .when(lasts, |s| {
                 let close = |this: &mut Self,
                              _: &MouseDownEvent,
@@ -145,6 +159,23 @@ impl Editor {
                     .cursor_pointer()
                     .on_mouse_down(MouseButton::Left, cx.listener(close))
             });
+        Some(text)
+    }
+
+    pub(super) fn popup_note(&self, cx: &mut Context<Self>) -> Option<Div> {
+        self.note(cx).filter(|_| !self.panel_open())
+    }
+
+    pub(super) fn remark(
+        &self,
+        view: gpui::Size<Pixels>,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let remark = self.remark.as_ref()?;
+        if self.popup.is_some() && !self.panel_open() {
+            return None;
+        }
+        let text = self.note(cx)?;
         let beside = |place: Bounds<Pixels>| {
             let gap = pos(0., popup::APART);
             if place.bottom() + px(ROOM) < view.height {
@@ -157,6 +188,7 @@ impl Editor {
             .at
             .map(|at| (at + pos(12., 16.), gpui::Anchor::TopLeft));
         let place = self.panel_place(view).map(beside).or(free);
+        let lasts = remark.note.trashed.is_some();
         Some(match place.filter(|_| !lasts) {
             Some((at, corner)) => gpui::anchored()
                 .position(at)

@@ -58,6 +58,7 @@ use std::{
     rc::Rc,
     time::{Duration, Instant},
 };
+pub(super) use strip::Strip;
 
 fn written(part: Div, scale: f32) -> Div {
     part.text_size(px(13. * scale))

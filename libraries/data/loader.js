@@ -6,9 +6,6 @@ const large = "This is larger than 100 MB";
 const sources = new Map(), servers = new Map();
 
 const reasons = {
-  ENOENT: "There is no such file",
-  EACCES: "Gemma may not read this file",
-  EPERM: "Gemma may not read this file",
   ENOTFOUND: "No network, or a wrong address",
   ECONNREFUSED: "The server does not answer",
   ERR_INVALID_URL: "This is no valid address",
@@ -16,8 +13,7 @@ const reasons = {
 
 async function read(source) {
   const about = await stat(source);
-  if (about.isDirectory()) throw "This is a folder, not a file";
-  if (!about.isFile()) throw "This is not a file";
+  if (!about.isFile() && !about.isDirectory()) throw "This is not a file";
   if (about.size > most) throw large;
   return decode(await readFile(source));
 }
@@ -75,7 +71,7 @@ async function load(entry, source) {
     entry.text = await (isAddress(source) ? request(entry, source) : read(source));
     Object.assign(entry, { at: Date.now(), trouble: null, since: null, tries: 0 });
   } catch (error) {
-    entry.trouble = typeof error === "string" ? error : reasons[error.code] ?? error.message;
+    entry.trouble = typeof error === "string" ? error : reasons[error.code] ?? { code: error.code, message: error.message };
     entry.since ??= Date.now();
     entry.tries++;
   }

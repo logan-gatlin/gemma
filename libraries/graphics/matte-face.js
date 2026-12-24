@@ -41,22 +41,22 @@ const band = ui.number("edge", { format: "percentage", min: 0, max: 4, width: wi
 
 export function face(context, models) {
   const { ports, busy, report, error, output } = context, { image, mask: rough } = ports;
-  const picture = output("image"), missing = Object.keys(ports).some(key => instruments.sample(context, key) == null);
-  const damaged = [image, rough].map(port => port?.value && mediaError(port.value)).find(Boolean);
+  const picture = output("image"), missing = ["image", ...rough.connected ? ["mask"] : [], "edge"].some(key => instruments.sample(context, key) == null);
+  const damaged = [image, rough].map(({ value }) => value && mediaError(value)).find(Boolean);
   const running = busy && !missing && !damaged, idle = !missing && !damaged && !running && !picture;
-  const files = idle ? absent(models, !!rough, instruments.sample(context, "edge")) : [], failed = idle && error;
+  const files = idle ? absent(models, rough.connected, instruments.sample(context, "edge")) : [], failed = idle && error;
   const note = files.length ? "Download once, then it works offline" : "—";
   const label = failed ? "Try again" : files.length ? `Download ${Math.round(megabytes(files))} MB` : "Start";
-  const narrow = wide - (rough ? 2 : 1) * (small.width + gap);
+  const narrow = wide - (rough.connected ? 2 : 1) * (small.width + gap);
   return [
     ui.column([
       ui.ports(picturePanel(picture, { note, fault: damaged ?? (failed || undefined) }), { input: "image", output: "image" }),
       ui.ports(ui.row([
-        ...rough ? [picturePanel(rough.value, small)] : [],
+        ...rough.connected ? [picturePanel(rough.value, small)] : [],
         idle ? instruments.springKeys([[ui.again(), label]], { width: narrow, height: small.height })
           : gauge(narrow, running && (report ?? { stage: "Starting" }), !!picture),
         picturePanel(output("mask"), small),
-      ], { gap }), { ...rough && { input: "mask" }, output: "mask" }),
+      ], { gap }), { input: "mask", output: "mask" }),
     ], { gap }),
     band,
   ];

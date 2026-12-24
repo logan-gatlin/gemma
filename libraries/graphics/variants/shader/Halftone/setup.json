@@ -2,6 +2,11 @@
   "main": "shader",
   "node": "Shader",
   "about": "Print with dots of ink that grow where it is darker",
+  "tags": [
+    "newspaper",
+    "comic",
+    "screen print"
+  ],
   "workspace": {
     "graph": {
       "nodes": [

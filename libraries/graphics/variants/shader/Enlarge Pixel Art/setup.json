@@ -2,6 +2,12 @@
   "main": "shader",
   "node": "Shader",
   "about": "Make small pixel art larger without blur. Each place takes its nearest pixel",
+  "tags": [
+    "nearest neighbor",
+    "upscale",
+    "retro",
+    "scale"
+  ],
   "workspace": {
     "graph": {
       "nodes": [

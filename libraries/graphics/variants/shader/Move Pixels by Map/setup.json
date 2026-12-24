@@ -2,6 +2,12 @@
   "main": "shader",
   "node": "Shader",
   "about": "Remap a picture: a UV map says from where each pixel comes. Red goes across, green goes up",
+  "tags": [
+    "st map",
+    "uv map",
+    "displace",
+    "lens distortion"
+  ],
   "workspace": {
     "graph": {
       "nodes": [

@@ -38,7 +38,7 @@ function colorAt({ colors, stops }, level) {
 export default {
   name: "Recolor",
   description: "Give the dark, middle and bright parts of a picture their own colors",
-  tags: ["gradient map", "lookup", "ramp", "tint", "tritone", "duotone", "colorama", "false color", "heat map", "palette", "black and white", "grayscale", "monochrome", "desaturate"],
+  tags: ["gradient map", "lookup", "ramp", "tint", "tritone", "duotone", "colorama", "false color", "heat map", "palette", "black and white", "grayscale", "monochrome", "desaturate", "lut", "color lookup"],
   accent: "#ff8fa8",
   icon: `<svg viewBox="0 0 18 18" fill="none">
     <path d="M3.5 15.5V11" stroke="#9d7bff" stroke-width="3.4"/><path d="M9 15.5V7" stroke="#ff8fa8" stroke-width="3.4"/><path d="M14.5 15.5V2.5" stroke="#ffd27a" stroke-width="3.4"/>

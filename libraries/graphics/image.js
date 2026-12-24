@@ -12,7 +12,7 @@ export default {
   labels: { inputs: { path: "File" } },
   async execute({ inputs: { path }, signal, watchFile }) {
     if (!path?.trim()) return null;
-    const { data, ...size } = await readImage(watchFile(path), signal).catch(reason => { throw `${reason}: ${path}`; });
+    const { data, ...size } = await readImage(watchFile(path), signal, path.trim());
     return { image: createTexture(size, data) };
   },
   display(context) {

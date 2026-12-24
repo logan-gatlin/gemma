@@ -1,4 +1,4 @@
-import { endings, gp, input, instruments, number, string, ui } from "@gemma/core";
+import { endings, fileFault, gp, input, instruments, number, string, ui } from "@gemma/core";
 import { heightOf, linesOf, print, sheet, width } from "./page.js";
 import { holdsKey, isAddress } from "./texts.js";
 
@@ -43,9 +43,10 @@ export default {
   when: { every: { from: from => isAddress(from.trim()) } },
   async execute({ inputs: { from, every }, again, watchFile, againIn, report }) {
     if (!from?.trim()) return null;
-    const web = isAddress(from.trim()), source = web ? new URL(from).href : watchFile(from);
-    const { text, next, ...state } = await ask({ source, every: every === null ? null : Math.max(1, every), again });
+    const path = from.trim(), web = isAddress(path), source = web ? new URL(path).href : watchFile(path);
+    const { text, next, trouble, ...rest } = await ask({ source, every: every === null ? null : Math.max(1, every), again });
     if (next !== null) againIn(next);
+    const state = { ...rest, trouble: trouble && (web ? trouble.message ?? trouble : fileFault(trouble, path)) };
     report(state);
     if (text === null) throw state.trouble;
     return { text };
@@ -79,7 +80,7 @@ export default {
   },
 
   description: "The text of a file or a web address, always up to date",
-  tags: ["file", "read", "open", "web", "http", "https", "url", "address", "api", "fetch", "download", "import", "csv", "json", "xml", "rss", "feed", "weather", "data"],
+  tags: ["file", "read", "open", "web", "http", "https", "url", "address", "api", "fetch", "download", "import", "csv", "json", "xml", "rss", "feed", "weather", "data", "web client"],
   icon: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
     <path d="M4.6 12.2a3.3 3.3 0 0 1 .2-6.6 4.4 4.4 0 0 1 8.5.9 2.9 2.9 0 0 1 .4 5.7"/><path d="M9 8.4v7m-2.6-2.6L9 15.4l2.6-2.6"/>
   </svg>`,

@@ -2,6 +2,10 @@
   "main": "force",
   "node": "Force",
   "about": "Stir particles like smoke",
+  "tags": [
+    "curl noise",
+    "flow"
+  ],
   "workspace": {
     "graph": {
       "nodes": [

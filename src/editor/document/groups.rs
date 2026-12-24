@@ -475,7 +475,7 @@ mod tests {
     #[tokio::test]
     async fn closing_fixed_ports_excludes_them_only_while_plugged() {
         let mut doc = Document::demo().await.unwrap();
-        let id = doc.add("compare").unwrap();
+        let id = doc.add("equals").unwrap();
         let other = doc.add("color").unwrap();
         let ids = [id.clone(), other];
         let closed = [
