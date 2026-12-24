@@ -1,4 +1,4 @@
-((makeScheduler, makeIO, makeBackground, makeItems, watch, api, defaultHz, probe, clocks, spawn) => {
+((makeScheduler, makeIO, makeBackground, makeItems, lists, watch, api, defaultHz, probe, clocks, spawn) => {
   const { audio, isDimension, literal, mesh, struct, texture, tuple, ui, vector } = api;
   const definitions = new Map();
   let lastDefinition;
@@ -138,6 +138,7 @@
   function overtime(error, seen) {
     const frame = watch.node, timed = clocks.leave();
     watch.node = null;
+    lists.settle();
     const { data } = frame ?? {}, progress = data ?? finished;
     const guilty = frame && clocks.wall() - frame.start - frame.inner >= watch.budget;
     if (!guilty && !seen.has(progress)) {
@@ -433,10 +434,10 @@
       if (item === null || typeof item !== "object") return item;
       if (!places.has(item)) {
         if (Array.isArray(item) && !images.has(item)) return item.map(copy);
-        if (!images.has(item) && !buffers.has(item))
+        if (!images.has(item) && !buffers.has(item) && !lists.isPacked(item))
           return Object.fromEntries(Object.entries(item).map(([key, value]) => [key, copy(value)]));
         places.set(item, BigInt(places.size));
-        media.push(lend(item));
+        media.push(lists.isPacked(item) ? { list: item.data, rows: item.rows, cols: item.cols, holed: lists.isHoled(item) } : lend(item));
       }
       return places.get(item);
     };
@@ -444,11 +445,11 @@
   }
 
   function unpack({ value, media }, known = []) {
-    const handles = known.concat(media.map(({ image, handle, data, size }) =>
-      image ? pixelMatrix(image) : resource(handle, size === undefined ? data : new Undrawn(null, size, data))));
+    const handles = known.concat(media.map(({ image, handle, data, size, list, rows, cols, holed }) =>
+      list ? lists.load(list, rows, cols, holed) : image ? pixelMatrix(image) : resource(handle, size === undefined ? data : new Undrawn(null, size, data))));
     const revive = item => {
       if (typeof item === "bigint") return handles[item];
-      if (Array.isArray(item)) return item.map(revive);
+      if (Array.isArray(item)) return lists.mark(item.map(revive));
       return item && typeof item === "object"
         ? Object.fromEntries(Object.entries(item).map(([key, value]) => [key, revive(value)])) : item;
     };
@@ -458,7 +459,7 @@
   Object.defineProperty(globalThis, Symbol.for("gemma.media"), {
     value: Object.freeze({
       createTexture, createAudio, createMesh, readBuffer, mediaError, textureFromPixels, texturePixels,
-      equalValues: sameValue, withGaps: list => items.seal(list),
+      equalValues: sameValue, withGaps: lists.mark,
     }),
   });
 
@@ -975,8 +976,9 @@
       if (!members.length) fail(path, "expected at least one union member");
       return { union: members.flatMap((member) => member.union ?? [member]) };
     }
-    exactKeys(value, ["length", "items"], path);
+    exactKeys(value, value.vector === true ? ["length", "items", "vector"] : ["length", "items"], path);
     const { length, items } = value;
+    if (value.vector && items !== "number") fail(path, "expected numbers in a vector");
     if (
       length !== "*" &&
       !isDimension(length) &&
@@ -984,8 +986,10 @@
     ) {
       fail(path, 'expected an array length or "*"');
     }
-    return { length, items: shape(items, path + ".items", false, ancestors) };
+    return listShape(value, length, shape(items, path + ".items", false, ancestors));
   }
+
+  const listShape = ({ vector }, length, items) => vector ? { length, items, vector } : { length, items };
 
   function resolveInputs(kind, overrides, names = [], savedGroups = {}) {
     const def = definitions.get(kind);
@@ -1141,10 +1145,7 @@
         ),
       };
     }
-    return {
-      length: transform(spec.length, declared?.length),
-      items: mapLengths(spec.items, transform, declared?.items),
-    };
+    return listShape(spec, transform(spec.length, declared?.length), mapLengths(spec.items, transform, declared?.items));
   }
 
   function inputShapes(actual, declared) {
@@ -1256,7 +1257,7 @@
           const samples = values.filter((value) => {
             if (unionMembers.has(value)) return unionMembers.get(value) === index;
             const sameKind = (other) => {
-              if (Array.isArray(value)) return other.items || other.tuple;
+              if (Array.isArray(value) || lists.isPacked(value)) return other.items || other.tuple;
               if (buffers.has(value))
                 return (
                   (other.texture && value.texture) ||
@@ -1291,7 +1292,7 @@
         tuple: spec.tuple.map((item, i) =>
           specialize(
             item,
-            values.map((value) => value[i]),
+            values.map((value) => lists.at(value, i)),
             dims,
           ),
         ),
@@ -1300,13 +1301,9 @@
     const length = values[0].length;
     if (isDimension(spec.length))
       for (const value of values) bindLength(spec.length, value.length, dims, "inputs");
-    return {
-      length:
-        typeof spec.length !== "number" && values.every((value) => value.length === length)
-          ? length
-          : spec.length,
-      items: variable(spec.items) ? specialize(spec.items, values.flat(), dims) : spec.items,
-    };
+    const even = typeof spec.length !== "number" && values.every((value) => value.length === length);
+    return listShape(spec, even ? length : spec.length,
+      variable(spec.items) ? specialize(spec.items, values.flatMap(list => lists.isPacked(list) ? [sampleOf(list)] : list), dims) : spec.items);
   }
 
   function refinesLength(expected, actual, dims, path) {
@@ -1354,7 +1351,7 @@
     }
   }
 
-  function checkedRecord(fields, value, path, dims, ports = false) {
+  function checkedRecord(fields, value, path, dims, ports = false, loose = false) {
     plain(value, path);
     const checked = {};
     let found = 0;
@@ -1367,7 +1364,7 @@
       const item = value[name] === 0 ? 0 : value[name];
       found++;
       put(checked, name, (ports && item === null) || matches(spec, item)
-        ? item : checkedValue(spec.optional ?? spec, item, path + "." + name, dims));
+        ? item : loose && rowOf(spec, item) || checkedValue(spec.optional ?? spec, ports ? compact(item) : item, path + "." + name, dims));
     }
     const names = Object.keys(value);
     if (names.length > found) {
@@ -1389,7 +1386,8 @@
   }
 
   const types = new Map(), known = new WeakMap(), lasting = Symbol("lasting");
-  const scalars = new WeakMap(), LONG = 64;
+  const scalars = new WeakMap(), samples = new WeakMap();
+  const { LONG } = lists;
   function common(spec) {
     if (typeof spec === "string") return spec;
     const key = JSON.stringify(spec);
@@ -1411,7 +1409,7 @@
     if (value === 0) value = 0;
     if (matches(spec, value) || spec[lasting] && known.get(value) === spec) return value;
     if (spec === "any") {
-      if (buffers.has(value) || images.has(value) || items.isHoled(value)) return value;
+      if (buffers.has(value) || images.has(value) || lists.isPacked(value) || lists.isHoled(value) || lists.isNested(value)) return value;
       return freezeTree(snapshot(value, path));
     }
     if (typeof spec === "string")
@@ -1436,6 +1434,8 @@
                 buffers.set(checked, data);
               } else if (images.has(checked)) {
                 checked = pixelMatrix(images.get(checked));
+              } else if (lists.isPacked(checked)) {
+                checked = twinOf(checked, samples.get(checked));
               } else {
                 checked = Object.freeze(Array.isArray(checked) ? [...checked] : { ...checked });
               }
@@ -1451,30 +1451,81 @@
       fail(path, "no union member matched (" + failures.join(" | ") + ")");
     }
     if (spec.fields) return passed(spec, checkedRecord(spec.fields, value, path, dims));
-    if (!Array.isArray(value)) fail(path, "expected an array");
+    if (lists.isPacked(value) && (spec.tuple || valued(spec.items))) value = lists.open(value);
+    if (!Array.isArray(value) && !lists.isPacked(value)) fail(path, "expected an array");
     if (imageShape(spec, value, dims)) return value;
     const length = value.length;
     const expected = spec.tuple ? spec.tuple.length : spec.length;
     bindLength(expected, length, dims, path);
     if (typeof expected === "number" && length !== expected)
       fail(path, `expected length ${expected}, got ${length}`);
+    if (lists.isPacked(value)) return checkedList(spec.items, value, path, dims);
     const long = length >= LONG && typeof spec.items === "string" && spec.items !== "any";
     if (long && scalars.get(value) === spec.items) return value;
     const copy = [];
-    let holed = items.isHoled(value);
+    let marked = lists.isHoled(value);
+    const holed = marked;
     for (let i = 0; i < length; i++) {
-      if (!Object.hasOwn(value, i)) fail(`${path}[${i}]`, "missing array item");
       const type = spec.tuple ? spec.tuple[i] : spec.items, item = value[i];
+      if (item === undefined && !Object.hasOwn(value, i)) fail(`${path}[${i}]`, "missing array item");
       const checked = item === 0 && type === "number" ? 0 : matches(type, item) || holed && item === null ? item
         : checkedValue(type, item, `${path}[${i}]`, dims);
-      if (checked === null || items.isHoled(checked)) holed = true;
+      if (checked === null || lists.isHoled(checked) || lists.isPacked(checked) || lists.isNested(checked)) marked = true;
       copy.push(checked);
     }
-    if (holed) items.seal(copy);
+    if (marked) lists.seal(copy);
     else Object.freeze(copy);
     if (long) scalars.set(copy, spec.items);
     return passed(spec, copy);
   }
+
+  const numeric = new WeakMap();
+  function valued(spec) {
+    if (typeof spec === "string") return false;
+    if (Object.hasOwn(spec, "literal")) return typeof spec.literal === "number";
+    if (!numeric.has(spec))
+      numeric.set(spec, (spec.union ?? spec.tuple ?? [spec.optional ?? spec.items]).some(part => part && valued(part)));
+    return numeric.get(spec);
+  }
+
+  const compact = value => Array.isArray(value) && value.length >= LONG && !images.has(value) && lists.pack(value) || value;
+
+  const fitsRow = (spec, n) => spec.items === "number" ? spec.length === n : !!spec.union?.some(part => fitsRow(part, n));
+
+  function rowOf(spec, value) {
+    if (!Array.isArray(value) || value.length >= LONG || !fitsRow(spec, value.length)) return;
+    const row = [];
+    for (let i = 0; i < value.length; i++) {
+      const n = value[i];
+      if (typeof n !== "number" || !Number.isFinite(n)) return;
+      row.push(n + 0);
+    }
+    return row;
+  }
+
+  const sampleOf = list => samples.get(list)?.value ?? list.first();
+
+  function twinOf(list, sample) {
+    const twin = lists.twin(list);
+    samples.set(twin, sample);
+    return twin;
+  }
+
+  function checkedList(spec, list, path, dims) {
+    const value = checkedValue(spec, list.first(), path + "[0]", dims), old = samples.get(list);
+    if (old && old.spec !== spec) return twinOf(list, { spec, value });
+    samples.set(list, { spec, value });
+    return list;
+  }
+
+  function mayBeLong(spec) {
+    if (typeof spec === "string") return spec === "any";
+    if (spec.union) return spec.union.some(mayBeLong);
+    if (spec.optional) return mayBeLong(spec.optional);
+    return !!spec.items && (!(spec.length < LONG) || mayBeLong(spec.items));
+  }
+
+  const longPorts = specs => Object.keys(specs).filter(name => mayBeLong(specs[name]));
 
   function passed(spec, value) {
     if (spec[lasting]) known.set(value, spec);
@@ -1489,8 +1540,12 @@
     return ticks;
   }
 
-  const [ID, OUTPUTS, CLOCK, DRAFT] = ["id", "outputs", "clock", "draft"].map(Symbol);
+  const [ID, RAW, PAST, OUTPUTS, CLOCK, DRAFT] = ["id", "inputs", "previous", "outputs", "clock", "draft"].map(Symbol);
   const abilities = {
+    short: {
+      get [RAW]() { return this.inputs; },
+      get [PAST]() { return this.previous; },
+    },
     every: {
       get hasOutput() { return name => Object.hasOwn(this[OUTPUTS], name); },
     },
@@ -1498,15 +1553,15 @@
       get signal() { return this[DRAFT].signal; },
     },
     remembers: {
-      get changed() { return key => this.previous !== null && !sameValue(this.previous.inputs[key], this.inputs[key]); },
-      get rises() { return key => this.previous?.inputs[key] === false && this.inputs[key] === true; },
+      get changed() { return key => this[PAST] !== null && !sameValue(this[PAST].inputs[key], this[RAW][key]); },
+      get rises() { return key => this[PAST]?.inputs[key] === false && this[RAW][key] === true; },
       get saveState() { return value => { this[DRAFT].state = freezeTree(snapshot(value, this[ID] + ".state")); }; },
     },
     forgets: {
       get forward() {
         return (input, output = input) => {
-          if (!Object.hasOwn(this.inputs, input)) fail(this[ID], "unknown forwarded input " + input);
-          return { [output]: this.inputs[input] };
+          if (!Object.hasOwn(this[RAW], input)) fail(this[ID], "unknown forwarded input " + input);
+          return { [output]: this[RAW][input] };
         };
       },
     },
@@ -1523,16 +1578,35 @@
     },
   };
 
-  function contextOf(id, def, config, shapes) {
-    const { remembers, background, stateful } = def;
+  class Past {
+    #raw; #inputs; #outputs;
+    constructor(raw, inputs, outputs) {
+      this.#raw = raw;
+      this.#inputs = inputs;
+      this.#outputs = outputs;
+      Object.freeze(this);
+    }
+    get inputs() { return lists.view(this.#raw.inputs, this.#inputs); }
+    get outputs() { return lists.view(this.#raw.outputs, this.#outputs); }
+    get config() { return this.#raw.config; }
+    get state() { return this.#raw.state; }
+  }
+
+  function contextOf(id, def, config, shapes, wants, gives) {
+    const { remembers, background, stateful } = def, taken = longPorts(wants), given = longPorts(gives);
+    const long = taken.length > 0 || remembers && given.length > 0;
     function Context(inputs, outputs, clock, previous, draft) {
-      this.inputs = inputs;
-      if (remembers) this.previous = previous;
+      this.inputs = long ? lists.view(inputs, taken) : inputs;
+      if (remembers) this.previous = long && previous ? new Past(previous, taken, given) : previous;
+      if (long) {
+        this[RAW] = inputs;
+        this[PAST] = previous;
+      }
       this[OUTPUTS] = outputs;
       this[CLOCK] = clock;
       this[DRAFT] = draft;
     }
-    const able = { every: true, background, stateful, remembers, forgets: !remembers };
+    const able = { every: true, background, stateful, remembers, forgets: !remembers, short: !long };
     Context.prototype = Object.create(null, Object.getOwnPropertyDescriptors({ config, shapes, connected: def.connected, [ID]: id }));
     for (const [name, members] of Object.entries(abilities))
       if (able[name]) Object.defineProperties(Context.prototype, Object.getOwnPropertyDescriptors(members));
@@ -1544,15 +1618,24 @@
     try {
       value = def.execute(Object.freeze(new Context(inputs, outputs, clock, previous, draft)));
     } catch (error) {
-      throw callbackError(id, "execute", error);
+      throw brokenRun(id, error);
     }
     if (def.background)
-      return value.then(value => checkedOutputs(id, def, outputs, value, dims),
-        error => { throw callbackError(id, "execute", error); });
-    return checkedOutputs(id, def, outputs, value, dims);
+      return value.then(value => endRun(id, def, outputs, value, dims, draft.loose), error => { throw brokenRun(id, error); });
+    return endRun(id, def, outputs, value, dims, draft.loose);
   }
 
-  function checkedOutputs(id, def, outputs, value, dims) {
+  function brokenRun(id, error) {
+    lists.settle();
+    return callbackError(id, "execute", error);
+  }
+
+  function endRun(id, def, outputs, value, dims, loose) {
+    if (!lists.settle()) fail(id + ".inputs", "a node must not change a list that it gets. Change a copy, such as [...list]");
+    return checkedOutputs(id, def, outputs, value, dims, loose);
+  }
+
+  function checkedOutputs(id, def, outputs, value, dims, loose) {
     if (value === null) return emptyOutputs(outputs);
     if (value === undefined)
       fail(id + ".outputs", "execute returned undefined. Did you forget to return a value?");
@@ -1568,7 +1651,7 @@
       value = { ...value };
       group.ports.forEach((port, i) => { value[port] = value[key]?.[i] ?? null; });
     }
-    return checkedRecord(outputs, value, `${id}.outputs`, dims, true);
+    return checkedRecord(outputs, value, id + ".outputs", dims, true, loose);
   }
 
   function localValues(raw, locals, wired) {
@@ -1596,7 +1679,7 @@
     for (const [key, group] of def.compounds) {
       if (!group.inputs) continue;
       const channels = group.ports.map((port, i) => {
-        if (!wired.has(port)) values[port] = values[key]?.[i] ?? null;
+        if (!wired.has(port)) values[port] = lists.at(values[key], i);
         return values[port];
       });
       if (group.rgb) {
@@ -1672,7 +1755,7 @@
         return resolved = { contract, dims, from: asked ? open.map(name => values[name]) : [] };
       }
 
-      const self = { id, def, Context: contextOf(id, def, config, freezeTree(substitute(shapes, dimensions))) };
+      const self = { id, def, Context: contextOf(id, def, config, freezeTree(substitute(shapes, dimensions)), inputs, outputs) };
       const binds = Object.values(outputs).some(spec => hasLength(spec, isDimension));
       function run(values, clock, previous, draft) {
         const { contract, dims } = resolve(values);
@@ -1725,6 +1808,7 @@
   function sizeOf(value) {
     if (typeof value === "string") return 24 + value.length * 2;
     if (value === null || typeof value !== "object") return 8;
+    if (lists.isPacked(value)) return value.data.byteLength;
     if (images.has(value)) return images.get(value).rgba.byteLength;
     if (buffers.has(value)) {
       const data = buffers.get(value);
@@ -1813,7 +1897,7 @@
     }
   }
 
-  const items = makeItems({ sameValue, sizeOf, emptyOutputs, delayTicksOf, freezeTree, trace, join: joinComponents });
+  const items = makeItems({ lists, sameValue, sizeOf, emptyOutputs, delayTicksOf, freezeTree, trace, join: joinComponents });
   const Simulation = makeScheduler({
     evaluate, resolveValues, sameValue, emptyOutputs, items, each, begin(clock) { moment = clock; },
   });
@@ -1823,7 +1907,7 @@
     return time => withFreshBuffers(() => {
       const batch = sim.advance(time, { strict: true, observe: time != null });
       const results = Object.create(null);
-      for (const [id, sample] of batch.state.observed ?? batch.state.samples) results[id] = expose(id, sample.value);
+      for (const [id, sample] of batch.state.observed ?? batch.state.samples) results[id] = lists.bare(expose(id, sample.value));
       const response = JSON.stringify(results);
       sim.state = batch.state;
       return response;
@@ -1833,6 +1917,7 @@
   function sameValue(a, b) {
     if (a === b || Object.is(a, b)) return true;
     if (a === null || b === null || typeof a !== "object" || typeof b !== "object") return false;
+    if (lists.isPacked(a) || lists.isPacked(b)) return lists.equal(a, b);
     if (Array.isArray(a)) {
       if (!Array.isArray(b) || a.length !== b.length) return false;
       const left = images.get(a), right = left && images.get(b);
@@ -1854,7 +1939,7 @@
   }
 
   const received = (step, value) => step.spread?.length && !step.def.connect ? items.receive(step, value) : Object.freeze(checkedOutputs(step.id, step.def, step.outputs, value, { ...step.dimensions }));
-  const io = makeIO({ sameValue, sizeOf, trace, outside: clocks.outside, wall: clocks.wall, outputs: received });
+  const io = makeIO({ sameValue, sizeOf, trace, outside: clocks.outside, wall: clocks.wall, bare: lists.bare, outputs: received });
 
   function standalone(kind, config, values, draft) {
     const { config: settings, inputs: declared, locals, input_components: groups } =
@@ -1889,7 +1974,7 @@
     const clock = { tick: 0, frame: 0, delta: 0, simulationHz: defaultHz };
     if (def.background && spawn)
       return background.wait({ id: kind, def: instance, outputs, dimensions: dims, call: [kind, config, values] }, null, clock, {});
-    return runNode({ id: kind, def: instance, Context: contextOf(kind, instance, settings, shapes) }, inputs, outputs, clock, dims, null, draft);
+    return runNode({ id: kind, def: instance, Context: contextOf(kind, instance, settings, shapes, declared, outputs) }, inputs, outputs, clock, dims, null, draft);
   }
 
   const background = makeBackground({
@@ -1924,8 +2009,8 @@
     if (depth >= 3) return "…";
     const limit = depth ? 3 : 6;
     const child = (v) => wireValue(v, depth + 1);
-    if (Array.isArray(value)) {
-      const items = value.slice(0, limit).map(child);
+    if (Array.isArray(value) || lists.isPacked(value)) {
+      const items = Array.from({ length: Math.min(limit, value.length) }, (_, i) => child(lists.at(value, i)));
       if (value.length > limit) items.push("… +" + (value.length - limit));
       return "[" + items.join(", ") + "]";
     }
@@ -1974,7 +2059,7 @@
             if (value[port] !== null) flowing.push({ node: id, port });
           }
         } else if (visible.has(id)) {
-          if (published.get(id) !== value) updates[id] = value;
+          if (published.get(id) !== value) updates[id] = lists.bare(value);
           next.set(id, value);
         }
       }
@@ -2000,7 +2085,7 @@
   function isPlain(value) {
     if (typeof value === "string") return !value.startsWith("\0");
     if (value === null || typeof value !== "object") return true;
-    if (images.has(value) || buffers.has(value)) return false;
+    if (images.has(value) || buffers.has(value) || lists.isPacked(value)) return false;
     if (Array.isArray(value)) return value.every(item => typeof item === "number" || isPlain(item));
     return Object.values(value).every(isPlain);
   }
@@ -2008,6 +2093,7 @@
   const reads = (pixels, port) => Array.isArray(pixels) ? pixels.includes(port) : pixels;
 
   function mediaData(value, read, pixels, bytes) {
+    if (lists.isPacked(value)) return [false, bytes(value.data), value.rows, value.cols, lists.isHoled(value)];
     const image = images.get(value);
     if (image) return [null, image.width, image.height, bytes(image.rgba)];
     const samples = data => value.mesh ? Object.fromEntries(Object.entries(data).map(([k,v]) => [k,bytes(v)])) : bytes(data);
@@ -2046,7 +2132,7 @@
 
   const drawn = new WeakSet();
   function draw(value) {
-    if (images.has(value)) return true;
+    if (images.has(value) || lists.isPacked(value)) return true;
     const data = buffers.get(value);
     if (data instanceof Undrawn) {
       try { data.read(); } catch { return false; }
@@ -2101,7 +2187,7 @@
         if (this === inputs || this === value || this === all?.inputs || this === all?.outputs) read = reads(pixels, key);
         if (this === value && read) item = cardTexture(id, item);
         if (typeof item === "string" && item.startsWith("\0")) return "\0" + item;
-        if (!images.has(item) && !buffers.has(item)) return item;
+        if (!images.has(item) && !buffers.has(item) && !lists.isPacked(item)) return item;
         const data = buffers.get(item), part = data instanceof Undrawn && !read ? data : item;
         if (!sent.numbers.has(part)) sent.numbers.set(part, ++sent.serial);
         const number = sent.numbers.get(part);
@@ -2188,7 +2274,7 @@
       event.dy = dy - grabbed.dy;
       event.inputNames = step.bindings.map(([name]) => name);
       event.connected = step.def.connected;
-      event.inputs = grabbed.inputs ??= inputs();
+      event.inputs = grabbed.inputs ??= lists.bare(inputs());
     }
     const updates = mapRecord(handler(freezeTree(event)), "action", snapshot);
     for (const [key, value] of Object.entries(updates)) {
@@ -2241,9 +2327,13 @@
       for (const key of ["rows", "media", "displays", "parts", "counts"]) shown[key].clear();
       shown.dropped = [];
     }
-    for (const [number, [handle, data, height, rgba], first] of media) {
+    for (const [number, [handle, data, height, rgba, holed], first] of media) {
       const bytes = s => blocks[first + s];
       const floats = s => new Float32Array(bytes(s).buffer);
+      if (handle === false) {
+        shown.media.set(number, lists.load(new Float64Array(bytes(data).buffer), height, rgba, holed));
+        continue;
+      }
       if (!handle) {
         shown.media.set(number, pixelMatrix({width:data, height, rgba:bytes(rgba)}));
         continue;
@@ -2258,7 +2348,7 @@
       const revive = item => {
         if (typeof item === "string") return !item.startsWith("\0") ? item
           : item[1] === "\0" ? item.slice(1) : shown.media.get(refs.get(Number(item.slice(1))));
-        if (Array.isArray(item)) return item.map(revive);
+        if (Array.isArray(item)) return lists.mark(item.map(revive));
         return item && typeof item === "object" ? Object.fromEntries(Object.entries(item).map(([k,v]) => [k,revive(v)])) : item;
       };
       const read = plain ? item => item : revive;
@@ -2382,13 +2472,13 @@
           known(key);
           const value = result(key);
           results.set(key, value);
-          return value;
+          return lists.lend(value);
         };
         const everyItem = (side, key) => {
           if (!step.def.all.includes(key)) fail("display", `to read every item of ${key}, add it to the list "all" of the node`);
           const value = whole(side, key);
           wholes.push([side, key, value]);
-          return value;
+          return lists.lend(value);
         };
         output.all = key => {
           known(key);
@@ -2403,7 +2493,7 @@
               get value() {
                 const value = input(key);
                 reads.set(key, value);
-                return value;
+                return lists.lend(value);
               },
               get all() { return everyItem("inputs", key); },
             }),
@@ -2435,6 +2525,7 @@
         const raw = display(context);
         if (!Array.isArray(raw)) fail("display", "expected an array of widgets");
         const widgets = snapshot(raw.map(w => toolkit.expand(w, context)), "display");
+        if (!lists.settle()) fail("display", "a card must not change a list that it shows. Change a copy, such as [...list]");
         const refs = [];
         const weighted = new Set();
         const anchors = { input: new Set(), output: new Set() };
@@ -2730,7 +2821,8 @@
           }
         }
         if (kind === "config") continue;
-        values[kind][key] = Array.isArray(value) ? value.slice(0, 128) : value;
+        values[kind][key] = lists.isPacked(value) ? Array.from({ length: Math.min(128, value.length) }, (_, i) => value.at(i))
+          : Array.isArray(value) ? lists.open(value).slice(0, 128) : value;
       }
       const driven = Object.create(null), masked = Object.create(null);
       for (const { weights, members, items } of Object.values(step.variadic)) {
@@ -2765,22 +2857,23 @@
       for (const key of Object.keys(step.locals)) {
         if (step.wired.has(key) && Object.hasOwn(config, key)) {
           const current = input(key);
-          driven[key] = images.has(current) || buffers.has(current) ? wireValue(current) : current;
+          driven[key] = images.has(current) || buffers.has(current) ? wireValue(current) : lists.open(current);
         }
       }
       for (const [key, group] of step.def.compounds) {
         if (group.inputs) {
           const mask = group.names.map((name) => step.wired.has(key + "." + name));
           if (mask.some(Boolean)) masked[key] = mask;
-          values.input[key] = input(key);
+          values.input[key] = lists.open(input(key));
         }
-        if (group.outputs) values.output[key] = cache?.value[key] ?? null;
+        if (group.outputs) values.output[key] = lists.open(cache?.value[key] ?? null);
       }
       const data = { driven, masked, ...values };
       const env = {config, accent:step.def.accent, ...data};
       const widgets = editorUi ? step.layout.widgets.map(w => toolkit.lower(w,env)) : step.layout.widgets;
       return { widgets, ...data, item: cache?.item, media_error: [...mediaErrors].join("\n\n") || undefined, busy: busy || undefined };
     } catch (error) {
+      lists.settle();
       return { widgets: [], item: cache?.item, error: step.id + ".display: " + trace(error),
         media_error: [...mediaErrors].join("\n\n") || undefined, busy: busy || undefined };
     } finally {

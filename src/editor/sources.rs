@@ -393,13 +393,14 @@ fn engine_scripts(root: &Path, used: &mut BTreeSet<PathBuf>) -> Result<Scripts, 
         "io",
         "background",
         "items",
+        "lists",
     ]
     .map(|name| root.join("src").join(name).with_extension("js"));
     used.extend(paths.iter().cloned());
     if !paths.iter().all(|path| path.is_file()) {
         return Ok(Scripts::embedded());
     }
-    let [bun, clock, nodes, simulation, io, background, items] = &paths;
+    let [bun, clock, nodes, simulation, io, background, items, lists] = &paths;
     Ok(Scripts {
         bun: read(bun)?,
         clock: read(clock)?,
@@ -408,6 +409,7 @@ fn engine_scripts(root: &Path, used: &mut BTreeSet<PathBuf>) -> Result<Scripts, 
         io: read(io)?,
         background: read(background)?,
         items: read(items)?,
+        lists: read(lists)?,
     })
 }
 
@@ -555,7 +557,15 @@ mod tests {
         write("packages/one/a.js", "a");
         write("packages/one/deep/helper.js", "helper");
         write("nodes/own.js", "own");
-        for name in ["bun", "clock", "nodes", "simulation", "io", "background"] {
+        for name in [
+            "bun",
+            "clock",
+            "nodes",
+            "simulation",
+            "io",
+            "background",
+            "lists",
+        ] {
             write(&format!("src/{name}.js"), name);
         }
         write("modules/deep/shared.js", "shared");

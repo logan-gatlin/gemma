@@ -4,10 +4,12 @@ use crate::{ArrayLength, Interface, Ports, Shape};
 pub(crate) struct Level {
     pub ports: Vec<String>,
     pub length: ArrayLength,
+    pub vector: bool,
 }
 
 impl Level {
-    fn add(&mut self, port: &str, length: ArrayLength) {
+    fn add(&mut self, port: &str, length: ArrayLength, vector: bool) {
+        self.vector &= vector;
         self.length = match (self.length, length) {
             _ if self.ports.is_empty() => length,
             (ArrayLength::Fixed(a), ArrayLength::Fixed(b)) if a != b => ArrayLength::Any,
@@ -20,6 +22,7 @@ impl Level {
     fn collect(&self, item: Shape) -> Shape {
         Shape::Array {
             length: self.length,
+            vector: self.vector && item == Shape::Number,
             items: Box::new(item),
         }
     }
@@ -41,7 +44,7 @@ fn one_of(shapes: impl IntoIterator<Item = Shape>) -> Option<Shape> {
 impl Shape {
     fn items(&self) -> Option<(ArrayLength, Self)> {
         match self {
-            Self::Array { length, items } => {
+            Self::Array { length, items, .. } => {
                 let length = match length {
                     ArrayLength::Symbol { .. } => ArrayLength::Any,
                     known => *known,
@@ -78,9 +81,7 @@ impl Shape {
 
     pub fn is_list(&self) -> bool {
         match self {
-            Self::Array { length, items } => {
-                **items != Self::Number || !matches!(length, ArrayLength::Fixed(_))
-            }
+            Self::Array { vector, .. } => !vector,
             Self::Union { union } => union.iter().any(Self::is_list),
             _ => false,
         }
@@ -107,10 +108,12 @@ pub(super) fn spread<'a>(
         let mut level = Level {
             ports: Vec::new(),
             length: ArrayLength::Any,
+            vector: true,
         };
         for port in chosen {
+            let vector = !given[port].is_list();
             if let Some((length, item)) = given[port].items() {
-                level.add(port, length);
+                level.add(port, length, vector);
                 given[port] = item;
             }
         }

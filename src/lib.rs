@@ -75,6 +75,8 @@ pub enum Shape {
     Array {
         length: ArrayLength,
         items: Box<Shape>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        vector: bool,
     },
     #[serde(untagged)]
     Record {
@@ -249,10 +251,11 @@ impl Shape {
                 },
             ) => true,
             (
-                Array { length, items },
+                Array { length, items, .. },
                 Array {
                     length: produced,
                     items: elements,
+                    ..
                 },
             ) => length.accepts(*produced, dims) && items.match_source(elements, port, dims),
             (Tuple { tuple }, Tuple { tuple: produced }) => {
@@ -262,7 +265,7 @@ impl Shape {
                         .zip(produced)
                         .all(|(input, output)| input.match_source(output, false, dims))
             }
-            (Array { length, items }, Tuple { tuple }) => {
+            (Array { length, items, .. }, Tuple { tuple }) => {
                 length.accepts(ArrayLength::Fixed(tuple.len() as u32), dims)
                     && tuple
                         .iter()
@@ -273,6 +276,7 @@ impl Shape {
                 Array {
                     length: ArrayLength::Fixed(n),
                     items,
+                    ..
                 },
             ) => {
                 tuple.len() == *n as usize

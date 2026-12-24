@@ -1,4 +1,4 @@
-import { any, array, instruments, integer, mapLength, ui, vector, withGaps } from "@gemma/core";
+import { any, array, instruments, integer, mapLength, number, ui, withGaps } from "@gemma/core";
 
 const maxItems = 16 * 1024 * 1024;
 const bounds = { min: 1, max: 0xffffffff };
@@ -16,7 +16,7 @@ export default {
   outputs: ({ shapes, config, connected }) => ({
     repeated: connected.includes("samples")
       ? mapLength(shapes.samples, n => outputLength(n, config.copies))
-      : vector(),
+      : array(number()),
   }),
   execute({ inputs: { samples }, config: { copies } }) {
     if (samples === null) return null;

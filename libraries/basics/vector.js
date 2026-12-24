@@ -1,4 +1,4 @@
-import { any, array, instruments, number, ui, variadic } from "@gemma/core";
+import { any, array, instruments, number, ui, variadic, vector } from "@gemma/core";
 import { common, describe } from "./lists.js";
 
 function itemShape(shapes, connected) {
@@ -13,9 +13,10 @@ export default {
   name: "List",
   inputs: { in: variadic(any()) },
   labels: { inputs: { in: "Item" }, outputs: { value: "List" } },
-  outputs: ({ shapes, connected }) => ({
-    value: array(itemShape(shapes, connected), Object.keys(shapes).length),
-  }),
+  outputs({ shapes, connected }) {
+    const item = itemShape(shapes, connected), count = Object.keys(shapes).length;
+    return { value: item === "number" && count > 1 && count < 5 ? vector(count) : array(item, count) };
+  },
   execute({ inputs }) {
     const value = Object.values(inputs);
     return value.includes(null) ? null : { value };

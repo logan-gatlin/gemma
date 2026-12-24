@@ -270,7 +270,7 @@ async fn points_directions_and_normals_go_through_a_transform_and_back() {
         .unwrap();
     assert_eq!(
         json!(shapes["a"].outputs["value"]),
-        json!({"items":{"items":"number","length":3},"length":2})
+        json!({"items":{"items":"number","length":3,"vector":true},"length":2})
     );
 }
 

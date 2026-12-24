@@ -133,12 +133,20 @@ impl Noun {
                     _ => picture,
                 }
             }
-            Shape::Array { length, items } => {
+            Shape::Array {
+                length,
+                items,
+                vector,
+            } => {
                 let item = Self::of(items);
                 match length {
                     ArrayLength::Fixed(0) => Self::thing("empty list"),
-                    ArrayLength::Fixed(1) => Self::list(&format!("1 {}", item.bare)),
-                    ArrayLength::Fixed(n) => Self::set(format!("{n} {}", item.many)),
+                    ArrayLength::Fixed(n) if *vector => Self::set(count(*n as usize, "number")),
+                    ArrayLength::Fixed(1) => Self::list(&match item.many.strip_prefix("sets") {
+                        Some(of) => format!("1 set{of}"),
+                        None => format!("1 {}", item.bare),
+                    }),
+                    ArrayLength::Fixed(n) => Self::list(&format!("{n} {}", item.many)),
                     _ => Self::list(&item.many),
                 }
             }
@@ -192,6 +200,7 @@ impl Noun {
             Shape::Array {
                 length: ArrayLength::Any | ArrayLength::Symbol { .. },
                 items,
+                vector: false,
             } => Some((**items).clone()),
             _ => None,
         };
@@ -204,8 +213,9 @@ impl Noun {
             Shape::Number => Some(1),
             Shape::Array {
                 length: ArrayLength::Fixed(n),
-                items,
-            } if **items == Shape::Number => Some(*n),
+                vector: true,
+                ..
+            } => Some(*n),
             _ => None,
         };
         shapes.retain(|shape| {
@@ -296,8 +306,9 @@ mod tests {
 
     #[test]
     fn types_read_like_words() {
-        let numbers = |length| json!({"length": length, "items": "number"});
+        let numbers = |length| json!({"length": length, "items": "number", "vector": true});
         let list = |items| json!({"length": "*", "items": items});
+        let sized = |length, items| json!({"length": length, "items": items});
         let choice = |names: &[&str]| {
             let names = names.iter().map(|name| json!({ "literal": name }));
             json!({"union": names.collect::<Vec<_>>()})
@@ -309,7 +320,21 @@ mod tests {
             (json!("number"), "number", "a number"),
             (json!("boolean"), "true or false", "true or false"),
             (numbers(json!(3)), "3 numbers", "3 numbers"),
-            (numbers(json!("*")), "list of numbers", "a list of numbers"),
+            (
+                list(json!("number")),
+                "list of numbers",
+                "a list of numbers",
+            ),
+            (
+                sized(3, json!("number")),
+                "list of 3 numbers",
+                "a list of 3 numbers",
+            ),
+            (
+                sized(1, numbers(json!(3))),
+                "list of 1 set of 3 numbers",
+                "a list of 1 set of 3 numbers",
+            ),
             (
                 list(numbers(json!(2))),
                 "list of sets of 2 numbers",

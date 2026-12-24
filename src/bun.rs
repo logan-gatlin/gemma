@@ -306,6 +306,7 @@ pub struct Scripts {
     pub io: String,
     pub background: String,
     pub items: String,
+    pub lists: String,
 }
 
 impl Scripts {
@@ -318,6 +319,7 @@ impl Scripts {
             io: script!("src/io.js").into(),
             background: script!("src/background.js").into(),
             items: script!("src/items.js").into(),
+            lists: script!("src/lists.js").into(),
         }
     }
 }
@@ -386,6 +388,7 @@ impl Bun {
             "io":scripts.io,
             "background":scripts.background,
             "items":scripts.items,
+            "lists":scripts.lists,
             "bun":scripts.bun,
             "libraries":crate::project::libraries(),
             "prelude":prelude,

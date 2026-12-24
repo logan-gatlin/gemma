@@ -70,12 +70,11 @@ export function array(items, length = "*") {
 }
 
 export function vector(length) {
-  if (arguments.length === 0) return array(number());
-  if (isDimension(length)) return array(number(), length);
-  if (!Number.isInteger(length) || length < 0 || length > 0xffffffff) {
+  const open = arguments.length === 0;
+  if (!open && !isDimension(length) && (!Number.isInteger(length) || length < 0 || length > 0xffffffff)) {
     throw new RangeError("vector length must be a non-negative integer up to 4294967295");
   }
-  return array(number(), length);
+  return { ...array(number(), open ? "*" : length), vector: true };
 }
 
 export function variadic(shape, options = {}) {

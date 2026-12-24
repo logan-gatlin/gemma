@@ -419,7 +419,7 @@ fn places_go_on_into_the_nodes_that_use_them() {
     let interfaces = engine.check(&graph).unwrap();
     let shape =
         |node: &str, port: &str| serde_json::to_value(&interfaces[node].outputs[port]).unwrap();
-    let vector = json!({"items":"number","length":2});
+    let vector = json!({"items":"number","length":2,"vector":true});
     let one = json!({"position":shape("one", "position"),"distance":shape("one", "distance")});
     assert_eq!(one, json!({"position":vector,"distance":"number"}));
     let many = json!({"position":shape("many", "position"),"distance":shape("many", "distance"),"length":shape("many", "length")});

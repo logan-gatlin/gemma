@@ -1,6 +1,6 @@
 ((api) => {
   "use strict";
-  const { sameValue, sizeOf, outputs, trace, outside, wall } = api;
+  const { sameValue, sizeOf, outputs, trace, outside, wall, bare } = api;
   const sessions = new Map();
   const MAX_PENDING = 65536;
   const MAX_BYTES = 128 * 1024 * 1024;
@@ -74,7 +74,7 @@
     const sequence = session.serial++;
     session.ready = session.ready.then(async receive => {
       if (receive && !session.signal.aborted)
-        await outside(() => receive(Object.freeze({ inputs, time, sequence })));
+        await outside(() => receive(Object.freeze({ inputs: bare(inputs), time, sequence })));
       return receive;
     }).catch(cause => error(session, cause)).finally(() => {
       pending--;

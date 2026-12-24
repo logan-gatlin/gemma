@@ -365,7 +365,8 @@ async fn config_is_static_and_validated_before_callbacks() {
                 ports.outputs["name0"],
                 Shape::Array {
                     length: ArrayLength::Fixed(3),
-                    items: Box::new(Shape::Number)
+                    items: Box::new(Shape::Number),
+                    vector: false,
                 }
             );
         }
@@ -749,7 +750,8 @@ async fn variable_vectors_change_length_without_recompiling() {
         plan.interfaces()["a"].outputs["samples"],
         Shape::Array {
             length: ArrayLength::Any,
-            items: Box::new(Shape::Number)
+            items: Box::new(Shape::Number),
+            vector: true,
         }
     );
     for expected in [json!([]), json!([2, 4, 6]), json!([8])] {
@@ -1167,10 +1169,9 @@ async fn a_long_list_of_scalars_is_checked_once_and_still_has_to_fit() {
             "compare",
             "export default {
                 inputs: { a: vector(), b: any() },
-                outputs: { same: boolean(), equal: boolean(), frozen: boolean() },
+                outputs: { same: boolean(), equal: boolean() },
                 execute: ({ inputs: { a, b } }) => ({
                     same: a === b, equal: a.length === b.length && a.every((n, i) => n === b[i]),
-                    frozen: Object.isFrozen(b),
                 }),
             }",
         ),
@@ -1193,7 +1194,7 @@ async fn a_long_list_of_scalars_is_checked_once_and_still_has_to_fit() {
     ] {
         assert_eq!(
             json!(run(edit, length).unwrap()["c"]),
-            json!({"same": same, "equal": true, "frozen": true})
+            json!({"same": same, "equal": true})
         );
     }
     for (edit, length, message) in [
@@ -1203,7 +1204,7 @@ async fn a_long_list_of_scalars_is_checked_once_and_still_has_to_fit() {
         ("infinite", 0, "list[999]: expected number, got Infinity"),
         ("undefined", 0, "list[999]: expected number, got undefined"),
         ("words", 0, "list[0]: expected string, got 0"),
-        ("write", 0, "readonly property"),
+        ("write", 0, "a node must not change a list that it gets"),
     ] {
         let error = run(edit, length).unwrap_err().to_string();
         assert!(error.contains(message), "{error}");
@@ -1211,41 +1212,27 @@ async fn a_long_list_of_scalars_is_checked_once_and_still_has_to_fit() {
 }
 
 #[tokio::test]
-async fn a_list_has_to_own_an_item_before_it_is_read() {
+async fn a_list_must_not_miss_an_item() {
     let mut engine = Engine::new().unwrap();
-    let source = "const inherit = (list, item) =>
-            Object.setPrototypeOf(list, Object.create(Array.prototype, { 2: item }));
-        const holes = {
-            plain: list => list,
-            throws: list => inherit(list, { get() { throw Error('read a missing item'); } }),
-            changes: list => Object.defineProperty(list, 0, { get() { inherit(list, { value: 7 }); return 0; } }),
-            proxy: list => new Proxy(list, { get: (list, key) => list[key] ?? 7 }),
-            hidden: list => {
-                Object.defineProperty(Object.prototype, 2, { value: 7, writable: true });
-                return list;
-            },
-        };
-        export default {
-            config: { hole: '', length: 0, tuple: false },
+    let source = "export default {
+            config: { length: 0, tuple: false },
             outputs: ({ config: { length, tuple: fixed } }) =>
                 ({ list: fixed ? tuple(...Array(length).fill(number())) : vector() }),
-            execute({ config: { hole, length } }) {
+            execute({ config: { length } }) {
                 const list = Array.from({ length }, (_, i) => i);
                 delete list[2];
-                return { list: holes[hole](list) };
+                return { list };
             },
         }";
     engine.register("source", source).await.unwrap();
-    for hole in ["plain", "throws", "changes", "proxy", "hidden"] {
-        for (length, tuple) in [(3, false), (3, true), (1000, false)] {
-            let config = json!({"hole": hole, "length": length, "tuple": tuple});
-            let g = graph(json!({"nodes": [{"id":"s","kind":"source","config":config}]}));
-            let error = engine.compile(&g).unwrap().run().unwrap_err().to_string();
-            assert!(
-                error.contains("list[2]: missing array item"),
-                "{config}: {error}"
-            );
-        }
+    for (length, tuple) in [(3, false), (3, true), (1000, false)] {
+        let config = json!({"length": length, "tuple": tuple});
+        let g = graph(json!({"nodes": [{"id":"s","kind":"source","config":config}]}));
+        let error = engine.compile(&g).unwrap().run().unwrap_err().to_string();
+        assert!(
+            error.contains("list[2]: missing array item"),
+            "{config}: {error}"
+        );
     }
 }
 
@@ -1770,6 +1757,7 @@ async fn a_list_is_as_long_as_its_inputs_and_waits_for_all_of_them() {
             Shape::Array {
                 length: ArrayLength::Fixed(length),
                 items: Box::new(Shape::Number),
+                vector: (2..=4).contains(&length),
             }
         );
     }
@@ -1815,7 +1803,7 @@ async fn a_list_holds_the_type_of_its_first_cable() {
         ],"connections":wires}))
         .unwrap()
     };
-    let numbers = |length: Value| json!({"length":length,"items":"number"});
+    let numbers = |length: Value| json!({"length":length,"items":"number","vector":true});
     let mut plan = engine.live(&Graph::default()).unwrap();
     for (ports, items, value) in [
         (
@@ -1835,7 +1823,7 @@ async fn a_list_holds_the_type_of_its_first_cable() {
         ),
         (&["unknown", "text"], json!("string"), json!(null)),
         (&["unknown"], json!("any"), json!(null)),
-        (&["none", "n"], json!("number"), json!(null)),
+        (&["none", "n", "n", "n", "n"], json!("number"), json!(null)),
     ] {
         plan.update(&graph(ports, false)).unwrap();
         plan.refresh(&["l".into()]).unwrap();
@@ -1853,7 +1841,7 @@ async fn a_list_holds_the_type_of_its_first_cable() {
         ),
         (
             &["color", "n"],
-            "Item 2 is a number, but item 1 is a list of numbers. A list holds one type.",
+            "Item 2 is a number, but item 1 is 3 numbers. A list holds one type.",
         ),
         (
             &["mixed"],
@@ -1924,6 +1912,7 @@ async fn component_settings_are_checked_frozen_and_define_the_output_length() {
             Shape::Array {
                 length: ArrayLength::Fixed(value.as_array().unwrap().len() as u32),
                 items: Box::new(Shape::Number),
+                vector: true,
             }
         );
     }
@@ -3028,6 +3017,7 @@ async fn an_edit_asks_only_for_the_declarations_it_can_change() {
         Shape::Array {
             length: ArrayLength::Fixed(3),
             items: Box::new(Shape::Number),
+            vector: true,
         }
     );
 

@@ -85,8 +85,7 @@ export default {
   inputs: { list: array(union(...numeric, ...countable, literal(null))) },
   outputs({ shapes: { list }, config, connected }) {
     const item = connected.includes("list") && config.way !== "Count" ? itemOf(list) : number();
-    const known = numeric.map(shape => JSON.stringify(shape));
-    const value = (item.union ?? [item]).every(shape => known.includes(JSON.stringify(shape))) ? item : number();
+    const value = (item.union ?? [item]).every(shape => shape === "number" || shape.items === "number") ? item : number();
     return { value, running: array(value, lengthOf(list)) };
   },
   labels: ({ config }) => ({ outputs: { value: config.way, running: "So far" } }),

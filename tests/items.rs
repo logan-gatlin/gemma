@@ -54,6 +54,11 @@ const NODES: &[(&str, &str)] = &[
     ("aim", "inputs: { at: input({ components: ['x', 'y'] }, [1, 2]) }, outputs: {}, all: ['at'],
         display: ({ ports }) => [ui.text(JSON.stringify(ports.at.all))]"),
     ("shy", "inputs: { x: number() }, display: ({ ports }) => [ui.text(ports.x.all.join())]"),
+    ("flip", "inputs: { v: vector(3) }, outputs: { v: vector(3) },
+        execute: ({ inputs: { v } }) => v === null ? null : { v: v.toReversed() }"),
+    ("before", "stateful: true, inputs: { x: any() }, outputs: ({ shapes }) => ({ y: shapes.x }),
+        execute: ({ previous }) => ({ y: previous?.inputs.x ?? null })"),
+    ("spoil", "inputs: { list: any() }, outputs: { y: number() }, execute({ inputs: { list } }) { list[0] = 9; return { y: 1 }; }"),
     ("pass", "inputs: { x: any() }, outputs: ({ shapes }) => ({ y: shapes.x }), execute: ({ forward }) => forward('x', 'y')"),
 ];
 
@@ -61,6 +66,7 @@ const TYPES: &[(&str, &str)] = &[
     ("number", "number()"),
     ("numbers", "array(number())"),
     ("three", "vector(3)"),
+    ("trio", "array(number(), 3)"),
     ("points", "array(vector(3))"),
     ("grid", "array(array(number()))"),
     ("records", "array(struct({ id: string(), x: number() }))"),
@@ -280,6 +286,28 @@ fn a_port_for_anything_goes_along_when_another_port_runs_the_node_per_item() {
 }
 
 #[test]
+fn three_numbers_are_one_value_as_a_vector_and_three_items_as_a_list() {
+    let mut lab = Lab::new(
+        json!({
+            "three": ["three", [1, 2, 3]], "trio": ["trio", [1, 2, 3]], "on": ["flags", [true, false, true]],
+            "part": "double", "each": "double", "vector": "gate", "list": "gate",
+        }),
+        &[
+            "three.out > part.x",
+            "trio.out > each.x",
+            "part.y > vector.x",
+            "each.y > list.x",
+            "on.out > vector.open",
+            "on.out > list.open",
+        ],
+    );
+    lab.step();
+    assert_eq!(lab.see("list", "y"), json!([2, null, 6]));
+    let whole = json!([2, 4, 6]);
+    assert_eq!(lab.see("vector", "y"), json!([whole, null, whole]));
+}
+
+#[test]
 fn an_empty_list_gives_an_empty_list_and_no_list_gives_nothing() {
     let mut lab = Lab::new(
         json!({"in": ["numbers", [], null, [4]], "double": "double", "sum": "sum"}),
@@ -341,6 +369,20 @@ fn memory_survives_an_edit_and_goes_when_the_list_becomes_one_value() {
         .update(&plan(nodes, &["one.out > total.x", "total.y > add.a"]))
         .unwrap();
     assert_eq!(lab.step().see("total", "y"), json!(5));
+}
+
+#[test]
+fn a_node_reacts_when_one_of_its_lists_goes_and_comes_back() {
+    let mut lab = Lab::new(
+        json!({
+            "stays": ["numbers", [1, 2]], "goes": ["numbers", [3, 4], null, [3, 5]], "add": "add",
+        }),
+        &["stays.out > add.a", "goes.out > add.b"],
+    );
+    assert_eq!(
+        lab.ticks(3, "add", "y"),
+        [json!([4, 6]), json!([null, null]), json!([4, 7])]
+    );
 }
 
 #[test]
@@ -520,8 +562,10 @@ fn a_card_shows_one_item_and_can_read_them_all() {
         json!({
             "in": ["numbers", [1, 2, 3]], "face": "face", "shy": "shy", "alone": ["face", {}],
             "rows": ["grid", [[1, 2], [3, 4, 5]]], "deep": "face", "aim": "aim",
+            "more": ["numbers", (1..=100).collect::<Vec<_>>()], "wide": "face",
         }),
         &[
+            "more.out > wide.x",
             "in.out > face.x",
             "in.out > shy.x",
             "in.out > aim.at.x",
@@ -544,6 +588,12 @@ fn a_card_shows_one_item_and_can_read_them_all() {
             vec![1, 1],
             json!([[1, 2], [1, 3]]),
             "4 to 8, 4 of 1-2 2-4 3-6 4-8 5-10",
+        ),
+        (
+            "wide",
+            vec![98],
+            json!([[98, 100]]),
+            "99 to 198, 99 of 1-2 2-4 3-6",
         ),
         ("alone", vec![0], json!(null), "null to 0, 1 of null-0"),
         ("aim", vec![0], json!([[0, 3]]), "[[1,2],[2,2],[3,2]]"),
@@ -574,4 +624,67 @@ fn a_list_of_the_wrong_items_is_refused_with_its_whole_type() {
     };
     assert!(matches!(*actual, Shape::Array { .. }));
     assert_eq!(*expected, Shape::Number);
+}
+
+#[test]
+fn a_long_list_gives_what_a_short_one_gives() {
+    let first = |count: usize| {
+        let numbers = |tick: i64| -> Vec<i64> { (0..count as i64).map(|i| i % 3 - tick).collect() };
+        let points =
+            |tick: i64| -> Vec<[i64; 3]> { numbers(tick).iter().map(|n| [*n, 0, 2]).collect() };
+        let mut lab = Lab::new(
+            json!({
+                "in": ["numbers", numbers(0), numbers(1), numbers(1)],
+                "at": ["points", points(0), points(1), points(1)],
+                "strict": "strict", "double": "double", "flip": "flip", "norm": "norm", "later": "later",
+                "slow": "slow", "before": "before", "back": "before", "pass": "pass", "spoil": "spoil",
+            }),
+            &[
+                "in.out > strict.x",
+                "strict.y > double.x",
+                "at.out > flip.v",
+                "flip.v > norm.v",
+                "in.out > later.x",
+                "in.out > slow.x",
+                "double.y > before.x",
+                "at.out > back.x",
+                "flip.v > pass.x",
+                "at.out > spoil.list",
+            ],
+        );
+        let mut seen = Vec::new();
+        for _ in 0..6 {
+            lab.step();
+            lab.live.settle(Duration::from_secs(5)).unwrap();
+            for (node, port) in [
+                ("double", "y"),
+                ("flip", "v"),
+                ("norm", "y"),
+                ("later", "y"),
+                ("before", "y"),
+                ("back", "y"),
+                ("pass", "y"),
+                ("at", "out"),
+            ] {
+                let mut value = lab.see(node, port);
+                if let Value::Array(items) = &mut value {
+                    assert_eq!(items.len(), count);
+                    items.truncate(3);
+                }
+                seen.push(value);
+            }
+        }
+        let error = lab.error("spoil").unwrap();
+        assert!(
+            error.contains("must not change a list") || error.contains("readonly"),
+            "{error}"
+        );
+        let mut slow = lab.see("slow", "y");
+        slow.as_array_mut().unwrap().truncate(3);
+        seen.push(slow);
+        seen
+    };
+    let short = first(3);
+    assert!(short.contains(&json!([null, 0, 2])), "{short:?}");
+    assert_eq!(first(100), short);
 }

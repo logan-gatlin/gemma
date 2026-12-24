@@ -1,7 +1,7 @@
-import { array, boolean, gp, instruments, number, ui, vector } from "@gemma/core";
+import { boolean, gp, instruments, number, ui, vector } from "@gemma/core";
 import { source } from "./source.js";
 
-const channels = array(number(), 3);
+const channels = vector(3);
 const height = 40, switchWidth = 82, gap = 4, sliderWidth = 252 - switchWidth - gap;
 const end = 14, travel = sliderWidth - 2 * end;
 const clamp = n => Math.max(0, Math.min(1, n));

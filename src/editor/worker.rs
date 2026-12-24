@@ -3395,6 +3395,7 @@ mod tests {
             ("io", &scripts.io),
             ("background", &scripts.background),
             ("items", &scripts.items),
+            ("lists", &scripts.lists),
         ] {
             fs::write(root.join(format!("src/{name}.js")), text).unwrap();
         }
@@ -3568,6 +3569,7 @@ mod tests {
             "io",
             "background",
             "items",
+            "lists",
         ] {
             std::fs::write(src.join(format!("{name}.js")), "const broken = ;").unwrap();
         }

@@ -1,4 +1,4 @@
-import { any, array, input, instruments, integer, number, ui, vector } from "@gemma/core";
+import { any, array, input, instruments, integer, number, ui } from "@gemma/core";
 import { track } from "./track.js";
 
 const longest = 60, most = 1000;
@@ -27,7 +27,7 @@ export default {
   validate: { length: n => n >= 0 && n <= longest, count: integer({ min: 1, max: most }) },
   outputs({ shapes, connected }) {
     if (media(shapes.value)) throw "Trail keeps numbers, points and texts, not pictures, sounds or meshes.";
-    return { trail: connected.includes("value") ? array(shapes.value) : vector() };
+    return { trail: array(connected.includes("value") ? shapes.value : number()) };
   },
   execute({ inputs: { value, length, count }, previous, simulationHz, saveState }) {
     if (value === null || length === null || count === null) {
