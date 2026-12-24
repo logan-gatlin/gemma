@@ -1,7 +1,7 @@
 import { array, input, instruments, integer, number, ui } from "@gemma/core";
 import { Face, Surface } from "./surface.js";
 import { home } from "./viewer.js";
-import { path, polygon, segments, straight } from "@gemma/graphics";
+import { path, polygon } from "@gemma/graphics";
 import { glassWidth, grasp, paintSolid, sight, solidGlass, turnGlass } from "./solid-view.js";
 import { capId, extrude, kept, sections, wallId } from "./solids.js";
 import { fits } from "./trace.js";
@@ -110,7 +110,6 @@ export default {
         instruments.scaleField(context, "depth", { width: glassWidth, min: 0, step: 10, pitch: 10 }),
         instruments.scaleField(context, "divisions", {
           label: "Curve steps", width: glassWidth, min: 1, max: 32, format: "integer", span: [1, 32],
-          inactive: path && path.contours.every(contour => segments(contour).every(straight)),
         }),
       ], { gap: "joined" }),
     ];

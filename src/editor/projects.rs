@@ -58,10 +58,10 @@ pub(super) fn title(path: &Path) -> String {
         });
     }
     let plain = plain.split_whitespace().collect::<Vec<_>>().join(" ");
-    let mut letters = plain.chars();
-    match letters.next() {
-        Some(first) => first.to_uppercase().chain(letters).collect(),
-        None => name.into_iter().collect(),
+    if plain.is_empty() {
+        name.into_iter().collect()
+    } else {
+        super::words::capital(&plain)
     }
 }
 

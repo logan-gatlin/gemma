@@ -534,13 +534,12 @@ const instruments = (() => {
       guides: { input: center / height, output: center / height },
     };
   }
-  function scaleField(context, key, { label, width = fieldSize.width, span, pitch = 1, inactive = false, ...options } = {}) {
+  function scaleField(context, key, { label, width = fieldSize.width, span, pitch = 1, ...options } = {}) {
     const height = 32, left = label ? 20 + 8 * label.length : 12, right = width - 96;
     const paint = (p, { value, connected, entry, text, unit }) => {
-      const { draw, line } = p, live = !inactive && Number.isFinite(value);
-      const print = inactive ? "#838e8d" : ink;
+      const { draw, line } = p, live = Number.isFinite(value);
       draw.rect(0, 1.5, width, height - 3, { radius: 4, fill: "#eceadf", stroke: "#8b928e", strokeWidth: 1 });
-      if (label) p.text(10, 21, label, print, 13, "start");
+      if (label) p.text(10, 21, label, ink, 13, "start");
       if (right > left + 25) {
         const length = right - left, middle = (left + right) / 2;
         const x = span && live ? left + length * clamp((value - span[0]) / (span[1] - span[0])) : middle;
@@ -559,12 +558,11 @@ const instruments = (() => {
         }
       }
       const box = width - 85;
-      draw.rect(box, 4, 80, 24, { radius: 3, fill: inactive ? "#d2d6d2" : connected ? "#c3d9d2" : "#fffdf3",
+      draw.rect(box, 4, 80, 24, { radius: 3, fill: connected ? "#c3d9d2" : "#fffdf3",
         stroke: entry ? "#b23b23" : "#b4b7ad" });
-      p.number(value, { x: box + 5, width: 70, slots: 1, size: 15, compact: true, unit, unitColor: print,
-        color: connected ? "#145947" : print, token: text, entry });
+      p.number(value, { x: box + 5, width: 70, slots: 1, size: 15, compact: true, unit, unitColor: ink,
+        color: connected ? "#145947" : ink, token: text, entry });
     };
-    if (inactive) return ui.fixed(width, height, face(width, height, p => paint(p, { value: null })));
     return numberFace(context, key, { width, height, inlineEntry: true, ...options }, paint);
   }
   function source(key, control) {

@@ -1,4 +1,4 @@
-import { instruments, ui } from "@gemma/core";
+import { instruments } from "@gemma/core";
 import { projectLine, trim, unproject } from "./view.js";
 
 export const finderSize = { width: 284, height: 158 };
@@ -96,11 +96,3 @@ export function finder(p, camera, { x = 0, y = 0, width, height, margin = 12, fa
 }
 
 export const legend = "#424b50";
-export function shut(input) {
-  const width = 174, height = 28;
-  const window = instruments.face(width, height, p => {
-    p.well(0, 0, width, height);
-    p.shutter(3, 3, width - 6, height - 6, { slat: 5.5 });
-  });
-  return ui.ports(ui.fill({ width, height }, window), { input, role: "optional" });
-}

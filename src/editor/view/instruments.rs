@@ -410,6 +410,22 @@ pub(super) fn readout(scale: f32) -> Div {
         .shadow(vec![shadow(scale, 1., 0.7, 0xffffffb0)])
 }
 
+pub(super) fn blank(name: Option<String>, scale: f32) -> Div {
+    let u = |n| px(n * scale);
+    row()
+        .size_full()
+        .justify_center()
+        .rounded(u(CONTROL_RADIUS))
+        .bg(rgb(0xc4cccb))
+        .border(u(1.))
+        .border_color(rgb(0xadb6b6))
+        .text_color(rgb(0x6c777b))
+        .child(match name {
+            Some(name) => div().child(name),
+            None => div().w(u(10.)).h(u(1.4)).bg(rgb(0x8f9998)),
+        })
+}
+
 pub(super) fn counter(item: usize, count: usize, scale: f32) -> Div {
     let u = |n| px(n * scale);
     let digits = count.to_string().len();

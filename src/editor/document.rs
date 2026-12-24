@@ -317,6 +317,10 @@ impl Document {
                     compatible_ports(&old.inputs, &c.to.port, &defaults.inputs, |input| {
                         input.takes(actual)
                     });
+                ports.retain(|&port| {
+                    let (name, _) = defaults.inputs.get_index(port).unwrap();
+                    *name == c.to.port || !defaults.unused.contains(name)
+                });
                 let role = old.role(&c.to.port);
                 ports.sort_by_key(|&port| {
                     let (name, _) = defaults.inputs.get_index(port).unwrap();

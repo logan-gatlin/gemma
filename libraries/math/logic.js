@@ -11,6 +11,7 @@ export default {
   inputs: {
     a: boolean(), b: boolean(), op: input(choice(...ops), "AND"),
   },
+  when: { b: { op: ["AND", "OR", "XOR"] } },
   outputs: { value: boolean() },
   labels: { inputs: { op: "Operation" }, outputs: { value: "Result" } },
   execute({ inputs: { a, b, op } }) {

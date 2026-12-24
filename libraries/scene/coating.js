@@ -25,18 +25,14 @@ export default {
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5">
     <circle cx="9" cy="9" r="7"/><path d="M4 9a5 5 0 0 1 5-5M3 13Q12 16 14 4"/>
   </svg>`,
-  config: { finish: "Matte", roughness: 0.35, metal: 0, alpha: "Cutout" },
+  config: { finish: "Matte", alpha: "Cutout" },
   validate: { finish: choice("Matte", "Physical"), alpha: choice("Cutout", "Blend") },
-  inputs({ config, requested = [] }) {
-    const physical = config.finish === "Physical";
-    return {
-      ...((physical || requested.includes("roughness")) && { roughness: input(number(), config.roughness) }),
-      ...((physical || requested.includes("metal")) && { metal: input(number(), config.metal) }),
-      ...((physical || requested.includes("environment")) && { environment: role("optional", texture()) }),
-      tint: role("optional", color()),
-      image: role("optional", texture()), shader: role("optional", shaderShape),
-    };
+  inputs: {
+    roughness: input(number(), 0.35), metal: input(number(), 0), environment: role("optional", texture()),
+    tint: role("optional", color()),
+    image: role("optional", texture()), shader: role("optional", shaderShape),
   },
+  when: { roughness: { finish: "Physical" }, metal: { finish: "Physical" }, environment: { finish: "Physical" } },
   outputs: { material: coating },
   labels: { inputs: { metal: "Metalness", shader: "Surface shader" } },
   pixels: ["environment"],
@@ -51,7 +47,7 @@ export default {
     } };
   },
   display({ ports }) {
-    const { tint, image, shader } = ports, size = image.value?.texture;
+    const { tint, image, shader, environment } = ports, size = image.value?.texture;
     const color = tint.value ?? [1, 1, 1];
     return [
       instruments.bank("finish", ["Matte", "Physical"]),
@@ -59,9 +55,9 @@ export default {
       ui.ports(reading(size ? size.width + " × " + size.height : "Solid", !!size),
         { input: "image", output: "material" }),
       ui.ports(reading(shader.value ? "WGSL code" : "Lit by scene", !!shader.value), { input: "shader" }),
-      ...(ports.roughness ? [ui.number("roughness", { format: "percentage", min: 0, max: 1 })] : []),
-      ...(ports.metal ? [ui.number("metal", { format: "percentage", min: 0, max: 1 })] : []),
-      ...(ports.environment ? [ui.ports(surroundings(ports.environment.value), { input: "environment" })] : []),
+      ui.number("roughness", { format: "percentage", min: 0, max: 1 }),
+      ui.number("metal", { format: "percentage", min: 0, max: 1 }),
+      ui.ports(surroundings(environment.value), { input: "environment" }),
       instruments.bank("alpha", ["Cutout", "Blend"]),
     ];
   },

@@ -570,6 +570,25 @@ impl Widget {
         inner
     }
 
+    pub fn unused(&self, spec: &gemma::Interface) -> bool {
+        let mut inner = self;
+        let mut ports = 0;
+        while let Self::Ports {
+            widget,
+            input,
+            output,
+            ..
+        } = inner
+        {
+            if output.is_some() || input.as_ref().is_some_and(|key| !spec.unused.contains(key)) {
+                return false;
+            }
+            ports += 1;
+            inner = widget;
+        }
+        ports > 0 || self.binding().is_some_and(|key| spec.unused.contains(key))
+    }
+
     pub fn binding(&self) -> Option<&str> {
         use Widget::*;
         match self {

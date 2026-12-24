@@ -9,15 +9,7 @@ export const element = struct({
   id: string(), order: number(), index: number(), position: vector(3), rotation: vector(3),
 }, "place");
 
-const uses = {
-  Line: ["count", "spacing", "angle", "position"],
-  Ring: ["count", "radius", "angle", "position"],
-  Grid: ["count", "rows", "spacing", "angle", "position"],
-  Path: ["count"],
-  Points: [],
-};
 export const layouts = ["Line", "Ring", "Grid"];
-export const isUsed = (kind, key) => uses[kind].includes(key);
 const kindOf = (layout, guide) => guide === undefined ? layout : Array.isArray(guide) ? "Points" : "Path";
 
 const whole = n => max(0, floor(n));
@@ -99,14 +91,14 @@ function points({ guide, plane }) {
 export function arrange({ layout, guide, ...settings }) {
   if (guide === null) return {};
   const kind = kindOf(layout, guide), { plane, turn, position } = settings, { lay, turn: turnBy } = planes[plane];
-  if (uses[kind].some(key => settings[key] === null)) return { kind };
+  if (Object.values(settings).includes(null)) return { kind };
   if ((kind === "Points" ? guide.length : total(kind, settings)) > limit) return { kind, fault: "At most " + limit.toLocaleString("en") };
   let places;
   if (kind === "Points") {
     places = points({ guide, plane });
     if (typeof places === "string") return { kind, fault: places };
   } else {
-    const origin = isUsed(kind, "position") ? originOf(position, plane) : [0, 0, 0];
+    const origin = guide ? [0, 0, 0] : originOf(position, plane);
     places = stands[kind]({ ...settings, guide }).map(({ id, at, lean }, order) =>
       ({ id, order, position: lay(at).map((n, axis) => n + origin[axis]), rotation: turnBy(lean) }));
   }

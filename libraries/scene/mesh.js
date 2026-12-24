@@ -24,6 +24,7 @@ export default {
   inputs: {
     width: input(number(), 1), height: input(number(), 1), depth: input(number(), 1),
   },
+  when: { depth: { shape: ["Box", "Sphere"] } },
   validate: {
     shape: choice(...shapes),
     width: positive, height: positive, depth: positive,
@@ -51,7 +52,7 @@ export default {
     return [
       viewer(context, { ...made, flat, effective: read => sizesOf(shape, read) }),
       instruments.bank("shape", shapes),
-      controls(context, dimensions, flat, mostDivisions),
+      controls(context, dimensions, mostDivisions),
     ];
   },
 };

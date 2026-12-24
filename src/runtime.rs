@@ -340,8 +340,10 @@ impl Engine {
             .enumerate()
         {
             let mut members = Vec::new();
-            for step in &group.steps {
-                members.push((step, self.declare_step(step)?));
+            for mut step in group.steps {
+                let spec = self.declare_step(&step)?;
+                step.sources.retain(|port, _| !spec.unused.contains(port));
+                members.push((step, spec));
             }
             if group.feedback {
                 let unstable = || {
@@ -402,7 +404,7 @@ impl Engine {
 
             for (step, base) in members {
                 let (mut spec, inputs) = self.resolve_step(
-                    step,
+                    &step,
                     base,
                     &interfaces,
                     if group.feedback {
@@ -428,7 +430,7 @@ impl Engine {
                         json: serde_json::to_vec(&json)?,
                     });
                 }
-                self.collect(step, &mut spec, &inputs);
+                self.collect(&step, &mut spec, &inputs);
                 if group.feedback && interfaces[&step.node.id].outputs != spec.outputs {
                     return Err(GraphError::FeedbackType(vec![step.node.id.clone()]).into());
                 }
@@ -446,7 +448,7 @@ impl Engine {
 
     fn tick_order(
         &self,
-        members: &[(&Step<'_>, Interface)],
+        members: &[(Step<'_>, Interface)],
         users: &[Vec<usize>],
     ) -> Result<Vec<usize>, GraphError> {
         let mut dependencies = vec![0; members.len()];

@@ -1226,6 +1226,20 @@ impl Editor {
         held.is_some_and(|wire| wire.socket() == *end)
     }
 
+    fn shut(&self, socket: &Socket) -> bool {
+        self.controls.closed.contains(socket) || self.unused(socket) && !self.wired(socket)
+    }
+
+    fn unused(&self, socket: &Socket) -> bool {
+        let spec = self.worker.snapshot.interfaces.get(&socket.endpoint.node);
+        socket.input && spec.is_some_and(|spec| spec.unused.contains(&socket.endpoint.port))
+    }
+
+    fn wired(&self, socket: &Socket) -> bool {
+        let wires = &self.worker.snapshot.graph.connections;
+        wires.iter().any(|wire| wire.to == socket.endpoint)
+    }
+
     fn toggle_port(&mut self, socket: Socket) {
         let mut ports = self.controls.closed.iter();
         if let Some(at) = ports.position(|port| *port == socket) {
@@ -1242,7 +1256,7 @@ impl Editor {
         let Some(start) = self.wire_source.as_ref() else {
             return;
         };
-        if self.controls.closed.contains(&end) {
+        if self.shut(&end) {
             self.cancel_wire();
             return;
         }
@@ -1300,7 +1314,7 @@ impl Editor {
                 self.selected.remove(&id);
             }
             if let Some(socket) = socket {
-                if self.controls.closed.contains(&socket) {
+                if self.shut(&socket) {
                     cx.stop_propagation();
                     cx.notify();
                     return;

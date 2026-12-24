@@ -84,6 +84,13 @@ impl Primitive {
         }
     }
 
+    pub fn empty(&self) -> bool {
+        self.canvas.is_none()
+            && self.image.is_none()
+            && self.text.is_none()
+            && self.children.is_empty()
+    }
+
     pub fn has_anchors(&self) -> bool {
         !self.anchors.is_empty() || self.children.iter().any(Self::has_anchors)
     }

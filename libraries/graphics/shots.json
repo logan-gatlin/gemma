@@ -20,6 +20,7 @@
   },
   "image": {
     "cutout": {"config": {"path": "tests/images/cutout.png"}, "at": 0.5},
+    "wired": {"inputs": {"path": "tests/images/cutout.png"}, "open": true, "at": 0.5},
     "open": {"config": {"path": "tests/images/cutout.png"}, "open": true, "at": 0.5},
     "upright": {"config": {"path": "tests/images/turned-6.jpg"}, "open": true, "at": 0.5},
     "missing": {"config": {"path": "tests/images/gone.png"}, "at": 0.5, "error": "There is no such file"}

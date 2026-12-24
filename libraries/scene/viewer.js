@@ -209,20 +209,17 @@ export function resize({ start, dx, dy, shift, data }) {
   return { [data.key]: Math.max(0, Number((start[data.key] + travel).toPrecision(6))) };
 }
 
-export function controls(context, dimensions, flat, limit) {
+export function controls(context, dimensions, limit) {
   const { divisions } = context.config;
   const fieldWidth = width - 126 - 7;
   const { face, ink, numberFace } = instruments;
-  const rows = dimensions.map((key, i) => {
-    const blank = flat && i === 2;
+  const rows = dimensions.map(key => {
     const paint = (p, { value, entry, connected }) => {
       p.opening(0, 0, fieldWidth, 32, { fill: "#e9e9df" });
-      p.draw.rect(4, 4, fieldWidth - 8, 24, { radius: 3, fill: blank || connected ? "#c0cecb" : "#fffdf2", stroke: entry ? "#a53527" : "#aeb3ac" });
+      p.draw.rect(4, 4, fieldWidth - 8, 24, { radius: 3, fill: connected ? "#c0cecb" : "#fffdf2", stroke: entry ? "#a53527" : "#aeb3ac" });
       p.number(value, { x: 11, width: fieldWidth - 23, size: 15, slots: 1, compact: true, color: ink, entry });
     };
-    const field = blank ? ui.fixed(fieldWidth, 32, face(fieldWidth, 32, p => paint(p, { value: null })))
-      : numberFace(context, key, { width: fieldWidth, height: 32, step: 0.01, min: 0, inlineEntry: true }, paint);
-    return ui.ports(field, { input: key, role: blank ? "optional" : "override" });
+    return ui.ports(numberFace(context, key, { width: fieldWidth, height: 32, step: 0.01, min: 0, inlineEntry: true }, paint), { input: key });
   });
   const wheel = face(126, 60, p => {
     p.text(63, 13, "Divisions", ink, 12);

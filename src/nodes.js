@@ -702,7 +702,7 @@
 
   const definitionKeys = [
     "name", "description", "tags", "icon", "accent", "housing", "config", "inputs", "outputs", "labels",
-    "validate", "display", "actions", "execute", "connect", "stateful", "retainOnDisconnect", "delay", "pixels", "all", "events",
+    "validate", "display", "actions", "execute", "connect", "stateful", "retainOnDisconnect", "delay", "pixels", "all", "events", "when",
   ];
 
   function checkKey(key) {
@@ -748,13 +748,18 @@
     return [ports, roles];
   }
 
-  function inputRoles(ports, locals, stated, components, groups) {
-    const roles = Object.create(null), owners = Object.create(null);
+  function portOwners(components, groups) {
+    const owners = Object.create(null);
     for (const [key, names] of Object.entries(components)) for (const name of names) owners[key + "." + name] = key;
     for (const [key, { members }] of Object.entries(groups)) for (const name of members) owners[name] = key;
+    return owners;
+  }
+
+  function inputRoles(ports, locals, stated, owners, unused) {
+    const roles = Object.create(null);
     const own = key => stated[key] ?? (locals[key] != null ? "override" : undefined);
     for (const key of Object.keys(ports)) {
-      const role = own(key) ?? own(owners[key]);
+      const role = unused.includes(key) ? "optional" : own(key) ?? own(owners[key]);
       if (role && role !== "required") roles[key] = role;
     }
     return roles;
@@ -864,6 +869,7 @@
       pixels = typeof layout === "function" && layout !== defaultDisplay,
       all = [],
       events = [],
+      when = {},
     } = definition;
     if (typeof name !== "string" || !name.trim()) fail("name", "expected a non-empty string");
     if (typeof description !== "string") fail("description", "expected a string");
@@ -898,6 +904,7 @@
     if (typeof stateful !== "boolean") fail("stateful", "expected a boolean");
     if (retainOnDisconnect !== undefined && (!stateful || typeof retainOnDisconnect !== "string" || !retainOnDisconnect))
       fail("retainOnDisconnect", "expected an input name on a stateful node");
+    const uses = mapRecord(when, "when", (rule, path) => mapRecord(rule, path, value => snapshot([value].flat(), path)));
     const saved = mapRecord(defaults, "config", snapshot);
     const inputs = declaration(inputSpec, "inputs");
     const outputs = declaration(outputSpec, "outputs");
@@ -932,7 +939,7 @@
     }
     const config = validate(saved);
     definitions.set(kind, {
-      config, inputs, outputs, execute, connect, validate, display, actions, accent, delay, pixels, all, events, locals,
+      config, inputs, outputs, execute, connect, validate, display, actions, accent, delay, pixels, all, events, locals, when: uses,
       labels: labelsOf(labels),
       background, request, stateful: stateful && !background, remembers: stateful,
     });
@@ -956,7 +963,7 @@
     let config = {}, inputs = {}, outputs = {};
     try { config = mapRecord(def.config ?? {}, "config", snapshot); } catch {}
     try {
-      const declared = typeof def.inputs === "function" ? def.inputs({ config, requested: [] }) : def.inputs;
+      const declared = typeof def.inputs === "function" ? def.inputs({ config }) : def.inputs;
       for (const [key, value] of Object.entries(splitRoles(declared)[0])) {
         try {
           if (value && Object.hasOwn(value, "input")) config[key] = snapshot(value.value, key);
@@ -1046,6 +1053,19 @@
 
   const listShape = ({ vector, name }, length, items) => ({ length, items, ...vector && { vector }, ...name && { name } });
 
+  function outOfUse({ when }, declared, config, names) {
+    const cabled = key => names.some(name => name === key || name.startsWith(key + "."));
+    const holds = ([setting, values], key) => {
+      if (Object.hasOwn(config, setting)) return cabled(setting) || values.includes(config[setting]);
+      if (Object.hasOwn(declared, setting)) return values.includes(cabled(setting));
+      fail("when." + key, "unknown setting or input " + setting);
+    };
+    return Object.entries(when).filter(([key, rule]) => {
+      if (!Object.hasOwn(declared, key) && !Object.hasOwn(config, key)) fail("when." + key, "unknown setting or input");
+      return !Object.entries(rule).map(part => holds(part, key)).every(Boolean);
+    }).map(([key]) => key);
+  }
+
   function resolveInputs(kind, overrides, names = [], savedGroups = {}) {
     const def = definitions.get(kind);
     if (!def) fail(kind, "unknown node kind");
@@ -1053,8 +1073,8 @@
       if (!Object.hasOwn(def.config, name)) fail(`config.${name}`, "unknown option");
     }
     const config = def.validate({ ...def.config, ...overrides });
-    const { inputs } = def;
-    const [declared, stated] = splitRoles(inputs(Object.freeze({ config, requested: Object.freeze([...names]) })));
+    const [declared, stated] = splitRoles(def.inputs(Object.freeze({ config })));
+    const idle = outOfUse(def, declared, config, names);
     const [declarations, components] = expandPorts(declared, "inputs", config);
     const ports = Object.create(null);
     const groups = Object.create(null);
@@ -1128,7 +1148,9 @@
     }
     if (def.delay !== undefined && ports[def.delay] !== "number")
       fail("delay", "expected a numeric duration input");
-    return { config, inputs: ports, variadic: groups, locals, roles: inputRoles(ports, locals, stated, components, groups),
+    const owners = portOwners(components, groups);
+    const unused = [...idle, ...Object.keys(ports).filter(key => idle.includes(owners[key]))];
+    return { config, inputs: ports, variadic: groups, locals, unused, roles: inputRoles(ports, locals, stated, owners, unused),
       labels: { inputs: printLabels(def.labels({ config, connected: names }).inputs, ports, components, groups) },
       input_components: components, outputs: {} };
   }
@@ -2010,9 +2032,10 @@
   const whole = value => buffers.has(value) || images.has(value) || lists.isPacked(value);
   const io = makeIO({ lists, sameValue, sizeOf, emptyOutputs, trace, whole, outside: clocks.outside, wall: clocks.wall, outputs: received });
 
-  function standalone(kind, config, values, draft) {
-    const { config: settings, inputs: declared, locals, input_components: groups } =
-      resolveInputs(kind, config, Object.keys(values));
+  function standalone(kind, config, given, draft) {
+    const { config: settings, inputs: declared, locals, unused, input_components: groups } =
+      resolveInputs(kind, config, Object.keys(given));
+    const values = Object.fromEntries(Object.entries(given).filter(([key]) => !unused.includes(key)));
     const raw = freezeTree(
       Object.fromEntries(
         Object.keys(declared).map((name) => [
@@ -2397,9 +2420,9 @@
       const ids = members.map(name => Number(name.slice(key.length)));
       saved[key] = { members: ids, next: Math.max(-1, ...ids) + 1 };
     }
-    const { config, locals, inputs } = resolveInputs(kind, { ...step.config, ...updates }, [...names], saved);
+    const { config, locals, inputs, roles, unused } = resolveInputs(kind, { ...step.config, ...updates }, [...names], saved);
     if (!sameValue(Object.keys(inputs).sort(), Object.keys(spec.inputs).sort())) fail(id, "the setting changes its ports");
-    const next = { ...entry, interface: { ...spec, config, locals } };
+    const next = { ...entry, interface: { ...spec, config, locals, roles, unused } };
     return buildPlan([id], [next], { plan: new Map([[id, step]]) }).get(id);
   }
 

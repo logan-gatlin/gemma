@@ -63,6 +63,7 @@ export default {
     angle: input(number(), 0), tilt: input(number(), 0),
     shape: input(choice(...shapes), "Line"), mode: input(choice(...modes), "Fill"), ramp: input(choice(...ramps), "Smooth"),
   },
+  when: { angle: { shape: "Line" }, tilt: { shape: "Line" } },
   outputs: { weight: number() },
   labels: { inputs: { element: "Place", soft: "Softness", tilt: "Tilt to Z" } },
   execute({ inputs }) {
@@ -93,10 +94,9 @@ export default {
       const control = instruments.numberFace(context, key, {
         width: rail, height: h, inlineEntry: true, ...(key === "soft" && { min: 0 }), step: unit ? 1 : 0.01,
       }, (p, r) => {
-        const color = unit && !line ? instruments.low : r.color;
         p.well(0, 0, rail, h);
-        if (!r.entry) signs[key](p, color);
-        p.number(r.value, { x: r.entry ? 9 : 30, y: 18, width: rail - (r.entry ? 18 : 39), size: 14, slots: 1, compact: true, color, unit, entry: r.entry });
+        if (!r.entry) signs[key](p, r.color);
+        p.number(r.value, { x: r.entry ? 9 : 30, y: 18, width: rail - (r.entry ? 18 : 39), size: 14, slots: 1, compact: true, color: r.color, unit, entry: r.entry });
       });
       return ui.ports(control, { input: key });
     };

@@ -1,5 +1,5 @@
 import { choice, color, gp, input, instruments, number, role, ui, variadic, vector } from "@gemma/core";
-import { board, clip, glass, hex, pan, picture, rescale, shutter, slats, squareRule, strip, view } from "./board.js";
+import { board, clip, glass, hex, pan, picture, rescale, slats, squareRule, strip, view } from "./board.js";
 import { bounds, drawing, recall } from "./drawing.js";
 import { path } from "./path.js";
 
@@ -144,7 +144,6 @@ export default {
         .children(beads.map(({ place: [x, y] }) => gp.div().absolute().left(x - 9).top(y - 9).size(18).cursor("grab"))),
     ] : []);
 
-    const dash = sample(context, "dash");
     return [ui.row([
       ui.column([
         ui.ports(ui.labelValue("", path && (path.contours.length === 1 ? open ? "Open" : "Closed" : path.contours.length + " contours")), { input: "path" }),
@@ -153,12 +152,11 @@ export default {
         ui.ports(ui.field(pan(ink)), { input: "stroke" }),
         ui.number("width", { min: 0, step: 1 }),
         ui.ports(ui.column([ui.item("dash", { index: 0, label: "Length" }), ui.item("dash", { index: 1, label: "Gap" })]), { input: "dash" }),
-        dash && !(dash[1] > 0) ? shutter("offset") : ui.number("offset", { step: 5 }),
+        ui.number("offset", { step: 5 }),
       ]),
       ui.column([
         ui.ports(face, { output: "drawing" }),
-        graded ? strip("Gradient", "gradient", { linear: "Linear", radial: "Radial" })
-          : ui.fill({ width: 212, height: 34, label: "Gradient" }, slats()),
+        strip("Gradient", "gradient", { linear: "Linear", radial: "Radial" }),
         strip("Ends", "cap", { butt: "Flat", round: "Round", square: "Square" }),
         strip("Corners", "join", { miter: "Sharp", round: "Round", bevel: "Cut" }),
       ]),

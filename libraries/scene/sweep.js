@@ -1,9 +1,9 @@
 import { array, choice, input, instruments, integer, number, ui } from "@gemma/core";
 import { Face, Surface } from "./surface.js";
 import { home } from "./viewer.js";
-import { knot, path, rectangle, segments, straight } from "@gemma/graphics";
+import { knot, path, rectangle } from "@gemma/graphics";
 import { glassWidth, grasp, solidGlass, turnGlass } from "./solid-view.js";
-import { kept, rails, sections, sweep, tracks } from "./solids.js";
+import { kept, rails, sections, sweep } from "./solids.js";
 import { die, dieFace, guides, lookAt, paintSweep } from "./sweep-view.js";
 import { fits } from "./trace.js";
 
@@ -101,8 +101,6 @@ export default {
       const at = look.at([x, y, 0]), way = look.at([x + tx, y + ty, 0]).map((n, i) => (n - at[i]) / look.scale), long = hypot(...way);
       handles.push({ at, action, way: key === "end" && long > 0.15 ? way.map(n => n / long) : null });
     }
-    const curved = path => path?.contours.some(contour => !segments(contour).every(straight));
-    const bent = !path || tracks(path, 1).some(({ closed, sides }) => sides.some(({ corner }, i) => corner && (i || closed)));
     return [
       solidGlass({ preview, mesh: context.output("mesh"), faces: context.output("faces"), scale: look?.scale, fault },
         p => look && paintSweep(p, look, config, values), handles),
@@ -119,10 +117,9 @@ export default {
           { width: glassWidth, format: "percentage", min: 0, max: 1, span: [0, 1] })),
         instruments.scaleField(context, "divisions", {
           label: "Curve steps", width: glassWidth, min: 1, max: 32, format: "integer", span: [1, 32],
-          inactive: path && profile && !curved(path) && !curved(profile) && !(bent && config.join === "round"),
         }),
       ], { gap: "joined" }),
-      ...bent ? [instruments.bank("join", Object.keys(joins), { label: "Corners", labels: Object.values(joins), width: glassWidth })] : [],
+      instruments.bank("join", Object.keys(joins), { label: "Corners", labels: Object.values(joins), width: glassWidth }),
     ];
   },
 };

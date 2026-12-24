@@ -94,6 +94,7 @@ export default {
     scale: input(number(), 1),
     opacity: input(number(), 0),
   },
+  when: { first: { by: kinds.slice(1) }, count: { by: kinds.slice(1) } },
   outputs: { drawing: drawing(), elements: pieces() },
   config: { by: "All", motion: "Arrive", ease: "Settle", square: 100 },
   validate: { by: choice(...kinds), motion: choice(...motions), ease: choice(...Object.keys(eases)), square: squareRule },
@@ -151,15 +152,16 @@ export default {
     ]);
     const listed = ports.progress.connected && Array.isArray(progress), numbers = listed && progress.length;
     const setting = (key, options) => instruments.scaleField(context, key, options);
-    const range = (key, least) => ui.ports(setting(key, { format: "integer", min: least, inactive: by === "All" }),
-      { input: key, role: by === "All" ? "optional" : "override" });
     const percent = { format: "percentage", min: 0, max: 1, span: [0, 1] };
     return [ui.row([
       ui.column([
         ui.ports(ui.labelValue("", preview ? "—" : elements && String(elements.length)), { input: "elements" }),
         listed ? ui.ports(ui.labelValue("", planned && numbers !== planned.expected ? `${numbers} of ${planned.expected}` : `${numbers} values`), { input: "progress" })
           : setting("progress", percent),
-        ui.column([range("first", 1), range("count", 0)], { gap: "joined" }),
+        ui.column([
+          setting("first", { format: "integer", min: 1 }),
+          setting("count", { format: "integer", min: 0 }),
+        ], { gap: "joined" }),
         ui.ports(ui.column([
           setting("shift", { label: "X", path: [0], pitch: 10 }),
           setting("shift", { label: "Y", path: [1], pitch: 10 }),

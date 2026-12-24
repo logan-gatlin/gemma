@@ -656,7 +656,7 @@ impl Editor {
         let start = self.wire_source.as_ref()?;
         let pointer = self.camera.unproject(self.pointer);
         let (_, other) = self.node_at(pointer)?;
-        other.filter(|end| end.input != start.from_input() && !self.controls.closed.contains(end))
+        other.filter(|end| end.input != start.from_input() && !self.shut(end))
     }
 
     pub(super) fn transfer(&self, wire: &Connection) -> Option<Transfer> {

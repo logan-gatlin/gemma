@@ -31,15 +31,12 @@ function barrel(context, settings) {
     p.lip(0, 0, ringWidth, 66);
   });
   if (!locked) ring.cursor("ew-resize").onDrag(ui.action("focus", { key }));
-  const field = (name, bounds) => {
-    const used = key === name;
-    const reading = instruments.numberFace(context, name, { width: fields, height: 33, inlineEntry: true, ...bounds }, (p, r) => {
+  const field = (name, bounds) => ui.ports(instruments.numberFace(context, name,
+    { width: fields, height: 33, inlineEntry: true, ...bounds }, (p, r) => {
       p.well(0, 0, fields, 33);
-      p.number(r.value, { x: 10, width: fields - 20, size: 15, slots: 1, compact: true, color: used ? r.color : "#8a9d9d",
+      p.number(r.value, { x: 10, width: fields - 20, size: 15, slots: 1, compact: true, color: r.color,
         unit: name === "angle" ? "°" : "", entry: r.entry });
-    });
-    return ui.ports(reading, { input: name, role: used ? "override" : "optional" });
-  };
+    }), { input: name });
   return ui.row([ui.column([field("angle", { min: 1, max: 179, step: 1 }),
     field("height", { min: 0.001 })], { gap: "joined" }), ui.fixed(ringWidth, 66, ring)]);
 }
@@ -68,6 +65,7 @@ export default {
     angle: input(number(), optics.angle),
     height: input(number(), optics.height),
   },
+  when: { angle: { projection: "Perspective" }, height: { projection: "Orthographic" } },
   config: { frame: optics.frame, clip: optics.clip },
   validate: { frame: validFrame, clip: validClip },
   outputs: { lens: lensShape },

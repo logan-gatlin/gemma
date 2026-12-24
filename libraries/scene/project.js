@@ -1,6 +1,6 @@
 import { boolean, glance, input, instruments, number, readBuffer, role, texture, ui, vector } from "@gemma/core";
 import { place, positionOf } from "@gemma/motion/elements.js";
-import { finder, finderSize, mount, shut } from "./panels.js";
+import { finder, finderSize, mount } from "./panels.js";
 import { cameraShape, covered, mapFits, project, scaleAt } from "./view.js";
 
 const { width, height: glass } = finderSize, line = 30;
@@ -137,6 +137,7 @@ export default {
     depthMap: role("optional", texture()),
     tolerance: input(number(), 0),
   },
+  when: { tolerance: { depthMap: true } },
   outputs: { position: vector(2), depth: number(), visible: boolean() },
   all: ["point", "visible"],
   labels: { inputs: { point: "Place", depthMap: "Depth map" }, outputs: { position: "Screen" } },
@@ -173,7 +174,7 @@ export default {
       instruments.mount(ui.fixed(width, 3 * line, results), {}, { position: line / 2, depth: 1.5 * line, visible: 2.5 * line }),
       ui.column([
         ui.ports(ui.labelValue("", instruments.extent(depthMap, true)), { input: "depthMap" }),
-        mapped ? ui.number("tolerance", { min: 0 }) : shut("tolerance"),
+        ui.number("tolerance", { min: 0 }),
       ]),
     ];
   },

@@ -96,9 +96,9 @@ export default {
         instruments.scaleField(context, "end", { ...percent, ...range, span: [0, 1] }),
         instruments.scaleField(context, "offset", { ...percent, pitch: 0.05 }),
       ], { gap: "joined" }),
-      ...path?.contours.length > 1 ? [ui.select("contours", {
+      ui.select("contours", {
         options: Object.keys(orders), labels: Object.values(orders), label: "Contours", color: instruments.amber, wrap: false,
-      })] : [],
+      }),
     ];
   },
 };

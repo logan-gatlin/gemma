@@ -50,6 +50,7 @@ export default {
     <path d="M5 2.2v5.6M2.2 5h5.6M10.6 5h5.2M3 11l4 4M7 11l-4 4M10.6 13h5.2M13.2 10.2v.1M13.2 15.7v.1"/>
   </svg>`,
   inputs: { a: number(), b: number(), op: input(choice(...names), "add") },
+  when: { b: { op: Object.keys(pairs) } },
   outputs: { value: number() },
   labels: { inputs: { op: "Operation" }, outputs: { value: "Result" } },
   execute({ inputs: { a, b, op } }) {
@@ -57,12 +58,12 @@ export default {
   },
   display(context) {
     const op = instruments.sample(context, "op"), { print, sign = print, whole } = operations[op] ?? {};
-    const { a: { value: a }, b: { value: b } } = context.ports;
+    const { ports } = context, a = ports.a.value, b = ports.b.value;
     const strip = group => Object.entries(group).map(([name, { print }]) => [name, print]);
     return [
       instruments.calculation({
         a, b, sign, unary: unary(op), result: context.output("value"),
-        fault: instruments.lacking(context.ports, ["op"]) ?? calculate(op, a, b).fault,
+        fault: instruments.lacking(ports, ["op"]) ?? calculate(op, a, b).fault,
         format: whole ? "integer" : "default",
       }),
       instruments.sheets(context, "op", [

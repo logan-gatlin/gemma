@@ -346,6 +346,8 @@ pub struct Interface {
     pub input_components: Components,
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub roles: std::collections::BTreeMap<String, Role>,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
+    pub unused: std::collections::BTreeSet<String>,
     #[serde(default)]
     pub labels: Labels,
     #[serde(default)]

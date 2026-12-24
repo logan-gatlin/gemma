@@ -2093,6 +2093,99 @@ async fn open_and_null_ports_run_in_standalone_compiled_and_live_graphs() {
 }
 
 #[tokio::test]
+async fn an_input_or_setting_that_its_mode_does_not_use_stays_but_has_no_effect() {
+    let mut engine = Engine::new().unwrap();
+    engine
+        .register(
+            "text",
+            r#"export default {outputs:{value:"string"},execute:()=>({value:"Ring"})}"#,
+        )
+        .await
+        .unwrap();
+    engine
+        .register(
+            "number",
+            r#"export default {outputs:{value:"number"},execute:()=>({value:9})}"#,
+        )
+        .await
+        .unwrap();
+    engine
+        .register(
+            "layout",
+            r#"export default {
+          config:{plain:"On", note:"Hi"},
+          inputs:{
+            guide:any(), kind:input(string(),"Line"), radius:input(number(),2), at:input(components("x","y"),[1,2]),
+            rows:input(number(),3), extra:number(),
+          },
+          when:{
+            radius:{kind:"Ring"}, at:{kind:["Line","Ring"], guide:false}, rows:{kind:"Grid", guide:false}, extra:{plain:"Off"},
+            note:{plain:"Off"},
+          },
+          outputs:{value:any()},
+          display:() => [ui.number("radius"), ui.number("rows")],
+          execute:({inputs:{radius,at,extra}}) => ({value:[radius, at[0], extra]}),
+        }"#,
+        )
+        .await
+        .unwrap();
+    let cases = [
+        (json!({}), vec![], "extra note radius rows", [2, 1, 0]),
+        (
+            json!({"plain":"Off"}),
+            vec!["extra"],
+            "radius rows",
+            [2, 1, 9],
+        ),
+        (
+            json!({"kind":"Ring"}),
+            vec!["radius"],
+            "extra note rows",
+            [9, 1, 0],
+        ),
+        (
+            json!({"kind":"Grid"}),
+            vec!["radius", "at.x", "extra"],
+            "at at.x at.y extra note radius",
+            [2, 1, 0],
+        ),
+        (
+            json!({"kind":"Ring"}),
+            vec!["guide", "at.x"],
+            "at at.x at.y extra note rows",
+            [2, 1, 0],
+        ),
+        (json!({}), vec!["kind"], "extra note", [2, 1, 0]),
+    ];
+    let mut live = engine.live(&graph(json!({"nodes":[]}))).unwrap();
+    for (config, cabled, unused, value) in cases {
+        let wires = cabled.iter().map(|port| {
+            let from = if *port == "kind" { "t" } else { "x" };
+            wire(from, "value", "n", port)
+        });
+        let graph = graph(json!({
+            "nodes":[{"id":"t","kind":"text"},{"id":"x","kind":"number"},{"id":"n","kind":"layout","config":config}],
+            "connections":wires.collect::<Vec<_>>()
+        }));
+        live.update(&graph).unwrap();
+        live.refresh(&["n".into()]).unwrap();
+        let spec = &live.interfaces()["n"];
+        let names: Vec<_> = spec.unused.iter().map(String::as_str).collect();
+        assert_eq!(names.join(" "), unused, "{config} {cabled:?}");
+        assert_eq!(spec.inputs.len(), 8);
+        let shown = &live.displays(&["n".into()]).unwrap()["n"];
+        assert_eq!(shown["widgets"].as_array().unwrap().len(), 3, "{shown}");
+        let sum: Vec<_> = live.results()["n"]["value"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|n| n.as_i64().unwrap_or(0))
+            .collect();
+        assert_eq!(sum, value, "{config} {cabled:?}");
+    }
+}
+
+#[tokio::test]
 async fn display_tracks_input_reads_and_binds_the_requested_port_before_and_after_execution() {
     let mut engine = Engine::new().unwrap();
     engine
@@ -2716,6 +2809,7 @@ async fn math_takes_one_or_two_operands_and_has_no_result_outside_its_domain() {
         let config = Values::from([("op".into(), json!(op))]);
         let spec = engine.resolve("math", &config).unwrap();
         assert_eq!(spec.inputs.keys().collect::<Vec<_>>(), ["a", "b", "op"]);
+        assert_eq!(spec.unused.contains("b"), op == "sqrt");
         assert_eq!(spec.config, config);
     }
 }

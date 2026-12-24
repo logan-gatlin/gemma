@@ -89,16 +89,17 @@ export default {
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">
     <circle cx="9" cy="9" r="3.6"/><path d="M9 1v2M9 15v2M1 9h2M15 9h2M3 3l1.5 1.5M13.5 13.5 15 15M3 15l1.5-1.5M13.5 4.5 15 3"/>
   </svg>`,
-  config: { mode: modes[0], shadows: "Off", position: [0, 3, 3], angle: 55, around: -20, above: 50, intensity: 1, color: [1, 1, 1] },
+  config: { mode: modes[0], shadows: "Off" },
   validate: { mode: choice(...modes), shadows: choice("Off", "On") },
-  inputs({ config, requested = [] }) {
-    const local = ["Point", "Spot"].includes(config.mode);
-    return {
-      ...((local || requested.includes("position")) && { position: input(vector(3), config.position) }),
-      ...((config.mode === "Spot" || requested.includes("angle")) && { angle: input(number(), config.angle) }),
-      around: input(number(), config.around), above: input(number(), config.above), intensity: input(number(), config.intensity),
-      color: input(color(), config.color),
-    };
+  inputs: {
+    position: input(vector(3), [0, 3, 3]), angle: input(number(), 55),
+    around: input(number(), -20), above: input(number(), 50), intensity: input(number(), 1),
+    color: input(color(), [1, 1, 1]),
+  },
+  when: {
+    position: { mode: ["Point", "Spot"] }, angle: { mode: "Spot" },
+    around: { mode: ["Directional", "Spot"] }, above: { mode: ["Directional", "Spot"] },
+    shadows: { mode: modes.filter(mode => mode !== "Ambient") },
   },
   outputs: { light: lightShape },
   labels: { inputs: { angle: "Cone" } },
@@ -117,20 +118,17 @@ export default {
     const connected = Object.keys(ports).filter(key => ports[key].connected);
     const values = Object.fromEntries(Object.keys(ports).map(key => [key, instruments.sample(context, key)]));
     const field = (key, options) => {
-      const inactive = ambient && key !== "intensity";
       const paint = (p, r) => {
         p.well(0, 0, wide, 32);
         if (r.entry) p.number(r.value, { x: 10, width: wide - 20, size: 14, slots: 1, color: r.color, entry: r.entry });
-        else p.text(wide - 10, 21, inactive ? "—" : r.text + r.unit, inactive ? instruments.dim : r.color, 14, "end", wide - 20);
+        else p.text(wide - 10, 21, r.text + r.unit, r.color, 14, "end", wide - 20);
       };
-      const face = inactive ? ui.fixed(wide, 32, instruments.face(wide, 32, p => paint(p, {})))
-        : instruments.numberFace(context, key, { width: wide, height: 32, inlineEntry: true, ...options }, paint);
-      return ui.ports(face, { input: key, role: inactive ? "optional" : "override" });
+      return ui.ports(instruments.numberFace(context, key, { width: wide, height: 32, inlineEntry: true, ...options }, paint), { input: key });
     };
     return [
       instruments.bank("mode", modes, { labels: ["Sun", "Ambient", "Point", "Spot"] }),
-      ...(ports.position ? [ui.column([letters([0, 1, 2], axis), ui.ports(ui.row(fields(context, "position", [0, 1, 2], axis)), { input: "position" })], { gap: "tight" })] : []),
-      ...(ports.angle ? [ui.number("angle", { unit: "°", min: 1, max: 179, step: 1 })] : []),
+      ui.column([letters([0, 1, 2], axis), ui.ports(ui.row(fields(context, "position", [0, 1, 2], axis)), { input: "position" })], { gap: "tight" }),
+      ui.number("angle", { unit: "°", min: 1, max: 179, step: 1 }),
       ui.row([
         ui.column([
           field("around", { unit: "°", step: 1 }),
@@ -144,7 +142,7 @@ export default {
           p.text(wide / 2, 20, values.color ? rgb(values.color, 1).toUpperCase() : "—", instruments.ink, 13))),
         ui.fixed(dish, 30, pan(values.color && [...values.color.slice(0, 3).map(v => Math.min(1, Math.max(0, v))), 1])),
       ]), { input: "color" }),
-      ...(config.mode === "Ambient" ? [] : [instruments.bank("shadows", ["Off", "On"], { labels: ["No shadows", "Shadows"] })]),
+      instruments.bank("shadows", ["Off", "On"], { labels: ["No shadows", "Shadows"] }),
     ];
   },
 };

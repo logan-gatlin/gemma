@@ -686,9 +686,9 @@ fn the_faces_say_what_they_have_and_what_is_missing() {
         assert!(!results.is_empty() && results.values().all(Value::is_null));
     }
     for (graph, shown, hidden) in [
-        (null(&trim), "No path", "In turn"),
+        (null(&trim), "No path", "Too large"),
         (null(&sample), "No path", "Too large"),
-        (track(&trim, json!({}), "line"), "", "In turn"),
+        (track(&trim, json!({}), "line"), "In turn", "No path"),
         (track(&trim, json!({"end":0}), "ring"), "", "No path"),
         (track(&trim, json!({}), "two"), "In turn", "No path"),
         (

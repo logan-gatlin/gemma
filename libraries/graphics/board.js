@@ -144,7 +144,6 @@ export function grip([x, y], action, r = 11) {
   return gp.div().absolute().left(x - r).top(y - r).size(2 * r).cursor("grab").onDrag(ui.action(action));
 }
 
-export const shutter = key => ui.ports(ui.field(slats()), { input: key, role: "optional" });
 export function slats() {
   const steel = gp.canvas(({ draw, width, height }) => {
     for (let i = 0; i < 3; i++) draw.rect(0, i * height / 3, width, height / 3 - 0.8, { fill: gp.linear("#f2f5f3", "#97a3a7") });

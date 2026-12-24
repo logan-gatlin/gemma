@@ -2,7 +2,7 @@ import { array, choice, gp, input, instruments, lengthOf, number, role, transfor
 import { bounds, path } from "@gemma/graphics";
 import { board, outline, pin, pitch, settle, squareRule, view } from "@gemma/graphics/board.js";
 import { placed } from "@gemma/motion/elements.js";
-import { arrange, element, isUsed, layouts, limit, originOf, planeNames, total } from "./layouts.js";
+import { arrange, element, layouts, limit, originOf, planeNames, total } from "./layouts.js";
 import { dots, fields, glass, letters, reading } from "./rows.js";
 
 const { abs, atan2, floor, hypot, max, min, PI, round } = Math;
@@ -41,7 +41,7 @@ const held = (kind, connected) => (kind === "Grid" ? ["spacing"] : [kind === "Ri
 const side = 22;
 function drag({ start, inputs, connected, dx, dy, shift, data: { square } }) {
   const now = { ...start, ...Object.fromEntries(keys.filter(key => connected.includes(key)).map(key => [key, inputs[key]])) };
-  if (!dx && !dy || keys.some(key => isUsed(start.layout, key) && now[key] === null)) return null;
+  if (!dx && !dy || keys.some(key => now[key] === null)) return null;
   const reach = side / pitch * square * (shift ? 0.1 : 1), at = position => flatten[start.plane](originOf(position, start.plane));
   const boxOf = settings => extentOf((arrange({ ...settings, position: [0, 0, 0] }).elements ?? []).map(({ position }) => at(position)));
   const [full, room] = [0, 1].map(spare => roomFor(spare).map(n => n * square));
@@ -146,6 +146,11 @@ export default {
     spacing: input(union(number(), vector(2)), [100, 100]),
     position: input(union(vector(2), vector(3)), [0, 0, 0]),
   },
+  when: {
+    layout: { guide: false },
+    rows: { layout: "Grid", guide: false }, radius: { layout: "Ring", guide: false }, spacing: { layout: ["Line", "Grid"], guide: false },
+    angle: { guide: false }, position: { guide: false },
+  },
   config: { layout: "Grid", plane: "Wall", turn: "Follow", square: 100 },
   validate: {
     layout: choice(...layouts), plane: choice(...planeNames), turn: choice("Follow", "Upright"), square: squareRule,
@@ -173,7 +178,7 @@ export default {
     const flat = flatten[plane], places = elements.map(({ position }) => flat(position));
     const box = kind === "Path" && guide && bounds(guide), own = !wired;
     const all = [...places, ...(box ? [[box[0], box[1]], [box[2], box[3]]] : [])];
-    const scales = scalesOf(all, own && connected.some(key => isUsed(kind, key)));
+    const scales = scalesOf(all, own && connected.length);
     const square = scales.includes(config.square) ? config.square : scales[0];
     const at = view({ ...paper, square }), shown = places.map(at.at);
 
@@ -191,7 +196,7 @@ export default {
       text(cx + 9, plane === "Floor" ? paper.height - 7 : 15, letters[1], axisInk[plane === "Floor" ? 2 : 1], 12);
       if (kind === "Path" && guide) outline(p, guide, at, paper, accent);
       const note = fault ?? (made.kind && !elements.length && kind === "Path" && values.count >= 1 ? "The path has no length"
-        : instruments.lacking(ports, ["guide", ...keys.filter(key => isUsed(kind, key))]));
+        : instruments.lacking(ports, ["guide", ...keys]));
       if (note) return text(cx, cy - 8, note, instruments.ink, 14);
       const inside = ([x, y]) => x > -10 && x < paper.width + 10 && y > -10 && y < paper.height + 10;
       const seen = elements.filter((_, i) => inside(shown[i])), top = plane === "Floor" ? [0, 0, 1] : [0, 1, 0];
@@ -226,16 +231,14 @@ export default {
     }, pins.filter(({ locked }) => !locked).map(({ at: [x, y], action }) => gp.div().absolute().left(x - side / 2).top(y - side / 2)
       .size(side).cursor("grab").onDrag(ui.action(action, { square }))));
 
-    const used = key => isUsed(kind, key), jack = (key, part) => ui.ports(part, { input: key, role: used(key) ? "override" : "optional" });
-    const single = (key, options) => jack(key, instruments.scaleField(context, key, {
-      width: 254, inactive: !used(key), ...options,
-    }));
-    const [across, along, out] = !used("position") ? [null, null, null] : values.position?.length === 2 ? [0, 1, null] : plane === "Floor" ? [0, 2, 1] : [0, 1, 2];
+    const jack = (key, part) => ui.ports(part, { input: key });
+    const single = (key, options) => instruments.scaleField(context, key, { width: 254, ...options });
+    const [across, along, out] = values.position?.length === 2 ? [0, 1, null] : plane === "Floor" ? [0, 2, 1] : [0, 1, 2];
     const strip = (label, key, options) => ui.select(key, { options, label, color: instruments.amber, wrap: false });
     const guided = !wired ? "Path or points" : !guide ? "—" : kind === "Path" ? "Path" : guide.length + (guide.length === 1 ? " point" : " points");
     return [ui.row([
       ui.column([
-        ui.select("layout", { options: layouts, wrap: false, color: wired ? "#a9b4b7" : instruments.amber, locked: wired }),
+        ui.select("layout", { options: layouts, wrap: false, color: instruments.amber }),
         ui.ports(reading(guided, guide, 254), { input: "guide" }),
         ui.column([
           single("count", { format: "integer", min: 0, max: limit }),
@@ -245,9 +248,9 @@ export default {
         ], { gap: "joined" }),
         ui.column([
           letters(plane === "Floor" ? [0, 2, 1] : [0, 1, 2]),
-          jack("spacing", ui.row([...fields(context, "spacing", used("spacing") ? [0, kind === "Grid" ? 1 : null] : [null, null]), ui.fixed(80, 28, gp.div())])),
+          jack("spacing", ui.row([...fields(context, "spacing", [0, kind === "Grid" ? 1 : null]), ui.fixed(80, 28, gp.div())])),
+          jack("position", ui.row(fields(context, "position", [across, along, out]))),
         ], { gap: "tight" }),
-        jack("position", ui.row(fields(context, "position", [across, along, out]))),
       ]),
       ui.column([
         ui.ports(face, { output: "elements" }),

@@ -363,13 +363,9 @@ impl Editor {
                     .and_then(|held| held.get(input, name))
                     .unwrap_or_else(|| cable::Port::new(input, false).into());
                 let lit = held.is_some() && self.hovers(data.id, name, input);
-                let closed = held.is_some()
-                    && self
-                        .controls
-                        .closed
-                        .iter()
-                        .any(|s| s.matches(data.id, name, input));
-                if closed
+                let marked = |s: &Socket| s.matches(data.id, name, input);
+                let idle = input && data.spec.unused.contains(name) && port.open();
+                if (idle || held.is_some() && self.controls.closed.iter().any(marked))
                     && let Some(cap) = self
                         .worker
                         .library
@@ -656,8 +652,10 @@ impl Editor {
                                 "· Right-click to close"
                             })
                         })
+                        .when(self.unused(socket), |s| s.child("· Not in use"))
                         .when(
                             socket.input
+                                && !self.unused(socket)
                                 && !self.is_panel(&port.node)
                                 && !self.controls.closed.contains(socket),
                             |s| {

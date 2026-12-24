@@ -1,13 +1,13 @@
 import { choice, input, instruments, number, ui, vector } from "@gemma/core";
-import { board, clip, grip, outline, pin, rescale, settle, shutter, squareRule, view } from "./board.js";
+import { board, clip, grip, outline, pin, rescale, settle, squareRule, view } from "./board.js";
 import { ellipse, line, maxSides, polygon, rectangle } from "./outlines.js";
 import { path } from "./path.js";
 
 const shapes = {
-  line: { print: "Line", outline: line, uses: [] },
-  rectangle: { print: "Rect", outline: rectangle, uses: ["corner"] },
-  ellipse: { print: "Oval", outline: ellipse, uses: [] },
-  polygon: { print: "Poly", outline: polygon, uses: ["corner", "sides"] },
+  line: { print: "Line", outline: line },
+  rectangle: { print: "Rect", outline: rectangle },
+  ellipse: { print: "Oval", outline: ellipse },
+  polygon: { print: "Poly", outline: polygon },
 };
 const names = Object.keys(shapes), accent = "#6db8ff";
 const size = { width: 212, height: 110 };
@@ -15,9 +15,7 @@ const settled = (config, shift, values) => Object.fromEntries(Object.entries(val
   .map(([key, value]) => [key, Array.isArray(value) ? value.map(n => settle(n, config.square, shift)) : settle(value, config.square, shift)]));
 
 function draw(values) {
-  const { outline, uses } = shapes[values.shape] ?? {};
-  if (!outline || ["position", "width", "height", ...uses].some(key => values[key] === null)) return null;
-  return { contours: [outline(values)] };
+  return Object.values(values).includes(null) ? null : { contours: [shapes[values.shape].outline(values)] };
 }
 
 function travel({ config, dx, dy, shift }, r = 11) {
@@ -56,6 +54,7 @@ export default {
     corner: input(number(), 0),
     sides: input(number(), 6),
   },
+  when: { corner: { shape: ["rectangle", "polygon"] }, sides: { shape: "polygon" } },
   outputs: { path: path() },
   labels: { inputs: { corner: "Corner radius" } },
   config: { square: 100 },
@@ -82,7 +81,7 @@ export default {
     const { config, ports } = context, locked = key => ports[key].connected;
     const values = Object.fromEntries(Object.keys(ports).map(key => [key, instruments.sample(context, key)]));
     const path = context.output("path") ?? draw(values), at = view({ ...size, square: config.square });
-    const { shape } = values, uses = shapes[shape]?.uses ?? [], pins = [];
+    const { shape } = values, pins = [];
     if (path) {
       const [x, y] = values.position, w = values.width / 2, h = values.height / 2;
       const sized = locked("width") && locked("height");
@@ -102,7 +101,6 @@ export default {
       }
       for (const { at, ...options } of shown) pin(p, at, options);
     }, shown.filter(pin => !pin.locked).map(({ at, action }) => grip(at, action)));
-    const setting = (key, options) => uses.includes(key) ? ui.number(key, options) : shutter(key);
     const coordinate = (label, index) => [ui.legend(label), ui.item("position", { index, label: "", compact: true })];
     return [
       ui.ports(face, { output: "path" }),
@@ -111,8 +109,8 @@ export default {
         ui.ports(ui.row([...coordinate("X", 0), ...coordinate("Y", 1)]), { input: "position" }),
         ui.number("width", { step: 10 }),
         ui.number("height", { step: 10 }),
-        setting("corner", { step: 5, min: 0 }),
-        setting("sides", { format: "integer", min: 3, max: maxSides }),
+        ui.number("corner", { step: 5, min: 0 }),
+        ui.number("sides", { format: "integer", min: 3, max: maxSides }),
       ]),
     ];
   },

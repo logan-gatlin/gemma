@@ -21,6 +21,10 @@ impl From<Port> for Mount {
 }
 
 impl Mount {
+    pub fn open(&self) -> bool {
+        matches!(self.port, Port::Open)
+    }
+
     fn joined(joint: Joint, angle: f32) -> Self {
         Self {
             port: Port::Joined(joint),

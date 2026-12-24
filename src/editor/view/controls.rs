@@ -1034,6 +1034,40 @@ impl Editor {
         )
     }
 
+    fn blank(
+        &self,
+        card: CardData<'_>,
+        definition: &catalog::NodeKind,
+        widget: &Widget,
+        layout: &WidgetLayout,
+        path: &str,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        use Widget::*;
+        let scale = self.camera.scale();
+        let bounds = Bounds::new(
+            layout.bounds.origin * scale,
+            layout.bounds.size.map(|n| n * scale),
+        );
+        let area = super::cards::place(div(), bounds);
+        match widget {
+            Row { children, .. } | Column { children, .. } | Grid { children, .. } => area
+                .children(children.iter().zip(&layout.children).enumerate().map(
+                    |(i, (child, rect))| {
+                        let path = format!("{path}.{i}");
+                        self.blank(card, definition, child.content(), rect, &path, cx)
+                    },
+                )),
+            Text { .. } | Details { .. } => self.widget(card, definition, widget, layout, path, cx),
+            Surface(s) if s.root.empty() => area,
+            _ => {
+                let key = widget.binding();
+                let key = key.filter(|key| !card.spec.inputs.contains_key(*key));
+                area.child(instruments::blank(key.map(words::capital), scale))
+            }
+        }
+    }
+
     fn widget(
         &self,
         card: CardData<'_>,
@@ -1044,6 +1078,9 @@ impl Editor {
         cx: &mut Context<Self>,
     ) -> Div {
         use Widget::*;
+        if widget.unused(card.spec) {
+            return self.blank(card, definition, widget.content(), layout, path, cx);
+        }
         let display = card.display.expect("widget has a display");
         let scale = self.camera.scale();
         let u = |n| px(n * scale);
