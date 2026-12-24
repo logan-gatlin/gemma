@@ -307,7 +307,5 @@ export const createMesh = (...args) => media().createMesh(...args);
 export const readBuffer = (...args) => media().readBuffer(...args);
 export const glance = (...args) => media().glance(...args);
 export const mediaError = (...args) => media().mediaError(...args);
-export const textureFromPixels = (...args) => media().textureFromPixels(...args);
-export const texturePixels = (...args) => media().texturePixels(...args);
 export const equalValues = (...args) => media().equalValues(...args);
 export const withGaps = (...args) => media().withGaps(...args);

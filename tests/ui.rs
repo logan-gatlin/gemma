@@ -525,19 +525,19 @@ async fn isolated_previews_read_committed_values_without_reexecuting_or_sharing_
 }
 
 #[tokio::test]
-async fn isolated_previews_preserve_media_and_lazy_pixels() {
+async fn isolated_previews_preserve_media() {
     let mut engine = editor();
     engine.register("media", r#"
         export default {
-            outputs:{pixels:array(array(vector(4))), image:texture(), sound:audio(), points:mesh({position:vector(3)})},
+            outputs:{image:texture(), sound:audio(), points:mesh({position:vector(3)})},
             execute() {
                 const image = createTexture({width:1,height:1}, [255,0,0,255]);
-                return {pixels:texturePixels(image), image,
+                return {image,
                     sound:createAudio({channels:1,sampleRate:48000},[0.25,-1]),
                     points:createMesh({position:vector(3)},{position:[1,2,3]})};
             },
             display({output}) {
-                if (output("pixels")[0][0][0] !== 1 || glance(output("image")).data[3] !== 255 ||
+                if (glance(output("image")).data[3] !== 255 ||
                     readBuffer(output("sound"))[1] !== -1 || readBuffer(output("points"),"position")[2] !== 3)
                     throw Error("invalid data");
                 return [ui.readout(ui.output("image"),{label:"Image"})];

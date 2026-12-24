@@ -1,6 +1,6 @@
 ((memory) => (api) => {
   "use strict";
-  const { lists, light, buffers, images, Undrawn, trace, fail } = api;
+  const { lists, light, buffers, Undrawn, trace, fail } = api;
   const ROOM = [520, 300], LEAST = 128, SLACK = 64 * 1024 * 1024, TAPS = 3;
   const [DONE, CROWDED, LOST] = [1, -3, -4];
   const troubles = {
@@ -45,7 +45,7 @@
   }
 
   function find(value, visit) {
-    if (value === null || typeof value !== "object" || images.has(value) || lists.isPacked(value)) return;
+    if (value === null || typeof value !== "object" || lists.isPacked(value)) return;
     if (buffers.has(value)) return visit(value);
     const items = Array.isArray(value) ? value : value instanceof Map ? value.values() : Object.values(value);
     for (const item of items) if (item !== null && typeof item === "object") find(item, visit);

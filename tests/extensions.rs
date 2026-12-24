@@ -117,7 +117,7 @@ async fn packed_resources_use_immutable_handles_and_explicit_readback() {
         execute({ inputs: {image,sound,points} }){
           if(!Object.isFrozen(image.texture)) throw Error("mutable");
           readBuffer(image).fill(0);
-          if(texturePixels(image)[0][0][0]!==1 || readBuffer(sound)[3]!==-1 || readBuffer(points,"position")[3]!==1) throw Error("bad media");
+          if(readBuffer(image)[0]!==255 || readBuffer(sound)[3]!==-1 || readBuffer(points,"position")[3]!==1) throw Error("bad media");
           return {image,sound,points};
         }
     }"#,
@@ -215,23 +215,13 @@ async fn incompatible_or_forged_resources_are_rejected() {
 }
 
 #[tokio::test]
-async fn texture_round_trip_preserves_pixels_and_runtime_extents() {
+async fn a_reader_gets_the_real_size_and_the_pixels_of_a_picture() {
     let bytes = vec![0, 0, 255, 64, 255, 0, 0, 255];
-    let mut e = engine(
+    let e = engine(
         r#"export default {
-            outputs: { pixels: array(array(vector(4))) },
-            execute() {
-                const texture = createTexture({ width: 1, height: 2 }, [0, 0, 255, 64, 255, 0, 0, 255]);
-                const pixels = texturePixels(texture);
-                if (![pixels, pixels[0], pixels[0][0]].every(Object.isFrozen)) throw Error("mutable pixels");
-                return { pixels };
-            }
+            outputs: { image: texture() },
+            execute: () => ({ image: createTexture({ width: 1, height: 2 }, [0, 0, 255, 64, 255, 0, 0, 255]) }),
         }"#,
-        include_str!("fixtures/texture.js"),
-    )
-    .await;
-    e.register(
-        "read",
         r#"let size;
       export default {
         inputs:()=>({image:texture()}),
@@ -239,24 +229,22 @@ async fn texture_round_trip_preserves_pixels_and_runtime_extents() {
           size=[image.texture.width,image.texture.height];
           return {size:vector(2),pixel:vector(4)};
         },
-        execute:({ inputs: {image} })=>image ? {size,pixel:texturePixels(image)[0][0]} : null
+        execute:({ inputs: {image} })=>image ? {size,pixel:Array.from(readBuffer(image).subarray(0,4))} : null
       }"#,
     )
-    .await
-    .unwrap();
+    .await;
     let g = serde_json::from_value(json!({
-        "nodes":[{"id":"s","kind":"src"},{"id":"t","kind":"dst"},{"id":"r","kind":"read"}],
-        "connections":[{"from":{"node":"s","port":"pixels"},"to":{"node":"t","port":"pixels"}},
-        {"from":{"node":"t","port":"image"},"to":{"node":"r","port":"image"}}]
+        "nodes":[{"id":"s","kind":"src"},{"id":"r","kind":"dst"}],
+        "connections":[{"from":{"node":"s","port":"image"},"to":{"node":"r","port":"image"}}]
     }))
     .unwrap();
     let mut live = e.live(&g).unwrap();
     live.refresh(&["r".into()]).unwrap();
     assert!(live.errors().is_empty(), "{:?}", live.errors());
     assert_eq!(live.results()["r"]["size"], json!([1, 2]));
-    assert_eq!(live.results()["r"]["pixel"], json!([0, 0, 1, 64. / 255.]));
+    assert_eq!(live.results()["r"]["pixel"], json!([0, 0, 255, 64]));
     assert_eq!(
-        live.read_buffer("t", "image", None).unwrap(),
+        live.read_buffer("s", "image", None).unwrap(),
         MediaBuffer::Bytes(bytes)
     );
 }

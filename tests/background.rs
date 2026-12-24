@@ -679,9 +679,9 @@ fn media_cross_to_the_thread_and_back_without_new_handles_for_old_data() {
         },
         async execute({ inputs: { mesh, picture }, config }) {
             const position = readBuffer(mesh, 'position').map(n => n * config.scale);
-            const [[pixel]] = texturePixels(picture);
+            const [red] = readBuffer(picture);
             return {
-                mesh: createMesh({ position: vector(3) }, { position }), same: mesh, red: pixel[0],
+                mesh: createMesh({ position: vector(3) }, { position }), same: mesh, red: red / 255,
                 data: { picture, text: '\\0 5' },
             };
         } }";

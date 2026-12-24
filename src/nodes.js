@@ -11,38 +11,6 @@
   let grabbed;
   Object.defineProperty(globalThis, Symbol.for("gemma.ui"), {get: () => toolkit});
 
-  const images = new WeakMap();
-  function pixelMatrix({ width, height, rgba: pixels }) {
-    if (!(pixels instanceof Uint8Array) || pixels.length !== width * height * 4)
-      fail("image", "invalid RGBA buffer");
-    const image = { width, height, rgba: pixels };
-    const rows = new Array(height);
-    for (let y = 0; y < height; y++) {
-      let cached;
-      Object.defineProperty(rows, y, {
-        enumerable: true,
-        get() {
-          const previous = cached?.deref();
-          if (previous) return previous;
-          const row = new Array(width), { rgba } = image;
-          for (let x = 0, i = y * width * 4; x < width; x++, i += 4) {
-            row[x] = Object.freeze([
-              rgba[i] / 255,
-              rgba[i + 1] / 255,
-              rgba[i + 2] / 255,
-              rgba[i + 3] / 255,
-            ]);
-          }
-          Object.freeze(row);
-          cached = new WeakRef(row);
-          return row;
-        },
-      });
-    }
-    images.set(rows, image);
-    return Object.freeze(rows);
-  }
-
   class Undrawn {
     #make;
     #maker;
@@ -390,44 +358,11 @@
   function mediaError(handle) {
     if (!mediaErrors) fail("mediaError", "only a display can go on without a picture");
     const data = buffers.get(handle);
-    if (!data && !images.has(handle)) fail("resource", "expected a live resource handle");
+    if (!data) fail("resource", "expected a live resource handle");
     const error = data instanceof pictures.Seen || data?.remote ? pictures.faultOf(handle)
       : data instanceof Undrawn ? data.failure() : null;
     if (error !== null) mediaErrors.add(error);
     return error;
-  }
-
-  const pixelsOf = (width, height, bytes) => resource({ texture: { format: "rgba8", width, height } }, bytes);
-
-  function textureFromPixels(pixels) {
-    if (pixels === null) return null;
-    const image = images.get(pixels);
-    if (image) {
-      const { width, height, rgba } = image;
-      return pixelsOf(width, height, rgba);
-    }
-    if (!Array.isArray(pixels)) fail("texture", "expected an RGBA matrix");
-    const height = extent(pixels.length, "height", 1);
-    const width = extent(pixels[0]?.length, "width", 1);
-    const bytes = new Uint8Array(width * height * 4);
-    let at = 0;
-    for (const row of pixels) {
-      if (!Array.isArray(row) || row.length !== width) fail("texture", "ragged matrix");
-      for (const pixel of row) {
-        if (pixel.length !== 4) fail("texture", "expected RGBA pixels");
-        for (const n of pixel) {
-          if (!Number.isFinite(n) || n < 0 || n > 1) fail("texture", "expected normalized pixels");
-          bytes[at++] = Math.round(n * 255);
-        }
-      }
-    }
-    return pixelsOf(width, height, bytes);
-  }
-
-  function texturePixels(handle) {
-    if (handle === null) return null;
-    if (!handle?.texture) fail("texture", "expected a picture");
-    return pixelMatrix({ ...handle.texture, rgba: bufferFor(handle) });
   }
 
   function shared(data) {
@@ -438,11 +373,6 @@
   }
 
   function lend(item, sends) {
-    const image = images.get(item);
-    if (image) {
-      image.rgba = shared(image.rgba);
-      return { image };
-    }
     const held = buffers.get(item), late = held instanceof Undrawn;
     const parcel = sends && late && !held.samples && held.send();
     if (parcel) return { handle: item, parcel, size: held.size };
@@ -462,8 +392,8 @@
     const copy = item => {
       if (item === null || typeof item !== "object") return item;
       if (!places.has(item)) {
-        if (Array.isArray(item) && !images.has(item)) return item.map(copy);
-        if (!images.has(item) && !buffers.has(item) && !lists.isPacked(item))
+        if (Array.isArray(item)) return item.map(copy);
+        if (!buffers.has(item) && !lists.isPacked(item))
           return Object.fromEntries(Object.entries(item).map(([key, value]) => [key, copy(value)]));
         places.set(item, BigInt(places.size));
         media.push(lists.isPacked(item) ? { list: item.data, rows: item.rows, cols: item.cols, holed: lists.isHoled(item) } : lend(item, sends));
@@ -474,8 +404,8 @@
   }
 
   function unpack({ value, media }, known = []) {
-    const handles = known.concat(media.map(({ image, handle, data, size, parcel, list, rows, cols, holed }) =>
-      list ? lists.load(list, rows, cols, holed) : image ? pixelMatrix(image) : resource(handle, size === undefined ? data
+    const handles = known.concat(media.map(({ handle, data, size, parcel, list, rows, cols, holed }) =>
+      list ? lists.load(list, rows, cols, holed) : resource(handle, size === undefined ? data
         : new Undrawn(parcel ? () => pictures.receive(handle.texture.format, parcel) : null, size, data))));
     const revive = item => {
       if (typeof item === "bigint") return handles[item];
@@ -488,24 +418,11 @@
 
   Object.defineProperty(globalThis, Symbol.for("gemma.media"), {
     value: Object.freeze({
-      createTexture, createAudio, createMesh, readBuffer, glance: (handle, format) => pictures.glance(handle, format), print: bytes => new Print(bytes), mediaError, textureFromPixels, texturePixels,
+      createTexture, createAudio, createMesh, readBuffer, glance: (handle, format) => pictures.glance(handle, format), print: bytes => new Print(bytes), mediaError,
       equalValues: sameValue, withGaps: lists.mark,
       get card() { return pictures.card; },
     }),
   });
-
-  function imageShape(spec, value, dims) {
-    const dimensions = images.get(value);
-    if (!dimensions || spec.items?.items?.items !== "number") return;
-    const { width, height } = dimensions;
-    const matches = (shape, n) => typeof shape.length !== "number" || shape.length === n;
-    if (matches(spec, height) && matches(spec.items, width) && matches(spec.items.items, 4)) {
-      bindLength(spec.length, height, dims, "image.height");
-      bindLength(spec.items.length, width, dims, "image.width");
-      bindLength(spec.items.items.length, 4, dims, "image.channels");
-      return { length: height, items: { length: width, items: { length: 4, items: "number" } } };
-    }
-  }
 
   function fail(path, message) {
     throw new TypeError(`${path}: ${message}`);
@@ -1322,10 +1239,6 @@
       }
       return { [key]: refined };
     }
-    if (values.length === 1) {
-      const image = imageShape(spec, values[0], dims);
-      if (image) return image;
-    }
     if (spec.optional) return { optional: specialize(spec.optional, values, dims) };
     if (spec.union) {
       return {
@@ -1486,7 +1399,7 @@
     if (value === 0) value = 0;
     if (matches(spec, value) || spec[lasting] && known.get(value) === spec) return value;
     if (spec === "any") {
-      if (buffers.has(value) || images.has(value) || lists.isPacked(value) || lists.isHoled(value) || lists.isNested(value)) return value;
+      if (buffers.has(value) || lists.isPacked(value) || lists.isHoled(value) || lists.isNested(value)) return value;
       return freezeTree(snapshot(value, path));
     }
     if (typeof spec === "string")
@@ -1509,8 +1422,6 @@
                 const data = buffers.get(checked);
                 checked = Object.freeze({ ...checked });
                 buffers.set(checked, data);
-              } else if (images.has(checked)) {
-                checked = pixelMatrix(images.get(checked));
               } else if (lists.isPacked(checked)) {
                 checked = twinOf(checked, samples.get(checked));
               } else {
@@ -1530,7 +1441,6 @@
     if (spec.fields) return passed(spec, checkedRecord(spec.fields, value, path, dims));
     if (lists.isPacked(value) && (spec.tuple || valued(spec.items))) value = lists.open(value);
     if (!Array.isArray(value) && !lists.isPacked(value)) fail(path, "expected an array");
-    if (imageShape(spec, value, dims)) return value;
     const length = value.length;
     const expected = spec.tuple ? spec.tuple.length : spec.length;
     bindLength(expected, length, dims, path);
@@ -1565,7 +1475,7 @@
     return numeric.get(spec);
   }
 
-  const compact = value => Array.isArray(value) && value.length >= LONG && !images.has(value) && lists.pack(value) || value;
+  const compact = value => Array.isArray(value) && value.length >= LONG && lists.pack(value) || value;
 
   const fitsRow = (spec, n) => spec.items === "number" ? spec.length === n : !!spec.union?.some(part => fitsRow(part, n));
 
@@ -1886,7 +1796,6 @@
     if (typeof value === "string") return 24 + value.length * 2;
     if (value === null || typeof value !== "object") return 8;
     if (lists.isPacked(value)) return value.data.byteLength;
-    if (images.has(value)) return images.get(value).rgba.byteLength;
     if (buffers.has(value)) {
       return held && value.texture ? 32 : pictures.bytesOf(value);
     }
@@ -1968,7 +1877,7 @@
     }
   }
 
-  const pictures = makePictures({ lists, light, buffers, images, Undrawn, trace, fail });
+  const pictures = makePictures({ lists, light, buffers, Undrawn, trace, fail });
   const items = makeItems({ lists, sameValue, sizeOf: value => sizeOf(value, true), emptyOutputs, ticksFor, freezeTree, trace, join: joinComponents });
   const Simulation = makeScheduler({
     evaluate, resolveValues, sameValue, emptyOutputs, items, each, holds: step => io.holds(step), begin(clock) { moment = clock; }, tidy,
@@ -1998,14 +1907,7 @@
     if (a === null || b === null || typeof a !== "object" || typeof b !== "object") return false;
     if (lists.isPacked(a) || lists.isPacked(b)) return lists.equal(a, b);
     if (Array.isArray(a)) {
-      if (!Array.isArray(b) || a.length !== b.length) return false;
-      const left = images.get(a), right = left && images.get(b);
-      if (!right) return a.every((v, i) => sameValue(v, b[i]));
-      if (left.width !== right.width) return false;
-      for (let i = 0; i < left.rgba.length; i++) {
-        if (left.rgba[i] !== right.rgba[i]) return false;
-      }
-      return true;
+      return Array.isArray(b) && a.length === b.length && a.every((v, i) => sameValue(v, b[i]));
     }
     if (Array.isArray(b)) return false;
     if ("resourceId" in a || "resourceId" in b) {
@@ -2018,7 +1920,7 @@
   }
 
   const received = (step, value) => step.spread?.length && !step.def.connect ? items.receive(step, value) : Object.freeze(checkedOutputs(step.id, step.def, step.outputs, value, { ...step.dimensions }));
-  const whole = value => buffers.has(value) || images.has(value) || lists.isPacked(value);
+  const whole = value => buffers.has(value) || lists.isPacked(value);
   const io = makeIO({ lists, sameValue, sizeOf, emptyOutputs, trace, whole, outside: clocks.outside, wall: clocks.wall, outputs: received });
 
   function standalone(kind, config, given, draft) {
@@ -2074,8 +1976,6 @@
       return JSON.stringify(text);
     }
     if (value === null || typeof value !== "object") return String(value);
-    const image = images.get(value);
-    if (image) return image.width + " × " + image.height + " RGBA";
     if (buffers.has(value)) {
       if (value.texture) {
         const { width, height } = value.texture;
@@ -2149,7 +2049,7 @@
   function isPlain(value) {
     if (typeof value === "string") return !value.startsWith("\0");
     if (value === null || typeof value !== "object") return true;
-    if (images.has(value) || buffers.has(value) || lists.isPacked(value)) return false;
+    if (buffers.has(value) || lists.isPacked(value)) return false;
     if (Array.isArray(value)) return value.every(item => typeof item === "number" || isPlain(item));
     return Object.values(value).every(isPlain);
   }
@@ -2160,8 +2060,6 @@
 
   function mediaData(value, read, pixels, bytes) {
     if (lists.isPacked(value)) return [false, bytes(value.data), value.rows, value.cols, lists.isHoled(value)];
-    const image = images.get(value);
-    if (image) return [null, image.width, image.height, bytes(image.rgba)];
     if (value.handle) {
       const { handle, width, height, format, data, error, note = error } = value;
       return [handle, data ? [width, height, format, bytes(data)] : null, note, !!error];
@@ -2261,7 +2159,7 @@
         if (this === inputs || this === value || this === all?.inputs || this === all?.outputs) read = reads(pixels, key);
         if (this === value && read) item = cardTexture(id, item);
         if (typeof item === "string" && item.startsWith("\0")) return "\0" + item;
-        if (!images.has(item) && !buffers.has(item) && !lists.isPacked(item)) return item;
+        if (!buffers.has(item) && !lists.isPacked(item)) return item;
         const data = buffers.get(item), part = item.texture ? read && looks.parts.get(item) || pictures.blank(item, unread(pixels))
           : data instanceof Undrawn && !read ? data : item;
         if (!sent.numbers.has(part)) sent.numbers.set(part, ++sent.serial);
@@ -2410,10 +2308,6 @@
       const floats = s => new Float32Array(bytes(s).buffer);
       if (handle === false) {
         shown.media.set(number, lists.load(new Float64Array(bytes(data).buffer), height, rgba, holed));
-        continue;
-      }
-      if (!handle) {
-        shown.media.set(number, pixelMatrix({width:data, height, rgba:bytes(rgba)}));
         continue;
       }
       if (handle.texture) {
@@ -2946,7 +2840,7 @@
       for (const key of Object.keys(step.locals)) {
         if (step.wired.has(key) && Object.hasOwn(config, key)) {
           const current = input(key);
-          driven[key] = images.has(current) || buffers.has(current) ? wireValue(current) : lists.open(current);
+          driven[key] = buffers.has(current) ? wireValue(current) : lists.open(current);
         }
       }
       for (const [key, group] of step.def.compounds) {
