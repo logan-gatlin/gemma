@@ -9,6 +9,7 @@ mod glimpse;
 mod group;
 mod instruments;
 mod library;
+mod marks;
 mod menu;
 mod pictures;
 mod popup;
@@ -28,7 +29,7 @@ use super::{
 };
 use crate::fonts;
 pub(super) use authoring::Authoring;
-use cables::{Connections, Ports, Ring};
+use cables::{Connections, Face, Jack, Ports, Ring};
 use cards::Wire;
 pub(super) use cards::{Canvas, Change};
 pub(super) use files::{Exit, FileBar, Gallery};
@@ -42,6 +43,8 @@ use gpui::{
 use group::scaled;
 pub(super) use group::{ADD_INPUT, ADD_OUTPUT, clear_area};
 pub(super) use library::Tray;
+use marks::Dim;
+pub(super) use marks::{Pen, plate};
 pub(super) use popup::Popup;
 use print::{Div, Part, div, drawing, image, printing, scene, symbol};
 pub(super) use remark::Remark;
@@ -116,33 +119,24 @@ fn outlines(scale: f32, colors: [Option<gpui::Hsla>; 2]) -> impl Iterator<Item =
         instruments::shape(line, inset, scale)
             .border(px(LINE * scale))
             .border_color(color)
-            .glows()
+            .dims(Dim::Glow)
     })
 }
 
-struct Ghost {
-    jack: Option<Div>,
-    row: Div,
-    plug: Option<Div>,
-}
-
 #[derive(Clone, Copy)]
-enum Guise<'a> {
-    Live(&'a Ports),
+enum Guise {
+    Live,
     Preview,
     Stocked(f32),
 }
 
 impl Editor {
-    fn card(&self, id: &str, ports: &Ports, cx: &mut Context<Self>) -> Div {
+    fn card(&self, id: &str, cx: &mut Context<Self>) -> Div {
         let data = self.card_data(id);
         match self.place_of(id).expect("a card of the graph") {
-            Place::Node(node) => {
-                let guise = Guise::Live(ports);
-                self.render_card(data, &node.kind, guise, cx)
-            }
-            Place::Group(group) => self.group_card(data, group, ports, cx),
-            Place::Inlet(_) | Place::Outlet(_) => self.panel_card(data, ports, cx),
+            Place::Node(node) => self.render_card(data, &node.kind, Guise::Live, cx),
+            Place::Group(group) => self.group_card(data, group, cx),
+            Place::Inlet(_) | Place::Outlet(_) => self.panel_card(data, cx),
         }
     }
 
@@ -150,21 +144,17 @@ impl Editor {
         &self,
         data: CardData<'_>,
         kind: &str,
-        guise: Guise<'_>,
+        guise: Guise,
         cx: &mut Context<Self>,
     ) -> Div {
-        let connections = match guise {
-            Guise::Live(ports) => Some(ports),
-            _ => None,
-        };
-        let preview = connections.is_none();
+        let preview = !matches!(guise, Guise::Live);
         let definition = &self.worker.library[kind];
         let id = data.id;
         let spec = data.spec;
         let scale = self.camera.scale();
         let unit = |n| px(n * scale);
         let chosen = match guise {
-            Guise::Live(_) => f32::from(u8::from(self.chosen(data))),
+            Guise::Live => f32::from(u8::from(self.chosen(data))),
             Guise::Preview => 1.,
             Guise::Stocked(lift) => lift,
         };
@@ -224,20 +214,22 @@ impl Editor {
                     (chosen > 0.).then(|| gpui::Hsla::from(rgb(BLUE)).opacity(chosen)),
                 ],
             ))
-            .children(self.port_labels(data, !preview, false, cx))
-            .children(self.jacks(data, connections));
-        for (i, (name, group)) in spec.variadic.iter().enumerate() {
-            let slot = spec.inputs.len() + i;
-            let ghost = self.ghost(data, (true, name), slot, connections);
-            let row = ghost.row.when(!group.pinned.is_empty(), |s| {
+            .children(self.port_labels(data, !preview, false, cx));
+        for (i, group) in spec.variadic.values().enumerate() {
+            let row = self.spare_row(data, true, spec.inputs.len() + i);
+            card = card.child(row.when(!group.pinned.is_empty(), |s| {
                 s.child(
                     muted(format!("{} pinned", group.pinned.len()))
                         .text_color(rgb(instruments::LEGEND))
                         .text_size(unit(12.))
                         .flex_none(),
                 )
-            });
-            card = card.children(ghost.jack).child(row).children(ghost.plug);
+            }));
+        }
+        if preview {
+            let jacks = self.sockets(data, None).into_iter();
+            let jacks = jacks.chain(self.spares(data, None));
+            card = card.children(jacks.map(|jack| jack.draw(scale)));
         }
         card.when(matches!(guise, Guise::Preview), |card| {
             let cover = div().absolute().inset_0();
@@ -354,43 +346,113 @@ impl Editor {
         })
     }
 
-    fn jacks(&self, data: CardData<'_>, held: Option<&Ports>) -> Vec<Div> {
-        let scale = self.camera.scale();
+    fn jacks(&self, id: &str, held: &Ports) -> Vec<Jack> {
+        let data = self.card_data(id);
+        let mut jacks = self.sockets(data, Some(held));
+        match self.place_of(id) {
+            Some(Place::Node(_)) => jacks.extend(self.spares(data, Some(held))),
+            Some(Place::Inlet(_)) => {
+                let slot = data.spec.outputs.len();
+                jacks.push(self.spare(data, (false, NEW_PORT), slot, Some(held)));
+            }
+            Some(Place::Outlet(_)) => {
+                let slot = data.spec.inputs.len();
+                jacks.push(self.spare(data, (true, NEW_PORT), slot, Some(held)));
+            }
+            _ => {}
+        }
+        jacks
+    }
+
+    fn sockets(&self, data: CardData<'_>, held: Option<&Ports>) -> Vec<Jack> {
         let mut jacks = Vec::new();
         for (input, ports) in [(true, &data.spec.inputs), (false, &data.spec.outputs)] {
             for (i, name) in ports.keys().enumerate() {
                 if data.layout.hidden.contains(&(input, i)) {
                     continue;
                 }
-                let center = data.layout.ports.offset(input, i) * scale;
-                let port = held
+                let mount = held
                     .and_then(|held| held.get(input, name))
                     .unwrap_or_else(|| cable::Port::new(input, false).into());
                 let lit = held.is_some() && self.hovers(data.id, name, input);
                 let marked = |s: &Socket| s.matches(data.id, name, input);
-                let idle = input && data.spec.unused.contains(name) && port.open();
-                if (idle || held.is_some() && self.controls.closed.iter().any(marked))
-                    && let Some(cap) = self
-                        .worker
-                        .library
-                        .values()
-                        .find_map(|kind| kind.display.port_cap.as_ref())
-                {
-                    jacks.push(
-                        cables::port(port, center, scale, Ring::add(lit))
-                            .child(scene(cap).absolute().inset_0().size_full()),
-                    );
-                    continue;
-                }
-                let ring = if input {
+                let idle = input && data.spec.unused.contains(name) && mount.open();
+                let closed = idle || held.is_some() && self.controls.closed.iter().any(marked);
+                let mut kinds = self.worker.library.values();
+                let cap = closed
+                    .then(|| kinds.find_map(|kind| kind.display.port_cap.clone()))
+                    .flatten();
+                let ring = if cap.is_some() {
+                    Ring::add(lit)
+                } else if input {
                     Ring::input(data.role(name), lit)
                 } else {
                     Ring::output(lit)
                 };
-                jacks.push(cables::port(port, center, scale, ring).cursor(CursorStyle::OpenHand));
+                jacks.push(Jack {
+                    mount,
+                    center: data.layout.ports.offset(input, i),
+                    ring,
+                    face: cap.map_or(Face::Port, Face::Cap),
+                });
             }
         }
         jacks
+    }
+
+    fn spares(&self, data: CardData<'_>, held: Option<&Ports>) -> impl Iterator<Item = Jack> {
+        let names = data.spec.variadic.keys().enumerate();
+        let slot = data.spec.inputs.len();
+        names.map(move |(i, name)| self.spare(data, (true, name), slot + i, held))
+    }
+
+    fn spare(
+        &self,
+        data: CardData<'_>,
+        (input, name): (bool, &str),
+        slot: usize,
+        held: Option<&Ports>,
+    ) -> Jack {
+        let mount = held.and_then(|held| held.get(input, name));
+        let hovered = held.is_some() && self.hovers(data.id, name, input);
+        let tint = if hovered || self.offers(input) {
+            BLUE
+        } else {
+            0x95adc6
+        };
+        Jack {
+            face: Face::Spare(mount.is_none().then_some(tint)),
+            mount: mount.unwrap_or_else(|| cable::Port::Open.into()),
+            center: data.layout.ports.offset(input, slot),
+            ring: Ring::add(hovered),
+        }
+    }
+
+    fn offers(&self, input: bool) -> bool {
+        let wire = self.wire_source.as_ref();
+        wire.is_some_and(|wire| wire.from_input() != input)
+    }
+
+    fn spare_row(&self, data: CardData<'_>, input: bool, slot: usize) -> Div {
+        let layout = &data.layout.ports;
+        let unit = |n| px(n * self.camera.scale());
+        let center = layout.offset(input, slot) * self.camera.scale();
+        row()
+            .absolute()
+            .top(center.y - unit(PORT_RADIUS))
+            .h(unit(2. * PORT_RADIUS))
+            .map(|s| {
+                if input {
+                    s.left(center.x - unit(PORT_RADIUS)).right(unit(INSET))
+                } else {
+                    s.left(unit(INSET))
+                        .right(unit(layout.inset - PORT_RADIUS))
+                        .flex_row_reverse()
+                }
+            })
+            .cursor_pointer()
+            .when(self.offers(input), |s| s.cursor(CursorStyle::Crosshair))
+            .justify_end()
     }
 
     fn port_labels(
@@ -403,7 +465,8 @@ impl Editor {
         let scale = self.camera.scale();
         let print = &data.layout.print;
         let opacity = print.opacity(scale);
-        if opacity == 0. {
+        let dims = live && print::printing();
+        if opacity == 0. && !dims {
             return vec![];
         }
         let quiet = self.drag.is_none() && self.wire_source.is_none();
@@ -425,7 +488,13 @@ impl Editor {
         };
         let printed = |ink| {
             div()
-                .opacity(opacity)
+                .map(|s| {
+                    if dims {
+                        s.dims(Dim::Legend)
+                    } else {
+                        s.opacity(opacity)
+                    }
+                })
                 .text_size(px(print.size * scale))
                 .line_height(px(print.line * scale))
                 .font_weight(FontWeight(print.weight))
@@ -541,55 +610,6 @@ impl Editor {
                 .child(lower.border_r(px(scale)).rounded_br(corner))
         });
         data.layout.shown().map(label).chain(bus).collect()
-    }
-
-    fn ghost(
-        &self,
-        data: CardData<'_>,
-        (input, name): (bool, &str),
-        slot: usize,
-        held: Option<&Ports>,
-    ) -> Ghost {
-        let layout = &data.layout.ports;
-        let scale = self.camera.scale();
-        let unit = |n| px(n * scale);
-        let center = layout.offset(input, slot) * scale;
-        let receiver = held.and_then(|held| held.get(input, name));
-        let hovered = held.is_some() && self.hovers(data.id, name, input);
-        let holding = self.wire_source.as_ref();
-        let holding = holding.is_some_and(|wire| wire.from_input() != input);
-        let active = hovered || holding;
-        let tint = if active { BLUE } else { 0x95adc6 };
-        let port = |mount| cables::port(mount, center, scale, Ring::add(hovered));
-        let open = receiver.is_none();
-        let row = row()
-            .absolute()
-            .top(center.y - unit(PORT_RADIUS))
-            .h(unit(2. * PORT_RADIUS))
-            .map(|s| {
-                if input {
-                    s.left(center.x - unit(PORT_RADIUS)).right(unit(INSET))
-                } else {
-                    s.left(unit(INSET))
-                        .right(unit(layout.inset - PORT_RADIUS))
-                        .flex_row_reverse()
-                }
-            })
-            .cursor_pointer()
-            .when(holding, |s| s.cursor(CursorStyle::Crosshair))
-            .child(
-                self::row()
-                    .size(unit(2. * PORT_RADIUS))
-                    .justify_center()
-                    .when(!open, |s| s.invisible())
-                    .child(symbol("ghost-plus.svg", unit(21.), tint)),
-            )
-            .justify_between();
-        Ghost {
-            jack: open.then(|| port(cable::Port::Open.into())),
-            row,
-            plug: receiver.map(port),
-        }
     }
 
     fn port_tooltip(&self, view: gpui::Size<Pixels>) -> Option<impl IntoElement> {
@@ -773,7 +793,7 @@ impl Editor {
 
     fn workspace(
         &self,
-        backdrop: AnyElement,
+        backdrop: Vec<AnyElement>,
         lights: Vec<Light>,
         cards: Vec<Div>,
         moving: cables::Moving,
@@ -789,7 +809,7 @@ impl Editor {
                 BG
             }))
             .overflow_hidden()
-            .child(div().absolute().size_full().child(backdrop))
+            .child(div().absolute().size_full().children(backdrop))
             .child(self.lights(lights, cx))
             .children(cards)
             .child(self.pulse())
@@ -833,7 +853,7 @@ impl Editor {
                 }
                 this.move_selection();
                 this.update_hover();
-                cx.notify();
+                this.redraw(cx);
             }))
     }
 }
@@ -919,6 +939,7 @@ impl Render for Editor {
             let seen = path.visible_in(viewport - self.camera.pan);
             let source = self.worker.snapshot.routes.source(&wire.from);
             wires.push(Wire {
+                to: wire.to.clone(),
                 path,
                 look: Look {
                     live: self.flows(wire),
@@ -937,6 +958,9 @@ impl Render for Editor {
                 visible.push(source.node.clone());
             }
         }
+        self.canvas
+            .routes()
+            .forget(self.worker.snapshot.graph.connections.len());
         let moving = self.moving(&mut connections, aim.as_ref());
         let ports = connections.by_card();
         if mechanical || sliding || guiding || diving {

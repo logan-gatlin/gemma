@@ -18,7 +18,8 @@ use gpui_component::{
     input::{self, Input, InputEvent, InputState},
     scroll::{Scrollbar, ScrollbarHandle, ScrollbarMode},
 };
-use print::{Pose, Print};
+use marks::Pose;
+use print::{Keep, Print};
 pub(super) use shelves::OWN;
 use shelves::{Arrangement, PROJECT, Pile, Rack, Sign, Spot, Ware};
 use std::{cell::Cell, sync::Arc};
@@ -498,8 +499,8 @@ struct Device {
     editor: WeakEntity<Editor>,
     kind: String,
     look: Look,
-    rest: Option<Edition>,
-    lifted: Option<Edition>,
+    rest: Keep<(Stand, usize)>,
+    lifted: Keep<(Stand, usize)>,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -533,15 +534,6 @@ impl Stand {
     }
 }
 
-struct Edition {
-    stand: Stand,
-    version: usize,
-    pixels: f32,
-    rem: Pixels,
-    text: gpui::TextStyle,
-    print: Option<Rc<Print>>,
-}
-
 impl Device {
     fn card(
         editor: &WeakEntity<Editor>,
@@ -563,37 +555,19 @@ impl Device {
 
     fn print(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<Rc<Print>> {
         let Look { stand, version, .. } = self.look;
-        let (pixels, rem) = (window.scale_factor(), window.rem_size());
-        let text = window.text_style();
         let edition = if stand.lifted {
             &mut self.lifted
         } else {
             &mut self.rest
         };
-        if let Some(old) = edition
-            && old.stand == stand
-            && old.version == version
-            && (old.pixels, old.rem) == (pixels, rem)
-            && old.text == text
-        {
-            return old.print.clone();
-        }
-        let _span = profiler::node_span("library: print", &self.kind);
         let (editor, kind) = (&self.editor, &self.kind);
-        let lift = f32::from(u8::from(stand.lifted));
-        let print = Print::new(stand.bounds.size, window, cx, |cx| {
-            Self::card(editor, kind, stand.bounds, stand.scale, lift, cx)
-        });
-        let print = print.map(Rc::new);
-        *edition = Some(Edition {
-            stand,
-            version,
-            pixels,
-            rem,
-            text,
-            print: print.clone(),
-        });
-        print
+        edition.get((stand, version), window, |_, window| {
+            let _span = profiler::node_span("library: print", kind);
+            let lift = f32::from(u8::from(stand.lifted));
+            Print::new(stand.bounds.size, window, cx, |cx| {
+                Self::card(editor, kind, stand.bounds, stand.scale, lift, cx)
+            })
+        })
     }
 }
 
@@ -612,6 +586,7 @@ impl Render for Device {
                     scale: growth,
                     text: look.text / stand.scale,
                     glow: look.lift,
+                    ..Pose::STILL
                 }
             };
             return whole.child(print.show(pose));
@@ -1723,8 +1698,8 @@ impl Editor {
                     editor,
                     kind: spot.key.clone(),
                     look,
-                    rest: None,
-                    lifted: None,
+                    rest: Keep::default(),
+                    lifted: Keep::default(),
                 })
             });
             let same = known && device.read(cx).look == look;

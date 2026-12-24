@@ -154,15 +154,12 @@ impl Editor {
                     })
                     .when(!group.members.is_empty(), |s| {
                         s.child(
-                            canvas(
-                                |_, _, _| (),
-                                move |bounds, _, window, _| {
-                                    let origin = bounds.origin - shift - point(u(1.), u(1.));
-                                    if let Some(glimpse) = &glimpse {
-                                        glimpse.paint(origin, scale, window);
-                                    }
-                                },
-                            )
+                            drawing(scale, move |bounds, scale, pen| {
+                                let origin = bounds.origin - shift - point(u(1.), u(1.));
+                                if let Some(glimpse) = &glimpse {
+                                    glimpse.paint(origin, scale, pen);
+                                }
+                            })
                             .absolute()
                             .size_full(),
                         )
@@ -216,7 +213,6 @@ impl Editor {
         &self,
         data: CardData<'_>,
         group: &NodeGroup,
-        ports: &Ports,
         cx: &mut Context<Self>,
     ) -> Div {
         let scale = self.camera.scale();
@@ -267,15 +263,9 @@ impl Editor {
             .child(self.window_inside(data, group, &troubles))
             .children(self.port_labels(data, true, false, cx))
             .children(outlines(scale, lines))
-            .children(self.jacks(data, Some(ports)))
     }
 
-    pub(super) fn panel_card(
-        &self,
-        data: CardData<'_>,
-        ports: &Ports,
-        cx: &mut Context<Self>,
-    ) -> Div {
+    pub(super) fn panel_card(&self, data: CardData<'_>, cx: &mut Context<Self>) -> Div {
         let scale = self.camera.scale();
         let (icon, title, input) = match self.place_of(data.id) {
             Some(Place::Inlet(_)) => ("inlet.svg", "Inputs", false),
@@ -293,7 +283,6 @@ impl Editor {
             scale,
             data.layout.ports.inset,
         );
-        let ghost = self.ghost(data, (input, NEW_PORT), slot, Some(ports));
         self.shell(Housing::Panel, data.layout, cx)
             .child(header.child(instruments::grip(scale)))
             .children(self.port_labels(data, true, true, cx))
@@ -304,10 +293,7 @@ impl Editor {
                     self.chosen(data).then(|| rgb(BLUE).into()),
                 ],
             ))
-            .children(self.jacks(data, Some(ports)))
-            .children(ghost.jack)
-            .child(ghost.row)
-            .children(ghost.plug)
+            .child(self.spare_row(data, input, slot))
     }
 
     pub(super) fn chosen(&self, data: CardData<'_>) -> bool {

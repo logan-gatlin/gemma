@@ -228,7 +228,7 @@ pub(crate) fn fader(n: f64, i: usize, scale: f32) -> Div {
 }
 
 fn checkerboard(tint: gpui::Rgba, scale: f32) -> impl IntoElement {
-    drawing(scale, move |bounds, scale, window| {
+    drawing(scale, move |bounds, scale, pen| {
         let dark = rgb(0x969fa2).blend(tint);
         let cell = size(bounds.size.width / 20., bounds.size.height / 4.);
         for y in 0..4 {
@@ -241,7 +241,7 @@ fn checkerboard(tint: gpui::Rgba, scale: f32) -> impl IntoElement {
                     (19, 3) => corners.bottom_right = radius,
                     _ => {}
                 }
-                window.paint_quad(fill(Bounds::new(origin, cell), dark).corner_radii(corners));
+                pen.quad(fill(Bounds::new(origin, cell), dark).corner_radii(corners));
             }
         }
     })

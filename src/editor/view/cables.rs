@@ -1,7 +1,11 @@
-use super::*;
+use super::{
+    marks::{Pen, Pose, Sheet},
+    *,
+};
+use crate::editor::surface::Drawing;
 use cable::{Head, Joint, Port};
 use instruments::ramp;
-use wires::polygon;
+use std::sync::Arc;
 
 #[derive(Clone, PartialEq)]
 pub(super) struct Mount {
@@ -99,7 +103,7 @@ impl<'a> Connections<'a> {
     }
 }
 
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy, Default, PartialEq)]
 pub(super) struct Ring {
     color: Option<u32>,
     lit: bool,
@@ -141,57 +145,56 @@ impl Fitting {
         self.center + offset * self.scale
     }
 
-    fn disk(&self, radius: f32, background: impl Into<gpui::Background>, window: &mut Window) {
+    fn disk(&self, radius: f32, background: impl Into<gpui::Background>, pen: &mut Pen) {
         let r = px(radius * self.scale);
         let bounds = Bounds::new(self.center - point(r, r), size(r * 2., r * 2.));
-        window.paint_quad(fill(bounds, background).corner_radii(r));
+        pen.quad(fill(bounds, background).corner_radii(r));
     }
 
-    fn shadow(&self, radius: f32, depth: f32, window: &mut Window) {
+    fn shadow(&self, radius: f32, depth: f32, pen: &mut Pen) {
         let r = px(radius * self.scale);
         let bounds = Bounds::new(self.center - point(r, r), size(r * 2., r * 2.));
-        window.paint_drop_shadows(
-            bounds,
-            r.into(),
-            &[gpui::BoxShadow {
-                color: rgba(0x03070b8f).into(),
-                offset: pos(0., depth * self.scale),
-                blur_radius: px(depth * 1.3 * self.scale),
-                spread_radius: px(0.),
-                inset: false,
-            }],
-        );
+        let shadow = gpui::BoxShadow {
+            color: rgba(0x03070b8f).into(),
+            offset: pos(0., depth * self.scale),
+            blur_radius: px(depth * 1.3 * self.scale),
+            spread_radius: px(0.),
+            inset: false,
+        };
+        pen.shadow(bounds, r, shadow);
     }
 
-    fn line(&self, a: Pos, b: Pos, width: f32, color: u32, window: &mut Window) {
-        let mut path = gpui::PathBuilder::stroke(px(width * self.scale));
-        path.move_to(self.at(a));
-        path.line_to(self.at(b));
-        if let Ok(path) = path.build() {
-            window.paint_path(path, rgb(color));
-        }
+    fn lines(
+        &self,
+        ends: impl IntoIterator<Item = [Pos; 2]>,
+        width: f32,
+        color: u32,
+        pen: &mut Pen,
+    ) {
+        let ends = ends.into_iter().map(|ends| ends.map(|at| self.at(at)));
+        pen.lines(ends, width * self.scale, rgb(color));
     }
 
-    fn socket(&self, window: &mut Window) {
-        self.disk(cable::LIP, ramp(0x636a6e, 0x353b3f), window);
-        self.disk(11.4, ramp(0xedf0ee, 0x8e9698), window);
-        self.disk(9.1, ramp(0x676e72, 0xe7ebea), window);
-        self.disk(7.6, ramp(0x141a1e, 0x50595e), window);
-        self.disk(6.0, rgb(0x1b2327), window);
+    fn socket(&self, pen: &mut Pen) {
+        self.disk(cable::LIP, ramp(0x636a6e, 0x353b3f), pen);
+        self.disk(11.4, ramp(0xedf0ee, 0x8e9698), pen);
+        self.disk(9.1, ramp(0x676e72, 0xe7ebea), pen);
+        self.disk(7.6, ramp(0x141a1e, 0x50595e), pen);
+        self.disk(6.0, rgb(0x1b2327), pen);
     }
 
-    fn ring(&self, ring: Ring, window: &mut Window) {
+    fn ring(&self, ring: Ring, pen: &mut Pen) {
         let color = ring.color.unwrap_or(0x5f6a72);
         if ring.lit {
-            self.disk(PORT_RADIUS + 1.75, rgb(color), window);
+            self.disk(PORT_RADIUS + 1.75, rgb(color), pen);
         } else if ring.color.is_some() {
-            self.disk(PORT_RADIUS + 0.5, rgb(color), window);
+            self.disk(PORT_RADIUS + 0.5, rgb(color), pen);
         } else {
-            self.shadow(cable::LIP, 1.35, window);
+            self.shadow(cable::LIP, 1.35, pen);
         }
     }
 
-    fn boot(&self, direction: Pos, length: f32, window: &mut Window) {
+    fn boot(&self, direction: Pos, length: f32, pen: &mut Pen) {
         if length <= 6. {
             return;
         }
@@ -205,44 +208,37 @@ impl Fitting {
             local(length - 2., 5.),
             local(0., 8.),
         ];
-        polygon(sleeve.map(|p| self.at(p)), ramp(0x5b636a, 0x0d1217), window);
-        for x in [13., 17., 21.] {
-            if x + 1. < length {
-                self.line(local(x, -4.7), local(x, 4.7), 1.3, 0x151a1f, window);
-                self.line(
-                    local(x + 1., -4.7),
-                    local(x + 1., 2.8),
-                    0.7,
-                    0x60676c,
-                    window,
-                );
-            }
-        }
+        pen.polygon(sleeve.map(|p| self.at(p)), ramp(0x5b636a, 0x0d1217));
+        let ridges = [13., 17., 21.].into_iter().filter(|x| x + 1. < length);
+        let groove = |x| [local(x, -4.7), local(x, 4.7)];
+        let glint = |x| [local(x + 1., -4.7), local(x + 1., 2.8)];
+        self.lines(ridges.clone().map(groove), 1.3, 0x151a1f, pen);
+        self.lines(ridges.map(glint), 0.7, 0x60676c, pen);
     }
 
-    fn cap(&self, angle: f32, turn: f32, window: &mut Window) {
-        self.shadow(cable::CAP, 3. - 1.5 * turn, window);
-        self.disk(cable::CAP, ramp(0x182434, 0x0a101b), window);
-        self.disk(9.4, ramp(0x8bbaf7, 0x285caa), window);
-        self.disk(7.6, ramp(0x7d8893, 0x1a2229), window);
+    fn cap(&self, angle: f32, turn: f32, pen: &mut Pen) {
+        self.shadow(cable::CAP, 3. - 1.5 * turn, pen);
+        self.disk(cable::CAP, ramp(0x182434, 0x0a101b), pen);
+        self.disk(9.4, ramp(0x8bbaf7, 0x285caa), pen);
+        self.disk(7.6, ramp(0x7d8893, 0x1a2229), pen);
         let index = angle + 70_f32.to_radians() * (1. - turn);
         let radial = pos(index.cos(), index.sin());
-        self.line(radial * 6.2, radial * 10., 2., 0xffffff, window);
+        self.lines([[radial * 6.2, radial * 10.]], 2., 0xffffff, pen);
     }
 
-    fn loose(&self, head: Head, turn: f32, window: &mut Window) {
-        self.boot(head.axis() * -1., cable::BODY, window);
-        self.cap(head.angle + std::f32::consts::PI, turn, window);
+    fn loose(&self, head: Head, turn: f32, pen: &mut Pen) {
+        self.boot(head.axis() * -1., cable::BODY, pen);
+        self.cap(head.angle + std::f32::consts::PI, turn, pen);
     }
 
-    fn paint(&self, mount: &Mount, ring: Ring, window: &mut Window) {
+    fn paint(&self, mount: &Mount, ring: Ring, pen: &mut Pen) {
         let &Mount {
             port,
             angle,
             ref branches,
         } = mount;
-        self.ring(ring, window);
-        self.socket(window);
+        self.ring(ring, pen);
+        self.socket(pen);
         let offset = |x, lift| Self {
             center: self.at(pos(x, 0.)),
             scale: self.scale * cable::magnification(lift),
@@ -251,8 +247,8 @@ impl Fitting {
             Port::Open => {}
             Port::Joined(joint) => {
                 let plug = offset(joint.shoulder, joint.lift);
-                plug.boot(cable::axis(angle) * -1., cable::BODY, window);
-                plug.cap(angle + std::f32::consts::PI, joint.turn, window);
+                plug.boot(cable::axis(angle) * -1., cable::BODY, pen);
+                plug.cap(angle + std::f32::consts::PI, joint.turn, pen);
             }
             Port::Feed {
                 input,
@@ -265,10 +261,10 @@ impl Fitting {
                 let bearing = if input { std::f32::consts::PI } else { 0. };
                 let outlet = offset(sign * joint.shoulder, joint.lift);
                 for branch in branches {
-                    outlet.boot(cable::axis(*branch), cable::BODY, window);
+                    outlet.boot(cable::axis(*branch), cable::BODY, pen);
                 }
                 if connected {
-                    outlet.boot(cable::axis(angle), cable::BODY, window);
+                    outlet.boot(cable::axis(angle), cable::BODY, pen);
                 }
                 if x > 0. {
                     let length = (x * 0.5 + 2.).min(cable::BODY);
@@ -279,19 +275,48 @@ impl Fitting {
                         let (a, b) = if input { (tail, root) } else { (root, tail) };
                         WirePath::new(a, b, None, self.scale)
                             .raised(tip_lift)
-                            .paint(Look::LIVE, outlet.center, window);
+                            .paint(Look::LIVE, outlet.center, pen);
                     }
-                    outlet.boot(pos(sign, 0.), length, window);
-                    plug.boot(pos(-sign, 0.), length, window);
-                    plug.cap(bearing + std::f32::consts::PI, 0., window);
+                    outlet.boot(pos(sign, 0.), length, pen);
+                    plug.boot(pos(-sign, 0.), length, pen);
+                    plug.cap(bearing + std::f32::consts::PI, 0., pen);
                 }
-                outlet.cap(bearing + angle, joint.turn, window);
+                outlet.cap(bearing + angle, joint.turn, pen);
             }
         }
     }
 }
 
-pub(super) fn port(mount: Mount, center: Pos, scale: f32, ring: Ring) -> Div {
+#[derive(PartialEq)]
+pub(super) enum Face {
+    Port,
+    Cap(Arc<Drawing>),
+    Spare(Option<u32>),
+}
+
+#[derive(PartialEq)]
+pub(super) struct Jack {
+    pub mount: Mount,
+    pub center: Pos,
+    pub ring: Ring,
+    pub face: Face,
+}
+
+impl Jack {
+    pub fn draw(&self, scale: f32) -> Div {
+        let port = port(self.mount.clone(), self.center * scale, scale, self.ring);
+        match &self.face {
+            Face::Port => port.cursor(CursorStyle::OpenHand),
+            Face::Cap(cap) => port.child(scene(cap).absolute().inset_0().size_full()),
+            Face::Spare(tint) => port.children(tint.map(|tint| {
+                let plus = symbol("ghost-plus.svg", px(21. * scale), tint);
+                row().absolute().inset_0().justify_center().child(plus)
+            })),
+        }
+    }
+}
+
+fn port(mount: Mount, center: Pos, scale: f32, ring: Ring) -> Div {
     let port = mount.port;
     let (start, end) = port.span();
     let offset = pos(start, -PORT_RADIUS) * scale;
@@ -305,12 +330,12 @@ pub(super) fn port(mount: Mount, center: Pos, scale: f32, ring: Ring) -> Div {
             s.cursor(CursorStyle::OpenHand)
         })
         .child(
-            drawing(scale, move |bounds, scale, window| {
+            drawing(scale, move |bounds, scale, pen| {
                 Fitting {
                     center: bounds.origin - pos(start, -PORT_RADIUS) * scale,
                     scale,
                 }
-                .paint(&mount, ring, window)
+                .paint(&mount, ring, pen)
             })
             .size_full(),
         )
@@ -520,23 +545,25 @@ impl Editor {
             .child(
                 canvas(
                     |_, _, _| (),
-                    move |bounds, _, window, _| {
-                        let origin = bounds.origin + pan;
-                        for (path, _) in &moving.loose {
-                            path.paint(Look::LIVE, origin, window);
-                        }
-                        for (path, tip) in moving.loose {
-                            let (head, turn) = match tip {
-                                Tip::Seated => continue,
-                                Tip::Input => (path.head(), 0.),
-                                Tip::Output(turn) => (path.output_head(), turn),
-                            };
-                            Fitting {
-                                center: origin + head.shoulder,
-                                scale: path.paint_scale,
+                    move |bounds, _, window, cx| {
+                        let sheet = Sheet::drawn(window, |pen| {
+                            for (path, _) in &moving.loose {
+                                path.paint(Look::LIVE, Pos::default(), pen);
                             }
-                            .loose(head, turn, window);
-                        }
+                            for (path, tip) in moving.loose {
+                                let (head, turn) = match tip {
+                                    Tip::Seated => continue,
+                                    Tip::Input => (path.head(), 0.),
+                                    Tip::Output(turn) => (path.output_head(), turn),
+                                };
+                                Fitting {
+                                    center: head.shoulder,
+                                    scale: path.paint_scale,
+                                }
+                                .loose(head, turn, pen);
+                            }
+                        });
+                        sheet.paint(bounds.origin + pan, Pose::STILL, window, cx);
                     },
                 )
                 .size_full(),

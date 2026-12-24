@@ -1,19 +1,18 @@
 use super::{
-    surface::{Pen, Shape},
+    marks::{Dim, Line, Pen, Pose, Sheet, Stamp},
     *,
 };
 use crate::editor::surface::Drawing;
 use gpui::{
-    AnyElement, App, AvailableSpace, BoxShadow, ContentMask, Corners, Display, Element, ElementId,
-    GlobalElementId, Hsla, InspectorElementId, Interactivity, LayoutId, Length, LineLayout,
-    ObjectFit, PaintQuad, Refineable, RenderImage, ShapedLine, SharedString, Style,
-    StyleRefinement, StyledText, TextAlign, TextLayout, TextStyleRefinement, TransformationMatrix,
-    Visibility, WrapBoundary,
+    AnyElement, App, AvailableSpace, BoxShadow, Display, Element, ElementId, GlobalElementId, Hsla,
+    InspectorElementId, Interactivity, LayoutId, Length, ObjectFit, PaintQuad, Refineable,
+    RenderImage, SharedString, Style, StyleRefinement, StyledText, TextAlign, TextLayout,
+    TextStyleRefinement, Visibility,
 };
 use std::{cell::Cell, sync::Arc};
 
 pub(super) type Div = Part<gpui::Div>;
-type Paint = Rc<dyn Fn(Bounds<Pixels>, f32, &mut Window)>;
+type Paint = Rc<dyn Fn(Bounds<Pixels>, f32, &mut Pen)>;
 
 thread_local! {
     static PRINTING: Cell<bool> = const { Cell::new(false) };
@@ -29,7 +28,7 @@ pub(super) struct Part<E> {
 }
 
 enum Ink {
-    Parts { parts: Vec<AnyElement>, glows: bool },
+    Parts(Vec<AnyElement>, Option<Dim>),
     Paint(Paint, f32),
     Scene(Arc<Drawing>),
     Image(Arc<RenderImage>),
@@ -45,21 +44,22 @@ fn part<E>(element: E, ink: impl FnOnce() -> Ink) -> Part<E> {
 
 #[track_caller]
 pub(super) fn div() -> Div {
-    part(gpui::div(), || Ink::Parts {
-        parts: vec![],
-        glows: false,
-    })
+    part(gpui::div(), || Ink::Parts(vec![], None))
 }
 
 pub(super) fn drawing(
     scale: f32,
-    paint: impl Fn(Bounds<Pixels>, f32, &mut Window) + 'static,
+    paint: impl Fn(Bounds<Pixels>, f32, &mut Pen) + 'static,
 ) -> Part<gpui::Canvas<()>> {
     let paint: Paint = Rc::new(paint);
     let ink = paint.clone();
     let element = canvas(
         |_, _, _| (),
-        move |bounds, _, window, _| paint(bounds, scale, window),
+        move |bounds, _, window, cx| {
+            let room = Bounds::new(Pos::default(), bounds.size);
+            let sheet = Sheet::drawn(window, |pen| paint(room, scale, pen));
+            sheet.paint(bounds.origin, Pose::STILL, window, cx);
+        },
     );
     part(element, || Ink::Paint(ink, scale))
 }
@@ -69,7 +69,11 @@ pub(super) fn scene(scene: &Arc<Drawing>) -> Part<gpui::Canvas<()>> {
     let scene = scene.clone();
     let element = canvas(
         |_, _, _| (),
-        move |bounds, _, window, cx| scene.paint(bounds, window, cx),
+        move |bounds, _, window, cx| {
+            let room = Bounds::new(Pos::default(), bounds.size);
+            let sheet = Sheet::drawn(window, |pen| scene.draw(room, pen));
+            sheet.paint(bounds.origin, Pose::STILL, window, cx);
+        },
     );
     part(element, || Ink::Scene(ink))
 }
@@ -102,9 +106,9 @@ impl Div {
         }
     }
 
-    pub(super) fn glows(mut self) -> Self {
-        if let Some(Ink::Parts { glows, .. }) = &mut self.ink {
-            *glows = true;
+    pub(super) fn dims(mut self, by: Dim) -> Self {
+        if let Some(Ink::Parts(_, dim)) = &mut self.ink {
+            *dim = Some(by);
         }
         self
     }
@@ -127,7 +131,7 @@ impl<E: StatefulInteractiveElement> StatefulInteractiveElement for Part<E> {}
 impl<E: ParentElement> ParentElement for Part<E> {
     fn extend(&mut self, elements: impl IntoIterator<Item = AnyElement>) {
         match &mut self.ink {
-            Some(Ink::Parts { parts, .. }) => parts.extend(elements),
+            Some(Ink::Parts(parts, _)) => parts.extend(elements),
             _ => self.element.extend(elements),
         }
     }
@@ -232,7 +236,7 @@ struct Laid {
 }
 
 enum Matter {
-    Parts { parts: Vec<Laid>, glows: bool },
+    Parts(Vec<Laid>, Option<Dim>),
     Text(TextLayout, TextAlign, Hsla),
     Paint(Paint, f32),
     Scene(Arc<Drawing>, TextStyleRefinement),
@@ -263,17 +267,15 @@ fn lay(
     text.refine(&style.text);
     let mut ids = vec![];
     let matter = match ink {
-        Ink::Parts { parts, glows } => {
-            window.with_text_style(Some(style.text.clone()), |window| {
-                let parts: Option<Vec<_>> = parts
-                    .iter_mut()
-                    .map(|part| lay(part, &text, window, cx))
-                    .collect();
-                let (parts, glows) = (parts?, *glows);
-                ids.extend(parts.iter().map(|part| part.id));
-                Some(Matter::Parts { parts, glows })
-            })?
-        }
+        Ink::Parts(parts, dim) => window.with_text_style(Some(style.text.clone()), |window| {
+            let parts: Option<Vec<_>> = parts
+                .iter_mut()
+                .map(|part| lay(part, &text, window, cx))
+                .collect();
+            let parts = parts?;
+            ids.extend(parts.iter().map(|part| part.id));
+            Some(Matter::Parts(parts, *dim))
+        })?,
         Ink::Paint(paint, scale) => Matter::Paint(paint.clone(), *scale),
         Ink::Scene(scene) => Matter::Scene(scene.clone(), text),
         Ink::Image(image) => {
@@ -290,171 +292,17 @@ fn lay(
     Some(Laid { id, style, matter })
 }
 
-struct Mark {
-    bounds: Bounds<Pixels>,
-    clip: Option<Bounds<Pixels>>,
-    stamp: Stamp,
-}
-
-enum Stamp {
-    Shadow(Corners<Pixels>, BoxShadow),
-    Plate { quad: Box<PaintQuad>, glows: bool },
-    Text(Line),
-    Paint(Paint, f32),
-    Shape(Shape),
-    Image(Arc<RenderImage>, Corners<Pixels>),
-    Symbol(&'static str, Hsla),
-}
-
-struct Line {
-    glyphs: Vec<(Pos, gpui::FontId, gpui::ShapedGlyph)>,
-    size: Pixels,
-    color: Hsla,
-}
-
-impl Line {
-    fn new(
-        line: &LineLayout,
-        wraps: &[WrapBoundary],
-        bounds: Bounds<Pixels>,
-        height: Pixels,
-        align: TextAlign,
-        color: Hsla,
-    ) -> Self {
-        let top = (height - line.ascent - line.descent) / 2.;
-        let baseline = point(px(0.), top + line.ascent);
-        let mut wraps = wraps.iter().peekable();
-        let start = |from: Pixels, wrap: Option<&&WrapBoundary>| {
-            let end = wrap.map_or(line.width, |wrap| {
-                line.runs[wrap.run_ix].glyphs[wrap.glyph_ix].position.x
-            });
-            let left = bounds.origin.x;
-            match align {
-                TextAlign::Left => left,
-                TextAlign::Center => (left * 2. + bounds.size.width - (end - from)) / 2.,
-                TextAlign::Right => left + bounds.size.width - (end - from),
-            }
-        };
-        let mut at = point(start(px(0.), wraps.peek()), bounds.origin.y);
-        let mut last = px(0.);
-        let mut glyphs = vec![];
-        for (run_ix, run) in line.runs.iter().enumerate() {
-            for (glyph_ix, glyph) in run.glyphs.iter().enumerate() {
-                at.x += glyph.position.x - last;
-                last = glyph.position.x;
-                if wraps
-                    .next_if(|wrap| (wrap.run_ix, wrap.glyph_ix) == (run_ix, glyph_ix))
-                    .is_some()
-                {
-                    at.x = start(last, wraps.peek());
-                    at.y += height;
-                }
-                glyphs.push((at + baseline, run.font_id, glyph.clone()));
-            }
-        }
-        Self {
-            glyphs,
-            size: line.font_size,
-            color,
-        }
-    }
-}
-
-#[derive(Clone, Copy)]
-pub(super) struct Pose {
-    pub shift: Pos,
-    pub scale: f32,
-    pub text: f32,
-    pub glow: f32,
-}
-
-impl Pose {
-    pub(super) const STILL: Self = Self {
-        shift: point(px(0.), px(0.)),
-        scale: 1.,
-        text: 1.,
-        glow: 1.,
-    };
-}
-
-impl Mark {
-    fn reach(&self) -> Bounds<Pixels> {
-        let bounds = match &self.stamp {
-            Stamp::Shadow(_, shadow) => {
-                (self.bounds + shadow.offset).dilate(shadow.spread_radius + shadow.blur_radius * 3.)
-            }
-            _ => self.bounds,
-        };
-        self.clip.map_or(bounds, |clip| bounds.intersect(&clip))
-    }
-
-    fn paint(&self, corner: Pos, pose: Pose, window: &mut Window, cx: &mut App) {
-        let corner = corner + pose.shift;
-        let place = |at: Pos| corner + at * pose.scale;
-        let bounds = |bounds: Bounds<Pixels>| {
-            Bounds::new(place(bounds.origin), bounds.size.map(|v| v * pose.scale))
-        };
-        let mask = self.clip.map(|clip| ContentMask {
-            bounds: bounds(clip),
-        });
-        let bounds = bounds(self.bounds);
-        let scaled = |v: Pixels| v * pose.scale;
-        window.with_content_mask(mask, |window| match &self.stamp {
-            Stamp::Shadow(corners, shadow) => {
-                let shadow = BoxShadow {
-                    color: shadow.color,
-                    offset: shadow.offset * pose.scale,
-                    blur_radius: scaled(shadow.blur_radius),
-                    spread_radius: scaled(shadow.spread_radius),
-                    inset: shadow.inset,
-                };
-                window.paint_drop_shadows(bounds, corners.map(|v| scaled(*v)), &[shadow]);
-            }
-            Stamp::Plate { quad, glows } => {
-                let glow = if *glows { pose.glow } else { 1. };
-                window.paint_quad(PaintQuad {
-                    bounds,
-                    corner_radii: quad.corner_radii.map(|v| scaled(*v)),
-                    background: quad.background.opacity(glow),
-                    border_widths: quad.border_widths.map(|v| scaled(*v)),
-                    border_color: quad.border_color.opacity(glow),
-                    border_style: quad.border_style,
-                });
-            }
-            Stamp::Text(line) => {
-                let size = line.size * pose.text;
-                for (at, font, glyph) in &line.glyphs {
-                    let _ = if glyph.is_emoji {
-                        window.paint_emoji(place(*at), *font, glyph.id, size)
-                    } else {
-                        window.paint_glyph(place(*at), *font, glyph.id, size, line.color)
-                    };
-                }
-            }
-            Stamp::Paint(paint, scale) => paint(bounds, scale * pose.scale, window),
-            Stamp::Shape(shape) => shape.paint(bounds.origin, pose.scale, window),
-            Stamp::Image(image, corners) => {
-                let corners = corners.map(|v| scaled(*v));
-                let _ = window.paint_image(bounds, bounds, corners, image.clone(), 0, false);
-            }
-            Stamp::Symbol(file, color) => {
-                let whole = TransformationMatrix::default();
-                let _ = window.paint_svg(bounds, (*file).into(), None, whole, *color, cx);
-            }
-        });
-    }
-}
-
-struct Sheet {
+struct Press {
     corner: Pos,
-    marks: Vec<Mark>,
+    sheet: Sheet,
 }
 
-impl Sheet {
+impl Press {
     fn add(
         &mut self,
         part: Laid,
         clip: Option<Bounds<Pixels>>,
+        dim: Option<Dim>,
         opacity: f32,
         window: &mut Window,
     ) -> Option<()> {
@@ -464,30 +312,25 @@ impl Sheet {
         }
         let bounds = window.layout_bounds(id) - self.corner;
         let opacity = opacity * style.opacity.unwrap_or(1.);
-        let glows = matches!(matter, Matter::Parts { glows: true, .. });
-        let (below, above) = plates(&style, bounds, opacity, glows, window.rem_size());
-        let plate = |stamp| Mark {
-            bounds,
-            clip,
-            stamp,
+        let dim = match matter {
+            Matter::Parts(_, Some(own)) => Some(own),
+            _ => dim,
         };
-        self.marks.extend(below.into_iter().map(plate));
+        let (below, above) = plates(&style, bounds, opacity, window.rem_size());
+        for stamp in below {
+            self.sheet.add(bounds, clip, dim, stamp);
+        }
+        let around = clip;
         let mask = style.overflow_mask(bounds, window.rem_size());
         let clip = match (clip, mask.map(|mask| mask.bounds)) {
             (Some(clip), Some(mask)) => Some(clip.intersect(&mask)),
             (clip, mask) => mask.or(clip),
         };
-        let mut stamp = |bounds, stamp| {
-            self.marks.push(Mark {
-                bounds,
-                clip,
-                stamp,
-            });
-        };
+        let mut stamp = |bounds, stamp| self.sheet.add(bounds, clip, dim, stamp);
         match matter {
-            Matter::Parts { parts, .. } => {
+            Matter::Parts(parts, _) => {
                 for part in parts {
-                    self.add(part, clip, opacity, window)?;
+                    self.add(part, clip, dim, opacity, window)?;
                 }
             }
             Matter::Text(layout, align, color) => {
@@ -502,18 +345,16 @@ impl Sheet {
                     room.origin.y += extent.height;
                 }
             }
-            Matter::Paint(paint, scale) if opacity == 1. => {
-                stamp(bounds, Stamp::Paint(paint, scale));
+            Matter::Paint(paint, scale) => {
+                paint(
+                    bounds,
+                    scale,
+                    &mut self.sheet.pen(clip, dim, opacity, window),
+                );
             }
             Matter::Scene(scene, text) => {
                 window.with_text_style(Some(text), |window| {
-                    let mut pen = Etching {
-                        marks: &mut self.marks,
-                        clip,
-                        opacity,
-                        window,
-                    };
-                    scene.compose(bounds, &mut pen);
+                    scene.draw(bounds, &mut self.sheet.pen(clip, dim, opacity, window));
                 });
             }
             Matter::Image(image) if opacity == 1. => {
@@ -529,9 +370,11 @@ impl Sheet {
                     stamp(bounds, Stamp::Symbol(file, color.opacity(opacity)));
                 }
             }
-            Matter::Paint(..) | Matter::Image(_) => return None,
+            Matter::Image(_) => return None,
         }
-        self.marks.extend(above.into_iter().map(plate));
+        if let Some(stamp) = above {
+            self.sheet.add(bounds, around, dim, stamp);
+        }
         Some(())
     }
 }
@@ -540,7 +383,6 @@ fn plates(
     style: &Style,
     bounds: Bounds<Pixels>,
     opacity: f32,
-    glows: bool,
     rem: Pixels,
 ) -> (Vec<Stamp>, Option<Stamp>) {
     let corners = style
@@ -555,13 +397,12 @@ fn plates(
         Stamp::Shadow(corners, shadow)
     });
     let mut below: Vec<_> = shadows.collect();
-    let plate = |quad: PaintQuad| Stamp::Plate {
-        quad: Box::new(PaintQuad {
+    let plate = |quad: PaintQuad| {
+        Stamp::Plate(Box::new(PaintQuad {
             corner_radii: corners,
             border_style: style.border_style,
             ..quad
-        }),
-        glows,
+        }))
     };
     let background = style.background.as_ref().and_then(gpui::Fill::color);
     if let Some(background) = background.filter(|color| !color.is_transparent()) {
@@ -581,57 +422,78 @@ fn plates(
     (below, above)
 }
 
-struct Etching<'a> {
-    marks: &'a mut Vec<Mark>,
-    clip: Option<Bounds<Pixels>>,
-    opacity: f32,
-    window: &'a mut Window,
+#[derive(Clone, PartialEq)]
+struct Setting {
+    pixels: f32,
+    rem: Pixels,
+    text: gpui::TextStyle,
 }
 
-impl Etching<'_> {
-    fn stamp(&mut self, bounds: Bounds<Pixels>, stamp: Stamp) {
-        self.marks.push(Mark {
-            bounds,
-            clip: self.clip,
-            stamp,
+impl Setting {
+    fn of(window: &Window) -> Self {
+        Self {
+            pixels: window.scale_factor(),
+            rem: window.rem_size(),
+            text: window.text_style(),
+        }
+    }
+}
+
+struct Kept<K> {
+    key: K,
+    setting: Setting,
+    print: Option<Rc<Print>>,
+}
+
+pub(super) struct Keep<K>(Option<Kept<K>>);
+
+impl<K> Default for Keep<K> {
+    fn default() -> Self {
+        Self(None)
+    }
+}
+
+impl<K: PartialEq> Keep<K> {
+    pub(super) fn get(
+        &mut self,
+        key: K,
+        window: &mut Window,
+        make: impl FnOnce(&K, &mut Window) -> Option<Print>,
+    ) -> Option<Rc<Print>> {
+        let setting = Setting::of(window);
+        if let Some(kept) = &self.0
+            && kept.key == key
+            && kept.setting == setting
+        {
+            return kept.print.clone();
+        }
+        let print = make(&key, window).map(Rc::new);
+        self.0 = Some(Kept {
+            key,
+            setting,
+            print: print.clone(),
         });
-    }
-}
-
-impl Pen for Etching<'_> {
-    fn window(&mut self) -> &mut Window {
-        self.window
+        print
     }
 
-    fn shadow(&mut self, bounds: Bounds<Pixels>, radius: Pixels, mut shadow: BoxShadow) {
-        shadow.color = shadow.color.opacity(self.opacity);
-        self.stamp(bounds, Stamp::Shadow(radius.into(), shadow));
+    pub(super) fn last(&self, window: &Window) -> Option<(&K, &Rc<Print>)> {
+        let kept = self.0.as_ref()?;
+        let kept = (kept.setting == Setting::of(window)).then_some(kept)?;
+        Some((&kept.key, kept.print.as_ref()?))
     }
 
-    fn quad(&mut self, mut quad: PaintQuad) {
-        quad.background = quad.background.opacity(self.opacity);
-        quad.border_color = quad.border_color.opacity(self.opacity);
-        let quad = Box::new(quad);
-        self.stamp(quad.bounds, Stamp::Plate { quad, glows: false });
+    pub(super) fn key(&self) -> Option<&K> {
+        self.0.as_ref().map(|kept| &kept.key)
     }
 
-    fn shape(&mut self, bounds: Bounds<Pixels>, mut shape: Shape) {
-        shape.color = shape.color.opacity(self.opacity);
-        self.stamp(bounds, Stamp::Shape(shape));
-    }
-
-    fn line(&mut self, line: ShapedLine, at: Pos, color: Hsla) {
-        let height = line.ascent + line.descent;
-        let room = Bounds::new(at, size(line.width, height));
-        let color = color.opacity(self.opacity);
-        let line = Line::new(&line, &[], room, height, TextAlign::Left, color);
-        self.stamp(room, Stamp::Text(line));
+    pub(super) fn clear(&mut self) {
+        self.0 = None;
     }
 }
 
 pub(super) struct Print {
     bounds: Bounds<Pixels>,
-    marks: Vec<Mark>,
+    sheet: Sheet,
 }
 
 impl Print {
@@ -650,15 +512,14 @@ impl Print {
         PRINTING.set(false);
         let whole = lay(&mut whole, &TextStyleRefinement::default(), window, cx)?;
         window.compute_layout(whole.id, room.map(AvailableSpace::Definite), cx);
-        let mut sheet = Sheet {
+        let mut press = Press {
             corner: window.layout_bounds(whole.id).origin,
-            marks: vec![],
+            sheet: Sheet::default(),
         };
-        sheet.add(whole, None, 1., window)?;
-        let bounds = sheet.marks.iter().map(Mark::reach);
+        press.add(whole, None, None, 1., window)?;
         Some(Self {
-            bounds: bounds.reduce(|a, b| a.union(&b)).unwrap_or_default(),
-            marks: sheet.marks,
+            bounds: press.sheet.reach(),
+            sheet: press.sheet,
         })
     }
 
@@ -672,15 +533,13 @@ impl Print {
     }
 
     fn paint(&self, corner: Pos, pose: Pose, window: &mut Window, cx: &mut App) {
+        let corner = corner + pose.shift;
         let bounds = Bounds::new(
-            corner + pose.shift + self.bounds.origin * pose.scale,
+            corner + self.bounds.origin * pose.scale,
             self.bounds.size.map(|v| v * pose.scale),
         );
-        if !bounds.intersects(&window.content_mask().bounds) {
-            return;
-        }
-        for mark in &self.marks {
-            mark.paint(corner, pose, window, cx);
+        if bounds.intersects(&window.content_mask().bounds) {
+            self.sheet.paint(corner, pose, window, cx);
         }
     }
 }
@@ -696,9 +555,9 @@ mod tests {
         let mut frame = gpui::div().border_2().border_color(white).rounded(px(6.));
         let mut style = Style::default();
         style.refine(frame.style());
-        let (below, above) = plates(&style, bounds, 0.5, false, px(16.));
+        let (below, above) = plates(&style, bounds, 0.5, px(16.));
         assert!(below.is_empty());
-        let Some(Stamp::Plate { quad, .. }) = above else {
+        let Some(Stamp::Plate(quad)) = above else {
             panic!("a border is a quad");
         };
         assert_eq!(quad.border_color, white.opacity(0.5));
@@ -709,13 +568,13 @@ mod tests {
     fn only_a_print_takes_a_card_apart() {
         assert!(div().child("live").ink.is_none());
         PRINTING.set(true);
-        let mut part = div().glows().child("text").child(div()).id("body");
+        let mut part = div().dims(Dim::Glow).child("text").child(div()).id("body");
         PRINTING.set(false);
         assert!(part.element.interactivity().element_id.is_some());
-        let Some(Ink::Parts { parts, glows }) = &mut part.ink else {
+        let Some(Ink::Parts(parts, dim)) = &mut part.ink else {
             panic!("it must know its parts");
         };
-        assert!(*glows);
+        assert!(matches!(dim, Some(Dim::Glow)));
         assert!(parts[0].downcast_mut::<&'static str>().is_some());
         assert!(parts[1].downcast_mut::<Inked>().is_some());
     }

@@ -1,4 +1,4 @@
-use super::*;
+use super::{marks::Pen, *};
 use crate::editor::layout::Seam;
 use gemma::Housing;
 use gpui::{AnyElement, Axis, Background, BoxShadow};
@@ -291,12 +291,12 @@ pub(super) fn title(text: &str, scale: f32) -> Div {
         .child(single_line(text).into_owned())
 }
 
-fn engrave(window: &mut Window, center: Pos, height: Pixels, scale: f32) {
+fn engrave(pen: &mut Pen, center: Pos, height: Pixels, scale: f32) {
     let width = px(1.5 * scale);
     let groove = Bounds::centered_at(center, size(width, height));
     let radius = width * 0.5;
-    window.paint_drop_shadows(groove, radius.into(), &[shadow(scale, 1., 0.4, 0xffffffcf)]);
-    window.paint_quad(fill(groove, rgb(0x999f9f)).corner_radii(radius));
+    pen.shadow(groove, radius, shadow(scale, 1., 0.4, 0xffffffcf));
+    pen.quad(fill(groove, rgb(0x999f9f)).corner_radii(radius));
 }
 
 pub(super) fn separators(
@@ -329,8 +329,8 @@ pub(super) fn separators(
 }
 
 fn grooves(scale: f32, inset: f32, lines: [Option<Pixels>; 2]) -> Part<gpui::Canvas<()>> {
-    drawing(scale, move |bounds, scale, window| {
-        let dpi = window.scale_factor();
+    drawing(scale, move |bounds, scale, pen| {
+        let dpi = pen.window.scale_factor();
         let offset = |line: Pixels| {
             let gap = f32::from(line) - inset;
             px(PORT_RADIUS * scale + (gap * scale * dpi).round() / dpi)
@@ -339,12 +339,7 @@ fn grooves(scale: f32, inset: f32, lines: [Option<Pixels>; 2]) -> Part<gpui::Can
         let left = left.map(|at| bounds.left() + at);
         let right = right.map(|at| bounds.right() - at);
         for x in left.into_iter().chain(right) {
-            engrave(
-                window,
-                point(x, bounds.center().y),
-                bounds.size.height,
-                scale,
-            );
+            engrave(pen, point(x, bounds.center().y), bounds.size.height, scale);
         }
     })
     .absolute()
@@ -356,13 +351,13 @@ pub(super) fn grip(scale: f32) -> Div {
     let extent = |scale: f32| (px(PORT_RADIUS * scale), px(11. * scale));
     let (half_width, height) = extent(scale);
     div().w(half_width * 2.).h(height).flex_none().child(
-        drawing(scale, move |bounds, scale, window| {
+        drawing(scale, move |bounds, scale, pen| {
             let (half_width, height) = extent(scale);
             let axis = point(bounds.left() + half_width, bounds.center().y);
-            let dpi = window.scale_factor();
+            let dpi = pen.window.scale_factor();
             let pitch = (3.5 * scale * dpi).round() / dpi;
             for i in -2..=2 {
-                engrave(window, axis + pos(i as f32 * pitch, 0.), height, scale);
+                engrave(pen, axis + pos(i as f32 * pitch, 0.), height, scale);
             }
         })
         .size_full(),
@@ -558,7 +553,7 @@ pub(super) fn pull_bar(name: String, held: bool, expanded: bool, scale: f32) -> 
     };
     let ribs = || {
         div().w(u(17.)).min_w_0().h(u(9.)).child(
-            drawing(scale, move |bounds, scale, window| {
+            drawing(scale, move |bounds, scale, pen| {
                 if bounds.size.width < px(9. * scale) {
                     return;
                 }
@@ -570,7 +565,7 @@ pub(super) fn pull_bar(name: String, held: bool, expanded: bool, scale: f32) -> 
                         bounds.origin + pos(0., y * scale),
                         size(bounds.size.width, px(1.2 * scale)),
                     );
-                    window.paint_quad(fill(line, rgba(color)));
+                    pen.quad(fill(line, rgba(color)));
                 }
             })
             .size_full(),

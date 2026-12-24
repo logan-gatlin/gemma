@@ -1405,7 +1405,8 @@ impl Editor {
             let sockets = [&self.hovered_port, &port].into_iter().flatten();
             self.canvas.owe(sockets.map(|s| s.endpoint.node.clone()));
         }
-        let repaint = changed_port || self.hovered_wire.is_some() || wire.is_some();
+        let repaint =
+            changed_port || self.hovered_wire.is_some() || wire.is_some() || self.touches_others();
         self.hovered_port = port;
         self.hovered_wire = wire;
         repaint

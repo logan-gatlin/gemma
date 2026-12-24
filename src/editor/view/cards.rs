@@ -1,31 +1,161 @@
-use super::{backdrop::Backdrop, cables::Ports, wires::Lights, *};
+use super::{
+    backdrop::{Backdrop, Cable},
+    cables::{Jack, Ports},
+    marks::Pose,
+    print::{Keep, Print},
+    wires::{Lights, Routes},
+    *,
+};
 use gemma::profiler;
-use gpui::{AnyView, App, Entity, StyleRefinement, Task, WeakEntity};
+use gpui::{AnyElement, App, Entity, StyleRefinement, Task, WeakEntity};
 use std::{
     cell::Cell,
     rc::Rc,
     time::{Duration, Instant},
 };
 
+const PRINTS: usize = 4;
+const FRAMES: usize = 8;
+const STRETCH: f32 = 0.25;
+
 struct Card {
     editor: WeakEntity<Editor>,
     id: String,
-    face: Face,
+    chosen: bool,
+    proof: Proof,
 }
 
-#[derive(Default, PartialEq)]
-struct Face {
-    ports: Ports,
-    bounds: Bounds<Pixels>,
-    chosen: bool,
+#[derive(Default)]
+struct Jacks {
+    jacks: Vec<Jack>,
+    proof: Proof,
+}
+
+#[derive(Clone, Copy, Default, PartialEq)]
+struct Stand {
+    room: gpui::Size<Pixels>,
+    scale: f32,
+    legend: f32,
+    live: bool,
+}
+
+#[derive(Default)]
+struct Proof {
+    stand: Stand,
+    renew: bool,
+    print: Keep<f32>,
+}
+
+impl Proof {
+    fn turn(&mut self, clean: bool, stand: Stand, renew: bool) -> bool {
+        let old = std::mem::replace(&mut self.stand, stand);
+        if !clean || old.room != stand.room {
+            self.print.clear();
+        }
+        self.renew = renew || old.live;
+        clean && old == stand && !(renew && self.strain(stand.scale) > 0.)
+    }
+
+    fn strain(&self, scale: f32) -> f32 {
+        let made = self.print.key().filter(|_| !self.stand.live);
+        made.map_or(0., |made| (scale / made).ln().abs())
+    }
+
+    fn strained(&self) -> bool {
+        !self.renew && self.strain(self.stand.scale) > 0.
+    }
+
+    fn size(&self) -> gpui::Size<Pixels> {
+        self.stand.room.map(|v| v * self.stand.scale)
+    }
+
+    fn show(
+        &mut self,
+        window: &mut Window,
+        make: impl FnOnce(gpui::Size<Pixels>, &mut Window) -> Option<Print>,
+    ) -> Option<gpui::Canvas<()>> {
+        let Stand {
+            scale,
+            legend,
+            live,
+            ..
+        } = self.stand;
+        if live {
+            return None;
+        }
+        let still = Pose {
+            legend,
+            ..Pose::STILL
+        };
+        if !self.renew
+            && let Some((made, print)) = self.print.last(window)
+        {
+            let growth = scale / made;
+            return Some(print.show(Pose {
+                scale: growth,
+                text: growth,
+                whole_text: growth != 1.,
+                ..still
+            }));
+        }
+        let size = self.size();
+        let print = self
+            .print
+            .get(scale, window, |_, window| make(size, window))?;
+        Some(print.show(still))
+    }
+}
+
+pub(super) struct Slot<V> {
+    pub view: Entity<V>,
+    edition: u64,
+}
+
+impl<V: Render> Slot<V> {
+    pub fn new(view: Entity<V>) -> Self {
+        Self { view, edition: 0 }
+    }
+
+    pub fn show(&mut self, same: bool, live: bool) -> AnyElement {
+        self.edition += u64::from(!same);
+        let edition = if live { 0 } else { self.edition };
+        let whole = div().id(("edition", edition)).absolute().size_full();
+        let view = self.view.clone();
+        let whole = if same || !live {
+            whole.child(view.cached(StyleRefinement::default().size_full()))
+        } else {
+            whole.child(view)
+        };
+        whole.into_any_element()
+    }
+}
+
+struct Shown {
+    card: Slot<Card>,
+    jacks: Slot<Jacks>,
 }
 
 impl Render for Card {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let (editor, id) = (&self.editor, &self.id);
+        let print = self.proof.show(window, |size, window| {
+            let _span = profiler::node_span("card: print", id);
+            Print::new(size, window, cx, |cx| {
+                let card = editor.update(cx, |editor, cx| editor.card(id, cx));
+                Some(place(card.ok()?, Bounds::new(Pos::default(), size)))
+            })
+        });
+        if let Some(print) = print {
+            let cover = self.editor.update(cx, |_, cx| Editor::cover(cx));
+            return div()
+                .size_full()
+                .children(cover.ok().map(|cover| cover.size_full()))
+                .child(print.absolute().inset_0());
+        }
         let build = profiler::node_span("card: build", &self.id);
         let card = self
             .editor
-            .update(cx, |editor, cx| editor.card(&self.id, &self.face.ports, cx));
+            .update(cx, |editor, cx| editor.card(&self.id, cx));
         drop(build);
         let paint = Rc::new(Cell::new(None));
         let begin = profiler::recording().map(|_| {
@@ -39,8 +169,29 @@ impl Render for Card {
         div()
             .size_full()
             .children(begin)
-            .children(card.ok().map(|card| place(card, self.face.bounds)))
+            .children(card.ok().map(|card| {
+                let bounds = Bounds::new(Pos::default(), self.proof.size());
+                place(card, bounds)
+            }))
             .child(canvas(|_, _, _| (), move |_, _, _, _| drop(paint.take())))
+    }
+}
+
+impl Render for Jacks {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let (jacks, size) = (&self.jacks, self.proof.size());
+        let scale = self.proof.stand.scale;
+        let draw = || {
+            let jacks = jacks.iter().map(|jack| jack.draw(scale));
+            place(div(), Bounds::new(Pos::default(), size)).children(jacks)
+        };
+        let print = self.proof.show(window, |size, window| {
+            Print::new(size, window, cx, |_| Some(draw()))
+        });
+        match print {
+            Some(print) => print.into_any_element(),
+            None => draw().into_any_element(),
+        }
     }
 }
 
@@ -53,44 +204,62 @@ impl Render for Pulse {
 }
 
 pub(in crate::editor) struct Canvas {
-    cards: HashMap<String, Entity<Card>>,
+    cards: HashMap<String, Shown>,
     owed: HashSet<String>,
+    touched: Vec<String>,
     pulse: Entity<Pulse>,
     sampled: Vec<String>,
     due: bool,
     asking: bool,
+    strained: bool,
+    scale: f32,
     clock: Clock,
     label: Option<Task<()>>,
     lights: Lights,
-    pub(super) backdrop: Entity<Backdrop>,
+    routes: Routes,
+    pub(super) backdrop: Slot<Backdrop>,
+    pub(super) cables: HashMap<Endpoint, Slot<Cable>>,
 }
 
 impl Canvas {
     pub fn new(cx: &mut Context<Editor>) -> Self {
-        cx.observe_self(|editor, cx| {
-            editor.canvas.owed.clear();
-            editor.canvas.due = true;
-            for card in editor.canvas.cards.values() {
-                App::notify(cx, card.entity_id());
-            }
+        cx.observe_self(|editor, _| {
+            let Canvas {
+                cards, owed, due, ..
+            } = &mut editor.canvas;
+            owed.extend(cards.keys().cloned());
+            *due = true;
         })
         .detach();
         Self {
             cards: HashMap::new(),
             owed: HashSet::new(),
+            touched: vec![],
             pulse: cx.new(|_| Pulse),
             sampled: vec![],
             due: true,
             asking: false,
+            strained: false,
+            scale: 0.,
             clock: Clock::default(),
             label: None,
             lights: Lights::default(),
-            backdrop: cx.new(|_| Backdrop::default()),
+            routes: Routes::default(),
+            cables: HashMap::new(),
+            backdrop: Slot::new(cx.new(|_| Backdrop::default())),
         }
     }
 
     pub fn still(&self) -> bool {
-        !self.due && !self.asking && self.owed.is_empty() && self.clock.next.is_none()
+        !self.due
+            && !self.asking
+            && !self.strained
+            && self.owed.is_empty()
+            && self.clock.next.is_none()
+    }
+
+    pub fn routes(&self) -> &Routes {
+        &self.routes
     }
 
     pub fn owe(&mut self, ids: impl IntoIterator<Item = String>) {
@@ -124,7 +293,8 @@ pub(in crate::editor) enum Change {
 }
 
 pub(super) struct Wire {
-    pub path: WirePath,
+    pub to: Endpoint,
+    pub path: Rc<WirePath>,
     pub look: Look,
     pub flow: Flow,
     pub seen: bool,
@@ -160,11 +330,6 @@ impl Editor {
     }
 
     pub(in crate::editor) fn redraw(&mut self, cx: &mut Context<Self>) {
-        for id in self.canvas.owed.drain() {
-            if let Some(card) = self.canvas.cards.get(&id) {
-                App::notify(cx, card.entity_id());
-            }
-        }
         self.canvas.due = true;
         App::notify(cx, self.canvas.pulse.entity_id());
     }
@@ -244,13 +409,30 @@ impl Editor {
         &mut self,
         viewport: Bounds<Pixels>,
         mut ports: HashMap<String, Ports>,
-        window: &Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Vec<Div> {
         let pixels = window.scale_factor();
-        let whole = |at: Pixels| px((f32::from(at) * pixels).floor() / pixels);
+        let whole = |at: Pixels| {
+            let at = f32::from(at) * pixels;
+            px((at.abs() - 0.5).ceil().copysign(at) / pixels)
+        };
         let mut old = std::mem::take(&mut self.canvas.cards);
-        let mut shown = vec![];
+        let scale = self.camera.scale();
+        let strain = |shown: &Shown| {
+            let (card, jacks) = (shown.card.view.read(cx), shown.jacks.view.read(cx));
+            card.proof.strain(scale).max(jacks.proof.strain(scale))
+        };
+        let mut worst: Vec<_> = old.iter().map(|(id, shown)| (strain(shown), id)).collect();
+        worst.sort_by(|a, b| b.0.total_cmp(&a.0));
+        let still = std::mem::replace(&mut self.canvas.scale, scale) == scale;
+        let least = if still { 0. } else { STRETCH };
+        let most = PRINTS.max(worst.len().div_ceil(FRAMES));
+        let worst = worst.into_iter().take(most).filter(|(n, _)| *n > least);
+        let renew: HashSet<_> = worst.map(|(_, id)| id.clone()).collect();
+        let mut strained = false;
+        let mut cards = vec![];
+        let mut touched = vec![];
         let flying = self.in_flight().map(str::to_owned);
         let (routes, open) = (
             &self.worker.snapshot.routes,
@@ -261,40 +443,96 @@ impl Editor {
                 continue;
             }
             let bounds = self.card_bounds(id);
-            let reach = px(160. * self.camera.scale());
+            let reach = px(160. * scale);
             if !bounds.dilate(reach).intersects(&viewport) && !self.in_use(id) {
                 continue;
             }
-            let corner = bounds.origin.map(whole);
-            let face = Face {
-                ports: ports.remove(id).unwrap_or_default(),
-                bounds: Bounds::new(bounds.origin - corner, bounds.size),
-                chosen: self.marks(id, || bounds),
+            let chosen = self.marks(id, || bounds);
+            let live = self.touches(id) || self.in_use(id);
+            let layout = &self.layouts[id];
+            let stand = Stand {
+                room: layout.bounds.size,
+                scale,
+                legend: layout.print.opacity(scale),
+                live,
             };
-            let card = old.remove(id);
-            let kept = card.is_some();
-            let card = card.unwrap_or_else(|| {
+            if live {
+                touched.push(id.clone());
+            }
+            let mut shown = old.remove(id).unwrap_or_else(|| {
                 let editor = cx.weak_entity();
-                cx.new(|_| Card {
+                let card = cx.new(|_| Card {
                     editor,
                     id: id.clone(),
-                    face: Face::default(),
-                })
+                    chosen,
+                    proof: Proof::default(),
+                });
+                Shown {
+                    card: Slot::new(card),
+                    jacks: Slot::new(cx.new(|_| Jacks::default())),
+                }
             });
-            let view = AnyView::from(card.clone());
-            let same = kept && !self.canvas.owed.contains(id) && card.read(cx).face == face;
-            let place = place(div(), Bounds::new(corner, bounds.size));
-            shown.push(place.child(if same {
-                view.cached(StyleRefinement::default().size_full())
-                    .into_any_element()
-            } else {
-                card.update(cx, |card, _| card.face = face);
-                view.into_any_element()
-            }));
-            self.canvas.cards.insert(id.clone(), card);
+            let ports = ports.remove(id).unwrap_or_default();
+            let jacks = self.jacks(id, &ports);
+            let owed = self.canvas.owed.contains(id);
+            let renew = renew.contains(id);
+            let card = shown.card.view.update(cx, |card, _| {
+                let clean = !owed && card.chosen == chosen;
+                card.chosen = chosen;
+                let same = card.proof.turn(clean, stand, renew);
+                strained |= card.proof.strained();
+                same
+            });
+            let jacks = shown.jacks.view.update(cx, |old, _| {
+                let clean = old.jacks == jacks;
+                old.jacks = jacks;
+                let same = old.proof.turn(clean, stand, renew);
+                strained |= old.proof.strained();
+                same
+            });
+            cards.push(
+                place(div(), Bounds::new(bounds.origin.map(whole), bounds.size))
+                    .child(shown.card.show(card, live))
+                    .child(shown.jacks.show(jacks, live)),
+            );
+            self.canvas.cards.insert(id.clone(), shown);
         }
         self.canvas.owed.clear();
-        shown
+        self.canvas.touched = touched;
+        self.canvas.strained = strained;
+        if strained {
+            cx.on_next_frame(window, |this, _, cx| this.redraw(cx));
+        }
+        cards
+    }
+
+    fn touches(&self, id: &str) -> bool {
+        let local = self.camera.unproject(self.pointer) - self.positions[id];
+        self.layouts[id].footprint().contains(&local)
+    }
+
+    pub(in crate::editor) fn touches_others(&self) -> bool {
+        let old = &self.canvas.touched;
+        let cards = self.order.iter().filter(|id| self.here(id));
+        cards
+            .filter(|id| self.touches(id) || self.in_use(id))
+            .any(|id| !old.contains(id))
+    }
+
+    fn cover(cx: &mut Context<Self>) -> Div {
+        div()
+            .block_mouse_except_scroll()
+            .on_mouse_move(cx.listener(Self::hover))
+            .capture_any_mouse_down(cx.listener(|this, e: &MouseDownEvent, window, cx| {
+                this.pointer = e.position;
+                this.redraw(cx);
+                cx.stop_propagation();
+                let press = gpui::PlatformInput::MouseDown(e.clone());
+                window.defer(cx, |window, cx| {
+                    window.draw(cx).clear(cx);
+                    window.dispatch_event(press, cx);
+                });
+            }))
     }
 
     fn in_use(&self, id: &str) -> bool {

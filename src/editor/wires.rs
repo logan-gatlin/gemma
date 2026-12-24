@@ -1,6 +1,9 @@
-use super::*;
+use super::{
+    view::{Pen, plate},
+    *,
+};
 use lyon_geom::{CubicBezierSegment as Cubic, LineSegment};
-use std::rc::Rc;
+use std::{cell::RefCell, rc::Rc};
 
 #[derive(Clone)]
 pub(super) struct PortLayout {
@@ -301,7 +304,7 @@ impl WirePath {
         self
     }
 
-    pub fn paint(&self, look: Look, origin: Pos, window: &mut Window) {
+    pub fn paint(&self, look: Look, origin: Pos, pen: &mut Pen) {
         if self.points.len() < 2 {
             return;
         }
@@ -327,7 +330,7 @@ impl WirePath {
                 let out = offset + width * side;
                 line.iter().map(move |(at, normal)| *at + *normal * out)
             };
-            polygon(edge(0.5).chain(edge(-0.5).rev()), ink, window);
+            pen.polygon(edge(0.5).chain(edge(-0.5).rev()), ink);
         };
         let r = cable::RADIUS;
         coat(1.7, 2. * r + 0.6, 0x000000, 0.32);
@@ -471,21 +474,6 @@ impl Look {
     };
 }
 
-pub(super) fn polygon(
-    corners: impl IntoIterator<Item = Pos>,
-    ink: impl Into<gpui::Background>,
-    window: &mut Window,
-) {
-    let style = gpui::FillOptions {
-        fill_rule: gpui::FillRule::NonZero,
-    };
-    let mut path = gpui::PathBuilder::fill().with_style(gpui::PathStyle::Fill(style));
-    path.add_polygon(&corners.into_iter().collect::<Vec<_>>(), true);
-    if let Ok(path) = path.build() {
-        window.paint_path(path, ink);
-    }
-}
-
 fn covered(line: &LineSegment<f32>, over: &LineSegment<f32>, radius: f32) -> Option<(f32, f32)> {
     let within = |start: f32, slope: f32, low: f32, high: f32| {
         if slope == 0. {
@@ -522,20 +510,53 @@ pub(super) struct Trail {
     width: f32,
 }
 
+#[derive(Clone, Copy, PartialEq)]
+struct Route {
+    from: Pos,
+    shoulder: Pos,
+    lane: Option<Pixels>,
+    lift: f32,
+    scale: f32,
+}
+
+#[derive(Default)]
+pub(super) struct Routes(RefCell<HashMap<Endpoint, (Route, Rc<WirePath>)>>);
+
+impl Routes {
+    fn path(&self, to: &Endpoint, route: Route, make: impl FnOnce() -> WirePath) -> Rc<WirePath> {
+        let mut known = self.0.borrow_mut();
+        match known.get(to) {
+            Some((old, path)) if *old == route => path.clone(),
+            _ => {
+                let path = Rc::new(make());
+                known.insert(to.clone(), (route, path.clone()));
+                path
+            }
+        }
+    }
+
+    pub fn forget(&self, wires: usize) {
+        let mut known = self.0.borrow_mut();
+        if known.len() > 2 * wires {
+            known.clear();
+        }
+    }
+}
+
 #[derive(Default)]
 pub(super) struct Lights {
-    routes: Vec<(WirePath, bool)>,
+    routes: Vec<(Rc<WirePath>, bool)>,
     trails: Vec<Rc<Trail>>,
 }
 
 impl Lights {
     pub fn update<'a>(
         &mut self,
-        routes: impl ExactSizeIterator<Item = (&'a WirePath, bool)> + Clone,
+        routes: impl ExactSizeIterator<Item = (&'a Rc<WirePath>, bool)> + Clone,
     ) {
         let known = self.routes.len() == routes.len();
         let mut pairs = self.routes.iter().zip(routes.clone());
-        if known && pairs.all(|((path, lit), new)| (path, *lit) == new) {
+        if known && pairs.all(|((path, lit), new)| Rc::ptr_eq(path, new.0) && *lit == new.1) {
             return;
         }
         let covers: Vec<_> = routes.clone().map(|(path, _)| path.cover()).collect();
@@ -607,7 +628,10 @@ impl Flow {
                 let bounds = Bounds::centered_at(at, size(diameter, diameter));
                 let mut tint = gpui::rgb(0xc4dcf9);
                 tint.a = strength;
-                window.paint_quad(gpui::fill(bounds, tint).corner_radii(diameter * 0.5));
+                plate(
+                    gpui::fill(bounds, tint).corner_radii(diameter * 0.5),
+                    window,
+                );
             }
         }
     }
@@ -669,13 +693,19 @@ impl Editor {
         WirePath::to_head(view.project(source), head.project(view), lane, scale)
     }
 
-    pub(super) fn wire_path(&self, wire: &Connection) -> WirePath {
-        let from = self.outlet_point(&wire.from).expect("connected output");
+    pub(super) fn wire_path(&self, wire: &Connection) -> Rc<WirePath> {
         let joint = self.cables.joint(&wire.to);
-        let shoulder = self.socket_point(&wire.to, true) + pos(joint.shoulder, 0.);
-        let lane = self.wire_lane(&wire.from, &wire.to);
-        self.lead(from, cable::Head::straight(shoulder), lane)
-            .raised(joint.lift)
+        let route = Route {
+            from: self.outlet_point(&wire.from).expect("connected output"),
+            shoulder: self.socket_point(&wire.to, true) + pos(joint.shoulder, 0.),
+            lane: self.wire_lane(&wire.from, &wire.to),
+            lift: joint.lift,
+            scale: self.camera.scale(),
+        };
+        self.canvas.routes().path(&wire.to, route, || {
+            let head = cable::Head::straight(route.shoulder);
+            self.lead(route.from, head, route.lane).raised(route.lift)
+        })
     }
 
     pub(super) fn wire_at(&self, pointer: Pos) -> Option<&gemma::Connection> {

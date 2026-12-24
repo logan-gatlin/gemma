@@ -1,10 +1,12 @@
 use super::{
     instruments::{DETAIL_RADIUS, IVORY, MINT, ramp},
+    marks::{Outline, Pen, Shape, stroke},
     *,
 };
 use crate::editor::workspace::Workspace;
-use gpui::{PathBuilder, RenderImage};
+use gpui::RenderImage;
 use std::sync::Arc;
+use svgtypes::SimplePathSegment as Segment;
 
 const SHEET: (f32, f32) = (400., 250.);
 const MARGIN: f32 = 24.;
@@ -144,46 +146,55 @@ impl Glimpse {
         Some(Self { plates, threads })
     }
 
-    pub(super) fn paint(&self, origin: Pos, scale: f32, window: &mut Window) {
-        window.paint_layer(|window| self.paint_threads(origin, scale, window));
-        window.paint_layer(|window| {
-            for plate in &self.plates {
-                plate.paint(origin, scale, window);
-            }
-        });
-    }
-
-    fn paint_threads(&self, origin: Pos, scale: f32, window: &mut Window) {
+    pub(super) fn paint(&self, origin: Pos, scale: f32, pen: &mut Pen) {
         for (lit, color) in [(false, 0x71828a), (true, MINT)] {
             for (strands, width, places) in [(false, 1.6, &[0.][..]), (true, 0.8, &[-1.4, 0., 1.4])]
             {
-                let mut path = PathBuilder::stroke(px(width * scale));
+                let mut outline = vec![];
                 let threads = self.threads.iter();
                 for thread in threads.filter(|t| (t.lit, t.strands) == (lit, strands)) {
                     let bend = ((thread.to.x - thread.from.x) * 0.5).max(px(5.));
                     for &place in places {
-                        let at = |p: Pos, x| origin + (p + point(x, px(place))) * scale;
-                        path.move_to(at(thread.from, px(0.)));
-                        path.cubic_bezier_to(
-                            at(thread.to, px(0.)),
-                            at(thread.from, bend),
-                            at(thread.to, -bend),
-                        );
+                        let at = |p: Pos, x| (p + point(x, px(place))).map(f64::from);
+                        let (from, to) = (at(thread.from, px(0.)), at(thread.to, px(0.)));
+                        let (out, home) = (at(thread.from, bend), at(thread.to, -bend));
+                        outline.push(Segment::MoveTo {
+                            x: from.x,
+                            y: from.y,
+                        });
+                        outline.push(Segment::CurveTo {
+                            x1: out.x,
+                            y1: out.y,
+                            x2: home.x,
+                            y2: home.y,
+                            x: to.x,
+                            y: to.y,
+                        });
                     }
                 }
-                if let Ok(path) = path.build() {
-                    window.paint_path(path, rgb(color));
+                if outline.is_empty() {
+                    continue;
                 }
+                let shape = Shape {
+                    outline: Outline::Drawn(outline.into(), [scale, scale]),
+                    stroke: Some(stroke(width * scale)),
+                    nonzero: false,
+                    color: rgb(color).into(),
+                };
+                pen.shape(origin, shape);
             }
+        }
+        for plate in &self.plates {
+            plate.paint(origin, scale, pen);
         }
     }
 
     pub(super) fn show(self: &Arc<Self>) -> Part<gpui::Canvas<()>> {
         let map = self.clone();
-        drawing(1., move |bounds, _, window| {
+        drawing(1., move |bounds, _, pen| {
             let scale = (bounds.size.width / px(SHEET.0)).min(bounds.size.height / px(SHEET.1));
             let corner = bounds.center() - pos(SHEET.0, SHEET.1) * (scale / 2.);
-            map.paint(corner, scale, window);
+            map.paint(corner, scale, pen);
         })
     }
 }
@@ -204,7 +215,7 @@ impl Editor {
 }
 
 impl Plate {
-    fn paint(&self, origin: Pos, scale: f32, window: &mut Window) {
+    fn paint(&self, origin: Pos, scale: f32, pen: &mut Pen) {
         let at = |bounds: Bounds<Pixels>| {
             Bounds::new(
                 origin + bounds.origin * scale,
@@ -215,16 +226,16 @@ impl Plate {
         let radius = px(DETAIL_RADIUS).min(short * 0.25) * scale;
         if let Some(color) = self.trouble {
             let ring = at(self.bounds.dilate(px(1.6)));
-            window.paint_quad(fill(ring, rgb(color)).corner_radii(radius + px(1.6 * scale)));
+            pen.quad(fill(ring, rgb(color)).corner_radii(radius + px(1.6 * scale)));
         }
         let shade = self.bounds + pos(0., 1.);
-        window.paint_quad(fill(at(shade), rgba(0x070b0da0)).corner_radii(radius));
+        pen.quad(fill(at(shade), rgba(0x070b0da0)).corner_radii(radius));
         let face = if self.band.is_some() {
             ramp(0xf0f1ee, 0xb3babb)
         } else {
             ramp(0x8f9a9e, 0x6c777b)
         };
-        window.paint_quad(fill(at(self.bounds), face).corner_radii(radius));
+        pen.quad(fill(at(self.bounds), face).corner_radii(radius));
         let mut band = self.bounds;
         band.size.height = (band.size.height * 0.28).max(px(1.8)).min(px(4.));
         if let Some(color) = self.band {
@@ -233,7 +244,7 @@ impl Plate {
                 top_right: radius,
                 ..Default::default()
             };
-            window.paint_quad(fill(at(band), rgb(color)).corner_radii(corners));
+            pen.quad(fill(at(band), rgb(color)).corner_radii(corners));
         }
         if let Some(icon) = &self.icon {
             let mut room = self.bounds;
@@ -243,9 +254,8 @@ impl Plate {
             if side * scale >= px(LEAST_BADGE) {
                 let square = |side| at(Bounds::centered_at(room.center(), size(side, side)));
                 let badge = fill(square(side), rgb(0x1c2a2f)).corner_radii(side * (0.2 * scale));
-                window.paint_quad(badge);
-                let (icon, square) = (icon.clone(), square(side * 0.7));
-                let _ = window.paint_image(square, square, Default::default(), icon, 0, false);
+                pen.quad(badge);
+                pen.image(square(side * 0.7), icon.clone());
             }
         }
     }
