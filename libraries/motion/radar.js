@@ -128,6 +128,17 @@ function paintBlips({ draw }, view, places, weights) {
   }
 }
 
+function paintWeights({ text }, view, places, weights) {
+  if (!weights || places.length > 8) return;
+  const taken = [];
+  places.forEach((at, i) => {
+    const [x, y] = view.screen(view.flatten(at));
+    if (x < 14 || x > plot.w - 14 || y < 10 || y > plot.h - 4 || taken.some(([a, b]) => Math.abs(a - x) < 27 && Math.abs(b - y) < 24)) return;
+    taken.push([x, y]);
+    text(x, y + (y < 26 ? 19 : -11), String(Math.round(weights[i] * 100) / 100), instruments.ivory, 11);
+  });
+}
+
 export function radar({ field, places, weights, fault, weightAt, free }) {
   const { face, ivory, low, grid, formatNumber } = instruments;
   const view = viewOf(places, field), section = field && !fault && sectionOf(field, view);
@@ -136,6 +147,13 @@ export function radar({ field, places, weights, fault, weightAt, free }) {
   const glass = face(width, height, p => {
     p.well(0, 0, width, height);
     p.text(10, height - 9, view.name, low, 11.5, "start", 30);
+    const from = 75, long = 60, bars = 20;
+    for (let i = 0; i < bars; i++) {
+      const share = Math.round(255 * haze * (1 - i / (bars - 1))).toString(16).padStart(2, "0");
+      p.draw.rect(from + i * long / bars, height - 18, long / bars, 9, { fill: instruments.amber + share });
+    }
+    p.text(from - 6, height - 9, "1", low, 11.5, "end");
+    p.text(from + long + 6, height - 9, "0", low, 11.5, "start");
     p.text(width - 10, height - 9, "Grid " + short(view.half / 2), low, 11.5, "end", 60, false);
   });
 
@@ -149,7 +167,10 @@ export function radar({ field, places, weights, fault, weightAt, free }) {
     }
     p.path(lines, grid, 0.8);
     if (section) paintField(p, field, view, section, weightAt);
-    if (places) paintBlips(p, view, places, weights);
+    if (places) {
+      paintBlips(p, view, places, weights);
+      paintWeights(p, view, places, weights);
+    }
     if (fault) p.text(plot.w / 2, plot.h / 2 + 4, fault, ivory, 12.5);
   });
 

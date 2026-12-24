@@ -21,6 +21,7 @@ export default {
     <circle cx="9" cy="9" r="7"/><path d="M2 9h14M4 13l10-8"/>
   </svg>`,
   inputs: { frame: frameShape, exposure: input(number(), 0) },
+  labels: { inputs: { frame: "Raw frame" } },
   outputs: { image: texture() },
   config: { mode: modes[0] },
   validate: { mode: choice(...modes) },

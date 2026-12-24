@@ -13,7 +13,7 @@ export default {
     a: number(), b: number(), op: input(choice(...tests), ">"),
   },
   outputs: { value: boolean() },
-  labels: { inputs: { op: "Test" }, outputs: { value: "Result" } },
+  labels: { inputs: { op: "Operation" }, outputs: { value: "Result" } },
   execute({ inputs: { a, b, op } }) {
     if (a === null || b === null || op === null) return null;
     return { value: [a < b, a <= b, a === b, a !== b, a >= b, a > b][tests.indexOf(op)] };

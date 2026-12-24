@@ -108,7 +108,7 @@ export default {
       ui.column([
         instruments.scaleField(context, "depth", { width: glassWidth, min: 0, step: 10, pitch: 10 }),
         instruments.scaleField(context, "divisions", {
-          label: "Divisions", width: glassWidth, min: 1, max: 32, format: "integer", span: [1, 32],
+          label: "Curve steps", width: glassWidth, min: 1, max: 32, format: "integer", span: [1, 32],
           inactive: path && path.contours.every(contour => segments(contour).every(straight)),
         }),
       ], { gap: "joined" }),

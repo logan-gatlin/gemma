@@ -131,12 +131,11 @@ export const rescale = ({ config, data }) => ({ square: stepped(sizes, config.sq
 
 function key(label, press) {
   const face = gp.canvas(({ draw }) => {
-    draw.rect(0, 0, 24, 17, { radius: 4, fill: "#20272a" });
-    draw.rect(1, 1, 22, 14.6, { radius: 3, fill: gp.linear("#fffef8", "#cfcfc7"), stroke: "#fbfaf4", strokeWidth: 0.7 });
-    draw.line(8.5, 8.3, 15.5, 8.3, { color: instruments.ink, width: 1.7, round: true });
-    if (label === "+") draw.line(12, 4.8, 12, 11.8, { color: instruments.ink, width: 1.7, round: true });
-  }, { width: 24, height: 17 });
-  return gp.div().absolute().size(24, 17).child(face)
+    draw.rect(0, 0, 26, 19, { radius: 4, fill: "#20272a" });
+    draw.rect(1, 1, 24, 16.6, { radius: 3, fill: gp.linear("#fffef8", "#cfcfc7"), stroke: "#fbfaf4", strokeWidth: 0.7 });
+    instruments.magnifier(draw, 12, 8.4, label === "+", instruments.ink);
+  }, { width: 26, height: 19 });
+  return gp.div().absolute().size(26, 19).child(face)
     .child(gp.div().absolute().inset(0).rounded(4).hover({ bg: "#ffffff30" }).active({ bg: "#0b101330" }))
     .cursor("pointer").onPress(press);
 }
@@ -194,8 +193,8 @@ export function board({ width, height, square, squares = sizes, keys, sheet = pa
     .child(interior)
     .child(layer(({ draw }) => draw.rect(0, 0, width, tall, { radius: 3, stroke: "#39454a", strokeWidth: 1.4 })))
     .children(parts)
-    .child(key("−", step(-1)).left(5).top(height + 4))
-    .child(key("+", step(1)).right(5).top(height + 4)));
+    .child(key("−", step(-1)).left(5).top(height + 3))
+    .child(key("+", step(1)).right(5).top(height + 3)));
 }
 
 export const strip = (label, key, prints) => ui.select(key, {

@@ -44,7 +44,7 @@ export default {
     scale: input(number(), 1),
   },
   outputs: { transform: transform(3), position: vector(3), pieces: Pieces, net: drawing() },
-  labels: { outputs: { pieces: "Cut drawing", net: "Flat net" } },
+  labels: { outputs: { pieces: "Drawing pieces", net: "Flat net" } },
   config: { unit: 300, sheet: "Paper", view: home },
   validate: {
     unit: n => Number.isFinite(n) && n > 0, sheet: choice("Paper", "Clear"),

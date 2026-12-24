@@ -20,7 +20,7 @@ export default {
   display(context) {
     const op = instruments.sample(context, "op");
     return [
-      instruments.pilot(context.output("value"), op),
+      instruments.pilot({ a: context.ports.a.value, b: context.ports.b.value, result: context.output("value"), op }),
       instruments.bank("op", ops),
     ];
   },

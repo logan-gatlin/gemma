@@ -117,11 +117,11 @@ export default {
         ...["start", "end"].map(key => instruments.scaleField(context, key,
           { width: glassWidth, format: "percentage", min: 0, max: 1, span: [0, 1] })),
         instruments.scaleField(context, "divisions", {
-          label: "Divisions", width: glassWidth, min: 1, max: 32, format: "integer", span: [1, 32],
+          label: "Curve steps", width: glassWidth, min: 1, max: 32, format: "integer", span: [1, 32],
           inactive: path && profile && !curved(path) && !curved(profile) && !(bent && config.join === "round"),
         }),
       ], { gap: "joined" }),
-      ...bent ? [instruments.bank("join", Object.keys(joins), { labels: Object.values(joins), width: glassWidth })] : [],
+      ...bent ? [instruments.bank("join", Object.keys(joins), { label: "Corners", labels: Object.values(joins), width: glassWidth })] : [],
     ];
   },
 };

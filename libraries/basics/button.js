@@ -11,6 +11,7 @@ export default {
   tags: ["gate", "trigger", "manual"],
   config: { pressed: false },
   outputs: { value: boolean() },
+  labels: { outputs: { value: "Pressed" } },
   execute: ({ config }) => ({ value: config.pressed }),
   display({ config }) {
     return [ui.ports(instruments.trigger("pressed", config.pressed), { output: "value" })];

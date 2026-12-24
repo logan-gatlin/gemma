@@ -176,7 +176,7 @@ function table(settings, camera, config, connected) {
     const key = instruments.face(20, 20, p => {
       p.draw.rect(0, 0, 20, 20, { radius: 4, fill: "#767c7b" });
       p.draw.rect(0.5, 0.5, 19, 17.5, { radius: 3.5, fill: gp.linear("#fffef8", "#d3d4cd") });
-      p.path(sign > 0 ? "M6 9.2h8M10 5.2v8" : "M6 9.2h8", free ? ink : "#a7adab", 2);
+      instruments.magnifier(p.draw, 9, 8.2, sign > 0, free ? ink : "#a7adab");
     });
     panel.child(gp.div().absolute().left(6).top(28 - i * 22).size(20).child(key)
       .cursor(free ? "pointer" : "OperationNotAllowed").onPress(ui.action(action)));

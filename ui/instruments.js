@@ -78,13 +78,20 @@ const instruments = (() => {
     draw.circle(x, y, radius + 0.6, { fill: "#12191b" });
     draw.circle(x, y, radius - 0.8, {
       fill: on ? linear(tint(color, 0.57), color) : linear("#1c2729", "#465757"),
-      ...glow("lamp", on, color, Math.min(radius * 1.6, 10), 0x8c),
+      ...glow(`lamp:${x},${y}`, on, color, Math.min(radius * 1.6, 10), 0x8c),
     });
     if (value == null) {
       draw.line(x - radius * 0.42, y, x + radius * 0.42, y, { color: low, width: 1.3, round: true });
     } else {
       draw.circle(x - radius * 0.23, y - radius * 0.35, radius * 0.23, { fill: on ? "#ffffffce" : "#ffffff44" });
     }
+  }
+
+  function magnifier(draw, x, y, closer, color) {
+    draw.line(x + 4, y + 4, x + 8, y + 7.6, { color, width: 2.4, round: true });
+    draw.circle(x, y, 5.6, { stroke: color, strokeWidth: 1.4, fill: "#ffffff90" });
+    draw.line(x - 2.6, y, x + 2.6, y, { color, width: 1.4, round: true });
+    if (closer) draw.line(x, y - 2.6, x, y + 2.6, { color, width: 1.4, round: true });
   }
 
   function tools({ draw, width, height }) {
@@ -640,7 +647,7 @@ const instruments = (() => {
   }
 
   return Object.freeze({
-    ink, alloy, ivory, glass, mint, amber, low, dim, grid, axisInk, tone, tint, sample, short, travel,
+    ink, alloy, ivory, glass, mint, amber, low, dim, grid, axisInk, tone, tint, sample, short, travel, magnifier,
     face, portCap, portLabel, plate, screen, legend, compactLeverHeight, switchRow, toggle, latchingSwitch,
     momentaryKey, trigger, knob, ticks, dialFace,
     field, number, numberFace, scaleField, readout: numericReadout, formatNumber,

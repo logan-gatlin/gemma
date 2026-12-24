@@ -24,7 +24,7 @@ export default {
     };
   },
   outputs: { material: coating },
-  labels: { inputs: { metal: "Metalness" } },
+  labels: { inputs: { metal: "Metalness", shader: "Surface shader" } },
   pixels: false,
   execute({ config, inputs, connected }) {
     const { tint, image, shader, roughness, metal, environment } = inputs;

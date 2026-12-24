@@ -19,7 +19,7 @@ export default {
   </svg>`,
   inputs: { source: input(string(), standard) },
   outputs: { shader: shaderShape },
-  labels: { inputs: { source: "WGSL code" } },
+  labels: { inputs: { source: "WGSL code" }, outputs: { shader: "Surface shader" } },
   execute({ inputs: { source } }) {
     return source == null ? null : { shader: { source: source.trim() || standard } };
   },

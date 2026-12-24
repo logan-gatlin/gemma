@@ -107,47 +107,32 @@ function relays(pathPoint, glow) {
       { b: unary ? "optional" : "required" });
   }
 
-  function vise(p, y, open) {
-    const { draw, path } = p, { linear } = gp, tall = 46, travel = 16 * open;
-    for (const side of [-1, 1]) {
-      const at = x => 106 + side * x, wall = at(103), jaw = at(65 + travel), back = at(78 + travel);
-      p.rod(wall, y, back, y, 11, "steel", { shadow: false });
-      let thread = "";
-      for (let x = 101; x > 78 + travel; x -= 3) thread += `M${at(x)} ${y - 5}L${at(x - 1.5)} ${y + 5}`;
-      path(thread, "#39454ab0", 1);
-      const left = Math.min(jaw, back);
-      draw.rect(left, y - tall / 2, 13, tall, { radius: 2, fill: "#39454a", shadow: { y: 2, blur: 3, color: "#00000090" } });
-      draw.rect(left + 0.7, y - tall / 2 + 0.7, 11.6, tall - 1.4, { radius: 1.6, fill: linear("#f9fcfb", "#7d8a8e") });
-      let teeth = `M${jaw} ${y - tall / 2 + 3}`;
-      for (let i = 0; i < 8; i++) teeth += `l${-side * 3.4} 2.5l${side * 3.4} 2.5`;
-      draw.path(teeth + "Z", { fill: "#aab5b8" });
-      draw.path(teeth, { stroke: "#39454a", strokeWidth: 0.8 });
-      draw.rect(Math.min(wall, wall - side * 9), y - 15, 9, 30, { radius: 1.5, fill: linear("#ffedbf", "#a4702f") });
-    }
-  }
-
   function latch(context) {
     const { sample, face, amber, mint, travel } = instruments;
-    const width = 212, height = 114, feed = 17, grip = 83;
+    const width = 212, height = 128, feed = 17, valve = 60, kept = 108, middle = width / 2, bore = 25;
     const enabled = sample(context, "enabled") === true, driven = context.ports.enabled.connected;
-    const open = travel("jaws", enabled ? 1 : 0), live = enabled && context.ports.value.connected;
+    const wired = context.ports.value.connected, live = enabled && wired;
+    const turn = travel("valve", enabled ? 1 : 0) * 0.47 * Math.PI, [across, up] = [Math.cos(turn) * bore, Math.sin(turn) * bore];
     const panel = face(width, height, p => {
-      const { draw } = p, { linear } = gp;
-      p.opening(0, 52, width, 62);
-      draw.rect(88, 30, 36, 28, { fill: "#0e1416" });
-      draw.rect(88, 30, 1, 23, { fill: "#5e686b" });
-      draw.rect(123, 30, 1, 23, { fill: "#5e686b" });
+      const { draw, line, path } = p, { linear } = gp, idle = "#3d4c50";
+      draw.rect(middle - bore - 5, 30, 2 * bore + 10, 62, { fill: linear("#5d696d", "#c9d1d2", 90) });
+      draw.rect(middle - bore, 30, 2 * bore, 62, { fill: linear("#101a1d", "#22363b", 90) });
+      for (const x of [middle - 13, middle + 13]) {
+        const lit = wired ? mint : idle, gap = live ? 0 : 8;
+        line(x, 38, x, valve - gap, lit, 2);
+        line(x, valve + gap, x, 80, live ? mint : idle, 2);
+        path(`M${x - 5} 75l5 6l5 -6`, live ? mint : idle, 2);
+      }
+      p.rod(middle - across, valve + up, middle + across, valve - up, 8);
+      p.disc(middle, valve, 6.5, "brass");
       p.well(0, 0, width, 2 * feed);
       datum(p, context.ports.value.value, { x: 12, y: feed, width: width - 24, size: 18 });
-      for (const y of [38, 46]) draw.path(`M99 ${y}h14l-7 6Z`, { fill: live ? mint : "#39474b" });
-      draw.rect(46, grip - 20, 120, 40, { radius: 3, fill: "#39454a", shadow: { y: 2, blur: 3, color: "#00000090" } });
-      draw.rect(47, grip - 19, 118, 38, { radius: 2, fill: linear("#0b1518", "#1a2c30") });
-      datum(p, context.output("value"), { x: 54, y: grip, width: 104, size: 24, color: live ? mint : amber });
-      vise(p, grip, open);
+      p.well(0, height - 40, width, 40);
+      datum(p, context.output("value"), { x: 12, y: kept, width: width - 24, size: 26, color: live ? mint : amber });
     });
     const screen = gp.div().sizeFull().child(panel);
     if (!driven) screen.cursor("pointer").onPress(ui.flip("enabled"));
-    return mount(ui.fixed(width, height, screen), { value: feed, enabled: grip }, { value: grip });
+    return mount(ui.fixed(width, height, screen), { value: feed, enabled: valve }, { value: kept });
   }
 
   function selector({ ports, output }, names, active, latched, read) {
@@ -231,26 +216,32 @@ function relays(pathPoint, glow) {
     }, 100), { a, b }, { value: y });
   }
 
-  function pilot(result, op) {
+  function pilot({ a, b, result, op }) {
     const { face, mint, low, tint } = instruments;
     const width = 212, height = 95, y = height / 2, top = 22, bottom = height - top;
     const lamp = face(width, height, p => {
       const { draw, line, path } = p, { linear } = gp, x = 141.5, r = 42, on = result === true;
-      const ink = "#5d686b", bend = x - 78, lens = r - 9, weight = 2.4;
+      const bend = x - 78, lens = r - 9, weight = 2.4;
       const unary = op === "NOT", curved = op === "OR" || op === "XOR";
       const pins = unary ? [0] : [-7, 7];
+      const lead = (d, value) => {
+        path(d, "#2a3438", 6);
+        if (value) path(d, mint + "40", 6);
+        path(d, value ? mint : "#5a6a6e", weight);
+      };
+      for (const [i, center] of [top, bottom].entries()) {
+        const active = i < pins.length, end = y + (pins[i] ?? 12);
+        const stop = active ? x : x - r + 2;
+        const d = `M10 ${center}H${bend}L${bend + Math.abs(end - center)} ${end}H${stop}`;
+        if (active) lead(d, i ? b : a);
+        else path(d, "#a3adaf", weight);
+        p.lamp(10, center, active ? i ? b : a : null, 6);
+      }
       draw.circle(x, y, r, { fill: "#20272a", shadow: p.cast(1.8) });
       draw.circle(x, y, r - 0.7, { fill: linear("#fbfcf9", "#7c888c") });
       draw.circle(x, y, r - 6, { fill: linear("#4d585c", "#e4e9e8") });
       draw.circle(x, y, r - 7.4, { fill: "#07090a" });
-
-      for (const [i, center] of [top, bottom].entries()) {
-        const active = i < pins.length, end = y + (pins[i] ?? 12);
-        const stop = active ? x : x - r + 2;
-        path(`M-12 ${center}H${bend}L${bend + Math.abs(end - center)} ${end}H${stop}`,
-          active ? ink : "#a3adaf", weight);
-      }
-      line(x, y, width + 12, y, ink, weight);
+      lead(`M${x + r - 2} ${y}H${width}`, on);
       draw.circle(x, y, lens, { fill: on ? linear(tint(mint, 0.6), mint) : linear("#1c2729", "#465757"),
         ...glow("gate", on, mint, 10, 0xb0) });
 

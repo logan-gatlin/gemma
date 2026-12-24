@@ -37,7 +37,7 @@ export default {
   inputs: { frame: frameShape, source: input(string(), initial), amount: input(number(), 1),
     history: role("optional", historyShape), mask: role("optional", texture({ format: "r32f" })) },
   outputs: { result: frameShape, field: texture({ format: "r32f" }) },
-  labels: { inputs: { source: "WGSL code", history: "Past frame" }, outputs: { field: "Data map" } },
+  labels: { inputs: { frame: "Raw frame", source: "WGSL code", history: "Past frame" }, outputs: { field: "Data map" } },
   pixels: false,
   execute({ inputs, connected }) {
     const { frame, source, amount, history, mask } = inputs;

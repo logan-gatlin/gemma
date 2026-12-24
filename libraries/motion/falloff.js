@@ -45,7 +45,7 @@ export default {
     shape: input(choice(...shapes), "Line"), mode: input(choice(...modes), "Fill"), ramp: input(choice(...ramps), "Smooth"),
   },
   outputs: ({ shapes }) => ({ weight: perElement(lengthOf(shapes.elements)) }),
-  labels: { inputs: { soft: "Softness", tilt: "Tilt to Z" } },
+  labels: { inputs: { soft: "Softness", tilt: "Tilt to Z" }, outputs: { weight: "Weights" } },
   execute({ inputs }) {
     const field = fieldOf(inputs), places = inputs.elements && cachedPositions(inputs.elements);
     return { weight: field && places ? places.map(at => weightAt(field, at)) : null };
@@ -66,7 +66,7 @@ export default {
     const info = instruments.face(rail, h, p => {
       p.well(0, 0, rail, h);
       const count = elements?.length;
-      p.text(rail / 2, 22, !elements ? "Places" : count === 1 ? "1 place" : count + " places", elements ? instruments.mint : instruments.dim, 13, "middle", rail - 12);
+      p.text(rail / 2, 22, !elements ? "Empty" : count === 1 ? "1 element" : count + " elements", elements ? instruments.mint : instruments.dim, 13, "middle", rail - 12);
     });
     const range = (key, unit = "") => {
       const control = instruments.numberFace(context, key, {

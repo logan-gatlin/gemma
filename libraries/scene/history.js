@@ -61,6 +61,7 @@ export default {
   stateful: true,
   pixels: false,
   inputs: { frame: frameShape, reset: role("optional", boolean()) },
+  labels: { inputs: { frame: "Raw frame" } },
   outputs: { history: historyShape },
   execute({ inputs: { frame, reset }, connected, previous }) {
     if (!frame || (connected.includes("reset") && reset == null)) return null;

@@ -58,7 +58,7 @@ export function whole(p, y, held, solid) {
 }
 
 export const zoomKeys = {
-  paint({ draw, line, cast }, x, y, sizes) {
+  paint({ draw, cast }, x, y, sizes) {
     const { linear } = gp;
     draw.rect(x, y, 54, 28, { radius: 4, fill: "#39454a", shadow: cast(1.2) });
     draw.rect(x + 0.7, y + 0.7, 52.6, 26.6, { radius: 3.4, fill: linear("#f4f6f5", "#a3aeb0") });
@@ -66,8 +66,7 @@ export const zoomKeys = {
       const left = x + 4 + 24 * i, ink = next ? instruments.ink : "#87949a";
       draw.rect(left, y + 3, 22, 22, { radius: 3.4, fill: "#20272a" });
       draw.rect(left + 1, y + 4, 20, 18.6, { radius: 2.6, fill: next ? linear("#fffef8", "#d2d2c9") : linear("#cfd7d9", "#aab6b9") });
-      line(left + 6.5, y + 13.2, left + 15.5, y + 13.2, ink, 1.8);
-      if (i) line(left + 11, y + 8.7, left + 11, y + 17.7, ink, 1.8);
+      instruments.magnifier(draw, left + 10, y + 12.2, i, ink);
     });
   },
   mount(board, x, y, sizes) {

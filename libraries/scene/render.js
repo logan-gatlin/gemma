@@ -109,7 +109,7 @@ export default {
   config: { size: "Full", aa: "9×" },
   validate: { aa: choice(...sampling), size: choice(...Object.keys(sizes)) },
   outputs: { image: texture(), depth: texture({ format: "r32f" }), frame: frameShape },
-  labels: { outputs: { depth: "Depth map" } },
+  labels: { inputs: { shader: "Surface shader" }, outputs: { depth: "Depth map", frame: "Raw frame" } },
   pixels: ["image", "depth"],
   execute({ inputs, config, connected }) {
     if (lack(inputs, connected)) return null;

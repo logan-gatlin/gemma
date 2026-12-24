@@ -11,6 +11,7 @@ export default {
   name: "Toggle",
   config: { value: false },
   outputs: { value: boolean() },
+  labels: { outputs: { value: "On" } },
   execute: ({ config }) => ({ value: config.value }),
   display({ config }) {
     return [ui.ports(instruments.latchingSwitch("value", config.value), { output: "value" })];
