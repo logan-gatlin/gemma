@@ -16,6 +16,7 @@
     "nodes": {
       "sound": "./sound.js",
       "sound-input": "./sound-input.js",
+      "strike": "./strike.js",
       "speaker": "./speaker.js",
       "tone": "./tone.js",
       "sound-filter": "./sound-filter.js",

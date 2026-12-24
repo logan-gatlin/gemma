@@ -20,7 +20,7 @@ export default {
   display({ error, output, config: { device } }) {
     const image = output("image");
     const panel = instruments.picturePanel(image, { width, height, foot, fault: device ? error : undefined, paint(p) {
-      p.lamp(16, base, !!device, 5, image ? mint : amber);
+      if (device) p.lamp(16, base, true, 5, image ? mint : amber);
       if (image) p.text(width - 10, base + 4, instruments.extent(image), low, 11, "end");
     } });
     return [

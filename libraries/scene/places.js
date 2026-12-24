@@ -66,8 +66,8 @@ function within(list, most) {
   return true;
 }
 export const outsize = ({ position, scale }) => within(position, 1e30) && within(scale, 1e15) ? undefined : "Too large";
-export function faultOf(places, most = limit) {
-  if (places.length > most) return "At most " + most.toLocaleString("en");
+export const crowd = ({ length }, most = limit) => length > most ? "At most " + most.toLocaleString("en") : undefined;
+export function faultOf(places) {
   const position = readBuffer(places, "position");
   return !position.includes(NaN) ? outsize({ position, scale: readBuffer(places, "scale") }) : "No position";
 }
@@ -121,7 +121,7 @@ const changes = {
 };
 
 export function moved(places, by, shares) {
-  const fault = outsize(by) ?? faultOf(places);
+  const fault = outsize(by) ?? crowd(places) ?? faultOf(places);
   if (fault) return { fault };
   const active = {
     position: !still(by.position), rotation: !still(by.rotation), scale: by.scale.some(n => n !== 1), color: by.color[3] > 0, opacity: by.opacity < 1,

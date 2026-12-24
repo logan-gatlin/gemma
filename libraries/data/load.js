@@ -65,7 +65,7 @@ export default {
       sheet(p, rows, text === "" || !from && text === null);
       if (failed && text === null) instruments.complain(p, trouble, width, glass);
       p.well(0, glass + 3, width, height - glass - 3);
-      p.lamp(16, middle, !!from && (busy || failed || text !== null), 5, busy ? amber : failed ? red : mint);
+      if (from) p.lamp(16, middle, busy || failed || text !== null, 5, busy ? amber : failed ? red : mint);
       if (old) p.text(30, middle + 4.5, trouble, red, 13, "start", width - 40);
       else if (from && !web && !failed) p.text(30, middle + 4.5, "on change", low, 13, "start");
       if (time) p.text(width - 10, old ? glass - 10 : middle + 4.5, time, failed ? red : mint, 13, "end");

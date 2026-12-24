@@ -16,7 +16,18 @@ const NAME: &str = if cfg!(windows) {
     "gemma-engine"
 };
 
-fn valid(path: &Path) -> bool {
+pub(super) fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+struct Packed<'a> {
+    archive: &'a [u8],
+    entry: &'a str,
+    size: u64,
+    hash: &'a str,
+}
+
+fn valid(path: &Path, size: u64) -> bool {
     let whole = |info: fs::Metadata| {
         #[cfg(unix)]
         {
@@ -25,12 +36,12 @@ fn valid(path: &Path) -> bool {
                 return false;
             }
         }
-        info.is_file() && Ok(info.len()) == env!("BUN_SIZE").parse()
+        info.is_file() && info.len() == size
     };
     path.symlink_metadata().is_ok_and(whole)
 }
 
-fn install(archive: &[u8], dir: &Path) -> io::Result<PathBuf> {
+fn install(packed: &Packed, dir: &Path) -> io::Result<PathBuf> {
     fs::create_dir_all(dir)?;
     let license_path = dir.join("LICENSE.txt");
     if fs::read(&license_path).as_deref().ok() != Some(LICENSE) {
@@ -39,11 +50,11 @@ fn install(archive: &[u8], dir: &Path) -> io::Result<PathBuf> {
         license.persist(license_path)?;
     }
     let path = dir.join(NAME);
-    if valid(&path) {
+    if valid(&path, packed.size) {
         return Ok(path);
     }
-    let mut archive = zip::ZipArchive::new(Cursor::new(archive))?;
-    let mut entry = archive.by_name(env!("BUN_ENTRY"))?;
+    let mut archive = zip::ZipArchive::new(Cursor::new(packed.archive))?;
+    let mut entry = archive.by_name(packed.entry)?;
     let mut file = NamedTempFile::new_in(dir)?;
     let mut hash = Sha256::new();
     let mut bytes = vec![0; 1 << 16];
@@ -55,8 +66,7 @@ fn install(archive: &[u8], dir: &Path) -> io::Result<PathBuf> {
         hash.update(&bytes[..read]);
         file.write_all(&bytes[..read])?;
     }
-    let hash = hash.finalize();
-    let hash: String = hash.iter().map(|b| format!("{b:02x}")).collect();
+    let hash = hex(&hash.finalize());
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -64,14 +74,14 @@ fn install(archive: &[u8], dir: &Path) -> io::Result<PathBuf> {
             .set_permissions(fs::Permissions::from_mode(0o700))?;
     }
     let candidate = file.into_temp_path();
-    if hash != env!("BUN_SHA256") {
+    if hash != packed.hash {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
             "Bundled Bun failed verification",
         ));
     }
     if let Err(e) = candidate.persist(&path)
-        && !valid(&path)
+        && !valid(&path, packed.size)
     {
         return Err(e.error);
     }
@@ -99,7 +109,13 @@ pub fn bun_command() -> Result<Command, String> {
         .join("gemma")
         .join("bun")
         .join(concat!(env!("BUN_VERSION"), "-", env!("BUN_SHA256")));
-    let path = install(archive, &dir).map_err(|e| {
+    let packed = Packed {
+        archive,
+        entry: env!("BUN_ENTRY"),
+        size: env!("BUN_SIZE").parse().unwrap(),
+        hash: env!("BUN_SHA256"),
+    };
+    let path = install(&packed, &dir).map_err(|e| {
         format!(
             "Cannot unpack bundled Bun in {}: {e}. Check the cache directory or set GEMMA_BUN.",
             dir.display()
@@ -113,32 +129,40 @@ mod tests {
     use super::*;
 
     #[test]
-    fn bundled_runtime_starts_without_path_and_repairs_corrupt_cache() {
+    fn a_damaged_engine_is_unpacked_again_and_a_wrong_one_never_starts() {
         let dir = tempfile::tempdir_in("target").unwrap();
-        let archive = fs::read(concat!(env!("OUT_DIR"), "/bun.zip")).unwrap();
-        let install = || install(&archive, dir.path()).unwrap();
-        let executable = install();
-        let version = || {
-            let output = Command::new(&executable)
-                .env("PATH", "")
-                .arg("--version")
-                .output()
-                .unwrap();
-            assert!(output.status.success());
-            assert_eq!(
-                String::from_utf8(output.stdout).unwrap().trim(),
-                env!("BUN_VERSION")
-            );
+        let mut archive = zip::ZipWriter::new(Cursor::new(vec![]));
+        let options = zip::write::SimpleFileOptions::default();
+        archive.start_file("bun/bun", options).unwrap();
+        archive.write_all(b"a program").unwrap();
+        let archive = archive.finish().unwrap().into_inner();
+        let hash = hex(&Sha256::digest(b"a program"));
+        let packed = |hash| Packed {
+            archive: &archive,
+            entry: "bun/bun",
+            size: 9,
+            hash,
         };
-        assert_eq!(executable.file_stem().unwrap(), "gemma-engine");
-        version();
-        assert_eq!(fs::read(dir.path().join("LICENSE.txt")).unwrap(), LICENSE);
-        fs::remove_file(dir.path().join("LICENSE.txt")).unwrap();
-        let modified = executable.metadata().unwrap().modified().unwrap();
-        assert_eq!(install().metadata().unwrap().modified().unwrap(), modified);
-        assert_eq!(fs::read(dir.path().join("LICENSE.txt")).unwrap(), LICENSE);
-        fs::write(&executable, b"incomplete").unwrap();
-        install();
-        version();
+        let path = dir.path().join(NAME);
+        fs::write(&path, b"incomplete").unwrap();
+        assert!(install(&packed("another"), dir.path()).is_err());
+        let installed = || install(&packed(&hash), dir.path()).unwrap();
+        assert_eq!(installed(), path);
+        assert_eq!(fs::read(&path).unwrap(), b"a program");
+        assert!(valid(&path, 9));
+        let license = dir.path().join("LICENSE.txt");
+        assert_eq!(fs::read(&license).unwrap(), LICENSE);
+        fs::remove_file(&license).unwrap();
+        let modified = path.metadata().unwrap().modified().unwrap();
+        assert_eq!(
+            installed().metadata().unwrap().modified().unwrap(),
+            modified
+        );
+        assert_eq!(fs::read(&license).unwrap(), LICENSE);
+
+        let mut bun = bun_command().unwrap();
+        let output = bun.env("PATH", "").arg("--version").output().unwrap();
+        let version = String::from_utf8(output.stdout).unwrap();
+        assert_eq!(version.trim(), env!("BUN_VERSION"));
     }
 }

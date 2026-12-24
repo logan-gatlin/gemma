@@ -708,7 +708,7 @@ mod tests {
     }
 
     #[test]
-    fn create_move_share_pack_fork_and_restore_a_library() {
+    fn a_new_library_takes_a_node_and_its_modules_and_gets_more_of_them() {
         let (_dir, paths) = project();
         let root = &paths.root;
         fs::create_dir(root.join("modules")).unwrap();
@@ -788,8 +788,28 @@ mod tests {
                 .into(),
             )
             .unwrap();
-        let mut library = catalog(&paths);
+        let library = catalog(&paths);
         assert!(library.entries["@me/filters#triple"].rejected.is_none());
+    }
+
+    #[test]
+    fn a_packed_library_works_elsewhere_and_a_copy_of_it_stays_when_it_goes() {
+        let (_dir, paths) = project();
+        let (root, package) = (&paths.root, "@me/filters");
+        catalog(&paths)
+            .manage(&Action::Create(package.into()))
+            .unwrap();
+        let (mut doc, mut library) = Catalog::open(paths.read().unwrap()).unwrap();
+        let twice = "export const twice = (value:number) => value * 2;";
+        let path = module_path(&library.sources.project, package, "double.ts").unwrap();
+        fs::write(path, twice).unwrap();
+        let scale = r#"
+            import { twice } from "./double.ts";
+            export default {name:"Scale",outputs:{n:number()},execute:()=>({n:twice(2)})};
+        "#;
+        library
+            .apply(&mut doc, Destination::NewIn(package.into()), scale.into())
+            .unwrap();
         library.manage(&Action::Pack(package.into())).unwrap();
         let archive = root.join("exports/me-filters-0.1.0.tgz");
         assert!(archive.is_file());
@@ -886,13 +906,13 @@ mod tests {
     fn scene_installs_before_the_libraries_that_two_of_its_nodes_import() {
         let (_folder, paths) = project();
         let shipped = Path::new(env!("CARGO_MANIFEST_DIR")).join("libraries");
+        let mut open = catalog(&paths);
         for name in ["scene", "graphics", "motion"] {
-            catalog(&paths)
-                .manage(&Action::Install {
-                    owner: String::new(),
-                    spec: shipped.join(name).display().to_string(),
-                })
-                .unwrap();
+            open.manage(&Action::Install {
+                owner: String::new(),
+                spec: shipped.join(name).display().to_string(),
+            })
+            .unwrap();
         }
         let entries = catalog(&paths).entries;
         assert!(entries.contains_key("@gemma/scene#instance"));
@@ -1069,11 +1089,10 @@ mod tests {
 
     #[test]
     fn saving_a_shared_file_stages_all_importers_before_writing() {
-        let (_dir, paths) = project();
+        let (_dir, paths) = Paths::bare();
         let module = paths.root.join("modules/shared.ts");
         let original = "export const value:number=2;";
         fs::create_dir(paths.root.join("modules")).unwrap();
-        fs::create_dir(paths.root.join("nodes")).unwrap();
         fs::write(&module, original).unwrap();
         for name in ["one", "two"] {
             fs::write(

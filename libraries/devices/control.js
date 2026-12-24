@@ -28,8 +28,8 @@ export default {
         ui.number("value", { min, max: 1, step: 0.02, from: value, standalone: true }),
       ]), { output: "value" }),
       ui.ports(ui.row([
-        learn("control", { wide: width - 44 }),
-        ui.fixed(36, tall, instruments.face(36, tall, p => p.lamp(24, tall / 2, output("pressed"), 7))),
+        learn("control", { wide: config.control ? width - 44 : width }),
+        ...config.control ? [ui.fixed(36, tall, instruments.face(36, tall, p => p.lamp(24, tall / 2, output("pressed"), 7)))] : [],
       ]), { output: "pressed" }),
     ];
   },

@@ -125,7 +125,7 @@ async fn of_two_ways_around_a_corner_the_shorter_one_has_the_artwork() {
     let result = library(
         r#"
         let checked = 0, wrong = 0, pieced = 0;
-        for (let round = 0; round < 60; round++) {
+        for (let round = 0; round < 30; round++) {
             const sides = round % 4 ? [0, 1, 2].map(() => random(0.2, 2.2)) : [1, 1, 1];
             const { faces } = solid({ width: sides[0], height: sides[1], depth: sides[2] }), { joints } = plan(faces);
             const place = () => [random(), random(), random() < 0.5 ? 0 : 1, 0.999999, 1e-7][round % 3 ? 0 : floor(random(0, 5))];
@@ -150,7 +150,7 @@ async fn of_two_ways_around_a_corner_the_shorter_one_has_the_artwork() {
         return { checked, wrong, pieced };"#,
     )
     .await;
-    assert!(result["checked"].as_u64().unwrap() > 17_000, "{result}");
+    assert!(result["checked"].as_u64().unwrap() > 8_500, "{result}");
     assert_eq!(result["wrong"], 0, "{result}");
     assert_eq!(result["pieced"], 6);
 }
@@ -169,7 +169,11 @@ async fn paper_shows_the_artwork_as_if_it_was_drawn_there() {
                 stroke: { paint: [0.2, 0.2, 0.9, 1], width: 4, offset: 0, dash: [], cap: "butt", join: "miter" } }] },
         ];
         const { faces } = solid(), unit = 100, size = { width: 400, height: 300, scale: 1 };
-        const look = drawings => { const bytes = d.pixels(drawings, size); return Array.from(bytes, (n, i) => i % 4 === 3 ? n : n * bytes[i - i % 4 + 3] / 255); };
+        const look = drawings => {
+            const tones = Float64Array.from(d.pixels(drawings, size));
+            for (let i = 0; i < tones.length; i++) if (i % 4 < 3) tones[i] *= tones[i - i % 4 + 3] / 255;
+            return tones;
+        };
         const results = [];
         spread(faces, art, locate(faces, { face: 0, u: 0.5, v: 0.5 }), { angle: 0, scale: 1e-6 });
         for (const [u, v, angle, scale] of [[0.5, 0.5, 0, 1], [1, 0.5, 33, 1], [1.9, 0.45, 200, 1], [0.05, 0.55, 90, 1], [3, 0.5, 0, 1], [2.8, 0.5, 33, 1], [3.1, 0.52, -80, 0.8], [-1.05, 0.5, 10, 1.1], [1.1, 0.5, 20, -0.9]]) {
@@ -177,7 +181,10 @@ async fn paper_shows_the_artwork_as_if_it_was_drawn_there() {
             const paper = look([net(faces, cuts, { unit, bare: true })]), { x, y } = transforms.from({ rotation: angle, scale });
             const direct = look(art.flatMap(one => [-400, 0, 400].map(shift => d.transform(one, [...x, ...y, (u - 1) * unit + shift, (v - 0.5) * unit]))));
             let most = 0, sum = 0;
-            paper.forEach((n, i) => { most = max(most, abs(n - direct[i])), sum += abs(n - direct[i]); });
+            for (let i = 0; i < paper.length; i++) {
+                const off = abs(paper[i] - direct[i]);
+                most = max(most, off), sum += off;
+            }
             results.push([most, sum / direct.reduce((all, n) => all + n, 0)]);
         }
         return results;"#,

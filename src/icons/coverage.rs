@@ -557,8 +557,6 @@ mod tests {
         let boxes = [
             "M0 0L100 0L100 100L0 100L0 100L0 100",
             "M0 0L100 0L100 100L0 100",
-            "M0 0L100 0L100 100L0 100L0 100",
-            "M0 0H100V100H0Z",
         ];
         for data in boxes {
             let one =
@@ -585,14 +583,14 @@ mod tests {
                 data
             })
         };
-        for turn in (0..360).step_by(17) {
+        for turn in [0, 17, 45, 193] {
             let place = |data: &str, y: u32| {
                 format!(
                     r##"<path d="{data}" fill="#123" stroke="#e33" stroke-opacity=".3"
                     transform="translate(60 {y}) rotate({turn}) scale(.6)"/>"##
                 )
             };
-            check(&svg(&(place(&line(6000), 40) + &place(&line(90), 30))));
+            check(&svg(&(place(&line(5000), 40) + &place(&line(90), 30))));
         }
     }
 

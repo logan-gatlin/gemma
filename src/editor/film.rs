@@ -27,6 +27,7 @@ pub struct Film {
     scenes: VecDeque<Scene>,
     phase: Phase,
     since: Instant,
+    walked: u64,
     frame: u16,
     screen: Option<Screen>,
 }
@@ -37,6 +38,7 @@ impl Film {
             scenes: scenes.into(),
             phase: Phase::Loading,
             since: Instant::now(),
+            walked: 0,
             frame: 0,
             screen: None,
         }
@@ -86,6 +88,10 @@ impl Editor {
                 Ok(screen) => film.screen = Some(screen),
                 Err(error) => return self.wrap(None, vec![format!("No window: {error}")], cx),
             }
+        }
+        let walked = self.worker.walked();
+        if std::mem::replace(&mut film.walked, walked) != walked {
+            film.since = Instant::now();
         }
         if self.worker.stopped() || film.since.elapsed() > PATIENCE {
             let phase = match film.phase {

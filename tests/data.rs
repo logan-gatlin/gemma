@@ -8,15 +8,19 @@ use std::{
     time::{Duration, Instant},
 };
 
-async fn read(text: &str, config: Value, picks: Value) -> Result<Values, String> {
+async fn reader() -> Engine {
     let mut engine = Engine::new().unwrap();
     for kind in ["text", "parse", "pick"] {
         engine.register(kind, library_node(kind)).await.unwrap();
     }
+    engine
+}
+
+fn read(engine: &mut Engine, text: &str, picks: Value) -> Result<Values, String> {
     let graph: Graph = serde_json::from_value(json!({
         "nodes": [
             {"id": "text", "kind": "text", "config": {"text": text}},
-            {"id": "parse", "kind": "parse", "config": config},
+            {"id": "parse", "kind": "parse"},
             {"id": "pick", "kind": "pick", "config": {"picks": picks}},
         ],
         "connections": [
@@ -25,11 +29,8 @@ async fn read(text: &str, config: Value, picks: Value) -> Result<Values, String>
         ],
     }))
     .unwrap();
-    let mut results = engine
-        .compile(&graph)
-        .unwrap()
-        .run()
-        .map_err(|error| error.to_string())?;
+    let mut plan = engine.compile(&graph).unwrap();
+    let mut results = plan.run().map_err(|error| error.to_string())?;
     let mut values = results.remove("pick").unwrap();
     values.extend(results.remove("parse").unwrap());
     Ok(values)
@@ -37,6 +38,7 @@ async fn read(text: &str, config: Value, picks: Value) -> Result<Values, String>
 
 #[tokio::test]
 async fn parse_reads_each_form_and_names_the_line_that_is_wrong() {
+    let mut engine = reader().await;
     for (text, data) in [
         (
             r#"{"a": [1, null], "b": "x"}"#,
@@ -59,7 +61,7 @@ async fn parse_reads_each_form_and_names_the_line_that_is_wrong() {
             json!({"v": 1, "i": [{"n": "a", "text": "5 & 6"}, {"n": null, "text": "<b>"}], "t": null}),
         ),
     ] {
-        let values = read(text, json!({}), json!([])).await.unwrap();
+        let values = read(&mut engine, text, json!([])).unwrap();
         assert_eq!(values["data"], data, "{text}");
     }
     for (text, sentence) in [
@@ -75,7 +77,7 @@ async fn parse_reads_each_form_and_names_the_line_that_is_wrong() {
         ("<a>\n<b></a>", "Line 2: </a> closes the <b> of line 2."),
         ("Hello", "This text is neither JSON nor CSV nor XML."),
     ] {
-        let error = read(text, json!({}), json!([])).await.unwrap_err();
+        let error = read(&mut engine, text, json!([])).unwrap_err();
         assert!(error.contains(sentence), "{text}: {error}");
     }
 }
@@ -92,7 +94,7 @@ async fn pick_gives_a_list_for_each_list_on_the_way() {
         pick("n", json!(["rows", true, "in", true, "n"]), "number", 0),
         pick("gone", json!(["old", "name"]), "any", 0),
     ]);
-    let values = read(text, json!({}), picks).await.unwrap();
+    let values = read(&mut reader().await, text, picks).unwrap();
     for (port, value) in [
         ("name", json!(null)),
         ("t", json!([1, null, null])),

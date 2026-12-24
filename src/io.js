@@ -1,4 +1,4 @@
-((api) => {
+export default (api) => {
   "use strict";
   const { sameValue, sizeOf, emptyOutputs, outputs, trace, whole, outside, wall, lists: { seal, gather, open: spelled, bare } } = api;
   const sessions = new Map();
@@ -266,4 +266,4 @@
   const wrong = ({ error, complaint, trouble } = {}) => error ?? complaint ?? trouble;
 
   return { sync, advance, holds, awake, touch, watched, sent, error: id => wrong(sessions.get(id)) };
-})
+};

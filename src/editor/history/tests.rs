@@ -471,6 +471,16 @@ async fn one_press_is_one_step_and_what_changes_nothing_is_none() {
     desk.go(Way::Redo).await;
     assert_eq!(desk.setting(&number, "value"), json!(6));
 
+    let step = desk.worker.begin_step();
+    desk.worker.set(&number, value(7));
+    desk.settle().await;
+    desk.worker.begin_step();
+    desk.worker
+        .within(step, |worker| worker.set(&number, value(8)));
+    desk.settle().await;
+    desk.go(Way::Undo).await;
+    assert_eq!(desk.setting(&number, "value"), json!(6));
+
     let table = desk.add("table").await;
     let steps = desk.steps();
     let rows = |rows: usize| json!({"names":["a"], "rows":vec![["1"]; rows]});

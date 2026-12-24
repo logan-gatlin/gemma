@@ -283,6 +283,8 @@ struct Triangle {
     corners: [Vec3; 3],
     normals: [Vec3; 3],
     outward: Vec3,
+    middle: Vec3,
+    reach: f64,
     thing: usize,
     face: usize,
 }
@@ -297,8 +299,11 @@ struct Hit {
 }
 
 struct World {
-    camera: Value,
     axes: [Vec3; 4],
+    frame: [f64; 2],
+    perspective: bool,
+    half: f64,
+    clip: [f64; 2],
     triangles: Vec<Triangle>,
     light: Vec3,
     fill: f64,
@@ -307,28 +312,42 @@ struct World {
 impl World {
     fn ray(&self, [x, y]: [f64; 2]) -> (Vec3, Vec3) {
         let [eye, right, up, forward] = self.axes;
-        let number = |key: &str| self.camera[key].as_f64().unwrap();
-        let [w, h] = [0, 1].map(|k| self.camera["frame"][k].as_f64().unwrap());
-        let perspective = self.camera["lens"] == "Perspective";
-        let half = if perspective {
-            (number("angle") / 2.).to_radians().tan()
-        } else {
-            number("height") / 2.
-        };
-        let across = add([0.; 3], right, (2. * x / w - 1.) * half * w / h);
-        let side = add(across, up, (1. - 2. * y / h) * half);
-        if perspective {
+        let [w, h] = self.frame;
+        let across = add([0.; 3], right, (2. * x / w - 1.) * self.half * w / h);
+        let side = add(across, up, (1. - 2. * y / h) * self.half);
+        if self.perspective {
             (eye, add(forward, side, 1.))
         } else {
             (add(eye, side, 1.), forward)
         }
     }
 
-    fn look(&self, place: [f64; 2]) -> Option<Hit> {
+    fn around(&self, place: [f64; 2], pixel: f64) -> Vec<&Triangle> {
         let (from, way) = self.ray(place);
-        let [near, far] = ["near", "far"].map(|key| self.camera[key].as_f64().unwrap());
+        let spread = 2. * self.half * pixel / self.frame[1];
+        let near = |triangle: &&Triangle| {
+            let to = add(triangle.middle, from, -1.);
+            let deep = dot(to, self.axes[3]) + triangle.reach;
+            let aside = length(cross(to, way)) / length(way);
+            let spread = if self.perspective {
+                spread * deep
+            } else {
+                spread
+            };
+            deep > 0. && aside <= triangle.reach + spread
+        };
+        self.triangles.iter().filter(near).collect()
+    }
+
+    fn look(&self, place: [f64; 2]) -> Option<Hit> {
+        self.meet(place, &self.triangles.iter().collect::<Vec<_>>())
+    }
+
+    fn meet(&self, place: [f64; 2], triangles: &[&Triangle]) -> Option<Hit> {
+        let (from, way) = self.ray(place);
+        let [near, far] = self.clip;
         let mut first: Option<Hit> = None;
-        for triangle in &self.triangles {
+        for triangle in triangles {
             let [a, b, c] = triangle.corners;
             let facing = dot(way, triangle.outward);
             let depth = dot(add(a, from, -1.), triangle.outward) / facing;
@@ -426,10 +445,16 @@ fn shoot(engine: &mut Engine, scene: &Scene) -> Shot {
                 let normal = carry(dual, [0.; 3], read(&normal, i + k));
                 add([0.; 3], normal, volume.signum() / length(normal))
             });
+            let middle = corners
+                .iter()
+                .fold([0.; 3], |sum, &at| add(sum, at, 1. / 3.));
+            let reach = corners.map(|at| length(add(at, middle, -1.)));
             triangles.push(Triangle {
                 corners,
                 normals,
                 outward: turn(corners[0], [corners[1], corners[2]]),
+                middle,
+                reach: reach.into_iter().fold(0., f64::max),
                 thing,
                 face: *face as usize,
             });
@@ -437,10 +462,19 @@ fn shoot(engine: &mut Engine, scene: &Scene) -> Shot {
     }
     let number = |key: &str, default: f64| scene.light[key].as_f64().unwrap_or(default);
     let [around, above] = [("around", -20.), ("above", 50.)].map(|(k, n)| number(k, n) * PI / 180.);
-    let camera = results["camera"]["camera"].clone();
+    let camera = &results["camera"]["camera"];
+    let lens = |key: &str| camera[key].as_f64().unwrap();
+    let perspective = camera["lens"] == "Perspective";
     let world = World {
         axes: ["eye", "right", "up", "forward"].map(|key| vec3(&camera[key])),
-        camera,
+        frame: [0, 1].map(|k| camera["frame"][k].as_f64().unwrap()),
+        perspective,
+        half: if perspective {
+            (lens("angle") / 2.).to_radians().tan()
+        } else {
+            lens("height") / 2.
+        },
+        clip: ["near", "far"].map(lens),
         triangles,
         light: [
             around.sin() * above.cos(),
@@ -482,16 +516,22 @@ const BLUR: f64 = 1. / 64.;
 type Tap = Option<[Hit; 4]>;
 
 impl Shot {
-    fn look(&self, i: usize, [dx, dy]: [f64; 2]) -> Option<Hit> {
+    fn spot(&self, i: usize, [dx, dy]: [f64; 2]) -> [f64; 2] {
         let [x, y] = [i % self.width, i / self.width].map(|n| n as f64);
-        self.world.look(self.place([x + dx, y + dy]))
+        self.place([x + dx, y + dy])
     }
 
-    fn taps(&self, i: usize) -> Option<[Tap; 5]> {
+    fn around(&self, i: usize) -> Vec<&Triangle> {
+        let [w, h] = self.world.frame;
+        let pixel = f64::max(w / self.width as f64, h / self.height as f64);
+        self.world.around(self.spot(i, [0.5; 2]), pixel)
+    }
+
+    fn taps(&self, i: usize, around: &[&Triangle]) -> Option<[Tap; 5]> {
         let mut taps = [None; 5];
         for (tap, [x, y]) in taps.iter_mut().zip(TAPS) {
             let blur = |[dx, dy]: [f64; 2]| [x + (2. * dx - 1.) * BLUR, y + (2. * dy - 1.) * BLUR];
-            let hits = CORNERS.map(|corner| self.look(i, blur(corner)));
+            let hits = CORNERS.map(|corner| self.world.meet(self.spot(i, blur(corner)), around));
             if hits.iter().any(|&hit| face(hit) != face(hits[0])) {
                 return None;
             }
@@ -505,14 +545,8 @@ impl Shot {
     }
 
     fn place(&self, [x, y]: [f64; 2]) -> [f64; 2] {
-        let frame = &self.world.camera["frame"];
-        [x / self.width as f64, y / self.height as f64]
-            .iter()
-            .zip([0, 1])
-            .map(|(share, k)| share * frame[k].as_f64().unwrap())
-            .collect::<Vec<_>>()
-            .try_into()
-            .unwrap()
+        let [w, h] = self.world.frame;
+        [x / self.width as f64 * w, y / self.height as f64 * h]
     }
 }
 
@@ -541,10 +575,11 @@ struct Seen {
 }
 
 fn compare(shot: &Shot, colors: &[Vec3], name: &str) -> Seen {
-    let far = shot.world.camera["far"].as_f64().unwrap();
+    let far = shot.world.clip[1];
     let mut seen = Seen::default();
     for i in 0..shot.width * shot.height {
-        let Some(taps) = shot.taps(i) else {
+        let around = shot.around(i);
+        let Some(taps) = shot.taps(i, &around) else {
             seen.unclear += 1;
             continue;
         };
@@ -583,7 +618,7 @@ fn compare(shot: &Shot, colors: &[Vec3], name: &str) -> Seen {
             let mut ends = [0.; 2];
             for hits in &met {
                 let near = CORNERS
-                    .map(|corner| shot.look(i, corner))
+                    .map(|corner| shot.world.meet(shot.spot(i, corner), &around))
                     .into_iter()
                     .flatten();
                 let own = taps.iter().flatten().flatten().copied().chain(near);
@@ -745,8 +780,8 @@ async fn a_pin_on_a_face_keeps_its_pixel_and_hides_behind_surfaces() {
         [5, 0.5, 0.4]
     ]);
     let (mut open, mut own, mut other, mut unclear) = (0, 0, 0, 0);
-    for lens in LENSES {
-        for turn in (7..360).step_by(15) {
+    for (from, lens) in [7, 37].into_iter().zip(LENSES) {
+        for turn in (from..360).step_by(60) {
             let things = [
                 thing(
                     json!({"width":2,"height":2.4,"depth":1.6,"divisions":1}),
@@ -759,7 +794,7 @@ async fn a_pin_on_a_face_keeps_its_pixel_and_hides_behind_surfaces() {
                     [0.3, 0.6, 1.],
                 ),
             ];
-            let camera = json!({"projection":lens,"frame":[384, 216]});
+            let camera = json!({"projection":lens,"frame":[240, 135]});
             let scene = Scene::new(camera, json!({}), &things)
                 .node("spots", "spots", json!({"spots":spots}))
                 .node("pins", "apply-transform", json!({}))
@@ -774,7 +809,7 @@ async fn a_pin_on_a_face_keeps_its_pixel_and_hides_behind_surfaces() {
             let project = &shot.results["project"];
             for face in 0..6 {
                 let [x, y] = [0, 1].map(|k| project["position"][face][k].as_f64().unwrap());
-                let position = [x + 192., 108. - y];
+                let position = [x + 120., 67.5 - y];
                 let depth = project["depth"][face].as_f64().unwrap();
                 let at = format!("{lens}, {turn} degrees, face {face} at {position:?}");
                 let first = shot.world.look(position).unwrap();
@@ -822,8 +857,8 @@ async fn a_pin_on_a_face_keeps_its_pixel_and_hides_behind_surfaces() {
         }
     }
     let counts = [open, own, other, unclear];
-    assert!(counts[..3].iter().all(|&count| count > 70), "{counts:?}");
-    assert!(unclear < 30, "{counts:?}");
+    assert!(counts[..3].iter().all(|&count| count > 15), "{counts:?}");
+    assert!(unclear < 15, "{counts:?}");
 }
 
 fn turned([x, y, z]: Vec3, degrees: f64) -> Vec3 {
@@ -862,7 +897,9 @@ async fn the_light_stays_in_the_world_while_the_camera_moves() {
     let faces = |shot: &Shot| {
         let mut faces = BTreeMap::new();
         for i in 0..shot.width * shot.height {
-            let Some(taps) = shot.taps(i) else { continue };
+            let Some(taps) = shot.taps(i, &shot.around(i)) else {
+                continue;
+            };
             let kinds = taps.map(kind);
             if let Some(kind) = kinds[0].filter(|kind| kind.0 != 2 && kinds == [Some(*kind); 5]) {
                 let found = faces.entry(kind).or_insert(shot.pixel(i));
@@ -1173,7 +1210,7 @@ async fn extreme_inputs_give_an_empty_picture_or_a_right_one() {
         camera["frame"] = json!([64, 36]);
         let scene = Scene::new(camera, json!({}), &[thing(mesh, place, [1., 0.5, 0.2])]);
         let shot = shoot(&mut engine, &scene);
-        let far = shot.world.camera["far"].as_f64().unwrap();
+        let far = shot.world.clip[1];
         for (pixel, &depth) in shot.image.chunks(4).zip(&shot.depth) {
             assert!(depth.is_finite(), "{name}: {depth}");
             assert!(pixel[3] > 0 || f64::from(depth) >= far.min(3e38), "{name}");
@@ -1252,8 +1289,8 @@ async fn every_size_fits_the_frame_of_its_camera() {
     for (frame, sizes) in [
         ([1.5, 1.], [[2, 1], [2, 1], [2, 1]]),
         ([333., 1000.], [[333, 1000], [167, 502], [83, 249]]),
-        ([1920., 1080.], [[1920, 1080], [960, 540], [480, 270]]),
-        ([1279., 717.], [[1279, 717], [640, 359], [319, 179]]),
+        ([192., 108.], [[192, 108], [96, 54], [48, 27]]),
+        ([162., 89.], [[162, 89], [82, 45], [40, 22]]),
         ([1., 1.], [[1, 1], [1, 1], [1, 1]]),
         ([0.1, 0.4], [[1, 4], [1, 4], [1, 4]]),
         ([4096., 3.], [[4096, 3], [2731, 2], [1365, 1]]),

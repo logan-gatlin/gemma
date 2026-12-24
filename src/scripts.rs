@@ -7,9 +7,10 @@ use std::{
 };
 
 pub type Code = BTreeMap<PathBuf, Vec<u8>>;
-type Texts = BTreeMap<String, String>;
+pub type Texts = BTreeMap<String, String>;
 
 const ORDER: &str = "ui/order.json";
+const TOOLKIT: &str = "ui, gp, instruments, lower, expand, defaultDisplay, openEdit, editSetting, readPath, formatNumber, formatField, turnColor: colors.turn";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Scripts {
@@ -136,8 +137,13 @@ pub fn embedded_prelude() -> &'static str {
     &Kit::shipped().prelude
 }
 
-pub fn embedded_ui() -> String {
-    ui_source(BTreeMap::new())
+pub fn embedded_ui() -> &'static str {
+    static SHIPPED: LazyLock<String> = LazyLock::new(|| ui_source(BTreeMap::new()));
+    &SHIPPED
+}
+
+pub fn wrapped(ui: &str) -> String {
+    format!("\"use strict\";\n{ui}\nreturn {{ {TOOLKIT} }};")
 }
 
 #[cfg(debug_assertions)]

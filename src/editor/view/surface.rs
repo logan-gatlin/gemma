@@ -230,13 +230,14 @@ impl Tree<'_> {
             (MouseButton::Left, &part.press),
             (MouseButton::Right, &part.right_press),
         ] {
-            if let Some(Press::Action { name, data }) = action {
+            if let Some(Press::Action { name, data, joins }) = action {
                 el = controls::draggable(
                     el,
                     Gesture::Action {
                         target: Target::new(self.node, name),
                         data: data.clone(),
                         press: Some(button),
+                        joins: *joins,
                         grip: Default::default(),
                     },
                     cx,
@@ -349,6 +350,7 @@ impl Tree<'_> {
                     target: Target::new(self.node, name),
                     data: data.clone(),
                     press: None,
+                    joins: 0.,
                     grip: Default::default(),
                 },
                 SurfaceDrag::Scrub { binding, rules } => Gesture::Scrub {

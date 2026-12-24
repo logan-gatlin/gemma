@@ -1,5 +1,5 @@
-use crate::common::library_node;
-use gemma::{Engine, Graph, Project, Values};
+use crate::common::{library_node, shipped};
+use gemma::{Engine, Graph, Values};
 use serde_json::{Value, json};
 
 async fn library(code: &str) -> Value {
@@ -361,10 +361,6 @@ fn wired(nodes: &[(&str, &str, Value)], wires: &[&str]) -> Graph {
         })
         .collect();
     serde_json::from_value(json!({"nodes":nodes,"connections":wires})).unwrap()
-}
-
-fn shipped() -> Project {
-    Project::open(env!("CARGO_MANIFEST_DIR")).unwrap()
 }
 
 fn point(value: &Value) -> [f64; 2] {

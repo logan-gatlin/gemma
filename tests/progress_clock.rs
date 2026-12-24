@@ -38,10 +38,10 @@ fn graph(hz: u32, first: u32, held: bool, duration: f64) -> Graph {
 
 #[tokio::test]
 async fn playback_matches_the_tick_times_and_stays_exact_at_the_seams() {
+    let mut engine = engine().await;
     for hz in [24, 30, 60, 90, 144, 1000, 44_100] {
         let length = 7;
         for held in [false, true] {
-            let mut engine = engine().await;
             let g = graph(hz, 3, held, f64::from(length) / f64::from(hz));
             let mut plan = engine.compile(&g).unwrap();
             for tick in 0u32..60 {

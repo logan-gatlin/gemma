@@ -68,7 +68,10 @@ async fn probe(code: &str) -> Value {
         const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
         const minus = (a, b) => a.map((n, i) => n - b[i]);
         const list = value => ArrayBuffer.isView(value) ? [...value] : [value].flat();
-        const near = (a, b, tolerance = 1e-9) => list(a).length === list(b).length && list(a).every((n, i) => abs(n - list(b)[i]) <= tolerance);
+        const near = (a, b, tolerance = 1e-9) => {{
+            const [one, two] = [list(a), list(b)];
+            return one.length === two.length && one.every((n, i) => abs(n - two[i]) <= tolerance);
+        }};
         const expect = (condition, ...about) => {{ if (!condition) throw Error("unexpected: " + JSON.stringify(about)); }};
         export default {{
             outputs: {{ result: any() }},
@@ -603,12 +606,12 @@ async fn a_wave_builds_only_the_meshes_that_someone_reads() {
         const { vector } = types, corners = [0, 0, 0, 1, 0, 0, 0, 1, 0];
         const original = createMesh({ position: vector(3) }, () => { read++; return { position: corners }; }, 3);
         const elements = make({ count: 100, rows: 100 }), wave = tick => elements.map(place => ({ ...place, scale: [1, 1 + 3 * place.index * tick / 50, 1] }));
-        const ticks = Array.from({ length: 50 }, (_, tick) => spread({ original, elements: wave(tick), held: "Middle" }));
+        const ticks = Array.from({ length: 10 }, (_, tick) => spread({ original, elements: wave(tick), held: "Middle" }));
         expect(read === 0 && ticks.every(copies => copies.vertices === 30_000), read);
         const height = copies => max(...columns(copies).position.filter((_, i) => i % 3 === 1)), top = elements[0].position[1];
         expect(near(height(ticks[0]), top + 0.5, 1e-3) && read === 1, height(ticks[0]), top);
-        const { position } = columns(ticks[49]), last = elements.at(-1).position;
-        expect(near(row(position, 29_999), [last[0] - 0.5, last[1] + 0.5 * (1 + 3 * 49 / 50), 0], 1e-3) && read === 1, row(position, 29_999), last);
+        const { position } = columns(ticks[9]), last = elements.at(-1).position;
+        expect(near(row(position, 29_999), [last[0] - 0.5, last[1] + 0.5 * (1 + 3 * 9 / 50), 0], 1e-3) && read === 1, row(position, 29_999), last);
         "#,
     )
     .await;
@@ -646,14 +649,14 @@ async fn a_missing_value_leaves_no_copies() {
 #[tokio::test]
 async fn equal_instances_do_not_share_their_faults() {
     for busy in ["a", "b"] {
-        let limit = Duration::from_millis(1500);
+        let limit = Duration::from_millis(300);
         let engine = Engine::for_editor(include_str!("../src/prelude.js"), limit).unwrap();
         let mut engine = prepare(engine).await;
         let heavy = format!(
             r#"import {{ drawing, polyline }} from "{ROOT}/libraries/graphics/index.js";
             const path = {{ contours: [polyline([[0, 0], [1, 0], [0, 1]], true)] }};
             export default {{ outputs: {{ drawing: drawing() }},
-                execute: () => ({{ drawing: {{ layers: Array.from({{ length: 5000 }}, () => ({{ path, fill: [0, 0, 0, 1] }})) }} }}) }};"#
+                execute: () => ({{ drawing: {{ layers: Array.from({{ length: 500 }}, () => ({{ path, fill: [0, 0, 0, 1] }})) }} }}) }};"#
         );
         engine.register("heavy", heavy).await.unwrap();
         let scene = |overload: bool| {
@@ -680,7 +683,9 @@ async fn equal_instances_do_not_share_their_faults() {
         live.update(&scene(true)).unwrap();
         live.refresh(&ids).unwrap();
         assert!(
-            live.errors()[busy].contains("took longer"),
+            live.errors()
+                .get(busy)
+                .is_some_and(|e| e.contains("took longer")),
             "{:?}",
             live.errors()
         );

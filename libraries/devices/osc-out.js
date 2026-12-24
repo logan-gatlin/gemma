@@ -23,11 +23,11 @@ export default {
       if (packet && await send([packet], port, host)) node.sent();
     };
   },
-  display({ ports: { value } }) {
+  display({ ports: { value, host } }) {
     return [
       ui.ports(plate(value.value == null ? [] : [words(value.value)], { across: 242 }), { input: "value" }),
       ui.ports(ui.textLine("address"), { input: "address" }),
-      sendTo(),
+      sendTo(host.value),
       ui.number("port", { format: "integer", ...numbers }),
     ];
   },

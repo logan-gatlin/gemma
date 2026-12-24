@@ -1,4 +1,4 @@
-((api) => {
+export default (api) => {
   "use strict";
   const { evaluate, resolveValues, sameValue, emptyOutputs, items, each, holds, awake, begin, tidy } = api;
   const MAX_QUEUED = 65536;
@@ -326,4 +326,4 @@
       } };
     }
   };
-})
+};

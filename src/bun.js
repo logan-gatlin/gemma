@@ -1,18 +1,42 @@
+import * as shipped from "../libraries/core/index.js";
+import background from "./background.js";
+import clock from "./clock.js";
+import film from "./film.js";
+import helper from "./helper.js";
+import io from "./io.js";
+import items from "./items.js";
+import lists from "./lists.js";
+import live from "./live.js";
+import nodes from "./nodes.js";
+import pictures from "./pictures.js";
+import simulation from "./simulation.js";
+import sound from "./sound.js";
+import toolkit from "./ui.js";
 import { dlopen } from "bun:ffi";
 import { deserialize, serialize } from "bun:jsc";
 import { AsyncLocalStorage } from "node:async_hooks";
-import { Console } from "node:console";
-import { constants, existsSync, openSync, readFileSync, statSync, writeSync } from "node:fs";
-import { stat } from "node:fs/promises";
+import { constants, existsSync, openSync, promises, readFileSync, realpathSync, statSync, writeSync } from "node:fs";
 import { setPriority, totalmem } from "node:os";
 import { dirname, extname, isAbsolute, join, resolve, sep } from "node:path";
 import { Script } from "node:vm";
-import { receiveMessageOnPort } from "node:worker_threads";
 
 const wall = performance.now.bind(performance);
 const write = responses();
-process.stdout.write = process.stderr.write.bind(process.stderr);
-globalThis.console = new Console(process.stderr);
+const native = globalThis.console;
+let desk;
+Object.defineProperty(globalThis, "console", {
+  configurable: true,
+  get: () => desk ??= quiet(new native.Console(process.stderr)),
+  set: value => { desk = value; },
+});
+
+function quiet(console) {
+  for (const name of ["time", "timeLog", "timeEnd"]) {
+    const measure = console[name];
+    console[name] = (...args) => clocks ? clocks.outside(() => measure.apply(console, args)) : measure.apply(console, args);
+  }
+  return console;
+}
 
 function responses() {
   if (Bun.isMainThread && process.platform !== "win32") try {
@@ -32,10 +56,12 @@ function responses() {
   } catch (error) {
     console.error("Native output can stop the engine: " + error);
   }
-  return process.stdout.write.bind(process.stdout);
+  const write = process.stdout.write.bind(process.stdout);
+  process.stdout.write = process.stderr.write.bind(process.stderr);
+  return write;
 }
 
-let entry, fallbackCore, overlay;
+let entry, ours = false, overlay;
 function moduleSource(path, source) {
   const ext = extname(path).slice(1);
   const loader = ["jsx", "tsx"].includes(ext) ? ext : ext.endsWith("ts") ? "ts" : "js";
@@ -58,7 +84,7 @@ Bun.plugin({
   name: "gemma",
   setup(build) {
     build.onResolve({ filter: /^@gemma\/core$/ }, () => {
-      if (fallbackCore) return { path: "core", namespace: "gemma" };
+      if (ours) return { path: "core", namespace: "gemma" };
     });
     build.onResolve({ filter: LIBRARY }, ({ path, importer }) => {
       if (!libraries || resolving) return;
@@ -74,7 +100,7 @@ Bun.plugin({
       } finally { resolving = false; }
     });
     build.onLoad({ filter: /.*/, namespace: "gemma" }, ({ path }) => {
-      if (path === "core") return { contents: fallbackCore, loader: "js" };
+      if (path === "core") return { exports: shipped, loader: "object" };
       if (path !== entry?.path) throw Error("Unknown Gemma module " + path);
       return entry.module;
     });
@@ -103,7 +129,7 @@ async function load(source, origin) {
   }
 }
 
-let dispatch, clocks, compiled, budget, callback, setup, thread;
+let dispatch, clocks, compiled, budget, callback, setup;
 const probe = {
   on: false,
   nodes: new Map(),
@@ -134,7 +160,7 @@ const disk = {
   stamp(path) {
     try { return stampOf(statSync(path)); } catch { return ""; }
   },
-  look: path => stat(path).then(stampOf, () => ""),
+  look: path => promises.stat(path).then(stampOf, () => ""),
 };
 const watch = { node: null, budget: 0, limited: false, limit, beat: heartbeat() };
 const invoke = new Script("globalThis[Symbol.for('gemma.invoke')]()", { filename: "invoke.js" });
@@ -188,8 +214,8 @@ function connect({ connect: url, port }) {
 
 const FREE = 0, NATIVE = 1, ENDED = 2;
 function spawn(requests, closed) {
-  thread ??= URL.createObjectURL(new Blob([setup[1].scripts.bun], { type: "text/javascript" }));
-  const worker = new Worker(thread);
+  const { receiveMessageOnPort } = process.getBuiltinModule("node:worker_threads");
+  const worker = new Worker(setup[1].file);
   const { port1: port, port2 } = new MessageChannel();
   const flag = new Int32Array(new SharedArrayBuffer(4));
   const code = new Int32Array(new SharedArrayBuffer(4));
@@ -228,24 +254,18 @@ async function handle(request) {
         const [file, source] = arg.overlay;
         overlay = { path: resolve(file), module: moduleSource(file, source) };
       }
-      const script = name => new Script(arg.scripts[name], { filename: name + ".js" }).runInThisContext();
-      clocks = script("clock")(AsyncLocalStorage);
-      for (const name of ["time", "timeLog", "timeEnd"]) {
-        const measure = console[name];
-        console[name] = (...args) => clocks.outside(() => measure.apply(console, args));
-      }
+      clocks = clock(AsyncLocalStorage);
       let core;
       try { core = !apart && Bun.resolveSync("@gemma/core", process.cwd()); } catch {}
       if (!core) {
-        fallbackCore = arg.scripts.core;
+        ours = true;
         core = "gemma:core";
       }
       const api = await import(core);
       Object.defineProperty(globalThis, Symbol.for("gemma.core"), { value: api });
       new Script(arg.prelude, { filename: "prelude.js" }).runInThisContext(budget ? { timeout: budget } : {});
-      const parts = ["simulation", "io", "background", "items", "sound", "helper", "film", "live", "lists"].map(name => [name, script(name)]);
-      dispatch = script("nodes")({
-        ...Object.fromEntries(parts), pictures: script("pictures")(totalmem() / 4),
+      dispatch = nodes({
+        simulation, io, background, items, sound, helper, film, live, lists: lists(), toolkit, pictures: pictures(totalmem() / 4),
         watch, api, serialize, deserialize, probe, clocks, explain, Retold, Refused, seconds, resolve, disk, defaultHz: arg.defaultHz, programs: arg.programs, spawn: Bun.isMainThread && spawn,
       });
       run(() => dispatch(["installUi", arg.ui, !!budget]));
@@ -253,7 +273,7 @@ async function handle(request) {
         if (existsSync(overlay.path)) await import(overlay.path);
         else await load(overlay.module.contents, overlay.path);
       }
-      return;
+      return JSON.stringify(core);
     }
     case "move":
       moves.push([arg, value]);
@@ -297,6 +317,9 @@ const clean = text => moves.reduce((text, [from, to]) => text.replaceAll(from + 
 
 const seconds = ms => Number((ms / 1000).toPrecision(2)) + " s";
 
+let file;
+const here = () => file ??= setup ? realpathSync(setup[1].file) : "[eval]";
+
 function explain(error, locate = stack => stack) {
   if (error instanceof Retold) return error.text;
   if (error?.code === "ERR_SCRIPT_EXECUTION_TIMEOUT") return `The code took longer than ${seconds(budget)} and was stopped.`;
@@ -306,7 +329,7 @@ function explain(error, locate = stack => stack) {
     const { message, name, stack } = Object(error);
     const text = typeof error === "string" ? error : typeof message === "string" ? message || name : "The code threw " + error;
     const lines = typeof stack === "string" ? locate(stack).split("\n").filter(line => line.startsWith("    at ")) : [];
-    const own = lines.filter(line => /[\\/]/.test(line) && !line.includes("[eval]"));
+    const own = lines.filter(line => /[\\/]/.test(line) && !line.includes(here()));
     return clean([text || "Error", ...own.length || error instanceof Refused ? own : lines].join("\n"));
   } catch {
     return "The code threw something that cannot be read";
@@ -410,4 +433,4 @@ async function serveThread() {
   }
 }
 
-await (Bun.isMainThread ? serve() : serveThread());
+(Bun.isMainThread ? serve : serveThread)();

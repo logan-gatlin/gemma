@@ -553,8 +553,12 @@ async fn the_bead_stands_on_the_wire_and_no_state_moves_the_card() {
         ])
     }
     let mut layout = None;
+    let mut bench = Bench::new(mixed(), 0).await;
+    let whole = bench.graph.clone();
     for selected in 0..5 {
-        let mut bench = Bench::new(mixed(), selected).await;
+        bench.graph = whole.clone();
+        let config = &mut bench.graph.nodes[1].config;
+        config.insert("selected".into(), json!(selected));
         for position in [
             Some(0.2),
             Some(0.45),

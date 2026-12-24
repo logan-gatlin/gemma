@@ -1,4 +1,4 @@
-((ends) => {
+export default (ends) => {
   "use strict";
   const { program, mute, over } = ends;
   const { closeSync, readSync, writeSync } = process.getBuiltinModule("node:fs");
@@ -50,4 +50,4 @@
   }
 
   return { start, tell, hear, pause };
-})
+};

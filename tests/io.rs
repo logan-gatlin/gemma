@@ -296,7 +296,7 @@ fn a_tick_takes_all_events_and_the_newest_value_and_misses_no_press() {
     let first: Vec<_> = (1..=9).collect();
     assert_eq!(read(1), json!({"all":first,"n":9,"on":true}));
     assert_eq!(read(2), json!({"all":[],"n":9,"on":false}));
-    std::thread::sleep(Duration::from_millis(700));
+    std::thread::sleep(Duration::from_millis(550));
     fs::write(dir.path().join("go"), "").unwrap();
     let start = Instant::now();
     while !dir.path().join("sent").exists() {

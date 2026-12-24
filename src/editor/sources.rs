@@ -1,7 +1,7 @@
 #[cfg(test)]
 use super::workspace::Workspace;
 use super::{
-    disk::Seen,
+    disk::{Seen, pace},
     packages, projects,
     stash::{self, Trashed, nodes},
 };
@@ -21,7 +21,7 @@ use std::{
 
 mod held;
 use held::Gemma;
-pub(super) use held::{release, remember_program};
+pub(super) use held::{program, release, remember_program};
 
 pub(super) use gemma::Code;
 
@@ -57,9 +57,51 @@ impl Sources {
         self.gemma.as_ref().is_some_and(Gemma::doubtful)
     }
 
-    pub fn doubts(&self, stem: &str) -> bool {
+    pub fn ships(&self, stem: &str) -> bool {
         let libraries = self.project.libraries.as_ref();
-        libraries.is_some_and(|dir| self.path(stem).starts_with(dir)) && self.doubtful()
+        libraries.is_some_and(|dir| self.path(stem).starts_with(dir))
+    }
+
+    pub fn doubts(&self, stem: &str) -> bool {
+        self.ships(stem) && self.doubtful()
+    }
+
+    pub fn shelf(&self, program: &str) -> [u8; 32] {
+        let mut hash = Sha256::new();
+        let mut add = |bytes: &[u8]| {
+            hash.update(bytes.len().to_le_bytes());
+            hash.update(bytes);
+        };
+        add(program.as_bytes());
+        add(&[self.scripts.apart.into()]);
+        add(self.prelude.as_bytes());
+        add(self.ui.as_bytes());
+        for (name, source) in &self.scripts.engine {
+            add(name.as_bytes());
+            add(source.as_bytes());
+        }
+        let libraries = self.project.libraries.as_deref();
+        let ships = |path: &Path| libraries.is_some_and(|dir| path.starts_with(dir));
+        for (path, bytes) in self.shared.iter().chain(&self.project.manifests) {
+            if ships(path) {
+                add(path.as_os_str().as_encoded_bytes());
+                add(bytes);
+            }
+        }
+        for (path, digest) in &self.imports {
+            if ships(path) {
+                add(path.as_os_str().as_encoded_bytes());
+                add(digest.as_deref().unwrap_or_default());
+            }
+        }
+        for (stem, source) in &self.nodes {
+            if ships(&self.path(stem)) {
+                add(stem.as_bytes());
+                add(self.path(stem).as_os_str().as_encoded_bytes());
+                add(source.as_bytes());
+            }
+        }
+        hash.finalize().into()
     }
 
     pub fn runs_like(&self, other: &Self) -> bool {
@@ -283,14 +325,26 @@ impl Paths {
     }
 
     #[cfg(test)]
-    pub fn fixture() -> (tempfile::TempDir, Self) {
+    pub fn bare() -> (tempfile::TempDir, Self) {
         let folder = tempfile::tempdir_in("target").unwrap();
         let root = folder.path().canonicalize().unwrap();
+        fs::create_dir_all(root.join("libraries/core")).unwrap();
+        fs::create_dir(root.join("nodes")).unwrap();
+        let core = root.join("libraries/core/package.json");
+        fs::write(core, r#"{"name":"@gemma/core"}"#).unwrap();
+        let project = r#"{"workspaces":["libraries/*"]}"#;
+        fs::write(root.join("package.json"), project).unwrap();
+        (folder, Self { root })
+    }
+
+    #[cfg(test)]
+    pub fn fixture() -> (tempfile::TempDir, Self) {
+        const NODES: [&str; 16] = [
+            "button", "clock", "color", "counter", "delay", "hold", "image", "list", "math", "mix",
+            "number", "repeat", "switch", "table", "text", "toggle",
+        ];
+        let (folder, Self { root }) = Self::bare();
         let nodes = root.join("nodes");
-        fs::create_dir_all(root.join("own")).unwrap();
-        fs::create_dir_all(&nodes).unwrap();
-        fs::write(root.join("own/package.json"), r#"{"name":"@gemma/core"}"#).unwrap();
-        fs::write(root.join("package.json"), r#"{"workspaces":["own"]}"#).unwrap();
         fs::write(
             root.join("workspace.json"),
             Workspace::bare().text().unwrap(),
@@ -311,6 +365,9 @@ impl Paths {
                 packages::copy_package(&fonts, &nodes.join(&shared).join("fonts")).unwrap();
             }
             for (key, path) in &pkg.nodes {
+                if !NODES.contains(&key.as_str()) {
+                    continue;
+                }
                 let source = fs::read_to_string(path)
                     .unwrap()
                     .replace("from \"./", &format!("from \"./{shared}/"));
@@ -333,7 +390,7 @@ impl Paths {
         let mut seen = Seen::default();
         let mut changed = false;
         while matches!(
-            stop.recv_timeout(Duration::from_millis(175)),
+            stop.recv_timeout(pace(Duration::from_millis(175))),
             Err(mpsc::RecvTimeoutError::Timeout)
         ) {
             let last = previous.as_ref().ok();
@@ -552,7 +609,7 @@ fn read(path: &Path) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::editor::disk::Stamp;
+    use crate::editor::disk::{Stamp, rounds::Rounds};
 
     #[test]
     fn a_file_belongs_to_the_project_that_it_names_or_the_nearest_one_around_it() {
@@ -639,7 +696,6 @@ mod tests {
             let sources = paths.read_tracked(None, &mut used);
             (sources, look(used))
         };
-        let pause = || std::thread::sleep(Duration::from_millis(30));
         let edits: &[(&str, &dyn Fn())] = &[
             ("a node", &|| write("nodes/own.js", "new")),
             ("a new node", &|| write("nodes/other.js", "other")),
@@ -671,7 +727,6 @@ mod tests {
             ("a config", &|| write("tsconfig.json", "{}")),
         ];
         for (name, edit) in edits {
-            pause();
             let (before, seen) = read();
             edit();
             let (after, _) = read();
@@ -688,7 +743,6 @@ mod tests {
                     )
                 }];
             for step in steps {
-                pause();
                 let (_, seen) = read();
                 step();
                 assert!(look(seen.keys().cloned().collect()) != seen, "{folder}");
@@ -726,7 +780,6 @@ mod tests {
             ("parts/size.json", true),
             ("nodes/late.js", true),
         ] {
-            std::thread::sleep(Duration::from_millis(30));
             let mut used = BTreeSet::new();
             let before = paths.read_tracked(None, &mut used).unwrap();
             let look = || used.iter().map(|path| Stamp::of(path)).collect::<Vec<_>>();
@@ -761,7 +814,8 @@ mod tests {
         assert_eq!(next(), ("one".into(), "two".into()));
         fs::write(&file, "six").unwrap();
         assert_eq!(next(), ("two".into(), "six".into()));
-        assert!(changes.recv_timeout(Duration::from_millis(600)).is_err());
+        Rounds::of(&file).wait(3);
+        assert!(changes.try_recv().is_err());
         drop(stop);
         watch.join().unwrap();
     }

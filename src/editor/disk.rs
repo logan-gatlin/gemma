@@ -1,6 +1,6 @@
 use futures::channel::oneshot;
 use std::{
-    collections::{BTreeMap, BTreeSet},
+    collections::{BTreeMap, BTreeSet, HashMap},
     fs::{self, Metadata},
     io,
     path::{Path, PathBuf},
@@ -14,6 +14,14 @@ pub(super) const PATIENCE: Duration = Duration::from_secs(1);
 pub const FULL: &str = "The disk is full";
 const RECENT: Duration = Duration::from_secs(3);
 const SILENCES: usize = 3;
+
+pub(super) const fn pace(time: Duration) -> Duration {
+    if cfg!(test) {
+        Duration::from_nanos(time.as_nanos() as u64 / 5)
+    } else {
+        time
+    }
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Stamp {
@@ -165,7 +173,18 @@ pub fn plain(error: io::Error) -> io::Error {
 #[derive(Default)]
 pub(super) struct Seen {
     paths: BTreeMap<PathBuf, Option<Stamp>>,
+    young: HashMap<PathBuf, Option<Vec<u8>>>,
     sure: bool,
+}
+
+fn inside(path: &Path) -> Option<Vec<u8>> {
+    if path.is_file() {
+        return fs::read(path).ok();
+    }
+    let entries = fs::read_dir(path).ok()?.flatten();
+    let mut names: Vec<_> = entries.map(|entry| entry.file_name()).collect();
+    names.sort();
+    Some(names.join("/".as_ref()).into_encoded_bytes())
 }
 
 impl Seen {
@@ -178,24 +197,30 @@ impl Seen {
         now: SystemTime,
         read: impl FnOnce(&mut BTreeSet<PathBuf>) -> T,
     ) -> Option<T> {
-        let paths: BTreeMap<_, _> = self
-            .paths
-            .keys()
-            .map(|path| (path.clone(), Stamp::of(path)))
-            .collect();
-        if self.sure
-            && paths == self.paths
-            && paths.values().flatten().all(|stamp| stamp.settled(now))
-        {
+        #[cfg(test)]
+        rounds::add(|path| self.paths.contains_key(path));
+        let stamps: Vec<_> = self.paths.keys().map(|path| Stamp::of(path)).collect();
+        let young = self.paths.keys().zip(&stamps).filter_map(|(path, stamp)| {
+            let stamp = stamp.as_ref()?;
+            (!stamp.settled(now)).then(|| (path.clone(), inside(path)))
+        });
+        let young: HashMap<_, _> = young.collect();
+        let same =
+            |(path, now): (_, &Option<_>)| now.is_some() && self.young.get(path) == Some(now);
+        let same = self.sure && self.paths.values().eq(&stamps) && young.iter().all(same);
+        self.young = young;
+        if same {
             return None;
         }
         let mut used = BTreeSet::new();
         let result = read(&mut used);
-        self.sure = used.iter().all(|path| paths.contains_key(path));
+        let looked = std::mem::take(&mut self.paths).into_keys().zip(stamps);
+        let mut looked: HashMap<_, _> = looked.collect();
+        self.sure = used.iter().all(|path| looked.contains_key(path));
         self.paths = used
             .into_iter()
             .map(|path| {
-                let stamp = paths.get(&path).cloned().flatten();
+                let stamp = looked.remove(&path).flatten();
                 (path, stamp)
             })
             .collect();
@@ -204,6 +229,53 @@ impl Seen {
 
     pub fn forget(&mut self) {
         self.sure = false;
+    }
+}
+
+#[cfg(test)]
+pub(super) mod rounds {
+    use std::{
+        path::{Path, PathBuf},
+        sync::{
+            Arc, Mutex, Weak,
+            atomic::{AtomicUsize, Ordering},
+        },
+    };
+
+    type Round = (PathBuf, AtomicUsize);
+    static ALL: Mutex<Vec<Weak<Round>>> = Mutex::new(Vec::new());
+
+    pub struct Rounds(Arc<Round>);
+
+    impl Rounds {
+        pub fn of(path: &Path) -> Self {
+            let round = Arc::new((path.to_owned(), AtomicUsize::new(0)));
+            ALL.lock().unwrap().push(Arc::downgrade(&round));
+            Self(round)
+        }
+
+        pub fn passed(&self) -> usize {
+            self.0.1.load(Ordering::Acquire).saturating_sub(1)
+        }
+
+        pub fn wait(&self, rounds: usize) {
+            while self.passed() < rounds {
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            }
+        }
+    }
+
+    pub fn add(watches: impl Fn(&Path) -> bool) {
+        let mut all = ALL.lock().unwrap();
+        all.retain(|round| {
+            let Some(round) = round.upgrade() else {
+                return false;
+            };
+            if watches(&round.0) {
+                round.1.fetch_add(1, Ordering::Release);
+            }
+            true
+        });
     }
 }
 
@@ -240,7 +312,7 @@ mod tests {
             }
             item * 10
         };
-        let patience = Duration::from_millis(30);
+        let patience = Duration::from_millis(150);
         let done = each(vec![0, 1, 2, 4], patience, work, || true);
         assert_eq!(done, [Some(0), None, Some(20), Some(40)]);
         drop(hold);
@@ -265,6 +337,7 @@ mod tests {
         assert_eq!(read(&mut seen, 9), one);
         assert_eq!(read(&mut seen, 9), None);
         assert_eq!(read(&mut seen, 0), one);
+        assert_eq!(read(&mut seen, 0), None);
         assert_eq!(read(&mut seen, 9), None);
         seen.forget();
         assert_eq!(read(&mut seen, 9), one);

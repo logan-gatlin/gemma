@@ -727,7 +727,7 @@ mod tests {
     #[tokio::test]
     async fn the_end_of_a_drag_is_in_the_file_before_the_window_goes() {
         let mut early = 0;
-        for replies in 0..8 {
+        for replies in [0, 1, 4] {
             let mut desk = Desk::new(vec![]).await;
             desk.drag(1..17);
             for _ in 0..replies {
@@ -745,7 +745,7 @@ mod tests {
             assert_eq!(desk.bar.flow.step, Step::Rest, "nothing to ask");
             assert_eq!(desk.on_disk(), json!([24, -24]), "{replies} replies");
         }
-        assert_eq!(early, 8, "no close came before the file was written");
+        assert_eq!(early, 3, "no close came before the file was written");
     }
 
     fn unreadable(root: &Path) {

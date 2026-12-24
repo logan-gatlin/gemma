@@ -78,7 +78,7 @@ export default {
     });
     return [
       ui.ports(ui.fixed(width, height, board), { input: "levels" }),
-      sendTo(),
+      sendTo(ports.host.value),
       ui.number("universe", { format: "integer", ...universes }),
     ];
   },

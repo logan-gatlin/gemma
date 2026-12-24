@@ -72,7 +72,7 @@ enum Pass {
     Feedback,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Housing {
     #[default]
@@ -82,7 +82,7 @@ pub enum Housing {
     Meter,
 }
 
-#[derive(Clone, Debug, serde::Deserialize)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Metadata {
     pub name: String,
     pub name_is_default: bool,
@@ -212,7 +212,7 @@ impl Engine {
         prelude: &str,
         timeout: Option<Duration>,
     ) -> Result<Self, Error> {
-        Self::in_project_with_ui(root, prelude, timeout, &embedded_ui())
+        Self::in_project_with_ui(root, prelude, timeout, embedded_ui())
     }
 
     pub fn in_project_with_ui(
@@ -819,10 +819,8 @@ impl LiveGraph {
     }
 
     pub fn install_ui(&mut self, source: &str) -> Result<(), Error> {
-        self.engine
-            .request(json!(["installUi", source]))
-            .map_err(Error::Runtime)?;
-        Ok(())
+        let runtime = &mut self.engine.runtime;
+        runtime.install_ui(source).map_err(Error::Runtime)
     }
 
     pub fn port_cap(&mut self) -> Result<serde_json::Value, Error> {
@@ -940,6 +938,10 @@ impl LiveGraph {
             ports: PortCache::default(),
         }
         .live(&Graph::default())
+    }
+
+    pub fn core(&self) -> &str {
+        &self.engine.runtime.core
     }
 
     pub fn interrupt_handle(&self) -> Interrupt {

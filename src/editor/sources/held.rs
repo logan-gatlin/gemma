@@ -39,6 +39,14 @@ pub fn remember_program() {
     LazyLock::force(&PROGRAM);
 }
 
+pub fn program() -> &'static str {
+    static NAME: LazyLock<String> = LazyLock::new(|| {
+        let program = PROGRAM.as_ref();
+        program.map_or_else(String::new, |p| format!("{:?} {:?}", p.path, p.built))
+    });
+    &NAME
+}
+
 fn modified(path: &Path) -> Option<SystemTime> {
     fs::metadata(path).ok()?.modified().ok()
 }

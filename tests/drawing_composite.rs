@@ -1,4 +1,4 @@
-use gemma::{Graph, LiveGraph, MediaBuffer, Presenter, Project};
+use gemma::{Graph, LiveGraph, MediaBuffer, Presenter};
 use serde_json::{Value, json};
 use std::time::Duration;
 
@@ -61,8 +61,7 @@ async fn run(nodes: Value, wires: &[&str]) -> LiveGraph {
     let mut shipped = Graph::default();
     let nodes = graph.nodes.iter().filter(|n| n.kind.starts_with('@'));
     shipped.nodes.extend(nodes.cloned());
-    let project = Project::open(env!("CARGO_MANIFEST_DIR")).unwrap();
-    let mut engine = project.engine(&shipped).unwrap();
+    let mut engine = crate::common::shipped().engine(&shipped).unwrap();
     let own = [
         ("white", WHITE),
         ("ink", INK),

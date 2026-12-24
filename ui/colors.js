@@ -1,5 +1,5 @@
 const colors = (() => {
-  const rim = 16, disc = 156, side = disc + 2 * rim, strip = 55, gap = 9, width = side + gap + strip, bar = 36, faint = 1e-6;
+  const rim = 16, disc = 156, side = disc + 2 * rim, strip = 55, gap = 9, width = side + gap + strip, bar = 36, faint = 1e-6, slot = 7;
   const { linear } = gp, { min, max, hypot, PI } = Math, unit = n => max(0, min(1, n));
 
   function split([r, g, b]) {
@@ -58,7 +58,7 @@ const colors = (() => {
       <radialGradient id="saturation"><stop stop-color="#fff"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient>
       <linearGradient id="wall" x2="0%" y2="100%"><stop stop-color="#020608" stop-opacity=".8"/>
         <stop offset=".54" stop-color="#0c1419" stop-opacity=".28"/><stop offset="1" stop-color="#fff" stop-opacity=".38"/></linearGradient>
-      </defs><g clip-path="url(#rim)">${wedges.join("")}</g><circle r="${radius}" fill="url(#saturation)"/>
+      </defs><g clip-path="url(#rim)" shape-rendering="crispEdges">${wedges.join("")}</g><circle r="${radius}" fill="url(#saturation)"/>
       <g clip-path="url(#rim)" fill="none" stroke="url(#wall)">
         <circle r="${radius}" stroke-width="5.4" opacity=".4"/><circle r="${radius}" stroke-width="3.8" opacity=".66"/><circle r="${radius}" stroke-width="2"/>
         <path d="M-.855 -.467A.974 .974 0 0 1 .109 -.968" transform="scale(${radius})" stroke="#fff" stroke-opacity=".72" stroke-width=".016" stroke-linecap="round"/>
@@ -80,11 +80,24 @@ const colors = (() => {
         ring(rim - 1, "#0b1012");
       }))
       .child(rainbow())
-      .child(layer(({ draw, line }) => {
+      .child(layer(({ draw, line, head }) => {
         if (!color) return;
-        for (const [paint, wide] of [["#0b1012", 4], [instruments.mint, 2]]) {
-          if (wired.hue) line(middle, middle, ...far, paint, wide);
-          if (wired.saturation) draw.circle(middle, middle, color.saturation * reach, { stroke: paint, strokeWidth: wide });
+        const { mint, ivory } = instruments, around = r => r > 0 ? `M${middle - r} ${middle}a${r} ${r} 0 1 0 ${2 * r} 0a${r} ${r} 0 1 0 ${-2 * r} 0Z` : "";
+        const angle = -2 * PI * color.hue, [c, s] = way, out = color.saturation * reach, end = reach - slot;
+        const spot = (along, across) => `${middle + along * c - across * s} ${middle + along * s + across * c}`;
+        const lane = wired.hue === wired.saturation ? "" : wired.saturation ? around(out + slot) + around(out - slot)
+          : `M${spot(0, -slot)}L${spot(end, -slot)}A${slot} ${slot} 0 0 1 ${spot(end, slot)}L${spot(0, slot)}A${slot} ${slot} 0 0 1 ${spot(0, -slot)}Z`;
+        if (wired.hue || wired.saturation) draw.path(around(reach) + lane, { fill: "#0d1417c4" });
+        if (wired.hue && wired.saturation) {
+          line(middle, middle, ...far, mint, 1.4);
+          draw.circle(middle, middle, out, { stroke: mint, strokeWidth: 1.4 });
+          return draw.circle(...sight, 5, { fill: gp.hex(join(color)), stroke: mint, strokeWidth: 2 });
+        }
+        if (lane) {
+          draw.path(lane, { stroke: "#0b1012", strokeWidth: 1.6 });
+          if (wired.hue) for (let i = 0; i <= 10; i++) for (const side of [1, -1])
+            draw.path(`M${spot(end * i / 10, side * (slot + 3))}L${spot(end * i / 10, side * (slot + (i % 5 ? 6 : 9)))}`, { stroke: instruments.low, strokeWidth: 1.2 });
+          for (const side of [1, -1]) head(sight.map((n, axis) => n + side * 13 * (wired.hue ? way[axis] : [-s, c][axis])), angle + (side < 0 ? PI : 0) + (wired.hue ? 0 : PI / 2), ivory);
         }
         const ring = (inset, fill, shadow) => draw.circle(...sight, 9.5 - inset, { fill, ...shadow });
         ring(0, "#15191b", { shadow: { y: 2.6, blur: 2.4, color: "#030507d9" } });
@@ -95,9 +108,15 @@ const colors = (() => {
   }
 
   function stripFace(color, wired) {
-    return instruments.face(strip, side, ({ draw }) => {
+    return instruments.face(strip, side, ({ draw, line }) => {
       draw.rect(35, rim - 2, 16, disc + 4, { radius: 4, fill: linear("#0c1013", "#3e4648"), shadow: { y: 1, blur: 0.4, color: "#ffffffcc" } });
       draw.rect(37, rim, 12, disc, { radius: 2, fill: linear(color ? gp.hex(join({ ...color, value: 1 })) : "#828b8d", "#000000") });
+      if (wired) {
+        const top = color ? rim + disc * (1 - color.value) : rim + disc;
+        draw.rect(8, rim - 2, 24, disc + 4, { radius: 3, fill: linear("#101a1e", "#243537"), stroke: "#101718", strokeWidth: 1, shadow: { y: 1, blur: 0.5, color: "#ffffffdc" } });
+        for (let i = 0; i <= 10; i++) line(i % 5 ? 26 : 23, rim + disc * i / 10, 29, rim + disc * i / 10, instruments.low, 1);
+        return draw.rect(12, top, 7, rim + disc - top, { radius: 1.5, fill: instruments.mint });
+      }
       draw.rect(13, rim, 6, disc, { radius: 3, fill: linear("#0b1011", "#353c3e"), shadow: { y: 1, blur: 0.5, color: "#ffffffdc" } });
       for (let i = 0; i <= 10; i++) draw.rect(25, rim + disc * i / 10 - 0.5, i % 5 ? 3 : 6, 1, { fill: i % 5 ? "#656d6f" : instruments.ink });
       if (!color) return;
@@ -106,7 +125,7 @@ const colors = (() => {
       draw.rect(1, y, 30, 26, { radius, fill: linear("#545b5d", "#15191b"), shadow: { y: 2, blur: 0.5, color: "#0b0e10" } });
       for (const edge of [y, y + 19])
         draw.rect(1, edge, 30, 7, { radius, fill: linear("#82898c", "#2d3234"), stroke: "#101216cc", strokeWidth: 0.8 });
-      draw.rect(1, y + 11, 30, 4, { fill: wired ? instruments.mint : instruments.ivory });
+      draw.rect(1, y + 11, 30, 4, { fill: instruments.ivory });
     });
   }
 
@@ -118,16 +137,22 @@ const colors = (() => {
       draw.rect(end - 3, 10, travel + 6, 19, { radius: 4, fill: linear("#6e7678", "#ffffff") });
       draw.rect(end - 2, 11, travel + 4, 16, { radius: 3, fill: "#161c1d" });
       draw.checks(end, 13, travel, 12, 6);
+      if (wired) {
+        draw.rect(end - 2, 11, travel + 4, 16, { radius: 3, fill: linear("#101a1e", "#243537") });
+        for (let i = 0; i <= 10; i++) line(end + travel * i / 10, i % 5 ? 23 : 21, end + travel * i / 10, 26, instruments.low, 1);
+        return draw.rect(end, 14, alpha * travel, 5, { radius: 1.5, fill: instruments.mint });
+      }
       if (off) draw.rect(end, 13, travel, 12, { fill: "#d1d5d5a0" });
       draw.rect(end, 13, travel, 12, { fill: linear(tint + "00", tint, 90) });
       for (let i = 0; i <= 10; i++) {
         const mark = end + travel * i / 10;
         line(mark, 7, mark, i % 5 ? 5 : 2, off ? "#828b8d" : instruments.legend);
       }
+      if (off) return draw.rect(x - 10, 6, 20, 26, { radius: 3, fill: "#b9c1c2", stroke: "#828b8d", strokeWidth: 1 });
       draw.rect(x - 10, 6, 20, 27, { radius: 3, fill: linear("#51595b", "#14191b"), shadow: { y: 2, blur: 2, color: "#0b101384" } });
       for (const edge of [x - 10, x + 4.5])
         draw.rect(edge, 6, 5.5, 25.5, { radius: 2.6, fill: linear("#80888b", "#2b3033"), stroke: "#171d1f", strokeWidth: 0.8 });
-      draw.rect(x - 1.5, 6, 3, 25.5, { fill: off ? "#9da6a7" : wired ? instruments.mint : instruments.ivory });
+      draw.rect(x - 1.5, 6, 3, 25.5, { fill: instruments.ivory });
     });
   }
 

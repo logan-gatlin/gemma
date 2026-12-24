@@ -299,6 +299,7 @@ const media = () => globalThis[Symbol.for("gemma.media")];
 
 export const createTexture = (...args) => media().createTexture(...args);
 export const createSound = (...args) => media().createSound(...args);
+export const describeSound = (...args) => media().describeSound(...args);
 export const createMesh = (...args) => media().createMesh(...args);
 export const createPoints = (...args) => media().createPoints(...args);
 export const readBuffer = (...args) => media().readBuffer(...args);

@@ -1,6 +1,12 @@
 use super::{speaker::Speaker, trace};
 use gemma::{LiveGraph, Progress, devices::Devices};
-use std::time::{Duration, Instant};
+use std::{
+    sync::{
+        Arc,
+        atomic::{AtomicU64, Ordering},
+    },
+    time::{Duration, Instant},
+};
 
 #[derive(Clone, Copy, Debug)]
 pub(super) enum Command {
@@ -88,6 +94,7 @@ pub(super) struct Playback {
     aimed: Instant,
     speaker: Speaker,
     pub devices: Option<Devices>,
+    pub walked: Arc<AtomicU64>,
 }
 
 impl Playback {
@@ -118,6 +125,7 @@ impl Playback {
             aimed: now,
             speaker: Speaker::default(),
             devices: None,
+            walked: Arc::default(),
         }
     }
 
@@ -295,6 +303,8 @@ impl Playback {
 
     fn observe(&mut self, now: Instant, progress: Progress) {
         gemma::profiler::count("ticks", progress.steps as u64);
+        self.walked
+            .fetch_add(progress.steps as u64, Ordering::Relaxed);
         if progress.restarted {
             self.restart(now);
         }

@@ -197,6 +197,8 @@ pub enum Press {
         name: String,
         #[serde(default)]
         data: Value,
+        #[serde(default)]
+        joins: f64,
     },
     Open {
         name: String,

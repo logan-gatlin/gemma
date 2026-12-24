@@ -49,7 +49,7 @@ export default {
       else p.note(!names.length && !busy && "—", { y: glass / 2 });
       const more = known && files.length + folders.length > rows;
       names.forEach(([name, ink], i) => p.text(12, 20 + i * pitch, name, more && i === rows - 1 ? gp.fade(ink, 0.4) : ink, 13, "start", width - 24));
-      p.lamp(16, middle, !!path && (busy || !!error || known), 5, error ? red : busy ? amber : mint);
+      if (path) p.lamp(16, middle, busy || !!error || known, 5, error ? red : busy ? amber : mint);
       if (!known) return;
       p.text(30, middle + 4.5, [plural(files.length, "file"), ...folders.length ? [plural(folders.length, "folder")] : []].join(", "), files.length || folders.length ? mint : dim, 13, "start");
       p.text(width - 10, middle + 4.5, "on change", low, 13, "end");

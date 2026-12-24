@@ -1,4 +1,4 @@
-((api) => {
+export default (api) => {
   "use strict";
   const { fail, freezeTree, resolve, wall, place, texture, program, makeHelper } = api;
   const { closeSync, openSync, readSync, unlinkSync } = process.getBuiltinModule("node:fs");
@@ -154,4 +154,4 @@
   const waiting = () => readers.values().reduce((count, reader) => count + (late(reader) ? 1 : 0), 0);
 
   return { open: find, news: () => take(hear()), flush, waiting, reset, patient(value) { patient = value; } };
-})
+};

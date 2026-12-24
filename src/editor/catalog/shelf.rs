@@ -1,0 +1,207 @@
+use super::{Display, Drawing, NodeKind, Sources};
+use crate::editor::sources::program;
+use gemma::{Interface, LiveGraph, Metadata, Ports};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use std::{
+    collections::{BTreeMap, HashMap},
+    fs, io,
+    path::{Path, PathBuf},
+    sync::{Arc, Mutex, MutexGuard, PoisonError},
+};
+
+const KEPT: usize = 4;
+
+pub(super) fn drawn(cap: &Value) -> Result<Arc<Drawing>, String> {
+    Drawing::deserialize(cap)
+        .map(Arc::new)
+        .map_err(|e| format!("ui: {e}"))
+}
+
+#[derive(Serialize, Deserialize)]
+pub(super) struct Page {
+    metadata: Metadata,
+    interface: Interface,
+    kept: Ports,
+    spread: Vec<Vec<String>>,
+    display: Value,
+}
+
+impl Page {
+    pub fn ask(live: &mut LiveGraph, kind: &str) -> Result<Self, String> {
+        let (interface, display) = live.template(kind).map_err(NodeKind::diagnostic)?;
+        Ok(Self {
+            metadata: live.metadata(kind).unwrap().clone(),
+            kept: interface.kept.clone(),
+            spread: interface.spread.clone(),
+            interface,
+            display,
+        })
+    }
+
+    pub fn node(&self, source: &str) -> Result<NodeKind, String> {
+        let display = Display::deserialize(&self.display).map_err(|e| e.to_string())?;
+        if let Some(error) = &display.error {
+            return Err(error.clone());
+        }
+        let metadata = self.metadata.clone();
+        Ok(NodeKind {
+            stem: String::new(),
+            icon: crate::icons::node(&metadata.icon, metadata.accent)?,
+            metadata,
+            source: source.into(),
+            rejected: None,
+            listed: true,
+            interface: Interface {
+                kept: self.kept.clone(),
+                spread: self.spread.clone(),
+                ..self.interface.clone()
+            },
+            display: Arc::new(display),
+        })
+    }
+}
+
+#[derive(Default, Serialize, Deserialize)]
+struct Book {
+    port_cap: Value,
+    nodes: BTreeMap<String, Page>,
+}
+
+#[derive(Default)]
+struct Known {
+    nodes: HashMap<String, Arc<NodeKind>>,
+    port_cap: Option<Arc<Drawing>>,
+    book: Book,
+    file: Option<PathBuf>,
+}
+
+impl Known {
+    fn new(files: [u8; 32]) -> Self {
+        let name: String = files.iter().map(|b| format!("{b:02x}")).collect();
+        let file = dirs::cache_dir().map(|dir| dir.join("gemma/nodes").join(name + ".json"));
+        let read = file.as_ref().and_then(|file| fs::read(file).ok());
+        let book = read.and_then(|text| serde_json::from_slice(&text).ok());
+        Self {
+            file: file.filter(|_| book.is_none()),
+            book: book.unwrap_or_default(),
+            ..Self::default()
+        }
+    }
+
+    fn keep(&mut self) {
+        let book = std::mem::take(&mut self.book);
+        if let Some(file) = self.file.take() {
+            let _ = write(&file, &book);
+        }
+    }
+}
+
+fn write(file: &Path, book: &Book) -> io::Result<()> {
+    let folder = file.parent().unwrap();
+    fs::create_dir_all(folder)?;
+    let mut fresh = tempfile::NamedTempFile::new_in(folder)?;
+    serde_json::to_writer(&mut fresh, book)?;
+    fresh.persist(file)?;
+    let mut books = fs::read_dir(folder)?
+        .map(|entry| entry.and_then(|entry| Ok((entry.metadata()?.modified()?, entry.path()))))
+        .collect::<io::Result<Vec<_>>>()?;
+    books.sort();
+    books.iter().rev().skip(KEPT).for_each(|(_, path)| {
+        let _ = fs::remove_file(path);
+    });
+    Ok(())
+}
+
+type Shared = Arc<Mutex<Known>>;
+
+pub(super) struct Shelf<'a> {
+    files: &'a Sources,
+    stage: Option<LiveGraph>,
+    known: Option<Shared>,
+}
+
+fn hold<T>(shared: &Mutex<T>) -> MutexGuard<'_, T> {
+    shared.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+impl<'a> Shelf<'a> {
+    pub fn new(files: &'a Sources, core: &str) -> Self {
+        let libraries = files.project.libraries.as_ref();
+        let shipped = libraries
+            .is_some_and(|dir| core == gemma::SHIPPED_CORE || Path::new(core).starts_with(dir));
+        Self {
+            files,
+            stage: None,
+            known: shipped.then(|| Self::known(files.shelf(program()))),
+        }
+    }
+
+    fn known(files: [u8; 32]) -> Shared {
+        static ALL: Mutex<Vec<([u8; 32], Shared)>> = Mutex::new(Vec::new());
+        let mut all = hold(&ALL);
+        let entry = match all.iter().position(|(key, _)| *key == files) {
+            Some(place) => all.remove(place),
+            None => (files, Arc::new(Mutex::new(Known::new(files)))),
+        };
+        let known = entry.1.clone();
+        all.insert(0, entry);
+        all.truncate(KEPT);
+        known
+    }
+
+    fn stage(&mut self) -> Result<&mut LiveGraph, String> {
+        if self.stage.is_none() {
+            self.stage = Some(self.files.engine()?);
+        }
+        Ok(self.stage.as_mut().unwrap())
+    }
+
+    pub fn port_cap(&mut self) -> Result<Arc<Drawing>, String> {
+        let shared = self.known.clone().unwrap_or_default();
+        let mut known = hold(&shared);
+        if let Some(cap) = &known.port_cap {
+            return Ok(cap.clone());
+        }
+        if known.book.port_cap.is_null() {
+            let cap = self.stage()?.port_cap();
+            known.book.port_cap = cap.map_err(|e| format!("ui: {e}"))?;
+        }
+        let cap = drawn(&known.book.port_cap)?;
+        known.port_cap = Some(cap.clone());
+        Ok(cap)
+    }
+
+    pub fn node(&mut self, stem: &str, source: &str) -> Result<Arc<NodeKind>, String> {
+        let files = self.files;
+        let shared = self.known.clone().filter(|_| files.ships(stem));
+        let mut known = shared.as_deref().map(hold);
+        if let Some(node) = known.as_ref().and_then(|known| known.nodes.get(stem)) {
+            return Ok(node.clone());
+        }
+        let page = known
+            .as_mut()
+            .and_then(|known| known.book.nodes.remove(stem));
+        let kept = page.and_then(|page| Some((page.node(source).ok()?, Some(page))));
+        let (node, page) = match kept {
+            Some(kept) => kept,
+            None => NodeKind::stage_page(self.stage()?, files, stem, source)?,
+        };
+        let node = node.with_file(stem, files);
+        node.accepted(files)?;
+        let node = Arc::new(node);
+        if let Some(known) = &mut known
+            && let Some(page) = page
+        {
+            known.nodes.insert(stem.into(), node.clone());
+            known.book.nodes.insert(stem.into(), page);
+        }
+        Ok(node)
+    }
+
+    pub fn keep(&self) {
+        if let Some(known) = &self.known {
+            hold(known).keep();
+        }
+    }
+}

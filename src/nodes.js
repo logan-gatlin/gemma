@@ -1,6 +1,6 @@
-(({
+export default ({
   simulation: makeScheduler, io: makeIO, background: makeBackground, items: makeItems, pictures: makePictures,
-  sound: makeSound, helper: makeHelper, film: makeFilm, live: makeLive, programs, lists, watch, api, serialize, deserialize, defaultHz, probe, clocks, explain, Retold, Refused, seconds, resolve, disk, spawn,
+  sound: makeSound, helper: makeHelper, film: makeFilm, live: makeLive, programs, toolkit: shippedToolkit, lists, watch, api, serialize, deserialize, defaultHz, probe, clocks, explain, Retold, Refused, seconds, resolve, disk, spawn,
 }) => {
   const { inWords, isList, light, literal, mesh, mustMatch, struct, tuple, ui, vector } = api;
   const definitions = new Map();
@@ -578,7 +578,7 @@
         if (view) view.print ??= new Print(view.data, view.number);
         return view;
       },
-      equalValues: sameValue, withGaps: lists.mark, createSound: sound.create,
+      equalValues: sameValue, withGaps: lists.mark, createSound: sound.create, describeSound: sound.describe,
       get card() { return pictures.card; },
     }),
   });
@@ -588,6 +588,7 @@
   }
 
   function compileUi(source) {
+    if (source === null) return shippedToolkit(() => motionFrame);
     const lines = source.split("\n");
     const files = [];
     lines.forEach((line, i) => {
@@ -595,13 +596,12 @@
       if (line.startsWith(marker)) files.push({ name: line.slice(marker.length), start: i + 1 });
     });
     const locate = stack => stack.replace(/ui\.js(?:, <anonymous>)?:(\d+):/g, (match, n) => {
-      const line = Number(n) - 3;
+      const line = Number(n) - 2;
       const file = files.findLast(f => f.start < line);
       return file ? "ui/" + file.name + ":" + (line - file.start) + ":" : match;
     });
     try {
-      const build = new Function("currentMotion", '"use strict";\n' + source +
-        '\nreturn {ui,gp,instruments,lower,expand,defaultDisplay,openEdit,editSetting,readPath,formatNumber,formatField,turnColor:colors.turn};\n//# sourceURL=ui.js');
+      const build = new Function("currentMotion", source + "\n//# sourceURL=ui.js");
       return { ...build(() => motionFrame), locate };
     } catch (error) {
       if (error instanceof SyntaxError) {
@@ -2169,7 +2169,7 @@
   }
 
   const background = makeBackground({
-    io, clocks, probe, sameValue, emptyOutputs, freezeTree, trace, Retold, pack, unpack, opening, spawn, each, pictures, items, disk, kept,
+    io, clocks, probe, sameValue, emptyOutputs, freezeTree, trace, Retold, pack, unpack, opening, spawn, each, pictures, items, disk, kept, watch,
     outputs: received,
     perform: ({ id, entry, call }, inputs, previous, draft) => call ? standalone(...call, draft)
       : buildPlan([id], [entry]).get(id).run(inputs, null, previous, draft),
@@ -3101,6 +3101,12 @@
         live.hz = values;
         forgetRows(live.plan);
         return;
+      case "forget":
+        film.reset();
+        eyes.reset();
+        live.plan = new Map();
+        forgetRows(live.plan);
+        return;
       case "draw": return drawPictures(arg, config, values);
       case "snapshot": return previewSnapshot(arg);
       case "paintSnapshot": case "paintAhead": return paintSnapshot(arg, config);
@@ -3185,4 +3191,4 @@
         fail(operation, "unknown operation");
     }
   };
-});
+};

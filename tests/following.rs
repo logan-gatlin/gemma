@@ -1,21 +1,34 @@
 use crate::common::library_node;
 use gemma::{Engine, Graph, Values};
 use serde_json::{Value, json};
-use std::{collections::BTreeMap, time::Duration};
+use std::{
+    collections::BTreeMap,
+    sync::atomic::{AtomicUsize, Ordering},
+    time::Duration,
+};
 
-const RATES: [u32; 4] = [24, 60, 120, 1000];
+const RATES: [u32; 4] = [24, 60, 120, 500];
+static FORMULAS: AtomicUsize = AtomicUsize::new(0);
 
-async fn track(kind: &str, hz: u32, config: Value, value: &str, port: &str) -> Vec<Values> {
-    let mut engine = Engine::new().unwrap();
+async fn track(
+    engine: &mut Engine,
+    kind: &str,
+    hz: u32,
+    config: Value,
+    value: &str,
+    port: &str,
+) -> Vec<Values> {
     let source = format!(
         "export default {{ outputs: {{ value: number() }}, execute() {{
             const t = performance.now() / 1000; return {{ value: {value} }}; }} }}"
     );
-    engine.register("source", source).await.unwrap();
-    engine.register("node", library_node(kind)).await.unwrap();
+    let of = FORMULAS.fetch_add(1, Ordering::Relaxed);
+    let [from, to] = ["source", "node"].map(|kind| format!("{kind}{of}"));
+    engine.register(&from, source).await.unwrap();
+    engine.register(&to, library_node(kind)).await.unwrap();
     let graph: Graph = serde_json::from_value(json!({
         "simulation_hz": hz,
-        "nodes": [{"id":"source","kind":"source"},{"id":"node","kind":"node","config":config}],
+        "nodes": [{"id":"source","kind":from},{"id":"node","kind":to,"config":config}],
         "connections": [{"from":{"node":"source","port":"value"},"to":{"node":"node","port":port}}],
     }))
     .unwrap();
@@ -35,9 +48,18 @@ fn near(found: &Value, expected: f64, why: &str) {
 
 #[tokio::test]
 async fn smooth_covers_all_but_a_hundredth_of_a_jump_in_its_time_at_every_rate() {
+    let mut engine = Engine::new().unwrap();
     for hz in RATES {
         let config = json!({"rise":0.5,"fall":2});
-        let run = track("smooth", hz, config, "t >= 1 && t < 2 ? 10 : 0", "value").await;
+        let run = track(
+            &mut engine,
+            "smooth",
+            hz,
+            config,
+            "t >= 1 && t < 2 ? 10 : 0",
+            "value",
+        )
+        .await;
         let at = |seconds: f64| &run[(seconds * f64::from(hz)) as usize]["value"];
         near(at(1.), 0., "before the jump shows");
         near(at(1.25), 9., "half the rise");
@@ -49,10 +71,11 @@ async fn smooth_covers_all_but_a_hundredth_of_a_jump_in_its_time_at_every_rate()
 
 #[tokio::test]
 async fn spring_follows_the_exact_swing_at_every_rate() {
+    let mut engine = Engine::new().unwrap();
     for hz in RATES {
         for bounce in [0., 0.3, 1.] {
             let config = json!({"duration":0.8,"bounce":bounce});
-            let run = track("spring", hz, config, "t >= 1 ? 1 : 0", "value").await;
+            let run = track(&mut engine, "spring", hz, config, "t >= 1 ? 1 : 0", "value").await;
             let loss = -f64::ln(bounce);
             let damping = if bounce > 0. {
                 loss / loss.hypot(std::f64::consts::PI)
@@ -81,13 +104,14 @@ async fn spring_follows_the_exact_swing_at_every_rate() {
 
 #[tokio::test]
 async fn accumulate_adds_a_rate_without_drift() {
+    let mut engine = Engine::new().unwrap();
     for hz in RATES {
         for (rate, expected) in [
             ("0.1", 0.4),
             ("-7", -28.),
             ("t < 1 ? 1e15 : 0.1", 1e15 + 0.3),
         ] {
-            let run = track("accumulate", hz, json!({}), rate, "rate").await;
+            let run = track(&mut engine, "accumulate", hz, json!({}), rate, "rate").await;
             assert_eq!(run[0]["value"], 0);
             let total = run.last().unwrap()["value"].as_f64().unwrap();
             assert!(
@@ -100,8 +124,17 @@ async fn accumulate_adds_a_rate_without_drift() {
 
 #[tokio::test]
 async fn trail_reads_the_past_between_the_ticks() {
+    let mut engine = Engine::new().unwrap();
     for hz in RATES {
-        let run = track("trail", hz, json!({"duration":0.7,"count":3}), "t", "value").await;
+        let run = track(
+            &mut engine,
+            "trail",
+            hz,
+            json!({"duration":0.7,"count":3}),
+            "t",
+            "value",
+        )
+        .await;
         for (tick, expected) in [(hz / 2, [0., 0.15, 0.5]), (4 * hz, [3.3, 3.65, 4.])] {
             let trail = run[tick as usize]["trail"].as_array().unwrap();
             for (found, expected) in trail.iter().zip(expected) {
@@ -147,8 +180,25 @@ async fn accumulate_and_trail_count_the_ticks_that_a_leap_left_out() {
 
 #[tokio::test]
 async fn noise_is_even_between_0_and_1_and_has_no_jumps() {
-    let run = track("noise", 1000, json!({"seed":7}), "t * 1000", "place").await;
-    let fine = track("noise", 1000, json!({"seed":7}), "t * 10", "place").await;
+    let mut engine = Engine::new().unwrap();
+    let run = track(
+        &mut engine,
+        "noise",
+        1000,
+        json!({"seed":7}),
+        "t * 1000",
+        "place",
+    )
+    .await;
+    let fine = track(
+        &mut engine,
+        "noise",
+        1000,
+        json!({"seed":7}),
+        "t * 10",
+        "place",
+    )
+    .await;
     let values = |run: &[Values]| -> Vec<f64> {
         run.iter()
             .map(|out| out["value"].as_f64().unwrap())

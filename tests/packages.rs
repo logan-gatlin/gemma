@@ -1,3 +1,4 @@
+use crate::common::shipped;
 use gemma::{Engine, Graph, Project};
 use serde_json::{Value, json};
 use std::{fs, os::unix::fs::symlink, path::Path};
@@ -164,7 +165,7 @@ fn loose_nodes_import_fs_commonjs_and_shared_typescript_outside_the_picker() {
 
 #[test]
 fn a_shipped_library_can_be_added_without_the_others() {
-    let shipped = Project::open(env!("CARGO_MANIFEST_DIR")).unwrap();
+    let shipped = shipped();
     assert!(shipped.packages.contains_key("@gemma/core"));
     for (name, package) in &shipped.packages {
         let manifest = fs::read_to_string(package.dir.join("package.json")).unwrap();
@@ -182,7 +183,7 @@ fn a_shipped_library_can_be_added_without_the_others() {
 
 #[test]
 fn shipped_nodes_import_their_helpers_and_do_not_inject_them() {
-    let project = Project::open(env!("CARGO_MANIFEST_DIR")).unwrap();
+    let project = shipped();
     assert!(!project.nodes.contains_key("detector"));
     let mut engine = open(&project.root);
     for key in project.nodes.keys() {
@@ -220,8 +221,8 @@ fn install(root: &Path, name: &str) -> Project {
             copy(shipped, name, &into.join("node_modules").join(name));
         }
     }
-    let shipped = Project::open(env!("CARGO_MANIFEST_DIR")).unwrap();
-    copy(&shipped, name, &root.join("node_modules").join(name));
+    let shipped = shipped();
+    copy(shipped, name, &root.join("node_modules").join(name));
     put(
         root,
         "package.json",
@@ -233,7 +234,7 @@ fn install(root: &Path, name: &str) -> Project {
 #[test]
 fn every_shipped_package_works_with_nothing_but_its_dependencies() {
     let import = regex::Regex::new(r#"(?m)(?:\bfrom|^import) "([^"]+)";?$"#).unwrap();
-    let shipped = Project::open(env!("CARGO_MANIFEST_DIR")).unwrap();
+    let shipped = shipped();
     for (name, package) in &shipped.packages {
         for path in package.nodes.values().chain(&package.modules) {
             for found in import.captures_iter(&fs::read_to_string(path).unwrap()) {

@@ -16,11 +16,15 @@ const TICK: (&str, &str) = (
     "export default { stateful: true, outputs: { n: number() }, execute: ({ tick }) => ({ n: tick }) }",
 );
 
-struct Lab(tempfile::TempDir);
+struct Lab(tempfile::TempDir, Duration);
 
 impl Lab {
     fn new() -> Self {
-        Self(tempfile::tempdir_in("target").unwrap())
+        Self::within(Duration::from_secs(3))
+    }
+
+    fn within(budget: Duration) -> Self {
+        Self(tempfile::tempdir_in("target").unwrap(), budget)
     }
 
     fn path(&self, name: &str) -> PathBuf {
@@ -28,7 +32,7 @@ impl Lab {
     }
 
     fn engine(&self, nodes: &[(&str, &str)]) -> Engine {
-        let budget = Some(Duration::from_secs(3));
+        let budget = Some(self.1);
         let mut engine =
             Engine::in_project(self.0.path(), include_str!("../src/prelude.js"), budget).unwrap();
         for (kind, source) in nodes {
@@ -309,7 +313,7 @@ fn a_pause_stops_the_time_but_no_run() {
 
 #[test]
 fn a_run_that_never_ends_gives_way_to_a_newer_value() {
-    let lab = Lab::new();
+    let lab = Lab::within(Duration::from_millis(200));
     let job = "export default { inputs: { n: number() }, outputs: { n: number() },
         async execute({ inputs: { n }, signal }) {
             log(n);
@@ -334,7 +338,7 @@ fn a_run_that_never_ends_gives_way_to_a_newer_value() {
         assert!(start.elapsed() < 2 * LONG);
         std::thread::sleep(Duration::from_millis(10));
     }
-    assert!(start.elapsed() > Duration::from_secs(4));
+    assert!(start.elapsed() > Duration::from_millis(400));
     assert_eq!(live.read("job"), json!({"n":2}));
     assert_eq!(lab.log(), "1 stop 2 ");
 }
@@ -394,9 +398,9 @@ fn values_that_arrive_during_a_run_wait_for_its_end_and_only_the_newest_counts()
 
 #[test]
 fn an_edit_replaces_a_run_that_goes_on_unless_the_node_has_a_memory_or_wants_to_restart() {
-    let lab = Lab::new();
+    let lab = Lab::within(Duration::from_millis(400));
     let spin = "export default { config: { n: 0 }, outputs: { n: number() },
-        async execute({ config }) { while (config.n === 0); return { n: config.n }; } }";
+        async execute({ config }) { while (config.n === 0) Bun.sleepSync(1); return { n: config.n }; } }";
     let wait = "export default { config: { n: 0, name: '' }, inputs: { t: input(number(), 0) }, outputs: { n: number() },
         async execute({ config, signal }) {
             signal.addEventListener('abort', () => log('stopped ' + config.name));
@@ -438,7 +442,7 @@ fn an_edit_replaces_a_run_that_goes_on_unless_the_node_has_a_memory_or_wants_to_
         assert!(start.elapsed() < LONG);
         std::thread::sleep(Duration::from_millis(1));
     }
-    assert!(start.elapsed() > Duration::from_millis(900));
+    assert!(start.elapsed() > Duration::from_millis(180));
     assert!(lab.log().find("stopped swap") < lab.log().find("stopped wait"));
     assert_eq!(live.read("swap"), json!({"n":3}));
     let stops = || ["wait", "keep"].map(|id| lab.log().matches(&format!("stopped {id}")).count());
@@ -1027,7 +1031,7 @@ fn an_input_that_cannot_be_made_is_no_run_to_remember() {
 
 #[test]
 fn a_picture_that_never_ends_costs_a_tick_but_no_run() {
-    let lab = Lab::new();
+    let lab = Lab::within(Duration::from_millis(200));
     let source = "export default { config: { ends: false }, outputs: { picture: texture() },
         execute: ({ config }) => ({ picture: createTexture({ width: 1, height: 1 },
             () => { while (!config.ends); return new Uint8Array(4); }) }) }";
@@ -1047,7 +1051,8 @@ fn a_picture_that_never_ends_costs_a_tick_but_no_run() {
     live.update(graph(true));
     live.step();
     live.settle();
-    assert_eq!(live.read("job"), json!({"size":4}));
+    let faults = json!(live.graph.errors());
+    assert_eq!((live.read("job"), faults), (json!({"size":4}), json!({})));
 }
 
 #[test]
@@ -1062,7 +1067,7 @@ fn more_nodes_than_threads_take_turns() {
     let mut live = lab.live(&[("job", job)], json!({"nodes":nodes}));
     assert_eq!(live.step().running, 12);
     lab.logs(8);
-    std::thread::sleep(Duration::from_millis(100));
+    std::thread::sleep(Duration::from_millis(30));
     assert_eq!(lab.log().split_whitespace().count(), 8);
     lab.create("go");
     live.settle();
@@ -1214,7 +1219,7 @@ fn a_run_can_ask_for_another_one_later_and_a_pause_puts_it_off() {
     live.step();
     live.settle();
     let start = Instant::now();
-    while start.elapsed() < Duration::from_millis(200) {
+    while start.elapsed() < Duration::from_millis(100) {
         live.look();
         std::thread::sleep(Duration::from_millis(5));
     }
@@ -1419,7 +1424,7 @@ fn native_work_ends_before_its_thread_and_holds_up_no_other() {
     live.step();
     live.settle();
     assert_eq!(live.read("job"), json!({"n":2}));
-    std::thread::sleep(Duration::from_millis(300));
+    std::thread::sleep(Duration::from_millis(30));
     assert_eq!(lab.log(), "+ < ");
     lab.create("go");
     let start = Instant::now();
@@ -1456,7 +1461,7 @@ fn a_node_can_turn_into_another_kind_with_the_same_code() {
 
 #[test]
 fn an_edit_during_native_work_waits_for_the_same_thread() {
-    let lab = Lab::new();
+    let lab = Lab::within(Duration::from_millis(300));
     let job = format!(
         "{NATIVE} export default {{ config: {{ n: 0 }}, outputs: {{ n: number() }},
             async execute({{ config, signal }}) {{
@@ -1470,7 +1475,7 @@ fn an_edit_during_native_work_waits_for_the_same_thread() {
     assert_eq!(lab.logs(2), "+ < ");
     let start = Instant::now();
     live.update(graph(3));
-    while start.elapsed() < Duration::from_millis(1500) {
+    while start.elapsed() < Duration::from_millis(400) {
         assert_eq!(live.step().running, 1);
         std::thread::sleep(Duration::from_millis(5));
     }

@@ -1,4 +1,4 @@
-((api) => {
+export default (api) => {
   "use strict";
   const { fail, freezeTree, resolve } = api;
   const kinds = {
@@ -86,10 +86,12 @@
 
   const opening = () => users.keys().reduce((count, file) => count + (files.get(file)?.whole ? 0 : 1), 0);
 
-  function create(kind, { from, levels, ...rest } = {}) {
+  function create(kind, { from, levels, key: name, loop, ...rest } = {}) {
     if (owner === undefined) fail("sound", "only execute can make a sound, and not in the background");
     const rules = kinds[kind] ?? fail("sound", "unknown kind " + kind);
     const path = "sound." + kind, fixed = { kind };
+    if (loop !== undefined && (kind !== "clip" || typeof loop !== "boolean")) fail(path + ".loop", "expected a boolean, and only for a clip");
+    if (name !== undefined && typeof name !== "string") fail(path + ".key", "expected a string");
     for (const [name, rule] of Object.entries(rules.fixed ?? {})) {
       const value = rest[name];
       if (Array.isArray(rule) ? !rule.includes(value) : typeof value !== rule)
@@ -107,7 +109,7 @@
     for (const name of Object.keys(rest))
       if (!(name in fixed) && !rules.numbers?.includes(name)) fail(path, "unexpected " + name);
 
-    const key = JSON.stringify([owner, trail, count++]);
+    const key = JSON.stringify([owner, trail, name ?? count++]);
     let voice = voices.get(key);
     if (voice?.fixed.kind !== kind) {
       voice = { key, fixed: {}, sources: [], numbers: [], handle: Object.freeze({ sound: kind, voice: ++made }) };
@@ -125,9 +127,20 @@
       Object.assign(voice, { fixed, sources, changed: true });
       loose = true;
     }
-    voice.numbers = numbers;
+    Object.assign(voice, { numbers, loop });
     if (voice.number !== undefined) turned.add(voice);
     return voice.handle;
+  }
+
+  function describe(sound) {
+    const { fixed: { kind, turn: _, longest: __, ...about }, sources, numbers, loop } = inside.get(sound) ?? fail("describeSound", "expected a sound");
+    const rules = kinds[kind];
+    return {
+      kind, ...about,
+      ...rules.numbers ? Object.fromEntries(rules.numbers.map((name, i) => [name, numbers[i]])) : { levels: numbers },
+      ...(rules.one || rules.many) && { from: sources.map(source => describe(source.handle)) },
+      ...kind === "clip" && { loop: loop ?? null, seconds: files.get(about.file)?.seconds ?? null },
+    };
   }
 
   function gather(value, into = []) {
@@ -236,5 +249,5 @@
     loose = true;
   }
 
-  return { isSound, enter, spot, place, begin, create, open, learn, wants, move, opening, follows, collect, listen, receive, reset, listens: () => taps.size > 0, leave() { owner = undefined; } };
-})
+  return { isSound, enter, spot, place, begin, create, describe, open, learn, wants, move, opening, follows, collect, listen, receive, reset, listens: () => taps.size > 0, leave() { owner = undefined; } };
+};

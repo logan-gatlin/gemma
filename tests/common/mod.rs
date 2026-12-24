@@ -1,3 +1,6 @@
+use gemma::Project;
+use std::{path::Path, sync::LazyLock};
+
 const RELAY: &str = "export default {
     inputs: { value: input(number(), 0) }, outputs: { value: number() },
     execute: ({ forward }) => forward('value'),
@@ -12,6 +15,15 @@ const FIXED: &str = "export default {
     execute: ({ config }) => ({ value: config.value }),
 }";
 
+pub fn shipped() -> &'static Project {
+    static SHIPPED: LazyLock<Project> = LazyLock::new(|| {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+        Project::restore(root).unwrap();
+        Project::open(root).unwrap()
+    });
+    &SHIPPED
+}
+
 pub fn library_node(kind: &str) -> String {
     match kind {
         "relay" => return RELAY.into(),
@@ -19,9 +31,8 @@ pub fn library_node(kind: &str) -> String {
         "fixed" => return FIXED.into(),
         _ => {}
     }
-    let project = gemma::Project::open(env!("CARGO_MANIFEST_DIR")).unwrap();
     let named = |key: &String| key == kind || key.split_once('#').is_some_and(|(_, id)| id == kind);
-    let (_, file) = project.nodes.iter().find(|(key, _)| named(key)).unwrap();
+    let (_, file) = shipped().nodes.iter().find(|(key, _)| named(key)).unwrap();
     format!("export {{ default }} from {file:?};")
 }
 

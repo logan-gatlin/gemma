@@ -1,4 +1,4 @@
-use crate::common::library_node;
+use crate::common::{library_node, shipped};
 use crate::shown::look;
 use gemma::{ArrayLength, Engine, Error, Graph, GraphError, Shape, Values};
 use serde_json::{Value, json};
@@ -27,8 +27,7 @@ fn mixer() -> (Engine, Graph) {
             wire("cool","color","blend","in1")
         ]
     }));
-    let project = gemma::Project::open(env!("CARGO_MANIFEST_DIR")).unwrap();
-    (project.engine(&graph).unwrap(), graph)
+    (shipped().engine(&graph).unwrap(), graph)
 }
 
 #[tokio::test]
@@ -1435,28 +1434,30 @@ async fn clocks_work_outside_the_editor() {
 
 #[tokio::test]
 async fn interrupting_a_slow_frame_allows_the_next_config_to_run() {
-    let mut engine = Engine::new().unwrap();
-    engine
-        .register(
-            "slow",
-            r#"
+    let folder = tempfile::tempdir_in("target").unwrap();
+    let started = folder.path().canonicalize().unwrap().join("started");
+    let slow = r#"
+        import { writeFileSync } from "node:fs";
         export default {
           config: {slow: true},
           inputs: () => ({}), outputs: () => ({ok: "boolean"}),
           execute({ config: {slow} }) {
+            if (slow) writeFileSync("STARTED", "");
             for (let i = 0; slow && i < 5e9; i++);
             return {ok: !slow};
           }
-        }"#,
-        )
-        .await
-        .unwrap();
+        }"#;
+    let slow = slow.replace("STARTED", started.to_str().unwrap());
+    let mut engine = Engine::new().unwrap();
+    engine.register("slow", slow).await.unwrap();
     let mut g = single("slow");
     let mut live = engine.live(&g).unwrap();
     let interrupt = live.interrupt_handle();
     let other = interrupt.clone();
     let cancel = std::thread::spawn(move || {
-        std::thread::sleep(std::time::Duration::from_millis(100));
+        while !started.exists() {
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
         other.cancel();
     });
     let ids = ["n".into()];
@@ -2536,7 +2537,7 @@ async fn live_exceptions_publish_null_on_every_port_and_keep_the_original_stack(
 async fn runaway_editor_callbacks_are_isolated_and_recover_after_an_edit() {
     let mut engine = Engine::for_editor(
         include_str!("../src/prelude.js"),
-        std::time::Duration::from_millis(200),
+        std::time::Duration::from_millis(100),
     )
     .unwrap();
     engine

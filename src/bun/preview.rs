@@ -131,6 +131,7 @@ impl Bun {
             scripts: self.scripts.clone(),
             budget: self.budget,
             session: self.session.clone(),
+            resets: self.resets,
             setup: self.setup.clone(),
             plan: self.plan.as_ref().ok_or("No live plan")?.1.clone(),
             flowing: if layout {
@@ -150,6 +151,7 @@ pub(crate) struct Snapshot {
     scripts: Arc<Scripts>,
     budget: Option<Duration>,
     session: Arc<()>,
+    resets: usize,
     setup: Arc<Vec<Arc<Vec<u8>>>>,
     plan: Arc<Plan>,
     flowing: Arc<HashSet<Endpoint>>,
@@ -163,9 +165,44 @@ impl Snapshot {
         let mut renderer = Presenter::default();
         let old = renderer.render(&self, true)?;
         let bun = renderer.runtime.as_mut().unwrap();
-        bun.request(&json!(["installUi", source]))?;
+        bun.install_ui(source)?;
         let new = renderer.paint(&self, true, None)?;
         Ok((old, new))
+    }
+
+    fn frame(&self, shown: &Shown) -> Result<PreviewFrame, String> {
+        let displays = self
+            .rows
+            .iter()
+            .map(|(id, _)| Some((id.clone(), shown.displays.get(id)?.clone())))
+            .collect::<Option<_>>()
+            .ok_or("Incomplete display frame")?;
+        Ok(PreviewFrame {
+            flowing: self.flowing.clone(),
+            displays,
+            parts: shown.parts.clone(),
+            prints: shown.prints.clone(),
+            sample: self.report.sample.clone(),
+            errors: self.report.errors.clone(),
+            animate: false,
+            late: self.report.late,
+            transitioning: false,
+            shows_clock: false,
+            basis: Basis {
+                origin: Some(Arc::new(Origin {
+                    root: self.root.clone(),
+                    scripts: self.scripts.clone(),
+                    budget: self.budget,
+                    session: self.session.clone(),
+                    resets: self.resets,
+                    setup: self.setup.clone(),
+                    plan: self.plan.clone(),
+                    playhead: self.playhead,
+                    tick: self.report.tick.clone(),
+                })),
+                rows: self.rows.iter().cloned().collect(),
+            },
+        })
     }
 }
 
@@ -194,6 +231,7 @@ struct Origin {
     scripts: Arc<Scripts>,
     budget: Option<Duration>,
     session: Arc<()>,
+    resets: usize,
     setup: Arc<Vec<Arc<Vec<u8>>>>,
     plan: Arc<Plan>,
     playhead: Option<f64>,
@@ -224,6 +262,7 @@ impl Basis {
             scripts: origin.scripts.clone(),
             budget: origin.budget,
             session: origin.session.clone(),
+            resets: origin.resets,
             setup: origin.setup.clone(),
             plan: origin.plan.clone(),
             flowing: Arc::default(),
@@ -331,6 +370,9 @@ impl Presenter {
         whole: bool,
         ahead: Option<&Ahead>,
     ) -> Result<PreviewFrame, String> {
+        if self.runtime.is_none() && snapshot.rows.is_empty() && !whole && ahead.is_none() {
+            return snapshot.frame(&Shown::default());
+        }
         loop {
             self.prepare(snapshot)?;
             let result = self.paint(snapshot, whole, ahead);
@@ -342,12 +384,15 @@ impl Presenter {
     }
 
     fn prepare(&mut self, snapshot: &Snapshot) -> Result<(), String> {
-        let reset = |bun: &Bun| !Arc::ptr_eq(&bun.session, &snapshot.session);
+        let moved = |bun: &Bun| !Arc::ptr_eq(&bun.session, &snapshot.session);
+        let reset = |bun: &Bun| moved(bun) || bun.resets != snapshot.resets;
         if self.runtime.as_ref().is_some_and(reset) {
             self.disabled = Disabled::default();
+            self.plan = None;
+            self.shown = None;
         }
         if self.runtime.as_ref().is_none_or(|bun| {
-            reset(bun)
+            moved(bun)
                 || bun.setup.len() > snapshot.setup.len()
                 || bun.interrupt.0.0.lock().unwrap().broken
         }) {
@@ -364,12 +409,14 @@ impl Presenter {
                 interrupt,
                 pipes: None,
                 session: snapshot.session.clone(),
+                resets: snapshot.resets,
                 setup: snapshot.setup.clone(),
                 plan: None,
                 samples: Samples::default(),
                 picks: Vec::new(),
                 disabled: Disabled::default(),
                 restarted: false,
+                core: String::new(),
             });
             self.plan = None;
             self.shown = None;
@@ -380,6 +427,10 @@ impl Presenter {
         {
             bun.stop();
             return Err(error);
+        }
+        if bun.resets != snapshot.resets {
+            bun.request(&json!(["forget"]))?;
+            bun.resets = snapshot.resets;
         }
         if !Arc::ptr_eq(&bun.setup[0], &snapshot.setup[0]) {
             let init: Value =
@@ -525,38 +576,13 @@ impl Presenter {
         shown
             .rows
             .extend(rows.map(|(id, row)| (id.clone(), row.clone())));
-        let displays = snapshot
-            .rows
-            .iter()
-            .map(|(id, _)| Some((id.clone(), shown.displays.get(id)?.clone())))
-            .collect::<Option<_>>()
-            .ok_or("Incomplete display frame")?;
-        let (parts, prints) = (shown.parts.clone(), shown.prints.clone());
-        self.shown = (!whole).then_some(shown);
-        Ok(PreviewFrame {
-            flowing: snapshot.flowing.clone(),
-            displays,
-            parts,
-            prints,
-            sample: report.sample.clone(),
-            errors: report.errors.clone(),
+        let frame = PreviewFrame {
             animate,
-            late: report.late,
             transitioning,
             shows_clock,
-            basis: Basis {
-                origin: Some(Arc::new(Origin {
-                    root: snapshot.root.clone(),
-                    scripts: snapshot.scripts.clone(),
-                    budget: snapshot.budget,
-                    session: snapshot.session.clone(),
-                    setup: snapshot.setup.clone(),
-                    plan: snapshot.plan.clone(),
-                    playhead: snapshot.playhead,
-                    tick: report.tick.clone(),
-                })),
-                rows: snapshot.rows.iter().cloned().collect(),
-            },
-        })
+            ..snapshot.frame(&shown)?
+        };
+        self.shown = (!whole).then_some(shown);
+        Ok(frame)
     }
 }

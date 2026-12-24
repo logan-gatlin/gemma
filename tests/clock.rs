@@ -652,7 +652,7 @@ async fn a_live_connection_keeps_the_real_clocks_and_no_other_node_sees_them() {
 
 #[tokio::test]
 async fn the_watchdog_and_the_stopwatch_of_the_console_measure_real_time() {
-    let budget = Duration::from_millis(500);
+    let budget = Duration::from_millis(200);
     let mut engine = Engine::for_editor(include_str!("../src/prelude.js"), budget).unwrap();
     engine
         .register(
@@ -694,7 +694,7 @@ async fn the_watchdog_and_the_stopwatch_of_the_console_measure_real_time() {
     live.refresh_at(&ids, Duration::ZERO).unwrap();
     assert!(start.elapsed() < Duration::from_secs(5));
     let error = &live.errors()["waits"];
-    assert!(error.contains("took longer than 0.5 s"), "{error}");
+    assert!(error.contains("took longer than 0.2 s"), "{error}");
     let report = live.results()["times"]["report"].as_str().unwrap();
     let time: String = report
         .chars()

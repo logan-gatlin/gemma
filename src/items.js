@@ -1,4 +1,4 @@
-((api) => {
+export default (api) => {
   "use strict";
   const { lists: { isPacked, isHoled, pack, gather, open, adopt, grow, layoutFor, settle, at, matches }, mustMatch, sameValue, sizeOf, emptyOutputs, ticksFor, freezeTree, excuse, join, admit, valued, hand, spoiled, hold, spot, disk, clocks } = api;
   const crowded = { message: "There is no memory left for this delay. Use a shorter delay or smaller values.", passing: true };
@@ -483,4 +483,4 @@
     get picks() { return picks; },
     pick(next = []) { if (!sameValue(next, picks)) picks = next; },
   };
-})
+};

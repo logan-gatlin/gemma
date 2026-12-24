@@ -1,12 +1,13 @@
-((api) => {
+export default (api) => {
   "use strict";
   const { io, clocks, probe, sameValue, emptyOutputs, outputs, freezeTree, trace, Retold,
-    pack, unpack, opening, perform, spawn, each, pictures, items, disk, kept } = api;
+    pack, unpack, opening, perform, spawn, each, pictures, items, disk, kept, watch } = api;
   const THREADS = 8;
   const IDLE = 30_000;
   const GRACE = 100;
-  const PATIENCE = 1_000;
-  const HANGS = 5_000;
+  const BUDGET = watch.budget || 2_000;
+  const PATIENCE = BUDGET / 2;
+  const HANGS = 2.5 * BUDGET;
   const NATIVE_GRACE = 10_000;
   const LINGER = 60_000;
   const REPORTS = 16;
@@ -423,4 +424,4 @@
   }
 
   return { sync, advance, again, busy, report, wait, settle, shutdown, serve };
-})
+};

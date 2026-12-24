@@ -59,11 +59,11 @@ fn many_quick_nodes_may_take_longer_together_than_one_may_alone() {
         .iter()
         .map(|id| json!({"id": id, "kind": "work"}))
         .collect();
-    let work = "export default { outputs: { n: number() }, execute() { Bun.sleepSync(60); return { n: 1 }; } };";
-    let mut live = live(1000, &[("work", work)], &graph(json!(nodes), &[]));
+    let work = "export default { outputs: { n: number() }, execute() { Bun.sleepSync(12); return { n: 1 }; } };";
+    let mut live = live(200, &[("work", work)], &graph(json!(nodes), &[]));
     let start = Instant::now();
     let progress = live.advance_to(ms(0), 1).unwrap();
-    assert!(start.elapsed() > ms(1125));
+    assert!(start.elapsed() > ms(225));
     assert!(progress.reached && !progress.restarted);
     let frame = look(&mut live, &ids, None);
     assert!(frame.errors.is_empty(), "{:?}", frame.errors);
@@ -79,12 +79,12 @@ fn only_the_slow_nodes_of_a_row_are_switched_off() {
         let on = ["b", "d"].contains(&id.as_str());
         json!({"id": id, "kind": "work", "config": {"on": on}})
     });
-    let mut live = live(300, &[("work", work)], &graph(json!(nodes), &[]));
+    let mut live = live(100, &[("work", work)], &graph(json!(nodes), &[]));
     live.advance_to(ms(0), 1).unwrap();
     let frame = look(&mut live, &ids, None);
     assert_eq!(frame.errors.keys().collect::<Vec<_>>(), ["b", "d"]);
     assert!(
-        frame.errors["b"].contains("took longer than 0.3 s"),
+        frame.errors["b"].contains("took longer than 0.1 s"),
         "{}",
         frame.errors["b"]
     );
@@ -100,7 +100,7 @@ fn a_node_that_ran_out_of_time_tries_again_with_another_value() {
         graph(nodes, &[("n.n", "w.n")])
     };
     let ids = ["w".to_owned()];
-    let mut live = live(300, &[("value", VALUE), ("work", WORK)], &with(5));
+    let mut live = live(100, &[("value", VALUE), ("work", WORK)], &with(5));
     live.advance_to(ms(0), 1).unwrap();
     for (tick, (n, fails)) in (1..).zip([(5000, true), (6, false), (5000, true), (4999, true)]) {
         for _ in 0..3 {
@@ -119,7 +119,7 @@ fn a_node_on_a_clock_waits_before_it_tries_again() {
     let nodes = json!([{"id": "t", "kind": "clock"}, {"id": "w", "kind": "work"}]);
     let clock = CLOCK.replace("performance.now()", "performance.now() + 2000");
     let kinds = [("clock", clock.as_str()), ("work", WORK)];
-    let mut live = live(300, &kinds, &graph(nodes, &[("t.n", "w.n")]));
+    let mut live = live(100, &kinds, &graph(nodes, &[("t.n", "w.n")]));
     let start = Instant::now();
     live.advance_to(ms(0), 1).unwrap();
     let mut tick = 0;
@@ -128,7 +128,7 @@ fn a_node_on_a_clock_waits_before_it_tries_again() {
         assert!(live.advance_to(ms(tick), 100).unwrap().next.is_some());
         std::thread::sleep(ms(20));
     }
-    assert!(start.elapsed() > ms(1800));
+    assert!(start.elapsed() > ms(600));
 }
 
 #[test]
@@ -144,7 +144,7 @@ fn a_node_that_blocks_the_engine_is_named_and_the_rest_goes_on() {
         execute({ config }) { if (config.on && performance.now() > 4) Bun.sleepSync(60_000); return { n: 1 }; },
         display({ config }) { if (config.on) Bun.sleepSync(60_000); return []; } };";
     let nodes = [("count", count), ("block", block), ("work", WORK)];
-    let mut live = live(300, &nodes, &graph);
+    let mut live = live(100, &nodes, &graph);
     let ids = ["n", "bad", "end"].map(String::from);
     let mut presenter = Presenter::default();
     let mut restarts = 0;
@@ -191,7 +191,7 @@ fn slow_pictures_of_other_nodes_do_not_count_against_their_reader() {
     wires.extend([("bad.image", "dark.p0"), ("p1.image", "dark.p1")]);
     let ink = "export default { config: { on: false }, outputs: { image: texture() },
         execute: ({ config }) => ({ image: createTexture({ width: 1, height: 1 }, () => {
-            if (config.on) for (;;); Bun.sleepSync(60); return new Uint8Array(4).fill(7); }) }) };";
+            if (config.on) for (;;); Bun.sleepSync(12); return new Uint8Array(4).fill(7); }) }) };";
     let sum = "export default {
         inputs: Object.fromEntries(Array.from({ length: 24 }, (_, i) => ['p' + i, texture()])),
         outputs: { n: number() },
@@ -199,7 +199,7 @@ fn slow_pictures_of_other_nodes_do_not_count_against_their_reader() {
             for (const image of Object.values(inputs)) if (image) n += readBuffer(image)[0];
             return { n }; } };";
     let kinds = [("ink", ink), ("sum", sum)];
-    let mut live = live(1000, &kinds, &graph(json!(nodes), &wires));
+    let mut live = live(200, &kinds, &graph(json!(nodes), &wires));
     let ids = ["good", "dark", "bad"].map(String::from);
     live.refresh_at(&ids, ms(0)).unwrap();
     live.refresh_at(&ids, ms(10)).unwrap();
@@ -219,7 +219,7 @@ fn a_display_that_ran_out_of_time_tries_again_with_another_value() {
     };
     let view = "export default { inputs: { n: number() },
         display({ ports }) { if (ports.n.value > 1000) for (;;); return [ui.labelValue('n', String(ports.n.value))]; } };";
-    let mut live = live(300, &[("value", VALUE), ("view", view)], &with(5));
+    let mut live = live(100, &[("value", VALUE), ("view", view)], &with(5));
     let mut presenter = Presenter::default();
     let mut show = |live: &mut LiveGraph| {
         live.advance_to(ms(0), 1).unwrap();
@@ -274,7 +274,7 @@ fn an_interrupted_tick_ends_like_one_where_nothing_was_slow() {
                 return { n, image: createTexture({ width: 1, height: 1 }, () => { if (on) for (;;); throw Error('no'); }) };
             } };";
         let kinds = [("tally", tally), ("later", later), ("slow", slow)];
-        let mut live = live(300, &kinds, &graph(nodes, &wires));
+        let mut live = live(100, &kinds, &graph(nodes, &wires));
         let ids = ["slow", "early", "early-late", "reader", "late", "late-late"].map(String::from);
         let (mut seen, mut late) = (vec![], 0);
         for tick in 0..10 {

@@ -1,4 +1,4 @@
-((memory) => (api) => {
+export default (memory) => (api) => {
   "use strict";
   const { lists, light, buffers, Undrawn, Retold, trace, fail, goOn, drawn } = api;
   const ROOM = [520, 300], LEAST = 128, SLACK = 64 * 1024 * 1024, TAPS = 3;
@@ -18,11 +18,15 @@
   };
   const holdsNumbers = format => formats[format].Type === Float32Array;
   const lights = Float32Array.from({ length: 256 }, (_, n) => light.linear(n / 255)), steps = 65535;
-  const shades = Uint8Array.from({ length: steps + 1 }, (_, n) => 255 * light.display(n / steps) + 0.5);
-  const part = n => n > 0 ? n < 1 ? n : 1 : 0, shade = n => shades[part(n) * steps + 0.5 | 0];
+  const part = n => n > 0 ? n < 1 ? n : 1 : 0;
   const patiences = { tick: 1500, thread: 10_000, export: 90_000 };
   const missing = [];
-  let taken = 0, fresh = 0, round = 0, patience = patiences.tick;
+  let taken = 0, fresh = 0, round = 0, patience = patiences.tick, shades;
+
+  function shade(n) {
+    shades ??= Uint8Array.from({ length: steps + 1 }, (_, n) => 255 * light.display(n / steps) + 0.5);
+    return shades[part(n) * steps + 0.5 | 0];
+  }
 
   const trouble = passing => ({ message: troubles[passing], passing });
   const words = bytes => new TextDecoder().decode(bytes.slice()).replace(/\0+$/, "").trim();
@@ -407,4 +411,4 @@
     Seen, ROOM, card: Object.freeze({ wait, answer, trouble, words, goOn: () => patience === patiences.tick && goOn(), drawn }), patient(kind) { patience = patiences[kind]; }, carriersOf, bytesOf, formatOf, read, samplesOf, receive, find: weigh, isPlain, isLight, isHeavy, know, hold, land, tidy, flush, rest, follow, shownIn, late, blank, roomFor, viewOf, glance, missing, shrink, faultOf, portrait,
     enlist: desk => desks.add(desk), grow(bytes) { fresh += bytes; }, leave: id => rows.delete(id), rows,
   };
-})
+};

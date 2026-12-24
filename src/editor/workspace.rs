@@ -1,7 +1,7 @@
 use super::{
     Camera, Editor, GRID, LEAST_ZOOM, Pos,
     catalog::{Catalog, Library, NodeKind},
-    disk::{Seen, blank, rights, same_file},
+    disk::{Seen, blank, pace, rights, same_file},
     display::{Display, Widget},
     document::{Batch, Document, Loose},
     files::Failure,
@@ -34,7 +34,11 @@ const NO_PROJECT: &str = "This is not a project.";
 pub(super) const UNLOADED: &str =
     "This file did not load, so Gemma does not write over it. Save under another name.";
 
-const RETRY: [Duration; 2] = [Duration::from_millis(500), Duration::from_secs(8)];
+const LOOK: Duration = pace(Duration::from_millis(125));
+const RETRY: [Duration; 2] = [
+    pace(Duration::from_millis(500)),
+    pace(Duration::from_secs(8)),
+];
 const PATIENCE: Duration = Duration::from_secs(5);
 
 #[derive(Serialize, Deserialize)]
@@ -827,10 +831,16 @@ impl Store {
     }
 }
 
+impl Store {
+    fn end(&self, patience: Duration) {
+        let _ = self.stop.send(());
+        let _ = self.ended.recv_timeout(patience);
+    }
+}
+
 impl Drop for Store {
     fn drop(&mut self) {
-        let _ = self.stop.send(());
-        let _ = self.ended.recv_timeout(PATIENCE);
+        self.end(PATIENCE);
     }
 }
 
@@ -846,7 +856,7 @@ fn watch(
     let mut seen = Seen::default();
     loop {
         let closing = !matches!(
-            inbox.recv_timeout(Duration::from_millis(125)),
+            inbox.recv_timeout(LOOK),
             Err(mpsc::RecvTimeoutError::Timeout)
         );
         if shared.is_left() {
@@ -1103,7 +1113,7 @@ fn create(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::editor::sources::Paths;
+    use crate::editor::{disk::rounds::Rounds, sources::Paths};
     use crate::shown::look;
     use serde_json::json;
     use std::sync::Barrier;
@@ -1509,8 +1519,8 @@ mod tests {
             }
         }
 
-        fn wait(&self, time: Duration) -> Vec<Event> {
-            thread::sleep(time);
+        fn wait(&self, rounds: usize) -> Vec<Event> {
+            Rounds::of(&self.path).wait(rounds);
             self.events.try_iter().collect()
         }
     }
@@ -1608,7 +1618,7 @@ mod tests {
                     let error = error.unwrap();
                     assert_eq!(change, 3);
                     assert!(error.contains(reason), "{error}");
-                    let more = shelf.wait(Duration::from_millis(1200));
+                    let more = shelf.wait(10);
                     assert!(RETRY[0] * more.len() as u32 <= start.elapsed());
                     for event in more {
                         let Event::Saved(3, Some(again)) = event else {
@@ -1619,7 +1629,7 @@ mod tests {
                     trouble(&shelf.path, false);
                     while shelf.answer() != (3, None) {}
                     assert_eq!(hz(&shelf.path), 3);
-                    assert!(shelf.wait(Duration::from_millis(300)).is_empty());
+                    assert!(shelf.wait(3).is_empty());
                     let drive = fs::read_dir(shelf.path.parent().unwrap()).unwrap();
                     assert_eq!(drive.count(), 1, "a temporary file stays behind");
                 });
@@ -1653,7 +1663,7 @@ mod tests {
                             break;
                         }
                     }
-                    let events = shelf.wait(Duration::from_millis(2500));
+                    let events = shelf.wait(20);
                     assert!(!events.iter().any(saved));
                     let Shelf {
                         folder: _folder,
@@ -1705,10 +1715,9 @@ mod tests {
         pipe(&new);
         fs::rename(&new, &shelf.path).unwrap();
         shelf.save(2);
-        assert!(shelf.wait(Duration::from_millis(400)).is_empty());
-        let start = Instant::now();
-        drop(shelf.store);
-        assert!(start.elapsed() < 2 * PATIENCE);
+        assert!(shelf.events.recv_timeout(3 * LOOK).is_err());
+        shelf.store.end(LOOK);
+        assert!(shelf.events.try_recv().is_err());
         fs::write(&shelf.path, "").unwrap();
     }
 

@@ -8,9 +8,8 @@ use serde::{Deserialize, Deserializer};
 use serde_json::Value;
 use std::{
     borrow::Cow,
-    cell::RefCell,
     collections::HashMap,
-    sync::{Arc, Weak},
+    sync::{Arc, LazyLock, Mutex, PoisonError, Weak},
 };
 
 pub(super) fn single_line(text: &str) -> Cow<'_, str> {
@@ -330,6 +329,29 @@ struct SvgSpec {
     height: u32,
 }
 
+fn drawn(spec: SvgSpec) -> Result<Arc<gpui::RenderImage>, String> {
+    type Slot = Arc<Mutex<Weak<gpui::RenderImage>>>;
+    static DRAWN: LazyLock<Mutex<HashMap<Arc<SvgSpec>, Slot>>> = LazyLock::new(Mutex::default);
+    let spec = Arc::new(spec);
+    let slot = {
+        let mut drawn = DRAWN.lock().unwrap_or_else(PoisonError::into_inner);
+        if !drawn.contains_key(&spec) {
+            let shown = |image: &Mutex<Weak<_>>| image.lock().is_ok_and(|i| i.strong_count() > 0);
+            drawn.retain(|_, slot| Arc::strong_count(slot) > 1 || shown(slot));
+        }
+        drawn.entry(spec.clone()).or_default().clone()
+    };
+    let mut image = slot.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some(image) = image.upgrade() {
+        return Ok(image);
+    }
+    let (width, height) = (spec.width * 2, spec.height * 2);
+    let new = crate::icons::render(&spec.markup, 0xf1f4fa, width, height);
+    let new = new.map_err(|error| format!("svg: {error}"))?;
+    *image = Arc::downgrade(&new);
+    Ok(new)
+}
+
 #[derive(Deserialize)]
 struct ImageSpec {
     width: u32,
@@ -381,9 +403,6 @@ impl TryFrom<ImageSpec> for SvgImage {
     type Error = String;
 
     fn try_from(spec: ImageSpec) -> Result<Self, String> {
-        thread_local! {
-            static CACHE: RefCell<HashMap<SvgSpec, Weak<gpui::RenderImage>>> = RefCell::default();
-        }
         let (width, height) = (spec.width, spec.height);
         if !(1..=1024).contains(&width) || !(1..=1024).contains(&height) {
             return Err("SVG dimensions must be between 1 and 1024".into());
@@ -397,26 +416,15 @@ impl TryFrom<ImageSpec> for SvgImage {
                 texture,
             });
         }
-        let spec = SvgSpec {
+        let texture = drawn(SvgSpec {
             markup: spec.markup,
             width,
             height,
-        };
-        CACHE.with_borrow_mut(|cache| {
-            let texture = if let Some(image) = cache.get(&spec).and_then(Weak::upgrade) {
-                image
-            } else {
-                cache.retain(|_, image| image.strong_count() != 0);
-                let image = crate::icons::render(&spec.markup, 0xf1f4fa, width * 2, height * 2)
-                    .map_err(|e| format!("svg: {e}"))?;
-                cache.insert(spec, Arc::downgrade(&image));
-                image
-            };
-            Ok(Self {
-                width,
-                height,
-                texture,
-            })
+        })?;
+        Ok(Self {
+            width,
+            height,
+            texture,
         })
     }
 }

@@ -1,5 +1,5 @@
-use crate::shown::look;
-use gemma::{Engine, Graph, MediaBuffer, Project, Values};
+use crate::common::shipped;
+use gemma::{Engine, Graph, MediaBuffer, Values};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 
@@ -93,8 +93,7 @@ impl Bench {
         let kinds = [COMPOSITE, MASK, "@gemma/basics#number"];
         let nodes = kinds.map(|kind| json!({"id": kind, "kind": kind}));
         let graph = serde_json::from_value(json!({"nodes": nodes})).unwrap();
-        let project = Project::open(env!("CARGO_MANIFEST_DIR")).unwrap();
-        let mut engine = project.engine(&graph).unwrap();
+        let mut engine = shipped().engine(&graph).unwrap();
         engine.register("picture", PICTURE).await.unwrap();
         engine.register("nothing", NOTHING).await.unwrap();
         Self(engine)
@@ -371,8 +370,8 @@ async fn mask_says_what_an_empty_input_means() {
 async fn faces_show_every_kind_of_picture_without_an_error() {
     let one = Picture::new(1, 1, |_, _| [9, 8, 7, 0]);
     let line = Picture::noise(400, 1, 13);
-    let noise = Picture::noise(300, 200, 14);
-    let gray = Picture::gray(300, 200, |x, y| (x * y) as u8);
+    let noise = Picture::noise(150, 100, 14);
+    let gray = Picture::gray(300, 40, |x, y| (x * y) as u8);
     let states = [
         (COMPOSITE, json!({}), vec![]),
         (
@@ -420,10 +419,13 @@ async fn faces_show_every_kind_of_picture_without_an_error() {
             vec![("image", line.node()), ("mask", gray.node())],
         ),
     ];
+    let mut live = Bench::new().await.0.live(&Graph::default()).unwrap();
+    let mut presenter = gemma::Presenter::default();
     for (i, (node, config, wires)) in states.into_iter().enumerate() {
-        let graph = Bench::graph(node, config, wires);
-        let mut live = Bench::new().await.0.live(&graph).unwrap();
-        let shown = &look(&mut live, &["n".into()], None).displays["n"];
+        live.update(&Bench::graph(node, config, wires)).unwrap();
+        live.refresh(&["n".into()]).unwrap();
+        let frame = live.prepare_preview(&["n".into()], None, false)(&mut presenter).unwrap();
+        let shown = &frame.displays["n"];
         assert_eq!(shown["error"], Value::Null, "{i}: {shown}");
         assert_eq!(live.errors(), &Default::default());
     }

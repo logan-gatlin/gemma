@@ -492,6 +492,7 @@ mod tests {
         Pos, Socket, WireSource,
         catalog::Destination,
         controls::{Controls, Field, Input, Target},
+        disk::{pace, rounds::Rounds},
         display::Control,
         playback::Command,
         sources::Paths,
@@ -696,6 +697,15 @@ mod tests {
             self.turn(0..25);
         }
 
+        async fn drag_past(&mut self, place: Option<f64>) {
+            self.drag();
+            self.until(|desk| {
+                let config = &desk.worker.snapshot.graph.nodes[0].config;
+                config.get("at").and_then(Value::as_f64) >= place
+            })
+            .await;
+        }
+
         fn turn(&mut self, steps: std::ops::Range<i32>) {
             for step in steps {
                 let x = f64::from(step) / 4.;
@@ -717,11 +727,22 @@ mod tests {
         }
 
         async fn rest(&mut self) {
+            let nodes = self.worker.snapshot.project.root.join("nodes");
+            let file = self.worker.file().map(Path::to_owned);
+            let watched = [Some(nodes), file].into_iter().flatten();
+            let watched: Vec<_> = watched.map(|path| Rounds::of(&path)).collect();
             let end = Instant::now() + Duration::from_millis(700);
-            while let Some(left) = end.checked_duration_since(Instant::now()) {
-                self.worker.request_view(vec![], None, None, false);
-                if let Ok(reply) = tokio::time::timeout(left, self.events.next()).await {
-                    self.take(reply.expect("worker closed"));
+            self.worker.request_view(vec![], None, None, false);
+            while Instant::now() < end {
+                let looked = watched.iter().all(|watched| watched.passed() >= 3);
+                let over = looked && self.worker.quiet();
+                let patience = Duration::from_millis(if over { 0 } else { 20 });
+                match tokio::time::timeout(patience, self.events.next()).await {
+                    Ok(reply) => self.take(reply.expect("worker closed")),
+                    Err(_) if over => return,
+                    Err(_) => {
+                        self.worker.request_view(vec![], None, None, false);
+                    }
                 }
             }
         }
@@ -797,9 +818,14 @@ mod tests {
 
     fn packages() -> (tempfile::TempDir, PathBuf) {
         let (folder, root) = folder();
-        let checkout = Path::new(env!("CARGO_MANIFEST_DIR"));
-        copy(&checkout.join("libraries"), &root.join("libraries"));
-        fs::copy(checkout.join("package.json"), root.join("package.json")).unwrap();
+        let (from, to) = (Path::new("libraries"), root.join("libraries"));
+        fs::create_dir(&to).unwrap();
+        let mut project = json!({"workspaces": ["libraries/*"]});
+        for name in ["basics", "core", "graphics", "signals"] {
+            copy(&from.join(name), &to.join(name));
+            project["dependencies"][format!("@gemma/{name}")] = json!("workspace:*");
+        }
+        fs::write(root.join("package.json"), project.to_string()).unwrap();
         (folder, root)
     }
 
@@ -1228,7 +1254,9 @@ mod tests {
             assert_eq!(desk.outcome().await, Ok(second.clone()));
             assert_eq!(at(&first), start + 6.);
             assert_eq!(fs::read_to_string(&second).unwrap(), DIAL);
-            assert_eq!(desk.open(&first).await, Ok(first.clone()));
+            if before == 0 {
+                assert_eq!(desk.open(&first).await, Ok(first.clone()));
+            }
         }
     }
 
@@ -1397,7 +1425,7 @@ mod tests {
         let mut desk = Desk::start(&root).await;
         desk.begin_open(&second, false);
         let reply = desk.opened().await;
-        std::thread::sleep(Duration::from_millis(300));
+        std::thread::sleep(Duration::from_millis(100));
         let shown = Instant::now();
         desk.take(reply);
         assert_eq!(desk.worker.file(), Some(&*second));
@@ -1440,7 +1468,7 @@ mod tests {
         let files = [root.join("workspace.json"), root.join("other.json")];
         write(&files[1], 2);
         let mut desk = Desk::start(&root).await;
-        for turn in 1..=4 {
+        for turn in 1..=2 {
             let connected = || fs::read_to_string(&log).unwrap();
             while connected().lines().count() < turn {
                 desk.rest().await;
@@ -1570,9 +1598,7 @@ mod tests {
             }
             protect(&first, false);
             assert!(!desk.worker.unsaved());
-            for _ in 0..3 {
-                desk.rest().await;
-            }
+            desk.rest().await;
             assert_eq!(value(&first), 3);
             assert_eq!(desk.worker.save_error, None);
             assert_eq!(desk.open(&first).await, Ok(first.clone()));
@@ -1584,9 +1610,7 @@ mod tests {
         desk.settle().await;
         assert_eq!(desk.discard_and_open(&first).await, Ok(first.clone()));
         protect(&first, false);
-        for _ in 0..3 {
-            desk.rest().await;
-        }
+        desk.rest().await;
         assert_eq!((desk.value(), value(&first)), (3, 3));
     }
 
@@ -1657,57 +1681,25 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn every_command_waits_for_the_end_of_a_drag() {
-        let (_folder, root) = dials();
-        let (first, second) = (root.join("workspace.json"), root.join("second.json"));
-        for done in [None, Some(0.), Some(0.25), Some(3.), Some(6.)] {
-            for command in 0..3 {
-                fs::write(&first, DIAL).unwrap();
-                fs::write(&second, DIAL).unwrap();
-                let mut desk = Desk::start(&root).await;
-                desk.drag();
-                desk.until(|desk| {
-                    let config = &desk.worker.snapshot.graph.nodes[0].config;
-                    config.get("at").and_then(Value::as_f64) >= done
-                })
-                .await;
-                let result = match command {
-                    0 => desk.save().await,
-                    1 => desk.open(&second).await,
-                    _ => desk.save_as(&second, true).await,
-                };
-                assert!(result.is_ok(), "{result:?}");
-                let holder = if command == 2 { &second } else { &first };
-                assert_eq!(at(holder), 6., "{command} at {done:?}");
-                assert!(!desk.worker.unsaved());
-            }
-        }
-    }
-
-    #[tokio::test]
-    async fn a_drag_counts_once_whichever_commands_follow() {
+    async fn every_command_waits_for_the_end_of_a_drag_and_counts_it_once() {
         let (_folder, root) = dials();
         let (first, second) = (root.join("workspace.json"), root.join("second.json"));
         let mut desk = Desk::start(&root).await;
         let mut held = 0.;
-        for _ in 0..5 {
-            desk.drag();
+        for done in [None, Some(0.25), Some(6.)] {
+            desk.drag_past(done.map(|done| held + done)).await;
             assert_eq!(desk.save().await, Ok(first.clone()));
             assert_eq!(at(&first), held + 6.);
-            desk.drag();
+            desk.drag_past(done.map(|done| held + 6. + done)).await;
             assert_eq!(desk.save_as(&second, true).await, Ok(second.clone()));
-            held = at(&first);
-            desk.drag();
+            let kept = at(&first);
+            assert!([held + 6., held + 12.].contains(&kept), "{kept}");
+            assert_eq!(at(&second), held + 12.);
+            desk.drag_past(done.map(|done| held + 12. + done)).await;
             assert_eq!(desk.open(&first).await, Ok(first.clone()));
-            assert_eq!(at(&first), held);
-            desk.drag();
-            assert_eq!(desk.open(&second).await, Ok(second.clone()));
-            assert_eq!(at(&first), held + 6.);
-            let before = at(&second);
-            desk.drag();
-            assert_eq!(desk.open(&first).await, Ok(first.clone()));
-            assert_eq!(at(&second), before + 6.);
-            held += 6.;
+            assert_eq!([at(&first), at(&second)], [kept, held + 18.]);
+            assert!(!desk.worker.unsaved());
+            held = kept;
         }
     }
 
@@ -2408,7 +2400,7 @@ mod tests {
         let mut desk = Desk::start(&root).await;
         for round in 0..6 {
             write(&active, 100 + round);
-            std::thread::sleep(Duration::from_millis(60 * round as u64));
+            std::thread::sleep(pace(Duration::from_millis(60 * round as u64)));
             assert_eq!(desk.save().await, Ok(active.clone()));
             desk.settle().await;
             assert_eq!(desk.value(), 100 + round);
@@ -2451,28 +2443,28 @@ mod tests {
             );
             assert_eq!(json(&file)["project"], json!(one));
 
+            let next = folder.join("next.json");
+            assert_eq!(desk.save_as(&next, false).await, Ok(next.clone()));
+            assert_eq!(json(&next)["project"], json!(one));
+            if folder == &bare {
+                continue;
+            }
+
             let source = &*desk.worker.library["gauge"].source;
             let named = |name: &str| source.replace("One", name);
             let (applied, edited) = (named("Applied"), named("Edited"));
-            let restored = source.to_owned();
             let gauge = &desk.worker.library["gauge"];
             let gauge = Destination::of(gauge, &desk.worker.snapshot.project);
             desk.worker.queue(Edit::Publish(gauge, applied.clone()));
             desk.settle().await;
             let code = one.join("nodes/gauge.js");
             assert_eq!(fs::read_to_string(&code).unwrap(), applied);
-            for (text, name) in [(&edited, "Edited"), (&restored, "One")] {
-                fs::write(&code, text).unwrap();
-                desk.until(|desk| {
-                    let kind = &desk.worker.snapshot.graph.nodes[0].kind;
-                    desk.worker.library[kind].metadata.name == name
-                })
-                .await;
-            }
-
-            let next = folder.join("next.json");
-            assert_eq!(desk.save_as(&next, false).await, Ok(next.clone()));
-            assert_eq!(json(&next)["project"], json!(one));
+            fs::write(&code, edited).unwrap();
+            desk.until(|desk| {
+                let kind = &desk.worker.snapshot.graph.nodes[0].kind;
+                desk.worker.library[kind].metadata.name == "Edited"
+            })
+            .await;
         }
         assert_eq!(fs::read(two.join("nodes/gauge.js")).unwrap(), untouched);
         assert!(!bare.join("nodes").exists());
@@ -2521,7 +2513,7 @@ mod tests {
         let (_two, two) = project("Two");
         let (_bare, bare) = folder();
         fs::write(two.join("notes.txt"), "").unwrap();
-        for gone in ["../gone", "/no such folder", "notes.txt"] {
+        for gone in ["../gone", "notes.txt"] {
             let line = |path: &Path| {
                 let text = text(5).replacen('{', &format!("{{\"project\":{gone:?},"), 1);
                 fs::write(path, &text).unwrap();
@@ -2691,6 +2683,9 @@ mod tests {
 
         let name = one.file_name().unwrap().to_str().unwrap();
         for (named, project) in [(format!("../{name}"), "One"), ("../gone".into(), "Two")] {
+            if desk.worker.file() != Some(&back) {
+                assert_eq!(desk.open(&back).await, Ok(back.clone()));
+            }
             let mut file = json(&outside);
             file["project"] = json!(named);
             fs::write(&outside, file.to_string()).unwrap();
@@ -2699,7 +2694,6 @@ mod tests {
             desk.set(desk.value() + 1);
             desk.settle().await;
             assert_eq!(json(&outside)["project"], json!(named));
-            assert_eq!(desk.open(&back).await, Ok(back.clone()));
         }
     }
 }

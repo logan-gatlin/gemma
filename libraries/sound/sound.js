@@ -52,9 +52,11 @@ export default {
     const file = openSound(path);
     if (!file) return null;
     report(file);
-    const at = connected.includes("position") ? position : now();
+    const driven = connected.includes("position"), at = driven ? position : now();
     return {
-      sound: createSound("clip", { file: path, position: loop === null ? null : instruments.around(at, file.seconds, loop) }),
+      sound: createSound("clip", {
+        file: path, position: loop === null ? null : instruments.around(at, file.seconds, loop), ...!driven && loop !== null && { loop },
+      }),
       length: file.seconds,
     };
   },

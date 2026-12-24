@@ -1,4 +1,9 @@
-use crate::{profiler, project::moved, scripts::Scripts, words};
+use crate::{
+    profiler,
+    project::moved,
+    scripts::{Scripts, embedded_ui, wrapped},
+    words,
+};
 use serde_json::{Value, json};
 use std::{
     collections::{HashMap, HashSet},
@@ -12,6 +17,8 @@ use tempfile::NamedTempFile;
 
 mod bundle;
 mod preview;
+mod program;
+use bundle::hex;
 pub use bundle::{bun_command, carry_bun};
 pub use preview::{Ahead, Basis, NumberEntry, Presenter, PreviewFrame};
 
@@ -38,6 +45,11 @@ impl State {
     fn halted(&self) -> bool {
         self.ended || self.job && self.cancelled
     }
+}
+
+pub const SHIPPED_CORE: &str = "gemma:core";
+fn toolkit(source: &str) -> Option<String> {
+    (source != embedded_ui()).then(|| wrapped(source))
 }
 
 const HALTED: &str = "This was stopped.";
@@ -400,12 +412,14 @@ pub(crate) struct Bun {
     pub interrupt: Interrupt,
     pipes: Option<Pipes>,
     session: Arc<()>,
+    resets: usize,
     setup: Arc<Vec<Arc<Vec<u8>>>>,
     plan: Option<(&'static str, Arc<Plan>)>,
     samples: preview::Samples,
     pub picks: Vec<usize>,
     disabled: Disabled,
     pub restarted: bool,
+    pub core: String,
 }
 
 pub fn program(name: &str) -> PathBuf {
@@ -448,24 +462,29 @@ impl Bun {
             interrupt,
             pipes: None,
             session: Arc::new(()),
+            resets: 0,
             setup: Arc::default(),
             plan: None,
             samples: Default::default(),
             picks: Vec::new(),
             disabled: Disabled::default(),
             restarted: false,
+            core: String::new(),
         };
-        bun.request(&json!(["init", {
+        let core = bun.request(&json!(["init", {
             "timeout":budget.map(|t| t.as_millis().max(1)),
-            "scripts":scripts.engine,
+            "file":scripts.program()?,
             "libraries":scripts.libraries,
             "apart":scripts.apart,
             "programs":{"film": program("gemma-film"), "live": program("gemma-live")},
             "defaultHz":crate::DEFAULT_SIMULATION_HZ,
             "prelude":prelude,
-            "ui":ui,
+            "ui":toolkit(ui),
             "overlay":overlay,
         }]))?;
+        if let Response::Json(core) = core {
+            bun.core = serde_json::from_slice(&core).unwrap_or_default();
+        }
         Ok(bun)
     }
 
@@ -503,9 +522,10 @@ impl Bun {
             let state = self.interrupt.0.0.lock().unwrap();
             state.beat.as_ref().map(|beat| beat.file.path().to_owned())
         };
+        let start = format!("require({})", json!(self.scripts.program()?));
         let mut child = bun_command()?
             .current_dir(&self.root)
-            .args(["--no-install", "--eval", &self.scripts.engine["bun"]])
+            .args(["--no-install", "--eval", &start])
             .args(beat)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -644,7 +664,6 @@ impl Bun {
         match op {
             "init" | "register" => Arc::make_mut(&mut self.setup).push(Arc::new(bytes)),
             "installUi" => {
-                self.ui = request[1].as_str().unwrap().to_owned();
                 let mut init: Value = serde_json::from_slice(&self.setup[0]).unwrap();
                 init[1]["ui"] = request[1].clone();
                 let mut data = serde_json::to_vec(&init).unwrap();
@@ -653,12 +672,18 @@ impl Bun {
             }
             "clearBuffers" => self.plan = None,
             "reset" => {
-                self.session = Arc::new(());
+                self.resets += 1;
                 self.disabled = Disabled::default();
             }
             _ => {}
         }
         Ok(result)
+    }
+
+    pub fn install_ui(&mut self, source: &str) -> Result<(), String> {
+        self.request(&json!(["installUi", toolkit(source)]))?;
+        source.clone_into(&mut self.ui);
+        Ok(())
     }
 
     pub fn install(

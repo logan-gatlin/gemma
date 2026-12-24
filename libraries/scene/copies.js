@@ -1,7 +1,7 @@
 import { createMesh, union } from "@gemma/core";
 import { bounds, drawing } from "@gemma/graphics";
 import { numbersOf } from "./moved.js";
-import { drawnAt, faultOf, placesOf } from "./places.js";
+import { crowd, drawnAt, faultOf, placesOf } from "./places.js";
 import { added, merged, product, Recipe, row, rowOf, spanOf, still, transformAt, withCopies } from "./recipe.js";
 import { meshBox, once } from "./surface.js";
 
@@ -84,8 +84,9 @@ const known = new WeakMap();
 export function copied(original, elements, held) {
   const own = known.get(original) ?? known.set(original, new WeakMap()).get(original), last = own.get(elements);
   if (last?.held === held && !last.broken) return last;
-  const single = !!elements.origin, places = single ? elements : placesOf(elements), flat = !!original.layers;
-  const fault = !single && faultOf(places, flat ? mostDrawings : most);
+  const single = !!elements.origin, flat = !!original.layers, crowded = !single && crowd(elements, flat ? mostDrawings : most);
+  if (crowded) return { fault: crowded };
+  const places = single ? elements : placesOf(elements), fault = !single && faultOf(places);
   if (fault) return { fault };
   const made = Object.assign((flat ? flatCopies : solidCopies)(original, places, held), { held });
   own.set(elements, made);

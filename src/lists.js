@@ -1,4 +1,4 @@
-(() => {
+export default () => {
   "use strict";
   const LONG = 64, WIDE = 16, SHARED = 1024, KINDS = { string: -1, boolean: -2 }, MIXED = -3;
   const layouts = new Map(), plain = new Set([Object.prototype, null]);
@@ -387,4 +387,4 @@
     copied, isTable: value => values.has(value),
     build: (entries, length) => tell(packed(entries, length), tabled(entries, length)),
   };
-})()
+};

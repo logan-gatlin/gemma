@@ -55,8 +55,8 @@ export default {
       const { mint, low, dim, red } = instruments, middle = (glass + 3 + height) / 2, ink = color => preview || !filled ? dim : color;
       sheet(p, rows, !filled);
       p.well(0, glass + 3, width, height - glass - 3);
-      p.lamp(16, middle, wrong || data !== null && !preview, 5, wrong ? red : mint);
-      if (form || filled) p.text(30, middle + 4.5, form ?? "—", wrong ? red : ink(low), 13, "start");
+      if (!preview) p.lamp(16, middle, wrong || data !== null, 5, wrong ? red : mint);
+      if (form || filled) p.text(preview ? 12 : 30, middle + 4.5, form ?? "—", wrong ? red : ink(low), 13, "start");
       if (place) p.text(width - 10, middle + 4.5, "Line " + place.line, red, 13, "end");
       else if (data !== null) p.text(width - 10, middle + 4.5, measure(data), ink(mint), 13, "end", width - 90);
     });

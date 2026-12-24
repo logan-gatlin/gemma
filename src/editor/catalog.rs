@@ -1,3 +1,5 @@
+mod shelf;
+
 #[cfg(test)]
 use super::sources::Paths;
 use super::{
@@ -17,6 +19,8 @@ use std::{
     path::{Path, PathBuf},
     sync::Arc,
 };
+
+use shelf::{Page, Shelf};
 
 type Displays = BTreeMap<String, Arc<Display>>;
 
@@ -134,13 +138,23 @@ impl NodeKind {
         stem: &str,
         source: &str,
     ) -> Result<Self, String> {
+        Self::stage_page(live, files, stem, source).map(|(node, _)| node)
+    }
+
+    fn stage_page(
+        live: &mut gemma::LiveGraph,
+        files: &Sources,
+        stem: &str,
+        source: &str,
+    ) -> Result<(Self, Option<Page>), String> {
         let path = files.path(stem);
         let result = live
             .register_at(stem, source, Some(&path))
             .map_err(Self::diagnostic)
-            .and_then(|()| Self::resolve(live, stem, source));
+            .and_then(|()| Page::ask(live, stem))
+            .and_then(|page| Ok((page.node(source)?, Some(page))));
         let trace = match result {
-            Ok(t) => return Ok(t),
+            Ok(staged) => return Ok(staged),
             Err(trace) => trace,
         };
         let inert = live
@@ -158,7 +172,7 @@ impl NodeKind {
             placeholder: true,
         });
         t.source = source.into();
-        Ok(t)
+        Ok((t, None))
     }
 
     fn accepted(&self, files: &Sources) -> Result<(), String> {
@@ -190,23 +204,7 @@ impl NodeKind {
     }
 
     fn resolve(live: &mut gemma::LiveGraph, kind: &str, source: &str) -> Result<Self, String> {
-        let (interface, raw) = live.template(kind).map_err(Self::diagnostic)?;
-        let display: Arc<Display> = serde_json::from_value(raw).map_err(|e| e.to_string())?;
-        if let Some(error) = &display.error {
-            return Err(error.clone());
-        }
-        let metadata = live.metadata(kind).unwrap().clone();
-        let icon = crate::icons::node(&metadata.icon, metadata.accent)?;
-        Ok(Self {
-            stem: String::new(),
-            metadata,
-            icon,
-            source: source.into(),
-            rejected: None,
-            listed: true,
-            interface,
-            display,
-        })
+        Page::ask(live, kind)?.node(source)
     }
 }
 
@@ -307,8 +305,7 @@ impl Search {
 pub type Library = BTreeMap<String, Arc<NodeKind>>;
 
 fn port_cap(live: &mut gemma::LiveGraph) -> Result<Arc<Drawing>, String> {
-    let cap = live.port_cap().map_err(|e| format!("ui: {e}"))?;
-    serde_json::from_value(cap).map_err(|e| format!("ui: {e}"))
+    shelf::drawn(&live.port_cap().map_err(|e| format!("ui: {e}"))?)
 }
 
 #[derive(Clone)]
@@ -322,15 +319,14 @@ pub struct Catalog {
 impl Catalog {
     pub fn open(sources: Sources) -> Result<(Document, Self), String> {
         let live = sources.engine()?;
-        let mut stage = sources.engine()?;
-        let doc = Document::new(live);
-        let port_cap = port_cap(&mut stage)?;
+        let mut shelf = Shelf::new(&sources, live.core());
+        let port_cap = shelf.port_cap()?;
         let mut entries = Library::new();
         for (kind, source) in &sources.nodes {
-            let t = NodeKind::stage(&mut stage, &sources, kind, source)?.with_file(kind, &sources);
-            t.accepted(&sources)?;
-            entries.insert(kind.clone(), Arc::new(t));
+            entries.insert(kind.clone(), shelf.node(kind, source)?);
         }
+        shelf.keep();
+        let doc = Document::new(live);
         let catalog = Self {
             entries,
             port_cap,

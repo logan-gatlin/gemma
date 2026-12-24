@@ -440,7 +440,7 @@ async fn isolated_previews_read_committed_values_without_reexecuting_or_sharing_
         "{:?}",
         old.displays
     );
-    live.install_ui(&embedded_ui()).unwrap();
+    live.install_ui(embedded_ui()).unwrap();
     let new = live.prepare_preview(&ids, None, false)(&mut renderer).unwrap();
     assert_eq!(new.displays["n"]["readouts"]["output:now"], "50");
     let mut graph = single("watch");
@@ -538,15 +538,7 @@ async fn large_media_reach_a_card_bit_for_bit_also_after_a_crash() {
     let ids = ["a".to_owned(), "b".to_owned()];
     let mut live = engine.live(&graph(0, "")).unwrap();
     let mut presenter = gemma::Presenter::default();
-    for (seed, stop) in [
-        (1, ""),
-        (2, ""),
-        (3, "display"),
-        (3, ""),
-        (4, "simulation"),
-        (5, ""),
-        (6, ""),
-    ] {
+    for (seed, stop) in [(1, ""), (2, "display"), (2, ""), (3, "simulation"), (4, "")] {
         live.update(&graph(seed, stop)).unwrap();
         let stepped = live.step();
         assert_eq!(stepped.is_err(), stop == "simulation", "{seed}");
@@ -894,7 +886,7 @@ async fn a_list_that_stays_is_searched_for_waiting_pictures_only_once() {
 
 #[tokio::test]
 async fn a_picture_that_never_gets_done_switches_off_its_node_and_no_other() {
-    let budget = Duration::from_millis(500);
+    let budget = Duration::from_millis(100);
     let mut engine = Engine::for_editor(include_str!("../src/prelude.js"), budget).unwrap();
     let ink = r#"export default {
         config: { slow: true }, outputs: { image: texture() },

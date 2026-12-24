@@ -5,7 +5,11 @@ use std::{
     collections::{BTreeMap, HashMap, HashSet, VecDeque},
     hash::{DefaultHasher, Hash, Hasher},
     path::{Path, PathBuf},
-    sync::{Arc, Mutex, mpsc},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicU64, Ordering},
+        mpsc,
+    },
     task::Poll,
     thread,
     time::{Duration, Instant},
@@ -604,7 +608,7 @@ fn watch(
 fn shipped(files: &Sources) -> Option<(Document, Catalog)> {
     let parts: [fn(&mut Sources); 3] = [
         |files| files.scripts = Arc::new(gemma::Scripts::embedded()),
-        |files| files.ui = gemma::embedded_ui(),
+        |files| files.ui = gemma::embedded_ui().into(),
         |files| files.prelude = gemma::embedded_prelude().into(),
     ];
     let with = |parts: &[fn(&mut Sources)]| {
@@ -1241,6 +1245,7 @@ impl Refresh {
 pub struct Worker {
     jobs: Arc<mpsc::Sender<Job>>,
     pub(super) devices: Devices,
+    walked: Arc<AtomicU64>,
     state: State,
     editing: bool,
     interrupt: Option<gemma::Interrupt>,
@@ -1327,6 +1332,7 @@ impl Worker {
         let devices = Devices::new(!cfg!(test));
         heed(&devices, &jobs);
         clock.devices = Some(devices.clone());
+        let walked = clock.walked.clone();
         let status = clock.status.clone();
         let initial = revision.clone();
         let answers = replies.clone();
@@ -1342,6 +1348,7 @@ impl Worker {
             Self {
                 jobs,
                 devices,
+                walked,
                 state: State::Starting,
                 editing: false,
                 interrupt: None,
@@ -1446,6 +1453,10 @@ impl Worker {
             && !self.restore
     }
 
+    pub fn walked(&self) -> u64 {
+        self.walked.load(Ordering::Relaxed)
+    }
+
     pub fn busy(&self, id: &str) -> bool {
         let card = self.previews.displays.get(id);
         card.is_some_and(|card| card.busy)
@@ -1503,6 +1514,16 @@ impl Worker {
     pub fn begin_step(&mut self) -> u64 {
         self.step += 1;
         self.step
+    }
+
+    pub const fn step(&self) -> u64 {
+        self.step
+    }
+
+    pub fn within(&mut self, step: u64, edit: impl FnOnce(&mut Self)) {
+        let now = std::mem::replace(&mut self.step, step);
+        edit(self);
+        self.step = now;
     }
 
     pub fn step_made(&self) -> Option<(u64, &'static str)> {
@@ -3007,7 +3028,13 @@ mod tests {
         );
     }
 
-    async fn tapped(hz: u32, paused: bool, taps: usize) -> Option<u64> {
+    type Desk = (
+        tempfile::TempDir,
+        Worker,
+        asynchronous::UnboundedReceiver<Reply>,
+    );
+
+    async fn counting_taps() -> Desk {
         let folder = tempfile::tempdir_in("target").unwrap();
         let root = folder.path().to_owned();
         std::fs::create_dir(root.join("nodes")).unwrap();
@@ -3035,7 +3062,6 @@ mod tests {
         std::fs::write(
             root.join("workspace.json"),
             serde_json::json!({"graph": {
-                "simulation_hz": hz,
                 "nodes": [{"id": "b", "kind": "tap"}, {"id": "c", "kind": "count"}],
                 "connections": [{"from": {"node": "b", "port": "on"}, "to": {"node": "c", "port": "on"}}],
             }})
@@ -3045,9 +3071,17 @@ mod tests {
         let (mut worker, mut events) = Worker::start_at(Paths { root });
         worker.receive(next(&mut events).await).unwrap();
         assert_eq!(worker.workspace_error, None);
-        worker.queue(Edit::Transport(Command::Pause));
+        (folder, worker, events)
+    }
+
+    async fn tapped(desk: &mut Desk, hz: u32, paused: bool, taps: usize) -> u64 {
+        let (_, worker, events) = desk;
         let ids = ["b".to_owned(), "c".to_owned()];
-        drain(&mut worker, &mut events, &ids).await;
+        worker.queue(Edit::Transport(Command::Pause));
+        worker.queue(Edit::SimulationHz(hz));
+        drain(worker, events, &ids).await;
+        let count = |worker: &Worker| reading(worker, "c", "n").as_u64().unwrap();
+        let before = count(worker);
         let start = Instant::now();
         let from = worker.status.position;
         if !paused {
@@ -3062,13 +3096,13 @@ mod tests {
         }
         while !worker.pending.is_empty() || worker.state != State::Idle {
             worker.dispatch_controls();
-            worker.receive(next(&mut events).await).unwrap();
+            worker.receive(next(events).await).unwrap();
         }
         if paused {
             assert_eq!(worker.status.position, from);
             worker.queue(Edit::Transport(Command::Step));
         }
-        drain(&mut worker, &mut events, &ids).await;
+        drain(worker, events, &ids).await;
         let time = worker.status.position - from;
         let limit = if paused {
             0.
@@ -3079,17 +3113,18 @@ mod tests {
             time <= limit + 1.001 / f64::from(hz),
             "{time} s in {limit} s"
         );
-        assert_eq!(reading(&worker, "b", "on"), false);
-        reading(&worker, "c", "n").as_u64()
+        assert_eq!(reading(worker, "b", "on"), false);
+        count(worker) - before
     }
 
     #[tokio::test]
     async fn taps_within_one_tick_all_reach_the_graph() {
+        let mut desk = counting_taps().await;
         for hz in [20, 100, 120, 1000] {
-            assert_eq!(tapped(hz, false, 6).await, Some(6), "{hz} Hz");
+            assert_eq!(tapped(&mut desk, hz, false, 6).await, 6, "{hz} Hz");
         }
-        assert_eq!(tapped(100, true, 6).await, Some(0));
-        assert!(tapped(1, false, 20).await < Some(20));
+        assert_eq!(tapped(&mut desk, 100, true, 6).await, 0);
+        assert!(tapped(&mut desk, 1, false, 20).await < 20);
     }
 
     #[tokio::test]
@@ -3540,9 +3575,8 @@ mod tests {
     #[tokio::test]
     async fn adding_a_missing_component_recovers_the_node_and_its_workspace() {
         use std::fs;
-        let folder = tempfile::tempdir_in("target").unwrap();
-        let root = folder.path();
-        fs::create_dir(root.join("nodes")).unwrap();
+        let (_folder, paths) = Paths::bare();
+        let root = paths.root.clone();
         fs::write(
             root.join("nodes/label.js"),
             r#"
@@ -3557,7 +3591,7 @@ mod tests {
         ]}}"#,
         )
         .unwrap();
-        let (mut worker, mut events) = Worker::start_at(Paths { root: root.into() });
+        let (mut worker, mut events) = Worker::start_at(paths);
         worker.receive(next(&mut events).await).unwrap();
         assert!(worker.workspace_error.is_none());
         assert!(worker.library["label"].rejected.is_some());
@@ -3580,9 +3614,8 @@ mod tests {
     async fn toolkit_saves_refresh_the_picker_and_live_instances_as_a_unit() {
         use super::super::display::Widget;
         use std::fs;
-        let folder = tempfile::tempdir_in("target").unwrap();
-        let root = folder.path();
-        fs::create_dir(root.join("nodes")).unwrap();
+        let (_folder, paths) = Paths::bare();
+        let root = paths.root.clone();
         fs::create_dir(root.join("ui")).unwrap();
         let component = root.join("ui/badge.js");
         let original = r#"components.Badge = (props, {config}) =>
@@ -3612,9 +3645,7 @@ mod tests {
         )
         .unwrap();
         let ids = ["n".to_owned()];
-        let (mut worker, mut events) = Worker::start_at(Paths {
-            root: root.to_owned(),
-        });
+        let (mut worker, mut events) = Worker::start_at(paths);
         worker.receive(next(&mut events).await).unwrap();
         worker.queue(Edit::Transport(Command::Pause));
         worker.queue(Edit::Transport(Command::Step));
@@ -3885,8 +3916,12 @@ mod tests {
             }
         }
         let copy = crate::editor::packages::copy_package;
-        copy(&here.join("libraries"), &root.join("libraries")).unwrap();
-        fs::copy(here.join("package.json"), root.join("package.json")).unwrap();
+        for name in ["basics", "core", "math"] {
+            let place = Path::new("libraries").join(name);
+            copy(&here.join(&place), &root.join(place)).unwrap();
+        }
+        let project = r#"{"workspaces":["libraries/*"]}"#;
+        fs::write(root.join("package.json"), project).unwrap();
         let graph = r#"{"graph":{"nodes":[{"id":"m","kind":"@gemma/math#math"}]}}"#;
         fs::write(root.join("workspace.json"), graph).unwrap();
         let (mut worker, mut events) = Worker::start_at(Paths { root: root.clone() });
@@ -3902,11 +3937,7 @@ mod tests {
         let source = fs::read_to_string(&nodes).unwrap();
         let bun = root.join("src/bun.js");
         let start = fs::read_to_string(&bun).unwrap();
-        let wired = start.replace(
-            "dispatch = script(",
-            "script(\"fresh\");\n      dispatch = script(",
-        );
-        assert_ne!(wired, start);
+        let wired = format!("import \"./fresh.js\";\n{start}");
         fs::create_dir(root.join("nodes")).unwrap();
         for (path, text) in [
             ("src/fresh.js", "globalThis.fresh = 1"),
@@ -3943,7 +3974,7 @@ mod tests {
         until(&mut worker, &mut events, |worker| worker.snapshot.outdated).await;
         assert_eq!(worker.reload_error, None);
         assert!(worker.library.values().all(|node| node.rejected.is_none()));
-        worker.queue(Edit::Add("@gemma/graphics#shape".into(), Pos::default()));
+        worker.queue(Edit::Add("@gemma/basics#number".into(), Pos::default()));
         drain(&mut worker, &mut events, &ids).await;
         assert_eq!(worker.snapshot.graph.nodes.len(), 2);
         let (mut next_worker, mut replies) = Worker::start_at(Paths { root: root.clone() });
@@ -4258,6 +4289,7 @@ mod tests {
         let named: Move = |worker, x, _| pull("n", worker, x);
         let scrub: Move = |worker, x, press| worker.scrub_field("n", "x", x.into(), press);
         let set: Move = |worker, x, _| worker.set_field("n", "x", x.into());
+        let (_folder, mut worker, mut events) = fader().await;
         for (move_to, slow) in [
             (named, true),
             (named, false),
@@ -4265,7 +4297,9 @@ mod tests {
             (scrub, false),
             (set, true),
         ] {
-            let (_folder, mut worker, mut events) = fader().await;
+            worker.set_field("n", "x", 0.into());
+            drain(&mut worker, &mut events, &ids).await;
+            assert_eq!(reading(&worker, "n", "x"), 0);
             pull("n", &mut worker, 0);
             let press = Instant::now();
             let mut shown = 0;
@@ -4617,16 +4651,13 @@ mod tests {
         use super::super::display::Widget;
         use serde_json::{Value, json};
         use std::fs;
-        let dir = tempfile::tempdir_in("target").unwrap();
-        let root = dir.path().canonicalize().unwrap();
+        let (_folder, paths) = Paths::bare();
+        let root = paths.root.clone();
         let library = root.join("libraries/test");
         fs::create_dir_all(&library).unwrap();
         fs::create_dir(root.join("ui")).unwrap();
-        fs::write(
-            root.join("package.json"),
-            r#"{"workspaces":["libraries/*"],"dependencies":{"test":"workspace:*"}}"#,
-        )
-        .unwrap();
+        let project = r#"{"workspaces":["libraries/*"],"dependencies":{"test":"workspace:*"}}"#;
+        fs::write(root.join("package.json"), project).unwrap();
         fs::write(
             library.join("runs.js"),
             r#"let runs = 0;
@@ -4667,7 +4698,7 @@ mod tests {
         let ids = ["n".to_owned()];
         save("1.0.0", json!({}));
         toolkit("first");
-        let (mut worker, mut events) = Worker::start_at(Paths { root: root.clone() });
+        let (mut worker, mut events) = Worker::start_at(paths);
         worker.receive(next(&mut events).await).unwrap();
         worker.queue(Edit::Transport(Command::Pause));
         worker.queue(Edit::Transport(Command::Step));

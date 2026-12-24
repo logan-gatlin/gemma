@@ -9,7 +9,8 @@ mod scripts;
 pub mod sound;
 pub mod words;
 pub use bun::{
-    Ahead, Basis, Interrupt, NumberEntry, Presenter, PreviewFrame, bun_command, carry_bun,
+    Ahead, Basis, Interrupt, NumberEntry, Presenter, PreviewFrame, SHIPPED_CORE, bun_command,
+    carry_bun,
 };
 
 use indexmap::IndexMap;

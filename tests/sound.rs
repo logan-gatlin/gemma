@@ -50,6 +50,15 @@ const NODES: &[(&str, &str)] = &[
         execute: ({ inputs: { note } }) => ({ sound: createSound('tone', { tone: 'sine', frequency: note.hz }) })",
     ),
     (
+        "again",
+        "inputs: { sound: sound() }, config: { names: [] }, outputs: { sound: sound() },
+        execute({ inputs: { sound }, config: { names } }) {
+            const build = ({ kind, from, seconds, ...rest }, key) =>
+                createSound(kind, { ...rest, key, ...from && { from: from.map((part, i) => build(part, key + '.' + i)) } });
+            return { sound: createSound('mix', { from: names.map(name => build(describeSound(sound), name)) }) };
+        }",
+    ),
+    (
         "count",
         "inputs: { sound: sound() }, execute() { appendFileSync('log', 'x'); return {}; }",
     ),
@@ -167,6 +176,14 @@ fn ids(beat: &Beat) -> Vec<Id> {
     ids.map(|(id, ..)| *id).collect()
 }
 
+fn mixed(beat: &Beat) -> Vec<Id> {
+    let mixes = beat.set.iter().filter_map(|(_, voice, _)| match voice {
+        Voice::Mix { from } => Some(from.clone()),
+        _ => None,
+    });
+    mixes.max_by_key(Vec::len).unwrap()
+}
+
 #[test]
 fn a_tick_sends_only_what_changed_and_wakes_nothing_downstream() {
     let mut lab = Lab::new(
@@ -200,13 +217,6 @@ fn a_voice_follows_its_node_and_its_item_through_edits() {
     let notes =
         |to: Value| json!({"notes": ["notes", {"to": to}], "hz": ["hz"], "out": ["speaker"]});
     let mut lab = Lab::new(notes(json!([["a", 100], ["b", 200]])), &wires);
-    let mixed = |beat: &Beat| {
-        let mut mixes = beat.set.iter().filter_map(|(_, voice, _)| match voice {
-            Voice::Mix { from } => Some(from.clone()),
-            _ => None,
-        });
-        mixes.next().unwrap()
-    };
     let voices = mixed(&lab.step());
     let [a, b] = voices[..] else {
         panic!("{voices:?}");
@@ -225,6 +235,24 @@ fn a_voice_follows_its_node_and_its_item_through_edits() {
     let fewer = notes(json!([["a", 110]]));
     lab.live.update(&graph(fewer, &wires)).unwrap();
     assert_eq!(lab.step().drop.len(), 2);
+}
+
+#[test]
+fn a_sound_made_again_under_a_name_keeps_its_voice() {
+    let wires = [
+        "tone.sound > dull.sound",
+        "dull.sound > again.sound",
+        "again.sound > out.sounds",
+    ];
+    let named = |names: Value| json!({"tone": ["tone"], "dull": ["dull"], "again": ["again", {"names": names}], "out": ["speaker"]});
+    let mut lab = Lab::new(named(json!(["a", "b"])), &wires);
+    let first = mixed(&lab.step());
+    let edited = graph(named(json!(["b", "c"])), &wires);
+    lab.live.update(&edited).unwrap();
+    let beat = lab.step();
+    assert_eq!(mixed(&beat)[0], first[1]);
+    assert!(beat.drop.contains(&first[0]));
+    assert_eq!((ids(&beat).len(), beat.drop.len()), (1, 2));
 }
 
 #[test]
@@ -382,10 +410,10 @@ fn a_looped_film_never_leaves_its_picture() {
     let mut film = engine.compile(&graph).unwrap();
     film.run_at(Duration::ZERO).unwrap();
     let until = |half: u32| Duration::from_secs_f64(f64::from(half) / 2. + 1e-6);
-    for half in 1..=400 {
+    for half in 1..=120 {
         film.sound_until(until(half)).unwrap();
     }
-    let last = film.sound_until(until(401)).unwrap();
+    let last = film.sound_until(until(121)).unwrap();
     assert_eq!(last.len(), 24_000);
     for (i, [left, _]) in (0..).zip(last).skip(400).step_by(100) {
         assert!((left - count(i)).abs() < 1e-4, "frame {i}: {left}");

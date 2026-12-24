@@ -1,4 +1,4 @@
-((AsyncLocalStorage) => {
+export default (AsyncLocalStorage) => {
   "use strict";
   const wall = performance.now.bind(performance), start = performance.timeOrigin;
   const outside = new AsyncLocalStorage();
@@ -115,4 +115,4 @@
       return timed;
     },
   });
-})
+};

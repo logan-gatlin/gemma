@@ -1,4 +1,4 @@
-((api) => {
+export default (api) => {
   "use strict";
   const { fail, freezeTree, wall, place, texture, program, makeHelper } = api;
   const { closeSync, openSync, readSync, unlinkSync } = process.getBuiltinModule("node:fs");
@@ -105,4 +105,4 @@
   }
 
   return { open: find, news, flush, reset, play, runs: () => playing && readers.size > 0, patient(value) { patient = value; } };
-})
+};

@@ -1002,27 +1002,32 @@ mod tests {
     }
 
     impl Desk {
-        async fn with(cards: &[[f32; 4]]) -> (Self, Vec<String>) {
-            let mut doc = Document::demo().await.unwrap();
-            let demo = doc.graph.nodes.iter().map(|node| node.id.clone()).collect();
-            doc.delete(&demo).unwrap();
-            let mut desk = Self {
-                doc,
+        async fn new() -> Self {
+            Self {
+                doc: Document::demo().await.unwrap(),
                 layouts: HashMap::new(),
                 positions: HashMap::new(),
                 placed: HashMap::new(),
-            };
-            let mut ids = vec![];
-            for &[x, y, width, height] in cards {
-                let id = desk.doc.add("number").unwrap();
-                let spec = &desk.doc.live.interfaces()[&id];
+            }
+        }
+
+        fn deal(&mut self, cards: &[[f32; 4]]) -> Vec<String> {
+            let nodes = self.doc.graph.nodes.iter();
+            let old = nodes.map(|node| node.id.clone()).collect();
+            self.doc.delete(&old).unwrap();
+            self.layouts.clear();
+            self.positions.clear();
+            self.placed.clear();
+            let deal = |&[x, y, width, height]: &[f32; 4]| {
+                let id = self.doc.add("number").unwrap();
+                let spec = &self.doc.live.interfaces()[&id];
                 let mut layout = CardLayout::new(spec, &[]);
                 layout.bounds.size = size(px(width), px(height));
-                desk.layouts.insert(id.clone(), layout);
-                desk.positions.insert(id.clone(), pos(x, y));
-                ids.push(id);
-            }
-            (desk, ids)
+                self.layouts.insert(id.clone(), layout);
+                self.positions.insert(id.clone(), pos(x, y));
+                id
+            };
+            cards.iter().map(deal).collect()
         }
 
         fn edit<T>(&mut self, act: impl FnOnce(&mut Table) -> T) -> T {
@@ -1129,11 +1134,12 @@ mod tests {
             (&ROW, &[&[0, 2, 3], &[0, 2]]),
             (&ROW, &[&[0, 2], &[1, 3]]),
         ];
+        let mut desk = Desk::new().await;
         for (cards, groups) in cases {
             let count = groups.len();
             for order in 0..count {
                 for reopened in [false, true] {
-                    let (mut desk, mut ids) = Desk::with(cards).await;
+                    let mut ids = desk.deal(cards);
                     let nodes = ids.clone();
                     let before = desk.arrangement(&nodes);
                     for group in groups {
@@ -1160,9 +1166,10 @@ mod tests {
         let inside = 1..8;
         let column = 5..8;
         let (far, aside) = (pos(2200., -440.), pos(66., 220.));
+        let mut desk = Desk::new().await;
         for outer_first in [false, true] {
             for covered in [false, true] {
-                let (mut desk, ids) = Desk::with(&FIXTURE).await;
+                let ids = desk.deal(&FIXTURE);
                 let before = desk.positions.clone();
                 let outer = desk.group(&ids[inside.clone()].iter().collect::<Vec<_>>());
                 *desk.positions.get_mut(&ids[4]).unwrap() += pos(0., 44.);

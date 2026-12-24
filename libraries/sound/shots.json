@@ -10,6 +10,13 @@
   "sound-input": {
     "chosen": {"config": {"device": "Scarlett 2i2 USB Analog Stereo"}, "at": 0.5}
   },
+  "strike": {
+    "overlapping": {"inputs": {"sound": {"node": "@gemma/sound#sound", "port": "sound", "config": {"path": "tests/sounds/beat.opus", "loop": false}}, "start": {"node": "@gemma/math#compare", "config": {"op": "<"}, "inputs": {"a": {"node": "@gemma/motion#tempo", "port": "beat", "config": {"tempo": 140}}, "b": 0.3}}}, "at": 3.1},
+    "short": {"inputs": {"sound": {"node": "@gemma/sound#tone", "port": "sound"}, "start": {"node": "@gemma/math#compare", "config": {"op": "<"}, "inputs": {"a": {"node": "@gemma/motion#tempo", "port": "beat", "config": {"tempo": 150}}, "b": 0.4}}}, "at": 2.32},
+    "held": {"inputs": {"sound": {"node": "@gemma/sound#tone", "port": "sound"}, "start": {"node": "@gemma/math#compare", "config": {"op": "<"}, "inputs": {"a": {"node": "@gemma/motion#tempo", "port": "beat", "config": {"tempo": 20}}, "b": 0.9}}}, "at": 1.4},
+    "ready": {"inputs": {"sound": {"node": "@gemma/sound#sound", "port": "sound", "config": {"path": "tests/sounds/beat.opus", "loop": false}}}, "at": 1},
+    "pressed": {"inputs": {"sound": {"node": "@gemma/sound#sound", "port": "sound", "config": {"path": "tests/sounds/beat.opus", "loop": false}}}, "config": {"startPressed": true}, "at": 0.4}
+  },
   "speaker": {
     "wired": {"inputs": {"sound0": {"node": "@gemma/sound#sound", "port": "sound", "config": {"path": "tests/sounds/beat.opus"}}}, "at": 0.5},
     "several": {"config": {"device": "Starship/Matisse HD Audio Controller Digital Stereo (IEC958)"}, "inputs": {"sound0": {"node": "@gemma/sound#sound", "port": "sound", "config": {"path": "tests/sounds/beat.opus"}}, "sound1": {"node": "@gemma/sound#sound", "port": "sound", "config": {"path": "tests/sounds/chirp.webm"}}, "sound2": {"node": "@gemma/sound#sound", "port": "sound"}, "sound3": {"node": "@gemma/sound#sound", "port": "sound"}, "sound4": {"node": "@gemma/sound#sound", "port": "sound"}}, "at": 0.5}

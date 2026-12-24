@@ -291,10 +291,28 @@ impl Entry {
 const PAUSE: std::time::Duration = std::time::Duration::from_secs(1);
 
 #[derive(Default)]
+struct Series(Option<(Target, std::time::Instant, u64)>);
+
+impl Series {
+    fn join(&mut self, target: &Target, joins: f64, step: u64) -> u64 {
+        let now = std::time::Instant::now();
+        let step = match &self.0 {
+            Some((last, at, first)) if last == target && (now - *at).as_secs_f64() <= joins => {
+                *first
+            }
+            _ => step,
+        };
+        self.0 = Some((target.clone(), now, step));
+        step
+    }
+}
+
+#[derive(Default)]
 pub struct Controls {
     pub pressed: Option<Target>,
     pub(super) claims_press: bool,
     pub(super) sliding: Option<(Target, std::time::Instant)>,
+    series: Series,
     pub entry: Option<Entry>,
     pub(super) typed: Option<std::time::Instant>,
     pub(super) closed: Vec<Socket>,
@@ -377,6 +395,7 @@ pub enum Gesture {
         target: Target,
         data: Value,
         press: Option<MouseButton>,
+        joins: f64,
         grip: Grip,
     },
     Scrub {
@@ -552,20 +571,24 @@ impl Editor {
                 target,
                 data,
                 press,
+                joins,
                 grip,
             } => {
                 let begin = grip.press.is_none();
                 let (dx, dy) = grip.travel(pointer, drag.bounds.size);
-                self.worker.action(
-                    &target.node,
-                    &target.key,
-                    json!({
-                        "x":x.clamp(0.,1.),"y":y.clamp(0.,1.),"shift":fine,
-                        "dx":dx,"dy":dy,"begin":begin,
-                        "gesture":if press.is_some() {"press"} else {"drag"},
-                        "data":data,
-                    }),
-                );
+                let event = json!({
+                    "x":x.clamp(0.,1.),"y":y.clamp(0.,1.),"shift":fine,
+                    "dx":dx,"dy":dy,"begin":begin,
+                    "gesture":if press.is_some() {"press"} else {"drag"},
+                    "data":data,
+                });
+                let step = self
+                    .controls
+                    .series
+                    .join(target, *joins, self.worker.step());
+                self.worker.within(step, |worker| {
+                    worker.action(&target.node, &target.key, event);
+                });
             }
             Gesture::Slide(field) => {
                 let at = x.clamp(0., 1.);
