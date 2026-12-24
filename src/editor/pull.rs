@@ -91,6 +91,7 @@ impl Editor {
         };
         let open = eased(&pull.slide, now);
         let node = pull.target.node.clone();
+        self.canvas.owe([node.clone()]);
         match open {
             Some(open) => self.part(Some(Pull { open, ..pull })),
             None => self.relayout_cards(Some(&HashSet::from([node]))),

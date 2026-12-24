@@ -17,6 +17,7 @@ struct Card {
 struct Face {
     ports: Ports,
     bounds: Bounds<Pixels>,
+    chosen: bool,
 }
 
 impl Render for Card {
@@ -269,6 +270,7 @@ impl Editor {
             let face = Face {
                 ports: ports.remove(id).unwrap_or_default(),
                 bounds: Bounds::new(bounds.origin - corner, bounds.size),
+                chosen: self.marks(id, || bounds),
             };
             let card = old.remove(id);
             let kept = card.is_some();

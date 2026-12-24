@@ -900,6 +900,7 @@ impl Render for Editor {
         let (mechanical, relayout) = self.cables.advance(now);
         if relayout {
             self.relayout();
+            self.canvas.owe(self.order.clone());
             self.update_hover();
         }
         self.resolve_layout(window, cx);
@@ -973,7 +974,7 @@ impl Render for Editor {
         let moving = self.moving(&mut connections, aim.as_ref());
         let ports = connections.by_card();
         if mechanical || sliding || guiding || diving {
-            window.request_animation_frame();
+            cx.on_next_frame(window, |this, _, cx| this.redraw(cx));
         }
         let label_due = self
             .hovered_port

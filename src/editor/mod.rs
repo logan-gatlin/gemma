@@ -1489,6 +1489,7 @@ impl Editor {
             } else {
                 WireSource::Output(end)
             });
+            cx.notify();
         }
         self.reveal_components();
         match &self.drag {
@@ -1537,7 +1538,7 @@ impl Editor {
             }
             _ => (),
         }
-        cx.notify();
+        self.redraw(cx);
     }
 
     fn finish(&mut self, e: &MouseUpEvent, window: &mut Window, cx: &mut Context<Self>) {
