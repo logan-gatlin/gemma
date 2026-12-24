@@ -17,6 +17,7 @@
       "math": "./math.js",
       "trig": "./trig.js",
       "remap": "./remap.js",
+      "range": "./range.js",
       "clamp": "./clamp.js",
       "compare": "./compare.js",
       "equals": "./equals.js",

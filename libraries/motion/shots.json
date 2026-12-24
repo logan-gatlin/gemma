@@ -74,5 +74,41 @@
     "long": {"config": {"center": [-12345.678, 98765.4321, -1.234e-05], "reach": 123456.789, "soft": 4567.8912, "shape": "Circle"}, "inputs": {"elements": {"node": "vector", "inputs": {"in0": 100000, "in1": 110000.5}}}},
     "parts": {"config": {"reach": 1, "soft": 4}, "inputs": {"elements": {"node": "vector", "inputs": {"in0": -1, "in1": 1, "in2": 2, "in3": 3, "in4": 4}}}, "open": true},
     "open": {"config": {"angle": -30, "tilt": 15, "center": [0.5, -0.25, 1]}, "inputs": {"elements": {"node": "vector", "inputs": {"in0": -1, "in1": 1}}}, "open": true}
+  },
+  "smooth": {
+    "switched": {"config": {"rise": 200, "fall": 900}, "inputs": {"value": {"node": "compare", "inputs": {"a": {"node": "pulse", "config": {"rate": 0.4}}, "b": 0.5}}}, "at": 5.2},
+    "moving": {"inputs": {"value": {"node": "math", "config": {"op": "multiply"}, "inputs": {"a": {"node": "pulse", "config": {"rate": 0.8}}, "b": 40}}}, "at": 4.3},
+    "wired": {"config": {"rise": 0}, "inputs": {"value": 0.35, "fall": 12000}, "at": 1},
+    "long": {"config": {"rise": 0.001, "fall": 123456789}, "inputs": {"value": -1234567.891}, "at": 1}
+  },
+  "spring": {
+    "switched": {"inputs": {"value": {"node": "compare", "inputs": {"a": {"node": "pulse", "config": {"rate": 0.4}}, "b": 0.5}}}, "at": 5.4},
+    "moving": {"config": {"time": 1500, "bounce": 0.7}, "inputs": {"value": {"node": "math", "config": {"op": "multiply"}, "inputs": {"a": {"node": "pulse", "config": {"rate": 0.8}}, "b": 40}}}, "at": 4.3},
+    "still": {"config": {"bounce": 0}, "inputs": {"value": 0.35, "time": 12000}, "at": 1},
+    "endless": {"config": {"bounce": 1, "time": 900}, "inputs": {"value": {"node": "compare", "inputs": {"a": {"node": "pulse", "config": {"rate": 0.2}}, "b": 0.5}}}, "at": 5.4},
+    "long": {"config": {"time": 123456789}, "inputs": {"value": -1234567.891}, "at": 1}
+  },
+  "accumulate": {
+    "running": {"inputs": {"rate": 12.5}, "at": 3.4},
+    "back": {"inputs": {"rate": -0.6}, "at": 2.75},
+    "still": {"inputs": {"rate": 0}, "at": 1},
+    "reset": {"inputs": {"rate": 90, "reset": true}, "at": 2},
+    "long": {"inputs": {"rate": -1234567.891}, "at": 60}
+  },
+  "noise": {
+    "running": {"inputs": {"place": {"node": "clock"}}, "at": 6.3},
+    "rough": {"config": {"detail": 0.6, "seed": 3}, "inputs": {"place": {"node": "clock"}}, "at": 6.3},
+    "point": {"inputs": {"place": {"node": "vector", "inputs": {"in0": 2.5, "in1": 1.2}}, "detail": 0.4, "seed": 12}},
+    "long": {"config": {"place": -1234567.891, "seed": -123456789, "detail": 1}},
+    "missing": {"inputs": {"place": {"node": "math"}}}
+  },
+  "trail": {
+    "moving": {"inputs": {"value": {"node": "trig", "config": {"function": "sin"}, "inputs": {"value": {"node": "math", "config": {"op": "multiply"}, "inputs": {"a": {"node": "clock"}, "b": 4}}}}}, "at": 3},
+    "point": {"inputs": {"value": {"node": "vector", "inputs": {"in0": {"node": "trig", "config": {"function": "cos"}, "inputs": {"value": {"node": "math", "config": {"op": "multiply"}, "inputs": {"a": {"node": "clock"}, "b": 3}}}}, "in1": {"node": "trig", "config": {"function": "sin"}, "inputs": {"value": {"node": "math", "config": {"op": "multiply"}, "inputs": {"a": {"node": "clock"}, "b": 4.5}}}}}}}, "config": {"length": 1500, "count": 16}, "at": 3},
+    "still": {"inputs": {"value": 4}, "at": 2},
+    "started": {"inputs": {"value": {"node": "clock"}, "length": 2000}, "at": 0.6},
+    "switched": {"inputs": {"value": {"node": "compare", "config": {"op": "<"}, "inputs": {"a": {"node": "trig", "config": {"function": "sin"}, "inputs": {"value": {"node": "math", "config": {"op": "multiply"}, "inputs": {"a": {"node": "clock"}, "b": 4}}}}, "b": 0}}}, "config": {"length": 2000, "count": 24}, "at": 3},
+    "text": {"inputs": {"value": "hello"}, "at": 2},
+    "long": {"inputs": {"value": {"node": "trig", "config": {"function": "sin"}, "inputs": {"value": {"node": "math", "config": {"op": "multiply"}, "inputs": {"a": {"node": "clock"}, "b": 4}}}}}, "config": {"length": 60000, "count": 1000}, "at": 9}
   }
 }

@@ -1,0 +1,132 @@
+mod common;
+use common::library_node;
+use gemma::{Engine, Graph, Values};
+use serde_json::{Value, json};
+use std::collections::BTreeMap;
+
+const RATES: [u32; 4] = [24, 60, 120, 1000];
+
+async fn track(kind: &str, hz: u32, config: Value, value: &str, port: &str) -> Vec<Values> {
+    let mut engine = Engine::new().unwrap();
+    let source = format!(
+        "export default {{ outputs: {{ value: number() }}, execute() {{
+            const t = performance.now() / 1000; return {{ value: {value} }}; }} }}"
+    );
+    engine.register("source", source).await.unwrap();
+    engine.register("node", library_node(kind)).await.unwrap();
+    let graph: Graph = serde_json::from_value(json!({
+        "simulation_hz": hz,
+        "nodes": [{"id":"source","kind":"source"},{"id":"node","kind":"node","config":config}],
+        "connections": [{"from":{"node":"source","port":"value"},"to":{"node":"node","port":port}}],
+    }))
+    .unwrap();
+    let mut plan = engine.compile(&graph).unwrap();
+    (0..=4 * hz)
+        .map(|_| {
+            let mut results: BTreeMap<String, Values> = plan.run().unwrap();
+            results.remove("node").unwrap()
+        })
+        .collect()
+}
+
+fn near(found: &Value, expected: f64, why: &str) {
+    let found = found.as_f64().unwrap();
+    assert!((found - expected).abs() < 1e-9, "{why}: {found} {expected}");
+}
+
+#[tokio::test]
+async fn smooth_covers_all_but_a_hundredth_of_a_jump_in_its_time_at_every_rate() {
+    for hz in RATES {
+        let config = json!({"rise":500,"fall":2000});
+        let run = track("smooth", hz, config, "t >= 1 && t < 2 ? 10 : 0", "value").await;
+        let at = |seconds: f64| &run[(seconds * f64::from(hz)) as usize]["value"];
+        near(at(1.), 0., "before the jump shows");
+        near(at(1.25), 9., "half the rise");
+        near(at(1.5), 9.9, "the rise");
+        near(at(3.), 9.999 * 0.1, "half the fall");
+        near(at(4.), 9.999 * 0.01, "the fall");
+    }
+}
+
+#[tokio::test]
+async fn spring_follows_the_exact_swing_at_every_rate() {
+    for hz in RATES {
+        for bounce in [0., 0.3, 1.] {
+            let config = json!({"time":800,"bounce":bounce});
+            let run = track("spring", hz, config, "t >= 1 ? 1 : 0", "value").await;
+            let loss = -f64::ln(bounce);
+            let damping = if bounce > 0. {
+                loss / loss.hypot(std::f64::consts::PI)
+            } else {
+                1.
+            };
+            let ring = (1. - damping * damping).sqrt();
+            for (tick, out) in run.iter().enumerate().skip(hz as usize) {
+                let turn = (tick as f64 / f64::from(hz) - 1.) / 0.8 * std::f64::consts::TAU;
+                let sway = if ring > 0. {
+                    (ring * turn).cos() + damping / ring * (ring * turn).sin()
+                } else {
+                    1. + turn
+                };
+                near(&out["value"], 1. - (-damping * turn).exp() * sway, "swing");
+            }
+            let top = run.iter().map(|out| out["value"].as_f64().unwrap());
+            let top = top.fold(0., f64::max);
+            assert!(
+                top <= 1. + bounce + 1e-9 && top > 1. + bounce - 0.02,
+                "{top}"
+            );
+        }
+    }
+}
+
+#[tokio::test]
+async fn accumulate_adds_a_rate_without_drift() {
+    for hz in RATES {
+        for (rate, expected) in [
+            ("0.1", 0.4),
+            ("-7", -28.),
+            ("t < 1 ? 1e15 : 0.1", 1e15 + 0.3),
+        ] {
+            let run = track("accumulate", hz, json!({}), rate, "rate").await;
+            assert_eq!(run[0]["value"], 0);
+            let total = run.last().unwrap()["value"].as_f64().unwrap();
+            assert!(
+                ((total - expected) / expected).abs() < 3e-16,
+                "{rate} at {hz}: {total}"
+            );
+        }
+    }
+}
+
+#[tokio::test]
+async fn trail_reads_the_past_between_the_ticks() {
+    for hz in RATES {
+        let run = track("trail", hz, json!({"length":700,"count":3}), "t", "value").await;
+        for (tick, expected) in [(hz / 2, [0., 0.15, 0.5]), (4 * hz, [3.3, 3.65, 4.])] {
+            let trail = run[tick as usize]["trail"].as_array().unwrap();
+            for (found, expected) in trail.iter().zip(expected) {
+                near(found, expected, "trail");
+            }
+        }
+    }
+}
+
+#[tokio::test]
+async fn noise_is_even_between_0_and_1_and_has_no_jumps() {
+    let run = track("noise", 1000, json!({"seed":7}), "t * 1000", "place").await;
+    let fine = track("noise", 1000, json!({"seed":7}), "t * 10", "place").await;
+    let values = |run: &[Values]| -> Vec<f64> {
+        run.iter()
+            .map(|out| out["value"].as_f64().unwrap())
+            .collect()
+    };
+    let (far, fine) = (values(&run), values(&fine));
+    for tenth in 1..9 {
+        let low = f64::from(tenth) / 10.;
+        let share = far.iter().filter(|n| **n >= low && **n < low + 0.1).count();
+        assert!((300..700).contains(&share), "{share} from {low}");
+    }
+    assert!(far.iter().all(|n| (0. ..=1.).contains(n)));
+    assert!(fine.windows(2).all(|pair| (pair[0] - pair[1]).abs() < 0.03));
+}

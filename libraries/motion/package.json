@@ -20,7 +20,12 @@
       "pulse": "./pulse.js",
       "alarm": "./alarm.js",
       "stagger": "./stagger.js",
-      "falloff": "./falloff.js"
+      "falloff": "./falloff.js",
+      "smooth": "./smooth.js",
+      "spring": "./spring.js",
+      "accumulate": "./accumulate.js",
+      "noise": "./noise.js",
+      "trail": "./trail.js"
     }
   }
 }

@@ -13,7 +13,7 @@ fn place(at: f64, value: f64) -> (f64, f64) {
 async fn engine() -> Engine {
     let mut engine =
         Engine::for_editor(include_str!("../src/prelude.js"), Duration::from_secs(2)).unwrap();
-    for kind in ["number", "keyframes", "remap"] {
+    for kind in ["number", "keyframes", "remap", "range"] {
         engine.register(kind, library_node(kind)).await.unwrap();
     }
     engine
@@ -652,5 +652,23 @@ async fn remap_scales_a_unit_input_and_preserves_overshoot() {
         inputs.insert(name.into(), Value::Null);
         let output = engine.execute("remap", &Values::new(), &inputs).unwrap();
         assert!(output["value"].is_null());
+    }
+}
+
+#[tokio::test]
+async fn range_places_a_value_between_two_ends() {
+    let mut engine = engine().await;
+    for (value, low, high, expected) in [
+        (-90., -90., 90., Some(0.)),
+        (0.7, 0.1, 0.7, Some(1.)),
+        (0.5, 1., -1., Some(0.25)),
+        (150., 0., 100., Some(1.5)),
+        (0., -1.7e308, 1.7e308, Some(0.5)),
+        (3., 3., 3., None),
+    ] {
+        let config = Values::from([("low".into(), json!(low)), ("high".into(), json!(high))]);
+        let inputs = Values::from([("value".into(), json!(value))]);
+        let output = engine.execute("range", &config, &inputs).unwrap();
+        assert_eq!(output["value"].as_f64(), expected);
     }
 }

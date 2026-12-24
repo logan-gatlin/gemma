@@ -194,7 +194,7 @@ function curves(pathPoint) {
     }
   }
 
-  function rangePanel(context, { first, last, stops }, { value, result, part, fault }) {
+  function rangePanel(context, { first, last, arrows = 0 }, { value, result, part, fault }) {
     const { face, ink, low, numberFace } = instruments;
     const width = 212, field = 112, band = 44, caption = 36, height = 36;
     const total = 2 * band + caption, span = total - band, start = band / 2;
@@ -238,19 +238,19 @@ function curves(pathPoint) {
 
     const track = face(width - field, total, p => {
       const { draw, line, path } = p;
-      const rail = p.width - (stops ? 26 : 44), edge = rail - 17, half = 7;
+      const rail = p.width - (arrows ? 44 : 26), edge = rail - 17, half = 7;
       backing(p, true, true, true);
       for (const input of [0, 1]) {
         const y = start + input * span;
         line(2, y, edge, y, mark, 1.6);
-        if (!stops) {
-          path(`M${rail + 16} ${y}l6 -3.5v7Z`, mark, 0.5, mark);
+        if (arrows) {
+          path(`M${rail + 19 - 3 * arrows} ${y}l${6 * arrows} -3.5v7Z`, mark, 0.5, mark);
           p.text(rail + 32, y + 5, String(input), mark, 14);
         }
       }
       let ticks = "", margin = "";
       const a = instruments.sample(context, first), b = instruments.sample(context, last);
-      graduations(a, b, span, stops ? 0 : 12, (offset, length) => {
+      graduations(a, b, span, arrows ? 12 : 0, (offset, length) => {
         const tick = `M${pathPoint(edge, start + offset)}h-${length.toFixed(2)}`;
         if (offset < 0 || offset > span) margin += tick;
         else ticks += tick;
@@ -259,7 +259,7 @@ function curves(pathPoint) {
       if (margin) path(margin, "#aca892", 1);
       p.opening(rail - 14, 4, 28, total - 8);
       p.rod(rail, 9, rail, total - 9, 5, "steel", { shadow: false });
-      if (stops) {
+      if (!arrows) {
         for (const side of [-1, 1]) {
           const y = total / 2 + side * (span / 2 + half + 5);
           draw.rect(rail - 12, y - 5, 24, 10, { radius: 2, fill: gp.linear("#fffef7", "#909da1") });
@@ -282,7 +282,11 @@ function curves(pathPoint) {
   }
 
   function slideRule(context, reading) {
-    return rangePanel(context, { first: "toLow", last: "toHigh", stops: false }, reading);
+    return rangePanel(context, { first: "toLow", last: "toHigh", arrows: 1 }, reading);
+  }
+
+  function gauge(context, reading) {
+    return rangePanel(context, { first: "low", last: "high", arrows: -1 }, reading);
   }
 
   function limiter(context) {
@@ -290,8 +294,8 @@ function curves(pathPoint) {
     const a = instruments.sample(context, "min"), b = instruments.sample(context, "max");
     const k = Number.isFinite(b - a) ? 1 : 0.5;
     const part = result == null ? null : a === b ? 0.5 : (result * k - a * k) / (b * k - a * k);
-    return rangePanel(context, { first: "min", last: "max", stops: true }, { value, result, part });
+    return rangePanel(context, { first: "min", last: "max" }, { value, result, part });
   }
 
-  return { paper, wireBoard, nearest, passage, coordinates, slideRule, limiter };
+  return { paper, wireBoard, nearest, passage, coordinates, slideRule, gauge, limiter };
 }

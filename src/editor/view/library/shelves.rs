@@ -631,7 +631,7 @@ mod tests {
             "Math",
             "Calculate and compare values",
             "Clamp clamp, Compare compare, Equals equals, Linear Interpolate remap, Logic logic, \
-             Math math, Trig trig",
+             Math math, Range range, Trig trig",
         ),
         (
             "@gemma/signals",
@@ -644,8 +644,9 @@ mod tests {
             "@gemma/motion",
             "Motion",
             "Drive animation and timing",
-            "Alarm alarm, Clock clock, Curve keyframes, Falloff falloff, Progress progress, Pulse pulse, \
-             Stagger stagger",
+            "Accumulate accumulate, Alarm alarm, Clock clock, Curve keyframes, Falloff falloff, \
+             Noise noise, Progress progress, Pulse pulse, Smooth smooth, Spring spring, \
+             Stagger stagger, Trail trail",
         ),
         (
             "@gemma/graphics",
