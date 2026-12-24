@@ -1,9 +1,7 @@
-mod common;
-mod shown;
-use common::library_node;
+use crate::common::library_node;
+use crate::shown::look;
 use gemma::{Engine, Graph, LiveGraph, MediaBuffer, Values};
 use serde_json::{Value, json};
-use shown::look;
 use std::{
     collections::{BTreeMap, BTreeSet},
     f64::consts::PI,
@@ -86,9 +84,9 @@ const SPOTS: &str = "
 
 const STANDS: &str = "export default {
     config: { stands: [] }, validate: { stands: Array.isArray },
-    outputs: { elements: array(struct({ position: vector(3), rotation: vector(3) })), amounts: array(number()) },
+    outputs: { elements: array(struct({ position: vector(3), rotation: vector(3), scale: number() })), amounts: array(number()) },
     execute: ({ config: { stands } }) => ({
-        elements: stands.map(([position, turn]) => ({ position, rotation: [0, turn, 0] })),
+        elements: stands.map(([position, turn, , scale = 1]) => ({ position, rotation: [0, turn, 0], scale })),
         amounts: stands.map(stand => stand[2]),
     }),
 }";
@@ -965,6 +963,43 @@ async fn copies_show_like_the_same_things_set_up_one_by_one() {
 }
 
 #[tokio::test]
+async fn a_dot_is_a_ball_and_fades_when_it_is_smaller_than_a_pixel() {
+    let Some(mut engine) = library().await else {
+        return;
+    };
+    let camera = json!({"eye":[0, 0, 10],"projection":"Orthographic","height":4,"frame":[96, 96]});
+    let mut dots = |stands: Value| {
+        let scene = Scene::default()
+            .node("render", "render", json!({}))
+            .seen_from(camera.clone())
+            .node("stands", "stands", json!({"stands":stands}))
+            .cable("stands:elements", "render:mesh");
+        let shot = shoot(&mut engine, &scene);
+        let cover: f32 = shot.light.iter().skip(3).step_by(4).sum();
+        (shot, f64::from(cover))
+    };
+    let (shot, cover) = dots(json!([[[0, 0, 0], 0, 1, 20]]));
+    assert!((cover - PI * 144.).abs() < 5., "{cover}");
+    let middle = 48 * 96 + 48;
+    let [depth, id] = [&shot.depth, &shot.ids].map(|map| map[middle]);
+    assert!((depth - 9.5).abs() < 0.01 && id == 1., "{depth} {id}");
+    let many: Vec<_> = (0..200)
+        .map(|i| {
+            [
+                f64::from(i % 20) * 0.183 - 1.8,
+                f64::from(i / 20) * 0.317 - 1.5,
+            ]
+        })
+        .map(|[x, y]| json!([[x, y, 0], 0, 1, 0.2]))
+        .collect();
+    let (_, cover) = dots(json!(many));
+    assert!(
+        (cover / (50. * PI * 0.24 * 0.24) - 1.).abs() < 0.03,
+        "{cover}"
+    );
+}
+
+#[tokio::test]
 async fn a_mesh_brings_a_color_for_each_corner_and_no_alpha_takes_it_away() {
     let Some(mut engine) = library().await else {
         return;
@@ -1123,7 +1158,7 @@ async fn a_missing_input_gives_no_picture_and_says_which_one() {
         assert_eq!(look(&whole, true), pin);
     }
     let hole = whole.clone().cable("none:mesh", "meshes:in1");
-    look(&hole.cable("meshes:value", "render:mesh"), false);
+    look(&hole.cable("meshes:value", "render:mesh"), true);
     look(&whole.clone().without("render:camera"), false);
     look(&whole.clone().without("render:mesh"), false);
 }
@@ -1290,25 +1325,26 @@ async fn cards_keep_their_controls_and_tell_the_cause_when_the_gpu_refuses_a_pro
     let Some(mut engine) = editor().await else {
         return;
     };
-    for kind in ["surface-shader", "tone-map", "image-pass"] {
+    for kind in ["surface-shader", "tone-map", "shader"] {
         engine.register(kind, library_node(kind)).await.unwrap();
     }
-    engine.register("wgsl", "export default { config: { text: '' }, outputs: { text: string() }, execute: ({ config }) => ({ text: config.text }) }").await.unwrap();
     let ids = ["render", "tone", "image"].map(String::from);
-    let fine_image = "fn draw(at: vec2f) -> vec4f { return textureLoad(image0, vec2i(at), 0); }";
+    let fine_image =
+        "input image: picture;\nfn draw(at: vec2f) -> vec4f { return look(image, at); }";
     let fine_shade = "fn shade(s: Surface) -> vec3f { return s.lit; }";
     let graph = |image: &str, shade: &str| -> Graph {
         let wire = |a: &str, port: &str, b: &str, to: &str| json!({"from":{"node":a,"port":port},"to":{"node":b,"port":to}});
         serde_json::from_value(json!({"nodes":[
             {"id":"lens","kind":"lens","config":{"frame":[32,24]}},
             {"id":"camera","kind":"camera"}, {"id":"mesh","kind":"mesh"},
-            {"id":"text","kind":"wgsl","config":{"text":shade}}, {"id":"shader","kind":"surface-shader"},
+            {"id":"light","kind":"light","config":{"shadows":true}},
+            {"id":"shader","kind":"surface-shader","config":{"source":shade}},
             {"id":"render","kind":"render"}, {"id":"tone","kind":"tone-map"},
-            {"id":"image","kind":"image-pass","config":{"source":image}}
+            {"id":"image","kind":"shader","config":{"source":image}}
         ],"connections":[
             wire("lens","lens","camera","lens"),
             wire("camera","camera","render","camera"), wire("mesh","mesh","render","mesh"),
-            wire("text","text","shader","source"), wire("shader","shader","render","shader"),
+            wire("light","light","render","lights"), wire("shader","shader","render","shader"),
             wire("render","image","tone","image"), wire("tone","image","image","image")
         ]}))
         .unwrap()

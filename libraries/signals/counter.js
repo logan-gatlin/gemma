@@ -19,8 +19,8 @@ export default {
   },
   display({ output }) {
     const total = instruments.readout(output("value"), {
-      width: 166, height: 68, inset: 12, size: 38, format: "integer", color: instruments.ivory,
+      width: 166, height: 72, inset: 12, size: 38, format: "integer", color: instruments.ivory,
     });
-    return [instruments.mount(total, { count: 17, reset: 51 }, { value: 34 })];
+    return [instruments.mount(total, { count: 14, reset: 14 + instruments.jack }, { value: 36 })];
   },
 };

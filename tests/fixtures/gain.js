@@ -11,11 +11,11 @@ export default {
   },
   display: [
     ui.number("signal", { label: "Signal" }),
-    ui.details([
+    ui.column([
       ui.component("GainStrip", { max: 2 }),
       ui.field(gp.row().justifyCenter().rounded(5).bg("#2d333e")
         .hover({ bg: "#404957" }).active({ bg: "#526377" })
         .cursor("pointer").child("Reset gain").onPress(ui.action("reset"))),
-    ], { id: "gain", label: "Gain" }),
+    ]),
   ],
 };

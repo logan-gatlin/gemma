@@ -18,6 +18,7 @@ export default {
     pivot: input(vector(2), [0, 0]),
   },
   config: { square: 1 },
+  view: ["square"],
   validate: { square: n => sizes.includes(n), scale: Array.isArray },
   outputs: { transform: transform(2), position: vector(2) },
   execute({ inputs }) {

@@ -20,14 +20,10 @@ function graduations(a, b, margin, emit) {
   }
 }
 
-function reading(value, fault) {
-  const height = 36;
-  return ui.fixed(width, height, instruments.face(width, height, p => {
-    p.well(0, 0, width, height);
-    if (fault) p.text(width - 12, height / 2 + 5, fault, instruments.low, 14, "end", width - 24);
-    else p.number(value, { x: 12, width: width - 24, size: 19, digits: 10 });
-  }));
-}
+const reading = (value, fault) => fault
+  ? instruments.screen(36, p => p.text(width - 12, 23, fault, instruments.low, 14, "end", width - 24), width)
+  : value?.sound ? instruments.screen(36, p => p.value(value, { x: 12, y: 18, width: width - 24, height: 22 }), width)
+  : instruments.readout(value, { width, height: 36, inset: 12, size: 19, digits: 10 });
 
 function backing({ draw, width, height }, top, bottom, right = false) {
   const left = right ? 0 : 3, y = top ? 3 : 0, w = width - 3;
@@ -44,6 +40,7 @@ function endpoint(context, key, top) {
     p.draw.rect(10, y - 13, field - 16, 26, {
       radius: 3, fill: connected ? "#d2dad3" : "#fffdf2", stroke: entry ? "#b74928" : "#bcb69f",
     });
+    if (value?.sound) return p.value(value, { x: 20, y, width: field - 36, height: 20, color: "#126056" });
     p.number(value, { token: text, entry, entryDigits: 12, align: "center", width: field - 26, x: 15, y,
       size: 16, slots: 1, color: connected ? "#126056" : instruments.ink });
   };

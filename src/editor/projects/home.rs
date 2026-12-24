@@ -266,6 +266,9 @@ pub fn within(root: &Path, path: &Path) -> String {
         |_| path.to_string_lossy().into_owned(),
         |inside| {
             let parts: Vec<_> = inside.iter().map(|part| part.to_string_lossy()).collect();
+            if parts.is_empty() {
+                return ".".into();
+            }
             parts.join("/")
         },
     )
@@ -370,8 +373,8 @@ impl Copy {
 
     fn carry(&mut self, path: &str, wanted: bool, stage: &Path) -> io::Result<String> {
         let (from, to) = (self.root.join(path), stage.join(path));
-        let kept = Path::new(path).is_absolute() || !from.is_file();
-        if kept || (plain(Path::new(path)) && to.is_file()) {
+        let kept = Path::new(path).is_absolute() || !from.exists();
+        if kept || (plain(Path::new(path)) && to.exists()) {
             return Ok(path.to_owned());
         }
         match inner(&self.root, Path::new(path)).filter(|_| wanted) {
@@ -554,6 +557,7 @@ pub(in crate::editor) mod tests {
         let within = |path| within(root, Path::new(path));
         assert_eq!(within("/p/night/assets/a b.jpg"), "assets/a b.jpg");
         assert_eq!(within("/p/night-2/a.jpg"), "/p/night-2/a.jpg");
+        assert_eq!(within("/p/night"), ".");
     }
 
     #[test]
@@ -664,6 +668,8 @@ pub(in crate::editor) mod tests {
             }
             let cover = old.join("other/cover.png");
             assert_eq!(carry("other/cover.png", false)?, cover.to_str().unwrap());
+            let other = old.join("other");
+            assert_eq!(carry("other", false)?, other.to_str().unwrap());
             Ok("new".into())
         })
         .unwrap();

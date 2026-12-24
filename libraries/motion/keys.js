@@ -48,16 +48,26 @@ export function points(keys, i) {
   return [[a.at, a.value], [a.at + out[0], a.value + out[1]], [b.at + into[0], b.value + into[1]], [b.at, b.value]];
 }
 
-function solve([a, b, c, d], time) {
-  const length = d[0] - a[0], f = (time - a[0]) / length;
-  const x1 = 3 * (b[0] - a[0]) / length, x2 = 3 * (c[0] - b[0]) / length - x1, x3 = 1 - x1 - x2;
-  let from = 0, to = 1, s = f;
+const known = new WeakMap();
+function bendsOf(keys) {
+  if (!known.has(keys)) known.set(keys, keys.slice(1).map((_, i) => {
+    const [a, b, c, d] = points(keys, i), length = d[0] - a[0];
+    const x1 = 3 * (b[0] - a[0]) / length, x2 = 3 * (c[0] - b[0]) / length - x1;
+    return { from: a[0], length, x1, x2, x3: 1 - x1 - x2, p: a[1], q: b[1], u: c[1], v: d[1] };
+  }));
+  return known.get(keys);
+}
+
+function solve({ from, length, x1, x2, x3 }, time) {
+  const f = (time - from) / length;
+  let low = 0, high = 1, s = f;
   for (let i = 0; i < 64; i++) {
-    const miss = ((x3 * s + x2) * s + x1) * s - f, step = miss / ((3 * x3 * s + 2 * x2) * s + x1);
-    if (Math.abs(step) < 1e-16 || miss === 0) break;
-    if (miss > 0) to = s;
-    else from = s;
-    s = s - step > from && s - step < to ? s - step : (from + to) / 2;
+    const miss = ((x3 * s + x2) * s + x1) * s - f, step = miss / ((3 * x3 * s + 2 * x2) * s + x1), next = s - step;
+    if (miss === 0) break;
+    if (Math.abs(step) < 1e-9) return next;
+    if (miss > 0) high = s;
+    else low = s;
+    s = next > low && next < high ? next : (low + high) / 2;
   }
   return s;
 }
@@ -71,8 +81,8 @@ export function sample(keys, time) {
   const a = keys[i], b = keys[i + 1], shape = shapeOf(a);
   if (time === a.at || shape === "hold") return a.value;
   if (shape === "linear") return a.value + (b.value - a.value) * ((time - a.at) / (b.at - a.at));
-  const bend = points(keys, i), s = solve(bend, time), r = 1 - s, [p, q, u, v] = bend.map(point => point[1]);
-  return r * r * r * p + 3 * r * r * s * q + 3 * r * s * s * u + s * s * s * v;
+  const bend = bendsOf(keys)[i], s = solve(bend, time), r = 1 - s;
+  return r * r * r * bend.p + 3 * r * r * s * bend.q + 3 * r * s * s * bend.u + s * s * s * bend.v;
 }
 
 function align(keys, i, side, aspect) {
@@ -130,7 +140,7 @@ export function insert(keys, time) {
   }
   const a = next[index - 1], b = next[index], shape = shapeOf(a), key = { at: time, value, shape };
   if (shape === "bezier") {
-    const [p, q, u, v] = points(keys, index - 1), s = solve([p, q, u, v], time);
+    const [p, q, u, v] = points(keys, index - 1), s = solve(bendsOf(keys)[index - 1], time);
     const mix = (m, n) => [m[0] + (n[0] - m[0]) * s, m[1] + (n[1] - m[1]) * s], way = (m, n) => [n[0] - m[0], n[1] - m[1]];
     const pq = mix(p, q), qu = mix(q, u), uv = mix(u, v), left = mix(pq, qu), right = mix(qu, uv), middle = [time, value];
     a.out = way(p, pq);

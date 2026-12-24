@@ -1,11 +1,11 @@
 import { choice, color, gp, input, instruments, mediaError, number, role, texture, ui } from "@gemma/core";
-import { pan } from "@gemma/graphics/board.js";
-import { materialShape, shaderShape } from "./shapes.js";
 import { glass, reading } from "./rows.js";
+import { program } from "./shades.js";
+import { materialShape, shaderShape } from "./shapes.js";
 
 const wide = 212, high = 28, rim = 3;
 function surroundings(picture) {
-  if (picture && mediaError(picture)) return instruments.picturePanel(picture, "", { width: wide, height: high });
+  if (picture && mediaError(picture)) return instruments.picturePanel(picture, { width: wide, height: high });
   const w = wide - 2 * rim, h = high - 2 * rim, ink = { stroke: instruments.dim, strokeWidth: 1.4 };
   const view = gp.div().sizeFull().relative().child(glass(draw => {
     if (picture) return;
@@ -46,15 +46,14 @@ export default {
       ...(image && { image }), ...(shader && { shader }),
     } };
   },
-  display({ ports }) {
-    const { tint, image, shader, environment } = ports, size = image.value?.texture;
-    const color = tint.value ?? [1, 1, 1];
+  display(context) {
+    const { ports } = context, { image, shader, environment } = ports, size = image.value?.texture;
     return [
       instruments.bank("finish", ["Matte", "Physical"]),
-      ui.ports(ui.field(pan([...color.slice(0, 3), color[3] ?? 1])), { input: "tint" }),
+      ui.ports(instruments.colorField(context, "tint", { color: [1, 1, 1] }), { input: "tint" }),
       ui.ports(reading(size ? size.width + " × " + size.height : "Solid", !!size),
         { input: "image", output: "material" }),
-      ui.ports(reading(shader.value ? "WGSL code" : "Lit by scene", !!shader.value), { input: "shader" }),
+      ui.ports(reading(shader.value ? program(shader.value.source).title ?? "WGSL code" : "Lit by scene", !!shader.value), { input: "shader" }),
       ui.number("roughness", { format: "percentage", min: 0, max: 1 }),
       ui.number("metal", { format: "percentage", min: 0, max: 1 }),
       ui.ports(surroundings(environment.value), { input: "environment" }),

@@ -1,15 +1,15 @@
+mod check;
 mod imports;
 pub(super) use imports::Origin;
 mod panel;
 mod search;
-mod wgsl;
-use crate::editor::display::Validation;
 
 use super::{
     buffer::{Buffer, LineEdit, Selection},
     surface::Surface,
     *,
 };
+use check::Checker;
 use gemma::project::moved;
 use gpui::{App, ClipboardItem, EventEmitter, FocusHandle, RenderImage};
 use gpui_component::input::RopeExt;
@@ -140,14 +140,15 @@ pub(super) struct Draft {
     answer: usize,
     disk: Disk,
     pub error: Option<Diagnostic>,
-    validation: Option<Arc<Validation>>,
-    checking_wgsl: Option<gpui::Task<()>>,
+    checker: Checker,
     pub matches: Vec<Range<usize>>,
     tool: Option<Search>,
     find_origin: Selection,
     last_find: String,
     surface: Surface,
     drag: Option<DragSelection>,
+    help: Vec<(String, String)>,
+    helping: bool,
 }
 
 impl EventEmitter<DraftEvent> for Draft {}
@@ -202,15 +203,21 @@ impl Draft {
             answer: 0,
             disk: Disk::Same,
             error: None,
-            validation: None,
-            checking_wgsl: None,
+            checker: Checker::default(),
             matches: vec![],
             tool: None,
             find_origin: Selection::default(),
             last_find: String::new(),
             surface: Surface::new(language.code()),
             drag: None,
+            help: vec![],
+            helping: false,
         }
+    }
+
+    pub fn teach(&mut self, help: Vec<(String, String)>, window: &Window) {
+        self.helping = !help.is_empty() && window.viewport_size().width > px(900.);
+        self.help = help;
     }
 
     fn starter(text: &str) -> Buffer {
@@ -327,6 +334,11 @@ impl Draft {
 
     fn cancel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         match self.mode {
+            Mode::Checking if self.checker.stop() => {
+                self.mode = Mode::Editing;
+                self.check(cx);
+                cx.notify();
+            }
             Mode::Checking => {
                 self.mode = Mode::Stopping;
                 cx.emit(DraftEvent::Stop);
@@ -357,21 +369,16 @@ impl Draft {
             self.confirm(Mode::Changed, window, cx);
             return;
         }
-        if self.buffer.language == Language::Wgsl {
-            self.checking_wgsl = None;
-            if let Some(error) =
-                wgsl::check(&self.buffer.text.to_string(), self.validation.as_deref())
-            {
-                if let Some(offset) = error.offset {
-                    self.buffer.move_to(offset, false);
-                }
-                self.error = Some(error);
-                self.interact(false, cx);
-                return;
-            }
-        }
         self.confirm(Mode::Checking, window, cx);
         self.error = None;
+        if self.checker.settled() {
+            self.publish(cx);
+        } else {
+            self.ask_after(Duration::ZERO, cx);
+        }
+    }
+
+    fn publish(&mut self, cx: &mut Context<Self>) {
         let mut dest = self.destination.clone();
         if let Destination::File { expected, .. } = &mut dest
             && self.disk == Disk::Gone
@@ -415,7 +422,7 @@ impl Draft {
     fn changed(&mut self, cx: &mut Context<Self>) {
         self.imports = None;
         self.error = None;
-        self.check_wgsl(cx);
+        self.check(cx);
         self.drag = None;
         self.refresh_matches();
         self.interact(false, cx);

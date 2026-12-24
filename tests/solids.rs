@@ -1,11 +1,8 @@
-mod common;
-mod shown;
-
-use common::library_node;
+use crate::common::library_node;
+use crate::shown::look;
 use gemma::{Engine, Graph, LiveGraph, MediaBuffer, Values};
 use serde::Deserialize;
 use serde_json::{Value, json};
-use shown::look;
 use std::{
     collections::{BTreeMap, BTreeSet},
     f64::consts::PI,
@@ -1382,4 +1379,235 @@ async fn both_faces_draw_whatever_arrives() {
             }
         }
     }
+}
+
+const PARTS: &str = "import { readBuffer } from '@gemma/core';
+export default {
+    inputs: { objects: any() }, outputs: { text: string() },
+    execute: ({ inputs: { objects } }) => ({ text: JSON.stringify(objects.map(({ name, geometry, placement, material }) => {
+        const read = key => geometry.mesh[key] ? [...readBuffer(geometry, key)] : null;
+        const row = value => value?.map(n => Math.round(n * 1000) / 1000 + 0);
+        return [name, row(read('position')), row(read('normal').slice(0, 3)), row(read('uv')), row(read('color')?.slice(0, 3)),
+            row(material?.tint), placement && [placement.x, placement.y, placement.z, placement.origin].map(row)];
+    })) }),
+}";
+
+#[tokio::test]
+async fn a_model_gives_the_same_parts_whatever_the_file_is_written_in() {
+    let folder = tempfile::tempdir().unwrap();
+    let save = |name: &str, bytes: &[u8]| std::fs::write(folder.path().join(name), bytes).unwrap();
+    let corners: [[f32; 5]; 4] = [
+        [0., 0., 0., 0., 1.],
+        [1., 0., 0., 1., 1.],
+        [1., 1., 0., 1., 0.],
+        [0., 1., 0., 0., 0.],
+    ];
+    let mut quad: Vec<u8> = corners
+        .iter()
+        .flatten()
+        .flat_map(|n| n.to_le_bytes())
+        .collect();
+    quad.extend([0u16, 1, 2, 0, 2, 3].iter().flat_map(|n| n.to_le_bytes()));
+    save("quad.bin", &quad);
+    let gltf = json!({
+        "asset": {"version": "2.0"}, "scene": 0, "scenes": [{"nodes": [0]}],
+        "nodes": [
+            {"translation": [0, 0, 5], "children": [1]},
+            {"name": "Quad", "mesh": 0, "scale": [2, 1, 1], "rotation": [0, 0, 0.5f64.sqrt(), 0.5f64.sqrt()]},
+        ],
+        "meshes": [{"primitives": [{"attributes": {"POSITION": 0, "TEXCOORD_0": 1}, "indices": 2, "material": 0}]}],
+        "materials": [{"alphaMode": "BLEND", "pbrMetallicRoughness": {"baseColorFactor": [0.21404, 0, 1, 0.5]}}],
+        "buffers": [{"uri": "quad.bin", "byteLength": 92}],
+        "bufferViews": [{"buffer": 0, "byteLength": 80, "byteStride": 20}, {"buffer": 0, "byteOffset": 80, "byteLength": 12}],
+        "accessors": [
+            {"bufferView": 0, "componentType": 5126, "count": 4, "type": "VEC3"},
+            {"bufferView": 0, "byteOffset": 12, "componentType": 5126, "count": 4, "type": "VEC2"},
+            {"bufferView": 1, "componentType": 5123, "count": 6, "type": "SCALAR"},
+        ],
+    });
+    save("quad.gltf", gltf.to_string().as_bytes());
+    save(
+        "quad.obj",
+        b"mtllib quad.mtl\nv 0 0 0\nv 1 0 0\nv 1 1 0\nv 0 1 0\nvt 0 0\nvt 1 0\nvt 1 1\nvt 0 1\n\
+          o Quad\nusemtl See through\nf 1/1 2/2 -2/-2 -1/-1\no Other\nf 1 2 3\n",
+    );
+    save("quad.mtl", b"newmtl See through\nKd 0.5 0 1\nd 0.5\n");
+    let mut stl = [vec![0; 80], 1u32.to_le_bytes().to_vec()].concat();
+    let numbers: [f32; 12] = [0., 0., 1., 0., 0., 0., 1., 0., 0., 1., 1., 0.];
+    stl.extend(numbers.iter().flat_map(|n| n.to_le_bytes()));
+    stl.extend([0, 0]);
+    save("one.stl", &stl);
+    save(
+        "one.ply",
+        b"ply\nformat ascii 1.0\nelement vertex 3\nproperty float x\nproperty float y\nproperty float z\n\
+          property uchar red\nproperty uchar green\nproperty uchar blue\nelement face 1\n\
+          property list uchar int vertex_indices\nend_header\n0 0 0 255 0 51\n1 0 0 0 0 0\n1 1 0 0 0 0\n3 0 1 2\n",
+    );
+    let mut engine = Engine::new().unwrap();
+    engine
+        .register("model", library_node("model"))
+        .await
+        .unwrap();
+    engine.register("parts", PARTS).await.unwrap();
+    let mut read = |name: &str| -> Value {
+        let graph: Graph = serde_json::from_value(json!({
+            "nodes": [
+                {"id": "model", "kind": "model", "config": {"path": folder.path().join(name)}},
+                {"id": "parts", "kind": "parts"},
+            ],
+            "connections": [{"from": {"node": "model", "port": "objects"}, "to": {"node": "parts", "port": "objects"}}],
+        }))
+        .unwrap();
+        let results = engine.compile(&graph).unwrap().run().unwrap();
+        serde_json::from_str(results["parts"]["text"].as_str().unwrap()).unwrap()
+    };
+    let first = json!([0, 0, 0, 1, 0, 0, 1, 1, 0]);
+    let whole = json!([0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 0, 0, 1, 1, 0, 0, 1, 0]);
+    let (up, uv, tint) = (
+        json!([0, 0, 1]),
+        json!([0, 0, 1, 0, 1, 1, 0, 0, 1, 1, 0, 1]),
+        json!([0.5, 0, 1, 0.5]),
+    );
+    let place = json!([[0, 2, 0], [-1, 0, 0], [0, 0, 1], [0, 0, 5]]);
+    assert_eq!(
+        read("quad.gltf"),
+        json!([["Quad", whole, up, uv, null, tint, place]])
+    );
+    assert_eq!(
+        read("quad.obj"),
+        json!([
+            ["Quad", whole, up, uv, null, tint, null],
+            ["Other", first, up, null, null, tint, null]
+        ])
+    );
+    assert_eq!(
+        read("one.stl"),
+        json!([["one", first, up, null, null, null, null]])
+    );
+    assert_eq!(
+        read("one.ply"),
+        json!([["one", first, up, null, [1, 0, 0.2], null, null]])
+    );
+}
+
+#[tokio::test]
+async fn an_animation_turns_bones_and_the_parts_that_hang_on_them() {
+    let folder = tempfile::tempdir().unwrap();
+    let half = 0.5f32.sqrt();
+    let numbers: Vec<f32> = [
+        vec![1., 0., 0., 2., 0., 0., 1., 1., 0.],
+        [1., 0., 0., 0.].repeat(3),
+        vec![0., 1.],
+        vec![0., 0., 0., 1., 0., 0., half, half],
+        vec![
+            1., 0., 0., 0., 0., 1., 0., 0., 0., 0., 1., 0., -1., 0., 0., 1.,
+        ],
+    ]
+    .concat();
+    let mut data: Vec<u8> = numbers.iter().flat_map(|n| n.to_le_bytes()).collect();
+    data.extend([0; 12]);
+    std::fs::write(folder.path().join("arm.bin"), &data).unwrap();
+    let view =
+        |from: usize, long: usize| json!({"buffer": 0, "byteOffset": from, "byteLength": long});
+    let accessor = |view: usize, count: usize, kind: &str| json!({"bufferView": view, "componentType": if view == 5 { 5121 } else { 5126 }, "count": count, "type": kind});
+    let gltf = json!({
+        "asset": {"version": "2.0"},
+        "nodes": [
+            {"name": "Bone", "translation": [1, 0, 0], "children": [1]},
+            {"name": "Held", "mesh": 1},
+            {"name": "Bent", "mesh": 0, "skin": 0},
+        ],
+        "scenes": [{"nodes": [0, 2]}],
+        "meshes": [
+            {"primitives": [{"attributes": {"POSITION": 0, "WEIGHTS_0": 1, "JOINTS_0": 5}}]},
+            {"primitives": [{"attributes": {"POSITION": 0}}]},
+        ],
+        "skins": [{"joints": [0], "inverseBindMatrices": 4}],
+        "animations": [{"channels": [{"sampler": 0, "target": {"node": 0, "path": "rotation"}}], "samplers": [{"input": 2, "output": 3}]}],
+        "buffers": [{"uri": "arm.bin", "byteLength": data.len()}],
+        "bufferViews": [view(0, 36), view(36, 48), view(84, 8), view(92, 32), view(124, 64), view(188, 12)],
+        "accessors": [
+            accessor(0, 3, "VEC3"), accessor(1, 3, "VEC4"), accessor(2, 2, "SCALAR"),
+            accessor(3, 2, "VEC4"), accessor(4, 1, "MAT4"), accessor(5, 3, "VEC4"),
+        ],
+    });
+    let path = folder.path().join("arm.gltf");
+    std::fs::write(&path, gltf.to_string()).unwrap();
+    let mut engine = Engine::new().unwrap();
+    for kind in ["model", "animation"] {
+        engine.register(kind, library_node(kind)).await.unwrap();
+    }
+    let time = "import { number } from '@gemma/core';
+export default { outputs: { time: number() }, execute: () => ({ time: 1.5 }) }";
+    engine.register("time", time).await.unwrap();
+    engine.register("parts", PARTS).await.unwrap();
+    let mut parts = |looped: bool| -> Value {
+        let graph: Graph = serde_json::from_value(json!({
+            "nodes": [
+                {"id": "model", "kind": "model", "config": {"path": path}},
+                {"id": "time", "kind": "time"},
+                {"id": "animation", "kind": "animation", "config": {"loop": looped}},
+                {"id": "parts", "kind": "parts"},
+            ],
+            "connections": [
+                {"from": {"node": "model", "port": "objects"}, "to": {"node": "animation", "port": "objects"}},
+                {"from": {"node": "time", "port": "time"}, "to": {"node": "animation", "port": "position"}},
+                {"from": {"node": "animation", "port": "objects"}, "to": {"node": "parts", "port": "objects"}},
+            ],
+        }))
+        .unwrap();
+        let results = engine.compile(&graph).unwrap().run().unwrap();
+        serde_json::from_str(results["parts"]["text"].as_str().unwrap()).unwrap()
+    };
+    let (flat, up, tint) = (
+        json!([1, 0, 0, 2, 0, 0, 1, 1, 0]),
+        json!([0, 0, 1]),
+        json!([1, 1, 1, 1]),
+    );
+    assert_eq!(
+        parts(true),
+        json!([
+            [
+                "Held",
+                flat,
+                up,
+                null,
+                null,
+                tint,
+                [[0.707, 0.707, 0], [-0.707, 0.707, 0], [0, 0, 1], [1, 0, 0]]
+            ],
+            [
+                "Bent",
+                [1, 0, 0, 1.707, 0.707, 0, 0.293, 0.707, 0],
+                up,
+                null,
+                null,
+                tint,
+                null
+            ],
+        ])
+    );
+    assert_eq!(
+        parts(false),
+        json!([
+            [
+                "Held",
+                flat,
+                up,
+                null,
+                null,
+                tint,
+                [[0, 1, 0], [-1, 0, 0], [0, 0, 1], [1, 0, 0]]
+            ],
+            [
+                "Bent",
+                [1, 0, 0, 1, 1, 0, 0, 0, 0],
+                up,
+                null,
+                null,
+                tint,
+                null
+            ],
+        ])
+    );
 }

@@ -37,35 +37,14 @@ impl Panel {
     }
 }
 
-fn click(
-    text: &str,
-    primary: bool,
-    cx: &Context<Editor>,
-    handler: impl Fn(&mut Editor, &mut Window, &mut Context<Editor>) + 'static,
-) -> Div {
-    let key = if primary {
-        button(text, true)
-    } else {
-        library::tool().h(px(32.)).child(text.to_owned())
-    };
-    key.on_mouse_down(
-        MouseButton::Left,
-        cx.listener(move |this, _, window, cx| {
-            handler(this, window, cx);
-            cx.stop_propagation();
-            cx.notify();
-        }),
-    )
-}
-
 fn prompt(text: &str, action: Prompt, cx: &Context<Editor>) -> Div {
-    click(text, false, cx, move |this, window, cx| {
+    button(text, false, cx, move |this, window, cx| {
         this.prompt_package(action.clone(), window, cx)
     })
 }
 
 fn run(text: &str, action: Action, cx: &Context<Editor>) -> Div {
-    click(text, false, cx, move |this, window, cx| {
+    button(text, false, cx, move |this, window, cx| {
         this.manage(action.clone(), window, cx)
     })
 }
@@ -84,7 +63,7 @@ fn item() -> Div {
         .gap(px(9.))
         .py(px(4.))
         .border_b_1()
-        .border_color(rgb(0x2c3336))
+        .border_color(rgb(EDGE))
 }
 
 impl Editor {
@@ -245,7 +224,7 @@ impl Editor {
                 if count == 0 {
                     targets = targets.child(muted("Create a package first"));
                 }
-                return targets.child(click("Cancel", false, cx, |this, window, cx| {
+                return targets.child(button("Cancel", false, cx, |this, window, cx| {
                     this.package_key("escape", window, cx);
                 }));
             }
@@ -280,11 +259,11 @@ impl Editor {
                     s.child(div().flex_1().min_w_0().child(Input::new(&state.field)))
                 })
                 .when(self.reviewed(action), |s| {
-                    s.child(click(submit, true, cx, |this, window, cx| {
+                    s.child(button(submit, true, cx, |this, window, cx| {
                         this.submit_package(window, cx)
                     }))
                 })
-                .child(click("Cancel", false, cx, |this, window, cx| {
+                .child(button("Cancel", false, cx, |this, window, cx| {
                     this.package_key("escape", window, cx);
                 })),
         )
@@ -373,7 +352,7 @@ impl Editor {
             .gap(px(7.))
             .my(px(6.))
             .when(editable, |s| {
-                s.child(click("New node", true, cx, move |this, window, cx| {
+                s.child(button("New node", true, cx, move |this, window, cx| {
                     this.new_node(target.clone(), window, cx)
                 }))
                 .child(prompt("New file", Prompt::File, cx))
@@ -417,7 +396,7 @@ impl Editor {
                     .child(gpui::img(entry.icon.clone()).size(px(16.)).flex_none())
                     .child(label(entry.metadata.name.clone()).flex_1().truncate())
                     .child(muted(format!("{uses} placed")))
-                    .child(click(
+                    .child(button(
                         if matches!(self.picker, Some(Picker::Swap(_))) {
                             "Replace"
                         } else {
@@ -430,7 +409,7 @@ impl Editor {
                     .when(editable, |s| {
                         s.child(prompt("Move", Prompt::Move(kind), cx))
                     })
-                    .child(click(
+                    .child(button(
                         if editable { "Edit" } else { "View" },
                         false,
                         cx,
@@ -456,7 +435,7 @@ impl Editor {
                                 .flex_1()
                                 .truncate(),
                         )
-                        .child(click("Edit", false, cx, move |this, window, cx| {
+                        .child(button("Edit", false, cx, move |this, window, cx| {
                             this.edit_file(path.clone(), window, cx)
                         })),
                 );
@@ -509,7 +488,7 @@ impl Editor {
             .w(px(LIST))
             .h_full()
             .flex_none()
-            .bg(rgb(0x141719));
+            .bg(rgb(BG));
         let supplied = project.packages.keys();
         let supplied = supplied.filter(|name| !project.dependencies.contains_key(*name));
         let names = project.dependencies.keys().chain(supplied);
@@ -537,8 +516,8 @@ impl Editor {
                     .flex_none()
                     .rounded(px(6.))
                     .cursor_pointer()
-                    .when(active, |s| s.bg(rgb(0x2b3a44)).text_color(rgb(BLUE)))
-                    .when(!active, |s| s.hover(|s| s.bg(rgb(0x23292c))))
+                    .when(active, |s| s.bg(rgb(LIT)).text_color(rgb(BLUE)))
+                    .when(!active, |s| s.hover(|s| s.bg(rgb(LIT))))
                     .child(label(title).truncate())
                     .child(muted(info).truncate())
                     .on_mouse_down(
@@ -556,7 +535,7 @@ impl Editor {
         let mut p = column().text_size(px(14.)).child(
             library::head()
                 .flex_none()
-                .child(click("‹  Nodes", false, cx, |this, window, cx| {
+                .child(button("‹  Nodes", false, cx, |this, window, cx| {
                     this.focus_picker(window, cx)
                 }))
                 .child(label("Packages").text_size(px(18.)).flex_1())
@@ -569,7 +548,7 @@ impl Editor {
                 div()
                     .px(px(18.))
                     .py(px(12.))
-                    .bg(rgb(0x262c2f))
+                    .bg(rgb(PANEL))
                     .child(self.package_form(action, cx)),
             );
         }
@@ -602,7 +581,7 @@ impl Editor {
                     .px(px(16.))
                     .py(px(10.))
                     .flex_none()
-                    .bg(rgb(0x111415))
+                    .bg(rgb(BG))
                     .child(
                         div()
                             .id("package-report")
@@ -615,7 +594,7 @@ impl Editor {
                             .child(text),
                     )
                     .when(self.worker.package_message.is_some(), |s| {
-                        s.child(click("Dismiss", false, cx, |this, _, _| {
+                        s.child(button("Dismiss", false, cx, |this, _, _| {
                             this.worker.package_message = None
                         }))
                     }),

@@ -7,94 +7,109 @@ use std::{cell::RefCell, rc::Rc};
 
 #[derive(Clone)]
 pub(super) struct PortLayout {
-    width: f32,
+    pub width: f32,
     pub inset: f32,
     pub inputs: Vec<Option<f32>>,
     pub outputs: Vec<Option<f32>>,
+    feet: [Vec<f32>; 2],
 }
 
+const FOOT_EDGE: f32 = BODY_MARGIN - layout::GAP;
+
 impl PortLayout {
-    pub fn new(width: f32, inputs: usize, outputs: usize) -> Self {
+    pub fn new(width: f32, feet: [Vec<f32>; 2]) -> Self {
         Self {
             width,
             inset: port_inset(gemma::Housing::Panel),
-            inputs: vec![None; inputs],
-            outputs: vec![None; outputs],
+            inputs: vec![None; feet[0].len()],
+            outputs: vec![None; feet[1].len()],
+            feet,
         }
     }
 
-    pub fn finish(&mut self, mut height: f32) -> f32 {
-        let mut sides = [&mut self.inputs, &mut self.outputs];
-        if sides[0].iter().all(Option::is_none) {
-            sides.swap(0, 1);
-        }
-        for side in sides {
-            let first = HEADER + PORT_RADIUS;
-            let last = height - BODY_MARGIN;
-            let gaps = side.len().saturating_sub(1) as f32;
-            let pitch = ROW.min((last - first) / gaps.max(1.));
-            let center = (height * 0.5).max(first + gaps * pitch * 0.5);
-            let default_y = |index: usize, count: usize| {
-                center + (index as f32 - (count as f32 - 1.) * 0.5) * pitch
-            };
-            let center_all = |slots: &mut [Option<f32>]| {
-                let n = slots.len();
-                for (i, slot) in slots.iter_mut().enumerate() {
-                    *slot = Some(default_y(i, n));
-                }
-            };
-            if side.iter().all(Option::is_none) {
-                center_all(side);
-                continue;
-            }
+    pub fn foot(&self, input: bool, index: usize) -> f32 {
+        self.feet[usize::from(!input)][index]
+    }
 
-            let loose = side.iter().any(Option::is_none);
-            let spacing = 2. * PORT_RADIUS;
-            let mut taken: Vec<f32> = Vec::new();
-            let mut displaced = Vec::new();
-            for (index, slot) in side.iter_mut().enumerate() {
-                if let Some(y) = *slot {
-                    let i = taken.partition_point(|&other| other < y);
-                    if (i > 0 && y - taken[i - 1] < spacing)
-                        || (i < taken.len() && taken[i] - y < spacing)
-                    {
-                        displaced.push((index, y));
-                        *slot = None;
-                    } else {
-                        taken.insert(i, y);
-                    }
+    fn row(&self, input: bool, index: usize) -> f32 {
+        PORT_RADIUS + self.foot(input, index)
+    }
+
+    pub fn fill(&mut self, input: bool, ports: &[usize], mut top: f32) -> f32 {
+        for &index in ports {
+            let side = if input {
+                &mut self.inputs
+            } else {
+                &mut self.outputs
+            };
+            side[index] = Some(top + PORT_RADIUS);
+            top += self.row(input, index);
+        }
+        top
+    }
+
+    fn stack(&self, input: bool, shown: &[usize]) -> Vec<f32> {
+        let mut at = 0.;
+        let mut stack = vec![];
+        for &index in shown {
+            stack.push(at);
+            at += self.row(input, index);
+        }
+        let middle = stack.last().map_or(0., |last| last * 0.5);
+        stack.iter().map(|y| y - middle).collect()
+    }
+
+    pub fn finish(&mut self, mut height: f32) -> f32 {
+        let first = HEADER + PORT_RADIUS;
+        let placed = self.inputs.iter().any(Option::is_some);
+        for input in [placed, !placed] {
+            let side = if input { &self.inputs } else { &self.outputs };
+            let feet = &self.feet[usize::from(!input)];
+            let mut taken: Vec<(f32, f32)> = vec![];
+            let mut slots = vec![Some(BODY_TOP); side.len()];
+            let mut left = vec![];
+            for index in 0..side.len() {
+                let (y, foot) = (side[index], feet[index]);
+                let fits = y.filter(|y| {
+                    taken.iter().all(|&(other, below)| {
+                        let apart = if other < *y { below } else { foot };
+                        (y - other).abs() >= apart + PORT_RADIUS - 0.01
+                    })
+                });
+                slots[index] = fits;
+                match fits {
+                    Some(y) => taken.push((y, foot)),
+                    None => left.push(index),
                 }
             }
-            let count = side.len() - taken.len();
-            let mut displaced = displaced.into_iter().peekable();
-            let empty = side.iter_mut().enumerate().filter(|(_, v)| v.is_none());
-            for (i, (index, slot)) in empty.enumerate() {
-                let preferred = displaced
-                    .next_if(|(j, _)| *j == index)
-                    .map_or_else(|| default_y(i, count), |(_, y)| y);
-                let starts = std::iter::once(first).chain(taken.iter().map(|y| y + spacing));
-                let ends = taken.iter().map(|y| y - spacing).chain([last]);
-                let nearest = starts
-                    .zip(ends)
+            taken.sort_by(|a, b| a.0.total_cmp(&b.0));
+            let stack = self.stack(input, &left);
+            let top = stack.first().map_or(0., |top| first - top);
+            let middle = (height * 0.5).max(top);
+            for (index, offset) in left.into_iter().zip(stack) {
+                let foot = feet[index];
+                let wish = side[index].unwrap_or(middle + offset);
+                let starts = taken.iter().map(|(y, below)| y + below + PORT_RADIUS);
+                let ends = taken.iter().map(|(y, _)| y - PORT_RADIUS - foot);
+                let (j, y) = std::iter::once(first)
+                    .chain(starts)
+                    .zip(ends.chain([f32::MAX]))
                     .enumerate()
-                    .filter(|(_, (lo, hi))| lo <= hi)
-                    .map(|(j, (lo, hi))| (j, preferred.clamp(lo, hi)))
-                    .min_by(|(_, a), (_, b)| {
-                        (a - preferred).abs().total_cmp(&(b - preferred).abs())
-                    });
-                let (j, y) = if let Some(space) = nearest {
-                    space
-                } else if loose {
-                    let y = taken.last().unwrap() + spacing;
-                    height = height.max(y + PORT_RADIUS + BODY_MARGIN);
-                    (taken.len(), y)
-                } else {
-                    center_all(side);
-                    break;
-                };
-                *slot = Some(y);
-                taken.insert(j, y);
+                    .filter(|(_, (low, high))| low <= high)
+                    .map(|(j, (low, high))| (j, wish.clamp(low, high)))
+                    .min_by(|(_, a), (_, b)| (a - wish).abs().total_cmp(&(b - wish).abs()))
+                    .expect("room below the last port");
+                slots[index] = Some(y);
+                taken.insert(j, (y, foot));
             }
+            if let Some((y, foot)) = taken.last() {
+                height = height.max(y + foot + FOOT_EDGE);
+            }
+            *if input {
+                &mut self.inputs
+            } else {
+                &mut self.outputs
+            } = slots;
         }
         height
     }
@@ -1018,11 +1033,11 @@ mod tests {
 
     #[test]
     fn each_side_centers_its_own_stack() {
-        let mut ports = PortLayout::new(FALLBACK_WIDTH, 3, 1);
+        let mut ports = PortLayout::new(FALLBACK_WIDTH, [vec![28.; 3], vec![28.; 1]]);
         ports.finish(200.);
-        assert_eq!(ports.offset(true, 0), pos(ports.inset, 54.));
+        assert_eq!(ports.offset(true, 0), pos(ports.inset, 58.));
         assert_eq!(ports.offset(true, 1), pos(ports.inset, 100.));
-        assert_eq!(ports.offset(true, 2), pos(ports.inset, 146.));
+        assert_eq!(ports.offset(true, 2), pos(ports.inset, 142.));
         assert_eq!(
             ports.offset(false, 0),
             pos(FALLBACK_WIDTH - ports.inset, 100.)
@@ -1031,10 +1046,10 @@ mod tests {
 
     #[test]
     fn displaced_jacks_clear_the_lower_lip_even_in_a_dense_fold() {
-        let mut ports = PortLayout::new(FALLBACK_WIDTH, 4, 0);
+        let mut ports = PortLayout::new(FALLBACK_WIDTH, [vec![28.; 4], vec![28.; 0]]);
         let height = 150.;
         ports.inputs.fill(Some(height - BODY_MARGIN));
-        ports.finish(height);
+        let height = ports.finish(height);
         let mut centers = ports.inputs.into_iter().flatten().collect::<Vec<_>>();
         centers.sort_by(f32::total_cmp);
         assert_eq!(centers.len(), 4);
@@ -1049,7 +1064,7 @@ mod tests {
 
     #[test]
     fn both_sides_can_share_a_row_but_adjacent_hit_targets_do_not_overlap() {
-        let mut ports = PortLayout::new(FALLBACK_WIDTH, 3, 1);
+        let mut ports = PortLayout::new(FALLBACK_WIDTH, [vec![28.; 3], vec![28.; 1]]);
         ports.inputs[0] = Some(85.);
         ports.inputs[1] = Some(85.);
         ports.outputs[0] = Some(85.);

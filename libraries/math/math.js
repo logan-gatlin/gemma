@@ -1,4 +1,4 @@
-import { any, choice, createSound, input, instruments, members, number, sound, ui, union } from "@gemma/core";
+import { any, choice, createSound, input, instruments, members, number, sound, union } from "@gemma/core";
 
 function modulo(a, b) {
   const rest = a % b, n = rest && rest < 0 !== b < 0 ? rest + b : rest;
@@ -27,6 +27,7 @@ const singles = {
   sqrt: { print: "√A", sign: "√", of: Math.sqrt, fault: a => a < 0 && "A must be 0 or more" },
   exp: { print: "eᴬ", sign: "e^", of: Math.exp },
   ln: { print: "ln", of: Math.log, fault: a => a <= 0 && "A must be above 0" },
+  hertz: { print: "♪→Hz", sign: "♪", of: note => 440 * 2 ** ((note - 69) / 12) },
 };
 const operations = { ...pairs, ...singles }, names = Object.keys(operations);
 const unary = op => Object.hasOwn(singles, op);
@@ -52,12 +53,11 @@ function calculate(op, a, b) {
   return { value: value === 0 ? 0 : value };
 }
 
-const width = 212, height = 124, right = width - 12, first = 19, second = 54, rule = 74, total = 99;
+const width = 212, height = 133, right = width - 12, first = 19, second = first + instruments.jack, rule = 83, total = 108;
 
 function register({ a, b, sign = "", alone, result, fault, whole }) {
   const { amber, mint, low, dim, heard, ripple } = instruments;
-  return ui.fixed(width, height, instruments.face(width, height, p => {
-    p.well(0, 0, width, height);
+  return instruments.screen(height, p => {
     p.line(12, rule, right, rule, dim, 1.4);
     const figure = { x: 58, width: right - 58, size: 18, digits: 10, color: mint };
     const from = sign.length > 1 ? 72 : 40, wave = (of, y, height, weight) => p.wave(of, from, y, right - from, height, mint, weight);
@@ -71,15 +71,16 @@ function register({ a, b, sign = "", alone, result, fault, whole }) {
     else p.number(result, { x: 12, width: right - 12, y: total, size: 28, digits: 10, format: whole ? "integer" : "default", color: mint });
     const shut = instruments.travel("shutter", alone ? 32 : 0);
     if (shut > 0.5) p.shutter(3, second - 16, width - 6, shut);
-  }));
+  });
 }
 
 export default {
   name: "Math", accent: "#61e3c2",
-  description: "Arithmetic, powers and rounding on one or two numbers. Also mixes sounds and makes them louder",
+  description: "Arithmetic, powers and rounding on one or two numbers. Also mixes sounds, makes them louder and turns notes into hertz",
   tags: ["+", "-", "*", "×", "/", "÷", "%", "^", "add", "plus", "sum", "subtract", "minus", "difference", "multiply", "times", "product", "divide",
     "quotient", "ratio", "modulo", "modulus", "remainder", "wrap", "cycle", "power", "exponent", "minimum", "maximum",
-    "negate", "invert", "absolute", "floor", "ceiling", "round", "square root", "exponential", "logarithm", "sound", "mix", "volume", "gain", "louder", "quieter", "fade"],
+    "negate", "invert", "absolute", "floor", "ceiling", "round", "square root", "exponential", "logarithm", "sound", "mix", "volume", "gain", "louder", "quieter", "fade",
+    "note", "midi", "pitch", "frequency", "hertz", "hz"],
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">
     <path d="M5 2.2v5.6M2.2 5h5.6M10.6 5h5.2M3 11l4 4M7 11l-4 4M10.6 13h5.2M13.2 10.2v.1M13.2 15.7v.1"/>
   </svg>`,

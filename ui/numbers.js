@@ -24,12 +24,16 @@ function adaptiveRate(initial, floor) {
   return Math.max(floor, base * (n < 1.5 ? 1 : n < 3.5 ? 2 : n < 7.5 ? 5 : 10));
 }
 
-function calibratedScrub(initial, pixels, rate) {
-  const unit = 10 ** Math.max(0, Math.ceil(Math.log10(32 / rate)));
-  const way = pixels * rate * unit, ticks = Math.sign(way) * Math.round(Math.abs(way));
-  if (!Number.isFinite(unit) || !Number.isFinite(ticks)) return initial + pixels * rate;
-  const start = Math.round(initial * unit);
-  return start / unit === initial ? (start + ticks) / unit : initial + ticks / unit;
+const rounded = (value, places) => Number(value.toFixed(Math.max(0, Math.min(100, places))));
+function decimals(value) {
+  const [digits, power = 0] = String(value).split("e");
+  return Math.max(0, (digits.split(".")[1] ?? "").length - power);
+}
+const sum = (a, b) => rounded(a + b, Math.max(decimals(a), decimals(b)));
+const scrubbed = (initial, pixels, rate) => sum(initial, rounded(pixels * rate, Math.ceil(Math.log10(32 / rate))));
+function placed(at, { min, max, step }) {
+  const by = step ?? (max - min) / 1000;
+  return sum(min, rounded(Math.round((max - min) * at / by) * by, decimals(by)));
 }
 
 function increment({ step, min, max, integer }) {
@@ -46,13 +50,11 @@ numberProfiles.default = {
     text: options?.precise ? String(value) : decimal(value, options), edit: String(value),
   }),
   parse: parseScalar,
-  step: (value, direction, options) => value + direction * increment(options),
-  scrub(initial, pixels, fine, options) {
-    const floor = increment(options) / (options.integer ? 8 : 4);
+  step: (value, direction, options) => sum(value, direction * increment(options)),
+  scrub(initial, pixels, options) {
+    const rate = increment(options) / (options.integer ? 8 : 4);
     const calibrated = options.step != null || (options.min != null && options.max != null);
-    const rate = calibrated ? floor : adaptiveRate(initial, floor), scale = rate / (fine ? 10 : 1);
-    return rate > floor ? initial + Math.sign(pixels) * Math.round(Math.abs(pixels)) * scale
-      : calibratedScrub(initial, pixels, scale);
+    return scrubbed(initial, pixels, calibrated ? rate : adaptiveRate(initial, rate));
   },
 };
 numberProfiles.integer = {
@@ -88,11 +90,9 @@ numberProfiles.percentage = {
     const token = text.trim().replace(/%$/, "").trim();
     return Number.isNaN(parseScalar(token)) ? NaN : Number(shiftDecimal(token, -2));
   },
-  step: (value, direction) => value + direction / 100,
-  scrub(initial, pixels, fine, { min, max }) {
-    const rate = min != null && max != null ? 1 / 400 : adaptiveRate(initial / 2, 1 / 400);
-    return calibratedScrub(initial, pixels, rate / (fine ? 10 : 1));
-  },
+  step: (value, direction) => sum(value, direction / 100),
+  scrub: (initial, pixels, { min, max }) =>
+    scrubbed(initial, pixels, min != null && max != null ? 1 / 400 : adaptiveRate(initial / 2, 1 / 400)),
 };
 
 const durationUnits = [["d", 86400000], ["h", 3600000], ["min", 60000], ["s", 1000], ["ms", 1]];
@@ -111,9 +111,9 @@ const inMs = seconds => {
 numberProfiles.clock = {
   ...numberProfiles.default,
   hint: "Enter a time, for example 1.5s or 1:30.",
-  scrub(initial, pixels, fine, options) {
+  scrub(initial, pixels, options) {
     if (pixels === 0) return initial;
-    const seconds = numberProfiles.default.scrub(initial, pixels, fine, options);
+    const seconds = numberProfiles.default.scrub(initial, pixels, options);
     const ms = Math.round(Math.abs(seconds) * 1000);
     return ms >= 360000000 ? seconds : Math.sign(seconds) * ms / 1000;
   },
@@ -138,6 +138,7 @@ numberProfiles.clock = {
 };
 
 numberProfiles.duration = (() => {
+  const rungs = [0, 1, 10, 100, 1e3, 1e4, 6e4, 6e5, 36e5, 36e6, 864e5, 864e6];
   const unitFor = ms => durationUnits.find(([, scale]) => Math.abs(ms) >= scale) ?? durationUnits.at(-1);
   return {
     hint: "Enter a time, for example 250ms or 1.5s.",
@@ -154,16 +155,14 @@ numberProfiles.duration = (() => {
       return parseTime(text, unitFor(inMs(current))[1]);
     },
     step(value, direction) {
-      const ms = inMs(value);
-      return (ms + direction * Math.max(1, unitFor(ms)[1] / 10)) / 1000;
+      const ms = inMs(value), size = Math.abs(ms), away = ms * direction >= 0;
+      const at = rungs.findLastIndex(rung => away ? rung <= size : rung < size), by = Math.max(1, rungs[at] / 10);
+      const next = away ? Math.min(sum(size, by), rungs[at + 1] ?? Infinity) : Math.max(sum(size, -by), rungs[at]);
+      return inSeconds(next * (Math.sign(ms) || direction), 1);
     },
-    scrub(initial, pixels, fine) {
+    scrub(initial, pixels) {
       const from = inMs(initial), scale = unitFor(from)[1];
-      const floor = scale === 1 ? 1 / 8 : 0.005;
-      const rate = adaptiveRate(from / scale, floor);
-      const step = scale * rate / (fine ? 10 : 1);
-      return (rate > floor || scale > 1 ? from + Math.sign(pixels) * Math.round(Math.abs(pixels)) * step
-        : calibratedScrub(from, pixels, step)) / 1000;
+      return inSeconds(scrubbed(from, pixels, scale * adaptiveRate(from / scale, scale === 1 ? 1 / 8 : 0.005)), 1);
     },
   };
 })();

@@ -1,9 +1,7 @@
-mod common;
-mod shown;
-use common::library_node;
+use crate::common::library_node;
+use crate::shown::look;
 use gemma::{Engine, Graph, LiveGraph, Values};
 use serde_json::{Value, json};
-use shown::look;
 use std::time::Duration;
 
 const PAPER: (f64, f64) = (364., 188.);
@@ -451,7 +449,7 @@ async fn pressing_the_point_number_cycles_the_selection_without_editing_the_curv
         let display = bench.display();
         let row = &display["widgets"][0]["children"][2]["children"];
         let badge = &row[0]["root"];
-        let label = format!("P{from:02}");
+        let label = format!("Point {from}");
         assert!(
             badge["canvas"]["commands"]
                 .as_array()
@@ -484,11 +482,15 @@ async fn number_fields_edit_the_chosen_key_inside_the_list() {
         (&json!(0.301), &json!(0.799))
     );
     let mut edit = |field: &Value, gesture: Value| {
-        let mut event = json!({"gesture":gesture});
-        for key in ["binding", "path", "profile", "min", "max", "step"] {
+        let mut event = gesture;
+        event["begin"] = true.into();
+        for key in ["binding", "path"] {
             event[key] = field[key].clone();
         }
-        bench.act("$gemma.number", event);
+        for key in ["profile", "min", "max", "step"] {
+            event["rules"][key] = field[key].clone();
+        }
+        bench.act("$gemma.edit", event);
         bench.keys()
     };
     let mut expected = mixed();
@@ -498,21 +500,12 @@ async fn number_fields_edit_the_chosen_key_inside_the_list() {
         (1, "-0.25", "value", -0.25),
     ] {
         expected[2][key] = json!(value);
-        assert_eq!(
-            edit(&fields[field], json!({"kind":"parse","text":text})),
-            expected
-        );
+        assert_eq!(edit(&fields[field], json!({"text":text})), expected);
     }
-    let up = edit(&fields[1], json!({"kind":"step","direction":1}));
-    assert!(
-        (up[2]["value"].as_f64().unwrap() + 0.24).abs() < 1e-9,
-        "{up}"
-    );
-    let pulled = edit(
-        &fields[1],
-        json!({"kind":"scrub","initial":0.1,"pixels":40}),
-    );
-    assert!(pulled[2]["value"].as_f64().unwrap() > 0.1, "{pulled}");
+    expected[2]["value"] = json!(-0.24);
+    assert_eq!(edit(&fields[1], json!({"way":1})), expected);
+    let pulled = edit(&fields[1], json!({"pixels":40}));
+    assert!(pulled[2]["value"].as_f64().unwrap() > -0.24, "{pulled}");
 }
 
 #[tokio::test]

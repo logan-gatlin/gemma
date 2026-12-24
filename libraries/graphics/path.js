@@ -75,6 +75,7 @@ export default {
   inputs: { points: input(array(vector(2)), [[-300, -100], [-100, 100], [100, -100], [300, 100]]) },
   outputs: { path: path() },
   config: { bends: [], handles: [], selected: 3, ends: "open", square: 100 },
+  view: ["selected", "square"],
   validate: {
     bends: array(choice(...Object.keys(bends))), handles: array(union(vector(4), literal(null))),
     selected: integer({ min: 0 }), ends: choice("open", "closed"), square: squareRule,

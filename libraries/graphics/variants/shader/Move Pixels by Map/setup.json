@@ -1,0 +1,19 @@
+{
+  "main": "shader",
+  "node": "Shader",
+  "about": "Remap a picture: a UV map says from where each pixel comes. Red goes across, green goes up",
+  "workspace": {
+    "graph": {
+      "nodes": [
+        {
+          "id": "shader",
+          "kind": "@gemma/graphics#shader",
+          "config": {
+            "source": "name Move Pixels by Map;\ninput image: picture;\ninput map: picture;\n\nfn draw(at: vec2f) -> vec4f {\n  let place = toScreen(look(map, at));\n  return look(image, mix(at, vec2f(place.r, 1 - place.g) * size, place.a));\n}"
+          }
+        }
+      ],
+      "connections": []
+    }
+  }
+}

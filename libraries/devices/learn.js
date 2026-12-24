@@ -5,26 +5,26 @@ export const width = 212;
 export const tall = 34;
 const name = 50;
 
-const screen = paint => instruments.face(width, name, p => {
-  p.well(0, 0, width, name);
+const screen = (across, paint) => instruments.face(across, name, p => {
+  p.well(0, 0, across, name);
   paint(p);
 });
 
 const pair = (p, above, below, color, other) => {
-  if (above) p.text(width / 2, 22, above, color, 14, "middle", width - 20);
+  if (above) p.text(p.width / 2, 22, above, color, 14, "middle", p.width - 20);
   else p.note("—", { y: 17 });
-  p.text(width / 2, 39, below, other, 12, "middle", width - 20, false);
+  p.text(p.width / 2, 39, below, other, 12, "middle", p.width - 20, false);
 };
 
-export function plate([above, below], { asked } = {}) {
-  const said = screen(p => {
+export function plate([above, below], { asked, across = width } = {}) {
+  const said = screen(across, p => {
     if (below) pair(p, above, below, mint, low);
-    else if (above) p.text(width / 2, name / 2 + 5, above, mint, 14, "middle", width - 20);
+    else if (above) p.text(across / 2, name / 2 + 5, above, mint, 14, "middle", across - 20);
     else p.note("—");
   });
-  if (!asked) return ui.fixed(width, name, said);
-  const ask = screen(p => pair(p, ...asked, amber, amber));
-  return ui.fixed(width, name, gp.div().relative().size(width, name).child(said)
+  if (!asked) return ui.fixed(across, name, said);
+  const ask = screen(across, p => pair(p, ...asked, amber, amber));
+  return ui.fixed(across, name, gp.div().relative().size(across, name).child(said)
     .child(ask.absolute().inset(0).opacity(0).armed({ opacity: 1 })));
 }
 

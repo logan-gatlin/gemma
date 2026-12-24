@@ -4,7 +4,15 @@ use super::{
     mixer::{Change, Mixer, Shot},
 };
 use rtrb::{Consumer, Producer, RingBuffer};
-use std::{cell::RefCell, collections::BTreeMap, rc::Rc, sync::Arc};
+use std::{
+    cell::RefCell,
+    collections::BTreeMap,
+    rc::Rc,
+    sync::{
+        Arc,
+        atomic::{AtomicU64, Ordering::Relaxed},
+    },
+};
 
 const CHANGES: usize = 4096;
 const FAR: f64 = 0.1;
@@ -17,6 +25,8 @@ const SETTLE: f64 = 5.;
 const BEND: f64 = 0.002;
 const MARGIN: f64 = 0.003;
 const HUSH: f64 = 1.;
+const START: f64 = 5.;
+const QUIET: f64 = 0.25;
 
 pub struct Timing {
     rate: f64,
@@ -24,6 +34,7 @@ pub struct Timing {
     lead: f64,
     glide: f64,
     last: Option<(u64, f64)>,
+    begun: f64,
     error: f64,
     bend: f64,
     falling: Option<(f64, f64)>,
@@ -38,6 +49,7 @@ impl Timing {
             lead: glide + block + MARGIN * rate,
             glide,
             last: None,
+            begun: 0.,
             error: 0.,
             bend: 0.,
             falling: None,
@@ -63,18 +75,33 @@ impl Timing {
         }
     }
 
-    pub fn place(&mut self, tick: u64, due: f64) -> Span {
+    fn is_free(&self, error: f64, goal: f64, quiet: bool) -> bool {
+        let least = if quiet {
+            LOOSE
+        } else if goal - self.begun < START * self.rate {
+            LAG
+        } else {
+            return false;
+        };
+        let steady = (error - self.error).abs() < LOOSE * self.rate;
+        steady && self.error.abs() > least * self.rate
+    }
+
+    pub fn place(&mut self, tick: u64, due: f64, quiet: bool) -> Span {
         let goal = (due + self.lead).round();
         let (mut from, mut to) = match self.last {
             Some((last, end)) if tick > last => {
                 let per = self.per * (1. - self.bend);
                 (end, end + (tick - last) as f64 * per)
             }
-            _ => (goal - self.per, goal),
+            _ => {
+                self.begun = goal;
+                (goal - self.per, goal)
+            }
         };
         let error = to - goal;
         let mut lag = 0.;
-        let apart = self.is_apart(error, goal);
+        let apart = self.is_apart(error, goal) || self.is_free(error, goal, quiet);
         if apart {
             (from, to) = (goal + from - to, goal);
             (self.error, self.bend, self.falling) = (0., 0., None);
@@ -111,6 +138,7 @@ pub struct Live {
     timing: Timing,
     changes: Producer<Box<Change>>,
     spent: Consumer<Box<Change>>,
+    heard: Arc<AtomicU64>,
     playing: bool,
     open: bool,
     begun: bool,
@@ -123,6 +151,7 @@ impl Live {
     pub fn new(rate: u32, block: u32, files: Rc<RefCell<Files>>) -> (Self, Mixer) {
         let (changes, incoming) = RingBuffer::new(CHANGES);
         let (outgoing, spent) = RingBuffer::new(CHANGES);
+        let heard = Arc::new(AtomicU64::new(0));
         let live = Self {
             rate: f64::from(rate),
             block: f64::from(block),
@@ -130,6 +159,7 @@ impl Live {
             timing: Timing::new(f64::from(rate), f64::from(block), f64::from(rate) / 120.),
             changes,
             spent,
+            heard: heard.clone(),
             playing: false,
             open: false,
             begun: false,
@@ -137,7 +167,7 @@ impl Live {
             beaten: 0.,
             shots: 0,
         };
-        (live, Mixer::new(rate, incoming, outgoing))
+        (live, Mixer::new(rate, incoming, outgoing, heard))
     }
 
     fn send(&mut self, change: Change) {
@@ -173,7 +203,8 @@ impl Live {
             if !self.open {
                 self.timing.last = None;
             }
-            self.timing.place(beat.tick, due)
+            let quiet = now - self.heard.load(Relaxed) as f64 > QUIET * self.rate;
+            self.timing.place(beat.tick, due, quiet)
         } else {
             let per = self.timing.per;
             Span {

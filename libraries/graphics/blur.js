@@ -106,10 +106,11 @@ export default {
         const oval = `M${x - across} ${y}a${across} ${up} 0 0 1 ${2 * across} 0a${across} ${up} 0 0 1 ${-2 * across} 0Z`;
         const spokes = `M${x + across} ${y}H${x}` + (radius.length ? `V${y - up}` : "");
         p.path(oval + spokes, "#0b1013a0", 4);
-        p.path(oval + spokes, instruments.ivory, 1.8);
+        p.path(oval + spokes, locked ? instruments.ivory : instruments.amber, 1.8);
         p.draw.circle(x, y, 3.4, { fill: "#0b1013a0" });
-        p.draw.circle(x, y, 2.4, { fill: instruments.ivory });
-        pin(p, [x + across, y], { locked });
+        p.draw.circle(x, y, 2.4, { fill: locked ? instruments.ivory : instruments.amber });
+        if (!locked) p.ways([x + across, y], 6.5, instruments.amber);
+        pin(p, [x + across, y], { locked, dot: instruments.amber });
       },
       grips: locked ? [] : [grip([x + across, y], "pull", 13)],
     };

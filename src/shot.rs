@@ -25,7 +25,6 @@ come from shots.json next to a package's package.json, or from nodes/shots.json.
   --state NAME       only this state (may be repeated)
   --set KEY=JSON     draw one custom state with this setting
   --input PORT=JSON  the same, with this value on a cable to the input
-  --open             the same, with the case pulled open
   --at SECONDS       draw the simulation at exactly this time
   --zoom N           pixels per graph unit, from 0.25 to 4 (default 2)
   --out DIR          where the pictures go (default shots)
@@ -91,7 +90,6 @@ impl Options {
                     let value = serde_json::from_value(value).map_err(|e| e.to_string())?;
                     custom.inputs.insert(key, value);
                 }
-                "--open" => options.custom.get_or_insert_default().open = true,
                 "--at" => {
                     let at: f64 = number(&name, &value()?)?;
                     if !(0. ..=3600.).contains(&at) {
@@ -118,7 +116,7 @@ impl Options {
             }
         }
         if options.custom.is_some() && !options.states.is_empty() {
-            return Err("--state draws a saved state. Leave out --set, --input and --open.".into());
+            return Err("--state draws a saved state. Leave out --set and --input.".into());
         }
         Ok(options)
     }
@@ -261,9 +259,11 @@ fn run(args: Vec<String>) -> Result<bool, String> {
             names.len()
         );
     }
-    let failed = takes.iter().filter(|t| !t.problems.is_empty()).count();
-    if failed > 0 {
-        println!("{failed} of {} have problems", takes.len());
+    let failed = takes.iter().filter(|take| !take.problems.is_empty());
+    let failed: Vec<_> = failed.map(|take| take.name.as_str()).collect();
+    if !failed.is_empty() {
+        let (count, names) = (failed.len(), failed.join(", "));
+        println!("{count} of {} have problems: {names}", takes.len());
     }
     Ok(good)
 }
@@ -425,7 +425,7 @@ mod tests {
             (&["--set", "pressed"], "NAME=VALUE"),
             (&["--list=yes"], "takes no value"),
             (&["--colour"], "Unknown option"),
-            (&["--state", "on", "--open"], "--state"),
+            (&["--state", "on", "--set", "a=1"], "--state"),
         ] {
             let error = parse(args).unwrap_err();
             assert!(error.contains(reason), "{args:?}: {error}");

@@ -53,16 +53,20 @@ function drop({ config: { picks }, used }, port) {
 export default {
   name: "Pick",
   config: { picks: [], place: [], top: 0 },
-  validate({ config: { picks, place, top } }) {
-    if (!isPath(place) || !(Number.isInteger(top) && top >= 0)) throw "The place in the data is no path.";
-    if (!Array.isArray(picks) || !picks.every(({ port, path, type, lists }) => typeof port === "string" && port && !port.includes(".") &&
-      isPath(path) && typeNames.includes(type) && Number.isInteger(lists) && lists >= 0 && lists < 16)) throw "A picked value needs a port, a path and a type.";
-    if (new Set(picks.map(({ port }) => port)).size < picks.length) throw "Two picked values have the same port.";
+  view: ["place", "top"],
+  validate: {
+    picks: picks => Array.isArray(picks) && picks.every(({ port, path, type, lists }) => typeof port === "string" && port && !port.includes(".") &&
+      isPath(path) && typeNames.includes(type) && Number.isInteger(lists) && lists >= 0 && lists < 16) && new Set(picks.map(({ port }) => port)).size === picks.length,
+    place: isPath, top: top => Number.isInteger(top) && top >= 0,
   },
   inputs: { data: any() },
   outputs: ({ config, shapes }) => Object.fromEntries(config.picks.map(pick => [pick.port, shapeOf(shapes.data, pick)])),
   labels: ({ config }) => ({ outputs: Object.fromEntries(config.picks.map(({ port }) => [port, port])) }),
-  execute: ({ config, inputs: { data } }) => Object.fromEntries(config.picks.map(pick => [pick.port, pickFrom(data, pick)])),
+  execute: ({ config, inputs, forward }) => Object.assign({}, ...config.picks.map(pick => {
+    const { port, path: [every, name, ...rest], type, lists } = pick;
+    const column = every === true && typeof name === "string" && !rest.length && !lists ? forward("data", port, name, type) : {};
+    return column[port] ? column : { [port]: pickFrom(inputs.data, pick) };
+  })),
   actions: {
     toggle(event) {
       const { config: { picks }, inputs: { data }, data: path } = event, old = picks.find(pick => same(pick.path, path));
@@ -100,11 +104,7 @@ export default {
         p.text(end, base, words, nested || words === "—" ? dim : mint, 12.5, "end", end - 28 - part);
         if (inner) p.path(`M${right - 9} ${y + 6.5}l4.5 4.5-4.5 4.5`, amber, 2);
       }
-      if (most) {
-        const length = glass - 12, thumb = Math.max(18, length * rows / count);
-        p.draw.rect(width - lane - 2, bar + 9, 8, length, { radius: 4, fill: "#0b1416" });
-        p.draw.rect(width - lane - 1, bar + 9 + (length - thumb) * top / most, 6, thumb, { radius: 3, fill: "#8fa3a6" });
-      }
+      if (most) p.rail(width - lane - 2, bar + 9, 8, glass - 12, rows / count, top / most);
     });
     const face = gp.div().sizeFull().relative().child(paper.absolute().inset(0));
     const key = (x, y, w, h, action) => face.child(gp.div().absolute().left(x).top(y).size(w, h).rounded(3)

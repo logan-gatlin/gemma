@@ -6,7 +6,7 @@ use super::{
     document::{Document, NODE_GONE},
     sources::{Sources, path_of, split},
     stash::{
-        Note,
+        Note, Saved,
         nodes::{self, Own},
     },
     surface::Drawing,
@@ -249,12 +249,14 @@ impl Search {
         self.words.is_empty()
     }
 
-    pub fn rank_saved(&self, name: &str, node: &str, by_node: bool) -> Option<SearchRank> {
-        let [name, node] = [name, node].map(|text| search_key(text, true));
+    pub fn rank_saved(&self, saved: &Saved, node: &str, by_node: bool) -> Option<SearchRank> {
+        let [name, node] = [&saved.name, node].map(|text| search_key(text, true));
+        let about = search_key(&saved.about, false);
         let named = |word: &String| name.contains(word);
+        let own = |word: &String| named(word) || about.contains(word);
         let words = || self.words.iter();
-        let whole = words().all(|word| named(word) || node.contains(word));
-        (whole && (by_node || words().any(named))).then(|| {
+        let whole = words().all(|word| own(word) || node.contains(word));
+        (whole && (by_node || words().any(own))).then(|| {
             [
                 name != self.joined,
                 true,
@@ -1107,8 +1109,8 @@ mod tests {
         let links = doc.graph.connections.clone();
         let changed = original
             .replace(
-                "color: color(3),",
-                r#"color: color => { if (color[0] === 1) throw new Error("too red"); return true; },"#,
+                "  when: {",
+                r#"  validate: { hue: hue => { if (hue === 8) throw new Error("too red"); return true; } }, when: {"#,
             )
             .replace(
                 r##"accent: "#ff927d","##,
@@ -1186,7 +1188,7 @@ mod tests {
         let links = doc.graph.connections.clone();
         files
             .nodes
-            .insert("color".into(), color.replace("Color", "Updated"));
+            .insert("color".into(), color.replace(r#""Color""#, r#""Updated""#));
         files.nodes.insert(
             "a".into(),
             "export default {outputs:()=>({x:string()}),execute:()=>({x:'ok'})}".into(),
@@ -1211,7 +1213,7 @@ mod tests {
         let (_folder, paths) = Paths::fixture();
         let (mut doc, mut catalog) = with_starter(paths.read().unwrap());
         let path = catalog.sources.path("color");
-        let external = catalog.sources.nodes["color"].replace("Color", "External");
+        let external = catalog.sources.nodes["color"].replace(r#""Color""#, r#""External""#);
         fs::write(&path, &external).unwrap();
         let links = doc.graph.connections.clone();
         let err = catalog
@@ -1240,7 +1242,7 @@ mod tests {
         let (_folder, paths) = Paths::fixture();
         let (mut doc, mut catalog) = with_starter(paths.read().unwrap());
         let path = catalog.sources.path("color");
-        let source = catalog.sources.nodes["color"].replace("Color", "Paint");
+        let source = catalog.sources.nodes["color"].replace(r#""Color""#, r#""Paint""#);
         fs::remove_file(&path).unwrap();
         catalog.reload(&mut doc, paths.read().unwrap()).unwrap();
         assert!(!catalog.entries["color"].listed);
@@ -1370,14 +1372,8 @@ mod tests {
         assert_eq!(catalog.entries[&kind].metadata.name, "Shared");
         assert_eq!(paths.read().unwrap().nodes["color"], updated);
         assert_eq!(doc.graph.connections, links);
-        assert_eq!(
-            doc.live.interfaces()["color-1"].config["color"],
-            serde_json::json!([1, 0.35, 0.25])
-        );
-        assert_eq!(
-            doc.live.interfaces()["color-2"].config["color"],
-            serde_json::json!([0.20, 0.60, 1])
-        );
+        assert_eq!(doc.live.interfaces()["color-1"].config["hue"], 8);
+        assert_eq!(doc.live.interfaces()["color-2"].config["hue"], 210);
         let third = doc.add(&kind).unwrap();
         doc.live.refresh(&["mix-3".into(), third.clone()]).unwrap();
         assert_eq!(

@@ -82,9 +82,12 @@ fn play(live: &mut LiveGraph, tick: u64, ids: &[&str]) {
 }
 
 fn read(live: &mut LiveGraph, node: &str, port: &str) -> Vec<[u8; 4]> {
-    match live.read_buffer(node, port, None).unwrap() {
-        MediaBuffer::Bytes(bytes) => bytes.as_chunks().0.to_vec(),
-        other => panic!("{other:?}"),
+    loop {
+        match live.read_buffer(node, port, None) {
+            Ok(MediaBuffer::Bytes(bytes)) => return bytes.as_chunks().0.to_vec(),
+            Err(error) if error.to_string().contains("still at work") => {}
+            other => panic!("{other:?}"),
+        }
     }
 }
 

@@ -511,7 +511,7 @@ mod tests {
         assert_eq!(members(&doc, &id), ["color-2", "mix-3", blue.as_str()]);
         assert!(doc.add_to(Some("lost"), "color").is_err());
 
-        set(&mut doc, &blue, "color", json!([0, 0, 1]));
+        set(&mut doc, &blue, "hue", json!(240));
         doc.connect(port(&blue, "color"), port("mix-3", "in1"))
             .unwrap();
         doc.delete(&["color-2".to_owned()].into()).unwrap();
@@ -525,14 +525,15 @@ mod tests {
             format!("{mix}.mean > {outlet}.Mixed"),
         ];
         assert_eq!(wires(&doc), kept);
-        set(&mut doc, "color-1", "color", json!([1, 0, 0]));
+        set(&mut doc, "color-1", "hue", json!(0));
+        set(&mut doc, "color-1", "saturation", json!(1));
         assert_eq!(result(&mut doc, &reader, "mean"), json!([0.5, 0, 0.5]));
 
         let list = doc.swap("color-1", "color").unwrap();
         doc.delete(&[list].into()).unwrap();
         assert_eq!(result(&mut doc, &reader, "mean"), json!([0, 0, 1]));
         let green = doc.add("color").unwrap();
-        set(&mut doc, &green, "color", json!([0, 1, 0]));
+        set(&mut doc, &green, "hue", json!(120));
         doc.connect(port(&green, "color"), port(&id, "Color"))
             .unwrap();
         assert_eq!(result(&mut doc, &reader, "mean"), json!([0, 0.5, 0.5]));

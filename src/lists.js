@@ -3,20 +3,21 @@
   const LONG = 64, WIDE = 16, SHARED = 1024, KINDS = { string: -1, boolean: -2 }, MIXED = -3;
   const layouts = new Map(), plain = new Set([Object.prototype, null]);
   const holes = new WeakSet(), nests = new WeakSet(), views = new WeakMap(), owners = new WeakMap(), lent = new Map();
-  const tables = new WeakMap(), values = new WeakMap(), columns = new WeakMap(), tokens = new WeakMap(), gaps = new WeakSet();
+  const tables = new WeakMap(), values = new WeakMap(), columns = new WeakMap(), tokens = new WeakMap(), gaps = new WeakSet(), alone = new WeakMap();
 
   const sizeOf = width => width > 0 ? width : 1;
   function room(length, width) {
     const size = length * sizeOf(width);
     return width < 0 ? new Array(length).fill() : new Float64Array(size < SHARED ? size : new SharedArrayBuffer(8 * size));
   }
-  const empty = (data, width, i) => width < 0 || data.fill(NaN, i * sizeOf(width), (i + 1) * sizeOf(width));
+  const none = x => x === undefined || x !== x;
+  const empty = (data, width, i, loose) => width < 0 ? data[i] = loose ? null : undefined : data.fill(loose ? Infinity : NaN, i * sizeOf(width), (i + 1) * sizeOf(width));
   const bytes = ({ buffer, byteOffset, byteLength }) => new Uint8Array(buffer, byteOffset, byteLength);
   const same = (a, b) => a === b || a.length === b.length &&
     (Array.isArray(a) ? a.every((item, i) => item === b[i]) : !Array.isArray(b) && Buffer.compare(bytes(a), bytes(b)) === 0);
 
-  function compile(fields, cols) {
-    const bare = fields[0][0] === null, mark = fields.findIndex(([, width]) => width >= 0), tests = new Set(), cells = [];
+  function compile(fields, cols, loose) {
+    const bare = fields[0][0] === null, tests = new Set(), cells = [];
     function row(x, n, part) {
       tests.add(`Array.isArray(${x}) && ${x}.length === ${n}`);
       return `[${Array.from({ length: n }, (_, k) => part(`${x}[${k}]`, k))}]`;
@@ -29,13 +30,15 @@
       });
       return bare ? parts[0] : `{ ${fields.map(([name], f) => `${JSON.stringify(name)}: ${parts[f]}`)} }`;
     }
-    const clean = (x, kind) => kind === "number" ? x + " + 0" : x;
-    const read = whole((x, place, kind) => (cells.push([x, place, kind]), place)), copy = whole((x, place, kind) => clean(x, kind));
+    const clean = (x, kind, empty) => (value => loose ? `(${x} === null ? ${empty} : ${value})` : value)(kind === "number" ? x + " + 0" : x);
+    const out = (place, kind) => !loose ? place : kind === "number" ? `(${place} === ${place} ? ${place} : null)` : `(${place} ?? null)`;
+    const read = whole((x, place, kind) => (cells.push([x, place, kind]), out(place, kind))), copy = whole((x, place, kind) => clean(x, kind, "null"));
     const check = test => (bare ? "" : `if (x === null || typeof x !== "object" || !plain.has(Object.getPrototypeOf(x))) return false;
       let n = 0; for (const name in x) n++; if (n !== ${fields.length}) return false;`) + `if (!(${[...tests, ...cells.map(test)].join(" && ")})) return false;`;
-    const fits = check(([x, , kind]) => kind === "number" ? `Number.isFinite(${x})` : `typeof ${x} === "${kind}"`);
-    const there = mark < 0 ? "true" : `c${mark}[i * ${sizeOf(fields[mark][1])}] < Infinity`;
-    const store = `${fits} ${cells.map(([x, place, kind]) => `${place} = ${clean(x, kind)};`).join(" ")}`, equal = check(([x, place]) => `${x} === ${place}`);
+    const fits = check(([x, , kind]) => `(${loose ? `${x} === null || ` : ""}${kind === "number" ? `Number.isFinite(${x})` : `typeof ${x} === "${kind}"`})`);
+    const first = `c0[i * ${sizeOf(fields[0][1])}]`, text = fields[0][1] < 0;
+    const there = loose ? `${first} !== ${text ? null : Infinity}` : text ? `${first} !== undefined` : `${first} === ${first}`;
+    const store = `${fits} ${cells.map(([x, place, kind]) => `${place} = ${clean(x, kind, kind === "number" ? "NaN" : "undefined")};`).join(" ")}`, equal = check(([x, place, kind]) => `${x} === ${out(place, kind)}`);
     const same = ([, place, kind]) => (theirs => kind === "number" ? `Object.is(${place}, ${theirs})` : `${place} === ${theirs}`)(place.replace("c", "d").replace("[i", "[j"));
     const own = name => `const ${fields.map((_, f) => `${name}${f} = ${name}[${f}]`)};`;
     return new Function("plain", `return {
@@ -49,10 +52,10 @@
     }`)(plain);
   }
 
-  function layoutOf(fields, cols = 0) {
-    const key = JSON.stringify([fields, cols]);
+  function layoutOf(fields, cols = 0, loose = false) {
+    const key = JSON.stringify([fields, cols, loose]);
     if (!layouts.has(key)) layouts.set(key, Object.freeze({
-      fields, cols, bare: fields[0][0] === null, widths: fields.map(([, width]) => width), mark: fields.findIndex(([, width]) => width >= 0), ...compile(fields, cols),
+      fields, cols, loose, bare: fields[0][0] === null, widths: fields.map(([, width]) => width), ...compile(fields, cols, loose),
     }));
     return layouts.get(key);
   }
@@ -65,15 +68,22 @@
 
   const widthOf = x => typeof x === "number" ? 0 : Array.isArray(x) ? x.length && x.length <= WIDE ? x.length : MIXED : KINDS[typeof x] ?? MIXED;
 
+  const packs = fields => fields.length && fields.every(([name, width]) => width !== MIXED && name !== "__proto__");
+
   function layoutFor(item) {
-    if (typeof item === "number") return bareOf(0);
-    if (item === null || typeof item !== "object") return;
+    if (item === null || typeof item !== "object") return widthOf(item) === MIXED ? undefined : bareOf(widthOf(item));
     if (Array.isArray(item)) {
       const rows = item.length, deep = Array.isArray(item[0]), cols = deep ? item[0].length : 0;
       return rows && rows <= WIDE && cols <= WIDE && (!deep || cols) ? bareOf(rows * (cols || 1), cols) : undefined;
     }
     const fields = Object.keys(item).map(name => [name, widthOf(item[name])]);
-    return fields.every(([name, width]) => width !== MIXED && name !== "__proto__") && fields.some(([, width]) => width >= 0) ? layoutOf(fields) : undefined;
+    return packs(fields) ? layoutOf(fields) : undefined;
+  }
+
+  function looseFor(list, item) {
+    if (item === null || typeof item !== "object" || Array.isArray(item)) return;
+    const fields = Object.keys(item).map(name => [name, widthOf(list.find(item => (item?.[name] ?? null) !== null)?.[name] ?? "")]);
+    return packs(fields) && fields.every(([, width]) => width <= 0) ? layoutOf(fields, 0, true) : undefined;
   }
 
   class Packed {
@@ -87,20 +97,23 @@
     at(i) {
       return this.layout.read(this.columns, i);
     }
-    first() {
-      let i = 0;
-      while (this.at(i) === null) i++;
-      return this.at(i);
+    kinds() {
+      if (!this.layout.loose) {
+        let i = 0;
+        while (this.at(i) === null) i++;
+        return [i];
+      }
+      return [...new Set(this.columns.flatMap(column => [column.findIndex(none), column.findIndex(x => !none(x) && x !== null && x !== Infinity)]))].filter(i => i >= 0);
     }
     column(name) {
       const f = this.layout.fields.findIndex(field => field[0] === name && field[1] < 1);
-      return f < 0 ? null : this.columns[f];
+      return f < 0 || this.layout.loose && holes.has(this) ? null : this.columns[f];
     }
     only(names) {
-      const { columns, layout: { fields }, length } = this;
+      const { columns, layout: { fields, loose }, length } = this;
       if (fields.length === names.length && fields.every(([name], i) => name === names[i])) return this;
       const chosen = names.map(name => fields.findIndex(([known]) => known === name));
-      return packed(chosen.map(f => [...fields[f], columns[f]]), length, holes.has(this));
+      return packed(chosen.map(f => [...fields[f], columns[f]]), length, holes.has(this), loose);
     }
     open() {
       const list = this.layout.open(this.columns, this.length);
@@ -128,26 +141,26 @@
     if (length < LONG) return;
     const owner = owners.get(list);
     if (owner?.holds(list)) return owner;
-    const layout = layoutFor(list[0] ?? list.find(item => item !== null));
-    if (!layout) return;
-    const { columns, skip, done } = grow(layout, length);
-    return layout.fill(columns, list, i => empties && skip(i)) ? done() : undefined;
+    const first = list[0] ?? list.find(item => item !== null);
+    function filled(layout) {
+      if (!layout) return;
+      const { columns, skip, done } = grow(layout, length);
+      return layout.fill(columns, list, i => empties && skip(i)) ? done() : undefined;
+    }
+    return filled(layoutFor(first)) ?? filled(looseFor(list, first));
   }
 
-  const kindOf = item => layoutFor(item) ?? (KINDS[typeof item] && bareOf(KINDS[typeof item]));
-
   function grow(layout, length) {
-    const { widths, mark } = layout, columns = widths.map(width => room(length, width));
+    const { widths, loose } = layout, columns = widths.map(width => room(length, width));
     let holed = false;
     const skip = i => {
       holed = true;
-      if (mark < 0) columns[0][i] = null;
-      else columns.forEach((column, c) => empty(column, widths[c], i));
+      for (let c = 0; c < columns.length; c++) empty(columns[c], widths[c], i, loose);
       return true;
     };
     return {
       columns, layout, skip,
-      done: () => mark < 0 || holed && !columns[mark].some(x => x === x) ? seal(layout.open(columns, length)) : new Packed(columns, layout, length, holed),
+      done: () => holed && !loose && columns[0].every(none) ? nulls(length) : new Packed(columns, layout, length, holed),
     };
   }
 
@@ -199,15 +212,34 @@
   function table(value, blanks) {
     if (tables.has(value)) return tables.get(value);
     let entries;
-    if (isPacked(value)) {
+    if (isPacked(value) && !(value.layout.loose && holes.has(value))) {
       entries = value.layout.fields.map((field, f) => [...field, value.columns[f]]);
+      if (value.layout.loose) for (const column of value.columns) if (column.some(none)) gaps.add(column);
       if (holes.has(value)) for (const column of value.columns) gaps.add(column);
     } else {
-      const names = new Set(value.flatMap(item => item ? Object.keys(item) : []));
-      if (!value.some(Boolean)) for (const name of Object.keys(blanks)) names.add(name);
-      entries = [...names].map(name => gathered(value, name, blanks[name] ?? 0));
+      const list = isPacked(value) ? value.open() : value, names = new Set(list.flatMap(item => item ? Object.keys(item) : []));
+      if (!list.some(Boolean)) for (const name of Object.keys(blanks)) names.add(name);
+      entries = [...names].map(name => gathered(list, name, blanks[name] ?? 0));
     }
     return tell(value, tabled(entries, value.length));
+  }
+
+  function columnOf(value, name, type = "any") {
+    if (!isPacked(value)) return Array.isArray(value) ? pluck(value, name, type) : null;
+    const { columns, layout: { bare, fields, loose }, length } = value, holed = holes.has(value), f = fields.findIndex(([known]) => known === name);
+    if (bare || f < 0) return null;
+    const width = fields[f][1], data = columns[f];
+    if (width > 0 || type !== "any" && typeOf(width) !== type || loose && holed) return pluck(value, name, type);
+    if (!alone.has(data)) alone.set(data, data.every(none) ? null : new Packed(Object.freeze([data]), bareOf(width), length, (loose || holed) && data.some(none)));
+    return alone.get(data);
+  }
+
+  function pluck(value, name, type) {
+    const column = Array.from({ length: value.length }, (_, i) => {
+      const item = at(value, i), x = item && typeof item === "object" && !Array.isArray(item) && Object.hasOwn(item, name) ? item[name] : null;
+      return type === "any" || typeof x === type ? x : null;
+    });
+    return column.some(x => x !== null) ? gather(column) : null;
   }
 
   function tell(value, made) {
@@ -233,10 +265,10 @@
     return data;
   }
 
-  function packed(entries, length, holed = false) {
+  function packed(entries, length, holed = false, loose = false) {
     const fields = entries.map(([name, width]) => [name, width]), columns = entries.map(([, , data]) => data);
-    if (length >= LONG && fields.some(([, width]) => width >= 0) && entries.every(([, width, data]) => width !== MIXED && (holed || !gaps.has(data))))
-      return new Packed(columns, layoutOf(fields), length, holed);
+    if (length >= LONG && fields.length && entries.every(([, width, data]) => width !== MIXED && (holed || !gaps.has(data))))
+      return new Packed(columns, layoutOf(fields, 0, loose), length, holed);
     const gappy = entries.filter(([, , data]) => holed || gaps.has(data));
     const list = Array.from({ length }, (_, i) => {
       const item = {};
@@ -271,7 +303,15 @@
     list.forEach(solid);
     return Object.freeze(mark(list));
   }
-  const gather = list => pack(list, true) ?? seal(list);
+  const blanks = new Map();
+  function nulls(length) {
+    if (!blanks.has(length)) {
+      if (blanks.size > 7) blanks.clear();
+      blanks.set(length, seal(new Array(length).fill(null)));
+    }
+    return blanks.get(length);
+  }
+  const gather = list => pack(list, true) ?? (list.length >= LONG && list.every(item => item === null) ? nulls(list.length) : seal(list));
   const at = (list, i) => (isPacked(list) ? list.at(i) : list?.[i]) ?? null;
   const matches = (a, i, b, j, same) =>
     a === b && i === j || (isPacked(a) && isPacked(b) && a.layout === b.layout ? a.matches(i, b, j) : same(at(a, i), at(b, j)));
@@ -320,24 +360,30 @@
     return whole;
   }
 
-  function view(values, give, names = Object.keys(values)) {
+  function view(values, give, names = Object.keys(values), late = () => false) {
     let copy;
     for (const name of names) {
-      const value = values[name], given = give(value, name);
+      const value = values[name];
+      if (isPacked(value) && !value.layout.bare && late(name)) {
+        let given;
+        Object.defineProperty(copy ??= { ...values }, name, { get: () => given ??= give(value, name), enumerable: true });
+        continue;
+      }
+      const given = give(value, name);
       if (given !== value) (copy ??= { ...values })[name] = given;
     }
     return copy ? Object.freeze(copy) : values;
   }
 
   return {
-    LONG, isPacked, isHoled, isNested, bytes, pack, adopt, mark, seal, gather, grow, layoutFor, kindOf, at, matches, equal, open, lend, settle, view, table,
+    LONG, isPacked, isHoled, isNested, bytes, pack, adopt, mark, seal, gather, grow, layoutFor, at, matches, equal, open, lend, settle, view, table, columnOf,
     bare: values => view(values, open),
-    load: ({ columns, fields, cols, length, holed }) => new Packed(columns, layoutOf(fields, cols), length, holed),
-    send: value => ({ columns: value.columns, fields: value.layout.fields, cols: value.layout.cols, length: value.length, holed: holes.has(value) }),
+    load: ({ columns, fields, cols, loose, length, holed }) => new Packed(columns, layoutOf(fields, cols, loose), length, holed),
+    send: value => ({ columns: value.columns, fields: value.layout.fields, cols: value.layout.cols, loose: value.layout.loose, length: value.length, holed: holes.has(value) }),
     sizeOf: ({ columns }, each) => columns.reduce((sum, column) => sum + (column.byteLength ?? column.reduce((sum, item) => sum + each(item), 0)), 0),
     tell, tableOf: value => values.get(value),
     read: (made, name) => columns.get(made.columns[name]).slice(),
-    columnOf: value => columns.get(value),
+    dataOf: value => columns.get(value),
     copied, isTable: value => values.has(value),
     build: (entries, length) => tell(packed(entries, length), tabled(entries, length)),
   };

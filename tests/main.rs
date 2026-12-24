@@ -1,0 +1,54 @@
+mod attach;
+mod background;
+mod camera;
+mod clock;
+mod common;
+mod curves;
+mod data;
+mod drawing;
+mod drawing_composite;
+mod edges;
+mod engine;
+mod extensions;
+mod following;
+mod groups;
+mod image_file;
+mod images;
+mod instances;
+mod io;
+mod items;
+mod limits;
+mod lists;
+mod matte;
+mod mesh;
+mod motion;
+mod packages;
+mod passes;
+mod profiler;
+mod progress;
+mod progress_clock;
+mod render;
+mod shapes;
+mod shown;
+mod signals;
+mod simulation;
+mod solids;
+mod sound;
+mod space;
+mod text;
+mod trim_path;
+mod ui;
+
+#[test]
+fn every_test_file_belongs_to_this_program() {
+    for entry in std::fs::read_dir("tests").unwrap() {
+        let path = entry.unwrap().path();
+        let name = path.file_stem().unwrap().to_str().unwrap();
+        let known = include_str!("main.rs").contains(&format!("mod {name};\n"));
+        let test = path.extension().is_some_and(|kind| kind == "rs");
+        assert!(
+            !test || known || name == "main",
+            "add `mod {name};` to tests/main.rs"
+        );
+    }
+}

@@ -1,6 +1,4 @@
-mod common;
-mod shown;
-use common::library_node;
+use crate::{common::library_node, shown};
 use gemma::{Engine, Graph, Values};
 use serde_json::{Value, json};
 use std::{
@@ -108,7 +106,12 @@ async fn pick_gives_a_list_for_each_list_on_the_way() {
 }
 
 #[tokio::test]
-async fn load_keeps_the_last_text_when_the_server_has_nothing_new_or_fails() {
+async fn load_keeps_the_last_text_folder_sorts_by_numbers_table_and_record_take_a_block() {
+    let place = tempfile::tempdir().unwrap();
+    for file in ["b10.PNG", "b2.png", ".b3.png", "a.txt"] {
+        std::fs::write(place.path().join(file), "").unwrap();
+    }
+    std::fs::create_dir(place.path().join("c.png")).unwrap();
     let server = TcpListener::bind("127.0.0.1:0").unwrap();
     let address = format!("http://{}/", server.local_addr().unwrap());
     let (tell, asked) = mpsc::channel();
@@ -131,9 +134,16 @@ async fn load_keeps_the_last_text_when_the_server_has_nothing_new_or_fails() {
         }
     });
     let mut engine = Engine::new().unwrap();
-    engine.register("load", library_node("load")).await.unwrap();
-    let graph: Graph = serde_json::from_value(json!({"nodes": [
+    for kind in ["load", "folder", "table", "record"] {
+        engine.register(kind, library_node(kind)).await.unwrap();
+    }
+    let mut graph: Graph = serde_json::from_value(json!({"nodes": [
+        {"id": "table", "kind": "table"},
+        {"id": "record", "kind": "record"},
         {"id": "load", "kind": "load", "config": {"from": address, "every": 1}},
+        {"id": "folder", "kind": "folder", "config": {"path": place.path(), "kind": "Images"}},
+    ], "connections": [
+        {"from": {"node": "folder", "port": "files"}, "to": {"node": "record", "port": "field1"}},
     ]}))
     .unwrap();
     let mut live = engine.live(&graph).unwrap();
@@ -148,7 +158,40 @@ async fn load_keeps_the_last_text_when_the_server_has_nothing_new_or_fails() {
         std::thread::sleep(Duration::from_millis(5));
     }
     assert_eq!(requests, [false, true, true]);
-    live.refresh(&["load".into()]).unwrap();
+    live.refresh(&["load".into(), "folder".into()]).unwrap();
     assert_eq!(live.results()["load"]["text"], "one");
+    let found = &live.results()["folder"];
+    let whole = |name| place.path().join(name);
+    let files = json!([whole("b2.png"), whole("b10.PNG")]);
+    assert_eq!(
+        json!(found),
+        json!({"files": files, "folders": [whole("c.png")]})
+    );
+    for (node, path, text) in [
+        (0, "/names/1", "size\tok\na\t1,5\tTRUE\n\"b\nc\"\t2"),
+        (0, "/rows/2/0", "1,234"),
+        (1, "/0/name", "city\t1,5\nfile\tgone\ncity"),
+    ] {
+        let event = json!({"gesture": "paste", "begin": true, "path": path, "text": text});
+        let patch = live.ui_action(&graph.nodes[node].id, "fill", &event);
+        graph.nodes[node].config.extend(patch.unwrap());
+        live.update(&graph).unwrap();
+    }
+    live.refresh(&["table".into(), "record".into()]).unwrap();
+    assert_eq!(
+        json!(live.results()["table"]["data"]),
+        json!([
+            {"Name": null, "size": "a", "ok": 1.5, "Column 3": true},
+            {"Name": null, "size": "b\nc", "ok": 2, "Column 3": null},
+            {"Name": "1,234", "size": null, "ok": null, "Column 3": null},
+        ])
+    );
+    assert_eq!(
+        json!(live.results()["record"]["record"]),
+        json!([
+            {"city": 1.5, "file": whole("b2.png"), "city 1": null},
+            {"city": 1.5, "file": whole("b10.PNG"), "city 1": null},
+        ])
+    );
     assert!(live.errors().is_empty());
 }

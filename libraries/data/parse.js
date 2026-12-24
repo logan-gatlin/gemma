@@ -36,6 +36,7 @@ export default {
   validate: { form: choice("Auto", ...forms), names: choice(...titles) },
   inputs: { text: string() },
   outputs: { data: any() },
+  heavy: 200_000,
   execute({ config, inputs: { text } }) {
     return text?.trim() ? { data: read(text, config.form, config.names) } : null;
   },

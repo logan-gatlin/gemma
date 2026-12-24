@@ -10,6 +10,8 @@
     product: { many: true, numbers: [] },
     filter: { fixed: { pass: ["low", "high", "band", "notch"] }, one: true, numbers: ["frequency", "resonance"] },
     echo: { one: true, numbers: ["time", "feedback"] },
+    room: { one: true, numbers: ["size", "decay"] },
+    pan: { one: true, numbers: ["position"] },
   };
   const HELD = 1 << 13;
   const inside = new WeakMap(), voices = new Map(), taps = new Map();
@@ -29,6 +31,7 @@
     if (trail.length > depth + 1) trail.length = depth + 1;
   }
   function begin() { count = 0; }
+  const place = () => owner === undefined ? undefined : [owner, ...trail];
 
   function listOf(value, path) {
     if (value === undefined) fail(path, "expected a sound");
@@ -112,8 +115,8 @@
       voices.set(key, voice);
     }
     if (kind === "echo") {
-      const room = 2 ** Math.ceil(Math.log2(Math.max(1, numbers[0] ?? 0)));
-      fixed.room = Math.max(room, voice.fixed.room ?? 0);
+      const longest = 2 ** Math.ceil(Math.log2(Math.max(1, numbers[0] ?? 0)));
+      fixed.longest = Math.max(longest, voice.fixed.longest ?? 0);
     }
     voice.fresh = true;
     const same = Object.keys(fixed).every(name => fixed[name] === voice.fixed[name]) &&
@@ -233,5 +236,5 @@
     loose = true;
   }
 
-  return { isSound, enter, spot, begin, create, open, learn, wants, move, opening, follows, collect, listen, receive, reset, listens: () => taps.size > 0, leave() { owner = undefined; } };
+  return { isSound, enter, spot, place, begin, create, open, learn, wants, move, opening, follows, collect, listen, receive, reset, listens: () => taps.size > 0, leave() { owner = undefined; } };
 })

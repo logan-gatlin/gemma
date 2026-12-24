@@ -40,6 +40,7 @@ impl Surface {
                 && self.root.press.is_none()
                 && self.root.right_press.is_none()
                 && self.root.drag.is_none()
+                && self.root.edit.is_none()
                 && !self.root.has_anchors()
         })
     }
@@ -73,6 +74,7 @@ pub struct Primitive {
     #[serde(rename = "rightPress")]
     pub right_press: Option<Press>,
     pub drag: Option<Drag>,
+    pub edit: Option<Edit>,
     #[serde(default)]
     pub anchors: Vec<Anchor>,
     #[serde(default)]
@@ -115,6 +117,7 @@ impl Primitive {
         self.press.is_some()
             || self.right_press.is_some()
             || self.drag.is_some()
+            || self.edit.is_some()
             || self.children.iter().any(Self::interactive)
     }
 
@@ -155,6 +158,7 @@ pub enum Outlet {
     #[default]
     Sound,
     Microphone,
+    Camera,
     Midi,
     Serial,
 }
@@ -172,13 +176,13 @@ pub enum Press {
     Flip {
         binding: String,
     },
-    Increment {
-        binding: String,
-    },
     File {
         binding: String,
         #[serde(default)]
         filters: Vec<(String, Vec<String>)>,
+    },
+    Folder {
+        binding: String,
     },
     Learn {
         binding: String,
@@ -194,6 +198,10 @@ pub enum Press {
         #[serde(default)]
         data: Value,
     },
+    Open {
+        name: String,
+        panel: Surface,
+    },
 }
 
 impl Press {
@@ -202,40 +210,53 @@ impl Press {
             Self::Set { binding, .. }
             | Self::Hold { binding }
             | Self::Flip { binding }
-            | Self::Increment { binding }
             | Self::Learn { binding, .. }
             | Self::Device { binding, .. }
+            | Self::Folder { binding }
             | Self::File { binding, .. } => Some(binding),
-            Self::Action { .. } => None,
+            Self::Action { .. } | Self::Open { .. } => None,
         }
     }
 
     pub fn file(&self, config: &gemma::Values) -> Option<(&str, bool)> {
-        let Self::File {
-            binding, filters, ..
-        } = self
-        else {
+        let (Self::File { binding, .. } | Self::Folder { binding }) = self else {
             return None;
         };
-        let path = Path::new(config.get(binding)?.as_str()?);
-        let ending = path.extension().and_then(|ending| ending.to_str());
-        let mut endings = filters.iter().flat_map(|(_, endings)| endings);
-        let fits = endings.any(|e| ending.is_some_and(|ending| e.eq_ignore_ascii_case(ending)));
-        Some((binding, filters.is_empty() || fits))
+        let path = config.get(binding)?.as_str()?;
+        if path.contains("://") {
+            return None;
+        }
+        Some((binding, self.wish_for(Path::new(path), false).is_some()))
+    }
+
+    pub fn wish_for(&self, path: &Path, folder: bool) -> Option<usize> {
+        match self {
+            Self::Folder { .. } => folder.then_some(0),
+            Self::File { .. } if folder => None,
+            Self::File { filters, .. } if filters.is_empty() => Some(usize::MAX),
+            Self::File { filters, .. } => {
+                let ending = path.extension()?.to_str()?;
+                let same = |e: &String| e.eq_ignore_ascii_case(ending);
+                let places = filters
+                    .iter()
+                    .filter_map(|(_, list)| list.iter().position(same));
+                places.min()
+            }
+            _ => None,
+        }
     }
 }
 
 #[derive(Clone, Deserialize, PartialEq)]
 #[serde(tag = "type", rename_all = "camelCase", deny_unknown_fields)]
 pub enum Drag {
-    DragX(Axis),
-    DragY(Axis),
+    Slide {
+        binding: String,
+        rules: Value,
+    },
     Scrub {
         binding: String,
-        min: Option<f64>,
-        max: Option<f64>,
-        step: f64,
-        from: Option<f64>,
+        rules: Value,
     },
     Flick {
         binding: String,
@@ -248,13 +269,15 @@ pub enum Drag {
 }
 
 #[derive(Clone, Deserialize, PartialEq)]
-pub struct Axis {
+#[serde(deny_unknown_fields)]
+pub struct Edit {
     pub binding: String,
-    pub min: f64,
-    pub max: f64,
-    pub step: Option<f64>,
     #[serde(default)]
-    pub reverse: bool,
+    pub path: String,
+    pub text: String,
+    pub rules: Option<Value>,
+    pub below: Option<String>,
+    pub action: Option<String>,
 }
 
 #[derive(Default, PartialEq)]

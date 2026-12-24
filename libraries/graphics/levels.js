@@ -12,7 +12,7 @@ const steepest = 10, least = 1e-6;
 const curved = gamma => max(1 / steepest, min(steepest, gamma));
 const spanOf = (black, white) => abs(white - black) < least ? least : white - black;
 
-const rail = 86, row = 34, chart = { width: 180, height: 3 * row }, room = { x: 11, y: 7, w: chart.width - 22, h: chart.height - 33 };
+const rail = 86, row = instruments.jack, chart = { width: 180, height: 3 * row }, room = { x: 11, y: 7, w: chart.width - 22, h: chart.height - 33 };
 
 const keys = ["black", "gamma", "white"], shades = ["#14191b", "#8d9798", "#fbfcf8"];
 const placesOf = ({ black, gamma, white }) => [black, black + (white - black) * 0.5 ** curved(gamma), white];
@@ -89,7 +89,7 @@ export default {
       width: rail, height: row, inlineEntry: true, step: 0.01, ...key === "gamma" && { min: 1 / steepest, max: steepest },
     }, (p, { value, color, entry }) => {
       p.well(0, 0, rail, row);
-      if (!entry) p.draw.path("M10 22L16 11L22 22Z", { fill: shades[i], stroke: "#a9b7b7", strokeWidth: 1 });
+      if (!entry) p.draw.path("M10 27L16 16L22 27Z", { fill: shades[i], stroke: "#a9b7b7", strokeWidth: 1 });
       p.number(value, { x: entry ? 9 : 28, width: rail - (entry ? 18 : 37), size: 14, slots: 1, compact: true, color, entry });
     }), { input: key });
     return [

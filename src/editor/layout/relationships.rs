@@ -25,7 +25,7 @@ fn card(title: &str, widgets: Value) -> CardLayout {
     }))
     .unwrap();
     let widgets: Vec<Widget> = serde_json::from_value(widgets).unwrap();
-    CardLayout::measured("fixture", &spec, &widgets, &HashSet::new(), title, &width)
+    CardLayout::measured(&spec, &widgets, title, &width)
 }
 
 fn bank(labels: &[&str], label: &str, width: usize) -> Value {
@@ -43,7 +43,9 @@ fn titles_reserve_their_ink_and_fixed_faces_keep_their_center() {
     let title = "WWWWWWWWWWWWWWWW";
     let wide = card(title, body);
     assert!(wide.header.size.width > narrow.header.size.width);
-    assert!(wide.header.size.width >= width(title, Type::Title) + px(2. * INSET));
+    assert!(
+        wide.header.size.width >= width(title, Type::Title) + wide.inner(true) + wide.inner(false)
+    );
     for card in [narrow, wide] {
         let face = card.widgets[0].bounds;
         assert_eq!(face.size.width, face.size.height);
@@ -172,7 +174,7 @@ fn narrow_contacts_keep_their_own_jacks_and_only_request_needed_clearance() {
             ]}
         ]))
         .unwrap();
-        let card = CardLayout::new("dots", &spec, &widgets, &HashSet::new());
+        let card = CardLayout::new(&spec, &widgets);
         let top = card.widgets[0].bounds.top();
         let rows = &card.widgets[0].children;
         let a = card.ports.offset(true, 0).y;
@@ -215,7 +217,7 @@ async fn automatic_ports_follow_active_rows_through_wrapping_and_nested_groups()
     let (spec, display) = live.template("unfamiliar").unwrap();
     let display: Display = serde_json::from_value(display).unwrap();
     assert_eq!(display.error, None);
-    let card = CardLayout::measured("n", &spec, &display.widgets, &HashSet::new(), "", &width);
+    let card = CardLayout::measured(&spec, &display.widgets, "", &width);
     let pair = &card.widgets[0];
     assert!(pair.children[1].bounds.top() > pair.children[0].bounds.bottom());
     for (i, item) in pair.children.iter().enumerate() {
@@ -296,14 +298,7 @@ async fn registers_fit_the_actual_formatted_sign_exponent_and_unit_between_both_
     assert_eq!(display.error, None);
     assert_eq!(display.widgets.len(), 7);
     for w in &display.widgets {
-        let form = CardLayout::measured(
-            "n",
-            &spec,
-            std::slice::from_ref(w),
-            &HashSet::new(),
-            "",
-            &width,
-        );
+        let form = CardLayout::measured(&spec, std::slice::from_ref(w), "", &width);
         let Widget::Number(c) = w.content() else {
             panic!("expected a numeric field")
         };
@@ -384,14 +379,7 @@ async fn a_missing_sample_cannot_move_a_wired_field_or_its_neighbor() {
         let mut data = look(&mut live, &ids, None).displays;
         let d: Display = serde_json::from_value(data.remove("n").unwrap()).unwrap();
         assert_eq!(d.error, None);
-        let card = CardLayout::measured(
-            "n",
-            &live.interfaces()["n"],
-            &d.widgets,
-            &HashSet::new(),
-            "",
-            &width,
-        );
+        let card = CardLayout::measured(&live.interfaces()["n"], &d.widgets, "", &width);
         (d, card)
     };
     let (empty, before) = sample(0);
@@ -437,15 +425,13 @@ fn clipped_text_keeps_graphemes_intact_and_marks_the_omission() {
         &long,
         json!([
             {"type":"legend","text":long},
-            {"type":"number","binding":"time","label":long},
-            {"type":"details","label":long, "children":[]}
+            {"type":"number","binding":"time","label":long}
         ]),
     );
     for short in [
         form.short_title.as_ref(),
         form.widgets[0].short_label.as_ref(),
         form.widgets[1].caption.as_ref(),
-        form.widgets[2].short_label.as_ref(),
     ] {
         assert!(short.unwrap().ends_with('…'));
     }

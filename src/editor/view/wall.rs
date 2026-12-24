@@ -2,13 +2,13 @@ mod grid;
 
 use super::*;
 use crate::editor::{
-    motion::{self, Slide},
+    motion::{self, MOVE, QUICK, Slide},
     view::{
         library::{blend, one_line},
         pictures::{Likeness, Picture},
     },
 };
-use gemma::ui_metrics::{AMBER, GLASS};
+use gemma::ui_metrics::GLASS;
 use gpui::{App, Entity};
 use gpui_component::{
     input::{self, Input, InputState},
@@ -20,15 +20,12 @@ use std::{cell::Cell, ops::Range};
 
 pub const HEAD: f32 = 72.;
 pub const SEARCH: f32 = 460.;
+const SHORT: f32 = 170.;
 const BAR_INSET: f32 = 4.;
 const LINE: f32 = 36.;
 const RADIUS: f32 = 5.;
 const FRAME: f32 = 6.;
 const RIM: u32 = 0x4a6066;
-const PLATE: u32 = 0x171b21;
-const STEP: u64 = 160;
-const SCROLL: u64 = 260;
-const ARRIVE: u64 = 140;
 
 #[derive(Clone, Default)]
 struct Reel(Rc<Cell<Turn>>);
@@ -92,7 +89,7 @@ impl Scroll {
     }
 
     pub fn go(&mut self, offset: f32, most: f32) {
-        let span = motion::span(SCROLL);
+        let span = motion::span(MOVE);
         self.travel.go(offset.clamp(0., most), span, Instant::now());
     }
 
@@ -187,7 +184,7 @@ impl Wall {
 
     pub fn mark(&mut self, at: usize) {
         let goal = self.grid.picture(at).origin;
-        let (now, span) = (Instant::now(), motion::span(STEP));
+        let (now, span) = (Instant::now(), motion::span(QUICK));
         self.frame[0].go(goal.x.into(), span, now);
         self.frame[1].go(goal.y.into(), span, now);
     }
@@ -233,7 +230,7 @@ impl Wall {
 }
 
 pub fn arriving(since: Instant, now: Instant) -> bool {
-    now < since + motion::span(ARRIVE)
+    now < since + motion::span(QUICK)
 }
 
 fn ring(bounds: Bounds<Pixels>) -> Div {
@@ -293,7 +290,7 @@ pub fn print(
             .absolute()
             .inset_0()
             .overflow_hidden()
-            .opacity(Slide::new(0., 1., motion::span(ARRIVE), since).at(now))
+            .opacity(Slide::new(0., 1., motion::span(QUICK), since).at(now))
             .child(shown)
     };
     div()
@@ -303,7 +300,7 @@ pub fn print(
         .w(bounds.size.width)
         .h(bounds.size.height)
         .rounded(px(RADIUS))
-        .bg(rgb(mat.unwrap_or(PLATE)))
+        .bg(rgb(mat.unwrap_or(PANEL)))
         .when(known.is_some() && !drawn, |s| s.child(empty()))
         .children(likeness.map(shown))
         .child(
@@ -336,7 +333,7 @@ fn line(input: &Entity<InputState>, hint: &'static str, live: bool, cx: &App) ->
     let hint = row()
         .absolute()
         .inset_0()
-        .text_color(rgb(0x92a3a6))
+        .text_color(rgb(MUTED))
         .child(one_line(div()).child(hint));
     let line = div().relative().flex_1().min_w_0();
     let line = line.when(text.is_empty(), |s| s.child(hint));
@@ -352,6 +349,13 @@ pub fn field(input: &Entity<InputState>, hint: &'static str, live: bool, cx: &Ap
     frame().child(line(input, hint, live, cx))
 }
 
+pub fn named(name: &'static str, input: &Entity<InputState>, live: bool, cx: &App) -> Div {
+    frame()
+        .w(px(SHORT))
+        .child(muted(name).flex_none().text_size(px(14.)))
+        .child(line(input, "", live, cx))
+}
+
 pub fn search<T: 'static>(
     input: &Entity<InputState>,
     aim: Option<String>,
@@ -360,26 +364,9 @@ pub fn search<T: 'static>(
     clear: fn(&mut T, &mut Window, &mut Context<T>),
     cx: &Context<T>,
 ) -> Div {
-    let clear = (live && !input.read(cx).value().is_empty()).then(|| {
-        row()
-            .flex_none()
-            .justify_center()
-            .size(px(28.))
-            .mr(px(3.))
-            .rounded(px(5.))
-            .cursor_pointer()
-            .hover(|s| s.bg(rgb(0x2b3c40)))
-            .child(symbol("close.svg", px(10.), 0xa9babc))
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(move |this, _, window, cx| {
-                    cx.stop_propagation();
-                    clear(this, window, cx);
-                }),
-            )
-    });
+    let clear = (live && !input.read(cx).value().is_empty()).then(|| cross(cx, clear).mr(px(5.)));
     frame()
-        .child(symbol("search.svg", px(17.), 0xa9babc))
+        .child(symbol("search.svg", px(17.), MUTED))
         .when_some(aim, |s, aim| {
             let aim = one_line(muted(aim)).flex_none().max_w(px(200.));
             s.child(aim.text_size(px(14.)))
@@ -443,7 +430,7 @@ pub fn dots() -> gpui::AnyElement {
                     while x <= inside.width {
                         let place = bounds.origin + pos(x, y);
                         let dot = Bounds::new(place, size(px(1.), px(1.)));
-                        window.paint_quad(fill(dot, rgb(0x343a45)));
+                        window.paint_quad(fill(dot, rgb(EDGE)));
                         x += APART;
                     }
                     y += APART;

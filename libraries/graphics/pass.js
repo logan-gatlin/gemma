@@ -1,23 +1,24 @@
-import { createTexture, light, readBuffer } from "@gemma/core";
+import { createTexture, light } from "@gemma/core";
 
 const { card, columnOf } = globalThis[Symbol.for("gemma.media")], connect = globalThis[Symbol.for("gemma.connect")];
 const [DONE, LOST, KIND, HELD] = [0, 1, 2, 3];
-const MB = 1 << 20, ahead = 2;
+const MB = 1 << 20, ahead = 2, portion = 16 * MB;
 const signals = new Int32Array(new SharedArrayBuffer(16)), note = new Uint8Array(new SharedArrayBuffer(4096));
 export const budget = { card: 2048 * MB, get taken() { return Atomics.load(signals, HELD) * MB; } };
+export const { drawn } = card;
 export { columnOf };
 const pictures = new WeakMap(), columns = new WeakMap(), programs = new Map(), held = new Map();
-let worker, serial = 0, used = 0, sent = 0, losses = 0, room = Infinity, restless = false, idle, batch = empty();
+let worker, serial = 0, used = 0, sent = 0, losses = 0, room = Infinity, restless = false, idle, batch = empty(), owed = { batch: null, before: new Set(), now: new Set() };
 
 const kinds = { 1: "f32", 2: "vec2f", 3: "vec3f", 4: "vec4f" };
 const gray = format => format === "r8" || format === "r32f", holdsNumbers = format => format.endsWith("32f");
 const bytesOf = handle => {
-  const { buffer, byteOffset, byteLength } = readBuffer(handle, handle.texture.format);
+  const { buffer, byteOffset, byteLength } = columnOf(handle, handle.texture.format);
   return new Uint8Array(buffer, byteOffset, byteLength);
 };
 const listOf = value => typeof value === "number" ? [value] : Array.from(value);
 
-function pack(settings) {
+export function pack(settings) {
   const fields = [], numbers = [];
   for (const [name, value] of Object.entries(settings)) {
     const rows = Array.isArray(value?.[0]) ? value : null, slots = (rows ?? [value]).map(listOf);
@@ -27,29 +28,37 @@ function pack(settings) {
     }
     fields.push(rows ? `${name}: array<vec4f, ${rows.length}>` : `@size(16) ${name}: ${kinds[slots[0].length]}`);
   }
-  return { fields, numbers: Float32Array.from(numbers.length ? numbers : [0, 0, 0, 0]) };
+  if (!fields.length) return { fields: "none: vec4f", numbers: new Float32Array(4) };
+  return { fields: fields.join(", "), numbers: Float32Array.from(numbers) };
 }
 
 const full = `@vertex fn passCorner(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
   return vec4f(f32(i & 1u) * 4.0 - 1.0, f32(i >> 1u) * 4.0 - 1.0, 0.0, 1.0);
 }`;
 
-function program(code, fields, count, initialize = "") {
+const whole = value => `vec4f(${value}.rgb, saturate(${value}.a))`;
+
+function program(code, fields, count, initialize = "", more = {}) {
+  const also = Object.values(more), answers = ["image", ...also.map((_, i) => "also" + i)];
   return `${code}
 ${light.wgsl}
-struct PassSettings { ${(fields.length ? fields : ["none: vec4f"]).join(", ")} }
+struct PassSettings { ${fields} }
 @group(0) @binding(0) var<uniform> settings: PassSettings;
 @group(0) @binding(1) var smoothly: sampler;
 ${Array.from({ length: count }, (_, i) => `@group(0) @binding(${i + 2}) var image${i}: texture_2d<f32>;`).join("\n")}
 ${full}
-@fragment fn passPixel(@builtin(position) at: vec4f) -> @location(0) vec4f {
+struct PassAnswer { ${answers.map((name, i) => `@location(${i}) ${name}: vec4f`).join(", ")} }
+@fragment fn passPixel(@builtin(position) at: vec4f) -> PassAnswer {
   ${initialize}let passed = draw(at.xy);
-  return vec4f(passed.rgb, saturate(passed.a));
+  return PassAnswer(${[whole("passed"), ...also.map(({ value }) => value)].join(", ")});
 }`;
 }
 
+const roomy = bytes => 2 ** Math.ceil(Math.log2(Math.max(256, bytes)));
+
 function columnFor(data) {
-  if (!columns.has(data)) columns.set(data, { id: ++serial, size: 2 ** Math.ceil(Math.log2(Math.max(256, data.byteLength))) });
+  if (data instanceof Column) return data;
+  if (!columns.has(data)) columns.set(data, { id: ++serial, size: roomy(data.byteLength) });
   return columns.get(data);
 }
 
@@ -58,7 +67,8 @@ function empty() {
 }
 
 const stride = format => ({ rgba16f: 8, rg32f: 8, r8: 1 })[format] ?? 4;
-const weigh = ({ width, height, format }) => stride(format) * width * height;
+const weigh = ({ width, height, format, length }) => width ? stride(format) * width * height : 4 * length;
+const needsOf = ({ images, tables }) => [...images.filter(Boolean).map(pictureOf), ...tables.filter(data => data instanceof Column)];
 const again = picture => !picture || !!(picture.recipe || picture.sampled || picture.stored);
 
 function start() {
@@ -113,8 +123,7 @@ function flush() {
     for (let done = Atomics.load(signals, DONE); sent - done > ahead;) done = card.wait(signals, DONE, done);
   } catch {}
   batch = empty();
-  worker?.postMessage({ drop: [...drop.keys()], spills, uploads, jobs, reads },
-    uploads.flatMap(({ width, data }) => width && data ? [data.buffer] : []));
+  worker?.postMessage({ drop: [...drop.keys()], spills, uploads, jobs, reads });
   sent++;
   return true;
 }
@@ -156,10 +165,10 @@ function find(id) {
 function load(picture, loads) {
   const { id, recipe, handle, stored, lost } = picture;
   if (loads.has(id) || stored || lost || find(id)) return;
-  loads.set(id, recipe ? null : bytesOf(handle));
+  loads.set(id, recipe ? null : handle.samples ?? bytesOf(handle));
   if (!recipe) return;
   if (recipe.program.error) throw recipe.program.error;
-  for (const image of recipe.images) if (image) load(pictureOf(image), loads);
+  for (const need of needsOf(recipe)) load(need, loads);
 }
 
 function plan(picture) {
@@ -172,20 +181,22 @@ function plan(picture) {
     fresh += item.size;
   }
   function visit(picture) {
-    const { id, texture, recipe, handle, stored } = picture, { width, height, format } = texture;
+    const { id, shape, size, recipe, handle, stored } = picture;
     if (uses.has(id)) return id;
     const known = find(id);
     if (known) uses.set(id, known);
     else if (picture.lost) return null;
     else if (!recipe) {
       if (batch.spills.some(spill => spill.id === id)) flush();
-      uploads.push({ id, width, height, format, ...(stored ? { slot: stored } : { data: loads.get(id) ?? bytesOf(handle) }) });
-      add(id, { handle, picture, size: weigh(texture), sure: true });
+      uploads.push({ id, ...shape, ...(stored ? { slot: stored } : { data: loads.get(id) ?? handle.samples ?? bytesOf(handle) }) });
+      add(id, { handle, picture, size, sure: true });
     } else {
       const { images, tables, program, job, made } = recipe;
       const inputs = images.map(image => image ? visit(pictureOf(image)) : null);
-      const sure = program.good && inputs.every(id => id === null || uses.get(id).sure);
-      for (const data of tables) {
+      const needs = tables.filter(data => data instanceof Column).map(visit);
+      if (needs.includes(null)) throw card.trouble("gone");
+      const sure = program.good && [...inputs, ...needs].every(id => id === null || uses.get(id).sure);
+      for (const data of tables) if (!(data instanceof Column)) {
         const { id, size } = columnFor(data), known = uses.get(id) ?? find(id);
         if (known) uses.set(id, known);
         else {
@@ -193,8 +204,8 @@ function plan(picture) {
           add(id, { handle: data, size, sure: true });
         }
       }
-      for (const picture of made) add(picture.id, { handle: picture.handle, picture, size: weigh(picture.texture), program, sure });
-      jobs.push({ ...job, inputs });
+      for (const picture of made) add(picture.id, { handle: picture.handle, picture, size: picture.size, program, sure });
+      jobs.push({ ...job, inputs, needs });
     }
     return id;
   }
@@ -228,7 +239,7 @@ function forget({ recipe }) {
     const item = held.get(id);
     if (item && again(item.picture)) release(id, item);
   }
-  for (const image of recipe.images) if (image) forget(pictureOf(image));
+  needsOf(recipe).forEach(forget);
 }
 
 const desk = Object.freeze({
@@ -245,42 +256,43 @@ const desk = Object.freeze({
 });
 
 class Picture {
-  constructor(texture, id = ++serial) {
+  constructor(shape, id = ++serial) {
     this.id = id;
-    this.texture = texture;
+    this.shape = shape;
+    this.size = shape.width ? weigh(shape) : roomy(weigh(shape));
   }
   get desk() { return desk; }
   get bytes() { return (this.stored?.data.length ?? 0) + (this.slot?.data.length ?? 0); }
   get sources() {
     const { images = [], tables = [] } = this.recipe ?? {};
-    return [...images.filter(Boolean), ...tables];
+    return [...images.filter(Boolean), ...tables.filter(data => !data.brief)];
   }
-  ask(work, { width, height, format }, bytes) {
+  ask(work, view, bytes) {
     if (Atomics.load(signals, KIND) < 0) throw card.words(note);
     const slot = slotOf(bytes);
-    batch.reads.push({ id: work.id, slot, width, height, format });
+    batch.reads.push({ id: work.id, slot, ...view });
     return slot;
   }
   fetch(format) {
-    if (this.slot?.format === format) return;
-    const work = plan(this), view = { ...this.texture, format };
+    if (this.slot && this.slot.format === format) return;
+    const work = plan(this), view = { ...this.shape, format };
     commit(work);
     this.slot = Object.assign(this.ask(work, view, weigh(view)), { format, sent: false });
   }
   send() {
-    this.fetch(this.texture.format);
+    this.fetch(this.shape.format);
     this.slot.sent = true;
     return this.slot;
   }
   read(format) {
     for (let tries = 0; ; tries++) {
       this.fetch(format);
-      flush();
+      if (!Atomics.load(this.slot.cells, 0)) flush();
       const { slot } = this;
       try {
         if (finish(slot)) {
-          if (!slot.sent) idle = slot;
-          if (format === this.texture.format) this.taken();
+          if (!slot.sent && format) idle = slot;
+          if (format === this.shape.format) this.taken(slot.data);
           return slot.data;
         }
         if (tries) throw card.trouble("gone");
@@ -302,7 +314,7 @@ class Picture {
     const work = plan(this);
     commit(work);
     if (work.uses.values().some(item => !item.sure)) {
-      const slot = this.ask(work, this.texture, 0);
+      const slot = this.ask(work, this.shape, 0);
       flush();
       try {
         if (!finish(slot)) throw card.trouble("gone");
@@ -318,7 +330,7 @@ class Picture {
   glance(width, height, wait) {
     start();
     if (!wait && (!Atomics.load(signals, KIND) || sent - Atomics.load(signals, DONE) >= ahead)) return;
-    const work = plan(this), format = holdsNumbers(this.texture.format) ? this.texture.format : "rgba8";
+    const work = plan(this), format = holdsNumbers(this.shape.format) ? this.shape.format : "rgba8";
     commit(work);
     const view = { width, height, format }, slot = this.ask(work, view, weigh(view));
     return { take: wait => this.take(work, view, slot, wait) };
@@ -338,13 +350,58 @@ class Picture {
   }
 }
 
+class Column extends Picture {
+  get handle() { return this; }
+  get length() { return this.shape.length; }
+  get byteLength() { return 4 * this.shape.length; }
+  read() {
+    return this.samples ?? (super.read(), this.samples);
+  }
+  taken({ buffer, byteOffset }) {
+    super.taken();
+    this.samples = new Float32Array(buffer, byteOffset, this.length);
+  }
+}
+
 function pictureOf(handle) {
   if (!pictures.has(handle)) pictures.set(handle, Object.assign(new Picture(handle.texture), { handle, sampled: true }));
   return pictures.get(handle);
 }
 
-function programOf({ code, codes = [code], entry, buffers, mipmaps }, targets) {
-  const key = [entry, buffers?.length, mipmaps, targets.map(({ format }) => format), ...codes].join("\n");
+export const isThere = handle => !!find(pictureOf(handle).id);
+
+export function onTheirWay(handles) {
+  resync();
+  if (owed.batch !== batch) owed = { batch, before: owed.now, now: new Set() };
+  const waits = new Set(), apart = [...new Set(handles)].filter(handle => {
+    const { id, recipe, stored, lost } = pictureOf(handle);
+    return !recipe && !stored && !lost && !find(id);
+  });
+  const whole = apart.reduce((sum, { texture }) => sum + weigh(texture), 0);
+  if (apart.length < 2 || whole <= portion || used + whole > budget.card * 7 / 8) return waits;
+  if (owed.before.size && !apart.some(handle => owed.before.has(handle))) {
+    owed.before.forEach(handle => owed.now.add(handle));
+    return waits;
+  }
+  if (!card.goOn()) return waits;
+  let left = sent - Atomics.load(signals, DONE) < ahead ? portion : 0;
+  for (const handle of apart) {
+    const size = weigh(handle.texture);
+    if (left && (left === portion || size <= left)) {
+      left = Math.max(0, left - size);
+      commit(plan(pictureOf(handle)));
+    } else {
+      waits.add(handle);
+      owed.now.add(handle);
+    }
+  }
+  return waits;
+}
+
+export const order = (handle, format = handle.texture.format) => pictureOf(handle).fetch(format);
+
+function programOf({ code, codes = [code], entry, buffers, groups, tables, mipmaps, smooth }, targets) {
+  const key = [entry, buffers?.length, groups && tables.length, mipmaps, smooth, targets.map(({ format }) => format), ...codes].join("\n");
   let program = programs.get(key);
   if (program) programs.delete(key);
   else {
@@ -355,6 +412,13 @@ function programOf({ code, codes = [code], entry, buffers, mipmaps }, targets) {
   return program;
 }
 
+const idOf = data => data && columnFor(data).id;
+function recipeOf(job, images, tables, targets) {
+  const program = programOf(job, targets);
+  start();
+  return { images, tables, program, made: [], job: { ...job, targets, program: program.id } };
+}
+
 function outputs(width, height, job, images, tables, formats, previews = {}) {
   if (![width, height].every(n => Number.isInteger(n) && n > 0 && n <= 8192))
     throw `A picture can have 1 to 8192 pixels a side, not ${width} × ${height}.`;
@@ -362,51 +426,92 @@ function outputs(width, height, job, images, tables, formats, previews = {}) {
     if (!["rgba16f", "r32f", "rg32f", "depth32f"].includes(format)) throw TypeError("Unexpected target format " + format);
     return { id: ++serial, name, format };
   });
-  const program = programOf(job, targets);
-  const made = [], recipe = { images, tables, program, made, job: { ...job, width, height, targets, program: program.id } };
-  start();
+  const recipe = recipeOf({ ...job, width, height }, images, tables, targets);
   return Object.fromEntries(targets.map(({ id, name, format }) => {
     const texture = { width, height, format }, picture = Object.assign(new Picture(texture, id), { recipe });
     picture.handle = format === "depth32f" ? Object.freeze({ texture }) : createTexture(texture, picture, previews[name]);
     pictures.set(picture.handle, picture);
-    made.push(picture);
+    recipe.made.push(picture);
     return [name, picture.handle];
   }));
 }
 
-export function compute({ width, height, code, buffers = [], targets, images = [], entry = "main", mipmaps = false, previews }) {
-  if (!Object.keys(targets).length) throw TypeError("Expected at least one compute target");
-  return outputs(width, height, { code, entry, buffers, mipmaps }, images.slice(), [], targets, previews);
+const none = new Float32Array(4);
+export function computeColumns({ code, entry = "main", groups, numbers = none, tables = [], images = [], smooth = false, columns, brief = {} }) {
+  const targets = Object.entries({ ...columns, ...brief }).map(([name, length]) => ({ id: ++serial, name, length }));
+  if (![groups, ...targets.map(({ length }) => length)].every(n => Number.isInteger(n) && n > 0)) throw TypeError("Expected whole numbers above zero");
+  const recipe = recipeOf({ code, entry, groups, numbers, tables: tables.map(idOf), smooth }, images.slice(), tables.slice(), targets);
+  return Object.fromEntries(targets.map(({ id, name, length }) => {
+    recipe.made.push(Object.assign(new Column({ length }, id), { recipe, brief: name in brief }));
+    return [name, recipe.made.at(-1)];
+  }));
 }
 
-export function draw({ width, height, targets, images = [], tables, parts, previews, ...job }) {
-  const idOf = data => data && columnFor(data).id, columns = parts.flatMap(part => part.columns).filter(Boolean);
+export function compute({ width, height, code, buffers = [], targets, images = [], entry = "main", mipmaps = false, smooth = false, previews }) {
+  if (!Object.keys(targets).length) throw TypeError("Expected at least one compute target");
+  return outputs(width, height, { code, entry, buffers, mipmaps, smooth }, images.slice(), [], targets, previews);
+}
+
+export function draw({ width, height, targets, images = [], tables, parts, own = [], previews, ...job }) {
+  const columns = [...parts.flatMap(part => [...part.columns, part.spots]).filter(Boolean), ...own.flatMap(({ lists }) => lists)];
   return outputs(width, height, {
-    ...job, tables: tables.map(idOf), parts: parts.map(part => ({ ...part, columns: part.columns.map(idOf) })),
+    ...job, tables: tables.map(idOf), parts: parts.map(part => ({ ...part, columns: part.columns.map(idOf), spots: idOf(part.spots) })),
+    own: own.map(item => ({ ...item, lists: item.lists.map(idOf) })),
   }, images, [...new Set([...tables, ...columns])], targets, previews);
 }
 
-const levels = new WeakMap(), leveling = `${light.wgsl}
+const leveling = level => `${light.wgsl}
 @group(0) @binding(0) var levels: texture_storage_2d<r32float, write>;
 @group(0) @binding(1) var picture: texture_2d<f32>;
 @compute @workgroup_size(8, 8)
 fn main(@builtin(global_invocation_id) id: vec3u) {
   if (any(id.xy >= textureDimensions(levels))) { return; }
-  textureStore(levels, id.xy, vec4f(brightnessOf(textureLoad(picture, id.xy, 0))));
+  let c = textureLoad(picture, id.xy, 0);
+  textureStore(levels, id.xy, vec4f(${level}));
 }`;
-export function levelsOf(picture) {
-  if (!picture || gray(picture.texture.format)) return picture;
-  const { width, height } = picture.texture;
-  if (!levels.has(picture)) levels.set(picture, compute({ width, height, code: leveling, images: [picture], targets: { levels: "r32f" } }).levels);
-  return levels.get(picture);
+function leveled(level) {
+  const levels = new WeakMap(), code = leveling(level);
+  return picture => {
+    if (!picture || gray(picture.texture.format)) return picture;
+    const { width, height } = picture.texture;
+    if (!levels.has(picture)) levels.set(picture, compute({ width, height, code, images: [picture], targets: { levels: "r32f" } }).levels);
+    return levels.get(picture);
+  };
 }
+export const levelsOf = leveled("brightnessOf(c)");
+export const paintedOf = leveled("displayRGB(vec3f(brightnessOf(c) / max(c.a, 1e-5))).r * c.a");
 
-export function passSuffix(settings, count) {
-  return program("", pack(settings).fields, count);
-}
-
-export function pass({ width, height, code, settings = {}, images = [], initialize = "", implicitImages = images.length }) {
+export function shaderOf({ code, settings = {}, images = [], initialize = "", implicitImages = images.length, also = {} }) {
   const { fields, numbers } = pack(settings);
-  const shader = "diagnostic(off, derivative_uniformity);\n" + program(code, fields, implicitImages, initialize);
-  return outputs(width, height, { code: shader, numbers }, images.slice(), [], { image: "rgba16f" }).image;
+  return { code: "diagnostic(off, derivative_uniformity);\n" + program(code, fields, implicitImages, initialize, also), numbers };
 }
+
+export function passes({ width, height, lists = [], ...options }) {
+  const { images = [], also = {} } = options, formats = Object.entries(also).map(([name, { format }]) => [name, format]);
+  return outputs(width, height, { ...shaderOf(options), buffers: lists }, images.slice(), [], { image: "rgba16f", ...Object.fromEntries(formats) });
+}
+
+let asked;
+export function check(code, text, hint) {
+  if (asked?.code !== code) {
+    start();
+    asked = { code, slot: slotOf(0) };
+    worker?.postMessage({ check: code, slot: asked.slot });
+  }
+  if (Atomics.load(signals, KIND) < 0) return null;
+  const { cells, note } = asked.slot, status = Atomics.load(cells, 0);
+  if (status === 1) return true;
+  if (status !== -1) {
+    if (status) asked = undefined;
+    return;
+  }
+  const words = card.words(note), message = /\berror: ([^\n]+)/.exec(words)?.[1] ?? words;
+  const before = code.slice(0, code.indexOf(text)).split("\n").length - 1, lines = text.split("\n");
+  const places = [...words.matchAll(/:(\d+):(\d+) (?:error|note): /g)].map(([, line, column]) => [line - before, Number(column)]);
+  const place = places.find(([line]) => line > 0 && line <= lines.length);
+  if (place) return { message, place };
+  if (places[0]?.[0] !== lines.length + 1) return { message: hint + " — " + message };
+  return { message, place: [lines.length, new TextEncoder().encode(lines.at(-1)).length + 1] };
+}
+
+export const pass = options => passes(options).image;

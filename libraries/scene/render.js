@@ -63,7 +63,7 @@ export default {
   config: { size: "Full" },
   validate: { size: choice(...Object.keys(sizes)) },
   outputs: { image: texture(), depth: texture(), ids: texture() },
-  labels: { inputs: { shader: "Surface shader" }, outputs: { depth: "Depth map", ids: "Object map" } },
+  labels: { inputs: { mesh: "Objects", shader: "Surface shader" }, outputs: { depth: "Depth map", ids: "Object map" } },
   pixels: ["image", "depth"],
   execute({ inputs, config, connected }) {
     const { camera, mesh } = inputs;
@@ -71,20 +71,21 @@ export default {
     const size = mapSize(camera, sizes[config.size]);
     if (size.width * size.height > mostPixels) throw "The picture is too large.";
     const lamps = connected.includes("lights") ? listOf(inputs.lights) : daylight;
-    return paint(camera, size, listOf(mesh), lamps, inputs.shader?.source ?? standard);
+    const { image, maps } = paint(camera, size, listOf(mesh), lamps, inputs.shader ?? standard);
+    return { image, ...maps() };
   },
   display(context) {
     const { ports } = context, camera = ports.camera.value;
     const depth = context.output("depth"), measured = depth && !mediaError(depth) ? depth : null;
     const screen = instruments.picturePanel(context.output("image"), { width: pane, height: glass, sized: true });
-    const pitch = 36, level = i => glass / 2 + (i - (jacks.length - 1) / 2) * pitch;
+    const level = i => glass / 2 + (i - (jacks.length - 1) / 2) * instruments.jack;
     return [
       instruments.mount(screen, Object.fromEntries(jacks.map((input, i) => [input, level(i)])), { image: glass / 2 }),
       ui.ports(panel(line, p => gauge(p, measured, camera)), { output: "depth" }),
       ui.ports(panel(line, p => {
         p.well(0, 0, pane, line);
-        const count = context.output("ids") && listOf(ports.mesh.value).length;
-        p.text(pane - 12, line / 2 + 5, count ? plural(count, "object") : "—", count ? instruments.mint : instruments.dim, 14, "end");
+        const things = context.output("ids") && ports.mesh.value, count = things?.points ? things.length : listOf(things).filter(Boolean).length;
+        p.text(pane - 12, line / 2 + 5, count ? plural(count, things.points ? "dot" : "object") : "—", count ? instruments.mint : instruments.dim, 14, "end");
       }), { output: "ids" }),
       instruments.bank("size", Object.keys(sizes), { label: "Size" }),
     ];

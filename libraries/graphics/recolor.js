@@ -1,5 +1,4 @@
 import { color, gp, instruments, mediaError, role, texture, ui, variadic } from "@gemma/core";
-import { pan } from "./board.js";
 import { drop, places, rgba } from "./gradient.js";
 import { pass } from "./pass.js";
 import { bars, histogram } from "./tones.js";
@@ -103,7 +102,7 @@ export default {
       ui.ports(instruments.picturePanel(output("image")), { input: "image", output: "image" }),
       ui.fixed(strip.width, strip.height, face),
       ui.column([
-        ...names.map(name => ui.ports(ui.field(pan(ports[name].value && rgba(ports[name].value))), { input: name })),
+        ...names.map(name => ui.ports(instruments.colorField(context, name, { width: strip.width }), { input: name })),
         instruments.addInput("color"),
       ]),
     ];

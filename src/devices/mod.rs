@@ -5,12 +5,14 @@ mod serial;
 #[cfg(test)]
 mod tests;
 
+use crate::bun::program;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap, HashSet},
+    process::Command,
     sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError},
-    time::{Duration, Instant},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
 const FULL: usize = 65_536;
@@ -422,6 +424,31 @@ pub fn midi_outputs() -> Vec<String> {
 
 pub fn serial_ports() -> Vec<String> {
     serial::names().into_keys().collect()
+}
+
+fn live(words: &[&str]) -> Result<String, String> {
+    let done = Command::new(program("gemma-live")).args(words).output();
+    let done = done.map_err(|_| {
+        "Gemma's program for cameras and screens, gemma-live, is missing.".to_owned()
+    })?;
+    let told = |bytes: &[u8]| String::from_utf8_lossy(bytes).trim().to_owned();
+    match (done.status.success(), told(&done.stderr)) {
+        (true, _) => Ok(told(&done.stdout)),
+        (_, trouble) if trouble.lines().count() == 1 => Err(trouble),
+        _ => Err("PipeWire was not found on this computer.".into()),
+    }
+}
+
+pub fn cameras() -> Vec<String> {
+    let names = live(&["cameras"]).unwrap_or_default();
+    serde_json::from_str(&names).unwrap_or_default()
+}
+
+pub fn choose_screen() -> Result<Option<String>, String> {
+    let since = SystemTime::now().duration_since(UNIX_EPOCH);
+    let key = format!("{:x}", since.unwrap_or_default().as_nanos());
+    let kind = live(&["ask", &key])?;
+    Ok((!kind.is_empty()).then(|| format!("{kind}#{key}")))
 }
 
 impl Drop for Owner {

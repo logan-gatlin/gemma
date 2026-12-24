@@ -1,4 +1,4 @@
-import { boolean, instruments, mediaError, role, texture, transforms, ui, vectors } from "@gemma/core";
+import { boolean, createTexture, instruments, mediaError, role, texture, transforms, ui, vectors } from "@gemma/core";
 import { compute, levelsOf } from "@gemma/graphics/pass.js";
 import { finder } from "./panels.js";
 import { thingsShape } from "./shapes.js";
@@ -44,9 +44,13 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
 }`;
 
 const size = { width: 266, height: 154 };
+const side = 64, wheel = createTexture({ width: side, height: side, format: "rg32f" }, () => Float32Array.from({ length: 2 * side * side }, (_, i) => {
+  const [x, y] = [(i >> 1) % side, Math.floor(i / 2 / side)].map(n => 1 - (2 * n + 1) / side);
+  return (i % 2 ? y : x) / Math.max(1, Math.hypot(x, y));
+}));
 const zero = Array(16).fill(0), listOf = value => Array.isArray(value) ? value : [value];
 function mapToLast(object, old) {
-  if (!old || (old.geometry ?? old) !== (object.geometry ?? object)) return zero;
+  if (!object || !old || (old.geometry ?? old) !== (object.geometry ?? object)) return zero;
   const solid = t => transforms.solid(t ?? transforms.identity(3));
   const inverse = transforms.inverse(solid(object.placement));
   return inverse ? transforms.matrix(transforms.join(solid(old.placement), inverse)) : zero;
@@ -88,10 +92,13 @@ export default {
     const map = key => ui.ports(ui.labelValue("", instruments.extent(ports[key].value, true)), { input: key });
     const { connected, value } = ports.reset, motion = output("motion"), fault = motion ? mediaError(motion) : error;
     const screen = fault || !motion ? instruments.picturePanel(motion, { fault })
-      : ui.fixed(size.width, size.height, instruments.face(size.width, size.height, p =>
-        finder(p, ports.camera.value, { ...size, under: view => p.picture(motion, view.left, view.top, view.w, view.h) })));
+      : ui.fixed(size.width, size.height, instruments.face(size.width, size.height, p => {
+        finder(p, ports.camera.value, { ...size, under: view => p.picture(motion, view.left, view.top, view.w, view.h) });
+        p.picture(wheel, 9, size.height - 39, 30, 30);
+        p.draw.rect(8.5, size.height - 39.5, 31, 31, { radius: 1, stroke: instruments.low, strokeWidth: 1 });
+      }));
     return [
-      instruments.mount(screen, { camera: 55, mesh: 99 }, { motion: 77 }),
+      instruments.mount(screen, { camera: 77 - instruments.jack / 2, mesh: 77 + instruments.jack / 2 }, { motion: 77 }),
       ui.column([map("depth"), map("ids"), ui.ports(ui.labelValue("", connected && value !== null ? value ? "On" : "Off" : null), { input: "reset" }),
         ui.ports(ui.labelValue("", instruments.extent(output("known"))), { output: "known" })]),
     ];

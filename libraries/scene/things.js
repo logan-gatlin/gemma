@@ -1,23 +1,48 @@
 import { light, transforms, vectors } from "@gemma/core";
-import { isClosed, isFaint, meshBox, surfaceOf } from "./surface.js";
+import { boxOf, isMesh, recipeOf } from "./copies.js";
+import { dotsOf } from "./dots.js";
+import { isClosed, isFaint, surfaceOf } from "./surface.js";
 
-const { abs, max, min } = Math, { dot } = vectors;
-const clay = [0.84, 0.84, 0.82], white = [1, 1, 1], still = transforms.identity(3), up = [0, 0, 1], widest = 1e30, row = 20;
-export const marks = { soft: 1, art: 2, around: 4, closed: 8 };
+const { abs, hypot, max, min, sqrt } = Math, { cross, dot } = vectors;
+const clay = [0.84, 0.84, 0.82], white = [1, 1, 1], still = transforms.identity(3), up = [0, 0, 1], widest = 1e30, row = 28;
+export const finest = 1.5, marks = { soft: 1, art: 2, around: 4, closed: 8, repeat: 16 };
 
 export const lit = n => light.linear(max(0, n));
 const portion = n => max(0, min(1, n));
 
-function groupOf(groups, mesh, material, source, index) {
-  if (!groups.has(mesh)) groups.set(mesh, []);
-  const known = groups.get(mesh), shader = material?.shader?.source ?? source, opacity = material?.tint[3] ?? 1;
-  const art = material?.image ?? null, around = material?.environment ?? null, soft = material?.alpha === "Blend", clear = opacity < 1;
-  let group = known.find(g => g.shader === shader && g.art === art && g.around === around && g.soft === soft && g.clear === clear);
+const middleOf = box => box.map(([low, high]) => (low + high) / 2), reachOf = box => box.map(([low, high]) => (high - low) / 2);
+
+const same = (a, b) => a === b || a.length === b.length && a.every((item, i) => item === b[i]);
+const alike = (a, b) => a === b || a.source === b.source && same(a.numbers, b.numbers)
+  && same(a.images.map(({ picture }) => picture), b.images.map(({ picture }) => picture)) && same(a.lists.map(({ numbers }) => numbers), b.lists.map(({ numbers }) => numbers));
+
+const round = { vertex: "gemmaDot", count: 6, width: 0, columns: { position: null, normal: null, uv: null, face: null, color: null } };
+function bodyOf(geometry) {
+  if (!isMesh(geometry)) {
+    const { count, box, ...made } = dotsOf(geometry);
+    return { ...round, ...made, copies: count, whole: box, box, closed: () => false };
+  }
+  const recipe = recipeOf(geometry), base = recipe?.base ?? geometry, drawn = recipe?.drawn;
+  return {
+    ...surfaceOf(base), vertex: "gemmaPlace", spots: drawn?.spots, copies: recipe?.count ?? 1, whole: boxOf(geometry), box: boxOf(base),
+    faint: !!drawn?.faint || isFaint(base), clear: !!drawn?.clear, closed: () => isClosed(base),
+  };
+}
+
+function groupOf(groups, geometry, material, usual, index) {
+  if (!groups.has(geometry)) groups.set(geometry, []);
+  const known = groups.get(geometry), shader = material?.shader ?? usual, clear = (material?.tint[3] ?? 1) < 1;
+  const art = material?.image ?? null, around = material?.environment ?? null, soft = material?.alpha === "Blend";
+  let group = known.find(g => !g.spots && alike(g.shader, shader) && g.art === art && g.around === around && g.soft === soft && g.clear === clear);
   if (!group) {
-    const surface = surfaceOf(mesh);
-    if ((art || /\bmeshUV\b/.test(shader)) && !surface.columns.uv) throw "Object " + index + " needs UVs for its material.";
-    const box = meshBox(mesh), core = box.map(([low, high]) => (low + high) / 2), half = box.map(([low, high]) => (high - low) / 2);
-    known.push(group = { ...surface, core, half, shader, art, around, soft, clear, faint: clear || isFaint(mesh), items: [] });
+    const body = bodyOf(geometry), { columns, vertex, whole, box } = body, dotted = vertex === round.vertex;
+    if (!box) return null;
+    if ((art || /\.uv\b/.test(shader.source)) && !columns.uv && !dotted) throw "Object " + index + " needs UVs for its material.";
+    const faint = clear || body.faint, blends = soft && (!!art || !dotted);
+    known.push(group = {
+      ...body, shader, art, around, soft: blends, faint, clear: clear || body.clear, closed: faint && !blends && !art && body.closed(), items: [],
+      cut: !!art || faint || dotted, core: middleOf(whole), half: reachOf(whole), middle: middleOf(box), reach: reachOf(box),
+    });
   }
   return group;
 }
@@ -37,21 +62,27 @@ function place(data, at, { x, y, z = up, origin }, eye, { core: [cx, cy, cz], ha
   return far < widest;
 }
 
-function finish(data, at, { soft, art, around, columns }, material, index, closed) {
-  const tint = material?.tint ?? (columns.color ? white : clay), { roughness, metal } = material ?? {};
+function finish(data, at, { soft, art, around, closed, columns, spots, middle, reach }, material, index) {
+  const tint = material?.tint ?? (columns.color || spots ? white : clay), { roughness, metal } = material ?? {};
   data[at + 3] = index + 1;
   data[at + 7] = roughness == null ? -1 : max(0.045, min(1, roughness));
   data[at + 11] = portion(metal ?? 0);
-  data[at + 15] = marks.soft * soft + marks.art * !!art + marks.around * !!around + marks.closed * closed;
-  for (let k = 0; k < 3; k++) data[at + 16 + k] = lit(tint[k]);
+  data[at + 15] = marks.soft * soft + marks.art * !!art + marks.around * !!around + marks.closed * closed + marks.repeat * !!material?.repeat;
   data[at + 19] = portion(tint[3] ?? 1);
+  for (let k = 0; k < 3; k++) {
+    data[at + 16 + k] = lit(tint[k]);
+    data[at + 20 + k] = middle[k];
+    data[at + 24 + k] = reach[k];
+  }
 }
 
-export function arrange(objects, source, { eye, forward, near }) {
+const spread = ({ x, y }) => sqrt(hypot(...cross([...x, 0].slice(0, 3), [...y, 0].slice(0, 3))));
+
+export function arrange(objects, usual, { eye, forward }, pixels) {
   const groups = new Map(), low = [Infinity, Infinity, Infinity], high = low.map(n => -n), span = [Infinity, -Infinity];
   objects.forEach((item, index) => {
-    const mesh = item.geometry ?? item;
-    if (mesh.vertices) groupOf(groups, mesh, item.material, source, index).items.push(index);
+    const geometry = item?.geometry ?? item;
+    if (geometry?.vertices || geometry?.length) groupOf(groups, geometry, item.material, usual, index)?.items.push(index);
   });
   const parts = groups.values().toArray().flat(), things = new Float32Array(new SharedArrayBuffer(4 * row * max(1, objects.length)));
   const middle = [0, 0, 0], reach = [0, 0, 0], away = forward.map(abs);
@@ -62,16 +93,17 @@ export function arrange(objects, source, { eye, forward, near }) {
       const item = objects[index], at = row * count;
       if (!place(things, at, item.placement ?? still, eye, part, middle, reach)) continue;
       const depth = dot(middle, forward), deep = dot(reach, away);
-      finish(things, at, part, item.material, index, part.faint && !part.soft && !part.art && depth - deep >= near && isClosed(item.geometry ?? item));
+      finish(things, at, part, item.material, index);
       span[0] = min(span[0], depth - deep);
       span[1] = max(span[1], depth + deep);
+      if (part.least) part.faint ||= part.least * spread(item.placement ?? still) * pixels(depth + deep) < finest;
       for (let k = 0; k < 3; k++) {
         low[k] = min(low[k], middle[k] - reach[k]);
         high[k] = max(high[k], middle[k] + reach[k]);
       }
       count++;
     }
-    part.instances = count - part.first;
+    part.instances = (count - part.first) * part.copies;
   }
   return { parts: parts.filter(part => part.instances), things, low, high, span };
 }

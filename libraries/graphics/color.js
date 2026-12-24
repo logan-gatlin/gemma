@@ -1,7 +1,6 @@
-import { color, gp, instruments, ui } from "@gemma/core";
+import { color, gp, input, instruments, number, ui } from "@gemma/core";
 
-const height = 40, switchWidth = 82, gap = 4, sliderWidth = 252 - switchWidth - gap;
-const end = 14, travel = sliderWidth - 2 * end;
+const width = 252, height = 40, switchWidth = 82, gap = 4, sliderWidth = width - switchWidth - gap;
 
 function alphaSwitch(on) {
   const panel = instruments.face(switchWidth, height, ({ draw, text, width }) => {
@@ -17,58 +16,51 @@ function alphaSwitch(on) {
     draw.rect(x, 8, cap, 21, { radius: 4, fill: gp.linear("#fffef8", "#cdcdc5"), stroke: "#f6f5ee", strokeWidth: 0.7 });
     text(x + cap / 2, 23, "Alpha", instruments.ink, 13);
   });
-  return ui.fixed(switchWidth, height, panel.cursor("pointer").onPress(ui.flip("alpha")));
+  return panel.cursor("pointer").onPress(ui.flip("alpha"));
 }
 
-function opacitySlider({ alpha, color, opacity }) {
-  const panel = instruments.face(sliderWidth, height, ({ draw, line }) => {
-    const tint = alpha ? gp.hex(color) : "#828b8d";
-    draw.rect(end - 3, 10, travel + 6, 19, { radius: 4, fill: gp.linear("#6e7678", "#ffffff") });
-    draw.rect(end - 2, 11, travel + 4, 16, { radius: 3, fill: "#161c1d" });
-    draw.checks(end, 13, travel, 12, 6);
-    if (!alpha) draw.rect(end, 13, travel, 12, { fill: "#d1d5d5a0" });
-    draw.rect(end, 13, travel, 12, { fill: gp.linear(tint + "00", tint, 90) });
-    for (let i = 0; i <= 10; i++) {
-      const x = end + travel * i / 10;
-      line(x, 7, x, i % 5 ? 5 : 2, alpha ? instruments.legend : "#828b8d");
-    }
-
-    const x = end + opacity * travel;
-    draw.rect(x - 10, 6, 20, 27, {
-      radius: 3, fill: gp.linear("#51595b", "#14191b"), shadow: { y: 2, blur: 2, color: "#0b101384" },
-    });
-    for (const edge of [x - 10, x + 4.5]) {
-      draw.rect(edge, 6, 5.5, 25.5, { radius: 2.6, fill: gp.linear("#80888b", "#2b3033"), stroke: "#171d1f", strokeWidth: 0.8 });
-    }
-    draw.rect(x - 1.5, 6, 3, 25.5, { fill: alpha ? instruments.ivory : "#9da6a7" });
-  });
-  if (alpha) panel.cursor("ew-resize").onDrag(ui.action("slideOpacity"));
-  else panel.cursor("OperationNotAllowed").onPress(ui.action("slideOpacity"));
-  return ui.fixed(sliderWidth, height, panel);
-}
+const unit = n => Math.max(0, Math.min(1, n)), parts = ["hue", "saturation", "brightness"];
+const mixed = (hue, saturation, brightness) => ({ hue: hue / 360 - Math.floor(hue / 360), saturation: unit(saturation), value: unit(brightness) });
+const settings = ({ hue, saturation, value }) => ({ hue: 360 * hue, saturation, brightness: value });
 
 export default {
   name: "Color",
-  config: { color: [0, 0, 0], alpha: false, opacity: 1 },
-  validate: { color: color(3), opacity: n => Number.isFinite(n) && n >= 0 && n <= 1 },
+  config: { alpha: false },
+  inputs: { hue: input(number(), 30), saturation: input(number(), 1), brightness: input(number(), 1), opacity: input(number(), 1) },
+  when: { opacity: { alpha: true } },
   outputs: ({ config }) => ({ color: color(config.alpha ? 4 : 3) }),
-  execute: ({ config: { color, alpha, opacity } }) => ({ color: alpha ? [...color, opacity] : color }),
-  actions: {
-    slideOpacity({ config, x }) {
-      if (!config.alpha) return {};
-      return { opacity: Math.max(0, Math.min(1, (x * sliderWidth - end) / travel)) };
-    },
+  execute({ config: { alpha }, inputs: { hue, saturation, brightness, opacity } }) {
+    if ([hue, saturation, brightness, alpha ? opacity : 1].includes(null)) return null;
+    const color = instruments.joinColor(mixed(hue, saturation, brightness));
+    return { color: alpha ? [...color, unit(opacity)] : color };
   },
-  display({ config }) {
-    return [
-      ui.ports(ui.colorEditor("color", {
-        channels: false, source: ui.output("color"), alpha: { enabled: "alpha", opacity: "opacity" },
-      }), { output: "color" }),
-      ui.row([alphaSwitch(config.alpha), opacitySlider(config)], { gap }),
-    ];
+  actions: {
+    type({ text, config }) {
+      const [r, g, b, a] = instruments.readHex(text), { hue, saturation, value } = instruments.splitColor([r, g, b]);
+      return { ...settings({ hue: saturation ? hue : config.hue / 360, saturation: value ? saturation : config.saturation, value }), ...(a !== undefined && { alpha: true, opacity: a }) };
+    },
+    turn(event) {
+      const { config, connected, inputs: { hue }, data: part } = event, way = connected.includes("hue") && Number.isFinite(hue) ? hue / 360 : undefined;
+      return settings(instruments.moveColor(mixed(...parts.map(key => config[key])), event, part, way));
+    },
+    slideOpacity: ({ x }) => ({ opacity: instruments.opacityAt(x, sliderWidth) }),
+  },
+  display(context) {
+    const { config: { alpha }, ports } = context, values = parts.map(key => instruments.sample(context, key));
+    const opacity = alpha ? instruments.sample(context, "opacity") : context.config.opacity, driven = alpha && ports.opacity.connected;
+    const color = values.includes(null) ? null : mixed(...values), solid = color && instruments.joinColor(color);
+    const wheel = instruments.colorWheel(context, "hue", {
+      color, code: alpha ? solid && opacity !== null ? [...solid, unit(opacity)] : null : solid, action: "turn", type: "type",
+      wired: { hue: ports.hue.connected, saturation: ports.saturation.connected, value: ports.brightness.connected },
+    });
+    const slider = instruments.opacityFace([...solid ?? [0, 0, 0], unit(opacity ?? 0)], { width: sliderWidth, off: !alpha || opacity === null, wired: driven });
+    const held = alpha && !driven ? slider.cursor("ew-resize").onDrag(ui.action("slideOpacity")) : slider.cursor("OperationNotAllowed");
+    const face = gp.div().relative().size(width, 281).child(wheel).child(alphaSwitch(alpha).size(switchWidth, height).absolute().left(0).top(241))
+      .child(held.size(sliderWidth, height).absolute().left(switchWidth + gap).top(241));
+    return [instruments.mount(ui.fixed(width, 281, face), { hue: 40, saturation: 94, brightness: 148, opacity: 261 }, { color: 215 })];
   },
   description: "A color that you pick, opaque or see-through",
-  tags: ["rgb", "alpha", "picker"],
+  tags: ["rgb", "hsv", "hue", "saturation", "brightness", "alpha", "opacity", "picker"],
   icon: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 18 18">
     <circle cx="5.5" cy="12.5" r="4.5" fill="#ff766e"/>
     <circle cx="13.5" cy="12.5" r="4.5" fill="#66c6ff"/>

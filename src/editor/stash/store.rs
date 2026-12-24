@@ -5,7 +5,7 @@ use crate::editor::{
     projects::home,
     workspace::Workspace,
 };
-use gemma::{Graph, Project};
+use gemma::{Graph, Node, Project};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{
@@ -19,6 +19,7 @@ use std::{
 pub const NODES: &str = "Nodes";
 const GROUPS: &str = "Groups";
 const VARIANTS: &str = "Variants";
+const SHIPPED: &str = "variants";
 pub const FILE: &str = "setup.json";
 const PICTURE: &str = "picture.png";
 const FILES: &str = "files";
@@ -51,6 +52,8 @@ pub struct Setup {
     pub main: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub node: Option<String>,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub about: String,
     pub workspace: Workspace,
 }
 
@@ -71,10 +74,13 @@ impl Setup {
         Ok(setup)
     }
 
-    pub fn kind(&self) -> Option<&str> {
+    pub fn node(&self) -> Option<&Node> {
         let mut nodes = self.workspace.graph.nodes.iter();
-        let main = nodes.find(|node| node.id == self.main);
-        main.map(|node| node.kind.as_str())
+        nodes.find(|node| node.id == self.main)
+    }
+
+    pub fn kind(&self) -> Option<&str> {
+        Some(&self.node()?.kind)
     }
 
     pub fn read(folder: &Path) -> Result<Self, String> {
@@ -138,6 +144,8 @@ impl Saved {
             kinds: BTreeSet::new(),
             cards: vec![],
             guests: 0,
+            about: String::new(),
+            shipped: false,
             damage: None,
             stamps,
         };
@@ -153,6 +161,7 @@ impl Saved {
                 saved.kinds = kinds.collect();
                 (saved.cards, saved.guests) = cards(graph, &setup.main, &setup.workspace);
                 saved.node = setup.node;
+                saved.about = setup.about;
             }
             Err(damage) => saved.damage = Some(damage),
         }
@@ -164,14 +173,19 @@ pub fn picture(folder: &Path) -> Option<Vec<u8>> {
     bounded(&folder.join(PICTURE), LARGEST)
 }
 
-pub fn list(folder: &Path, known: &[Arc<Saved>]) -> Vec<Arc<Saved>> {
+pub fn list(folder: &Path, packages: &[PathBuf], known: &[Arc<Saved>]) -> Vec<Arc<Saved>> {
     let known: HashMap<_, _> = known.iter().map(|old| (&*old.path, old)).collect();
     let mut found = vec![];
     let mut next = vec![
-        (folder.join(GROUPS), true, 1),
-        (folder.join(VARIANTS), false, 1),
+        (folder.join(GROUPS), true, 1, false),
+        (folder.join(VARIANTS), false, 1, false),
     ];
-    while let Some((folder, group, depth)) = next.pop() {
+    next.extend(
+        packages
+            .iter()
+            .map(|dir| (dir.join(SHIPPED), false, 1, true)),
+    );
+    while let Some((folder, group, depth, shipped)) = next.pop() {
         for entry in fs::read_dir(&folder).into_iter().flatten().flatten() {
             let path = entry.path();
             let hidden = entry.file_name().to_string_lossy().starts_with('.');
@@ -182,9 +196,12 @@ pub fn list(folder: &Path, known: &[Arc<Saved>]) -> Vec<Arc<Saved>> {
             if stamps[0].is_some() {
                 let same = known.get(&*path).filter(|old| old.stamps == stamps);
                 let saved = same.map(|same| (*same).clone());
-                found.push(saved.unwrap_or_else(|| Arc::new(Saved::read(&path, group, stamps))));
+                found.push(saved.unwrap_or_else(|| {
+                    let saved = Saved::read(&path, group, stamps);
+                    Arc::new(Saved { shipped, ..saved })
+                }));
             } else if depth < DEEPEST {
-                next.push((path, group, depth + 1));
+                next.push((path, group, depth + 1, shipped));
             }
         }
     }
@@ -270,7 +287,7 @@ fn named(folder: &Path, name: &str) -> Option<PathBuf> {
 }
 
 fn shelf(folder: &Path, node: &str, kind: &str) -> PathBuf {
-    let all = list(folder, &[]);
+    let all = list(folder, &[], &[]);
     let folder = folder.join(VARIANTS);
     let own = all.iter().find(|other| other.kind.as_deref() == Some(kind));
     if let Some(shelf) = own.and_then(|own| own.path.parent()) {
@@ -567,6 +584,7 @@ pub(in crate::editor) mod tests {
             Setup {
                 main: main.id.clone(),
                 node: Some(title),
+                about: String::new(),
                 workspace,
             }
         }
@@ -583,7 +601,7 @@ pub(in crate::editor) mod tests {
         }
 
         fn list(&self) -> Vec<Arc<Saved>> {
-            list(&self.shelf, &[])
+            list(&self.shelf, &[], &[])
         }
 
         fn names(&self) -> Vec<String> {
@@ -648,6 +666,12 @@ pub(in crate::editor) mod tests {
         let error = desk.fit(&all[0], add(None)).unwrap_err();
         assert!(error.contains("Could not use Sun"), "{error}");
         assert_eq!(desk.doc.graph, known);
+
+        let mut setup = desk.setup(picture("https://a.b/c.png"), "a");
+        setup.workspace.anchor_files(&desk.root);
+        let place = desk.save("Address", setup, false).unwrap();
+        let text = fs::read_to_string(place.join(FILE)).unwrap();
+        assert!(text.contains("\"path\": \"https://a.b/c.png\""), "{text}");
     }
 
     #[test]
@@ -762,7 +786,7 @@ pub(in crate::editor) mod tests {
             assert!(desk.fit(saved, goal).is_err(), "{}", saved.name);
         }
         assert_eq!(desk.doc.graph, before);
-        let again = list(&desk.shelf, &all);
+        let again = list(&desk.shelf, &[], &all);
         assert!(all.iter().zip(&again).all(|(a, b)| Arc::ptr_eq(a, b)));
     }
 
@@ -811,6 +835,13 @@ pub(in crate::editor) mod tests {
             assert!(saved.cards[0].main && !saved.cards[1].main);
             assert_eq!(saved.cards[0].kind.is_none(), group);
         }
+        let package = desk.root.join("package");
+        fs::create_dir_all(&package).unwrap();
+        fs::rename(desk.shelf.join(VARIANTS), package.join(SHIPPED)).unwrap();
+        let [saved] = &list(&desk.shelf, &[package], &[])[..] else {
+            panic!("one variant ships with the package");
+        };
+        assert!(saved.shipped && saved.name == "Some");
     }
 
     fn dial(value: u32) -> String {

@@ -1,6 +1,6 @@
 import { any, array, boolean, gp, instruments, itemOf, literal, mustMatch, number, role, ui, union } from "@gemma/core";
 
-const width = 212, height = 132, edge = 8, belt = 42, few = 6, rows = { list: 23, keep: 68, pit: 101 };
+const width = 212, height = 132, edge = 8, belt = 42, few = 6, rows = { list: 23, keep: 23 + instruments.jack, pit: 101 };
 
 const kept = (list, keep) => i => list[i] !== null && (!keep || keep[i] === true);
 

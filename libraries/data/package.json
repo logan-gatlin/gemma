@@ -14,9 +14,12 @@
     "displayName": "Data",
     "description": "Read texts and files, and take values out of them",
     "nodes": {
+      "folder": "./folder.js",
       "load": "./load.js",
       "parse": "./parse.js",
-      "pick": "./pick.js"
+      "pick": "./pick.js",
+      "record": "./record.js",
+      "table": "./table.js"
     }
   }
 }

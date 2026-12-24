@@ -2,20 +2,22 @@ import { boolean, gp, instruments, number, ui, union } from "@gemma/core";
 
 export const followed = union(number(), boolean());
 
+const still = { gap: 0, speed: 0 };
+
 export function follow({ inputs, previous, tick, simulationHz, saveState, recordTrace, rest }, move) {
-  if (Object.values(inputs).includes(null)) {
+  for (const name in inputs) if (inputs[name] === null) {
     saveState(null);
     rest();
     return null;
   }
   const target = Number(inputs.value), last = previous?.state;
-  let state = last ? move(last, Number(previous.inputs.value) - target) : null;
-  const least = 1e-12 * Math.max(1, Math.abs(target)), parts = Object.values(state ?? {});
-  if (!parts.every(Number.isFinite) || parts.every(n => Math.abs(n) < least)) state = { gap: 0, speed: 0 };
-  const value = target + state.gap;
+  let { gap, speed = 0 } = last && move(last, Number(previous.inputs.value) - target) || still;
+  const least = 1e-12 * Math.max(1, Math.abs(target));
+  if (!Number.isFinite(gap + speed) || Math.abs(gap) < least && Math.abs(speed) < least) gap = speed = 0;
+  const value = target + gap;
   const moving = !last || previous.inputs.value !== inputs.value || previous.outputs.value !== value;
-  saveState({ ...state, moving });
-  if (!moving && !state.gap && !state.speed) rest();
+  saveState({ gap, speed, moving });
+  if (!moving && !gap && !speed) rest();
   if (moving !== last?.moving || moving && tick % Math.max(1, Math.round(simulationHz / rate)) === 0) recordTrace(target, value);
   return { value };
 }

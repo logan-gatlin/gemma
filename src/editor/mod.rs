@@ -21,7 +21,7 @@ mod playback;
 mod profiling;
 mod project_preview;
 mod projects;
-mod pull;
+mod reel;
 mod sources;
 mod speaker;
 mod stash;
@@ -33,6 +33,7 @@ mod wires;
 mod worker;
 mod workspace;
 mod wrap;
+pub use disk::{FULL, plain, stage};
 use layout::CardLayout;
 use placement::GroupMove;
 use view::Change;
@@ -41,7 +42,7 @@ use wires::{PortLayout, WirePath};
 use crate::shot::Scene;
 use document::{NEW_PORT, TOO_FEW};
 use futures::{StreamExt, channel::mpsc::UnboundedReceiver};
-use gemma::{Connection, Endpoint, words};
+use gemma::{Connection, Endpoint, ui_metrics::PORT_RADIUS, words};
 use gpui::{
     Bounds, Context, FocusHandle, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
     Pixels, Point, ScrollDelta, Window, point, px, size,
@@ -126,15 +127,14 @@ impl Camera {
     }
 }
 
-const FALLBACK_WIDTH: f32 = layout::FIELD + 2. * INSET;
+const FALLBACK_WIDTH: f32 = layout::FIELD + 2. * (RAIL + layout::GAP);
 const HEADER: f32 = 32.;
 const BODY_MARGIN: f32 = 17.;
 const BODY_TOP: f32 = HEADER + BODY_MARGIN;
 const ROW: f32 = 46.;
-const PORT_RADIUS: f32 = 14.;
 const FACE_INSET: f32 = 3.;
-const PORT_DIVIDER: f32 = 38.;
-const INSET: f32 = PORT_DIVIDER + layout::GAP;
+const RAIL: f32 = 68.;
+const BARE_RAIL: f32 = 38.;
 
 const fn side_rail(housing: gemma::Housing) -> f32 {
     match housing {
@@ -144,7 +144,7 @@ const fn side_rail(housing: gemma::Housing) -> f32 {
 }
 
 const fn port_inset(housing: gemma::Housing) -> f32 {
-    (PORT_DIVIDER + FACE_INSET + side_rail(housing)) * 0.5
+    (RAIL + FACE_INSET + side_rail(housing)) * 0.5
 }
 
 fn lay_out(layouts: &mut HashMap<String, CardLayout>, id: String, layout: CardLayout) -> bool {
@@ -379,11 +379,15 @@ pub struct Editor {
     authoring: view::Authoring,
     files: files::Files,
     remembered: Option<std::path::PathBuf>,
+    lasting: Option<f64>,
     pointer: Pos,
     place: Option<Pos>,
     remark: Option<view::Remark>,
+    haul: Option<view::Haul>,
     inspector: Option<String>,
     film: Option<film::Film>,
+    wanted: Option<reel::Order>,
+    reel: Option<reel::Reel>,
     album: project_preview::Camera,
     faces: Arc<view::Faces>,
 }
@@ -506,11 +510,15 @@ impl Editor {
             authoring: view::Authoring::new(window, cx),
             files: Default::default(),
             remembered: None,
+            lasting: None,
             pointer: Pos::default(),
             place: None,
             remark: None,
+            haul: None,
             inspector: None,
             film: None,
+            wanted: None,
+            reel: None,
             album: Default::default(),
             faces: Default::default(),
         }
@@ -546,24 +554,27 @@ impl Editor {
             }
             _ => return Change::All,
         };
-        let same = |id: &String| {
-            let shown = old.displays.get(id).zip(new.displays.get(id));
-            shown.is_none_or(|(a, b)| std::sync::Arc::ptr_eq(a, b))
-                && old.errors.get(id) == new.errors.get(id)
-        };
-        let mut ids: HashSet<_> = (new.displays.keys())
-            .chain(old.errors.keys())
-            .chain(new.errors.keys())
-            .filter(|id| !same(id))
-            .chain(self.worker.scrubbed())
-            .cloned()
-            .collect();
+        let mut faces = HashSet::new();
+        let mut cards = HashSet::new();
+        let drawn = new.displays.keys().chain(old.errors.keys());
+        for id in drawn.chain(new.errors.keys()) {
+            let failed = old.errors.get(id) != new.errors.get(id);
+            match old.displays.get(id).zip(new.displays.get(id)) {
+                Some((a, b)) if !failed && std::sync::Arc::ptr_eq(a, b) => {}
+                Some((a, b)) if !failed && a.same_case(b) => _ = faces.insert(id.clone()),
+                None if !failed => {}
+                _ => _ = cards.insert(id.clone()),
+            }
+        }
         let mut groups = self.group_cards().peekable();
         if groups.peek().is_some() && (old.flowing != new.flowing || old.errors != new.errors) {
-            ids.extend(groups.map(str::to_owned));
+            cards.extend(groups.map(str::to_owned));
         }
-        if !ids.is_empty() {
-            Change::Cards(ids)
+        if !faces.is_empty() && matches!(reply, Reply::Frame(_)) {
+            Change::Values { faces, cards }
+        } else if !faces.is_empty() || !cards.is_empty() {
+            cards.extend(faces);
+            Change::Cards(cards)
         } else if old.flowing != new.flowing
             || old.sample != new.sample
             || !self.worker.status.looks_like(status)
@@ -615,8 +626,7 @@ impl Editor {
         }
         if matches!(
             reply,
-            Reply::Scrub(..)
-                | Reply::Disk(..)
+            Reply::Disk(..)
                 | Reply::RestoreFailed(_)
                 | Reply::SourcesChanged(_)
                 | Reply::ReloadStatus(_)
@@ -628,7 +638,6 @@ impl Editor {
             let change = match reply {
                 Reply::SimulationDue | Reply::SourcesChanged(_) | Reply::Nudge => Change::Nothing,
                 Reply::Transport(_) => Change::Panels,
-                Reply::Scrub(..) => Change::Cards(HashSet::new()),
                 _ => Change::All,
             };
             let disk = matches!(reply, Reply::Disk(..));
@@ -636,12 +645,7 @@ impl Editor {
             if disk {
                 self.picture_later(cx);
             }
-            return match change {
-                Change::Cards(_) => {
-                    Change::Cards(self.worker.scrubbed().cloned().into_iter().collect())
-                }
-                change => change,
-            };
+            return change;
         }
         let mut change = self.effect(&reply);
         let first_run = matches!(
@@ -823,12 +827,6 @@ impl Editor {
             {
                 self.selected_wire = None;
             }
-            self.controls
-                .dark
-                .retain(|target, _| snapshot.interfaces.contains_key(&target.node));
-            self.controls
-                .expanded
-                .retain(|target| snapshot.interfaces.contains_key(&target.node));
             if let Some(source) = &self.wire_source
                 && match source {
                     WireSource::Output(_) => !source.socket().stands(snapshot),
@@ -890,10 +888,8 @@ impl Editor {
                     continue;
                 }
                 let layout = CardLayout::measured(
-                    kind,
                     &t.interface,
                     &t.display.widgets,
-                    &HashSet::new(),
                     &t.metadata.name,
                     &|label, role| self.typography.width(label, role),
                 )
@@ -947,17 +943,16 @@ impl Editor {
         if self.part_cards() {
             change = Change::All;
         }
+        self.meet_entry();
         if save && (!package || library_changed) {
             self.save_workspace();
         }
         if full_layout || !changed.is_empty() {
             self.update_hover();
         }
-        if let Change::Cards(ids) = &mut change
-            && !changed.is_empty()
-        {
-            ids.extend(self.group_cards().map(str::to_owned));
-            ids.extend(changed);
+        if !changed.is_empty() {
+            let groups: Vec<_> = self.group_cards().map(str::to_owned).collect();
+            self.canvas.owe(groups.into_iter().chain(changed));
         }
         change
     }
@@ -977,32 +972,7 @@ impl Editor {
             if changed.is_some_and(|set| !set.contains(id)) {
                 continue;
             }
-            let displays = &self.worker.previews.displays;
-            let widgets = displays.get(id).map_or(&[][..], |d| &d.widgets);
-            for widget in widgets {
-                let display::Widget::Details {
-                    id: key,
-                    label,
-                    children,
-                    components: true,
-                } = widget
-                else {
-                    continue;
-                };
-                if self.patched(id, children) {
-                    let target = layout::details_target(id, key, label);
-                    if self.controls.expanded.insert(target.clone())
-                        && self
-                            .controls
-                            .pull
-                            .as_ref()
-                            .is_some_and(|p| p.target == target)
-                    {
-                        self.controls.pull = None;
-                    }
-                }
-            }
-            let mut layout = self.measured(node, spec, self.openings(id));
+            let mut layout = self.measured(node, spec);
             self.cables.reserve_rows(id, &mut layout);
             self.measure_layout |= layout.needs_measurement();
             self.canvas.owe([id.clone()]);
@@ -1043,36 +1013,14 @@ impl Editor {
         displays.get(id).map_or(&[][..], |display| &display.widgets)
     }
 
-    fn measured<'a>(
-        &'a self,
-        node: &'a gemma::Node,
-        spec: &'a gemma::Interface,
-        openings: impl Into<layout::Openings<'a>>,
-    ) -> CardLayout {
+    fn measured(&self, node: &gemma::Node, spec: &gemma::Interface) -> CardLayout {
         let definition = self.worker.library.get(&node.kind);
-        let title = definition.map_or(node.kind.as_str(), |t| t.metadata.name.as_str());
+        let name = definition.map_or(node.kind.as_str(), |t| t.metadata.name.as_str());
+        let title = spec.labels.title.as_deref().unwrap_or(name);
         let housing = definition.map(|t| t.metadata.housing).unwrap_or_default();
-        let openings: layout::Openings = openings.into();
         let width = |label: &str, role| self.typography.width(label, role);
         let widgets = self.widgets(&node.id);
-        CardLayout::measured(&node.id, spec, widgets, openings, title, &width).with_housing(housing)
-    }
-
-    fn shut_card(&self, id: &str) -> Option<CardLayout> {
-        let mut nodes = self.worker.snapshot.graph.nodes.iter();
-        let node = nodes.find(|node| node.id == id)?;
-        let held = self.widgets(id).iter().filter_map(|widget| match widget {
-            display::Widget::Details {
-                id: key,
-                label,
-                children,
-                components: true,
-            } if self.patched(id, children) => Some(layout::details_target(id, key, label)),
-            _ => None,
-        });
-        let held = held.collect();
-        let spec = self.worker.snapshot.interfaces.get(id)?;
-        Some(self.measured(node, spec, &held))
+        CardLayout::measured(spec, widgets, title, &width).with_housing(housing)
     }
 
     fn card_data<'a>(&'a self, id: &'a str) -> CardData<'a> {
@@ -1113,12 +1061,14 @@ impl Editor {
                 let spare = card.layout.has_spare(spec, input).then_some(NEW_PORT);
                 let names = ports.keys().chain(ghosts).map(String::as_str);
                 for (i, port) in names.chain(spare).enumerate() {
-                    if card.layout.hidden.contains(&(input, i)) {
-                        continue;
-                    }
                     let delta = local - layout.offset(input, i);
                     let add_port = i >= ports.len();
-                    if delta.y.abs() > px(PORT_RADIUS) {
+                    let low = if add_port {
+                        layout.foot(input, i)
+                    } else {
+                        PORT_RADIUS
+                    };
+                    if delta.y < px(-PORT_RADIUS) || delta.y > px(low) {
                         continue;
                     }
                     let holding = self
@@ -1127,15 +1077,12 @@ impl Editor {
                         .is_some_and(|w| input != w.from_input());
                     let inside = if add_port {
                         let edge = px(if holding {
-                            cable::APPROACH
+                            -cable::APPROACH
                         } else {
-                            -PORT_RADIUS
+                            PORT_RADIUS
                         });
-                        if input {
-                            delta.x >= edge && local.x < card.layout.bounds.size.width - px(INSET)
-                        } else {
-                            delta.x <= -edge && local.x >= px(INSET)
-                        }
+                        let along = if input { delta.x } else { -delta.x };
+                        along >= -edge && along <= px(RAIL - layout.inset)
                     } else {
                         let attached = self.worker.snapshot.graph.connections.iter().any(|link| {
                             let end = if input { &link.to } else { &link.from };
@@ -1145,7 +1092,8 @@ impl Editor {
                             cable::Port::new(input, attached).hit_span(input, holding);
                         let right =
                             if input && spec.pinned_input(port) == Some(gemma::PinnedInput::Open) {
-                                f32::from(card.layout.bounds.size.width) - INSET - layout.inset
+                                f32::from(card.layout.bounds.size.width - card.layout.inner(false))
+                                    - layout.inset
                             } else {
                                 right
                             };
@@ -1424,73 +1372,6 @@ impl Editor {
         repaint
     }
 
-    fn reveal_components(&mut self) {
-        let Some(source) = self
-            .wire_source
-            .as_ref()
-            .filter(|w| !w.from_input())
-            .map(WireSource::anchor)
-        else {
-            return;
-        };
-        let pointer = self.camera.unproject(self.pointer);
-        let Some((id, None)) = self.node_at(pointer) else {
-            return;
-        };
-        let Some(shape) = self
-            .worker
-            .snapshot
-            .interfaces
-            .get(&source.node)
-            .and_then(|s| s.outputs.get(&source.port))
-        else {
-            return;
-        };
-        let card = self.card_data(id);
-        let Some(display) = card.display else { return };
-        let local = pointer - self.positions[id];
-        let target = display
-            .widgets
-            .iter()
-            .zip(&card.layout.widgets)
-            .find_map(|(widget, rect)| {
-                let display::Widget::Details {
-                    id: name,
-                    label,
-                    children,
-                    components: true,
-                } = widget
-                else {
-                    return None;
-                };
-                if !rect.children.is_empty() {
-                    return None;
-                }
-                let over = rect.bounds.contains(&local)
-                    || card.layout.colors.iter().any(|(c, bounds)| {
-                        bounds.contains(&local)
-                            && name.as_deref() == Some(&format!("components:{}", c.binding))
-                    });
-                let accepts = over
-                    && children.iter().any(|child| {
-                        let display::Widget::Ports {
-                            input: Some(key), ..
-                        } = child
-                        else {
-                            return false;
-                        };
-                        card.spec
-                            .inputs
-                            .get(key)
-                            .is_some_and(|port| port.takes(shape))
-                    });
-                accepts.then(|| layout::details_target(id, name, label))
-            });
-        if let Some(target) = target {
-            self.slide_section(target, 0., true);
-        }
-    }
-
     fn hover(&mut self, e: &MouseMoveEvent, _: &mut Window, cx: &mut Context<Self>) {
         self.pointer = e.position;
         let held = self.drag.is_some() || self.wire_source.is_some();
@@ -1516,14 +1397,13 @@ impl Editor {
             });
             cx.notify();
         }
-        self.reveal_components();
         match &self.drag {
             Some(Drag::Control(drag)) => {
                 let mut drag = drag.clone();
                 let pointer = if e.dragging() && drag.relative() {
                     drag.travel.motion(
                         e.position,
-                        matches!(drag.gesture, controls::Gesture::Rotary { .. }),
+                        matches!(drag.gesture, controls::Gesture::Scrub { turn: true, .. }),
                         window,
                         cx,
                     )
@@ -1912,7 +1792,7 @@ mod camera_tests {
     fn zoom_limits_preserve_port_hits_and_drag_offsets() {
         let mut camera = Camera::default();
         let node = pos(-85., 230.);
-        let mut layout = PortLayout::new(FALLBACK_WIDTH, 0, 2);
+        let mut layout = PortLayout::new(FALLBACK_WIDTH, [vec![28.; 0], vec![28.; 2]]);
         layout.finish(160.);
         let socket = layout.offset(false, 1);
         let pointer = pos(222., 55.);

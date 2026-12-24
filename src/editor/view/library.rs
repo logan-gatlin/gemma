@@ -7,15 +7,12 @@ mod tiles;
 use super::{menu::Whose, *};
 use crate::editor::{
     layout::Type,
-    motion::{self, Slide},
+    motion::{self, MOVE, QUICK, Slide},
     sources::{home_of, split},
     stash::{Saved, nodes::SHELF},
 };
 use flight::Flight;
-use gemma::{
-    profiler,
-    ui_metrics::{AMBER, INK},
-};
+use gemma::{profiler, ui_metrics::INK};
 use gpui::{AnyView, App, Entity, Focusable, ScrollHandle, StyleRefinement, WeakEntity};
 use gpui_component::input::{self, InputEvent, InputState};
 use marks::Pose;
@@ -26,7 +23,7 @@ use std::sync::Arc;
 use wall::{HEAD, Scroll, Way};
 
 gpui::actions!(gemma, [OpenLibrary, ReplaceNode]);
-const CANVAS_CONTEXT: &str = "GemmaCanvas";
+pub(super) const CANVAS_CONTEXT: &str = "GemmaCanvas";
 
 const CAPTION: f32 = 96.;
 const CAPTION_GAP: f32 = 28.;
@@ -47,15 +44,6 @@ const LIFT: f32 = 2.5;
 const GROWTH: f32 = 0.07;
 const GROWTH_HEIGHT: f32 = 4.;
 
-const OPEN: u64 = 260;
-const SHUT: u64 = 200;
-const RISE: u64 = 130;
-const FRAME: u64 = 200;
-const SHUFFLE: u64 = 240;
-const TURN: u64 = 240;
-
-const WARNING: u32 = 0xffc570;
-const SAID: u32 = 0xc3cbcd;
 pub(super) const FAINT: u32 = 0x5f6460;
 const FAULT: u32 = 0xa53527;
 const PACKAGE: f32 = 120.;
@@ -126,7 +114,7 @@ impl Trace {
             };
         };
         Self {
-            bounds: flight::between(old.bounds, bounds, t),
+            bounds: motion::between(old.bounds, bounds, t),
             opacity: old.opacity + (1. - old.opacity) * t,
             most: old.most.max(new.most),
         }
@@ -247,10 +235,6 @@ impl Tray {
             }
         })
         .detach();
-        cx.background_spawn(async {
-            instruments::picker::color_wheel();
-        })
-        .detach();
         Self {
             search,
             open: Slide::rest(0.),
@@ -294,7 +278,7 @@ impl Tray {
         lifted.and_then(|key| self.plan.find(key)).unwrap_or(0)
     }
 
-    fn spot(&self) -> Option<&Spot> {
+    pub(super) fn spot(&self) -> Option<&Spot> {
         self.plan.spots.get(self.at())
     }
 
@@ -305,14 +289,14 @@ impl Tray {
         let now = Instant::now();
         let (key, group) = (spot.key.clone(), spot.group);
         if self.frame.end() != group as f32 {
-            self.frame.go(group as f32, motion::span(FRAME), now);
+            self.frame.go(group as f32, motion::span(MOVE), now);
         }
         if self.lifted.as_ref() == Some(&key) {
             return;
         }
         let mut go = |key: String, to| {
             let lift = self.lifts.entry(key).or_insert(Slide::rest(0.));
-            lift.go(to, motion::span(RISE), now);
+            lift.go(to, motion::span(QUICK), now);
         };
         if let Some(old) = self.lifted.take() {
             go(old, 0.);
@@ -392,7 +376,7 @@ impl Tray {
             from.shift(after - before);
             self.shuffle = Some(Shuffle {
                 from,
-                slide: Slide::new(0., 1., motion::span(SHUFFLE), now),
+                slide: Slide::new(0., 1., motion::span(MOVE), now),
             });
         } else {
             self.shuffle = None;
@@ -421,12 +405,11 @@ impl Tray {
     }
 
     fn advance(&mut self, open: bool, packages: bool, now: Instant) -> bool {
-        let span = if open { OPEN } else { SHUT };
         self.open
-            .go(f32::from(u8::from(open)), motion::span(span), now);
+            .go(f32::from(u8::from(open)), motion::span(MOVE), now);
         let packages = f32::from(u8::from(packages));
         if self.open.at(now) > 0. {
-            self.turned.go(packages, motion::span(TURN), now);
+            self.turned.go(packages, motion::span(MOVE), now);
         } else {
             self.turned = Slide::rest(packages);
         }
@@ -605,22 +588,6 @@ pub(super) fn head() -> Div {
         .bg(instruments::ramp(0x2b3134, 0x22272a))
         .border_b_1()
         .border_color(rgb(0x0b0d0e))
-}
-
-pub(super) fn tool() -> Div {
-    row()
-        .flex_none()
-        .h(px(36.))
-        .px(px(13.))
-        .gap(px(7.))
-        .rounded(px(6.))
-        .border_1()
-        .border_color(rgb(0x121618))
-        .bg(rgb(0x363e42))
-        .hover(|s| s.bg(rgb(0x465056)))
-        .cursor_pointer()
-        .text_size(px(13.))
-        .font_weight(FontWeight::MEDIUM)
 }
 
 impl Editor {
@@ -875,22 +842,19 @@ impl Editor {
         self.tray.open.at(now)
     }
 
-    pub(crate) fn bind_library_keys(cx: &mut App) {
-        cx.bind_keys([
-            gpui::KeyBinding::new("tab", OpenLibrary, Some(CANVAS_CONTEXT)),
-            gpui::KeyBinding::new("shift-tab", ReplaceNode, Some(CANVAS_CONTEXT)),
-        ]);
-    }
-
     pub(super) fn library_shortcuts(surface: Div, cx: &Context<Self>) -> Div {
         surface
             .key_context(CANVAS_CONTEXT)
             .on_action(cx.listener(|this, _: &OpenLibrary, window, cx| {
-                this.toggle_library(false, Some(this.pointer), window, cx);
+                if !this.next_answer(false, cx) {
+                    this.toggle_library(false, Some(this.pointer), window, cx);
+                }
                 cx.notify();
             }))
             .on_action(cx.listener(|this, _: &ReplaceNode, window, cx| {
-                this.toggle_library(true, Some(this.pointer), window, cx);
+                if !this.next_answer(true, cx) {
+                    this.toggle_library(true, Some(this.pointer), window, cx);
+                }
                 cx.notify();
             }))
     }
@@ -1132,9 +1096,9 @@ impl Editor {
                         .right_0()
                         .h(px(BANNER))
                         .px(px(PAD))
-                        .bg(rgb(0x36291e))
+                        .bg(rgb(PANEL))
                         .text_size(px(13.))
-                        .text_color(rgb(WARNING))
+                        .text_color(rgb(AMBER))
                         .child(div().line_clamp(2).child(trouble.reason)),
                 )
             })
@@ -1318,7 +1282,11 @@ impl Editor {
             None => meta.description.clone(),
         });
         let title = ware.map_or(&meta.name, |ware| &ware.saved.name);
-        let interface = &kind.interface;
+        let unknown = gemma::Interface::default();
+        let interface = match ware {
+            Some(ware) => self.ports_of(&ware.saved, kind).unwrap_or(&unknown),
+            None => &kind.interface,
+        };
         let mut style = window.text_style();
         style.font_family = fonts::TEXT.into();
         let width = |text: &str, size: f32, weight| {
@@ -1437,7 +1405,7 @@ impl Editor {
                         div()
                             .text_size(px(13.))
                             .line_height(px(19.))
-                            .text_color(rgb(if bad { WARNING } else { SAID }))
+                            .text_color(rgb(if bad { AMBER } else { TEXT }))
                             .line_clamp(2)
                             .text_ellipsis()
                             .child(text),
@@ -1641,6 +1609,7 @@ impl Editor {
             kept.insert(spot.key.clone(), device);
         }
         self.develop_photos(&photos, self.photo_room(window), cx);
+        self.look_up_ports(cx);
         let library = &self.worker.library;
         kept.extend(
             (old.into_iter()).filter(|(kind, _)| library.get(kind).is_some_and(|kind| kind.listed)),
@@ -1725,13 +1694,7 @@ impl Editor {
     }
 
     fn clear_key(&self, cx: &Context<Self>) -> Div {
-        tool().justify_center().child("Clear search").on_mouse_down(
-            MouseButton::Left,
-            cx.listener(|this, _, window, cx| {
-                cx.stop_propagation();
-                this.clear_search(window, cx);
-            }),
-        )
+        button("Clear search", false, cx, Self::clear_search)
     }
 
     fn ticket(&self, spot: &Spot, lift: f32) -> Div {

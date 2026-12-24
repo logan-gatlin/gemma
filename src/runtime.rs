@@ -2,7 +2,7 @@ use crate::bun::{Bun, Interrupt, PlanStep, Response};
 use crate::scripts::{Scripts, embedded_prelude, embedded_ui};
 use std::path::{Path, PathBuf};
 use std::{
-    collections::{BTreeMap, HashMap, VecDeque},
+    collections::{BTreeMap, HashMap, HashSet, VecDeque},
     sync::{
         Arc,
         atomic::{AtomicBool, Ordering},
@@ -11,7 +11,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use serde::de::DeserializeOwned;
+use serde::{Deserialize, de::DeserializeOwned};
 use serde_json::json;
 use thiserror::Error;
 
@@ -50,6 +50,9 @@ pub mod ui_metrics {
     pub const GAP: f32 = 7.;
     pub const TIGHT_GAP: f32 = 4.;
     pub const SECTION_GAP: f32 = 2. * GAP;
+    pub const PORT_RADIUS: f32 = 14.;
+    pub const PORT_LINE: f32 = 12.;
+    pub const PORT_STEP: f32 = 2. * PORT_RADIUS + PORT_LINE + GAP;
     pub const DISPLAY_RADIUS: f32 = 8.;
     pub const CONTROL_RADIUS: f32 = 4.;
     pub const DETAIL_RADIUS: f32 = 2.;
@@ -59,7 +62,7 @@ pub mod ui_metrics {
     pub const GLASS: u32 = 0x142326;
     pub const MINT: u32 = 0x78edcb;
     pub const AMBER: u32 = 0xffb45c;
-    pub const RED: u32 = 0xff9386;
+    pub const RED: u32 = 0xff6f63;
     pub const CHECKS: [u32; 2] = [0xe2e6e7, 0xb0b9bc];
 }
 
@@ -92,6 +95,22 @@ pub struct Metadata {
     pub delay: Option<String>,
     pub remembers: bool,
     pub connected: bool,
+    pub view: Vec<String>,
+}
+
+impl Metadata {
+    pub fn views(&self, key: &str) -> bool {
+        self.view.iter().any(|name| name == key)
+    }
+
+    fn look(&self, config: &Values) -> Values {
+        let keys = self.view.iter();
+        let look = keys.filter_map(|key| {
+            let value = config.get(key).or_else(|| self.config.get(key));
+            Some((key.clone(), value?.clone()))
+        });
+        look.collect()
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -104,6 +123,24 @@ pub struct Picture {
     pub width: u32,
     pub height: u32,
     pub pixels: Vec<u8>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct Reel {
+    pub seconds: Option<f64>,
+    pub sound: bool,
+    pub nodes: HashSet<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, serde::Deserialize)]
+#[serde(untagged)]
+pub enum Verdict {
+    Fault {
+        message: String,
+        place: Option<(usize, usize)>,
+    },
+    Sound(bool),
+    Unknown,
 }
 
 struct Memo<T> {
@@ -148,7 +185,7 @@ impl<T: Clone> Memo<T> {
 #[derive(Default)]
 struct PortCache {
     inputs: Memo<Interface>,
-    outputs: Memo<(crate::Ports, crate::Components, BTreeMap<String, String>)>,
+    outputs: Memo<(crate::Ports, BTreeMap<String, String>)>,
 }
 
 pub struct Engine {
@@ -238,6 +275,12 @@ impl Engine {
     }
 
     pub fn resolve(&mut self, kind: &str, config: &Values) -> Result<Interface, Error> {
+        let mut interface = self.resolve_plain(kind, config)?;
+        interface.config.extend(self.metadata[kind].look(config));
+        Ok(interface)
+    }
+
+    fn resolve_plain(&mut self, kind: &str, config: &Values) -> Result<Interface, Error> {
         let mut interface = self.resolve_inputs(kind, kind, config, &[], &Default::default())?;
         let shapes = crate::graph::InputShapes {
             levels: Vec::new(),
@@ -279,11 +322,7 @@ impl Engine {
             connected,
             feedback
         ]);
-        (
-            interface.outputs,
-            interface.output_components,
-            interface.labels.outputs,
-        ) = self
+        (interface.outputs, interface.labels.outputs) = self
             .ports
             .outputs
             .resolve(&payload, || ask(&mut self.runtime, id, kind, &payload))?;
@@ -434,12 +473,14 @@ impl Engine {
                         "spread": inputs.levels.iter().map(|level| &level.ports).collect::<Vec<_>>(),
                         "interface": spec,
                     });
+                    let look = self.metadata[&step.node.kind].look(&step.node.config);
                     plan.push(PlanStep {
                         id: step.node.id.clone(),
-                        json: serde_json::to_vec(&json)?,
+                        json: serde_json::to_vec(&json)?.into(),
+                        look: serde_json::to_vec(&look)?,
                     });
                 }
-                self.collect(&step, &mut spec, &inputs);
+                self.finish(&step, &mut spec, &inputs);
                 if group.feedback && interfaces[&step.node.id].outputs != spec.outputs {
                     return Err(GraphError::FeedbackType(vec![step.node.id.clone()]).into());
                 }
@@ -447,6 +488,12 @@ impl Engine {
             }
         }
         Ok(interfaces)
+    }
+
+    fn finish(&self, step: &Step<'_>, spec: &mut Interface, inputs: &crate::graph::InputShapes) {
+        self.collect(step, spec, inputs);
+        let look = self.metadata[&step.node.kind].look(&step.node.config);
+        spec.config.extend(look);
     }
 
     fn collect(&self, step: &Step<'_>, spec: &mut Interface, inputs: &crate::graph::InputShapes) {
@@ -635,6 +682,7 @@ impl Engine {
             driven: vec![],
             ears: Ears::default(),
             film: None,
+            performing: false,
             scout: None,
             watched: None,
             sent: vec![],
@@ -655,16 +703,6 @@ impl Engine {
         Ok(interfaces)
     }
 
-    pub fn preview_number(
-        &mut self,
-        event: &serde_json::Value,
-    ) -> Result<serde_json::Value, Error> {
-        let response = self
-            .request(json!(["previewNumber", event]))
-            .map_err(Error::Execution)?;
-        decode(response)
-    }
-
     fn request(&mut self, payload: serde_json::Value) -> Result<Response, String> {
         self.runtime.request(&payload)
     }
@@ -681,6 +719,7 @@ pub struct LiveGraph {
     beats: Vec<Beat>,
     driven: Vec<Driven>,
     ears: Ears,
+    performing: bool,
     film: Option<Offline>,
     scout: Option<Scout>,
     watched: Option<Watched>,
@@ -836,6 +875,32 @@ impl LiveGraph {
         })))
     }
 
+    pub fn photo(&mut self, from: &Endpoint) -> Result<Option<Picture>, Error> {
+        let found = self.engine.request(json!(["photo", from.node, from.port]));
+        let Response::Blocks { json, mut blocks } = found.map_err(Error::Execution)? else {
+            return Ok(None);
+        };
+        let (width, height) = serde_json::from_slice(&json)?;
+        Ok(blocks.pop().map(|pixels| Picture {
+            width,
+            height,
+            pixels,
+        }))
+    }
+
+    pub fn reel(&mut self, id: &str) -> Result<Reel, Error> {
+        let found = self.engine.request(json!(["reel", id]));
+        decode(found.map_err(Error::Execution)?)
+    }
+
+    pub fn check(&mut self, node: &str, key: &str, text: &str) -> Result<Poll<Verdict>, Error> {
+        let found = self.engine.request(json!(["check", node, key, text]));
+        match found.map_err(Error::Execution)? {
+            Response::Json(json) if json == b"\"late\"" => Ok(Poll::Pending),
+            found => decode(found).map(Poll::Ready),
+        }
+    }
+
     pub async fn register(&mut self, kind: &str, source: &str) -> Result<(), Error> {
         self.engine.register(kind, source).await
     }
@@ -844,11 +909,18 @@ impl LiveGraph {
         self.engine.metadata(kind)
     }
 
+    pub fn resolve(&mut self, kind: &str, config: &Values) -> Result<Interface, Error> {
+        self.engine.resolve(kind, config)
+    }
+
     pub fn template(&mut self, kind: &str) -> Result<(Interface, serde_json::Value), Error> {
-        let interface = self.engine.resolve(kind, &Values::new())?;
+        let defaults = Values::new();
+        let mut interface = self.engine.resolve_plain(kind, &defaults)?;
         let display =
             self.engine
                 .resolve_request(kind, kind, json!(["preview", kind, interface]))?;
+        let look = self.engine.metadata[kind].look(&defaults);
+        interface.config.extend(look);
         Ok((interface, display))
     }
 
@@ -929,7 +1001,7 @@ impl LiveGraph {
             Some(&self.interfaces),
             Pass::Once,
         )?;
-        self.engine.collect(&step, &mut spec, &inputs);
+        self.engine.finish(&step, &mut spec, &inputs);
         Ok(spec)
     }
 
@@ -943,6 +1015,25 @@ impl LiveGraph {
         self.interfaces = interfaces;
         self.idle_requests = None;
         Ok(())
+    }
+
+    pub fn look(&mut self, node: &Node, values: &Values) -> Result<bool, Error> {
+        let meta = &self.engine.metadata[&node.kind];
+        if values.is_empty() || !values.keys().all(|key| meta.views(key)) {
+            return Ok(false);
+        }
+        let mut look = meta.look(&node.config);
+        look.extend(values.clone());
+        let told = self.engine.runtime.look(&node.id, &json!(look));
+        told.map_err(|message| Error::Resolve {
+            id: node.id.clone(),
+            kind: node.kind.clone(),
+            message,
+        })?;
+        if let Some(spec) = self.interfaces.get_mut(&node.id) {
+            spec.config.extend(look);
+        }
+        Ok(true)
     }
 
     pub fn simulation_hz(&self) -> u32 {
@@ -1018,6 +1109,15 @@ impl LiveGraph {
         std::mem::take(&mut self.sent)
     }
 
+    pub fn perform(&mut self, performing: bool) -> Result<bool, Error> {
+        if self.performing == performing {
+            return Ok(false);
+        }
+        let result = self.engine.request(json!(["perform", performing]));
+        self.performing = performing;
+        decode(result.map_err(Error::Execution)?)
+    }
+
     pub fn touch(&mut self, news: &[News]) -> Result<(), Error> {
         let result = self.engine.request(json!(["touch", news]));
         result.map(drop).map_err(Error::Execution)
@@ -1050,8 +1150,10 @@ impl LiveGraph {
         if let Some(watched) = watched {
             self.watched.get_or_insert_default().update(watched);
         }
+        let restarted = std::mem::take(&mut self.engine.runtime.restarted);
+        self.performing &= !restarted;
         Ok(Progress {
-            restarted: std::mem::take(&mut self.engine.runtime.restarted),
+            restarted,
             ..progress
         })
     }
@@ -1108,7 +1210,7 @@ impl LiveGraph {
         self.engine
             .request(json!(["reset"]))
             .map_err(Error::Execution)?;
-        self.engine.runtime.restarted = false;
+        self.performing &= !std::mem::take(&mut self.engine.runtime.restarted);
         self.idle_requests = None;
         self.film = None;
         self.results.clear();

@@ -1,4 +1,5 @@
 import { boolean, gp, instruments, number, role, string, ui, union } from "@gemma/core";
+import { words } from "./slips.js";
 
 const blank = /\{(\p{L}(?: ?[\p{L}\p{M}\p{N}_-]){0,40})(?::(0{1,20})(?:\.(0{1,20}))?)?\}/gu;
 const line = 19, most = 1200;
@@ -22,8 +23,7 @@ function partsOf(text) {
 const names = text => [...new Set(partsOf(text).map(({ name }) => name).filter(Boolean))];
 
 function written(value, { places, width }) {
-  if (typeof value !== "number") return String(value);
-  if (!width) return String(Number(value.toPrecision(12)));
+  if (typeof value !== "number" || !width) return words(value);
   const size = Math.abs(value).toFixed(places);
   return (value < 0 && Number(size) ? "-" : "") + size.padStart(width, "0");
 }
@@ -33,9 +33,9 @@ function pieces(text, ports) {
   let room = most;
   for (const part of partsOf(text)) {
     const port = ports[part.name], known = port?.connected && port.value !== null;
-    const words = (known ? written(port.value, part) : part.whole).slice(0, Math.max(0, room)).toWellFormed();
-    if (words) shown.push({ text: words, ...part.name && { blank: known ? "filled" : "open" } });
-    room -= words.length;
+    const text = (known ? written(port.value, part) : part.whole).slice(0, Math.max(0, room)).toWellFormed();
+    if (text) shown.push({ text, ...part.name && { blank: known ? "filled" : "open" } });
+    room -= text.length;
   }
   return shown;
 }
@@ -74,10 +74,10 @@ export default {
     return { text };
   },
   display({ config: { text }, ports }) {
-    const jacks = names(text), rows = Math.max(5, 2 * jacks.length), height = rows * line + 43;
+    const jacks = names(text), { jack } = instruments, rows = Math.max(5, Math.ceil(jack * jacks.length / line)), height = rows * line + 43;
     let paper = ui.textEditor("text", { page: {
       sheet: true, rows, hint: "Write text…\n{name} makes a port", ...jacks.length && { shows: pieces(text, ports) } } });
-    for (const [i, input] of jacks.entries()) paper = ui.ports(paper, { input, at: line * (2 * i + 1) / height });
+    for (const [i, input] of jacks.entries()) paper = ui.ports(paper, { input, at: (line + jack * i) / height });
     return [ui.column([clip(), ui.ports(paper, { output: "text" })], { gap: "joined" })];
   },
 };

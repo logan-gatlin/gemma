@@ -1,7 +1,7 @@
 import { array, createSound, gp, instruments, sound, ui, union, variadic } from "@gemma/core";
 import { measure, meter, width } from "./meter.js";
 
-const height = 124, pitch = 31, cone = 56;
+const height = 124, pitch = instruments.jack, cone = 56;
 
 function driver(p, y, push) {
   const { draw } = p, { linear } = gp, x = cone + 4, lift = 1 + 0.07 * push, cap = 1 + 0.22 * push;

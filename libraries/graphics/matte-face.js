@@ -9,15 +9,14 @@ function counted({ stage, done, total }) {
   return total ? `${done} of ${total}` : "";
 }
 
-const gauge = (width, state, done) => ui.fixed(width, small.height, instruments.face(width, small.height, p => {
+const gauge = (width, state, done) => instruments.screen(small.height, p => {
   const bar = width - 16, color = state ? amber : mint;
   const share = travel("share", state ? Math.min(1, state.done / state.total || 0) : done ? 1 : 0);
-  p.well(0, 0, width, small.height);
   p.draw.text(8, 16, state ? state.stage : done ? "Done" : "", { color, size: 11.5, maxWidth: bar });
   p.draw.rect(8, 22, bar, 6, { fill: "#30464a", radius: 2 });
   if (share > 0) p.draw.rect(8, 22, Math.max(3, bar * share), 6, { fill: color, radius: 2 });
   if (state) p.draw.text(width - 8, 41, counted(state), { color: ivory, size: 11.5, align: "end", maxWidth: bar });
-}));
+}, width);
 
 const strands = [[10, -3, 50], [14, 2, 72], [18, -4, 58], [23, 3, 76], [27, -2, 46], [31, 4, 70], [36, -3, 62], [40, 4, 74], [44, 2, 44]];
 

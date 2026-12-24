@@ -1,6 +1,5 @@
 mod ahead;
 mod file;
-mod scrub;
 
 use std::{
     collections::{BTreeMap, HashMap, HashSet, VecDeque},
@@ -14,7 +13,7 @@ use std::{
 
 use futures::channel::mpsc as asynchronous;
 use gemma::{
-    Endpoint, Graph, Interface, Routes, Values,
+    Endpoint, Graph, Interface, LiveGraph, Routes, Values, Verdict,
     devices::{Devices, Wish},
     project::moved,
 };
@@ -34,7 +33,7 @@ use super::{
     parts::Displays,
     playback::{Command, Playback, Status},
     sources::{Code, Paths, Sources},
-    stash::{Fit, Fitted, Goal, Note},
+    stash::{Fit, Fitted, Goal, Note, Setup},
     surface::Drawing,
     trace,
     workspace::{self, EMPTY, Layout, Revision, Workspace},
@@ -76,7 +75,7 @@ impl Snapshot {
     }
 }
 
-const NUMBER_ACTION: &str = "$gemma.number";
+pub(super) const EDIT_ACTION: &str = "$gemma.edit";
 const FACE_PATIENCE: Duration = Duration::from_millis(100);
 const DEVELOPING: Duration = Duration::from_millis(4);
 
@@ -210,7 +209,6 @@ struct FrameRequest {
 }
 
 enum Job {
-    StartScrub(mpsc::Receiver<Option<scrub::Sample>>),
     StartAhead(mpsc::Receiver<ahead::Request>),
     Restore(Revision, Option<PathBuf>),
     Reload(Checks),
@@ -220,6 +218,9 @@ enum Job {
     Layout(Option<Vec<String>>, Option<NumberDraft>),
     Frame(FrameRequest),
     Picture(Vec<String>, mpsc::Sender<Option<gemma::Picture>>),
+    Ask(Box<dyn FnOnce(&mut LiveGraph) + Send>),
+    Ports(String, PathBuf, mpsc::Sender<Interface>),
+    Check(Target, String, mpsc::Sender<Verdict>),
     News,
 }
 
@@ -272,7 +273,6 @@ pub struct Edited {
 }
 
 pub enum Reply {
-    Scrub(u64, Option<scrub::Readout>),
     Ahead(ahead::Face),
     Disk(u64, workspace::Event),
     Opened(u64, Result<Option<Box<Arrival>>, String>),
@@ -387,7 +387,7 @@ fn layouts(
 fn evaluate(doc: &mut Document, catalog: &mut Catalog, edit: Edit) -> Reply {
     let _span = gemma::profiler::span("edit");
     let mut edited = Edited::default();
-    let number = matches!(&edit, Edit::Action {name,event,..} if name == NUMBER_ACTION && event["gesture"].is_object());
+    let typed = matches!(&edit, Edit::Action { name, .. } if name == EDIT_ACTION);
     edited.checked = match &edit {
         Edit::Set { id, .. } | Edit::Action { id, .. } => vec![id.clone()],
         Edit::Publish(Destination::Text(target), _) => vec![target.node.clone()],
@@ -484,7 +484,7 @@ fn evaluate(doc: &mut Document, catalog: &mut Catalog, edit: Edit) -> Reply {
             })
             .and_then(|values| {
                 if values.is_empty()
-                    || (number
+                    || (typed
                         && values.iter().all(|(key, value)| {
                             doc.live.interfaces()[&id].config.get(key) == Some(value)
                         }))
@@ -801,6 +801,7 @@ fn serve(
     let mut notified = false;
     let mut flipped = Flipped::default();
     let mut portraits: VecDeque<(Vec<String>, mpsc::Sender<_>)> = VecDeque::new();
+    let mut checking: Option<(Target, String, mpsc::Sender<_>)> = None;
     let mut drawn = Instant::now();
     let mut put_off = None;
     loop {
@@ -812,6 +813,13 @@ fn serve(
             } else {
                 portraits.push_front((nodes, picture));
                 break;
+            }
+        }
+        if let Some((Target { node, key }, text, verdict)) = &checking {
+            let found = doc.live.check(node, key, text);
+            if let Poll::Ready(found) = found.unwrap_or(Poll::Ready(Verdict::Unknown)) {
+                let _ = verdict.send(found);
+                checking = None;
             }
         }
         let wake = clock.progress.next.is_none() && doc.live.shows_clock() || doc.live.restarted();
@@ -838,7 +846,7 @@ fn serve(
             clock.sleep_until_next(now)
         };
         let look = clock.sleep_until_look(now);
-        let developing = (!portraits.is_empty()).then_some(DEVELOPING);
+        let developing = (checking.is_some() || !portraits.is_empty()).then_some(DEVELOPING);
         let wait = [wait.or(look), developing].into_iter().flatten().min();
         let job = if put_off.is_some() && !clock.hides(now, drawn) {
             put_off.take().unwrap()
@@ -880,9 +888,11 @@ fn serve(
             continue;
         }
         let at = match &job {
-            Job::StartScrub(_)
-            | Job::StartAhead(_)
+            Job::StartAhead(_)
             | Job::Picture(..)
+            | Job::Ask(_)
+            | Job::Ports(..)
+            | Job::Check(..)
             | Job::News
             | Job::Edit(
                 _,
@@ -903,14 +913,24 @@ fn serve(
                 notified = true;
             }
         }
-        let reply = if let Job::StartScrub(requests) = job {
-            scrub::start(&catalog.sources, requests, replies);
-            continue;
-        } else if let Job::StartAhead(requests) = job {
+        let reply = if let Job::StartAhead(requests) = job {
             ahead::start(requests, replies);
             continue;
         } else if let Job::Picture(nodes, picture) = job {
             portraits.push_back((nodes, picture));
+            continue;
+        } else if let Job::Ask(ask) = job {
+            ask(&mut doc.live);
+            continue;
+        } else if let Job::Check(target, text, verdict) = job {
+            checking = Some((target, text, verdict));
+            continue;
+        } else if let Job::Ports(kind, folder, ports) = job {
+            let setup = Setup::read(&folder).ok();
+            let config = setup.as_ref().and_then(|setup| Some(&setup.node()?.config));
+            if let Some(found) = config.and_then(|config| doc.live.resolve(&kind, config).ok()) {
+                let _ = ports.send(found);
+            }
             continue;
         } else if let Job::News = job {
             if clock.progress.next.is_none() {
@@ -1114,12 +1134,15 @@ fn serve(
             let refits = edit.refits();
             let interrupt = doc.live.interrupt_handle();
             let reply = interrupt.job(|| evaluate(&mut doc, &mut catalog, edit));
+            let looked = std::mem::take(&mut doc.looked);
             setting |= travel
                 && matches!(&reply, Reply::Edited(Edited { checked, .. }) if !checked.is_empty());
-            if matches!(reply, Reply::Edited(Edited { error: None, .. })) {
+            if !looked && matches!(reply, Reply::Edited(Edited { error: None, .. })) {
                 evaluate_plan = true;
             }
-            if setting {
+            if looked {
+                structural_layout = false;
+            } else if setting {
                 structural_layout = false;
                 let target = clock.target(at);
                 let tick = clock.progress.tick;
@@ -1256,7 +1279,6 @@ pub struct Worker {
     pub library: Library,
     pub snapshot: Snapshot,
     pub previews: Previews,
-    scrub: scrub::Feedback,
     lead: ahead::Lead,
 }
 
@@ -1364,7 +1386,6 @@ impl Worker {
                 library: Library::new(),
                 snapshot: Snapshot::default(),
                 previews: Previews::default(),
-                scrub: scrub::Feedback::default(),
                 lead: ahead::Lead::default(),
             },
             events,
@@ -1410,15 +1431,19 @@ impl Worker {
         self.state == State::Stopped
     }
 
-    pub fn settled(&self) -> bool {
+    pub fn shows_every_edit(&self) -> bool {
         self.state == State::Idle
-            && self.idle_frame.is_some()
             && self.pending.is_empty()
+            && !self.needs_layout
+            && !self.stale_preview
+    }
+
+    pub fn settled(&self) -> bool {
+        self.shows_every_edit()
+            && self.idle_frame.is_some()
             && self.dirty.is_none()
             && self.moved.is_none()
             && !self.restore
-            && !self.needs_layout
-            && !self.stale_preview
     }
 
     pub fn busy(&self, id: &str) -> bool {
@@ -1582,8 +1607,7 @@ impl Worker {
 
     pub fn action(&mut self, id: &str, name: &str, event: Value) -> bool {
         self.lead_action(id, name, &event);
-        let moves = |event: &Value| event["gesture"] == "drag" && event["begin"] == false;
-        if moves(&event)
+        if ahead::moves(&event)
             && let Some((
                 stamp,
                 Edit::Action {
@@ -1594,7 +1618,7 @@ impl Worker {
             )) = self.pending.back_mut()
             && node == id
             && last == name
-            && moves(unsent)
+            && ahead::moves(unsent)
         {
             stamp.at = Instant::now();
             *unsent = event;
@@ -1935,6 +1959,35 @@ impl Worker {
         answer
     }
 
+    pub fn ask<T: Send + 'static>(
+        &self,
+        ask: impl FnOnce(&mut LiveGraph) -> T + Send + 'static,
+    ) -> mpsc::Receiver<T> {
+        let (tell, answer) = mpsc::channel();
+        let ask = Box::new(move |live: &mut LiveGraph| {
+            let _ = tell.send(ask(live));
+        });
+        let _ = self.jobs.send(Job::Ask(ask));
+        answer
+    }
+
+    pub fn ports(&self, kind: String, folder: PathBuf) -> mpsc::Receiver<Interface> {
+        let (ports, answer) = mpsc::channel();
+        let _ = self.jobs.send(Job::Ports(kind, folder, ports));
+        answer
+    }
+
+    pub fn checker(&self, target: Target) -> impl Fn(String) -> mpsc::Receiver<Verdict> + 'static {
+        let jobs = Arc::downgrade(&self.jobs);
+        move |text| {
+            let (verdict, answer) = mpsc::channel();
+            if let Some(jobs) = jobs.upgrade() {
+                let _ = jobs.send(Job::Check(target.clone(), text, verdict));
+            }
+            answer
+        }
+    }
+
     pub fn obsolete(&self, reply: &Reply) -> bool {
         self.stale_preview
             && match reply {
@@ -1954,10 +2007,6 @@ impl Worker {
             if self.state == State::Rendering {
                 self.state = State::Idle;
             }
-            return Ok(());
-        }
-        if let Reply::Scrub(epoch, readout) = reply {
-            self.scrub.receive(epoch, readout);
             return Ok(());
         }
         if let Reply::Ahead(face) = reply {
@@ -2012,7 +2061,6 @@ impl Worker {
                 displays,
                 files,
             } => {
-                self.scrub.reload();
                 self.lead.end();
                 self.jobs
                     .send(Job::CommitUi(library.clone(), port_cap.clone(), files))
@@ -2023,8 +2071,7 @@ impl Worker {
                 self.idle_frame = None;
             }
             Reply::Transport(status) => self.status = status,
-            Reply::Scrub(..)
-            | Reply::Ahead(_)
+            Reply::Ahead(_)
             | Reply::Disk(..)
             | Reply::Opened(..)
             | Reply::SourcesChanged(_)
@@ -2082,16 +2129,7 @@ impl Worker {
                     self.lead.end();
                 }
                 if reloading || replacement.is_some() {
-                    self.scrub.reload();
                     self.lead.reload();
-                } else if !setting
-                    || (error.is_some()
-                        && !self
-                            .pending
-                            .iter()
-                            .any(|(_, edit)| self.scrub.previews(edit)))
-                {
-                    self.scrub.settle();
                 }
                 if let Some((result, modified)) = package {
                     if modified && result.is_ok() {
@@ -2177,9 +2215,6 @@ impl Worker {
                     if layout.late {
                         self.idle_frame = None;
                     }
-                    if self.pending.is_empty() && !passing {
-                        self.scrub.settle();
-                    }
                     layout.flowing = std::mem::take(&mut self.previews.flowing);
                     layout.errors = std::mem::take(&mut self.previews.errors);
                     layout
@@ -2206,7 +2241,6 @@ impl Worker {
                     self.refresh.arrive();
                     self.keep_ahead(&mut previews.displays);
                     self.previews.basis.update(previews.basis);
-                    self.scrub.settle();
                     let wake = previews.shows_clock && !status.active;
                     if !previews.transitioning {
                         self.moving.clear();
@@ -2255,6 +2289,34 @@ mod tests {
             errors,
             ..Default::default()
         }
+    }
+
+    fn lamp(display: &Display) -> Option<[u8; 3]> {
+        use crate::editor::surface::{Command, Fill};
+        let mut lamp = None;
+        for widget in &display.widgets {
+            widget.visit_surfaces(&mut |part| {
+                let Some(drawing) = &part.canvas else {
+                    return;
+                };
+                let last = drawing.commands.iter().rev().nth(1);
+                lamp = match last.map(|command| &**command) {
+                    Some(Command::Rect {
+                        fill: Some(Fill::Solid(color)),
+                        ..
+                    }) => {
+                        let color = gpui::Rgba::from(*color);
+                        Some([color.r, color.g, color.b].map(|n| (n * 255.).round() as u8))
+                    }
+                    _ => None,
+                };
+            });
+        }
+        lamp
+    }
+
+    fn mixed(worker: &Worker) -> Option<[u8; 3]> {
+        lamp(&worker.previews.displays["mix-3"])
     }
 
     async fn next(events: &mut asynchronous::UnboundedReceiver<Reply>) -> Reply {
@@ -2329,8 +2391,8 @@ mod tests {
         let (folder, paths) = Paths::fixture();
         let color = folder.path().join("nodes/color.js");
         let source = std::fs::read_to_string(&color).unwrap().replace(
-            "holds: channels,",
-            "holds: color => { if (color[0] === 1) throw Error('no red'); return true; },",
+            "  when: {",
+            "  validate: { hue: hue => { if (hue === 8) throw Error('no red'); return true; } },\n  when: {",
         );
         std::fs::write(&color, source).unwrap();
         {
@@ -2340,17 +2402,13 @@ mod tests {
             assert_eq!(worker.snapshot.graph.nodes.len(), 3);
             assert!(worker.library["color"].rejected.is_none());
         }
-        let saved =
-            r#"{"graph":{"nodes":[{"id":"green","kind":"color","config":{"color":[0,1,0]}}]}}"#;
+        let saved = r#"{"graph":{"nodes":[{"id":"green","kind":"color","config":{"hue":120}}]}}"#;
         std::fs::write(folder.path().join("workspace.json"), saved).unwrap();
         let (mut worker, mut events) = Worker::start_at(paths);
         worker.receive(next(&mut events).await).unwrap();
         assert!(worker.can_save(), "{:?}", worker.workspace_error);
         assert_eq!(worker.snapshot.interfaces.len(), 1);
-        assert_eq!(
-            worker.snapshot.interfaces["green"].config["color"],
-            serde_json::json!([0, 1, 0])
-        );
+        assert_eq!(worker.snapshot.interfaces["green"].config["hue"], 120);
     }
 
     #[tokio::test]
@@ -2572,9 +2630,8 @@ mod tests {
         worker.receive(next(&mut events).await).unwrap();
         let mix = ["mix-3".to_owned()];
         drain(&mut worker, &mut events, &mix).await;
-        let mean = |worker: &Worker| worker.previews.displays["mix-3"].output["mean"].clone();
-        let before = mean(&worker);
-        assert!(before.is_array());
+        let before = mixed(&worker);
+        assert!(before.is_some());
 
         let at = crate::editor::pos(44., -66.);
         let nodes = vec!["mix-3".to_owned(), "color-2".to_owned()];
@@ -2582,9 +2639,9 @@ mod tests {
         assert_eq!(added, Some(("group-4".to_owned(), at)));
         assert_eq!(worker.snapshot.routes.home("mix-3"), Some("group-4"));
         assert!(worker.snapshot.interfaces.contains_key("group-4/out"));
-        assert_eq!(mean(&worker), before, "the display stays");
+        assert_eq!(mixed(&worker), before, "the display stays");
         drain(&mut worker, &mut events, &mix).await;
-        assert_eq!(mean(&worker), before);
+        assert_eq!(mixed(&worker), before);
 
         let add = Edit::AddTo("group-4".into(), "number".into(), at);
         worker.queue(add);
@@ -2620,12 +2677,12 @@ mod tests {
         assert_eq!(graph.groups[0].name, "Warm mix");
         assert_eq!(graph.groups[0].inputs, ["Color", "Glow"]);
         drain(&mut worker, &mut events, &mix).await;
-        assert_eq!(mean(&worker), before);
+        assert_eq!(mixed(&worker), before);
         let (gone, ..) = edit(&mut worker, &mut events, Edit::Ungroup("group-4".into())).await;
         assert_eq!(gone, None);
         assert!(worker.snapshot.graph.groups.is_empty());
         drain(&mut worker, &mut events, &mix).await;
-        assert_eq!(mean(&worker), before);
+        assert_eq!(mixed(&worker), before);
 
         let saved = r#"{"graph":{"nodes":[{"id":"n","kind":"number"}],
             "groups":[{"id":"group-20","name":"Late","members":["n"]}]}}"#;
@@ -2692,8 +2749,8 @@ mod tests {
         let (mut worker, mut events) = Worker::start_at(paths);
         worker.receive(next(&mut events).await).unwrap();
         drain(&mut worker, &mut events, &["mix-3".into()]).await;
-        let shown = worker.previews.displays["mix-3"].output["mean"].clone();
-        assert!(shown.is_array());
+        let shown = mixed(&worker);
+        assert!(shown.is_some());
         let mut change = async |edit: Edit| {
             worker.queue(edit);
             worker.request(vec![], None);
@@ -2703,7 +2760,7 @@ mod tests {
                     assert_eq!(*error, None);
                     let ids: Vec<_> = faces.keys().cloned().collect();
                     worker.receive(reply).unwrap();
-                    assert_eq!(worker.previews.displays["mix-3"].output["mean"], shown);
+                    assert_eq!(mixed(&worker), shown);
                     return ids;
                 }
                 worker.receive(reply).unwrap();
@@ -2714,15 +2771,13 @@ mod tests {
             port: "in".into(),
         };
         assert_eq!(change(Edit::OpenInput(more.clone())).await, ["mix-3"]);
-        let red = Values::from([("color".into(), serde_json::json!([1, 0, 0]))]);
-        let set = |values| Edit::Set {
+        let red = Values::from([("hue".into(), serde_json::json!(0))]);
+        let set = Edit::Set {
             id: "color-1".into(),
-            values,
+            values: red,
             scrub: None,
         };
-        assert!(change(set(red)).await.is_empty());
-        let clear = Values::from([("alpha".into(), serde_json::json!(true))]);
-        assert_eq!(change(set(clear)).await, ["mix-3"]);
+        assert!(change(set).await.is_empty());
     }
 
     #[tokio::test]
@@ -2922,10 +2977,10 @@ mod tests {
             .pending
             .extend((0..MAX_PENDING).map(|_| (now, Edit::Delete(HashSet::new()))));
         for _ in 0..3 {
-            worker.set_field("color-1", "color", serde_json::json!([0, 1, 0]));
+            worker.set_field("color-1", "hue", serde_json::json!(120));
         }
         assert!(worker.input_queue_full());
-        assert_eq!(worker.snapshot.interfaces["color-1"].config["color"][0], 1);
+        assert_eq!(worker.snapshot.interfaces["color-1"].config["hue"], 8);
         worker.release_button("button-4", "pressed");
         assert_eq!(worker.pending.len(), MAX_PENDING + 2);
         assert_eq!(
@@ -3046,7 +3101,7 @@ mod tests {
         drain(&mut worker, &mut events, &ids).await;
         for (presses, runs) in [(2, true), (3, false), (2, false), (1, true)] {
             for _ in 0..presses {
-                worker.set_field("color-1", "color", serde_json::json!([0, presses, 0]));
+                worker.set_field("color-1", "hue", serde_json::json!(presses));
                 worker.play_or_pause();
             }
             assert_eq!(worker.will_run(), runs);
@@ -3382,7 +3437,7 @@ mod tests {
             .unwrap();
         assert!(worker.state == State::Rendering);
         worker.receive(next(&mut events).await).unwrap();
-        assert_eq!(worker.previews.displays["mix-3"].output["mean"][0], 0.6);
+        assert_eq!(mixed(&worker).unwrap()[0], 153);
         assert!(worker.dirty.is_some());
     }
 
@@ -3394,7 +3449,10 @@ mod tests {
         let wires = worker.snapshot.graph.connections.clone();
         for (source, value) in [
             (Some(wires[0].from.clone()), Some("[1, 0.35, 0.25]")),
-            (Some(wires[1].from.clone()), Some("[0.2, 0.6, 1]")),
+            (
+                Some(wires[1].from.clone()),
+                Some("[0.19999999999999996, 0.6, 1]"),
+            ),
             (None, None),
         ] {
             loop {
@@ -3410,7 +3468,7 @@ mod tests {
 
     #[tokio::test]
     async fn custom_components_render_and_edit_a_live_node() {
-        use crate::editor::{CardLayout, controls::Target};
+        use crate::editor::CardLayout;
         let ui = gemma::ui_source(
             [(
                 "gain-strip.js".into(),
@@ -3430,7 +3488,6 @@ mod tests {
             ("pair", include_str!("../../tests/fixtures/pair.js")),
             ("face", include_str!("../../tests/fixtures/face.js")),
             ("spacing", include_str!("../../tests/fixtures/spacing.js")),
-            ("plate", include_str!("../../tests/fixtures/plate.js")),
             ("style", include_str!("../../tests/fixtures/style.js")),
         ] {
             engine.register(kind, source).await.unwrap();
@@ -3439,7 +3496,7 @@ mod tests {
             serde_json::json!({"nodes":[{"id":"n","kind":"gain","config":{"gain":1.5}},
             {"id":"style","kind":"style"},{"id":"pair","kind":"pair"},
             {"id":"spacing","kind":"spacing"},
-            {"id":"plate","kind":"plate"},{"id":"face","kind":"face"}]}),
+            {"id":"face","kind":"face"}]}),
         )
         .unwrap();
         let mut live = engine.live(&graph).unwrap();
@@ -3453,17 +3510,16 @@ mod tests {
         assert_eq!(views.displays["pair"].readouts["output:result"], "3");
         let face = &views.displays["face"];
         let spec = &live.interfaces()["face"];
-        let card = CardLayout::new("face", spec, &face.widgets, &HashSet::new());
+        let card = CardLayout::new(spec, &face.widgets);
         let bounds = card.widgets[0].bounds;
         assert_eq!(card.ports.offset(true, 0).y, bounds.top() + gpui::px(50.));
         let meter = &views.displays["n"];
         assert_eq!(meter.readouts["output:result"], "6");
         let spec = &live.interfaces()["n"];
-        let open = HashSet::from([Target::new("n", "details:gain")]);
-        let card = CardLayout::new("n", spec, &meter.widgets, &open);
-        let drawer = &card.widgets[1];
-        let strip = &drawer.children[0];
-        let top = drawer.bounds.top() + strip.bounds.top();
+        let card = CardLayout::new(spec, &meter.widgets);
+        let column = &card.widgets[1];
+        let strip = &column.children[0];
+        let top = column.bounds.top() + strip.bounds.top();
         let gain = spec.inputs.get_index_of("gain").unwrap();
         assert_eq!(
             card.ports.offset(true, gain).y,
@@ -3617,9 +3673,10 @@ mod tests {
         }
         worker.action(
             "n",
-            NUMBER_ACTION,
+            EDIT_ACTION,
             serde_json::json!({
-                "binding":"count","profile":"duration","gesture":{"kind":"parse","text":"bad"}
+                "binding":"count","rules":{"profile":"duration"},
+                "gesture":"type","begin":true,"text":"bad"
             }),
         );
         let error = worker.receive(next(&mut events).await).unwrap_err();
@@ -3668,7 +3725,7 @@ mod tests {
                 .unwrap()
                 .contains("simulation.js")
         );
-        assert_eq!(worker.previews.displays["mix-3"].output["mean"][0], 0.6);
+        assert_eq!(mixed(&worker).unwrap()[0], 153);
         let patched = scripts.engine["simulation"].replacen(
             "return class Simulation {",
             "sameValue(globalThis.patched = true, true);\n  return class Simulation {",
@@ -3685,7 +3742,7 @@ mod tests {
         fs::write(&color, lit).unwrap();
         reload(&mut worker, &mut events, &ids).await;
         assert_eq!(worker.reload_error, None);
-        assert_eq!(worker.previews.displays["mix-3"].output["mean"][0], 1.);
+        assert_eq!(mixed(&worker).unwrap()[0], 255);
         assert_eq!(worker.snapshot.graph.connections, links);
     }
 
@@ -3703,7 +3760,7 @@ mod tests {
         let ids = vec!["mix-3".to_owned()];
         let links = worker.snapshot.graph.connections.clone();
         drain(&mut worker, &mut events, &ids).await;
-        assert_eq!(worker.previews.displays["mix-3"].output["mean"][0], 0.6);
+        assert_eq!(mixed(&worker).unwrap()[0], 153);
         let color = library.join("color.js");
         let source = fs::read_to_string(&color).unwrap();
         let green = source.replace(
@@ -3717,7 +3774,7 @@ mod tests {
         worker.receive(next(&mut events).await).unwrap();
         worker.request(ids.clone(), None);
         assert!(worker.state == State::Reloading);
-        worker.set_field("color-1", "color", serde_json::json!([0, 0.35, 0.25]));
+        worker.set_field("color-1", "brightness", serde_json::json!(0));
         worker.receive(next(&mut events).await).unwrap();
         drain(&mut worker, &mut events, &ids).await;
         assert!(worker.reload_error.is_none());
@@ -3730,10 +3787,10 @@ mod tests {
                 .contains("color.js")
         );
         assert!(worker.library.values().any(|t| t.metadata.name == "Found"));
-        assert_eq!(worker.previews.displays["mix-3"].output["mean"][0], 0.1);
-        worker.set_field("color-1", "color", serde_json::json!([1, 0.35, 0.25]));
+        assert_eq!(mixed(&worker).unwrap()[0], 25);
+        worker.set_field("color-1", "brightness", serde_json::json!(1));
         drain(&mut worker, &mut events, &ids).await;
-        assert_eq!(worker.previews.displays["mix-3"].output["mean"][0], 0.6);
+        assert_eq!(mixed(&worker).unwrap()[0], 153);
         fs::write(library.join("invalid.js"), [0xff, 0xfe]).unwrap();
         fs::create_dir(library.join("mixer")).unwrap();
         fs::write(library.join("mixer/repeat.js"), "export default {}").unwrap();
@@ -3741,7 +3798,7 @@ mod tests {
         fs::rename(root.join("temp"), &color).unwrap();
         reload(&mut worker, &mut events, &ids).await;
         assert!(worker.reload_error.is_none());
-        assert_eq!(worker.previews.displays["mix-3"].output["mean"][1], 1.);
+        assert_eq!(mixed(&worker).unwrap()[1], 255);
         assert!(worker.library["repeat"].rejected.is_none());
         assert!(worker.library.values().any(|t| {
             t.rejected
@@ -3763,7 +3820,7 @@ mod tests {
         fs::write(&prelude, "const broken = ;").unwrap();
         reload(&mut worker, &mut events, &ids).await;
         assert!(worker.reload_error.is_some());
-        assert_eq!(worker.previews.displays["mix-3"].output["mean"][1], 1.);
+        assert_eq!(mixed(&worker).unwrap()[1], 255);
         fs::write(
             &prelude,
             format!(
@@ -3776,15 +3833,12 @@ mod tests {
         fs::write(&new, "export default {name:'Renamed'}").unwrap();
         reload(&mut worker, &mut events, &ids).await;
         assert_eq!(worker.reload_error, None);
-        assert_eq!(worker.previews.displays["mix-3"].output["mean"][2], 1.);
+        assert_eq!(mixed(&worker).unwrap()[2], 255);
         assert_eq!(worker.snapshot.graph.connections, links);
         let node = worker.snapshot.graph.nodes.last().unwrap();
         assert_eq!(node.id, added);
         assert_eq!(worker.library[&node.kind].metadata.name, "Renamed");
-        assert_eq!(
-            worker.snapshot.interfaces["color-1"].config["color"],
-            serde_json::json!([1, 0.35, 0.25])
-        );
+        assert_eq!(worker.snapshot.interfaces["color-1"].config["hue"], 8);
 
         fs::remove_file(&new).unwrap();
         reload(&mut worker, &mut events, &ids).await;
@@ -3933,7 +3987,7 @@ mod tests {
         assert!(worker.reload_error.is_some());
         let ids = vec!["mix-3".to_owned()];
         drain(&mut worker, &mut events, &ids).await;
-        assert_eq!(worker.previews.displays["mix-3"].output["mean"][0], 0.6);
+        assert_eq!(mixed(&worker).unwrap()[0], 153);
     }
 
     #[tokio::test]
@@ -4025,7 +4079,6 @@ mod tests {
         assert_eq!(worker.snapshot.graph.connections.len(), 2);
         for (kind, definition) in &worker.library {
             assert!(definition.display.error.is_none(), "{kind}");
-            assert!(definition.display.active.is_empty());
             assert!(!worker.snapshot.interfaces.contains_key(kind));
         }
         let position = crate::editor::pos(-12., 134.);
@@ -4058,8 +4111,7 @@ mod tests {
         );
         let display = &worker.previews.displays[&id];
         let count = display.widgets.len();
-        assert_eq!(count, 1, "Mix shows an unlit lamp until it has an input");
-        assert!(display.output.is_empty(), "An unlit lamp has no color");
+        assert_eq!(lamp(display), None);
         worker.request(vec![id.clone()], None);
         worker.receive(next(&mut events).await).unwrap();
         assert_eq!(worker.previews.displays[&id].widgets.len(), count);
@@ -4166,29 +4218,17 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_dragged_number_keeps_the_latest_position_of_each_press() {
-        use crate::editor::controls::{Field, FieldPart, Target};
+    async fn a_dragged_setting_keeps_the_latest_position_of_each_press() {
         let (_folder, mut worker, mut events) = fader().await;
-        let depth = Field {
-            target: Target::new("n", "at"),
-            path: String::new(),
-            part: FieldPart::Component(2),
-            min: None,
-            max: None,
-            precise: false,
-            inline_entry: false,
-            profile: None,
-            increment: None,
-            from: None,
-        };
+        let depth = |z: usize| serde_json::json!([0, 0, z]);
         for end in [MAX_PENDING * 2, 7] {
             let press = Instant::now();
             for n in 1..=end {
-                worker.set_number(&depth, n as f64, Some(press));
+                worker.scrub_field("n", "at", depth(n), press);
             }
         }
-        worker.set_number(&depth, 8., None);
-        worker.set_number(&depth, 9., None);
+        worker.set_field("n", "at", depth(8));
+        worker.set_field("n", "at", depth(9));
         assert!(!worker.input_queue_full());
         let press = Instant::now();
         worker.scrub_field("n", "x", 1.into(), press);
@@ -4381,238 +4421,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn typed_duration_supersedes_a_burst_of_pointer_motion_before_the_graph_replies() {
-        use crate::editor::{
-            controls::{Field, FieldPart},
-            display::{Control, Widget},
-        };
-        use serde_json::json;
-
-        fn duration(worker: &Worker) -> &Control {
-            let Widget::Number(control) = worker.previews.displays["n"]
-                .widgets
-                .last()
-                .unwrap()
-                .content()
-            else {
-                panic!("expected the duration field")
-            };
-            assert_eq!(control.binding, "duration");
-            control
-        }
-
-        let (folder, paths) = Paths::fixture();
-        std::fs::write(folder.path().join("workspace.json"), r#"{"graph":{
-          "nodes":[{"id":"b","kind":"toggle"},{"id":"n","kind":"changed","config":{"duration":86400000}}],
-          "connections":[{"from":{"node":"b","port":"value"},"to":{"node":"n","port":"value"}}]
-        }}"#).unwrap();
-        let (mut worker, mut events) = Worker::start_at(paths);
-        worker.receive(next(&mut events).await).unwrap();
-        let ids = ["b".to_owned(), "n".to_owned()];
-        drain(&mut worker, &mut events, &ids).await;
-        let field = Field::new("n", duration(&worker), FieldPart::Scalar);
-        let initial = 86_400_000_f64;
-        assert_eq!(duration(&worker).unit, "d");
-        worker.start_scrub();
-        for pixels in 1..=MAX_PENDING * 2 {
-            worker.edit_number(
-                &field,
-                json!({
-                    "kind":"scrub", "initial":initial, "pixels":pixels, "fine":false
-                }),
-            );
-        }
-        worker.edit_number(
-            &field,
-            json!({
-                "kind":"scrub", "initial":initial, "pixels":-10000, "fine":false
-            }),
-        );
-        assert_eq!(worker.pending.len(), 1);
-        assert!(!worker.input_queue_full());
-        for text in ["1", "1ms"] {
-            worker.start_scrub();
-            worker.edit_number(
-                &field,
-                json!({"kind":"parse","initial":initial,"text":text}),
-            );
-        }
-
-        let mut ack = None;
-        while worker.scrub_readout(&field).is_none() {
-            let event = next(&mut events).await;
-            if matches!(event, Reply::Edited(_)) {
-                ack = Some(event);
-            } else {
-                worker.receive(event).unwrap();
-            }
-        }
-        let reading = worker.scrub_readout(&field).unwrap();
-        assert_eq!((reading.text.as_str(), reading.unit.as_str()), ("1", "ms"));
-        assert_eq!(worker.snapshot.interfaces["n"].config["duration"], initial);
-        for expected in [86_832_000., 0.001, 86_400., 0.001] {
-            worker.dispatch_controls();
-            let reply = match ack.take() {
-                Some(event) => event,
-                None => next_from_graph(&mut worker, &mut events).await,
-            };
-            worker.receive(reply).unwrap();
-            assert_eq!(worker.snapshot.interfaces["n"].config["duration"], expected);
-        }
-        drain(&mut worker, &mut events, &ids).await;
-        assert!(worker.scrub_readout(&field).is_none());
-        assert_eq!(duration(&worker).formatted.as_deref(), Some("1"));
-        assert_eq!(duration(&worker).unit, "ms");
-        assert!(worker.status.running && worker.status.fault.is_none());
-    }
-
-    #[tokio::test]
-    async fn a_timed_out_validation_cannot_discard_a_newer_typed_reading() {
-        use crate::editor::{
-            controls::{Field, FieldPart},
-            display::Widget,
-        };
-        use serde_json::json;
-        use std::fs;
-
-        let folder = tempfile::tempdir_in("target").unwrap();
-        let root = folder.path().canonicalize().unwrap();
-        fs::create_dir(root.join("nodes")).unwrap();
-        fs::write(
-            root.join("nodes/timer.js"),
-            r#"export default {
-            config:{time:0.1}, validate:{time:n=>{ while (n > 1e9) {} return true; }},
-            display:[ui.number("time",{profile:"duration",min:0.001})]
-        }"#,
-        )
-        .unwrap();
-        fs::write(
-            root.join("workspace.json"),
-            r#"{"graph":{"nodes":[{"id":"n","kind":"timer"}]}}"#,
-        )
-        .unwrap();
-        let (mut worker, mut events) = Worker::start_at(Paths { root });
-        worker.receive(next(&mut events).await).unwrap();
-        let ids = ["n".to_owned()];
-        drain(&mut worker, &mut events, &ids).await;
-        let Widget::Number(control) = &worker.previews.displays["n"].widgets[0] else {
-            panic!("expected a duration")
-        };
-        let field = Field::new("n", control, FieldPart::Scalar);
-        for text in ["10000000000000", "1ms"] {
-            worker.start_scrub();
-            worker.edit_number(&field, json!({"kind":"parse","initial":0.1,"text":text}));
-        }
-        while worker.scrub_readout(&field).is_none() {
-            worker.receive(next(&mut events).await).unwrap();
-        }
-        assert_eq!(worker.scrub_readout(&field).unwrap().value, 0.001);
-        let error = worker.receive(next(&mut events).await).unwrap_err();
-        assert!(error.text.contains("took longer"), "{error:?}");
-        assert_eq!(worker.scrub_readout(&field).unwrap().value, 0.001);
-        drain(&mut worker, &mut events, &ids).await;
-        assert!(worker.scrub_readout(&field).is_none());
-        assert_eq!(worker.snapshot.interfaces["n"].config["time"], 0.001);
-    }
-
-    #[tokio::test]
-    async fn scrub_feedback_skips_superseded_positions_but_commits_every_edit_in_order() {
-        use crate::editor::{
-            controls::{Field, FieldPart},
-            display::Widget,
-        };
-        use serde_json::json;
-        use std::fs;
-
-        let folder = tempfile::tempdir_in("target").unwrap();
-        let root = folder.path();
-        fs::create_dir(root.join("nodes")).unwrap();
-        fs::write(
-            root.join("nodes/meter.js"),
-            r#"export default {
-          config:{time:0.999},validate:{time: n=>n<=1.1},
-          display:[ui.number("time",{profile:"duration",min:0.001})]
-        }"#,
-        )
-        .unwrap();
-        fs::write(
-            root.join("workspace.json"),
-            r#"{"graph":{"nodes":[{"id":"n","kind":"meter","config":{"time":0.999}}]}}"#,
-        )
-        .unwrap();
-        let ids = ["n".to_owned()];
-        let (mut worker, mut events) = Worker::start_at(Paths {
-            root: root.to_owned(),
-        });
-        worker.receive(next(&mut events).await).unwrap();
-        worker.queue(Edit::Transport(Command::Pause));
-        drain(&mut worker, &mut events, &ids).await;
-        let original = worker.previews.displays["n"].clone();
-        let Widget::Number(control) = &original.widgets[0] else {
-            panic!("expected a number")
-        };
-        let field = Field::new("n", control, FieldPart::Scalar);
-        let drag = |pixels| json!({"kind":"scrub","initial":0.999,"pixels":pixels,"fine":false});
-        for dx in [4, 10, 20] {
-            worker.start_scrub();
-            worker.edit_number(&field, drag(dx));
-        }
-        let mut ack = None;
-        for text in ["1.019", "1.099"] {
-            loop {
-                let event = next(&mut events).await;
-                match event {
-                    Reply::Edited(_) => ack = Some(event),
-                    Reply::Scrub(..) => {
-                        worker.receive(event).unwrap();
-                        break;
-                    }
-                    _ => worker.receive(event).unwrap(),
-                }
-            }
-            let readout = worker.scrub_readout(&field).unwrap();
-            assert_eq!(readout.text, text);
-            assert_eq!(readout.unit, "s");
-            assert!(worker.state == State::Validating);
-            assert_eq!(worker.snapshot.interfaces["n"].config["time"], 0.999);
-            assert_eq!(worker.snapshot.graph.nodes[0].config["time"], 0.999);
-        }
-        for expected in [1.019, 1.049, 1.099] {
-            worker.dispatch_controls();
-            let reply = if let Some(reply) = ack.take() {
-                reply
-            } else {
-                next_from_graph(&mut worker, &mut events).await
-            };
-            worker.receive(reply).unwrap();
-            assert_eq!(worker.snapshot.interfaces["n"].config["time"], expected);
-            assert_eq!(worker.scrub_readout(&field).unwrap().text, "1.099");
-        }
-        drain(&mut worker, &mut events, &ids).await;
-        assert!(worker.scrub_readout(&field).is_none());
-        let confirmed = &worker.previews.displays["n"];
-        assert!(original.same_layout(confirmed));
-        let Widget::Number(c) = &confirmed.widgets[0] else {
-            panic!("expected a number")
-        };
-        assert_eq!(c.formatted.as_deref(), Some("1.099"));
-        assert_eq!(c.unit, "s");
-
-        worker.edit_number(&field, drag(40));
-        let first = next_from_graph(&mut worker, &mut events).await;
-        let second = next_from_graph(&mut worker, &mut events).await;
-        let (rejected, late) = if matches!(first, Reply::Scrub(..)) {
-            (second, first)
-        } else {
-            (first, second)
-        };
-        assert!(worker.receive(rejected).is_err());
-        worker.receive(late).unwrap();
-        assert!(worker.scrub_readout(&field).is_none());
-        assert_eq!(worker.snapshot.interfaces["n"].config["time"], 1.099);
-    }
-
-    #[tokio::test]
     async fn a_pull_shows_its_way_and_sends_only_the_newest_move() {
         use serde_json::json;
         use std::fs;
@@ -4685,56 +4493,58 @@ mod tests {
         worker.request(ids.clone(), None);
         let stale = next(&mut events).await;
         assert!(matches!(stale, Reply::Frame(_)));
-        let previous = worker.previews.displays["mix-3"].output.clone();
-        worker.set_field("color-1", "color", serde_json::json!([0.95, 0.35, 0.25]));
+        let previous = mixed(&worker);
+        worker.set_field("color-1", "brightness", serde_json::json!(0.95));
         worker.receive(stale).unwrap();
-        assert_eq!(worker.previews.displays["mix-3"].output, previous);
+        assert_eq!(mixed(&worker), previous);
 
         worker.request(ids.clone(), None);
         let validation = next(&mut events).await;
-        for red in [0.9, 0.85, 0.8] {
-            worker.set_field("color-1", "color", serde_json::json!([red, 0.35, 0.25]));
+        for brightness in [0.9, 0.85, 0.8] {
+            worker.set_field("color-1", "brightness", serde_json::json!(brightness));
         }
         assert_eq!(
-            worker.snapshot.interfaces["color-1"].config["color"][0],
+            worker.snapshot.interfaces["color-1"].config["brightness"],
             0.8
         );
         worker.receive(validation).unwrap();
         assert_eq!(
-            worker.snapshot.interfaces["color-1"].config["color"][0],
+            worker.snapshot.interfaces["color-1"].config["brightness"],
             0.8
         );
 
         drain(&mut worker, &mut events, &ids).await;
         assert_eq!(
-            worker.snapshot.interfaces["color-1"].config["color"][0],
+            worker.snapshot.interfaces["color-1"].config["brightness"],
             0.8
         );
-        assert_eq!(worker.previews.displays["mix-3"].output["mean"][0], 0.5);
+        assert_eq!(mixed(&worker).unwrap()[0], 128);
         worker.request(ids, None);
         assert!(worker.state == State::Idle);
     }
 
     #[tokio::test]
     async fn wheel_updates_publish_one_complete_color() {
-        use super::super::display::Widget;
         let (_folder, paths) = Paths::fixture();
         let (mut worker, mut events) = Worker::start_at(paths);
         worker.receive(next(&mut events).await).unwrap();
         let ids = vec!["color-1".into(), "mix-3".into()];
         drain(&mut worker, &mut events, &ids).await;
         let sample = |worker: &Worker| {
-            let color = worker.previews.displays["color-1"]
-                .color_input("color", &worker.snapshot.interfaces["color-1"].config);
-            assert_eq!(*color, worker.previews.displays["mix-3"].input["in0"]);
-            color.clone()
+            let mut code = None;
+            for widget in &worker.previews.displays["color-1"].widgets {
+                widget.visit_surfaces(&mut |part| {
+                    code = code
+                        .take()
+                        .or(part.edit.as_ref().map(|edit| edit.text.clone()));
+                });
+            }
+            code.unwrap()
         };
         let initial = sample(&worker);
-        let first = serde_json::json!([0.4, 0.2, 0.5]);
-        let last = serde_json::json!([0.8, 0.4, 0.0]);
-        worker.set_field("color-1", "color", first.clone());
+        worker.set_field("color-1", "hue", serde_json::json!(120));
         worker.request_view(ids.clone(), None, None, true);
-        worker.set_field("color-1", "color", last.clone());
+        worker.set_field("color-1", "hue", serde_json::json!(240));
         assert_eq!(sample(&worker), initial);
         loop {
             worker.request(ids.clone(), None);
@@ -4745,24 +4555,13 @@ mod tests {
                 break;
             }
         }
-        assert_eq!(sample(&worker), first);
-        assert_eq!(worker.snapshot.interfaces["color-1"].config["color"], last);
-        assert_eq!(worker.previews.displays["mix-3"].output["mean"][2], 0.75);
+        assert_eq!(sample(&worker), "#40FF40");
+        assert_eq!(worker.snapshot.interfaces["color-1"].config["hue"], 240);
+        assert_eq!(mixed(&worker).unwrap()[2], 159);
         drain(&mut worker, &mut events, &ids).await;
-        assert_eq!(sample(&worker), serde_json::json!([0.8, 0.4, 0]));
-        assert!(matches!(
-            &worker.previews.displays["color-1"].widgets[..],
-            [Widget::Ports { .. }, Widget::Row { .. }]
-        ));
-        assert_eq!(worker.library["mix"].metadata.name, "Mix");
-        assert_eq!(
-            worker.snapshot.interfaces["color-1"].config["color"],
-            serde_json::json!([0.8, 0.4, 0])
-        );
-        assert_eq!(
-            worker.previews.displays["mix-3"].output["mean"],
-            serde_json::json!([0.5, 0.5, 0.5])
-        );
+        assert_eq!(sample(&worker), "#4040FF");
+        assert_eq!(worker.snapshot.interfaces["color-1"].config["hue"], 240);
+        assert_eq!(mixed(&worker), Some([57, 108, 255]));
     }
 
     #[tokio::test]
@@ -4776,7 +4575,7 @@ mod tests {
         let refused = next_from_graph(&mut worker, &mut events).await;
         worker.scrub_field("mix-3", "weights", share(0.2), press);
         let error = worker.receive(refused).unwrap_err();
-        assert!(error.text.contains("weights must be"), "{error:?}");
+        assert!(error.text.contains("config.weights"), "{error:?}");
         for _ in 0..2 {
             assert_eq!(
                 worker.snapshot.interfaces["mix-3"].config["weights"],
@@ -4793,52 +4592,24 @@ mod tests {
         worker.receive(next(&mut events).await).unwrap();
         worker.set_field("mix-3", "weights", serde_json::json!({"in0":-1}));
         worker.request(vec![], None);
-        worker.set_field("color-1", "color", serde_json::json!([0.95, 0.35, 0.25]));
+        worker.set_field("color-1", "brightness", serde_json::json!(0.95));
         let error = worker.receive(next(&mut events).await).unwrap_err();
-        assert!(error.text.contains("weights must be"), "{error:?}");
+        assert!(error.text.contains("config.weights"), "{error:?}");
         assert_eq!(
             worker.snapshot.interfaces["mix-3"].config["weights"],
             serde_json::json!({})
         );
         assert_eq!(
-            worker.snapshot.interfaces["color-1"].config["color"][0],
+            worker.snapshot.interfaces["color-1"].config["brightness"],
             0.95
         );
         worker.request(vec![], None);
         worker.receive(next(&mut events).await).unwrap();
         assert_eq!(
-            worker.snapshot.interfaces["color-1"].config["color"][0],
+            worker.snapshot.interfaces["color-1"].config["brightness"],
             0.95
         );
         assert_eq!(worker.snapshot.graph.connections.len(), 2);
-    }
-
-    #[tokio::test]
-    async fn layout_keeps_the_last_frame_until_the_removed_output_is_cleared() {
-        let (_folder, paths) = Paths::fixture();
-        let (mut worker, mut events) = Worker::start_at(paths);
-        worker.receive(next(&mut events).await).unwrap();
-        let ids = vec!["mix-3".into()];
-        drain(&mut worker, &mut events, &ids).await;
-        let old = worker.previews.displays["mix-3"].output["mean"].clone();
-        assert!(old.is_array());
-        assert_eq!(
-            worker.previews.displays["mix-3"].active,
-            HashSet::from(["in0".to_owned(), "in1".to_owned()])
-        );
-        worker.queue(Edit::Delete(HashSet::from([
-            "color-1".into(),
-            "color-2".into(),
-        ])));
-        for _ in 0..2 {
-            worker.request(ids.clone(), None);
-            worker.receive(next(&mut events).await).unwrap();
-            assert_eq!(worker.previews.displays["mix-3"].output["mean"], old);
-        }
-        worker.request(ids, None);
-        worker.receive(next(&mut events).await).unwrap();
-        assert!(worker.previews.displays["mix-3"].output.is_empty());
-        assert!(worker.previews.displays["mix-3"].active.is_empty());
     }
 
     #[tokio::test]

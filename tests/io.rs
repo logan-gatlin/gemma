@@ -1,7 +1,6 @@
-mod shown;
+use crate::shown::look;
 use gemma::{Engine, Graph, LiveGraph, devices};
 use serde_json::{Value, json};
-use shown::look;
 use std::{
     fs,
     path::Path,

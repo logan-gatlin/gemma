@@ -2,7 +2,10 @@ use super::*;
 use crate::editor::{
     catalog::IN_USE,
     stash::nodes::{self, Own, Twins},
-    view::menu::{Choice, Item, Line, paragraphs, title},
+    view::{
+        files::Errand,
+        menu::{Choice, Item, Line, paragraphs, title},
+    },
 };
 
 impl Editor {
@@ -62,7 +65,29 @@ impl Editor {
         }
     }
 
-    pub(in crate::editor::view) fn card_lines(&self, cards: &[String]) -> Vec<Line> {
+    fn order_lines(&self, card: &str, at: Pos) -> Vec<Line> {
+        let given = self.picture_given(card, at);
+        let order = |errand, text: &str| {
+            let (from, name) = given.clone()?;
+            Some(Choice::new(Item::Order(errand, from), text).side(name))
+        };
+        let film = match &self.reel {
+            None => order(Errand::Film, "Save film…"),
+            Some(reel) => {
+                let here = self.film_share(card).is_some() || given.is_some() && self.films_afar();
+                let stop = || Choice::new(Item::StopFilm, format!("Stop saving {}", reel.name()));
+                let wait = || {
+                    let film = order(Errand::Film, "Save film…")?.able(false);
+                    Some(film.side(Some("One at a time".into())))
+                };
+                if here { Some(stop()) } else { wait() }
+            }
+        };
+        let orders = [order(Errand::Picture, "Save picture…"), film];
+        orders.into_iter().flatten().map(Line::from).collect()
+    }
+
+    pub(in crate::editor::view) fn card_lines(&self, cards: &[String], at: Pos) -> Vec<Line> {
         let cards = cards.iter().filter(|id| self.place_of(id).is_some());
         let cards: Vec<_> = cards.cloned().collect();
         if cards.is_empty() {
@@ -101,7 +126,8 @@ impl Editor {
         let edits = edits.map(|(item, text, keys)| Choice::new(item, text).keys(keys).into());
         let bond = node.map_or(vec![], |(_, kind)| self.bond_lines(kind));
         let settings = self.setting_lines(&cards, node);
-        paragraphs([own, edits.into(), settings, bond])
+        let orders = one.map_or(vec![], |card| self.order_lines(card, at));
+        paragraphs([own, edits.into(), orders, settings, bond])
     }
 
     fn setting_lines(&self, cards: &[String], node: Option<(&String, &str)>) -> Vec<Line> {

@@ -1,51 +1,155 @@
 use crate::editor;
 use gemma::{
-    MediaBuffer, Project,
+    Endpoint, Graph, MediaBuffer, Project, project,
     sound::{FILM, Sample},
 };
-use serde_json::Value;
+use serde::{Deserialize, Serialize};
 use std::{
     error::Error,
     fs::{self, File},
-    io::{BufWriter, Write},
+    io::{self, BufWriter, Read as _, Seek as _, Write as _},
+    ops::Range,
     path::{Path, PathBuf},
-    process::{Command, Stdio},
+    process::{Child, Command, Stdio},
+    sync::atomic::{AtomicBool, Ordering},
+    thread,
     time::Duration,
 };
-use tempfile::TempDir;
 
 type Failure = Box<dyn Error>;
 
 const USAGE: &str = "just export WORKSPACE NODE PORT FILE.png|FILE.mp4 [--start N] [--frames N] [--fps N] [--size WxH] [--set NODE.KEY=JSON] [--force]";
+const FRAME: &str = "\n    at ";
+const STEPS: f32 = 120.;
+const LARGEST: u32 = 16384;
+
+static STOP: AtomicBool = AtomicBool::new(false);
+
+#[derive(Serialize, Deserialize)]
+pub struct Export {
+    pub root: PathBuf,
+    pub graph: Graph,
+    pub from: Endpoint,
+    pub file: PathBuf,
+    pub frames: Range<u32>,
+    pub fps: u32,
+    pub size: Option<(u32, u32)>,
+    pub replace: bool,
+}
+
+#[derive(Serialize, Deserialize)]
+pub enum News {
+    Share(f32),
+    Done { sound: bool },
+    Failed(String),
+}
+
+pub fn name(file: &Path) -> String {
+    let name = file.file_name().unwrap_or_default();
+    name.to_string_lossy().into_owned()
+}
+
+pub fn saved(file: &Path, sound: bool) -> String {
+    let sound = if sound { ", with sound" } else { "" };
+    format!("Saved {}{sound}.", name(file))
+}
 
 pub fn command() -> Option<i32> {
     let mut args = std::env::args().skip(1);
     if args.next()? != "export" {
         return None;
     }
+    let mut args = args.peekable();
+    if args.next_if(|arg| arg == "-").is_some() {
+        serve();
+        return Some(0);
+    }
     Some(match run(args) {
-        Ok(()) => 0,
+        Ok(saved) => {
+            println!("{saved}");
+            0
+        }
         Err(error) => {
-            eprintln!("gemma export: {error}");
+            eprintln!("gemma export: {}", plainly(error));
             1
         }
     })
 }
 
-fn run(mut args: impl Iterator<Item = String>) -> Result<(), Failure> {
+fn serve() {
+    let mut job = String::new();
+    let asked = io::stdin().read_line(&mut job);
+    thread::spawn(|| {
+        let _ = io::copy(&mut io::stdin(), &mut io::sink());
+        STOP.store(true, Ordering::Relaxed);
+    });
+    #[cfg(target_os = "linux")]
+    unsafe {
+        libc::nice(10);
+    }
+    let tell = |news: &News| {
+        let mut out = io::stdout().lock();
+        let _ = serde_json::to_writer(&mut out, news);
+        let _ = out.write_all(b"\n");
+    };
+    let made = asked.map_err(Failure::from).and_then(|_| {
+        let job: Export = serde_json::from_str(&job)?;
+        job.write(|share| tell(&News::Share(share)))
+    });
+    tell(&match made {
+        Ok(sound) => News::Done { sound },
+        Err(error) => News::Failed(plainly(error)),
+    });
+}
+
+fn plainly(error: Failure) -> String {
+    let said = match error.downcast::<io::Error>() {
+        Ok(error) => editor::plain(*error).to_string(),
+        Err(error) => error.to_string(),
+    };
+    if said.contains(FRAME) || said.ends_with(['.', '!', '?', ')']) {
+        said
+    } else {
+        said + "."
+    }
+}
+
+fn when(error: &gemma::Error, at: f64) -> String {
+    let said = error.to_string();
+    let (said, trace) = said.split_at(said.find(FRAME).unwrap_or(said.len()));
+    format!("{said} (at {at:.2} s){trace}")
+}
+
+fn folder(file: &Path) -> Result<&Path, Failure> {
+    let folder = file.parent();
+    let folder = folder.filter(|folder| *folder != Path::new(""));
+    let folder = folder.unwrap_or(Path::new("."));
+    if folder.is_dir() {
+        Ok(folder)
+    } else {
+        Err(project::no_folder(folder).into())
+    }
+}
+
+fn run(mut args: impl Iterator<Item = String>) -> Result<String, Failure> {
     let [Some(path), Some(node), Some(port), Some(file)] = std::array::from_fn(|_| args.next())
     else {
         return Err(USAGE.into());
     };
+    let mut path = PathBuf::from(path);
+    if path.is_dir() {
+        path.push("workspace.json");
+    }
+    let path = path.canonicalize()?;
     let mut job = Export {
-        path: Path::new(&path),
-        node: &node,
-        port: &port,
-        file: &file,
-        settings: vec![],
+        root: path.parent().ok_or("Missing project folder")?.to_owned(),
+        graph: editor::graph(&path)?,
+        from: Endpoint { node, port },
+        file: file.into(),
+        frames: 0..0,
         fps: 60,
         size: None,
-        overwrite: false,
+        replace: false,
     };
     let (mut start, mut count) = (0_u32, 1_u32);
     while let Some(arg) = args.next() {
@@ -54,7 +158,7 @@ fn run(mut args: impl Iterator<Item = String>) -> Result<(), Failure> {
             "--start" => start = value()?.parse()?,
             "--frames" => count = value()?.parse()?,
             "--fps" => job.fps = value()?.parse()?,
-            "--force" => job.overwrite = true,
+            "--force" => job.replace = true,
             "--size" => {
                 let size = value()?;
                 let (w, h) = size.split_once('x').ok_or(USAGE)?;
@@ -64,173 +168,226 @@ fn run(mut args: impl Iterator<Item = String>) -> Result<(), Failure> {
                 let setting = value()?;
                 let (key, json) = setting.split_once('=').ok_or(USAGE)?;
                 let (id, name) = key.rsplit_once('.').ok_or(USAGE)?;
-                let json = serde_json::from_str(json)?;
-                job.settings.push((id.to_owned(), name.to_owned(), json));
+                let node = job.graph.nodes.iter_mut().find(|node| node.id == id);
+                let node = node.ok_or_else(|| format!("No node named {id}"))?;
+                node.config
+                    .insert(name.to_owned(), serde_json::from_str(json)?);
             }
             _ => return Err(USAGE.into()),
         }
     }
-    job.write(start..start.checked_add(count).ok_or("Frame range too large")?)
+    job.frames = start..start.checked_add(count).ok_or("Frame range too large")?;
+    let file = job.file.clone();
+    let sound = job.write(|_| {})?;
+    Ok(saved(&file, sound))
 }
 
-struct Export<'a> {
-    path: &'a Path,
-    node: &'a str,
-    port: &'a str,
-    file: &'a str,
-    settings: Vec<(String, String, Value)>,
-    fps: u32,
-    size: Option<(u32, u32)>,
-    overwrite: bool,
+struct Frame {
+    size: (u32, u32),
+    pixels: Vec<u8>,
 }
 
-impl<'a> Export<'a> {
-    fn write(self, frames: std::ops::Range<u32>) -> Result<(), Failure> {
-        let film = self.file.ends_with(".mp4");
-        if !film && !self.file.ends_with(".png") {
-            return Err("Expected a PNG or MP4 output path".into());
+impl Export {
+    fn write(self, mut tell: impl FnMut(f32)) -> Result<bool, Failure> {
+        let ending = self.file.extension().unwrap_or_default();
+        let film = ending.eq_ignore_ascii_case("mp4");
+        if !film && !ending.eq_ignore_ascii_case("png") {
+            return Err("A film needs the ending .mp4, a picture .png.".into());
         }
         if !(1..=1000).contains(&self.fps) {
-            return Err("FPS must be between 1 and 1000".into());
+            return Err("A film has 1 to 1000 pictures a second.".into());
         }
-        let path = if self.path.is_dir() {
-            self.path.join("workspace.json")
+        if self.frames.is_empty() {
+            return Err("There is nothing to save.".into());
+        }
+        let numbered = self.file.to_string_lossy().contains("%04d");
+        if !film && self.frames.len() > 1 && !numbered {
+            return Err("For a sequence, include %04d in the PNG name.".into());
+        }
+        let files: Vec<_> = if film {
+            vec![self.file.clone()]
         } else {
-            self.path.to_owned()
+            self.frames.clone().map(|frame| self.shot(frame)).collect()
+        };
+        if !self.replace
+            && let Some(file) = files.iter().find(|file| file.exists())
+        {
+            return Err(format!("{} exists already. Use --force.", file.display()).into());
         }
-        .canonicalize()?;
-        let project = Project::open(path.parent().ok_or("Missing project folder")?)?;
-        let mut graph = editor::graph(&path)?;
-        for (id, key, value) in self.settings {
-            let node = graph
-                .nodes
-                .iter_mut()
-                .find(|node| node.id == id)
-                .ok_or_else(|| format!("No node named {id}"))?;
-            node.config.insert(key, value);
-        }
-        let mut engine = project.engine(&graph)?;
-        let mut plan = engine.compile(&graph)?;
-        if frames.is_empty() {
-            return Err("Expected at least one frame".into());
-        }
-        let target = Path::new(self.file);
-        if film && !self.overwrite && target.exists() {
-            return Err(format!("{} exists already. Use --force", self.file).into());
-        }
+        let folder = editor::stage(folder(&self.file)?)?;
+        let project = Project::open(&self.root)?;
+        let mut engine = project.engine(&self.graph)?;
+        let mut plan = engine.compile(&self.graph)?;
         let time = |frame: u32| {
             Duration::from_nanos(u64::from(frame) * 1_000_000_000 / u64::from(self.fps) + 1000)
         };
+        let start = time(self.frames.start);
         let mut reel = film
-            .then(|| Reel::new(target, time(frames.start)))
+            .then(|| Reel::new(&self, folder.path(), start))
             .transpose()?;
-        let end = time(frames.end);
-        let mut frames = frames.peekable();
-        let mut encoder = None;
-        let mut dimensions = None;
-        let write = if self.overwrite { "-y" } else { "-n" };
-        let result = (|| -> Result<(), Failure> {
-            while let Some(frame) = frames.next() {
-                if !film && frames.peek().is_some() && !self.file.contains("%04d") {
-                    return Err("For a sequence, include %04d in the PNG name".into());
-                }
-                let values = plan.run_at(time(frame))?;
-                let picture = values
-                    .get(self.node)
-                    .and_then(|row| row.get(self.port))
-                    .ok_or_else(|| format!("Unknown output {}.{}", self.node, self.port))?;
-                let size = &picture["texture"];
-                if !size.is_object() {
-                    let (node, port) = (self.node, self.port);
-                    return Err(
-                        format!("Expected a picture at frame {frame} on {node}.{port}").into(),
-                    );
-                }
-                let [w, h] = ["width", "height"].map(|k| size[k].as_u64().unwrap_or(0) as u32);
-                if film && dimensions.replace((w, h)).is_some_and(|old| old != (w, h)) {
-                    return Err(format!("Picture dimensions changed at frame {frame}").into());
-                }
-                let (width, height) = self.size.unwrap_or((w, h));
-                if !(1..=16384).contains(&width)
-                    || !(1..=16384).contains(&height)
-                    || film && (width % 2 != 0 || height % 2 != 0)
-                {
-                    return Err("Use dimensions from 1 to 16384, both even for MP4".into());
-                }
-                let MediaBuffer::Bytes(pixels) = plan.read_buffer(self.node, self.port, None)?
-                else {
-                    return Err("Expected a picture".into());
-                };
-                let input = format!(
-                    "-v error {write} -f rawvideo -pix_fmt rgba -s {w}x{h} -r {} -i -",
-                    self.fps
-                );
-                if let Some(reel) = &mut reel {
-                    if encoder.is_none() {
-                        let codec = format!(
-                            "-vf scale={width}:{height}:out_color_matrix=bt709:out_range=tv,format=yuv420p \
-                            -colorspace bt709 -color_primaries bt709 -color_trc bt709 -color_range tv \
-                            -c:v libx264 -preset medium -crf 14 -movflags +faststart"
-                        );
-                        encoder = Some(ffmpeg(&input, &codec, &reel.picture())?);
-                    }
-                    reel.record(&plan.sound())?;
-                    let pipe = encoder.as_mut().and_then(|child| child.stdin.as_mut());
-                    pipe.ok_or("ffmpeg takes no pictures")?.write_all(&pixels)?;
-                } else {
-                    let file = self.file.replace("%04d", &format!("{frame:04}"));
-                    let flags = format!("-vf scale={width}:{height} -frames:v 1 -update 1");
-                    let mut child = ffmpeg(&input, &flags, Path::new(&file))?;
-                    let status = child
-                        .stdin
-                        .take()
-                        .ok_or("ffmpeg takes no pictures")?
-                        .write_all(&pixels);
-                    finish(child)?;
-                    status?;
-                }
+        let mut told = -1.;
+        for (done, frame) in self.frames.clone().enumerate() {
+            if STOP.load(Ordering::Relaxed) {
+                return Err("Stopped".into());
             }
-            Ok(())
-        })();
-        if let Some(mut child) = encoder {
-            drop(child.stdin.take());
-            let closed = finish(child);
-            result?;
-            closed?;
-        } else {
-            result?;
+            let share = (done as f32 / self.frames.len() as f32 * STEPS).floor() / STEPS;
+            if share > told {
+                tell(share);
+                told = share;
+            }
+            let Endpoint { node, port } = &self.from;
+            let at = f64::from(frame) / f64::from(self.fps);
+            let values = plan.run_at(time(frame)).map_err(|error| when(&error, at))?;
+            let given = values
+                .get(node)
+                .ok_or_else(|| format!("There is no {node}."))?;
+            let size = given.get(port).map(|given| &given["texture"]);
+            let size = size.filter(|size| size.is_object());
+            let size = size.map(|size| {
+                let side = |side| size[side].as_u64().unwrap_or(0) as u32;
+                (side("width"), side("height"))
+            });
+            let taken = match size {
+                Some(size) => match plan.read_buffer(node, port, None)? {
+                    MediaBuffer::Bytes(pixels) => Some(Frame { size, pixels }),
+                    MediaBuffer::F32(_) => None,
+                },
+                None => None,
+            };
+            if let Some(reel) = &mut reel {
+                reel.record(&plan.sound())?;
+                reel.expose(taken, at)?;
+            } else {
+                let taken = taken.ok_or_else(|| format!("There is no picture at {at:.2} s."))?;
+                self.still(&taken, frame, folder.path())?;
+            }
         }
-        if let Some(mut reel) = reel {
-            reel.record(&plan.sound_until(end)?)?;
-            reel.develop(target)?;
-        }
-        Ok(())
+        let Some(mut reel) = reel else {
+            return Ok(false);
+        };
+        tell(1.);
+        reel.record(&plan.sound_until(time(self.frames.end))?)?;
+        reel.develop(&self.file)
     }
+
+    fn shot(&self, frame: u32) -> PathBuf {
+        let file = self.file.to_string_lossy();
+        file.replace("%04d", &format!("{frame:04}")).into()
+    }
+
+    fn still(&self, taken: &Frame, frame: u32, folder: &Path) -> Result<(), Failure> {
+        let picture = folder.join("picture.png");
+        let (width, height) = self.size.unwrap_or(taken.size);
+        check(width, height)?;
+        let mut maker = Maker::start(
+            Command::new("ffmpeg")
+                .args(["-v", "error", "-y"])
+                .args(raw("rgba", taken.size, self.fps))
+                .args(["-vf", &format!("scale={width}:{height}")])
+                .args(["-frames:v", "1", "-update", "1"])
+                .arg(&picture),
+        )?;
+        maker.feed(&taken.pixels)?;
+        maker.finish()?;
+        Ok(fs::rename(picture, self.shot(frame))?)
+    }
+}
+
+fn check(width: u32, height: u32) -> Result<(), Failure> {
+    if [width, height]
+        .iter()
+        .all(|side| (1..=LARGEST).contains(side))
+    {
+        return Ok(());
+    }
+    Err(format!("A picture has 1 to {LARGEST} pixels a side.").into())
+}
+
+fn raw(format: &str, (width, height): (u32, u32), fps: u32) -> [String; 10] {
+    let (size, fps) = (format!("{width}x{height}"), fps.to_string());
+    let args = [
+        "-f", "rawvideo", "-pix_fmt", format, "-s", &size, "-r", &fps, "-i", "-",
+    ];
+    args.map(str::to_owned)
 }
 
 struct Reel {
-    folder: TempDir,
+    camera: Option<(Maker, (u32, u32))>,
+    late: u32,
+    fps: u32,
+    size: Option<(u32, u32)>,
     sound: BufWriter<File>,
     ahead: usize,
     silent: bool,
+    folder: PathBuf,
 }
 
 impl Reel {
-    fn new(file: &Path, start: Duration) -> Result<Self, Failure> {
-        let folder = file.parent().filter(|folder| *folder != Path::new(""));
-        let folder = tempfile::Builder::new()
-            .prefix(".gemma-")
-            .tempdir_in(folder.unwrap_or(Path::new(".")))?;
+    fn new(job: &Export, folder: &Path, start: Duration) -> Result<Self, Failure> {
         Ok(Self {
-            sound: BufWriter::new(File::create(folder.path().join("sound"))?),
-            folder,
+            camera: None,
+            late: 0,
+            fps: job.fps,
+            size: job.size,
+            sound: BufWriter::new(File::create(folder.join("sound"))?),
             ahead: (start.as_secs_f64() * f64::from(FILM)) as usize,
             silent: true,
+            folder: folder.to_owned(),
         })
     }
 
-    fn picture(&self) -> PathBuf {
-        self.folder.path().join("picture.mp4")
+    fn roll(&self, taken: (u32, u32)) -> Result<Maker, Failure> {
+        let (width, height) = self.size.unwrap_or((taken.0 & !1, taken.1 & !1));
+        check(width, height)?;
+        if width % 2 != 0 || height % 2 != 0 {
+            return Err("A film needs an even width and height.".into());
+        }
+        let fit = match self.size {
+            Some(_) => format!("scale={width}:{height}"),
+            None => format!("crop={width}:{height}:0:0,scale={width}:{height}"),
+        };
+        let look = format!("{fit}:out_color_matrix=bt709:out_range=tv,format=yuv420p");
+        let codec = "-colorspace bt709 -color_primaries bt709 -color_trc bt709 -color_range tv \
+            -c:v libx264 -preset medium -crf 14 -movflags +faststart";
+        Maker::start(
+            Command::new("ffmpeg")
+                .args(["-v", "error"])
+                .args(raw("rgb0", taken, self.fps))
+                .args(["-vf", &look])
+                .args(codec.split_whitespace())
+                .arg(self.folder.join("picture.mp4")),
+        )
+    }
+
+    fn expose(&mut self, taken: Option<Frame>, at: f64) -> Result<(), Failure> {
+        let size = taken.as_ref().map(|taken| taken.size);
+        if self.camera.is_none() {
+            let Some(size) = size else {
+                self.late += 1;
+                return Ok(());
+            };
+            self.camera = Some((self.roll(size)?, size));
+        }
+        let Some((camera, size)) = &mut self.camera else {
+            return Ok(());
+        };
+        let dark = || vec![0; 4 * size.0 as usize * size.1 as usize];
+        for _ in 0..std::mem::take(&mut self.late) {
+            camera.feed(&dark())?;
+        }
+        let Some(mut taken) = taken else {
+            return camera.feed(&dark());
+        };
+        if taken.size != *size {
+            return Err(format!("The picture changes its size at {at:.2} s.").into());
+        }
+        for pixel in taken.pixels.as_chunks_mut::<4>().0 {
+            let alpha = u16::from(pixel[3]);
+            for light in &mut pixel[..3] {
+                *light = ((u16::from(*light) * alpha + 127) / 255) as u8;
+            }
+        }
+        camera.feed(&taken.pixels)
     }
 
     fn record(&mut self, sound: &[Sample]) -> Result<(), Failure> {
@@ -243,38 +400,90 @@ impl Reel {
         Ok(())
     }
 
-    fn develop(mut self, file: &Path) -> Result<(), Failure> {
+    fn develop(mut self, file: &Path) -> Result<bool, Failure> {
+        let camera = self.camera.take();
+        let (camera, _) = camera.ok_or("The card gives no picture in this time.")?;
+        camera.finish()?;
         self.sound.flush()?;
+        let [picture, sound, both] =
+            ["picture.mp4", "sound", "both.mp4"].map(|name| self.folder.join(name));
         if self.silent {
-            return Ok(fs::rename(self.picture(), file)?);
+            fs::rename(picture, file)?;
+            return Ok(false);
         }
         let from = format!("-f f32le -ac 2 -ar {FILM} -i");
         let to = "-c:v copy -c:a aac -b:a 320k -movflags +faststart";
-        let both = Command::new("ffmpeg")
-            .args(["-v", "error", "-y", "-i"])
-            .arg(self.picture())
-            .args(from.split(' '))
-            .arg(self.folder.path().join("sound"))
-            .args(to.split(' '))
-            .arg(file)
-            .stdin(Stdio::null())
-            .spawn()?;
-        finish(both)
+        let maker = Maker::start(
+            Command::new("ffmpeg")
+                .args(["-v", "error", "-i"])
+                .arg(picture)
+                .args(from.split(' '))
+                .arg(sound)
+                .args(to.split(' '))
+                .arg(&both),
+        )?;
+        maker.finish()?;
+        fs::rename(both, file)?;
+        Ok(true)
     }
 }
 
-fn ffmpeg(input: &str, output: &str, file: &Path) -> Result<std::process::Child, Failure> {
-    Ok(Command::new("ffmpeg")
-        .args(input.split_whitespace().chain(output.split_whitespace()))
-        .arg(file)
-        .stdin(Stdio::piped())
-        .spawn()
-        .map_err(|e| format!("Could not start ffmpeg: {e}"))?)
+struct Maker {
+    child: Child,
+    said: File,
 }
 
-fn finish(mut child: std::process::Child) -> Result<(), Failure> {
-    match child.wait()? {
-        status if status.success() => Ok(()),
-        status => Err(format!("ffmpeg stopped with {status}").into()),
+impl Maker {
+    fn start(command: &mut Command) -> Result<Self, Failure> {
+        let said = tempfile::tempfile()?;
+        let command = command.stdin(Stdio::piped()).stdout(Stdio::null());
+        let child = command.stderr(said.try_clone()?).spawn();
+        let child = child.map_err(|error| match error.kind() {
+            io::ErrorKind::NotFound => "Gemma needs FFmpeg for this. Please install it.".into(),
+            _ => format!("FFmpeg does not start: {}", editor::plain(error)),
+        })?;
+        Ok(Self { child, said })
+    }
+
+    fn feed(&mut self, bytes: &[u8]) -> Result<(), Failure> {
+        let pipe = self.child.stdin.as_mut();
+        let fed = pipe.is_some_and(|pipe| pipe.write_all(bytes).is_ok());
+        if fed { Ok(()) } else { Err(self.trouble()) }
+    }
+
+    fn finish(mut self) -> Result<(), Failure> {
+        drop(self.child.stdin.take());
+        loop {
+            if STOP.load(Ordering::Relaxed) {
+                return Err("Stopped".into());
+            }
+            match self.child.try_wait()? {
+                Some(status) if status.success() => return Ok(()),
+                Some(_) => return Err(self.trouble()),
+                None => thread::sleep(Duration::from_millis(2)),
+            }
+        }
+    }
+
+    fn trouble(&mut self) -> Failure {
+        let _ = self.child.wait();
+        let mut said = String::new();
+        let _ = self.said.rewind();
+        let _ = self.said.read_to_string(&mut said);
+        if said.contains("No space left on device") {
+            return editor::FULL.into();
+        }
+        let last = said.trim().lines().last().unwrap_or_default();
+        let last = last.rsplit_once("] ").map_or(last, |(_, last)| last);
+        format!("FFmpeg could not write the file. {last}")
+            .trim()
+            .into()
+    }
+}
+
+impl Drop for Maker {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
     }
 }

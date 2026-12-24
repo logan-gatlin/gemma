@@ -27,6 +27,8 @@ pub struct Saved {
     kinds: BTreeSet<String>,
     pub cards: Vec<Card>,
     pub guests: usize,
+    pub about: String,
+    pub shipped: bool,
     damage: Option<String>,
     pub stamps: Stamps,
 }
@@ -59,6 +61,8 @@ impl Saved {
             kinds: kind.map(str::to_owned).into_iter().collect(),
             cards: vec![],
             guests: 0,
+            about: String::new(),
+            shipped: false,
             damage: (kind.is_none() && node.is_some()).then(|| "It is damaged.".into()),
             stamps: [None, None],
         }

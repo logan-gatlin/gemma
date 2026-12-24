@@ -241,14 +241,14 @@ async fn input_roles_follow_the_declaration_unless_a_node_states_them() {
             "roles",
             r#"import { role } from "@gemma/core";
             export default {
-              config: { row: 0, weights: {}, choices: [null, 2] },
+              config: { row: 0, choices: [null, 2] },
               inputs: {
                 plain: number(), gain: input(number(), 1),
-                tint: input(rgb(), [0, 0, 0]), bare: rgb(),
+                tint: input(components("r", "g", "b"), [0, 0, 0]), bare: components("r", "g", "b"),
                 index: role("override", number()),
                 trigger: role("required", input(boolean(), false)),
                 reset: role("optional", input(boolean(), false)),
-                in: variadic(number(), { weights: "weights" }),
+                in: variadic(number()),
                 case: variadic(any(), { items: "choices", min: 2 }),
                 extra: role("optional", variadic(number())),
               },
@@ -279,7 +279,6 @@ async fn input_roles_follow_the_declaration_unless_a_node_states_them() {
         ("trigger", Required),
         ("reset", Optional),
         ("in0", Required),
-        ("weights.in0", Override),
         ("case0", Required),
         ("case1", Override),
         ("extra0", Optional),

@@ -25,7 +25,6 @@ impl Editor {
             positions: &self.positions,
             placed: &self.placed,
             order: &self.order,
-            expanded: &self.controls.expanded,
             closed: &self.controls.closed,
             moving: moving.or(held),
         };
@@ -154,7 +153,6 @@ impl Editor {
             positions: &mut self.positions,
             placed: &mut self.placed,
             order: &mut self.order,
-            expanded: &mut self.controls.expanded,
             closed: &mut self.controls.closed,
         };
         landing.trip.place(known, self.history.origin, cards);
@@ -173,7 +171,6 @@ impl Editor {
         if entry.is_some_and(|entry| changed(&entry.target.target().node)) {
             controls.entry = None;
         }
-        controls.dark.retain(|target, _| !changed(&target.node));
     }
 
     pub(in crate::editor) fn show_trip(&mut self, landing: Landing) {

@@ -9,7 +9,11 @@ use gpui::{
     RenderImage, SharedString, Style, StyleRefinement, StyledText, TextAlign, TextLayout,
     TextStyleRefinement, Visibility,
 };
-use std::{cell::Cell, sync::Arc};
+use std::{
+    cell::Cell,
+    sync::Arc,
+    time::{Duration, Instant},
+};
 
 pub(super) type Div = Part<gpui::Div>;
 type Paint = Rc<dyn Fn(Bounds<Pixels>, f32, &mut Pen)>;
@@ -486,6 +490,10 @@ impl<K: PartialEq> Keep<K> {
         self.0.as_ref().map(|kept| &kept.key)
     }
 
+    pub(super) fn print(&self) -> Option<&Rc<Print>> {
+        self.0.as_ref()?.print.as_ref()
+    }
+
     pub(super) fn clear(&mut self) {
         self.0 = None;
     }
@@ -494,6 +502,8 @@ impl<K: PartialEq> Keep<K> {
 pub(super) struct Print {
     bounds: Bounds<Pixels>,
     sheet: Sheet,
+    making: Duration,
+    painting: Cell<Duration>,
 }
 
 impl Print {
@@ -503,6 +513,7 @@ impl Print {
         cx: &mut App,
         make: impl FnOnce(&mut App) -> Option<Div>,
     ) -> Option<Self> {
+        let start = Instant::now();
         PRINTING.set(true);
         let mut whole = div()
             .w(room.width)
@@ -520,7 +531,13 @@ impl Print {
         Some(Self {
             bounds: press.sheet.reach(),
             sheet: press.sheet,
+            making: start.elapsed(),
+            painting: Cell::default(),
         })
+    }
+
+    pub(super) fn cost(&self) -> Duration {
+        self.making + self.painting.get()
     }
 
     pub(super) fn show(self: &Rc<Self>, pose: Pose) -> gpui::Canvas<()> {
@@ -539,7 +556,9 @@ impl Print {
             self.bounds.size.map(|v| v * pose.scale),
         );
         if bounds.intersects(&window.content_mask().bounds) {
+            let start = Instant::now();
             self.sheet.paint(corner, pose, window, cx);
+            self.painting.set(start.elapsed());
         }
     }
 }

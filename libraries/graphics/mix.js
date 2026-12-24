@@ -1,63 +1,69 @@
-import { color, instruments, rgb, rgba, variadic } from "@gemma/core";
+import { array, color, instruments, mustMatch, number, role, ui, variadic } from "@gemma/core";
 
-function weightedInputs(inputs, weights, prefix = "in", binding = "weights") {
-  const active = [];
-  let total = 0;
-  for (const [key, value] of Object.entries(inputs)) {
-    if (value === null || !key.startsWith(prefix)) continue;
-    const suffix = key.slice(prefix.length);
-    if (!/^(0|[1-9][0-9]*)$/.test(suffix)) continue;
-    const port = binding + "." + key;
-    const given = Object.hasOwn(inputs, port) ? inputs[port] : weights[key] ?? 1;
-    if (given === null) continue;
-    const weight = Math.max(0, Math.min(1e300, given));
-    active.push({ key, value, weight });
-    total += weight;
-  }
-  return active.map(({ key, value, weight }) => ({
-    key, value, share: total ? weight / total : 1 / active.length,
-  }));
-}
+const { max, min } = Math, places = names => names.filter(name => /^in\d+$/.test(name));
+const carriesAlpha = shape => (shape.tuple ?? shape).length === 4 || !!shape.union?.some(carriesAlpha);
+const seeThrough = ({ shapes, connected }) => places(connected).some(name => carriesAlpha(shapes[name]));
 
-function carriesAlpha(shape) {
-  return shape.length === 4 || shape.tuple?.length === 4 || shape.union?.some(carriesAlpha);
+function sharesOf(values, names, weights, wired) {
+  if (wired) mustMatch(["Weights", "Color"], weights, names);
+  const given = names.map((name, i) => values[name] === null ? null : wired ? weights[i] : weights[name] ?? 1);
+  const known = given.map(n => n === null ? null : max(0, min(1e300, n))), total = known.reduce((sum, n) => sum + n, 0);
+  const even = 1 / known.filter(n => n !== null).length;
+  return known.map(n => n === null ? null : total ? n / total : even);
 }
 
 export default {
-  housing: "console",
   name: "Mix",
   config: { weights: {} },
-  validate({ config: { weights } }) {
-    if (!weights || typeof weights !== "object" || !Object.values(weights).every(w => Number.isFinite(w) && w >= 0))
-      throw RangeError("weights must be numbers from 0 up");
-  },
-  inputs: { in: variadic(color(), { weights: "weights" }) },
-  outputs({ shapes, connected }) {
-    if (!Object.keys(shapes).length) return {};
-    const alpha = connected.some(name => name.startsWith("in") && carriesAlpha(shapes[name]));
-    return { mean: alpha ? rgba() : rgb() };
-  },
+  validate: { weights: weights => Object.values(weights).every(n => Number.isFinite(n) && n >= 0) },
+  inputs: { in: variadic(color()), weights: role("optional", array(number())) },
+  outputs: context => places(Object.keys(context.shapes)).length ? { mean: color(seeThrough(context) ? 4 : 3) } : {},
   labels: { inputs: { in: "Color" }, outputs: { mean: "Mixed" } },
-  execute({ inputs, config, hasOutput }) {
-    const active = weightedInputs(inputs, config.weights);
-    if (!active.length) return null;
-    const mean = [0, 0, 0];
-    const keepsAlpha = hasOutput("mean.a");
-    let alpha = 0;
-    for (const { value, share } of active) {
-      const contribution = share * (value[3] ?? 1);
-      alpha += contribution;
-      for (let i = 0; i < 3; i++) mean[i] += value[i] * contribution;
-    }
-    if (keepsAlpha) {
-      if (alpha > 0) for (let i = 0; i < 3; i++) mean[i] /= alpha;
-      mean.push(alpha);
-    }
-    return { mean };
+  execute(context) {
+    const { inputs, config } = context, names = places(Object.keys(inputs)), wired = context.connected.includes("weights");
+    if (wired && inputs.weights === null) return null;
+    const shares = sharesOf(inputs, names, wired ? inputs.weights : config.weights, wired);
+    if (shares.every(share => share === null)) return null;
+    const sum = [0, 0, 0, 0];
+    shares.forEach((share, i) => {
+      if (!share) return;
+      const value = inputs[names[i]], part = share * (value[3] ?? 1);
+      for (let k = 0; k < 3; k++) sum[k] += value[k] * part;
+      sum[3] += part;
+    });
+    const [r, g, b, alpha] = sum;
+    if (!seeThrough(context)) return { mean: [r, g, b] };
+    return { mean: [...[r, g, b].map(n => alpha && n / alpha), alpha] };
   },
-  display: ({ ports }) => [Object.keys(ports).length
-    ? instruments.channels("mean", { hex: false }) : instruments.unlit()],
-
+  actions: {
+    fade({ start: { weights }, inputs, data: name, dx, shift }) {
+      const names = places(Object.keys(inputs)), shares = sharesOf(inputs, names, weights), at = names.indexOf(name);
+      if (!dx || shares[at] === null) return {};
+      const share = instruments.slideFader(shares[at], { dx, shift }), rest = 1 - shares[at], others = shares.filter(n => n !== null).length - 1;
+      return { weights: Object.fromEntries(names.map((other, i) => [other, shares[i] === null ? weights[other] ?? 1
+        : i === at ? share : (1 - share) * (rest ? shares[i] / rest : 1 / others)])) };
+    },
+  },
+  display(context) {
+    const { ports, output, config } = context, names = places(Object.keys(ports)), { connected: wired, value: weights } = ports.weights;
+    const colors = Object.fromEntries(names.map(name => [name, ports[name].value]));
+    const fits = !wired || weights?.length === names.length, shares = fits ? sharesOf(colors, names, wired ? weights : config.weights, wired) : [];
+    const { mint, amber, formatNumber, colorHex } = instruments, known = shares.filter(share => share != null).length;
+    const rows = names.map((name, i) => {
+      const share = shares[i] ?? undefined, { text, unit } = formatNumber("percentage", share ?? 0, { places: 0 });
+      return ui.ports(instruments.fader({
+        at: share, text: text + " " + unit, color: wired ? mint : amber, off: !share, mark: known && 1 / known,
+        meter({ draw }, { x, w, meter }) {
+          draw.rect(x, meter - 3, w, 6, { radius: 3, fill: colorHex(colors[name]) ?? "#2b3d41" });
+        },
+        drag: !wired && known > 1 && share !== undefined ? ui.action("fade", name) : undefined,
+      }), { input: name });
+    });
+    return [
+      ui.column([...rows, ui.ports(instruments.fader({}), { input: "in" })], { gap: "joined" }),
+      ui.ports(instruments.colorLamp(names.length ? output("mean") : null, { width: 264 }), { input: "weights", ...(names.length && { output: "mean" }) }),
+    ];
+  },
   description: "Mix colors by their weights",
   tags: ["average", "blend", "weights", "vector", "color", "alpha", "rgba"],
   icon: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 18 18" fill="currentColor">

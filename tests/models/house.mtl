@@ -1,0 +1,10 @@
+newmtl plaster
+Kd 0.93 0.88 0.76
+newmtl tiles
+Kd 0.78 0.3 0.2
+newmtl wood
+Kd 0.45 0.3 0.2
+newmtl leaves
+Kd 0.3 0.6 0.35
+newmtl picture
+map_Kd ../images/cutout.png

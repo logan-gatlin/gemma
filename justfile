@@ -14,19 +14,23 @@ editor:
     mkdir -p "$dir"
     stamp=$(
       printf '%s\n' "$PWD" "$(uname -sm)"
-      find Cargo.toml Cargo.lock build.rs src assets bundle -type f \
+      find Cargo.toml Cargo.lock build.rs src assets bundle film/Cargo.toml film/src film/length live/Cargo.toml live/src -type f \
         \( ! -name '*.js' -o -name imports.js \) -exec cksum {} + | LC_ALL=C sort
     )
     if [[ -x "$dir/gemma" && -f "$dir/stamp" && "$(<"$dir/stamp")" == "$stamp" ]]; then exit 0; fi
-    build=(cargo build --locked --profile shot --bin gemma)
+    build='helper() { cargo build --locked -p "gemma-$1" || { echo "$2 will not work: $1/ could not be built" >&2; : > "target/debug/gemma-$1"; }; }
+      cargo build --locked --bin gemma && helper film Video && helper live "Video Input"'
+    rm -f target/debug/gemma-film target/debug/gemma-live
     if command -v burst >/dev/null; then
-      burst --out target/shot/gemma -- "${build[@]}"
+      burst --out target/debug/gemma --out target/debug/gemma-film --out target/debug/gemma-live -- bash -c "$build"
     else
-      "${build[@]}"
+      bash -c "$build"
     fi
-    trap 'rm -f "$dir/gemma.$$"' EXIT
-    cp target/shot/gemma "$dir/gemma.$$"
-    mv "$dir/gemma.$$" "$dir/gemma"
+    mv target/debug/gemma "$dir/gemma"
+    for helper in gemma-film gemma-live; do
+      rm -f "$dir/$helper"
+      if [[ -s target/debug/$helper ]]; then mv "target/debug/$helper" "$dir/$helper"; fi
+    done
     printf '%s\n' "$stamp" > "$dir/stamp"
 
 run: editor
@@ -39,7 +43,7 @@ profile *args: editor
 shot *args:
     #!/usr/bin/env bash
     set -e
-    shoot=(cargo run --quiet --locked --profile shot -- shot "$@")
+    shoot=(bash -c 'cargo build --quiet --locked -p gemma-film; exec cargo run --quiet --locked -- shot "$@"' shot "$@")
     if [ -z "{{burst}}" ]; then exec "${shoot[@]}"; fi
     exec burst --remote --out shots -- bash -c '
       mkdir -p shots
@@ -54,13 +58,13 @@ test:
     #!/usr/bin/env bash
     exec {{burst}} bash -c '
       set -e
-      cargo fmt --check
+      cargo fmt --all --check
       mkdir -p target
       (cd ui && cat $(grep -o "[a-z]*\.js" order.json)) > target/ui.js
       bunx --bun oxlint@1.99.0 src libraries
       bunx --bun oxlint@1.99.0 --no-ignore target/ui.js
-      cargo clippy --locked --all-targets -- -D warnings
-      cargo test --locked --all-targets'
+      cargo clippy --locked --workspace --all-targets -- -D warnings
+      cargo test --locked --workspace --all-targets'
 
 export +args: editor
     #!/usr/bin/env bash

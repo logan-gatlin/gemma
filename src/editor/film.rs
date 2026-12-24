@@ -1,4 +1,4 @@
-use super::{Edit, Editor, controls::Target, layout, playback::Command, pos};
+use super::{Edit, Editor, controls::Target, playback::Command, pos};
 use crate::shot::{Scene, Take};
 use gpui::{Bounds, Context, Pixels, Window, point, px, size};
 use screen::Screen;
@@ -122,9 +122,8 @@ impl Editor {
                     && self.canvas.still()
                     && (film.since.elapsed() > RESULTS || !self.worker.busy(&scene.subject)) =>
             {
-                let opened = scene.open && self.open_case(&scene.subject);
                 let lit = scene.lit && self.light(&scene.subject, cx);
-                if !opened && !lit && self.frame_subject(scene.zoom, window) {
+                if !lit && self.frame_subject(scene.zoom, window) {
                     self.film.as_mut().unwrap().frame += 1;
                     self.film.as_mut().unwrap().phase = Phase::Exposing;
                 }
@@ -179,21 +178,6 @@ impl Editor {
         self.worker.load_scene(next.workspace.clone());
         cx.notify();
         true
-    }
-
-    fn open_case(&mut self, id: &str) -> bool {
-        let widgets = self.worker.previews.displays.get(id).map(|d| &d.widgets);
-        let mut opened = false;
-        for widget in widgets.into_iter().flatten() {
-            if let super::display::Widget::Details { id: key, label, .. } = widget {
-                let target = layout::details_target(id, key, label);
-                opened |= self.controls.expanded.insert(target);
-            }
-        }
-        if opened {
-            self.relayout();
-        }
-        opened
     }
 
     fn light(&mut self, id: &str, cx: &mut Context<Self>) -> bool {

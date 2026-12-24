@@ -8,7 +8,6 @@ use super::{
 use gemma::{Graph, NodeGroup, Place, Routes};
 use std::time::Instant;
 
-const DIVE: u64 = 280;
 const SMALLEST: f32 = 0.001;
 const FARTHEST: f32 = 2.;
 const LARGEST_GLIMPSE: f32 = 0.3;
@@ -511,7 +510,7 @@ impl Editor {
     }
 
     fn dive(&mut self, from: Option<Camera>, to: Camera) {
-        let span = motion::span(DIVE);
+        let span = motion::span(motion::TRAVEL);
         self.camera = to;
         let Some(mut from) = from.filter(|_| !span.is_zero()) else {
             return;
@@ -789,7 +788,7 @@ impl Editor {
     fn enter_name(&mut self, card: &str, port: &str, name: Option<String>) {
         self.commit_entry();
         let target = Input::Name(Target::new(card, port));
-        self.controls.entry = name.map(|text| Entry::new(target, None, text));
+        self.controls.entry = name.map(|text| Entry::new(target, text));
     }
 
     fn table(&mut self, canvas: Option<&str>) -> Table<'_> {
@@ -1017,7 +1016,7 @@ mod tests {
             for &[x, y, width, height] in cards {
                 let id = desk.doc.add("number").unwrap();
                 let spec = &desk.doc.live.interfaces()[&id];
-                let mut layout = CardLayout::new(&id, spec, &[], &HashSet::new());
+                let mut layout = CardLayout::new(spec, &[]);
                 layout.bounds.size = size(px(width), px(height));
                 desk.layouts.insert(id.clone(), layout);
                 desk.positions.insert(id.clone(), pos(x, y));
@@ -1085,7 +1084,6 @@ mod tests {
                 &self.positions,
                 &self.placed,
                 &[],
-                &HashSet::new(),
                 &[],
                 Camera::default(),
                 &mut Viewport::default(),

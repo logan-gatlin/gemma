@@ -76,9 +76,19 @@ const NODES: &[(&str, &str)] = &[
         execute: ({ inputs: { v } }) => v === null ? null : { v: v.toReversed() }"),
     ("before", "stateful: true, inputs: { x: any() }, outputs: ({ shapes }) => ({ y: shapes.x }),
         execute: ({ previous }) => ({ y: previous?.inputs.x ?? null })"),
+    ("recall", "stateful: true, inputs: { x: number() }, outputs: { y: string() },
+        execute({ inputs: { x }, previous, changed, tick, saveState, rest }) {
+            if (tick === 2 && x < 0) throw Error('below zero');
+            const { state, inputs, outputs } = previous ?? {}, runs = (state?.runs ?? 0) + 1;
+            saveState(x === 1 ? null : { runs, last: x === 0 ? null : 'at ' + x });
+            if (runs > 3) rest();
+            return { y: JSON.stringify([runs, state?.last ?? null, inputs?.x ?? null, outputs?.y.length ?? 0, changed('x')]) };
+        }"),
     ("same", "inputs: { a: one(), b: one() }, outputs: { y: boolean() }, execute: ({ inputs: { a, b } }) => ({ y: equalValues(a, b) })"),
     ("loose", "inputs: { x: any() }, outputs: { y: any() }, execute: ({ inputs: { x } }) => ({ y: x })"),
     ("spoil", "inputs: { list: any() }, outputs: { y: number() }, execute({ inputs: { list } }) { list[0] = 9; return { y: 1 }; }"),
+    ("cells", "inputs: { rows: any() }, outputs: { name: array(string()), n: array(number()) },
+        execute: ({ inputs, column }) => Object.fromEntries(['name', 'n'].map(key => [key, column('rows', key) ?? withGaps(inputs.rows.map(row => row[key]))]))"),
     ("pass", "inputs: { x: any() }, outputs: ({ shapes }) => ({ y: shapes.x }), execute: ({ forward }) => forward('x', 'y')"),
 ];
 
@@ -92,6 +102,7 @@ const TYPES: &[(&str, &str)] = &[
     ("records", "array(struct({ id: string(), x: number() }))"),
     ("words", "array(string())"),
     ("flags", "array(boolean())"),
+    ("rows", "any()"),
 ];
 
 struct Lab {
@@ -795,13 +806,18 @@ fn a_long_list_gives_what_a_short_one_gives() {
         let numbers = |tick: i64| -> Vec<i64> { (0..count as i64).map(|i| i % 3 - tick).collect() };
         let points =
             |tick: i64| -> Vec<[i64; 3]> { numbers(tick).iter().map(|n| [*n, 0, 2]).collect() };
+        let rows = |tick: i64| -> Vec<Value> {
+            let cell = |i: i64, value: Value| if i % 3 == 1 { Value::Null } else { value };
+            (0..count as i64).map(|i| json!({"name": cell(i, json!("a")), "n": cell(i + tick, json!(i % 3)), "ok": i % 3 == 0})).collect()
+        };
         let mut lab = Lab::new(
             json!({
+                "rows": ["rows", rows(0), rows(1), rows(1)], "cells": "cells", "same": "pass",
                 "in": ["numbers", numbers(0), numbers(1), numbers(1)],
                 "at": ["points", points(0), points(1), points(1)],
                 "strict": "strict", "double": "double", "flip": "flip", "norm": "norm", "later": "later",
                 "slow": "slow", "before": "before", "back": "before", "pass": "pass", "spoil": "spoil",
-                "tag": "tag",
+                "tag": "tag", "recall": "recall",
             }),
             &[
                 "in.out > strict.x",
@@ -815,6 +831,9 @@ fn a_long_list_gives_what_a_short_one_gives() {
                 "flip.v > pass.x",
                 "at.out > spoil.list",
                 "in.out > tag.x",
+                "in.out > recall.x",
+                "rows.out > cells.rows",
+                "rows.out > same.x",
             ],
         );
         let mut seen = Vec::new();
@@ -830,8 +849,12 @@ fn a_long_list_gives_what_a_short_one_gives() {
                 ("back", "y"),
                 ("pass", "y"),
                 ("at", "out"),
+                ("recall", "y"),
                 ("tag", "name"),
                 ("tag", "spot"),
+                ("cells", "name"),
+                ("cells", "n"),
+                ("same", "y"),
             ] {
                 let mut value = lab.see(node, port);
                 if let Value::Array(items) = &mut value {

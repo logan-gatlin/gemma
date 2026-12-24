@@ -225,19 +225,13 @@ mod tests {
 
     #[test]
     fn long_drags_of_an_x11_pointer_match_exact_travel() {
-        use crate::editor::controls::calibrated_scrub;
         let x11 = || Travel {
             x11: true,
             ..Default::default()
         };
         let check = |travel: &Travel, way, exact: f64| {
-            for rate in [1., 0.25, 0.025, 0.0025] {
-                assert_eq!(
-                    calibrated_scrub(1920., travel.distance(way), rate),
-                    calibrated_scrub(1920., exact, rate),
-                    "{exact} px times {rate}"
-                );
-            }
+            let off = travel.distance(way) - exact;
+            assert!(off.abs() < 1. / 64., "{exact} px and {off}");
         };
         let at = |n: i32, scale: f32| px((n * 65536) as f32 / u16::MAX as f32 / scale);
         for scale in [1., 1.25, 1.5, 2.] {

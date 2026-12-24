@@ -1,0 +1,19 @@
+{
+  "main": "deform",
+  "node": "Deform",
+  "about": "Wring the mesh around an axis",
+  "workspace": {
+    "graph": {
+      "nodes": [
+        {
+          "id": "deform",
+          "kind": "@gemma/scene#deform",
+          "config": {
+            "source": "name Twist;\ninput turn: f32 = 90, -360 to 360 °;\ninput axis: vec3f = 0, 1, 0;\n\nfn place(v: Vertex) -> vec3f {\n  let way = axis / max(length(axis), 0.0001);\n  let p = v.position;\n  let far = dot(p, way);\n  let angle = radians(turn) * far;\n  return mix(way * far, p, cos(angle)) + cross(way, p) * sin(angle);\n}"
+          }
+        }
+      ],
+      "connections": []
+    }
+  }
+}

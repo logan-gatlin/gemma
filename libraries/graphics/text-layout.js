@@ -1,5 +1,5 @@
 import { choice, color, input, instruments, number, role, string, ui, vector } from "@gemma/core";
-import { board, grip, hairline, pan, paper, picture, pin, rescale, settle, squareRule, strip, view } from "./board.js";
+import { board, grip, hairline, paper, picture, pin, rescale, settle, squareRule, strip, view } from "./board.js";
 import { drawing } from "./drawing.js";
 import { weights } from "./font.js";
 import { path } from "./knots.js";
@@ -57,6 +57,7 @@ export default {
   outputs: { drawing: drawing(), path: path(), elements: pieces() },
   labels: { outputs: { elements: "Text pieces" } },
   config: { weight: "Regular", align: "Center", unit: "Characters", square: 100 },
+  view: ["square"],
   validate: {
     weight: choice(...weights), align: choice("Left", "Center", "Right"), unit: choice(...Object.keys(units)), square: squareRule,
   },
@@ -117,10 +118,10 @@ export default {
           measure("leading", 0.1),
           measure("tracking", 10),
         ], { gap: "joined" }),
-        ui.ports(ui.field(pan(ink)), { input: "color" }),
+        ui.ports(instruments.colorField(context, "color", { color: [0, 0, 0] }), { input: "color" }),
       ]),
       ui.column([
-        instruments.mount(face, {}, { drawing: middle - 36, path: middle, elements: middle + 36 }),
+        instruments.mount(face, {}, { drawing: middle - instruments.jack, path: middle, elements: middle + instruments.jack }),
         strip("Weight", "weight", weights),
         strip("Align", "align", ["Left", "Center", "Right"]),
         strip("Split by", "unit", { Characters: "Letters", Words: "Words", Lines: "Lines" }),

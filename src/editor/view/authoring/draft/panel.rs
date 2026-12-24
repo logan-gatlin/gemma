@@ -83,6 +83,29 @@ impl Draft {
             }))
     }
 
+    fn helper(&self) -> Option<impl IntoElement + use<>> {
+        let lines = self.help.iter().map(|(code, words)| {
+            column()
+                .flex_none()
+                .gap(px(2.))
+                .child(div().font_family(fonts::CODE).child(code.clone()))
+                .child(muted(words.clone()))
+        });
+        self.helping.then(|| {
+            column()
+                .flex_none()
+                .w(px(280.))
+                .p(px(16.))
+                .gap(px(12.))
+                .border_l_1()
+                .border_color(rgb(EDGE))
+                .text_size(px(12.5))
+                .children(lines)
+                .id("draft-help")
+                .overflow_y_scroll()
+        })
+    }
+
     fn toolbar(&self, cx: &Context<Self>) -> Div {
         let owner = self.origin.as_ref().map_or("", |origin| &origin.owner);
         let (caption, action) = match &self.destination {
@@ -107,38 +130,7 @@ impl Draft {
             Disk::Gone => ("Removed from disk".into(), AMBER),
         };
         let bar = row().h(px(54.)).px(px(14.)).gap(px(9.)).flex_none();
-        let cancel = |name: &str| {
-            button(name, false).on_mouse_down(
-                MouseButton::Left,
-                cx.listener(|this, _, window, cx| this.cancel(window, cx)),
-            )
-        };
-        if self.mode.asks() {
-            let (question, remark) = match self.mode {
-                Mode::Changed => (
-                    "Something else has changed this file.",
-                    "After loading it, Undo brings your text back.",
-                ),
-                Mode::Discard { close_window: true } => ("Discard changes and quit?", ""),
-                _ => ("Discard changes?", ""),
-            };
-            let answers = self.mode.answers().iter().enumerate();
-            let last = self.mode.answers().len() - 1;
-            return bar
-                .child(label(question).flex_none())
-                .child(muted(remark).flex_1().min_w_0().truncate())
-                .children(answers.map(|(at, answer)| {
-                    let edge = if at == self.answer { BLUE } else { 0x2d333e };
-                    button(answer, false)
-                        .border_1()
-                        .border_color(rgb(edge))
-                        .when(at == last, |s| s.text_color(rgb(RED)))
-                        .on_mouse_down(
-                            MouseButton::Left,
-                            cx.listener(move |this, _, window, cx| this.accept(at, window, cx)),
-                        )
-                }));
-        }
+        let cancel = |name: &str| button(name, false, cx, Self::cancel);
         let bar = bar
             .child(if let Some(icon) = &self.title.icon {
                 div()
@@ -175,19 +167,16 @@ impl Draft {
         let bar = bar.when(self.can_switch_starter(), |bar| {
             bar.children(STARTERS.map(|(name, text)| {
                 let selected = self.buffer.text == text;
-                button(name, selected).on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(move |this, _, window, cx| {
-                        if !this.can_switch_starter() {
-                            return;
-                        }
-                        let mut buffer = Self::starter(text);
-                        buffer.revision = this.buffer.revision + 1;
-                        this.buffer = buffer;
-                        this.focus.focus(window, cx);
-                        this.changed(cx);
-                    }),
-                )
+                button(name, selected, cx, move |this: &mut Self, window, cx| {
+                    if !this.can_switch_starter() {
+                        return;
+                    }
+                    let mut buffer = Self::starter(text);
+                    buffer.revision = this.buffer.revision + 1;
+                    this.buffer = buffer;
+                    this.focus.focus(window, cx);
+                    this.changed(cx);
+                })
             }))
         });
         let shortcut = if cfg!(target_os = "macos") {
@@ -198,14 +187,14 @@ impl Draft {
         bar.when(self.tool.is_none(), |bar| {
             bar.child(
                 row()
-                    .h(px(32.))
+                    .h(px(28.))
                     .px(px(9.))
                     .gap(px(6.))
                     .rounded(px(6.))
                     .cursor_pointer()
-                    .text_size(px(13.))
+                    .text_size(px(12.))
                     .text_color(rgb(MUTED))
-                    .hover(|s| s.bg(rgb(0x303743)).text_color(rgb(TEXT)))
+                    .hover(|s| s.bg(rgb(LIT)).text_color(rgb(TEXT)))
                     .child(symbol("search.svg", px(15.), MUTED))
                     .child("Find")
                     .on_mouse_down(
@@ -223,20 +212,33 @@ impl Draft {
         }))
         .when(self.writable(), |s| {
             s.child(
-                button(action, true)
+                button(action, true, cx, Self::submit)
                     .gap(px(10.))
-                    .child(
-                        div()
-                            .text_size(px(12.))
-                            .text_color(rgb(0x214b72))
-                            .child(shortcut),
-                    )
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(|this, _, window, cx| this.submit(window, cx)),
-                    ),
+                    .child(div().opacity(0.6).child(shortcut)),
             )
         })
+    }
+
+    fn asking(&self, cx: &Context<Self>) -> Option<Div> {
+        let (title, note) = match self.mode {
+            Mode::Changed => (
+                "Something else has changed this file.",
+                Some("After loading it, Undo brings your text back.".into()),
+            ),
+            Mode::Discard { close_window: true } => ("Discard changes and quit?", None),
+            Mode::Discard { .. } => ("Discard changes?", None),
+            _ => return None,
+        };
+        let texts = self.mode.answers();
+        let answers = texts.iter().enumerate().map(|(at, &text)| {
+            let press = move |this: &mut Self, window: &mut Window, cx: &mut Context<Self>| {
+                this.accept(at, window, cx);
+            };
+            let button = button(text, false, cx, press);
+            answer(button, at == self.answer, at + 1 == texts.len())
+        });
+        let cover = row().absolute().inset_0().occlude().justify_center();
+        Some(cover.bg(rgba(VEIL)).child(question(title, note, answers)))
     }
 
     fn status(&self, cx: &Context<Self>) -> Div {
@@ -249,7 +251,7 @@ impl Draft {
                 .px(px(7.))
                 .rounded(px(4.))
                 .cursor_pointer()
-                .hover(move |s| s.bg(rgb(0x303743)).text_color(rgb(color)))
+                .hover(move |s| s.bg(rgb(LIT)).text_color(rgb(color)))
         };
         row()
             .h(px(34.))
@@ -266,9 +268,7 @@ impl Draft {
             .child(
                 item(TEXT)
                     .child("Wrap lines")
-                    .when(self.surface.wrap, |s| {
-                        s.text_color(rgb(BLUE)).bg(rgb(0x25384c))
-                    })
+                    .when(self.surface.wrap, |s| s.text_color(rgb(BLUE)).bg(rgb(LIT)))
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(|this, _, window, cx| {
@@ -278,6 +278,21 @@ impl Draft {
                         }),
                     ),
             )
+            .when(!self.help.is_empty(), |s| {
+                s.child(
+                    item(TEXT)
+                        .child("Help")
+                        .when(self.helping, |s| s.text_color(rgb(BLUE)).bg(rgb(LIT)))
+                        .on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(|this, _, window, cx| {
+                                this.focus.focus(window, cx);
+                                this.helping = !this.helping;
+                                cx.notify();
+                            }),
+                        ),
+                )
+            })
             .when(self.origin.is_some() && self.can_edit(), |s| {
                 s.child(
                     item(BLUE)
@@ -290,16 +305,13 @@ impl Draft {
                 )
             })
             .child(div().flex_1())
-            .when(
-                self.buffer.language == Language::Wgsl && self.error.is_none(),
-                |s| {
-                    s.child(if self.checking_wgsl.is_some() {
-                        label("Checking…").text_color(rgb(MUTED))
-                    } else {
-                        label("Valid").text_color(rgb(0x80dbc0))
-                    })
-                },
-            )
+            .when(self.error.is_none(), |s| {
+                s.children(
+                    self.checker
+                        .says()
+                        .map(|(said, color)| label(said).text_color(rgb(color))),
+                )
+            })
     }
 
     fn diagnostic(&self, error: &Diagnostic, cx: &Context<Self>) -> Div {
@@ -308,8 +320,9 @@ impl Draft {
             .px(px(14.))
             .py(px(8.))
             .gap(px(10.))
-            .bg(rgb(0x302127))
-            .text_color(rgb(0xffaca3))
+            .border_t_1()
+            .border_color(rgb(EDGE))
+            .text_color(rgb(RED))
             .text_size(px(13.))
             .when_some(error.offset, |s, offset| {
                 let (line, col) = self.buffer.position(offset);
@@ -338,7 +351,7 @@ impl Draft {
                     .child(error.summary.clone()),
             )
             .child(
-                muted("Copy error")
+                muted("Copy")
                     .flex_none()
                     .cursor_pointer()
                     .hover(|s| s.text_color(rgb(TEXT)))
@@ -374,26 +387,36 @@ impl Render for Draft {
         let tools = self.tools(window, cx);
         let bounds = panel_bounds(window.viewport_size(), self.buffer.language);
         let code = self.buffer.language.code();
-        let content = panel()
+        let content = sheet()
+            .absolute()
+            .overflow_hidden()
             .left(bounds.left())
             .top(bounds.top())
             .w(bounds.size.width)
             .h(bounds.size.height)
             .child(self.toolbar(cx))
             .when_some(tools, |s, tools| s.child(tools))
-            .child(self.editor(cx))
+            .child(
+                div()
+                    .flex()
+                    .flex_1()
+                    .min_h_0()
+                    .child(self.editor(cx).min_w_0())
+                    .children(self.helper()),
+            )
             .when_some(self.imports.as_ref(), |s, imports| {
                 s.child(self.import_panel(imports, cx))
             })
             .when_some(self.error.as_ref(), |s, error| {
                 s.child(self.diagnostic(error, cx))
             })
-            .when(code, |s| s.child(self.status(cx)));
+            .when(code, |s| s.child(self.status(cx)))
+            .children(self.asking(cx));
         div()
             .absolute()
             .inset_0()
             .occlude()
-            .bg(rgba(if code { 0x06090ebd } else { 0x06090e73 }))
+            .bg(rgba(VEIL))
             .capture_key_down(cx.listener(Self::key))
             .capture_action::<input::IndentInline>(cx.listener(|this, _, window, cx| {
                 cx.stop_propagation();

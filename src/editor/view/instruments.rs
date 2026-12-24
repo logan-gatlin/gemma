@@ -1,12 +1,9 @@
 use super::{marks::Pen, *};
-use crate::editor::layout::Seam;
 pub(super) use gemma::ui_metrics::{
-    CHECKS, CONTROL_RADIUS, DETAIL_RADIUS, DISPLAY_RADIUS, INK, IVORY, LEGEND, MINT,
+    CONTROL_RADIUS, DETAIL_RADIUS, DISPLAY_RADIUS, INK, IVORY, LEGEND, MINT,
 };
 use gemma::{Housing, ui_metrics::AMBER};
-use gpui::{AnyElement, Axis, Background, BoxShadow};
-
-pub(super) mod picker;
+use gpui::{Background, BoxShadow};
 
 pub(super) fn ramp(from: u32, to: u32) -> Background {
     linear_gradient(
@@ -98,166 +95,28 @@ pub(super) fn chassis(housing: Housing, scale: f32) -> Div {
         .children(plates(housing, scale))
 }
 
-fn parts(height: Pixels, seams: &[Seam]) -> Vec<(Pixels, Pixels)> {
-    let starts = std::iter::once(px(0.)).chain(seams.iter().map(|seam| seam.lip));
-    let ends = seams.iter().map(|seam| seam.top).chain([height]);
-    starts.zip(ends).collect()
-}
-
-const TRAY_INSET: f32 = 5.;
-
-pub(super) fn case(housing: Housing, scale: f32, height: Pixels, seams: &[Seam]) -> Div {
-    if seams.is_empty() {
-        return chassis(housing, scale);
-    }
-    let u = |n| px(n * scale);
-    let slice = |top: Pixels, bottom: Pixels| {
-        div()
-            .absolute()
-            .left_0()
-            .right_0()
-            .top(top * scale)
-            .h((bottom - top) * scale)
-    };
-    let parts = parts(height, seams);
-    let last = parts.len() - 1;
-    let mut case = column();
-    for (i, &(top, bottom)) in parts.iter().enumerate() {
-        case = case.child(
-            slice(top, bottom)
-                .when(i == 0, |s| s.rounded_t(u(CASE_RADIUS)))
-                .when(i == last, |s| s.rounded_b(u(CASE_RADIUS)))
-                .bg(rgb(CASE))
-                .shadow(cast(scale)),
-        );
-    }
-    for seam in seams.iter().filter(|seam| seam.lip > seam.top) {
-        case = case.child(
-            slice(seam.top - px(6.), seam.lip + px(6.))
-                .left(u(TRAY_INSET))
-                .right(u(TRAY_INSET))
-                .bg(rgb(CASE))
-                .child(tray(scale).absolute().inset_0().left(u(1.)).right(u(1.))),
-        );
-    }
-    for &(top, bottom) in &parts {
-        case = case.child(
-            slice(top, bottom).overflow_hidden().child(
-                div()
-                    .absolute()
-                    .left_0()
-                    .right_0()
-                    .top(-top * scale)
-                    .h(height * scale)
-                    .children(plates(housing, scale)),
-            ),
-        );
-    }
-    for seam in seams {
-        let gap = seam.lip - seam.top;
-        case = case
-            .child(slice(seam.top, seam.lip).children(edges(gap, TRAY_INSET, scale)))
-            .child(notch(seam.top, gap, true, scale))
-            .child(notch(seam.top, gap, false, scale));
-    }
-    case
-}
-
-fn tray(scale: f32) -> Div {
-    let u = |n| px(n * scale);
-    let guide = || {
-        div()
-            .absolute()
-            .top_0()
-            .bottom_0()
-            .w(u(3.))
-            .bg(rgb(0x6f7a7e))
-    };
-    div()
-        .bg(ramp(0xb3babb, 0xadb4b6))
-        .child(
-            guide()
-                .left_0()
-                .border_r(u(0.8))
-                .border_color(rgba(0xffffff90)),
-        )
-        .child(
-            guide()
-                .right_0()
-                .border_l(u(0.8))
-                .border_color(rgba(0xffffff90)),
-        )
-}
-
-fn edges(gap: Pixels, inset: f32, scale: f32) -> Vec<Div> {
-    let u = |n| px(n * scale);
-    let line = |top: f32, height: f32| div().absolute().left_0().right_0().top(u(top)).h(u(height));
-    let lip = f32::from(gap);
-    let mut edges = vec![];
-    if lip > 0.5 {
-        let fade = |from, to| {
-            linear_gradient(
-                180.,
-                linear_color_stop(rgba(from), 0.),
-                linear_color_stop(rgba(to), 1.),
-            )
-        };
-        let inset = |el: Div| el.left(u(inset)).right(u(inset));
-        edges.push(inset(line(0., lip.min(9.))).bg(fade(0x0b1013a8, 0x0b101300)));
-        edges.push(inset(line(lip - lip.min(4.), lip.min(4.))).bg(fade(0x0b101300, 0x0b101350)));
-        edges.push(line(-3., 2.2).bg(ramp(0x9da4a6, 0x646d71)));
-    }
-    edges.push(line(-0.8, 1.2).bg(rgb(CASE)));
-    edges.push(line(lip - 0.4, 1.).bg(rgb(CASE)));
-    edges.push(line(lip + 0.6, 1.2).bg(rgba(0xffffffd8)));
-    edges
-}
-
-fn notch(top: Pixels, gap: Pixels, left: bool, scale: f32) -> Div {
-    let u = |n| px(n * scale);
-    let depth = if gap > px(0.5) { 0. } else { 3. };
-    let notch = div()
-        .absolute()
-        .top((top - px(4.5)) * scale)
-        .h(u(9.))
-        .w(u(depth))
-        .bg(rgb(0x101214));
-    if left {
-        notch.left_0().rounded_r(u(3.))
-    } else {
-        notch.right_0().rounded_l(u(3.))
-    }
-}
-
-pub(super) fn recess(gap: Pixels, scale: f32) -> Div {
-    div()
-        .absolute()
-        .left_0()
-        .right_0()
-        .top(px(-layout::SEAM * scale))
-        .h(gap * scale)
-        .when(gap > px(0.5), |s| s.bg(ramp(0xb3babb, 0xadb4b6)))
-        .children(edges(gap, 0., scale))
-}
-
 pub(super) fn header(
     icon: impl IntoElement,
     title: impl IntoElement,
-    height: Pixels,
+    layout: &CardLayout,
     scale: f32,
-    inset: f32,
 ) -> Div {
     let u = |n| px(n * scale);
+    let [left, right] = [true, false].map(|input| layout.hub(input) - PORT_RADIUS);
+    let gap = port_inset(Housing::Panel) - PORT_RADIUS - (RAIL - BARE_RAIL) * 0.5;
+    let room = f32::from(layout.inner(true)) - left - 2. * PORT_RADIUS;
     row()
-        .h(height * scale)
+        .h(layout.header.size.height * scale)
         .flex_none()
         .pt(u(9.))
-        .px(u(inset - PORT_RADIUS))
-        .gap(u(INSET - inset - PORT_RADIUS))
+        .pl(u(left))
+        .pr(u(right))
+        .gap(u(gap))
         .cursor(CursorStyle::OpenHand)
         .child(
             row()
                 .w(u(2. * PORT_RADIUS))
+                .mr(u(room - gap))
                 .flex_none()
                 .justify_center()
                 .child(
@@ -287,56 +146,28 @@ pub(super) fn title(text: &str, scale: f32) -> Div {
 
 fn engrave(pen: &mut Pen, center: Pos, height: Pixels, scale: f32) {
     let width = px(1.5 * scale);
+    let pixel = px(1. / pen.window.scale_factor());
+    let left = (width / pixel).min(1.);
+    let width = width.max(pixel);
     let groove = Bounds::centered_at(center, size(width, height));
-    let radius = width * 0.5;
-    pen.shadow(groove, radius, shadow(scale, 1., 0.4, 0xffffffcf));
-    pen.quad(fill(groove, rgb(0x999f9f)).corner_radii(radius));
+    for (depth, color) in [(scale, 0xffffffcf), (0., 0x999f9fff)] {
+        let color = gpui::Hsla::from(rgba(color)).opacity(left);
+        pen.quad(fill(groove + pos(0., depth), color).corner_radii(width * 0.5));
+    }
 }
 
-pub(super) fn separators(
-    scale: f32,
-    inset: f32,
-    lines: [Option<Pixels>; 2],
-    height: Pixels,
-    seams: &[Seam],
-) -> Vec<AnyElement> {
-    let parts = parts(height, seams);
-    let last = parts.len() - 1;
-    let solid = parts.iter().enumerate().map(|(i, &(top, bottom))| {
-        let top = top + px(if i == 0 { HEADER + 5. } else { 6. });
-        let bottom = bottom - px(if i == last { 15. } else { 6. });
-        (top, bottom)
-    });
-    let trays = seams
-        .iter()
-        .map(|seam| (seam.top + px(11.), seam.lip - px(7.)));
-    solid
-        .chain(trays)
-        .filter(|(top, bottom)| bottom > top)
-        .map(|(top, bottom)| {
-            grooves(scale, inset, lines)
-                .top(top * scale)
-                .h((bottom - top) * scale)
-                .into_any_element()
-        })
-        .collect()
-}
-
-fn grooves(scale: f32, inset: f32, lines: [Option<Pixels>; 2]) -> Part<gpui::Canvas<()>> {
+pub(super) fn grooves(scale: f32, inset: f32, lines: [f32; 2]) -> Part<gpui::Canvas<()>> {
     drawing(scale, move |bounds, scale, pen| {
         let dpi = pen.window.scale_factor();
-        let offset = |line: Pixels| {
-            let gap = f32::from(line) - inset;
-            px(PORT_RADIUS * scale + (gap * scale * dpi).round() / dpi)
-        };
-        let [left, right] = lines.map(|line| line.map(offset));
-        let left = left.map(|at| bounds.left() + at);
-        let right = right.map(|at| bounds.right() - at);
-        for x in left.into_iter().chain(right) {
+        let [left, right] = lines
+            .map(|line| px(PORT_RADIUS * scale + ((line - inset) * scale * dpi).round() / dpi));
+        for x in [bounds.left() + left, bounds.right() - right] {
             engrave(pen, point(x, bounds.center().y), bounds.size.height, scale);
         }
     })
     .absolute()
+    .top(px((HEADER + 5.) * scale))
+    .bottom(px(15. * scale))
     .left(px((inset - PORT_RADIUS) * scale))
     .right(px((inset - PORT_RADIUS) * scale))
 }
@@ -383,7 +214,45 @@ pub(super) fn busy_lamp(scale: f32) -> Div {
         )
 }
 
-pub(super) const AXES: [u32; 4] = [0xa53527, 0x17623a, 0x19538e, 0x6a4091];
+pub(super) fn ring(share: f32, scale: f32) -> Div {
+    let u = |n| px(n * scale);
+    let (width, height) = (2. * PORT_RADIUS, 20.);
+    let dial = drawing(scale, move |bounds, scale, pen| {
+        let middle = bounds.center();
+        let disc = |radius: f32, color: Background| {
+            let corner = middle - pos(radius, radius) * scale;
+            let bounds = Bounds::new(
+                corner,
+                size(px(2. * radius * scale), px(2. * radius * scale)),
+            );
+            fill(bounds, color).corner_radii(px(radius * scale))
+        };
+        pen.quad(disc(10., ramp(0x5f6567, 0xf4f5f3)));
+        pen.quad(disc(8.9, rgb(0x12191b).into()));
+        let steps = (share * 60.).ceil() as usize;
+        let edge = |radius: f32| {
+            let at = move |step: usize| {
+                let turn = (step as f32 / 60.).min(share) * std::f32::consts::TAU;
+                middle + pos(turn.sin(), -turn.cos()) * (radius * scale)
+            };
+            (0..=steps).map(at).collect()
+        };
+        if steps > 0 {
+            pen.ribbon([edge(7.8), edge(5.2)], rgb(AMBER));
+        }
+        let half = 2.2 * scale;
+        let corner = middle - pos(half, half);
+        pen.quad(fill(
+            Bounds::new(corner, size(px(2. * half), px(2. * half))),
+            rgb(IVORY),
+        ));
+    });
+    div()
+        .w(u(width))
+        .h(u(height))
+        .flex_none()
+        .child(dial.size_full())
+}
 
 pub(super) fn readout(scale: f32) -> Div {
     let u = |n| px(n * scale);
@@ -455,150 +324,6 @@ pub(super) fn key(scale: f32) -> Div {
         .hover(move |s| s.bg(ramp(0xffffff, IVORY)))
 }
 
-pub(super) const FADER_END: f32 = 14.;
-
-pub(super) fn fader(scale: f32, share: Option<f64>, color: Option<u32>) -> Div {
-    let u = |n| px(n * scale);
-    let mut bed = div()
-        .absolute()
-        .left(u(FADER_END))
-        .right(u(FADER_END))
-        .top(u(6.))
-        .bottom(u(6.))
-        .child(
-            div()
-                .absolute()
-                .top(u(14.))
-                .h(u(6.))
-                .w_full()
-                .rounded_full()
-                .bg(ramp(0x090f11, 0x353c3e))
-                .shadow(vec![shadow(scale, 1., 0.5, 0xffffffe0)]),
-        );
-    for i in 0..=10 {
-        let major = i % 5 == 0;
-        for y in [if major { 3. } else { 6. }, 24.] {
-            bed = bed.child(
-                div()
-                    .absolute()
-                    .left(gpui::relative(i as f32 / 10.))
-                    .ml(u(-0.5))
-                    .top(u(y))
-                    .w(u(if major { 1.6 } else { 1. }))
-                    .h(u(if major { 7. } else { 4. }))
-                    .bg(rgb(if major { INK } else { 0x656d6f })),
-            );
-        }
-    }
-    if let Some(fraction) = share {
-        bed = bed.child(
-            slider_cap(Axis::Horizontal, scale, fraction, color.unwrap_or(IVORY)).top(u(2.)),
-        );
-    }
-    row().flex_1().h(u(ROW)).relative().child(bed)
-}
-
-pub(super) fn slider_cap(axis: Axis, scale: f32, fraction: f64, color: u32) -> Div {
-    let u = |n| px(n * scale);
-    let at = gpui::relative(fraction as f32);
-    let across = |start, length| match axis {
-        Axis::Horizontal => div().absolute().left(u(start)).w(u(length)).h_full(),
-        Axis::Vertical => div().absolute().top(u(start)).h(u(length)).w_full(),
-    };
-    let base = div().absolute();
-    let grip_width = 7.;
-    let radius = u(CONTROL_RADIUS.min(grip_width * 0.5));
-    let mut cap = match axis {
-        Axis::Horizontal => base.left(at).ml(u(-13.)).w(u(26.)).h(u(30.)),
-        Axis::Vertical => base.top(at).mt(u(-13.)).w(u(30.)).h(u(26.)),
-    }
-    .rounded(radius)
-    .bg(ramp(0x545b5d, 0x15191b))
-    .shadow(vec![
-        shadow(scale, 2., 0.5, 0x0b0e10ff),
-        shadow(scale, 3.5, 3., 0x00000088),
-    ]);
-    for edge in [0., 26. - grip_width] {
-        cap = cap.child(
-            across(edge, grip_width)
-                .rounded(radius)
-                .border(u(0.8))
-                .border_color(rgba(0x101216cc))
-                .bg(ramp(0x82898c, 0x2d3234)),
-        );
-    }
-    cap.child(across(11., 4.).bg(rgb(color)))
-}
-
-pub(super) fn pull_bar(name: String, held: bool, expanded: bool, scale: f32) -> Div {
-    let u = |n| px(n * scale);
-    let (body, over, ink, groove, light) = if held {
-        ((0xdfe4e4, 0x8b969a), 0xdfe4e4, INK, 0x6b777bff, 0xffffff90)
-    } else {
-        (
-            (0x5b666a, 0x1d2427),
-            0x6d797e,
-            IVORY,
-            0x0b0f11d0,
-            0xffffff38,
-        )
-    };
-    let ribs = || {
-        div().w(u(17.)).min_w_0().h(u(9.)).child(
-            drawing(scale, move |bounds, scale, pen| {
-                if bounds.size.width < px(9. * scale) {
-                    return;
-                }
-                for (y, color) in [0., 3.5, 7.]
-                    .into_iter()
-                    .flat_map(|y| [(y, groove), (y + 1.2, light)])
-                {
-                    let line = Bounds::new(
-                        bounds.origin + pos(0., y * scale),
-                        size(bounds.size.width, px(1.2 * scale)),
-                    );
-                    pen.quad(fill(line, rgba(color)));
-                }
-            })
-            .size_full(),
-        )
-    };
-    let bar = row()
-        .min_w_0()
-        .justify_center()
-        .gap(u(layout::DRAWER_GAP))
-        .h(u(21.))
-        .px(u(layout::DRAWER_PAD))
-        .rounded(u(CONTROL_RADIUS))
-        .bg(ramp(body.0, body.1))
-        .border(u(1.))
-        .border_color(rgb(if held { 0x5d686b } else { 0x10171a }))
-        .shadow(vec![shadow(scale, 1.6, 1.4, 0x0b101390)])
-        .when(!held, |s| s.hover(move |s| s.bg(ramp(over, body.1))))
-        .child(ribs())
-        .child(
-            label(name)
-                .flex_none()
-                .truncate()
-                .text_color(rgb(ink))
-                .text_size(u(layout::DRAWER_SIZE)),
-        )
-        .child(symbol(
-            if expanded {
-                "expanded.svg"
-            } else {
-                "collapsed.svg"
-            },
-            u(layout::DRAWER_ICON),
-            ink,
-        ))
-        .child(ribs());
-    row()
-        .h(u(layout::CONTROL_HEIGHT))
-        .justify_center()
-        .child(bar)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -650,6 +375,8 @@ mod tests {
             .filter(|part| part["children"].is_array())
             .collect();
         assert_eq!(frames.len(), 1);
-        assert_eq!(frames[0]["style"]["inset"]["left"], "-500%");
+        let left = &frames[0]["style"]["inset"]["left"];
+        let left = left.as_str().and_then(|left| left.strip_suffix('%'));
+        assert_eq!(left.unwrap().parse(), Ok(-500_f32));
     }
 }

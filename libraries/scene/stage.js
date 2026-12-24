@@ -4,9 +4,9 @@ import {
   axisFree, clamp, coordinates, drags, free, hold, neighbors, shrink, sizeFor, sizes, snap, whole, windowHeight, wound, zoomKeys,
 } from "./table.js";
 
-const square = 21, width = 270, height = 190, middle = [width / 2, height / 2 - 6], reach = [4, 3, 4];
-const windows = [height + 6, height + 10 + windowHeight], tall = windows[1] + windowHeight;
-const ring = 62, largest = 2.2, plate = [width - 60, height - 34];
+const square = 26, width = 270, height = 7 * instruments.jack - 34, middle = [width / 2, height / 2 - 6], reach = [4, 3, 4];
+const windows = [height + 6, height + 6 + instruments.jack], tall = windows[1] + windowHeight;
+const ring = 76, largest = 2.2, plate = [width - 60, height - 34];
 const { dot, plus, times } = vectors, { right, up, toward } = orbit([30, 22]);
 export const project = v => [dot(right, v), -dot(up, v)];
 
@@ -66,7 +66,7 @@ export function stage({ position, rotation, scale, pivot, connected, square: cho
   const size = present ? sizeFor({ position, pivot, square: chosen }, reach) : chosen;
   const steps = neighbors(size, next => !present || sizeFor({ position, pivot, square: next }, reach) === next);
   const hub = present && position.map((n, i) => (n + pivot[i]) / size);
-  const offset = present ? project(hub).map((v, i) => clamp(v * square, i ? 29 : 56) - v * square) : [0, 0];
+  const offset = present ? project(hub).map((v, i) => clamp(v * square, i ? height / 2 - 80 : 42) - v * square) : [0, 0];
   const px = v => project(v).map((n, i) => middle[i] + offset[i] + n * square);
   const { axisInk: colors, axisGlow } = instruments;
 
@@ -107,7 +107,7 @@ export function stage({ position, rotation, scale, pivot, connected, square: cho
       if (length < 0.2) continue;
       const tip = at([0, 1, 2].map(j => j === axis ? 1 : 0));
       const center = [0, 18, -18, 36, -36].map(offset => {
-        const [u, v] = plus(plus([x, y], ray, 94 / length), [-ray[1], ray[0]], offset / length);
+        const [u, v] = plus(plus([x, y], ray, (ring + 32) / length), [-ray[1], ray[0]], offset / length);
         return [Math.max(21, Math.min(width - 21, u)), Math.max(13, Math.min(height - 36, v))];
       }).find(([u, v]) => ![...beads, foot, ...tags.map(t => t.center)].some(([a, b]) =>
         Math.abs(u - a) < 37 && Math.abs(v - b) < 21));

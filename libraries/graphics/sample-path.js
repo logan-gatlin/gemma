@@ -5,7 +5,7 @@ import { carriage, practice, inside, neat, pull, rest, stand } from "./rail.js";
 import { tape } from "./tape.js";
 
 const { abs, atan2, floor } = Math, { axisInk, axisGlow } = instruments;
-const sheet = { width: 264, height: 154 }, accent = "#b18cff", row = 30;
+const sheet = { width: 264, height: 154 }, accent = "#b18cff", row = instruments.jack;
 
 function survey(path, at) {
   const line = tape(path), { length } = line;
@@ -74,6 +74,7 @@ export default {
     position: vector(2), tangent: vector(2), normal: vector(2), transform: transform(2), distance: number(), length: number(),
   },
   config: { square: 100 },
+  view: ["square"],
   validate: { square: squareRule },
   pixels: false,
   all: ["transform"],

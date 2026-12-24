@@ -1,5 +1,4 @@
-mod common;
-use common::library_node;
+use crate::common::library_node;
 use gemma::{Engine, Graph, Values};
 use serde_json::{Value, json};
 use std::time::Duration;
@@ -380,4 +379,38 @@ async fn a_pulse_keeps_its_place_when_the_rate_changes() {
         let expected = (1. - (std::f64::consts::TAU * phase).cos()) / 2.;
         assert!((look(json!(rate), ms) - expected).abs() < 0.02, "{ms}");
     }
+}
+
+#[tokio::test]
+async fn a_tempo_learns_from_taps_and_counts_on_when_the_knob_turns() {
+    let engine = library(&["tempo"]).await;
+    let mut graph = graph(json!([{"id":"t","kind":"tempo"}]), &[]);
+    graph.simulation_hz = 1000;
+    let mut live = engine.live(&graph).unwrap();
+    let mut act = |graph: &mut Graph, ms: u64, name: &str, event: Value| {
+        live.refresh_at(&["t".into()], Duration::from_millis(ms))
+            .unwrap();
+        let updates = live.ui_action("t", name, &event).unwrap();
+        graph.nodes[0].config.extend(updates);
+        live.update(graph).unwrap();
+        live.refresh_at(&["t".into()], Duration::from_millis(ms + 1))
+            .unwrap();
+        assert!(live.errors().is_empty(), "{:?}", live.errors());
+        ["beat", "bar", "length"].map(|port| live.results()["t"][port].as_f64().unwrap())
+    };
+    for ms in [3000, 3510, 3990, 4500, 5010, 5490, 6000] {
+        act(&mut graph, ms, "tap", json!({}));
+    }
+    assert_eq!(graph.nodes[0].config["tempo"], 120);
+    let turn = |tempo: &str| json!({"binding":"tempo","rules":{"min":20,"max":300},"gesture":"type","begin":true,"text":tempo});
+    let [beat, bar, length] = act(&mut graph, 6250, "$gemma.edit", turn("75"));
+    assert!(
+        (beat - 0.5).abs() < 0.01 && (bar - 2.5).abs() < 0.01,
+        "{beat} {bar}"
+    );
+    assert_eq!(length, 0.8);
+    let [_, bar, _] = act(&mut graph, 7050, "$gemma.edit", turn("240"));
+    assert!((bar - 3.5).abs() < 0.01, "{bar}");
+    let [beat, bar, _] = act(&mut graph, 9100, "tap", json!({}));
+    assert!(beat < 0.01 && bar < 0.01, "{beat} {bar}");
 }

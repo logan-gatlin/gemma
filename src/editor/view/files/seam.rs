@@ -65,6 +65,10 @@ impl Editor {
                 Request::Stop => self.cancel_open(cx),
                 Request::Save => self.save_file(cx),
                 Request::SaveAs { path, replace } => self.save_file_as(path, replace, cx),
+                Request::Export { path, replace } => {
+                    let seconds = self.browser.read(cx).seconds(cx).unwrap_or_default();
+                    self.save_order(path, replace, seconds, window, cx);
+                }
             },
         }
         cx.notify();
@@ -82,6 +86,21 @@ impl Editor {
         self.drag.is_none()
             && !covered
             && self.file_bar.update(cx, |bar, cx| bar.key(e, window, cx))
+    }
+
+    pub(in crate::editor::view) fn next_answer(
+        &mut self,
+        back: bool,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        self.file_bar.update(cx, |bar, cx| {
+            let asks = bar.flow.open();
+            if asks {
+                bar.flow.mark_next(back);
+                cx.notify();
+            }
+            asks
+        })
     }
 
     pub(in crate::editor::view) fn sync_files(
@@ -177,7 +196,9 @@ impl Editor {
         cx.subscribe_in(&browser, window, |this, _, event, window, cx| {
             let bar = this.file_bar.clone();
             match event {
-                BrowserEvent::Pick(path) if bar.read(cx).flow.errand() == Some(Errand::File) => {
+                BrowserEvent::Pick(path)
+                    if let Some(Errand::File | Errand::Folder) = bar.read(cx).flow.errand() =>
+                {
                     this.set_file(path.clone(), cx);
                     bar.update(cx, |bar, cx| bar.cancel(window, cx));
                 }
@@ -202,25 +223,25 @@ impl Editor {
         };
         match errand {
             Errand::Open => {
-                let start = move || (projects::elsewhere(&present), String::new());
+                let start = move || Start::at(projects::elsewhere(&present), String::new());
                 self.browse_files(wish, start, window, cx);
             }
             Errand::Save => {
                 let start = move || {
                     let path = home::suggest(&present).unwrap_or(present);
                     let folder = path.parent().unwrap_or(&path);
-                    (folder.to_owned(), names::name(&path))
+                    Start::at(folder.to_owned(), names::name(&path))
                 };
                 self.browse_files(wish, start, window, cx);
             }
-            Errand::File => {}
+            Errand::File | Errand::Folder | Errand::Picture | Errand::Film => {}
         }
     }
 
     pub(super) fn browse_files(
         &mut self,
         wish: Wish,
-        start: impl FnOnce() -> (PathBuf, String) + Send + 'static,
+        start: impl FnOnce() -> Start + Send + 'static,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -387,16 +408,20 @@ impl Editor {
             return false;
         }
         self.commit_entry();
-        let code = self.authoring.unapplied(cx);
-        let unsaved = self.unsaved();
         let refused = self.remark.as_ref().and_then(|remark| remark.refusal());
-        let refused = refused.map(str::to_owned);
+        let risk = Risk {
+            code: self.authoring.unapplied(cx),
+            unsaved: self.unsaved(),
+            blocked: None,
+            refused: refused.map(str::to_owned),
+            film: self.reel.as_ref().map(|reel| reel.name()),
+        };
         let status = self.file_status();
         let verdict = self.file_bar.update(cx, |bar, cx| {
             if let Some(status) = status {
                 bar.update(status, window);
             }
-            bar.closing(code, unsaved, refused, exit, window, cx)
+            bar.closing(risk, exit, window, cx)
         });
         if self.file_bar.read(cx).asks_to_close() {
             self.remark = None;
@@ -489,7 +514,7 @@ fn close(window: &mut Window) {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{flow::Code, *};
     use crate::editor::{
         files::{Files, Hands},
         sources::Paths,
@@ -643,8 +668,12 @@ mod tests {
 
         fn close(&mut self, exit: Exit) {
             self.sync();
-            let unsaved = self.worker.unsaved();
-            let next = self.bar.leave(self.code.clone(), unsaved, None, exit);
+            let risk = Risk {
+                code: self.code.clone(),
+                unsaved: self.worker.unsaved(),
+                ..Risk::default()
+            };
+            let next = self.bar.leave(risk, exit);
             self.follow(next);
         }
 

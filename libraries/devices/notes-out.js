@@ -1,6 +1,5 @@
 import { boolean, input, instruments, number, ui } from "@gemma/core";
 import { chosen, onChannel, towards, width } from "./learn.js";
-import { height, piano } from "./piano.js";
 
 const channels = { min: 1, max: 16 };
 const notes = channel => onChannel("Notes", Math.round(channel));
@@ -27,7 +26,7 @@ export default {
     const at = (port, i) => port.all?.[i] ?? port.value, count = Math.max(1, pitch.all?.length ?? 0, pressed.all?.length ?? 0);
     const down = Array.from({ length: count }, (_, i) => i).filter(i => at(pressed, i)).map(i => Math.round(at(pitch, i)));
     return [
-      ui.fixed(width, height, piano(new Set(down))),
+      instruments.piano(width, new Set(down)),
       ui.number("pitch", { min: 0, max: 127, step: 1 }),
       ui.number("velocity", { min: 0, max: 1, step: 0.01 }),
       ui.ports(instruments.springKeys([[ui.hold("pressed"), "Play", pressed.connected]], { width }), { input: "pressed" }),

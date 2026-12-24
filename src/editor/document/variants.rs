@@ -289,8 +289,7 @@ mod tests {
 
     fn cut(doc: &Document, cards: &[&str]) -> Graph {
         let cards: Vec<_> = cards.iter().map(|id| (*id).to_owned()).collect();
-        let specs = doc.interfaces(&doc.routes());
-        excerpt(&doc.graph, &specs, &cards, false).0
+        excerpt(&doc.graph, &cards, false).0
     }
 
     fn node<'a>(doc: &'a Document, id: &str) -> &'a Node {
@@ -307,11 +306,11 @@ mod tests {
 
     async fn mixes() -> (Document, Graph, Graph) {
         let mut doc = Document::demo().await.unwrap();
-        set(&mut doc, "color-2", "color", json!([1, 0, 0]));
+        set(&mut doc, "color-2", "hue", json!(0));
         set(&mut doc, "mix-3", "weights", json!({"in0": 1, "in1": 3}));
         doc.disconnect(&port("mix-3", "in0"), true).unwrap();
         let red = cut(&doc, &["color-2", "mix-3"]);
-        set(&mut doc, "color-2", "color", json!([0, 0, 1]));
+        set(&mut doc, "color-2", "hue", json!(240));
         let blue = cut(&doc, &["color-2", "mix-3"]);
         (Document::demo().await.unwrap(), red, blue)
     }
@@ -372,7 +371,7 @@ mod tests {
         let new = ids["color-2"].clone();
         assert_eq!(new, "color-6");
         assert_eq!(doc.routes().home(&new), Some(&*group));
-        assert_eq!(node(&doc, &new).config["color"], json!([1, 0, 0]));
+        assert_eq!(node(&doc, &new).config["hue"], json!(0));
         let mine: Vec<_> = wires(&doc)
             .into_iter()
             .filter(|wire| wire.contains("mix-3"))
@@ -414,7 +413,7 @@ mod tests {
         assert_eq!(ids(&doc).len(), 4);
 
         let kept = ids(&doc)[3].to_owned();
-        set(&mut doc, &kept, "color", json!([1, 1, 1]));
+        set(&mut doc, &kept, "saturation", json!(0));
         let third = doc.refit(red.clone(), "mix-3", "mix-3").unwrap();
         assert_eq!(ids(&doc).len(), 5);
         let user = doc.add("mix").unwrap();
@@ -466,7 +465,7 @@ mod tests {
         assert_eq!(wires(&next), before);
 
         let new = doc.refit(blue, "mix-3", "mix-3").unwrap();
-        set(&mut doc, &new["color-2"], "color", json!([1, 1, 1]));
+        set(&mut doc, &new["color-2"], "saturation", json!(0));
         assert!(doc.batches().is_empty());
     }
 

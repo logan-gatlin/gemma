@@ -1,6 +1,6 @@
 ((memory) => (api) => {
   "use strict";
-  const { lists, light, buffers, Undrawn, Retold, trace, fail } = api;
+  const { lists, light, buffers, Undrawn, Retold, trace, fail, goOn, drawn } = api;
   const ROOM = [520, 300], LEAST = 128, SLACK = 64 * 1024 * 1024, TAPS = 3;
   const [DONE, CROWDED, LOST] = [1, -3, -4];
   const troubles = {
@@ -57,7 +57,7 @@
     if (value === null || typeof value !== "object") return 1;
     const known = weights.get(value);
     if (known) return known;
-    if (lists.isPacked(value)) return NaN;
+    if (lists.isPacked(value) || lists.isTable(value)) return NaN;
     if (buffers.has(value)) {
       visit?.(value);
       return NaN;
@@ -71,6 +71,7 @@
     return weight;
   }
 
+  const know = (value, weight) => weights.set(value, weight);
   const isPlain = value => weigh(value) > 0;
   const isLight = value => weigh(value) < HEAVY;
   const isHeavy = value => weigh(value) >= HEAVY && (typeof value === "string" || weights.has(value));
@@ -92,11 +93,14 @@
     return copies + (data.samples || handle.mesh && data.layered ? data.size : 0) + (data.remote?.bytes ?? 0);
   }
 
+  const columnsOf = data => Object.values((data instanceof Undrawn ? data.samples : data) ?? {});
+
   function hold(value, draws) {
     if (taken > memory) throw trouble("full");
     if (draws) weigh(value, handle => {
       const data = buffers.get(handle);
       if (data instanceof Undrawn && !data.samples) data.keep();
+      if (handle.mesh) columnsOf(data).forEach(column => column.keep?.());
     });
   }
 
@@ -104,6 +108,7 @@
     weigh(value, handle => {
       const data = buffers.get(handle);
       if (data instanceof Undrawn) data.read();
+      if (handle.mesh) columnsOf(data).forEach(column => column.read?.());
     });
   }
 
@@ -121,8 +126,9 @@
     function add(handle) {
       if (alive.has(handle)) return;
       alive.add(handle);
+      if (handle.desk) return handle.sources.forEach(add);
       const data = buffers.get(handle), known = data instanceof Undrawn ? data.samples : data;
-      if (handle.mesh && known) Object.values(known).forEach(column => alive.add(column));
+      if (handle.mesh) columnsOf(data).forEach(add);
       if (!(data instanceof Undrawn) || known) return;
       if (data.remote) data.remote.sources.forEach(add);
       else weigh(data.origin ?? null, add);
@@ -143,7 +149,7 @@
     if (fresh < SLACK && taken <= memory && !desks.values().some(desk => desk.restless)) return;
     const alive = living(sims, extra);
     taken = fresh = 0;
-    for (const handle of alive) if (handle.texture) taken += bytesOf(handle);
+    for (const handle of alive) taken += buffers.has(handle) ? handle.texture ? bytesOf(handle) : 0 : handle.desk ? handle.bytes : 0;
     for (const desk of desks) desk.tend(alive, memory - taken);
   }
 
@@ -331,6 +337,10 @@
       if (view) place.shown = view;
       else if (under({ handle, room })) place.asked = { handle, room };
     }
+    for (const [path, { shown }] of old ?? []) if (shown?.data && !next.has(path)) {
+      const handle = { texture: shown.handle.texture };
+      next.set(path, { handle, shown: { ...shown, handle } });
+    }
     rows.set(id, next);
   }
 
@@ -394,7 +404,7 @@
   }
 
   return {
-    Seen, ROOM, card: Object.freeze({ wait, answer, trouble, words }), patient(kind) { patience = patiences[kind]; }, bytesOf, formatOf, read, samplesOf, receive, find: weigh, isPlain, isLight, isHeavy, hold, land, tidy, flush, rest, follow, shownIn, late, blank, roomFor, viewOf, glance, missing, shrink, faultOf, portrait,
+    Seen, ROOM, card: Object.freeze({ wait, answer, trouble, words, goOn: () => patience === patiences.tick && goOn(), drawn }), patient(kind) { patience = patiences[kind]; }, carriersOf, bytesOf, formatOf, read, samplesOf, receive, find: weigh, isPlain, isLight, isHeavy, know, hold, land, tidy, flush, rest, follow, shownIn, late, blank, roomFor, viewOf, glance, missing, shrink, faultOf, portrait,
     enlist: desk => desks.add(desk), grow(bytes) { fresh += bytes; }, leave: id => rows.delete(id), rows,
   };
 })

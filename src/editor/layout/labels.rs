@@ -268,17 +268,12 @@ impl Measure<'_> {
                 let x = left + cell.bounds.left();
                 let width = cell.bounds.size.width;
                 cell.short_label = match widget.content() {
-                    Widget::Details {
-                        label: Some(text), ..
-                    } => measure.shortened(text, width - px(DRAWER_TRIM), Type::Drawer),
                     Widget::Legend { text } => measure.shortened(text, width, Type::Legend),
                     _ => None,
                 };
                 cell.clipped_label = cell.short_label.is_some();
                 match widget.content() {
-                    Widget::Column { children, .. }
-                    | Widget::Row { children, .. }
-                    | Widget::Details { children, .. } => {
+                    Widget::Column { children, .. } | Widget::Row { children, .. } => {
                         collect(measure, children, &mut cell.children, x, columns);
                     }
                     field if cell.label_width.is_some_and(|w| w <= px(MAX_INLINE)) => {

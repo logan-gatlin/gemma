@@ -1,12 +1,6 @@
 const keyPadding = 2;
 const keyBedRadius = corners.control + keyPadding;
 
-function toggle({ binding, label, color }, value, driven) {
-  const legend = label ?? (binding === "value" ? undefined : binding);
-  return legend ? instruments.switchRow(binding, value, legend, { driven, color })
-    : instruments.toggle(binding, value, { driven, color });
-}
-
 const stretched = (height, paint) => gp.canvas(({ draw }) => paint(draw), { width: 30, height })
   .width("auto").absolute().left(0).right(0).height(height);
 function selectorFrame(body) {
@@ -28,6 +22,14 @@ function selectorFrame(body) {
       }, { width: 15, height: 2.4 }).size(15, 2.4)));
 }
 
+function cellEdges(labels, width) {
+  const words = labels.map(label => 13 * instruments.measure(label)), cell = (width - 2 * keyPadding) / words.length;
+  const air = Math.max(0, cell - words.reduce((sum, word) => sum + word, 0) / words.length), roomy = cell - Math.max(...words) >= 14;
+  let end = 0;
+  const edges = [0, ...words.map(word => end += roomy ? cell : word + air)];
+  return edges.map(edge => edge / end);
+}
+
 function select(w, value, driven) {
   const labels = w.labels ?? w.options, { linear } = gp, last = labels.length - 1;
   const print = w.locked ? "#8d8d83" : instruments.ink;
@@ -36,15 +38,17 @@ function select(w, value, driven) {
   const key = w.action?.name ?? w.binding;
   const stop = w.wrap === false ? instruments.travel(`strip:${key}:${w.index ?? ""}:${last}`, target) : target;
   const carrier = w.wrap === false ? last : Math.ceil(stop);
+  const edges = w.wrap === false && !w.action ? cellEdges(labels, w.width ?? fieldSize.width) : [0, ...labels.map((_, i) => (i + 1) / labels.length)];
+  const edge = n => edges[Math.floor(n)] + (n % 1) * ((edges[Math.floor(n) + 1] ?? 1) - edges[Math.floor(n)]);
   const cells = labels.map((label, i) => {
-    const cell = gp.row().flex1().minWidth(0).height("100%").relative().justifyCenter();
+    const share = edges[i + 1] - edges[i], cell = gp.row().flex1().grow(share * labels.length).minWidth(0).height("100%").relative().justifyCenter();
     if (!w.action) cell.cursor("pointer").onPress(ui.set(w.binding, w.options[i]));
     if (i === 0 && w.wrap === false) {
       const radius = keyBedRadius - keyPadding;
       cell.child(stretched(30, draw => {
         draw.rect(0, 0, 30, 30, { radius, fill: "#f7f3e4" });
         draw.rect(0, 0, 30, 8, { radius, fill: linear("#0b101380", "#0b101300") });
-      }).right("auto").width(100 * labels.length + "%").top(0));
+      }).right("auto").width(100 / share + "%").top(0));
     } else if (w.wrap !== false) {
       cell.child(stretched(26, draw => {
         draw.rect(0, 0, 30, 26, { fill: "#f7f3e4" });
@@ -53,7 +57,8 @@ function select(w, value, driven) {
     }
     if (i && w.wrap === false) cell.child(box().left(-0.5).top(9).bottom(9).width(1).bg("#8c8977"));
     cell.child(gp.text(label).truncate().color(print).weight(600).fontSize(13));
-    if (i === carrier) cell.child(box().top(0).bottom(0).left(100 * (stop - carrier) + "%").width("100%").child(frame()));
+    if (i === carrier) cell.child(box().top(0).bottom(0).left(100 * (edge(stop) - edges[i]) / share + "%")
+      .width(100 * (edge(stop + 1) - edge(stop)) / share + "%").child(frame()));
     return cell;
   });
   if (w.action) {
@@ -72,38 +77,31 @@ function entry(w, list) {
   return [{ ...w, options: lists, labels: w.labels ?? options }, lists[options.indexOf(list[index] ?? missing)]];
 }
 
-function editNumber(options) {
-  const { config, binding, path, profile, gesture, min, max, precise } = options, integer = profile === "integer";
-  options = { ...options, integer };
-  const current = valueAt(config[binding], path), rules = numberProfiles[profile];
-  if (!rules || !Number.isFinite(current)) throw TypeError("Invalid number binding");
-  let value;
-  switch (gesture.kind) {
-    case "parse": value = rules.parse(gesture.text, gesture.initial ?? current, options); break;
-    case "step": value = rules.step(current, gesture.direction, options); break;
-    case "scrub": value = rules.scrub(gesture.initial, gesture.pixels, gesture.fine, options); break;
-    default: throw TypeError("Unknown number gesture");
+function openEdit({ rules, ...edit }, config) {
+  if (edit.text !== undefined) return edit;
+  const value = rules.from ?? valueAt(config[edit.binding], edit.path), numeric = Number.isFinite(value) || Object.keys(rules).length > 0;
+  if (value != null && typeof value !== (numeric ? "number" : "string")) throw TypeError("Expected a number or a text to edit");
+  return numeric ? { ...edit, rules, text: formatNumber(rules.profile, value, rules).edit } : { ...edit, text: value ?? "" };
+}
+
+function editSetting({ config, start, binding, path, rules, text, way, at, pixels }) {
+  if (!rules) {
+    const held = valueAt(config[binding], path);
+    return { [binding]: replaceAt(config[binding], path, Array.isArray(held) ? colors.typed(text, held) : text) };
   }
-  if (!Number.isFinite(value)) throw rules.hint ?? "Enter a number, for example 12.5.";
+  const { from, min, max, precise } = rules, name = rules.profile ?? "default", integer = name === "integer";
+  const profile = numberProfiles[name], options = { ...rules, integer };
+  const held = config => from ?? valueAt(config[binding], path) ?? 0;
+  if (!profile || !Number.isFinite(held(config))) throw TypeError("Invalid number binding");
+  let value = text !== undefined ? profile.parse(text, held(config), options) : way ? profile.step(held(config), way, options)
+    : at !== undefined ? placed(at, options) : profile.scrub(held(start), pixels, options);
+  if (!Number.isFinite(value)) throw profile.hint ?? "Enter a number, for example 12.5.";
   value = Math.min(max ?? Infinity, Math.max(min ?? -Infinity, value));
   if (integer) {
     value = Math.round(value);
     if (!precise) value = Math.min(Number.MAX_SAFE_INTEGER, Math.max(Number.MIN_SAFE_INTEGER, value));
   }
   return { [binding]: replaceAt(config[binding], path, value) };
-}
-
-function weightLabels(inputs, weights, active) {
-  const available = new Set(active);
-  const values = inputs.map(name => available.has(name) ? Math.max(0, weights[name] ?? 1) : null);
-  const total = values.reduce((sum, value) => sum + (value ?? 0), 0);
-  const count = values.filter(value => value !== null).length;
-  return values.map(value => {
-    if (value === null) return "—";
-    const share = total ? value / total : 1 / count;
-    const { text, unit } = formatNumber("percentage", share, { places: 0 });
-    return text + unit;
-  });
 }
 
 function lower(w, env) {
@@ -123,15 +121,6 @@ function lower(w, env) {
       const { text, unit } = formatNumber(w.format, Number(raw), { ...w, compact: false });
       return { ...w, formatted: text, unit };
     }
-    case "channel": {
-      const array = w.editable ? env.driven[w.key] ?? env.input[w.key] ?? env.config[w.key] : env.output[w.key] ?? env.input[w.key];
-      const options = w.rgb && w.editable ? {compact:true, places:4} : {compact:w.editable};
-      return { ...w, formatted: formatNumber("default", array?.[w.index], options).text };
-    }
-    case "weight": {
-      const value = w.wired ? env.driven[key]?.[w.name] : env.config[key][w.name] ?? 1;
-      return { ...w, formatted: formatNumber("default", value, {compact:!w.wired}).text };
-    }
     case "number": {
       const { profile = "default" } = w;
       const live = Object.hasOwn(env.driven, key);
@@ -140,13 +129,6 @@ function lower(w, env) {
       const { text, edit, unit } = formatField(profile, value, w, live);
       return { ...w, profile, formatted: text, editText: edit, unit: value == null ? w.unit : unit };
     }
-    case "color": {
-      if (!w.meterWidth) return w;
-      const value = env[w.source.kind][w.source.key];
-      return { ...w, face: instruments.colorFace(value, !w.hideHex, w.meterWidth, true) };
-    }
-    case "toggle":
-      return { ...toggle(w, bound(), Object.hasOwn(env.driven, key)), binding: key };
     case "select": {
       const [strip, value] = w.index === undefined ? [w, bound()] : entry(w, bound() ?? []);
       return { ...select(strip, value, Object.hasOwn(env.driven, key)), binding: key };

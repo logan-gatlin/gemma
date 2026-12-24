@@ -1,5 +1,5 @@
 import { choice, color, gp, input, instruments, number, plural, role, ui, variadic, vector } from "@gemma/core";
-import { board, clip, glass, pan, picture, rescale, slats, squareRule, strip, view } from "./board.js";
+import { board, clip, glass, picture, rescale, slats, squareRule, strip, view } from "./board.js";
 import { bounds, drawing, recall } from "./drawing.js";
 import { drop, places, rgba } from "./gradient.js";
 import { path } from "./knots.js";
@@ -62,6 +62,7 @@ export default {
     gradient: "linear", linear: [-1, 0, 1, 0], radial: [0, 0, 1, 0], stops: {},
     cap: "butt", join: "miter", square: 100,
   },
+  view: ["square"],
   validate: {
     gradient: choice("linear", "radial"), linear: vector(4), radial: vector(4),
     stops: stops => !!stops && Object.values(stops).every(n => n >= 0 && n <= 1),
@@ -141,9 +142,9 @@ export default {
     return [ui.row([
       ui.column([
         ui.ports(ui.labelValue("", preview || !path ? null : path.contours.length === 1 ? open ? "Open" : "Closed" : plural(path.contours.length, "contour")), { input: "path" }),
-        ...names.map((name, i) => ui.ports(ui.field(open && colors[i] ? slats() : pan(colors[i])), { input: name })),
+        ...names.map((name, i) => ui.ports(open && colors[i] ? ui.field(slats()) : instruments.colorField(context, name), { input: name })),
         instruments.addInput("fill"),
-        ui.ports(ui.field(pan(ink)), { input: "stroke" }),
+        ui.ports(instruments.colorField(context, "stroke", { color: [0, 0, 0] }), { input: "stroke" }),
         ui.number("width", { min: 0, step: 1 }),
         ui.ports(ui.column(["Length", "Gap"].map((label, i) => ui.number("dash", { path: [i], label, min: 0, step: 1 }))), { input: "dash" }),
         ui.number("offset", { step: 5 }),

@@ -25,9 +25,3 @@ export function fields(context, key, axes, width = 80) {
   if (connected && Number.isFinite(value)) return [cell(axes.length * (width + gap) - gap)];
   return axes.map(i => i === null || connected && value?.length <= i ? shut(width) : cell(width, { path: [i] }));
 }
-
-export function dots(draw, places, size, fill) {
-  const at = n => (n - size / 2).toFixed(1), square = `h${size}v${size}h${-size}Z`;
-  for (let i = 0; i < places.length; i += 1600)
-    draw.path(places.slice(i, i + 1600).map(([x, y]) => `M${at(x)} ${at(y)}${square}`).join(""), { fill, nonzero: true });
-}

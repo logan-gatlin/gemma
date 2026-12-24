@@ -1,9 +1,7 @@
-mod common;
-mod shown;
-use common::library_node;
+use crate::common::library_node;
+use crate::shown::look;
 use gemma::{Engine, Error, Graph, GraphError, Shape};
 use serde_json::{Value, json};
-use shown::look;
 
 async fn library(kinds: &[&str]) -> Engine {
     let mut engine = Engine::new().unwrap();

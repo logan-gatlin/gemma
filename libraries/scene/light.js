@@ -1,5 +1,4 @@
 import { boolean, choice, color, gp, input, instruments, light as rules, number, ui, vector } from "@gemma/core";
-import { pan } from "@gemma/graphics/board.js";
 import { fields, letters } from "./rows.js";
 import { lightFrom, lightShape, modes } from "./shapes.js";
 
@@ -98,7 +97,7 @@ export default {
     shadows: { mode: modes.filter(mode => mode !== "Ambient") },
   },
   outputs: { light: lightShape },
-  labels: { inputs: { angle: "Cone" } },
+  labels: { inputs: { angle: "Cone", around: "Turn", above: "Height" } },
   execute({ config: { mode }, inputs: { around, above, color, intensity, position, angle, shadows } }) {
     const aimed = mode === "Directional" || mode === "Spot", local = mode === "Spot" || mode === "Point";
     if (!color || intensity == null || shadows === null || (aimed && (around == null || above == null)) ||
@@ -133,12 +132,8 @@ export default {
         ], { gap: "joined" }),
         ui.ports(dial(values, connected, ambient), { output: "light" }),
       ]),
-      ui.ports(ui.row([
-        ui.fixed(wide, 30, instruments.face(wide, 30, p =>
-          p.text(wide / 2, 20, values.color ? rgb(values.color, 1).toUpperCase() : "—", instruments.ink, 13))),
-        ui.fixed(dish, 30, pan(values.color && [...values.color.slice(0, 3).map(v => Math.min(1, Math.max(0, v))), 1])),
-      ]), { input: "color" }),
-      instruments.bank("shadows", [false, true]),
+      ui.ports(instruments.colorField(context, "color", { width: wide + 8 + dish, alpha: false }), { input: "color" }),
+      instruments.bank("shadows", [false, true], { labels: ["None", "Cast"] }),
     ];
   },
 };

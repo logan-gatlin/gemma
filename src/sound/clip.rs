@@ -1,8 +1,9 @@
-use super::{Sample, edits::edits, kernel::WIDEST, matroska::Matroska, mixer::LOUDEST, opus::Opus};
+use super::{Sample, kernel::WIDEST, matroska::Matroska, mixer::LOUDEST, opus::Opus};
+use film_length::{edits, picture_seconds, readable, reason};
 use std::{
     collections::HashMap,
     fs::File,
-    io::{Cursor, ErrorKind, Seek},
+    io::{Cursor, Seek},
     ops::RangeInclusive,
     panic::{AssertUnwindSafe, catch_unwind},
     path::{Path, PathBuf},
@@ -334,14 +335,6 @@ impl Survey {
     }
 }
 
-fn reason(error: &std::io::Error) -> String {
-    match error.kind() {
-        ErrorKind::NotFound => "There is no such file".into(),
-        ErrorKind::PermissionDenied => "Gemma may not read this file".into(),
-        _ => error.to_string(),
-    }
-}
-
 pub fn decode(bytes: &'static [u8]) -> Result<Arc<[Sample]>, String> {
     let (mut reader, ..) = Reader::from(Box::new(Cursor::new(bytes)), None)?;
     while !reader.ended {
@@ -360,6 +353,7 @@ struct Shelf {
 pub struct Recording {
     pub rate: u32,
     pub frames: u64,
+    pub seconds: f64,
     reader: Mutex<Reader>,
     shelf: Mutex<Shelf>,
 }
@@ -410,10 +404,7 @@ impl Recording {
     pub fn open(path: &Path) -> Result<Arc<Self>, String> {
         static OPEN: LazyLock<Mutex<HashMap<Stamp, Weak<Recording>>>> =
             LazyLock::new(Mutex::default);
-        let about = path.metadata().map_err(|e| reason(&e))?;
-        if !about.is_file() {
-            return Err("This is not a file".into());
-        }
+        let about = readable(path)?;
         let stamp = (path.to_owned(), about.modified().ok(), about.len());
         if let Some(known) = lock(&OPEN).get(&stamp).and_then(Weak::upgrade) {
             return Ok(known);
@@ -427,9 +418,11 @@ impl Recording {
                 frames
             }
         };
+        let picture = picture_seconds(path);
         let recording = Arc::new(Self {
             rate,
-            frames,
+            frames: picture.map_or(frames, |seconds| (seconds * f64::from(rate)).round() as u64),
+            seconds: picture.unwrap_or(frames as f64 / f64::from(rate)),
             reader: Mutex::new(reader),
             shelf: Mutex::default(),
         });
@@ -438,10 +431,6 @@ impl Recording {
         open.retain(|_, recording| recording.strong_count() > 0);
         open.insert(stamp, Arc::downgrade(&recording));
         Ok(recording)
-    }
-
-    pub fn seconds(&self) -> f64 {
-        self.frames as f64 / f64::from(self.rate)
     }
 
     pub fn last(&self) -> u32 {

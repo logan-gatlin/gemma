@@ -38,9 +38,12 @@ impl Editor {
         let nodes = worker.snapshot.graph.nodes.iter().map(|node| {
             let entry = worker.library.get(&node.kind);
             let kind = entry.map_or(&node.kind, |entry| &entry.stem);
+            let spec = worker.snapshot.interfaces.get(&node.id);
+            let own = spec.and_then(|spec| spec.labels.title.as_ref());
+            let name = entry.map_or(kind, |entry| &entry.metadata.name);
             let info = NodeInfo {
                 kind: kind.clone(),
-                title: entry.map_or(kind, |entry| &entry.metadata.name).clone(),
+                title: own.unwrap_or(name).clone(),
                 file: worker.snapshot.project.nodes.get(kind).cloned(),
             };
             (node.id.clone(), info)

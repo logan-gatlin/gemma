@@ -1,10 +1,7 @@
-mod common;
-mod shown;
-
-use common::library_node;
+use crate::common::library_node;
+use crate::shown::look;
 use gemma::{Engine, Graph, LiveGraph, MediaBuffer, Values};
 use serde_json::{Value, json};
-use shown::look;
 use std::{f64::consts::PI, fs, time::Duration};
 
 async fn library(code: &str) -> Value {
@@ -1189,11 +1186,10 @@ async fn a_cable_moves_the_points_of_a_curve_and_leaves_its_bends() {
 #[tokio::test]
 async fn a_gradient_is_set_on_the_picture() {
     let wire = |from: &str, port: &str, to: &str| json!({"from":{"node":from,"port":port},"to":{"node":"n","port":to}});
-    let color =
-        |id: &str, color: [f64; 3]| json!({"id":id,"kind":"color","config":{"color":color}});
+    let color = |id: &str, hue: f64| json!({"id":id,"kind":"color","config":{"hue":hue}});
     let graph = json!({
         "nodes":[{"id":"n","kind":"paint"},{"id":"s","kind":"shape"},
-            color("red", [1., 0., 0.]), color("green", [0., 1., 0.]), color("blue", [0., 0., 1.])],
+            color("red", 0.), color("green", 120.), color("blue", 240.)],
         "connections":[wire("s", "path", "path"), wire("red", "color", "fill0"), wire("green", "color", "fill1"), wire("blue", "color", "fill2")]
     });
     let kinds = ["paint", "shape", "color"];
@@ -1331,7 +1327,7 @@ fn a_node_of_another_library_shows_a_path_on_the_board() {
         let show = live.prepare_preview(&["disc".into()], None, false);
         let face = show(&mut presenter).unwrap().displays["disc"].clone();
         assert_eq!(face["error"], Value::Null, "{face}");
-        assert!(face.to_string().contains("= 50"), "{face}");
+        assert!(face.to_string().contains(r#""text":"100""#), "{face}");
         assert_eq!(face.to_string().contains(circle), drawn, "{face}");
     }
 }

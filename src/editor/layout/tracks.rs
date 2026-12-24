@@ -6,7 +6,6 @@ pub(super) enum Role {
     Field,
     Display,
     Selector,
-    Drawer,
     Section,
     Legend,
 }
@@ -108,7 +107,7 @@ impl Tracks {
         }
         let section = self.stack
             && (before != after || before == Role::Section)
-            && !matches!(before, Role::Legend | Role::Drawer)
+            && before != Role::Legend
             && after != Role::Legend;
         px(if section { SECTION_GAP } else { GAP })
     }
@@ -188,7 +187,7 @@ impl Tracks {
                     None => above - item.axis(),
                 };
                 item.bounds.origin.y = dy;
-                span.include(item, dy);
+                span.include(item, dy, measure.feet);
             }
             top = ports.place_after(span, top);
             first_axis = match (last, row.len(), vertical) {
@@ -241,19 +240,9 @@ impl WidgetLayout {
             keys.place(self, measure);
         }
         self.fit_caption(measure);
-        let Some(tracks) = self.tracks.take() else {
-            return;
-        };
-        let Some(mut tray) = self.tray else {
-            return tracks.place(self, measure);
-        };
-        let strip = self.bounds.size.height;
-        self.bounds.size.height = px(TRAY_MARGIN - SEAM);
-        tracks.place(self, measure);
-        tray.height = self.bounds.size.height + px(TRAY_MARGIN + SEAM);
-        self.tray = Some(tray);
-        self.axis = Some(tray.lip() + px(CONTROL_HEIGHT * 0.5));
-        self.bounds.size.height = tray.lip() + strip;
+        if let Some(tracks) = self.tracks.take() {
+            tracks.place(self, measure);
+        }
     }
 }
 

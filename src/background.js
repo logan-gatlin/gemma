@@ -1,7 +1,7 @@
 ((api) => {
   "use strict";
   const { io, clocks, probe, sameValue, emptyOutputs, outputs, freezeTree, trace, Retold,
-    pack, unpack, perform, spawn, each, pictures, items, disk, kept } = api;
+    pack, unpack, opening, perform, spawn, each, pictures, items, disk, kept } = api;
   const THREADS = 8;
   const IDLE = 30_000;
   const GRACE = 100;
@@ -27,7 +27,22 @@
     thread.stop();
   }
 
-  function open({ id, def }) {
+  function open(run, reply) {
+    const work = reply.error || run.cancelled ? null : opening(reply, run.handles, run.job.joined);
+    pump();
+    (function next() {
+      try {
+        const { done, value } = run.cancelled || !work ? { done: true } : work.next();
+        if (!done) return setImmediate(next);
+        reply.opened = value;
+      } catch (error) {
+        reply.error = trace(error);
+      }
+      conclude(run, reply);
+    })();
+  }
+
+  function launch({ id, def }) {
     const thread = { id, request: def.request, ...spawn([def.request], () => {
       ending.delete(thread);
       if (threads.get(id) !== thread) return;
@@ -46,7 +61,7 @@
         return;
       }
       release(thread, data.fatal || run.cancelled && !thread.native());
-      conclude(run, data);
+      open(run, data);
     };
     threads.set(id, thread);
     return thread;
@@ -63,7 +78,7 @@
     if (thread?.run || threads.values().filter(thread => thread.run).toArray().length >= THREADS) return;
     if (thread?.request === step.def.request) return thread;
     if (thread) close(thread);
-    return open(step);
+    return launch(step);
   }
 
   function post(thread, run, patience = "thread") {
@@ -88,7 +103,7 @@
     let { error } = reply, value = emptyOutputs(step.outputs), state = previous?.state ?? null;
     try {
       if (!error) {
-        const [returned, saved, fault] = unpack(reply, handles).value;
+        const [returned, saved, fault] = (reply.opened ?? unpack(reply, handles)).value;
         value = outputs(step, returned);
         state = freezeTree(saved);
         error = fault;
@@ -124,6 +139,8 @@
       const { value, error, state } = result(run, reply);
       job.run = undefined;
       job.result = { value, error };
+      job.made = { step, inputs };
+      job.joined = reply.opened?.joined;
       job.until = reply.until && { ...reply.until, from: clocks.wall() };
       job.told = step.spread.length ? state : freezeTree(reply.told ?? null);
       if (reply.passing) repeat(job, run.again);
@@ -167,6 +184,9 @@
       if (run) run.outdated = undefined;
     } else if (!run || waiting.has(run)) {
       start(job, values, run);
+    } else if (values.step.def.restart.some(key => !sameValue(run.inputs[key], values.inputs[key]))) {
+      cancel(run);
+      start(job, values);
     } else if (!values.step.def.remembers) {
       run.outdated ??= clocks.wall();
       const { limit = HANGS } = job, waited = clocks.wall() - run.outdated;
@@ -178,7 +198,7 @@
   }
 
   function busy(step, sample) {
-    if (!sample || sample.refused || !step?.def.background) return false;
+    if (!sample || sample.refused || !step?.def.background && !sample.job) return false;
     const { job, inputs } = sample;
     return !job?.last || !!job.run || !!job.result || !same(job.last, { step, inputs });
   }
@@ -242,13 +262,14 @@
 
   const running = () => jobs.values().reduce((count, job) => count + (job.run ? 1 : 0), 0);
 
-  function sync(plan, samples) {
-    steps = plan ? plan.values().filter(step => step.def.background).toArray() : [];
-    for (const [id, job] of jobs) {
-      if (samples?.get(id)?.job === job) continue;
-      jobs.delete(id);
-      if (job.run) cancel(job.run);
-    }
+  function drop(job) {
+    jobs.delete(job.id);
+    if (job.run) cancel(job.run);
+  }
+
+  function sync(plan, { samples, observed, previews } = {}) {
+    steps = plan ? plan.values().filter(step => step.def.background || step.def.heavy).toArray() : [];
+    for (const job of jobs.values()) if (![samples, observed, previews].some(seen => seen?.get(job.id)?.job === job)) drop(job);
     for (const thread of threads.values()) {
       const free = !thread.run || thread.run.cancelled && thread.native();
       if (free && plan?.get(thread.id)?.def.request !== thread.request) close(thread);
@@ -258,13 +279,16 @@
   function deliver(live) {
     const done = jobs.values().filter(job => job.result).toArray();
     if (!done.length) return false;
-    const { state } = live, samples = new Map(state.samples);
+    const { state } = live, samples = new Map(state.samples), observed = new Map(state.observed ?? state.previews ?? samples);
     for (const job of done) {
-      const last = samples.get(job.id), { result } = job;
-      samples.set(job.id, { ...last, ...result, ...result.value && { value: Object.freeze(kept(result.value, last.value)) } });
+      const { value } = job.result, { step, inputs } = job.made;
+      for (const seen of [samples, observed]) {
+        const last = seen.get(job.id);
+        if (last?.job === job) seen.set(job.id, { ...last, ...job.result, value: Object.freeze(kept(items.carried(step, value, inputs, last.inputs), last.value)) });
+      }
       job.result = undefined;
     }
-    live.state = { ...state, samples, observed: state.observed ?? state.samples };
+    live.state = { ...state, samples, observed };
     return true;
   }
 
@@ -284,6 +308,7 @@
     each(steps, step => {
       const sample = observed.get(step.id);
       if (!sample || sample.refused) return;
+      if (step.def.heavy && !sample.job) return jobs.has(step.id) && drop(jobs.get(step.id));
       if (!sample.job) samples.set(step.id, Object.assign(sample, { job: { id: step.id } }));
       want(sample.job, { step, inputs: sample.inputs, tick, hz: live.hz });
     });
@@ -296,7 +321,7 @@
       progress.next ??= (tick + 1) / live.hz;
     }
     progress.running = running();
-    if (steps.some(step => !observed.has(step.id) || busy(step, observed.get(step.id)))) {
+    if (steps.some(step => step.def.background && !observed.has(step.id) || busy(step, observed.get(step.id)))) {
       progress.next ??= (tick + 1) / live.hz;
     }
     return batch;
@@ -387,7 +412,7 @@
         };
         clocks.enter(task.tick, task.hz);
         const returned = await perform(task, freezeTree(inputs), freezeTree(previous), draft);
-        const { value, media } = pack([returned, draft.state, draft.fault ?? null], { known: handles });
+        const { value, media } = pack([returned, draft.state, draft.fault ?? null], { known: handles, cuts: true });
         message = { value, media, passing: !!draft.passing };
       } catch (error) {
         message = { error: trace(error), passing: error?.passing };

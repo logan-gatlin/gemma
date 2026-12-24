@@ -96,6 +96,7 @@ impl Kit {
         let host = serde_json::json!({
             "fieldSize": {"width": FIELD, "height": CONTROL_HEIGHT},
             "spacing": {"joined": 0, "tight": TIGHT_GAP, "normal": GAP, "section": SECTION_GAP},
+            "jack": PORT_STEP,
             "corners": {"display": DISPLAY_RADIUS, "control": CONTROL_RADIUS, "detail": DETAIL_RADIUS},
             "ink": paint(INK), "legend": paint(LEGEND), "ivory": paint(IVORY),
             "glass": paint(GLASS), "mint": paint(MINT), "amber": paint(AMBER), "red": paint(RED),

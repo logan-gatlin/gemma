@@ -3,7 +3,7 @@ use super::{
     *,
 };
 use crate::editor::{
-    motion::{self, Slide},
+    motion::{self, MOVE, QUICK, Slide, between},
     project_preview::{contents, preview},
     projects::{self, Project},
     view::{
@@ -24,13 +24,6 @@ const SHAPE: Shape = Shape {
     caption: CAPTION,
     rows: 24.,
 };
-const QUIET: u32 = 0xc3cad6;
-
-const OPEN: u64 = 260;
-const SHUT: u64 = 240;
-const SHUFFLE: u64 = 240;
-const DIM: u64 = 160;
-
 pub(in crate::editor) enum GalleryEvent {
     Pick(PathBuf),
     Menu(PathBuf, Pos),
@@ -74,20 +67,6 @@ impl EventEmitter<GalleryEvent> for Gallery {}
 
 fn load(project: &Path, faces: &Faces, room: (u32, u32)) -> Option<Likeness> {
     likeness(preview(project), || contents(project), faces, room)
-}
-
-fn lerp(from: Bounds<Pixels>, to: Bounds<Pixels>, t: f32) -> Bounds<Pixels> {
-    let part = |a: Pixels, b: Pixels| a + (b - a) * t;
-    Bounds::new(
-        point(
-            part(from.origin.x, to.origin.x),
-            part(from.origin.y, to.origin.y),
-        ),
-        size(
-            part(from.size.width, to.size.width),
-            part(from.size.height, to.size.height),
-        ),
-    )
 }
 
 impl Gallery {
@@ -215,7 +194,7 @@ impl Gallery {
         let from = places.collect();
         self.shuffle = Some(Shuffle {
             from,
-            slide: Slide::new(0., 1., motion::span(SHUFFLE), now),
+            slide: Slide::new(0., 1., motion::span(MOVE), now),
         });
     }
 
@@ -244,7 +223,7 @@ impl Gallery {
         let after = wall.grid.reveal(at, start, wall.room, self.shown.len());
         wall.scroll.rest(after);
         let goal = wall.grid.picture(at).origin;
-        let (now, span) = (Instant::now(), motion::span(SHUFFLE));
+        let (now, span) = (Instant::now(), motion::span(MOVE));
         if self.shuffle.is_some() {
             let [x, y] = wall.frame.map(|slide| slide.at(now));
             wall.frame = [
@@ -326,11 +305,11 @@ impl Gallery {
 
     pub(in crate::editor::view) fn advance(&mut self, stage: &Stage) -> bool {
         let now = stage.now;
-        let (open, span) = if stage.live { (1., OPEN) } else { (0., SHUT) };
-        let span = if stage.covered { 0 } else { span };
+        let open = f32::from(u8::from(stage.live));
+        let span = if stage.covered { 0 } else { MOVE };
         self.open.go(open, motion::span(span), now);
         let dim = f32::from(u8::from(stage.opening.is_some()));
-        self.dim.go(dim, motion::span(DIM), now);
+        self.dim.go(dim, motion::span(QUICK), now);
         if self.open.at(now) <= 0. && !stage.live {
             return false;
         }
@@ -453,7 +432,7 @@ impl Gallery {
             let rest = self.wall.grid.picture(at) + pos(0., HEAD - whole(offset));
             let path = &self.project(at).expect("a picture on the wall").path;
             let window = Bounds::new(Pos::default(), stage.view);
-            let print = self.print(path, lerp(window, rest, t), pixels, now);
+            let print = self.print(path, between(window, rest, t), pixels, now);
             print.opacity((1.6 * t).min(1.))
         });
         let gallery = div()
@@ -522,7 +501,7 @@ impl Gallery {
             .flex_none()
             .max_w_full()
             .font_weight(FontWeight::MEDIUM)
-            .text_color(rgb(if marked { TEXT } else { QUIET }))
+            .text_color(rgb(if marked { TEXT } else { MUTED }))
             .child(project.title.clone());
         let origin = project.origin.as_ref();
         let origin = origin.map(|name| library::one_line(muted(name.clone())).flex_1());
@@ -646,10 +625,6 @@ impl Gallery {
 
     fn nothing(&self, cx: &Context<Self>) -> Div {
         let empty = self.query.is_empty();
-        let clear = cx.listener(|this, _: &MouseDownEvent, window, cx| {
-            cx.stop_propagation();
-            this.clear(window, cx);
-        });
         wall::nothing(self.wall.room)
             .when(empty && self.bare(), |s| s.child(muted("No projects yet")))
             .when(!empty, |s| {
@@ -659,7 +634,7 @@ impl Gallery {
                         .text_color(rgb(MUTED))
                         .child(format!("No project matches “{}”", self.query)),
                 )
-                .child(small("Clear search", false).on_mouse_down(MouseButton::Left, clear))
+                .child(button("Clear search", false, cx, Self::clear))
             })
     }
 }

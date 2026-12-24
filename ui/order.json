@@ -3,7 +3,10 @@
   "layout.js",
   "numbers.js",
   "materials.js",
+  "colors.js",
   "pictures.js",
+  "reels.js",
+  "piano.js",
   "goods.js",
   "instruments.js",
   "controls.js"

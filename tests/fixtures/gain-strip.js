@@ -8,7 +8,7 @@ components.GainStrip = ({ max }, { ports, config, accent }) => {
     }
   })
     .cursor("ew-resize")
-    .onDrag(ui.dragX("gain", { min: 0, max, step: 0.05 }));
+    .onDrag(ui.slide("gain", { min: 0, max, step: 0.05 }));
 
   return ui.column([
     ui.ports(ui.field(meter, { label: "Gain" }), { input: "gain" }),

@@ -1,4 +1,4 @@
-use super::{Edit, Job, NUMBER_ACTION, Painter, Replies, Reply, State, Worker};
+use super::{EDIT_ACTION, Edit, Job, Painter, Replies, Reply, State, Worker};
 use crate::editor::{controls::NumberDraft, display::Display};
 use serde_json::{Value, json};
 use std::{
@@ -61,11 +61,6 @@ impl Lead {
                         .as_object()
                         .zip(now.as_object())
                         .is_some_and(|(a, b)| a.keys().eq(b.keys())),
-                    Some(NUMBER_ACTION) => {
-                        ["binding", "path"].iter().all(|k| before[k] == now[k])
-                            && before["gesture"]["kind"] == "scrub"
-                            && now["gesture"]["kind"] == "scrub"
-                    }
                     Some(_) => moves(before) && moves(now),
                 }
         };
@@ -76,16 +71,12 @@ impl Lead {
     }
 }
 
-fn moves(event: &Value) -> bool {
+pub(super) fn moves(event: &Value) -> bool {
     event["gesture"] == "drag" && event["begin"] == false
 }
 
 fn starts(name: &str, event: &Value) -> bool {
-    if name == NUMBER_ACTION {
-        event["gesture"]["kind"] == "scrub"
-    } else {
-        event["gesture"] == "drag" && event["begin"] == true
-    }
+    event["begin"] == true && (event["gesture"] == "drag" || name == EDIT_ACTION)
 }
 
 impl Worker {
@@ -95,12 +86,7 @@ impl Worker {
     }
 
     pub(super) fn lead_settings(&mut self, id: &str, values: &gemma::Values, drag: bool) {
-        let sampled = self
-            .previews
-            .displays
-            .get(id)
-            .is_some_and(|display| values.keys().any(|key| display.shows_sample_of(key)));
-        self.lead(id, drag && !sampled, (None, json!(values)));
+        self.lead(id, drag, (None, json!(values)));
     }
 
     fn lead(&mut self, id: &str, start: bool, step: Step) {
@@ -310,8 +296,14 @@ mod tests {
 
         worker.lag = Duration::from_secs(1);
         let mut late = vec![];
-        for (begin, dx, expected) in [(true, 0., "0.2 0.4"), (false, 0.5, "0.7 0.4")] {
-            drag(&mut worker, "turn", begin, dx);
+        for (step, expected) in [(0, "0.2 0.4"), (1, "0.7 1.4"), (2, "0.9 1.8")] {
+            if step < 2 {
+                drag(&mut worker, "turn", step == 0, 0.5 * f64::from(step));
+            } else {
+                let typed =
+                    json!({"gesture":"type","begin":true,"text":"0.9","binding":"at","rules":{}});
+                assert!(worker.action("n", EDIT_ACTION, typed));
+            }
             loop {
                 match events.next().await.unwrap() {
                     reply @ Reply::Ahead(_) => break worker.receive(reply).unwrap(),
@@ -329,10 +321,10 @@ mod tests {
             };
             worker.receive(reply).unwrap();
             worker.request(ids.to_vec(), None);
-            assert!(text(&worker).starts_with("0.7 "), "{}", text(&worker));
+            assert!(text(&worker).starts_with("0.9 "), "{}", text(&worker));
         }
-        assert_eq!(text(&worker), "0.7 1.4");
-        assert_eq!(worker.snapshot.graph.nodes[0].config["at"], 0.7);
+        assert_eq!(text(&worker), "0.9 1.8");
+        assert_eq!(worker.snapshot.graph.nodes[0].config["at"], 0.9);
         assert!(!worker.lead.shown);
 
         worker.lag = Duration::from_secs(1);
@@ -343,7 +335,7 @@ mod tests {
             worker.request(ids.to_vec(), None);
         }
         assert!(!worker.lead.shown);
-        assert_eq!(text(&worker), "0.7 1.4");
+        assert_eq!(text(&worker), "0.9 1.8");
         assert!(worker.snapshot.interfaces["n"].inputs.contains_key("extra"));
     }
 }

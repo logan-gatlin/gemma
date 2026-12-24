@@ -24,7 +24,7 @@ export default {
     return [
       plate(parted(config.control), { asked: ["Move or press", "any control or key"] }),
       ui.ports(ui.row([
-        instruments.knob("value", value, { min, max: 1, step: 0.02, size: 82 }),
+        instruments.knob("value", value, { min, max: 1, step: 0.02 }),
         ui.number("value", { min, max: 1, step: 0.02, from: value, standalone: true }),
       ]), { output: "value" }),
       ui.ports(ui.row([

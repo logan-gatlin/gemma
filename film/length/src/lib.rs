@@ -1,0 +1,33 @@
+mod edits;
+mod matroska;
+
+pub use edits::{Edits, edits};
+pub use matroska::{Clusters, clusters, is_matroska};
+
+use std::{
+    fs::{File, Metadata},
+    io::ErrorKind,
+    path::Path,
+};
+
+pub fn reason(error: &std::io::Error) -> String {
+    match error.kind() {
+        ErrorKind::NotFound => "There is no such file".into(),
+        ErrorKind::PermissionDenied => "Gemma may not read this file".into(),
+        _ => error.to_string(),
+    }
+}
+
+pub fn readable(path: &Path) -> Result<Metadata, String> {
+    let about = path.metadata().map_err(|e| reason(&e))?;
+    if !about.is_file() {
+        return Err("This is not a file".into());
+    }
+    File::open(path).map_err(|e| reason(&e))?;
+    Ok(about)
+}
+
+pub fn picture_seconds(path: &Path) -> Option<f64> {
+    let mut file = File::open(path).ok()?;
+    edits::picture(&mut file).or_else(|| matroska::picture(path))
+}

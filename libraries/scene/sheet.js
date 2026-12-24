@@ -3,7 +3,7 @@ import {
   clamp, coordinates, drags, free, hold, mark, neighbors, shrink, sizeFor, sizes, snap, tidy, windowHeight, wound, zoomKeys,
 } from "./table.js";
 
-const square = 24, width = 270, height = 286, top = 20, left = 32;
+const square = 24, width = 270, height = 254 + instruments.jack, top = 20, left = 32;
 const middle = [(left + width) / 2, (top + height) / 2], reach = [4, 3.5];
 const wheel = 63, plate = [width - 58, height - 32], largest = 2.5;
 

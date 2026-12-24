@@ -171,7 +171,12 @@ const footing = ({ look, on }, { x, y, z, origin }) => ({
 });
 const upright = tip => hypot(tip[0], tip[1]) > reach;
 
-export function solid({ mesh, view, height, pieces, placed, preview, held, fixed }) {
+export function tag(p, [x, y], id, chosen, ink, size) {
+  if (chosen) p.draw.circle(x, y, 8.5, { fill: instruments.amber, shadow: p.cast(1) });
+  p.text(x, y + 4, String(id), chosen ? "#1a2023" : ink, size);
+}
+
+export function solid({ mesh, view, height, chosen, pieces, placed, preview, held, fixed }) {
   const [cx, cy] = [width / 2, height / 2], scene = mesh?.faces.length ? stage(mesh, view, height) : null;
   const layer = paint => instruments.face(width, height, paint).absolute().left(0).top(0).size(width, height);
   const board = gp.div().sizeFull().relative().child(layer(p => {
@@ -184,8 +189,10 @@ export function solid({ mesh, view, height, pieces, placed, preview, held, fixed
   const end = tip => [spot[0] + tip[0], spot[1] - tip[1]];
   board.child(layer(p => {
     const { draw } = p, { linear } = gp;
-    if (scene) for (const { id, at: [x, y] } of marks(scene, mesh.faces))
-      for (const [by, ink] of [[1, "#0c1517b0"], [0, instruments.ivory]]) p.text(cx + x, cy - y + 4 + by, String(id), ink, 12);
+    if (scene) for (const { id, at: [x, y] } of marks(scene, mesh.faces)) {
+      if (id !== chosen) p.text(cx + x, cy - y + 5, String(id), "#0c1517b0", 12);
+      tag(p, [cx + x, cy - y], id, id === chosen, instruments.ivory, 12);
+    }
     if (preview) p.veil();
     if (!stand) return;
     const dim = stand.near ? "" : "70";

@@ -57,6 +57,7 @@ pub enum Request {
     Stop,
     Save,
     SaveAs { path: PathBuf, replace: bool },
+    Export { path: PathBuf, replace: bool },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -64,6 +65,36 @@ pub enum Errand {
     Open,
     Save,
     File,
+    Folder,
+    Picture,
+    Film,
+}
+
+impl Errand {
+    pub fn saves(self) -> bool {
+        matches!(self, Self::Save | Self::Picture | Self::Film)
+    }
+
+    pub fn exports(self) -> bool {
+        matches!(self, Self::Picture | Self::Film)
+    }
+
+    pub fn ending(self) -> &'static str {
+        match self {
+            Self::Picture => "png",
+            Self::Film => "mp4",
+            _ => "json",
+        }
+    }
+
+    fn finish(self, mut path: PathBuf) -> PathBuf {
+        let ending = self.ending();
+        let given = path.extension();
+        if given.is_none_or(|given| !given.eq_ignore_ascii_case(ending)) {
+            path.as_mut_os_string().push(format!(".{ending}"));
+        }
+        path
+    }
 }
 
 pub type Code = Vec<(EntityId, usize)>;
@@ -74,6 +105,7 @@ pub struct Risk {
     pub unsaved: bool,
     pub blocked: Option<(String, Command)>,
     pub refused: Option<String>,
+    pub film: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -110,6 +142,18 @@ pub enum Way {
 }
 
 impl Question {
+    pub fn is_empty(&self) -> bool {
+        matches!(
+            self,
+            Self::Close {
+                lost: None,
+                refused: None,
+                code: false,
+                ..
+            }
+        )
+    }
+
     pub fn ways(&self) -> Vec<Way> {
         let rescue = match self {
             Self::Close { lost, .. } => lost.as_ref().map(|(_, rescue)| *rescue),
@@ -144,6 +188,7 @@ impl Trouble {
         let (verb, path, ways) = match request {
             Request::Open { path, .. } => ("open", path.as_path(), &[Command::Open][..]),
             Request::SaveAs { path, .. } => ("save", path.as_path(), SAVE_AS),
+            Request::Export { path, .. } => ("save", path.as_path(), &[][..]),
             Request::Save | Request::Stop => ("save", present, SAVE),
         };
         Self {
@@ -185,6 +230,7 @@ pub struct Flow {
     then: Option<Then>,
     gallery: bool,
     errand: Option<Errand>,
+    pub film: Option<String>,
     pub homeless: bool,
 }
 
@@ -342,6 +388,10 @@ impl Flow {
                 discard: false,
             },
             Step::Choosing(Errand::Save) => Request::SaveAs { path, replace },
+            Step::Choosing(errand) if errand.exports() => Request::Export {
+                path: errand.finish(path),
+                replace,
+            },
             _ => return Next::Nothing,
         };
         self.trouble = None;
@@ -359,6 +409,7 @@ impl Flow {
         let safe = !risk.unsaved && risk.blocked.is_none();
         self.gallery = false;
         self.errand = None;
+        self.film = risk.film;
         match &self.step {
             Step::Running(request) if !self.opening() => {
                 if matches!(self.then, Some(Then::Close(_))) {
@@ -375,7 +426,7 @@ impl Flow {
             }
         }
         let lost = match failed {
-            failed @ Some((Request::SaveAs { .. }, _)) if safe => {
+            failed @ Some((Request::SaveAs { .. } | Request::Export { .. }, _)) if safe => {
                 self.stay(Exit { given, failed }, present);
                 return Next::Nothing;
             }
@@ -399,8 +450,24 @@ impl Flow {
             })
         } else if code {
             Next::AskCode
+        } else if self.film.is_some() {
+            self.ask(Question::Close {
+                lost: None,
+                refused: None,
+                code: false,
+                given,
+            })
         } else {
             Next::CloseWindow
+        }
+    }
+
+    pub fn film_over(&mut self) {
+        self.film = None;
+        if let Step::Asking(question, _) = &self.step
+            && question.is_empty()
+        {
+            self.cancel();
         }
     }
 
@@ -431,6 +498,7 @@ impl Flow {
                 return Next::Nothing;
             }
             (Ok(()), _) => {
+                let exported = matches!(request, Request::Export { .. });
                 self.errand = None;
                 return match self.then.take() {
                     Some(Then::Open(path)) => self.open_now(path, false),
@@ -438,6 +506,7 @@ impl Flow {
                         given,
                         failed: None,
                     }),
+                    None if exported => Next::Nothing,
                     None => Next::Written,
                 };
             }
@@ -476,10 +545,13 @@ impl Flow {
                 Next::Nothing
             }
             (Way::Cancel, _) => self.cancel(),
-            (Way::Agree, Question::Replace(path)) => self.send(Request::SaveAs {
-                path,
-                replace: true,
-            }),
+            (Way::Agree, Question::Replace(path)) => {
+                let replace = true;
+                self.send(match self.errand {
+                    Some(errand) if errand.exports() => Request::Export { path, replace },
+                    _ => Request::SaveAs { path, replace },
+                })
+            }
             (Way::Agree, Question::Discard { path, .. }) => self.open_now(path, true),
             (Way::Agree, Question::Close { .. } | Question::Hurry { .. }) => Next::CloseWindow,
             (Way::Keep(command), question) => {
@@ -670,6 +742,18 @@ mod tests {
         assert_eq!(flow.step, asked);
         assert_eq!(flow.decide(Way::Agree), save_as("/w/beat.json", true));
         assert_eq!(answer(&mut flow, Ok(())), Next::Written);
+
+        let film = |replace| {
+            let path = "/w/beat.mp4".into();
+            Next::Send(Request::Export { path, replace })
+        };
+        flow.choose(Errand::Film);
+        assert_eq!(flow.picked("/w/beat.mp4".into()), film(false));
+        let exists = Err(Failure::Exists("/w/beat.mp4".into()));
+        assert_eq!(answer(&mut flow, exists), Next::Nothing);
+        assert_eq!(flow.decide(Way::Agree), film(true));
+        assert_eq!(answer(&mut flow, Ok(())), Next::Nothing);
+        assert_eq!((&flow.step, flow.errand()), (&Step::Rest, None));
     }
 
     #[test]
@@ -853,6 +937,31 @@ mod tests {
         assert!(desk.flow.trouble.is_some());
         desk.press_close();
         assert_eq!((desk.closed, desk.asked, desk.saves), (true, 0, 0));
+    }
+
+    #[test]
+    fn a_film_in_the_making_keeps_the_window_until_someone_decides_or_it_is_done() {
+        let rolling = || {
+            let mut desk = Desk::new(0, true, None);
+            desk.risk.film = Some("beat.mp4".into());
+            desk.press_close();
+            assert_eq!((desk.question(), desk.saves), (("", false), 1));
+            desk
+        };
+        let mut desk = rolling();
+        desk.decide(Way::Agree);
+        assert_eq!((desk.closed, desk.asked), (true, 1));
+
+        let mut desk = rolling();
+        desk.decide(Way::Cancel);
+        assert!(desk.stays());
+
+        let mut desk = rolling();
+        desk.risk.film = None;
+        desk.flow.film_over();
+        assert!(desk.stays());
+        desk.press_close();
+        assert_eq!((desk.closed, desk.asked), (true, 1));
     }
 
     #[test]

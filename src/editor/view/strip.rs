@@ -1,43 +1,7 @@
-use super::{
-    files::{AMBER, EDGE, LIT, TOP},
-    *,
-};
+use super::{files::TOP, *};
 use crate::editor::{playback::Command, worker::Notice};
 
 const STRIP: f32 = ADD_SIZE - 2.;
-
-pub(super) fn action(
-    text: impl Into<String>,
-    active: bool,
-    cx: &mut Context<Editor>,
-    click: impl Fn(&mut Editor, &mut Window, &mut Context<Editor>) + 'static,
-) -> Div {
-    let style = if active {
-        ButtonStyle::PRIMARY
-    } else {
-        ButtonStyle::SECONDARY
-    };
-    style
-        .apply(row())
-        .h(px(28.))
-        .rounded(px(6.))
-        .flex_none()
-        .px(px(9.))
-        .justify_center()
-        .cursor_pointer()
-        .text_size(px(12.))
-        .font_weight(FontWeight::MEDIUM)
-        .child(div().truncate().child(text.into()))
-        .on_mouse_down(
-            MouseButton::Left,
-            cx.listener(move |this, _, window, cx| {
-                cx.stop_propagation();
-                this.controls.entry = None;
-                click(this, window, cx);
-                cx.notify();
-            }),
-        )
-}
 
 impl Editor {
     pub(super) fn top_bar(&self, cx: &mut Context<Self>) -> Div {
@@ -73,7 +37,7 @@ impl Editor {
             .cursor_pointer()
             .when(self.shows_menu(), |s| s.bg(rgb(LIT)))
             .hover(|s| s.bg(rgb(LIT)))
-            .child(symbol("menu.svg", px(16.), 0xc6cedb))
+            .child(symbol("menu.svg", px(16.), TEXT))
             .when(self.popup.is_none(), |s| {
                 let area = div().absolute().inset_0();
                 s.child(controls::full_label(area, "menu".into(), "Menu (F10)"))
@@ -160,12 +124,7 @@ impl Editor {
 
     pub(super) fn time(&self) -> String {
         let status = &self.worker.status;
-        let micros = (status.position * 1e6).round() as u64;
-        let digits = match micros {
-            _ if status.runs() => 1,
-            micros if micros.is_multiple_of(1000) => 3,
-            _ => 6,
-        };
+        let digits = if status.runs() { 1 } else { 2 };
         format!("{:.*} s", digits, status.position)
     }
 
@@ -208,11 +167,11 @@ impl Editor {
         if (worker.status.fault.is_some() || worker.input_queue_full())
             && let Some((title, reason)) = self.time_trouble()
         {
-            let reset = action("Reset", false, cx, |this, _, _| {
+            let reset = button("Reset", false, cx, |this: &mut Self, _, _| {
+                this.commit_entry();
                 this.worker.queue(Edit::Transport(Command::Reset));
             });
-            let reset = files::buttons().child(reset);
-            return Some(files::warning(title.to_owned(), reason).child(reset));
+            return Some(kit::warning(title, reason).child(buttons().child(reset)));
         }
         let Notice {
             title,
@@ -222,15 +181,13 @@ impl Editor {
         if self.warning_away.as_ref() == Some(&reason) || self.file_bar.read(cx).tells(&reason) {
             return None;
         }
-        let panel = files::warning(title.to_owned(), reason.clone()).when(restore, |s| {
-            let restore = action("Restore", false, cx, Self::restore_packages);
-            s.child(files::buttons().child(restore))
+        let panel = kit::warning(title, reason.clone()).when(restore, |s| {
+            let restore = button("Restore", false, cx, Self::restore_packages);
+            s.child(buttons().child(restore))
         });
-        let close = cx.listener(move |this, _, _, cx| {
-            cx.stop_propagation();
+        let close = cross(cx, move |this: &mut Self, _, _| {
             this.warning_away = Some(reason.clone());
-            cx.notify();
         });
-        Some(files::closable(panel, close))
+        Some(panel.child(corner(close)))
     }
 }

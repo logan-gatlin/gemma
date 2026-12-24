@@ -1,8 +1,12 @@
+use crate::common::in_own_process;
 use gemma::{Engine, Graph, Presenter, profiler};
 use std::time::{Duration, Instant};
 
 #[tokio::test]
 async fn a_recording_tells_which_node_is_slow() {
+    if !in_own_process("profiler::a_recording_tells_which_node_is_slow") {
+        return;
+    }
     let mut engine = Engine::new().unwrap();
     let source = |ms: u32| {
         format!(

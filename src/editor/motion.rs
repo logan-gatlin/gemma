@@ -1,7 +1,12 @@
+use gpui::{Bounds, Pixels, point, size};
 use std::{
     sync::atomic::{AtomicBool, Ordering},
     time::{Duration, Instant},
 };
+
+pub const QUICK: u64 = 140;
+pub const MOVE: u64 = 240;
+pub const TRAVEL: u64 = 300;
 
 static REDUCED: AtomicBool = AtomicBool::new(false);
 
@@ -100,6 +105,20 @@ impl Slide {
             *self = Self::new(self.at(now), to, span, now);
         }
     }
+}
+
+pub fn between(a: Bounds<Pixels>, b: Bounds<Pixels>, t: f32) -> Bounds<Pixels> {
+    if t >= 1. {
+        return b;
+    }
+    let mix = |a: Pixels, b: Pixels| a + (b - a) * t;
+    Bounds::new(
+        point(mix(a.origin.x, b.origin.x), mix(a.origin.y, b.origin.y)),
+        size(
+            mix(a.size.width, b.size.width),
+            mix(a.size.height, b.size.height),
+        ),
+    )
 }
 
 #[cfg(test)]

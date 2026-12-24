@@ -1,0 +1,19 @@
+{
+  "main": "deform",
+  "node": "Deform",
+  "about": "Push the surface out and in with soft noise",
+  "workspace": {
+    "graph": {
+      "nodes": [
+        {
+          "id": "deform",
+          "kind": "@gemma/scene#deform",
+          "config": {
+            "source": "name Bumps;\ninput position: vec3f;\ninput height: f32 = 0.2, 0 to 2;\ninput scale: f32 = 0.5, 0.02 to 10;\ninput detail: i32 = 3, 1 to 8;\n\nfn way(cell: vec3f) -> vec3f {\n  let q = fract(cell * vec3f(0.1031, 0.1030, 0.0973));\n  let r = q + dot(q, q.yxz + 33.33);\n  return fract((r.xxy + r.yxx) * r.zyx) * 2 - 1;\n}\n\nfn noise(p: vec3f) -> f32 {\n  let i = floor(p);\n  let f = fract(p);\n  let u = f * f * f * (f * (f * 6 - 15) + 10);\n  var sum = 0.0;\n  for (var n = 0; n < 8; n++) {\n    let corner = vec3f(f32(n % 2), f32(n / 2 % 2), f32(n / 4));\n    let part = mix(1 - u, u, corner);\n    sum += part.x * part.y * part.z * dot(way(i + corner), f - corner);\n  }\n  return sum;\n}\n\nfn place(v: Vertex) -> vec3f {\n  var p = (v.position - position) / max(scale, 0.0001) + 1000;\n  var sum = 0.0;\n  var part = 1.0;\n  for (var i = 0; i < detail; i++) {\n    sum += part * noise(p);\n    p = p * 2.02 + 17.3;\n    part /= 2;\n  }\n  return v.position + v.out * height * sum;\n}"
+          }
+        }
+      ],
+      "connections": []
+    }
+  }
+}

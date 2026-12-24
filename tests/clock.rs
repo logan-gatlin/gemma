@@ -1,10 +1,7 @@
-mod common;
-mod shown;
-
-use shown::look;
+use crate::shown::look;
 use std::time::{Duration, Instant, SystemTime};
 
-use common::library_node;
+use crate::common::library_node;
 use gemma::{Engine, Graph, LiveGraph, Presenter, Values};
 use serde_json::{Value, json};
 

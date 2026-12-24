@@ -2,7 +2,6 @@ mod draft;
 mod packages;
 mod surface;
 
-use super::files::{AMBER, RED};
 use super::*;
 use crate::editor::{
     buffer,
@@ -138,40 +137,6 @@ impl Authoring {
     pub(super) fn close_packages(&mut self) {
         self.packages.open = false;
     }
-}
-
-fn button(text: &str, primary: bool) -> Div {
-    button_frame(primary).child(text.to_owned())
-}
-
-fn button_frame(primary: bool) -> Div {
-    let style = if primary {
-        ButtonStyle::PRIMARY
-    } else {
-        ButtonStyle::SECONDARY
-    };
-    style.apply(
-        row()
-            .flex_none()
-            .h(px(32.))
-            .px(px(13.))
-            .rounded(px(6.))
-            .cursor_pointer()
-            .text_size(px(13.))
-            .font_weight(FontWeight::MEDIUM),
-    )
-}
-
-fn panel() -> Div {
-    column()
-        .absolute()
-        .occlude()
-        .rounded(px(12.))
-        .bg(rgb(PANEL))
-        .border_1()
-        .border_color(rgb(0x414854))
-        .shadow_lg()
-        .overflow_hidden()
 }
 
 fn filled(pieces: &[Piece]) -> StyledText {
@@ -319,6 +284,12 @@ impl Editor {
             .map(|node| node.kind.as_str())
     }
 
+    pub(super) fn node_title(&self, id: &str) -> Option<String> {
+        let spec = self.worker.snapshot.interfaces.get(id);
+        let own = spec.and_then(|spec| spec.labels.title.clone());
+        own.or_else(|| Some(self.node_definition(id)?.metadata.name.clone()))
+    }
+
     pub(super) fn node_definition(&self, id: &str) -> Option<&NodeKind> {
         self.worker
             .library
@@ -444,15 +415,20 @@ impl Editor {
             return;
         };
         let title = Title {
-            name: definition.metadata.name.clone(),
+            name: self.node_title(id).unwrap_or_default(),
             field: (!field.name.eq_ignore_ascii_case(&definition.metadata.name))
                 .then(|| field.name.clone()),
             icon: Some(definition.icon.clone()),
         };
         let dest = Destination::Text(Target::new(id, &field.key));
         let draft = cx.new(|cx| {
-            Draft::new(dest, title, field.language, text, window, cx)
-                .with_validation(field.validation.clone(), cx)
+            let ask = self.worker.checker(Target::new(id, &field.key));
+            let mut draft = Draft::new(dest, title, field.language, text, window, cx);
+            draft.teach(field.help.clone(), window);
+            match field.language {
+                Language::Wgsl => draft.with_checker(ask, cx),
+                _ => draft,
+            }
         });
         self.begin_edit(draft, window, cx);
     }
@@ -613,7 +589,7 @@ impl Editor {
             .cursor_pointer()
             .child(
                 symbol("code.svg", px(19.), library::FAINT)
-                    .group_hover("source", |s| s.text_color(rgb(instruments::AXES[2]))),
+                    .group_hover("source", |s| s.text_color(rgb(0x19538e))),
             )
             .on_mouse_down(
                 MouseButton::Left,

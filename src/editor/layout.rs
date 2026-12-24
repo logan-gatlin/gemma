@@ -1,4 +1,3 @@
-use super::controls::Target;
 use super::display::{Align, Control, Justify, Language, Packing, Widget, single_line};
 use super::surface::{Anchor, Primitive};
 use super::*;
@@ -14,22 +13,15 @@ pub(super) use labels::ellipsize;
 mod sockets;
 mod terminals;
 mod tracks;
-use legends::legends;
 pub(super) use legends::{Legend, PRINT, SIGN_GAP, Spare};
+use legends::{feet, legends};
 use sockets::{Sockets, Span};
 pub(super) use tracks::KeyRows;
 use tracks::{Flow, KeyFit, Role, Tracks};
 
 use gemma::ui_metrics::SECTION_GAP;
-pub(super) use gemma::ui_metrics::{CONTROL_HEIGHT, FIELD, GAP, TIGHT_GAP};
+pub(super) use gemma::ui_metrics::{CONTROL_HEIGHT, FIELD, GAP, PORT_STEP, TIGHT_GAP};
 pub(super) const LEGEND_SIZE: f32 = 13.;
-pub(super) const DRAWER_SIZE: f32 = 12.;
-pub(super) const DRAWER_ICON: f32 = 8.;
-pub(super) const DRAWER_PAD: f32 = 8.;
-pub(super) const DRAWER_GAP: f32 = 5.;
-const DRAWER_TRIM: f32 = 2. * (DRAWER_PAD + 1.) + DRAWER_ICON + 3. * DRAWER_GAP;
-pub(super) const SEAM: f32 = GAP * 0.5;
-const TRAY_MARGIN: f32 = 10.5;
 pub(super) const COMPACT_LABEL: f32 = 22.;
 const COMPACT_WIDTH: f32 = 102.;
 pub(super) const STEP_WIDTH: f32 = 26.;
@@ -42,7 +34,6 @@ pub(super) const UNIT_SIZE: f32 = 11.;
 const ENCODER_DIGITS: f32 = 22.;
 const ENCODER_SMALL: f32 = 15.;
 const REGISTER_TRIM: f32 = 2. * (VALUE_PAD + 1.);
-pub(super) const SWATCH: f32 = 44.;
 pub(super) const PREVIEW_ROWS: usize = 5;
 pub(super) const PREVIEW_LINE_HEIGHT: f32 = 19.;
 pub(super) const PREVIEW_PADDING: f32 = 8.;
@@ -54,7 +45,6 @@ const MIN_BODY: f32 = 116.;
 pub(super) enum Type {
     Title,
     Legend,
-    Drawer,
     Key,
     Digits,
     Encoder(f32),
@@ -86,13 +76,9 @@ impl Typography {
                 font.weight = FontWeight::BOLD;
                 16.
             }
-            Type::Legend | Type::Drawer => {
+            Type::Legend => {
                 font.weight = FontWeight::SEMIBOLD;
-                if matches!(role, Type::Drawer) {
-                    DRAWER_SIZE
-                } else {
-                    LEGEND_SIZE
-                }
+                LEGEND_SIZE
             }
             Type::Port => {
                 font.weight = FontWeight(PRINT.weight);
@@ -155,69 +141,10 @@ fn register_width(
     room
 }
 
-#[derive(Clone, Copy)]
-pub(super) struct Openings<'a> {
-    pub expanded: &'a HashSet<Target>,
-    pub ajar: Option<(&'a Target, f32)>,
-}
-
-impl<'a> From<&'a HashSet<Target>> for Openings<'a> {
-    fn from(expanded: &'a HashSet<Target>) -> Self {
-        Self {
-            expanded,
-            ajar: None,
-        }
-    }
-}
-
-impl Openings<'_> {
-    fn tray(&self, target: &Target) -> Option<Tray> {
-        let (open, held) = match self.ajar {
-            Some((key, open)) if key == target => (open, true),
-            _ => (f32::from(self.expanded.contains(target)), false),
-        };
-        (held || open > 0.).then_some(Tray {
-            open,
-            held,
-            height: px(0.),
-        })
-    }
-}
-
-#[derive(Clone, Copy, Default)]
-pub(super) struct Tray {
-    pub open: f32,
-    pub height: Pixels,
-    held: bool,
-}
-
-impl Tray {
-    pub fn lip(self) -> Pixels {
-        self.height * self.open
-    }
-}
-
-#[derive(Clone, Copy)]
-pub(super) struct Seam {
-    pub top: Pixels,
-    pub lip: Pixels,
-}
-
 struct Measure<'a> {
-    id: &'a str,
     spec: &'a gemma::Interface,
-    openings: Openings<'a>,
+    feet: &'a [Vec<f32>; 2],
     width: &'a dyn Fn(&str, Type) -> Pixels,
-}
-
-pub(super) fn details_target(node: &str, id: &Option<String>, label: &Option<String>) -> Target {
-    Target::new(
-        node,
-        &format!(
-            "details:{}",
-            id.as_deref().or(label.as_deref()).unwrap_or_default()
-        ),
-    )
 }
 
 pub(super) struct CardLayout {
@@ -225,13 +152,10 @@ pub(super) struct CardLayout {
     pub header: Bounds<Pixels>,
     pub short_title: Option<String>,
     pub ports: PortLayout,
-    pub hidden: HashSet<(bool, usize)>,
     pub placed: HashSet<String>,
     pub widgets: Vec<WidgetLayout>,
-    pub colors: Vec<(Control, Bounds<Pixels>)>,
     pub text_fields: Vec<TextField>,
     pub legends: Vec<Legend>,
-    pub strips: [Pixels; 2],
     pending: Vec<(Bounds<Pixels>, Arc<Primitive>)>,
     original: Option<PortLayout>,
 }
@@ -240,7 +164,7 @@ pub(super) struct TextField {
     pub key: String,
     pub name: String,
     pub language: Language,
-    pub validation: Option<Arc<super::display::Validation>>,
+    pub help: Vec<(String, String)>,
     pub bounds: Bounds<Pixels>,
 }
 
@@ -259,8 +183,6 @@ pub(super) struct WidgetLayout {
     stretch: bool,
     tracks: Option<Box<Tracks>>,
     keys: Option<Box<KeyFit>>,
-    pub folded: Vec<PortPair>,
-    pub tray: Option<Tray>,
     sockets: Sockets,
 }
 
@@ -269,60 +191,9 @@ fn mounts(widgets: &[Widget], socket: &str) -> bool {
         Widget::Ports { input, widget, .. } => {
             input.as_deref() == Some(socket) || mounts(std::slice::from_ref(widget), socket)
         }
-        Widget::Row { children, .. }
-        | Widget::Column { children, .. }
-        | Widget::Details { children, .. } => mounts(children, socket),
+        Widget::Row { children, .. } | Widget::Column { children, .. } => mounts(children, socket),
         _ => false,
     })
-}
-
-fn folded_rows(section: &Widget) -> Vec<PortPair> {
-    fn collect(widget: &Widget, sides: &mut [Vec<String>; 2]) {
-        match widget {
-            Widget::Ports {
-                input,
-                output,
-                widget,
-                ..
-            } => {
-                sides[0].extend(input.iter().cloned());
-                sides[1].extend(output.iter().cloned());
-                collect(widget, sides);
-            }
-            Widget::Surface(s) => s.root.visit(&mut |element| {
-                for anchor in &element.anchors {
-                    sides[0].extend(anchor.input.iter().cloned());
-                    sides[1].extend(anchor.output.iter().cloned());
-                }
-            }),
-            Widget::Row { children, .. }
-            | Widget::Column { children, .. }
-            | Widget::Details { children, .. } => {
-                for child in children {
-                    collect(child, sides);
-                }
-            }
-            _ => {}
-        }
-    }
-    let mut sides = [Vec::new(), Vec::new()];
-    collect(section, &mut sides);
-    let [inputs, outputs] = sides;
-    let n = inputs.len().max(outputs.len());
-    let mut inputs = inputs.into_iter();
-    let mut outputs = outputs.into_iter();
-    (0..n)
-        .map(|_| PortPair {
-            input: inputs.next(),
-            output: outputs.next(),
-        })
-        .collect()
-}
-
-#[derive(Default)]
-pub(super) struct PortPair {
-    pub input: Option<String>,
-    pub output: Option<String>,
 }
 
 impl WidgetLayout {
@@ -342,8 +213,6 @@ impl WidgetLayout {
             clipped_label: false,
             short_label: None,
             children: vec![],
-            folded: vec![],
-            tray: None,
             sockets: Sockets::default(),
         }
     }
@@ -356,15 +225,7 @@ const MIN_LABEL: f32 = 20.;
 pub(super) fn field_label(widget: &Widget) -> Option<&str> {
     use Widget::*;
     let label: Option<&str> = match widget {
-        Channel {
-            rgb: true,
-            editable: true,
-            ..
-        } => None,
-        Readout { label, .. }
-        | LabelValue { label, .. }
-        | Channel { label, .. }
-        | Weight { label, .. } => Some(label),
+        Readout { label, .. } | LabelValue { label, .. } => Some(label),
         Surface(s) => s.label.as_deref(),
         Number(c) if !c.standalone => Some(c.label.as_deref().unwrap_or(&c.binding)),
         _ => None,
@@ -432,15 +293,10 @@ impl Measure<'_> {
     fn field(&self, widget: &Widget) -> WidgetLayout {
         use Widget::*;
         let label = field_label(widget).unwrap_or_default();
-        let compact = match widget {
-            Number(c) => c.compact,
-            Readout { compact, .. } | Channel { compact, .. } => *compact,
-            _ => false,
-        };
+        let compact = matches!(widget, Number(c) if c.compact);
         let preferred = match widget {
-            Readout { .. } | Channel { .. } if compact && label.is_empty() => 80.,
             _ if compact => COMPACT_WIDTH,
-            LabelValue { .. } | Channel { .. } => MIN_BODY,
+            LabelValue { .. } => MIN_BODY,
             _ => FIELD,
         };
         let mut field = WidgetLayout::leaf(preferred, CONTROL_HEIGHT, true, Role::Field);
@@ -499,37 +355,6 @@ impl Measure<'_> {
                 }
                 item
             }
-            Details {
-                children,
-                id: key,
-                label,
-                components,
-            } => {
-                let mut group = self.group(children, Flow::Column, Packing::default());
-                let tray = self.openings.tray(&details_target(self.id, key, label));
-                if tray.is_none() {
-                    group.children.clear();
-                    group.tracks = None;
-                }
-                let tray = tray.unwrap_or_default();
-                if !components && tray.open < 1. {
-                    group.folded = folded_rows(widget);
-                }
-                group.tray = Some(tray);
-                let text = (self.width)(label.as_deref().unwrap_or("Details"), Type::Drawer);
-                group.bounds.size.width = group
-                    .bounds
-                    .size
-                    .width
-                    .max((text + px(DRAWER_TRIM)).clamp(px(100.), px(MAX_CAPTION)));
-                let parked = group.folded.len().max(1) as f32;
-                group.bounds.size.height =
-                    px((parked + (1. - parked) * tray.open) * CONTROL_HEIGHT);
-                group.axis = Some(px(CONTROL_HEIGHT * 0.5));
-                group.stretch = true;
-                group.role = Role::Drawer;
-                group
-            }
             TextEditor {
                 language,
                 page: style,
@@ -546,20 +371,6 @@ impl Measure<'_> {
                 display(style.width.unwrap_or(FIELD), page)
             }
             TextEditor { .. } => display(FIELD, 56.),
-            Channel {
-                rgb: true,
-                editable: true,
-                ..
-            } => leaf(view::COLOR_WIDTH, view::CHANNEL_HEIGHT, true, Role::Field),
-            ColorEditor { .. } => {
-                let mut editor = leaf(view::COLOR_WIDTH, view::COLOR_HEIGHT, false, Role::Display);
-                editor.axis = Some(px(view::SAMPLE_Y));
-                editor
-            }
-            Color { face, .. } => match face {
-                Some(d) => leaf(d.width, d.height, false, Role::Display),
-                None => display(126., SWATCH),
-            },
             Legend { text } => {
                 let width = (self.width)(text, Type::Legend);
                 leaf(
@@ -578,12 +389,9 @@ impl Measure<'_> {
                     Role::Field,
                 ),
             },
-            Number(_)
-            | TextLine { .. }
-            | Readout { .. }
-            | Weight { .. }
-            | LabelValue { .. }
-            | Channel { .. } => self.field(widget.content()),
+            Number(_) | TextLine { .. } | Readout { .. } | LabelValue { .. } => {
+                self.field(widget.content())
+            }
         };
         item.sockets = Sockets::collect(self.spec, widget, &item);
         item
@@ -612,14 +420,6 @@ impl CardLayout {
         self
     }
 
-    pub fn seams(&self) -> impl Iterator<Item = Seam> {
-        self.widgets.iter().filter_map(|item| {
-            let top = item.bounds.top() - px(SEAM);
-            let lip = top + item.tray?.lip();
-            Some(Seam { top, lip })
-        })
-    }
-
     pub fn footprint(&self) -> Bounds<Pixels> {
         let mut bounds = self.bounds;
         if !self.ports.inputs.is_empty() {
@@ -639,51 +439,42 @@ impl CardLayout {
     }
 
     pub fn reserve_row(&mut self, y: Pixels) {
-        self.bounds.size.height += px(ROW);
+        self.bounds.size.height += px(PORT_STEP);
         for ports in std::iter::once(&mut self.ports).chain(&mut self.original) {
             for slot in ports.inputs.iter_mut().chain(&mut ports.outputs).flatten() {
                 if px(*slot) >= y {
-                    *slot += ROW;
+                    *slot += PORT_STEP;
                 }
             }
         }
         for (rect, _) in &mut self.pending {
-            rect.origin.y += px(ROW);
+            rect.origin.y += px(PORT_STEP);
         }
         for widget in &mut self.widgets {
-            widget.bounds.origin.y += px(ROW);
-        }
-        for (_, rect) in &mut self.colors {
-            rect.origin.y += px(ROW);
+            widget.bounds.origin.y += px(PORT_STEP);
         }
         for field in &mut self.text_fields {
-            field.bounds.origin.y += px(ROW);
+            field.bounds.origin.y += px(PORT_STEP);
         }
     }
 
     #[cfg(test)]
-    pub fn new(
-        id: &str,
-        spec: &gemma::Interface,
-        widgets: &[Widget],
-        expanded: &HashSet<Target>,
-    ) -> Self {
-        Self::measured(id, spec, widgets, expanded, "", &|_, _| px(0.))
+    pub fn new(spec: &gemma::Interface, widgets: &[Widget]) -> Self {
+        Self::measured(spec, widgets, "", &|_, _| px(0.))
     }
 
     pub fn measured<'a>(
-        id: &'a str,
         spec: &'a gemma::Interface,
         widgets: &[Widget],
-        openings: impl Into<Openings<'a>>,
         title: &str,
         width: &'a dyn Fn(&str, Type) -> Pixels,
     ) -> Self {
-        let openings = openings.into();
+        let legends = legends(spec, None, width);
+        let feet = feet(&legends);
+        let ports = PortLayout::new(0., feet.clone());
         let measure = Measure {
-            id,
             spec,
-            openings,
+            feet: &feet,
             width,
         };
         let mut group = measure.group(widgets, Flow::Column, Packing::default());
@@ -693,98 +484,57 @@ impl CardLayout {
             .filter(|(key, group)| group.items.is_some() || mounts(widgets, key))
             .map(|(key, _)| key.clone())
             .collect();
-        let rows: usize = spec
-            .variadic
-            .iter()
-            .filter(|(key, _)| !placed.contains(*key))
-            .map(|(_, group)| group.members.len() + 1)
-            .sum();
-        let min_width = if rows == 0 { MIN_BODY } else { FIELD };
+        let groups = spec.variadic.iter().enumerate();
+        let rows: Vec<usize> = groups
+            .filter(|(_, (key, _))| !placed.contains(*key))
+            .flat_map(|(i, (_, group))| {
+                let members = group.members.iter();
+                members
+                    .map(|name| spec.inputs.get_index_of(name).unwrap())
+                    .chain([spec.inputs.len() + i])
+            })
+            .collect();
+        let min_width = if rows.is_empty() { MIN_BODY } else { FIELD };
         let title_width = width(title, Type::Title).min(px(MAX_CAPTION));
-        let (legends, strips) = legends(spec, None, None, width);
-        let sides = strips[0] + strips[1];
-        let body_width = group
-            .bounds
-            .size
-            .width
-            .max(px(min_width))
-            .max(title_width - sides);
+        let body_width = group.bounds.size.width.max(px(min_width)).max(title_width);
         group.stretch = true;
         group.assign(body_width, Align::Center);
         measure.align_columns(widgets, &mut group.children);
         group.place(&measure);
-        let short_title = measure.shortened(title, body_width + sides, Type::Title);
-        let width = body_width + sides + px(2. * INSET);
-        let input_count = spec.inputs.len() + spec.variadic.len();
-        let mut hidden = HashSet::new();
-        for widget in widgets {
-            if let Widget::Details {
-                children,
-                id: key,
-                label,
-                components: true,
-            } = widget
-                && openings.tray(&details_target(id, key, label)).is_none()
-            {
-                for child in children {
-                    if let Widget::Ports { input, output, .. } = child {
-                        if let Some(i) = input.as_ref().and_then(|k| spec.inputs.get_index_of(k)) {
-                            hidden.insert((true, i));
-                        }
-                        if let Some(i) = output.as_ref().and_then(|k| spec.outputs.get_index_of(k))
-                        {
-                            hidden.insert((false, i));
-                        }
-                    }
-                }
-            }
-        }
-        let body_height = group.bounds.size.height + px(rows as f32 * ROW);
-        let body_top = if rows == 0 { BODY_TOP } else { HEADER + 5. };
-        let height = px(body_top + BODY_MARGIN) + body_height;
+        let short_title = measure.shortened(title, body_width, Type::Title);
+        let body_top = if rows.is_empty() {
+            BODY_TOP
+        } else {
+            HEADER + 9.
+        };
         let mut card = Self {
-            bounds: Bounds::new(Pos::default(), size(width, height)),
-            header: Bounds::new(Pos::default(), size(width, px(HEADER))),
+            bounds: Bounds::default(),
+            header: Bounds::default(),
             short_title,
-            ports: PortLayout::new(width.into(), input_count, spec.outputs.len()),
-            hidden,
+            ports,
             placed,
             widgets: vec![],
-            colors: vec![],
             text_fields: vec![],
             legends,
-            strips,
             pending: vec![],
             original: None,
         };
-        let mut top = px(body_top);
-        for (i, (key, group)) in spec.variadic.iter().enumerate() {
-            if card.placed.contains(key) {
-                continue;
-            }
-            for index in group
-                .members
-                .iter()
-                .map(|name| spec.inputs.get_index_of(name).unwrap())
-                .chain([spec.inputs.len() + i])
-            {
-                card.ports.inputs[index] = Some(f32::from(top) + ROW * 0.5);
-                top += px(ROW);
-            }
-        }
+        let width = card.inner(true) + body_width + card.inner(false);
+        card.ports.width = width.into();
+        card.header.size = size(width, px(HEADER));
+        let top = card.ports.fill(true, &rows, body_top);
+        card.bounds.size = size(width, px(top + BODY_MARGIN) + group.bounds.size.height);
+        let left = card.inner(true);
         for (widget, mut item) in widgets.iter().zip(group.children) {
-            item.bounds.origin += point(px(INSET) + strips[0], top);
+            item.bounds.origin += point(left, px(top));
             card.arrange(widget, &item, Pos::default());
             card.widgets.push(item);
         }
-        let socket_height = card.socket_height(rows);
-        card.bounds.size.height = height.max(px(body_top + socket_height + BODY_MARGIN));
-        if rows > 0 {
-            let mut y = body_top + (rows as f32 + 0.5) * ROW;
-            for slot in card.ports.inputs.iter_mut().filter(|slot| slot.is_none()) {
-                *slot = Some(y);
-                y += ROW;
-            }
+        if !rows.is_empty() {
+            let slots = card.ports.inputs.iter().enumerate();
+            let fixed = slots.filter(|(_, slot)| slot.is_none());
+            let fixed: Vec<_> = fixed.map(|(index, _)| index).collect();
+            card.ports.fill(true, &fixed, top);
         }
         if !card.pending.is_empty() {
             card.original = Some(card.ports.clone());
@@ -793,75 +543,10 @@ impl CardLayout {
         card
     }
 
-    fn socket_height(&self, variadic_rows: usize) -> f32 {
-        let mut pending = [0usize; 2];
-        for (_, root) in &self.pending {
-            root.visit(&mut |element| {
-                for anchor in &element.anchors {
-                    pending[0] += usize::from(anchor.input.is_some());
-                    pending[1] += usize::from(anchor.output.is_some());
-                }
-            });
-        }
-        let side = |input, slots: &[Option<f32>], rows: usize, pending: usize| {
-            let mut count = 0usize;
-            let mut loose = 0usize;
-            for (i, slot) in slots.iter().enumerate() {
-                if !self.hidden.contains(&(input, i)) {
-                    count += 1;
-                    loose += usize::from(slot.is_none());
-                }
-            }
-            let fixed = count - rows;
-            let gaps = loose.saturating_sub(pending).min(fixed.saturating_sub(1));
-            let diameter = 2. * PORT_RADIUS;
-            rows as f32 * ROW + fixed as f32 * diameter + gaps as f32 * (ROW - diameter)
-        };
-        side(true, &self.ports.inputs, variadic_rows, pending[0]).max(side(
-            false,
-            &self.ports.outputs,
-            0,
-            pending[1],
-        ))
-    }
-
     fn finish_ports(&mut self) {
-        let width = self.bounds.size.width;
-        let height = self.bounds.size.height;
-        let mut finish = |ports: &mut PortLayout| {
-            let needed = ports.finish(height.into());
-            if self.original.is_none() {
-                self.bounds.size.height = px(needed);
-            }
-        };
-        if self.hidden.is_empty() {
-            finish(&mut self.ports);
-        } else {
-            let mut visible = PortLayout::new(width.into(), 0, 0);
-            for (input, slots, target) in [
-                (true, &self.ports.inputs, &mut visible.inputs),
-                (false, &self.ports.outputs, &mut visible.outputs),
-            ] {
-                target.extend(
-                    slots.iter().enumerate().filter_map(|(i, slot)| {
-                        (!self.hidden.contains(&(input, i))).then_some(*slot)
-                    }),
-                );
-            }
-            finish(&mut visible);
-            for (input, slots, shown) in [
-                (true, &mut self.ports.inputs, visible.inputs),
-                (false, &mut self.ports.outputs, visible.outputs),
-            ] {
-                let mut rows = shown.into_iter();
-                for (i, slot) in slots.iter_mut().enumerate() {
-                    *slot = if self.hidden.contains(&(input, i)) {
-                        Some(BODY_TOP)
-                    } else {
-                        rows.next().unwrap()
-                    };
-                }
-            }
+        let height = self.ports.finish(self.bounds.size.height.into());
+        if self.original.is_none() {
+            self.bounds.size.height = px(height);
         }
     }
 
@@ -900,61 +585,21 @@ impl CardLayout {
                 binding,
                 label,
                 language,
-                validation,
+                help,
                 ..
             } => self.text_fields.push(TextField {
                 key: binding.clone(),
                 name: label.clone().unwrap_or_else(|| binding.clone()),
                 language: *language,
-                validation: validation.clone(),
+                help: help.clone(),
                 bounds: Bounds::new(origin, item.bounds.size),
             }),
-            Widget::ColorEditor { control: c, .. } => self
-                .colors
-                .push((c.clone(), Bounds::new(origin, item.bounds.size))),
-            Widget::Details {
-                children,
-                components,
-                ..
-            } => {
-                let tray = item.tray.unwrap_or_default();
-                let parked = tray.held.then(|| self.ports.clone());
-                for (child, slot) in children.iter().zip(&item.children) {
-                    self.arrange(child, slot, origin);
-                }
-                if let Some(parked) = parked {
-                    self.cover(parked, tray, origin.y, *components);
-                }
-            }
             Widget::Row { children, .. } | Widget::Column { children, .. } => {
                 for (child, slot) in children.iter().zip(&item.children) {
                     self.arrange(child, slot, origin);
                 }
             }
             _ => {}
-        }
-    }
-
-    fn cover(&mut self, parked: PortLayout, tray: Tray, top: Pixels, components: bool) {
-        let lip = f32::from(tray.lip());
-        let edge = f32::from(top) + lip - SEAM - PORT_RADIUS;
-        for (input, slots, parked) in [
-            (true, &mut self.ports.inputs, parked.inputs),
-            (false, &mut self.ports.outputs, parked.outputs),
-        ] {
-            for (i, (slot, parked)) in slots.iter_mut().zip(parked).enumerate() {
-                let Some(y) = slot.filter(|_| *slot != parked) else {
-                    continue;
-                };
-                if components {
-                    if y > edge {
-                        self.hidden.insert((input, i));
-                    }
-                } else if let Some(parked) = parked {
-                    let shut = parked - lip;
-                    *slot = Some(shut + (y - shut) * tray.open);
-                }
-            }
         }
     }
 }
@@ -965,13 +610,13 @@ mod tests {
     use crate::shown::look;
     use serde_json::{Value, json};
 
-    fn layout(widgets: Value, expanded: HashSet<Target>) -> CardLayout {
+    fn layout(widgets: Value) -> CardLayout {
         let spec = gemma::Interface {
             outputs: [("out".to_string(), gemma::Shape::Number)].into(),
             ..Default::default()
         };
         let widgets: Vec<Widget> = serde_json::from_value(widgets).unwrap();
-        CardLayout::new("node", &spec, &widgets, &expanded)
+        CardLayout::new(&spec, &widgets)
     }
 
     #[test]
@@ -1006,17 +651,11 @@ mod tests {
                     .unwrap()
                 })
                 .collect();
-            let card =
-                CardLayout::measured("bank", &spec, &widgets, &HashSet::new(), "", &|s, _| {
-                    px(s.len() as f32 * 6.)
-                });
+            let card = CardLayout::measured(&spec, &widgets, "", &|s, _| px(s.len() as f32 * 6.));
             let first = card.widgets[0].bounds;
             let last = card.widgets.last().unwrap().bounds;
-            assert_eq!(
-                first.top() - card.header.bottom(),
-                card.bounds.bottom() - last.bottom()
-            );
-            assert_eq!(card.bounds.bottom() - last.bottom(), px(BODY_MARGIN));
+            assert_eq!(first.top() - card.header.bottom(), px(BODY_MARGIN));
+            assert!(card.bounds.bottom() - last.bottom() >= px(BODY_MARGIN));
             assert_eq!(first.left(), card.inner(true));
             assert_eq!(card.bounds.right() - first.right(), card.inner(false));
             let ports = if input { &spec.inputs } else { &spec.outputs };
@@ -1047,7 +686,7 @@ mod tests {
         })).unwrap()
             })
             .collect();
-        let card = CardLayout::new("n", &spec, &widgets, &HashSet::new());
+        let card = CardLayout::new(&spec, &widgets);
         let y = |i| {
             card.ports
                 .offset(true, spec.inputs.get_index_of(&format!("in{i}")).unwrap())
@@ -1071,13 +710,13 @@ mod tests {
             .iter()
             .map(|key| {
                 serde_json::from_value(json!({
-                    "type":"surface", "width":160, "height":28,
+                    "type":"surface", "width":160, "height":56,
                     "root":{"children":[{"anchors":[{"input":key}]}]}
                 }))
                 .unwrap()
             })
             .collect();
-        let mut card = CardLayout::new("n", &spec, &widgets, &HashSet::new());
+        let mut card = CardLayout::new(&spec, &widgets);
         let bounds = card.bounds;
         assert_eq!(
             bounds.bottom(),
@@ -1093,11 +732,11 @@ mod tests {
         for (i, row) in card.widgets.iter().enumerate() {
             assert_eq!(card.ports.offset(true, i).y, row.bounds.center().y);
         }
-        let loose = CardLayout::new("n", &spec, &[], &HashSet::new());
+        let loose = CardLayout::new(&spec, &[]);
         for i in 1..3 {
             assert_eq!(
                 loose.ports.offset(true, i).y - loose.ports.offset(true, i - 1).y,
-                px(ROW)
+                px(PORT_STEP)
             );
         }
     }
@@ -1122,14 +761,13 @@ mod tests {
         let spec =
             serde_json::from_value(json!({"config":{},"inputs":{},"outputs":{"out":"number"}}))
                 .unwrap();
-        let card =
-            CardLayout::measured("columns", &spec, &widgets, &HashSet::new(), "", &|s, _| {
-                px(if s == "Wide" {
-                    28.
-                } else {
-                    s.len() as f32 * 3.
-                })
-            });
+        let card = CardLayout::measured(&spec, &widgets, "", &|s, _| {
+            px(if s == "Wide" {
+                28.
+            } else {
+                s.len() as f32 * 3.
+            })
+        });
         let rows = card.widgets[0]
             .children
             .iter()
@@ -1151,9 +789,7 @@ mod tests {
         ]))
         .unwrap();
         let spec = serde_json::from_value(json!({"config":{},"inputs":{},"outputs":{}})).unwrap();
-        let card = CardLayout::measured("sheet", &spec, &widgets, &HashSet::new(), "", &|s, _| {
-            px(s.len() as f32 * 7.)
-        });
+        let card = CardLayout::measured(&spec, &widgets, "", &|s, _| px(s.len() as f32 * 7.));
         let [row, stack] = &card.widgets[..] else {
             unreachable!()
         };
@@ -1192,7 +828,7 @@ mod tests {
             }
         }]))
         .unwrap();
-        let card = CardLayout::new("node", &spec, &widgets, &HashSet::new());
+        let card = CardLayout::new(&spec, &widgets);
         let top = card.widgets[0].bounds.top();
         assert_eq!(card.ports.offset(true, 0).y, top + px(24.));
         assert_eq!(card.ports.offset(false, 0).y, top + px(72.));
@@ -1209,12 +845,12 @@ mod tests {
             }
         }))
         .unwrap();
-        let card = CardLayout::new("node", &spec, &[], &HashSet::new());
-        let mut y = 60.;
+        let card = CardLayout::new(&spec, &[]);
+        let mut y = card.ports.offset(true, 1).y;
         assert_eq!(card.ports.inputs.len(), 5);
         for slot in [1, 2, 3, 4, 0] {
-            assert_eq!(card.ports.offset(true, slot).y, px(y));
-            y += ROW;
+            assert_eq!(card.ports.offset(true, slot).y, y);
+            y += px(PORT_STEP);
         }
     }
 
@@ -1239,7 +875,7 @@ mod tests {
                 "config": {}, "inputs": ports(inputs), "outputs": ports(outputs)
             }))
             .unwrap();
-            let card = CardLayout::new("node", &spec, &widgets, &HashSet::new());
+            let card = CardLayout::new(&spec, &widgets);
             let button = card.widgets[0].bounds;
             let column = &card.widgets[1];
             let lever = column.bounds.left() + column.children[0].bounds.center().x;
@@ -1254,13 +890,10 @@ mod tests {
 
     #[test]
     fn a_wide_sibling_centers_the_square_dial_and_the_port_tracks_its_center() {
-        let card = layout(
-            json!([
-                {"type":"number", "binding":"speed"},
-                {"type":"ports", "output":"out", "widget":{"type":"surface","width":116,"height":116,"root":{}}}
-            ]),
-            HashSet::new(),
-        );
+        let card = layout(json!([
+            {"type":"number", "binding":"speed"},
+            {"type":"ports", "output":"out", "widget":{"type":"surface","width":116,"height":116,"root":{}}}
+        ]));
         let dial = card.widgets[1].bounds;
         assert_eq!(dial.size, size(px(116.), px(116.)));
         assert_eq!(
@@ -1278,18 +911,15 @@ mod tests {
     fn rows_sum_preferred_widths_and_only_flexible_widgets_grow() {
         let row = json!({"type":"row", "children":[
             {"type":"surface","width":116,"height":116,"root":{}},
-            {"type":"color", "source":{"kind":"config","key":"color"}},
+            {"type":"surface","width":126,"height":28,"grow":true,"root":{}},
             {"type":"surface","width":116,"height":28,"grow":true,"root":{}}
         ]});
-        let card = layout(json!([row]), HashSet::new());
+        let card = layout(json!([row]));
         let natural = &card.widgets[0];
         assert_eq!(natural.bounds.size.width, px(116. + 126. + 116. + 2. * GAP));
-        let wide = layout(
-            json!([row, {"type":"row", "children":[
-                {"type":"number", "binding":"x"}, {"type":"number", "binding":"y"}
-            ]}]),
-            HashSet::new(),
-        );
+        let wide = layout(json!([row, {"type":"row", "children":[
+            {"type":"number", "binding":"x"}, {"type":"number", "binding":"y"}
+        ]}]));
         let grown = &wide.widgets[0];
         let extra = (grown.bounds.size.width - natural.bounds.size.width) * 0.5;
         assert!(extra > px(0.));
@@ -1315,8 +945,7 @@ mod tests {
             ("end", 151., 212.),
             ("between", 0., 212.),
         ] {
-            let card = layout(
-                json!([{
+            let card = layout(json!([{
                 "type":"row","gap":1,"justify":justify,"align":"end","children":[
                     {"type":"surface","width":36,"height":38,"root":{}},
                     {"type":"column","gap":0,"align":"end","children":[
@@ -1324,9 +953,7 @@ mod tests {
                         {"type":"ports","output":"out","widget":{"type":"surface","width":10,"height":10,"root":{}}}
                     ]}
                 ]
-            },{"type":"number","binding":"x"}]),
-                HashSet::new(),
-            );
+            },{"type":"number","binding":"x"}]));
             let row = &card.widgets[0];
             let col = &row.children[1];
             assert_eq!(row.children[0].bounds.left(), px(start));
@@ -1342,26 +969,18 @@ mod tests {
     }
 
     #[test]
-    fn text_entry_follows_visible_fields_through_ports_rows_and_details() {
+    fn text_entry_follows_visible_fields_through_ports_and_rows() {
         let widgets = json!([
-            {"type":"details","id":"advanced","children":[
-                {"type":"row","children":[
-                    {"type":"textEditor","binding":"note"},
-                    {"type":"ports","output":"out","widget":{
-                        "type":"textEditor","binding":"options","label":"Layout","language":"json"
-                    }}
-                ]}
+            {"type":"row","children":[
+                {"type":"textEditor","binding":"note"},
+                {"type":"ports","output":"out","widget":{
+                    "type":"textEditor","binding":"options","label":"Layout","language":"json"
+                }}
             ]},
             {"type":"textEditor","binding":"title"}
         ]);
-        let closed = layout(widgets.clone(), HashSet::new());
-        assert_eq!(closed.text_fields.len(), 1);
-        assert_eq!(closed.text_fields[0].key, "title");
-        let open = layout(
-            widgets,
-            HashSet::from([Target::new("node", "details:advanced")]),
-        );
-        let fields = &open.text_fields;
+        let card = layout(widgets);
+        let fields = &card.text_fields;
         assert_eq!(
             fields.iter().map(|f| f.key.as_str()).collect::<Vec<_>>(),
             ["note", "options", "title"]
@@ -1369,242 +988,10 @@ mod tests {
         assert_eq!(fields[1].name, "Layout");
         assert_eq!(fields[0].language, Language::Text);
         assert_eq!(fields[1].language, Language::Json);
-        assert_eq!(fields[0].bounds.left(), open.widgets[0].bounds.left());
+        assert_eq!(fields[0].bounds.left(), card.widgets[0].bounds.left());
         assert!(fields[0].bounds.right() < fields[1].bounds.left());
-        assert_eq!(fields[1].bounds.center().y, open.ports.offset(false, 0).y);
+        assert_eq!(fields[1].bounds.center().y, card.ports.offset(false, 0).y);
         assert!(fields[1].bounds.bottom() < fields[2].bounds.top());
-    }
-
-    #[test]
-    fn folded_details_reserve_width_and_restore_field_positions_on_open() {
-        let widgets = json!([{"type":"details", "id":"extra", "children":[
-            {"type":"row", "children":[
-                {"type":"number","binding":"n"},
-                {"type":"ports","output":"out","widget":{"type":"colorEditor","binding":"c"}}
-            ]}
-        ]}]);
-        let closed = layout(widgets.clone(), HashSet::new());
-        let open = layout(
-            widgets,
-            HashSet::from([Target::new("node", "details:extra")]),
-        );
-        assert!(closed.colors.is_empty());
-        assert_eq!(
-            closed.ports.offset(false, 0).y,
-            closed.widgets[0].bounds.center().y
-        );
-        assert_eq!(closed.header, open.header);
-        assert_eq!(closed.bounds.size.width, open.bounds.size.width);
-        assert!(closed.bounds.size.height < open.bounds.size.height);
-        let swatch = open.colors[0].1;
-        assert_eq!(swatch.right(), open.widgets[0].bounds.right());
-        assert_eq!(swatch.top(), px(BODY_TOP + TRAY_MARGIN - SEAM));
-        assert_eq!(
-            swatch.top() + px(view::SAMPLE_Y),
-            open.ports.offset(false, 0).y
-        );
-    }
-
-    #[test]
-    fn a_half_open_case_moves_what_is_below_and_covers_what_it_has_not_passed() {
-        let spec: gemma::Interface = serde_json::from_value(json!({
-            "config": {}, "inputs": {"a":"number","b":"number","end":"number"}, "outputs": {}
-        }))
-        .unwrap();
-        let row = |key| {
-            json!({"type":"ports","input":key,
-                "widget":{"type":"number","binding":key}})
-        };
-        let target = Target::new("n", "details:more");
-        for components in [true, false] {
-            let widgets: Vec<Widget> = serde_json::from_value(json!([
-                {"type":"details","id":"more","components":components,"children":[row("a"), row("b")]},
-                row("end")
-            ]))
-            .unwrap();
-            let make = |expanded: &HashSet<Target>, ajar| {
-                let openings = Openings {
-                    expanded,
-                    ajar: Option::map(ajar, |open| (&target, open)),
-                };
-                CardLayout::measured("n", &spec, &widgets, openings, "", &|_, _| px(0.))
-            };
-            let (none, all) = (HashSet::new(), HashSet::from([target.clone()]));
-            let (shut, open) = (make(&none, None), make(&all, None));
-            assert_eq!(make(&none, Some(0.)).bounds, shut.bounds);
-            assert_eq!(make(&all, Some(1.)).bounds, open.bounds);
-            let half = make(&none, Some(0.5));
-            let y = |card: &CardLayout, i| card.ports.offset(true, i).y;
-            let middle = |a: Pixels, b: Pixels| (a + b) * 0.5;
-            assert_eq!(
-                half.bounds.size.height,
-                middle(shut.bounds.size.height, open.bounds.size.height)
-            );
-            assert_eq!(y(&half, 2), middle(y(&shut, 2), y(&open, 2)));
-            let [seam] = half.seams().collect::<Vec<_>>()[..] else {
-                panic!("one section, one seam")
-            };
-            let full = open.seams().next().unwrap();
-            assert_eq!((seam.lip - seam.top) * 2., full.lip - full.top);
-            if components {
-                assert_eq!(shut.hidden.len(), 2);
-                assert_eq!(half.hidden, HashSet::from([(true, 1)]));
-                assert_eq!(y(&half, 0), y(&open, 0));
-                assert!(open.hidden.is_empty());
-            } else {
-                assert!(half.hidden.is_empty());
-                for i in 0..2 {
-                    assert_eq!(y(&half, i), middle(y(&shut, i), y(&open, i)));
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn nested_folds_park_their_own_sockets_and_leave_siblings_aligned() {
-        let spec: gemma::Interface = serde_json::from_value(json!({
-            "config": {}, "inputs": {"a":"number", "b":"number", "end":"number"},
-            "outputs": {"first":"number", "other":"number"}
-        }))
-        .unwrap();
-        let widgets: Vec<Widget> = serde_json::from_value(json!([
-            {"type":"details", "id":"outer", "children":[
-                {"type":"column", "children":[
-                    {"type":"ports","input":"a","output":"first","widget":{
-                        "type":"surface","width":284,"height":80,"grow":true,"root":{}}},
-                    {"type":"details","id":"inner","children":[
-                        {"type":"ports","input":"b","output":"other","at":0.75,"widget":{
-                            "type":"surface","width":140,"height":84,"grow":false,"root":{}}}
-                    ]}
-                ]}
-            ]},
-            {"type":"ports","input":"end","widget":{"type":"surface","width":212,"height":28,"grow":true,"root":{}}}
-        ]))
-        .unwrap();
-        let make = |open: &[&str]| {
-            let expanded = open
-                .iter()
-                .map(|s| Target::new("n", &format!("details:{s}")))
-                .collect();
-            CardLayout::new("n", &spec, &widgets, &expanded)
-        };
-        let closed = make(&[]);
-        let partial = make(&["outer"]);
-        let all = make(&["outer", "inner"]);
-        let hidden_inner = make(&["inner"]);
-        assert_eq!(closed.bounds, hidden_inner.bounds);
-        assert_eq!(closed.bounds.size.width, all.bounds.size.width);
-        assert!(closed.bounds.size.height < partial.bounds.size.height);
-        assert!(partial.bounds.size.height < all.bounds.size.height);
-        for card in [&closed, &hidden_inner, &partial, &all] {
-            let y = |i| card.ports.offset(true, i).y;
-            assert_eq!(y(0), card.ports.offset(false, 0).y);
-            assert_eq!(y(1), card.ports.offset(false, 1).y);
-            assert_eq!(y(2), card.widgets[1].bounds.center().y);
-            assert!(y(1) - y(0) >= px(2. * PORT_RADIUS));
-            assert!(y(2) - y(1) >= px(2. * PORT_RADIUS));
-            assert!(card.hidden.is_empty());
-        }
-        assert_eq!(
-            closed.ports.offset(true, 0).y,
-            px(BODY_TOP + CONTROL_HEIGHT * 0.5)
-        );
-        assert!(closed.ports.offset(true, 1).y < closed.widgets[0].bounds.bottom());
-        let inner_top = BODY_TOP + TRAY_MARGIN - SEAM + 80. + SECTION_GAP;
-        assert_eq!(
-            partial.ports.offset(true, 1).y,
-            px(inner_top + CONTROL_HEIGHT * 0.5)
-        );
-        assert_eq!(
-            all.ports.offset(true, 1).y,
-            px(inner_top + TRAY_MARGIN - SEAM + 63.)
-        );
-    }
-
-    #[test]
-    fn a_long_fold_only_reserves_the_visible_socket_rows() {
-        let inputs = (0..12)
-            .map(|i| (format!("in{i}"), json!("number")))
-            .collect::<serde_json::Map<_, _>>();
-        let children = inputs
-            .keys()
-            .map(|input| {
-                json!({"type":"ports","input":input,
-            "widget":{"type":"surface","width":160,"height":60,"root":{}}})
-            })
-            .collect::<Vec<_>>();
-        let spec =
-            serde_json::from_value(json!({"config":{},"inputs":inputs,"outputs":{}})).unwrap();
-        let widgets: Vec<Widget> =
-            serde_json::from_value(json!([{"type":"details","children":children}])).unwrap();
-        let card = CardLayout::new("n", &spec, &widgets, &HashSet::new());
-        assert_eq!(
-            card.bounds.bottom(),
-            card.widgets[0].bounds.bottom() + px(17.)
-        );
-        for i in 0..12 {
-            assert_eq!(
-                card.ports.offset(true, i).y,
-                px(BODY_TOP + CONTROL_HEIGHT * (i as f32 + 0.5))
-            );
-        }
-    }
-
-    #[test]
-    fn header_and_child_ports_share_sides_without_losing_their_targets() {
-        let spec: gemma::Interface = serde_json::from_value(json!({
-            "config": {}, "inputs": {"child":"number","section":"number","end":"number"},
-            "outputs": {"one":"number","two":"number"}
-        }))
-        .unwrap();
-        let widgets: Vec<Widget> = serde_json::from_value(json!([
-            {"type":"ports","input":"section","widget":{
-                "type":"ports","output":"one","widget":{
-                    "type":"details","id":"more","children":[
-                        {"type":"surface","width":200,"height":90,"root":{
-                            "children":[{"anchors":[{"input":"child"},{"output":"two","at":0.25}]}]
-                        }}
-                    ]}
-            }},
-            {"type":"ports","input":"end","widget":{"type":"surface","width":212,"height":28,"grow":true,"root":{}}}
-        ]))
-        .unwrap();
-        let mut folded = CardLayout::new("n", &spec, &widgets, &HashSet::new());
-        let header = px(BODY_TOP + CONTROL_HEIGHT * 0.5);
-        assert_eq!(folded.ports.offset(true, 1).y, header);
-        assert_eq!(folded.ports.offset(false, 0).y, header);
-        assert_eq!(folded.ports.offset(true, 0).y, header + px(CONTROL_HEIGHT));
-        assert_eq!(folded.ports.offset(false, 1).y, header + px(CONTROL_HEIGHT));
-        assert_eq!(
-            folded.ports.offset(true, 2).y,
-            folded.widgets[1].bounds.center().y
-        );
-        assert!(!folded.resolve_nested(&spec, |_, _| panic!("a folded child cannot be measured")));
-        let mut open = CardLayout::new(
-            "n",
-            &spec,
-            &widgets,
-            &HashSet::from([Target::new("n", "details:more")]),
-        );
-        let top = px(BODY_TOP + TRAY_MARGIN - SEAM);
-        let strip = open.widgets[0].bounds.bottom() - px(CONTROL_HEIGHT * 0.5);
-        assert!(open.resolve_nested(&spec, |root, room| {
-            assert_eq!(room, size(px(200.), px(90.)));
-            root.children[0]
-                .anchors
-                .iter()
-                .map(|a| (a.clone(), 8. + 64. * a.at.unwrap_or(0.5)))
-                .collect()
-        }));
-        assert_eq!(open.ports.offset(true, 1).y, strip);
-        assert_eq!(open.ports.offset(false, 0).y, strip);
-        assert_eq!(open.ports.offset(true, 0).y, top + px(40.));
-        assert_eq!(open.ports.offset(false, 1).y, top + px(24.));
-        assert_eq!(
-            open.ports.offset(true, 2).y,
-            open.widgets[1].bounds.center().y
-        );
-        assert!(!open.resolve_nested(&spec, |_, _| panic!("cached anchors")));
     }
 
     #[tokio::test]
@@ -1624,7 +1011,7 @@ mod tests {
                     display: ({config}) => {
                         const role = config.on ? "required" : "optional";
                         return [
-                            ui.ports(instruments.plate(80, p => { p.input(20); p.output(60); }), {input: "a", output: "out", role}),
+                            ui.ports(instruments.screen(80, () => {}), {input: "a", output: "out", role}),
                             ui.row([ui.ports(ui.field(gp.text("B")), {input: "b", role: "override"})]),
                             ui.fixed(200, 40, gp.column().child(gp.div().height(40).ports({input: "c", role}))),
                         ];
@@ -1656,20 +1043,17 @@ mod tests {
 
     #[test]
     fn nested_rows_and_columns_only_allocate_spare_width_to_growing_slots() {
-        let card = layout(
-            json!([
-                {"type":"row","children":[
-                    {"type":"surface","width":50,"height":50,"grow":false,"root":{}},
-                    {"type":"column","children":[
-                        {"type":"surface","width":45,"height":28,"grow":true,"root":{}},
-                        {"type":"ports","output":"out","widget":{
-                            "type":"surface","width":30,"height":20,"grow":false,"root":{}}}
-                    ]}
-                ]},
-                {"type":"surface","width":300,"height":30,"grow":true,"root":{}}
-            ]),
-            HashSet::new(),
-        );
+        let card = layout(json!([
+            {"type":"row","children":[
+                {"type":"surface","width":50,"height":50,"grow":false,"root":{}},
+                {"type":"column","children":[
+                    {"type":"surface","width":45,"height":28,"grow":true,"root":{}},
+                    {"type":"ports","output":"out","widget":{
+                        "type":"surface","width":30,"height":20,"grow":false,"root":{}}}
+                ]}
+            ]},
+            {"type":"surface","width":300,"height":30,"grow":true,"root":{}}
+        ]));
         let row = &card.widgets[0];
         let col = &row.children[1];
         assert_eq!(row.children[0].bounds.size, size(px(50.), px(50.)));

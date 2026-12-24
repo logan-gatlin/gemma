@@ -8,8 +8,6 @@ use unicode_segmentation::UnicodeSegmentation;
 
 const INSET_Y: Pixels = px(8.);
 const RIGHT: Pixels = px(22.);
-const CARET: u32 = 0xb3daff;
-const NUMBER: u32 = 0x8490a3;
 const ACTIVE: u32 = 0x1b2532;
 
 static SYNTAX: LazyLock<HighlightTheme> = LazyLock::new(|| {
@@ -602,7 +600,7 @@ impl Surface {
                     } else if active {
                         BLUE
                     } else {
-                        NUMBER
+                        DIM
                     };
                     let run = self.run(number.len(), color);
                     let label = window.text_system().shape_line(
@@ -676,7 +674,7 @@ impl Surface {
                     let pos = origin + point(line.x(selection.head).round(), px(2.));
                     window.paint_quad(fill(
                         Bounds::new(pos, size(px(2.), self.height - px(4.))),
-                        rgb(CARET),
+                        rgb(TEXT),
                     ));
                 }
             });

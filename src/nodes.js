@@ -1,8 +1,8 @@
 (({
   simulation: makeScheduler, io: makeIO, background: makeBackground, items: makeItems, pictures: makePictures,
-  sound: makeSound, lists, watch, api, serialize, deserialize, defaultHz, probe, clocks, explain, Retold, Refused, seconds, resolve, disk, spawn,
+  sound: makeSound, helper: makeHelper, film: makeFilm, live: makeLive, programs, lists, watch, api, serialize, deserialize, defaultHz, probe, clocks, explain, Retold, Refused, seconds, resolve, disk, spawn,
 }) => {
-  const { color, inWords, isList, light, literal, mesh, mustMatch, struct, tuple, ui, vector } = api;
+  const { inWords, isList, light, literal, mesh, mustMatch, struct, tuple, ui, vector } = api;
   const definitions = new Map();
   let lastDefinition;
   let toolkit, editorUi = false;
@@ -16,8 +16,10 @@
     #maker;
     #layered;
     #expired;
-    constructor(make, size, samples = null, remote = null) {
+    #outlives;
+    constructor(make, size, samples = null, remote = null, outlives = false) {
       this.#make = make;
+      this.#outlives = outlives;
       this.remote = remote;
       this.size = size;
       this.samples = samples;
@@ -28,14 +30,15 @@
     }
     get origin() { return this.#maker?.raw; }
     #run(work) {
-      const frame = this.#maker, maker = live.plan.get(frame?.id), expired = this.#expired ?? maker?.timeout?.error;
+      const frame = this.#maker, maker = live.plan.get(frame?.id), expired = this.#expired ?? (this.#outlives ? null : maker?.timeout?.error);
       if (expired) throw new Retold(expired);
       const reader = watch.node, own = frame && (reader?.id !== frame.id || reader.display), shut = reader?.shut;
       if (reader) reader.shut = false;
-      if (own) enter(frame.step, frame.raw, { data: this });
+      const clock = own && (frame.step.media.last === frame ? moment : frame.clock);
+      if (own) enter(frame.step, frame.raw, { data: this, clock });
       const start = probe.on ? probe.now() : 0;
       try {
-        const result = own ? this.#shoot(frame, work) : work();
+        const result = own ? clocks.within(clock, work, () => { frame.step.media.timed = true; }) : work();
         if (own) finished++;
         return result;
       } finally {
@@ -43,10 +46,6 @@
         if (reader) reader.shut = shut;
         if (probe.on && maker && maker.id !== reader?.id) probe.add("execute", maker.id, start);
       }
-    }
-    #shoot(frame, work) {
-      const { media } = frame.step;
-      return clocks.within(media.last === frame ? moment : frame.clock, work, () => { media.timed = true; });
     }
     read() {
       if (!this.samples) {
@@ -173,6 +172,11 @@
   }
 
   const sound = makeSound({ fail, freezeTree, resolve }), { isSound } = sound;
+  const reels = { fail, freezeTree, resolve, makeHelper, wall: clocks.wall, place: sound.place, texture(width, height, data) {
+    pictures.grow(data.byteLength);
+    return resource({ texture: { format: "r8", width, height } }, data);
+  } };
+  const film = makeFilm({ ...reels, program: programs.film }), eyes = makeLive({ ...reels, program: programs.live });
   const buffers = new WeakMap();
   let nextResource = 0;
   function resource(spec, data, extra = {}) {
@@ -181,8 +185,8 @@
     return handle;
   }
 
-  function extent(n, path, min = 0) {
-    if (!Number.isInteger(n) || n < min || n > 0xffffffff) fail(path, "invalid dimension " + n);
+  function extent(n, path, min = 0, max = 0xffffffff) {
+    if (!Number.isInteger(n) || n < min || n > max) fail(path, "invalid dimension " + n);
     return n;
   }
 
@@ -211,6 +215,12 @@
     return { texture: { ...options } };
   }
 
+  function owned(values, Type = values.constructor) {
+    const own = new Type(new SharedArrayBuffer(values.length * Type.BYTES_PER_ELEMENT));
+    own.set(values);
+    return own;
+  }
+
   function packed(value, Type, path) {
     if (!(value instanceof Type) && !Array.isArray(value) && !(Type === Float16Array && value instanceof Float32Array))
       fail(path, "expected packed data");
@@ -223,7 +233,7 @@
           fail(path, "invalid sample");
       }
     }
-    return finite(new Type(value), path);
+    return finite(owned(value, Type), path);
   }
 
   function finite(own, path) {
@@ -246,7 +256,7 @@
   function wellFormed(data, Type, size, path) {
     if (!(data instanceof Type) || data.length !== size)
       fail(path, "expected the function to return a " + Type.name + " of " + size + " samples");
-    return finite(data.slice(), path);
+    return finite(owned(data), path);
   }
 
   function createTexture({ width, height, format = "rgba8", ...rest }, samples, preview) {
@@ -256,7 +266,7 @@
     const remote = samples?.desk ? samples : null;
     if (remote || typeof samples === "function") {
       if (remote) pictures.enlist(remote.desk);
-      const draw = () => remote ? pictures.samplesOf(format, remote.read(format)).slice() : wellFormed(samples(), Type, size, "texture");
+      const draw = () => remote ? owned(pictures.samplesOf(format, remote.read(format))) : wellFormed(samples(), Type, size, "texture");
       const handle = resource(spec, new Undrawn(draw, size * Type.BYTES_PER_ELEMENT, null, remote));
       if (preview && watch.node) cardTextures.set(handle, { owner: watch.node.id, preview });
       return handle;
@@ -267,14 +277,23 @@
     return resource(spec, data);
   }
 
-  function createMesh(attributes, columns, vertices, faces = []) {
+  const settledColumns = new WeakSet(), numbersOf = column => column.desk ? column.read() : column;
+  function columnFrom(column, path) {
+    if (column?.desk) pictures.enlist(column.desk);
+    if (column?.desk || settledColumns.has(column)) return column;
+    const values = packed(column, Float32Array, path);
+    settledColumns.add(values);
+    return values;
+  }
+
+  function createMesh(attributes, columns, vertices, faces = [], { outlives = false, box, closed } = {}) {
     const spec = mediaShape(mesh(attributes), "mesh");
     const widthOf = attr => attr === "number" ? 1 : attr.length;
     const build = columns => {
       exactKeys(record(columns, "mesh"), Object.keys(spec.mesh), "mesh");
       return Object.fromEntries(
         Object.entries(columns).map(([key, column]) => {
-          const values = shared(packed(column, Float32Array, "mesh." + key));
+          const values = columnFrom(column, "mesh." + key);
           const count = extent(values.length / widthOf(spec.mesh[key]), key);
           vertices ??= count;
           if (vertices !== count) fail(key, "inconsistent vertex count");
@@ -282,16 +301,16 @@
         }),
       );
     };
-    if (vertices !== undefined || typeof columns === "function") extent(vertices, "vertices");
+    if (vertices !== undefined || typeof columns === "function") extent(vertices, "vertices", 0, Number.MAX_SAFE_INTEGER);
     const size = Object.values(spec.mesh).reduce((sum, attr) => sum + widthOf(attr), 0) * Float32Array.BYTES_PER_ELEMENT;
-    const data = typeof columns === "function" ? new Undrawn(() => build(columns()), vertices * size) : build(columns);
-    return resource(spec, data, { vertices, faces });
+    const data = typeof columns === "function" ? new Undrawn(() => build(columns()), vertices * size, null, null, outlives) : build(columns);
+    return resource(spec, data, { vertices, faces, ...(box && { box }), ...(closed !== undefined && { closed }) });
   }
 
   function createPoints(attributes, columns, length) {
     exactKeys(record(columns, "points"), Object.keys(record(attributes, "points")), "points");
     const entries = Object.entries(columns).map(([key, given]) => {
-      const path = "points." + key, own = lists.columnOf(given), type = attributes[key], kind = ["number", "string", "boolean"].indexOf(type);
+      const path = "points." + key, own = lists.dataOf(given), type = attributes[key], kind = ["number", "string", "boolean"].indexOf(type);
       const width = own ? given.width : kind > 0 ? -kind : kind ? type?.items === "number" && type.length || fail(path, "expected a number, a fixed vector, a string or a boolean") : 0;
       const count = (own ?? given)?.length / (width > 0 ? width : 1);
       extent(count, path);
@@ -325,6 +344,35 @@
     return view ? { json: JSON.stringify([view.width, view.height]), blocks: [view.data] } : JSON.stringify(view === undefined ? "late" : null);
   }
 
+  function photo(id, port) {
+    const { samples, observed = samples } = live.state;
+    let view;
+    each([observed.get(id)?.value?.[port]], handle => {
+      if (handle?.texture) view = { ...handle.texture, data: pictures.read(handle, "rgba8") };
+    });
+    return view ? { json: JSON.stringify([view.width, view.height]), blocks: [view.data] } : "null";
+  }
+
+  function reel(id) {
+    const { samples, observed = samples } = live.state;
+    const needed = new Set([id, ...live.speakers.map(step => step.id)]);
+    let seconds = null;
+    for (const id of needed) {
+      const { def, wires } = live.plan.get(id) ?? fail("reel", "unknown node " + id), { value, inputs } = observed.get(id) ?? {};
+      for (const [, from] of wires) needed.add(from.node);
+      const span = def.lasts && (value?.[def.lasts] ?? inputs?.[def.lasts]);
+      if (span > 0 && span < Infinity) seconds = Math.max(seconds, span);
+    }
+    return JSON.stringify({ seconds, sound: live.speakers.length > 0, nodes: [...needed] });
+  }
+
+  function checked(id, key, text) {
+    const { checks = {} } = live.plan.get(id)?.def ?? {};
+    if (!Object.hasOwn(checks, key)) return null;
+    const verdict = checks[key](text);
+    return verdict === undefined ? "late" : verdict;
+  }
+
   const exposed = new Map();
   function withFreshBuffers(evaluate) {
     exposed.clear();
@@ -345,13 +393,20 @@
     return result;
   }
 
-  function bufferFor(handle, attribute) {
-    const data = buffers.get(handle);
-    if (!data) fail("resource", "expected a live resource handle");
+  const dataOf = handle => buffers.get(handle) ?? fail("resource", "expected a live resource handle");
+
+  function columnOf(handle, attribute) {
+    const data = dataOf(handle);
     if (handle.texture) return pictures.read(handle, attribute ?? "rgba8");
     if (!Object.hasOwn(handle.mesh, attribute)) fail("mesh", "expected an attribute name");
-    return (data instanceof Undrawn ? data.read() : data)[attribute];
+    const column = (data instanceof Undrawn ? data.read() : data)[attribute];
+    settledColumns.add(column);
+    return column;
   }
+
+  const columnsOf = data => Object.fromEntries(Object.entries(data).map(([name, column]) => [name, numbersOf(column)]));
+
+  const bufferFor = (handle, attribute) => numbersOf(columnOf(handle, attribute));
 
   function readBuffer(handle, attribute) {
     if (lists.isTable(handle)) {
@@ -373,12 +428,7 @@
     return error;
   }
 
-  function shared(data) {
-    if (data.buffer instanceof SharedArrayBuffer) return data;
-    const moved = new data.constructor(new SharedArrayBuffer(data.byteLength));
-    moved.set(data);
-    return moved;
-  }
+  const shared = data => data.buffer instanceof SharedArrayBuffer ? data : owned(data);
 
   function lend(item, sends) {
     const held = buffers.get(item), late = held instanceof Undrawn;
@@ -389,43 +439,140 @@
       data = shared(data);
       if (late) held.samples = data;
       else buffers.set(item, data);
-    }
+    } else data = columnsOf(data);
     return { handle: item, data, size: late ? held.size : undefined };
   }
 
-  function pack(root, { known = [], sends = false } = {}) {
+  const PIECE = 16_384, written = new WeakMap(), spelled = new WeakMap();
+  const spell = column => new Uint8Array(serialize(column));
+
+  function cut(list, copy) {
+    const pieces = [], sizes = [];
+    let run = [], load = 0, whole = true;
+    const close = () => {
+      pieces.push(new Uint8Array(serialize(run)));
+      sizes.push(run.length);
+      [run, load] = [[], 0];
+    };
+    for (const item of list) {
+      const part = copy(item);
+      whole &&= part === item;
+      run.push(part);
+      if ((load += pictures.find(item)) >= PIECE) close();
+    }
+    if (run.length) close();
+    return { pieces, sizes, whole, weight: pictures.find(list) };
+  }
+
+  function* join({ pieces, sizes, whole, weight }, handles, old) {
+    const known = written.get(old), list = [], kept = [];
+    let same = known?.pieces.length === pieces.length && old.length === sizes.reduce((sum, size) => sum + size, 0);
+    for (const [i, piece] of pieces.entries()) {
+      const start = list.length, last = known?.starts[i] === start && known.pieces[i];
+      if (last && Buffer.from(last.buffer).equals(Buffer.from(piece.buffer))) {
+        kept.push(last);
+        for (let k = 0; k < sizes[i]; k++) list.push(old[start + k]);
+        continue;
+      }
+      same = false;
+      kept.push(piece);
+      for (const item of deserialize(piece)) list.push(settle(item, handles));
+      yield;
+    }
+    if (same) return old;
+    settled.add(Object.freeze(lists.mark(list)));
+    pictures.know(list, weight);
+    if (whole) written.set(list, { pieces: kept, starts: sizes.map((_, i) => sizes.slice(0, i).reduce((sum, size) => sum + size, 0)) });
+    return list;
+  }
+
+  function posted(value) {
+    if (!lists.isTable(value)) return lists.isPacked(value) && lists.send(value);
+    const { columns, length } = value, tokens = Object.values(columns);
+    return { table: Object.keys(columns).map((name, i) => [name, tokens[i].width]), columns: tokens.map(lists.dataOf), length };
+  }
+  const unposted = ({ table, columns, length, ...list }) =>
+    table ? lists.build(table.map(([name, width], i) => [name, width, columns[i]]), length) : lists.load({ ...list, columns, length });
+
+  function* loaded(list, old) {
+    const before = lists.isPacked(old) ? old.columns : [], columns = [];
+    for (const [i, column] of list.columns.entries()) {
+      const last = column instanceof Uint8Array && spelled.get(before[i]);
+      if (last && Buffer.compare(last, column) === 0) columns.push(before[i]);
+      else if (column instanceof Uint8Array) {
+        columns.push(deserialize(column));
+        spelled.set(columns[i], column);
+        yield;
+      } else columns.push(column);
+    }
+    return unposted({ ...list, columns });
+  }
+
+  function settle(item, handles) {
+    if (typeof item === "bigint") return handles[item];
+    if (item === null || typeof item !== "object") return item;
+    for (const key in item) {
+      const part = item[key];
+      if (typeof part !== "bigint" && (part === null || typeof part !== "object")) continue;
+      const next = settle(part, handles);
+      if (next !== part) item[key] = next;
+    }
+    return Object.freeze(Array.isArray(item) ? lists.mark(item) : item);
+  }
+
+  function pack(root, { known = [], sends = false, cuts = false } = {}) {
     const places = new Map(known.map((item, place) => [item, BigInt(place)])), media = [];
     const copy = item => {
       if (item === null || typeof item !== "object") return item;
       if (isSound(item)) fail("sound", "a node that runs in the background cannot take a sound");
       if (!places.has(item)) {
+        const weight = cuts ? pictures.find(item) : NaN;
+        if (weight < PIECE) return item;
+        if (weight >= PIECE && Array.isArray(item)) {
+          media.push(cut(item, copy));
+          places.set(item, BigInt(places.size));
+          return places.get(item);
+        }
         if (Array.isArray(item)) return item.map(copy);
         if (!bulk(item))
           return Object.fromEntries(Object.entries(item).map(([key, value]) => [key, copy(value)]));
         places.set(item, BigInt(places.size));
-        media.push(lists.isPacked(item) ? { list: lists.send(item) } : lend(item, sends));
+        const list = posted(item);
+        if (list && cuts) list.columns = list.columns.map(column => Array.isArray(column) ? spell(column) : column);
+        media.push(list ? { list } : lend(item, sends));
       }
       return places.get(item);
     };
-    return { value: pictures.isPlain(root) ? root : copy(root), media, handles: places.keys().toArray() };
+    return { value: !cuts && pictures.isPlain(root) ? root : copy(root), media, handles: places.keys().toArray() };
   }
 
-  function unpack({ value, media }, known = []) {
-    const handles = known.concat(media.map(({ handle, data, size, parcel, list }) =>
-      list ? lists.load(list) : resource(handle, size === undefined ? data
-        : new Undrawn(parcel ? () => pictures.receive(handle.texture.format, parcel) : null, size, data))));
-    const revive = item => {
-      if (typeof item === "bigint") return handles[item];
-      if (Array.isArray(item)) return lists.mark(item.map(revive));
-      return item && typeof item === "object"
-        ? Object.fromEntries(Object.entries(item).map(([key, value]) => [key, revive(value)])) : item;
-    };
-    return { value: handles.length ? revive(value) : value, handles };
+  function* opening({ value, media }, known = [], before = []) {
+    const handles = [...known], joined = [];
+    for (const part of media) {
+      const { handle, data, size, parcel, list } = part;
+      if (part.pieces) {
+        joined.push(yield* join(part, handles, before[joined.length]));
+        handles.push(joined.at(-1));
+      } else if (list) {
+        joined.push(yield* loaded(list, before[joined.length]));
+        handles.push(joined.at(-1));
+      } else handles.push(resource(handle, size === undefined ? data
+        : new Undrawn(parcel ? () => pictures.receive(handle.texture.format, parcel) : null, size, data)));
+    }
+    return { value: settle(value, handles), handles, joined };
+  }
+
+  function unpack(...parcel) {
+    const work = opening(...parcel);
+    for (;;) {
+      const { done, value } = work.next();
+      if (done) return value;
+    }
   }
 
   Object.defineProperty(globalThis, Symbol.for("gemma.media"), {
     value: Object.freeze({
-      createTexture, createMesh, createPoints, readBuffer, columnOf: bufferFor, glance: (handle, format) => pictures.glance(handle, format), shrink: (...args) => pictures.shrink(...args), print: bytes => new Print(bytes), mediaError,
+      createTexture, createMesh, createPoints, readBuffer, columnOf, glance: (handle, format) => pictures.glance(handle, format), shrink: (...args) => pictures.shrink(...args), print: bytes => new Print(bytes), mediaError,
       view(handle) {
         const view = pictures.viewOf(handle);
         if (view) view.print ??= new Print(view.data, view.number);
@@ -454,7 +601,7 @@
     });
     try {
       const build = new Function("currentMotion", '"use strict";\n' + source +
-        '\nreturn {ui,gp,instruments,lower,expand,defaultDisplay,editNumber,formatNumber,formatField,weightLabels};\n//# sourceURL=ui.js');
+        '\nreturn {ui,gp,instruments,lower,expand,defaultDisplay,openEdit,editSetting,readPath,formatNumber,formatField,turnColor:colors.turn};\n//# sourceURL=ui.js');
       return { ...build(() => motionFrame), locate };
     } catch (error) {
       if (error instanceof SyntaxError) {
@@ -561,7 +708,7 @@
     if (typeof value === "number") fail(path, "expected a finite number, got " + value);
     if (typeof value === "function") fail(path, "unexpected function. Did you mean " + value.name + "()?");
     if (typeof value !== "object") fail(path, "expected plain data, got " + typeof value);
-    if (value instanceof Print) return value;
+    if (value instanceof Print || lists.isTable(value)) return value;
     const before = counted, done = lasts && isSettled(value);
     let copy = value;
     if (!done) {
@@ -627,6 +774,12 @@
     };
   }
 
+  function parted(settings, view) {
+    const [plain, seen] = [{}, {}];
+    for (const key of Object.keys(settings)) (view.includes(key) ? seen : plain)[key] = settings[key];
+    return [plain, seen];
+  }
+
   function declaration(value, key) {
     if (typeof value === "function") return value;
     if (key === "display") {
@@ -638,7 +791,7 @@
 
   const definitionKeys = [
     "name", "description", "tags", "icon", "accent", "housing", "config", "inputs", "outputs", "labels",
-    "validate", "display", "actions", "execute", "connect", "stateful", "delay", "pixels", "all", "events", "speaker", "drives", "when",
+    "validate", "check", "display", "actions", "execute", "connect", "stateful", "delay", "pixels", "all", "events", "speaker", "drives", "when", "heavy", "restart", "lasts", "edited", "view",
   ];
 
   function checkKey(key) {
@@ -658,7 +811,7 @@
   }
 
   function defaultDisplay(context, locals) {
-    return toolkit.defaultDisplay(context, locals);
+    return toolkit.defaultDisplay(context, locals, sentence);
   }
 
   const defaultIcon = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 18 18">
@@ -701,14 +854,15 @@
     return roles;
   }
 
-  function checkLabels(labels) {
+  function checkLabels({ title, ...labels }) {
     exactKeys(labels, Object.keys(labels).filter(side => ["inputs", "outputs"].includes(side)), "labels");
-    return Object.fromEntries(["inputs", "outputs"].map(side => [side,
+    if (title !== undefined && (typeof title !== "string" || !title.trim())) fail("labels.title", "expected a title for the card");
+    return Object.fromEntries([["title", title], ...["inputs", "outputs"].map(side => [side,
       mapRecord(labels[side] ?? {}, "labels." + side, (label, path) => {
         if (typeof label !== "function" && (typeof label !== "string" || !label.trim()))
           fail(path, "expected a name to print or a function of the row");
         return label;
-      })]));
+      })])]);
   }
 
   function labelsOf(labels) {
@@ -723,30 +877,28 @@
     return words.charAt(0).toUpperCase() + words.slice(1);
   }
 
-  function printLabels(stated, ports, components, groups = {}) {
+  function printLabels(stated, ports, components = {}, groups = {}) {
     const labels = Object.create(null);
     const print = key => typeof stated[key] === "string" ? stated[key] : sentence(key) || key;
     for (const key of [...Object.keys(ports), ...Object.keys(groups)]) labels[key] = print(key);
     for (const [key, names] of Object.entries(components)) {
       for (const name of names) labels[key + "." + name] = sentence(name);
     }
-    for (const [key, { members, weights }] of Object.entries(groups)) {
+    for (const [key, { members }] of Object.entries(groups)) {
       members.forEach((name, i) => {
         const place = members.length > 1 ? " " + i : "";
         labels[name] = typeof stated[key] === "function" ? String(stated[key](i, members.length)) : print(key) + place;
-        if (weights !== undefined) labels[weights + "." + name] = "Weight" + place;
       });
     }
     return labels;
   }
 
-  const bundle = (spec, names) => (spec.color ? color : vector)(names.length);
+  const plainShape = spec => spec?.components === "*" ? vector() : Array.isArray(spec?.components) ? vector(spec.components.length) : spec;
 
-  function expandPorts(declarations, side, config) {
+  function expandPorts(declarations, config) {
     const ports = Object.create(null), groups = Object.create(null);
-    for (const [key, field] of Object.entries(record(declarations, side))) {
-      const local = side === "inputs" && field && Object.hasOwn(field, "input");
-      const spec = local ? field.input : field;
+    for (const [key, field] of Object.entries(record(declarations, "inputs"))) {
+      const local = field && Object.hasOwn(field, "input"), spec = local ? field.input : field;
       if (!spec || !Object.hasOwn(spec, "components")) {
         ports[key] = field;
         continue;
@@ -755,9 +907,9 @@
         ? config[key].map((_, i) => String(i)) : spec.components;
       if (!Array.isArray(names) || new Set(names).size !== names.length ||
           names.some((n) => typeof n !== "string" || !n || n.includes(".")))
-        fail(side + "." + key, "expected distinct component names");
+        fail("inputs." + key, "expected distinct component names");
       groups[key] = names;
-      const type = bundle(spec, names);
+      const type = vector(names.length);
       ports[key] = local ? { ...field, input: type } : type;
       for (const name of names) {
         const child = key + "." + name;
@@ -768,18 +920,8 @@
     return [ports, groups];
   }
 
-  function withComponents(def, shapes, inputs = {}, outputs = {}) {
-    const compounds = new Map();
-    for (const key of new Set([...Object.keys(inputs), ...Object.keys(outputs)])) {
-      const incoming = Object.hasOwn(inputs, key), outgoing = Object.hasOwn(outputs, key);
-      if (incoming && outgoing && !sameValue(inputs[key], outputs[key]))
-        fail(key, "component names must match");
-      const names = incoming ? inputs[key] : outputs[key];
-      compounds.set(key, { names, ports: names.map(name => key + "." + name), inputs: incoming, outputs: outgoing,
-        color: shapes[key].name === "color" });
-    }
-    return { ...def, compounds };
-  }
+  const withComponents = (def, components) => ({ ...def, compounds: new Map(Object.entries(components)
+    .map(([key, names]) => [key, names.map(name => key + "." + name)])) });
 
   function register(kind, definition, request) {
     lastDefinition = definition;
@@ -807,6 +949,11 @@
       speaker = false,
       drives = false,
       when = {},
+      heavy,
+      restart = [],
+      view = [],
+      lasts,
+      edited,
     } = definition;
     if (typeof name !== "string" || !name.trim()) fail("name", "expected a non-empty string");
     if (typeof description !== "string") fail("description", "expected a string");
@@ -827,6 +974,8 @@
     if (!Array.isArray(events) || !events.every(port => typeof port === "string")) fail("events", "expected a list of outputs");
     if (typeof speaker !== "boolean") fail("speaker", "expected a boolean");
     if (typeof drives !== "boolean") fail("drives", "expected a boolean");
+    if (lasts !== undefined && typeof lasts !== "string") fail("lasts", "expected the name of a port with seconds");
+    if (edited !== undefined && typeof edited !== "function") fail("edited", "expected a function");
     if (events.length && connect === undefined) fail("events", "only a node with connect receives events");
     if (Object.hasOwn(definition, "execute") && typeof definition.execute !== "function")
       fail("execute", "expected a function");
@@ -840,8 +989,14 @@
       fail("delay", "expected the name of an input with seconds");
     if (delay !== undefined && background)
       fail("delay", "an async execute has no fixed delay. Connect a Delay node to an output instead");
+    if (!Array.isArray(restart) || !restart.every(port => typeof port === "string")) fail("restart", "expected a list of inputs");
+    if (restart.length && !background) fail("restart", "only an async execute can be stopped");
     if (typeof stateful !== "boolean") fail("stateful", "expected a boolean");
-    const uses = mapRecord(when, "when", (rule, path) => mapRecord(rule, path, value => snapshot([value].flat(), path)));
+    if (heavy !== undefined) {
+      if (!(heavy > 0)) fail("heavy", "expected a number of bytes");
+      if (background || stateful || connect !== undefined || delay !== undefined) fail("heavy", "only a plain node can leave the tick when its inputs are heavy");
+    }
+    const uses = mapRecord(when, "when", (rules, path) => [rules].flat().map(rule => mapRecord(rule, path, value => typeof value === "function" ? value : snapshot([value].flat(), path))));
     const saved = mapRecord(defaults, "config", snapshot);
     const inputs = declaration(inputSpec, "inputs");
     const outputs = declaration(outputSpec, "outputs");
@@ -850,11 +1005,9 @@
       for (const [key, field] of Object.entries(splitRoles(inputs())[0])) {
         if (!field || !Object.hasOwn(field, "input")) continue;
         if (Object.hasOwn(saved, key)) fail(key, "already declared in config");
-        const names = field.input?.components;
-        const spec = names === "*" ? vector() : Array.isArray(names) ? bundle(field.input, names) : field.input;
         Object.defineProperty(saved, key, { value: field.value, enumerable: true });
         locals.set(key, {
-          shape: shape(spec, "inputs." + key), components: names, color: !!field.input?.color,
+          shape: shape(plainShape(field.input), "inputs." + key), components: field.input?.components,
         });
       }
     }
@@ -865,17 +1018,26 @@
       if (typeof handler !== "function") fail(path, "expected an action handler");
       return handler;
     });
-    const check = validator(saved, definition.validate, locals);
+    const checks = mapRecord(definition.check ?? {}, "check", (rule, path) => {
+      if (typeof rule !== "function") fail(path, "expected a function");
+      return rule;
+    });
+    if (!Array.isArray(view)) fail("view", "expected a list of settings");
+    for (const key of view) if (!Object.hasOwn(saved, key) || locals.has(key)) fail("view", "unknown setting " + key);
+    const rules = definition.validate, own = rules === undefined || typeof rules === "function" ? {} : record(rules, "validate");
+    const [plain, seen] = parted(saved, view), [ruled, viewed] = parted(own, view);
+    const check = validator(plain, typeof rules === "function" ? rules : ruled, locals), sees = validator(seen, viewed, locals);
     function validate(config) {
       for (const [key, local] of locals) checkedValue(local.shape, config[key], "config." + key);
       return check(config);
     }
-    const config = validate(saved);
+    const config = validate(plain);
     definitions.set(kind, {
+      view, look: sees(seen), sees,
       title: definition.name?.trim() ?? /([^\\/]+)\.\w+$/.exec(request[3])?.[1],
-      config, inputs, outputs, execute, connect, answers: connect !== undefined && Object.hasOwn(definition, "execute"), validate, display, actions, accent, delay, pixels, all, events, speaker, drives, locals, when: uses,
+      config, inputs, outputs, execute, connect, answers: connect !== undefined && Object.hasOwn(definition, "execute"), validate, checks, display, actions, accent, delay, pixels, all, events, speaker, drives, lasts, edited, locals, open: typeof inputSpec === "function", when: uses,
       labels: labelsOf(labels),
-      background, request, everyTick: stateful && !background, remembers: stateful,
+      background, heavy, restart, request, everyTick: stateful && !background, remembers: stateful,
     });
     return JSON.stringify({
       name: name.trim(),
@@ -883,7 +1045,8 @@
       remembers: stateful,
       connected: connect !== undefined,
       delay,
-      config,
+      config: saved,
+      view,
       description,
       tags: tags.map((tag) => tag.trim()),
       icon: icon.trim(),
@@ -901,7 +1064,7 @@
       for (const [key, value] of Object.entries(splitRoles(declared)[0])) {
         try {
           if (value && Object.hasOwn(value, "input")) config[key] = snapshot(value.value, key);
-          const [expanded] = expandPorts({ [key]: value }, "inputs", config);
+          const [expanded] = expandPorts({ [key]: value }, config);
           for (const [port, item] of Object.entries(expanded))
             inputs[port] = shape(item?.input ?? item, port);
         } catch {}
@@ -911,8 +1074,7 @@
       const declared = typeof def.outputs === "function" ? def.outputs({ config, shapes: inputs, connected: [] }) : def.outputs;
       for (const [key, value] of Object.entries(declared)) {
         try {
-          const [expanded] = expandPorts({ [key]: value }, "outputs", config);
-          for (const [port, item] of Object.entries(expanded)) outputs[port] = shape(item, port);
+          outputs[key] = shape(value, key);
         } catch {}
       }
     } catch {}
@@ -993,26 +1155,39 @@
   function outOfUse({ when }, declared, config, names) {
     const cabled = key => names.some(name => name === key || name.startsWith(key + "."));
     const holds = ([setting, values], key) => {
-      if (Object.hasOwn(config, setting)) return cabled(setting) || values.includes(config[setting]);
+      if (Object.hasOwn(config, setting)) return cabled(setting) || (typeof values === "function" ? values(config[setting]) : values.includes(config[setting]));
       if (Object.hasOwn(declared, setting)) return values.includes(cabled(setting));
       fail("when." + key, "unknown setting or input " + setting);
     };
-    return Object.entries(when).filter(([key, rule]) => {
+    return Object.entries(when).filter(([key, rules]) => {
       if (!Object.hasOwn(declared, key) && !Object.hasOwn(config, key)) fail("when." + key, "unknown setting or input");
-      return !Object.entries(rule).map(part => holds(part, key)).every(Boolean);
+      return !rules.map(rule => Object.entries(rule).map(part => holds(part, key)).every(Boolean)).some(Boolean);
     }).map(([key]) => key);
+  }
+
+  function openSettings(declared, config, given) {
+    const settings = {};
+    for (const [key, spec] of Object.entries(declared)) {
+      if (!spec || !Object.hasOwn(spec, "input")) continue;
+      if (Object.hasOwn(config, key)) continue;
+      const wanted = shape(plainShape(spec.input), "inputs." + key);
+      settings[key] = checkedValue(wanted, snapshot(spec.value, key), "inputs." + key);
+      if (Object.hasOwn(given, key)) try { settings[key] = checkedValue(wanted, given[key], key); } catch {}
+    }
+    return settings;
   }
 
   function resolveInputs(kind, overrides, names = [], savedGroups = {}) {
     const def = definitions.get(kind);
     if (!def) fail(kind, "unknown node kind");
-    for (const name of Object.keys(overrides)) {
-      if (!Object.hasOwn(def.config, name)) fail(`config.${name}`, "unknown option");
-    }
-    const config = def.validate({ ...def.config, ...overrides });
-    const [declared, stated] = splitRoles(def.inputs(Object.freeze({ config })));
+    const [given, seen] = parted(overrides, def.view), [others, own] = parted(given, Object.keys(def.config));
+    def.sees({ ...def.look, ...seen });
+    for (const name of Object.keys(others)) if (!def.open) fail(`config.${name}`, "unknown option");
+    const fixed = def.validate({ ...def.config, ...own });
+    const [declared, stated] = splitRoles(def.inputs(Object.freeze({ config: fixed })));
+    const config = def.open ? freezeTree({ ...fixed, ...openSettings(declared, fixed, others) }) : fixed;
     const idle = outOfUse(def, declared, config, names);
-    const [declarations, components] = expandPorts(declared, "inputs", config);
+    const [declarations, components] = expandPorts(declared, config);
     const ports = Object.create(null);
     const groups = Object.create(null);
     const locals = Object.create(null);
@@ -1022,7 +1197,7 @@
       if (spec && Object.hasOwn(spec, "input")) {
         exactKeys(spec, ["input", "value"], path);
         ports[key] = shape(spec.input, path);
-        locals[key] = def.locals.has(key) ? config[key] : checkedValue(ports[key], spec.value, path);
+        locals[key] = config[key];
         continue;
       }
       if (!spec || !Object.hasOwn(spec, "variadic")) {
@@ -1030,18 +1205,8 @@
         continue;
       }
       const backed = Object.hasOwn(spec, "items");
-      exactKeys(spec, backed ? ["variadic", "items", "min"] :
-        Object.hasOwn(spec, "weights") ? ["variadic", "weights"] : ["variadic"], path);
+      exactKeys(spec, backed ? ["variadic", "items", "min"] : ["variadic"], path);
       if (!key.trim() || /[0-9]$/.test(key)) fail(path, "group name must end in a non-digit");
-      const { weights } = spec;
-      if (weights !== undefined) {
-        if (typeof weights !== "string" || !Object.hasOwn(config, weights) ||
-            !config[weights] || typeof config[weights] !== "object" || Array.isArray(config[weights])) {
-          fail(path, "weights must name a weight setting");
-        }
-        if (groupBindings.has(weights)) fail(path, "each group needs its own weight setting");
-        groupBindings.add(weights);
-      }
       const member = (name) => name.startsWith(key) &&
         /^(0|[1-9][0-9]*)$/.test(name.slice(key.length)) &&
         Number(name.slice(key.length)) <= 0xffffffff;
@@ -1072,40 +1237,42 @@
       }
       const members = names.filter(member).sort((a, b) =>
         Number(a.slice(key.length)) - Number(b.slice(key.length)));
-      groups[key] = { shape: item, members, weights };
+      groups[key] = { shape: item, members };
       for (const name of members) ports[name] = item;
-      if (weights !== undefined) {
-        for (const name of members) {
-          const port = weights + "." + name;
-          if (Object.hasOwn(declarations, port)) fail(path, "reserved weight port " + port);
-          ports[port] = "number";
-          locals[port] = checkedValue("number", config[weights][name] ?? 1, port);
-        }
-      }
     }
     if (def.delay !== undefined && ports[def.delay] !== "number")
       fail("delay", "expected a numeric duration input");
     const owners = portOwners(components, groups);
     const unused = [...idle, ...Object.keys(ports).filter(key => idle.includes(owners[key]))];
+    const { title, inputs: printed } = def.labels({ config, connected: names });
     return { config, inputs: ports, variadic: groups, locals, unused, roles: inputRoles(ports, locals, stated, owners, unused),
-      labels: { inputs: printLabels(def.labels({ config, connected: names }).inputs, ports, components, groups) },
-      input_components: components, outputs: {} };
+      labels: { title, inputs: printLabels(printed, ports, components, groups) },
+      components, outputs: {} };
   }
 
   function misfits(kind, overrides) {
-    const { config, validate } = definitions.get(kind);
+    const { config, validate, open, inputs, view, look, sees } = definitions.get(kind);
     const holds = (keys) => {
-      const settings = keys.map((key) => [key, overrides[key]]);
+      const [plain, seen] = parted(Object.fromEntries(keys.map((key) => [key, overrides[key]])), view);
       try {
-        validate({ ...config, ...Object.fromEntries(settings) });
+        validate({ ...config, ...plain });
+        sees({ ...look, ...seen });
         return true;
       } catch {
         return false;
       }
     };
     const keys = Object.keys(overrides);
-    let fit = keys.filter((key) => Object.hasOwn(config, key));
+    let fit = keys.filter((key) => Object.hasOwn(config, key) || Object.hasOwn(look, key));
     if (!holds(fit)) fit = fit.reduce((kept, key) => holds([...kept, key]) ? [...kept, key] : kept, []);
+    if (open) {
+      const pick = keys => Object.fromEntries(keys.map(key => [key, overrides[key]])), fixed = { ...config, ...pick(fit) };
+      const others = pick(keys.filter(key => !Object.hasOwn(config, key) && !Object.hasOwn(look, key)));
+      try {
+        const found = openSettings(splitRoles(inputs(Object.freeze({ config: fixed })))[0], fixed, others);
+        fit = fit.concat(Object.keys(others).filter(key => Object.hasOwn(found, key) && sameValue(found[key], others[key])));
+      } catch {}
+    }
     return keys.filter((key) => !fit.includes(key));
   }
 
@@ -1139,12 +1306,11 @@
       config: freezeTree(config), shapes: freezeTree(shapes),
       connected: Object.freeze(connected),
     }));
-    const [expanded, components] = expandPorts(ports, "outputs", config);
-    const declared = mapRecord(expanded, "outputs", shape);
+    const declared = mapRecord(ports, "outputs", shape);
     if (feedback) {
       for (const key of Object.keys(declared)) declared[key] = feedbackShape(declared[key]);
     }
-    return [declared, components];
+    return declared;
   }
 
   function mediaMatches(spec, value, path) {
@@ -1187,7 +1353,7 @@
       }
       const item = value[name] === 0 ? 0 : value[name];
       const fit = (ports && item === null) || matches(spec, item)
-        ? item : loose && quick(loose, name, item) || checkedValue(spec.optional ?? spec, ports ? compact(item) : item, path + "." + name, wide);
+        ? item : loose && quick(loose, name, item) || checkedValue(spec.optional ?? spec, ports ? compact(item, spec) : item, path + "." + name, wide);
       if (ports && lists.isTable(item)) lists.tell(fit, item);
       if (loose && !loose[name] && fit !== null && typeof fit === "object" && !valued(spec)) loose[name] = lists.layoutFor(fit);
       put(checked, name, fit);
@@ -1242,6 +1408,7 @@
       return value;
     }
     if (spec.union) {
+      if (spec.union.some(member => matches(member, value) || Object.hasOwn(member, "literal") && member.literal === value)) return value;
       const failures = [];
       for (const member of spec.union) {
         try {
@@ -1255,13 +1422,14 @@
     }
     if (spec.fields) return passed(spec, checkedRecord(spec.fields, value, path, false, null, wide));
     if (lists.isPacked(value) && (spec.tuple || valued(spec.items))) value = lists.open(value);
+    if (lists.isTable(value)) return checkedValue(spec, lists.tableOf(value), path, wide) && value;
     if (!Array.isArray(value) && !lists.isPacked(value)) fail(path, "expected an array");
     const length = value.length;
     const expected = spec.tuple ? spec.tuple.length : spec.length;
     if (typeof expected === "number" && length !== expected)
       fail(path, `expected length ${expected}, got ${length}`);
     if (lists.isPacked(value)) {
-      const checked = checkedValue(spec.items, value.first(), path + "[0]", wide);
+      const [checked] = value.kinds().map(i => checkedValue(spec.items, value.at(i), `${path}[${i}]`, wide));
       return value.layout.bare ? value : value.only(Object.keys(checked));
     }
     const long = length >= LONG && typeof spec.items === "string" && spec.items !== "any";
@@ -1292,7 +1460,8 @@
     return numeric.get(spec);
   }
 
-  const compact = value => Array.isArray(value) ? value.length >= LONG && lists.pack(value) || value : lists.tableOf(value) ?? value;
+  const mayMiss = spec => spec.union ? spec.union.some(mayMiss) : !!spec.items && items.empties(spec.items);
+  const compact = (value, spec) => Array.isArray(value) ? value.length >= LONG && lists.pack(value, mayMiss(spec) || undefined) || value : lists.tableOf(value) ?? value;
 
   const quick = (loose, name, item) => item !== null && typeof item === "object" && loose[name]?.copy(item);
 
@@ -1309,18 +1478,19 @@
   const handed = new WeakMap();
 
   function tableFor(spec, value) {
-    for (const member of spec.union ?? [spec]) {
-      if (!member.points) {
-        try { return checkedValue(member, value, "", true) && null; } catch { continue; }
-      }
+    for (const member of spec.union ?? [spec]) try {
+      if (!member.points) return checkedValue(member, value, "", true) && null;
       const { fields } = member.items, names = Object.keys(fields);
       if (!lists.isPacked(value) && !Array.isArray(value)) continue;
       if (lists.isPacked(value) ? value.layout.bare : value.some(item => item !== null && (typeof item !== "object" || Array.isArray(item)))) continue;
-      const made = lists.table(value, Object.fromEntries(names.map(name => [name, widthOf(fields[name])])));
-      if (names.every(name => made.points[name] ? holdsKind(fields[name], made.points[name]) : fields[name].optional)) return made;
-    }
+      const { points, columns } = lists.table(value, Object.fromEntries(names.map(name => [name, widthOf(fields[name])])));
+      if (names.every(name => points[name] ? holdsKind(fields[name], points[name]) || points[name] === "any" && holdsEach(fields[name], columns[name]) : fields[name].optional))
+        return lists.table(value);
+    } catch { continue; }
     return null;
   }
+
+  const holdsEach = (spec, column) => lists.dataOf(column).every(x => x === undefined || checkedValue(spec, x, "", true) !== undefined);
 
   const widthOf = spec => spec.union || spec.optional ? widthOf(spec.optional ?? spec.union[0]) : spec.items ? spec.length === "*" ? 1 : spec.length
     : -["number", "string", "boolean"].indexOf(spec);
@@ -1345,14 +1515,15 @@
     return ticks > nearest * (1 + 1e-12) ? nearest + 1 : nearest;
   }
 
-  const [RAW, PAST, OUTPUTS, DRAFT] = ["inputs", "previous", "outputs", "draft"].map(Symbol);
+  const [RAW, PAST, DRAFT] = ["inputs", "previous", "draft"].map(Symbol);
+  const unseen = () => {};
   const abilities = {
     short: {
       get [RAW]() { return this.inputs; },
       get [PAST]() { return this.previous; },
     },
     every: {
-      get hasOutput() { return name => Object.hasOwn(this[OUTPUTS], name); },
+      get column() { return (port, name, type) => lists.lend(lists.columnOf(this[RAW][port], name, type)); },
       get listen() {
         return value => {
           clocks.note();
@@ -1360,11 +1531,13 @@
         };
       },
       get openSound() { return sound.open; },
+      get openFilm() { return film.open; },
+      get openLive() { return eyes.open; },
       get report() {
         return value => {
-          const draft = this[DRAFT], told = snapshot(value, "report", true);
-          draft.report?.(told);
-          draft.told = told;
+          const draft = this[DRAFT], late = typeof value === "function", make = () => snapshot(late ? value() : value, "report", true);
+          draft.told = late && !draft.report ? new Undrawn(() => ({ told: make() }), 0) : make();
+          draft.report?.(draft.told);
         };
       },
     },
@@ -1402,13 +1575,18 @@
     remembers: {
       get changed() { return key => this[PAST] !== null && !sameValue(this[PAST].inputs[key], this[RAW][key]); },
       get rises() { return key => this[PAST]?.inputs[key] === false && this[RAW][key] === true; },
-      get saveState() { return value => { this[DRAFT].state = snapshot(value, "saveState", true); }; },
+      get saveState() {
+        return value => {
+          const draft = this[DRAFT];
+          draft.state = draft.mould?.copy(value) || snapshot(value, "saveState", true);
+        };
+      },
     },
     forgets: {
       get forward() {
-        return (input, output = input) => {
+        return (input, output = input, name, type) => {
           if (!Object.hasOwn(this[RAW], input)) fail("forward", "unknown input " + input);
-          return { [output]: this[RAW][input] };
+          return { [output]: name === undefined ? this[RAW][input] : lists.columnOf(this[RAW][input], name, type) };
         };
       },
     },
@@ -1420,6 +1598,7 @@
       get ticksFor() { return seconds => ticksFor(seconds, this.simulationHz); },
       get rest() { return () => { this[DRAFT].rest = true; }; },
       get recordTrace() {
+        if (this[DRAFT].quiet) return unseen;
         const scalar = n => Number.isFinite(n) || typeof n === "boolean" ? n : null;
         return (input, output) => { this[DRAFT].point = [this.tick / this.simulationHz, scalar(input), scalar(output)]; };
       },
@@ -1447,20 +1626,11 @@
     return base;
   }
 
-  function Swift(inputs, draft, { config, shapes, def, outputs }) {
-    this.inputs = inputs;
-    this.config = config;
-    this.shapes = shapes;
-    this.connected = def.connected;
-    this[OUTPUTS] = outputs;
-    this[DRAFT] = draft;
-  }
-  Swift.prototype = able(Object.create(null), {});
-
   function contextOf(def, config, shapes, wants, gives) {
     const { remembers } = def, taken = longPorts(wants), given = longPorts(gives);
     const long = taken.length > 0 || remembers && given.length > 0;
-    const [take, give] = [[wants, taken], [gives, given]].map(([specs, names]) => values => lists.view(values, (value, name) => hand(specs[name], value), names));
+    const [take, give] = [[wants, taken], [gives, given]].map(([specs, names]) => values =>
+      lists.view(values, (value, name) => hand(specs[name], value), names, name => !tabled(specs[name])));
     function Context(inputs, clock, previous, draft) {
       this.inputs = long ? take(inputs) : inputs;
       if (remembers) this.previous = long && previous ? new Past(previous, take, give) : previous;
@@ -1471,13 +1641,27 @@
       this[DRAFT] = draft;
       draft.clock = clock;
     }
-    Context.prototype = able(Object.create(null, Object.getOwnPropertyDescriptors({ config, shapes, connected: def.connected, [OUTPUTS]: gives })), def, long);
+    Context.prototype = able(Object.create(null, Object.getOwnPropertyDescriptors({ config, shapes, connected: def.connected })), def, long);
     return Context;
+  }
+
+  function swiftOf(def, config, shapes) {
+    const base = able(Object.create(null, Object.getOwnPropertyDescriptors({ config, shapes, connected: def.connected,
+      get [RAW]() { return this[DRAFT].inputs; },
+      get [PAST]() { return this[DRAFT].last; },
+    })), def, true);
+    return (clock, draft) => {
+      const context = Object.create(base, { [DRAFT]: { value: draft } }), given = { inputs: null, previous: null };
+      draft.clock = clock;
+      for (const name in base) given[name] = context[name];
+      return given;
+    };
   }
 
   function runNode({ def, Context }, inputs, outputs, clock, previous = null, draft = {}) {
     let value;
     sound.begin();
+    if (watch.node) watch.node.draft = draft;
     try {
       value = def.execute(Object.freeze(new Context(inputs, clock, previous, draft)));
     } catch (error) {
@@ -1509,11 +1693,6 @@
       const names = Object.keys(outputs);
       const example = names.map(name => JSON.stringify(name) + ": value").join(", ");
       fail("outputs", "execute must return named outputs. Try return {" + example + "}");
-    }
-    if (def.compounds.size) for (const [key, group] of def.compounds) {
-      if (!group.outputs) continue;
-      value = { ...value };
-      group.ports.forEach((port, i) => { value[port] = value[key]?.[i] ?? null; });
     }
     return loose && simple(outputs, value) || checkedRecord(outputs, value, "outputs", true, loose);
   }
@@ -1587,21 +1766,26 @@
   }
 
   function joinComponents(def, values, wired) {
-    if (def.compounds.size) for (const [key, group] of def.compounds) {
-      if (!group.inputs) continue;
-      const channels = group.ports.map((port, i) => {
+    if (def.compounds.size) for (const [key, ports] of def.compounds) {
+      const channels = ports.map((port, i) => {
         if (!wired.has(port)) values[port] = lists.at(values[key], i);
         return values[port];
       });
-      if (group.color) {
-        for (let i = 0; i < channels.length; i++) {
-          if (channels[i] !== null) channels[i] = Math.max(0, Math.min(1, channels[i]));
-        }
-      }
       values[key] = channels.includes(null) || (!channels.length && values[key] === null)
         ? null : Object.freeze(channels);
     }
     return Object.freeze(values);
+  }
+
+  function settingsOf(def, config, look) {
+    return def.view.length ? Object.freeze({ ...config, ...def.sees({ ...def.look, ...look }) }) : config;
+  }
+
+  function regard(step, look) {
+    step.settings = settingsOf(step.def, step.config, look);
+    step.layout = undefined;
+    if (step.displayTimeout) retry(step, "displayTimeout");
+    return step;
   }
 
   function buildPlan(order, changed, previous) {
@@ -1614,10 +1798,13 @@
         plan.set(id, old ?? fail(id, "missing plan entry"));
         continue;
       }
+      if (!entry.kind) {
+        plan.set(id, regard(old ?? fail(id, "missing plan entry"), entry.look));
+        continue;
+      }
       const { kind, sources, actual: shapes, feedback, unsure = [], spread = [], interface: spec } = entry;
       const { config, variadic } = spec, inputs = mapRecord(spec.inputs, "inputs", wanted), outputs = mapRecord(spec.outputs, "outputs", common);
-      const { input_components, output_components } = spec;
-      const def = withComponents(definitions.get(kind), { ...outputs, ...inputs }, input_components, output_components);
+      const def = withComponents(definitions.get(kind), spec.components);
       def.connected = Object.freeze(Object.keys(sources));
       const bindings = Object.keys(inputs).map((name) => [
         name,
@@ -1635,8 +1822,10 @@
         return result;
       }
 
+      const calm = !def.background && !def.speaker && !def.drives && !def.connect, stateless = calm && !holds && !def.everyTick;
       const signature = JSON.stringify([kind, sources, spec, shapes, spread]);
       const reusable = old?.signature === signature ? old : undefined;
+      const settings = settingsOf(def, config, entry.look);
       const locals = freezeTree(spec.locals ?? {});
       const wired = new Set(def.connected);
       const step = {
@@ -1650,7 +1839,9 @@
         wires: bindings.filter(([, from]) => from),
         fixed: localValues(Object.fromEntries(bindings.map(([name]) => [name, null])), locals, wired),
         def,
-        swift: !holds && !def.background && !def.speaker && !def.drives && !def.everyTick && !def.answers && !def.compounds.size,
+        swift: calm && def.delay === undefined && spread.length === 1 && !def.compounds.size &&
+          !(def.remembers && longPorts(inputs).some(name => !spread[0].includes(name))) && swiftOf(def, config, shapes),
+        alone: stateless ? run : undefined,
         locals,
         wired,
         parts: new Set(spread.flat()),
@@ -1660,7 +1851,7 @@
         run,
         signature,
         sink: Object.keys(outputs).length === 0,
-        layout: reusable?.layout,
+        layout: reusable && sameValue(reusable.settings, settings) ? reusable.layout : undefined,
         clockTick: reusable?.clockTick,
         timeout: reusable?.timeout,
         displayTimeout: reusable?.displayTimeout,
@@ -1669,6 +1860,7 @@
         display: def.display,
         variadic,
         config,
+        settings,
         shapes,
         outputs,
         entry,
@@ -1689,6 +1881,7 @@
     if (buffers.has(value)) {
       return held && value.texture ? 32 : pictures.bytesOf(value);
     }
+    if (lists.isTable(value)) return sizeOf(lists.tableOf(value), held);
     let bytes = 32;
     if (Array.isArray(value)) {
       for (const item of value) bytes += sizeOf(item, held);
@@ -1716,8 +1909,21 @@
 
   const TRIES = 7;
 
+  function goOn() {
+    const { draft, clock } = watch.node ?? {};
+    if (!draft || !clock) return false;
+    draft.passing = { late: true, partly: true, until: clock.tick };
+    return true;
+  }
+
+  const drawn = {
+    get last() { return watch.node?.draft?.drawn; },
+    set last(value) { if (watch.node?.draft) watch.node.draft.drawn = value; },
+  };
+
   function stillWaits(passing, old, tick) {
     if (!passing?.late) return false;
+    if (passing.partly) return true;
     passing.times = 1 + (old?.passing?.times ?? 0);
     if (passing.times > TRIES) return false;
     passing.until = tick;
@@ -1740,11 +1946,14 @@
     }
     if (step.def.background && !strict && refused.length)
       return { raw, inputs, value: emptyOutputs(step.outputs), error: trace(refused[0]), refused: true };
+    const last = () => old ? items.carried(step, old.value, old.inputs, inputs) : emptyOutputs(step.outputs);
     if (step.def.background && !strict)
-      return { raw, inputs, value: old?.value ?? emptyOutputs(step.outputs), error: old?.error, job: old?.job ?? { id: step.id } };
+      return { raw, inputs, value: last(), error: old?.error, job: old?.job ?? { id: step.id } };
+    if (step.def.heavy && !strict && !refused.length && sizeOf(inputs, true) >= step.def.heavy)
+      return { raw, inputs, value: last(), error: old?.error, job: old?.job ?? { id: step.id }, previous: old?.previous ?? null };
     const start = probe.on ? probe.now() : 0;
     const previous = old?.previous ?? null, spread = step.spread.length > 0, delays = step.def.delay !== undefined;
-    const draft = { state: previous?.state ?? null, came: old?.came, rest: false };
+    const draft = { state: previous?.state ?? null, came: old?.came, drawn: old?.drawn, rest: false };
     if (spread) draft.fresh = !!(old?.timed || step.media.timed || state.force);
     if (delays) [draft.waits, draft.full] = [new Map(), state.full];
     const { tick } = clock;
@@ -1776,7 +1985,7 @@
       const passing = draft.passing ?? (old?.passing?.until > tick ? old.passing : undefined);
       return {
         raw, inputs, value, waits: draft.waits, error: still ? undefined : draft.fault ?? passing?.error, passing,
-        tick, timed: clocks.leave() || !!draft.timed, tracePoints, traced: items.picks, told: draft.told, played: draft.played, driven: draft.driven, rest: draft.rest,
+        tick, timed: clocks.leave() || !!draft.timed, tracePoints, traced: items.picks, told: draft.told, played: draft.played, driven: draft.driven, drawn: draft.drawn, rest: draft.rest,
           ...step.def.answers && { came: old?.came, rows: spread ? items.rows(step, inputs) : [inputs] },
         previous: step.def.remembers || spread || delays
           ? Object.freeze({ inputs, outputs: value, config: step.config, state: draft.state }) : null,
@@ -1784,8 +1993,8 @@
     } catch (error) {
       if (strict) throw strictly(step, error);
       const timed = clocks.leave(), text = excuse(draft, error, clock), still = stillWaits(draft.passing, old, tick);
-      return { raw, inputs, previous, tick, timed: timeout ? timeout.timed : timed, value: (delays || still) && old ? old.value : emptyOutputs(step.outputs),
-        tracePoints: old?.tracePoints, traced: old?.traced, error: still ? undefined : timeout?.error ?? text, timeout, passing: draft.passing };
+      return { raw, inputs, previous: error?.passing === "gone" ? null : previous, tick, timed: timeout ? timeout.timed : timed, value: (delays || still) && old ? old.value : emptyOutputs(step.outputs),
+        tracePoints: old?.tracePoints, traced: old?.traced, error: still ? undefined : timeout?.error ?? text, timeout, passing: draft.passing, drawn: old?.drawn };
     } finally {
       if (probe.on) probe.add("execute", step.id, start);
       sound.leave();
@@ -1793,8 +2002,8 @@
     }
   }
 
-  const pictures = makePictures({ lists, light, buffers, Undrawn, Retold, trace, fail });
-  const items = makeItems({ lists, mustMatch, sameValue, sizeOf: value => sizeOf(value, true), emptyOutputs, ticksFor, freezeTree, excuse, join: joinComponents, admit, valued, hand, spoiled, Swift, spot: sound.spot, disk, clocks });
+  const pictures = makePictures({ lists, light, buffers, Undrawn, Retold, trace, fail, goOn, drawn });
+  const items = makeItems({ lists, mustMatch, sameValue, sizeOf: value => sizeOf(value, true), emptyOutputs, ticksFor, freezeTree, excuse, join: joinComponents, admit, valued, hand, spoiled, hold: pictures.hold, spot: sound.spot, disk, clocks });
   const Simulation = makeScheduler({
     evaluate, resolveValues, sameValue, emptyOutputs, items, each, holds: step => io.holds(step), awake: id => io.awake(id), begin(clock) { moment = clock; }, tidy,
   });
@@ -1809,6 +2018,8 @@
     const sim = compiled = new Simulation(buildPlan(order, entries), hz, undefined, true);
     const { speakers } = sim, options = { strict: true, limit: sim.sounds ? 1 : Infinity }, beats = [];
     pictures.patient("export");
+    film.patient(true);
+    eyes.patient(true);
     sound.reset();
     const attempt = time => {
       try {
@@ -1845,6 +2056,7 @@
       return Array.isArray(b) && a.length === b.length && a.every((v, i) => sameValue(v, b[i]));
     }
     if (Array.isArray(b)) return false;
+    if (lists.isTable(a) && lists.isTable(b)) return sameValue(lists.tableOf(a), lists.tableOf(b));
     if ("resourceId" in a || "resourceId" in b) {
       if (buffers.has(a) || buffers.has(b))
         return buffers.has(a) && buffers.has(b) && a.resourceId === b.resourceId;
@@ -1855,12 +2067,12 @@
   }
 
   const received = (step, value) => step.spread?.length && !step.def.connect ? items.receive(step, value) : Object.freeze(checkedOutputs(step.def, step.outputs, value));
-  const bulk = value => buffers.has(value) || lists.isPacked(value);
+  const bulk = value => buffers.has(value) || lists.isPacked(value) || lists.isTable(value);
   const whole = value => bulk(value) || isSound(value);
   const io = makeIO({ lists, sameValue, sizeOf, emptyOutputs, trace, whole, outside: clocks.outside, wall: clocks.wall, outputs: received });
 
   function standalone(kind, config, given, draft) {
-    const { config: settings, inputs: declared, locals, unused, input_components: groups } =
+    const { config: settings, inputs: declared, locals, unused, components } =
       resolveInputs(kind, config, Object.keys(given));
     const values = Object.fromEntries(Object.entries(given).filter(([key]) => !unused.includes(key)));
     const raw = freezeTree(
@@ -1873,7 +2085,8 @@
     );
     const def = definitions.get(kind);
     const wired = new Set(Object.keys(values));
-    const inputs = joinComponents(withComponents(def, declared, groups), localValues(raw, locals, wired), wired);
+    const instance = withComponents(def, components);
+    const inputs = joinComponents(instance, localValues(raw, locals, wired), wired);
     for (const key of Object.keys(values)) {
       if (["any", "one"].includes(declared[key])) declared[key] = valueShape(values[key]);
       const variants = declared[key]?.union;
@@ -1885,8 +2098,7 @@
         }
       }
     }
-    const [outputs, projected] = resolveOutputs(def.outputs, settings, declared, Object.keys(values));
-    const instance = withComponents(def, { ...outputs, ...declared }, groups, projected);
+    const outputs = resolveOutputs(def.outputs, settings, declared, Object.keys(values));
     instance.connected = Object.freeze(Object.keys(values));
     const clock = { tick: 0, frame: 0, delta: 0, simulationHz: defaultHz };
     if (def.background && spawn)
@@ -1926,11 +2138,15 @@
   }
 
   function advance(time, options) {
-    const batch = background.advance(live, time, options), { state, progress } = batch, opening = sound.opening();
+    const news = film.news().union(eyes.news());
+    if (news.size) revive(news);
+    const batch = background.advance(live, time, options), { state, progress } = batch;
+    for (const reels of [film, eyes]) reels.flush(id => live.plan.has(id));
+    const opening = sound.opening() + film.waiting();
     live.state = state;
     if (learned && !progress.steps) progress.io_changed = true;
     learned = false;
-    if (opening) {
+    if (opening || eyes.runs()) {
       progress.running = (progress.running ?? 0) + opening;
       progress.continuous = true;
       progress.next ??= (state.tick + 1) / live.hz;
@@ -1939,9 +2155,11 @@
     return progress;
   }
 
-  function learn(news) {
+  const learn = news => revive(sound.learn(news));
+
+  function revive(ids) {
     const { state } = live, samples = new Map(state.samples);
-    for (const id of sound.learn(news)) {
+    for (const id of ids) {
       const sample = samples.get(id);
       if (sample) samples.set(id, { ...sample, raw: undefined, timed: true });
     }
@@ -1950,7 +2168,7 @@
   }
 
   const background = makeBackground({
-    io, clocks, probe, sameValue, emptyOutputs, freezeTree, trace, Retold, pack, unpack, spawn, each, pictures, items, disk, kept,
+    io, clocks, probe, sameValue, emptyOutputs, freezeTree, trace, Retold, pack, unpack, opening, spawn, each, pictures, items, disk, kept,
     outputs: received,
     perform: ({ id, entry, call }, inputs, previous, draft) => call ? standalone(...call, draft)
       : buildPlan([id], [entry]).get(id).run(inputs, null, previous, draft),
@@ -1967,6 +2185,7 @@
     }
     if (value === null || typeof value !== "object") return String(value);
     if (isSound(value)) return "sound";
+    if (lists.isTable(value)) value = lists.tableOf(value);
     if (buffers.has(value)) {
       if (value.texture) {
         const { width, height } = value.texture;
@@ -2037,21 +2256,21 @@
   const scrolls = (points, cursor) => points?.at(-1)[0] > cursor - TRACE_SECONDS;
   const sent = { rows: new Map(), flowing: null, serial: 0, numbers: new WeakMap(), texts: new Map() };
 
+  const inPieces = item => written.has(item) || item !== null && typeof item === "object" && !(item.length > 1024) &&
+    pictures.find(item) >= PIECE && Object.values(item).some(inPieces);
+
   const reads = (pixels, port) => Array.isArray(pixels) ? pixels.includes(port) : pixels;
   const unread = pixels => (pixels ? "pixels of this node leaves out this port" : "this node has pixels: false") +
     ", so its display gets the size only";
 
   function mediaData(value, read, pixels, bytes) {
-    if (value === null) return [null, bytes(new Uint8Array(serialize(read)))];
-    if (lists.isPacked(value)) {
-      const list = lists.send(value);
-      return [false, { ...list, columns: list.columns.map(column => Array.isArray(column) ? column : bytes(column)) }];
-    }
+    if (value === null) return [null, bytes(read instanceof Uint8Array ? read : new Uint8Array(serialize(read)))];
+    if (value === false) return [false, bytes(Array.isArray(read) ? spelled.get(read) ?? spell(read) : read), Array.isArray(read)];
     if (value.handle) {
       const { handle, width, height, format, data, error, note = error } = value;
       return [handle, data ? [width, height, format, bytes(data)] : null, note, !!error];
     }
-    const samples = data => Object.fromEntries(Object.entries(data).map(([k,v]) => [k,bytes(v)]));
+    const samples = data => Object.fromEntries(Object.entries(columnsOf(data)).map(([k,v]) => [k,bytes(v)]));
     const data = buffers.get(value);
     if (data instanceof Undrawn) {
       if (!read) return [value, null, unread(pixels)];
@@ -2064,7 +2283,10 @@
     return [value, samples(data)];
   }
 
-  const reportOf = (step, sample) => background.report(step, sample) ?? sample?.told ?? null;
+  const toldOf = (step, sample) => background.report(step, sample) ?? sample?.told ?? null;
+  const slipOf = told => told instanceof Undrawn && !told.samples ? told.failed ??= told.failure() : null;
+  const slippedOf = told => told instanceof Undrawn && told.failed || null;
+  const reportOf = told => slipOf(told) ? null : told instanceof Undrawn ? told.read().told : told;
 
   function wantedIn(id, step, { inputs, value, all }, report) {
     const wanted = [], seen = new Set(), { pixels } = step.def;
@@ -2077,7 +2299,9 @@
       pictures.find(ports === value ? cardTexture(id, ports[port]) : ports[port], add(port + ".", pictures.ROOM));
     for (const ports of [all?.inputs, all?.outputs]) for (const port in ports) if (reads(pixels, port))
       pictures.find(ports[port], add("all " + port + ".", pictures.roomFor(ports[port].length)));
-    pictures.find(report, add("report ", pictures.roomFor(9)));
+    let count = 0;
+    pictures.find(report, ({ texture }) => { if (texture) count++; });
+    pictures.find(report, add("report ", pictures.roomFor(count)));
     return wanted;
   }
 
@@ -2088,7 +2312,7 @@
       const step = live.plan.get(id), pixels = step?.def.pixels;
       const sample = seen(step, observed.get(id)), old = sent.rows.get(id);
       if (!sample || !pixels) return;
-      const known = old?.pixels === pixels ? old : null, report = reportOf(step, sample);
+      const known = old?.pixels === pixels ? old : null, report = reportOf(toldOf(step, sample));
       if (known && !pictures.late(id) && known.inputs === sample.inputs && known.value === sample.value && known.report === report) return;
       pictures.follow(id, wantedIn(id, step, sample, report), wait);
       for (const [ports, before] of [[sample.inputs, known?.inputs], [sample.value, known?.value]])
@@ -2100,7 +2324,7 @@
 
   function mold(handle) {
     const data = buffers.get(handle);
-    if (handle.mesh && data instanceof Undrawn) try { data.read(); } catch {}
+    if (handle.mesh) try { columnsOf(data instanceof Undrawn ? data.read() : data); } catch {}
   }
 
   function previewSnapshot({visible, inspect, layout, fresh, picks}) {
@@ -2117,7 +2341,7 @@
         for (const {id} of group) {
           const sample = samples.get(id);
           if (!sample) continue;
-          const error = sample.error ?? faultOf(id);
+          const error = sample.error ?? faultOf(id) ?? slippedOf(toldOf(live.plan.get(id), sample));
           if (error) errors[id] = error;
           for (const port of Object.keys(sample.value)) {
             if (sample.value[port] !== null) flowing.push(id, port);
@@ -2135,8 +2359,9 @@
       const old = sent.rows.get(id), step = live.plan.get(id), sample = seen(step, samples.get(id));
       const inputs = sample?.inputs ?? null, value = sample?.value ?? null, points = sample?.tracePoints;
       const { delayWindow, item, all, busy = works(step, sample) } = sample ?? {};
-      const pixels = step?.def.pixels, looks = pictures.shownIn(id), report = reportOf(step, sample), error = sample?.error ?? faultOf(id) ?? null;
-      late ||= pictures.late(id) || busy && !step.storage && !step.def.background;
+      const pixels = step?.def.pixels, looks = pictures.shownIn(id), told = toldOf(step, sample), report = reportOf(told);
+      const error = sample?.error ?? faultOf(id) ?? slipOf(told);
+      late ||= pictures.late(id) || busy && !step.storage && !step.def.background && !sample.job;
       if (old && old.looks.length === looks.list.length && old.looks.every((view, i) => view === looks.list[i]) &&
           old.delayWindow === delayWindow && old.points === points && old.pixels === pixels && old.busy === busy &&
           old.report === report && old.error === error && sameValue(old.item, item) && sameValue(old.inputs, inputs) &&
@@ -2160,7 +2385,15 @@
         else if (report !== null && item === report) read = true;
         if (this === value && read) item = cardTexture(id, item);
         if (typeof item === "string" && item.startsWith("\0")) return "\0" + item;
-        if (key !== "" && item !== all && !groups.includes(item) && pictures.isHeavy(item)) return lend(item, null, item, pixels);
+        const list = posted(item);
+        if (list) {
+          return "\0{" + JSON.stringify({ ...list, columns: list.columns.map(column => Number(lend(column, false, column, pixels).slice(1))) }).slice(1);
+        }
+        if (key !== "" && item !== all && !groups.includes(item) && pictures.isHeavy(item)) {
+          const { pieces } = written.get(item) ?? {};
+          if (pieces) return "\0[" + pieces.map(piece => lend(piece, null, piece, pixels).slice(1)) + "]";
+          if (!inPieces(item)) return lend(item, null, item, pixels);
+        }
         if (!bulk(item)) return item;
         const data = buffers.get(item), part = item.texture ? read && looks.parts.get(item) || pictures.blank(item, unread(pixels))
           : data instanceof Undrawn && !read ? data : item;
@@ -2189,7 +2422,7 @@
     return blocks.length ? { json, blocks } : json;
   }
 
-  const shown = { rows: new Map(), media: new Map(), displays: new Map(), parts: new Map(), counts: new Map(), dropped: [], serial: 0 };
+  const shown = { rows: new Map(), media: new Map(), lists: new Map(), displays: new Map(), parts: new Map(), counts: new Map(), dropped: [], serial: 0 };
 
   function release(used) {
     for (const part of used) {
@@ -2221,6 +2454,7 @@
       for (const key of ["style", "hover", "active", "armed", "image"]) if (copy[key] != null) copy[key] = part(copy[key]);
       if (Array.isArray(item.canvas?.commands)) copy.canvas = drawing(item.canvas);
       if (Array.isArray(item.children)) copy.children = item.children.map(element);
+      if (item.press?.panel) copy.press = { ...item.press, panel: { ...item.press.panel, root: element(item.press.panel.root) } };
       return copy;
     };
     const copy = { ...widget };
@@ -2237,7 +2471,7 @@
     return [...used];
   }
 
-  const AGAIN = "$gemma.again";
+  const AGAIN = "$gemma.again", EDIT = "$gemma.edit", COLOR = "$gemma.color";
 
   function act(step, name, values, tick, inputs) {
     const { id } = step;
@@ -2245,16 +2479,15 @@
       background.again(id);
       return {};
     }
-    const handler = name === "$gemma.number" && values?.gesture?.kind ? toolkit.editNumber
-      : Object.hasOwn(step.def.actions, name) && step.def.actions[name];
+    const edit = name === EDIT, handler = edit ? toolkit.editSetting : name === COLOR ? toolkit.turnColor : Object.hasOwn(step.def.actions, name) && step.def.actions[name];
     if (!handler) fail("action", "unknown action " + name);
     clocks.enter(Math.max(0, tick), live.hz);
-    const event = { ...values, config: step.config };
-    if (handler !== toolkit.editNumber) {
-      const { begin, x, y, dx = 0, dy = 0 } = values ?? {};
-      if (begin || grabbed?.id !== id || grabbed.name !== name)
-        grabbed = { id, name, start: step.config, from: { x, y }, dx, dy };
-      event.start = grabbed.start;
+    const { begin, x, y, dx = 0, dy = 0 } = values ?? {};
+    if (begin || grabbed?.id !== id || grabbed.name !== name)
+      grabbed = { id, name, start: step.settings, from: { x, y }, dx, dy };
+    const event = { ...values, config: step.settings, start: grabbed.start };
+    if (!edit) {
+      if (event.path !== undefined) event.path = toolkit.readPath(event.path).map(part => /^(0|[1-9]\d*)$/.test(part) ? Number(part) : part);
       event.from = grabbed.from;
       event.dx = dx - grabbed.dx;
       event.dy = dy - grabbed.dy;
@@ -2264,26 +2497,28 @@
       event.inputs = grabbed.inputs ??= lists.view(inputs(), (value, key) => tabled(step.wants[key]) ? hand(step.wants[key], value) : lists.open(value));
     }
     const updates = mapRecord(handler(freezeTree(event)), "action", snapshot);
+    if (edit && step.def.edited)
+      Object.assign(updates, mapRecord(step.def.edited(freezeTree({ before: step.settings, config: { ...step.settings, ...updates } })), "edited", snapshot));
+    const [, seen] = parted(updates, step.def.view);
+    step.def.sees({ ...step.def.look, ...seen });
     for (const [key, value] of Object.entries(updates)) {
-      if (!Object.hasOwn(step.config,key)) fail("action","unknown setting " + key);
+      if (!Object.hasOwn(step.settings,key)) fail("action","unknown setting " + key);
       if (step.wired.has(key) && Object.hasOwn(step.locals,key)) {
         delete updates[key];
         continue;
       }
-      const group = step.def.compounds.get(key);
-      if (group?.inputs && Array.isArray(value)) {
-        group.names.forEach((name,i) => {
-          if (step.wired.has(key + "." + name)) value[i] = step.config[key][i];
-        });
-      }
+      if (Array.isArray(value)) step.def.compounds.get(key)?.forEach((port, i) => {
+        if (step.wired.has(port)) value[i] = step.config[key][i];
+      });
     }
     return updates;
   }
 
-  let held;
+  const BRIEF = 50;
+  let held, foresees;
   function steer(id, { begin, steps }, tick) {
     const { cache } = shown.rows.get(id) ?? {};
-    if (begin) held = live.plan.get(id);
+    if (begin) [held, foresees] = [live.plan.get(id), true];
     if (held?.id !== id || !cache) fail(id, "no sample to draw the control from");
     for (const [name, event] of steps)
       held = withSettings(held, name === null ? event : act(held, name, event, tick, () => cache.inputs));
@@ -2291,9 +2526,29 @@
     return { step: held, cache: Object.freeze({ ...cache, inputs: joinComponents(held.def, inputs, held.wired) }) };
   }
 
+  function foresee({ step, cache }, tick) {
+    if (!foresees || !step.alone || step.run === live.plan.get(step.id)?.run || cache.all || cache.error || JSON.stringify(step.outputs).includes('"sound"') ||
+        pictures.carriersOf(live.plan).includes(step.id)) return { step, cache };
+    const draft = {};
+    enter(step, undefined, {});
+    clocks.enter(tick, live.hz);
+    try {
+      const value = Object.freeze(watch.limit(() => step.alone(cache.inputs, null, null, draft), BRIEF));
+      return { step, cache: Object.freeze({ ...cache, value, report: draft.told instanceof Undrawn ? cache.report : draft.told }) };
+    } catch (error) {
+      foresees = error?.code !== "ERR_SCRIPT_EXECUTION_TIMEOUT";
+      lists.settle();
+      return { step, cache };
+    } finally {
+      clocks.leave();
+      leave(null);
+    }
+  }
+
   function withSettings(step, updates) {
-    if (Object.entries(updates).every(([key, value]) => sameValue(step.config[key], value))) return step;
-    const { id, kind, entry } = step, spec = entry.interface;
+    if (Object.entries(updates).every(([key, value]) => sameValue(step.settings[key], value))) return step;
+    const { id, kind, entry } = step, spec = entry.interface, [plain, look] = parted({ ...step.settings, ...updates }, step.def.view);
+    if (!Object.keys(parted(updates, step.def.view)[0]).length) return regard({ ...step }, look);
     const names = new Set(step.def.connected), saved = {};
     for (const [key, { members, items }] of Object.entries(spec.variadic)) {
       for (const name of members) names.add(name);
@@ -2301,17 +2556,26 @@
       const ids = members.map(name => Number(name.slice(key.length)));
       saved[key] = { members: ids, next: Math.max(-1, ...ids) + 1 };
     }
-    const { config, locals, inputs, roles, unused } = resolveInputs(kind, { ...step.config, ...updates }, [...names], saved);
+    const { config, locals, inputs, roles, unused } = resolveInputs(kind, plain, [...names], saved);
     if (!sameValue(Object.keys(inputs).sort(), Object.keys(spec.inputs).sort())) fail(id, "the setting changes its ports");
-    const next = { ...entry, interface: { ...spec, config, locals, roles, unused } };
+    const next = { ...entry, look, interface: { ...spec, config, locals, roles, unused } };
     return buildPlan([id], [next], { plan: new Map([[id, step]]) }).get(id);
   }
 
   const showsClock = () => live.plan.values().some(step => step.clockTick !== undefined);
 
+  function joined(text, refs) {
+    const read = JSON.parse(text), numbers = (read.columns ?? read).map(number => refs.get(number)), key = text + numbers;
+    if (!shown.lists.has(key)) {
+      const parts = numbers.map(number => shown.media.get(number));
+      shown.lists.set(key, [numbers, read.columns ? unposted({ ...read, columns: parts }) : Object.freeze(lists.mark([].concat(...parts)))]);
+    }
+    return shown.lists.get(key)[1];
+  }
+
   function paintSnapshot({fresh, whole, tick, playhead, visible, rows, media, entry, entry_selection, motion, ahead}, blocks) {
     if (fresh) {
-      for (const key of ["rows", "media", "displays", "parts", "counts"]) shown[key].clear();
+      for (const key of ["rows", "media", "lists", "displays", "parts", "counts"]) shown[key].clear();
       shown.dropped = [];
     }
     for (const [number, [handle, data, height, rgba], first] of media) {
@@ -2322,7 +2586,7 @@
         continue;
       }
       if (handle === false) {
-        shown.media.set(number, lists.load({ ...data, columns: data.columns.map(column => Array.isArray(column) ? column : new Float64Array(bytes(column).buffer)) }));
+        shown.media.set(number, height ? deserialize(bytes(data)) : new Float64Array(bytes(data).buffer));
         continue;
       }
       if (handle.texture) {
@@ -2342,7 +2606,8 @@
       const refs = new Map(numbers);
       const revive = item => {
         if (typeof item === "string") return !item.startsWith("\0") ? item
-          : item[1] === "\0" ? item.slice(1) : shown.media.get(refs.get(Number(item.slice(1))));
+          : item[1] === "\0" ? item.slice(1) : item[1] === "[" || item[1] === "{" ? joined(item.slice(1), refs)
+          : shown.media.get(refs.get(Number(item.slice(1))));
         if (Array.isArray(item)) return lists.mark(item.map(revive));
         return item && typeof item === "object" ? Object.fromEntries(Object.entries(item).map(([k,v]) => [k,revive(v)])) : item;
       };
@@ -2356,9 +2621,10 @@
       const used = new Set();
       for (const row of shown.rows.values()) for (const number of row.media) used.add(number);
       for (const number of shown.media.keys()) if (!used.has(number)) shown.media.delete(number);
+      for (const [key, [numbers]] of shown.lists) if (!numbers.every(number => used.has(number))) shown.lists.delete(key);
     }
     const cursor = Math.max(tick, Simulation.tickAt(playhead ?? 0, live.hz)) / live.hz;
-    const steered = ahead && watch.limit(() => steer(visible[0], ahead, tick));
+    const steered = ahead && foresee(watch.limit(() => steer(visible[0], ahead, tick)), tick);
     const staged = new Map(), painted = [];
     const now = clocks.wall();
     let animate = false, transitioning = false, serial = shown.serial;
@@ -2371,7 +2637,7 @@
       }) : undefined;
       const points = cache?.tracePoints;
       if (points?.length > 1 && scrolls(points, cursor)) animate = true;
-      if (old && !old.moving && old.step === step && old.cache === cache && old.toolkit === toolkit &&
+      if (old && !old.moving && old.step === step && old.settings === step.settings && old.cache === cache && old.toolkit === toolkit &&
           old.timeout === step.displayTimeout && sameValue(old.draft, draft)) return;
       const start = probe.on ? probe.now() : 0;
       const frame = motion === false ? undefined : {
@@ -2396,7 +2662,7 @@
       const text = JSON.stringify(editorUi && !whole
         ? { ...display, widgets: display.widgets.map(widget => shareParts(widget, part)) } : display);
       painted.push([id, {
-        step, cache, toolkit, draft, timeout: step.displayTimeout, text, used,
+        step, settings: step.settings, cache, toolkit, draft, timeout: step.displayTimeout, text, used,
         tracks: frame?.tracks,
         moving: moving || display.error !== undefined || step.clockTick !== undefined || !!step.layout?.animation || !!step.layout?.traced || !!step.layout?.refs.some(ref => ref.type === "plot"),
       }]);
@@ -2434,10 +2700,10 @@
 
   function describe(step, cache, tick = Math.max(0, live.state.tick), cursor = tick / live.hz, entry, frame) {
     if (!step) fail("display", "unknown node");
-    const { display, config, shapes, outputs, bindings } = step;
+    const { display, settings: config, shapes, outputs, bindings } = step;
     const busy = cache?.busy ?? works(step, cache);
     const facts = {
-      busy, item: cache?.all?.at ?? 0, report: cache?.report ?? background.report(step, cache) ?? cache?.told ?? null, error: reason(cache?.error ?? faultOf(step.id)),
+      busy, item: cache?.all?.at ?? 0, report: cache?.report ?? reportOf(toldOf(step, cache)), error: reason(cache?.error ?? faultOf(step.id) ?? slipOf(toldOf(step, cache))),
     };
     const input = name => cache?.inputs[name] ?? null;
     const result = (name) => cache?.value?.[name] ?? null;
@@ -2534,18 +2800,14 @@
         const widgets = snapshot(raw.map(w => toolkit.expand(w, context)), "display");
         if (!lists.settle()) fail("display", "a card must not change a list that it shows. Change a copy, such as [...list]");
         const refs = [];
-        const weighted = new Set();
         const anchors = { input: new Set(), output: new Set() };
         const mounts = (list, key) => list.some(w => w && typeof w === "object" &&
           (w.type === "ports" && w.input === key || mounts([w.widget, ...(w.children ?? [])], key)));
         const placed = new Set(Object.entries(step.variadic).filter(([key, group]) =>
-          group.items != null || group.weights == null && mounts(widgets, key)).map(([key]) => key));
+          group.items != null || mounts(widgets, key)).map(([key]) => key));
         for (const [prefix, group] of Object.entries(step.variadic)) {
           if (placed.has(prefix)) continue;
-          for (const name of group.members) {
-            anchors.input.add(name);
-            if (group.weights != null) weighted.add(name);
-          }
+          for (const name of group.members) anchors.input.add(name);
         }
         function anchor(side, key) {
           const ports = side === "input" ? shapes : outputs;
@@ -2558,7 +2820,6 @@
         }
         const previews = { input: new Map(), output: new Map() };
         const editors = new Map();
-        const colors = new Set();
         function collectAnchor(location) {
           if (!("input" in location || "output" in location))
             fail("ports", "expected an input or output");
@@ -2583,10 +2844,11 @@
           }
         }
         const ids = new Set();
-        const sections = new Set();
-        for (const [key] of step.def.compounds) sections.add("components:" + key);
-        for (const prefix of Object.keys(step.variadic)) sections.add("weights:" + prefix);
         let elements = 0;
+        function bind(binding, element) {
+          if (!Object.hasOwn(config, binding)) fail("surface", "unknown setting " + binding);
+          if (Object.hasOwn(step.locals, binding) && !editors.has(binding)) editors.set(binding, { element });
+        }
         function collectElement(element, depth = 0) {
           if (depth > 32 || ++elements > 4096) fail("surface", "element limit exceeded");
           record(element, "surface element");
@@ -2598,7 +2860,7 @@
           for (const location of element.anchors ?? []) collectAnchor(location);
           if (element.source) {
             const {kind, key} = element.source;
-            const fields = kind === "input" ? shapes : kind === "output" ? outputs : kind === "config" ? config : null;
+            const fields = kind === "input" ? shapes : kind === "output" ? outputs : null;
             if (!fields || !Object.hasOwn(fields,key)) fail("surface", "unknown " + kind + " " + key);
             refs.push({type:"readout", surface:true, source:element.source});
             preview(kind, key, {element});
@@ -2611,28 +2873,32 @@
           }
           const action = element.press ?? element.drag;
           if (action) {
-            const {type, binding, name} = action;
-            if (type === "action" && name === AGAIN) {
+            const {type, binding, name, data} = action;
+            if (type === "open") collectElement(action.panel.root, depth + 1);
+            else if (type === "action" && name === COLOR) bind(data.binding, element);
+            else if (type === "action" && name === AGAIN) {
               if (!step.def.background) fail("surface", "only an async execute can run again");
             } else if (type === "action") {
               if (!Object.hasOwn(step.def.actions, name)) fail("surface", "unknown action " + name);
             } else {
-              if (!Object.hasOwn(config,binding)) fail("surface", "unknown setting " + binding);
-              if (Object.hasOwn(step.locals, binding) && !editors.has(binding))
-                editors.set(binding, {element});
+              bind(binding, element);
               const value = config[binding];
               if (["hold","flip","flick"].includes(type) && typeof value !== "boolean")
                 fail("surface","expected a boolean setting");
-              if (["file", "device", "learn"].includes(type) && typeof value !== "string")
+              if (["file", "folder", "device", "learn"].includes(type) && typeof value !== "string")
                 fail("surface","expected a string setting");
-              if (type === "increment" && !Number.isSafeInteger(value))
-                fail("surface","expected an integer setting");
-              if (["dragX","dragY","scrub"].includes(type) && !Number.isFinite(value))
+              if (["slide","scrub"].includes(type) && !Number.isFinite(value))
                 fail("surface","expected a number setting");
-              if (type === "scrub") ui.scrub(binding, action);
-              if (!!element.drag !== ["dragX","dragY","scrub","flick"].includes(type))
+              if (!!element.drag !== ["slide","scrub","flick"].includes(type))
                 fail("surface","action does not match gesture");
             }
+          }
+          if (element.edit) {
+            const { binding, action } = element.edit;
+            if (element.press || element.drag) fail("surface", "choose a press, a drag or typing");
+            bind(binding, element);
+            if (action !== undefined && !Object.hasOwn(step.def.actions, action)) fail("surface", "unknown action " + action);
+            element.edit = toolkit.openEdit(element.edit, config);
           }
           for (const child of element.children ?? []) collectElement(child, depth + 1);
         }
@@ -2648,17 +2914,9 @@
               collect([widget.widget], true);
               continue;
             }
-            if (widget.type === "details") {
-              const base = widget.id ?? widget.label ?? "details";
-              let id = base;
-              for (let i = 2; sections.has(id); i++) id = base + "#" + i;
-              sections.add(id);
-              widget.id = id;
-            }
             if (widget.children) collect(widget.children);
             if (widget.type === "surface") collectElement(widget.root);
             if (widget.face?.type === "surface") collectElement(widget.face.root);
-            if (widget.type === "colorEditor" && widget.channels !== false) colors.add(widget.binding);
             if (!explicit && widget.binding && Object.hasOwn(step.locals, widget.binding) && !editors.has(widget.binding))
               editors.set(widget.binding, { list, index });
             if (widget.min > widget.max) fail("display", "min exceeds max");
@@ -2672,15 +2930,12 @@
                 fail("textEditor", "expected a string setting");
               if (!["text", "javascript", "json", "wgsl"].includes(widget.language ?? "text"))
                 fail("textEditor", "expected text, javascript, json or wgsl");
-              if (widget.validation !== undefined && (widget.language !== "wgsl" ||
-                  typeof widget.validation?.suffix !== "string" || typeof widget.validation?.hint !== "string"))
-                fail("textEditor", "expected WGSL validation with a suffix and hint");
             }
             if (widget.source) {
               const { kind, key } = widget.source;
-              const fields = kind === "input" ? shapes : kind === "output" ? outputs : config;
+              const fields = kind === "input" ? shapes : outputs;
               if (!Object.hasOwn(fields, key)) fail("display", "unknown " + kind + " " + key);
-              if (kind !== "config" || widget.type === "readout") refs.push(widget);
+              refs.push(widget);
               if (!explicit) preview(kind, key, {list, index});
             }
           }
@@ -2707,55 +2962,16 @@
             anchors[side].add(key);
           }
         }
-        const groups = new Map(step.def.compounds);
-        for (const key of colors) {
-          if (!groups.has(key)) groups.set(key, { color: true, names: ["r", "g", "b"] });
-        }
-        for (const [key, group] of groups) {
-          const picker = group.color && colors.has(key);
-          const channels = group.names.map(name => {
-            const port = key + "." + name;
-            const ends = {};
-            if (group.inputs && !anchors.input.has(port)) ends.input = port;
-            if (group.outputs && !anchors.output.has(port)) ends.output = port;
-            return ends;
-          });
-          const children = channels.flatMap((ends, index) => {
-            const mounted = ends.input || ends.output;
-            if (!mounted && !picker) return [];
-            const channel = {
-              type: "channel", key, index, rgb: group.color, label: group.names[index].toUpperCase(),
-              editable: picker || (group.inputs && Object.hasOwn(config, key) && Object.hasOwn(step.locals, key)),
-            };
-            return mounted ? ui.ports(channel, ends) : channel;
-          });
-          if (children.length) widgets.push(ui.details(children, {
-            id: "components:" + key,
-            label: group.color ? group.names.join("").toUpperCase() : "Components",
-            components: true,
-          }));
-        }
-        for (const [prefix, { weights, members }] of Object.entries(step.variadic)) {
-          if (weights == null || !members.length) continue;
-          const children = members.flatMap((name, i) => {
-            const port = weights + "." + name;
-            if (anchors.input.has(port)) return [];
-            return ui.ports({
-              type: "weight", binding: weights, name, label: "Input " + i,
-              wired: step.wired.has(port),
-            }, { input: port });
-          });
-          if (children.length) widgets.push(ui.details(children, {
-            id: "weights:" + prefix, label: "Weights", components: true,
-          }));
-        }
-        step.layout = { widgets, entry, mediaErrors, facts: told, moving: frame?.moving, traced: scrolls(cache?.tracePoints, cursor), tracksDelay, window, animation, reads: [...reads], results: [...results], wholes, refs, weighted: [...weighted] };
+        for (const [key, ports] of step.def.compounds) ports.forEach((port, i) => {
+          if (!anchors.input.has(port)) widgets.push(ui.ports(Object.hasOwn(config, key)
+            ? ui.number(key, { path: [i], label: step.labels[port] }) : ui.readout(ui.input(port), { label: step.labels[port] }), { input: port }));
+        });
+        step.layout = { widgets, entry, mediaErrors, facts: told, moving: frame?.moving, traced: scrolls(cache?.tracePoints, cursor), tracksDelay, window, animation, reads: [...reads], results: [...results], wholes, refs };
       }
       const values = {
         input: Object.create(null),
         output: Object.create(null),
         readouts: Object.create(null),
-        active: step.layout.weighted.filter((key) => input(key) !== null),
       };
       for (const [key, value] of step.layout.results) {
         if (value === null || typeof value === "number" || typeof value === "boolean")
@@ -2765,12 +2981,7 @@
         type, surface,
         source: { kind, key },
       } of step.layout.refs) {
-        const value =
-          kind === "config"
-            ? config[key]
-            : kind === "input"
-              ? input(key)
-              : (cache?.value?.[key] ?? null);
+        const value = kind === "input" ? input(key) : (cache?.value?.[key] ?? null);
         if (type === "readout") {
           const id = kind + ":" + key;
           values.readouts[id] = wireValue(value);
@@ -2780,38 +2991,18 @@
           }
           continue;
         }
-        if (kind === "config") continue;
         values[kind][key] = lists.isPacked(value) ? Array.from({ length: Math.min(128, value.length) }, (_, i) => value.at(i))
           : Array.isArray(value) ? lists.open(value).slice(0, 128) : value;
       }
       const driven = Object.create(null), masked = Object.create(null);
-      for (const { weights, members, items } of Object.values(step.variadic)) {
-        if (weights == null) {
-          if (items == null) for (const name of members) {
-            const id = "input:" + name, value = input(name);
-            values.readouts[id] = wireValue(value);
-            if (editorUi && typeof value === "number") {
-              values.numeric ??= Object.create(null);
-              values.numeric[id] = toolkit.formatNumber("default", value).text;
-            }
+      for (const { members, items } of Object.values(step.variadic)) {
+        if (items == null) for (const name of members) {
+          const id = "input:" + name, value = input(name);
+          values.readouts[id] = wireValue(value);
+          if (editorUi && typeof value === "number") {
+            values.numeric ??= Object.create(null);
+            values.numeric[id] = toolkit.formatNumber("default", value).text;
           }
-          continue;
-        }
-        const current = Object.create(null);
-        let connected = false;
-        for (const name of members) {
-          const rgb = input(name);
-          if (Array.isArray(rgb) && (rgb.length === 3 || rgb.length === 4) && rgb.every(Number.isFinite))
-            values.input[name] = rgb.slice(0, 3);
-          const key = weights + "." + name;
-          connected ||= step.wired.has(key);
-          current[name] = input(key);
-          if (current[name] === null) values.active = values.active.filter((item) => item !== name);
-        }
-        if (connected) driven[weights] = current;
-        if (editorUi) {
-          values.shares ??= Object.create(null);
-          values.shares[weights] = toolkit.weightLabels(members, driven[weights] ?? config[weights], values.active);
         }
       }
       for (const key of Object.keys(step.locals)) {
@@ -2820,13 +3011,10 @@
           driven[key] = buffers.has(current) ? wireValue(current) : lists.open(current);
         }
       }
-      for (const [key, group] of step.def.compounds) {
-        if (group.inputs) {
-          const mask = group.names.map((name) => step.wired.has(key + "." + name));
-          if (mask.some(Boolean)) masked[key] = mask;
-          values.input[key] = lists.open(input(key));
-        }
-        if (group.outputs) values.output[key] = lists.open(cache?.value[key] ?? null);
+      for (const [key, ports] of step.def.compounds) {
+        const mask = ports.map(port => step.wired.has(port));
+        if (mask.some(Boolean)) masked[key] = mask;
+        values.input[key] = lists.open(input(key));
       }
       step.listed ??= [shapes, outputs].map(ports => Object.keys(ports).filter(key => isList(ports[key])));
       const counts = [input, result].map((read, side) =>
@@ -2861,12 +3049,6 @@
         }
         return;
       }
-      case "previewNumber": {
-        const {binding, profile, gesture} = arg;
-        if (gesture.kind !== "scrub" && gesture.kind !== "parse") fail("action", "expected an absolute number edit");
-        const value = toolkit.editNumber({...arg, path:"", config:{[binding]:gesture.initial}})[binding];
-        return JSON.stringify({value, ...toolkit.formatField(profile, value, arg)});
-      }
       case "uiAction": {
         const step = live.plan.get(arg) ?? fail("action", "unknown node " + arg);
         return JSON.stringify(act(step, config, values, live.state.tick, () => inputsOf(arg)));
@@ -2880,6 +3062,8 @@
         exposed.clear();
         compiled = undefined;
         pictures.patient("tick");
+        film.patient(false);
+        eyes.patient(false);
         return;
       case "buffer": {
         let buffer;
@@ -2887,6 +3071,9 @@
         return buffer instanceof Float16Array ? Float32Array.from(buffer) : buffer;
       }
       case "picture": return picture(arg, config);
+      case "photo": return photo(arg, config);
+      case "reel": return reel(arg);
+      case "check": return JSON.stringify(checked(arg, config, values));
       case "clearDefinition":
         lastDefinition = null;
         return;
@@ -2900,11 +3087,14 @@
         return JSON.stringify(resolveInputs(arg, config, values, extra));
       case "outputs": {
         const { outputs, labels } = definitions.get(arg);
-        const [ports, components] = resolveOutputs(outputs, config, values, extra, more);
-        return JSON.stringify([ports, components, printLabels(labels({ config, connected: extra }).outputs, ports, components)]);
+        const ports = resolveOutputs(outputs, config, values, extra, more);
+        return JSON.stringify([ports, printLabels(labels({ config, connected: extra }).outputs, ports)]);
       }
       case "execute":
         return withFreshBuffers(() => JSON.stringify(lists.bare(expose(arg, standalone(arg, config, values)))));
+      case "look":
+        regard(live.plan.get(arg) ?? fail(arg, "unknown node"), config);
+        return;
       case "previewPlan":
         live.plan = buildPlan(arg, config, live.hz === values ? live : undefined);
         live.hz = values;
@@ -2924,7 +3114,7 @@
         live = next;
         forgetRows(live.plan);
         io.sync(live.plan);
-        background.sync(live.plan, live.state.samples);
+        background.sync(live.plan, live.state);
         return;
       }
       case "preview": {
@@ -2951,12 +3141,16 @@
         live = new Simulation(live.plan, live.hz);
         background.sync(live.plan);
         sound.reset();
+        film.reset();
+        eyes.reset();
         published.clear();
         exposed.clear();
         return;
       case "touch": return touch(arg);
+      case "perform": return String(eyes.play(arg));
       case "move":
         for (const { request } of definitions.values()) if (request[3]) request[3] = arg(request[3]);
+        film.reset();
         return sound.move(arg);
       case "learn": return learn(arg);
       case "hear": return sound.receive(arg, config, values);

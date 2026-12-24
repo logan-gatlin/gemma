@@ -45,11 +45,12 @@ const folds = {
   repeated: "return (i % size + size) % size;",
   mirrored: "let k = (i % (2 * size) + 2 * size) % (2 * size); return min(k, 2 * size - 1 - k);",
 };
-export const outsides = Object.keys(folds);
-export const taps = outside => `${kernels}fn fold(i: vec2i, size: vec2i) -> vec2i { ${folds[outside]} }
+export const edgeKinds = Object.keys(folds);
+export const taps = (edges, images = 1) => `${kernels}fn fold(i: vec2i, size: vec2i) -> vec2i { ${folds[edges]} }
 fn weigh(away: f32, reach: f32) -> f32 { return mix(cubic(away), 0.5 * tent(0.5 * away), reach - 1.0); }
-fn taps(place: vec2f, reach: vec2f) -> vec4f {
-  let size = vec2i(textureDimensions(image0));
+${Array.from({ length: images }, (_, i) => tapsOf(i)).join("")}`;
+const tapsOf = i => `fn taps${i || ""}(place: vec2f, reach: vec2f) -> vec4f {
+  let size = vec2i(textureDimensions(image${i}));
   let first = floor(place - 0.5);
   let part = place - 0.5 - first;
   var sum = vec4f(0);
@@ -65,7 +66,7 @@ fn taps(place: vec2f, reach: vec2f) -> vec4f {
   }
   for (var y = 0; y < 4; y++) {
     for (var x = 0; x < 4; x++) {
-      let c = textureLoad(image0, vec2i(spots[x].x, spots[y].y), 0);
+      let c = textureLoad(image${i}, vec2i(spots[x].x, spots[y].y), 0);
       let weight = weights[x].x * weights[y].y;
       sum += weight * c;
       total += weight;

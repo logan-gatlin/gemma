@@ -3,7 +3,7 @@ const RELAY: &str = "export default {
     execute: ({ forward }) => forward('value'),
 }";
 const TINT: &str = "export default {
-    inputs: { color: input(rgb(), [0, 0, 0]) }, outputs: { color: rgb() },
+    inputs: { color: input(components('r', 'g', 'b'), [0, 0, 0]) }, outputs: { color: color(3) },
     execute: ({ forward }) => forward('color'),
 }";
 const FIXED: &str = "export default {
@@ -23,4 +23,22 @@ pub fn library_node(kind: &str) -> String {
     let named = |key: &String| key == kind || key.split_once('#').is_some_and(|(_, id)| id == kind);
     let (_, file) = project.nodes.iter().find(|(key, _)| named(key)).unwrap();
     format!("export {{ default }} from {file:?};")
+}
+
+pub fn in_own_process(test: &str) -> bool {
+    if std::env::var_os("GEMMA_OWN_PROCESS").is_some() {
+        return true;
+    }
+    let output = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", test, "--nocapture"])
+        .env("GEMMA_OWN_PROCESS", "1")
+        .output()
+        .unwrap();
+    let said = [output.stdout, output.stderr].concat();
+    let said = String::from_utf8_lossy(&said);
+    assert!(
+        output.status.success() && said.contains("1 passed"),
+        "{said}"
+    );
+    false
 }

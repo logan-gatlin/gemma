@@ -3,7 +3,7 @@ import { place, positionOf } from "@gemma/motion/elements.js";
 import { finder, finderSize, mount } from "./panels.js";
 import { cameraShape, covered, mapFits, project, scaleAt } from "./view.js";
 
-const { width, height: glass } = finderSize, line = 30;
+const { width, height: glass } = finderSize, line = instruments.jack;
 const states = {
   visible: "Visible", hidden: "Hidden", outside: "Outside", behind: "Behind camera", near: "Too near", far: "Too far",
 };
@@ -171,7 +171,7 @@ export default {
     }));
     const results = instruments.face(width, 3 * line, p => register(p, camera, seen, verdict));
     return [
-      instruments.mount(view, { camera: glass / 2 - 20, point: glass / 2 + 20 }),
+      instruments.mount(view, { camera: (glass - line) / 2, point: (glass + line) / 2 }),
       instruments.mount(ui.fixed(width, 3 * line, results), {}, { position: line / 2, depth: 1.5 * line, visible: 2.5 * line }),
       ui.column([
         ui.ports(ui.labelValue("", instruments.extent(depthMap, true)), { input: "depthMap" }),

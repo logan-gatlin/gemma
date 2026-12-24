@@ -137,6 +137,19 @@ impl Graph {
         found
     }
 
+    pub fn only(mut self, nodes: &HashSet<String>) -> Self {
+        let groups = self.groups.iter();
+        let groups = groups.flat_map(|group| [group.id.clone(), group.inlet(), group.outlet()]);
+        let kept: HashSet<_> = groups.chain(nodes.iter().cloned()).collect();
+        self.nodes.retain(|node| kept.contains(&node.id));
+        for group in &mut self.groups {
+            group.members.retain(|id| kept.contains(id));
+        }
+        self.connections
+            .retain(|Connection { from, to }| kept.contains(&from.node) && kept.contains(&to.node));
+        self
+    }
+
     pub fn routes(&self) -> Result<Routes, GraphError> {
         let places = self.places()?;
         let homes = self.homes(&places)?;

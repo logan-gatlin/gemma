@@ -1,11 +1,11 @@
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { gp, input, instruments, number, string, ui } from "@gemma/core";
+import { endings, gp, input, instruments, number, string, ui } from "@gemma/core";
 import { heightOf, linesOf, print, sheet, width } from "./page.js";
 import { holdsKey, isAddress } from "./texts.js";
 
 const rows = 5, glass = heightOf(rows), height = glass + 32;
-const kinds = { title: "Choose a text", filters: [["Texts", ["txt", "csv", "tsv", "json", "geojson", "xml", "rss", "atom", "svg", "html", "htm", "md", "log", "srt", "vtt", "ics", "gpx", "kml", "yaml", "yml"]]] };
+const kinds = { filters: [["Texts", endings.Texts]] };
 
 const waiting = new Map();
 let port, serial = 0;
@@ -39,15 +39,12 @@ function clock(at, now) {
   return day.toDateString() === today.toDateString() ? time : `${day.toLocaleString("en", { month: "short" })} ${day.getDate()}, ${time}`;
 }
 
-function titleOf(from) {
-  if (!isAddress(from)) return from.split(/[\\/]/).findLast(Boolean) ?? from;
-  return URL.canParse(from) ? new URL(from).host : from;
-}
-
 export default {
   name: "Load",
   inputs: { from: input(string(), ""), every: input(number(), 600) },
   outputs: { text: string() },
+  restart: ["from"],
+  when: { every: { from: from => isAddress(from.trim()) } },
   async execute({ inputs: { from, every }, again, watchFile, againIn, report }) {
     if (!from?.trim()) return null;
     const source = sourceOf(from.trim());
@@ -65,27 +62,24 @@ export default {
     const old = failed && text !== null, lines = text === null ? [] : linesOf(text, { rows: old ? rows - 1 : rows, inks: line => Array(line.length).fill(mint) });
     const paper = instruments.face(width, height, p => {
       const middle = glass + 3 + (height - glass - 3) / 2, time = !from ? "" : failed ? since && "since " + clock(since, now) : text !== null && at ? clock(at, now) : "";
-      const taken = time ? 13 * instruments.measure(time) + 10 : 0, side = old ? 0 : taken;
       sheet(p, rows, text === "" || !from && text === null);
       if (failed && text === null) instruments.complain(p, trouble, width, glass);
       p.well(0, glass + 3, width, height - glass - 3);
       p.lamp(16, middle, !!from && (busy || failed || text !== null), 5, busy ? amber : failed ? red : mint);
-      if (from) p.text(30, middle + 4.5, old ? trouble : titleOf(from), failed ? red : low, 13, "start", width - 40 - side);
-      if (old) p.text(34, glass - 10, titleOf(from), low, 13, "start", width - 44 - taken);
+      if (old) p.text(30, middle + 4.5, trouble, red, 13, "start", width - 40);
+      else if (from && !web && !failed) p.text(30, middle + 4.5, "on change", low, 13, "start");
       if (time) p.text(width - 10, old ? glass - 10 : middle + 4.5, time, failed ? red : mint, 13, "end");
     });
     const warning = instruments.face(width, 26, p => {
       p.well(0, 0, width, 26);
       p.text(width / 2, 17.5, "This key gets saved with the project", amber, 12.5, "middle");
     });
-    const keys = instruments.springKeys([[ui.file("from", kinds), "Choose…", !typed], ...web ? [[ui.again(), "Load now"]] : []], { width });
-    const paced = web || ports.every.connected, face = gp.div().sizeFull().relative().child(paper.absolute().inset(0)).child(print(lines, height));
+    const face = gp.div().sizeFull().relative().child(paper.absolute().inset(0)).child(print(lines, height));
     return [
       instruments.mount(ui.fixed(width, height, face), {}, { text: glass / 2 }),
-      ui.textLine("from", { hint: "File or https://…" }),
-      paced ? keys : ui.ports(keys, { input: "every" }),
+      instruments.fileLine(context, "from", { width, hint: "File or https://…", press: web ? ui.again() : ui.file("from", kinds) }),
       ...typed && holdsKey(from) ? [ui.fixed(width, 26, warning)] : [],
-      ...paced ? [instruments.number(context, "every", { format: "duration", min: 1 })] : [],
+      instruments.number(context, "every", { format: "duration", min: 1 }),
     ];
   },
 

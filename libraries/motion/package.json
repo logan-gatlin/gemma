@@ -18,6 +18,7 @@
       "progress": "./progress.js",
       "curve": "./curve.js",
       "pulse": "./pulse.js",
+      "tempo": "./tempo.js",
       "alarm": "./alarm.js",
       "stagger": "./stagger.js",
       "falloff": "./falloff.js",

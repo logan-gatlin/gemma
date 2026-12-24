@@ -1,0 +1,19 @@
+{
+  "main": "shader",
+  "node": "Shader",
+  "about": "Print with dots of ink that grow where it is darker",
+  "workspace": {
+    "graph": {
+      "nodes": [
+        {
+          "id": "shader",
+          "kind": "@gemma/graphics#shader",
+          "config": {
+            "source": "name Halftone;\ninput image: picture;\ninput spacing: f32 = 10, 3 to 60 px;\ninput angle: f32 = 30, -90 to 90 °;\ninput ink: color = #1b2340;\ninput paper: color = #f6efe0;\n\nfn draw(at: vec2f) -> vec4f {\n  let a = radians(angle);\n  let turn = mat2x2f(cos(a), sin(a), -sin(a), cos(a));\n  let p = turn * (at - size / 2) / spacing;\n  var covered = 0.0;\n  for (var y = -1; y <= 1; y++) {\n    for (var x = -1; x <= 1; x++) {\n      let spot = floor(p) + vec2f(f32(x), f32(y)) + 0.5;\n      let c = look(image, spot * turn * spacing + size / 2);\n      let dark = c.a * (1 - displayRGB(vec3f(saturate(brightnessOf(c) / max(c.a, 1e-5)))).x);\n      let radius = select(sqrt(dark / 3.1415927), mix(0.5, 0.72, (dark - 0.785) / 0.215), dark > 0.785);\n      covered = max(covered, saturate((radius - length(p - spot)) * spacing + 0.5) * f32(dark > 0));\n    }\n  }\n  return mix(paper, ink, covered);\n}"
+          }
+        }
+      ],
+      "connections": []
+    }
+  }
+}

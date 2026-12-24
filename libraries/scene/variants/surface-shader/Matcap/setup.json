@@ -1,0 +1,19 @@
+{
+  "main": "shader",
+  "node": "Surface Shader",
+  "about": "Paint with the picture of a ball. Its colors and highlights land on every surface",
+  "workspace": {
+    "graph": {
+      "nodes": [
+        {
+          "id": "shader",
+          "kind": "@gemma/scene#surface-shader",
+          "config": {
+            "source": "name Matcap;\ninput ball: picture;\n\nfn shade(s: Surface) -> vec3f {\n  let paint = look(ball, 0.5 + 0.49 * s.facing);\n  return s.color * paint.rgb + s.lit * (1 - paint.a);\n}"
+          }
+        }
+      ],
+      "connections": []
+    }
+  }
+}

@@ -32,15 +32,34 @@ function unwrap(png) {
   return { width, height, data, profile };
 }
 
-export async function readImage(path, signal) {
+export async function decodeImage(bytes, opaque = false) {
   try {
-    if (!(await stat(path)).isFile()) throw Error("This is not a file");
-    const image = new Bun.Image(await readFile(path, { signal }), { maxPixels: megapixels * 1e6 });
+    const image = new Bun.Image(bytes, { maxPixels: megapixels * 1e6 });
     const { width, height, data, profile } = unwrap(await image.png({ compressionLevel: 0 }).bytes());
     if (profile) toSrgb(data, profile);
-    for (let at = 0; at < data.length; at += 4) if (!data[at + 3]) data.fill(0, at, at + 3);
+    for (let at = 0; at < data.length; at += 4) {
+      if (opaque) data[at + 3] = 255;
+      else if (!data[at + 3]) data.fill(0, at, at + 3);
+    }
     return { width, height, data };
   } catch (error) {
-    throw `${reasons[error.code] ?? error.message}: ${path}`;
+    throw reasons[error.code] ?? error.message;
+  }
+}
+
+export async function readBytes(path, signal) {
+  try {
+    if (!(await stat(path)).isFile()) throw Error("This is not a file");
+    return await readFile(path, { signal });
+  } catch (error) {
+    throw reasons[error.code] ?? error.message;
+  }
+}
+
+export async function readImage(path, signal) {
+  try {
+    return await decodeImage(await readBytes(path, signal));
+  } catch (reason) {
+    throw `${reason}: ${path}`;
   }
 }

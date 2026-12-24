@@ -73,7 +73,7 @@ impl Paste {
 impl Editor {
     pub(super) fn cut(&self, cards: &[String], fed: bool) -> (Graph, Vec<Connection>) {
         let snapshot = &self.worker.snapshot;
-        excerpt(&snapshot.graph, &snapshot.interfaces, cards, fed)
+        excerpt(&snapshot.graph, cards, fed)
     }
 
     pub(super) fn capture(&self, graph: &Graph) -> Workspace {
@@ -127,7 +127,10 @@ impl Editor {
         match self.clipped(cx) {
             Some(Ok(clip)) => self.bring("paste", clip, vec![], self.aim(aim, view)),
             Some(Err(error)) => self.refuse(format!("Could not paste. {error}")),
-            None => self.refuse("The clipboard has no nodes."),
+            None => match self.clipped_files(cx) {
+                Some(files) => self.add_files(files, aim, view),
+                None => self.refuse("The clipboard has no nodes and no files."),
+            },
         }
     }
 
@@ -139,7 +142,13 @@ impl Editor {
         }
     }
 
-    fn bring(&mut self, name: &'static str, clip: Workspace, feeds: Vec<Connection>, aim: Pos) {
+    pub(super) fn bring(
+        &mut self,
+        name: &'static str,
+        clip: Workspace,
+        feeds: Vec<Connection>,
+        aim: Pos,
+    ) {
         let canvas = self.open_group().map(str::to_owned);
         self.worker.queue(Edit::Paste(Box::new(Paste {
             name,
@@ -205,7 +214,6 @@ mod tests {
                 "positions":{"g":[0,0], "n":[440,0], "a":[22,0], "b":[22,440]},
                 "placed":{"g":[0,0]},
                 "order":["n", "g"],
-                "expanded":[{"node":"n", "key":"range"}],
                 "closed":[{"endpoint":{"node":"n", "port":"value"}, "input":false}]}});
         let paste = |clip: &serde_json::Value| Paste {
             name: "paste",
@@ -227,9 +235,7 @@ mod tests {
         assert_eq!(positions["image-5"], pos(22., 440.));
         assert_eq!(positions.len(), 6);
         assert_eq!(placed, HashMap::from([("group-7".into(), Pos::default())]));
-        let (order, expanded) = pasted.layout.stack();
-        assert_eq!(order[..2], ["number-6", "group-7"]);
-        assert_eq!(expanded.iter().next().unwrap().node, "number-6");
+        assert_eq!(pasted.layout.stack()[..2], ["number-6", "group-7"]);
 
         let missing = json!({"graph":{"nodes":[{"id":"n", "kind":"no-such-node"}]}});
         let pasted = paste(&missing).make(&mut doc, &mut catalog).unwrap();

@@ -1,12 +1,13 @@
-import { createTexture, input, instruments, string, texture, ui } from "@gemma/core";
+import { createTexture, endings, input, instruments, string, texture, ui } from "@gemma/core";
 import { readImage } from "./image-file.js";
 
 const height = 148;
-const kinds = { filters: [["Images", ["jpg", "jpeg", "jfif", "png", "webp", "gif", "bmp"]]] };
+const kinds = { filters: [["Images", endings.Images]] };
 
 export default {
   name: "Image",
   inputs: { path: input(string(), "") },
+  restart: ["path"],
   outputs: { image: texture() },
   labels: { inputs: { path: "File" } },
   async execute({ inputs: { path }, signal, watchFile }) {
@@ -16,13 +17,11 @@ export default {
     return { image: createTexture(size, data) };
   },
   display(context) {
-    const { ports, busy, error } = context, path = instruments.sample(context, "path");
-    const image = context.output("image"), name = path?.split(/[\\/]/).pop();
+    const { busy, error } = context, image = context.output("image");
     return [
       instruments.mount(instruments.picturePanel(image,
-        { width: 212, height, name, sized: true, fault: image || busy ? undefined : error }), {}, { image: height / 2 }),
-      ui.textLine("path", { hint: "From the project folder" }),
-      instruments.springKeys([[ui.file("path", kinds), "Choose…", ports.path.connected]], { width: 212 }),
+        { width: 212, height, sized: true, fault: image || busy ? undefined : error }), {}, { image: height / 2 }),
+      instruments.fileLine(context, "path", { width: 212, press: ui.file("path", kinds) }),
     ];
   },
 

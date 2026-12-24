@@ -73,7 +73,8 @@ impl Draft {
             .gap(px(5.))
             .py(px(8.))
             .px(px(14.))
-            .bg(rgb(0x1e232b))
+            .border_t_1()
+            .border_color(rgb(EDGE))
             .text_size(px(13.))
             .flex_none();
         list = list.child(
@@ -86,13 +87,7 @@ impl Draft {
                     })
                     .flex_1(),
                 )
-                .child(muted("Close").cursor_pointer().on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(|this, _, _, cx| {
-                        this.imports = None;
-                        cx.notify();
-                    }),
-                )),
+                .child(cross(cx, |this: &mut Self, _, _| this.imports = None)),
         );
         match result {
             Err(e) => list = list.child(muted(e)),
@@ -121,12 +116,9 @@ impl Draft {
                                 .flex_1()
                                 .truncate(),
                             )
-                            .child(button("Open", false).on_mouse_down(
-                                MouseButton::Left,
-                                cx.listener(move |_, _, _, cx| {
-                                    cx.emit(DraftEvent::Open(path.clone()))
-                                }),
-                            ));
+                            .child(button("Open", false, cx, move |_: &mut Self, _, cx| {
+                                cx.emit(DraftEvent::Open(path.clone()));
+                            }));
                     } else {
                         line = line.child(muted("Unresolved").text_color(rgb(AMBER)).flex_1());
                         if let Some(spec) = import
@@ -139,18 +131,14 @@ impl Draft {
                         {
                             let owner = self.origin.as_ref().unwrap().owner.clone();
                             let target = if owner.is_empty() { "project" } else { &owner };
-                            line = line.child(
-                                button(&format!("Install {spec} into {target}"), false)
-                                    .on_mouse_down(
-                                        MouseButton::Left,
-                                        cx.listener(move |_, _, _, cx| {
-                                            cx.emit(DraftEvent::Install {
-                                                owner: owner.clone(),
-                                                spec: spec.clone(),
-                                            });
-                                        }),
-                                    ),
-                            );
+                            let text = format!("Install {spec} into {target}");
+                            line =
+                                line.child(button(text, false, cx, move |_: &mut Self, _, cx| {
+                                    cx.emit(DraftEvent::Install {
+                                        owner: owner.clone(),
+                                        spec: spec.clone(),
+                                    });
+                                }));
                         }
                     }
                     list = list.child(line);

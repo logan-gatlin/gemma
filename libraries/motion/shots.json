@@ -33,6 +33,15 @@
     "many": {"config": {"selected": 6, "keys": [{"at": 0.0, "value": 0.1}, {"at": 0.083, "value": 0.922}, {"at": 0.167, "value": 0.15}, {"at": 0.25, "value": 0.866}, {"at": 0.333, "value": 0.2}, {"at": 0.417, "value": 0.809}, {"at": 0.5, "value": 0.25}, {"at": 0.583, "value": 0.753}, {"at": 0.667, "value": 0.3}, {"at": 0.75, "value": 0.697}, {"at": 0.833, "value": 0.35}, {"at": 0.917, "value": 0.641}, {"at": 1.0, "value": 0.4}]}, "inputs": {"position": 0.52}},
     "long": {"config": {"selected": 1, "keys": [{"at": 0, "value": -0.123456789}, {"at": 0.123456789, "value": 1.23456789}, {"at": 1, "value": 0}]}, "inputs": {"position": -1234567.891}}
   },
+  "tempo": {
+    "running": {"at": 1.32},
+    "one": {"at": 2.02},
+    "waltz": {"config": {"tempo": 172, "beats": 3}, "at": 0.9},
+    "steps": {"config": {"tempo": 98.4, "beats": 16}, "at": 5.2},
+    "wired": {"inputs": {"tempo": 140, "beats": 5}, "at": 1.1},
+    "still": {"inputs": {"tempo": 0}, "at": 1},
+    "empty": {"inputs": {"tempo": {"node": "@gemma/math#math"}}, "at": 0.4}
+  },
   "pulse": {
     "one": {"at": 1.0},
     "center": {"at": 0.5},
@@ -60,7 +69,7 @@
     "no-position": {"config": {"by": "Distance"}, "inputs": {"elements": {"node": "list", "inputs": {"in0": "A", "in1": "B"}}}},
     "missing-time": {"inputs": {"elapsed": {"node": "math", "config": {"op": "divide"}, "inputs": {"a": 1, "b": 0}}}},
     "long": {"config": {"offset": 1.2345678, "duration": 98765.432, "elapsed": 10000000, "from": "Last"}, "inputs": {"elements": {"node": "distribute", "port": "elements", "config": {"layout": "Line", "count": 4096}}}},
-    "open": {"config": {"elapsed": 0.23}, "open": true}
+    "open": {"config": {"elapsed": 0.23}}
   },
   "falloff": {
     "line": {"config": {"reach": -1.5, "soft": 4}, "inputs": {"element": {"node": "list", "inputs": {"in0": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": -3, "in1": 1.5}}, "in1": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": -1, "in1": 1.5}}, "in2": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": 1, "in1": 1.5}}, "in3": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": 3, "in1": 1.5}}, "in4": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": -3, "in1": 0}}, "in5": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": -1, "in1": 0}}, "in6": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": 1, "in1": 0}}, "in7": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": 3, "in1": 0}}, "in8": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": -3, "in1": -1.5}}, "in9": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": -1, "in1": -1.5}}, "in10": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": 1, "in1": -1.5}}, "in11": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": 3, "in1": -1.5}}}}}},
@@ -72,8 +81,8 @@
     "missing-element": {"inputs": {"element": {"node": "list", "inputs": {"in0": {"node": "math", "config": {"op": "divide"}, "inputs": {"a": 1, "b": 0}}, "in1": 1}}}},
     "missing-reach": {"inputs": {"element": {"node": "list", "inputs": {"in0": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": -3, "in1": 1.5}}, "in1": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": -1, "in1": 1.5}}, "in2": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": 1, "in1": 1.5}}, "in3": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": 3, "in1": 1.5}}, "in4": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": -3, "in1": 0}}, "in5": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": -1, "in1": 0}}, "in6": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": 1, "in1": 0}}, "in7": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": 3, "in1": 0}}, "in8": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": -3, "in1": -1.5}}, "in9": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": -1, "in1": -1.5}}, "in10": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": 1, "in1": -1.5}}, "in11": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": 3, "in1": -1.5}}}}, "reach": {"node": "math", "config": {"op": "divide"}, "inputs": {"a": 1, "b": 0}}}},
     "long": {"config": {"center": [-12345.678, 98765.4321, -1.234e-05], "reach": 123456.789, "soft": 4567.8912, "shape": "Circle"}, "inputs": {"element": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": 100000, "in1": 110000.5}}}},
-    "parts": {"config": {"reach": 1, "soft": 4}, "inputs": {"element": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": 3, "in1": 1}}}, "open": true},
-    "open": {"config": {"angle": -30, "tilt": 15, "center": [0.5, -0.25, 1]}, "inputs": {"element": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": -1, "in1": 1}}}, "open": true}
+    "parts": {"config": {"reach": 1, "soft": 4}, "inputs": {"element": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": 3, "in1": 1}}}},
+    "open": {"config": {"angle": -30, "tilt": 15, "center": [0.5, -0.25, 1]}, "inputs": {"element": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": -1, "in1": 1}}}}
   },
   "smooth": {
     "switched": {"config": {"rise": 0.2, "fall": 0.9}, "inputs": {"value": {"node": "compare", "inputs": {"a": {"node": "pulse", "config": {"rate": 0.4}}, "b": 0.5}}}, "at": 5.2},

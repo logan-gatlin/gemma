@@ -87,8 +87,8 @@ export function graduation(context, key, i, width, height) {
   return instruments.numberFace(context, key, settings, (p, { value, connected, entry }) => {
     const y = height / 2, c = instruments.axisInk[i] ?? instruments.ink;
     p.draw.rect(0, 0, width, height, { fill: "#d8dfdf" });
-    p.draw.rect(5, 3, width - 10, height - 6, { radius: 3, stroke: entry ? "#be561d" : "#a4acab", fill: connected ? "#bdcfcc" : "#fffdf1" });
-    if (i !== undefined) p.draw.rect(5.5, 3.5, 3.5, height - 7, { radius: 2.5, fill: c });
+    p.draw.rect(5, y - 13, width - 10, 26, { radius: 3, stroke: entry ? "#be561d" : "#a4acab", fill: connected ? "#bdcfcc" : "#fffdf1" });
+    if (i !== undefined) p.draw.rect(5.5, y - 12.5, 3.5, 25, { radius: 2.5, fill: c });
     if (letter) p.text(13, y + 4.5, letter, c, 12, "start");
     p.number(value, { x: letter ? 26 : 13, width: width - (letter ? 37 : 24), y, compact: true, slots: 1, size: 14, color: connected ? "#16574e" : instruments.ink,
       entry, unit: angle ? "°" : "", unitColor: c });
@@ -119,17 +119,17 @@ export function header(key, width, height) {
 }
 
 export function rail(context, keys, width, height) {
-  const fields = [];
+  const { jack } = instruments, fields = [];
   for (const key of keys) {
     const value = context.config[key];
     if (!Array.isArray(value)) {
-      fields.push(ui.ports(graduation(context, key, undefined, width, height), { input: key }));
+      fields.push(ui.ports(graduation(context, key, undefined, width, jack), { input: key }));
       continue;
     }
-    fields.push(ui.ports(header(key, width, height), { input: key }));
-    value.forEach((_, i) => {
-      const part = graduation(context, key, i, width, height);
-      const axis = key + "." + "xyz"[i];
+    const axes = value.map((_, i) => key + "." + "xyz"[i]), tall = axes.some(axis => context.ports[axis]) ? jack : height;
+    fields.push(ui.ports(header(key, width, tall), { input: key }));
+    axes.forEach((axis, i) => {
+      const part = graduation(context, key, i, width, tall);
       fields.push(context.ports[axis] ? ui.ports(part, { input: axis }) : part);
     });
   }

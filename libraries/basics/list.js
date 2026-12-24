@@ -11,7 +11,7 @@ function itemShape(shapes, connected) {
   return type ?? (connected.length ? any() : number());
 }
 
-const width = 212, pitch = 34;
+const width = 212, pitch = instruments.jack;
 
 function loom(live, bound) {
   const n = live.length, height = Math.max(1, n) * pitch, y = height / 2;

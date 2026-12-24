@@ -1,13 +1,9 @@
 mod choices;
 mod naming;
 mod photos;
+mod ports;
 
-use super::{
-    files::{AMBER, LIT, RED},
-    library::one_line,
-    menu::{DIM, WIDTH},
-    *,
-};
+use super::{library::one_line, menu::WIDTH, *};
 use crate::editor::{
     catalog::NodeKind,
     clipboard::Transfer,
@@ -18,6 +14,7 @@ use crate::editor::{
 use gpui::{ScrollHandle, Task};
 pub(super) use naming::Naming;
 use photos::Photos;
+use ports::Known;
 use std::{
     path::{Path, PathBuf},
     sync::Arc,
@@ -30,6 +27,7 @@ pub(in crate::editor) struct Stash {
     due: bool,
     worn: HashMap<String, String>,
     photos: Photos,
+    ports: HashMap<PathBuf, Known>,
 }
 
 #[derive(Clone)]
@@ -65,8 +63,10 @@ impl Editor {
         let Some(folder) = folder(&self.worker.snapshot.project.root) else {
             return;
         };
+        let packages = self.worker.snapshot.project.packages.values();
+        let packages: Vec<_> = packages.map(|package| package.dir.clone()).collect();
         let known = self.stash.list.clone();
-        let found = cx.background_spawn(async move { list(&folder, &known) });
+        let found = cx.background_spawn(async move { list(&folder, &packages, &known) });
         self.stash.scan = Some(cx.spawn(async move |this, cx| {
             let found = found.await;
             let _ = this.update(cx, |this, cx| {

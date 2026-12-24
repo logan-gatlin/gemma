@@ -26,8 +26,8 @@ function take(value, path, type, lists, i = 0) {
   while (i < path.length && path[i] !== true) value = part(value, path[i++]);
   if (i === path.length) return fit(value, type, lists);
   if (!known(value)) return null;
-  const items = Array.isArray(value) ? value : [value], taken = [];
-  for (const item of items) taken.push(take(item, path, type, lists, i + 1));
+  const items = Array.isArray(value) ? value : [value], taken = new Array(items.length);
+  for (let k = 0; k < taken.length; k++) taken[k] = take(items[k], path, type, lists, i + 1);
   return withGaps(taken);
 }
 

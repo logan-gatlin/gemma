@@ -1,10 +1,12 @@
 import { vectors } from "@gemma/core";
-import { draw } from "@gemma/graphics/pass.js";
+import { draw, drawn as looks, isThere, onTheirWay } from "@gemma/graphics/pass.js";
 import { previews } from "./preview.js";
-import { shadowsOf, sceneView } from "./shadows.js";
+import { program, shaded } from "./shades.js";
+import { drawn, shadowsOf, sceneView } from "./shadows.js";
 import { arrange, lit } from "./things.js";
-import { depthMatrix } from "./view.js";
-import { gather, plain, shading } from "./wgsl.js";
+import { once } from "./surface.js";
+import { depthMatrix, scaleAt } from "./view.js";
+import { gather, measuring } from "./wgsl.js";
 
 const { cos, max, min, PI } = Math;
 const farthest = (2 - 2 ** -23) * 2 ** 127, nearest = 1e-12, brightness = 4 ** 2;
@@ -28,27 +30,44 @@ function matrixOf(camera, [low, high]) {
   return depthMatrix(camera, eye, ...start < end ? [start, end] : [near, far]);
 }
 
-export function paint(camera, size, objects, lamps, source) {
-  const { eye } = camera, far = min(camera.far, farthest), scene = arrange(objects, source, camera);
+const stored = once(numbers => Float32Array.from(numbers));
+
+const picturesOf = ({ image, environment, shader } = {}) => [image, environment, ...shader?.images.map(({ picture }) => picture) ?? []].filter(Boolean);
+function arrived(objects) {
+  const waits = onTheirWay(objects.flatMap(thing => picturesOf(thing?.material)));
+  if (!waits.size) return objects;
+  return objects.map((thing, i) => {
+    if (!picturesOf(thing?.material).some(picture => waits.has(picture))) return thing;
+    const last = looks.last?.[i];
+    return last && picturesOf(last.material).every(isThere) ? { ...thing, material: last.material } : null;
+  });
+}
+
+export function paint(camera, size, things, lamps, shader) {
+  const { eye } = camera, far = min(camera.far, farthest), share = size.height / camera.frame[1];
+  const objects = arrived(things), scene = arrange(objects, shader, camera, depth => share * scaleAt(camera, depth));
   const { sheet, sights, firsts } = shadowsOf(objects, scene, lamps, eye);
+  looks.last = objects;
   const views = [{ values: sceneView(matrixOf(camera, scene.span), camera, lamps.length, size, far) }];
   const shared = { ...size, tables: [scene.things, lampsOf(lamps, firsts, eye), sights], views };
-  const images = [sheet], codes = [], at = (list, item) => list.includes(item) ? list.indexOf(item) : list.push(item) - 1;
-  const drawn = ({ columns, width, count, instances, first }) => ({ columns: Object.values(columns), wide: width === 4, count, instances, first });
+  const images = [sheet], codes = [], shaders = [], at = (list, item) => list.includes(item) ? list.indexOf(item) : list.push(item) - 1;
+  const placed = pictures => pictures.map(picture => picture && at(images, picture));
   const { image } = draw({
     ...shared, images, targets: { image: "rgba16f" }, gather, sheet: 0, samples: 4, clear: [0],
     parts: scene.parts.map(part => ({
-      ...drawn(part), code: at(codes, part.shader), images: [part.art, part.around].map(picture => picture && at(images, picture)),
-      ...(!part.clear && { solid: part.art || part.faint ? "gemmaPaintCut" : "gemmaPaint" }),
+      ...drawn(part), code: at(codes, part.shader.source), own: at(shaders, part.shader), images: placed([part.art, part.around]),
+      ...(!part.clear && { solid: part.cut ? "gemmaPaintCut" : "gemmaPaint" }),
       ...((part.faint || part.soft && part.art) && { layer: "gemmaLay" }),
     })),
-    codes: codes.map(shading),
+    codes: codes.map(code => shaded(program(code))),
+    own: shaders.map(({ numbers, images, lists }) =>
+      ({ numbers: Float32Array.from(numbers), images: placed(images.map(({ picture }) => picture ?? null)), lists: lists.map(({ numbers }) => stored(numbers)) })),
   });
   const solids = scene.parts.filter(part => !part.clear);
-  const maps = draw({
-    ...shared, images: solids.map(({ art }) => art), targets: { depth: "r32f", ids: "r32f" }, codes: [plain], sheet: null, samples: 1,
+  const maps = () => draw({
+    ...shared, images: solids.map(({ art }) => art), targets: { depth: "r32f", ids: "r32f" }, codes: [measuring], sheet: null, samples: 1,
     clear: [far, 0], previews: previews(far),
-    parts: solids.map((part, i) => ({ ...drawn(part), code: 0, images: [i, null], solid: part.art || part.faint ? "gemmaMeasureCut" : "gemmaMeasure" })),
+    parts: solids.map((part, i) => ({ ...drawn(part), code: 0, images: [i, null], solid: part.cut ? "gemmaMeasureCut" : "gemmaMeasure" })),
   });
-  return { image, ...maps };
+  return { image, maps };
 }

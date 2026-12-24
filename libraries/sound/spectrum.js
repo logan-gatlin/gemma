@@ -1,5 +1,5 @@
 import { array, input, instruments, number, sound, ui } from "@gemma/core";
-import { axis, height as tall, levels, scale } from "./analysis.js";
+import { axis, levels, scale } from "./analysis.js";
 
 const width = 266, height = 124, rim = 9, base = 17, most = 512, room = { w: width - 2 * rim, h: height - rim - base };
 const { floor, max, min } = Math;
@@ -32,7 +32,7 @@ export default {
       p.well(0, 0, width, height);
       if (!list) return p.note("—");
       const step = room.w / list.length, gap = step > 6 ? 2 : step > 3 ? 1 : 0, x = i => (rim + i * step).toFixed(1);
-      const tops = list.map(level => (foot - max(1.2, tall(level) * room.h)).toFixed(1));
+      const tops = list.map(level => (foot - max(1.2, level * room.h)).toFixed(1));
       const bars = gap ? tops.map((top, i) => `M${x(i)} ${foot}V${top}h${(step - gap).toFixed(1)}V${foot}Z`).join("")
         : `M${rim} ${foot}` + tops.map((top, i) => `V${top}H${x(i + 1)}`).join("") + `V${foot}Z`;
       axis(p, rim, foot, room.w);

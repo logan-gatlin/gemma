@@ -1,21 +1,21 @@
 import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { join } from "node:path";
-import { download, folder, make, recall, remember, sweep } from "../../libraries/graphics/matte-files.js";
+import { download, folder, make, recall, remember, size, sweep } from "../../libraries/graphics/matte-files.js";
 
 const file = Uint8Array.from({ length: 300_000 }, (_, i) => i * 31 % 251);
 const sha256 = new Bun.CryptoHasher("sha256").update(file).digest("hex");
 
 async function served(respond, more = {}) {
   const asked = [], place = mkdtempSync(join(make(folder("download")), "a")), opened = Promise.withResolvers();
+  const target = join(place, "model");
   const server = createServer((request, response) => {
     const range = request.headers.range ?? null;
     asked.push(range);
-    respond(asked.length, response, Number(range?.slice(6, -1)));
+    respond(asked.length, response, Number(range?.slice(6, -1)), target + ".part");
   }).listen(0, "127.0.0.1", opened.resolve);
   await opened.promise;
-  const target = join(place, "model");
-  const job = { url: `http://127.0.0.1:${server.address().port}/model`, size: file.length, sha256, file: target, patience: 300, pause: 1, ...more };
+  const job = { url: `http://127.0.0.1:${server.address().port}/model`, size: file.length, sha256, file: target, pause: 1, ...more };
   try {
     await download(job);
     return { asked, left: readdirSync(place), same: Buffer.from(file).equals(readFileSync(target)) };
@@ -31,17 +31,18 @@ const whole = (_, response) => response.end(file);
 const refuse = (response, status) => response.writeHead(status).end();
 const rest = (response, from) => response.writeHead(206).end(file.subarray(from));
 const silent = response => response.write(file.subarray(0, 100_000));
-const cut = response => {
+const cut = async (response, part) => {
   silent(response);
-  setTimeout(() => response.destroy(), 20);
+  while (size(part) < 100_000) await Bun.sleep(1);
+  response.destroy();
 };
 const damaged = response => response.end(file.map(byte => byte ^ 1));
 
 export const downloads = async () => ({
   plain: await served(whole),
-  cut: await served((n, response, from) => n === 1 ? cut(response) : rest(response, from)),
-  silent: await served((n, response, from) => n === 1 ? silent(response) : rest(response, from)),
-  restarted: await served((n, response) => n === 1 ? cut(response) : whole(n, response)),
+  cut: await served((n, response, from, part) => n === 1 ? cut(response, part) : rest(response, from)),
+  silent: await served((n, response, from) => n === 1 ? silent(response) : rest(response, from), { patience: 1000 }),
+  restarted: await served((n, response, _, part) => n === 1 ? cut(response, part) : whole(n, response)),
   repaired: await served((n, response) => n === 1 ? damaged(response) : whole(n, response)),
   damaged: await served((_, response) => damaged(response)),
   long: await served((_, response) => response.end(new Uint8Array(file.length + 9))),

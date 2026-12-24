@@ -79,6 +79,7 @@ export default {
   outputs: { mesh: Surface },
   labels: { inputs: { divisions: "Curve steps" } },
   config: { join: "miter", view: home },
+  view: ["view"],
   validate: { join: choice(...Object.keys(joins)), view: angles },
   execute({ inputs, config: { join } }) {
     if (Object.values(inputs).includes(null)) return null;

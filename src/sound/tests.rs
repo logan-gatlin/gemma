@@ -1,14 +1,16 @@
 use super::{
     Beat, Offline, Pass, Sample, Tone, Voice,
     desk::{Book, Files},
-    edits::edits,
     live::Live,
-    mixer::Mixer,
+    mixer::{Mixer, sides},
+    room::Room,
 };
+use film_length::edits;
 use std::{
     cell::RefCell,
     f64::consts::TAU,
     io::Cursor,
+    ops::Range,
     path::{Path, PathBuf},
     rc::Rc,
 };
@@ -216,7 +218,7 @@ fn leaps(sound: &[Sample]) -> Vec<(usize, f64)> {
     leaps
 }
 
-fn falling_behind(due: impl Fn(u64) -> f64, ticks: u64) -> Vec<Sample> {
+fn falling_behind(due: impl Fn(u64) -> f64, ticks: u64, mute: Range<u64>) -> Vec<Sample> {
     let dir = tempfile::tempdir().unwrap();
     let file = wav(&dir.path().join("count.wav"), RATE, 600_000, |i| {
         [(i + 1) as f32 / LONG, -0.25]
@@ -234,7 +236,10 @@ fn falling_behind(due: impl Fn(u64) -> f64, ticks: u64) -> Vec<Sample> {
                 2,
             ),
             _ if tick == ticks - 1 => turn(tick, &[(1, 0, at), (2, 0, 0.)]),
-            _ => turn(tick, &[(1, 0, at)]),
+            _ => {
+                let volume = f64::from(!mute.contains(&tick));
+                turn(tick, &[(1, 0, at), (2, 0, volume)])
+            }
         };
         rig.beat_due(beat, due(tick), due(tick));
     }
@@ -248,7 +253,7 @@ fn falling_behind(due: impl Fn(u64) -> f64, ticks: u64) -> Vec<Sample> {
 
 #[test]
 fn a_clip_of_a_slow_project_runs_on_and_goes_back_once_every_few_seconds() {
-    let slow = falling_behind(|tick| (tick * TICK) as f64 / 0.8, 960);
+    let slow = falling_behind(|tick| (tick * TICK) as f64 / 0.8, 960, 0..0);
     let leaps = leaps(&slow);
     assert!((3..=4).contains(&leaps.len()), "{leaps:?}");
     for (_, back) in leaps {
@@ -259,11 +264,29 @@ fn a_clip_of_a_slow_project_runs_on_and_goes_back_once_every_few_seconds() {
 #[test]
 fn a_clip_goes_back_once_after_lost_time() {
     let lost = |tick| (tick * TICK) as f64 + if tick < 240 { 0. } else { 14_400. };
-    let leaps = leaps(&falling_behind(lost, 720));
+    let leaps = leaps(&falling_behind(lost, 720, 0..0));
     assert_eq!(leaps.len(), 1, "{leaps:?}");
     let (at, back) = leaps[0];
     assert!((110_000..145_000).contains(&at), "{at}");
     assert!((back + 0.3).abs() < 0.01, "{back}");
+}
+
+#[test]
+fn a_small_shift_is_made_good_at_once_only_after_the_start_or_in_silence() {
+    let shifted = |from| move |tick| (tick * TICK) as f64 + if tick < from { 0. } else { 3_840. };
+    let early = leaps(&falling_behind(shifted(60), 720, 0..0));
+    assert_eq!(early.len(), 1, "{early:?}");
+    let (at, back) = early[0];
+    assert!((24_000..110_000).contains(&at), "{at}");
+    assert!((back + 0.08).abs() < 0.005, "{back}");
+
+    let late = leaps(&falling_behind(shifted(720), 1_200, 0..0));
+    assert!(late.is_empty(), "{late:?}");
+
+    let sound = falling_behind(shifted(800), 1_200, 760..1_040);
+    let place = |i: usize| f64::from(sound[i][0] * LONG) - i as f64;
+    let back = place(1_100 * 400) - place(700 * 400);
+    assert!((back + 3_840.).abs() < 240., "{back}");
 }
 
 #[test]
@@ -447,7 +470,7 @@ fn a_film_gets_the_sound_that_was_heard() {
             from: [1],
         };
         let echo = Voice::Echo {
-            room: 1.,
+            longest: 1.,
             from: [2],
         };
         let mix = Voice::Mix { from: vec![2, 3] };
@@ -552,7 +575,7 @@ fn a_volume_beyond_all_numbers_is_gone_once_it_is_turned_down() {
                 let pass = Pass::Low;
                 voices.push((8, Voice::Filter { pass, from: [7] }, vec![4000., 0.7]));
                 let echo = Voice::Echo {
-                    room: 0.2,
+                    longest: 0.2,
                     from: [8],
                 };
                 voices.push((9, echo, vec![0.1, 0.]));
@@ -628,4 +651,104 @@ fn an_input_that_was_gone_for_a_moment_comes_back_softly() {
     let at = |seconds: f64| &out[(seconds * f64::from(RATE)) as usize..][..480];
     let peak = |seconds| at(seconds).iter().fold(0_f32, |most, s| most.max(s[0]));
     assert!(peak(2.2) < 1e-3 && peak(1.9) > 0.98 && peak(2.4) > 0.98);
+}
+
+#[test]
+fn an_echo_repeats_a_sound_ever_quieter() {
+    let dir = tempfile::tempdir().unwrap();
+    let click = |i| [f32::from(u8::from(i == 1000)); 2];
+    let file = wav(&dir.path().join("click.wav"), RATE, 2000, click);
+    let mut rig = Rig::new();
+    for tick in 0..120 {
+        let at = tick as f64 / 120.;
+        let echo = Voice::Echo {
+            longest: 1.,
+            from: [1],
+        };
+        let beat = match tick {
+            0 => start(
+                0,
+                vec![(1, clip(&file), vec![at]), (2, echo, vec![0.1, 0.5])],
+                2,
+            ),
+            _ => turn(tick, &[(1, 0, at)]),
+        };
+        rig.beat(beat, late(tick));
+    }
+    let heard = rig.out.iter().enumerate();
+    let clicks: Vec<_> = heard.filter(|(_, s)| s[0].abs() > 0.05).collect();
+    let first = clicks[0].0;
+    let found: Vec<_> = clicks.iter().map(|(i, s)| (i - first, s[0])).collect();
+    assert_eq!(
+        found,
+        [
+            (0, 1.),
+            (4800, 0.5),
+            (9600, 0.25),
+            (14_400, 0.125),
+            (19_200, 0.0625)
+        ]
+    );
+}
+
+#[test]
+fn a_sound_keeps_its_loudness_on_its_way_from_left_to_right() {
+    let middle = sides(0.).concat().into_iter().zip([1., 0., 0., 1.]);
+    assert!(middle.into_iter().all(|(a, b)| (a - b).abs() < 1e-6));
+    for place in -10..=10 {
+        let ears = sides(place as f32 / 10.).map(|from| from[0] + from[1]);
+        let power = ears[0].powi(2) + ears[1].powi(2);
+        assert!((power - 2.).abs() < 1e-5, "{place}: {power}");
+        assert!(place == 0 || (place > 0) == (ears[1] > ears[0]), "{place}");
+    }
+}
+
+#[test]
+fn a_room_fades_as_long_as_it_says() {
+    let level = |sound: &[Sample]| {
+        let power: f64 = sound.iter().map(|s| f64::from(s[0]).powi(2)).sum();
+        (power / sound.len() as f64).sqrt()
+    };
+    for (size, decay) in [(1., 0.3), (12., 1.5), (80., 6.), (3., 20.)] {
+        let mut room = Room::new(RATE as f32, size, decay);
+        let mut state = 1_u32;
+        let mut noise = || {
+            state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            state.cast_signed() as f32 / 2_147_483_648.
+        };
+        let long = (decay * RATE as f32) as usize;
+        let dry: Vec<Sample> = (0..2 * long).map(|_| [noise(), noise()]).collect();
+        let mut out = dry.clone();
+        out.resize(3 * long, [0.; 2]);
+        for block in out.chunks_mut(BLOCK) {
+            allocations::forbid(|| room.render(block));
+        }
+        let wet: Vec<Sample> = (long..2 * long)
+            .map(|i| [out[i][0] - dry[i][0]; 2])
+            .collect();
+        let share = level(&wet) / level(&dry);
+        assert!((0.35..0.6).contains(&share), "{size} {decay}: {share}");
+        let fall = 20. * (level(&out[3 * long - long / 10..]) / level(&wet)).log10();
+        assert!((-67. ..-60.).contains(&fall), "{size} {decay}: {fall}");
+    }
+}
+
+#[test]
+fn walls_move_without_a_click() {
+    let mut room = Room::new(RATE as f32, 5., 1.);
+    let mut out: Vec<Sample> = (0..200_000).map(|i| [sine(110., i); 2]).collect();
+    for (i, block) in out.chunks_mut(TICK as usize).enumerate() {
+        if (100..200).contains(&i) {
+            room.turn(0, 5. + (i - 100) as f32 * 0.4, TICK as u32);
+        }
+        if i == 300 {
+            room.turn(0, 2., TICK as u32);
+        }
+        room.render(block);
+    }
+    let rough = |sound: &[Sample]| bend(sound) / sound.iter().fold(0., |p, s| s[0].abs().max(p));
+    let steady = rough(&out[20_000..40_000]);
+    for (i, part) in out[40_000..].chunks(4000).enumerate() {
+        assert!(rough(part) < 2. * steady, "{i}: {} {steady}", rough(part));
+    }
 }

@@ -58,6 +58,8 @@ export const pitch = part => lowest * (highest / lowest) ** part;
 export const place = hz => Math.log(hz / lowest) / Math.log(highest / lowest);
 export const scale = count => Array.from({ length: count + 1 }, (_, i) => pitch(i / count));
 
+export const loudness = strength => strength > 0 ? max(0, min(1, 1 + 20 * log10(strength) / 60)) : 0;
+
 export function levels(heard, edges) {
   if (!heard.rate) return edges.slice(1).fill(0);
   const { power, sums } = analyse(heard);
@@ -65,7 +67,7 @@ export function levels(heard, edges) {
     const at = max(0, min(half, hz * size / heard.rate)), k = min(half - 1, floor(at)), t = at - k;
     return sums[k] + t * (power[k] + t / 2 * (power[k + 1] - power[k]));
   });
-  return edges.slice(1).map((_, i) => sqrt(max(0, until[i + 1] - until[i])));
+  return edges.slice(1).map((_, i) => loudness(sqrt(max(0, until[i + 1] - until[i]))));
 }
 
 export function axis(p, x, foot, width) {
@@ -77,5 +79,3 @@ export function axis(p, x, foot, width) {
     p.text(at, foot + 12.5, name, low, 9);
   }
 }
-
-export const height = level => level > 0 ? max(0, min(1, 1 + 20 * log10(level) / 60)) : 0;

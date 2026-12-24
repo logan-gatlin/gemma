@@ -2,7 +2,7 @@ import { gp, instruments, ui, vectors } from "@gemma/core";
 import { dash, markup, polyline } from "@gemma/graphics";
 import { grip, pin as peg } from "@gemma/graphics/board.js";
 import { along, at, axes, chain, inverse, nearest, plan } from "./attachment.js";
-import { mark, reach, settle, start, turn } from "./surface-view.js";
+import { mark, reach, settle, start, tag, turn } from "./surface-view.js";
 import { rhythm, unfold } from "./unfolding.js";
 
 const { ceil, hypot, log10, max, min } = Math, { plus, times } = vectors;
@@ -92,7 +92,7 @@ export function mat({ preview, mesh, spot, angle, net, unit, sized, bare, held, 
       if (sheet.outlines.length) path(sheet.outlines.map(points => gp.trail(points.map(sheet.px), true)).join(""), ink, 1.4);
       faces.forEach(({ id }, i) => {
         const at = mark(sheet.corners[i].map(sheet.px));
-        if (at) p.text(at[0], at[1] + 4, String(id), ink + "c0", 11);
+        if (at) tag(p, at, id, id === spot?.face, ink + "c0", 11);
       });
       if (preview) p.veil({ ground: "#28594c" });
       if (sized) ruler(p, sheet.scale, unit);

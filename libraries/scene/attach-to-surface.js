@@ -9,15 +9,14 @@ const height = 230;
 
 function spotted(faces, spot, fault) {
   const name = faces?.find(({ id }) => id === spot?.face)?.name;
-  return ui.fixed(width, 28, instruments.face(width, 28, p => {
-    p.well(0, 0, width, 28);
+  return instruments.screen(28, p => {
     if (fault || !spot) return p.text(10, 18.6, fault ?? "—", fault ? instruments.amber : instruments.dim, 13, "start", width - 20);
     p.text(10, 18.6, name, instruments.mint, 13, "start", 66);
     [["U", spot.u, 100], ["V", spot.v, 200]].forEach(([letter, value, x]) => {
       p.text(x, 18.6, letter, instruments.low, 12, "start");
       p.number(value, { x: x + 12, y: 14, width: 76, size: 15, digits: 4 });
     });
-  }));
+  }, width);
 }
 
 export default {
@@ -31,6 +30,7 @@ export default {
   inputs: { mesh: Surface, face: input(number(), 0), u: input(number(), 0.5), v: input(number(), 0.5), angle: input(number(), 0) },
   outputs: { transform: transform(3) },
   config: { view: home },
+  view: ["view"],
   validate: { view: angles },
   execute({ inputs }) {
     if (Object.values(inputs).includes(null)) return null;
@@ -48,7 +48,7 @@ export default {
     const setting = (key, options) => instruments.scaleField(context, key, { width, ...options });
     return [
       ui.ports(solid({
-        mesh, view: config.view, height, placed, preview,
+        mesh, view: config.view, height, placed, preview, chosen: spot?.face,
         held: locked("u") && locked("v"), fixed: locked("angle"),
       }), { input: "mesh" }),
       ui.ports(spotted(mesh?.faces, spot, fault), { output: "transform" }),

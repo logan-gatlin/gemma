@@ -1,12 +1,11 @@
 #[cfg(test)]
 use gemma::words;
 use gemma::{
-    Connection, Endpoint, Error, Graph, GraphError, Interface, LiveGraph, Node, Ports, Shape,
-    Values,
+    Connection, Endpoint, Error, Graph, GraphError, LiveGraph, Node, Ports, Shape, Values,
 };
 #[cfg(test)]
 use serde_json::json;
-use std::collections::{BTreeMap, HashSet};
+use std::collections::HashSet;
 
 use super::stash::Note;
 
@@ -32,6 +31,7 @@ pub struct Document {
     pub(super) brought: Vec<Brought>,
     pub(super) loose: Loose,
     pub(super) note: Option<Note>,
+    pub(super) looked: bool,
 }
 
 fn compatible_ports(
@@ -84,45 +84,6 @@ fn match_inputs(options: &[Vec<usize>], count: usize) -> Vec<Option<usize>> {
     slots
 }
 
-fn prune_weights(candidate: &mut Graph, specs: &BTreeMap<String, Interface>) {
-    let connected: HashSet<_> = candidate
-        .connections
-        .iter()
-        .map(|c| (c.to.node.as_str(), c.to.port.as_str()))
-        .collect();
-    let mut retired = HashSet::new();
-    for node in &mut candidate.nodes {
-        let Some(spec) = specs.get(&node.id) else {
-            continue;
-        };
-        for group in spec.variadic.values() {
-            let Some(binding) = &group.weights else {
-                continue;
-            };
-            for name in &group.members {
-                if node.pinned_inputs.contains(name)
-                    || connected.contains(&(node.id.as_str(), name.as_str()))
-                {
-                    continue;
-                }
-                retired.insert(Endpoint {
-                    node: node.id.clone(),
-                    port: format!("{binding}.{name}"),
-                });
-                let Some(weights) = node.config.get_mut(binding) else {
-                    continue;
-                };
-                if let Some(map) = weights.as_object_mut() {
-                    map.remove(name);
-                }
-            }
-        }
-    }
-    candidate
-        .connections
-        .retain(|wire| !retired.contains(&wire.to));
-}
-
 impl Document {
     pub fn new(live: LiveGraph) -> Self {
         Self {
@@ -132,6 +93,7 @@ impl Document {
             brought: vec![],
             loose: Loose::default(),
             note: None,
+            looked: false,
         }
     }
 
@@ -177,9 +139,6 @@ impl Document {
         removing: bool,
         changed: &[String],
     ) -> Result<(), Error> {
-        if removing {
-            prune_weights(candidate, self.live.interfaces());
-        }
         loop {
             match self.live.update(candidate) {
                 Ok(()) => {
@@ -227,7 +186,6 @@ impl Document {
                 }
                 Err(err) => return Err(err),
             }
-            prune_weights(candidate, self.live.interfaces());
         }
     }
 
@@ -579,7 +537,6 @@ impl Document {
             graph.connections[index].from = std::mem::replace(&mut other.from, original.from);
         } else {
             graph.connections[index].to = to.clone();
-            prune_weights(&mut graph, self.live.interfaces());
         }
         self.commit_change(graph, &[original.to, to])
     }
@@ -597,13 +554,16 @@ impl Document {
     }
 
     pub fn set(&mut self, id: &str, values: Values) -> Result<(), Refusal> {
+        let nodes = self.graph.nodes.iter();
+        let at = nodes.clone().position(|n| n.id == id).ok_or(NODE_GONE)?;
+        let looked = self.live.look(&self.graph.nodes[at], &values);
+        if looked.map_err(|error| self.failure(error))? {
+            self.graph.nodes[at].config.extend(values);
+            self.looked = true;
+            return Ok(());
+        }
         let mut graph = self.graph.clone();
-        let node = graph
-            .nodes
-            .iter_mut()
-            .find(|n| n.id == id)
-            .ok_or(NODE_GONE)?;
-        node.config.extend(values);
+        graph.nodes[at].config.extend(values);
         self.commit_with(graph, false, &[id.to_owned()])
     }
 }
@@ -611,7 +571,6 @@ impl Document {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::shown::look;
 
     fn refresh(doc: &mut Document) {
         let ids = doc.live.interfaces().keys().cloned().collect::<Vec<_>>();
@@ -734,14 +693,13 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_pinned_row_outlives_its_cable_and_takes_its_weight_along() {
+    async fn a_pinned_row_outlives_its_cable() {
         let mut engine = gemma::Engine::new().unwrap();
         engine
             .register(
                 "rows",
                 r#"export default {
-                    config: { weights: {} },
-                    inputs: { in: variadic(number(), { weights: "weights" }) },
+                    inputs: { in: variadic(number()) },
                     outputs: { count: number() },
                     execute: () => ({ count: 1 }),
                 }"#,
@@ -756,21 +714,13 @@ mod tests {
         doc.graph = graph;
         let row = port("b", "in0");
         doc.open_input(port("b", "in")).unwrap();
-        for to in [row.clone(), port("b", "weights.in0")] {
-            doc.connect(port("a", "count"), to).unwrap();
-        }
-        doc.set("b", Values::from([("weights".into(), json!({"in0": 3}))]))
-            .unwrap();
+        doc.connect(port("a", "count"), row.clone()).unwrap();
         doc.disconnect(&row, true).unwrap();
         let spec = &doc.live.interfaces()["b"];
         assert_eq!(spec.pinned_input("in0"), Some(gemma::PinnedInput::Open));
-        assert_eq!(spec.config["weights"], json!({"in0": 3}));
-        assert_eq!(doc.graph.connections.len(), 1);
-        doc.remove_input(&row).unwrap();
-        let spec = &doc.live.interfaces()["b"];
-        assert!(spec.variadic["in"].members.is_empty());
-        assert_eq!(spec.config["weights"], json!({}));
         assert!(doc.graph.connections.is_empty());
+        doc.remove_input(&row).unwrap();
+        assert!(doc.live.interfaces()["b"].variadic["in"].members.is_empty());
     }
 
     #[tokio::test]
@@ -897,6 +847,8 @@ mod tests {
     async fn removing_a_middle_wire_keeps_the_other_weights_with_their_sources() {
         let mut doc = Document::demo().await.unwrap();
         let black = doc.add("color").unwrap();
+        doc.set(&black, Values::from([("brightness".into(), json!(0))]))
+            .unwrap();
         doc.connect(port(&black, "color"), port("mix-3", "in"))
             .unwrap();
         doc.set(
@@ -907,7 +859,6 @@ mod tests {
         doc.disconnect(&port("mix-3", "in1"), true).unwrap();
         let spec = &doc.live.interfaces()["mix-3"];
         assert_eq!(spec.variadic["in"].members, ["in0", "in2"]);
-        assert_eq!(spec.config["weights"], json!({"in0":1, "in2":3}));
         refresh(&mut doc);
         assert_eq!(
             doc.live.results()["mix-3"]["mean"],
@@ -921,10 +872,6 @@ mod tests {
             ["in0", "in2", "in3"]
         );
         doc.delete(&HashSet::from([black])).unwrap();
-        assert_eq!(
-            doc.live.interfaces()["mix-3"].config["weights"],
-            json!({"in0":1})
-        );
     }
 
     #[tokio::test]
@@ -946,19 +893,9 @@ mod tests {
         doc.connect(port(&empty_mix, "mean"), ghost).unwrap();
         let ids = ["mix-3".into()];
         doc.live.refresh(&ids).unwrap();
-        let frame = look(&mut doc.live, &ids, None);
-        assert_eq!(frame.displays["mix-3"]["active"], json!(["in0", "in1"]));
         assert_eq!(
             doc.live.interfaces()["mix-3"].variadic["in"].members,
             ["in0", "in1", "in2"]
-        );
-        doc.connect(port("color-1", "color"), port(&empty_mix, "in"))
-            .unwrap();
-        doc.live.refresh(&ids).unwrap();
-        let frame = look(&mut doc.live, &ids, None);
-        assert_eq!(
-            frame.displays["mix-3"]["active"],
-            json!(["in0", "in1", "in2"])
         );
     }
 
@@ -1051,7 +988,7 @@ mod tests {
         refresh(&mut doc);
         assert_eq!(
             doc.live.results()[&repeat]["repeated"],
-            json!([0, 0, 0, 0, 0, 0])
+            json!([1, 1, 0.5, 0.5, 0, 0])
         );
         assert_eq!(
             doc.live.results()["mix-3"]["mean"],
@@ -1144,25 +1081,15 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn moving_a_branch_keeps_its_siblings_and_prunes_only_the_vacated_weight() {
+    async fn moving_a_branch_keeps_its_siblings() {
         let mut doc = Document::demo().await.unwrap();
         let repeat = doc.add("repeat").unwrap();
         let original = doc.graph.connections[0].clone();
         doc.connect(original.from.clone(), port("mix-3", "in"))
             .unwrap();
-        doc.set(
-            "mix-3",
-            Values::from([("weights".into(), json!({"in0":2,"in1":3,"in2":4}))]),
-        )
-        .unwrap();
-
         let empty = port(&repeat, "samples");
         doc.rewire(original.clone(), empty.clone()).unwrap();
         assert_eq!(doc.graph.connections.len(), 3);
-        assert_eq!(
-            doc.live.interfaces()["mix-3"].config["weights"],
-            json!({"in1":3,"in2":4})
-        );
         assert!(
             doc.graph
                 .connections
@@ -1297,14 +1224,15 @@ mod tests {
         assert!(doc.live.interfaces().is_empty() && doc.graph.connections.is_empty());
         let color = doc.add("color").unwrap();
         let mix = doc.add("mix").unwrap();
-        assert!(doc.live.interfaces()[&mix].inputs.is_empty());
+        let rows = &doc.live.interfaces()[&mix].variadic["in"];
+        assert!(rows.members.is_empty());
         refresh(&mut doc);
         assert!(doc.live.results().contains_key(&color));
         assert!(doc.live.results()[&mix].is_empty());
         doc.connect(port(&color, "color"), port(&mix, "in"))
             .unwrap();
         refresh(&mut doc);
-        assert_eq!(doc.live.results()[&mix]["mean"], json!([0, 0, 0]));
+        assert_eq!(doc.live.results()[&mix]["mean"], json!([1, 0.5, 0]));
         doc.disconnect(&port(&mix, "in0"), true).unwrap();
         refresh(&mut doc);
         assert!(doc.live.results()[&mix].is_empty());

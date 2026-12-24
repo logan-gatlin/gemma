@@ -18,7 +18,6 @@ pub struct Scene {
     pub workspace: String,
     pub subject: String,
     pub config: Values,
-    pub open: bool,
     pub lit: bool,
     pub at: f64,
     pub item: usize,
@@ -47,7 +46,6 @@ const GROUP_CARDS: [(&str, &str); 6] = [
 pub struct State {
     pub config: Values,
     pub inputs: IndexMap<String, Source>,
-    pub open: bool,
     pub lit: bool,
     pub at: Option<f64>,
     pub module: Option<PathBuf>,
@@ -245,7 +243,7 @@ impl Gallery {
     pub(super) fn scenes(&self, options: &Options, out: &Path) -> Result<Vec<Scene>, String> {
         let entries = if options.nodes.is_empty() {
             if options.custom.is_some() {
-                return Err("--set, --input and --open need the name of a node".into());
+                return Err("--set and --input need the name of a node".into());
             }
             self.entries.iter().collect()
         } else {
@@ -285,7 +283,6 @@ impl Gallery {
                         .workspace(kind, state)
                         .map_err(|e| format!("{name}: {e}"))?,
                     config: state.config.clone(),
-                    open: state.open,
                     lit: state.lit,
                     at,
                     item: state.item,
@@ -298,7 +295,7 @@ impl Gallery {
             };
             if let Some(custom) = &options.custom {
                 if entry.kind == GROUP {
-                    return Err("--set, --input and --open need a node of a library".into());
+                    return Err("--set and --input need a node of a library".into());
                 }
                 add("custom", custom)?;
                 continue;
@@ -351,6 +348,25 @@ impl Gallery {
     }
 }
 
+fn color([r, g, b]: [f64; 3]) -> Values {
+    let value = r.max(g).max(b);
+    let range = value - r.min(g).min(b);
+    let sector = match value {
+        _ if range == 0. => 0.,
+        _ if value == r => (g - b) / range,
+        _ if value == g => 2. + (b - r) / range,
+        _ => 4. + (r - g) / range,
+    };
+    let saturation = if range == 0. { 0. } else { range / value };
+    [
+        ("hue", 60. * sector),
+        ("saturation", saturation),
+        ("brightness", value),
+    ]
+    .map(|(key, n)| (key.into(), json!(n)))
+    .into()
+}
+
 struct Plan<'a> {
     gallery: &'a Gallery,
     graph: Graph,
@@ -379,7 +395,12 @@ impl Plan<'_> {
                 Source::Boolean(on) => basic("@gemma/basics#toggle", "value", json!(on)),
                 Source::Number(n) => basic("@gemma/basics#number", "value", json!(n)),
                 Source::Text(text) => basic("@gemma/basics#text", "text", json!(text)),
-                Source::Color(rgb) => basic("@gemma/graphics#color", "color", json!(rgb)),
+                Source::Color(rgb) => Feed {
+                    node: "@gemma/graphics#color".into(),
+                    port: Some("color".into()),
+                    config: color(*rgb),
+                    inputs: IndexMap::new(),
+                },
                 Source::Node(feed) => feed.clone(),
             };
             let id = format!("source{}", self.graph.nodes.len());

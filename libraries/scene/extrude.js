@@ -74,6 +74,7 @@ export default {
   outputs: { mesh: Surface },
   labels: { inputs: { divisions: "Curve steps" } },
   config: { view: home },
+  view: ["view"],
   validate: { view: angles },
   execute({ inputs }) {
     if (Object.values(inputs).includes(null)) return null;

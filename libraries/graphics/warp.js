@@ -1,13 +1,14 @@
 import { choice, glance, gp, input, instruments, mediaError, number, texture, union, vector } from "@gemma/core";
 import { grip, pair, pin } from "./board.js";
 import { pass } from "./pass.js";
-import { outsides, taps } from "./resample.js";
+import { edgeKinds, taps } from "./resample.js";
 
 const push = `fn draw(at: vec2f) -> vec4f {
   let c = textureLoad(image0, vec2i(at), 0);
   let far = 2.0 * displayRGB(c.rgb / max(c.a, 1e-5)).rg - 1.0;
   return vec4f(c.a * sign(far) * max(vec2f(0), abs(far) - 0.006) / 0.994, 0, 1);
 }`;
+const along = `fn draw(at: vec2f) -> vec4f { return vec4f(vec2f(-1, 1) * textureLoad(image0, vec2i(at), 0).rg, 0, 1); }`;
 const place = `fn place(at: vec2f) -> vec2f {
   return at - settings.amount * textureSampleLevel(image1, smoothly, at / vec2f(textureDimensions(image0)), 0.0).rg;
 }
@@ -17,14 +18,14 @@ const folds = {
   repeated: "size * fract(place / size)",
   mirrored: "size * (1.0 - abs(1.0 - 2.0 * fract(0.5 * place / size)))",
 };
-const code = outside => place + taps(outside) + `fn cover(place: vec2f) -> f32 {
+const code = edges => place + taps(edges) + `fn cover(place: vec2f) -> f32 {
   let size = vec2f(textureDimensions(image0));
-  let both = ${outside === "clear" ? "saturate(place + 0.5) * saturate(size - place + 0.5)" : "vec2f(1)"};
+  let both = ${edges === "clear" ? "saturate(place + 0.5) * saturate(size - place + 0.5)" : "vec2f(1)"};
   return both.x * both.y;
 }
 fn soft(place: vec2f) -> vec4f {
   let size = vec2f(textureDimensions(image0));
-  return cover(place) * textureSampleLevel(image0, smoothly, ${folds[outside]} / size, 0.0);
+  return cover(place) * textureSampleLevel(image0, smoothly, ${folds[edges]} / size, 0.0);
 }
 fn draw(at: vec2f) -> vec4f {
   let half = vec2f(0.5, -0.5);
@@ -46,10 +47,12 @@ const { abs, ceil, floor, max, min, round, sign } = Math;
 const face = { width: 266, height: 166 }, rim = 12, center = [face.width / 2, face.height / 2];
 const both = amount => typeof amount === "number" ? [amount, amount] : amount;
 const scaleOf = ({ width, height }) => min((face.width - 2 * rim) / width, (face.height - 2 * rim) / height);
+const measured = map => map.texture.format === "rg32f";
+const reachOf = (map, { width, height }, [x, y]) => measured(map) ? [x * width / map.texture.width, y * height / map.texture.height] : [x, y];
 const pushes = new WeakMap();
 function pushOf(map) {
   const { width, height } = map.texture;
-  if (!pushes.has(map)) pushes.set(map, pass({ width, height, images: [map], code: push }));
+  if (!pushes.has(map)) pushes.set(map, pass({ width, height, images: [map], code: measured(map) ? along : push }));
   return pushes.get(map);
 }
 
@@ -69,7 +72,7 @@ function joined(links, spot) {
 }
 
 function thread(map, { width, height }, amount, [left, top, w, h]) {
-  const seen = glance(map);
+  const numbers = measured(map), seen = glance(map, numbers ? "rg32f" : "rgba8");
   if (!seen) return "M0 0";
   const key = [width, height, ...amount].join(), known = threads.get(seen.data);
   if (known?.key === key) return known.path;
@@ -78,8 +81,9 @@ function thread(map, { width, height }, amount, [left, top, w, h]) {
   const path = cells.map((count, axis) => {
     const field = new Float64Array(wide * (rows + 1)), lines = Array.from({ length: count + 1 }, () => new Map());
     for (let y = 0, i = 0; y <= rows; y++) for (let x = 0; x <= columns; x++, i++) {
-      const at = 4 * (min(seen.height - 1, floor(y / rows * seen.height)) * seen.width + min(seen.width - 1, floor(x / columns * seen.width)));
-      const far = 2 * seen.data[at + axis] / 255 - 1, push = sign(far) * max(0, abs(far) - 0.006) / 0.994 * seen.data[at + 3] / 255;
+      const at = (numbers ? 2 : 4) * (min(seen.height - 1, floor(y / rows * seen.height)) * seen.width + min(seen.width - 1, floor(x / columns * seen.width)));
+      const far = 2 * seen.data[at + axis] / 255 - 1;
+      const push = numbers ? (axis ? 1 : -1) * seen.data[at + axis] : sign(far) * max(0, abs(far) - 0.006) / 0.994 * seen.data[at + 3] / 255;
       field[i] = count * (axis ? y / rows + amount[1] * push / height : x / columns - amount[0] * push / width);
     }
     const value = k => max(0.02, min(count - 0.02, k));
@@ -116,15 +120,15 @@ export default {
   inputs: {
     image: texture(), map: texture(),
     amount: input(union(vector(2), number()), [100, 100]),
-    outside: input(choice(...outsides), "held"),
+    edges: input(choice(...edgeKinds), "held"),
   },
   validate: { amount: vector(2) },
   outputs: { image: texture() },
-  execute({ inputs: { image, map, amount, outside } }) {
-    if ([image, map, amount, outside].includes(null)) return null;
-    const [across, up] = both(amount), { width, height } = image.texture;
+  execute({ inputs: { image, map, amount, edges } }) {
+    if ([image, map, amount, edges].includes(null)) return null;
+    const [across, up] = reachOf(map, image.texture, both(amount)), { width, height } = image.texture;
     if (!across && !up) return { image };
-    return { image: pass({ width, height, images: [image, pushOf(map)], code: code(outside), settings: { amount: [across, -up] } }) };
+    return { image: pass({ width, height, images: [image, pushOf(map)], code: code(edges), settings: { amount: [across, -up] } }) };
   },
   actions: {
     push({ start, inputs, shift, dx, dy }) {
@@ -141,7 +145,7 @@ export default {
   display(context) {
     const { ports, output } = context, image = ports.image.value, map = ports.map.value, result = output("image");
     const amount = instruments.sample(context, "amount"), shown = image && map && amount && both(amount), locked = ports.amount.connected;
-    const scale = shown && scaleOf(image.texture), size = shown && [image.texture.width, image.texture.height].map(n => max(1, n * scale));
+    const pulled = shown && !measured(map), scale = shown && scaleOf(image.texture), size = shown && [image.texture.width, image.texture.height].map(n => max(1, n * scale));
     const tip = shown && shown.map((n, i) => max(10, min(2 * center[i] - 10, center[i] + (i ? -1 : 1) * n * scale)));
     const panel = instruments.picturePanel(null, {
       ...face, note: shown ? "" : "—", fault: result && mediaError(result),
@@ -150,21 +154,22 @@ export default {
         const frame = [...size.map((n, i) => center[i] - n / 2), ...size], line = `M${center.join(" ")}L${tip.join(" ")}`;
         p.draw.checks(...frame, 6);
         if (result) p.draw.image(result, ...frame);
-        const net = thread(map, image.texture, shown, frame);
+        const net = thread(map, image.texture, reachOf(map, image.texture, shown), frame);
         p.path(net, "#0b101370", 2.6);
         p.path(net, instruments.ivory + "d0", 1);
+        if (!pulled) return;
         p.draw.circle(...center, 4.4, { fill: "#0b1013b0" });
         p.path(line, "#0b1013b0", 4.6);
         p.path(line, instruments.amber, 2);
         p.draw.circle(...center, 2.8, { fill: instruments.amber });
         pin(p, tip, { locked, dot: instruments.amber });
       },
-      grips: shown && !locked ? [grip(tip, "push", 13)] : [],
+      grips: pulled && !locked ? [grip(tip, "push", 13)] : [],
     });
     return [
       instruments.mount(panel, { image: center[1] - 30, map: center[1] + 30 }, { image: center[1] }),
-      pair(context, "amount", ["Across", "Up"], { step: 1, unit: "px" }),
-      instruments.bank("outside", outsides, { labels: ["Clear", "Held", "Repeated", "Mirrored"] }),
+      pair(context, "amount", ["Across", "Up"], map && measured(map) ? { step: 0.01, unit: "×" } : { step: 1, unit: "px" }),
+      instruments.bank("edges", edgeKinds, { labels: ["Clear", "Held", "Repeated", "Mirrored"] }),
     ];
   },
 };

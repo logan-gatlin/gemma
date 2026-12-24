@@ -29,7 +29,7 @@ impl Fact {
         Self {
             file: file.to_owned(),
             turn: 0,
-            seconds: opened.as_ref().ok().map(|recording| recording.seconds()),
+            seconds: opened.as_ref().ok().map(|recording| recording.seconds),
             error: opened.err(),
             shape: vec![],
             whole: true,

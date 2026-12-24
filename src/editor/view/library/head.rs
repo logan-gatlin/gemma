@@ -1,7 +1,6 @@
 use super::*;
 
 const END: f32 = ADD_INSET + ADD_SIZE + 16.;
-const LIT: u32 = 0x343d42;
 
 impl Editor {
     pub(super) fn tray_head(&self, live: bool, cx: &mut Context<Self>) -> Div {
@@ -39,7 +38,7 @@ impl Editor {
             .rounded_full()
             .cursor_pointer()
             .hover(|s| s.bg(rgb(LIT)))
-            .child(symbol("more.svg", px(18.), 0xa9babc))
+            .child(symbol("more.svg", px(18.), TEXT))
             .when(self.popup.is_none(), |s| {
                 let area = div().absolute().inset_0();
                 let hint = "New node and packages";

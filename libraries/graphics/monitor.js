@@ -20,7 +20,7 @@ export function levels(mask, frame, settings) {
     if (column >= 0) sums[Math.floor(y / taps) * width + Math.floor(x / taps)] += level(seen, row * seen.width + column);
   }));
   const small = { ...size, stride: 1, first: 0, data: Uint8Array.from(sums, sum => sum / taps ** 2 + 0.5) };
-  return createTexture(size, coverage(small, size, { ...settings, feather: settings.feather * scale }));
+  return createTexture(size, coverage(small, size, settings));
 }
 
 export function monitors({ output }, feeds) {

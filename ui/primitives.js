@@ -82,6 +82,12 @@ class Element {
     this.data.drag = action;
     return this;
   }
+  edit(binding, { path, below, action, text, ...rules } = {}) {
+    this.data.edit = given({
+      binding: named(binding), path: path && writePath(path), below: below && writePath(below), action, text, rules: numberRules(rules),
+    });
+    return this;
+  }
   hover(style) {
     this.data.hover = style;
     return this;

@@ -16,6 +16,8 @@ use gpui_component::{
 };
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
+    #[cfg(not(test))]
+    gemma::carry_bun(include_bytes!(concat!(env!("OUT_DIR"), "/bun.zip")));
     if let Some(code) = profile::command().or_else(export::command) {
         std::process::exit(code);
     }
@@ -31,7 +33,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             eprintln!("Gemma could not load its fonts: {error}");
         }
         gpui_component::init(cx);
-        Editor::bind_library_keys(cx);
+        Editor::bind_keys(cx);
         Theme::change(ThemeMode::Dark, None, cx);
         Theme::update(cx, |theme| {
             theme.font_family = fonts::TEXT.into();

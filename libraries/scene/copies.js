@@ -1,123 +1,93 @@
-import { createMesh, mesh, number, readBuffer, transforms, union, vector, vectors } from "@gemma/core";
+import { createMesh, union } from "@gemma/core";
 import { bounds, drawing } from "@gemma/graphics";
-import { drawnAt, faultOf, placesOf, standing } from "./places.js";
-import { colorWidth, meshBox, once } from "./surface.js";
+import { numbersOf } from "./moved.js";
+import { drawnAt, faultOf, placesOf } from "./places.js";
+import { added, merged, product, Recipe, row, rowOf, spanOf, still, transformAt, withCopies } from "./recipe.js";
+import { meshBox, once } from "./surface.js";
 
-const { sqrt } = Math, { cross, dot, mix, times } = vectors;
-const mostTriangles = 300_000;
+const { max, min } = Math, most = 1_000_000, mostDrawings = 10_000;
 
 export const isMesh = value => value?.mesh !== undefined;
-const added = { copy: number(), color: vector(4) };
+export const geometryOf = thing => thing.geometry ?? thing;
 
 export function copiesOf(shape) {
-  if (shape?.union) return union(...shape.union.map(copiesOf));
-  return isMesh(shape) ? mesh({ ...shape.mesh, ...added }) : drawing();
+  if (shape.union) return union(...shape.union.map(copiesOf));
+  return isMesh(shape) ? withCopies(shape.mesh) : shape.items || shape.fields?.geometry ? shape : drawing();
 }
+
+const recipes = new WeakMap();
+export const recipeOf = mesh => recipes.get(mesh);
 
 const flatBox = once(drawing => {
   const box = bounds(drawing);
   return box && [[box[0], box[2]], [box[1], box[3]], [0, 0]];
 });
-export const boxOf = original => !isMesh(original) ? flatBox(original) : original.vertices ? meshBox(original) : null;
+const spanned = once(recipe => spanOf(boxOf(recipe.base), recipe.rows));
+const snug = once(recipe => spanOf(boxOf(recipe.base), recipe.rows, numbersOf(recipe.base, "position")));
+export function boxOf(original) {
+  if (!isMesh(original)) return flatBox(original);
+  const recipe = recipeOf(original);
+  return recipe ? spanned(recipe) : original.vertices ? meshBox(original) : null;
+}
+
+function boxAt(thing, tight) {
+  const geometry = geometryOf(thing), recipe = recipeOf(geometry), { placement } = thing;
+  if (!placement) return tight && recipe ? snug(recipe) : boxOf(geometry);
+  const { base, rows } = recipe ?? { base: geometry, rows: still };
+  return spanOf(boxOf(base), product(rowOf(placement), rows), tight && isMesh(base) && base.vertices ? numbersOf(base, "position") : undefined);
+}
+export const reachOf = (things, tight = false) => things.map(thing => boxAt(thing, tight)).filter(Boolean).reduce((all, box) =>
+  all ? all.map(([low, high], axis) => [min(low, box[axis][0]), max(high, box[axis][1])]) : box, null);
 
 export const holds = ["Origin", "Middle", "Base"];
-export function anchorOf(original, held) {
-  const box = held === "Origin" ? null : boxOf(original);
+export function anchorOf(things, held) {
+  const box = held === "Origin" ? null : reachOf(things, true);
   if (!box) return [0, 0, 0];
   const middle = box.map(([low, high]) => (low + high) / 2);
   return held === "Base" ? middle.with(1, box[1][0]) : middle;
 }
 
-export function painter(original) {
-  const size = colorWidth(original), own = size && readBuffer(original, "color");
-  return ({ color, opacity }, vertex) => {
-    const [r, g, b, a = 1] = own ? own.subarray(size * vertex, size * (vertex + 1)) : [1, 1, 1];
-    return [...mix([r, g, b], color, color[3]), a * opacity];
+function flatCopies(original, places, held) {
+  const recipe = new Recipe(original, null, places, () => anchorOf([original], held)), { rows } = recipe, layers = [];
+  for (let at = 0; at < rows.length; at += row)
+    layers.push(...drawnAt(original, transformAt(rows, at), rows.slice(at + 16, at + row), rows[at + 3]));
+  return { copies: { layers }, extent: spanned(recipe) };
+}
+
+function meshCopies(thing, places, anchor, made) {
+  const original = geometryOf(thing), inner = recipeOf(original), recipe = new Recipe(original, inner, places, anchor, thing.placement);
+  const copies = createMesh({ ...original.mesh, ...added }, () => {
+    made.broken = true;
+    const columns = merged(recipe);
+    made.broken = false;
+    return columns;
+  }, recipe.base.vertices * recipe.count, [], { outlives: true });
+  recipes.set(copies, recipe);
+  return copies;
+}
+
+function solidCopies(original, places, held) {
+  const things = Array.isArray(original) ? original : [original], made = {};
+  if (things.some(thing => !isMesh(geometryOf(thing)))) throw "Dots cannot be copied.";
+  const count = things.reduce((sum, thing) => sum + (places.length ?? 1) * (recipeOf(geometryOf(thing))?.count ?? 1), 0);
+  if (count > most) throw `This makes ${count.toLocaleString("en")} copies. At most ${most.toLocaleString("en")} work.`;
+  let hold;
+  const anchor = () => hold ??= anchorOf(things, held);
+  const copy = thing => {
+    const { placement, rig, ...rest } = thing, geometry = meshCopies(thing, places, anchor, made);
+    return isMesh(thing) ? geometry : { ...rest, geometry };
   };
-}
-
-export function facing({ x, y, z }) {
-  const ways = [cross(y, z), cross(z, x), cross(x, y)], mirrored = dot(x, ways[0]) < 0;
-  return { mirrored, normal: mirrored ? ways.map(way => times(way, -1)) : ways };
-}
-
-function meshCopies(original, places) {
-  const count = original.vertices, total = count * places.length, columns = {};
-  const size = spec => spec === "number" ? 1 : spec.length;
-  const maps = places.map(({ transform }) => {
-    const { x, y, z, origin } = transform, { mirrored, normal } = facing(transform);
-    return { transform, mirrored, position: [x, y, z, origin], normal: [...normal, [0, 0, 0]] };
-  });
-  function reader(name, width) {
-    const plain = readBuffer(original, name);
-    let turned;
-    return ({ mirrored }) => {
-      if (!mirrored || turned) return mirrored ? turned : plain;
-      turned = plain.slice();
-      for (let i = width; i + 2 * width <= turned.length; i += 3 * width) for (let c = i; c < i + width; c++)
-        [turned[c], turned[c + width]] = [plain[c + width], plain[c]];
-      return turned;
-    };
-  }
-  for (const [name, spec] of Object.entries(original.mesh)) {
-    if (name in added) continue;
-    const width = size(spec), read = reader(name, width), column = columns[name] = new Float32Array(width * total);
-    const moves = width === 3 && (name === "position" || name === "normal");
-    maps.forEach((map, k) => {
-      const given = read(map), start = width * count * k;
-      if (!moves) return column.set(given, start);
-      const [x, y, z, [ox, oy, oz]] = map[name], unit = name === "normal";
-      let rotation;
-      for (let i = 0; i < given.length; i += 3) {
-        const a = given[i], b = given[i + 1], c = given[i + 2];
-        let u = a * x[0] + b * y[0] + c * z[0] + ox, v = a * x[1] + b * y[1] + c * z[1] + oy, w = a * x[2] + b * y[2] + c * z[2] + oz;
-        if (unit) {
-          const length = sqrt(u * u + v * v + w * w);
-          if (length) u /= length, v /= length, w /= length;
-          else [u, v, w] = transforms.direction(rotation ??= transforms.rotation(map.transform), [a, b, c]);
-        }
-        column[start + i] = u, column[start + i + 1] = v, column[start + i + 2] = w;
-      }
-    });
-  }
-  const own = colorWidth(original), read = own && reader("color", own);
-  const copy = columns.copy = new Float32Array(total), paint = columns.color = new Float32Array(4 * total).fill(1);
-  places.forEach(({ color, opacity }, k) => {
-    copy.fill(k, count * k, count * (k + 1));
-    const given = own && read(maps[k]);
-    for (let i = 0; i < count; i++) {
-      const to = 4 * (count * k + i);
-      if (own) for (let c = 0; c < own; c++) paint[to + c] = given[own * i + c];
-      if (color[3]) for (let c = 0; c < 3; c++) paint[to + c] += (color[c] - paint[to + c]) * color[3];
-      paint[to + 3] *= opacity;
-    }
-  });
-  return columns;
-}
-
-function readable(copies) {
-  if (isMesh(copies)) try { readBuffer(copies, "copy"); } catch { return false; }
-  return true;
+  return Object.assign(made, { copies: Array.isArray(original) ? original.map(copy) : copy(original) });
 }
 
 const known = new WeakMap();
 export function copied(original, elements, held) {
   const own = known.get(original) ?? known.set(original, new WeakMap()).get(original), last = own.get(elements);
-  if (last?.held === held && (last.read ||= readable(last.copies))) return last;
-  const given = placesOf(elements), solid = isMesh(original);
-  const fault = faultOf(given) ?? (solid && original.vertices / 3 * given.length > mostTriangles ? "Too many triangles" : null);
+  if (last?.held === held && !last.broken) return last;
+  const single = !!elements.origin, places = single ? elements : placesOf(elements), flat = !!original.layers;
+  const fault = !single && faultOf(places, flat ? mostDrawings : most);
   if (fault) return { fault };
-  let places;
-  const made = {
-    held,
-    get places() {
-      if (places) return places;
-      const hold = anchorOf(original, held).map(n => -n);
-      return places = given.map(place => ({ at: place.position, color: place.color, opacity: place.opacity, transform: standing(place, hold) }));
-    },
-  };
-  made.copies = solid ? createMesh({ ...original.mesh, ...added }, () => meshCopies(original, made.places), original.vertices * given.length)
-    : { layers: made.places.flatMap(({ transform, color, opacity }) => drawnAt(original, transform, color, opacity)) };
+  const made = Object.assign((flat ? flatCopies : solidCopies)(original, places, held), { held });
   own.set(elements, made);
   return made;
 }

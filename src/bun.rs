@@ -12,7 +12,7 @@ use tempfile::NamedTempFile;
 
 mod bundle;
 mod preview;
-pub use bundle::bun_command;
+pub use bundle::{bun_command, carry_bun};
 pub use preview::{Ahead, Basis, NumberEntry, Presenter, PreviewFrame};
 
 #[derive(Default)]
@@ -182,7 +182,23 @@ pub(crate) enum Response {
 
 pub(crate) struct PlanStep {
     pub id: String,
-    pub json: Vec<u8>,
+    pub json: Arc<Vec<u8>>,
+    pub look: Vec<u8>,
+}
+
+impl PlanStep {
+    fn write(&self, whole: bool, bytes: &mut Vec<u8>) {
+        bytes.extend(b"{\"look\":");
+        bytes.extend(&self.look);
+        bytes.push(b',');
+        if whole {
+            bytes.extend(&self.json[1..]);
+        } else {
+            bytes.extend(b"\"id\":");
+            serde_json::to_writer(&mut *bytes, &self.id).expect("plan entry");
+            bytes.push(b'}');
+        }
+    }
 }
 
 #[derive(Default)]
@@ -200,12 +216,35 @@ impl Plan {
             .collect();
         let steps = steps
             .into_iter()
-            .map(|step| match old.get(step.id.as_str()) {
-                Some(same) if same.json == step.json => Arc::clone(same),
+            .map(|mut step| match old.get(step.id.as_str()) {
+                Some(same) if same.json == step.json => {
+                    if same.look == step.look {
+                        return Arc::clone(same);
+                    }
+                    step.json = same.json.clone();
+                    Arc::new(step)
+                }
                 _ => Arc::new(step),
             })
             .collect();
         Self { steps, hz }
+    }
+
+    fn with_look(&self, id: &str, look: &[u8]) -> Self {
+        let steps = self.steps.iter().map(|step| {
+            if step.id != id {
+                return step.clone();
+            }
+            Arc::new(PlanStep {
+                id: step.id.clone(),
+                json: step.json.clone(),
+                look: look.to_vec(),
+            })
+        });
+        Self {
+            steps: steps.collect(),
+            hz: self.hz,
+        }
     }
 
     fn has(&self, step: &Arc<PlanStep>) -> bool {
@@ -218,25 +257,27 @@ impl Plan {
     }
 
     fn request(&self, operation: &str, previous: Option<&Plan>) -> Vec<u8> {
-        let known: HashSet<_> = previous
+        let known: HashMap<_, _> = previous
             .filter(|plan| plan.hz == self.hz)
             .into_iter()
             .flat_map(|plan| &plan.steps)
-            .map(Arc::as_ptr)
+            .map(|step| (step.id.as_str(), step))
             .collect();
         let ids: Vec<_> = self.steps.iter().map(|step| &step.id).collect();
         let mut bytes = serde_json::to_vec(&(operation, ids)).expect("plan header");
         bytes.pop();
         bytes.extend(b",[");
-        let changed = self
-            .steps
-            .iter()
-            .filter(|step| !known.contains(&Arc::as_ptr(step)));
-        for (i, step) in changed.enumerate() {
-            if i > 0 {
+        let mut first = true;
+        for step in &self.steps {
+            let old = known.get(step.id.as_str());
+            if old.is_some_and(|old| Arc::ptr_eq(old, step)) {
+                continue;
+            }
+            if !std::mem::take(&mut first) {
                 bytes.push(b',');
             }
-            bytes.extend(&step.json);
+            let whole = old.is_none_or(|old| !Arc::ptr_eq(&old.json, &step.json));
+            step.write(whole, &mut bytes);
         }
         bytes.extend(format!("],{}]\n", self.hz).bytes());
         bytes
@@ -367,6 +408,16 @@ pub(crate) struct Bun {
     pub restarted: bool,
 }
 
+pub fn program(name: &str) -> PathBuf {
+    let name = format!("{name}{}", std::env::consts::EXE_SUFFIX);
+    let own = std::env::current_exe().unwrap_or_default();
+    let beside = own.ancestors().skip(1).map(|folder| folder.join(&name));
+    beside
+        .into_iter()
+        .find(|path| path.is_file())
+        .unwrap_or(name.into())
+}
+
 impl Bun {
     pub fn new(
         root: &Path,
@@ -409,6 +460,7 @@ impl Bun {
             "scripts":scripts.engine,
             "libraries":scripts.libraries,
             "apart":scripts.apart,
+            "programs":{"film": program("gemma-film"), "live": program("gemma-live")},
             "defaultHz":crate::DEFAULT_SIMULATION_HZ,
             "prelude":prelude,
             "ui":ui,
@@ -625,6 +677,18 @@ impl Bun {
         self.samples.forget(&plan);
         self.disabled.keep(&plan);
         self.plan = Some((operation, Arc::new(plan)));
+        Ok(())
+    }
+
+    pub fn look(&mut self, id: &str, look: &Value) -> Result<(), String> {
+        let Some(("live", plan)) = &self.plan else {
+            return Err("No live plan".into());
+        };
+        let bytes = serde_json::to_vec(look).map_err(|error| error.to_string())?;
+        let next = Arc::new(plan.with_look(id, &bytes));
+        self.request(&json!(["look", id, look]))?;
+        self.disabled.keep(&next);
+        self.plan = Some(("live", next));
         Ok(())
     }
 

@@ -58,6 +58,7 @@ export default {
   outputs: { path: path() },
   labels: { inputs: { corner: "Corner radius" } },
   config: { square: 100 },
+  view: ["square"],
   validate: { square: squareRule },
   pixels: false,
   execute({ inputs }) {

@@ -74,7 +74,7 @@ export default {
         ui.ports(input, { input: "point" }),
         ui.ports(ui.ports(screen.face, { input: "transform", at: screen.at(75) }), { output: "value", at: screen.window }),
       ], { gap: "joined" }),
-      instruments.bank("kind", kinds),
+      instruments.bank("kind", kinds, { width }),
       instruments.bank("to", ways, { labels: ["To world", "To local"] }),
     ];
   },

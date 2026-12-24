@@ -9,11 +9,11 @@ pub(super) struct Badge {
 
 const FAILURE: Badge = Badge {
     glyph: "!",
-    color: 0xff6565,
+    color: RED,
 };
 const VALIDATION: Badge = Badge {
     glyph: "?",
-    color: 0xffda54,
+    color: AMBER,
 };
 const WORST_FIRST: [Badge; 2] = [FAILURE, VALIDATION];
 const ONLY_THE_CARD: &str = "Only the card is affected. The node still runs.";
@@ -48,7 +48,7 @@ pub(super) fn badges(issues: &[Issue<'_>], scale: f32) -> Div {
                 .justify_center()
                 .rounded(unit(instruments::CONTROL_RADIUS))
                 .bg(rgb(BG))
-                .hover(|s| s.bg(rgb(0x303946)))
+                .hover(|s| s.bg(rgb(LIT)))
                 .font_family(fonts::TITLE)
                 .font_weight(FontWeight::BOLD)
                 .text_size(unit(16.))
@@ -59,9 +59,9 @@ pub(super) fn badges(issues: &[Issue<'_>], scale: f32) -> Div {
 
 impl Editor {
     pub(super) fn trouble(&self, id: &str, issues: &[Issue<'_>]) -> Option<gpui::Hsla> {
-        let blamed = self.blames(id).then_some(FAILURE);
-        let badge = blamed.or_else(|| issues.first().map(|issue| issue.badge));
-        badge.map(|badge| rgb(badge.color).into())
+        let blamed = self.blames(id).then_some(AMBER);
+        let ink = blamed.or_else(|| issues.first().map(|issue| issue.badge.color));
+        ink.map(|ink| rgb(ink).into())
     }
 
     pub(super) fn issues<'a>(
@@ -156,7 +156,7 @@ impl Editor {
         } else {
             bounds.left() - width - px(12.)
         };
-        let title = definition.metadata.name.clone();
+        let title = self.node_title(id)?;
         let home = home_of(&self.worker.snapshot.project, &definition.stem);
         let traces = issues.iter().map(|issue| issue.trace);
         let copy: Vec<_> = std::iter::once(&*title).chain(traces).collect();
@@ -177,22 +177,7 @@ impl Editor {
                         cx.write_to_clipboard(gpui::ClipboardItem::new_string(copy.clone()))
                     }),
             )
-            .child(
-                row()
-                    .size(px(22.))
-                    .justify_center()
-                    .cursor_pointer()
-                    .rounded(px(4.))
-                    .hover(|s| s.bg(rgb(0x353d49)))
-                    .child(symbol("close.svg", px(11.), TEXT))
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(|this, _, _, cx| {
-                            this.inspector = None;
-                            cx.notify();
-                        }),
-                    ),
-            );
+            .child(cross(cx, |this: &mut Self, _, _| this.inspector = None));
         let body = column()
             .id(gpui::SharedString::from(format!("trace-{id}")))
             .max_h(px(355.).min(view.height - px(70.)))
@@ -221,8 +206,7 @@ impl Editor {
                     .p(px(14.))
                     .gap(px(10.))
                     .border_t_1()
-                    .border_color(rgb(0x38404d))
-                    .text_size(px(13.))
+                    .border_color(rgb(EDGE))
                     .child(mark.text_color(rgb(issue.badge.color)))
                     .child(words)
             }));
@@ -230,18 +214,7 @@ impl Editor {
             gpui::anchored()
                 .position(point(x, bounds.top()))
                 .snap_to_window_with_margin(px(10.))
-                .child(
-                    column()
-                        .w(width)
-                        .bg(rgb(PANEL))
-                        .border_1()
-                        .border_color(rgb(0x485262))
-                        .rounded(px(9.))
-                        .shadow_lg()
-                        .occlude()
-                        .child(header)
-                        .child(body),
-                ),
+                .child(sheet().w(width).child(header).child(body)),
         )
     }
 }

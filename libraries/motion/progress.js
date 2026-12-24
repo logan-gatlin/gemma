@@ -31,6 +31,7 @@ export default {
   config: keys.config,
   inputs: { duration: input(number(), 1), ...keys.inputs },
   outputs: { progress: number() },
+  lasts: "duration",
   execute(context) {
     const { inputs: { duration }, previous, tick, simulationHz, saveState, rest } = context;
     const { held, pressed, reset } = keys.read(context), prior = previous?.state ?? null;

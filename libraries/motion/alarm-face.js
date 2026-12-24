@@ -1,7 +1,7 @@
 import { gp, instruments } from "@gemma/core";
 
 const width = 248, height = 90, room = 220, side = 18;
-export const status = 20 / height;
+export const status = 20 / height, counting = status + instruments.jack / height;
 
 const bars = [
   [0, 0, 16, 0], [16, 0, 16, 16], [16, 16, 16, 32], [0, 32, 16, 32],

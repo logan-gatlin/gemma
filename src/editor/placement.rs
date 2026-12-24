@@ -253,22 +253,7 @@ impl Editor {
             }
         }
         let mut moves = vec![];
-        for mut cards in canvases.into_values() {
-            let covers = |a: &Spot, b: &Spot| a.face.intersects(&b.face);
-            let hidden: Vec<_> = (0..cards.len())
-                .filter(|&i| {
-                    let others = cards.iter().enumerate().filter(|(j, _)| *j != i);
-                    others
-                        .into_iter()
-                        .any(|(_, (_, other))| covers(&cards[i].1, other))
-                })
-                .collect();
-            for i in hidden {
-                let (id, spot) = &mut cards[i];
-                if let Some(shut) = self.shut_card(id) {
-                    *spot = Spot::of(&shut, self.positions[&*id]);
-                }
-            }
+        for cards in canvases.into_values() {
             let spots: Vec<_> = cards.iter().map(|(_, spot)| *spot).collect();
             let ways = cards.into_iter().zip(part(&spots));
             moves.extend(ways.filter(|(_, way)| *way != Pos::default()));

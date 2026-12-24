@@ -1,0 +1,41 @@
+import { array, choice, input, instruments, string, ui } from "@gemma/core";
+import { bar, line, slips, tray, width } from "./slips.js";
+
+const letters = new Intl.Segmenter("en", { granularity: "grapheme" }), example = "A text in parts";
+const ways = {
+  Lines(text) {
+    const lines = text.split(/\r\n|\n|\r/);
+    if (!lines.at(-1)) lines.pop();
+    return lines;
+  },
+  Words: text => text.match(/\S+/g) ?? [],
+  Letters: text => Array.from(letters.segment(text), ({ segment }) => segment),
+  Mark: (text, mark) => !text ? [] : mark ? text.split(mark.trim() || mark).map(part => part.trim()) : [text],
+};
+
+export default {
+  name: "Split Text", accent: "#8fc7ff",
+  description: "Cut a text into a list of its lines, words or letters, or at each mark",
+  tags: ["separate", "cut", "comma", "separator", "delimiter", "lines", "words", "letters", "characters", "tokens", "explode", "string", "list"],
+  icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M1.8 6h4.6v6H1.8zM11.6 6h4.6v6h-4.6zM9 2.4v2.4M9 7.8v2.4M9 13.2v2.4"/>
+  </svg>`,
+  inputs: { text: string(), mark: input(string(), ",") },
+  config: { at: "Words" },
+  validate: { at: choice(...Object.keys(ways)) },
+  when: { mark: { at: "Mark" } },
+  outputs: { parts: array(string()) },
+  execute: ({ inputs: { text, mark }, config: { at } }) => text === null || at === "Mark" && mark === null ? null : { parts: ways[at](text, mark) },
+  display({ ports: { text }, output }) {
+    const { mint, dim } = instruments, preview = !text.connected, words = preview ? example : text.value, parts = preview ? ways.Words(example) : output("parts") ?? [];
+    const face = instruments.face(width, bar + 4 + tray, p => {
+      p.well(0, 0, width, bar);
+      p.text(10, 19.5, words === null ? "—" : line(words.slice(0, 80)), preview || words === null ? dim : mint, 13, "start", width - 20);
+      slips(p, parts.slice(0, 200), { top: bar + 4, preview, count: parts.length });
+    });
+    return [
+      ui.column([instruments.mount(ui.fixed(width, bar + 4 + tray, face), { text: bar / 2 }, { parts: bar + 4 + tray / 2 }), instruments.bank("at", Object.keys(ways), { label: "At", width })], { gap: "normal" }),
+      ui.ports(ui.textLine("mark"), { input: "mark" }),
+    ];
+  },
+};

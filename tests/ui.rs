@@ -1,8 +1,6 @@
-mod common;
-mod shown;
+use crate::{common, shown::look};
 use gemma::{Engine, Graph, embedded_ui};
 use serde_json::{Value, json};
-use shown::look;
 use std::{sync::Arc, time::Duration};
 
 fn editor() -> Engine {
@@ -27,10 +25,10 @@ async fn symbolic_readouts_keep_their_tree_across_samples() {
           display() {
             return [ui.column([
               ui.ports(ui.field(gp.text(++calls)), {input:"gain"}),
-              ui.details([ui.fill({width:180,height:68}, gp.column().gap(4).children([
+              ui.fill({width:180,height:68}, gp.column().gap(4).children([
                 gp.text("Level").height(28),
                 gp.readout(ui.output("level")).ports({output:"level",at:0.75}),
-              ]))], {id:"meter"})
+              ]))
             ])];
           },
         }"##,
@@ -54,7 +52,7 @@ async fn symbolic_readouts_keep_their_tree_across_samples() {
     let children = &tree[0]["children"];
     assert_eq!(children[0]["widget"]["root"]["text"], "1");
     assert_eq!(
-        children[1]["children"][0]["root"]["children"][1]["anchors"],
+        children[1]["root"]["children"][1]["anchors"],
         json!([{"output":"level","at":0.75}])
     );
 }
@@ -69,37 +67,39 @@ async fn nested_elements_share_the_validation_of_ports_and_actions() {
           display(context) {
             const field = gp.text("a");
             switch(context.config.bad) {
-              case 1: return [ui.details([ui.ports(ui.field(field.ports({input:"a"})),{input:"a"})])];
+              case 1: return [ui.column([ui.ports(ui.field(field.ports({input:"a"})),{input:"a"})])];
               case 2: field.ports({output:"wrong"}); break;
               case 3: field.ports({input:"a",at:1.01}); break;
               case 4: field.ports({}); break;
               case 5: field.onPress(ui.action("unknown")); break;
               case 6: field.onPress(ui.flip("bad")); break;
-              case 7: field.onDrag(ui.dragX("bad",{min:3,max:2})); break;
+              case 7: field.onDrag(ui.slide("bad",{min:3,max:2})); break;
               case 8: return [ui.fixed(0,12,field)];
               case 9: return [ui.field(gp.readout(ui.output("missing")))];
-              case 10: field.onPress(ui.hold("flag")).onDrag(ui.dragY("bad")); break;
+              case 10: field.onPress(ui.hold("flag")).onDrag(ui.slide("bad")); break;
               case 11: return [ui.field(gp.canvas(async () => {}))];
               case 12: return [ui.row([], {gap:-2})];
               case 13: return [ui.column([], {align:"between"})];
               case 14: return [ui.row([], {gpa:7})];
               case 15: return [ui.column([], {justify:"end"})];
               case 16: return [ui.number("bad", {compact:true,standalone:true})];
-              case 17: return [ui.colorEditor("bad", {compact:true})];
-              case 18: field.onDrag(ui.flick("bad")); break;
-              case 19: field.onPress(ui.flick("flag")); break;
-              case 20: field.onDrag(ui.scrub("flag")); break;
-              case 21: field.onDrag(ui.scrub("bad",{step:0})); break;
-              case 22: gp.linear("red","green",Infinity); break;
-              case 23: return [ui.row([], {gap:"tiny"})];
-              case 24: return [ui.legend("  ")];
-              case 25: return [instruments.plate(30,p=>p.input(31))];
-              case 26: return [instruments.plate(30,p=>{p.output(8);p.output(12)})];
-              case 27: return [ui.field(field, {label:1})];
-              case 28: return [ui.toggle("bad", {standalone:true})];
-              case 29: return [instruments.numberFace(context, "bad", {height:48,header:48}, ()=>{})];
-              case 30: return [instruments.numberFace(context, "bad", {}, "missing")];
-              case 31: field.onPress(ui.again()); break;
+              case 17: field.onDrag(ui.flick("bad")); break;
+              case 18: field.onPress(ui.flick("flag")); break;
+              case 19: field.onDrag(ui.scrub("flag")); break;
+              case 20: field.onDrag(ui.scrub("bad",{step:0})); break;
+              case 21: gp.linear("red","green",Infinity); break;
+              case 22: return [ui.row([], {gap:"tiny"})];
+              case 23: return [ui.legend("  ")];
+              case 24: return [ui.field(field, {label:1})];
+              case 25: return [ui.textLine("bad", {standalone:true})];
+              case 26: return [instruments.numberFace(context, "bad", {height:48,header:48}, ()=>{})];
+              case 27: return [instruments.numberFace(context, "bad", {}, "missing")];
+              case 28: field.onPress(ui.again()); break;
+              case 29: field.edit("bad").onPress(ui.flip("flag")); break;
+              case 30: field.edit("gone"); break;
+              case 31: field.edit("flag"); break;
+              case 32: field.edit("bad", {action:"unknown"}); break;
+              case 33: field.edit("bad", {min:3,max:2}); break;
               default: field.ports({input:"a",output:"v"}).onPress(ui.flip("flag"));
             }
             return [ui.field(gp.div().child(field))];
@@ -113,7 +113,7 @@ async fn nested_elements_share_the_validation_of_ports_and_actions() {
         "input or output",
         "unknown action",
         "boolean setting",
-        "drag range",
+        "range to slide",
         "Slot width",
         "unknown output",
         "press or a drag",
@@ -123,21 +123,23 @@ async fn nested_elements_share_the_validation_of_ports_and_actions() {
         "Unknown row option",
         "Unknown column option",
         "compact field",
-        "Compact layout",
         "boolean setting",
         "gesture",
         "number setting",
-        "scrub bounds",
+        "positive step",
         "gradient angle",
         "gap must be",
         "nonempty legend",
-        "on the plate",
-        "Duplicate output guide",
         "slot label",
         "Standalone registers",
         "below its header",
         "number face painter",
         "only an async execute",
+        "a drag or typing",
+        "unknown setting",
+        "a number or a text",
+        "unknown action",
+        "finite limits",
     ];
     let nodes = (0..reasons.len())
         .map(|i| json!({"id":format!("n{i}"),"kind":"bad","config":{"bad":i}}))
@@ -172,7 +174,7 @@ async fn actions_propose_atomic_patches_and_cannot_overwrite_driven_channels() {
         .unwrap();
     engine.register("pad",r#"
         export default {
-          inputs:{level:input(number(),0.1), tint:input(rgb(),[0,0.2,0])}, config:{count:0},
+          inputs:{level:input(number(),0.1), tint:input(components("r","g","b"),[0,0.2,0])}, config:{count:0},
           actions:{
             move(event) {
               if(!Object.isFrozen(event) || !Object.isFrozen(event.config.tint)) throw Error("mutable input");
@@ -207,6 +209,52 @@ async fn actions_propose_atomic_patches_and_cannot_overwrite_driven_channels() {
     for name in ["invalid", "missing", "later"] {
         assert!(live.ui_action("pad", name, &event).is_err());
     }
+}
+
+#[tokio::test]
+async fn a_card_says_which_value_a_typed_text_stands_for() {
+    let mut engine = editor();
+    engine
+        .register(
+            "cells",
+            r#"
+        export default {
+          config:{ title:"Old", words:["one","two"], amounts:[1.5,0.25] },
+          actions:{ fill:({path, text}) => ({ words:[text, typeof path[0], String(path[0] + 1)] }) },
+          display:({config:{title, words, amounts}}) => [ui.field(gp.row().children([
+            gp.text(title).edit("title"),
+            ...words.map((word, i) => gp.text(word).edit("words", { path:[i], below:[i + 1], action:"fill" })),
+            ...amounts.map((n, i) => gp.text(n).edit("amounts", { path:[i], format:"percentage", min:0, max:2 })),
+          ]))],
+        }"#,
+        )
+        .await
+        .unwrap();
+    let mut live = engine.live(&single("cells")).unwrap();
+    let display = &look(&mut live, &["n".into()], None).displays["n"];
+    let cells = display["widgets"][0]["root"]["children"]
+        .as_array()
+        .unwrap();
+    let rules = json!({"profile":"percentage","min":0,"max":2});
+    assert_eq!(cells[0]["edit"], json!({"binding":"title","text":"Old"}));
+    assert_eq!(
+        cells[2]["edit"],
+        json!({"binding":"words","path":"/1","below":"/2","action":"fill","text":"two"})
+    );
+    assert_eq!(
+        cells[4]["edit"],
+        json!({"binding":"amounts","path":"/1","rules":rules,"text":"25"})
+    );
+    let mut act = |name: &str, event: Value| json!(live.ui_action("n", name, &event).unwrap());
+    let typed = json!({"gesture":"type","begin":true,"binding":"title","path":"","rules":null,"text":"New"});
+    assert_eq!(act("$gemma.edit", typed), json!({"title":"New"}));
+    let typed = json!({"gesture":"type","begin":true,"binding":"amounts","path":"/1","rules":rules,"text":"300"});
+    assert_eq!(act("$gemma.edit", typed), json!({"amounts":[1.5,2]}));
+    let pasted = json!({"gesture":"paste","begin":true,"path":"/1","text":"a\tb\nc"});
+    assert_eq!(
+        act("fill", pasted),
+        json!({"words":["a\tb\nc","number","2"]})
+    );
 }
 
 #[tokio::test]
@@ -288,26 +336,25 @@ async fn package_imports_in_validation_use_the_last_accepted_toolkit() {
 }
 
 #[tokio::test]
-async fn automatic_anchors_respect_explicit_placement_and_split_component_groups() {
+async fn automatic_anchors_respect_explicit_placement() {
     let mut engine = editor();
     engine
         .register(
             "panel",
             r#"
         export default {
-          inputs:{level:input(number(),0), tint:input(rgb(),[0,0,0])},
-          outputs:{level:number(), tint:rgb(), signal:number()},
-          display:[ui.details([
+          inputs:{level:input(number(),0), tint:input(components("r","g","b"),[0,0,0])},
+          outputs:{level:number(), signal:number()},
+          display:[
             ui.fixed(200,120,gp.column().children([
-              gp.text("Level").onDrag(ui.dragY("level",{reverse:true})),
+              gp.text("Level").onDrag(ui.slide("level")),
               gp.readout(ui.output("signal")),
-              gp.text("Red").ports({input:"tint.r",output:"tint.r"}),
+              gp.text("Red").ports({input:"tint.r"}),
               gp.readout(ui.input("tint.g")),
-              gp.readout(ui.output("tint.b")),
-              gp.readout(ui.output("tint.b")),
+              gp.readout(ui.output("level")),
             ])),
             ui.ports(ui.field(gp.text("Out")),{output:"level"}),
-          ],{id:"panel"})],
+          ],
         }
     "#,
         )
@@ -316,25 +363,16 @@ async fn automatic_anchors_respect_explicit_placement_and_split_component_groups
     let mut live = engine.live(&single("panel")).unwrap();
     let d = &look(&mut live, &["n".into()], None).displays["n"];
     assert!(d["error"].is_null(), "{d}");
-    let main = &d["widgets"][0]["children"];
-    let nodes = &main[0]["root"]["children"];
+    let widgets = &d["widgets"];
+    let nodes = &widgets[0]["root"]["children"];
     assert_eq!(nodes[0]["anchors"], json!([{"input":"level"}]));
     assert_eq!(nodes[1]["anchors"], json!([{"output":"signal"}]));
-    assert_eq!(
-        nodes[2]["anchors"],
-        json!([{"input":"tint.r","output":"tint.r"}])
-    );
+    assert_eq!(nodes[2]["anchors"], json!([{"input":"tint.r"}]));
     assert_eq!(nodes[3]["anchors"], json!([{"input":"tint.g"}]));
-    assert!(nodes[4]["anchors"].is_null() && nodes[5]["anchors"].is_null());
-    assert_eq!(main[1]["output"], "level");
-    let rgb = &d["widgets"][1];
-    assert_eq!(rgb["components"], true);
-    let rows = rgb["children"].as_array().unwrap();
-    assert_eq!(rows.len(), 2);
-    assert_eq!(rows[0]["output"], "tint.g");
-    assert!(rows[0]["input"].is_null());
-    assert_eq!(rows[1]["input"], "tint.b");
-    assert_eq!(rows[1]["output"], "tint.b");
+    assert!(nodes[4]["anchors"].is_null());
+    assert_eq!(widgets[1]["output"], "level");
+    assert_eq!(widgets.as_array().unwrap().len(), 3);
+    assert_eq!(widgets[2]["input"], "tint.b");
 }
 
 #[tokio::test]
@@ -374,111 +412,6 @@ async fn toolkit_diagnostics_name_the_edited_file_and_prior_builders_still_work(
     assert!(result["error"].is_null(), "{result}");
     assert_eq!(result["widgets"][0]["root"]["children"][0]["text"], "Title");
     assert_eq!(result["widgets"][1]["root"]["text"], "Updated");
-}
-
-#[tokio::test]
-async fn repeated_collapsible_labels_do_not_share_expansion_keys() {
-    let mut engine = editor();
-    engine
-        .register(
-            "groups",
-            r#"
-        export default {
-          outputs:{a:number(),b:number()},
-          display:[
-            ui.details([ui.field(gp.text("A").ports({output:"a"}))],{label:"More"}),
-            ui.details([
-              ui.details([ui.field(gp.text("B").ports({output:"b"}))],{label:"More"})
-            ],{label:"More"})
-          ]
-        }
-    "#,
-        )
-        .await
-        .unwrap();
-    let mut live = engine.live(&single("groups")).unwrap();
-    let ids = ["n".into()];
-    let keys = |d: &Value| {
-        let w = &d["widgets"];
-        [
-            w[0]["id"].clone(),
-            w[1]["id"].clone(),
-            w[1]["children"][0]["id"].clone(),
-        ]
-    };
-    let before = keys(&look(&mut live, &ids, None).displays["n"]);
-    assert_eq!(before[0], "More");
-    assert_ne!(before[0], before[1]);
-    assert_ne!(before[0], before[2]);
-    assert_ne!(before[1], before[2]);
-    live.install_ui(&embedded_ui()).unwrap();
-    assert_eq!(before, keys(&look(&mut live, &ids, None).displays["n"]));
-}
-
-#[tokio::test]
-async fn lever_pivots_toward_the_printed_digit_and_keeps_its_bearing_fixed() {
-    let mut engine = editor();
-    engine
-        .register(
-            "lever",
-            r#"
-        export default {
-          config: {value:false},
-          display: ({config}) => [
-            ui.toggle("value"),
-            instruments.toggle("value", config.value, {compact:true}),
-          ],
-        }"#,
-        )
-        .await
-        .unwrap();
-    let graph = serde_json::from_value(json!({"nodes":[
-        {"id":"down","kind":"lever"},
-        {"id":"up","kind":"lever","config":{"value":true}}
-    ]}))
-    .unwrap();
-    let mut live = engine.live(&graph).unwrap();
-    let frame = look(&mut live, &["down".into(), "up".into()], None);
-    let center = |shape: &Value, axis: &str, size: &str| {
-        shape[axis].as_f64().unwrap() + shape[size].as_f64().unwrap() / 2.
-    };
-    for index in 0..2 {
-        let mut travel = vec![];
-        for id in ["down", "up"] {
-            let display = &frame.displays[id];
-            assert!(display["error"].is_null(), "{display}");
-            let face = &display["widgets"][index]["root"]["canvas"];
-            let commands = face["commands"].as_array().unwrap();
-            let digits: Vec<_> = commands.iter().filter(|cmd| cmd["op"] == "text").collect();
-            assert_eq!(digits.len(), 2);
-            let one = digits.iter().find(|d| d["text"] == "1").unwrap();
-            let zero = digits.iter().find(|d| d["text"] == "0").unwrap();
-            let pivot = commands
-                .iter()
-                .find(|c| c["op"] == "rect" && c["width"] == c["height"])
-                .unwrap();
-            let tip = commands
-                .iter()
-                .find(|c| c["op"] == "rect" && c.get("shadow").is_some())
-                .unwrap();
-            let axis = face["width"].as_f64().unwrap() / 2.;
-            let middle = face["height"].as_f64().unwrap() / 2.;
-            assert_eq!(one["x"], axis);
-            assert_eq!(zero["x"], axis);
-            assert_eq!(center(pivot, "x", "width"), axis);
-            assert_eq!(center(pivot, "y", "height"), middle);
-            assert_eq!(center(tip, "x", "width"), axis);
-            let y = center(tip, "y", "height");
-            assert!(tip["y"].as_f64().unwrap() > one["y"].as_f64().unwrap());
-            assert!(
-                y + tip["height"].as_f64().unwrap() / 2.
-                    < zero["y"].as_f64().unwrap() - zero["size"].as_f64().unwrap() * 0.7
-            );
-            assert_eq!(y < middle, id == "up");
-            travel.push(y - middle);
-        }
-        assert!((travel[0] + travel[1]).abs() < 0.001);
-    }
 }
 
 #[tokio::test]
@@ -1468,6 +1401,70 @@ async fn a_drag_knows_where_it_began_and_what_came_in_at_that_moment() {
 }
 
 #[tokio::test]
+async fn only_the_card_and_its_actions_see_a_view_setting_and_it_runs_nothing() {
+    let mut engine = editor();
+    for (view, inputs) in [
+        ("other", ""),
+        ("size", "inputs: { size: input(number(), 1) },"),
+    ] {
+        let source = format!("export default {{ {inputs} view: ['{view}'] }}");
+        let error = engine.register("wrong", source).await.unwrap_err();
+        assert!(error.to_string().contains(view), "{error}");
+    }
+    let source = r#"
+        let runs = 0;
+        const sees = ({ config }) => String("angle" in config);
+        export default {
+            config: { size: 2, angle: 10 }, view: ["angle"], validate: { angle: n => n < 100 },
+            inputs: context => ({ [sees(context)]: input(number(), 0) }),
+            outputs: context => ({ runs: number(), [sees(context)]: string() }),
+            labels: context => ({ title: sees(context) }),
+            execute: context => ({ runs: ++runs, false: sees(context) }),
+            actions: { turn: ({ start, config, dx }) => ({ angle: start.angle + dx, size: config.angle }) },
+            display: ({ config, output }) => [ui.field(gp.text(`${config.size} at ${config.angle}, run ${output("runs")}`))],
+        }"#;
+    engine.register("solid", source).await.unwrap();
+    let mut graph = single("solid");
+    let mut live = engine.live(&graph).unwrap();
+    let mut painter = gemma::Presenter::default();
+    let mut shows = |live: &mut gemma::LiveGraph, words: &str| {
+        live.step().unwrap();
+        let ids = ["n".to_owned()];
+        let card = live.prepare_preview(&ids, None, false)(&mut painter).unwrap();
+        let card = card.displays["n"].to_string();
+        assert!(card.contains(words), "{words}: {card}");
+        assert!(json!(live.refresh(&ids).unwrap()).is_boolean());
+    };
+    let angle = |angle: i64| gemma::Values::from([("angle".into(), json!(angle))]);
+    shows(&mut live, "2 at 10, run 1");
+    let spec = live.interfaces()["n"].clone();
+    assert!(spec.inputs.keys().eq(["false"]) && spec.outputs.keys().eq(["runs", "false"]));
+    assert_eq!(spec.labels.title.as_deref(), Some("false"));
+    assert_eq!(spec.config["angle"], 10);
+
+    assert!(live.look(&graph.nodes[0], &angle(20)).unwrap());
+    assert_eq!(live.interfaces()["n"].config["angle"], 20);
+    shows(&mut live, "2 at 20, run 1");
+    let turn = |live: &mut gemma::LiveGraph, dx: i64| {
+        let event = json!({"gesture":"drag","dx":dx,"dy":0,"begin":dx == 0});
+        live.ui_action("n", "turn", &event).unwrap()
+    };
+    turn(&mut live, 0);
+    assert!(live.look(&graph.nodes[0], &angle(22)).unwrap());
+    let turned = turn(&mut live, 5);
+    assert_eq!(json!(turned), json!({"angle":25,"size":22}));
+    assert!(live.look(&graph.nodes[0], &angle(200)).is_err());
+    assert!(!live.look(&graph.nodes[0], &turned).unwrap());
+
+    graph.nodes[0].config = angle(30);
+    live.update(&graph).unwrap();
+    shows(&mut live, "2 at 30, run 1");
+    graph.nodes[0].config.insert("size".into(), json!(3));
+    live.update(&graph).unwrap();
+    shows(&mut live, "3 at 30, run 2");
+}
+
+#[tokio::test]
 async fn a_control_edits_one_entry_of_a_list_and_shows_what_a_cable_brings() {
     let mut engine = editor();
     engine
@@ -1708,12 +1705,12 @@ async fn alarm_keeps_the_setting_while_counting_and_restores_it_when_ringing() {
     assert_eq!(before[1], ringing[1]);
     let parse = |text: &str| {
         json!({
-            "binding":"duration", "profile":"clock", "gesture":{"kind":"parse","text":text}
+            "binding":"duration", "rules":{"profile":"clock"}, "text":text
         })
     };
     for token in ["90.5", "90.5 s", "1:30.5", "00:01:30.500"] {
         assert_eq!(
-            live.ui_action("n", "$gemma.number", &parse(token)).unwrap()["duration"],
+            live.ui_action("n", "$gemma.edit", &parse(token)).unwrap()["duration"],
             90.5
         );
     }
@@ -1727,28 +1724,25 @@ async fn alarm_keeps_the_setting_while_counting_and_restores_it_when_ringing() {
         ("1e-3s", 0.001),
     ] {
         assert_eq!(
-            live.ui_action("n", "$gemma.number", &parse(token)).unwrap()["duration"].as_f64(),
+            live.ui_action("n", "$gemma.edit", &parse(token)).unwrap()["duration"].as_f64(),
             Some(expected),
             "{token}"
         );
     }
     for token in ["1:60", "1:60:00", "1::00", "1mi", "1xs"] {
-        assert!(live.ui_action("n", "$gemma.number", &parse(token)).is_err());
+        assert!(live.ui_action("n", "$gemma.edit", &parse(token)).is_err());
     }
 
     for (initial, pixels, expected) in [
-        (1., -40.0006, 0.),
-        (1., -39.9994, 0.),
-        (1., -41.0006, -0.025),
-        (1., 60.0009, 2.5),
-        (0.00001, 0., 0.00001),
+        (1., -40, 0.),
+        (1., -41, -0.025),
+        (1., 60, 2.5),
+        (0.00001, 0, 0.00001),
     ] {
-        let edit = json!({
-            "binding":"duration", "profile":"clock",
-            "gesture":{"kind":"scrub","initial":initial,"pixels":pixels,"fine":false}
-        });
+        let rules = json!({"profile":"clock", "from":initial});
+        let edit = json!({"binding":"duration", "rules":rules, "pixels":pixels});
         assert_eq!(
-            live.ui_action("n", "$gemma.number", &edit).unwrap()["duration"],
+            live.ui_action("n", "$gemma.edit", &edit).unwrap()["duration"],
             expected
         );
     }
@@ -1767,7 +1761,7 @@ async fn alarm_keeps_the_setting_while_counting_and_restores_it_when_ringing() {
         assert_eq!(alarm["formatted"], text);
         let token = alarm["editText"].as_str().unwrap();
         assert_eq!(
-            live.ui_action("n", "$gemma.number", &parse(token)).unwrap()["duration"],
+            live.ui_action("n", "$gemma.edit", &parse(token)).unwrap()["duration"],
             seconds
         );
     }
@@ -1956,18 +1950,18 @@ async fn duration_edits_round_trip_and_follow_the_displayed_unit() {
         .unwrap();
     let mut graph = single("timer");
     let mut live = engine.live(&graph).unwrap();
-    for (ms, unit, step) in [
-        (999., "ms", 1.),
-        (1000., "s", 100.),
-        (1500., "s", 100.),
-        (59999., "s", 100.),
-        (60000., "min", 6000.),
-        (90000., "min", 6000.),
-        (3599999., "min", 6000.),
-        (3600000., "h", 360000.),
-        (86399999., "h", 360000.),
-        (86400000., "d", 8640000.),
-        (86400001., "d", 8640000.),
+    for (ms, unit, next) in [
+        (999., "ms", 1000.),
+        (1000., "s", 1100.),
+        (1500., "s", 1600.),
+        (59999., "s", 60000.),
+        (60000., "min", 66000.),
+        (90000., "min", 96000.),
+        (3599999., "min", 3600000.),
+        (3600000., "h", 3960000.),
+        (86399999., "h", 86400000.),
+        (86400000., "d", 95040000.),
+        (86400001., "d", 95040001.),
     ] {
         graph.nodes[0]
             .config
@@ -1976,20 +1970,15 @@ async fn duration_edits_round_trip_and_follow_the_displayed_unit() {
         let frame = look(&mut live, &["n".into()], None);
         let field = &frame.displays["n"]["widgets"][0];
         assert_eq!(field["unit"], unit, "{field}");
-        let mut edit = |gesture: Value| {
-            live.ui_action(
-                "n",
-                "$gemma.number",
-                &json!({
-                    "binding":"time","profile":"duration","min":0.001,"gesture":gesture
-                }),
-            )
-            .unwrap()["time"]
+        let mut edit = |mut gesture: Value| {
+            gesture["binding"] = "time".into();
+            gesture["rules"] = json!({"profile":"duration","min":0.001});
+            live.ui_action("n", "$gemma.edit", &gesture).unwrap()["time"]
                 .as_f64()
                 .map(|n| (n * 1e9).round() / 1e6)
                 .unwrap()
         };
-        assert_eq!(edit(json!({"kind":"parse","text":field["editText"]})), ms);
+        assert_eq!(edit(json!({"text":field["editText"]})), ms);
         for (text, expected) in [
             ("1ms", 1.),
             ("2s", 2000.),
@@ -1999,30 +1988,24 @@ async fn duration_edits_round_trip_and_follow_the_displayed_unit() {
             ("0.5h", 1800000.),
             ("1d", 86400000.),
         ] {
-            assert_eq!(
-                edit(json!({"kind":"parse","text":text})),
-                expected,
-                "{text} in {unit}"
-            );
+            assert_eq!(edit(json!({"text":text})), expected, "{text} in {unit}");
         }
-        assert_eq!(edit(json!({"kind":"step","direction":1})), ms + step);
+        assert_eq!(edit(json!({"way":1})), next);
         if ms == 90_000. {
             assert_eq!(field["formatted"], "1.5");
-            assert_eq!(edit(json!({"kind":"parse","text":"1.25 s"})), 1250.);
-            assert_eq!(edit(json!({"kind":"parse","text":"0 ms"})), 1.);
-            assert_eq!(edit(json!({"kind":"parse","text":"3.7 ms"})), 3.7);
-            for (fine, expected) in [(false, 102_000.), (true, 91_200.)] {
-                assert_eq!(
-                    edit(json!({"kind":"scrub","initial":ms / 1000.,"pixels":20.0003,"fine":fine})),
-                    expected
-                );
+            assert_eq!(edit(json!({"text":"1.25 s"})), 1250.);
+            assert_eq!(edit(json!({"text":"0 ms"})), 1.);
+            assert_eq!(edit(json!({"text":"3.7 ms"})), 3.7);
+            for (pixels, expected) in [(20, 102_000.), (2, 91_200.)] {
+                let begin = json!({"begin":true, "pixels":pixels});
+                assert_eq!(edit(begin), expected);
             }
         }
     }
 }
 
 #[tokio::test]
-async fn calibrated_scrubs_drop_pointer_noise_and_keep_fractions() {
+async fn a_dragged_number_moves_by_round_steps_and_keeps_its_fraction() {
     let mut engine = editor();
     engine
         .register("n", "export default { config:{x:3} }")
@@ -2030,30 +2013,27 @@ async fn calibrated_scrubs_drop_pointer_noise_and_keep_fractions() {
         .unwrap();
     let mut live = engine.live(&single("n")).unwrap();
     let third = 1. / 3.;
-    for (profile, initial, pixels, fine, expected) in [
-        ("default", 3., 40.0006, false, 4.),
-        ("default", 3., -40.0006, false, 2.),
-        ("default", 3., 40.0006, true, 3.1),
-        ("default", 0.7, 4., false, 0.8),
-        ("percentage", 0.5, 40.0006, false, 0.6),
-        ("percentage", 1., 40.0006, false, 1.1),
-        ("percentage", 16., 40.0006, false, 18.),
-        ("duration", 0.003, 40.0006, false, 0.008),
-        ("default", 3., 40.5, false, 4.0125),
-        ("default", 3., 0.25, false, 3.0063),
-        ("default", third, 40.0006, false, third + 1.),
-        ("default", third, 0.0006, false, third),
-        ("default", 980., 40.0006, false, 1180.),
-        ("integer", 8., 8., false, 9.),
-        ("integer", 8., 10., false, 9.),
-        ("integer", 1000., 20., false, 1100.),
+    for (profile, initial, pixels, expected) in [
+        ("default", 3., 40., 4.),
+        ("default", 3., -40., 2.),
+        ("default", 3., 4., 3.1),
+        ("default", 3., 0.1, 3.0025),
+        ("default", 0.7, 4., 0.8),
+        ("percentage", 0.5, 40., 0.6),
+        ("percentage", 1., 40., 1.1),
+        ("percentage", 16., 40., 18.),
+        ("duration", 0.003, 40., 0.008),
+        ("default", third, 40., third + 1.),
+        ("default", third, 0., third),
+        ("default", 980., 40., 1180.),
+        ("integer", 8., 8., 9.),
+        ("integer", 8., 10., 9.),
+        ("integer", 1000., 20., 1100.),
     ] {
-        let edit = json!({
-            "binding":"x", "profile":profile,
-            "gesture":{"kind":"scrub","initial":initial,"pixels":pixels,"fine":fine}
-        });
+        let rules = json!({"profile":profile, "from":initial});
+        let edit = json!({"binding":"x", "rules":rules, "pixels":pixels});
         assert_eq!(
-            live.ui_action("n", "$gemma.number", &edit).unwrap()["x"].as_f64(),
+            live.ui_action("n", "$gemma.edit", &edit).unwrap()["x"].as_f64(),
             Some(expected),
             "{edit}"
         );
@@ -2081,7 +2061,7 @@ async fn number_profiles_reload_in_the_presenter_and_live_editor() {
             format: n => ({{text:String(n*{factor}),unit:"db"}}),
             parse: text => Number(text)/{factor},
             step: (n,d) => n+d*{factor},
-            scrub: (n,px,fine) => n+px*{factor}/(fine?10:1)
+            scrub: (n,px) => n+px*{factor}
           }};
           components.Gain = (_, context) => instruments.numberFace(context, "level",
             {{ format:"gain", height:80, header:10 * {factor} }},
@@ -2097,28 +2077,16 @@ async fn number_profiles_reload_in_the_presenter_and_live_editor() {
         assert_eq!(reading["text"], format!("{}db", 2 * factor));
         assert_eq!(reading["y"], 40 + 5 * factor);
         assert_eq!(dial["editText"], field["editText"]);
-        let mut edit = |gesture: Value| {
-            live.ui_action(
-                "n",
-                "$gemma.number",
-                &json!({
-                    "binding":"level","profile":"gain","gesture":gesture
-                }),
-            )
+        let mut edit = |mut gesture: Value| {
+            gesture["binding"] = "level".into();
+            gesture["rules"] = json!({"profile":"gain"});
+            live.ui_action("n", "$gemma.edit", &gesture)
         };
-        assert_eq!(
-            edit(json!({"kind":"parse","text":"30"})).unwrap()["level"],
-            30 / factor
-        );
-        assert_eq!(
-            edit(json!({"kind":"step","direction":-1})).unwrap()["level"],
-            2 - factor
-        );
-        assert_eq!(
-            edit(json!({"kind":"scrub","initial":8,"pixels":20,"fine":true})).unwrap()["level"],
-            8 + 2 * factor
-        );
-        assert!(edit(json!({"kind":"parse","text":"bad"})).is_err());
+        assert_eq!(edit(json!({"text":"30"})).unwrap()["level"], 30 / factor);
+        assert_eq!(edit(json!({"way":-1})).unwrap()["level"], 2 - factor);
+        let pulled = edit(json!({"begin":true,"pixels":3})).unwrap();
+        assert_eq!(pulled["level"], 2 + 3 * factor);
+        assert!(edit(json!({"text":"bad"})).is_err());
     }
 }
 
@@ -2221,8 +2189,7 @@ async fn number_profiles_preserve_edit_tokens_and_numeric_types() {
       display:[
         instruments.number("level"), instruments.number("ratio",{format:"percentage"}),
         instruments.number("time",{format:"duration"}), instruments.number("count",{format:"integer"}),
-        ui.number("big"), ui.number("tiny"), ui.readout(ui.bind("level")),
-        ui.number("items",{path:[0]}), ui.readout(ui.bind("count"),{compact:true})
+        ui.number("big"), ui.number("tiny"), ui.number("items",{path:[0]})
       ]
     }"#).await.unwrap();
     let mut live = engine.live(&single("fields")).unwrap();
@@ -2237,24 +2204,15 @@ async fn number_profiles_preserve_edit_tokens_and_numeric_types() {
     assert_eq!(w[3]["formatted"], "32");
     assert_eq!(w[4]["formatted"], "1.000e120");
     assert_eq!(w[5]["formatted"], "-1.000e-110");
-    assert_eq!(w[6]["formatted"], "1.235");
-    assert_eq!(w[7]["formatted"], "0.1235");
-    assert_eq!(w[8]["formatted"], "32.000");
+    assert_eq!(w[6]["formatted"], "0.1235");
     for (i, value) in [1.2345678901234567, 0.29, 0.000001, 32., 1e120, -1e-110]
         .into_iter()
         .enumerate()
     {
         let key = w[i]["binding"].as_str().unwrap();
-        let result = live
-            .ui_action(
-                "n",
-                "$gemma.number",
-                &json!({
-                    "binding":key,"profile":w[i]["profile"],
-                    "gesture":{"kind":"parse","text":w[i]["editText"]}
-                }),
-            )
-            .unwrap();
+        let rules = json!({"profile":w[i]["profile"]});
+        let typed = json!({"binding":key, "rules":rules, "text":w[i]["editText"]});
+        let result = live.ui_action("n", "$gemma.edit", &typed).unwrap();
         assert_eq!(result[key].as_f64(), Some(value));
     }
 }

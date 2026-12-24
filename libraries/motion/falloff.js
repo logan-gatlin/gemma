@@ -13,9 +13,9 @@ function placesOf(elements) {
 
 function fieldOf(values) {
   const { shape, mode, center, reach, soft, angle, tilt } = values, line = shape === "Line";
-  if (settings.some(key => values[key] === null) || (line && (angle === null || tilt === null))) return null;
+  if (shape === null || mode === null || center === null || reach === null || soft === null || line && (angle === null || tilt === null)) return null;
   return {
-    center: [center[0], center[1], center[2] ?? 0], reach, soft: Math.max(0, soft),
+    center: positionOf(center), reach, soft: Math.max(0, soft),
     normal: line ? directionOf(angle, tilt) : null, edge: mode === "Edge",
   };
 }

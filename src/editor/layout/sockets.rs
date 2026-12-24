@@ -4,7 +4,6 @@ enum Line {
     Control,
     Fraction(f32),
     Offset(f32),
-    Parked(f32),
 }
 
 struct Mount {
@@ -35,7 +34,6 @@ impl Mount {
             Line::Control => item.axis(),
             Line::Fraction(f) => item.bounds.size.height * f,
             Line::Offset(y) => px(y),
-            Line::Parked(y) => item.tray.unwrap_or_default().lip() + px(y),
         }
     }
 
@@ -69,16 +67,6 @@ impl Sockets {
             sockets.include([mount.input.is_some(), mount.output.is_some()]);
             sockets.mounts.push(mount);
         };
-        if !item.folded.is_empty() {
-            for (i, pair) in item.folded.iter().enumerate() {
-                add(
-                    pair.input.as_deref(),
-                    pair.output.as_deref(),
-                    Line::Parked((i as f32 + 0.5) * CONTROL_HEIGHT),
-                );
-            }
-            return sockets;
-        }
         let mut widget = widget;
         while let Widget::Ports {
             input,
@@ -149,51 +137,76 @@ impl Sockets {
     }
 }
 
+#[derive(Clone, Copy)]
+struct End {
+    first: Pixels,
+    last: Pixels,
+    foot: Pixels,
+}
+
+impl End {
+    fn join(&mut self, other: Self) {
+        self.first = self.first.min(other.first);
+        if other.last + other.foot > self.last + self.foot {
+            (self.last, self.foot) = (other.last, other.foot);
+        }
+    }
+
+    fn moved(self, by: Pixels) -> Self {
+        Self {
+            first: self.first + by,
+            last: self.last + by,
+            ..self
+        }
+    }
+}
+
 #[derive(Default)]
 pub(super) struct Span {
-    ends: [Option<(Pixels, Pixels)>; 2],
+    ends: [Option<End>; 2],
 }
 
 impl Span {
-    pub fn include(&mut self, item: &WidgetLayout, top: Pixels) {
+    fn join(&mut self, side: usize, end: End) {
+        self.ends[side].get_or_insert(end).join(end);
+    }
+
+    pub fn include(&mut self, item: &WidgetLayout, top: Pixels, feet: &[Vec<f32>; 2]) {
         for mount in &item.sockets.mounts {
-            let mut y = mount.y(item);
-            if matches!(mount.line, Line::Parked(_)) {
-                y = y.min(item.bounds.size.height - px(CONTROL_HEIGHT * 0.5));
-            }
-            let y = top + y;
-            for (end, index) in self.ends.iter_mut().zip([mount.input, mount.output]) {
-                if index.is_some() {
-                    let (first, last) = end.get_or_insert((y, y));
-                    *first = (*first).min(y);
-                    *last = (*last).max(y);
+            let y = top + mount.y(item);
+            for (side, index) in [mount.input, mount.output].into_iter().enumerate() {
+                if let Some(index) = index {
+                    let foot = px(feet[side][index]);
+                    self.join(
+                        side,
+                        End {
+                            first: y,
+                            last: y,
+                            foot,
+                        },
+                    );
                 }
             }
         }
-        let end = top + item.tray.map_or(px(f32::MAX), |_| item.axis());
         let mut rows = Self::default();
         for child in &item.children {
-            rows.include(child, top + child.bounds.top());
+            rows.include(child, top + child.bounds.top(), feet);
         }
-        for (side, rows) in self.ends.iter_mut().zip(rows.ends) {
-            if let Some((first, last)) = rows {
-                let (above, below) = side.get_or_insert((first.min(end), last.min(end)));
-                *above = (*above).min(first);
-                *below = (*below).max(last.min(end));
+        for (side, rows) in rows.ends.into_iter().enumerate() {
+            if let Some(rows) = rows {
+                self.join(side, rows);
             }
         }
     }
 
     pub fn place_after(&mut self, row: Self, mut top: Pixels) -> Pixels {
         for (above, next) in self.ends.iter().zip(row.ends) {
-            if let (Some((_, previous)), Some((first, _))) = (above, next) {
-                top = top.max(*previous + px(2. * PORT_RADIUS) - first);
+            if let (Some(above), Some(next)) = (above, next) {
+                top = top.max(above.last + above.foot + px(PORT_RADIUS) - next.first);
             }
         }
         for (end, next) in self.ends.iter_mut().zip(row.ends) {
-            if let Some((first, last)) = next {
-                *end = Some((top + first, top + last));
-            }
+            *end = next.map(|next| next.moved(top)).or(*end);
         }
         top
     }

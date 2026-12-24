@@ -1,8 +1,8 @@
 {
   "sound": {
     "playing": {"config": {"path": "tests/sounds/beat.opus"}, "at": 1.3},
-    "loop": {"config": {"path": "tests/sounds/beat.opus", "loop": true}, "inputs": {"position": 7.3}, "at": 0.5},
-    "ended": {"config": {"path": "tests/sounds/beat.opus"}, "at": 30},
+    "loop": {"config": {"path": "tests/sounds/beat.opus"}, "inputs": {"position": 7.3}, "at": 0.5},
+    "ended": {"config": {"path": "tests/sounds/beat.opus", "loop": false}, "at": 30},
     "wired": {"inputs": {"path": "tests/sounds/beat.opus", "position": 0.4, "loop": false}, "at": 0.5},
     "missing": {"config": {"path": "tests/sounds/gone.wav"}, "at": 0.5, "error": "There is no such file"},
     "strange": {"config": {"path": "tests/images/cutout.png"}, "at": 0.5, "error": "This file is not a sound"}
@@ -28,6 +28,27 @@
     "band": {"config": {"pass": "Band", "resonance": 8}, "inputs": {"sound": {"node": "@gemma/sound#tone", "port": "sound"}}, "at": 0.5},
     "notch": {"config": {"pass": "Notch"}, "inputs": {"sound": {"node": "@gemma/sound#tone", "port": "sound"}}, "at": 0.5},
     "wired": {"inputs": {"sound": {"node": "@gemma/sound#tone", "port": "sound"}, "frequency": 12000, "resonance": 20}, "at": 0.5}
+  },
+  "echo": {
+    "sounding": {"inputs": {"sound": {"node": "@gemma/sound#tone", "port": "sound"}}, "at": 0.5},
+    "dense": {"config": {"time": 0.02, "feedback": 0.95}, "inputs": {"sound": {"node": "@gemma/sound#tone", "port": "sound"}}, "at": 0.5},
+    "once": {"config": {"time": 2.6, "feedback": 0.1}, "inputs": {"sound": {"node": "@gemma/sound#tone", "port": "sound"}}, "at": 0.5},
+    "wired": {"inputs": {"sound": {"node": "@gemma/sound#tone", "port": "sound"}, "time": 0.25, "feedback": 0.7}, "at": 0.5}
+  },
+  "room": {
+    "sounding": {"inputs": {"sound": {"node": "@gemma/sound#tone", "port": "sound"}}, "at": 0.5},
+    "closet": {"config": {"size": 1.5, "decay": 0.2}, "inputs": {"sound": {"node": "@gemma/sound#tone", "port": "sound"}}, "at": 0.5},
+    "cathedral": {"config": {"size": 60, "decay": 7}, "inputs": {"sound": {"node": "@gemma/sound#tone", "port": "sound"}}, "at": 0.5},
+    "wired": {"inputs": {"sound": {"node": "@gemma/sound#tone", "port": "sound"}, "size": 5, "decay": 0.8}, "at": 0.5}
+  },
+  "sound-mix": {
+    "one": {"inputs": {"sound0": {"node": "@gemma/sound#sound", "port": "sound", "config": {"path": "tests/sounds/beat.opus"}}}, "at": 1.1},
+    "several": {"config": {"levels": {"sound0": 0.4, "sound2": 0}}, "inputs": {"sound0": {"node": "@gemma/sound#sound", "port": "sound", "config": {"path": "tests/sounds/beat.opus"}}, "sound1": {"node": "@gemma/sound#tone", "port": "sound"}, "sound2": {"node": "@gemma/sound#sound", "port": "sound", "config": {"path": "tests/sounds/beat.opus"}}, "sound3": {"node": "@gemma/sound#sound", "port": "sound"}}, "at": 1.1}
+  },
+  "pan": {
+    "left": {"config": {"position": -0.7}, "inputs": {"sound": {"node": "@gemma/sound#tone", "port": "sound"}}, "at": 0.5},
+    "right": {"config": {"position": 1}, "inputs": {"sound": {"node": "@gemma/sound#tone", "port": "sound"}}, "at": 0.5},
+    "wired": {"inputs": {"sound": {"node": "@gemma/sound#tone", "port": "sound"}, "position": 0.3}, "at": 0.5}
   },
   "level": {
     "playing": {"inputs": {"sound": {"node": "@gemma/sound#sound", "port": "sound", "config": {"path": "tests/sounds/beat.opus"}}}, "at": 1.1},

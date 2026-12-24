@@ -9,29 +9,71 @@ impl Editor {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(current) = self.path_setting(&target).map(str::to_owned) else {
-            return;
-        };
-        let root = self.worker.snapshot.project.root.clone();
         let kind = filters.first().map_or("files", |(kind, _)| kind).to_owned();
         let endings = filters.iter().flat_map(|(_, endings)| endings);
         let wish = Wish {
             errand: Errand::File,
-            kind: kind.clone(),
+            kind,
             endings: endings.map(|ending| ending.to_lowercase()).collect(),
         };
+        self.choose_for(target, wish, window, cx);
+    }
+
+    pub(in crate::editor::view) fn choose_folder(
+        &mut self,
+        target: Target,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let wish = Wish {
+            errand: Errand::Folder,
+            kind: "Folders".into(),
+            endings: vec![],
+        };
+        self.choose_for(target, wish, window, cx);
+    }
+
+    fn choose_for(
+        &mut self,
+        target: Target,
+        wish: Wish,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(current) = self.path_setting(&target).map(str::to_owned) else {
+            return;
+        };
+        let root = self.worker.snapshot.project.root.clone();
+        let (errand, kind) = (wish.errand, wish.kind.clone());
         self.drop_all();
         self.controls.wanting = Some(target);
         self.file_bar
-            .update(cx, |bar, cx| bar.choose(Errand::File, window, cx));
-        let start = move || beside(&root, &current, projects::folders(&kind));
+            .update(cx, |bar, cx| bar.choose(errand, window, cx));
+        let start = move || {
+            let known = projects::folders(&kind);
+            match errand {
+                Errand::Folder => Start::at(inside(&root, &current, known), String::new()),
+                _ => {
+                    let (folder, name) = beside(&root, &current, known);
+                    Start::at(folder, name)
+                }
+            }
+        };
         self.browse_files(wish, start, window, cx);
     }
 
     pub(super) fn set_file(&mut self, path: PathBuf, cx: &mut Context<Self>) {
-        let Some(target) = self.controls.wanting.take() else {
-            return;
-        };
+        if let Some(target) = self.controls.wanting.take() {
+            self.set_path(target, path, cx);
+        }
+    }
+
+    pub(in crate::editor::view) fn set_path(
+        &mut self,
+        target: Target,
+        path: PathBuf,
+        cx: &mut Context<Self>,
+    ) {
         let root = self.worker.snapshot.project.root.clone();
         let path = apart(move || home::within(&root, &path));
         self.controls.choosing = Some(cx.spawn(async move |this, cx| {
@@ -62,12 +104,20 @@ fn beside(root: &Path, current: &str, known: Vec<PathBuf>) -> (PathBuf, String) 
     (folder.to_owned(), names::name(Path::new(current)))
 }
 
+fn inside(root: &Path, current: &str, known: Vec<PathBuf>) -> PathBuf {
+    let present = (!current.is_empty()).then(|| root.join(current));
+    let mut folders = present.into_iter().chain(known);
+    let folder = folders.find(|dir| is_folder(dir));
+    folder.unwrap_or_else(|| root.to_owned())
+}
+
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;
 
     #[test]
-    fn a_file_is_looked_for_beside_the_present_one_then_where_the_last_one_was() {
+    fn a_file_is_looked_for_beside_the_present_one_a_folder_inside_it_then_where_the_last_one_was()
+    {
         let project = tempfile::tempdir().unwrap();
         let root = project.path();
         let [assets, last] = ["assets", "last"].map(|name| root.join(name));
@@ -77,7 +127,13 @@ mod tests {
         let folder = |current| beside(root, current, known.to_vec()).0;
         assert_eq!(folder("assets/gone.png"), assets);
         assert_eq!(folder("/no such folder/a.png"), last);
-        assert_eq!([folder("gone.png"), folder("")], [last.clone(), last]);
+        assert_eq!(
+            [folder("gone.png"), folder("")],
+            [last.clone(), last.clone()]
+        );
         assert_eq!(beside(root, "", vec![]).0, root);
+        let folder = |current| inside(root, current, known.to_vec());
+        assert_eq!([folder("assets"), folder("gone")], [assets, last]);
+        assert_eq!(inside(root, "", vec![]), root);
     }
 }

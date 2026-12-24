@@ -1,4 +1,5 @@
-import { array, boolean, choice, mesh, number, optional, string, struct, texture, transform, union, vector } from "@gemma/core";
+import { array, boolean, choice, literal, mesh, number, optional, string, struct, texture, transform, union, vector } from "@gemma/core";
+import { spots } from "./places.js";
 
 export const modes = ["Directional", "Ambient", "Point", "Spot"];
 export const lightShape = struct({
@@ -9,23 +10,23 @@ export function lightFrom(around, above) {
   const [a, b] = [around, above].map(n => n * Math.PI / 180);
   return [Math.sin(a) * Math.cos(b), Math.sin(b), Math.cos(a) * Math.cos(b)];
 }
-export const shaderShape = struct({ source: string() }, "surface shader");
-export const standard = `fn shade(s: Surface) -> vec3f {
+export const shaderShape = struct({
+  source: string(), numbers: array(number()), images: array(struct({ picture: optional(texture()) })), lists: array(struct({ numbers: array(number()) })),
+}, "surface shader");
+export const standard = Object.freeze({
+  source: `fn shade(s: Surface) -> vec3f {
   return s.lit;
-}`;
-export const surfaceType = `struct Surface {
-  color: vec3f, lit: vec3f, normal: vec3f, position: vec3f, depth: f32, uv: vec2f,
-  meshUV: vec2f, face: u32, objectID: u32,
-}`;
+}`, numbers: [0, 0, 0, 0], images: [], lists: [],
+});
 
-export const geometry = mesh({ position: vector(3), normal: vector(3) });
+export const geometry = mesh({ position: vector(3), normal: vector(3) }), solid = union(geometry, spots);
 export const placement = union(transform(2), transform(3));
 export const materialShape = struct({
   tint: vector(4), image: optional(texture()), shader: optional(shaderShape),
-  roughness: optional(number()), metal: optional(number()), environment: optional(texture()), alpha: optional(choice("Cutout", "Blend")),
+  roughness: optional(number()), metal: optional(number()), environment: optional(texture()), alpha: optional(choice("Cutout", "Blend")), repeat: optional(boolean()),
 }, "material");
 export const objectShape = struct({
-  geometry, placement: optional(placement), material: optional(materialShape),
+  geometry: solid, placement: optional(placement), material: optional(materialShape),
 }, "object");
 
-export const thingsShape = union(geometry, array(geometry), objectShape, array(objectShape));
+export const thingsShape = union(spots, geometry, array(union(geometry, literal(null))), objectShape, array(union(objectShape, literal(null))));

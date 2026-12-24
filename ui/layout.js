@@ -9,18 +9,6 @@ function slot({ width, height, grow = false, label }, root) {
   return { type: "surface", width, height, grow, ...(label ? { label } : {}), root: root.build(width, height) };
 }
 
-function axisDrag(type, binding, { min = 0, max = 1, step, reverse = false } = {}) {
-  if (
-    !Number.isFinite(min) ||
-    !Number.isFinite(max) ||
-    !(min < max) ||
-    !Number.isFinite(max - min) ||
-    (step !== undefined && !(Number.isFinite(step) && step > 0))
-  )
-    throw RangeError("Expected a finite drag range and a positive step");
-  return { type, binding, min, max, reverse, ...(step === undefined ? {} : { step }) };
-}
-
 function group(type, children, options = {}) {
   if (!Array.isArray(children)) throw TypeError("Expected an array of widgets");
   if (options === null || typeof options !== "object" || Array.isArray(options))
@@ -45,22 +33,13 @@ function group(type, children, options = {}) {
   return { type, children, ...packing };
 }
 
-const captioned = new Set(["number", "readout", "labelValue", "channel", "weight", "surface"]);
+const captioned = new Set(["number", "readout", "labelValue", "surface", "select", "textEditor"]);
 
 function ports(widget, ends) {
   if (isElement(widget)) return widget.ports(ends);
   if (captioned.has(widget?.type)) widget = { ...widget, label: "" };
-  const wrap = (widget, location, at) => ({
-    ...location, ...(at === undefined ? {} : { at }), type: "ports", widget,
-  });
-  const guides = widget?.guides;
-  if (!guides || ends?.at !== undefined) return wrap(widget, ends);
-  const { output, ...incoming } = ends, { input } = incoming;
-  const at = input !== undefined ? guides.input : guides.output;
-  if (input !== undefined && output !== undefined && guides.input !== guides.output) {
-    return wrap(wrap(widget, incoming, at), { output }, guides.output);
-  }
-  return wrap(widget, ends, at);
+  const at = ends?.at ?? widget?.middle;
+  return { ...ends, ...(at !== undefined && { at }), type: "ports", widget };
 }
 
 function legend(label) {
@@ -68,7 +47,16 @@ function legend(label) {
   return { type: "legend", text: label };
 }
 
-const writePath = path => path.map(step => "/" + String(step).replaceAll("~", "~0").replaceAll("/", "~1")).join("");
+const given = options => Object.fromEntries(Object.entries(options).filter(([, value]) => value !== undefined));
+function named(key) {
+  if (typeof key !== "string" || !key) throw TypeError("Expected a binding name");
+  return key;
+}
+function writePath(path) {
+  if (!Array.isArray(path) || !path.length || !path.every(step => typeof step === "string" || Number.isInteger(step) && step >= 0))
+    throw TypeError("Expected a path of keys and indexes");
+  return path.map(step => "/" + String(step).replaceAll("~", "~0").replaceAll("/", "~1")).join("");
+}
 const readPath = path => (path || "").split("/").slice(1).map(step => step.replaceAll("~1", "/").replaceAll("~0", "~"));
 const valueAt = (value, path) => readPath(path).reduce((part, step) =>
   part !== null && typeof part === "object" && Object.hasOwn(part, step) ? part[step] : undefined, value);
@@ -83,18 +71,22 @@ function replaceAt(value, path, next) {
 }
 
 const numberProfiles = Object.create(null);
+function numberRules({ format = "default", unit, from, min, max, step }) {
+  if (typeof format !== "string" || !numberProfiles[format]) throw TypeError("Unknown number format " + format);
+  const limits = [min, max, step].filter(n => n !== undefined);
+  if (![from ?? 0, ...limits].every(Number.isFinite) || min > max || step <= 0)
+    throw RangeError("Expected finite limits and a positive step");
+  if (step !== undefined && !["default", "integer", "scientific"].includes(format)) throw TypeError("The number format " + format + " has its own step");
+  if (format === "integer" && !limits.every(Number.isSafeInteger)) throw TypeError("Expected whole limits and a whole step");
+  return given({ profile: format === "default" ? undefined : format, unit, from, min, max, step });
+}
 
 const ui = (() => {
-  const ref = kind => key => {
-    if (typeof key !== "string" || !key) throw TypeError("Expected a binding name");
-    return { kind, key };
-  };
-  const bind = ref("config");
+  const ref = kind => key => ({ kind, key: named(key) });
   const edit =
     type =>
-    (target, options = {}) => {
-      const source = typeof target === "string" ? bind(target) : target;
-      if (!["input", "config"].includes(source.kind)) throw TypeError("Cannot edit an output");
+    (key, options = {}) => {
+      const binding = named(key);
       if (options.format !== undefined) {
         if (options.profile !== undefined) throw TypeError("Supply one number format");
         const { format, ...rest } = options;
@@ -111,10 +103,7 @@ const ui = (() => {
       if ("precise" in options && (!numeric || typeof options.precise !== "boolean"))
         throw TypeError("Expected a boolean precise option on a number");
       if (options.path !== undefined) {
-        if (!numeric || !Array.isArray(options.path) || !options.path.length ||
-            !options.path.every(step => typeof step === "string" || (Number.isInteger(step) && step >= 0)))
-          throw TypeError("Expected a path of keys and indexes to a number");
-        if (source.kind !== "config") throw TypeError("A number inside a setting has no input");
+        if (!numeric) throw TypeError("Only a number has a path");
         options = { ...options, path: writePath(options.path) };
       }
       if ("compact" in options && typeof options.compact !== "boolean")
@@ -140,17 +129,10 @@ const ui = (() => {
       ) {
         throw TypeError("Expected a nonempty list of choices");
       }
-      return { ...options, type, binding: source.key };
+      return { ...options, type, binding };
     };
-  const preview =
-    type =>
-    (source, options = {}) => {
-      if (type === "readout" && "compact" in options && typeof options.compact !== "boolean")
-        throw TypeError("Expected a boolean compact option");
-      return { ...options, type, source };
-    };
+  const preview = type => (source, options = {}) => ({ ...options, type, source });
   return Object.freeze({
-    slot,
     fixed: (width, height, root) => slot({ width, height }, root),
     fill: ({ width = fieldSize.width, height = fieldSize.height, label }, root) =>
       slot({ width, height, grow: true, label }, root),
@@ -160,7 +142,7 @@ const ui = (() => {
     hold: binding => ({ type: "hold", binding }),
     flick: binding => ({ type: "flick", binding }),
     flip: binding => ({ type: "flip", binding }),
-    increment: binding => ({ type: "increment", binding }),
+    open: (name, panel) => ({ type: "open", name, panel }),
     learn: (binding, wish = {}) => ({ type: "learn", binding, wish }),
     device: (binding, of = "sound") => ({ type: "device", binding, of }),
     file(binding, { filters = [] } = {}) {
@@ -170,27 +152,21 @@ const ui = (() => {
         throw TypeError("Expected filters such as [\"Images\", [\"png\", \"jpg\"]]");
       return { type: "file", binding, filters };
     },
-    dragX: (binding, options) => axisDrag("dragX", binding, options),
-    dragY: (binding, options) => axisDrag("dragY", binding, options),
-    scrub(binding, { min, max, step = 0.1, from } = {}) {
-      if (![min, max, from].every(n => n === undefined || Number.isFinite(n)) ||
-          min > max || !Number.isFinite(step) || step <= 0)
-        throw RangeError("Expected finite scrub bounds and a positive step");
-      return { type: "scrub", binding, step, ...(min == null ? {} : { min }), ...(max == null ? {} : { max }), ...(from == null ? {} : { from }) };
+    folder: binding => ({ type: "folder", binding }),
+    slide(binding, { min = 0, max = 1, ...rules } = {}) {
+      if (!(min < max) || !Number.isFinite(max - min)) throw RangeError("Expected a finite range to slide over");
+      return { type: "slide", binding, rules: numberRules({ min, max, ...rules }) };
     },
+    scrub: (binding, { step = 0.1, ...rules } = {}) => ({ type: "scrub", binding, rules: numberRules({ step, ...rules }) }),
     action: (name, data) => ({ type: "action", name, ...(data === undefined ? {} : { data }) }),
     again: () => ({ type: "action", name: "$gemma.again" }),
-    bind,
     input: ref("input"),
     output: ref("output"),
     number: edit("number"),
     readout: preview("readout"),
-    toggle: edit("toggle"),
     select: edit("select"),
     textEditor: edit("textEditor"),
     textLine: edit("textLine"),
-    colorEditor: edit("colorEditor"),
-    color: preview("color"),
     labelValue: (label, value) => ({
       type: "labelValue",
       label: String(label),
@@ -200,29 +176,25 @@ const ui = (() => {
     ports, legend,
     row: (children, options) => group("row", children, options),
     column: (children, options) => group("column", children, options),
-    details: (children, options = {}) => ({
-      id: options.id ?? options.label ?? JSON.stringify(children.map(c => c.binding ?? c.type)),
-      ...options,
-      type: "details",
-      children,
-    }),
   });
 })();
 
-function defaultDisplay({ config, ports }, locals) {
+const isColor = shape => shape.name === "color" || !!shape.union?.every(isColor);
+function defaultDisplay(context, locals, words) {
+  const { config, ports } = context;
   return Object.entries(config).flatMap(([key, value]) => {
-    const local = locals.get(key);
-    if (local?.color) return [ui.colorEditor(key)];
+    const local = locals.get(key), label = words(key);
+    if (local && isColor(local.shape)) return [ui.ports(colors.field(context, key), { input: key })];
     if (local?.components) return [ui.ports(ui.column(value.map((_, i) => {
       const port = key + "." + (Array.isArray(local.components) ? local.components[i] : i);
       return ports[port].connected ? instruments.incoming(port)
         : ui.ports(ui.number(key, { path: [i] }), { input: port });
     })), { input: key })];
     const options = local?.shape.union?.map(member => member.literal);
-    if (options?.every(option => typeof option === "string")) return [ui.select(key, { options })];
-    if (typeof value === "string") return [ui.textEditor(key)];
-    if (typeof value === "number") return [ui.number(key)];
-    if (typeof value === "boolean") return [ui.toggle(key)];
+    if (options?.every(option => typeof option === "string")) return [ui.select(key, { options, label })];
+    if (typeof value === "string") return [ui.textEditor(key, { label })];
+    if (typeof value === "number") return [ui.number(key, { label })];
+    if (typeof value === "boolean") return [instruments.bank(key, [false, true], { label })];
     return [];
   });
 }

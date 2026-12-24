@@ -2,7 +2,7 @@ import { glance, gp, input, instruments, light, mediaError, number, texture, ui 
 import { grip, pin } from "./board.js";
 import { budget, pass } from "./pass.js";
 
-const { ceil, floor, log, max, min, round } = Math;
+const { ceil, floor, hypot, log, max, min, round } = Math;
 const most = 120, group = 14;
 const strides = { rgba16f: 8, r8: 1 };
 
@@ -77,7 +77,11 @@ function sheets(shelf, tick, span) {
 }
 
 const well = { width: 214, height: 172 }, gap = 6, width = 2 * well.width + gap;
-const box = { left: 13, bottom: well.height - 25, width: 122, height: 88 }, way = [64, -50];
+const box = { left: 13, bottom: well.height - 27, width: 122, height: 88 }, way = [64, -50], ahead = way.map(n => n / hypot(...way));
+function time(seconds) {
+  const { text, unit } = instruments.formatNumber("duration", round(seconds * 1000) / 1000);
+  return `${Number(Number(text).toPrecision(3))} ${unit}`;
+}
 const share = length => min(1, log(1 + 20 * max(0, length)) / log(201));
 
 export default {
@@ -135,11 +139,14 @@ export default {
       const net = lines(map, ([x, y], age) => back(age).map((n, i) => n + [x * w, y * h][i]));
       p.path(net, "#0b1013a0", 3);
       p.path(net, mint, 1.2);
-      p.path(`M${corner(0).join(" ")}L${knob.join(" ")}`, "#0b1013b0", 4.6);
-      p.path(`M${corner(0).join(" ")}L${knob.join(" ")}`, amber, 2);
+      const color = locked ? low : amber, far = part * hypot(...way), aside = (along, out) => corner(0).map((n, i) => n + ahead[i] * along + [-ahead[1], ahead[0]][i] * out);
+      for (const along of [0, far]) p.line(...aside(along, 3), ...aside(along, 10.5), color, 1.2);
+      p.span(aside(0, 8), aside(far, 8), color);
+      const label = time(length), room = well.width - 8 - instruments.measure(label) * 12;
+      const [x, y] = aside(min(far / 2, (room - aside(0, 13)[0]) / ahead[0]), 13);
+      p.text(x, y + 7, label, color, 12, "start");
       pin(p, knob, { locked, dot: amber });
-      const between = instruments.formatNumber("duration", Number((round(1000 * report.every) / 1000).toPrecision(3)), { compact: true });
-      p.text(12, well.height - 9, `${report.kept} ${report.kept === 1 ? "picture" : "pictures"}, ${between.text}${between.unit ? " " + between.unit : ""} apart`, low, 11, "start", well.width - 24);
+      p.text(12, well.height - 9, `${report.kept} ${report.kept === 1 ? "picture" : "pictures"}, ${time(report.every)} apart`, low, 11, "start", well.width - 24);
     });
     return [
       instruments.mount(fault ? instruments.picturePanel(null, { width, height: well.height, fault })

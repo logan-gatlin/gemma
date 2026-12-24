@@ -166,7 +166,7 @@ impl Editor {
                     .rounded(u(DETAIL_RADIUS))
                     .bg(rgba((INSIDE << 8) | 0xd8))
                     .text_size(u(11.))
-                    .text_color(rgb(0x9fadb2))
+                    .text_color(rgb(MUTED))
                     .child(format!("Group of {nodes}")),
             )
             .when(quiet, |s| {
@@ -212,9 +212,8 @@ impl Editor {
         let header = instruments::header(
             symbol("group.svg", u(16.), IVORY),
             name.unwrap_or_else(|| instruments::title(title.unwrap_or(&group.name), scale)),
-            data.layout.header.size.height,
+            data.layout,
             scale,
-            data.layout.ports.inset,
         )
         .when(title.is_some() && !typing, |s| {
             s.relative()
@@ -222,6 +221,8 @@ impl Editor {
         });
         let issues = troubles.iter().flat_map(|trouble| &trouble.issues);
         let issues: Vec<_> = issues.copied().collect();
+        let rolls = self.film_share(&group.id);
+        let header = header.children(rolls.map(|share| self.film_ring(&group.id, share, cx)));
         let header = if let Some(trouble) = troubles.first() {
             let node = trouble.id.to_owned();
             header.child(
@@ -239,13 +240,14 @@ impl Editor {
                     ),
             )
         } else {
-            header.child(instruments::grip(scale))
+            header.when(rolls.is_none(), |s| s.child(instruments::grip(scale)))
         };
         let lines = [
             self.trouble(&group.id, &issues),
             self.chosen(data).then(|| rgb(BLUE).into()),
         ];
-        self.shell(Housing::Panel, data.layout, cx)
+        self.shell(Housing::Panel, cx)
+            .child(self.rails(data.layout))
             .child(header)
             .child(self.window_inside(data, group, &troubles))
             .children(self.port_labels(data, true, false, cx))
@@ -266,11 +268,10 @@ impl Editor {
         let header = instruments::header(
             symbol(icon, px(16. * scale), IVORY),
             instruments::title(title, scale),
-            data.layout.header.size.height,
+            data.layout,
             scale,
-            data.layout.ports.inset,
         );
-        self.shell(Housing::Panel, data.layout, cx)
+        self.shell(Housing::Panel, cx)
             .child(header.child(instruments::grip(scale)))
             .children(self.port_labels(data, true, true, cx))
             .children(outlines(
@@ -294,7 +295,7 @@ impl Editor {
         let current = open.last()?;
         let graph = &self.worker.snapshot.graph;
         let name = |id: &str| graph.group(id).map_or("", |group| group.name.as_str());
-        let slash = || div().flex_none().text_color(rgb(0x697384)).child("/");
+        let slash = || div().flex_none().text_color(rgb(DIM)).child("/");
         let mut trail = row().min_w_0().gap(px(2.)).text_size(px(13.)).child(
             row()
                 .relative()
@@ -303,8 +304,8 @@ impl Editor {
                 .justify_center()
                 .rounded_full()
                 .cursor_pointer()
-                .hover(|s| s.bg(rgb(0x2d333e)))
-                .child(symbol("back.svg", px(13.), 0xc6cedb))
+                .hover(|s| s.bg(rgb(LIT)))
+                .child(symbol("back.svg", px(13.), TEXT))
                 .child(controls::full_label(
                     div().absolute().inset_0(),
                     "back".into(),
@@ -328,7 +329,7 @@ impl Editor {
                 .rounded(px(6.))
                 .cursor_pointer()
                 .text_color(rgb(MUTED))
-                .hover(|s| s.bg(rgb(0x2d333e)).text_color(rgb(TEXT)))
+                .hover(|s| s.bg(rgb(LIT)).text_color(rgb(TEXT)))
                 .child(
                     library::one_line(div())
                         .max_w(px(140.))
@@ -355,7 +356,7 @@ impl Editor {
                 .rounded(px(6.))
                 .cursor(CursorStyle::IBeam)
                 .font_weight(FontWeight::MEDIUM)
-                .hover(|s| s.bg(rgb(0x2d333e)))
+                .hover(|s| s.bg(rgb(LIT)))
                 .child(
                     library::one_line(div())
                         .max_w(px(180.))

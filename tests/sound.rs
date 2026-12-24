@@ -55,12 +55,13 @@ const NODES: &[(&str, &str)] = &[
     ),
     (
         "clip",
-        "config: { path: 'tune.wav' }, outputs: { sound: sound(), length: number() },
-        execute({ config: { path }, openSound, report }) {
+        "config: { path: 'tune.wav', loop: false }, outputs: { sound: sound(), length: number() }, lasts: 'length',
+        execute({ config: { path, loop }, openSound, report }) {
             const file = openSound(path);
             if (!file) return null;
             report(file.shape);
-            return { sound: createSound('clip', { file: path, position: performance.now() / 1000 }), length: file.seconds };
+            const now = performance.now() / 1000;
+            return { sound: createSound('clip', { file: path, position: loop ? now % file.seconds : now }), length: file.seconds };
         }",
     ),
     (
@@ -271,7 +272,7 @@ fn a_node_hears_what_was_played() {
 #[test]
 fn a_file_opens_beside_the_ticks_and_again_when_it_changes() {
     let mut lab = Lab::new(
-        json!({"clip": ["clip"], "out": ["speaker"]}),
+        json!({"clip": ["clip"], "ramp": ["ramp"], "out": ["speaker"]}),
         &["clip.sound > out.sounds"],
     );
     let path = lab.folder.path().join("tune.wav");
@@ -320,6 +321,9 @@ fn a_file_opens_beside_the_ticks_and_again_when_it_changes() {
         lab.step();
         result(lab, "length") == "1"
     });
+    let feeds = lab.live.reel("ramp").unwrap();
+    assert_eq!((feeds.seconds, feeds.sound), (Some(1.), true));
+    assert!(feeds.nodes.contains("clip"));
 }
 
 #[test]
@@ -350,6 +354,45 @@ fn a_film_holds_the_sound_of_its_files_to_the_sample() {
 }
 
 #[test]
+fn a_looped_film_never_leaves_its_picture() {
+    let folder = tempfile::tempdir_in("target").unwrap();
+    let tune = folder.path().join("tune.wav");
+    wav(&tune, 26_000, count);
+    let picture = [
+        "-v",
+        "error",
+        "-f",
+        "lavfi",
+        "-i",
+        "color=s=64x64:r=30:d=0.5",
+    ];
+    let made = std::process::Command::new("ffmpeg")
+        .args(picture)
+        .arg("-i")
+        .arg(tune)
+        .args(["-c:a", "pcm_f32le"])
+        .arg(folder.path().join("film.mov"))
+        .status();
+    assert!(made.unwrap().success());
+    let graph = graph(
+        json!({"clip": ["clip", {"path": "film.mov", "loop": true}], "out": ["speaker"]}),
+        &["clip.sound > out.sounds"],
+    );
+    let mut engine = engine(folder.path());
+    let mut film = engine.compile(&graph).unwrap();
+    film.run_at(Duration::ZERO).unwrap();
+    let until = |half: u32| Duration::from_secs_f64(f64::from(half) / 2. + 1e-6);
+    for half in 1..=400 {
+        film.sound_until(until(half)).unwrap();
+    }
+    let last = film.sound_until(until(401)).unwrap();
+    assert_eq!(last.len(), 24_000);
+    for (i, [left, _]) in (0..).zip(last).skip(400).step_by(100) {
+        assert!((left - count(i)).abs() < 1e-4, "frame {i}: {left}");
+    }
+}
+
+#[test]
 fn a_packed_file_keeps_its_place_wherever_it_is_read() {
     let tune = |frame: i64| {
         let time = frame as f64 / 48_000.;
@@ -357,7 +400,7 @@ fn a_packed_file_keeps_its_place_wherever_it_is_read() {
     };
     for name in ["chirp.opus", "chirp.webm"] {
         let file = Recording::open(&Path::new("tests/sounds").join(name)).unwrap();
-        assert!((file.seconds() - 10.).abs() < 0.01, "{name}");
+        assert!((file.seconds - 10.).abs() < 0.01, "{name}");
         for index in [0, 20, 1, 27, 11] {
             let chunk = file.read(index);
             let start = i64::from(index) * 16_384 + 8_000;
@@ -386,7 +429,7 @@ fn a_level_counts_only_what_lies_between_its_pitches() {
         export default {
             outputs: { bass: number(), treble: number(), turned: number(), rest: number(), all: number(), bands: number() },
             execute: () => ({ bass: between(20, 500), treble: between(500, 20000), turned: between(500, 20), rest: between(300, 1000),
-                all: between(20, 20000), bands: Math.hypot(...levels) }),
+                all: between(20, 20000), bands: 1 + Math.log10(Math.hypot(...levels.map(level => 1000 ** (level - 1)))) / 3 }),
         };"#;
     let folder = tempfile::tempdir_in("target").unwrap();
     let mut engine = engine(folder.path());
@@ -397,16 +440,17 @@ fn a_level_counts_only_what_lies_between_its_pitches() {
         .unwrap();
     live.play_to(Duration::ZERO, Duration::ZERO).unwrap();
     live.refresh_at(&["levels".into()], Duration::ZERO).unwrap();
-    let all = f64::hypot(0.5, 0.25);
+    let shown = |strength: f64| 1. + strength.log10() / 3.;
+    let all = shown(f64::hypot(0.5, 0.25));
     for (port, expected) in [
-        ("bass", 0.5),
-        ("treble", 0.25),
-        ("turned", 0.5),
+        ("bass", shown(0.5)),
+        ("treble", shown(0.25)),
+        ("turned", shown(0.5)),
         ("rest", 0.),
         ("all", all),
         ("bands", all),
     ] {
         let level = live.results()["levels"][port].as_f64().unwrap();
-        assert!((level - expected).abs() < 0.005, "{port}: {level}");
+        assert!((level - expected).abs() < 0.002, "{port}: {level}");
     }
 }

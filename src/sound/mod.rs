@@ -1,7 +1,6 @@
 mod clip;
 mod desk;
 mod devices;
-mod edits;
 mod kernel;
 mod live;
 mod matroska;
@@ -9,6 +8,7 @@ mod mic;
 mod mixer;
 mod opus;
 mod output;
+mod room;
 mod scout;
 #[cfg(test)]
 mod tests;
@@ -54,7 +54,9 @@ pub enum Voice {
     Mix { from: Vec<Id> },
     Product { from: Vec<Id> },
     Filter { pass: Pass, from: [Id; 1] },
-    Echo { room: f64, from: [Id; 1] },
+    Echo { longest: f64, from: [Id; 1] },
+    Room { from: [Id; 1] },
+    Pan { from: [Id; 1] },
 }
 
 impl Voice {
@@ -62,17 +64,21 @@ impl Voice {
         match self {
             Self::Clip { .. } | Self::Tone { .. } | Self::Noise {} | Self::Input { .. } => &[],
             Self::Mix { from } | Self::Product { from } => from,
-            Self::Filter { from, .. } | Self::Echo { from, .. } => from,
+            Self::Filter { from, .. }
+            | Self::Echo { from, .. }
+            | Self::Room { from }
+            | Self::Pan { from } => from,
         }
     }
 
     fn renews(&self, old: &Self) -> bool {
         match (self, old) {
-            (Self::Mix { .. }, Self::Mix { .. }) | (Self::Product { .. }, Self::Product { .. }) => {
-                false
-            }
+            (Self::Mix { .. }, Self::Mix { .. })
+            | (Self::Product { .. }, Self::Product { .. })
+            | (Self::Room { .. }, Self::Room { .. })
+            | (Self::Pan { .. }, Self::Pan { .. }) => false,
             (Self::Filter { pass: a, .. }, Self::Filter { pass: b, .. }) => a != b,
-            (Self::Echo { room: a, .. }, Self::Echo { room: b, .. }) => a != b,
+            (Self::Echo { longest: a, .. }, Self::Echo { longest: b, .. }) => a != b,
             _ => self != old,
         }
     }

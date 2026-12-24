@@ -1,7 +1,6 @@
 use super::{
     Camera, Editor, GRID, LEAST_ZOOM, Pos,
     catalog::{Catalog, Library, NodeKind},
-    controls::Target,
     disk::{Seen, blank, rights, same_file},
     display::{Display, Widget},
     document::{Batch, Document, Loose},
@@ -16,7 +15,7 @@ use gpui::{Bounds, Pixels, Size};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{
-    collections::{BTreeMap, BTreeSet, HashMap, HashSet},
+    collections::{BTreeMap, HashMap, HashSet},
     fs,
     io::{self, Write},
     path::{Path, PathBuf},
@@ -66,10 +65,11 @@ pub(super) struct Layout {
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     placed: BTreeMap<String, [f64; 2]>,
     order: Vec<String>,
-    expanded: BTreeSet<Target>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     closed: Vec<super::Socket>,
     camera: Option<View>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub film: Option<f64>,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -166,16 +166,16 @@ fn saved_zoom(camera: Camera) -> f32 {
     camera.scale().max(LEAST_ZOOM.exp2())
 }
 
-fn visit_presses(widgets: &[Widget], visit: &mut dyn FnMut(&Press)) {
+pub(super) fn visit_presses(widgets: &[Widget], visit: &mut dyn FnMut(&Press)) {
     for widget in widgets {
         match widget {
             Widget::Surface(s) => s.root.visit(&mut |element| {
                 element.press.iter().for_each(&mut *visit);
             }),
             Widget::Ports { widget, .. } => visit_presses(std::slice::from_ref(widget), visit),
-            Widget::Details { children, .. }
-            | Widget::Row { children, .. }
-            | Widget::Column { children, .. } => visit_presses(children, visit),
+            Widget::Row { children, .. } | Widget::Column { children, .. } => {
+                visit_presses(children, visit)
+            }
             _ => (),
         }
     }
@@ -383,7 +383,6 @@ impl Layout {
         positions: &HashMap<String, Pos>,
         placed: &HashMap<String, Pos>,
         order: &[String],
-        expanded: &HashSet<Target>,
         closed: &[super::Socket],
         camera: Camera,
         viewport: &mut Viewport,
@@ -396,11 +395,11 @@ impl Layout {
             positions: places(positions),
             placed: places(placed),
             order: order.to_vec(),
-            expanded: expanded.iter().cloned().collect(),
             closed: closed.to_vec(),
             camera: Some(View {
                 zoom: saved_zoom(camera),
             }),
+            film: None,
         };
         viewport.save(&mut layout);
         layout
@@ -447,8 +446,8 @@ impl Layout {
     }
 
     #[cfg(test)]
-    pub fn stack(&self) -> (&[String], HashSet<Target>) {
-        (&self.order, self.expanded.iter().cloned().collect())
+    pub fn stack(&self) -> &[String] {
+        &self.order
     }
 
     pub fn dissolve(&mut self, group: &NodeGroup) {
@@ -468,7 +467,6 @@ impl Layout {
             places.retain(|id, _| !ids.contains(id));
         }
         self.order.retain(|id| !ids.contains(id));
-        self.expanded.retain(|section| !ids.contains(&section.node));
         self.closed
             .retain(|socket| !ids.contains(&socket.endpoint.node));
     }
@@ -480,13 +478,6 @@ impl Layout {
             *places = old.filter_map(|(id, at)| Some((new(&id)?, at))).collect();
         }
         self.order = self.order.iter().filter_map(new).collect();
-        let sections = std::mem::take(&mut self.expanded).into_iter();
-        self.expanded = sections
-            .filter_map(|mut section| {
-                section.node = new(&section.node)?;
-                Some(section)
-            })
-            .collect();
         self.closed.retain_mut(|socket| {
             let id = new(&socket.endpoint.node);
             id.map(|id| socket.endpoint.node = id).is_some()
@@ -499,8 +490,6 @@ impl Layout {
         let groups = groups.flat_map(|group| [group.id.clone(), group.inlet(), group.outlet()]);
         let ids: Vec<_> = nodes.chain(groups).collect();
         let mut remaining: HashSet<_> = ids.iter().map(String::as_str).collect();
-        self.expanded
-            .retain(|t| remaining.contains(t.node.as_str()));
         self.closed
             .retain(|socket| remaining.contains(socket.endpoint.node.as_str()));
         self.positions
@@ -559,15 +548,15 @@ impl Editor {
             return;
         }
         let (camera, viewport) = self.levels.outermost(self.camera, &mut self.viewport);
-        let layout = Layout::new(
+        let mut layout = Layout::new(
             &self.positions,
             &self.placed,
             &self.order,
-            &self.controls.expanded,
             &self.controls.closed,
             camera,
             viewport,
         );
+        layout.film = self.lasting;
         self.worker.save_workspace(layout);
     }
 
@@ -576,7 +565,6 @@ impl Editor {
             &self.positions,
             &self.placed,
             &self.order,
-            &self.controls.expanded,
             &self.controls.closed,
             Camera::default(),
             &mut Viewport::default(),
@@ -592,7 +580,6 @@ impl Editor {
         self.positions.extend(positions);
         self.placed.extend(placed);
         self.order.extend(layout.order);
-        self.controls.expanded.extend(layout.expanded);
         self.controls.closed.extend(layout.closed);
     }
 
@@ -624,8 +611,8 @@ impl Editor {
         [self.positions, self.placed] = layout.places();
         self.crowded = true;
         self.order = layout.order;
-        self.controls.expanded.extend(layout.expanded);
         self.controls.closed = layout.closed;
+        self.lasting = layout.film;
     }
 }
 
@@ -1287,8 +1274,7 @@ mod tests {
     fn hand_edits_can_add_and_remove_cards_without_repairing_the_layout() {
         let mut layout: Layout = serde_json::from_value(json!({
             "positions":{"gone":[12,30], "b":[-11,13]},
-            "order":["gone","b","b"],
-            "expanded":[{"node":"gone","key":"test"}]
+            "order":["gone","b","b"]
         }))
         .unwrap();
         let graph = serde_json::from_value(json!({"nodes":[
@@ -1300,7 +1286,6 @@ mod tests {
         assert_eq!(layout.positions.len(), 2);
         assert_eq!(layout.positions["b"], [-11., 13.]);
         assert!(layout.positions["a"][0] - layout.positions["b"][0] > 300.);
-        assert!(layout.expanded.is_empty());
         layout.camera = Some(View { zoom: 0. });
         assert!(layout.validate().is_err());
     }
@@ -1380,7 +1365,6 @@ mod tests {
         let layout = serde_json::from_value(json!({
             "order":["mix-3","color-1","color-2","button-4"],
             "positions":{"button-4":[220,66]},
-            "expanded":[{"node":"color-1","key":"details:components:color"}],
             "camera":{"zoom":0.5}
         }))
         .unwrap();
@@ -1421,15 +1405,19 @@ mod tests {
             root: folder.path().to_owned(),
         };
         fs::create_dir(folder.path().join("nodes")).unwrap();
-        fs::write(folder.path().join("nodes/hold.js"),r#"
+        fs::write(
+            folder.path().join("nodes/hold.js"),
+            r#"
             export default {
               config:{advanced:false,held:false,sticky:false},
-              display:({config}) => config.advanced ? [ui.details([ui.column([ui.field(gp.row().children([
+              display:({config}) => config.advanced ? [ui.column([ui.field(gp.row().children([
                 gp.text("Hold").onPress(ui.hold("held")),
                 gp.text("Toggle").onPress(ui.flip("sticky")),
-              ]))])])] : [],
+              ]))])] : [],
             }
-        "#).unwrap();
+        "#,
+        )
+        .unwrap();
         let (mut doc, catalog) = Catalog::open(paths.read().unwrap()).unwrap();
         catalog.ensure(&mut doc, "hold").unwrap();
         let id = doc.add("hold").unwrap();

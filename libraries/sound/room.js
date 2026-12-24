@@ -1,0 +1,99 @@
+import { createSound, gp, input, instruments, number, sound, ui } from "@gemma/core";
+import { seconds, viewOf } from "./timeline.js";
+
+const height = 118, plan = { width: 124, middle: height / 2, least: 22, most: 98 }, fade = { width: 164, rim: 13, top: 13, foot: height - 24 };
+const smallest = 1, largest = 80, briefest = 0.05, longest = 60, speed = 343, shades = 10;
+const span = fade.width - 2 * fade.rim, tall = fade.foot - fade.top;
+const { abs, log, max, min, sin } = Math;
+const within = (n, from, to) => max(from, min(to, n));
+const part = size => log(within(size, smallest, largest) / smallest) / log(largest / smallest);
+const sizeAt = t => smallest * (largest / smallest) ** within(t, 0, 1);
+const rough = i => abs(sin(127.1 * i + 311.7) * 43758.5453) % 1;
+
+function rays(size, decay, side) {
+  const paths = Array(shades).fill(""), scale = side / size, reach = speed * decay / 3;
+  let [x, y, vx, vy, gone] = [0.24, 0.7, 0.83, 0.557, 0];
+  for (let i = 0; i < 90 && gone < reach; i++) {
+    const t = min(vx > 0 ? (1 - x) / vx : -x / vx, vy > 0 ? (1 - y) / vy : -y / vy), shade = Math.floor(shades * gone / reach);
+    const [nx, ny] = [x + vx * t, y + vy * t];
+    paths[shade] += `M${(x * side).toFixed(1)} ${(y * side).toFixed(1)}L${(nx * side).toFixed(1)} ${(ny * side).toFixed(1)}`;
+    if (nx < 1e-6 || nx > 1 - 1e-6) vx = -vx;
+    if (ny < 1e-6 || ny > 1 - 1e-6) vy = -vy;
+    [x, y, gone] = [nx, ny, gone + t * side / scale];
+  }
+  return paths;
+}
+
+function hall(size, decay, free, sounding) {
+  const { mint, amber, low, glass } = instruments, color = sounding ? mint : low;
+  return instruments.face(plan.width, height, p => {
+    p.well(0, 0, plan.width, height);
+    if (size === null) return void p.note("—");
+    const side = plan.least + (plan.most - plan.least) * part(size), x = (plan.width - side) / 2, y = plan.middle - side / 2;
+    p.draw.rect(x, y, side, side, { fill: glass, stroke: low, strokeWidth: 1.6 });
+    if (decay !== null) rays(size, decay, side).forEach((d, i) => {
+      if (d) p.draw.path(d.replace(/([ML])([\d.]+) ([\d.]+)/g, (_, mark, a, b) => `${mark}${x + Number(a)} ${y + Number(b)}`),
+        { stroke: gp.fade(color, 0.9 * (1 - i / shades) ** 2), strokeWidth: 1.1 });
+    });
+    p.draw.circle(x + 0.24 * side, y + 0.7 * side, 2.6, { fill: color });
+    p.line(x + side, y, x + side, y + side, free ? amber : low, 2.6);
+  });
+}
+
+function tail(decay, free, sounding) {
+  const { mint, amber, low } = instruments, { width, rim, top, foot } = fade;
+  return instruments.face(width, height, p => {
+    p.well(0, 0, width, height);
+    const view = viewOf(decay ?? 0, 4);
+    seconds(p, rim, foot, span, view);
+    if (decay === null) return;
+    const end = span * decay / view;
+    let bars = `M${rim} ${foot - 1}V${top}`;
+    for (let i = 1; 3 * i < end; i++) bars += `M${rim + 3 * i} ${foot - 1}v${(-max(1, tall * (1 - 3 * i / end) * (0.45 + 0.55 * rough(i)))).toFixed(1)}`;
+    p.draw.path(bars, { stroke: sounding ? mint : low, strokeWidth: 1.7 });
+    const hand = free ? amber : low;
+    p.line(rim, top, rim + end, foot, hand, 1.2);
+    p.draw.path(`M${rim + end - 4.5} ${foot - 8}h9l-4.5 8Z`, { fill: hand });
+  });
+}
+
+export default {
+  name: "Room", accent: "#f0a35e",
+  description: "A sound as it is heard in a room, from a small chamber to a cathedral",
+  tags: ["audio", "reverb", "reverberation", "hall", "church", "cathedral", "chamber", "plate", "space", "ambience", "echo", "effect"],
+  icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M2 2h14v14H2ZM5 12l5.5-10L16 9l-6 7L2 8"/>
+  </svg>`,
+  inputs: { sound: sound(), size: input(number(), 12), decay: input(number(), 1.5) },
+  outputs: { sound: sound() },
+  execute({ inputs: { sound, size, decay }, connected }) {
+    if (!connected.includes("sound") || size === null || decay === null) return null;
+    return { sound: createSound("room", {
+      from: createSound("mix", { from: sound }), size: within(size, smallest, largest), decay: within(decay, briefest, longest),
+    }) };
+  },
+  actions: {
+    wall({ start, dx, shift }) {
+      return dx ? { size: Number(sizeAt(part(start.size) + 2 * dx * plan.width / (plan.most - plan.least) * (shift ? 0.1 : 1)).toPrecision(3)) } : {};
+    },
+    end({ start, dx, shift }) {
+      const view = viewOf(start.decay, 4);
+      return dx ? { decay: Number(within(start.decay + dx * fade.width / span * view * (shift ? 0.1 : 1), briefest, view).toFixed(2)) } : {};
+    },
+  },
+  display(context) {
+    const { ports } = context, sounding = ports.sound.value !== null, free = key => !ports[key].connected;
+    const [size, decay] = [["size", smallest, largest], ["decay", briefest, longest]].map(([key, from, to]) => {
+      const value = instruments.sample(context, key);
+      return value === null ? null : within(value, from, to);
+    });
+    const left = hall(size, decay, free("size"), sounding), right = tail(decay, free("decay"), sounding);
+    if (free("size")) left.cursor("ew-resize").onDrag(ui.action("wall"));
+    if (free("decay")) right.cursor("ew-resize").onDrag(ui.action("end"));
+    return [
+      ui.ports(ui.row([ui.fixed(plan.width, height, left), ui.fixed(fade.width, height, right)], { gap: "joined" }), { input: "sound", output: "sound" }),
+      ui.number("size", { unit: "m", min: smallest, max: largest, step: 1 }),
+      ui.number("decay", { format: "duration", min: briefest, max: longest }),
+    ];
+  },
+};

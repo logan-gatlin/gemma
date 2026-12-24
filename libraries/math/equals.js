@@ -1,6 +1,6 @@
 import { boolean, equalValues, gp, instruments, one, ui } from "@gemma/core";
 
-const width = 100, height = 63, y = height / 2, a = 14, b = height - a;
+const width = 100, height = 72, y = height / 2, a = y - instruments.jack / 2, b = y + instruments.jack / 2;
 const bars = [[-6.6, -3.6, 6.6, -3.6], [-6.6, 3.6, 6.6, 3.6]], struck = [...bars, [-3.8, 7.8, 3.8, -7.8]];
 
 const lamps = result => instruments.face(width, height, p => {

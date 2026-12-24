@@ -5,6 +5,8 @@ export const forms = ["JSON", "CSV", "XML"];
 const year = /^[12]\d{3}$/, truth = /^(?:true|false)$/i;
 const plain = /^-?(?:(?:0|[1-9]\d{0,14})(?:\.\d+)?|\.\d+)(?:[eE][+-]?\d{1,2})?$/;
 const comma = /^-?(?:0|[1-9]\d{0,14})(?:,\d+)?$/;
+export const clear = /^-?(?![1-9]\d{0,2},\d{3}$)(?:(?:0|[1-9]\d{0,14})(?:[.,]\d+)?|\.\d+)$/;
+const decimals = { ";": comma, "\t": clear, "|": clear };
 
 const near = 200;
 
@@ -112,18 +114,25 @@ function json(text) {
   return text.includes("null") ? mark(value) : value;
 }
 
-function reader(count, cell, decimals) {
+const readers = {
+  number: Number,
+  comma: words => Number(words.replace(",", ".")),
+  truth: words => words.length === 4,
+  text: words => words,
+};
+
+export function kindOf(count, cell, comma) {
+  let filled = false;
   const all = kind => {
     for (let i = 0; i < count; i++) {
       const words = cell(i);
       if (words && !kind.test(words)) return false;
+      filled ||= !!words;
     }
     return true;
   };
-  if (all(plain)) return Number;
-  if (decimals && all(comma)) return words => Number(words.replace(",", "."));
-  if (all(truth)) return words => words.length === 4;
-  return words => words;
+  const kind = all(plain) ? "number" : comma && all(comma) ? "comma" : all(truth) ? "truth" : "text";
+  return filled ? kind : "text";
 }
 
 function separatorOf(text) {
@@ -138,7 +147,7 @@ function separatorOf(text) {
   return best;
 }
 
-function cellsOf(text, separator, most = Infinity) {
+export function cellsOf(text, separator, { most = Infinity, blanks = false } = {}) {
   const rows = [], end = text.length, stop = separator.charCodeAt(0);
   let row = [], at = 0;
   while (at < end && rows.length < most) {
@@ -172,7 +181,7 @@ function cellsOf(text, separator, most = Infinity) {
     }
     if (text.charCodeAt(at) === 13) at++;
     if (text.charCodeAt(at) === 10) at++;
-    if (row.length > 1 || cell) rows.push(row);
+    if (blanks || row.length > 1 || cell) rows.push(row);
     row = [];
   }
   return rows;
@@ -180,10 +189,10 @@ function cellsOf(text, separator, most = Infinity) {
 
 const hasNames = row => row.some(cell => cell && !plain.test(cell)) && row.every(cell => !plain.test(cell) || year.test(cell));
 
-function single(names) {
+export function columnsOf(names, word = "Column") {
   const taken = new Set();
   return names.map((name, i) => {
-    const plain = name === "__proto__" ? "proto" : name.replace(/\s+/g, " ") || "Column " + i;
+    const plain = name === "__proto__" ? "proto" : name.replace(/\s+/g, " ") || word + " " + i;
     let own = plain;
     for (let n = 1; taken.has(own); n++) own = plain + " " + n;
     taken.add(own);
@@ -194,10 +203,30 @@ function single(names) {
 export function firstRow(text) {
   const separator = separatorOf(text);
   try {
-    const [row = []] = cellsOf(text, separator, 1);
+    const [row = []] = cellsOf(text, separator, { most: 1 });
     return { separator, names: hasNames(row) };
   } catch {
     return { separator, names: false };
+  }
+}
+
+export function recordsOf(names, rows, comma) {
+  const columns = columnsOf(names), read = columns.map((_, k) => readers[kindOf(rows.length, i => rows[i][k], comma)]);
+  return rows.map(row => {
+    const record = {};
+    for (let k = 0; k < columns.length; k++) record[columns[k]] = row[k] ? read[k](row[k]) : null;
+    return record;
+  });
+}
+
+export const valueOf = text => text ? readers[kindOf(1, () => text, clear)](text) : null;
+
+export function blockOf(text) {
+  if (!/[\n\t]/.test(text)) return [[text]];
+  try {
+    return cellsOf(text, "\t", { blanks: true });
+  } catch {
+    return text.split("\n").map(line => line.split("\t"));
   }
 }
 
@@ -206,13 +235,7 @@ function csv(text, names) {
   const titled = names === "Auto" ? hasNames(head) : names === "First row";
   if (titled) rows.shift();
   const width = rows.reduce((most, row) => Math.max(most, row.length), head.length);
-  const columns = single(Array.from({ length: width }, (_, k) => titled ? head[k] ?? "" : ""));
-  const read = columns.map((_, k) => reader(rows.length, i => rows[i][k], separator !== ","));
-  return rows.map(row => {
-    const record = {};
-    for (let k = 0; k < width; k++) record[columns[k]] = row[k] ? read[k](row[k]) : null;
-    return record;
-  });
+  return recordsOf(Array.from({ length: width }, (_, k) => titled ? head[k] ?? "" : ""), rows, decimals[separator]);
 }
 
 const none = Object.freeze([]);
@@ -299,7 +322,7 @@ function tree(text) {
 }
 
 function typed(cells) {
-  const read = reader(cells.length, i => cells[i]);
+  const read = readers[kindOf(cells.length, i => cells[i])];
   return cells.map(words => words ? read(words) : null);
 }
 

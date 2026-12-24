@@ -1,8 +1,8 @@
-import { array, choice, gp, input, instruments, number, transforms, ui, union, vector, vectors } from "@gemma/core";
+import { any, array, choice, gp, input, instruments, number, plural, readBuffer, role, transforms, ui, union, vector, vectors } from "@gemma/core";
 import { bounds, path } from "@gemma/graphics";
 import { board, outline, pin, pitch, settle, squareRule, view } from "@gemma/graphics/board.js";
-import { arrange, element, layouts, limit, originOf, planeNames, total } from "./layouts.js";
-import { dots, fields, letters, reading } from "./rows.js";
+import { arrange, element, layouts, limit, originOf, planeNames, sized, total } from "./layouts.js";
+import { fields, letters, reading } from "./rows.js";
 import { sizes } from "./table.js";
 
 const { abs, atan2, floor, hypot, max, min, PI, round } = Math;
@@ -13,25 +13,35 @@ const axisLetters = { Wall: ["X", "Y"], Floor: ["X", "Z"] };
 const flatten = { Wall: ([x, y]) => [x, y], Floor: ([x, , z]) => [x, -z] };
 const spin = (degrees, v) => transforms.direction(transforms.from({ rotation: degrees }), v);
 
-function extentOf(places) {
-  const range = axis => places.reduce(([low, high], place) => [min(low, place[axis]), max(high, place[axis])], [Infinity, -Infinity]);
-  return places.length ? [range(0), range(1)] : [[0, 0], [0, 0]];
+function spotsOf(places, plane) {
+  const from = places ? readBuffer(places, "position") : [], count = from.length / 3, [axis, sign] = plane === "Floor" ? [2, -1] : [1, 1];
+  const [x, y] = [new Float64Array(count), new Float64Array(count)];
+  for (let i = 0; i < count; i++) x[i] = from[3 * i], y[i] = sign * from[3 * i + axis];
+  return { count, x, y };
+}
+
+function extentOf({ count, x, y }) {
+  return !count ? [[0, 0], [0, 0]] : [x, y].map(list => {
+    let low = Infinity, high = -Infinity;
+    for (let i = 0; i < count; i++) low = min(low, list[i]), high = max(high, list[i]);
+    return [low, high];
+  });
 }
 
 const roomFor = spare => [paper.width, paper.height].map(n => (n / 2 - 12 - spare) / pitch), least = spare => (18 + spare) / pitch;
 
-function scalesOf(places, wired) {
-  if (wired || !places.length) return sizes;
-  const extent = extentOf(places), room = roomFor(0), size = max(...extent.map(([low, high]) => high - low));
+function scalesOf(extent, wired) {
+  if (wired || !extent) return sizes;
+  const room = roomFor(0), size = max(...extent.map(([low, high]) => high - low));
   const need = max(...extent.flatMap((range, axis) => range.map(n => abs(n) / room[axis])));
   const fit = sizes.find(n => n >= need) ?? sizes.at(-1);
   return sizes.filter(n => n >= fit && (n === fit || !size || size / n >= least(0)));
 }
 
 const steps = n => max(0, floor(n) - 1) / 2;
-function armOf(kind, { count, rows, spacing, radius, angle }) {
+function armOf(kind, { count, rows, items, spacing, radius, angle }) {
   if (kind === "Ring") return floor(count) > 0 ? spin(angle, [radius, 0]) : null;
-  if (!(total(kind, { count, rows }) > 1)) return null;
+  if (!(total(kind, { count, rows, items }) > 1)) return null;
   return spin(angle, [steps(count) * (spacing[0] ?? spacing), kind === "Grid" ? -steps(rows) * (spacing[1] ?? spacing) : 0]);
 }
 const held = (kind, connected) => (kind === "Grid" ? ["spacing"] : [kind === "Ring" ? "radius" : "spacing", "angle"])
@@ -40,9 +50,11 @@ const held = (kind, connected) => (kind === "Grid" ? ["spacing"] : [kind === "Ri
 const side = 22;
 function drag({ start, inputs, connected, dx, dy, shift, data: { square } }) {
   const now = { ...start, ...Object.fromEntries(keys.filter(key => connected.includes(key)).map(key => [key, inputs[key]])) };
-  if (!dx && !dy || keys.some(key => now[key] === null)) return null;
+  if (connected.includes("items")) now.items = inputs.items;
+  if (!dx && !dy || [...keys, "items"].some(key => now[key] === null)) return null;
+  Object.assign(now, sized(start.layout, now));
   const reach = side / pitch * square * (shift ? 0.1 : 1), at = position => flatten[start.plane](originOf(position, start.plane));
-  const boxOf = settings => extentOf((arrange({ ...settings, position: [0, 0, 0] }).elements ?? []).map(({ position }) => at(position)));
+  const boxOf = settings => extentOf(spotsOf(arrange({ ...settings, position: [0, 0, 0] }).places, start.plane));
   const [full, room] = [0, 1].map(spare => roomFor(spare).map(n => n * square));
   return { now, by: [dx * reach, -dy * reach], middle: at(now.position), boxOf, room, full };
 }
@@ -95,14 +107,41 @@ const actions = {
   },
 };
 
-function studs({ draw, path: stroke }, places, tipOf) {
-  if (!places.length) return 0;
+const inside = (x, y) => x > -10 && x < paper.width + 10 && y > -10 && y < paper.height + 10;
+function squares({ count, x, y }, size) {
+  const at = n => (n - size / 2).toFixed(1), square = `h${size}v${size}h${-size}Z`, list = [];
+  for (let i = 0; i < count; i++) if (inside(x[i], y[i])) list.push(`M${at(x[i])} ${at(y[i])}${square}`);
+  return list;
+}
+function runs({ count, x, y }) {
+  const { width, height } = paper, marks = new Uint8Array(width * height), list = [];
+  for (let i = 0; i < count; i++) {
+    const [left, top] = [round(x[i]) - 1, round(y[i]) - 1];
+    for (let v = max(0, top); v < min(height, top + 3); v++) for (let u = max(0, left); u < min(width, left + 3); u++) marks[v * width + u] = 1;
+  }
+  for (let v = 0; v < height; v++) for (let u = 0, from; u < width; u++) {
+    if (!marks[v * width + u]) continue;
+    for (from = u; u < width && marks[v * width + u];) u++;
+    list.push(`M${from} ${v}h${u - from}v1.3h${from - u}Z`);
+  }
+  return list;
+}
+
+function studs({ draw, path: stroke }, spots, tipOf) {
+  const { count, x: across, y: down } = spots;
+  if (!count) return 0;
   let near = Infinity;
-  for (let i = 1; i < places.length; i++) near = min(near, hypot(places[i][0] - places[i - 1][0], places[i][1] - places[i - 1][1]) || near);
-  if (places.length > 400) return dots(draw, places, near > 3 ? 2 : 1.4, ink), 1;
+  for (let i = 1; i < count; i++) near = min(near, hypot(across[i] - across[i - 1], down[i] - down[i - 1]) || near);
+  if (count > 400) {
+    const list = count > 10_000 ? runs(spots) : squares(spots, near > 3 ? 2 : 1.4);
+    for (let i = 0; i < list.length; i += 1600) draw.path(list.slice(i, i + 1600).join(""), { fill: ink, nonzero: true });
+    return 1;
+  }
   const r = max(1.4, min(4.6, near * 0.21)), at = (x, y) => gp.point([x, y]);
   let bodies = "";
-  places.forEach(([x, y], i) => {
+  across.forEach((x, i) => {
+    const y = down[i];
+    if (!inside(x, y)) return;
     const [u, v] = tipOf(i), length = hypot(u, v), reach = r * (1 + 0.95 * length);
     if (length < 0.1) return bodies += `M${at(x - r, y)}a${r} ${r} 0 1 1 ${2 * r} 0a${r} ${r} 0 1 1 ${-2 * r} 0Z`;
     const [cos, sin] = [r / reach, Math.sqrt(1 - (r / reach) ** 2)], [a, b] = [u / length, v / length];
@@ -116,15 +155,16 @@ function studs({ draw, path: stroke }, places, tipOf) {
 
 export default {
   name: "Distribute",
-  description: "Places for copies on a line, a ring, a grid or a path",
+  description: "Places on a line, a ring, a grid or a path, as many as you say or one for each item of a list",
   tags: ["clone", "cloner", "copies", "array", "repeat", "layout", "line", "ring", "circle", "radial", "grid", "path", "scatter",
-    "position", "order", "index", "elements", "2d", "3d"],
+    "position", "order", "index", "elements", "items", "list", "wall", "gallery", "2d", "3d"],
   accent,
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round">
     <circle cx="9" cy="9" r="6" stroke-opacity=".45"/><g fill="currentColor" stroke="none"><circle cx="15" cy="9" r="2.1"/><circle cx="9" cy="3" r="2.1"/><circle cx="3" cy="9" r="2.1"/><circle cx="9" cy="15" r="2.1"/></g>
   </svg>`,
   inputs: {
     guide: path(),
+    items: role("override", array(any())),
     count: input(number(), 5),
     rows: input(number(), 5),
     radius: input(number(), 200),
@@ -133,65 +173,69 @@ export default {
     position: input(union(vector(2), vector(3)), [0, 0, 0]),
   },
   when: {
-    guide: { layout: "Path" }, rows: { layout: "Grid" }, radius: { layout: "Ring" }, spacing: { layout: ["Line", "Grid"] },
+    guide: { layout: "Path" }, count: [{ layout: "Grid" }, { items: false }], rows: { layout: "Grid", items: false }, radius: { layout: "Ring" }, spacing: { layout: ["Line", "Grid"] },
     angle: { layout: ["Line", "Ring", "Grid"] }, position: { layout: ["Line", "Ring", "Grid"] },
   },
   config: { layout: "Grid", plane: "Wall", turn: "Follow", square: 100 },
+  view: ["square"],
   validate: {
     layout: choice(...layouts), plane: choice(...planeNames), turn: choice("Follow", "Upright"), square: squareRule,
     spacing: Array.isArray, position: value => value.length === 3,
   },
   labels: ({ config }) => ({ inputs: { count: config.layout === "Grid" ? "Columns" : "Count" }, outputs: { elements: "Places" } }),
   outputs({ config, connected }) {
-    const known = config.layout !== "Path" && !connected.some(key => key === "count" || key === "rows");
+    const known = config.layout !== "Path" && !connected.some(key => ["items", "count", "rows"].includes(key));
     return { elements: array(element, known && total(config.layout, config) <= limit ? total(config.layout, config) : "*") };
   },
-  execute({ inputs, config }) {
-    const { elements } = arrange({ ...config, ...inputs });
-    return elements ? { elements } : null;
+  execute({ inputs: { items, ...inputs }, config, connected }) {
+    const { places } = arrange({ ...config, ...inputs, ...connected.includes("items") && { items } });
+    return places ? { elements: places } : null;
   },
   actions,
   display(context) {
     const { config, ports } = context, { layout, plane } = config, guided = layout === "Path", connected = Object.keys(ports).filter(key => ports[key].connected);
     const values = Object.fromEntries(keys.map(key => [key, instruments.sample(context, key)]));
-    const guide = guided ? ports.guide.value : null, made = arrange({ ...config, ...values, guide }), { fault, elements = [] } = made;
-    const flat = flatten[plane], places = elements.map(({ position }) => flat(position));
-    const box = guide && bounds(guide);
-    const all = [...places, ...(box ? [[box[0], box[1]], [box[2], box[3]]] : [])];
-    const scales = scalesOf(all, !guided && connected.length);
+    const { items } = ports;
+    if (items.connected) values.items = items.value;
+    const guide = guided ? ports.guide.value : null, { fault, places: made } = arrange({ ...config, ...values, guide });
+    Object.assign(values, sized(layout, values));
+    const flat = flatten[plane], places = spotsOf(made, plane), { count } = places, own = extentOf(places);
+    const box = guide && bounds(guide), sides = box && [[box[0], box[2]], [box[1], box[3]]];
+    const extent = sides && count ? own.map(([low, high], axis) => [min(low, sides[axis][0]), max(high, sides[axis][1])]) : sides ?? (count ? own : null);
+    const scales = scalesOf(extent, !guided && connected.some(key => key !== "items"));
     const square = scales.includes(config.square) ? config.square : scales[0];
-    const at = view({ ...paper, square }), shown = places.map(at.at);
+    const at = view({ ...paper, square }), [wide, , , tall, left, top] = at.matrix;
+    const shown = { count, x: places.x.map(n => left + n * wide), y: places.y.map(n => top + n * tall) }, spot = i => [shown.x[i], shown.y[i]];
 
     const middle = !guided && values.position && flat(originOf(values.position, plane));
-    const arm = middle && elements.length ? armOf(layout, values) : null;
+    const arm = middle && count ? armOf(layout, values) : null;
     const pins = [
       ...middle ? [{ at: at.at(middle), action: "move", cross: true, locked: connected.includes("position") }] : [],
       ...arm ? [{ at: at.at(vectors.plus(middle, arm)), action: "pull", locked: held(layout, connected) }] : [],
     ].filter(({ at: [x, y] }) => x > -6 && x < paper.width + 6 && y > -6 && y < paper.height + 6);
 
-    const note = fault ?? (!made.elements ? "—" : guide && !elements.length && values.count >= 1 && "The path has no length");
+    const note = fault ?? (!made ? "—" : guide && !count && values.count >= 1 && "The path has no length");
     const face = board({ ...paper, square, squares: scales, note }, p => {
       const { text, line, path: stroke } = p, [cx, cy] = [paper.width / 2, paper.height / 2], { axisInk } = instruments;
       const letters = axisLetters[plane];
       text(paper.width - 10, cy - 5, letters[0], axisInk[0], 12);
       text(cx + 9, plane === "Floor" ? paper.height - 7 : 15, letters[1], axisInk[plane === "Floor" ? 2 : 1], 12);
       if (guide) outline(p, guide, at, paper, accent);
-      const inside = ([x, y]) => x > -10 && x < paper.width + 10 && y > -10 && y < paper.height + 10;
-      const seen = elements.filter((_, i) => inside(shown[i])), top = plane === "Floor" ? [0, 0, 1] : [0, 1, 0];
-      const r = studs(p, shown.filter(inside), i => {
-        const [u, v] = flat(transforms.direction(transforms.from({ rotation: seen[i].rotation }), top));
+      const turns = made && readBuffer(made, "rotation"), ahead = plane === "Floor" ? [0, 0, 1] : [0, 1, 0];
+      const r = studs(p, shown, i => {
+        const [u, v] = flat(transforms.direction(transforms.from({ rotation: [...turns.subarray(3 * i, 3 * i + 3)] }), ahead));
         return [u, -v];
       });
-      const [a, b] = shown, gap = b && hypot(b[0] - a[0], b[1] - a[1]), from = (layout === "Ring" ? 6.5 : r) + 1.5, to = gap - r - 2;
-      if (to - from > (guided ? 14 : 5) && inside(a)) {
+      const [a, b] = [spot(0), spot(1)], gap = count > 1 && hypot(b[0] - a[0], b[1] - a[1]), from = (layout === "Ring" ? 6.5 : r) + 1.5, to = gap - r - 2;
+      if (to - from > (guided ? 14 : 5) && inside(...a)) {
         const [u, v] = [(b[0] - a[0]) / gap, (b[1] - a[1]) / gap];
-        const spot = (along, across) => [a[0] + u * along - v * across, a[1] + v * along + u * across];
-        line(...spot(from, 0), ...spot(to, 0), instruments.ink, 1.3);
-        stroke(gp.trail([spot(to - 4, 3.2), spot(to, 0), spot(to - 4, -3.2)]), instruments.ink, 1.3);
+        const beside = (along, across) => [a[0] + u * along - v * across, a[1] + v * along + u * across];
+        line(...beside(from, 0), ...beside(to, 0), instruments.ink, 1.3);
+        stroke(gp.trail([beside(to - 4, 3.2), beside(to, 0), beside(to - 4, -3.2)]), instruments.ink, 1.3);
       }
       const center = extentOf(shown).map(([low, high]) => (low + high) / 2);
       const label = i => {
-        const [x, y] = shown[i], text = String(elements[i].order), wide = 3.6 * text.length, away = 2 * r + 9;
+        const [x, y] = spot(i), text = String(i), wide = 3.6 * text.length, away = 2 * r + 9;
         const first = hypot(x - center[0], y - center[1]) > 1 ? atan2(y - center[1], x - center[0]) : PI;
         const spots = [0, 1, -1, 2, -2, 3, -3, 4].map(turn => {
           const angle = first + turn * PI / 4;
@@ -199,12 +243,12 @@ export default {
         });
         const clear = ([u, v]) => u > wide + 5 && u < paper.width - wide - 5 && v > 10 && v < paper.height - 9 &&
           !pins.some(({ at }) => abs(at[0] - u) < wide + 8 && abs(at[1] - v) < 13) &&
-          !(shown.length < 400 && shown.some(place => abs(place[0] - u) < wide + r + 1 && abs(place[1] - v) < r + 6));
-        const spot = spots.find(clear);
-        if (spot) p.text(spot[0], spot[1] + 4.5, text, instruments.ink, 12);
+          !(count < 400 && shown.x.some((x, i) => abs(x - u) < wide + r + 1 && abs(shown.y[i] - v) < r + 6));
+        const free = spots.find(clear);
+        if (free) p.text(free[0], free[1] + 4.5, text, instruments.ink, 12);
       };
-      if (elements.length) label(0);
-      if (elements.length > 1) label(elements.length - 1);
+      if (count) label(0);
+      if (count > 1) label(count - 1);
       for (const { at, ...options } of pins) pin(p, at, options);
     }, pins.filter(({ locked }) => !locked).map(({ at: [x, y], action }) => gp.div().absolute().left(x - side / 2).top(y - side / 2)
       .size(side).cursor("grab").onDrag(ui.action(action, { square }))));
@@ -217,6 +261,7 @@ export default {
       ui.column([
         ui.select("layout", { options: layouts, wrap: false, color: instruments.amber }),
         ui.ports(reading(guide ? "Path" : "—", guide, 254), { input: "guide" }),
+        ui.ports(reading(items.value ? plural(items.value.length, "item") + (made ? ` → ${plural(count, "place")}` : "") : "—", items.value, 254), { input: "items" }),
         ui.column([
           single("count", { format: "integer", min: 0, max: limit }),
           single("rows", { format: "integer", min: 0, max: limit }),

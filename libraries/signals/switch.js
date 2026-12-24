@@ -10,7 +10,7 @@ function selected(names, latched, wired, read) {
   return Number.isSafeInteger(n) && n >= 0 ? names[n] : undefined;
 }
 
-const pitch = 36, window = 96, track = 52, rod = 32, row = i => (i + 1.5) * pitch;
+const pitch = instruments.jack, window = 96, track = 52, rod = 32, row = i => (i + 1.5) * pitch;
 
 function post({ draw }, x, y, r) {
   draw.circle(x, y, r + 1, { fill: "#34332f", shadow: { y: 1.4, blur: 2, color: "#11111170" } });
@@ -35,14 +35,14 @@ const pane = (height, y, value, shape, chosen = false) => ui.fixed(window, heigh
 
 const header = ({ connected, value }, position) => ui.fixed(window, pitch, instruments.face(window, pitch, p => {
   const number = connected ? value === null ? null : Number(value) : position < 0 ? null : position;
-  p.well(0, 3, window, 30);
+  p.well(0, pitch / 2 - 15, window, 30);
   p.number(number, { x: 7, width: window - 14, format: number === null || Number.isInteger(number) ? "integer" : "default" });
 }));
 
 const rail = (names, position, locked, latched) => instruments.face(track, (names.length + 1) * pitch, p => {
   const bottom = row(names.length - 1), tap = row((names.length - 1) / 2), paint = "#626c6f", auto = !locked && !latched;
-  p.text(rod, 17, locked ? "Locked" : "Auto", auto ? instruments.ink : paint, 11);
-  if (auto) p.line(rod - 11, 21, rod + 11, 21, instruments.amber, 2);
+  (locked ? ["By", "Index"] : ["First", "filled"]).forEach((word, i) => p.text(rod, 9 + 11 * i, word, locked ? "#167863" : auto ? instruments.ink : paint, 11));
+  if (auto) p.line(rod - 13, 24, rod + 13, 24, instruments.amber, 2);
   p.line(rod, tap, track, tap, paint, 3);
   p.line(rod, pitch, rod, bottom, "#edf0ed", 8);
   p.line(rod, pitch - 1, rod, bottom - 1, "#515a5e", 7);

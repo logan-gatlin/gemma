@@ -12,6 +12,8 @@ export function orbit(view) {
   return { right, up, toward, look: v => [dot(v, right), dot(v, up), dot(v, toward)] };
 }
 
+export const front = orbit([0, 0]);
+
 export function turned({ start, dx, dy }, [width, height]) {
   if (!dx && !dy) return {};
   const pace = 0.6, around = start.view[0] - dx * width * pace, above = max(-90, min(90, start.view[1] + dy * height * pace));

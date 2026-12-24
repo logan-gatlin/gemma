@@ -15,11 +15,12 @@ function rangeOf(numbers) {
   return [min, max];
 }
 
+const orderOf = elements => elements.some(element => element?.order !== undefined)
+  ? elements.map(element => element?.order) : elements.map((_, i) => i);
+
 const steps = {
-  Order(elements, from) {
-    const own = elements.filter(element => element?.order !== undefined).length;
-    if (own && !elements.every(element => Number.isFinite(element?.order))) return "No order";
-    const order = elements.map(own ? element => element.order : (_, i) => i);
+  Order(elements, from, order = orderOf(elements)) {
+    if (!order.every(Number.isFinite)) return "No order";
     const range = rangeOf(order), origin = from === "First" ? range[0] : from === "Last" ? range[1] : middle(range);
     return order.map(n => Math.abs(n - origin));
   },
@@ -31,10 +32,10 @@ const steps = {
   },
 };
 
-function schedule({ elements, offset, duration, by, from }, editing = false) {
+function schedule({ elements, order, offset, duration, by, from }, editing = false) {
   if ([elements, offset, duration, by, from].includes(null)) return {};
   if (!elements.length) return { delays: [], length: 0, total: 0 };
-  const away = steps[by](elements, from), count = elements.length;
+  const away = steps[by](elements, from, order), count = elements.length;
   if (typeof away === "string") return { count, fault: away };
   const far = from === "Edges" ? rangeOf(away)[1] : 0;
   const starts = away.map(n => offset * (from === "Edges" ? far - n : n)), [first, last] = rangeOf(starts);
@@ -71,8 +72,9 @@ export default {
   },
   outputs: ({ shapes }) => ({ progress: array(number(), lengthOf(shapes.elements)), total: number() }),
   labels: { inputs: { elements: "List", by: "Order by", from: "Start from" } },
-  execute({ inputs }) {
-    const { delays, length, total = null } = schedule(inputs), { elapsed } = inputs;
+  execute({ inputs, column }) {
+    const { elapsed, offset, duration, by, from } = inputs, order = by === "Order" && column("elements", "order", "number") || undefined;
+    const { delays, length, total = null } = schedule({ elements: order ?? inputs.elements, order, offset, duration, by, from });
     return { progress: !delays || elapsed === null ? null : delays.map(delay => progressAt(elapsed, delay, length)), total };
   },
   actions: { adjust },
@@ -104,7 +106,7 @@ export default {
         sheet,
       ], { gap: "tight" }),
       instruments.bank("by", measures),
-      instruments.bank("from", origins),
+      instruments.bank("from", origins, { width: 424 }),
     ];
   },
 };

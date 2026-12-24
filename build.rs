@@ -1,9 +1,9 @@
 use sha2::{Digest, Sha256};
 use std::{
     env, fs,
-    io::{self, Cursor, Read},
+    io::{Cursor, Read, Write},
     path::{Path, PathBuf},
-    time::Duration,
+    process::Command,
 };
 
 const VERSION: &str = "1.5.0";
@@ -40,15 +40,24 @@ fn fetch(name: &str, expected: &str, path: &Path) -> Result<Vec<u8>, Box<dyn std
             return Ok(bytes);
         }
         let url = format!("https://github.com/oven-sh/bun/releases/download/bun-v{VERSION}/{name}");
-        let mut response = ureq::get(&url)
-            .config()
-            .timeout_global(Some(Duration::from_secs(300)))
-            .build()
-            .call()?;
-        io::copy(
-            &mut response.body_mut().as_reader(),
-            &mut fs::File::create(path)?,
-        )?;
+        let file = path
+            .to_str()
+            .ok_or("The build folder has an unreadable name")?;
+        let status = Command::new("curl")
+            .args([
+                "-fsSL",
+                "--retry",
+                "3",
+                "--max-time",
+                "300",
+                "-o",
+                file,
+                &url,
+            ])
+            .status()?;
+        if !status.success() {
+            return Err(format!("curl cannot get {url}").into());
+        }
     }
     let bytes = fs::read(path)?;
     if digest(&bytes) != expected {
@@ -85,8 +94,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut bytes = vec![];
     zip.by_name(&executable)?.read_to_end(&mut bytes)?;
     let hash = digest(&bytes);
+    let fresh = path.with_file_name("bun.new");
+    let mut file = fs::File::create(&fresh)?;
+    file.write_all(&bytes)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        file.set_permissions(fs::Permissions::from_mode(0o700))?;
+    }
+    drop(file);
+    fs::rename(fresh, path.with_file_name("bun"))?;
     println!("cargo:rustc-env=BUN_ENTRY={executable}");
     println!("cargo:rustc-env=BUN_SHA256={hash}");
+    println!("cargo:rustc-env=BUN_SIZE={}", bytes.len());
     println!("cargo:rustc-env=BUN_VERSION={VERSION}");
     Ok(())
 }

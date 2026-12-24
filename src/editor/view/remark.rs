@@ -1,8 +1,9 @@
-use super::{files::RED, strip::action, *};
+use super::*;
 use crate::editor::{document::Refusal, stash::Note};
 use gpui::{AnyElement, Task};
 
 const SHOWN: Duration = Duration::from_secs(5);
+const ROOM: f32 = 56.;
 
 pub(in crate::editor) struct Remark {
     at: Option<Pos>,
@@ -78,28 +79,44 @@ impl Editor {
         remark.is_some_and(|remark| remark.refusal().is_some())
     }
 
-    pub(super) fn remark(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+    pub(super) fn remark(
+        &self,
+        view: gpui::Size<Pixels>,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
         let remark = self.remark.as_ref()?;
-        let ink = remark.refusal().map_or(TEXT, |_| RED);
+        let ink = remark.refusal().map_or(TEXT, |_| AMBER);
         let undo = remark.note.trashed.clone().map(|trashed| {
             let undo = move |this: &mut Self, _: &mut Window, cx: &mut Context<Self>| {
+                this.commit_entry();
                 this.bring_back(trashed.clone(), cx);
             };
-            action("Undo", true, cx, undo).occlude()
+            button("Undo", true, cx, undo).occlude()
         });
-        let text = row()
-            .max_w(px(380.))
+        let text = tip()
+            .flex()
+            .items_center()
+            .max_w(px(420.))
             .gap(px(10.))
-            .px(px(12.))
-            .py(px(8.))
-            .rounded(px(6.))
-            .bg(rgb(PANEL))
+            .text_size(px(13.))
             .text_color(rgb(ink))
             .child(div().min_w_0().child(remark.note.text.clone()))
             .children(undo);
-        Some(match remark.at {
-            Some(at) => gpui::anchored()
-                .position(at + pos(12., 16.))
+        let beside = |place: Bounds<Pixels>| {
+            let gap = pos(0., popup::APART);
+            if place.bottom() + px(ROOM) < view.height {
+                (place.bottom_left() + gap, gpui::Anchor::TopLeft)
+            } else {
+                (place.origin - gap, gpui::Anchor::BottomLeft)
+            }
+        };
+        let free = remark
+            .at
+            .map(|at| (at + pos(12., 16.), gpui::Anchor::TopLeft));
+        Some(match self.panel_place(view).map(beside).or(free) {
+            Some((at, corner)) => gpui::anchored()
+                .position(at)
+                .anchor(corner)
                 .snap_to_window_with_margin(px(8.))
                 .child(text)
                 .into_any_element(),

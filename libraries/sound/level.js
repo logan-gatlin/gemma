@@ -1,8 +1,8 @@
 import { input, instruments, number, sound, ui } from "@gemma/core";
-import { axis, height as tall, highest, levels, lowest, pitch, place, scale } from "./analysis.js";
+import { axis, highest, levels, lowest, pitch, place, scale } from "./analysis.js";
 
 const { abs, max, min, round } = Math;
-const bars = 48, edges = scale(bars), rail = 100, row = 40, keys = ["low", "high"];
+const bars = 48, edges = scale(bars), rail = 100, row = instruments.jack, keys = ["low", "high"];
 const meter = { width: 280, height: 34, steps: 26, room: 206 }, chart = { width: 180, height: 2 * row };
 const room = { x: 10, y: 9, w: chart.width - 20, h: chart.height - 26 };
 
@@ -34,7 +34,7 @@ function gauge(level) {
   return instruments.face(meter.width, meter.height, p => {
     p.well(0, 0, meter.width, meter.height);
     if (level === null) return void p.note("—");
-    const marks = {}, on = round(tall(level) * meter.steps);
+    const marks = {}, on = round(level * meter.steps);
     for (let i = 0; i < meter.steps; i++) {
       const color = i >= on ? "#2b3d41" : i > meter.steps - 3 ? red : i > meter.steps - 7 ? amber : mint;
       marks[color] = (marks[color] ?? "") + `M${(12 + (i + 0.5) * step).toFixed(1)} 11v${meter.height - 22}`;
@@ -55,7 +55,7 @@ export default {
   outputs: { level: number() },
   execute({ inputs: { sound, low, high }, listen, report }) {
     const heard = listen(sound);
-    report(heard && levels(heard, edges).map(level => round(tall(level) * (room.h - 2))));
+    report(heard && levels(heard, edges).map(level => round(level * (room.h - 2))));
     if (!heard || low === null || high === null) return null;
     return { level: levels(heard, [min(low, high), max(low, high)])[0] };
   },
@@ -80,7 +80,7 @@ export default {
       width: rail, height: row, inlineEntry: true, min: 0,
     }, (p, { value, color, entry }) => {
       p.well(0, 0, rail, row);
-      if (!entry) p.draw.path(i ? "M19 13h-7l7 8ZM19 13V27" : "M11 13h7l-7 8ZM11 13V27", { fill: instruments.amber, stroke: instruments.amber, strokeWidth: 1.4 });
+      if (!entry) p.draw.path(i ? "M19 15h-7l7 8ZM19 15V29" : "M11 15h7l-7 8ZM11 15V29", { fill: instruments.amber, stroke: instruments.amber, strokeWidth: 1.4 });
       p.number(value, { x: entry ? 9 : 25, width: rail - (entry ? 18 : 34), size: 14, slots: 1, compact: true, color, entry, digits: 5, unit: "Hz" });
     }), { input: key });
     return [

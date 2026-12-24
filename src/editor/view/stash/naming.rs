@@ -1,13 +1,10 @@
 use super::*;
-use crate::editor::view::popup::Face;
-use crate::editor::{
-    stash::{
-        Draft, Refusal, Setup, alike,
-        nodes::{self, Own, Twins},
-        rename, save, title,
-    },
-    view::files::{buttons, panel, small},
+use crate::editor::stash::{
+    Draft, Refusal, Setup, alike,
+    nodes::{self, Own, Twins},
+    rename, save, title,
 };
+use crate::editor::view::popup::Face;
 use gpui::{Entity, Subscription};
 use gpui_component::input::{Input, InputEvent, InputState};
 use std::{fs, io::ErrorKind};
@@ -206,7 +203,7 @@ impl Editor {
             .stash
             .list
             .iter()
-            .filter(|other| alike(&other.name, name));
+            .filter(|other| !other.shipped && alike(&other.name, name));
         if self.group_name(main).is_some() {
             return same.find(|other| other.is_group());
         }
@@ -248,6 +245,7 @@ impl Editor {
             setup: Setup {
                 main: main.to_owned(),
                 node,
+                about: String::new(),
                 workspace: self.capture(&graph),
             },
             nodes: nodes.collect(),
@@ -515,14 +513,12 @@ impl Editor {
             Goal::Save { .. } if sure => "Replace",
             Goal::Save { .. } => "Save",
         };
-        let cancel = cx.listener(|this, _: &MouseDownEvent, window, cx| {
-            cx.stop_propagation();
+        let cancel = button("Cancel", false, cx, |this: &mut Self, window, cx| {
             if !this.popup_busy() {
                 this.shut_popup(window, cx);
             }
         });
-        let submit = cx.listener(|this, _: &MouseDownEvent, window, cx| {
-            cx.stop_propagation();
+        let submit = button(verb, true, cx, |this: &mut Self, window, cx| {
             if !this.popup_busy() {
                 this.submit_name(window, cx);
             }
@@ -542,11 +538,7 @@ impl Editor {
                     .clone()
                     .map(|text| muted(text).text_color(rgb(RED))),
             )
-            .child(
-                buttons()
-                    .child(small("Cancel", false).on_mouse_down(MouseButton::Left, cancel))
-                    .child(small(verb, true).on_mouse_down(MouseButton::Left, submit)),
-            )
+            .child(buttons().child(cancel).child(submit))
             .id("naming")
             .into_any_element()
     }

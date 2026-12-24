@@ -1,6 +1,6 @@
 import { any, boolean, gp, input, instruments, ui } from "@gemma/core";
 
-const width = 212, height = 128, feed = 17, valve = 60, kept = 108, middle = width / 2, bore = 25;
+const width = 212, height = 128, feed = 17, valve = feed + instruments.jack, kept = 108, middle = width / 2, bore = 25;
 
 function pipe(context, open) {
   const { amber, mint } = instruments, { value } = context.ports, wired = value.connected, live = open && wired;

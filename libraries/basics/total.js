@@ -13,19 +13,26 @@ const ways = {
 };
 const measured = value => typeof value === "number" || Array.isArray(value);
 const isSound = value => value?.sound !== undefined;
-const each = (a, b, of) => Array.isArray(a) ? a.map((n, i) => of(n, b[i])) : of(a, b);
+const each = (a, b, of) => typeof a === "number" ? of(a, b) : a.map((n, i) => of(n, b[i]));
 const finite = value => [value].flat().every(Number.isFinite);
 
 function add(list, way, none) {
-  let held = null, count = 0;
-  const running = list.map(value => {
-    if (value === null) return null;
+  const running = new Array(list.length), of = ways[way];
+  let held = null, count = 0, last = way === "Count" ? 0 : way === "Sum" ? none : null;
+  for (let i = 0; i < list.length; i++) {
+    const value = list[i];
+    if (value === null) {
+      running[i] = null;
+      continue;
+    }
     count++;
-    if (way === "Count") return count;
-    held = held === null ? value : each(held, value, ways[way]);
-    return way === "Mean" ? each(held, held, n => n / count) : held;
-  });
-  return { value: way === "Count" ? count : running.findLast(value => value !== null) ?? (way === "Sum" ? none : null), running };
+    if (of) {
+      if (!measured(value)) return {};
+      held = held === null ? value : each(held, value, of);
+    }
+    running[i] = last = !of ? count : way === "Mean" ? each(held, held, n => n / count) : held;
+  }
+  return { value: last, running };
 }
 
 function mix(list, way) {
@@ -117,17 +124,16 @@ export default {
   labels: ({ config }) => ({ outputs: { value: config.way, running: "So far" } }),
   execute({ inputs: { list }, config: { way }, shapes }) {
     if (list && itemOf(shapes.list) === sound() && ["Sum", "Mean"].includes(way)) return mix(list, way);
-    if (!list || way !== "Count" && !list.every(value => value === null || measured(value))) return null;
+    if (!list) return null;
     const item = itemOf(shapes.list), { value, running } = add(list, way, item.items ? Array(item.length).fill(0) : 0);
-    if (value !== null && !finite(value)) return null;
+    if (!running || value !== null && !finite(value)) return null;
     return { value, running: withGaps(running) };
   },
   display(context) {
     const { way } = context.config, preview = !context.ports.list.connected, list = preview ? example : context.ports.list.value;
     const { value, running } = preview ? add(example, way) : { value: context.output("value"), running: context.output("running") };
     const mixed = value !== null && isSound(value), panel = mixed ? lanes(list) : graph(list, running, way, preview);
-    const result = instruments.plate(44, p => {
-      p.well(0, 0, width, 44);
+    const result = instruments.screen(44, p => {
       if (mixed) p.wave(together(list, way), 12, 22, width - 24, 34, instruments.mint, 2);
       else if (Array.isArray(value)) value.forEach((n, i) => p.number(n, { x: 10 + i * (width - 14) / value.length, y: 22, width: (width - 14) / value.length - 6, size: 15, digits: 5, color: tones[i] }));
       else p.number(value, { x: 12, y: 22, width: width - 24, size: 24, digits: 10, format: way === "Count" ? "integer" : "default", color: preview ? instruments.dim : undefined });

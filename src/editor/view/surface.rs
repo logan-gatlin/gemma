@@ -3,8 +3,8 @@ use super::{
     *,
 };
 use crate::editor::{
-    controls::{Field, FieldPart, Gesture, Target},
-    display::Display,
+    controls::{Entry, Field, Gesture, Input, Target},
+    display::{Display, single_line},
     layout::KeyRows,
     surface::{Align, Anchor, Command, Drag as SurfaceDrag, Drawing, Fill, Press, Primitive},
 };
@@ -12,6 +12,7 @@ use gpui::{
     AnyElement, App, AvailableSpace, Element, ElementId, GlobalElementId, InspectorElementId,
     LayoutId, LineCap, LineJoin, MouseMoveEvent, Size, StrokeOptions,
 };
+use serde_json::Value;
 use std::{cell::RefCell, rc::Rc, time::Instant};
 use svgtypes::SimplePathSegment as Segment;
 
@@ -75,6 +76,7 @@ pub(super) struct Tree<'a> {
     pub measuring: Option<Locations>,
     pub key_rows: Option<&'a KeyRows>,
     pub armed: bool,
+    pub entry: Option<&'a Entry>,
     pub sent: Option<&'a super::cards::Sent>,
 }
 
@@ -146,18 +148,29 @@ impl Tree<'_> {
                 .height
                 .get_or_insert(gpui::relative(1.).into());
         }
-        if let Some(text) = &part.text {
+        let edit = part.edit.as_ref().map(|edit| {
+            let field = Input::Field(Field::placed(self.node, edit));
+            let entry = self.entry.filter(|entry| entry.target == field);
+            (field, edit, entry)
+        });
+        if let Some((.., Some(entry))) = &edit {
+            let shown = part.text.as_deref().unwrap_or_default();
+            el = Editor::typed(el, entry, shown, scale, cx);
+        } else if let Some(text) = &part.text {
             el = if let Some(short) = self.key_rows.and_then(|keys| keys.short_labels.get(text)) {
                 el.child(controls::full_label(
                     div().child(short.clone()),
                     format!("key:{path}"),
                     text,
                 ))
+            } else if edit.is_some() {
+                el.child(single_line(text).into_owned())
             } else {
                 el.child(text.clone())
             };
         }
-        if let Some(source) = &part.source {
+        let typing = matches!(edit, Some((.., Some(_))));
+        if let Some(source) = part.source.as_ref().filter(|_| !typing) {
             let id = source.id();
             if let Some(number) = self.display.numeric.get(&id) {
                 el = el.text_right().child(number.clone());
@@ -166,10 +179,10 @@ impl Tree<'_> {
                 el = el.child(reading.cloned().unwrap_or_else(|| "—".into()));
             }
         }
-        if let Some(image) = &part.image {
+        if let Some(image) = part.image.as_ref().filter(|_| !typing) {
             el = el.child(super::image(&image.texture).size_full());
         }
-        if let Some(canvas) = &part.canvas {
+        if let Some(canvas) = part.canvas.as_ref().filter(|_| !typing) {
             el = el.child(super::scene(canvas).absolute().inset_0().size_full());
         }
         for (i, child) in part.children.iter().enumerate() {
@@ -187,19 +200,22 @@ impl Tree<'_> {
                 .into_any_element()
             };
         }
+        if super::print::printing() {
+            return el.into_any_element();
+        }
         let bound = part
             .press
             .as_ref()
             .and_then(Press::binding)
             .or(match &part.drag {
-                Some(SurfaceDrag::DragX(axis) | SurfaceDrag::DragY(axis)) => {
-                    Some(axis.binding.as_str())
-                }
-                Some(SurfaceDrag::Flick { binding } | SurfaceDrag::Scrub { binding, .. }) => {
-                    Some(binding.as_str())
-                }
+                Some(
+                    SurfaceDrag::Slide { binding, .. }
+                    | SurfaceDrag::Scrub { binding, .. }
+                    | SurfaceDrag::Flick { binding },
+                ) => Some(binding.as_str()),
                 _ => None,
-            });
+            })
+            .or(part.edit.as_ref().map(|edit| edit.binding.as_str()));
         if bound.is_some_and(|key| self.display.driven.contains_key(key)) {
             return el
                 .cursor(CursorStyle::OperationNotAllowed)
@@ -226,6 +242,27 @@ impl Tree<'_> {
                     cx,
                 );
             }
+        }
+        if let Some(Press::Open { name, .. }) = &part.press {
+            let target = Target::new(self.node, name);
+            let place = Rc::new(std::cell::Cell::new(Bounds::default()));
+            let swatch = place.clone();
+            el = controls::claimed(el, cx)
+                .child(
+                    canvas(move |bounds, _, _| place.set(bounds), |_, _, _, _| {})
+                        .absolute()
+                        .inset_0(),
+                )
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |this, e: &MouseDownEvent, window, cx| {
+                        window.prevent_default();
+                        this.commit_entry();
+                        let face = super::popup::Face::Panel(target.clone(), swatch.get());
+                        this.open_popup(e.position, face);
+                        cx.notify();
+                    }),
+                );
         }
         if let Some(press) = &part.press
             && let Some(key) = press.binding()
@@ -262,6 +299,10 @@ impl Tree<'_> {
                         this.choose_file(target.clone(), filters, window, cx);
                         return;
                     }
+                    if let Press::Folder { .. } = &action {
+                        this.choose_folder(target.clone(), window, cx);
+                        return;
+                    }
                     if let Press::Learn { wish, .. } = &action {
                         this.learn(target.clone(), wish.clone(), cx);
                         return;
@@ -280,12 +321,11 @@ impl Tree<'_> {
                             this.controls.pressed = Some(target.clone());
                             true.into()
                         }
-                        Press::Increment { .. } => {
-                            old.as_i64().unwrap_or_default().saturating_add(1).into()
-                        }
                         Press::File { .. }
+                        | Press::Folder { .. }
                         | Press::Device { .. }
                         | Press::Learn { .. }
+                        | Press::Open { .. }
                         | Press::Action { .. } => {
                             unreachable!()
                         }
@@ -296,6 +336,10 @@ impl Tree<'_> {
             );
         }
         if let Some(drag) = &part.drag {
+            let field = |binding: &str, rules: &Value| {
+                let target = Target::new(self.node, binding);
+                Field::new(target, String::new(), Some(rules.clone()))
+            };
             let gesture = match drag {
                 SurfaceDrag::Flick { binding } => Gesture::Flick {
                     target: Target::new(self.node, binding),
@@ -307,46 +351,25 @@ impl Tree<'_> {
                     press: None,
                     grip: Default::default(),
                 },
-                SurfaceDrag::Scrub {
-                    binding,
-                    min,
-                    max,
-                    step,
-                    from,
-                } => Gesture::Rotary {
-                    field: Field {
-                        target: Target::new(self.node, binding),
-                        path: String::new(),
-                        part: FieldPart::Scalar,
-                        min: *min,
-                        max: *max,
-                        profile: None,
-                        increment: Some(*step),
-                        from: *from,
-                        inline_entry: false,
-                        precise: false,
-                    },
+                SurfaceDrag::Scrub { binding, rules } => Gesture::Scrub {
+                    field: field(binding, rules),
+                    turn: true,
                     start: Pos::default(),
-                    initial: 0.,
+                    pull: Default::default(),
+                    click: None,
                 },
-                SurfaceDrag::DragX(axis) | SurfaceDrag::DragY(axis) => Gesture::Axis {
-                    field: Field {
-                        target: Target::new(self.node, &axis.binding),
-                        path: String::new(),
-                        part: FieldPart::Scalar,
-                        min: Some(axis.min),
-                        max: Some(axis.max),
-                        profile: None,
-                        increment: axis.step,
-                        from: None,
-                        inline_entry: false,
-                        precise: false,
-                    },
-                    vertical: matches!(drag, SurfaceDrag::DragY(_)),
-                    reverse: axis.reverse,
-                },
+                SurfaceDrag::Slide { binding, rules } => Gesture::Slide(field(binding, rules)),
             };
             el = controls::draggable(el, gesture, cx);
+        }
+        if let Some((field, edit, None)) = edit {
+            let cursor = match field.numeric() {
+                true => CursorStyle::ResizeLeftRight,
+                false => CursorStyle::IBeam,
+            };
+            el.style().mouse_cursor.get_or_insert(cursor);
+            let numeric = field.numeric();
+            el = Editor::editable_register(el, field, edit.text.clone(), numeric, cx);
         }
         if let Some(style) = &part.active {
             let style = style.project(scale);
@@ -379,6 +402,7 @@ fn measure(
         key_rows: None,
         armed: false,
         sent: None,
+        entry: None,
     };
     let mut element = tree
         .root(root, "", cx)

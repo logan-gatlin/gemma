@@ -1,7 +1,8 @@
 ((api) => {
   "use strict";
-  const { lists: { isPacked, isHoled, gather, adopt, grow, layoutFor, kindOf, settle, at, matches }, mustMatch, sameValue, sizeOf, emptyOutputs, ticksFor, freezeTree, excuse, join, admit, valued, hand, spoiled, Swift, spot, disk, clocks } = api;
+  const { lists: { isPacked, isHoled, pack, gather, open, adopt, grow, layoutFor, settle, at, matches }, mustMatch, sameValue, sizeOf, emptyOutputs, ticksFor, freezeTree, excuse, join, admit, valued, hand, spoiled, hold, spot, disk, clocks } = api;
   const crowded = { message: "There is no memory left for this delay. Use a shorter delay or smaller values.", passing: true };
+  const scalars = { number: layoutFor(0), string: layoutFor(""), boolean: layoutFor(false) };
   let picks = [];
 
   const empties = spec => spec === "any" || spec.literal === null || !!spec.union?.some(empties);
@@ -56,6 +57,31 @@
     return ids.map(id => places.get(id) ?? -1);
   }
 
+  function movesOf(lists, before) {
+    const k = lists.findIndex((list, k) => typeof at(list, 0) === "string" && typeof at(before[k], 0) === "string");
+    if (k < 0 || lists[k] === before[k]) return null;
+    const [list, old] = [lists[k], before[k]].map(open), places = new Map(old.map((text, i) => [text, i]));
+    return list.map((text, i) => text === old[i] ? i : places.get(text) ?? -1);
+  }
+
+  function carried(step, value, from, to, depth = 0) {
+    const ports = step.spread[depth], names = Object.keys(step.outputs), known = names.map(name => value[name]).find(Boolean)?.length;
+    if (!ports || known === undefined) return value;
+    const lists = ports.map(port => to[port]), before = ports.map(port => from[port]), count = lists.find(Boolean)?.length;
+    if (count === undefined) return emptyOutputs(step.outputs);
+    if (lists.every((list, k) => list === before[k]) || lists.some(list => list && list.length !== count)) return value;
+    const ids = idsOf(ports, to), places = placesOf(ids, { ids: idsOf(ports, from) }) ?? (ids ? null : movesOf(lists, before));
+    const deep = depth + 1 < step.spread.length, used = new Set(places);
+    if (!deep && !places && count === known) return value;
+    const items = Array.from({ length: count }, (_, i) => {
+      const place = places?.[i] >= 0 ? places[i] : used.has(i) ? -1 : i;
+      if (place < 0 || place >= known) return null;
+      const item = Object.fromEntries(names.map(name => [name, value[name] && at(value[name], place)]));
+      return deep ? carried(step, item, pickEach(ports, from, place), pickEach(ports, to, i), depth + 1) : item;
+    });
+    return Object.freeze(Object.fromEntries(names.map(name => [name, gather(items.map(item => item?.[name] ?? null))])));
+  }
+
   const untilOf = ({ files, due }) => files || due !== undefined ? { files: [...files ?? []], due: due ?? null } : undefined;
   const over = ({ files, due }) => due !== null && due <= clocks.now() || files.some(([path, stamp]) => disk.stamp(path) !== stamp);
 
@@ -65,20 +91,40 @@
     if (due !== null) draft.due = Math.min(draft.due ?? Infinity, due);
   }
 
-  function sweeperOf(ports, shared, names) {
-    const all = (list, text) => list.map((name, k) => text(k, JSON.stringify(name))).join("\n");
-    return new Function("execute", "Swift", "step", "draft", "lists", "shared", "outs", "from", "count", "before", "placeOf", "again", "spot", "fault", "told", `
+  const all = (list, text) => list.map((name, k) => text(k, JSON.stringify(name))).join("\n");
+
+  function recallerOf(ports, shared, names) {
+    return new Function("lists", "shared", "outs", "config", "states", "stale", `
+      ${all(ports, k => `const { columns: c${k}, read: read${k} } = lists[${k}];`)}
+      ${all(shared, (k, name) => `const s${k} = shared[${name}];`)}
+      ${all(names, k => `const { columns: o${k}, read: see${k} } = outs[${k}];`)}
+      const { columns: c, read } = states;
+      return i => i < 0 ? null : stale.has(i) ? stale.get(i) : {
+        inputs: { ${all(ports, (k, name) => `${name}: read${k}(c${k}, i),`)} ${all(shared, (k, name) => `${name}: s${k},`)} },
+        outputs: { ${all(names, (k, name) => `${name}: see${k}(o${k}, i),`)} },
+        config, state: read(c, i),
+      };`);
+  }
+
+  const readerOf = list => isPacked(list) ? { columns: list.columns, read: list.layout.read } : { columns: list, read: at };
+
+  function sweeperOf(ports, shared, names, keeps) {
+    return new Function("execute", "context", "draft", "lists", "shared", "outs", "from", "count", "before", "placeOf", "again", "spot", "fault", "told", "recall", "keep", "chosen", `
       ${all(ports, k => `const { columns: c${k}, layout: { read: read${k}, same: same${k} } } = lists[${k}], p${k} = before?.[${k}].columns;`)}
       ${all(shared, (k, name) => `const s${k} = shared[${name}];`)}
       ${all(names, k => `const { columns: o${k}, layout: { write: write${k} } } = outs[${k}];`)}
       for (let i = from; i < count; i++) {
-        const place = before === null ? -1 : placeOf(i);
-        let value = place >= 0 && ${ports.map((_, k) => `same${k}(c${k}, i, p${k}, place)`).join(" && ")} ? again(i, place) : undefined;
+        const place = ${keeps ? "" : "before === null ? -1 : "}placeOf(i);
+        let value = ${keeps ? "before !== null && " : ""}place >= 0 && ${ports.map((_, k) => `same${k}(c${k}, i, p${k}, place)`).join(" && ")} ? again(i, place) : undefined;
         if (value === undefined) {
           spot(i);
           const inputs = { ${all(ports, (k, name) => `${name}: read${k}(c${k}, i),`)} ${all(shared, (k, name) => `${name}: s${k},`)} };
-          draft.inputs = inputs;
-          try { value = execute(new Swift(inputs, draft, step)); } catch (error) { fault(i, error); value = null; }
+          context.inputs = draft.inputs = inputs;
+          ${keeps ? "const last = context.previous = draft.last = recall(place); draft.state = last === null ? null : last.state; draft.rest = false; draft.quiet = i !== chosen;" : ""}
+          try {
+            value = execute(context);
+            ${keeps ? "keep(i);" : ""}
+          } catch (error) { fault(i, error); value = null; }
           if (draft.told !== undefined) told(i);
         }
         if (value === null) { ${all(names, k => `outs[${k}].skip(i);`)} continue; }
@@ -95,8 +141,8 @@
     const { def, outputs: contract, config, signature } = step;
     const shared = Object.keys(step.fixed).filter(name => !ports.includes(name));
     const names = Object.keys(contract);
-    const plain = step.swift && step.spread.length === 1 && !names.some(name => valued(contract[name]));
-    let sweeper;
+    const plain = step.swift && !names.some(name => valued(contract[name]));
+    let sweeper, recaller;
     const lasts = def.remembers || def.delay !== undefined, keeps = lasts || depth + 1 < step.spread.length;
     return (inputs, clock, previous, draft) => {
       draft.inputs = inputs;
@@ -107,8 +153,9 @@
         draft.rest = true;
         return emptyOutputs(contract);
       }
-      const ids = arrived === undefined ? old.ids : idsOf(ports, inputs, old?.ids), places = placesOf(ids, old);
+      const ids = arrived === undefined ? old.ids : idsOf(ports, inputs, old?.ids);
       const lists = ports.map(port => inputs[port]), before = ports.map(port => previous?.inputs[port] ?? null);
+      const places = placesOf(ids, old) ?? (def.background && !keeps && !ids && old ? movesOf(lists, before) : null);
       const reusable = !def.speaker && !def.drives && !draft.fresh && old?.by === signature &&
         shared.every(name => sameValue(inputs[name], previous.inputs[name]));
       const columns = names.map(() => new Array(count)), past = names.map(name => previous?.outputs[name] ?? null);
@@ -116,11 +163,18 @@
       const chosen = Math.min(picks[depth] ?? 0, count - 1);
       const faults = new Map(), passing = [], earlier = new Map(old?.faults), base = { ...inputs };
       const told = new Map(), spoken = new Map(old?.told), untils = new Map(), waited = new Map(old?.untils), loose = {};
-      let direct = plain && lists.every(isPacked), made;
+      let direct = plain && lists.every(isPacked), made, states = null, recall = () => null;
+      if (keeps && old?.items) recall = place => place < 0 ? null : old.items[place];
+      else if (keeps && old) {
+        recaller ??= recallerOf(ports, shared, names);
+        recall = recaller(before.map(readerOf), previous.inputs, past.map(readerOf), previous.config, readerOf(old.states), new Map(old.stale));
+      }
 
-      const blank = () => ({ inputs: null, last: null, state: null, point: undefined, fault: undefined, told: undefined, played: undefined, passing: undefined, files: undefined, due: undefined,
-        rest: false, clock, loose, fresh: draft.fresh, again: draft.again, signal: draft.signal, report: draft.report, waits: draft.waits, full: draft.full });
-      const only = keeps || def.background ? null : blank();
+      const looks = draft.drawn;
+      draft.drawn = undefined;
+      const blank = () => ({ inputs: null, last: null, state: null, drawn: undefined, point: undefined, fault: undefined, told: undefined, played: undefined, passing: undefined, files: undefined, due: undefined,
+        rest: false, quiet: false, mould: undefined, clock, loose, fresh: draft.fresh, again: draft.again, signal: draft.signal, report: draft.report, waits: draft.waits, full: draft.full });
+      const only = blank();
 
       function reuse(i, place) {
         if (!reusable || place < 0 || rests && !old.rests[place] || old.passing.length && old.passing.includes(place) || earlier.size && earlier.get(place) === "" && !faults.size) return false;
@@ -129,7 +183,8 @@
         if (until && over(until)) return false;
         if (until) untils.set(i, until);
         for (let k = 0; k < names.length; k++) columns[k][i] = at(past[k], place);
-        if (keeps) kept[i] = old.items[place];
+        if (keeps) kept[i] = recall(place);
+        if (looks) see(i, looks[place]);
         if (rests) rests[i] = true;
         if (earlier.size && earlier.has(place)) faults.set(i, earlier.get(place));
         if (spoken.has(place)) told.set(i, spoken.get(place));
@@ -138,14 +193,18 @@
       function begin(i, place) {
         const values = { ...base };
         for (let k = 0; k < ports.length; k++) values[ports[k]] = at(lists[k], i);
-        const one = only ?? blank();
+        const one = keeps || def.background ? blank() : only;
         spot(depth, ids ? ids[i] : i);
         one.inputs = values;
-        one.last = keeps && place >= 0 ? old.items[place] : null;
+        one.last = recall(place);
         one.state = one.last?.state ?? null;
+        one.drawn = looks?.[place];
         one.point = one.fault = one.told = one.played = one.passing = one.files = one.due = undefined;
         one.rest = false;
         return one;
+      }
+      function see(i, look) {
+        if (look !== undefined) (draft.drawn ??= [])[i] = look;
       }
       const named = (i, text) => `Item ${i}: ${text}`;
       function blame(i, one, text) {
@@ -158,6 +217,7 @@
         if (one.told !== undefined) told.set(i, one.told);
         const until = untilOf(one);
         if (until) untils.set(i, until);
+        see(i, one.drawn);
       }
       function finish(i, one, value) {
         note(i, one);
@@ -165,6 +225,10 @@
         if (keeps) kept[i] = Object.freeze({ inputs: one.inputs, outputs: Object.freeze(value), config, state: one.state });
         if (rests) rests[i] = one.rest && one.fault === undefined;
         if (one.fault !== undefined) blame(i, one, one.fault);
+        else if (one.passing) {
+          passing.push(i);
+          draft.passing ??= one.passing;
+        }
         if (one.point && i === chosen) draft.point = one.point;
         if (one.played) (draft.played ??= []).push(...one.played);
         if (one.driven) (draft.driven ??= []).push(...one.driven);
@@ -173,37 +237,57 @@
         note(i, one);
         const last = def.delay === undefined ? null : one.last;
         for (let k = 0; k < names.length; k++) columns[k][i] = last?.outputs[names[k]] ?? null;
-        if (keeps) kept[i] = one.last;
+        if (keeps) kept[i] = error?.passing === "gone" ? null : one.last;
         if (rests) rests[i] = false;
         blame(i, one, faults.size && !error?.passing ? "" : excuse(one, error, clock));
       }
       const placeOf = i => places ? places[i] : i < known ? i : -1;
       function sweep(from) {
-        const kinds = names.map((name, k) => from ? columns[k][from - 1] === null ? null : kindOf(columns[k][from - 1])
-          : old?.by === signature && isPacked(past[k]) ? past[k].layout : null);
+        const kinds = names.map((name, k) => scalars[contract[name]] ?? (from ? columns[k][from - 1] === null ? null : layoutFor(columns[k][from - 1])
+          : old?.by === signature && isPacked(past[k]) ? past[k].layout : null));
         if (kinds.includes(undefined) || from === 64) direct = false;
         if (!direct || kinds.includes(null) || ports.some((port, k) => step.unsure.has(port) && fits[port] !== lists[k].layout)) return from;
         direct = false;
         const outs = kinds.map(kind => grow(kind, count));
         if (outs.some(({ columns: own, layout, skip }, k) => !layout.fill(own, columns[k].slice(0, from), skip))) return from;
         const alike = reusable && lists.every(({ layout }, k) => layout === before[k]?.layout) ? before : null;
-        const again = (i, place) => reuse(i, place)
-          ? Object.fromEntries(names.map((name, k) => [name, columns[k][i]])) : undefined;
+        const own = new Array(count);
+        for (let i = 0; keeps && i < from; i++) own[i] = kept[i]?.state ?? null;
+        function keep(i) {
+          const { state } = only;
+          own[i] = state;
+          rests[i] = only.rest;
+          if (state !== null && only.mould === undefined) only.mould = layoutFor(state) ?? null;
+        }
+        function again(i, place) {
+          if (!reuse(i, place)) return;
+          if (keeps) own[i] = kept[i].state;
+          return Object.fromEntries(names.map((name, k) => [name, columns[k][i]]));
+        }
         const fault = (i, error) => {
           fail(i, only, error);
           only.fault = only.passing = undefined;
+          own[i] = null;
         };
         const tell = i => {
           told.set(i, only.told);
           only.told = undefined;
         };
         const given = Object.fromEntries(shared.map(name => [name, hand(step.wants[name], inputs[name])]));
-        only.clock = clock;
-        sweeper ??= sweeperOf(ports, shared, names);
-        const to = sweeper(def.execute, Swift, step, only, lists, given, outs, from, count, alike, placeOf, again, i => spot(depth, ids ? ids[i] : i), fault, tell);
+        sweeper ??= sweeperOf(ports, shared, names, keeps);
+        const to = sweeper(def.execute, step.swift(clock, only), only, lists, given, outs, from, count, alike, placeOf, again, i => spot(depth, ids ? ids[i] : i), fault, tell, recall, keep, chosen);
         if (!settle()) spoiled();
-        if (to === count) made = outs.map(out => out.done());
-        else for (let k = 0; k < names.length; k++) for (let i = from; i < to; i++) columns[k][i] = outs[k].layout.read(outs[k].columns, i);
+        if (only.point) draft.point = only.point;
+        if (to === count) {
+          made = outs.map(out => out.done());
+          if (keeps && own.some(state => state !== null) && !(states = pack(own, true))) hold(states = own, true);
+          return to;
+        }
+        for (let k = 0; k < names.length; k++) for (let i = from; i < to; i++) columns[k][i] = outs[k].layout.read(outs[k].columns, i);
+        for (let i = from; keeps && i < to; i++) if (!faults.has(i)) kept[i] = {
+          inputs: { ...base, ...Object.fromEntries(ports.map((port, k) => [port, at(lists[k], i)])) },
+          outputs: Object.fromEntries(names.map((name, k) => [name, columns[k][i]])), config, state: own[i],
+        };
         return to;
       }
       function collect() {
@@ -211,7 +295,8 @@
           draft.fault = named(i, text);
           break;
         }
-        draft.state = { by: signature, ids, count, items: kept, rests, passing, told: [...told], untils: [...untils], faults: [...faults] };
+        const stale = made && keeps ? [...faults.keys()].map(i => [i, kept[i]]) : null;
+        draft.state = { by: signature, ids, count, items: stale ? null : kept, states, stale, rests, passing, told: [...told], untils: [...untils], faults: [...faults] };
         draft.rest = !rests?.includes(false);
         draft.told = told.get(chosen);
         for (const until of untils.values()) follow(draft, until);
@@ -345,7 +430,7 @@
 
   function everything(step, inputs, value, item, node) {
     const all = { at: item[0][0], inputs: {}, outputs: {} }, [ports, inner] = step.spread;
-    const each = inner || step.def.all.some(name => step.def.compounds.get(name)?.inputs)
+    const each = inner || step.def.all.some(name => step.def.compounds.has(name))
       ? runs(step, inputs, lengthOf, node).map(({ values, path }) => ({ values: given(step, values), path })) : null;
     if (each) all.at = Math.max(0, each.findIndex(({ path }) => path.every((i, depth) => i === item[depth][0])));
     const mild = (name, list) => step.unsure.has(name) && step.parts.has(name)
@@ -394,7 +479,7 @@
     });
 
   return {
-    spread, later, arrive, weigh, receive, shown, rows, mend, empties, untilOf, toldBy,
+    spread, later, carried, arrive, weigh, receive, shown, rows, mend, empties, untilOf, toldBy,
     get picks() { return picks; },
     pick(next = []) { if (!sameValue(next, picks)) picks = next; },
   };

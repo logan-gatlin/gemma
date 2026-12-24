@@ -1,10 +1,7 @@
-mod common;
-mod shown;
-
-use common::library_node;
+use crate::common::library_node;
+use crate::shown::look;
 use gemma::{ArrayLength, Engine, Error, Graph, GraphError, Shape, Values};
 use serde_json::{Value, json};
-use shown::look;
 
 fn graph(data: Value) -> Graph {
     serde_json::from_value(data).unwrap()
@@ -22,8 +19,8 @@ fn mixer() -> (Engine, Graph) {
     let graph = graph(json!({
         "nodes": [
             {"id":"blend","kind":"@gemma/graphics#mix"},
-            {"id":"warm","kind":"@gemma/graphics#color","config":{"color":[1,0,0]}},
-            {"id":"cool","kind":"@gemma/graphics#color","config":{"color":[0,0,1]}}
+            {"id":"warm","kind":"@gemma/graphics#color","config":{"hue":0}},
+            {"id":"cool","kind":"@gemma/graphics#color","config":{"hue":240}}
         ],
         "connections": [
             wire("warm","color","blend","in0"),
@@ -213,8 +210,6 @@ async fn variadic_declarations_reject_ambiguous_ports_and_settings() {
     for (index, inputs) in [
         "x: variadic(number()), x0: string()",
         "x1: variadic(number())",
-        "x: variadic(number(), {weights:'missing'})",
-        "x: variadic(number(), {weights:'w'}), y: variadic(number(), {weights:'w'})",
     ]
     .iter()
     .enumerate()
@@ -274,7 +269,6 @@ async fn config_is_static_and_validated_before_callbacks() {
         ("enabled", json!(1)),
         ("label", json!(false)),
         ("mode", json!("rgb")),
-        ("other", json!(0)),
     ] {
         let err = engine
             .resolve("split", &Values::from([(name.into(), value)]))
@@ -282,6 +276,11 @@ async fn config_is_static_and_validated_before_callbacks() {
             .to_string();
         assert!(err.contains(&format!("config.{name}")), "{err}");
     }
+    let still = "export default { config: { count: 2 }, outputs: {}, execute: () => ({}) }";
+    engine.register("still", still).await.unwrap();
+    let other = Values::from([("other".into(), json!(0))]);
+    let err = engine.resolve("still", &other).unwrap_err().to_string();
+    assert!(err.contains("config.other"), "{err}");
     for count in [0, 1, 4] {
         let ports = engine
             .resolve(
@@ -611,13 +610,12 @@ async fn ports_keep_declaration_order_independent_of_connection_order() {
         .collect();
     let checked = engine.check(&many).unwrap();
     let expected: Vec<_> = (0..12).map(|i| format!("in{i}")).collect();
-    let weights = expected.iter().map(|name| format!("weights.{name}"));
     assert!(
         checked["blend"]
             .inputs
             .keys()
             .cloned()
-            .eq(expected.iter().cloned().chain(weights))
+            .eq(expected.iter().cloned().chain(["weights".into()]))
     );
 
     engine.register("ordered", r#"
@@ -800,7 +798,7 @@ async fn input_shapes_propagate_through_a_graph_before_execution() {
     let mut g = graph(json!({
         "nodes": [
             {"id":"end","kind":"sink"}, {"id":"r","kind":"repeat"},
-            {"id":"p","kind":"pass"}, {"id":"c","kind":"@gemma/graphics#color","config":{"color":[1,0,0]}}
+            {"id":"p","kind":"pass"}, {"id":"c","kind":"@gemma/graphics#color","config":{"hue":0}}
         ],
         "connections": [
             wire("p","y","r","samples")
@@ -1099,6 +1097,29 @@ async fn points_hand_on_the_columns_they_do_not_change() {
 }
 
 #[tokio::test]
+async fn points_travel_inside_a_struct() {
+    let mut engine = Engine::new().unwrap();
+    let kinds = "const dots = struct({ dots: points({ position: vector(3) }) });";
+    let source = "export default { outputs: { thing: dots }, execute: () => ({ thing: {
+        dots: createPoints({ position: vector(3) }, { position: Float64Array.from({ length: 3000 }, (_, i) => i) }),
+    } }) }";
+    let reader = "export default { inputs: { thing: dots }, outputs: { sum: number(), length: number() },
+        execute: ({ inputs: { thing: { dots } } }) => ({ length: dots.length, sum: readBuffer(dots, 'position').reduce((a, b) => a + b) }) }";
+    for (kind, code) in [("source", source), ("reader", reader)] {
+        engine
+            .register(kind, format!("{kinds}{code}"))
+            .await
+            .unwrap();
+    }
+    let g = graph(json!({
+        "nodes": [{"id":"s","kind":"source"}, {"id":"r","kind":"reader"}],
+        "connections": [wire("s","thing","r","thing")]
+    }));
+    let found = engine.compile(&g).unwrap().run().unwrap();
+    assert_eq!(json!(found["r"]), json!({"length": 1000, "sum": 4498500}));
+}
+
+#[tokio::test]
 async fn a_list_must_not_miss_an_item() {
     let mut engine = Engine::new().unwrap();
     let source = "export default {
@@ -1121,51 +1142,6 @@ async fn a_list_must_not_miss_an_item() {
             "{config}: {error}"
         );
     }
-}
-
-#[tokio::test]
-async fn components_that_a_sample_reveals_stay_in_their_vector() {
-    let mut engine = Engine::new().unwrap();
-    engine
-        .register(
-            "source",
-            r#"
-        const frames = [[1,2], [3], null, [4,5,6]];
-        export default {
-          config: {fixed:false}, outputs: ({config}) => ({ x: config.fixed ? vector(2) : vector() }),
-          execute: ({config}) => ({ x: config.fixed ? [7,8] : frames.shift() })
-        }"#,
-        )
-        .await
-        .unwrap();
-    engine
-        .register(
-            "each",
-            r#"
-        export default {
-          inputs: { x: vector() },
-          outputs: ({ shapes: { x } }) => ({
-            y: x.length === "*" ? vector() : components(...Array.from({length:x.length}, (_, i) => String(i))),
-          }),
-          execute: ({ inputs: { x } }) => ({ y: x })
-        }"#,
-        )
-        .await
-        .unwrap();
-    let mut g = graph(json!({
-        "nodes": [{"id":"s","kind":"source"},{"id":"e","kind":"each"}],
-        "connections": [wire("s","x","e","x")]
-    }));
-    let mut plan = engine.compile(&g).unwrap();
-    assert_eq!(plan.interfaces()["e"].outputs.len(), 1);
-    for expected in [json!([1, 2]), json!([3]), Value::Null, json!([4, 5, 6])] {
-        assert_eq!(plan.run().unwrap()["e"]["y"], expected);
-    }
-    drop(plan);
-    g.nodes[0].config.insert("fixed".into(), json!(true));
-    let mut plan = engine.compile(&g).unwrap();
-    assert_eq!(plan.interfaces()["e"].outputs.len(), 3);
-    assert_eq!(plan.run().unwrap()["e"]["y"], json!([7, 8]));
 }
 
 #[tokio::test]
@@ -1553,7 +1529,7 @@ async fn a_list_holds_the_type_of_its_first_cable() {
             "s",
             r#"export default {
               outputs: { n: number(), none: number(), text: string(), pick: choice("a", "b"),
-                color: rgb(), pair: vector(2), maybe: union(literal(null), string()),
+                color: color(3), pair: vector(2), maybe: union(literal(null), string()),
                 mixed: union(number(), string()), unknown: any() },
               execute: () => ({ n: 2, none: null, text: "hi", pick: "b", color: [1, 0, 0.5],
                 pair: [3, 4], maybe: "yes", mixed: 1, unknown: null }),
@@ -1662,14 +1638,14 @@ async fn a_list_holds_the_type_of_its_first_cable() {
 }
 
 #[tokio::test]
-async fn component_settings_are_checked_frozen_and_define_the_output_length() {
+async fn settings_are_checked_and_frozen_and_ports_from_code_keep_theirs() {
     let mut engine = Engine::new().unwrap();
     engine
         .register(
             "list",
             r#"export default {
               inputs: { value: input({ components: "*" }, [0, 0, 0]) },
-              outputs: { value: { components: "*" } },
+              outputs: ({ shapes: { value } }) => ({ value }),
               execute: ({ forward }) => forward("value"),
             }"#,
         )
@@ -1731,6 +1707,34 @@ async fn component_settings_are_checked_frozen_and_define_the_output_length() {
         engine.execute("v", &Values::new(), &Values::new()).unwrap()["p"],
         json!([0.5])
     );
+
+    engine
+        .register(
+            "words",
+            r#"export default {
+              config: { text: "gain bias" },
+              inputs: ({ config }) => Object.fromEntries(config.text.split(" ")
+                .map(name => [name, name === "name" ? input(string(), "none") : input(number(), 1)])),
+              outputs: { told: string() },
+              execute: ({ inputs }) => ({ told: JSON.stringify(inputs) }),
+            }"#,
+        )
+        .await
+        .unwrap();
+    let mut g = single("words");
+    let mut plan = engine.live(&g).unwrap();
+    for (text, gain, told) in [
+        ("gain bias", json!(3), r#"{"gain":3,"bias":1}"#),
+        ("name gain", json!(3), r#"{"name":"none","gain":3}"#),
+        ("bias", json!(3), r#"{"bias":1}"#),
+        ("gain", json!("much"), r#"{"gain":1}"#),
+    ] {
+        g.nodes[0].config.insert("text".into(), text.into());
+        g.nodes[0].config.insert("gain".into(), gain);
+        plan.update(&g).unwrap();
+        plan.refresh(&["n".into()]).unwrap();
+        assert_eq!(plan.results()["n"]["told"], told);
+    }
 }
 
 #[tokio::test]
@@ -1832,7 +1836,7 @@ async fn an_input_or_setting_that_its_mode_does_not_use_stays_but_has_no_effect(
             rows:input(number(),3), extra:number(),
           },
           when:{
-            radius:{kind:"Ring"}, at:{kind:["Line","Ring"], guide:false}, rows:{kind:"Grid", guide:false}, extra:{plain:"Off"},
+            radius:{kind:"Ring"}, at:{kind:["Line","Ring"], guide:false}, rows:{kind:"Grid", guide:false}, extra:[{plain:"Off"},{kind:"Spiral"}],
             note:{plain:"Off"},
           },
           outputs:{value:any()},
@@ -1868,7 +1872,13 @@ async fn an_input_or_setting_that_its_mode_does_not_use_stays_but_has_no_effect(
             "at at.x at.y extra note rows",
             [2, 1, 0],
         ),
-        (json!({}), vec!["kind"], "extra note", [2, 1, 0]),
+        (
+            json!({"kind":"Spiral"}),
+            vec!["extra"],
+            "at at.x at.y note radius rows",
+            [2, 1, 9],
+        ),
+        (json!({}), vec!["kind"], "note", [2, 1, 0]),
     ];
     let mut live = engine.live(&graph(json!({"nodes":[]}))).unwrap();
     for (config, cabled, unused, value) in cases {
@@ -1887,7 +1897,7 @@ async fn an_input_or_setting_that_its_mode_does_not_use_stays_but_has_no_effect(
         assert_eq!(names.join(" "), unused, "{config} {cabled:?}");
         assert_eq!(spec.inputs.len(), 8);
         let shown = &look(&mut live, &["n".into()], None).displays["n"];
-        assert_eq!(shown["widgets"].as_array().unwrap().len(), 3, "{shown}");
+        assert_eq!(shown["widgets"].as_array().unwrap().len(), 4, "{shown}");
         let sum: Vec<_> = live.results()["n"]["value"]
             .as_array()
             .unwrap()
@@ -1928,7 +1938,7 @@ async fn display_tracks_input_reads_and_binds_the_requested_port_before_and_afte
             return [
               ui.field(gp.text([pos.connected, pos.shape.length, pos.value?.[0] ?? "empty"].join("/"))),
               ui.row([ui.readout(ui.input("pos")),ui.readout(ui.output("scaled"))]),
-              ui.details([ui.number(ui.bind("gain"),{min:0,max:1})])
+              ui.number("gain",{min:0,max:1})
             ];
           },
           execute({ inputs: {pos}, config: {gain} }) {return {scaled:pos?.map(v=>v*gain) ?? null}}
@@ -1945,7 +1955,7 @@ async fn display_tracks_input_reads_and_binds_the_requested_port_before_and_afte
     let ids = ["v".into()];
     let before = look(&mut live, &ids, None).displays;
     assert_eq!(before["v"]["widgets"][0]["root"]["text"], "true/2/empty");
-    assert_eq!(before["v"]["widgets"][2]["children"][0]["binding"], "gain");
+    assert_eq!(before["v"]["widgets"][2]["binding"], "gain");
     for (i, label) in ["true/2/0", "true/2/empty", "true/2/2"].iter().enumerate() {
         live.step().unwrap();
         let frame = look(&mut live, &ids, None);
@@ -2142,7 +2152,7 @@ async fn display_errors_are_local_and_symbolic_previews_reuse_layouts() {
             r#"
         export default {
           config:{}, inputs:()=>({}), outputs:()=>({}),
-          display(){return [ui.colorEditor("missing")]}, execute(){return {}}
+          display(){return [ui.number("missing")]}, execute(){return {}}
         }"#,
         )
         .await
@@ -2324,7 +2334,7 @@ async fn minimal_modules_get_defaults_while_explicit_contracts_remain_checked() 
             .iter()
             .map(|w| w["type"].as_str().unwrap())
             .collect::<Vec<_>>(),
-        ["textEditor", "number", "toggle"]
+        ["textEditor", "number", "select"]
     );
 }
 

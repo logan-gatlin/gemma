@@ -1,9 +1,7 @@
-mod common;
-mod shown;
-use common::library_node;
+use crate::common::library_node;
+use crate::shown::look;
 use gemma::{Engine, Graph, Values};
 use serde_json::{Value, json};
-use shown::look;
 
 async fn library(names: &[&str]) -> Engine {
     let mut engine = Engine::new().unwrap();
@@ -123,11 +121,12 @@ async fn component_wires_overlay_whole_color_and_disconnect_independently() {
     let mut g = graph(
         json!([
             {"id":"src","kind":"tint","config":{"color":[0.7,0.3,0.1]}},
+            {"id":"red","kind":"number","config":{"value":0.1}},
             {"id":"out","kind":"tint","config":{"color":[0.2,0.4,0.6]}},
             {"id":"blue","kind":"number","config":{"value":0.9}}
         ]),
         &[
-            ("src", "color.b", "out", "color.r"),
+            ("red", "value", "out", "color.r"),
             ("blue", "value", "out", "color.b"),
             ("src", "color", "out", "color"),
         ],
@@ -135,7 +134,6 @@ async fn component_wires_overlay_whole_color_and_disconnect_independently() {
     let expected = json!([0.1, 0.3, 0.9]);
     let result = engine.compile(&g).unwrap().run().unwrap();
     assert_eq!(result["out"]["color"], expected);
-    assert_eq!(result["out"]["color.r"], 0.1);
     let mut live = engine.live(&g).unwrap();
     let ids = ["out".to_string()];
     live.refresh(&ids).unwrap();
@@ -252,39 +250,41 @@ async fn hold_keeps_its_sample_when_either_cable_is_removed() {
 }
 
 #[tokio::test]
-async fn color_opacity_slider_reaches_both_stops_and_locks_when_disabled() {
+async fn color_opacity_slider_reaches_both_stops_and_gray_keeps_its_hue() {
     let engine = library(&["color"]).await;
     let g = graph(
         json!([
-            {"id":"off","kind":"color","config":{"opacity":0.6}},
             {"id":"on","kind":"color","config":{"alpha":true,"opacity":0.6}}
         ]),
         &[],
     );
     let mut live = engine.live(&g).unwrap();
-    live.refresh(&["off".into(), "on".into()]).unwrap();
-    let mut slide = |id, x: f64| {
-        live.ui_action(id, "slideOpacity", &json!({"gesture":"drag","x":x}))
+    live.refresh(&["on".into()]).unwrap();
+    let mut slide = |x: f64| {
+        live.ui_action("on", "slideOpacity", &json!({"gesture":"drag","x":x}))
             .unwrap()
     };
     for x in [0., 0.5, 1.] {
-        assert!(slide("off", x).is_empty());
-        assert_eq!(slide("on", x)["opacity"], x);
+        assert_eq!(slide(x)["opacity"], x);
     }
+    let gray = live
+        .ui_action("on", "type", &json!({"text":"#808080"}))
+        .unwrap();
+    assert_eq!((&gray["hue"], &gray["saturation"]), (&json!(30), &json!(0)));
 }
 
 #[tokio::test]
 async fn color_has_one_output_and_preserves_opacity_while_disabled() {
     let mut engine = library(&["color"]).await;
     let mut g = graph(
-        json!([{"id":"c","kind":"color","config":{"color":[0,1,0],"opacity":0.25}}]),
+        json!([{"id":"c","kind":"color","config":{"hue":480,"opacity":0.25}}]),
         &[],
     );
     for alpha in [false, true, false, true] {
         g.nodes[0].config.insert("alpha".into(), json!(alpha));
         let mut plan = engine.compile(&g).unwrap();
         let spec = &plan.interfaces()["c"];
-        assert!(spec.inputs.is_empty());
+        assert_eq!(spec.unused.contains("opacity"), !alpha);
         assert_eq!(spec.outputs.len(), 1);
         let expected = if alpha {
             json!([0, 1, 0, 0.25])
@@ -302,7 +302,7 @@ async fn null_overrides_do_not_become_zero_or_restore_the_local_value() {
     for (kind, inputs, output) in [
         ("tint", json!({"color.r":null}), "color"),
         ("switch", json!({"index":false,"case0":null}), "value"),
-        ("mix", json!({"in0":[1,0,0],"weights.in0":null}), "mean"),
+        ("mix", json!({"in0":[1,0,0],"weights":null}), "mean"),
         ("trig", json!({"value":90,"function":null}), "value"),
     ] {
         let inputs = serde_json::from_value(inputs).unwrap();

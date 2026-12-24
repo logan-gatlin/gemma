@@ -28,13 +28,13 @@ export function components(...names) {
   return { components: names };
 }
 
-export function rgb() {
-  return { ...components("r", "g", "b"), color: true };
-}
-
-export function rgba() {
-  return { ...components("r", "g", "b", "a"), color: true };
-}
+export const endings = {
+  Images: ["jpg", "jpeg", "jfif", "png", "webp", "gif", "bmp"],
+  Films: ["mp4", "mov", "m4v", "mkv", "webm", "avi", "mts", "m2ts", "ts", "mpg", "mpeg", "mxf", "wmv", "flv", "ogv", "gif"],
+  Sounds: ["wav", "flac", "mp3", "m4a", "aac", "ogg", "oga", "opus", "aiff", "aif", "caf", "mka", "webm", "mkv", "mp4", "mov"],
+  Models: ["glb", "gltf", "obj", "stl", "ply"],
+  Texts: ["txt", "csv", "tsv", "json", "geojson", "xml", "rss", "atom", "svg", "html", "htm", "md", "log", "srt", "vtt", "ics", "gpx", "kml", "yaml", "yml"],
+};
 
 export function plural(count, thing) {
   return `${count.toLocaleString("en")} ${thing}${count === 1 ? "" : "s"}`;
@@ -82,8 +82,8 @@ export function variadic(shape, options = {}) {
 export function struct(fields, name) {
   return name === undefined ? { fields } : { fields, name };
 }
-export function points(columns) {
-  return { ...array(struct(columns)), points: true };
+export function points(columns, name) {
+  return { ...array(struct(columns, name)), points: true };
 }
 export function tuple(...items) {
   return { tuple: items };
@@ -186,13 +186,18 @@ export const transforms = (() => {
   };
   const solid = t => flat(t) ? make([lift(t.x), lift(t.y), [0, 0, 1]], lift(t.origin)) : t;
 
-  function turn(degrees) {
+  const quarters = [1, 0, -1, 0];
+  function circle(degrees, side) {
     const angle = degrees % 360, quarter = angle / 90;
-    if (Number.isInteger(quarter)) {
-      const i = (quarter + 4) % 4;
-      return [[1, 0, -1, 0][i], [0, 1, 0, -1][i]];
-    }
-    return [Math.cos(angle * Math.PI / 180), Math.sin(angle * Math.PI / 180)];
+    return quarter === Math.trunc(quarter) ? quarters[quarter + 4 - side & 3] : side ? Math.sin(angle * Math.PI / 180) : Math.cos(angle * Math.PI / 180);
+  }
+  const turn = degrees => [circle(degrees, 0), circle(degrees, 1)];
+  function axes(a, b, c, into = new Float64Array(9)) {
+    const cx = circle(a, 0), sx = circle(a, 1), cy = circle(b, 0), sy = circle(b, 1), cz = circle(c, 0), sz = circle(c, 1);
+    into[0] = cz * cy, into[1] = sz * cy, into[2] = -sy;
+    into[3] = cz * sy * sx - sz * cx, into[4] = sz * sy * sx + cz * cx, into[5] = cy * sx;
+    into[6] = cz * sy * cx + sz * sx, into[7] = sz * sy * cx - cz * sx, into[8] = cy * cx;
+    return into;
   }
 
   function direction(t, v) {
@@ -208,24 +213,20 @@ export const transforms = (() => {
 
   function from({ position = [0, 0], rotation = 0, scale = 1, pivot = [0, 0] } = {}) {
     const deep = typeof rotation !== "number" || position.length === 3 || pivot.length === 3 || scale.length === 3;
-    let axes;
+    let ways;
     if (deep) {
       if (typeof rotation === "number") rotation = [0, 0, rotation];
       if (scale.length === 2) scale = [...scale, 1];
-      const [[cx, sx], [cy, sy], [cz, sz]] = rotation.map(turn);
-      axes = [
-        [cz * cy, sz * cy, -sy],
-        [cz * sy * sx - sz * cx, sz * sy * sx + cz * cx, cy * sx],
-        [cz * sy * cx + sz * sx, sz * sy * cx - cz * sx, cy * cx],
-      ];
+      const [a, b, c, d, e, f, g, h, i] = axes(...rotation);
+      ways = [[a, b, c], [d, e, f], [g, h, i]];
     } else {
       const [c, s] = turn(rotation);
-      axes = [[c, s], [-s, c]];
+      ways = [[c, s], [-s, c]];
     }
-    axes = axes.map((axis, i) => times(axis, typeof scale === "number" ? scale : scale[i]));
+    ways = ways.map((axis, i) => times(axis, typeof scale === "number" ? scale : scale[i]));
     const [p, v] = deep ? [lift(position), lift(pivot)] : [position, pivot];
-    const held = direction(make(axes, p), v);
-    return make(axes, p.map((n, i) => n + v[i] - held[i]));
+    const held = direction(make(ways, p), v);
+    return make(ways, p.map((n, i) => n + v[i] - held[i]));
   }
 
   function join(parent, child) {
@@ -273,7 +274,7 @@ export const transforms = (() => {
   }
 
   const identity = dimensions => from(dimensions === 3 ? { rotation: [0, 0, 0] } : {});
-  return Object.freeze({ identity, from, join, inverse, solid, point, direction, normal, rotation, matrix });
+  return Object.freeze({ identity, axes, from, join, inverse, solid, point, direction, normal, rotation, matrix });
 })();
 
 export const light = (() => {

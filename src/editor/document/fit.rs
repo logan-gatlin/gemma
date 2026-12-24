@@ -169,7 +169,7 @@ mod tests {
 
     const WHOLE: &str = r#"export default {
         config: { size: 1, weights: {} },
-        inputs: { in: { variadic: "number", weights: "weights" } },
+        inputs: { in: { variadic: "number" } },
         outputs: { sum: number() }, execute: () => ({ sum: 1 }) }"#;
     const HALF: &str = r#"export default {
         config: { size: "big" },

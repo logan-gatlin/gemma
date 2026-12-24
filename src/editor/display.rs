@@ -30,10 +30,8 @@ pub struct Display {
     pub output: Values,
     pub readouts: HashMap<String, String>,
     pub numeric: HashMap<String, String>,
-    pub shares: HashMap<String, Vec<String>>,
     pub driven: Values,
     pub masked: HashMap<String, Vec<bool>>,
-    pub active: std::collections::HashSet<String>,
     pub item: Vec<(usize, usize)>,
     pub counts: [HashMap<String, usize>; 2],
     pub busy: bool,
@@ -52,15 +50,21 @@ impl Display {
     pub fn same_samples(&self, other: &Self) -> bool {
         self.input == other.input
             && self.output == other.output
-            && self.active == other.active
             && self.item == other.item
             && self.counts == other.counts
+    }
+
+    pub fn same_case(&self, other: &Self) -> bool {
+        self.item == other.item
+            && self.counts == other.counts
+            && self.busy == other.busy
+            && self.error == other.error
+            && self.media_error == other.media_error
     }
 
     pub fn keep_samples(&mut self, previous: &Self) {
         self.input.clone_from(&previous.input);
         self.output.clone_from(&previous.output);
-        self.active.clone_from(&previous.active);
         self.item.clone_from(&previous.item);
         self.counts.clone_from(&previous.counts);
     }
@@ -75,12 +79,6 @@ impl Display {
         self.widgets.iter().find_map(|widget| widget.role(input))
     }
 
-    pub fn shows_sample_of(&self, key: &str) -> bool {
-        self.widgets
-            .iter()
-            .any(|widget| widget.shows_sample_of(key))
-    }
-
     pub fn lamps(&self, node: &str) -> Vec<String> {
         let mut lamps = vec![];
         for widget in &self.widgets {
@@ -89,19 +87,6 @@ impl Display {
             });
         }
         lamps
-    }
-
-    pub fn channel_locked(&self, key: &str, index: usize) -> bool {
-        self.driven.contains_key(key)
-            || self.masked.get(key).and_then(|v| v.get(index)) == Some(&true)
-    }
-
-    pub fn color_input<'a>(&'a self, key: &str, config: &'a Values) -> &'a Value {
-        [&self.input, &self.output]
-            .into_iter()
-            .filter_map(|side| side.get(key))
-            .find(|value| value.is_array())
-            .unwrap_or_else(|| self.effective(key, config))
     }
 
     pub fn effective<'a>(&'a self, key: &str, config: &'a Values) -> &'a Value {
@@ -172,12 +157,6 @@ impl Default for Page {
             shows: Vec::new(),
         }
     }
-}
-
-#[derive(Clone, Deserialize, PartialEq)]
-pub struct Validation {
-    pub suffix: String,
-    pub hint: String,
 }
 
 impl Language {
@@ -251,38 +230,19 @@ pub enum Widget {
         formatted: Option<String>,
         #[serde(default)]
         unit: String,
-        #[serde(default)]
-        compact: bool,
         source: Source,
         #[serde(default)]
         label: String,
-    },
-    Weight {
-        formatted: Option<String>,
-        binding: String,
-        name: String,
-        label: String,
-        wired: bool,
-    },
-    ColorEditor {
-        #[serde(flatten)]
-        control: Control,
-        alpha: Option<AlphaBindings>,
     },
     TextEditor {
         binding: String,
         label: Option<String>,
         #[serde(default)]
         language: Language,
-        validation: Option<Arc<Validation>>,
         #[serde(default)]
         page: Page,
-    },
-    Color {
-        source: Source,
-        #[serde(default, rename = "hideHex")]
-        hide_hex: bool,
-        face: Option<Arc<Drawing>>,
+        #[serde(default)]
+        help: Vec<(String, String)>,
     },
     Legend {
         text: String,
@@ -304,30 +264,6 @@ pub enum Widget {
         #[serde(flatten)]
         packing: Packing,
     },
-    Channel {
-        formatted: Option<String>,
-        key: String,
-        index: usize,
-        label: String,
-        rgb: bool,
-        editable: bool,
-        #[serde(default)]
-        compact: bool,
-        step: Option<f64>,
-    },
-    Details {
-        #[serde(default)]
-        components: bool,
-        children: Vec<Widget>,
-        id: Option<String>,
-        label: Option<String>,
-    },
-}
-
-#[derive(Clone, Debug, Deserialize, PartialEq)]
-pub struct AlphaBindings {
-    pub enabled: String,
-    pub opacity: String,
 }
 
 #[derive(Clone, Default, Deserialize, PartialEq)]
@@ -374,7 +310,6 @@ impl Control {
 #[derive(Clone, Deserialize, PartialEq)]
 #[serde(tag = "kind", content = "key", rename_all = "lowercase")]
 pub enum Source {
-    Config(String),
     Input(String),
     Output(String),
 }
@@ -382,19 +317,9 @@ pub enum Source {
 impl Source {
     pub fn id(&self) -> String {
         match self {
-            Self::Config(key) => format!("config:{key}"),
             Self::Input(key) => format!("input:{key}"),
             Self::Output(key) => format!("output:{key}"),
         }
-    }
-
-    pub fn read<'a>(&self, display: &'a Display, config: &'a Values) -> &'a Value {
-        match self {
-            Self::Config(key) => config.get(key),
-            Self::Input(key) => display.input.get(key),
-            Self::Output(key) => display.output.get(key),
-        }
-        .unwrap_or(&Value::Null)
     }
 }
 
@@ -528,7 +453,7 @@ impl Widget {
         use Widget::*;
         match self {
             Surface(s) => s.binding.as_deref(),
-            Number(c) | ColorEditor { control: c, .. } => Some(&c.binding),
+            Number(c) => Some(&c.binding),
             TextEditor { binding, .. } | TextLine { binding, .. } => Some(binding),
             _ => None,
         }
@@ -553,23 +478,10 @@ impl Widget {
                 });
                 found
             }
-            Self::Row { children, .. }
-            | Self::Column { children, .. }
-            | Self::Details { children, .. } => children.iter().find_map(|child| child.role(port)),
-            _ => None,
-        }
-    }
-
-    fn shows_sample_of(&self, key: &str) -> bool {
-        match self {
-            Self::ColorEditor { control, .. } => control.binding == key,
-            Self::Ports { widget, .. } => widget.shows_sample_of(key),
-            Self::Row { children, .. }
-            | Self::Column { children, .. }
-            | Self::Details { children, .. } => {
-                children.iter().any(|child| child.shows_sample_of(key))
+            Self::Row { children, .. } | Self::Column { children, .. } => {
+                children.iter().find_map(|child| child.role(port))
             }
-            _ => false,
+            _ => None,
         }
     }
 
@@ -577,9 +489,7 @@ impl Widget {
         match self {
             Self::Surface(s) => s.root.visit(f),
             Self::Ports { widget, .. } => widget.visit_surfaces(f),
-            Self::Row { children, .. }
-            | Self::Column { children, .. }
-            | Self::Details { children, .. } => {
+            Self::Row { children, .. } | Self::Column { children, .. } => {
                 children.iter().for_each(|child| child.visit_surfaces(f));
             }
             _ => {}
@@ -590,9 +500,9 @@ impl Widget {
         match self {
             Self::Surface(s) => s.root.has_anchors(),
             Self::Ports { widget, .. } => widget.has_nested_ports(),
-            Self::Row { children, .. }
-            | Self::Column { children, .. }
-            | Self::Details { children, .. } => children.iter().any(Self::has_nested_ports),
+            Self::Row { children, .. } | Self::Column { children, .. } => {
+                children.iter().any(Self::has_nested_ports)
+            }
             _ => false,
         }
     }
@@ -600,10 +510,6 @@ impl Widget {
     pub fn same_layout(&self, next: &Self) -> bool {
         use Widget::*;
         match (self, next) {
-            (ColorEditor { control: a, .. }, ColorEditor { control: b, .. }) => {
-                a.binding == b.binding
-            }
-            (Color { face: a, .. }, Color { face: b, .. }) => same_face_size(a, b),
             (Surface(a), Surface(b)) => {
                 a.width == b.width
                     && a.height == b.height
@@ -625,19 +531,8 @@ impl Widget {
                     && a.unit_space() == b.unit_space()
                     && (a.profile.as_deref() != Some("duration") || a.min == b.min)
             }
-            (LabelValue { label: a, .. }, LabelValue { label: b, .. }) => a == b,
-            (
-                Readout {
-                    compact: a,
-                    label: l,
-                    ..
-                },
-                Readout {
-                    compact: b,
-                    label: r,
-                    ..
-                },
-            ) => a == b && l == r,
+            (LabelValue { label: a, .. }, LabelValue { label: b, .. })
+            | (Readout { label: a, .. }, Readout { label: b, .. }) => a == b,
             (
                 Ports {
                     widget: a,
@@ -674,20 +569,6 @@ impl Widget {
                     packing: y,
                 },
             ) => x == y && same_layout(a, b),
-            (
-                Details {
-                    children: a,
-                    id: ai,
-                    label: al,
-                    components: ac,
-                },
-                Details {
-                    children: b,
-                    id: bi,
-                    label: bl,
-                    components: bc,
-                },
-            ) => ai == bi && al == bl && ac == bc && same_layout(a, b),
             _ => self == next,
         }
     }

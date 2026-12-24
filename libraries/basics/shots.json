@@ -41,6 +41,7 @@
     "driven": {"inputs": {"samples": {"node": "list", "inputs": {"in0": 1, "in1": 2}}, "copies": 3}}
   },
   "item": {
+    "red": {"inputs": {"list": {"node": "color", "port": "color", "config": {"hue": 12.9, "saturation": 0.875, "brightness": 0.8}}}},
     "wired": {"config": {"position": 2}, "inputs": {"list": {"node": "list", "inputs": {"in0": 3, "in1": 1, "in2": 4, "in3": 1.5, "in4": 2}}}},
     "driven": {"inputs": {"list": {"node": "list", "inputs": {"in0": 3, "in1": 1, "in2": 4, "in3": 1.5, "in4": 2}}, "position": 4}},
     "beyond": {"config": {"position": 7}, "inputs": {"list": {"node": "list", "inputs": {"in0": 3, "in1": 1, "in2": 4, "in3": 1.5, "in4": 2}}}},
@@ -121,5 +122,27 @@
     "gaps": {"inputs": {"list0": {"node": "math", "config": {"op": "divide"}, "inputs": {"a": 6, "b": {"node": "list", "inputs": {"in0": 1, "in1": 0, "in2": 2, "in3": 4}}}}, "list1": {"node": "list", "inputs": {"in0": 7, "in1": 8}}}},
     "many": {"inputs": {"list0": {"node": "list", "inputs": {"in0": 3, "in1": 1, "in2": 4, "in3": 1.5, "in4": 2}}, "list1": {"node": "total", "port": "running", "config": {"way": "Count"}, "inputs": {"list": {"node": "repeat", "port": "repeated", "config": {"copies": 100}, "inputs": {"samples": {"node": "list", "inputs": {"in0": 0, "in1": 0}}}}}}, "list2": {"node": "list", "inputs": {"in0": 1, "in1": 2}}}},
     "long": {"inputs": {"list0": {"node": "total", "port": "running", "config": {"way": "Count"}, "inputs": {"list": {"node": "repeat", "port": "repeated", "config": {"copies": 50000}, "inputs": {"samples": {"node": "list", "inputs": {"in0": 0, "in1": 0}}}}}}, "list1": {"node": "list", "inputs": {"in0": 5, "in1": 6}}}}
+  },
+  "split-text": {
+    "words": {"inputs": {"text": "The quick brown fox jumps over the lazy dog"}},
+    "lines": {"config": {"at": "Lines"}, "inputs": {"text": "Feed the cat\n\nWater the plants on the balcony before noon\nSleep\n"}},
+    "letters": {"config": {"at": "Letters"}, "inputs": {"text": "Größe 👨‍👩‍👧 x"}},
+    "mark": {"config": {"at": "Mark"}, "inputs": {"text": "Lisbon, Oslo,,Quito , Hanoi"}},
+    "wired": {"config": {"at": "Mark"}, "inputs": {"text": "a - b - c", "mark": " - "}},
+    "list": {"inputs": {"text": {"node": "list", "inputs": {"in0": "one two", "in1": "three four five"}}}},
+    "empty": {"inputs": {"text": ""}},
+    "waiting": {"inputs": {"text": {"node": "@gemma/data#load", "port": "text"}}},
+    "long": {"config": {"at": "Lines"}, "inputs": {"text": {"node": "join-text", "port": "text", "config": {"with": "Lines"}, "inputs": {"parts": {"node": "total", "port": "running", "config": {"way": "Count"}, "inputs": {"list": {"node": "repeat", "port": "repeated", "config": {"copies": 50000}, "inputs": {"samples": {"node": "list", "inputs": {"in0": 0}}}}}}}}}}
+  },
+  "join-text": {
+    "words": {"inputs": {"parts": {"node": "list", "inputs": {"in0": "Lisbon", "in1": "Oslo", "in2": "Quito", "in3": "Hanoi"}}}},
+    "lines": {"config": {"with": "Lines"}, "inputs": {"parts": {"node": "list", "inputs": {"in0": "Feed the cat", "in1": "Water the plants", "in2": "Sleep"}}}},
+    "spaces": {"config": {"with": "Spaces"}, "inputs": {"parts": {"node": "split-text", "port": "parts", "inputs": {"text": "The quick brown fox jumps over the lazy dog"}}}},
+    "numbers": {"config": {"mark": " + "}, "inputs": {"parts": {"node": "list", "inputs": {"in0": 0.1, "in1": 20, "in2": -3.5}}}},
+    "nothing": {"config": {"mark": ""}, "inputs": {"parts": {"node": "split-text", "port": "parts", "config": {"at": "Letters"}, "inputs": {"text": "Größe 👨‍👩‍👧 x"}}}},
+    "gaps": {"inputs": {"parts": {"node": "math", "config": {"op": "divide"}, "inputs": {"a": 6, "b": {"node": "list", "inputs": {"in0": 1, "in1": 0, "in2": 2, "in3": 4}}}}}},
+    "one": {"inputs": {"parts": {"node": "list", "inputs": {"in0": "alone"}}}},
+    "empty": {"inputs": {"parts": {"node": "list"}}},
+    "long": {"inputs": {"parts": {"node": "total", "port": "running", "config": {"way": "Count"}, "inputs": {"list": {"node": "repeat", "port": "repeated", "config": {"copies": 50000}, "inputs": {"samples": {"node": "list", "inputs": {"in0": 0}}}}}}}}
   }
 }

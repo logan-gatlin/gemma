@@ -1,6 +1,5 @@
 use super::{
     catalog::{Catalog, Library},
-    controls::Target,
     display::Display,
     document::Document,
     worker::{Snapshot, Worker},
@@ -66,8 +65,24 @@ fn share<T: PartialEq + Clone>(old: Option<&Arc<T>>, new: &T) -> Arc<T> {
 pub struct Parts {
     simulation_hz: u32,
     nodes: Vec<Arc<Node>>,
+    looks: HashMap<String, Values>,
     connections: Arc<Vec<Connection>>,
     groups: Arc<Vec<NodeGroup>>,
+}
+
+fn same_settings(old: &Values, new: &Values, view: &[String]) -> bool {
+    let mut settings = new.iter().filter(|(key, _)| !view.contains(key));
+    let count = settings.clone().count();
+    count == old.len() && settings.all(|(key, value)| old.get(key) == Some(value))
+}
+
+fn keep_look(node: &mut Node, from: &Node, view: &[String]) {
+    for key in view {
+        node.config.shift_remove(key);
+    }
+    let kept = from.config.iter().filter(|(key, _)| view.contains(key));
+    let kept = kept.map(|(key, value)| (key.clone(), value.clone()));
+    node.config.extend(kept);
 }
 
 impl PartialEq for Parts {
@@ -90,19 +105,31 @@ impl Parts {
     ) -> Self {
         let known = like.into_iter().flat_map(|like| &like.nodes);
         let known: HashMap<_, _> = known.map(|node| (node.id.as_str(), node)).collect();
+        let view = |node: &Node| {
+            let definition = library.get(&node.kind);
+            definition.map_or(&[][..], |definition| &definition.metadata.view)
+        };
+        let looks = graph.nodes.iter().filter_map(|node| {
+            let keys = view(node).iter();
+            let look = keys.filter_map(|key| Some((key.clone(), node.config.get(key)?.clone())));
+            let look: Values = look.collect();
+            (!look.is_empty()).then(|| (node.id.clone(), look))
+        });
         let nodes = graph.nodes.iter().map(|node| {
             let definition = library.get(&node.kind);
             let kind = definition.map_or(&node.kind, |definition| &definition.stem);
             let old = known.get(node.id.as_str()).copied();
             if let Some(old) = old
                 && old.kind == *kind
-                && old.config == node.config
+                && same_settings(&old.config, &node.config, view(node))
                 && old.pinned_inputs == node.pinned_inputs
                 && old.input_groups == node.input_groups
             {
                 return old.clone();
             }
+            let view = view(node);
             let mut node = node.clone();
+            node.config.retain(|key, _| !view.contains(key));
             if let Some(definition) = definition {
                 let display = displays.get(&node.id).map(|display| &**display);
                 workspace::make_portable(&mut node, definition, display);
@@ -112,15 +139,23 @@ impl Parts {
         Self {
             simulation_hz: graph.simulation_hz,
             nodes: nodes.collect(),
+            looks: looks.collect(),
             connections: share(like.map(|like| &like.connections), &graph.connections),
             groups: share(like.map(|like| &like.groups), &graph.groups),
         }
     }
 
     fn graph(&self) -> Graph {
+        let nodes = self.nodes.iter().map(|node| {
+            let mut node = (**node).clone();
+            let look = self.looks.get(&node.id).into_iter().flatten();
+            node.config
+                .extend(look.map(|(key, value)| (key.clone(), value.clone())));
+            node
+        });
         Graph {
             simulation_hz: self.simulation_hz,
-            nodes: self.nodes.iter().map(|node| (**node).clone()).collect(),
+            nodes: nodes.collect(),
             connections: (*self.connections).clone(),
             groups: (*self.groups).clone(),
         }
@@ -146,6 +181,12 @@ impl Parts {
             catalog.ensure(doc, &node.kind)?;
         }
         let old = doc.loose.whole(&doc.graph);
+        let known: HashMap<_, _> = old.nodes.iter().map(|node| (&node.id, node)).collect();
+        for node in &mut graph.nodes {
+            if let Some(old) = known.get(&node.id).filter(|old| old.kind == node.kind) {
+                keep_look(node, old, &catalog.entries[&node.kind].metadata.view);
+            }
+        }
         let settings = old.connections == graph.connections
             && old.groups == graph.groups
             && old.simulation_hz == graph.simulation_hz
@@ -175,7 +216,6 @@ struct State {
     positions: Arc<HashMap<String, Pos>>,
     placed: Arc<HashMap<String, Pos>>,
     order: Arc<Vec<String>>,
-    expanded: Arc<HashSet<Target>>,
     closed: Arc<Vec<Socket>>,
 }
 
@@ -231,7 +271,6 @@ impl State {
             + part(&self.positions, &next.positions, 80 * ids)
             + part(&self.placed, &next.placed, 80 * self.placed.len())
             + part(&self.order, &next.order, 48 * ids)
-            + part(&self.expanded, &next.expanded, 96 * self.expanded.len())
             + part(&self.closed, &next.closed, 96 * self.closed.len())
     }
 }
@@ -241,7 +280,6 @@ struct View<'a> {
     positions: &'a HashMap<String, Pos>,
     placed: &'a HashMap<String, Pos>,
     order: &'a [String],
-    expanded: &'a HashSet<Target>,
     closed: &'a Vec<Socket>,
     moving: Option<&'a GroupMove>,
 }
@@ -250,7 +288,6 @@ struct Cards<'a> {
     positions: &'a mut HashMap<String, Pos>,
     placed: &'a mut HashMap<String, Pos>,
     order: &'a mut Vec<String>,
-    expanded: &'a mut HashSet<Target>,
     closed: &'a mut Vec<Socket>,
 }
 
@@ -314,9 +351,6 @@ impl Trip {
         let mut seen = HashSet::new();
         let order = order.filter(|id| known.contains_key(*id) && seen.insert(*id));
         *cards.order = order.cloned().collect();
-        let sections = to.expanded.iter();
-        let sections = sections.filter(|section| back.contains(&section.node));
-        cards.expanded.extend(sections.cloned());
     }
 
     fn changes(&self) -> Changes {
@@ -431,7 +465,6 @@ impl History {
             positions: share(still.map(|like| &like.positions), &positions),
             placed: share(still.map(|like| &like.placed), view.placed),
             order: share(like.map(|like| &like.order), &view.order.to_vec()),
-            expanded: share(like.map(|like| &like.expanded), view.expanded),
             closed: share(like.map(|like| &like.closed), view.closed),
         }
     }

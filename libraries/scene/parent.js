@@ -85,7 +85,7 @@ export default {
       mechanism: linkage(parent, moving, instruments.travel("reach", values.position ? 1 : 0)),
     });
     return [
-      instruments.mount(screen.face, { parent: screen.tall / 2 - 20, child: screen.tall / 2 + 20 }),
+      instruments.mount(screen.face, { parent: (screen.tall - instruments.jack) / 2, child: (screen.tall + instruments.jack) / 2 }),
       ui.column([
         ui.ports(glass(p => whole(p, 0, held, solid)), { output: "transform" }),
         ui.ports(glass(p => coordinates(p, 0, held?.origin, solid ? 3 : 2)), { output: "position" }),

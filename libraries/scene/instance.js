@@ -1,46 +1,57 @@
 import { array, choice, instruments, mesh, plural, ui, union, vector } from "@gemma/core";
 import { drawing } from "@gemma/graphics";
-import { boxOf, copied, copiesOf, holds, isMesh } from "./copies.js";
-import { extentOf, lookAround, screen, width } from "./copies-screen.js";
+import { copied, copiesOf, geometryOf, holds, isMesh } from "./copies.js";
+import { flatScreen, lookAround, solidScreen } from "./copies-screen.js";
 import { angles, home } from "./orbit.js";
-import { spot } from "./places.js";
+import { spot, spots } from "./places.js";
+import { portrait, width } from "./portrait.js";
 import { reading } from "./rows.js";
 import { previewBox } from "./primitives.js";
+import { objectShape, placement } from "./shapes.js";
 
 const sampleGrid = Array.from({ length: 9 }, (_, i) => [(i % 3 - 1) * 1.6, 0, (Math.floor(i / 3) - 1) * 1.6]);
 
+const thingsOf = value => Array.isArray(value) ? value : [value];
+function kindOf(value) {
+  if (value.layers) return "Drawing";
+  const things = thingsOf(value), triangles = plural(things.reduce((sum, thing) => sum + (geometryOf(thing).vertices ?? 0) / 3, 0), "triangle");
+  return (isMesh(value) ? "Mesh" : plural(things.length, "object")) + ", " + triangles;
+}
+
 export default {
   name: "Instance",
-  description: "Copy a drawing or a mesh to every place of a list",
+  description: "Copy a drawing, a mesh or objects to every place of a list, or move them with one transform",
   tags: ["copy", "copies", "clone", "cloner", "duplicate", "repeat", "scatter", "geometry", "blocks", "2d", "3d"],
   accent: "#8fd0c0",
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round">
     <rect x="2" y="9.5" width="4" height="6" fill="currentColor"/><rect x="7" y="6" width="4" height="9.5"/><rect x="12" y="2.5" width="4" height="13"/>
   </svg>`,
   inputs: {
-    original: union(drawing(), mesh({ position: vector(3) })),
-    elements: array(spot),
+    original: union(drawing(), mesh({ position: vector(3) }), objectShape, array(objectShape)),
+    elements: union(spots, array(spot), placement),
   },
   config: { held: "Origin", view: home },
   validate: { held: choice(...holds), view: angles },
   outputs: ({ shapes, connected }) => ({ copies: connected.includes("original") ? copiesOf(shapes.original) : drawing() }),
-  labels: { inputs: { original: "Drawing or mesh", elements: "Places" } },
-  pixels: ["original"],
-  execute({ inputs: { original, elements }, config: { held } }) {
-    return { copies: original && elements && copied(original, elements, held).copies || null };
+  labels: { inputs: { original: "Original", elements: "Places" } },
+  pixels: [],
+  execute({ inputs: { original, elements }, config: { held, view }, connected, report }) {
+    if (!connected.length) return report(() => portrait([copied(previewBox(), sampleGrid, held).copies], view)), null;
+    if (!original || !elements) return null;
+    const { copies, fault } = copied(original, elements, held);
+    report(() => fault ? { fault } : original.layers ? { original } : portrait(thingsOf(copies), view));
+    return { copies: copies ?? null };
   },
   actions: { look: lookAround },
   display(context) {
-    const { config: { held, view }, ports } = context, preview = !ports.original.connected && !ports.elements.connected;
-    const [original, elements] = preview ? [previewBox(), sampleGrid] : [ports.original.value, ports.elements.value];
-    const { places, ...made } = original && elements ? copied(original, elements, held) : {};
+    const { config: { held }, ports, report, error } = context, preview = !ports.original.connected && !ports.elements.connected;
+    const flat = !!ports.original.shape?.fields?.layers;
     const told = (key, text) => ui.ports(reading(ports[key].value ? text(ports[key].value) : "—", !!ports[key].value, width), { input: key });
     return [ui.column([
-      told("original", value => isMesh(value) ? "Mesh, " + plural(value.vertices / 3, "triangle") : "Drawing"),
-      told("elements", value => plural(value.length, "place")),
-      ui.ports(screen({
-        original, places, view, preview, ...made, extent: places && extentOf(boxOf(original), places.map(({ transform }) => transform)),
-      }), { output: "copies" }),
+      told("original", kindOf),
+      told("elements", ({ length }) => length === undefined ? "Transform" : plural(length, "place")),
+      ui.ports(flat ? flatScreen(report?.original ? copied(report.original, ports.elements.value, held) : report ?? {})
+        : solidScreen(report, { preview, error }), { output: "copies" }),
       instruments.bank("held", holds, { label: "Held at", width }),
     ])];
   },

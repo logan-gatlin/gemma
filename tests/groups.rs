@@ -1,6 +1,4 @@
-mod common;
-
-use common::library_node;
+use crate::common::library_node;
 use gemma::{Endpoint, Engine, Error, Graph, GraphError, Interface, LiveGraph, Role, Shape};
 use serde_json::{Value, json};
 use std::{collections::BTreeMap, time::Duration};
@@ -146,6 +144,13 @@ async fn cables_run_through_groups_as_if_they_were_not_there() {
     let mut inside = grouped.contents("g");
     inside.sort_unstable();
     assert_eq!(inside, ["h", "sum", "twice"]);
+
+    let feeds = running(&grouped).reel("sum").unwrap();
+    assert_eq!((feeds.seconds, feeds.sound), (None, false));
+    let part = grouped.only(&feeds.nodes);
+    let results = engine.compile(&part).unwrap().run().unwrap();
+    assert_eq!(results["sum"]["total"], 32);
+    assert!(results.keys().eq(["a", "b", "sum"]));
 }
 
 #[tokio::test]

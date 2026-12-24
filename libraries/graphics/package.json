@@ -5,7 +5,9 @@
   "exports": {
     ".": "./index.js",
     "./board.js": "./board.js",
-    "./pass.js": "./pass.js"
+    "./image-file.js": "./image-file.js",
+    "./pass.js": "./pass.js",
+    "./program.js": "./program.js"
   },
   "optionalDependencies": {
     "webgpu": "0.6.2"
@@ -25,12 +27,14 @@
       "color": "./color.js",
       "mix": "./mix.js",
       "image": "./image.js",
+      "video": "./video.js",
+      "video-input": "./video-input.js",
       "composite": "./composite.js",
       "mask": "./mask.js",
       "remove-background": "./remove-background.js",
       "refine-edge": "./refine-edge.js",
-      "image-pass": "./image-pass.js",
-      "frame-pass": "./frame-pass.js",
+      "remove-color": "./remove-color.js",
+      "shader": "./shader.js",
       "tone-map": "./tone-map.js",
       "blur": "./blur.js",
       "levels": "./levels.js",
@@ -38,6 +42,9 @@
       "resize": "./resize.js",
       "image-size": "./image-size.js",
       "place-image": "./place-image.js",
+      "corner-pin": "./corner-pin.js",
+      "find-motion": "./find-motion.js",
+      "find-blobs": "./find-blobs.js",
       "warp": "./warp.js",
       "time-map": "./time-map.js",
       "shape": "./shape.js",

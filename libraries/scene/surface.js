@@ -1,6 +1,8 @@
-import { createMesh, mesh, number, readBuffer, vector, vectors } from "@gemma/core";
+import { createMesh, mesh, number, vector, vectors } from "@gemma/core";
 import { columnOf } from "@gemma/graphics/pass.js";
+import { boxAround, numbersOf, originOf } from "./moved.js";
 
+const { cross, dot, minus, plus, unit } = vectors;
 const attributes = { position: vector(3), normal: vector(3), uv: vector(2), face: number() };
 
 export const Surface = mesh(attributes);
@@ -17,11 +19,20 @@ export function once(make) {
   };
 }
 
+function flatNormals(position) {
+  const normal = new Float32Array(new SharedArrayBuffer(4 * position.length));
+  for (let i = 0; i < position.length; i += 9) {
+    const [a, b, c] = [i, i + 3, i + 6].map(k => position.subarray(k, k + 3)), out = unit(cross(minus(b, a), minus(c, a))) ?? [0, 0, 0];
+    for (let k = i; k < i + 9; k += 3) normal.set(out, k);
+  }
+  return normal;
+}
+
 export const surfaceOf = once(mesh => {
   const width = colorWidth(mesh), read = (name, given) => given ? columnOf(mesh, name) : null;
   return {
     count: mesh.vertices, width, columns: {
-      position: read("position", true), normal: read("normal", true),
+      position: read("position", true), normal: read("normal", mesh.mesh.normal) ?? flatNormals(columnOf(mesh, "position")),
       uv: read("uv", mesh.mesh.uv?.length === 2), face: read("face", mesh.mesh.face === "number"), color: read("color", width),
     },
   };
@@ -33,18 +44,22 @@ export const isFaint = once(mesh => {
   return false;
 });
 
-export const meshBox = once(mesh => {
-  const position = columnOf(mesh, "position"), box = [0, 1, 2].map(() => [Infinity, -Infinity]);
-  for (let i = 0; i < position.length; i++) {
-    const range = box[i % 3], n = position[i];
-    if (n < range[0]) range[0] = n;
-    if (n > range[1]) range[1] = n;
+export const boundsOf = position => [0, 1, 2].map(axis => {
+  let low = Infinity, high = -Infinity;
+  for (let i = axis; i < position.length; i += 3) {
+    const n = position[i];
+    if (n < low) low = n;
+    if (n > high) high = n;
   }
-  return box;
+  return [low, high];
+});
+export const meshBox = once(mesh => {
+  const position = mesh.box ? null : columnOf(mesh, "position");
+  return mesh.box ?? (position.desk ? boxAround(position) : boundsOf(position));
 });
 
 const numbers = new Int32Array(1), real = new Float32Array(numbers.buffer);
-function sealed(position) {
+export function sealed(position) {
   const mark = at => {
     let mix = 0;
     for (let k = 0; k < 3; k++) {
@@ -69,7 +84,8 @@ function sealed(position) {
   return one === 0 && two === 0;
 }
 
-export const isClosed = once(mesh => sealed(columnOf(mesh, "position")));
+const isSealed = once(mesh => mesh.closed ?? sealed(columnOf(mesh, "position")));
+export const isClosed = mesh => isSealed(originOf(mesh));
 
 export function gridColumns(faces) {
   const vertices = 6 * faces.reduce((sum, { columns, rows }) => sum + columns * rows, 0);
@@ -77,16 +93,19 @@ export function gridColumns(faces) {
   const uv = new Float32Array(2 * vertices), face = new Float32Array(vertices);
   let at = 0;
   for (const { id, columns, rows, point } of faces) {
-    const grid = Array.from({ length: rows + 1 }, (_, row) =>
-      Array.from({ length: columns + 1 }, (_, column) => point(column, row)));
+    const wide = columns + 1, grid = new Float32Array(6 * wide * (rows + 1));
+    for (let row = 0; row <= rows; row++) for (let column = 0; column <= columns; column++) grid.set(point(column, row), 6 * (row * wide + column));
     for (let row = 0; row < rows; row++) {
       for (let column = 0; column < columns; column++) {
-        for (const [right, up] of [[0, 0], [1, 0], [1, 1], [0, 0], [1, 1], [0, 1]]) {
-          const p = grid[row + up][column + right];
-          position.set(p.slice(0, 3), 3 * at);
-          normal.set(p.slice(3), 3 * at);
-          uv.set([(column + right) / columns, (row + up) / rows], 2 * at);
-          face[at++] = id;
+        for (let corner = 0; corner < 6; corner++, at++) {
+          const right = Number(corner === 1 || corner === 2 || corner === 4), up = Number(corner === 2 || corner > 3), from = 6 * ((row + up) * wide + column + right);
+          for (let k = 0; k < 3; k++) {
+            position[3 * at + k] = grid[from + k];
+            normal[3 * at + k] = grid[from + 3 + k];
+          }
+          uv[2 * at] = (column + right) / columns;
+          uv[2 * at + 1] = (row + up) / rows;
+          face[at] = id;
         }
       }
     }
@@ -94,10 +113,7 @@ export function gridColumns(faces) {
   return { position, normal, uv, face };
 }
 
-const { plus, dot, cross, unit } = vectors;
-
-export function surfacePoints(handle) {
-  const [position, normal, uv, face] = Object.keys(attributes).map(key => readBuffer(handle, key));
+const runsOf = once(face => {
   const runs = new Map();
   for (let i = 0, from = 0; i < face.length; i += 3) {
     if (face[i + 3] === face[i]) continue;
@@ -105,6 +121,11 @@ export function surfacePoints(handle) {
     runs.get(face[i]).push([from, i + 3]);
     from = i + 3;
   }
+  return runs;
+});
+
+export function surfacePoints(handle) {
+  const [position, normal, uv, face] = Object.keys(attributes).map(name => numbersOf(handle, name)), runs = runsOf(face);
   function locate(id, u, v) {
     for (const [from, end] of runs.get(id) ?? []) {
       for (let i = from; i < end; i += 3) {
@@ -133,4 +154,4 @@ export function surfacePoints(handle) {
   };
 }
 
-export const stepsOf = n => n === null ? null : Math.max(1, Math.min(32, Math.round(n)));
+export const stepsOf = (n, most = 32) => n === null ? null : Math.max(1, Math.min(most, Math.round(n)));

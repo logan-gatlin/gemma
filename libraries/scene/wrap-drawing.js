@@ -9,7 +9,7 @@ import { Surface } from "./surface.js";
 import { actions as sights, solid, width } from "./surface-view.js";
 import { net, unfold } from "./unfolding.js";
 
-const low = 203;
+const low = 203, natural = 300, least = 0.001;
 const layers = values => Object.keys(values).filter(name => /^drawing\d+$/.test(name));
 const sticker = { layers: [
   { path: { contours: [ellipse({ width: 380, height: 380 })] }, fill: [1, 0.42, 0.2, 1] },
@@ -21,10 +21,8 @@ const wrapped = kept((faces, face, u, v, angle, unit, sheet, ...drawings) => {
   return spot && { pieces: pieces(faces, cuts), net: net(faces, cuts, { unit, bare: sheet === "Clear" }) };
 });
 
-const words = (text, color) => ui.fixed(width, 28, instruments.face(width, 28, p => {
-  p.well(0, 0, width, 28);
-  p.text(10, 18.6, text ?? "—", text ? color : instruments.dim, 13, "start", width - 20);
-}));
+const words = (text, color) => instruments.screen(28, p =>
+  p.text(10, 18.6, text ?? "—", text ? color : instruments.dim, 13, "start", width - 20), width);
 function covered(faces, pieces) {
   if (!pieces) return words();
   const names = pieces.map(({ face }) => faces?.find(({ id }) => id === face)?.name).filter(name => name !== undefined);
@@ -49,46 +47,47 @@ export default {
     u: input(number(), 0.5),
     v: input(number(), 0.5),
     angle: input(number(), 0),
-    pixels: input(number(), 300),
+    scale: input(number(), 1),
   },
   outputs: { pieces: Pieces, net: drawing() },
-  labels: { inputs: { pixels: "Pixels per unit" }, outputs: { pieces: "Drawing pieces", net: "Flat net" } },
+  labels: { outputs: { pieces: "Drawing pieces", net: "Flat net" } },
   config: { sheet: "Paper", view: home },
+  view: ["view"],
   validate: {
     sheet: choice("Paper", "Clear"),
     view: angles,
   },
   execute({ inputs, config }) {
-    const { mesh, face, u, v, angle, pixels } = inputs;
-    if ([mesh, face, u, v, angle, pixels].includes(null)) return null;
-    return wrapped(mesh.faces, face, u, v, angle, Math.max(1, pixels), config.sheet, ...layers(inputs).map(name => inputs[name]).filter(Boolean));
+    const { mesh, face, u, v, angle, scale } = inputs;
+    if ([mesh, face, u, v, angle, scale].includes(null)) return null;
+    return wrapped(mesh.faces, face, u, v, angle, natural / Math.max(least, scale), config.sheet, ...layers(inputs).map(name => inputs[name]).filter(Boolean));
   },
   actions: { ...actions, look: sights(low).look },
   display(context) {
     const { config, ports } = context, read = key => instruments.sample(context, key), locked = key => ports[key].connected;
     const preview = !locked("mesh"), mesh = preview ? previewBox() : ports.mesh.value, names = layers(ports);
-    const [face, u, v, angle] = ["face", "u", "v", "angle"].map(read), pixels = read("pixels"), unit = Math.max(1, pixels ?? 1);
+    const [face, u, v, angle] = ["face", "u", "v", "angle"].map(read), scale = read("scale"), unit = natural / Math.max(least, scale ?? 1);
     const spot = mesh && ![face, u, v].includes(null) ? locate(mesh.faces, { face, u, v }) : null, cut = context.output("pieces");
     const given = names.map(name => ports[name].value).filter(Boolean), shown = !preview ? { pieces: cut, net: context.output("net") }
-      : spot && angle !== null && pixels !== null && wrapped(mesh.faces, face, u, v, angle, unit, config.sheet, ...given.length ? given : [sticker]);
+      : spot && angle !== null && scale !== null && wrapped(mesh.faces, face, u, v, angle, unit, config.sheet, ...given.length ? given : [sticker]);
     const setting = (key, options) => instruments.scaleField(context, key, { width, ...options });
-    const jacks = ["mesh", ...names, "drawing"];
+    const jacks = ["mesh", ...names, "drawing"], { jack } = instruments;
     const missing = mesh && !spot && ![face, u, v].includes(null) && "No face " + face;
     return [ui.row([
       ui.column([
-        instruments.mount(solid({ preview, mesh, view: config.view, height: Math.max(low, 35 * jacks.length - 7), pieces: shown?.pieces }),
-          Object.fromEntries(jacks.map((input, i) => [input, 14 + 35 * i]))),
+        instruments.mount(solid({ preview, mesh, chosen: spot?.face, view: config.view, height: Math.max(low, jack * jacks.length - 7), pieces: shown?.pieces }),
+          Object.fromEntries(jacks.map((input, i) => [input, 14 + jack * i]))),
         ui.column([
           setting("face", { format: "integer" }),
           setting("u", { step: 0.01, span: [0, 1] }),
           setting("v", { step: 0.01, span: [0, 1] }),
           setting("angle", { unit: "°", step: 1, pitch: 5 }),
-          setting("pixels", { unit: "px", min: 1, step: 10, pitch: 10 }),
+          setting("scale", { min: least, step: 0.01, pitch: 0.1 }),
         ], { gap: "joined" }),
       ], { gap: "section" }),
       ui.column([
         mat({
-          preview, mesh, spot, angle, net: shown?.net, unit, sized: pixels !== null, bare: config.sheet === "Clear",
+          preview, mesh, spot, angle, net: shown?.net, unit, sized: scale !== null, bare: config.sheet === "Clear",
           held: locked("u") && locked("v"), fixed: locked("angle"),
         }),
         ui.column([

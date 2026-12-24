@@ -7,7 +7,7 @@ use super::{
 };
 use crate::editor::{
     disk::apart,
-    motion::{self, Slide},
+    motion::{self, MOVE, QUICK, Slide},
     project_preview::{bounded, contents, preview},
     projects,
     view::{
@@ -18,11 +18,14 @@ use crate::editor::{
 use folder::{Kind, Listing, Sieve, Watch, read, refusal};
 use futures::{StreamExt as _, channel::mpsc};
 use gpui::{ClickEvent, Focusable as _};
-use gpui_component::input::InputEvent;
+use gpui_component::input::{self, InputEvent};
 use places::{Place, around};
 use std::{ffi::OsString, process::Stdio, time::SystemTime};
 
 const TRAIL: f32 = 40.;
+const MORE: f32 = 44.;
+const SAVE: f32 = 68.;
+const CHOOSE: f32 = 300.;
 const PLACES: f32 = 184.;
 const CAPTION: f32 = 38.;
 const NAME: f32 = 12.5;
@@ -35,11 +38,6 @@ const SHAPE: Shape = Shape {
     caption: CAPTION,
     rows: 16.,
 };
-const QUIET: u32 = 0xc3cad6;
-const FOLDER: u32 = 0x7f8da3;
-const OPEN: u64 = 260;
-const SHUT: u64 = 200;
-const ARRIVE: u64 = 140;
 const LOOK: Duration = Duration::from_millis(500);
 const LARGEST: u64 = 128 << 20;
 const PICTURES: [&str; 8] = ["png", "jpg", "jpeg", "jfif", "webp", "gif", "bmp", "json"];
@@ -50,6 +48,33 @@ pub(in crate::editor) enum BrowserEvent {
     NewFolder(PathBuf, Pos),
 }
 
+pub(in crate::editor::view) struct Start {
+    folder: PathBuf,
+    name: String,
+    length: String,
+    sound: bool,
+}
+
+impl Start {
+    pub fn at(folder: PathBuf, name: String) -> Self {
+        Self {
+            folder,
+            name,
+            length: String::new(),
+            sound: false,
+        }
+    }
+
+    pub fn lasting(self, seconds: f64, sound: bool) -> Self {
+        let length = names::length(seconds);
+        Self {
+            length,
+            sound,
+            ..self
+        }
+    }
+}
+
 pub(in crate::editor::view) struct Wish {
     pub errand: Errand,
     pub kind: String,
@@ -58,6 +83,8 @@ pub(in crate::editor::view) struct Wish {
 
 pub(in crate::editor) struct Browser {
     input: Entity<InputState>,
+    length: Entity<InputState>,
+    sound: bool,
     text: String,
     name: String,
     wish: Wish,
@@ -125,8 +152,12 @@ impl Browser {
             }
         })
         .detach();
+        let length = cx.new(|cx| InputState::new(window, cx));
+        cx.observe(&length, |_, _, cx| cx.notify()).detach();
         Self {
             input,
+            length,
+            sound: false,
             text: String::new(),
             name: String::new(),
             wish: Wish {
@@ -156,13 +187,13 @@ impl Browser {
     pub(in crate::editor::view) fn begin(
         &mut self,
         wish: Wish,
-        start: impl FnOnce() -> (PathBuf, String) + Send + 'static,
+        start: impl FnOnce() -> Start + Send + 'static,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         self.leave(PathBuf::new());
         self.write("", window, cx);
-        self.sieve.all = false;
+        self.sieve.all = wish.errand == Errand::Folder;
         self.sieve.endings = wish.endings.clone();
         let kind = wish.kind.clone();
         let places = apart(move || places::find(&kind));
@@ -176,17 +207,44 @@ impl Browser {
         self.wish = wish;
         let start = apart(start);
         self.reading = Some(cx.spawn_in(window, async move |this, cx| {
-            if let Some((folder, name)) = start.await {
-                let _ = this.update_in(cx, |this, window, cx| {
-                    this.land(folder, name, window, cx);
-                });
+            if let Some(start) = start.await {
+                let _ = this.update_in(cx, |this, window, cx| this.land(start, window, cx));
             }
         }));
         cx.notify();
     }
 
     fn saves(&self) -> bool {
-        self.wish.errand == Errand::Save
+        self.wish.errand.saves()
+    }
+
+    fn films(&self) -> bool {
+        self.wish.errand == Errand::Film
+    }
+
+    fn head_height(&self) -> f32 {
+        HEAD + if self.films() { MORE } else { 0. }
+    }
+
+    pub(in crate::editor::view) fn seconds(&self, cx: &gpui::App) -> Option<f64> {
+        names::seconds(&self.length.read(cx).value())
+    }
+
+    fn change_field(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let length = self.length.focus_handle(cx).is_focused(window);
+        let field = if length { &self.input } else { &self.length };
+        field.update(cx, |field, cx| {
+            field.focus(window, cx);
+            field.select_all(window, cx);
+        });
+    }
+
+    fn seeks(&self) -> bool {
+        match self.wish.errand {
+            Errand::Open | Errand::File => true,
+            Errand::Save | Errand::Picture | Errand::Film => false,
+            Errand::Folder => !self.sieve.query.is_empty(),
+        }
     }
 
     fn write(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
@@ -194,9 +252,10 @@ impl Browser {
         self.name = text.to_owned();
         let query = if self.saves() { "" } else { text };
         self.sieve.query = query.to_lowercase();
+        let ending = format!(".{}", self.wish.errand.ending());
         let stem = self
             .saves()
-            .then(|| text.strip_suffix(".json").unwrap_or(text).len());
+            .then(|| text.strip_suffix(&*ending).unwrap_or(text).len());
         self.input.update(cx, |input, cx| {
             input.set_value(text.to_owned(), window, cx);
             if let Some(stem) = stem {
@@ -205,7 +264,16 @@ impl Browser {
         });
     }
 
-    fn land(&mut self, folder: PathBuf, name: String, window: &mut Window, cx: &mut Context<Self>) {
+    fn land(&mut self, start: Start, window: &mut Window, cx: &mut Context<Self>) {
+        let Start {
+            folder,
+            name,
+            length,
+            sound,
+        } = start;
+        self.sound = sound;
+        self.length
+            .update(cx, |field, cx| field.set_value(length, window, cx));
         if self.saves() {
             self.write(&name, window, cx);
         }
@@ -229,7 +297,7 @@ impl Browser {
 
     fn visit(&mut self, folder: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
         self.leave(folder.clone());
-        let projects = self.wish.errand != Errand::File;
+        let projects = matches!(self.wish.errand, Errand::Open | Errand::Save);
         let (tell, mut news) = mpsc::unbounded();
         drop(apart(move || {
             let mut watch = Watch::new(folder.clone());
@@ -276,7 +344,7 @@ impl Browser {
         }
         let now = Instant::now();
         self.arrived
-            .get_or_insert(Slide::new(0., 1., motion::span(ARRIVE), now));
+            .get_or_insert(Slide::new(0., 1., motion::span(QUICK), now));
         if std::mem::take(&mut self.waiting) {
             self.submit(window, cx);
         }
@@ -353,7 +421,7 @@ impl Browser {
         let wanted = self.marked.is_some() && !self.listing.whole;
         if kept.is_none() && !wanted {
             let best = self.sieve.best(&self.listing, &self.shown);
-            let best = self.entry(best).filter(|_| !self.saves());
+            let best = self.entry(best).filter(|_| self.seeks());
             self.marked = best.map(|entry| entry.name.clone());
         }
         let at = self.at().unwrap_or(0);
@@ -368,7 +436,7 @@ impl Browser {
         self.shown = self.listing.sift(&self.sieve);
         if self.at().is_none() {
             let near = near.min(self.shown.len().saturating_sub(1));
-            let near = self.entry(near).filter(|_| !self.saves());
+            let near = self.entry(near).filter(|_| self.seeks());
             self.marked = near.map(|entry| entry.name.clone());
             self.chosen = false;
         }
@@ -411,6 +479,7 @@ impl Browser {
                 self.base = self.folder.clone();
                 self.chosen = false;
             }
+            _ if self.wish.errand == Errand::Folder => self.pick(self.folder.clone(), cx),
             Kind::Project { folder: true } => self.pick(path.join(projects::USUAL), cx),
             _ => self.pick(path, cx),
         }
@@ -418,8 +487,9 @@ impl Browser {
     }
 
     fn pick(&self, path: PathBuf, cx: &mut Context<Self>) {
-        if self.wish.errand == Errand::File {
-            let (kind, folder) = (self.wish.kind.clone(), self.folder.clone());
+        if !matches!(self.wish.errand, Errand::Open | Errand::Save) {
+            let folder = path.parent().unwrap_or(&path).to_owned();
+            let kind = self.wish.kind.clone();
             drop(apart(move || projects::use_folder(&kind, &folder)));
         }
         cx.emit(BrowserEvent::Pick(path));
@@ -433,11 +503,14 @@ impl Browser {
             self.waiting = true;
             return;
         }
-        if !self.saves() || self.chosen {
+        if self.seeks() || self.chosen {
             if let Some(at) = self.at() {
                 self.open(at, window, cx);
             }
             return;
+        }
+        if self.wish.errand == Errand::Folder {
+            return self.pick(self.folder.clone(), cx);
         }
         let mut entries = self.listing.entries.iter();
         let folder = entries.any(|entry| entry.kind == Kind::Folder && entry.text == self.name);
@@ -445,6 +518,10 @@ impl Browser {
         if folder {
             self.name.clear();
             self.go(path, None, window, cx);
+        } else if self.films() && self.seconds(cx).is_none() {
+            if !self.length.focus_handle(cx).is_focused(window) {
+                self.change_field(window, cx);
+            }
         } else if !self.name.is_empty() {
             self.pick(path, cx);
         }
@@ -473,11 +550,12 @@ impl Browser {
         cx: &mut Context<Self>,
     ) -> bool {
         let command = stroke.modifiers.secondary(cx);
+        let length = self.length.focus_handle(cx).is_focused(window);
         match stroke.key.as_str() {
             "enter" | "return" if held => {}
             "enter" | "return" => self.submit(window, cx),
             "escape" if !self.saves() && !self.text.is_empty() => self.clear(window, cx),
-            "backspace" if self.text.is_empty() && !held => self.up(window, cx),
+            "backspace" if self.text.is_empty() && !held && !length => self.up(window, cx),
             "up" if stroke.modifiers.alt => self.up(window, cx),
             "h" if command => self.sift(|sieve| sieve.hidden = !sieve.hidden, cx),
             _ => return false,
@@ -495,15 +573,18 @@ impl Browser {
 
     pub(in crate::editor::view) fn advance(&mut self, stage: &Stage) -> bool {
         let now = stage.now;
-        let (open, span) = if stage.live { (1., OPEN) } else { (0., SHUT) };
-        self.open.go(open, motion::span(span), now);
+        let open = f32::from(u8::from(stage.live));
+        self.open.go(open, motion::span(MOVE), now);
         if !stage.live {
             self.reading = None;
         }
         if self.open.at(now) <= 0. && !stage.live {
             return false;
         }
-        if self.wall.fit(pos(PLACES, HEAD + TRAIL), stage.view) {
+        if self
+            .wall
+            .fit(pos(PLACES, self.head_height() + TRAIL), stage.view)
+        {
             self.arrange();
         }
         let count = self.shown.len();
@@ -545,7 +626,7 @@ impl Browser {
         let clear = BG << 8;
         let wall = div()
             .absolute()
-            .top(px(HEAD + TRAIL))
+            .top(px(self.head_height() + TRAIL))
             .left(px(PLACES))
             .right_0()
             .bottom_0()
@@ -586,6 +667,17 @@ impl Browser {
                 window.prevent_default();
             });
         let free = self.text.is_empty() || self.saves() && self.chosen;
+        let films = self.films();
+        let sheet = sheet.when(films, |s| {
+            s.capture_action::<input::IndentInline>(cx.listener(|this, _, window, cx| {
+                this.change_field(window, cx);
+                cx.stop_propagation();
+            }))
+            .capture_action::<input::OutdentInline>(cx.listener(|this, _, window, cx| {
+                this.change_field(window, cx);
+                cx.stop_propagation();
+            }))
+        });
         Some(if stage.browsing {
             wall::keys(sheet, free, Self::step, cx)
         } else {
@@ -638,7 +730,7 @@ impl Browser {
         let known = known.or_else(|| (!pictured(entry)).then_some((None, now)));
         let bare = || {
             let sign = match entry.kind {
-                Kind::Folder => symbol("folder.svg", px(46.), FOLDER).into_any_element(),
+                Kind::Folder => symbol("folder.svg", px(46.), MUTED).into_any_element(),
                 Kind::Lost => muted("Leads nowhere").into_any_element(),
                 Kind::Silent => muted("Does not answer").into_any_element(),
                 Kind::Project { .. } => return wall::dots(),
@@ -649,7 +741,7 @@ impl Browser {
                         .px(px(8.))
                         .text_size(px(15.))
                         .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(rgb(FOLDER))
+                        .text_color(rgb(MUTED))
                         .into_any_element()
                 }
             };
@@ -663,7 +755,7 @@ impl Browser {
             .as_ref()
             .is_some_and(|open| open.starts_with(self.folder.join(&entry.name)));
         let name = if opening { "Opening" } else { &entry.text };
-        let color = if marked { TEXT } else { QUIET };
+        let color = if marked { TEXT } else { MUTED };
         let name = div()
             .text_size(px(NAME))
             .line_height(px(LINE))
@@ -699,7 +791,7 @@ impl Browser {
                 let moved = std::mem::replace(&mut this.wall.pointer, e.position) != e.position;
                 if moved && this.at() != Some(at) {
                     this.mark(at);
-                    this.chosen = !this.saves();
+                    this.chosen = this.seeks();
                     cx.notify();
                 }
             }))
@@ -716,7 +808,7 @@ impl Browser {
         self.wall.wheel(e, count);
         if let Some(at) = self.wall.under(count) {
             self.mark(at);
-            self.chosen = !self.saves();
+            self.chosen = self.seeks();
         }
         cx.notify();
     }
@@ -734,7 +826,7 @@ impl Browser {
                     .rounded(px(6.))
                     .cursor_pointer()
                     .text_size(px(13.))
-                    .text_color(rgb(if here { TEXT } else { QUIET }))
+                    .text_color(rgb(if here { TEXT } else { MUTED }))
                     .when(here, |s| s.bg(rgb(PANEL)))
                     .hover(|s| s.bg(rgb(LIT)))
                     .child(one_line(div()).child(place.name.clone()))
@@ -752,7 +844,7 @@ impl Browser {
         column()
             .id("places")
             .absolute()
-            .top(px(HEAD))
+            .top(px(self.head_height()))
             .bottom_0()
             .left_0()
             .w(px(PLACES))
@@ -806,14 +898,12 @@ impl Browser {
                 .min_w_0()
                 .when(at < last, |s| s.flex_none())
                 .gap(px(4.))
-                .when(at > 0, |s| {
-                    s.child(symbol("collapsed.svg", px(6.), 0x5f6876))
-                })
+                .when(at > 0, |s| s.child(symbol("collapsed.svg", px(6.), DIM)))
                 .child(part)
         });
         row()
             .absolute()
-            .top(px(HEAD))
+            .top(px(self.head_height()))
             .left(px(PLACES + SHAPE.edge - 6.))
             .right(px(ADD_INSET))
             .h(px(28.))
@@ -842,23 +932,25 @@ impl Browser {
                 this.sift(|sieve| sieve.newest = !sieve.newest, cx);
             }),
         );
-        let second = if self.saves() {
-            let folder = self.folder.clone();
-            tool("New folder", false).on_mouse_down(
-                MouseButton::Left,
-                cx.listener(move |_, e: &MouseDownEvent, _, cx| {
-                    cx.emit(BrowserEvent::NewFolder(folder.clone(), e.position));
-                }),
-            )
-        } else {
-            tool("All files", self.sieve.all).on_mouse_down(
+        let second = match self.wish.errand {
+            Errand::Save | Errand::Picture | Errand::Film => {
+                let folder = self.folder.clone();
+                Some(tool("New folder", false).on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |_, e: &MouseDownEvent, _, cx| {
+                        cx.emit(BrowserEvent::NewFolder(folder.clone(), e.position));
+                    }),
+                ))
+            }
+            Errand::Folder => None,
+            Errand::Open | Errand::File => Some(tool("All files", self.sieve.all).on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|this, _, _, cx| {
                     this.sift(|sieve| sieve.all = !sieve.all, cx);
                 }),
-            )
+            )),
         };
-        row().flex_none().gap(px(4.)).child(newest).child(second)
+        row().flex_none().gap(px(4.)).child(newest).children(second)
     }
 
     fn head(&self, stage: &Stage, state: Option<Div>, cx: &Context<Self>) -> Div {
@@ -869,26 +961,52 @@ impl Browser {
             let hint = "Search here, or go to a path";
             wall::search(&self.input, None, hint, live, Self::clear, cx)
         };
-        let save = self.saves().then(|| {
-            small("Save", true).h(px(36.)).px(px(16.)).on_mouse_down(
-                MouseButton::Left,
-                cx.listener(|this, _, window, cx| {
+        let done = match self.wish.errand {
+            errand if errand.saves() => {
+                Some(button("Save", true, cx, |this: &mut Self, window, cx| {
                     this.chosen = false;
                     this.submit(window, cx);
-                }),
-            )
+                }))
+            }
+            Errand::Folder if self.trouble.is_none() => {
+                let name = names::trail(&self.folder, user_folder().as_deref()).pop();
+                let name = one_line(div()).children(name.map(|(name, _)| format!("“{name}”")));
+                let pick = |this: &mut Self, _: &mut Window, cx: &mut Context<Self>| {
+                    this.pick(this.folder.clone(), cx);
+                };
+                let choose = button("Choose", true, cx, pick);
+                Some(choose.max_w(px(CHOOSE)).gap(px(4.)).child(name))
+            }
+            _ => None,
+        };
+        let done = done.map(|done| done.h(px(36.)).px(px(16.)));
+        let beside = if self.wish.errand == Errand::Folder {
+            CHOOSE
+        } else {
+            SAVE
+        };
+        let length = self.films().then(|| {
+            let field = wall::named("Length", &self.length, live, cx);
+            let sound = self.sound.then(|| muted("with sound").text_size(px(14.)));
+            row().gap(px(12.)).child(field).children(sound)
         });
         row()
             .absolute()
             .top_0()
             .left_0()
             .right_0()
-            .h(px(HEAD))
+            .h(px(self.head_height()))
             .px(px(SIDE))
-            .gap(px(8.))
             .justify_center()
-            .child(field)
-            .children(save)
+            .child(
+                column()
+                    .w_full()
+                    .min_w_0()
+                    .max_w(px(SEARCH + beside))
+                    .gap(px(8.))
+                    .child(row().gap(px(8.)).child(field).children(done))
+                    .children(length),
+            )
             .child(
                 row()
                     .absolute()
@@ -918,12 +1036,10 @@ impl Browser {
         }
         let (hidden, others) = self.listing.left_out(&self.sieve);
         if others > 0 && !self.saves() {
-            let all = cx.listener(|this, _: &MouseDownEvent, _, cx| {
-                cx.stop_propagation();
+            let text = format!("No {} here.", self.wish.kind.to_lowercase());
+            let all = button("Show all files", false, cx, |this: &mut Self, _, cx| {
                 this.sift(|sieve| sieve.all = true, cx);
             });
-            let text = format!("No {} here.", self.wish.kind.to_lowercase());
-            let all = small("Show all files", false).on_mouse_down(MouseButton::Left, all);
             return Some(say(text).child(all));
         }
         Some(say(if others > 0 {

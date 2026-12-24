@@ -1,5 +1,5 @@
 function pictures() {
-  const rim = 5, foot = 14, size = { width: 266, height: 154 };
+  const rim = 5, size = { width: 266, height: 154 };
 
   function complain(p, text, width, height) {
     const lines = [""], type = 13, leading = 17, most = Math.max(1, Math.min(5, Math.floor((height - 8) / leading)));
@@ -18,16 +18,15 @@ function pictures() {
     picture.texture.width + " × " + picture.texture.height;
 
   function picturePanel(picture, {
-    note = "—", width = size.width, height = size.height, name, sized = false, paint, grips = [], fault = picture && globalThis[Symbol.for("gemma.core")].mediaError(picture),
+    note = "—", width = size.width, height = size.height, sized = false, foot = sized ? 14 : 0, paint, grips = [], fault = picture && globalThis[Symbol.for("gemma.core")].mediaError(picture),
   } = {}) {
-    const { low, mint } = instruments, room = height - (sized ? foot : 0), base = height - 7.5;
+    const room = height - foot;
     return ui.fixed(width, height, instruments.face(width, height, p => {
       p.well(0, 0, width, height);
       if (fault) complain(p, fault, width, room);
       else if (picture) p.picture(picture, rim, rim, width - 2 * rim, room - 2 * rim, { backed: true });
       else p.note(note, { y: room / 2 });
-      if (name) p.text(10, base, name, picture ? mint : low, 11, "start", width - (picture ? 90 : 20));
-      if (sized && picture) p.text(width - 10, base, extent(picture), low, 11, "end");
+      if (sized && picture) p.text(width - 10, height - 7.5, extent(picture), instruments.low, 11, "end");
       if (!fault) paint?.(p);
     }).children(fault ? [] : grips));
   }

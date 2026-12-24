@@ -121,7 +121,12 @@ impl Playback {
         }
     }
 
+    fn performs(&self) -> bool {
+        self.status.running && !self.held && self.status.fault.is_none()
+    }
+
     fn touch(&self, live: &mut LiveGraph) -> Result<(), String> {
+        live.perform(self.performs()).map_err(|e| e.to_string())?;
         let news = self.devices.as_ref().map(Devices::news).unwrap_or_default();
         if news.is_empty() {
             return Ok(());
@@ -130,6 +135,9 @@ impl Playback {
     }
 
     pub fn sent(&self, live: &mut LiveGraph) -> Vec<String> {
+        if !self.performs() {
+            let _ = live.perform(false);
+        }
         let mut sent = live.sent();
         sent.extend(self.devices.iter().flat_map(Devices::sent));
         sent
@@ -142,7 +150,7 @@ impl Playback {
         }
         let Progress { steps, next, .. } = self.progress;
         devices.drive(live.driven(), steps, next.is_none());
-        devices.play(self.status.running && !self.held && self.status.fault.is_none());
+        devices.play(self.performs());
     }
 
     fn speak(&mut self, live: &mut LiveGraph) {
@@ -368,6 +376,7 @@ impl Playback {
             }
             Command::Seek(time) => {
                 self.status.running = false;
+                live.perform(false).map_err(|e| e.to_string())?;
                 live.reset().map_err(|e| e.to_string())?;
                 self.restart(now);
                 let mut patience = SETTLE;
@@ -402,8 +411,11 @@ impl Playback {
             }
         }
         self.anchor(now, self.progress.time);
+        let woken = live.perform(self.performs()).map_err(|e| e.to_string())?;
         if self.progress.tick.is_none() {
             self.advance(live, Duration::ZERO)?;
+        } else if woken {
+            self.advance(live, self.target(now))?;
         }
         self.speak(live);
         Ok(())

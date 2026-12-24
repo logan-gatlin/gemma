@@ -4,29 +4,25 @@ mod flow;
 mod gallery;
 mod names;
 mod seam;
+mod takes;
 
 use super::{
     super::{projects::home, workspace::UNLOADED},
     *,
 };
 pub(in crate::editor) use browser::Browser;
-use browser::{BrowserEvent, Wish};
+use browser::{BrowserEvent, Start, Wish};
 pub(super) use flow::Command;
-pub(in crate::editor) use flow::Exit;
-use flow::{Code, Errand, Failure, Request, Risk, SAVE, SAVE_AS, Trouble};
+pub(in crate::editor) use flow::{Errand, Exit};
 use flow::{FOREIGN, Next, Question, Step, Way};
+use flow::{Failure, Request, Risk, SAVE, SAVE_AS, Trouble};
 pub(in crate::editor) use gallery::Gallery;
 use gallery::{GalleryEvent, Stage};
-pub(super) use gemma::ui_metrics::{AMBER, RED};
 use gpui::{Animation, AnimationExt, Entity, EventEmitter, Task};
 use gpui_component::input::InputState;
 use library::one_line;
 use std::path::{Path, PathBuf};
 use wall::{HEAD, SEARCH};
-
-const GREEN: u32 = 0x70ddbd;
-pub(super) const EDGE: u32 = 0x38404d;
-pub(super) const LIT: u32 = 0x2d333e;
 
 pub(super) const TOP: f32 = ADD_INSET + ADD_SIZE + 7.;
 const SAID: Duration = Duration::from_secs(2);
@@ -78,74 +74,12 @@ pub(in crate::editor) struct FileBar {
 
 impl EventEmitter<FileEvent> for FileBar {}
 
-pub(super) fn small(text: &str, primary: bool) -> Div {
-    let style = if primary {
-        ButtonStyle::PRIMARY
-    } else {
-        ButtonStyle::SECONDARY
-    };
-    style
-        .apply(row())
-        .h(px(28.))
-        .px(px(10.))
-        .rounded(px(6.))
-        .flex_none()
-        .cursor_pointer()
-        .text_size(px(12.))
-        .font_weight(FontWeight::MEDIUM)
-        .child(text.to_owned())
-}
-
 fn place(panel: Div) -> Div {
     div()
         .absolute()
         .left(px(MENU_LEFT))
         .top(px(TOP))
         .child(panel)
-}
-
-pub(super) fn panel(width: f32) -> Div {
-    column()
-        .w(px(width))
-        .gap(px(8.))
-        .p(px(12.))
-        .rounded(px(10.))
-        .bg(rgb(PANEL))
-        .border_1()
-        .border_color(rgb(EDGE))
-        .shadow_lg()
-        .text_size(px(13.))
-        .occlude()
-}
-
-pub(super) fn warning(title: String, reason: String) -> Div {
-    panel(340.)
-        .bg(rgb(0x36291e))
-        .border_color(rgb(0x5c452f))
-        .child(label(title).pr(px(24.)).text_color(rgb(AMBER)))
-        .child(muted(reason).text_color(rgb(0xe5cfb8)))
-}
-
-pub(super) fn closable(
-    panel: Div,
-    close: impl Fn(&MouseDownEvent, &mut Window, &mut gpui::App) + 'static,
-) -> Div {
-    let cross = row()
-        .size(px(20.))
-        .flex_none()
-        .justify_center()
-        .rounded(px(5.))
-        .cursor_pointer()
-        .hover(|s| s.bg(rgb(0x5c452f)))
-        .child(symbol("close.svg", px(10.), AMBER))
-        .on_mouse_down(MouseButton::Left, close);
-    panel
-        .relative()
-        .child(div().absolute().top(px(9.)).right(px(9.)).child(cross))
-}
-
-pub(super) fn buttons() -> Div {
-    row().mt(px(4.)).gap(px(7.)).justify_end()
 }
 
 fn user_folder() -> Option<PathBuf> {
@@ -259,7 +193,7 @@ impl FileBar {
         self.follow(next, window, cx);
     }
 
-    pub(super) fn answer(
+    pub(in crate::editor) fn answer(
         &mut self,
         answer: Result<(), Failure>,
         window: &mut Window,
@@ -282,9 +216,7 @@ impl FileBar {
 
     pub(super) fn closing(
         &mut self,
-        code: Code,
-        unsaved: bool,
-        refused: Option<String>,
+        risk: Risk,
         exit: Exit,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -292,7 +224,7 @@ impl FileBar {
         if self.flow.opening() {
             self.cancel(window, cx);
         }
-        let next = self.leave(code, unsaved, refused, exit);
+        let next = self.leave(risk, exit);
         let verdict = match next {
             Next::CloseWindow => return Verdict::Close,
             Next::AskCode => Verdict::AskCode,
@@ -302,17 +234,21 @@ impl FileBar {
         verdict
     }
 
-    fn leave(&mut self, code: Code, unsaved: bool, refused: Option<String>, exit: Exit) -> Next {
+    fn leave(&mut self, risk: Risk, exit: Exit) -> Next {
         let rescue = self.status.rescue();
         let trouble = self.status.trouble.as_ref();
         let blocked = trouble.filter(|trouble| trouble.ways != SAVE);
         let risk = Risk {
-            code,
-            unsaved: unsaved || rescue.is_some(),
+            unsaved: risk.unsaved || rescue.is_some(),
             blocked: blocked.map(|at| at.reason.clone()).zip(rescue),
-            refused,
+            ..risk
         };
         self.flow.closing(risk, exit, &self.status.path)
+    }
+
+    pub(in crate::editor) fn film_over(&mut self, cx: &mut Context<Self>) {
+        self.flow.film_over();
+        cx.notify();
     }
 
     pub(super) fn stay(&mut self, exit: Exit, cx: &mut Context<Self>) {
@@ -435,7 +371,7 @@ impl FileBar {
             Step::Running(_) => ("Saving".into(), MUTED),
             _ if self.status.rescue().is_some() => ("Not saved".into(), AMBER),
             _ if self.status.trouble.is_some() => ("Not loaded".into(), AMBER),
-            _ if self.said.is_some() => ("Saved".into(), GREEN),
+            _ if self.said.is_some() => ("Saved".into(), MINT),
             _ if self.status.loading => opening(&self.status.path),
             _ => return None,
         };
@@ -471,7 +407,7 @@ impl FileBar {
             Step::Running(request) if self.covers() => {
                 let (verb, path) = match request {
                     Request::Open { path, .. } => ("Opening", path),
-                    Request::SaveAs { path, .. } => ("Saving", path),
+                    Request::SaveAs { path, .. } | Request::Export { path, .. } => ("Saving", path),
                     Request::Save | Request::Stop => ("Saving", &self.status.path),
                 };
                 self.wait(format!("{verb} {}", names::known(path)), cx)
@@ -489,7 +425,7 @@ impl FileBar {
             .absolute()
             .inset_0()
             .occlude()
-            .when(covering, |s| s.bg(rgba(0x06090ebd)))
+            .when(covering, |s| s.bg(rgba(VEIL)))
             .on_mouse_down(MouseButton::Left, shut())
             .on_mouse_down(MouseButton::Middle, shut())
             .on_mouse_down(MouseButton::Right, shut());
@@ -521,6 +457,11 @@ impl FileBar {
         const CODE: &str = "The code editor has changes that are not applied.";
         let present = names::known(&self.status.path);
         let lost = |reason: &str| format!("{present} does not hold your last changes. {reason}");
+        let exports = self.flow.errand().is_some_and(Errand::exports);
+        let thing = if exports { "file" } else { "project" };
+        let film = self.flow.film.as_ref();
+        let rolls = film.map(|name| format!("{name} is not finished and would be lost."));
+        let mut stay = "Cancel";
         let (title, notes, agree) = match question {
             Question::Replace(path) if *path == self.status.path => (
                 format!("Replace {present}?"),
@@ -529,7 +470,7 @@ impl FileBar {
             ),
             Question::Replace(path) => (
                 format!("Replace {}?", names::known(path)),
-                vec!["There is already a project with this name.".into()],
+                vec![format!("There is already a {thing} with this name.")],
                 "Replace",
             ),
             Question::Discard {
@@ -545,6 +486,13 @@ impl FileBar {
                 }],
                 "Lose changes",
             ),
+            question @ Question::Close { .. } if question.is_empty() => {
+                stay = "Keep going";
+                let name = film.map_or("the film", |name| name);
+                let title = format!("Close Gemma and stop saving {name}?");
+                let note = "What is done so far would be lost.".into();
+                (title, vec![note], "Stop and close")
+            }
             Question::Close {
                 lost: file,
                 refused,
@@ -556,7 +504,7 @@ impl FileBar {
                     .map(|reason| format!("Your last change was not made. {reason}"));
                 let code = code.then(|| CODE.into());
                 let file = file.as_ref().map(|(reason, _)| lost(reason));
-                let notes = code.into_iter().chain(file);
+                let notes = code.into_iter().chain(file).chain(rolls);
                 (CLOSE.into(), notes.chain(refused).collect(), "Lose changes")
             }
             Question::Hurry { request, code } => {
@@ -568,42 +516,28 @@ impl FileBar {
                 let code = code.then(|| CODE.into());
                 (
                     CLOSE.into(),
-                    code.into_iter().chain([note]).collect(),
+                    code.into_iter().chain([note]).chain(rolls).collect(),
                     "Lose changes",
                 )
             }
         };
-        panel(340.)
-            .child(label(title))
-            .children(notes.into_iter().map(muted))
-            .child(buttons().children(question.ways().iter().map(|&way| {
-                let text = match way {
-                    Way::Cancel => "Cancel",
-                    Way::Keep(command) => command.name(),
-                    Way::Agree => agree,
-                };
-                small(text, false)
-                    .border_1()
-                    .border_color(rgb(if way == at { BLUE } else { LIT }))
-                    .when(way == Way::Agree, |s| s.text_color(rgb(RED)))
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(move |this, _, window, cx| {
-                            cx.stop_propagation();
-                            this.decide(way, window, cx);
-                        }),
-                    )
-            })))
+        let ways = question.ways();
+        let answers = ways.iter().map(|&way| {
+            let text = match way {
+                Way::Cancel => stay,
+                Way::Keep(command) => command.name(),
+                Way::Agree => agree,
+            };
+            let press = move |this: &mut Self, window: &mut Window, cx: &mut Context<Self>| {
+                this.decide(way, window, cx);
+            };
+            answer(button(text, false, cx, press), way == at, way == Way::Agree)
+        });
+        kit::question(title, notes, answers)
     }
 
     fn wait(&self, message: String, cx: &Context<Self>) -> Div {
-        let cancel = cx.listener(|this, _: &MouseDownEvent, window, cx| {
-            cx.stop_propagation();
-            this.cancel(window, cx);
-        });
-        let panel = panel(340.).child(label(message)).child(
-            buttons().child(small("Cancel", false).on_mouse_down(MouseButton::Left, cancel)),
-        );
+        let panel = kit::question(message, [], [button("Cancel", false, cx, Self::cancel)]);
         let late = |panel: Div, time| panel.opacity(if time < 1. { 0. } else { 1. });
         div().child(panel.with_animation("wait", Animation::new(PATIENCE), late))
     }
@@ -622,7 +556,7 @@ impl FileBar {
                 .flex_none()
                 .cursor_pointer()
                 .text_size(px(13.))
-                .text_color(rgb(0xc6cedb))
+                .text_color(rgb(TEXT))
                 .hover(|s| s.bg(rgb(LIT)))
                 .child(text.to_owned())
                 .on_mouse_down(
@@ -650,29 +584,22 @@ impl FileBar {
     }
 
     fn trouble(&self, trouble: &Trouble, cx: &Context<Self>) -> Div {
-        let close = cx.listener(|this, _, _, cx| {
-            cx.stop_propagation();
-            this.put_away();
-            cx.notify();
-        });
         let ways = trouble.ways.iter();
         let ways = ways.filter(|way| match self.flow.errand() {
-            Some(Errand::Save) => **way != Command::SaveAs,
+            Some(errand) if errand.saves() => **way != Command::SaveAs,
             Some(_) => **way != Command::Open,
             None => !self.gallery() || **way != Command::Open,
         });
         let ways: Vec<_> = ways.collect();
         let more = !ways.is_empty();
         let ways = buttons().children(ways.into_iter().map(|&way| {
-            small(way.name(), false).on_mouse_down(
-                MouseButton::Left,
-                cx.listener(move |this, _, window, cx| {
-                    cx.stop_propagation();
-                    this.command(way, window, cx);
-                }),
-            )
+            button(way.name(), false, cx, move |this: &mut Self, window, cx| {
+                this.command(way, window, cx);
+            })
         }));
         let alarm = warning(trouble.title.clone(), trouble.reason.clone());
-        closable(alarm.when(more, |s| s.child(ways)), close)
+        alarm
+            .when(more, |s| s.child(ways))
+            .child(corner(cross(cx, |this: &mut Self, _, _| this.put_away())))
     }
 }

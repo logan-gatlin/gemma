@@ -1,0 +1,19 @@
+{
+  "main": "shader",
+  "node": "Shader",
+  "about": "Press the shapes into gray relief, lit from one side",
+  "workspace": {
+    "graph": {
+      "nodes": [
+        {
+          "id": "shader",
+          "kind": "@gemma/graphics#shader",
+          "config": {
+            "source": "name Emboss;\ninput image: picture;\ninput angle: f32 = 135, -180 to 180 °;\ninput depth: f32 = 2, 0 to 10 px;\ninput strength: f32 = 1, 0 to 4;\ninput colors: f32 = 0, 0 to 1 %;\n\nfn draw(at: vec2f) -> vec4f {\n  let way = vec2f(cos(radians(angle)), -sin(radians(angle))) * depth / 2;\n  let relief = dot(toScreen(look(image, at - way)) - toScreen(look(image, at + way)), vec4f(0.3, 0.6, 0.1, 0));\n  let c = toScreen(look(image, at));\n  let base = mix(vec3f(0.5), c.rgb, colors);\n  return toLight(vec4f(saturate(base + strength * relief), c.a));\n}"
+          }
+        }
+      ],
+      "connections": []
+    }
+  }
+}

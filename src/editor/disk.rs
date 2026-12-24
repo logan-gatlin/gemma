@@ -11,6 +11,7 @@ use std::{
 use tempfile::{NamedTempFile, TempDir};
 
 pub(super) const PATIENCE: Duration = Duration::from_secs(1);
+pub const FULL: &str = "The disk is full";
 const RECENT: Duration = Duration::from_secs(3);
 const SILENCES: usize = 3;
 
@@ -81,7 +82,7 @@ pub(super) fn blank(folder: &Path) -> io::Result<NamedTempFile> {
     unfinished(0o666).tempfile_in(folder).map_err(plain)
 }
 
-pub(super) fn stage(folder: &Path) -> io::Result<TempDir> {
+pub fn stage(folder: &Path) -> io::Result<TempDir> {
     unfinished(0o777).tempdir_in(folder).map_err(plain)
 }
 
@@ -151,7 +152,10 @@ pub(super) fn is_folder(path: &Path) -> bool {
     known == [Some(true)]
 }
 
-pub(super) fn plain(error: io::Error) -> io::Error {
+pub fn plain(error: io::Error) -> io::Error {
+    if error.kind() == io::ErrorKind::StorageFull {
+        return io::Error::new(error.kind(), FULL);
+    }
     let said = error.to_string();
     let said = said.split(" at path ").next().unwrap_or(&said);
     let said = said.split(" (os error ").next().unwrap_or(said);

@@ -1,5 +1,4 @@
-mod common;
-use common::library_node;
+use crate::common::library_node;
 use gemma::{Engine, Graph};
 use serde_json::json;
 use std::time::Duration;

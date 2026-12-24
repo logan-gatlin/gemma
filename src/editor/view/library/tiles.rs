@@ -85,7 +85,7 @@ impl Editor {
 
     pub(super) fn thing(&self, spot: &Spot) -> Option<Thing> {
         match &spot.ware {
-            Some(ware) => Some(Thing::Saved(ware.saved.clone())),
+            Some(ware) => (!ware.saved.shipped).then(|| Thing::Saved(ware.saved.clone())),
             None => self
                 .owns(&spot.kind)
                 .then(|| Thing::Node(spot.kind.clone())),
@@ -168,6 +168,9 @@ impl Editor {
     }
 
     pub(super) fn ware_caption(&self, saved: &Saved) -> String {
+        if !saved.about.is_empty() {
+            return saved.about.clone();
+        }
         if saved.is_group() {
             let insides = self.insides(saved);
             return insides.map_or("An empty group.".into(), |names| format!("With {names}."));
@@ -191,7 +194,7 @@ impl Editor {
             Some(node) => format!("Variant of {node}"),
             None => "Group".into(),
         };
-        let color = if trouble.is_some() { WARNING } else { SAID };
+        let color = if trouble.is_some() { AMBER } else { TEXT };
         let text = trouble.clone().unwrap_or_else(|| self.ware_caption(saved));
         column()
             .flex_1()

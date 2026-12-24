@@ -148,7 +148,7 @@ export function coordinates(context, horizontal, vertical, nextPoint) {
   const index = instruments.face(badge, height, p => {
     base(p, true, false);
     p.draw.rect(12, 6, 52, 21, { radius: 2, fill: ink });
-    p.text(38, 21, "P" + String(selected).padStart(2, "0"), lcd, 13, "middle", 48);
+    p.text(38, 21, "Point " + selected, lcd, 12, "middle", 48);
   }).cursor("pointer").onPress(nextPoint);
   const field = (axis, [name, min, max]) => instruments.numberFace(context, "keys",
     { width: half, height, path: [selected, name], min, max, step: 0.01, inlineEntry: true }, (p, { value, entry }) => {

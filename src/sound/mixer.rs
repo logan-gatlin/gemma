@@ -3,11 +3,15 @@ use super::{
     clip::{CHUNK, Chunk},
     kernel::{Kernel, WIDEST},
     mic::Ear,
+    room::Room,
 };
 use rtrb::{Consumer, Producer};
 use std::{
-    f32::consts::{PI, TAU},
-    sync::Arc,
+    f32::consts::{PI, SQRT_2, TAU},
+    sync::{
+        Arc,
+        atomic::{AtomicU64, Ordering::Relaxed},
+    },
 };
 
 pub const BLOCK: usize = 128;
@@ -17,6 +21,7 @@ const SOFT: u32 = 10 * FADE;
 const SHOTS: usize = 8;
 const SLIP: f64 = 0.002;
 const CALM: f32 = 0.25;
+const FAINT: f32 = 1e-4;
 pub const LOUDEST: f32 = 1e6;
 
 type Slots = Vec<Option<Box<Voice>>>;
@@ -60,6 +65,24 @@ impl Ramp {
                 self.value + self.step
             };
         }
+        self.value
+    }
+
+    pub fn skip(&mut self, count: u32) -> bool {
+        if self.left == 0 {
+            return false;
+        }
+        let count = count.min(self.left);
+        self.left -= count;
+        self.value = if self.left == 0 {
+            self.goal
+        } else {
+            self.value + self.step * count as f32
+        };
+        true
+    }
+
+    pub fn value(&self) -> f32 {
         self.value
     }
 
@@ -319,13 +342,14 @@ impl Echo {
             wet = std::array::from_fn(|c| old[c] + (wet[c] - old[c]) * blend);
         }
         let mask = self.line.len() - 1;
-        self.line[self.at & mask] = std::array::from_fn(|c| settle(dry[c] + wet[c] * feedback));
+        let both = std::array::from_fn(|c| settle(dry[c] + wet[c] * feedback));
+        self.line[self.at & mask] = both;
         self.at = self.at.wrapping_add(1);
-        wet
+        both
     }
 }
 
-fn settle(value: f32) -> f32 {
+pub fn settle(value: f32) -> f32 {
     if value.abs() < 1e-15 { 0. } else { value }
 }
 
@@ -358,6 +382,8 @@ pub enum Kind {
         echo: Echo,
         feedback: Ramp,
     },
+    Room(Box<Room>),
+    Pan([[Ramp; 2]; 2]),
 }
 
 impl Kind {
@@ -384,6 +410,19 @@ impl Kind {
             ring: Ramp::at(ring),
             memory: [[0.; 2]; 2],
         }
+    }
+}
+
+pub fn sides(position: f32) -> [[f32; 2]; 2] {
+    let far = position.clamp(-1., 1.).abs();
+    let turn = PI / 4. * (1. - far);
+    let near = 1. - far * (1. - SQRT_2 / 2.);
+    let across = SQRT_2 * turn.cos() - near;
+    let rest = SQRT_2 * turn.sin();
+    if position < 0. {
+        [[near, across], [0., rest]]
+    } else {
+        [[rest, 0.], [across, near]]
     }
 }
 
@@ -441,6 +480,12 @@ impl Voice {
             (Kind::Filter { ring, .. }, 1) => ring.go(value, length),
             (Kind::Echo { echo, .. }, 0) => echo.turn(value, length),
             (Kind::Echo { feedback, .. }, 1) => feedback.go(value, length),
+            (Kind::Room(room), _) => room.turn(which, value, length),
+            (Kind::Pan(shares), _) => {
+                for (share, goal) in shares.iter_mut().flatten().zip(sides(value).concat()) {
+                    share.go(goal, length);
+                }
+            }
             _ => {}
         }
     }
@@ -525,6 +570,15 @@ impl Voice {
                     *sample = echo.next(*sample, feedback.next().clamp(0., 0.98));
                 }
             }
+            Kind::Room(room) => room.render(out),
+            Kind::Pan(shares) => {
+                for sample in out.iter_mut() {
+                    let [left, right] = *sample;
+                    *sample = std::array::from_fn(|side| {
+                        shares[side][0].next() * left + shares[side][1].next() * right
+                    });
+                }
+            }
             _ => {}
         }
         for sample in out.iter_mut() {
@@ -591,6 +645,7 @@ pub struct Mixer {
     shots: [Option<Shot>; SHOTS],
     changes: Consumer<Box<Change>>,
     spent: Producer<Box<Change>>,
+    loud: Arc<AtomicU64>,
     kernel: &'static Kernel,
 }
 
@@ -605,7 +660,12 @@ fn relink(old: &mut Vec<Edge>, new: &mut Vec<Edge>, length: u32) {
 }
 
 impl Mixer {
-    pub fn new(rate: u32, changes: Consumer<Box<Change>>, spent: Producer<Box<Change>>) -> Self {
+    pub fn new(
+        rate: u32,
+        changes: Consumer<Box<Change>>,
+        spent: Producer<Box<Change>>,
+        loud: Arc<AtomicU64>,
+    ) -> Self {
         Self {
             rate: rate as f32,
             now: 0,
@@ -616,6 +676,7 @@ impl Mixer {
             shots: Default::default(),
             changes,
             spent,
+            loud,
             kernel: Kernel::shared(),
         }
     }
@@ -743,6 +804,9 @@ impl Mixer {
             for sample in out.iter_mut() {
                 let gate = self.gate.next();
                 *sample = sample.map(|s| s * gate);
+            }
+            if out.as_flattened().iter().any(|s| s.abs() > FAINT) {
+                self.loud.store(self.now, Relaxed);
             }
         }
         for shot in self.shots.iter_mut().flatten() {

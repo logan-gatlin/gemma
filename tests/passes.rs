@@ -1,9 +1,9 @@
-mod common;
-use common::library_node;
-use gemma::{Engine, Graph, MediaBuffer, Presenter};
+use crate::common::library_node;
+use gemma::{Engine, Graph, LiveGraph, MediaBuffer, Presenter, Verdict};
 use serde_json::{Value, json};
 use std::{
-    thread::sleep,
+    task::Poll,
+    thread::{sleep, yield_now},
     time::{Duration, Instant},
 };
 
@@ -11,7 +11,7 @@ const FLAT: &str = "
     import { pass } from 'ROOT/libraries/graphics/pass.js';
     export default {
         config: { color: [0, 0, 0, 1], size: [4, 2] }, outputs: { image: texture() },
-        execute: ({ config: { color, size: [width, height] } }) => ({ image: pass({ width, height,
+        execute: ({ config: { color, size: [width, height] } }) => color && ({ image: pass({ width, height,
             settings: { color }, code: 'fn draw(at: vec2f) -> vec4f { return settings.color; }' }) }),
     };";
 const SUM: &str = "
@@ -89,11 +89,28 @@ const STAGE: &str = "
     };";
 const VIEW: &str = "export default {
     inputs: { image: texture() },
-    display: ({ ports: { image } }) => [ui.field(gp.text(glance(image.value)?.data.slice(0, 4).join() ?? 'on its way'))],
+    display: ({ ports: { image } }) => [ui.field(gp.text(image.value ? glance(image.value)?.data.slice(0, 4).join() ?? 'on its way' : 'nothing'))],
 };";
 const READER: &str = "export default {
     inputs: { image: texture() }, outputs: { text: string() },
     async execute({ inputs: { image } }) { return { text: readBuffer(image).slice(0, 4).join() }; },
+};";
+const SWELL: &str = "
+    import { columnOf, computeColumns } from 'ROOT/libraries/graphics/pass.js';
+    const code = `@group(0) @binding(1) var<storage, read> old: array<f32>;
+        @group(0) @binding(2) var<storage, read_write> grown: array<f32>;
+        @compute @workgroup_size(9) fn main(@builtin(global_invocation_id) id: vec3u) { grown[id.x] = old[id.x] + 1; }`;
+    export default {
+        stateful: true, outputs: { mesh: mesh({ position: vector(3) }) },
+        execute({ previous }) {
+            const last = previous?.outputs.mesh ?? createMesh({ position: vector(3) }, { position: Array(9).fill(0) });
+            const columns = computeColumns({ code, groups: 1, tables: [columnOf(last, 'position')], columns: { position: 9 } });
+            return { mesh: createMesh(last.mesh, columns, 3) };
+        },
+    };";
+const POINTS: &str = "export default {
+    inputs: { mesh: mesh({ position: vector(3) }) }, outputs: { text: string() },
+    async execute({ inputs: { mesh } }) { return { text: readBuffer(mesh, 'position').join() }; },
 };";
 const TORN: &str = "
     import { pass } from 'ROOT/libraries/graphics/pass.js';
@@ -124,6 +141,19 @@ const LINE: &str = "
         },
     };";
 
+const HEAP: &str = "
+    import { budget, drawn, onTheirWay } from 'ROOT/libraries/graphics/pass.js';
+    budget.card = 1 << 30;
+    const heap = [0, 1, 2].map(n => createTexture({ width: 2000, height: 1500 }, new Uint8Array(12e6).fill(n)));
+    export default {
+        outputs: { waiting: array(number()) },
+        execute() {
+            const { size } = onTheirWay(heap), { last = [] } = drawn;
+            drawn.last = size === last.at(-1) ? last : [...last, size];
+            return { waiting: drawn.last };
+        },
+    };";
+
 async fn library() -> Option<Engine> {
     let mut engine = Engine::new().unwrap();
     for (kind, source) in [
@@ -135,6 +165,8 @@ async fn library() -> Option<Engine> {
         ("trail", TRAIL),
         ("view", VIEW),
         ("reader", READER),
+        ("swell", SWELL),
+        ("points", POINTS),
         ("torn", TORN),
         ("stage", STAGE),
         ("empty", EMPTY),
@@ -143,10 +175,13 @@ async fn library() -> Option<Engine> {
         engine.register(kind, source).await.unwrap();
     }
     for kind in [
+        "corner-pin",
         "delay",
         "motion-map",
         "place-image",
+        "remove-color",
         "resize",
+        "shader",
         "time-map",
         "warp",
     ] {
@@ -196,8 +231,17 @@ fn covered(picture: MediaBuffer, width: usize) -> Vec<String> {
     rows.map(|row| row.chunks(4).map(mark).collect()).collect()
 }
 
+fn verdict(live: &mut LiveGraph, text: &str) -> Verdict {
+    loop {
+        if let Poll::Ready(verdict) = live.check("shader", "source", text).unwrap() {
+            return verdict;
+        }
+        yield_now();
+    }
+}
+
 #[tokio::test]
-async fn a_pass_reads_an_empty_picture_as_transparent() {
+async fn a_pass_reads_an_empty_picture_as_transparent_and_a_fault_names_its_place() {
     let Some(mut engine) = library().await else {
         return;
     };
@@ -210,6 +254,33 @@ async fn a_pass_reads_an_empty_picture_as_transparent() {
     plan.run().unwrap();
     let image = plan.read_buffer("sum", "image", None).unwrap();
     assert_eq!(first(image), [51, 102, 153, 255]);
+    drop(plan);
+    let nodes = graph(json!([{"id": "shader", "kind": "shader"}]), &[]);
+    let mut live = engine.live(&nodes).unwrap();
+    let code = "input image: picture;\ninput gain: f32 = 1;\n\nfn draw(at: vec2f) -> vec4f {\n  let ü = gain; return look(image, at) * ü;\n}";
+    let level = code.replace("picture", "map = 0.5");
+    for code in [code, &level] {
+        assert_eq!(verdict(&mut live, code), Verdict::Sound(true));
+    }
+    for (right, wrong, line, column, word) in [
+        ("* ü", "* u", 5, 43, "'u'"),
+        ("* ü;\n}", "* ü;", 5, 46, "'}'"),
+        ("input gain", "input image", 2, 1, "'image'"),
+        ("gain: f32", "gain: flat", 2, 1, "flat"),
+    ] {
+        let found = verdict(&mut live, &code.replace(right, wrong));
+        let Verdict::Fault { message, place } = found else {
+            panic!("{wrong}: {found:?}")
+        };
+        assert!(message.contains(word), "{message}");
+        assert_eq!(place, Some((line, column)), "{message}");
+    }
+    let found = verdict(&mut live, &code.replace("draw", "drawn"));
+    let Verdict::Fault { message, place } = found else {
+        panic!("{found:?}")
+    };
+    assert!(message.starts_with("Expected fn draw"), "{message}");
+    assert_eq!(place, None);
 }
 
 #[tokio::test]
@@ -294,29 +365,68 @@ async fn a_resized_picture_lies_where_it_is_aligned() {
 }
 
 #[tokio::test]
+async fn a_removed_color_leaves_the_color_in_front_of_it() {
+    let Some(mut engine) = library().await else {
+        return;
+    };
+    let share = |light: [f64; 3]| json!({"color": [light[0], light[1], light[2], 1]});
+    let nodes = json!([
+        {"id": "screen", "kind": "flat", "config": share([0., 0.448, 0.051])},
+        {"id": "edge", "kind": "flat", "config": share([0.5, 0.724, 0.5255])},
+        {"id": "front", "kind": "flat", "config": share([1., 1., 0.])},
+        {"id": "a", "kind": "remove-color", "config": {"tolerance": 0, "softness": 1}},
+        {"id": "b", "kind": "remove-color", "config": {"tolerance": 0, "softness": 1}},
+        {"id": "c", "kind": "remove-color", "config": {"tolerance": 0, "softness": 1}},
+    ]);
+    let wires = [
+        ("screen:image", "a:image"),
+        ("edge:image", "b:image"),
+        ("front:image", "c:image"),
+    ];
+    let mut plan = engine.compile(&graph(nodes, &wires)).unwrap();
+    plan.run().unwrap();
+    let found = ["a", "b", "c"].map(|node| first(plan.read_buffer(node, "image", None).unwrap()));
+    for (found, expected) in found
+        .iter()
+        .zip([[0; 4], [255, 255, 255, 128], [255, 255, 0, 255]])
+    {
+        let near = found.iter().zip(expected).all(|(a, b)| a.abs_diff(b) < 6);
+        assert!(near, "{found:?}, not {expected:?}");
+    }
+}
+
+#[tokio::test]
 async fn placed_and_warped_pictures_move_like_drawings() {
     let Some(mut engine) = library().await else {
         return;
     };
     let placed = |x: [f64; 2], y: [f64; 2], origin: [f64; 2]| json!({"transform": {"x": x, "y": y, "origin": origin}});
-    let warp = json!({"amount": [2, 1], "outside": "clear"});
+    let warp = json!({"amount": [2, 1], "edges": "clear"});
     let nodes = json!([
         {"id": "flat", "kind": "flat", "config": {"color": [1, 0, 0, 1], "size": [6, 4]}},
         {"id": "white", "kind": "flat", "config": {"color": [1, 1, 1, 1]}},
         {"id": "clear", "kind": "flat", "config": {"color": [0, 0, 0, 0]}},
         {"id": "moved", "kind": "place-image", "config": placed([1., 0.], [0., 1.], [2., 1.])},
+        {"id": "pinned", "kind": "corner-pin", "config": {"corners": [[-1, 3], [5, 3], [5, -1], [-1, -1]]}},
         {"id": "turned", "kind": "place-image", "config": placed([0., 1.], [-1., 0.], [1., 0.])},
         {"id": "pushed", "kind": "warp", "config": warp},
         {"id": "still", "kind": "warp", "config": warp},
     ]);
-    let mut ends = ["moved:image", "turned:image", "pushed:image", "still:image"]
-        .map(|end| ("flat:image", end))
-        .to_vec();
+    let mut ends = [
+        "moved:image",
+        "pinned:image",
+        "turned:image",
+        "pushed:image",
+        "still:image",
+    ]
+    .map(|end| ("flat:image", end))
+    .to_vec();
     ends.extend([("white:image", "pushed:map"), ("clear:image", "still:map")]);
     let mut plan = engine.compile(&graph(nodes, &ends)).unwrap();
     plan.run().unwrap();
     let mut covered = |node| covered(plan.read_buffer(node, "image", None).unwrap(), 6);
     assert_eq!(covered("moved"), ["..####", "..####", "..####", "......"]);
+    assert_eq!(covered("pinned"), covered("moved"));
     assert_eq!(covered("turned"), ["..####"; 4]);
     assert_eq!(covered("pushed"), covered("moved"));
     assert_eq!(covered("still"), ["######"; 4]);
@@ -376,6 +486,7 @@ async fn pictures_that_no_longer_fit_on_the_card_wait_in_main_memory() {
         {"id": "trail", "kind": "trail"}, {"id": "delay", "kind": "delay", "config": {"delay": 0.5}},
         {"id": "white", "kind": "flat", "config": {"color": [1, 1, 1, 1]}},
         {"id": "past", "kind": "time-map", "config": {"length": 0.5}},
+        {"id": "swell", "kind": "swell"}, {"id": "late", "kind": "delay", "config": {"delay": 0.5}},
     ]);
     let g = graph(
         nodes,
@@ -383,6 +494,7 @@ async fn pictures_that_no_longer_fit_on_the_card_wait_in_main_memory() {
             ("trail:image", "delay:value"),
             ("trail:image", "past:image"),
             ("white:image", "past:map"),
+            ("swell:mesh", "late:value"),
         ],
     );
     let mut live = engine.live(&g).unwrap();
@@ -390,47 +502,80 @@ async fn pictures_that_no_longer_fit_on_the_card_wait_in_main_memory() {
         live.step().unwrap();
         assert!(live.errors().is_empty(), "{tick}: {:?}", live.errors());
     }
-    let ids = ["trail", "delay", "past"].map(String::from);
+    let ids = ["trail", "delay", "past", "swell", "late"].map(String::from);
     live.refresh(&ids).unwrap();
     let old = first(live.read_buffer("delay", "value", None).unwrap());
     let new = first(live.read_buffer("trail", "image", None).unwrap());
     let past = first(live.read_buffer("past", "image", None).unwrap());
     assert_eq!(past, old);
     assert_eq!((old, new), ([110, 0, 0, 255], [168, 0, 0, 255]));
+    for (node, port, grown) in [("late", "value", 40.), ("swell", "mesh", 100.)] {
+        let points = live.read_buffer(node, port, Some("position")).unwrap();
+        assert_eq!(points, MediaBuffer::F32(vec![grown; 9]), "{node}");
+    }
     let taken = live.results()["trail"]["taken"].as_u64().unwrap();
     assert!((8 << 20..=16 << 20).contains(&taken), "{taken}");
 }
 
 #[tokio::test]
-async fn a_card_goes_on_until_its_picture_has_arrived() {
+async fn many_new_pictures_go_to_the_card_one_after_another_but_not_in_an_export() {
+    let Some(mut engine) = library().await else {
+        return;
+    };
+    let heap = HEAP.replace("ROOT", env!("CARGO_MANIFEST_DIR"));
+    engine.register("heap", heap).await.unwrap();
+    let nodes = graph(json!([{"id": "heap", "kind": "heap"}]), &[]);
+    let export = engine.compile(&nodes).unwrap().run().unwrap();
+    assert_eq!(export["heap"]["waiting"], json!([0]));
+    let mut live = engine.live(&nodes).unwrap();
+    live.step().unwrap();
+    let begin = Instant::now();
+    loop {
+        live.refresh(&["heap".into()]).unwrap();
+        let waiting = &live.results()["heap"]["waiting"];
+        if (waiting.as_array().unwrap()).ends_with(&[2, 1, 0].map(Value::from)) {
+            break;
+        }
+        assert!(begin.elapsed() < Duration::from_secs(20), "{waiting}");
+    }
+}
+
+#[tokio::test]
+async fn a_card_shows_its_last_picture_until_the_next_one_has_arrived() {
     let Some(engine) = library().await else {
         return;
     };
-    let nodes = json!([
-        {"id": "flat", "kind": "flat", "config": {"color": [0.0331, 0.1329, 0.3185, 1]}}, {"id": "view", "kind": "view"},
-    ]);
+    let painted = |color: Value| {
+        let nodes = json!([{"id": "flat", "kind": "flat", "config": {"color": color}}, {"id": "view", "kind": "view"}]);
+        graph(nodes, &[("flat:image", "view:image")])
+    };
     let mut live = engine
-        .live(&graph(nodes, &[("flat:image", "view:image")]))
+        .live(&painted(json!([0.0331, 0.1329, 0.3185, 1])))
         .unwrap();
-    live.step().unwrap();
     let mut presenter = Presenter::default();
-    let begin = Instant::now();
-    loop {
-        let draw = live.prepare_frame(&["view".into()], None, false, None);
-        let frame = draw(&mut presenter).unwrap();
-        let card = frame.displays["view"].get();
-        let expected = if frame.late {
-            "on its way"
-        } else {
-            "51,102,153,255"
-        };
-        assert!(card.contains(expected), "{card}");
-        if !frame.late {
-            break;
+    let mut look = |live: &mut LiveGraph, last: &str, next: &str| {
+        live.step().unwrap();
+        let begin = Instant::now();
+        loop {
+            let draw = live.prepare_frame(&["view".into()], None, false, None);
+            let frame = draw(&mut presenter).unwrap();
+            let card = frame.displays["view"].get();
+            assert!(
+                card.contains(if frame.late { last } else { next }),
+                "{card}"
+            );
+            if !frame.late {
+                break;
+            }
+            assert!(begin.elapsed() < Duration::from_secs(20));
+            sleep(Duration::from_millis(1));
         }
-        assert!(begin.elapsed() < Duration::from_secs(20));
-        sleep(Duration::from_millis(1));
-    }
+    };
+    look(&mut live, "on its way", "51,102,153,255");
+    live.update(&painted(Value::Null)).unwrap();
+    look(&mut live, "nothing", "nothing");
+    live.update(&painted(json!([1, 0, 0, 1]))).unwrap();
+    look(&mut live, "51,102,153,255", "255,0,0,255");
 }
 
 #[tokio::test]
@@ -441,14 +586,21 @@ async fn a_node_on_its_own_thread_waits_there_for_a_picture_of_the_card() {
     let nodes = json!([
         {"id": "flat", "kind": "flat", "config": {"color": [0.0331, 0.1329, 0.3185, 1]}}, {"id": "good", "kind": "reader"},
         {"id": "torn", "kind": "torn"}, {"id": "bad", "kind": "reader"},
+        {"id": "swell", "kind": "swell"}, {"id": "points", "kind": "points"},
     ]);
-    let wires = [("flat:image", "good:image"), ("torn:image", "bad:image")];
+    let wires = [
+        ("flat:image", "good:image"),
+        ("torn:image", "bad:image"),
+        ("swell:mesh", "points:mesh"),
+    ];
     let mut live = engine.live(&graph(nodes, &wires)).unwrap();
     live.step().unwrap();
     assert!(live.settle(Duration::from_secs(20)).unwrap());
     live.step().unwrap();
-    live.refresh(&["good", "bad"].map(String::from)).unwrap();
+    live.refresh(&["good", "bad", "points"].map(String::from))
+        .unwrap();
     assert_eq!(live.results()["good"]["text"], "51,102,153,255");
+    assert_eq!(live.results()["points"]["text"], "1,1,1,1,1,1,1,1,1");
     let errors = live.errors();
     assert!(
         !errors.contains_key("good") && errors["bad"].contains("torn"),

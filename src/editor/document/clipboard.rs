@@ -1,15 +1,10 @@
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{HashMap, HashSet};
 
-use gemma::{Connection, Endpoint, Graph, Interface};
+use gemma::{Connection, Endpoint, Graph};
 
-use super::{Document, GROUP_GONE, NODE_GONE, groups::free_name, prune_weights};
+use super::{Document, GROUP_GONE, NODE_GONE, groups::free_name};
 
-pub fn excerpt(
-    graph: &Graph,
-    specs: &BTreeMap<String, Interface>,
-    cards: &[String],
-    fed: bool,
-) -> (Graph, Vec<Connection>) {
+pub fn excerpt(graph: &Graph, cards: &[String], fed: bool) -> (Graph, Vec<Connection>) {
     let inside = cards.iter().flat_map(|id| graph.contents(id));
     let ids: HashSet<_> = cards.iter().map(String::as_str).chain(inside).collect();
     let nodes = graph.nodes.iter();
@@ -27,7 +22,6 @@ pub fn excerpt(
         groups: groups.iter().copied().cloned().collect(),
         ..Graph::default()
     };
-    prune_weights(&mut part, specs);
     let wires = std::mem::take(&mut part.connections).into_iter();
     let (inner, feeds) = wires.partition(|wire| copied(&wire.from));
     part.connections = inner;
@@ -149,8 +143,7 @@ mod tests {
 
     fn cut(doc: &Document, cards: &[&str], fed: bool) -> (Graph, Vec<Connection>) {
         let cards: Vec<_> = cards.iter().map(|id| (*id).to_owned()).collect();
-        let specs = doc.interfaces(&doc.routes());
-        excerpt(&doc.graph, &specs, &cards, fed)
+        excerpt(&doc.graph, &cards, fed)
     }
 
     fn sampled(doc: &mut Document, id: &str, output: &str) -> serde_json::Value {
@@ -170,7 +163,7 @@ mod tests {
         let before = doc.graph.clone();
         let (clip, feeds) = cut(&doc, &["mix-3", "color-1"], false);
         assert_eq!(wires(&clip), ["color-1.color > mix-3.in0"]);
-        assert_eq!(clip.nodes[1].config["weights"], json!({"in0":3}));
+        assert_eq!(clip.nodes[1].config["weights"], json!({"in0":3, "in1":1}));
         assert!(feeds.is_empty());
         let ids = doc.paste(clip, None, feeds).unwrap();
         assert_eq!(ids["color-1"], "color-4");

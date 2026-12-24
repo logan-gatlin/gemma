@@ -72,7 +72,7 @@ export function runSheet({ delays, factors, length, total, fault, elapsed, progr
   const root = gp.div().sizeFull().relative().child(sheet.absolute().inset(0));
   if (count && !ports.elapsed.connected) {
     root.child(gp.div().absolute().left(left).top(0).size(right - left, bottom + 10).cursor("ew-resize")
-      .onDrag(ui.dragX("elapsed", { min: 0, max: span, step: 0.001 })));
+      .onDrag(ui.slide("elapsed", { min: 0, max: span, step: 0.001 })));
   }
   for (const { start, end, y, factor } of bars) {
     const grip = (key, begin, end, slope) => {

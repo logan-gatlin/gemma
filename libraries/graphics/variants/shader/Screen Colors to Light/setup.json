@@ -1,0 +1,19 @@
+{
+  "main": "shader",
+  "node": "Shader",
+  "about": "Correct the gamma of a file that comes out too pale",
+  "workspace": {
+    "graph": {
+      "nodes": [
+        {
+          "id": "shader",
+          "kind": "@gemma/graphics#shader",
+          "config": {
+            "source": "name Screen Colors to Light;\ninput image: picture;\n\nfn draw(at: vec2f) -> vec4f {\n  let c = look(image, at);\n  return toLight(vec4f(c.rgb / max(c.a, 1e-5), c.a));\n}"
+          }
+        }
+      ],
+      "connections": []
+    }
+  }
+}

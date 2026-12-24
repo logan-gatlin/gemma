@@ -1,9 +1,10 @@
 import { instruments } from "@gemma/core";
+import { loudness } from "./analysis.js";
 
 export const width = 212;
-const count = 17, columns = [148, 176], quietest = -48;
+const count = 17, columns = [148, 176];
 
-const steps = level => level > 0 ? Math.max(0, Math.min(count, Math.ceil(count * (1 - 20 * Math.log10(level) / quietest)))) : 0;
+const steps = strength => Math.ceil(count * loudness(strength));
 
 export function measure({ rate, samples }) {
   const peaks = [0, 0], recent = Math.max(0, samples.length - 2 * Math.round(0.05 * rate)), levels = [0, 0];

@@ -25,7 +25,9 @@
       "sort": "./sort.js",
       "filter": "./filter.js",
       "total": "./total.js",
-      "chain": "./chain.js"
+      "chain": "./chain.js",
+      "split-text": "./split-text.js",
+      "join-text": "./join-text.js"
     }
   }
 }

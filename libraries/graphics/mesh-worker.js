@@ -10,18 +10,37 @@ function kitOf({ device, flags, smoothly }) {
   const read = { buffer: { type: "read-only-storage" } }, write = { buffer: { type: "storage" } }, visibility = VERTEX | FRAGMENT;
   const kit = {
     view: layout({ visibility, buffer: { type: "uniform" } }, { visibility, ...read }, read, read,
-      { sampler: {} }, { sampler: { type: "comparison" } }, { texture: { sampleType: "depth" } }),
-    skin: layout({ texture: {} }, { texture: {} }),
+      { sampler: {} }, { sampler: { type: "comparison" } }, { texture: { sampleType: "depth" } }, { sampler: {} }),
+    skin: layout({ texture: {} }, { texture: {} }, { visibility: VERTEX, ...read }),
     layers: layout(write, write, { texture: { sampleType: "depth", multisampled: true } }),
     gather: layout(read, read, { texture: { sampleType: "unfilterable-float", multisampled: true } }),
     samplers: [smoothly, device.createSampler({ compare: "greater-equal", magFilter: "linear", minFilter: "linear" })],
+    tiled: device.createSampler({ magFilter: "linear", minFilter: "linear", mipmapFilter: "linear", addressModeU: "repeat", addressModeV: "repeat" }),
     open: device.createTexture({ size: [1, 1], format, usage: use.TEXTURE_BINDING | use.RENDER_ATTACHMENT }).createView(),
     zeros: device.createBuffer({ size: 16, usage: usage.VERTEX }),
     ones: device.createBuffer({ size: 16, usage: usage.VERTEX | usage.COPY_DST }),
+    still: device.createBuffer({ size: 80, usage: usage.STORAGE | usage.COPY_DST }),
+    order: null,
+    owns: new Map(),
+    ownOf({ images, lists }) {
+      const key = images.length + "," + lists.length;
+      if (!kit.owns.has(key)) kit.owns.set(key, layout({ buffer: { type: "uniform" } }, ...images.map(() => ({ texture: {} })), ...lists.map(() => read)));
+      return kit.owns.get(key);
+    },
   };
   device.queue.writeBuffer(kit.ones, 0, Float32Array.of(1, 1, 1, 1));
+  device.queue.writeBuffer(kit.still, 0, Float32Array.of(1, 0, 0, 1, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0));
   kits.set(device, kit);
   return kit;
+}
+
+function orderOf(kit, { device, flags }, count) {
+  if (kit.order?.size >= 4 * count) return kit.order;
+  const size = 2 ** ceil(log2(max(256, count)));
+  kit.order = device.createBuffer({ size: 4 * size, usage: flags.GPUBufferUsage.VERTEX, mappedAtCreation: true });
+  new Uint32Array(kit.order.getMappedRange()).forEach((_, i, list) => { list[i] = i; });
+  kit.order.unmap();
+  return kit.order;
 }
 
 export async function drawMeshes(card, batch, { pictures }, job, targets) {
@@ -53,10 +72,11 @@ export async function drawMeshes(card, batch, { pictures }, job, targets) {
       const [kind, stride] = part.wide && shaderLocation === tints ? ["float32x4", 16] : [format, arrayStride];
       return { arrayStride: part.columns[shaderLocation] ? stride : 0, attributes: [{ shaderLocation, offset: 0, format: kind }] };
     });
-    const key = ["mesh", serials.get(module), entry, samples, layered, part.wide, ...buffers.map(b => b.arrayStride), ...formats.map(f => f.format)];
+    buffers.push({ arrayStride: part.spots ? 0 : 4, stepMode: "instance", attributes: [{ shaderLocation: columns.length, offset: 0, format: "uint32" }] });
+    const key = ["mesh", serials.get(module), part.vertex, entry, samples, layered, part.wide, ...buffers.map(b => b.arrayStride), ...formats.map(f => f.format)];
     return made(key.join(), () => device.createRenderPipeline({
-      layout: device.createPipelineLayout({ bindGroupLayouts: [kit.view, kit.skin, ...(layered ? [kit.layers] : [])] }),
-      vertex: { module, entryPoint: "gemmaPlace", buffers },
+      layout: device.createPipelineLayout({ bindGroupLayouts: [kit.view, kit.skin, ...(part.own === undefined ? [] : [kit.ownOf(job.own[part.own])]), ...(layered ? [kit.layers] : [])] }),
+      vertex: { module, entryPoint: part.vertex, buffers },
       ...(entry && { fragment: { module, entryPoint: entry, targets: formats } }),
       multisample: { count: samples },
       depthStencil: { format, depthWriteEnabled: !layered, depthCompare: layered ? "always" : "greater" },
@@ -65,41 +85,47 @@ export async function drawMeshes(card, batch, { pictures }, job, targets) {
 
   const modules = [], skins = new Map(), pipes = new Map();
   for (const code of job.codes) modules.push(await moduleOf(code));
-  async function skinOf(places) {
+  async function viewsOf(places) {
     const views = [];
     for (const place of places) {
       const from = place === null ? null : pictures.get(inputs[place]);
       views.push(look(from?.item ? await filtered(batch, from) : blank));
     }
-    return group(kit.skin, views);
+    return views;
   }
+  const skinOf = async (places, spots) => group(kit.skin, [...await viewsOf(places), { buffer: spots ? stored(spots) : kit.still }]);
+  const owns = [];
+  for (const own of job.own)
+    owns.push(group(kit.ownOf(own), [await numbers(batch, own.numbers), ...await viewsOf(own.images), ...own.lists.map(id => ({ buffer: stored(id) }))]));
   async function stepsOf(stage) {
     const steps = [];
     for (const part of parts) {
       if (!(stage in part)) continue;
-      const skin = part.images.join(), pipe = [part.code, stage, part[stage], part.wide, ...part.columns.map(Boolean)].join();
-      if (!skins.has(skin)) skins.set(skin, await skinOf(part.images));
+      const skin = [part.spots, ...part.images].join(), pipe = [part.code, stage, part.vertex, part[stage], part.wide, !part.spots, ...part.columns.map(Boolean)].join();
+      if (!skins.has(skin)) skins.set(skin, await skinOf(part.images, part.spots));
       if (!pipes.has(pipe)) pipes.set(pipe, await pipeOf(part, modules[part.code], part[stage], stage === "layer"));
-      steps.push({ ...part, skin: skins.get(skin), pipe: pipes.get(pipe),
+      steps.push({ ...part, skin: skins.get(skin), own: owns[part.own], pipe: pipes.get(pipe),
         buffers: part.columns.map((id, i) => id ? stored(id) : i === tints ? kit.ones : kit.zeros) });
     }
     return steps;
   }
 
   const tables = job.tables.map(id => ({ buffer: stored(id) })), cast = pictures.get(inputs[job.sheet])?.item;
-  const scenes = [];
-  for (const { values, area } of views) scenes.push({ area, scene: group(kit.view, [await numbers(batch, values), ...tables, ...kit.samplers, cast ? face(cast.thing) : kit.open]) });
+  const order = orderOf(kit, card, parts.reduce((end, { first, instances, spots }) => max(end, first + (spots ? 1 : instances)), 0)), scenes = [];
+  for (const { values, area } of views) scenes.push({ area, scene: group(kit.view, [await numbers(batch, values), ...tables, ...kit.samplers, cast ? face(cast.thing) : kit.open, kit.tiled]) });
   function run(pass, steps, [x, y, w, h] = [0, 0, width, height]) {
     for (const { area, scene } of scenes) {
       pass.setBindGroup(0, scene);
       if (area) pass.setViewport(...area, 0, 1);
       pass.setScissorRect(...(area ?? [x, y, w, h]));
       let last;
-      for (const { pipe, skin, buffers, count, instances, first } of steps) {
+      for (const { pipe, skin, own, buffers, count, instances, first, spots } of steps) {
         if (pipe !== last) pass.setPipeline(last = pipe);
         pass.setBindGroup(1, skin);
+        if (own) pass.setBindGroup(2, own);
         buffers.forEach((buffer, i) => pass.setVertexBuffer(i, buffer));
-        pass.draw(count, instances, 0, first);
+        pass.setVertexBuffer(columns.length, order, spots ? 4 * first : 0);
+        pass.draw(count, instances, 0, spots ? 0 : first);
       }
     }
     pass.end();
@@ -145,7 +171,7 @@ export async function drawMeshes(card, batch, { pictures }, job, targets) {
   async function count(top, rows) {
     batch.encoder.clearBuffer(heads);
     const pass = batch.encoder.beginRenderPass({ colorAttachments: [], depthStencilAttachment: { view: face(depth), depthReadOnly: true } });
-    pass.setBindGroup(2, group(kit.layers, [{ buffer: heads, size: length }, { buffer: heap }, face(depth)]));
+    pass.setBindGroup(3, group(kit.layers, [{ buffer: heads, size: length }, { buffer: heap }, face(depth)]));
     run(pass, veils, [0, top, width, rows]);
     batch.encoder.copyBufferToBuffer(heads, 0, tally, 0, 4);
     cut(batch);

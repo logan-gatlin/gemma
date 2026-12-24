@@ -8,7 +8,9 @@ mod runtime;
 mod scripts;
 pub mod sound;
 pub mod words;
-pub use bun::{Ahead, Basis, Interrupt, NumberEntry, Presenter, PreviewFrame, bun_command};
+pub use bun::{
+    Ahead, Basis, Interrupt, NumberEntry, Presenter, PreviewFrame, bun_command, carry_bun,
+};
 
 use indexmap::IndexMap;
 
@@ -18,7 +20,7 @@ pub use graph::{
 };
 pub use runtime::{
     CompiledGraph, DisplayFrame, Engine, Error, Housing, LiveGraph, MediaBuffer, Metadata, Picture,
-    Progress, ui_metrics,
+    Progress, Reel, Verdict, ui_metrics,
 };
 pub use scripts::{Code, Kit, Scripts, embedded_prelude, embedded_ui, ui_source};
 use serde::{Deserialize, Serialize};
@@ -241,7 +243,6 @@ pub struct Variadic {
     pub members: Vec<String>,
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub pinned: std::collections::BTreeMap<String, PinnedInput>,
-    pub weights: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub items: Option<String>,
     #[serde(default, skip_serializing_if = "is_zero")]
@@ -266,6 +267,8 @@ pub enum Role {
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Labels {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
     #[serde(default)]
     pub inputs: std::collections::BTreeMap<String, String>,
     #[serde(default)]
@@ -282,15 +285,13 @@ pub struct Interface {
     #[serde(default)]
     pub locals: Values,
     #[serde(default)]
-    pub input_components: Components,
+    pub components: Components,
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub roles: std::collections::BTreeMap<String, Role>,
     #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
     pub unused: std::collections::BTreeSet<String>,
     #[serde(default)]
     pub labels: Labels,
-    #[serde(default)]
-    pub output_components: Components,
     pub inputs: Ports,
     #[serde(default)]
     pub variadic: InputGroups,
@@ -316,13 +317,8 @@ impl Interface {
     }
 
     pub fn owner(&self, input: bool, port: &str) -> Option<&str> {
-        let parts = if input {
-            &self.input_components
-        } else {
-            &self.output_components
-        };
-        let part = port.rsplit_once('.');
-        let part = part.and_then(|(whole, _)| parts.get_key_value(whole));
+        let part = port.rsplit_once('.').filter(|_| input);
+        let part = part.and_then(|(whole, _)| self.components.get_key_value(whole));
         let is_row = |prefix: &&String| {
             let number = port.strip_prefix(prefix.as_str());
             input && number.is_some_and(|number| number.parse::<u32>().is_ok())

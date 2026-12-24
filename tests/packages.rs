@@ -1,6 +1,6 @@
 use gemma::{Engine, Graph, Project};
 use serde_json::{Value, json};
-use std::{fs, path::Path};
+use std::{fs, os::unix::fs::symlink, path::Path};
 
 fn put(dir: &Path, file: &str, text: impl ToString) {
     let path = dir.join(file);
@@ -209,7 +209,12 @@ fn install(root: &Path, name: &str) -> Project {
         for name in others.filter(|name| *name != "@gemma/core") {
             if !shipped.packages.contains_key(name) {
                 let data: Value = serde_json::from_slice(&fs::read(&manifest).unwrap()).unwrap();
-                assert!(data["optionalDependencies"][name].is_string(), "{name}");
+                if data["dependencies"][name].is_string() {
+                    let modules = into.join("node_modules");
+                    fs::create_dir_all(&modules).unwrap();
+                    let installed = package.dir.join("node_modules").join(name);
+                    symlink(installed.canonicalize().unwrap(), modules.join(name)).unwrap();
+                }
                 continue;
             }
             copy(shipped, name, &into.join("node_modules").join(name));
@@ -288,14 +293,15 @@ fn a_node_of_a_project_uses_the_layouts_of_the_scene_library() {
         r#"
         import { array, number, string } from "@gemma/core";
         import { arrange, element } from "@gemma/scene/layouts.js";
+        import { vectorsOf } from "@gemma/scene/places.js";
         const ring = { layout: "Ring", count: 4, radius: 2, angle: 90, position: [0, 0, 0], plane: "Wall", turn: "Follow" };
         export default {
             inputs: { elements: array(element) },
             outputs: { names: array(string()), first: array(number()), fault: string() },
             execute: ({ inputs }) => ({
                 names: inputs.elements.map(({ id }) => id),
-                first: arrange(ring).elements[0].position,
-                fault: arrange({ ...ring, count: 1e6 }).fault,
+                first: vectorsOf(arrange(ring).places, "position")[0],
+                fault: arrange({ ...ring, count: 2e6 }).fault,
             }),
         };"#,
     );
@@ -314,7 +320,7 @@ fn a_node_of_a_project_uses_the_layouts_of_the_scene_library() {
         json!(["0,0", "1,0", "0,1", "1,1"])
     );
     assert_eq!(values["names"]["first"], json!([0, 2, 0]));
-    assert_eq!(values["names"]["fault"], "At most 10,000");
+    assert_eq!(values["names"]["fault"], "At most 1,000,000");
 }
 
 #[test]

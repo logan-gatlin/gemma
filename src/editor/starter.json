@@ -1,8 +1,8 @@
 {
   "graph": {
     "nodes": [
-      { "id": "color-1", "kind": "@gemma/graphics#color", "config": { "color": [1, 0.35, 0.25] } },
-      { "id": "color-2", "kind": "@gemma/graphics#color", "config": { "color": [0.2, 0.6, 1] } },
+      { "id": "color-1", "kind": "@gemma/graphics#color", "config": { "hue": 8, "saturation": 0.75 } },
+      { "id": "color-2", "kind": "@gemma/graphics#color", "config": { "hue": 210, "saturation": 0.8 } },
       { "id": "mix-3", "kind": "@gemma/graphics#mix" }
     ],
     "connections": [

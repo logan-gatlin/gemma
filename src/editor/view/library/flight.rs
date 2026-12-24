@@ -1,7 +1,6 @@
 use super::*;
 
 const SLOP: f32 = 4.;
-const FLIGHT: u64 = 300;
 
 pub(super) struct Flight {
     pub key: String,
@@ -13,20 +12,6 @@ pub(super) struct Flight {
     goal: Pos,
     released: bool,
     node: Option<String>,
-}
-
-pub(super) fn between(a: Bounds<Pixels>, b: Bounds<Pixels>, t: f32) -> Bounds<Pixels> {
-    if t >= 1. {
-        return b;
-    }
-    let mix = |a: Pixels, b: Pixels| a + (b - a) * t;
-    Bounds::new(
-        point(mix(a.origin.x, b.origin.x), mix(a.origin.y, b.origin.y)),
-        size(
-            mix(a.size.width, b.size.width),
-            mix(a.size.height, b.size.height),
-        ),
-    )
 }
 
 impl Editor {
@@ -53,7 +38,9 @@ impl Editor {
             node: None,
         };
         if flight.released {
-            flight.slide.go(1., motion::span(FLIGHT), Instant::now());
+            flight
+                .slide
+                .go(1., motion::span(motion::TRAVEL), Instant::now());
         }
         self.tray.flight = Some(flight);
     }
@@ -62,7 +49,9 @@ impl Editor {
         if let Some(flight) = &mut self.tray.flight {
             flight.goal = position;
             flight.released = true;
-            flight.slide.go(1., motion::span(FLIGHT), Instant::now());
+            flight
+                .slide
+                .go(1., motion::span(motion::TRAVEL), Instant::now());
         }
     }
 
@@ -111,7 +100,7 @@ impl Editor {
             flight.carried = carried;
             flight.goal = goal;
             if carried.x.abs().max(carried.y.abs()) > px(SLOP) {
-                flight.slide.go(1., motion::span(FLIGHT), now);
+                flight.slide.go(1., motion::span(motion::TRAVEL), now);
             }
         } else {
             self.tray.flight = None;
@@ -145,7 +134,7 @@ impl Editor {
         };
         let whole = data.is_none();
         let t = flight.slide.at(now);
-        let bounds = between(flight.from + flight.carried, goal, t);
+        let bounds = motion::between(flight.from + flight.carried, goal, t);
         let scale = if t < 1. {
             bounds.size.width / natural
         } else {
@@ -189,6 +178,7 @@ pub(super) fn raised(scale: f32, height: f32) -> Div {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use motion::between;
 
     #[test]
     fn a_flight_keeps_the_shape_of_the_device_and_ends_on_the_card() {

@@ -1,8 +1,6 @@
 use super::*;
 
 const WINDOW: f32 = 96.;
-const PITCH: f32 = CONTROL_HEIGHT + GAP;
-
 impl CardLayout {
     pub fn terminals(
         spec: &gemma::Interface,
@@ -11,66 +9,42 @@ impl CardLayout {
         spare: Option<Spare<'_>>,
         width: &dyn Fn(&str, Type) -> Pixels,
     ) -> Self {
-        let spare_on = |input| usize::from(spare.is_some_and(|spare| spare.input == input));
-        let counts = [
-            spec.inputs.len() + spare_on(true),
-            spec.outputs.len() + spare_on(false),
-        ];
-        let heading = width(title, Type::Title).min(px(MAX_CAPTION));
-        let (legends, strips) = legends(spec, spare, None, width);
-        let (legends, strips, body) = if window {
-            (
-                legends,
-                strips,
-                px(FIELD).max(heading - strips[0] - strips[1]),
-            )
-        } else {
-            let names = spec.inputs.keys().chain(spec.outputs.keys());
-            let widest = names
-                .map(|name| width(name, Type::Port))
-                .fold(heading.max(px(MIN_BODY)), Pixels::max)
-                .min(px(MAX_CAPTION));
-            let (legends, strips) = self::legends(spec, spare, Some(widest), width);
-            (legends, strips, px(0.))
-        };
-        let rows = counts[0].max(counts[1]);
-        let least = if window { WINDOW } else { 0. };
-        let lines = (rows as f32 * PITCH - GAP).max(least);
-        let size = size(
-            body + px(2. * INSET) + strips[0] + strips[1],
-            px(BODY_TOP + lines + BODY_MARGIN),
-        );
-        let mut ports = PortLayout::new(size.width.into(), counts[0], counts[1]);
-        for (side, count) in [&mut ports.inputs, &mut ports.outputs]
-            .into_iter()
-            .zip(counts)
-        {
-            let top = if window {
-                BODY_TOP + (lines - (count as f32 * PITCH - GAP)) * 0.5
-            } else {
-                BODY_TOP
-            };
-            for (row, slot) in side.iter_mut().enumerate() {
-                *slot = Some(top + row as f32 * PITCH + CONTROL_HEIGHT * 0.5);
-            }
-        }
-        let room = size.width - px(2. * INSET);
-        let advance = |text: &str| width(text, Type::Title);
-        Self {
-            bounds: Bounds::new(Pos::default(), size),
-            header: Bounds::new(Pos::default(), gpui::size(size.width, px(HEADER))),
-            short_title: (advance(title) > room).then(|| ellipsize(title, room, advance)),
+        let legends = legends(spec, spare, width);
+        let ports = PortLayout::new(0., feet(&legends));
+        let mut card = Self {
+            bounds: Bounds::default(),
+            header: Bounds::default(),
+            short_title: None,
             ports,
-            hidden: HashSet::new(),
             placed: HashSet::new(),
             widgets: vec![],
-            colors: vec![],
             text_fields: vec![],
             legends,
-            strips,
             pending: vec![],
             original: None,
+        };
+        let heading = width(title, Type::Title).min(px(MAX_CAPTION));
+        let body = heading.max(px(if window { FIELD } else { 0. }));
+        let all = [card.ports.inputs.len(), card.ports.outputs.len()].map(|n| (0..n).collect());
+        let [inputs, outputs]: [Vec<usize>; 2] = all;
+        let sides = [(true, inputs), (false, outputs)];
+        let sides = sides.map(|(input, ports)| (card.ports.fill(input, &ports, 0.), input, ports));
+        let least = if window { WINDOW } else { 0. };
+        let lines = sides[0].0.max(sides[1].0).max(least);
+        let size = size(
+            card.inner(true) + body + card.inner(false),
+            px(BODY_TOP + lines + BODY_MARGIN),
+        );
+        for (tall, input, ports) in sides {
+            let spare = if window { (lines - tall) * 0.5 } else { 0. };
+            card.ports.fill(input, &ports, BODY_TOP + spare);
         }
+        card.ports.width = size.width.into();
+        card.bounds.size = size;
+        card.header.size = gpui::size(size.width, px(HEADER));
+        let advance = |text: &str| width(text, Type::Title);
+        card.short_title = (advance(title) > body).then(|| ellipsize(title, body, advance));
+        card
     }
 
     pub fn has_spare(&self, spec: &gemma::Interface, input: bool) -> bool {
@@ -121,23 +95,23 @@ mod tests {
     }
 
     #[test]
-    fn every_jack_is_level_with_its_legend_and_clear_of_the_next_one() {
+    fn every_legend_stands_under_its_jack_and_clear_of_the_next_one() {
         let spec = spec(&["rate", "noise depth", "color"], &["speed"]);
         let card = card(&spec, "Wobble", true, None);
         assert_eq!(card.legends.len(), 4);
         for legend in &card.legends {
             let jack = card.ports.offset(legend.input, legend.index);
             let bounds = card.legend_bounds(legend);
-            assert_eq!(jack.y, bounds.center().y);
+            assert_eq!(jack.x, bounds.center().x);
+            assert_eq!(jack.y + px(PORT_RADIUS - 0.5), bounds.top());
+            assert!(bounds.bottom() < card.bounds.bottom());
             assert!(card.bounds.contains(&jack));
             assert!(!card.window().intersects(&bounds));
             assert!(!legend.clipped);
         }
         let rows = card.ports.inputs.iter().flatten();
         let steps = rows.clone().skip(1).zip(rows);
-        assert!(steps.into_iter().all(|(b, a)| b - a >= 2. * PORT_RADIUS));
-        let last = card.ports.offset(true, 2).y + px(PORT_RADIUS);
-        assert!(last <= card.bounds.bottom() - px(BODY_MARGIN));
+        assert!(steps.into_iter().all(|(b, a)| b - a >= PORT_STEP));
     }
 
     #[test]
@@ -157,7 +131,7 @@ mod tests {
                 assert_eq!(legend.clipped, name == long);
             }
             let title = advance(card.short_title.as_ref().unwrap(), Type::Title);
-            assert!(title <= card.bounds.size.width - px(2. * INSET));
+            assert!(title <= card.bounds.size.width - card.inner(true) - card.inner(false));
         }
     }
 
@@ -174,7 +148,7 @@ mod tests {
             assert_eq!(card.ports.inputs.len(), names.len() + 1);
             assert!(card.ports.outputs.is_empty());
             let jack = card.ports.offset(true, names.len());
-            assert_eq!(card.legends.last().unwrap().lines, [caption]);
+            assert_eq!(card.legends.last().unwrap().lines.join(" "), caption);
             assert!(jack.y + px(PORT_RADIUS) <= card.bounds.bottom() - px(BODY_MARGIN));
         }
     }

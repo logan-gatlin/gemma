@@ -41,12 +41,12 @@ function bars({ draw, line }, { levels, ends }, order, base, color) {
   if (d) draw.path(d, { fill: color });
 }
 
-const rows = { list: 21, by: 49, sorted: 113, order: 144 }, height = 158;
+const { jack } = instruments, rows = { list: 21, by: 21 + jack, sorted: 129, order: 129 + jack }, height = 143 + jack;
 
 function face({ list, kind, by, wired, order, way, preview }) {
   const { mint, low, tray, caption, travel } = instruments, colors = jackets.map(color => instruments.tint(color, 0.18));
   const count = list?.length ?? 0, chips = count <= few, keyed = wired && chips;
-  const from = chips ? keyed ? 60 : 38 : 52, to = chips ? 96 : 84;
+  const from = chips ? keyed ? 32 + jack : 38 : 52, to = chips ? 112 : 100;
   const room = (width - 2 * edge) / Math.max(count, 1), pitch = chips ? Math.min(66, room) : room;
   const place = i => width / 2 + (i + 0.5 - count / 2) * pitch;
   const ends = order && chips ? order.map((at, i) => travel(`end:${at}`, place(i))) : null;
@@ -64,7 +64,7 @@ function face({ list, kind, by, wired, order, way, preview }) {
     if (!chips) {
       const scale = scaleOf(by ?? list, order, way);
       bars(p, scale, null, 50, "#7f9599");
-      bars(p, scale, order, 130, mint);
+      bars(p, scale, order, 146, mint);
     }
     const drawn = Math.min(count, 48), middle = (from + to) / 2;
     const cords = Array.from({ length: drawn }, (_, k) => {

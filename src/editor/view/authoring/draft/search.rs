@@ -235,7 +235,7 @@ impl Draft {
                 .size(px(28.))
                 .rounded(px(5.))
                 .cursor_pointer()
-                .hover(|s| s.bg(rgb(0x343c49)))
+                .hover(|s| s.bg(rgb(LIT)))
                 .child(symbol(name, px(10.), color).when(up, |s| {
                     s.with_transformation(gpui::Transformation::rotate(gpui::radians(
                         std::f32::consts::PI,
@@ -252,7 +252,7 @@ impl Draft {
                 .bg(rgb(BG))
                 .rounded(px(6.))
                 .border_1()
-                .border_color(rgb(if active { 0x52769a } else { 0x363e4b }))
+                .border_color(rgb(if active { BLUE } else { EDGE }))
                 .child(muted(name).flex_none())
                 .child(
                     div()
@@ -291,10 +291,9 @@ impl Draft {
             .child(field(if go { "Go to line" } else { "Find" }, &tool.query))
             .child(muted(status).min_w(px(72.)));
         if go {
-            top = top.child(button("Go", false).on_mouse_down(
-                MouseButton::Left,
-                cx.listener(|this, _, window, cx| this.next_result(false, window, cx)),
-            ));
+            top = top.child(button("Go", false, cx, |this: &mut Self, window, cx| {
+                this.next_result(false, window, cx);
+            }));
         } else {
             for previous in [true, false] {
                 top = top.child(icon("expanded.svg", TEXT, previous).on_mouse_down(
@@ -318,17 +317,13 @@ impl Draft {
                 .child(field("Replace", replacement));
             for (name, all) in [("Replace", false), ("Replace all", true)] {
                 bottom = bottom.child(
-                    button(name, false)
-                        .when(self.matches.is_empty(), |s| s.opacity(0.55))
-                        .on_mouse_down(
-                            MouseButton::Left,
-                            cx.listener(move |this, _, window, cx| {
-                                this.replace_match(all, cx);
-                                if all {
-                                    this.focus.focus(window, cx);
-                                }
-                            }),
-                        ),
+                    button(name, false, cx, move |this: &mut Self, window, cx| {
+                        this.replace_match(all, cx);
+                        if all {
+                            this.focus.focus(window, cx);
+                        }
+                    })
+                    .when(self.matches.is_empty(), |s| s.opacity(0.55)),
                 );
             }
             panel = panel.child(bottom);

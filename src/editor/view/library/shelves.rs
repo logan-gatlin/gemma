@@ -252,7 +252,7 @@ pub fn stock(
             let rank = if query.blank() {
                 None
             } else {
-                query.rank_saved(&item.saved.name, node, false)
+                query.rank_saved(&item.saved, node, false)
             };
             let Some(rank) = rank.or(all.then_some([true; 8])) else {
                 continue;
@@ -268,7 +268,7 @@ pub fn stock(
         let sort = format!("{} group", row.sign.name);
         for item in &rack.groups {
             let saved = &item.saved;
-            if let Some(rank) = query.rank_saved(&saved.name, &sort, true) {
+            if let Some(rank) = query.rank_saved(saved, &sort, true) {
                 let place = (saved.name.to_lowercase(), String::new(), 0);
                 row.stock
                     .push((place, ware(item, "", rack.tile, None, rank)));
@@ -278,7 +278,7 @@ pub fn stock(
     let found = rack.lost.iter().enumerate().filter_map(|(i, item)| {
         let saved = &item.saved;
         let node = saved.node.as_deref();
-        let rank = query.rank_saved(&saved.name, node.unwrap_or_default(), true);
+        let rank = query.rank_saved(saved, node.unwrap_or_default(), true);
         let item = ware(item, "", rack.tile, node, rank?);
         Some(((String::new(), String::new(), i), item))
     });
@@ -633,14 +633,14 @@ mod tests {
             "@gemma/basics",
             "Basics",
             "Create and assemble values",
-            "Button button, Chain chain, Filter filter, Find find, Item item, List list, Number number, \
-             Repeat repeat, Sort sort, Text text, Toggle toggle, Total total",
+            "Button button, Chain chain, Filter filter, Find find, Item item, Join Text join-text, List list, \
+             Number number, Repeat repeat, Sort sort, Split Text split-text, Text text, Toggle toggle, Total total",
         ),
         (
             "@gemma/data",
             "Data",
             "Read texts and files, and take values out of them",
-            "Load load, Parse parse, Pick pick",
+            "Folder folder, Load load, Parse parse, Pick pick, Record record, Table table",
         ),
         (
             "@gemma/math",
@@ -675,9 +675,9 @@ mod tests {
             "@gemma/graphics",
             "Graphics",
             "Draw paths, mix colors and composite images",
-            "Cel cel, Color color, Composite composite, Frame Pass frame-pass, Image image, \
-             Image Pass image-pass, Mask mask, Mix mix, Paint paint, Path path, Pick Text pick-text, Refine Edge refine-edge, \
-             Remove Background remove-background, Sample Path sample-path, Shape shape, \
+            "Cel cel, Color color, Composite composite, Image image, \
+             Mask mask, Mix mix, Paint paint, Path path, Pick Text pick-text, Refine Edge refine-edge, \
+             Remove Background remove-background, Sample Path sample-path, Shader shader, Shape shape, \
              Text Layout text-layout, Tone Map tone-map, Trim Path trim-path",
         ),
         (
@@ -694,8 +694,8 @@ mod tests {
             "@gemma/sound",
             "Sound",
             "Play, mix and measure sound",
-            "Level level, Sound sound, Sound Filter sound-filter, Sound Input sound-input, Speaker speaker, \
-             Spectrum spectrum, Tone tone, Waveform waveform",
+            "Echo echo, Level level, Pan pan, Room room, Sound sound, Sound Filter sound-filter, Sound Input sound-input, \
+             Sound Mix sound-mix, Speaker speaker, Spectrum spectrum, Tone tone, Waveform waveform",
         ),
     ];
 
@@ -1002,7 +1002,8 @@ mod tests {
             tile: size(px(160.), px(100.)),
             ..Default::default()
         };
-        let soft = [ware("Dusk", "Mix", Some(mix)), ware("Torn", "Mix", None)];
+        let mut soft = [ware("Dusk", "Mix", Some(mix)), ware("Torn", "Mix", None)];
+        Arc::get_mut(&mut soft[0].saved).unwrap().about = "Evening light".into();
         rack.kinds.insert(mix.into(), soft.into());
         let glow = ware("Dusk glow", "Surface Shader", Some(shader));
         rack.kinds.insert(shader.into(), vec![glow]);
@@ -1048,7 +1049,8 @@ mod tests {
         assert_eq!(found.groups[found.spots[2].group].sign.name, "Not here");
         assert_eq!(names(&find(&rack, None, "shader glow")), ["Dusk glow"]);
         assert_eq!(names(&find(&rack, None, "elsewhere")), ["Dusk far"]);
-        assert_eq!(names(&find(&rack, None, "mix")), ["Mix"]);
+        assert_eq!(names(&find(&rack, None, "mix")), ["Mix", "Sound Mix"]);
+        assert_eq!(names(&find(&rack, None, "evening")), ["Dusk"]);
 
         let swap = find(&rack, Some(mix), "");
         assert!(!swap.spots.iter().any(|spot| spot.key == mix));

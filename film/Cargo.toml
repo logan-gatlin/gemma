@@ -1,0 +1,24 @@
+[package]
+name = "gemma-film"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+license = "MIT"
+autotests = false
+
+[dependencies]
+ffmpeg-sys-next = { version = "9.1.1", default-features = false, features = ["avcodec", "avformat", "swscale"] }
+film-length = { path = "length" }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["float_roundtrip"] }
+tempfile = "3"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[dev-dependencies]
+gemma = { path = ".." }
+
+[[test]]
+name = "all"
+path = "tests/main.rs"

@@ -1,113 +1,15 @@
 use super::buffer::Buffer;
 use super::clipboard::Transfer;
-use super::display::{AlphaBindings, Control, Language, single_line};
+use super::display::{Control, Display, Language, Widget, single_line};
 use super::document::LONGEST_NAME;
 use super::history::Way;
+use super::surface;
 use super::typing::Typist;
+use super::worker::EDIT_ACTION;
 use super::*;
-use gemma::Values;
 use gpui::{ClipboardItem, KeyDownEvent, Size};
 use serde_json::{Value, json};
-use std::{borrow::Cow, cell::Cell, f64::consts::TAU, ops::Range, rc::Rc, sync::Arc};
-
-#[derive(Clone, Copy, Debug, Default)]
-pub struct Hsv {
-    pub hue: f64,
-    pub saturation: f64,
-    pub value: f64,
-}
-
-impl Hsv {
-    pub fn from_rgb([r, g, b]: [f64; 3]) -> Self {
-        let value = r.max(g).max(b);
-        let range = value - r.min(g).min(b);
-        if range == 0. {
-            return Self {
-                value,
-                ..Self::default()
-            };
-        }
-        let sector = if value == r {
-            (g - b) / range
-        } else if value == g {
-            2. + (b - r) / range
-        } else {
-            4. + (r - g) / range
-        };
-        Self {
-            hue: sector.rem_euclid(6.) / 6.,
-            saturation: range / value,
-            value,
-        }
-    }
-
-    pub fn rgb(self) -> [f64; 3] {
-        [5., 3., 1.].map(|offset| {
-            let k = (self.hue * 6. + offset).rem_euclid(6.);
-            self.value * (1. - self.saturation * k.min(4. - k).clamp(0., 1.))
-        })
-    }
-
-    pub fn at(x: f64, y: f64, value: f64) -> Self {
-        Self {
-            hue: (-y).atan2(x).rem_euclid(TAU) / TAU,
-            saturation: x.hypot(y).min(1.),
-            value,
-        }
-    }
-
-    pub fn marker(self) -> (f32, f32) {
-        let (s, c) = (self.hue * TAU).sin_cos();
-        ((c * self.saturation) as f32, (-s * self.saturation) as f32)
-    }
-}
-
-fn color_byte(value: f64) -> u32 {
-    (value.clamp(0., 1.) * 255.).round() as u32
-}
-
-pub fn packed(rgb: [f64; 3]) -> u32 {
-    let [r, g, b] = rgb.map(color_byte);
-    r << 16 | g << 8 | b
-}
-
-pub fn hex_color(color: u32, opacity: Option<f64>) -> String {
-    match opacity {
-        Some(a) => format!("#{color:06X}{:02X}", color_byte(a)),
-        None => format!("#{color:06X}"),
-    }
-}
-
-fn parse_hex(text: &str) -> Option<([f64; 3], Option<f64>)> {
-    let text = text.trim();
-    let hex = text.strip_prefix('#').unwrap_or(text);
-    if !hex.bytes().all(|c| c.is_ascii_hexdigit()) {
-        return None;
-    }
-    let mut bits = u32::from_str_radix(hex, 16).ok()?;
-    let (width, mask) = match hex.len() {
-        3 | 4 => (4, 15u32),
-        6 | 8 => (8, 255),
-        _ => return None,
-    };
-    let channel = |n: u32| (n & mask) as f64 / mask as f64;
-    let opacity = matches!(hex.len(), 4 | 8).then(|| channel(bits));
-    if opacity.is_some() {
-        bits >>= width;
-    }
-    Some(([2, 1, 0].map(|i| channel(bits >> (i * width))), opacity))
-}
-
-fn hex_edit(key: &str, alpha: Option<&AlphaBindings>, text: &str) -> Option<Values> {
-    let (rgb, opacity) = parse_hex(text)?;
-    let mut patch = Values::from([(key.to_owned(), json!(rgb))]);
-    if let Some(value) = opacity {
-        let bindings = alpha?;
-        patch.insert(bindings.enabled.clone(), json!(true));
-        patch.insert(bindings.opacity.clone(), json!(value));
-    }
-    Some(patch)
-}
+use std::{borrow::Cow, cell::Cell, ops::Range, rc::Rc};
 
 #[derive(
     Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
@@ -126,155 +28,102 @@ impl Target {
     }
 }
 
-pub fn rgb_values(value: &Value) -> Option<[f64; 3]> {
-    let [r, g, b] = value.as_array()?.first_chunk::<3>()?;
-    Some([r.as_f64()?, g.as_f64()?, b.as_f64()?].map(|v| v.clamp(0., 1.)))
-}
-
-pub(super) fn calibrated_scrub(initial: f64, pixels: f64, rate: f64) -> f64 {
-    let unit = 10_f64.powi((32. / rate).log10().ceil().max(0.) as i32);
-    let ticks = (pixels * rate * unit).round();
-    if !unit.is_finite() || !ticks.is_finite() {
-        return initial + pixels * rate;
-    }
-    let start = (initial * unit).round();
-    if start / unit == initial {
-        (start + ticks) / unit
-    } else {
-        initial + ticks / unit
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum FieldPart {
-    Scalar,
-    Component(usize),
-}
-
 #[derive(Clone, Debug)]
 pub struct Field {
     pub target: Target,
     pub path: String,
-    pub part: FieldPart,
-    pub min: Option<f64>,
-    pub max: Option<f64>,
-    pub precise: bool,
+    pub rules: Option<Value>,
     pub inline_entry: bool,
-    pub profile: Option<String>,
-    pub increment: Option<f64>,
-    pub from: Option<f64>,
+    below: Option<String>,
+    action: Option<String>,
 }
 
 impl PartialEq for Field {
     fn eq(&self, other: &Self) -> bool {
-        (&self.target, &self.path, self.part) == (&other.target, &other.path, other.part)
+        (&self.target, &self.path) == (&other.target, &other.path)
     }
 }
 
+fn after(path: &str, below: &str) -> String {
+    let parts = path.split('/').zip(below.split('/')).map(|(from, to)| {
+        let rows = from.parse::<i64>().ok().zip(to.parse::<i64>().ok());
+        let rows = rows.filter(|(from, to)| from != to);
+        rows.map_or(to.into(), |(from, to)| (2 * to - from).to_string())
+    });
+    parts.collect::<Vec<_>>().join("/")
+}
+
 impl Field {
-    pub fn new(node: &str, control: &Control, part: FieldPart) -> Self {
+    pub fn new(target: Target, path: String, rules: Option<Value>) -> Self {
         Self {
-            target: Target::new(node, &control.binding),
-            path: control.path.clone(),
-            part,
-            min: control.min,
-            max: control.max,
-            precise: control.precise,
+            target,
+            path,
+            rules,
+            inline_entry: false,
+            below: None,
+            action: None,
+        }
+    }
+
+    pub fn placed(node: &str, edit: &surface::Edit) -> Self {
+        let target = Target::new(node, &edit.binding);
+        Self {
+            below: edit.below.clone(),
+            action: edit.action.clone(),
+            ..Self::new(target, edit.path.clone(), edit.rules.clone())
+        }
+    }
+
+    pub fn number(node: &str, control: &Control) -> Self {
+        let rules = json!({
+            "profile": control.profile, "precise": control.precise, "from": control.from,
+            "min": control.min, "max": control.max, "step": control.step,
+        });
+        let target = Target::new(node, &control.binding);
+        Self {
             inline_entry: control.inline_entry && control.face.is_some() && control.standalone,
-            profile: control.profile.clone(),
-            increment: control.step,
-            from: control.from,
+            ..Self::new(target, control.path.clone(), Some(rules))
         }
     }
 
-    pub fn range(&self) -> Option<(f64, f64)> {
-        let (min, max) = (self.min?, self.max?);
-        (max > min).then_some((min, max))
-    }
-
-    pub fn value(&self, values: &Values) -> Option<f64> {
-        if self.from.is_some() {
-            return self.from;
-        }
-        let raw = values.get(&self.target.key)?.pointer(&self.path)?;
-        match self.part {
-            FieldPart::Scalar => raw.as_f64(),
-            FieldPart::Component(i) => raw[i].as_f64(),
-        }
-    }
-
-    pub fn step(&self) -> f64 {
-        if let Some(step) = self.increment {
-            step
-        } else {
-            self.range().map_or(0.1, |(min, max)| (max - min) / 100.)
-        }
-    }
-
-    fn scrub_value(&self, initial: f64, pixels: f64, fine: bool) -> f64 {
-        let default = self.step() / 4.;
-        let mut per_pixel = default;
-        if self.increment.is_none() && self.range().is_none() {
-            let target = initial.abs() / 200.;
-            if target > default {
-                let decade = 10_f64.powi(target.log10().floor() as i32);
-                let scaled = target / decade;
-                let factor = if scaled < 1.5 {
-                    1.
-                } else if scaled < 3.5 {
-                    2.
-                } else if scaled < 7.5 {
-                    5.
-                } else {
-                    10.
-                };
-                per_pixel = default.max(decade * factor);
-            }
-        }
-        let rate = per_pixel / if fine { 10. } else { 1. };
-        if per_pixel > default {
-            initial + pixels.round() * rate
-        } else {
-            calibrated_scrub(initial, pixels, rate)
-        }
-    }
-
-    fn checked(&self, n: f64) -> Value {
-        json!(n.clamp(self.min.unwrap_or(f64::MIN), self.max.unwrap_or(f64::MAX)))
+    fn onward(&self) -> Option<Self> {
+        let path = self.below.clone()?;
+        Some(Self {
+            below: Some(after(&self.path, &path)),
+            path,
+            ..self.clone()
+        })
     }
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Input {
-    Number(Field),
-    Hex(Target, Option<AlphaBindings>),
-    Weight(Target, String),
-    Text(Target),
+    Field(Field),
     Name(Target),
 }
 
 impl Input {
     pub fn target(&self) -> &Target {
         match self {
-            Self::Number(field) => &field.target,
-            Self::Hex(target, ..)
-            | Self::Weight(target, ..)
-            | Self::Text(target)
-            | Self::Name(target) => target,
+            Self::Field(field) => &field.target,
+            Self::Name(target) => target,
         }
+    }
+
+    pub fn numeric(&self) -> bool {
+        matches!(self, Self::Field(field) if field.rules.is_some())
     }
 
     fn room(&self) -> usize {
         match self {
             Self::Name(_) => LONGEST_NAME,
-            Self::Text(_) => LONGEST_TEXT,
+            Self::Field(field) if field.rules.is_none() => LONGEST_TEXT,
             _ => 256,
         }
     }
 }
 
 const LONGEST_TEXT: usize = 4096;
-const NO_NUMBER: &str = "Enter a number, for example 12.5.";
 const NO_ROOM: &str = "This text is too long for the field.";
 
 fn decimal_point(text: &str) -> Cow<'_, str> {
@@ -290,11 +139,6 @@ fn decimal_point(text: &str) -> Cow<'_, str> {
     text.replacen(',', ".", 1).into()
 }
 
-fn parse_number(text: &str) -> Option<f64> {
-    let n = decimal_point(text.trim()).parse::<f64>().ok()?;
-    n.is_finite().then_some(n)
-}
-
 #[derive(Clone, PartialEq)]
 pub(super) struct NumberDraft {
     pub entry: gemma::NumberEntry,
@@ -303,19 +147,19 @@ pub(super) struct NumberDraft {
 
 pub struct Entry {
     pub target: Input,
-    pub initial_number: Option<f64>,
+    pub ahead: bool,
     pub buffer: Buffer,
     pub(super) press: Option<Pixels>,
     pub(super) caret: Rc<Cell<Option<Bounds<Pixels>>>>,
 }
 
 impl Entry {
-    pub fn new(target: Input, initial_number: Option<f64>, text: String) -> Self {
+    pub fn new(target: Input, text: String) -> Self {
         let mut buffer = Buffer::new(&text, Language::Text);
         buffer.select(0..text.len());
         Self {
             target,
-            initial_number,
+            ahead: false,
             buffer,
             press: None,
             caret: Rc::default(),
@@ -368,6 +212,29 @@ impl Entry {
         self.insert(text, |page, text| page.paste(text, false))
     }
 
+    fn block(&self, text: &str) -> Option<String> {
+        let Input::Field(Field {
+            action: Some(_), ..
+        }) = &self.target
+        else {
+            return None;
+        };
+        let text = text.replace("\r\n", "\n");
+        let text = text.trim_end_matches('\n');
+        (!self.ahead && text.contains(['\n', '\t'])).then(|| text.to_owned())
+    }
+
+    fn meet(&mut self, field: Field, text: String) {
+        let target = Input::Field(field);
+        if self.buffer.revision == 0 && self.buffer.text != text.as_str() {
+            *self = Self::new(target, text);
+        } else {
+            self.buffer.start_from(&text);
+            self.target = target;
+            self.ahead = false;
+        }
+    }
+
     fn travel(&mut self, way: Way) -> bool {
         if self.buffer.revision == 0 {
             return false;
@@ -377,7 +244,7 @@ impl Entry {
     }
 
     pub fn number_face(&self) -> Option<NumberDraft> {
-        let Input::Number(field) = &self.target else {
+        let Input::Field(field) = &self.target else {
             return None;
         };
         let selection = self.buffer.selection;
@@ -395,26 +262,11 @@ impl Entry {
     }
 
     pub fn commit(self, worker: &mut Worker) -> Option<Result<(), &'static str>> {
-        if !self.buffer.dirty() {
+        if self.ahead || !self.buffer.dirty() {
             return None;
         }
         let text = self.buffer.text.to_string();
-        let setting = |worker: &Worker, target: &Target| {
-            let spec = worker.snapshot.interfaces.get(&target.node)?;
-            spec.config.get(&target.key).cloned()
-        };
         match self.target {
-            Input::Weight(target, name) => {
-                let Some(n) = parse_number(&text).filter(|n| *n >= 0.) else {
-                    return Some(Err("Enter a number that is not negative."));
-                };
-                let mut weights = setting(worker, &target)?;
-                weights.as_object_mut()?.insert(name, json!(n));
-                worker.set_field(&target.node, &target.key, weights);
-            }
-            Input::Text(target) => {
-                worker.set_field(&target.node, &target.key, text.trim().into());
-            }
             Input::Name(Target { node, key: port }) => {
                 let name = text.trim().to_owned();
                 if name.is_empty() {
@@ -426,25 +278,10 @@ impl Entry {
                     Edit::RenamePort(Endpoint { node, port }, name)
                 });
             }
-            Input::Hex(target, alpha) => {
-                let Some(patch) = hex_edit(&target.key, alpha.as_ref(), &text) else {
-                    return Some(Err(if alpha.is_some() {
-                        "Enter #RGB, #RGBA, #RRGGBB or #RRGGBBAA."
-                    } else {
-                        "Enter a 3- or 6-digit hex color."
-                    }));
-                };
-                worker.set(&target.node, patch);
-            }
-            Input::Number(field) if field.profile.is_some() => worker.edit_number(
-                &field,
-                json!({"kind":"parse", "text":decimal_point(&text), "initial":self.initial_number}),
-            ),
-            Input::Number(field) => {
-                let Some(n) = parse_number(&text) else {
-                    return Some(Err(NO_NUMBER));
-                };
-                worker.set_number(&field, n, None);
+            Input::Field(field) => {
+                let text = text.trim();
+                let number = field.rules.is_some().then(|| decimal_point(text));
+                worker.hand_over(&field, "type", &number.unwrap_or(text.into()));
             }
         }
         Some(Ok(()))
@@ -460,10 +297,7 @@ pub struct Controls {
     pub(super) sliding: Option<(Target, std::time::Instant)>,
     pub entry: Option<Entry>,
     pub(super) typed: Option<std::time::Instant>,
-    pub(super) dark: HashMap<Target, Hsv>,
-    pub expanded: HashSet<Target>,
     pub(super) closed: Vec<Socket>,
-    pub(super) pull: Option<pull::Pull>,
     pub(super) choosing: Option<gpui::Task<()>>,
     pub(super) wanting: Option<Target>,
     pub(super) learning: Option<Target>,
@@ -473,70 +307,6 @@ impl Controls {
     pub(super) fn busy(&self) -> bool {
         let typing = self.typed.is_some_and(|at| at.elapsed() < PAUSE);
         self.pressed.is_some() || self.sliding.is_some() || self.entry.is_some() && typing
-    }
-}
-
-pub struct Weights {
-    keys: Vec<String>,
-    values: Vec<f64>,
-    active: Vec<usize>,
-    total: f64,
-}
-
-impl Weights {
-    pub fn new(values: &Value, inputs: &[String], available: &HashSet<String>) -> Self {
-        let weight = |name| values.get(name).and_then(Value::as_f64).unwrap_or(1.);
-        let mut values: Vec<_> = inputs.iter().map(weight).collect();
-        let active: Vec<_> = inputs
-            .iter()
-            .enumerate()
-            .filter_map(|(i, name)| available.contains(name).then_some(i))
-            .collect();
-        let mut total: f64 = active.iter().map(|&i| values[i]).sum();
-        if total == 0. {
-            for &i in &active {
-                values[i] = 1.;
-            }
-            total = active.len() as f64;
-        }
-        Self {
-            keys: inputs.to_vec(),
-            values,
-            active,
-            total,
-        }
-    }
-
-    fn setting(&self, index: usize, fraction: f64) -> Value {
-        let next = self.adjusted(index, fraction).into_iter().map(Value::from);
-        Value::Object(self.keys.iter().cloned().zip(next).collect())
-    }
-
-    pub fn share(&self, index: usize) -> Option<f64> {
-        self.active
-            .contains(&index)
-            .then(|| self.values[index] / self.total)
-    }
-
-    pub fn editable(&self) -> bool {
-        self.active.len() > 1
-    }
-
-    fn adjusted(&self, index: usize, fraction: f64) -> Vec<f64> {
-        let mut next = self.values.clone();
-        let others = self.active.iter().copied().filter(|&i| i != index);
-        let other_total: f64 = others.clone().map(|i| self.values[i]).sum();
-        let share = fraction.clamp(0., 1.);
-        next[index] = share * self.total;
-        for i in others {
-            let ratio = if other_total > 0. {
-                self.values[i] / other_total
-            } else {
-                1. / (self.active.len() - 1) as f64
-            };
-            next[i] = (1. - share) * self.total * ratio;
-        }
-        next
     }
 }
 
@@ -577,21 +347,32 @@ impl Grip {
     }
 }
 
+#[derive(Clone, Copy, Default)]
+pub struct Pull {
+    at: f64,
+    coarse: f64,
+    fine: f64,
+}
+
+impl Pull {
+    fn to(&mut self, at: f64, fine: bool) -> f64 {
+        let way = at - std::mem::replace(&mut self.at, at);
+        *(if fine {
+            &mut self.fine
+        } else {
+            &mut self.coarse
+        }) += way;
+        self.coarse.round() + self.fine.round() / 10.
+    }
+}
+
 #[derive(Clone)]
 pub enum Gesture {
     Flick {
         target: Target,
         state: Flick,
     },
-    Weight(Target, usize, Arc<Weights>),
-    Wheel(Target, f64),
-    Brightness(Target, Hsv),
-    Slider(Field),
-    Axis {
-        field: Field,
-        vertical: bool,
-        reverse: bool,
-    },
+    Slide(Field),
     Action {
         target: Target,
         data: Value,
@@ -600,74 +381,115 @@ pub enum Gesture {
     },
     Scrub {
         field: Field,
-        initial: f64,
-        start: Pixels,
-        click: Option<String>,
-    },
-    Rotary {
-        field: Field,
+        turn: bool,
         start: Pos,
-        initial: f64,
+        pull: Pull,
+        click: Option<String>,
     },
 }
 
 #[derive(Clone)]
 pub struct ControlDrag {
     pub(super) travel: wrap::Travel,
-    pub press: std::time::Instant,
+    pub sent: Option<f64>,
     pub gesture: Gesture,
     pub bounds: Bounds<Pixels>,
 }
 
 impl ControlDrag {
     pub(super) fn relative(&self) -> bool {
-        matches!(self.gesture, Gesture::Scrub { .. } | Gesture::Rotary { .. })
+        matches!(self.gesture, Gesture::Scrub { .. })
     }
 }
 
 impl Gesture {
     pub(super) fn shows_ahead(&self) -> bool {
-        matches!(
-            self,
-            Self::Slider(_) | Self::Weight(..) | Self::Scrub { .. } | Self::Flick { .. }
-        )
+        matches!(self, Self::Flick { .. })
     }
 
     pub fn target(&self) -> &Target {
         match self {
-            Self::Weight(t, ..) | Self::Wheel(t, _) | Self::Brightness(t, _) => t,
-            Self::Slider(field)
-            | Self::Axis { field, .. }
-            | Self::Scrub { field, .. }
-            | Self::Rotary { field, .. } => &field.target,
+            Self::Slide(field) | Self::Scrub { field, .. } => &field.target,
             Self::Action { target, .. } | Self::Flick { target, .. } => target,
         }
     }
 }
 
+struct Fields<'a> {
+    node: &'a str,
+    display: &'a Display,
+    spec: &'a gemma::Interface,
+    found: Vec<(Field, String)>,
+}
+
+impl Fields<'_> {
+    fn add(&mut self, field: Field, text: &str) {
+        if !self.display.driven.contains_key(&field.target.key) {
+            self.found.push((field, text.into()));
+        }
+    }
+
+    fn collect(&mut self, widget: &Widget) {
+        if widget.unused(self.spec) {
+            return;
+        }
+        match widget {
+            Widget::Ports { widget, .. } => self.collect(widget),
+            Widget::Row { children, .. } | Widget::Column { children, .. } => {
+                children.iter().for_each(|child| self.collect(child));
+            }
+            Widget::Surface(surface) => surface.root.visit(&mut |part| {
+                if let Some(edit) = &part.edit {
+                    self.add(Field::placed(self.node, edit), &edit.text);
+                }
+            }),
+            Widget::Number(control) => {
+                let text = control.edit_text.as_deref().unwrap_or_default();
+                self.add(Field::number(self.node, control), text);
+            }
+            Widget::TextLine { binding, .. } => {
+                let text = self.display.effective(binding, &self.spec.config);
+                let target = Target::new(self.node, binding);
+                let text = text.as_str().unwrap_or_default();
+                self.add(Field::new(target, String::new(), None), text);
+            }
+            _ => {}
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum Move {
+    Below,
+    Above,
+    Next,
+    Previous,
+}
+
 impl Worker {
-    pub(super) fn set_number(&mut self, field: &Field, n: f64, press: Option<std::time::Instant>) {
-        let Target { node: id, key } = &field.target;
-        let Some(spec) = self.snapshot.interfaces.get(id) else {
-            return;
-        };
-        if !n.is_finite() {
-            return;
+    pub(super) fn edit_value(&mut self, field: &Field, mut gesture: Value) -> bool {
+        gesture["binding"] = json!(field.target.key);
+        gesture["path"] = json!(field.path);
+        gesture["rules"] = json!(field.rules);
+        self.action(&field.target.node, EDIT_ACTION, gesture)
+    }
+
+    pub(super) fn hand_over(&mut self, field: &Field, gesture: &str, text: &str) {
+        let mut event = json!({"gesture": gesture, "begin": true, "text": text});
+        if let Some(name) = &field.action {
+            event["path"] = json!(field.path);
+            self.action(&field.target.node, name, event);
+        } else {
+            self.edit_value(field, event);
         }
-        let mut value = field.checked(n);
-        if let FieldPart::Component(index) = field.part {
-            let Some(mut vec) = spec.config.get(key).cloned() else {
-                return;
-            };
-            let Some(item) = vec.get_mut(index) else {
-                return;
-            };
-            *item = value;
-            value = vec;
-        }
-        match press {
-            Some(press) => self.scrub_field(id, key, value, press),
-            None => self.set_field(id, key, value),
+    }
+
+    fn drag_number(&mut self, field: &Field, key: &str, n: f64, sent: &mut Option<f64>) {
+        if *sent != Some(n) {
+            let event = json!({"gesture": "drag", "begin": sent.is_none(), key: n});
+            if self.edit_value(field, event) {
+                *sent = Some(n);
+            }
         }
     }
 }
@@ -685,40 +507,14 @@ impl Editor {
         matches!(self.drag, Some(Drag::Control(_))) || self.controls.sliding.is_some()
     }
 
-    fn drag_color(&mut self, target: &Target, color: Hsv, press: std::time::Instant) {
-        if color.value == 0. {
-            self.controls.dark.insert(target.clone(), color);
-        } else {
-            self.controls.dark.remove(target);
-        }
-        self.drag_field(target, json!(color.rgb()), press);
-    }
-
-    fn drag_field(&mut self, target: &Target, value: Value, press: std::time::Instant) {
-        self.worker
-            .scrub_field(&target.node, &target.key, value, press);
-    }
-
-    fn drag_axis(&mut self, field: &Field, position: f64, press: std::time::Instant) {
-        if let Some((min, max)) = field.range() {
-            let offset = (max - min) * position.clamp(0., 1.);
-            let delta = field
-                .increment
-                .map_or(offset, |step| (offset / step).round() * step);
-            self.worker.set_number(field, min + delta, Some(press));
-        }
-    }
-
     pub(super) fn finish_control(&mut self, mut drag: ControlDrag, pointer: Pos) {
         if let Gesture::Scrub {
             field,
-            initial,
             click: Some(text),
             ..
         } = drag.gesture
         {
-            let initial = field.profile.as_ref().map(|_| initial);
-            self.controls.entry = Some(Entry::new(Input::Number(field), initial, text));
+            self.controls.entry = Some(Entry::new(Input::Field(field), text));
             return;
         }
         if let Gesture::Flick { target, state } = &mut drag.gesture {
@@ -745,38 +541,12 @@ impl Editor {
         let relative = pointer - drag.bounds.origin;
         let x = f64::from(relative.x / drag.bounds.size.width);
         let y = f64::from(relative.y / drag.bounds.size.height);
-        let press = drag.press;
         match &mut drag.gesture {
             Gesture::Flick { target, state } => {
                 if let Some(value) = state.move_to(pointer.y, drag.bounds.size.height) {
                     self.worker
                         .set_field(&target.node, &target.key, value.into());
                 }
-            }
-            Gesture::Weight(target, index, initial) => {
-                let share = (x * 100.).round() / 100.;
-                self.drag_field(target, initial.setting(*index, share), press);
-            }
-            Gesture::Wheel(target, value) => {
-                self.drag_color(
-                    target,
-                    Hsv::at(
-                        2. * x - 1.,
-                        2. * y - 1.,
-                        if *value == 0. { 1. } else { *value },
-                    ),
-                    press,
-                );
-            }
-            Gesture::Brightness(target, hsv) => {
-                self.drag_color(
-                    target,
-                    Hsv {
-                        value: (1. - y).clamp(0., 1.),
-                        ..*hsv
-                    },
-                    press,
-                );
             }
             Gesture::Action {
                 target,
@@ -797,49 +567,44 @@ impl Editor {
                     }),
                 );
             }
-            Gesture::Slider(field) => self.drag_axis(field, x, press),
-            Gesture::Axis {
-                field,
-                vertical,
-                reverse,
-            } => {
-                let n = if *vertical { y } else { x };
-                self.drag_axis(field, if *reverse { 1. - n } else { n }, press);
-            }
-            Gesture::Rotary {
-                field,
-                start,
-                initial,
-            } => {
-                let offset = pointer - *start;
-                let distance = drag.travel.distance(offset.x - offset.y);
-                let rate = field.step() / if fine { 10. } else { 1. };
-                let n = calibrated_scrub(*initial, distance, rate);
-                self.worker.set_number(field, n, Some(press));
+            Gesture::Slide(field) => {
+                let at = x.clamp(0., 1.);
+                self.worker.drag_number(field, "at", at, &mut drag.sent);
             }
             Gesture::Scrub {
                 field,
-                initial,
+                turn,
                 start,
+                pull,
                 click,
             } => {
-                let way = pointer.x - *start;
+                let way = pointer - *start;
+                let (way, speed) = if *turn {
+                    (way.x - way.y, 4.)
+                } else {
+                    (way.x, 1.)
+                };
                 if way.abs() < px(3.) && (click.is_some() || self.controls.entry.is_some()) {
                     return;
                 }
                 *click = None;
                 self.controls.entry = None;
-                let distance = drag.travel.distance(way);
-                if field.profile.is_some() {
-                    self.worker.edit_number(
-                        field,
-                        json!({"kind":"scrub","initial":initial,"pixels":distance,"fine":fine}),
-                    );
-                } else {
-                    let n = field.scrub_value(*initial, distance, fine);
-                    self.worker.set_number(field, n, Some(press));
-                }
+                let pixels = pull.to(drag.travel.distance(way), fine) * speed;
+                self.worker
+                    .drag_number(field, "pixels", pixels, &mut drag.sent);
             }
+        }
+    }
+
+    fn paste_block(&mut self, text: &str) {
+        if let Some(Entry {
+            target: Input::Field(field),
+            ..
+        }) = self.controls.entry.take()
+        {
+            self.begin_step();
+            self.worker.hand_over(&field, "paste", text);
+            self.begin_step();
         }
     }
 
@@ -847,19 +612,86 @@ impl Editor {
         let Some(entry) = self.controls.entry.take() else {
             return;
         };
-        let target = entry.target.target().clone();
         self.begin_step();
         let result = entry.commit(&mut self.worker);
         self.begin_step();
-        match result {
-            Some(Ok(())) => {
-                self.controls.dark.remove(&target);
-            }
-            Some(Err(error)) => {
-                self.files.refuse(error);
-                self.refuse(error);
-            }
-            None => {}
+        if let Some(Err(error)) = result {
+            self.files.refuse(error);
+            self.refuse(error);
+        }
+    }
+
+    fn fields(&self, node: &str) -> Option<Vec<(Field, String)>> {
+        let display = self.worker.previews.displays.get(node);
+        let shown = display.zip(self.worker.snapshot.interfaces.get(node));
+        let Some((display, spec)) = shown else {
+            return Some(vec![]);
+        };
+        let mut fields = Fields {
+            node,
+            display,
+            spec,
+            found: vec![],
+        };
+        let widgets = &display.widgets;
+        widgets.iter().for_each(|widget| fields.collect(widget));
+        display.error.is_none().then_some(fields.found)
+    }
+
+    pub(super) fn move_entry(&mut self, to: Move) {
+        let Some(Entry {
+            target: Input::Field(field),
+            ahead,
+            ..
+        }) = &self.controls.entry
+        else {
+            return self.commit_entry();
+        };
+        if *ahead {
+            return;
+        }
+        let fields = self.fields(&field.target.node).unwrap_or_default();
+        let at = fields.iter().position(|(other, _)| other == field);
+        let shown = |at: Option<usize>| at.and_then(|at| fields.get(at)).map(|(field, _)| field);
+        let above = |(other, _): &(Field, String)| {
+            other.target == field.target && other.below.as_ref() == Some(&field.path)
+        };
+        let next = match to {
+            Move::Below => field.onward(),
+            Move::Above => shown(fields.iter().position(above)).cloned(),
+            Move::Next => shown(at.map(|at| at + 1)).cloned(),
+            Move::Previous => shown(at.and_then(|at| at.checked_sub(1))).cloned(),
+        };
+        let ahead = next.is_none() && matches!(to, Move::Next);
+        let next = next.or_else(|| ahead.then(|| field.clone()));
+        self.commit_entry();
+        self.controls.entry = next.map(|field| Entry {
+            ahead,
+            ..Entry::new(Input::Field(field), String::new())
+        });
+        self.meet_entry();
+    }
+
+    pub(super) fn meet_entry(&mut self) {
+        let Some(Entry {
+            target: Input::Field(field),
+            ahead,
+            ..
+        }) = &self.controls.entry
+        else {
+            return;
+        };
+        let Some(mut fields) = self.fields(&field.target.node) else {
+            return;
+        };
+        let at = fields.iter().position(|(other, _)| other == field);
+        let at = at.map(|at| at + usize::from(*ahead));
+        if let Some(at) = at.filter(|at| *at < fields.len()) {
+            let (field, text) = fields.swap_remove(at);
+            let entry = self.controls.entry.as_mut();
+            entry.unwrap().meet(field, text);
+        } else if self.worker.shows_every_edit() {
+            self.controls.entry = None;
         }
     }
 
@@ -885,9 +717,11 @@ impl Editor {
         match Transfer::of(stroke).filter(|_| selected || key != "delete") {
             None => {}
             Some(Transfer::Paste) => {
-                if let Some(text) = cx.read_from_clipboard().and_then(|s| s.text())
-                    && let Err(error) = entry.paste(&text)
-                {
+                let text = cx.read_from_clipboard().and_then(|s| s.text());
+                let text = text.unwrap_or_default();
+                if let Some(block) = entry.block(&text) {
+                    self.paste_block(&block);
+                } else if let Err(error) = entry.paste(&text) {
                     self.refuse(error);
                 }
                 return true;
@@ -907,7 +741,7 @@ impl Editor {
             }
         }
         match key {
-            "enter" | "return" => self.commit_entry(),
+            "enter" | "return" => self.move_entry(if extend { Move::Above } else { Move::Below }),
             "escape" => self.controls.entry = None,
             "home" => buffer.move_to(0, extend),
             "end" => buffer.move_to(buffer.text.len(), extend),
@@ -952,12 +786,21 @@ impl Typist for Editor {
 mod tests {
     use super::*;
 
+    fn number() -> Input {
+        let target = Target::new("number-1", "value");
+        Input::Field(Field::new(target, String::new(), Some(json!({}))))
+    }
+
     fn write(entry: &mut Entry, text: &str) -> Result<(), &'static str> {
         entry.insert(text, |page, text| page.write(None, text))
     }
 
     #[test]
     fn every_number_field_reads_a_number_as_people_type_it() {
+        let number = |text: &str| {
+            let n = decimal_point(text.trim()).parse::<f64>().ok();
+            n.filter(|n| n.is_finite())
+        };
         for (text, n) in [
             ("1,5", 1.5),
             (" -,25 ", -0.25),
@@ -968,25 +811,24 @@ mod tests {
             ("5.", 5.),
             ("+5", 5.),
         ] {
-            assert_eq!(parse_number(text), Some(n), "{text}");
+            assert_eq!(number(text), Some(n), "{text}");
         }
         for text in [
             "1,000", "-12,345", "1,2,3", "1.234,5", "1,", ",", "", "4e", "inf", "nan", "1e999",
         ] {
-            assert_eq!(parse_number(text), None, "{text}");
+            assert_eq!(number(text), None, "{text}");
         }
         assert_eq!(decimal_point("1,5 s"), "1.5 s");
     }
 
     #[test]
     fn a_copied_line_fits_into_a_field() {
-        let field = |target| Entry::new(target, None, "Old".into());
+        let field = |target| Entry::new(target, "Old".into());
         let name = Input::Name(Target::new("group-1", ""));
-        let weight = Input::Weight(Target::new("mix-1", "weights"), "in0".into());
         for (target, copied, text) in [
             (&name, "Größe (m²)\r\n", "Größe (m²)"),
             (&name, "\nTwo\r\nlines\tand a tab", "Two lines and a tab"),
-            (&weight, "12.5\n", "12.5"),
+            (&number(), "12.5\n", "12.5"),
         ] {
             let mut entry = field(target.clone());
             entry.paste(copied).unwrap();
@@ -999,9 +841,41 @@ mod tests {
     }
 
     #[test]
+    fn enter_goes_down_a_column_and_a_block_goes_to_the_card() {
+        let cell = |edit: Value| Field::placed("n", &serde_json::from_value(edit).unwrap());
+        let mut field = cell(json!({
+            "binding":"rows", "path":"/2/amount/0", "below":"/3/amount/0", "text":"", "action":"fill"
+        }));
+        for path in ["/3/amount/0", "/4/amount/0", "/5/amount/0"] {
+            field = field.onward().unwrap();
+            assert_eq!(field.path, path);
+        }
+        let alone = cell(json!({"binding":"rows", "path":"/0", "text":""}));
+        assert!(alone.onward().is_none());
+
+        let mut entry = Entry::new(Input::Field(field.clone()), String::new());
+        for (copied, block) in [
+            ("1\t2\r\n3\t4\r\n", Some("1\t2\n3\t4")),
+            ("one\ntwo", Some("one\ntwo")),
+            ("one line\r\n", None),
+        ] {
+            assert_eq!(entry.block(copied).as_deref(), block);
+        }
+        assert_eq!(
+            Entry::new(Input::Field(alone), String::new()).block("1\n2"),
+            None
+        );
+        entry.meet(field.clone(), "shown".into());
+        assert!(entry.selected() && !entry.buffer.dirty());
+        write(&mut entry, "typed").unwrap();
+        entry.meet(field, "late".into());
+        assert_eq!(entry.buffer.text, "typed");
+        assert!(entry.buffer.dirty());
+    }
+
+    #[test]
     fn a_trembling_press_leaves_the_whole_value_selected() {
-        let weight = Input::Weight(Target::new("mix-1", "weights"), "in0".into());
-        let mut entry = Entry::new(weight, None, "12.5".into());
+        let mut entry = Entry::new(number(), "12.5".into());
         entry.press = Some(px(10.));
         let place = |x: Pixels| Some((f32::from(x) / 10.) as usize);
         for x in [11., 8., 12.] {
@@ -1017,7 +891,7 @@ mod tests {
     #[test]
     fn typing_has_a_history_of_its_own() {
         let name = Input::Name(Target::new("group-1", ""));
-        let mut entry = Entry::new(name, None, "Group".into());
+        let mut entry = Entry::new(name, "Group".into());
         assert!(!entry.travel(Way::Undo));
         for letter in ["S", "u", "n"] {
             write(&mut entry, letter).unwrap();
@@ -1044,7 +918,7 @@ mod tests {
     #[test]
     fn a_selection_replaces_only_its_range_and_never_discards_a_draft() {
         let target = Input::Name(Target::new("group-1", ""));
-        let mut entry = Entry::new(target, None, "Ice e\u{301} sea".into());
+        let mut entry = Entry::new(target, "Ice e\u{301} sea".into());
         entry.buffer.move_to(4, false);
         entry.buffer.horizontal(true, true, false);
         assert_eq!(entry.buffer.selected(), "e\u{301}");
@@ -1063,7 +937,7 @@ mod tests {
     fn line_breaks_in_imported_fields_are_only_hidden_while_drawing() {
         let original = "雪\r\nFog\nroom 🚲";
         let name = Input::Name(Target::new("group-1", ""));
-        let mut entry = Entry::new(name, None, original.into());
+        let mut entry = Entry::new(name, original.into());
         let line = single_line(original);
         assert_eq!(line, "雪  Fog room 🚲");
         assert_eq!(entry.buffer.selected(), original);
@@ -1079,8 +953,7 @@ mod tests {
 
     #[test]
     fn an_oversized_paste_does_not_turn_into_a_different_number() {
-        let target = Input::Weight(Target::new("mix-1", "weights"), "in0".into());
-        let mut entry = Entry::new(target, None, "2.5".into());
+        let mut entry = Entry::new(number(), "2.5".into());
         assert!(entry.paste(&"1".repeat(257)).is_err());
         assert_eq!(entry.buffer.selected(), "2.5");
         assert!(!entry.travel(Way::Undo));
@@ -1122,154 +995,16 @@ mod tests {
     }
 
     #[test]
-    fn variadic_weight_edits_use_stable_keys_and_preserve_null_sources() {
-        let inputs = ["in0", "in2", "in5"].map(str::to_owned);
-        let active = HashSet::from(["in0".into(), "in2".into()]);
-        let values = json!({"in0":1, "in2":3, "in5":7});
-        let weights = Weights::new(&values, &inputs, &active);
-        assert_eq!(weights.share(1), Some(0.75));
-        assert_eq!(weights.share(2), None);
-        assert_eq!(
-            weights.setting(0, 0.5),
-            json!({"in0":2., "in2":2., "in5":7.})
-        );
-    }
-
-    #[test]
-    fn dragging_a_weight_preserves_ratios_and_dormant_channels() {
-        let inputs = ["a", "b", "c", "d"].map(str::to_owned);
-        let active = ["a", "c", "d"].map(str::to_owned).into_iter().collect();
-        let weights = Weights::new(&json!({"a":1, "b":9, "c":3, "d":4}), &inputs, &active);
-        assert_eq!(weights.share(1), None);
-        assert_eq!(weights.share(3), Some(0.5));
-        assert_eq!(weights.adjusted(3, 1.), vec![0., 9., 0., 8.]);
-        assert_eq!(weights.adjusted(3, 0.75), vec![0.5, 9., 1.5, 6.]);
-        let solo = Weights::new(&json!({"a":0, "b":9, "c":0, "d":8}), &inputs, &active);
-        assert_eq!(solo.adjusted(3, 0.5), vec![2., 9., 2., 4.]);
-        let silent = Weights::new(&json!({"a":0, "b":9, "c":0, "d":0}), &inputs, &active);
-        assert_eq!(silent.share(0), Some(1. / 3.));
-        let single = Weights::new(&json!({}), &inputs, &HashSet::from(["c".into()]));
-        assert!(!single.editable());
-        assert_eq!(single.share(2), Some(1.));
-    }
-
-    #[test]
-    fn wheel_matches_the_color_and_marker() {
-        for (x, y, expected) in [
-            (1., 0., 0xff0000),
-            (0., 0., 0xffffff),
-            (-1., 0., 0x00ffff),
-            (-0.5, -3_f64.sqrt() / 2., 0x00ff00),
-            (-0.5, 3_f64.sqrt() / 2., 0x0000ff),
-            (1.5, 0., 0xff0000),
+    fn shift_slows_a_number_from_where_it_is() {
+        let mut pull = Pull::default();
+        for (at, fine, pixels) in [
+            (40.0006, false, 40.),
+            (40.0006, true, 40.),
+            (60.0004, true, 42.),
+            (59.9, false, 42.),
+            (30., false, 12.),
         ] {
-            assert_eq!(packed(Hsv::at(x, y, 1.).rgb()), expected);
+            assert_eq!(pull.to(at, fine), pixels);
         }
-        for color in [0xff5940, 0x3399ff, 0xff00aa, 0x808080, 0x000000, 0x049222] {
-            let (rgb, _) = parse_hex(&format!("#{color:06x}")).unwrap();
-            let hsv = Hsv::from_rgb(rgb);
-            let (x, y) = hsv.marker();
-            assert_eq!(packed(Hsv::at(x.into(), y.into(), hsv.value).rgb()), color);
-        }
-        assert_eq!(packed(parse_hex("aBc").unwrap().0), 0xaabbcc);
-        for bad in ["blue", "##abc", "12345", "#12g"] {
-            assert!(parse_hex(bad).is_none());
-        }
-    }
-
-    #[test]
-    fn hex_edits_set_alpha_only_when_supplied_and_supported() {
-        let bindings = AlphaBindings {
-            enabled: "alpha".into(),
-            opacity: "opacity".into(),
-        };
-        let edit = |s| hex_edit("color", Some(&bindings), s).unwrap();
-        let rgb = edit("#FF0088");
-        assert_eq!(rgb.len(), 1);
-        assert_eq!(rgb, edit("f08"));
-        let rgba = edit("F089");
-        assert_eq!(rgba, edit("#ff008899"));
-        assert_eq!(rgba["color"], rgb["color"]);
-        assert_eq!(rgba["alpha"], true);
-        assert_eq!(rgba["opacity"], 0.6);
-        assert_eq!(edit("#FFF0")["opacity"], 0.);
-        assert_eq!(edit("000000ff")["opacity"], 1.);
-        assert!(hex_edit("color", None, "#abcd").is_none());
-        assert!(hex_edit("color", None, "#01234567").is_none());
-        assert_eq!(hex_color(0x0280ff, None), "#0280FF");
-        assert_eq!(hex_color(0x0280ff, Some(0.5)), "#0280FF80");
-        for byte in 0..=255 {
-            let text = format!("#ABCDEF{byte:02X}");
-            let (rgb, alpha) = parse_hex(&text).unwrap();
-            assert_eq!(hex_color(packed(rgb), alpha), text);
-        }
-    }
-
-    #[test]
-    fn horizontal_scrubbing_scales_with_the_starting_value() {
-        let mut field = Field::new("n", &Control::default(), FieldPart::Scalar);
-        for (start, delta) in [
-            (0., 0.5),
-            (10., 1.),
-            (100., 10.),
-            (980., 100.),
-            (1000., 100.),
-            (-1000., 100.),
-            (42000., 4000.),
-        ] {
-            assert_eq!(field.scrub_value(start, 20., false), start + delta);
-            assert_eq!(field.scrub_value(start, -20., false), start - delta);
-            assert_eq!(field.scrub_value(start, 0., false), start);
-            assert_eq!(field.scrub_value(start, 20., true), start + delta / 10.);
-        }
-        assert_eq!(field.scrub_value(1000., 20.0003, false), 1100.);
-        assert!(field.scrub_value(1e250, 20., false).is_finite());
-        field.min = Some(0.001);
-        assert_eq!(
-            field.checked(field.scrub_value(1000., -250., false)),
-            json!(0.001)
-        );
-        assert_eq!(field.step(), 0.1);
-        field.increment = Some(2.);
-        assert_eq!(field.scrub_value(1000., 20., false), 1010.);
-        field.increment = None;
-        field.min = Some(0.);
-        field.max = Some(2000.);
-        assert_eq!(field.scrub_value(1500., 20., false), 1600.);
-    }
-
-    #[test]
-    fn calibrated_scrubs_drop_pointer_noise_and_keep_fractions() {
-        for (initial, pixels, rate, expected) in [
-            (3., 40.0006, 0.025, 4.),
-            (3., -40.0006, 0.025, 2.),
-            (3., 40.0006, 0.0025, 3.1),
-            (0., 30.0001, 1.25, 37.5),
-            (0.7, 4., 0.025, 0.8),
-            (3., 40.5, 0.025, 4.0125),
-            (3., 0.25, 0.025, 3.0063),
-            (1. / 3., 40.0006, 0.025, 1. / 3. + 1.),
-            (1. / 3., 0.0006, 0.025, 1. / 3.),
-        ] {
-            assert_eq!(calibrated_scrub(initial, pixels, rate), expected);
-        }
-        assert_eq!(calibrated_scrub(0., 2., 1e-320), 2e-320);
-        assert_eq!(calibrated_scrub(0., 2., 1e300), 2e300);
-    }
-
-    #[test]
-    fn numeric_inputs_enforce_limits() {
-        let component = Field::new(
-            "node",
-            &Control {
-                binding: "v".into(),
-                min: Some(-1.),
-                max: Some(1.),
-                ..Default::default()
-            },
-            FieldPart::Component(0),
-        );
-        assert_eq!(component.checked(-0.33), -0.33);
-        assert_eq!(component.checked(4.), 1.);
     }
 }

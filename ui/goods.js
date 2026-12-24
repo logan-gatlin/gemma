@@ -79,6 +79,10 @@ function goods() {
     }
 
     function wave(of, x, y, width, height, color, weight = 1.6) {
+      const note = width > 60 && height > 12 ? 14 : 0;
+      if (note) p.text(x, y + 5, "♪", color, 14, "start");
+      x += note;
+      width -= note;
       const count = Math.max(5, Math.round(width / (2.2 * weight))), pitch = width / count;
       const tall = i => Math.max(0.04, ...[0, 0.25, 0.5, 0.75, 1].map(k => Math.min(1, Math.abs(of((i + k) / count))))) * height / 2;
       p.path(Array.from({ length: count }, (_, i) => `M${(x + (i + 0.5) * pitch).toFixed(1)} ${(y - tall(i)).toFixed(1)}v${(2 * tall(i)).toFixed(1)}`).join(""),

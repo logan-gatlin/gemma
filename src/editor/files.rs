@@ -438,15 +438,16 @@ impl Editor {
         };
         let arrival = self.files.advance(&mut self.worker, draft, hands, || {
             let (camera, viewport) = self.levels.outermost(self.camera, &mut self.viewport);
-            Layout::new(
+            let mut layout = Layout::new(
                 &self.positions,
                 &self.placed,
                 &self.order,
-                &self.controls.expanded,
                 &self.controls.closed,
                 camera,
                 viewport,
-            )
+            );
+            layout.film = self.lasting;
+            layout
         });
         if self.files.running.is_none() {
             cx.notify();
@@ -490,7 +491,7 @@ mod tests {
     use crate::editor::{
         Pos, Socket, WireSource,
         catalog::Destination,
-        controls::{Controls, Field, FieldPart, Input, Target},
+        controls::{Controls, Field, Input, Target},
         display::Control,
         playback::Command,
         sources::Paths,
@@ -705,7 +706,7 @@ mod tests {
         }
 
         fn enter(&mut self, target: Input, text: &str) {
-            let mut entry = Entry::new(target, Some(1.), String::new());
+            let mut entry = Entry::new(target, String::new());
             entry.buffer.type_text(text);
             self.controls.entry = Some(entry);
             self.controls.typed = Some(Instant::now());
@@ -726,13 +727,12 @@ mod tests {
         }
     }
 
-    fn number(profile: Option<&str>) -> Input {
+    fn number() -> Input {
         let control = Control {
             binding: "value".into(),
-            profile: profile.map(Into::into),
             ..Default::default()
         };
-        Input::Number(Field::new("g", &control, FieldPart::Scalar))
+        Input::Field(Field::number("g", &control))
     }
 
     fn at_place(x: i32, y: i32) -> Layout {
@@ -926,7 +926,6 @@ mod tests {
                 .map(|(i, id)| (id.clone(), json!([22. * i as f64, -44.5 * i as f64])))
                 .collect::<serde_json::Map<_, _>>(),
             "order": ids.iter().rev().collect::<Vec<_>>(),
-            "expanded": [{"node": ids[0], "key": "details:components:color"}],
             "camera": {"zoom": 0.75}
         });
         desk.layout = serde_json::from_value(layout.clone()).unwrap();
@@ -1063,41 +1062,39 @@ mod tests {
     async fn a_number_without_enter_belongs_to_the_file_it_was_typed_in() {
         let (_folder, root) = project("One");
         let (first, second) = (root.join("workspace.json"), root.join("other.json"));
-        for profile in [None, Some("default")] {
-            write(&first, 1);
-            write(&second, 20);
-            let mut desk = Desk::start(&root).await;
-            let edits = desk.edits;
-            desk.begin_open(&second, false);
-            let reply = desk.opened().await;
-            desk.enter(number(profile), "4");
-            desk.controls.typed = Some(Instant::now() + Duration::from_secs(60));
+        write(&first, 1);
+        write(&second, 20);
+        let mut desk = Desk::start(&root).await;
+        let edits = desk.edits;
+        desk.begin_open(&second, false);
+        let reply = desk.opened().await;
+        desk.enter(number(), "4");
+        desk.controls.typed = Some(Instant::now() + Duration::from_secs(60));
+        desk.take(reply);
+        for _ in 0..5 {
+            let reply = desk.next().await;
             desk.take(reply);
-            for _ in 0..5 {
-                let reply = desk.next().await;
-                desk.take(reply);
-            }
-            assert_eq!(desk.worker.file(), Some(&*first));
-            assert_eq!((desk.value(), value(&first)), (1, 1));
-            desk.enter(number(profile), "42");
-            assert_eq!(desk.outcome().await, Ok(second.clone()));
-            assert_eq!((desk.value(), value(&first)), (20, 42));
-            assert_eq!(
-                desk.edits,
-                edits + 1,
-                "one edit, and none for a half number"
-            );
-
-            assert!(!desk.files.late_key(&key("ctrl-s")));
-            for late in ["3", "backspace", "enter"] {
-                assert!(desk.files.late_key(&key(late)), "{late}");
-            }
-            assert!(!desk.files.late_key(&key("escape")));
-            desk.rest().await;
-            assert!(!desk.worker.unsaved());
-            assert_eq!(fs::read_to_string(&second).unwrap(), text(20));
-            assert_eq!(value(&first), 42);
         }
+        assert_eq!(desk.worker.file(), Some(&*first));
+        assert_eq!((desk.value(), value(&first)), (1, 1));
+        desk.enter(number(), "42");
+        assert_eq!(desk.outcome().await, Ok(second.clone()));
+        assert_eq!((desk.value(), value(&first)), (20, 42));
+        assert_eq!(
+            desk.edits,
+            edits + 1,
+            "one edit, and none for a half number"
+        );
+
+        assert!(!desk.files.late_key(&key("ctrl-s")));
+        for late in ["3", "backspace", "enter"] {
+            assert!(desk.files.late_key(&key(late)), "{late}");
+        }
+        assert!(!desk.files.late_key(&key("escape")));
+        desk.rest().await;
+        assert!(!desk.worker.unsaved());
+        assert_eq!(fs::read_to_string(&second).unwrap(), text(20));
+        assert_eq!(value(&first), 42);
     }
 
     #[tokio::test]
@@ -1106,32 +1103,28 @@ mod tests {
         let (first, second) = (root.join("workspace.json"), root.join("other.json"));
         write(&second, 20);
         let mut desk = Desk::start(&root).await;
-        let weight = || Input::Weight(Target::new("g", "value"), "in0".into());
-        for (field, reason) in [
-            (number(None), "Enter a number, for example 12.5."),
-            (number(Some("default")), "Enter a number, for example 12.5."),
-            (weight(), "Enter a number that is not negative."),
-        ] {
-            for discard in [false, true] {
-                desk.begin_open(&second, discard);
-                let reply = desk.opened().await;
-                desk.enter(field.clone(), "4e");
-                desk.take(reply);
-                let Err(Failure::Unsaved(error)) = desk.outcome().await else {
-                    panic!("lost {reason}")
-                };
-                assert_eq!(error, format!("Your last change was not made. {reason}"));
-                assert_eq!((desk.value(), desk.worker.file()), (1, Some(&*first)));
-                assert!(!desk.files.late_key(&key("4")), "the question has the keys");
-            }
-            assert_eq!(desk.discard_and_open(&second).await, Ok(second.clone()));
-            assert_eq!(fs::read_to_string(&first).unwrap(), text(1));
-            assert_eq!(fs::read_to_string(&second).unwrap(), text(20));
-            assert_eq!(desk.open(&first).await, Ok(first.clone()));
+        for discard in [false, true] {
+            desk.begin_open(&second, discard);
+            let reply = desk.opened().await;
+            desk.enter(number(), "4e");
+            desk.take(reply);
+            let Err(Failure::Unsaved(error)) = desk.outcome().await else {
+                panic!("lost the entry")
+            };
+            assert_eq!(
+                error,
+                "Your last change was not made. Enter a number, for example 12.5."
+            );
+            assert_eq!((desk.value(), desk.worker.file()), (1, Some(&*first)));
+            assert!(!desk.files.late_key(&key("4")), "the question has the keys");
         }
+        assert_eq!(desk.discard_and_open(&second).await, Ok(second.clone()));
+        assert_eq!(fs::read_to_string(&first).unwrap(), text(1));
+        assert_eq!(fs::read_to_string(&second).unwrap(), text(20));
+        assert_eq!(desk.open(&first).await, Ok(first.clone()));
 
         desk.begin_open(&second, false);
-        desk.controls.entry = Some(Entry::new(number(None), Some(1.), "4e".into()));
+        desk.controls.entry = Some(Entry::new(number(), "4e".into()));
         desk.controls.typed = None;
         assert_eq!(desk.outcome().await, Ok(second.clone()));
         assert_eq!(value(&first), 1);
@@ -1268,7 +1261,7 @@ mod tests {
         assert_eq!(desk.open(&first).await, Ok(first.clone()));
         desk.begin_open(&second, false);
         let reply = desk.opened().await;
-        desk.enter(number(None), "7");
+        desk.enter(number(), "7");
         desk.controls.typed = Some(Instant::now() + Duration::from_secs(60));
         desk.take(reply);
         desk.files.cancel();
@@ -1292,7 +1285,7 @@ mod tests {
         desk.begin_open(&second, false);
         let reply = desk.opened().await;
         desk.draft = true;
-        desk.enter(number(None), "42");
+        desk.enter(number(), "42");
         desk.controls.typed = None;
         desk.take(reply);
         let Err(Failure::Unsaved(reason)) = desk.outcome().await else {
@@ -1309,7 +1302,7 @@ mod tests {
         desk.begin_open(&second, false);
         let reply = desk.opened().await;
         protect(&first, true);
-        desk.enter(number(Some("default")), "43");
+        desk.enter(number(), "43");
         desk.take(reply);
         let reason = "The file is read-only.";
         assert_eq!(desk.outcome().await, Err(Failure::Unsaved(reason.into())));

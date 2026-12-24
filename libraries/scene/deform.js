@@ -1,99 +1,109 @@
-import { createMesh, input, instruments, number, plural, readBuffer, string, ui } from "@gemma/core";
-import { geometry } from "./shapes.js";
-import { compute } from "@gemma/graphics/pass.js";
+import { light, plural, ui } from "@gemma/core";
+import { columnOf, computeColumns, pack } from "@gemma/graphics/pass.js";
+import { feed, language, row, startsOf } from "@gemma/graphics/program.js";
+import { grainOf, moved, originOf, outOf } from "./moved.js";
 import { reading } from "./rows.js";
+import { geometry } from "./shapes.js";
+import { once } from "./surface.js";
 
-const initial = `fn place(v: Vertex, amount: f32) -> Vertex {
-  var result = v;
-  let x = v.position.x * 3.141593;
-  result.position.z += amount * sin(x);
-  result.normal.x -= v.normal.z * amount * 3.141593 * cos(x);
-  return result;
+const initial = `input amount: f32 = 0.1, -1 to 1;
+fn place(v: Vertex) -> vec3f {
+  let push = amount * v.normal;
+  return v.position + push;
 }`;
-const suffix = `
-struct Vertex { position: vec3f, normal: vec3f, uv: vec2f, face: u32 }
-struct Parameters { amount: f32, count: f32 }
-@group(0) @binding(0) var<storage, read> params: Parameters;
-@group(0) @binding(1) var<storage, read> attributes: array<f32>;
-@group(0) @binding(2) var vertices: texture_storage_2d<r32float, write>;
-fn triple(i: u32) -> vec3f { return vec3f(attributes[i], attributes[i+1], attributes[i+2]); }
-@compute @workgroup_size(8, 8)
-fn main(@builtin(global_invocation_id) id: vec3u) {
-  let width = textureDimensions(vertices).x;
-  let i = id.y * width + id.x;
-  if (id.x >= width || i >= u32(params.count)) { return; }
-  let a = i * 9u;
-  let v = place(Vertex(triple(a), triple(a+3), vec2f(attributes[a+6],attributes[a+7]), u32(attributes[a+8])), params.amount);
-  let normal = v.normal / max(length(v.normal), 1e-20);
-  let pixel = vec2u(id.x, 6u * id.y);
-  for (var k = 0u; k < 3; k++) {
-    textureStore(vertices, pixel + vec2u(0, k), vec4f(v.position[k]));
-    textureStore(vertices, pixel + vec2u(0, k + 3u), vec4f(normal[k]));
-  }
-}`;
-
-const streams = new WeakMap();
-function stream(mesh) {
-  if (streams.has(mesh)) return streams.get(mesh);
-  const packed = new Float32Array(9 * mesh.vertices);
-  const position = readBuffer(mesh, "position"), normal = readBuffer(mesh, "normal");
-  const uv = mesh.mesh.uv?.length === 2 && readBuffer(mesh, "uv");
-  const face = mesh.mesh.face === "number" && readBuffer(mesh, "face");
-  for (let i = 0; i < mesh.vertices; i++) {
-    for (let k = 0; k < 3; k++) {
-      packed[i * 9 + k] = position[i * 3 + k];
-      packed[i * 9 + 3 + k] = normal[i * 3 + k];
-    }
-    if (uv) {
-      packed[i * 9 + 6] = uv[i * 2];
-      packed[i * 9 + 7] = uv[i * 2 + 1];
-    }
-    if (face) packed[i * 9 + 8] = face[i];
-  }
-  streams.set(mesh, packed);
-  return packed;
+const { program, judge, page } = language({
+  taken: ["mesh", "smoothly", "place"], hint: "Expected fn place(v: Vertex) -> vec3f", most: { pictures: 14, lists: 2 },
+  place: i => `@group(0) @binding(${i + 2})`,
+  tools: `fn look(picture: texture_2d<f32>, uv: vec2f) -> vec4f { return textureSampleLevel(picture, smoothly, vec2f(uv.x, 1 - uv.y), 0.0); }
+struct Vertex { position: vec3f, normal: vec3f, out: vec3f, uv: vec2f, face: u32 }`,
+  words: [["v.position", "A point of the mesh"], ["v.normal", "The way out of the surface"], ["v.out", "One way for all faces that meet there, so that they stay together"],
+    ["v.uv", "Its place on a picture, 0 to 1"], ["v.face", "The number of its face"], ["look(image, v.uv)", "The color of a picture there"]],
+});
+const settingsOf = (settings, count) => pack({ ...settings, gemmaCount: count });
+const wants = once(({ body }) => ({ grain: /\.\s*(uv|face)\b/.test(body), out: /\.\s*out\b/.test(body) }));
+const moving = once(made => {
+  const { grain, out } = wants(made), names = ["Position", "Normal", ...grain ? ["Grain"] : [], ...out ? ["Out"] : []];
+  const first = 2 + made.pictures.length + made.arrays.length, triple = (name, i) => `vec3f(gemma${name}[${i}], gemma${name}[${i} + 1u], gemma${name}[${i} + 2u])`;
+  return `${made.code}
+${light.wgsl}
+struct GemmaSettings { ${settingsOf(startsOf(made).settings, 1).fields} }
+@group(0) @binding(0) var<uniform> settings: GemmaSettings;
+@group(0) @binding(1) var smoothly: sampler;
+${names.map((name, i) => `@group(0) @binding(${first + i}) var<storage, read> gemma${name}: array<f32>;`).join("\n")}
+@group(0) @binding(${first + names.length}) var<storage, read_write> gemmaMoved: array<f32>;
+@group(0) @binding(${first + names.length + 1}) var<storage, read_write> gemmaTurned: array<f32>;
+fn gemmaVertex(i: u32) -> Vertex {
+  let a = 3u * i;
+  let normal = ${triple("Normal", "a")};
+  let grain = ${grain ? triple("Grain", "a") : "vec3f()"};
+  return Vertex(${triple("Position", "a")}, normal, ${out ? triple("Out", "a") : "normal"}, grain.xy, u32(grain.z));
 }
-
-function deform(mesh, source, amount) {
-  const count = mesh.vertices, width = Math.min(count, 4096);
-  if (count > 3_700_000) throw "The mesh has too many points. The limit is 3.7 million.";
-  const { vertices } = compute({ width, height: 6 * Math.ceil(count / width), targets: { vertices: "r32f" },
-    code: source + suffix, buffers: [new Float32Array([amount, count]), stream(mesh)] });
-  const values = readBuffer(vertices, "r32f"), position = new Float32Array(3 * count), normal = new Float32Array(3 * count);
-  for (let i = 0; i < count; i++) {
-    const at = Math.floor(i / width) * 6 * width + i % width;
-    for (let k = 0; k < 3; k++) {
-      position[3 * i + k] = values[at + k * width];
-      normal[3 * i + k] = values[at + (k + 3) * width];
-    }
+fn gemmaUnit(way: vec3f) -> vec3f { return way / max(length(way), 1e-20); }
+fn gemmaReal(v: vec3f) -> bool { return all((bitcast<vec3u>(v) & vec3u(0x7f800000u)) != vec3u(0x7f800000u)); }
+fn gemmaWay(v: Vertex, next: Vertex) -> vec3f {
+  let way = next.position - v.position;
+  return way - v.normal * dot(way, v.normal);
+}
+fn gemmaBeside(v: Vertex, next: Vertex, share: f32) -> vec3f {
+  return place(Vertex(v.position + share * gemmaWay(v, next), gemmaUnit(mix(v.normal, next.normal, share)), gemmaUnit(mix(v.out, next.out, share)), mix(v.uv, next.uv, share), v.face));
+}
+fn gemmaSlope(v: Vertex, next: Vertex) -> vec3f { return gemmaBeside(v, next, 0.25) - gemmaBeside(v, next, -0.25); }
+@compute @workgroup_size(256)
+fn gemmaMove(@builtin(global_invocation_id) id: vec3u) {
+  ${made.initialize}
+  let i = id.x;
+  if (i >= u32(settings.gemmaCount)) { return; }
+  let v = gemmaVertex(i);
+  let a = gemmaVertex(i - i % 3u + (i + 1u) % 3u);
+  let b = gemmaVertex(i - i % 3u + (i + 2u) % 3u);
+  let place = place(v);
+  let position = select(v.position, place, gemmaReal(place));
+  let across = cross(gemmaSlope(v, a), gemmaSlope(v, b)) * select(1.0, -1.0, dot(cross(gemmaWay(v, a), gemmaWay(v, b)), v.normal) < 0);
+  let long = length(across);
+  let normal = select(v.normal, across / max(long, 1e-30), long > 1e-30 && gemmaReal(across));
+  for (var k = 0u; k < 3; k++) {
+    gemmaMoved[3u * i + k] = position[k];
+    gemmaTurned[3u * i + k] = normal[k];
   }
-  const columns = { position, normal };
-  for (const name of Object.keys(mesh.mesh)) if (!(name in columns)) columns[name] = readBuffer(mesh, name);
-  return columns;
+}`;
+});
+
+function deform(mesh, made, { settings, images, lists }) {
+  const count = mesh.vertices, { grain, out } = wants(made);
+  return computeColumns({
+    code: moving(made), entry: "gemmaMove", groups: Math.ceil(count / 256), numbers: settingsOf(settings, count).numbers, images, smooth: true,
+    tables: [...lists, columnOf(mesh, "position"), columnOf(mesh, "normal"), ...grain ? [grainOf(originOf(mesh))] : [], ...out ? [outOf(mesh)] : []],
+    columns: { position: 3 * count, normal: 3 * count },
+  });
 }
 
 export default {
   name: "Deform",
-  description: "Move the points of a mesh with WGSL code",
+  description: "Move the points of a mesh with WGSL code. Its input lines become ports and controls",
   tags: ["place", "vertex", "shader", "bend", "mesh", "displacement", "wgsl"],
   accent: "#8fd0ff",
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5">
     <path d="M2 3Q8 11 16 3V15Q8 7 2 15ZM2 9H16M9 6V12"/>
   </svg>`,
-  inputs: { mesh: geometry, source: input(string(), initial), amount: input(number(), 0.1) },
+  config: { source: initial },
+  inputs: ({ config }) => ({ mesh: geometry, ...program(config.source).ports }),
   outputs: ({ shapes }) => ({ result: shapes.mesh }),
-  labels: { inputs: { source: "WGSL code" } },
+  labels: ({ config }) => ({ title: program(config.source).title }),
   pixels: false,
-  execute({ inputs: { mesh, source, amount } }) {
-    if (!mesh || source == null || amount == null) return null;
-    return { result: mesh.vertices ? createMesh(mesh.mesh, () => deform(mesh, source, amount), mesh.vertices, mesh.faces) : mesh };
+  check: { source: text => judge(text, moving) },
+  execute({ config, inputs }) {
+    const made = program(config.source), { mesh } = inputs;
+    if (made.fault) throw made.fault;
+    const given = feed(made, inputs);
+    if (!mesh || !given) return null;
+    return { result: mesh.vertices ? moved(mesh, () => deform(mesh, made, given)) : mesh };
   },
   display(context) {
-    const { value: mesh } = context.ports.mesh;
+    const { value: mesh } = context.ports.mesh, { inputs } = program(context.config.source);
     return [
-      ui.ports(reading(mesh ? plural(mesh.vertices / 3, "triangle") : "—", !!mesh), { input: "mesh", output: "result" }),
-      instruments.program(context, "source", { suffix, hint: "Expected fn place(v: Vertex, amount: f32) -> Vertex" }),
-      instruments.scaleField(context, "amount", { width: 264, step: 0.01, pitch: 0.1 }),
+      ui.ports(reading(mesh ? plural(mesh.vertices / 3, "triangle") : "—", !!mesh, 264), { input: "mesh", output: "result" }),
+      page(),
+      ...inputs.map(field => ui.ports(row(context, field), { input: field.name })),
     ];
   },
 };

@@ -15,14 +15,16 @@ use std::{
 };
 
 const FLASH: Duration = Duration::from_millis(100);
-const PRINTS: usize = 4;
-const FRAMES: usize = 8;
+const TURN: Duration = Duration::from_millis(4);
+const FRAME: Duration = Duration::from_millis(8);
+const FRESH: Duration = Duration::from_millis(40);
+const SHARP: Duration = Duration::from_millis(120);
 const STRETCH: f32 = 0.25;
 
 struct Card {
     editor: WeakEntity<Editor>,
     id: String,
-    lit: [bool; 2],
+    cut: Cut,
     proof: Proof,
 }
 
@@ -64,6 +66,12 @@ impl Proof {
 
     fn strained(&self) -> bool {
         !self.renew && self.strain(self.stand.scale) > 0.
+    }
+
+    fn cost(&self) -> Duration {
+        self.print
+            .print()
+            .map_or(Duration::ZERO, |print| print.cost())
     }
 
     fn size(&self) -> gpui::Size<Pixels> {
@@ -132,31 +140,53 @@ impl<V: Render> Slot<V> {
 }
 
 struct Shown {
-    card: Slot<Card>,
+    lit: [bool; 4],
+    case: Slot<Card>,
+    face: Slot<Card>,
     jacks: Slot<Jacks>,
+}
+
+impl Shown {
+    fn proofs<'a>(&self, cx: &'a App) -> [&'a Proof; 3] {
+        let [case, face] = [&self.case, &self.face].map(|card| &card.view.read(cx).proof);
+        [case, face, &self.jacks.view.read(cx).proof]
+    }
+}
+
+struct Turn {
+    id: String,
+    until: Instant,
+    cost: Duration,
 }
 
 impl Render for Card {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let (editor, id) = (&self.editor, &self.id);
+        let (editor, id, cut) = (&self.editor, &self.id, self.cut);
         let print = self.proof.show(window, |size, window| {
             let _span = profiler::node_span("card: print", id);
             Print::new(size, window, cx, |cx| {
-                let card = editor.update(cx, |editor, cx| editor.card(id, cx));
-                Some(place(card.ok()?, Bounds::new(Pos::default(), size)))
+                let card = editor.update(cx, |editor, cx| editor.card(id, cut, cx));
+                Some(place(card.ok()??, Bounds::new(Pos::default(), size)))
             })
         });
         if let Some(print) = print {
-            let cover = self.editor.update(cx, |_, cx| Editor::cover(cx));
+            let cover = (cut == Cut::Case)
+                .then(|| self.editor.update(cx, |_, cx| Editor::cover(cx)).ok())
+                .flatten();
             return div()
                 .size_full()
-                .children(cover.ok().map(|cover| cover.size_full()))
+                .children(cover.map(|cover| cover.size_full()))
                 .child(print.absolute().inset_0());
         }
         let build = profiler::node_span("card: build", &self.id);
+        let cut = if self.proof.stand.live {
+            Cut::Whole
+        } else {
+            cut
+        };
         let card = self
             .editor
-            .update(cx, |editor, cx| editor.card(&self.id, cx));
+            .update(cx, |editor, cx| editor.card(&self.id, cut, cx));
         drop(build);
         let paint = Rc::new(Cell::new(None));
         let begin = profiler::recording().map(|_| {
@@ -170,7 +200,7 @@ impl Render for Card {
         div()
             .size_full()
             .children(begin)
-            .children(card.ok().map(|card| {
+            .children(card.ok().flatten().map(|card| {
                 let bounds = Bounds::new(Pos::default(), self.proof.size());
                 place(card, bounds)
             }))
@@ -209,13 +239,15 @@ pub(in crate::editor) type Sent = HashMap<String, Instant>;
 pub(in crate::editor) struct Canvas {
     cards: HashMap<String, Shown>,
     owed: HashSet<String>,
+    stale: HashMap<String, Instant>,
     touched: Vec<String>,
     pulse: Entity<Pulse>,
     sampled: Vec<String>,
     due: bool,
     asking: bool,
-    strained: bool,
+    strained: Option<Instant>,
     scale: f32,
+    drawn: Option<Instant>,
     clock: Clock,
     label: Option<Task<()>>,
     lights: Lights,
@@ -239,13 +271,15 @@ impl Canvas {
         Self {
             cards: HashMap::new(),
             owed: HashSet::new(),
+            stale: HashMap::new(),
             touched: vec![],
             pulse: cx.new(|_| Pulse),
             sampled: vec![],
             due: true,
             asking: false,
-            strained: false,
+            strained: None,
             scale: 0.,
+            drawn: None,
             clock: Clock::default(),
             label: None,
             lights: Lights::default(),
@@ -260,8 +294,9 @@ impl Canvas {
     pub fn still(&self) -> bool {
         !self.due
             && !self.asking
-            && !self.strained
+            && self.strained.is_none()
             && self.owed.is_empty()
+            && self.stale.is_empty()
             && self.clock.next.is_none()
     }
 
@@ -307,6 +342,10 @@ pub(in crate::editor) enum Change {
     Nothing,
     Panels,
     Cards(HashSet<String>),
+    Values {
+        faces: HashSet<String>,
+        cards: HashSet<String>,
+    },
     All,
 }
 
@@ -339,6 +378,14 @@ impl Editor {
                 cx.notify();
             }
             Change::Panels => self.redraw(cx),
+            Change::Values { faces, cards } => {
+                let now = Instant::now();
+                for id in faces {
+                    self.canvas.stale.entry(id).or_insert(now);
+                }
+                self.canvas.owe(cards);
+                self.redraw(cx);
+            }
             Change::Cards(ids) => {
                 self.canvas.owe(ids);
                 if later {
@@ -491,17 +538,12 @@ impl Editor {
         };
         let mut old = std::mem::take(&mut self.canvas.cards);
         let scale = self.camera.scale();
-        let strain = |shown: &Shown| {
-            let (card, jacks) = (shown.card.view.read(cx), shown.jacks.view.read(cx));
-            card.proof.strain(scale).max(jacks.proof.strain(scale))
-        };
-        let mut worst: Vec<_> = old.iter().map(|(id, shown)| (strain(shown), id)).collect();
-        worst.sort_by(|a, b| b.0.total_cmp(&a.0));
         let still = std::mem::replace(&mut self.canvas.scale, scale) == scale;
         let least = if still { 0. } else { STRETCH };
-        let most = PRINTS.max(worst.len().div_ceil(FRAMES));
-        let worst = worst.into_iter().take(most).filter(|(n, _)| *n > least);
-        let renew: HashSet<_> = worst.map(|(_, id)| id.clone()).collect();
+        let now = Instant::now();
+        let since = self.canvas.strained.filter(|_| still).unwrap_or(now);
+        let turns = self.turns(&old, least, now, since + SHARP, cx);
+        let mut stale = std::mem::take(&mut self.canvas.stale);
         let mut strained = false;
         let mut cards = vec![];
         let mut touched = vec![];
@@ -519,7 +561,12 @@ impl Editor {
             if !bounds.dilate(reach).intersects(&viewport) && !self.in_use(id) {
                 continue;
             }
-            let lit = [self.marks(id, || bounds), self.beckons(id)];
+            let lit = [
+                self.marks(id, || bounds),
+                self.beckons(id),
+                self.blames(id),
+                self.hauls_to(id),
+            ];
             let live = self.touches(id) || self.in_use(id);
             let stand = Stand {
                 room: self.layouts[id].bounds.size,
@@ -530,51 +577,116 @@ impl Editor {
             if live {
                 touched.push(id.clone());
             }
+            let new = !old.contains_key(id);
             let mut shown = old.remove(id).unwrap_or_else(|| {
                 let editor = cx.weak_entity();
-                let card = cx.new(|_| Card {
-                    editor,
-                    id: id.clone(),
-                    lit,
-                    proof: Proof::default(),
-                });
+                let card = |cut, cx: &mut Context<Self>| {
+                    Slot::new(cx.new(|_| Card {
+                        editor: editor.clone(),
+                        id: id.clone(),
+                        cut,
+                        proof: Proof::default(),
+                    }))
+                };
                 Shown {
-                    card: Slot::new(card),
+                    lit,
+                    case: card(Cut::Case, cx),
+                    face: card(Cut::Face, cx),
                     jacks: Slot::new(cx.new(|_| Jacks::default())),
                 }
             });
             let ports = ports.remove(id).unwrap_or_default();
             let jacks = self.jacks(id, &ports);
+            let renew = turns.contains(id);
             let owed = self.canvas.owed.contains(id);
-            let renew = renew.contains(id);
-            let card = shown.card.view.update(cx, |card, _| {
-                let clean = !owed && card.lit == lit;
-                card.lit = lit;
-                let same = card.proof.turn(clean, stand, renew);
-                strained |= card.proof.strained();
+            let mut worn = owed;
+            if let Some(since) = stale.remove(id) {
+                if renew || live || new {
+                    worn = true;
+                } else if !owed {
+                    self.canvas.stale.insert(id.clone(), since);
+                }
+            }
+            let clean = std::mem::replace(&mut shown.lit, lit) == lit && !owed;
+            let mut turn = |proof: &mut Proof, clean| {
+                let same = proof.turn(clean, stand, renew);
+                strained |= proof.strained();
                 same
-            });
+            };
+            let same = clean && !(live && worn);
+            let case = (shown.case.view).update(cx, |card, _| turn(&mut card.proof, same));
+            let face = (shown.face.view).update(cx, |card, _| turn(&mut card.proof, !worn));
             let jacks = shown.jacks.view.update(cx, |old, _| {
                 let clean = old.jacks == jacks;
                 old.jacks = jacks;
-                let same = old.proof.turn(clean, stand, renew);
-                strained |= old.proof.strained();
-                same
+                turn(&mut old.proof, clean)
             });
             cards.push(
                 place(div(), Bounds::new(bounds.origin.map(whole), bounds.size))
-                    .child(shown.card.show(card, live))
+                    .child(shown.case.show(case, live))
+                    .children((!live).then(|| shown.face.show(face, live)))
                     .child(shown.jacks.show(jacks, live)),
             );
             self.canvas.cards.insert(id.clone(), shown);
         }
         self.canvas.owed.clear();
         self.canvas.touched = touched;
-        self.canvas.strained = strained;
-        if strained {
+        self.canvas.strained = strained.then_some(since);
+        let waits = strained || !self.canvas.stale.is_empty();
+        self.canvas.drawn = waits.then_some(now);
+        if waits {
             cx.on_next_frame(window, |this, _, cx| this.redraw(cx));
         }
         cards
+    }
+
+    fn turns(
+        &self,
+        cards: &HashMap<String, Shown>,
+        least: f32,
+        now: Instant,
+        sharp: Instant,
+        cx: &App,
+    ) -> HashSet<String> {
+        let turn = |(id, shown): (&String, &Shown)| {
+            let proofs = shown.proofs(cx);
+            let fresh = self.canvas.stale.get(id).map(|since| *since + FRESH);
+            let strained = proofs
+                .iter()
+                .any(|proof| proof.strain(self.canvas.scale) > least);
+            let until = fresh.into_iter().chain(strained.then_some(sharp)).min()?;
+            Some(Turn {
+                id: id.clone(),
+                until,
+                cost: match strained {
+                    true => proofs.iter().map(|proof| proof.cost()).sum(),
+                    false => proofs[1].cost(),
+                },
+            })
+        };
+        let mut turns: Vec<_> = cards.iter().filter_map(turn).collect();
+        turns.sort_by_key(|turn| turn.until);
+        let passed = self
+            .canvas
+            .drawn
+            .map_or(FRAME, |last| FRAME.max(now - last));
+        let mut sum = Duration::ZERO;
+        let mut room = TURN;
+        for turn in &turns {
+            sum += turn.cost;
+            let frames = turn
+                .until
+                .saturating_duration_since(now)
+                .div_duration_f32(passed);
+            room = room.max(sum.div_f32(frames.max(1.)));
+        }
+        let mut sum = Duration::ZERO;
+        let due = turns.into_iter().take_while(|turn| {
+            let goes = sum < room;
+            sum += turn.cost;
+            goes
+        });
+        due.map(|turn| turn.id).collect()
     }
 
     fn touches(&self, id: &str) -> bool {

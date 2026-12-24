@@ -1,7 +1,7 @@
 import { any, array, gp, instruments, inWords, isList, itemOf, lengthOf, ui, variadic, withGaps } from "@gemma/core";
 import { common, jackets } from "./lists.js";
 
-const width = 212, pitch = 36, strip = 46;
+const width = 212, pitch = instruments.jack, strip = 46;
 const flat = shape => isList(itemOf(shape)) ? itemOf(itemOf(shape)) : itemOf(shape);
 const reach = shape => isList(itemOf(shape)) ? "*" : lengthOf(shape);
 function laid(list, shape) {

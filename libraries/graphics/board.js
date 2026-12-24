@@ -136,10 +136,10 @@ export function grip([x, y], action, r = 11, data) {
   return gp.div().absolute().left(x - r).top(y - r).size(2 * r).cursor("grab").onDrag(ui.action(action, data));
 }
 
-export function pair(context, key, labels, options) {
+export function pair(context, key, labels, { path = [], ...options } = {}) {
   const width = 133, height = 34;
   return ui.ports(ui.row(labels.map((label, i) => instruments.numberFace(context, key, {
-    width, height, inlineEntry: true, path: [i], ...options,
+    width, height, inlineEntry: true, path: [...path, i], ...options,
   }, (p, { value, color, entry, unit }) => {
     p.well(0, 0, width, height);
     p.text(10, 22, label, instruments.low, 12, "start");
@@ -154,25 +154,12 @@ export function slats() {
   return gp.div().sizeFull().relative().rounded(4).bg("#202628").child(steel);
 }
 
-export function pan(color) {
-  return gp.canvas(({ draw, width, height }) => {
-    const x = 3.5, w = width - 2 * x, h = height - 2 * x;
-    draw.rect(0, 0, width, height, { radius: 5, fill: gp.linear("#8f999c", "#f7f9f8") });
-    draw.rect(1, 1, width - 2, height - 2, { radius: 4, fill: gp.linear("#fdfefd", "#d3d9da") });
-    draw.rect(x, x, w, h, { radius: 3, fill: color ? "#e0e4e5" : gp.linear("#bcc4c6", "#eef1f0") });
-    if (!color) return;
-    if (color[3] < 1) draw.checks(x + 0.7, x + 0.7, w - 1.4, h - 1.4, h / 4);
-    draw.rect(x, x, w, h, { radius: 3, fill: gp.hex(color), stroke: "#1a202340", strokeWidth: 0.8 });
-    draw.rect(x + 4, x + 3, w - 8, 2.2, { radius: 1.1, fill: "#ffffff52" });
-  });
-}
-
 export function board({ width, height, square, squares = sizes, keys, sheet = paper, picture, note }, paint, parts = []) {
   const { linear } = gp, ruled = square !== undefined, tall = height + (ruled ? scaleHeight : 0);
   const step = by => keys ? ui.action(keys, { by }) : ui.set("square", stepped(squares, square, by));
   const layer = paint => instruments.face(width, tall, paint).absolute().inset(0);
   const front = layer(p => {
-    const { draw, text } = p;
+    const { draw, path, text } = p;
     if (note) {
       const wide = 13 * instruments.measure(note) + 16;
       draw.rect((width - wide) / 2, height / 2 - 10, wide, 20, { radius: 2, fill: instruments.paper });
@@ -181,10 +168,10 @@ export function board({ width, height, square, squares = sizes, keys, sheet = pa
     if (!ruled) return p.lip(0, 0, width, height, { ends: 5 });
     p.lip(0, 0, width, height + 1, { ends: 5 });
     draw.rect(0, height, width, scaleHeight, { fill: "#39454a", shadow: { y: -1, blur: 2, color: "#0b101360" } });
-    draw.rect(0, height + 1, width, scaleHeight - 1, { fill: linear("#fbfcfb", "#a9b4b7") });
-    const y = height + scaleHeight / 2, name = "= " + square, wide = 7.4 * name.length;
-    draw.rect(width / 2 - wide / 2 - 9, y - 5.5, 11, 11, { stroke: instruments.ink, strokeWidth: 1.2 });
-    text(width / 2 - wide / 2 + 8, y + 4.6, name, instruments.ink, 13, "start");
+    draw.rect(0, height + 1, width, scaleHeight - 1, { fill: linear("#101a1e", "#243537") });
+    const marks = Math.floor((width / 2 - 38) / pitch);
+    for (let i = -marks; i <= marks; i++) path(`M${width / 2 + i * pitch} ${height + 2}v${i % 2 ? 4 : 7}`, instruments.mint, 1);
+    for (const i of [-2, 0, 2]) text(width / 2 + i * pitch, height + 20, String(i * square), instruments.mint, 11);
   });
   const interior = gp.div().absolute().inset(1).overflowHidden().child(gp.div().absolute().inset(-1)
     .child(layer(p => sheet(p, { width, height }))).children(picture ? [picture] : []).child(front));

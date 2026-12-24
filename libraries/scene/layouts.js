@@ -1,8 +1,8 @@
-import { number, string, struct, transforms, vector, vectors } from "@gemma/core";
+import { createPoints, number, string, struct, transforms, vector } from "@gemma/core";
 import { measure } from "@gemma/graphics";
 
 const { abs, atan2, floor, max, PI } = Math;
-export const limit = 10_000;
+export const limit = 1_000_000;
 
 export const element = struct({
   id: string(), order: number(), index: number(), position: vector(3), rotation: vector(3),
@@ -11,45 +11,52 @@ export const element = struct({
 export const layouts = ["Line", "Ring", "Grid", "Path"];
 
 const whole = n => max(0, floor(n));
-export const total = (kind, { count, rows }) => kind === "Grid" ? whole(count) * whole(rows) : whole(count);
+export const total = (kind, { count, rows, items }) => items ? items.length : kind === "Grid" ? whole(count) * whole(rows) : whole(count);
 
-const planes = {
-  Wall: { lay: ([x, y]) => [x, y, 0], turn: lean => [0, 0, lean] },
-  Floor: { lay: ([x, y]) => [x, 0, -y], turn: lean => [0, lean, 0] },
-};
+export function sized(kind, { count, rows, items }) {
+  if (!items) return { count, rows };
+  return kind === "Grid" ? { count, rows: Math.ceil(items.length / max(1, whole(count))) } : { count: items.length, rows };
+}
+
+const planes = { Wall: ([x, y]) => [x, y, 0], Floor: ([x, y]) => [x, 0, -y] };
 export const planeNames = Object.keys(planes);
-export const originOf = (position, plane) => position.length === 2 ? planes[plane].lay(position) : position;
+export const originOf = (position, plane) => position.length === 2 ? planes[plane](position) : position;
 
-const turned = (degrees, v) => transforms.direction(transforms.from({ rotation: degrees }), v);
-const middle = count => (count - 1) / 2;
+const middle = count => (count - 1) / 2, way = new Float64Array(9);
 
 const stands = {
-  Line({ count, spacing, angle }) {
-    const n = whole(count), step = spacing[0] ?? spacing;
-    return Array.from({ length: n }, (_, i) => ({ id: String(i), at: turned(angle, [(i - middle(n)) * step, 0]), lean: angle }));
+  Line({ length, spacing, angle }) {
+    const step = spacing[0] ?? spacing, [x, y] = transforms.axes(0, 0, angle, way);
+    return { length, id: String, stand(i, spot) {
+      const along = (i - middle(length)) * step;
+      spot.x = x * along, spot.y = y * along, spot.lean = angle;
+    } };
   },
-  Ring({ count, radius, angle, plane }) {
-    const n = whole(count), outward = plane === "Floor" ? 90 : -90;
-    return Array.from({ length: n }, (_, i) => {
-      const around = angle + 360 * i / n;
-      return { id: String(i), at: turned(around, [radius, 0]), lean: around + outward };
-    });
+  Ring({ length, radius, angle, plane }) {
+    const outward = plane === "Floor" ? 90 : -90;
+    return { length, id: String, stand(i, spot) {
+      const around = angle + 360 * i / length;
+      transforms.axes(0, 0, around, way);
+      spot.x = way[0] * radius, spot.y = way[1] * radius, spot.lean = around + outward;
+    } };
   },
-  Grid({ count, rows, spacing, angle }) {
-    const columns = whole(count), lines = whole(rows), [across, down] = [spacing[0] ?? spacing, spacing[1] ?? spacing];
-    return Array.from({ length: columns * lines }, (_, i) => {
-      const column = i % columns, row = floor(i / columns);
-      const at = [(column - middle(columns)) * across, (middle(lines) - row) * down];
-      return { id: column + "," + row, at: turned(angle, at), lean: angle };
-    });
+  Grid({ length, count, spacing, angle }) {
+    const columns = max(1, whole(count)), lines = Math.ceil(length / columns), [across, down] = [spacing[0] ?? spacing, spacing[1] ?? spacing];
+    const [a, b, , c, d] = transforms.axes(0, 0, angle, way);
+    return { length, id: i => i % columns + "," + floor(i / columns), stand(i, spot) {
+      const column = i % columns, u = (column - middle(columns)) * across, v = (middle(lines) - (i - column) / columns) * down;
+      spot.x = a * u + c * v, spot.y = b * u + d * v, spot.lean = angle;
+    } };
   },
-  Path({ guide, count }) {
+  Path({ guide, length: count }) {
     const rulers = guide.contours.map(contour => ({ ...measure(contour), open: contour.closed ? 0 : 1 }));
-    const shares = share(rulers, whole(count));
-    return rulers.flatMap(({ length, at, open }, line) => Array.from({ length: shares[line] }, (_, i) => {
-      const { position, tangent: [x, y] } = at(length * i / max(1, shares[line] - open));
-      return { id: line + "," + i, at: position, lean: atan2(y, x) * 180 / PI };
-    }));
+    const shares = share(rulers, count);
+    const spots = rulers.flatMap(({ length, at, open }, line) => Array.from({ length: shares[line] }, (_, i) =>
+      ({ id: line + "," + i, ...at(length * i / max(1, shares[line] - open)) })));
+    return { length: spots.length, id: i => spots[i].id, stand(i, spot) {
+      const { position, tangent } = spots[i];
+      spot.x = position[0], spot.y = position[1], spot.lean = atan2(tangent[1], tangent[0]) * 180 / PI;
+    } };
   },
 };
 
@@ -67,14 +74,23 @@ function share(rulers, count) {
 }
 
 export function arrange({ layout, guide, ...settings }) {
-  const { plane, turn, position } = settings, { lay, turn: turnBy } = planes[plane];
+  const { plane, turn, position } = settings, laid = plane === "Floor";
   if (Object.values(settings).includes(null) || layout === "Path" && !guide) return {};
-  if (total(layout, settings) > limit) return { fault: "At most " + limit.toLocaleString("en") };
-  const origin = layout === "Path" ? [0, 0, 0] : originOf(position, plane), places = stands[layout]({ ...settings, guide });
-  const last = max(1, places.length - 1), tidy = v => v.map(n => n + 0);
-  const elements = places.map(({ id, at, lean }, i) => ({
-    id, order: i, index: i / last, position: tidy(vectors.plus(lay(at), origin)),
-    rotation: turn === "Upright" ? [0, 0, 0] : tidy(turnBy(lean)),
-  }));
-  return elements.every(({ position }) => position.every(n => abs(n) < 1e30)) ? { elements } : { fault: "Too large" };
+  const wanted = total(layout, settings);
+  if (wanted > limit) return { fault: "At most " + limit.toLocaleString("en") };
+  const [ox, oy, oz] = layout === "Path" ? [0, 0, 0] : originOf(position, plane);
+  const { length, id, stand } = stands[layout]({ ...settings, guide, length: wanted });
+  const columns = {
+    id: Array.from({ length }, (_, i) => id(i)), order: new Float64Array(length), index: new Float64Array(length),
+    position: new Float64Array(3 * length), rotation: new Float64Array(3 * length),
+  };
+  const { order, index, position: at, rotation } = columns, spot = { x: 0, y: 0, lean: 0 };
+  for (let i = 0, k = 0; i < length; i++, k += 3) {
+    stand(i, spot);
+    if (!(abs(spot.x) + abs(spot.y) < 1e30)) return { fault: "Too large" };
+    order[i] = i, index[i] = i / max(1, length - 1);
+    at[k] = spot.x + ox, at[k + 1] = laid ? oy : spot.y + oy, at[k + 2] = laid ? oz - spot.y : oz;
+    if (turn !== "Upright") rotation[k + (laid ? 1 : 2)] = spot.lean;
+  }
+  return max(abs(ox), abs(oy), abs(oz)) < 1e30 ? { places: createPoints(element.fields, columns) } : { fault: "Too large" };
 }

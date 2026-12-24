@@ -9,8 +9,9 @@ export const place = union(spot, struct({ position: spot }, "place"));
 export function positionOf(element) {
   const at = element?.position ?? element;
   if (typeof at === "number") return [at, 0, 0];
-  if (!Array.isArray(at) || !at.length || at.length > 3 || !at.every(Number.isFinite)) return null;
-  return [at[0], at[1] ?? 0, at[2] ?? 0];
+  if (!Array.isArray(at) || at.length > 3) return null;
+  const { 0: x, 1: y = 0, 2: z = 0 } = at;
+  return Number.isFinite(x) && Number.isFinite(y) && Number.isFinite(z) ? [x, y, z] : null;
 }
 
 export function positionsOf(elements) {

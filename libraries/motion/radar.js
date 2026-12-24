@@ -7,7 +7,7 @@ const levels = 24, haze = 0.54, { dot, minus, plus, times } = vectors;
 
 const exact = n => Math.round(n * 1e15) / 1e15;
 export function directionOf(angle, tilt) {
-  const [a, t] = [angle, tilt].map(degrees => degrees * Math.PI / 180);
+  const a = angle * Math.PI / 180, t = tilt * Math.PI / 180;
   return [exact(Math.cos(a) * Math.cos(t)), exact(Math.sin(a) * Math.cos(t)), exact(Math.sin(t))];
 }
 

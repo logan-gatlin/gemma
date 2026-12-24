@@ -2,7 +2,8 @@ use super::{
     Beat, Id, Sample, Voice,
     clip::{APRON, CHUNK, Recording},
     mic::{self, Mic},
-    mixer::{self, Change, Clip, Echo, Edge, FADE, HELD, Kind, Line, Ramp},
+    mixer::{self, Change, Clip, Echo, Edge, FADE, HELD, Kind, Line, Ramp, sides},
+    room::Room,
 };
 use rtrb::{Consumer, RingBuffer};
 use std::{
@@ -442,13 +443,18 @@ impl Desk {
             Voice::Mix { .. } => Kind::Mix,
             Voice::Product { .. } => Kind::Product,
             Voice::Filter { pass, .. } => Kind::filter(*pass, number(0), number(1)),
-            Voice::Echo { room, .. } => Kind::Echo {
+            Voice::Echo { longest, .. } => Kind::Echo {
                 echo: Echo::new(
-                    (room.clamp(0.01, 60.) * self.rate) as usize,
+                    (longest.clamp(0.01, 64.) * self.rate) as usize,
                     (seconds(numbers, 0) * self.rate) as f32,
                 ),
                 feedback: Ramp::at(number(1)),
             },
+            Voice::Room { .. } => {
+                let room = Room::new(self.rate as f32, number(0), number(1));
+                Kind::Room(Box::new(room))
+            }
+            Voice::Pan { .. } => Kind::Pan(sides(number(0)).map(|side| side.map(Ramp::at))),
         })
     }
 

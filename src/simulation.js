@@ -254,7 +254,8 @@
         if (step.storage && !bypass) {
           if (!strict && (!step.sink || step.def.background)) {
             const inputs = resolveValues(step, read(step, samples));
-            samples.set(step.id, { ...committed, inputs, value: committed?.value ?? emptyOutputs(step.outputs) });
+            const last = committed?.value ?? emptyOutputs(step.outputs);
+            samples.set(step.id, { ...committed, inputs, value: committed && step.def.background ? items.carried(step, last, committed.inputs, inputs) : last });
           }
           return;
         }

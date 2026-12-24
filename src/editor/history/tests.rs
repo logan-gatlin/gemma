@@ -9,10 +9,10 @@ use serde_json::json;
 use std::time::Duration;
 
 fn shelve(folder: &std::path::Path) -> Vec<Arc<Saved>> {
-    for (name, color, weight) in [("Blue", [0, 0, 1], 3), ("Red", [1, 0, 0], 5)] {
+    for (name, hue, weight) in [("Blue", 240, 3), ("Red", 0, 5)] {
         let graph = json!({
             "nodes":[
-                {"id":"c", "kind":"color", "config":{"color":color}},
+                {"id":"c", "kind":"color", "config":{"hue":hue}},
                 {"id":"m", "kind":"mix", "config":{"weights":{"in0":weight}}}],
             "connections":[
                 {"from":{"node":"c", "port":"color"}, "to":{"node":"m", "port":"in1"}}]});
@@ -22,7 +22,7 @@ fn shelve(folder: &std::path::Path) -> Vec<Arc<Saved>> {
         std::fs::create_dir_all(&place).unwrap();
         std::fs::write(place.join("setup.json"), saved.to_string()).unwrap();
     }
-    stash::list(folder, &[])
+    stash::list(folder, &[], &[])
 }
 
 struct Desk {
@@ -33,7 +33,6 @@ struct Desk {
     positions: HashMap<String, Pos>,
     placed: HashMap<String, Pos>,
     order: Vec<String>,
-    expanded: HashSet<Target>,
     closed: Vec<Socket>,
     error: Option<String>,
     changes: Changes,
@@ -71,7 +70,6 @@ impl Desk {
             positions: HashMap::new(),
             placed: HashMap::new(),
             order: vec![],
-            expanded: HashSet::new(),
             closed: vec![],
             error: None,
             changes: Changes::default(),
@@ -86,7 +84,6 @@ impl Desk {
             positions: &self.positions,
             placed: &self.placed,
             order: &self.order,
-            expanded: &self.expanded,
             closed: &self.closed,
             moving: None,
         };
@@ -127,7 +124,6 @@ impl Desk {
                 positions: &mut self.positions,
                 placed: &mut self.placed,
                 order: &mut self.order,
-                expanded: &mut self.expanded,
                 closed: &mut self.closed,
             };
             trip.place(known, self.history.origin, cards);
@@ -151,7 +147,6 @@ impl Desk {
             &self.positions,
             &self.placed,
             &self.order,
-            &self.expanded,
             &self.closed,
             Camera::default(),
             &mut Default::default(),
@@ -475,6 +470,57 @@ async fn one_press_is_one_step_and_what_changes_nothing_is_none() {
     desk.go(Way::Redo).await;
     desk.go(Way::Redo).await;
     assert_eq!(desk.setting(&number, "value"), json!(6));
+
+    let table = desk.add("table").await;
+    let steps = desk.steps();
+    let rows = |rows: usize| json!({"names":["a"], "rows":vec![["1"]; rows]});
+    let fill = |table: Value, top: i64| {
+        Values::from([("table".into(), table), ("top".into(), json!(top))])
+    };
+    let scroll = |top: i64| Values::from([("top".into(), json!(top))]);
+    desk.press([Edit::Set {
+        id: table.clone(),
+        values: scroll(1),
+        scrub: None,
+    }])
+    .await;
+    assert_eq!(desk.steps(), steps);
+    desk.press([Edit::Set {
+        id: table.clone(),
+        values: fill(rows(30), 2),
+        scrub: None,
+    }])
+    .await;
+    desk.press([Edit::Set {
+        id: table.clone(),
+        values: scroll(9),
+        scrub: None,
+    }])
+    .await;
+    assert_eq!(desk.steps(), [steps[0] + 1, 0]);
+    assert_eq!(
+        desk.picture().0["nodes"]
+            .as_array()
+            .unwrap()
+            .last()
+            .unwrap()["config"]["top"],
+        9
+    );
+    desk.go(Way::Undo).await;
+    assert_eq!(desk.setting(&table, "table"), json!(null));
+    assert_eq!(desk.setting(&table, "top"), json!(9));
+    desk.press([Edit::Set {
+        id: table.clone(),
+        values: scroll(4),
+        scrub: None,
+    }])
+    .await;
+    desk.go(Way::Redo).await;
+    assert_eq!(desk.setting(&table, "table"), rows(30));
+    assert_eq!(desk.setting(&table, "top"), json!(4));
+    desk.press([Edit::Delete(set([&table]))]).await;
+    desk.go(Way::Undo).await;
+    assert_eq!(desk.setting(&table, "top"), json!(4));
 }
 
 #[tokio::test]

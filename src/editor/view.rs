@@ -9,16 +9,15 @@ mod files;
 mod glimpse;
 mod group;
 mod hands;
+mod haul;
 mod instruments;
+mod kit;
 mod library;
 mod marks;
 mod menu;
 mod pictures;
 mod popup;
 mod print;
-pub(super) use instruments::picker::{
-    CHANNEL_HEIGHT, HEIGHT as COLOR_HEIGHT, SAMPLE_Y, WIDTH as COLOR_WIDTH,
-};
 mod remark;
 mod stash;
 mod strip;
@@ -46,6 +45,8 @@ use gpui::{
 use group::scaled;
 pub(super) use group::{ADD_INPUT, ADD_OUTPUT, clear_area};
 pub(super) use hands::Hands;
+pub(super) use haul::Haul;
+use kit::*;
 pub(super) use library::Tray;
 use marks::Dim;
 pub(super) use marks::{Pen, plate};
@@ -58,53 +59,9 @@ use std::{
     time::{Duration, Instant},
 };
 
-const BG: u32 = 0x101216;
-const PANEL: u32 = 0x191c22;
-const MUTED: u32 = 0xa1a9b9;
-const TEXT: u32 = 0xf1f4fa;
-const BLUE: u32 = 0x75baff;
-
-#[derive(Clone, Copy)]
-struct ButtonStyle {
-    fill: u32,
-    hover: u32,
-    ink: u32,
-}
-
-impl ButtonStyle {
-    const PRIMARY: Self = Self {
-        fill: BLUE,
-        hover: 0x98ccff,
-        ink: BG,
-    };
-    const SECONDARY: Self = Self {
-        fill: 0x2d333e,
-        hover: 0x404957,
-        ink: TEXT,
-    };
-
-    fn apply(self, button: Div) -> Div {
-        button
-            .bg(rgb(self.fill))
-            .text_color(rgb(self.ink))
-            .hover(move |s| s.bg(rgb(self.hover)))
-    }
-}
-
-fn row() -> Div {
-    div().flex().items_center()
-}
-fn column() -> Div {
-    div().flex().flex_col()
-}
-fn label(text: impl Into<String>) -> Div {
-    div().font_weight(FontWeight::SEMIBOLD).child(text.into())
-}
-fn muted(text: impl Into<String>) -> Div {
-    div()
-        .text_size(px(12.))
-        .text_color(rgb(MUTED))
-        .child(text.into())
+fn written(part: Div, scale: f32) -> Div {
+    part.text_size(px(13. * scale))
+        .text_color(rgb(instruments::INK))
 }
 
 type Light = (Flow, Rc<Trail>);
@@ -122,21 +79,42 @@ fn outlines(scale: f32, colors: [Option<gpui::Hsla>; 2]) -> impl Iterator<Item =
     })
 }
 
+#[derive(Clone, Copy, PartialEq)]
+enum Cut {
+    Whole,
+    Case,
+    Face,
+}
+
 #[derive(Clone, Copy)]
 enum Guise {
     Live,
+    Case,
     Preview,
     Stocked(f32),
 }
 
 impl Editor {
-    fn card(&self, id: &str, cx: &mut Context<Self>) -> Div {
+    fn card(&self, id: &str, cut: Cut, cx: &mut Context<Self>) -> Option<Div> {
         let data = self.card_data(id);
-        match self.place_of(id).expect("a card of the graph") {
-            Place::Node(node) => self.render_card(data, &node.kind, Guise::Live, cx),
-            Place::Group(group) => self.group_card(data, group, cx),
-            Place::Inlet(_) | Place::Outlet(_) => self.panel_card(data, cx),
-        }
+        Some(
+            match (self.place_of(id).expect("a card of the graph"), cut) {
+                (Place::Node(node), Cut::Whole) => {
+                    self.render_card(data, &node.kind, Guise::Live, cx)
+                }
+                (Place::Node(node), Cut::Case) => {
+                    self.render_card(data, &node.kind, Guise::Case, cx)
+                }
+                (Place::Node(_), Cut::Face) => self.face(data, cx),
+                (_, Cut::Face) => return None,
+                (Place::Group(group), _) => self.group_card(data, group, cx),
+                (Place::Inlet(_) | Place::Outlet(_), _) => self.panel_card(data, cx),
+            },
+        )
+    }
+
+    fn face(&self, data: CardData<'_>, cx: &mut Context<Self>) -> Div {
+        written(self.body(data, cx), self.camera.scale())
     }
 
     fn render_card(
@@ -146,37 +124,38 @@ impl Editor {
         guise: Guise,
         cx: &mut Context<Self>,
     ) -> Div {
-        let preview = !matches!(guise, Guise::Live);
+        let preview = !matches!(guise, Guise::Live | Guise::Case);
         let definition = &self.worker.library[kind];
         let id = data.id;
         let spec = data.spec;
         let scale = self.camera.scale();
         let unit = |n| px(n * scale);
         let chosen = match guise {
-            Guise::Live => f32::from(u8::from(self.chosen(data))),
+            Guise::Live | Guise::Case => f32::from(u8::from(self.chosen(data))),
             Guise::Preview => 1.,
             Guise::Stocked(lift) => lift,
         };
-        let layout = &data.layout.ports;
         let issues = if preview {
             vec![]
         } else {
             self.issues(id, definition)
         };
-        let name = &definition.metadata.name;
+        let rolls = self.film_share(id).filter(|_| !preview);
+        let name = spec.labels.title.as_ref();
+        let name = name.unwrap_or(&definition.metadata.name);
         let title = data.layout.short_title.as_ref();
         let header = instruments::header(
             image(&definition.icon).size(unit(16.)),
             instruments::title(title.unwrap_or(name), scale),
-            data.layout.header.size.height,
+            data.layout,
             scale,
-            layout.inset,
         )
         .when(title.is_some() && !preview, |s| {
             s.relative().children(self.full_title(id, name))
         })
         .children(self.item_counters(data, preview, cx))
-        .when(issues.is_empty(), |s| {
+        .children(rolls.map(|share| self.film_ring(id, share, cx)))
+        .when(issues.is_empty() && rolls.is_none(), |s| {
             let busy = data.display.is_some_and(|display| display.busy);
             s.child(if busy {
                 instruments::busy_lamp(scale)
@@ -195,35 +174,30 @@ impl Editor {
         let mut items = data.display.iter().flat_map(|display| &display.item);
         let piled = items.any(|(_, count)| *count > 1);
         let mut card = self
-            .shell(housing, data.layout, cx)
+            .shell(housing, cx)
+            .child(self.rails(data.layout))
             .when(piled, |s| instruments::pile(s, scale))
             .child(header)
-            .child(
-                self.body(data, definition, cx)
-                    .id(gpui::SharedString::from(if preview {
-                        format!("preview:{kind}")
-                    } else {
-                        format!("card:{id}")
-                    })),
-            )
+            .when(!matches!(guise, Guise::Case), |s| {
+                let face = self.face(data, cx);
+                s.child(face.id(gpui::SharedString::from(if preview {
+                    format!("preview:{kind}")
+                } else {
+                    format!("card:{id}")
+                })))
+            })
             .children(outlines(
                 scale,
                 [
-                    self.trouble(id, &issues),
+                    self.hauls_to(id)
+                        .then(|| rgb(MINT).into())
+                        .or_else(|| self.trouble(id, &issues)),
                     (chosen > 0.).then(|| gpui::Hsla::from(rgb(BLUE)).opacity(chosen)),
                 ],
             ))
             .children(self.port_labels(data, !preview, false, cx));
-        for (i, group) in spec.variadic.values().enumerate() {
-            let row = self.spare_row(data, true, spec.inputs.len() + i);
-            card = card.child(row.when(!group.pinned.is_empty(), |s| {
-                s.child(
-                    muted(format!("{} pinned", group.pinned.len()))
-                        .text_color(rgb(instruments::LEGEND))
-                        .text_size(unit(12.))
-                        .flex_none(),
-                )
-            }));
+        for i in 0..spec.variadic.len() {
+            card = card.child(self.spare_row(data, true, spec.inputs.len() + i));
         }
         if preview {
             let jacks = self.sockets(data, None).into_iter();
@@ -238,6 +212,20 @@ impl Editor {
                     .cursor(CursorStyle::ClosedHand),
             )
         })
+    }
+
+    fn film_ring(&self, id: &str, share: f32, cx: &mut Context<Self>) -> Div {
+        let stop = cx.listener(|this, _: &MouseDownEvent, _, cx| {
+            cx.stop_propagation();
+            this.stop_film(cx);
+        });
+        let area = div().absolute().inset_0();
+        let hint = controls::full_label(area, format!("film:{}", self.spot(id)), "Stop the film");
+        instruments::ring(share, self.camera.scale())
+            .relative()
+            .cursor_pointer()
+            .child(hint)
+            .on_mouse_down(MouseButton::Left, stop)
     }
 
     fn item_counters(&self, data: CardData<'_>, still: bool, cx: &mut Context<Self>) -> Vec<Div> {
@@ -296,26 +284,25 @@ impl Editor {
         picks[level] = item;
     }
 
-    fn shell(&self, housing: gemma::Housing, layout: &CardLayout, cx: &mut Context<Self>) -> Div {
+    fn shell(&self, housing: gemma::Housing, cx: &mut Context<Self>) -> Div {
         let scale = self.camera.scale();
-        let seams: Vec<_> = layout.seams().collect();
-        let height = layout.bounds.size.height;
-        Self::part_of_canvas(instruments::case(housing, scale, height, &seams), cx)
-            .text_size(px(13. * scale))
-            .text_color(rgb(instruments::INK))
-            .capture_any_mouse_down(cx.listener(|this, e: &MouseDownEvent, window, cx| {
+        let case = instruments::chassis(housing, scale);
+        written(Self::part_of_canvas(case, cx), scale).capture_any_mouse_down(cx.listener(
+            |this, e: &MouseDownEvent, window, cx| {
                 if e.button == MouseButton::Left && this.wire_source.is_some() {
                     this.start(e, window, cx);
                     cx.stop_propagation();
                 }
-            }))
-            .children(instruments::separators(
-                scale,
-                layout.ports.inset,
-                layout.grooves(),
-                height,
-                &seams,
-            ))
+            },
+        ))
+    }
+
+    fn rails(&self, layout: &CardLayout) -> impl IntoElement + use<> {
+        instruments::grooves(
+            self.camera.scale(),
+            layout.ports.inset,
+            [true, false].map(|input| layout.rail(input)),
+        )
     }
 
     fn part_of_canvas(element: Div, cx: &mut Context<Self>) -> Div {
@@ -328,8 +315,9 @@ impl Editor {
     }
 
     fn full_title(&self, id: &str, name: &str) -> Option<impl IntoElement + use<>> {
-        let inset = px(INSET * self.camera.scale());
-        let area = div().absolute().top_0().bottom_0().left(inset).right(inset);
+        let [left, right] =
+            [true, false].map(|input| self.layouts[id].inner(input) * self.camera.scale());
+        let area = div().absolute().top_0().bottom_0().left(left).right(right);
         (self.drag.is_none() && self.wire_source.is_none())
             .then(|| controls::full_label(area, format!("title:{}", self.spot(id)), name))
     }
@@ -367,9 +355,6 @@ impl Editor {
         let mut jacks = Vec::new();
         for (input, ports) in [(true, &data.spec.inputs), (false, &data.spec.outputs)] {
             for (i, name) in ports.keys().enumerate() {
-                if data.layout.hidden.contains(&(input, i)) {
-                    continue;
-                }
                 let mount = held
                     .and_then(|held| held.get(input, name))
                     .unwrap_or_else(|| cable::Port::new(input, false).into());
@@ -417,7 +402,7 @@ impl Editor {
         let tint = if hovered || self.offers(input) {
             BLUE
         } else {
-            0x95adc6
+            MUTED
         };
         Jack {
             face: Face::Spare(mount.is_none().then_some(tint)),
@@ -442,29 +427,19 @@ impl Editor {
             };
             legend.index >= ports.len() && self.offers(legend.input)
         };
-        self.wire_source.is_some() && self.layouts[id].shown().any(spare)
+        self.wire_source.is_some() && self.layouts[id].legends.iter().any(spare)
     }
 
     fn spare_row(&self, data: CardData<'_>, input: bool, slot: usize) -> Div {
         let layout = &data.layout.ports;
-        let unit = |n| px(n * self.camera.scale());
-        let center = layout.offset(input, slot) * self.camera.scale();
-        row()
-            .absolute()
-            .top(center.y - unit(PORT_RADIUS))
-            .h(unit(2. * PORT_RADIUS))
-            .map(|s| {
-                if input {
-                    s.left(center.x - unit(PORT_RADIUS)).right(unit(INSET))
-                } else {
-                    s.left(unit(INSET))
-                        .right(unit(layout.inset - PORT_RADIUS))
-                        .flex_row_reverse()
-                }
-            })
+        let jack = layout.offset(input, slot);
+        let bounds = Bounds::from_corners(
+            jack - pos(PORT_RADIUS, PORT_RADIUS),
+            jack + pos(PORT_RADIUS, layout.foot(input, slot)),
+        );
+        cards::place(div(), scaled(bounds, self.camera.scale()))
             .cursor_pointer()
             .when(self.offers(input), |s| s.cursor(CursorStyle::Crosshair))
-            .justify_end()
     }
 
     fn port_labels(
@@ -486,18 +461,7 @@ impl Editor {
         let items = data.display.map(|display| &display.item);
         let each = items.and_then(|items| Some(items.first()?.1));
         let each = each.filter(|_| live && !data.spec.spread.is_empty());
-        let jack = |legend: &layout::Legend| data.layout.ports.offset(false, legend.index);
-        let shown = data.layout.shown().filter(|l| each.is_some() && !l.input);
-        let mut outputs: Vec<_> = shown.collect();
-        outputs.sort_by(|a, b| jack(a).y.partial_cmp(&jack(b).y).unwrap());
-        let alone = outputs.len() == 1;
         let line = |text: String| div().whitespace_nowrap().child(text);
-        let tally = |count: Option<usize>, ink| {
-            let list = symbol("list.svg", px(print.sign() * scale), ink);
-            let number = count.map(|count| line(words::short(count)));
-            let gap = px(layout::SIGN_GAP * scale);
-            row().gap_x(gap).child(list).children(number)
-        };
         let printed = |ink| {
             div()
                 .map(|s| {
@@ -530,36 +494,54 @@ impl Editor {
                 && let target = super::controls::Target::new(data.id, name)
                 && let Some(field) = self.name_field(&target, print.size, scale, cx)
             {
-                let height = px(layout::CONTROL_HEIGHT);
-                let bounds = Bounds::centered_at(bounds.center(), size(bounds.size.width, height));
+                let [left, right] =
+                    [true, false].map(|input| data.layout.inner(input) - px(layout::GAP));
+                let (left, right) = if legend.input {
+                    (bounds.left(), data.layout.bounds.right() - right)
+                } else {
+                    (left, bounds.right())
+                };
+                let height = px(print.line + 2. * layout::TIGHT_GAP);
+                let bounds = Bounds::new(
+                    point(left, bounds.top() - px(layout::TIGHT_GAP)),
+                    size(right - left, height),
+                );
                 return cards::place(div(), scaled(bounds, scale)).child(field.size_full());
             }
             let lit = live && self.hovers(data.id, port, legend.input)
                 || live && name.is_none() && self.offers(legend.input);
             let count = lists
                 .and_then(|lists| lists.length(data.id, legend.input, port, data.display))
-                .or(each.filter(|_| alone && !legend.input).map(Some));
+                .or(each.filter(|_| !legend.input).map(Some));
             let ink = if lit { print.lit } else { print.ink };
-            let (last, first) = legend.lines.split_last().expect("a line of text");
-            let end = row()
-                .w_full()
-                .flex_wrap()
-                .gap_x(px(3. * scale))
-                .when(!legend.input, |s| s.justify_end())
-                .child(line(last.clone()))
-                .children(count.map(|count| tally(count, ink)));
-            let bounds = Bounds::new(
-                bounds.origin - pos(0., print.line),
-                bounds.size + size(px(0.), px(2. * print.line)),
-            );
+            let tally = count.map(|count| {
+                let list = symbol("list.svg", px(print.sign() * scale), ink);
+                let brief = count.is_none_or(|count| count < 1000);
+                let number = count.map(|count| line(words::short(count)));
+                let side = (bounds.size.width * 0.5 + px(PORT_RADIUS - 3.)) * scale;
+                let above = -px(2. * PORT_RADIUS + 4.) * scale;
+                row()
+                    .absolute()
+                    .top(above)
+                    .text_size(px(print.tally * scale))
+                    .map(|s| {
+                        if legend.input {
+                            s.left(side)
+                        } else {
+                            s.right(side)
+                        }
+                    })
+                    .gap_x(px(layout::SIGN_GAP * scale))
+                    .children(brief.then_some(list))
+                    .children(number)
+            });
             let label = printed(ink)
                 .flex()
                 .flex_col()
-                .relative()
-                .w_full()
-                .when(!legend.input, |s| s.items_end())
-                .children(first.iter().cloned().map(line))
-                .child(end)
+                .items_center()
+                .size_full()
+                .children(legend.lines.iter().cloned().map(line))
+                .children(tally)
                 .when(legend.clipped && live && quiet, |s| {
                     let area = div().absolute().inset_0();
                     let id = format!("legend:{}:{}:{port}", self.spot(data.id), legend.input);
@@ -582,42 +564,9 @@ impl Editor {
                             }),
                         )
                 });
-            cards::place(column(), scaled(bounds, scale))
-                .justify_center()
-                .child(label)
+            cards::place(label, scaled(bounds, scale))
         };
-        let shared = each
-            .filter(|_| !alone)
-            .zip(outputs.first().zip(outputs.last()));
-        let bus = shared.map(|(count, (top, end))| {
-            let groove = data.layout.legend_bounds(top).left() - px(print.gap);
-            let half = px(0.5 * print.line);
-            let room = (half * top.lines.len() as f32).max(px(PORT_RADIUS));
-            let start = point(groove, jack(top).y - room - px(7.) - half);
-            let reach = point(px(0.), px(PORT_RADIUS + 4.));
-            let bounds = Bounds::from_corners(start, jack(end) + reach);
-            let sign = tally(Some(count), print.ink).flex_none();
-            let line = || div().border_color(rgb(print.ink));
-            let edge = || line().border_t(px(scale)).mt(half * scale);
-            let corner = px(4. * scale);
-            let upper = edge().flex_1().h(corner);
-            let lower = line().w_full().flex_1().border_b(px(scale));
-            cards::place(printed(print.ink), scaled(bounds, scale))
-                .flex()
-                .flex_col()
-                .child(
-                    row()
-                        .flex_none()
-                        .items_start()
-                        .h(half * scale + corner)
-                        .gap(px(3. * scale))
-                        .child(edge().w(px(5. * scale)).flex_none())
-                        .child(sign)
-                        .child(upper.border_r(px(scale)).rounded_tr(corner)),
-                )
-                .child(lower.border_r(px(scale)).rounded_br(corner))
-        });
-        data.layout.shown().map(label).chain(bus).collect()
+        data.layout.legends.iter().map(label).collect()
     }
 
     fn port_tooltip(&self, view: gpui::Size<Pixels>) -> Option<impl IntoElement> {
@@ -664,17 +613,11 @@ impl Editor {
                 .anchor(corner)
                 .snap_to_window_with_margin(px(8.))
                 .child(
-                    row()
+                    tip()
+                        .flex()
+                        .items_center()
                         .max_w(px(420.).min(view.width - px(16.)))
-                        .px(px(9.))
-                        .py(px(5.))
                         .gap(px(6.))
-                        .rounded(px(6.))
-                        .border_1()
-                        .border_color(rgb(0x41546a))
-                        .bg(rgb(PANEL))
-                        .shadow_md()
-                        .text_size(px(12.))
                         .child(label(name).text_color(rgb(BLUE)).truncate())
                         .children(kind.map(|kind| muted(kind).min_w_0().truncate()))
                         .when(
@@ -735,25 +678,12 @@ impl Editor {
             })
             .snap_to_window_with_margin(px(8.))
             .child(
-                column()
-                    .max_w(px(370.).min(view.width - px(16.)))
-                    .px(px(11.))
-                    .py(px(7.))
-                    .gap(px(3.))
-                    .rounded(px(7.))
-                    .border_1()
-                    .border_color(rgb(0x41546a))
-                    .bg(rgb(PANEL))
-                    .shadow_md()
+                tip()
+                    .max_w(px(420.).min(view.width - px(16.)))
                     .child(
                         row()
                             .gap(px(8.))
-                            .child(
-                                label(name)
-                                    .text_color(rgb(BLUE))
-                                    .text_size(px(12.))
-                                    .truncate(),
-                            )
+                            .child(label(name).text_color(rgb(BLUE)).truncate())
                             .children(kind.map(|kind| muted(kind).truncate())),
                     )
                     .child(
@@ -868,17 +798,30 @@ impl Editor {
 
 impl Editor {
     fn canvas_focused(&self, cx: &gpui::App) -> bool {
+        self.popup.is_none() && self.canvas_shown(cx)
+    }
+
+    fn canvas_shown(&self, cx: &gpui::App) -> bool {
         let files = self.file_bar.read(cx);
-        self.picker.is_none()
-            && !self.authoring.editing()
-            && self.popup.is_none()
-            && !files.filing()
-            && !files.gallery()
+        self.picker.is_none() && !self.authoring.editing() && !files.filing() && !files.gallery()
     }
 
     fn raised(&self, now: Instant, cx: &gpui::App) -> f32 {
         let gallery = self.gallery.read(cx).travel(now);
         gallery.max(self.browser.read(cx).travel(now))
+    }
+
+    pub(crate) fn bind_keys(cx: &mut gpui::App) {
+        use controls::{NextField, PreviousField, TYPING_CONTEXT};
+        use gpui::KeyBinding;
+        use library::{CANVAS_CONTEXT, OpenLibrary, ReplaceNode};
+        let (canvas, typing) = (Some(CANVAS_CONTEXT), Some(TYPING_CONTEXT));
+        cx.bind_keys([
+            KeyBinding::new("tab", OpenLibrary, canvas),
+            KeyBinding::new("shift-tab", ReplaceNode, canvas),
+            KeyBinding::new("tab", NextField, typing),
+            KeyBinding::new("shift-tab", PreviousField, typing),
+        ]);
     }
 
     fn canvas_free(&self) -> bool {
@@ -895,7 +838,6 @@ impl Render for Editor {
         self.restore_focus(window, cx);
         let now = Instant::now();
         self.advance_animation(now);
-        let sliding = self.advance_section(now);
         let (mechanical, relayout) = self.cables.advance(now);
         if relayout {
             self.relayout();
@@ -979,7 +921,7 @@ impl Render for Editor {
             .forget(self.worker.snapshot.graph.connections.len());
         let moving = self.moving(&mut connections, aim.as_ref());
         let ports = connections.by_card();
-        if mechanical || sliding || guiding || diving {
+        if mechanical || guiding || diving {
             cx.on_next_frame(window, |this, _, cx| this.redraw(cx));
         }
         let label_due = self
@@ -1019,7 +961,8 @@ impl Render for Editor {
                 let paint = move |_, (), window: &mut Window, cx: &mut gpui::App| {
                     window.handle_input(&focus, typing, cx);
                 };
-                s.child(canvas(|_, _, _| (), paint).absolute().size_0())
+                let ear = canvas(|_, _, _| (), paint).absolute().size_0();
+                Self::typing_shortcuts(s, cx).child(ear)
             })
             .when(self.canvas_focused(cx) && self.canvas_free(), |s| {
                 Self::library_shortcuts(s, cx)
@@ -1054,7 +997,7 @@ impl Render for Editor {
             }))
             .capture_key_down(cx.listener(Self::authoring_key))
             .on_key_down(cx.listener(|this, e: &KeyDownEvent, window, cx| {
-                if !this.canvas_focused(cx) {
+                if !this.canvas_focused(cx) && !this.panel_open() {
                     return;
                 }
                 if this.edit_key(e, cx)
@@ -1109,8 +1052,9 @@ impl Render for Editor {
                 s.child(self.add_button(now, cx))
             })
             .children(flying)
-            .children(self.remark(cx))
             .children(popup)
+            .children(self.remark(view, cx))
+            .child(Self::haulage(cx))
             .when_some(self.film.as_ref(), |s, film| {
                 s.child(
                     row()

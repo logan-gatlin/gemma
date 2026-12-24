@@ -33,6 +33,7 @@ export default {
   inputs: { path: path(), start: input(number(), 0), end: input(number(), 1), offset: input(number(), 0) },
   outputs: { path: path() },
   config: { contours: "turn", square: 100 },
+  view: ["square"],
   validate: { contours: choice(...Object.keys(orders)), square: squareRule },
   pixels: false,
   execute({ inputs, config }) {

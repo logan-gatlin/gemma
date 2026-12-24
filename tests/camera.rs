@@ -1,9 +1,7 @@
-mod common;
-mod shown;
-use common::library_node;
+use crate::common::library_node;
+use crate::shown::look;
 use gemma::{Engine, Graph, MediaBuffer, Values};
 use serde_json::{Value, json};
-use shown::look;
 use std::time::Duration;
 
 const ROOT: &str = env!("CARGO_MANIFEST_DIR");

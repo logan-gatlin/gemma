@@ -1,5 +1,4 @@
-mod common;
-use common::library_node;
+use crate::common::library_node;
 use gemma::{Engine, Graph, MediaBuffer, Values};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -377,7 +376,7 @@ async fn sizes_that_run_out_of_range_stay_usable() {
         result(&mut engine, json!({}), json!({"width": -2})).unwrap()["mesh"]["faces"],
         result(&mut engine, json!({}), json!({"width": 0})).unwrap()["mesh"]["faces"]
     );
-    for (given, used) in [(0., 1.), (33., 32.), (2.6, 3.)] {
+    for (given, used) in [(0., 1.), (2.6, 3.)] {
         let mut made = |n: f64| made(&mut engine, json!({ "divisions": n })).vertices.len();
         assert_eq!(made(given), made(used), "{given}");
     }

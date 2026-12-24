@@ -1,8 +1,7 @@
 use super::{
-    files::{AMBER, Command as File, EDGE, LIT, TOP},
-    popup::{Face, popup_panel},
+    files::{Command as File, Errand, TOP},
+    popup::Face,
     stash::Thing,
-    strip::action,
     *,
 };
 use crate::editor::{
@@ -22,7 +21,6 @@ use std::{path::PathBuf, sync::Arc};
 const SPEEDS: [f64; 5] = [0.25, 0.5, 1., 2., 4.];
 const RATES: [u32; 4] = [60, 120, 240, 1000];
 pub(super) const WIDTH: f32 = 300.;
-pub(super) const DIM: u32 = 0x5d6675;
 const LINE: f32 = 32.;
 const PHOTO: gpui::Size<f32> = gpui::Size {
     width: 40.,
@@ -102,6 +100,8 @@ pub(super) enum Item {
     Factory(Vec<String>),
     Wear(String, Arc<Saved>),
     Save(Vec<String>),
+    Order(Errand, Endpoint),
+    StopFilm,
     Browse(String),
     Edit(String),
     Put(String, bool),
@@ -111,6 +111,7 @@ pub(super) enum Item {
     Folder(PathBuf),
     Remove(Thing),
     Device(Target, String),
+    Screen(Target),
 }
 
 impl Item {
@@ -159,7 +160,7 @@ impl Choice {
         Self { keys, ..self }
     }
 
-    fn able(self, able: bool) -> Self {
+    pub fn able(self, able: bool) -> Self {
         Self { able, ..self }
     }
 
@@ -378,7 +379,10 @@ impl Editor {
                 Choice::new(Item::Packages, "Packages").into(),
             ],
             Whose::Canvas => self.canvas_lines(cx),
-            Whose::Cards(cards) => self.card_lines(cards),
+            Whose::Cards(cards) => {
+                let at = self.popup.as_ref().map(|popup| popup.at);
+                self.card_lines(cards, at.unwrap_or_default())
+            }
             Whose::Thing(thing) => self.thing_lines(thing, cx),
             Whose::Device(target, of, found) => self.device_lines(target, *of, found),
         }
@@ -486,7 +490,7 @@ impl Editor {
 
     fn canvas_lines(&self, cx: &gpui::App) -> Vec<Line> {
         let mut lines = vec![Choice::new(Item::AddNode, "Add node").keys("Tab").into()];
-        if self.clipped(cx).is_some() {
+        if self.clipped(cx).is_some() || self.clipped_files(cx).is_some() {
             let paste = Choice::new(Item::Transfer(Transfer::Paste), "Paste");
             lines.push(paste.keys("Ctrl+V").into());
         }
@@ -623,6 +627,8 @@ impl Editor {
                 self.worker.queue(Edit::Fit(Box::new(Fit { saved, goal })));
             }
             Item::Save(cards) => self.name_saved(cards, at, window, cx),
+            Item::Order(errand, from) => self.begin_order(errand, from, window, cx),
+            Item::StopFilm => self.stop_film(cx),
             Item::Browse(kind) => self.browse_variants(kind, window, cx),
             Item::Edit(kind) => self.edit_node(&kind, window, cx),
             Item::Put(kind, agreed) => self.put_in_library(&kind, agreed, at, cx),
@@ -635,6 +641,7 @@ impl Editor {
                 self.worker
                     .set_field(&target.node, &target.key, name.into());
             }
+            Item::Screen(target) => self.choose_screen(target, at, window, cx),
         }
         cx.notify();
     }
@@ -813,7 +820,7 @@ impl Editor {
                             field.child(input.text_size(px(12.)))
                         });
                         let apply = (!choice.text.is_empty())
-                            .then(|| action(&choice.text, false, cx, Self::submit_typing));
+                            .then(|| button(&choice.text, false, cx, Self::submit_typing));
                         let line = super::row().px(px(9.)).gap(px(6.));
                         line.children(input).children(apply)
                     }
@@ -824,7 +831,8 @@ impl Editor {
                 choices.scroll.scroll_to_item(row);
             }
         }
-        let panel = popup_panel()
+        let panel = sheet()
+            .p(px(7.))
             .id("choices")
             .w(px(WIDTH))
             .max_h(most)

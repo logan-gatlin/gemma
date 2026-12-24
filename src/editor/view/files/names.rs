@@ -1,5 +1,7 @@
 use std::path::{Component, Path, PathBuf, is_separator};
 
+const LONGEST: f64 = 24. * 3600.;
+
 fn plain(text: &str) -> String {
     let text = text.trim().trim_matches(['"', '\'']);
     let Some(address) = text.strip_prefix("file://") else {
@@ -81,9 +83,53 @@ pub fn known(path: &Path) -> String {
     }
 }
 
+pub fn seconds(text: &str) -> Option<f64> {
+    let text = text.trim().trim_end_matches('s').trim_end();
+    let mut parts = text.split(':');
+    let mut seconds: f64 = parts.next_back()?.trim().parse().ok()?;
+    for (part, unit) in parts.rev().zip([60., 3600.]) {
+        seconds += unit * f64::from(part.trim().parse::<u32>().ok()?);
+    }
+    let fits = text.matches(':').count() < 3 && !text.starts_with('-');
+    (fits && seconds > 0. && seconds <= LONGEST).then_some(seconds)
+}
+
+pub fn length(seconds: f64) -> String {
+    let hundredths = (seconds.clamp(0.01, LONGEST) * 100. - 1e-6).ceil() as u64;
+    let (minutes, rest) = (hundredths / 6000, hundredths % 6000);
+    let (whole, part) = (rest / 100, rest % 100);
+    let part = match part {
+        0 => String::new(),
+        part => format!(".{part:02}").trim_end_matches('0').to_owned(),
+    };
+    match (minutes / 60, minutes % 60) {
+        (0, 0) => format!("{whole}{part} s"),
+        (0, minutes) => format!("{minutes}:{whole:02}{part}"),
+        (hours, minutes) => format!("{hours}:{minutes:02}:{whole:02}{part}"),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_length_reads_back_as_it_is_written() {
+        for (seconds, text) in [
+            (10., "10 s"),
+            (0.5, "0.5 s"),
+            (60., "1:00"),
+            (183.2701, "3:03.28"),
+            (3725., "1:02:05"),
+        ] {
+            assert_eq!(length(seconds), text);
+            assert!((super::seconds(text).unwrap() - seconds).abs() < 0.01);
+        }
+        assert_eq!(super::seconds("90"), Some(90.));
+        for wrong in ["", "s", "0", "-3", "1:x", "1:2:3:4", "nan", "inf"] {
+            assert_eq!(super::seconds(wrong), None, "{wrong}");
+        }
+    }
 
     #[test]
     fn a_long_path_keeps_its_last_two_names() {

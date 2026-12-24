@@ -1,0 +1,19 @@
+{
+  "main": "shader",
+  "node": "Shader",
+  "about": "Add the grain of old film. Wire a clock to Time to keep it moving",
+  "workspace": {
+    "graph": {
+      "nodes": [
+        {
+          "id": "shader",
+          "kind": "@gemma/graphics#shader",
+          "config": {
+            "source": "name Film Grain;\ninput image: picture;\ninput strength: f32 = 0.2, 0 to 1 %;\ninput grain: f32 = 2, 1 to 10 px;\ninput time: f32;\n\nfn random(p: vec3f) -> f32 {\n  let q = fract(p * vec3f(0.1031, 0.1030, 0.0973));\n  let r = q + dot(q, q.yzx + 33.33);\n  return fract((r.x + r.y) * r.z);\n}\n\nfn draw(at: vec2f) -> vec4f {\n  let c = toScreen(look(image, at));\n  let p = at / max(grain, 1);\n  let frame = floor(time * 24);\n  var noise = 0.0;\n  var sum = 0.0;\n  for (var y = -1; y <= 1; y++) {\n    for (var x = -1; x <= 1; x++) {\n      let cell = floor(p) + vec2f(f32(x), f32(y));\n      let d = p - cell - 0.5;\n      let part = exp(-3 * dot(d, d));\n      noise += part * (random(vec3f(cell, frame)) + random(vec3f(cell, frame + 0.5)) - 1);\n      sum += part * part;\n    }\n  }\n  let middle = 0.25 + 3 * c.rgb * (1 - min(c.rgb, vec3f(1)));\n  return toLight(vec4f(max(c.rgb + strength * middle * noise / sqrt(sum), vec3f(0)), c.a));\n}"
+          }
+        }
+      ],
+      "connections": []
+    }
+  }
+}

@@ -8,6 +8,10 @@
     "./layouts.js": "./layouts.js",
     "./attachment.js": "./attachment.js"
   },
+  "dependencies": {
+    "draco3dgltf": "1.5.9",
+    "meshoptimizer": "1.3.0"
+  },
   "peerDependencies": {
     "@gemma/core": "^0.1.0",
     "@gemma/graphics": "^0.1.0",
@@ -39,6 +43,8 @@
       "apply-transform": "./apply-transform.js",
       "parent": "./parent.js",
       "mesh": "./mesh.js",
+      "model": "./model.js",
+      "animation": "./animation.js",
       "attach-to-surface": "./attach-to-surface.js",
       "wrap-drawing": "./wrap-drawing.js",
       "distribute": "./distribute.js",

@@ -30,16 +30,20 @@ function lines(divisions, round) {
 
 const pointOf = (side, s, t, round) => round ? unit(onCube(side, s, t)) : onCube(side, s, t);
 
-function remember(cache, limit, key, build) {
+const weigh = ({ vertices, face }) => vertices ?? face.length;
+function remember(cache, key, build) {
   const result = cache.get(key) ?? build();
   cache.delete(key);
+  let room = 1e6 - weigh(result);
+  [...cache].reverse().forEach(([old, made], i) => {
+    if (i > 6 || (room -= weigh(made)) < 0) cache.delete(old);
+  });
   cache.set(key, result);
-  if (cache.size > limit) cache.delete(cache.keys().next().value);
   return result;
 }
 
 const patterns = new Map();
-const pattern = (shape, divisions) => remember(patterns, 8, shape + divisions, () => {
+const pattern = (shape, divisions) => remember(patterns, shape + divisions, () => {
   const round = shape === "Sphere", line = lines(divisions, round);
   return gridColumns((shape === "Plane" ? sides.slice(0, 1) : sides).map(side => ({
     id: side.id, columns: divisions, rows: divisions,
@@ -104,7 +108,7 @@ export const largest = 1e30;
 export function surfaceOf(shape, size, divisions) {
   if (divisions === null || size.includes(null) || Math.max(...size) > largest) return null;
   const settings = [shape, size.map(n => Math.max(0, n)), divisions];
-  return remember(recent, 8, JSON.stringify(settings), () => build(...settings));
+  return remember(recent, JSON.stringify(settings), () => build(...settings));
 }
 
 export const previewBox = () => surfaceOf("Box", [1, 1, 1], 1);

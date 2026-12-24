@@ -1,6 +1,5 @@
 import { array, boolean, input, instruments, number, ui } from "@gemma/core";
 import { learn, parted, plate, width } from "./learn.js";
-import { height, nameOf, piano } from "./piano.js";
 
 const { amber, dim } = instruments;
 const bounds = { min: 1, max: 64 }, wish = { part: "Notes" };
@@ -37,11 +36,10 @@ function player(emit) {
   return { play, resize };
 }
 
-const strip = (output, values, paint) => ui.ports(ui.fixed(width, 26, instruments.face(width, 26, p => {
+const strip = (output, values, paint) => ui.ports(instruments.screen(26, p => {
   const wide = (width - 8) / values.length;
-  p.well(0, 0, width, 26);
   values.forEach((value, i) => paint(p, value, 4 + (i + 0.5) * wide, wide, i));
-})), { output });
+}, width), { output });
 
 export default {
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
@@ -71,11 +69,11 @@ export default {
     const tone = i => pressed[i] ? amber : dim;
     return [
       plate(parted(config.keyboard), { asked: ["Play a note", "on the keyboard to follow"] }),
-      ui.fixed(width, height, piano(new Set(pitch.filter((_, i) => pressed[i])))),
+      instruments.piano(width, new Set(pitch.filter((_, i) => pressed[i]))),
       learn("keyboard", { wish }),
       ui.number("voices", { format: "integer", ...bounds }),
       strip("pitch", pitch, (p, value, x, wide, i) => {
-        if (wide >= 24) p.text(x, 17.5, nameOf(value), tone(i), 11, "middle", wide - 2);
+        if (wide >= 24) p.text(x, 17.5, instruments.noteName(value), tone(i), 11, "middle", wide - 2);
         else p.draw.rect(x - wide * 0.35, 20 - (value / 127) * 14, wide * 0.7, 2, { fill: tone(i) });
       }),
       strip("velocity", velocity, ({ draw }, value, x, wide, i) => {

@@ -18,6 +18,7 @@ export default {
     pivot: input(vector(3), [0, 0, 0]),
   },
   config: { square: 1 },
+  view: ["square"],
   validate: { square: n => sizes.includes(n), scale: Array.isArray },
   outputs: { transform: transform(3), position: vector(3) },
   execute({ inputs }) {
@@ -33,7 +34,7 @@ export default {
       position: ports.position.value, rotation: ports.rotation.value, scale: read("scale"), pivot: read("pivot"),
       square: config.square, connected, whole: context.output("transform"), result: context.output("position"),
     });
-    const strip = key => ui.ports(ui.row([header(key, 100, 32), ...[0, 1, 2].map(i => graduation(context, key, i, 90, 32))],
+    const strip = key => ui.ports(ui.row([header(key, 100, instruments.jack), ...[0, 1, 2].map(i => graduation(context, key, i, 90, instruments.jack))],
       { gap: "joined" }), { input: key });
     return [
       ui.column([

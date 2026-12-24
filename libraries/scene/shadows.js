@@ -1,7 +1,7 @@
 import { vectors } from "@gemma/core";
 import { draw } from "@gemma/graphics/pass.js";
 import { createCamera, depthMatrix } from "./view.js";
-import { plain } from "./wgsl.js";
+import { casting } from "./wgsl.js";
 
 const { atan, ceil, floor, hypot, log2, max, min, PI, sqrt, tan } = Math, { minus, mix, plus, times } = vectors;
 const sides = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]], rim = 4, most = 8192;
@@ -9,7 +9,7 @@ const none = new Float32Array(new SharedArrayBuffer(112)), cache = new WeakMap()
 
 const sameList = (a, b) => a === b || !!a && !!b && a.length === b.length && a.every((n, i) => n === b[i]);
 const samePlace = (a, b) => a === b || !!a && !!b && ["origin", "x", "y", "z"].every(key => sameList(a[key], b[key]));
-const sameThing = (a, b) => a === b || (a.geometry ?? a) === (b.geometry ?? b) && samePlace(a.placement, b.placement) &&
+const sameThing = (a, b) => a === b || !!a && !!b && (a.geometry ?? a) === (b.geometry ?? b) && samePlace(a.placement, b.placement) &&
   a.material?.image === b.material?.image && a.material?.tint[3] === b.material?.tint[3];
 
 function viewsOf(lamp, center, radius, size) {
@@ -27,6 +27,9 @@ function viewsOf(lamp, center, radius, size) {
 export const sceneView = (matrix, camera, count, { width, height }, far = camera.far) => Float32Array.of(
   ...matrix, ...camera.eye, Number(camera.angle > 0), ...camera.forward, count, width, height, camera.near, far);
 
+export const drawn = ({ vertex, columns, width, count, instances, first, spots }) =>
+  ({ vertex, columns: Object.values(columns), wide: width === 4, count, instances, first, spots });
+
 function cast(objects, { parts, things, low, high }, lamps, eye) {
   const center = plus(eye, mix(low, high, 0.5)), radius = max(1e-3, hypot(...minus(high, low)) / 2);
   const total = lamps.reduce((sum, { mode }) => sum + (mode === "Point" ? sides.length : 1), 0);
@@ -35,17 +38,16 @@ function cast(objects, { parts, things, low, high }, lamps, eye) {
   const views = lamps.flatMap(lamp => viewsOf(lamp, center, radius, size))
     .map((view, i) => ({ ...view, area: [i % across * size, floor(i / across) * size, size, size] }));
   const { shadows } = draw({
-    ...sheet, targets: { shadows: "depth32f" }, codes: [plain], tables: [things, none, none], sheet: null, samples: 1, clear: [],
+    ...sheet, targets: { shadows: "depth32f" }, codes: [casting], tables: [things, none, none], sheet: null, samples: 1, clear: [],
     images: parts.map(part => part.art), views: views.map(({ camera, near, far, area }) =>
       ({ area, values: sceneView(depthMatrix(camera, eye, near, far), camera, 0, sheet) })),
-    parts: parts.map((part, i) => ({ code: 0, columns: Object.values(part.columns), wide: part.width === 4, images: [i, null],
-      count: part.count, instances: part.instances, first: part.first, solid: part.art || part.faint ? "gemmaCast" : null })),
+    parts: parts.map((part, i) => ({ ...drawn(part), code: 0, images: [i, null], solid: part.cut ? "gemmaCast" : null })),
   });
   return { objects, lamps, views, shadows };
 }
 
 function castFor(objects, scene, lamps, eye) {
-  const key = scene.parts[0].columns.position, known = cache.get(key) ?? [], told = JSON.stringify(lamps);
+  const [{ columns, spots }] = scene.parts, key = columns.position ?? spots, known = cache.get(key) ?? [], told = JSON.stringify(lamps);
   let found = known.find(entry => entry.told === told && entry.objects.length === objects.length && entry.objects.every((item, i) => sameThing(item, objects[i])));
   if (!found) cache.set(key, [found = { told, ...cast(objects, scene, lamps, eye) }, ...known.slice(0, 3)]);
   return found;

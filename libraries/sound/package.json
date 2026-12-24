@@ -19,6 +19,10 @@
       "speaker": "./speaker.js",
       "tone": "./tone.js",
       "sound-filter": "./sound-filter.js",
+      "echo": "./echo.js",
+      "room": "./room.js",
+      "sound-mix": "./sound-mix.js",
+      "pan": "./pan.js",
       "level": "./level.js",
       "spectrum": "./spectrum.js",
       "waveform": "./waveform.js"
