@@ -502,6 +502,7 @@ impl Editor {
     }
 
     pub(super) fn held_layer(&self, moving: Moving) -> impl IntoElement {
+        let Camera { pan, .. } = self.camera;
         let scale = self.camera.scale();
         div()
             .absolute()
@@ -516,8 +517,9 @@ impl Editor {
                 canvas(
                     |_, _, _| (),
                     move |bounds, _, window, _| {
+                        let origin = bounds.origin + pan;
                         for (path, _) in &moving.loose {
-                            path.paint(Look::LIVE, bounds.origin, window);
+                            path.paint(Look::LIVE, origin, window);
                         }
                         for (path, tip) in moving.loose {
                             let (head, turn) = match tip {
@@ -526,7 +528,7 @@ impl Editor {
                                 Tip::Output(turn) => (path.output_head(), turn),
                             };
                             Fitting {
-                                center: bounds.origin + head.shoulder,
+                                center: origin + head.shoulder,
                                 scale: path.paint_scale,
                             }
                             .loose(head, turn, window);

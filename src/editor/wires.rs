@@ -367,23 +367,65 @@ impl WirePath {
         length / self.scale
     }
 
-    fn samples(&self, spacing: f32, mut emit: impl FnMut(Pos, f32)) {
-        let mut next = 0.;
-        let mut distance = 0.;
+    fn trail(&self, covers: &[(&WirePath, lyon_geom::Box2D<f32>)]) -> Trail {
+        let own = self.bounds();
+        let mut hidden = vec![];
+        let mut over = vec![];
+        for (cover, area) in covers.iter().filter(|(_, area)| area.intersects(&own)) {
+            let radius = cover.shade();
+            over.clear();
+            cover.segments(|line| {
+                let area = line.bounding_box().inflate(radius, radius);
+                if area.intersects(&own) {
+                    over.push((*line, area));
+                }
+            });
+            let mut start = 0.;
+            self.segments(|line| {
+                let (length, extent) = (line.length(), line.bounding_box());
+                if area.intersects(&extent) {
+                    let near = over.iter().filter(|(_, area)| area.intersects(&extent));
+                    let parts = near.filter_map(|(over, _)| covered(line, over, radius));
+                    hidden.extend(parts.map(|(from, to)| (start + from, start + to)));
+                }
+                start += length;
+            });
+        }
+        hidden.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let mut hidden = hidden.into_iter().peekable();
+        let width = self.light_width();
+        let spacing = width * 0.38;
+        let (mut points, mut start, mut end) = (vec![], 0., f32::NEG_INFINITY);
         self.segments(|line| {
             let length = line.length();
-            while next < distance + length {
-                emit(
-                    line.sample((next - distance) / length).into(),
-                    next / self.scale,
-                );
-                next += spacing;
+            loop {
+                let at = points.len() as f32 * spacing;
+                if at >= start + length {
+                    break;
+                }
+                while let Some((_, to)) = hidden.next_if(|(from, _)| *from <= at) {
+                    end = to.max(end);
+                }
+                points.push((at > end).then(|| line.sample((at - start) / length).into()));
             }
-            distance += length;
+            start += length;
         });
+        Trail {
+            points,
+            step: spacing / self.scale,
+            width,
+        }
     }
 
-    pub fn light_width(&self) -> f32 {
+    fn cover(&self) -> (&Self, lyon_geom::Box2D<f32>) {
+        (self, self.bounds().inflate(self.shade(), self.shade()))
+    }
+
+    fn shade(&self) -> f32 {
+        (cable::RADIUS + 0.3) * self.paint_scale
+    }
+
+    fn light_width(&self) -> f32 {
         (2.2 * self.scale).max(1.)
     }
 
@@ -444,64 +486,78 @@ pub(super) fn polygon(
     }
 }
 
+fn covered(line: &LineSegment<f32>, over: &LineSegment<f32>, radius: f32) -> Option<(f32, f32)> {
+    let within = |start: f32, slope: f32, low: f32, high: f32| {
+        if slope == 0. {
+            return (low <= start && start <= high).then_some((f32::MIN, f32::MAX));
+        }
+        let (a, b) = ((low - start) / slope, (high - start) / slope);
+        Some((a.min(b), a.max(b)))
+    };
+    let length = line.length();
+    let (along, axis) = (line.to_vector() / length, over.to_vector() / over.length());
+    let away = line.from - over.from;
+    let beside = within(away.dot(axis), along.dot(axis), 0., over.length())
+        .zip(within(away.cross(axis), along.cross(axis), -radius, radius))
+        .map(|(a, b)| (a.0.max(b.0), a.1.min(b.1)))
+        .filter(|(from, to)| from <= to);
+    let around = |end: lyon_geom::Point<f32>| {
+        let away = line.from - end;
+        let middle = -away.dot(along);
+        let reach = radius * radius - away.cross(along).powi(2);
+        (reach >= 0.).then(|| (middle - reach.sqrt(), middle + reach.sqrt()))
+    };
+    let parts = [beside, around(over.from), around(over.to)];
+    let (from, to) = parts
+        .into_iter()
+        .flatten()
+        .reduce(|a, b| (a.0.min(b.0), a.1.max(b.1)))?;
+    let (from, to) = (from.max(0.), to.min(length));
+    (from <= to).then_some((from, to))
+}
+
+pub(super) struct Trail {
+    points: Vec<Option<Pos>>,
+    step: f32,
+    width: f32,
+}
+
 #[derive(Default)]
 pub(super) struct Lights {
     routes: Vec<(WirePath, bool)>,
-    view: gpui::Size<Pixels>,
-    points: Vec<Rc<Vec<(Pos, f32)>>>,
+    trails: Vec<Rc<Trail>>,
 }
 
 impl Lights {
-    const CELL: f32 = 2.;
-
-    pub fn update(&mut self, routes: Vec<(WirePath, bool)>, view: gpui::Size<Pixels>) {
-        if self.view == view && self.routes == routes {
+    pub fn update<'a>(
+        &mut self,
+        routes: impl ExactSizeIterator<Item = (&'a WirePath, bool)> + Clone,
+    ) {
+        let known = self.routes.len() == routes.len();
+        let mut pairs = self.routes.iter().zip(routes.clone());
+        if known && pairs.all(|((path, lit), new)| (path, *lit) == new) {
             return;
         }
-        let columns = (f32::from(view.width) / Self::CELL).ceil().max(0.) as usize;
-        let rows = (f32::from(view.height) / Self::CELL).ceil().max(0.) as usize;
-        let cell = |x: f32, y: f32| {
-            let (x, y) = (x / Self::CELL, y / Self::CELL);
-            (x >= 0. && y >= 0. && x < columns as f32 && y < rows as f32)
-                .then(|| y as usize * columns + x as usize)
-        };
-        let mut top = vec![0_u32; columns * rows];
-        for (number, (path, _)) in (1..).zip(&routes) {
-            let radius = (cable::RADIUS + 0.3) * path.paint_scale;
-            let reach = (radius / Self::CELL).ceil() as i32;
-            path.samples(Self::CELL, |at, _| {
-                for (dx, dy) in (-reach..=reach).flat_map(|x| (-reach..=reach).map(move |y| (x, y)))
-                {
-                    let (dx, dy) = (dx as f32 * Self::CELL, dy as f32 * Self::CELL);
-                    if dx.hypot(dy) <= radius
-                        && let Some(i) = cell(f32::from(at.x) + dx, f32::from(at.y) + dy)
-                    {
-                        top[i] = number;
+        let covers: Vec<_> = routes.clone().map(|(path, _)| path.cover()).collect();
+        self.trails = (1..)
+            .zip(routes.clone())
+            .map(|(above, (path, lit))| {
+                Rc::new(if lit {
+                    path.trail(&covers[above..])
+                } else {
+                    Trail {
+                        points: vec![],
+                        step: 1.,
+                        width: 0.,
                     }
-                }
-            });
-        }
-        self.points = (1..)
-            .zip(&routes)
-            .map(|(number, (path, lit))| {
-                let mut points = vec![];
-                if *lit {
-                    path.samples(path.light_width() * 0.38, |at, distance| {
-                        let cell = cell(at.x.into(), at.y.into());
-                        if cell.is_some_and(|i| top[i] <= number) {
-                            points.push((at, distance));
-                        }
-                    });
-                }
-                Rc::new(points)
+                })
             })
             .collect();
-        self.routes = routes;
-        self.view = view;
+        self.routes = routes.map(|(path, lit)| (path.clone(), lit)).collect();
     }
 
-    pub fn along(&self, wire: usize) -> Rc<Vec<(Pos, f32)>> {
-        self.points[wire].clone()
+    pub fn along(&self, wire: usize) -> Rc<Trail> {
+        self.trails[wire].clone()
     }
 }
 
@@ -525,14 +581,32 @@ impl Flow {
         }
     }
 
-    pub fn paint(self, points: &[(Pos, f32)], width: f32, origin: Pos, window: &mut Window) {
-        let diameter = px(width * 1.12);
-        for (at, distance) in points {
-            let strength = self.light(*distance);
-            if strength > 0. {
-                let bounds = Bounds::centered_at(origin + *at, size(diameter, diameter));
+    const TAIL: f32 = 98.;
+    const NOSE: f32 = 34.;
+    const INK: f32 = 0.16;
+
+    pub fn paint(self, trail: &Trail, origin: Pos, window: &mut Window) {
+        let diameter = px(trail.width * 1.12);
+        let view = window.content_mask().bounds.dilate(diameter);
+        let step = trail.step;
+        for turn in -1.. {
+            let middle = self.phase + turn as f32 * Self::PERIOD;
+            let first = ((middle - Self::TAIL) / step).ceil().max(0.) as usize;
+            if first >= trail.points.len() {
+                break;
+            }
+            let end = ((middle + Self::NOSE) / step).ceil().max(0.) as usize;
+            for (n, at) in trail.points.iter().enumerate().take(end).skip(first) {
+                let Some(at) = at.map(|at| origin + at) else {
+                    continue;
+                };
+                let strength = self.light(n as f32 * step) * Self::INK;
+                if strength * 255. < 0.5 || !view.contains(&at) {
+                    continue;
+                }
+                let bounds = Bounds::centered_at(at, size(diameter, diameter));
                 let mut tint = gpui::rgb(0xc4dcf9);
-                tint.a = strength * 0.16;
+                tint.a = strength;
                 window.paint_quad(gpui::fill(bounds, tint).corner_radii(diameter * 0.5));
             }
         }
@@ -541,7 +615,7 @@ impl Flow {
     pub fn light(self, distance: f32) -> f32 {
         let half = Self::PERIOD * 0.5;
         let delta = (distance - self.phase + half).rem_euclid(Self::PERIOD) - half;
-        let extent = if delta < 0. { 98. } else { 34. };
+        let extent = if delta < 0. { Self::TAIL } else { Self::NOSE };
         let t = (1. - delta.abs() / extent).max(0.);
         t * t * (3. - 2. * t)
     }
@@ -583,20 +657,16 @@ impl Editor {
         lane: Option<Pixels>,
         remaining: f32,
     ) -> WirePath {
-        let y = lane.map(|y| y * self.camera.scale() + self.camera.pan.y);
-        WirePath::from_input(
-            self.camera.project(source),
-            head.project(self.camera),
-            y,
-            self.camera.scale(),
-            remaining,
-        )
+        let (view, scale) = (self.camera.home(), self.camera.scale());
+        let lane = lane.map(|y| y * scale);
+        let (source, head) = (view.project(source), head.project(view));
+        WirePath::from_input(source, head, lane, scale, remaining)
     }
 
     pub(super) fn lead(&self, source: Pos, head: cable::Head, lane: Option<Pixels>) -> WirePath {
-        let from = self.camera.project(source);
-        let y = lane.map(|y| y * self.camera.scale() + self.camera.pan.y);
-        WirePath::to_head(from, head.project(self.camera), y, self.camera.scale())
+        let (view, scale) = (self.camera.home(), self.camera.scale());
+        let lane = lane.map(|y| y * scale);
+        WirePath::to_head(view.project(source), head.project(view), lane, scale)
     }
 
     pub(super) fn wire_path(&self, wire: &Connection) -> WirePath {
@@ -610,6 +680,7 @@ impl Editor {
 
     pub(super) fn wire_at(&self, pointer: Pos) -> Option<&gemma::Connection> {
         let radius = 4. + cable::RADIUS * self.camera.scale();
+        let pointer = pointer - self.camera.pan;
         self.worker
             .snapshot
             .graph
@@ -913,19 +984,35 @@ mod tests {
                 WirePath::new(a, b, None, scale),
                 WirePath::new(b, a, Some(px(55. * scale)), scale),
             ] {
-                let mut previous = None;
-                path.samples(2. * scale, |at, distance| {
-                    assert!(path.hit_distance(at, 0.01).is_some());
-                    if let Some(last) = previous {
-                        let delta: Pos = (at - last) / scale;
-                        let step = f32::from(delta.x).hypot(f32::from(delta.y));
-                        assert!((1.9..2.01).contains(&step));
-                    }
-                    previous = Some(at);
-                    assert!(distance <= path.length());
-                });
+                let trail = path.trail(&[]);
+                let step = trail.step;
+                assert!((trail.points.len() - 1) as f32 * step <= path.length());
+                for pair in trail.points.windows(2) {
+                    let (from, to) = (pair[0].unwrap(), pair[1].unwrap());
+                    assert!(path.hit_distance(to, 0.01).is_some());
+                    let moved = ((to - from) / scale).magnitude() as f32;
+                    assert!((0.95 * step..step + 0.01).contains(&moved));
+                }
             }
         }
+    }
+
+    #[test]
+    fn a_light_goes_under_every_cable_that_lies_above() {
+        let under = WirePath::new(pos(0., 0.), pos(400., 90.), None, 1.);
+        let over = [
+            WirePath::new(pos(90., 160.), pos(260., -40.), None, 1.),
+            WirePath::new(pos(300., 60.), pos(150., 80.), Some(px(20.)), 1.).raised(1.),
+        ];
+        let covers = over.each_ref().map(WirePath::cover);
+        let (seen, trail) = (under.trail(&[]), under.trail(&covers));
+        for (at, shown) in seen.points.iter().zip(&trail.points) {
+            let distance = |path: &WirePath| path.hit_distance(at.unwrap(), 1000.).unwrap();
+            let clear = over.iter().map(|path| distance(path) - path.shade());
+            let clear = clear.fold(f32::INFINITY, f32::min);
+            assert!(clear.abs() < 0.01 || shown.is_some() == (clear > 0.));
+        }
+        assert!(trail.points.iter().any(Option::is_none));
     }
 
     #[test]

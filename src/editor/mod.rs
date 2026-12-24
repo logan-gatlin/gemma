@@ -70,6 +70,13 @@ impl Camera {
         self.log_zoom.exp2()
     }
 
+    fn home(self) -> Self {
+        Self {
+            pan: Pos::default(),
+            ..self
+        }
+    }
+
     fn project(self, graph: Pos) -> Pos {
         graph * self.scale() + self.pan
     }

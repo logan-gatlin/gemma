@@ -1,4 +1,5 @@
 mod authoring;
+mod backdrop;
 mod cables;
 mod cards;
 mod controls;
@@ -19,7 +20,7 @@ mod stash;
 mod surface;
 use super::{
     display::{ButtonColor, single_line},
-    wires::{Flow, Look},
+    wires::{Flow, Look, Trail},
     *,
 };
 pub(super) use authoring::Authoring;
@@ -30,8 +31,9 @@ pub(super) use files::{Exit, FileBar, Gallery};
 use gemma::Place;
 pub(super) use glimpse::{Faces, Glimpse};
 use gpui::{
-    CursorStyle, FontWeight, KeyDownEvent, KeyUpEvent, ModifiersChangedEvent, MouseButton,
-    ScrollEvent, canvas, fill, linear_color_stop, linear_gradient, prelude::*, rgb, rgba,
+    AnyElement, CursorStyle, FontWeight, KeyDownEvent, KeyUpEvent, ModifiersChangedEvent,
+    MouseButton, ScrollEvent, canvas, fill, linear_color_stop, linear_gradient, prelude::*, rgb,
+    rgba,
 };
 use group::scaled;
 pub(super) use group::{ADD_INPUT, ADD_OUTPUT, clear_area};
@@ -99,17 +101,7 @@ fn muted(text: impl Into<String>) -> Div {
         .child(text.into())
 }
 
-struct PaintedWire {
-    path: WirePath,
-    look: Look,
-    light: Option<Light>,
-}
-
-struct Light {
-    flow: Flow,
-    points: Rc<Vec<(Pos, f32)>>,
-    width: f32,
-}
+type Light = (Flow, Rc<Trail>);
 
 fn outlines(scale: f32, colors: [Option<gpui::Hsla>; 2]) -> impl Iterator<Item = Div> {
     const LINE: f32 = 2.5;
@@ -740,16 +732,10 @@ impl Editor {
             )
     }
 
-    fn backdrop(&self, wires: Vec<PaintedWire>, cx: &Context<Self>) -> impl IntoElement {
+    fn lights(&self, lights: Vec<Light>, cx: &Context<Self>) -> impl IntoElement {
         let editor = cx.weak_entity();
         let pressed = editor.clone();
-        let camera = self.camera;
-        let scale = camera.scale();
-        let dots = if self.open_group().is_some() {
-            group::DOTS
-        } else {
-            0x2c3039
-        };
+        let Camera { pan, .. } = self.camera;
         canvas(
             |_, _, _| (),
             move |bounds, _, window, _| {
@@ -769,35 +755,9 @@ impl Editor {
                         });
                     }
                 });
-                let origin = bounds.origin;
-                let mut spacing = GRID * scale;
-                while spacing < 11. {
-                    spacing *= 2.;
-                }
-                let start = pos(
-                    f32::from(camera.pan.x).rem_euclid(spacing),
-                    f32::from(camera.pan.y).rem_euclid(spacing),
-                );
                 window.paint_layer(|window| {
-                    let mut dot = fill(Bounds::new(origin, size(px(2.), px(2.))), rgb(dots))
-                        .corner_radii(px(1.));
-                    let mut x = start.x;
-                    while x < bounds.size.width {
-                        let mut y = start.y;
-                        while y < bounds.size.height {
-                            dot.bounds.origin = origin + point(x, y);
-                            window.paint_quad(dot.clone());
-                            y += px(spacing);
-                        }
-                        x += px(spacing);
-                    }
-                });
-                for wire in &wires {
-                    wire.path.paint(wire.look, origin, window);
-                }
-                window.paint_layer(|window| {
-                    for light in wires.iter().filter_map(|wire| wire.light.as_ref()) {
-                        light.flow.paint(&light.points, light.width, origin, window);
+                    for (flow, trail) in &lights {
+                        flow.paint(trail, bounds.origin + pan, window);
                     }
                 });
             },
@@ -808,7 +768,8 @@ impl Editor {
 
     fn workspace(
         &self,
-        wires: Vec<PaintedWire>,
+        backdrop: AnyElement,
+        lights: Vec<Light>,
         cards: Vec<Div>,
         moving: cables::Moving,
         cx: &mut Context<Self>,
@@ -823,7 +784,8 @@ impl Editor {
                 BG
             }))
             .overflow_hidden()
-            .child(self.backdrop(wires, cx))
+            .child(div().absolute().size_full().child(backdrop))
+            .child(self.lights(lights, cx))
             .children(cards)
             .child(self.pulse())
             .child(self.held_layer(moving))
@@ -950,9 +912,7 @@ impl Render for Editor {
             let path = self.wire_path(wire);
             connections.outlet(&wire.from, path.outlet);
             connections.join(&wire.to, self.cables.joint(&wire.to), path.plug);
-            if !path.visible_in(viewport) {
-                continue;
-            }
+            let seen = path.visible_in(viewport - self.camera.pan);
             let source = self.worker.snapshot.routes.source(&wire.from);
             wires.push(Wire {
                 path,
@@ -963,8 +923,10 @@ impl Render for Editor {
                     strands: self.worker.snapshot.lists.carried(&wire.to),
                 },
                 flow: Flow::new(source.unwrap_or(&wire.from), time),
+                seen,
             });
-            if !requested.contains(&wire.to.node)
+            if seen
+                && !requested.contains(&wire.to.node)
                 && let Some(source) = source
                 && requested.insert(source.node.clone())
             {
@@ -981,12 +943,13 @@ impl Render for Editor {
             .as_ref()
             .and_then(|_| Duration::from_millis(250).checked_sub(self.port_entered.elapsed()));
         self.await_label(label_due, cx);
-        if wires.iter().any(|wire| wire.look.live) {
+        if wires.iter().any(Wire::shines) {
             self.animate_lights(cx);
         }
-        let wires = self.painted(wires, view);
+        let backdrop = self.backdrop(&wires, cx);
+        let lights = self.painted(&wires);
         let cards = self.cards(viewport, ports, window, cx);
-        let workspace = self.workspace(wires, cards, moving, cx);
+        let workspace = self.workspace(backdrop, lights, cards, moving, cx);
         self.sample(visible);
         if !inspecting {
             self.inspector = None;

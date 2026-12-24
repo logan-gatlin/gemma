@@ -1,4 +1,4 @@
-use super::{cables::Ports, wires::Lights, *};
+use super::{backdrop::Backdrop, cables::Ports, wires::Lights, *};
 use gemma::profiler;
 use gpui::{AnyView, App, Entity, StyleRefinement, Task, WeakEntity};
 use std::{
@@ -62,6 +62,7 @@ pub(in crate::editor) struct Canvas {
     clock: Clock,
     label: Option<Task<()>>,
     lights: Lights,
+    pub(super) backdrop: Entity<Backdrop>,
 }
 
 impl Canvas {
@@ -84,6 +85,7 @@ impl Canvas {
             clock: Clock::default(),
             label: None,
             lights: Lights::default(),
+            backdrop: cx.new(|_| Backdrop::default()),
         }
     }
 
@@ -125,6 +127,13 @@ pub(super) struct Wire {
     pub path: WirePath,
     pub look: Look,
     pub flow: Flow,
+    pub seen: bool,
+}
+
+impl Wire {
+    pub fn shines(&self) -> bool {
+        self.seen && self.look.live
+    }
 }
 
 impl Editor {
@@ -199,25 +208,15 @@ impl Editor {
         });
     }
 
-    pub(super) fn painted(
-        &mut self,
-        wires: Vec<Wire>,
-        view: gpui::Size<Pixels>,
-    ) -> Vec<PaintedWire> {
-        if wires.iter().any(|wire| wire.look.live) {
-            let routes = wires.iter().map(|w| (w.path.clone(), w.look.live));
-            self.canvas.lights.update(routes.collect(), view);
+    pub(super) fn painted(&mut self, wires: &[Wire]) -> Vec<Light> {
+        if !wires.iter().any(Wire::shines) {
+            return vec![];
         }
-        let painted = wires.into_iter().enumerate().map(|(i, wire)| {
-            let Wire { path, look, flow } = wire;
-            let light = look.live.then(|| Light {
-                flow,
-                points: self.canvas.lights.along(i),
-                width: path.light_width(),
-            });
-            PaintedWire { path, look, light }
-        });
-        painted.collect()
+        let routes = wires.iter().map(|w| (&w.path, w.look.live));
+        self.canvas.lights.update(routes);
+        let lit = wires.iter().enumerate().filter(|(_, wire)| wire.shines());
+        let lights = lit.map(|(i, wire)| (wire.flow, self.canvas.lights.along(i)));
+        lights.collect()
     }
 
     pub(super) fn animation_time(&self) -> f64 {
