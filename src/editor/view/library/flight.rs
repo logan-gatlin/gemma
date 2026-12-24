@@ -6,7 +6,7 @@ const FLIGHT: u64 = 300;
 pub(super) struct Flight {
     pub key: String,
     kind: String,
-    variant: Option<Arc<Variant>>,
+    saved: Option<Arc<Saved>>,
     from: Bounds<Pixels>,
     carried: Pos,
     slide: Slide,
@@ -34,7 +34,7 @@ impl Editor {
         &mut self,
         key: &str,
         kind: &str,
-        variant: Option<Arc<Variant>>,
+        saved: Option<Arc<Saved>>,
         goal: Option<Pos>,
     ) {
         let Some(&from) = self.tray.drawn.get(key) else {
@@ -44,7 +44,7 @@ impl Editor {
         let mut flight = Flight {
             key: key.into(),
             kind: kind.into(),
-            variant,
+            saved,
             from,
             carried: Pos::default(),
             slide: Slide::rest(0.),
@@ -129,9 +129,21 @@ impl Editor {
         cx: &mut Context<Self>,
     ) -> Option<Div> {
         let flight = self.tray.flight.as_ref()?;
-        let data = self.library_card(&flight.kind)?;
-        let natural = data.layout.bounds.size.width;
-        let goal = self.card_bounds_at(data, flight.goal);
+        let data = self.library_card(&flight.kind);
+        let (natural, goal) = match data {
+            Some(data) => {
+                let natural = data.layout.bounds.size.width;
+                (natural, self.card_bounds_at(data, flight.goal))
+            }
+            None => {
+                let tile = flight.from.size;
+                let extent = tile.map(|v| v * (FALLBACK_WIDTH / f32::from(tile.width)));
+                let camera = self.camera;
+                let goal = Bounds::new(camera.project(flight.goal), camera.project_size(extent));
+                (extent.width, goal)
+            }
+        };
+        let whole = data.is_none();
         let t = flight.slide.at(now);
         let bounds = between(flight.from + flight.carried, goal, t);
         let scale = if t < 1. {
@@ -140,19 +152,22 @@ impl Editor {
             self.camera.scale()
         };
         let height = if flight.released { 1. - t } else { 1. };
-        let photo = flight.variant.as_ref().filter(|_| t < 1.);
-        let photo = photo.map(|variant| self.tile(variant, bounds.size).opacity(1. - t));
+        let photo = flight.saved.as_ref().filter(|_| whole || t < 1.);
+        let photo = photo.map(|saved| {
+            let photo = self.tile(saved, bounds.size);
+            photo.when(!whole, |photo| photo.opacity(1. - t))
+        });
         let kind = flight.kind.clone();
         let card = self.at_scale(scale, |editor| {
             let data = editor.library_card(&kind)?;
             Some(editor.render_card(data, &kind, Guise::Preview, cx))
-        })?;
+        });
         Some(
             div()
                 .absolute()
                 .inset_0()
                 .child(cards::place(raised(scale, height), bounds))
-                .child(cards::place(card, bounds))
+                .children(card.map(|card| cards::place(card, bounds)))
                 .children(photo.map(|photo| cards::place(photo, bounds))),
         )
     }

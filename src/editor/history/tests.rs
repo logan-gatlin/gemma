@@ -1,14 +1,14 @@
 use super::*;
 use crate::editor::{
     sources::Paths,
-    variants::{self, Fit, Goal, Variant},
+    stash::{self, Fit, Goal, Saved},
     worker::Reply,
     workspace::{Layout, Workspace},
 };
 use serde_json::json;
 use std::time::Duration;
 
-fn shelve(folder: &std::path::Path) -> Vec<Arc<Variant>> {
+fn shelve(folder: &std::path::Path) -> Vec<Arc<Saved>> {
     for (name, color, weight) in [("Blue", [0, 0, 1], 3), ("Red", [1, 0, 0], 5)] {
         let graph = json!({
             "nodes":[
@@ -17,12 +17,12 @@ fn shelve(folder: &std::path::Path) -> Vec<Arc<Variant>> {
             "connections":[
                 {"from":{"node":"c", "port":"color"}, "to":{"node":"m", "port":"in1"}}]});
         let workspace = json!({"graph":graph});
-        let saved = json!({"version":1, "node":"Mix", "main":"m", "workspace":workspace});
-        let place = folder.join("Mix").join(name);
+        let saved = json!({"node":"Mix", "main":"m", "workspace":workspace});
+        let place = folder.join("Variants/Mix").join(name);
         std::fs::create_dir_all(&place).unwrap();
-        std::fs::write(place.join("variant.json"), saved.to_string()).unwrap();
+        std::fs::write(place.join("setup.json"), saved.to_string()).unwrap();
     }
-    variants::list(folder, &[])
+    stash::list(folder, &[])
 }
 
 struct Desk {
@@ -394,9 +394,9 @@ async fn a_variant_or_factory_settings_are_one_step_inside_a_group_too() {
         .await;
     let group = desk.worker.snapshot.graph.groups[0].id.clone();
     let mut pictures = vec![desk.picture()];
-    let fit = |variant: &Arc<Variant>, goal| {
-        let variant = variant.clone();
-        Edit::Fit(Box::new(Fit { variant, goal }))
+    let fit = |saved: &Arc<Saved>, goal| {
+        let saved = saved.clone();
+        Edit::Fit(Box::new(Fit { saved, goal }))
     };
     let add = Goal::Add {
         canvas: Some(group.clone()),

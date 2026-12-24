@@ -65,7 +65,7 @@ pub type Code = Vec<(EntityId, usize)>;
 pub struct Risk {
     pub code: Code,
     pub unsaved: bool,
-    pub blocked: Option<String>,
+    pub blocked: Option<(String, Command)>,
     pub refused: Option<String>,
 }
 
@@ -81,10 +81,10 @@ pub enum Question {
     Discard {
         path: PathBuf,
         reason: String,
-        rescue: bool,
+        rescue: Option<Command>,
     },
     Close {
-        reason: Option<String>,
+        lost: Option<(String, Command)>,
         refused: Option<String>,
         code: bool,
         given: Code,
@@ -98,19 +98,19 @@ pub enum Question {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Way {
     Cancel,
-    SaveAs,
+    Keep(Command),
     Agree,
 }
 
 impl Question {
-    pub fn ways(&self) -> &'static [Way] {
-        match self {
-            Self::Close {
-                reason: Some(_), ..
-            }
-            | Self::Discard { rescue: true, .. } => &[Way::Cancel, Way::SaveAs, Way::Agree],
-            _ => &[Way::Cancel, Way::Agree],
-        }
+    pub fn ways(&self) -> Vec<Way> {
+        let rescue = match self {
+            Self::Close { lost, .. } => lost.as_ref().map(|(_, rescue)| *rescue),
+            Self::Discard { rescue, .. } => *rescue,
+            _ => None,
+        };
+        let ways = [Some(Way::Cancel), rescue.map(Way::Keep), Some(Way::Agree)];
+        ways.into_iter().flatten().collect()
     }
 }
 
@@ -339,24 +339,25 @@ impl Flow {
                 self.then = None;
             }
         }
-        let reason = match failed {
+        let lost = match failed {
             failed @ Some((Request::SaveAs { .. }, _)) if safe => {
                 self.stay(Exit { given, failed }, present);
                 return Next::Nothing;
             }
             Some((request @ Request::SaveAs { .. }, reason)) => {
                 let trouble = Trouble::new(&request, reason, present);
-                Some(format!("{}. {}", trouble.title, trouble.reason))
+                let reason = format!("{}. {}", trouble.title, trouble.reason);
+                Some((reason, Command::SaveAs))
             }
-            Some((_, reason)) if !safe => Some(reason),
+            Some((_, reason)) if !safe => Some((reason, Command::SaveAs)),
             _ => risk.blocked,
         };
-        if reason.is_none() && risk.unsaved {
+        if lost.is_none() && risk.unsaved {
             self.then = Some(Then::Close(given));
             self.send(Request::Save)
-        } else if reason.is_some() || risk.refused.is_some() {
+        } else if lost.is_some() || risk.refused.is_some() {
             self.ask(Question::Close {
-                reason,
+                lost,
                 refused: risk.refused,
                 code,
                 given,
@@ -374,7 +375,12 @@ impl Flow {
         }
     }
 
-    pub fn answered(&mut self, answer: Result<(), Failure>, present: &Path, trouble: bool) -> Next {
+    pub fn answered(
+        &mut self,
+        answer: Result<(), Failure>,
+        present: &Path,
+        rescue: Option<Command>,
+    ) -> Next {
         let request = match std::mem::take(&mut self.step) {
             Step::Running(request) | Step::Asking(Question::Hurry { request, .. }, _) => request,
             step => {
@@ -404,7 +410,7 @@ impl Flow {
                 return self.ask(Question::Discard {
                     path: path.clone(),
                     reason: names::reason(&reason),
-                    rescue: trouble,
+                    rescue,
                 });
             }
             (Err(Failure::Unsaved(reason) | Failure::Other(reason)), _) => names::reason(&reason),
@@ -435,13 +441,13 @@ impl Flow {
             }),
             (Way::Agree, Question::Discard { path, .. }) => self.open_now(path, true),
             (Way::Agree, Question::Close { .. } | Question::Hurry { .. }) => Next::CloseWindow,
-            (Way::SaveAs, question) => {
+            (Way::Keep(command), question) => {
                 self.then = match question {
                     Question::Discard { path, .. } => Some(Then::Open(path)),
                     Question::Close { given, .. } => Some(Then::Close(given)),
                     _ => return self.cancel(),
                 };
-                self.start(Command::SaveAs)
+                self.start(command)
             }
         }
     }
@@ -471,7 +477,7 @@ mod tests {
     }
 
     fn answer(flow: &mut Flow, answer: Result<(), Failure>) -> Next {
-        flow.answered(answer, Path::new(SONG), true)
+        flow.answered(answer, Path::new(SONG), Some(Command::SaveAs))
     }
 
     fn failed(reason: &str) -> Result<(), Failure> {
@@ -594,7 +600,7 @@ mod tests {
             let question = Question::Discard {
                 path: NEXT.into(),
                 reason: "Read-only folder".into(),
-                rescue: true,
+                rescue: Some(Command::SaveAs),
             };
             assert_eq!(flow.step, Step::Asking(question, Way::Cancel));
         };
@@ -608,13 +614,14 @@ mod tests {
         assert_eq!(answer(&mut flow, Ok(())), Next::Nothing);
 
         ask(&mut flow);
-        assert_eq!(flow.decide(Way::SaveAs), Next::Choose(Command::SaveAs));
+        let kept = flow.decide(Way::Keep(Command::SaveAs));
+        assert_eq!(kept, Next::Choose(Command::SaveAs));
         flow.picked(Command::SaveAs, "/w/copy.json".into(), true);
         assert_eq!(answer(&mut flow, Ok(())), open(NEXT, false));
         assert_eq!(answer(&mut flow, Ok(())), Next::Nothing);
 
         ask(&mut flow);
-        flow.decide(Way::SaveAs);
+        flow.decide(Way::Keep(Command::SaveAs));
         flow.cancel();
         flow.begin(Command::Save);
         assert_eq!(answer(&mut flow, Ok(())), Next::Written);
@@ -626,7 +633,7 @@ mod tests {
         flow.begin(Command::Open);
         flow.picked(Command::Open, "/w/next.json".into(), true);
         let code = Err(Failure::Unsaved("The code is not applied.".into()));
-        flow.answered(code, Path::new(SONG), false);
+        flow.answered(code, Path::new(SONG), None);
         let Step::Asking(question, _) = &flow.step else {
             panic!("{:?}", flow.step)
         };
@@ -722,23 +729,22 @@ mod tests {
                 self.risk.unsaved = false;
                 self.risk.blocked = None;
             }
-            let next = self
-                .flow
-                .answered(answer, Path::new(SONG), self.risk.unsaved);
+            let rescue = self.risk.unsaved.then_some(Command::SaveAs);
+            let next = self.flow.answered(answer, Path::new(SONG), rescue);
             self.follow(next);
         }
 
         fn question(&self) -> (&str, bool) {
             match &self.flow.step {
-                Step::Asking(Question::Close { reason, code, .. }, Way::Cancel) => {
-                    (reason.as_deref().unwrap_or_default(), *code)
+                Step::Asking(Question::Close { lost, code, .. }, Way::Cancel) => {
+                    (lost.as_ref().map_or("", |(reason, _)| reason), *code)
                 }
                 step => panic!("{step:?}"),
             }
         }
 
         fn save_copy(&mut self) {
-            self.decide(Way::SaveAs);
+            self.decide(Way::Keep(Command::SaveAs));
             assert_eq!(self.flow.step, Step::Choosing(Command::SaveAs));
             let next = self.flow.picked(Command::SaveAs, COPY.into(), true);
             self.follow(next);
@@ -771,7 +777,7 @@ mod tests {
         desk.slow = true;
         desk.press_close();
         assert!(!desk.closed);
-        let next = desk.flow.answered(Ok(()), Path::new(SONG), false);
+        let next = desk.flow.answered(Ok(()), Path::new(SONG), None);
         desk.follow(next);
         assert_eq!((desk.closed, desk.saves), (false, 2));
         desk.answer(Ok(()));
@@ -800,7 +806,7 @@ mod tests {
         assert_eq!((desk.closed, desk.asked), (true, 1));
 
         let mut desk = Desk::new(0, false, None);
-        desk.risk.blocked = Some("Bad JSON".into());
+        desk.risk.blocked = Some(("Bad JSON".into(), Command::SaveAs));
         desk.press_close();
         assert_eq!(desk.question(), ("Bad JSON", false));
         assert_eq!(desk.saves, 0);
@@ -891,7 +897,7 @@ mod tests {
             let mut desk = Desk::new(0, true, full());
             desk.press_close();
             if in_dialog {
-                desk.decide(Way::SaveAs);
+                desk.decide(Way::Keep(Command::SaveAs));
                 assert_eq!(desk.flow.cancel(), Next::Nothing);
             } else {
                 desk.decide(Way::Cancel);

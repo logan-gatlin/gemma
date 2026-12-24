@@ -8,7 +8,7 @@ use super::*;
 use crate::editor::{
     layout::Type,
     motion::{self, Slide},
-    variants::Variant,
+    stash::{Saved, nodes::SHELF},
 };
 use flight::Flight;
 use gemma::profiler;
@@ -20,7 +20,8 @@ use gpui_component::{
 };
 use head::Menu;
 use print::{Pose, Print};
-use shelves::{Arrangement, Pile, Rack, Sign, Spot, Ware};
+pub(super) use shelves::OWN;
+use shelves::{Arrangement, PROJECT, Pile, Rack, Sign, Spot, Ware};
 use std::{cell::Cell, sync::Arc};
 
 gpui::actions!(gemma, [OpenLibrary, ReplaceNode]);
@@ -58,6 +59,7 @@ const TURN: u64 = 240;
 const GLASS: u32 = 0x142326;
 const AMBER: u32 = 0xffb45c;
 const WARNING: u32 = 0xffc570;
+const SAID: u32 = 0xc3cbcd;
 pub(super) const FAINT: u32 = 0x5f6460;
 const FAULT: u32 = 0xa53527;
 const PACKAGE: f32 = 120.;
@@ -832,7 +834,10 @@ impl Editor {
         let bare = self.tray.plan.spots.is_empty();
         let searched = |last: &Order| last.query == order.query && !bare;
         let lead = self.tray.lead.take().and_then(|key| plan.find(&key));
-        let start = if let Some(new) = self.tray.published.as_ref().and_then(|k| plan.find(k)) {
+        let kinds = self.kinds();
+        let published = self.tray.published.as_ref();
+        let published = published.and_then(|key| plan.find(kinds.tile(key)));
+        let start = if let Some(new) = published {
             self.tray.published = None;
             Some(new)
         } else if lead.is_some() {
@@ -842,7 +847,7 @@ impl Editor {
         } else if let Some(swap) = &order.swap
             && last.is_none_or(|last| last.swap != order.swap)
         {
-            let package = shelves::package(&library[swap].stem);
+            let package = shelves::package(&library[kinds.tile(swap)].stem);
             let mut groups = plan.groups.iter();
             let group = groups.position(|group| group.sign.package == package);
             group.and_then(|group| plan.first_of(group))
@@ -868,7 +873,7 @@ impl Editor {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.tray.space = Space::new(view, self.worker.reload_error.is_some());
+        self.tray.space = Space::new(view, self.worker.code_trouble().is_some());
         self.restock(cx);
         let open = self.picker.is_some();
         let packages = self.authoring.packages_open();
@@ -891,7 +896,6 @@ impl Editor {
             return self.library_menu_key(key, window, cx);
         }
         let spot = self.tray.spot().cloned();
-        let ware = spot.as_ref().and_then(|spot| spot.ware.as_ref());
         match key {
             "escape" => self.shut_library(window),
             "enter" | "return" => {
@@ -910,15 +914,8 @@ impl Editor {
                 }
             }
             "f2" => {
-                if let Some(Ware { variant, .. }) = ware.cloned() {
-                    let at = self.beside_tile(&variant);
-                    self.rename_variant(variant, at, window, cx);
-                }
-            }
-            "delete" if !cmd && self.tray.search.read(cx).value().is_empty() => {
-                if let Some(Ware { variant, .. }) = ware.cloned() {
-                    let at = self.beside_tile(&variant);
-                    self.remove_variant(variant, at, window, cx);
+                if let Some((thing, at)) = self.lifted_thing() {
+                    self.rename_thing(thing, at, window, cx);
                 }
             }
             _ => return false,
@@ -937,42 +934,45 @@ impl Editor {
         let kind = spot.map_or(key, |spot| &spot.kind).to_owned();
         let kind = kind.as_str();
         let ware = spot.and_then(|spot| spot.ware.as_ref());
-        let usable = ware.is_none_or(|ware| ware.trouble.is_none());
-        let variant = ware.map(|ware| ware.variant.clone());
-        if !usable || !self.worker.library.contains_key(kind) {
+        let usable = match ware {
+            Some(ware) => ware.trouble.is_none(),
+            None => self.worker.library.contains_key(kind),
+        };
+        let saved = ware.map(|ware| ware.saved.clone());
+        if !usable {
             return;
         }
         self.focus.focus(window);
         let view = window.viewport_size();
         match self.picker.take() {
             Some(Picker::Add { aim }) => {
-                let initial = match &variant {
-                    Some(variant) => self.block_position(variant, kind, aim, view),
+                let initial = match &saved {
+                    Some(saved) => self.block_position(saved, kind, aim, view),
                     None => self.initial_position(kind, aim, view),
                 };
                 if let Some(press) = press {
                     self.pointer = press;
                     self.drag = Some(Drag::Create {
                         kind: kind.into(),
-                        variant: variant.clone(),
+                        saved: saved.clone(),
                         initial,
                         press,
                     });
-                    self.take_out(key, kind, variant, None);
+                    self.take_out(key, kind, saved, None);
                 } else {
-                    self.take_out(key, kind, variant.clone(), Some(initial));
+                    self.take_out(key, kind, saved.clone(), Some(initial));
                     self.reveal_new(kind, initial, view);
-                    self.add_node(kind.into(), variant, initial);
+                    self.add_node(kind.into(), saved, initial);
                 }
             }
             Some(Picker::Swap(id)) => {
                 let position = self.positions[&id];
-                self.take_out(key, kind, variant.clone(), Some(position));
+                self.take_out(key, kind, saved.clone(), Some(position));
                 self.reveal_new(kind, position, view);
-                self.worker.queue(match variant {
-                    Some(variant) => {
+                self.worker.queue(match saved {
+                    Some(saved) => {
                         let goal = Goal::Swap(id, position);
-                        Edit::Fit(Box::new(Fit { variant, goal }))
+                        Edit::Fit(Box::new(Fit { saved, goal }))
                     }
                     None => Edit::Swap(id, kind.into(), position),
                 });
@@ -1035,6 +1035,12 @@ impl Editor {
         .when(browsing, |s| {
             s.capture_action::<input::MoveLeft>(go(cx, |plan, at| plan.step(at, true)))
                 .capture_action::<input::MoveRight>(go(cx, |plan, at| plan.step(at, false)))
+                .capture_action::<input::Delete>(cx.listener(|this, _, _, cx| {
+                    if let Some((thing, at)) = this.lifted_thing() {
+                        this.throw_away(thing, at, cx);
+                    }
+                    cx.stop_propagation();
+                }))
         })
     }
 
@@ -1096,7 +1102,7 @@ impl Editor {
             if self.tray.unfolded.as_ref() != lifted {
                 self.tray.unfolded = None;
             }
-            self.rescan_variants(cx);
+            self.rescan_stash(cx);
         }
         self.focus_picker(window, cx);
     }
@@ -1293,7 +1299,7 @@ impl Editor {
             .child(self.tray_index(now, cx).top(px(space.top + 8.)))
             .child(self.tray_caption(window, cx))
             .child(self.tray_head(live, cx))
-            .when_some(self.worker.reload_error.as_ref(), |s, message| {
+            .when_some(self.worker.code_trouble(), |s, (_, message)| {
                 s.child(
                     row()
                         .absolute()
@@ -1305,7 +1311,7 @@ impl Editor {
                         .bg(rgb(0x36291e))
                         .text_size(px(13.))
                         .text_color(rgb(WARNING))
-                        .child(div().line_clamp(2).child(message.clone())),
+                        .child(div().line_clamp(2).child(message)),
                 )
             })
     }
@@ -1481,7 +1487,7 @@ impl Editor {
         };
         let ware = spot.ware.as_ref();
         let Some(kind) = self.worker.library.get(&spot.kind) else {
-            return plate.children(ware.map(|ware| self.lost_caption(ware)));
+            return plate.children(ware.map(|ware| self.bare_caption(ware)));
         };
         let meta = &kind.metadata;
         let trouble = match ware {
@@ -1491,10 +1497,10 @@ impl Editor {
         };
         let bad = trouble.is_some();
         let text = trouble.unwrap_or_else(|| match ware {
-            Some(ware) => self.ware_caption(&ware.variant),
+            Some(ware) => self.ware_caption(&ware.saved),
             None => meta.description.clone(),
         });
-        let title = ware.map_or(&meta.name, |ware| &ware.variant.name);
+        let title = ware.map_or(&meta.name, |ware| &ware.saved.name);
         let interface = &kind.interface;
         let mut style = window.text_style();
         style.font_family = cx.theme().font_family.clone();
@@ -1530,7 +1536,11 @@ impl Editor {
         let origin = match ware {
             Some(_) => format!("Variant of {}", meta.name),
             None => self.brief(
-                shelves::package(&kind.stem),
+                match shelves::package(&kind.stem) {
+                    SHELF => OWN,
+                    "" => PROJECT,
+                    package => package,
+                },
                 (half - name - taken).max(PACKAGE),
                 12.,
                 FontWeight::NORMAL,
@@ -1598,7 +1608,7 @@ impl Editor {
                         div()
                             .text_size(px(13.))
                             .line_height(px(19.))
-                            .text_color(rgb(if bad { WARNING } else { 0xc3cbcd }))
+                            .text_color(rgb(if bad { WARNING } else { SAID }))
                             .line_clamp(2)
                             .text_ellipsis()
                             .child(text),
@@ -1752,8 +1762,8 @@ impl Editor {
                         .opacity(trace.opacity)
                 };
                 if self.tray.lifted.as_ref() == Some(&spot.key) {
-                    let button = match &spot.ware {
-                        Some(ware) => self.tile_button(ware.variant.clone(), cx),
+                    let button = match self.thing(&spot) {
+                        Some(thing) => self.tile_button(thing, cx),
                         None => self.source_button(spot.kind.clone(), cx),
                     };
                     covers.push(strip(button, CODE + 1., CODE));
@@ -1765,9 +1775,9 @@ impl Editor {
             }
             let front = Bounds::from_corners(Pos::default(), point(view.right(), rail));
             if let Some(ware) = &spot.ware {
-                photos.push(ware.variant.clone());
+                photos.push(ware.saved.clone());
                 let shade = if ware.trouble.is_some() { 0.45 } else { 1. };
-                let tile = self.tile(&ware.variant, bounds.size);
+                let tile = self.tile(&ware.saved, bounds.size);
                 let tile = tile.opacity(trace.opacity * shade);
                 if rail > px(0.) {
                     let tile = cards::place(tile, bounds);
@@ -1928,7 +1938,7 @@ impl Editor {
 
     fn device_cover(&self, spot: &Spot, slot: Bounds<Pixels>, cx: &mut Context<Self>) -> Div {
         let key = spot.key.clone();
-        let (own, ware) = (spot.key.clone(), spot.ware.clone());
+        let (own, thing) = (spot.key.clone(), self.thing(spot));
         cards::place(div(), slot)
             .block_mouse_except_scroll()
             .cursor_pointer()
@@ -1949,12 +1959,12 @@ impl Editor {
                     this.place(&own, Some(e.position), window, cx);
                 }),
             )
-            .when_some(ware, |s, Ware { variant, .. }| {
+            .when_some(thing, |s, thing| {
                 s.on_mouse_down(
                     MouseButton::Right,
                     cx.listener(move |this, e: &MouseDownEvent, window, cx| {
                         cx.stop_propagation();
-                        this.open_variant_menu(variant.clone(), e.position, window, cx);
+                        this.open_thing_menu(thing.clone(), e.position, window, cx);
                     }),
                 )
             })

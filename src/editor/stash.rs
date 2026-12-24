@@ -1,3 +1,4 @@
+pub mod nodes;
 mod store;
 
 use super::{
@@ -8,24 +9,19 @@ use super::{
     workspace::Layout,
     *,
 };
-use gemma::Project;
-use std::{
-    collections::BTreeSet,
-    path::{Path, PathBuf},
-    sync::Arc,
-};
-pub use store::{Draft, Refusal, Saved, folder, list, remove, rename, save, title};
+use nodes::{Own, Twins};
+use std::{collections::BTreeSet, path::PathBuf, sync::Arc};
+pub use store::{Draft, NODES, Refusal, Setup, discard, folder, list, remove, rename, save, title};
 
 #[derive(Debug, PartialEq)]
-pub struct Variant {
+pub struct Saved {
     pub path: PathBuf,
     pub name: String,
-    pub node: String,
+    pub node: Option<String>,
     pub kind: Option<String>,
     kinds: BTreeSet<String>,
     pub cards: Vec<Card>,
     pub guests: usize,
-    project: Option<PathBuf>,
     damage: Option<String>,
     stamps: [Option<Stamp>; 2],
 }
@@ -37,39 +33,50 @@ pub struct Card {
     pub main: bool,
 }
 
-#[cfg(test)]
-impl Variant {
-    pub fn sample(name: &str, node: &str, kind: Option<&str>) -> Self {
+impl Saved {
+    pub fn is_group(&self) -> bool {
+        self.node.is_none()
+    }
+
+    pub fn stems(&self) -> impl Iterator<Item = &str> {
+        self.kinds.iter().map(String::as_str)
+    }
+
+    #[cfg(test)]
+    pub fn sample(name: &str, node: Option<&str>, kind: Option<&str>) -> Self {
         Self {
-            path: Path::new(node).join(name),
+            path: PathBuf::from(node.unwrap_or_default()).join(name),
             name: name.into(),
-            node: node.into(),
+            node: node.map(str::to_owned),
             kind: kind.map(str::to_owned),
             kinds: kind.map(str::to_owned).into_iter().collect(),
             cards: vec![],
             guests: 0,
-            project: None,
-            damage: kind.is_none().then(|| "It is damaged.".into()),
+            damage: (kind.is_none() && node.is_some()).then(|| "It is damaged.".into()),
             stamps: [None, None],
         }
     }
 }
 
 pub struct Kinds<'a> {
-    project: &'a Project,
+    library: &'a Library,
     stems: HashMap<&'a str, (&'a str, &'a NodeKind)>,
+    twins: Twins<'a>,
 }
 
 impl<'a> Kinds<'a> {
-    pub fn of(project: &'a Project, library: &'a Library) -> Self {
-        let kinds = library.iter().filter(|(_, kind)| {
-            let rejected = kind.rejected.as_ref();
-            !rejected.is_some_and(|rejected| rejected.placeholder)
-        });
-        let stems = kinds.map(|(key, kind)| (&*kind.stem, (&**key, &**kind)));
+    pub fn of(library: &'a Library) -> Self {
+        let sound = |kind: &NodeKind| !kind.rejected.as_ref().is_some_and(|r| r.placeholder);
+        let twins = Twins::of(library);
+        let here = library
+            .iter()
+            .map(|(key, kind)| (&*kind.stem, (&**key, &**kind)));
+        let all = twins.all().chain(here);
+        let stems = all.filter(|(_, (_, kind))| sound(kind)).collect();
         Self {
-            project,
-            stems: stems.collect(),
+            library,
+            stems,
+            twins,
         }
     }
 
@@ -81,48 +88,37 @@ impl<'a> Kinds<'a> {
         self.find(stem).map(|(key, _)| key)
     }
 
-    pub fn main(&self, variant: &Variant) -> Option<&'a str> {
-        let stem = variant.kind.as_deref()?;
-        let (key, kind) = self.find(stem)?;
-        let same = stem.contains('#')
-            || kind.metadata.name == variant.node
-            || variant.project.as_ref() == Some(&self.project.root);
-        same.then_some(key)
-    }
-
-    pub fn home(&self, variant: &Variant) -> Option<&'a str> {
-        self.main(variant).or_else(|| {
+    pub fn home(&self, saved: &Saved) -> Option<&'a str> {
+        let main = saved.kind.as_deref().and_then(|stem| self.key(stem));
+        main.or_else(|| {
+            let node = saved.node.as_ref().filter(|_| saved.damage.is_some())?;
             let mut kinds = self.stems.values();
-            let same = |kind: &NodeKind| kind.listed && kind.metadata.name == variant.node;
-            let named = kinds.find(|(_, kind)| variant.damage.is_some() && same(kind));
+            let named = kinds.find(|(_, kind)| kind.listed && kind.metadata.name == *node);
             named.map(|(key, _)| *key)
         })
     }
 
-    pub fn trouble(&self, variant: &Variant) -> Option<String> {
-        if let Some(damage) = &variant.damage {
+    pub fn tile<'k>(&self, key: &'k str) -> &'k str
+    where
+        'a: 'k,
+    {
+        let kind = self.library.get(key);
+        let twin = kind.and_then(|kind| self.twins.of_kind(kind));
+        twin.filter(|twin| twin.same).map_or(key, |twin| twin.key)
+    }
+
+    pub fn trouble(&self, saved: &Saved) -> Option<String> {
+        if let Some(damage) = &saved.damage {
             return Some(damage.clone());
         }
-        let stem = variant.kind.as_deref()?;
-        if self.main(variant).is_none() {
-            return Some(missing(stem, &variant.node, variant.project.as_deref()));
-        }
-        let mut kinds = variant.kinds.iter();
+        let mut kinds = saved.kinds.iter();
         let lost = kinds.find(|stem| self.find(stem).is_none())?;
-        Some(missing(lost, lost, variant.project.as_deref()))
-    }
-}
-
-fn missing(stem: &str, name: &str, project: Option<&Path>) -> String {
-    if let Some((package, _)) = stem.split_once('#') {
-        return format!("This project does not have the package {package}, which it needs.");
-    }
-    match project.and_then(Path::file_name) {
-        Some(home) => format!(
-            "It needs the node {name}, which belongs to the project {}.",
-            home.to_string_lossy()
-        ),
-        None => format!("It needs the node {name}, which this project does not have."),
+        Some(match lost.split_once('#') {
+            Some((package, _)) => {
+                format!("This project does not have the package {package}, which it needs.")
+            }
+            None => format!("It needs the node {lost}, which is not in the library."),
+        })
     }
 }
 
@@ -137,7 +133,7 @@ pub enum Goal {
 }
 
 pub struct Fit {
-    pub variant: Arc<Variant>,
+    pub saved: Arc<Saved>,
     pub goal: Goal,
 }
 
@@ -166,32 +162,38 @@ impl Fit {
     }
 
     pub fn make(self, doc: &mut Document, catalog: &mut Catalog) -> Result<Fitted, String> {
-        let name = self.variant.name.clone();
+        let name = self.saved.name.clone();
         self.put(doc, catalog)
-            .map_err(|error| format!("Could not use the variant {name}. {error}"))
+            .map_err(|error| format!("Could not use {name}. {error}"))
     }
 
     fn put(self, doc: &mut Document, catalog: &mut Catalog) -> Result<Fitted, String> {
-        let saved = Saved::read(&self.variant.path)?;
-        let kinds = Kinds::of(&catalog.sources.project, &catalog.entries);
-        if let Some(trouble) = kinds.trouble(&self.variant) {
+        let setup = Setup::read(&self.saved.path)?;
+        let kinds = Kinds::of(&catalog.entries);
+        if let Some(trouble) = kinds.trouble(&self.saved) {
             return Err(trouble);
         }
-        let (mut clip, main) = (saved.workspace, saved.main);
+        let (mut clip, main) = (setup.workspace, setup.main);
         clip.resolve(doc, catalog)?;
         for node in &clip.graph.nodes {
             catalog.ensure(doc, &node.kind)?;
         }
+        let mut groups = clip.graph.groups.iter_mut();
+        if let Some(group) = groups.find(|group| group.id == main) {
+            group.name.clone_from(&self.saved.name);
+        }
         clip.layout.complete(&clip.graph);
         let root = catalog.sources.project.root.clone();
-        store::bring_files(&self.variant.path, &mut clip.graph, &root)?;
-        let mut kind = clip.graph.nodes.iter().filter(|node| node.id == main);
-        let kind = kind.next().ok_or("It names no node.")?.kind.clone();
+        store::bring_files(&self.saved.path, &mut clip.graph, &root)?;
+        let mut nodes = clip.graph.nodes.iter();
+        let kind = nodes.find(|node| node.id == main);
+        let kind = kind.map(|node| node.kind.clone());
         let before = (doc.graph.clone(), doc.next_id);
         let (seat, canvas, at) = match self.goal {
             Goal::Add { canvas, at, .. } => (None, canvas, Some(at)),
             Goal::Apply(id) => (Some(id), None, None),
             Goal::Swap(id, at) => {
+                let kind = kind.ok_or("A group cannot take the place of a node.")?;
                 let same = |node: &&gemma::Node| node.id == id && node.kind == kind;
                 match doc.graph.nodes.iter().find(same) {
                     Some(_) => (Some(id), None, None),
@@ -237,7 +239,7 @@ impl Fit {
         let mut cards: Vec<_> = own.filter(|id| routes.home(id) == home).collect();
         cards.sort_unstable();
         Ok(Fitted {
-            name: self.variant.name.clone(),
+            name: self.saved.name.clone(),
             node,
             main,
             at,
@@ -259,7 +261,7 @@ impl Editor {
             cards,
             ..
         } = fitted;
-        self.variants.wear(&node, name);
+        self.stash.wear(&node, name);
         if let Some(at) = at {
             self.positions.insert(main.clone(), at);
             if !self.order.contains(&main) {

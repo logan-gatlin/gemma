@@ -615,7 +615,7 @@ impl Editor {
             }
         } else if self.authoring.editing() || self.file_bar.read(cx).has_input() {
             return;
-        } else if self.variants.is_open() {
+        } else if self.stash.is_open() {
             if !self.popup_key(e, window, cx) {
                 return;
             }

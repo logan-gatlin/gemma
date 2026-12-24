@@ -1,10 +1,10 @@
 use crate::{Engine, Error, Graph, bun_command};
-use serde_json::Value;
+use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs,
-    io::{self, Read, Seek, Write},
+    io::{Read, Seek, Write},
     path::{Component, Path, PathBuf},
     sync::LazyLock,
 };
@@ -32,6 +32,8 @@ pub struct Project {
     pub dependencies: BTreeMap<String, String>,
     pub missing: BTreeSet<String>,
     pub modules: BTreeSet<PathBuf>,
+    pub manifests: BTreeMap<PathBuf, Vec<u8>>,
+    pub problems: BTreeMap<PathBuf, String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -83,15 +85,10 @@ pub fn package_name(name: &str) -> bool {
     }
 }
 
-fn read_manifest(path: &Path, used: &mut BTreeSet<PathBuf>) -> Result<Value, String> {
-    used.insert(path.into());
-    let bytes = fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
-    let manifest: Value =
-        serde_json::from_slice(&bytes).map_err(|e| format!("{}: {e}", path.display()))?;
-    if !manifest.is_object() {
-        return Err(format!("{} must contain an object", path.display()));
-    }
-    Ok(manifest)
+fn parse(manifest: &[u8]) -> Result<Value, String> {
+    let entries: Map<String, Value> =
+        serde_json::from_slice(manifest).map_err(|e| e.to_string())?;
+    Ok(entries.into())
 }
 
 fn dependencies(manifest: &Value, keys: &[&str]) -> BTreeMap<String, String> {
@@ -108,73 +105,41 @@ fn dependencies(manifest: &Value, keys: &[&str]) -> BTreeMap<String, String> {
     deps
 }
 
-pub fn module_file(path: &Path) -> bool {
-    matches!(
-        path.extension().and_then(|e| e.to_str()),
-        Some("js" | "ts" | "mjs" | "mts" | "jsx" | "tsx" | "cjs" | "cts")
-    ) && path
-        .file_name()
-        .and_then(|n| n.to_str())
-        .is_some_and(|name| !name.starts_with('.') && !name.ends_with(".d.ts"))
+pub const SCRIPTS: [&str; 8] = ["tsx", "jsx", "mts", "ts", "mjs", "js", "cts", "cjs"];
+
+fn script(path: &Path) -> Option<usize> {
+    let kind = path.extension()?;
+    SCRIPTS.iter().position(|script| kind == *script)
 }
 
-fn modules(
-    dir: &Path,
-    files: &mut BTreeSet<PathBuf>,
-    used: &mut BTreeSet<PathBuf>,
-) -> io::Result<()> {
+pub fn module_file(path: &Path) -> bool {
+    script(path).is_some()
+        && path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .is_some_and(|name| !name.starts_with('.') && !name.ends_with(".d.ts"))
+}
+
+fn modules(dir: &Path, files: &mut BTreeSet<PathBuf>, used: &mut BTreeSet<PathBuf>) {
     used.insert(dir.into());
-    if !dir.is_dir() {
-        return Ok(());
-    }
-    for entry in fs::read_dir(dir)? {
-        let entry = entry?;
-        let kind = entry.file_type()?;
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let Ok(kind) = entry.file_type() else {
+            continue;
+        };
         let path = entry.path();
         if kind.is_dir()
             && !entry.file_name().to_string_lossy().starts_with('.')
             && entry.file_name() != "node_modules"
             && entry.file_name() != "target"
         {
-            modules(&path, files, used)?;
+            modules(&path, files, used);
         } else if kind.is_file() && module_file(&path) {
             files.insert(path);
         }
     }
-    Ok(())
-}
-
-fn declarations(dir: &Path, manifest: &Value) -> Result<BTreeMap<String, PathBuf>, String> {
-    let mut nodes = BTreeMap::new();
-    let Some(declared) = manifest["gemma"].get("nodes") else {
-        return Ok(nodes);
-    };
-    let Some(entries) = declared.as_object() else {
-        return Err(format!("{}: gemma.nodes must be an object", dir.display()));
-    };
-    for (key, path) in entries {
-        let path = Path::new(path.as_str().unwrap_or_default());
-        if key.trim().is_empty()
-            || key.contains(['#', '/', '\\'])
-            || !module_file(path)
-            || path
-                .components()
-                .any(|part| !matches!(part, Component::Normal(_) | Component::CurDir))
-        {
-            return Err(format!(
-                "{}: invalid gemma.nodes entry {key:?}",
-                dir.display()
-            ));
-        }
-        let file = dir.join(path.strip_prefix(".").unwrap_or(path));
-        if let Ok(actual) = fs::canonicalize(&file)
-            && !actual.starts_with(dir)
-        {
-            return Err(format!("{} points outside its package", file.display()));
-        }
-        nodes.insert(key.clone(), file);
-    }
-    Ok(nodes)
 }
 
 fn listed(root: &Path, pattern: &Path, used: &mut BTreeSet<PathBuf>) {
@@ -198,22 +163,13 @@ fn listed(root: &Path, pattern: &Path, used: &mut BTreeSet<PathBuf>) {
     }
 }
 
-fn workspaces(
-    root: &Path,
-    manifest: &Value,
-    used: &mut BTreeSet<PathBuf>,
-) -> Result<BTreeMap<String, PathBuf>, String> {
-    let mut dirs = BTreeMap::new();
-    let workspace = &manifest["workspaces"];
-    let Some(patterns) = workspace
-        .as_array()
-        .or_else(|| workspace["packages"].as_array())
-    else {
-        return Ok(dirs);
-    };
+fn members(root: &Path, manifest: &Value, used: &mut BTreeSet<PathBuf>) -> BTreeSet<PathBuf> {
     let mut paths = BTreeSet::new();
-    for pattern in patterns {
-        let pattern = pattern.as_str().ok_or("Workspace paths must be strings")?;
+    let workspace = &manifest["workspaces"];
+    let patterns = workspace
+        .as_array()
+        .or_else(|| workspace["packages"].as_array());
+    for pattern in patterns.into_iter().flatten().filter_map(Value::as_str) {
         let excluded = pattern.starts_with('!');
         let pattern = pattern.trim_start_matches('!');
         if Path::new(pattern)
@@ -227,8 +183,7 @@ fn workspaces(
             "{}/{pattern}/package.json",
             glob::Pattern::escape(&root.to_string_lossy())
         );
-        for path in glob::glob(&glob).map_err(|e| e.to_string())? {
-            let path = path.map_err(|e| e.to_string())?;
+        for path in glob::glob(&glob).into_iter().flatten().flatten() {
             if excluded {
                 paths.remove(&path);
             } else {
@@ -236,83 +191,81 @@ fn workspaces(
             }
         }
     }
-    for path in paths {
-        let data = read_manifest(&path, used)?;
-        if let Some(name) = data["name"].as_str() {
-            let dir = path
-                .parent()
-                .unwrap()
-                .canonicalize()
-                .map_err(|e| e.to_string())?;
-            if dir.starts_with(root) && dirs.insert(name.into(), dir).is_some() {
-                return Err(format!("Duplicate workspace package {name}"));
-            }
-        }
-    }
-    Ok(dirs)
+    paths
 }
 
 impl Project {
     pub fn open(dir: impl AsRef<Path>) -> Result<Self, String> {
-        Self::open_tracked(dir, &mut BTreeSet::new())
+        Self::open_tracked(dir, None, &mut BTreeSet::new())
     }
 
     pub fn open_tracked(
         dir: impl AsRef<Path>,
+        last: Option<&Self>,
         used: &mut BTreeSet<PathBuf>,
     ) -> Result<Self, String> {
         let root = dir
             .as_ref()
             .canonicalize()
             .map_err(|e| format!("{}: {e}", dir.as_ref().display()))?;
-        let manifest = root.join("package.json");
-        used.insert(manifest.clone());
-        let data = if manifest.exists() {
-            read_manifest(&manifest, used)?
-        } else {
-            Value::Null
-        };
-        let local = workspaces(&root, &data, used)?;
         let mut project = Self {
-            dependencies: dependencies(&data, &["dependencies"]),
-            workspaces: local.clone(),
-            nodes: declarations(&root, &data)?,
-            root,
+            root: root.clone(),
+            manifests: last.map(|last| last.manifests.clone()).unwrap_or_default(),
             ..Self::default()
         };
-        let dir = project.root.join("nodes");
-        used.insert(dir.clone());
-        if dir.is_dir() {
-            let entries = fs::read_dir(&dir).map_err(|e| e.to_string())?;
-            for entry in entries {
-                let path = entry.map_err(|e| e.to_string())?.path();
-                if !module_file(&path) {
-                    continue;
-                }
-                used.insert(path.clone());
-                if !path.is_file() || project.nodes.values().any(|file| *file == path) {
-                    continue;
-                }
-                let stem = path.file_stem().unwrap().to_string_lossy().to_string();
-                if stem.contains('#')
-                    || stem.trim().is_empty()
-                    || project.nodes.insert(stem.clone(), path).is_some()
-                {
-                    return Err(format!("Invalid or duplicate project node {stem:?}"));
+        let file = root.join("package.json");
+        used.insert(file.clone());
+        let read = file.exists().then(|| project.manifest(&file, used));
+        let data = read.flatten().unwrap_or_default();
+        project.dependencies = dependencies(&data, &["dependencies"]);
+        for path in members(&root, &data, used) {
+            let Some(manifest) = project.manifest(&path, used) else {
+                continue;
+            };
+            if let Some(name) = manifest["name"].as_str()
+                && let Ok(dir) = path.parent().unwrap().canonicalize()
+                && dir.starts_with(&root)
+            {
+                if let Some(other) = project.workspaces.get(name) {
+                    let other = other.strip_prefix(&root).unwrap_or(other);
+                    let reason = format!("{} has the same name", other.display());
+                    project.problem(&path, reason);
+                } else {
+                    project.workspaces.insert(name.into(), dir);
                 }
             }
         }
-        modules(&project.root.join("modules"), &mut project.modules, used)
-            .map_err(|e| e.to_string())?;
+        let local = project.workspaces.clone();
+        project.nodes = project.declarations(&root, &data);
+        let dir = root.join("nodes");
+        used.insert(dir.clone());
+        let entries = fs::read_dir(&dir).into_iter().flatten().flatten();
+        let mut files: Vec<_> = entries.map(|entry| entry.path()).collect();
+        files.retain(|path| module_file(path));
+        files.sort_by_key(|path| script(path));
+        for path in files {
+            used.insert(path.clone());
+            if !path.is_file() || project.nodes.values().any(|file| *file == path) {
+                continue;
+            }
+            let stem = path.file_stem().unwrap().to_string_lossy().to_string();
+            if stem.contains('#') || stem.trim().is_empty() {
+                project.problem(&path, "a node cannot have this name");
+            } else {
+                project.nodes.entry(stem).or_insert(path);
+            }
+        }
+        modules(&root.join("modules"), &mut project.modules, used);
         for (name, dir) in &local {
             if !project.dependencies.contains_key(name) {
-                modules(dir, &mut project.modules, used).map_err(|e| e.to_string())?;
+                modules(dir, &mut project.modules, used);
             }
         }
         for (key, range) in project.dependencies.clone() {
             let key = &key;
             if !package_name(key) {
-                return Err(format!("Invalid dependency name {key:?}"));
+                project.problem(&file, format!("{key:?} is not the name of a package"));
+                continue;
             }
             let link = project.root.join("node_modules").join(key);
             used.insert(link.join("package.json"));
@@ -322,50 +275,112 @@ impl Project {
             } else {
                 installed
             };
-            let Some(dir) = dir.filter(|path| path.join("package.json").is_file()) else {
+            let found = dir.map(|dir| (dir.join("package.json"), dir));
+            let found = found.filter(|(file, _)| file.is_file());
+            let Some((dir, manifest)) =
+                found.and_then(|(file, dir)| Some((dir, project.manifest(&file, used)?)))
+            else {
                 project.missing.insert(key.clone());
                 continue;
             };
-            let manifest = read_manifest(&dir.join("package.json"), used)?;
             let name = manifest["name"].as_str().unwrap_or(key);
             let editable = local.get(name) == Some(&dir);
-            project.add(key, dir, &manifest, editable, used)?;
+            project.add(key, dir, &manifest, editable, used);
         }
-        project.add_built_in(used)?;
+        project.add_built_in(used);
+        project.manifests.retain(|file, _| used.contains(file));
+        project.problems.retain(|file, _| used.contains(file));
         Ok(project)
     }
 
-    fn add_built_in(&mut self, used: &mut BTreeSet<PathBuf>) -> Result<(), String> {
+    fn problem(&mut self, file: &Path, reason: impl ToString) {
+        let reason = || reason.to_string();
+        self.problems.entry(file.into()).or_insert_with(reason);
+    }
+
+    pub fn trouble(&self) -> Option<String> {
+        let (file, reason) = self.problems.first_key_value()?;
+        let file = file.strip_prefix(&self.root).unwrap_or(file);
+        Some(format!("{}: {reason}", file.display()))
+    }
+
+    fn manifest(&mut self, file: &Path, used: &mut BTreeSet<PathBuf>) -> Option<Value> {
+        used.insert(file.into());
+        let text = fs::read(file).map_err(|e| e.to_string());
+        match text.and_then(|text| Ok((parse(&text)?, text))) {
+            Ok((manifest, text)) => {
+                self.manifests.insert(file.into(), text);
+                Some(manifest)
+            }
+            Err(error) => {
+                self.problem(file, error);
+                parse(self.manifests.get(file)?).ok()
+            }
+        }
+    }
+
+    fn declarations(&mut self, dir: &Path, manifest: &Value) -> BTreeMap<String, PathBuf> {
+        let mut nodes = BTreeMap::new();
+        let place = dir.join("package.json");
+        let Some(declared) = manifest["gemma"].get("nodes") else {
+            return nodes;
+        };
+        let Some(entries) = declared.as_object() else {
+            self.problem(&place, "gemma.nodes must be an object");
+            return nodes;
+        };
+        for (key, path) in entries {
+            let path = Path::new(path.as_str().unwrap_or_default());
+            let file = dir.join(path.strip_prefix(".").unwrap_or(path));
+            let mut parts = path.components();
+            let inside = parts.all(|part| matches!(part, Component::Normal(_) | Component::CurDir))
+                && fs::canonicalize(&file).map_or(true, |actual| actual.starts_with(dir));
+            if key.trim().is_empty() || key.contains(['#', '/', '\\']) {
+                self.problem(
+                    &place,
+                    format!("gemma.nodes: a node cannot be called {key:?}"),
+                );
+            } else if !module_file(path) || !inside {
+                let reason = format!("gemma.nodes: {key:?} must name a script in this package");
+                self.problem(&place, reason);
+            } else {
+                nodes.insert(key.clone(), file);
+            }
+        }
+        nodes
+    }
+
+    fn add_built_in(&mut self, used: &mut BTreeSet<PathBuf>) {
         let Some(folder) = libraries() else {
-            return Ok(());
+            return;
         };
         let mut found = vec![];
-        for entry in fs::read_dir(folder).map_err(|e| e.to_string())? {
-            let dir = entry.map_err(|e| e.to_string())?.path();
-            if !dir.join("package.json").is_file() {
+        let mut files = BTreeSet::from([folder.to_owned()]);
+        for entry in fs::read_dir(folder).into_iter().flatten().flatten() {
+            let dir = entry.path();
+            let file = dir.join("package.json");
+            let read = file.is_file().then(|| self.manifest(&file, &mut files));
+            let Some(manifest) = read.flatten() else {
                 continue;
-            }
-            let manifest: Value = read_manifest(&dir.join("package.json"), &mut BTreeSet::new())?;
+            };
             let name = manifest["name"].as_str().unwrap_or_default().to_owned();
             if self.packages.contains_key(&name) || self.workspaces.contains_key(&name) {
-                return Ok(());
+                return;
             }
             if name.starts_with("@gemma/") {
                 found.push((name, dir, manifest));
             }
         }
-        used.insert(folder.into());
+        used.extend(files);
         for (key, dir, manifest) in found {
-            used.insert(dir.join("package.json"));
             self.missing.remove(&key);
-            self.add(&key, dir, &manifest, false, used)?;
+            self.add(&key, dir, &manifest, false, used);
             let package = self.packages.get_mut(&key).unwrap();
-            modules(&package.dir, &mut package.modules, used).map_err(|e| e.to_string())?;
+            modules(&package.dir, &mut package.modules, used);
             for path in package.nodes.values() {
                 package.modules.remove(path);
             }
         }
-        Ok(())
     }
 
     fn add(
@@ -375,16 +390,16 @@ impl Project {
         manifest: &Value,
         editable: bool,
         used: &mut BTreeSet<PathBuf>,
-    ) -> Result<(), String> {
+    ) {
         let project = self;
         let name = manifest["name"].as_str().unwrap_or(key).to_owned();
-        let nodes = declarations(&dir, manifest)?;
+        let nodes = project.declarations(&dir, manifest);
         for (id, path) in &nodes {
             project.nodes.insert(format!("{key}#{id}"), path.clone());
         }
         let mut shared = BTreeSet::new();
         if editable {
-            modules(&dir, &mut shared, used).map_err(|e| e.to_string())?;
+            modules(&dir, &mut shared, used);
             for path in nodes.values() {
                 shared.remove(path);
             }
@@ -406,7 +421,6 @@ impl Project {
                 ),
             },
         );
-        Ok(())
     }
 
     pub fn restore(root: &Path) -> Result<(), String> {
@@ -463,6 +477,11 @@ impl Project {
         Ok(())
     }
 
+    fn absent(&self, kind: &str) -> String {
+        let trouble = self.trouble().map(|trouble| format!(". {trouble}"));
+        format!("Missing node {kind}{}", trouble.unwrap_or_default())
+    }
+
     pub fn engine(&self, graph: &Graph) -> Result<Engine, Error> {
         let mut engine = Engine::in_project(&self.root, crate::embedded_prelude(), None)?;
         for node in &graph.nodes {
@@ -474,8 +493,7 @@ impl Project {
     }
 
     pub fn register(&self, engine: &mut Engine, kind: &str) -> Result<(), Error> {
-        let path =
-            (self.nodes.get(kind)).ok_or_else(|| Error::Runtime(format!("Missing node {kind}")))?;
+        let path = (self.nodes.get(kind)).ok_or_else(|| Error::Runtime(self.absent(kind)))?;
         let source = fs::read_to_string(path)
             .map_err(|e| Error::Runtime(format!("{}: {e}", path.display())))?;
         engine.register_at(kind, &source, Some(path))

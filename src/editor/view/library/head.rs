@@ -74,13 +74,13 @@ impl Editor {
                     .flex_1()
                     .min_w_0()
                     .when(empty, |s| {
-                        s.child(row().absolute().inset_0().text_color(rgb(0x92a3a6)).child(
-                            if self.variants.any() {
-                                "Search nodes, tags or variants"
-                            } else {
-                                "Search nodes or tags"
-                            },
-                        ))
+                        s.child(
+                            row()
+                                .absolute()
+                                .inset_0()
+                                .text_color(rgb(0x92a3a6))
+                                .child("Search the library"),
+                        )
                     })
                     .map(|s| {
                         if live {

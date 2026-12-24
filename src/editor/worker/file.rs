@@ -162,10 +162,14 @@ impl Worker {
         }
     }
 
+    pub fn removed(&self) -> bool {
+        self.workspace_error.is_some() && self.revision.removed()
+    }
+
     pub fn behind(&self) -> bool {
         self.file.as_ref().is_some_and(|file| {
             if file.loaded {
-                file.written != file.changes
+                file.written != file.changes || self.removed()
             } else {
                 self.snapshot.graph != Graph::default()
             }
@@ -210,12 +214,14 @@ impl Worker {
     }
 
     fn capture(&self, layout: Layout) -> Workspace {
-        Workspace::capture(
+        let mut workspace = Workspace::capture(
             &self.snapshot.graph,
             &self.library,
             &self.previews.displays,
             layout,
-        )
+        );
+        workspace.brought.clone_from(&self.snapshot.brought);
+        workspace
     }
 
     pub fn fate(&self, change: u64) -> Fate {

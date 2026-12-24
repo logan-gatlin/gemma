@@ -1,4 +1,8 @@
-use super::{catalog::Catalog, sources::Sources};
+use super::{
+    catalog::Catalog,
+    sources::Sources,
+    stash::{self, nodes},
+};
 use gemma::{
     Project, bun_command,
     project::{module_file, package_name},
@@ -121,7 +125,7 @@ pub(super) fn write(path: &Path, expected: Option<&str>, source: Option<&str>) -
                 .set_permissions(fs::metadata(path)?.permissions())?;
             file.persist(path)?;
         } else {
-            fs::remove_file(path)?;
+            stash::discard(path)?;
         }
     } else if let Some(file) = replacement {
         file.persist_noclobber(path)?;
@@ -248,7 +252,8 @@ pub(super) fn node_file(
     let dir = owner_dir(&files.project, owner)?;
     let manifest = dir.join("package.json");
     let (before, mut data) = read_json(&manifest)?;
-    if files.shared.get(&manifest).map(Vec::as_slice) != Some(before.as_bytes()) {
+    let known = files.project.manifests.get(&manifest);
+    if known.map(Vec::as_slice) != Some(before.as_bytes()) {
         return Err(format!(
             "{} changed on disk. Wait for the editor to reload.",
             manifest.display()
@@ -291,7 +296,8 @@ pub(super) fn node_file(
         }
         return Err(error.to_string());
     }
-    files.shared.insert(manifest, updated.into_bytes());
+    let manifests = &mut Arc::make_mut(&mut files.project).manifests;
+    manifests.insert(manifest, updated.into_bytes());
     Ok(())
 }
 
@@ -324,7 +330,7 @@ impl Catalog {
         for entry in self
             .entries
             .values()
-            .filter(|e| e.listed && e.rejected.is_none())
+            .filter(|e| e.listed && e.rejected.is_none() && nodes::id(&e.stem).is_none())
         {
             let Some(path) = project.nodes.get(&entry.stem) else {
                 continue;
@@ -379,7 +385,11 @@ impl Catalog {
         let entry = self.entries.get(kind).ok_or("Unknown node")?;
         let project = &self.sources.project;
         let (owner, id) = entry.stem.split_once('#').unwrap_or(("", &entry.stem));
-        if !entry.listed || !self.sources.writable(&entry.stem) || entry.rejected.is_some() {
+        if !entry.listed
+            || !self.sources.writable(&entry.stem)
+            || nodes::id(&entry.stem).is_some()
+            || entry.rejected.is_some()
+        {
             return Err("Only valid local nodes can be moved".into());
         }
         if target.is_empty() || owner == target {

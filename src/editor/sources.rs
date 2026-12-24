@@ -1,7 +1,14 @@
 #[cfg(test)]
 use super::workspace::Workspace;
-use super::{disk::Seen, packages, projects};
-use gemma::{Project, Scripts, project::module_file};
+use super::{
+    disk::Seen,
+    packages, projects,
+    stash::{self, nodes},
+};
+use gemma::{
+    Project, Scripts,
+    project::{SCRIPTS, module_file},
+};
 use regex::Regex;
 use sha2::{Digest, Sha256};
 use std::{
@@ -40,7 +47,8 @@ impl Sources {
     pub fn needs_restart(&self, previous: &Self) -> bool {
         self.prelude != previous.prelude
             || self.scripts != previous.scripts
-            || !same_code(&self.shared, &previous.shared)
+            || self.shared != previous.shared
+            || !same_manifests(&self.project.manifests, &previous.project.manifests)
             || self.imports.iter().any(|(path, new)| {
                 let old = previous.imports.get(path);
                 old.is_some_and(|old| old != new)
@@ -71,8 +79,8 @@ impl Sources {
 
     pub fn writable(&self, stem: &str) -> bool {
         match stem.split_once('#') {
+            Some((nodes::SHELF, _)) | None => true,
             Some((name, _)) => self.project.packages.get(name).is_some_and(|p| p.editable),
-            None => true,
         }
     }
 
@@ -90,6 +98,8 @@ impl Sources {
             }
             packages::write(&path, None, source)?;
             self.read_errors.remove(stem);
+        } else if nodes::id(stem).is_some() {
+            packages::write(&path, previous, source)?;
         } else if let Some((package, id)) = stem.split_once('#')
             && (previous.is_none() || source.is_none())
         {
@@ -249,7 +259,8 @@ impl Paths {
             stop.recv_timeout(Duration::from_millis(175)),
             Err(mpsc::RecvTimeoutError::Timeout)
         ) {
-            if let Some(current) = seen.refresh(|used| self.read_tracked(used))
+            let last = previous.as_ref().ok();
+            if let Some(current) = seen.refresh(|used| self.read_tracked(last, used))
                 && current != previous
             {
                 previous = current;
@@ -271,42 +282,40 @@ impl Paths {
     }
 
     pub fn read(&self) -> Result<Sources, String> {
-        self.read_tracked(&mut BTreeSet::new())
+        self.read_tracked(None, &mut BTreeSet::new())
     }
 
-    fn read_tracked(&self, used: &mut BTreeSet<PathBuf>) -> Result<Sources, String> {
-        let project = Project::open_tracked(&self.root, used)?;
+    pub fn read_again(&self, last: &Sources) -> Result<Sources, String> {
+        self.read_tracked(Some(last), &mut BTreeSet::new())
+    }
+
+    fn read_tracked(
+        &self,
+        last: Option<&Sources>,
+        used: &mut BTreeSet<PathBuf>,
+    ) -> Result<Sources, String> {
+        let last = last.map(|last| &*last.project);
+        let mut project = Project::open_tracked(&self.root, last, used)?;
+        if let Some(folder) = stash::folder(&project.root) {
+            used.insert(folder.join(stash::NODES));
+            project.nodes.extend(nodes::files(&folder));
+        }
         let root = &project.root;
         let prelude = root.join("src/prelude.js");
         used.insert(prelude.clone());
         used.extend(project.nodes.values().cloned());
+        let own = [root].into_iter().chain(project.workspaces.values());
+        let locks = ["bun.lock", "bunfig.toml"].map(|name| root.join(name));
+        let modules = project.packages.values().flat_map(|p| &p.modules);
+        let files = (project.modules.iter().chain(modules).cloned())
+            .chain(locks)
+            .chain(own.map(|dir| dir.join("tsconfig.json")));
         let mut shared = BTreeMap::new();
-        for path in project
-            .modules
-            .iter()
-            .chain(project.packages.values().flat_map(|p| &p.modules))
-        {
-            used.insert(path.clone());
-            shared.insert(
-                path.clone(),
-                fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?,
-            );
-        }
-        let configs = ["bun.lock", "bunfig.toml", "tsconfig.json", "package.json"]
-            .map(|name| root.join(name));
-        for path in configs.into_iter().chain(
-            project
-                .workspaces
-                .values()
-                .flat_map(|dir| [dir.join("package.json"), dir.join("tsconfig.json")]),
-        ) {
-            used.insert(path.clone());
-            if path.is_file() {
-                shared.insert(
-                    path.clone(),
-                    fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?,
-                );
+        for path in files {
+            if let Ok(text) = fs::read(&path) {
+                shared.insert(path.clone(), text);
             }
+            used.insert(path);
         }
         let dir = root.join("ui");
         used.insert(dir.clone());
@@ -351,12 +360,13 @@ impl Paths {
     }
 }
 
-fn same_code(files: &BTreeMap<PathBuf, Vec<u8>>, previous: &BTreeMap<PathBuf, Vec<u8>>) -> bool {
+fn same_manifests(
+    files: &BTreeMap<PathBuf, Vec<u8>>,
+    previous: &BTreeMap<PathBuf, Vec<u8>>,
+) -> bool {
     let same = |(path, new): (&PathBuf, &Vec<u8>)| {
         previous.get(path).is_some_and(|old| {
-            new == old
-                || path.ends_with("package.json")
-                    && unlabeled(new).is_some_and(|new| unlabeled(old) == Some(new))
+            new == old || unlabeled(new).is_some_and(|new| unlabeled(old) == Some(new))
         })
     };
     files.len() == previous.len() && files.iter().all(same)
@@ -449,7 +459,7 @@ fn relative_paths(file: &Path, source: &str) -> BTreeSet<PathBuf> {
 }
 
 fn candidates(name: &Path) -> impl Iterator<Item = PathBuf> {
-    let extensions = ["tsx", "jsx", "ts", "mts", "cts", "js", "mjs", "cjs", "json"].into_iter();
+    let extensions = SCRIPTS.into_iter().chain(["json"]);
     let extended = extensions.flat_map(move |extension| {
         [
             PathBuf::from(format!("{}.{extension}", name.display())),
@@ -552,7 +562,7 @@ mod tests {
         };
         let read = || {
             let mut used = BTreeSet::new();
-            let sources = paths.read_tracked(&mut used);
+            let sources = paths.read_tracked(None, &mut used);
             (sources, look(used))
         };
         let pause = || std::thread::sleep(Duration::from_millis(30));
@@ -645,7 +655,7 @@ mod tests {
         ] {
             std::thread::sleep(Duration::from_millis(30));
             let mut used = BTreeSet::new();
-            let before = paths.read_tracked(&mut used).unwrap();
+            let before = paths.read_tracked(None, &mut used).unwrap();
             let look = || used.iter().map(|path| Stamp::of(path)).collect::<Vec<_>>();
             let seen = look();
             let text = fs::read_to_string(root.join(path)).unwrap_or_default();

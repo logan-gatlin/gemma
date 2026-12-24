@@ -14,7 +14,7 @@ mod variants;
 pub use clipboard::excerpt;
 pub use fit::Loose;
 pub use groups::{LONGEST_NAME, NEW_PORT, TOO_FEW, dissolve};
-pub use variants::Brought;
+pub use variants::{Batch, Brought};
 
 pub struct Document {
     pub live: LiveGraph,

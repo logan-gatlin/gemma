@@ -10,21 +10,22 @@ use super::{
 };
 use crate::editor::{
     catalog::NodeKind,
-    variants::{Kinds, Variant, folder, list},
+    stash::{Kinds, Saved, discard, folder, list, nodes, remove},
 };
 use choices::Choices;
 use gpui::{ScrollHandle, Task};
 use gpui_component::input;
-use naming::{Naming, Removing};
+use naming::Naming;
 use photos::Photos;
-use std::{collections::BTreeMap, sync::Arc};
+use std::{collections::BTreeMap, io, path::PathBuf, sync::Arc};
 
 const SAID: Duration = Duration::from_secs(5);
 const MARGIN: f32 = 8.;
+const IN_USE: &str = "Cards of this project use it.";
 
 #[derive(Default)]
-pub(in crate::editor) struct Variants {
-    list: Vec<Arc<Variant>>,
+pub(in crate::editor) struct Stash {
+    list: Vec<Arc<Saved>>,
     scan: Option<Task<()>>,
     due: bool,
     popup: Option<Popup>,
@@ -41,7 +42,12 @@ struct Popup {
 enum Face {
     Choices(Choices),
     Naming(Naming),
-    Removing(Removing),
+}
+
+#[derive(Clone)]
+pub(super) enum Thing {
+    Node(String),
+    Saved(Arc<Saved>),
 }
 
 struct Said {
@@ -50,7 +56,7 @@ struct Said {
     _end: Task<()>,
 }
 
-impl Variants {
+impl Stash {
     pub(in crate::editor) fn is_open(&self) -> bool {
         self.popup.is_some()
     }
@@ -62,10 +68,6 @@ impl Variants {
 
     pub(super) fn pressed(&mut self) -> bool {
         self.said.take().is_some()
-    }
-
-    pub(super) fn any(&self) -> bool {
-        !self.list.is_empty()
     }
 
     pub(in crate::editor) fn wear(&mut self, node: &str, name: String) {
@@ -120,52 +122,123 @@ fn joined(names: Vec<String>, most: usize) -> Option<String> {
 }
 
 impl Editor {
-    pub(in crate::editor) fn rescan_variants(&mut self, cx: &mut Context<Self>) {
+    pub(in crate::editor) fn rescan_stash(&mut self, cx: &mut Context<Self>) {
         if self.film.is_some() {
             return;
         }
-        if self.variants.scan.is_some() {
-            self.variants.due = true;
+        if self.stash.scan.is_some() {
+            self.stash.due = true;
             return;
         }
-        let Some(folder) = folder() else { return };
-        let known = self.variants.list.clone();
+        let Some(folder) = folder(&self.worker.snapshot.project.root) else {
+            return;
+        };
+        let known = self.stash.list.clone();
         let found = cx.background_spawn(async move { list(&folder, &known) });
-        self.variants.scan = Some(cx.spawn(async move |this, cx| {
+        self.stash.scan = Some(cx.spawn(async move |this, cx| {
             let found = found.await;
             let _ = this.update(cx, |this, cx| {
-                let variants = &mut this.variants;
-                variants.scan = None;
-                let mut pairs = found.iter().zip(&variants.list);
-                let same =
-                    found.len() == variants.list.len() && pairs.all(|(a, b)| Arc::ptr_eq(a, b));
+                let stash = &mut this.stash;
+                stash.scan = None;
+                let mut pairs = found.iter().zip(&stash.list);
+                let same = found.len() == stash.list.len() && pairs.all(|(a, b)| Arc::ptr_eq(a, b));
                 if !same {
-                    variants.list = found;
+                    stash.list = found;
                     this.tray.outdate();
                     cx.notify();
                 }
-                if std::mem::take(&mut this.variants.due) {
-                    this.rescan_variants(cx);
+                if std::mem::take(&mut this.stash.due) {
+                    this.rescan_stash(cx);
                 }
             });
         }));
     }
 
     pub(super) fn kinds(&self) -> Kinds<'_> {
-        Kinds::of(&self.worker.snapshot.project, &self.worker.library)
+        Kinds::of(&self.worker.library)
     }
 
-    pub(super) fn all_variants(&self) -> &[Arc<Variant>] {
-        &self.variants.list
+    pub(super) fn all_saved(&self) -> &[Arc<Saved>] {
+        &self.stash.list
     }
 
     fn definition(&self, id: &str) -> Option<&Arc<NodeKind>> {
         self.worker.library.get(self.node_kind(id)?)
     }
 
-    pub(super) fn company(&self, variant: &Variant) -> Option<String> {
+    pub(super) fn named_thing(&self, thing: &Thing) -> Option<(String, PathBuf)> {
+        match thing {
+            Thing::Node(kind) => {
+                let kind = self.worker.library.get(kind)?;
+                let path = self.worker.snapshot.project.nodes.get(&kind.stem)?;
+                Some((kind.metadata.name.clone(), path.clone()))
+            }
+            Thing::Saved(saved) => Some((saved.name.clone(), saved.path.clone())),
+        }
+    }
+
+    pub(super) fn homemade(&self, kind: &str) -> bool {
+        let kind = self.worker.library.get(kind);
+        kind.is_some_and(|kind| !nodes::id(&kind.stem).unwrap_or(&kind.stem).contains('#'))
+    }
+
+    fn used_here(&self, thing: &Thing) -> bool {
+        let Thing::Node(kind) = thing else {
+            return false;
+        };
+        let mut nodes = self.worker.snapshot.graph.nodes.iter();
+        nodes.any(|node| node.kind == *kind)
+    }
+
+    pub(super) fn throw_away(&mut self, thing: Thing, at: Pos, cx: &mut Context<Self>) {
+        let Some((name, path)) = self.named_thing(&thing) else {
+            return;
+        };
+        if self.used_here(&thing) {
+            return self.say(at, IN_USE.into(), cx);
+        }
+        let work = move || match thing {
+            Thing::Node(_) => discard(&path),
+            Thing::Saved(_) => remove(&path),
+        };
+        let done = format!("{name} is in the trash.");
+        self.do_with_library(work, done, at, cx);
+    }
+
+    fn do_with_library(
+        &mut self,
+        work: impl FnOnce() -> io::Result<()> + Send + 'static,
+        done: String,
+        at: Pos,
+        cx: &mut Context<Self>,
+    ) {
+        let work = cx.background_spawn(async move { work() });
+        cx.spawn(async move |this, cx| {
+            let text = match work.await {
+                Ok(()) => done,
+                Err(error) => error.to_string(),
+            };
+            let _ = this.update(cx, |this, cx| {
+                this.say(at, text, cx);
+                this.rescan_stash(cx);
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    pub(super) fn insides(&self, saved: &Saved) -> Option<String> {
         let kinds = self.kinds();
-        let names = variant.cards.iter().filter(|card| !card.main).map(|card| {
+        let names = saved.stems().map(|stem| {
+            let kind = kinds.key(stem).and_then(|key| self.worker.library.get(key));
+            kind.map_or_else(|| stem.to_owned(), |kind| kind.metadata.name.clone())
+        });
+        joined(names.collect(), 5)
+    }
+
+    pub(super) fn company(&self, saved: &Saved) -> Option<String> {
+        let kinds = self.kinds();
+        let names = saved.cards.iter().filter(|card| !card.main).map(|card| {
             let Some(stem) = &card.kind else {
                 return "a group".to_owned();
             };
@@ -177,12 +250,12 @@ impl Editor {
     }
 
     fn open_popup(&mut self, at: Pos, face: Face) {
-        self.variants.said = None;
-        self.variants.popup = Some(Popup { at, face });
+        self.stash.said = None;
+        self.stash.popup = Some(Popup { at, face });
     }
 
     pub(super) fn shut_popup(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.variants.popup = None;
+        self.stash.popup = None;
         if self.picker.is_some() {
             self.focus_search(window, cx);
         } else {
@@ -195,11 +268,11 @@ impl Editor {
         let end = cx.spawn(async move |this, cx| {
             cx.background_executor().timer(SAID).await;
             let _ = this.update(cx, |this, cx| {
-                this.variants.said = None;
+                this.stash.said = None;
                 cx.notify();
             });
         });
-        self.variants.said = Some(Said {
+        self.stash.said = Some(Said {
             at,
             text,
             _end: end,
@@ -214,12 +287,11 @@ impl Editor {
     ) -> bool {
         let key = e.keystroke.key.as_str();
         let first = !self.held_key.repeats;
-        match self.variants.popup.as_ref().map(|popup| &popup.face) {
+        match self.stash.popup.as_ref().map(|popup| &popup.face) {
             None => return false,
             Some(Face::Naming(_)) => return self.naming_key(key, first, window, cx),
-            _ if key == "escape" => self.shut_popup(window, cx),
+            Some(Face::Choices(_)) if key == "escape" => self.shut_popup(window, cx),
             Some(Face::Choices(_)) => self.choices_key(key, first, window, cx),
-            Some(Face::Removing(_)) => self.removing_key(key, first, window, cx),
         }
         true
     }
@@ -238,10 +310,9 @@ impl Editor {
     }
 
     fn popup_tab(&mut self, key: &str, window: &mut Window, cx: &mut Context<Self>) {
-        match self.variants.popup.as_ref().map(|popup| &popup.face) {
+        match self.stash.popup.as_ref().map(|popup| &popup.face) {
             Some(Face::Choices(_)) => self.choices_key(key, false, window, cx),
             Some(Face::Naming(_)) => drop(self.naming_key(key, false, window, cx)),
-            Some(Face::Removing(_)) => self.removing_key(key, false, window, cx),
             None => {}
         }
         cx.notify();
@@ -253,15 +324,14 @@ impl Editor {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> Option<Div> {
-        let popup = self.variants.popup.as_ref()?;
+        let popup = self.stash.popup.as_ref()?;
         let at = popup.at;
         let most = view.height - px(2. * MARGIN);
         let panel = match &popup.face {
             Face::Choices(_) => self.choices_panel(most, window, cx)?,
             Face::Naming(naming) => self.naming_panel(naming, cx),
-            Face::Removing(removing) => self.removing_panel(removing, cx),
         };
-        let popup = self.variants.popup.as_ref()?;
+        let popup = self.stash.popup.as_ref()?;
         let ring = match &popup.face {
             Face::Naming(naming) => self.ring(naming),
             _ => None,
@@ -296,7 +366,7 @@ impl Editor {
     }
 
     pub(super) fn notice(&self) -> Option<impl IntoElement + use<>> {
-        let Said { at, text, .. } = self.variants.said.as_ref()?;
+        let Said { at, text, .. } = self.stash.said.as_ref()?;
         Some(remark(*at, text.clone(), TEXT))
     }
 }

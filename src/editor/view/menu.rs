@@ -193,7 +193,7 @@ impl Editor {
         self.hovered_wire = None;
         self.inspector = None;
         self.action_error = None;
-        self.variants.shut();
+        self.stash.shut();
     }
 
     fn able(&self, item: Item, cx: &gpui::App) -> bool {
@@ -771,26 +771,44 @@ impl Editor {
         }
     }
 
+    fn code_warning(&self) -> Option<(&'static str, String)> {
+        let project = || {
+            let reason = self.worker.project_warning.clone()?;
+            Some(("Project folder not found", reason))
+        };
+        let (title, error) = self.worker.code_trouble().or_else(project)?;
+        let first = error.lines().next().unwrap_or_default();
+        Some((title, first.to_owned()))
+    }
+
+    pub(super) fn settle_warning(&mut self) {
+        let away = self.warning_away.take();
+        let same = |(_, reason): &(_, String)| away.as_ref() == Some(reason);
+        self.warning_away = self.code_warning().filter(same).map(|(_, reason)| reason);
+    }
+
     fn warning(&self, cx: &mut Context<Self>) -> Option<Div> {
         let worker = &self.worker;
-        let urgent = worker.status.fault.is_some() || worker.input_queue_full();
-        let trouble = self.time_trouble().filter(|_| urgent);
-        let reset = trouble.is_some().then(|| {
-            action("Reset", false, cx, |this, _, _| {
+        if (worker.status.fault.is_some() || worker.input_queue_full())
+            && let Some((title, reason)) = self.time_trouble()
+        {
+            let reset = action("Reset", false, cx, |this, _, _| {
                 this.worker.queue(Edit::Transport(Command::Reset));
-            })
+            });
+            let reset = row().mt(px(4.)).justify_end().child(reset);
+            return Some(files::warning(title.to_owned(), reason).child(reset));
+        }
+        let (title, reason) = self.code_warning()?;
+        if self.warning_away.as_ref() == Some(&reason) {
+            return None;
+        }
+        let panel = files::warning(title.to_owned(), reason.clone());
+        let close = cx.listener(move |this, _, _, cx| {
+            cx.stop_propagation();
+            this.warning_away = Some(reason.clone());
+            cx.notify();
         });
-        let reload = || {
-            let error = worker.reload_error.as_ref()?;
-            let first = error.lines().next().unwrap_or_default();
-            Some(("Code reload failed", first.to_owned()))
-        };
-        let project = || Some(("Project folder not found", worker.project_warning.clone()?));
-        let (title, reason) = trouble.or_else(reload).or_else(project)?;
-        Some(
-            files::warning(title.to_owned(), reason)
-                .children(reset.map(|reset| row().mt(px(4.)).justify_end().child(reset))),
-        )
+        Some(files::closable(panel, close))
     }
 }
 

@@ -5,6 +5,7 @@ use super::{
     display::Display,
     document::{Document, describe},
     sources::Sources,
+    stash::nodes::{self, Own},
 };
 use gemma::{Interface, Metadata, Values};
 use std::{collections::BTreeMap, sync::Arc};
@@ -212,7 +213,7 @@ impl Search {
         self.words.is_empty()
     }
 
-    pub fn rank_variant(&self, name: &str, node: &str, by_node: bool) -> Option<SearchRank> {
+    pub fn rank_saved(&self, name: &str, node: &str, by_node: bool) -> Option<SearchRank> {
         let [name, node] = [name, node].map(|text| search_key(text, true));
         let named = |word: &String| name.contains(word);
         let words = || self.words.iter();
@@ -373,6 +374,73 @@ impl Catalog {
             self.entries.insert(key, Arc::new(entry));
         }
         Ok(())
+    }
+
+    pub fn take(&mut self, doc: &mut Document, kind: &str) -> Result<String, String> {
+        let Some(own) = self.entries.get(kind).cloned() else {
+            return Err(format!("Missing node {kind}"));
+        };
+        let Some(id) = nodes::id(&own.stem) else {
+            return Ok(kind.to_owned());
+        };
+        let name = &own.metadata.name;
+        let mut entries = self.entries.iter();
+        if let Some((key, here)) = entries.find(|(_, here)| here.listed && here.stem == id) {
+            if here.source != own.source {
+                return Err(format!(
+                    "This project has another {name}. To use this one, choose “Take from library” in the menu of the other."
+                ));
+            }
+            return Ok(key.clone());
+        }
+        if own.rejected.is_some() {
+            return Err(format!(
+                "Its code has an error. Fix {name} in the library first."
+            ));
+        }
+        let from = self.sources.path(&own.stem);
+        let file = from.file_name().unwrap_or_default();
+        let to = self.sources.project.root.join("nodes").join(file);
+        let mut sources = self.sources.clone();
+        Arc::make_mut(&mut sources.project)
+            .nodes
+            .insert(id.to_owned(), to);
+        sources
+            .save(id, Some(&own.source))
+            .map_err(|e| format!("Could not copy {name} into the project. {e}"))?;
+        let checks = Checks {
+            files: Some(Arc::new(sources.clone())),
+            entries: [(id.to_owned(), (*own).clone())].into(),
+            error: None,
+        };
+        self.reload_checked(doc, sources, &checks)?;
+        let mut entries = self.entries.iter();
+        let copy = entries.find(|(_, entry)| entry.stem == id);
+        copy.map(|(key, _)| key.clone())
+            .ok_or_else(|| format!("Missing node {id}"))
+    }
+
+    pub fn fill(&mut self, doc: &mut Document, graph: &gemma::Graph) {
+        for node in &graph.nodes {
+            let mut entries = self.entries.values();
+            if entries
+                .any(|entry| entry.stem == node.kind && (entry.listed || entry.rejected.is_none()))
+            {
+                continue;
+            }
+            let own = nodes::stem(&node.kind);
+            let mut entries = self.entries.iter();
+            let own = entries.find(|(_, entry)| entry.stem == own);
+            if let Some(own) = own.map(|(key, _)| key.clone()) {
+                let _ = self.take(doc, &own);
+            }
+        }
+    }
+
+    pub fn bring(&mut self, doc: &mut Document, kind: &str) -> Result<String, String> {
+        let kind = self.take(doc, kind)?;
+        self.ensure(doc, &kind)?;
+        Ok(kind)
     }
 
     pub fn ensure(&self, doc: &mut Document, kind: &str) -> Result<(), String> {
@@ -703,7 +771,10 @@ impl Catalog {
         let slug = if slug.is_empty() { "node" } else { &slug };
         let mut stem = format!("{prefix}{slug}");
         let mut suffix = 2;
-        while self.entries.values().any(|t| t.stem == stem)
+        while self
+            .entries
+            .values()
+            .any(|t| nodes::id(&t.stem).unwrap_or(&t.stem) == stem)
             || self.sources.shared.contains_key(&self.sources.path(&stem))
         {
             stem = format!("{prefix}{slug}-{suffix}");
@@ -798,6 +869,17 @@ impl Catalog {
                 .map_err(NodeKind::diagnostic)?;
             NodeKind::resolve(&mut stage, &kind, &source)?
         };
+        if let Some(old) = previous
+            && nodes::id(&self.entries[old].stem).is_some()
+        {
+            let own = Own {
+                id: self.entries[old].stem.clone(),
+                name: definition.metadata.name.clone(),
+                path: path.clone(),
+                source: source.as_str().into(),
+            };
+            own.check(&self.sources.project)?;
+        }
         let mut rollback = None;
         if let Some(old) = previous
             && doc.graph.nodes.iter().any(|node| node.kind == *old)

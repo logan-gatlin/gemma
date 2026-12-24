@@ -1,5 +1,5 @@
 use super::{shelves::PILE, *};
-use crate::editor::{placement::Spot as Place, variants::Card};
+use crate::editor::{placement::Spot as Place, stash::Card, view::stash::Thing};
 
 const TILE: gpui::Size<f32> = gpui::Size {
     width: 360.,
@@ -26,13 +26,17 @@ impl Editor {
             tile: TILE.map(|v| px(v * scale)),
             ..Rack::default()
         };
-        for variant in self.all_variants() {
+        for saved in self.all_saved() {
             let ware = Ware {
-                variant: variant.clone(),
-                trouble: kinds.trouble(variant),
+                saved: saved.clone(),
+                trouble: kinds.trouble(saved),
             };
-            match kinds.home(variant) {
-                Some(key) => rack.kinds.entry(key.to_owned()).or_default().push(ware),
+            match kinds.home(saved) {
+                _ if saved.is_group() => rack.groups.push(ware),
+                Some(key) => {
+                    let key = kinds.tile(key).to_owned();
+                    rack.kinds.entry(key).or_default().push(ware);
+                }
                 None => rack.lost.push(ware),
             }
         }
@@ -46,8 +50,9 @@ impl Editor {
     }
 
     pub(super) fn unfold(&mut self, kind: &str, open: bool, cx: &mut Context<Self>) {
-        let known = |variant: &Arc<Variant>| self.kinds().home(variant) == Some(kind);
-        let next = open && self.all_variants().iter().any(known);
+        let kinds = self.kinds();
+        let known = |saved: &Arc<Saved>| kinds.home(saved).map(|key| kinds.tile(key)) == Some(kind);
+        let next = open && self.all_saved().iter().any(known);
         let next = next.then(|| kind.to_owned());
         if next == self.tray.unfolded || !open && self.tray.unfolded.as_deref() != Some(kind) {
             return;
@@ -68,6 +73,7 @@ impl Editor {
     ) {
         self.drop_all();
         self.menu.shut();
+        let kind = self.kinds().tile(&kind).to_owned();
         self.tray.lead = Some(kind.clone());
         self.tray.unfolded = Some(kind);
         self.tray.outdate();
@@ -75,17 +81,23 @@ impl Editor {
             aim: Some(self.pointer),
         });
         self.focus_picker(window, cx);
-        self.rescan_variants(cx);
+        self.rescan_stash(cx);
     }
 
-    pub(super) fn beside_tile(&self, variant: &Arc<Variant>) -> Pos {
-        let mut spots = self.tray.plan.spots.iter();
-        let spot = spots.find(|spot| {
-            let ware = spot.ware.as_ref();
-            ware.is_some_and(|ware| ware.variant.path == variant.path)
-        });
-        let bounds = spot.and_then(|spot| self.tray.drawn.get(&spot.key));
-        bounds.map_or(self.pointer, |bounds| bounds.bottom_left() + pos(8., 4.))
+    pub(super) fn thing(&self, spot: &Spot) -> Option<Thing> {
+        match &spot.ware {
+            Some(ware) => Some(Thing::Saved(ware.saved.clone())),
+            None => self
+                .homemade(&spot.kind)
+                .then(|| Thing::Node(spot.kind.clone())),
+        }
+    }
+
+    pub(super) fn lifted_thing(&self) -> Option<(Thing, Pos)> {
+        let spot = self.tray.spot()?;
+        let bounds = self.tray.drawn.get(&spot.key);
+        let at = bounds.map_or(self.pointer, |bounds| bounds.bottom_left() + pos(8., 4.));
+        Some((self.thing(spot)?, at))
     }
 
     pub(in crate::editor::view) fn photo_room(&self, window: &Window) -> (u32, u32) {
@@ -94,7 +106,7 @@ impl Editor {
         (width, height)
     }
 
-    pub(super) fn tile(&self, variant: &Variant, extent: gpui::Size<Pixels>) -> Div {
+    pub(super) fn tile(&self, saved: &Saved, extent: gpui::Size<Pixels>) -> Div {
         let edge = extent.width * FRAME;
         let inner = extent.map(|v| v - edge * 2.);
         div()
@@ -102,7 +114,7 @@ impl Editor {
             .rounded(px(3.))
             .overflow_hidden()
             .bg(instruments::ramp(0xaab3b6, 0x59646a))
-            .child(self.photo(variant, inner).rounded(px(1.5)))
+            .child(self.photo(saved, inner).rounded(px(1.5)))
     }
 
     pub(super) fn pile_button(&self, kind: &str, pile: Pile, cx: &mut Context<Self>) -> Div {
@@ -142,7 +154,7 @@ impl Editor {
             )
     }
 
-    pub(super) fn tile_button(&self, variant: Arc<Variant>, cx: &mut Context<Self>) -> Div {
+    pub(super) fn tile_button(&self, thing: Thing, cx: &mut Context<Self>) -> Div {
         row()
             .justify_center()
             .cursor_pointer()
@@ -151,17 +163,21 @@ impl Editor {
                 MouseButton::Left,
                 cx.listener(move |this, e: &MouseDownEvent, window, cx| {
                     cx.stop_propagation();
-                    this.open_variant_menu(variant.clone(), e.position, window, cx);
+                    this.open_thing_menu(thing.clone(), e.position, window, cx);
                 }),
             )
     }
 
-    pub(super) fn ware_caption(&self, variant: &Variant) -> String {
-        let grouped = variant
+    pub(super) fn ware_caption(&self, saved: &Saved) -> String {
+        if saved.is_group() {
+            let insides = self.insides(saved);
+            return insides.map_or("An empty group.".into(), |names| format!("With {names}."));
+        }
+        let grouped = saved
             .cards
             .iter()
             .any(|card| card.main && card.kind.is_none());
-        match (self.company(variant), grouped) {
+        match (self.company(saved), grouped) {
             (Some(names), false) => format!("Comes with {names}, connected as they were."),
             (Some(names), true) => {
                 format!("Comes in its group and with {names}, connected as they were.")
@@ -171,7 +187,13 @@ impl Editor {
         }
     }
 
-    pub(super) fn lost_caption(&self, Ware { variant, trouble }: &Ware) -> Div {
+    pub(super) fn bare_caption(&self, Ware { saved, trouble }: &Ware) -> Div {
+        let origin = match &saved.node {
+            Some(node) => format!("Variant of {node}"),
+            None => "Group".into(),
+        };
+        let color = if trouble.is_some() { WARNING } else { SAID };
+        let text = trouble.clone().unwrap_or_else(|| self.ware_caption(saved));
         column()
             .flex_1()
             .min_w_0()
@@ -180,23 +202,23 @@ impl Editor {
                 row()
                     .items_baseline()
                     .gap(px(10.))
-                    .child(one_line(heavy(&variant.name).text_size(px(16.))))
-                    .child(muted(format!("Variant of {}", variant.node)).flex_none()),
+                    .child(one_line(heavy(&saved.name).text_size(px(16.))))
+                    .child(muted(origin).flex_none()),
             )
-            .children(trouble.clone().map(|trouble| {
+            .child(
                 div()
                     .text_size(px(13.))
                     .line_height(px(19.))
-                    .text_color(rgb(WARNING))
+                    .text_color(rgb(color))
                     .line_clamp(2)
                     .text_ellipsis()
-                    .child(trouble)
-            }))
+                    .child(text),
+            )
     }
 
     pub(super) fn block_position(
         &self,
-        variant: &Variant,
+        saved: &Saved,
         kind: &str,
         aim: Option<Pos>,
         view: gpui::Size<Pixels>,
@@ -214,7 +236,7 @@ impl Editor {
                 |known| Place::of(known.layout, card.offset).footprint,
             )
         };
-        let block = variant.cards.iter().map(extent);
+        let block = saved.cards.iter().map(extent);
         match block.reduce(|a, b| a.union(&b)) {
             Some(block) => self.block_near(block, self.aim(aim, view), view),
             None => self.initial_position(kind, aim, view),

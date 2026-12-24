@@ -4,7 +4,7 @@ use super::{
     controls::Target,
     disk::{Seen, same_file},
     display::{Display, Widget},
-    document::{Document, Loose},
+    document::{Batch, Document, Loose},
     files::Failure,
     pos,
     projects::home,
@@ -44,6 +44,8 @@ pub(super) struct Workspace {
     pub graph: Graph,
     #[serde(default)]
     pub layout: Layout,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub brought: Vec<Batch>,
     #[serde(skip)]
     files: BTreeMap<(usize, String), bool>,
 }
@@ -206,6 +208,7 @@ pub(super) fn find_kinds(
     doc: &mut Document,
     catalog: &mut Catalog,
 ) -> Result<usize, String> {
+    catalog.fill(doc, graph);
     catalog.stand_in(doc, graph)?;
     let kinds = catalog
         .entries
@@ -306,6 +309,7 @@ impl Workspace {
             project: None,
             graph,
             layout,
+            brought: vec![],
             files,
         }
     }
@@ -357,7 +361,7 @@ impl Workspace {
             }
             doc.admit(self.graph)?;
             doc.next_id = next_id;
-            doc.brought.clear();
+            doc.recall(self.brought);
             doc.loose = Loose::default();
         }
         Ok(Applied {
@@ -657,11 +661,15 @@ impl Revision {
         }
     }
 
+    pub fn removed(&self) -> bool {
+        self.serial > 0 && matches!(self.contents, Ok(None))
+    }
+
     pub fn parse(&self) -> Result<Option<Workspace>, String> {
         match self.contents.as_ref().map_err(Clone::clone)? {
             Some(text) => Workspace::parse(text.as_bytes()).map(Some),
-            None if self.serial == 0 => Ok(None),
-            None => Err("File removed. Use Save to write a new one.".into()),
+            None if self.removed() => Err("The file was removed.".into()),
+            None => Ok(None),
         }
     }
 

@@ -318,20 +318,61 @@ fn a_node_of_a_project_uses_the_layouts_of_the_scene_library() {
 }
 
 #[test]
-fn manifest_paths_cannot_escape_the_library() {
-    let dir = tempfile::tempdir_in("target").unwrap();
-    for path in ["../../oops.ts", "/absolute.js", "a.txt"] {
-        put(
-            dir.path(),
-            "package.json",
-            json!({"gemma":{"nodes":{"x":path}}}),
-        );
-        assert!(
-            Project::open(dir.path())
-                .unwrap_err()
-                .contains("invalid gemma.nodes")
-        );
+fn a_mistake_in_one_file_leaves_out_only_what_it_concerns() {
+    let folder = tempfile::tempdir_in("target").unwrap();
+    let root = folder.path().canonicalize().unwrap();
+    let good = json!({"name":"good","gemma":{"nodes":{
+        "a":"./a.js", "up":"../../nodes/own.js", "far":"/absolute.js", "text":"a.txt", "x#y":"./a.js"
+    }}});
+    let manifest = json!({
+        "workspaces":["packages/*"],
+        "dependencies":{"good":"workspace:*", "bad":"workspace:*", "..":"1.0.0"}
+    });
+    put(&root, "package.json", &manifest);
+    put(&root, "packages/good/package.json", good);
+    put(&root, "packages/bad/package.json", "{");
+    for file in [
+        "packages/good/a.js",
+        "nodes/own.js",
+        "nodes/own.ts",
+        "nodes/a#b.js",
+    ] {
+        put(&root, file, "");
     }
+    let names = |project: &Project| {
+        let names = project.nodes.keys().cloned();
+        let names = names.filter(|name| !name.starts_with("@gemma/"));
+        names.collect::<Vec<_>>()
+    };
+    let wrong = |project: &Project| {
+        let files = project.problems.keys();
+        let files = files.map(|file| file.strip_prefix(&root).unwrap().to_str().unwrap());
+        files.map(str::to_owned).collect::<Vec<_>>()
+    };
+    let project = Project::open(&root).unwrap();
+    assert_eq!(names(&project), ["good#a", "own"]);
+    assert_eq!(project.nodes["own"], root.join("nodes/own.ts"));
+    assert!(project.missing.contains("bad"));
+    let mut expected = vec![
+        "nodes/a#b.js",
+        "package.json",
+        "packages/bad/package.json",
+        "packages/good/package.json",
+    ];
+    assert_eq!(wrong(&project), expected);
+
+    put(&root, "package.json", "{");
+    let used = &mut Default::default();
+    let same = Project::open_tracked(&root, Some(&project), used).unwrap();
+    assert_eq!(names(&same), ["good#a", "own"]);
+    assert_eq!(wrong(&same), expected);
+    expected.truncate(2);
+    let fresh = Project::open(&root).unwrap();
+    assert_eq!(names(&fresh), ["own"]);
+    assert_eq!(wrong(&fresh), expected);
+    let error = fresh.register(&mut open(&root), "good#a").unwrap_err();
+    let missing = "Missing node good#a. nodes/a#b.js: ";
+    assert!(error.to_string().contains(missing));
 }
 
 #[test]

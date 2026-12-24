@@ -1,11 +1,14 @@
 mod grid;
-mod pictures;
 
 use super::*;
 use crate::editor::{
     motion::{self, Slide},
+    project_preview::preview,
     projects::{self, Project},
-    view::library::{Reel, Turn, blend, fade},
+    view::{
+        library::{Reel, Turn, blend, fade},
+        pictures::{Picture, Pictures},
+    },
 };
 use gpui::{App, Focusable};
 use gpui_component::{
@@ -13,8 +16,6 @@ use gpui_component::{
     scroll::{Scrollbar, ScrollbarShow},
 };
 use grid::{CAPTION, Grid};
-use pictures::Pictures;
-pub(in crate::editor::view) use pictures::{Picture, picture};
 use std::collections::HashMap;
 
 const HEAD: f32 = 72.;
@@ -69,7 +70,8 @@ pub(in crate::editor) struct Gallery {
     travel: Slide,
     reel: Reel,
     shuffle: Option<Shuffle>,
-    pictures: Pictures,
+    pictures: Pictures<usize>,
+    visit: usize,
     pointer: Pos,
     looking: Option<Task<()>>,
 }
@@ -117,6 +119,7 @@ impl Gallery {
             reel: Reel::default(),
             shuffle: None,
             pictures: Pictures::default(),
+            visit: 0,
             pointer: Pos::default(),
             looking: None,
         }
@@ -132,7 +135,7 @@ impl Gallery {
             .update(cx, |input, cx| input.set_value("", window, cx));
         self.query.clear();
         self.chosen = false;
-        self.pictures.again();
+        self.visit += 1;
         self.travel = Slide::rest(0.);
         self.own = current.is_some();
         if let Some(current) = &current {
@@ -516,11 +519,18 @@ impl Gallery {
         let mut wanted: Vec<_> = near.chain(ahead).collect();
         wanted.sort_by_key(|&at| at != marked);
         let paths = wanted.iter().filter_map(|&at| self.project(at));
-        let paths: Vec<_> = paths.map(|project| project.path.clone()).collect();
-        let paths: Vec<_> = paths.iter().map(PathBuf::as_path).collect();
+        let paths: Vec<_> = paths
+            .map(|project| (project.path.clone(), self.visit))
+            .collect();
         let extent = |v: f32| (v * pixels).round().max(1.) as u32;
         let room = (extent(self.grid.width), extent(self.grid.height));
-        self.develop(&paths, room, cx);
+        let pictures = &mut self.pictures;
+        pictures.develop(&paths, room, preview, Self::arrived, cx);
+    }
+
+    fn arrived<'a>(this: &'a mut Self, cx: &mut Context<Self>) -> &'a mut Pictures<usize> {
+        cx.notify();
+        &mut this.pictures
     }
 
     fn print(&self, path: &Path, bounds: Bounds<Pixels>, pixels: f32, now: Instant) -> Div {

@@ -1,9 +1,12 @@
 use super::*;
 use crate::editor::{
-    variants::{Fit, Goal},
+    catalog::Destination,
+    stash::{
+        Fit, Goal,
+        nodes::{Own, Twins},
+    },
     view::menu,
 };
-use std::path::PathBuf;
 
 const PHOTO: gpui::Size<f32> = gpui::Size {
     width: 40.,
@@ -16,7 +19,7 @@ enum Whose {
         cards: Vec<String>,
         pointed: Option<String>,
     },
-    Variant(Arc<Variant>),
+    Thing(Thing),
 }
 
 #[derive(Default)]
@@ -30,12 +33,15 @@ pub(super) struct Choices {
 #[derive(Clone)]
 enum Item {
     Factory(Vec<String>),
-    Wear(String, Arc<Variant>),
+    Wear(String, Arc<Saved>),
     Save(Vec<String>),
     Browse(String),
-    Rename(Arc<Variant>),
+    Edit(String),
+    Put(String),
+    Take(String),
+    Rename(Thing),
     Folder(PathBuf),
-    Remove(Arc<Variant>),
+    Remove(Thing),
 }
 
 struct Choice {
@@ -112,14 +118,14 @@ impl Editor {
         true
     }
 
-    pub(in crate::editor::view) fn open_variant_menu(
+    pub(in crate::editor::view) fn open_thing_menu(
         &mut self,
-        variant: Arc<Variant>,
+        thing: Thing,
         at: Pos,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.open_choices(Whose::Variant(variant), at, window, cx);
+        self.open_choices(Whose::Thing(thing), at, window, cx);
     }
 
     fn open_choices(&mut self, whose: Whose, at: Pos, window: &mut Window, cx: &mut Context<Self>) {
@@ -130,19 +136,59 @@ impl Editor {
         };
         self.open_popup(at, Face::Choices(choices));
         self.focus.focus(window);
-        self.rescan_variants(cx);
+        self.rescan_stash(cx);
         cx.notify();
     }
 
     fn lines(&self, choices: &Choices) -> Vec<Line> {
         match &choices.whose {
             Some(Whose::Cards { cards, pointed }) => self.card_lines(cards, pointed.as_ref()),
-            Some(Whose::Variant(variant)) => vec![
-                Choice::new(Item::Rename(variant.clone()), "Rename…", true).into(),
-                Choice::new(Item::Folder(variant.path.clone()), "Show its folder", true).into(),
-                Choice::new(Item::Remove(variant.clone()), "Delete…", true).into(),
-            ],
+            Some(Whose::Thing(thing)) => self.thing_lines(thing),
             None => vec![],
+        }
+    }
+
+    fn thing_lines(&self, thing: &Thing) -> Vec<Line> {
+        let Some((_, path)) = self.named_thing(thing) else {
+            return vec![];
+        };
+        let mut lines = vec![];
+        let used = self.used_here(thing);
+        if let Thing::Node(kind) = thing {
+            lines.push(Choice::new(Item::Edit(kind.clone()), "Edit code", true).into());
+            lines.extend(self.bond_lines(kind).into_iter().skip(1));
+            lines.push(Line::Rule);
+        }
+        let remove = Choice {
+            trouble: used.then(|| IN_USE.into()),
+            ..Choice::new(Item::Remove(thing.clone()), "Delete", !used)
+        };
+        lines.extend([
+            Choice::new(Item::Rename(thing.clone()), "Rename…", true).into(),
+            Choice::new(Item::Folder(path), "Show its folder", true).into(),
+            remove.into(),
+        ]);
+        lines
+    }
+
+    fn bond_lines(&self, kind: &str) -> Vec<Line> {
+        let own = self.worker.library.get(kind);
+        let Some(own) = own.filter(|own| own.listed && !own.stem.contains('#')) else {
+            return vec![];
+        };
+        let twin = Twins::of(&self.worker.library).of_kind(own);
+        let put = Choice::new(Item::Put(kind.to_owned()), "Put in library", true);
+        match twin {
+            None => vec![
+                Line::Title(format!("{} is only in this project", own.metadata.name)),
+                put.into(),
+            ],
+            Some(twin) if twin.same => vec![],
+            Some(_) => vec![
+                Line::Title(format!("The library has another {}", own.metadata.name)),
+                put.into(),
+                Choice::new(Item::Take(kind.to_owned()), "Take from library", true).into(),
+            ],
         }
     }
 
@@ -171,21 +217,21 @@ impl Editor {
         let mut found = false;
         if let Some((id, kind)) = one {
             let kinds = self.kinds();
-            let all = self.variants.list.iter();
-            for variant in all.filter(|variant| kinds.home(variant) == Some(kind)) {
+            let all = self.stash.list.iter();
+            for saved in all.filter(|saved| kinds.home(saved) == Some(kind)) {
                 if !found {
                     let title = match cards.len() {
                         1 => "Variants".into(),
-                        _ => format!("Variants of {}", variant.node),
+                        _ => format!("Variants of {}", saved.node.as_deref().unwrap_or_default()),
                     };
                     lines.extend([Line::Rule, Line::Title(title)]);
                     found = true;
                 }
-                let trouble = kinds.trouble(variant);
-                let item = Item::Wear(id.clone(), variant.clone());
-                let choice = Choice::new(item, &*variant.name, trouble.is_none());
+                let trouble = kinds.trouble(saved);
+                let item = Item::Wear(id.clone(), saved.clone());
+                let choice = Choice::new(item, &*saved.name, trouble.is_none());
                 lines.push(Line::Choice(Choice {
-                    side: (variant.guests > 0).then(|| format!("+{}", variant.guests)),
+                    side: (saved.guests > 0).then(|| format!("+{}", saved.guests)),
                     trouble,
                     ..choice
                 }));
@@ -195,15 +241,24 @@ impl Editor {
             lines.push(Line::Rule);
         }
         let able = !self.mains(&cards).is_empty();
-        lines.push(Choice::new(Item::Save(cards), "Save as variant…", able).into());
+        let text = match nodes.is_empty() && cards.len() == 1 {
+            true => "Save group…",
+            false => "Save as variant…",
+        };
+        lines.push(Choice::new(Item::Save(cards), text, able).into());
         if let Some((_, kind)) = one.filter(|_| found) {
             lines.push(Choice::new(Item::Browse(kind.to_owned()), "Show in library", true).into());
+        }
+        let bond = one.map(|(_, kind)| self.bond_lines(kind));
+        if let Some(bond) = bond.filter(|bond| !bond.is_empty()) {
+            lines.push(Line::Rule);
+            lines.extend(bond);
         }
         lines
     }
 
     fn choices(&mut self) -> Option<&mut Choices> {
-        match &mut self.variants.popup.as_mut()?.face {
+        match &mut self.stash.popup.as_mut()?.face {
             Face::Choices(choices) => Some(choices),
             _ => None,
         }
@@ -219,7 +274,7 @@ impl Editor {
         let Some(Popup {
             face: Face::Choices(choices),
             ..
-        }) = &self.variants.popup
+        }) = &self.stash.popup
         else {
             return;
         };
@@ -255,28 +310,60 @@ impl Editor {
         if !able {
             return;
         }
-        let Some(at) = self.variants.popup.as_ref().map(|popup| popup.at) else {
+        let Some(at) = self.stash.popup.as_ref().map(|popup| popup.at) else {
             return;
         };
         self.shut_popup(window, cx);
         match item {
             Item::Factory(nodes) => {
                 for id in &nodes {
-                    self.variants.worn.remove(id);
+                    self.stash.worn.remove(id);
                 }
                 self.worker.queue(Edit::Reset(nodes));
             }
-            Item::Wear(id, variant) => {
+            Item::Wear(id, saved) => {
                 let goal = Goal::Apply(id);
-                self.worker
-                    .queue(Edit::Fit(Box::new(Fit { variant, goal })));
+                self.worker.queue(Edit::Fit(Box::new(Fit { saved, goal })));
             }
-            Item::Save(cards) => self.name_variant(cards, at, window, cx),
+            Item::Save(cards) => self.name_saved(cards, at, window, cx),
             Item::Browse(kind) => self.browse_variants(kind, window, cx),
-            Item::Rename(variant) => self.rename_variant(variant, at, window, cx),
+            Item::Edit(kind) => self.edit_source(Destination::Kind(kind), window, cx),
+            Item::Put(kind) => self.put_in_library(&kind, at, cx),
+            Item::Take(kind) => self.take_from_library(&kind, at, cx),
+            Item::Rename(thing) => self.rename_thing(thing, at, window, cx),
             Item::Folder(path) => cx.reveal_path(&path),
-            Item::Remove(variant) => self.remove_variant(variant, at, window, cx),
+            Item::Remove(thing) => self.throw_away(thing, at, cx),
         }
+    }
+
+    fn put_in_library(&mut self, kind: &str, at: Pos, cx: &mut Context<Self>) {
+        let project = self.worker.snapshot.project.clone();
+        let kind = self.worker.library.get(kind);
+        let own = kind.and_then(|kind| Own::of(kind, &project));
+        let Some((own, folder)) = own.zip(folder(&project.root)) else {
+            return;
+        };
+        let done = format!("{} is in the library now, for every project.", own.name);
+        let work = move || {
+            own.check(&project).map_err(io::Error::other)?;
+            own.put(&folder)
+        };
+        self.do_with_library(work, done, at, cx);
+    }
+
+    fn take_from_library(&mut self, kind: &str, at: Pos, cx: &mut Context<Self>) {
+        let twin = self.worker.library.get(kind);
+        let twin = twin.and_then(|kind| Twins::of(&self.worker.library).of_kind(kind));
+        let own = twin.map(|twin| Thing::Node(twin.key.to_owned()));
+        let files = own.and_then(|own| {
+            let here = Thing::Node(kind.to_owned());
+            Some((self.named_thing(&own)?, self.named_thing(&here)?))
+        });
+        let Some(((name, from), (_, to))) = files else {
+            return;
+        };
+        let done = format!("This project has the {name} of the library now.");
+        self.do_with_library(move || nodes::take(&from, &to), done, at, cx);
     }
 
     pub(super) fn choices_panel(
@@ -286,15 +373,15 @@ impl Editor {
         cx: &mut Context<Self>,
     ) -> Option<gpui::AnyElement> {
         let reveal = std::mem::take(&mut self.choices()?.reveal);
-        let Face::Choices(choices) = &self.variants.popup.as_ref()?.face else {
+        let Face::Choices(choices) = &self.stash.popup.as_ref()?.face else {
             return None;
         };
         let lines = self.lines(choices);
         let worn = lines.iter().filter_map(|line| match line {
             Line::Choice(Choice {
-                item: Item::Wear(_, variant),
+                item: Item::Wear(_, saved),
                 ..
-            }) => Some(variant.clone()),
+            }) => Some(saved.clone()),
             _ => None,
         });
         let worn: Vec<_> = worn.collect();
@@ -341,8 +428,8 @@ impl Editor {
         } = choice;
         let ink = |s: Div| s.when(!able, |s| s.text_color(rgb(DIM)));
         let photo = match &item {
-            Item::Wear(_, variant) => {
-                let photo = self.photo(variant, PHOTO.map(px));
+            Item::Wear(_, saved) => {
+                let photo = self.photo(saved, PHOTO.map(px));
                 Some(photo.rounded(px(3.)).when(!able, |s| s.opacity(0.4)))
             }
             _ => None,

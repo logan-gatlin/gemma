@@ -2,7 +2,7 @@ use crate::editor::{
     Pos,
     catalog::{Library, Search, SearchRank},
     pos,
-    variants::Variant,
+    stash::{Kinds, Saved, nodes::SHELF},
 };
 use gemma::project::Label;
 use gpui::{Bounds, Pixels, Size, px, size};
@@ -34,6 +34,8 @@ const MIN_SLOT: f32 = 84.;
 const MIN_DESCRIPTION: f32 = 150.;
 pub const PILE: f32 = 32.;
 const LOST: &str = "?";
+pub const OWN: &str = "Own";
+pub const PROJECT: &str = "Project";
 
 #[derive(Clone)]
 pub struct Sign {
@@ -61,13 +63,14 @@ impl Plate {
 
 #[derive(Clone)]
 pub struct Ware {
-    pub variant: Arc<Variant>,
+    pub saved: Arc<Saved>,
     pub trouble: Option<String>,
 }
 
 #[derive(Default)]
 pub struct Rack {
     pub kinds: HashMap<String, Vec<Ware>>,
+    pub groups: Vec<Ware>,
     pub lost: Vec<Ware>,
     pub open: Option<String>,
     pub tile: Size<Pixels>,
@@ -104,8 +107,9 @@ impl Sign {
     fn new(package: &str, labels: &BTreeMap<String, Label>) -> Self {
         let label = labels.get(package).cloned().unwrap_or_else(|| {
             let (name, description) = match package {
-                "" => ("Project", "Nodes made in this project"),
-                LOST => ("Not here", "Variants that this project cannot use"),
+                SHELF => (OWN, "In every project"),
+                "" => (PROJECT, "Only in this project"),
+                LOST => ("Not here", "What this project cannot use"),
                 _ => (package, ""),
             };
             Label {
@@ -136,8 +140,9 @@ impl Sign {
     fn place(&self) -> (usize, String, String) {
         let place = ORDER.iter().position(|package| *package == self.package);
         let after = match &*self.package {
-            "" => 1,
-            LOST => 2,
+            SHELF => 1,
+            "" => 2,
+            LOST => 3,
             _ => 0,
         };
         let after = ORDER.len() + after;
@@ -179,11 +184,11 @@ fn ware(
     node: Option<&str>,
     rank: SearchRank,
 ) -> Stock {
-    let variant = &ware.variant;
+    let saved = &ware.saved;
     Stock {
-        key: format!("{kind}\n{}", variant.path.display()),
+        key: format!("{kind}\n{}", saved.path.display()),
         kind: kind.to_owned(),
-        name: variant.name.clone(),
+        name: saved.name.clone(),
         ware: Some(ware.clone()),
         pile: None,
         origin: node.map(str::to_owned),
@@ -203,16 +208,19 @@ pub fn stock(
     ticket: impl Fn(&str, Option<&str>) -> f32,
 ) -> Vec<Shelf> {
     let query = Search::new(query);
+    let kinds = Kinds::of(library);
+    let current = current.map(|key| kinds.tile(key));
+    let row = |package: &str| Row {
+        sign: Sign::new(package, labels),
+        lasts: false,
+        stock: vec![],
+    };
     let mut rows = BTreeMap::new();
     for (key, definition) in library {
         let swapped = Some(key.as_str()) == current;
         let package = package(&definition.stem);
-        let row = rows.entry(package).or_insert_with(|| Row {
-            sign: Sign::new(package, labels),
-            lasts: false,
-            stock: vec![],
-        });
-        let listed = definition.listed && !swapped;
+        let row = rows.entry(package).or_insert_with(|| row(package));
+        let listed = definition.listed && !swapped && kinds.tile(key) == key;
         row.lasts |= listed;
         let node = &definition.metadata.name;
         let rank = query.rank(definition, &row.sign.name);
@@ -243,7 +251,7 @@ pub fn stock(
             let rank = if query.blank() {
                 None
             } else {
-                query.rank_variant(&item.variant.name, node, false)
+                query.rank_saved(&item.saved.name, node, false)
             };
             let Some(rank) = rank.or(all.then_some([true; 8])) else {
                 continue;
@@ -253,16 +261,29 @@ pub fn stock(
             row.stock.push((place(i + 1), item));
         }
     }
+    if current.is_none() && !rack.groups.is_empty() {
+        let row = rows.entry(SHELF).or_insert_with(|| row(SHELF));
+        row.lasts = true;
+        let sort = format!("{} group", row.sign.name);
+        for item in &rack.groups {
+            let saved = &item.saved;
+            if let Some(rank) = query.rank_saved(&saved.name, &sort, true) {
+                let place = (saved.name.to_lowercase(), String::new(), 0);
+                row.stock
+                    .push((place, ware(item, "", rack.tile, None, rank)));
+            }
+        }
+    }
     let found = rack.lost.iter().enumerate().filter_map(|(i, item)| {
-        let variant = &item.variant;
-        let rank = query.rank_variant(&variant.name, &variant.node, true);
-        let item = ware(item, "", rack.tile, Some(&variant.node), rank?);
+        let saved = &item.saved;
+        let node = saved.node.as_deref();
+        let rank = query.rank_saved(&saved.name, node.unwrap_or_default(), true);
+        let item = ware(item, "", rack.tile, node, rank?);
         Some(((String::new(), String::new(), i), item))
     });
     let lost = Row {
-        sign: Sign::new(LOST, labels),
-        lasts: false,
         stock: found.filter(|_| !query.blank()).collect(),
+        ..row(LOST)
     };
     let rows = rows.into_values().chain([lost]);
     let mut rows: Vec<_> = rows
@@ -795,7 +816,7 @@ mod tests {
                     vec!["Palette", "Shade", "Shade"]
                 ),
                 (("colors-old", "colors", ""), vec!["Palette"]),
-                (("", "Project", "Nodes made in this project"), vec!["Own"]),
+                (("", "Project", "Only in this project"), vec!["Own"]),
             ]
         );
     }
@@ -978,7 +999,7 @@ mod tests {
     fn variants_stand_behind_their_node_when_someone_asks_for_them() {
         let (library, labels) = project();
         let ware = |name: &str, node: &str, kind: Option<&str>| Ware {
-            variant: Arc::new(Variant::sample(name, node, kind)),
+            saved: Arc::new(Saved::sample(name, Some(node), kind)),
             trouble: kind.is_none().then(|| "It is damaged.".into()),
         };
         let [mix, shader] = ["@gemma/graphics#mix", "@gemma/scene#shader"];

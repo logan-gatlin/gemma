@@ -87,6 +87,7 @@ impl Editor {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.settle_warning();
         let Some(status) = self.file_status() else {
             return;
         };
@@ -257,6 +258,24 @@ fn trouble(worker: &Worker, name: &str) -> Option<Trouble> {
             ways: SAVE,
         });
     };
+    if worker.stopped() {
+        let title = match name {
+            "" => "Gemma did not start".into(),
+            name => format!("{name} did not load"),
+        };
+        return Some(Trouble {
+            title,
+            reason: reason.clone(),
+            ways: &[Command::Open],
+        });
+    }
+    if worker.removed() && worker.unsaved() {
+        return Some(Trouble {
+            title: unsaved,
+            reason: reason.clone(),
+            ways: &[Command::Save],
+        });
+    }
     let (title, state, ways) = if !worker.never_loaded() {
         (
             format!("{name} does not load"),
@@ -321,7 +340,8 @@ mod tests {
                 bar.flow.picked(command, "other.json".into(), true);
             }
             let error = Failure::Other("Read-only".into());
-            bar.flow.answered(Err(error), &current.path, true);
+            let rescue = Some(Command::SaveAs);
+            bar.flow.answered(Err(error), &current.path, rescue);
             bar.sync_status(failed.clone());
             let warning = bar.shown().unwrap().clone();
             assert!(warning.title.starts_with("Could not"));
@@ -449,13 +469,15 @@ mod tests {
 
         fn asked(&self) -> Option<&str> {
             match &self.bar.flow.step {
-                Step::Asking(Question::Close { reason, .. }, _) => reason.as_deref(),
+                Step::Asking(Question::Close { lost, .. }, _) => {
+                    lost.as_ref().map(|(reason, _)| &**reason)
+                }
                 step => panic!("{step:?}"),
             }
         }
 
         fn save_as(&mut self, path: &Path) {
-            let next = self.bar.flow.decide(Way::SaveAs);
+            let next = self.bar.flow.decide(Way::Keep(Command::SaveAs));
             assert_eq!(next, Next::Choose(Command::SaveAs));
             let next = self.bar.flow.picked(Command::SaveAs, path.into(), true);
             self.follow(next);
@@ -560,7 +582,7 @@ mod tests {
         assert!(reason.starts_with("Gemma does not write over it"));
         assert!(reason.contains("This is not a workspace: unknown field"));
         assert_eq!(ways, [Command::Open]);
-        assert!(desk.bar.status.at_stake().is_none());
+        assert!(desk.bar.status.rescue().is_none());
 
         let next = desk.bar.flow.begin(Command::Save);
         desk.follow(next);
@@ -573,7 +595,7 @@ mod tests {
         desk.bar.answered(Err(Failure::Unsaved("A draft".into())));
         assert!(matches!(
             desk.bar.flow.step,
-            Step::Asking(Question::Discard { rescue: false, .. }, _)
+            Step::Asking(Question::Discard { rescue: None, .. }, _)
         ));
         desk.close(Exit::default());
         assert!(desk.closed);
@@ -611,6 +633,23 @@ mod tests {
         desk.close(Exit::default());
         assert!(!desk.closed);
         assert!(desk.asked().unwrap().starts_with("Autosave is paused. "));
+    }
+
+    #[tokio::test]
+    async fn a_removed_file_comes_back_only_when_someone_saves_it() {
+        let mut desk = Desk::new(vec![]).await;
+        std::fs::remove_file(&desk.file).unwrap();
+        desk.until(|desk| desk.worker.removed()).await;
+        let title = "Your changes are not saved to workspace.json";
+        let reason = "The file was removed.";
+        assert_eq!(desk.shown(), (title, reason, &[Command::Save][..]));
+        desk.close(Exit::default());
+        assert_eq!(desk.asked(), Some(reason));
+        assert!(!desk.closed && !desk.file.exists());
+        let next = desk.bar.flow.decide(Way::Keep(Command::Save));
+        desk.follow(next);
+        desk.until(|desk| desk.closed).await;
+        assert_eq!(desk.on_disk(), json!(START));
     }
 
     #[tokio::test]

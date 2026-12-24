@@ -1,11 +1,14 @@
 use super::*;
 use crate::editor::{
-    variants::{Draft, Refusal, Saved, remove, rename, save, title},
+    stash::{
+        Draft, Refusal, Setup,
+        nodes::{self, Own, Twins},
+        rename, save, title,
+    },
     view::files::{buttons, panel, small},
 };
 use gpui::{Entity, Subscription};
 use gpui_component::input::{Input, InputEvent, InputState, SelectAll};
-use std::path::PathBuf;
 
 const ROWS: f32 = 5.5;
 const ROW: f32 = 30.;
@@ -16,7 +19,7 @@ enum Goal {
         mains: Vec<String>,
         at: usize,
     },
-    Rename(Arc<Variant>),
+    Rename(Thing),
 }
 
 pub(super) struct Naming {
@@ -27,13 +30,6 @@ pub(super) struct Naming {
     work: Option<Task<()>>,
     scroll: ScrollHandle,
     _changes: Subscription,
-}
-
-pub(super) struct Removing {
-    variant: Arc<Variant>,
-    agree: bool,
-    trouble: Option<String>,
-    work: Option<Task<()>>,
 }
 
 impl Naming {
@@ -72,10 +68,18 @@ impl Editor {
             let source = routes.source(&wire.from).unwrap_or(&wire.from);
             (&*source.node, &*wire.to.node)
         });
-        by_sense(&nodes, &feeds.collect::<Vec<_>>())
+        let nodes = by_sense(&nodes, &feeds.collect::<Vec<_>>());
+        let group = cards.first().filter(|_| cards.len() == 1);
+        let group = group.filter(|id| graph.group(id).is_some()).cloned();
+        group.into_iter().chain(nodes).collect()
     }
 
-    pub(super) fn name_variant(
+    fn group_name(&self, id: &str) -> Option<&str> {
+        let group = self.worker.snapshot.graph.group(id)?;
+        Some(&group.name)
+    }
+
+    pub(super) fn name_saved(
         &mut self,
         cards: Vec<String>,
         at: Pos,
@@ -84,8 +88,9 @@ impl Editor {
     ) {
         let mains = self.mains(&cards);
         let Some(first) = mains.first() else { return };
-        let worn = self.variants.worn.get(first).cloned();
+        let worn = self.stash.worn.get(first).cloned();
         let known = worn.filter(|name| self.twin(first, name).is_some());
+        let known = known.or_else(|| self.group_name(first).map(str::to_owned));
         let goal = Goal::Save {
             cards,
             mains,
@@ -94,15 +99,16 @@ impl Editor {
         self.open_naming(goal, known.unwrap_or_default(), at, window, cx);
     }
 
-    pub(in crate::editor::view) fn rename_variant(
+    pub(in crate::editor::view) fn rename_thing(
         &mut self,
-        variant: Arc<Variant>,
+        thing: Thing,
         at: Pos,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let name = variant.name.clone();
-        self.open_naming(Goal::Rename(variant), name, at, window, cx);
+        if let Some((name, _)) = self.named_thing(&thing) {
+            self.open_naming(Goal::Rename(thing), name, at, window, cx);
+        }
     }
 
     fn open_naming(
@@ -146,19 +152,18 @@ impl Editor {
     }
 
     fn naming(&mut self) -> Option<&mut Naming> {
-        match &mut self.variants.popup.as_mut()?.face {
+        match &mut self.stash.popup.as_mut()?.face {
             Face::Naming(naming) => Some(naming),
             _ => None,
         }
     }
 
     pub(super) fn popup_busy(&self) -> bool {
-        self.variants
+        self.stash
             .popup
             .as_ref()
             .is_some_and(|popup| match &popup.face {
                 Face::Naming(naming) => naming.work.is_some(),
-                Face::Removing(removing) => removing.work.is_some(),
                 Face::Choices(_) => false,
             })
     }
@@ -191,29 +196,57 @@ impl Editor {
         true
     }
 
-    fn twin(&self, main: &str, name: &str) -> Option<&Arc<Variant>> {
+    fn twin(&self, main: &str, name: &str) -> Option<&Arc<Saved>> {
+        let mut same = self
+            .stash
+            .list
+            .iter()
+            .filter(|other| alike(&other.name, name));
+        if self.group_name(main).is_some() {
+            return same.find(|other| other.is_group());
+        }
         let kind = self.node_kind(main)?;
         let kinds = self.kinds();
-        let mut own = self.variants.list.iter();
-        own.find(|other| alike(&other.name, name) && kinds.home(other) == Some(kind))
+        same.find(|other| !other.is_group() && kinds.home(other) == Some(kind))
+    }
+
+    fn own_nodes(&self, graph: &gemma::Graph) -> Vec<(Own, Option<bool>)> {
+        let project = &self.worker.snapshot.project;
+        let twins = Twins::of(&self.worker.library);
+        let kinds: HashSet<_> = graph.nodes.iter().map(|node| &*node.kind).collect();
+        let kinds = kinds
+            .into_iter()
+            .filter_map(|kind| self.worker.library.get(kind));
+        let mut own: Vec<_> = kinds
+            .filter_map(|kind| {
+                let same = twins.of_kind(kind).map(|twin| twin.same);
+                Some((Own::of(kind, project)?, same))
+            })
+            .collect();
+        own.sort_by(|(a, _), (b, _)| a.id.cmp(&b.id));
+        own
     }
 
     fn draft(&self, cards: &[String], main: &str, name: String) -> Option<Draft> {
         let project = &self.worker.snapshot.project;
-        let title = self.definition(main)?.metadata.name.clone();
+        let node = match self.group_name(main) {
+            Some(_) => None,
+            None => Some(self.definition(main)?.metadata.name.clone()),
+        };
         let (graph, _) = self.cut(cards, false);
         let ids = graph.nodes.iter().map(|node| node.id.clone());
         let ids = ids.chain(graph.groups.iter().map(|group| group.id.clone()));
         let picture = self.portrait(ids.collect(), main.to_owned());
-        let mut workspace = self.capture(&graph);
-        let bound = |graph: &gemma::Graph| graph.nodes.iter().any(|node| !node.kind.contains('#'));
-        if bound(&workspace.graph) {
-            workspace.project = Some(project.root.clone());
-        }
+        let nodes = self.own_nodes(&graph).into_iter().map(|(own, _)| own);
         Some(Draft {
             name,
-            saved: Saved::new(title, main.to_owned(), workspace),
-            root: project.root.clone(),
+            setup: Setup {
+                main: main.to_owned(),
+                node,
+                workspace: self.capture(&graph),
+            },
+            nodes: nodes.collect(),
+            project: project.clone(),
             picture: Box::new(picture),
         })
     }
@@ -228,20 +261,31 @@ impl Editor {
             }
         };
         let agreed = naming.replace.as_ref().is_some_and(|old| alike(old, &name));
-        let (work, said): (gpui::Task<Result<PathBuf, Refusal>>, _) = match &naming.goal {
-            Goal::Rename(variant) => {
-                let (path, name) = (variant.path.clone(), name.clone());
-                let work = cx.background_spawn(async move { rename(&path, &name) });
+        let (work, said): (gpui::Task<Result<(), Refusal>>, _) = match &naming.goal {
+            Goal::Rename(thing) => {
+                let thing = thing.clone();
+                let Some((old, path)) = self.named_thing(&thing) else {
+                    return self.shut_popup(window, cx);
+                };
+                let name = name.clone();
+                let work = cx.background_spawn(async move {
+                    match thing {
+                        Thing::Node(_) => nodes::rename(&path, &old, &name),
+                        Thing::Saved(_) => rename(&path, &name).map(drop),
+                    }
+                });
                 (work, None)
             }
             Goal::Save { cards, mains, at } => {
                 let (cards, main) = (cards.clone(), mains[*at].clone());
-                let Some((draft, folder)) = self.draft(&cards, &main, name.clone()).zip(folder())
+                let folder = folder(&self.worker.snapshot.project.root);
+                let Some((draft, folder)) = self.draft(&cards, &main, name.clone()).zip(folder)
                 else {
                     return self.shut_popup(window, cx);
                 };
-                let node = draft.saved.node.clone();
-                let work = cx.background_spawn(async move { save(&folder, draft, agreed) });
+                let node = draft.setup.node.clone();
+                let work =
+                    cx.background_spawn(async move { save(&folder, draft, agreed).map(drop) });
                 (work, Some((main, node)))
             }
         };
@@ -260,14 +304,14 @@ impl Editor {
 
     fn named(
         &mut self,
-        done: Result<PathBuf, Refusal>,
+        done: Result<(), Refusal>,
         name: String,
-        said: Option<(String, String)>,
+        said: Option<(String, Option<String>)>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.rescan_variants(cx);
-        let Some(at) = self.variants.popup.as_ref().map(|popup| popup.at) else {
+        self.rescan_stash(cx);
+        let Some(at) = self.stash.popup.as_ref().map(|popup| popup.at) else {
             return;
         };
         let Some(naming) = self.naming() else { return };
@@ -276,14 +320,15 @@ impl Editor {
             (Ok(_), said) => {
                 self.shut_popup(window, cx);
                 if let Some((main, node)) = said {
-                    let text = format!("Saved {name}. Find it in the library under {node}.");
-                    self.variants.wear(&main, name);
+                    let shelf = node.as_deref().unwrap_or(library::OWN);
+                    let text = format!("Saved {name}. Find it in the library under {shelf}.");
+                    self.stash.wear(&main, name);
                     self.say(at, text, cx);
                 }
             }
             (Err(Refusal::Taken(old)), Some(_)) => naming.replace = Some(old),
             (Err(Refusal::Taken(old)), None) => {
-                naming.trouble = Some(format!("There is already a variant {old}."));
+                naming.trouble = Some(format!("There is already one with the name {old}."));
             }
             (Err(Refusal::Other(reason)), _) => naming.trouble = Some(reason),
         }
@@ -333,14 +378,18 @@ impl Editor {
         if let Some(names) = joined(names.collect(), 5) {
             notes.push(format!("Brings {names} along."));
         }
-        let kinds = graph.nodes.iter();
-        let kinds = kinds.filter_map(|node| self.worker.library.get(&node.kind));
-        let own = kinds.filter(|kind| !kind.stem.contains('#'));
-        let own: Vec<_> = own.map(|kind| kind.metadata.name.clone()).collect();
-        if let Some(names) = joined(own, 3) {
-            notes.push(format!(
-                "Works only in projects that have {names}, since this project made it."
-            ));
+        let (known, new): (Vec<_>, Vec<_>) = self
+            .own_nodes(&graph)
+            .into_iter()
+            .filter(|(_, same)| *same != Some(true))
+            .partition(|(_, same)| same.is_some());
+        let names =
+            |own: Vec<(Own, _)>| joined(own.into_iter().map(|(own, _)| own.name).collect(), 3);
+        if let Some(names) = names(new) {
+            notes.push(format!("Puts {names} in the library too."));
+        }
+        if let Some(names) = names(known) {
+            notes.push(format!("Other projects use {names} as the library has it."));
         }
         notes
     }
@@ -354,16 +403,24 @@ impl Editor {
         let mut notes = vec![];
         let mut old = naming.replace.clone();
         let (heading, choice) = match &naming.goal {
-            Goal::Rename(variant) => (format!("Rename {}", variant.name), None),
+            Goal::Rename(thing) => {
+                let name = self.named_thing(thing).map(|(name, _)| name);
+                (format!("Rename {}", name.unwrap_or_default()), None)
+            }
             Goal::Save { cards, mains, at } => {
                 notes = self.notes(cards, &mains[*at]);
                 let text = naming.field.read(cx).value();
                 let twin = self.twin(&mains[*at], text.trim());
                 old = old.or(twin.map(|twin| twin.name.clone()));
+                let group = mains.first().filter(|id| self.group_name(id).is_some());
                 if let [main] = &mains[..] {
-                    (format!("Save as variant of {}", name(main)), None)
+                    let heading = match group {
+                        Some(_) => "Save group".to_owned(),
+                        None => format!("Save as variant of {}", name(main)),
+                    };
+                    (heading, None)
                 } else {
-                    let row = |(i, id): (usize, &String)| self.main_row(i, id, i == *at, cx);
+                    let row = |(i, id): (usize, &String)| self.main_row(i, id, i == *at, group, cx);
                     let rows: Vec<_> = mains.iter().enumerate().map(row).collect();
                     let list = column()
                         .id("mains")
@@ -371,16 +428,20 @@ impl Editor {
                         .overflow_y_scroll()
                         .track_scroll(&naming.scroll)
                         .children(rows);
-                    ("Save as variant of".to_owned(), Some(list))
+                    let heading = match group {
+                        Some(_) => "Save group",
+                        None => "Save as variant of",
+                    };
+                    (heading.to_owned(), Some(list))
                 }
             }
         };
         let sure = naming.replace.is_some();
         let warning = old.map(|old| {
             if sure {
-                format!("Replace {old}? What it holds now gets lost.")
+                format!("Replace {old}? The old one goes to the trash.")
             } else {
-                format!("There is already a variant {old}.")
+                format!("There is already one with the name {old}.")
             }
         });
         let verb = match &naming.goal {
@@ -425,12 +486,25 @@ impl Editor {
             .into_any_element()
     }
 
-    fn main_row(&self, at: usize, id: &str, chosen: bool, cx: &mut Context<Self>) -> Div {
-        let name = self.definition(id).map(|kind| kind.metadata.name.clone());
+    fn main_row(
+        &self,
+        at: usize,
+        id: &str,
+        chosen: bool,
+        whole: Option<&String>,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let name = self.definition(id).map(|kind| &*kind.metadata.name);
+        let text = match name {
+            None => "As a group".to_owned(),
+            Some(name) if whole.is_some() => format!("As variant of {name}"),
+            Some(name) => name.to_owned(),
+        };
         let routes = &self.worker.snapshot.routes;
         let home = routes
             .home(id)
-            .filter(|home| Some(*home) != self.open_group());
+            .filter(|home| Some(*home) != self.open_group())
+            .filter(|home| whole.is_none_or(|whole| whole != home));
         let group = home.and_then(|home| self.worker.snapshot.graph.group(home));
         row()
             .flex_none()
@@ -449,7 +523,7 @@ impl Editor {
                     .border_color(rgb(if chosen { AMBER } else { DIM }))
                     .when(chosen, |s| s.bg(rgb(AMBER))),
             )
-            .child(one_line(div()).flex_1().children(name))
+            .child(one_line(div().child(text)).flex_1())
             .children(group.map(|group| one_line(muted(group.name.clone())).max_w(px(120.))))
             .on_mouse_down(
                 MouseButton::Left,
@@ -465,122 +539,6 @@ impl Editor {
                     cx.notify();
                 }),
             )
-    }
-
-    pub(in crate::editor::view) fn remove_variant(
-        &mut self,
-        variant: Arc<Variant>,
-        at: Pos,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let removing = Removing {
-            variant,
-            agree: false,
-            trouble: None,
-            work: None,
-        };
-        self.open_popup(at, Face::Removing(removing));
-        self.focus.focus(window);
-        cx.notify();
-    }
-
-    fn removing(&mut self) -> Option<&mut Removing> {
-        match &mut self.variants.popup.as_mut()?.face {
-            Face::Removing(removing) => Some(removing),
-            _ => None,
-        }
-    }
-
-    pub(super) fn removing_key(
-        &mut self,
-        key: &str,
-        first: bool,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let Some(removing) = self.removing() else {
-            return;
-        };
-        match key {
-            "left" | "right" | "up" | "down" => removing.agree = !removing.agree,
-            "enter" | "return" | "space" if first => {
-                let agree = removing.agree;
-                self.decide_removal(agree, window, cx);
-            }
-            _ => {}
-        }
-    }
-
-    fn decide_removal(&mut self, agree: bool, window: &mut Window, cx: &mut Context<Self>) {
-        if self.popup_busy() {
-            return;
-        }
-        if !agree {
-            return self.shut_popup(window, cx);
-        }
-        let Some(removing) = self.removing() else {
-            return;
-        };
-        let path = removing.variant.path.clone();
-        let gone = cx.background_spawn(async move { remove(&path) });
-        removing.work = Some(cx.spawn_in(window, async move |this, cx| {
-            let gone = gone.await;
-            let _ = this.update_in(cx, |this, window, cx| {
-                this.rescan_variants(cx);
-                match gone {
-                    Ok(()) => this.shut_popup(window, cx),
-                    Err(error) => {
-                        if let Some(removing) = this.removing() {
-                            removing.work = None;
-                            removing.trouble = Some(error.to_string());
-                        }
-                    }
-                }
-                cx.notify();
-            });
-        }));
-    }
-
-    pub(super) fn removing_panel(
-        &self,
-        removing: &Removing,
-        cx: &mut Context<Self>,
-    ) -> gpui::AnyElement {
-        let variant = &removing.variant;
-        let choice = |text: &str, agree: bool| {
-            small(text, false)
-                .border_1()
-                .border_color(rgb(if removing.agree == agree { BLUE } else { LIT }))
-                .when(agree, |s| s.text_color(rgb(RED)))
-                .on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(move |this, _, window, cx| {
-                        cx.stop_propagation();
-                        this.decide_removal(agree, window, cx);
-                    }),
-                )
-        };
-        let note = format!(
-            "This variant of {} cannot come back. Cards that use it stay as they are.",
-            variant.node
-        );
-        panel(WIDTH)
-            .child(label(format!("Delete {}?", variant.name)))
-            .child(muted(note))
-            .children(
-                removing
-                    .trouble
-                    .clone()
-                    .map(|text| muted(text).text_color(rgb(RED))),
-            )
-            .child(
-                buttons()
-                    .child(choice("Cancel", false))
-                    .child(choice("Delete", true)),
-            )
-            .id("removing")
-            .into_any_element()
     }
 }
 

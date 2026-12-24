@@ -448,7 +448,7 @@ impl Editor {
         self.placed.clear();
         self.viewport = Default::default();
         self.levels = Default::default();
-        self.variants.leave();
+        self.stash.leave();
         self.tray.outdate();
         self.picker = None;
         self.authoring.leave();
@@ -2253,7 +2253,7 @@ mod tests {
         fs::remove_file(&active).unwrap();
         desk.until(|desk| {
             let error = desk.worker.workspace_error.as_ref();
-            error.is_some_and(|error| error.starts_with("File removed"))
+            error.is_some_and(|error| error == "The file was removed.")
         })
         .await;
         assert!(desk.worker.never_loaded() && !desk.worker.unsaved());
@@ -2442,6 +2442,39 @@ mod tests {
             assert_eq!(graph(&file).nodes[0].kind, "gauge");
             assert_eq!(json(&file)["project"], json!(gone));
         }
+    }
+
+    #[tokio::test]
+    async fn a_project_with_a_broken_manifest_opens_and_is_whole_again_after_the_repair() {
+        let (_folder, root) = project("One");
+        let own = root.join("own");
+        fs::create_dir(&own).unwrap();
+        fs::rename(root.join("nodes/gauge.js"), own.join("gauge.js")).unwrap();
+        let shelf = r#"{"name":"own","gemma":{"nodes":{"gauge":"./gauge.js"}}}"#;
+        fs::write(own.join("package.json"), shelf).unwrap();
+        let manifest = root.join("package.json");
+        fs::write(&manifest, "{").unwrap();
+        let file = root.join("workspace.json");
+        fs::write(&file, text(5).replace("gauge", "own#gauge")).unwrap();
+        let running = |desk: &Desk| {
+            let kind = &desk.worker.snapshot.graph.nodes[0].kind;
+            desk.worker.library[kind].rejected.is_none()
+        };
+        let mut desk = Desk::start(&root).await;
+        assert_eq!(desk.value(), 5);
+        assert!(!running(&desk));
+        let (_, trouble) = desk.worker.code_trouble().unwrap();
+        assert!(trouble.starts_with("package.json: "), "{trouble}");
+
+        let whole = r#"{"workspaces":["own"],"dependencies":{"own":"workspace:*"}}"#;
+        fs::write(&manifest, whole).unwrap();
+        desk.until(running).await;
+        assert_eq!((desk.value(), desk.worker.code_trouble()), (5, None));
+        fs::write(&manifest, "{").unwrap();
+        desk.until(|desk| desk.worker.code_trouble().is_some())
+            .await;
+        assert!(running(&desk));
+        assert_eq!(value(&file), 5);
     }
 
     #[tokio::test]

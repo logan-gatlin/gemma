@@ -1,4 +1,5 @@
 use super::*;
+use crate::editor::stash::nodes::SHELF;
 use gpui::ElementInputHandler;
 
 impl Draft {
@@ -64,7 +65,15 @@ impl Draft {
         let (caption, action) = match &self.destination {
             Destination::New | Destination::NewIn(_) => ("", "Create node"),
             Destination::Module { .. } => ("Shared module", "Save file"),
-            Destination::Kind(_) => ("All nodes of this kind", "Save changes"),
+            Destination::Kind(_) => {
+                let owner = self.origin.as_ref().map(|origin| &*origin.owner);
+                let place = match owner {
+                    Some(SHELF) => "In the library",
+                    Some("") => "In this project",
+                    _ => "All nodes of this kind",
+                };
+                (place, "Save changes")
+            }
             Destination::Text(_) => (self.title.field.as_deref().unwrap_or_default(), "Apply"),
             Destination::Remove(_) => unreachable!(),
         };
@@ -84,7 +93,7 @@ impl Draft {
         };
         if matches!(self.mode, Mode::Discard { .. } | Mode::Remove) {
             let (question, verb) = match self.mode {
-                Mode::Remove => ("Delete the node file?", "Delete file"),
+                Mode::Remove => ("Move the node to the trash?", "Move"),
                 Mode::Discard { close_window: true } => ("Discard changes and quit?", "Discard"),
                 _ => ("Discard changes?", "Discard"),
             };
@@ -289,7 +298,7 @@ impl Draft {
                     && self.can_edit()
                     && matches!(self.destination, Destination::Kind(_)),
                 |s| {
-                    s.child(item(0xff9b94).child("Remove from library").on_mouse_down(
+                    s.child(item(0xff9b94).child("Delete node").on_mouse_down(
                         MouseButton::Left,
                         cx.listener(|this, _, window, cx| this.submit(true, window, cx)),
                     ))

@@ -8,12 +8,13 @@ mod group;
 mod instruments;
 mod library;
 mod menu;
+mod pictures;
 mod print;
 pub(super) use instruments::picker::{
     CHANNEL_HEIGHT, HEIGHT as COLOR_HEIGHT, SAMPLE_Y, WIDTH as COLOR_WIDTH,
 };
+mod stash;
 mod surface;
-mod variants;
 use super::{
     display::{ButtonColor, single_line},
     document::socket_label,
@@ -35,11 +36,11 @@ pub(super) use group::{ADD_INPUT, ADD_OUTPUT, clear_area};
 pub(super) use library::Tray;
 pub(super) use menu::Menu;
 use print::{Div, Part, div, drawing, image, printing, scene, symbol};
+pub(super) use stash::Stash;
 use std::{
     rc::Rc,
     time::{Duration, Instant},
 };
-pub(super) use variants::Variants;
 
 const BG: u32 = 0x101216;
 const PANEL: u32 = 0x191c22;
@@ -630,7 +631,7 @@ impl Editor {
                         let _ = pressed.update(cx, |this, cx| {
                             this.files.pressed();
                             this.controls.claims_press = false;
-                            if this.variants.pressed() {
+                            if this.stash.pressed() {
                                 cx.notify();
                             }
                             this.begin_step();
@@ -748,7 +749,7 @@ impl Editor {
         self.picker.is_none()
             && !self.authoring.editing()
             && !self.menu.is_open()
-            && !self.variants.is_open()
+            && !self.stash.is_open()
             && !files.has_input()
             && !files.gallery()
     }
@@ -898,7 +899,7 @@ impl Render for Editor {
             .when(self.canvas_focused(cx) && self.canvas_free(), |s| {
                 Self::library_shortcuts(s, cx)
             })
-            .when(self.variants.is_open(), |s| Self::popup_shortcuts(s, cx))
+            .when(self.stash.is_open(), |s| Self::popup_shortcuts(s, cx))
             .bg(rgb(BG))
             .text_color(rgb(TEXT))
             .text_size(px(14.))

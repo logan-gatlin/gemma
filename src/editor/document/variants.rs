@@ -1,6 +1,7 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
 
 use gemma::{Connection, Endpoint, Graph, InputGroup, Node, NodeGroup, Values};
+use serde::{Deserialize, Serialize};
 
 use super::{Document, describe, fit::trim};
 
@@ -11,6 +12,15 @@ const BATCHES: usize = 100;
 pub struct Brought {
     main: String,
     units: Vec<Unit>,
+    displaced: Vec<Connection>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Batch {
+    main: String,
+    cards: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     displaced: Vec<Connection>,
 }
 
@@ -177,6 +187,34 @@ impl Document {
         });
         let excess = self.brought.len().saturating_sub(BATCHES);
         self.brought.drain(..excess);
+    }
+
+    pub fn batches(&self) -> Vec<Batch> {
+        let batches = self.brought.iter().filter_map(|batch| {
+            let units = batch.units.iter();
+            let units = units.filter(|unit| unit.untouched(&self.graph));
+            let cards: Vec<_> = units.map(|unit| unit.card.clone()).collect();
+            let used = !cards.is_empty() && self.graph.place(&batch.main).is_some();
+            used.then(|| Batch {
+                main: batch.main.clone(),
+                cards,
+                displaced: batch.displaced.clone(),
+            })
+        });
+        batches.collect()
+    }
+
+    pub fn recall(&mut self, batches: Vec<Batch>) {
+        let graph = &self.graph;
+        let batches = batches.into_iter().map(|batch| Brought {
+            main: batch.main,
+            units: (batch.cards.iter())
+                .filter(|card| graph.place(card).is_some())
+                .map(|card| Unit::of(graph, card))
+                .collect(),
+            displaced: batch.displaced,
+        });
+        self.brought = batches.collect();
     }
 
     fn without_unused(&self, id: &str) -> Graph {
@@ -424,6 +462,25 @@ mod tests {
         doc.rename_group(&new[&group], "Mine").unwrap();
         doc.refit(red, "mix-3", "mix-3").unwrap();
         assert_eq!((doc.graph.nodes.len(), doc.graph.groups.len()), (7, 1));
+    }
+
+    #[tokio::test]
+    async fn a_reopened_document_still_knows_what_a_variant_brought() {
+        let (mut doc, red, blue) = mixes().await;
+        let plain = cut(&doc, &["mix-3"]);
+        let before = wires(&doc);
+        doc.refit(red, "mix-3", "mix-3").unwrap();
+        let known = doc.batches();
+        let mut next = Document::demo().await.unwrap();
+        next.commit(doc.graph.clone(), false).unwrap();
+        next.next_id = doc.next_id;
+        next.recall(known);
+        next.refit(plain, "mix-3", "mix-3").unwrap();
+        assert_eq!(wires(&next), before);
+
+        let new = doc.refit(blue, "mix-3", "mix-3").unwrap();
+        set(&mut doc, &new["color-2"], "color", json!([1, 1, 1]));
+        assert!(doc.batches().is_empty());
     }
 
     #[tokio::test]

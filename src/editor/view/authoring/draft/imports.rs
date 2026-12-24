@@ -1,5 +1,8 @@
 use super::*;
-use crate::editor::packages::{Import, imports};
+use crate::editor::{
+    packages::{Import, imports},
+    stash::nodes::SHELF,
+};
 use std::path::PathBuf;
 
 #[derive(Clone)]
@@ -131,6 +134,7 @@ impl Draft {
                             .filter(|s| gemma::project::package_name(s))
                             && self.writable()
                             && !self.installing
+                            && self.origin.as_ref().is_some_and(|o| o.owner != SHELF)
                         {
                             let owner = self.origin.as_ref().unwrap().owner.clone();
                             let target = if owner.is_empty() { "project" } else { &owner };

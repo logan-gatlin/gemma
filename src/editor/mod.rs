@@ -24,8 +24,8 @@ mod projects;
 mod pull;
 mod retired_images;
 mod sources;
+mod stash;
 mod surface;
-mod variants;
 mod view;
 mod wires;
 mod worker;
@@ -44,11 +44,11 @@ use gpui::{
     Bounds, Context, FocusHandle, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent,
     MouseUpEvent, Pixels, Point, ScrollDelta, Window, point, px, size,
 };
+use stash::{Fit, Goal, Saved};
 use std::{
     collections::{HashMap, HashSet},
     sync::Arc,
 };
-use variants::{Fit, Goal, Variant};
 use worker::{Edit, Reply, Worker};
 
 type Pos = Point<Pixels>;
@@ -263,7 +263,7 @@ fn selection_box(a: Pos, b: Pos) -> Bounds<Pixels> {
 enum Drag {
     Create {
         kind: String,
-        variant: Option<Arc<Variant>>,
+        saved: Option<Arc<Saved>>,
         initial: Pos,
         press: Pos,
     },
@@ -343,7 +343,8 @@ pub struct Editor {
     picker: Option<Picker>,
     tray: view::Tray,
     menu: view::Menu,
-    variants: view::Variants,
+    stash: view::Stash,
+    warning_away: Option<String>,
     authoring: view::Authoring,
     files: files::Files,
     remembered: Option<std::path::PathBuf>,
@@ -359,7 +360,7 @@ impl Editor {
         Self::serve_profile(cx);
         motion::ask(cx);
         let mut editor = Self::with_worker(Worker::start(), window, cx);
-        editor.rescan_variants(cx);
+        editor.rescan_stash(cx);
         if editor.file().is_none() {
             editor.browse(window, cx);
         }
@@ -390,7 +391,7 @@ impl Editor {
                     this.drag = None;
                 }
             } else {
-                this.rescan_variants(cx);
+                this.rescan_stash(cx);
             }
         })
         .detach();
@@ -463,7 +464,8 @@ impl Editor {
             picker: None,
             tray: view::Tray::new(window, cx),
             menu: Default::default(),
-            variants: Default::default(),
+            stash: Default::default(),
+            warning_away: None,
             authoring: view::Authoring::new(window, cx),
             files: Default::default(),
             remembered: None,
@@ -1568,7 +1570,7 @@ impl Editor {
                 Drag::Control(control) => self.finish_control(*control, e.position),
                 Drag::Create {
                     kind,
-                    variant,
+                    saved,
                     initial,
                     press,
                 } => {
@@ -1577,7 +1579,7 @@ impl Editor {
                     if position == initial {
                         self.reveal_new(&kind, position, view);
                     }
-                    self.add_node(kind, variant, position);
+                    self.add_node(kind, saved, position);
                 }
                 Drag::Wire { again } => {
                     let under = self.node_at(self.camera.unproject(self.pointer));
@@ -1666,12 +1668,12 @@ impl Editor {
         cx.notify();
     }
 
-    fn add_node(&mut self, kind: String, variant: Option<Arc<Variant>>, at: Pos) {
+    fn add_node(&mut self, kind: String, saved: Option<Arc<Saved>>, at: Pos) {
         let canvas = self.open_group().map(str::to_owned);
-        self.worker.queue(match (variant, canvas) {
-            (Some(variant), canvas) => {
+        self.worker.queue(match (saved, canvas) {
+            (Some(saved), canvas) => {
                 let goal = Goal::Add { canvas, kind, at };
-                Edit::Fit(Box::new(Fit { variant, goal }))
+                Edit::Fit(Box::new(Fit { saved, goal }))
             }
             (None, Some(group)) => Edit::AddTo(group, kind, at),
             (None, None) => Edit::Add(kind, at),

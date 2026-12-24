@@ -339,10 +339,7 @@ impl Editor {
         aim: Option<Pos>,
         view: gpui::Size<Pixels>,
     ) -> Pos {
-        let footprint = self.library_card(kind).map_or(
-            Bounds::new(Pos::default(), size(px(FALLBACK_WIDTH), px(HEADER))),
-            |card| card.layout.footprint(),
-        );
+        let (_, footprint) = self.shape_of(kind);
         self.block_near(footprint, self.aim(aim, view), view)
     }
 
@@ -355,18 +352,24 @@ impl Editor {
         self.room_near(block, &self.occupied(), aim, Some(view))
     }
 
+    fn shape_of(&self, kind: &str) -> (Bounds<Pixels>, Bounds<Pixels>) {
+        let plain = Bounds::new(Pos::default(), size(px(FALLBACK_WIDTH), px(HEADER)));
+        let card = self.library_card(kind);
+        card.map_or((plain, plain), |card| {
+            (card.layout.header, card.layout.footprint())
+        })
+    }
+
     pub(super) fn drop_position(&self, kind: &str, initial: Pos, press: Pos) -> Pos {
-        let Some(card) = self.library_card(kind) else {
-            return initial;
-        };
+        let (header, footprint) = self.shape_of(kind);
         let delta = self.pointer - press;
         let target = if delta.x.abs().max(delta.y.abs()) <= px(4.) {
             initial
         } else {
-            snap_to_grid(self.camera.unproject(self.pointer) - card.layout.header.center())
+            snap_to_grid(self.camera.unproject(self.pointer) - header.center())
         };
         let fixed = self.occupied();
-        free_position(&[card.layout.footprint()], &fixed, target)
+        free_position(&[footprint], &fixed, target)
     }
 }
 

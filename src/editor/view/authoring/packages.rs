@@ -1,5 +1,8 @@
 use super::*;
-use crate::editor::packages::{Action, module_path};
+use crate::editor::{
+    packages::{Action, module_path},
+    stash::nodes::SHELF,
+};
 use std::path::PathBuf;
 
 #[derive(Clone)]
@@ -612,14 +615,15 @@ impl Editor {
             ),
         );
         let status = if self.worker.managing() {
-            Some(("Running Bun…", BLUE))
+            Some(("Running Bun…".to_owned(), BLUE))
         } else if let Some(result) = &self.worker.package_message {
             Some(match result {
-                Ok(s) => (s.as_str(), TEXT),
-                Err(s) => (s.as_str(), 0xffb079),
+                Ok(s) => (s.clone(), TEXT),
+                Err(s) => (s.clone(), 0xffb079),
             })
         } else {
-            self.worker.reload_error.as_deref().map(|s| (s, 0xffb079))
+            let trouble = self.worker.code_trouble();
+            trouble.map(|(_, error)| (error, 0xffb079))
         };
         if let Some((text, color)) = status {
             p = p.child(
@@ -638,7 +642,7 @@ impl Editor {
                             .min_w_0()
                             .text_size(px(13.))
                             .text_color(rgb(color))
-                            .child(text.to_owned()),
+                            .child(text),
                     )
                     .when(self.worker.package_message.is_some(), |s| {
                         s.child(click("Dismiss", false, cx, |this, _, _| {
@@ -662,7 +666,8 @@ impl Editor {
                 (
                     project.nodes.get(stem)?.clone(),
                     owner.to_owned(),
-                    owner.is_empty() || project.packages.get(owner).is_some_and(|p| p.editable),
+                    ["", SHELF].contains(&owner)
+                        || project.packages.get(owner).is_some_and(|p| p.editable),
                 )
             }
             Destination::New => (root.join("nodes/draft.js"), String::new(), true),

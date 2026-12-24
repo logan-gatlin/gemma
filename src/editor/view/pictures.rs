@@ -1,5 +1,3 @@
-use super::Gallery;
-use crate::editor::project_preview::preview;
 use gpui::{AppContext as _, Context, RenderImage, Task};
 use std::{
     collections::HashMap,
@@ -26,32 +24,36 @@ pub struct Picture {
     pub mat: Option<u32>,
 }
 
-struct Print {
+struct Print<V> {
     picture: Option<Picture>,
     room: Extent,
-    visit: usize,
+    version: V,
     since: Instant,
 }
 
-#[derive(Default)]
-pub struct Pictures {
-    prints: HashMap<PathBuf, Print>,
+pub struct Pictures<V> {
+    prints: HashMap<PathBuf, Print<V>>,
     coming: HashMap<PathBuf, Task<()>>,
-    visit: usize,
     pub retired: Vec<Arc<RenderImage>>,
 }
 
-impl Pictures {
-    pub fn again(&mut self) {
-        self.visit += 1;
+impl<V> Default for Pictures<V> {
+    fn default() -> Self {
+        Self {
+            prints: HashMap::new(),
+            coming: HashMap::new(),
+            retired: vec![],
+        }
     }
+}
 
+impl<V: Clone + PartialEq + 'static> Pictures<V> {
     pub fn get(&self, path: &Path) -> Option<(Option<&Picture>, Instant)> {
         let print = self.prints.get(path)?;
         Some((print.picture.as_ref(), print.since))
     }
 
-    fn put(&mut self, path: PathBuf, picture: Option<Picture>, room: Extent, visit: usize) {
+    fn put(&mut self, path: PathBuf, picture: Option<Picture>, room: Extent, version: V) {
         self.coming.remove(&path);
         let old = self.prints.remove(&path);
         let shown = old.as_ref().is_some_and(|old| old.picture.is_some());
@@ -59,63 +61,66 @@ impl Pictures {
         let print = Print {
             picture,
             room,
-            visit,
+            version,
             since: since.unwrap_or_else(Instant::now),
         };
         self.prints.insert(path, print);
         self.retire(old);
     }
 
-    fn retire(&mut self, print: Option<Print>) {
+    fn retire(&mut self, print: Option<Print<V>>) {
         let picture = print.and_then(|print| print.picture);
         self.retired.extend(picture.map(|picture| picture.image));
     }
 
-    fn forget(&mut self, wanted: &[&Path]) {
+    fn forget(&mut self, wanted: &[(PathBuf, V)]) {
         if self.prints.len() <= KEPT + wanted.len() {
             return;
         }
         let far = self
             .prints
             .keys()
-            .filter(|path| !wanted.contains(&&***path));
+            .filter(|path| !wanted.iter().any(|(near, _)| near == *path));
         for path in far.cloned().collect::<Vec<_>>() {
             let print = self.prints.remove(&path);
             self.retire(print);
         }
     }
-}
 
-impl Gallery {
-    pub(super) fn develop(&mut self, wanted: &[&Path], room: Extent, cx: &mut Context<Self>) {
-        let visit = self.pictures.visit;
-        self.pictures.forget(wanted);
-        for &path in wanted {
-            if self.pictures.coming.len() >= AT_ONCE {
+    pub fn develop<T: 'static>(
+        &mut self,
+        wanted: &[(PathBuf, V)],
+        room: Extent,
+        load: fn(&Path) -> Option<Vec<u8>>,
+        arrive: for<'t> fn(&'t mut T, &mut Context<T>) -> &'t mut Self,
+        cx: &mut Context<T>,
+    ) {
+        self.forget(wanted);
+        for (path, version) in wanted {
+            if self.coming.len() >= AT_ONCE {
                 return;
             }
-            let known = self.pictures.prints.get(path);
-            if known.is_some_and(|print| print.room == room && print.visit == visit)
-                || self.pictures.coming.contains_key(path)
+            let known = self.prints.get(path);
+            if known.is_some_and(|print| print.room == room && print.version == *version)
+                || self.coming.contains_key(path)
             {
                 continue;
             }
-            let file = path.to_owned();
-            let made = cx.background_spawn(async move { picture(&preview(&file)?, room) });
-            let file = path.to_owned();
+            let file = path.clone();
+            let made = cx.background_spawn(async move { picture(&load(&file)?, room) });
+            let (file, version) = (path.clone(), version.clone());
             let task = cx.spawn(async move |this, cx| {
                 let picture = made.await;
                 let _ = this.update(cx, |this, cx| {
-                    this.pictures.put(file, picture, room, visit);
-                    cx.notify();
+                    arrive(this, cx).put(file, picture, room, version);
                 });
             });
-            self.pictures.coming.insert(path.to_owned(), task);
+            self.coming.insert(path.clone(), task);
         }
     }
 }
 
-pub(in crate::editor::view) fn picture(png: &[u8], room: Extent) -> Option<Picture> {
+fn picture(png: &[u8], room: Extent) -> Option<Picture> {
     let mut reader = image::ImageReader::with_format(Cursor::new(png), image::ImageFormat::Png);
     let mut limits = image::Limits::default();
     limits.max_image_width = Some(LARGEST);

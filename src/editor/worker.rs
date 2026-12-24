@@ -21,14 +21,14 @@ use super::{
     clipboard::{Paste, Pasted},
     controls::NumberDraft,
     display::Display,
-    document::{Brought, Document, Loose},
+    document::{Batch, Brought, Document, Loose},
     groups::Inside,
     history::{Parts, Way},
     packages::Action,
     parts::Displays,
     playback::{Command, Playback, Status},
     sources::{Paths, Sources},
-    variants::{Fit, Fitted, Goal},
+    stash::{Fit, Fitted, Goal},
     workspace::{self, Layout, Revision, Workspace},
 };
 pub(super) use file::{Arrival, Fate, close};
@@ -38,6 +38,7 @@ pub struct Snapshot {
     pub project: Arc<gemma::Project>,
     pub graph: Graph,
     pub loose: Loose,
+    pub brought: Vec<Batch>,
     pub interfaces: BTreeMap<String, Interface>,
     pub routes: Routes,
     pub insides: HashMap<String, Inside>,
@@ -50,6 +51,7 @@ impl Snapshot {
             project: catalog.sources.project.clone(),
             graph: doc.graph.clone(),
             loose: doc.loose.clone(),
+            brought: doc.batches(),
             interfaces: doc.interfaces(&routes),
             insides: Inside::of_all(&doc.graph, &routes),
             routes,
@@ -362,7 +364,13 @@ fn evaluate(doc: &mut Document, catalog: &mut Catalog, edit: Edit) -> Reply {
     };
     let passing = matches!(
         edit,
-        Edit::Swap(..) | Edit::Paste(_) | Edit::Fit(_) | Edit::Delete(_) | Edit::Travel(..)
+        Edit::Add(..)
+            | Edit::AddTo(..)
+            | Edit::Swap(..)
+            | Edit::Paste(_)
+            | Edit::Fit(_)
+            | Edit::Delete(_)
+            | Edit::Travel(..)
     );
     let before = passing.then(|| catalog.entries.clone());
     let mut changed = false;
@@ -390,16 +398,16 @@ fn evaluate(doc: &mut Document, catalog: &mut Catalog, edit: Edit) -> Reply {
             Err("Node kind changed while placing it. Select it again in the library.".into())
         }
         Edit::Add(kind, p) => catalog
-            .ensure(doc, &kind)
-            .and_then(|()| doc.add(&kind))
+            .bring(doc, &kind)
+            .and_then(|kind| doc.add(&kind))
             .map(|id| added = Some((id, p))),
         Edit::AddTo(group, kind, p) => catalog
-            .ensure(doc, &kind)
-            .and_then(|()| doc.add_to(Some(&group), &kind))
+            .bring(doc, &kind)
+            .and_then(|kind| doc.add_to(Some(&group), &kind))
             .map(|id| added = Some((id, p))),
         Edit::Swap(id, kind, p) => catalog
-            .ensure(doc, &kind)
-            .and_then(|()| doc.swap(&id, &kind))
+            .bring(doc, &kind)
+            .and_then(|kind| doc.swap(&id, &kind))
             .map(|id| added = Some((id, p))),
         Edit::Paste(paste) => paste
             .make(doc, catalog)
@@ -489,8 +497,9 @@ fn run(
     jobs: mpsc::Receiver<Job>,
     replies: &Replies,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let restore_warning = gemma::Project::restore(&paths.root).err();
+    let restored = gemma::Project::restore(&paths.root);
     let initial = paths.read()?;
+    let restored = restored.or_else(|error| initial.project.trouble().map(drop).ok_or(error));
     let mut first = initial.clone();
     let mut opened = Catalog::open(first.clone());
     let mut broken = None;
@@ -537,7 +546,7 @@ fn run(
             .map(Box::new),
         workspace,
         note: doc.note.take(),
-        warning: warning.or(restore_warning),
+        warning: warning.or(restored.err()),
         library: catalog.entries.clone(),
         snapshot: Snapshot::new(&doc, &catalog),
         interrupt: doc.live.interrupt_handle(),
@@ -856,7 +865,7 @@ fn serve(
                 Err(error) => Reply::RestoreFailed(error),
             }
         } else if let Job::Reload(checks) = job {
-            match paths.read() {
+            match paths.read_again(&catalog.sources) {
                 Err(error) => Reply::ReloadStatus(Some(error)),
                 Ok(files) if files == catalog.sources => Reply::ReloadStatus(None),
                 Ok(files) if files.needs_restart(&catalog.sources) => {
@@ -1210,6 +1219,12 @@ impl Worker {
 
     pub fn starting(&self) -> bool {
         self.state == State::Starting
+    }
+
+    pub fn code_trouble(&self) -> Option<(&'static str, String)> {
+        let failed = self.reload_error.clone();
+        let failed = failed.map(|error| ("Code reload failed", error));
+        failed.or_else(|| Some(("Problem in the project", self.snapshot.project.trouble()?)))
     }
 
     pub fn stopped(&self) -> bool {
@@ -1988,7 +2003,7 @@ impl Worker {
             }
             Reply::Failed(error) => {
                 self.state = State::Stopped;
-                return Err(error);
+                self.workspace_error = Some(error);
             }
         }
         Ok(())
