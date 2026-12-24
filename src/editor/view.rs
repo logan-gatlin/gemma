@@ -415,10 +415,28 @@ impl Editor {
             return vec![];
         }
         let quiet = self.drag.is_none() && self.wire_source.is_none();
-        let counts = if live {
-            self.counts(data)
-        } else {
-            HashMap::new()
+        let lists = live.then_some(&self.worker.snapshot.lists);
+        let items = data.display.map_or(&[][..], |display| &display.item);
+        let each = items.first().map(|(_, count)| *count);
+        let each = each.filter(|_| live && !data.spec.spread.is_empty());
+        let jack = |legend: &layout::Legend| data.layout.ports.offset(false, legend.index);
+        let shown = data.layout.shown().filter(|l| each.is_some() && !l.input);
+        let mut outputs: Vec<_> = shown.collect();
+        outputs.sort_by(|a, b| jack(a).y.partial_cmp(&jack(b).y).unwrap());
+        let alone = outputs.len() == 1;
+        let line = |text: String| div().whitespace_nowrap().child(text);
+        let tally = |count: usize, ink| {
+            let list = symbol("list.svg", px(0.72 * print.size * scale), ink);
+            let number = line(count.to_string());
+            row().gap_x(px(2.5 * scale)).child(list).child(number)
+        };
+        let printed = |ink| {
+            div()
+                .opacity(opacity)
+                .text_size(px(print.size * scale))
+                .line_height(px(print.line * scale))
+                .font_weight(FontWeight(print.weight))
+                .text_color(rgb(ink))
         };
         let aimed = |input| {
             let wire = self.wire_source.as_ref();
@@ -448,34 +466,29 @@ impl Editor {
             }
             let lit = live && self.hovers(data.id, port, legend.input)
                 || name.is_none() && aimed(legend.input);
-            let count = counts.get(&(legend.input, port.to_owned()));
+            let count = lists.and_then(|lists| match legend.input {
+                true => lists.taken(data.id, port, items),
+                false => lists.given(data.id, port).or(each.filter(|_| alone)),
+            });
             let ink = if lit { print.lit } else { print.ink };
             let (last, first) = legend.lines.split_last().expect("a line of text");
-            let line = |text: String| div().whitespace_nowrap().child(text);
             let end = row()
                 .w_full()
                 .flex_wrap()
                 .gap_x(px(3. * scale))
                 .when(!legend.input, |s| s.justify_end())
                 .child(line(last.clone()))
-                .children(count.map(|count| {
-                    let list = symbol("list.svg", px(0.72 * print.size * scale), ink);
-                    let number = line(count.to_string());
-                    row().gap_x(px(2.5 * scale)).child(list).child(number)
-                }));
+                .children(count.map(|count| tally(count, ink)));
             let bounds = Bounds::new(
                 bounds.origin - pos(0., print.line),
                 bounds.size + size(px(0.), px(2. * print.line)),
             );
-            let label = column()
+            let label = printed(ink)
+                .flex()
+                .flex_col()
                 .relative()
                 .w_full()
                 .when(!legend.input, |s| s.items_end())
-                .opacity(opacity)
-                .text_size(px(print.size * scale))
-                .line_height(px(print.line * scale))
-                .font_weight(FontWeight(print.weight))
-                .text_color(rgb(ink))
                 .children(first.iter().cloned().map(line))
                 .child(end)
                 .when(legend.clipped && live && quiet, |s| {
@@ -504,7 +517,38 @@ impl Editor {
                 .justify_center()
                 .child(label)
         };
-        data.layout.shown().map(label).collect()
+        let shared = each
+            .filter(|_| !alone)
+            .zip(outputs.first().zip(outputs.last()));
+        let bus = shared.map(|(count, (top, end))| {
+            let groove = data.layout.legend_bounds(top).left() - px(print.gap);
+            let half = px(0.5 * print.line);
+            let room = (half * top.lines.len() as f32).max(px(PORT_RADIUS));
+            let start = point(groove, jack(top).y - room - px(7.) - half);
+            let reach = point(px(0.), px(PORT_RADIUS + 4.));
+            let bounds = Bounds::from_corners(start, jack(end) + reach);
+            let sign = tally(count, print.ink).flex_none();
+            let line = || div().border_color(rgb(print.ink));
+            let edge = || line().border_t(px(scale)).mt(half * scale);
+            let corner = px(4. * scale);
+            let upper = edge().flex_1().h(corner);
+            let lower = line().w_full().flex_1().border_b(px(scale));
+            cards::place(printed(print.ink), scaled(bounds, scale))
+                .flex()
+                .flex_col()
+                .child(
+                    row()
+                        .flex_none()
+                        .items_start()
+                        .h(half * scale + corner)
+                        .gap(px(3. * scale))
+                        .child(edge().w(px(5. * scale)).flex_none())
+                        .child(sign)
+                        .child(upper.border_r(px(scale)).rounded_tr(corner)),
+                )
+                .child(lower.border_r(px(scale)).rounded_br(corner))
+        });
+        data.layout.shown().map(label).chain(bus).collect()
     }
 
     fn ghost(
@@ -915,7 +959,7 @@ impl Render for Editor {
                     live: self.flows(wire),
                     selected: self.selected_wire.as_ref() == Some(wire),
                     hovered: self.hovered_wire.as_ref() == Some(wire),
-                    strands: self.stranded(wire),
+                    strands: self.worker.snapshot.lists.carried(&wire.to),
                 },
                 flow: Flow::new(source.unwrap_or(&wire.from), time),
             });

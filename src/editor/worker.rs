@@ -24,6 +24,7 @@ use super::{
     document::{Batch, Brought, Document, Loose, Refusal},
     groups::Inside,
     history::{Parts, Way},
+    lists::Lists,
     packages::Action,
     parts::Displays,
     playback::{Command, Playback, Status},
@@ -43,19 +44,22 @@ pub struct Snapshot {
     pub interfaces: BTreeMap<String, Interface>,
     pub routes: Routes,
     pub insides: HashMap<String, Inside>,
+    pub lists: Lists,
 }
 
 impl Snapshot {
     fn new(doc: &Document, catalog: &Catalog) -> Self {
         let routes = doc.routes();
+        let interfaces = doc.interfaces(&routes);
         Self {
             project: catalog.sources.project.clone(),
             shared: catalog.sources.shared.clone(),
             graph: doc.graph.clone(),
             loose: doc.loose.clone(),
             brought: doc.batches(),
-            interfaces: doc.interfaces(&routes),
             insides: Inside::of_all(&doc.graph, &routes),
+            lists: Lists::new(&doc.graph, &interfaces, &routes),
+            interfaces,
             routes,
         }
     }

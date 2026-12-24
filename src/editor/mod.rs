@@ -12,6 +12,7 @@ mod groups;
 mod held_key;
 mod history;
 mod layout;
+mod lists;
 mod motion;
 mod packages;
 mod parts;
