@@ -319,6 +319,10 @@ fn shoot(
         .env("VK_ICD_FILENAMES", driver)
         .env("LP_NUM_THREADS", threads.to_string())
         .env("ALSA_CONFIG_PATH", "/dev/null")
+        .env(
+            "GEMMA_MATTE",
+            concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/matte.js"),
+        )
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(log.try_clone().map_err(|e| e.to_string())?)

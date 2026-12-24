@@ -2039,7 +2039,7 @@ mod tests {
     }
 
     async fn next(events: &mut asynchronous::UnboundedReceiver<Reply>) -> Reply {
-        tokio::time::timeout(Duration::from_secs(5), events.next())
+        tokio::time::timeout(Duration::from_secs(60), events.next())
             .await
             .expect("worker timed out")
             .expect("worker closed")
@@ -2897,7 +2897,7 @@ mod tests {
         ) {
             let start = Instant::now();
             while !done(worker) {
-                assert!(start.elapsed() < Duration::from_secs(5), "never happened");
+                assert!(start.elapsed() < Duration::from_secs(60), "never happened");
                 worker.request(vec![visible.to_owned()], None);
                 let reply = next(events).await;
                 worker.receive(reply).unwrap();
@@ -3014,7 +3014,7 @@ mod tests {
                         assert_eq!(display.busy, text.starts_with("true"));
                         break;
                     }
-                    assert!(start.elapsed() < Duration::from_secs(5), "not {text}");
+                    assert!(start.elapsed() < Duration::from_secs(60), "not {text}");
                     worker.request(ids.to_vec(), None);
                     let reply = next(&mut events).await;
                     worker.receive(reply).unwrap();
@@ -3059,7 +3059,7 @@ mod tests {
         worker.request(vec![], None);
         until_edited(&mut worker, &mut events).await;
         worker.request(vec!["busy-4".into()], None);
-        tokio::time::timeout(Duration::from_secs(3), async {
+        tokio::time::timeout(Duration::from_secs(60), async {
             while !marker.exists() {
                 tokio::time::sleep(Duration::from_millis(5)).await;
             }

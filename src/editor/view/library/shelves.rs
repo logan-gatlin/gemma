@@ -631,8 +631,8 @@ mod tests {
             "Graphics",
             "Draw paths, mix colors and composite images",
             "Cel cel, Color color, Composite composite, Image image, Mask mask, Mix mix, \
-             Paint paint, Path path, Sample Path sample-path, Select select, Shape shape, Text Layout text-layout, \
-             Trim Path trim-path",
+             Paint paint, Path path, Refine Edge refine-edge, Remove Background remove-background, \
+             Sample Path sample-path, Select select, Shape shape, Text Layout text-layout, Trim Path trim-path",
         ),
         (
             "@gemma/scene",

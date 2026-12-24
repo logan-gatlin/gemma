@@ -25,6 +25,19 @@
     "wired": {"inputs": {"feather": 12.5}},
     "long": {"config": {"feather": 123456.789}}
   },
+  "remove-background": {
+    "cutout": {"inputs": {"image": {"node": "@gemma/graphics#image", "port": "image", "config": {"path": "tests/images/figure.png"}}}, "at": 0.5},
+    "wide": {"config": {"edge": 400}, "inputs": {"image": {"node": "@gemma/graphics#image", "port": "image", "config": {"path": "tests/images/figure.png"}}}, "at": 0.5},
+    "hard": {"config": {"edge": 0}, "inputs": {"image": {"node": "@gemma/graphics#image", "port": "image", "config": {"path": "tests/images/figure.png"}}}, "at": 0.5},
+    "starting": {"inputs": {"image": {"node": "@gemma/graphics#image", "port": "image", "config": {"path": "tests/images/figure.png"}}}, "at": 0},
+    "downloading": {"inputs": {"image": {"node": "@gemma/graphics#image", "port": "image", "config": {"path": "tests/images/turned-6.jpg"}}}, "at": 0.5},
+    "failed": {"inputs": {"image": {"node": "@gemma/graphics#image", "port": "image", "config": {"path": "tests/images/display-p3.png"}}}, "at": 0.5},
+    "long": {"config": {"edge": 123456.789}}
+  },
+  "refine-edge": {
+    "cutout": {"inputs": {"image": {"node": "@gemma/graphics#image", "port": "image", "config": {"path": "tests/images/figure.png"}}, "mask": {"node": "@gemma/graphics#image", "port": "image", "config": {"path": "tests/images/cutout.png"}}}, "at": 0.5},
+    "waiting": {"inputs": {"image": {"node": "@gemma/graphics#image", "port": "image", "config": {"path": "tests/images/figure.png"}}}, "at": 0.5}
+  },
   "shape": {
     "line": {"config": {"shape": "line"}},
     "ellipse": {"config": {"shape": "ellipse", "position": [120, 40], "width": 260, "height": 260}},

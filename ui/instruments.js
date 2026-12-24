@@ -701,5 +701,6 @@ const instruments = (() => {
     field, number, numberFace, scaleField, numberRows, vectorRows, axisRows, readout: numericReadout, formatNumber,
     source, encoder, incoming, addInput, inputLabel, bank, springKeys, sheets, keycap, colorFace, channels, unlit, clip,
     ...meters(pathPoint), ...relays(pathPoint, glow), ...scopes(pathPoint), ...curves(pathPoint),
+    ...pictures(),
   });
 })();

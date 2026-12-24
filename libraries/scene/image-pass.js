@@ -1,6 +1,6 @@
-import { input, number, role, string, texture, ui, vector } from "@gemma/core";
+import { input, instruments, number, role, string, texture, ui, vector } from "@gemma/core";
 import { pass, passSuffix } from "./pass.js";
-import { panelView, picturePanel } from "./preview.js";
+import { panelView } from "./preview.js";
 
 const initial = `var<private> gain: f32 = 1.0; // @input
 
@@ -81,7 +81,7 @@ export default {
     const code = ports.source.connected ? ui.labelValue("WGSL", "Wired")
       : ui.textEditor("source", { label: "WGSL", language: "wgsl", validation });
     return [
-      ui.ports(picturePanel(output("result"), ports.image.value ? "Waiting for input" : "No image"), { input: "image", output: "result" }),
+      ui.ports(instruments.picturePanel(output("result"), ports.image.value ? "Waiting for input" : "No image"), { input: "image", output: "result" }),
       ui.ports(code, { input: "source" }),
       ...parameters(config.source).map(({ name, type }) => ui.ports(ui.labelValue(name, type), { input: name })),
     ];

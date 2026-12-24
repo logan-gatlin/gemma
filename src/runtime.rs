@@ -45,7 +45,7 @@ pub mod ui_metrics {
     pub const SECTION_GAP: f32 = 2. * GAP;
 }
 
-fn ui_files() -> [(&'static str, &'static str); 12] {
+fn ui_files() -> [(&'static str, &'static str); 13] {
     [
         ("primitives.js", script!("ui/primitives.js")),
         ("layout.js", script!("ui/layout.js")),
@@ -56,6 +56,7 @@ fn ui_files() -> [(&'static str, &'static str); 12] {
         ("curves.js", script!("ui/curves.js")),
         ("relays.js", script!("ui/relays.js")),
         ("meters.js", script!("ui/meters.js")),
+        ("pictures.js", script!("ui/pictures.js")),
         ("instruments.js", script!("ui/instruments.js")),
         ("controls.js", script!("ui/controls.js")),
         ("charts.js", script!("ui/charts.js")),

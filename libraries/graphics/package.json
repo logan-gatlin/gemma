@@ -23,6 +23,8 @@
       "image": "./image.js",
       "composite": "./composite.js",
       "mask": "./mask.js",
+      "remove-background": "./remove-background.js",
+      "refine-edge": "./refine-edge.js",
       "shape": "./shape.js",
       "path": "./bezier.js",
       "paint": "./paint.js",

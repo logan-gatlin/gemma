@@ -6,7 +6,6 @@ import { frameShape, geometry as Mesh, objectShape, placement as Place, lightSha
 import { shadowMaps } from "./shadows.js";
 import { show } from "./screen.js";
 import { colorWidth } from "./surface.js";
-import { complain } from "./preview.js";
 import { cameraShape, mapSize } from "./view.js";
 
 const width = 364, column = 82, pane = width - column, glass = 222, rim = 5, foot = 14, line = 30, gap = 7;
@@ -163,7 +162,7 @@ export default {
     const screen = beside(glass, p => {
       p.well(0, 0, pane, glass);
       if (!image) return p.text(pane / 2, glass / 2 + 5, lack(inputs, connected) ?? "—", instruments.low, 14, "middle", pane - 24);
-      if (fault) complain(p, fault, pane, glass - foot);
+      if (fault) instruments.complain(p, fault, pane, glass - foot);
       else show(p, image, rim, rim, pane - 2 * rim, glass - 2 * rim - foot);
       const size = mapSize(inputs.camera, sizes[config.size]);
       p.text(pane / 2, glass - 7, size.width + " × " + size.height, instruments.low, 11);

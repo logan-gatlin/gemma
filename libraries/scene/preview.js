@@ -1,4 +1,4 @@
-import { gp, instruments, mediaError, ui } from "@gemma/core";
+import { instruments } from "@gemma/core";
 import { compute, pass } from "./pass.js";
 
 const reduce = `fn draw(at: vec2f) -> vec4f {
@@ -55,36 +55,4 @@ export function previews(far) {
   };
 }
 
-export function complain(p, text, width, height) {
-  const found = /\berror: ([^\n]+)/.exec(text)?.[1];
-  const words = (found ?? text.split("\n")[0].replace(/^((\w*Error|texture|WGSL): )+/, "")).split(/\s+/);
-  const lines = [""], letters = Math.floor((width - 24) / 6.6);
-  for (const word of words) {
-    const line = lines.at(-1);
-    if (line && line.length + word.length >= letters) lines.push(word);
-    else lines[lines.length - 1] = line ? line + " " + word : word;
-  }
-  const shown = lines.slice(0, 5);
-  if (shown.length < lines.length) shown[4] += " …";
-  shown.forEach((line, i) => p.text(width / 2, height / 2 + 5 + 17 * (i - (shown.length - 1) / 2), line, "#ff9386", 13, "middle", width - 16));
-}
-
-const width = 266, height = 154, room = [width - 8, height - 8];
-export const panelView = image => thumbnail(image, 2 * room[0], 2 * room[1]);
-
-export function picturePanel(picture, empty) {
-  const fault = picture && mediaError(picture);
-  const glass = gp.div().sizeFull().relative().child(instruments.face(width, height, p => {
-    p.well(0, 0, width, height);
-    if (fault) complain(p, fault, width, height);
-    else if (!picture) p.text(width / 2, 82, empty, instruments.low, 13);
-  }));
-  if (picture && !fault) {
-    const { width: w, height: h } = picture.texture;
-    const scale = Math.min(room[0] / w, room[1] / h);
-    const [x, y] = [w, h].map(n => Math.max(1, Math.round(n * scale)));
-    glass.child(gp.image(picture, { width: x, height: y, density: 2 }).absolute()
-      .left((width - x) / 2).top((height - y) / 2).size(x, y));
-  }
-  return ui.fixed(width, height, glass);
-}
+export const panelView = image => thumbnail(image, ...instruments.picturePanel.room.map(n => 2 * n));

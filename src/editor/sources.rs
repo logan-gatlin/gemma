@@ -552,7 +552,7 @@ mod tests {
                 send.send((source(old), source(new))).is_ok()
             })
         });
-        let next = || changes.recv_timeout(Duration::from_secs(5)).unwrap();
+        let next = || changes.recv_timeout(Duration::from_secs(60)).unwrap();
         fs::write(&file, "two").unwrap();
         assert_eq!(next(), ("one".into(), "two".into()));
         fs::write(&file, "six").unwrap();

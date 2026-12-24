@@ -1,7 +1,7 @@
 import { choice, input, instruments, number, texture, ui } from "@gemma/core";
 import { frameShape, transfer } from "./material.js";
 import { pass } from "./pass.js";
-import { panelView, picturePanel } from "./preview.js";
+import { panelView } from "./preview.js";
 
 const modes = ["Soft", "Clip"];
 const code = `${transfer}
@@ -34,7 +34,7 @@ export default {
   },
   display({ output }) {
     return [
-      ui.ports(picturePanel(output("image"), "No frame"), { input: "frame", output: "image" }),
+      ui.ports(instruments.picturePanel(output("image"), "No frame"), { input: "frame", output: "image" }),
       ui.number("exposure", { label: "Exposure", unit: "EV", step: 0.25, min: -32, max: 32 }),
       instruments.bank("mode", modes),
     ];

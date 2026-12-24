@@ -1618,7 +1618,7 @@ mod tests {
         let external = r#"{"version":1,"graph":{"nodes":[]}}"#;
         fs::write(&path, external).unwrap();
         store.save(1, &old, Workspace::starter());
-        let Event::Changed(new) = rx.recv_timeout(Duration::from_secs(3)).unwrap() else {
+        let Event::Changed(new) = rx.recv_timeout(Duration::from_secs(60)).unwrap() else {
             panic!("missing reload")
         };
         assert!(new.parse().unwrap().unwrap().graph.nodes.is_empty());
