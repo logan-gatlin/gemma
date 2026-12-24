@@ -146,8 +146,8 @@ function key(label, press) {
     .cursor("pointer").onPress(press);
 }
 
-export function grip([x, y], action, r = 11) {
-  return gp.div().absolute().left(x - r).top(y - r).size(2 * r).cursor("grab").onDrag(ui.action(action));
+export function grip([x, y], action, r = 11, data) {
+  return gp.div().absolute().left(x - r).top(y - r).size(2 * r).cursor("grab").onDrag(ui.action(action, data));
 }
 
 export function slats() {

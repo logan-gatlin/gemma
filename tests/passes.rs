@@ -142,7 +142,7 @@ async fn library() -> Option<Engine> {
         let source = source.replace("ROOT", env!("CARGO_MANIFEST_DIR"));
         engine.register(kind, source).await.unwrap();
     }
-    for kind in ["delay", "motion-map", "resize"] {
+    for kind in ["delay", "motion-map", "place-image", "resize"] {
         engine.register(kind, library_node(kind)).await.unwrap();
     }
     let probe = graph(json!([{"id": "flat", "kind": "flat"}]), &[]);
@@ -178,6 +178,15 @@ fn first(buffer: MediaBuffer) -> [u8; 4] {
         panic!("expected bytes")
     };
     bytes[..4].try_into().unwrap()
+}
+
+fn covered(picture: MediaBuffer, width: usize) -> Vec<String> {
+    let MediaBuffer::Bytes(bytes) = picture else {
+        panic!("expected bytes")
+    };
+    let mark = |c: &[u8]| if c[3] == 255 { '#' } else { '.' };
+    let rows = bytes.chunks(4 * width);
+    rows.map(|row| row.chunks(4).map(mark).collect()).collect()
 }
 
 #[tokio::test]
@@ -268,25 +277,32 @@ async fn a_resized_picture_lies_where_it_is_aligned() {
     let ends = ["whole:image", "fill:image", "keep:image"].map(|end| ("flat:image", end));
     let mut plan = engine.compile(&graph(nodes, &ends)).unwrap();
     plan.run().unwrap();
-    let mut covered = |node, width: usize| {
-        let MediaBuffer::Bytes(bytes) = plan.read_buffer(node, "image", None).unwrap() else {
-            panic!("expected bytes")
-        };
-        let alphas: String = bytes
-            .chunks(4)
-            .map(|c| if c[3] == 255 { '#' } else { '.' })
-            .collect();
-        let rows: Vec<_> = (0..alphas.len() / width)
-            .map(|y| alphas[y * width..][..width].to_owned())
-            .collect();
-        rows
-    };
+    let mut covered = |node, width| covered(plan.read_buffer(node, "image", None).unwrap(), width);
     assert_eq!(
         covered("whole", 8),
         [["########"; 4], ["........"; 4]].concat()
     );
     assert_eq!(covered("fill", 3), ["###"; 3]);
     assert_eq!(covered("keep", 6), ["......", "......", "..####", "..####"]);
+}
+
+#[tokio::test]
+async fn a_placed_picture_moves_like_a_drawing() {
+    let Some(mut engine) = library().await else {
+        return;
+    };
+    let placed = |x: [f64; 2], y: [f64; 2], origin: [f64; 2]| json!({"transform": {"x": x, "y": y, "origin": origin}});
+    let nodes = json!([
+        {"id": "flat", "kind": "flat", "config": {"color": [1, 0, 0, 1], "size": [6, 4]}},
+        {"id": "moved", "kind": "place-image", "config": placed([1., 0.], [0., 1.], [2., 1.])},
+        {"id": "turned", "kind": "place-image", "config": placed([0., 1.], [-1., 0.], [1., 0.])},
+    ]);
+    let ends = ["moved:image", "turned:image"].map(|end| ("flat:image", end));
+    let mut plan = engine.compile(&graph(nodes, &ends)).unwrap();
+    plan.run().unwrap();
+    let mut covered = |node| covered(plan.read_buffer(node, "image", None).unwrap(), 6);
+    assert_eq!(covered("moved"), ["..####", "..####", "..####", "......"]);
+    assert_eq!(covered("turned"), ["..####"; 4]);
 }
 
 #[tokio::test]

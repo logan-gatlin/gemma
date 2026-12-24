@@ -36,6 +36,8 @@
       "levels": "./levels.js",
       "recolor": "./recolor.js",
       "resize": "./resize.js",
+      "image-size": "./image-size.js",
+      "place-image": "./place-image.js",
       "shape": "./shape.js",
       "path": "./path.js",
       "paint": "./paint.js",

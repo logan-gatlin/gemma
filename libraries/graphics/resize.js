@@ -1,35 +1,5 @@
 import { choice, gp, input, instruments, mediaError, texture, ui, union, vector } from "@gemma/core";
-import { pass } from "./pass.js";
-
-const code = `fn cubic(at: f32) -> f32 {
-  let x = abs(at);
-  return select(select(0.0, ((2.5 - 0.5 * x) * x - 4.0) * x + 2.0, x < 2.0), (1.5 * x - 2.5) * x * x + 1.0, x < 1.0);
-}
-fn draw(at: vec2f) -> vec4f {
-  let away = dot(at, settings.way) - settings.start;
-  if (away < 0.0 || away >= settings.length) { return vec4f(0); }
-  let size = i32(dot(vec2f(textureDimensions(image0)), settings.way));
-  let scale = f32(size) / settings.length;
-  let reach = max(1.0, scale);
-  let middle = away * scale;
-  let line = vec2i(at * settings.way.yx);
-  var sum = vec4f(0);
-  var total = 0.0;
-  var least = vec4f(1e9);
-  var most = vec4f(0);
-  for (var i = i32(ceil(middle - 2.0 * reach - 0.5)); f32(i) + 0.5 < middle + 2.0 * reach; i++) {
-    let c = textureLoad(image0, line + vec2i(settings.way) * clamp(i, 0, size - 1), 0);
-    let far = (f32(i) + 0.5 - middle) / reach;
-    let weight = cubic(far);
-    sum += weight * c;
-    total += weight;
-    if (abs(far) < 1.0) {
-      least = min(least, c);
-      most = max(most, c);
-    }
-  }
-  return clamp(sum / total, least, most);
-}`;
+import { resample } from "./resample.js";
 
 const { abs, max, min, round } = Math;
 const modes = ["whole", "fill", "stretch", "keep"], most = 8192;
@@ -71,10 +41,9 @@ export default {
   outputs: { image: texture() },
   execute({ inputs: { image, size, fit, align } }) {
     if ([image, size, fit, align].includes(null)) return null;
-    const old = pixels(image), [width, height] = pixels(size), { size: [w, h], start: [x, y] } = placed(old, [width, height], fit, align);
-    if (old[0] === width && old[1] === height && w === width && h === height) return { image };
-    const wide = pass({ width, height: old[1], images: [image], code, settings: { way: [1, 0], start: x, length: w } });
-    return { image: pass({ width, height, images: [wide], code, settings: { way: [0, 1], start: y, length: h } }) };
+    const old = pixels(image), wanted = pixels(size), { size: length, start } = placed(old, wanted, fit, align);
+    if (`${old}` === `${wanted}` && `${old}` === `${length}`) return { image };
+    return { image: resample(image, wanted, { start, length }) };
   },
   actions: {
     move({ start, inputs, dx, dy, shift }) {
