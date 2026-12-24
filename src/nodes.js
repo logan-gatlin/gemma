@@ -528,7 +528,7 @@
 
   Object.defineProperty(globalThis, Symbol.for("gemma.media"), {
     value: Object.freeze({
-      createTexture, createAudio, createMesh, readBuffer, glance: handle => pictures.glance(handle), mediaError, textureFromPixels, texturePixels,
+      createTexture, createAudio, createMesh, readBuffer, glance: handle => pictures.glance(handle), print: bytes => new Print(bytes), mediaError, textureFromPixels, texturePixels,
       equalValues: sameValue, withGaps: lists.mark,
     }),
   });
@@ -659,12 +659,21 @@
     );
   }
 
+  class Print {
+    constructor(bytes) {
+      this.bytes = bytes;
+      Object.freeze(this);
+    }
+    toJSON() { return Bun.hash(this.bytes).toString(36); }
+  }
+
   function snapshot(value, path, ancestors) {
     if (isScalar(value)) return value === 0 ? 0 : value;
     if (value === undefined) fail(path, "has no value");
     if (typeof value === "number") fail(path, "expected a finite number, got " + value);
     if (typeof value === "function") fail(path, "unexpected function. Did you mean " + value.name + "()?");
     if (typeof value !== "object") fail(path, "expected plain data, got " + typeof value);
+    if (value instanceof Print) return value;
     ancestors ??= new Set();
     if (ancestors.has(value)) fail(path, "recursive reference");
     ancestors.add(value);
@@ -2333,7 +2342,7 @@
       const entry = shown.counts.get(part);
       if (--entry.count) continue;
       shown.counts.delete(part);
-      shown.parts.delete(entry.text);
+      shown.parts.delete(entry.content);
       shown.dropped.push(part);
     }
   }
@@ -2353,7 +2362,9 @@
     const drawing = item => ({ ...item, commands: item.commands.map(part) });
     const element = item => {
       const copy = { ...item };
-      for (const key of ["style", "hover", "active", "image"]) if (item[key] != null) copy[key] = part(item[key]);
+      const { image } = item;
+      if (image?.pixels instanceof Print) copy.image = { ...image, pixels: part(image.pixels) };
+      for (const key of ["style", "hover", "active", "image"]) if (copy[key] != null) copy[key] = part(copy[key]);
       if (Array.isArray(item.canvas?.commands)) copy.canvas = drawing(item.canvas);
       if (Array.isArray(item.children)) copy.children = item.children.map(element);
       return copy;
@@ -2500,9 +2511,9 @@
       if (step.layout?.animation || step.displayTimeout?.waiting) animate = true;
       const used = new Set();
       const part = data => {
-        const text = JSON.stringify(data);
-        let number = shown.parts.get(text) ?? staged.get(text);
-        if (number === undefined) staged.set(text, number = ++serial);
+        const content = data instanceof Print ? data : JSON.stringify(data);
+        let number = shown.parts.get(content) ?? staged.get(content);
+        if (number === undefined) staged.set(content, number = ++serial);
         used.add(number);
         return number;
       };
@@ -2516,9 +2527,9 @@
       if (probe.on) probe.add("display", id, start);
     });
     shown.serial = serial;
-    for (const [text, number] of staged) {
-      shown.parts.set(text, number);
-      shown.counts.set(number, { text, count: 0 });
+    for (const [content, number] of staged) {
+      shown.parts.set(content, number);
+      shown.counts.set(number, { content, count: 0 });
     }
     const changed = [], replaced = [];
     for (const [id, next] of painted) {
@@ -2530,11 +2541,19 @@
       changed.push(JSON.stringify(id) + ":" + next.text);
     }
     replaced.forEach(release);
-    const parts = Array.from(staged, ([text, number]) => "[" + number + "," + text + "]");
+    const parts = [], prints = [], contents = [];
+    for (const [content, number] of staged) {
+      if (typeof content === "string") parts.push("[" + number + "," + content + "]");
+      else {
+        prints.push(number);
+        contents.push(content.bytes);
+      }
+    }
     const { dropped } = shown;
     shown.dropped = [];
-    return '{"displays":{' + changed.join() + '},"parts":[' + parts.join() + '],"dropped":' + JSON.stringify(dropped) +
+    const json = '{"displays":{' + changed.join() + '},"parts":[' + parts.join() + '],"prints":[' + prints.join() + '],"dropped":' + JSON.stringify(dropped) +
       ',"animate":' + animate + ',"transitioning":' + transitioning + ',"awake":' + showsClock() + "}";
+    return contents.length ? { json, blocks: contents } : json;
   }
 
   function describeAll(ids, stamp, samples) {

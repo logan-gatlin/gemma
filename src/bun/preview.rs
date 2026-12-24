@@ -88,11 +88,14 @@ impl Samples {
     }
 }
 
-fn decode<T: DeserializeOwned>(response: Response) -> Result<T, String> {
-    let Response::Json(bytes) = response else {
-        return Err("Expected a JSON response".into());
+fn decode<T: DeserializeOwned>(response: Response) -> Result<(T, Vec<Vec<u8>>), String> {
+    let (json, blocks) = match response {
+        Response::Json(json) => (json, Vec::new()),
+        Response::Blocks { json, blocks } => (json, blocks),
+        _ => return Err("Expected a JSON response".into()),
     };
-    serde_json::from_slice(&bytes).map_err(|e| e.to_string())
+    let value = serde_json::from_slice(&json).map_err(|e| e.to_string())?;
+    Ok((value, blocks))
 }
 
 impl Bun {
@@ -109,11 +112,7 @@ impl Bun {
         let response = self.request(&json!(["snapshot", {
             "visible": visible, "inspect": inspect, "layout": layout, "fresh": fresh, "picks": self.picks,
         }]))?;
-        let (response, blocks) = match response {
-            Response::Blocks { json, blocks } => (Response::Json(json), blocks),
-            response => (response, Vec::new()),
-        };
-        let mut report: Report = decode(response)?;
+        let (mut report, blocks): (Report, _) = decode(response)?;
         if report.blocks.iter().sum::<usize>() != blocks.len() {
             return Err("Incomplete media in the display snapshot".into());
         }
@@ -171,6 +170,7 @@ pub struct PreviewFrame {
     pub flowing: Arc<HashSet<Endpoint>>,
     pub displays: BTreeMap<String, Arc<RawValue>>,
     pub parts: Arc<HashMap<u32, Arc<RawValue>>>,
+    pub prints: Arc<HashMap<u32, Arc<Vec<u8>>>>,
     pub sample: Option<String>,
     pub errors: BTreeMap<String, String>,
     pub animate: bool,
@@ -252,6 +252,7 @@ struct Shown {
     rows: HashMap<String, Arc<Row>>,
     displays: HashMap<String, Arc<RawValue>>,
     parts: Arc<HashMap<u32, Arc<RawValue>>>,
+    prints: Arc<HashMap<u32, Arc<Vec<u8>>>>,
 }
 
 type PaintedRow<'a> = (&'a str, &'a RawValue, Vec<(u64, u64)>, bool);
@@ -287,6 +288,7 @@ struct Paint<'a> {
 struct Painted {
     displays: HashMap<String, Arc<RawValue>>,
     parts: Vec<(u32, Arc<RawValue>)>,
+    prints: Vec<u32>,
     dropped: Vec<u32>,
     animate: bool,
     awake: bool,
@@ -470,7 +472,10 @@ impl Presenter {
         .map_err(|e| e.to_string())?;
         request.push(b'\n');
         let bun = self.runtime.as_mut().unwrap();
-        let painted: Painted = decode(bun.forward_blocks(&request, &blocks)?)?;
+        let (painted, prints): (Painted, _) = decode(bun.forward_blocks(&request, &blocks)?)?;
+        if painted.prints.len() != prints.len() {
+            return Err("Incomplete pictures in the display frame".into());
+        }
         shown.rows.extend(
             changed
                 .into_iter()
@@ -480,8 +485,15 @@ impl Presenter {
         if !painted.parts.is_empty() || !painted.dropped.is_empty() {
             let parts = Arc::make_mut(&mut shown.parts);
             parts.extend(painted.parts);
+            let prints = painted
+                .prints
+                .into_iter()
+                .zip(prints.into_iter().map(Arc::new));
+            let held = Arc::make_mut(&mut shown.prints);
+            held.extend(prints);
             for number in painted.dropped {
                 parts.remove(&number);
+                held.remove(&number);
             }
         }
         let displays = snapshot
@@ -490,12 +502,13 @@ impl Presenter {
             .map(|(id, _)| Some((id.clone(), shown.displays.get(id)?.clone())))
             .collect::<Option<_>>()
             .ok_or("Incomplete display frame")?;
-        let parts = shown.parts.clone();
+        let (parts, prints) = (shown.parts.clone(), shown.prints.clone());
         self.shown = (!whole).then_some(shown);
         Ok(PreviewFrame {
             flowing: snapshot.flowing.clone(),
             displays,
             parts,
+            prints,
             sample: report.sample.clone(),
             errors: report.errors.clone(),
             animate: painted.animate,

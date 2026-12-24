@@ -230,7 +230,10 @@ pub(super) fn start(requests: mpsc::Receiver<Request>, replies: &Replies) {
                 painter.presenter.motion = crate::editor::motion::enabled();
                 let frame = painter.presenter.steer(request.basis, &request.ahead);
                 let displays = frame.ok().and_then(|frame| {
-                    let displays = painter.displays.decode(frame.displays, frame.parts);
+                    let displays =
+                        painter
+                            .displays
+                            .decode(frame.displays, frame.parts, frame.prints);
                     (!frame.transitioning).then_some(displays)
                 });
                 let face = Face {

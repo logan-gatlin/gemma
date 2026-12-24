@@ -324,7 +324,9 @@ fn preview(
             sample: inspect.zip(frame.sample),
             displays: {
                 let _span = gemma::profiler::span("displays: decode");
-                painter.displays.decode(frame.displays, frame.parts)
+                painter
+                    .displays
+                    .decode(frame.displays, frame.parts, frame.prints)
             },
             errors: frame.errors,
             basis: frame.basis,

@@ -307,7 +307,7 @@ function shrink(image, columns, rows) {
   if (width < 1.5 * columns && height < 1.5 * rows) [columns, rows] = [width, height];
   const one = format === "r8";
   const out = columns === width && rows === height ? whole(data, one) : mean(data, one, width, height, columns, rows);
-  const small = { columns, rows, pixels: out.toString("base64") };
+  const small = { columns, rows, pixels: globalThis[Symbol.for("gemma.media")].print(out) };
   shrunk.set(image, { wanted, small });
   return small;
 }

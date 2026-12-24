@@ -52,15 +52,21 @@ impl<'de, T: Part> Deserialize<'de> for Shared<T> {
 }
 
 type Numbered = Arc<HashMap<u32, Arc<RawValue>>>;
+type Prints = Arc<HashMap<u32, Arc<Vec<u8>>>>;
 
 #[derive(Default)]
 struct Parts {
     json: Numbered,
+    prints: Prints,
     decoded: HashMap<u32, (Arc<RawValue>, Arc<dyn Any + Send + Sync>)>,
 }
 
 thread_local! {
     static PARTS: RefCell<Parts> = RefCell::default();
+}
+
+pub fn print(number: u32) -> Option<Arc<Vec<u8>>> {
+    PARTS.with_borrow(|parts| parts.prints.get(&number).cloned())
 }
 
 fn find<T: Part>(number: u64) -> Option<Result<Arc<T>, serde_json::Error>> {
@@ -99,8 +105,10 @@ impl Displays {
         &mut self,
         displays: BTreeMap<String, Arc<RawValue>>,
         parts: Numbered,
+        prints: Prints,
     ) -> BTreeMap<String, Arc<Display>> {
         self.parts.json = parts;
+        self.parts.prints = prints;
         PARTS.set(std::mem::take(&mut self.parts));
         let next = displays
             .into_iter()
@@ -120,6 +128,7 @@ impl Displays {
             .collect();
         self.parts = PARTS.take();
         self.parts.json = Arc::default();
+        self.parts.prints = Arc::default();
         self.displays
             .retain(|_, (json, _)| Arc::strong_count(json) > 1);
         self.parts
@@ -165,7 +174,7 @@ mod tests {
         let first = canvas(2);
         let still = display(json!({"canvas":{"width":10,"height":10,"commands":[1]}}));
         let frame = [("a".to_owned(), first), ("b".into(), still.clone())];
-        let one = displays.decode(frame.into(), Arc::new(parts.clone()));
+        let one = displays.decode(frame.into(), Arc::new(parts.clone()), Arc::default());
         assert_eq!(drawing(&one["a"]).commands.len(), 2);
         assert!(Arc::ptr_eq(
             &drawing(&one["a"]).commands[0],
@@ -175,14 +184,18 @@ mod tests {
         parts.remove(&2);
         parts.insert(4, path("M0 0L2 5"));
         let frame = [("a".to_owned(), canvas(4)), ("b".into(), still)];
-        let two = displays.decode(frame.into(), Arc::new(parts.clone()));
+        let two = displays.decode(frame.into(), Arc::new(parts.clone()), Arc::default());
         assert!(Arc::ptr_eq(&one["b"], &two["b"]));
         let (before, after) = (drawing(&one["a"]), drawing(&two["a"]));
         assert!(Arc::ptr_eq(&before.commands[0], &after.commands[0]));
         assert!(before.commands[1] != after.commands[1]);
 
         parts.insert(1, path("M5 5L6 6"));
-        let three = displays.decode([("a".to_owned(), canvas(4))].into(), Arc::new(parts));
+        let three = displays.decode(
+            [("a".to_owned(), canvas(4))].into(),
+            Arc::new(parts),
+            Arc::default(),
+        );
         assert!(drawing(&three["a"]).commands[0] != before.commands[0]);
     }
 
@@ -210,8 +223,11 @@ mod tests {
             ),
         ] {
             let read = |root, parts: HashMap<u32, Arc<RawValue>>| {
-                Displays::default()
-                    .decode([("n".to_owned(), display(root))].into(), Arc::new(parts))["n"]
+                Displays::default().decode(
+                    [("n".to_owned(), display(root))].into(),
+                    Arc::new(parts),
+                    Arc::default(),
+                )["n"]
                     .error
                     .clone()
                     .unwrap()

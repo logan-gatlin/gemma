@@ -1,7 +1,7 @@
 mod common;
 use gemma::{Engine, Graph, embedded_ui};
-use serde_json::{Value, json, value::RawValue};
-use std::{collections::HashMap, sync::Arc, time::Duration};
+use serde_json::{Value, json};
+use std::{sync::Arc, time::Duration};
 
 fn editor() -> Engine {
     Engine::for_editor(include_str!("../src/prelude.js"), Duration::from_secs(2)).unwrap()
@@ -710,7 +710,7 @@ async fn a_picture_on_a_card_keeps_its_pixels_or_takes_their_mean() {
             const shown = [];
             for (const port of ["color", "gray"]) for (const density of [2, 1]) {
                 const { image } = gp.image(output(port), { width: 1, height: 1, density }).build(1, 1);
-                shown.push([image.columns, image.rows, ...Buffer.from(image.pixels, "base64")].join());
+                shown.push([image.columns, image.rows, ...image.pixels.bytes].join());
             }
             shown.push(glance(output("color")).data.join(), glance(output("gray")).data.join());
             return [ui.text(shown.join(" "))];
@@ -1000,25 +1000,32 @@ async fn a_picture_that_never_gets_done_switches_off_its_node_and_no_other() {
     assert_eq!(live.results()["sketch"]["n"], 7);
 }
 
-fn complete(value: &mut Value, parts: &HashMap<u32, Arc<RawValue>>) {
+fn complete(value: &mut Value, frame: &gemma::PreviewFrame) {
     let fill = |value: &mut Value| {
         if let Some(number) = value.as_u64() {
-            *value = serde_json::from_str(parts[&(number as u32)].get()).unwrap();
+            *value = serde_json::from_str(frame.parts[&(number as u32)].get()).unwrap();
         }
     };
+    if let Some(pixels) = value.get_mut("pixels") {
+        if let Some(number) = pixels.as_u64() {
+            assert_eq!(frame.prints[&(number as u32)][1..], [0, 0, 255]);
+        }
+        *pixels = Value::Null;
+    }
     match value {
         Value::Object(fields) => {
             for (key, value) in fields {
                 match (key.as_str(), value) {
                     ("commands", Value::Array(commands)) => commands.iter_mut().for_each(fill),
                     ("style" | "hover" | "active" | "image", value) if value.is_u64() => {
-                        fill(value)
+                        fill(value);
+                        complete(value, frame);
                     }
-                    (_, value) => complete(value, parts),
+                    (_, value) => complete(value, frame),
                 }
             }
         }
-        Value::Array(items) => items.iter_mut().for_each(|item| complete(item, parts)),
+        Value::Array(items) => items.iter_mut().for_each(|item| complete(item, frame)),
         _ => {}
     }
 }
@@ -1048,6 +1055,7 @@ async fn frames_that_carry_only_changes_add_up_to_complete_ones() {
                     }, {width:40, height:20});
                     return [
                         ui.fill({width:40, height:20}, gp.div().bg("#202020").child(canvas)),
+                        ui.fill({width:4, height:4}, picture ? gp.image(picture, {width:4, height:4}) : gp.div()),
                         ui.text((picture && glance(picture).data[0]) + output("note")),
                         ui.plot(ui.output("level")),
                     ];
@@ -1143,8 +1151,10 @@ async fn frames_that_carry_only_changes_add_up_to_complete_ones() {
         assert!(actual.displays.keys().eq(expected.displays.keys()));
         for (id, json) in &actual.displays {
             let mut display = serde_json::from_str(json.get()).unwrap();
-            complete(&mut display, &actual.parts);
-            assert_eq!(display, expected.displays[id], "{id} in frame {frame}");
+            complete(&mut display, &actual);
+            let mut whole = expected.displays[id].clone();
+            complete(&mut whole, &actual);
+            assert_eq!(display, whole, "{id} in frame {frame}");
             assert!(display.get("error").is_none(), "{display}");
         }
         if let Some(last) = &last {
@@ -1850,7 +1860,7 @@ async fn selecting_a_number_keeps_every_digit_under_the_pointer() {
         });
         let frame = live.prepare_frame(&ids, None, false, None)(&mut presenter).unwrap();
         let mut display = serde_json::from_str(frame.displays["n"].get()).unwrap();
-        complete(&mut display, &frame.parts);
+        complete(&mut display, &frame);
         serde_json::from_value::<Vec<(usize, f32)>>(display["widgets"][0]["entryStops"].take())
             .unwrap()
     };
@@ -1884,7 +1894,7 @@ async fn coordinate_drafts_stay_on_the_selected_axis_and_leave_the_graph_alone()
         });
         let frame = live.prepare_frame(&ids, None, false, None)(&mut presenter).unwrap();
         let mut display = serde_json::from_str(frame.displays["n"].get()).unwrap();
-        complete(&mut display, &frame.parts);
+        complete(&mut display, &frame);
         let lcd = &display["widgets"][0]["children"];
         let fields = &lcd[2]["children"];
         assert_eq!(fields[1]["inlineEntry"], true);
@@ -1955,7 +1965,7 @@ async fn typing_on_a_paused_alarm_previews_the_digits_without_resetting_the_bell
         let frame = live.prepare_frame(&ids, None, false, None)(&mut presenter).unwrap();
         let commands = |id: &str| {
             let mut display = serde_json::from_str(frame.displays[id].get()).unwrap();
-            complete(&mut display, &frame.parts);
+            complete(&mut display, &frame);
             let alarm = &display["widgets"][0]["widget"]["widget"];
             assert_eq!(alarm["inlineEntry"], true);
             alarm["face"]["commands"].as_array().unwrap().clone()

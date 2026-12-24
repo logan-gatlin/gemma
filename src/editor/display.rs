@@ -2,7 +2,6 @@ use super::{
     parts::Part,
     surface::{Drawing, Surface},
 };
-use base64::Engine;
 use gemma::Values;
 use serde::{Deserialize, Deserializer};
 use serde_json::Value;
@@ -480,20 +479,17 @@ struct ImageSpec {
     height: u32,
     #[serde(default)]
     markup: String,
-    pixels: Option<String>,
+    pixels: Option<u32>,
     #[serde(default)]
     columns: u32,
     #[serde(default)]
     rows: u32,
 }
 
-fn pixels(data: &str, columns: u32, rows: u32) -> Result<Arc<gpui::RenderImage>, String> {
+fn pixels(mut bytes: Vec<u8>, columns: u32, rows: u32) -> Result<Arc<gpui::RenderImage>, String> {
     if !(1..=2048).contains(&columns) || !(1..=2048).contains(&rows) {
         return Err("image: expected 1 to 2048 pixels on a side".into());
     }
-    let mut bytes = base64::engine::general_purpose::STANDARD
-        .decode(data)
-        .map_err(|e| format!("image: {e}"))?;
     for pixel in bytes.as_chunks_mut::<4>().0 {
         pixel.swap(0, 2);
     }
@@ -532,8 +528,9 @@ impl TryFrom<ImageSpec> for SvgImage {
         if !(1..=1024).contains(&width) || !(1..=1024).contains(&height) {
             return Err("SVG dimensions must be between 1 and 1024".into());
         }
-        if let Some(data) = &spec.pixels {
-            let texture = pixels(data, spec.columns, spec.rows)?;
+        if let Some(number) = spec.pixels {
+            let print = super::parts::print(number).ok_or("image: the pixels are missing")?;
+            let texture = pixels(print.to_vec(), spec.columns, spec.rows)?;
             return Ok(Self {
                 width,
                 height,
@@ -774,19 +771,9 @@ mod tests {
 
     #[test]
     fn a_picture_keeps_its_pixels_and_must_fill_its_size() {
-        let data =
-            base64::engine::general_purpose::STANDARD.encode([255, 0, 0, 255, 0, 255, 0, 128]);
-        let picture = |columns, rows| {
-            serde_json::from_value::<SvgImage>(serde_json::json!({
-                "width": 20, "height": 10, "columns": columns, "rows": rows, "pixels": data,
-            }))
-        };
+        let picture = |columns, rows| pixels(vec![255, 0, 0, 255, 0, 255, 0, 128], columns, rows);
         let image = picture(2, 1).unwrap();
-        assert_eq!((image.width, image.height), (20, 10));
-        assert_eq!(
-            image.texture.as_bytes(0).unwrap(),
-            [0, 0, 255, 255, 0, 255, 0, 128]
-        );
+        assert_eq!(image.as_bytes(0).unwrap(), [0, 0, 255, 255, 0, 255, 0, 128]);
         assert!(picture(2, 2).is_err() && picture(1, 1).is_err() && picture(0, 1).is_err());
     }
 }

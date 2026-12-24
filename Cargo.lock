@@ -1866,7 +1866,6 @@ name = "gemma"
 version = "0.1.0"
 dependencies = [
  "ashpd 0.14.3",
- "base64",
  "core-graphics 0.25.0",
  "dirs 7.0.0",
  "futures",
