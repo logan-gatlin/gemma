@@ -33,7 +33,7 @@ const tools = {
   pick: "return textureLoad(source, (2u * p + 1u) * size / (2u * small), 0); }",
 };
 
-const full = Error("There is too little free memory.");
+const full = { message: "There is too little free memory." };
 const storage = format => ({ r8: "r8unorm", r32f: "r32float", rgba16f: "rgba16float" })[format] ?? "rgba8unorm";
 const seen = (thing, view = {}) => thing.createView(thing.format.startsWith("rgba") ? view : { ...view, swizzle: "rrr1" });
 
@@ -55,7 +55,7 @@ async function open() {
     gpu ??= create([]);
     flags = globals;
     const adapter = await gpu.requestAdapter({ powerPreference: "high-performance" });
-    if (!adapter) throw Error("There is no WebGPU adapter");
+    if (!adapter) throw "Gemma found no graphics card.";
     const opened = await adapter.requestDevice({ requiredFeatures: features });
     device = opened;
     kind = adapter.info?.isFallbackAdapter ? 2 : 1;
@@ -73,8 +73,8 @@ async function open() {
     blank = (await surface(1, 1, "rgba8unorm")).thing;
   } catch (error) {
     kind = -1;
-    refusal = Error("This picture needs WebGPU. " + error);
-    for (const { note } of clients) write(note, refusal.message);
+    refusal = "This picture needs WebGPU. " + said(error);
+    for (const { note } of clients) write(note, refusal);
   }
   tell(KIND, kind);
 }
@@ -129,6 +129,14 @@ async function filled(data, usage) {
   return { item, binding: { buffer: item.thing, size: Math.max(4, data.byteLength) } };
 }
 
+const said = error => String(error?.message ?? error);
+
+function brief(text) {
+  const reason = /\berror: ([^\n]+)/.exec(text)?.[1] ?? text.split(/\n|(?<=\.) /)[0].replace(/( in)? \[\w+ \(unlabeled\)\]/g, "").replaceAll('""', '"');
+  const line = /\n[^\S\n]*([^\n]+)\n *\^/.exec(text)?.[1];
+  return (line ? reason + "\n" + line : reason).replace(/\bgemma\d+_/g, "");
+}
+
 async function checked(run) {
   device.pushErrorScope("validation");
   let result, thrown;
@@ -138,7 +146,7 @@ async function checked(run) {
     thrown = error;
   }
   const error = await device.popErrorScope();
-  if (thrown || error) throw thrown ?? Error(error.message);
+  if (thrown || error) throw thrown ?? brief(error.message);
   return result;
 }
 
@@ -151,7 +159,7 @@ async function known(key, make) {
       program.made = await checked(make);
     } catch (error) {
       if (!device) throw error;
-      program.fault = "WGSL: " + error.message.replace(/\bgemma\d+_/g, "");
+      program.fault = "WGSL: " + said(error);
     }
     if (programs.size === 128) programs.delete(programs.keys().next().value);
   }
@@ -224,22 +232,12 @@ async function convert(batch, name, from, to, views = {}) {
 
 function forget({ pictures }, id) {
   const picture = pictures.get(id);
-  if (picture) give(picture.item, picture.twin, picture.pyramid);
+  if (picture) give(picture.item, picture.pyramid);
   pictures.delete(id);
 }
 
-async function joined(batch, picture) {
-  const { item: { thing }, straight } = picture;
-  if (!straight) return thing;
-  if (!picture.twin) {
-    picture.twin = await surface(thing.width, thing.height, "rgba8unorm");
-    await convert(batch, "join", thing, picture.twin.thing);
-  }
-  return picture.twin.thing;
-}
-
 async function filtered(batch, picture) {
-  const source = await joined(batch, picture), { width, height, format } = source;
+  const { item: { thing: source } } = picture, { width, height, format } = source;
   if (!picture.pyramid) {
     const mips = 1 + Math.floor(Math.log2(Math.max(width, height)));
     picture.pyramid = await surface(width, height, format, { mips });
@@ -265,16 +263,16 @@ async function upload(batch, { spills, pictures }, { id, width, height, format, 
     await convert(batch, format === "rgba8" ? "open" : "join", raw.thing, item.thing);
     batch.spent.push(raw);
   }
-  pictures.set(id, { item, straight: !!slot && Atomics.load(slot.cells, 1) === 1 });
+  pictures.set(id, { item });
 }
 
 async function draw(batch, { pictures }, job, targets) {
   const { width, height, inputs, corners, entry, mipmaps } = job, { made, fault } = await pipeline(job);
-  if (fault) throw Object.assign(Error(fault), { program: job.program });
+  if (fault) throw { message: fault, program: job.program };
   const { GPUBufferUsage: usage } = flags, views = [];
   for (const id of inputs) {
     const from = pictures.get(id);
-    views.push(seen(from?.item ? await (mipmaps ? filtered : joined)(batch, from) : blank));
+    views.push(seen(!from?.item ? blank : mipmaps ? await filtered(batch, from) : from.item.thing));
   }
   for (const { format } of job.targets) targets.push(await surface(width, height, storage(format)));
   const encoder = device.createCommandEncoder();
@@ -314,7 +312,7 @@ async function draw(batch, { pictures }, job, targets) {
 function settle({ cells, note }, status, error) {
   if (error?.message === full.message) status = -3;
   if (error) {
-    write(note, String(error.message ?? error));
+    write(note, said(error));
     Atomics.store(cells, 1, error.program ?? 0);
   }
   Atomics.store(cells, 0, status);
@@ -347,11 +345,11 @@ async function read(batch, { pictures }, { id, slot, width, height, format }) {
   if (!picture) return () => settle(slot, -4);
   if (picture.fault) return () => settle(slot, -1, picture.fault);
   if (!slot.data.length) return () => settle(slot, 1);
-  const { item, straight } = picture, { thing } = item, whole = thing.width === width && thing.height === height;
-  if (whole && (straight || format === "r32f")) return copy(batch, item, slot);
+  const { item } = picture, { thing } = item, whole = thing.width === width && thing.height === height;
+  if (whole && format === "r32f") return copy(batch, item, slot);
   const small = await surface(width, height, storage(format));
   const name = format === "r32f" ? "pick" : !whole ? "shrink" : format === "rgba16f" ? "part" : "show";
-  await convert(batch, name, whole ? thing : await joined(batch, picture), small.thing);
+  await convert(batch, name, thing, small.thing);
   batch.spent.push(small);
   return copy(batch, small, slot);
 }
@@ -360,9 +358,8 @@ async function spill(batch, { pictures, spills }, { id, slot }) {
   const picture = pictures.get(id);
   pictures.delete(id);
   if (!picture?.item) return () => settle(slot, -4);
-  batch.spent.push(picture.item, picture.twin, picture.pyramid);
+  batch.spent.push(picture.item, picture.pyramid);
   const finish = await copy(batch, picture.item, slot);
-  Atomics.store(slot.cells, 1, Number(!!picture.straight));
   return () => { spills.set(id, finish().then(() => spills.delete(id))); };
 }
 
@@ -382,7 +379,7 @@ async function perform(client, { drop, spills, uploads, jobs, reads }) {
   for (const item of spills) await attempt(item.slot, () => spill(batch, client, item));
   for (const item of uploads) {
     try { await checked(() => upload(batch, client, item)); }
-    catch ({ message }) { pictures.set(item.id, { fault: { message } }); }
+    catch (error) { pictures.set(item.id, { fault: { message: said(error) } }); }
   }
   for (const job of jobs) {
     const targets = [];
@@ -390,12 +387,12 @@ async function perform(client, { drop, spills, uploads, jobs, reads }) {
     if (!fault) try {
       batch.commands.push(await checked(() => draw(batch, client, job, targets)));
     } catch (error) {
-      fault = { message: error.message, program: error.program, spreads: error !== full };
+      fault = { message: said(error), program: error?.program, spreads: error !== full };
       batch.spent.push(...targets);
     }
-    job.targets.forEach(({ id, format }, i) => {
+    job.targets.forEach(({ id }, i) => {
       forget(client, id);
-      pictures.set(id, fault ? { fault } : { item: targets[i], straight: !!job.entry && format === "rgba8" });
+      pictures.set(id, fault ? { fault } : { item: targets[i] });
     });
   }
   for (const item of reads) await attempt(item.slot, () => read(batch, client, item));

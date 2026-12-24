@@ -492,7 +492,7 @@ async fn each_piece_takes_its_own_progress() {
     let inputs = json!({"text":"one two"});
     let elements = run(&mut engine, "text-layout", json!({}), inputs)["elements"].clone();
     let mut shifts = |config: Value, progress: Value| {
-        let mut settings = json!({"shift":[100, 0],"ease":"Linear","opacity":1});
+        let mut settings = json!({"shift":[100, 0],"opacity":1});
         for (key, value) in config.as_object().unwrap() {
             settings[key] = value.clone();
         }
@@ -543,47 +543,28 @@ async fn each_piece_takes_its_own_progress() {
 }
 
 #[tokio::test]
-async fn a_piece_comes_and_goes_along_its_ease() {
+async fn a_piece_goes_past_its_place_when_progress_does() {
     let mut engine = library(&["text-layout", "select"]).await;
     let inputs = json!({"text":"H"});
     let config = json!({"size":1000});
     let elements = run(&mut engine, "text-layout", config, inputs)["elements"].clone();
-    let mut at = |ease: &str, motion: &str, progress: f64| {
-        let config = json!({"ease":ease,"motion":motion,"shift":[30, -40],"opacity":0.2});
-        let inputs = json!({"elements":elements,"progress":progress});
-        run(&mut engine, "select", config, inputs)["elements"][0].clone()
-    };
     let [x, y] = [0., -357.];
-    for (ease, quarter, half) in [
-        ("Linear", 0.75, 0.5),
-        ("Smooth", 0.84375, 0.5),
-        ("Settle", 0.421875, 0.125),
-        ("Overshoot", 0.182_590_312_5, -0.087_697_5),
-    ] {
-        for (progress, away) in [
-            (0., 1.),
-            (0.25, quarter),
-            (0.5, half),
-            (-0.5, 1.5),
-            (1.5, -0.5),
-        ] {
-            for (motion, progress) in [("Arrive", progress), ("Leave", 1. - progress)] {
-                let element = at(ease, motion, progress);
-                close(
-                    &element["position"],
-                    &json!([x + 30. * away, y - 40. * away]),
-                    1e-6,
-                );
-                let alpha = 1. - 0.8 * f64::clamp(away, 0., 1.);
-                close(
-                    &element["drawing"]["layers"][0]["fill"],
-                    &json!([0, 0, 0, alpha]),
-                    1e-6,
-                );
-            }
-        }
-        assert_eq!(at(ease, "Arrive", 1.), elements[0]);
-        assert_eq!(at(ease, "Leave", 0.), elements[0]);
+    for progress in [-0.5_f64, 0., 0.25, 1., 1.5] {
+        let config = json!({"shift":[30, -40],"opacity":0.2});
+        let inputs = json!({"elements":elements,"progress":progress});
+        let element = run(&mut engine, "select", config, inputs)["elements"][0].clone();
+        let away = 1. - progress;
+        close(
+            &element["position"],
+            &json!([x + 30. * away, y - 40. * away]),
+            1e-6,
+        );
+        let alpha = 1. - 0.8 * away.clamp(0., 1.);
+        close(
+            &element["drawing"]["layers"][0]["fill"],
+            &json!([0, 0, 0, alpha]),
+            1e-6,
+        );
     }
 }
 
@@ -653,7 +634,7 @@ async fn pieces_of_any_drawing_fade_and_selects_work_in_a_row() {
         ])
     };
     let elements = json!([element(0., layers(1.)), element(100., layers(1.))]);
-    let config = json!({"shift":[0, 0],"ease":"Linear"});
+    let config = json!({"shift":[0, 0]});
     let inputs = json!({"elements":elements,"progress":[0.5, 1]});
     let out = run(&mut engine, "select", config, inputs);
     close(&out["elements"][0]["drawing"]["layers"], &layers(0.5), 1e-9);
@@ -810,8 +791,6 @@ async fn settings_outside_their_choices_are_refused() {
         ("text-layout", json!({"text":"Hi"}), "unit", json!("Glyphs")),
         ("text-layout", json!({"text":"Hi"}), "square", json!(0)),
         ("select", json!({"elements":[]}), "by", json!("Glyphs")),
-        ("select", json!({"elements":[]}), "motion", json!("Loop")),
-        ("select", json!({"elements":[]}), "ease", json!("Bounce")),
     ] {
         let config = values(json!({(key):wrong}));
         let error = engine

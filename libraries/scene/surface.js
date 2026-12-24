@@ -83,3 +83,5 @@ export function surfacePoints(handle) {
     return { position: mix(position), normal: n, tangent, bitangent: tangent && cross(n, tangent) };
   };
 }
+
+export const stepsOf = n => n === null ? null : Math.max(1, Math.min(32, Math.round(n)));

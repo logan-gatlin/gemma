@@ -1,8 +1,9 @@
-import { choice, gp, input, instruments, number, ui } from "@gemma/core";
+import { choice, gp, input, instruments, number, ui, vector } from "@gemma/core";
 import { nice } from "./panels.js";
-import { lenses, lensFault, lensShape, optics, validClip, validFrame } from "./view.js";
+import { lenses, lensShape, optics } from "./view.js";
 
-const width = 284, fields = 100, ringWidth = width - fields - 7;
+const least = 1e-6, width = 284, fields = 100, ringWidth = width - fields - 7;
+const ordered = ([near, far]) => [Math.max(least, near), Math.max(least * (1 + 1e-9), near * (1 + 1e-9), far)];
 const clamp = (n, min, max) => Math.max(min, Math.min(max, n));
 
 function barrel(context, settings) {
@@ -42,14 +43,14 @@ function barrel(context, settings) {
 }
 
 function pair(context, key, labels, bounds) {
-  return ui.row(labels.map((label, i) => instruments.numberFace(context, key, {
+  return ui.ports(ui.row(labels.map((label, i) => instruments.numberFace(context, key, {
     width: width / 2, height: 34, inlineEntry: true, path: [i], ...bounds[i],
     step: key === "frame" ? 1 : 0.01,
   }, (p, r) => {
     p.well(0, 0, width / 2, 34);
     p.text(10, 22, label, instruments.low, 12, "start");
     p.number(r.value, { x: 55, width: 76, size: 15, slots: 1, compact: true, color: r.color, entry: r.entry });
-  })), { gap: "joined" });
+  })), { gap: "joined" }), { input: key });
 }
 
 export default {
@@ -64,16 +65,20 @@ export default {
     projection: input(choice(...lenses), lenses[0]),
     angle: input(number(), optics.angle),
     height: input(number(), optics.height),
+    frame: input(vector(2), optics.frame),
+    clip: input(vector(2), optics.clip),
   },
   when: { angle: { projection: "Perspective" }, height: { projection: "Orthographic" } },
-  config: { frame: optics.frame, clip: optics.clip },
-  validate: { frame: validFrame, clip: validClip },
   outputs: { lens: lensShape },
-  labels: { inputs: { angle: "View angle", height: "Ortho height" } },
+  labels: { inputs: { angle: "View angle", height: "Ortho height", clip: "Clipping" } },
   execute({ inputs, config }) {
-    const { projection, angle, height } = inputs, { frame, clip } = config;
-    if (!projection || lensFault({ lens: projection, angle, height, frame, clip })) return null;
-    return { lens: { projection, angle: angle ?? config.angle, height: height ?? config.height, frame, clip } };
+    const { projection, frame, clip } = inputs, flat = projection === "Orthographic";
+    const angle = flat ? config.angle : inputs.angle, height = flat ? inputs.height : config.height;
+    if ([projection, angle, height, frame, clip].includes(null)) return null;
+    return { lens: {
+      projection, angle: clamp(angle, 1, 179), height: Math.max(0.001, height),
+      frame: frame.map(n => Math.max(0.001, n)), clip: ordered(clip),
+    } };
   },
   actions: {
     focus({ start, data: { key }, dx, shift }) {
@@ -84,14 +89,14 @@ export default {
     },
   },
   display(context) {
-    const [near, far] = context.config.clip;
+    const [near, far] = ordered(instruments.sample(context, "clip") ?? optics.clip);
     const read = key => instruments.sample(context, key);
     const settings = { projection: read("projection"), angle: read("angle"), height: read("height") };
     return [
       instruments.bank("projection", lenses),
       ui.ports(barrel(context, settings), { output: "lens" }),
       pair(context, "frame", ["Width", "Height"], [{ min: 0.001 }, { min: 0.001 }]),
-      pair(context, "clip", ["Near", "Far"], [{ min: 0.000001, max: far * (1 - 1e-9) }, { min: near * (1 + 1e-9) }]),
+      pair(context, "clip", ["Near", "Far"], [{ min: least, max: Math.max(least, far * (1 - 1e-9)) }, { min: near * (1 + 1e-9) }]),
     ];
   },
 };

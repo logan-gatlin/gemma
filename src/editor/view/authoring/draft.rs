@@ -97,68 +97,22 @@ pub(super) struct Diagnostic {
     pub offset: Option<usize>,
 }
 
-fn source_position(message: &str) -> Option<(usize, usize)> {
-    message
-        .split("gemma:///node-")
-        .skip(1)
-        .chain(message.split("?gemma=").skip(1))
-        .find_map(|tail| {
-            let (id, location) = tail.split_once(':')?;
-            id.strip_suffix(".js").unwrap_or(id).parse::<usize>().ok()?;
-            let (line, rest) = location.split_once(':')?;
-            let col = rest.split(|c: char| !c.is_ascii_digit()).next()?;
-            Some((
-                line.parse::<usize>().ok()?.checked_sub(1)?,
-                col.parse::<usize>().ok()?.checked_sub(1)?,
-            ))
-        })
-}
-
 impl Diagnostic {
-    fn new(full: String, source: bool, buffer: &Buffer) -> Self {
-        let mut summary = full.lines().next().unwrap_or_default().trim();
-        if source
-            && summary.starts_with("node kind \"node-")
-            && let Some((_, reason)) = summary.split_once("\": ")
-        {
-            summary = reason;
-        }
-        if summary.starts_with("node \"")
-            && let Some((_, reason)) = summary.split_once("): ")
-        {
-            summary = reason;
-        }
-        summary = summary.strip_prefix("Uncaught ").unwrap_or(summary);
-        let location = if source {
-            source_position(&full)
-        } else if buffer.language == Language::Json && summary.starts_with("SyntaxError:") {
-            summary
-                .rsplit_once(" in JSON at position ")
-                .and_then(|(reason, position)| {
-                    let (_, location) = position.strip_suffix(')')?.split_once(" (line ")?;
-                    let (line, col) = location.split_once(" column ")?;
-                    let pos = (
-                        line.parse::<usize>().ok()?.checked_sub(1)?,
-                        col.parse::<usize>().ok()?.checked_sub(1)?,
-                    );
-                    summary = reason;
-                    Some(pos)
-                })
-        } else {
-            None
+    fn new(full: String, file: Option<&Path>, buffer: &Buffer) -> Self {
+        let own = file.and_then(|file| trace::places(&full).find(|place| place.is_in(file)));
+        let own = own.filter(|place| (1..=buffer.text.lines_len()).contains(&place.line));
+        let offset = own.map(|place| {
+            let line = buffer.line(place.line - 1);
+            let start = buffer.text.offset_to_offset_utf16(line.start);
+            let at = start.saturating_add(place.column.saturating_sub(1));
+            buffer.text.offset_utf16_to_offset(at).min(line.end)
+        });
+        let summary = match file.and_then(Path::parent) {
+            Some(home) if offset.is_none() => trace::brief(&full, home),
+            _ => trace::message(&full).to_owned(),
         };
-        let offset = location
-            .filter(|(row, _)| *row < buffer.text.lines_len())
-            .map(|(row, col)| {
-                let line = buffer.line(row);
-                let start = buffer.text.offset_to_offset_utf16(line.start);
-                buffer
-                    .text
-                    .offset_utf16_to_offset(start.saturating_add(col))
-                    .min(line.end)
-            });
         Self {
-            summary: summary.to_owned(),
+            summary,
             full,
             offset,
         }
@@ -256,7 +210,7 @@ impl Draft {
             tool: None,
             find_origin: Selection::default(),
             last_find: String::new(),
-            surface: Surface::new(language.code(), cx),
+            surface: Surface::new(language.code()),
             drag: None,
         }
     }
@@ -322,7 +276,6 @@ impl Draft {
 
     pub fn reject(&mut self, message: String, cx: &mut Context<Self>) {
         self.mode = Mode::Editing;
-        let source = !matches!(self.destination, Destination::Text(_));
         if self.writable()
             && (message.contains("Cannot find module")
                 || message.contains("Cannot find package")
@@ -330,7 +283,10 @@ impl Draft {
         {
             self.scan_imports(cx);
         }
-        let error = Diagnostic::new(message, source, &self.buffer);
+        let whose = format!("{}: ", self.title.name);
+        let message = message.strip_prefix(&whose).unwrap_or(&message).to_owned();
+        let file = self.origin.as_ref().map(|origin| &*origin.path);
+        let error = Diagnostic::new(message, file, &self.buffer);
         if let Some(offset) = error.offset {
             self.buffer.move_to(offset, false);
         }
@@ -789,31 +745,13 @@ mod tests {
             .unwrap_err()
             .to_string();
         let b = Buffer::new(source, Language::JavaScript);
-        let error = Diagnostic::new(message.clone(), true, &b);
+        let own = Path::new("/node-1.js");
+        let error = Diagnostic::new(message.clone(), Some(own), &b);
         assert_eq!(error.offset, source.find('='), "{message}");
-        assert!(
-            error.summary.starts_with("SyntaxError:"),
-            "{}",
-            error.summary
-        );
-        assert_eq!(error.full, message);
-        let config_error = Diagnostic::new(message, false, &b);
-        assert_eq!(config_error.offset, None);
-    }
-
-    #[test]
-    fn only_an_explicit_json_parse_location_points_inside_a_config_string() {
-        let b = Buffer::new("{\n  \"size\": 12\n  \"weight\": 500\n}", Language::Json);
-        let message = r#"node "node-4-5" (node-4): SyntaxError: Expected ',' or '}' after property value in JSON at position 17 (line 3 column 3)"#;
-        let error = Diagnostic::new(message.into(), false, &b);
-        assert_eq!(error.offset, b.go_to("3:3"));
-        assert_eq!(
-            error.summary,
-            "SyntaxError: Expected ',' or '}' after property value"
-        );
-        let validation = "node \"node-4-5\" (node-4): TypeError: Expected a positive size\n at gemma:///node-12.js:1:2";
-        let error = Diagnostic::new(validation.into(), false, &b);
-        assert_eq!(error.offset, None);
-        assert_eq!(error.summary, "TypeError: Expected a positive size");
+        assert_eq!(error.summary, trace::message(&message));
+        let elsewhere = Diagnostic::new(message.clone(), Some(Path::new("/x/b.js")), &b);
+        assert_eq!(elsewhere.offset, None);
+        assert!(elsewhere.summary.ends_with("(node-1.js, line 2)"));
+        assert_eq!(Diagnostic::new(message, None, &b).offset, None);
     }
 }

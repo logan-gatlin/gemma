@@ -70,7 +70,7 @@ export default {
     from: input(choice(...origins), "First"),
   },
   outputs: ({ shapes }) => ({ progress: array(number(), lengthOf(shapes.elements)), total: number() }),
-  labels: { inputs: { elements: "Items", by: "Order by", from: "Start from" } },
+  labels: { inputs: { elements: "List", by: "Order by", from: "Start from" } },
   execute({ inputs }) {
     const { delays, length, total = null } = schedule(inputs), { elapsed } = inputs;
     return { progress: !delays || elapsed === null ? null : delays.map(delay => progressAt(elapsed, delay, length)), total };

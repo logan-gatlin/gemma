@@ -2,7 +2,13 @@ export const low = -0.5, high = 1.5;
 export const gap = 0.001;
 const ease = 0.42;
 
-export const shapes = ["hold", "linear", "bezier"];
+const shapes = ["hold", "linear", "bezier"];
+const eases = {
+  smooth: {},
+  settle: { out: [1 / 3, 1], in: [-1 / 3, 0] },
+  overshoot: { out: [1 / 3, 1.5], in: [-1 / 3, 0] },
+};
+export const forms = ["hold", "linear", ...Object.keys(eases)];
 const shapeOf = key => key.shape ?? "bezier";
 const clamp = (n, from, to) => Math.max(from, Math.min(to, n));
 const tidy = n => Math.round(n * 1000) / 1000 || 0;
@@ -140,9 +146,23 @@ export function remove(keys, i) {
   return keys.length <= 2 ? keys : keys.toSpliced(i, 1);
 }
 
-export function reshape(keys, i, shape) {
-  if (shapeOf(keys[i]) === shape) return keys;
-  const next = copy(keys);
-  next[i].shape = shape;
+export function reshape(keys, i, form) {
+  const next = copy(keys), a = next[i], b = next[i + 1], arms = eases[form], size = [b.at - a.at, b.value - a.value];
+  a.shape = arms ? "bezier" : form;
+  if (!arms) return next;
+  for (const [key, side] of [[a, "out"], [b, "in"]]) {
+    delete key[side];
+    if (arms[side]) key[side] = arms[side].map((n, axis) => n * size[axis] || 0);
+  }
   return next;
+}
+
+export function formOf(keys, i) {
+  const { shape = "bezier", out } = keys[i], into = keys[i + 1].in;
+  if (shape !== "bezier") return shape;
+  const near = (a, b) => a?.every((n, axis) => Math.abs(n - b[axis]) < 1e-9);
+  return ["settle", "overshoot"].find(form => {
+    const set = reshape(keys, i, form);
+    return near(out, set[i].out) && near(into, set[i + 1].in);
+  }) ?? "smooth";
 }

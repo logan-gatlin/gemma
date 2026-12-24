@@ -1,7 +1,6 @@
 import { array, choice, glance, instruments, mediaError, readBuffer, role, texture, ui, union } from "@gemma/core";
-import { poses } from "./frame.js";
 import { draw, isClosed, lightFrom, mostTriangles } from "./raster.js";
-import { frameShape, geometry as Mesh, objectShape, lightShape, sampling, shaderShape } from "./shapes.js";
+import { lightShape, sampling, shaderShape, thingsShape } from "./shapes.js";
 import { shadowMaps } from "./shadows.js";
 import { colorWidth } from "./surface.js";
 import { cameraShape, mapSize } from "./view.js";
@@ -95,7 +94,7 @@ const panel = (height, paint) => ui.fixed(pane, height, instruments.face(pane, h
 
 export default {
   name: "Render",
-  description: "Draw meshes through a camera, with light and shade, as a picture and a depth map",
+  description: "Draw meshes through a camera, with light and shade, as a picture with a depth map and an object map",
   tags: ["3d", "draw", "picture", "image", "mesh", "surface", "shade", "shading", "light", "lighting", "lamp", "depth",
     "depth map", "occlusion", "antialiasing", "anti-aliasing", "aa", "camera", "scene", "view", "raster"],
   accent: "#8fd0c0",
@@ -104,14 +103,14 @@ export default {
   </svg>`,
   inputs: {
     camera: cameraShape,
-    mesh: union(Mesh, array(Mesh), objectShape, array(objectShape)),
+    mesh: thingsShape,
     lights: role("override", union(lightShape, array(lightShape))),
     shader: role("override", shaderShape),
   },
   config: { size: "Full", aa: "9×" },
   validate: { aa: choice(...sampling), size: choice(...Object.keys(sizes)) },
-  outputs: { image: texture(), depth: texture(), frame: frameShape },
-  labels: { inputs: { shader: "Surface shader" }, outputs: { depth: "Depth map", frame: "Raw frame" } },
+  outputs: { image: texture(), depth: texture(), ids: texture() },
+  labels: { inputs: { shader: "Surface shader" }, outputs: { depth: "Depth map", ids: "Object map" } },
   pixels: ["image", "depth"],
   execute({ inputs, config, connected }) {
     const { camera, mesh } = inputs;
@@ -121,9 +120,7 @@ export default {
     const objects = objectsOf(mesh);
     if (objects.reduce((sum, { position }) => sum + position.length / 9, 0) > mostTriangles) throw "There are too many triangles.";
     const { lamps, maps } = shadowMaps(objects, connected.includes("lights") ? listOf(inputs.lights) : daylight, draw);
-    const { image, depth, color, ids } = draw(camera, size, objects, lamps, { maps, source: inputs.shader?.source, aa: config.aa });
-    if (color) poses.set(color, { camera, objects });
-    return { image, depth, frame: color ? { color, depth, ids } : null };
+    return draw(camera, size, objects, lamps, { maps, source: inputs.shader?.source, aa: config.aa });
   },
   display(context) {
     const { ports } = context, camera = ports.camera.value;
@@ -135,8 +132,9 @@ export default {
       ui.ports(panel(line, p => gauge(p, measured, camera)), { output: "depth" }),
       ui.ports(panel(line, p => {
         p.well(0, 0, pane, line);
-        p.text(pane - 12, 20, context.output("frame") ? "Linear HDR   ·   Depth   ·   IDs" : "—", instruments.low, 13, "end");
-      }), { output: "frame" }),
+        const count = context.output("ids") && listOf(ports.mesh.value).length;
+        p.text(pane - 12, line / 2 + 5, count ? count + (count > 1 ? " objects" : " object") : "—", count ? instruments.mint : instruments.dim, 14, "end");
+      }), { output: "ids" }),
       instruments.bank("size", Object.keys(sizes), { label: "Size" }),
       instruments.bank("aa", sampling, { label: "Edges", labels: ["Off", "5 samples", "9 samples"] }),
     ];

@@ -77,7 +77,7 @@ export default source({
       ui.row([alphaSwitch(config.alpha), opacitySlider(config)], { gap }),
     ];
   },
-  description: "RGB color source with optional alpha",
+  description: "A color that you pick, opaque or see-through",
   tags: ["rgb", "alpha", "picker"],
   icon: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 18 18">
     <circle cx="5.5" cy="12.5" r="4.5" fill="#ff766e"/>

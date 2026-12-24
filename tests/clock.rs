@@ -687,10 +687,7 @@ async fn the_watchdog_and_the_stopwatch_of_the_console_measure_real_time() {
     live.refresh_at(&ids, Duration::ZERO).unwrap();
     assert!(start.elapsed() < Duration::from_secs(5));
     let error = &live.errors()["waits"];
-    assert!(
-        error.starts_with("waits.execute timed out after 0.5 s."),
-        "{error}"
-    );
+    assert!(error.contains("took longer than 0.5 s"), "{error}");
     let report = live.results()["times"]["report"].as_str().unwrap();
     let time: String = report
         .chars()

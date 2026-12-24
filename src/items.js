@@ -1,9 +1,7 @@
 ((api) => {
   "use strict";
-  const { lists: { isPacked, isHoled, gather, at, matches }, sameValue, sizeOf, emptyOutputs, ticksFor, freezeTree, trace, join, spot } = api;
+  const { lists: { isPacked, isHoled, gather, at, matches }, mustMatch, sameValue, sizeOf, emptyOutputs, ticksFor, freezeTree, trace, join, admit, spot } = api;
   let picks = [];
-
-  const plural = n => n + (n === 1 ? " item" : " items");
 
   const empties = spec => spec === "any" || spec.literal === null || !!spec.union?.some(empties);
 
@@ -15,18 +13,25 @@
     return value.every(item => item === null ? empties(spec.items) : takes(spec.items, item));
   }
 
-  const mend = (step, name, value) => takes(step.wants[name], value) ? value : null;
+  const fitted = (step, name, value) => admit(step, name, takes(step.wants[name], value) ? value : null);
+
+  function mend(step, name, value, refused) {
+    try {
+      return fitted(step, name, value);
+    } catch (error) {
+      refused?.push(error);
+      return null;
+    }
+  }
 
   function countOf(step, ports, inputs) {
-    let count, first;
+    let first;
     for (const port of ports) {
-      const list = inputs[port];
-      if (list === null) continue;
-      if (count === undefined) [count, first] = [list.length, port];
-      else if (list.length !== count)
-        throw RangeError(`${step.labels[first]} has ${plural(count)}, but ${step.labels[port]} has ${list.length}`);
+      if (inputs[port] === null) continue;
+      first ??= port;
+      mustMatch([step.labels[first], step.labels[port]], inputs[first], inputs[port]);
     }
-    return count;
+    return inputs[first]?.length;
   }
 
   function idOf(item) {
@@ -168,7 +173,7 @@
   function spread(step, run) {
     const once = step.def.delay === undefined ? run : later(step, run);
     const leaf = (inputs, clock, previous, draft) => {
-      for (const name of step.parts) inputs[name] = mend(step, name, inputs[name]);
+      for (const name of step.parts) inputs[name] = fitted(step, name, inputs[name]);
       return once(draft.inputs = join(step.def, inputs, step.wired), clock, previous, draft);
     };
     return step.spread.reduceRight((run, ports, depth) => level(step, ports, depth, run), leaf);
@@ -222,9 +227,12 @@
     const each = inner || step.def.all.some(name => step.def.compounds.get(name)?.inputs)
       ? runs(step, inputs, lengthOf, node).map(({ values, path }) => ({ values: given(step, values), path })) : null;
     if (each) all.at = Math.max(0, each.findIndex(({ path }) => path.every((i, depth) => i === item[depth][0])));
+    const mild = (name, list) => step.unsure.has(name) && step.parts.has(name)
+      ? gather(Array.from({ length: list.length }, (_, i) => mend(step, name, at(list, i)))) : list;
     for (const name of step.def.all) {
-      if (Object.hasOwn(inputs, name)) all.inputs[name] = each ? gather(each.map(({ values }) => values[name]))
-        : ports.includes(name) ? inputs[name] ?? seal(new Array(item[0][1]).fill(null)) : gather(new Array(item[0][1]).fill(inputs[name]));
+      if (Object.hasOwn(inputs, name)) all.inputs[name] = each ? mild(name, gather(each.map(({ values }) => values[name])))
+        : !ports.includes(name) ? gather(new Array(item[0][1]).fill(inputs[name]))
+        : inputs[name] ? mild(name, inputs[name]) : seal(new Array(item[0][1]).fill(null));
       if (value && Object.hasOwn(value, name)) all.outputs[name] = step.def.connect ? [value[name]]
         : each ? gather(each.map(({ path }) => path.reduce(at, value[name]))) : value[name] ?? [];
     }
@@ -249,7 +257,10 @@
   }
 
   const rows = (step, inputs) => runs(step, inputs, (ports, values) => countOf(step, ports, values) ?? 0)
-    .map(({ values }) => given(step, values));
+    .map(({ values }) => {
+      for (const name of step.unsure) if (step.parts.has(name)) values[name] = fitted(step, name, values[name]);
+      return given(step, values);
+    });
 
   return {
     spread, arrive, weigh, receive, shown, rows, mend, empties,

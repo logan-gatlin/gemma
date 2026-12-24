@@ -7,7 +7,7 @@ export default {
   </svg>`,
   accent: signalUI.memory,
   housing: "meter",
-  name: "Counter", description: "Count low-to-high transitions until reset",
+  name: "Counter", description: "Count how often a signal turns on, until reset",
   tags: ["add", "rise", "count", "reset"],
   stateful: true,
   inputs: { count: boolean(), reset: role("optional", input(boolean(), false)) },

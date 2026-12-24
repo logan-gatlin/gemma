@@ -1,4 +1,4 @@
-import { texture } from "@gemma/core";
+import { input, number, texture } from "@gemma/core";
 import { cutOut } from "./matte.js";
 import { face } from "./matte-face.js";
 import { models } from "./matte-sources.js";
@@ -11,8 +11,9 @@ export default {
     <path d="M2 5.6V2h3.6M12.4 2H16v3.6M16 12.4V16h-3.6M5.6 16H2v-3.6" stroke-width="1.4"/>
     <circle cx="9" cy="6.9" r="2.3" fill="currentColor"/><path d="M4.9 13.6c.4-2.4 2-3.6 4.1-3.6s3.7 1.2 4.1 3.6z" fill="currentColor"/>
   </svg>`,
-  config: { edge: 100, start: 0 },
-  inputs: { image: texture() },
+  config: { start: 0 },
+  inputs: { image: texture(), edge: input(number(), 100) },
+  labels: { inputs: { edge: "Edge width" } },
   outputs: { image: texture(), mask: texture() },
   stateful: true,
   async execute(context) {

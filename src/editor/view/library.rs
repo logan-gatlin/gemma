@@ -8,14 +8,13 @@ use super::{menu::Whose, *};
 use crate::editor::{
     layout::Type,
     motion::{self, Slide},
-    sources::split,
+    sources::{home_of, split},
     stash::{Saved, nodes::SHELF},
 };
 use flight::Flight;
 use gemma::profiler;
 use gpui::{AnyView, App, Entity, Focusable, ScrollHandle, StyleRefinement, WeakEntity};
 use gpui_component::{
-    ActiveTheme,
     input::{self, Input, InputEvent, InputState},
     scroll::{Scrollbar, ScrollbarHandle, ScrollbarMode},
 };
@@ -660,11 +659,9 @@ pub(super) fn one_line(text: Div) -> Div {
     text.min_w_0().truncate()
 }
 
-const HEAVY: &str = "Noto Sans";
-
 fn heavy(text: impl Into<String>) -> Div {
     div()
-        .when(cfg!(target_os = "linux"), |s| s.font_family(HEAVY))
+        .font_family(fonts::TITLE)
         .font_weight(FontWeight::BOLD)
         .child(text.into())
 }
@@ -751,8 +748,7 @@ impl Editor {
         }
         let library = &self.worker.library;
         let fonts = &self.typography;
-        let ticket =
-            |name: &str, origin: Option<&str>| cabinet::ticket_width(name, origin, fonts, cx);
+        let ticket = |name: &str, origin: Option<&str>| cabinet::ticket_width(name, origin, fonts);
         let extent = |kind: &str| {
             let fallback = size(px(FALLBACK_WIDTH), px(HEADER));
             let layout = self.library_layouts.get(kind);
@@ -764,7 +760,7 @@ impl Editor {
         let rack = self.rack(order.space.scale);
         let shelves = shelves::stock(library, labels, &rack, swap, &order.query, extent, ticket);
         let plan = Arrangement::new(shelves, order.space.shelf(), |sign| {
-            cabinet::plate(sign, fonts, cx)
+            cabinet::plate(sign, fonts)
         });
         let last = self.tray.order.as_ref();
         let bare = self.tray.plan.spots.is_empty();
@@ -1227,9 +1223,9 @@ impl Editor {
             .bg(rgb(cabinet::FACE))
             .child(shelves)
             .child(self.tray_index(now, cx).top(px(space.top + 8.)))
-            .child(self.tray_caption(window, cx))
+            .child(self.tray_caption(window))
             .child(self.tray_head(live, cx))
-            .when_some(self.worker.code_trouble(), |s, (_, message)| {
+            .when_some(self.worker.code_trouble(), |s, trouble| {
                 s.child(
                     row()
                         .absolute()
@@ -1241,7 +1237,7 @@ impl Editor {
                         .bg(rgb(0x36291e))
                         .text_size(px(13.))
                         .text_color(rgb(WARNING))
-                        .child(div().line_clamp(2).child(message)),
+                        .child(div().line_clamp(2).child(trouble.reason)),
                 )
             })
     }
@@ -1276,7 +1272,7 @@ impl Editor {
                             .bg(rgb(0xc9c5b2)),
                     )
                 })
-                .child(self.index_name(&group.sign, &count, faint, cx))
+                .child(self.index_name(&group.sign, &count, faint))
                 .child(div().text_size(px(12.)).text_color(rgb(faint)).child(count))
                 .on_mouse_down(
                     MouseButton::Left,
@@ -1351,30 +1347,23 @@ impl Editor {
             )
     }
 
-    fn line_width(&self, text: &str, size: f32, weight: FontWeight, cx: &App) -> f32 {
-        let mut font = gpui::font(cx.theme().font_family.clone());
+    fn line_width(&self, text: &str, size: f32, weight: FontWeight) -> f32 {
+        let mut font = gpui::font(fonts::TEXT);
         font.weight = weight;
         self.typography.line(text, size, font).into()
     }
 
-    pub(super) fn brief(
-        &self,
-        id: &str,
-        room: f32,
-        size: f32,
-        weight: FontWeight,
-        cx: &App,
-    ) -> String {
-        shelves::brief(id, room, |text| self.line_width(text, size, weight, cx))
+    pub(super) fn brief(&self, id: &str, room: f32, size: f32, weight: FontWeight) -> String {
+        shelves::brief(id, room, |text| self.line_width(text, size, weight))
     }
 
-    fn index_name(&self, sign: &Sign, count: &str, faint: u32, cx: &App) -> Div {
+    fn index_name(&self, sign: &Sign, count: &str, faint: u32) -> Div {
         let (name, origin) = sign.lines();
-        let count = self.line_width(count, 12., FontWeight::NORMAL, cx);
+        let count = self.line_width(count, 12., FontWeight::NORMAL);
         let room = INDEX_WIDTH - 2. * INDEX_PAD - 8. - count;
         let id = sign.name == sign.package;
         let name = if id {
-            self.brief(name, room, 13., FontWeight::SEMIBOLD, cx)
+            self.brief(name, room, 13., FontWeight::SEMIBOLD)
         } else {
             name.to_owned()
         };
@@ -1387,7 +1376,7 @@ impl Editor {
                 _ => name.line_clamp(lines).text_ellipsis(),
             }))
             .children(origin.map(|origin| {
-                let origin = self.brief(origin, room, 10.5, FontWeight::NORMAL, cx);
+                let origin = self.brief(origin, room, 10.5, FontWeight::NORMAL);
                 div()
                     .text_size(px(10.5))
                     .line_height(px(12.))
@@ -1396,7 +1385,7 @@ impl Editor {
             }))
     }
 
-    fn tray_caption(&self, window: &Window, cx: &App) -> Div {
+    fn tray_caption(&self, window: &Window) -> Div {
         let plate = row()
             .absolute()
             .bottom_0()
@@ -1420,8 +1409,10 @@ impl Editor {
         let meta = &kind.metadata;
         let trouble = match ware {
             Some(ware) => ware.trouble.clone(),
-            None => (kind.rejected.as_ref())
-                .map(|_| "Validation failed. Edit its code to see the error.".into()),
+            None => kind.rejected.as_ref().map(|rejected| {
+                let home = home_of(&self.worker.snapshot.project, &kind.stem);
+                trace::brief(&rejected.trace, &home)
+            }),
         };
         let bad = trouble.is_some();
         let text = trouble.unwrap_or_else(|| match ware {
@@ -1431,7 +1422,7 @@ impl Editor {
         let title = ware.map_or(&meta.name, |ware| &ware.saved.name);
         let interface = &kind.interface;
         let mut style = window.text_style();
-        style.font_family = cx.theme().font_family.clone();
+        style.font_family = fonts::TEXT.into();
         let width = |text: &str, size: f32, weight| {
             let mut run = style.to_run(text.len());
             run.font.weight = weight;
@@ -1485,7 +1476,6 @@ impl Editor {
                 (half - name - taken).max(PACKAGE),
                 12.,
                 FontWeight::NORMAL,
-                cx,
             ),
         };
         let room = half - SIDE - 10.;
@@ -1617,7 +1607,7 @@ impl Editor {
         for (sign, trace) in &scene.signs {
             let bounds = inside(trace.bounds);
             if on_show(&bounds) {
-                let sign = cabinet::sign(sign, trace.most.into(), &self.typography, cx);
+                let sign = cabinet::sign(sign, trace.most.into(), &self.typography);
                 walls.push(cards::place(sign, bounds).opacity(trace.opacity));
             }
         }

@@ -1,4 +1,4 @@
-import { color, components, instruments, rgb, variadic } from "@gemma/core";
+import { color, instruments, rgb, rgba, variadic } from "@gemma/core";
 
 function weightedInputs(inputs, weights, prefix = "in", binding = "weights") {
   const active = [];
@@ -28,33 +28,28 @@ export default {
   name: "Mix",
   config: { weights: {} },
   validate({ config: { weights } }) {
-    if (
-      !weights || typeof weights !== "object" ||
-      !Object.values(weights).every((w) => Number.isFinite(w) && w >= 0) ||
-      !Number.isFinite(Object.values(weights).reduce((sum, w) => sum + w, 0))
-    ) {
-      throw RangeError("Expected non-negative weights with a finite sum");
-    }
+    if (!weights || typeof weights !== "object" || !Object.values(weights).every(w => Number.isFinite(w) && w >= 0))
+      throw RangeError("weights must be numbers from 0 up");
   },
   inputs: { in: variadic(color(), { weights: "weights" }) },
   outputs({ shapes, connected }) {
     if (!Object.keys(shapes).length) return {};
     const alpha = connected.some(name => name.startsWith("in") && carriesAlpha(shapes[name]));
-    return { mean: alpha ? components("r", "g", "b", "a") : rgb() };
+    return { mean: alpha ? rgba() : rgb() };
   },
   labels: { inputs: { in: "Color" }, outputs: { mean: "Mixed" } },
   execute({ inputs, config, hasOutput }) {
     const active = weightedInputs(inputs, config.weights);
     if (!active.length) return null;
     const mean = [0, 0, 0];
-    const rgba = hasOutput("mean.a");
+    const keepsAlpha = hasOutput("mean.a");
     let alpha = 0;
     for (const { value, share } of active) {
       const contribution = share * (value[3] ?? 1);
       alpha += contribution;
       for (let i = 0; i < 3; i++) mean[i] += value[i] * contribution;
     }
-    if (rgba) {
+    if (keepsAlpha) {
       if (alpha > 0) for (let i = 0; i < 3; i++) mean[i] /= alpha;
       mean.push(alpha);
     }
@@ -63,7 +58,7 @@ export default {
   display: ({ ports }) => [Object.keys(ports).length
     ? instruments.channels("mean", { hex: false }) : instruments.unlit()],
 
-  description: "Blend RGB and RGBA colors",
+  description: "Mix colors by their weights",
   tags: ["average", "blend", "weights", "vector", "color", "alpha", "rgba"],
   icon: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 18 18" fill="currentColor">
     <path d="M1.8 3h14.4M1.8 9h14.4M1.8 15h14.4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>

@@ -1,5 +1,5 @@
-import { array, choice, input, instruments, integer, number, ui } from "@gemma/core";
-import { Face, Surface } from "./surface.js";
+import { array, choice, input, instruments, number, ui } from "@gemma/core";
+import { Face, stepsOf, Surface } from "./surface.js";
 import { home } from "./viewer.js";
 import { knot, path, rectangle } from "@gemma/graphics";
 import { glassWidth, grasp, solidGlass, turnGlass } from "./solid-view.js";
@@ -29,7 +29,7 @@ const slide = name => ({ start, config, connected, inputs, dx, dy, shift }) => {
   const { path, profile } = empty(connected) ? { path: bend, profile: dieShape } : inputs;
   const way = path && guides(path);
   if (!way || !dx && !dy) return {};
-  const { at, right, up } = lookAt(start, path, profile), spot = share => at([...way.at(share * way.length).position, 0]);
+  const { at, right, up } = lookAt({ ...start, divisions: inputs.divisions }, path, profile), spot = share => at([...way.at(share * way.length).position, 0]);
   const ends = { start: clamp(inputs.start ?? 0), end: clamp(inputs.end ?? 1) }, travel = [dx, dy].map(n => n * grasp * (shift ? 0.1 : 1));
 
   const spots = { start: spot(ends.start), end: spot(ends.end) };
@@ -74,22 +74,24 @@ export default {
   </svg>`,
   inputs: {
     path: path(), profile: path(),
-    roll: input(number(), 0), start: input(number(), 0), end: input(number(), 1),
+    roll: input(number(), 0), start: input(number(), 0), end: input(number(), 1), divisions: input(number(), 8),
   },
   outputs: { mesh: Surface, faces: array(Face) },
-  config: { join: "miter", divisions: 8, view: home },
+  labels: { inputs: { divisions: "Curve steps" } },
+  config: { join: "miter", view: home },
   validate: {
-    join: choice(...Object.keys(joins)), divisions: integer({ min: 1, max: 32 }),
+    join: choice(...Object.keys(joins)),
     view: v => Array.isArray(v) && v.length === 2 && v.every(Number.isFinite) && abs(v[1]) <= 90,
   },
-  execute({ inputs, config: { divisions, join } }) {
-    const { path, profile, roll, start, end } = inputs;
-    if ([path, profile, roll, start, end].includes(null)) return null;
-    return solids(profile, path, divisions, join, clamp(start), clamp(end), roll);
+  execute({ inputs, config: { join } }) {
+    if (Object.values(inputs).includes(null)) return null;
+    const { path, profile, roll, start, end, divisions } = inputs;
+    return solids(profile, path, stepsOf(divisions), join, clamp(start), clamp(end), roll);
   },
   actions: { turn: turnGlass, turnDie, pullStart: slide("start"), pullEnd: slide("end") },
   display(context) {
-    const { config, ports } = context, preview = !ports.path.connected && !ports.profile.connected;
+    const { ports } = context, preview = !ports.path.connected && !ports.profile.connected;
+    const config = { ...context.config, divisions: instruments.sample(context, "divisions") };
     const [path, profile] = preview ? [bend, dieShape] : ["path", "profile"].map(key => ports[key].value).map(path => path && fits(path) ? path : null);
     const [roll, start, end] = ["roll", "start", "end"].map(key => instruments.sample(context, key)), share = n => n === null ? null : clamp(n);
     const values = { path, profile, roll, start: share(start), end: share(end) };
@@ -116,7 +118,7 @@ export default {
         ...["start", "end"].map(key => instruments.scaleField(context, key,
           { width: glassWidth, format: "percentage", min: 0, max: 1, span: [0, 1] })),
         instruments.scaleField(context, "divisions", {
-          label: "Curve steps", width: glassWidth, min: 1, max: 32, format: "integer", span: [1, 32],
+          width: glassWidth, min: 1, max: 32, format: "integer", span: [1, 32],
         }),
       ], { gap: "joined" }),
       instruments.bank("join", Object.keys(joins), { label: "Corners", labels: Object.values(joins), width: glassWidth }),

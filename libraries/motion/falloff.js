@@ -2,8 +2,8 @@ import { choice, input, instruments, number, ui, union, vector } from "@gemma/co
 import { place, positionOf } from "./elements.js";
 import { directionOf, pullCenter, pullFront, pullSoft, radar } from "./radar.js";
 
-const shapes = ["Line", "Circle"], modes = ["Fill", "Edge"], ramps = ["Smooth", "Linear"];
-const settings = ["shape", "mode", "ramp", "center", "reach", "soft"];
+const shapes = ["Line", "Circle"], modes = ["Fill", "Edge"];
+const settings = ["shape", "mode", "center", "reach", "soft"];
 
 const places = new WeakMap();
 function placesOf(elements) {
@@ -12,38 +12,37 @@ function placesOf(elements) {
 }
 
 function fieldOf(values) {
-  const { shape, mode, ramp, center, reach, soft, angle, tilt } = values, line = shape === "Line";
+  const { shape, mode, center, reach, soft, angle, tilt } = values, line = shape === "Line";
   if (settings.some(key => values[key] === null) || (line && (angle === null || tilt === null))) return null;
   return {
     center: [center[0], center[1], center[2] ?? 0], reach, soft: Math.max(0, soft),
-    normal: line ? directionOf(angle, tilt) : null, edge: mode === "Edge", smooth: ramp === "Smooth",
+    normal: line ? directionOf(angle, tilt) : null, edge: mode === "Edge",
   };
 }
 
-function weightAt({ center, reach, soft, normal, edge, smooth }, at) {
+function weightAt({ center, reach, soft, normal, edge }, at) {
   const x = at[0] - center[0], y = at[1] - center[1], z = at[2] - center[2];
   const gap = (normal ? x * normal[0] + y * normal[1] + z * normal[2] : Math.sqrt(x * x + y * y + z * z)) - reach;
   const away = edge ? Math.abs(gap) : Math.max(0, gap);
-  const near = away === 0 ? 1 : Math.max(0, 1 - away / soft) || 0;
-  return smooth ? near * near * (3 - 2 * near) : near;
+  return away === 0 ? 1 : Math.max(0, 1 - away / soft) || 0;
 }
 
 const signs = {
   reach({ draw, line }, color) {
-    draw.rect(9, 11, 15, 14, { fill: color + "80" });
-    line(24.5, 9, 24.5, 27, color, 1.8);
+    draw.rect(9, 15, 15, 14, { fill: color + "80" });
+    line(24.5, 13, 24.5, 31, color, 1.8);
   },
   soft({ draw, line }, color) {
-    line(9.5, 9, 9.5, 27, color, 1.8);
-    for (let i = 0; i < 8; i++) draw.rect(11 + 2 * i, 11, 2, 14, { fill: color + Math.round(150 * (1 - i / 7)).toString(16).padStart(2, "0") });
+    line(9.5, 13, 9.5, 31, color, 1.8);
+    for (let i = 0; i < 8; i++) draw.rect(11 + 2 * i, 15, 2, 14, { fill: color + Math.round(150 * (1 - i / 7)).toString(16).padStart(2, "0") });
   },
   angle({ path }, color) {
-    path("M9 25H26M9 25L22 11", color, 1.6);
-    path("M19 25A10 10 0 0 0 15.8 17.7", color, 1.2);
+    path("M9 29H26M9 29L22 15", color, 1.6);
+    path("M19 29A10 10 0 0 0 15.8 21.7", color, 1.2);
   },
   tilt({ path }, color) {
-    path("M8 23L20 26L27 20L15 17Z", color + "90", 1.2);
-    path("M17.5 21.5V9M14.5 12L17.5 9L20.5 12", color, 1.6);
+    path("M8 27L20 30L27 24L15 21Z", color + "90", 1.2);
+    path("M17.5 25.5V13M14.5 16L17.5 13L20.5 16", color, 1.6);
   },
 };
 
@@ -61,7 +60,7 @@ export default {
     center: input(union(vector(2), vector(3)), [0, 0, 0]),
     reach: input(number(), 2), soft: input(number(), 2),
     angle: input(number(), 0), tilt: input(number(), 0),
-    shape: input(choice(...shapes), "Line"), mode: input(choice(...modes), "Fill"), ramp: input(choice(...ramps), "Smooth"),
+    shape: input(choice(...shapes), "Line"), mode: input(choice(...modes), "Fill"),
   },
   when: { angle: { shape: "Line" }, tilt: { shape: "Line" } },
   outputs: { weight: number() },
@@ -83,11 +82,11 @@ export default {
       weightAt: at => weightAt(field, at),
       free: { soft: free("soft"), center: free("center"), reach: free("reach"), angle: line && free("angle") && free("tilt") },
     });
-    const rail = 91, h = 36;
+    const rail = 91, h = radar.height / 5;
     const info = instruments.face(rail, h, p => {
       p.well(0, 0, rail, h);
       const at = [element?.position ?? element].flat(), shown = at[2] === 0 ? at.slice(0, 2) : at, wide = (rail - 10) / shown.length;
-      shown.forEach((n, i) => p.number(n, { x: 5 + i * wide, y: 18, width: wide - 3, size: shown.length > 2 ? 11 : 13, slots: 1, compact: true,
+      shown.forEach((n, i) => p.number(n, { x: 5 + i * wide, y: h / 2, width: wide - 3, size: shown.length > 2 ? 11 : 13, slots: 1, compact: true,
         digits: shown.length > 2 ? 3 : 4, color: instruments.mint }));
     });
     const range = (key, unit = "") => {
@@ -96,21 +95,13 @@ export default {
       }, (p, r) => {
         p.well(0, 0, rail, h);
         if (!r.entry) signs[key](p, r.color);
-        p.number(r.value, { x: r.entry ? 9 : 30, y: 18, width: rail - (r.entry ? 18 : 39), size: 14, slots: 1, compact: true, color: r.color, unit, entry: r.entry });
+        p.number(r.value, { x: r.entry ? 9 : 30, y: h / 2, width: rail - (r.entry ? 18 : 39), size: 14, slots: 1, compact: true, color: r.color, unit, entry: r.entry });
       });
       return ui.ports(control, { input: key });
     };
-    const ramp = instruments.face(rail, h, p => {
-      p.well(0, 0, rail, h);
-      const smooth = values.ramp === "Smooth";
-      p.path(smooth ? "M9 25C22 25 16 11 29 11" : "M9 25L29 11", free("ramp") ? instruments.amber : instruments.mint, 1.6);
-      p.text(rail - 9, 22, values.ramp ?? "—", instruments.ivory, 12, "end");
-    });
-    if (free("ramp")) ramp.cursor("pointer").onPress(ui.set("ramp", values.ramp === "Smooth" ? "Linear" : "Smooth"));
     const sidebar = ui.column([
       ui.ports(ui.fixed(rail, h, info), { input: "element" }),
       range("reach"), range("soft"), range("angle", "°"), range("tilt", "°"),
-      ui.ports(ui.fixed(rail, h, ramp), { input: "ramp" }),
     ], { gap: "joined" });
     const center = [0, 1, 2].map(i => instruments.numberFace(context, "center", {
       width: 107, height: 32, inlineEntry: true, path: [i], step: 0.01,

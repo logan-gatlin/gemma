@@ -27,8 +27,6 @@ pub struct Graph {
     pub connections: Vec<Connection>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub groups: Vec<NodeGroup>,
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub retained_types: BTreeMap<String, Shape>,
 }
 
 impl Default for Graph {
@@ -38,7 +36,6 @@ impl Default for Graph {
             nodes: Vec::new(),
             connections: Vec::new(),
             groups: Vec::new(),
-            retained_types: BTreeMap::new(),
         }
     }
 }
@@ -138,7 +135,6 @@ pub enum GraphError {
 }
 
 pub(crate) struct Step<'a> {
-    pub retained: Option<(String, Shape)>,
     pub node: &'a Node,
     pub sources: BTreeMap<String, Endpoint>,
     pub open: BTreeSet<String>,
@@ -152,6 +148,7 @@ pub(crate) struct Group<'a> {
 pub(crate) struct InputShapes {
     pub levels: Vec<Level>,
     pub actual: Ports,
+    pub unsure: Vec<String>,
 }
 
 impl Step<'_> {
@@ -198,11 +195,14 @@ impl Step<'_> {
         }
         let given = shapes.clone();
         let levels = spread::spread(self.sources.keys(), declared, &mut shapes);
+        let mut unsure = Vec::new();
         for (port, from) in &self.sources {
-            if declared[port].accepts(&shapes[port]) {
+            if declared[port].sure_of(&shapes[port]) {
                 continue;
             }
-            if !inferring {
+            if declared[port].accepts(&shapes[port]) {
+                unsure.push(port.clone());
+            } else if !inferring {
                 return Err(GraphError::Mismatch {
                     from: from.clone(),
                     to: Endpoint {
@@ -218,16 +218,13 @@ impl Step<'_> {
         Ok(InputShapes {
             levels,
             actual: shapes,
+            unsure,
         })
     }
 }
 
 impl Graph {
-    pub(crate) fn schedule(
-        &self,
-        kinds: &BTreeMap<String, crate::Metadata>,
-        previous: Option<&BTreeMap<String, Interface>>,
-    ) -> Result<Vec<Group<'_>>, GraphError> {
+    pub(crate) fn schedule(&self) -> Result<Vec<Group<'_>>, GraphError> {
         if !(1..=MAX_SIMULATION_HZ).contains(&self.simulation_hz) {
             return Err(GraphError::SimulationRate(self.simulation_hz));
         }
@@ -237,7 +234,6 @@ impl Graph {
         for (i, node) in self.nodes.iter().enumerate() {
             index.insert(node.id.as_str(), i);
             steps.push(Step {
-                retained: None,
                 node,
                 sources: BTreeMap::new(),
                 open: BTreeSet::new(),
@@ -260,21 +256,7 @@ impl Graph {
 
         let mut incoming = vec![vec![]; steps.len()];
         let mut outgoing = vec![vec![]; steps.len()];
-        for (dest, step) in steps.iter_mut().enumerate() {
-            let node = step.node;
-            if let Some(port) = kinds
-                .get(&node.kind)
-                .and_then(|m| m.retain_on_disconnect.as_ref())
-                && !step.sources.contains_key(port)
-                && let Some(shape) = self
-                    .retained_types
-                    .get(&node.id)
-                    .cloned()
-                    .or_else(|| previous?.get(&node.id)?.output_of_one(port))
-                && !shape.is_open()
-            {
-                step.retained = Some((port.clone(), shape));
-            }
+        for (dest, step) in steps.iter().enumerate() {
             for from in step.sources.values() {
                 let src = index[from.node.as_str()];
                 incoming[dest].push(src);

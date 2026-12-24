@@ -120,7 +120,7 @@ impl Displays {
                 }
                 let display = serde_json::from_str(json.get())
                     .or_else(|_| serde_json::from_value(serde_json::from_str(json.get())?))
-                    .unwrap_or_else(|e| Display::failed(&id, &e));
+                    .unwrap_or_else(|e| Display::failed(&e));
                 let display = Arc::new(display);
                 self.displays.insert(id.clone(), (json, display.clone()));
                 (id, display)
@@ -237,7 +237,7 @@ mod tests {
                 serde_json::from_str::<Value>(display(root(part)).get())
                     .and_then(serde_json::from_value);
             let direct = direct.err().unwrap();
-            assert_eq!(numbered, format!("n.display: {direct}"));
+            assert_eq!(numbered, direct.to_string());
         }
     }
 }

@@ -6,6 +6,7 @@ pub use project::Project;
 mod runtime;
 mod scripts;
 pub mod sound;
+pub mod words;
 pub use bun::{Ahead, Basis, Interrupt, NumberEntry, Presenter, PreviewFrame, bun_command};
 
 use indexmap::IndexMap;
@@ -124,15 +125,22 @@ impl Shape {
     }
 
     pub fn accepts(&self, output: &Shape) -> bool {
-        self.matches(output, true)
+        self.matches(output, true, true)
     }
 
-    fn matches(&self, output: &Shape, port: bool) -> bool {
+    pub(crate) fn sure_of(&self, output: &Shape) -> bool {
+        self.matches(output, true, false)
+    }
+
+    fn matches(&self, output: &Shape, port: bool, open: bool) -> bool {
         use Shape::*;
         match (self, output) {
             (Any, _) => true,
-            (_, Union { union }) => union.iter().all(|member| self.matches(member, port)),
-            (Union { union }, _) => union.iter().any(|member| member.matches(output, port)),
+            (_, Any) => open,
+            (_, Union { union }) => union.iter().all(|member| self.matches(member, port, open)),
+            (Union { union }, _) => union
+                .iter()
+                .any(|member| member.matches(output, port, open)),
             (
                 _,
                 Literal {
@@ -142,9 +150,10 @@ impl Shape {
             (Texture { texture: a }, Texture { texture: b }) => {
                 a.width.accepts(b.width) && a.height.accepts(b.height)
             }
-            (Mesh { mesh: a }, Mesh { mesh: b }) => a
-                .iter()
-                .all(|(k, v)| b.get(k).is_some_and(|actual| v.matches(actual, false))),
+            (Mesh { mesh: a }, Mesh { mesh: b }) => a.iter().all(|(k, v)| {
+                b.get(k)
+                    .is_some_and(|actual| v.matches(actual, false, open))
+            }),
 
             (
                 Number,
@@ -171,17 +180,17 @@ impl Shape {
                     items: elements,
                     ..
                 },
-            ) => length.accepts(*produced) && items.matches(elements, port),
+            ) => length.accepts(*produced) && items.matches(elements, port, open),
             (Tuple { tuple }, Tuple { tuple: produced }) => {
                 tuple.len() == produced.len()
                     && tuple
                         .iter()
                         .zip(produced)
-                        .all(|(input, output)| input.matches(output, false))
+                        .all(|(input, output)| input.matches(output, false, open))
             }
             (Array { length, items, .. }, Tuple { tuple }) => {
                 length.accepts(ArrayLength::Fixed(tuple.len() as u32))
-                    && tuple.iter().all(|item| items.matches(item, port))
+                    && tuple.iter().all(|item| items.matches(item, port, open))
             }
             (
                 Tuple { tuple },
@@ -190,7 +199,10 @@ impl Shape {
                     items,
                     ..
                 },
-            ) => tuple.len() == *n as usize && tuple.iter().all(|item| item.matches(items, false)),
+            ) => {
+                tuple.len() == *n as usize
+                    && tuple.iter().all(|item| item.matches(items, false, open))
+            }
             (
                 Record { fields, .. },
                 Record {
@@ -201,10 +213,10 @@ impl Shape {
                 .all(|(name, input)| match (input, produced.get(name)) {
                     (Optional { .. }, None) => true,
                     (Optional { optional }, Some(Optional { optional: actual })) => {
-                        optional.matches(actual, false)
+                        optional.matches(actual, false, open)
                     }
-                    (Optional { optional }, Some(actual)) => optional.matches(actual, false),
-                    (input, Some(actual)) => input.matches(actual, false),
+                    (Optional { optional }, Some(actual)) => optional.matches(actual, false, open),
+                    (input, Some(actual)) => input.matches(actual, false, open),
                     (_, None) => false,
                 }),
             _ => self == output,
@@ -258,7 +270,7 @@ pub struct Labels {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Interface {
     #[serde(skip)]
-    pub retained_type: Option<Shape>,
+    pub kept: Ports,
     #[serde(skip)]
     pub spread: Vec<Vec<String>>,
     pub config: Values,

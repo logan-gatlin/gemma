@@ -1,6 +1,6 @@
 pub(super) mod home;
 
-use super::sources::Paths;
+use super::{disk::blank, sources::Paths};
 use serde::Deserialize;
 use std::{
     collections::{BTreeMap, HashSet},
@@ -373,7 +373,7 @@ fn revise(list: &Path, change: impl FnOnce(&mut Vec<PathBuf>)) -> io::Result<()>
     let text = serde_json::to_vec_pretty(&paths)?;
     let folder = list.parent().unwrap_or(list);
     fs::create_dir_all(folder)?;
-    let mut file = tempfile::NamedTempFile::new_in(folder)?;
+    let mut file = blank(folder)?;
     file.write_all(&text)?;
     file.persist(list)?;
     Ok(())

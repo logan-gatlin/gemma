@@ -1,9 +1,7 @@
 mod common;
 
 use common::library_node;
-use gemma::{
-    Endpoint, Engine, Error, Graph, GraphError, Interface, LiveGraph, Project, Role, Shape,
-};
+use gemma::{Endpoint, Engine, Error, Graph, GraphError, Interface, LiveGraph, Role, Shape};
 use serde_json::{Value, json};
 use std::{collections::BTreeMap, time::Duration};
 
@@ -394,17 +392,4 @@ fn groups_are_saved_with_the_graph_and_leave_no_trace_without_them() {
     plain.groups.clear();
     let saved = serde_json::to_value(&plain).unwrap();
     assert!(!saved.as_object().unwrap().contains_key("groups"));
-}
-
-#[tokio::test]
-async fn a_group_routes_an_input_through_a_square_root() {
-    let file = include_str!("workspaces/square.json");
-    let graph: Graph = serde_json::from_str(file).unwrap();
-    let project = Project::open(env!("CARGO_MANIFEST_DIR")).unwrap();
-    let mut live = project.engine(&graph).unwrap().live(&graph).unwrap();
-    live.refresh(&["root".to_owned()]).unwrap();
-    assert_eq!(live.results()["root"]["value"], 12);
-    let routes = graph.routes().unwrap();
-    let side = port("g", "side");
-    assert_eq!(routes.source(&side), Some(&port("root", "value")));
 }

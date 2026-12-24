@@ -1,4 +1,4 @@
-use crate::project::libraries;
+use crate::{project::libraries, words::misread};
 use std::{
     borrow::Cow,
     collections::BTreeMap,
@@ -75,7 +75,8 @@ impl Kit {
                     .map_err(|e| format!("{}: {e}", path.display()))
             };
             if path == Path::new(ORDER) {
-                kit.order = serde_json::from_slice(bytes).map_err(|e| format!("{ORDER}: {e}"))?;
+                let order = serde_json::from_slice(bytes);
+                kit.order = order.map_err(|e| format!("{ORDER}: {}", misread(&e)))?;
             } else if path == Path::new("libraries/core/index.js") {
                 kit.engine.insert("core".into(), read()?);
             } else if path == Path::new("src/prelude.js") {

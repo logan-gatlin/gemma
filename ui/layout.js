@@ -154,7 +154,7 @@ const ui = (() => {
         type === "select" &&
         (!Array.isArray(options.options) ||
           !options.options.length ||
-          !options.options.every(x => typeof x === "string"))
+          !options.options.every(x => ["string", "boolean"].includes(typeof x)))
       ) {
         throw TypeError("Expected a nonempty list of choices");
       }
@@ -282,7 +282,7 @@ const ui = (() => {
 function defaultDisplay({ config }, locals) {
   return Object.entries(config).flatMap(([key, value]) => {
     const local = locals.get(key);
-    if (local?.components) return [local.rgb ? ui.colorEditor(key) : ui.vectorEditor(key)];
+    if (local?.components) return [local.color ? ui.colorEditor(key) : ui.vectorEditor(key)];
     const options = local?.shape.union?.map(member => member.literal);
     if (options?.every(option => typeof option === "string")) return [ui.select(key, { options })];
     if (typeof value === "string") return [ui.textEditor(key)];

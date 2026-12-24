@@ -1,12 +1,13 @@
 use super::{
     catalog::Catalog,
-    disk::{blank, rights},
+    disk::{blank, rights, stage},
     sources::{Sources, split},
     stash::{self, Manifest, Trashed, nodes},
 };
 use gemma::{
     Project, bun_command,
-    project::{module_file, package_name},
+    project::{complaints, module_file, package_name},
+    words::misread,
 };
 use serde_json::{Value, json};
 use std::{
@@ -73,7 +74,7 @@ fn run(dir: &Path, args: &[&str]) -> Result<String, String> {
         return Err(if text.is_empty() {
             format!("Bun exited with {}", result.status)
         } else {
-            text
+            complaints(&text)
         });
     }
     Ok(text)
@@ -94,7 +95,8 @@ fn install(root: &Path) -> Result<String, String> {
 
 fn read_json(file: &Path) -> Result<(String, Value), String> {
     let source = fs::read_to_string(file).map_err(|e| format!("{}: {e}", file.display()))?;
-    let data = serde_json::from_str(&source).map_err(|e| format!("{}: {e}", file.display()))?;
+    let data = serde_json::from_str(&source);
+    let data = data.map_err(|e| format!("{}: {}", file.display(), misread(&e)))?;
     Ok((source, data))
 }
 
@@ -221,7 +223,7 @@ fn create(project: &Project, name: &str, from: Option<&str>) -> Result<String, S
     if library.exists() {
         return Err(format!("{} already exists", library.display()));
     }
-    let staging = tempfile::tempdir_in(&project.root).map_err(|e| e.to_string())?;
+    let staging = stage(&project.root).map_err(|e| e.to_string())?;
     let mut metadata = if let Some(key) = from {
         let package = project.packages.get(key).ok_or("Unknown package")?;
         copy_package(&package.dir, staging.path()).map_err(|e| e.to_string())?;
@@ -578,11 +580,13 @@ impl Catalog {
                 Ok(format!("{why}\n{usage}"))
             }
             Action::Tree => run(root, &["pm", "ls", "--all"]),
-            Action::Restore if root.join("bun.lock").is_file() => {
-                Project::reinstall(root)?;
-                Ok("Restored dependencies from bun.lock".into())
+            Action::Restore => {
+                let locked = root.join("bun.lock").is_file() && Project::reinstall(root).is_ok();
+                if !locked {
+                    install(root)?;
+                }
+                Ok("All packages are installed.".into())
             }
-            Action::Restore => install(root),
             Action::Review(name) => run(
                 owner_dir(project, name)?,
                 &["pm", "pack", "--ignore-scripts", "--dry-run"],
@@ -603,7 +607,7 @@ impl Catalog {
             }
             Action::Pack(name) => {
                 let dir = owner_dir(project, name)?;
-                let temp = tempfile::tempdir_in(root).map_err(|e| e.to_string())?;
+                let temp = stage(root).map_err(|e| e.to_string())?;
                 let archive = temp.path().join("package.tgz");
                 run(
                     dir,

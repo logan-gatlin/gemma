@@ -579,7 +579,7 @@ const instruments = (() => {
   function addInput(input) {
     return ui.ports(ui.field(gp.row()), { input });
   }
-  function bank(binding, options, { label, labels = options, color = amber, width, value, locked = false } = {}) {
+  function bank(binding, options, { label, labels = options[0] === false ? ["Off", "On"] : options, color = amber, width, value, locked = false } = {}) {
     const strip = { options, labels, color, wrap: false, ...(label && { label }), ...(width && { width }) };
     return binding?.type === "action" ? select({ ...strip, action: binding, locked }, value, locked) : ui.select(binding, strip);
   }

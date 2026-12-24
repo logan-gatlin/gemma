@@ -4,7 +4,7 @@ import { drawing } from "./drawing.js";
 import { picture } from "./picture.js";
 
 const { ceil, max, min, round } = Math;
-const table = { width: 264, height: 184 }, field = { x: 11, y: 10, width: 242, height: 138 }, accent = "#7fd6d0";
+const table = { width: 264, height: 184 }, field = { x: 11, y: 10, width: 242, height: 138 }, accent = "#7fd6d0", leastScale = 0.01;
 const layers = values => Object.keys(values).filter(name => /^drawing\d+$/.test(name));
 
 export default {
@@ -28,17 +28,16 @@ export default {
   } },
   pixels: false,
   execute({ inputs }) {
-    const { width, height, scale } = inputs;
-    if ([width, height, scale].includes(null)) return null;
-    for (const [name, value] of Object.entries({ width, height, scale }))
-      if (!(value > 0)) throw RangeError(`Expected a ${name} above zero, got ${value}`);
+    const { width, height } = inputs;
+    if ([width, height, inputs.scale].includes(null)) return null;
     const drawings = layers(inputs).map(name => inputs[name]).filter(value => value !== null);
-    const pixels = length => max(1, round(length * scale));
+    const scale = max(leastScale, inputs.scale), pixels = length => max(1, round(length * scale));
     return { image: picture(drawings, { width: pixels(width), height: pixels(height), scale }) };
   },
   display(context) {
     const { ports } = context, { sample } = instruments, names = layers(ports), image = context.output("image");
-    const width = sample(context, "width"), height = sample(context, "height"), framed = width > 0 && height > 0;
+    const sides = ["width", "height"].map(key => sample(context, key));
+    const framed = !sides.includes(null), [width, height] = sides.map(length => max(1, length));
     const scale = framed ? min(field.width / width, field.height / height) : 0, w = width * scale, h = height * scale;
     const x = field.x + (field.width - w) / 2, y = field.y + (field.height - h) / 2;
     const layer = paint => instruments.face(table.width, table.height, paint).absolute().inset(0);
@@ -78,7 +77,7 @@ export default {
       ui.column([
         ui.number("width", { format: "integer", min: 1, step: 10 }),
         ui.number("height", { format: "integer", min: 1, step: 10 }),
-        ui.number("scale", { format: "percentage", min: 0.01 }),
+        ui.number("scale", { format: "percentage", min: leastScale }),
         ui.labelValue("Pixels", image ? `${image.texture.width} × ${image.texture.height}` : null),
       ]),
     ];

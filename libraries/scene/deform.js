@@ -56,7 +56,7 @@ function stream(mesh) {
 
 function deform(mesh, source, amount) {
   const count = mesh.vertices, width = Math.min(count, 4096);
-  if (count > 3_700_000) throw Error("Too many vertices for a Deform buffer");
+  if (count > 3_700_000) throw "The mesh has too many points. The limit is 3.7 million.";
   const { vertices } = compute({ width, height: 6 * Math.ceil(count / width), targets: { vertices: "r32f" },
     code: source + suffix, buffers: [new Float32Array([amount, count]), stream(mesh)] });
   const values = readBuffer(vertices, "r32f"), position = new Float32Array(3 * count), normal = new Float32Array(3 * count);
@@ -74,7 +74,7 @@ function deform(mesh, source, amount) {
 
 export default {
   name: "Deform",
-  description: "Move mesh vertices in WGSL, preserving artwork and face numbers",
+  description: "Move the points of a mesh with WGSL code",
   tags: ["place", "vertex", "shader", "bend", "mesh", "displacement", "wgsl"],
   accent: "#8fd0ff",
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5">

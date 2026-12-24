@@ -140,7 +140,7 @@ function editNumber(options) {
 function weightLabels(inputs, weights, active) {
   const available = new Set(active);
   const values = inputs.map((name, index) => available.has(name)
-    ? weights[Array.isArray(weights) ? index : name] ?? 1 : null);
+    ? Math.max(0, weights[Array.isArray(weights) ? index : name] ?? 1) : null);
   const total = values.reduce((sum, value) => sum + (value ?? 0), 0);
   const count = values.filter(value => value !== null).length;
   return values.map(value => {

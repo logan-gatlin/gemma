@@ -41,7 +41,7 @@ pub fn render(
     } else {
         Cow::Borrowed(icon)
     };
-    static FONTS: LazyLock<usvg::FontdbResolver> = LazyLock::new(usvg::FontdbResolver::system);
+    static FONTS: LazyLock<usvg::FontdbResolver> = LazyLock::new(crate::fonts::drawn);
     let options = usvg::Options {
         style_sheet: Some(format!("svg {{ color: #{accent:06x}; }}")),
         ..Default::default()

@@ -12,7 +12,7 @@
 
   function error(session, cause) {
     if (session.signal.aborted) return;
-    session.error = session.id + ".connect: " + trace(cause);
+    session.error = trace(cause);
     close(session);
     changed = true;
   }
@@ -102,7 +102,7 @@
     session.rows = rows;
     const size = sizeOf(inputs);
     if (pending >= MAX_PENDING || writing + size > MAX_BYTES) {
-      error(session, RangeError("Output queue full. Reduce the input rate and reset."));
+      error(session, "This node could not keep up with its inputs and was stopped. Send it less, then use Reset.");
       return;
     }
     pending++;

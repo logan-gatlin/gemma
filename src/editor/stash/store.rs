@@ -1,5 +1,10 @@
 use super::{Card, Own, Saved, Trashed, discard};
-use crate::editor::{disk::Stamp, project_preview::bounded, projects::home, workspace::Workspace};
+use crate::editor::{
+    disk::{Stamp, blank, stage},
+    project_preview::bounded,
+    projects::home,
+    workspace::Workspace,
+};
 use gemma::{Graph, Project};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -284,17 +289,6 @@ pub struct Draft {
     pub picture: Picture,
 }
 
-fn stage(shelf: &Path) -> io::Result<tempfile::TempDir> {
-    let mut options = tempfile::Builder::new();
-    options.prefix(".gemma-");
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt as _;
-        options.permissions(fs::Permissions::from_mode(0o777));
-    }
-    options.tempdir_in(shelf)
-}
-
 fn write(path: &Path, bytes: &[u8]) -> io::Result<()> {
     let mut file = fs::File::create_new(path)?;
     file.write_all(bytes)?;
@@ -475,14 +469,7 @@ fn bring(from: &Path, root: &Path) -> io::Result<String> {
     };
     let to = free(&assets, from, same);
     if fs::symlink_metadata(&to).is_err() {
-        let mut draft = tempfile::Builder::new();
-        draft.prefix(".gemma-");
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt as _;
-            draft.permissions(fs::Permissions::from_mode(0o666));
-        }
-        let mut draft = draft.tempfile_in(&assets)?;
+        let mut draft = blank(&assets)?;
         io::copy(&mut fs::File::open(from)?, draft.as_file_mut())?;
         draft.as_file().sync_all()?;
         draft.persist_noclobber(&to).map_err(|e| e.error)?;

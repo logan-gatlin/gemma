@@ -8,5 +8,5 @@ export default source({
   housing: "meter",
   name: "Number", value: 0,
   display: context => [instruments.encoder(context, "value")],
-  description: "Set a numeric value", tags: ["scalar", "constant"],
+  description: "A number that you set", tags: ["scalar", "constant", "value"],
 });

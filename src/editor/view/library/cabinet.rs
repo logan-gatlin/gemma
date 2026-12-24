@@ -106,21 +106,16 @@ pub(super) fn post(bounds: Bounds<Pixels>) -> Div {
         .child(strip(height - 3., 3.).bg(wash(0., 0, 0.4)))
 }
 
-fn face(weight: FontWeight, cx: &App) -> gpui::Font {
-    let family = if cfg!(target_os = "linux") {
-        HEAVY.into()
-    } else {
-        cx.theme().font_family.clone()
-    };
+fn face(weight: FontWeight) -> gpui::Font {
     gpui::Font {
         weight,
-        ..gpui::font(family)
+        ..gpui::font(fonts::TITLE)
     }
 }
 
-fn origin(sign: &Sign, fonts: &Typography, cx: &App) -> Option<(String, f32)> {
+fn origin(sign: &Sign, fonts: &Typography) -> Option<(String, f32)> {
     let width = |text: &str| -> f32 {
-        let font = face(FontWeight::NORMAL, cx);
+        let font = face(FontWeight::NORMAL);
         fonts.line(text, SIGN_SMALL, font).into()
     };
     let text = shelves::brief(sign.origin()?, ORIGIN_MOST, width);
@@ -128,11 +123,11 @@ fn origin(sign: &Sign, fonts: &Typography, cx: &App) -> Option<(String, f32)> {
     Some((text, width))
 }
 
-pub(super) fn plate(sign: &Sign, fonts: &Typography, cx: &App) -> Plate {
-    let name = fonts.line(&sign.name, SIGN_TEXT, face(FontWeight::BOLD, cx));
-    let origin = origin(sign, fonts, cx).map_or(0., |(_, width)| ORIGIN_GAP + width);
+pub(super) fn plate(sign: &Sign, fonts: &Typography) -> Plate {
+    let name = fonts.line(&sign.name, SIGN_TEXT, face(FontWeight::BOLD));
+    let origin = origin(sign, fonts).map_or(0., |(_, width)| ORIGIN_GAP + width);
     let least = f32::from(name) + origin + 2. * SIGN_EDGE;
-    let font = face(FontWeight::NORMAL, cx);
+    let font = face(FontWeight::NORMAL);
     let description = f32::from(fonts.line(&sign.description, SIGN_SMALL, font));
     let gap = if description > 0. {
         DESCRIPTION_GAP
@@ -145,7 +140,7 @@ pub(super) fn plate(sign: &Sign, fonts: &Typography, cx: &App) -> Plate {
     }
 }
 
-pub(super) fn sign(sign: &Sign, width: f32, fonts: &Typography, cx: &App) -> Div {
+pub(super) fn sign(sign: &Sign, width: f32, fonts: &Typography) -> Div {
     let screw = || {
         row()
             .flex_none()
@@ -166,9 +161,7 @@ pub(super) fn sign(sign: &Sign, width: f32, fonts: &Typography, cx: &App) -> Div
     let room = width - 2. * SIGN_EDGE;
     let name = if sign.name == sign.package {
         shelves::brief(&sign.name, room, |text| {
-            fonts
-                .line(text, SIGN_TEXT, face(FontWeight::BOLD, cx))
-                .into()
+            fonts.line(text, SIGN_TEXT, face(FontWeight::BOLD)).into()
         })
     } else {
         sign.name.clone()
@@ -204,7 +197,7 @@ pub(super) fn sign(sign: &Sign, width: f32, fonts: &Typography, cx: &App) -> Div
                                 .text_size(px(SIGN_TEXT))
                                 .text_color(rgb(instruments::IVORY)),
                         )
-                        .children(origin(sign, fonts, cx).map(|(origin, _)| {
+                        .children(origin(sign, fonts).map(|(origin, _)| {
                             small(origin, ORIGIN_GAP, instruments::IVORY).flex_none()
                         }))
                         .child(div().flex_1().min_w_0().overflow_hidden().child(small(
@@ -253,12 +246,11 @@ pub(super) fn foot(device: Bounds<Pixels>, lift: f32, there: bool) -> gpui::Canv
     foot.absolute().inset_0()
 }
 
-pub(super) fn ticket_width(name: &str, origin: Option<&str>, fonts: &Typography, cx: &App) -> f32 {
+pub(super) fn ticket_width(name: &str, origin: Option<&str>, fonts: &Typography) -> f32 {
     let origin = origin.map_or(0., |origin| {
-        let font = gpui::font(cx.theme().font_family.clone());
-        TICKET_GAP + f32::from(fonts.line(origin, ORIGIN_TEXT, font))
+        TICKET_GAP + f32::from(fonts.line(origin, ORIGIN_TEXT, gpui::font(fonts::TEXT)))
     });
-    let name = fonts.line(name, TICKET_TEXT, face(FontWeight::MEDIUM, cx));
+    let name = fonts.line(name, TICKET_TEXT, face(FontWeight::MEDIUM));
     let text = f32::from(name) + origin;
     (text + TICKET_PAD + CODE + 5.).min(TICKET_MOST)
 }

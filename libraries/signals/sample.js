@@ -3,8 +3,8 @@ import { signalUI } from "./display.js";
 
 export default {
   name: "Sample", housing: "meter", accent: signalUI.memory,
-  description: "Store the current input when Trigger goes high",
-  tags: ["capture", "sample and hold", "edge", "memory", "state", "timestamp", "time"],
+  description: "Take over a value whenever Trigger turns on, and keep it",
+  tags: ["capture", "store", "sample and hold", "edge", "memory", "state", "timestamp", "time"],
   stateful: true,
   inputs: { value: any(), trigger: role("required", input(boolean(), false)) },
   outputs: ({ shapes }) => ({ value: shapes.value }),

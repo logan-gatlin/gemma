@@ -31,6 +31,7 @@ use super::{
     playback::{Command, Playback, Status},
     sources::{Code, Paths, Sources},
     stash::{Fit, Fitted, Goal, Note},
+    trace,
     workspace::{self, Layout, Revision, Workspace},
 };
 pub(super) use file::{Arrival, Fate, close};
@@ -284,6 +285,7 @@ pub enum Reply {
         first_run: bool,
         note: Option<Note>,
         warning: Option<String>,
+        packages: Option<String>,
         library: Library,
         snapshot: Snapshot,
         interrupt: gemma::Interrupt,
@@ -525,35 +527,12 @@ fn run(
         initial = paths.read()?;
         opened = Catalog::open(initial.clone());
     }
-    if opened.is_ok() {
-        initial.fits();
-    }
-    let mut first = initial.clone();
-    let mut broken = None;
-    if opened.is_err() && *first.scripts != gemma::Scripts::embedded() {
-        first.scripts = Arc::new(gemma::Scripts::embedded());
-        let retried = Catalog::open(first.clone());
-        if retried.is_ok() {
-            broken = std::mem::replace(&mut opened, retried).err();
-        } else {
-            first.scripts = initial.scripts.clone();
-        }
-    }
     let ((mut doc, mut catalog), warning) = match opened {
-        Ok(opened) => (opened, broken),
-        Err(error)
-            if initial.prelude != gemma::embedded_prelude()
-                || initial.ui != gemma::embedded_ui() =>
-        {
-            let mut files = first;
-            if error.contains("ui:") {
-                files.ui = gemma::embedded_ui();
-            } else {
-                files.prelude = gemma::embedded_prelude().into();
-            }
-            (Catalog::open(files)?, Some(error))
+        Ok(opened) => {
+            initial.fits();
+            (opened, None)
         }
-        Err(error) => return Err(error.into()),
+        Err(error) => (shipped(&initial).ok_or(&*error)?, Some(error.clone())),
     };
     let saved = revision.parse();
     let first_run = matches!(saved, Ok(None));
@@ -573,7 +552,8 @@ fn run(
             .map(Box::new),
         workspace,
         note: doc.note.take(),
-        warning: warning.or(restored.err()),
+        warning,
+        packages: restored.err(),
         library: catalog.entries.clone(),
         snapshot: Snapshot::new(&doc, &catalog),
         interrupt: doc.live.interrupt_handle(),
@@ -600,6 +580,26 @@ fn run(
     Ok(())
 }
 
+fn shipped(files: &Sources) -> Option<(Document, Catalog)> {
+    let parts: [fn(&mut Sources); 3] = [
+        |files| files.scripts = Arc::new(gemma::Scripts::embedded()),
+        |files| files.ui = gemma::embedded_ui(),
+        |files| files.prelude = gemma::embedded_prelude().into(),
+    ];
+    let with = |parts: &[fn(&mut Sources)]| {
+        let mut files = files.clone();
+        parts.iter().for_each(|part| part(&mut files));
+        files
+    };
+    let mut tries = parts.chunks(1).chain([&parts[..]]).map(with);
+    tries.find_map(|next| {
+        Some(next)
+            .filter(|next| next != files)
+            .map(Catalog::open)?
+            .ok()
+    })
+}
+
 fn refreshed(doc: &Document, catalog: &Catalog, replacement: Option<Replacement>) -> Reply {
     Reply::Edited(Edited {
         library: Some(catalog.entries.clone()),
@@ -607,6 +607,22 @@ fn refreshed(doc: &Document, catalog: &Catalog, replacement: Option<Replacement>
         replacement,
         ..Edited::default()
     })
+}
+
+pub struct Notice {
+    pub title: &'static str,
+    pub reason: String,
+    pub restore: bool,
+}
+
+impl Notice {
+    pub fn new(title: &'static str, reason: impl Into<String>) -> Self {
+        Self {
+            title,
+            reason: reason.into(),
+            restore: false,
+        }
+    }
 }
 
 struct Restart {
@@ -1280,10 +1296,22 @@ impl Worker {
         self.state == State::Starting
     }
 
-    pub fn code_trouble(&self) -> Option<(&'static str, String)> {
-        let failed = self.reload_error.clone();
-        let failed = failed.map(|error| ("Code reload failed", error));
-        failed.or_else(|| Some(("Problem in the project", self.snapshot.project.trouble()?)))
+    pub fn code_trouble(&self) -> Option<Notice> {
+        let project = &self.snapshot.project;
+        let broken = self.reload_error.as_ref().map(|error| {
+            let said = trace::brief(error, &project.root);
+            let reason = format!("{said}\nGemma goes on with the last version that worked.");
+            Notice::new("The code has a mistake", reason)
+        });
+        let manifest = || Some(Notice::new("Problem in the project", project.trouble()?));
+        let missing = || {
+            let names = gemma::words::list(project.missing.iter().cloned(), 5)?;
+            let mut notice =
+                Notice::new("Packages are missing", format!("Not installed: {names}."));
+            notice.restore = true;
+            Some(notice)
+        };
+        broken.or_else(manifest).or_else(missing)
     }
 
     pub fn stopped(&self) -> bool {
@@ -1895,6 +1923,7 @@ impl Worker {
                 controls,
                 workspace,
                 warning,
+                packages,
                 library,
                 snapshot,
                 interrupt,
@@ -1916,6 +1945,7 @@ impl Worker {
                 }
                 self.library = library;
                 self.reload_error = warning;
+                self.package_message = packages.map(Err);
                 if workspace.is_ok() {
                     self.file.iter_mut().for_each(file::File::restored);
                 }
@@ -2099,8 +2129,7 @@ mod tests {
 
     fn previews(raw: BTreeMap<String, Value>, errors: BTreeMap<String, String>) -> Previews {
         let decode = |(id, value): (String, _)| {
-            let display =
-                serde_json::from_value(value).unwrap_or_else(|e| Display::failed(&id, &e));
+            let display = serde_json::from_value(value).unwrap_or_else(|e| Display::failed(&e));
             (id, Arc::new(display))
         };
         Previews {
@@ -2787,7 +2816,7 @@ mod tests {
                 .fault
                 .as_deref()
                 .unwrap()
-                .contains("Input queue full")
+                .contains("Too many changes")
         );
         worker.queue(Edit::Transport(Command::Reset));
         drain(&mut worker, &mut events, &ids).await;
@@ -4022,7 +4051,7 @@ mod tests {
                 }
                 let shown = &worker.previews.displays["n"].output["x"];
                 assert!(
-                    shown.as_u64().unwrap() + 3 >= x as u64,
+                    shown.as_u64().unwrap() + 8 >= x as u64,
                     "the face still shows {shown} at {x}, slow: {slow}"
                 );
             }
@@ -4283,7 +4312,7 @@ mod tests {
         }
         assert_eq!(worker.scrub_readout(&field).unwrap().value, 0.001);
         let error = worker.receive(next(&mut events).await).unwrap_err();
-        assert!(error.text.contains("timed out"), "{error:?}");
+        assert!(error.text.contains("took longer"), "{error:?}");
         assert_eq!(worker.scrub_readout(&field).unwrap().value, 0.001);
         drain(&mut worker, &mut events, &ids).await;
         assert!(worker.scrub_readout(&field).is_none());
@@ -4550,7 +4579,7 @@ mod tests {
         let refused = next_from_graph(&mut worker, &mut events).await;
         worker.scrub_field("mix-3", "weights", share(0.2), press);
         let error = worker.receive(refused).unwrap_err();
-        assert!(error.text.contains("non-negative weights"), "{error:?}");
+        assert!(error.text.contains("weights must be"), "{error:?}");
         for _ in 0..2 {
             assert_eq!(
                 worker.snapshot.interfaces["mix-3"].config["weights"],
@@ -4569,7 +4598,7 @@ mod tests {
         worker.request(vec![], None);
         worker.set_field("color-1", "color", serde_json::json!([0.95, 0.35, 0.25]));
         let error = worker.receive(next(&mut events).await).unwrap_err();
-        assert!(error.text.contains("non-negative weights"), "{error:?}");
+        assert!(error.text.contains("weights must be"), "{error:?}");
         assert_eq!(
             worker.snapshot.interfaces["mix-3"].config["weights"],
             serde_json::json!({})

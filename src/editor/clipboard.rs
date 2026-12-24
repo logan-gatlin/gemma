@@ -2,7 +2,7 @@ use super::{
     catalog::Catalog,
     document::{Document, excerpt},
     placement::Spot,
-    workspace::{Layout, Workspace},
+    workspace::{Layout, Workspace, with_graph},
     *,
 };
 use gemma::Graph;
@@ -72,11 +72,8 @@ impl Paste {
 
 impl Editor {
     pub(super) fn cut(&self, cards: &[String], fed: bool) -> (Graph, Vec<Connection>) {
-        let library = &self.worker.library;
         let snapshot = &self.worker.snapshot;
-        let (graph, specs) = (&snapshot.graph, &snapshot.interfaces);
-        let kinds = |kind: &str| library.get(kind).map(|kind| &kind.metadata);
-        excerpt(graph, specs, kinds, cards, fed)
+        excerpt(&snapshot.graph, &snapshot.interfaces, cards, fed)
     }
 
     pub(super) fn capture(&self, graph: &Graph) -> Workspace {
@@ -116,15 +113,20 @@ impl Editor {
         }
     }
 
-    pub(super) fn clipped(&self, cx: &gpui::App) -> Option<Workspace> {
+    pub(super) fn clipped(&self, cx: &gpui::App) -> Option<Result<Workspace, String>> {
         let text = cx.read_from_clipboard()?.text()?;
-        let clip = Workspace::parse(text.as_bytes()).ok()?;
-        (!clip.graph.nodes.is_empty() || !clip.graph.groups.is_empty()).then_some(clip)
+        let clip = Workspace::parse(text.as_bytes());
+        let ours = match &clip {
+            Ok(clip) => !clip.graph.nodes.is_empty() || !clip.graph.groups.is_empty(),
+            Err(_) => with_graph(text.as_bytes()).unwrap_or(false),
+        };
+        ours.then_some(clip)
     }
 
     fn paste_cards(&mut self, aim: Option<Pos>, view: gpui::Size<Pixels>, cx: &mut Context<Self>) {
         match self.clipped(cx) {
-            Some(clip) => self.bring("paste", clip, vec![], self.aim(aim, view)),
+            Some(Ok(clip)) => self.bring("paste", clip, vec![], self.aim(aim, view)),
+            Some(Err(error)) => self.refuse(format!("Could not paste. {error}")),
             None => self.refuse("The clipboard has no nodes."),
         }
     }

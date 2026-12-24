@@ -261,67 +261,6 @@ fn cancelling_a_draft_leaves_the_live_process_and_connection_intact() {
 }
 
 #[test]
-fn failed_batch_keeps_device_inputs_queued_and_discarded_ticks_never_write() {
-    let dir = tempfile::tempdir_in("target").unwrap();
-    let mut engine = runtime(dir.path());
-    engine
-        .register_at(
-            "source",
-            r#"export default {
-        outputs:{n:boolean()}, connect({emit}) { emit({n:true}); emit({n:false}); }
-    }"#,
-            None,
-        )
-        .unwrap();
-    engine
-        .register_at(
-            "delay",
-            r#"export default {
-        delay:"delay",inputs:{n:boolean(),delay:input(number(),0.001)},outputs:{n:boolean(),load:string()},
-        execute:({inputs})=>({n:inputs.n,load:"x".repeat(inputs.n && inputs.delay > 1 ? 7e7 : 0)})
-    }"#,
-            None,
-        )
-        .unwrap();
-    engine
-        .register_at(
-            "writer",
-            r#"
-        import {appendFileSync} from "node:fs";
-        export default {inputs:{n:boolean()},connect(){
-            return ({inputs,sequence})=>appendFileSync("log",sequence+"="+inputs.n+" ");
-        }}"#,
-            None,
-        )
-        .unwrap();
-    let mut g = graph(json!({
-        "simulation_hz": 1000,
-        "nodes":[{"id":"src","kind":"source"},{"id":"out","kind":"writer"},
-                 {"id":"d","kind":"delay","config":{"delay":2}}],
-        "connections":[
-            {"from":{"node":"src","port":"n"},"to":{"node":"d","port":"n"}},
-            {"from":{"node":"src","port":"n"},"to":{"node":"out","port":"n"}}
-        ]
-    }));
-    let mut live = engine.live(&g).unwrap();
-    assert_eq!(live.step().unwrap().tick, Some(0));
-    let err = live.advance_to(Duration::from_millis(2), 2).unwrap_err();
-    assert!(err.to_string().contains("Delay queue full at d"), "{err}");
-    let log = dir.path().join("log");
-    assert_eq!(fs::read_to_string(&log).unwrap(), "0=null ");
-    g.nodes[2].config.insert("delay".into(), 0.001.into());
-    live.update(&g).unwrap();
-    for (tick, n) in [(1, true), (2, false)] {
-        assert_eq!(live.step().unwrap().tick, Some(tick));
-        live.refresh_at(&["src".into(), "d".into()], Duration::from_millis(tick))
-            .unwrap();
-        assert_eq!(live.results()["src"]["n"], n);
-    }
-    assert_eq!(live.results()["d"]["n"], true);
-    assert_eq!(fs::read_to_string(&log).unwrap(), "0=null 1=true 2=false ");
-}
-
-#[test]
 fn a_tick_takes_all_events_and_the_newest_value_and_misses_no_press() {
     let dir = tempfile::tempdir_in("target").unwrap();
     let mut engine = runtime(dir.path());

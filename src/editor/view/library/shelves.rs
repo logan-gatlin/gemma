@@ -658,10 +658,10 @@ mod tests {
             "Scene",
             "Transform geometry and project it through a camera",
             "Apply Transform apply-transform, Attach to Surface attach-to-surface, Camera camera, \
-             Deform deform, Distribute distribute, Extrude extrude, Frame History frame-history, \
-             Frame Pass frame-pass, Image Pass image-pass, Instance instance, Lens lens, Light light, \
-             Material material, Mesh mesh, Object object, Parent parent, Project Point project-point, \
-             Render render, Surface Shader surface-shader, Sweep sweep, Tone Map tone-map, \
+             Deform deform, Distribute distribute, Extrude extrude, Frame Pass frame-pass, \
+             Image Pass image-pass, Instance instance, Lens lens, Light light, \
+             Material material, Mesh mesh, Motion Map motion-map, Object object, Parent parent, \
+             Project Point project-point, Render render, Surface Shader surface-shader, Sweep sweep, Tone Map tone-map, \
              Transform transform, Transform 3D transform-3d",
         ),
     ];

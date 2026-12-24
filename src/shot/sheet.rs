@@ -61,11 +61,7 @@ pub fn save(dir: &Path, names: &[&str]) -> Result<(), String> {
 }
 
 fn write(sheet: &mut RgbImage, text: &str, x: u32, y: u32) {
-    let mut fonts = usvg::fontdb::Database::new();
-    for font in crate::fonts::all() {
-        fonts.load_font_data(font.into_owned());
-    }
-    let fonts = usvg::FontdbResolver::new(move || fonts);
+    let fonts = crate::fonts::drawn();
     let resolvers = usvg::Resolvers {
         font: &fonts,
         ..Default::default()
@@ -73,7 +69,7 @@ fn write(sheet: &mut RgbImage, text: &str, x: u32, y: u32) {
     let width = sheet.width() - x;
     let svg = format!(
         r##"<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{LABEL}"><text
-        x="2" y="18" font-family="Noto Sans" font-size="15" fill="#e8ecf4">{text}</text></svg>"##
+        x="2" y="18" font-size="15" fill="#e8ecf4">{text}</text></svg>"##
     );
     let Ok(tree) = usvg::Tree::from_str(&svg, &Default::default(), &resolvers) else {
         return;

@@ -7,8 +7,6 @@ export const lensShape = struct({
 }, "lens");
 export const optics = { angle: 40, height: 6, frame: [1920, 1080], clip: [0.1, 1000] };
 const positivePair = pair => Array.isArray(pair) && pair.length === 2 && pair.every(n => Number.isFinite(n) && n > 0);
-export const validFrame = positivePair;
-export const validClip = pair => positivePair(pair) && pair[0] < pair[1];
 
 export const cameraShape = struct({
   lens: choice(...lenses),
@@ -41,8 +39,8 @@ export function aim(eye, target, up) {
 }
 
 export function lensFault({ lens, angle, height, frame, clip }) {
-  if (!validFrame(frame)) return "Invalid frame";
-  if (!validClip(clip)) return "Invalid clipping planes";
+  if (!positivePair(frame)) return "Invalid frame";
+  if (!positivePair(clip) || clip[0] >= clip[1]) return "Invalid clipping planes";
   if (lens === "Perspective") return angle > 0 && angle < 180 ? undefined : "Angle must be 0 to 180°";
   return height > 0 ? undefined : "Height must be above 0";
 }

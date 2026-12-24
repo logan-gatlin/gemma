@@ -71,7 +71,7 @@ for (const size of sizes) {
 }
 export const actions = drags(parts);
 
-export function sheet({ position, rotation, scale, pivot, space, connected, square: chosen, parent, result, count }) {
+export function sheet({ position, rotation, scale, pivot, connected, square: chosen, result }) {
   const present = [position, rotation, scale, pivot].every(value => value !== null);
   const uniform = typeof scale === "number" ? [scale, scale] : scale;
   const size = present ? sizeFor({ position, pivot, square: chosen }, reach) : chosen;
@@ -174,16 +174,6 @@ export function sheet({ position, rotation, scale, pivot, space, connected, squa
     }
     path(fine, "#b9d3cf", 0.8);
     path(axes, "#6f9a96", 1.1);
-    const local = connected.includes("parent") && space === "Local";
-    const across = local ? parent?.x : [1, 0], upward = local ? parent?.y : [0, 1], rose = [left + 17, height - 17];
-    [across, upward].forEach((axis, i) => {
-      const length = axis ? Math.hypot(...axis) : 0;
-      if (!length) return;
-      const end = [rose[0] + axis[0] / length * 11, rose[1] - axis[1] / length * 11];
-      line(...rose, ...end, axisInk[i], 2);
-      draw.circle(...end, 2, { fill: axisInk[i] });
-    });
-    draw.circle(...rose, 1.8, { fill: "#5d6a6c" });
   });
 
   const frame = instruments.face(width, height + 6 + windowHeight, p => {
@@ -205,7 +195,7 @@ export function sheet({ position, rotation, scale, pivot, space, connected, squa
     path(ticks, "#424b50", 1);
     p.screw(left / 2, 11, 4);
     zoomKeys.paint(p, ...plate, steps);
-    coordinates(p, height + 6, result, count);
+    coordinates(p, height + 6, result, 2);
     if (!present) return;
     const carriage = (cx, cy, i) => {
       const w = i ? 14 : 20, h = i ? 20 : 14;

@@ -22,6 +22,8 @@
     "guides": {"config": {"keys": [{"at": 0, "value": 0.12}, {"at": 1, "value": -0.14}]}},
     "upper-guide": {"config": {"selected": 0, "keys": [{"at": 0, "value": 1.12}, {"at": 1, "value": 0}]}},
     "wired": {"inputs": {"position": 0.35}},
+    "settle": {"config": {"keys": [{"at": 0, "value": 0, "out": [0.3333333333333333, 1]}, {"at": 1, "value": 1, "in": [-0.3333333333333333, 0]}]}, "inputs": {"position": 0.35}},
+    "past": {"config": {"keys": [{"at": 0, "value": 1, "out": [0.3333333333333333, -1.5]}, {"at": 1, "value": 0, "in": [-0.3333333333333333, 0]}]}, "inputs": {"position": 0.35}},
     "overshoot": {"config": {"selected": 1, "keys": [{"at": 0, "value": 0, "out": [0.18, 0]}, {"at": 0.55, "value": 1.32, "in": [-0.16, 0], "out": [0.09, 0]}, {"at": 0.78, "value": 0.88, "in": [-0.09, 0], "out": [0.08, 0]}, {"at": 1, "value": 1, "in": [-0.09, 0]}]}, "inputs": {"position": 0.55}},
     "mixed": {"config": {"selected": 2, "keys": [{"at": 0, "value": 0}, {"at": 0.3, "value": 1.1, "in": [-0.12, -0.2], "out": [0.12, 0.2]}, {"at": 0.62, "value": 0.6, "shape": "hold"}, {"at": 0.8, "value": 0.2, "shape": "linear"}, {"at": 1, "value": 1}]}, "inputs": {"position": 0.45}},
     "linear": {"config": {"selected": 3, "keys": [{"at": 0, "value": 0}, {"at": 0.3, "value": 1.1, "in": [-0.12, -0.2], "out": [0.12, 0.2]}, {"at": 0.62, "value": 0.6, "shape": "hold"}, {"at": 0.8, "value": 0.2, "shape": "linear"}, {"at": 1, "value": 1}]}, "inputs": {"position": 0.93}},

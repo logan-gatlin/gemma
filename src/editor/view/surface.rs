@@ -10,7 +10,6 @@ use gpui::{
     InspectorElementId, LayoutId, LineCap, LineJoin, MouseMoveEvent, PathBuilder, PathStyle, Size,
     StrokeOptions, TextAlign,
 };
-use gpui_component::ActiveTheme;
 use std::{cell::RefCell, rc::Rc, sync::Arc, time::Instant};
 use svgtypes::SimplePathSegment as Segment;
 
@@ -123,7 +122,7 @@ impl Tree<'_> {
         if let Some(family) = &mut el.style().text.font_family
             && *family == "monospace"
         {
-            *family = cx.theme().mono_font_family.clone();
+            *family = fonts::CODE.into();
         }
         if root {
             el.style()
@@ -149,10 +148,7 @@ impl Tree<'_> {
         if let Some(source) = &part.source {
             let id = source.id();
             if let Some(number) = self.display.numeric.get(&id) {
-                el = el
-                    .font_family("monospace")
-                    .text_right()
-                    .child(number.clone());
+                el = el.text_right().child(number.clone());
             } else {
                 let reading = self.display.readouts.get(&id).filter(|s| *s != "null");
                 el = el.child(reading.cloned().unwrap_or_else(|| "—".into()));

@@ -33,14 +33,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         gpui_component::init(cx);
         Editor::bind_library_keys(cx);
         Theme::change(ThemeMode::Dark, None, cx);
-        let code = fonts::code(cx);
         Theme::update(cx, |theme| {
-            if cfg!(target_os = "linux") {
-                theme.font_family = "Adwaita Sans".into();
-            }
-            if let Some(family) = code {
-                theme.mono_font_family = family;
-            }
+            theme.font_family = fonts::TEXT.into();
+            theme.mono_font_family = fonts::CODE.into();
         });
         LanguageRegistry::singleton().register(
             "javascript",

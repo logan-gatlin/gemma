@@ -1,5 +1,5 @@
 import { gp, instruments, ui } from "@gemma/core";
-import { shapes } from "./keys.js";
+import { formOf, forms } from "./keys.js";
 
 const size = 108, center = size / 2, reach = 32;
 const directions = [[0, 1], [1, 0], [0, -1], [-1, 0]];
@@ -36,7 +36,7 @@ function rocker() {
   return ui.fixed(size, size, board);
 }
 
-const labels = { hold: "Hold", linear: "Linear", bezier: "Bézier" };
+const labels = { hold: "Hold", linear: "Linear", smooth: "Smooth", settle: "Settle", overshoot: "Overshoot" };
 
 function key(name, label, color, disabled = false) {
   const cap = gp.row().absolute().inset(0).justifyCenter()
@@ -45,19 +45,19 @@ function key(name, label, color, disabled = false) {
   if (disabled) cap.cursor("OperationNotAllowed");
   else cap.cursor("pointer").onPress(ui.action(name)).hover({ opacity: 0.9 })
     .active({ inset: { top: "2px", bottom: "-2px" } });
-  return gp.div().relative().flex1().height("100%").bg("#22292d").rounded(6)
+  return gp.div().relative().flex1().width("100%").bg("#22292d").rounded(6)
     .child(gp.div().absolute().inset(1.5).rounded(4).overflowHidden().child(cap));
 }
 
 export function keypad({ keys }, stretch) {
-  const gutter = 12, inset = 2, width = instruments.paper.width - size - gutter, height = (size - gutter) / 2;
-  const selector = instruments.bank(ui.action("shape"), shapes, {
-    value: keys[stretch].shape ?? "bezier", labels: shapes.map(shape => labels[shape]), width: width - 2 * inset,
-  });
-  const buttons = gp.row().sizeFull().gap(2 * inset).paddingX(inset)
+  const gutter = 12, width = instruments.paper.width - size - gutter;
+  const buttons = gp.column().sizeFull().gap(gutter)
     .child(key("add", "+ Point", "#4e666d"))
     .child(key("remove", "Delete", "#c74a3d", keys.length <= 2));
-  const gap = gutter + (height - selector.height) / 2;
-  const pad = ui.column([{ ...selector, grow: false }, ui.fixed(width, height, buttons)], { gap, align: "center" });
-  return ui.row([pad, rocker()], { gap: gutter, align: "end" });
+  return ui.column([
+    instruments.bank(ui.action("shape"), forms, {
+      value: formOf(keys, stretch), labels: forms.map(form => labels[form]), width: instruments.paper.width,
+    }),
+    ui.row([ui.fixed(width, size, buttons), rocker()], { gap: gutter }),
+  ]);
 }

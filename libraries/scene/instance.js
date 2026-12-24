@@ -43,11 +43,11 @@ export default {
     color: role("optional", color()),
     opacity: input(number(), 1),
   },
-  config: { held: "Origin", pose: "1", ease: "Linear", view: home },
+  config: { held: "Origin", view: home },
   validate: {
     amount: value => typeof value === "number", move: value => value.length === 3,
     turn: value => value.length === 3, scale: value => value.length === 3,
-    held: choice(...holds), pose: choice("0", "1"), ease: choice("Linear", "Smooth"),
+    held: choice(...holds),
     view: value => Array.isArray(value) && value.length === 2 && value.every(Number.isFinite) && Math.abs(value[1]) <= 90,
   },
   outputs: ({ shapes, connected }) => ({ copies: connected.includes("original") ? copiesOf(shapes.original) : drawing() }),
@@ -69,7 +69,6 @@ export default {
     const row = (key, cells) => ui.ports(ui.row(cells), { input: key });
     const told = (key, hint, text) => ui.ports(reading(
       !ports[key].connected ? hint : values[key] == null ? "—" : text(values[key]), values[key] != null, wide), { input: key });
-    const strip = (label, key, options, labels = options) => ui.select(key, { options, labels, label, color: instruments.amber, wrap: false });
     const count = (n, one) => n.toLocaleString("en") + " " + one + (n === 1 ? "" : "s");
     return [ui.row([
       ui.column([
@@ -87,9 +86,7 @@ export default {
       ]),
       ui.column([
         ui.ports(screen(shown, made, config, context.output("copies"), ports.amount.connected, preview), { output: "copies" }),
-        strip("Held at", "held", holds),
-        strip("Full at", "pose", ["0", "1"], ["Strength 0", "Strength 1"]),
-        strip("Ease", "ease", ["Linear", "Smooth"]),
+        instruments.bank("held", holds, { label: "Held at" }),
       ]),
     ], { gap: "section", align: "start" })];
   },

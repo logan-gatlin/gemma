@@ -39,7 +39,7 @@ function parameters(source) {
 
 export default {
   name: "Image Pass",
-  description: "Run WGSL over a picture. Mark a private number or vector with // @input to wire it.",
+  description: "Run WGSL code over a picture. A line marked // @input gets a port",
   tags: ["gpu", "shader", "post", "effect", "wgsl", "texture", "filter"],
   accent: "#8fd0c0",
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round">
@@ -58,7 +58,7 @@ export default {
     if (source == null) return null;
     if (connected.includes("source")) {
       const names = text => parameters(text).map(({ name, type }) => name + ":" + type).sort().join();
-      if (names(source) !== names(config.source)) throw Error("Wired WGSL must declare the same @input names and types.");
+      if (names(source) !== names(config.source)) throw "The wired code must declare the same // @input names and types.";
     }
     const fields = parameters(source), numbers = fields.filter(({ image, name }) => !image && connected.includes(name));
     const images = [image, ...fields.filter(({ image }) => image)

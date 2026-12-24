@@ -27,7 +27,7 @@
   },
   "mask": {
     "luminance": {"config": {"channel": "Luminance", "invert": true, "feather": 24}},
-    "wired": {"inputs": {"feather": 12.5}},
+    "wired": {"inputs": {"feather": 12.5, "invert": true}},
     "long": {"config": {"feather": 123456.789}},
     "pictures": {"config": {"feather": 24}, "inputs": {"image": {"node": "cel", "port": "image", "config": {"width": 1440}, "inputs": {"drawing0": {"node": "paint", "port": "drawing", "config": {"width": 0}, "inputs": {"path": {"node": "shape", "port": "path", "config": {"width": 1920, "height": 1080}}, "fill0": [0.1, 0.25, 0.6], "fill1": [0.85, 0.35, 0.5]}}}}, "mask": {"node": "cel", "port": "image", "config": {"width": 1440}, "inputs": {"drawing0": {"node": "paint", "port": "drawing", "config": {"width": 0}, "inputs": {"path": {"node": "shape", "port": "path", "config": {"shape": "ellipse", "width": 760, "height": 760}}, "fill0": [1, 1, 1]}}}}}}
   },
@@ -107,7 +107,7 @@
     "start": {"config": {"at": 0}, "inputs": {"path": {"node": "path", "port": "path"}}},
     "corner": {"config": {"at": 0.25}, "inputs": {"path": {"node": "shape", "port": "path", "config": {"shape": "polygon", "width": 520, "height": 520, "sides": 4}}}},
     "wired": {"inputs": {"path": {"node": "path", "port": "path"}, "at": 0.85}},
-    "list": {"item": 15, "inputs": {"path": {"node": "path", "port": "path"}, "at": {"node": "distribute", "port": "index", "config": {"layout": "Line", "count": 35}}}},
+    "list": {"item": 15, "inputs": {"path": {"node": "path", "port": "path"}, "at": {"node": "stagger", "port": "progress", "config": {"elapsed": 34, "offset": 1, "duration": 34, "from": "Last"}, "inputs": {"elements": {"node": "distribute", "port": "elements", "config": {"layout": "Line", "count": 35}}}}}},
     "silent": {"inputs": {"path": {"node": "path", "port": "path"}, "at": {"node": "math"}}},
     "long": {"config": {"at": 0.0001234, "square": 5000}, "inputs": {"path": {"node": "path", "port": "path", "config": {"points": [[-12345.6789, 9876.54321], [120, 80], [0.0001234, -1e9]]}}}}
   },
@@ -130,13 +130,13 @@
       "progress": {"node": "stagger", "port": "progress", "config": {"elapsed": 0.6}, "inputs": {"elements": {"node": "text-layout", "port": "elements", "inputs": {"text": "Letters arrive\none by one"}}}}
     }},
     "rest": {"inputs": {"elements": {"node": "text-layout", "port": "elements", "inputs": {"text": "At rest"}}}},
-    "letters": {"config": {"by": "Characters", "first": 3, "count": 4, "progress": 0.35, "shift": [0, 90], "ease": "Linear", "opacity": 0.4}, "inputs": {
+    "letters": {"config": {"by": "Characters", "first": 3, "count": 4, "progress": 0.35, "shift": [0, 90], "opacity": 0.4}, "inputs": {
       "elements": {"node": "text-layout", "port": "elements", "inputs": {"text": "Letters"}}}},
-    "word": {"config": {"by": "Words", "first": 3, "progress": 0.7, "shift": [0, 0], "scale": 0, "opacity": 1, "ease": "Overshoot"}, "inputs": {
+    "word": {"config": {"by": "Words", "first": 3, "progress": 1.15, "shift": [0, 0], "scale": 0, "opacity": 1}, "inputs": {
       "elements": {"node": "text-layout", "port": "elements", "inputs": {"text": "Make this\npop today"}}}},
-    "leave": {"config": {"by": "Lines", "first": 2, "motion": "Leave", "shift": [60, -220], "rotation": -50}, "inputs": {
+    "leave": {"config": {"by": "Lines", "first": 2, "shift": [60, -220], "rotation": -50}, "inputs": {
       "elements": {"node": "text-layout", "port": "elements", "inputs": {"text": "This line stays\nthis one goes", "color": [0.1, 0.35, 0.85]}},
-      "progress": {"node": "stagger", "port": "progress", "config": {"elapsed": 0.3}, "inputs": {"elements": {"node": "list", "inputs": {"in0": 0, "in1": 1, "in2": 2, "in3": 3, "in4": 4, "in5": 5, "in6": 6, "in7": 7, "in8": 8, "in9": 9, "in10": 10}}}}
+      "progress": {"node": "curve", "config": {"keys": [{"at": 0, "value": 1}, {"at": 1, "value": 0}]}, "inputs": {"position": {"node": "stagger", "port": "progress", "config": {"elapsed": 0.3}, "inputs": {"elements": {"node": "list", "inputs": {"in0": 0, "in1": 1, "in2": 2, "in3": 3, "in4": 4, "in5": 5, "in6": 6, "in7": 7, "in8": 8, "in9": 9, "in10": 10}}}}}}
     }},
     "wired": {"config": {"by": "Words"}, "inputs": {
       "elements": {"node": "text-layout", "port": "elements", "inputs": {"text": "Held by\nits cables"}},

@@ -34,7 +34,7 @@ impl Editor {
         let Refusal { text, cards } = refusal.into();
         self.remark = Some(Remark {
             at: at.into(),
-            note: text.into(),
+            note: trace::message(&text).to_owned().into(),
             cards,
             end: None,
         });

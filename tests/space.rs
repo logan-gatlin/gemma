@@ -129,88 +129,6 @@ async fn a_transform_scales_then_turns_about_its_pivot_then_moves() {
 }
 
 #[tokio::test]
-async fn a_child_rides_on_its_parent_and_world_settings_keep_their_heading() {
-    let mut engine = library().await;
-    let parent = json!({"position":[3,1],"rotation":90,"scale":[2,2]});
-    let mut run = |config: Value, parents: &[Value]| {
-        let mut nodes = vec![json!({"id":"child","kind":"transform","config":config})];
-        let mut wires = vec![];
-        let ids: Vec<_> = (0..parents.len()).map(|i| format!("p{i}")).collect();
-        for (i, config) in parents.iter().enumerate() {
-            nodes.push(json!({"id":ids[i],"kind":"transform","config":config}));
-            let child = if i == 0 { "child" } else { &ids[i - 1] };
-            wires.push((format!("{}:transform", ids[i]), format!("{child}:parent")));
-        }
-        let wires: Vec<_> = wires.iter().map(|(a, b)| (&**a, &**b)).collect();
-        engine
-            .compile(&graph(json!(nodes), &wires))
-            .unwrap()
-            .run()
-            .unwrap()["child"]
-            .clone()
-    };
-    let child = |space: &str| json!({"position":[2,0],"rotation":30,"pivot":[1,0],"space":space});
-    let local = run(child("Local"), std::slice::from_ref(&parent));
-    close(&local["position"], json!([3, 7]));
-    let (s, c) = 120f64.to_radians().sin_cos();
-    close(&local["transform"]["x"], json!([2. * c, 2. * s]));
-    let world = run(child("World"), std::slice::from_ref(&parent));
-    assert_eq!(world["position"], json!([6, 1]));
-    close(&world["transform"]["x"], json!([2. * c, 2. * s]));
-    let wide = json!({"rotation":90,"scale":[3,1]});
-    let turn = |space: &str| json!({"rotation":90,"space":space});
-    let local = run(turn("Local"), std::slice::from_ref(&wide));
-    assert_eq!(local["transform"]["x"], json!([-1, 0]));
-    let world = run(turn("World"), std::slice::from_ref(&wide));
-    assert_eq!(world["transform"]["x"], json!([-3, 0]));
-    for parents in [vec![], vec![json!({"position":[-4,2.5]})]] {
-        assert_eq!(run(child("Local"), &parents), run(child("World"), &parents));
-    }
-    let arm = json!({"position":[2,0],"rotation":90});
-    let chain = run(
-        arm.clone(),
-        &[arm.clone(), arm.clone(), json!({"position":[1,1]})],
-    );
-    assert_eq!(
-        chain["transform"],
-        json!({"x":[0,-1],"y":[1,0],"origin":[1,3]})
-    );
-}
-
-#[tokio::test]
-async fn flat_and_solid_transforms_mix_and_a_solid_parent_makes_solid_children() {
-    let mut engine = library().await;
-    let g = graph(
-        json!([
-            {"id":"room","kind":"transform-3d","config":{"position":[1,1,0],"rotation":[0,90,0]}},
-            {"id":"flat","kind":"transform","config":{"position":[2,0]}},
-            {"id":"plane","kind":"transform","config":{"position":[0,5],"rotation":90}},
-            {"id":"solid","kind":"transform-3d","config":{"position":[2,0,3],"space":"World"}},
-            {"id":"far","kind":"apply-transform","config":{"point":[0,1,0]}}
-        ]),
-        &[
-            ("room:transform", "flat:parent"),
-            ("plane:transform", "solid:parent"),
-            ("flat:transform", "far:transform"),
-        ],
-    );
-    let shapes = engine.check(&g).unwrap();
-    for (node, length) in [("flat", 3), ("plane", 2), ("solid", 3)] {
-        assert_eq!(
-            json!(shapes[node].outputs["position"])["length"],
-            length,
-            "{node}"
-        );
-    }
-    let out = engine.compile(&g).unwrap().run().unwrap();
-    assert_eq!(out["flat"]["position"], json!([1, 1, -2]));
-    assert_eq!(out["flat"]["transform"]["z"], json!([1, 0, 0]));
-    assert_eq!(out["solid"]["position"], json!([2, 5, 3]));
-    assert_eq!(out["solid"]["transform"]["x"], json!([0, 1, 0]));
-    assert_eq!(out["far"]["value"], json!([1, 2, -2]));
-}
-
-#[tokio::test]
 async fn points_directions_and_normals_go_through_a_transform_and_back() {
     let mut engine = library().await;
     let mut run = |kind: &str, to: &str, points: Value, by: Value| {
@@ -341,7 +259,7 @@ async fn cables_drive_whole_vectors_single_axes_and_even_scales() {
         &out["solid"]["transform"]["y"],
         json!([2. * m[0][1], 2. * m[1][1], 2. * m[2][1]]),
     );
-    for port in ["parent", "position", "rotation", "scale", "pivot"] {
+    for port in ["position", "rotation", "scale", "pivot"] {
         let to = format!("t:{port}");
         let g = graph(nodes(nothing.clone()), &[("none:value", &to)]);
         let out = engine.compile(&g).unwrap().run().unwrap();
@@ -361,11 +279,11 @@ async fn settings_survive_saving_and_wrong_ones_are_refused() {
     let settings = [
         (
             "transform",
-            json!({"position":[1.25,-3],"rotation":725.5,"scale":[-1,0.001],"pivot":[0.5,0],"space":"World","square":0.5}),
+            json!({"position":[1.25,-3],"rotation":725.5,"scale":[-1,0.001],"pivot":[0.5,0],"square":0.5}),
         ),
         (
             "transform-3d",
-            json!({"position":[1,2,3],"rotation":[-190,45,0.5],"scale":[1,2,3],"pivot":[0,0,1],"space":"World","square":5}),
+            json!({"position":[1,2,3],"rotation":[-190,45,0.5],"scale":[1,2,3],"pivot":[0,0,1],"square":5}),
         ),
         (
             "parent",
@@ -389,7 +307,6 @@ async fn settings_survive_saving_and_wrong_ones_are_refused() {
         }
     }
     for (kind, config) in [
-        ("transform", json!({"space":"Sideways"})),
         ("transform", json!({"square":3})),
         ("transform", json!({"position":[1,2,3]})),
         ("transform-3d", json!({"rotation":90})),

@@ -303,12 +303,10 @@ pub(crate) fn sample(
                 ),
         )
         .child(
-            row().h_full().w(u(register)).child(
-                input
-                    .h_full()
-                    .text_size(u(14.))
-                    .when(alpha_control, |input| input.font_family("monospace")),
-            ),
+            row()
+                .h_full()
+                .w(u(register))
+                .child(input.h_full().text_size(u(14.))),
         )
 }
 

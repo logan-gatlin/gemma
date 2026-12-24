@@ -1,5 +1,5 @@
 function curves(pathPoint) {
-  const rim = 6, scale = 12, edge = rim + scale, inset = edge + 10, boardWidth = 320;
+  const rim = 6, scale = 12, edge = rim + scale, inset = edge + 10, boardWidth = 364;
   const paper = Object.freeze({
     width: boardWidth, height: 188, left: inset, time: boardWidth - 2 * inset, zero: 136, unit: 84,
     point: ([time, value]) => [paper.left + paper.time * time, paper.zero - paper.unit * value],

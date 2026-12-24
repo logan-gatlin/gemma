@@ -1,7 +1,8 @@
 import { gp, instruments, readBuffer, ui } from "@gemma/core";
 import { surfacePoints } from "./surface.js";
 
-const width = 290, height = 254, center = [127, 121], ports = { mesh: 76, faces: 156 };
+export const width = 290;
+const height = 254, center = [127, 121], ports = { mesh: 76, faces: 156 };
 const light = [-0.4, 0.75, 0.53];
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 export const home = [32, 24];
@@ -207,37 +208,4 @@ export function resize({ start, dx, dy, shift, data }) {
   if (!dx && !dy) return {};
   const travel = (dx * data.dx + dy * data.dy) / (shift ? 10 : 1);
   return { [data.key]: Math.max(0, Number((start[data.key] + travel).toPrecision(6))) };
-}
-
-export function controls(context, dimensions, limit) {
-  const { divisions } = context.config;
-  const fieldWidth = width - 126 - 7;
-  const { face, ink, numberFace } = instruments;
-  const rows = dimensions.map(key => {
-    const paint = (p, { value, entry, connected }) => {
-      p.opening(0, 0, fieldWidth, 32, { fill: "#e9e9df" });
-      p.draw.rect(4, 4, fieldWidth - 8, 24, { radius: 3, fill: connected ? "#c0cecb" : "#fffdf2", stroke: entry ? "#a53527" : "#aeb3ac" });
-      p.number(value, { x: 11, width: fieldWidth - 23, size: 15, slots: 1, compact: true, color: ink, entry });
-    };
-    return ui.ports(numberFace(context, key, { width: fieldWidth, height: 32, step: 0.01, min: 0, inlineEntry: true }, paint), { input: key });
-  });
-  const wheel = face(126, 60, p => {
-    p.text(63, 13, "Divisions", ink, 12);
-    p.opening(0, 19, 126, 41);
-    for (let j = -10; j <= 10; j++) {
-      const a = (j + (divisions % 4) / 4) * Math.PI / 20;
-      if (Math.abs(a) >= Math.PI / 2) continue;
-      const x = 63 + 59 * Math.sin(a), w = 8 * Math.cos(a);
-      p.draw.rect(x - w / 2, 23, w, 33, { fill: gp.linear("#434e52", "#99a5a7", 90) });
-    }
-    p.line(63, 20, 63, 28, "#ce3528", 2);
-    p.lip(0, 19, 126, 41);
-  }).cursor("ew-resize").onDrag(ui.action("divide", { limit }));
-  const counter = numberFace(context, "divisions", { width: 126, height: 32, min: 1, max: limit, format: "integer", inlineEntry: true },
-    (p, r) => {
-      p.well(0, 0, 126, 32);
-      p.number(r.value, { x: 10, width: 106, size: 17, slots: 2, align: "center", color: instruments.amber, token: r.text, entry: r.entry });
-    });
-  return ui.row([ui.column(rows, { gap: "joined" }),
-    ui.column([ui.fixed(126, 60, wheel), counter], { gap: "tight" })]);
 }

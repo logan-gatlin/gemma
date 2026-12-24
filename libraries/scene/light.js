@@ -1,4 +1,4 @@
-import { choice, color, gp, input, instruments, light as rules, number, ui, vector } from "@gemma/core";
+import { boolean, choice, color, gp, input, instruments, light as rules, number, ui, vector } from "@gemma/core";
 import { pan } from "@gemma/graphics/board.js";
 import { fields, letters } from "./rows.js";
 import { lightShape, modes } from "./shapes.js";
@@ -89,12 +89,12 @@ export default {
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">
     <circle cx="9" cy="9" r="3.6"/><path d="M9 1v2M9 15v2M1 9h2M15 9h2M3 3l1.5 1.5M13.5 13.5 15 15M3 15l1.5-1.5M13.5 4.5 15 3"/>
   </svg>`,
-  config: { mode: modes[0], shadows: "Off" },
-  validate: { mode: choice(...modes), shadows: choice("Off", "On") },
+  config: { mode: modes[0] },
+  validate: { mode: choice(...modes) },
   inputs: {
     position: input(vector(3), [0, 3, 3]), angle: input(number(), 55),
     around: input(number(), -20), above: input(number(), 50), intensity: input(number(), 1),
-    color: input(color(), [1, 1, 1]),
+    color: input(color(), [1, 1, 1]), shadows: input(boolean(), false),
   },
   when: {
     position: { mode: ["Point", "Spot"] }, angle: { mode: "Spot" },
@@ -103,14 +103,14 @@ export default {
   },
   outputs: { light: lightShape },
   labels: { inputs: { angle: "Cone" } },
-  execute({ config: { mode, shadows }, inputs: { around, above, color, intensity, position, angle } }) {
+  execute({ config: { mode }, inputs: { around, above, color, intensity, position, angle, shadows } }) {
     const aimed = mode === "Directional" || mode === "Spot", local = mode === "Spot" || mode === "Point";
-    if (!color || intensity == null || (aimed && (around == null || above == null)) ||
+    if (!color || intensity == null || shadows === null || (aimed && (around == null || above == null)) ||
         (local && !position) || (mode === "Spot" && angle == null)) return null;
     return { light: { mode, toward: aimed ? lightFrom(around, above) : [0, 0, 0],
       color: color.slice(0, 3), intensity: Math.max(0, intensity),
       ...(local && { position }), ...(mode === "Spot" && { angle: Math.max(1, Math.min(179, angle)) }),
-      ...(mode !== "Ambient" && shadows === "On" && { shadows: true }) } };
+      ...(mode !== "Ambient" && shadows && { shadows }) } };
   },
   actions: { light },
   display(context) {
@@ -142,7 +142,7 @@ export default {
           p.text(wide / 2, 20, values.color ? rgb(values.color, 1).toUpperCase() : "—", instruments.ink, 13))),
         ui.fixed(dish, 30, pan(values.color && [...values.color.slice(0, 3).map(v => Math.min(1, Math.max(0, v))), 1])),
       ]), { input: "color" }),
-      instruments.bank("shadows", ["Off", "On"], { labels: ["No shadows", "Shadows"] }),
+      instruments.bank("shadows", [false, true]),
     ];
   },
 };

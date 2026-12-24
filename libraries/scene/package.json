@@ -37,7 +37,7 @@
       "image-pass": "./image-pass.js",
       "tone-map": "./tone-map.js",
       "frame-pass": "./frame-pass.js",
-      "frame-history": "./frame-history.js",
+      "motion-map": "./motion-map.js",
       "deform": "./deform.js",
       "material": "./material.js",
       "object": "./object.js",

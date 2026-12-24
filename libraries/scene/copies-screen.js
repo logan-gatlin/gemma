@@ -1,10 +1,10 @@
 import { gp, instruments, readBuffer, transforms, ui } from "@gemma/core";
 import { checks, picture } from "@gemma/graphics/board.js";
-import { anchorOf, boxOf, isMesh, painter, poseOf, shareOf } from "./copies.js";
+import { anchorOf, boxOf, isMesh, painter, poseOf } from "./copies.js";
 import { dots } from "./rows.js";
 
 const { abs, ceil, cos, floor, hypot, log10, log2, max, min, PI, round, sin, sqrt } = Math;
-export const width = 264, height = 190;
+export const width = 264, height = 276;
 const middle = [width / 2, height / 2], rim = 14;
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const minus = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
@@ -33,7 +33,7 @@ function fit(values, places, config, eye, wired) {
   const { original, amount } = values, box = boxOf(original), anchor = anchorOf(original, config.held);
   if (!box || !places.length) return { center: [0, 0, 0], half: [0, 0, 0], scale: 1 };
   const corners = Array.from({ length: 8 }, (_, i) => xyz.map(axis => box[i >> axis & 1][axis] - anchor[axis]));
-  const known = extents.get(places) ?? {}, shares = () => [amount].flat().map(n => shareOf(n, config));
+  const known = extents.get(places) ?? {}, shares = () => [amount].flat();
   extents.set(places, known);
   const frame = (name, steps) => frameOf(known[name] ??= extentOf(values, places, corners, steps()), eye);
   const all = frame("all", () => stepsOf(shares())), near = !wired && frame("near", shares);

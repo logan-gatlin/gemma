@@ -1,13 +1,13 @@
-import { any, array, choice, instruments, number, ui, variadic, vector, withGaps } from "@gemma/core";
-import { common, describe } from "./lists.js";
+import { any, array, choice, instruments, inWords, number, ui, variadic, vector, withGaps } from "@gemma/core";
+import { common } from "./lists.js";
 
 const kinds = ["List", "Vector"];
 
 function itemShape(shapes, connected) {
   const wired = Object.entries(shapes).map(([name, shape]) => connected.includes(name) ? shape : undefined);
   const type = common(wired, (a, b) => a.first === b.at
-    ? `Item ${b.at} can be ${describe(a.type)} or ${describe(b.type)}`
-    : `Item ${b.at} is ${describe(b.type)}, but item ${a.first} is ${describe(a.type)}`);
+    ? `Item ${b.at} can be ${inWords(a.type)} or ${inWords(b.type)}`
+    : `Item ${b.at} is ${inWords(b.type)}, but item ${a.first} is ${inWords(a.type)}`);
   return type ?? (connected.length ? any() : number());
 }
 

@@ -70,7 +70,7 @@ function cover(out, words, edges, view, paint) {
 function checked({ width, height, scale = 1, center = [0, 0] }) {
   if (![width, height].every(n => Number.isInteger(n) && n > 0)) throw RangeError(`Expected whole pixels, got ${width} × ${height}`);
   if (width > maxSide || height > maxSide || width * height > maxPixels)
-    throw RangeError(`An image of ${width} × ${height} pixels is too large. The limit is ${Math.floor(maxPixels / 1e6)} million pixels and ${maxSide} on a side`);
+    throw `An image of ${width} × ${height} pixels is too large. The limit is ${Math.floor(maxPixels / 1e6)} million pixels and ${maxSide} on a side.`;
   if (!(scale > 0)) throw RangeError(`Expected a scale above zero, got ${scale}`);
   return { width, height, scale, center };
 }

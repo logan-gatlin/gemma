@@ -48,12 +48,6 @@ export function anchorOf(original, held) {
   return held === "Base" ? [middle[0], low[1], middle[2]] : middle;
 }
 
-const smooth = n => n <= 0 || n >= 1 ? n : n * n * (3 - 2 * n);
-export function shareOf(amount, { ease, pose }) {
-  const eased = ease === "Smooth" ? smooth(amount) : amount;
-  return pose === "0" ? 1 - eased : eased;
-}
-
 export function poseOf({ move, turn, scale }, share) {
   const part = (value, rest) => typeof value === "number" ? rest + (value - rest) * share : value.map(n => rest + (n - rest) * share);
   return transforms.from({ position: part(move, 0), rotation: part(turn, 0), scale: part(scale, 1) });
@@ -97,15 +91,14 @@ function join({ x, y, z, origin }, pose) {
 
 function place({ original, elements, amount, color, opacity, ...settings }, config) {
   const hold = transforms.from({ position: anchorOf(original, config.held).map(n => -n) }), poses = new Map();
-  const poseAt = amount => {
-    if (!poses.has(amount)) {
-      const share = shareOf(amount, config);
-      poses.set(amount, {
+  const poseAt = share => {
+    if (!poses.has(share)) {
+      poses.set(share, {
         pose: transforms.join(poseOf(settings, share), hold), opacity: clamp(1 + (opacity - 1) * share),
         tint: color ? clamp(share) * clamp(color[3] ?? 1) : 0,
       });
     }
-    return poses.get(amount);
+    return poses.get(share);
   };
   return groundOf(elements).map((at, i) => {
     const { pose, opacity, tint } = poseAt(typeof amount === "number" ? amount : amount[i]);
@@ -197,8 +190,8 @@ function drawn(entry) {
 function kept(build) {
   const known = new WeakMap();
   return (values, config) => {
-    const { original, elements, amount, move, turn, scale, color, opacity } = values, { held, pose, ease } = config;
-    const key = [held, pose, ease, opacity, move, turn, scale, color, amount, elements], recent = known.get(original) ?? [];
+    const { original, elements, amount, move, turn, scale, color, opacity } = values, { held } = config;
+    const key = [held, opacity, move, turn, scale, color, amount, elements], recent = known.get(original) ?? [];
     const last = recent.find(entry => key.every((part, i) => equalValues(entry.key[i], part)));
     const entry = last && drawn(last) ? last : { key, result: build(values, config) };
     if (entry !== recent[0]) known.set(original, [entry, ...recent.filter(other => other !== last)].slice(0, 2));

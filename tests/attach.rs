@@ -1,11 +1,8 @@
 mod common;
-mod shown;
 
 use common::library_node;
-use gemma::{Engine, Graph, LiveGraph, Values};
+use gemma::{Engine, Values};
 use serde_json::{Value, json};
-use shown::look;
-use std::time::Duration;
 
 const ROOT: &str = env!("CARGO_MANIFEST_DIR");
 type Vec3 = [f64; 3];
@@ -31,7 +28,7 @@ const TOOLS: &str = r#"
     import { net, unfold } from "ROOT/libraries/scene/unfolding.js";
     const { abs, floor, hypot, max, min } = Math;
     const solid = (settings = {}) => mesh.execute({
-        inputs: { width: 1, height: 1, depth: 1, ...settings }, config: { shape: "Box", divisions: settings.shape === "Sphere" ? 32 : 4, ...settings },
+        inputs: { width: 1, height: 1, depth: 1, divisions: settings.shape === "Sphere" ? 32 : 4, ...settings }, config: { shape: "Box", ...settings },
     });
     let seed = 7;
     const random = (from = 0, to = 1) => from + (to - from) * (seed = seed * 16807 % 2147483647) / 2147483647;
@@ -61,174 +58,6 @@ async fn library(code: &str) -> Value {
     engine.register("probe", source).await.unwrap();
     let none = Values::new();
     engine.execute("probe", &none, &none).unwrap()["result"].clone()
-}
-
-struct Bench {
-    live: LiveGraph,
-    graph: Value,
-}
-
-impl Bench {
-    async fn new() -> Self {
-        let prelude = include_str!("../src/prelude.js");
-        let mut engine = Engine::for_editor(prelude, Duration::from_secs(5)).unwrap();
-        for kind in [
-            "attach-to-surface",
-            "mesh",
-            "transform-3d",
-            "shape",
-            "color",
-            "paint",
-            "fixed",
-        ] {
-            engine.register(kind, library_node(kind)).await.unwrap();
-        }
-        let graph = json!({
-            "nodes": [
-                {"id":"solid","kind":"mesh","config":{"divisions":4}},
-                {"id":"holder","kind":"transform-3d","config":{}},
-                {"id":"dot","kind":"shape","config":{"shape":"ellipse","width":120,"height":120}},
-                {"id":"red","kind":"color","config":{"color":[1,0,0]}},
-                {"id":"paint","kind":"paint","config":{"width":0}},
-                {"id":"pin","kind":"attach-to-surface","config":{}},
-            ],
-            "connections": [],
-        });
-        let live = engine
-            .live(&serde_json::from_value(graph.clone()).unwrap())
-            .unwrap();
-        let mut bench = Self { live, graph };
-        for (from, to) in [
-            (["dot", "path"], ["paint", "path"]),
-            (["red", "color"], ["paint", "fill0"]),
-            (["solid", "mesh"], ["pin", "mesh"]),
-            (["solid", "faces"], ["pin", "faces"]),
-            (["holder", "transform"], ["pin", "parent"]),
-            (["paint", "drawing"], ["pin", "drawing0"]),
-        ] {
-            bench.wire(from, to);
-        }
-        bench.refresh();
-        bench
-    }
-
-    fn wire(&mut self, from: [&str; 2], to: [&str; 2]) {
-        let end = |[node, port]: [&str; 2]| json!({"node": node, "port": port});
-        self.unplug(to);
-        let wires = self.graph["connections"].as_array_mut().unwrap();
-        wires.push(json!({"from": end(from), "to": end(to)}));
-    }
-    fn unplug(&mut self, [node, port]: [&str; 2]) {
-        let wires = self.graph["connections"].as_array_mut().unwrap();
-        wires.retain(|wire| wire["to"]["node"] != node || wire["to"]["port"] != port);
-    }
-
-    fn feed(&mut self, port: &str, value: Value) {
-        let id = format!("fixed-{port}");
-        let nodes = self.graph["nodes"].as_array_mut().unwrap();
-        nodes.retain(|node| node["id"] != id);
-        nodes.push(json!({"id": id, "kind": "fixed", "config": {"value": value}}));
-        self.wire([&id, "value"], ["pin", port]);
-        self.refresh();
-    }
-
-    fn config(&mut self, id: &str) -> &mut Value {
-        let nodes = self.graph["nodes"].as_array_mut().unwrap();
-        &mut nodes.iter_mut().find(|node| node["id"] == id).unwrap()["config"]
-    }
-    fn set(&mut self, id: &str, patch: &Value) {
-        for (key, value) in patch.as_object().unwrap() {
-            self.config(id)[key] = value.clone();
-        }
-        self.refresh();
-    }
-
-    fn refresh(&mut self) {
-        let graph: Graph = serde_json::from_value(self.graph.clone()).unwrap();
-        self.live.update(&graph).unwrap();
-        let ids: Vec<_> = graph.nodes.into_iter().map(|node| node.id).collect();
-        self.live.refresh(&ids).unwrap();
-        let errors = self.live.errors();
-        assert!(errors.is_empty(), "{errors:?}");
-        let frame = look(&mut self.live, &["pin".into()], None);
-        let card = &frame.displays["pin"];
-        assert!(card["error"].is_null(), "{card}");
-    }
-
-    fn output(&self, port: &str) -> &Value {
-        &self.live.results()["pin"][port]
-    }
-
-    fn touched(&self) -> Vec<i64> {
-        let pieces = self.output("pieces").as_array().unwrap().iter();
-        pieces.map(|p| p["face"].as_i64().unwrap()).collect()
-    }
-}
-
-fn cross(a: Vec3, b: Vec3) -> Vec3 {
-    [
-        a[1] * b[2] - a[2] * b[1],
-        a[2] * b[0] - a[0] * b[2],
-        a[0] * b[1] - a[1] * b[0],
-    ]
-}
-
-#[tokio::test]
-async fn a_pin_keeps_its_place_and_direction_on_a_moving_face() {
-    let mut bench = Bench::new().await;
-    let faces: [(Vec3, Vec3); 6] = [
-        ([1., 0., 0.], [0., 1., 0.]),
-        ([0., 0., -1.], [0., 1., 0.]),
-        ([-1., 0., 0.], [0., 1., 0.]),
-        ([0., 0., 1.], [0., 1., 0.]),
-        ([1., 0., 0.], [0., 0., -1.]),
-        ([1., 0., 0.], [0., 0., 1.]),
-    ];
-    let mut kept = Value::Null;
-    for (i, [w, h, d]) in [[1., 1., 1.], [2., 0.6, 1.4]].into_iter().enumerate() {
-        bench.set("solid", &json!({"width": w, "height": h, "depth": d}));
-        for (turn, scale, shift) in [
-            ([0., 0., 0.], [1., 1., 1.], [0., 0., 0.]),
-            ([30., -70., 10.], [1., 1., 1.], [3., 1., -2.]),
-            ([-160., 200., 45.], [2., 0.5, 1.5], [0., -4., 0.]),
-        ] {
-            bench.set(
-                "holder",
-                &json!({"rotation": turn, "scale": scale, "position": shift}),
-            );
-            let carry = |v: Vec3| -> Vec3 {
-                let [x, y, z] = [0, 1, 2].map(|k| v[k] * scale[k]);
-                let [(sx, cx), (sy, cy), (sz, cz)] = turn.map(|n: f64| n.to_radians().sin_cos());
-                let (y, z) = (cx * y - sx * z, sx * y + cx * z);
-                let (x, z) = (cy * x + sy * z, -sy * x + cy * z);
-                [cz * x - sz * y, sz * x + cz * y, z]
-            };
-            for (id, (right, up)) in faces.into_iter().enumerate() {
-                let (u, v, angle) = (0.15 + 0.1 * id as f64, 0.8, 25. * id as f64);
-                bench.set("pin", &json!({"face": id, "u": u, "v": v, "angle": angle}));
-                let out = cross(right, up);
-                let place = [0, 1, 2].map(|k| {
-                    let half = [w, h, d][k] / 2.;
-                    half * (out[k] + (2. * u - 1.) * right[k] + (2. * v - 1.) * up[k])
-                });
-                let (s, c) = angle.to_radians().sin_cos();
-                let x = [0, 1, 2].map(|k| c * right[k] + s * up[k]);
-                let y = [0, 1, 2].map(|k| c * up[k] - s * right[k]);
-                let found = bench.output("transform").clone();
-                let origin = [0, 1, 2].map(|k| carry(place)[k] + shift[k]);
-                close(vec3(&found["origin"]), origin, 1e-6);
-                assert_eq!(found["origin"], *bench.output("position"));
-                for (key, axis) in [("x", x), ("y", y), ("z", out)] {
-                    close(vec3(&found[key]), carry(axis), 1e-6);
-                }
-                if (i, id) == (1, 5) {
-                    let pieces = bench.output("pieces").clone();
-                    assert!(kept.is_null() || kept == pieces);
-                    kept = pieces;
-                }
-            }
-        }
-    }
 }
 
 #[tokio::test]
@@ -263,10 +92,13 @@ async fn a_pin_walks_over_every_edge_and_back_without_a_step() {
         }
         const { faces } = solid({ width: 2, height: 0.7 }), rounds = [0, 1, -1, 25000].map(n => locate(faces, { face: 2, u: 0.3 + 3 * n, v: 0.6 }));
         const corner = locate(solid().faces, { face: 0, u: 1.5, v: 1.5 }), told = ({ face, u, v, turn }) => [face, u, v, ...turn];
-        return { checked, jump, turn, bend, drift, rounds: rounds.map(told), corner: told(corner) };"#,
+        const box = solid(), pinned = pose(box.mesh, locate(box.faces, { face: 1, u: 1, v: 0.25 }), 90);
+        return { checked, jump, turn, bend, drift, pinned, rounds: rounds.map(told), corner: told(corner) };"#,
     )
     .await;
     assert_eq!(result["checked"], 4 * 6 * 4 * 4);
+    close(vec3(&result["pinned"]["origin"]), [0.5, -0.25, -0.5], 1e-6);
+    close(vec3(&result["pinned"]["x"]), [0., 1., 0.], 1e-6);
     for (key, most) in [
         ("jump", 1e-5),
         ("turn", 1e-6),
@@ -540,7 +372,7 @@ async fn a_missing_value_takes_along_only_what_needs_it() {
     let flat = ([false, false], Some(1), Some(4));
     assert_eq!(found(json!({}), json!({})), flat);
     assert_eq!(found(json!({"sheet": "Clear"}), json!({})).2, Some(1));
-    for key in ["faces", "face", "u", "v", "angle", "scale"] {
+    for key in ["faces", "face", "u", "v", "angle", "scale", "unit"] {
         let nothing = ([false, false], None, None);
         assert_eq!(found(json!({}), json!({key: null})), nothing, "{key}");
     }
@@ -552,92 +384,7 @@ async fn a_missing_value_takes_along_only_what_needs_it() {
     assert_eq!(found(json!({}), json!({"scale": 0})), bare);
     let second = json!({"drawing0": null, "drawing1": sticker});
     assert_eq!(found(json!({}), second), flat);
-    for bad in [
-        json!({"unit": 0}),
-        json!({"unit": null}),
-        json!({"sheet": "Card"}),
-        json!({"view": [0, 91]}),
-    ] {
+    for bad in [json!({"sheet": "Card"}), json!({"view": [0, 91]})] {
         assert!(run(bad.clone(), json!({})).is_err(), "{bad}");
     }
-
-    let mut bench = Bench::new().await;
-    let given = |bench: &Bench| {
-        ["transform", "position", "pieces", "net"].map(|port| !bench.output(port).is_null())
-    };
-    bench.feed("parent", Value::Null);
-    assert_eq!(given(&bench), [false, false, true, true]);
-    bench.unplug(["pin", "parent"]);
-    bench.refresh();
-    assert_eq!(*bench.output("position"), json!([0, 0, 0.5]));
-    bench.feed("scale", Value::Null);
-    assert_eq!(given(&bench), [true, true, false, false]);
-    bench.unplug(["pin", "scale"]);
-    bench.unplug(["pin", "mesh"]);
-    bench.refresh();
-    assert_eq!(given(&bench), [false, false, true, true]);
-    let nodes = bench.graph["nodes"].as_array_mut().unwrap();
-    nodes.push(json!({"id": "plane", "kind": "mesh", "config": {"shape": "Plane"}}));
-    bench.wire(["plane", "mesh"], ["pin", "mesh"]);
-    bench.refresh();
-    assert_eq!(given(&bench), [true; 4]);
-    bench.set("pin", &json!({"face": 3}));
-    assert_eq!(given(&bench), [false, false, true, true]);
-}
-
-#[tokio::test]
-async fn every_change_shows_and_can_be_taken_back() {
-    let mut bench = Bench::new().await;
-    let ports = ["transform", "pieces", "net"];
-    let look = |bench: &Bench| ports.map(|port| bench.output(port).clone());
-    let first = look(&bench);
-    for (node, key, before, after, reached) in [
-        ("dot", "width", "120", "90", "pn"),
-        ("red", "color", "[1, 0, 0]", "[0, 0, 1]", "pn"),
-        ("pin", "face", "0", "4", "tpn"),
-        ("pin", "u", "0.5", "0.9", "tpn"),
-        ("pin", "v", "0.5", "0.4", "tpn"),
-        ("pin", "angle", "0", "20", "tpn"),
-        ("pin", "scale", "1", "0.8", "pn"),
-        ("pin", "scale", "1", "-1", "pn"),
-        ("pin", "unit", "300", "200", "pn"),
-        ("pin", "sheet", "\"Paper\"", "\"Clear\"", "n"),
-        ("pin", "view", "[32, 24]", "[0, 0]", ""),
-        ("holder", "rotation", "[0, 0, 0]", "[9, 0, 0]", "t"),
-        ("solid", "width", "1", "2", "pn"),
-    ] {
-        let mut set = |value: &str| {
-            let value: Value = serde_json::from_str(value).unwrap();
-            bench.set(node, &json!({key: value}));
-            look(&bench)
-        };
-        let now = set(after);
-        let changed = (0..3).filter(|&i| now[i] != first[i]);
-        let changed: String = changed.map(|i| &ports[i][..1]).collect();
-        assert_eq!(changed, reached, "{node} {key} {after}");
-        assert!(set(before) == first, "{node} {key} {before}");
-    }
-}
-
-#[tokio::test]
-async fn cables_lead_the_pin_and_its_artwork_alike() {
-    let mut bench = Bench::new().await;
-    assert_eq!(bench.touched(), [0]);
-    let paper = bench.output("net").clone();
-    for (port, value) in [("face", 1.), ("u", 1.), ("v", 0.25), ("angle", 90.)] {
-        bench.feed(port, json!(value));
-    }
-    close(vec3(bench.output("position")), [0.5, -0.25, -0.5], 1e-6);
-    close(vec3(&bench.output("transform")["x"]), [0., 1., 0.], 1e-6);
-    assert_eq!(bench.touched(), [1, 2]);
-    assert_ne!(*bench.output("net"), paper);
-    let reach = |bench: &Bench| {
-        let knots =
-            &bench.output("pieces")[0]["drawing"]["layers"][0]["path"]["contours"][0]["knots"];
-        let xs = knots.as_array().unwrap().iter();
-        1. - xs.map(|knot| knot[0].as_f64().unwrap()).fold(1., f64::min)
-    };
-    assert!((reach(&bench) - 0.2).abs() < 1e-6);
-    bench.feed("scale", json!(1.5));
-    assert!((reach(&bench) - 0.3).abs() < 1e-6);
 }

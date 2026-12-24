@@ -23,7 +23,7 @@ use crate::{
 
 #[derive(Debug, Error)]
 pub enum Error {
-    #[error("Bun runtime: {0}")]
+    #[error("{0}")]
     Runtime(String),
     #[error("invalid node kind {0:?} (empty or already registered)")]
     InvalidKind(String),
@@ -37,7 +37,7 @@ pub enum Error {
     },
     #[error(transparent)]
     Graph(#[from] GraphError),
-    #[error("execution failed: {0}")]
+    #[error("{0}")]
     Execution(String),
     #[error("invalid data from JavaScript: {0}")]
     Data(#[from] serde_json::Error),
@@ -78,7 +78,7 @@ pub struct Metadata {
     pub accent: u32,
     pub housing: Housing,
     pub delay: Option<String>,
-    pub retain_on_disconnect: Option<String>,
+    pub remembers: bool,
     pub connected: bool,
 }
 
@@ -230,6 +230,7 @@ impl Engine {
         let shapes = crate::graph::InputShapes {
             levels: Vec::new(),
             actual: interface.inputs.clone(),
+            unsure: Vec::new(),
         };
         self.resolve_outputs(kind, kind, &mut interface, &shapes, &[], false)?;
         Ok(interface)
@@ -334,11 +335,7 @@ impl Engine {
         self.ports.inputs.next_round();
         self.ports.outputs.next_round();
         let mut interfaces = BTreeMap::new();
-        for (index, group) in graph
-            .schedule(&self.metadata, previous)?
-            .into_iter()
-            .enumerate()
-        {
+        for (index, group) in graph.schedule()?.into_iter().enumerate() {
             let mut members = Vec::new();
             for mut step in group.steps {
                 let spec = self.declare_step(&step)?;
@@ -376,7 +373,7 @@ impl Engine {
                     }
                     let (step, base) = &members[i];
                     let (mut spec, inputs) =
-                        self.resolve_step(step, base.clone(), &interfaces, Pass::Infer)?;
+                        self.resolve_step(step, base.clone(), &interfaces, previous, Pass::Infer)?;
                     self.collect(step, &mut spec, &inputs);
                     if interfaces
                         .get(&step.node.id)
@@ -407,6 +404,7 @@ impl Engine {
                     &step,
                     base,
                     &interfaces,
+                    previous,
                     if group.feedback {
                         Pass::Feedback
                     } else {
@@ -420,6 +418,7 @@ impl Engine {
                         "kind": step.node.kind,
                         "sources": step.sources,
                         "feedback": group.feedback.then_some(index),
+                        "unsure": inputs.unsure,
                         "spread": inputs.levels.iter().map(|level| &level.ports).collect::<Vec<_>>(),
                         "interface": spec,
                     });
@@ -554,15 +553,30 @@ impl Engine {
         step: &Step<'_>,
         mut interface: Interface,
         upstream: &BTreeMap<String, Interface>,
+        previous: Option<&BTreeMap<String, Interface>>,
         pass: Pass,
     ) -> Result<(Interface, crate::graph::InputShapes), Error> {
         let node = step.node;
         let mut shapes = step.input_shapes(&interface, upstream, matches!(pass, Pass::Infer))?;
-        if let Some((port, shape)) = &step.retained
-            && shapes.actual.get(port) == Some(&crate::Shape::NULL)
-        {
-            shapes.actual.insert(port.clone(), shape.clone());
-            interface.retained_type = Some(shape.clone());
+        if self.metadata[&node.kind].remembers {
+            let last = previous.and_then(|all| all.get(&node.id));
+            for (port, shape) in &mut shapes.actual {
+                if interface.inputs[port] != crate::Shape::Any
+                    || interface.locals.contains_key(port)
+                {
+                    continue;
+                }
+                let nothing = matches!(pass, Pass::Once) || !step.sources.contains_key(port);
+                if nothing
+                    && *shape == crate::Shape::NULL
+                    && let Some(known) = last.and_then(|spec| spec.kept.get(port))
+                {
+                    shape.clone_from(known);
+                }
+                if *shape != crate::Shape::NULL {
+                    interface.kept.insert(port.clone(), shape.clone());
+                }
+            }
         }
         let connected = step
             .sources
@@ -838,7 +852,6 @@ impl LiveGraph {
         cables: BTreeMap<&str, Option<&Endpoint>>,
     ) -> Result<Interface, Error> {
         let mut step = Step {
-            retained: None,
             node,
             sources: BTreeMap::new(),
             open: Default::default(),
@@ -852,9 +865,13 @@ impl LiveGraph {
             }
         }
         let spec = self.engine.declare_step(&step)?;
-        let (mut spec, inputs) =
-            self.engine
-                .resolve_step(&step, spec, &self.interfaces, Pass::Once)?;
+        let (mut spec, inputs) = self.engine.resolve_step(
+            &step,
+            spec,
+            &self.interfaces,
+            Some(&self.interfaces),
+            Pass::Once,
+        )?;
         self.engine.collect(&step, &mut spec, &inputs);
         Ok(spec)
     }

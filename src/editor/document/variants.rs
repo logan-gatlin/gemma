@@ -137,7 +137,7 @@ impl Document {
         if kind(&self.graph, id)? != kind(&clip, main)? {
             return Err("This variant belongs to another node.".into());
         }
-        let mut graph = self.without_unused(id);
+        let graph = self.without_unused(id);
         let brings = |port: &String| {
             let mut wires = clip.connections.iter();
             wires.any(|wire| wire.to.node == main && wire.to.port == *port)
@@ -149,11 +149,6 @@ impl Document {
         let node = nodes.find(|node| node.id == main).ok_or(NODE_GONE)?;
         self.keep_wired(node, id, &graph.connections)?;
         let canvas = self.routes().home(id).map(str::to_owned);
-        if !clip.retained_types.contains_key(main)
-            && let Some(shape) = graph.retained_types.remove(id)
-        {
-            clip.retained_types.insert(main.to_owned(), shape);
-        }
         let seat = Some((main, id));
         let (graph, ids, next_id) = self.merge(graph, clip, seat, canvas.as_deref(), vec![])?;
         self.admit(graph)?;
@@ -295,14 +290,7 @@ mod tests {
     fn cut(doc: &Document, cards: &[&str]) -> Graph {
         let cards: Vec<_> = cards.iter().map(|id| (*id).to_owned()).collect();
         let specs = doc.interfaces(&doc.routes());
-        excerpt(
-            &doc.graph,
-            &specs,
-            |kind| doc.live.metadata(kind),
-            &cards,
-            false,
-        )
-        .0
+        excerpt(&doc.graph, &specs, &cards, false).0
     }
 
     fn node<'a>(doc: &'a Document, id: &str) -> &'a Node {

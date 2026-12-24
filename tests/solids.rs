@@ -313,7 +313,7 @@ async fn library(code: &str) -> Value {
           beside: path(disk(30, {{ position: [40, 10] }})), ribbon: path(d.line({{ width: 60, height: 0 }})),
         }};
         const run = (node, inputs, config) => node.execute({{
-          inputs: {{ depth: 100, roll: 0, start: 0, end: 1, ...inputs }}, config: {{ ...node.config, ...config }},
+          inputs: {{ depth: 100, roll: 0, start: 0, end: 1, divisions: node.inputs.divisions.value, ...inputs }}, config: {{ ...node.config, ...config }},
         }});
         const vector = (data, i) => [data[3 * i], data[3 * i + 1], data[3 * i + 2]];
         function columns({{ mesh }}) {{
@@ -492,10 +492,10 @@ async fn the_solids_cover_what_paint_covers() {
           leaf: path({ closed: true, knots: [d.knot([-150, 0], [110, 45], [110, -45]), d.knot([150, 0], [-110, -45], [-110, 45])] }),
           needle: path(d.polyline([[-150, -30], [150, -30], [-145.4, 22]])), wave: path(d.through([[-180, -60], [-60, 60], [60, -60], [180, 60]])),
         };
-        const filled = Object.entries(outlines).map(([name, path]) => [name, facing(run(extrude, { path }, { divisions: 32 })), covered({ path, fill: black })]);
+        const filled = Object.entries(outlines).map(([name, path]) => [name, facing(run(extrude, { path, divisions: 32 })), covered({ path, fill: black })]);
         const profile = path(d.line({ width: 40, height: 0 }));
         const stroked = Object.entries(lines).flatMap(([name, path]) => Object.keys({ miter: 0, round: 0, bevel: 0 }).map(join =>
-          [name + " " + join, facing(run(sweep, { path: d.transform(path, [0.9, 0, 0, 0.9, 0, 0]), profile }, { join, divisions: 32 })),
+          [name + " " + join, facing(run(sweep, { path: d.transform(path, [0.9, 0, 0, 0.9, 0, 0]), profile, divisions: 32 }, { join })),
             covered({ path: d.transform(path, [0.9, 0, 0, 0.9, 0, 0]), stroke: { ...stroke, join } })]));
         return { filled, stroked };"#,
     )
@@ -1134,10 +1134,7 @@ async fn paths_without_an_area_or_a_length_leave_an_empty_surface() {
         assert!(error.contains(message), "{error}");
     }
     for (kind, bad) in [
-        ("extrude", json!({"divisions":0})),
-        ("extrude", json!({"divisions":33})),
         ("extrude", json!({"view":[0, 91]})),
-        ("sweep", json!({"divisions":1.5})),
         ("sweep", json!({"join":"Sharp"})),
         ("sweep", json!({"roll":null})),
     ] {

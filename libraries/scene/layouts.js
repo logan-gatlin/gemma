@@ -1,6 +1,5 @@
 import { number, string, struct, transforms, vector } from "@gemma/core";
 import { measure } from "@gemma/graphics";
-import { positionOf } from "@gemma/motion/elements.js";
 
 const { abs, atan2, floor, max, PI } = Math;
 export const limit = 10_000;
@@ -9,8 +8,7 @@ export const element = struct({
   id: string(), order: number(), index: number(), position: vector(3), rotation: vector(3),
 }, "place");
 
-export const layouts = ["Line", "Ring", "Grid"];
-const kindOf = (layout, guide) => guide === undefined ? layout : Array.isArray(guide) ? "Points" : "Path";
+export const layouts = ["Line", "Ring", "Grid", "Path"];
 
 const whole = n => max(0, floor(n));
 export const total = (kind, { count, rows }) => kind === "Grid" ? whole(count) * whole(rows) : whole(count);
@@ -68,44 +66,15 @@ function share(rulers, count) {
   return shares;
 }
 
-function points({ guide, plane }) {
-  const given = key => guide.map(point => point?.[key]), some = list => list.some(value => value !== undefined);
-  const ids = given("id").map(id => typeof id === "number" ? String(id) : id), orders = given("order"), rotations = given("rotation");
-  if (some(ids)) {
-    if (!ids.every(id => typeof id === "string")) return "ID missing";
-    if (new Set(ids).size < ids.length) return "ID repeated";
-  }
-  if (some(orders) && !orders.every(Number.isFinite)) return "Order missing";
-  const result = [];
-  for (const [i, point] of guide.entries()) {
-    const position = positionOf(point), rotation = rotations[i] ?? 0;
-    if (!position) return "Position missing";
-    const { lay, turn } = (point.position ?? point).length === 3 ? { ...planes.Wall, lay: at => at } : planes[plane];
-    const angles = typeof rotation === "number" ? turn(rotation) : rotation;
-    if (angles.length !== 3 || !angles.every(Number.isFinite)) return "Rotation missing";
-    result.push({ id: ids[i] ?? String(i), order: orders[i] ?? i, position: lay(position), rotation: angles });
-  }
-  return result;
-}
-
 export function arrange({ layout, guide, ...settings }) {
-  if (guide === null) return {};
-  const kind = kindOf(layout, guide), { plane, turn, position } = settings, { lay, turn: turnBy } = planes[plane];
-  if (Object.values(settings).includes(null)) return { kind };
-  if ((kind === "Points" ? guide.length : total(kind, settings)) > limit) return { kind, fault: "At most " + limit.toLocaleString("en") };
-  let places;
-  if (kind === "Points") {
-    places = points({ guide, plane });
-    if (typeof places === "string") return { kind, fault: places };
-  } else {
-    const origin = guide ? [0, 0, 0] : originOf(position, plane);
-    places = stands[kind]({ ...settings, guide }).map(({ id, at, lean }, order) =>
-      ({ id, order, position: lay(at).map((n, axis) => n + origin[axis]), rotation: turnBy(lean) }));
-  }
+  const { plane, turn, position } = settings, { lay, turn: turnBy } = planes[plane];
+  if (Object.values(settings).includes(null) || layout === "Path" && !guide) return {};
+  if (total(layout, settings) > limit) return { fault: "At most " + limit.toLocaleString("en") };
+  const origin = layout === "Path" ? [0, 0, 0] : originOf(position, plane), places = stands[layout]({ ...settings, guide });
   const last = max(1, places.length - 1), tidy = v => v.map(n => n + 0);
-  const elements = places.map(({ id, order, position, rotation }, i) => ({
-    id, order, index: i / last, position: tidy(position), rotation: turn === "Upright" ? [0, 0, 0] : tidy(rotation),
+  const elements = places.map(({ id, at, lean }, i) => ({
+    id, order: i, index: i / last, position: tidy(lay(at).map((n, axis) => n + origin[axis])),
+    rotation: turn === "Upright" ? [0, 0, 0] : tidy(turnBy(lean)),
   }));
-  if (!elements.every(({ position }) => position.every(n => abs(n) < 1e30))) return { kind, fault: "Too large" };
-  return { kind, elements };
+  return elements.every(({ position }) => position.every(n => abs(n) < 1e30)) ? { elements } : { fault: "Too large" };
 }

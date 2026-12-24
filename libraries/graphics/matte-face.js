@@ -39,13 +39,12 @@ const band = context => instruments.numberFace(context, "edge", { width: wide, h
     p.draw.rect(edge - reach, 5, 2 * reach, high, { fill: "#ffb45c40" });
   }
   for (const side of reach ? [-1, 1] : [1]) p.line(edge + side * reach, 6, edge + side * reach, 4 + high, color, 2);
-  p.text(p.width - 10, 20, "Edge width", low, 11, "end");
-  p.number(value, { x: right + 12, y: 36, width: p.width - right - 22, size: 16, slots: 1, compact: true, color, unit: "%", entry });
+  p.number(value, { x: right + 12, y: p.height / 2, width: p.width - right - 22, size: 16, slots: 1, compact: true, color, unit: "%", entry });
 });
 
 export function face(context, models) {
-  const { ports: { image, mask: rough }, config, busy, report, error, output } = context;
-  const picture = output("image"), files = picture ? [] : absent(models, !!rough, config.edge), size = `Download ${Math.round(megabytes(files))} MB`;
+  const { ports: { image, mask: rough }, busy, report, error, output } = context;
+  const picture = output("image"), files = picture ? [] : absent(models, !!rough, instruments.sample(context, "edge")), size = `Download ${Math.round(megabytes(files))} MB`;
   const missing = instruments.lacking(context.ports);
   let fault = [image, rough].map(port => port?.value && mediaError(port.value)).find(Boolean);
   const running = busy && !missing && !fault, idle = !missing && !running && !picture;

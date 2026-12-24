@@ -2,10 +2,9 @@ function pictures() {
   const rim = 5, foot = 14, size = { width: 266, height: 154 };
 
   function complain(p, text, width, height) {
-    const found = /\berror: ([^\n]+)/.exec(text)?.[1] ?? text.split("\n")[0].replace(/^((\w*Error|texture|WGSL): )+/, "");
     const lines = [""], type = 13, leading = 17, most = Math.max(1, Math.min(5, Math.floor((height - 8) / leading)));
     if (width < 120) lines[0] = "Failed";
-    else for (const word of found.split(/\s+/)) {
+    else for (const word of text.split("\n")[0].split(" ")) {
       const line = lines.at(-1);
       if (line && type * instruments.measure(line + " " + word) > width - 20) lines.push(word);
       else lines[lines.length - 1] = line ? line + " " + word : word;

@@ -5,7 +5,7 @@ use std::{
     path::{Path, PathBuf},
     time::{Duration, SystemTime},
 };
-use tempfile::NamedTempFile;
+use tempfile::{NamedTempFile, TempDir};
 
 const RECENT: Duration = Duration::from_secs(3);
 
@@ -60,15 +60,24 @@ pub(super) fn same_file(a: &Path, b: &Path) -> bool {
         .is_ok_and(|a| b.canonicalize().is_ok_and(|b| a == b))
 }
 
-pub(super) fn blank(folder: &Path) -> io::Result<NamedTempFile> {
+#[cfg_attr(not(unix), allow(unused_variables))]
+fn unfinished(mode: u32) -> tempfile::Builder<'static, 'static> {
     let mut options = tempfile::Builder::new();
     options.prefix(".gemma-");
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt as _;
-        options.permissions(fs::Permissions::from_mode(0o666));
+        options.permissions(fs::Permissions::from_mode(mode));
     }
-    options.tempfile_in(folder).map_err(plain)
+    options
+}
+
+pub(super) fn blank(folder: &Path) -> io::Result<NamedTempFile> {
+    unfinished(0o666).tempfile_in(folder).map_err(plain)
+}
+
+pub(super) fn stage(folder: &Path) -> io::Result<TempDir> {
+    unfinished(0o777).tempdir_in(folder).map_err(plain)
 }
 
 pub(super) fn rights(path: &Path) -> io::Result<fs::Permissions> {
@@ -80,10 +89,10 @@ pub(super) fn rights(path: &Path) -> io::Result<fs::Permissions> {
 }
 
 fn plain(error: io::Error) -> io::Error {
-    match error.to_string().split_once(" at path ") {
-        Some((reason, _)) => io::Error::new(error.kind(), reason),
-        None => error,
-    }
+    let said = error.to_string();
+    let said = said.split(" at path ").next().unwrap_or(&said);
+    let said = said.split(" (os error ").next().unwrap_or(said);
+    io::Error::new(error.kind(), said)
 }
 
 #[derive(Default)]
@@ -138,6 +147,20 @@ mod tests {
     fn age(path: &Path) {
         let time = SystemTime::now() - Duration::from_secs(60);
         fs::File::open(path).unwrap().set_modified(time).unwrap();
+    }
+
+    #[test]
+    fn a_file_that_cannot_be_made_tells_only_why() {
+        let gone = Path::new("target/no such folder");
+        for made in [blank(gone).map(drop), stage(gone).map(drop)] {
+            let error = made.unwrap_err();
+            assert_eq!(error.kind(), io::ErrorKind::NotFound);
+            let said = error.to_string();
+            assert!(
+                !said.contains(".gemma-") && !said.contains("os error"),
+                "{said}"
+            );
+        }
     }
 
     #[test]

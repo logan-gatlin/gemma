@@ -1,6 +1,6 @@
 ((memory) => (api) => {
   "use strict";
-  const { lists, light, buffers, Undrawn, trace, fail } = api;
+  const { lists, light, buffers, Undrawn, Retold, trace, fail } = api;
   const ROOM = [520, 300], LEAST = 128, SLACK = 64 * 1024 * 1024, TAPS = 3;
   const [DONE, CROWDED, LOST] = [1, -3, -4];
   const troubles = {
@@ -18,7 +18,7 @@
   const patiences = { tick: 1500, thread: 10_000, export: 90_000 };
   let taken = 0, fresh = 0, round = 0, patience = patiences.tick;
 
-  const trouble = passing => Object.assign(Error(troubles[passing]), { passing });
+  const trouble = passing => ({ message: troubles[passing], passing });
   const words = bytes => new TextDecoder().decode(bytes.slice()).replace(/\0+$/, "").trim();
 
   function wait(cells, cell, old) {
@@ -30,7 +30,7 @@
     const status = wait(cells, 0, 0);
     if (status === DONE) return true;
     if (status === LOST) return false;
-    throw status === CROWDED ? trouble("crowded") : Object.assign(Error(words(note)), { program: Atomics.load(cells, 1) });
+    throw status === CROWDED ? trouble("crowded") : { message: words(note), program: Atomics.load(cells, 1) };
   }
 
   function formatOf(name) {
@@ -320,7 +320,7 @@
     if (!handle?.texture || !buffers.has(handle)) fail("glance", "expected a picture");
     const data = buffers.get(handle), view = data instanceof Seen ? data.view : look(handle, ROOM, true);
     const error = data instanceof Seen ? data.error : view.error;
-    if (error) throw Error(error);
+    if (error) throw new Retold(error);
     if (!view) return null;
     formatOf(format);
     const { width, height, format: own, data: samples } = view;
@@ -330,7 +330,7 @@
   function faultOf(handle) {
     const data = buffers.get(handle);
     if (!(data instanceof Seen)) return look(handle, ROOM, true).error ?? null;
-    if (data.error && !data.failed) throw Error(data.error);
+    if (data.error && !data.failed) throw new Retold(data.error);
     return data.error ?? null;
   }
 

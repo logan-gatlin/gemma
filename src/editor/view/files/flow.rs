@@ -245,7 +245,7 @@ impl Flow {
     pub fn not_made(&mut self, path: &Path, reason: &str) -> Next {
         self.trouble = Some(Trouble {
             title: format!("Could not make {}", names::known(path)),
-            reason: names::reason(reason),
+            reason: reason.into(),
             ways: &[Command::New],
         });
         self.step = self.home();
@@ -405,11 +405,11 @@ impl Flow {
             (Err(Failure::Unsaved(reason)), Request::Open { path, .. }) => {
                 return self.ask(Question::Discard {
                     path: path.clone(),
-                    reason: names::reason(&reason),
+                    reason,
                     rescue,
                 });
             }
-            (Err(Failure::Unsaved(reason) | Failure::Other(reason)), _) => names::reason(&reason),
+            (Err(Failure::Unsaved(reason) | Failure::Other(reason)), _) => reason,
         };
         if let Some(Then::Close(given)) = self.then.take() {
             let failed = Some((request, reason));

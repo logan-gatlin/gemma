@@ -1,11 +1,12 @@
 import { instruments } from "@gemma/core";
 import { measure } from "@gemma/graphics";
 import { paintSolid, rimsOf, sight, thinned } from "./solid-view.js";
+import { stepsOf } from "./surface.js";
 import { capId, carry, kept, rails, rolled, sections, tracks, wallId } from "./solids.js";
 
 const { PI, abs, cos, hypot, max, min, sin } = Math;
 const finest = 8, mostCells = 3000, closest = 3;
-const shown = ({ divisions }) => min(divisions, finest);
+const shown = ({ divisions }) => min(stepsOf(divisions) ?? finest, finest);
 
 export const guides = kept(path => path.contours.map(measure).find(way => way.length > 0));
 

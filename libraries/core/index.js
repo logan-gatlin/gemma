@@ -13,8 +13,6 @@ export function input(shape, value) {
 }
 
 export function role(name, port) {
-  if (!["required", "override", "optional"].includes(name))
-    throw TypeError("role must be required, override or optional");
   return { role: name, port };
 }
 
@@ -27,7 +25,16 @@ export function components(...names) {
 }
 
 export function rgb() {
-  return components("r", "g", "b");
+  return { ...components("r", "g", "b"), color: true };
+}
+
+export function rgba() {
+  return { ...components("r", "g", "b", "a"), color: true };
+}
+
+export function mustMatch(names, a, b) {
+  if (a.length !== b.length)
+    throw `${names[0]} has ${a.length} ${a.length === 1 ? "item" : "items"}, but ${names[1]} has ${b.length}.`;
 }
 
 export function texture(options = {}) {
@@ -124,6 +131,8 @@ export function mapLength(shape, transform) {
 }
 
 export const members = shape => shape.union ? shape.union.flatMap(members) : shape.literal === null ? [] : [shape];
+
+export const inWords = (shape, form = "one") => "\ue000" + JSON.stringify({ [form]: shape }) + "\ue001";
 
 export const isList = shape => members(shape).some(({ items, vector }) => items !== undefined && !vector);
 

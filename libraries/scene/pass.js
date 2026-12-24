@@ -11,6 +11,10 @@ let worker, serial = 0, used = 0, sent = 0, losses = 0, room = Infinity, restles
 const kinds = { 1: "f32", 2: "vec2f", 3: "vec3f", 4: "vec4f" };
 const gray = format => format === "r8" || format === "r32f";
 const samplesOf = handle => readBuffer(handle, handle.texture.format);
+const bytesOf = handle => {
+  const { buffer, byteOffset, byteLength } = samplesOf(handle);
+  return new Uint8Array(buffer, byteOffset, byteLength);
+};
 const listOf = value => typeof value === "number" ? [value] : Array.from(value);
 
 function pack(settings) {
@@ -95,7 +99,7 @@ function start() {
     worker.postMessage({ signals, note, card: budget.card, light: light.edges });
     worker.unref();
   } catch (error) {
-    new TextEncoder().encodeInto("This picture needs WebGPU. " + error, note);
+    new TextEncoder().encodeInto("This picture needs WebGPU. " + error.message, note);
     Atomics.store(signals, KIND, -1);
   }
 }
@@ -195,9 +199,9 @@ function find(id) {
 function load(picture, loads) {
   const { id, recipe, handle, stored, lost } = actual(picture);
   if (loads.has(id) || stored || lost || find(id)) return;
-  loads.set(id, recipe ? null : samplesOf(handle));
+  loads.set(id, recipe ? null : bytesOf(handle));
   if (!recipe) return;
-  if (recipe.program.error) throw Error(recipe.program.error);
+  if (recipe.program.error) throw recipe.program.error;
   if (recipe.mesh) interleave(recipe.mesh);
   for (const image of recipe.images) if (image) load(pictureOf(image), loads);
 }
@@ -220,7 +224,7 @@ function plan(picture) {
     else if (picture.lost) return null;
     else if (!recipe) {
       if (batch.spills.some(spill => spill.id === id)) flush();
-      uploads.push({ id, width, height, format, ...(stored ? { slot: stored } : { data: loads.get(id) ?? samplesOf(handle) }) });
+      uploads.push({ id, width, height, format, ...(stored ? { slot: stored } : { data: loads.get(id) ?? bytesOf(handle) }) });
       add(id, { handle, picture, size: weigh(texture), sure: true });
     } else {
       const { images, mesh, program, job, made } = recipe;
@@ -296,7 +300,7 @@ class Picture {
     return [...images, mesh].filter(Boolean);
   }
   ask(work, { width, height, format }, bytes) {
-    if (Atomics.load(signals, KIND) < 0) throw Error(card.words(note));
+    if (Atomics.load(signals, KIND) < 0) throw card.words(note);
     const slot = slotOf(bytes);
     batch.reads.push({ id: work.id, slot, width, height, format });
     return slot;
@@ -405,7 +409,7 @@ function programOf(job, mesh, targets) {
 
 function outputs(width, height, job, images, mesh, formats, fallback, previews = {}) {
   if (![width, height].every(n => Number.isInteger(n) && n > 0 && n <= 8192))
-    throw RangeError(`Expected 1 to 8192 pixels, got ${width} × ${height}`);
+    throw `A picture can have 1 to 8192 pixels a side, not ${width} × ${height}.`;
   const targets = Object.entries(formats).map(([name, format]) => {
     if (!["rgba8", "r32f", "rgba16f"].includes(format)) throw TypeError("Unexpected target format " + format);
     return { id: ++serial, name, format };
@@ -418,7 +422,6 @@ function outputs(width, height, job, images, mesh, formats, fallback, previews =
     const texture = { width, height, format }, picture = Object.assign(new Picture(texture, id), { recipe });
     if (fallback) picture.cpu = () => {
       drawn ??= fallback.draw();
-      if (!drawn[name]) throw Error("Linear frames require WebGPU.");
       return samplesOf(drawn[name]);
     };
     if (fallback?.names.includes(name)) picture.reference = Object.assign(new Picture(texture), { sampled: true });
@@ -457,7 +460,7 @@ export function passSuffix(settings, count, mesh = false) {
 
 export function pass({ width, height, code, settings = {}, images = [], mesh = null, initialize = "", implicitImages = images.length, deep = false }) {
   const { fields, numbers } = pack(settings);
-  const shader = "diagnostic(off, derivative_uniformity); " + program(code, fields, implicitImages, mesh, initialize);
+  const shader = "diagnostic(off, derivative_uniformity);\n" + program(code, fields, implicitImages, mesh, initialize);
   const fine = deep || images.some(image => image && !image.texture.format.endsWith("8"));
   return outputs(width, height, { code: shader, numbers }, images.slice(), mesh, { image: fine ? "rgba16f" : "rgba8" }).image;
 }

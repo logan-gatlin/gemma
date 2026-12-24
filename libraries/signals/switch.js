@@ -16,7 +16,7 @@ export default {
     <path d="M2 4h10M2 14h4M12 4v10M12 9h4"/><circle cx="6" cy="14" r="1.3"/>
   </svg>`,
   accent: signalUI.logic,
-  name: "Switch", description: "Select by index or use the first non-null value",
+  name: "Switch", description: "Pass on one of several values, by its number or the first that is not empty",
   tags: ["select", "if", "condition", "branch", "choice", "index", "coalesce", "fallback", "seed"],
   config: { index: null, choices: [null, null] },
   validate: {

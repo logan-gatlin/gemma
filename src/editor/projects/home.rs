@@ -1,5 +1,6 @@
 use super::{USUAL, apart, title};
 use crate::editor::{
+    disk,
     project_preview::copy_preview,
     sources::Code,
     stash::{self, Refusal, Trashed, discard},
@@ -152,14 +153,7 @@ pub fn make(folder: &Path, fill: impl FnOnce(&Path) -> io::Result<()>) -> io::Re
         folder.parent().unwrap_or(folder)
     };
     fs::create_dir_all(around)?;
-    let mut options = tempfile::Builder::new();
-    options.prefix(".gemma-");
-    #[cfg(unix)]
-    if !present {
-        use std::os::unix::fs::PermissionsExt as _;
-        options.permissions(fs::Permissions::from_mode(0o777));
-    }
-    let stage = options.tempdir_in(around)?;
+    let stage = disk::stage(around)?;
     fill(stage.path())?;
     fs::create_dir_all(stage.path().join("nodes"))?;
     if present {

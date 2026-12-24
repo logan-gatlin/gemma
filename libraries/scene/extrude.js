@@ -1,5 +1,5 @@
-import { array, input, instruments, integer, number, ui } from "@gemma/core";
-import { Face, Surface } from "./surface.js";
+import { array, input, instruments, number, ui } from "@gemma/core";
+import { Face, stepsOf, Surface } from "./surface.js";
 import { home } from "./viewer.js";
 import { path, polygon } from "@gemma/graphics";
 import { glassWidth, grasp, paintSolid, sight, solidGlass, turnGlass } from "./solid-view.js";
@@ -10,7 +10,7 @@ const { ceil, floor, hypot, log, log10, max, min, round } = Math;
 
 const example = { contours: [polygon({ width: 255, height: 255, sides: 6, corner: 18 })] };
 const solids = kept(extrude, 2);
-const shown = divisions => min(divisions, 16);
+const shown = divisions => min(stepsOf(divisions) ?? 16, 16);
 
 function faultOf(path, section) {
   if (!path) return "Too large";
@@ -55,7 +55,7 @@ function measured({ path, text }, { back, front, beside, ends }, free) {
 
 const pull = side => ({ start, inputs, connected, dx, dy, shift }) => {
   const path = connected.includes("path") ? inputs.path : example;
-  const box = path && sections(path, start.divisions).box, axis = box && along(lookAt(start.view, box, start.depth));
+  const box = path && sections(path, shown(inputs.divisions)).box, axis = box && along(lookAt(start.view, box, start.depth));
   if (!axis || !dx && !dy) return {};
   const travel = (dx * axis.way[0] + dy * axis.way[1]) * grasp / axis.unit * (shift ? 0.1 : 1);
   const step = 10 ** floor(log10((shift ? 0.2 : 2) / axis.unit));
@@ -70,23 +70,24 @@ export default {
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round">
     <path d="M1.8 7.2H10V15.6H1.8ZM1.8 7.2 6.6 2.4H15.6V10.8L10 15.6M10 7.2 15.6 2.4"/>
   </svg>`,
-  inputs: { path: path(), depth: input(number(), 100) },
+  inputs: { path: path(), depth: input(number(), 100), divisions: input(number(), 16) },
   outputs: { mesh: Surface, faces: array(Face) },
-  config: { divisions: 16, view: home },
+  labels: { inputs: { divisions: "Curve steps" } },
+  config: { view: home },
   validate: {
-    divisions: integer({ min: 1, max: 32 }),
     view: v => Array.isArray(v) && v.length === 2 && v.every(Number.isFinite) && Math.abs(v[1]) <= 90,
   },
-  execute({ inputs: { path, depth }, config: { divisions } }) {
-    if (path === null || depth === null) return null;
-    return solids(sections(path, divisions), max(0, depth));
+  execute({ inputs }) {
+    if (Object.values(inputs).includes(null)) return null;
+    const { path, depth, divisions } = inputs;
+    return solids(sections(path, stepsOf(divisions)), max(0, depth));
   },
   actions: { turn: turnGlass, pullBack: pull(-1), pullFront: pull(1) },
   display(context) {
     const { config, ports } = context, preview = !ports.path.connected;
     const given = preview ? example : ports.path.value, path = given && fits(given) ? given : null;
     const depth = instruments.sample(context, "depth");
-    const drawn = path && sections(path, shown(config.divisions));
+    const drawn = path && sections(path, shown(instruments.sample(context, "divisions")));
     const fault = instruments.lacking(ports, preview ? ["depth"] : ["path", "depth"]) ?? faultOf(path, drawn);
     const look = !fault && lookAt(config.view, drawn.box, max(depth, config.depth)), deep = max(0, depth);
     const ruler = look && caliper(look, drawn.box, deep), free = !ports.depth.connected;
@@ -109,7 +110,7 @@ export default {
       ui.column([
         instruments.scaleField(context, "depth", { width: glassWidth, min: 0, step: 10, pitch: 10 }),
         instruments.scaleField(context, "divisions", {
-          label: "Curve steps", width: glassWidth, min: 1, max: 32, format: "integer", span: [1, 32],
+          width: glassWidth, min: 1, max: 32, format: "integer", span: [1, 32],
         }),
       ], { gap: "joined" }),
     ];

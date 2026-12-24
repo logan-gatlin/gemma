@@ -41,19 +41,6 @@ pub fn known(path: &Path) -> String {
     }
 }
 
-pub fn reason(text: &str) -> String {
-    let plain = |line| match str::rsplit_once(line, " at path \"") {
-        Some((reason, path)) if temporary(path) => reason,
-        _ => line,
-    };
-    text.lines().map(plain).collect::<Vec<_>>().join("\n")
-}
-
-fn temporary(path: &str) -> bool {
-    let name = path.rsplit(['/', '\\']).next().unwrap_or_default();
-    path.ends_with('"') && [".tmp", ".gemma-"].iter().any(|own| name.starts_with(own))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -69,28 +56,6 @@ mod tests {
         assert_eq!(halves("~/gemma/examples/lens"), "/examples/lens");
         assert_eq!(halves("~/lens"), "~/lens");
         assert_eq!(halves("/lens"), "/lens");
-    }
-
-    #[test]
-    fn a_reason_keeps_everything_but_the_name_of_a_temporary_file() {
-        let gone = Path::new("target/no such folder/deeper");
-        let error = tempfile::NamedTempFile::new_in(gone).unwrap_err();
-        let real = std::fs::read(gone).unwrap_err().to_string();
-        assert!(error.to_string().contains(".tmp"), "{error}");
-        assert_eq!(reason(&error.to_string()), real);
-        let more = format!("{error}\nThe code is not applied.");
-        assert_eq!(reason(&more), format!("{real}\nThe code is not applied."));
-        for other in [
-            "Permission denied (os error 13)",
-            r#"Bad link at path "/w/beat.json""#,
-            r#"Bad link at path "/w/.tmp/beat.json""#,
-            r#"Expected a node at path "nodes" at line 3"#,
-            "",
-        ] {
-            assert_eq!(reason(other), other);
-        }
-        let windows = r#"Access is denied. (os error 5) at path "C:\\songs\\.gemma-a1B2c3""#;
-        assert_eq!(reason(windows), "Access is denied. (os error 5)");
     }
 
     #[cfg(unix)]

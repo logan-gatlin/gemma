@@ -169,12 +169,7 @@ pub(super) struct Surface {
 }
 
 impl Surface {
-    pub fn new(code: bool, cx: &App) -> Self {
-        let family = if code {
-            cx.theme().mono_font_family.clone()
-        } else {
-            cx.theme().font_family.clone()
-        };
+    pub fn new(code: bool) -> Self {
         Self {
             scroll: Scroll::default(),
             bounds: Bounds::default(),
@@ -182,7 +177,7 @@ impl Surface {
             reveal: true,
             gutter: px(0.),
             preferred_x: None,
-            font: gpui::font(family),
+            font: gpui::font(if code { fonts::CODE } else { fonts::TEXT }),
             font_size: px(if code { 15. } else { 16. }),
             height: px(if code { 22. } else { 24. }),
             revision: None,

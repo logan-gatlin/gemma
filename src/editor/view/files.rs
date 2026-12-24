@@ -210,10 +210,7 @@ impl FileBar {
         }
     }
 
-    fn sync_status(&mut self, mut status: Status) {
-        if let Some(trouble) = &mut status.trouble {
-            trouble.reason = names::reason(&trouble.reason);
-        }
+    fn sync_status(&mut self, status: Status) {
         let over = |own: &Trouble| own.ways == SAVE || own.reason == UNLOADED;
         if self.status.trouble.is_some()
             && status.trouble.is_none()

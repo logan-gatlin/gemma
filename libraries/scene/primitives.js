@@ -110,7 +110,7 @@ function build(shape, size, divisions) {
 const recent = new Map();
 export const largest = 1e30;
 export function surfaceOf(shape, size, divisions) {
-  if (size.includes(null) || Math.max(...size) > largest) return null;
+  if (divisions === null || size.includes(null) || Math.max(...size) > largest) return null;
   const settings = [shape, size.map(n => Math.max(0, n)), divisions];
   return remember(recent, 8, JSON.stringify(settings), () => build(...settings));
 }

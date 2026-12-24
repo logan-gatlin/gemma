@@ -991,7 +991,7 @@ async fn a_picture_that_never_gets_done_switches_off_its_node_and_no_other() {
     };
     let frame = show(&mut live, 0);
     let dark = frame.displays["dark"].to_string();
-    assert!(dark.contains("ink.execute timed out"), "{dark}");
+    assert!(dark.contains("took longer"), "{dark}");
     assert!(frame.displays["lit"].to_string().contains("0,2,3,4"));
     let frame = show(&mut live, 1);
     assert_eq!(frame.errors.keys().collect::<Vec<_>>(), ["ink"]);
@@ -1010,10 +1010,7 @@ async fn a_picture_that_never_gets_done_switches_off_its_node_and_no_other() {
     live.refresh_at(&["ink".into()], Duration::ZERO).unwrap();
     for _ in 0..2 {
         let error = live.read_buffer("ink", "image", None).unwrap_err();
-        assert!(
-            error.to_string().contains("ink.execute timed out"),
-            "{error}"
-        );
+        assert!(error.to_string().contains("took longer"), "{error}");
     }
     graph.nodes[0].config.insert("slow".into(), json!(false));
     live.update(&graph).unwrap();
@@ -1025,7 +1022,7 @@ async fn a_picture_that_never_gets_done_switches_off_its_node_and_no_other() {
     live.update(&graph).unwrap();
     let frame = look(&mut live, &["sketch".into()], None);
     let error = frame.displays["sketch"]["error"].as_str().unwrap();
-    assert!(error.starts_with("sketch.display timed out"), "{error}");
+    assert!(error.contains("It is drawn again"), "{error}");
     live.refresh(&["sketch".into()]).unwrap();
     assert!(live.errors().is_empty(), "{:?}", live.errors());
     assert_eq!(live.results()["sketch"]["n"], 7);

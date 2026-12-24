@@ -180,23 +180,17 @@ impl NodeKind {
         if self.metadata.name_is_default {
             self.metadata.name = self.stem.rsplit('#').next().unwrap().into();
         }
-        if let Some(error) = &mut self.rejected {
-            let path = files.path(stem);
-            let file = path.strip_prefix(&files.project.root).unwrap_or(&path);
-            error.trace = files
-                .read_errors
-                .get(stem)
-                .cloned()
-                .unwrap_or_else(|| format!("{}\n{}", file.display(), error.trace))
-                .into();
+        if let Some(rejected) = &mut self.rejected
+            && let Some(error) = files.read_errors.get(stem)
+        {
+            rejected.trace = error.as_str().into();
         }
         self
     }
 
     fn resolve(live: &mut gemma::LiveGraph, kind: &str, source: &str) -> Result<Self, String> {
         let (interface, raw) = live.template(kind).map_err(Self::diagnostic)?;
-        let display: Arc<Display> =
-            serde_json::from_value(raw).map_err(|e| format!("display: {e}"))?;
+        let display: Arc<Display> = serde_json::from_value(raw).map_err(|e| e.to_string())?;
         if let Some(error) = &display.error {
             return Err(error.clone());
         }
@@ -497,7 +491,7 @@ impl Catalog {
                     entry.runnable(),
                     Some(&self.sources.path(&entry.stem)),
                 )
-                .map_err(|e| e.to_string())?;
+                .map_err(NodeKind::diagnostic)?;
         }
         Ok(())
     }
@@ -568,9 +562,7 @@ impl Catalog {
     ) -> Result<(), String> {
         self.check_templates(files, checks, entries)?;
         Self::check_instances(doc, entries)(&files.ui)?;
-        doc.live
-            .install_ui(&files.ui)
-            .map_err(|e| format!("ui: {e}"))
+        doc.live.install_ui(&files.ui).map_err(|e| e.to_string())
     }
 
     fn check_templates(
@@ -601,7 +593,7 @@ impl Catalog {
                 &candidate
             };
             if let Some(rejection) = &t.rejected {
-                return Err(format!("ui ({}): {}", old.stem, rejection.trace));
+                return Err(format!("{}: {}", old.metadata.name, rejection.trace));
             }
             Arc::make_mut(old).display = t.display.clone();
         }
@@ -612,27 +604,28 @@ impl Catalog {
         doc: &mut Document,
         entries: &Library,
     ) -> impl FnOnce(&str) -> Result<BTreeMap<String, Arc<Display>>, String> + Send + use<> {
-        let ids = doc
-            .graph
-            .nodes
-            .iter()
-            .filter(|n| entries.contains_key(&n.kind))
-            .map(|n| n.id.clone())
-            .collect::<Vec<_>>();
+        let nodes = doc.graph.nodes.iter();
+        let names: BTreeMap<_, _> = nodes
+            .filter_map(|node| {
+                let name = entries.get(&node.kind)?.metadata.name.clone();
+                Some((node.id.clone(), name))
+            })
+            .collect();
+        let ids: Vec<_> = names.keys().cloned().collect();
         let check = doc.live.prepare_ui_check(&ids);
         move |source| {
-            let (old, new) = check(source).map_err(|e| format!("ui: {e}"))?;
+            let (old, new) = check(source).map_err(|e| e.to_string())?;
             let current = old.displays;
             let next = new.displays;
             let mut ready = BTreeMap::new();
             for (id, raw) in next {
                 let display: Display =
-                    serde_json::from_value(raw).unwrap_or_else(|e| Display::failed(&id, &e));
+                    serde_json::from_value(raw).unwrap_or_else(|e| Display::failed(&e));
                 if let Some(error) = &display.error
                     && serde_json::from_value::<Display>(current[&id].clone())
                         .is_ok_and(|old| old.error.is_none())
                 {
-                    return Err(format!("ui: {error}"));
+                    return Err(format!("{}: {error}", names[&id]));
                 }
                 ready.insert(id, Arc::new(display));
             }
@@ -760,7 +753,7 @@ impl Catalog {
                     let entry = &entries[&node.kind];
                     doc.live
                         .register_at(&node.kind, entry.runnable(), Some(&files.path(&entry.stem)))
-                        .map_err(|e| e.to_string())?;
+                        .map_err(NodeKind::diagnostic)?;
                 }
             }
             if !changed {
@@ -769,22 +762,19 @@ impl Catalog {
             match doc.recode(&graph) {
                 Ok(()) => break,
                 Err(gemma::Error::Resolve { id, kind, message }) => {
-                    if !fresh && self.sources.ui != files.ui || files.doubtful() {
-                        return Err(format!("{id}: {message}"));
-                    }
-                    let Some(node) = doc
-                        .graph
-                        .nodes
-                        .iter()
-                        .find(|node| node.id == id && changes.get(&node.kind) == Some(&kind))
-                    else {
-                        return Err(format!("{id}: {message}"));
+                    let shared = !fresh && self.sources.ui != files.ui || files.doubtful();
+                    let mut nodes = doc.graph.nodes.iter();
+                    let node =
+                        nodes.find(|node| node.id == id && changes.get(&node.kind) == Some(&kind));
+                    let Some(node) = node.filter(|_| !shared) else {
+                        let error = gemma::Error::Resolve { id, kind, message };
+                        return Err(doc.failure(error).into());
                     };
                     let old = &node.kind;
                     changes.remove(old);
                     let failed = entries.remove(&kind).unwrap();
                     let mut previous = (*self.entries[old]).clone();
-                    previous.reject(&failed.source, format!("{id}: {message}"));
+                    previous.reject(&failed.source, message);
                     previous.listed = failed.listed;
                     entries.insert(old.clone(), Arc::new(previous));
                 }
@@ -849,7 +839,7 @@ impl Catalog {
                 .map_err(NodeKind::diagnostic)?;
             if entry.rejected.is_none() {
                 NodeKind::resolve(&mut stage, key, entry.runnable())
-                    .map_err(|e| format!("{}: {e}", entry.stem))?;
+                    .map_err(|e| format!("{}: {e}", entry.metadata.name))?;
             }
         }
         Document::new(stage).fit(&doc.loose.whole(&doc.graph))?;

@@ -51,14 +51,12 @@ function sectionOf(field, view) {
     at: far => (far - rise * below) / slope };
 }
 
-const distanceTo = ({ soft, smooth }, share) => soft * (1 - (smooth ? 0.5 - Math.sin(Math.asin(1 - 2 * share) / 3) : share));
-
 function paintField({ draw, trace, path }, field, view, section, weightAt) {
   const { amber } = instruments;
   const wash = share => amber + Math.round(255 * share).toString(16).padStart(2, "0");
   const steps = field.soft > 0 ? levels : 1;
   const bands = Array.from({ length: steps }, (_, i) => ({
-    away: field.soft > 0 ? distanceTo(field, (i + 0.5) / steps) : 0,
+    away: field.soft > 0 ? field.soft * (1 - (i + 0.5) / steps) : 0,
     color: wash(1 - (1 - haze * (i + 1) / steps) / (1 - haze * i / steps)),
   }));
   if (field.normal && !section.way) {
@@ -186,6 +184,7 @@ export function radar({ field, places, weights, chosen, fault, weightAt, free })
   return ui.fixed(width, height, root);
 }
 radar.weight = 0.5;
+radar.height = height;
 
 const knob = 22;
 function mountHandles(root, field, view, section, free) {

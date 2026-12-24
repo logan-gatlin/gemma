@@ -25,6 +25,7 @@ use super::{
     wires::{Flow, Look, Trail},
     *,
 };
+use crate::fonts;
 pub(super) use authoring::Authoring;
 use cables::{Connections, Ports, Ring};
 use cards::Wire;

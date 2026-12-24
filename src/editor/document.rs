@@ -1,3 +1,5 @@
+#[cfg(test)]
+use gemma::words;
 use gemma::{
     Connection, Endpoint, Error, Graph, GraphError, Interface, LiveGraph, Node, Ports, Shape,
     Values,
@@ -7,8 +9,6 @@ use serde_json::json;
 use std::collections::{BTreeMap, HashSet};
 
 use super::stash::Note;
-#[cfg(test)]
-use super::words;
 
 mod clipboard;
 mod fit;
@@ -183,15 +183,6 @@ impl Document {
         loop {
             match self.live.update(candidate) {
                 Ok(()) => {
-                    candidate.retained_types = self
-                        .live
-                        .interfaces()
-                        .iter()
-                        .filter_map(|(id, spec)| {
-                            let shape = spec.retained_type.as_ref()?;
-                            Some((id.clone(), shape.clone()))
-                        })
-                        .collect();
                     self.loose.keep(candidate);
                     self.graph = std::mem::take(candidate);
                     return Ok(());
@@ -1003,6 +994,9 @@ mod tests {
             .unwrap();
         doc.connect(port(&first, "repeated"), port(&downstream, "in0"))
             .unwrap();
+        doc.graph
+            .connections
+            .retain(|wire| wire.from != port("color-2", "color"));
         let new = doc.swap("mix-3", "repeat").unwrap();
         assert_eq!(doc.graph.connections.len(), 2);
         assert!(

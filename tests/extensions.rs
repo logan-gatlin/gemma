@@ -93,6 +93,14 @@ async fn incompatible_or_forged_resources_are_rejected() {
             "createTexture({format:'r32f',width:1,height:1},[NaN])",
         ),
         (
+            "texture()",
+            "createTexture({format:'rgba16f',width:1,height:1},[0,1e6,0,1])",
+        ),
+        (
+            "texture()",
+            "createTexture({format:'rgba16f',width:1,height:1},Float32Array.of(-Infinity,0,0,1))",
+        ),
+        (
             "texture({width:2})",
             "createTexture({width:1,height:1},[0,0,0,0])",
         ),
@@ -374,11 +382,13 @@ async fn a_mesh_of_another_mesh_never_has_to_catch_up_and_takes_up_room_in_a_del
     let mut fill = |path: &[&str]| {
         live.update(&graph(1_000_000, 0.9, path)).unwrap();
         live.reset().unwrap();
-        live.advance_to(Duration::from_secs(1), usize::MAX)
+        let end = Duration::from_secs(1);
+        assert!(live.advance_to(end, usize::MAX).unwrap().reached);
+        live.refresh_at(&["wait".into()], end).unwrap();
+        live.errors().contains_key("wait")
     };
-    let error = fill(&["a", "b", "wait"]).unwrap_err();
-    assert!(error.to_string().contains("queue full at wait"), "{error}");
-    assert!(fill(&["a", "wait"]).unwrap().reached);
+    assert!(fill(&["a", "b", "wait"]));
+    assert!(!fill(&["a", "wait"]));
 }
 
 #[tokio::test]

@@ -1,4 +1,4 @@
-use crate::{Engine, Error, Graph, bun_command};
+use crate::{Engine, Error, Graph, bun_command, words::misread};
 use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
 use std::{
@@ -86,13 +86,22 @@ pub fn package_name(name: &str) -> bool {
     }
 }
 
+pub fn complaints(said: &str) -> String {
+    let errors = said.lines().filter_map(|line| line.strip_prefix("error: "));
+    let errors: Vec<_> = errors.collect();
+    if errors.is_empty() {
+        said.trim().into()
+    } else {
+        errors.join("\n")
+    }
+}
+
 pub fn no_folder(dir: &Path) -> String {
     format!("The folder {} does not exist.", dir.display())
 }
 
 fn parse(manifest: &[u8]) -> Result<Value, String> {
-    let entries: Map<String, Value> =
-        serde_json::from_slice(manifest).map_err(|e| e.to_string())?;
+    let entries: Map<String, Value> = serde_json::from_slice(manifest).map_err(|e| misread(&e))?;
     Ok(entries.into())
 }
 
@@ -470,12 +479,10 @@ impl Project {
                 "--no-progress",
             ])
             .output()
-            .map_err(|e| format!("Cannot restore Bun packages: {e}"))?;
+            .map_err(|e| format!("Could not install packages. {e}"))?;
         if !output.status.success() {
-            return Err(format!(
-                "Bun could not restore packages: {}",
-                String::from_utf8_lossy(&output.stderr).trim()
-            ));
+            let said = String::from_utf8_lossy(&output.stderr);
+            return Err(format!("Could not install packages. {}", complaints(&said)));
         }
         if let Ok(file) = &mut mark {
             let _ = file.set_len(0).and_then(|()| {

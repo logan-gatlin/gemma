@@ -1,6 +1,6 @@
 ((api) => {
   "use strict";
-  const { evaluate, resolveValues, sameValue, emptyOutputs, items, each, holds, begin, tidy } = api;
+  const { evaluate, crowded, resolveValues, sameValue, emptyOutputs, items, each, holds, begin, tidy } = api;
   const MAX_QUEUED = 65536;
   const MAX_BYTES = 128 * 1024 * 1024;
 
@@ -45,13 +45,13 @@
       const replaced = slot.get(id);
       if (replaced && value instanceof Map) value = new Map([...replaced.value, ...value]);
       const bytes = items.weigh(value);
-      this.bytes += bytes - (replaced?.bytes ?? 0);
-      if (!replaced) this.size++;
-      if (this.size > MAX_QUEUED || this.bytes > MAX_BYTES)
-        throw RangeError("Simulation paused. Delay queue full at " + id +
-          ". Reduce the delay or the input rate, then reset.");
+      const size = this.size + (replaced ? 0 : 1), total = this.bytes + bytes - (replaced?.bytes ?? 0);
+      if (size > MAX_QUEUED || total > MAX_BYTES) return false;
+      this.size = size;
+      this.bytes = total;
       slot.set(id, { value, bytes, serial });
       bucket.set(tick, slot);
+      return true;
     }
 
     deliver(tick, samples) {
@@ -117,7 +117,7 @@
         return;
       }
       const sample = evaluate(step, read(step, samples), old, clock, strict, { edited, ticking: true, force });
-      sample.waits?.forEach((lanes, due) => delays.store(step.id, due, lanes));
+      sample.waits?.forEach((lanes, due) => delays.store(step.id, due, lanes) || crowded(step, sample, clock, strict));
       if (step.def.delay !== undefined) sample.arrived = sample.delayTicks === 0 ? delays.serial : old?.arrived;
       if (sample.delayTicks > 0) {
         sample.value = old?.value ?? emptyOutputs(step.outputs);
@@ -125,11 +125,14 @@
         if (prior && prior.until >= time) sample.delayWindow = prior;
         if (!sameValue(sample.pending, old?.pending ?? emptyOutputs(step.outputs))) {
           const due = clock.tick + sample.delayTicks;
-          delays.store(step.id, due, sample.pending);
-          sample.delayWindow = {
+          if (delays.store(step.id, due, sample.pending)) sample.delayWindow = {
             start: sample.delayWindow?.start ?? time,
             until: due / clock.simulationHz,
           };
+          else {
+            sample.pending = old?.pending;
+            crowded(step, sample, clock, strict);
+          }
         }
       }
       samples.set(step.id, sample);

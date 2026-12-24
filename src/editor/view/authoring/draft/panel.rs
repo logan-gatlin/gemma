@@ -221,7 +221,7 @@ impl Draft {
 
     fn status(&self, cx: &Context<Self>) -> Div {
         let (line, col) = self.buffer.position(self.buffer.selection.head);
-        let location = format!("Ln {line}, Col {col}");
+        let location = format!("Line {line}, column {col}");
         let item = |color| {
             row()
                 .gap(px(5.))
@@ -294,7 +294,7 @@ impl Draft {
             .when_some(error.offset, |s, offset| {
                 let (line, col) = self.buffer.position(offset);
                 s.child(
-                    label(format!("Line {line}, col {col}"))
+                    label(format!("Line {line}, column {col}"))
                         .flex_none()
                         .cursor_pointer()
                         .underline()

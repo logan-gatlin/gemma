@@ -92,7 +92,7 @@ pub(super) fn spread<'a>(
     loop {
         let apart = |port: &&String| {
             let (wanted, shape) = (&declared[*port], &given[*port]);
-            let one = |(_, item): (_, Shape)| wanted.accepts(&item);
+            let one = |(_, item): (_, Shape)| item != Shape::Any && wanted.accepts(&item);
             let one_by_one = shape.is_list() && *wanted != Shape::Any && !wanted.is_list();
             one_by_one && shape.items().is_some_and(one)
                 || !wanted.accepts(shape) && wanted.takes(shape)
@@ -127,13 +127,5 @@ impl Interface {
                 *shape = level.collect(shape.clone());
             }
         }
-    }
-
-    pub(crate) fn output_of_one(&self, port: &str) -> Option<Shape> {
-        let mut shape = self.outputs.get(port)?.clone();
-        for _ in &self.spread {
-            shape = shape.items()?.1;
-        }
-        Some(shape)
     }
 }

@@ -278,7 +278,8 @@ fn trouble(worker: &Worker, name: &str) -> Option<Trouble> {
     if worker.stopped() {
         let title = match name {
             "" => "Gemma did not start".into(),
-            name => format!("{name} did not load"),
+            name if worker.never_loaded() => format!("{name} did not load"),
+            name => format!("{name} has stopped"),
         };
         return Some(Trouble {
             title,
@@ -573,7 +574,7 @@ mod tests {
         let (title, reason, ways) = desk.shown();
         assert_eq!(title, "Beat did not load");
         assert!(reason.starts_with("Gemma does not write over it"));
-        assert!(reason.contains("This is not a project: unknown field"));
+        assert!(reason.contains("This is not a project."), "{reason}");
         assert_eq!(ways, [Command::Open]);
         assert!(desk.bar.status.rescue().is_none());
 
@@ -612,7 +613,7 @@ mod tests {
         let (title, reason, ways) = desk.shown();
         assert_eq!(title, "Beat does not load");
         assert!(reason.starts_with("Autosave is paused. "));
-        assert!(reason.contains("it replaces what is on the canvas. This is not a project: EOF"));
+        assert!(reason.ends_with("The file is damaged: the end is missing."));
         assert_eq!(ways, SAVE_AS);
         assert!(!desk.worker.unsaved());
         desk.close(Exit::default());
@@ -645,9 +646,7 @@ mod tests {
         desk.sync();
         let (title, reason, ways) = desk.shown();
         assert_eq!(title, "Your changes are not saved to Beat");
-        assert!(
-            reason.contains("it replaces what is on the canvas. This is not a project: unknown")
-        );
+        assert!(reason.ends_with("it replaces what is on the canvas. This is not a project."));
         assert_eq!(ways, SAVE_AS);
         let reason = reason.to_owned();
         desk.until(|desk| desk.worker.quiet()).await;

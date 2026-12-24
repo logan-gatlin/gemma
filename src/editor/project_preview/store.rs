@@ -1,3 +1,4 @@
+use crate::editor::disk::blank;
 use sha2::{Digest, Sha256};
 use std::{
     fs,
@@ -52,7 +53,7 @@ impl Store {
             return fs::remove_file(file);
         };
         fs::create_dir_all(&self.dir)?;
-        let mut draft = tempfile::NamedTempFile::new_in(&self.dir)?;
+        let mut draft = blank(&self.dir)?;
         draft.write_all(png)?;
         draft.persist(&file)?;
         self.prune(MOST)

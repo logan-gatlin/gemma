@@ -26,9 +26,9 @@ mod sources;
 mod speaker;
 mod stash;
 mod surface;
+mod trace;
 mod view;
 mod wires;
-mod words;
 mod worker;
 mod workspace;
 mod wrap;
@@ -40,7 +40,7 @@ use wires::{PortLayout, WirePath};
 use crate::shot::Scene;
 use document::{NEW_PORT, TOO_FEW};
 use futures::{StreamExt, channel::mpsc::UnboundedReceiver};
-use gemma::{Connection, Endpoint};
+use gemma::{Connection, Endpoint, words};
 use gpui::{
     Bounds, Context, FocusHandle, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
     Pixels, Point, ScrollDelta, Window, point, px, size,
@@ -410,7 +410,6 @@ impl Editor {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        use gpui_component::ActiveTheme as _;
         let focus = cx.focus_handle();
         focus.focus(window, cx);
         cx.observe_window_activation(window, |this, window, cx| {
@@ -453,10 +452,10 @@ impl Editor {
                 }
             }
             let _ = this.update(cx, |editor, cx| {
-                editor
-                    .worker
-                    .reload_error
-                    .get_or_insert_with(|| "JavaScript worker stopped.".into());
+                if !editor.worker.stopped() {
+                    let reason = "Gemma's engine crashed. Open the project again to go on.";
+                    let _ = editor.worker.receive(Reply::Failed(reason.into()));
+                }
                 cx.notify();
             });
         })
@@ -475,7 +474,7 @@ impl Editor {
             library_layouts: HashMap::new(),
             measure_layout: false,
             crowded: false,
-            typography: layout::Typography::new(window, cx.theme().font_family.clone()),
+            typography: layout::Typography::new(window),
             positions: HashMap::new(),
             placed: HashMap::new(),
             order: Vec::new(),

@@ -44,9 +44,9 @@ pub struct Display {
 }
 
 impl Display {
-    pub fn failed(id: &str, error: &serde_json::Error) -> Self {
+    pub fn failed(error: &serde_json::Error) -> Self {
         Self {
-            error: Some(format!("{id}.display: {error}")),
+            error: Some(error.to_string()),
             ..Self::default()
         }
     }

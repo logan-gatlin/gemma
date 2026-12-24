@@ -1,6 +1,6 @@
 ((api) => {
   "use strict";
-  const { io, clocks, probe, sameValue, emptyOutputs, outputs, freezeTree, trace, callbackError,
+  const { io, clocks, probe, sameValue, emptyOutputs, outputs, freezeTree, trace, Retold,
     pack, unpack, perform, spawn, each, pictures } = api;
   const THREADS = 8;
   const IDLE = 30_000;
@@ -32,7 +32,7 @@
       const { run } = thread;
       threads.delete(id);
       clearTimeout(thread.timer);
-      conclude(run, { error: id + ": execute ended its thread" });
+      conclude(run, { error: "The code ended its own thread" });
     }) };
     thread.port.onmessage = ({ data }) => {
       if (data.connect) return thread.connect(data);
@@ -161,7 +161,7 @@
   }
 
   function busy(step, sample) {
-    if (!sample || !step?.def.background) return false;
+    if (!sample || sample.refused || !step?.def.background) return false;
     const { job, inputs } = sample;
     return !job?.last || !!job.run || !!job.result || !same(job.last, { step, inputs });
   }
@@ -209,7 +209,7 @@
     live.state = state;
     each(steps, step => {
       const sample = observed.get(step.id);
-      if (!sample) return;
+      if (!sample || sample.refused) return;
       if (!sample.job) samples.set(step.id, Object.assign(sample, { job: { id: step.id } }));
       want(sample.job, { step, inputs: sample.inputs, tick, hz: live.hz });
     });
@@ -246,7 +246,7 @@
     }
     release(thread, reply.fatal);
     const { value, error, state } = result(run, reply);
-    if (error) throw Object.assign(Error(), { stack: error });
+    if (error) throw new Retold(error);
     draft.state = state;
     draft.timed = reply.timed;
     return value;
@@ -282,13 +282,13 @@
       if (last) leave();
     }
     function stray(error) {
-      if (run) end({ error: trace(callbackError(run.id, "execute", error)), fatal: true });
+      if (run) end({ error: trace(error), fatal: true });
       else console.error(error);
     }
     process.on("uncaughtException", stray);
     process.on("unhandledRejection", stray);
     process.prependListener("exit", code => {
-      if (run) end({ error: run.id + ": execute ended its process with code " + code, fatal: true });
+      if (run) end({ error: "The code ended its own process with code " + code, fatal: true });
     });
     port.onmessage = async ({ data: task }) => {
       if (task === "abort") return run?.controller.abort();
@@ -296,7 +296,7 @@
         last = true;
         return run || leave();
       }
-      const current = run = { id: task.id, controller: new AbortController() };
+      const current = run = { controller: new AbortController() };
       let message;
       pictures.patient(task.patience);
       try {

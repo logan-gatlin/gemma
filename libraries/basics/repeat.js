@@ -1,7 +1,8 @@
-import { any, array, gp, instruments, integer, itemOf, mapLength, number, ui, withGaps } from "@gemma/core";
+import { any, array, gp, input, instruments, itemOf, mapLength, number, ui, withGaps } from "@gemma/core";
 
 const maxItems = 16 * 1024 * 1024;
 const bounds = { min: 1, max: 0xffffffff };
+const countOf = copies => Math.max(bounds.min, Math.min(bounds.max, Math.floor(copies)));
 const width = 212, height = 94, slit = 201, edge = 6, room = slit - edge - 9, gap = 2, apart = 6, rows = { list: 20, tape: 70 };
 
 function outputLength(size, copies) {
@@ -57,16 +58,15 @@ function printer(list, kind, copies, fault) {
 
 export default {
   name: "Repeat",
-  config: { copies: 2 },
-  validate: { copies: integer(bounds) },
-  inputs: { samples: array(any()) },
+  inputs: { samples: array(any()), copies: input(number(), 2) },
   outputs: ({ shapes, config, connected }) => ({
     repeated: connected.includes("samples")
-      ? mapLength(shapes.samples, n => outputLength(n, config.copies))
+      ? mapLength(shapes.samples, n => connected.includes("copies") ? "*" : outputLength(n, countOf(config.copies)))
       : array(number()),
   }),
-  execute({ inputs: { samples }, config: { copies } }) {
-    if (samples === null) return null;
+  execute({ inputs: { samples, copies: given } }) {
+    if (samples === null || given === null) return null;
+    const copies = countOf(given);
     if (copies === 1) return { repeated: samples };
     const size = outputLength(samples.length, copies);
     if (size === "*") return null;
@@ -75,18 +75,19 @@ export default {
       repeated.fill(samples[i], i * copies, (i + 1) * copies);
     return { repeated: withGaps(repeated) };
   },
-  display({ ports, config }) {
-    const samples = ports.samples.value;
-    const fault = samples && outputLength(samples.length, config.copies) === "*" ? "Too many copies" : null;
+  display(context) {
+    const { ports } = context, samples = ports.samples.value;
+    const given = instruments.sample(context, "copies"), copies = given === null ? null : countOf(given);
+    const fault = samples && copies && outputLength(samples.length, copies) === "*" ? "Too many copies" : null;
     return [
-      instruments.mount(ui.fixed(width, height, printer(samples, itemOf(ports.samples.shape), config.copies, fault)), { samples: rows.list }, { repeated: rows.tape }),
-      ui.integer("copies", { label: "Copies", precise: true, ...bounds }),
+      instruments.mount(ui.fixed(width, height, printer(copies && samples, itemOf(ports.samples.shape), copies, fault)), { samples: rows.list }, { repeated: rows.tape }),
+      ui.integer("copies", { precise: true, ...bounds }),
     ];
   },
 
   labels: { inputs: { samples: "List" } },
-  description: "Duplicate each item in a list",
-  tags: ["array", "vector", "copy", "samples"],
+  description: "Repeat each item of a list",
+  tags: ["array", "vector", "copy", "duplicate", "samples"],
   icon: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.7">
     <path d="M6.85 6.85H3q-1.15 0-1.15 1.15v7q0 1.15 1.15 1.15h7q1.15 0 1.15-1.15v-3.85"/>
     <rect x="6.85" y="1.85" width="9.3" height="9.3" rx="1.15"/>

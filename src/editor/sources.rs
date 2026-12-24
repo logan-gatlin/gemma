@@ -182,6 +182,17 @@ pub(super) fn path_of(project: &Project, stem: &str) -> PathBuf {
     project.root.join(format!("nodes/{stem}.js"))
 }
 
+pub(super) fn home_of(project: &Project, stem: &str) -> PathBuf {
+    let owner = split(stem).0;
+    if let Some(package) = project.packages.get(owner) {
+        return package.dir.clone();
+    }
+    match path_of(project, stem).parent() {
+        Some(folder) if !owner.is_empty() => folder.into(),
+        _ => project.root.clone(),
+    }
+}
+
 #[derive(Clone)]
 pub(super) struct Paths {
     pub root: PathBuf,

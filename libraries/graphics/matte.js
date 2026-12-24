@@ -36,14 +36,14 @@ async function separate(job, signal, report) {
 
 export const absent = (models, masked, edge) => models.missing([...masked ? [] : ["subject"], ...edge > 0 ? ["edges"] : []]);
 
-export async function cutOut({ inputs: { image, mask }, config, previous, signal, report }, models) {
-  if (!image || mask === null) return null;
+export async function cutOut({ inputs: { image, mask, edge }, config, previous, signal, report }, models) {
+  if (!image || mask === null || edge === null) return null;
   const pressed = previous && previous.config.start !== config.start;
-  if (!pressed && absent(models, !!mask, config.edge).length) return null;
+  if (!pressed && absent(models, !!mask, edge).length) return null;
   const picture = pixels(image), size = { width: picture.width, height: picture.height };
   const rough = mask && coverage(stencil(mask, opaque(pixels(mask)) ? "Luminance" : "Alpha", pixels), size, { feather: 0 });
   const { data, mask: level } = await separate({
-    module: models.module, picture: { ...size, data: picture.data }, rough, edge: Math.min(4, Math.max(0, config.edge / 100)),
+    module: models.module, picture: { ...size, data: picture.data }, rough, edge: Math.min(4, Math.max(0, edge / 100)),
   }, signal, report);
   return { image: createTexture(size, data), mask: createTexture({ ...size, format: "r8" }, level) };
 }

@@ -85,7 +85,7 @@ fn only_the_slow_nodes_of_a_row_are_switched_off() {
     let frame = look(&mut live, &ids, None);
     assert_eq!(frame.errors.keys().collect::<Vec<_>>(), ["b", "d"]);
     assert!(
-        frame.errors["b"].starts_with("b.execute timed out after 0.3 s."),
+        frame.errors["b"].contains("took longer than 0.3 s"),
         "{}",
         frame.errors["b"]
     );
@@ -156,10 +156,10 @@ fn a_node_that_blocks_the_engine_is_named_and_the_rest_goes_on() {
     assert_eq!(restarts, 1);
     let frame = live.prepare_preview(&ids, None, false)(&mut presenter).unwrap();
     assert_eq!(frame.errors.keys().collect::<Vec<_>>(), ["bad"]);
-    assert!(frame.errors["bad"].starts_with("bad.execute stopped responding"));
+    assert!(frame.errors["bad"].contains("restart its engine. It runs again"));
     let shown = frame.displays["bad"]["error"].as_str().unwrap();
     assert!(
-        shown.starts_with("bad.display stopped responding"),
+        shown.contains("restart its engine. It is drawn again"),
         "{shown}"
     );
     for tick in 20..40 {
@@ -230,7 +230,7 @@ fn a_display_that_ran_out_of_time_tries_again_with_another_value() {
     live.update(&with(5000)).unwrap();
     let frame = show(&mut live);
     let error = frame.displays["view"]["error"].as_str().unwrap();
-    assert!(error.contains("timed out"), "{error}");
+    assert!(error.contains("took longer"), "{error}");
     live.update(&with(6)).unwrap();
     let start = Instant::now();
     let mut frame = show(&mut live);

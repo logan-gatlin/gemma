@@ -6,7 +6,7 @@ export default {
     <path d="M1.5 4.5h4v9h-4M5.5 9h3"/><circle cx="12.7" cy="9" r="4.2" fill="currentColor" stroke="none"/>
   </svg>`,
   accent: "#c5acff",
-  name: "Logic", description: "Combine or invert boolean conditions",
+  name: "Logic", description: "Combine true and false signals, or flip one",
   tags: ["boolean", "and", "or", "xor", "not"],
   inputs: {
     a: boolean(), b: boolean(), op: input(choice(...ops), "AND"),

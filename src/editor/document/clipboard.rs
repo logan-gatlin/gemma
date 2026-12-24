@@ -1,13 +1,12 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-use gemma::{Connection, Endpoint, Graph, Interface, Metadata};
+use gemma::{Connection, Endpoint, Graph, Interface};
 
 use super::{Document, GROUP_GONE, NODE_GONE, groups::free_name, prune_weights};
 
-pub fn excerpt<'a>(
+pub fn excerpt(
     graph: &Graph,
     specs: &BTreeMap<String, Interface>,
-    kinds: impl Fn(&str) -> Option<&'a Metadata>,
     cards: &[String],
     fed: bool,
 ) -> (Graph, Vec<Connection>) {
@@ -22,14 +21,7 @@ pub fn excerpt<'a>(
     let copied = |end: &Endpoint| ids.contains(&*end.node) || panels.contains(&end.node);
     let wires = graph.connections.iter();
     let wires = wires.filter(|wire| copied(&wire.to) && (fed || copied(&wire.from)));
-    let types = nodes.iter().filter_map(|node| {
-        let port = kinds(&node.kind)?.retain_on_disconnect.as_ref()?;
-        let kept = graph.retained_types.get(&node.id);
-        let shape = kept.or_else(|| specs.get(&node.id)?.outputs.get(port))?;
-        (!shape.is_open()).then(|| (node.id.clone(), shape.clone()))
-    });
     let mut part = Graph {
-        retained_types: types.collect(),
         connections: wires.cloned().collect(),
         nodes: nodes.iter().copied().cloned().collect(),
         groups: groups.iter().copied().cloned().collect(),
@@ -129,9 +121,6 @@ impl Document {
             }
             graph.connections.push(wire);
         }
-        let types = clip.retained_types.into_iter();
-        let types = types.filter_map(|(id, shape)| Some((ids.get(&id)?.clone(), shape)));
-        graph.retained_types.extend(types);
         Ok((graph, ids, next_id))
     }
 }
@@ -161,13 +150,7 @@ mod tests {
     fn cut(doc: &Document, cards: &[&str], fed: bool) -> (Graph, Vec<Connection>) {
         let cards: Vec<_> = cards.iter().map(|id| (*id).to_owned()).collect();
         let specs = doc.interfaces(&doc.routes());
-        excerpt(
-            &doc.graph,
-            &specs,
-            |kind| doc.live.metadata(kind),
-            &cards,
-            fed,
-        )
+        excerpt(&doc.graph, &specs, &cards, fed)
     }
 
     fn sampled(doc: &mut Document, id: &str, output: &str) -> serde_json::Value {
@@ -278,25 +261,26 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_hold_without_its_source_keeps_the_type() {
+    async fn a_card_without_its_source_keeps_the_cable_behind_it() {
         let mut doc = Document::demo().await.unwrap();
         let source = doc.add("toggle").unwrap();
         let hold = doc.add("hold").unwrap();
         let counter = doc.add("counter").unwrap();
         let output = port(&hold, "value");
         doc.connect(port(&source, "value"), output.clone()).unwrap();
-        doc.connect(output, port(&counter, "count")).unwrap();
+        doc.connect(output.clone(), port(&counter, "count"))
+            .unwrap();
+        doc.disconnect(&output, true).unwrap();
+        assert_eq!(
+            doc.live.interfaces()[&hold].outputs["value"],
+            Shape::Boolean
+        );
         let (clip, _) = cut(&doc, &[&hold, &counter], false);
-        assert_eq!(clip.retained_types[&hold], Shape::Boolean);
         let ids = doc.paste(clip.clone(), None, vec![]).unwrap();
-        let new = &ids[&hold];
-        assert_eq!(doc.live.interfaces()[new].outputs["value"], Shape::Boolean);
-        assert_eq!(doc.graph.retained_types.len(), 1);
-        let wire = format!("{new}.value > {}.count", ids[&counter]);
+        let wire = format!("{}.value > {}.count", ids[&hold], ids[&counter]);
         assert!(wires(&doc.graph).contains(&wire));
         let mut elsewhere = Document::demo().await.unwrap();
-        let ids = elsewhere.paste(clip, None, vec![]).unwrap();
-        assert_eq!(ids[&hold], "hold-4");
+        elsewhere.paste(clip, None, vec![]).unwrap();
         assert_eq!(elsewhere.graph.connections.len(), 3);
     }
 }

@@ -1,4 +1,4 @@
-use super::speaker::Speaker;
+use super::{speaker::Speaker, trace};
 use gemma::{LiveGraph, Progress};
 use std::time::{Duration, Instant};
 
@@ -257,13 +257,7 @@ impl Playback {
         self.status.running = false;
         self.speaker.rest();
         self.anchor(Instant::now(), self.progress.time);
-        let message = error.lines().next().unwrap_or("Simulation stopped");
-        self.status.fault = Some(
-            message
-                .strip_prefix("execution failed: RangeError: ")
-                .unwrap_or(message)
-                .to_owned(),
-        );
+        self.status.fault = Some(trace::message(&error).to_owned());
     }
 
     pub fn restart(&mut self, now: Instant) {
@@ -289,7 +283,7 @@ impl Playback {
         }
         match command {
             Command::Overflow => {
-                return Err("Simulation paused. Input queue full. Reset to resume.".into());
+                return Err("Too many changes came at once. Reset starts over.".into());
             }
             Command::Reset => {
                 live.reset().map_err(|e| e.to_string())?;

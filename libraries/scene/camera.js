@@ -15,7 +15,7 @@ const clamp = (n, min, max) => Math.max(min, Math.min(max, n));
 function settingsOf(config, inputs, connected) {
   const read = key => connected.includes(key) ? inputs[key] : config[key];
   const position = read("eye"), pose = position?.origin ? position : null;
-  const eye = pose ? pose.origin : position, up = pose ? pose.y : config.up;
+  const eye = pose ? pose.origin : position, up = pose ? pose.y : [0, 1, 0];
   const oriented = !!pose && !connected.includes("target");
   let target = read("target");
   if (oriented) {
@@ -59,15 +59,14 @@ function orbit({ start, inputs, connected, dx, dy }) {
   const offset = eye.map((n, i) => n - target[i]);
   const distance = Math.hypot(...offset);
   if (!distance) return {};
-  const pole = Math.hypot(...up) ? up.map(n => n / Math.hypot(...up)) : [0, 1, 0];
-  const frame = aim([0, 0, 0], pole, [0, 0, -1]), { right, up: ahead } = frame;
+  const { right, up: ahead } = aim([0, 0, 0], up, [0, 0, -1]);
   const along = axis => offset.reduce((sum, n, i) => sum + n * axis[i], 0);
   const azimuth = Math.atan2(along(right), along(ahead)) - dx * Math.PI;
   const limit = 89.5 * Math.PI / 180;
-  const height = clamp(Math.asin(clamp(along(pole) / distance, -1, 1)) + dy * Math.PI / 2, -limit, limit);
+  const height = clamp(Math.asin(clamp(along(up) / distance, -1, 1)) + dy * Math.PI / 2, -limit, limit);
   const flat = distance * Math.cos(height), snap = 10 ** (Math.floor(Math.log10(distance)) - 3);
   return { eye: target.map((n, i) => {
-    const place = n + flat * (Math.sin(azimuth) * right[i] + Math.cos(azimuth) * ahead[i]) + distance * Math.sin(height) * pole[i];
+    const place = n + flat * (Math.sin(azimuth) * right[i] + Math.cos(azimuth) * ahead[i]) + distance * Math.sin(height) * up[i];
     return Number((Math.round(place / snap) * snap).toPrecision(10));
   }) };
 }
@@ -203,8 +202,8 @@ function readout(settings) {
 
 export default {
   name: "Camera",
-  description: "Aim at a target or follow a 3D transform. Connect a Lens to change the view.",
-  tags: ["aim", "look at", "view", "eye", "target", "up", "perspective", "orthographic", "projection", "lens",
+  description: "Aim at a target or follow a 3D transform. Connect a Lens to change the view",
+  tags: ["aim", "look at", "view", "eye", "target", "perspective", "orthographic", "projection", "lens",
     "field of view", "fov", "3d", "scene", "orbit", "frame", "aspect"],
   accent: "#8fd0c0",
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
@@ -215,8 +214,8 @@ export default {
     target: input(vector(3), config.target),
     lens: role("override", lensShape),
   }),
-  config: { eye: [5, 4, 7], target: [0, 0, 0], up: [0, 1, 0], reach: 10 },
-  validate: { eye: vector(3), target: vector(3), up: vector(3), reach: n => Number.isFinite(n) && n > 0 },
+  config: { eye: [5, 4, 7], target: [0, 0, 0], reach: 10 },
+  validate: { eye: vector(3), target: vector(3), reach: n => Number.isFinite(n) && n > 0 },
   outputs: { camera: cameraShape },
   labels: { inputs: { eye: "Position" } },
   execute({ inputs, config, connected }) {

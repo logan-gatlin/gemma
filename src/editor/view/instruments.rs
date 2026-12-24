@@ -284,7 +284,7 @@ pub(super) fn title(text: &str, scale: f32) -> Div {
         .flex_1()
         .min_w_0()
         .truncate()
-        .when(cfg!(target_os = "linux"), |s| s.font_family("Noto Sans"))
+        .font_family(fonts::TITLE)
         .font_weight(FontWeight::BOLD)
         .text_size(px(16. * scale))
         .text_color(rgb(INK))
@@ -433,7 +433,6 @@ pub(super) fn counter(item: usize, count: usize, scale: f32) -> Div {
         .h(u(17.))
         .px(u(5.))
         .flex_none()
-        .font_family("monospace")
         .text_size(u(11.))
         .child(format!("{item:digits$}/{count}"))
 }

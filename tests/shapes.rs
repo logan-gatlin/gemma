@@ -196,7 +196,7 @@ async fn strict_struct_tuple_and_union_values_distinguish_omission_from_null() {
         data[0][name] = bad;
         let error = run(data).unwrap_err().to_string();
         assert!(
-            error.contains("data.outputs.data[0]") && error.contains(reason),
+            error.contains("outputs.data[0]") && error.contains(reason),
             "{error}"
         );
     }

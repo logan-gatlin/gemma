@@ -15,7 +15,7 @@ function powerOf(n) {
 }
 
 function unavailable(palette, reason) {
-  if (!palette.basic) throw Error("This picture needs WebGPU. " + reason);
+  if (!palette.basic) throw reason;
   return null;
 }
 
@@ -25,11 +25,11 @@ function slope(ax, ay, bx, by) {
 }
 
 export function gpuFrame(camera, width, height, lights, palette, samples) {
-  if (process.env.GEMMA_RENDER === "cpu") return unavailable(palette, "CPU rendering selected.");
-  if (Math.max(width, height) > 8192) return unavailable(palette, "Frame exceeds the GPU texture limit.");
+  if (process.env.GEMMA_RENDER === "cpu") return unavailable(palette, "This picture needs WebGPU.");
+  if (Math.max(width, height) > 8192) return unavailable(palette, "A picture can be up to 8192 pixels wide and high.");
   const pictures = palette.images.length, shadows = palette.maps.length;
   if (pictures + shadows > 16)
-    throw Error(`Render can use 16 material pictures and lights with shadows together. This scene has ${pictures + shadows}.`);
+    throw `Render can use 16 material pictures and lights with shadows together. This scene has ${pictures + shadows}.`;
   const columns = Math.ceil(width / tile), rows = Math.ceil(height / tile);
   const bins = new Array(columns * rows);
   let faces = new Float64Array(7 * 1024), count = 0, references = 0;
@@ -73,7 +73,7 @@ export function gpuFrame(camera, width, height, lights, palette, samples) {
 
   function finish(total, planes, bends, inked, inks) {
     if (references > maxReferences || total * stride * 4 > limit || width * height * 4 > limit)
-      return unavailable(palette, "Scene exceeds the GPU buffer budget.");
+      return unavailable(palette, "This scene has too many triangles for the graphics card.");
     const lists = new Uint32Array(bins.length + 1), slopes = new Float64Array(4 * Math.max(1, count));
     for (let i = 0; i < count; i++) {
       const f = 7 * i, ax = faces[f], ay = faces[f + 1], bx = faces[f + 2], by = faces[f + 3], cx = faces[f + 4], cy = faces[f + 5];
@@ -163,14 +163,13 @@ struct TileFace { heights: vec3f, face: u32, edges: vec3f, near: f32 }
 @group(0) @binding(2) var<storage, read> faces: array<Face>;
 @group(0) @binding(3) var<storage, read> tileFaces: array<TileFace>;
 @group(0) @binding(4) var<storage, read> lists: array<u32>;
-@group(0) @binding(5) var image: texture_storage_2d<rgba8unorm, write>;
+@group(0) @binding(5) var image: texture_storage_2d<rgba16float, write>;
 @group(0) @binding(6) var depths: texture_storage_2d<r32float, write>;
-@group(0) @binding(7) var radiance: texture_storage_2d<rgba16float, write>;
-@group(0) @binding(8) var objectIDs: texture_storage_2d<r32float, write>;
+@group(0) @binding(7) var objectIDs: texture_storage_2d<r32float, write>;
 ${light.wgsl}
-${palette.images.length ? "@group(0) @binding(9) var artSampler: sampler;" : ""}
-${artwork(palette, 10)}
-${visibility(palette.maps.length, palette.images.length ? 10 + palette.images.length : 9)}
+${palette.images.length ? "@group(0) @binding(8) var artSampler: sampler;" : ""}
+${artwork(palette, 9)}
+${visibility(palette.maps.length, palette.images.length ? 9 + palette.images.length : 8)}
 const taps = array<vec2f, ${n}>(${offsets.map(([x,y]) => `vec2f(${x}, ${y})`).join(", ")});
 fn depthOf(d: f32) -> f32 {
   return clamp(select(-d, 1.0 / d, scene.perspective > 0.0), scene.near, scene.far);
@@ -189,9 +188,6 @@ fn gemmaNear(spot: TileFace, t: u32, corner: vec2f) -> f32 {
 }
 fn gemmaStep(t: u32, by: vec2f) -> f32 {
   return 2.0 * dot(triangles[t].nearer + triangles[t].rest, by);
-}
-fn gemmaLevels(c: vec4f) -> vec4f {
-  return floor(255.0 * clamp(c, vec4f(0.0), vec4f(1.0)) + 0.5) / 255.0;
 }
 ${palette.physical ? physical(palette.images) : ""}
 fn surface(t: Triangle, p: vec2f, near: f32) -> Surface {
@@ -289,7 +285,6 @@ fn gemmaRender(@builtin(global_invocation_id) id: vec3u) {
   }`}
   let result = rgb / max(1e-7, covered);
   let alpha = covered / ${n}.0;
-  textureStore(radiance, id.xy, pictureOf(vec4f(clamp(result, vec3f(-65504), vec3f(65504)), alpha)));
-  textureStore(image, id.xy, gemmaLevels(vec4f(displayRGB(result), alpha)));
+  textureStore(image, id.xy, pictureOf(vec4f(clamp(result, vec3f(-65504), vec3f(65504)), alpha)));
 }`;
 }

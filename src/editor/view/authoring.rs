@@ -14,7 +14,6 @@ use crate::editor::{
 };
 use draft::{Draft, DraftEvent, Title, on_disk};
 use gpui::{App, Entity, Focusable};
-use gpui_component::ActiveTheme;
 use gpui_component::input::{self, Input, InputEvent, InputState};
 use gpui_component::scroll::{Scrollbar, ScrollbarHandle, ScrollbarMode};
 use std::{collections::BTreeMap, ops::Range, path::PathBuf};
@@ -342,6 +341,8 @@ impl Editor {
             Ok(text) => (text, None),
             Err(error) => (None, Some(error.to_string())),
         };
+        let rejected = node.and_then(|node| node.rejected.as_ref());
+        let rejected = rejected.map(|rejected| rejected.trace.to_string());
         let spare = node.map_or("export {};\n", |node| &node.source);
         let text = expected.as_deref().unwrap_or(spare);
         let file = path.file_name().unwrap_or_default().to_string_lossy();
@@ -359,6 +360,21 @@ impl Editor {
         self.begin_edit(draft.clone(), window, cx);
         if let Some(error) = trouble {
             draft.update(cx, |draft, cx| draft.lock(error, cx));
+        } else if let Some(trace) = rejected {
+            draft.update(cx, |draft, cx| draft.reject(trace, cx));
+        }
+    }
+
+    pub(super) fn open_trace(
+        &mut self,
+        file: PathBuf,
+        trace: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.edit_file(file, window, cx);
+        if let Some(draft) = &self.authoring.draft {
+            draft.update(cx, |draft, cx| draft.reject(trace, cx));
         }
     }
 
@@ -489,7 +505,7 @@ impl Editor {
             column().gap(u(5.)).child(info).child(
                 field.flex_1().justify_center().child(
                     div()
-                        .font_family(cx.theme().mono_font_family.clone())
+                        .font_family(fonts::CODE)
                         .when(preview.is_none(), |s| s.text_color(rgb(0x5c645d)))
                         .truncate()
                         .child(preview.unwrap_or_else(|| "Edit code…".into())),
@@ -514,9 +530,7 @@ impl Editor {
                         .overflow_hidden()
                         .line_height(u(PREVIEW_LINE_HEIGHT))
                         .when(preview.is_none(), |s| s.text_color(rgb(0x5c645d)))
-                        .when(page.monospace, |s| {
-                            s.font_family(cx.theme().mono_font_family.clone())
-                        })
+                        .when(page.monospace, |s| s.font_family(fonts::CODE))
                         .when_some(page.size, |s, size| s.text_size(u(size)))
                         .when(!page.wrap, |s| s.whitespace_nowrap())
                         .children(preview.or_else(|| value.map(|_| page.hint.clone()))),

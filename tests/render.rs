@@ -152,16 +152,14 @@ async fn library_on(backend: &str) -> Option<Engine> {
     let mut engine = prepare(engine).await;
     let scene = Scene::new(json!({"frame":[8, 8]}), json!({}), &things());
     let mut plan = engine.compile(&scene.graph()).unwrap();
-    let results = plan.run().unwrap();
-    let linear = !results["render"]["frame"].is_null();
-    assert_eq!(linear, backend == "gpu");
+    plan.run().unwrap();
     let image = plan.read_buffer("render", "image", None);
     drop(plan);
     match image {
         Ok(_) => Some(engine),
         Err(error) => {
             let error = error.to_string();
-            assert!(error.contains("There is no WebGPU adapter"), "{error}");
+            assert!(error.contains("needs WebGPU"), "{error}");
             let note = "NOT CHECKED on a GPU: there is no WebGPU adapter\n";
             std::io::Write::write_all(&mut std::io::stderr(), note.as_bytes()).unwrap();
             None
@@ -195,6 +193,7 @@ on_each_backend! {
     copies_show_like_the_same_things_set_up_one_by_one
     a_mesh_brings_a_color_for_each_triangle_and_no_alpha_takes_it_away
     every_size_fits_the_frame_of_its_camera
+    light_above_white_stays_in_the_picture
 }
 
 async fn editor() -> Engine {
@@ -427,6 +426,7 @@ struct Shot {
     height: usize,
     image: Vec<u8>,
     depth: Vec<f32>,
+    ids: Vec<f32>,
     results: BTreeMap<String, Values>,
     world: World,
 }
@@ -498,11 +498,12 @@ fn shoot(engine: &mut Engine, scene: &Scene) -> Shot {
         height,
         image: bytes(plan.read_buffer("render", "image", None).unwrap()),
         depth: floats(plan.read_buffer("render", "depth", Some("r32f")).unwrap()),
+        ids: floats(plan.read_buffer("render", "ids", Some("r32f")).unwrap()),
         results,
         world,
     };
     assert_eq!(shot.image.len(), 4 * width * height);
-    assert_eq!(shot.depth.len(), width * height);
+    assert_eq!([&shot.depth, &shot.ids].map(Vec::len), [width * height; 2]);
     shot
 }
 
@@ -549,6 +550,8 @@ fn compare(shot: &Shot, colors: &[Vec3], name: &str) -> Seen {
         let hits = shot.nine(i);
         let at = format!("{name} at {}, {}", i % shot.width, i / shot.width);
         let depth = f64::from(shot.depth[i]);
+        let id = hits[4].map_or(0, |hit| hit.thing + 1);
+        assert_eq!(shot.ids[i], id as f32, "{at}");
         match hits[4] {
             Some(hit) => assert!(
                 (depth - hit.depth).abs() < 1e-6 * hit.depth,
@@ -618,6 +621,26 @@ fn things() -> Vec<Thing> {
             [0.2, 0.8, 0.4],
         ),
     ]
+}
+
+async fn light_above_white_stays_in_the_picture(mut engine: Engine) {
+    let color = [1., 0.5, 0.];
+    let plane = json!({"shape":"Plane","width":9,"height":9,"divisions":1});
+    let scene = Scene::new(
+        json!({"eye":[0,0,5],"target":[0,0,0],"frame":[4,4]}),
+        json!({"around":180,"above":0,"fill":4}),
+        &[thing(plane, json!({}), color)],
+    );
+    let mut plan = engine.compile(&scene.graph()).unwrap();
+    plan.run().unwrap();
+    let image = floats(
+        plan.read_buffer("render", "image", Some("rgba16f"))
+            .unwrap(),
+    );
+    let expected = color.map(|c| display(4. * linear(c)) / 255.);
+    for (shown, n) in image.iter().zip([&expected[..], &[1.]].concat()) {
+        assert!((f64::from(*shown) - n).abs() < 2e-3, "{:?}", &image[..4]);
+    }
 }
 
 async fn every_pixel_shows_what_a_ray_through_it_meets_first(mut engine: Engine) {
@@ -797,22 +820,15 @@ fn same_colors(a: &Shot, b: &Shot) -> bool {
 }
 
 #[tokio::test]
-async fn the_light_stays_in_the_world_while_the_camera_and_the_things_move() {
+async fn the_light_stays_in_the_world_while_the_camera_moves() {
     let mut engine = library().await;
-    let mut shoot = |around: f64, table: f64, light: f64| {
+    let mut shoot = |around: f64, light: f64| {
         let camera = json!({"eye":turned([5., 4., 7.], around),"frame":[97, 55]});
-        let mut scene = Scene::new(camera, json!({"around":light}), &things()).node(
-            "table",
-            "transform-3d",
-            json!({"rotation":[0, table, 0]}),
-        );
-        for i in 0..5 {
-            scene = scene.cable("table:transform", &format!("place{i}:parent"));
-        }
+        let scene = Scene::new(camera, json!({ "around": light }), &things());
         shoot(&mut engine, &scene)
     };
-    let before = shoot(0., 0., -20.);
-    let walk = shoot(40., 0., -20.);
+    let before = shoot(0., -20.);
+    let walk = shoot(40., -20.);
     assert!(!same_shape(&before, &walk));
     let faces = |shot: &Shot| {
         let mut faces = BTreeMap::new();
@@ -833,9 +849,7 @@ async fn the_light_stays_in_the_world_while_the_camera_and_the_things_move() {
     for kind in both {
         assert_eq!(one[kind], two[kind], "{kind:?}");
     }
-    let turn = shoot(0., -40., -60.);
-    assert!(same_shape(&walk, &turn) && same_colors(&walk, &turn));
-    let shade = shoot(0., -40., -20.);
+    let shade = shoot(40., 20.);
     assert!(same_shape(&walk, &shade) && !same_colors(&walk, &shade));
 }
 
@@ -1021,7 +1035,8 @@ impl Desk {
 fn says(card: &Value, words: &str) -> bool {
     match card {
         Value::Object(entries) => {
-            entries.get("text").is_some_and(|text| text == words)
+            let text = entries.get("text").and_then(Value::as_str);
+            text.is_some_and(|text| text.starts_with(words))
                 || entries.values().any(|entry| says(entry, words))
         }
         Value::Array(items) => items.iter().any(|item| says(item, words)),
@@ -1253,7 +1268,7 @@ async fn cards_keep_their_controls_and_tell_the_cause_when_the_gpu_refuses_a_pro
             wire("lens","lens","camera","lens"),
             wire("camera","camera","render","camera"), wire("mesh","mesh","render","mesh"),
             wire("text","text","shader","source"), wire("shader","shader","render","shader"),
-            wire("render","frame","tone","frame"), wire("tone","image","image","image")
+            wire("render","image","tone","image"), wire("tone","image","image","image")
         ]}))
         .unwrap()
     };
@@ -1295,7 +1310,7 @@ async fn cards_keep_their_controls_and_tell_the_cause_when_the_gpu_refuses_a_pro
                 "{id}: {card}"
             );
             let reason = card["media_error"].as_str().unwrap_or_default();
-            if reason.contains("There is no WebGPU adapter") {
+            if reason.contains("needs WebGPU") {
                 let note = "NOT CHECKED on a GPU: there is no WebGPU adapter\n";
                 std::io::Write::write_all(&mut std::io::stderr(), note.as_bytes()).unwrap();
                 return;
@@ -1305,8 +1320,9 @@ async fn cards_keep_their_controls_and_tell_the_cause_when_the_gpu_refuses_a_pro
                 reason.contains(cause) || !failed.contains(&id),
                 "{id}: {reason}"
             );
+            let shown = format!("WGSL: {}", cause.split(" '").next().unwrap());
             assert_eq!(
-                says(&card["widgets"], cause),
+                says(&card["widgets"], &shown),
                 failed.contains(&id),
                 "{id}: {card}"
             );

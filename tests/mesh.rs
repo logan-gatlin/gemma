@@ -374,15 +374,7 @@ async fn sizes_that_run_out_of_range_stay_usable() {
         }
     }
     let empty = Values::new();
-    for bad in [
-        json!({"width": -1}),
-        json!({"height": null}),
-        json!({"shape": "Cone"}),
-        json!({"divisions": 0}),
-        json!({"divisions": 33}),
-        json!({"divisions": 1.5}),
-        json!({"view": [0, 91]}),
-    ] {
+    for bad in [json!({"shape": "Cone"}), json!({"view": [0, 91]})] {
         assert!(
             engine
                 .execute("mesh", &config(bad.clone()), &empty)
@@ -397,8 +389,12 @@ async fn sizes_that_run_out_of_range_stay_usable() {
         result(&mut engine, json!({}), json!({"width": -2})).unwrap()["faces"],
         result(&mut engine, json!({}), json!({"width": 0})).unwrap()["faces"]
     );
+    for (given, used) in [(0., 1.), (33., 32.), (2.6, 3.)] {
+        let mut made = |n: f64| made(&mut engine, json!({ "divisions": n })).vertices.len();
+        assert_eq!(made(given), made(used), "{given}");
+    }
     assert!(result(&mut engine, json!({}), json!({"width": 1e31})).is_err());
-    for missing in ["width", "height", "depth"] {
+    for missing in ["width", "height", "depth", "divisions"] {
         let result = result(&mut engine, json!({}), json!({missing: null})).unwrap();
         assert!(
             result["mesh"].is_null() && result["faces"].is_null(),

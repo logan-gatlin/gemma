@@ -106,6 +106,18 @@ impl Editor {
         cx.notify();
     }
 
+    pub(in crate::editor::view) fn restore_packages(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.picker.is_none() {
+            self.toggle_library(false, None, window, cx);
+        }
+        self.open_packages(window, cx);
+        self.manage(Action::Restore, window, cx);
+    }
+
     fn prompt_package(&mut self, prompt: Prompt, window: &mut Window, cx: &mut Context<Self>) {
         if self.worker.managing() {
             return;
@@ -341,7 +353,7 @@ impl Editor {
                 }),
         );
         if !root && package.is_none() {
-            return body.child(muted("Missing package. Restore dependencies to load it."));
+            return body.child(muted("This package is not installed. Restore installs it."));
         }
         let shelf = project.labels.get(owner).map(|shelf| {
             let lines = [&shelf.name, &shelf.description].into_iter();
@@ -516,7 +528,7 @@ impl Editor {
                 "Project".into()
             } else {
                 let room = LIST - 2. * (LIST_PAD + ROW_PAD);
-                self.brief(name, room, 14., FontWeight::SEMIBOLD, cx)
+                self.brief(name, room, 14., FontWeight::SEMIBOLD)
             };
             list = list.child(
                 column()
@@ -581,7 +593,7 @@ impl Editor {
             })
         } else {
             let trouble = self.worker.code_trouble();
-            trouble.map(|(_, error)| (error, AMBER))
+            trouble.map(|trouble| (trouble.reason, AMBER))
         };
         if let Some((text, color)) = status {
             p = p.child(

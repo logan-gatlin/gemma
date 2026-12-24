@@ -128,7 +128,7 @@ function report(operation, start) {
   probe.nodes.clear();
 }
 const watch = { node: null, budget: 0, limited: false, limit, beat: heartbeat() };
-const invoke = new Script("globalThis[Symbol.for('gemma.invoke')]()");
+const invoke = new Script("globalThis[Symbol.for('gemma.invoke')]()", { filename: "invoke.js" });
 Object.defineProperty(globalThis, Symbol.for("gemma.invoke"), { value: () => callback() });
 
 function limit(fn, timeout = budget) {
@@ -236,13 +236,9 @@ async function handle(request) {
       const parts = ["simulation", "io", "background", "items", "sound", "lists"].map(name => [name, script(name)]);
       dispatch = script("nodes")({
         ...Object.fromEntries(parts), pictures: script("pictures")(totalmem() / 4),
-        watch, api, probe, clocks, defaultHz: arg.defaultHz, spawn: Bun.isMainThread && spawn,
+        watch, api, probe, clocks, explain, Retold, Refused, seconds, defaultHz: arg.defaultHz, spawn: Bun.isMainThread && spawn,
       });
-      try {
-        run(() => dispatch(["installUi", arg.ui, !!budget]));
-      } catch (error) {
-        throw Error("ui: " + (error.stack ?? error));
-      }
+      run(() => dispatch(["installUi", arg.ui, !!budget]));
       if (overlay) {
         if (existsSync(overlay.path)) await import(overlay.path);
         else await load(overlay.module.contents, overlay.path);
@@ -271,14 +267,32 @@ async function handle(request) {
   return run(() => dispatch(request), own);
 }
 
-function describe(error) {
+class Retold extends Error {
+  constructor(text) {
+    super(text);
+    this.text = text;
+  }
+}
+
+class Refused extends TypeError {}
+
+const clean = text => text.replace(/gemma:(?:\/\/)?(?=\/|[A-Z]:)/g, "").replace(/\?gemma=\d+/g, "");
+
+const seconds = ms => Number((ms / 1000).toPrecision(2)) + " s";
+
+function explain(error, locate = stack => stack) {
+  if (error instanceof Retold) return error.text;
+  if (error?.code === "ERR_SCRIPT_EXECUTION_TIMEOUT") return `The code took longer than ${seconds(budget)} and was stopped.`;
   try {
-    const e = error?.errors?.[0] ?? error;
-    if (!e?.position) return e?.stack || String(e);
-    const { file, line, column } = e.position;
-    return "SyntaxError: " + e.message + "\n    at " + file + ":" + line + ":" + column;
+    const [first] = error?.errors ?? [], place = (first ?? error)?.position;
+    if (place) return clean((first ?? error).message + `\n    at ${place.file}:${place.line}:${place.column}`);
+    const { message, name, stack } = Object(error);
+    const text = typeof error === "string" ? error : typeof message === "string" ? message || name : "The code threw " + error;
+    const lines = typeof stack === "string" ? locate(stack).split("\n").filter(line => line.startsWith("    at ")) : [];
+    const own = lines.filter(line => /[\\/]/.test(line) && !line.includes("[eval]"));
+    return clean([text || "Error", ...own.length || error instanceof Refused ? own : lines].join("\n"));
   } catch {
-    return "JavaScript exception";
+    return "The code threw something that cannot be read";
   }
 }
 
@@ -336,7 +350,7 @@ async function serve() {
       }
     } catch (error) {
       report(operation, start);
-      write("e" + readable(JSON.stringify(describe(error))) + "\n");
+      write("e" + readable(JSON.stringify(explain(error))) + "\n");
     }
   }
   await dispatch?.(["shutdown"]);
@@ -375,7 +389,7 @@ async function serveThread() {
     for (const request of requests) await handle(request);
     dispatch(["serve", port, reply]);
   } catch (error) {
-    port.onmessage = () => reply({ error: describe(error), fatal: true });
+    port.onmessage = () => reply({ error: explain(error), fatal: true });
   }
 }
 

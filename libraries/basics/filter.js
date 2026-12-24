@@ -1,5 +1,4 @@
-import { any, array, boolean, instruments, itemOf, literal, role, ui, union } from "@gemma/core";
-import { mustMatch } from "./lists.js";
+import { any, array, boolean, instruments, itemOf, literal, mustMatch, role, ui, union } from "@gemma/core";
 
 const width = 212, height = 132, edge = 8, belt = 42, few = 6, rows = { list: 23, keep: 68, pit: 101 };
 
@@ -53,7 +52,7 @@ function face(list, kind, keep, wired) {
 
 export default {
   name: "Filter", accent: "#8fc7ff",
-  description: "Keep the items of a list that are marked yes",
+  description: "Keep the items of a list that a second list marks true, or all that are not empty",
   tags: ["keep", "remove", "drop", "where", "mask", "cull", "delete", "empty", "compact", "array", "list"],
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
     <path d="M2 3h14l-5.4 6.4v5.2l-3.2-1.8V9.4z"/>

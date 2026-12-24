@@ -6,8 +6,8 @@ use serde_json::{Value, json};
 use shown::look;
 use std::time::Duration;
 
-const PAPER: (f64, f64) = (320., 188.);
-const SPAN: f64 = 264.;
+const PAPER: (f64, f64) = (364., 188.);
+const SPAN: f64 = 308.;
 fn place(at: f64, value: f64) -> (f64, f64) {
     ((PAPER.0 - SPAN) / 2. + SPAN * at, 136. - 84. * value)
 }
@@ -344,9 +344,6 @@ async fn shift_can_link_and_release_handles_during_one_drag_even_on_saved_curves
         bench.move_to(start, (0., -21.), false, false);
         assert_eq!(bench.keys()[1]["in"], json!([-0.2, 0.25]));
         assert_eq!(bench.keys()[1]["out"], linked["out"]);
-        bench.act("shape", json!({"x":0.5}));
-        bench.act("shape", json!({"x":1}));
-        assert_eq!(bench.keys()[1]["out"], linked["out"]);
     }
 }
 
@@ -354,11 +351,20 @@ async fn shift_can_link_and_release_handles_during_one_drag_even_on_saved_curves
 async fn the_strips_and_keys_serve_the_chosen_key() {
     let mut engine = engine().await;
     let mut bench = Bench::new(mixed(), 1).await;
-    for (x, shape) in [(0., "hold"), (0.5, "linear"), (1., "bezier")] {
+    for (x, shape, middle) in [
+        (0., "hold", 1.1),
+        (0.3, "linear", 0.85),
+        (0.5, "bezier", 0.85),
+        (0.7, "bezier", 0.6625),
+        (1., "bezier", 0.56875),
+    ] {
         bench.act("shape", json!({"x":x}));
         assert_eq!(bench.keys()[1]["shape"], shape);
+        let found = sample(&mut engine, &bench.keys(), 0.45).unwrap();
+        assert!((found - middle).abs() < 1e-9, "{x}: {found}");
     }
     assert_eq!(bench.act("shape", json!({"x":1})), json!({}));
+    bench.act("shape", json!({"x":0.5}));
     bench.press(1., 1.);
     bench.act("shape", json!({"x":0}));
     assert_eq!(bench.keys()[3]["shape"], "hold");

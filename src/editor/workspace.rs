@@ -11,7 +11,7 @@ use super::{
     sources::{Code, Paths},
     surface::Press,
 };
-use gemma::{Graph, Node, NodeGroup, project};
+use gemma::{Graph, Node, NodeGroup, project, words::misread};
 use gpui::{Bounds, Pixels, Size};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -30,6 +30,7 @@ use std::{
 };
 
 pub(super) const MISSING: &str = "The file does not exist.";
+const NO_PROJECT: &str = "This is not a project.";
 pub(super) const UNLOADED: &str =
     "This file did not load, so Gemma does not write over it. Save under another name.";
 
@@ -264,8 +265,7 @@ impl Workspace {
     }
 
     pub fn parse(bytes: &[u8]) -> Result<Self, String> {
-        let workspace: Self =
-            serde_json::from_slice(bytes).map_err(|e| format!("This is not a project: {e}"))?;
+        let workspace: Self = serde_json::from_slice(bytes).map_err(|e| unread(bytes, &e))?;
         workspace.check()?;
         Ok(workspace)
     }
@@ -630,13 +630,29 @@ type Contents = Result<Option<Arc<str>>, String>;
 fn read(path: &Path) -> io::Result<Contents> {
     Ok(match fs::read_to_string(path) {
         Ok(s) => Ok(Some(s.into())),
-        Err(e) if e.kind() == io::ErrorKind::InvalidData => Err(e.to_string()),
+        Err(e) if e.kind() == io::ErrorKind::InvalidData => Err(NO_PROJECT.into()),
         Err(e) if e.kind() == io::ErrorKind::NotFound => match path.parent() {
             Some(folder) if !folder.is_dir() => return Err(no_folder(folder)),
             _ => Ok(None),
         },
         Err(e) => return Err(e),
     })
+}
+
+pub(super) fn with_graph(text: &[u8]) -> serde_json::Result<bool> {
+    let json: Value = serde_json::from_slice(text)?;
+    Ok(json.get("graph").is_some())
+}
+
+fn unread(text: &[u8], error: &serde_json::Error) -> String {
+    match with_graph(text) {
+        Ok(true) => format!("It does not fit this version of Gemma: {}.", misread(error)),
+        Err(error) if text.trim_ascii().starts_with(b"{") => {
+            format!("The file is damaged: {}.", misread(&error))
+        }
+        Err(_) if text.trim_ascii().is_empty() => "The file is empty.".into(),
+        _ => NO_PROJECT.into(),
+    }
 }
 
 fn no_folder(folder: &Path) -> io::Error {
@@ -1304,7 +1320,7 @@ mod tests {
             &file,
             fs::read_to_string(&file)
                 .unwrap()
-                .replace("RGB color source", "RGB source"),
+                .replace("A color that", "A shade that"),
         )
         .unwrap();
         catalog.reload(&mut doc, paths.read().unwrap()).unwrap();

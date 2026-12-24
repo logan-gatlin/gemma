@@ -55,7 +55,7 @@ async fn probe(code: &str) -> Value {
         const area = (...points) => ({{ layers: [{{ path: {{ contours: [g.polyline(points, true)] }}, fill: [0, 0, 0, 1] }}] }});
         const knots = ({{ path }}) => path.contours[0].knots.map(knot => knot.slice(0, 2));
         const solid = ({{ divisions = 1, shape = "Box", ...sizes }} = {{}}) => mesh.execute({{
-            inputs: {{ shape, width: 1, height: 1, depth: 1, ...sizes }}, config: {{ shape, equal: false, divisions }},
+            inputs: {{ width: 1, height: 1, depth: 1, divisions, ...sizes }}, config: {{ shape }},
         }}).mesh;
         const columns = handle => Object.fromEntries(Object.keys(handle.mesh).map(key => [key, readBuffer(handle, key)]));
         const row = (column, i, size = 3) => [...column.subarray(size * i, size * i + size)];
@@ -104,22 +104,6 @@ fn spans(live: &mut LiveGraph, id: &str, axis: usize) -> Vec<[f64; 2]> {
         spans[k] = [spans[k][0].min(n), spans[k][1].max(n)];
     }
     spans
-}
-
-fn outlines(copies: &Value, axis: usize) -> Vec<[f64; 2]> {
-    let layers = copies["layers"].as_array().expect("a drawing").iter();
-    let knots = layers.map(|layer| layer["path"]["contours"][0]["knots"].as_array().unwrap());
-    let along = knots.map(|knots| knots.iter().map(|knot| knot[axis].as_f64().unwrap()));
-    let range = |start: [f64; 2], n: f64| [start[0].min(n), start[1].max(n)];
-    along
-        .map(|numbers| numbers.fold([f64::INFINITY, f64::NEG_INFINITY], range))
-        .collect()
-}
-
-fn agree(found: &[[f64; 2]], expected: &[[f64; 2]]) {
-    let same = |a: &[f64; 2], b: &[f64; 2]| a.iter().zip(b).all(|(a, b)| (a - b).abs() < 1e-5);
-    let all = found.len() == expected.len() && found.iter().zip(expected).all(|(a, b)| same(a, b));
-    assert!(all, "{found:?} is not {expected:?}");
 }
 
 fn each(elements: &Value, key: &str) -> Value {
@@ -208,7 +192,7 @@ async fn every_layout_is_exact_and_centered_on_its_position() {
 async fn a_floor_is_the_wall_laid_on_its_back() {
     let result = probe(
         r#"
-        for (const layout of layouts.layouts) for (const angle of [0, 33, 90, -120]) {
+        for (const layout of ["Line", "Ring", "Grid"]) for (const angle of [0, 33, 90, -120]) {
             const values = { layout, angle, count: 5, rows: 3, spacing: [2, 3], radius: 4 };
             const wall = make(values), floor = make({ ...values, plane: "Floor", position: [1, 7, -2] });
             floor.forEach(({ id, order, index, position, rotation }, i) => {
@@ -234,16 +218,16 @@ async fn copies_on_a_path_take_equal_steps_and_face_forward() {
     let result = probe(
         r#"
         const contour = (points, closed) => ({ contours: [g.polyline(points, closed)] });
-        const open = make({ guide: contour([[0, 0], [300, 0], [300, 100]]), count: 5 });
+        const open = make({ layout: "Path", guide: contour([[0, 0], [300, 0], [300, 100]]), count: 5 });
         expect(near(open.flatMap(e => e.position), [0, 0, 0, 100, 0, 0, 200, 0, 0, 300, 0, 0, 300, 100, 0]), open);
         expect(near(open.map(e => e.rotation[2]).slice(0, 3), [0, 0, 0]) && near(open[4].rotation, [0, 0, 90]), open);
-        const closed = make({ guide: contour([[0, 0], [100, 0], [100, 100], [0, 100]], true), count: 8 });
+        const closed = make({ layout: "Path", guide: contour([[0, 0], [100, 0], [100, 100], [0, 100]], true), count: 8 });
         expect(near(closed.flatMap(e => e.position.slice(0, 2)), [0, 0, 50, 0, 100, 0, 100, 50, 100, 100, 50, 100, 0, 100, 0, 50]), closed);
 
         const s = { contours: [{ closed: false, knots: [g.knot([-200, -50], [0, 0], [0, 260]), g.knot([200, 50], [0, -260], [0, 0])] }] };
         const fine = g.flatten(s, 1e-7)[0].points, lengths = [0];
         for (let i = 1; i < fine.length; i++) lengths.push(lengths[i - 1] + distance(fine[i], fine[i - 1]));
-        const total = lengths.at(-1), count = 23, places = make({ guide: s, count });
+        const total = lengths.at(-1), count = 23, places = make({ layout: "Path", guide: s, count });
         expect(places.length === count);
         places.forEach(({ position, rotation, id }, k) => {
             let i = lengths.findIndex(n => n >= total * k / (count - 1) - 1e-9);
@@ -257,13 +241,13 @@ async fn copies_on_a_path_take_equal_steps_and_face_forward() {
         const r = 200, h = r * 4 / 3 * Math.tan(Math.PI / 8);
         const circle = { contours: [{ closed: true, knots: [
             g.knot([r, 0], [0, -h], [0, h]), g.knot([0, r], [h, 0], [-h, 0]), g.knot([-r, 0], [0, h], [0, -h]), g.knot([0, -r], [-h, 0], [h, 0])] }] };
-        const along = make({ guide: circle, count: 12 }), ring = make({ layout: "Ring", count: 12, radius: r });
+        const along = make({ layout: "Path", guide: circle, count: 12 }), ring = make({ layout: "Ring", count: 12, radius: r });
         along.forEach(({ position, rotation }, i) => {
             expect(distance(position, ring[i].position) < 0.15, i, position, ring[i].position);
             const [ahead, out] = [[1, 0, 0], [0, 1, 0]].map(v => turned(rotation, v)), top = turned(ring[i].rotation, [0, 1, 0]);
             expect(near(out, top.map(n => -n), 0.01) && near(ahead[0] * out[1] - ahead[1] * out[0], 1), i);
         });
-        const flat = make({ guide: s, count: 4, plane: "Floor", position: [9, 9, 9], angle: 77, radius: 3 }), wall = make({ guide: s, count: 4 });
+        const flat = make({ layout: "Path", guide: s, count: 4, plane: "Floor", position: [9, 9, 9], angle: 77, radius: 3 }), wall = make({ layout: "Path", guide: s, count: 4 });
         flat.forEach(({ position }, i) => expect(near(position, [wall[i].position[0], 0, -wall[i].position[1]])));
         "#,
     )
@@ -280,7 +264,7 @@ async fn one_more_copy_never_leaves_another_contour_short() {
         const guide = { contours: [line(0, 300), square, line(9, 100), g.polyline([[7, 7]]), g.polyline([])] };
         let before = guide.contours.map(() => 0);
         for (let count = 1; count <= 60; count++) {
-            const places = make({ guide, count }), names = places.map(({ id }) => id);
+            const places = make({ layout: "Path", guide, count }), names = places.map(({ id }) => id);
             const now = guide.contours.map((_, i) => names.filter(name => name.startsWith(i + ",")).length);
             expect(places.length === count && new Set(names).size === count, count);
             expect(now.reduce((sum, n, i) => sum + (n - before[i]), 0) === 1 && now.every((n, i) => n >= before[i]), before, now);
@@ -315,48 +299,6 @@ async fn an_id_belongs_to_a_place_in_the_layout() {
 }
 
 #[tokio::test]
-async fn points_keep_what_they_bring_along() {
-    let mut engine = library().await;
-    let mut run = |guide: Value, config: Value| {
-        let inputs = json!({ "guide": guide });
-        distribute(&mut engine, config, inputs)
-    };
-    let brought = json!([
-        {"id":"b","order":2,"position":[1, 2],"rotation":30,"name":"x"},
-        {"id":"a","order":0.5,"position":[3, 4, 5],"rotation":[10, 20, 30]},
-        {"id":7,"order":2,"position":6},
-    ]);
-    let wall = run(brought.clone(), json!({}));
-    assert_eq!(
-        wall,
-        json!([
-            {"id":"b","order":2,"index":0,"position":[1, 2, 0],"rotation":[0, 0, 30]},
-            {"id":"a","order":0.5,"index":0.5,"position":[3, 4, 5],"rotation":[10, 20, 30]},
-            {"id":"7","order":2,"index":1,"position":[6, 0, 0],"rotation":[0, 0, 0]},
-        ])
-    );
-    let floor = run(brought, json!({"plane":"Floor"}));
-    let laid = json!([[1, 0, -2], [3, 4, 5], [6, 0, 0]]);
-    assert_eq!(each(&floor, "position"), laid);
-    assert_eq!(
-        each(&floor, "rotation"),
-        json!([[0, 30, 0], [10, 20, 30], [0, 0, 0]])
-    );
-    let plain = run(json!([5, [1, 2]]), json!({}));
-    assert_eq!(each(&plain, "id"), json!(["0", "1"]));
-    assert_eq!(each(&plain, "position"), json!([[5, 0, 0], [1, 2, 0]]));
-    let ring = run(json!([]), json!({}));
-    assert_eq!(ring, json!([]));
-    let first = distribute(
-        &mut engine,
-        json!({"layout":"Ring","count":7,"angle":13}),
-        json!({}),
-    );
-    let again = distribute(&mut engine, json!({}), json!({"guide":first}));
-    assert_eq!(again, first);
-}
-
-#[tokio::test]
 async fn a_layout_without_an_answer_says_why() {
     let mut engine = library().await;
     let dot = json!({"contours":[{"closed":false,"knots":[[5, 5, 0, 0, 0, 0]]}]});
@@ -365,9 +307,12 @@ async fn a_layout_without_an_answer_says_why() {
         (json!({"count":-3}), json!({}), 0),
         (json!({"count":2.9,"rows":1.99}), json!({}), 2),
         (json!({"layout":"Line","count":0.5}), json!({}), 0),
-        (json!({}), json!({"guide":{"contours":[]}}), 0),
-        (json!({}), json!({"guide":dot}), 0),
-        (json!({}), json!({"guide":[]}), 0),
+        (
+            json!({"layout":"Path"}),
+            json!({"guide":{"contours":[]}}),
+            0,
+        ),
+        (json!({"layout":"Path"}), json!({ "guide": dot }), 0),
         (json!({"count":100,"rows":100}), json!({}), 10_000),
     ] {
         let elements = distribute(&mut engine, config.clone(), inputs);
@@ -378,43 +323,16 @@ async fn a_layout_without_an_answer_says_why() {
         json!([{"id":"0,0","order":0,"index":0,"position":[0, 0, 0],"rotation":[0, 0, 0]}]);
     assert_eq!(one, expected);
 
-    let line = |extra: Value| {
-        let mut config = values(json!({"layout":"Line"}));
-        config.extend(values(extra));
-        json!(config)
-    };
-    let twice = json!([{"id":"a","position":1}, {"id":"a","position":2}]);
-    let mut faults = Vec::new();
     for (config, inputs) in [
         (json!({"count":101,"rows":100}), json!({})),
-        (json!({}), json!({ "guide": twice })),
-        (
-            json!({}),
-            json!({"guide":[{"id":"a","position":1}, {"position":2}]}),
-        ),
-        (
-            json!({}),
-            json!({"guide":[{"order":1,"position":1}, {"position":2}]}),
-        ),
-        (json!({}), json!({"guide":[[1, 2, 3, 4]]})),
-        (
-            json!({}),
-            json!({"guide":[{"position":1,"rotation":[1, 2]}]}),
-        ),
-        (line(json!({"spacing":[1e40, 0]})), json!({})),
-        (json!({}), json!({"guide":null})),
+        (json!({"layout":"Line","spacing":[1e40, 0]}), json!({})),
+        (json!({"layout":"Path"}), json!({"guide":null})),
         (json!({}), json!({"count":null})),
         (json!({}), json!({"position":null})),
     ] {
-        let out = engine.execute("distribute", &values(config), &values(inputs));
-        let out = out.unwrap();
-        assert_eq!(
-            [&out["elements"], &out["index"]],
-            [&Value::Null, &Value::Null]
-        );
-        faults.push(out);
+        let elements = distribute(&mut engine, config.clone(), inputs);
+        assert_eq!(elements, Value::Null, "{config}");
     }
-    assert_eq!(faults.len(), 10);
     for (layout, key) in [
         ("Line", "radius"),
         ("Line", "rows"),
@@ -458,9 +376,6 @@ async fn an_amount_takes_a_copy_a_part_of_the_way() {
         const first = values => spread({ original: area([1, 1], [2, 1], [2, 2]), elements, amount, ...values }).layers.map(layer => knots(layer)[0]);
         const moved = values => first({ move: [10, 0, 0], ...values }).map(([x]) => x - 1);
         expect(near(moved({}), [0, 2.5, 5, 10, 15, -5]), moved({}));
-        expect(near(moved({ ease: "Smooth" }), [0, 1.5625, 5, 10, 15, -5]), moved({ ease: "Smooth" }));
-        expect(near(moved({ pose: "0" }), [10, 7.5, 5, 0, -5, 15]));
-        expect(near(moved({ pose: "0", ease: "Smooth" }), [10, 8.4375, 5, 0, -5, 15]));
         expect(near(moved({ amount: 0.3 }), elements.map(() => 3)));
         expect(near(first({ scale: [1, 4, 1] }).map(([, y]) => y), [1, 1.75, 2.5, 4, 5.5, -0.5]));
         expect(near(first({ turn: [0, 0, 90] })[2], [0, Math.SQRT2]) && near(first({ turn: [0, 0, 90] })[4], [-Math.SQRT2, 0]));
@@ -657,145 +572,6 @@ async fn a_wave_builds_only_the_meshes_that_someone_reads() {
 }
 
 #[tokio::test]
-async fn a_copied_mesh_crosses_to_an_async_node_and_back() {
-    let mut engine = library().await;
-    let beside = format!(
-        r#"import instance from "{ROOT}/libraries/scene/instance.js";
-        export default {{ ...instance, execute: async context => instance.execute(context) }};"#
-    );
-    engine.register("beside", beside).await.unwrap();
-    let copies_of = |width: f64| {
-        let pose = json!({"move":[0, 2, 0],"turn":[0, 30, 0],"scale":[1, -2, 1],"opacity":0.5});
-        let nodes = json!([
-            {"id":"box","kind":"mesh","config":{"divisions":1,"width":width}},
-            {"id":"row","kind":"distribute","config":{"layout":"Line","count":3,"spacing":[5, 5]}},
-            {"id":"blocks","kind":"instance","config":pose},
-            {"id":"here","kind":"instance","config":pose},
-            {"id":"there","kind":"beside","config":pose},
-        ]);
-        let wires = [
-            ("box:mesh", "blocks:original"),
-            ("row:elements", "blocks:elements"),
-            ("blocks:copies", "here:original"),
-            ("row:elements", "here:elements"),
-            ("blocks:copies", "there:original"),
-            ("row:elements", "there:elements"),
-        ];
-        graph(nodes, &wires)
-    };
-    let columns = ["position", "normal", "uv", "face", "copy", "color"];
-    {
-        let mut compiled = engine.compile(&copies_of(1.)).unwrap();
-        let copies = compiled.run().unwrap()["there"]["copies"].clone();
-        assert_eq!(copies["vertices"], 3 * 3 * 36);
-        for column in columns {
-            let mut read = |id| compiled.read_buffer(id, "copies", Some(column)).unwrap();
-            assert!(read("here") == read("there"), "{column}, compiled");
-        }
-    }
-    let mut live = engine.live(&copies_of(1.)).unwrap();
-    for width in [1., 3.] {
-        live.update(&copies_of(width)).unwrap();
-        live.step().unwrap();
-        assert!(live.settle(Duration::from_secs(10)).unwrap());
-        let time = Duration::from_secs_f64(live.step().unwrap().time);
-        let both = ["here", "there"].map(String::from);
-        live.refresh_at(&both, time).unwrap();
-        assert!(live.errors().is_empty(), "{:?}", live.errors());
-        for column in columns {
-            let mut read = |id| live.read_buffer(id, "copies", Some(column)).unwrap();
-            assert!(read("here") == read("there"), "{column}, {width} wide");
-        }
-    }
-}
-
-#[tokio::test]
-async fn one_edit_to_the_original_changes_every_copy() {
-    let mut engine = library().await;
-    let scene = "export default {
-        inputs: { mesh: mesh({ position: vector(3), copy: number() }) }, outputs: { vertices: number() },
-        execute: ({ inputs: { mesh } }) => ({ vertices: mesh ? mesh.vertices : -1 }) }";
-    engine.register("scene", scene).await.unwrap();
-    let made = |block: Value, original: &str, scene: bool| {
-        let nodes = json!([
-            {"id":"box","kind":"mesh","config":block},
-            {"id":"ball","kind":"mesh","config":{"shape":"Sphere","width":3,"height":3,"depth":3,"divisions":2}},
-            {"id":"outline","kind":"shape","config":{"width":4,"height":1}},
-            {"id":"card","kind":"paint","config":{"width":0}},
-            {"id":"places","kind":"distribute","config":{"layout":"Line","count":3,"spacing":[5, 5]}},
-            {"id":"show","kind":"instance"},
-            {"id":"scene","kind":"scene"},
-        ]);
-        let mut wires = vec![
-            ("places:elements", "show:elements"),
-            ("outline:path", "card:path"),
-        ];
-        if !original.is_empty() {
-            wires.push((original, "show:original"));
-        }
-        if scene {
-            wires.push(("show:copies", "scene:mesh"));
-        }
-        graph(nodes, &wires)
-    };
-    let ids = ["show", "scene", "places"].map(String::from);
-    let plain = json!({"divisions":1});
-    let mut live = engine.live(&made(plain.clone(), "box:mesh", true)).unwrap();
-    live.refresh(&ids).unwrap();
-    agree(
-        &spans(&mut live, "show", 0),
-        &[[-5.5, -4.5], [-0.5, 0.5], [4.5, 5.5]],
-    );
-    let places = live.results()["places"]["elements"].clone();
-    let vertices = |live: &LiveGraph| live.results()["scene"]["vertices"].as_u64().unwrap();
-    assert_eq!(vertices(&live), 3 * 36);
-
-    for (config, half, count) in [
-        (json!({"divisions":1,"width":2}), 1., 3 * 36),
-        (json!({"divisions":3,"width":2}), 1., 3 * 36 * 9),
-        (
-            json!({"divisions":1,"shape":"Plane","width":0.5}),
-            0.25,
-            3 * 6,
-        ),
-    ] {
-        live.update(&made(config, "box:mesh", true)).unwrap();
-        live.refresh(&ids).unwrap();
-        agree(
-            &spans(&mut live, "show", 0),
-            &[-5., 0., 5.].map(|x| [x - half, x + half]),
-        );
-        assert_eq!(vertices(&live), count);
-        assert_eq!(live.results()["places"]["elements"], places);
-    }
-    live.update(&made(plain.clone(), "ball:mesh", true))
-        .unwrap();
-    live.refresh(&ids).unwrap();
-    agree(&spans(&mut live, "show", 1), &[[-1.5, 1.5]; 3]);
-    assert_eq!(vertices(&live), 3 * 144);
-
-    let error = live
-        .update(&made(plain.clone(), "card:drawing", true))
-        .unwrap_err();
-    let error = error.to_string();
-    assert!(
-        error.contains("show.copies") && error.contains("scene.mesh"),
-        "{error}"
-    );
-    live.refresh(&ids).unwrap();
-    assert_eq!(vertices(&live), 3 * 144);
-    live.update(&made(plain.clone(), "card:drawing", false))
-        .unwrap();
-    live.refresh(&ids).unwrap();
-    let copies = &live.results()["show"]["copies"];
-    agree(&outlines(copies, 0), &[[-7., -3.], [-2., 2.], [3., 7.]]);
-    agree(&outlines(copies, 1), &[[-0.5, 0.5]; 3]);
-    live.update(&made(plain, "", false)).unwrap();
-    live.refresh(&ids).unwrap();
-    assert!(live.results()["show"]["copies"].is_null());
-}
-
-#[tokio::test]
 async fn a_missing_value_leaves_no_copies() {
     let mut engine = library().await;
     let drawing = json!({"layers":[{"path":{"contours":[{"closed":true,"knots":[[0, 0, 0, 0, 0, 0], [1, 1, 0, 0, 0, 0]]}]},"fill":[1, 1, 1, 1]}]});
@@ -817,8 +593,6 @@ async fn a_missing_value_leaves_no_copies() {
 
     for (kind, config) in [
         ("instance", json!({"held":"Top"})),
-        ("instance", json!({"pose":2})),
-        ("instance", json!({"ease":"Bounce"})),
         ("instance", json!({"view":[0, 91]})),
         ("instance", json!({"move":[1, 2]})),
         ("instance", json!({"amount":[1]})),
@@ -869,7 +643,7 @@ async fn equal_instances_do_not_share_their_faults() {
         live.update(&scene(true)).unwrap();
         live.refresh(&ids).unwrap();
         assert!(
-            live.errors()[busy].contains("timed out"),
+            live.errors()[busy].contains("took longer"),
             "{:?}",
             live.errors()
         );

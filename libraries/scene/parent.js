@@ -1,10 +1,10 @@
-import { boolean, gp, instruments, transform, transforms, ui, union, vector } from "@gemma/core";
+import { boolean, input, instruments, transform, transforms, ui, union, vector } from "@gemma/core";
 import { depths, finite, spread } from "./placing.js";
 import { scope } from "./scope.js";
 import { coordinates, point, whole, windowHeight } from "./table.js";
 
 function hold({ child, parent, position, rotation, scale }) {
-  if (!child || !parent) return null;
+  if ([child, parent, position, rotation, scale].includes(null)) return null;
   const turn = transforms.rotation(parent), back = transforms.inverse(turn);
   const linear = { ...parent, origin: parent.origin.map(() => 0) };
   const carry = rotation && scale ? linear : rotation ? turn : scale ? transforms.join(back, linear) : null;
@@ -50,22 +50,6 @@ function linkage(parent, held, coupled) {
 
 const pane = 272;
 const glass = paint => ui.fixed(pane, windowHeight, instruments.face(pane, windowHeight, paint));
-const slot = 88, cap = 65;
-function latch(key, label, on) {
-  const { linear } = gp, height = 30, stroke = slot - 6 - cap;
-  const face = instruments.face(slot, height, ({ draw, text }) => {
-    const x = 3 + instruments.travel(key, on ? stroke : 0);
-    draw.rect(0, 0, slot, height, { radius: 6, fill: linear("#737c7e", "#ffffff") });
-    draw.rect(1, 1, slot - 2, height - 2, { radius: 5, fill: linear("#101517", "#363e40") });
-    draw.rect(3, 3, slot - 6, height - 6, { radius: 3, fill: on ? "#17423c" : "#252c2f" });
-    text(3 + stroke / 2, 19.5, "1", instruments.mint, 13);
-    text(3 + cap + stroke / 2, 19.5, "0", "#c2cbcc", 13);
-    draw.rect(x, 3, cap, height - 6, { radius: 4, fill: "#888a84", shadow: { y: 1, blur: 2, color: "#00000099" } });
-    draw.rect(x, 3, cap, height - 8, { radius: 4, fill: linear("#fffef8", "#cdcdc5"), stroke: "#f6f5ee", strokeWidth: 0.7 });
-    text(x + cap / 2, 18.5, label, instruments.ink, 12);
-  });
-  return ui.fixed(slot, height, face.cursor("pointer").onPress(ui.flip(key)));
-}
 
 export default {
   name: "Parent",
@@ -75,37 +59,35 @@ export default {
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
     <rect x="2" y="2" width="8" height="8" rx="1.5"/><rect x="11" y="11" width="5" height="5" rx="1"/><path d="M6 10v3.5h5"/>
   </svg>`,
-  inputs: { parent: union(transform(2), transform(3)), child: union(transform(2), transform(3)) },
-  config: { position: true, rotation: true, scale: true },
-  validate: { position: boolean(), rotation: boolean(), scale: boolean() },
+  inputs: {
+    parent: union(transform(2), transform(3)), child: union(transform(2), transform(3)),
+    position: input(boolean(), true), rotation: input(boolean(), true), scale: input(boolean(), true),
+  },
   outputs({ shapes, connected }) {
     const [a, b] = ["parent", "child"].map(key => connected.includes(key) ? depths(shapes[key]) : [2]);
     const all = [...new Set(a.flatMap(m => b.map(n => Math.max(m, n))))];
     return { transform: spread(all, transform), position: spread(all, vector) };
   },
-  labels: { outputs: { transform: "World transform", position: "World position" } },
-  execute({ inputs, config }) {
-    const held = hold({ ...inputs, ...config });
+  execute({ inputs }) {
+    const held = hold(inputs);
     return held && finite(held) ? { transform: held, position: held.origin } : null;
   },
-  display({ config, ports }) {
-    const { parent: { value: parent }, child: { value: child } } = ports, held = hold({ parent, child, ...config });
+  display(context) {
+    const { ports } = context, values = Object.fromEntries(Object.keys(ports).map(key => [key, instruments.sample(context, key)]));
+    const parent = ports.parent.value, held = hold({ ...values, parent, child: ports.child.value });
     const solid = ["parent", "child"].some(key => ports[key].connected && depths(ports[key].shape).includes(3));
     const screen = scope({
       width: pane, frames: [...(parent ? [{ of: parent, quiet: true }] : []), ...(held ? [{ of: held }] : [])], solid,
-      mechanism: linkage(parent, held, config.position),
+      mechanism: linkage(parent, held, values.position),
     });
-    const switches = [["position", "Position"], ["rotation", "Rotation"], ["scale", "Scale"]];
     return [
       instruments.mount(screen.face, { parent: screen.tall / 2 - 20, child: screen.tall / 2 + 20 }),
       ui.column([
         ui.ports(glass(p => whole(p, 0, held, solid)), { output: "transform" }),
         ui.ports(glass(p => coordinates(p, 0, held?.origin, solid ? 3 : 2)), { output: "position" }),
       ]),
-      ui.column([
-        ui.fixed(pane, 14, gp.row().sizeFull().justifyCenter().child(gp.text("Follow").fontSize(13).weight(600).color("#424b50"))),
-        ui.row(switches.map(([key, label]) => latch(key, label, config[key])), { gap: "tight" }),
-      ], { gap: "tight" }),
+      ui.column(["position", "rotation", "scale"].map(key =>
+        instruments.bank(key, [false, true], { labels: ["Stays", "Follows"], width: pane })), { gap: "tight" }),
     ];
   },
 };

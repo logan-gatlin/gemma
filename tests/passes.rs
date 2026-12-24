@@ -38,7 +38,9 @@ const SCALE: &str = "
 const GRAY: &str = "
     export default {
         config: { format: 'r8', level: 0 }, outputs: { image: texture() },
-        execute: ({ config: { format, level } }) => ({ image: createTexture({ width: 4, height: 2, format }, Array(8).fill(level)) }),
+        execute: ({ config: { format, level } }) => ({
+            image: createTexture({ width: 4, height: 2, format }, Array(format === 'rgba16f' ? 32 : 8).fill(level)),
+        }),
     };";
 const ANSWERS: &str = "export default {
     outputs: { text: string() },
@@ -63,6 +65,22 @@ const TRAIL: &str = "
             const image = pass({ width: 256, height: 256, images: [previous?.outputs.image ?? null],
                 code: `fn draw(at: vec2f) -> vec4f { return textureLoad(image0, vec2i(at), 0) + vec4f(1.0 / 255.0, 0.0, 0.0, 1.0); }` });
             return { image, taken: Math.max(budget.taken, previous?.outputs.taken ?? 0) };
+        },
+    };";
+const STAGE: &str = "
+    import { array, transforms } from '@gemma/core';
+    import { objectShape } from 'ROOT/libraries/scene/shapes.js';
+    import { cameraShape, createCamera } from 'ROOT/libraries/scene/view.js';
+    const camera = createCamera({ eye: [0, 0, 5], target: [0, 0, 0], up: [0, 1, 0], frame: [8, 1], clip: [1, 9], lens: 'Orthographic', height: 1 });
+    let geometry;
+    const map = data => createTexture({ width: 8, height: 1, format: 'r32f' }, data);
+    export default {
+        stateful: true, outputs: { camera: cameraShape, mesh: array(objectShape), depth: texture(), ids: texture() },
+        execute({ tick }) {
+            geometry ??= createMesh({ position: vector(3), normal: vector(3) }, { position: Array(9).fill(0), normal: Array(9).fill(0) });
+            const thing = x => ({ geometry, placement: transforms.from({ position: [x, 0, 0] }) });
+            return { camera, mesh: [thing(tick), thing(0)],
+                depth: map([5, 5, 5, 5, 5, 5, 5, 4 + tick % 2]), ids: map([1, 1, 1, 0, 2, 2, 2, 2]) };
         },
     };";
 const VIEW: &str = "export default {
@@ -93,15 +111,15 @@ async fn library() -> Option<Engine> {
         ("view", VIEW),
         ("reader", READER),
         ("torn", TORN),
+        ("stage", STAGE),
         ("empty", EMPTY),
     ] {
         let source = source.replace("ROOT", env!("CARGO_MANIFEST_DIR"));
         engine.register(kind, source).await.unwrap();
     }
-    engine
-        .register("delay", library_node("delay"))
-        .await
-        .unwrap();
+    for kind in ["delay", "motion-map"] {
+        engine.register(kind, library_node(kind)).await.unwrap();
+    }
     let probe = graph(json!([{"id": "flat", "kind": "flat"}]), &[]);
     let mut plan = engine.compile(&probe).unwrap();
     plan.run().unwrap();
@@ -166,12 +184,15 @@ async fn a_pass_keeps_the_depth_of_its_picture_and_reads_gray_as_gray() {
         {"id": "half", "kind": "scale", "config": {"factor": 2}},
         {"id": "depth", "kind": "gray", "config": {"format": "r32f", "level": 4000}},
         {"id": "near", "kind": "scale", "config": {"factor": 0.0001}},
+        {"id": "own", "kind": "gray", "config": {"format": "rgba16f", "level": 1}},
+        {"id": "low", "kind": "scale", "config": {"factor": 0.2}},
     ]);
     let wires = [
         ("flat:image", "dim:image"),
         ("dim:image", "lit:image"),
         ("mask:image", "half:image"),
         ("depth:image", "near:image"),
+        ("own:image", "low:image"),
     ];
     let mut plan = engine.compile(&graph(nodes, &wires)).unwrap();
     plan.run().unwrap();
@@ -179,6 +200,7 @@ async fn a_pass_keeps_the_depth_of_its_picture_and_reads_gray_as_gray() {
     assert_eq!(read("lit"), [102, 204, 255, 255]);
     assert_eq!(read("half"), [102, 102, 102, 255]);
     assert_eq!(read("near"), [102, 102, 102, 255]);
+    assert_eq!(read("low"), [51, 51, 51, 255]);
 }
 
 #[tokio::test]
@@ -192,6 +214,30 @@ async fn an_answer_of_the_card_says_whether_a_new_try_can_help() {
         live.results()["answers"]["text"],
         "true,false,torn,crowded,late"
     );
+}
+
+#[tokio::test]
+async fn a_motion_map_follows_objects_and_leaves_out_what_was_hidden() {
+    let Some(engine) = library().await else {
+        return;
+    };
+    let nodes = json!([{"id": "stage", "kind": "stage"}, {"id": "motion", "kind": "motion-map"}]);
+    let ports = ["camera", "mesh", "depth", "ids"];
+    let ends = ports.map(|port| (format!("stage:{port}"), format!("motion:{port}")));
+    let mut live = engine
+        .live(&graph(nodes, &ends.each_ref().map(|(a, b)| (&**a, &**b))))
+        .unwrap();
+    for _ in 0..3 {
+        live.step().unwrap();
+        assert!(live.errors().is_empty(), "{:?}", live.errors());
+    }
+    live.refresh(&["motion".into()]).unwrap();
+    let motion = live.read_buffer("motion", "motion", Some("rgba16f"));
+    let still = [0., 0., 1., 1.];
+    let none = [0., 0., 0., 1.];
+    let moved = [-1., 0., 1., 1.];
+    let expected = [none, moved, moved, none, still, still, still, none];
+    assert_eq!(motion.unwrap(), MediaBuffer::F32(expected.concat()));
 }
 
 #[tokio::test]

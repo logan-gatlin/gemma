@@ -1,33 +1,31 @@
-use gpui::{App, SharedString};
+use resvg::usvg::{FontdbResolver, fontdb::Database};
 use std::borrow::Cow;
 
-const CANTARELL: &[u8] = include_bytes!("../assets/fonts/Cantarell-VF.otf");
-const NOTO_SANS: [&[u8]; 3] = [
-    include_bytes!("../assets/fonts/NotoSans-Regular.ttf"),
-    include_bytes!("../assets/fonts/NotoSans-Medium.ttf"),
-    include_bytes!("../assets/fonts/NotoSans-Bold.ttf"),
+pub const TEXT: &str = "Adwaita Sans";
+pub const TITLE: &str = "Noto Sans";
+pub const CODE: &str = "Cascadia Mono";
+
+const FILES: [&[u8]; 5] = [
+    include_bytes!("../assets/fonts/AdwaitaSans-Regular.ttf"),
+    include_bytes!("../assets/fonts/CascadiaMono.ttf"),
+    include_bytes!("../libraries/graphics/fonts/NotoSans-Regular.ttf"),
+    include_bytes!("../libraries/graphics/fonts/NotoSans-Medium.ttf"),
+    include_bytes!("../libraries/graphics/fonts/NotoSans-Bold.ttf"),
 ];
 
 pub fn all() -> Vec<Cow<'static, [u8]>> {
-    let noto = NOTO_SANS.map(Cow::Borrowed);
-    [Cow::Borrowed(CANTARELL)].into_iter().chain(noto).collect()
+    FILES.map(Cow::Borrowed).into()
 }
 
-const CODE: [&str; 8] = [
-    "Cascadia Mono",
-    "JetBrains Mono",
-    "Menlo",
-    "Consolas",
-    "DejaVu Sans Mono",
-    "Liberation Mono",
-    "Noto Sans Mono",
-    "Adwaita Mono",
-];
-
-pub fn code(cx: &App) -> Option<SharedString> {
-    let installed = cx.text_system().all_font_names();
-    let family = CODE
-        .iter()
-        .find(|name| installed.iter().any(|f| f == *name))?;
-    Some((*family).into())
+pub fn drawn() -> FontdbResolver {
+    FontdbResolver::new(|| {
+        let mut fonts = Database::new();
+        for file in FILES {
+            fonts.load_font_data(file.into());
+        }
+        fonts.set_serif_family(TITLE);
+        fonts.set_sans_serif_family(TITLE);
+        fonts.set_monospace_family(CODE);
+        fonts
+    })
 }

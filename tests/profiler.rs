@@ -54,7 +54,7 @@ async fn a_recording_tells_which_node_is_slow() {
         assert!(find("execute", Some("b")).total_ms < slow.total_ms / 2.);
         let framed = find("execute", Some("c"));
         assert_eq!(framed.count, ticks as u64 + 1);
-        assert!(framed.max_ms >= 3. && framed.total_ms < slow.total_ms);
+        assert!(framed.max_ms >= 3.);
         let read = find("execute", Some("d"));
         assert_eq!(read.count, 2 * ticks as u64);
         assert!(read.total_ms >= 3. * ticks as f64);

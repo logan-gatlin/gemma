@@ -383,10 +383,13 @@ fn an_edit_replaces_a_run_that_goes_on_unless_the_node_has_a_memory() {
     let lab = Lab::new();
     let spin = "export default { config: { n: 0 }, outputs: { n: number() },
         async execute({ config }) { while (config.n === 0); return { n: config.n }; } }";
-    let wait = "export default { config: { n: 0 }, inputs: { t: input(number(), 0) }, outputs: { n: number() },
+    let wait = "export default { config: { n: 0, name: '' }, inputs: { t: input(number(), 0) }, outputs: { n: number() },
         async execute({ config, signal }) {
-            signal.addEventListener('abort', () => log('stopped'));
-            if (config.n === 0) await file('go');
+            signal.addEventListener('abort', () => log('stopped ' + config.name));
+            if (config.n === 0) {
+                log('began');
+                await file('go');
+            }
             return { n: config.n };
         } }";
     let keep = format!("{} ", wait.replacen("config", "stateful: true, config", 1));
@@ -395,8 +398,8 @@ fn an_edit_replaces_a_run_that_goes_on_unless_the_node_has_a_memory() {
             "nodes":[
                 {"id":"tick","kind":"tick"},
                 {"id":"spin","kind":"spin","config":{"n":n}},
-                {"id":"wait","kind":"wait","config":{"n":n}},
-                {"id":"keep","kind":"keep","config":{"n":n}},
+                {"id":"wait","kind":"wait","config":{"n":n,"name":"wait"}},
+                {"id":"keep","kind":"keep","config":{"n":n,"name":"keep"}},
                 {"id":"cable","kind":"wait"},
             ],
             "connections":[{"from":{"node":"tick","port":"n"},"to":{"node":"cable","port":"t"}}],
@@ -405,6 +408,7 @@ fn an_edit_replaces_a_run_that_goes_on_unless_the_node_has_a_memory() {
     let nodes = [TICK, ("spin", spin), ("wait", wait), ("keep", &keep)];
     let mut live = lab.live(&nodes, graph(0));
     assert_eq!(live.step().running, 4);
+    lab.logs(3);
     live.update(graph(3));
     let start = Instant::now();
     while live.read("spin")["n"].is_null() || live.read("wait")["n"].is_null() {
@@ -413,7 +417,8 @@ fn an_edit_replaces_a_run_that_goes_on_unless_the_node_has_a_memory() {
         std::thread::sleep(Duration::from_millis(1));
     }
     assert!(start.elapsed() > Duration::from_millis(900));
-    assert_eq!(lab.log(), "stopped ");
+    let stops = || ["wait", "keep"].map(|id| lab.log().matches(&format!("stopped {id}")).count());
+    assert_eq!(stops(), [1, 0]);
     assert_eq!(live.read("cable"), json!({"n":null}));
     assert_eq!(live.read("keep"), json!({"n":null}));
     lab.create("go");
@@ -421,23 +426,15 @@ fn an_edit_replaces_a_run_that_goes_on_unless_the_node_has_a_memory() {
         live.settle();
         assert_eq!(live.read("keep"), json!({"n":n}));
     }
-    assert_eq!(lab.log(), "stopped ");
+    assert_eq!(stops(), [1, 0]);
 }
 
 #[test]
 fn a_failed_run_clears_the_outputs_and_the_next_value_can_succeed() {
     let lab = Lab::new();
     let cases = [
-        (
-            "rejects",
-            "await 0; throw Error('no answer');",
-            "execute threw Error: no answer",
-        ),
-        (
-            "throws",
-            "throw Error('broken');",
-            "execute threw Error: broken",
-        ),
+        ("rejects", "await 0; throw Error('no answer');", "no answer"),
+        ("throws", "throw Error('broken');", "broken"),
         (
             "mistypes",
             "return { n: 'x' };",
@@ -453,7 +450,11 @@ fn a_failed_run_clears_the_outputs_and_the_next_value_can_succeed() {
             "setTimeout(() => { throw Error('too late'); }); await new Promise(() => {});",
             "too late",
         ),
-        ("exits", "process.exit(3);", "ended its process with code 3"),
+        (
+            "exits",
+            "process.exit(3);",
+            "ended its own process with code 3",
+        ),
     ];
     let sources = cases.map(|(kind, body, _)| {
         let source = format!(
@@ -495,7 +496,7 @@ fn a_failed_run_clears_the_outputs_and_the_next_value_can_succeed() {
             );
             let message = live.error(id);
             if fail {
-                assert!(message.contains(id) && message.contains(error), "{message}");
+                assert!(message.contains(error), "{message}");
             } else {
                 assert_eq!(message, "");
             }
@@ -633,7 +634,7 @@ fn compiled_graphs_and_single_executions_wait_for_the_result() {
     let mut run = |n| engine.execute("job", &Default::default(), &values(n));
     assert_eq!(run(3).unwrap()["n"], 6);
     assert!(run(-1).unwrap_err().to_string().contains("negative"));
-    assert!(run(0).unwrap_err().to_string().contains("timed out"));
+    assert!(run(0).unwrap_err().to_string().contains("took longer"));
     assert_eq!(run(4).unwrap()["n"], 8);
     assert_eq!(
         engine.read_buffer("job", "depth", Some("r32f")).unwrap(),
@@ -808,15 +809,11 @@ fn a_mesh_takes_up_room_in_a_delay_once_a_run_has_made_it() {
         }));
         live.step();
         live.settle();
-        let end = live
-            .graph
-            .advance_to(Duration::from_millis(800), usize::MAX);
-        let error = end.map_or_else(|error| error.to_string(), |_| String::new());
-        assert_eq!(
-            error.contains("queue full at wait"),
-            full,
-            "{wires:?}: {error}"
-        );
+        let end = Duration::from_millis(800);
+        live.graph.advance_to(end, usize::MAX).unwrap();
+        live.graph.refresh_at(&["wait".into()], end).unwrap();
+        let error = live.error("wait");
+        assert_eq!(error.contains("no memory"), full, "{wires:?}: {error}");
     }
 }
 

@@ -1,10 +1,10 @@
 use std::{borrow::Cow, collections::HashMap};
 
-use gemma::{Connection, Endpoint, Error, Graph, LiveGraph, Node};
+use gemma::{Connection, Endpoint, Error, Graph, LiveGraph, Node, words};
 use serde_json::Value;
 
 use super::{Document, Refusal};
-use crate::editor::{stash::Note, words};
+use crate::editor::stash::Note;
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Loose {

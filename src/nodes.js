@@ -1,8 +1,8 @@
 (({
   simulation: makeScheduler, io: makeIO, background: makeBackground, items: makeItems, pictures: makePictures,
-  sound: makeSound, lists, watch, api, defaultHz, probe, clocks, spawn,
+  sound: makeSound, lists, watch, api, defaultHz, probe, clocks, explain, Retold, Refused, seconds, spawn,
 }) => {
-  const { color, isList, light, literal, mesh, struct, texture, tuple, ui, vector } = api;
+  const { color, isList, light, literal, mesh, mustMatch, struct, texture, tuple, ui, vector } = api;
   const definitions = new Map();
   let lastDefinition;
   let toolkit, editorUi = false;
@@ -29,7 +29,7 @@
     get origin() { return this.#maker?.raw; }
     #run(work) {
       const frame = this.#maker, maker = live.plan.get(frame?.id), expired = this.#expired ?? maker?.timeout?.error;
-      if (expired) throw Error(expired);
+      if (expired) throw new Retold(expired);
       const reader = watch.node, own = frame && (reader?.id !== frame.id || reader.display), shut = reader?.shut;
       if (reader) reader.shut = false;
       if (own) enter(frame.step, frame.raw, { data: this });
@@ -144,13 +144,12 @@
     data?.expire(step.timeout.error);
   }
 
-  const seconds = ms => Number((ms / 1000).toPrecision(2)) + " s";
-
   function disable(step, { display, raw, timed, cache }, stuck = false) {
     const key = display ? "displayTimeout" : "timeout", past = step.past?.[key], now = clocks.wall();
     const wait = stuck ? Infinity : past && now < past.until + past.wait ? 2 * past.wait : 5 * watch.budget;
-    const error = step.id + (display ? ".display " : ".execute ") + (stuck ? "stopped responding, so the engine had to start again"
-      : "timed out after " + seconds(watch.budget)) + ". It runs again when an input or a setting changes, or after Reset.";
+    const what = stuck ? "never finished, so Gemma had to restart its engine" : `took longer than ${seconds(watch.budget)} and was stopped`;
+    const { title } = step.def, whose = !display ? title ?? "This node" : title ? "The card of " + title : "This card";
+    const error = `${whose} ${what}. It ${display ? "is drawn" : "runs"} again when an input or a setting changes.`;
     step[key] = { error, raw, timed, cache, wait, until: now + wait, moving: false, waiting: false };
   }
 
@@ -224,10 +223,17 @@
           fail(path, "invalid sample");
       }
     }
-    const copy = new Type(value);
-    if (Type !== Uint8Array)
-      for (let i = 0; i < copy.length; i++) if (!Number.isFinite(copy[i])) fail(path, "non-finite sample");
-    return copy;
+    return finite(new Type(value), path);
+  }
+
+  function finite(own, path) {
+    if (own instanceof Uint8Array) return own;
+    const words = new Uint32Array(own.buffer), [low, high] = own instanceof Float16Array ? [0x7c00, 0x7c000000] : [0x7f800000, 0x7f800000];
+    for (let i = 0; i < words.length; i++) {
+      const word = words[i];
+      if ((word & low) === low || (word & high) === high) fail(path, "non-finite sample");
+    }
+    return own;
   }
 
   const cardTextures = new WeakMap();
@@ -240,9 +246,7 @@
   function wellFormed(data, Type, size, path) {
     if (!(data instanceof Type) || data.length !== size)
       fail(path, "expected the function to return a " + Type.name + " of " + size + " samples");
-    if (Type !== Uint8Array)
-      for (let i = 0; i < size; i++) if (!Number.isFinite(data[i])) fail(path, "non-finite sample");
-    return data;
+    return finite(data.slice(), path);
   }
 
   function createTexture({ width, height, format = "rgba8", ...rest }, samples, preview) {
@@ -252,7 +256,7 @@
     const remote = samples?.desk ? samples : null;
     if (remote || typeof samples === "function") {
       if (remote) pictures.enlist(remote.desk);
-      const draw = () => wellFormed(remote ? pictures.samplesOf(format, remote.read(format)) : samples(), Type, size, "texture").slice();
+      const draw = () => remote ? pictures.samplesOf(format, remote.read(format)).slice() : wellFormed(samples(), Type, size, "texture");
       const handle = resource(spec, new Undrawn(draw, size * Type.BYTES_PER_ELEMENT, null, remote));
       if (preview && watch.node) cardTextures.set(handle, { owner: watch.node.id, preview });
       return handle;
@@ -411,7 +415,7 @@
   });
 
   function fail(path, message) {
-    throw new TypeError(`${path}: ${message}`);
+    throw new Refused(`${path}: ${message}`);
   }
 
   function compileUi(source) {
@@ -437,7 +441,8 @@
           try {
             new Function('"use strict";\n' + lines.slice(file.start, end).join("\n"));
           } catch (e) {
-            fail("ui/" + file.name, e.message);
+            const line = /\(:(\d+)\)/.exec(e.stack)?.[1] - 3;
+            throw new Retold(e.message + (line > 0 ? `\n    at ui/${file.name}:${line}:1` : " in ui/" + file.name));
           }
         }
       }
@@ -446,30 +451,9 @@
     }
   }
 
-  function trace(error) {
-    try {
-      const stack = error?.stack;
-      if (typeof stack === "string" && stack) return toolkit?.locate(stack) ?? stack;
-    } catch {}
-    try {
-      return String(error) || "Empty exception";
-    } catch {
-      return "Unprintable JavaScript exception";
-    }
-  }
-
-  function callbackError(id, phase, error) {
-    const detail = trace(error);
-    const wrapped = new Error(id + ": " + phase + " threw " + detail.split("\n", 1)[0]);
-    wrapped.stack = id + ": " + phase + " threw " + detail;
-    return Object.assign(wrapped, { passing: error?.passing });
-  }
-
-  function reason(error) {
-    if (!error) return null;
-    const [, item, text] = /^((?:Item \d+ of \d+: )*)(.*)$/s.exec(error.split(/\n\s+at /, 1)[0]);
-    return item + text.replace(/^.*?: \w+ threw /, "").replace(/^(\w*Error: )+/, "");
-  }
+  const trace = error => explain(error, toolkit?.locate);
+  const reason = error => error?.split("\n    at ", 1)[0] ?? null;
+  const strictly = ({ id }, error) => new Retold(id + ": " + trace(error));
 
   function isScalar(value) {
     return value === null || typeof value === "string" || typeof value === "boolean" || Number.isFinite(value);
@@ -605,7 +589,7 @@
 
   const definitionKeys = [
     "name", "description", "tags", "icon", "accent", "housing", "config", "inputs", "outputs", "labels",
-    "validate", "display", "actions", "execute", "connect", "stateful", "retainOnDisconnect", "delay", "pixels", "all", "events", "speaker", "when",
+    "validate", "display", "actions", "execute", "connect", "stateful", "delay", "pixels", "all", "events", "speaker", "when",
   ];
 
   function checkKey(key) {
@@ -707,7 +691,7 @@
     return labels;
   }
 
-  const bundle = names => (/^r,g,b(,a)?$/.test(names.join()) ? color : vector)(names.length);
+  const bundle = (spec, names) => (spec.color ? color : vector)(names.length);
 
   function expandPorts(declarations, side, config) {
     const ports = Object.create(null), groups = Object.create(null);
@@ -724,7 +708,7 @@
           names.some((n) => typeof n !== "string" || !n || n.includes(".")))
         fail(side + "." + key, "expected distinct component names");
       groups[key] = names;
-      const type = bundle(names);
+      const type = bundle(spec, names);
       ports[key] = local ? { ...field, input: type } : type;
       for (const name of names) {
         const child = key + "." + name;
@@ -735,7 +719,7 @@
     return [ports, groups];
   }
 
-  function withComponents(def, inputs = {}, outputs = {}) {
+  function withComponents(def, shapes, inputs = {}, outputs = {}) {
     const compounds = new Map();
     for (const key of new Set([...Object.keys(inputs), ...Object.keys(outputs)])) {
       const incoming = Object.hasOwn(inputs, key), outgoing = Object.hasOwn(outputs, key);
@@ -743,7 +727,7 @@
         fail(key, "component names must match");
       const names = incoming ? inputs[key] : outputs[key];
       compounds.set(key, { names, ports: names.map(name => key + "." + name), inputs: incoming, outputs: outgoing,
-        resize: def.locals.get(key)?.resize, rgb: names.join() === "r,g,b" });
+        resize: def.locals.get(key)?.resize, color: shapes[key].name === "color" });
     }
     return { ...def, compounds };
   }
@@ -766,7 +750,6 @@
       connect,
       display: layout = defaultDisplay,
       stateful = false,
-      retainOnDisconnect,
       delay,
       labels = {},
       pixels = typeof layout === "function" && layout !== defaultDisplay,
@@ -807,8 +790,6 @@
     if (delay !== undefined && background)
       fail("delay", "an async execute has no fixed delay. Connect a Delay node to an output instead");
     if (typeof stateful !== "boolean") fail("stateful", "expected a boolean");
-    if (retainOnDisconnect !== undefined && (!stateful || typeof retainOnDisconnect !== "string" || !retainOnDisconnect))
-      fail("retainOnDisconnect", "expected an input name on a stateful node");
     const uses = mapRecord(when, "when", (rule, path) => mapRecord(rule, path, value => snapshot([value].flat(), path)));
     const saved = mapRecord(defaults, "config", snapshot);
     const inputs = declaration(inputSpec, "inputs");
@@ -819,11 +800,11 @@
         if (!field || !Object.hasOwn(field, "input")) continue;
         if (Object.hasOwn(saved, key)) fail(key, "already declared in config");
         const names = field.input?.components;
-        const spec = names === "*" ? vector() : Array.isArray(names) ? bundle(names) : field.input;
+        const spec = names === "*" ? vector() : Array.isArray(names) ? bundle(field.input, names) : field.input;
         Object.defineProperty(saved, key, { value: field.value, enumerable: true });
         locals.set(key, {
           shape: shape(spec, "inputs." + key), resize: names === "*",
-          components: !!names, rgb: Array.isArray(names) && names.join() === "r,g,b",
+          components: !!names, color: !!field.input?.color,
         });
       }
     }
@@ -841,6 +822,7 @@
     }
     const config = validate(saved);
     definitions.set(kind, {
+      title: definition.name?.trim() ?? /([^\\/]+)\.\w+$/.exec(request[3])?.[1],
       config, inputs, outputs, execute, connect, validate, display, actions, accent, delay, pixels, all, events, speaker, locals, when: uses,
       labels: labelsOf(labels),
       background, request, everyTick: stateful && !background, remembers: stateful,
@@ -848,7 +830,7 @@
     return JSON.stringify({
       name: name.trim(),
       name_is_default: definition.name === undefined,
-      retain_on_disconnect: retainOnDisconnect,
+      remembers: stateful,
       connected: connect !== undefined,
       delay,
       config,
@@ -1109,7 +1091,7 @@
 
   function mediaMatches(spec, value, path) {
     const key = spec.texture ? "texture" : "mesh";
-    if (!buffers.has(value) || !value[key]) fail(path, "expected a live " + key + " handle");
+    if (!buffers.has(value) || !value[key]) fail(path, "expected a " + (key === "mesh" ? key : "picture"));
     for (const [k, expected] of Object.entries(spec[key])) {
       const actual = value[key][k];
       if (key === "mesh") {
@@ -1124,7 +1106,7 @@
     return value;
   }
 
-  function checkedRecord(fields, value, path, ports = false, loose = false) {
+  function checkedRecord(fields, value, path, ports = false, loose = false, wide = false) {
     plain(value, path);
     const checked = {};
     let found = 0;
@@ -1137,10 +1119,10 @@
       const item = value[name] === 0 ? 0 : value[name];
       found++;
       put(checked, name, (ports && item === null) || matches(spec, item)
-        ? item : loose && rowOf(spec, item) || checkedValue(spec.optional ?? spec, ports ? compact(item) : item, path + "." + name));
+        ? item : loose && rowOf(spec, item) || checkedValue(spec.optional ?? spec, ports ? compact(item) : item, path + "." + name, wide));
     }
     const names = Object.keys(value);
-    if (names.length > found) {
+    if (names.length > found && !wide) {
       for (const name of names) {
         if (!Object.hasOwn(fields, name)) fail(path, "unexpected " + name);
       }
@@ -1179,7 +1161,7 @@
     return type;
   }
 
-  function checkedValue(spec, value, path) {
+  function checkedValue(spec, value, path, wide = false) {
     if (value === 0) value = 0;
     if (matches(spec, value) || spec[lasting] && known.get(value) === spec) return value;
     if (spec === "any") {
@@ -1197,7 +1179,7 @@
       const failures = [];
       for (const member of spec.union) {
         try {
-          return checkedValue(member, value, path);
+          return checkedValue(member, value, path, wide);
         } catch (error) {
           if (!(error instanceof TypeError)) throw error;
           failures.push(error.message);
@@ -1205,7 +1187,7 @@
       }
       fail(path, "no union member matched (" + failures.join(" | ") + ")");
     }
-    if (spec.fields) return passed(spec, checkedRecord(spec.fields, value, path));
+    if (spec.fields) return passed(spec, checkedRecord(spec.fields, value, path, false, false, wide));
     if (lists.isPacked(value) && (spec.tuple || valued(spec.items))) value = lists.open(value);
     if (!Array.isArray(value) && !lists.isPacked(value)) fail(path, "expected an array");
     const length = value.length;
@@ -1225,7 +1207,7 @@
       const type = spec.tuple ? spec.tuple[i] : spec.items, item = value[i];
       if (item === undefined && !Object.hasOwn(value, i)) fail(`${path}[${i}]`, "missing array item");
       const checked = item === 0 && type === "number" ? 0 : matches(type, item) || holed && item === null ? item
-        : checkedValue(type, item, `${path}[${i}]`);
+        : checkedValue(type, item, `${path}[${i}]`, wide);
       if (checked === null || lists.isHoled(checked) || lists.isPacked(checked) || lists.isNested(checked)) marked = true;
       copy.push(checked);
     }
@@ -1278,7 +1260,7 @@
     return ticks > nearest * (1 + 1e-12) ? nearest + 1 : nearest;
   }
 
-  const [ID, RAW, PAST, OUTPUTS, CLOCK, DRAFT] = ["id", "inputs", "previous", "outputs", "clock", "draft"].map(Symbol);
+  const [RAW, PAST, OUTPUTS, CLOCK, DRAFT] = ["inputs", "previous", "outputs", "clock", "draft"].map(Symbol);
   const abilities = {
     short: {
       get [RAW]() { return this.inputs; },
@@ -1295,17 +1277,17 @@
     },
     background: {
       get signal() { return this[DRAFT].signal; },
-      get report() { return value => { this[DRAFT].report?.(snapshot(value, this[ID] + ".report")); }; },
+      get report() { return value => { this[DRAFT].report?.(snapshot(value, "report")); }; },
     },
     remembers: {
       get changed() { return key => this[PAST] !== null && !sameValue(this[PAST].inputs[key], this[RAW][key]); },
       get rises() { return key => this[PAST]?.inputs[key] === false && this[RAW][key] === true; },
-      get saveState() { return value => { this[DRAFT].state = freezeTree(snapshot(value, this[ID] + ".state")); }; },
+      get saveState() { return value => { this[DRAFT].state = freezeTree(snapshot(value, "saveState")); }; },
     },
     forgets: {
       get forward() {
         return (input, output = input) => {
-          if (!Object.hasOwn(this[RAW], input)) fail(this[ID], "unknown forwarded input " + input);
+          if (!Object.hasOwn(this[RAW], input)) fail("forward", "unknown input " + input);
           return { [output]: this[RAW][input] };
         };
       },
@@ -1338,7 +1320,7 @@
     get state() { return this.#raw.state; }
   }
 
-  function contextOf(id, def, config, shapes, wants, gives) {
+  function contextOf(def, config, shapes, wants, gives) {
     const { remembers, background, everyTick } = def, taken = longPorts(wants), given = longPorts(gives);
     const long = taken.length > 0 || remembers && given.length > 0;
     function Context(inputs, outputs, clock, previous, draft) {
@@ -1353,52 +1335,51 @@
       this[DRAFT] = draft;
     }
     const able = { every: true, background, everyTick, remembers, forgets: !remembers, short: !long };
-    Context.prototype = Object.create(null, Object.getOwnPropertyDescriptors({ config, shapes, connected: def.connected, [ID]: id }));
+    Context.prototype = Object.create(null, Object.getOwnPropertyDescriptors({ config, shapes, connected: def.connected }));
     for (const [name, members] of Object.entries(abilities))
       if (able[name]) Object.defineProperties(Context.prototype, Object.getOwnPropertyDescriptors(members));
     return Context;
   }
 
-  function runNode({ id, def, Context }, inputs, outputs, clock, previous = null, draft = {}) {
+  function runNode({ def, Context }, inputs, outputs, clock, previous = null, draft = {}) {
     let value;
     sound.begin();
     try {
       value = def.execute(Object.freeze(new Context(inputs, outputs, clock, previous, draft)));
     } catch (error) {
-      throw brokenRun(id, error);
+      lists.settle();
+      throw error;
     }
     if (def.background)
-      return value.then(value => endRun(id, def, outputs, value, draft.loose), error => { throw brokenRun(id, error); });
-    return endRun(id, def, outputs, value, draft.loose);
+      return value.then(value => endRun(def, outputs, value, draft.loose), error => {
+        lists.settle();
+        throw error;
+      });
+    return endRun(def, outputs, value, draft.loose);
   }
 
-  function brokenRun(id, error) {
-    lists.settle();
-    return callbackError(id, "execute", error);
+  function endRun(def, outputs, value, loose) {
+    if (!lists.settle()) fail("inputs", "a node must not change a list that it gets. Change a copy, such as [...list]");
+    return checkedOutputs(def, outputs, value, loose);
   }
 
-  function endRun(id, def, outputs, value, loose) {
-    if (!lists.settle()) fail(id + ".inputs", "a node must not change a list that it gets. Change a copy, such as [...list]");
-    return checkedOutputs(id, def, outputs, value, loose);
-  }
-
-  function checkedOutputs(id, def, outputs, value, loose) {
+  function checkedOutputs(def, outputs, value, loose) {
     if (value === null) return emptyOutputs(outputs);
     if (value === undefined)
-      fail(id + ".outputs", "execute returned undefined. Did you forget to return a value?");
+      fail("outputs", "execute returned undefined. Did you forget to return a value?");
     if (typeof value.then === "function")
-      fail(id + ".outputs", "expected a plain object, not a promise. Declare async execute() to run it in the background");
+      fail("outputs", "expected a plain object, not a promise. Declare async execute() to run it in the background");
     if (typeof value !== "object" || Array.isArray(value)) {
       const names = Object.keys(outputs);
       const example = names.map(name => JSON.stringify(name) + ": value").join(", ");
-      fail(id + ".outputs", "execute must return named outputs. Try return {" + example + "}");
+      fail("outputs", "execute must return named outputs. Try return {" + example + "}");
     }
     for (const [key, group] of def.compounds) {
       if (!group.outputs) continue;
       value = { ...value };
       group.ports.forEach((port, i) => { value[port] = value[key]?.[i] ?? null; });
     }
-    return checkedRecord(outputs, value, id + ".outputs", true, loose);
+    return checkedRecord(outputs, value, "outputs", true, loose);
   }
 
   function localValues(raw, locals, wired) {
@@ -1409,11 +1390,17 @@
     return values;
   }
 
-  function resolveValues(step, raw) {
+  function admit(step, name, value) {
+    return value === null || !step.unsure.has(name) ? value
+      : checkedValue(step.wants[name], value, step.id + ".inputs." + name, true);
+  }
+
+  function resolveValues(step, raw, refused) {
     const values = { ...step.fixed };
     for (let i = 0; i < raw.length; i++) {
       const [name] = step.wires[i], value = raw[i];
-      values[name] = typeof value === "object" && !step.parts.has(name) ? items.mend(step, name, value) : value;
+      values[name] = step.parts.has(name) || typeof value !== "object" && !step.unsure.has(name) ? value
+        : items.mend(step, name, value, refused);
     }
     return step.spread.length ? Object.freeze(values) : joinComponents(step.def, values, step.wired);
   }
@@ -1425,7 +1412,7 @@
         if (!wired.has(port)) values[port] = lists.at(values[key], i);
         return values[port];
       });
-      if (group.rgb) {
+      if (group.color) {
         for (let i = 0; i < channels.length; i++) {
           if (channels[i] !== null) channels[i] = Math.max(0, Math.min(1, channels[i]));
         }
@@ -1446,10 +1433,10 @@
         plan.set(id, old ?? fail(id, "missing plan entry"));
         continue;
       }
-      const { kind, sources, actual: shapes, feedback, spread = [], interface: spec } = entry;
+      const { kind, sources, actual: shapes, feedback, unsure = [], spread = [], interface: spec } = entry;
       const { config, inputs, variadic } = spec, outputs = mapRecord(spec.outputs, "outputs", common);
       const { input_components, output_components } = spec;
-      const def = withComponents(definitions.get(kind), input_components, output_components);
+      const def = withComponents(definitions.get(kind), { ...outputs, ...inputs }, input_components, output_components);
       def.connected = Object.freeze(Object.keys(sources));
       const bindings = Object.keys(inputs).map((name) => [
         name,
@@ -1457,7 +1444,7 @@
       ]);
       freezeTree(config);
       freezeTree(shapes);
-      const self = { id, def, Context: contextOf(id, def, config, shapes, inputs, outputs) };
+      const self = { def, Context: contextOf(def, config, shapes, inputs, outputs) };
       const draws = feedback != null || !!def.remembers, holds = !def.background && (draws ||
         def.delay !== undefined && (Object.hasOwn(sources, def.delay) || spec.locals?.[def.delay] !== 0));
       function run(values, clock, previous, draft) {
@@ -1484,6 +1471,7 @@
         locals,
         wired,
         parts: new Set(spread.flat()),
+        unsure: new Set(unsure),
         delaySource: def.delay === undefined ? undefined : sources[def.delay],
         run,
         signature,
@@ -1526,19 +1514,30 @@
     return bytes;
   }
 
+  const noticed = 0.5;
+  function crowded(step, sample, { tick, simulationHz }, strict) {
+    const error = "There is no memory left for this delay. Use a shorter delay or smaller values.";
+    if (strict) throw strictly(step, error);
+    sample.passing = { error, until: tick + noticed * simulationHz };
+    sample.error ??= error;
+  }
+
   function evaluate(step, raw, old, clock, strict, state) {
-    const inputs = resolveValues(step, raw);
+    const refused = [], inputs = resolveValues(step, raw, refused);
     if (step.def.connect) {
       const sample = { raw, inputs, value: old?.value ?? emptyOutputs(step.outputs) };
       try {
+        if (refused.length) throw refused[0];
         pictures.land(inputs);
         sample.rows = step.spread.length ? items.rows(step, inputs) : [inputs];
       } catch (error) {
-        if (strict) throw error;
+        if (strict) throw strictly(step, error);
         sample.error = trace(error);
       }
       return sample;
     }
+    if (step.def.background && !strict && refused.length)
+      return { raw, inputs, value: emptyOutputs(step.outputs), error: trace(refused[0]), refused: true };
     if (step.def.background && !strict)
       return { raw, inputs, value: old?.value ?? emptyOutputs(step.outputs), error: old?.error, job: old?.job ?? { id: step.id } };
     const start = probe.on ? probe.now() : 0;
@@ -1551,7 +1550,7 @@
     const { tick } = clock;
     const { delay } = step.def;
     let delayTicks = 0, timeout;
-    if (delay !== undefined && !spread && inputs[delay] === null) return { raw, inputs, previous, tick, value: emptyOutputs(step.outputs), delayTicks };
+    if (delay !== undefined && !spread && inputs[delay] === null && !refused.length) return { raw, inputs, previous, tick, value: emptyOutputs(step.outputs), delayTicks };
     if (step.timeout) {
       if (mustWait(step, raw, old, state)) ({ timeout } = step);
       else retry(step, "timeout");
@@ -1561,11 +1560,12 @@
     if (!step.def.background) sound.enter(step.id);
     clocks.enter(tick, clock.simulationHz);
     try {
+      if (refused.length) throw refused[0];
       if (delay !== undefined && !spread) delayTicks = ticksFor(inputs[delay], clock.simulationHz);
-      if (timeout) throw Error(timeout.error);
+      if (timeout) throw new Retold(timeout.error);
       const value = step.def.background ? background.wait(step, inputs, clock, draft, previous)
         : Object.freeze(step.run(inputs, clock, previous, draft));
-      if (strict && draft.fault) throw Object.assign(Error(), { stack: draft.fault });
+      if (strict && draft.fault) throw new Retold(draft.fault);
       let tracePoints = old?.traced === items.picks ? old.tracePoints : undefined;
       if (!strict && draft.point) {
         const points = tracePoints ?? [];
@@ -1584,10 +1584,10 @@
           ? Object.freeze({ inputs, outputs: value, config: step.config, state: draft.state }) : null,
       };
     } catch (error) {
-      if (strict) throw error;
+      if (strict) throw strictly(step, error);
       const value = delayTicks > 0 && old ? old.value : emptyOutputs(step.outputs);
       const timed = clocks.leave();
-      const passing = error?.passing && { error: trace(error), until: tick + Math.max(delayTicks, clock.simulationHz / 2) };
+      const passing = error?.passing && { error: trace(error), until: tick + Math.max(delayTicks, noticed * clock.simulationHz) };
       return { raw, inputs, previous, tick, timed: timeout ? timeout.timed : timed, value, pending: old?.pending, tracePoints: old?.tracePoints, traced: old?.traced,
         error: timeout?.error ?? trace(error), timeout, passing };
     } finally {
@@ -1597,10 +1597,10 @@
     }
   }
 
-  const pictures = makePictures({ lists, light, buffers, Undrawn, trace, fail });
-  const items = makeItems({ lists, sameValue, sizeOf: value => sizeOf(value, true), emptyOutputs, ticksFor, freezeTree, trace, join: joinComponents, spot: sound.spot });
+  const pictures = makePictures({ lists, light, buffers, Undrawn, Retold, trace, fail });
+  const items = makeItems({ lists, mustMatch, sameValue, sizeOf: value => sizeOf(value, true), emptyOutputs, ticksFor, freezeTree, trace, join: joinComponents, admit, spot: sound.spot });
   const Simulation = makeScheduler({
-    evaluate, resolveValues, sameValue, emptyOutputs, items, each, holds: step => io.holds(step), begin(clock) { moment = clock; }, tidy,
+    evaluate, crowded, resolveValues, sameValue, emptyOutputs, items, each, holds: step => io.holds(step), begin(clock) { moment = clock; }, tidy,
   });
   let compiled;
 
@@ -1639,7 +1639,7 @@
       keys.every((key) => Object.hasOwn(b, key) && sameValue(a[key], b[key]));
   }
 
-  const received = (step, value) => step.spread?.length && !step.def.connect ? items.receive(step, value) : Object.freeze(checkedOutputs(step.id, step.def, step.outputs, value));
+  const received = (step, value) => step.spread?.length && !step.def.connect ? items.receive(step, value) : Object.freeze(checkedOutputs(step.def, step.outputs, value));
   const bulk = value => buffers.has(value) || lists.isPacked(value);
   const whole = value => bulk(value) || isSound(value);
   const io = makeIO({ lists, sameValue, sizeOf, emptyOutputs, trace, whole, outside: clocks.outside, wall: clocks.wall, outputs: received });
@@ -1658,7 +1658,7 @@
     );
     const def = definitions.get(kind);
     const wired = new Set(Object.keys(values));
-    const inputs = joinComponents(withComponents(def, groups), localValues(raw, locals, wired), wired);
+    const inputs = joinComponents(withComponents(def, declared, groups), localValues(raw, locals, wired), wired);
     for (const key of Object.keys(values)) {
       if (declared[key] === "any") declared[key] = valueShape(values[key]);
       const variants = declared[key]?.union;
@@ -1671,12 +1671,12 @@
       }
     }
     const [outputs, projected] = resolveOutputs(def.outputs, settings, declared, Object.keys(values));
-    const instance = withComponents(def, groups, projected);
+    const instance = withComponents(def, { ...outputs, ...declared }, groups, projected);
     instance.connected = Object.freeze(Object.keys(values));
     const clock = { tick: 0, frame: 0, delta: 0, simulationHz: defaultHz };
     if (def.background && spawn)
       return background.wait({ id: kind, def: instance, outputs, call: [kind, config, values] }, null, clock, {});
-    return runNode({ id: kind, def: instance, Context: contextOf(kind, instance, settings, declared, declared, outputs) }, inputs, outputs, clock, null, draft);
+    return runNode({ def: instance, Context: contextOf(instance, settings, declared, declared, outputs) }, inputs, outputs, clock, null, draft);
   }
 
   function sounds({ tick, samples }) {
@@ -1685,7 +1685,7 @@
   }
 
   const background = makeBackground({
-    io, clocks, probe, sameValue, emptyOutputs, freezeTree, trace, callbackError, pack, unpack, spawn, each, pictures,
+    io, clocks, probe, sameValue, emptyOutputs, freezeTree, trace, Retold, pack, unpack, spawn, each, pictures,
     outputs: received,
     perform: ({ id, entry, call }, inputs, previous, draft) => call ? standalone(...call, draft)
       : buildPlan([id], [entry]).get(id).run(inputs, null, previous, draft),
@@ -2432,11 +2432,10 @@
         }
         const groups = new Map(step.def.compounds);
         for (const key of colors) {
-          if (!groups.has(key)) groups.set(key, { rgb: true, names: ["r", "g", "b"] });
+          if (!groups.has(key)) groups.set(key, { color: true, names: ["r", "g", "b"] });
         }
         for (const [key, group] of groups) {
-          const { rgb } = group;
-          const picker = rgb && colors.has(key);
+          const picker = group.color && colors.has(key);
           const channels = group.names.map(name => {
             const port = key + "." + name;
             const ends = {};
@@ -2453,14 +2452,14 @@
             const mounted = ends.input || ends.output;
             if (!mounted && !picker) return [];
             const channel = {
-              type: "channel", key, index, rgb, label: group.names[index].toUpperCase(),
+              type: "channel", key, index, rgb: group.color, label: group.names[index].toUpperCase(),
               editable: picker || (group.inputs && Object.hasOwn(config, key) && Object.hasOwn(step.locals, key)),
             };
             return mounted ? ui.ports(channel, ends) : channel;
           });
           if (children.length) widgets.push(ui.details(children, {
             id: "components:" + key,
-            label: rgb ? "RGB" : group.names.join() === "r,g,b,a" ? "RGBA" : "Components",
+            label: group.color ? group.names.join("").toUpperCase() : "Components",
             components: true,
           }));
         }
@@ -2581,7 +2580,7 @@
       return { widgets, ...data, item: cache?.item, media_error: [...mediaErrors].join("\n\n") || undefined, busy: busy || undefined };
     } catch (error) {
       lists.settle();
-      return { widgets: [], item: cache?.item, error: step.id + ".display: " + trace(error),
+      return { widgets: [], item: cache?.item, error: trace(error),
         media_error: [...mediaErrors].join("\n\n") || undefined, busy: busy || undefined };
     } finally {
       motionFrame = mediaErrors = undefined;

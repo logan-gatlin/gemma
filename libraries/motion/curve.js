@@ -38,7 +38,7 @@ export default {
   name: "Curve", accent: "#ffb45c",
   description: "Drag points to shape a curve that maps position to value",
   tags: ["keyframes", "animation", "animate", "easing", "ease", "envelope", "bezier", "spline", "interpolate", "tween",
-    "ramp", "graph", "automation", "overshoot", "hold", "step", "linear", "key", "point"],
+    "ramp", "graph", "automation", "overshoot", "settle", "hold", "step", "linear", "key", "point"],
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
     <path d="M4.4 13.4C9.6 13.4 8.4 4.6 13.6 4.6"/>
     <path d="M2.7 11.7h3.4v3.4H2.7ZM11.9 2.9h3.4v3.4h-3.4Z" fill="currentColor" stroke="none"/>
@@ -93,7 +93,7 @@ export default {
       return changes(config, { keys: curve.move(config.keys, config.selected, [dx * step, dy * step]) });
     },
     shape({ config, x }) {
-      return changes(config, { keys: curve.reshape(config.keys, stretchOf(config), pick(curve.shapes, x)) });
+      return changes(config, { keys: curve.reshape(config.keys, stretchOf(config), pick(curve.forms, x)) });
     },
     add({ config }) {
       const { keys } = config, i = stretchOf(config), time = Math.round((keys[i].at + keys[i + 1].at) * 500) / 1000;

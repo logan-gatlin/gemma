@@ -6,7 +6,7 @@ use super::{
     worker::{Snapshot, Worker},
     workspace, *,
 };
-use gemma::{Graph, Interface, Node, NodeGroup, Shape, Values};
+use gemma::{Graph, Interface, Node, NodeGroup, Values};
 use gpui::Keystroke;
 use serde_json::Value;
 use std::{collections::BTreeMap, sync::Arc};
@@ -68,7 +68,6 @@ pub struct Parts {
     nodes: Vec<Arc<Node>>,
     connections: Arc<Vec<Connection>>,
     groups: Arc<Vec<NodeGroup>>,
-    retained_types: Arc<BTreeMap<String, Shape>>,
 }
 
 impl PartialEq for Parts {
@@ -115,7 +114,6 @@ impl Parts {
             nodes: nodes.collect(),
             connections: share(like.map(|like| &like.connections), &graph.connections),
             groups: share(like.map(|like| &like.groups), &graph.groups),
-            retained_types: share(like.map(|like| &like.retained_types), &graph.retained_types),
         }
     }
 
@@ -125,7 +123,6 @@ impl Parts {
             nodes: self.nodes.iter().map(|node| (**node).clone()).collect(),
             connections: (*self.connections).clone(),
             groups: (*self.groups).clone(),
-            retained_types: (*self.retained_types).clone(),
         }
     }
 

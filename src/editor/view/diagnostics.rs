@@ -1,4 +1,5 @@
 use super::*;
+use crate::editor::sources::home_of;
 
 #[derive(Clone, Copy, PartialEq)]
 pub(super) struct Badge {
@@ -15,12 +16,13 @@ const VALIDATION: Badge = Badge {
     color: 0xffda54,
 };
 const WORST_FIRST: [Badge; 2] = [FAILURE, VALIDATION];
+const ONLY_THE_CARD: &str = "Only the card is affected. The node still runs.";
+const WIDTH: f32 = 380.;
 
 #[derive(Clone, Copy)]
 pub(super) struct Issue<'a> {
-    phase: &'static str,
-    note: &'static str,
     trace: &'a str,
+    note: Option<&'static str>,
     pub badge: Badge,
 }
 
@@ -47,7 +49,7 @@ pub(super) fn badges(issues: &[Issue<'_>], scale: f32) -> Div {
                 .rounded(unit(instruments::CONTROL_RADIUS))
                 .bg(rgb(BG))
                 .hover(|s| s.bg(rgb(0x303946)))
-                .when(cfg!(target_os = "linux"), |s| s.font_family("Noto Sans"))
+                .font_family(fonts::TITLE)
                 .font_weight(FontWeight::BOLD)
                 .text_size(unit(16.))
                 .text_color(rgb(badge.color))
@@ -67,44 +69,27 @@ impl Editor {
         id: &str,
         definition: &'a catalog::NodeKind,
     ) -> Vec<Issue<'a>> {
-        let mut list = Vec::new();
-        if let Some(trace) = self.worker.previews.errors.get(id) {
-            list.push(Issue {
-                phase: "Runtime",
-                note: "All outputs are null.",
-                trace,
-                badge: FAILURE,
-            });
+        let failure = |trace: &'a String, note| Issue {
+            trace,
+            note,
+            badge: FAILURE,
+        };
+        let ran = self.worker.previews.errors.get(id);
+        let mut list: Vec<_> = ran.map(|trace| failure(trace, None)).into_iter().collect();
+        if let Some(display) = self.worker.previews.displays.get(id) {
+            let drawn = display.error.as_ref();
+            list.extend(display.media_error.iter().map(|trace| failure(trace, None)));
+            list.extend(drawn.map(|trace| failure(trace, Some(ONLY_THE_CARD))));
         }
-        let display = self.worker.previews.displays.get(id);
-        if let Some(trace) = display.and_then(|d| d.media_error.as_deref()) {
-            list.push(Issue {
-                phase: "Picture",
-                note: "A picture or mesh could not be drawn. The controls still work.",
-                trace,
-                badge: FAILURE,
-            });
-        }
-        if let Some(trace) = display.and_then(|d| d.error.as_deref()) {
-            list.push(Issue {
-                phase: "Display",
-                note: "The node preview could not be drawn.",
-                trace,
-                badge: FAILURE,
-            });
-        }
-        if let Some(rejected) = &definition.rejected {
-            list.push(Issue {
-                phase: "Validation",
-                note: if rejected.placeholder {
-                    "No working version yet. Outputs are null."
-                } else {
-                    "Running the last working version."
-                },
-                trace: &rejected.trace,
-                badge: VALIDATION,
-            });
-        }
+        list.extend(definition.rejected.as_ref().map(|rejected| Issue {
+            trace: &rejected.trace,
+            note: Some(if rejected.placeholder {
+                "The node does nothing until its code works."
+            } else {
+                "The last working version keeps running."
+            }),
+            badge: VALIDATION,
+        }));
         list
     }
 
@@ -112,11 +97,9 @@ impl Editor {
         &self,
         id: &str,
         definition: &catalog::NodeKind,
-    ) -> Vec<(&'static str, String)> {
+    ) -> Vec<String> {
         let issues = self.issues(id, definition).into_iter();
-        issues
-            .map(|issue| (issue.phase, issue.trace.to_owned()))
-            .collect()
+        issues.map(|issue| issue.trace.to_owned()).collect()
     }
 
     pub(super) fn issue_button(
@@ -136,6 +119,22 @@ impl Editor {
         )
     }
 
+    fn place_link(trace: &str, place: trace::Place, cx: &mut Context<Self>) -> Div {
+        let name = label(place.to_string()).text_size(px(12.));
+        if !place.file.is_file() {
+            return name.text_color(rgb(MUTED));
+        }
+        let trace = trace.to_owned();
+        let open = cx.listener(move |this, _, window, cx| {
+            cx.stop_propagation();
+            this.open_trace(place.file.clone(), trace.clone(), window, cx);
+        });
+        name.text_color(rgb(BLUE))
+            .cursor_pointer()
+            .hover(|s| s.text_color(rgb(TEXT)))
+            .on_mouse_down(MouseButton::Left, open)
+    }
+
     pub(super) fn issue_panel(
         &self,
         view: gpui::Size<Pixels>,
@@ -151,17 +150,17 @@ impl Editor {
         if !Bounds::new(Pos::default(), view).intersects(&bounds) {
             return None;
         }
-        let width = px(510.).min(view.width - px(24.));
+        let width = px(WIDTH).min(view.width - px(24.));
         let x = if bounds.right() + width + px(24.) < view.width {
             bounds.right() + px(12.)
         } else {
             bounds.left() - width - px(12.)
         };
-        let title = format!("{}  ·  {id}", definition.metadata.name);
-        let copy = std::iter::once(title.clone())
-            .chain(issues.iter().map(|i| format!("{}\n{}", i.phase, i.trace)))
-            .collect::<Vec<_>>()
-            .join("\n\n");
+        let title = definition.metadata.name.clone();
+        let home = home_of(&self.worker.snapshot.project, &definition.stem);
+        let traces = issues.iter().map(|issue| issue.trace);
+        let copy: Vec<_> = std::iter::once(&*title).chain(traces).collect();
+        let copy = copy.join("\n\n");
         let header = row()
             .h(px(42.))
             .px(px(14.))
@@ -169,7 +168,7 @@ impl Editor {
             .flex_none()
             .child(label(title).flex_1().min_w_0().truncate())
             .child(
-                label("Copy trace")
+                label("Copy")
                     .text_size(px(12.))
                     .text_color(rgb(BLUE))
                     .cursor_pointer()
@@ -199,24 +198,33 @@ impl Editor {
             .max_h(px(355.).min(view.height - px(70.)))
             .overflow_y_scroll()
             .children(issues.into_iter().map(|issue| {
-                column()
+                let place = trace::place(issue.trace, &home);
+                let mut lines = trace::message(issue.trace)
+                    .splitn(2, '\n')
+                    .map(str::to_owned);
+                let words = column()
+                    .flex_1()
+                    .min_w_0()
+                    .gap(px(6.))
+                    .children(lines.next())
+                    .children(
+                        lines
+                            .next()
+                            .map(|code| muted(code).font_family(fonts::CODE)),
+                    )
+                    .children(place.map(|place| Self::place_link(issue.trace, place, cx)))
+                    .children(issue.note.map(muted));
+                let mark = label(issue.badge.glyph).font_weight(FontWeight::BOLD);
+                row()
+                    .items_start()
                     .flex_none()
                     .p(px(14.))
-                    .gap(px(7.))
+                    .gap(px(10.))
                     .border_t_1()
                     .border_color(rgb(0x38404d))
-                    .child(label(issue.phase).text_color(rgb(issue.badge.color)))
-                    .child(muted(issue.note))
-                    .child(
-                        div()
-                            .p(px(10.))
-                            .rounded(px(5.))
-                            .bg(rgb(BG))
-                            .font_family("monospace")
-                            .text_size(px(12.))
-                            .line_height(px(18.))
-                            .child(issue.trace.to_owned()),
-                    )
+                    .text_size(px(13.))
+                    .child(mark.text_color(rgb(issue.badge.color)))
+                    .child(words)
             }));
         Some(
             gpui::anchored()

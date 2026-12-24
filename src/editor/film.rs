@@ -237,79 +237,18 @@ impl Editor {
             ("Simulation", &worker.status.fault),
         ]
         .into_iter()
-        .filter_map(|(what, error)| Some(format!("{what}: {}", explain(error.as_ref()?))))
+        .filter_map(|(what, error)| Some(format!("{what}: {}", error.as_ref()?)))
         .collect();
-        problems.extend(self.remark.iter().map(|remark| explain(&remark.note.text)));
-        let subject = self.film.as_ref().expect("a film").subject();
+        problems.extend(self.remark.iter().map(|remark| remark.note.text.clone()));
         for node in &worker.snapshot.graph.nodes {
             let Some(definition) = worker.library.get(&node.kind) else {
                 continue;
             };
-            for (phase, trace) in self.traces(&node.id, definition) {
-                let whose = if node.id == subject {
-                    String::new()
-                } else {
-                    format!(" of {}", node.kind)
-                };
-                problems.push(format!("{phase}{whose}: {}", explain(&trace)));
+            let name = &definition.metadata.name;
+            for trace in self.traces(&node.id, definition) {
+                problems.push(format!("{name}: {trace}"));
             }
         }
         problems
-    }
-}
-
-fn explain(error: &str) -> String {
-    let missing = error
-        .strip_prefix("Disconnect subject.")
-        .and_then(|rest| rest.strip_suffix(" before removing it."));
-    if let Some(port) = missing {
-        return format!("the node has no input {port:?}");
-    }
-    if error.starts_with("unknown output source") {
-        return format!("{error}. Name the output of that source with \"port\".");
-    }
-    let error = match error.split_once("\n\n") {
-        Some((head, rest)) => match head.find("nodes.js:") {
-            Some(start) => format!("{}{rest}", &head[..start]),
-            None => error.to_owned(),
-        },
-        None => error.to_owned(),
-    };
-    const INTERNAL: [&str; 11] = [
-        "(nodes.js:",
-        "(simulation.js:",
-        "(background.js:",
-        "(items.js:",
-        "(lists.js:",
-        "(pictures.js:",
-        "(clock.js:",
-        "(blob:",
-        "[eval]",
-        "(unknown)",
-        "at file:///:",
-    ];
-    let internal = |line: &&str| {
-        let line = line.trim_start();
-        line.starts_with("at ") && INTERNAL.iter().any(|place| line.contains(place))
-    };
-    let lines: Vec<_> = error.lines().filter(|line| !internal(line)).collect();
-    lines.join("\n")
-}
-
-#[cfg(test)]
-mod tests {
-    use super::explain;
-
-    #[test]
-    fn errors_keep_only_what_concerns_the_node() {
-        let raw = "node \"b\": nodes.js:227\n    throw x;\n    ^\n\nTypeError: config.nope: unknown option\n    \
-            at fail (nodes.js:227:24)\n    at construct (clock.js:73:57)\n    \
-            at display (/p/nodes/clock.js:4:2)\n    at run (/p/[eval]:70:23)";
-        assert_eq!(
-            explain(raw),
-            "node \"b\": TypeError: config.nope: unknown option\n    at display (/p/nodes/clock.js:4:2)"
-        );
-        let missing = explain("Disconnect subject.nope before removing it.");
-        assert_eq!(missing, "the node has no input \"nope\"");
     }
 }

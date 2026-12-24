@@ -439,7 +439,7 @@ impl Editor {
             .flex_1()
             .text_color(rgb(instruments::IVORY))
             .px(u(VALUE_PAD))
-            .when(numeric, |s| s.justify_end().font_family("monospace"))
+            .when(numeric, |s| s.justify_end())
             .text_size(u(13.));
         if let Some(entry) = entry {
             let suffix = match &target {
@@ -763,7 +763,6 @@ impl Editor {
         row().h(u(ROW)).flex_none().gap(u(8.)).child(track).child(
             instruments::readout(scale)
                 .justify_end()
-                .font_family("monospace")
                 .pr(u(5.))
                 .w(u(46.))
                 .text_size(u(12.))
@@ -925,7 +924,6 @@ fn numeric_register(text: String, unit: &str, scale: f32) -> Div {
         .flex_1()
         .justify_end()
         .px(px(VALUE_PAD * scale))
-        .font_family("monospace")
         .child(div().min_w_0().truncate().text_right().child(text))
         .when(!unit.is_empty(), |s| {
             s.child(
@@ -1433,7 +1431,6 @@ impl Editor {
                             .w_full()
                             .px(u(4.))
                             .text_right()
-                            .font_family("monospace")
                             .truncate()
                             .text_size(u(font_size))
                             .font_weight(FontWeight::BOLD)
@@ -1462,7 +1459,6 @@ impl Editor {
                             .min_w_0()
                             .truncate()
                             .text_right()
-                            .font_family("monospace")
                             .child(number_at(numbers, i, v))
                     }))
                     .when(values.len() > 6, |s| s.child("…"))
@@ -1818,7 +1814,6 @@ fn vector_bars(value: &Value, numbers: &[String], scale: f32) -> Div {
                         .truncate()
                         .text_right()
                         .text_size(u(11.))
-                        .font_family("monospace")
                         .child(number_at(numbers, i, v)),
                 ),
         );

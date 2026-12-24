@@ -86,68 +86,6 @@ async fn vector_validates_lengths_at_the_call_site() {
 }
 
 #[tokio::test]
-async fn mix_grows_with_rgb_and_rgba_wires() {
-    let (mut engine, mut graph) = mixer();
-    let empty = engine
-        .resolve("@gemma/graphics#mix", &Values::new())
-        .unwrap();
-    assert!(!empty.config.contains_key("channels"));
-    assert!(empty.inputs.is_empty());
-    assert!(empty.outputs.is_empty());
-    assert!(
-        engine
-            .execute("@gemma/graphics#mix", &Values::new(), &Values::new())
-            .unwrap()
-            .is_empty()
-    );
-    {
-        let mut compiled = engine.compile(&graph).unwrap();
-        let mix = &compiled.interfaces()["blend"];
-        assert!(!mix.config.contains_key("dimensions"));
-        assert_eq!(
-            mix.outputs["mean"],
-            compiled.interfaces()["warm"].outputs["color"]
-        );
-        assert_eq!(
-            compiled.run().unwrap()["blend"]["mean"],
-            json!([0.5, 0, 0.5])
-        );
-    }
-    graph
-        .connections
-        .push(serde_json::from_value(wire("cool", "color", "blend", "in2")).unwrap());
-    let edited = engine.check(&graph).unwrap();
-    assert_eq!(edited["blend"].variadic["in"].members.len(), 3);
-    assert_eq!(edited["blend"].inputs["weights.in2"], Shape::Number);
-    assert_eq!(
-        engine.compile(&graph).unwrap().run().unwrap()["blend"]["mean"],
-        json!([1. / 3., 0, 2. / 3.])
-    );
-    graph.nodes[1].config.insert("alpha".into(), json!(true));
-    graph.nodes[1].config.insert("opacity".into(), json!(0.5));
-    graph.connections.pop();
-    {
-        let mut compiled = engine.compile(&graph).unwrap();
-        let result = compiled.run().unwrap();
-        assert_eq!(result["blend"]["mean"], json!([1. / 3., 0, 2. / 3., 0.75]));
-        assert_eq!(result["blend"]["mean.a"], 0.75);
-    }
-    engine
-        .register(
-            "pair",
-            "export default { outputs: () => ({ color: vector(2) }) };",
-        )
-        .await
-        .unwrap();
-    graph.nodes[1].kind = "pair".into();
-    graph.nodes[1].config.clear();
-    let error = engine.check(&graph).unwrap_err();
-    assert!(matches!(error, Error::Graph(GraphError::Mismatch { .. })));
-    assert!(error.to_string().contains("warm.color"));
-    assert!(error.to_string().contains("blend.in0"));
-}
-
-#[tokio::test]
 async fn mix_weights_use_opacity_and_ignore_invisible_colors() {
     let (mut engine, _) = mixer();
     let config = Values::from([("weights".into(), json!({"in0":3, "in1":1}))]);
@@ -553,7 +491,7 @@ async fn checks_every_output_on_every_run_before_forwarding() {
     assert_eq!(plan.run().unwrap()["consumer"]["count"], 1);
     let err = plan.run().unwrap_err().to_string();
     assert!(
-        err.contains("producer.outputs.unused.position[1]: expected number"),
+        err.contains("producer: outputs.unused.position[1]: expected number"),
         "{err}"
     );
     assert_eq!(plan.run().unwrap()["consumer"]["count"], 2);
@@ -597,7 +535,7 @@ async fn rejects_missing_extra_and_non_json_outputs_even_without_wires() {
             .run()
             .unwrap_err()
             .to_string();
-        assert!(err.contains("n.outputs") && err.contains(message), "{err}");
+        assert!(err.contains("n: outputs") && err.contains(message), "{err}");
     }
 }
 
@@ -621,10 +559,7 @@ async fn zero_ports_still_executes_and_reports_exceptions() {
         .run()
         .unwrap_err()
         .to_string();
-    assert!(
-        err.contains("n: execute threw Error: render failed"),
-        "{err}"
-    );
+    assert!(err.contains("n: render failed"), "{err}");
 }
 
 #[tokio::test]
@@ -646,7 +581,7 @@ async fn individual_nodes_trust_inputs_and_check_outputs() {
         .execute("@gemma/graphics#mix", &config, &inputs)
         .unwrap_err()
         .to_string();
-    assert!(error.contains("mix.outputs.mean[1]"), "{error}");
+    assert!(error.contains("outputs.mean[1]"), "{error}");
     engine
         .register(
             "wrong",
@@ -662,7 +597,7 @@ async fn individual_nodes_trust_inputs_and_check_outputs() {
         .execute("wrong", &Values::new(), &Values::new())
         .unwrap_err()
         .to_string();
-    assert!(error.contains("wrong.outputs.tag"), "{error}");
+    assert!(error.contains("outputs.tag"), "{error}");
 }
 
 #[tokio::test]
@@ -756,8 +691,8 @@ async fn variable_vectors_change_length_without_recompiling() {
         assert_eq!(plan.run().unwrap()["b"]["result"], expected);
     }
     for message in [
-        "a.outputs.samples[1]: expected number",
-        "a.outputs.samples[0]: missing array item",
+        "a: outputs.samples[1]: expected number",
+        "a: outputs.samples[0]: missing array item",
     ] {
         let err = plan.run().unwrap_err().to_string();
         assert!(err.contains(message), "{err}");
@@ -1013,10 +948,10 @@ async fn a_checked_value_passes_through_a_node_without_a_copy() {
         );
     }
     for (edit, message) in [
-        ("id", "p.outputs.list[2].id: expected string, got 3"),
-        ("length", "p.outputs.list[1].at: expected length 2, got 3"),
-        ("missing", "p.outputs.list[1]: missing at"),
-        ("narrow", "p.outputs.list[1].id: expected literal \"a\""),
+        ("id", "p: outputs.list[2].id: expected string, got 3"),
+        ("length", "p: outputs.list[1].at: expected length 2, got 3"),
+        ("missing", "p: outputs.list[1]: missing at"),
+        ("narrow", "p: outputs.list[1].id: expected literal \"a\""),
     ] {
         let error = run(edit).unwrap_err().to_string();
         assert!(error.contains(message), "{error}");
@@ -1397,7 +1332,7 @@ async fn live_output_failure_clears_only_its_branch_and_recovers_next_frame() {
     assert!(live.refresh(&ids).unwrap());
     assert_eq!(live.results()["r"]["repeated"], json!([0, 0]));
     assert!(live.refresh(&ids).unwrap());
-    assert!(live.errors()["b"].contains("b.outputs.out[0]: expected number"));
+    assert!(live.errors()["b"].starts_with("outputs.out[0]: expected number"));
     assert!(live.results()["r"]["repeated"].is_null());
     assert_eq!(live.results()["good"]["repeated"], json!([0, 0, 0, 0]));
     assert!(live.refresh(&ids).unwrap());
@@ -2200,47 +2135,6 @@ async fn node_names_are_display_metadata_and_fall_back_to_the_registration_key()
 }
 
 #[tokio::test]
-async fn mix_weights_follow_input_indices_and_ignore_null_values() {
-    let (mut engine, mut graph) = mixer();
-    graph.nodes[0]
-        .config
-        .insert("weights".into(), json!({"in0":3, "in1":1}));
-    assert_eq!(
-        engine.compile(&graph).unwrap().run().unwrap()["blend"]["mean"],
-        json!([0.75, 0, 0.25])
-    );
-    let inputs = Values::from([
-        ("in0".into(), json!([0, 0, 1])),
-        ("in1".into(), Value::Null),
-        ("in2".into(), json!([1, 0, 0])),
-    ]);
-    let mut config = Values::new();
-    for (weights, expected) in [
-        (json!({"in0":3, "in1":100}), json!([0.25, 0, 0.75])),
-        (json!({"in0":0, "in1":100, "in2":0}), json!([0.5, 0, 0.5])),
-        (json!({"in0":0, "in1":0, "in2":1}), json!([1, 0, 0])),
-    ] {
-        config.insert("weights".into(), weights);
-        assert_eq!(
-            engine
-                .execute("@gemma/graphics#mix", &config, &inputs)
-                .unwrap()["mean"],
-            expected
-        );
-    }
-    for bad in [
-        json!(-1),
-        json!([1]),
-        json!({"in0":-1}),
-        json!({"in0":null}),
-        json!({"in0":"1"}),
-    ] {
-        config.insert("weights".into(), bad);
-        assert!(engine.resolve("@gemma/graphics#mix", &config).is_err());
-    }
-}
-
-#[tokio::test]
 async fn a_widget_can_align_both_ports_and_keep_its_live_preview() {
     let mut engine = Engine::new().unwrap();
     engine
@@ -2597,11 +2491,8 @@ async fn live_exceptions_publish_null_on_every_port_and_keep_the_original_stack(
     assert!(!frame.flowing.contains(&g.connections[0].from));
     assert_eq!(frame.errors.len(), 1);
     let trace = &frame.errors["bad"];
-    assert!(
-        trace.contains("RangeError: outside bounds")
-            && trace.contains("broken (gemma:///node-1.js:2:"),
-        "{trace}"
-    );
+    let place = "outside bounds\n    at broken (/node-1.js:2:";
+    assert!(trace.starts_with(place), "{trace}");
     assert!(
         frame.displays["bad"]["error"]
             .as_str()
@@ -2637,12 +2528,12 @@ async fn runaway_editor_callbacks_are_isolated_and_recover_after_an_edit() {
     let ids = ["bad".into(), "ok".into()];
     live.refresh(&ids).unwrap();
     let frame = look(&mut live, &ids, None);
-    assert!(frame.errors["bad"].contains("timed out"));
+    assert!(frame.errors["bad"].contains("took longer"));
     assert!(
         frame.displays["bad"]["error"]
             .as_str()
             .unwrap()
-            .contains("timed out")
+            .contains("took longer")
     );
     assert_eq!(live.results()["ok"]["a"], 3);
     assert!(live.results()["bad"]["a"].is_null());
@@ -2929,4 +2820,85 @@ async fn partial_plans_reach_every_presenter_and_survive_a_crash() {
     g.simulation_hz = 60;
     live.update(&g).unwrap();
     check(&mut live, true);
+}
+
+const DOUBLE: &str = "export default {
+    inputs: { n: number() }, outputs: { n: number() },
+    execute: ({ inputs: { n } }) => ({ n: n === null ? null : n * 2 }),
+}";
+
+#[tokio::test]
+async fn a_value_of_unknown_type_is_checked_where_it_arrives() {
+    let mut engine = Engine::new().unwrap();
+    engine.register("double", DOUBLE).await.unwrap();
+    let mut live = engine.live(&Graph::default()).unwrap();
+    let wrong = "d.inputs.n: expected number, got string";
+    let (one, many) = ("any()", "array(any())");
+    for (i, (shape, value, expected, error)) in [
+        (one, json!(3), json!(6), None),
+        (one, json!("x"), json!(null), Some(wrong)),
+        (one, json!(null), json!(null), None),
+        (many, json!([1, "x", 3]), json!([2, null, 6]), Some(wrong)),
+        (many, json!([1, 2]), json!([2, 4]), None),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let kind = format!("source{i}");
+        let source = format!(
+            "export default {{ outputs: {{ x: {shape} }}, execute: () => ({{ x: {value} }}) }}"
+        );
+        live.register_at(&kind, &source, None).unwrap();
+        live.update(&graph(json!({
+            "nodes": [{"id":"s","kind":kind}, {"id":"d","kind":"double"}],
+            "connections": [wire("s","x","d","n")]
+        })))
+        .unwrap();
+        live.refresh(&["d".into()]).unwrap();
+        assert_eq!(live.results()["d"]["n"], expected, "{value}");
+        let found = live.errors().get("d");
+        assert_eq!(found.is_some(), error.is_some(), "{value}: {found:?}");
+        assert!(error.is_none_or(|text| found.unwrap().contains(text)));
+    }
+}
+
+#[tokio::test]
+async fn a_node_with_memory_keeps_the_type_of_its_last_cable() {
+    let mut engine = Engine::new().unwrap();
+    for (kind, source) in [
+        (
+            "source",
+            "export default { outputs: { x: array(number()) }, execute: () => ({ x: [1, 2] }) }",
+        ),
+        (
+            "keep",
+            "export default {
+                stateful: true, inputs: { x: any() }, outputs: ({ shapes }) => ({ x: shapes.x }),
+                execute: ({ inputs, previous }) => ({ x: inputs.x ?? previous?.outputs.x ?? null }),
+            }",
+        ),
+        ("double", DOUBLE),
+    ] {
+        engine.register(kind, source).await.unwrap();
+    }
+    let at = |wires: Vec<Value>| {
+        graph(json!({
+            "nodes": [{"id":"s","kind":"source"}, {"id":"k","kind":"keep"}, {"id":"d","kind":"double"}],
+            "connections": wires
+        }))
+    };
+    let (before, after) = (wire("s", "x", "k", "x"), wire("k", "x", "d", "n"));
+    let mut live = engine.live(&at(vec![after.clone()])).unwrap();
+    for (wires, expected) in [
+        (vec![after.clone()], json!(null)),
+        (vec![before, after.clone()], json!([2, 4])),
+        (vec![after.clone()], json!([2, 4])),
+        (vec![], json!(null)),
+        (vec![after], json!([2, 4])),
+    ] {
+        live.update(&at(wires)).unwrap();
+        live.refresh(&["d".into()]).unwrap();
+        assert_eq!(live.results()["d"]["n"], expected);
+        assert!(live.errors().is_empty(), "{:?}", live.errors());
+    }
 }

@@ -1,5 +1,5 @@
-import { any, array, instruments, isList, itemOf, lengthOf, ui, variadic, withGaps } from "@gemma/core";
-import { common, describe } from "./lists.js";
+import { any, array, instruments, inWords, isList, itemOf, lengthOf, ui, variadic, withGaps } from "@gemma/core";
+import { common } from "./lists.js";
 
 const width = 212, pitch = 36, strip = 46;
 const flat = shape => isList(itemOf(shape)) ? itemOf(itemOf(shape)) : itemOf(shape);
@@ -71,7 +71,7 @@ export default {
   outputs({ shapes, connected }) {
     const wired = Object.entries(shapes).map(([name, shape]) => connected.includes(name) ? shape : undefined);
     const type = common(wired.map(shape => shape && flat(shape)), (a, b) =>
-      `List ${b.at} holds ${describe(b.type, 1)}, but list ${a.first} holds ${describe(a.type, 1)}`);
+      `List ${b.at} holds ${inWords(b.type, "many")}, but list ${a.first} holds ${inWords(a.type, "many")}`);
     const lengths = wired.filter(Boolean).map(reach);
     return { value: array(type ?? any(), lengths.length && lengths.every(Number.isInteger) ? lengths.reduce((a, b) => a + b) : "*") };
   },

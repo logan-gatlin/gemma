@@ -1,6 +1,7 @@
 use super::{
     Editor,
     controls::Entry,
+    trace,
     worker::{Arrival, Edited, Fate, Reply, Worker, close},
     workspace::Layout,
 };
@@ -48,17 +49,6 @@ enum Step {
 pub(super) struct Hands<'a> {
     pub busy: bool,
     pub entry: &'a mut Option<Entry>,
-}
-
-fn message(error: &str) -> &str {
-    let says = |line: &str| {
-        let line = line.strip_prefix("execution failed: ").unwrap_or(line);
-        line.split_once("Error: ")
-            .is_some_and(|(name, _)| name.chars().all(char::is_alphanumeric))
-    };
-    let line = error.lines().find(|line| says(line));
-    line.and_then(|line| line.split_once("Error: "))
-        .map_or(error, |(_, message)| message)
 }
 
 const UNOPENED: &str = "The project is saved. Open it to go on with its own nodes.";
@@ -183,7 +173,7 @@ impl Files {
             ..
         }) = reply
         {
-            self.refuse(message(&error.text));
+            self.refuse(trace::message(&error.text));
         }
     }
 
@@ -901,7 +891,6 @@ mod tests {
 
         let made = desk.worker.snapshot.graph.clone();
         assert_eq!(made.simulation_hz, 250);
-        assert!(made.retained_types.contains_key(hold));
         let node = |id: &str| made.nodes.iter().find(|node| node.id == id).unwrap();
         assert!(node(mix).pinned_inputs.contains("in2"));
         assert_eq!(node(switch).input_groups["case"].members, [1, 2]);
@@ -966,18 +955,16 @@ mod tests {
         let node = r#"{"id":"n","kind":"gauge"}"#;
         for (text, reason) in [
             (None, "The file does not exist."),
-            (Some(String::new()), "This is not a project: EOF"),
+            (Some(String::new()), "The file is empty."),
             (
                 Some(text(5)[..40].into()),
-                "This is not a project: EOF while parsing",
+                "The file is damaged: the end is missing.",
             ),
+            (Some("\u{89}PNG".into()), "This is not a project."),
+            (Some(r#"{"name":"gemma"}"#.into()), "This is not a project."),
             (
-                Some("\u{89}PNG".into()),
-                "This is not a project: expected value",
-            ),
-            (
-                Some(r#"{"name":"gemma"}"#.into()),
-                "This is not a project: unknown field `name`",
+                Some(format!(r#"{{"version":2,{}"#, &text(5)[1..])),
+                "It does not fit this version of Gemma: unknown field `version` in line 1.",
             ),
             (
                 Some(format!(r#"{{"graph":{{"nodes":[{node},{node}]}}}}"#)),
@@ -1460,7 +1447,7 @@ mod tests {
         let Err(Failure::Unsaved(reason)) = desk.open(&second).await else {
             panic!("lost a change")
         };
-        assert!(reason.starts_with("This is not a project: EOF"), "{reason}");
+        assert!(reason.starts_with("The file is damaged"), "{reason}");
         assert_eq!((desk.value(), desk.worker.file()), (3, Some(&*active)));
         assert_eq!(desk.discard_and_open(&second).await, Ok(second.clone()));
         assert_eq!(desk.value(), 20);
@@ -1997,10 +1984,7 @@ mod tests {
         #[cfg(target_os = "linux")]
         {
             let result = desk.save_as(Path::new("/proc/beat"), false).await;
-            let Err(Failure::Other(reason)) = result else {
-                panic!("{result:?}")
-            };
-            assert!(reason.ends_with(')'), "{reason}");
+            assert_eq!(result, other("No such file or directory"));
         }
         assert_eq!(desk.worker.file(), Some(&*root.join("LOUD.JSON")));
         let mut names: Vec<_> = fs::read_dir(&root)
@@ -2083,13 +2067,10 @@ mod tests {
             {"from":{"node":"a","port":"b"},"to":{"node":"c","port":"d"}}
         ]}}"#;
         for (original, reason) in [
-            (&b""[..], "This is not a project: EOF"),
-            (br#"{"graph":"#, "This is not a project: EOF"),
-            (
-                br#"{"name":"gemma"}"#,
-                "This is not a project: unknown field",
-            ),
-            (b"\xff", "stream did not contain"),
+            (&b""[..], "The file is empty"),
+            (br#"{"graph":"#, "The file is damaged"),
+            (br#"{"name":"gemma"}"#, "This is not a project"),
+            (b"\xff", "This is not a project"),
             (torn.as_bytes(), "unknown node"),
         ] {
             let (_folder, root) = project("One");
@@ -2483,13 +2464,14 @@ mod tests {
         let mut desk = Desk::start(&root).await;
         assert_eq!(desk.value(), 5);
         assert!(!running(&desk));
-        let (_, trouble) = desk.worker.code_trouble().unwrap();
-        assert!(trouble.starts_with("package.json: "), "{trouble}");
+        let trouble = || desk.worker.code_trouble().map(|trouble| trouble.reason);
+        assert_eq!(trouble().unwrap(), "package.json: the end is missing");
 
         let whole = r#"{"workspaces":["own"],"dependencies":{"own":"workspace:*"}}"#;
         fs::write(&manifest, whole).unwrap();
         desk.until(running).await;
-        assert_eq!((desk.value(), desk.worker.code_trouble()), (5, None));
+        assert_eq!(desk.value(), 5);
+        assert!(desk.worker.code_trouble().is_none());
         fs::write(&manifest, "{").unwrap();
         desk.until(|desk| desk.worker.code_trouble().is_some())
             .await;

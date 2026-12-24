@@ -16,5 +16,5 @@ export default {
   display({ config }) {
     return [ui.ports(instruments.latchingSwitch("value", config.value), { output: "value" })];
   },
-  description: "Toggle a true or false signal", tags: ["logic", "toggle", "switch"],
+  description: "Switch between true and false", tags: ["logic", "toggle", "switch"],
 };

@@ -2,6 +2,7 @@ use super::controls::Target;
 use super::display::{Align, Control, Justify, Language, Packing, PortPair, Widget, single_line};
 use super::surface::{Anchor, Primitive};
 use super::*;
+use crate::fonts;
 use std::sync::Arc;
 
 mod labels;
@@ -69,9 +70,9 @@ pub(super) struct Typography {
 }
 
 impl Typography {
-    pub fn new(window: &Window, family: gpui::SharedString) -> Self {
+    pub fn new(window: &Window) -> Self {
         let mut style = window.text_style();
-        style.font_family = family;
+        style.font_family = fonts::TEXT.into();
         Self {
             system: window.text_system().clone(),
             style,
@@ -83,9 +84,7 @@ impl Typography {
         let mut font = self.style.font();
         let size = match role {
             Type::Title => {
-                if cfg!(target_os = "linux") {
-                    font.family = "Noto Sans".into();
-                }
+                font.family = fonts::TITLE.into();
                 font.weight = FontWeight::BOLD;
                 16.
             }
@@ -106,7 +105,6 @@ impl Typography {
                 13.
             }
             Type::Digits | Type::Encoder(_) | Type::Unit => {
-                font.family = "monospace".into();
                 font.weight = FontWeight::SEMIBOLD;
                 match role {
                     Type::Unit => UNIT_SIZE,

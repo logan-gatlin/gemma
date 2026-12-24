@@ -2,7 +2,7 @@ use super::{
     files::{AMBER, EDGE, LIT, TOP},
     *,
 };
-use crate::editor::playback::Command;
+use crate::editor::{playback::Command, worker::Notice};
 
 const STRIP: f32 = ADD_SIZE - 2.;
 
@@ -174,8 +174,8 @@ impl Editor {
         if let Some(fault) = &status.fault {
             Some(("Simulation stopped", fault.clone()))
         } else if self.worker.input_queue_full() {
-            let reason = "Finishing accepted changes. Reset to restart.";
-            Some(("Input queue full", reason.into()))
+            let reason = "Gemma is still working through them. Reset starts over.";
+            Some(("Too many changes at once", reason.into()))
         } else if status.slow {
             let reason = format!("Runs at {:.2}× of {}×.", status.speed, status.rate);
             Some(("Simulation is slow", reason))
@@ -184,25 +184,23 @@ impl Editor {
         }
     }
 
-    fn code_warning(&self) -> Option<(&'static str, String)> {
+    fn code_warning(&self) -> Option<Notice> {
         let project = || {
             let reason = self.worker.project_warning.clone()?;
-            Some(("Project folder not found", reason))
+            Some(Notice::new("Project folder not found", reason))
         };
         let outdated = || {
             let reason = "Gemma has a new version. It runs after a restart.";
-            (self.worker.snapshot.outdated).then(|| ("Restart Gemma", reason.into()))
+            (self.worker.snapshot.outdated).then(|| Notice::new("Restart Gemma", reason))
         };
         let trouble = self.worker.code_trouble().or_else(outdated);
-        let (title, error) = trouble.or_else(project)?;
-        let first = error.lines().next().unwrap_or_default();
-        Some((title, first.to_owned()))
+        trouble.or_else(project)
     }
 
     pub(super) fn settle_warning(&mut self) {
         let away = self.warning_away.take();
-        let same = |(_, reason): &(_, String)| away.as_ref() == Some(reason);
-        self.warning_away = self.code_warning().filter(same).map(|(_, reason)| reason);
+        let reason = self.code_warning().map(|notice| notice.reason);
+        self.warning_away = reason.filter(|reason| away.as_ref() == Some(reason));
     }
 
     fn warning(&self, cx: &mut Context<Self>) -> Option<Div> {
@@ -213,14 +211,21 @@ impl Editor {
             let reset = action("Reset", false, cx, |this, _, _| {
                 this.worker.queue(Edit::Transport(Command::Reset));
             });
-            let reset = row().mt(px(4.)).justify_end().child(reset);
+            let reset = files::buttons().child(reset);
             return Some(files::warning(title.to_owned(), reason).child(reset));
         }
-        let (title, reason) = self.code_warning()?;
+        let Notice {
+            title,
+            reason,
+            restore,
+        } = self.code_warning()?;
         if self.warning_away.as_ref() == Some(&reason) || self.file_bar.read(cx).tells(&reason) {
             return None;
         }
-        let panel = files::warning(title.to_owned(), reason.clone());
+        let panel = files::warning(title.to_owned(), reason.clone()).when(restore, |s| {
+            let restore = action("Restore", false, cx, Self::restore_packages);
+            s.child(files::buttons().child(restore))
+        });
         let close = cx.listener(move |this, _, _, cx| {
             cx.stop_propagation();
             this.warning_away = Some(reason.clone());

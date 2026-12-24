@@ -1,4 +1,4 @@
-import { boolean, choice, mesh, number, optional, string, struct, texture, transform, union, vector } from "@gemma/core";
+import { array, boolean, choice, mesh, number, optional, string, struct, texture, transform, union, vector } from "@gemma/core";
 
 export const modes = ["Directional", "Ambient", "Point", "Spot"];
 export const lightShape = struct({
@@ -25,6 +25,4 @@ export const objectShape = struct({
   geometry, placement: optional(placement), material: optional(materialShape),
 }, "object");
 
-export const frameShape = struct({
-  color: texture(), depth: texture(), ids: texture(),
-}, "raw frame");
+export const thingsShape = union(geometry, array(geometry), objectShape, array(objectShape));

@@ -263,7 +263,7 @@ async fn distance_uses_points_numbers_and_records_and_order_can_group() {
 async fn a_falloff_measures_from_lines_planes_circles_and_spheres() {
     let mut engine = library(&["falloff"]).await;
     let mut run = |config: Value, places: Value| {
-        let mut settings = values(json!({"ramp":"Linear","reach":1,"soft":2}));
+        let mut settings = values(json!({"reach":1,"soft":2}));
         settings.extend(values(config));
         let mut weigh = |place: &Value| {
             let inputs = values(json!({"element":place}));
@@ -290,10 +290,6 @@ async fn a_falloff_measures_from_lines_planes_circles_and_spheres() {
     close(
         &run(json!({"shape":"Circle","mode":"Edge"}), row.clone()),
         &[0., 0.5, 1., 0.75, 0.5, 0., 0.],
-    );
-    close(
-        &run(json!({"ramp":"Smooth"}), row.clone()),
-        &[1., 1., 1., 0.84375, 0.5, 0., 0.],
     );
     for soft in [0, -1] {
         let hard = json!({"soft":soft});
@@ -349,9 +345,7 @@ async fn a_falloff_without_a_needed_value_is_silent() {
         let config = values(json!({"shape":shape}));
         engine.execute("falloff", &config, &inputs).unwrap()["weight"].clone()
     };
-    for key in [
-        "element", "center", "reach", "soft", "shape", "mode", "ramp",
-    ] {
+    for key in ["element", "center", "reach", "soft", "shape", "mode"] {
         assert_eq!(run("Line", json!({(key):null})), Value::Null, "{key}");
     }
     for key in ["angle", "tilt"] {

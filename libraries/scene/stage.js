@@ -68,7 +68,7 @@ for (const size of sizes) {
 }
 export const actions = drags(parts);
 
-export function stage({ position, rotation, scale, pivot, space, connected, square: chosen, parent, whole: held, result }) {
+export function stage({ position, rotation, scale, pivot, connected, square: chosen, whole: held, result }) {
   const present = [position, rotation, scale, pivot].every(value => value !== null);
   const size = present ? sizeFor({ position, pivot, square: chosen }, reach) : chosen;
   const steps = neighbors(size, next => !present || sizeFor({ position, pivot, square: next }, reach) === next);
@@ -76,7 +76,6 @@ export function stage({ position, rotation, scale, pivot, space, connected, squa
   const offset = present ? project(hub).map((v, i) => clamp(v * square, i ? 29 : 56) - v * square) : [0, 0];
   const px = v => project(v).map((n, i) => middle[i] + offset[i] + n * square);
   const colors = instruments.axisInk;
-  const local = connected.includes("parent") && space === "Local";
 
   const room = instruments.face(width, height, p => {
     const { path, line } = p;
@@ -92,15 +91,6 @@ export function stage({ position, rotation, scale, pivot, space, connected, squa
   });
 
   const frame = instruments.face(width, tall, p => {
-    const { draw, line } = p, rose = [22, height - 22];
-    const axes = !local ? [[1, 0, 0], [0, 1, 0], [0, 0, 1]] : parent ? ["x", "y", "z"].map(key => transforms.solid(parent)[key]) : [];
-    axes.forEach((axis, i) => {
-      const length = Math.hypot(...axis);
-      if (!length) return;
-      const [x, y] = times(project(axis), 13 / length);
-      line(...rose, rose[0] + x, rose[1] + y, colors[i], 2);
-      draw.circle(rose[0] + x, rose[1] + y, 2, { fill: colors[i] });
-    });
     zoomKeys.paint(p, ...plate, steps);
     whole(p, windows[0], held, true);
     coordinates(p, windows[1], result, 3);

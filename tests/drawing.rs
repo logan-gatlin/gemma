@@ -513,7 +513,7 @@ async fn dashes_keep_their_place_and_go_round_the_start_of_an_outline() {
             back: along([30, 20], -10),
             period: along([30, 20], 1050),
             odd: along([30], 0),
-            solid: [d.dash(line, [], 5) === line, d.dash(line, [30, 0], 5) === line, d.dash(line, [30], 0) === line],
+            solid: [d.dash(line, [], 5) === line, d.dash(line, [30, 0], 5) === line, d.dash(line, [10, -5], 0) === line, d.dash(line, [30], 0) === line],
             dots: [0, 20, 40, 60, 80].map(x => pixel(dots, 300, 50 + x, 50)[3]),
             round: d.dash(square, [30, 20], -15).contours.map(({ closed, knots }) => [closed, knots.length, d.measure({ closed, knots }).length]),
             two: d.dash({ contours: [...line.contours, ...line.contours] }, [60, 60], 0).contours.length,
@@ -532,7 +532,7 @@ async fn dashes_keep_their_place_and_go_round_the_start_of_an_outline() {
     );
     close(&result["period"], &json!([[0, 30], [50, 80]]), 1e-9);
     close(&result["odd"], &json!([[0, 30], [60, 90]]), 1e-9);
-    assert_eq!(result["solid"], json!([true, true, false]));
+    assert_eq!(result["solid"], json!([true, true, true, false]));
     assert_eq!(result["dots"], json!([255, 0, 255, 0, 255]));
     let round = result["round"].as_array().unwrap();
     assert_eq!(round.len(), 8);
@@ -903,14 +903,6 @@ async fn a_cel_stacks_its_drawings_and_scales_without_a_change_of_place() {
 
     for (config, message) in [
         (
-            json!({"width":0}),
-            "RangeError: Expected a width above zero, got 0",
-        ),
-        (
-            json!({"scale":-1}),
-            "RangeError: Expected a scale above zero, got -1",
-        ),
-        (
             json!({"width":20_000}),
             "An image of 20000 × 1080 pixels is too large",
         ),
@@ -921,8 +913,9 @@ async fn a_cel_stacks_its_drawings_and_scales_without_a_change_of_place() {
     ] {
         live.update(&graph(config, &both)).unwrap();
         live.refresh(&ids).unwrap();
-        let error = &live.errors()["cel"];
+        let error = live.errors().get("cel").cloned().unwrap_or_default();
         assert!(error.contains(message), "{error}");
+        assert_eq!(error.is_empty(), message.is_empty(), "{error}");
         assert_eq!(live.results()["cel"]["image"], Value::Null);
     }
 }

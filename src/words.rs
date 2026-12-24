@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, HashSet};
 
-use gemma::{ArrayLength, Literal, Ports, Shape};
+use crate::{ArrayLength, Literal, Ports, Shape};
 
 const CHOICES: usize = 4;
 
@@ -17,6 +17,22 @@ pub fn capital(text: &str) -> String {
     let mut letters = text.chars();
     let first = letters.next().into_iter().flat_map(char::to_uppercase);
     first.chain(letters).collect()
+}
+
+pub fn misread(error: &serde_json::Error) -> String {
+    if error.is_eof() {
+        return "the end is missing".into();
+    }
+    let said = error.to_string();
+    let mut said = said
+        .rsplit_once(" at line ")
+        .map_or(&*said, |(said, _)| said);
+    if said.starts_with("unknown ")
+        && let Some((unknown, _)) = said.split_once(", expected ")
+    {
+        said = unknown;
+    }
+    format!("{said} in line {}", error.line())
 }
 
 pub fn count(n: usize, noun: &str) -> String {
@@ -308,6 +324,51 @@ pub fn kind_of(name: &str, shape: &Shape) -> Option<String> {
     Some(kind(shape)).filter(|kind| !kind.eq_ignore_ascii_case(name))
 }
 
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum Mention {
+    One(Shape),
+    Many(Shape),
+}
+
+fn mentioned(shape: &str) -> serde_json::Result<String> {
+    let shape: String = serde_json::from_str(&format!("\"{shape}\""))?;
+    let words = match serde_json::from_str(&shape)? {
+        Mention::One(shape) => Noun::of(&shape).one,
+        Mention::Many(shape) => Noun::of(&shape).many,
+    };
+    let words = serde_json::to_string(&words)?;
+    Ok(words[1..words.len() - 1].to_owned())
+}
+
+pub(crate) fn spell(json: Vec<u8>) -> Vec<u8> {
+    const MARKS: [char; 2] = ['\u{e000}', '\u{e001}'];
+    let Ok(mut rest) = std::str::from_utf8(&json) else {
+        return json;
+    };
+    if !rest.contains(MARKS[0]) {
+        return json;
+    }
+    let mut said = String::with_capacity(rest.len());
+    while let Some((before, after)) = rest.split_once(MARKS[0]) {
+        said.push_str(before);
+        let words = after.split_once(MARKS[1]);
+        let words = words.and_then(|(shape, after)| Some((mentioned(shape).ok()?, after)));
+        rest = match &words {
+            Some((words, after)) => {
+                said.push_str(words);
+                after
+            }
+            None => {
+                said.push(MARKS[0]);
+                after
+            }
+        };
+    }
+    said.push_str(rest);
+    said.into_bytes()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -321,6 +382,40 @@ mod tests {
         assert_eq!(list(&["Mix", "Image", "Mix"]).unwrap(), "2 × Mix and Image");
         assert_eq!(list(&["A", "B", "C"]).unwrap(), "A, B and C");
         assert_eq!(list(&["A", "B", "C", "D"]).unwrap(), "A, B and 2 more");
+    }
+
+    #[test]
+    fn shapes_in_a_text_become_words() {
+        let mark = |form: &str, shape| {
+            let shape = json!({ form: shape });
+            format!("\u{e000}{shape}\u{e001}")
+        };
+        let place = json!({"fields": {"a\"b": "number"}});
+        for (text, words) in [
+            ("no shape \u{e000}".into(), "no shape \u{e000}".into()),
+            ("\u{e000}\u{e001}".into(), "\u{e000}\u{e001}".into()),
+            (
+                format!(
+                    "{} or {}",
+                    mark("one", json!("number")),
+                    mark("many", place)
+                ),
+                "a number or sets of a\"b".to_owned(),
+            ),
+        ] {
+            let json = serde_json::to_vec(&json!({ "text": text })).unwrap();
+            let said: serde_json::Value = serde_json::from_slice(&spell(json)).unwrap();
+            assert_eq!(said, json!({ "text": words }));
+        }
+    }
+
+    #[test]
+    fn misread_files_tell_what_is_wrong_and_in_which_line() {
+        let said = |text| misread(&serde_json::from_str::<crate::Endpoint>(text).unwrap_err());
+        assert_eq!(said("{\n\"node\":"), "the end is missing");
+        assert_eq!(said("{\n\"node\" 1}"), "expected `:` in line 2");
+        let wrong = "unknown field `nose` in line 1";
+        assert_eq!(said(r#"{"nose":1}"#), wrong);
     }
 
     #[test]
@@ -407,7 +502,7 @@ mod tests {
         let picture = serde_json::from_value(picture).unwrap();
         assert_eq!(kind_of("Image", &picture), None);
         assert_eq!(kind_of("Shape", &picture).unwrap(), "image");
-        assert_eq!(plural("frame history"), "frame histories");
+        assert_eq!(plural("entry"), "entries");
         assert_eq!(plural("lens"), "lenses");
         assert_eq!(plural("array"), "arrays");
     }

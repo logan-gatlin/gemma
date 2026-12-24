@@ -25,7 +25,7 @@ let width = 0, height = 0;
 let shown = new Int32Array(0), lists = 0, parts = new Int32Array(64 * 9);
 export const mostTriangles = 2 ** (31 - 9) - 1;
 let count = 0, planes = new Float64Array(0), bends = new Float64Array(0);
-let smooth = new Uint8Array(0), inked = new Int32Array(0);
+let smooth = new Uint8Array(0), inked = new Int32Array(0), owners = new Int32Array(0);
 let turns = new Int32Array(0);
 
 let near = 0, far = 0, perspective = false;
@@ -40,6 +40,7 @@ function reserve(more) {
   if (count + more <= inked.length) return;
   inked = grown(inked, count + more);
   smooth = grown(smooth, inked.length);
+  owners = grown(owners, inked.length);
   planes = grown(planes, 3 * inked.length);
   bends = grown(bends, 9 * inked.length);
 }
@@ -285,6 +286,7 @@ function place(camera, { position, normal, transform, closed, inks: own, uv, fac
     planes[3 * t + 2] = (perspective ? nz : -lie) / facing - gx * cx - gy * cy;
     if (gpu) gpu.attributes(t, object, face?.[i / 3] ?? 0, fades?.[i / 9] ?? 1, uv, i / 9 * 6, at, o, sx, sy);
     inked[t] = own ? first + own[i / 9] : first;
+    owners[t] = object + 1;
     const k0 = normal[i], k1 = normal[i + 1], k2 = normal[i + 2];
     if (k0 === normal[i + 3] && k1 === normal[i + 4] && k2 === normal[i + 5] &&
       k0 === normal[i + 6] && k1 === normal[i + 7] && k2 === normal[i + 8]) {
@@ -335,13 +337,18 @@ function bend(t, normal, i, o, turn, mirror, sx, sy) {
   }
 }
 
-let picture = new Int32Array(0), depths = new Float32Array(0);
+let picture = new Float16Array(0), whole = new BigUint64Array(0), depths = new Float32Array(0), ids = new Float32Array(0);
 let inks = new Float64Array(0);
-const steps = 65536, bytes = Uint8Array.from({ length: steps + 1 }, (_, i) => Math.round(255 * light.toScreen(light.fromLight(i / steps))));
-const byte = n => bytes[Math.max(0, Math.min(steps, n * steps + 0.5)) | 0];
-const pack = (r, g, b, alpha) => alpha + 0.5 << 24 | byte(b) << 16 | byte(g) << 8 | byte(r);
+const steps = 65536, shades = Float16Array.from({ length: steps + 1 }, (_, i) => light.fromLight(i / steps));
+const shade = n => n >= 0 && n <= 1 ? shades[n * steps + 0.5 | 0] : light.fromLight(Math.min(65504, n));
+function put(at, r, g, b, alpha) {
+  picture[4 * at] = shade(r);
+  picture[4 * at + 1] = shade(g);
+  picture[4 * at + 2] = shade(b);
+  picture[4 * at + 3] = alpha;
+}
 
-function blend(start, x, y) {
+function blend(at, start, x, y) {
   let r = 0, g = 0, b = 0, covered = 0;
   for (let i = start; i < start + places && parts[i] !== 0; i++) {
     const t = parts[i] >> places, mask = parts[i] & all;
@@ -351,7 +358,7 @@ function blend(start, x, y) {
     b += blue * countOf[mask];
     covered += countOf[mask];
   }
-  return pack(r / covered, g / covered, b / covered, 255 * covered / places);
+  put(at, r / covered, g / covered, b / covered, covered / places);
 }
 
 function sound(t, at, end, x, y) {
@@ -360,11 +367,13 @@ function sound(t, at, end, x, y) {
     const nearness = a * i + rest, depth = deep ? 1 / nearness : -nearness;
     depths[i] = depth < low ? low : depth > high ? high : depth;
   }
+  ids.fill(owners[t], at, end);
 }
 
 function paint() {
-  picture.fill(0, 0, width * height);
+  picture.fill(0, 0, 4 * width * height);
   depths.fill(far, 0, width * height);
+  ids.fill(0, 0, width * height);
   for (let row = 0; row < height; row++) {
     const line = row * width, y = row + 0.5, end = line + width;
     for (let i = line; i < end;) {
@@ -372,7 +381,7 @@ function paint() {
       if (held === 0) continue;
       if (held < 0) {
         const start = places * (-1 - held);
-        picture[at] = blend(start, x - 0.5, row);
+        blend(at, start, x - 0.5, row);
         for (let k = start; k < start + places; k++) if (parts[k] & center) sound(parts[k] >> places, at, i, x, y);
         continue;
       }
@@ -382,12 +391,13 @@ function paint() {
       if (smooth[t] && i > at + 1) {
         for (let k = at; k < i; k++) {
           colorAt(t, x + k - at, y);
-          picture[k] = pack(red, green, blue, 255);
+          put(k, red, green, blue, 1);
         }
         continue;
       }
       colorAt(t, x - 0.5 + middleX[mask], row + middleY[mask]);
-      picture.fill(pack(red, green, blue, 255 * countOf[mask] / places), at, i);
+      put(at, red, green, blue, countOf[mask] / places);
+      whole.fill(whole[at], at, i);
     }
   }
 }
@@ -412,8 +422,10 @@ export function draw(camera, size, objects, lamps, { source = standard, aa = "9Ã
   if (!gpu) {
     if (shown.length < pixels) {
       shown = new Int32Array(pixels);
-      picture = new Int32Array(pixels);
+      picture = new Float16Array(4 * pixels);
+      whole = new BigUint64Array(picture.buffer);
       depths = new Float32Array(pixels);
+      ids = new Float32Array(pixels);
     } else shown.fill(0, 0, pixels);
     if (turns.length <= width) turns = new Int32Array(width + 1);
   }
@@ -434,9 +446,9 @@ export function draw(camera, size, objects, lamps, { source = standard, aa = "9Ã
     const result = frame.finish(count, planes, bends, inked, inks);
     if (result) {
       return compute({
-        ...size, ...result, previews: previews(far), entry: "gemmaRender", targets: { image: "rgba8", depth: "r32f", color: "rgba16f", ids: "r32f" },
+        ...size, ...result, previews: previews(far), entry: "gemmaRender", targets: { image: "rgba16f", depth: "r32f", ids: "r32f" },
         fallback: palette.basic && process.env.GEMMA_RENDER !== "gpu" ? {
-          names: ["image", "depth"], draw: () => draw(camera, size, objects, lamps, { source, aa }, true),
+          names: ["image", "depth", "ids"], draw: () => draw(camera, size, objects, lamps, { source, aa }, true),
         } : undefined,
       });
     }
@@ -444,7 +456,8 @@ export function draw(camera, size, objects, lamps, { source = standard, aa = "9Ã
   }
   paint();
   return {
-    image: createTexture(size, new Uint8Array(picture.buffer, 0, 4 * pixels)),
+    image: createTexture({ ...size, format: "rgba16f" }, picture.subarray(0, 4 * pixels)),
     depth: createTexture({ ...size, format: "r32f" }, depths.subarray(0, pixels)),
+    ids: createTexture({ ...size, format: "r32f" }, ids.subarray(0, pixels)),
   };
 }

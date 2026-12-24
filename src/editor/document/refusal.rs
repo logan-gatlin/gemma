@@ -1,7 +1,6 @@
-use gemma::{Endpoint, Error, Graph, GraphError, NodeGroup, Place};
+use gemma::{Endpoint, Error, Graph, GraphError, NodeGroup, Place, words};
 
 use super::Document;
-use crate::editor::words;
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Refusal {

@@ -10,29 +10,17 @@ const example = () => specimen ??= cut(typeset({
 }), "Characters", [0.12, 0.16, 0.16, 1]);
 
 const { floor, max, min } = Math;
-const sheet = { width: 340, height: 176 }, accent = "#ffd84a";
-const kinds = ["All", "Characters", "Words", "Lines"], motions = ["Arrive", "Leave"];
+const sheet = { width: 340, height: 272 }, accent = "#ffd84a";
+const kinds = ["All", "Characters", "Words", "Lines"];
 
-const eases = {
-  Linear: away => away,
-  Smooth: away => away * away * (3 - 2 * away),
-  Settle: away => away ** 3,
-  Overshoot: away => away * away * (2.70158 * away - 1.70158),
-};
-
-function plan(elements, { progress, first, count }, { by, motion, ease }) {
+function plan(elements, { progress, first, count }, { by }) {
   const from = floor(first), to = from + floor(count) - 1;
   const picked = elements.map(({ [by.toLowerCase()]: range }) => by === "All" || to >= from && range[0] <= to && range[1] >= from);
   const total = picked.filter(Boolean).length, list = Array.isArray(progress);
   const own = list && progress.length === total && total < elements.length;
   let turn = 0;
   const share = picked.map((on, i) => !on ? null : list ? progress[own ? turn++ : i] ?? null : progress);
-  const away = share.map(n => {
-    if (n === null) return 0;
-    const rest = motion === "Arrive" ? 1 - n : n;
-    return rest > 0 && rest < 1 ? eases[ease](rest) : rest;
-  });
-  return { picked, share, away, expected: own ? total : elements.length };
+  return { picked, share, away: share.map(n => n === null ? 0 : 1 - n), expected: own ? total : elements.length };
 }
 
 const missing = (values, { by }) => Object.keys(values).some(key => values[key] === null && (by !== "All" || key !== "first" && key !== "count"));
@@ -96,8 +84,8 @@ export default {
   },
   when: { first: { by: kinds.slice(1) }, count: { by: kinds.slice(1) } },
   outputs: { drawing: drawing(), elements: pieces() },
-  config: { by: "All", motion: "Arrive", ease: "Settle", square: 100 },
-  validate: { by: choice(...kinds), motion: choice(...motions), ease: choice(...Object.keys(eases)), square: squareRule },
+  config: { by: "All", square: 100 },
+  validate: { by: choice(...kinds), square: squareRule },
   pixels: false,
   execute({ inputs, config }) {
     if (missing(inputs, config)) return null;
@@ -175,8 +163,6 @@ export default {
       ui.column([
         instruments.mount(face, {}, { drawing: sheet.height / 2 - 18, elements: sheet.height / 2 + 18 }),
         strip("Pick", "by", { ...Object.fromEntries(kinds.map(kind => [kind, kind])), Characters: "Letters" }),
-        strip("Motion", "motion", motions),
-        strip("Ease", "ease", Object.keys(eases)),
       ]),
     ], { gap: "section", align: "start" })];
   },

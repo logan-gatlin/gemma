@@ -1,4 +1,4 @@
-import { gp, instruments, readBuffer, transforms, ui } from "@gemma/core";
+import { gp, instruments, readBuffer, ui } from "@gemma/core";
 import { bounds, dash, flatten, markup, polyline, transform } from "@gemma/graphics";
 import { previewBox } from "./primitives.js";
 import { grip, pin as peg, proof } from "@gemma/graphics/board.js";
@@ -120,7 +120,7 @@ function bend(drawing, [w, h], nodes, shown) {
   }) };
 }
 
-export function folded({ mesh, faces, parent, placed, pieces, view, rows, note }) {
+export function folded({ mesh, faces, placed, pieces, view, rows, note }) {
   const [around, above] = view.map(n => n * degree), { mint, low, ivory } = instruments;
   const { width } = glass, height = 35 * rows - 7, [cx, cy] = [width / 2, height / 2];
   const right = [cos(around), 0, -sin(around)], up = [-sin(around) * sin(above), cos(above), -cos(around) * sin(above)];
@@ -128,7 +128,7 @@ export function folded({ mesh, faces, parent, placed, pieces, view, rows, note }
   const look = v => [right, up, toward].map(axis => dot(axis, v));
   let picture = "", stand = null;
   if (mesh && faces?.length) {
-    const holder = transforms.solid(parent ?? transforms.identity(3)), solid = shapes(mesh), { sheets } = plan(faces);
+    const solid = shapes(mesh), { sheets } = plan(faces);
     const parts = faces.flatMap(({ id, corners, neighbors }, i) => {
       const shape = solid.get(id);
       return shape ? [{ id, size: sheets[i].size, neighbors, shape,
@@ -138,10 +138,10 @@ export function folded({ mesh, faces, parent, placed, pieces, view, rows, note }
       const [low, high] = all.reduce(([low, high], p) => [min(low, p[k]), max(high, p[k])], [Infinity, -Infinity]);
       return (low + high) / 2 || 0;
     });
-    const seen = p => look(transforms.direction(holder, p.map((n, k) => n - middle[k])));
+    const seen = p => look(p.map((n, k) => n - middle[k]));
     const scale = glass.radius / (max(...all.map(p => hypot(...seen(p)))) || 1), on = p => seen(p).map(n => n * scale);
-    const mirrored = dot(cross(holder.x, holder.y), holder.z) < 0 ? -1 : 1, open = faces.some(({ neighbors }) => neighbors.includes(null));
-    const front = points => mirrored * facing(points)[2] > 1e-6;
+    const open = faces.some(({ neighbors }) => neighbors.includes(null));
+    const front = points => facing(points)[2] > 1e-6;
     const paint = (d, color) => `<path d="${d}" fill="${color}" stroke="${color}" stroke-width=".6"/>`;
     const edge = (d, near) => d && `<path d="${d}" fill="none" stroke="${mint}" stroke-opacity="${near ? 0.8 : 0.3}" stroke-width="1.2" stroke-linejoin="round"/>`;
     const flip = points => points.map(([x, y]) => [x, -y]), art = new Map(pieces?.map(({ face, drawing }) => [face, drawing]));
@@ -152,8 +152,7 @@ export function folded({ mesh, faces, parent, placed, pieces, view, rows, note }
         if (!near) return open ? [{ depth: depth(outline), svg: paint(d, back) + edge(d) }] : [];
         const [o, a, b] = [[0, 0], [1, 0], [0, 1]].map(uv => on(shape.flat(...uv)));
         const map = [(a[0] - o[0]) / size[0], (a[1] - o[1]) / size[0], (b[0] - o[0]) / size[1], (b[1] - o[1]) / size[1], o[0], o[1]];
-        const normal = facing(outline).map(n => n * mirrored);
-        return [{ depth: depth(outline), svg: paint(d, shade(normal)) + (drawing ? lay(drawing, map, `f${i}-`) : "") + edge(d, true) }];
+        return [{ depth: depth(outline), svg: paint(d, shade(facing(outline))) + (drawing ? lay(drawing, map, `f${i}-`) : "") + edge(d, true) }];
       }
       const nodes = shape.nodes.map(column => column.map(p => p && on(p))), fills = new Map(), far = [];
       const cells = nodes.slice(1).map((_, c) => nodes[c].slice(1).map((_, r) => {
@@ -161,7 +160,7 @@ export function folded({ mesh, faces, parent, placed, pieces, view, rows, note }
         if (corners.includes(null)) return null;
         const d = trail(flip(corners)) + "Z", near = front(corners);
         if (near) {
-          const color = shade(facing(corners).map(n => n * mirrored));
+          const color = shade(facing(corners));
           fills.set(color, (fills.get(color) ?? "") + d);
         } else far.push(d);
         return near;
@@ -180,9 +179,9 @@ export function folded({ mesh, faces, parent, placed, pieces, view, rows, note }
     });
     picture = drawn.toSorted((a, b) => a.depth - b.depth).map(({ svg }) => svg).join("");
     if (placed) {
-      const origin = transforms.point(holder, middle), tall = max(...["x", "y", "z"].map(key => hypot(...placed[key]))) || 1;
+      const tall = max(...["x", "y", "z"].map(key => hypot(...placed[key]))) || 1;
       stand = {
-        near: mirrored * dot(cross(placed.x, placed.y), toward) > 0, foot: look(placed.origin.map((n, k) => n - origin[k])).map(n => n * scale),
+        near: dot(cross(placed.x, placed.y), toward) > 0, foot: look(placed.origin.map((n, k) => n - middle[k])).map(n => n * scale),
         axes: ["x", "y", "z"].map((key, i) => ({ color: ["#ff7a66", "#5fdc92", "#6fb4ff"][i], tip: look(placed[key]).map(n => n * glass.axis / tall) })),
       };
     }

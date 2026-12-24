@@ -7,7 +7,7 @@ export default {
     <path d="M12 9H6M8 7 6 9l2 2"/>
   </svg>`,
   accent: signalUI.memory,
-  name: "Previous", description: "Remember the previous distinct value",
+  name: "Previous", description: "The value from before the last change",
   stateful: true,
   inputs: { value: any() },
   outputs: ({ shapes }) => ({ value: shapes.value }),

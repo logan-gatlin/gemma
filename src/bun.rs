@@ -1,4 +1,4 @@
-use crate::{profiler, scripts::Scripts};
+use crate::{profiler, scripts::Scripts, words};
 use serde_json::{Value, json};
 use std::{
     collections::{HashMap, HashSet},
@@ -293,7 +293,7 @@ impl Pipes {
                     }
                 }
                 b'm' => blocks.push(self.block(&line)?),
-                kind => break (kind, line),
+                kind => break (kind, words::spell(line)),
             }
         };
         match kind {

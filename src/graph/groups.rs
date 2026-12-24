@@ -300,7 +300,7 @@ impl Graph {
             let role = spec.role(&to.port);
             for port in routes.passed(from) {
                 let (strictest, strongest) = wanted.entry(port).or_insert((shape, role));
-                if strictest.accepts(shape) {
+                if strictest.sure_of(shape) {
                     *strictest = shape;
                 }
                 if role == Role::Required || *strongest == Role::Optional {
