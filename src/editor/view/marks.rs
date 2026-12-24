@@ -1,8 +1,8 @@
 use super::*;
 use gpui::{
-    App, Background, BoxShadow, ContentMask, Corners, Edges, FillOptions, FillRule, Hsla,
-    LineLayout, PaintQuad, PathBuilder, PathStyle, RenderImage, ShapedLine, StrokeOptions,
-    TextAlign, TransformationMatrix, WrapBoundary,
+    App, Background, BoxShadow, ContentMask, Corners, Edges, FillOptions, FillRule, Hsla, LineCap,
+    LineJoin, LineLayout, PaintQuad, PathBuilder, PathStyle, RenderImage, ShapedLine,
+    StrokeOptions, TextAlign, TransformationMatrix, WrapBoundary,
 };
 use std::sync::Arc;
 use svgtypes::SimplePathSegment as Segment;
@@ -157,6 +157,7 @@ impl Line {
 pub(in crate::editor) enum Outline {
     Drawn(Arc<[Segment]>, [f32; 2]),
     Polygon(Vec<Pos>),
+    Ribbon([Vec<Pos>; 2]),
     Bars(Vec<[Pos; 4]>),
 }
 
@@ -208,6 +209,7 @@ impl Shape {
                 }
             }
             Outline::Polygon(points) => points.iter().copied().for_each(add),
+            Outline::Ribbon(edges) => edges.iter().flatten().copied().for_each(add),
             Outline::Bars(bars) => bars.iter().flatten().copied().for_each(add),
         }
         if low.x > high.x {
@@ -219,10 +221,22 @@ impl Shape {
 
     fn paint(&self, origin: Pos, scale: f32, left: f32, window: &mut Window) {
         let style = match self.stroke {
-            Some(stroke) => PathStyle::Stroke(StrokeOptions {
-                line_width: stroke.line_width * scale,
-                ..stroke
-            }),
+            Some(stroke) => {
+                let line_width = stroke.line_width * scale;
+                let fine = line_width * window.scale_factor() < 0.5;
+                PathStyle::Stroke(match stroke.line_cap {
+                    LineCap::Round if fine => StrokeOptions {
+                        line_width,
+                        line_cap: LineCap::Square,
+                        line_join: LineJoin::Bevel,
+                        ..Default::default()
+                    },
+                    _ => StrokeOptions {
+                        line_width,
+                        ..stroke
+                    },
+                })
+            }
             None if self.nonzero => PathStyle::Fill(FillOptions {
                 fill_rule: FillRule::NonZero,
             }),
@@ -253,6 +267,17 @@ impl Shape {
             Outline::Polygon(points) => {
                 let points: Vec<_> = points.iter().map(|at| origin + *at * scale).collect();
                 path.add_polygon(&points, true);
+            }
+            Outline::Ribbon(edges) => {
+                let place = |at: Pos| origin + at * scale;
+                path.move_to(place(edges[0][0]));
+                for edge in edges {
+                    path.line_to(place(edge[0]));
+                    for [control, end] in edge[1..].as_chunks().0 {
+                        path.curve_to(place(*end), place(*control));
+                    }
+                }
+                path.close();
             }
             Outline::Bars(bars) => {
                 for bar in bars {
@@ -495,8 +520,16 @@ impl Pen<'_> {
         corners: impl IntoIterator<Item = Pos>,
         color: impl Into<Background>,
     ) {
+        self.plain(Outline::Polygon(corners.into_iter().collect()), color);
+    }
+
+    pub(in crate::editor) fn ribbon(&mut self, edges: [Vec<Pos>; 2], color: impl Into<Background>) {
+        self.plain(Outline::Ribbon(edges), color);
+    }
+
+    fn plain(&mut self, outline: Outline, color: impl Into<Background>) {
         let shape = Shape {
-            outline: Outline::Polygon(corners.into_iter().collect()),
+            outline,
             stroke: None,
             nonzero: true,
             color: color.into(),
@@ -516,13 +549,10 @@ impl Pen<'_> {
             let side = point(-along.y, along.x) * (0.5 * width / length);
             (length > 0.).then(|| [from + side, to + side, to - side, from - side])
         };
-        let shape = Shape {
-            outline: Outline::Bars(lines.into_iter().filter_map(bar).collect()),
-            stroke: None,
-            nonzero: true,
-            color: color.into(),
-        };
-        self.shape(Pos::default(), shape);
+        self.plain(
+            Outline::Bars(lines.into_iter().filter_map(bar).collect()),
+            color,
+        );
     }
 
     pub(in crate::editor) fn text(&mut self, line: ShapedLine, at: Pos, color: Hsla) {

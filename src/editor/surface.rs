@@ -63,6 +63,7 @@ pub struct Primitive {
     pub hover: Option<Style>,
     pub active: Option<Style>,
     pub armed: Option<Style>,
+    pub sent: Option<Sent>,
     pub text: Option<String>,
     pub source: Option<Source>,
     #[serde(default, deserialize_with = "image")]
@@ -76,6 +77,19 @@ pub struct Primitive {
     pub anchors: Vec<Anchor>,
     #[serde(default)]
     pub children: Vec<Primitive>,
+}
+
+#[derive(Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Sent {
+    pub control: Option<String>,
+    pub style: Style,
+}
+
+impl Sent {
+    pub fn control<'a>(&'a self, node: &'a str) -> &'a str {
+        self.control.as_deref().unwrap_or(node)
+    }
 }
 
 impl Primitive {

@@ -637,6 +637,7 @@ impl Engine {
             film: None,
             scout: None,
             watched: None,
+            sent: vec![],
         })
     }
 
@@ -683,6 +684,7 @@ pub struct LiveGraph {
     film: Option<Offline>,
     scout: Option<Scout>,
     watched: Option<Watched>,
+    sent: Vec<String>,
 }
 
 type Ears = (u32, Vec<(sound::Id, Vec<Sample>)>);
@@ -705,6 +707,8 @@ struct Advance {
     driven: Vec<Driven>,
     wants: Vec<PathBuf>,
     watched: Option<Watched>,
+    #[serde(default)]
+    sent: Vec<String>,
 }
 
 #[derive(serde::Deserialize)]
@@ -1010,6 +1014,10 @@ impl LiveGraph {
         self.watched.take()
     }
 
+    pub fn sent(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.sent)
+    }
+
     pub fn touch(&mut self, news: &[News]) -> Result<(), Error> {
         let result = self.engine.request(json!(["touch", news]));
         result.map(drop).map_err(Error::Execution)
@@ -1031,9 +1039,11 @@ impl LiveGraph {
             driven,
             wants,
             watched,
+            sent,
         } = decode(result)?;
         self.beats.extend(beats);
         self.driven.extend(driven);
+        self.sent.extend(sent);
         if !wants.is_empty() {
             self.scout.get_or_insert_default().look(wants);
         }

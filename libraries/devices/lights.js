@@ -1,5 +1,5 @@
 import { array, input, instruments, number, plural, ui, union } from "@gemma/core";
-import { host, sender } from "./network.js";
+import { host, sender, sendTo } from "./network.js";
 
 const { amber, low } = instruments;
 const width = 264, height = 112, edge = 10, left = 24, foot = 22;
@@ -34,7 +34,7 @@ export default {
   outputs: {},
   connect(node) {
     const send = sender(node);
-    let frame, timer, due = 0, sequence = 0;
+    let frame, timer, went, due = 0, sequence = 0;
     const later = wait => {
       clearTimeout(timer);
       if (!node.signal.aborted) timer = setTimeout(show, wait);
@@ -43,7 +43,7 @@ export default {
       due = performance.now() + pace;
       later(again);
       sequence = sequence % 255 + 1;
-      await send(packets(frame.levels, frame.universe, sequence), port, frame.host);
+      went = await send(packets(frame.levels, frame.universe, sequence), port, frame.host);
     }
     node.signal.addEventListener("abort", () => clearTimeout(timer));
     return async ({ inputs: { levels, host, universe } }) => {
@@ -53,6 +53,7 @@ export default {
       const wait = due - performance.now();
       if (wait > 0) later(wait);
       else await show();
+      if (went) node.sent();
     };
   },
   display({ ports }) {
@@ -77,7 +78,7 @@ export default {
     });
     return [
       ui.ports(ui.fixed(width, height, board), { input: "levels" }),
-      ui.textLine("host"),
+      sendTo(),
       ui.number("universe", { format: "integer", ...universes }),
     ];
   },

@@ -14,23 +14,20 @@ use crate::editor::{
 use flight::Flight;
 use gemma::{
     profiler,
-    ui_metrics::{AMBER, GLASS, INK},
+    ui_metrics::{AMBER, INK},
 };
 use gpui::{AnyView, App, Entity, Focusable, ScrollHandle, StyleRefinement, WeakEntity};
-use gpui_component::{
-    input::{self, Input, InputEvent, InputState},
-    scroll::{Scrollbar, ScrollbarHandle, ScrollbarMode},
-};
+use gpui_component::input::{self, InputEvent, InputState};
 use marks::Pose;
 use print::{Keep, Print};
 pub(super) use shelves::OWN;
 use shelves::{Arrangement, PROJECT, Pile, Rack, Sign, Spot, Ware};
-use std::{cell::Cell, sync::Arc};
+use std::sync::Arc;
+use wall::{HEAD, Scroll, Way};
 
 gpui::actions!(gemma, [OpenLibrary, ReplaceNode]);
 const CANVAS_CONTEXT: &str = "GemmaCanvas";
 
-const HEAD: f32 = 72.;
 const CAPTION: f32 = 96.;
 const CAPTION_GAP: f32 = 28.;
 const SIDE: f32 = 26.;
@@ -49,13 +46,11 @@ const CHOICE: f32 = 31.;
 const LIFT: f32 = 2.5;
 const GROWTH: f32 = 0.07;
 const GROWTH_HEIGHT: f32 = 4.;
-const BAR_INSET: f32 = 4.;
 
 const OPEN: u64 = 260;
 const SHUT: u64 = 200;
 const RISE: u64 = 130;
 const FRAME: u64 = 200;
-const SCROLL: u64 = 260;
 const SHUFFLE: u64 = 240;
 const TURN: u64 = 240;
 
@@ -90,38 +85,6 @@ impl Space {
 
     fn shelf(&self) -> f32 {
         self.width - SHELVES - PAD - FRONT
-    }
-}
-
-#[derive(Clone, Default)]
-pub(super) struct Reel(pub Rc<Cell<Turn>>);
-
-#[derive(Clone, Copy, Default)]
-pub(super) struct Turn {
-    pub offset: f32,
-    pub height: f32,
-    pub pulled: bool,
-}
-
-impl ScrollbarHandle for Reel {
-    fn viewport_bounds(&self) -> Bounds<Pixels> {
-        Bounds::default()
-    }
-
-    fn offset(&self) -> Pos {
-        pos(0., -self.0.get().offset)
-    }
-
-    fn set_offset(&self, offset: Pos) {
-        self.0.set(Turn {
-            offset: -f32::from(offset.y),
-            pulled: true,
-            ..self.0.get()
-        });
-    }
-
-    fn content_size(&self) -> gpui::Size<Pixels> {
-        size(px(0.), px(self.0.get().height))
     }
 }
 
@@ -260,8 +223,7 @@ pub(in crate::editor) struct Tray {
     stale: bool,
     version: usize,
     shuffle: Option<Shuffle>,
-    reel: Reel,
-    travel: Slide,
+    scroll: Scroll,
     frame: Slide,
     index: ScrollHandle,
     followed: (f32, Pixels),
@@ -299,8 +261,7 @@ impl Tray {
             stale: true,
             version: 0,
             shuffle: None,
-            reel: Reel::default(),
-            travel: Slide::rest(0.),
+            scroll: Scroll::new(),
             frame: Slide::rest(0.),
             index: ScrollHandle::new(),
             followed: (0., px(0.)),
@@ -362,23 +323,22 @@ impl Tray {
 
     fn show(&mut self, at: usize) {
         self.lift(at);
-        let goal = self.plan.reveal(at, self.travel.end(), self.space.height);
-        self.scroll(goal, motion::span(SCROLL));
+        let goal = self.plan.reveal(at, self.scroll.end(), self.space.height);
+        self.scroll.go(goal, self.most());
     }
 
     fn turn_to(&mut self, at: usize) {
         self.lift(at);
         let (top, _) = self.plan.band(at);
-        self.scroll(top, motion::span(SCROLL));
+        self.scroll.go(top, self.most());
     }
 
-    fn scroll(&mut self, offset: f32, span: Duration) {
-        let offset = self.plan.limit(offset, self.space.height);
-        self.travel.go(offset, span, Instant::now());
+    fn most(&self) -> f32 {
+        self.plan.limit(f32::MAX, self.space.height)
     }
 
     fn follow(&mut self, pointer: Pos) {
-        let offset = self.travel.end();
+        let offset = self.scroll.end();
         let local = pointer - pos(SHELVES, self.space.top - offset);
         let inside =
             (px(self.space.top)..px(self.space.top + self.space.height)).contains(&pointer.y);
@@ -409,7 +369,7 @@ impl Tray {
                 .order
                 .as_ref()
                 .is_none_or(|old| old.query != order.query);
-        let before = self.travel.at(now);
+        let before = self.scroll.at(now);
         let mut from = Scene::new(&self.plan, self.shuffle.as_ref(), now);
         let kept = self.lifted.as_ref().and_then(|key| plan.find(key));
         let near = self.at().min(plan.spots.len().saturating_sub(1));
@@ -423,11 +383,11 @@ impl Tray {
         self.lift(at);
         let after = self.plan.reveal(
             at,
-            if searched { 0. } else { self.travel.end() },
+            if searched { 0. } else { self.scroll.end() },
             self.space.height,
         );
         let after = start.map_or(after, |at| self.show_pile(at, after));
-        self.travel = Slide::rest(after);
+        self.scroll.rest(after);
         if visible {
             from.shift(after - before);
             self.shuffle = Some(Shuffle {
@@ -470,28 +430,22 @@ impl Tray {
         } else {
             self.turned = Slide::rest(packages);
         }
-        let turn = self.reel.0.get();
-        if turn.pulled {
-            let offset = self.plan.limit(turn.offset, self.space.height);
-            self.travel = Slide::rest(offset);
-            self.lift(self.plan.in_view(self.at(), offset, self.space.height));
+        let (most, room) = (self.most(), self.space.height);
+        if self.scroll.turn(most, room, now) {
+            let offset = self.scroll.end();
+            self.lift(self.plan.in_view(self.at(), offset, room));
         }
-        let hidden = self.plan.limit(f32::MAX, self.space.height);
-        self.reel.0.set(Turn {
-            offset: self.travel.at(now),
-            height: hidden + self.space.height - 2. * BAR_INSET,
-            pulled: false,
-        });
         self.follow_frame(now);
         if (self.shuffle.as_ref()).is_some_and(|shuffle| !shuffle.slide.moving(now)) {
             self.shuffle = None;
         }
         self.lifts
             .retain(|_, lift| lift.moving(now) || lift.end() > 0.);
-        [&self.open, &self.turned, &self.travel, &self.frame]
+        [&self.open, &self.turned, &self.frame]
             .into_iter()
             .chain(self.lifts.values())
             .any(|slide| slide.moving(now))
+            || self.scroll.moving(now)
             || self.shuffle.is_some()
     }
 }
@@ -886,66 +840,35 @@ impl Editor {
         cx.notify();
     }
 
+    fn step_tray(&mut self, way: Way, cx: &mut Context<Self>) {
+        let at = self.tray.plan.step(self.tray.at(), way);
+        if matches!(way, Way::PageUp | Way::PageDown) {
+            self.tray.turn_to(at);
+        } else {
+            self.tray.show(at);
+        }
+        self.redraw(cx);
+    }
+
     fn tray_keys(&self, tray: Div, cx: &Context<Self>) -> Div {
-        fn go<A: 'static>(
-            cx: &Context<Editor>,
-            next: impl Fn(&Arrangement, usize) -> usize + 'static,
-        ) -> impl Fn(&A, &mut Window, &mut App) + 'static {
-            cx.listener(move |this, _, _, cx| {
-                let at = next(&this.tray.plan, this.tray.at());
-                this.tray.show(at);
-                cx.stop_propagation();
-                this.redraw(cx);
-            })
-        }
-        fn leap<A: 'static>(
-            cx: &Context<Editor>,
-            back: bool,
-        ) -> impl Fn(&A, &mut Window, &mut App) + 'static {
-            cx.listener(move |this, _, _, cx| {
-                let at = this.tray.plan.leap(this.tray.at(), back);
-                this.tray.turn_to(at);
-                cx.stop_propagation();
-                this.redraw(cx);
-            })
-        }
         let browsing = self.tray.search.read(cx).value().is_empty();
-        tray.capture_action::<input::MoveUp>(go(cx, move |plan, at| {
-            if browsing {
-                plan.across(at, true)
-            } else {
-                plan.step(at, true)
-            }
-        }))
-        .capture_action::<input::MoveDown>(go(cx, move |plan, at| {
-            if browsing {
-                plan.across(at, false)
-            } else {
-                plan.step(at, false)
-            }
-        }))
-        .capture_action::<input::IndentInline>(go(cx, |plan, at| plan.step(at, false)))
-        .capture_action::<input::OutdentInline>(go(cx, |plan, at| plan.step(at, true)))
-        .capture_action::<input::MoveToEnd>(cx.listener(|this, _, _, cx| {
-            this.unfold_lifted(true, cx);
-            cx.stop_propagation();
-        }))
-        .capture_action::<input::MoveToStart>(cx.listener(|this, _, _, cx| {
-            this.unfold_lifted(false, cx);
-            cx.stop_propagation();
-        }))
-        .capture_action::<input::MovePageUp>(leap(cx, true))
-        .capture_action::<input::MovePageDown>(leap(cx, false))
-        .when(browsing, |s| {
-            s.capture_action::<input::MoveLeft>(go(cx, |plan, at| plan.step(at, true)))
-                .capture_action::<input::MoveRight>(go(cx, |plan, at| plan.step(at, false)))
-                .capture_action::<input::Delete>(cx.listener(|this, _, _, cx| {
+        wall::keys(tray, browsing, Self::step_tray, cx)
+            .capture_action::<input::MoveToEnd>(cx.listener(|this, _, _, cx| {
+                this.unfold_lifted(true, cx);
+                cx.stop_propagation();
+            }))
+            .capture_action::<input::MoveToStart>(cx.listener(|this, _, _, cx| {
+                this.unfold_lifted(false, cx);
+                cx.stop_propagation();
+            }))
+            .when(browsing, |s| {
+                s.capture_action::<input::Delete>(cx.listener(|this, _, _, cx| {
                     if let Some((thing, at)) = this.lifted_thing() {
                         this.throw_away(thing, at, cx);
                     }
                     cx.stop_propagation();
                 }))
-        })
+            })
     }
 
     pub(super) fn library_travel(&self, now: Instant) -> f32 {
@@ -1542,7 +1465,7 @@ impl Editor {
         use cabinet::REACH;
         let space = self.tray.space;
         let pixels = window.scale_factor();
-        let offset = (self.tray.travel.at(now) * pixels).round() / pixels;
+        let offset = (self.tray.scroll.at(now) * pixels).round() / pixels;
         let origin = pos(left + SHELVES, space.top - offset);
         let clip = Bounds::new(
             pos(left + SHELVES - REACH, space.top),
@@ -1756,7 +1679,7 @@ impl Editor {
                 covers.push(cards::place(self.clear_key(cx), key).opacity(opacity));
             }
         }
-        let more = self.tray.plan.limit(f32::MAX, space.height);
+        let more = self.tray.most();
         let shade = |angle, strength: f32| {
             let strength = (strength / 24.).clamp(0., 1.);
             div().absolute().left_0().right_0().h(px(12.)).bg(fade(
@@ -1789,42 +1712,26 @@ impl Editor {
             .children(covers)
             .child(shade(180., offset).top_0())
             .child(shade(0., more - offset).bottom_0())
-            .child(
-                div()
-                    .absolute()
-                    .top(px(BAR_INSET))
-                    .bottom(px(BAR_INSET))
-                    .right(px(2.))
-                    .w(px(16.))
-                    .child(
-                        Scrollbar::vertical(&self.tray.reel)
-                            .mode(ScrollbarMode::Always)
-                            .viewport_from_layout(),
-                    ),
-            )
+            .children(self.tray.scroll.bar(more).filter(|_| live))
     }
 
     fn scroll_shelves(&mut self, e: &ScrollEvent, _: &mut Window, cx: &mut Context<Self>) {
         cx.stop_propagation();
         self.pointer = e.position;
-        let delta = f32::from(e.delta.pixel_delta(px(28.)).y);
         let tray = &mut self.tray;
-        let goal = tray.travel.end() - delta;
-        let span = if e.delta.precise() {
-            Duration::ZERO
-        } else {
-            motion::span(SCROLL)
-        };
-        tray.scroll(goal, span);
+        tray.scroll.wheel(e, tray.most());
         tray.follow(e.position);
         self.redraw(cx);
     }
 
     fn clear_key(&self, cx: &Context<Self>) -> Div {
-        tool()
-            .justify_center()
-            .child("Clear search")
-            .on_mouse_down(MouseButton::Left, cx.listener(Self::clear_search))
+        tool().justify_center().child("Clear search").on_mouse_down(
+            MouseButton::Left,
+            cx.listener(|this, _, window, cx| {
+                cx.stop_propagation();
+                this.clear_search(window, cx);
+            }),
+        )
     }
 
     fn ticket(&self, spot: &Spot, lift: f32) -> Div {

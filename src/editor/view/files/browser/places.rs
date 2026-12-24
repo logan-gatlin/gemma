@@ -1,4 +1,7 @@
-use crate::editor::projects::{self, home};
+use crate::editor::{
+    disk::is_folder,
+    projects::{self, home},
+};
 use std::path::{Path, PathBuf};
 
 #[derive(Clone, Debug, PartialEq)]
@@ -37,7 +40,7 @@ pub fn find(kind: &str) -> Vec<Vec<Place>> {
             .filter(|dir| home.as_ref() != Some(dir))
             .map(Place::new),
     );
-    usual.retain(|place| place.path.is_dir());
+    usual.retain(|place| is_folder(&place.path));
     let mut seen: Vec<_> = usual.iter().map(|place| place.path.clone()).collect();
     let mut fresh = |place: &Place| {
         let new = !seen.contains(&place.path);
@@ -48,7 +51,7 @@ pub fn find(kind: &str) -> Vec<Vec<Place>> {
     drives.retain(&mut fresh);
     let mounted = |dir: &Path| drives.iter().any(|drive| dir.starts_with(&drive.path));
     let recent = projects::folders(kind).into_iter();
-    let recent = recent.filter(|dir| mounted(dir) || dir.is_dir());
+    let recent = recent.filter(|dir| mounted(dir) || is_folder(dir));
     let recent = recent.map(Place::new).filter(&mut fresh).collect();
     vec![usual, recent, drives]
 }

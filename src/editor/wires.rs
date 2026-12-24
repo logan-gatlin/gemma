@@ -2,7 +2,7 @@ use super::{
     view::{Pen, plate},
     *,
 };
-use lyon_geom::{CubicBezierSegment as Cubic, LineSegment};
+use lyon_geom::{CubicBezierSegment as Cubic, LineSegment, Vector};
 use std::{cell::RefCell, rc::Rc};
 
 #[derive(Clone)]
@@ -109,6 +109,15 @@ impl PortLayout {
             },
             side[index].expect("finished port layout"),
         )
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Rib(Vector<f32>, Vector<f32>);
+
+impl Rib {
+    fn out(self, by: f32) -> Vector<f32> {
+        self.0 + self.1 * by
     }
 }
 
@@ -308,15 +317,7 @@ impl WirePath {
         if self.points.len() < 2 {
             return;
         }
-        let line: Vec<_> = (0..self.points.len())
-            .map(|i| {
-                let d = self.points[(i + 1).min(self.points.len() - 1)]
-                    - self.points[i.saturating_sub(1)];
-                let unit = d.try_normalize().unwrap_or(lyon_geom::vector(1., 0.));
-                let normal = pos(-unit.y, unit.x) * self.paint_scale;
-                (origin + Pos::from(self.points[i]), normal)
-            })
-            .collect();
+        let spine = self.spine();
         let mut coat = |offset: f32, width: f32, color: u32, opacity: f32| {
             let mut ink = gpui::rgb(color);
             ink.a = opacity;
@@ -326,11 +327,13 @@ impl WirePath {
                 ink.g = gray;
                 ink.b = gray;
             }
-            let edge = |side: f32| {
-                let out = offset + width * side;
-                line.iter().map(move |(at, normal)| *at + *normal * out)
-            };
-            pen.polygon(edge(0.5).chain(edge(-0.5).rev()), ink);
+            let mut edges = [0.5, -0.5].map(|side| {
+                let out = (offset + width * side) * self.paint_scale;
+                let edge = spine.iter().map(|rib| rib.out(out).to_point());
+                edge.map(|at| origin + Pos::from(at)).collect::<Vec<_>>()
+            });
+            edges[1].reverse();
+            pen.ribbon(edges, ink);
         };
         let r = cable::RADIUS;
         coat(1.7, 2. * r + 0.6, 0x000000, 0.32);
@@ -353,6 +356,74 @@ impl WirePath {
             coat(at - thin * 0.42, thin * 0.9, 0x5b6672, 1.);
             coat(at - thin * 0.53, thin * 0.42, 0x717d89, 1.);
         }
+    }
+
+    fn spine(&self) -> Vec<Rib> {
+        const ERROR: f32 = 0.01;
+        let last = self.points.len() - 1;
+        let at = |i: usize| self.points[i].to_vector();
+        let rib = |i: usize| {
+            let (before, after) = (at(i) - at(i.max(1) - 1), at((i + 1).min(last)) - at(i));
+            let along = before * after.square_length() + after * before.square_length();
+            let along = along
+                .try_normalize()
+                .unwrap_or((before + after).normalize());
+            Rib(at(i), lyon_geom::vector(-along.y, along.x))
+        };
+        let line: Vec<_> = (0..=last).map(rib).collect();
+        let bend = |from: usize, to: usize| {
+            let (a, b) = (line[from], line[to]);
+            let (chord, sides) = (b.0 - a.0, a.1 + b.1);
+            let reach = chord.dot(b.1) / b.1.cross(a.1);
+            let straight = Rib((a.0 + b.0) * 0.5, sides * 0.5);
+            let curved = Rib(
+                a.0 + lyon_geom::vector(a.1.y, -a.1.x) * reach,
+                sides / (1. + a.1.dot(b.1)),
+            );
+            [straight, curved].into_iter().find(|control| {
+                let between = (1..4).map(|i| line[from + (to - from) * i / 4]);
+                [-1., 1.].into_iter().all(|side| {
+                    let out = cable::RADIUS * self.paint_scale * side;
+                    let control = control.out(out);
+                    let (a, b) = (a.out(out) - control, b.out(out) - control);
+                    let (area, chord) = (a.cross(b), b - a);
+                    between.clone().all(|p| {
+                        let p = p.out(out) - control;
+                        let (s, t) = (p.cross(b) / area, a.cross(p) / area);
+                        let rest = 1. - s - t;
+                        let slope = b * (rest + 2. * t) - a * (rest + 2. * s);
+                        (p - a).cross(chord).abs().max(area.abs()) <= ERROR * chord.length()
+                            || (rest * rest - 4. * s * t).abs() * area.abs()
+                                <= ERROR * 2. * slope.length()
+                    })
+                })
+            })
+        };
+        let long = |i: &usize| {
+            let far = |i: usize| (at(i + 1) - at(i)).length();
+            (*i == 0 || far(*i) > 2. * far(i - 1)) && (i + 1 == last || far(*i) > 2. * far(i + 1))
+        };
+        let mut spine = vec![line[0]];
+        let mut from = 0;
+        while from < last {
+            let (mut to, mut step, mut control) = (from, 1, None);
+            let end = (from..last).find(long).unwrap_or(last).max(from + 1);
+            while step > 0 {
+                let further = (to + step <= end).then(|| bend(from, to + step));
+                if let Some(further) = further.flatten() {
+                    control = Some(further);
+                    to += step;
+                    step *= 2;
+                } else {
+                    step /= 2;
+                }
+            }
+            let to = to.max(from + 1);
+            spine.push(control.unwrap_or(line[to]));
+            spine.push(line[to]);
+            from = to;
+        }
+        spine
     }
 
     fn segments(&self, mut visit: impl FnMut(&LineSegment<f32>)) {
@@ -397,7 +468,8 @@ impl WirePath {
         hidden.sort_by(|a, b| a.0.total_cmp(&b.0));
         let mut hidden = hidden.into_iter().peekable();
         let width = self.light_width();
-        let spacing = width * 0.38;
+        let close = width * 0.38;
+        let spacing = close.max(0.5);
         let (mut points, mut start, mut end) = (vec![], 0., f32::NEG_INFINITY);
         self.segments(|line| {
             let length = line.length();
@@ -417,6 +489,7 @@ impl WirePath {
             points,
             step: spacing / self.scale,
             width,
+            layers: spacing / close,
         }
     }
 
@@ -508,6 +581,7 @@ pub(super) struct Trail {
     points: Vec<Option<Pos>>,
     step: f32,
     width: f32,
+    layers: f32,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -570,6 +644,7 @@ impl Lights {
                         points: vec![],
                         step: 1.,
                         width: 0.,
+                        layers: 1.,
                     }
                 })
             })
@@ -621,7 +696,8 @@ impl Flow {
                 let Some(at) = at.map(|at| origin + at) else {
                     continue;
                 };
-                let strength = self.light(n as f32 * step) * Self::INK;
+                let ink = self.light(n as f32 * step) * Self::INK;
+                let strength = 1. - (1. - ink).powf(trail.layers);
                 if strength * 255. < 0.5 || !view.contains(&at) {
                     continue;
                 }

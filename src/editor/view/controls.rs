@@ -964,6 +964,7 @@ impl Editor {
                     .learning
                     .as_ref()
                     .is_some_and(|target| target.node == card.id),
+                sent: Some(&self.canvas.sent),
             }
             .root(&s.root, path, cx),
             Row { children, .. } | Column { children, .. } => {

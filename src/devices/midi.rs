@@ -65,10 +65,8 @@ impl Keys {
             }
             _ => Vec::new(),
         };
-        if channel > 1 {
-            for (part, _) in &mut parts {
-                part.push_str(&format!(" (channel {channel})"));
-            }
+        for (part, _) in &mut parts {
+            part.push_str(&on_channel(channel));
         }
         parts
     }
@@ -95,6 +93,23 @@ impl Keys {
         let pressed = json!(u8::from(velocity.is_some()));
         vec![(name(note), pressed), (NOTES.into(), json!(held))]
     }
+}
+
+fn on_channel(channel: u8) -> String {
+    match channel {
+        1 => String::new(),
+        _ => format!(" (channel {channel})"),
+    }
+}
+
+pub fn part_of(message: &[u8]) -> String {
+    let part = match message[0] >> 4 {
+        TURN => format!("{KNOB}{}", message[1]),
+        PRESSURE => KEY_PRESSURE.into(),
+        BEND => PITCH_BEND.into(),
+        _ => NOTES.into(),
+    };
+    part + &on_channel((message[0] & 15) + 1)
 }
 
 pub fn may_turn(place: f64) -> bool {
@@ -248,10 +263,10 @@ pub struct Out {
 }
 
 impl Out {
-    pub fn show<'a>(&mut self, wanted: impl Iterator<Item = (&'a str, &'a Value)>) {
-        for message in self.sent.next(wanted) {
-            let _ = self.line.send(&message);
-        }
+    pub fn show<'a>(&mut self, wanted: impl Iterator<Item = (&'a str, &'a Value)>) -> Vec<String> {
+        let mut messages = self.sent.next(wanted);
+        messages.retain(|message| self.line.send(message).is_ok());
+        messages.iter().map(|message| part_of(message)).collect()
     }
 }
 

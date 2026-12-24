@@ -1,5 +1,5 @@
 use super::{super::super::controls::Target, *};
-use crate::editor::disk::apart;
+use crate::editor::disk::{apart, is_folder};
 
 impl Editor {
     pub(in crate::editor::view) fn choose_file(
@@ -58,7 +58,7 @@ fn beside(root: &Path, current: &str, known: Vec<PathBuf>) -> (PathBuf, String) 
     let near = near.filter(|dir| *dir != root || present.is_file());
     let known = known.iter().map(PathBuf::as_path);
     let mut folders = near.into_iter().chain(known).chain([root]);
-    let folder = folders.find(|dir| dir.is_dir()).unwrap_or(root);
+    let folder = folders.find(|dir| is_folder(dir)).unwrap_or(root);
     (folder.to_owned(), names::name(Path::new(current)))
 }
 

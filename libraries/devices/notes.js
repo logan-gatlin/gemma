@@ -2,7 +2,7 @@ import { array, boolean, input, instruments, number, ui } from "@gemma/core";
 import { learn, parted, plate, width } from "./learn.js";
 import { height, nameOf, piano } from "./piano.js";
 
-const { amber, dim, low } = instruments;
+const { amber, dim } = instruments;
 const bounds = { min: 1, max: 64 }, wish = { part: "Notes" };
 const countOf = voices => Math.max(bounds.min, Math.min(bounds.max, Math.floor(voices)));
 const still = () => ({ pitch: 60, velocity: 0, pressed: false, since: 0 });
@@ -15,13 +15,13 @@ function player(emit) {
   const sounds = (list, pitch) => list.some(([other]) => other === pitch);
   function play(notes) {
     for (const voice of voices)
-      if (voice.pressed && !sounds(notes, voice.pitch)) Object.assign(voice, { pressed: false, since: ++time });
+      if (voice.pressed && !sounds(notes, voice.pitch)) Object.assign(voice, { velocity: 0, pressed: false, since: ++time });
     const fresh = notes.filter(([pitch]) => !sounds(held, pitch));
     held = notes;
     for (const [pitch, velocity] of voices.length ? fresh : []) {
       const voice = voices.reduce(earlier);
       if (voice.pressed) {
-        voice.pressed = false;
+        Object.assign(voice, { velocity: 0, pressed: false });
         show();
       }
       Object.assign(voice, { pitch, velocity, pressed: true, since: ++time });
@@ -68,7 +68,7 @@ export default {
   },
   display({ config, output }) {
     const pitch = output("pitch") ?? [], velocity = output("velocity") ?? [], pressed = output("pressed") ?? [];
-    const tone = i => pressed[i] ? amber : velocity[i] ? low : dim;
+    const tone = i => pressed[i] ? amber : dim;
     return [
       plate(parted(config.keyboard), { asked: ["Play a note", "on the keyboard to follow"] }),
       ui.fixed(width, height, piano(new Set(pitch.filter((_, i) => pressed[i])))),

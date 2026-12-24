@@ -1,6 +1,9 @@
 pub(super) mod home;
 
-use super::{disk::blank, sources::Paths};
+use super::{
+    disk::{PATIENCE, blank, each, is_folder},
+    sources::Paths,
+};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use std::{
     collections::{BTreeMap, HashSet},
@@ -23,6 +26,7 @@ const MEMORY: usize = 60;
 const RECENT: usize = 24;
 const USED: usize = 4;
 const PROJECTS: &str = "recent.json";
+pub(super) const KIND: &str = "Projects";
 const FOLDERS_USED: &str = "folders.json";
 
 type Folders = BTreeMap<String, Vec<PathBuf>>;
@@ -239,7 +243,9 @@ fn list(
 ) -> Vec<Project> {
     stored.sort_by_cached_key(|path| stem(path).to_lowercase());
     near.sort_by_cached_key(|path| stem(path).to_lowercase());
-    let recent = recent.into_iter().filter(|path| path.is_file());
+    let there = each(recent.clone(), PATIENCE, |path| path.is_file(), || true);
+    let recent = recent.into_iter().zip(there);
+    let recent = recent.filter_map(|(path, there)| there?.then_some(path));
     let known = current.map(Path::to_owned).into_iter().chain(recent);
     let mut seen = HashSet::new();
     let mut new = |path: &PathBuf| seen.insert(path.canonicalize().unwrap_or(path.clone()));
@@ -354,16 +360,20 @@ pub(super) fn folders(kind: &str) -> Vec<PathBuf> {
         .unwrap_or_default()
 }
 
-pub(super) fn elsewhere(present: &Path, kind: &str) -> PathBuf {
-    let usual = usize::from(present.ends_with(USUAL));
-    let around = present.ancestors().nth(1 + usual).map(Path::to_owned);
-    let known = home::folder();
-    let apart = around.filter(|dir| known.as_ref().is_none_or(|home| !dir.starts_with(home)));
-    let mut folders = apart
+fn around<'a>(project: &'a Path, home: Option<&Path>) -> Option<&'a Path> {
+    let usual = usize::from(project.ends_with(USUAL));
+    let around = project.ancestors().nth(1 + usual);
+    around.filter(|dir| home.is_none_or(|home| !dir.starts_with(home)))
+}
+
+pub(super) fn elsewhere(present: &Path) -> PathBuf {
+    let around = around(present, home::folder().as_deref());
+    let mut folders = around
+        .map(Path::to_owned)
         .into_iter()
-        .chain(folders(kind))
+        .chain(folders(KIND))
         .chain(dirs::home_dir());
-    let found = folders.find(|dir| !dir.as_os_str().is_empty() && dir.is_dir());
+    let found = folders.find(|dir| !dir.as_os_str().is_empty() && is_folder(dir));
     found.unwrap_or_else(|| "/".into())
 }
 
@@ -381,6 +391,9 @@ pub(super) fn visit(path: &Path) {
         && let Some(list) = memory(PROJECTS)
     {
         let _ = remember(&list, path);
+        if let Some(folder) = around(path, home::folder().as_deref()) {
+            use_folder(KIND, folder);
+        }
     }
 }
 
@@ -456,6 +469,18 @@ mod tests {
             ("/workspace.json", "Workspace.json"),
         ] {
             assert_eq!(title(Path::new(path)), name, "{path}");
+        }
+    }
+
+    #[test]
+    fn a_project_is_kept_in_a_folder_that_is_worth_going_back_to() {
+        let folder = |path| around(Path::new(path), Some(Path::new("/home/a/Gemma")));
+        for (path, kept) in [
+            ("/w/Songs/Beat/workspace.json", Some("/w/Songs")),
+            ("/w/Songs/take 2.json", Some("/w/Songs")),
+            ("/home/a/Gemma/Beat/workspace.json", None),
+        ] {
+            assert_eq!(folder(path), kept.map(Path::new), "{path}");
         }
     }
 

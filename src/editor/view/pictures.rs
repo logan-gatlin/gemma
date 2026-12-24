@@ -1,5 +1,6 @@
 use super::{Faces, Glimpse};
 use crate::editor::{disk::apart, workspace::Workspace};
+use futures::future::{Either, select};
 use gpui::{Context, RenderImage, Task};
 use image::ImageDecoder as _;
 use std::{
@@ -7,10 +8,11 @@ use std::{
     io::Cursor,
     path::{Path, PathBuf},
     sync::Arc,
-    time::Instant,
+    time::{Duration, Instant},
 };
 
 const AT_ONCE: usize = 3;
+const LATE: Duration = Duration::from_secs(2);
 const KEPT: usize = 80;
 const LARGEST: u32 = 8192;
 const PLAIN: u8 = 12;
@@ -64,7 +66,12 @@ struct Print<V> {
 
 pub struct Pictures<V> {
     prints: HashMap<PathBuf, Print<V>>,
-    coming: HashMap<PathBuf, Task<()>>,
+    coming: HashMap<PathBuf, Coming>,
+}
+
+struct Coming {
+    _task: Task<()>,
+    late: bool,
 }
 
 impl<V> Default for Pictures<V> {
@@ -114,7 +121,7 @@ impl<V: Clone + PartialEq + 'static> Pictures<V> {
     ) {
         self.forget(wanted);
         for (path, version) in wanted {
-            if self.coming.len() >= AT_ONCE {
+            if self.coming.values().filter(|coming| !coming.late).count() >= AT_ONCE {
                 return;
             }
             let known = self.prints.get(path).is_some_and(|print| {
@@ -128,7 +135,19 @@ impl<V: Clone + PartialEq + 'static> Pictures<V> {
             let made = apart(move || load(&file, &known, room));
             let (file, faces, version) = (path.clone(), faces.clone(), version.clone());
             let task = cx.spawn(async move |this, cx| {
-                let likeness = made.await.flatten();
+                let late = cx.background_executor().timer(LATE);
+                let made = match select(Box::pin(made), late).await {
+                    Either::Left((made, _)) => made,
+                    Either::Right(((), made)) => {
+                        let _ = this.update(cx, |this, cx| {
+                            if let Some(coming) = arrive(this, cx).coming.get_mut(&file) {
+                                coming.late = true;
+                            }
+                        });
+                        made.await
+                    }
+                };
+                let likeness = made.flatten();
                 let _ = this.update(cx, |this, cx| {
                     let print = Print {
                         likeness,
@@ -140,7 +159,11 @@ impl<V: Clone + PartialEq + 'static> Pictures<V> {
                     arrive(this, cx).put(file, print);
                 });
             });
-            self.coming.insert(path.clone(), task);
+            let coming = Coming {
+                _task: task,
+                late: false,
+            };
+            self.coming.insert(path.clone(), coming);
         }
     }
 }

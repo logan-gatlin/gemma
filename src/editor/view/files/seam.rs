@@ -195,15 +195,14 @@ impl Editor {
 
     fn begin_errand(&mut self, errand: Errand, window: &mut Window, cx: &mut Context<Self>) {
         let present = self.file().map(Path::to_owned).unwrap_or_default();
-        let kind = "Projects".to_owned();
         let wish = Wish {
             errand,
             endings: vec![],
-            kind: kind.clone(),
+            kind: projects::KIND.into(),
         };
         match errand {
             Errand::Open => {
-                let start = move || (projects::elsewhere(&present, &kind), String::new());
+                let start = move || (projects::elsewhere(&present), String::new());
                 self.browse_files(wish, start, window, cx);
             }
             Errand::Save => {
@@ -244,6 +243,7 @@ impl Editor {
             browsing: bar.choosing(),
             current: PathBuf::new(),
             opening: bar.flow.opened().map(Path::to_owned),
+            covered: false,
             faces: self.faces.clone(),
         };
         if !stage.live && self.browser.read(cx).travel(now) <= 0. {
@@ -300,6 +300,7 @@ impl Editor {
             browsing: bar.browsing(),
             current: bar.status.path.clone(),
             opening: bar.flow.opened().map(Path::to_owned),
+            covered: self.browser.read(cx).travel(now) >= 1.,
             faces: self.faces.clone(),
         };
         if !stage.live && self.gallery.read(cx).travel(now) <= 0. {

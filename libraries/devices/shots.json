@@ -5,30 +5,34 @@
     "key": {"config": {"control": "Key A", "value": 1}}
   },
   "notes": {
+    "learning": {"lit": true},
     "keyboard": {"config": {"keyboard": "Notes on Keystation Mini 32"}},
     "two": {"config": {"voices": 2}},
     "many": {"config": {"voices": 32}}
   },
   "notes-out": {
-    "chord": {"config": {"device": "FluidSynth"}, "inputs": {"pitch": {"node": "@gemma/basics#list", "inputs": {"in0": 60, "in1": 64, "in2": 67}}, "pressed": true}}
+    "quiet": {"config": {"device": "FluidSynth"}},
+    "chord": {"lit": true, "config": {"device": "FluidSynth"}, "inputs": {"pitch": {"node": "@gemma/basics#list", "inputs": {"in0": 60, "in1": 64, "in2": 67}}, "pressed": true}}
   },
   "control-out": {
     "bend": {"config": {"kind": "Pitch bend", "value": -0.4, "device": "FluidSynth"}},
+    "sending": {"lit": true, "config": {"knob": 74, "value": 0.62, "device": "FluidSynth"}},
     "wired": {"inputs": {"value": 0.7, "knob": 74, "channel": 2}}
   },
   "serial": {
-    "board": {"config": {"device": "Arduino Uno", "speed": 115200}, "inputs": {"send": 0.5}}
+    "board": {"config": {"device": "Arduino Uno", "speed": 115200}, "inputs": {"send": 0.5}},
+    "sending": {"lit": true, "config": {"device": "Arduino Uno", "speed": 115200}, "inputs": {"send": 0.75}}
   },
   "osc": {
     "wired": {"inputs": {"address": "/title", "port": 8001}}
   },
   "osc-out": {
-    "number": {"inputs": {"value": 0.42}, "config": {"address": "/synth/cutoff"}},
+    "number": {"lit": true, "inputs": {"value": 0.42}, "config": {"address": "/synth/cutoff"}},
     "list": {"config": {"host": "192.168.1.20"}, "inputs": {"value": {"node": "@gemma/basics#list", "inputs": {"in0": 0.2, "in1": 0.75, "in2": 1}}}},
     "wired": {"inputs": {"value": "Hello", "address": "/title", "port": 8001}}
   },
   "lights": {
-    "few": {"inputs": {"levels": {"node": "@gemma/basics#list", "inputs": {"in0": 0.1, "in1": 1, "in2": 0.6, "in3": 0.3, "in4": 0, "in5": 0.8}}}},
+    "few": {"lit": true, "inputs": {"levels": {"node": "@gemma/basics#list", "inputs": {"in0": 0.1, "in1": 1, "in2": 0.6, "in3": 0.3, "in4": 0, "in5": 0.8}}}},
     "many": {"inputs": {"levels": {"node": "@gemma/motion#stagger", "port": "progress", "config": {"elapsed": 3, "duration": 2}, "inputs": {"elements": {"node": "@gemma/scene#distribute", "port": "elements", "config": {"layout": "Line", "count": 120}}}}}},
     "wired": {"inputs": {"host": "10.0.0.40", "universe": 3}}
   },

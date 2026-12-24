@@ -14,6 +14,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+const FLASH: Duration = Duration::from_millis(100);
 const PRINTS: usize = 4;
 const FRAMES: usize = 8;
 const STRETCH: f32 = 0.25;
@@ -203,6 +204,8 @@ impl Render for Pulse {
     }
 }
 
+pub(in crate::editor) type Sent = HashMap<String, Instant>;
+
 pub(in crate::editor) struct Canvas {
     cards: HashMap<String, Shown>,
     owed: HashSet<String>,
@@ -216,6 +219,8 @@ pub(in crate::editor) struct Canvas {
     clock: Clock,
     label: Option<Task<()>>,
     lights: Lights,
+    pub(in crate::editor) sent: Sent,
+    dark: Option<Task<()>>,
     routes: Routes,
     pub(super) backdrop: Slot<Backdrop>,
     pub(super) cables: HashMap<Endpoint, Slot<Cable>>,
@@ -244,6 +249,8 @@ impl Canvas {
             clock: Clock::default(),
             label: None,
             lights: Lights::default(),
+            sent: Sent::default(),
+            dark: None,
             routes: Routes::default(),
             cables: HashMap::new(),
             backdrop: Slot::new(cx.new(|_| Backdrop::default())),
@@ -256,6 +263,12 @@ impl Canvas {
             && !self.strained
             && self.owed.is_empty()
             && self.clock.next.is_none()
+    }
+
+    pub fn hold(&mut self, mut controls: Vec<String>, time: Duration) -> Vec<String> {
+        let until = Instant::now() + time;
+        controls.retain(|control| self.sent.insert(control.clone(), until).is_none());
+        controls
     }
 
     pub fn routes(&self) -> &Routes {
@@ -290,6 +303,7 @@ impl Clock {
 }
 
 pub(in crate::editor) enum Change {
+    Still,
     Nothing,
     Panels,
     Cards(HashSet<String>),
@@ -319,6 +333,7 @@ impl Editor {
         cx: &mut Context<Self>,
     ) {
         match change {
+            Change::Still => (),
             Change::All => {
                 self.canvas.owe_all();
                 cx.notify();
@@ -350,6 +365,56 @@ impl Editor {
                 }
             });
         }
+    }
+
+    pub(in crate::editor) fn flash(
+        &mut self,
+        controls: Vec<String>,
+        cx: &mut Context<Self>,
+    ) -> Change {
+        let fresh = self.canvas.hold(controls, FLASH);
+        if self.canvas.dark.is_none() {
+            self.darken(cx);
+        }
+        let ids = self.senders(&fresh);
+        if ids.is_empty() {
+            Change::Still
+        } else {
+            Change::Cards(ids)
+        }
+    }
+
+    fn darken(&mut self, cx: &mut Context<Self>) {
+        let first = self.canvas.sent.values().min().copied();
+        self.canvas.dark = first.map(|first| {
+            cx.spawn(async move |this, cx| {
+                let wait = first.saturating_duration_since(Instant::now());
+                cx.background_executor().timer(wait).await;
+                let _ = this.update(cx, |this, cx| {
+                    let now = Instant::now();
+                    let old = this.canvas.sent.extract_if(|_, until| *until <= now);
+                    let old: Vec<_> = old.map(|(control, _)| control).collect();
+                    let ids = this.senders(&old);
+                    if !ids.is_empty() {
+                        this.canvas.owe(ids);
+                        this.redraw(cx);
+                    }
+                    this.darken(cx);
+                });
+            })
+        });
+    }
+
+    fn senders(&self, controls: &[String]) -> HashSet<String> {
+        if controls.is_empty() {
+            return HashSet::new();
+        }
+        let shown = self.canvas.cards.keys().filter(|id| {
+            let display = self.worker.previews.displays.get(*id);
+            let lamps = display.map(|display| display.lamps(id));
+            lamps.is_some_and(|lamps| lamps.iter().any(|lamp| controls.contains(lamp)))
+        });
+        shown.cloned().collect()
     }
 
     fn request_samples(&mut self) -> bool {

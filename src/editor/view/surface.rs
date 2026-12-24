@@ -75,6 +75,7 @@ pub(super) struct Tree<'a> {
     pub measuring: Option<Locations>,
     pub key_rows: Option<&'a KeyRows>,
     pub armed: bool,
+    pub sent: Option<&'a super::cards::Sent>,
 }
 
 impl Tree<'_> {
@@ -122,7 +123,12 @@ impl Tree<'_> {
         let scale = self.scale;
         let mut el = div();
         *el.style() = part.style.project(scale);
-        if let Some(style) = part.armed.as_ref().filter(|_| self.armed) {
+        let armed = part.armed.as_ref().filter(|_| self.armed);
+        let sent = part.sent.as_ref().filter(|part| {
+            let control = part.control(self.node);
+            self.sent.is_some_and(|sent| sent.contains_key(control))
+        });
+        for style in armed.into_iter().chain(sent.map(|sent| &sent.style)) {
             gpui::Refineable::refine(el.style(), &style.project(scale));
         }
         if let Some(family) = &mut el.style().text.font_family
@@ -372,6 +378,7 @@ fn measure(
         measuring: Some(locations.clone()),
         key_rows: None,
         armed: false,
+        sent: None,
     };
     let mut element = tree
         .root(root, "", cx)

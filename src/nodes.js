@@ -2963,7 +2963,7 @@
       case "advance": {
         exposed.clear();
         const progress = advance(arg, config);
-        return JSON.stringify({ ...progress, beats: progress.steps ? sounds(live) : [], driven: progress.steps ? driven(live) : [], wants: sound.wants(), watched: io.watched() });
+        return JSON.stringify({ ...progress, beats: progress.steps ? sounds(live) : [], driven: progress.steps ? driven(live) : [], wants: sound.wants(), watched: io.watched(), sent: io.sent() });
       }
       case "play": {
         exposed.clear();
@@ -2980,7 +2980,7 @@
           }
           io_changed ||= !!progress.io_changed;
           if (progress.reached || progress.listening || clocks.wall() >= end)
-            return JSON.stringify({ ...progress, steps, io_changed, beats, driven: drives, wants: sound.wants(), watched: io.watched() });
+            return JSON.stringify({ ...progress, steps, io_changed, beats, driven: drives, wants: sound.wants(), watched: io.watched(), sent: io.sent() });
         }
       }
       case "compile":

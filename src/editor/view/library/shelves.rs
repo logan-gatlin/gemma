@@ -4,6 +4,7 @@ use crate::editor::{
     pos,
     sources::split,
     stash::{Kinds, Saved, nodes::SHELF},
+    view::wall::Way,
 };
 use gemma::project::Label;
 use gpui::{Bounds, Pixels, Size, px, size};
@@ -497,12 +498,21 @@ impl Arrangement {
         self.spots.iter().position(|spot| spot.key == key)
     }
 
-    pub fn step(&self, at: usize, back: bool) -> usize {
-        let n = self.spots.len().max(1);
-        (at + if back { n - 1 } else { 1 }) % n
+    pub fn step(&self, at: usize, way: Way) -> usize {
+        let last = self.spots.len().saturating_sub(1);
+        match way {
+            Way::Back => at.saturating_sub(1),
+            Way::On => (at + 1).min(last),
+            Way::First => 0,
+            Way::Last => last,
+            Way::Up => self.across(at, true),
+            Way::Down => self.across(at, false),
+            Way::PageUp => self.leap(at, true),
+            Way::PageDown => self.leap(at, false),
+        }
     }
 
-    pub fn across(&self, at: usize, up: bool) -> usize {
+    fn across(&self, at: usize, up: bool) -> usize {
         let Some(from) = self.spots.get(at) else {
             return 0;
         };
@@ -523,7 +533,7 @@ impl Arrangement {
         (group.count > 0).then_some(group.first)
     }
 
-    pub fn leap(&self, at: usize, back: bool) -> usize {
+    fn leap(&self, at: usize, back: bool) -> usize {
         let Some(group) = self.spots.get(at).map(|spot| spot.group) else {
             return 0;
         };
@@ -976,14 +986,8 @@ mod tests {
         assert_eq!(none.edges.len(), 1);
         assert_eq!(none.edges[0].bottom(), px(none.height));
         assert_eq!(none.groups.len(), all.len());
-        assert_eq!(
-            (
-                none.step(0, true),
-                none.across(0, false),
-                none.leap(0, false)
-            ),
-            (0, 0, 0)
-        );
+        let ways = [Way::On, Way::Last, Way::Down, Way::PageDown];
+        assert_eq!(ways.map(|way| none.step(0, way)), [0; 4]);
     }
 
     #[test]
@@ -1189,12 +1193,14 @@ mod tests {
         let (library, labels) = project();
         let shelves = stock(&library, &labels, None, "", device, ticket);
         let tray = Arrangement::new(shelves, 836., plate);
-        let mut seen = vec![0];
-        while tray.step(*seen.last().unwrap(), false) != 0 {
-            seen.push(tray.step(*seen.last().unwrap(), false));
-        }
-        assert_eq!(seen, (0..library.len()).collect::<Vec<_>>());
-        assert_eq!(tray.step(0, true), library.len() - 1);
+        let end = library.len() - 1;
+        let ends = [
+            (0, Way::Back),
+            (end, Way::On),
+            (end, Way::First),
+            (0, Way::Last),
+        ];
+        assert_eq!(ends.map(|(at, way)| tray.step(at, way)), [0, end, 0, end]);
         for at in 0..tray.spots.len() {
             let (up, down) = (tray.across(at, true), tray.across(at, false));
             let row = tray.spots[at].row;

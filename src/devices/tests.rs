@@ -199,6 +199,8 @@ fn what_a_project_plays_becomes_midi_and_nothing_hangs() {
     let chord = json!([[60, 1], [64.2, 0.5], [130, 1], [50, 0]]);
     let first = show(&[("Notes", chord), ("Knob 21 (channel 2)", json!(1))]);
     assert_eq!(first, [[0x90, 60, 127], [0x90, 64, 64], [0xb1, 21, 127]]);
+    let parts = first.iter().map(|message| midi::part_of(message));
+    assert!(parts.eq(["Notes", "Notes", "Knob 21 (channel 2)"]));
     let next = show(&[("Notes", json!([[64, 1], [67, 0.001]]))]);
     assert_eq!(next, [[0x80, 60, 0], [0x90, 67, 1]]);
     assert!(show(&[("Notes", json!([[64, 1], [67, 0.001]]))]).is_empty());
@@ -209,6 +211,8 @@ fn what_a_project_plays_becomes_midi_and_nothing_hangs() {
         [[[0xe0, 0, 64]], [[0xe0, 127, 127]], [[0xe0, 0, 0]]]
     );
     assert_eq!(show(&[("Key pressure", json!(1))]), [[0xd0, 127]]);
+    let last = [[0x80, 60], [0xe0, 0], [0xd0, 127]].map(|message| midi::part_of(&message));
+    assert_eq!(last, ["Notes", "Pitch bend", "Key pressure"]);
 }
 
 #[test]

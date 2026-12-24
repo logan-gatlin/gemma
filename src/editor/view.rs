@@ -23,6 +23,7 @@ mod remark;
 mod stash;
 mod strip;
 mod surface;
+mod wall;
 use super::{
     display::single_line,
     typing::Typing,

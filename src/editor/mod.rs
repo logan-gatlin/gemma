@@ -595,6 +595,9 @@ impl Editor {
             self.learned(&target, control, cx);
             return Change::Nothing;
         }
+        if let Reply::Sent(controls) = reply {
+            return self.flash(controls, cx);
+        }
         self.files.hear(&reply);
         if matches!(reply, Reply::SourcesChanged(_)) {
             self.authoring.follow_files(cx);

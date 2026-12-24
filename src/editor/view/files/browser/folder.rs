@@ -1,9 +1,12 @@
-use crate::editor::{disk, projects};
+use crate::editor::{
+    disk::{self, PATIENCE, Stamp, each},
+    projects,
+};
 use std::{
     cmp::{Ordering, Reverse},
     ffi::OsString,
     fs, io,
-    path::Path,
+    path::{Path, PathBuf},
     time::SystemTime,
 };
 
@@ -13,6 +16,7 @@ pub enum Kind {
     Project { folder: bool },
     File,
     Lost,
+    Silent,
 }
 
 #[derive(Clone, Debug)]
@@ -107,7 +111,9 @@ impl Sieve {
         }
         let kind = match entry.kind {
             Kind::Folder | Kind::Project { .. } => true,
-            Kind::File | Kind::Lost => self.all || self.endings.iter().any(|e| e == entry.ending()),
+            Kind::File | Kind::Lost | Kind::Silent => {
+                self.all || self.endings.iter().any(|e| e == entry.ending())
+            }
         };
         kind && (self.hidden || !entry.hidden()) && entry.key.contains(&self.query)
     }
@@ -155,11 +161,12 @@ pub fn refusal(error: io::Error) -> String {
     }
 }
 
-fn look(folder: &Path, entry: &mut Entry, projects: bool) -> bool {
+fn look(folder: &Path, entry: &Entry, projects: bool) -> Option<Entry> {
     let path = folder.join(&entry.name);
+    let mut entry = entry.clone();
     let Ok(data) = fs::metadata(&path) else {
         entry.kind = Kind::Lost;
-        return true;
+        return Some(entry);
     };
     entry.changed = data.modified().ok();
     entry.kind = if data.is_dir() {
@@ -172,7 +179,7 @@ fn look(folder: &Path, entry: &mut Entry, projects: bool) -> bool {
     } else {
         Kind::File
     };
-    data.is_dir() || data.is_file()
+    (data.is_dir() || data.is_file()).then_some(entry)
 }
 
 pub fn read(
@@ -192,18 +199,48 @@ pub fn read(
         match kind {
             Some(kind) if kind.is_dir() => sure.push(Entry::new(name, Kind::Folder)),
             Some(kind) if kind.is_file() => sure.push(Entry::new(name, Kind::File)),
-            _ => unsure.push(Entry::new(name, Kind::Lost)),
+            _ => unsure.push(Entry::new(name, Kind::Silent)),
         }
     }
     if !tell(Listing::new(sure.clone(), false)) {
         return Ok(());
     }
     sure.append(&mut unsure);
-    sure.retain_mut(|entry| wanted() && look(folder, entry, projects));
+    let own = folder.to_owned();
+    let look = move |entry: &Entry| look(&own, entry, projects);
+    let seen = each(sure.clone(), PATIENCE, look, &wanted);
     if wanted() {
-        tell(Listing::new(sure, true));
+        let known = sure.into_iter().zip(seen);
+        let known = known.filter_map(|(entry, seen)| seen.unwrap_or(Some(entry)));
+        tell(Listing::new(known.collect(), true));
     }
     Ok(())
+}
+
+pub struct Watch {
+    folder: PathBuf,
+    last: Option<Option<Stamp>>,
+    settled: bool,
+}
+
+impl Watch {
+    pub fn new(folder: PathBuf) -> Self {
+        Self {
+            folder,
+            last: None,
+            settled: false,
+        }
+    }
+
+    pub fn changed(&mut self, now: SystemTime) -> bool {
+        let stamp = Stamp::of(&self.folder);
+        let settled = stamp.as_ref().is_none_or(|stamp| stamp.settled(now));
+        let changed = self.last.as_ref() != Some(&stamp) || settled && !self.settled;
+        if changed {
+            (self.last, self.settled) = (Some(stamp), settled);
+        }
+        changed
+    }
 }
 
 #[cfg(all(test, unix))]
@@ -290,6 +327,28 @@ mod tests {
             natural("a07", "a7").then(natural("x2y", "x10")),
             Ordering::Less
         );
+    }
+
+    #[test]
+    fn a_folder_is_read_again_when_something_in_it_has_changed() {
+        let folder = tempfile::tempdir().unwrap();
+        let root = folder.path().join("shown");
+        fs::create_dir(&root).unwrap();
+        let mut watch = Watch::new(root.clone());
+        let mut changed = |later| {
+            let now = SystemTime::now() + std::time::Duration::from_secs(later);
+            [watch.changed(now), watch.changed(now)]
+        };
+        assert_eq!(changed(0), [true, false]);
+        assert_eq!(changed(9), [true, false]);
+        fs::write(root.join("a"), "").unwrap();
+        assert_eq!(changed(9), [true, false]);
+        fs::rename(root.join("a"), root.join("b")).unwrap();
+        assert_eq!(changed(9), [true, false]);
+        fs::remove_dir_all(&root).unwrap();
+        assert_eq!(changed(9), [true, false]);
+        fs::create_dir(&root).unwrap();
+        assert_eq!(changed(9), [true, false]);
     }
 
     #[test]

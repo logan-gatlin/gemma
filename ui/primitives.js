@@ -94,6 +94,10 @@ class Element {
     this.data.armed = style;
     return this;
   }
+  sent(style, control) {
+    this.data.sent = { ...(control && { control }), style };
+    return this;
+  }
   cursor(name) {
     const cursors = {
       pointer: "PointingHand",
@@ -249,15 +253,19 @@ class Drawing {
   }
   checks(x, y, width, height, size) {
     if (width <= 0 || height <= 0) return;
-    const [light, dark] = host.checks, first = length => length / 2 % size - size;
-    let squares = "";
-    for (let top = first(height), odd = 0; top < height; top += size, odd ^= 1)
-      for (let left = first(width) + odd * size; left < width; left += 2 * size) {
-        const [from, to] = [Math.max(0, left), Math.min(width, left + size)], [high, low] = [Math.max(0, top), Math.min(height, top + size)];
-        if (from < to && high < low) squares += gp.trail([[from, high], [to, high], [to, low], [from, low]].map(([a, b]) => [x + a, y + b]), true);
-      }
+    const [light, dark] = host.checks;
+    const bands = (length, from) => {
+      const all = [];
+      for (let at = length / 2 % size + from; at < length; at += 2 * size)
+        if (at + size > 0) all.push([Math.max(0, at), Math.min(length, at + size)]);
+      return all;
+    };
+    const stripes = [
+      ...bands(width, -size).map(([from, to]) => [[from, 0], [to, 0], [to, height], [from, height]]),
+      ...bands(height, 0).map(([from, to]) => [[0, from], [width, from], [width, to], [0, to]]),
+    ];
     this.rect(x, y, width, height, { fill: light });
-    this.path(squares, { fill: dark });
+    this.path(stripes.map(stripe => gp.trail(stripe.map(([a, b]) => [x + a, y + b]), true)).join(""), { fill: dark });
   }
   image(picture, x, y, width, height, { opacity = 1 } = {}) {
     const near = Math.max(1, 64 / Math.max(width, height));

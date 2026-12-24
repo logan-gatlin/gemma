@@ -4,12 +4,15 @@ use std::{
     fs::{self, Metadata},
     io,
     path::{Path, PathBuf},
+    sync::{Arc, mpsc},
     thread,
     time::{Duration, SystemTime},
 };
 use tempfile::{NamedTempFile, TempDir};
 
+pub(super) const PATIENCE: Duration = Duration::from_secs(1);
 const RECENT: Duration = Duration::from_secs(3);
+const SILENCES: usize = 3;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Stamp {
@@ -39,7 +42,7 @@ impl Stamp {
         }
     }
 
-    fn settled(&self, now: SystemTime) -> bool {
+    pub fn settled(&self, now: SystemTime) -> bool {
         let old = |time: SystemTime| now.duration_since(time).is_ok_and(|age| age > RECENT);
         #[cfg(unix)]
         if !u64::try_from(self.changed.0)
@@ -102,6 +105,50 @@ pub(super) fn apart<T: Send + 'static>(
         started.ok()?;
         told.await.ok()
     }
+}
+
+pub(super) fn each<T: Send + Sync + 'static, R: Send + 'static>(
+    items: Vec<T>,
+    patience: Duration,
+    work: impl Fn(&T) -> R + Send + Sync + 'static,
+    wanted: impl Fn() -> bool,
+) -> Vec<Option<R>> {
+    let count = items.len();
+    let (items, work) = (Arc::new(items), Arc::new(work));
+    let (mut done, mut silences) = (Vec::with_capacity(count), 0);
+    while done.len() < count && silences < SILENCES {
+        let (tell, told) = mpsc::channel();
+        let (items, work, from) = (items.clone(), work.clone(), done.len());
+        let thread = thread::Builder::new().name("gemma-disk".into());
+        drop(thread.spawn(move || {
+            let mut rest = items[from..].iter();
+            let _ = rest.try_for_each(|item| tell.send(work(item)));
+        }));
+        while done.len() < count {
+            let result = told.recv_timeout(patience).ok();
+            let silent = result.is_none();
+            done.push(result);
+            if !wanted() {
+                return done;
+            }
+            if silent {
+                silences += 1;
+                break;
+            }
+        }
+    }
+    done.resize_with(count, || None);
+    done
+}
+
+pub(super) fn is_folder(path: &Path) -> bool {
+    let known = each(
+        vec![path.to_owned()],
+        PATIENCE,
+        |path| path.is_dir(),
+        || true,
+    );
+    known == [Some(true)]
 }
 
 pub(super) fn plain(error: io::Error) -> io::Error {
@@ -177,6 +224,24 @@ mod tests {
                 "{said}"
             );
         }
+    }
+
+    #[test]
+    fn what_never_answers_holds_up_nothing_but_itself() {
+        let (hold, held) = mpsc::channel::<()>();
+        let held = std::sync::Mutex::new(held);
+        let work = move |&item: &i32| {
+            if item % 2 == 1 {
+                let _ = held.lock().map(|held| held.recv());
+            }
+            item * 10
+        };
+        let patience = Duration::from_millis(30);
+        let done = each(vec![0, 1, 2, 4], patience, work, || true);
+        assert_eq!(done, [Some(0), None, Some(20), Some(40)]);
+        drop(hold);
+        let done = each(vec![1; 9], patience, |_| thread::park(), || true);
+        assert_eq!(done, [None; 9]);
     }
 
     #[test]

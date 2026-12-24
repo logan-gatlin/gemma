@@ -128,11 +128,12 @@ fn async_writes_stay_in_order() {
             "writer",
             r#"
         import {appendFileSync} from "node:fs";
-        export default {inputs:{n:number()},connect() {
+        export default {inputs:{n:number()},connect({sent}) {
             return async ({inputs,sequence,time})=>{
                 if (inputs.n===null) return;
                 if (inputs.n===3) await Bun.sleep(25);
                 appendFileSync("writes",sequence+"="+inputs.n+"@"+time+" ");
+                sent();
             };
         }};
     "#,
@@ -166,6 +167,8 @@ fn async_writes_stay_in_order() {
         fs::read_to_string(file).unwrap(),
         "1=3@0.001 2=6@0.002 3=9@0.003 "
     );
+    live.step().unwrap();
+    assert_eq!(live.sent(), ["writer"]);
 }
 
 #[test]

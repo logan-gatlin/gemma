@@ -7,6 +7,7 @@
   const STILL = 500, SLOWEST = 8_000;
   let pending = 0, writing = 0, changed = false, ticked = 0, still = STILL;
   let connected = [], fresh = new Set(), altered = false;
+  const gone = new Set();
 
   const close = session => outside(() => session.controller.abort());
 
@@ -102,12 +103,15 @@
       if (session.complaint !== words) changed = true;
       session.complaint = words;
     }
+    function sent() {
+      if (!signal.aborted) gone.add(id);
+    }
     signal.addEventListener("abort", () => { altered ||= session.watches.length > 0; });
     session.ready = Promise.resolve().then(async () => {
       if (signal.aborted) return;
       for (const name of events)
         if (!step.outputs[name]?.items) throw TypeError("events: expected " + name + " to be an output with a list");
-      const receive = await outside(() => step.def.connect(Object.freeze({ id, config, signal, emit, watch, complain })));
+      const receive = await outside(() => step.def.connect(Object.freeze({ id, config, signal, emit, watch, complain, sent })));
       if (receive !== undefined && typeof receive !== "function")
         throw TypeError("connect must return a function or nothing");
       session.settled = true;
@@ -186,6 +190,13 @@
     return { controls: [...controls], fresh: news };
   }
 
+  function sent() {
+    if (!gone.size) return undefined;
+    const ids = [...gone];
+    gone.clear();
+    return ids;
+  }
+
   const idles = ({ settled, busy, complaint, watches, step }) => settled && !busy && !complaint && (watches.length > 0 || !Object.keys(step.outputs).length);
 
   function awake(id) {
@@ -254,5 +265,5 @@
 
   const wrong = ({ error, complaint, trouble } = {}) => error ?? complaint ?? trouble;
 
-  return { sync, advance, holds, awake, touch, watched, error: id => wrong(sessions.get(id)) };
+  return { sync, advance, holds, awake, touch, watched, sent, error: id => wrong(sessions.get(id)) };
 })

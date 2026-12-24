@@ -129,6 +129,12 @@ impl Playback {
         live.touch(&news).map_err(|e| e.to_string())
     }
 
+    pub fn sent(&self, live: &mut LiveGraph) -> Vec<String> {
+        let mut sent = live.sent();
+        sent.extend(self.devices.iter().flat_map(Devices::sent));
+        sent
+    }
+
     pub fn tend(&self, live: &mut LiveGraph) {
         let Some(devices) = &self.devices else { return };
         if let Some(watched) = live.watched() {

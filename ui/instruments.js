@@ -108,6 +108,12 @@ const instruments = (() => {
     return Object.assign(p, on(p));
   }
 
+  function sendLamp(control) {
+    const size = 22, height = fieldSize.height, light = on => face(size, height, p => p.lamp(size / 2, height / 2, on, 7, amber));
+    return ui.fixed(size, height, gp.div().relative().size(size, height).child(light(false))
+      .child(light(true).absolute().inset(0).opacity(0).sent({ opacity: 1 }, control)));
+  }
+
   const painted = (width, height, paint) => gp.canvas(args => paint(tools(args)), { width, height });
   const face = (width, height, paint) => painted(width, height, paint).fontFamily("Noto Sans");
   function portCap() {
@@ -482,6 +488,6 @@ const instruments = (() => {
   return Object.freeze({
     ink, legend, ivory, glass, paper, clear, mint, amber, red, low, dim, grid, axisInk, axisGlow, tone, tint, sample, travel, glow, magnifier, colorHex: hexColor,
     face, portCap, plate, screen, knob, mount, switchRow, toggle, number, numberFace, scaleField, readout: numericReadout, formatNumber,
-    encoder, incoming, addInput, bank, springKeys, program, sheets, colorFace, channels, unlit, ...pictures(), ...prints,
+    encoder, incoming, addInput, bank, springKeys, sendLamp, program, sheets, colorFace, channels, unlit, ...pictures(), ...prints,
   });
 })();

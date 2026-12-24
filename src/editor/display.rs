@@ -1,7 +1,7 @@
 use super::{
     layout::PREVIEW_ROWS,
     parts::Part,
-    surface::{Drawing, Surface},
+    surface::{Drawing, Primitive, Surface},
 };
 use gemma::Values;
 use serde::{Deserialize, Deserializer};
@@ -79,6 +79,16 @@ impl Display {
         self.widgets
             .iter()
             .any(|widget| widget.shows_sample_of(key))
+    }
+
+    pub fn lamps(&self, node: &str) -> Vec<String> {
+        let mut lamps = vec![];
+        for widget in &self.widgets {
+            widget.visit_surfaces(&mut |part| {
+                lamps.extend(part.sent.as_ref().map(|sent| sent.control(node).to_owned()));
+            });
+        }
+        lamps
     }
 
     pub fn channel_locked(&self, key: &str, index: usize) -> bool {
@@ -560,6 +570,19 @@ impl Widget {
                 children.iter().any(|child| child.shows_sample_of(key))
             }
             _ => false,
+        }
+    }
+
+    pub fn visit_surfaces(&self, f: &mut impl FnMut(&Primitive)) {
+        match self {
+            Self::Surface(s) => s.root.visit(f),
+            Self::Ports { widget, .. } => widget.visit_surfaces(f),
+            Self::Row { children, .. }
+            | Self::Column { children, .. }
+            | Self::Details { children, .. } => {
+                children.iter().for_each(|child| child.visit_surfaces(f));
+            }
+            _ => {}
         }
     }
 

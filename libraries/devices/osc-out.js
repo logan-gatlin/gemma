@@ -1,6 +1,6 @@
 import { array, boolean, input, number, string, ui, union } from "@gemma/core";
 import { plate } from "./learn.js";
-import { host, portInput, ports as numbers, sender, slashed } from "./network.js";
+import { host, portInput, ports as numbers, sender, sendTo, slashed } from "./network.js";
 import { message, words } from "./osc-message.js";
 
 const one = union(number(), boolean(), string());
@@ -20,14 +20,14 @@ export default {
     return async ({ inputs: { value, address, host, port } }) => {
       if ([value, address, host, port].includes(null)) return;
       const packet = message(slashed(address), value);
-      if (packet) await send([packet], port, host);
+      if (packet && await send([packet], port, host)) node.sent();
     };
   },
   display({ ports: { value } }) {
     return [
       ui.ports(plate(value.value == null ? [] : [words(value.value)]), { input: "value" }),
       ui.ports(ui.textLine("address"), { input: "address" }),
-      ui.textLine("host"),
+      sendTo(),
       ui.number("port", { format: "integer", ...numbers }),
     ];
   },

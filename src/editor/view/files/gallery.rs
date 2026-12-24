@@ -44,6 +44,7 @@ pub(in crate::editor::view) struct Stage {
     pub browsing: bool,
     pub current: PathBuf,
     pub opening: Option<PathBuf>,
+    pub covered: bool,
     pub faces: Arc<Faces>,
 }
 
@@ -128,7 +129,7 @@ impl Gallery {
         self.query.clear();
         self.chosen = false;
         self.visit += 1;
-        self.wall.travel = Slide::rest(0.);
+        self.wall.scroll.rest(0.);
         self.own = current.is_some();
         if let Some(current) = &current {
             let known = self.projects.iter().position(|p| p.path == *current);
@@ -209,7 +210,7 @@ impl Gallery {
         let places = (0..self.shown.len()).map(|at| {
             let path = self.projects[self.shown[at]].path.clone();
             let (place, opacity) = self.trace(at, now);
-            (path, (place - pos(0., self.wall.travel.at(now)), opacity))
+            (path, (place - pos(0., self.wall.scroll.at(now)), opacity))
         });
         let from = places.collect();
         self.shuffle = Some(Shuffle {
@@ -238,10 +239,10 @@ impl Gallery {
         };
         self.marked = self.project(at).map(|project| project.path.clone());
         let wall = &mut self.wall;
-        let before = wall.travel.at(Instant::now());
-        let start = if searched { 0. } else { wall.travel.end() };
+        let before = wall.scroll.at(Instant::now());
+        let start = if searched { 0. } else { wall.scroll.end() };
         let after = wall.grid.reveal(at, start, wall.room, self.shown.len());
-        wall.travel = Slide::rest(after);
+        wall.scroll.rest(after);
         let goal = wall.grid.picture(at).origin;
         let (now, span) = (Instant::now(), motion::span(SHUFFLE));
         if self.shuffle.is_some() {
@@ -264,7 +265,7 @@ impl Gallery {
         match shuffle.from.get(&project.path) {
             Some((from, opacity)) => {
                 let t = shuffle.slide.at(now);
-                let from = *from + pos(0., self.wall.travel.at(now));
+                let from = *from + pos(0., self.wall.scroll.at(now));
                 (from + (goal - from) * t, opacity + (1. - opacity) * t)
             }
             None => {
@@ -306,7 +307,7 @@ impl Gallery {
     pub(in crate::editor::view) fn chosen(&self) -> Option<(PathBuf, Pos)> {
         let at = self.at();
         let corner =
-            self.wall.grid.picture(at).origin + pos(24., HEAD + 24. - self.wall.travel.end());
+            self.wall.grid.picture(at).origin + pos(24., HEAD + 24. - self.wall.scroll.end());
         Some((self.project(at)?.path.clone(), corner))
     }
 
@@ -326,6 +327,7 @@ impl Gallery {
     pub(in crate::editor::view) fn advance(&mut self, stage: &Stage) -> bool {
         let now = stage.now;
         let (open, span) = if stage.live { (1., OPEN) } else { (0., SHUT) };
+        let span = if stage.covered { 0 } else { span };
         self.open.go(open, motion::span(span), now);
         let dim = f32::from(u8::from(stage.opening.is_some()));
         self.dim.go(dim, motion::span(DIM), now);
@@ -361,7 +363,7 @@ impl Gallery {
         if t <= 0. {
             return None;
         }
-        let offset = self.wall.travel.at(now);
+        let offset = self.wall.scroll.at(now);
         let whole = |v: f32| (v * pixels).round() / pixels;
         let count = self.shown.len();
         let near = self.wall.near(count, now);
@@ -606,7 +608,14 @@ impl Gallery {
     }
 
     fn head(&self, stage: &Stage, aside: Div, cx: &Context<Self>) -> Div {
-        let (search, clear) = (Some("search.svg"), Some(Self::clear as _));
+        let search = wall::search(
+            &self.search,
+            None,
+            "Search projects",
+            stage.browsing,
+            Self::clear,
+            cx,
+        );
         row()
             .absolute()
             .top_0()
@@ -615,19 +624,7 @@ impl Gallery {
             .h(px(HEAD))
             .px(px(SIDE))
             .justify_center()
-            .child(
-                wall::field(
-                    &self.search,
-                    search,
-                    "Search projects",
-                    stage.browsing,
-                    clear,
-                    cx,
-                )
-                .w_full()
-                .max_w(px(SEARCH))
-                .when(self.bare(), |s| s.opacity(0.)),
-            )
+            .child(search.when(self.bare(), |s| s.opacity(0.)))
             .child(
                 row()
                     .absolute()

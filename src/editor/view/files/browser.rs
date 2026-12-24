@@ -15,7 +15,7 @@ use crate::editor::{
         pictures::{Likeness, Pictures, likeness, picture},
     },
 };
-use folder::{Kind, Listing, Sieve, read, refusal};
+use folder::{Kind, Listing, Sieve, Watch, read, refusal};
 use futures::{StreamExt as _, channel::mpsc};
 use gpui::{ClickEvent, Focusable as _};
 use gpui_component::input::InputEvent;
@@ -40,6 +40,7 @@ const FOLDER: u32 = 0x7f8da3;
 const OPEN: u64 = 260;
 const SHUT: u64 = 200;
 const ARRIVE: u64 = 140;
+const LOOK: Duration = Duration::from_millis(500);
 const LARGEST: u64 = 128 << 20;
 const PICTURES: [&str; 8] = ["png", "jpg", "jpeg", "jfif", "webp", "gif", "bmp", "json"];
 const FILMS: [&str; 5] = ["mp4", "mov", "mkv", "webm", "avi"];
@@ -84,7 +85,7 @@ fn pictured(entry: &folder::Entry) -> bool {
     match entry.kind {
         Kind::Project { .. } => true,
         Kind::File => PICTURES.iter().chain(&FILMS).any(|e| *e == entry.ending()),
-        Kind::Folder | Kind::Lost => false,
+        Kind::Folder | Kind::Lost | Kind::Silent => false,
     }
 }
 
@@ -223,7 +224,7 @@ impl Browser {
         self.waiting = false;
         self.arrived = None;
         self.pictures.give_up();
-        self.wall.travel = Slide::rest(0.);
+        self.wall.scroll.rest(0.);
     }
 
     fn visit(&mut self, folder: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
@@ -231,10 +232,20 @@ impl Browser {
         let projects = self.wish.errand != Errand::File;
         let (tell, mut news) = mpsc::unbounded();
         drop(apart(move || {
-            let send = |listing| tell.unbounded_send(Ok(listing)).is_ok();
-            let read = read(&folder, projects, send, || !tell.is_closed());
-            if let Err(error) = read {
-                let _ = tell.unbounded_send(Err(refusal(error)));
+            let mut watch = Watch::new(folder.clone());
+            let mut first = true;
+            while !tell.is_closed() {
+                if watch.changed(SystemTime::now()) {
+                    let send = |listing: Listing| {
+                        !first && !listing.whole || tell.unbounded_send(Ok(listing)).is_ok()
+                    };
+                    let read = read(&folder, projects, send, || !tell.is_closed());
+                    if let Err(error) = read {
+                        let _ = tell.unbounded_send(Err(refusal(error)));
+                    }
+                    first = false;
+                }
+                std::thread::sleep(LOOK);
             }
         }));
         self.reading = Some(cx.spawn_in(window, async move |this, cx| {
@@ -248,10 +259,20 @@ impl Browser {
     fn hear(&mut self, news: Result<Listing, String>, window: &mut Window, cx: &mut Context<Self>) {
         match news {
             Ok(listing) => {
+                let (known, at) = (self.listing.whole, self.at());
+                self.trouble = None;
                 self.listing = listing;
-                self.arrange();
+                if known {
+                    self.renew(at.unwrap_or(0));
+                } else {
+                    self.arrange();
+                }
             }
-            Err(trouble) => self.trouble = Some(trouble),
+            Err(trouble) => {
+                self.listing = Listing::default();
+                self.shown.clear();
+                self.trouble = Some(trouble);
+            }
         }
         let now = Instant::now();
         self.arrived
@@ -277,7 +298,7 @@ impl Browser {
         self.chosen = false;
         self.waiting = false;
         if folder == self.folder {
-            self.wall.travel = Slide::rest(0.);
+            self.wall.scroll.rest(0.);
             self.marked = None;
             self.arrange();
         } else {
@@ -337,10 +358,23 @@ impl Browser {
         }
         let at = self.at().unwrap_or(0);
         let wall = &mut self.wall;
-        let offset = wall.travel.end();
+        let offset = wall.scroll.end();
         let offset = wall.grid.reveal(at, offset, wall.room, self.shown.len());
-        wall.travel = Slide::rest(offset);
+        wall.scroll.rest(offset);
         wall.place(at);
+    }
+
+    fn renew(&mut self, near: usize) {
+        self.shown = self.listing.sift(&self.sieve);
+        if self.at().is_none() {
+            let near = near.min(self.shown.len().saturating_sub(1));
+            let near = self.entry(near).filter(|_| !self.saves());
+            self.marked = near.map(|entry| entry.name.clone());
+            self.chosen = false;
+        }
+        if let Some(at) = self.at() {
+            self.wall.place(at);
+        }
     }
 
     fn mark(&mut self, at: usize) {
@@ -366,7 +400,7 @@ impl Browser {
         let path = self.folder.join(&entry.name);
         let text = entry.text.clone();
         match entry.kind {
-            Kind::Lost => {}
+            Kind::Lost | Kind::Silent => {}
             Kind::Folder => self.go(path, None, window, cx),
             Kind::Project { folder: true } if self.saves() => {
                 self.name = projects::USUAL.into();
@@ -384,8 +418,10 @@ impl Browser {
     }
 
     fn pick(&self, path: PathBuf, cx: &mut Context<Self>) {
-        let (kind, folder) = (self.wish.kind.clone(), self.folder.clone());
-        drop(apart(move || projects::use_folder(&kind, &folder)));
+        if self.wish.errand == Errand::File {
+            let (kind, folder) = (self.wish.kind.clone(), self.folder.clone());
+            drop(apart(move || projects::use_folder(&kind, &folder)));
+        }
         cx.emit(BrowserEvent::Pick(path));
     }
 
@@ -461,6 +497,9 @@ impl Browser {
         let now = stage.now;
         let (open, span) = if stage.live { (1., OPEN) } else { (0., SHUT) };
         self.open.go(open, motion::span(span), now);
+        if !stage.live {
+            self.reading = None;
+        }
         if self.open.at(now) <= 0. && !stage.live {
             return false;
         }
@@ -501,7 +540,7 @@ impl Browser {
             .chain(last)
             .map(|at| self.tile(at, Some(at) == marked, pixels, stage, cx))
             .collect();
-        let offset = self.wall.travel.at(now);
+        let offset = self.wall.scroll.at(now);
         let shade = ((offset / 24.).clamp(0., 1.) * 255.) as u32;
         let clear = BG << 8;
         let wall = div()
@@ -593,7 +632,7 @@ impl Browser {
     fn tile(&self, at: usize, marked: bool, pixels: f32, stage: &Stage, cx: &Context<Self>) -> Div {
         let now = stage.now;
         let entry = self.entry(at).expect("a file on the wall");
-        let offset = (self.wall.travel.at(now) * pixels).round() / pixels;
+        let offset = (self.wall.scroll.at(now) * pixels).round() / pixels;
         let bounds = self.wall.grid.picture(at) - pos(0., offset);
         let known = self.pictures.get(&self.shown_by(entry));
         let known = known.or_else(|| (!pictured(entry)).then_some((None, now)));
@@ -601,6 +640,7 @@ impl Browser {
             let sign = match entry.kind {
                 Kind::Folder => symbol("folder.svg", px(46.), FOLDER).into_any_element(),
                 Kind::Lost => muted("Leads nowhere").into_any_element(),
+                Kind::Silent => muted("Does not answer").into_any_element(),
                 Kind::Project { .. } => return wall::dots(),
                 Kind::File => {
                     let ending = one_line(div()).child(entry.ending().to_uppercase());
@@ -822,17 +862,13 @@ impl Browser {
     }
 
     fn head(&self, stage: &Stage, state: Option<Div>, cx: &Context<Self>) -> Div {
-        let (icon, hint, clear) = if self.saves() {
-            (None, "Name", None)
+        let live = stage.browsing;
+        let field = if self.saves() {
+            wall::field(&self.input, "Name", live, cx)
         } else {
-            let clear: fn(&mut Self, &mut Window, &mut Context<Self>) = Self::clear;
-            (
-                Some("search.svg"),
-                "Search here, or go to a path",
-                Some(clear),
-            )
+            let hint = "Search here, or go to a path";
+            wall::search(&self.input, None, hint, live, Self::clear, cx)
         };
-        let field = wall::field(&self.input, icon, hint, stage.browsing, clear, cx);
         let save = self.saves().then(|| {
             small("Save", true).h(px(36.)).px(px(16.)).on_mouse_down(
                 MouseButton::Left,
@@ -851,7 +887,7 @@ impl Browser {
             .px(px(SIDE))
             .gap(px(8.))
             .justify_center()
-            .child(field.w_full().max_w(px(SEARCH)))
+            .child(field)
             .children(save)
             .child(
                 row()

@@ -289,6 +289,7 @@ pub enum Reply {
     },
     SimulationDue,
     Learned(Target, String),
+    Sent(Vec<String>),
     Nudge,
     Transport(Status),
     Ready {
@@ -825,6 +826,10 @@ fn serve(
                 clock.fault(error);
             }
             evaluate_plan = false;
+        }
+        let sent = clock.sent(&mut doc.live);
+        if !sent.is_empty() && replies.unbounded_send(Reply::Sent(sent)).is_err() {
+            break;
         }
         let now = Instant::now();
         let wait = if notified {
@@ -2025,6 +2030,7 @@ impl Worker {
             | Reply::SourcesChanged(_)
             | Reply::SimulationDue
             | Reply::Learned(..)
+            | Reply::Sent(..)
             | Reply::Nudge => {
                 unreachable!("handled independently of worker jobs")
             }

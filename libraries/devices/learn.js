@@ -36,5 +36,8 @@ export function parted(control) {
 export const learn = (binding, { wide = width, wish, locked = false } = {}) =>
   instruments.springKeys([[ui.learn(binding, wish), "Learn", locked]], { width: wide });
 
-export const chosen = (device, of) => instruments.springKeys([[ui.device("device", of), device || "Choose a device"]], { width });
+export const chosen = (device, of, part) => ui.row([
+  instruments.springKeys([[ui.device("device", of), device || "Choose a device"]], { width: width - 30 }), instruments.sendLamp(towards(part, device)),
+]);
+export const towards = (part, device) => `${part} to ${device}`;
 export const onChannel = (part, channel) => channel === 1 ? part : `${part} (channel ${channel})`;

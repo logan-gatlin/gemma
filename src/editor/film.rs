@@ -1,4 +1,4 @@
-use super::{Edit, Editor, layout, playback::Command, pos};
+use super::{Edit, Editor, controls::Target, layout, playback::Command, pos};
 use crate::shot::{Scene, Take};
 use gpui::{Bounds, Context, Pixels, Window, point, px, size};
 use screen::Screen;
@@ -123,7 +123,8 @@ impl Editor {
                     && (film.since.elapsed() > RESULTS || !self.worker.busy(&scene.subject)) =>
             {
                 let opened = scene.open && self.open_case(&scene.subject);
-                if !opened && self.frame_subject(scene.zoom, window) {
+                let lit = scene.lit && self.light(&scene.subject, cx);
+                if !opened && !lit && self.frame_subject(scene.zoom, window) {
                     self.film.as_mut().unwrap().frame += 1;
                     self.film.as_mut().unwrap().phase = Phase::Exposing;
                 }
@@ -167,6 +168,8 @@ impl Editor {
         film.phase = Phase::Loading;
         film.since = Instant::now();
         self.remark = None;
+        self.controls.learning = None;
+        self.canvas.sent.clear();
         if take.size.is_none() && self.worker.workspace_error.is_none() {
             return false;
         }
@@ -191,6 +194,18 @@ impl Editor {
             self.relayout();
         }
         opened
+    }
+
+    fn light(&mut self, id: &str, cx: &mut Context<Self>) -> bool {
+        let learning = self.controls.learning.replace(Target::new(id, ""));
+        let display = self.worker.previews.displays.get(id);
+        let lamps = display.map(|display| display.lamps(id)).unwrap_or_default();
+        if self.canvas.hold(lamps, PATIENCE).is_empty() && learning.is_some() {
+            return false;
+        }
+        self.canvas.owe([id.to_owned()]);
+        self.redraw(cx);
+        true
     }
 
     fn picture(&self) -> Bounds<Pixels> {

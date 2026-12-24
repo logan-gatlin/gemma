@@ -114,25 +114,26 @@ impl Line {
         Ok(found)
     }
 
-    fn say(&mut self, value: Option<Value>) -> std::io::Result<()> {
+    fn say(&mut self, value: Option<Value>) -> std::io::Result<bool> {
         if self.again && self.opened.elapsed() > STARTED {
             self.again = false;
             self.said = None;
         }
-        if self.saying.is_empty() && value.is_some() && value != self.said {
+        let new = self.saying.is_empty() && value.is_some() && value != self.said;
+        if new {
             let words = value.as_ref().and_then(Value::as_str);
             self.saying = format!("{}\n", words.unwrap_or_default()).into_bytes();
             self.said = value;
         }
         if self.saying.is_empty() {
-            return Ok(());
+            return Ok(false);
         }
         match self.port.write(&self.saying) {
             Ok(size) => drop(self.saying.drain(..size)),
             Err(error) if matches!(error.kind(), Fault::TimedOut | Fault::Interrupted) => {}
             Err(error) => return Err(error),
         }
-        Ok(())
+        Ok(new)
     }
 }
 
@@ -189,7 +190,10 @@ pub fn serve(shared: Arc<Shared>) {
         lines.retain(|name, line| {
             let part = format!("{LINE}{}", line.speed);
             let said = line.say(words.remove(name));
-            match said.and_then(|()| line.hear()) {
+            if matches!(said, Ok(true)) {
+                shared.state().sent(format!("{part} to {name}"));
+            }
+            match said.and_then(|_| line.hear()) {
                 Ok(values) => {
                     for value in values {
                         shared.touch(name, &part, value);

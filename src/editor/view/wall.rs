@@ -4,36 +4,147 @@ use super::*;
 use crate::editor::{
     motion::{self, Slide},
     view::{
-        library::{Reel, Turn, blend},
+        library::{blend, one_line},
         pictures::{Likeness, Picture},
     },
 };
-use gemma::ui_metrics::GLASS;
-use gpui::App;
+use gemma::ui_metrics::{AMBER, GLASS};
+use gpui::{App, Entity};
 use gpui_component::{
-    input,
-    scroll::{Scrollbar, ScrollbarMode},
+    input::{self, Input, InputState},
+    scroll::{Scrollbar, ScrollbarHandle, ScrollbarMode},
 };
 use grid::Grid;
 pub use grid::{Shape, Way};
-use std::ops::Range;
+use std::{cell::Cell, ops::Range};
 
+pub const HEAD: f32 = 72.;
+pub const SEARCH: f32 = 460.;
+const BAR_INSET: f32 = 4.;
+const LINE: f32 = 36.;
 const RADIUS: f32 = 5.;
 const FRAME: f32 = 6.;
+const RIM: u32 = 0x4a6066;
 const PLATE: u32 = 0x171b21;
 const STEP: u64 = 160;
 const SCROLL: u64 = 260;
 const ARRIVE: u64 = 140;
+
+#[derive(Clone, Default)]
+struct Reel(Rc<Cell<Turn>>);
+
+#[derive(Clone, Copy, Default)]
+struct Turn {
+    offset: f32,
+    height: f32,
+    pulled: bool,
+}
+
+impl ScrollbarHandle for Reel {
+    fn viewport_bounds(&self) -> Bounds<Pixels> {
+        Bounds::default()
+    }
+
+    fn offset(&self) -> Pos {
+        pos(0., -self.0.get().offset)
+    }
+
+    fn set_offset(&self, offset: Pos) {
+        self.0.set(Turn {
+            offset: -f32::from(offset.y),
+            pulled: true,
+            ..self.0.get()
+        });
+    }
+
+    fn content_size(&self) -> gpui::Size<Pixels> {
+        size(px(0.), px(self.0.get().height))
+    }
+}
+
+pub struct Scroll {
+    travel: Slide,
+    reel: Reel,
+}
+
+impl Scroll {
+    pub fn new() -> Self {
+        Self {
+            travel: Slide::rest(0.),
+            reel: Reel::default(),
+        }
+    }
+
+    pub fn at(&self, now: Instant) -> f32 {
+        self.travel.at(now)
+    }
+
+    pub fn end(&self) -> f32 {
+        self.travel.end()
+    }
+
+    pub fn moving(&self, now: Instant) -> bool {
+        self.travel.moving(now)
+    }
+
+    pub fn rest(&mut self, offset: f32) {
+        self.travel = Slide::rest(offset);
+    }
+
+    pub fn go(&mut self, offset: f32, most: f32) {
+        let span = motion::span(SCROLL);
+        self.travel.go(offset.clamp(0., most), span, Instant::now());
+    }
+
+    pub fn wheel(&mut self, e: &ScrollEvent, most: f32) {
+        let goal = self.end() - f32::from(e.delta.pixel_delta(px(LINE)).y);
+        if e.delta.precise() {
+            self.rest(goal.clamp(0., most));
+        } else {
+            self.go(goal, most);
+        }
+    }
+
+    pub fn turn(&mut self, most: f32, room: f32, now: Instant) -> bool {
+        let Turn { offset, pulled, .. } = self.reel.0.get();
+        let offset = if pulled { offset } else { self.end() };
+        let limited = offset.clamp(0., most);
+        if pulled || limited != offset {
+            self.rest(limited);
+        }
+        self.reel.0.set(Turn {
+            offset: self.at(now),
+            height: most + room - 2. * BAR_INSET,
+            pulled: false,
+        });
+        pulled
+    }
+
+    pub fn bar(&self, most: f32) -> Option<Div> {
+        (most > 0.).then(|| {
+            div()
+                .absolute()
+                .top(px(BAR_INSET))
+                .bottom(px(BAR_INSET))
+                .right(px(2.))
+                .w(px(14.))
+                .child(
+                    Scrollbar::vertical(&self.reel)
+                        .mode(ScrollbarMode::Hover)
+                        .viewport_from_layout(),
+                )
+        })
+    }
+}
 
 pub struct Wall {
     shape: Shape,
     pub grid: Grid,
     pub origin: Pos,
     pub room: f32,
-    pub travel: Slide,
+    pub scroll: Scroll,
     pub frame: [Slide; 2],
     pub pointer: Pos,
-    reel: Reel,
 }
 
 impl Wall {
@@ -44,10 +155,9 @@ impl Wall {
             grid: Grid::new(shape, 0.),
             origin: Pos::default(),
             room: 0.,
-            travel: rest,
+            scroll: Scroll::new(),
             frame: [rest; 2],
             pointer: Pos::default(),
-            reel: Reel::default(),
         }
     }
 
@@ -58,26 +168,16 @@ impl Wall {
         std::mem::replace(&mut self.grid, grid) != grid
     }
 
+    fn most(&self, count: usize) -> f32 {
+        self.grid.limit(f32::MAX, count, self.room)
+    }
+
     pub fn turn(&mut self, count: usize, now: Instant) {
-        let turn = self.reel.0.get();
-        let offset = if turn.pulled {
-            turn.offset
-        } else {
-            self.travel.end()
-        };
-        let limited = self.grid.limit(offset, count, self.room);
-        if turn.pulled || limited != offset {
-            self.travel = Slide::rest(limited);
-        }
-        self.reel.0.set(Turn {
-            offset: self.travel.at(now),
-            height: self.grid.total(count),
-            pulled: false,
-        });
+        self.scroll.turn(self.most(count), self.room, now);
     }
 
     pub fn moving(&self, now: Instant) -> bool {
-        self.travel.moving(now) || self.frame.iter().any(|slide| slide.moving(now))
+        self.scroll.moving(now) || self.frame.iter().any(|slide| slide.moving(now))
     }
 
     pub fn place(&mut self, at: usize) {
@@ -92,30 +192,19 @@ impl Wall {
         self.frame[1].go(goal.y.into(), span, now);
     }
 
-    pub fn scroll(&mut self, offset: f32, count: usize, span: Duration) {
-        let offset = self.grid.limit(offset, count, self.room);
-        self.travel.go(offset, span, Instant::now());
-    }
-
     pub fn show(&mut self, at: usize, count: usize) {
-        let offset = self.travel.end();
+        let offset = self.scroll.end();
         let goal = self.grid.reveal(at, offset, self.room, count);
-        self.scroll(goal, count, motion::span(SCROLL));
+        self.scroll.go(goal, self.most(count));
     }
 
     pub fn wheel(&mut self, e: &ScrollEvent, count: usize) {
         self.pointer = e.position;
-        let delta = f32::from(e.delta.pixel_delta(px(36.)).y);
-        let span = if e.delta.precise() {
-            Duration::ZERO
-        } else {
-            motion::span(SCROLL)
-        };
-        self.scroll(self.travel.end() - delta, count, span);
+        self.scroll.wheel(e, self.most(count));
     }
 
     pub fn under(&self, count: usize) -> Option<usize> {
-        let offset = self.travel.end();
+        let offset = self.scroll.end();
         let local = self.pointer - self.origin + pos(0., offset);
         let mut near = self.grid.visible(offset, self.room, count);
         let inside = self.pointer.y > self.origin.y;
@@ -123,7 +212,7 @@ impl Wall {
     }
 
     pub fn near(&self, count: usize, now: Instant) -> Range<usize> {
-        self.grid.visible(self.travel.at(now), self.room, count)
+        self.grid.visible(self.scroll.at(now), self.room, count)
     }
 
     pub fn extent(&self, pixels: f32) -> (u32, u32) {
@@ -132,21 +221,13 @@ impl Wall {
     }
 
     pub fn bar(&self, count: usize) -> Option<Div> {
-        let bar = div().absolute().top(px(4.)).bottom(px(4.)).right(px(2.));
-        let hidden = self.grid.limit(f32::MAX, count, self.room);
-        (hidden > 0.).then(|| {
-            bar.w(px(14.)).child(
-                Scrollbar::vertical(&self.reel)
-                    .mode(ScrollbarMode::Hover)
-                    .viewport_from_layout(),
-            )
-        })
+        self.scroll.bar(self.most(count))
     }
 
     pub fn ring(&self, pixels: f32, now: Instant) -> Div {
         let whole = |v: f32| (v * pixels).round() / pixels;
         let [x, y] = self.frame.map(|slide| whole(slide.at(now)));
-        let place = pos(x, y - whole(self.travel.at(now)));
+        let place = pos(x, y - whole(self.scroll.at(now)));
         ring(Bounds::new(place, self.grid.picture(0).size))
     }
 }
@@ -235,31 +316,51 @@ pub fn print(
         )
 }
 
-pub fn field<T: 'static>(
-    input: &Entity<InputState>,
-    icon: Option<&'static str>,
-    hint: &'static str,
-    live: bool,
-    clear: Option<fn(&mut T, &mut Window, &mut Context<T>)>,
-    cx: &Context<T>,
-) -> Div {
+fn frame() -> Div {
+    row()
+        .w_full()
+        .min_w_0()
+        .max_w(px(SEARCH))
+        .h(px(36.))
+        .pl(px(12.))
+        .gap(px(9.))
+        .rounded(px(6.))
+        .bg(instruments::ramp(0x0d1517, GLASS))
+        .border_1()
+        .border_color(rgb(RIM))
+        .text_size(px(14.))
+}
+
+fn line(input: &Entity<InputState>, hint: &'static str, live: bool, cx: &App) -> Div {
     let text = input.read(cx).value();
-    let empty = text.is_empty();
     let hint = row()
         .absolute()
         .inset_0()
         .text_color(rgb(0x92a3a6))
         .child(one_line(div()).child(hint));
     let line = div().relative().flex_1().min_w_0();
-    let line = line.when(empty, |s| s.child(hint)).map(|s| {
-        if live {
-            let input = Input::new(input).appearance(false);
-            s.child(input.pl_0().text_size(px(14.)))
-        } else {
-            s.child(row().h(px(34.)).truncate().child(text))
-        }
-    });
-    let clear = clear.filter(|_| !empty && live).map(|clear| {
+    let line = line.when(text.is_empty(), |s| s.child(hint));
+    if live {
+        let input = Input::new(input).appearance(false);
+        line.child(input.pl_0().text_size(px(14.)))
+    } else {
+        line.child(row().h(px(34.)).truncate().child(text))
+    }
+}
+
+pub fn field(input: &Entity<InputState>, hint: &'static str, live: bool, cx: &App) -> Div {
+    frame().child(line(input, hint, live, cx))
+}
+
+pub fn search<T: 'static>(
+    input: &Entity<InputState>,
+    aim: Option<String>,
+    hint: &'static str,
+    live: bool,
+    clear: fn(&mut T, &mut Window, &mut Context<T>),
+    cx: &Context<T>,
+) -> Div {
+    let clear = (live && !input.read(cx).value().is_empty()).then(|| {
         row()
             .flex_none()
             .justify_center()
@@ -277,18 +378,14 @@ pub fn field<T: 'static>(
                 }),
             )
     });
-    row()
-        .min_w_0()
-        .h(px(36.))
-        .pl(px(12.))
-        .gap(px(9.))
-        .rounded(px(6.))
-        .bg(instruments::ramp(0x0d1517, GLASS))
-        .border_1()
-        .border_color(rgb(0x4a6066))
-        .text_size(px(14.))
-        .children(icon.map(|icon| symbol(icon, px(17.), 0xa9babc)))
-        .child(line)
+    frame()
+        .child(symbol("search.svg", px(17.), 0xa9babc))
+        .when_some(aim, |s, aim| {
+            let aim = one_line(muted(aim)).flex_none().max_w(px(200.));
+            s.child(aim.text_size(px(14.)))
+                .child(div().flex_none().w(px(1.)).h(px(16.)).bg(rgb(RIM)))
+        })
+        .child(line(input, hint, live, cx))
         .children(clear)
 }
 

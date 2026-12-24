@@ -4,7 +4,6 @@ mod flow;
 mod gallery;
 mod names;
 mod seam;
-mod wall;
 
 use super::{
     super::{projects::home, workspace::UNLOADED},
@@ -20,9 +19,10 @@ pub(in crate::editor) use gallery::Gallery;
 use gallery::{GalleryEvent, Stage};
 pub(super) use gemma::ui_metrics::{AMBER, RED};
 use gpui::{Animation, AnimationExt, Entity, EventEmitter, Task};
-use gpui_component::input::{Input, InputState};
+use gpui_component::input::InputState;
 use library::one_line;
 use std::path::{Path, PathBuf};
+use wall::{HEAD, SEARCH};
 
 const GREEN: u32 = 0x70ddbd;
 pub(super) const EDGE: u32 = 0x38404d;
@@ -30,8 +30,6 @@ pub(super) const LIT: u32 = 0x2d333e;
 
 pub(super) const TOP: f32 = ADD_INSET + ADD_SIZE + 7.;
 const SAID: Duration = Duration::from_secs(2);
-const HEAD: f32 = 72.;
-const SEARCH: f32 = 460.;
 const SIDE: f32 = 200.;
 const PATIENCE: Duration = Duration::from_millis(300);
 

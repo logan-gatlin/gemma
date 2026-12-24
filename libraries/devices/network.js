@@ -1,10 +1,11 @@
 import { createSocket } from "node:dgram";
 import { lookup } from "node:dns/promises";
-import { input, number, string } from "@gemma/core";
+import { input, instruments, number, string, ui } from "@gemma/core";
 
 const patience = 3000;
 export const ports = { min: 1, max: 65535 };
 export const host = input(string(), "127.0.0.1");
+export const sendTo = () => ui.row([ui.textLine("host"), instruments.sendLamp()]);
 export const portInput = port => input(number(), port);
 export const isPort = port => Number.isInteger(port) && port >= ports.min && port <= ports.max;
 export const noPort = "A port is a whole number from 1 to 65535.";
@@ -41,5 +42,6 @@ export function sender({ signal, complain }) {
       if (fault) return complain(`${host} could not be reached.`);
     }
     complain(null);
+    return !signal.aborted;
   };
 }

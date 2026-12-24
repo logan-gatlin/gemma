@@ -99,6 +99,7 @@ struct State {
     troubles: HashMap<String, String>,
     told: HashMap<String, (Value, Option<String>)>,
     news: Vec<News>,
+    sent: BTreeSet<String>,
     wake: Option<Wake>,
     started: HashSet<Serve>,
 }
@@ -220,6 +221,14 @@ impl State {
         }
     }
 
+    fn sent(&mut self, control: String) {
+        let first = self.sent.is_empty();
+        self.sent.insert(control);
+        if first && let Some(wake) = &self.wake {
+            wake();
+        }
+    }
+
     fn tell_all(&mut self) {
         let controls = self.watched.iter().chain(self.driven.keys());
         for control in controls.cloned().collect::<Vec<_>>() {
@@ -231,7 +240,9 @@ impl State {
         let mut outs = std::mem::take(&mut self.outs);
         for (name, out) in &mut outs {
             let wanted = self.goals().filter(|(_, goal, _)| goal == name);
-            out.show(wanted.map(|(part, _, value)| (part, value)));
+            for part in out.show(wanted.map(|(part, _, value)| (part, value))) {
+                self.sent(format!("{part} to {name}"));
+            }
         }
         self.outs = outs;
     }
@@ -539,5 +550,9 @@ impl Devices {
 
     pub fn news(&self) -> Vec<News> {
         std::mem::take(&mut self.0.shared.state().news)
+    }
+
+    pub fn sent(&self) -> BTreeSet<String> {
+        std::mem::take(&mut self.0.shared.state().sent)
     }
 }
