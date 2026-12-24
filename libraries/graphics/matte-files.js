@@ -22,18 +22,8 @@ export function make(path) {
   return path;
 }
 
-export function note(name, state) {
-  try {
-    writeFileSync(folder("status", name), JSON.stringify(state), { mode: 0o600 });
-  } catch {}
-}
-
-export function sweep(now = Date.now()) {
-  const remains = {
-    models: name => name.endsWith(".onnx"),
-    status: name => statSync(folder("status", name), { throwIfNoEntry: false })?.mtimeMs < now - 86_400_000,
-  };
-  for (const place in remains) for (const name of readdirSync(make(folder(place)))) if (remains[place](name)) rmSync(folder(place, name), { force: true });
+export function sweep() {
+  for (const name of readdirSync(make(folder("models")))) if (name.endsWith(".onnx")) rmSync(folder("models", name), { force: true });
 }
 
 export const print = (data, width) => [0n, 1n].map(seed => Bun.hash.xxHash3(data, seed + BigInt(width)).toString(16).padStart(16, "0")).join("");

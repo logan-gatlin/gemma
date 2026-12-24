@@ -1,6 +1,7 @@
 import { texture } from "@gemma/core";
 import { cutOut } from "./matte.js";
 import { face } from "./matte-face.js";
+import { models } from "./matte-sources.js";
 
 export default {
   name: "Remove Background", accent: "#7fd6a4",
@@ -15,7 +16,7 @@ export default {
   outputs: { image: texture(), mask: texture({ format: "r8" }) },
   stateful: true,
   async execute(context) {
-    return cutOut(context);
+    return cutOut(context, models);
   },
-  display: face,
+  display: context => face(context, models),
 };

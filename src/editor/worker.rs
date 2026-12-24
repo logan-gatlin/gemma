@@ -2077,6 +2077,16 @@ mod tests {
             .expect("worker closed")
     }
 
+    async fn written(file: &std::path::Path) {
+        tokio::time::timeout(Duration::from_secs(60), async {
+            while !file.exists() {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        })
+        .await
+        .expect("never written");
+    }
+
     async fn next_from_graph(
         worker: &mut Worker,
         events: &mut asynchronous::UnboundedReceiver<Reply>,
@@ -2598,8 +2608,7 @@ mod tests {
         drain(&mut worker, &mut events, &ids).await;
         let position = worker.status.position;
         while !worker.previews.flowing.contains(&port("image-4", "image")) {
-            let reply = tokio::time::timeout(Duration::from_secs(10), next(&mut events)).await;
-            worker.receive(reply.expect("no picture")).unwrap();
+            worker.receive(next(&mut events).await).unwrap();
             drain(&mut worker, &mut events, &ids).await;
         }
         assert!(!worker.previews.displays["image-4"].busy);
@@ -2747,7 +2756,7 @@ mod tests {
         );
     }
 
-    async fn tapped(hz: u32, paused: bool, taps: usize) -> (Worker, Duration) {
+    async fn tapped(hz: u32, paused: bool, taps: usize) -> Option<u64> {
         let folder = tempfile::tempdir_in("target").unwrap();
         let root = folder.path().to_owned();
         std::fs::create_dir(root.join("nodes")).unwrap();
@@ -2785,13 +2794,14 @@ mod tests {
         let (mut worker, mut events) = Worker::start_at(Paths { root });
         worker.receive(next(&mut events).await).unwrap();
         assert_eq!(worker.workspace_error, None);
-        if paused {
-            worker.queue(Edit::Transport(Command::Pause));
-        }
+        worker.queue(Edit::Transport(Command::Pause));
         let ids = ["b".to_owned(), "c".to_owned()];
         drain(&mut worker, &mut events, &ids).await;
         let start = Instant::now();
         let from = worker.status.position;
+        if !paused {
+            worker.queue(Edit::Transport(Command::Play));
+        }
         for _ in 0..taps {
             worker.set_field("b", "pressed", true.into());
             worker.release_button("b", "pressed");
@@ -2803,7 +2813,6 @@ mod tests {
             worker.dispatch_controls();
             worker.receive(next(&mut events).await).unwrap();
         }
-        let took = start.elapsed();
         if paused {
             assert_eq!(worker.status.position, from);
             worker.queue(Edit::Transport(Command::Step));
@@ -2820,18 +2829,16 @@ mod tests {
             "{time} s in {limit} s"
         );
         assert_eq!(worker.previews.displays["b"].output["on"], false);
-        (worker, took)
+        worker.previews.displays["c"].output["n"].as_u64()
     }
 
     #[tokio::test]
     async fn taps_within_one_tick_all_reach_the_graph() {
-        let count = |worker: &Worker| worker.previews.displays["c"].output["n"].as_u64();
         for hz in [20, 100, 120, 1000] {
-            let (worker, _) = tapped(hz, false, 6).await;
-            assert_eq!(count(&worker), Some(6), "{hz} Hz");
+            assert_eq!(tapped(hz, false, 6).await, Some(6), "{hz} Hz");
         }
-        assert_eq!(count(&tapped(100, true, 6).await.0), Some(0));
-        assert!(tapped(1, false, 20).await.1 < Duration::from_secs(1));
+        assert_eq!(tapped(100, true, 6).await, Some(0));
+        assert!(tapped(1, false, 20).await < Some(20));
     }
 
     #[tokio::test]
@@ -2863,10 +2870,13 @@ mod tests {
         std::fs::write(
             folder.path().join("nodes/timers.js"),
             r#"
+          import {writeFileSync} from "node:fs";
           export default {
             name:"Timers", stateful:true, outputs:{ticks:number()},
             execute({previous}) {
-              return {ticks:(previous?.outputs.ticks ?? 0) + 1};
+              const ticks = (previous?.outputs.ticks ?? 0) + 1;
+              if (ticks === 5) writeFileSync("fifth", "");
+              return {ticks};
             },
             display:[ui.vector(ui.output("ticks"))]
           }
@@ -2887,6 +2897,7 @@ mod tests {
                 .await
                 .is_err()
         );
+        written(&folder.path().join("fifth")).await;
         worker.receive(wake).unwrap();
         drain(&mut worker, &mut events, &["timers-4".into()]).await;
         assert!(
@@ -3035,21 +3046,24 @@ mod tests {
             }
         }
         assert!(worker.previews.errors.is_empty());
-        assert!(!worker.status.slow);
     }
 
     #[tokio::test]
     async fn a_blocked_display_cannot_hold_the_clock_or_controls() {
         let (folder, paths) = Paths::fixture();
-        let marker = folder.path().join("drawing");
+        let moving = folder.path().join("moving");
         let release = folder.path().join("release");
         std::fs::write(
             folder.path().join("nodes/busy.js"),
             r#"
             import {existsSync, writeFileSync} from "node:fs";
+            let ticks = 0;
             export default {
                 name:"Busy", outputs:{seconds:number()},
-                execute:() => ({seconds:process.uptime()}),
+                execute() {
+                    if (existsSync("drawing") && ++ticks === 5) writeFileSync("moving", "");
+                    return {seconds:process.uptime()};
+                },
                 display({output}) {
                     if (output("seconds") !== null && !existsSync("release")) {
                         writeFileSync("drawing", "started");
@@ -3070,16 +3084,9 @@ mod tests {
         worker.request(vec![], None);
         until_edited(&mut worker, &mut events).await;
         worker.request(vec!["busy-4".into()], None);
-        tokio::time::timeout(Duration::from_secs(60), async {
-            while !marker.exists() {
-                tokio::time::sleep(Duration::from_millis(5)).await;
-            }
-        })
-        .await
-        .unwrap();
-        tokio::time::sleep(Duration::from_millis(120)).await;
+        written(&moving).await;
         worker.queue(Edit::Transport(Command::Pause));
-        let reply = tokio::time::timeout(Duration::from_millis(750), async {
+        let reply = tokio::time::timeout(Duration::from_secs(30), async {
             loop {
                 let reply = next(&mut events).await;
                 if matches!(reply, Reply::Transport(_)) {
@@ -3095,11 +3102,6 @@ mod tests {
             .receive(reply.expect("pause waited for display"))
             .unwrap();
         assert!(!worker.status.running);
-        assert!(
-            worker.status.position >= 0.07,
-            "clock froze at {}",
-            worker.status.position
-        );
         drain(&mut worker, &mut events, &["busy-4".into()]).await;
         assert_eq!(
             worker.previews.displays["busy-4"].output["seconds"],

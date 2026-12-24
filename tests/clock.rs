@@ -588,11 +588,11 @@ async fn a_live_connection_keeps_the_real_clocks_and_no_other_node_sees_them() {
             outputs: {connected: any(), later: any(), waited: number(), received: any(), at: number()},
             connect({emit}) {
                 const start = performance.now(), connected = clocks();
-                const none = {connected, later: null, waited: null, received: null, at: null};
-                setTimeout(() => emit({...none, later: clocks(), waited: performance.now() - start}), 20);
+                emit({connected});
+                setTimeout(() => emit({later: clocks(), waited: performance.now() - start}), 20);
                 return async ({time}) => {
                     await Bun.sleep(1);
-                    emit({...none, received: clocks(), at: time});
+                    emit({received: clocks(), at: time});
                 };
             },
         }"#,

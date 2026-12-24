@@ -1,6 +1,6 @@
 ((api) => {
   "use strict";
-  const { evaluate, resolveValues, sameValue, emptyOutputs, items, each, begin } = api;
+  const { evaluate, resolveValues, sameValue, emptyOutputs, items, each, holds, begin } = api;
   const MAX_QUEUED = 65536;
   const MAX_BYTES = 128 * 1024 * 1024;
 
@@ -179,7 +179,7 @@
           if (old.signature === step.signature) {
             state.samples.set(step.id, cache);
             retained.add(step.id);
-          } else if (!step.def.connect && old.def.execute === step.def.execute &&
+          } else if (step.def.connect ? holds(step) : old.def.execute === step.def.execute &&
               sameValue(old.outputs, step.outputs) && sameValue(old.spread, step.spread)) {
             const rewired = !sameValue(step.bindings, old.bindings);
             if (!rewired && step.storage) retained.add(step.id);

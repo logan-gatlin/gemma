@@ -44,6 +44,7 @@ use gpui::{
     Pixels, Point, ScrollDelta, Window, point, px, size,
 };
 use stash::{Fit, Goal, Saved};
+pub use stash::{NODES as OWN_NODES, nodes::stem as own_kind};
 use std::{
     collections::{HashMap, HashSet},
     sync::Arc,

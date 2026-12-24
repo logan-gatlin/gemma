@@ -1,13 +1,15 @@
 use super::{Options, file};
+use crate::editor::{OWN_NODES, own_kind};
 use gemma::{Connection, Endpoint, Graph, Node, Project, Values};
 use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{
     collections::BTreeMap,
-    fmt, fs,
+    fmt, fs, io,
     path::{Path, PathBuf},
 };
+use tempfile::TempDir;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Scene {
@@ -20,6 +22,10 @@ pub struct Scene {
     pub at: f64,
     pub item: usize,
     pub zoom: f32,
+    #[serde(skip)]
+    pub module: Option<PathBuf>,
+    #[serde(skip)]
+    pub error: Option<String>,
 }
 
 const SUBJECT: &str = "subject";
@@ -42,6 +48,8 @@ pub struct State {
     pub inputs: IndexMap<String, Source>,
     pub open: bool,
     pub at: Option<f64>,
+    pub module: Option<PathBuf>,
+    pub error: Option<String>,
     pub item: usize,
     #[serde(skip)]
     card: Option<&'static str>,
@@ -78,11 +86,27 @@ struct Entry {
     states: States,
 }
 
-pub struct Gallery(Vec<Entry>);
+pub struct Gallery {
+    root: PathBuf,
+    entries: Vec<Entry>,
+}
+
+pub fn library(scenes: &[Scene]) -> io::Result<TempDir> {
+    let library = tempfile::tempdir()?;
+    let folder = library.path().join(OWN_NODES);
+    fs::create_dir(&folder)?;
+    for scene in scenes {
+        if let Some(module) = &scene.module {
+            let source = format!("export {{ default }} from {};\n", json!(module));
+            fs::write(folder.join(format!("{}.js", scene.name)), source)?;
+        }
+    }
+    Ok(library)
+}
 
 impl fmt::Display for Gallery {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        for entry in &self.0 {
+        for entry in &self.entries {
             let states: Vec<_> = entry.states.keys().map(String::as_str).collect();
             let title = entry.title.as_deref().unwrap_or("?");
             writeln!(f, "{} ({title}): {}", entry.label, states.join(", "))?;
@@ -177,12 +201,15 @@ impl Gallery {
                 entry.label = entry.kind.trim_start_matches('@').replace(['/', '#'], "-");
             }
         }
-        Ok(Self(entries))
+        Ok(Self {
+            root: project.root.clone(),
+            entries,
+        })
     }
 
     fn find(&self, name: &str) -> Result<&Entry, String> {
         let exact = |entry: &&Entry| entry.kind == name || entry.label == name;
-        if let Some(entry) = self.0.iter().find(exact) {
+        if let Some(entry) = self.entries.iter().find(exact) {
             return Ok(entry);
         }
         let lower = name.to_lowercase();
@@ -190,12 +217,15 @@ impl Gallery {
             let title = entry.title.as_deref().unwrap_or_default();
             title.to_lowercase() == lower
         };
-        let found: Vec<_> = self.0.iter().filter(titled).collect();
+        let found: Vec<_> = self.entries.iter().filter(titled).collect();
         if let [entry] = found[..] {
             return Ok(entry);
         }
         let near: Vec<_> = if found.is_empty() {
-            self.0.iter().map(|entry| entry.label.as_str()).collect()
+            self.entries
+                .iter()
+                .map(|entry| entry.label.as_str())
+                .collect()
         } else {
             found.iter().map(|entry| entry.label.as_str()).collect()
         };
@@ -215,7 +245,7 @@ impl Gallery {
             if options.custom.is_some() {
                 return Err("--set, --input and --open need the name of a node".into());
             }
-            self.0.iter().collect()
+            self.entries.iter().collect()
         } else {
             let mut entries: Vec<&Entry> = vec![];
             for name in &options.nodes {
@@ -238,17 +268,27 @@ impl Gallery {
                 if !(0. ..=3600.).contains(&at) {
                     return Err(format!("{name}: at must be from 0 to 3600 seconds"));
                 }
+                let module = state.module.as_ref().map(|path| self.root.join(path));
+                if let Some(path) = module.as_ref().filter(|path| !path.is_file()) {
+                    return Err(format!("{name}: there is no module {}", path.display()));
+                }
+                let kind = match module {
+                    Some(_) => &own_kind(&name),
+                    None => &entry.kind,
+                };
                 scenes.push(Scene {
                     file: file(out, &name),
                     subject: state.card.unwrap_or(SUBJECT).to_owned(),
                     workspace: self
-                        .workspace(&entry.kind, state)
+                        .workspace(kind, state)
                         .map_err(|e| format!("{name}: {e}"))?,
                     config: state.config.clone(),
                     open: state.open,
                     at,
                     item: state.item,
                     zoom: options.zoom.unwrap_or(2.),
+                    module,
+                    error: state.error.clone(),
                     name,
                 });
                 Ok(())
@@ -379,7 +419,7 @@ mod tests {
         let scenes = gallery
             .scenes(&Options::default(), Path::new("out"))
             .unwrap();
-        assert!(scenes.len() > gallery.0.len());
+        assert!(scenes.len() > gallery.entries.len());
         let graphs = scenes.iter().map(|scene| {
             let mut workspace: Value = serde_json::from_str(&scene.workspace).unwrap();
             serde_json::from_value::<Graph>(workspace["graph"].take()).unwrap()
@@ -392,7 +432,15 @@ mod tests {
                 .collect(),
             ..Graph::default()
         };
-        let project = Project::open(root).unwrap();
+        let mut project = Project::open(root).unwrap();
+        let library = library(&scenes).unwrap();
+        for scene in scenes.iter().filter(|scene| scene.module.is_some()) {
+            let file = library
+                .path()
+                .join(OWN_NODES)
+                .join(format!("{}.js", scene.name));
+            project.nodes.insert(own_kind(&scene.name), file);
+        }
         let mut engine = project.engine(&every).unwrap();
         for (scene, graph) in scenes.iter().zip(graphs) {
             let interfaces = engine

@@ -1,4 +1,4 @@
-import { drawn, loose, trimap, unsure } from "../../libraries/graphics/matte-pixels.js";
+import { drawn, flatten, loose, trimap, unsure } from "../../libraries/graphics/matte-pixels.js";
 
 const near = 30, far = 80;
 
@@ -9,7 +9,7 @@ function levels({ width, height, data }) {
   });
 }
 
-export async function find(picture, gpu, report) {
+async function find(picture, report) {
   if (picture.height === 2) throw "This needs 6.5 GB of free memory, and 1.2 GB are left. Close other programs and try again";
   if (picture.height === 32) {
     report("Downloading", 312.4, 946.6);
@@ -18,7 +18,12 @@ export async function find(picture, gpu, report) {
   return levels(picture);
 }
 
-export async function refine(picture, level, edge) {
+function refine(picture, level, edge) {
   const fine = levels(picture), map = trimap(level, picture, edge, true);
   return map.map((level, i) => [unsure, loose, drawn].includes(level) ? fine[i] : level);
+}
+
+export async function separate({ picture, rough, edge }, report) {
+  const image = { ...picture, data: flatten(picture) }, level = rough ?? await find(image, report);
+  return edge ? refine(image, level, edge) : level;
 }

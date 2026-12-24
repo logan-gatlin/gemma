@@ -1,6 +1,7 @@
-import { texture, union } from "@gemma/core";
+import { texture } from "@gemma/core";
 import { cutOut } from "./matte.js";
 import { face } from "./matte-face.js";
+import { models } from "./matte-sources.js";
 
 export default {
   name: "Refine Edge", accent: "#7fd6a4",
@@ -11,11 +12,11 @@ export default {
     <path d="M12.4 4.4 16 2.4M12.4 7.4l3.6-1M12.4 10.4l3.6.2M12.4 13.2l3.6 1.4" stroke-width="1.4"/>
   </svg>`,
   config: { edge: 100, start: 0 },
-  inputs: { image: texture(), mask: union(texture(), texture({ format: "r8" })) },
+  inputs: { image: texture(), mask: texture() },
   outputs: { image: texture(), mask: texture({ format: "r8" }) },
   stateful: true,
   async execute(context) {
-    return cutOut(context);
+    return cutOut(context, models);
   },
-  display: face,
+  display: context => face(context, models),
 };

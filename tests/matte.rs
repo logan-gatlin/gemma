@@ -1,6 +1,6 @@
 use gemma::{Graph, LiveGraph, MediaBuffer, Project};
 use serde_json::{Value, json};
-use std::{fs, time::Duration};
+use std::time::Duration;
 
 const ROOT: &str = env!("CARGO_MANIFEST_DIR");
 
@@ -15,12 +15,10 @@ impl Lab {
         let empty = serde_json::from_value(json!({"nodes": []})).unwrap();
         let mut engine = Project::open(ROOT).unwrap().engine(&empty).unwrap();
         let place = json!(folder.path());
-        let standin = json!(format!("{ROOT}/tests/fixtures/matte.js"));
         for (kind, source) in kinds {
             let source = format!(
                 "{source}
-                for (const name of ['XDG_CACHE_HOME', 'LOCALAPPDATA', 'HOME']) process.env[name] = {place};
-                process.env.GEMMA_MATTE = {standin};"
+                for (const name of ['XDG_CACHE_HOME', 'LOCALAPPDATA', 'HOME']) process.env[name] = {place};"
             );
             engine.register_at(kind, &source, None).unwrap();
         }
@@ -70,10 +68,7 @@ fn the_subject_stays_and_the_rest_turns_clear() {
             return { image: createTexture({ width: 60, height: 40 }, Uint8Array.from(data.flat())) };
         },
     };";
-    let cut = format!(
-        "import node from '{ROOT}/libraries/graphics/remove-background.js';
-        export default node;"
-    );
+    let cut = format!("export {{ default }} from '{ROOT}/tests/fixtures/remove-background.js';");
     let mut lab = Lab::new(
         &[("photo", photo.into()), ("cut", cut)],
         json!({
@@ -90,8 +85,7 @@ fn the_subject_stays_and_the_rest_turns_clear() {
     let mixed = pixel(19, 20);
     assert!(mixed[0] > 200 && mixed[1] < 50 && (100..160).contains(&mixed[3]));
     assert!((0..2400).all(|i| image[4 * i + 3] == mask[i]));
-    let status = lab.folder.path().join("gemma/matte/status");
-    assert_eq!(fs::read_dir(status).unwrap().count(), 0);
+    assert!(!lab.folder.path().join("gemma").exists());
 }
 
 #[test]
@@ -123,7 +117,7 @@ fn the_cache_stays_small_and_clean() {
         Lab::check("results"),
         json!({
             "kept": 200, "same": true, "short": null, "damaged": null, "none": null,
-            "swept": ["model.safetensors", "new"],
+            "swept": ["model.safetensors"],
         })
     );
 }

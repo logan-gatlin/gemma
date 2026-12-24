@@ -897,6 +897,106 @@ async fn input_shapes_propagate_through_a_graph_before_execution() {
 }
 
 #[tokio::test]
+async fn a_gray_picture_has_colors_where_a_picture_is_asked_for() {
+    let mut engine = Engine::new().unwrap();
+    engine
+        .register(
+            "gray",
+            "const gray = texture({ format: 'r8' });
+            export default {
+                outputs: { one: gray, list: array(gray, 2), row: { fields: { a: gray, b: gray } }, broken: gray, deep: texture({ format: 'r32f' }) },
+                execute() {
+                    const make = levels => createTexture({ width: 2, height: 1, format: 'r8' }, levels);
+                    return {
+                        one: make([7, 200]), list: [make([0, 1]), make([2, 255])], row: { a: make([3, 4]), b: make([5, 6]) },
+                        broken: make(() => { throw Error('no levels'); }),
+                        deep: createTexture({ width: 2, height: 1, format: 'r32f' }, [0, 1]),
+                    };
+                },
+            }",
+        )
+        .await
+        .unwrap();
+    engine
+        .register(
+            "take",
+            "const gray = texture({ format: 'r8' }), known = new WeakSet();
+            const show = image => image.texture.format + ':' + readBuffer(image).join();
+            export default {
+                pixels: true, stateful: true,
+                inputs: { one: texture(), list: array(texture()), row: { fields: { a: texture(), b: gray } },
+                    either: union(texture(), gray), lists: union(array(texture()), array(gray)), broken: texture() },
+                outputs: ({ shapes }) => ({ same: shapes.one, text: string(), known: boolean() }),
+                execute({ inputs: { one, list, row, either, lists } }) {
+                    const seen = [one, list, row, either, lists].every(value => known.has(value));
+                    for (const value of [one, list, row, either, lists]) known.add(value);
+                    return { same: one, known: seen, text: [one, ...list, row.a, row.b, either, ...lists].map(show).join(' ') };
+                },
+                display: ({ ports }) => [ui.text(mediaError(ports.broken.value))],
+            }",
+        )
+        .await
+        .unwrap();
+    engine
+        .register(
+            "each",
+            "const show = image => image.texture.format + ':' + readBuffer(image).join();
+            export default {
+                pixels: true, all: ['image'], inputs: { image: texture() }, outputs: { text: string() },
+                execute: ({ inputs: { image } }) => ({ text: show(image) }),
+                display: ({ ports: { image } }) => [ui.text([image.value, ...image.all].map(show).join(' '))],
+            }",
+        )
+        .await
+        .unwrap();
+    let connect = |from: &str, to: &str| wire("gray", from, "take", to);
+    let wires = [
+        ("one", "one"),
+        ("list", "list"),
+        ("row", "row"),
+        ("one", "either"),
+        ("list", "lists"),
+        ("broken", "broken"),
+    ];
+    let nodes = json!([{"id":"gray","kind":"gray"},{"id":"take","kind":"take"},{"id":"each","kind":"each"}]);
+    let deep = json!({"nodes": nodes, "connections": [connect("deep", "one")]});
+    assert!(engine.compile(&graph(deep)).is_err());
+    let mut connections = Vec::from(wires.map(|(from, to)| connect(from, to)));
+    connections.push(wire("gray", "list", "each", "image"));
+    let mut live = engine
+        .live(&graph(json!({
+            "nodes": nodes, "connections": connections,
+        })))
+        .unwrap();
+    live.step().unwrap();
+    live.step().unwrap();
+    live.refresh(&["take".into(), "each".into()]).unwrap();
+    assert!(live.errors().is_empty(), "{:?}", live.errors());
+    let taken = &live.results()["take"];
+    assert_eq!(taken["same"]["texture"]["format"], "rgba8");
+    assert_eq!(taken["known"], true);
+    assert_eq!(
+        taken["text"],
+        "rgba8:7,7,7,255,200,200,200,255 rgba8:0,0,0,255,1,1,1,255 rgba8:2,2,2,255,255,255,255,255 \
+        rgba8:3,3,3,255,4,4,4,255 r8:5,6 r8:7,200 r8:0,1 r8:2,255"
+    );
+    let frame = live.present(&["take".into()], None).unwrap();
+    let card = frame.displays["take"].to_string();
+    assert!(card.contains("no levels"), "{card}");
+    let [first, second] = [
+        "rgba8:0,0,0,255,1,1,1,255",
+        "rgba8:2,2,2,255,255,255,255,255",
+    ];
+    assert_eq!(live.results()["each"]["text"], json!([first, second]));
+    let frame = live.present(&["each".into()], None).unwrap();
+    let card = frame.displays["each"].to_string();
+    assert!(
+        card.contains(&format!("{first} {first} {second}")),
+        "{card}"
+    );
+}
+
+#[tokio::test]
 async fn runtime_lengths_refine_output_checks_for_graphs_and_single_nodes() {
     let mut engine = Engine::new().unwrap();
     engine

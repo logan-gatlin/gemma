@@ -1545,6 +1545,7 @@ mod tests {
                 threads.spawn(move || {
                     let shelf = Shelf::new();
                     trouble(&shelf.path, true);
+                    let start = Instant::now();
                     shelf.save(2);
                     shelf.save(3);
                     let (change, error) = loop {
@@ -1557,7 +1558,7 @@ mod tests {
                     assert_eq!(change, 3);
                     assert!(error.contains(reason), "{error}");
                     let more = shelf.wait(Duration::from_millis(1200));
-                    assert!(more.len() <= 2, "{}", more.len());
+                    assert!(RETRY[0] * more.len() as u32 <= start.elapsed());
                     for event in more {
                         let Event::Saved(3, Some(again)) = event else {
                             panic!("{reason}: nobody has changed anything")
@@ -1593,10 +1594,16 @@ mod tests {
                         fs::write(&other, theirs).unwrap();
                         fs::rename(other, &shelf.path).unwrap();
                     }
+                    let saved = |e: &Event| matches!(e, Event::Saved(_, None));
+                    loop {
+                        let event = shelf.events.recv_timeout(Duration::from_secs(20)).unwrap();
+                        assert!(!saved(&event));
+                        if matches!(event, Event::Changed(_)) {
+                            break;
+                        }
+                    }
                     let events = shelf.wait(Duration::from_millis(2500));
-                    let saved = |e: &&Event| matches!(e, Event::Saved(_, None));
-                    assert_eq!(events.iter().filter(saved).count(), 0);
-                    assert!(events.iter().any(|e| matches!(e, Event::Changed(_))));
+                    assert!(!events.iter().any(saved));
                     let Shelf {
                         folder: _folder,
                         path,

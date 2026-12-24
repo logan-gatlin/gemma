@@ -1,9 +1,8 @@
 import { instruments, mediaError, ui } from "@gemma/core";
-import { absent, progress } from "./matte.js";
+import { absent } from "./matte.js";
 import { megabytes } from "./matte-sources.js";
 
 const { amber, ivory, low, mint, picturePanel } = instruments, wide = 266, small = { width: 64, height: 48 }, gap = 7;
-const keepDrawing = () => performance.now();
 
 function counted({ stage, done, total }) {
   if (stage === "Downloading") return `${Math.floor(done)} of ${Math.round(total)} MB`;
@@ -44,18 +43,13 @@ const band = context => instruments.numberFace(context, "edge", { width: wide, h
   p.number(value, { x: right + 12, y: 36, width: p.width - right - 22, size: 16, slots: 1, compact: true, color, unit: "%", entry });
 });
 
-export function face(context) {
-  const { ports: { image, mask: rough }, config, busy, output } = context;
-  const picture = output("image"), files = picture ? [] : absent(!!rough, config.edge), size = `Download ${Math.round(megabytes(files))} MB`;
+export function face(context, models) {
+  const { ports: { image, mask: rough }, config, busy, report, error, output } = context;
+  const picture = output("image"), files = picture ? [] : absent(models, !!rough, config.edge), size = `Download ${Math.round(megabytes(files))} MB`;
   const unplugged = !image.connected ? "No image" : rough && !rough.connected ? "No mask" : null, ready = image.value && rough?.value !== null;
-  let fault = [image, rough].map(port => port?.value && mediaError(port.value)).find(Boolean), state;
+  let fault = [image, rough].map(port => port?.value && mediaError(port.value)).find(Boolean);
   const running = busy && !unplugged && !fault, idle = ready && !running && !picture;
-  if (image.value && !fault && (running || idle)) state = progress(image.value, !!rough, config);
-  if (idle) fault ??= state?.failed;
-  if (running) {
-    keepDrawing();
-    state ??= { stage: "Starting" };
-  }
+  if (idle) fault ??= error;
   const note = unplugged ?? (running ? "Working" : !ready ? "Waiting for input" : files.length ? "Download once, then it works offline" : "Ready");
   const narrow = wide - (rough ? 2 : 1) * (small.width + gap);
   return [
@@ -63,7 +57,7 @@ export function face(context) {
       ui.ports(picturePanel(picture, note, fault && { fault }), { input: "image", output: "image" }),
       ui.ports(ui.row([
         ...rough ? [picturePanel(rough.value, "—", small)] : [],
-        gauge(narrow, running && state, !!picture),
+        gauge(narrow, running && (report ?? { stage: "Starting" }), !!picture),
         picturePanel(output("mask"), "—", small),
       ], { gap }), { ...rough && { input: "mask" }, output: "mask" }),
     ], { gap }),

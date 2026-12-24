@@ -99,16 +99,15 @@ fn no_device_is_opened_by_registration_previews_or_offline_replay() {
 }
 
 #[test]
-fn each_source_delivers_one_value_per_tick_and_async_writes_stay_in_order() {
+fn async_writes_stay_in_order() {
     let dir = tempfile::tempdir_in("target").unwrap();
     let mut engine = runtime(dir.path());
     engine
         .register_at(
             "reader",
             r#"
-        export default {outputs:{n:number()},connect({emit}) {
-            for (const n of [1,2,3]) emit({n});
-        }};
+        export default {stateful:true,outputs:{n:number()},
+            execute:({tick})=>({n:tick ? Math.min(3,tick) : null})};
     "#,
             None,
         )
@@ -272,7 +271,7 @@ fn failed_batch_keeps_device_inputs_queued_and_discarded_ticks_never_write() {
         .register_at(
             "source",
             r#"export default {
-        outputs:{n:number()}, connect({emit}) { emit({n:7}); emit({n:8}); }
+        outputs:{n:boolean()}, connect({emit}) { emit({n:true}); emit({n:false}); }
     }"#,
             None,
         )
@@ -281,7 +280,7 @@ fn failed_batch_keeps_device_inputs_queued_and_discarded_ticks_never_write() {
         .register_at(
             "delay",
             r#"export default {
-        delay:"delay",inputs:{n:number(),delay:input(number(),0.001)},outputs:{n:number()},
+        delay:"delay",inputs:{n:boolean(),delay:input(number(),0.001)},outputs:{n:boolean()},
         execute:({inputs})=>({n:inputs.n})
     }"#,
             None,
@@ -292,7 +291,7 @@ fn failed_batch_keeps_device_inputs_queued_and_discarded_ticks_never_write() {
             "writer",
             r#"
         import {appendFileSync} from "node:fs";
-        export default {inputs:{n:number()},connect(){
+        export default {inputs:{n:boolean()},connect(){
             return ({inputs,sequence})=>appendFileSync("log",sequence+"="+inputs.n+" ");
         }}"#,
             None,
@@ -315,18 +314,18 @@ fn failed_batch_keeps_device_inputs_queued_and_discarded_ticks_never_write() {
     assert_eq!(fs::read_to_string(&log).unwrap(), "0=null ");
     g.nodes[2].config.insert("delay".into(), 0.001.into());
     live.update(&g).unwrap();
-    for (tick, n) in [(1, 7), (2, 8)] {
+    for (tick, n) in [(1, true), (2, false)] {
         assert_eq!(live.step().unwrap().tick, Some(tick));
         live.refresh_at(&["src".into(), "d".into()], Duration::from_millis(tick))
             .unwrap();
         assert_eq!(live.results()["src"]["n"], n);
     }
-    assert_eq!(live.results()["d"]["n"], 7);
-    assert_eq!(fs::read_to_string(&log).unwrap(), "0=null 1=7 2=8 ");
+    assert_eq!(live.results()["d"]["n"], true);
+    assert_eq!(fs::read_to_string(&log).unwrap(), "0=null 1=true 2=false ");
 }
 
 #[test]
-fn a_pause_and_a_fast_source_leave_the_newest_value() {
+fn a_tick_takes_all_events_and_the_newest_value_and_misses_no_press() {
     let dir = tempfile::tempdir_in("target").unwrap();
     let mut engine = runtime(dir.path());
     engine
@@ -334,40 +333,100 @@ fn a_pause_and_a_fast_source_leave_the_newest_value() {
             "source",
             r#"
         import {existsSync,writeFileSync} from "node:fs";
-        export default {config:{latest:false},outputs:{n:number()},async connect({config,emit}) {
-            for (let n = 1; n <= 9; n++) emit({n},config);
+        export default {events:["all"],outputs:{all:array(number()),n:number(),on:boolean()},async connect({emit}) {
+            const send = n => emit({all:[n],n,on:n === 4 || n === 10});
+            for (let n = 1; n <= 9; n++) send(n);
+            emit({n:9,on:false});
             while (!existsSync("go")) await Bun.sleep(1);
-            for (let n = 10; n <= 70_000; n++) emit({n},config);
-            writeFileSync("sent"+config.latest,"");
+            for (let n = 10; n <= 69_900; n++) send(n);
+            emit({all:Array.from({length:100},(_, i) => 69_901 + i),n:70_000});
+            writeFileSync("sent","");
         }};
     "#,
             None,
         )
         .unwrap();
     let mut live = engine
-        .live(&graph(json!({"simulation_hz":1000,"nodes":[
-            {"id":"each","kind":"source"},{"id":"newest","kind":"source","config":{"latest":true}}
-        ]})))
+        .live(&graph(
+            json!({"simulation_hz":1000,"nodes":[{"id":"s","kind":"source"}]}),
+        ))
         .unwrap();
     let mut read = |tick: u64| {
-        let ids = ["each", "newest"].map(String::from);
         live.advance_to(Duration::from_millis(tick), 1).unwrap();
-        live.refresh_at(&ids, Duration::from_millis(tick)).unwrap();
+        live.refresh_at(&["s".into()], Duration::from_millis(tick))
+            .unwrap();
         assert!(live.errors().is_empty(), "{:?}", live.errors());
-        ids.map(|id| live.results()[&id]["n"].clone())
+        json!(live.results()["s"])
     };
-    assert_eq!(read(0), [Value::Null, Value::Null]);
-    assert_eq!(read(1), [json!(1), json!(9)]);
-    assert_eq!(read(2), [json!(2), json!(9)]);
+    assert_eq!(read(0), json!({"all":null,"n":null,"on":null}));
+    let first: Vec<_> = (1..=9).collect();
+    assert_eq!(read(1), json!({"all":first,"n":9,"on":true}));
+    assert_eq!(read(2), json!({"all":[],"n":9,"on":false}));
     std::thread::sleep(Duration::from_millis(700));
     fs::write(dir.path().join("go"), "").unwrap();
     let start = Instant::now();
-    while !["sentfalse", "senttrue"]
-        .iter()
-        .all(|name| dir.path().join(name).exists())
-    {
+    while !dir.path().join("sent").exists() {
         assert!(start.elapsed() < Duration::from_secs(10));
         std::thread::sleep(Duration::from_millis(2));
     }
-    assert_eq!(read(3), [json!(70_000), json!(70_000)]);
+    let late = read(3);
+    let all = late["all"].as_array().unwrap();
+    assert_eq!(
+        (all.len(), &all[0], &all[65_436], &all[65_535]),
+        (65_536, &json!(4465), &json!(69_901), &json!(70_000))
+    );
+    assert_eq!((&late["n"], &late["on"]), (&json!(70_000), &json!(false)));
+    assert_eq!(read(4), json!({"all":[],"n":70_000,"on":false}));
+}
+
+#[test]
+fn only_a_setting_that_connect_reads_opens_the_device_again() {
+    let dir = tempfile::tempdir_in("target").unwrap();
+    let mut engine = runtime(dir.path());
+    engine
+        .register_at(
+            "device",
+            r#"
+        import {appendFileSync} from "node:fs";
+        const log = text => appendFileSync("log",text + " ");
+        export default {config:{port:1,color:"red"},inputs:{level:input(number(),0)},outputs:{port:number()},
+            connect({config:{port},signal,emit}) {
+                log("open" + port);
+                signal.addEventListener("abort",() => log("close" + port));
+                emit({port});
+                return ({inputs}) => log("level" + inputs.level);
+            }};
+    "#,
+            None,
+        )
+        .unwrap();
+    let mut plan = graph(json!({"nodes":[{"id":"d","kind":"device"}]}));
+    let mut live = engine.live(&plan).unwrap();
+    let mut tick = 0;
+    let mut turn = |live: &mut LiveGraph| {
+        for _ in 0..2 {
+            live.step().unwrap();
+            live.present(&[], None).unwrap();
+            tick += 1;
+        }
+        live.refresh_at(
+            &["d".into()],
+            Duration::from_secs_f64(f64::from(tick - 1) / 120.),
+        )
+        .unwrap();
+        live.results()["d"]["port"].clone()
+    };
+    assert_eq!(turn(&mut live), 1);
+    for (key, value) in [("level", json!(2)), ("color", json!("blue"))] {
+        plan.nodes[0].config.insert(key.into(), value);
+        live.update(&plan).unwrap();
+        assert_eq!(turn(&mut live), 1);
+    }
+    plan.nodes[0].config.insert("port".into(), json!(5));
+    live.update(&plan).unwrap();
+    assert_eq!(turn(&mut live), 5);
+    assert_eq!(
+        fs::read_to_string(dir.path().join("log")).unwrap(),
+        "open1 level0 level2 close1 open5 level2 "
+    );
 }

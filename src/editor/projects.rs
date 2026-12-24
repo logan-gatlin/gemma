@@ -505,6 +505,7 @@ mod tests {
         }
         put(&root, "below/workspace.json", WORKSPACE);
         let mut search = Search::new();
+        search.end += Duration::from_secs(60);
         search.folder(&root, 1);
         assert_eq!(search.found.len(), FILES);
         let mut search = Search::new();

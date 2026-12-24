@@ -175,6 +175,10 @@ impl Shape {
         port: bool,
         dims: &mut Dimensions,
     ) -> bool {
+        self.fit(output, port, true, dims)
+    }
+
+    fn fit(&mut self, output: &Shape, port: bool, gray: bool, dims: &mut Dimensions) -> bool {
         use Shape::*;
         match (&mut *self, output) {
             (Any, _) => true,
@@ -184,7 +188,7 @@ impl Shape {
                 for member in union {
                     let mut branch = dims.clone();
                     let mut pattern = self.clone();
-                    if !pattern.match_source(member, port, &mut branch) {
+                    if !pattern.fit(member, port, gray, &mut branch) {
                         return false;
                     }
                     patterns.push(pattern);
@@ -201,12 +205,15 @@ impl Shape {
                 true
             }
             (Union { union }, _) => {
-                for mut pattern in std::mem::take(union) {
-                    let mut branch = dims.clone();
-                    if pattern.match_source(output, port, &mut branch) {
-                        *dims = branch;
-                        *self = pattern;
-                        return true;
+                for gray in [false, true].into_iter().take(1 + usize::from(gray)) {
+                    for pattern in &*union {
+                        let mut branch = dims.clone();
+                        let mut pattern = pattern.clone();
+                        if pattern.fit(output, port, gray, &mut branch) {
+                            *dims = branch;
+                            *self = pattern;
+                            return true;
+                        }
                     }
                 }
                 false
@@ -218,7 +225,7 @@ impl Shape {
                 },
             ) if port => true,
             (Texture { texture: a }, Texture { texture: b }) => {
-                a.format == b.format
+                (a.format == b.format || gray && a.format == "rgba8" && b.format == "r8")
                     && a.width.accepts(b.width, dims)
                     && a.height.accepts(b.height, dims)
             }
@@ -229,7 +236,7 @@ impl Shape {
             }
             (Mesh { mesh: a }, Mesh { mesh: b }) => a.iter_mut().all(|(k, v)| {
                 b.get(k)
-                    .is_some_and(|actual| v.match_source(actual, false, dims))
+                    .is_some_and(|actual| v.fit(actual, false, gray, dims))
             }),
 
             (
@@ -257,19 +264,19 @@ impl Shape {
                     items: elements,
                     ..
                 },
-            ) => length.accepts(*produced, dims) && items.match_source(elements, port, dims),
+            ) => length.accepts(*produced, dims) && items.fit(elements, port, gray, dims),
             (Tuple { tuple }, Tuple { tuple: produced }) => {
                 tuple.len() == produced.len()
                     && tuple
                         .iter_mut()
                         .zip(produced)
-                        .all(|(input, output)| input.match_source(output, false, dims))
+                        .all(|(input, output)| input.fit(output, false, gray, dims))
             }
             (Array { length, items, .. }, Tuple { tuple }) => {
                 length.accepts(ArrayLength::Fixed(tuple.len() as u32), dims)
                     && tuple
                         .iter()
-                        .all(|item| items.clone().match_source(item, port, dims))
+                        .all(|item| items.clone().fit(item, port, gray, dims))
             }
             (
                 Tuple { tuple },
@@ -282,7 +289,7 @@ impl Shape {
                 tuple.len() == *n as usize
                     && tuple
                         .iter_mut()
-                        .all(|item| item.match_source(items, false, dims))
+                        .all(|item| item.fit(items, false, gray, dims))
             }
             (
                 Record { fields, .. },
@@ -294,12 +301,12 @@ impl Shape {
                 .all(|(name, input)| match (input, produced.get(name)) {
                     (Optional { .. }, None) => true,
                     (Optional { optional }, Some(Optional { optional: actual })) => {
-                        optional.match_source(actual, false, dims)
+                        optional.fit(actual, false, gray, dims)
                     }
                     (Optional { optional }, Some(actual)) => {
-                        optional.match_source(actual, false, dims)
+                        optional.fit(actual, false, gray, dims)
                     }
-                    (input, Some(actual)) => input.match_source(actual, false, dims),
+                    (input, Some(actual)) => input.fit(actual, false, gray, dims),
                     (_, None) => false,
                 }),
             _ => self == output,

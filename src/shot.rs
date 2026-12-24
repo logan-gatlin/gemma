@@ -131,6 +131,19 @@ pub struct Take {
     pub problems: Vec<String>,
 }
 
+impl Take {
+    fn expect(&mut self, error: &str) {
+        let before = self.problems.len();
+        self.problems.retain(|problem| !problem.contains(error));
+        if self.problems.len() == before {
+            self.problems.push(format!("There is no error {error:?}"));
+        }
+        if self.size.is_none() && self.problems.is_empty() {
+            self.problems.push("There is no picture".into());
+        }
+    }
+}
+
 pub enum Role {
     Editor,
     Film(Vec<Scene>),
@@ -195,6 +208,7 @@ fn run(args: Vec<String>) -> Result<bool, String> {
         .unwrap_or_else(|| (cores / 3).clamp(1, 6).min(scenes.len().div_ceil(3)))
         .min(scenes.len());
     let threads = (cores / jobs).clamp(1, 8);
+    let library = scene::library(&scenes).map_err(|e| format!("Cannot write a node: {e}"))?;
 
     let mut shares = vec![VecDeque::new(); jobs];
     for (i, scene) in scenes.iter().enumerate() {
@@ -203,16 +217,23 @@ fn run(args: Vec<String>) -> Result<bool, String> {
     let takes = Mutex::new(vec![]);
     thread::scope(|scope| {
         for share in shares {
+            let set = Set {
+                driver,
+                threads,
+                library: library.path(),
+            };
             let takes = &takes;
-            scope.spawn(move || {
-                film(share, driver, threads, &|take| {
-                    takes.lock().unwrap().push(take)
-                })
-            });
+            scope.spawn(move || film(share, &set, &|take| takes.lock().unwrap().push(take)));
         }
     });
     let mut takes = takes.into_inner().unwrap();
     takes.sort_by_key(|take| scenes.iter().position(|scene| scene.name == take.name));
+    for take in &mut takes {
+        let scene = scenes.iter().find(|scene| scene.name == take.name);
+        if let Some(error) = scene.and_then(|scene| scene.error.as_ref()) {
+            take.expect(error);
+        }
+    }
 
     let shown = env::current_dir()
         .ok()
@@ -247,9 +268,15 @@ fn run(args: Vec<String>) -> Result<bool, String> {
     Ok(good)
 }
 
-fn film(mut scenes: VecDeque<Scene>, driver: &Path, threads: usize, done: &dyn Fn(Take)) {
+struct Set<'a> {
+    driver: &'a Path,
+    threads: usize,
+    library: &'a Path,
+}
+
+fn film(mut scenes: VecDeque<Scene>, set: &Set, done: &dyn Fn(Take)) {
     while !scenes.is_empty() {
-        if let Err(error) = shoot(&mut scenes, driver, threads, done)
+        if let Err(error) = shoot(&mut scenes, set, done)
             && let Some(scene) = scenes.pop_front()
         {
             done(Take {
@@ -301,12 +328,7 @@ fn software_vulkan() -> Option<PathBuf> {
         })
 }
 
-fn shoot(
-    scenes: &mut VecDeque<Scene>,
-    driver: &Path,
-    threads: usize,
-    done: &dyn Fn(Take),
-) -> Result<(), String> {
+fn shoot(scenes: &mut VecDeque<Scene>, set: &Set, done: &dyn Fn(Take)) -> Result<(), String> {
     let (_server, display) = display()?;
     let program = env::current_exe().map_err(|e| e.to_string())?;
     let log = tempfile::tempfile().map_err(|e| e.to_string())?;
@@ -315,14 +337,11 @@ fn shoot(
         .env("DISPLAY", display)
         .env_remove("WAYLAND_DISPLAY")
         .env("GPUI_X11_SCALE_FACTOR", "1")
-        .env("VK_DRIVER_FILES", driver)
-        .env("VK_ICD_FILENAMES", driver)
-        .env("LP_NUM_THREADS", threads.to_string())
+        .env("VK_DRIVER_FILES", set.driver)
+        .env("VK_ICD_FILENAMES", set.driver)
+        .env("LP_NUM_THREADS", set.threads.to_string())
         .env("ALSA_CONFIG_PATH", "/dev/null")
-        .env(
-            "GEMMA_MATTE",
-            concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/matte.js"),
-        )
+        .env("GEMMA_LIBRARY", set.library)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(log.try_clone().map_err(|e| e.to_string())?)

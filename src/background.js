@@ -9,12 +9,13 @@
   const HANGS = 5_000;
   const NATIVE_GRACE = 10_000;
   const LINGER = 60_000;
+  const REPORTS = 16;
 
   const threads = new Map();
   const ending = new Set();
   const waiting = new Set();
   const jobs = new Map();
-  let steps = [];
+  let steps = [], reported = false;
 
   function close(thread) {
     if (threads.get(thread.id) === thread) threads.delete(thread.id);
@@ -25,7 +26,7 @@
   }
 
   function open({ id, def }) {
-    const thread = { id, execute: def.execute, ...spawn([def.request], () => {
+    const thread = { id, request: def.request, ...spawn([def.request], () => {
       ending.delete(thread);
       if (threads.get(id) !== thread) return;
       const { run } = thread;
@@ -37,6 +38,11 @@
       if (data.connect) return thread.connect(data);
       const { run } = thread;
       if (threads.get(id) !== thread || !run) return;
+      if ("report" in data) {
+        run.report = freezeTree(data.report);
+        reported ||= !run.cancelled;
+        return;
+      }
       release(thread, data.fatal || run.cancelled && !thread.native());
       conclude(run, data);
     };
@@ -53,7 +59,7 @@
   function threadFor(step) {
     const thread = threads.get(step.id);
     if (thread?.run || threads.values().filter(thread => thread.run).toArray().length >= THREADS) return;
-    if (thread?.execute === step.def.execute) return thread;
+    if (thread?.request === step.def.request) return thread;
     if (thread) close(thread);
     return open(step);
   }
@@ -159,6 +165,8 @@
     return !job?.last || !!job.run || !!job.result || !same(job.last, { step, inputs });
   }
 
+  const report = sample => sample?.job?.run?.report ?? null;
+
   const running = () => jobs.values().reduce((count, job) => count + (job.run ? 1 : 0), 0);
 
   function sync(plan, samples) {
@@ -170,7 +178,7 @@
     }
     for (const thread of threads.values()) {
       const free = !thread.run || thread.run.cancelled && thread.native();
-      if (free && plan?.get(thread.id)?.def.execute !== thread.execute) close(thread);
+      if (free && plan?.get(thread.id)?.def.request !== thread.request) close(thread);
     }
   }
 
@@ -205,6 +213,8 @@
       want(sample.job, { step, inputs: sample.inputs, tick, hz: live.hz });
     });
     pump();
+    progress.io_changed ||= reported;
+    reported = false;
     if (delivered && !progress.steps) {
       state.edited = progress.io_changed = true;
       progress.next ??= (tick + 1) / live.hz;
@@ -230,7 +240,7 @@
     while (!reply) {
       Atomics.wait(thread.flag, 0, 0);
       Atomics.store(thread.flag, 0, 0);
-      reply = thread.take();
+      do reply = thread.take(); while (reply && "report" in reply);
     }
     release(thread, reply.fatal);
     const { value, error, state } = result(run, reply);
@@ -251,13 +261,21 @@
   }
 
   function serve(port, reply) {
-    let run, last = false;
+    let run, last = false, news, timer, sent = -Infinity;
+    function flush() {
+      clearTimeout(timer);
+      timer = undefined;
+      sent = clocks.wall();
+      reply({ report: news });
+    }
     function leave() {
       port.close();
       setTimeout(() => process.exit(), LINGER).unref();
     }
     function end(message) {
       run = undefined;
+      clearTimeout(timer);
+      timer = undefined;
       reply({ ...message, timed: clocks.leave() });
       if (last) leave();
     }
@@ -280,7 +298,16 @@
       let message;
       try {
         const { value: [inputs, previous], handles } = unpack(task);
-        const draft = { signal: run.controller.signal, state: previous?.state ?? null };
+        const draft = {
+          signal: run.controller.signal, state: previous?.state ?? null,
+          report(value) {
+            if (run !== current) return;
+            news = value;
+            const rest = sent + REPORTS - clocks.wall();
+            if (rest <= 0) flush();
+            else timer ??= setTimeout(flush, rest);
+          },
+        };
         clocks.enter(task.tick, task.hz);
         const returned = await perform(task, freezeTree(inputs), freezeTree(previous), draft);
         const { value, media } = pack([returned, draft.state, draft.fault ?? null], handles);
@@ -292,5 +319,5 @@
     };
   }
 
-  return { sync, advance, busy, wait, settle, shutdown, serve };
+  return { sync, advance, busy, report, wait, settle, shutdown, serve };
 })

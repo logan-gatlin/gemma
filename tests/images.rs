@@ -679,21 +679,6 @@ async fn mask_says_what_an_empty_input_means() {
 }
 
 #[tokio::test]
-async fn coverage_pictures_only_fit_the_mask_input() {
-    let mut bench = Bench::new().await;
-    let gray = Picture::gray(2, 2, |_, _| 9);
-    for (node, port, fits) in [
-        (COMPOSITE, "foreground", false),
-        (COMPOSITE, "background", false),
-        (MASK, "image", false),
-        (MASK, "mask", true),
-    ] {
-        let graph = Bench::graph(node, json!({}), vec![(port, gray.node())]);
-        assert_eq!(bench.0.check(&graph).is_ok(), fits, "{node} {port}");
-    }
-}
-
-#[tokio::test]
 async fn faces_show_every_kind_of_picture_without_an_error() {
     fn canvases<'a>(value: &'a Value, found: &mut Vec<&'a Vec<Value>>) {
         match value {

@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, readdirSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { join } from "node:path";
 import { download, folder, make, recall, remember, sweep } from "../../libraries/graphics/matte-files.js";
@@ -56,13 +56,9 @@ export function results() {
   const kept = readdirSync(place).length;
   writeFileSync(join(place, "r229"), "damaged");
   make(folder("models"));
-  make(folder("status"));
   for (const name of ["1.onnx", "model.safetensors"]) writeFileSync(folder("models", name), "");
-  for (const name of ["old", "new"]) writeFileSync(folder("status", name), "");
-  const { mtimeMs } = statSync(folder("status", "new"));
-  utimesSync(folder("status", "old"), mtimeMs / 1000 - 90_000, mtimeMs / 1000 - 90_000);
-  sweep(mtimeMs);
-  const swept = [...readdirSync(folder("models")), ...readdirSync(folder("status"))].sort();
+  sweep();
+  const swept = readdirSync(folder("models"));
   rmSync(folder("models"), { recursive: true });
   return { kept, same: Buffer.from(level).equals(recall("r228", 1000, place)), short: recall("r228", 999, place), damaged: recall("r229", 1000, place), none: recall("no", 1, place), swept };
 }

@@ -68,6 +68,7 @@ pub(super) struct Playback {
     pub progress: Progress,
     pub held: bool,
     window: Duration,
+    slice: Duration,
     anchor: Instant,
     origin: f64,
     measurement: (Instant, f64),
@@ -92,6 +93,7 @@ impl Playback {
             progress: Progress::default(),
             held: false,
             window: WINDOW,
+            slice: WINDOW,
             anchor: now,
             origin: 0.,
             measurement: (now, 0.),
@@ -331,7 +333,9 @@ impl Playback {
         };
         let target = Duration::from_secs_f64(self.wall_position(at).min(end));
         let dispatch = Instant::now();
-        let progress = live.play_to(target, WINDOW).map_err(|e| e.to_string())?;
+        let progress = live
+            .play_to(target, self.slice)
+            .map_err(|e| e.to_string())?;
         self.observe(dispatch, progress);
         Ok(progress.steps > 0 || progress.io_changed)
     }
@@ -732,7 +736,10 @@ mod tests {
                 .unwrap();
         let mut live = engine.live(&graph).unwrap();
         let start = Instant::now();
-        let mut clock = Playback::new(start);
+        let mut clock = Playback {
+            slice: Duration::MAX,
+            ..Playback::new(start)
+        };
         clock.advance(&mut live, Duration::ZERO).unwrap();
         clock.anchor(start, 0.);
         let edit = start + Duration::from_micros(3500);

@@ -1191,11 +1191,14 @@ mod tests {
             desk.held = true;
             desk.turn(before..13);
             desk.take(reply);
+            desk.until(|desk| {
+                let config = &desk.worker.snapshot.graph.nodes[0].config;
+                config.get("at").and_then(Value::as_f64) == Some(start + 3.)
+            })
+            .await;
             desk.rest().await;
             assert_eq!(desk.worker.file(), Some(&*first));
             assert!(desk.files.running.is_some() && desk.files.outcome.is_none());
-            let config = &desk.worker.snapshot.graph.nodes[0].config;
-            assert_eq!(config["at"].as_f64(), Some(start + 3.));
             desk.turn(13..25);
             desk.held = false;
             assert_eq!(desk.outcome().await, Ok(second.clone()));
@@ -1235,6 +1238,7 @@ mod tests {
         desk.begin_open(&second, false);
         let reply = desk.opened().await;
         desk.enter(number(None), "7");
+        desk.controls.typed = Some(Instant::now() + Duration::from_secs(60));
         desk.take(reply);
         desk.files.cancel();
         desk.controls.typed = None;

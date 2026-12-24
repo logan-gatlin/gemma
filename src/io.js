@@ -1,11 +1,11 @@
 ((api) => {
   "use strict";
-  const { sameValue, sizeOf, outputs, trace, outside, wall, bare } = api;
+  const { sameValue, sizeOf, emptyOutputs, outputs, trace, whole, outside, wall, lists: { seal, gather, open: spelled, bare } } = api;
   const sessions = new Map();
   const MAX_PENDING = 65536;
   const MAX_BYTES = 128 * 1024 * 1024;
   const STILL = 500, SLOWEST = 8_000;
-  let queued = 0, bytes = 0, pending = 0, writing = 0, changed = false, ticked = 0, still = STILL;
+  let pending = 0, writing = 0, changed = false, ticked = 0, still = STILL;
   let connected = [];
 
   const close = session => outside(() => session.controller.abort());
@@ -17,33 +17,67 @@
     changed = true;
   }
 
-  function drop(session, count) {
-    for (; count > 0; count--) {
-      const { size } = session.queue.pop();
-      bytes -= size;
-      queued--;
+  function press(shown, waiting, value) {
+    if (typeof value === "boolean") return typeof waiting === "boolean" && waiting !== (shown === true) ? waiting : value;
+    if (value === null || typeof value !== "object" || waiting === null || typeof waiting !== "object" || whole(value)) return value;
+    if (Array.isArray(value) && value.length !== waiting.length) return value;
+    let copy;
+    for (const key of Object.keys(value)) {
+      const part = press(shown?.[key], waiting[key], value[key]);
+      if (part === value[key]) continue;
+      copy ??= Array.isArray(value) ? [...value] : { ...value };
+      copy[key] = part;
     }
+    return !copy ? value : Array.isArray(copy) ? seal(copy) : Object.freeze(copy);
+  }
+
+  function arrive(session, value) {
+    const lists = session.step.def.events;
+    const data = outputs(session.step, value && {
+      ...session.turn.newest ?? emptyOutputs(session.step.outputs), ...Object.fromEntries(lists.map(name => [name, []])), ...value,
+    });
+    const count = lists.reduce((count, name) => count + (data[name]?.length ?? 0), 0);
+    if (count) {
+      const lots = lists.map(name => data[name] ?? []), size = sizeOf(lots);
+      session.arrived.push({ lots, count, size });
+      session.count += count;
+      session.bytes += size;
+      while (session.arrived.length > 1 && (session.count > MAX_PENDING || session.bytes > MAX_BYTES)) {
+        const oldest = session.arrived.shift();
+        session.count -= oldest.count;
+        session.bytes -= oldest.size;
+      }
+    }
+    const rest = lists.length ? Object.freeze({ ...data, ...Object.fromEntries(lists.map(name => [name, null])) }) : data;
+    const { turn } = session, late = wall() - ticked > still;
+    turn.waiting = turn.waiting && !late ? press(turn.shown, turn.waiting, rest) : rest;
+    turn.newest = rest;
+  }
+
+  function settings(session) {
+    const get = key => () => {
+      const value = session.step.config[key];
+      if (!Object.hasOwn(session.read, key)) session.read[key] = value;
+      return value;
+    };
+    const keys = Object.keys(session.step.config);
+    return Object.freeze(Object.create(null, Object.fromEntries(keys.map(key => [key, { enumerable: true, get: get(key) }]))));
   }
 
   function open(step) {
-    const { id, config } = step;
+    const { id } = step, { events } = step.def;
     const controller = new AbortController();
     const { signal } = controller;
-    const session = { id, controller, signal, step, serial: 0, queue: [], head: 0 };
+    const session = {
+      id, controller, signal, step, serial: 0, read: Object.create(null), arrived: [], count: 0, bytes: 0,
+      turn: { filled: events.length > 0 },
+    };
+    const config = settings(session);
     sessions.set(id, session);
-    function emit(value, { latest = false } = {}) {
+    function emit(value) {
       if (signal.aborted) return false;
       try {
-        const data = outputs(step, value);
-        const size = sizeOf(data);
-        const waiting = session.queue.length - session.head;
-        if (wall() - ticked > still) drop(session, waiting);
-        else if (latest && waiting && session.queue.at(-1).latest) drop(session, 1);
-        if (queued >= MAX_PENDING || bytes + size > MAX_BYTES)
-          throw RangeError("Input queue full. Reduce the source rate, or emit with { latest: true }, and reset.");
-        session.queue.push({ value: data, size, latest });
-        queued++;
-        bytes += size;
+        arrive(session, value);
         return true;
       } catch (cause) {
         error(session, cause);
@@ -52,6 +86,8 @@
     }
     session.ready = Promise.resolve().then(async () => {
       if (signal.aborted) return;
+      for (const name of events)
+        if (!step.outputs[name]?.items) throw TypeError("events: expected " + name + " to be an output with a list");
       const receive = await outside(() => step.def.connect(Object.freeze({ id, config, signal, emit })));
       if (receive !== undefined && typeof receive !== "function")
         throw TypeError("connect must return a function or nothing");
@@ -82,13 +118,31 @@
     });
   }
 
+  function holds(next) {
+    const session = sessions.get(next?.id), { step, signal, read } = session ?? {};
+    if (!step || next.def.connect !== step.def.connect) return false;
+    return next.signature === step.signature || !signal.aborted && next.kind === step.kind && sameValue(next.outputs, step.outputs) &&
+      Object.keys(read).every(key => sameValue(read[key], next.config[key]));
+  }
+
+  function take(session, turn, chunks) {
+    const { step: { outputs, def: { events } } } = session, { shown, waiting, newest } = turn;
+    const present = waiting ?? shown ?? emptyOutputs(outputs);
+    const value = !events.length ? present : Object.freeze({ ...present, ...Object.fromEntries(events.map((name, i) =>
+      [name, chunks.length === 1 ? chunks[0].lots[i] : gather(chunks.flatMap(({ lots }) => spelled(lots[i])))])) });
+    const rest = waiting && !sameValue(waiting, newest) ? newest : undefined;
+    return [value, { shown: present, waiting: rest, newest, filled: chunks.length > 0 }];
+  }
+
   function sync(plan) {
     connected = plan ? [...plan.values()].filter(step => step.def.connect) : [];
     for (const [id, session] of sessions) {
       const next = plan?.get(id);
-      if (next?.signature === session.step.signature && next?.def.connect === session.step.def.connect) continue;
+      if (next && holds(next)) {
+        session.step = next;
+        continue;
+      }
       close(session);
-      drop(session, session.queue.length - session.head);
       sessions.delete(id);
     }
   }
@@ -96,13 +150,15 @@
   function advance(live, time, options) {
     if (!connected.length) return live.advance(time, options);
     const last = new Map(), deliveries = [];
-    let offset = 0;
+    const turns = new Map();
     function incoming(samples) {
       for (const session of sessions.values()) {
-        const event = session.queue[session.head + offset];
-        if (event) samples.set(session.id, { ...samples.get(session.id), value: event.value });
+        const turn = turns.get(session) ?? session.turn, chunks = turns.has(session) ? [] : session.arrived;
+        if (!turn.waiting && !turn.filled && !chunks.length) continue;
+        const [value, next] = take(session, turn, chunks);
+        samples.set(session.id, { ...samples.get(session.id), value });
+        turns.set(session, next);
       }
-      offset++;
     }
     function committed(samples, at) {
       for (const step of connected) {
@@ -116,20 +172,9 @@
       }
       return options.committed?.(samples);
     }
-    const batch = live.advance(time, { ...options, incoming: queued ? incoming : undefined, committed });
+    const batch = live.advance(time, { ...options, incoming, committed });
     if (!batch.progress.steps && !options.before) committed(batch.state.samples, batch.progress.time);
-    if (offset) for (const session of sessions.values()) {
-      const end = Math.min(session.queue.length, session.head + offset);
-      while (session.head < end) {
-        bytes -= session.queue[session.head].size;
-        session.queue[session.head++] = undefined;
-        queued--;
-      }
-      if (session.head && session.head * 2 >= session.queue.length) {
-        session.queue = session.queue.slice(session.head);
-        session.head = 0;
-      }
-    }
+    for (const [session, turn] of turns) Object.assign(session, { turn, arrived: [], count: 0, bytes: 0 });
     live.state = batch.state;
     if (batch.progress.steps) {
       ticked = wall();
@@ -142,5 +187,5 @@
     return batch;
   }
 
-  return { sync, advance, error: id => sessions.get(id)?.error };
+  return { sync, advance, holds, error: id => sessions.get(id)?.error };
 })

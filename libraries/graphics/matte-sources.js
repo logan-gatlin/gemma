@@ -22,10 +22,12 @@ export const files = {
 
 export const library = folder("runtime", `1.31.1-${process.platform}-${process.arch}`);
 
-export function missing(models) {
+function missing(models) {
   if (!models.length) return [];
   const absent = models.map(name => files[name]).filter(({ file, size: total }) => size(file) !== total);
   return existsSync(library) ? absent : [files.runtime, ...absent];
 }
+
+export const models = { missing, module: new URL("./matte-models.js", import.meta.url).href };
 
 export const megabytes = list => list.reduce((sum, { size }) => sum + size, 0) / 1e6;

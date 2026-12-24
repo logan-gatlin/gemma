@@ -867,6 +867,87 @@ fn a_busy_card_gets_the_samples_of_the_ports_that_it_names() {
 }
 
 #[test]
+fn a_card_shows_the_last_report_of_a_run_and_why_it_failed_even_in_a_pause() {
+    let lab = Lab::new();
+    let job = "export default { config: { go: 0 }, outputs: { n: number() },
+        async execute({ config: { go }, report }) {
+            if (go) return { n: 1 };
+            for (const last of [3, 500]) {
+                for (let done = 0; done <= last; done++) report({ done });
+                await file('go' + last);
+            }
+            throw RangeError('no luck');
+        },
+        display: ({ report, error, busy }) => [ui.labelValue('Text',
+            [busy, report && report.done, error].join(':'))] }";
+    let node = |go| json!({"nodes":[{"id":"job","kind":"job","config":{"go":go}}]});
+    let mut live = lab.live(&[("job", job)], node(0));
+    let mut presenter = Presenter::default();
+    let mut card = String::new();
+    let mut await_card = |live: &mut Live, text: &str| {
+        let start = Instant::now();
+        let mut changed = false;
+        loop {
+            changed |= live.look().io_changed;
+            let draw = live.graph.prepare_preview(&["job".into()], None, false);
+            if let Some(display) = draw(&mut presenter).unwrap().displays.get("job") {
+                card = display.to_string();
+            }
+            let frame = live.graph.present(&["job".into()], None).unwrap();
+            let shown = frame.displays["job"].to_string();
+            if changed && card.contains(text) && shown.contains(text) {
+                return;
+            }
+            assert!(start.elapsed() < LONG, "{changed} {text}: {card}");
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    };
+    live.step();
+    await_card(&mut live, "true:3:");
+    lab.create("go3");
+    await_card(&mut live, "true:500:");
+    lab.create("go500");
+    await_card(&mut live, "false::no luck");
+    live.update(node(1));
+    await_card(&mut live, "false::\"");
+}
+
+#[test]
+fn a_run_over_a_list_reports_too_and_names_the_item_that_failed() {
+    let lab = Lab::new();
+    let list =
+        "export default { outputs: { all: array(number()) }, execute: () => ({ all: [4, 5] }) }";
+    let job = "export default { inputs: { x: number() }, outputs: { n: number() },
+        async execute({ inputs: { x }, report }) {
+            report(x);
+            await file('go');
+            if (x === 5) throw RangeError('no luck');
+            return { n: x };
+        },
+        display: ({ report, error }) => [ui.labelValue('Text', report + ':' + error)] }";
+    let graph = json!({
+        "nodes":[{"id":"list","kind":"list"},{"id":"job","kind":"job"}],
+        "connections":[wire(["list", "all"], ["job", "x"])],
+    });
+    let mut live = lab.live(&[("list", list), ("job", job)], graph);
+    live.step();
+    for text in ["4:null", "null:Item 2 of 2: no luck"] {
+        let start = Instant::now();
+        loop {
+            live.look();
+            let frame = live.graph.present(&["job".into()], None).unwrap();
+            let card = frame.displays["job"].to_string();
+            if card.contains(text) {
+                break;
+            }
+            assert!(start.elapsed() < LONG, "{text}: {card}");
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        lab.create("go");
+    }
+}
+
+#[test]
 fn an_input_that_cannot_be_made_is_no_run_to_remember() {
     let lab = Lab::new();
     let source =
@@ -1146,6 +1227,28 @@ fn native_work_ends_before_its_thread_and_holds_up_no_other() {
     }
     live.step();
     assert_eq!(live.read("job"), json!({"n":2}));
+}
+
+#[test]
+fn a_node_can_turn_into_another_kind_with_the_same_code() {
+    let lab = Lab::new();
+    let module = lab.path("shared.js");
+    let source = "export const node = { config: { n: 1 }, outputs: { n: 'number' },
+        execute: async ({ config: { n } }) => ({ n }) };";
+    fs::write(&module, source).unwrap();
+    let module = module.canonicalize().unwrap();
+    let shared = format!("export {{ node as default }} from {module:?};");
+    let graph = |kind: &str, n: u32| json!({"nodes":[{"id":"job","kind":kind,"config":{"n":n}}]});
+    let mut live = lab.live(
+        &[("first", &shared), ("second", &shared)],
+        graph("first", 1),
+    );
+    for (kind, n) in [("first", 1), ("second", 2)] {
+        live.update(graph(kind, n));
+        live.step();
+        live.settle();
+        assert_eq!((live.read("job"), live.error("job")), (json!({"n":n}), ""));
+    }
 }
 
 #[test]

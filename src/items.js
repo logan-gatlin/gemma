@@ -1,6 +1,6 @@
 ((api) => {
   "use strict";
-  const { lists: { isPacked, isHoled, gather, at, matches }, sameValue, sizeOf, emptyOutputs, delayTicksOf, freezeTree, trace, join } = api;
+  const { lists: { isPacked, isHoled, seal, gather, at, matches }, sameValue, sizeOf, emptyOutputs, delayTicksOf, freezeTree, trace, paint, join } = api;
   let picks = [];
 
   const plural = n => n + (n === 1 ? " item" : " items");
@@ -15,7 +15,7 @@
     return value.every(item => item === null ? empties(spec.items) : takes(spec.items, item));
   }
 
-  const mend = (step, name, value) => takes(step.wants[name], value) ? value : null;
+  const mend = (step, name, value) => takes(step.wants[name], value) ? paint(step, name, value) : null;
 
   function countOf(step, ports, inputs) {
     let count, first;
@@ -85,7 +85,7 @@
         for (const port of ports) values[port] = at(inputs[port], i);
         const last = keeps && place >= 0 ? old.items[place] : null;
         return { inputs: values, last, state: last?.state ?? null, point: undefined, fault: undefined,
-          loose: true, fresh: draft.fresh, signal: draft.signal, waits: draft.waits };
+          loose: true, fresh: draft.fresh, signal: draft.signal, report: draft.report, waits: draft.waits };
       }
       function finish(i, one, value) {
         for (let k = 0; k < names.length; k++) columns[k][i] = value[names[k]];
@@ -159,10 +159,9 @@
   }
 
   function spread(step, run) {
-    const parts = [...new Set(step.spread.flat())];
     const once = step.def.delay === undefined ? run : later(step, run);
     const leaf = (inputs, clock, previous, draft) => {
-      for (const name of parts) inputs[name] = mend(step, name, inputs[name]);
+      for (const name of step.parts) inputs[name] = mend(step, name, inputs[name]);
       return once(draft.inputs = join(step.def, inputs, step.wired), clock, previous, draft);
     };
     return step.spread.reduceRight((run, ports, depth) => level(step, ports, depth, run), leaf);
@@ -207,14 +206,22 @@
     [{ values: inputs, path: [] }]);
   }
 
+  const listOf = (step, name, list) => step.gray.has(name) && Array.isArray(list) ? seal(list.map(item => paint(step, name, item))) : list ?? [];
+
+  function given(step, values) {
+    const inputs = { ...values };
+    for (const name of step.parts) inputs[name] = paint(step, name, inputs[name]);
+    return join(step.def, inputs, step.wired);
+  }
+
   function everything(step, inputs, value, item) {
     const all = { at: item[0][0], inputs: {}, outputs: {} }, [ports, inner] = step.spread;
     const each = inner || step.def.all.some(name => step.def.compounds.get(name)?.inputs)
-      ? runs(step, inputs, lengthOf).map(({ values, path }) => ({ values: join(step.def, { ...values }, step.wired), path })) : null;
+      ? runs(step, inputs, lengthOf).map(({ values, path }) => ({ values: given(step, values), path })) : null;
     if (each) all.at = Math.max(0, each.findIndex(({ path }) => path.every((i, depth) => i === item[depth][0])));
     for (const name of step.def.all) {
       if (Object.hasOwn(inputs, name)) all.inputs[name] = each ? gather(each.map(({ values }) => values[name]))
-        : ports.includes(name) ? inputs[name] ?? [] : gather(new Array(item[0][1]).fill(inputs[name]));
+        : ports.includes(name) ? listOf(step, name, inputs[name]) : gather(new Array(item[0][1]).fill(inputs[name]));
       if (value && Object.hasOwn(value, name)) all.outputs[name] = step.def.connect ? [value[name]]
         : each ? gather(each.map(({ path }) => path.reduce(at, value[name]))) : value[name] ?? [];
     }
@@ -233,13 +240,13 @@
         value = Object.fromEntries(Object.entries(value).map(([name, list]) => [name, pick(list)]));
       node = node?.state?.items?.[i];
     });
-    for (const name of step.spread.flat()) values[name] = mend(step, name, values[name]);
+    for (const name of step.parts) values[name] = mend(step, name, values[name]);
     const all = step.def.all.length ? everything(step, ...whole, item) : undefined;
     return { inputs: join(step.def, values, step.wired), value, item, all, delayWindow: node?.state?.window };
   }
 
   const rows = (step, inputs) => runs(step, inputs, (ports, values) => countOf(step, ports, values) ?? 0)
-    .map(({ values }) => join(step.def, { ...values }, step.wired));
+    .map(({ values }) => given(step, values));
 
   return {
     spread, arrive, weigh, receive, shown, rows, mend, empties,

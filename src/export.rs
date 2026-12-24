@@ -125,13 +125,17 @@ impl<'a> Export<'a> {
                     .and_then(|row| row.get(self.port))
                     .ok_or_else(|| format!("Unknown output {}.{}", self.node, self.port))?;
                 let size = &picture["texture"];
-                if size["format"] != "rgba8" {
-                    return Err(format!(
-                        "Expected an rgba8 picture at frame {frame} on {}.{}",
-                        self.node, self.port
-                    )
-                    .into());
-                }
+                let layout = match size["format"].as_str() {
+                    Some("rgba8") => "rgba",
+                    Some("r8") => "gray",
+                    _ => {
+                        return Err(format!(
+                            "Expected an rgba8 or r8 picture at frame {frame} on {}.{}",
+                            self.node, self.port
+                        )
+                        .into());
+                    }
+                };
                 let [w, h] = ["width", "height"].map(|k| size[k].as_u64().unwrap_or(0) as u32);
                 if film && dimensions.replace((w, h)).is_some_and(|old| old != (w, h)) {
                     return Err(format!("Picture dimensions changed at frame {frame}").into());
@@ -149,7 +153,7 @@ impl<'a> Export<'a> {
                     return Err("Expected a picture with 8 bits a channel".into());
                 };
                 let input = format!(
-                    "-v error {write} -f rawvideo -pix_fmt rgba -s {w}x{h} -r {} -i -",
+                    "-v error {write} -f rawvideo -pix_fmt {layout} -s {w}x{h} -r {} -i -",
                     self.fps
                 );
                 if film {
