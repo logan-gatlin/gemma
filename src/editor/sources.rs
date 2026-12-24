@@ -1,10 +1,12 @@
 use super::{disk::Seen, packages, projects};
-use gemma::{Project, Scripts};
+use gemma::{Project, Scripts, project::module_file};
+use regex::Regex;
+use sha2::{Digest, Sha256};
 use std::{
     collections::{BTreeMap, BTreeSet},
-    fs, io,
-    path::{Path, PathBuf},
-    sync::{Arc, mpsc},
+    fs, io, iter,
+    path::{Component, Path, PathBuf},
+    sync::{Arc, LazyLock, mpsc},
     time::Duration,
 };
 
@@ -15,6 +17,7 @@ pub(super) struct Sources {
     pub scripts: Arc<Scripts>,
     pub ui: String,
     pub shared: BTreeMap<PathBuf, Vec<u8>>,
+    imports: BTreeMap<PathBuf, Option<Vec<u8>>>,
     pub nodes: BTreeMap<String, String>,
     pub read_errors: BTreeMap<String, String>,
     pub library: PathBuf,
@@ -37,6 +40,10 @@ impl Sources {
         self.prelude != previous.prelude
             || self.scripts != previous.scripts
             || !same_code(&self.shared, &previous.shared)
+            || self.imports.iter().any(|(path, new)| {
+                let old = previous.imports.get(path);
+                old.is_some_and(|old| old != new)
+            })
             || self.project.packages != previous.project.packages
             || self.project.dependencies != previous.project.dependencies
             || self.project.workspaces != previous.project.workspaces
@@ -332,6 +339,7 @@ impl Paths {
             project: Arc::new(project),
             nodes: BTreeMap::new(),
             read_errors: BTreeMap::new(),
+            imports: BTreeMap::new(),
             shared,
         };
         for (stem, path) in &files.project.nodes {
@@ -341,6 +349,7 @@ impl Paths {
             });
             files.nodes.insert(stem.clone(), source);
         }
+        imported(&mut files, used);
         Ok(files)
     }
 }
@@ -382,6 +391,76 @@ fn engine_scripts(root: &Path, used: &mut BTreeSet<PathBuf>) -> Result<Scripts, 
         io: read(io)?,
         background: read(background)?,
     })
+}
+
+fn imported(files: &mut Sources, used: &mut BTreeSet<PathBuf>) {
+    let nodes = files.nodes.iter().map(|(stem, source)| {
+        let path = files.path(stem);
+        (path, source.clone())
+    });
+    let modules = files.shared.iter().filter(|(path, _)| module_file(path));
+    let modules = modules.map(|(path, bytes)| (path.clone(), text(bytes)));
+    let mut pending: Vec<_> = nodes.chain(modules).collect();
+    while let Some((file, source)) = pending.pop() {
+        for name in relative_paths(&file, &source) {
+            if files.imports.contains_key(&name) {
+                continue;
+            }
+            let found = candidates(&name).find(|path| path.is_file());
+            let path = found.as_ref().unwrap_or(&name);
+            if *path == file {
+                continue;
+            }
+            used.insert(path.clone());
+            if found.is_none() {
+                used.extend(name.parent().map(Path::to_owned));
+            }
+            let bytes = fs::read(path).ok();
+            let digest = bytes.as_ref().map(|bytes| Sha256::digest(bytes).to_vec());
+            if let Some(bytes) = bytes
+                && module_file(path)
+            {
+                pending.push((path.clone(), text(&bytes)));
+            }
+            files.imports.insert(name, digest);
+        }
+    }
+}
+
+fn text(bytes: &[u8]) -> String {
+    String::from_utf8_lossy(bytes).into_owned()
+}
+
+fn relative_paths(file: &Path, source: &str) -> BTreeSet<PathBuf> {
+    static PATHS: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r#"["'`]((?:\.\.?/)+[^"'`\n?#$]*[^"'`\n?#$/])["'`?#]"#).unwrap()
+    });
+    let names = PATHS.captures_iter(source).map(|m| m[1].to_owned());
+    names
+        .filter_map(|name| {
+            let mut path = file.parent()?.to_owned();
+            for part in Path::new(&name).components() {
+                match part {
+                    Component::ParentDir => drop(path.pop()),
+                    Component::Normal(part) => path.push(part),
+                    _ => {}
+                }
+            }
+            Some(path)
+        })
+        .collect()
+}
+
+fn candidates(name: &Path) -> impl Iterator<Item = PathBuf> {
+    let extensions = ["tsx", "jsx", "ts", "mts", "cts", "js", "mjs", "cjs", "json"].into_iter();
+    let extended = extensions.flat_map(move |extension| {
+        [
+            PathBuf::from(format!("{}.{extension}", name.display())),
+            name.with_extension(extension),
+            name.join(format!("index.{extension}")),
+        ]
+    });
+    iter::once(name.to_owned()).chain(extended)
 }
 
 fn read(path: &Path) -> Result<String, String> {
@@ -535,6 +614,51 @@ mod tests {
                 assert!(look(seen.keys().cloned().collect()) != seen, "{folder}");
             }
             assert!(read().0.unwrap().project.workspaces.contains_key(name));
+        }
+    }
+
+    #[test]
+    fn a_change_to_anything_that_a_node_imports_restarts_the_engine() {
+        let folder = tempfile::tempdir_in("target").unwrap();
+        let root = folder.path().canonicalize().unwrap();
+        let write = |path: &str, text: &str| {
+            let path = root.join(path);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, text).unwrap();
+        };
+        write(
+            "nodes/a.js",
+            "import { b } from './b';\nimport code from \"./look.wgsl\" with { type: 'text' };
+            import '../parts/deep.js'; import './late.js';",
+        );
+        write("nodes/b.js", "export const b = 1;");
+        write("nodes/alone.js", "");
+        write("nodes/look.wgsl", "1");
+        write("parts/deep.ts", "export { default } from \"./size.json\";");
+        write("parts/size.json", "1");
+        let paths = Paths { root: root.clone() };
+        for (path, restarts) in [
+            ("nodes/a.js", false),
+            ("nodes/alone.js", false),
+            ("nodes/b.js", true),
+            ("nodes/look.wgsl", true),
+            ("parts/deep.ts", true),
+            ("parts/size.json", true),
+            ("nodes/late.js", true),
+        ] {
+            std::thread::sleep(Duration::from_millis(30));
+            let mut used = BTreeSet::new();
+            let before = paths.read_tracked(&mut used).unwrap();
+            let look = || used.iter().map(|path| Stamp::of(path)).collect::<Vec<_>>();
+            let seen = look();
+            let text = fs::read_to_string(root.join(path)).unwrap_or_default();
+            write(path, &format!("{text} "));
+            assert!(look() != seen, "{path}");
+            assert_eq!(
+                paths.read().unwrap().needs_restart(&before),
+                restarts,
+                "{path}"
+            );
         }
     }
 

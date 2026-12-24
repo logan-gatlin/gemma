@@ -6,14 +6,15 @@ pub(super) struct Badge {
     pub color: u32,
 }
 
-const VALIDATION: Badge = Badge {
-    glyph: "?",
-    color: 0xffda54,
-};
 const FAILURE: Badge = Badge {
     glyph: "!",
     color: 0xff6565,
 };
+const VALIDATION: Badge = Badge {
+    glyph: "?",
+    color: 0xffda54,
+};
+const WORST_FIRST: [Badge; 2] = [FAILURE, VALIDATION];
 
 #[derive(Clone, Copy)]
 pub(super) struct Issue<'a> {
@@ -23,10 +24,18 @@ pub(super) struct Issue<'a> {
     pub badge: Badge,
 }
 
+impl Issue<'_> {
+    pub fn rank(&self) -> usize {
+        let place = WORST_FIRST.iter().position(|badge| *badge == self.badge);
+        place.unwrap_or(WORST_FIRST.len())
+    }
+}
+
 pub(super) fn badges(issues: &[Issue<'_>], scale: f32) -> Div {
     let unit = |n| px(n * scale);
-    let kinds = [VALIDATION, FAILURE].into_iter();
-    let shown = kinds.filter(|badge| issues.iter().any(|issue| issue.badge == *badge));
+    let shown = WORST_FIRST
+        .into_iter()
+        .filter(|badge| issues.iter().any(|issue| issue.badge == *badge));
     row()
         .flex_none()
         .gap(unit(3.))
@@ -53,18 +62,6 @@ impl Editor {
         definition: &'a catalog::NodeKind,
     ) -> Vec<Issue<'a>> {
         let mut list = Vec::new();
-        if let Some(rejected) = &definition.rejected {
-            list.push(Issue {
-                phase: "Validation",
-                note: if rejected.placeholder {
-                    "Settings locked. No working version yet. Outputs are null."
-                } else {
-                    "Settings locked. Running the last working version."
-                },
-                trace: &rejected.trace,
-                badge: VALIDATION,
-            });
-        }
         if let Some(trace) = self.worker.previews.errors.get(id) {
             list.push(Issue {
                 phase: "Runtime",
@@ -88,6 +85,18 @@ impl Editor {
                 note: "The node preview could not be drawn.",
                 trace,
                 badge: FAILURE,
+            });
+        }
+        if let Some(rejected) = &definition.rejected {
+            list.push(Issue {
+                phase: "Validation",
+                note: if rejected.placeholder {
+                    "No working version yet. Outputs are null."
+                } else {
+                    "Running the last working version."
+                },
+                trace: &rejected.trace,
+                badge: VALIDATION,
             });
         }
         list

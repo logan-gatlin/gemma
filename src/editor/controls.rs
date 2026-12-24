@@ -759,23 +759,6 @@ impl Editor {
         }
     }
 
-    pub(super) fn cancel_locked_controls(&mut self) {
-        let locked = |target: &Target| self.worker.config_locked(&target.node);
-        if let Some(Drag::Control(drag)) = &self.drag
-            && locked(drag.gesture.target())
-        {
-            self.drag = None;
-        }
-        if self
-            .controls
-            .entry
-            .as_ref()
-            .is_some_and(|entry| locked(entry.target.target()))
-        {
-            self.controls.entry = None;
-        }
-    }
-
     fn drag_color(&mut self, target: &Target, color: Hsv, press: std::time::Instant) {
         if color.value == 0. {
             self.controls.dark.insert(target.clone(), color);

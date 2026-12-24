@@ -827,7 +827,7 @@ impl Editor {
         if pickup.is_some_and(|p| self.cables.now < p.draw_at) {
             return;
         }
-        let lane = target.and_then(|to| self.held_lane(&from, &to, root, head.shoulder, input));
+        let lane = target.and_then(|to| self.held_lane(&from, &to, input));
         let mut clear_at = Instant::now();
         if head.angle == 0. && head.shoulder == root + pos(if input { -DRAWN } else { DRAWN }, 0.) {
             let age = pickup.map_or(DRAW, |p| {
@@ -1006,7 +1006,7 @@ impl Editor {
                 (joint.shoulder, 0.)
             };
             let head = loose.unwrap_or(Head::straight(socket + pos(shoulder, 0.)));
-            let lane = self.wire_lane(&wire.from, &wire.to, root, head.shoulder);
+            let lane = self.wire_lane(&wire.from, &wire.to);
             self.cables.returning.push(Release {
                 input: false,
                 from: wire.from.clone(),

@@ -28,7 +28,7 @@ const MOVES: [(&str, &str); 20] = [
     ("@gemma/space#transform-3d", "@gemma/scene#transform-3d"),
 ];
 
-const HOME: [&str; 32] = [
+const HOME: [&str; 31] = [
     "@gemma/basics#number",
     "@gemma/basics#text",
     "@gemma/basics#vector",
@@ -55,7 +55,6 @@ const HOME: [&str; 32] = [
     "@gemma/signals#changed",
     "@gemma/signals#counter",
     "@gemma/signals#delay",
-    "@gemma/signals#falling-edge",
     "@gemma/signals#hold",
     "@gemma/signals#previous",
     "@gemma/signals#rising-edge",

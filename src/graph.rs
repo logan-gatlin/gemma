@@ -605,12 +605,19 @@ pub(crate) struct InputShapes {
 impl Step<'_> {
     pub fn input_shapes(
         &self,
-        declared: &Ports,
+        interface: &Interface,
         upstream: &BTreeMap<String, Interface>,
         inferring: bool,
     ) -> Result<InputShapes, GraphError> {
+        let declared = &interface.inputs;
         let mut dimensions = crate::Dimensions::new();
         let mut shapes = declared.clone();
+        for (port, shape) in &mut shapes {
+            let empty = !self.sources.contains_key(port) && !interface.locals.contains_key(port);
+            if empty && *shape == Shape::Any {
+                *shape = Shape::NULL;
+            }
+        }
         for (port, from) in &self.sources {
             let Some(expected) = declared.get(port) else {
                 return Err(GraphError::UnknownInput(Endpoint {
@@ -623,9 +630,7 @@ impl Step<'_> {
                     return Err(GraphError::UnknownNode(from.node.clone()));
                 }
                 if *expected == Shape::Any {
-                    shapes[port] = Shape::Literal {
-                        literal: crate::Literal::Null,
-                    };
+                    shapes[port] = Shape::NULL;
                 }
                 continue;
             };
@@ -635,7 +640,8 @@ impl Step<'_> {
                 }
                 return Err(GraphError::UnknownOutput(from.clone()));
             };
-            if !inferring || expected.accepts(actual) {
+            let untyped = *actual == Shape::NULL && *expected != Shape::Any;
+            if !untyped && (!inferring || expected.accepts(actual)) {
                 shapes[port] = actual.clone();
             }
         }
@@ -721,7 +727,7 @@ impl Graph {
                     .retained_types
                     .get(&node.id)
                     .or_else(|| previous?.get(&node.id)?.outputs.get(port))
-                && *shape != Shape::Any
+                && !shape.is_open()
             {
                 step.retained = Some((port.clone(), shape.clone()));
             }

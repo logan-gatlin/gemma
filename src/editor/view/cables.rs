@@ -405,7 +405,7 @@ impl Editor {
             let (head, withdrawing) = match transfer {
                 cable::Transfer::AtOutput(head, joint) => {
                     let input = self.anchor_point(&wire.to, true).expect("connected input");
-                    let lane = self.wire_lane(&wire.from, &wire.to, head.shoulder, input);
+                    let lane = self.wire_lane(&wire.from, &wire.to);
                     let path = self.input_lead(input, head, lane, 1.);
                     ports.join(&wire.to, self.cables.joint(&wire.to), path.plug);
                     moving
@@ -424,7 +424,7 @@ impl Editor {
             }
             let root = self.outlet_point(&wire.from).expect("connected output");
             let lane = if head.angle == 0. {
-                self.wire_lane(&wire.from, &wire.to, root, head.shoulder)
+                self.wire_lane(&wire.from, &wire.to)
             } else {
                 None
             };
@@ -465,7 +465,7 @@ impl Editor {
             {
                 let socket = self.socket_point(&original.to, true);
                 let head = Head::straight(socket + pos(joint.shoulder, 0.));
-                let lane = self.wire_lane(from, &original.to, source, head.shoulder);
+                let lane = self.wire_lane(from, &original.to);
                 let path = self.lead(source, head, lane);
                 ports.outlet(from, path.outlet);
                 ports.join(&original.to, joint, path.plug);
@@ -489,7 +489,7 @@ impl Editor {
             let Some(head) = self.held_head(wire, to) else {
                 continue;
             };
-            let lane = to.and_then(|to| self.held_lane(from, to, source, head.shoulder, input));
+            let lane = to.and_then(|to| self.held_lane(from, to, input));
             if input {
                 let path = self.input_lead(source, head, lane, 1.);
                 ports.join(from, self.cables.joint(from), path.plug);

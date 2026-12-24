@@ -1,9 +1,11 @@
 use crate::{Endpoint, Engine, Error, Graph, Values, bun_command, graph::current_kind};
 use serde::Deserialize;
 use serde_json::Value;
+use sha2::{Digest, Sha256};
 use std::{
     collections::{BTreeMap, BTreeSet},
-    fs, io,
+    fs,
+    io::{self, Read, Seek, Write},
     path::{Component, Path, PathBuf},
     sync::LazyLock,
 };
@@ -503,7 +505,32 @@ impl Project {
     }
 
     pub fn restore(root: &Path) -> Result<(), String> {
-        if !root.join("bun.lock").is_file() {
+        Self::install(root, false)
+    }
+
+    pub fn reinstall(root: &Path) -> Result<(), String> {
+        Self::install(root, true)
+    }
+
+    fn install(root: &Path, again: bool) -> Result<(), String> {
+        let Ok(wanted) = fs::read(root.join("bun.lock")) else {
+            return Ok(());
+        };
+        let folder = root.join("node_modules");
+        let mut mark = fs::create_dir_all(&folder).and_then(|()| {
+            let mut options = fs::File::options();
+            let options = options.read(true).write(true).create(true).truncate(false);
+            let file = options.open(folder.join(".gemma"))?;
+            file.lock()?;
+            Ok(file)
+        });
+        let mut present = vec![];
+        if let Ok(file) = &mut mark {
+            let _ = file.read_to_end(&mut present);
+        }
+        let manifest = fs::read(root.join("package.json")).unwrap_or_default();
+        let wanted = Sha256::digest([wanted, manifest].concat());
+        if !again && present == wanted[..] {
             return Ok(());
         }
         let output = bun_command()?
@@ -521,6 +548,12 @@ impl Project {
                 "Bun could not restore packages: {}",
                 String::from_utf8_lossy(&output.stderr).trim()
             ));
+        }
+        if let Ok(file) = &mut mark {
+            let _ = file.set_len(0).and_then(|()| {
+                file.rewind()?;
+                file.write_all(&wanted)
+            });
         }
         Ok(())
     }

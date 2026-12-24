@@ -461,31 +461,22 @@ async fn switch_handles_boolean_indexed_and_typed_wired_branches() {
 
 #[tokio::test]
 async fn pulses_end_after_their_width_and_previous_retains_the_last_distinct_input() {
-    let engine = library(&[
-        "boolean",
-        "rising-edge",
-        "falling-edge",
-        "changed",
-        "counter",
-        "previous",
-    ])
-    .await;
+    let engine = library(&["boolean", "rising-edge", "changed", "counter", "previous"]).await;
     let mut g = graph(
         json!([
             {"id":"b","kind":"boolean"}, {"id":"r","kind":"rising-edge"},
-            {"id":"f","kind":"falling-edge"}, {"id":"d","kind":"changed"},
+            {"id":"d","kind":"changed"},
             {"id":"c","kind":"counter"}, {"id":"p","kind":"previous"}
         ]),
         &[
             ("b", "value", "r", "value"),
-            ("b", "value", "f", "value"),
             ("b", "value", "d", "value"),
             ("r", "value", "c", "count"),
             ("b", "value", "p", "value"),
         ],
     );
     let mut live = engine.live(&g).unwrap();
-    let ids = ["r", "f", "d", "c", "p"].map(str::to_owned);
+    let ids = ["r", "d", "c", "p"].map(str::to_owned);
     assert!(live.refresh_at(&ids, Duration::ZERO).unwrap());
     assert!(live.results()["p"]["value"].is_null());
     assert_eq!(live.results()["d"]["value"], false);
@@ -503,14 +494,13 @@ async fn pulses_end_after_their_width_and_previous_retains_the_last_distinct_inp
         assert_eq!(r["c"]["value"], count);
         assert_eq!(r["p"]["value"], !b);
         assert_eq!(r["r"]["value"], b);
-        assert_eq!(r["f"]["value"], !b);
         assert_eq!(r["d"]["value"], true);
         assert!(
             live.refresh_at(&ids, now + Duration::from_millis(100))
                 .unwrap()
         );
         assert_eq!(live.results()["p"]["value"], !b);
-        for id in ["r", "f", "d"] {
+        for id in ["r", "d"] {
             assert_eq!(live.results()[id]["value"], false);
         }
     }
@@ -763,7 +753,7 @@ async fn sample_takes_the_value_at_a_rise_and_hold_tracks_the_whole_high_level()
         config:{i:0}, outputs:{v:any(), gate:boolean()},
         execute:({config:{i}})=>({
             v:["first",0,false,false,7,[2,3],0,0,null,null][i],
-            gate:[true,true,false,true,null,true,false,true,false,true][i]
+            gate:[false,true,true,false,true,true,false,true,false,true][i]
         })
     }"#,
         )
@@ -780,19 +770,8 @@ async fn sample_takes_the_value_at_a_rise_and_hold_tracks_the_whole_high_level()
     );
     let mut live = engine.live(&g).unwrap();
     let ids = ["s".into(), "h".into()];
-    let sampled = json!([
-        "first",
-        "first",
-        "first",
-        false,
-        false,
-        [2, 3],
-        [2, 3],
-        0,
-        0,
-        null
-    ]);
-    let tracked = json!(["first", 0, 0, false, false, [2, 3], [2, 3], 0, 0, null]);
+    let sampled = json!([null, 0, 0, 0, 7, 7, 7, 0, 0, null]);
+    let tracked = json!([null, 0, false, false, 7, [2, 3], [2, 3], 0, 0, null]);
     for i in 0..10 {
         g.nodes[0].config.insert("i".into(), json!(i));
         live.update(&g).unwrap();
@@ -843,13 +822,13 @@ async fn failed_compiled_step_does_not_consume_a_previous_sample_or_count_twice(
         ],
     );
     let mut plan = engine.compile(&g).unwrap();
-    assert_eq!(plan.run().unwrap()["c"]["value"], 1);
+    assert_eq!(plan.run().unwrap()["c"]["value"], 0);
     assert!(plan.run().is_err());
     let r = plan.run().unwrap();
     assert_eq!(r["s"]["n"], 1);
     assert_eq!(r["p"]["value"], 0);
-    assert_eq!(r["c"]["value"], 1);
-    assert_eq!(plan.run().unwrap()["c"]["value"], 2);
+    assert_eq!(r["c"]["value"], 0);
+    assert_eq!(plan.run().unwrap()["c"]["value"], 1);
 }
 
 #[tokio::test]

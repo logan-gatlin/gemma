@@ -1,4 +1,4 @@
-import { any, boolean, instruments, number, role, union, variadic } from "@gemma/core";
+import { any, boolean, instruments, literal, number, role, union, variadic } from "@gemma/core";
 import { signalUI } from "./display.js";
 
 const isCase = name => name.startsWith("case");
@@ -30,7 +30,7 @@ export default {
   labels: { inputs: { case: i => String(i) }, outputs: { value: "Selected" } },
   outputs({ shapes, connected }) {
     const cases = rows(shapes).filter(key => connected.includes(key)).map(key => shapes[key]);
-    return { value: cases.length > 1 ? union(...cases) : cases[0] ?? any() };
+    return { value: cases.length > 1 ? union(...cases) : cases[0] ?? literal(null) };
   },
   execute({ config, inputs, connected, forward }) {
     const name = selected(rows(inputs), config.index, connected.includes("index"), key => inputs[key]);

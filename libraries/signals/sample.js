@@ -9,9 +9,8 @@ export default {
   inputs: { value: any(), trigger: role("required", input(boolean(), false)) },
   outputs: ({ shapes }) => ({ value: shapes.value }),
   labels: { outputs: { value: "Stored" } },
-  execute({ inputs, previous }) {
-    const rising = inputs.trigger === true && previous?.inputs.trigger !== true;
-    return { value: rising ? inputs.value : previous?.outputs.value ?? null };
+  execute({ inputs, previous, rises }) {
+    return { value: rises("trigger") ? inputs.value : previous?.outputs.value ?? null };
   },
   display({ ports, output }) {
     return [instruments.sampler(ports.value.value, ports.trigger.value, output("value"))];

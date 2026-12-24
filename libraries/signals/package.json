@@ -17,7 +17,6 @@
       "switch": "./switch.js",
       "changed": "./changed.js",
       "rising-edge": "./rising-edge.js",
-      "falling-edge": "./falling-edge.js",
       "counter": "./counter.js",
       "delay": "./delay.js",
       "hold": "./hold.js",

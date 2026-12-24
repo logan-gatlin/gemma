@@ -801,6 +801,10 @@ mod tests {
         .to_string()
     }
 
+    fn newer(value: i64) -> String {
+        text(value).replace("\"version\":1", "\"version\":2")
+    }
+
     fn write(path: &Path, value: i64) {
         fs::write(path, text(value)).unwrap();
     }
@@ -1280,10 +1284,6 @@ mod tests {
             (
                 Some(text(5).replace("\"version\":1", "\"version\":2")),
                 "Unsupported workspace version 2",
-            ),
-            (
-                Some(text(5).replace("gauge", "gone")),
-                "g uses missing library node \"gone\"",
             ),
             (
                 Some(format!(
@@ -2438,24 +2438,20 @@ mod tests {
 
     #[tokio::test]
     async fn nothing_writes_over_a_file_that_did_not_load_at_the_start() {
-        let lost = r#"{"version":1,"graph":{"nodes":[{"id":"x","kind":"lost"}]}}"#;
         let torn = r#"{"version":1,"graph":{"nodes":[],"connections":[
             {"from":{"node":"a","port":"b"},"to":{"node":"c","port":"d"}}
         ]}}"#;
         let newer = r#"{"version":2,"graph":{"nodes":[]}}"#;
-        for (file, contents, reason) in [
-            ("nodes/gauge.js", "export default {".as_bytes(), "Fix "),
-            ("workspace.json", b"", "EOF"),
-            ("workspace.json", br#"{"version":1,"graph":"#, "EOF"),
-            ("workspace.json", b"\xff", "stream did not contain"),
-            ("workspace.json", newer.as_bytes(), "Unsupported"),
-            ("workspace.json", lost.as_bytes(), "x uses missing"),
-            ("workspace.json", torn.as_bytes(), "unknown node"),
+        for (original, reason) in [
+            (&b""[..], "EOF"),
+            (br#"{"version":1,"graph":"#, "EOF"),
+            (b"\xff", "stream did not contain"),
+            (newer.as_bytes(), "Unsupported"),
+            (torn.as_bytes(), "unknown node"),
         ] {
             let (_folder, root) = project("One");
-            fs::write(root.join(file), contents).unwrap();
             let active = root.join("workspace.json");
-            let original = fs::read(&active).unwrap();
+            fs::write(&active, original).unwrap();
             let mut desk = Desk::start(&root).await;
             let error = desk.worker.workspace_error.clone().unwrap();
             assert!(error.starts_with(reason), "{error}");
@@ -2488,7 +2484,7 @@ mod tests {
         use std::os::unix::fs::symlink;
         let (_folder, root) = project("One");
         let (active, real) = (root.join("workspace.json"), root.join("real.json"));
-        fs::write(root.join("nodes/gauge.js"), "export default {").unwrap();
+        fs::write(&active, newer(1)).unwrap();
         fs::rename(&active, &real).unwrap();
         symlink("real.json", &active).unwrap();
         symlink(&active, root.join("link.json")).unwrap();
@@ -2519,15 +2515,11 @@ mod tests {
         let (_folder, root) = project("One");
         let [active, second, rescue] =
             ["workspace", "second", "rescue"].map(|name| root.join(name).with_extension("json"));
-        let gauge = root.join("nodes/gauge.js");
-        let code = fs::read_to_string(&gauge).unwrap();
-        fs::write(root.join("nodes/spare.js"), &code).unwrap();
-        fs::write(&gauge, "export default {").unwrap();
-        fs::write(&second, text(20).replace("gauge", "spare")).unwrap();
-        let original = fs::read(&active).unwrap();
+        write(&second, 20);
+        fs::write(&active, newer(1)).unwrap();
         let mut desk = Desk::start(&root).await;
 
-        desk.add("spare");
+        desk.add("gauge");
         assert!(desk.worker.unsaved());
         desk.settle().await;
         assert!(desk.worker.unsaved());
@@ -2536,7 +2528,7 @@ mod tests {
         desk.settle().await;
         assert!(!desk.worker.unsaved());
         desk.worker.queue(Edit::SimulationHz(250));
-        desk.add("spare");
+        desk.add("gauge");
         desk.settle().await;
         let made = desk.worker.snapshot.graph.clone();
 
@@ -2545,7 +2537,7 @@ mod tests {
         let Err(Failure::Unsaved(reason)) = desk.open(&second).await else {
             panic!("lost an edit")
         };
-        assert!(reason.starts_with("Fix "), "{reason}");
+        assert!(reason.starts_with("Unsupported"), "{reason}");
         assert!(desk.worker.never_loaded() && desk.worker.unsaved());
         assert_eq!(desk.worker.snapshot.graph, made);
 
@@ -2556,10 +2548,10 @@ mod tests {
         desk.worker.set_field(id, "value", json!(7));
         desk.settle().await;
         assert_eq!(value(&rescue), 7);
-        fs::write(&gauge, code).unwrap();
+        assert_eq!(fs::read_to_string(&active).unwrap(), newer(1));
+        write(&active, 1);
         desk.rest().await;
         assert_eq!((desk.value(), value(&rescue)), (7, 7));
-        assert_eq!(fs::read(&active).unwrap(), original);
         assert_eq!(desk.open(&active).await, Ok(active));
         assert_eq!(desk.value(), 1);
     }
@@ -2576,10 +2568,8 @@ mod tests {
             "globals":{"Level":{"node":"g", "port":"value"}}
         }})
         .to_string();
-        fs::write(&active, &old).unwrap();
-        let gauge = root.join("nodes/gauge.js");
-        let code = fs::read_to_string(&gauge).unwrap();
-        fs::write(&gauge, "export default {").unwrap();
+        fs::write(&active, "{").unwrap();
+        let code = fs::read_to_string(root.join("nodes/gauge.js")).unwrap();
         let mut desk = Desk::start(&root).await;
         assert_eq!(desk.save_as(&active, true).await, other(UNLOADED));
         fs::write(root.join("nodes/spare.js"), &code).unwrap();
@@ -2588,7 +2578,7 @@ mod tests {
         desk.settle().await;
         assert!(desk.worker.never_loaded() && !desk.worker.unsaved());
 
-        fs::write(&gauge, code).unwrap();
+        fs::write(&active, &old).unwrap();
         desk.until(|desk| !desk.worker.never_loaded()).await;
         desk.settle().await;
         assert!(desk.worker.sound() && !desk.worker.unsaved());
@@ -2826,15 +2816,16 @@ mod tests {
             assert_eq!(desk.worker.project_warning, None);
             assert_eq!(json(&next)["project"], json!(two));
             let file = bare.join("workspace.json");
-            let text = line(&file);
+            line(&file);
             let mut desk = Desk::start(&bare).await;
             assert_eq!(desk.worker.snapshot.project.root, bare);
             assert!(desk.worker.project_warning.is_some());
-            let error = desk.worker.workspace_error.as_ref().unwrap();
-            assert!(error.contains("missing library node"), "{error}");
-            desk.worker.save_workspace(Layout::default());
-            desk.rest().await;
-            assert_eq!(fs::read_to_string(&file).unwrap(), text);
+            assert_eq!(desk.worker.workspace_error, None);
+            desk.add("@gemma/basics#number");
+            desk.settle().await;
+            assert_eq!((value(&file), graph(&file).nodes.len()), (5, 2));
+            assert_eq!(graph(&file).nodes[0].kind, "gauge");
+            assert_eq!(json(&file)["project"], json!(gone));
         }
     }
 

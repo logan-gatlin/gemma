@@ -1038,6 +1038,23 @@
       input_components: components, outputs: {} };
   }
 
+  function misfits(kind, overrides) {
+    const { config, validate } = definitions.get(kind);
+    const holds = (keys) => {
+      const settings = keys.map((key) => [key, overrides[key]]);
+      try {
+        validate({ ...config, ...Object.fromEntries(settings) });
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    const keys = Object.keys(overrides);
+    let fit = keys.filter((key) => Object.hasOwn(config, key));
+    if (!holds(fit)) fit = fit.reduce((kept, key) => holds([...kept, key]) ? [...kept, key] : kept, []);
+    return keys.filter((key) => !fit.includes(key));
+  }
+
   function freezeTree(value) {
     if (value !== null && typeof value === "object" && !Object.isFrozen(value)) {
       for (const child of Array.isArray(value) ? value : Object.values(value)) {
@@ -1445,6 +1462,7 @@
     if (def.remembers) {
       context.previous = previous;
       context.changed = key => previous !== null && !sameValue(previous.inputs[key], inputs[key]);
+      context.rises = key => previous?.inputs[key] === false && inputs[key] === true;
       context.saveState = value => { draft.state = freezeTree(snapshot(value, id + ".state")); };
     }
     if (def.stateful) {
@@ -2686,6 +2704,8 @@
         return register(arg, module.default, payload);
       case "recoverPorts":
         return recoverPorts();
+      case "misfits":
+        return JSON.stringify(misfits(arg, config));
       case "inputs":
         return JSON.stringify(resolveInputs(arg, config, values, dimensions));
       case "outputs": {

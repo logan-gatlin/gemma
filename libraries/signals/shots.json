@@ -10,9 +10,6 @@
   "rising-edge": {
     "wired": {"inputs": {"value": {"node": "compare", "inputs": {"a": {"node": "pulse", "port": "value", "config": {"rate": 1}}, "b": 0.5}}}, "at": 3.3}
   },
-  "falling-edge": {
-    "wired": {"inputs": {"value": {"node": "compare", "inputs": {"a": {"node": "pulse", "port": "value", "config": {"rate": 1}}, "b": 0.5}}}, "at": 3.3}
-  },
   "counter": {
     "counted": {"inputs": {"count": {"node": "compare", "inputs": {"a": {"node": "pulse", "port": "value", "config": {"rate": 2}}, "b": 0.5}}}, "at": 6.1}
   },

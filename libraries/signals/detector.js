@@ -1,7 +1,7 @@
 import { signalUI } from "./display.js";
 import { boolean, input, number } from "@gemma/core";
 
-export function detector(name, shape, test, description, icon, edge = "change") {
+export function detector(name, shape, fires, description, icon, edge = "change") {
   return {
     name, description, icon, accent: signalUI.timing, tags: ["edge", "change", "pulse"],
     stateful: true,
@@ -9,9 +9,10 @@ export function detector(name, shape, test, description, icon, edge = "change") 
     validate: { width: n => Number.isFinite(n) && n > 0 },
     outputs: { value: boolean() },
     labels: { inputs: { width: "Pulse length", ...(edge !== "change" && { value: "Signal" }) }, outputs: { value: "Pulse" } },
-    execute({ inputs, previous, changed, tick, ticksForMs, saveState, recordTrace }) {
+    execute(context) {
+      const { inputs, previous, changed, tick, ticksForMs, saveState, recordTrace } = context;
       let until = previous?.state ?? 0;
-      if (changed("value") && test(previous.inputs.value, inputs.value)) {
+      if (fires(context)) {
         if (!(inputs.width > 0)) throw RangeError("Pulse width must be positive");
         until = tick + ticksForMs(inputs.width);
         if (!Number.isSafeInteger(until)) throw RangeError("Pulse width exceeds simulation time range");

@@ -289,7 +289,6 @@ enum Drag {
 struct CardData<'a> {
     id: &'a str,
     spec: &'a gemma::Interface,
-    locked: bool,
     display: Option<&'a display::Display>,
     layout: &'a CardLayout,
 }
@@ -750,6 +749,10 @@ impl Editor {
             Reply::Edited { fitted, .. } => fitted.take(),
             _ => None,
         };
+        let note = match &mut reply {
+            Reply::Edited { note, .. } | Reply::Ready { note, .. } => note.take(),
+            _ => None,
+        };
         let mut dissolved = Vec::new();
         let mut grouped = None;
         let mut named = None;
@@ -834,9 +837,6 @@ impl Editor {
         if package {
             self.package_result(cx);
         }
-        if edited {
-            self.cancel_locked_controls();
-        }
         if stopped {
             self.resume_draft(cx);
         } else if submitted {
@@ -882,6 +882,9 @@ impl Editor {
             if first_run {
                 self.selected.extend(self.order.last().cloned());
             }
+        }
+        if let Some(note) = note {
+            self.action_error = Some((self.pointer, note));
         }
         if refresh_ports {
             self.controls
@@ -1070,7 +1073,6 @@ impl Editor {
         CardData {
             id,
             spec: &self.worker.snapshot.interfaces[id],
-            locked: self.worker.config_locked(id),
             display: self.worker.previews.displays.get(id).map(|d| &**d),
             layout: &self.layouts[id],
         }
@@ -1081,7 +1083,6 @@ impl Editor {
         Some(CardData {
             id: kind,
             spec: &definition.interface,
-            locked: false,
             display: Some(&definition.display),
             layout: self.library_layouts.get(kind)?,
         })

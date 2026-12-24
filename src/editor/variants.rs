@@ -150,37 +150,12 @@ pub struct Fitted {
     from: Pos,
     cards: Vec<String>,
     pub layout: Layout,
-    note: Option<String>,
 }
 
 impl Fitted {
     pub fn arrival(&self) -> Option<(&str, Pos)> {
         self.at.map(|at| (&*self.main, at))
     }
-}
-
-fn plural(count: usize, one: &str, many: &str) -> String {
-    match count {
-        1 => format!("1 {one}"),
-        n => format!("{n} {many}"),
-    }
-}
-
-fn lost(settings: usize, cables: usize) -> Option<String> {
-    let parts = [
-        (settings, "setting", "settings"),
-        (cables, "cable", "cables"),
-    ];
-    let parts = parts.into_iter().filter(|(count, ..)| *count > 0);
-    let parts: Vec<_> = parts
-        .map(|(count, one, many)| plural(count, one, many))
-        .collect();
-    (!parts.is_empty()).then(|| {
-        format!(
-            "The nodes have changed since someone saved this variant. It came without {}.",
-            parts.join(" and ")
-        )
-    })
 }
 
 impl Fit {
@@ -205,13 +180,8 @@ impl Fit {
         }
         let (mut clip, main) = (saved.workspace, saved.main);
         clip.resolve(doc, catalog)?;
-        let mut settings = 0;
-        for node in &mut clip.graph.nodes {
+        for node in &clip.graph.nodes {
             catalog.ensure(doc, &node.kind)?;
-            let known = &catalog.entries[&node.kind].interface.config;
-            let count = node.config.len();
-            node.config.retain(|key, _| known.contains_key(key));
-            settings += count - node.config.len();
         }
         clip.layout.complete(&clip.graph);
         let root = catalog.sources.project.root.clone();
@@ -246,7 +216,6 @@ impl Fit {
         }
         let [places, _] = clip.layout.places();
         let from = places.get(&anchor).copied().unwrap_or_default();
-        let wires = clip.graph.connections.clone();
         let ids = if let Some(id) = &seat {
             clip.layout.forget(std::slice::from_ref(&main));
             doc.refit(clip.graph, &main, id).inspect_err(|_| {
@@ -260,15 +229,6 @@ impl Fit {
             doc.record_brought(&ids[&main], &ids, vec![]);
             ids
         };
-        let there = |wire: &Connection| {
-            let end = |end: &Endpoint| Endpoint {
-                node: ids[&end.node].clone(),
-                port: end.port.clone(),
-            };
-            let (from, to) = (end(&wire.from), end(&wire.to));
-            doc.graph.connections.contains(&Connection { from, to })
-        };
-        let cables = wires.iter().filter(|wire| !there(wire)).count();
         clip.layout.rename(&ids);
         let node = ids[&main].clone();
         let main = ids[&anchor].clone();
@@ -285,7 +245,6 @@ impl Fit {
             from,
             cards,
             layout: clip.layout,
-            note: lost(settings, cables),
         })
     }
 }
@@ -299,13 +258,9 @@ impl Editor {
             at,
             from,
             cards,
-            note,
             ..
         } = fitted;
         self.variants.wear(&node, name);
-        if let Some(note) = note {
-            self.action_error = Some((self.pointer, note));
-        }
         if let Some(at) = at {
             self.positions.insert(main.clone(), at);
             if !self.order.contains(&main) {

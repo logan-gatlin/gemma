@@ -35,10 +35,10 @@ export default {
   },
   validate: { duration: ms => Number.isFinite(ms) && ms > 0 },
   outputs: { progress: number() },
-  execute({ inputs, config, previous, tick, simulationHz, saveState }) {
+  execute({ inputs, config, previous, rises, tick, simulationHz, saveState }) {
     const { start, reset, duration } = inputs;
     const held = start || config.startPressed;
-    const pressed = (start && !previous?.inputs.start) ||
+    const pressed = rises("start") ||
       (config.startPressed && !previous?.config.startPressed);
     let first = previous?.state ?? null;
     if (reset || config.resetPressed) first = null;

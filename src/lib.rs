@@ -149,6 +149,14 @@ impl ArrayLength {
 }
 
 impl Shape {
+    pub const NULL: Self = Self::Literal {
+        literal: Literal::Null,
+    };
+
+    pub fn is_open(&self) -> bool {
+        [Self::Any, Self::NULL].contains(self)
+    }
+
     pub fn accepts(&self, output: &Shape) -> bool {
         let mut dims = Dimensions::new();
         if !self.clone().match_source(output, true, &mut dims) {

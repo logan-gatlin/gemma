@@ -1000,10 +1000,9 @@ impl Editor {
                         display.input.get(name).and_then(rgb_values).map(packed),
                         cx,
                     )
-                    .when(
-                        card.locked || display.driven.contains_key(&target.key),
-                        |s| locked_field(s.opacity(0.75), cx),
-                    )
+                    .when(display.driven.contains_key(&target.key), |s| {
+                        locked_field(s.opacity(0.75), cx)
+                    })
                 } else {
                     let id = format!("input:{name}");
                     let reading = display.readouts.get(&id).map(String::as_str);
@@ -1573,7 +1572,7 @@ impl Editor {
                 controls.child(row().px(u(6.)).child(self.slider(
                     field,
                     fraction,
-                    driven.is_none() && !card.locked,
+                    driven.is_none(),
                     scale,
                     cx,
                 )))
@@ -1662,11 +1661,6 @@ impl Editor {
                 );
             }
             return locked_field(element, cx);
-        }
-        if card.locked && !matches!(widget, Details { .. }) {
-            let preview = matches!(widget, ColorEditor { .. })
-                || matches!(widget, Surface(s) if s.root.drag.is_some());
-            return locked_field(element.when(!preview, |s| s.opacity(0.55)), cx);
         }
         element.on_mouse_down(
             MouseButton::Left,

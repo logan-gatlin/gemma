@@ -7,10 +7,12 @@ use serde_json::json;
 use std::collections::{BTreeMap, HashSet};
 
 mod clipboard;
+mod fit;
 mod groups;
 mod variants;
 
 pub use clipboard::excerpt;
+pub use fit::Loose;
 pub use groups::{LONGEST_NAME, NEW_PORT, TOO_FEW, dissolve};
 pub use variants::Brought;
 
@@ -19,6 +21,8 @@ pub struct Document {
     pub graph: Graph,
     pub(super) next_id: usize,
     pub(super) brought: Vec<Brought>,
+    pub(super) loose: Loose,
+    pub(super) note: Option<String>,
 }
 
 pub fn shape_label(shape: &Shape) -> String {
@@ -105,7 +109,7 @@ pub fn socket_label(shape: &Shape, wiring: bool) -> String {
     }
 }
 
-fn describe(error: Error) -> String {
+pub(super) fn describe(error: Error) -> String {
     match error {
         Error::Graph(GraphError::Mismatch {
             from,
@@ -217,6 +221,17 @@ fn prune_weights(candidate: &mut Graph, specs: &BTreeMap<String, Interface>) {
 }
 
 impl Document {
+    pub fn new(live: LiveGraph) -> Self {
+        Self {
+            live,
+            graph: Graph::default(),
+            next_id: 1,
+            brought: vec![],
+            loose: Loose::default(),
+            note: None,
+        }
+    }
+
     #[cfg(test)]
     pub async fn demo() -> Result<Self, Box<dyn std::error::Error>> {
         let mut engine =
@@ -227,12 +242,10 @@ impl Document {
             project.register(&mut engine, name)?;
         }
         let graph = super::workspace::Workspace::starter().graph;
-        Ok(Self {
-            live: engine.live(&graph)?,
-            next_id: graph.nodes.len() + 1,
-            brought: vec![],
-            graph,
-        })
+        let mut doc = Self::new(engine.live(&graph)?);
+        doc.next_id = graph.nodes.len() + 1;
+        doc.graph = graph;
+        Ok(doc)
     }
 
     pub(super) fn commit(&mut self, candidate: Graph, removing: bool) -> Result<(), String> {
@@ -270,6 +283,7 @@ impl Document {
                             Some((id.clone(), shape.clone()))
                         })
                         .collect();
+                    self.loose.keep(&candidate);
                     self.graph = candidate;
                     return Ok(());
                 }
@@ -462,7 +476,9 @@ impl Document {
                 candidate.connections.push(wire);
             }
         }
+        let cables = self.graph.connections.len();
         self.commit(candidate, true)?;
+        self.note = fit::left_out(0, cables - self.graph.connections.len());
         self.next_id += 1;
         Ok(new_id)
     }
@@ -729,12 +745,8 @@ mod tests {
             ],
         }))
         .unwrap();
-        let mut doc = Document {
-            live: engine.live(&graph).unwrap(),
-            next_id: 1,
-            graph,
-            brought: vec![],
-        };
+        let mut doc = Document::new(engine.live(&graph).unwrap());
+        doc.graph = graph;
         let wired = |doc: &Document, node: &str| {
             let wires = doc.graph.connections.iter();
             let wires = wires.filter(|wire| wire.to.node == node);

@@ -616,7 +616,7 @@ mod tests {
             "@gemma/signals",
             "Signals",
             "Route signals, detect events and remember state",
-            "Changed changed, Counter counter, Delay delay, Falling Edge falling-edge, Hold hold, \
+            "Changed changed, Counter counter, Delay delay, Hold hold, \
              Previous previous, Rising Edge rising-edge, Sample sample, Switch switch",
         ),
         (

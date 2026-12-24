@@ -70,7 +70,7 @@ impl Editor {
     }
 
     pub(in crate::editor) fn record_edit(&mut self, next: &worker::Snapshot) {
-        self.with_history(None, |history, view| history.record_edit(&next.graph, view));
+        self.with_history(None, |history, view| history.record_edit(next, view));
     }
 
     pub(in crate::editor) fn before_file(&mut self) -> Former {

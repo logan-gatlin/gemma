@@ -13,10 +13,9 @@ export default {
   inputs: { count: boolean(), reset: role("optional", input(boolean(), false)) },
   outputs: { value: number() },
   labels: { outputs: { value: "Total" } },
-  execute({ inputs, previous }) {
+  execute({ inputs, previous, rises }) {
     const count = previous?.outputs.value ?? 0;
-    const rising = inputs.count === true && previous?.inputs.count !== true;
-    return { value: inputs.reset ? 0 : count + (rising ? 1 : 0) };
+    return { value: inputs.reset ? 0 : count + (rises("count") ? 1 : 0) };
   },
   display({ output }) {
     const face = instruments.counter(output("value"));

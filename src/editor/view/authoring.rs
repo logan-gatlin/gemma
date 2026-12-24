@@ -363,7 +363,7 @@ impl Editor {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.worker.config_locked(id) || self.file_bar.read(cx).opening() {
+        if self.file_bar.read(cx).opening() {
             return;
         }
         let Some(definition) = self.node_definition(id) else {

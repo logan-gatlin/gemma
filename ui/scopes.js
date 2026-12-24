@@ -145,18 +145,16 @@ function scopes(pathPoint) {
       }
       channel(1, p.input(30), mint);
       channel(2, p.output(72), "#ffda50");
-      const rise = edge === "rise";
-      if (rise || edge === "fall") {
-        const sign = rise ? 1 : -1;
-        const starts = visible.flatMap((row, i) => i && visible[i - 1][1] === !rise && row[1] === rise ? [x(row[0])] : []);
+      if (edge === "rise") {
+        const starts = visible.flatMap((row, i) => i && visible[i - 1][1] === false && row[1] === true ? [x(row[0])] : []);
         let marks = "";
         starts.forEach((at, i) => {
           const room = Math.min(at - (starts[i - 1] ?? -Infinity), (starts[i + 1] ?? Infinity) - at);
           const r = Math.min(5, Math.round(45 * room) / 100);
-          if (r > 1) marks += `M${pathPoint(at - r, 30 + 0.9 * r * sign)}h${2 * r}l${-r} ${-1.8 * r * sign}Z`;
+          if (r > 1) marks += `M${pathPoint(at - r, 30 + 0.9 * r)}h${2 * r}l${-r} ${-1.8 * r}Z`;
         });
         if (marks) p.draw.path(marks, { fill: amber });
-        p.path(rise ? "M9 53h7v-11h7M12.5 48.5l3.5-3.5 3.5 3.5" : "M9 42h7v11h7M12.5 46.5l3.5 3.5 3.5-3.5", amber, 1.7);
+        p.path("M9 53h7v-11h7M12.5 48.5l3.5-3.5 3.5 3.5", amber, 1.7);
       }
       p.text(left, 106, "−" + span + "s", low, 11, "start", 38, false);
       p.text((left + right) / 2, 106, "−" + span / 2 + "s", low, 11, "middle", 38, false);

@@ -582,10 +582,9 @@ impl Engine {
         pass: Pass,
     ) -> Result<(Interface, crate::graph::InputShapes), Error> {
         let node = step.node;
-        let mut shapes =
-            step.input_shapes(&interface.inputs, upstream, matches!(pass, Pass::Infer))?;
+        let mut shapes = step.input_shapes(&interface, upstream, matches!(pass, Pass::Infer))?;
         if let Some((port, shape)) = &step.retained
-            && shapes.actual.get(port) == Some(&crate::Shape::Any)
+            && shapes.actual.get(port) == Some(&crate::Shape::NULL)
         {
             shapes.actual.insert(port.clone(), shape.clone());
             interface.retained_type = Some(shape.clone());
@@ -780,6 +779,11 @@ impl LiveGraph {
             self.engine
                 .resolve_request(kind, kind, json!(["preview", kind, interface]))?;
         Ok((interface, display))
+    }
+
+    pub fn misfits(&mut self, kind: &str, config: &Values) -> Result<Vec<String>, Error> {
+        let result = self.engine.request(json!(["misfits", kind, config]));
+        decode(result.map_err(Error::Execution)?)
     }
 
     pub fn validation(&self, overlay: Option<(&Path, &str)>) -> Result<Self, Error> {

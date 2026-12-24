@@ -234,10 +234,11 @@ mod tests {
         assert_eq!(order[..2], ["number-6", "group-7"]);
         assert_eq!(expanded.iter().next().unwrap().node, "number-6");
 
-        let nodes = doc.graph.nodes.len();
         let missing = json!({"version":1, "graph":{"nodes":[{"id":"n", "kind":"no-such-node"}]}});
-        assert!(paste(&missing).make(&mut doc, &mut catalog).is_err());
-        assert_eq!(doc.graph.nodes.len(), nodes);
+        let pasted = paste(&missing).make(&mut doc, &mut catalog).unwrap();
+        let mut nodes = doc.graph.nodes.iter();
+        let node = nodes.find(|node| pasted.cards.contains(&node.id)).unwrap();
+        assert!(catalog.entries[&node.kind].rejected.is_some());
     }
 
     #[test]

@@ -21,7 +21,7 @@ use super::{
     clipboard::{Paste, Pasted},
     controls::NumberDraft,
     display::Display,
-    document::{Brought, Document},
+    document::{Brought, Document, Loose},
     groups::Inside,
     history::{Parts, Way},
     packages::Action,
@@ -37,6 +37,7 @@ pub(super) use file::{Arrival, Fate, close};
 pub struct Snapshot {
     pub project: Arc<gemma::Project>,
     pub graph: Graph,
+    pub loose: Loose,
     pub interfaces: BTreeMap<String, Interface>,
     pub routes: Routes,
     pub insides: HashMap<String, Inside>,
@@ -48,6 +49,7 @@ impl Snapshot {
         Self {
             project: catalog.sources.project.clone(),
             graph: doc.graph.clone(),
+            loose: doc.loose.clone(),
             interfaces: doc.interfaces(&routes),
             insides: Inside::of_all(&doc.graph, &routes),
             routes,
@@ -246,6 +248,7 @@ pub enum Reply {
         controls: Option<Box<Previews>>,
         workspace: Result<Layout, String>,
         first_run: bool,
+        note: Option<String>,
         warning: Option<String>,
         library: Library,
         snapshot: Snapshot,
@@ -263,6 +266,7 @@ pub enum Reply {
         fitted: Option<Box<Fitted>>,
         faces: BTreeMap<String, Arc<Display>>,
         port: Option<Box<Endpoint>>,
+        note: Option<String>,
         error: Option<String>,
     },
     Layout {
@@ -461,6 +465,7 @@ fn evaluate(doc: &mut Document, catalog: &mut Catalog, edit: Edit) -> Reply {
         fitted,
         faces: BTreeMap::new(),
         port,
+        note: doc.note.take(),
         error: result.err(),
     }
 }
@@ -517,12 +522,12 @@ fn run(
     let saved = revision.parse();
     let first_run = matches!(saved, Ok(None));
     let workspace = saved.and_then(|saved| {
-        let workspace = saved.unwrap_or_else(Workspace::starter);
-        match workspace.apply(&mut doc, &mut catalog) {
-            Ok(applied) => Ok(applied.layout),
-            Err(_) if first_run => Ok(Layout::default()),
-            Err(error) => Err(error),
-        }
+        let starter = || Some(Workspace::starter()).filter(|w| catalog.runs(&w.graph));
+        let Some(workspace) = saved.or_else(starter) else {
+            return Ok(Layout::default());
+        };
+        let applied = workspace.apply(&mut doc, &mut catalog)?;
+        Ok(applied.layout)
     });
     let mut painter = Painter::default();
     replies.unbounded_send(Reply::Ready {
@@ -531,6 +536,7 @@ fn run(
             .ok()
             .map(Box::new),
         workspace,
+        note: doc.note.take(),
         warning: warning.or(restore_warning),
         library: catalog.entries.clone(),
         snapshot: Snapshot::new(&doc, &catalog),
@@ -570,6 +576,7 @@ fn refreshed(doc: &Document, catalog: &Catalog, replacement: Option<Replacement>
         fitted: None,
         faces: BTreeMap::new(),
         port: None,
+        note: None,
         error: None,
         replacement,
     }
@@ -587,11 +594,11 @@ struct Restart {
 
 impl Restart {
     fn run(mut self, paths: Paths, replies: &Replies) -> Result<(), Box<dyn std::error::Error>> {
-        let saved = Workspace::capture(
+        let saved = Parts::of(
             &self.graph,
             &self.catalog.entries,
             &Default::default(),
-            Layout::default(),
+            None,
         );
         let (mut doc, mut catalog) = Catalog::open(self.files)?;
         for (key, entry) in &catalog.entries {
@@ -605,7 +612,7 @@ impl Restart {
                 return Err(rejected.trace.to_string().into());
             }
         }
-        saved.apply(&mut doc, &mut catalog)?;
+        saved.restore(&mut doc, &mut catalog)?;
         doc.next_id = self.next_id;
         doc.brought = self.brought;
         self.catalog = catalog;
@@ -817,6 +824,7 @@ fn serve(
                     let pending = layouts(&mut doc, None, None);
                     let library = catalog.entries.clone();
                     let snapshot = Snapshot::new(&doc, &catalog);
+                    let note = doc.note.take();
                     if paint
                         .send(Box::new(move |painter| {
                             let (controls, error) = match pending(painter) {
@@ -835,6 +843,7 @@ fn serve(
                                 fitted: None,
                                 faces: BTreeMap::new(),
                                 port: None,
+                                note,
                                 error,
                             })
                         }))
@@ -853,7 +862,7 @@ fn serve(
                 Ok(files) if files.needs_restart(&catalog.sources) => {
                     let restart = Restart {
                         catalog: catalog.clone(),
-                        graph: doc.graph.clone(),
+                        graph: doc.loose.whole(&doc.graph).into_owned(),
                         next_id: doc.next_id,
                         brought: doc.brought.clone(),
                         files,
@@ -1069,7 +1078,6 @@ pub struct Worker {
     restore: bool,
     pub workspace_error: Option<String>,
     pub save_error: Option<String>,
-    locked: HashSet<String>,
     pending: VecDeque<(Stamp, Edit)>,
     step: u64,
     trace: Trace,
@@ -1172,7 +1180,6 @@ impl Worker {
                 restore: false,
                 workspace_error: None,
                 save_error: None,
-                locked: HashSet::new(),
                 pending: VecDeque::new(),
                 step: 0,
                 trace: Trace::None,
@@ -1252,11 +1259,6 @@ impl Worker {
     }
 
     pub fn queue(&mut self, edit: Edit) {
-        if let Edit::Set { id, .. } | Edit::Action { id, .. } = &edit
-            && self.config_locked(id)
-        {
-            return;
-        }
         if !matches!(
             edit,
             Edit::Set { .. } | Edit::Action { .. } | Edit::Transport(_)
@@ -1358,28 +1360,15 @@ impl Worker {
             .unwrap_or(self.status.running)
     }
 
-    pub fn config_locked(&self, id: &str) -> bool {
-        self.locked.contains(id)
-    }
-
     fn reconcile_config(&mut self) {
-        self.locked.clear();
-        for node in &self.snapshot.graph.nodes {
-            if self.library[&node.kind].rejected.is_some() {
-                self.locked.insert(node.id.clone());
-            }
-        }
         self.pending.retain(|(_, edit)| {
             if let Edit::Action { id, .. } = edit {
-                return !self.locked.contains(id) && self.snapshot.interfaces.contains_key(id);
+                return self.snapshot.interfaces.contains_key(id);
             }
-            if let Edit::Set { id, values, .. } = edit {
-                if self.locked.contains(id) {
-                    return false;
-                }
-                if let Some(spec) = self.snapshot.interfaces.get_mut(id) {
-                    spec.config.extend(values.clone());
-                }
+            if let Edit::Set { id, values, .. } = edit
+                && let Some(spec) = self.snapshot.interfaces.get_mut(id)
+            {
+                spec.config.extend(values.clone());
             }
             true
         });
@@ -1390,9 +1379,6 @@ impl Worker {
     }
 
     pub fn action(&mut self, id: &str, name: &str, event: Value) -> bool {
-        if self.config_locked(id) {
-            return false;
-        }
         self.lead_action(id, name, &event);
         let moves = |event: &Value| event["gesture"] == "drag" && event["begin"] == false;
         if moves(&event)
@@ -1453,9 +1439,6 @@ impl Worker {
     }
 
     fn submit(&mut self, id: &str, mut values: Values, source: Submission) {
-        if self.config_locked(id) {
-            return;
-        }
         let Some(spec) = self.snapshot.interfaces.get_mut(id) else {
             return;
         };
@@ -1892,7 +1875,7 @@ impl Worker {
                     self.previews = *controls;
                     self.workspace_error = None;
                     self.file.iter_mut().for_each(file::File::restored);
-                } else if reloading && self.workspace_error.is_some() {
+                } else if library.is_some() && self.workspace_error.is_some() {
                     self.restore = true;
                 }
                 let touched = (setting
@@ -2103,7 +2086,7 @@ mod tests {
             let (mut worker, mut events) = Worker::start_at(paths.clone());
             worker.receive(next(&mut events).await).unwrap();
             assert!(worker.can_save());
-            assert!(worker.snapshot.graph.nodes.is_empty());
+            assert_eq!(worker.snapshot.graph.nodes.len(), 3);
             assert!(worker.library["color"].rejected.is_none());
         }
         let saved = r#"{"version":1,"graph":{"nodes":[{"id":"green","kind":"color","config":{"color":[0,1,0]}}]}}"#;
@@ -2111,7 +2094,6 @@ mod tests {
         let (mut worker, mut events) = Worker::start_at(paths);
         worker.receive(next(&mut events).await).unwrap();
         assert!(worker.can_save(), "{:?}", worker.workspace_error);
-        assert!(!worker.config_locked("green"));
         assert_eq!(worker.snapshot.interfaces.len(), 1);
         assert_eq!(
             worker.snapshot.interfaces["green"].config["color"],
@@ -2156,15 +2138,9 @@ mod tests {
         fs::write(&file, original).unwrap();
         let (mut worker, mut events) = Worker::start_at(paths);
         worker.receive(next(&mut events).await).unwrap();
-        assert!(!worker.can_save());
-        assert!(
-            worker
-                .workspace_error
-                .as_ref()
-                .unwrap()
-                .contains("new-source")
-        );
-        worker.save_workspace(Layout::default());
+        assert!(worker.can_save(), "{:?}", worker.workspace_error);
+        let kind = &worker.snapshot.graph.nodes[0].kind;
+        assert!(worker.library[kind].rejected.is_some());
         fs::write(
             folder.path().join("library/new-source.js"),
             r#"export default {name:"New source",outputs:{v:number()},execute:()=>({v:5})}"#,
@@ -2172,10 +2148,33 @@ mod tests {
         .unwrap();
         worker.receive(next(&mut events).await).unwrap();
         drain(&mut worker, &mut events, &["late".into()]).await;
-        assert!(worker.can_save(), "{:?}", worker.workspace_error);
-        assert!(worker.snapshot.interfaces.contains_key("late"));
-        assert_eq!(worker.snapshot.graph.nodes.len(), 1);
+        assert!(worker.snapshot.interfaces["late"].outputs.contains_key("v"));
         assert_eq!(fs::read_to_string(&file).unwrap(), original);
+    }
+
+    #[tokio::test]
+    async fn a_project_opens_without_what_no_longer_fits_and_says_so() {
+        let (folder, paths) = Paths::fixture();
+        let file = folder.path().join("workspace.json");
+        let saved = r#"{"version":1,"graph":{
+            "nodes":[{"id":"a","kind":"number","config":{"value":4,"gone":1}},{"id":"b","kind":"math"}],
+            "connections":[{"from":{"node":"a","port":"gone"},"to":{"node":"b","port":"a"}}]}}"#;
+        std::fs::write(&file, saved).unwrap();
+        let (mut worker, mut events) = Worker::start_at(paths);
+        let reply = next(&mut events).await;
+        let Reply::Ready { note, .. } = &reply else {
+            panic!("not open");
+        };
+        assert_eq!(
+            note.as_deref(),
+            Some("Left out 1 setting and 1 cable that no longer fit.")
+        );
+        worker.receive(reply).unwrap();
+        assert!(worker.can_save());
+        let graph = &worker.snapshot.graph;
+        assert!(graph.nodes[0].config.keys().eq(["value"]));
+        assert!(graph.connections.is_empty());
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), saved);
     }
 
     #[tokio::test]
@@ -2265,7 +2264,6 @@ mod tests {
         for bad in [
             r#"{"version":1,"graph":"#,
             r#"{"version":33,"graph":{"nodes":[]}}"#,
-            r#"{"version":1,"graph":{"nodes":[{"id":"bad","kind":"missing"}]}}"#,
             r#"{"version":1,"graph":{"nodes":[{"id":"n","kind":"number"}],"connections":[{"from":{"node":"missing","port":"value"},"to":{"node":"n","port":"value"}}]}}"#,
         ] {
             fs::write(&file, bad).unwrap();
@@ -3229,7 +3227,7 @@ mod tests {
         .unwrap();
         let (mut worker, mut events) = Worker::start_at(Paths { root: root.into() });
         worker.receive(next(&mut events).await).unwrap();
-        assert!(worker.workspace_error.is_some());
+        assert!(worker.workspace_error.is_none());
         assert!(worker.library["label"].rejected.is_some());
         fs::create_dir(root.join("ui")).unwrap();
         fs::write(
@@ -3239,14 +3237,11 @@ mod tests {
         .unwrap();
         worker.receive(next(&mut events).await).unwrap();
         drain(&mut worker, &mut events, &["n".into()]).await;
-        assert!(
-            worker.workspace_error.is_none(),
-            "{:?}",
-            worker.workspace_error
-        );
-        assert_eq!(worker.snapshot.graph.nodes[0].id, "n");
+        assert_eq!(worker.reload_error, None);
+        let node = &worker.snapshot.graph.nodes[0];
+        assert_eq!(node.id, "n");
+        assert!(worker.library[&node.kind].rejected.is_none());
         assert!(worker.previews.displays["n"].error.is_none());
-        assert!(!worker.config_locked("n"));
     }
 
     #[tokio::test]
@@ -3343,7 +3338,6 @@ mod tests {
                 worker.previews.displays["n"].readouts["output:value"],
                 count
             );
-            assert!(!worker.config_locked("n"));
         }
         worker.action(
             "n",
@@ -3354,13 +3348,11 @@ mod tests {
         );
         let error = worker.receive(next(&mut events).await).unwrap_err();
         assert_eq!(error, "Enter a time, for example 250ms or 1.5s.");
-        assert!(!worker.config_locked("n"));
         worker.action("n", "invalid", serde_json::json!({}));
         let error = worker.receive(next(&mut events).await).unwrap_err();
         assert!(error.contains("count"), "{error}");
         drain(&mut worker, &mut events, &ids).await;
         assert_eq!(worker.snapshot.interfaces["n"].config["count"], 3);
-        assert!(!worker.config_locked("n"));
     }
 
     async fn reload(
@@ -3455,9 +3447,8 @@ mod tests {
         worker.receive(next(&mut events).await).unwrap();
         worker.request(ids.clone(), None);
         assert!(worker.state == State::Reloading);
-        worker.set_field("color-1", "color", serde_json::json!([0, 1, 0]));
+        worker.set_field("color-1", "color", serde_json::json!([0, 0.35, 0.25]));
         worker.receive(next(&mut events).await).unwrap();
-        assert!(worker.pending.is_empty());
         drain(&mut worker, &mut events, &ids).await;
         assert!(worker.reload_error.is_none());
         assert!(
@@ -3469,11 +3460,9 @@ mod tests {
                 .contains("color.js")
         );
         assert!(worker.library.values().any(|t| t.metadata.name == "Found"));
-        assert!(worker.config_locked("color-1"));
-        assert!(!worker.config_locked("mix-3"));
-        worker.set_field("color-1", "color", serde_json::json!([0, 1, 0]));
-        assert!(worker.pending.is_empty());
-        assert_eq!(worker.snapshot.interfaces["color-1"].config["color"][0], 1);
+        assert_eq!(worker.previews.displays["mix-3"].output["mean"][0], 0.1);
+        worker.set_field("color-1", "color", serde_json::json!([1, 0.35, 0.25]));
+        drain(&mut worker, &mut events, &ids).await;
         assert_eq!(worker.previews.displays["mix-3"].output["mean"][0], 0.6);
         fs::write(library.join("invalid.js"), [0xff, 0xfe]).unwrap();
         fs::create_dir(library.join("mixer")).unwrap();
@@ -3483,7 +3472,6 @@ mod tests {
         reload(&mut worker, &mut events, &ids).await;
         assert!(worker.reload_error.is_none());
         assert_eq!(worker.previews.displays["mix-3"].output["mean"][1], 1.);
-        assert!(!worker.config_locked("color-1"));
         assert!(worker.library["repeat"].rejected.is_none());
         assert!(worker.library.values().any(|t| {
             t.rejected
@@ -4210,7 +4198,6 @@ mod tests {
         drain(&mut worker, &mut events, &ids).await;
         assert!(worker.scrub_readout(&field).is_none());
         assert_eq!(worker.snapshot.interfaces["n"].config["ms"], 1);
-        assert!(!worker.config_locked("n"));
     }
 
     #[tokio::test]
@@ -4307,7 +4294,6 @@ mod tests {
         assert!(worker.receive(rejected).is_err());
         worker.receive(late).unwrap();
         assert!(worker.scrub_readout(&field).is_none());
-        assert!(!worker.config_locked("n"));
         assert_eq!(worker.snapshot.interfaces["n"].config["ms"], 1099);
     }
 
@@ -4545,7 +4531,6 @@ mod tests {
         worker.scrub_field("mix-3", "weights", share(0.2), press);
         let error = worker.receive(refused).unwrap_err();
         assert!(error.contains("non-negative weights"), "{error}");
-        assert!(!worker.config_locked("mix-3"));
         for _ in 0..2 {
             assert_eq!(
                 worker.snapshot.interfaces["mix-3"].config["weights"],

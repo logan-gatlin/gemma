@@ -2,8 +2,8 @@ use super::{
     catalog::{Catalog, Library},
     controls::Target,
     display::Display,
-    document::Document,
-    worker::Worker,
+    document::{Document, describe},
+    worker::{Snapshot, Worker},
     workspace, *,
 };
 use gemma::{Graph, Interface, Node, NodeGroup, Shape, Values};
@@ -85,7 +85,7 @@ impl PartialEq for Parts {
 }
 
 impl Parts {
-    fn of(
+    pub fn of(
         graph: &Graph,
         library: &Library,
         displays: &BTreeMap<String, Arc<Display>>,
@@ -150,12 +150,10 @@ impl Parts {
         workspace::apply_names(&mut graph, catalog)?;
         graph.notes.clear();
         let next_id = workspace::find_kinds(&mut graph, doc, catalog)?;
-        for node in &mut graph.nodes {
+        for node in &graph.nodes {
             catalog.ensure(doc, &node.kind)?;
-            let known = &catalog.entries[&node.kind].interface.config;
-            node.config.retain(|key, _| known.contains_key(key));
         }
-        let old = &doc.graph;
+        let old = doc.loose.whole(&doc.graph);
         let settings = old.connections == graph.connections
             && old.groups == graph.groups
             && old.simulation_hz == graph.simulation_hz
@@ -172,9 +170,7 @@ impl Parts {
         if settings && changed.is_empty() {
             return Ok(vec![]);
         }
-        if doc.commit(graph.clone(), false).is_err() {
-            doc.commit(graph, true)?;
-        }
+        doc.loose = doc.fit(graph).map_err(describe)?;
         doc.next_id = doc.next_id.max(next_id);
         Ok(changed)
     }
@@ -420,11 +416,11 @@ impl History {
         let trip = self.trip.as_ref().map(|trip| &trip.to);
         let steps = self.past.last().or(self.future.last());
         let like = trip.or(steps.map(|step| &step.state));
-        let graph = &view.worker.snapshot.graph;
+        let snapshot = &view.worker.snapshot;
         let parts = match trip {
             Some(goal) => goal.parts.clone(),
             None => Parts::of(
-                graph,
+                &snapshot.loose.whole(&snapshot.graph),
                 &view.worker.library,
                 &view.worker.previews.displays,
                 like.map(|like| &like.parts),
@@ -448,15 +444,15 @@ impl History {
         }
     }
 
-    fn record_edit(&mut self, next: &Graph, view: &View) {
+    fn record_edit(&mut self, next: &Snapshot, view: &View) {
         let Some((step, name)) = view.worker.step_made() else {
             return;
         };
-        if self.open == Some(step) || view.worker.snapshot.graph == *next {
+        if self.open == Some(step) || view.worker.snapshot.graph == next.graph {
             return;
         }
         let before = self.state(view);
-        if before.leads_to(next, view.worker) {
+        if before.leads_to(&next.loose.whole(&next.graph), view.worker) {
             self.record(step, name, before);
         }
     }

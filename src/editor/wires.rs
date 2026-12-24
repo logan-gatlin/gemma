@@ -137,7 +137,8 @@ impl WirePath {
         let mut points = vec![from.into()];
         if let Some(y) = lane {
             let turn = pos(42., 0.) * scale;
-            let (a, b) = (point(from.x, y), point(to.x, y));
+            let middle = (from.x + to.x) * 0.5;
+            let (a, b) = (point(from.x.max(middle), y), point(to.x.min(middle), y));
             for (start, end, arm, exit) in [
                 (from, a, start_axis * (42. * scale), turn),
                 (b, to, turn * -1., end_axis * (-42. * scale)),
@@ -577,14 +578,10 @@ impl Flow {
 }
 
 impl Editor {
-    pub(super) fn wire_lane(
-        &self,
-        from: &Endpoint,
-        to: &Endpoint,
-        source: Pos,
-        shoulder: Pos,
-    ) -> Option<Pixels> {
-        if shoulder.x - px(cable::TAIL) > source.x + px(cable::BEZEL_EDGE) {
+    pub(super) fn wire_lane(&self, from: &Endpoint, to: &Endpoint) -> Option<Pixels> {
+        let source = self.try_socket_point(from, false)?;
+        let target = self.try_socket_point(to, true)?;
+        if target.x - px(cable::TAIL) > source.x + px(cable::BEZEL_EDGE) {
             return None;
         }
         let bounds = |id: &str| self.layouts[id].bounds + self.positions[id];
@@ -600,14 +597,12 @@ impl Editor {
         &self,
         start: &Endpoint,
         end: &Endpoint,
-        root: Pos,
-        tip: Pos,
         input: bool,
     ) -> Option<Pixels> {
         if input {
-            self.wire_lane(end, start, tip, root)
+            self.wire_lane(end, start)
         } else {
-            self.wire_lane(start, end, root, tip)
+            self.wire_lane(start, end)
         }
     }
 
@@ -638,7 +633,7 @@ impl Editor {
         let from = self.outlet_point(&wire.from).expect("connected output");
         let joint = self.cables.joint(&wire.to);
         let shoulder = self.socket_point(&wire.to, true) + pos(joint.shoulder, 0.);
-        let lane = self.wire_lane(&wire.from, &wire.to, from, shoulder);
+        let lane = self.wire_lane(&wire.from, &wire.to);
         self.lead(from, cable::Head::straight(shoulder), lane)
             .raised(joint.lift)
     }
@@ -712,6 +707,18 @@ mod tests {
                 } else {
                     assert!(angle * sign > 0.1);
                 }
+            }
+        }
+    }
+
+    #[test]
+    fn a_short_way_back_goes_round_without_a_kink() {
+        for x in [-60., 0., 20., 40.] {
+            let head = cable::Head::straight(pos(x, 0.));
+            let path = WirePath::to_head(pos(0., 0.), head, Some(px(-90.)), 1.);
+            for ends in path.points.windows(3) {
+                let (before, after) = (ends[1] - ends[0], ends[2] - ends[1]);
+                assert!(before.dot(after) > 0., "{x}: {ends:?}");
             }
         }
     }

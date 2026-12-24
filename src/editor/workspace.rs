@@ -4,7 +4,7 @@ use super::{
     controls::Target,
     disk::{Seen, same_file},
     display::{Display, Widget},
-    document::Document,
+    document::{Document, Loose},
     files::Failure,
     pos,
     projects::home,
@@ -223,7 +223,7 @@ pub(super) fn find_kinds(
     doc: &mut Document,
     catalog: &mut Catalog,
 ) -> Result<usize, String> {
-    catalog.recover_packages(doc, graph)?;
+    catalog.stand_in(doc, graph)?;
     let kinds = catalog
         .entries
         .iter()
@@ -231,22 +231,8 @@ pub(super) fn find_kinds(
         .collect::<BTreeMap<_, _>>();
     let mut next_id = 1;
     for node in &mut graph.nodes {
-        let portable = node.kind.as_str();
-        let key = kinds
-            .get(portable)
-            .ok_or_else(|| format!("{} uses missing library node {:?}", node.id, node.kind))?;
-        let definition = &catalog.entries[*key];
-        if !portable.contains('#')
-            && definition.listed
-            && definition.rejected.as_ref().is_some_and(|r| r.placeholder)
-        {
-            return Err(format!(
-                "Fix {} to load {}",
-                catalog.sources.path(portable).display(),
-                node.id
-            ));
-        }
-        clear_presses(&definition.display.widgets, &mut node.config);
+        let key = kinds[&*node.kind];
+        clear_presses(&catalog.entries[key].display.widgets, &mut node.config);
         node.kind.clone_from(key);
     }
     let nodes = graph.nodes.iter().map(|node| &node.id);
@@ -391,9 +377,10 @@ impl Workspace {
             for node in &self.graph.nodes {
                 catalog.ensure(doc, &node.kind)?;
             }
-            doc.commit(self.graph, false)?;
+            doc.admit(self.graph)?;
             doc.next_id = next_id;
             doc.brought.clear();
+            doc.loose = Loose::default();
         }
         Ok(Applied {
             layout: self.layout,

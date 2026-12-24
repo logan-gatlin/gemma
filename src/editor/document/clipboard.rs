@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-use gemma::{Connection, Endpoint, Graph, Interface, Metadata, Shape};
+use gemma::{Connection, Endpoint, Graph, Interface, Metadata};
 
 use super::{
     Document,
@@ -31,7 +31,7 @@ pub fn excerpt<'a>(
         let port = kinds(&node.kind)?.retain_on_disconnect.as_ref()?;
         let kept = graph.retained_types.get(&node.id);
         let shape = kept.or_else(|| specs.get(&node.id)?.outputs.get(port))?;
-        (*shape != Shape::Any).then(|| (node.id.clone(), shape.clone()))
+        (!shape.is_open()).then(|| (node.id.clone(), shape.clone()))
     });
     let mut part = Graph {
         retained_types: types.collect(),
@@ -55,7 +55,7 @@ impl Document {
         feeds: Vec<Connection>,
     ) -> Result<HashMap<String, String>, String> {
         let (graph, ids, next_id) = self.merge(self.graph.clone(), clip, None, canvas, feeds)?;
-        self.commit(graph, true)?;
+        self.admit(graph)?;
         self.next_id = next_id;
         Ok(ids)
     }
@@ -144,7 +144,7 @@ impl Document {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use gemma::Values;
+    use gemma::{Shape, Values};
     use serde_json::json;
 
     fn port(node: &str, port: &str) -> Endpoint {

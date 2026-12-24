@@ -107,7 +107,7 @@ impl Desk {
             if self.worker.travels() {
                 trip = self.history.arrive(error.is_none());
             } else if error.is_none() {
-                self.look(|history, view| history.record_edit(&snapshot.graph, view));
+                self.look(|history, view| history.record_edit(snapshot, view));
             }
             for (key, entry) in library.iter().flatten() {
                 if let Some(old) = self.worker.library.get(key)
@@ -499,29 +499,37 @@ async fn a_step_fits_the_code_that_the_nodes_have_now() {
     desk.press([Edit::Delete(set([&id]))]).await;
     let steps = desk.steps();
 
+    let next = |desk: &Desk, kind: &str| desk.kind("gauge").is_some_and(|next| next != kind);
+    let check = |desk: &Desk, old: Value, wired: bool| {
+        assert_eq!(desk.error, None);
+        assert_eq!(desk.setting(&id, "old"), old);
+        assert_eq!(desk.setting(&id, "kept"), json!(3));
+        let mut wires = desk.worker.snapshot.graph.connections.iter();
+        assert_eq!(wires.any(|wire| wire.from.node == id), wired);
+    };
     desk.write("gauge.js", &gauge("next: 1, kept: 1", "y"));
-    desk.until(|desk| desk.kind("gauge").is_some_and(|next| next != kind))
-        .await;
+    desk.until(|desk| next(desk, &kind)).await;
     assert_eq!(desk.steps(), steps);
     desk.go(Way::Undo).await;
-    assert_eq!(desk.error, None);
-    assert_eq!(desk.setting(&id, "kept"), json!(3));
-    assert_eq!(desk.setting(&id, "old"), Value::Null);
     assert_eq!(desk.changes.cards, set([&id]));
-    let wires = &desk.worker.snapshot.graph.connections;
-    assert!(wires.iter().all(|wire| wire.from.node != id));
+    check(&desk, Value::Null, false);
+    desk.go(Way::Redo).await;
+    desk.go(Way::Undo).await;
+    check(&desk, Value::Null, false);
+    let kind = desk.kind("gauge").unwrap();
+    desk.write("gauge.js", &gauge("old: 1, kept: 1", "x"));
+    desk.until(|desk| next(desk, &kind)).await;
+    check(&desk, json!(2), true);
+    assert_eq!(desk.steps(), [steps[0] - 1, 1]);
 
-    desk.press([Edit::Delete(set([&id]))]).await;
-    let before = (desk.picture(), desk.steps());
+    desk.go(Way::Redo).await;
     std::fs::remove_file(desk.folder.path().join("library/gauge.js")).unwrap();
     desk.until(|desk| desk.kind("gauge").is_none()).await;
-    desk.worker.queue(Edit::Travel(Way::Undo, None));
-    desk.until(|desk| desk.error.is_some()).await;
-    assert_eq!((desk.picture(), desk.steps()), before);
-    desk.write("gauge.js", &gauge("kept: 1", "y"));
-    desk.until(|desk| desk.kind("gauge").is_some()).await;
     desk.go(Way::Undo).await;
-    assert_eq!(desk.setting(&id, "kept"), json!(3));
+    check(&desk, json!(2), true);
+    desk.write("gauge.js", &gauge("old: 1, kept: 1", "x"));
+    desk.until(|desk| desk.kind("gauge").is_some()).await;
+    check(&desk, json!(2), true);
 }
 
 #[tokio::test]

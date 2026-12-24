@@ -101,7 +101,7 @@ impl Draft {
                                 muted(if self.buffer.dirty() {
                                     "Unsaved edits will be lost."
                                 } else {
-                                    "Placed nodes will keep working."
+                                    "Its cards run until this project closes."
                                 })
                                 .truncate(),
                             )

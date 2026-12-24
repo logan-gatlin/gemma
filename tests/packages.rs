@@ -392,3 +392,41 @@ fn unexpected_bun_exit_preserves_the_registered_graph_on_restart() {
         .unwrap();
     assert_eq!(live.results()["example"]["result"], 42);
 }
+
+#[test]
+fn packages_are_restored_only_when_they_changed() {
+    let folder = tempfile::tempdir_in("target").unwrap();
+    let root = folder.path().canonicalize().unwrap();
+    put(
+        &root,
+        "package.json",
+        json!({"name": "all", "workspaces": ["one"], "dependencies": {"one": "workspace:*"}}),
+    );
+    put(&root, "one/package.json", json!({"name": "one"}));
+    let mut install = gemma::bun_command().unwrap();
+    let install = install.current_dir(&root).arg("install").output().unwrap();
+    assert!(install.status.success());
+    let link = root.join("node_modules/one");
+    let lock = fs::read_to_string(root.join("bun.lock")).unwrap();
+    let changed = format!("{lock}\n");
+    let cases = [
+        (&lock, false, true),
+        (&lock, false, false),
+        (&lock, true, true),
+        (&changed, false, true),
+    ];
+    for (lock, again, runs) in cases {
+        put(&root, "bun.lock", lock);
+        fs::remove_file(&link).unwrap();
+        let restore = if again {
+            Project::reinstall
+        } else {
+            Project::restore
+        };
+        restore(&root).unwrap();
+        assert_eq!(link.exists(), runs);
+        if !runs {
+            Project::reinstall(&root).unwrap();
+        }
+    }
+}

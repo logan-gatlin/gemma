@@ -166,7 +166,9 @@ impl Editor {
             let id = &node.id;
             (!issues.is_empty()).then_some(Trouble { number, id, issues })
         });
-        troubles.collect()
+        let mut troubles: Vec<_> = troubles.collect();
+        troubles.sort_by_key(|trouble| trouble.issues[0].rank());
+        troubles
     }
 
     fn look_into(&self, group: &NodeGroup, troubles: &[Trouble<'_>]) -> Option<Glimpse> {
@@ -181,7 +183,7 @@ impl Editor {
             Some(Plate {
                 bounds: Bounds::new(view.project(bounds.origin), view.project_size(bounds.size)),
                 band,
-                trouble: trouble.and_then(|trouble| Some(trouble.issues.last()?.badge.color)),
+                trouble: trouble.and_then(|trouble| Some(trouble.issues.first()?.badge.color)),
             })
         };
         let members = group.members.iter().filter_map(|id| {
@@ -348,7 +350,7 @@ impl Editor {
             header.child(instruments::grip(scale))
         };
         let lines = [
-            issues.last().map(|issue| rgb(issue.badge.color).into()),
+            issues.first().map(|issue| rgb(issue.badge.color).into()),
             self.chosen(data).then(|| rgb(BLUE).into()),
         ];
         self.shell(Housing::Panel, data.layout, cx)

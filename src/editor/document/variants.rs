@@ -2,7 +2,7 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 
 use gemma::{Connection, Endpoint, Graph, InputGroup, Node, NodeGroup, Values};
 
-use super::{Document, describe};
+use super::{Document, describe, fit::trim};
 
 pub(super) const MISSING: &str = "That node is gone.";
 const BATCHES: usize = 100;
@@ -73,7 +73,9 @@ impl Document {
         id: &str,
         wires: &[Connection],
     ) -> Result<(), String> {
-        let spec = self.live.preview_node(node, Default::default());
+        let mut fitted = node.clone();
+        trim(&mut self.live, &mut fitted).map_err(describe)?;
+        let spec = self.live.preview_node(&fitted, Default::default());
         let spec = spec.map_err(describe)?;
         let old = self.graph.nodes.iter().find(|old| old.id == id);
         let old = old.ok_or(MISSING)?;
@@ -145,7 +147,7 @@ impl Document {
         }
         let seat = Some((main, id));
         let (graph, ids, next_id) = self.merge(graph, clip, seat, canvas.as_deref(), vec![])?;
-        self.commit(graph, true)?;
+        self.admit(graph)?;
         self.next_id = next_id;
         self.record_brought(id, &ids, displaced);
         Ok(ids)

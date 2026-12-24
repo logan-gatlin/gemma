@@ -1166,12 +1166,11 @@ async fn frames_that_carry_only_changes_add_up_to_complete_ones() {
 
 #[tokio::test]
 async fn detectors_scroll_both_edges_even_when_no_frame_saw_the_pulse() {
-    scrolls_both_edges("changed", false).await;
-    scrolls_both_edges("rising-edge", false).await;
-    scrolls_both_edges("falling-edge", true).await;
+    scrolls_both_edges("changed").await;
+    scrolls_both_edges("rising-edge").await;
 }
 
-async fn scrolls_both_edges(detector: &str, held: bool) {
+async fn scrolls_both_edges(detector: &str) {
     let mut engine = editor();
     for kind in ["boolean", detector] {
         engine
@@ -1180,12 +1179,12 @@ async fn scrolls_both_edges(detector: &str, held: bool) {
             .unwrap();
     }
     let mut graph: Graph = serde_json::from_value(json!({
-        "nodes":[{"id":"lever","kind":"boolean","config":{"value":held}},{"id":"d","kind":detector,"config":{"width":750}}],
+        "nodes":[{"id":"lever","kind":"boolean","config":{"value":false}},{"id":"d","kind":detector,"config":{"width":750}}],
         "connections":[{"from":{"node":"lever","port":"value"},"to":{"node":"d","port":"value"}}]
     })).unwrap();
     let mut live = engine.live(&graph).unwrap();
     live.advance_before(Duration::from_secs(1), 1000).unwrap();
-    graph.nodes[0].config.insert("value".into(), json!(!held));
+    graph.nodes[0].config.insert("value".into(), json!(true));
     live.update(&graph).unwrap();
     let done = live.advance_to(Duration::from_secs(2), 1001).unwrap();
     assert!(done.reached && done.continuous);
@@ -1245,11 +1244,7 @@ async fn scrolls_both_edges(detector: &str, held: bool) {
 
 #[tokio::test]
 async fn detectors_keep_their_history_when_a_cable_comes_or_goes() {
-    for (detector, held) in [
-        ("changed", false),
-        ("rising-edge", false),
-        ("falling-edge", true),
-    ] {
+    for detector in ["changed", "rising-edge"] {
         let mut engine = editor();
         for kind in ["boolean", "number", detector] {
             engine
@@ -1260,7 +1255,7 @@ async fn detectors_keep_their_history_when_a_cable_comes_or_goes() {
         let mut graph: Graph = serde_json::from_value(json!({
             "simulation_hz": 1000,
             "nodes":[
-                {"id":"lever","kind":"boolean","config":{"value":held}},
+                {"id":"lever","kind":"boolean","config":{"value":false}},
                 {"id":"ms","kind":"number","config":{"value":750}},
                 {"id":"d","kind":detector,"config":{"width":750}}
             ],
@@ -1273,7 +1268,7 @@ async fn detectors_keep_their_history_when_a_cable_comes_or_goes() {
         let cables = graph.connections.clone();
         let mut live = engine.live(&graph).unwrap();
         live.advance_before(Duration::from_secs(1), 1000).unwrap();
-        graph.nodes[0].config.insert("value".into(), json!(!held));
+        graph.nodes[0].config.insert("value".into(), json!(true));
         live.update(&graph).unwrap();
         live.advance_to(Duration::from_secs(2), 1001).unwrap();
         let mut presenter = gemma::Presenter::default();

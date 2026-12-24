@@ -554,7 +554,7 @@ impl Catalog {
             }
             Action::Tree => run(root, &["pm", "ls", "--all"]),
             Action::Restore if root.join("bun.lock").is_file() => {
-                Project::restore(root)?;
+                Project::reinstall(root)?;
                 Ok("Restored dependencies from bun.lock".into())
             }
             Action::Restore => install(root),

@@ -216,7 +216,7 @@ impl Editor {
             .children(outlines(
                 scale,
                 [
-                    issues.last().map(|issue| rgb(issue.badge.color).into()),
+                    issues.first().map(|issue| rgb(issue.badge.color).into()),
                     (chosen > 0.).then(|| gpui::Hsla::from(rgb(BLUE)).opacity(chosen)),
                 ],
             ))

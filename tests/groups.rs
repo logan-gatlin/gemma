@@ -295,6 +295,14 @@ async fn an_open_port_leaves_the_node_behind_it_unconnected() {
         engine.check(&lost),
         Err(Error::Graph(GraphError::UnknownInput(to))) if to == port("relay", "gone")
     ));
+
+    let behind = graph(
+        &json!([{"id": "later", "kind": "delay"}, {"id": "loud", "kind": "loud"}]),
+        &["g/in.text > later.value", "later.value > loud.text"],
+        json!([{"id": "g", "name": "G", "members": ["later", "loud"], "inputs": ["text"]}]),
+    );
+    let results = engine.compile(&behind).unwrap().run().unwrap();
+    assert_eq!(results["loud"]["text"], "NOTHING");
 }
 
 #[tokio::test]

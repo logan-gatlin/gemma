@@ -796,10 +796,10 @@ pub(in crate::editor) mod tests {
             at: Default::default(),
         };
         let fit = Fit { variant, goal };
-        let fitted = fit.make(&mut desk.doc, &mut desk.catalog).unwrap();
+        fit.make(&mut desk.doc, &mut desk.catalog).unwrap();
         assert_eq!(desk.doc.graph.nodes.len(), 2);
-        let note = fitted.note.unwrap();
-        assert!(note.contains("without 1 setting and 1 cable"), "{note}");
+        let note = desk.doc.note.take().unwrap();
+        assert_eq!(note, "Left out 1 setting and 1 cable that no longer fit.");
     }
 
     #[test]
