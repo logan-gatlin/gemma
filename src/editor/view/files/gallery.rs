@@ -37,6 +37,7 @@ const DIM: u64 = 160;
 
 pub(in crate::editor) enum GalleryEvent {
     Pick(PathBuf),
+    Menu(PathBuf, Pos),
     New,
 }
 
@@ -159,6 +160,14 @@ impl Gallery {
         }
         self.shuffle = None;
         self.arrange(false);
+        self.look(current, cx);
+    }
+
+    pub(in crate::editor::view) fn look(
+        &mut self,
+        current: Option<PathBuf>,
+        cx: &mut Context<Self>,
+    ) {
         let found = cx.background_spawn(async move {
             projects::find(current.as_deref(), &crate::editor::project_root())
         });
@@ -323,6 +332,17 @@ impl Gallery {
         } else if self.bare() {
             cx.emit(GalleryEvent::New);
         }
+    }
+
+    pub(in crate::editor::view) fn chosen(&self) -> Option<(PathBuf, Pos)> {
+        let at = self.at();
+        let corner = self.grid.picture(at).origin + pos(24., HEAD + 24. - self.travel.end());
+        Some((self.project(at)?.path.clone(), corner))
+    }
+
+    pub(in crate::editor::view) fn shares(&self, folder: &Path, project: &Path) -> bool {
+        let mut paths = self.projects.iter().map(|other| &other.path);
+        paths.any(|path| path != project && path.starts_with(folder))
     }
 
     fn bare(&self) -> bool {
@@ -646,6 +666,7 @@ impl Gallery {
 
     fn cover(&self, at: usize, bounds: Bounds<Pixels>, cx: &Context<Self>) -> Div {
         let path = self.projects[self.shown[at]].path.clone();
+        let own = path.clone();
         let area = div()
             .id(("project", at))
             .size_full()
@@ -657,6 +678,17 @@ impl Gallery {
                     cx.notify();
                 }
             }))
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(move |this, e: &MouseDownEvent, _, cx| {
+                    cx.stop_propagation();
+                    if this.dim.end() == 0. {
+                        this.mark(at);
+                        cx.emit(GalleryEvent::Menu(own.clone(), e.position));
+                        cx.notify();
+                    }
+                }),
+            )
             .on_click(cx.listener(move |this, _, _, cx| {
                 if this.dim.end() == 0. {
                     this.mark(at);

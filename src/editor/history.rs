@@ -44,11 +44,9 @@ impl Way {
     }
 
     pub fn keys(self) -> &'static str {
-        match (self, cfg!(target_os = "macos")) {
-            (Self::Undo, false) => "Ctrl+Z",
-            (Self::Redo, false) => "Ctrl+Shift+Z",
-            (Self::Undo, true) => "⌘Z",
-            (Self::Redo, true) => "⇧⌘Z",
+        match self {
+            Self::Undo => "Ctrl+Z",
+            Self::Redo => "Ctrl+Shift+Z",
         }
     }
 }

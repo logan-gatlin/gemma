@@ -24,6 +24,14 @@ pub(super) fn preview(project: &Path) -> Option<Vec<u8>> {
     Store::open()?.load(&project.canonicalize().ok()?)
 }
 
+pub(super) fn copy_preview(from: &Path, to: &Path) {
+    if let Some(store) = Store::open()
+        && let Some(png) = store.load(from)
+    {
+        let _ = store.save(to, Some(&png));
+    }
+}
+
 pub(super) fn contents(project: &Path) -> Option<Workspace> {
     Workspace::parse(&bounded(project, LARGEST)?).ok()
 }

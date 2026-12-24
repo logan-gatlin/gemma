@@ -72,7 +72,6 @@ impl Editor {
         cx: &mut Context<Self>,
     ) {
         self.drop_all();
-        self.menu.shut();
         let kind = self.kinds().tile(&kind).to_owned();
         self.tray.lead = Some(kind.clone());
         self.tray.unfolded = Some(kind);
@@ -163,7 +162,7 @@ impl Editor {
                 MouseButton::Left,
                 cx.listener(move |this, e: &MouseDownEvent, window, cx| {
                     cx.stop_propagation();
-                    this.open_thing_menu(thing.clone(), e.position, window, cx);
+                    this.open_choices(Whose::Thing(thing.clone()), e.position, window, cx);
                 }),
             )
     }

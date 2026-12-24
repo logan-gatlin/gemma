@@ -602,7 +602,7 @@ impl Editor {
         self.hovered_port = None;
         self.inspector = None;
         self.remark = None;
-        self.menu = Default::default();
+        self.popup = None;
         self.controls = Default::default();
         layout.complete(&self.worker.snapshot.graph);
         self.settle_view();

@@ -12,8 +12,8 @@ use super::{
 use nodes::{Own, Twins};
 use std::{collections::BTreeSet, path::PathBuf, sync::Arc};
 pub use store::{
-    Draft, NODES, Refusal, Setup, alike, discard, folder, list, picture, remove, rename, save,
-    title,
+    Draft, NODES, Refusal, Setup, alike, discard, folder, list, picture, relocate, remove, rename,
+    save, title,
 };
 
 #[derive(Debug, PartialEq)]

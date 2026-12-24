@@ -23,16 +23,12 @@ impl Command {
         }
     }
 
-    pub fn shortcut(self) -> &'static str {
-        match (self, cfg!(target_os = "macos")) {
-            (Self::New, true) => "⌘N",
-            (Self::Open, true) => "⌘O",
-            (Self::Save, true) => "⌘S",
-            (Self::SaveAs, true) => "⇧⌘S",
-            (Self::New, false) => "Ctrl+N",
-            (Self::Open, false) => "Ctrl+O",
-            (Self::Save, false) => "Ctrl+S",
-            (Self::SaveAs, false) => "Ctrl+Shift+S",
+    pub fn keys(self) -> &'static str {
+        match self {
+            Self::New => "Ctrl+N",
+            Self::Open => "Ctrl+O",
+            Self::Save => "Ctrl+S",
+            Self::SaveAs => "Ctrl+Shift+S",
         }
     }
 

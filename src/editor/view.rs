@@ -11,12 +11,14 @@ mod instruments;
 mod library;
 mod menu;
 mod pictures;
+mod popup;
 mod print;
 pub(super) use instruments::picker::{
     CHANNEL_HEIGHT, HEIGHT as COLOR_HEIGHT, SAMPLE_Y, WIDTH as COLOR_WIDTH,
 };
 mod remark;
 mod stash;
+mod strip;
 mod surface;
 use super::{
     display::{ButtonColor, single_line},
@@ -38,7 +40,7 @@ use gpui::{
 use group::scaled;
 pub(super) use group::{ADD_INPUT, ADD_OUTPUT, clear_area};
 pub(super) use library::Tray;
-pub(super) use menu::Menu;
+pub(super) use popup::Popup;
 use print::{Div, Part, div, drawing, image, printing, scene, symbol};
 pub(super) use remark::Remark;
 pub(super) use stash::Stash;
@@ -839,8 +841,7 @@ impl Editor {
         let files = self.file_bar.read(cx);
         self.picker.is_none()
             && !self.authoring.editing()
-            && !self.menu.is_open()
-            && !self.stash.is_open()
+            && self.popup.is_none()
             && !files.has_input()
             && !files.gallery()
     }
@@ -959,7 +960,6 @@ impl Render for Editor {
         let flying = self.flying(now, cx);
         let shut = 1. - self.library_travel(now).max(raised);
         let file_panel = self.file_bar.update(cx, |bar, cx| bar.panel(cx));
-        let menu = self.menu_panel(view, cx);
         let popup = self.popup(view, window, cx);
         let above = self.authoring.editing() || raised > 0.;
         let (cover, file_panel) = if above {
@@ -975,7 +975,7 @@ impl Render for Editor {
             .when(self.canvas_focused(cx) && self.canvas_free(), |s| {
                 Self::library_shortcuts(s, cx)
             })
-            .when(self.stash.is_open(), |s| Self::popup_shortcuts(s, cx))
+            .when(self.popup.is_some(), |s| Self::popup_shortcuts(s, cx))
             .bg(rgb(BG))
             .text_color(rgb(TEXT))
             .text_size(px(14.))
@@ -1034,9 +1034,6 @@ impl Render for Editor {
             }))
             .children(first)
             .child(workspace)
-            .when(!self.authoring.editing(), |s| {
-                s.children(self.selection_bar(view, cx))
-            })
             .when(!self.refused(), |s| {
                 let wire = self.hovered_wire.as_ref();
                 let port = !mechanical && label_due.is_none();
@@ -1048,7 +1045,6 @@ impl Render for Editor {
                 shut > 0. && !self.authoring.editing() && self.film.is_none(),
                 |s| {
                     s.child(self.top_bar(cx).opacity(shut))
-                        .children(menu)
                         .children(file_panel.map(|panel| panel.opacity(shut)))
                 },
             )

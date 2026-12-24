@@ -4,7 +4,7 @@ mod head;
 mod shelves;
 mod tiles;
 
-use super::*;
+use super::{menu::Whose, *};
 use crate::editor::{
     layout::Type,
     motion::{self, Slide},
@@ -19,7 +19,6 @@ use gpui_component::{
     input::{self, Input, InputEvent, InputState},
     scroll::{Scrollbar, ScrollbarHandle, ScrollbarMode},
 };
-use head::Menu;
 use print::{Pose, Print};
 pub(super) use shelves::OWN;
 use shelves::{Arrangement, PROJECT, Pile, Rack, Sign, Spot, Ware};
@@ -273,7 +272,6 @@ pub(in crate::editor) struct Tray {
     published: Option<String>,
     unfolded: Option<String>,
     lead: Option<String>,
-    menu: Option<Menu>,
 }
 
 impl Tray {
@@ -313,7 +311,6 @@ impl Tray {
             published: None,
             unfolded: None,
             lead: None,
-            menu: None,
         }
     }
 
@@ -816,7 +813,6 @@ impl Editor {
         self.restock(cx);
         let open = self.picker.is_some();
         let packages = self.authoring.packages_open();
-        self.settle_menu(window, cx);
         let packages = packages || !open && self.tray.turned.end() > 0.;
         let moving = self.tray.advance(open, packages, now);
         if self.advance_flight(now) || moving {
@@ -831,9 +827,6 @@ impl Editor {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        if self.tray.menu.is_some() {
-            return self.library_menu_key(key, window, cx);
-        }
         let spot = self.tray.spot().cloned();
         match key {
             "escape" => self.shut_library(window, cx),
@@ -1007,7 +1000,7 @@ impl Editor {
             }))
     }
 
-    fn toggle_library(
+    pub(super) fn toggle_library(
         &mut self,
         swap: bool,
         aim: Option<Pos>,
@@ -1020,7 +1013,6 @@ impl Editor {
             return;
         }
         self.drop_all();
-        self.menu.shut();
         let mut nodes = self.selected.iter();
         let node = match (nodes.next(), nodes.next()) {
             (Some(id), None) => self.node_kind(id).map(|_| id.clone()),
@@ -1171,8 +1163,7 @@ impl Editor {
         } else {
             self.tray_keys(tray, cx)
         };
-        let menu = self.tray_menu(left + inner, cx);
-        Some(whole_window.child(canvas).child(tray).children(menu))
+        Some(whole_window.child(canvas).child(tray))
     }
 
     fn tray_front(&self, cx: &Context<Self>) -> Div {
@@ -1917,7 +1908,7 @@ impl Editor {
                     MouseButton::Right,
                     cx.listener(move |this, e: &MouseDownEvent, window, cx| {
                         cx.stop_propagation();
-                        this.open_thing_menu(thing.clone(), e.position, window, cx);
+                        this.open_choices(Whose::Thing(thing.clone()), e.position, window, cx);
                     }),
                 )
             })

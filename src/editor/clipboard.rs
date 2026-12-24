@@ -116,11 +116,14 @@ impl Editor {
         }
     }
 
+    pub(super) fn clipped(&self, cx: &gpui::App) -> Option<Workspace> {
+        let text = cx.read_from_clipboard()?.text()?;
+        let clip = Workspace::parse(text.as_bytes()).ok()?;
+        (!clip.graph.nodes.is_empty() || !clip.graph.groups.is_empty()).then_some(clip)
+    }
+
     fn paste_cards(&mut self, aim: Option<Pos>, view: gpui::Size<Pixels>, cx: &mut Context<Self>) {
-        let text = cx.read_from_clipboard().and_then(|item| item.text());
-        let clip = text.and_then(|text| Workspace::parse(text.as_bytes()).ok());
-        let full = |clip: &Workspace| !clip.graph.nodes.is_empty() || !clip.graph.groups.is_empty();
-        match clip.filter(full) {
+        match self.clipped(cx) {
             Some(clip) => self.bring("paste", clip, vec![], self.aim(aim, view)),
             None => self.refuse("The clipboard has no nodes."),
         }

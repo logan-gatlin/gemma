@@ -614,19 +614,14 @@ impl Editor {
         let code = self.authoring.editing() && !self.file_bar.read(cx).covers();
         if code {
             return;
-        } else if self.file_key(e, window, cx) {
+        } else if self.popup_key(e, window, cx) || self.file_key(e, window, cx) {
+        } else if self.popup.is_some() {
+            return;
         } else if self.file_bar.read(cx).gallery() {
-            if !self.gallery_key(key, cx) {
+            if !self.gallery_key(key, window, cx) {
                 return;
             }
         } else if self.authoring.editing() || self.file_bar.read(cx).has_input() {
-            return;
-        } else if self.stash.is_open() {
-            if !self.popup_key(e, window, cx) {
-                return;
-            }
-        } else if self.picker.is_none() && self.menu_key(e, window, cx) {
-        } else if self.menu.is_open() {
             return;
         } else if self.picker.is_some() && self.authoring.packages.open {
             if !self.package_key(key, window, cx) {

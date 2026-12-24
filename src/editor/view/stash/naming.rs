@@ -1,4 +1,5 @@
 use super::*;
+use crate::editor::view::popup::Face;
 use crate::editor::{
     stash::{
         Draft, Refusal, Setup, alike,
@@ -22,7 +23,7 @@ enum Goal {
     Rename(Thing),
 }
 
-pub(super) struct Naming {
+pub(in crate::editor::view) struct Naming {
     goal: Goal,
     hover: Option<usize>,
     field: Entity<InputState>,
@@ -69,7 +70,7 @@ impl Editor {
         Some(&group.name)
     }
 
-    pub(super) fn name_saved(
+    pub(in crate::editor::view) fn name_saved(
         &mut self,
         cards: Vec<String>,
         at: Pos,
@@ -141,30 +142,26 @@ impl Editor {
     }
 
     fn naming(&mut self) -> Option<&mut Naming> {
-        match &mut self.stash.popup.as_mut()?.face {
+        match &mut self.popup.as_mut()?.face {
             Face::Naming(naming) => Some(naming),
             _ => None,
         }
     }
 
-    pub(super) fn popup_busy(&self) -> bool {
-        self.stash
-            .popup
-            .as_ref()
-            .is_some_and(|popup| match &popup.face {
-                Face::Naming(naming) => naming.work.is_some(),
-                Face::Choices(_) => false,
-            })
+    pub(in crate::editor::view) fn popup_busy(&self) -> bool {
+        self.popup.as_ref().is_some_and(|popup| match &popup.face {
+            Face::Naming(naming) => naming.work.is_some(),
+            Face::Choices(_) => false,
+        })
     }
 
-    pub(super) fn naming_key(
+    pub(in crate::editor::view) fn naming_key(
         &mut self,
         key: &str,
-        first: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        let busy = self.popup_busy();
+        let (busy, first) = (self.popup_busy(), !self.held_key.repeats);
         match key {
             "escape" if !busy => self.shut_popup(window, cx),
             "enter" | "return" if first && !busy => self.submit_name(window, cx),
@@ -262,6 +259,7 @@ impl Editor {
                     match thing {
                         Thing::Node(_) => nodes::rename(&path, &old, &name),
                         Thing::Saved(_) => rename(&path, &name).map(drop),
+                        Thing::Project(_) => home::rename(&path, &name),
                     }
                 });
                 (work, None)
@@ -300,8 +298,8 @@ impl Editor {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.rescan_stash(cx);
-        let Some(at) = self.stash.popup.as_ref().map(|popup| popup.at) else {
+        self.look_again(cx);
+        let Some(at) = self.popup.as_ref().map(|popup| popup.at) else {
             return;
         };
         let Some(naming) = self.naming() else { return };
@@ -325,7 +323,7 @@ impl Editor {
         cx.notify();
     }
 
-    pub(super) fn ring(&self, naming: &Naming) -> Option<Div> {
+    pub(in crate::editor::view) fn ring(&self, naming: &Naming) -> Option<Div> {
         let Goal::Save { mains, at, .. } = &naming.goal else {
             return None;
         };
@@ -384,7 +382,11 @@ impl Editor {
         notes
     }
 
-    pub(super) fn naming_panel(&self, naming: &Naming, cx: &mut Context<Self>) -> gpui::AnyElement {
+    pub(in crate::editor::view) fn naming_panel(
+        &self,
+        naming: &Naming,
+        cx: &mut Context<Self>,
+    ) -> gpui::AnyElement {
         let busy = naming.work.is_some();
         let name = |id: &str| {
             let kind = self.definition(id);

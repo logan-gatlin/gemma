@@ -2,32 +2,7 @@ use super::*;
 
 const SEARCH: f32 = 460.;
 const END: f32 = ADD_INSET + ADD_SIZE + 16.;
-const MENU: f32 = 240.;
-const MENU_TOP: f32 = ADD_INSET + ADD_SIZE + 7.;
-const EDGE: u32 = 0x3d474c;
 const LIT: u32 = 0x343d42;
-
-#[derive(Clone, Copy, PartialEq)]
-enum Tool {
-    NewNode,
-    Packages,
-}
-
-const TOOLS: [Tool; 2] = [Tool::NewNode, Tool::Packages];
-
-impl Tool {
-    fn name(self) -> &'static str {
-        match self {
-            Self::NewNode => "New node",
-            Self::Packages => "Packages",
-        }
-    }
-}
-
-#[derive(Default)]
-pub(super) struct Menu {
-    at: Option<Tool>,
-}
 
 impl Editor {
     pub(super) fn tray_head(&self, live: bool, cx: &mut Context<Self>) -> Div {
@@ -123,8 +98,6 @@ impl Editor {
     }
 
     fn menu_button(&self, cx: &Context<Self>) -> Div {
-        let open = self.tray.menu.is_some();
-        let area = div().absolute().inset_0();
         row()
             .absolute()
             .right(px(ADD_INSET))
@@ -134,9 +107,9 @@ impl Editor {
             .rounded_full()
             .cursor_pointer()
             .hover(|s| s.bg(rgb(LIT)))
-            .when(open, |s| s.bg(rgb(LIT)))
             .child(symbol("more.svg", px(18.), 0xa9babc))
-            .when(!open, |s| {
+            .when(self.popup.is_none(), |s| {
+                let area = div().absolute().inset_0();
                 let hint = "New node and packages";
                 s.child(controls::full_label(area, "library-menu".into(), hint))
             })
@@ -144,111 +117,10 @@ impl Editor {
                 MouseButton::Left,
                 cx.listener(|this, _, window, cx| {
                     cx.stop_propagation();
-                    this.tray.menu = Some(Menu::default());
-                    this.focus.focus(window, cx);
-                    cx.notify();
+                    let right = this.tray.space.width - FRONT - ADD_INSET;
+                    let at = pos(right - menu::WIDTH, ADD_INSET + ADD_SIZE + 7.);
+                    this.open_choices(Whose::Library, at, window, cx);
                 }),
             )
-    }
-
-    pub(super) fn settle_menu(&mut self, window: &Window, cx: &App) {
-        if self.picker.is_none()
-            || self.authoring.packages_open()
-            || self.authoring.editing()
-            || self.tray.search.focus_handle(cx).is_focused(window)
-        {
-            self.tray.menu = None;
-        }
-    }
-
-    pub(super) fn tray_menu(&self, right: f32, cx: &Context<Self>) -> Option<Div> {
-        let at = self.tray.menu.as_ref()?.at;
-        let shut = || {
-            cx.listener(|this, _: &MouseDownEvent, window, cx| {
-                cx.stop_propagation();
-                this.focus_search(window, cx);
-                cx.notify();
-            })
-        };
-        let choice = |tool: Tool| {
-            row()
-                .h(px(32.))
-                .px(px(10.))
-                .rounded(px(6.))
-                .cursor_pointer()
-                .when(at == Some(tool), |s| s.bg(rgb(LIT)))
-                .child(tool.name())
-                .on_mouse_move(cx.listener(move |this, _, _, cx| {
-                    if let Some(menu) = &mut this.tray.menu
-                        && menu.at != Some(tool)
-                    {
-                        menu.at = Some(tool);
-                        cx.notify();
-                    }
-                }))
-                .on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(move |this, _, window, cx| {
-                        cx.stop_propagation();
-                        this.use_tool(tool, window, cx);
-                    }),
-                )
-        };
-        let menu = column()
-            .absolute()
-            .left(px(right - ADD_INSET - MENU))
-            .top(px(MENU_TOP))
-            .w(px(MENU))
-            .p(px(5.))
-            .rounded(px(10.))
-            .bg(rgb(0x20262a))
-            .border_1()
-            .border_color(rgb(EDGE))
-            .shadow_lg()
-            .text_size(px(13.))
-            .occlude()
-            .children(TOOLS.map(choice));
-        let beside = div()
-            .absolute()
-            .inset_0()
-            .occlude()
-            .on_mouse_down(MouseButton::Left, shut())
-            .on_mouse_down(MouseButton::Middle, shut())
-            .on_mouse_down(MouseButton::Right, shut());
-        Some(div().absolute().inset_0().child(beside).child(menu))
-    }
-
-    pub(super) fn library_menu_key(
-        &mut self,
-        key: &str,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> bool {
-        let Some(menu) = &mut self.tray.menu else {
-            return false;
-        };
-        let at = TOOLS.iter().position(|tool| menu.at == Some(*tool));
-        let last = TOOLS.len() - 1;
-        match key {
-            "escape" => self.focus_search(window, cx),
-            "up" => menu.at = Some(TOOLS[at.map_or(last, |at| at.checked_sub(1).unwrap_or(last))]),
-            "down" => menu.at = Some(TOOLS[at.map_or(0, |at| (at + 1) % TOOLS.len())]),
-            "enter" | "return" | "space" => {
-                if let Some(at) = at {
-                    self.use_tool(TOOLS[at], window, cx);
-                }
-            }
-            _ => return false,
-        }
-        true
-    }
-
-    fn use_tool(&mut self, tool: Tool, window: &mut Window, cx: &mut Context<Self>) {
-        self.tray.menu = None;
-        match tool {
-            Tool::NewNode => self.new_node(catalog::Destination::New, window, cx),
-            Tool::Packages => self.open_packages(window, cx),
-        }
-        cx.notify();
     }
 }

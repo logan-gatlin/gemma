@@ -38,10 +38,6 @@ impl Levels {
         self.open.iter().map(|level| level.group.as_str())
     }
 
-    pub fn diving(&self) -> bool {
-        self.dive.is_some()
-    }
-
     pub fn views<'a>(
         &'a mut self,
         camera: &'a mut Camera,
@@ -696,7 +692,11 @@ impl Editor {
         if self.inspector.take().is_some() {
         } else if self.wire_source.is_some() {
             self.cancel_wire();
-        } else if self.end_drag().is_some() {
+        } else if self.drag.is_some() {
+            if let Some(Drag::Move(group)) = &self.drag {
+                self.positions.extend(group.origins.clone());
+            }
+            self.end_drag();
             self.save_workspace();
         } else if self.selected_wire.take().is_some() || !self.selected.is_empty() {
             self.selected.clear();

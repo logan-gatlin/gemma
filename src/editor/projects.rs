@@ -343,14 +343,33 @@ pub(super) fn visit(path: &Path) {
 }
 
 fn remember(list: &Path, path: &Path) -> io::Result<()> {
+    revise(list, |paths| {
+        paths.retain(|old| old != path);
+        paths.insert(0, path.to_owned());
+        paths.truncate(MEMORY);
+    })
+}
+
+fn follow(list: &Path, from: &Path, to: &Path) -> io::Result<()> {
+    revise(list, |paths| {
+        for path in paths {
+            if path == from {
+                *path = to.to_owned();
+            } else if let Ok(inner) = path.strip_prefix(from) {
+                *path = to.join(inner);
+            }
+        }
+    })
+}
+
+fn revise(list: &Path, change: impl FnOnce(&mut Vec<PathBuf>)) -> io::Result<()> {
     let _alone = WRITING.lock();
-    let mut paths = remembered(list);
-    if paths.first().is_some_and(|first| first == path) {
+    let old = remembered(list);
+    let mut paths = old.clone();
+    change(&mut paths);
+    if paths == old {
         return Ok(());
     }
-    paths.retain(|old| old != path);
-    paths.insert(0, path.to_owned());
-    paths.truncate(MEMORY);
     let text = serde_json::to_vec_pretty(&paths)?;
     let folder = list.parent().unwrap_or(list);
     fs::create_dir_all(folder)?;
@@ -525,6 +544,11 @@ mod tests {
         let paths = remembered(&list);
         assert_eq!(paths.len(), MEMORY);
         assert_eq!(paths[..2], [file(MEMORY), file(MEMORY + 4)]);
+        follow(&list, Path::new("/w"), Path::new("/v")).unwrap();
+        assert_eq!(
+            remembered(&list)[0],
+            Path::new("/v").join(format!("{MEMORY}.json"))
+        );
         fs::write(&list, "{").unwrap();
         assert!(remembered(&list).is_empty());
         remember(&list, &file(1)).unwrap();

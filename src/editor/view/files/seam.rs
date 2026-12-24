@@ -1,5 +1,8 @@
 use super::*;
-use crate::editor::projects;
+use crate::editor::{
+    projects,
+    view::{menu::Whose, stash::Thing},
+};
 
 impl Editor {
     pub(in crate::editor) fn new_file_bar(
@@ -30,7 +33,6 @@ impl Editor {
         match event {
             FileEvent::Begin => {
                 self.drop_all();
-                self.menu.shut();
             }
             FileEvent::Browse => {
                 self.picker = None;
@@ -42,7 +44,7 @@ impl Editor {
                 let bar = bar.read(cx);
                 if bar.calls() && !self.authoring.editing() {
                     self.picker = None;
-                    self.menu.shut();
+                    self.popup = None;
                 }
                 if !bar.has_input() {
                     self.authoring.refocus();
@@ -73,7 +75,7 @@ impl Editor {
     ) -> bool {
         let escape = e.keystroke.key == "escape";
         let library = self.picker.is_some() && self.file_bar.read(cx).resting();
-        let covered = escape && (library || self.menu.is_open());
+        let covered = escape && library;
         self.drag.is_none()
             && !covered
             && self.file_bar.update(cx, |bar, cx| bar.key(e, window, cx))
@@ -105,10 +107,19 @@ impl Editor {
         let gallery = cx.new(|cx| Gallery::new(window, cx));
         cx.observe(&gallery, |this, _, cx| this.redraw(cx)).detach();
         cx.subscribe_in(&gallery, window, |this, _, event, window, cx| {
-            this.file_bar.update(cx, |bar, cx| match event {
-                GalleryEvent::Pick(path) => bar.pick(path.clone(), window, cx),
-                GalleryEvent::New => bar.command(Command::New, window, cx),
-            });
+            let bar = this.file_bar.clone();
+            match event {
+                GalleryEvent::Pick(path) => {
+                    bar.update(cx, |bar, cx| bar.pick(path.clone(), window, cx));
+                }
+                GalleryEvent::New => {
+                    bar.update(cx, |bar, cx| bar.command(Command::New, window, cx));
+                }
+                GalleryEvent::Menu(path, at) => {
+                    let whose = Whose::Thing(Thing::Project(path.clone()));
+                    this.open_choices(whose, *at, window, cx);
+                }
+            }
         })
         .detach();
         gallery
@@ -151,6 +162,7 @@ impl Editor {
     pub(in crate::editor::view) fn gallery_key(
         &mut self,
         key: &str,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
         if self.file_bar.read(cx).has_input() {
@@ -159,11 +171,22 @@ impl Editor {
         if !self.file_bar.read(cx).browsing() {
             return true;
         }
-        let enter = matches!(key, "enter" | "return");
-        if enter && !self.held_key.repeats {
-            self.gallery.update(cx, |gallery, cx| gallery.pick(cx));
+        if !matches!(key, "enter" | "return" | "f2" | "f10" | "menu") {
+            return false;
         }
-        enter
+        if self.held_key.repeats {
+        } else if matches!(key, "enter" | "return") {
+            self.gallery.update(cx, |gallery, cx| gallery.pick(cx));
+        } else if let Some((path, at)) = self.gallery.read(cx).chosen() {
+            let free = self.project_lock(&path, false, cx).is_none();
+            let thing = Thing::Project(path);
+            if key == "f2" && free {
+                self.rename_thing(thing, at, window, cx);
+            } else {
+                self.open_choices(Whose::Thing(thing), at, window, cx);
+            }
+        }
+        true
     }
 
     fn remember_file(&mut self, cx: &Context<Self>) {

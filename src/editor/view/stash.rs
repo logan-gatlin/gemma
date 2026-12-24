@@ -3,80 +3,55 @@ mod naming;
 mod photos;
 
 use super::{
-    files::{AMBER, EDGE, LIT, RED},
+    files::{AMBER, LIT, RED},
     library::one_line,
-    menu::{DIM, LINE, WIDTH},
+    menu::{DIM, WIDTH},
     *,
 };
 use crate::editor::{
     catalog::NodeKind,
+    clipboard::Transfer,
+    projects::{self, home},
     sources::{editable, split},
     stash::{Kinds, Saved, folder, in_trash, list, remove},
 };
-use choices::Choices;
 use gpui::{ScrollHandle, Task};
-use gpui_component::input;
-use naming::Naming;
+pub(super) use naming::Naming;
 use photos::Photos;
-use std::{io, path::PathBuf, sync::Arc};
-
-const MARGIN: f32 = 8.;
+use std::{
+    io,
+    path::{Path, PathBuf},
+    sync::Arc,
+};
 
 #[derive(Default)]
 pub(in crate::editor) struct Stash {
     list: Vec<Arc<Saved>>,
     scan: Option<Task<()>>,
     due: bool,
-    popup: Option<Popup>,
     worn: HashMap<String, String>,
     photos: Photos,
-}
-
-struct Popup {
-    at: Pos,
-    face: Face,
-}
-
-enum Face {
-    Choices(Choices),
-    Naming(Naming),
 }
 
 #[derive(Clone)]
 pub(super) enum Thing {
     Node(String),
     Saved(Arc<Saved>),
+    Project(PathBuf),
 }
 
 impl Stash {
-    pub(in crate::editor) fn is_open(&self) -> bool {
-        self.popup.is_some()
-    }
-
-    pub(super) fn shut(&mut self) {
-        self.popup = None;
-    }
-
     pub(in crate::editor) fn wear(&mut self, node: &str, name: String) {
         self.worn.insert(node.to_owned(), name);
     }
 
+    pub(super) fn unwear(&mut self, node: &str) {
+        self.worn.remove(node);
+    }
+
     pub(in crate::editor) fn leave(&mut self) {
-        self.shut();
         self.worn.clear();
     }
-}
-
-pub(super) fn popup_panel() -> Div {
-    column()
-        .p(px(7.))
-        .rounded(px(10.))
-        .bg(rgb(PANEL))
-        .border_1()
-        .border_color(rgb(EDGE))
-        .shadow_lg()
-        .text_size(px(13.))
-        .occlude()
 }
 
 impl Editor {
@@ -132,6 +107,7 @@ impl Editor {
                 Some((kind.metadata.name.clone(), path.clone()))
             }
             Thing::Saved(saved) => Some((saved.name.clone(), saved.path.clone())),
+            Thing::Project(path) => Some((projects::title(path), path.clone())),
         }
     }
 
@@ -141,12 +117,9 @@ impl Editor {
         kind.is_some_and(|kind| editable(project, split(&kind.stem).0))
     }
 
-    fn used_here(&self, thing: &Thing) -> bool {
-        let Thing::Node(kind) = thing else {
-            return false;
-        };
+    fn used_here(&self, kind: &str) -> bool {
         let mut nodes = self.worker.snapshot.graph.nodes.iter();
-        nodes.any(|node| node.kind == *kind)
+        nodes.any(|node| node.kind == kind)
     }
 
     pub(super) fn throw_away(&mut self, thing: Thing, at: Pos, cx: &mut Context<Self>) {
@@ -158,6 +131,10 @@ impl Editor {
             Thing::Saved(saved) => {
                 let done = in_trash(&saved.name);
                 self.do_with_library(move || remove(&saved.path), done, at, cx);
+            }
+            Thing::Project(path) => {
+                let done = in_trash(&projects::title(&path));
+                self.do_with_library(move || home::remove(&path), done, at, cx);
             }
         }
     }
@@ -177,11 +154,51 @@ impl Editor {
                     Ok(()) => this.say(at, done, cx),
                     Err(error) => this.refuse_at(at, error.to_string()),
                 }
-                this.rescan_stash(cx);
+                this.look_again(cx);
                 cx.notify();
             });
         })
         .detach();
+    }
+
+    pub(super) fn project_lock(
+        &self,
+        project: &Path,
+        whole: bool,
+        cx: &gpui::App,
+    ) -> Option<&'static str> {
+        let Some(own) = home::own(project) else {
+            return Some("It is not in your projects folder.");
+        };
+        if self.file().is_some_and(|file| file.starts_with(&own)) {
+            return Some("It is open.");
+        }
+        let shared = whole && self.gallery.read(cx).shares(&own, project);
+        shared.then_some("Its folder has other projects in it.")
+    }
+
+    pub(super) fn copy_project(&mut self, project: PathBuf, at: Pos, cx: &mut Context<Self>) {
+        let work = cx.background_spawn(async move { home::duplicate(&project) });
+        cx.spawn(async move |this, cx| {
+            let result = work.await;
+            let _ = this.update(cx, |this, cx| {
+                if let Err(error) = result {
+                    this.refuse_at(at, error.to_string());
+                }
+                this.look_again(cx);
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn look_again(&mut self, cx: &mut Context<Self>) {
+        self.rescan_stash(cx);
+        if self.file_bar.read(cx).gallery() {
+            let current = self.file().map(Path::to_owned);
+            self.gallery
+                .update(cx, |gallery, cx| gallery.look(current, cx));
+        }
     }
 
     pub(super) fn insides(&self, saved: &Saved) -> Option<String> {
@@ -204,106 +221,5 @@ impl Editor {
             kind.map_or_else(|| stem.clone(), |kind| kind.metadata.name.clone())
         });
         words::all(names, 4)
-    }
-
-    fn open_popup(&mut self, at: Pos, face: Face) {
-        self.remark = None;
-        self.stash.popup = Some(Popup { at, face });
-    }
-
-    pub(super) fn shut_popup(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.stash.popup = None;
-        if self.picker.is_some() {
-            self.focus_search(window, cx);
-        } else {
-            self.focus.focus(window, cx);
-        }
-        cx.notify();
-    }
-
-    pub(super) fn popup_key(
-        &mut self,
-        e: &KeyDownEvent,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> bool {
-        let key = e.keystroke.key.as_str();
-        let first = !self.held_key.repeats;
-        match self.stash.popup.as_ref().map(|popup| &popup.face) {
-            None => return false,
-            Some(Face::Naming(_)) => return self.naming_key(key, first, window, cx),
-            Some(Face::Choices(_)) if key == "escape" => self.shut_popup(window, cx),
-            Some(Face::Choices(_)) => self.choices_key(key, first, window, cx),
-        }
-        true
-    }
-
-    pub(super) fn popup_shortcuts(surface: Div, cx: &Context<Self>) -> Div {
-        surface
-            .key_context("Input")
-            .capture_action::<input::IndentInline>(cx.listener(|this, _, window, cx| {
-                this.popup_tab("down", window, cx);
-                cx.stop_propagation();
-            }))
-            .capture_action::<input::OutdentInline>(cx.listener(|this, _, window, cx| {
-                this.popup_tab("up", window, cx);
-                cx.stop_propagation();
-            }))
-    }
-
-    fn popup_tab(&mut self, key: &str, window: &mut Window, cx: &mut Context<Self>) {
-        match self.stash.popup.as_ref().map(|popup| &popup.face) {
-            Some(Face::Choices(_)) => self.choices_key(key, false, window, cx),
-            Some(Face::Naming(_)) => drop(self.naming_key(key, false, window, cx)),
-            None => {}
-        }
-        cx.notify();
-    }
-
-    pub(super) fn popup(
-        &mut self,
-        view: gpui::Size<Pixels>,
-        window: &Window,
-        cx: &mut Context<Self>,
-    ) -> Option<Div> {
-        let popup = self.stash.popup.as_ref()?;
-        let at = popup.at;
-        let most = view.height - px(2. * MARGIN);
-        let panel = match &popup.face {
-            Face::Choices(_) => self.choices_panel(most, window, cx)?,
-            Face::Naming(naming) => self.naming_panel(naming, cx),
-        };
-        let popup = self.stash.popup.as_ref()?;
-        let ring = match &popup.face {
-            Face::Naming(naming) => self.ring(naming),
-            _ => None,
-        };
-        let shut = || {
-            cx.listener(|this: &mut Self, _: &MouseDownEvent, window, cx| {
-                cx.stop_propagation();
-                if !this.popup_busy() {
-                    this.shut_popup(window, cx);
-                }
-            })
-        };
-        let beside = div()
-            .absolute()
-            .inset_0()
-            .occlude()
-            .on_mouse_down(MouseButton::Left, shut())
-            .on_mouse_down(MouseButton::Middle, shut())
-            .on_mouse_down(MouseButton::Right, shut());
-        let place = gpui::anchored()
-            .position(at)
-            .snap_to_window_with_margin(px(MARGIN))
-            .child(panel);
-        Some(
-            div()
-                .absolute()
-                .inset_0()
-                .children(ring)
-                .child(beside)
-                .child(place),
-        )
     }
 }

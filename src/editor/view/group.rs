@@ -2,7 +2,6 @@ use super::{
     diagnostics::{Issue, badges},
     glimpse::{Glimpse, Plate, Thread},
     instruments::{CONTROL_RADIUS, DETAIL_RADIUS, IVORY, ramp},
-    menu::action,
     *,
 };
 use crate::editor::{
@@ -14,34 +13,16 @@ use gemma::{Housing, NodeGroup, Place};
 pub(in crate::editor) const ADD_INPUT: &str = "Add input";
 pub(in crate::editor) const ADD_OUTPUT: &str = "Add output";
 
-const BARS: f32 = ADD_INSET + ADD_SIZE;
-const EDGE: u32 = 0x38404d;
 pub(super) const INSIDE: u32 = 0x1a2226;
 pub(super) const DOTS: u32 = 0x35424a;
 
 pub(in crate::editor) fn clear_area(view: gpui::Size<Pixels>) -> Bounds<Pixels> {
-    let corner = pos(56., BARS + 32.);
+    let corner = pos(56., ADD_INSET + ADD_SIZE + 32.);
     let end = point(view.width, view.height) - pos(56., 48.);
     Bounds::from_corners(
         corner,
         point(end.x.max(corner.x + px(1.)), end.y.max(corner.y + px(1.))),
     )
-}
-
-fn beside(cards: Bounds<Pixels>, bar: gpui::Size<Pixels>, view: gpui::Size<Pixels>) -> Pos {
-    let (gap, margin) = (px(12.), px(12.));
-    let first = px(BARS) + margin;
-    let last = (view.height - margin - bar.height).max(first);
-    let above = cards.top() - gap - bar.height;
-    let below = cards.bottom() + gap;
-    let y = if above >= first || below > last {
-        above
-    } else {
-        below
-    };
-    let widest = (view.width - margin - bar.width).max(margin);
-    let x = cards.center().x - bar.width * 0.5;
-    point(x.clamp(margin, widest), y.clamp(first, last))
 }
 
 struct Trouble<'a> {
@@ -335,74 +316,6 @@ impl Editor {
         })
     }
 
-    pub(super) fn selection_bar(
-        &self,
-        view: gpui::Size<Pixels>,
-        cx: &mut Context<Self>,
-    ) -> Option<Div> {
-        const HEIGHT: f32 = 40.;
-        let busy = self.drag.is_some()
-            || self.wire_source.is_some()
-            || self.picker.is_some()
-            || self.controls.entry.is_some()
-            || self.inspector.is_some()
-            || self.authoring.editing()
-            || self.levels.diving()
-            || self.film.is_some();
-        let group = self.selected_group();
-        let cards = self.groupable();
-        if busy || group.is_none() && cards.len() < 2 {
-            return None;
-        }
-        let extent = self.extent(cards.iter().map(String::as_str))?;
-        let extent = Bounds::new(
-            self.camera.project(extent.origin),
-            self.camera.project_size(extent.size),
-        );
-        if !extent.intersects(&Bounds::new(Pos::default(), view)) {
-            return None;
-        }
-        let key = |action: Div, keys: &str| {
-            let keys = if cfg!(target_os = "macos") {
-                keys.replace("Ctrl+Shift+", "⇧⌘").replace("Ctrl+", "⌘")
-            } else {
-                keys.to_owned()
-            };
-            action
-                .gap(px(8.))
-                .child(div().text_color(rgb(MUTED)).child(keys))
-        };
-        let (width, actions) = if let Some(group) = group {
-            let (id, name) = (group.id.clone(), group.id.clone());
-            let open = action("Open", false, cx, move |this, window, _| {
-                this.enter_group(&id, window.viewport_size());
-            });
-            let rename = action("Rename", false, cx, move |this, _, _| {
-                this.begin_rename(&name);
-            });
-            let ungroup = action("Ungroup", false, cx, |this, _, _| this.ungroup_selection());
-            let actions = vec![
-                key(open, "Enter"),
-                key(rename, "F2"),
-                key(ungroup, "Ctrl+Shift+G"),
-            ];
-            (346., actions)
-        } else {
-            let group = action("Group", false, cx, |this, _, _| this.group_selection());
-            (118., vec![key(group, "Ctrl+G")])
-        };
-        let at = beside(extent, size(px(width), px(HEIGHT)), view);
-        Some(
-            row()
-                .absolute()
-                .left(at.x - px(100.))
-                .top(at.y)
-                .w(px(width + 200.))
-                .justify_center()
-                .child(bar().children(actions)),
-        )
-    }
-
     pub(super) fn trail(&self, cx: &mut Context<Self>) -> Option<Div> {
         let open: Vec<_> = self.levels.groups().map(str::to_owned).collect();
         let current = open.last()?;
@@ -488,46 +401,6 @@ impl Editor {
     }
 }
 
-fn bar() -> Div {
-    row()
-        .gap(px(5.))
-        .p(px(5.))
-        .bg(rgb(PANEL))
-        .border_1()
-        .border_color(rgb(EDGE))
-        .rounded(px(10.))
-        .shadow_lg()
-        .occlude()
-}
-
 pub(super) fn scaled(bounds: Bounds<Pixels>, scale: f32) -> Bounds<Pixels> {
     Bounds::new(bounds.origin * scale, bounds.size.map(|v| v * scale))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_bar_keeps_clear_of_the_cards_and_of_the_edges() {
-        let view = size(px(900.), px(600.));
-        let bar = size(px(120.), px(40.));
-        let window = Bounds::new(Pos::default(), view);
-        let place = |x, y, w, h| {
-            let cards = Bounds::new(pos(x, y), size(px(w), px(h)));
-            let bar = Bounds::new(beside(cards, bar, view), bar);
-            assert!(window.intersect(&bar) == bar, "{bar:?}");
-            assert!(bar.top() >= px(BARS));
-            (cards, bar)
-        };
-        let (cards, bar_above) = place(200., 300., 300., 150.);
-        assert!(bar_above.bottom() < cards.top());
-        assert_eq!(bar_above.center().x, cards.center().x);
-        let (cards, below) = place(200., 60., 300., 150.);
-        assert!(below.top() > cards.bottom());
-        place(-200., -100., 1200., 900.);
-        place(-280., 300., 300., 150.);
-        place(870., 300., 300., 150.);
-        place(300., 590., 300., 150.);
-    }
 }

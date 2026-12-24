@@ -1,5 +1,9 @@
 use super::{USUAL, apart, title};
-use crate::editor::sources::Code;
+use crate::editor::{
+    project_preview::copy_preview,
+    sources::Code,
+    stash::{self, Refusal, discard},
+};
 use gemma::Graph;
 use std::{
     collections::HashSet,
@@ -415,6 +419,71 @@ impl Copy {
     }
 }
 
+pub fn own(project: &Path) -> Option<PathBuf> {
+    if project.file_name().is_some_and(|name| name != USUAL) {
+        return Some(project.to_owned());
+    }
+    let folder = project.parent()?.canonicalize().ok()?;
+    let home = self::folder()?;
+    (folder != home && folder.starts_with(home)).then_some(folder)
+}
+
+fn owned(project: &Path) -> io::Result<PathBuf> {
+    own(project).ok_or_else(|| io::Error::other("It is not in your projects folder."))
+}
+
+pub fn rename(project: &Path, name: &str) -> Result<(), Refusal> {
+    let name = stash::title(name).map_err(Refusal::Other)?;
+    if name == title(project) {
+        return Ok(());
+    }
+    let (from, old) = (owned(project)?, project.canonicalize()?);
+    let (to, new) = if from.is_dir() {
+        let to = from.with_file_name(name);
+        (to.clone(), to.join(USUAL))
+    } else {
+        let to = from.with_file_name(name + ".json");
+        (to.clone(), to)
+    };
+    stash::relocate(&from, &to)?;
+    if let Some(list) = super::memory() {
+        let _ = super::follow(&list, &from, &to);
+    }
+    copy_preview(&old, &new.canonicalize()?);
+    Ok(())
+}
+
+pub fn duplicate(project: &Path) -> io::Result<()> {
+    let (from, old) = (owned(project)?, project.canonicalize()?);
+    let text = fs::read_to_string(project)?;
+    let whole = from.is_dir();
+    let name = if whole {
+        from.file_name()
+    } else {
+        from.file_stem()
+    };
+    let name = name.unwrap_or_default().to_string_lossy();
+    let ending = if whole { "" } else { ".json" };
+    let names = (1..).map(|n| match n {
+        1 => format!("{name} copy{ending}"),
+        n => format!("{name} copy {n}{ending}"),
+    });
+    let mut places = names.map(|name| from.with_file_name(name));
+    let to = places.find(|to| !to.exists()).ok_or_else(taken)?;
+    let new = if whole {
+        copy(&from, (&to, Path::new(USUAL)), &Code::new(), |_| Ok(text))?.0
+    } else {
+        write(&to, text.as_bytes())?;
+        to.canonicalize()?
+    };
+    copy_preview(&old, &new);
+    Ok(())
+}
+
+pub fn remove(project: &Path) -> io::Result<()> {
+    discard(&owned(project)?)
+}
+
 fn too_large() -> io::Error {
     io::Error::other("The project is too large to copy. Copy its folder yourself.")
 }
@@ -673,6 +742,37 @@ pub(in crate::editor) mod tests {
         assert_eq!(claim("one/drafts/night.json"), None);
         put(home.join("Loose/dawn.json"), &graph(&["a"]));
         assert_eq!(claimed(&home.join("Loose/night.json")).unwrap(), None);
+    }
+
+    #[test]
+    fn a_project_is_renamed_copied_and_removed_with_its_folder() {
+        let top = shared().join("Shelf");
+        let old = put(top.join("trim-path/workspace.json"), &graph(&["a"]));
+        put(top.join("trim-path/nodes/a.js"), "");
+        put(top.join("Taken/workspace.json"), &graph(&["a"]));
+        assert_eq!(rename(&old, "taken"), Err(Refusal::Taken("Taken".into())));
+        rename(&old, "Trim path").unwrap();
+        assert!(old.is_file());
+        rename(&old, "Night").unwrap();
+        let new = top.join("Night/workspace.json");
+        assert!(!old.exists() && new.is_file());
+        duplicate(&new).unwrap();
+        let copy = top.join("Night copy");
+        assert!(copy.join(USUAL).is_file() && copy.join("nodes/a.js").is_file());
+        remove(&copy.join(USUAL)).unwrap();
+        assert!(!copy.exists() && new.is_file());
+
+        let folder = tempfile::tempdir_in("target").unwrap();
+        let own = put(folder.path().join(USUAL), "{}");
+        assert!(remove(&own).is_err() && rename(&own, "Dawn").is_err());
+        let single = put(folder.path().join("dusk.json"), "{}");
+        duplicate(&single).unwrap();
+        rename(&single, "Dawn").unwrap();
+        remove(&single.with_file_name("dusk copy.json")).unwrap();
+        let mut names: Vec<_> = fs::read_dir(folder.path()).unwrap().flatten().collect();
+        names.sort_by_key(|entry| entry.file_name());
+        let names: Vec<_> = names.iter().map(|entry| entry.file_name()).collect();
+        assert_eq!(names, ["Dawn.json", USUAL]);
     }
 
     #[test]

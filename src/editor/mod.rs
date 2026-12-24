@@ -369,7 +369,7 @@ pub struct Editor {
     gallery: gpui::Entity<view::Gallery>,
     picker: Option<Picker>,
     tray: view::Tray,
-    menu: view::Menu,
+    popup: Option<view::Popup>,
     stash: view::Stash,
     warning_away: Option<String>,
     authoring: view::Authoring,
@@ -490,7 +490,7 @@ impl Editor {
             gallery: Self::new_gallery(window, cx),
             picker: None,
             tray: view::Tray::new(window, cx),
-            menu: Default::default(),
+            popup: None,
             stash: Default::default(),
             warning_away: None,
             authoring: view::Authoring::new(window, cx),
@@ -557,7 +557,7 @@ impl Editor {
         } else if old.flowing != new.flowing
             || old.sample != new.sample
             || !self.worker.status.looks_like(status)
-            || self.menu.is_open() && self.worker.status.position != status.position
+            || self.shows_menu() && self.worker.status.position != status.position
         {
             Change::Panels
         } else {
@@ -1676,7 +1676,7 @@ impl Editor {
                 }
                 None => {
                     let Some(wire) = self.wire_at(e.position) else {
-                        return;
+                        return self.open_canvas_menu(e.position, window, cx);
                     };
                     Edit::Disconnect(Socket {
                         endpoint: wire.to.clone(),

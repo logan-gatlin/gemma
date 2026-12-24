@@ -436,21 +436,26 @@ pub fn rename(saved: &Path, name: &str) -> Result<PathBuf, Refusal> {
         return Err(Refusal::Other(GONE.into()));
     }
     let place = saved.with_file_name(&name);
-    if place == saved {
-        return Ok(place);
-    }
-    let shelf = saved.parent().unwrap_or(saved);
-    let entries = fs::read_dir(shelf)?.flatten().map(|entry| entry.path());
-    let taken = entries.filter(|path| path != saved).find(|path| {
-        let other = path.file_name().unwrap_or_default();
-        alike(&other.to_string_lossy(), &name)
-    });
-    if let Some(taken) = taken {
-        let name = taken.file_name().unwrap_or_default();
-        return Err(Refusal::Taken(name.to_string_lossy().into_owned()));
-    }
-    fs::rename(saved, &place)?;
+    relocate(saved, &place)?;
     Ok(place)
+}
+
+pub fn relocate(from: &Path, to: &Path) -> Result<(), Refusal> {
+    let name = |path: &Path| {
+        let name = path.file_name().unwrap_or_default();
+        name.to_string_lossy().into_owned()
+    };
+    if to == from {
+        return Ok(());
+    }
+    let entries = fs::read_dir(to.parent().unwrap_or(to))?.flatten();
+    let mut others = entries
+        .map(|entry| entry.path())
+        .filter(|path| path != from);
+    if let Some(taken) = others.find(|path| alike(&name(path), &name(to))) {
+        return Err(Refusal::Taken(name(&taken)));
+    }
+    Ok(fs::rename(from, to)?)
 }
 
 pub fn remove(saved: &Path) -> io::Result<()> {

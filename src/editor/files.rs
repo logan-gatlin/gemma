@@ -445,6 +445,7 @@ impl Editor {
         self.placed.clear();
         self.viewport = Default::default();
         self.levels = Default::default();
+        self.popup = None;
         self.stash.leave();
         self.tray.outdate();
         self.picker = None;
