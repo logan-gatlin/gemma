@@ -1,7 +1,7 @@
 import { createMesh, mesh, number, readBuffer, transforms, union, vector, vectors } from "@gemma/core";
 import { bounds, drawing } from "@gemma/graphics";
 import { drawnAt, faultOf, placesOf, standing } from "./places.js";
-import { colorWidth } from "./surface.js";
+import { colorWidth, meshBox, once } from "./surface.js";
 
 const { sqrt } = Math, { cross, dot, mix, times } = vectors;
 const mostTriangles = 300_000;
@@ -14,25 +14,11 @@ export function copiesOf(shape) {
   return isMesh(shape) ? mesh({ ...shape.mesh, ...added }) : drawing();
 }
 
-const boxes = new WeakMap();
-export function boxOf(original) {
-  if (!boxes.has(original)) boxes.set(original, measureBox(original));
-  return boxes.get(original);
-}
-function measureBox(original) {
-  if (!isMesh(original)) {
-    const box = bounds(original);
-    return box && [[box[0], box[2]], [box[1], box[3]], [0, 0]];
-  }
-  if (!original.vertices) return null;
-  const position = readBuffer(original, "position"), box = [0, 1, 2].map(() => [Infinity, -Infinity]);
-  for (let i = 0; i < position.length; i++) {
-    const range = box[i % 3], n = position[i];
-    if (n < range[0]) range[0] = n;
-    if (n > range[1]) range[1] = n;
-  }
-  return box;
-}
+const flatBox = once(drawing => {
+  const box = bounds(drawing);
+  return box && [[box[0], box[2]], [box[1], box[3]], [0, 0]];
+});
+export const boxOf = original => !isMesh(original) ? flatBox(original) : original.vertices ? meshBox(original) : null;
 
 export const holds = ["Origin", "Middle", "Base"];
 export function anchorOf(original, held) {

@@ -301,6 +301,7 @@ async fn config_is_static_and_validated_before_callbacks() {
                     length: ArrayLength::Fixed(3),
                     items: Box::new(Shape::Number),
                     vector: false,
+                    points: false,
                     name: None,
                 }
             );
@@ -684,6 +685,7 @@ async fn variable_vectors_change_length_without_recompiling() {
             length: ArrayLength::Any,
             items: Box::new(Shape::Number),
             vector: true,
+            points: false,
             name: None,
         }
     );
@@ -1038,6 +1040,61 @@ async fn a_long_list_of_scalars_is_checked_once_and_still_has_to_fit() {
     ] {
         let error = run(edit, length).unwrap_err().to_string();
         assert!(error.contains(message), "{error}");
+    }
+}
+
+#[tokio::test]
+async fn points_hand_on_the_columns_they_do_not_change() {
+    let mut engine = Engine::new().unwrap();
+    for (kind, source) in [
+        (
+            "source",
+            "export default {
+                config: { length: 0, sparse: false }, outputs: { list: array(struct({ position: vector(3), size: optional(number()), id: string() })) },
+                execute: ({ config: { length, sparse } }) => ({ list: Array.from({ length }, (_, i) =>
+                    ({ position: [i, 0, -i], ...!(sparse && i % 2) && { size: i / 4 }, id: 'p' + i })) }),
+            }",
+        ),
+        (
+            "move",
+            "export default {
+                inputs: { list: points({ position: vector(3) }) }, outputs: ({ shapes }) => ({ list: shapes.list }),
+                execute({ inputs: { list } }) {
+                    const position = readBuffer(list, 'position');
+                    for (let i = 0; i < position.length; i += 3) position[i] += 1;
+                    return { list: createPoints(list.points, { ...list.columns, position }) };
+                },
+            }",
+        ),
+        (
+            "compare",
+            "export default {
+                inputs: { a: points({ position: vector(3), size: optional(number()) }), b: points({ position: vector(3) }) },
+                outputs: { same: any() },
+                execute: ({ inputs: { a, b } }) => ({ same: Object.keys(a.columns).filter(name => a.columns[name] === b.columns[name]) }),
+            }",
+        ),
+    ] {
+        engine.register(kind, source).await.unwrap();
+    }
+    for (length, sparse) in [(3, false), (1000, false), (1000, true)] {
+        let config = json!({"length": length, "sparse": sparse});
+        let g = graph(json!({
+            "nodes": [{"id":"s","kind":"source","config":config}, {"id":"m","kind":"move"}, {"id":"n","kind":"move"}, {"id":"c","kind":"compare"}],
+            "connections": [wire("s","list","m","list"), wire("m","list","n","list"), wire("m","list","c","a"), wire("n","list","c","b")]
+        }));
+        let found = engine.compile(&g).unwrap().run().unwrap();
+        assert_eq!(found["c"]["same"], json!(["size", "id"]));
+        let (mut given, moved) = (json!(found["s"]["list"]), json!(found["n"]["list"]));
+        for item in given.as_array_mut().unwrap() {
+            item["position"][0] = json!(item["position"][0].as_f64().unwrap() + 2.0);
+        }
+        assert_eq!(moved.as_array().unwrap().len(), length);
+        assert_eq!(moved[1]["size"], given[1]["size"]);
+        assert_eq!(
+            moved[2]["position"].to_string(),
+            json!([4, 0, -2]).to_string()
+        );
     }
 }
 
@@ -1475,6 +1532,7 @@ async fn a_list_keeps_a_gap_and_a_vector_waits_for_all_of_its_numbers() {
                 length: ArrayLength::Fixed(length),
                 items: Box::new(Shape::Number),
                 vector: kind == "Vector",
+                points: false,
                 name: None,
             }
         );
@@ -1630,6 +1688,7 @@ async fn component_settings_are_checked_frozen_and_define_the_output_length() {
                 length: ArrayLength::Fixed(value.as_array().unwrap().len() as u32),
                 items: Box::new(Shape::Number),
                 vector: true,
+                points: false,
                 name: None,
             }
         );
@@ -2725,6 +2784,7 @@ async fn an_edit_asks_only_for_the_declarations_it_can_change() {
             length: ArrayLength::Fixed(3),
             items: Box::new(Shape::Number),
             vector: true,
+            points: false,
             name: None,
         }
     );

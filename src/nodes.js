@@ -58,7 +58,7 @@
     }
     keep() {
       if (this.remote) {
-        if (!this.#run(() => this.remote.keep())) this.read();
+        this.#run(() => this.remote.keep());
         this.#maker = null;
         return;
       }
@@ -274,7 +274,7 @@
       exactKeys(record(columns, "mesh"), Object.keys(spec.mesh), "mesh");
       return Object.fromEntries(
         Object.entries(columns).map(([key, column]) => {
-          const values = packed(column, Float32Array, "mesh." + key);
+          const values = shared(packed(column, Float32Array, "mesh." + key));
           const count = extent(values.length / widthOf(spec.mesh[key]), key);
           vertices ??= count;
           if (vertices !== count) fail(key, "inconsistent vertex count");
@@ -286,6 +286,21 @@
     const size = Object.values(spec.mesh).reduce((sum, attr) => sum + widthOf(attr), 0) * Float32Array.BYTES_PER_ELEMENT;
     const data = typeof columns === "function" ? new Undrawn(() => build(columns()), vertices * size) : build(columns);
     return resource(spec, data, { vertices, faces });
+  }
+
+  function createPoints(attributes, columns, length) {
+    exactKeys(record(columns, "points"), Object.keys(record(attributes, "points")), "points");
+    const entries = Object.entries(columns).map(([key, given]) => {
+      const path = "points." + key, own = lists.columnOf(given), type = attributes[key], kind = ["number", "string", "boolean"].indexOf(type);
+      const width = own ? given.width : kind > 0 ? -kind : kind ? type?.items === "number" && type.length || fail(path, "expected a number, a fixed vector, a string or a boolean") : 0;
+      const count = (own ?? given)?.length / (width > 0 ? width : 1);
+      extent(count, path);
+      length ??= count;
+      if (length !== count) fail(path, "inconsistent length");
+      const data = own ?? (width < 0 ? given.every(word => typeof word === type) && [...given] : lists.copied(given, width));
+      return data ? [key, width, data] : fail(path, "invalid value");
+    });
+    return lists.build(entries, extent(length ?? 0, "length"));
   }
 
   function telling(pixels) {
@@ -339,6 +354,10 @@
   }
 
   function readBuffer(handle, attribute) {
+    if (lists.isTable(handle)) {
+      if (!Object.hasOwn(handle.points, attribute)) fail("points", "expected a column name");
+      return lists.read(handle, attribute);
+    }
     if (handle?.texture && watch.node?.shut)
       fail("readBuffer", "a display gets a small version of a picture from glance(picture)");
     return bufferFor(handle, attribute).slice();
@@ -366,9 +385,7 @@
     const parcel = sends && late && !held.samples && held.send();
     if (parcel) return { handle: item, parcel, size: held.size };
     let data = late ? held.read() : held;
-    if (item.mesh) {
-      for (const key of Object.keys(data)) data[key] = shared(data[key]);
-    } else {
+    if (item.texture) {
       data = shared(data);
       if (late) held.samples = data;
       else buffers.set(item, data);
@@ -386,7 +403,7 @@
         if (!bulk(item))
           return Object.fromEntries(Object.entries(item).map(([key, value]) => [key, copy(value)]));
         places.set(item, BigInt(places.size));
-        media.push(lists.isPacked(item) ? { list: item.data, rows: item.rows, cols: item.cols, holed: lists.isHoled(item) } : lend(item, sends));
+        media.push(lists.isPacked(item) ? { list: lists.send(item) } : lend(item, sends));
       }
       return places.get(item);
     };
@@ -394,8 +411,8 @@
   }
 
   function unpack({ value, media }, known = []) {
-    const handles = known.concat(media.map(({ handle, data, size, parcel, list, rows, cols, holed }) =>
-      list ? lists.load(list, rows, cols, holed) : resource(handle, size === undefined ? data
+    const handles = known.concat(media.map(({ handle, data, size, parcel, list }) =>
+      list ? lists.load(list) : resource(handle, size === undefined ? data
         : new Undrawn(parcel ? () => pictures.receive(handle.texture.format, parcel) : null, size, data))));
     const revive = item => {
       if (typeof item === "bigint") return handles[item];
@@ -408,7 +425,7 @@
 
   Object.defineProperty(globalThis, Symbol.for("gemma.media"), {
     value: Object.freeze({
-      createTexture, createMesh, readBuffer, glance: (handle, format) => pictures.glance(handle, format), shrink: (...args) => pictures.shrink(...args), print: bytes => new Print(bytes), mediaError,
+      createTexture, createMesh, createPoints, readBuffer, columnOf: bufferFor, glance: (handle, format) => pictures.glance(handle, format), shrink: (...args) => pictures.shrink(...args), print: bytes => new Print(bytes), mediaError,
       view(handle) {
         const view = pictures.viewOf(handle);
         if (view) view.print ??= new Print(view.data, view.number);
@@ -957,15 +974,21 @@
       if (!members.length) fail(path, "expected at least one union member");
       return { union: members.flatMap((member) => member.union ?? [member]) };
     }
-    exactKeys(value, ["length", "items", ...value.vector === true ? ["vector", ...naming(value, path)] : []], path);
+    exactKeys(value, ["length", "items", ...value.points === true ? ["points"] : value.vector === true ? ["vector", ...naming(value, path)] : []], path);
     const { length, items } = value;
     if (value.vector && items !== "number") fail(path, "expected numbers in a vector");
     if (length !== "*" && (!Number.isInteger(length) || length < 0 || length > 0xffffffff))
       fail(path, 'expected an array length or "*"');
-    return listShape(value, length, shape(items, path + ".items", false, ancestors));
+    const list = listShape(value, length, shape(items, path + ".items", false, ancestors));
+    if (value.points && !Object.values(list.items.fields ?? { "": "any" }).every(column))
+      fail(path, "expected columns of numbers, vectors, strings or booleans");
+    return list;
   }
 
-  const listShape = ({ vector, name }, length, items) => ({ length, items, ...vector && { vector }, ...name && { name } });
+  const column = spec => ["number", "string", "boolean"].includes(spec) || spec.items === "number" ||
+    !!(spec.union ?? (spec.optional && [spec.optional]))?.every(column);
+  const listShape = ({ vector, name, points }, length, items) =>
+    ({ length, items, ...vector && { vector }, ...name && { name }, ...points && { points } });
 
   function outOfUse({ when }, declared, config, names) {
     const cabled = key => names.some(name => name === key || name.startsWith(key + "."));
@@ -1141,27 +1164,35 @@
     return value;
   }
 
-  function checkedRecord(fields, value, path, ports = false, loose = false, wide = false) {
+  function simple(fields, value) {
+    const prototype = Object.getPrototypeOf(value), checked = {};
+    if (prototype !== Object.prototype && prototype !== null) return;
+    for (const name in value) {
+      const item = value[name], spec = fields[name];
+      if (item !== null && !matches(spec, item) || spec === undefined) return;
+      checked[name] = item === 0 ? 0 : item;
+    }
+    for (const name in fields) if (!Object.hasOwn(checked, name)) return;
+    return checked;
+  }
+
+  function checkedRecord(fields, value, path, ports = false, loose = null, wide = false) {
     plain(value, path);
     const checked = {};
-    let found = 0;
-    for (const name of Object.keys(fields)) {
+    for (const name in fields) {
       const spec = fields[name];
       if (!Object.hasOwn(value, name)) {
         if (spec.optional) continue;
         fail(path, "missing " + name);
       }
       const item = value[name] === 0 ? 0 : value[name];
-      found++;
-      put(checked, name, (ports && item === null) || matches(spec, item)
-        ? item : loose && rowOf(spec, item) || checkedValue(spec.optional ?? spec, ports ? compact(item) : item, path + "." + name, wide));
+      const fit = (ports && item === null) || matches(spec, item)
+        ? item : loose && quick(loose, name, item) || checkedValue(spec.optional ?? spec, ports ? compact(item) : item, path + "." + name, wide);
+      if (ports && lists.isTable(item)) lists.tell(fit, item);
+      if (loose && !loose[name] && fit !== null && typeof fit === "object" && !valued(spec)) loose[name] = lists.layoutFor(fit);
+      put(checked, name, fit);
     }
-    const names = Object.keys(value);
-    if (names.length > found && !wide) {
-      for (const name of names) {
-        if (!Object.hasOwn(fields, name)) fail(path, "unexpected " + name);
-      }
-    }
+    if (!wide) for (const name in value) if (!Object.hasOwn(fields, name)) fail(path, "unexpected " + name);
     return ports ? checked : Object.freeze(checked);
   }
 
@@ -1222,7 +1253,7 @@
       }
       fail(path, "no union member matched (" + failures.join(" | ") + ")");
     }
-    if (spec.fields) return passed(spec, checkedRecord(spec.fields, value, path, false, false, wide));
+    if (spec.fields) return passed(spec, checkedRecord(spec.fields, value, path, false, null, wide));
     if (lists.isPacked(value) && (spec.tuple || valued(spec.items))) value = lists.open(value);
     if (!Array.isArray(value) && !lists.isPacked(value)) fail(path, "expected an array");
     const length = value.length;
@@ -1230,8 +1261,8 @@
     if (typeof expected === "number" && length !== expected)
       fail(path, `expected length ${expected}, got ${length}`);
     if (lists.isPacked(value)) {
-      checkedValue(spec.items, value.first(), path + "[0]");
-      return value;
+      const checked = checkedValue(spec.items, value.first(), path + "[0]", wide);
+      return value.layout.bare ? value : value.only(Object.keys(checked));
     }
     const long = length >= LONG && typeof spec.items === "string" && spec.items !== "any";
     if (long && scalars.get(value) === spec.items) return value;
@@ -1255,32 +1286,51 @@
   const numeric = new WeakMap();
   function valued(spec) {
     if (typeof spec === "string") return false;
-    if (Object.hasOwn(spec, "literal")) return typeof spec.literal === "number";
+    if (Object.hasOwn(spec, "literal")) return spec.literal !== null;
     if (!numeric.has(spec))
-      numeric.set(spec, (spec.union ?? spec.tuple ?? [spec.optional ?? spec.items]).some(part => part && valued(part)));
+      numeric.set(spec, (spec.union ?? spec.tuple ?? (spec.fields ? Object.values(spec.fields) : [spec.optional ?? spec.items])).some(part => part && valued(part)));
     return numeric.get(spec);
   }
 
-  const compact = value => Array.isArray(value) && value.length >= LONG && lists.pack(value) || value;
+  const compact = value => Array.isArray(value) ? value.length >= LONG && lists.pack(value) || value : lists.tableOf(value) ?? value;
 
-  const fitsRow = (spec, n) => spec.items === "number" ? spec.length === n : !!spec.union?.some(part => fitsRow(part, n));
-
-  function rowOf(spec, value) {
-    if (!Array.isArray(value) || value.length >= LONG || !fitsRow(spec, value.length)) return;
-    const row = [];
-    for (let i = 0; i < value.length; i++) {
-      const n = value[i];
-      if (typeof n !== "number" || !Number.isFinite(n)) return;
-      row.push(n + 0);
-    }
-    return row;
-  }
+  const quick = (loose, name, item) => item !== null && typeof item === "object" && loose[name]?.copy(item);
 
   function mayBeLong(spec) {
     if (typeof spec === "string") return spec === "any";
     if (spec.union) return spec.union.some(mayBeLong);
     if (spec.optional) return mayBeLong(spec.optional);
     return !!spec.items && (!(spec.length < LONG) || mayBeLong(spec.items));
+  }
+
+  const tabled = spec => !!(spec?.points || spec?.union?.some(tabled));
+  const holdsKind = (spec, kind) => spec.union ? spec.union.some(part => holdsKind(part, kind)) : spec.optional ? holdsKind(spec.optional, kind)
+    : spec === kind || !!spec.items && !!kind.items && (spec.length === "*" || spec.length === kind.length);
+  const handed = new WeakMap();
+
+  function tableFor(spec, value) {
+    for (const member of spec.union ?? [spec]) {
+      if (!member.points) {
+        try { return checkedValue(member, value, "", true) && null; } catch { continue; }
+      }
+      const { fields } = member.items, names = Object.keys(fields);
+      if (!lists.isPacked(value) && !Array.isArray(value)) continue;
+      if (lists.isPacked(value) ? value.layout.bare : value.some(item => item !== null && (typeof item !== "object" || Array.isArray(item)))) continue;
+      const made = lists.table(value, Object.fromEntries(names.map(name => [name, widthOf(fields[name])])));
+      if (names.every(name => made.points[name] ? holdsKind(fields[name], made.points[name]) : fields[name].optional)) return made;
+    }
+    return null;
+  }
+
+  const widthOf = spec => spec.union || spec.optional ? widthOf(spec.optional ?? spec.union[0]) : spec.items ? spec.length === "*" ? 1 : spec.length
+    : -["number", "string", "boolean"].indexOf(spec);
+
+  function hand(spec, value) {
+    if (value === null || typeof value !== "object" || !tabled(spec)) return lists.lend(value);
+    let known = handed.get(value);
+    if (known?.spec !== spec) handed.set(value, known = { spec, made: tableFor(spec, value) });
+    if (!known.made && spec.points) throw new Refused("Every item needs the same kind of values");
+    return known.made ?? lists.lend(value);
   }
 
   const longPorts = specs => Object.keys(specs).filter(name => mayBeLong(specs[name]));
@@ -1295,7 +1345,7 @@
     return ticks > nearest * (1 + 1e-12) ? nearest + 1 : nearest;
   }
 
-  const [RAW, PAST, OUTPUTS, CLOCK, DRAFT] = ["inputs", "previous", "outputs", "clock", "draft"].map(Symbol);
+  const [RAW, PAST, OUTPUTS, DRAFT] = ["inputs", "previous", "outputs", "draft"].map(Symbol);
   const abilities = {
     short: {
       get [RAW]() { return this.inputs; },
@@ -1306,7 +1356,7 @@
       get listen() {
         return value => {
           clocks.note();
-          return sound.listen(value, this[CLOCK].tick);
+          return sound.listen(value, this[DRAFT].clock.tick);
         };
       },
       get openSound() { return sound.open; },
@@ -1350,10 +1400,10 @@
       },
     },
     everyTick: {
-      get tick() { return this[CLOCK].tick; },
-      get frame() { return this[CLOCK].frame; },
-      get delta() { return this[CLOCK].delta; },
-      get simulationHz() { return this[CLOCK].simulationHz; },
+      get tick() { return this[DRAFT].clock.tick; },
+      get frame() { return this[DRAFT].clock.frame; },
+      get delta() { return this[DRAFT].clock.delta; },
+      get simulationHz() { return this[DRAFT].clock.simulationHz; },
       get ticksFor() { return seconds => ticksFor(seconds, this.simulationHz); },
       get rest() { return () => { this[DRAFT].rest = true; }; },
       get recordTrace() {
@@ -1371,30 +1421,44 @@
       this.#outputs = outputs;
       Object.freeze(this);
     }
-    get inputs() { return lists.view(this.#raw.inputs, this.#inputs); }
-    get outputs() { return lists.view(this.#raw.outputs, this.#outputs); }
+    get inputs() { return this.#inputs(this.#raw.inputs); }
+    get outputs() { return this.#outputs(this.#raw.outputs); }
     get config() { return this.#raw.config; }
     get state() { return this.#raw.state; }
   }
 
+  function able(base, { remembers, background, speaker, drives, everyTick, answers }, long) {
+    const able = { every: true, background, speaker, drives, everyTick, answers, remembers, forgets: !remembers, short: !long };
+    for (const [name, members] of Object.entries(abilities))
+      if (able[name]) Object.defineProperties(base, Object.getOwnPropertyDescriptors(members));
+    return base;
+  }
+
+  function Swift(inputs, draft, { config, shapes, def, outputs }) {
+    this.inputs = inputs;
+    this.config = config;
+    this.shapes = shapes;
+    this.connected = def.connected;
+    this[OUTPUTS] = outputs;
+    this[DRAFT] = draft;
+  }
+  Swift.prototype = able(Object.create(null), {});
+
   function contextOf(def, config, shapes, wants, gives) {
-    const { remembers, background, speaker, drives, everyTick, answers } = def, taken = longPorts(wants), given = longPorts(gives);
+    const { remembers } = def, taken = longPorts(wants), given = longPorts(gives);
     const long = taken.length > 0 || remembers && given.length > 0;
-    function Context(inputs, outputs, clock, previous, draft) {
-      this.inputs = long ? lists.view(inputs, taken) : inputs;
-      if (remembers) this.previous = long && previous ? new Past(previous, taken, given) : previous;
+    const [take, give] = [[wants, taken], [gives, given]].map(([specs, names]) => values => lists.view(values, (value, name) => hand(specs[name], value), names));
+    function Context(inputs, clock, previous, draft) {
+      this.inputs = long ? take(inputs) : inputs;
+      if (remembers) this.previous = long && previous ? new Past(previous, take, give) : previous;
       if (long) {
         this[RAW] = inputs;
         this[PAST] = previous;
       }
-      this[OUTPUTS] = outputs;
-      this[CLOCK] = clock;
       this[DRAFT] = draft;
+      draft.clock = clock;
     }
-    const able = { every: true, background, speaker, drives, everyTick, answers, remembers, forgets: !remembers, short: !long };
-    Context.prototype = Object.create(null, Object.getOwnPropertyDescriptors({ config, shapes, connected: def.connected }));
-    for (const [name, members] of Object.entries(abilities))
-      if (able[name]) Object.defineProperties(Context.prototype, Object.getOwnPropertyDescriptors(members));
+    Context.prototype = able(Object.create(null, Object.getOwnPropertyDescriptors({ config, shapes, connected: def.connected, [OUTPUTS]: gives })), def, long);
     return Context;
   }
 
@@ -1402,7 +1466,7 @@
     let value;
     sound.begin();
     try {
-      value = def.execute(Object.freeze(new Context(inputs, outputs, clock, previous, draft)));
+      value = def.execute(Object.freeze(new Context(inputs, clock, previous, draft)));
     } catch (error) {
       lists.settle();
       throw error;
@@ -1415,8 +1479,10 @@
     return endRun(def, outputs, value, draft.loose);
   }
 
+  const spoiled = () => fail("inputs", "a node must not change a list that it gets. Change a copy, such as [...list]");
+
   function endRun(def, outputs, value, loose) {
-    if (!lists.settle()) fail("inputs", "a node must not change a list that it gets. Change a copy, such as [...list]");
+    if (!lists.settle()) spoiled();
     return checkedOutputs(def, outputs, value, loose);
   }
 
@@ -1431,12 +1497,12 @@
       const example = names.map(name => JSON.stringify(name) + ": value").join(", ");
       fail("outputs", "execute must return named outputs. Try return {" + example + "}");
     }
-    for (const [key, group] of def.compounds) {
+    if (def.compounds.size) for (const [key, group] of def.compounds) {
       if (!group.outputs) continue;
       value = { ...value };
       group.ports.forEach((port, i) => { value[port] = value[key]?.[i] ?? null; });
     }
-    return checkedRecord(outputs, value, "outputs", true, loose);
+    return loose && simple(outputs, value) || checkedRecord(outputs, value, "outputs", true, loose);
   }
 
   function localValues(raw, locals, wired) {
@@ -1508,7 +1574,7 @@
   }
 
   function joinComponents(def, values, wired) {
-    for (const [key, group] of def.compounds) {
+    if (def.compounds.size) for (const [key, group] of def.compounds) {
       if (!group.inputs) continue;
       const channels = group.ports.map((port, i) => {
         if (!wired.has(port)) values[port] = lists.at(values[key], i);
@@ -1570,6 +1636,7 @@
         wires: bindings.filter(([, from]) => from),
         fixed: localValues(Object.fromEntries(bindings.map(([name]) => [name, null])), locals, wired),
         def,
+        swift: !holds && !def.background && !def.speaker && !def.drives && !def.everyTick && !def.answers && !def.compounds.size,
         locals,
         wired,
         parts: new Set(spread.flat()),
@@ -1604,7 +1671,7 @@
   function sizeOf(value, held = false) {
     if (typeof value === "string") return 24 + value.length * 2;
     if (value === null || typeof value !== "object") return 8;
-    if (lists.isPacked(value)) return value.data.byteLength;
+    if (lists.isPacked(value)) return lists.sizeOf(value, sizeOf);
     if (buffers.has(value)) {
       return held && value.texture ? 32 : pictures.bytesOf(value);
     }
@@ -1615,6 +1682,16 @@
       for (const key of Object.keys(value)) bytes += 16 + key.length * 2 + sizeOf(value[key], held);
     }
     return bytes;
+  }
+
+  function kept(value, prior) {
+    if (!prior || value === prior) return value;
+    let copy;
+    for (const name in value) {
+      const list = lists.adopt(value[name], prior[name]);
+      if (list !== value[name]) (copy ??= { ...value })[name] = list;
+    }
+    return copy ?? value;
   }
 
   function excuse(draft, error, clock, ticks = 0) {
@@ -1670,7 +1747,7 @@
       if (refused.length) throw refused[0];
       if (timeout) throw new Retold(timeout.error);
       const value = step.def.background ? background.wait(step, inputs, clock, draft, previous)
-        : Object.freeze(step.run(inputs, clock, previous, draft));
+        : Object.freeze(kept(step.run(inputs, clock, previous, draft), old?.value));
       if (strict && draft.fault) throw new Retold(draft.fault);
       let tracePoints = old?.traced === items.picks ? old.tracePoints : undefined;
       if (!strict && draft.point) {
@@ -1703,7 +1780,7 @@
   }
 
   const pictures = makePictures({ lists, light, buffers, Undrawn, Retold, trace, fail });
-  const items = makeItems({ lists, mustMatch, sameValue, sizeOf: value => sizeOf(value, true), emptyOutputs, ticksFor, freezeTree, excuse, join: joinComponents, admit, spot: sound.spot });
+  const items = makeItems({ lists, mustMatch, sameValue, sizeOf: value => sizeOf(value, true), emptyOutputs, ticksFor, freezeTree, excuse, join: joinComponents, admit, valued, hand, spoiled, Swift, spot: sound.spot });
   const Simulation = makeScheduler({
     evaluate, resolveValues, sameValue, emptyOutputs, items, each, holds: step => io.holds(step), awake: id => io.awake(id), begin(clock) { moment = clock; }, tidy,
   });
@@ -1858,7 +1935,7 @@
   }
 
   const background = makeBackground({
-    io, clocks, probe, sameValue, emptyOutputs, freezeTree, trace, Retold, pack, unpack, spawn, each, pictures,
+    io, clocks, probe, sameValue, emptyOutputs, freezeTree, trace, Retold, pack, unpack, spawn, each, pictures, kept,
     outputs: received,
     perform: ({ id, entry, call }, inputs, previous, draft) => call ? standalone(...call, draft)
       : buildPlan([id], [entry]).get(id).run(inputs, null, previous, draft),
@@ -1951,7 +2028,10 @@
 
   function mediaData(value, read, pixels, bytes) {
     if (value === null) return [null, bytes(new Uint8Array(serialize(read)))];
-    if (lists.isPacked(value)) return [false, bytes(value.data), value.rows, value.cols, lists.isHoled(value)];
+    if (lists.isPacked(value)) {
+      const list = lists.send(value);
+      return [false, { ...list, columns: list.columns.map(column => Array.isArray(column) ? column : bytes(column)) }];
+    }
     if (value.handle) {
       const { handle, width, height, format, data, error, note = error } = value;
       return [handle, data ? [width, height, format, bytes(data)] : null, note, !!error];
@@ -2162,7 +2242,7 @@
       event.inputNames = step.bindings.map(([name]) => name);
       event.connected = step.def.connected;
       event.used = usedPorts(id);
-      event.inputs = grabbed.inputs ??= lists.bare(inputs());
+      event.inputs = grabbed.inputs ??= lists.view(inputs(), (value, key) => tabled(step.wants[key]) ? hand(step.wants[key], value) : lists.open(value));
     }
     const updates = mapRecord(handler(freezeTree(event)), "action", snapshot);
     for (const [key, value] of Object.entries(updates)) {
@@ -2215,7 +2295,7 @@
       for (const key of ["rows", "media", "displays", "parts", "counts"]) shown[key].clear();
       shown.dropped = [];
     }
-    for (const [number, [handle, data, height, rgba, holed], first] of media) {
+    for (const [number, [handle, data, height, rgba], first] of media) {
       const bytes = s => blocks[first + s];
       const floats = s => new Float32Array(bytes(s).buffer);
       if (handle === null) {
@@ -2223,7 +2303,7 @@
         continue;
       }
       if (handle === false) {
-        shown.media.set(number, lists.load(new Float64Array(bytes(data).buffer), height, rgba, holed));
+        shown.media.set(number, lists.load({ ...data, columns: data.columns.map(column => Array.isArray(column) ? column : new Float64Array(bytes(column).buffer)) }));
         continue;
       }
       if (handle.texture) {
@@ -2375,7 +2455,7 @@
           known(key);
           const value = result(key);
           results.set(key, value);
-          return value?.texture ? cardTexture(step.id, value) : lists.lend(value);
+          return value?.texture ? cardTexture(step.id, value) : hand(step.outputs[key], value);
         };
         const everyItem = (side, key) => {
           if (!step.def.all.includes(key)) fail("display", `to read every item of ${key}, add it to the list "all" of the node`);
@@ -2398,7 +2478,7 @@
               get value() {
                 const value = input(key);
                 reads.set(key, value);
-                return lists.lend(value);
+                return hand(step.wants[key], value);
               },
               get all() { return everyItem("inputs", key); },
             }),
@@ -2805,7 +2885,7 @@
         return JSON.stringify([ports, components, printLabels(labels({ config, connected: extra }).outputs, ports, components)]);
       }
       case "execute":
-        return withFreshBuffers(() => JSON.stringify(expose(arg, standalone(arg, config, values))));
+        return withFreshBuffers(() => JSON.stringify(lists.bare(expose(arg, standalone(arg, config, values)))));
       case "previewPlan":
         live.plan = buildPlan(arg, config, live.hz === values ? live : undefined);
         live.hz = values;

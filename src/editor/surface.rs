@@ -140,6 +140,7 @@ impl Anchor {
 pub enum Outlet {
     #[default]
     Sound,
+    Microphone,
     Midi,
     Serial,
 }

@@ -295,7 +295,7 @@
      "node": "list",
      "config": {"kind": "Vector"},
      "inputs": {
-      "in0": 4,
+      "in0": 9,
       "in1": 2,
       "in2": -1
      }
@@ -422,7 +422,7 @@
   "driven": {"inputs": {"source": "fn shade(s: Surface) -> vec3f { return vec3f(s.uv, 0.5); }"}}
  },
  "render": {
-  "lights": {"config": {"aa": "5×"}, "inputs": {
+  "lights": {"inputs": {
    "camera": {"node": "camera", "port": "camera", "inputs": {"lens": {"node": "lens", "port": "lens", "config": {"frame": [480, 320]}}}},
    "mesh": {"node": "mesh", "port": "mesh", "config": {"shape": "Sphere", "width": 5, "height": 5, "depth": 5}},
    "lights": {"node": "list", "inputs": {

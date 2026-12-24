@@ -7,7 +7,8 @@ use super::{
 
 fn found(of: Outlet) -> Vec<String> {
     match of {
-        Outlet::Sound => gemma::sound::outputs(),
+        Outlet::Sound => gemma::sound::devices(false),
+        Outlet::Microphone => gemma::sound::devices(true),
         Outlet::Midi => gemma::devices::midi_outputs(),
         Outlet::Serial => gemma::devices::serial_ports(),
     }
@@ -52,13 +53,15 @@ impl Editor {
         let mut names: Vec<Line> = found.iter().map(|name| choice(name, name).into()).collect();
         if !device.is_empty() && !found.iter().any(|name| name == device) {
             let trouble = match of {
-                Outlet::Sound => "Not connected. The system default plays instead",
+                Outlet::Sound | Outlet::Microphone => {
+                    "Not connected. The system default is used instead"
+                }
                 Outlet::Midi | Outlet::Serial => "Not connected",
             };
             names.push(choice(device, device).unless(Some(trouble.into())).into());
         }
         let usual = match of {
-            Outlet::Sound => "System default",
+            Outlet::Sound | Outlet::Microphone => "System default",
             Outlet::Midi | Outlet::Serial => "No device",
         };
         paragraphs([vec![choice("", usual).into()], names])

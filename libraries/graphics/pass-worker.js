@@ -1,5 +1,7 @@
+import { drawMeshes } from "./mesh-worker.js";
+
 const [DONE, LOST, KIND, HELD] = [0, 1, 2, 3];
-const MB = 1 << 20, samples = 4, pause = 2000, rounds = 240, page = 65536;
+const MB = 1 << 20, pause = 2000, rounds = 240, page = 65536;
 const depths = { "rgba8unorm-srgb": 4, r8unorm: 1, r32float: 4, rg32float: 8, rgba16float: 8, depth32float: 4 };
 const features = ["float32-filterable", "texture-component-swizzle"];
 const programs = new Map(), clients = new Set(), free = [];
@@ -32,7 +34,7 @@ const tools = {
 };
 
 const full = { message: "There is too little free memory." };
-const storage = { rgba8: "rgba8unorm-srgb", rgba16f: "rgba16float", r8: "r8unorm", r32f: "r32float", rg32f: "rg32float" };
+const storage = { rgba8: "rgba8unorm-srgb", rgba16f: "rgba16float", r8: "r8unorm", r32f: "r32float", rg32f: "rg32float", depth32f: "depth32float" };
 const seen = (thing, view = {}) => thing.createView(/^r\d/.test(thing.format) ? { ...view, swizzle: "rrr1" } : view);
 const looks = new WeakMap(), faces = new WeakMap();
 
@@ -123,8 +125,8 @@ function give(...items) {
 
 function surface(width, height, format, { mips = 1, sampleCount = 1, computed = false } = {}) {
   const { GPUTextureUsage: usage } = flags;
-  const use = sampleCount > 1 ? usage.RENDER_ATTACHMENT : usage.TEXTURE_BINDING | usage.RENDER_ATTACHMENT |
-    usage.COPY_SRC | usage.COPY_DST | (computed ? usage.STORAGE_BINDING : 0);
+  const use = usage.TEXTURE_BINDING | usage.RENDER_ATTACHMENT |
+    (sampleCount > 1 ? 0 : usage.COPY_SRC | usage.COPY_DST | (computed ? usage.STORAGE_BINDING : 0));
   const bytes = Math.ceil(depths[format] * width * height * sampleCount * (mips > 1 ? 4 / 3 : 1));
   return take([format, width, height, mips, sampleCount, computed].join(), bytes, () =>
     device.createTexture({ size: [width, height], format, mipLevelCount: mips, sampleCount, usage: use }));
@@ -159,7 +161,7 @@ const said = error => String(error?.message ?? error);
 function brief(text) {
   const reason = /\berror: ([^\n]+)/.exec(text)?.[1] ?? text.split(/\n|(?<=\.) /)[0].replace(/( in)? \[\w+ \(unlabeled\)\]/g, "").replaceAll('""', '"');
   const line = /\n[^\S\n]*([^\n]+)\n *\^/.exec(text)?.[1];
-  return (line ? reason + "\n" + line : reason).replace(/\bgemma\d+_/g, "");
+  return line ? reason + "\n" + line : reason;
 }
 
 async function checked(run) {
@@ -204,9 +206,8 @@ const tool = (name, format) => known(name + " " + format, () => {
   });
 });
 
-function pipeline({ code, entry, buffers, mipmaps, corners, inputs, targets }) {
-  const mesh = !!corners;
-  return known([entry, buffers?.length, mipmaps, mesh, inputs.length, ...targets.map(t => t.format), code].join(), () => {
+function pipeline({ code, entry, buffers, mipmaps, inputs, targets }) {
+  return known([entry, buffers?.length, mipmaps, inputs.length, ...targets.map(t => t.format), code].join(), () => {
     const module = device.createShaderModule({ code });
     const { VERTEX, FRAGMENT, COMPUTE } = flags.GPUShaderStage, pictures = inputs.map(() => ({ texture: {} }));
     const bindings = entry ? [
@@ -221,15 +222,7 @@ function pipeline({ code, entry, buffers, mipmaps, corners, inputs, targets }) {
     if (entry) return device.createComputePipeline({ layout: groups, compute: { module, entryPoint: entry } });
     return device.createRenderPipeline({
       layout: groups,
-      vertex: { module, entryPoint: "passCorner", buffers: mesh ? [{ arrayStride: 48, attributes: [
-        { shaderLocation: 0, offset: 0, format: "float32x3" }, { shaderLocation: 1, offset: 12, format: "float32x3" },
-        { shaderLocation: 2, offset: 24, format: "float32x3" }, { shaderLocation: 3, offset: 36, format: "float32x2" },
-        { shaderLocation: 4, offset: 44, format: "float32" },
-      ] }] : [] },
-      ...(mesh && {
-        multisample: { count: samples },
-        depthStencil: { format: "depth32float", depthWriteEnabled: true, depthCompare: "less-equal" },
-      }),
+      vertex: { module, entryPoint: "passCorner" },
       fragment: { module, entryPoint: "passPixel", targets: targets.map(t => ({ format: storage[t.format] })) },
     });
   });
@@ -272,6 +265,10 @@ async function filtered(batch, picture) {
 }
 
 async function upload(batch, { spills, pictures }, { id, width, height, format, data, slot }) {
+  if (!width) {
+    const { VERTEX, STORAGE } = flags.GPUBufferUsage;
+    return pictures.set(id, await filled(data, VERTEX | STORAGE));
+  }
   if (slot) {
     await spills.get(id);
     if (Atomics.load(slot.cells, 0) !== 1) throw Error("This picture could not be read back from the graphics card.");
@@ -287,8 +284,21 @@ async function upload(batch, { spills, pictures }, { id, width, height, format, 
   pictures.set(id, { item });
 }
 
-async function draw(batch, { pictures }, job, targets) {
-  const { width, height, inputs, corners, entry, mipmaps } = job, { made, fault } = await pipeline(job);
+function cut(batch) {
+  batch.commands.push(batch.encoder.finish());
+  submit(batch);
+  batch.commands.length = 0;
+  batch.encoder = device.createCommandEncoder();
+}
+
+async function draw(batch, client, job, targets) {
+  const { width, height, inputs, parts, entry, mipmaps } = job, { pictures } = client;
+  if (parts) {
+    for (const { format } of job.targets) targets.push(await surface(width, height, storage[format]));
+    const card = { device, flags, smoothly, blank, full, known, surface, memory, numbers, filtered, look, face, cut };
+    return drawMeshes(card, batch, client, job, targets);
+  }
+  const { made, fault } = await pipeline(job);
   if (fault) throw { message: fault, program: job.program };
   const { GPUBufferUsage: usage } = flags, views = [];
   for (const id of inputs) {
@@ -309,21 +319,9 @@ async function draw(batch, { pictures }, job, targets) {
     return run.end();
   }
   const values = await numbers(batch, job.numbers), [{ thing }] = targets;
-  let goal = painting(face(thing));
-  if (corners) {
-    if (corners.data) pictures.set(corners.id, await filled(corners.data, usage.VERTEX));
-    const color = await surface(width, height, thing.format, { sampleCount: samples });
-    const depth = await surface(width, height, "depth32float", { sampleCount: samples });
-    give(color, depth);
-    goal = {
-      ...painting(face(color.thing), { resolveTarget: face(thing), storeOp: "discard" }),
-      depthStencilAttachment: { view: face(depth.thing), depthClearValue: 1, depthLoadOp: "clear", depthStoreOp: "discard" },
-    };
-  }
-  const run = encoder.beginRenderPass(goal);
+  const run = encoder.beginRenderPass(painting(face(thing)));
   bind(run, made, [values, smoothly, ...views]);
-  if (corners) run.setVertexBuffer(0, pictures.get(corners.id).item.thing);
-  if (corners?.count !== 0) run.draw(corners?.count ?? 3);
+  run.draw(3);
   run.end();
 }
 
@@ -383,14 +381,18 @@ async function spill(batch, { pictures, spills }, { id, slot }) {
 
 function begin(careful) {
   taken = [];
-  return { careful, encoder: device.createCommandEncoder(), commands: [], pages: [], spent: [], after: [] };
+  return { careful, encoder: device.createCommandEncoder(), commands: [], pages: [], spent: [], shared: new Map(), after: [] };
 }
 
-function send({ commands, pages, spent, after }) {
+function submit({ commands, pages }) {
   for (const { item, data, length } of pages) device.queue.writeBuffer(item.thing, 0, data, 0, length);
   device.queue.submit(commands);
-  give(...spent);
-  for (const finish of after) finish();
+}
+
+function send(batch) {
+  submit(batch);
+  give(...batch.spent);
+  for (const finish of batch.after) finish();
 }
 
 function undo({ pictures }) {

@@ -2,6 +2,7 @@ use super::{
     Pass, Sample, Tone,
     clip::{CHUNK, Chunk},
     kernel::{Kernel, WIDEST},
+    mic::Ear,
 };
 use rtrb::{Consumer, Producer};
 use std::{
@@ -12,6 +13,7 @@ use std::{
 pub const BLOCK: usize = 128;
 pub const HELD: usize = 8;
 pub const FADE: u32 = 240;
+const SOFT: u32 = 10 * FADE;
 const SHOTS: usize = 8;
 const SLIP: f64 = 0.002;
 pub const LOUDEST: f32 = 1e6;
@@ -48,7 +50,7 @@ impl Ramp {
         };
     }
 
-    fn next(&mut self) -> f32 {
+    pub fn next(&mut self) -> f32 {
         if self.left > 0 {
             self.left -= 1;
             self.value = if self.left == 0 {
@@ -186,9 +188,10 @@ impl Clip {
         true
     }
 
-    fn follow(&mut self, line: Option<Line>, now: u64, length: u32, frozen: bool) {
+    fn follow(&mut self, line: Option<Line>, now: u64, length: u32, fade: Option<u32>) {
+        let frozen = fade.is_none();
         let Some(line) = line else {
-            self.leave(frozen);
+            self.leave(fade);
             return;
         };
         let sounding = line.speed != 0.;
@@ -215,10 +218,10 @@ impl Clip {
                 return;
             }
         }
-        self.leave(frozen);
+        self.leave(fade);
         let mut level = Ramp::at(0.);
         if sounding {
-            level.go(1., if start { 0 } else { FADE });
+            level.go(1., if start { 0 } else { fade.unwrap_or(FADE) });
         }
         self.head = Some(Head {
             line,
@@ -229,12 +232,11 @@ impl Clip {
         });
     }
 
-    fn leave(&mut self, frozen: bool) {
-        if let Some(mut head) = self.head.take()
-            && !frozen
+    fn leave(&mut self, fade: Option<u32>) {
+        if let (Some(mut head), Some(fade)) = (self.head.take(), fade)
             && head.level.value > 0.
         {
-            head.level.go(0., FADE);
+            head.level.go(0., fade);
             self.tail = Some(head);
         }
     }
@@ -338,6 +340,7 @@ pub enum Kind {
         phase: f64,
         birth: Ramp,
     },
+    Input(Box<Ear>),
     Mix,
     Product,
     Filter {
@@ -430,6 +433,7 @@ impl Voice {
         let out = &mut self.out[..frames];
         match &mut self.kind {
             Kind::Clip(clip) => clip.render(kernel, now, out),
+            Kind::Input(ear) => ear.render(kernel, rate, out),
             Kind::Tone {
                 tone,
                 pitch,
@@ -538,6 +542,7 @@ pub struct Shot {
 pub struct Change {
     pub at: u64,
     pub end: u64,
+    pub soft: bool,
     pub room: Option<Slots>,
     pub voices: Vec<(u32, Option<Box<Voice>>)>,
     pub edges: Vec<(u32, Vec<Edge>)>,
@@ -651,9 +656,10 @@ impl Mixer {
             }
         }
         let now = self.now;
+        let fade = (!frozen).then_some(if change.soft { SOFT } else { FADE });
         for (slot, line) in &change.lines {
             if let Some(Kind::Clip(clip)) = self.voice(*slot).map(|voice| &mut voice.kind) {
-                clip.follow(*line, now, length, frozen);
+                clip.follow(*line, now, length, fade);
             }
         }
         for (slot, tap) in &mut change.taps {

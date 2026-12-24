@@ -81,9 +81,13 @@ impl Rig {
     }
 
     fn beat(&mut self, beat: Beat, arrives: f64) {
+        let due = (beat.tick * TICK) as f64;
+        self.beat_due(beat, due, arrives);
+    }
+
+    fn beat_due(&mut self, beat: Beat, due: f64, arrives: f64) {
         self.until(arrives);
         self.book.note(&beat);
-        let due = (beat.tick * TICK) as f64;
         let part = self.book.part();
         self.live.beat(&beat, &self.book, part, due, self.clock);
     }
@@ -193,6 +197,73 @@ fn a_clip_plays_every_sample_once_through_uneven_ticks_and_a_stall() {
     for (i, sample) in rig.out[first..first + 150_000].iter().enumerate() {
         assert_eq!(*sample, count(i), "sample {i}");
     }
+}
+
+const LONG: f32 = 1_048_576.;
+
+fn leaps(sound: &[Sample]) -> Vec<(usize, f64)> {
+    let place = |i: usize| f64::from(sound[i][0] * LONG) - i as f64;
+    let mut leaps = vec![];
+    let mut i = 0;
+    while i + 8_000 < sound.len() {
+        if (place(i + 1_000) - place(i)).abs() > 50. {
+            leaps.push((i, (place(i + 8_000) - place(i)) / f64::from(RATE)));
+            i += 8_000;
+        } else {
+            i += 1_000;
+        }
+    }
+    leaps
+}
+
+fn falling_behind(due: impl Fn(u64) -> f64, ticks: u64) -> Vec<Sample> {
+    let dir = tempfile::tempdir().unwrap();
+    let file = wav(&dir.path().join("count.wav"), RATE, 600_000, |i| {
+        [(i + 1) as f32 / LONG, -0.25]
+    });
+    let mut rig = Rig::new();
+    for tick in 0..ticks {
+        let at = tick as f64 / 120.;
+        let beat = match tick {
+            0 => start(
+                0,
+                vec![
+                    (1, clip(&file), vec![at]),
+                    (2, Voice::Mix { from: vec![1] }, vec![1.]),
+                ],
+                2,
+            ),
+            _ if tick == ticks - 1 => turn(tick, &[(1, 0, at), (2, 0, 0.)]),
+            _ => turn(tick, &[(1, 0, at)]),
+        };
+        rig.beat_due(beat, due(tick), due(tick));
+    }
+    let end = due(ticks - 1) as usize;
+    rig.until(end as f64 + 4_000.);
+    assert!(rig.out[end..end + 500].iter().any(|s| s[1] != 0.));
+    assert!(rig.out[end + 2_000..].iter().all(|s| s[1] == 0.));
+    let first = rig.out.iter().position(|s| s[1] != 0.).unwrap();
+    rig.out[first..end].to_vec()
+}
+
+#[test]
+fn a_clip_of_a_slow_project_runs_on_and_goes_back_once_every_few_seconds() {
+    let slow = falling_behind(|tick| (tick * TICK) as f64 / 0.8, 960);
+    let leaps = leaps(&slow);
+    assert!((3..=4).contains(&leaps.len()), "{leaps:?}");
+    for (_, back) in leaps {
+        assert!((-0.52..-0.46).contains(&back), "{back}");
+    }
+}
+
+#[test]
+fn a_clip_goes_back_once_after_lost_time() {
+    let lost = |tick| (tick * TICK) as f64 + if tick < 240 { 0. } else { 14_400. };
+    let leaps = leaps(&falling_behind(lost, 720));
+    assert_eq!(leaps.len(), 1, "{leaps:?}");
+    let (at, back) = leaps[0];
+    assert!((110_000..145_000).contains(&at), "{at}");
+    assert!((back + 0.3).abs() < 0.01, "{back}");
 }
 
 #[test]
@@ -456,4 +527,64 @@ fn a_volume_beyond_all_numbers_is_gone_once_it_is_turned_down() {
         .iter()
         .fold(0_f32, |p, s| p.max(s[0].abs()));
     assert!((0.9..1.1).contains(&peak), "{peak}");
+}
+
+fn overhear(rate: u32, true_rate: f64, seconds: f64, gone: std::ops::Range<f64>) -> Vec<Sample> {
+    let (source, mut ear) = super::mic::pair();
+    let kernel = super::kernel::Kernel::shared();
+    let (mut out, mut sent, mut turn) = (vec![], 0_usize, 0_u32);
+    while (out.len() as f64) < seconds * f64::from(RATE) {
+        let now = out.len() as f64 / f64::from(RATE);
+        turn += 1;
+        let late = f64::from(turn * 7919 % 100) / 100. * 0.002;
+        while (sent + BLOCK) as f64 / true_rate + late < now {
+            let tone = |i: usize| [(TAU * 440. * (sent + i) as f64 / true_rate).sin() as f32; 2];
+            if !gone.contains(&now) {
+                allocations::forbid(|| source.hear(rate, (0..BLOCK).map(tone)));
+            }
+            sent += BLOCK;
+        }
+        let mut block = [[0.; 2]; 128];
+        allocations::forbid(|| ear.render(kernel, RATE as f32, &mut block));
+        out.extend(block);
+    }
+    out
+}
+
+fn bends(out: &[Sample]) -> f32 {
+    let bend = |w: &[Sample]| (w[0][0] - 2. * w[1][0] + w[2][0]).abs();
+    out.windows(3).map(bend).fold(0., f32::max)
+}
+
+#[test]
+fn an_input_with_a_clock_of_its_own_is_heard_without_gaps() {
+    for (rate, true_rate) in [
+        (48_000, 48_000.),
+        (48_000, 48_020.),
+        (48_000, 47_980.),
+        (44_100, 44_110.),
+        (96_000, 95_960.),
+    ] {
+        let out = overhear(rate, true_rate, 40., 0.0..0.0);
+        let steady = &out[RATE as usize..];
+        let calm = (TAU * 440. / f64::from(RATE)).powi(2) as f32;
+        assert!(
+            bends(steady) < 1.3 * calm,
+            "{rate} {true_rate}: {}",
+            bends(steady)
+        );
+        for part in steady.as_chunks::<480>().0 {
+            let peak = part.iter().fold(0_f32, |most, s| most.max(s[0]));
+            assert!(peak > 0.98, "{rate} {true_rate}: {peak}");
+        }
+    }
+}
+
+#[test]
+fn an_input_that_was_gone_for_a_moment_comes_back_softly() {
+    let out = overhear(48_000, 48_000., 4., 2.0..2.3);
+    assert!(bends(&out[4800..]) < 0.1, "{}", bends(&out[4800..]));
+    let at = |seconds: f64| &out[(seconds * f64::from(RATE)) as usize..][..480];
+    let peak = |seconds| at(seconds).iter().fold(0_f32, |most, s| most.max(s[0]));
+    assert!(peak(2.2) < 1e-3 && peak(1.9) > 0.98 && peak(2.4) > 0.98);
 }

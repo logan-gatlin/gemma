@@ -23,9 +23,9 @@ use std::{
     time::{Duration, Instant},
 };
 
-const RATE: u32 = 48_000;
+pub const RATE: u32 = 48_000;
 const CALM: u32 = 1024;
-const QUICK: u32 = 256;
+pub const QUICK: u32 = 256;
 const TEND: Duration = Duration::from_millis(40);
 const RETRY: Duration = Duration::from_millis(400);
 const SETTLED: u32 = 4;
@@ -188,7 +188,7 @@ impl Pulse {
 }
 
 #[cfg(target_os = "linux")]
-fn hurry() -> bool {
+pub fn hurry() -> bool {
     let wish = libc::sched_param { sched_priority: 40 };
     let policy = libc::SCHED_FIFO | libc::SCHED_RESET_ON_FORK;
     unsafe { libc::sched_setscheduler(0, policy, &raw const wish) == 0 }
@@ -200,7 +200,7 @@ fn hurries() -> bool {
 }
 
 #[cfg(not(target_os = "linux"))]
-fn hurry() -> bool {
+pub fn hurry() -> bool {
     true
 }
 
@@ -260,7 +260,12 @@ struct Stage {
     pulse: Arc<Pulse>,
     rate: u32,
     used: Instant,
-    _stream: Stream,
+    way: Way,
+}
+
+enum Way {
+    Device(#[expect(dead_code)] Stream),
+    Nowhere(#[expect(dead_code)] Sender<()>),
 }
 
 impl Stage {
@@ -296,9 +301,37 @@ impl Stage {
                     pulse,
                     rate: sample_rate,
                     used: Instant::now(),
-                    _stream: stream.ok()?,
+                    way: Way::Device(stream.ok()?),
                 })
             })
+    }
+
+    fn silent(files: &Rc<RefCell<Files>>) -> Self {
+        let (live, mut mixer) = Live::new(RATE, QUICK, files.clone());
+        let pulse = Arc::new(Pulse::new());
+        let (tx, end) = mpsc::channel();
+        let (beats, start) = (pulse.clone(), Instant::now());
+        let _ = thread::Builder::new()
+            .name("gemma-silence".into())
+            .spawn(move || {
+                let mut block = [[0.; 2]; QUICK as usize];
+                loop {
+                    let due = Duration::from_secs_f64(mixer.now() as f64 / f64::from(RATE));
+                    let wait = due.saturating_sub(start.elapsed());
+                    if end.recv_timeout(wait) != Err(RecvTimeoutError::Timeout) {
+                        return;
+                    }
+                    beats.note(mixer.now(), RATE);
+                    mixer.render(&mut block);
+                }
+            });
+        Self {
+            live,
+            pulse,
+            rate: RATE,
+            used: Instant::now(),
+            way: Way::Nowhere(tx),
+        }
     }
 
     fn now(&self) -> f64 {
@@ -383,18 +416,27 @@ impl House {
 
     fn raise(&mut self, device: &str) {
         let now = Instant::now();
-        if self.stages.contains_key(device) || self.retry.get(device).is_some_and(|at| now < *at) {
+        let way = self.stages.get(device).map(|stage| &stage.way);
+        let silent = matches!(way, Some(Way::Nowhere(_)));
+        if way.is_some() && !silent || self.retry.get(device).is_some_and(|at| now < *at) {
             return;
         }
-        let Some(mut stage) = Stage::open(device, &self.files) else {
+        let stage = Stage::open(device, &self.files);
+        if stage.is_none() {
             let wait = if device.is_empty() { RETRY } else { 10 * RETRY };
             self.retry.insert(device.to_owned(), now + wait);
-            return;
-        };
+            if silent || !device.is_empty() {
+                return;
+            }
+        }
+        let opened = stage.is_some();
+        let mut stage = stage.unwrap_or_else(|| Stage::silent(&self.files));
         if let Some(pace) = self.tempo {
             stage.live.play(pace);
         }
-        self.retry.remove(device);
+        if opened {
+            self.retry.remove(device);
+        }
         self.stages.insert(device.to_owned(), stage);
     }
 

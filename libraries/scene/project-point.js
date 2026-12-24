@@ -23,6 +23,8 @@ function survey({ camera, point, depthMap, tolerance }, mapped) {
   return hidden ? { ...seen, state: "hidden" } : seen;
 }
 
+const fromMiddle = ({ frame: [width, height] }, [x, y]) => [x - width / 2, height / 2 - y].map(n => Math.round(n * 1e6) / 1e6);
+
 const shades = ["#223f3f", "#2f5553", "#3f6b67", "#52827c", "#689a92", "#83b4aa"];
 
 const judged = (camera, point, visible) => {
@@ -104,14 +106,14 @@ function ring({ draw }, camera, { position }) {
   draw.circle(x, y, 8, { stroke: instruments.ivory, strokeWidth: 1.4 });
 }
 
-function register(p, seen, verdict) {
+function register(p, camera, seen, verdict) {
   const { mint, low, dim } = instruments, right = width - 12, left = 12;
   p.well(0, 0, width, 3 * line);
   p.path(`M${left} ${line}H${right}M${left} ${2 * line}H${right}`, instruments.grid, 1);
   const y = row => (row + 0.5) * line, word = (row, text, color = mint) => p.text(right, y(row) + 5, text, color, 14, "end", right - left);
   if (!seen) return [0, 1].forEach(row => word(row, "—", dim)), p.lamp(left + 8, y(2), null, 6), word(2, verdict ?? "—", verdict ? low : dim);
   const { position, depth, state } = seen;
-  position.forEach((n, i) => {
+  fromMiddle(camera, position).forEach((n, i) => {
     const x = left + i * (right - left) / 2;
     p.text(x + (i ? 10 : 0), y(0) + 5, "XY"[i], low, 12, "start");
     p.number(n, { x: x + (i ? 22 : 12), y: y(0), width: (right - left) / 2 - (i ? 22 : 12), size: 15, digits: 5 });
@@ -145,7 +147,7 @@ export default {
     const { camera } = inputs, point = positionOf(inputs.point), mapped = connected.includes("depthMap");
     if (camera === null || point === null) return null;
     const clear = isClear(inputs, mapped), { position, depth, state } = survey({ ...inputs, point }, mapped && clear);
-    return { position, depth, visible: clear ? state === "visible" : null };
+    return { position: fromMiddle(camera, position), depth, visible: clear ? state === "visible" : null };
   },
   display({ config, ports, output, item }) {
     const mapped = ports.depthMap.connected;
@@ -168,7 +170,7 @@ export default {
       if (seen) mark(p, camera, [seen], 1.35);
       if (seen && others.length) ring(p, camera, seen);
     }));
-    const results = instruments.face(width, 3 * line, p => register(p, seen, verdict));
+    const results = instruments.face(width, 3 * line, p => register(p, camera, seen, verdict));
     return [
       instruments.mount(view, { camera: glass / 2 - 20, point: glass / 2 + 20 }),
       instruments.mount(ui.fixed(width, 3 * line, results), {}, { position: line / 2, depth: 1.5 * line, visible: 2.5 * line }),

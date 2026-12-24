@@ -15,7 +15,11 @@
     "description": "Play, mix and measure sound",
     "nodes": {
       "sound": "./sound.js",
-      "speaker": "./speaker.js"
+      "sound-input": "./sound-input.js",
+      "speaker": "./speaker.js",
+      "level": "./level.js",
+      "spectrum": "./spectrum.js",
+      "waveform": "./waveform.js"
     }
   }
 }

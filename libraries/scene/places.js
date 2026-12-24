@@ -25,6 +25,7 @@ export function placesOf(elements) {
   return known.get(elements);
 }
 
+const each = ([a, b, c], turn) => [turn(a, 0), turn(b, 1), turn(c, 2)];
 const within = ([a, b, c], most) => abs(a) < most && abs(b) < most && abs(c) < most;
 export function faultOf(places) {
   if (places.length > limit) return "At most " + limit.toLocaleString("en");
@@ -35,13 +36,13 @@ export function faultOf(places) {
 export function part({ position, rotation, scale, color: [r, g, b, a], opacity }, share) {
   const toward = (n, rest) => rest + (n - rest) * share;
   return {
-    position: position.map(n => toward(n, 0)), rotation: rotation.map(n => toward(n, 0)),
-    scale: scale.map(n => n < 0 ? toward(n, 1) : max(0, toward(n, 1))),
+    position: each(position, n => n * share), rotation: each(rotation, n => n * share),
+    scale: each(scale, n => n < 0 ? toward(n, 1) : max(0, toward(n, 1))),
     color: [r, g, b, a * clamp(share)], opacity: clamp(toward(opacity, 1)),
   };
 }
 
-const still = turn => turn.every(n => !n);
+const still = ([a, b, c]) => !a && !b && !c;
 function turned(own, by) {
   if (still(by)) return own;
   if (still(own)) return by;
@@ -57,7 +58,8 @@ function painted([r, g, b, a], [u, v, w, over]) {
 
 let last = { rotation: [0, 0, 0], way: transforms.from({ rotation: [0, 0, 0] }) };
 function wayOf(rotation) {
-  if (rotation.some((n, axis) => n !== last.rotation[axis])) last = { rotation, way: transforms.from({ rotation }) };
+  const [a, b, c] = last.rotation;
+  if (rotation[0] !== a || rotation[1] !== b || rotation[2] !== c) last = { rotation, way: transforms.from({ rotation }) };
   return last.way;
 }
 const carried = ({ x, y, z }, [a, b, c], [u, v, w]) => [
@@ -66,7 +68,7 @@ const carried = ({ x, y, z }, [a, b, c], [u, v, w]) => [
 
 export const joined = (own, by) => ({
   position: carried(wayOf(own.rotation), own.position, by.position), rotation: turned(own.rotation, by.rotation),
-  scale: own.scale.map((n, axis) => n * by.scale[axis]), color: painted(own.color, by.color), opacity: own.opacity * by.opacity,
+  scale: each(own.scale, (n, axis) => n * by.scale[axis]), color: painted(own.color, by.color), opacity: own.opacity * by.opacity,
 });
 
 export function standing({ position, rotation, scale: [u, v, w] }, [a, b, c]) {

@@ -1,7 +1,7 @@
 ((api) => {
   "use strict";
   const { io, clocks, probe, sameValue, emptyOutputs, outputs, freezeTree, trace, Retold,
-    pack, unpack, perform, spawn, each, pictures } = api;
+    pack, unpack, perform, spawn, each, pictures, kept } = api;
   const THREADS = 8;
   const IDLE = 30_000;
   const GRACE = 100;
@@ -200,7 +200,8 @@
     if (!done.length) return false;
     const { state } = live, samples = new Map(state.samples);
     for (const job of done) {
-      samples.set(job.id, { ...samples.get(job.id), ...job.result });
+      const last = samples.get(job.id), { result } = job;
+      samples.set(job.id, { ...last, ...result, ...result.value && { value: Object.freeze(kept(result.value, last.value)) } });
       job.result = undefined;
     }
     live.state = { ...state, samples, observed: state.observed ?? state.samples };

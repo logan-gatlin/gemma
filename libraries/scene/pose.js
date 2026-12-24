@@ -37,7 +37,7 @@ function arrange({ elements, amount, ...change }, drawn) {
   if (fault) return { fault };
   if (!drawn) {
     const places = placesOf(items).map((own, i) => joined(own, partAt(shares[i])));
-    return { shares, by, fault: faultOf(places), elements: places.map((place, i) => ({ ...(items[i].position !== undefined && items[i]), ...place })) };
+    return { shares, by, fault: faultOf(places), elements: places.map((place, i) => items[i].position === undefined ? place : { ...items[i], ...place }) };
   }
   const from = items.map(pieceOf), to = from.map((piece, i) => shares[i] ? posed(piece, partAt(shares[i])) : piece);
   return { shares, by, from, drawing: assemble(to), elements: to.map((piece, i) => items[i].drawing ? piece : assemble([piece])) };

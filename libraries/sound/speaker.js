@@ -1,19 +1,7 @@
 import { array, createSound, gp, instruments, sound, ui, union, variadic } from "@gemma/core";
+import { measure, meter, width } from "./meter.js";
 
-const width = 212, height = 124, pitch = 31, cone = 56, count = 17, columns = [148, 176];
-const quietest = -48;
-
-const steps = level => level > 0 ? Math.max(0, Math.min(count, Math.ceil(count * (1 - 20 * Math.log10(level) / quietest)))) : 0;
-
-function measure({ rate, samples }) {
-  const peaks = [0, 0], recent = Math.max(0, samples.length - 2 * Math.round(0.05 * rate)), levels = [0, 0];
-  for (let i = 0; i < samples.length; i++) {
-    const n = Math.abs(samples[i]), side = i & 1;
-    if (n > peaks[side]) peaks[side] = n;
-    if (i >= recent && n > levels[side]) levels[side] = n;
-  }
-  return [...levels.map(steps), ...peaks.map(steps), Math.round(20 * Math.min(1, Math.max(...levels)) ** 0.7) / 20];
-}
+const height = 124, pitch = 31, cone = 56;
 
 function driver(p, y, push) {
   const { draw } = p, { linear } = gp, x = cone + 4, lift = 1 + 0.07 * push, cap = 1 + 0.22 * push;
@@ -33,19 +21,6 @@ function driver(p, y, push) {
   draw.circle(x, y, 15 * cap, { fill: "#0a0d0e", shadow: { y: 1 + 6 * push, blur: 2 + 8 * push, color: "#000000a0" } });
   draw.circle(x, y, 14 * cap, { fill: linear("#8d979a", "#2a3134") });
   draw.circle(x - 4 * cap, y - 5 * cap, 3.6 * cap, { fill: "#ffffff30" });
-}
-
-function meter(p, tall, [left, right, highLeft, highRight]) {
-  const { mint, amber, red } = instruments, step = (tall - 22) / (count - 1), dark = "#2b3d41";
-  p.well(columns[0] - 12, 0, width - columns[0] + 12, tall);
-  [[left, highLeft], [right, highRight]].forEach(([level, high], side) => {
-    const bars = {};
-    for (let i = 0; i < count; i++) {
-      const color = i < level || i === high - 1 ? i > count - 2 ? red : i > count - 5 ? amber : mint : dark;
-      bars[color] = (bars[color] ?? "") + `M${columns[side]} ${(tall - 11 - i * step).toFixed(1)}h22`;
-    }
-    for (const [color, d] of Object.entries(bars)) p.draw.path(d, { stroke: color, strokeWidth: 3.4 });
-  });
 }
 
 export default {

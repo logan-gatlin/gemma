@@ -8,6 +8,9 @@ use std::{cell::RefCell, collections::BTreeMap, rc::Rc, sync::Arc};
 
 const CHANGES: usize = 4096;
 const FAR: f64 = 0.1;
+const APART: f64 = 0.5;
+const STILL: f64 = 0.01;
+const LAG: f64 = 0.02;
 const LOOSE: f64 = 0.005;
 const TIGHT: f64 = 0.0005;
 const SETTLE: f64 = 5.;
@@ -23,6 +26,7 @@ pub struct Timing {
     last: Option<(u64, f64)>,
     error: f64,
     bend: f64,
+    falling: Option<(f64, f64)>,
 }
 
 impl Timing {
@@ -36,6 +40,26 @@ impl Timing {
             last: None,
             error: 0.,
             bend: 0.,
+            falling: None,
+        }
+    }
+
+    fn is_apart(&mut self, error: f64, goal: f64) -> bool {
+        if error >= -FAR * self.rate {
+            self.falling = None;
+            return error > FAR * self.rate;
+        }
+        if error < -APART * self.rate {
+            return true;
+        }
+        match self.falling {
+            Some((was, since)) if (error - was).abs() < STILL * self.rate => {
+                goal - since > APART * self.rate
+            }
+            _ => {
+                self.falling = Some((error, goal));
+                false
+            }
         }
     }
 
@@ -49,10 +73,13 @@ impl Timing {
             _ => (goal - self.per, goal),
         };
         let error = to - goal;
-        if error.abs() > FAR * self.rate {
+        let mut lag = 0.;
+        let apart = self.is_apart(error, goal);
+        if apart {
             (from, to) = (goal + from - to, goal);
-            (self.error, self.bend) = (0., 0.);
+            (self.error, self.bend, self.falling) = (0., 0., None);
         } else {
+            lag = (-error - LAG * self.rate).max(0.);
             self.error += (error - self.error) * 0.02;
             let off = self.error.abs() / self.rate;
             if off > LOOSE || (self.bend != 0. && off > TIGHT) {
@@ -68,8 +95,9 @@ impl Timing {
         Span {
             from,
             to,
-            at: (to - self.glide).max(0.) as u64,
-            end: to.max(0.) as u64,
+            at: (to + lag - self.glide).max(0.) as u64,
+            end: (to + lag).max(0.) as u64,
+            soft: apart,
         }
     }
 }
@@ -120,10 +148,12 @@ impl Live {
     pub fn play(&mut self, ticks_per_second: f64) {
         self.timing = Timing::new(self.rate, self.block, self.rate / ticks_per_second);
         self.playing = true;
+        self.desk.wake(true);
     }
 
     pub fn pause(&mut self, now: f64) {
         self.playing = false;
+        self.desk.wake(false);
         self.gate(false, now);
     }
 
@@ -151,6 +181,7 @@ impl Live {
                 to: now,
                 at: now as u64,
                 end: now as u64,
+                soft: false,
             }
         };
         let mut change = Change::default();
@@ -238,6 +269,7 @@ impl Offline {
             to,
             at: (to - glide).max(0.) as u64,
             end: to as u64,
+            soft: false,
         };
         let mut change = Change::default();
         self.book.note(beat);

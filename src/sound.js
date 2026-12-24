@@ -4,6 +4,7 @@
   const kinds = {
     clip: { fixed: { file: "string" }, numbers: ["position"] },
     tone: { fixed: { tone: ["sine", "triangle", "saw", "square"] }, numbers: ["frequency"] },
+    input: { fixed: { device: "string" }, numbers: [] },
     mix: { many: true, numbers: null },
     product: { many: true, numbers: [] },
     filter: { fixed: { pass: ["low", "high", "band", "notch"] }, one: true, numbers: ["frequency", "resonance"] },
@@ -23,8 +24,8 @@
     trail.length = 0;
   }
   function spot(depth, place) {
-    trail.length = depth;
     trail[depth] = place;
+    if (trail.length > depth + 1) trail.length = depth + 1;
   }
   function begin() { count = 0; }
 
@@ -193,7 +194,7 @@
     let tap = taps.get(voice);
     if (!tap) taps.set(voice, tap = { voice, ring: new Float32Array(4 * HELD), at: 0, rate: 0 });
     tap.until = tick + 1;
-    return { rate: tap.rate, samples: tap.ring.subarray(tap.at, tap.at + 2 * HELD) };
+    return tap.heard ??= Object.freeze({ rate: tap.rate, samples: tap.ring.subarray(tap.at, tap.at + 2 * HELD) });
   }
 
   function receive(rate, numbers, blocks) {
@@ -203,7 +204,7 @@
       const tap = byNumber.get(number);
       if (!tap) return;
       const block = blocks[i], news = new Float32Array(block.buffer, block.byteOffset, block.byteLength / 4).slice(-2 * HELD);
-      tap.rate = rate;
+      [tap.rate, tap.heard] = [rate, undefined];
       const { ring } = tap;
       for (const sample of news) {
         ring[tap.at] = ring[tap.at + 2 * HELD] = sample;

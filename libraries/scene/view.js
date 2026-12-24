@@ -65,6 +65,14 @@ function matrixOf({ eye, right, up, forward, angle, height, frame, near, far }) 
   return [0, 1, 2, 3].flatMap(column => rows.map(row => row[column] + 0));
 }
 
+export function depthMatrix(camera, from, near, far) {
+  const { eye, right, up, forward, angle, frame } = camera, scale = 2 * scaleAt(camera, 1), away = minus(from, eye);
+  const row = (axis, size, offset = 0) => [...times(axis, size), offset + dot(axis, away) * size];
+  const deep = angle ? near / (far - near) : 1 / (far - near), start = angle ? near / (1 - near / far) : far / (far - near);
+  const rows = [row(right, scale / frame[0]), row(up, scale / frame[1]), row(forward, -deep, start), angle ? row(forward, 1) : [0, 0, 0, 1]];
+  return [0, 1, 2, 3].flatMap(column => rows.map(row => row[column]));
+}
+
 function local(camera, point) {
   const ray = minus(point, camera.eye);
   return [dot(ray, camera.right), dot(ray, camera.up), dot(ray, camera.forward)];

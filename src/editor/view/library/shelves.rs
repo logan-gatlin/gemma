@@ -684,7 +684,7 @@ mod tests {
             "@gemma/sound",
             "Sound",
             "Play, mix and measure sound",
-            "Sound sound, Speaker speaker",
+            "Level level, Sound sound, Sound Input sound-input, Speaker speaker, Spectrum spectrum, Waveform waveform",
         ),
     ];
 
@@ -1157,10 +1157,7 @@ mod tests {
             Arrangement::new(shelves, 836., plate)
         };
         let groups = tray("").groups;
-        for group in groups[..SHIPPED.len()]
-            .iter()
-            .filter(|group| group.count > 2)
-        {
+        for group in &groups[..SHIPPED.len()] {
             let full = px(plate(&group.sign).full);
             assert_eq!(group.heading.size.width, full, "{}", group.sign.name);
         }

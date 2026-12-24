@@ -1,66 +1,19 @@
-import { array, choice, glance, instruments, mediaError, readBuffer, role, texture, ui, union } from "@gemma/core";
-import { draw, isClosed, lightFrom, mostTriangles } from "./raster.js";
-import { lightShape, sampling, shaderShape, thingsShape } from "./shapes.js";
-import { shadowMaps } from "./shadows.js";
-import { colorWidth } from "./surface.js";
+import { array, choice, glance, instruments, mediaError, role, texture, ui, union } from "@gemma/core";
+import { paint } from "./painting.js";
+import { lightFrom, lightShape, shaderShape, standard, thingsShape } from "./shapes.js";
 import { cameraShape, mapSize } from "./view.js";
 
 const pane = 284, glass = 222, line = 30;
 const jacks = ["camera", "mesh", "lights", "shader"];
 const sizes = { Full: 1, Half: 1 / 2, Quarter: 1 / 4 };
 const mostPixels = 7680 * 4320;
-const clay = [0.84, 0.84, 0.82], white = [1, 1, 1];
+const white = [1, 1, 1];
 const daylight = [
   { mode: "Directional", toward: lightFrom(-20, 50), color: white, intensity: 0.85 },
   { mode: "Ambient", toward: [0, 0, 0], color: white, intensity: 0.15 },
 ];
 
 const listOf = value => Array.isArray(value) ? value : [value];
-
-function painted({ position, normal, uv, face }, color, width) {
-  const count = position.length / 9, inks = new Int32Array(count), tints = [], fades = width === 4 && new Float32Array(count);
-  const mean = at => (color[at] + color[at + width] + color[at + 2 * width]) / 3;
-  let kept = 0, faded = false, red, green, blue;
-  for (let i = 0; i < count; i++) {
-    const at = 3 * width * i;
-    if (fades) {
-      fades[kept] = Math.max(0, Math.min(1, mean(at + 3)));
-      if (!fades[kept]) continue;
-      faded ||= fades[kept] < 1;
-    }
-    const r = mean(at), g = mean(at + 1), b = mean(at + 2);
-    if (r !== red || g !== green || b !== blue) tints.push(red = r, green = g, blue = b);
-    inks[kept] = tints.length / 3 - 1;
-    if (kept < i) {
-      position.copyWithin(9 * kept, 9 * i, 9 * i + 9);
-      normal.copyWithin(9 * kept, 9 * i, 9 * i + 9);
-      uv?.copyWithin(6 * kept, 6 * i, 6 * i + 6);
-      face?.copyWithin(3 * kept, 3 * i, 3 * i + 3);
-    }
-    kept++;
-  }
-  return { position: position.subarray(0, 9 * kept), normal: normal.subarray(0, 9 * kept), uv, face, tints, inks, ...(faded && { fades }) };
-}
-
-const surfaces = new WeakMap();
-function surfaceOf(mesh) {
-  if (!surfaces.has(mesh)) {
-    const plain = { position: readBuffer(mesh, "position"), normal: readBuffer(mesh, "normal") };
-    if (mesh.mesh.uv?.length === 2) plain.uv = readBuffer(mesh, "uv");
-    if (mesh.mesh.face === "number") plain.face = readBuffer(mesh, "face");
-    const width = colorWidth(mesh), surface = width ? painted(plain, readBuffer(mesh, "color"), width) : plain;
-    surfaces.set(mesh, { ...surface, closed: isClosed(surface.position) });
-  }
-  return surfaces.get(mesh);
-}
-
-const objectsOf = mesh => listOf(mesh).map(item => {
-  const surface = surfaceOf(item.geometry ?? item), { placement, material } = item;
-  return {
-    ...surface, transform: placement, material, closed: surface.closed && material?.alpha !== "Blend",
-    color: material?.tint ?? (surface.tints ? white : clay),
-  };
-});
 
 const ranges = new WeakMap();
 function rangeOf(depth, far) {
@@ -107,8 +60,8 @@ export default {
     lights: role("override", union(lightShape, array(lightShape))),
     shader: role("override", shaderShape),
   },
-  config: { size: "Full", aa: "9×" },
-  validate: { aa: choice(...sampling), size: choice(...Object.keys(sizes)) },
+  config: { size: "Full" },
+  validate: { size: choice(...Object.keys(sizes)) },
   outputs: { image: texture(), depth: texture(), ids: texture() },
   labels: { inputs: { shader: "Surface shader" }, outputs: { depth: "Depth map", ids: "Object map" } },
   pixels: ["image", "depth"],
@@ -117,10 +70,8 @@ export default {
     if (!camera || !mesh || connected.some(key => inputs[key] === null)) return null;
     const size = mapSize(camera, sizes[config.size]);
     if (size.width * size.height > mostPixels) throw "The picture is too large.";
-    const objects = objectsOf(mesh);
-    if (objects.reduce((sum, { position }) => sum + position.length / 9, 0) > mostTriangles) throw "There are too many triangles.";
-    const { lamps, maps } = shadowMaps(objects, connected.includes("lights") ? listOf(inputs.lights) : daylight, draw);
-    return draw(camera, size, objects, lamps, { maps, source: inputs.shader?.source, aa: config.aa });
+    const lamps = connected.includes("lights") ? listOf(inputs.lights) : daylight;
+    return paint(camera, size, listOf(mesh), lamps, inputs.shader?.source ?? standard);
   },
   display(context) {
     const { ports } = context, camera = ports.camera.value;
@@ -136,7 +87,6 @@ export default {
         p.text(pane - 12, line / 2 + 5, count ? count + (count > 1 ? " objects" : " object") : "—", count ? instruments.mint : instruments.dim, 14, "end");
       }), { output: "ids" }),
       instruments.bank("size", Object.keys(sizes), { label: "Size" }),
-      instruments.bank("aa", sampling, { label: "Edges", labels: ["Off", "5 samples", "9 samples"] }),
     ];
   },
 };

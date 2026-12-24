@@ -79,6 +79,9 @@ export function variadic(shape, options = {}) {
 export function struct(fields, name) {
   return name === undefined ? { fields } : { fields, name };
 }
+export function points(columns) {
+  return { ...array(struct(columns)), points: true };
+}
 export function tuple(...items) {
   return { tuple: items };
 }
@@ -293,6 +296,7 @@ const media = () => globalThis[Symbol.for("gemma.media")];
 export const createTexture = (...args) => media().createTexture(...args);
 export const createSound = (...args) => media().createSound(...args);
 export const createMesh = (...args) => media().createMesh(...args);
+export const createPoints = (...args) => media().createPoints(...args);
 export const readBuffer = (...args) => media().readBuffer(...args);
 export const glance = (...args) => media().glance(...args);
 export const mediaError = (...args) => media().mediaError(...args);

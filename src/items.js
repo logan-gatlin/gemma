@@ -1,6 +1,6 @@
 ((api) => {
   "use strict";
-  const { lists: { isPacked, isHoled, gather, at, matches }, mustMatch, sameValue, sizeOf, emptyOutputs, ticksFor, freezeTree, excuse, join, admit, spot } = api;
+  const { lists: { isPacked, isHoled, gather, adopt, grow, layoutFor, kindOf, settle, at, matches }, mustMatch, sameValue, sizeOf, emptyOutputs, ticksFor, freezeTree, excuse, join, admit, valued, hand, spoiled, Swift, spot } = api;
   const crowded = { message: "There is no memory left for this delay. Use a shorter delay or smaller values.", passing: true };
   let picks = [];
 
@@ -42,11 +42,10 @@
 
   function idsOf(ports, inputs, known) {
     for (const port of ports) {
-      const list = inputs[port];
-      if (list === null || isPacked(list) || !list.length || idOf(list[0]) === undefined) continue;
-      if (known?.length === list.length && list.every((item, i) => idOf(item) === known[i])) return known;
-      const ids = list.map(idOf);
-      if (!ids.includes(undefined) && new Set(ids).size === ids.length) return ids;
+      const list = inputs[port], ids = isPacked(list) ? list.column("id") : list?.length && idOf(list[0]) !== undefined ? list.map(idOf) : null;
+      if (!ids) continue;
+      if (known?.length === ids.length && ids.every((id, i) => id === known[i])) return known;
+      if (ids.every(id => id === id && id != null) && new Set(ids).size === ids.length) return ids;
     }
     return null;
   }
@@ -57,10 +56,38 @@
     return ids.map(id => places.get(id) ?? -1);
   }
 
-  function level(step, ports, depth, run) {
+  function sweeperOf(ports, shared, names) {
+    const all = (list, text) => list.map((name, k) => text(k, JSON.stringify(name))).join("\n");
+    return new Function("execute", "Swift", "step", "draft", "lists", "shared", "outs", "from", "count", "before", "placeOf", "again", "spot", "fault", "told", `
+      ${all(ports, k => `const { columns: c${k}, layout: { read: read${k}, same: same${k} } } = lists[${k}], p${k} = before?.[${k}].columns;`)}
+      ${all(shared, (k, name) => `const s${k} = shared[${name}];`)}
+      ${all(names, k => `const { columns: o${k}, layout: { write: write${k} } } = outs[${k}];`)}
+      for (let i = from; i < count; i++) {
+        const place = before === null ? -1 : placeOf(i);
+        let value = place >= 0 && ${ports.map((_, k) => `same${k}(c${k}, i, p${k}, place)`).join(" && ")} ? again(i, place) : undefined;
+        if (value === undefined) {
+          spot(i);
+          const inputs = { ${all(ports, (k, name) => `${name}: read${k}(c${k}, i),`)} ${all(shared, (k, name) => `${name}: s${k},`)} };
+          draft.inputs = inputs;
+          try { value = execute(new Swift(inputs, draft, step)); } catch (error) { fault(i, error); value = null; }
+          if (draft.told !== undefined) told(i);
+        }
+        if (value === null) { ${all(names, k => `outs[${k}].skip(i);`)} continue; }
+        if (typeof value !== "object") return i;
+        let n = 0;
+        for (const name in value) n++;
+        if (n !== ${names.length}) return i;
+        ${all(names, (k, name) => `const x${k} = value[${name}]; if (x${k} === null) outs[${k}].skip(i); else if (!write${k}(o${k}, i, x${k})) return i;`)}
+      }
+      return count;`);
+  }
+
+  function level(step, ports, depth, run, fits) {
     const { def, outputs: contract, config, signature } = step;
     const shared = Object.keys(step.fixed).filter(name => !ports.includes(name));
     const names = Object.keys(contract);
+    const plain = step.swift && step.spread.length === 1 && !names.some(name => valued(contract[name]));
+    let sweeper;
     const lasts = def.remembers || def.delay !== undefined, keeps = lasts || depth + 1 < step.spread.length;
     return (inputs, clock, previous, draft) => {
       draft.inputs = inputs;
@@ -79,10 +106,15 @@
       const kept = keeps ? new Array(count) : null, rests = def.everyTick ? new Array(count) : null;
       const chosen = Math.min(picks[depth] ?? 0, count - 1);
       const faults = new Map(), passing = [], earlier = new Map(old?.faults), base = { ...inputs };
-      const told = new Map(), spoken = new Map(old?.told);
+      const told = new Map(), spoken = new Map(old?.told), loose = {};
+      let direct = plain && lists.every(isPacked), made;
+
+      const blank = () => ({ inputs: null, last: null, state: null, point: undefined, fault: undefined, told: undefined, played: undefined, passing: undefined,
+        rest: false, clock, loose, fresh: draft.fresh, again: draft.again, signal: draft.signal, report: draft.report, waits: draft.waits, full: draft.full });
+      const only = keeps || def.background ? null : blank();
 
       function reuse(i, place) {
-        if (!reusable || place < 0 || rests && !old.rests[place] || old.passing.includes(place) || earlier.size && earlier.get(place) === "" && !faults.size) return false;
+        if (!reusable || place < 0 || rests && !old.rests[place] || old.passing.length && old.passing.includes(place) || earlier.size && earlier.get(place) === "" && !faults.size) return false;
         for (let k = 0; k < lists.length; k++) if (!matches(lists[k], i, before[k], place, sameValue)) return false;
         for (let k = 0; k < names.length; k++) columns[k][i] = at(past[k], place);
         if (keeps) kept[i] = old.items[place];
@@ -93,11 +125,15 @@
       }
       function begin(i, place) {
         const values = { ...base };
-        for (const port of ports) values[port] = at(inputs[port], i);
-        const last = keeps && place >= 0 ? old.items[place] : null;
+        for (let k = 0; k < ports.length; k++) values[ports[k]] = at(lists[k], i);
+        const one = only ?? blank();
         spot(depth, ids ? ids[i] : i);
-        return { inputs: values, last, state: last?.state ?? null, point: undefined, fault: undefined, rest: false,
-          loose: true, fresh: draft.fresh, again: draft.again, signal: draft.signal, report: draft.report, waits: draft.waits, full: draft.full };
+        one.inputs = values;
+        one.last = keeps && place >= 0 ? old.items[place] : null;
+        one.state = one.last?.state ?? null;
+        one.point = one.fault = one.told = one.played = one.passing = undefined;
+        one.rest = false;
+        return one;
       }
       const named = (i, text) => `Item ${i}: ${text}`;
       function blame(i, one, text) {
@@ -123,6 +159,35 @@
         if (rests) rests[i] = false;
         blame(i, one, faults.size && !error?.passing ? "" : excuse(one, error, clock));
       }
+      const placeOf = i => places ? places[i] : i < known ? i : -1;
+      function sweep(from) {
+        const kinds = names.map((name, k) => from ? columns[k][from - 1] === null ? null : kindOf(columns[k][from - 1])
+          : old?.by === signature && isPacked(past[k]) ? past[k].layout : null);
+        if (kinds.includes(undefined) || from === 64) direct = false;
+        if (!direct || kinds.includes(null) || ports.some((port, k) => step.unsure.has(port) && fits[port] !== lists[k].layout)) return from;
+        direct = false;
+        const outs = kinds.map(kind => grow(kind, count));
+        if (outs.some(({ columns: own, layout, skip }, k) => !layout.fill(own, columns[k].slice(0, from), skip))) return from;
+        const alike = reusable && lists.every(({ layout }, k) => layout === before[k]?.layout) ? before : null;
+        const again = (i, place) => reuse(i, place)
+          ? Object.fromEntries(names.map((name, k) => [name, columns[k][i]])) : undefined;
+        const fault = (i, error) => {
+          fail(i, only, error);
+          only.fault = only.passing = undefined;
+        };
+        const tell = i => {
+          told.set(i, only.told);
+          only.told = undefined;
+        };
+        const given = Object.fromEntries(shared.map(name => [name, hand(step.wants[name], inputs[name])]));
+        only.clock = clock;
+        sweeper ??= sweeperOf(ports, shared, names);
+        const to = sweeper(def.execute, Swift, step, only, lists, given, outs, from, count, alike, placeOf, again, i => spot(depth, ids ? ids[i] : i), fault, tell);
+        if (!settle()) spoiled();
+        if (to === count) made = outs.map(out => out.done());
+        else for (let k = 0; k < names.length; k++) for (let i = from; i < to; i++) columns[k][i] = outs[k].layout.read(outs[k].columns, i);
+        return to;
+      }
       function collect() {
         for (const [i, text] of faults) {
           draft.fault = named(i, text);
@@ -134,7 +199,7 @@
         const value = {};
         let same = past.length > 0;
         for (let k = 0; k < names.length; k++) {
-          const list = gather(columns[k]), prior = past[k], equal = sameValue(list, prior);
+          const prior = past[k], list = adopt(made ? made[k] : gather(columns[k]), prior), equal = sameValue(list, prior);
           value[names[k]] = equal ? prior : list;
           same &&= equal;
         }
@@ -143,7 +208,7 @@
 
       if (def.background) return (async () => {
         for (let i = 0; i < count && !draft.signal?.aborted; i++) {
-          const place = places ? places[i] : i < known ? i : -1;
+          const place = placeOf(i);
           if (reuse(i, place)) continue;
           const one = begin(i, place);
           try { finish(i, one, await run(one.inputs, clock, one.last, one)); } catch (error) { fail(i, one, error); }
@@ -151,8 +216,9 @@
         return collect();
       })();
       for (let i = 0; i < count; i++) {
-        const place = places ? places[i] : i < known ? i : -1;
-        if (reuse(i, place)) continue;
+        if (direct && (i = sweep(i)) === count) break;
+        const place = placeOf(i);
+        if (reusable && reuse(i, place)) continue;
         const one = begin(i, place);
         try { finish(i, one, run(one.inputs, clock, one.last, one)); } catch (error) { fail(i, one, error); }
       }
@@ -196,11 +262,23 @@
   }
 
   function spread(step, run) {
+    const parts = [...step.parts], sure = name => !step.unsure.has(name), simple = parts.every(sure), fits = {};
+    function part(name, value) {
+      if (sure(name) || value === null || typeof value !== "object") return fitted(step, name, value);
+      const copy = fits[name]?.copy(value);
+      if (copy) return copy;
+      const fit = fitted(step, name, value), layout = valued(step.wants[name]) ? undefined : layoutFor(value);
+      if (layout?.copy(fit)) fits[name] = layout;
+      return fit;
+    }
     const leaf = (inputs, clock, previous, draft) => {
-      for (const name of step.parts) inputs[name] = fitted(step, name, inputs[name]);
+      for (let i = 0; i < parts.length; i++) {
+        const name = parts[i], value = inputs[name];
+        if (!simple || typeof value === "object") inputs[name] = part(name, value);
+      }
       return run(draft.inputs = join(step.def, inputs, step.wired), clock, previous, draft);
     };
-    return step.spread.reduceRight((run, ports, depth) => level(step, ports, depth, run), leaf);
+    return step.spread.reduceRight((run, ports, depth) => level(step, ports, depth, run, fits), leaf);
   }
 
   function land(node, lanes) {

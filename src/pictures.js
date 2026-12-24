@@ -121,8 +121,9 @@
     function add(handle) {
       if (alive.has(handle)) return;
       alive.add(handle);
-      const data = buffers.get(handle);
-      if (!(data instanceof Undrawn) || data.samples) return;
+      const data = buffers.get(handle), known = data instanceof Undrawn ? data.samples : data;
+      if (handle.mesh && known) Object.values(known).forEach(column => alive.add(column));
+      if (!(data instanceof Undrawn) || known) return;
       if (data.remote) data.remote.sources.forEach(add);
       else weigh(data.origin ?? null, add);
     }
@@ -274,7 +275,7 @@
     if (!(data instanceof Undrawn)) return { view: shrink(handle.texture, data, ...size) };
     if (!data.samples && data.remote) {
       const ticket = data.glance(...size, wait);
-      if (ticket !== false) return ticket && { ticket };
+      return ticket && { ticket };
     }
     return { view: shrink(handle.texture, data.read(), ...size) };
   }

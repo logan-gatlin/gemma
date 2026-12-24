@@ -2,7 +2,7 @@ import { array, boolean, input, instruments, number, ui } from "@gemma/core";
 import { learn, parted, plate, width } from "./learn.js";
 import { height, nameOf, piano } from "./piano.js";
 
-const { amber, dim, mint } = instruments;
+const { amber, dim, low } = instruments;
 const bounds = { min: 1, max: 64 }, wish = { part: "Notes" };
 const countOf = voices => Math.max(bounds.min, Math.min(bounds.max, Math.floor(voices)));
 const still = () => ({ pitch: 60, velocity: 0, pressed: false, since: 0 });
@@ -68,7 +68,7 @@ export default {
   },
   display({ config, output }) {
     const pitch = output("pitch") ?? [], velocity = output("velocity") ?? [], pressed = output("pressed") ?? [];
-    const tone = i => pressed[i] ? amber : velocity[i] ? mint : dim;
+    const tone = i => pressed[i] ? amber : velocity[i] ? low : dim;
     return [
       plate(parted(config.keyboard), { asked: ["Play a note", "on the keyboard to follow"] }),
       ui.fixed(width, height, piano(new Set(pitch.filter((_, i) => pressed[i])))),

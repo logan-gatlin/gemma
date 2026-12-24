@@ -76,7 +76,7 @@ impl Editor {
 
     fn touch_pointer(&self) {
         if let Some([x, y, width, height]) = self.hands.at {
-            let down = u8::from(self.hands.down);
+            let down = self.hands.down;
             self.touch(POINTER, json!([x, y, down, width, height]));
         }
     }

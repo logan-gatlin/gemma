@@ -5,7 +5,10 @@ export const lightShape = struct({
   mode: choice(...modes), toward: vector(3), color: vector(3), intensity: number(),
   position: optional(vector(3)), angle: optional(number()), shadows: optional(boolean()),
 }, "light");
-export const sampling = ["Off", "5×", "9×"];
+export function lightFrom(around, above) {
+  const [a, b] = [around, above].map(n => n * Math.PI / 180);
+  return [Math.sin(a) * Math.cos(b), Math.sin(b), Math.cos(a) * Math.cos(b)];
+}
 export const shaderShape = struct({ source: string() }, "surface shader");
 export const standard = `fn shade(s: Surface) -> vec3f {
   return s.lit;

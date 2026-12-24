@@ -11,9 +11,14 @@ use std::{
 
 const WATCH: Duration = Duration::from_secs(2);
 
-fn known(host: &Host) -> Option<BTreeMap<String, Device>> {
+fn known(host: &Host, inputs: bool) -> Option<BTreeMap<String, Device>> {
     let mut known = BTreeMap::new();
-    for device in host.output_devices().ok()? {
+    let found: Vec<_> = if inputs {
+        host.input_devices().ok()?.collect()
+    } else {
+        host.output_devices().ok()?.collect()
+    };
+    for device in found {
         let Ok(about) = device.description() else {
             continue;
         };
@@ -28,8 +33,8 @@ fn known(host: &Host) -> Option<BTreeMap<String, Device>> {
     Some(known)
 }
 
-pub fn outputs() -> Vec<String> {
-    let known = named().and_then(|host| known(&host));
+pub fn devices(inputs: bool) -> Vec<String> {
+    let known = named().and_then(|host| known(&host, inputs));
     known.unwrap_or_default().into_keys().collect()
 }
 
@@ -37,7 +42,14 @@ pub fn output(name: &str) -> Option<Device> {
     if name.is_empty() {
         return usual().default_output_device();
     }
-    known(&named()?)?.remove(name)
+    known(&named()?, false)?.remove(name)
+}
+
+pub fn input(name: &str) -> Option<Device> {
+    if name.is_empty() {
+        return usual().default_input_device();
+    }
+    known(&named()?, true)?.remove(name)
 }
 
 #[cfg(target_os = "linux")]
@@ -85,10 +97,13 @@ impl Roster {
 fn watch(seen: &Weak<Names>) {
     let mut host = named();
     while seen.strong_count() > 0 {
-        let known = host.as_ref().and_then(known).or_else(|| {
-            host = named();
-            known(host.as_ref()?)
-        });
+        let known = host
+            .as_ref()
+            .and_then(|host| known(host, false))
+            .or_else(|| {
+                host = named();
+                known(host.as_ref()?, false)
+            });
         let names = known.unwrap_or_default().into_keys().collect();
         if let Some(seen) = seen.upgrade() {
             *seen.lock().unwrap_or_else(PoisonError::into_inner) = Some(names);

@@ -1,8 +1,7 @@
 import { boolean, choice, color, gp, input, instruments, light as rules, number, ui, vector } from "@gemma/core";
 import { pan } from "@gemma/graphics/board.js";
 import { fields, letters } from "./rows.js";
-import { lightShape, modes } from "./shapes.js";
-import { lightFrom } from "./raster.js";
+import { lightFrom, lightShape, modes } from "./shapes.js";
 
 const dish = 98, wide = 134, axis = (dish + wide - 8) / 3, middle = dish / 2, bead = 7, ball = 32, ring = middle - 1 - bead - ball, turned = 75;
 const radians = Math.PI / 180;

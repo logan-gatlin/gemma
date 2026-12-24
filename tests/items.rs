@@ -35,6 +35,8 @@ const NODES: &[(&str, &str)] = &[
         execute({ inputs: { x } }) { if (x < 0) throw Error('below zero: ' + x); return x === null ? null : { y: x }; }"),
     ("log", "inputs: { x: number(), by: input(number(), 1) }, outputs: { y: number() },
         execute({ inputs: { x, by } }) { appendFileSync('log', x + ' '); return { y: x * by }; }"),
+    ("tag", "inputs: { x: number() }, outputs: { name: string(), spot: struct({ at: vector(2), odd: boolean() }) },
+        execute: ({ inputs: { x } }) => ({ name: x === 1 ? null : 'n' + x, spot: x === 0 ? null : { at: [x, 0], odd: x === 1 } })"),
     ("later", "delay: 'wait', inputs: { x: number(), wait: input(number(), 0.002) }, outputs: { y: number() },
         execute: ({ inputs: { x } }) => ({ y: x })"),
     ("wary", "delay: 'wait', inputs: { x: number(), wait: input(number(), 0.001) }, outputs: { y: number() },
@@ -799,6 +801,7 @@ fn a_long_list_gives_what_a_short_one_gives() {
                 "at": ["points", points(0), points(1), points(1)],
                 "strict": "strict", "double": "double", "flip": "flip", "norm": "norm", "later": "later",
                 "slow": "slow", "before": "before", "back": "before", "pass": "pass", "spoil": "spoil",
+                "tag": "tag",
             }),
             &[
                 "in.out > strict.x",
@@ -811,6 +814,7 @@ fn a_long_list_gives_what_a_short_one_gives() {
                 "at.out > back.x",
                 "flip.v > pass.x",
                 "at.out > spoil.list",
+                "in.out > tag.x",
             ],
         );
         let mut seen = Vec::new();
@@ -826,6 +830,8 @@ fn a_long_list_gives_what_a_short_one_gives() {
                 ("back", "y"),
                 ("pass", "y"),
                 ("at", "out"),
+                ("tag", "name"),
+                ("tag", "spot"),
             ] {
                 let mut value = lab.see(node, port);
                 if let Value::Array(items) = &mut value {

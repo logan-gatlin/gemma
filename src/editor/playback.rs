@@ -340,7 +340,7 @@ impl Playback {
         if self.status.fault.is_some() && !matches!(command, Command::Reset) {
             return Ok(());
         }
-        self.held = false;
+        let scene = std::mem::take(&mut self.held);
         if self.asleep() {
             self.advance(live, self.target(now))?;
         }
@@ -358,7 +358,12 @@ impl Playback {
                 self.restart(now);
                 let mut patience = SETTLE;
                 loop {
-                    let progress = live.advance_to(time, 250).map_err(|e| e.to_string())?;
+                    let progress = if scene {
+                        live.rehearse_to(time)
+                    } else {
+                        live.advance_to(time, 250)
+                    };
+                    let progress = progress.map_err(|e| e.to_string())?;
                     self.observe(now, progress);
                     if progress.reached {
                         if live.open_files(OPENING) {

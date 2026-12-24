@@ -7,8 +7,26 @@
     "missing": {"config": {"path": "tests/sounds/gone.wav"}, "at": 0.5, "error": "There is no such file"},
     "strange": {"config": {"path": "tests/images/cutout.png"}, "at": 0.5, "error": "This file is not a sound"}
   },
+  "sound-input": {
+    "chosen": {"config": {"device": "Scarlett 2i2 USB Analog Stereo"}, "at": 0.5}
+  },
   "speaker": {
     "wired": {"inputs": {"sound0": {"node": "@gemma/sound#sound", "port": "sound", "config": {"path": "tests/sounds/beat.opus"}}}, "at": 0.5},
     "several": {"config": {"device": "Starship/Matisse HD Audio Controller Digital Stereo (IEC958)"}, "inputs": {"sound0": {"node": "@gemma/sound#sound", "port": "sound", "config": {"path": "tests/sounds/beat.opus"}}, "sound1": {"node": "@gemma/sound#sound", "port": "sound", "config": {"path": "tests/sounds/chirp.webm"}}, "sound2": {"node": "@gemma/sound#sound", "port": "sound"}, "sound3": {"node": "@gemma/sound#sound", "port": "sound"}, "sound4": {"node": "@gemma/sound#sound", "port": "sound"}}, "at": 0.5}
+  },
+  "level": {
+    "playing": {"inputs": {"sound": {"node": "@gemma/sound#sound", "port": "sound", "config": {"path": "tests/sounds/beat.opus"}}}, "at": 1.1},
+    "bass": {"config": {"low": 30, "high": 160}, "inputs": {"sound": {"node": "@gemma/sound#sound", "port": "sound", "config": {"path": "tests/sounds/beat.opus"}}}, "at": 1.1},
+    "wired": {"inputs": {"sound": {"node": "@gemma/sound#sound", "port": "sound", "config": {"path": "tests/sounds/beat.opus"}}, "low": 400, "high": 5000}, "at": 1.1},
+    "gone": {"inputs": {"sound": {"node": "@gemma/sound#sound", "port": "sound"}}, "at": 0.5}
+  },
+  "spectrum": {
+    "playing": {"inputs": {"sound": {"node": "@gemma/sound#sound", "port": "sound", "config": {"path": "tests/sounds/beat.opus"}}}, "at": 1.1},
+    "few": {"config": {"count": 5}, "inputs": {"sound": {"node": "@gemma/sound#sound", "port": "sound", "config": {"path": "tests/sounds/beat.opus"}}}, "at": 1.1},
+    "many": {"config": {"count": 400}, "inputs": {"sound": {"node": "@gemma/sound#sound", "port": "sound", "config": {"path": "tests/sounds/beat.opus"}}}, "at": 1.1}
+  },
+  "waveform": {
+    "playing": {"inputs": {"sound": {"node": "@gemma/sound#sound", "port": "sound", "config": {"path": "tests/sounds/beat.opus"}}}, "at": 1.1},
+    "long": {"config": {"duration": 0.1, "count": 400}, "inputs": {"sound": {"node": "@gemma/sound#sound", "port": "sound", "config": {"path": "tests/sounds/beat.opus"}}}, "at": 1.1}
   }
 }

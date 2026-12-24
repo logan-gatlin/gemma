@@ -623,6 +623,7 @@ impl Engine {
             beats: vec![],
             driven: vec![],
             ears: Ears::default(),
+            film: None,
             scout: None,
             watched: None,
         })
@@ -668,6 +669,7 @@ pub struct LiveGraph {
     beats: Vec<Beat>,
     driven: Vec<Driven>,
     ears: Ears,
+    film: Option<Offline>,
     scout: Option<Scout>,
     watched: Option<Watched>,
 }
@@ -962,6 +964,19 @@ impl LiveGraph {
         self.progress(result.map_err(Error::Execution)?)
     }
 
+    pub fn rehearse_to(&mut self, target: Duration) -> Result<Progress, Error> {
+        let film = self
+            .film
+            .get_or_insert_with(|| Offline::new(FILM, self.simulation_hz));
+        for beat in self.beats.drain(..) {
+            self.ears = (FILM, film.listen(&beat));
+            film.sound.clear();
+        }
+        let progress = self.play_to(target, Duration::ZERO)?;
+        self.open_files(Duration::from_secs(1));
+        Ok(progress)
+    }
+
     pub fn beats(&mut self) -> Vec<Beat> {
         std::mem::take(&mut self.beats)
     }
@@ -1068,6 +1083,7 @@ impl LiveGraph {
             .map_err(Error::Execution)?;
         self.engine.runtime.restarted = false;
         self.idle_requests = None;
+        self.film = None;
         self.results.clear();
         self.errors.clear();
         Ok(())

@@ -1,6 +1,7 @@
 use super::{
     Beat, Id, Sample, Voice,
     clip::{APRON, CHUNK, Recording},
+    mic::{self, Mic},
     mixer::{self, Change, Clip, Echo, Edge, FADE, HELD, Kind, Line, Ramp},
 };
 use rtrb::{Consumer, RingBuffer};
@@ -25,6 +26,7 @@ pub struct Span {
     pub to: f64,
     pub at: u64,
     pub end: u64,
+    pub soft: bool,
 }
 
 type Opened = Result<Arc<Recording>, String>;
@@ -157,6 +159,7 @@ struct Seat {
 struct Place {
     links: Vec<Link>,
     reel: Option<Reel>,
+    mic: Option<Mic>,
     ends: Option<u64>,
 }
 
@@ -170,6 +173,7 @@ pub struct Desk {
     heard: Vec<Link>,
     tapped: HashMap<Id, u32>,
     turn: u64,
+    awake: bool,
 }
 
 fn tame(number: Option<f64>) -> f64 {
@@ -400,6 +404,7 @@ impl Desk {
             heard: vec![],
             tapped: HashMap::new(),
             turn: 0,
+            awake: false,
         }
     }
 
@@ -425,6 +430,14 @@ impl Desk {
                 Kind::Clip(Box::new(clip))
             }
             Voice::Tone { tone } => Kind::tone(*tone, number(0)),
+            Voice::Input { device } => {
+                if !self.awake {
+                    return None;
+                }
+                let (mic, ear) = mic::open(device);
+                self.places[slot as usize].as_mut()?.mic = Some(mic);
+                Kind::Input(Box::new(ear))
+            }
             Voice::Mix { .. } => Kind::Mix,
             Voice::Product { .. } => Kind::Product,
             Voice::Filter { pass, .. } => Kind::filter(*pass, number(0), number(1)),
@@ -440,7 +453,7 @@ impl Desk {
 
     pub fn beat(&mut self, beat: &Beat, part: Part, span: Span, change: &mut Change) {
         self.turn += 1;
-        (change.at, change.end) = (span.at, span.end);
+        (change.at, change.end, change.soft) = (span.at, span.end, span.soft);
         let gone = span.end + u64::from(FADE);
         let mut fresh = HashSet::new();
         if beat.afresh {
@@ -498,7 +511,7 @@ impl Desk {
                 }
             }
         }
-        moved |= self.open_files(change, &mut fresh);
+        moved |= self.open(change, &mut fresh);
         let dead = self.bury(span.at, change);
         if moved || dead {
             self.wire(span, &fresh, change);
@@ -524,9 +537,18 @@ impl Desk {
         self.supply(span.at as f64, change);
     }
 
+    pub fn wake(&mut self, awake: bool) {
+        self.awake = awake;
+        if !awake {
+            for place in self.places.iter_mut().flatten() {
+                place.mic = None;
+            }
+        }
+    }
+
     fn leave(&mut self, slot: u32, ends: u64) {
         if let Some(place) = &mut self.places[slot as usize] {
-            place.ends = Some(ends);
+            (place.mic, place.ends) = (None, Some(ends));
         }
     }
 
@@ -559,15 +581,21 @@ impl Desk {
         }
     }
 
-    fn open_files(&mut self, change: &mut Change, fresh: &mut HashSet<u32>) -> bool {
+    fn open(&mut self, change: &mut Change, fresh: &mut HashSet<u32>) -> bool {
         let mut waiting = vec![];
         for (id, seat) in &self.seats {
-            let empty = self.places[seat.slot as usize]
-                .as_ref()
-                .is_some_and(|place| place.reel.is_none());
-            if let (true, Voice::Clip { file, turn }) = (empty, &seat.voice)
-                && let Some(Ok(_)) = self.files.borrow_mut().get(file, *turn)
-            {
+            let place = self.places[seat.slot as usize].as_ref();
+            if place.is_none_or(|place| place.reel.is_some() || place.mic.is_some()) {
+                continue;
+            }
+            let ready = match &seat.voice {
+                Voice::Clip { file, turn } => {
+                    matches!(self.files.borrow_mut().get(file, *turn), Some(Ok(_)))
+                }
+                Voice::Input { .. } => self.awake,
+                _ => false,
+            };
+            if ready {
                 waiting.push((*id, seat.voice.clone()));
             }
         }
@@ -720,7 +748,10 @@ impl Desk {
 fn turn(seat: &Seat, which: usize, value: Option<f64>, rate: f64, change: &mut Change) {
     let value = tame(value);
     let value = match (&seat.voice, which) {
-        (Voice::Clip { .. } | Voice::Mix { .. } | Voice::Product { .. }, _) => return,
+        (
+            Voice::Clip { .. } | Voice::Input { .. } | Voice::Mix { .. } | Voice::Product { .. },
+            _,
+        ) => return,
         (Voice::Echo { .. }, 0) => value * rate,
         _ => value,
     };

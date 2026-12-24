@@ -5,6 +5,7 @@ mod edits;
 mod kernel;
 mod live;
 mod matroska;
+mod mic;
 mod mixer;
 mod opus;
 mod output;
@@ -13,7 +14,7 @@ mod scout;
 mod tests;
 
 pub use clip::{Recording, decode};
-pub use devices::outputs;
+pub use devices::devices;
 pub use live::Offline;
 pub use output::{Session, click, end};
 pub use scout::{Fact, Scout};
@@ -48,6 +49,7 @@ pub enum Pass {
 pub enum Voice {
     Clip { file: PathBuf, turn: u32 },
     Tone { tone: Tone },
+    Input { device: String },
     Mix { from: Vec<Id> },
     Product { from: Vec<Id> },
     Filter { pass: Pass, from: [Id; 1] },
@@ -57,7 +59,7 @@ pub enum Voice {
 impl Voice {
     fn from(&self) -> &[Id] {
         match self {
-            Self::Clip { .. } | Self::Tone { .. } => &[],
+            Self::Clip { .. } | Self::Tone { .. } | Self::Input { .. } => &[],
             Self::Mix { from } | Self::Product { from } => from,
             Self::Filter { from, .. } | Self::Echo { from, .. } => from,
         }
