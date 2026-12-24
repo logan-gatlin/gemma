@@ -92,7 +92,7 @@ export function stage({ position, rotation, scale, pivot, space, connected, squa
   });
 
   const frame = instruments.face(width, tall, p => {
-    const { draw, line, text } = p, rose = [22, height - 22];
+    const { draw, line } = p, rose = [22, height - 22];
     const axes = !local ? [[1, 0, 0], [0, 1, 0], [0, 0, 1]] : parent ? ["x", "y", "z"].map(key => transforms.solid(parent)[key]) : [];
     axes.forEach((axis, i) => {
       const length = Math.hypot(...axis);
@@ -101,7 +101,6 @@ export function stage({ position, rotation, scale, pivot, space, connected, squa
       line(...rose, rose[0] + x, rose[1] + y, colors[i], 2);
       draw.circle(rose[0] + x, rose[1] + y, 2, { fill: colors[i] });
     });
-    text(42, height - 15, local ? "Parent axes" : "World axes", "#5d6a6c", 12, "start");
     zoomKeys.paint(p, ...plate, steps);
     whole(p, windows[0], held, true);
     coordinates(p, windows[1], result, 3);

@@ -728,8 +728,6 @@ async fn faces_show_the_result_and_only_offer_parts_that_can_move() {
     ] {
         assert!(shown.contains(part), "{part}");
     }
-    assert!(shown.contains("Parent axes"));
-    assert!(face(&mut b, &ids, "p").contains("World axes"));
     assert!(face(&mut b, &ids, "back").contains("A scale is 0"));
     assert_eq!(b.live.results()["a"]["value"], json!([3, 5]));
 

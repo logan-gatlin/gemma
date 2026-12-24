@@ -676,7 +676,8 @@
  },
  "material": {
   "steel": {"config":{"finish":"Physical","roughness":0.24,"metal":0.92},"inputs":{"tint":[0.88,0.91,0.94]}},
-  "tinted": {"inputs":{"tint":[0.8,0.35,0.12],"shader":{"node":"shader","port":"shader"}}}
+  "tinted": {"inputs":{"tint":[0.8,0.35,0.12],"shader":{"node":"shader","port":"shader"}}},
+  "outdoors": {"config":{"finish":"Physical","roughness":0.1,"metal":1},"inputs":{"environment":{"node":"image-pass","port":"result","config":{"source":"fn draw(at: vec2f) -> vec4f {\n  let uv = at / settings.size;\n  let hill = 0.52 - 0.05 * sin(uv.x * 19.0) - 0.03 * sin(uv.x * 47.0);\n  let sky = mix(vec3f(0.2, 0.42, 0.75), vec3f(0.98, 0.85, 0.7), smoothstep(0.1, 0.52, uv.y));\n  let sun = smoothstep(0.035, 0.03, length((uv - vec2f(0.68, 0.42)) * vec2f(2.0, 1.0)));\n  let land = mix(vec3f(0.2, 0.34, 0.24), vec3f(0.42, 0.5, 0.3), smoothstep(0.5, 0.7, uv.y));\n  return vec4f(select(mix(sky, vec3f(1.0, 0.97, 0.85), sun), land, uv.y > hill), 1.0);\n}"},"inputs":{"image":{"node":"cel","port":"image","config":{"width":1024,"height":512}}}}}}
  },
  "object": {
   "wired": {"inputs":{"mesh":{"node":"mesh","port":"mesh"},"material":{"node":"material","port":"material"}}}

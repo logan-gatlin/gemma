@@ -162,7 +162,7 @@ export function sheet({ position, rotation, scale, pivot, space, connected, squa
 
   const steps = neighbors(size, next => !present || sizeFor({ position, pivot, square: next }, reach) === next);
   const paper = instruments.face(width, height, p => {
-    const { draw, path, line, text } = p;
+    const { draw, path, line } = p;
     p.opening(0, 0, width, height, { fill: "#f7f3e4" });
     draw.rect(left, top, width - left - 1, height - top - 1, { fill: "#f7f3e4" });
     let fine = "", axes = `M${origin[0]} ${top}V${height - 1}M${left} ${origin[1]}H${width - 1}`;
@@ -184,7 +184,6 @@ export function sheet({ position, rotation, scale, pivot, space, connected, squa
       draw.circle(...end, 2, { fill: axisInk[i] });
     });
     draw.circle(...rose, 1.8, { fill: "#5d6a6c" });
-    text(left + 34, height - 12, local ? "Parent axes" : "World axes", "#5d6a6c", 12, "start");
   });
 
   const frame = instruments.face(width, height + 6 + windowHeight, p => {

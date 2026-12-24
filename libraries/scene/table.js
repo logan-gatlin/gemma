@@ -142,6 +142,6 @@ export function rail(context, keys, width, height) {
 }
 
 export function reference(context) {
-  const select = instruments.bank("space", ["Local", "World"], context.ports.parent.connected ? {} : { color: "#a9b4b7" });
+  const select = instruments.bank("space", ["Local", "World"], { labels: ["Parent axes", "World axes"], ...(!context.ports.parent.connected && { color: "#a9b4b7" }) });
   return ui.ports(select, { input: "parent" });
 }

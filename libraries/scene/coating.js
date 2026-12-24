@@ -1,7 +1,21 @@
-import { choice, color, input, instruments, number, role, texture, ui } from "@gemma/core";
+import { choice, color, gp, input, instruments, mediaError, number, role, texture, ui } from "@gemma/core";
 import { pan } from "@gemma/graphics/board.js";
 import { coating, shaderShape } from "./material.js";
-import { reading } from "./rows.js";
+import { glass, reading } from "./rows.js";
+
+const wide = 212, high = 28, rim = 3;
+function surroundings(picture) {
+  if (picture && mediaError(picture)) return instruments.picturePanel(picture, "", { width: wide, height: high });
+  const w = wide - 2 * rim, h = high - 2 * rim, ink = { stroke: instruments.dim, strokeWidth: 1.4 };
+  const view = gp.div().sizeFull().relative().child(glass(draw => {
+    if (picture) return;
+    draw.circle(158, 10, 4, ink);
+    draw.path("M8 21H204M8 21L30 11L41 16L58 6L84 21M71 14L82 9L106 21M118 21Q140 13 164 21M176 21L188 13L200 21", ink);
+  }));
+  if (picture) view.child(gp.div().absolute().inset(rim).overflowHidden().child(
+    gp.image(picture, { width: w, height: w / 2 }).absolute().left(0).top((h - w / 2) / 2).size(w, w / 2)));
+  return ui.fixed(wide, high, view);
+}
 
 export default {
   name: "Material",
@@ -25,7 +39,7 @@ export default {
   },
   outputs: { material: coating },
   labels: { inputs: { metal: "Metalness", shader: "Surface shader" } },
-  pixels: false,
+  pixels: ["environment"],
   execute({ config, inputs, connected }) {
     const { tint, image, shader, roughness, metal, environment } = inputs;
     if (connected.some(key => inputs[key] == null)) return null;
@@ -47,7 +61,7 @@ export default {
       ui.ports(reading(shader.value ? "WGSL code" : "Lit by scene", !!shader.value), { input: "shader" }),
       ...(ports.roughness ? [ui.number("roughness", { format: "percentage", min: 0, max: 1 })] : []),
       ...(ports.metal ? [ui.number("metal", { format: "percentage", min: 0, max: 1 })] : []),
-      ...(ports.environment ? [ui.ports(reading(ports.environment.value ? "Panorama" : "—", !!ports.environment.value), { input: "environment" })] : []),
+      ...(ports.environment ? [ui.ports(surroundings(ports.environment.value), { input: "environment" })] : []),
       instruments.bank("alpha", ["Cutout", "Blend"]),
     ];
   },
