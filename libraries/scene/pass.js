@@ -1,11 +1,13 @@
 import { createTexture, readBuffer } from "@gemma/core";
 
 const connect = globalThis[Symbol.for("gemma.connect")];
-const budget = 768 * 1024 * 1024, longest = connect ? 10_000 : 1500;
-const flag = new Int32Array(new SharedArrayBuffer(8)), message = new Uint8Array(new SharedArrayBuffer(4096));
-const recipes = new WeakMap(), resident = new Map();
-let worker, fault, serial = 0, pixels, pending;
-let software = false, short = false;
+const [DONE, LOST, KIND, HELD] = [0, 1, 2, 3], HARDWARE = 1;
+const MB = 1 << 20, longest = connect ? 10_000 : 1500, ahead = 2;
+const signals = new Int32Array(new SharedArrayBuffer(16)), note = new Uint8Array(new SharedArrayBuffer(4096));
+export const budget = { card: 2048 * MB, get taken() { return Atomics.load(signals, HELD) * MB; } };
+const pictures = new WeakMap(), programs = new Map(), held = new Map();
+const gone = "The graphics card was reset, so this picture is gone.", late = "The GPU is still at work on this picture";
+let worker, serial = 0, used = 0, sent = 0, losses = 0, room = Infinity, restless = false, idle, batch = empty();
 
 const kinds = { 1: "f32", 2: "vec2f", 3: "vec3f", 4: "vec4f" };
 const listOf = value => typeof value === "number" ? [value] : Array.from(value);
@@ -58,7 +60,7 @@ const corners = new WeakMap();
 function interleave(mesh) {
   if (!corners.has(mesh)) {
     const position = readBuffer(mesh, "position"), count = position.length / 3;
-    const data = new Float32Array(12 * count);
+    const data = new Float32Array(new SharedArrayBuffer(48 * count));
     const copy = (key, offset, width, fallback) => {
       const stride = mesh.mesh[key] === "number" ? 1 : mesh.mesh[key]?.length;
       const column = stride >= width ? key === "position" ? position : readBuffer(mesh, key) : null;
@@ -75,190 +77,368 @@ function interleave(mesh) {
   return corners.get(mesh);
 }
 
-function outputs(width, height, job, formats, fallback, previews = {}) {
+function empty() {
+  return { drop: new Map(), spills: [], uploads: [], jobs: [], reads: [] };
+}
+
+const words = bytes => new TextDecoder().decode(bytes.slice()).replace(/\0+$/, "").trim();
+const stride = format => format === "rgba16f" ? 8 : 4;
+const weigh = ({ width, height, format }) => stride(format) * width * height;
+const again = picture => !picture || !!(picture.recipe || picture.sampled || picture.stored);
+
+function start() {
+  if (worker || Atomics.load(signals, KIND) < 0) return;
+  try {
+    const url = new URL("./pass-worker.js", import.meta.url);
+    worker = connect ? connect(url) : new Worker(url);
+    worker.postMessage({ signals, note, card: budget.card });
+    worker.unref();
+  } catch (error) {
+    new TextEncoder().encodeInto("This picture needs WebGPU. " + error, note);
+    Atomics.store(signals, KIND, -1);
+  }
+}
+
+function adapter() {
+  start();
+  if (Atomics.wait(signals, KIND, 0, longest) === "timed-out") throw Error(late);
+  return Atomics.load(signals, KIND);
+}
+
+function local({ cpu, reference }) {
+  if (!cpu) return false;
+  const kind = adapter();
+  return kind < 0 || kind !== HARDWARE && !!reference;
+}
+
+function resync() {
+  const count = Atomics.load(signals, LOST);
+  if (count === losses) return;
+  losses = count;
+  for (const { picture } of held.values()) if (!again(picture)) picture.lost = true;
+  for (const { slot } of [...batch.spills, ...batch.reads]) Atomics.store(slot.cells, 0, -4);
+  held.clear();
+  used = 0;
+  batch = empty();
+}
+
+function slotOf(bytes) {
+  if (idle?.data.length === bytes) {
+    const slot = idle;
+    idle = undefined;
+    slot.cells.fill(0);
+    return slot;
+  }
+  const shared = new SharedArrayBuffer(4112 + bytes);
+  return { cells: new Int32Array(shared, 0, 4), note: new Uint8Array(shared, 16, 4096), data: new Uint8Array(shared, 4112) };
+}
+
+function finish(slot) {
+  if (Atomics.wait(slot.cells, 0, 0, longest) === "timed-out") throw Error(late);
+  const status = Atomics.load(slot.cells, 0);
+  if (status === 1) return true;
+  if (status === -4) return false;
+  const text = words(status === -2 ? note : slot.note), id = Atomics.load(slot.cells, 1);
+  for (const program of programs.values()) if (program.id === id) program.error = text;
+  throw Error(text);
+}
+
+function flush() {
+  const { drop, spills, uploads, jobs, reads } = batch;
+  if (!drop.size && ![spills, uploads, jobs, reads].some(list => list.length)) return false;
+  start();
+  for (let done; sent - (done = Atomics.load(signals, DONE)) > ahead;)
+    if (Atomics.wait(signals, DONE, done, longest) === "timed-out") break;
+  batch = empty();
+  worker?.postMessage({ drop: [...drop.keys()], spills, uploads, jobs, reads },
+    uploads.flatMap(({ data }) => data ? [data.buffer] : []));
+  sent++;
+  return true;
+}
+
+function release(id, item) {
+  held.delete(id);
+  used -= item.size;
+  batch.drop.set(id, item);
+}
+
+function spill(id, { picture, size }) {
+  if (size > room) throw Object.assign(RangeError("There is no memory left for this picture. Use smaller pictures or a shorter delay."), { full: true });
+  room -= size;
+  picture.stored = slotOf(size);
+  batch.spills.push({ id, slot: picture.stored });
+  held.delete(id);
+  used -= size;
+}
+
+function clear(limit, uses) {
+  flush();
+  for (const easy of [true, false]) for (const [id, item] of held) {
+    if (used <= limit) return;
+    if (!uses.has(id) && again(item.picture) === easy) (easy ? release : spill)(id, item);
+  }
+}
+
+const actual = picture => picture.reference && adapter() !== HARDWARE ? picture.reference : picture;
+
+function find(id) {
+  const item = batch.drop.get(id);
+  if (item) {
+    batch.drop.delete(id);
+    held.set(id, item);
+    used += item.size;
+    restless = true;
+  }
+  return held.get(id);
+}
+
+function load(picture, loads) {
+  const { id, recipe, handle, stored, lost } = actual(picture);
+  if (loads.has(id) || stored || lost || find(id)) return;
+  loads.set(id, recipe ? null : readBuffer(handle));
+  if (!recipe) return;
+  if (recipe.program.error) throw Error(recipe.program.error);
+  if (recipe.mesh) interleave(recipe.mesh);
+  for (const image of recipe.images) if (image) load(pictureOf(image), loads);
+}
+
+function plan(picture) {
+  resync();
+  const jobs = [], uploads = [], uses = new Map(), loads = new Map();
+  let fresh = 0;
+  load(picture, loads);
+  function add(id, item) {
+    uses.set(id, item);
+    fresh += item.size;
+  }
+  function visit(picture) {
+    picture = actual(picture);
+    const { id, texture, recipe, handle, stored } = picture, { width, height, format } = texture;
+    if (uses.has(id)) return id;
+    const known = find(id);
+    if (known) uses.set(id, known);
+    else if (picture.lost) return null;
+    else if (!recipe) {
+      if (batch.spills.some(spill => spill.id === id)) flush();
+      uploads.push({ id, width, height, format, ...(stored ? { slot: stored } : { data: loads.get(id) ?? readBuffer(handle) }) });
+      add(id, { handle, picture, size: weigh(texture), sure: true });
+    } else {
+      const { images, mesh, program, job, made } = recipe;
+      const inputs = images.map(image => image ? visit(pictureOf(image)) : null);
+      const sure = program.good && inputs.every(id => id === null || uses.get(id).sure);
+      let corners;
+      if (mesh) {
+        const { id, data } = interleave(mesh), known = find(id) ?? uses.get(id);
+        corners = { id, count: data.length / 12, data: known ? null : data };
+        if (known) uses.set(id, known);
+        else add(id, { handle: mesh, size: data.byteLength, sure: true });
+      }
+      for (const picture of made) add(picture.id, { handle: picture.handle, picture, size: weigh(picture.texture), program, sure });
+      jobs.push({ ...job, inputs, corners });
+    }
+    return id;
+  }
+  const id = visit(picture);
+  if (id === null) throw Error(gone);
+  return { id, jobs, uploads, uses, fresh };
+}
+
+function commit({ jobs, uploads, uses, fresh }) {
+  const limit = budget.card * 7 / 8 - fresh;
+  if (used > limit) clear(limit, uses);
+  for (const [id, item] of uses) {
+    if (!held.delete(id)) used += item.size;
+    held.set(id, item);
+  }
+  batch.uploads.push(...uploads);
+  batch.jobs.push(...jobs);
+  if (fresh) restless = true;
+}
+
+function trust({ uses }) {
+  for (const item of uses.values()) {
+    item.sure = true;
+    if (item.program) item.program.good = true;
+  }
+}
+
+function forget({ recipe }) {
+  if (!recipe) return;
+  for (const { id } of recipe.made) {
+    const item = held.get(id);
+    if (item && again(item.picture)) release(id, item);
+  }
+  for (const image of recipe.images) if (image) forget(pictureOf(image));
+}
+
+const desk = Object.freeze({
+  flush,
+  get restless() { return restless; },
+  tend(alive, free) {
+    resync();
+    const posted = flush();
+    room = free;
+    restless = false;
+    for (const [id, item] of held) if (!alive.has(item.handle)) release(id, item);
+    if (!posted) flush();
+  },
+});
+
+class Picture {
+  constructor(texture, id = ++serial) {
+    this.id = id;
+    this.texture = texture;
+  }
+  get desk() { return desk; }
+  get bytes() { return this.stored?.data.length ?? 0; }
+  get sources() {
+    const { images = [], mesh } = this.recipe ?? {};
+    return [...images, mesh].filter(Boolean);
+  }
+  ask(work, { width, height, format }, bytes) {
+    const slot = slotOf(bytes);
+    batch.reads.push({ id: work.id, slot, width, height, format });
+    return slot;
+  }
+  read() {
+    for (let tries = 0; !local(this); tries++) {
+      if (!this.slot) {
+        const work = plan(this);
+        commit(work);
+        this.slot = this.ask(work, this.texture, weigh(this.texture));
+      }
+      flush();
+      const { slot } = this;
+      try {
+        if (finish(slot)) {
+          idle = slot;
+          return this.taken(samples(slot.data, this.texture.format));
+        }
+        if (tries) throw Error(gone);
+        resync();
+      } catch (error) {
+        if (Atomics.load(slot.cells, 0)) forget(this);
+        throw error;
+      } finally {
+        if (Atomics.load(slot.cells, 0)) this.slot = undefined;
+      }
+    }
+    return this.taken(this.cpu());
+  }
+  taken(samples) {
+    this.recipe = this.cpu = undefined;
+    this.sampled = true;
+    return samples;
+  }
+  keep() {
+    if (!this.recipe) return true;
+    if (local(this)) return false;
+    const work = plan(this);
+    commit(work);
+    if (work.uses.values().some(item => !item.sure)) {
+      const slot = this.ask(work, this.texture, 0);
+      flush();
+      try {
+        if (!finish(slot)) throw Error(gone);
+      } catch (error) {
+        forget(this);
+        throw error;
+      }
+      trust(work);
+    }
+    this.recipe = this.cpu = undefined;
+    restless = true;
+    return true;
+  }
+  glance(width, height, wait) {
+    start();
+    const kind = wait ? adapter() : Atomics.load(signals, KIND);
+    if (!wait && (!kind || sent - Atomics.load(signals, DONE) >= ahead)) return;
+    if (local(this)) return false;
+    const work = plan(this), format = this.texture.format === "r32f" ? "r32f" : "rgba8";
+    commit(work);
+    const view = { width, height, format }, slot = this.ask(work, view, weigh(view));
+    return { take: wait => this.take(work, view, slot, wait) };
+  }
+  take(work, view, slot, wait) {
+    if (wait) flush();
+    else if (!Atomics.load(slot.cells, 0)) return;
+    try {
+      if (!finish(slot)) return null;
+    } catch (error) {
+      forget(this);
+      throw error;
+    }
+    trust(work);
+    const { buffer, byteOffset, length } = slot.data;
+    return { ...view, data: view.format === "r32f" ? new Float32Array(buffer, byteOffset, length / 4) : slot.data };
+  }
+}
+
+function pictureOf(handle) {
+  if (!pictures.has(handle)) pictures.set(handle, Object.assign(new Picture(handle.texture), { handle, sampled: true }));
+  return pictures.get(handle);
+}
+
+function samples(data, format) {
+  if (format === "rgba8") return data.slice();
+  const { buffer, byteOffset, length } = data;
+  return format === "r32f" ? new Float32Array(buffer, byteOffset, length / 4).slice()
+    : Float32Array.from(new Float16Array(buffer, byteOffset, length / 2));
+}
+
+function programOf(job, mesh, formats, targets) {
+  const { code, entry, buffers, mipmaps } = job;
+  const key = [entry, buffers?.length, mipmaps, !!mesh, formats, targets.map(({ format }) => format), code].join("\n");
+  let program = programs.get(key);
+  if (program) programs.delete(key);
+  else {
+    if (programs.size === 256) programs.delete(programs.keys().next().value);
+    program = { id: ++serial, good: false, error: null };
+  }
+  programs.set(key, program);
+  return program;
+}
+
+function outputs(width, height, job, images, mesh, formats, fallback, previews = {}) {
   if (![width, height].every(n => Number.isInteger(n) && n > 0 && n <= 8192))
     throw RangeError(`Expected 1 to 8192 pixels, got ${width} × ${height}`);
   const targets = Object.entries(formats).map(([name, format]) => {
     if (!["rgba8", "r32f", "rgba16f"].includes(format)) throw TypeError("Unexpected target format " + format);
     return { id: ++serial, name, format };
   });
-  const recipe = { ...job, width, height, targets };
-  let cpu;
+  const reads = images.map(image => image?.texture.format ?? "rgba8"), program = programOf(job, mesh, reads, targets);
+  const made = [], recipe = { images, mesh, program, made, job: { ...job, width, height, targets, formats: reads, program: program.id } };
+  let drawn;
+  start();
   return Object.fromEntries(targets.map(({ id, name, format }) => {
-    const texture = { width, height, format };
-    const output = { id, texture, recipe };
-    const local = () => fallback && (fault || software && output.reference);
-    let handle;
-    if (fallback?.names.includes(name)) output.reference = { id: ++serial, texture };
-    handle = createTexture(texture, () => {
-      const samples = materialize();
-      delete output.recipe;
-      return samples;
-    }, previews[name] && (full => {
-      if (fault && fallback) return full;
-      const view = previews[name](full);
-      if (fallback && !worker && view !== full) {
-        try { readBuffer(view); }
-        catch { if (fault) return full; }
-      }
-      return view;
-    }));
-    output.handle = handle;
-    if (output.reference) output.reference.handle = handle;
-    function materialize() {
-      if (!local()) {
-        try {
-          const samples = draw(output);
-          if (samples) return samples;
-        } catch (error) {
-          if (!local()) throw error;
-        }
-      }
-      cpu ??= fallback.draw();
-      if (!cpu[name]) throw Error("Linear frames require WebGPU.");
-      return readBuffer(cpu[name]);
-    }
-    recipes.set(handle, output);
+    const texture = { width, height, format }, picture = Object.assign(new Picture(texture, id), { recipe });
+    if (fallback) picture.cpu = () => {
+      drawn ??= fallback.draw();
+      if (!drawn[name]) throw Error("Linear frames require WebGPU.");
+      return readBuffer(drawn[name]);
+    };
+    if (fallback?.names.includes(name)) picture.reference = Object.assign(new Picture(texture), { sampled: true });
+    const handle = createTexture(texture, picture, previews[name]);
+    picture.handle = handle;
+    if (picture.reference) picture.reference.handle = handle;
+    pictures.set(handle, picture);
+    made.push(picture);
     return [name, handle];
   }));
 }
 
-function inputOf(handle) {
-  if (!recipes.has(handle)) recipes.set(handle, { id: ++serial, texture: handle.texture, handle });
-  return recipes.get(handle);
-}
-
-const stride = format => format === "rgba16f" ? 8 : 4;
-function plan(output) {
-  const jobs = [], uploads = [], used = new Map();
-  let hardware = false;
-  function visit(output) {
-    if (output.reference) {
-      if (software) output = output.reference;
-      else hardware = true;
-    }
-    const { id, texture: { width, height, format }, recipe, handle } = output;
-    if (used.has(id)) return id;
-    const bytes = stride(format) * width * height;
-    if (resident.has(id)) {
-      used.set(id, bytes);
-    } else if (recipe) {
-      const { images, mesh, ...job } = recipe;
-      const inputs = images.map(image => image ? visit(inputOf(image)) : null);
-      for (const target of job.targets) used.set(target.id, stride(target.format) * width * height);
-      let corners;
-      if (mesh) {
-        const { id, data } = interleave(mesh);
-        const upload = !resident.has(id) && !used.has(id);
-        corners = { id, count: data.length / 12, data: upload ? data : null };
-        used.set(id, data.byteLength);
-      }
-      jobs.push({ ...job, inputs, formats: images.map(image => image?.texture.format ?? "rgba8"), corners });
-    } else {
-      uploads.push({ id, width, height, format, data: readBuffer(handle) });
-      used.set(id, bytes);
-    }
-    return id;
-  }
-  const read = visit(output);
-  for (const [id, size] of used) {
-    resident.delete(id);
-    resident.set(id, size);
-  }
-  let sum = 0;
-  for (const size of resident.values()) sum += size;
-  const drop = [];
-  for (const [id, size] of resident) {
-    if (sum <= budget) break;
-    if (used.has(id)) continue;
-    drop.push(id);
-    resident.delete(id);
-    sum -= size;
-  }
-  return { jobs, uploads, drop, read, hardware };
-}
-
-function finish(limit) {
-  if (Atomics.wait(flag, 0, 0, limit) === "timed-out") {
-    Atomics.store(flag, 1, 1);
-    if (!Atomics.load(flag, 0)) {
-      worker.ref();
-      throw Error("The GPU is still at work on this picture");
-    }
-  }
-  worker.unref();
-  pending = undefined;
-  const status = Atomics.load(flag, 0);
-  const again = status === -5 && !short;
-  short = again;
-  if (status > 0) {
-    software = status === 2;
-    return true;
-  }
-  const error = new TextDecoder().decode(message.slice()).replace(/\0+$/, "").trim();
-  resident.clear();
-  if (status === -3) software = true;
-  if (status === -3 || status === -4 || again) return false;
-  if (status === -2) fault = "This picture needs WebGPU. " + error;
-  throw Error(status === -2 ? fault : error);
-}
-
-function draw(output) {
-  if (fault) throw Error(fault);
-  const waiting = pending;
-  if (waiting) {
-    if (finish(0.7 * longest) && output.id === waiting) return samples(output.texture);
-  }
-  if (software && output.reference) return null;
-  const { width, height } = output.texture, bytes = stride(output.texture.format) * width * height;
-  if (!pixels || pixels.length < bytes) pixels = new Uint8Array(new SharedArrayBuffer(bytes));
-  if (!worker) {
-    try {
-      const url = new URL("./pass-worker.js", import.meta.url);
-      worker = connect ? connect(url) : new Worker(url);
-      worker.onmessage = () => { if (Atomics.load(flag, 0)) worker.unref(); };
-      worker.unref();
-    } catch (error) {
-      fault = "This picture needs WebGPU. " + error;
-      throw Error(fault);
-    }
-  }
-  const work = plan(output);
-  Atomics.store(flag, 1, 0);
-  Atomics.store(flag, 0, 0);
-  try {
-    worker.postMessage({ flag, message, pixels, ...work, bytes });
-  } catch (error) {
-    resident.clear();
-    throw error;
-  }
-  pending = output.id;
-  return finish(waiting ? 0.3 * longest : longest) ? samples(output.texture) : draw(output);
-}
-
-export function release() {
-  if (!worker || pending || !resident.size) return;
-  worker.postMessage({ release: [...resident.keys()] });
-  resident.clear();
-}
-
-function samples({ width, height, format }) {
-  const result = pixels.slice(0, stride(format) * width * height);
-  if (format === "rgba16f") return Float32Array.from(new Float16Array(result.buffer));
-  return format === "r32f" ? new Float32Array(result.buffer) : result;
-}
-
 export function compute({ width, height, code, buffers = [], targets, images = [], entry = "main", mipmaps = false, fallback, previews }) {
   if (!Object.keys(targets).length) throw TypeError("Expected at least one compute target");
-  return outputs(width, height, { code, entry, buffers, mipmaps, images: images.slice() }, targets, fallback, previews);
+  return outputs(width, height, { code, entry, buffers, mipmaps }, images.slice(), null, targets, fallback, previews);
 }
 
 export function passSuffix(settings, count, mesh = false) {
   return program("", pack(settings).fields, count, mesh);
 }
 
-export function pass({ width, height, code, settings = {}, images = [], mesh = null, preview, initialize = "", implicitImages = images.length }) {
+export function pass({ width, height, code, settings = {}, images = [], mesh = null, initialize = "", implicitImages = images.length }) {
   const { fields, numbers } = pack(settings);
   const shader = "diagnostic(off, derivative_uniformity); " + program(code, fields, implicitImages, mesh, initialize);
-  return outputs(width, height, { code: shader, numbers, images: images.slice(), mesh }, { image: "rgba8" }, undefined, { image: preview }).image;
+  return outputs(width, height, { code: shader, numbers }, images.slice(), mesh, { image: "rgba8" }).image;
 }

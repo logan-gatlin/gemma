@@ -29,7 +29,7 @@ export default {
   },
   display(context) {
     const { image, mask } = context.ports, feather = instruments.sample(context, "feather") ?? 0;
-    const view = cutter => levels(pixels(cutter), (image.value ?? cutter).texture, { ...context.config, feather });
+    const view = cutter => levels(cutter, (image.value ?? cutter).texture, { ...context.config, feather });
     return [
       monitors(context, {
         image: { picture: image.value, connected: image.connected },

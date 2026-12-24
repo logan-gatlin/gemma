@@ -1,4 +1,4 @@
-import { gp, instruments, mediaError, readBuffer, ui } from "@gemma/core";
+import { glance, gp, instruments, mediaError, readBuffer, ui } from "@gemma/core";
 import { centered, coverage, level } from "./pixels.js";
 
 const checks = [[233, 235, 235], [150, 159, 162]], check = 8;
@@ -80,8 +80,8 @@ function trace(colors, columns, rows, slack) {
   return parts;
 }
 
-function drawing(picture, w, h) {
-  const { x, y, w: dw, h: dh, columns, rows } = fit(picture, w, h);
+function drawing(picture, size, w, h) {
+  const { x, y, w: dw, h: dh, columns, rows } = fit(size, w, h);
   const cells = shrink(picture, columns, rows), colors = new Float32Array(3 * columns * rows);
   for (let r = 0, i = 0; r < rows; r++) {
     const down = Math.floor((r + 0.5) * dh / rows / check);
@@ -105,7 +105,11 @@ const drawn = new WeakMap();
 function sketch(image, w, h) {
   const sizes = drawn.get(image) ?? new Map(), key = w + " " + h;
   drawn.set(image, sizes);
-  if (!sizes.has(key)) sizes.set(key, drawing(pixels(image), w, h));
+  if (!sizes.has(key)) {
+    const seen = glance(image);
+    if (!seen) return [];
+    sizes.set(key, drawing(seen, image.texture, w, h));
+  }
   return sizes.get(key);
 }
 
@@ -133,7 +137,7 @@ function screen(p, y, height, { picture, fault, connected = true }, foot = 0) {
     const lines = w < 100 ? ["Failed"] : gist(fault, Math.floor(w / 6.5)), top = y + edge + (h - leading * lines.length) / 2 + 12;
     lines.forEach((line, i) => p.text(p.width / 2, top + leading * i, line, red, 12.5, "middle", w - 4));
   } else if (picture) {
-    const parts = picture.texture ? sketch(picture, w, h) : drawing(picture, w, h);
+    const parts = picture.texture ? sketch(picture, w, h) : drawing(picture, picture, w, h);
     for (const [left, top, width, high, options] of parts) p.draw.rect(edge + left, y + edge + top, width, high, options);
   } else if (connected) {
     const middle = p.width / 2, line = y + edge + h / 2;
@@ -141,22 +145,26 @@ function screen(p, y, height, { picture, fault, connected = true }, foot = 0) {
   }
 }
 
-export function levels(mask, frame, settings) {
+export function levels(cutter, frame, settings) {
+  const mask = glance(cutter), size = cutter.texture;
+  if (!mask) return null;
   const { columns, rows } = fit(frame, feed.width - 2 * edge, feed.height - 2 * edge);
   const across = spots(columns, frame.width), down = spots(rows, frame.height);
-  const left = centered(frame.width, mask.width), top = centered(frame.height, mask.height);
+  const left = centered(frame.width, size.width), top = centered(frame.height, size.height);
+  const near = (n, full, small) => Math.floor((n + 0.5) * small / full);
   const luminance = settings.channel === "Luminance", sums = new Float32Array(columns * rows);
   for (let i = 0; i < down.at.length; i++) {
     const y = down.at[i] - top, from = columns * Math.floor(i / down.n);
-    if (y < 0 || y >= mask.height) continue;
+    if (y < 0 || y >= size.height) continue;
+    const row = near(y, size.height, mask.height) * mask.width;
     for (let j = 0; j < across.at.length; j++) {
       const x = across.at[j] - left;
-      if (x >= 0 && x < mask.width) sums[from + Math.floor(j / across.n)] += level(mask, y * mask.width + x, luminance);
+      if (x >= 0 && x < size.width) sums[from + Math.floor(j / across.n)] += level(mask, row + near(x, size.width, mask.width), luminance);
     }
   }
-  const size = { width: columns, height: rows, format: "r8" };
-  const small = { ...size, data: Uint8Array.from(sums, sum => sum / (across.n * down.n) + 0.5) };
-  return { ...size, data: coverage(small, size, { ...settings, feather: settings.feather * columns / frame.width }) };
+  const shown = { width: columns, height: rows, format: "r8" };
+  const small = { ...shown, data: Uint8Array.from(sums, sum => sum / (across.n * down.n) + 0.5) };
+  return { ...shown, data: coverage(small, shown, { ...settings, feather: settings.feather * columns / frame.width }) };
 }
 
 const gap = 7, foot = 14, height = 2 * feed.height + gap;

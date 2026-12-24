@@ -275,12 +275,13 @@ fn explain(error: &str) -> String {
         },
         None => error.to_owned(),
     };
-    const INTERNAL: [&str; 10] = [
+    const INTERNAL: [&str; 11] = [
         "(nodes.js:",
         "(simulation.js:",
         "(background.js:",
         "(items.js:",
         "(lists.js:",
+        "(pictures.js:",
         "(clock.js:",
         "(blob:",
         "[eval]",

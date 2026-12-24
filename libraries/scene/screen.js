@@ -1,4 +1,4 @@
-import { gp, readBuffer } from "@gemma/core";
+import { glance, gp } from "@gemma/core";
 
 const check = 8, paper = "#e9ebeb", squares = "#969fa2";
 const most = 1500;
@@ -99,8 +99,9 @@ export function fitted({ width, height }, w, h) {
 const sketches = new WeakMap();
 
 export function show({ draw }, image, left, top, width, height) {
-  const { x, y, w, h } = fitted(image.texture, width, height);
-  if (!sketches.has(image)) sketches.set(image, sketch(image.texture, readBuffer(image), w, h));
+  const { x, y, w, h } = fitted(image.texture, width, height), seen = sketches.has(image) || glance(image);
+  if (!seen) return;
+  if (!sketches.has(image)) sketches.set(image, sketch(seen, seen.data, w, h));
   const { columns, rows, parts } = sketches.get(image), dark = [];
   draw.rect(left + x, top + y, w, h, { fill: paper });
   for (let j = 0; j * check < h; j++) for (let i = j % 2; i * check < w; i += 2) {

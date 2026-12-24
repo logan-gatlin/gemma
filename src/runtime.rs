@@ -6,6 +6,7 @@ use std::{
         Arc,
         atomic::{AtomicBool, Ordering},
     },
+    task::Poll,
     time::{Duration, Instant},
 };
 
@@ -787,17 +788,19 @@ impl LiveGraph {
         self.engine.read_buffer(node, port, attribute)
     }
 
-    pub fn picture(&mut self, ids: &[String]) -> Result<Option<Picture>, Error> {
+    pub fn picture(&mut self, ids: &[String]) -> Result<Poll<Option<Picture>>, Error> {
         let found = self.engine.request(json!(["picture", ids]));
-        let Response::Blocks { json, mut blocks } = found.map_err(Error::Execution)? else {
-            return Ok(None);
+        let (json, mut blocks) = match found.map_err(Error::Execution)? {
+            Response::Blocks { json, blocks } => (json, blocks),
+            Response::Json(json) if json == b"\"late\"" => return Ok(Poll::Pending),
+            _ => return Ok(Poll::Ready(None)),
         };
         let (width, height) = serde_json::from_slice(&json)?;
-        Ok(blocks.pop().map(|pixels| Picture {
+        Ok(Poll::Ready(blocks.pop().map(|pixels| Picture {
             width,
             height,
             pixels,
-        }))
+        })))
     }
 
     pub async fn register(&mut self, kind: &str, source: &str) -> Result<(), Error> {
@@ -1074,7 +1077,10 @@ impl LiveGraph {
         whole: bool,
     ) -> impl FnOnce(&mut crate::Presenter) -> Result<crate::PreviewFrame, Error> + Send + use<>
     {
-        let snapshot = self.engine.runtime.snapshot(ids, output, layout, playhead);
+        let snapshot = self
+            .engine
+            .runtime
+            .snapshot(ids, output, layout, playhead, whole);
         let shows_clock = self.shows_clock.clone();
         move |presenter| {
             let frame = snapshot
@@ -1089,7 +1095,7 @@ impl LiveGraph {
         &mut self,
         ids: &[String],
     ) -> impl FnOnce(&str) -> Result<(DisplayFrame, DisplayFrame), Error> + Send + use<> {
-        let snapshot = self.engine.runtime.snapshot(ids, None, true, None);
+        let snapshot = self.engine.runtime.snapshot(ids, None, true, None, true);
         move |source| {
             let (old, new) = snapshot
                 .and_then(|frame| frame.compare_ui(source))

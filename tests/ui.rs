@@ -535,7 +535,7 @@ async fn isolated_previews_preserve_media_and_lazy_pixels() {
                     points:createMesh({position:vector(3)},{position:[1,2,3]})};
             },
             display({output}) {
-                if (output("pixels")[0][0][0] !== 1 || readBuffer(output("image"))[3] !== 255 ||
+                if (output("pixels")[0][0][0] !== 1 || glance(output("image")).data[3] !== 255 ||
                     readBuffer(output("sound"))[1] !== -1 || readBuffer(output("points"),"position")[2] !== 3)
                     throw Error("invalid data");
                 return [ui.readout(ui.output("image"),{label:"Image"})];
@@ -574,8 +574,8 @@ async fn large_media_reach_a_card_bit_for_bit_also_after_a_crash() {
             solid: createMesh(solid, { position: floats(90000, seed), shade: floats(30000, seed + 1) }),
             none: createMesh(plain, { position: [] }),
         });
-        const digest = read => [["color"], ["gray"], ["depth"], ["sound"], ["solid", "position"], ["solid", "shade"], ["none", "position"]]
-            .map(([port, attribute]) => Bun.hash(readBuffer(read(port), attribute))).join();
+        const digest = (read, look = readBuffer) => [["color"], ["gray"], ["depth"], ["sound"], ["solid", "position"], ["solid", "shade"], ["none", "position"]]
+            .map(([port, attribute]) => Bun.hash(look(read(port), attribute))).join();
         export default {
             config: { seed: 0, stop: "" }, outputs: { ...outputs, digest: string() },
             EXECUTE({ config }) {
@@ -585,7 +585,7 @@ async fn large_media_reach_a_card_bit_for_bit_also_after_a_crash() {
             },
             display({ config, output }) {
                 if (config.stop === "display") process.exit(1);
-                return [ui.text(output("digest") === digest(output) ? "Same " + config.seed : "Different")];
+                return [ui.text(output("digest") === digest(output, (media, attribute) => media.texture ? glance(media).data : readBuffer(media, attribute)) ? "Same " + config.seed : "Different")];
             },
         }"#;
     for (kind, execute) in [("direct", "execute"), ("threaded", "async execute")] {
@@ -651,7 +651,7 @@ async fn waiting_pictures_in_a_list_keep_their_samples_apart() {
                 inputs: {{ list: array(texture(), 3) }},
                 display({{ ports }}) {{
                     const look = image => {{
-                        try {{ return readBuffer(image).join(); }}
+                        try {{ return glance(image).data.join(); }}
                         catch (error) {{ return ["torn", "{hint}"].find(text => String(error).includes(text)) ?? "?"; }}
                     }};
                     return [ui.text((ports.list.value ?? []).map(look).join(" | "))];
@@ -712,7 +712,7 @@ async fn a_picture_on_a_card_keeps_its_pixels_or_takes_their_mean() {
                 const { image } = gp.image(output(port), { width: 1, height: 1, density }).build(1, 1);
                 shown.push([image.columns, image.rows, ...Buffer.from(image.pixels, "base64")].join());
             }
-            shown.push(readBuffer(output("color")).join(), readBuffer(output("gray")).join());
+            shown.push(glance(output("color")).data.join(), glance(output("gray")).data.join());
             return [ui.text(shown.join(" "))];
         },
     }"#;
@@ -740,7 +740,7 @@ async fn a_card_draws_a_waiting_picture_unless_it_never_reads_the_pixels() {
     let display = r#"display({ config, output }) {
         const image = output("image");
         return [ui.labelValue("Size", image.texture.width + " × " + image.texture.height),
-            ui.labelValue("Pixel", config.read ? readBuffer(image).join() : "unread")];
+            ui.labelValue("Pixel", config.read ? glance(image).data.join() : "unread")];
     },"#;
     let declines = format!("pixels: false, {display}");
     for (kind, card) in [("card", display), ("declines", &declines), ("plain", "")] {
@@ -860,7 +860,7 @@ async fn a_list_that_stays_is_searched_for_waiting_pictures_only_once() {
                 stateful: true, config: { at: 0 },
                 inputs: { list: array(texture()), n: input(number(), 0) }, outputs: { tries: number() },
                 execute: () => ({ tries }),
-                display: ({ config, ports }) => [ui.labelValue("Pixel", readBuffer(ports.list.value[config.at]).join())],
+                display: ({ config, ports }) => [ui.labelValue("Pixel", glance(ports.list.value[config.at]).data.join())],
             }"#,
         ),
         (
@@ -919,7 +919,7 @@ async fn a_picture_that_never_gets_done_switches_off_its_node_and_no_other() {
     }"#;
     let view = r#"export default {
         inputs: { image: texture() },
-        display: ({ ports }) => [ui.labelValue("Pixel", ports.image.value ? readBuffer(ports.image.value).join() : "none")],
+        display: ({ ports }) => [ui.labelValue("Pixel", ports.image.value ? glance(ports.image.value).data.join() : "none")],
     }"#;
     let sum = r#"export default {
         inputs: { image: texture() }, outputs: { sum: number() },
@@ -928,7 +928,7 @@ async fn a_picture_that_never_gets_done_switches_off_its_node_and_no_other() {
     let sketch = r#"export default {
         outputs: { n: number() }, execute: () => ({ n: 7 }),
         display() {
-            readBuffer(createTexture({ width: 1, height: 1 }, () => { while (true) {} }));
+            glance(createTexture({ width: 1, height: 1 }, () => { while (true) {} }));
             return [];
         },
     }"#;
@@ -1048,7 +1048,7 @@ async fn frames_that_carry_only_changes_add_up_to_complete_ones() {
                     }, {width:40, height:20});
                     return [
                         ui.fill({width:40, height:20}, gp.div().bg("#202020").child(canvas)),
-                        ui.text((picture && readBuffer(picture)[0]) + output("note")),
+                        ui.text((picture && glance(picture).data[0]) + output("note")),
                         ui.plot(ui.output("level")),
                     ];
                 },
@@ -2315,7 +2315,7 @@ async fn a_card_can_go_without_a_failed_picture_but_never_hides_an_error() {
             r#"export default {{ {extra}
                 config: {{ gain: 1 }}, inputs: {{ image: texture() }},
                 display({{ ports }}) {{
-                    const image = ports.image.value, tell = () => mediaError(image)?.split("\n")[0] ?? readBuffer(image).join();
+                    const image = ports.image.value, tell = () => mediaError(image)?.split("\n")[0] ?? glance(image).data.join();
                     {body}
                 }},
             }}"#

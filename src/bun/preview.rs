@@ -39,6 +39,7 @@ struct Report {
     errors: BTreeMap<String, String>,
     sample: Option<String>,
     flowing: Option<Vec<String>>,
+    late: bool,
 }
 
 impl Samples {
@@ -101,9 +102,10 @@ impl Bun {
         inspect: Option<&Endpoint>,
         layout: bool,
         playhead: Option<Duration>,
+        wait: bool,
     ) -> Result<Snapshot, String> {
         let fresh = std::mem::replace(&mut self.samples.lost, true);
-        self.request(&json!(["draw", visible, self.picks]))?;
+        self.request(&json!(["draw", visible, self.picks, wait]))?;
         let response = self.request(&json!(["snapshot", {
             "visible": visible, "inspect": inspect, "layout": layout, "fresh": fresh, "picks": self.picks,
         }]))?;
@@ -172,6 +174,7 @@ pub struct PreviewFrame {
     pub sample: Option<String>,
     pub errors: BTreeMap<String, String>,
     pub animate: bool,
+    pub late: bool,
     pub transitioning: bool,
     pub shows_clock: bool,
     pub basis: Basis,
@@ -232,6 +235,7 @@ impl Basis {
                 errors: BTreeMap::new(),
                 sample: None,
                 flowing: None,
+                late: false,
             },
         })
     }
@@ -495,6 +499,7 @@ impl Presenter {
             sample: report.sample.clone(),
             errors: report.errors.clone(),
             animate: painted.animate,
+            late: report.late,
             transitioning: painted.transitioning,
             shows_clock: painted.awake,
             basis: Basis {

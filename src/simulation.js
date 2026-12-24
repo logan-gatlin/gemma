@@ -1,6 +1,6 @@
 ((api) => {
   "use strict";
-  const { evaluate, resolveValues, sameValue, emptyOutputs, items, each, holds, begin } = api;
+  const { evaluate, resolveValues, sameValue, emptyOutputs, items, each, holds, begin, tidy } = api;
   const MAX_QUEUED = 65536;
   const MAX_BYTES = 128 * 1024 * 1024;
 
@@ -67,6 +67,11 @@
         this.bytes -= bytes;
         this.size--;
       }
+    }
+
+    each(visit) {
+      for (const bucket of this.buckets) if (bucket) for (const slot of bucket.values())
+        for (const { value } of slot.values()) visit(value);
     }
 
     retain(prior, ids) {
@@ -277,6 +282,7 @@
         incoming?.(state.samples);
         runTick(order, state, clock, strict, strict && seconds == null);
         state.edited = false;
+        tidy(this, state);
         steps++;
         if (committed?.(state.samples, state.tick / hz)) break;
       }

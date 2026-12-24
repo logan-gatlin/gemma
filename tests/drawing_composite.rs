@@ -225,7 +225,7 @@ async fn a_failed_picture_stops_a_trail_at_its_tick_and_the_next_one_starts_over
 }
 
 #[tokio::test]
-async fn a_delay_passes_on_the_picture_of_an_earlier_tick_and_keeps_within_its_limit() {
+async fn a_delay_passes_on_the_picture_of_an_earlier_tick_and_draws_no_other() {
     let graph = |side: u32, delay: f64| {
         json!([
             {"id":"front","kind":"ink"}, {"id":"back","kind":"ink","config":{"width":side,"height":side}},
@@ -242,11 +242,10 @@ async fn a_delay_passes_on_the_picture_of_an_earlier_tick_and_keeps_within_its_l
     assert_eq!(live.results()["front"]["painted"], 0);
     assert!(read(&mut live, "wait", "value").iter().all(|p| p[1] == 97));
 
-    let mut live = run(graph(2896, 1.), &wires).await;
-    let error = live.advance_to(ms(900), usize::MAX).unwrap_err();
-    assert!(error.to_string().contains("queue full at wait"), "{error}");
     let sheet = [wires[0], wires[1], "back.image wait.value"];
-    let mut live = run(graph(2896, 1.), &sheet).await;
-    play(&mut live, 900, &["front"]);
-    assert_eq!(live.results()["front"]["painted"], 0);
+    for wires in [&wires, &sheet] {
+        let mut live = run(graph(2896, 1.), wires).await;
+        play(&mut live, 900, &["front"]);
+        assert_eq!(live.results()["front"]["painted"], 0);
+    }
 }

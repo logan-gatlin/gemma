@@ -1,35 +1,17 @@
-import { instruments } from "@gemma/core";
-import { compute, pass } from "./pass.js";
+import { createTexture, readBuffer } from "@gemma/core";
+import { compute } from "./pass.js";
 
-const reduce = `fn draw(at: vec2f) -> vec4f {
-  let count = settings.count;
-  var sum = vec4f(0.0);
-  for (var y = 0; y < i32(count); y++) {
-    for (var x = 0; x < i32(count); x++) {
-      let spot = at - 0.5 + (vec2f(f32(x), f32(y)) + 0.5) / count;
-      sum += textureSampleLevel(image0, smoothly, spot / settings.size, 0.0);
-    }
-  }
-  return sum / (count * count);
-}`;
-
-function thumbnail(image, maxWidth, maxHeight) {
-  const { width, height } = image.texture;
-  const scale = Math.min(1, maxWidth / width, maxHeight / height);
-  if (scale === 1) return image;
-  const size = [width, height].map(n => Math.max(1, Math.round(n * scale)));
-  return pass({ width: size[0], height: size[1], images: [image], code: reduce,
-    settings: { size, count: Math.min(8, Math.ceil(1 / scale)) } });
-}
-
+const most = 256;
 const extrema = `@group(0) @binding(0) var<storage, read> far: f32;
 @group(0) @binding(1) var limits: texture_storage_2d<r32float, write>;
 @group(0) @binding(2) var depths: texture_2d<f32>;
 @compute @workgroup_size(8, 8)
 fn main(@builtin(global_invocation_id) id: vec3u) {
-  if (any(id.xy >= textureDimensions(limits)) || id.x % 2u != 0u) { return; }
-  let start = vec2u(id.x * 8u, id.y * 16u);
-  let end = min(start + 16u, textureDimensions(depths));
+  let size = textureDimensions(depths);
+  let count = textureDimensions(limits) / vec2u(2u, 1u);
+  if (any(id.xy >= count)) { return; }
+  let start = id.xy * size / count;
+  let end = (id.xy + 1u) * size / count;
   var low = far;
   var high = 0.0;
   for (var y = start.y; y < end.y; y++) {
@@ -39,20 +21,27 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
       if (d < far) { high = max(d, high); }
     }
   }
-  textureStore(limits, id.xy, vec4f(low));
-  textureStore(limits, id.xy + vec2u(1u, 0u), vec4f(select(high, far, low == far)));
+  textureStore(limits, id.xy * vec2u(2u, 1u), vec4f(low));
+  textureStore(limits, id.xy * vec2u(2u, 1u) + vec2u(1u, 0u), vec4f(select(high, far, low == far)));
 }`;
 
-export function previews(far) {
-  return {
-    image: image => thumbnail(image, 544, 396),
-    depth(depth) {
-      const { width, height } = depth.texture;
-      if (width * height < 4096) return depth;
-      return compute({ width: Math.ceil(width / 16) * 2, height: Math.ceil(height / 16),
-        code: extrema, images: [depth], buffers: [new Float32Array([far])], targets: { limits: "r32f" } }).limits;
-    },
-  };
+function extremes(depth, far, size) {
+  const none = Math.fround(far);
+  let low = none, high = 0;
+  for (const n of readBuffer(depth)) {
+    if (n < low) low = n;
+    if (n < none && n > high) high = n;
+  }
+  const limits = new Float32Array(size.width * size.height).fill(none);
+  if (low < none) limits.set([low, high]);
+  return { limits: createTexture({ ...size, format: "r32f" }, limits) };
 }
 
-export const panelView = image => thumbnail(image, ...instruments.picturePanel.room.map(n => 2 * n));
+export const previews = far => ({
+  depth(depth) {
+    const [width, height] = [depth.texture.width, depth.texture.height].map(n => Math.min(most, Math.ceil(n / 16)));
+    const size = { width: 2 * width, height };
+    return compute({ ...size, code: extrema, images: [depth], buffers: [new Float32Array([far])], targets: { limits: "r32f" },
+      fallback: { names: ["limits"], draw: () => extremes(depth, far, size) } }).limits;
+  },
+});

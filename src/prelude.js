@@ -4,6 +4,6 @@ const {
   number, boolean, string, input, any, components, rgb,
   dimension, isDimension, texture, audio, mesh, array, vector,
   variadic, struct, tuple, optional, literal, union, ui, gp, instruments,
-  choice, integer, mapLength, createTexture, createAudio, createMesh, readBuffer, mediaError,
+  choice, integer, mapLength, createTexture, createAudio, createMesh, readBuffer, glance, mediaError,
   textureFromPixels, texturePixels, equalValues, withGaps,
 } = globalThis[Symbol.for("gemma.core")];

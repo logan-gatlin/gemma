@@ -2,7 +2,7 @@ import { dlopen } from "bun:ffi";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { Console } from "node:console";
 import { constants, existsSync, openSync, readFileSync, writeSync } from "node:fs";
-import { setPriority } from "node:os";
+import { setPriority, totalmem } from "node:os";
 import { dirname, extname, isAbsolute, join, resolve } from "node:path";
 import { Script } from "node:vm";
 import { receiveMessageOnPort } from "node:worker_threads";
@@ -232,8 +232,9 @@ async function handle(request) {
       const io = new Script(arg.io, { filename: "io.js" }).runInThisContext();
       const background = new Script(arg.background, { filename: "background.js" }).runInThisContext();
       const items = new Script(arg.items, { filename: "items.js" }).runInThisContext();
+      const pictures = new Script(arg.pictures, { filename: "pictures.js" }).runInThisContext()(totalmem() / 4);
       const lists = new Script(arg.lists, { filename: "lists.js" }).runInThisContext();
-      dispatch = factory(scheduler, io, background, items, lists, watch, api, arg.defaultHz, probe, clocks, Bun.isMainThread && spawn);
+      dispatch = factory(scheduler, io, background, items, lists, pictures, watch, api, arg.defaultHz, probe, clocks, Bun.isMainThread && spawn);
       try {
         run(() => dispatch(["installUi", arg.ui, !!budget]));
       } catch (error) {

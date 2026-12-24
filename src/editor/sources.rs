@@ -400,13 +400,24 @@ fn engine_scripts(root: &Path, used: &mut BTreeSet<PathBuf>) -> Result<Scripts, 
         "background",
         "items",
         "lists",
+        "pictures",
     ]
     .map(|name| root.join("src").join(name).with_extension("js"));
     used.extend(paths.iter().cloned());
     if !paths.iter().all(|path| path.is_file()) {
         return Ok(Scripts::embedded());
     }
-    let [bun, clock, nodes, simulation, io, background, items, lists] = &paths;
+    let [
+        bun,
+        clock,
+        nodes,
+        simulation,
+        io,
+        background,
+        items,
+        lists,
+        pictures,
+    ] = &paths;
     Ok(Scripts {
         bun: read(bun)?,
         clock: read(clock)?,
@@ -416,6 +427,7 @@ fn engine_scripts(root: &Path, used: &mut BTreeSet<PathBuf>) -> Result<Scripts, 
         background: read(background)?,
         items: read(items)?,
         lists: read(lists)?,
+        pictures: read(pictures)?,
     })
 }
 
@@ -570,6 +582,7 @@ mod tests {
             "simulation",
             "io",
             "background",
+            "items",
             "lists",
         ] {
             write(&format!("src/{name}.js"), name);
@@ -618,7 +631,7 @@ mod tests {
             }),
             ("the toolkit", &|| write("ui/extra.js", "1;")),
             ("the prelude", &|| write("src/prelude.js", "1;")),
-            ("the last engine script", &|| write("src/items.js", "1;")),
+            ("the last engine script", &|| write("src/pictures.js", "1;")),
             ("an engine script", &|| write("src/simulation.js", "1;")),
             ("a config", &|| write("tsconfig.json", "{}")),
         ];

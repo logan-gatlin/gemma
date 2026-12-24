@@ -1,4 +1,4 @@
-import { boolean, input, instruments, number, readBuffer, role, texture, ui, vector } from "@gemma/core";
+import { boolean, glance, input, instruments, number, readBuffer, role, texture, ui, vector } from "@gemma/core";
 import { place, positionOf } from "@gemma/motion/elements.js";
 import { finder, finderSize, mount, shut } from "./panels.js";
 import { cameraShape, covered, mapFits, project, scaleAt } from "./view.js";
@@ -25,14 +25,25 @@ function survey({ camera, point, depthMap, tolerance }, mapped) {
 
 const shades = ["#223f3f", "#2f5553", "#3f6b67", "#52827c", "#689a92", "#83b4aa"];
 
+const judged = (camera, point, visible) => {
+  const seen = project(camera, point);
+  return seen.state === "visible" && visible === false ? { ...seen, state: "hidden" } : seen;
+};
+
 function relief({ draw }, { camera, depthMap }, { left, top, w, h }) {
-  const depths = mapOf(depthMap), { width, height } = depthMap.texture, { frame } = camera;
+  const map = glance(depthMap), { width, height } = depthMap.texture, { frame } = camera;
+  if (!map) return;
+  const spots = (count, small, size) => Array.from({ length: count }, (_, i) => {
+    const at = Math.floor((i + 0.5) / count * small);
+    return [at, Math.floor((at + 0.5) * size / small)];
+  });
   const none = Math.fround(camera.far);
   const columns = Math.max(1, Math.round(w / 2)), rows = Math.max(1, Math.round(h / 2));
+  const across = spots(columns, map.width, width), down = spots(rows, map.height, height);
   const xs = new Float64Array(columns * rows), ys = new Float64Array(columns * rows), zs = new Float64Array(columns * rows);
   for (let i = 0; i < zs.length; i++) {
-    const column = Math.floor((i % columns + 0.5) / columns * width), row = Math.floor((Math.floor(i / columns) + 0.5) / rows * height);
-    const depth = depths[row * width + column], size = 1 / scaleAt(camera, depth);
+    const [x, column] = across[i % columns], [y, row] = down[Math.floor(i / columns)];
+    const depth = map.data[y * map.width + x], size = 1 / scaleAt(camera, depth);
     zs[i] = depth < none ? depth : Infinity;
     xs[i] = ((column + 0.5) / width - 0.5) * frame[0] * size;
     ys[i] = (0.5 - (row + 0.5) / height) * frame[1] * size;
@@ -127,7 +138,7 @@ export default {
     tolerance: input(number(), 0),
   },
   outputs: { position: vector(2), depth: number(), visible: boolean() },
-  all: ["point"],
+  all: ["point", "visible"],
   labels: { inputs: { point: "Place", depthMap: "Depth map" }, outputs: { position: "Screen" } },
   execute({ inputs, connected }) {
     const { camera } = inputs, point = positionOf(inputs.point), mapped = connected.includes("depthMap");
@@ -135,14 +146,14 @@ export default {
     const clear = isClear(inputs, mapped), { position, depth, state } = survey({ ...inputs, point }, mapped && clear);
     return { position, depth, visible: clear ? state === "visible" : null };
   },
-  display({ config, ports, item }) {
+  display({ config, ports, output, item }) {
     const mapped = ports.depthMap.connected;
     const inputs = {
       camera: ports.camera.value, point: positionOf(ports.point.value), depthMap: ports.depthMap.value,
       tolerance: ports.tolerance.connected ? ports.tolerance.value : config.tolerance,
     };
     const { camera, point, depthMap } = inputs, ready = camera !== null && point !== null;
-    const clear = camera !== null && isClear(inputs, mapped), seen = ready ? survey(inputs, mapped && clear) : null;
+    const clear = camera !== null && isClear(inputs, mapped), seen = ready ? judged(camera, point, output("visible")) : null;
     const verdict = !mapped || !camera || clear ? undefined
       : instruments.lacking(ports, ["depthMap", "tolerance"]) ?? "Wrong map shape";
 
@@ -151,8 +162,9 @@ export default {
       finder(p, camera, { width, height: glass, fault: instruments.lacking(ports, ["camera"]) },
         view => mapped && clear && relief(p, inputs, view));
       if (!camera) return;
-      const others = ports.point.all.map(positionOf).filter((point, i) => point && i !== item);
-      mark(p, camera, others.map(point => survey({ ...inputs, point }, mapped && clear)), 1);
+      const visible = output.all("visible");
+      const others = ports.point.all.map((place, i) => [positionOf(place), visible[i]]).filter(([point], i) => point && i !== item);
+      mark(p, camera, others.map(([point, visible]) => judged(camera, point, visible)), 1);
       if (seen) mark(p, camera, [seen], 1.35);
       if (seen && others.length) ring(p, camera, seen);
     }));

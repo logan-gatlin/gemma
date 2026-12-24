@@ -1,4 +1,4 @@
-import { array, choice, instruments, mediaError, readBuffer, role, texture, ui, union } from "@gemma/core";
+import { array, choice, glance, instruments, mediaError, readBuffer, role, texture, ui, union } from "@gemma/core";
 import { poses } from "./frame.js";
 import { draw, isClosed, lightFrom, mostTriangles } from "./raster.js";
 import { frameShape, geometry as Mesh, objectShape, lightShape, sampling, shaderShape } from "./material.js";
@@ -67,7 +67,8 @@ const objectsOf = mesh => listOf(mesh).map(item => {
 const ranges = new WeakMap();
 function rangeOf(depth, far) {
   if (!ranges.has(depth)) {
-    const depths = readBuffer(depth), none = Math.fround(far);
+    const depths = glance(depth)?.data, none = Math.fround(far);
+    if (!depths) return null;
     let near = Infinity, deep = -Infinity;
     for (let i = 0; i < depths.length; i++) {
       const n = depths[i];
@@ -84,7 +85,9 @@ function gauge(p, depth, camera) {
   p.well(0, 0, pane, line);
   const { mint, low, dim } = instruments, word = (text, color) => p.text(pane - 12, line / 2 + 5, text, color, 14, "end", pane - 24);
   if (!depth || !camera) return word("—", dim);
-  const [near, far] = rangeOf(depth, camera.far), short = n => instruments.formatNumber("default", n, { digits: 4 }).text;
+  const range = rangeOf(depth, camera.far);
+  if (!range) return;
+  const [near, far] = range, short = n => instruments.formatNumber("default", n, { digits: 4 }).text;
   if (near > far) return word("Nothing in view", low);
   word(short(near) === short(far) ? short(near) : `${short(near)} to ${short(far)}`, mint);
 }

@@ -253,6 +253,7 @@ export const createTexture = (...args) => media().createTexture(...args);
 export const createAudio = (...args) => media().createAudio(...args);
 export const createMesh = (...args) => media().createMesh(...args);
 export const readBuffer = (...args) => media().readBuffer(...args);
+export const glance = (...args) => media().glance(...args);
 export const mediaError = (...args) => media().mediaError(...args);
 export const textureFromPixels = (...args) => media().textureFromPixels(...args);
 export const texturePixels = (...args) => media().texturePixels(...args);

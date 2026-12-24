@@ -1,7 +1,6 @@
 import { choice, input, instruments, number, texture, ui } from "@gemma/core";
 import { frameShape, transfer } from "./material.js";
 import { pass } from "./pass.js";
-import { panelView } from "./preview.js";
 
 const modes = ["Soft", "Clip"];
 const code = `${transfer}
@@ -30,8 +29,7 @@ export default {
     if (!frame || exposure == null) return null;
     const { width, height } = frame.color.texture;
     return { image: pass({ width, height, images: [frame.color], code,
-      settings: { exposure: Math.max(-32, Math.min(32, exposure)), soft: Number(config.mode === "Soft") },
-      preview: panelView }) };
+      settings: { exposure: Math.max(-32, Math.min(32, exposure)), soft: Number(config.mode === "Soft") } }) };
   },
   display({ ports, output }) {
     return [

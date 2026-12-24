@@ -940,11 +940,11 @@ async fn a_gray_picture_has_colors_where_a_picture_is_asked_for() {
     engine
         .register(
             "each",
-            "const show = image => image.texture.format + ':' + readBuffer(image).join();
+            "const show = (image, data = readBuffer(image)) => image.texture.format + ':' + data.join();
             export default {
                 pixels: true, all: ['image'], inputs: { image: texture() }, outputs: { text: string() },
                 execute: ({ inputs: { image } }) => ({ text: show(image) }),
-                display: ({ ports: { image } }) => [ui.text([image.value, ...image.all].map(show).join(' '))],
+                display: ({ ports: { image } }) => [ui.text([image.value, ...image.all].map(image => show(image, glance(image).data)).join(' '))],
             }",
         )
         .await

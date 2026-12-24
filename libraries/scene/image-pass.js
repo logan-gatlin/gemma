@@ -1,6 +1,5 @@
 import { input, instruments, number, role, string, texture, ui, vector } from "@gemma/core";
 import { pass, passSuffix } from "./pass.js";
-import { panelView } from "./preview.js";
 
 const initial = `var<private> gain: f32 = 1.0; // @input
 
@@ -71,8 +70,7 @@ export default {
       settings[name] = inputs[name];
       initialize += `${name} = settings.${name}; `;
     }
-    return { result: pass({ width, height, code: source, images, implicitImages: 1, settings, initialize,
-      preview: panelView }) };
+    return { result: pass({ width, height, code: source, images, implicitImages: 1, settings, initialize }) };
   },
   display(context) {
     const { config, ports, output } = context;

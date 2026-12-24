@@ -7,6 +7,7 @@ use std::{
     hash::{DefaultHasher, Hash, Hasher},
     path::{Path, PathBuf},
     sync::{Arc, Mutex, mpsc},
+    task::Poll,
     thread,
     time::{Duration, Instant},
 };
@@ -67,6 +68,7 @@ impl Snapshot {
 
 const NUMBER_ACTION: &str = "$gemma.number";
 const FACE_PATIENCE: Duration = Duration::from_millis(100);
+const DEVELOPING: Duration = Duration::from_millis(4);
 
 enum Submission {
     Discrete,
@@ -212,6 +214,7 @@ enum Job {
 #[derive(Default)]
 pub struct Previews {
     scrolling: bool,
+    late: bool,
     transitioning: bool,
     shows_clock: bool,
     pub flowing: Arc<HashSet<Endpoint>>,
@@ -311,6 +314,7 @@ fn preview(
         let frame = pending(&mut painter.presenter).map_err(|e| e.to_string())?;
         Ok(Previews {
             scrolling: frame.animate,
+            late: frame.late,
             transitioning: frame.transitioning,
             shows_clock: frame.shows_clock,
             flowing: frame.flowing,
@@ -731,7 +735,18 @@ fn serve(
     let mut structural_layout = true;
     let mut notified = false;
     let mut flipped = Flipped::default();
+    let mut portraits: VecDeque<(Vec<String>, mpsc::Sender<_>)> = VecDeque::new();
     loop {
+        while let Some((nodes, picture)) = portraits.pop_front() {
+            let taken = doc.live.picture(&nodes);
+            let taken = taken.unwrap_or(Poll::Ready(None));
+            if let Poll::Ready(taken) = taken {
+                let _ = picture.send(taken);
+            } else {
+                portraits.push_front((nodes, picture));
+                break;
+            }
+        }
         let wake = clock.progress.next.is_none() && doc.live.shows_clock() || doc.live.restarted();
         if evaluate_plan || wake {
             if simulation_hz != doc.live.simulation_hz() {
@@ -752,7 +767,9 @@ fn serve(
             clock.sleep_until_next(now)
         };
         let paused = clock.awaits_results();
-        let job = if let Some(wait) = wait.or(paused) {
+        let developing = (!portraits.is_empty()).then_some(DEVELOPING);
+        let wait = [wait.or(paused), developing].into_iter().flatten().min();
+        let job = if let Some(wait) = wait {
             match jobs.recv_timeout(wait) {
                 Ok(job) => job,
                 Err(mpsc::RecvTimeoutError::Disconnected) => break,
@@ -814,7 +831,7 @@ fn serve(
             ahead::start(requests, replies);
             continue;
         } else if let Job::Picture(nodes, picture) = job {
-            let _ = picture.send(doc.live.picture(&nodes).ok().flatten());
+            portraits.push_back((nodes, picture));
             continue;
         } else if let Job::Edit(at, Edit::Transport(command)) = job {
             if let Err(error) = clock.command(&mut doc.live, command, at) {
@@ -1995,6 +2012,9 @@ impl Worker {
                     if !layout.transitioning {
                         self.moving.clear();
                     }
+                    if layout.late {
+                        self.idle_frame = None;
+                    }
                     if self.pending.is_empty() && !passing {
                         self.scrub.settle();
                     }
@@ -2029,7 +2049,8 @@ impl Worker {
                     if !previews.transitioning {
                         self.moving.clear();
                     }
-                    if previews.transitioning || (status.running && (previews.scrolling || wake)) {
+                    let moves = status.running && (previews.scrolling || wake);
+                    if previews.late || previews.transitioning || moves {
                         self.idle_frame = None;
                     }
                     self.status = status;
@@ -3407,6 +3428,7 @@ mod tests {
             ("background", &scripts.background),
             ("items", &scripts.items),
             ("lists", &scripts.lists),
+            ("pictures", &scripts.pictures),
         ] {
             fs::write(root.join(format!("src/{name}.js")), text).unwrap();
         }
@@ -3581,6 +3603,7 @@ mod tests {
             "background",
             "items",
             "lists",
+            "pictures",
         ] {
             std::fs::write(src.join(format!("{name}.js")), "const broken = ;").unwrap();
         }

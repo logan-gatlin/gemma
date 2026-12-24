@@ -1,7 +1,7 @@
 ((api) => {
   "use strict";
   const { io, clocks, probe, sameValue, emptyOutputs, outputs, freezeTree, trace, callbackError,
-    pack, unpack, perform, spawn, each } = api;
+    pack, unpack, perform, spawn, each, rest } = api;
   const THREADS = 8;
   const IDLE = 30_000;
   const GRACE = 100;
@@ -315,6 +315,7 @@
       } catch (error) {
         message = { error: trace(error) };
       }
+      rest();
       if (run === current) end(message);
     };
   }

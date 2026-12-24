@@ -298,14 +298,17 @@ function mean(data, one, width, height, columns, rows) {
 
 const shrunk = new WeakMap();
 function shrink(image, columns, rows) {
-  const known = shrunk.get(image);
-  if (known?.columns === columns && known.rows === rows) return known;
-  const { width, height, format } = image.texture, data = globalThis[Symbol.for("gemma.core")].readBuffer(image);
+  const known = shrunk.get(image), wanted = columns + " " + rows;
+  if (known?.wanted === wanted) return known.small;
+  const seen = globalThis[Symbol.for("gemma.core")].glance(image);
+  if (!seen) return null;
+  const { width, height, format, data } = seen;
   if (format === "r32f") throw TypeError("Expected a picture with 8 bits a channel");
+  if (width < 1.5 * columns && height < 1.5 * rows) [columns, rows] = [width, height];
   const one = format === "r8";
   const out = columns === width && rows === height ? whole(data, one) : mean(data, one, width, height, columns, rows);
   const small = { columns, rows, pixels: out.toString("base64") };
-  shrunk.set(image, small);
+  shrunk.set(image, { wanted, small });
   return small;
 }
 
@@ -326,7 +329,7 @@ const gp = Object.freeze({
       throw RangeError("Image dimensions must be integers from 1 to 1024");
     const fit = (size, room) => Math.max(1, Math.min(2048, size, Math.round(room * density)));
     const small = shrink(picture, fit(picture.texture.width, width), fit(picture.texture.height, height));
-    return new Element({ image: { type: "svg", width, height, ...small } });
+    return new Element(small ? { image: { type: "svg", width, height, ...small } } : {});
   },
   canvas(paint, { width, height } = {}) {
     if (typeof paint !== "function") throw TypeError("Expected a canvas painter");

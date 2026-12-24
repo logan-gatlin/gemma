@@ -1,4 +1,4 @@
-((makeScheduler, makeIO, makeBackground, makeItems, lists, watch, api, defaultHz, probe, clocks, spawn) => {
+((makeScheduler, makeIO, makeBackground, makeItems, lists, makePictures, watch, api, defaultHz, probe, clocks, spawn) => {
   const { audio, isDimension, literal, mesh, struct, texture, tuple, ui, vector } = api;
   const definitions = new Map();
   let lastDefinition;
@@ -45,9 +45,9 @@
     #maker;
     #layered;
     #expired;
-    constructor(make, size, samples = null, failed = null) {
+    constructor(make, size, samples = null, remote = null) {
       this.#make = make;
-      this.failed = failed;
+      this.remote = remote;
       this.size = size;
       this.samples = samples;
       if (make && watch.node?.raw) this.#maker = watch.node;
@@ -58,27 +58,46 @@
     get byteLength() {
       return this.samples || this.layered ? this.size : 0;
     }
+    get origin() { return this.#maker?.raw; }
+    #run(work) {
+      const frame = this.#maker, maker = live.plan.get(frame?.id), expired = this.#expired ?? maker?.timeout?.error;
+      if (expired) throw Error(expired);
+      const reader = watch.node, own = frame && (reader?.id !== frame.id || reader.display), shut = reader?.shut;
+      if (reader) reader.shut = false;
+      if (own) enter(frame.step, frame.raw, { data: this });
+      const start = probe.on ? probe.now() : 0;
+      try {
+        const result = own ? this.#shoot(frame, work) : work();
+        if (own) finished++;
+        return result;
+      } finally {
+        if (own) leave(reader);
+        if (reader) reader.shut = shut;
+        if (probe.on && maker && maker.id !== reader?.id) probe.add("execute", maker.id, start);
+      }
+    }
+    #shoot(frame, work) {
+      const { media } = frame.step;
+      return clocks.within(media.last === frame ? moment : frame.clock, work, () => { media.timed = true; });
+    }
     read() {
       if (!this.samples) {
-        const frame = this.#maker, maker = live.plan.get(frame?.id), expired = this.#expired ?? maker?.timeout?.error;
-        if (expired) throw Error(expired);
-        const reader = watch.node, own = frame && (reader?.id !== frame.id || reader.display);
-        if (own) enter(frame.step, frame.raw, { data: this });
-        const start = probe.on ? probe.now() : 0;
-        try {
-          this.samples = own ? this.#shoot(frame) : this.#make();
-          if (own) finished++;
-          this.#make = this.#maker = null;
-        } finally {
-          if (own) leave(reader);
-          if (probe.on && maker && maker.id !== reader?.id) probe.add("execute", maker.id, start);
-        }
+        this.samples = this.#run(this.#make);
+        this.#make = this.#maker = null;
+        pictures.grow(this.size);
       }
       return this.samples;
     }
-    #shoot(frame) {
-      const { media } = frame.step;
-      return clocks.within(media.last === frame ? moment : frame.clock, this.#make, () => { media.timed = true; });
+    keep() {
+      if (this.remote) {
+        if (!this.#run(() => this.remote.keep())) this.read();
+        this.#maker = null;
+        return;
+      }
+      if (this.layered) this.read();
+    }
+    glance(width, height, wait) {
+      return this.#run(() => this.remote.glance(width, height, wait));
     }
     expire(error) { this.#expired = error; }
     failure() {
@@ -94,7 +113,7 @@
 
   let finished = 0, now = 0, moment;
   function enter(step, raw, { clock, data, display = false, cache }) {
-    watch.node = { step, id: step.id, raw, clock, data, display, cache, start: now || clocks.wall(), inner: 0 };
+    watch.node = { step, id: step.id, raw, clock, data, display, shut: display, cache, start: now || clocks.wall(), inner: 0 };
     now = 0;
     watch.beat(2 * step.index + (display ? 2 : 1));
   }
@@ -180,12 +199,6 @@
     return !timeout.waiting || clocks.wall() < timeout.until;
   }
 
-  function waiting(make, size) {
-    const data = new Undrawn(make, size);
-    if (watch.node?.step.feedback != null && data.layered) data.read();
-    return data;
-  }
-
   const buffers = new WeakMap();
   let nextResource = 0;
   function resource(spec, data, extra = {}) {
@@ -255,25 +268,32 @@
     return item.view ??= item.preview(handle);
   }
 
+  function wellFormed(data, Type, size, path) {
+    if (!(data instanceof Type) || data.length !== size)
+      fail(path, "expected the function to return a " + Type.name + " of " + size + " samples");
+    if (Type === Float32Array)
+      for (let i = 0; i < size; i++) if (!Number.isFinite(data[i])) fail(path, "non-finite sample");
+    return data;
+  }
+
   function createTexture(options, samples, preview) {
     const spec = mediaShape(texture(options), "texture");
     const { width, height, format } = spec.texture;
     const size =
       extent(width, "width", 1) * extent(height, "height", 1) * (format.startsWith("rgba") ? 4 : 1);
     const Type = format.endsWith("f") ? Float32Array : Uint8Array;
-    if (typeof samples === "function") {
-      const draw = () => {
-        const bytes = samples();
-        if (!(bytes instanceof Type) || bytes.length !== size)
-          fail("texture", "expected the function to return a " + Type.name + " of " + size + " samples");
-        return packed(bytes, Type, "texture");
-      };
-      const handle = resource(spec, waiting(draw, size * Type.BYTES_PER_ELEMENT));
+    const remote = samples?.desk ? samples : null;
+    if (remote || typeof samples === "function") {
+      if (remote) pictures.enlist(remote.desk);
+      const draw = remote ? () => wellFormed(remote.read(), Type, size, "texture") : () => wellFormed(samples(), Type, size, "texture").slice();
+      const handle = resource(spec, new Undrawn(draw, size * Type.BYTES_PER_ELEMENT, null, remote));
       if (preview && watch.node) cardTextures.set(handle, { owner: watch.node.id, preview });
       return handle;
     }
     if (samples?.length !== size) fail("texture", "incorrect sample count");
-    return resource(spec, packed(samples, Type, "texture"));
+    const data = packed(samples, Type, "texture");
+    pictures.grow(data.byteLength);
+    return resource(spec, data);
   }
 
   const colored = new WeakMap(), repainted = new WeakMap();
@@ -348,7 +368,7 @@
     };
     if (vertices !== undefined || typeof columns === "function") extent(vertices, "vertices");
     const size = Object.values(spec.mesh).reduce((sum, attr) => sum + widthOf(attr), 0) * Float32Array.BYTES_PER_ELEMENT;
-    const data = typeof columns === "function" ? waiting(() => build(columns()), vertices * size) : build(columns);
+    const data = typeof columns === "function" ? new Undrawn(() => build(columns()), vertices * size) : build(columns);
     return resource(spec, data, { vertices });
   }
 
@@ -364,15 +384,14 @@
 
   const first = value => Array.isArray(value) ? first(value.find(item => item !== null)) : value;
 
-  function picture(ids) {
+  function picture(ids, wait) {
     const { samples, observed = samples } = live.state;
-    let found = null;
-    each(ids.flatMap(id => Object.values(observed.get(id)?.value ?? {}).map(first)), value => {
-      if (found || value?.texture?.format !== "rgba8" || !draw(value)) return;
-      const { width, height } = value.texture, pixels = bufferFor(value);
-      if (telling(pixels)) found = { json: JSON.stringify([width, height]), blocks: [pixels] };
-    });
-    return found;
+    const handles = ids.flatMap(id => Object.values(observed.get(id)?.value ?? {}).map(first))
+      .filter(value => value?.texture?.format === "rgba8" && buffers.has(value));
+    let view;
+    each([handles], handles => { view = pictures.portrait(handles, wait, telling); });
+    pictures.flush();
+    return view ? { json: JSON.stringify([view.width, view.height]), blocks: [view.data] } : JSON.stringify(view === undefined ? "late" : null);
   }
 
   const exposed = new Map();
@@ -405,6 +424,8 @@
   }
 
   function readBuffer(handle, attribute) {
+    if (handle?.texture && watch.node?.shut)
+      fail("readBuffer", "a display gets a small version of a picture from glance(picture)");
     return bufferFor(handle, attribute).slice();
   }
 
@@ -412,7 +433,8 @@
     if (!mediaErrors) fail("mediaError", "only a display can go on without a picture");
     const data = buffers.get(handle);
     if (!data && !images.has(handle)) fail("resource", "expected a live resource handle");
-    const error = data instanceof Undrawn ? data.failure() : null;
+    const error = data instanceof pictures.Seen || data?.remote ? pictures.faultOf(handle)
+      : data instanceof Undrawn ? data.failure() : null;
     if (error !== null) mediaErrors.add(error);
     return error;
   }
@@ -503,7 +525,7 @@
 
   Object.defineProperty(globalThis, Symbol.for("gemma.media"), {
     value: Object.freeze({
-      createTexture, createAudio, createMesh, readBuffer, mediaError, textureFromPixels, texturePixels,
+      createTexture, createAudio, createMesh, readBuffer, glance: handle => pictures.glance(handle), mediaError, textureFromPixels, texturePixels,
       equalValues: sameValue, withGaps: lists.mark,
     }),
   });
@@ -1810,9 +1832,13 @@
 
       const self = { id, def, Context: contextOf(id, def, config, freezeTree(substitute(shapes, dimensions)), inputs, outputs) };
       const binds = Object.values(outputs).some(spec => hasLength(spec, isDimension));
+      const draws = feedback != null || !!(def.stateful || def.remembers), holds = !def.background && (draws ||
+        def.delay !== undefined && (Object.hasOwn(sources, def.delay) || spec.locals?.[def.delay] !== 0));
       function run(values, clock, previous, draft) {
         const { contract, dims } = resolve(values);
-        return runNode(self, values, contract, clock, binds ? { ...dims } : dims, previous, draft);
+        const result = runNode(self, values, contract, clock, binds ? { ...dims } : dims, previous, draft);
+        if (holds) pictures.hold(result, draws);
+        return result;
       }
 
       const signature = JSON.stringify([kind, sources, spec, shapes, dimensions, patterns, spread]);
@@ -1861,20 +1887,21 @@
     return plan;
   }
 
-  function sizeOf(value) {
+  function sizeOf(value, held = false) {
     if (typeof value === "string") return 24 + value.length * 2;
     if (value === null || typeof value !== "object") return 8;
     if (lists.isPacked(value)) return value.data.byteLength;
     if (images.has(value)) return images.get(value).rgba.byteLength;
     if (buffers.has(value)) {
+      if (held && value.texture) return 32;
       const data = buffers.get(value);
       return data.byteLength ?? Object.values(data).reduce((n, a) => n + a.byteLength, 0);
     }
     let bytes = 32;
     if (Array.isArray(value)) {
-      for (const item of value) bytes += sizeOf(item);
+      for (const item of value) bytes += sizeOf(item, held);
     } else {
-      for (const key of Object.keys(value)) bytes += 16 + key.length * 2 + sizeOf(value[key]);
+      for (const key of Object.keys(value)) bytes += 16 + key.length * 2 + sizeOf(value[key], held);
     }
     return bytes;
   }
@@ -1892,6 +1919,7 @@
     if (step.def.connect) {
       const sample = { raw, inputs, value: old?.value ?? emptyOutputs(step.outputs) };
       try {
+        pictures.land(inputs);
         sample.rows = step.spread.length ? items.rows(step, inputs) : [inputs];
       } catch (error) {
         if (strict) throw error;
@@ -1934,8 +1962,9 @@
         tracePoints = points.slice(first);
         tracePoints.push(draft.point);
       }
+      const full = old?.full?.until > tick ? old.full : undefined;
       return {
-        raw, inputs, value, delayTicks: spread ? undefined : delayTicks, waits: draft.waits, error: draft.fault,
+        raw, inputs, value, delayTicks: spread ? undefined : delayTicks, waits: draft.waits, error: draft.fault ?? full?.error, full,
         tick, timed: clocks.leave() || !!draft.timed, tracePoints, traced: items.picks,
         pending: step.def.delay === undefined ? undefined : value,
         previous: step.def.remembers || spread
@@ -1945,21 +1974,29 @@
       if (strict) throw error;
       const value = delayTicks > 0 && old ? old.value : emptyOutputs(step.outputs);
       const timed = clocks.leave();
+      const full = error?.full && { error: trace(error), until: tick + Math.max(delayTicks, clock.simulationHz / 2) };
       return { raw, inputs, previous, tick, timed: timeout ? timeout.timed : timed, value, pending: old?.pending, tracePoints: old?.tracePoints, traced: old?.traced,
-        error: timeout?.error ?? trace(error), timeout };
+        error: timeout?.error ?? trace(error), timeout, full };
     } finally {
       if (probe.on) probe.add("execute", step.id, start);
       leave(null);
     }
   }
 
-  const items = makeItems({ lists, sameValue, sizeOf, emptyOutputs, delayTicksOf, freezeTree, trace, paint, join: joinComponents });
+  const pictures = makePictures({ lists, buffers, images, Undrawn, trace, fail });
+  const items = makeItems({ lists, sameValue, sizeOf: value => sizeOf(value, true), emptyOutputs, delayTicksOf, freezeTree, trace, paint, join: joinComponents });
   const Simulation = makeScheduler({
-    evaluate, resolveValues, sameValue, emptyOutputs, items, each, holds: step => io.holds(step), begin(clock) { moment = clock; },
+    evaluate, resolveValues, sameValue, emptyOutputs, items, each, holds: step => io.holds(step), begin(clock) { moment = clock; }, tidy,
   });
+  let compiled;
+
+  function tidy(sim, state) {
+    pictures.tidy([{ plan: sim.plan, state }, ...[live, compiled].filter(Boolean)],
+      [grabbed?.inputs ?? null, ...exposed.values().flatMap(ports => ports.values())]);
+  }
 
   function compile(order, entries, hz) {
-    const sim = new Simulation(buildPlan(order, entries), hz, undefined, true);
+    const sim = compiled = new Simulation(buildPlan(order, entries), hz, undefined, true);
     return time => withFreshBuffers(() => {
       const batch = sim.advance(time, { strict: true, observe: time != null });
       const results = Object.create(null);
@@ -2035,7 +2072,7 @@
   }
 
   const background = makeBackground({
-    io, clocks, probe, sameValue, emptyOutputs, freezeTree, trace, callbackError, pack, unpack, spawn, each,
+    io, clocks, probe, sameValue, emptyOutputs, freezeTree, trace, callbackError, pack, unpack, spawn, each, rest: pictures.rest,
     outputs: received,
     perform: ({ id, entry, call }, inputs, previous, draft) => call ? standalone(...call, draft)
       : buildPlan([id], [entry]).get(id).run(inputs, null, previous, draft),
@@ -2148,16 +2185,21 @@
   }
 
   const reads = (pixels, port) => Array.isArray(pixels) ? pixels.includes(port) : pixels;
+  const unread = pixels => (pixels ? "pixels of this node leaves out this port" : "this node has pixels: false") +
+    ", so its display gets the size only";
 
   function mediaData(value, read, pixels, bytes) {
     if (lists.isPacked(value)) return [false, bytes(value.data), value.rows, value.cols, lists.isHoled(value)];
     const image = images.get(value);
     if (image) return [null, image.width, image.height, bytes(image.rgba)];
+    if (value.handle) {
+      const { handle, width, height, format, data, error, note = error } = value;
+      return [handle, data ? [width, height, format, bytes(data)] : null, note, !!error];
+    }
     const samples = data => value.mesh ? Object.fromEntries(Object.entries(data).map(([k,v]) => [k,bytes(v)])) : bytes(data);
     const data = buffers.get(value);
     if (data instanceof Undrawn) {
-      if (!read) return [value, null, (pixels ? "pixels of this node leaves out this port" : "this node has pixels: false") +
-        ", so its display gets the size only"];
+      if (!read) return [value, null, unread(pixels)];
       try {
         return [value, samples(data.read())];
       } catch (error) {
@@ -2167,7 +2209,21 @@
     return [value, samples(data)];
   }
 
-  function drawPictures(visible, picks) {
+  function wantedIn(id, step, { inputs, value, all }) {
+    const wanted = [], seen = new Set(), { pixels } = step.def;
+    const add = (path, room) => handle => {
+      if (!handle.texture || seen.has(handle)) return;
+      seen.add(handle);
+      wanted.push([path + wanted.length, handle, room]);
+    };
+    for (const ports of [inputs, value]) for (const port in ports) if (reads(pixels, port))
+      pictures.find(ports === value ? cardTexture(id, ports[port]) : ports[port], add(port + ".", pictures.ROOM));
+    for (const ports of [all?.inputs, all?.outputs]) for (const port in ports) if (reads(pixels, port))
+      pictures.find(ports[port], add("all " + port + ".", pictures.roomFor(ports[port].length)));
+    return wanted;
+  }
+
+  function drawPictures(visible, picks, wait) {
     const { samples, observed = samples } = live.state;
     items.pick(picks);
     each(visible, id => {
@@ -2175,30 +2231,18 @@
       const sample = seen(step, observed.get(id)), old = sent.rows.get(id);
       if (!sample || !pixels) return;
       const known = old?.pixels === pixels ? old : null;
-      if (known && known.inputs === sample.inputs && known.value === sample.value) return;
-      for (const [ports, before] of [[sample.inputs, known?.inputs], [sample.value, known?.value]]) {
-        for (const port in ports) {
-          const value = ports[port];
-          if (value === null || typeof value !== "object" || value === before?.[port] || !reads(pixels, port)) continue;
-          const view = ports === sample.value ? cardTexture(id, value) : value;
-          if (!drawn.has(view) && draw(view)) drawn.add(view);
-        }
-      }
+      if (known && !known.late && known.inputs === sample.inputs && known.value === sample.value) return;
+      pictures.follow(id, wantedIn(id, step, sample), wait);
+      for (const [ports, before] of [[sample.inputs, known?.inputs], [sample.value, known?.value]])
+        for (const port in ports) if (ports[port] !== before?.[port] && reads(pixels, port)) pictures.find(ports[port], mold);
     });
+    pictures.flush();
+    tidy(live, live.state);
   }
 
-  const drawn = new WeakSet();
-  function draw(value) {
-    if (images.has(value) || lists.isPacked(value)) return true;
-    const data = buffers.get(value);
-    if (data instanceof Undrawn) {
-      try { data.read(); } catch { return false; }
-    }
-    if (data) return true;
-    let done = true;
-    for (const item of Array.isArray(value) ? value : Object.values(value))
-      if (item !== null && typeof item === "object" && !draw(item)) done = false;
-    return done;
+  function mold(handle) {
+    const data = buffers.get(handle);
+    if (handle.mesh && data instanceof Undrawn) try { data.read(); } catch {}
   }
 
   function previewSnapshot({visible, inspect, layout, fresh, picks}) {
@@ -2227,15 +2271,18 @@
     const held = new Set();
     for (const { media } of sent.rows.values()) for (const number of media) held.add(number);
     const next = new Map(), media = new Map();
+    let late = false;
     for (const id of visible) {
       const old = sent.rows.get(id), step = live.plan.get(id), sample = seen(step, samples.get(id));
       const inputs = sample?.inputs ?? null, value = sample?.value ?? null, points = sample?.tracePoints;
       const { delayWindow, item, all, busy = background.busy(step, sample) } = sample ?? {};
-      const pixels = step?.def.pixels, report = background.report(sample), error = sample?.error ?? io.error(id) ?? null;
-      if (old && old.delayWindow === delayWindow && old.points === points && old.pixels === pixels && old.busy === busy &&
+      const pixels = step?.def.pixels, looks = pictures.shownIn(id), report = background.report(sample), error = sample?.error ?? io.error(id) ?? null;
+      late ||= looks.late;
+      if (old && old.looks.length === looks.list.length && old.looks.every((view, i) => view === looks.list[i]) &&
+          old.delayWindow === delayWindow && old.points === points && old.pixels === pixels && old.busy === busy &&
           old.report === report && old.error === error && sameValue(old.item, item) && sameValue(old.inputs, inputs) &&
           sameValue(old.value, value) && sameValue(old.all, all)) {
-        Object.assign(old, { inputs, value, all });
+        Object.assign(old, { inputs, value, all, late: looks.late });
         continue;
       }
       const numbers = new Set(), plain = isPlain(inputs) && isPlain(value) && (!all || isPlain(all));
@@ -2245,14 +2292,15 @@
         if (this === value && read) item = cardTexture(id, item);
         if (typeof item === "string" && item.startsWith("\0")) return "\0" + item;
         if (!images.has(item) && !buffers.has(item) && !lists.isPacked(item)) return item;
-        const data = buffers.get(item), part = data instanceof Undrawn && !read ? data : item;
+        const data = buffers.get(item), part = item.texture ? read && looks.parts.get(item) || pictures.blank(item, unread(pixels))
+          : data instanceof Undrawn && !read ? data : item;
         if (!sent.numbers.has(part)) sent.numbers.set(part, ++sent.serial);
         const number = sent.numbers.get(part);
         numbers.add(number);
-        if (!held.has(number)) media.set(number, [item, read, pixels]);
+        if (!held.has(number)) media.set(number, [item.texture ? part : item, read, pixels]);
         return "\0" + number;
       }).slice(0, -1) + "," + JSON.stringify([points, delayWindow, busy, item, report, error]).slice(1);
-      next.set(id, { inputs, value, points, delayWindow, pixels, busy, item, all, report, error, plain, text, media: [...numbers] });
+      next.set(id, { inputs, value, points, delayWindow, pixels, busy, item, all, report, error, plain, text, media: [...numbers], looks: looks.list, late: looks.late });
     }
     const blocks = [], counts = [];
     const contents = [];
@@ -2268,7 +2316,7 @@
         media: contents, blocks: counts,
         tick: Math.max(0, state.tick), stamp: layout ? false : String(state.tick), errors,
         sample: inspect ? wireValue(samples.get(inspect.node)?.value[inspect.port]) : undefined,
-        flowing: steady ? undefined : flowing,
+        flowing: steady ? undefined : flowing, late,
       }).slice(1);
     for (const [id, { plain, text, ...row }] of next) sent.rows.set(id, row);
     if (!steady) sent.flowing = flowing;
@@ -2289,6 +2337,7 @@
 
   function forgetRows(plan) {
     for (const id of sent.rows.keys()) if (!plan.has(id)) sent.rows.delete(id);
+    for (const id of pictures.rows.keys()) if (!plan.has(id)) pictures.leave(id);
     for (const id of shown.rows.keys()) if (!plan.has(id)) shown.rows.delete(id);
     for (const [id, { used }] of shown.displays) {
       if (plan.has(id)) continue;
@@ -2395,9 +2444,12 @@
         shown.media.set(number, pixelMatrix({width:data, height, rgba:bytes(rgba)}));
         continue;
       }
-      buffers.set(handle, data === null ? new Undrawn(() => fail(handle.mesh ? "mesh" : "texture", height), 0, null, rgba ? height : null)
-        : handle.mesh ? Object.fromEntries(Object.entries(data).map(([k,v]) => [k,floats(v)]))
-        : handle.audio || handle.texture.format.endsWith("f") ? floats(data) : bytes(data));
+      if (handle.texture) {
+        const [width, high, format, s] = data ?? [], view = data && { width, height: high, format, data: format === "r32f" ? floats(s) : bytes(s) };
+        handle.resourceId = -number;
+        buffers.set(handle, new pictures.Seen(view, height, rgba));
+      } else buffers.set(handle, data === null ? new Undrawn(() => fail(handle.mesh ? "mesh" : "audio", height), 0)
+        : handle.mesh ? Object.fromEntries(Object.entries(data).map(([k,v]) => [k,floats(v)])) : floats(data));
       shown.media.set(number, freezeTree(handle));
     }
     for (const [id, [inputs, value, all, tracePoints, delayWindow, busy, item, report, error], numbers, plain] of rows) {
@@ -2530,7 +2582,7 @@
           known(key);
           const value = result(key);
           results.set(key, value);
-          return lists.lend(value);
+          return value?.texture ? cardTexture(step.id, value) : lists.lend(value);
         };
         const everyItem = (side, key) => {
           if (!step.def.all.includes(key)) fail("display", `to read every item of ${key}, add it to the list "all" of the node`);
@@ -2978,13 +3030,14 @@
       }
       case "clearBuffers":
         exposed.clear();
+        compiled = undefined;
         return;
       case "buffer": {
         let buffer;
         each([exposed.get(arg)?.get(config)], handle => { buffer = bufferFor(handle, values); });
         return buffer;
       }
-      case "picture": return picture(arg);
+      case "picture": return picture(arg, config);
       case "clearDefinition":
         lastDefinition = null;
         return;
@@ -3009,7 +3062,7 @@
         live.hz = values;
         forgetRows(live.plan);
         return;
-      case "draw": return drawPictures(arg, config);
+      case "draw": return drawPictures(arg, config, values);
       case "snapshot": return previewSnapshot(arg);
       case "paintSnapshot": case "paintAhead": return paintSnapshot(arg, config);
       case "live": {
