@@ -58,7 +58,7 @@ async fn symbolic_readouts_keep_their_tree_across_samples() {
 }
 
 #[tokio::test]
-async fn nested_elements_share_validation_with_legacy_ports_and_actions() {
+async fn nested_elements_share_the_validation_of_ports_and_actions() {
     let mut engine = editor();
     engine.register("bad",r#"
         export default {

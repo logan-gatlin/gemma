@@ -1,28 +1,27 @@
-import { array, choice, instruments, mediaError, number, readBuffer, role, texture, transforms, ui, union, vector } from "@gemma/core";
+import { array, choice, instruments, mediaError, readBuffer, role, texture, ui, union } from "@gemma/core";
 import { poses } from "./frame.js";
 import { draw, isClosed, lightFrom, mostTriangles } from "./raster.js";
-import { frameShape, geometry as Mesh, objectShape, placement as Place, lightShape, sampling, shaderShape } from "./material.js";
+import { frameShape, geometry as Mesh, objectShape, lightShape, sampling, shaderShape } from "./material.js";
 import { shadowMaps } from "./shadows.js";
 import { show } from "./screen.js";
 import { colorWidth } from "./surface.js";
 import { cameraShape, mapSize } from "./view.js";
 
 const pane = 284, glass = 222, rim = 5, foot = 14, line = 30;
-const jacks = ["camera", "mesh", "transform", "color", "lights", "shader"];
-const samples = (config, shader) => config.aa || shader?.aa || "9×";
+const jacks = ["camera", "mesh", "lights", "shader"];
 const sizes = { Full: 1, Half: 1 / 2, Quarter: 1 / 4 };
 const mostPixels = 7680 * 4320;
 const clay = [0.84, 0.84, 0.82], white = [1, 1, 1];
+const daylight = [
+  { mode: "Directional", toward: lightFrom(-20, 50), color: white, intensity: 0.7 },
+  { mode: "Ambient", toward: [0, 0, 0], color: white, intensity: 0.3 },
+];
 
-const missing = {
-  camera: "No camera", mesh: "No mesh", transform: "No transform", color: "No color",
-  around: "No light", above: "No light", fill: "No fill", lights: "No light", shader: "No shader",
-};
+const missing = { camera: "No camera", mesh: "No mesh", lights: "No light", shader: "No shader" };
 const lack = (inputs, connected) => missing[Object.keys(missing).find(key =>
   inputs[key] === null && (key === "camera" || key === "mesh" || connected.includes(key)))];
 
 const listOf = value => Array.isArray(value) ? value : [value];
-const colorsOf = value => typeof value[0] === "number" ? [value] : value;
 
 function painted({ position, normal, uv, face }, color, width) {
   const count = position.length / 9, inks = new Int32Array(count), tints = [];
@@ -57,32 +56,13 @@ function surfaceOf(mesh) {
   return surfaces.get(mesh);
 }
 
-function objectsOf(inputs, connected) {
-  const lists = [
-    listOf(inputs.mesh),
-    connected.includes("transform") ? listOf(inputs.transform) : [null],
-    connected.includes("color") ? colorsOf(inputs.color) : [null],
-  ];
-  const count = lists.some(list => !list.length) ? 0 : Math.max(...lists.map(list => list.length));
-  return Array.from({ length: count }, (_, i) => {
-    const [item, parent, color] = lists.map(list => list[i % list.length]), surface = surfaceOf(item.geometry ?? item);
-    const { placement, material } = item;
-    const transform = parent && placement ? transforms.join(transforms.solid(parent), transforms.solid(placement)) : parent ?? placement;
-    const tint = material?.tint ?? white, base = color ?? (material || surface.tints ? white : clay);
-    return { ...surface, transform, material, closed: surface.closed && material?.alpha !== "Blend", color: base.map((n, k) => n * tint[k]) };
-  });
-}
-
-const oldControls = ["around", "above", "fill"];
-function lighting(inputs, config, connected) {
-  if (connected.includes("lights")) return listOf(inputs.lights);
-  const read = key => connected.includes(key) ? inputs[key] : config[key];
-  const fill = Math.max(0, Math.min(1, read("fill")));
-  return [
-    { mode: "Directional", toward: lightFrom(read("around"), read("above")), color: white, intensity: 1 - fill },
-    { mode: "Ambient", toward: [0, 0, 0], color: white, intensity: fill },
-  ];
-}
+const objectsOf = mesh => listOf(mesh).map(item => {
+  const surface = surfaceOf(item.geometry ?? item), { placement, material } = item;
+  return {
+    ...surface, transform: placement, material, closed: surface.closed && material?.alpha !== "Blend",
+    color: material?.tint ?? (surface.tints ? white : clay),
+  };
+});
 
 const ranges = new WeakMap();
 function rangeOf(depth, far) {
@@ -120,24 +100,14 @@ export default {
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
     <rect x="1.6" y="2.8" width="14.8" height="12.4" rx="1"/><circle cx="9" cy="9" r="3.5"/><path d="M9 5.5a3.5 3.5 0 0 1 0 7z" fill="currentColor"/>
   </svg>`,
-  inputs({ requested = [] }) {
-    return {
-      camera: cameraShape,
-      mesh: union(Mesh, array(Mesh), objectShape, array(objectShape)),
-      transform: role("optional", union(Place, array(Place))),
-      color: role("optional", union(vector(3), array(vector(3)))),
-      lights: role("override", union(lightShape, array(lightShape))),
-      shader: role("override", shaderShape),
-      ...Object.fromEntries(requested.filter(name => oldControls.includes(name)).map(name => [name, role("override", number())])),
-    };
+  inputs: {
+    camera: cameraShape,
+    mesh: union(Mesh, array(Mesh), objectShape, array(objectShape)),
+    lights: role("override", union(lightShape, array(lightShape))),
+    shader: role("override", shaderShape),
   },
-  config: { size: "Full", aa: "", around: -20, above: 50, fill: 0.3 },
-  actions: {
-    samples({ x }) {
-      return { aa: sampling[Math.max(0, Math.min(sampling.length - 1, Math.floor(x * sampling.length)))] };
-    },
-  },
-  validate: { aa: value => value === "" || sampling.includes(value), size: choice(...Object.keys(sizes)) },
+  config: { size: "Full", aa: "9×" },
+  validate: { aa: choice(...sampling), size: choice(...Object.keys(sizes)) },
   outputs: { image: texture(), depth: texture({ format: "r32f" }), frame: frameShape },
   labels: { outputs: { depth: "Depth map" } },
   pixels: ["image", "depth"],
@@ -145,10 +115,10 @@ export default {
     if (lack(inputs, connected)) return null;
     const { camera } = inputs, size = mapSize(camera, sizes[config.size]);
     if (size.width * size.height > mostPixels) throw "The picture is too large.";
-    const objects = objectsOf(inputs, connected);
+    const objects = objectsOf(inputs.mesh);
     if (objects.reduce((sum, { position }) => sum + position.length / 9, 0) > mostTriangles) throw "There are too many triangles.";
-    const { lamps, maps } = shadowMaps(objects, lighting(inputs, config, connected), draw);
-    const { image, depth, color, ids } = draw(camera, size, objects, lamps, { maps, source: inputs.shader?.source, aa: samples(config, inputs.shader) });
+    const { lamps, maps } = shadowMaps(objects, connected.includes("lights") ? listOf(inputs.lights) : daylight, draw);
+    const { image, depth, color, ids } = draw(camera, size, objects, lamps, { maps, source: inputs.shader?.source, aa: config.aa });
     if (color) poses.set(color, { camera, objects });
     return { image, depth, frame: color ? { color, depth, ids } : null };
   },
@@ -173,11 +143,8 @@ export default {
         p.well(0, 0, pane, line);
         p.text(pane - 12, 20, context.output("frame") ? "Linear HDR   ·   Depth   ·   IDs" : "—", instruments.low, 13, "end");
       }), { output: "frame" }),
-      ...oldControls.filter(key => ports[key]).map(key => ui.ports(ui.labelValue(key, String(inputs[key] ?? "—")), { input: key })),
       instruments.bank("size", Object.keys(sizes), { label: "Size" }),
-      instruments.bank(ui.action("samples"), sampling, {
-        label: "Edges", labels: ["Off", "5 samples", "9 samples"], value: samples(config, inputs.shader),
-      }),
+      instruments.bank("aa", sampling, { label: "Edges", labels: ["Off", "5 samples", "9 samples"] }),
     ];
   },
 };

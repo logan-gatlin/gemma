@@ -151,8 +151,7 @@ impl Gallery {
 
         let mut samples: Value = serde_json::from_str(GROUPS).map_err(|e| e.to_string())?;
         let samples = serde_json::from_value(samples["graph"].take());
-        let mut samples: Graph = samples.map_err(|e| e.to_string())?;
-        project.apply_renames(&mut samples)?;
+        let samples: Graph = samples.map_err(|e| e.to_string())?;
         let known = |node: &Node| entries.iter().any(|entry| entry.kind == node.kind);
         if samples.nodes.iter().all(known) {
             let card = |(name, card): (&str, _)| {
@@ -299,7 +298,6 @@ impl Gallery {
         plan.feed(SUBJECT, &state.inputs, [0., 0.])?;
         let order: Vec<_> = plan.graph.nodes.iter().map(|node| &node.id).collect();
         let workspace = json!({
-            "version": 1,
             "graph": plan.graph,
             "layout": { "positions": plan.positions, "order": order },
         });

@@ -16,7 +16,7 @@ fn shelve(folder: &std::path::Path) -> Vec<Arc<Variant>> {
                 {"id":"m", "kind":"mix", "config":{"weights":{"in0":weight}}}],
             "connections":[
                 {"from":{"node":"c", "port":"color"}, "to":{"node":"m", "port":"in1"}}]});
-        let workspace = json!({"version":1, "graph":graph});
+        let workspace = json!({"graph":graph});
         let saved = json!({"version":1, "node":"Mix", "main":"m", "workspace":workspace});
         let place = folder.join("Mix").join(name);
         std::fs::create_dir_all(&place).unwrap();
@@ -244,7 +244,7 @@ impl Desk {
     }
 
     fn write(&self, name: &str, source: &str) {
-        let path = self.folder.path().join("library").join(name);
+        let path = self.folder.path().join("nodes").join(name);
         std::fs::write(path, source).unwrap();
     }
 
@@ -523,65 +523,13 @@ async fn a_step_fits_the_code_that_the_nodes_have_now() {
     assert_eq!(desk.steps(), [steps[0] - 1, 1]);
 
     desk.go(Way::Redo).await;
-    std::fs::remove_file(desk.folder.path().join("library/gauge.js")).unwrap();
+    std::fs::remove_file(desk.folder.path().join("nodes/gauge.js")).unwrap();
     desk.until(|desk| desk.kind("gauge").is_none()).await;
     desk.go(Way::Undo).await;
     check(&desk, json!(2), true);
     desk.write("gauge.js", &gauge("old: 1, kept: 1", "x"));
     desk.until(|desk| desk.kind("gauge").is_some()).await;
     check(&desk, json!(2), true);
-}
-
-#[tokio::test]
-async fn a_step_follows_the_renames_of_a_library() {
-    let (folder, paths) = Paths::fixture();
-    let library = folder.path().join("libraries/test");
-    std::fs::create_dir_all(&library).unwrap();
-    let write = |name: &str, text: &str| std::fs::write(library.join(name), text).unwrap();
-    std::fs::write(
-        folder.path().join("package.json"),
-        r#"{"workspaces":["libraries/*"],"dependencies":{"test":"workspace:*"}}"#,
-    )
-    .unwrap();
-    write(
-        "package.json",
-        r#"{"name":"test","gemma":{"nodes":{"old":"old.js"}}}"#,
-    );
-    write(
-        "old.js",
-        "export default { inputs: { start: input(number(), 0) }, outputs: { value: number() }, \
-         execute: ({ inputs }) => ({ value: inputs.start }) }",
-    );
-    write(
-        "new.js",
-        "export default { inputs: { time: input(number(), 0) }, outputs: { result: number() }, \
-         execute: ({ inputs }) => ({ result: inputs.time }) }",
-    );
-    let mut desk = Desk::at(folder, paths).await;
-    let a = desk.add("test#old").await;
-    let b = desk.add("test#old").await;
-    desk.press([wire([&a, "value"], [&b, "start"])]).await;
-    desk.worker.begin_step();
-    desk.worker
-        .set(&a, Values::from([("start".into(), json!(7))]));
-    desk.settle().await;
-    desk.press([Edit::Delete(set([&a]))]).await;
-
-    write(
-        "package.json",
-        r#"{"name":"test","gemma":{"nodes":{"new":"new.js"},"renames":{"old":
-        {"to":"new","inputs":{"start":"time"},"outputs":{"value":"result"}}}}}"#,
-    );
-    desk.until(|desk| desk.kind("test#new").is_some()).await;
-    desk.go(Way::Undo).await;
-    assert_eq!(desk.error, None);
-    assert_eq!(desk.setting(&a, "time"), json!(7));
-    let wires = &desk.worker.snapshot.graph.connections;
-    let wires = wires.iter().filter(|wire| wire.to.node == b);
-    let wires: Vec<_> = wires.map(|wire| (&wire.from, &wire.to)).collect();
-    assert_eq!(wires, [(&port(&a, "result"), &port(&b, "time"))]);
-    desk.go(Way::Undo).await;
-    assert_eq!(desk.setting(&a, "time"), Value::Null);
 }
 
 #[tokio::test]

@@ -33,7 +33,6 @@ pub(super) struct Samples {
 struct Report {
     rows: Vec<(String, Box<RawValue>, Vec<u64>, bool)>,
     media: Vec<(u64, Box<RawValue>)>,
-    #[serde(default)]
     blocks: Vec<usize>,
     tick: Box<RawValue>,
     stamp: Box<RawValue>,
@@ -54,8 +53,7 @@ impl Samples {
             .flat_map(|row| row.media.iter().cloned())
             .collect();
         let mut blocks = blocks.into_iter();
-        let counts = report.blocks.drain(..).chain(std::iter::repeat(0));
-        for ((number, data), count) in report.media.drain(..).zip(counts) {
+        for ((number, data), count) in report.media.drain(..).zip(report.blocks.drain(..)) {
             self.media += 1;
             let medium = Medium {
                 number: self.media,
@@ -107,7 +105,7 @@ impl Bun {
         let fresh = std::mem::replace(&mut self.samples.lost, true);
         self.request(&json!(["draw", visible]))?;
         let response = self.request(&json!(["snapshot", {
-            "visible": visible, "inspect": inspect, "layout": layout, "fresh": fresh, "raw": true,
+            "visible": visible, "inspect": inspect, "layout": layout, "fresh": fresh,
         }]))?;
         let (response, blocks) = match response {
             Response::Blocks { json, blocks } => (Response::Json(json), blocks),
@@ -288,7 +286,6 @@ struct Painted {
     dropped: Vec<u32>,
     animate: bool,
     awake: bool,
-    #[serde(default)]
     transitioning: bool,
 }
 

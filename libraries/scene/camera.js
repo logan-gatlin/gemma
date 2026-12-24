@@ -1,44 +1,29 @@
-import { choice, gp, input, instruments, number, role, transform, ui, union, vector } from "@gemma/core";
+import { gp, input, instruments, role, transform, ui, union, vector } from "@gemma/core";
 import { box, crop, finder, finderSize, legend, nice, polyline } from "./panels.js";
-import { aim, cameraFault, cameraShape, createCamera, lenses, lensFault, lensShape, optics, validClip, validFrame } from "./view.js";
+import { aim, cameraFault, cameraShape, createCamera, lenses, lensFault, lensShape, optics } from "./view.js";
 
 const { ink } = instruments;
-const axes = ["x", "y", "z"], places = ["eye", "target"];
+const places = ["eye", "target"], plain = { projection: lenses[0], ...optics };
 const { width, height: glass } = finderSize;
 const board = 168, rail = 66, heights = width - rail, plan = heights - 6, half = board / 2, throwOf = half - 14;
-const titles = { eye: "Eye", target: "Target", up: "Up" }, jacks = { eye: 18, target: 59 };
+const titles = { eye: "Eye", target: "Target" }, jacks = { eye: 18, target: 59 };
 const rods = { eye: heights + 18, target: heights + 48 }, grip = 28;
 const closest = 0.001;
 
 const clamp = (n, min, max) => Math.max(min, Math.min(max, n));
-const isSet = (connected, key, i) => !connected.includes(key) && !connected.includes(key + "." + axes[i]);
-const isFree = (connected, key, along) => along.some(i => isSet(connected, key, i));
-
-const legacy = new Set(["angle", "height", "up", ...Object.keys(titles).flatMap(key => axes.map(axis => key + "." + axis))]);
 
 function settingsOf(config, inputs, connected) {
   const read = key => connected.includes(key) ? inputs[key] : config[key];
-  const component = (key, value) => {
-    if (!value) return null;
-    const parts = value.map((n, i) => {
-      const name = key + "." + axes[i];
-      return connected.includes(name) ? inputs[name] : n;
-    });
-    return parts.some(n => n == null) ? null : parts;
-  };
   const position = read("eye"), pose = position?.origin ? position : null;
-  const eye = component("eye", pose ? pose.origin : position);
-  const up = component("up", pose ? pose.y : read("up"));
-  const oriented = !!pose && !connected.some(key => key === "target" || key.startsWith("target."));
-  let target = component("target", read("target"));
+  const eye = pose ? pose.origin : position, up = pose ? pose.y : config.up;
+  const oriented = !!pose && !connected.includes("target");
+  let target = read("target");
   if (oriented) {
     const length = Math.hypot(...pose.z);
-    target = length && eye ? eye.map((n, i) => n - pose.z[i] / length) : null;
+    target = length ? eye.map((n, i) => n - pose.z[i] / length) : null;
   }
-  const lens = read("lens");
-  const optical = lens?.projection ? { ...lens, lens: lens.projection }
-    : { ...config, lens, angle: read("angle"), height: read("height") };
-  return { ...optical, eye, target, up, oriented };
+  const lens = connected.includes("lens") ? inputs.lens : plain;
+  return { ...lens, lens: lens?.projection, eye, target, up, oriented };
 }
 
 function fit(settings) {
@@ -49,11 +34,10 @@ function fit(settings) {
 function slide(key, along) {
   return ({ start, inputs, connected, dx, dy }) => {
     const settings = settingsOf(start, inputs, connected);
-    if ((key === "target" && settings.oriented) || !isFree(connected, key, along)) return {};
+    if ((key === "target" && settings.oriented) || connected.includes(key)) return {};
     const reach = Math.max(start.reach, fit(settings)), snap = reach / 200;
     const move = { 0: dx, 1: -dy, 2: dy }, place = [...start[key]];
     for (const i of along) {
-      if (!isSet(connected, key, i)) continue;
       const moved = place[i] + move[i] * grip * reach / throwOf;
       place[i] = Number((Math.round(moved / snap) * snap).toPrecision(10));
     }
@@ -69,9 +53,9 @@ function zoom(factor) {
 }
 
 function orbit({ start, inputs, connected, dx, dy }) {
-  if (connected.some(key => key.startsWith("eye"))) return {};
+  if (connected.includes("eye")) return {};
   const { eye, target, up } = settingsOf(start, inputs, connected);
-  if (!target || !up) return {};
+  if (!target) return {};
   const offset = eye.map((n, i) => n - target[i]);
   const distance = Math.hypot(...offset);
   if (!distance) return {};
@@ -169,8 +153,8 @@ function table(settings, camera, config, connected) {
     for (const [x, w] of [[0, plan], [heights, rail]]) p.lip(x, 0, w, board);
   });
   const panel = gp.div().sizeFull().relative().child(sheet);
-  const handle = (x, y, along, key, action, paint) => {
-    const free = isFree(connected, key, along);
+  const handle = (x, y, key, action, paint) => {
+    const free = !connected.includes(key);
     const part = instruments.face(grip + 8, grip + 8, p => paint(p, grip / 2 + 4, !free))
       .absolute().left(-4).top(-4).size(grip + 8);
     const target = gp.div().absolute().left(x - grip / 2).top(y - grip / 2).size(grip).child(part);
@@ -184,9 +168,9 @@ function table(settings, camera, config, connected) {
     const place = settings[key];
     if (!place || (settings.oriented && key === "target")) continue;
     const name = titles[key];
-    handle(center[0] + px(place[0]), center[1] + px(place[2]), [0, 2], key, "move" + name,
+    handle(center[0] + px(place[0]), center[1] + px(place[2]), key, "move" + name,
       (p, c, driven) => key === "eye" ? body(p, c, c, heading, driven) : puck(p, c, c, driven));
-    handle(rods[key], half - px(place[1]), [1], key, "raise" + name, (p, c, driven) => rider(p, c, c, key, driven));
+    handle(rods[key], half - px(place[1]), key, "raise" + name, (p, c, driven) => rider(p, c, c, key, driven));
   }
   [["wider", -1, true], ["closer", 1, reach > least]].forEach(([action, sign, free], i) => {
     const key = instruments.face(20, 20, p => {
@@ -206,9 +190,10 @@ function readout(settings) {
   const distance = eye && target ? Math.hypot(...eye.map((n, i) => n - target[i])) : null;
   const display = instruments.face(width, 34, p => {
     const format = n => instruments.formatNumber("default", n, { compact: true, digits: 5 }).text;
-    const size = settings.lens === "Perspective" ? format(settings.angle) + "°" : "Ortho " + format(settings.height);
+    const size = lensFault(settings) ? "—"
+      : settings.lens === "Perspective" ? format(settings.angle) + "°" : "Ortho " + format(settings.height);
     p.well(0, 0, width, 34);
-    p.text(12, 22, lensFault(settings) ? "—" : size, instruments.mint, 14, "start", 90);
+    p.text(12, 22, size, instruments.mint, 14, "start", 90);
     if (!settings.oriented) p.text(width - 158, 22, "To target", instruments.low, 12, "start");
     p.text(width - 12, 22, settings.oriented ? "Free aim" : format(distance),
       instruments.mint, 14, "end", 82);
@@ -225,20 +210,13 @@ export default {
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
     <path d="M1.5 5.5h9v7.5h-9zM10.5 9.2l6-4v8.1l-6-4"/>
   </svg>`,
-  inputs({ config, requested = [] }) {
-    return {
-      eye: input(union(vector(3), transform(3)), config.eye),
-      target: input(vector(3), config.target),
-      lens: role("override", union(lensShape, choice(...lenses))),
-      ...Object.fromEntries(requested.filter(key => legacy.has(key)).map(key =>
-        [key, role("override", key === "up" ? vector(3) : number())])),
-    };
-  },
-  config: { eye: [5, 4, 7], target: [0, 0, 0], up: [0, 1, 0], lens: lenses[0], ...optics, reach: 10 },
-  validate: {
-    eye: vector(3), target: vector(3), up: vector(3), lens: choice(...lenses),
-    frame: validFrame, clip: validClip, reach: n => Number.isFinite(n) && n > 0,
-  },
+  inputs: ({ config }) => ({
+    eye: input(union(vector(3), transform(3)), config.eye),
+    target: input(vector(3), config.target),
+    lens: role("override", lensShape),
+  }),
+  config: { eye: [5, 4, 7], target: [0, 0, 0], up: [0, 1, 0], reach: 10 },
+  validate: { eye: vector(3), target: vector(3), up: vector(3), reach: n => Number.isFinite(n) && n > 0 },
   outputs: { camera: cameraShape },
   labels: { inputs: { eye: "Position" } },
   execute({ inputs, config, connected }) {
@@ -266,7 +244,7 @@ export default {
       if (plumb) p.line(...plumb[0], ...plumb[1], instruments.amber + "90", 1.2);
       p.path(`M${x - 8} ${y}h5M${x + 3} ${y}h5M${x} ${y - 8}v5M${x} ${y + 3}v5`, instruments.amber, 1.6);
     });
-    const turned = connected.some(key => key.startsWith("eye"));
+    const turned = connected.includes("eye");
     if (turned || !camera) view.cursor("OperationNotAllowed").onPress(ui.action("orbit"));
     else view.cursor("grab").onDrag(ui.action("orbit"));
 
@@ -276,8 +254,6 @@ export default {
         readout(settings),
         table(settings, camera, config, connected),
       ], { gap: "tight" }),
-      ...Object.keys(ports).filter(key => legacy.has(key)).map(key =>
-        ui.ports(ui.labelValue(key, String(inputs[key] ?? "—")), { input: key })),
     ];
   },
 };

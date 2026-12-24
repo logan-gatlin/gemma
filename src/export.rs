@@ -1,4 +1,5 @@
-use gemma::{Graph, MediaBuffer, Project};
+use crate::editor;
+use gemma::{MediaBuffer, Project};
 use serde_json::Value;
 use std::{
     error::Error,
@@ -94,9 +95,7 @@ impl<'a> Export<'a> {
         }
         .canonicalize()?;
         let project = Project::open(path.parent().ok_or("Missing project folder")?)?;
-        let mut json: Value = serde_json::from_slice(&std::fs::read(path)?)?;
-        let mut graph: Graph = serde_json::from_value(json["graph"].take())?;
-        project.apply_renames(&mut graph)?;
+        let mut graph = editor::graph(&path)?;
         for (id, key, value) in self.settings {
             let node = graph
                 .nodes

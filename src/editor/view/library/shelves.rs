@@ -664,8 +664,7 @@ mod tests {
             fs::create_dir_all(path.parent().unwrap()).unwrap();
             fs::write(path, text).unwrap();
         };
-        let node =
-            |name: &str| format!("export default {{ name: {name:?}, category: \"Sources\" }}");
+        let node = |name: &str| format!("export default {{ name: {name:?} }}");
         let mut dependencies = json!({});
         let mut package = |key: &str, range: &str, dir: &str, mut manifest: Value, list: &str| {
             dependencies[key] = range.into();
@@ -717,7 +716,6 @@ mod tests {
             );
         }
         write("nodes/own.js".into(), node("Own"));
-        write("library/older.js".into(), node("Older"));
         let manifest = json!({ "workspaces": ["libraries/*"], "dependencies": dependencies });
         write("package.json".into(), manifest.to_string());
         open(root)
@@ -797,10 +795,7 @@ mod tests {
                     vec!["Palette", "Shade", "Shade"]
                 ),
                 (("colors-old", "colors", ""), vec!["Palette"]),
-                (
-                    ("", "Project", "Nodes made in this project"),
-                    vec!["Older", "Own"]
-                ),
+                (("", "Project", "Nodes made in this project"), vec!["Own"]),
             ]
         );
     }

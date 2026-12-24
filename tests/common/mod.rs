@@ -20,6 +20,7 @@ pub fn library_node(kind: &str) -> String {
         _ => {}
     }
     let project = gemma::Project::open(env!("CARGO_MANIFEST_DIR")).unwrap();
-    let file = &project.nodes[project.resolve(kind).unwrap()];
+    let named = |key: &String| key == kind || key.split_once('#').is_some_and(|(_, id)| id == kind);
+    let (_, file) = project.nodes.iter().find(|(key, _)| named(key)).unwrap();
     format!("export {{ default }} from {file:?};")
 }

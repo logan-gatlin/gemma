@@ -206,9 +206,6 @@ fn prune_weights(candidate: &mut Graph, specs: &BTreeMap<String, Interface>) {
                 let Some(weights) = node.config.get_mut(binding) else {
                     continue;
                 };
-                if weights.is_array() {
-                    weights.clone_from(&spec.config[binding]);
-                }
                 if let Some(map) = weights.as_object_mut() {
                     map.remove(name);
                 }
@@ -237,11 +234,11 @@ impl Document {
         let mut engine =
             gemma::Engine::for_editor(include_str!("../prelude.js"), super::catalog::BUDGET)?;
         let project = gemma::Project::open(env!("CARGO_MANIFEST_DIR"))?;
-        for kind in project.nodes.keys() {
+        for (kind, path) in &project.nodes {
             let name = kind.split_once('#').map_or(kind.as_str(), |(_, name)| name);
-            project.register(&mut engine, name)?;
+            engine.register_at(name, &std::fs::read_to_string(path)?, Some(path))?;
         }
-        let graph = super::workspace::Workspace::starter().graph;
+        let graph = super::workspace::Workspace::bare().graph;
         let mut doc = Self::new(engine.live(&graph)?);
         doc.next_id = graph.nodes.len() + 1;
         doc.graph = graph;
@@ -1019,25 +1016,6 @@ mod tests {
                 .pinned
                 .is_empty()
         );
-    }
-
-    #[tokio::test]
-    async fn old_weight_arrays_keep_their_socket_names_after_a_disconnect() {
-        let mut doc = Document::demo().await.unwrap();
-        doc.connect(port("color-1", "color"), port("mix-3", "in"))
-            .unwrap();
-        doc.set(
-            "mix-3",
-            Values::from([("weights".into(), json!([3, 9, 1]))]),
-        )
-        .unwrap();
-        assert_eq!(
-            doc.live.interfaces()["mix-3"].config["weights"],
-            json!({"in0":3, "in1":9, "in2":1})
-        );
-        doc.disconnect(&port("mix-3", "in1"), true).unwrap();
-        let mix = doc.graph.nodes.iter().find(|n| n.id == "mix-3").unwrap();
-        assert_eq!(mix.config["weights"], json!({"in0":3, "in2":1}));
     }
 
     #[tokio::test]

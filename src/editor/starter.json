@@ -1,10 +1,9 @@
 {
-  "version": 1,
   "graph": {
     "nodes": [
-      { "id": "color-1", "kind": "color", "config": { "color": [1, 0.35, 0.25] } },
-      { "id": "color-2", "kind": "color", "config": { "color": [0.2, 0.6, 1] } },
-      { "id": "mix-3", "kind": "mix" }
+      { "id": "color-1", "kind": "@gemma/graphics#color", "config": { "color": [1, 0.35, 0.25] } },
+      { "id": "color-2", "kind": "@gemma/graphics#color", "config": { "color": [0.2, 0.6, 1] } },
+      { "id": "mix-3", "kind": "@gemma/graphics#mix" }
     ],
     "connections": [
       { "from": { "node": "color-1", "port": "color" }, "to": { "node": "mix-3", "port": "in0" } },

@@ -254,9 +254,9 @@ mod tests {
     async fn a_held_control_runs_ahead_until_the_graph_has_its_last_position() {
         let folder = tempfile::tempdir_in("target").unwrap();
         let root = folder.path().canonicalize().unwrap();
-        std::fs::create_dir(root.join("library")).unwrap();
+        std::fs::create_dir(root.join("nodes")).unwrap();
         std::fs::write(
-            root.join("library/dial.js"),
+            root.join("nodes/dial.js"),
             r#"export default {
               config: { at: 0.2, more: false }, outputs: { twice: number() },
               inputs: ({ config }) => ({ at: input(number(), config.at), ...(config.more && { extra: number() }) }),
@@ -272,7 +272,7 @@ mod tests {
         .unwrap();
         std::fs::write(
             root.join("workspace.json"),
-            r#"{"version":1,"graph":{"nodes":[{"id":"n","kind":"dial"}]}}"#,
+            r#"{"graph":{"nodes":[{"id":"n","kind":"dial"}]}}"#,
         )
         .unwrap();
         let (mut worker, mut events) = Worker::start_at(Paths { root });

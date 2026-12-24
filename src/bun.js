@@ -94,11 +94,6 @@ async function load(source, origin) {
   entry = { path, module: moduleSource(origin ?? path, source) };
   try {
     return await import(origin && existsSync(origin) ? path : "gemma:" + path);
-  } catch (error) {
-    if (/\bglobal\s*\(\s*["'`]/.test(source) && /\bglobal\b/.test(error?.message))
-      throw TypeError("global() was removed. Call performance.now() for the simulation time in milliseconds, "
-        + "and connect a cable for any other value");
-    throw error;
   } finally {
     entry = null;
   }

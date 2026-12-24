@@ -391,7 +391,7 @@ impl Editor {
         }
     }
 
-    pub(super) fn top_bar(&self, view: gpui::Size<Pixels>, cx: &mut Context<Self>) -> Div {
+    pub(super) fn top_bar(&self, cx: &mut Context<Self>) -> Div {
         let bar = self.file_bar.read(cx);
         let clear = !self.menu.is_open() && !bar.asks();
         column()
@@ -405,9 +405,6 @@ impl Editor {
             .when(clear, |s| {
                 let alarm = self.file_bar.update(cx, |bar, cx| bar.alarm(cx));
                 s.children(alarm).children(self.warning(cx))
-            })
-            .when(clear && !self.conversion.is_empty(), |s| {
-                s.child(self.conversion_panel(view, cx))
             })
     }
 
@@ -794,28 +791,6 @@ impl Editor {
             files::warning(title.to_owned(), reason)
                 .children(reset.map(|reset| row().mt(px(4.)).justify_end().child(reset))),
         )
-    }
-
-    fn conversion_panel(&self, view: gpui::Size<Pixels>, cx: &mut Context<Self>) -> Div {
-        let notes = self.conversion.iter().cloned();
-        files::panel(400.)
-            .child(
-                row()
-                    .justify_between()
-                    .child(label("Workspace converted").text_size(px(15.)))
-                    .child(action("Close", false, cx, |this, window, _| {
-                        this.conversion.clear();
-                        this.focus.focus(window);
-                    })),
-            )
-            .child(
-                column()
-                    .gap(px(8.))
-                    .id("conversion")
-                    .max_h((view.height - px(205.)).max(px(80.)))
-                    .overflow_y_scroll()
-                    .children(notes.map(|note| div().flex_none().child(note))),
-            )
     }
 }
 

@@ -406,7 +406,7 @@ async fn settings_survive_saving_and_wrong_ones_are_refused() {
 #[tokio::test]
 async fn transformed_points_feed_directly_into_the_camera() {
     let mut engine = library().await;
-    for name in ["camera", "project"] {
+    for name in ["camera", "lens", "project"] {
         engine.register(name, library_node(name)).await.unwrap();
     }
     let g = graph(
@@ -414,13 +414,15 @@ async fn transformed_points_feed_directly_into_the_camera() {
             {"id":"local","kind":"points","config":{"value":[[-2,1,0],[3,-9,0],[0,-3,5]]}},
             {"id":"pose","kind":"transform-3d","config":{"rotation":[0,0,90],"position":[1,2,0]}},
             {"id":"world","kind":"apply-transform"},
-            {"id":"view","kind":"camera","config":{"eye":[0,0,10],"target":[0,0,0],"angle":90,"frame":[200,100]}},
+            {"id":"lens","kind":"lens","config":{"angle":90,"frame":[200,100]}},
+            {"id":"view","kind":"camera","config":{"eye":[0,0,10],"target":[0,0,0]}},
             {"id":"screen","kind":"project"}
         ]),
         &[
             ("local:value", "world:points"),
             ("pose:transform", "world:transform"),
             ("world:value", "screen:points"),
+            ("lens:lens", "view:lens"),
             ("view:camera", "screen:camera"),
         ],
     );

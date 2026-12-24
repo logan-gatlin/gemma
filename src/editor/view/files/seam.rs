@@ -370,7 +370,7 @@ mod tests {
                 std::fs::write(root.join("nodes").join(name).with_extension("js"), node).unwrap();
             }
             let node = json!({"id": "cube", "kind": "orbit", "config": {"view": START}});
-            let workspace = json!({"version": 1, "graph": {"nodes": [node]}});
+            let workspace = json!({"graph": {"nodes": [node]}});
             let file = root.join("workspace.json");
             std::fs::write(&file, workspace.to_string()).unwrap();
             change(&root);
@@ -540,10 +540,10 @@ mod tests {
         assert_eq!(desk.on_disk(), json!([39, -39]));
     }
 
-    fn from_later(root: &Path) {
+    fn unreadable(root: &Path) {
         let file = root.join("workspace.json");
         let text = std::fs::read_to_string(&file).unwrap();
-        let text = text.replace(r#""version":1"#, r#""version":2"#);
+        let text = text.replace(r#""graph":"#, r#""grid":"#);
         std::fs::write(file, text).unwrap();
     }
 
@@ -551,14 +551,14 @@ mod tests {
 
     #[tokio::test]
     async fn a_file_that_did_not_load_keeps_no_window_open() {
-        let mut desk = Desk::start(vec![], from_later).await;
+        let mut desk = Desk::start(vec![], unreadable).await;
         let original = std::fs::read(&desk.file).unwrap();
         desk.worker.save_workspace(Layout::default());
         desk.sync();
         let (title, reason, ways) = desk.shown();
         assert_eq!(title, "workspace.json did not load");
         assert!(reason.starts_with("Gemma does not write over it"));
-        assert!(reason.ends_with("Unsupported workspace version 2"));
+        assert!(reason.contains("This is not a workspace: unknown field"));
         assert_eq!(ways, [Command::Open]);
         assert!(desk.bar.status.at_stake().is_none());
 
@@ -583,7 +583,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_refusal_ends_when_the_file_loads_at_last() {
-        let mut desk = Desk::start(vec![], from_later).await;
+        let mut desk = Desk::start(vec![], unreadable).await;
         for command in [Command::Save, Command::SaveAs] {
             let mut next = desk.bar.flow.begin(command);
             if command == Command::SaveAs {
@@ -594,7 +594,7 @@ mod tests {
             assert_eq!(desk.shown(), REFUSED);
         }
         let text = std::fs::read_to_string(&desk.file).unwrap();
-        let text = text.replace(r#""version":2"#, r#""version":1"#);
+        let text = text.replace(r#""grid":"#, r#""graph":"#);
         std::fs::write(&desk.file, text).unwrap();
         desk.until(|desk| !desk.worker.never_loaded()).await;
         assert!(desk.bar.shown().is_none());
@@ -605,7 +605,7 @@ mod tests {
         let (title, reason, ways) = desk.shown();
         assert_eq!(title, "workspace.json does not load");
         assert!(reason.starts_with("Autosave is paused. "));
-        assert!(reason.contains("it replaces what is on the canvas. EOF"));
+        assert!(reason.contains("it replaces what is on the canvas. This is not a workspace: EOF"));
         assert_eq!(ways, SAVE_AS);
         assert!(!desk.worker.unsaved());
         desk.close(Exit::default());
@@ -615,13 +615,15 @@ mod tests {
 
     #[tokio::test]
     async fn edits_beside_a_file_that_did_not_load_go_to_another_file_before_the_window() {
-        let mut desk = Desk::start(vec![], from_later).await;
+        let mut desk = Desk::start(vec![], unreadable).await;
         let original = std::fs::read(&desk.file).unwrap();
         desk.worker.queue(Edit::Add("spare".into(), Pos::default()));
         desk.sync();
         let (title, reason, ways) = desk.shown();
         assert_eq!(title, "Your changes are not saved to workspace.json");
-        assert!(reason.contains("Once it loads, it replaces what is on the canvas. Unsupported"));
+        assert!(
+            reason.contains("it replaces what is on the canvas. This is not a workspace: unknown")
+        );
         assert_eq!(ways, SAVE_AS);
         let reason = reason.to_owned();
         desk.until(|desk| desk.worker.quiet()).await;

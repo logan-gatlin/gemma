@@ -13,7 +13,7 @@ const reduce = `fn draw(at: vec2f) -> vec4f {
   return sum / (count * count);
 }`;
 
-export function thumbnail(image, maxWidth, maxHeight) {
+function thumbnail(image, maxWidth, maxHeight) {
   const { width, height } = image.texture;
   const scale = Math.min(1, maxWidth / width, maxHeight / height);
   if (scale === 1) return image;

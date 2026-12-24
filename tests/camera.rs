@@ -7,7 +7,7 @@ use std::time::Duration;
 const ROOT: &str = env!("CARGO_MANIFEST_DIR");
 
 async fn prepare(mut engine: Engine) -> Engine {
-    for kind in ["camera", "project"] {
+    for kind in ["camera", "lens", "project"] {
         engine.register(kind, library_node(kind)).await.unwrap();
     }
     let points = "export default {
@@ -34,8 +34,16 @@ fn values(value: Value) -> Values {
     serde_json::from_value(value).unwrap()
 }
 
-fn camera(engine: &mut Engine, config: Value) -> Value {
-    let result = engine.execute("camera", &values(config), &Values::new());
+fn camera(engine: &mut Engine, mut config: Value) -> Value {
+    let lens = ["projection", "angle", "height", "frame", "clip"];
+    let settings = config.as_object_mut().unwrap();
+    let lens = lens.iter().filter_map(|key| settings.remove_entry(*key));
+    let lens = engine.execute("lens", &lens.collect(), &Values::new());
+    let result = engine.execute(
+        "camera",
+        &values(config),
+        &lens.unwrap().into_iter().collect(),
+    );
     result.unwrap()["camera"].clone()
 }
 
@@ -68,29 +76,22 @@ async fn every_wired_input_takes_over_its_setting() {
         let result = engine.execute("camera", &Values::new(), &values(inputs));
         result.unwrap()["camera"].clone()
     };
-    for (input, value) in [
-        ("eye", json!([1, 2, 3])),
-        ("lens", json!("Orthographic")),
-        ("angle", json!(75)),
-    ] {
-        assert_eq!(view(json!({input: value}))[input], value);
-    }
-    let seen = view(json!({"eye.x": -5, "target.y": 4, "up.x": 1, "up.y": 0}));
-    assert_eq!(seen["eye"], json!([-5, 4, 7]));
+    assert_eq!(view(json!({"eye": [1, 2, 3]}))["eye"], json!([1, 2, 3]));
+    let lens =
+        json!({"projection":"Orthographic","angle":40,"height":11,"frame":[8,9],"clip":[1,2]});
+    let seen = view(json!({"lens": lens}));
     assert_eq!(
-        [&seen["forward"][1], &seen["right"][0]],
-        [&json!(0), &json!(0)]
+        [&seen["height"], &seen["frame"]],
+        [&json!(11), &json!([8, 9])]
     );
-    let seen = view(json!({"lens": "Orthographic", "height": 11}));
-    assert_eq!(seen["height"], 11);
-    for input in ["eye", "eye.x", "target", "up.z", "lens", "angle"] {
+    for input in ["eye", "target", "lens"] {
         assert!(view(json!({input: null})).is_null(), "{input}");
     }
 }
 
 fn front(lens: &str) -> Value {
     json!({
-        "eye": [0, 0, 10], "target": [0, 0, 0], "lens": lens, "angle": 90, "height": 20,
+        "eye": [0, 0, 10], "target": [0, 0, 0], "projection": lens, "angle": 90, "height": 20,
         "frame": [200, 100], "clip": [1, 100],
     })
 }
@@ -239,8 +240,8 @@ async fn a_view_without_a_roll_or_a_direction_is_still_defined() {
         json!({"eye":[1,2,3],"target":[1,2,3]}),
         json!({"angle":0}),
         json!({"angle":180}),
-        json!({"lens":"Orthographic","height":0}),
-        json!({"lens":"Orthographic","height":-1}),
+        json!({"projection":"Orthographic","height":0}),
+        json!({"projection":"Orthographic","height":-1}),
     ] {
         assert!(camera(&mut engine, config.clone()).is_null(), "{config}");
         assert_eq!(
@@ -249,8 +250,8 @@ async fn a_view_without_a_roll_or_a_direction_is_still_defined() {
         );
     }
     for config in [
-        json!({"lens":"Orthographic","angle":0}),
-        json!({"lens":"Perspective","height":0}),
+        json!({"projection":"Orthographic","angle":0}),
+        json!({"projection":"Perspective","height":0}),
     ] {
         assert!(!camera(&mut engine, config.clone()).is_null(), "{config}");
     }
@@ -258,13 +259,17 @@ async fn a_view_without_a_roll_or_a_direction_is_still_defined() {
         json!({"frame":[0,1080]}),
         json!({"clip":[0,10]}),
         json!({"clip":[10,10]}),
-        json!({"reach":0}),
     ] {
         assert!(
-            engine.resolve("camera", &values(config.clone())).is_err(),
+            engine.resolve("lens", &values(config.clone())).is_err(),
             "{config}"
         );
     }
+    assert!(
+        engine
+            .resolve("camera", &values(json!({"reach":0})))
+            .is_err()
+    );
 }
 
 fn graph(nodes: Value, wires: &[[&str; 4]]) -> Graph {
@@ -337,13 +342,17 @@ async fn points_on_a_surface_are_visible_at_any_slope() {
         {
             let nodes = |points: Value, frame: Value| {
                 json!([
-                    {"id":"camera","kind":"camera","config":{"eye":eye,"lens":lens}},
-                    {"id":"other","kind":"camera","config":{"eye":eye,"lens":lens,"frame":frame}},
+                    {"id":"lens","kind":"lens","config":{"projection":lens}},
+                    {"id":"frame","kind":"lens","config":{"projection":lens,"frame":frame}},
+                    {"id":"camera","kind":"camera","config":{"eye":eye}},
+                    {"id":"other","kind":"camera","config":{"eye":eye}},
                     {"id":"balls","kind":"balls"}, {"id":"points","kind":"points","config":{"value":points}},
                     {"id":"project","kind":"project"}, {"id":"free","kind":"project"},
                 ])
             };
             let wires = [
+                ["lens", "lens", "camera", "lens"],
+                ["frame", "lens", "other", "lens"],
                 ["camera", "camera", "project", "camera"],
                 ["camera", "camera", "free", "camera"],
                 ["other", "camera", "balls", "camera"],

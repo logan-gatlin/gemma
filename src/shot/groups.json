@@ -1,12 +1,11 @@
 {
-  "version": 1,
   "graph": {
     "nodes": [
-      {"id": "clock-2", "kind": "@gemma/signals#clock"},
+      {"id": "clock-2", "kind": "@gemma/motion#clock"},
       {"id": "math-3", "kind": "@gemma/math#math", "config": {"op": "multiply"}},
       {"id": "trig-4", "kind": "@gemma/math#trig"},
       {"id": "math-5", "kind": "@gemma/math#math", "config": {"op": "multiply"}},
-      {"id": "clock-7", "kind": "@gemma/signals#clock"},
+      {"id": "clock-7", "kind": "@gemma/motion#clock"},
       {"id": "math-8", "kind": "@gemma/math#math", "config": {"op": "multiply"}},
       {"id": "trig-9", "kind": "@gemma/math#trig"},
       {"id": "math-10", "kind": "@gemma/math#math", "config": {"op": "multiply"}},
@@ -14,13 +13,13 @@
       {"id": "number-12", "kind": "@gemma/basics#number", "config": {"value": 0.5}},
       {"id": "number-13", "kind": "@gemma/basics#number", "config": {"value": 3}},
       {"id": "math-14", "kind": "@gemma/math#math", "config": {"op": "add"}},
-      {"id": "clock-16", "kind": "@gemma/signals#clock"},
+      {"id": "clock-16", "kind": "@gemma/motion#clock"},
       {"id": "math-17", "kind": "@gemma/math#math", "config": {"op": "multiply"}},
       {"id": "trig-18", "kind": "@gemma/math#trig"},
       {"id": "math-19", "kind": "@gemma/math#math", "config": {"op": "multiply"}},
       {"id": "mix-20", "kind": "@gemma/math#math", "config": {"op": "add"}},
       {"id": "text-21", "kind": "@gemma/basics#text", "config": {"text": "A note inside"}},
-      {"id": "clock-23", "kind": "@gemma/signals#clock"}
+      {"id": "clock-23", "kind": "@gemma/motion#clock"}
     ],
     "groups": [
       {"id": "group-1", "name": "Wobble", "members": ["clock-2", "math-3", "trig-4", "math-5"], "inputs": ["speed", "size"], "outputs": ["value"]},

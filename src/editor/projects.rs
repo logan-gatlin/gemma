@@ -67,7 +67,6 @@ pub(super) fn title(path: &Path) -> String {
 
 #[derive(Deserialize)]
 struct Head {
-    version: u32,
     graph: Nodes,
 }
 
@@ -85,13 +84,13 @@ fn worth_showing(path: &Path) -> bool {
         let mut file = fs::File::open(path)?;
         let mut start = Vec::new();
         Read::by_ref(&mut file).take(4096).read_to_end(&mut start)?;
-        let has = |word: &[u8]| start.windows(word.len()).any(|part| part == word);
-        if !has(b"\"version\"") || !has(b"\"graph\"") {
+        let word = b"\"graph\"";
+        if !start.windows(word.len()).any(|part| part == word) {
             return Ok(false);
         }
         let all = io::BufReader::new(io::Cursor::new(start).chain(file));
         let head: Head = serde_json::from_reader(all)?;
-        Ok(head.version == 1 && !head.graph.nodes.is_empty())
+        Ok(!head.graph.nodes.is_empty())
     };
     read().unwrap_or(false)
 }
@@ -361,7 +360,7 @@ fn remember(list: &Path, path: &Path) -> io::Result<()> {
 mod tests {
     use super::*;
 
-    const WORKSPACE: &str = r#"{"version": 1, "graph": {"nodes": [{"id": "a", "kind": "b"}]}}"#;
+    const WORKSPACE: &str = r#"{"graph": {"nodes": [{"id": "a", "kind": "b"}]}}"#;
 
     fn folder() -> (tempfile::TempDir, PathBuf) {
         let folder = tempfile::tempdir_in("target").unwrap();
@@ -400,18 +399,8 @@ mod tests {
         for (file, text) in [
             ("src/starter.json", WORKSPACE),
             ("songs/wheel/graph.json", r#"{"version": 1, "nodes": []}"#),
-            (
-                "songs/empty/workspace.json",
-                r#"{"version": 1, "graph": {"nodes": []}}"#,
-            ),
-            (
-                "songs/later/workspace.json",
-                r#"{"version": 9, "graph": {"nodes": [1]}}"#,
-            ),
-            (
-                "songs/broken/workspace.json",
-                r#"{"version": 1, "graph": {"nodes": ["#,
-            ),
+            ("songs/empty/workspace.json", r#"{"graph": {"nodes": []}}"#),
+            ("songs/broken/workspace.json", r#"{"graph": {"nodes": ["#),
             ("node_modules/x/workspace.json", WORKSPACE),
             ("target/x/workspace.json", WORKSPACE),
             (".trash/x/workspace.json", WORKSPACE),

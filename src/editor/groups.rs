@@ -300,18 +300,6 @@ impl Table<'_> {
         cards.map(|card| card.face).reduce(|a, b| a.union(&b))
     }
 
-    fn recall(&mut self) {
-        for group in &self.graph.groups {
-            if !self.placed.contains_key(&group.id)
-                && let Some(card) = self.layouts.get(&group.id)
-                && let Some(inside) = self.extent(group)
-            {
-                let at = Stand::of(card).place(inside.center(), &self.rooms(&group.id));
-                self.placed.insert(group.id.clone(), at);
-            }
-        }
-    }
-
     fn dissolved(&mut self, next: &Graph) -> Vec<Dissolved> {
         let ids = |graph: &Graph| -> Vec<_> {
             let groups = graph.groups.iter();
@@ -320,7 +308,6 @@ impl Table<'_> {
         if ids(self.graph) == ids(next) {
             return vec![];
         }
-        self.recall();
         let groups = self.graph.groups.iter();
         let gone = groups.filter(|group| next.group(&group.id).is_none());
         gone.filter_map(|group| {
@@ -1036,7 +1023,6 @@ mod tests {
 
         fn group(&mut self, ids: &[&String]) -> String {
             let ids: Vec<_> = ids.iter().map(|id| (*id).clone()).collect();
-            self.edit(|table| table.recall());
             let id = self.doc.group(&ids, &[]).unwrap();
             let specs = self.doc.interfaces(&self.doc.routes());
             let group = self.doc.graph.group(&id).unwrap().clone();
@@ -1198,28 +1184,6 @@ mod tests {
                 for i in column.clone() {
                     assert_eq!(way(i), shift + aside);
                 }
-            }
-        }
-    }
-
-    #[tokio::test]
-    async fn an_older_file_tells_from_its_contents_how_far_a_card_has_come() {
-        for way in [Pos::default(), pos(2200., -440.)] {
-            let (mut desk, ids) = Desk::with(&FIXTURE).await;
-            let before = desk.arrangement(&ids);
-            let inside: Vec<_> = ids[1..8].iter().collect();
-            let outer = desk.group(&inside);
-            *desk.positions.get_mut(&outer).unwrap() += way;
-            desk.placed.clear();
-            let inner = desk.group(&inside[4..]);
-            desk.reopen();
-            desk.ungroup(&outer);
-            desk.ungroup(&inner);
-            let after = desk.arrangement(&ids);
-            for (i, (after, before)) in after.iter().zip(&before).enumerate() {
-                let moved = (1..8).contains(&i);
-                let way = if moved { way } else { Pos::default() };
-                assert_eq!(*after - *before, way);
             }
         }
     }

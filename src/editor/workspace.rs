@@ -29,8 +29,6 @@ use std::{
     time::{Duration, Instant},
 };
 
-const VERSION: u32 = 1;
-const CLOCK: &str = "@gemma/motion#clock";
 pub(super) const MISSING: &str = "The file does not exist.";
 pub(super) const UNLOADED: &str =
     "This file did not load, so Gemma does not write over it. Save under another name.";
@@ -41,7 +39,6 @@ const PATIENCE: Duration = Duration::from_secs(5);
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Workspace {
-    version: u32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub project: Option<PathBuf>,
     pub graph: Graph,
@@ -67,15 +64,11 @@ pub(super) struct Layout {
     #[serde(skip_serializing_if = "Vec::is_empty")]
     closed: Vec<super::Socket>,
     camera: Option<View>,
-    #[serde(skip)]
-    pub notes: Vec<String>,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct View {
-    #[serde(default, skip_serializing)]
-    pan: [f32; 2],
     zoom: f32,
 }
 
@@ -208,16 +201,6 @@ pub(super) fn make_portable(node: &mut Node, definition: &NodeKind, display: Opt
     }
 }
 
-pub(super) fn apply_names(graph: &mut Graph, catalog: &Catalog) -> Result<(), String> {
-    let project = &catalog.sources.project;
-    for node in &mut graph.nodes {
-        if let Ok(kind) = project.resolve(&node.kind) {
-            node.kind = kind.to_owned();
-        }
-    }
-    project.apply_renames(graph)
-}
-
 pub(super) fn find_kinds(
     graph: &mut Graph,
     doc: &mut Document,
@@ -258,6 +241,12 @@ impl Workspace {
         include_str!("starter.json")
     }
 
+    #[cfg(test)]
+    pub fn bare() -> Self {
+        let text = Self::fresh().replace("@gemma/graphics#", "");
+        Self::parse(text.as_bytes()).unwrap()
+    }
+
     pub fn read(path: &Path) -> Result<Self, String> {
         let broken = |e: io::Error| match e.kind() {
             io::ErrorKind::NotFound => MISSING.to_owned(),
@@ -266,15 +255,12 @@ impl Workspace {
         if !fs::metadata(path).map_err(broken)?.is_file() {
             return Err("This is not a file.".into());
         }
-        let file = io::BufReader::new(fs::File::open(path).map_err(broken)?);
-        let workspace: Self =
-            serde_json::from_reader(file).map_err(|e| format!("This is not a workspace: {e}"))?;
-        workspace.check()?;
-        Ok(workspace)
+        Self::parse(&fs::read(path).map_err(broken)?)
     }
 
     pub fn parse(bytes: &[u8]) -> Result<Self, String> {
-        let workspace: Self = serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
+        let workspace: Self =
+            serde_json::from_slice(bytes).map_err(|e| format!("This is not a workspace: {e}"))?;
         workspace.check()?;
         Ok(workspace)
     }
@@ -284,9 +270,6 @@ impl Workspace {
     }
 
     pub fn check(&self) -> Result<(), String> {
-        if self.version != VERSION {
-            return Err(format!("Unsupported workspace version {}", self.version));
-        }
         self.layout.validate()
     }
 
@@ -320,7 +303,6 @@ impl Workspace {
             make_portable(node, definition, display);
         }
         Self {
-            version: VERSION,
             project: None,
             graph,
             layout,
@@ -363,10 +345,6 @@ impl Workspace {
 
     pub fn resolve(&mut self, doc: &mut Document, catalog: &mut Catalog) -> Result<usize, String> {
         self.check()?;
-        apply_names(&mut self.graph, catalog)?;
-        self.layout.notes = std::mem::take(&mut self.graph.notes);
-        let clock = catalog.sources.project.resolve(CLOCK).unwrap_or(CLOCK);
-        self.layout.place_clock(&self.graph, clock);
         find_kinds(&mut self.graph, doc, catalog)
     }
 
@@ -410,10 +388,8 @@ impl Layout {
             expanded: expanded.iter().cloned().collect(),
             closed: closed.to_vec(),
             camera: Some(View {
-                pan: [0.; 2],
                 zoom: saved_zoom(camera),
             }),
-            notes: vec![],
         };
         viewport.save(&mut layout);
         layout
@@ -430,9 +406,9 @@ impl Layout {
             return Err("Node positions must be finite".into());
         }
         if let Some(camera) = &self.camera
-            && (camera.pan.iter().any(|v| !v.is_finite()) || !(0.25..=4.).contains(&camera.zoom))
+            && !(0.25..=4.).contains(&camera.zoom)
         {
-            return Err("Camera needs a finite pan and zoom between 0.25 and 4".into());
+            return Err("Camera needs a zoom between 0.25 and 4".into());
         }
         Ok(())
     }
@@ -449,23 +425,6 @@ impl Layout {
             p[1] -= y;
         }
         [x, y]
-    }
-
-    fn place_clock(&mut self, graph: &Graph, kind: &str) {
-        let at = |id: &String| self.positions.get(id).copied();
-        let mut nodes = graph.nodes.iter();
-        let Some(clock) = nodes.find(|n| n.kind == kind && at(&n.id).is_none()) else {
-            return;
-        };
-        let wires = graph.connections.iter();
-        let fed = wires.filter(|wire| wire.from.node == clock.id);
-        let by_x = |a: &[f64; 2], b: &[f64; 2]| a[0].total_cmp(&b[0]);
-        let level = fed.filter_map(|wire| at(&wire.to.node)).min_by(by_x);
-        let edge = self.positions.values().copied().min_by(by_x);
-        if let (Some([x, _]), Some([_, y])) = (edge, level) {
-            let x = x - 16. * f64::from(GRID);
-            self.positions.insert(clock.id.clone(), [x, y]);
-        }
     }
 
     pub fn places(&self) -> [HashMap<String, Pos>; 2] {
@@ -575,6 +534,8 @@ impl Layout {
             for (id, x) in places {
                 self.positions.entry(id).or_insert([x, y]);
             }
+            let at = self.positions[&group.id];
+            self.placed.entry(group.id.clone()).or_insert(at);
         }
     }
 }
@@ -635,17 +596,6 @@ impl Editor {
         self.action_error = None;
         self.menu = Default::default();
         self.controls = Default::default();
-        self.conversion = std::mem::take(&mut layout.notes);
-        if !self.conversion.is_empty()
-            && let Some(name) = self.worker.file().and_then(Path::file_name)
-            && let Some(copy) = self.worker.old_copy()
-        {
-            self.conversion.push(format!(
-                "The first save to {} keeps the original as {}.",
-                name.to_string_lossy(),
-                copy.display()
-            ));
-        }
         layout.complete(&self.worker.snapshot.graph);
         self.settle_view();
         let mut views = self.levels.views(&mut self.camera, &mut self.viewport);
@@ -707,25 +657,16 @@ impl Revision {
         }
     }
 
-    pub fn old_copy(&self, path: &Path) -> Option<PathBuf> {
-        let text = self.contents.as_ref().ok()?.as_ref()?;
-        Some(old_copy(path, text).ok()?.file_name()?.into())
-    }
-
     pub fn parse(&self) -> Result<Option<Workspace>, String> {
         match self.contents.as_ref().map_err(Clone::clone)? {
-            Some(text) => serde_json::from_str(text)
-                .map(Some)
-                .map_err(|e| e.to_string()),
+            Some(text) => Workspace::parse(text.as_bytes()).map(Some),
             None if self.serial == 0 => Ok(None),
             None => Err("File removed. Use Save to write a new one.".into()),
         }
     }
 
     pub fn project(&self) -> Option<PathBuf> {
-        let workspace = self.parse().ok()??;
-        workspace.check().ok()?;
-        workspace.project
+        self.parse().ok()??.project
     }
 }
 
@@ -985,11 +926,6 @@ fn save(
     if read(path)? != *known || shared.is_left() {
         return Ok(false);
     }
-    if let Ok(Some(old)) = known
-        && !back_up_conversion(path, old)?
-    {
-        return Ok(false);
-    }
     if new {
         file.persist_noclobber(path)?;
     } else {
@@ -1103,12 +1039,6 @@ fn create(
     };
     let file = write().map_err(broken)?;
     let turn = (path == active).then(|| present.replacing.lock().unwrap());
-    if path == active
-        && let Ok(Some(text)) = read(&path).map_err(broken)?
-        && !back_up_conversion(&path, &text).map_err(broken)?
-    {
-        return Err(Failure::Exists(path));
-    }
     if !replace {
         match fs::File::create_new(&path) {
             Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
@@ -1133,36 +1063,6 @@ fn create(
     })
 }
 
-fn back_up_conversion(path: &Path, text: &str) -> io::Result<bool> {
-    if !serde_json::from_str::<Workspace>(text).is_ok_and(|w| !w.graph.notes.is_empty()) {
-        return Ok(true);
-    }
-    let copy = old_copy(path, text)?;
-    if !copy.exists() {
-        let mut file = tempfile::NamedTempFile::new_in(path.parent().unwrap()).map_err(plain)?;
-        file.as_file_mut().write_all(text.as_bytes())?;
-        file.as_file().set_permissions(rights(path)?)?;
-        file.as_file().sync_all()?;
-        file.persist_noclobber(copy)?;
-    }
-    Ok(matches!(read(path)?, Ok(Some(current)) if current.as_ref() == text))
-}
-
-fn old_copy(path: &Path, text: &str) -> io::Result<PathBuf> {
-    for n in 1.. {
-        let copy = path.with_extension(match n {
-            1 => "globals.json".to_owned(),
-            n => format!("globals-{n}.json"),
-        });
-        match fs::read(&copy) {
-            Ok(other) if other != text.as_bytes() => {}
-            Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
-            _ => return Ok(copy),
-        }
-    }
-    unreachable!()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1171,14 +1071,14 @@ mod tests {
     use std::sync::Barrier;
 
     #[test]
-    fn opening_centers_the_cards_at_saved_zoom_even_with_a_distant_legacy_pan() {
+    fn opening_centers_the_cards_at_saved_zoom() {
         let mut layout: Layout = serde_json::from_value(json!({
             "positions":{
                 "a":[2200000000.25, -1100000000.5],
                 "b":[2200000330.25, -1099999978.5],
                 "c":[2200000814.25, -1099999692.5]
             },
-            "camera":{"pan":[-300000, 500000], "zoom":0.75}
+            "camera":{"zoom":0.75}
         }))
         .unwrap();
         layout.validate().unwrap();
@@ -1260,7 +1160,6 @@ mod tests {
         let mut layout = Layout {
             positions: at.iter().map(|(id, &p)| (id.clone(), xy(p))).collect(),
             camera: Some(View {
-                pan: [0.; 2],
                 zoom: saved_zoom(camera),
             }),
             ..Layout::default()
@@ -1351,10 +1250,7 @@ mod tests {
         assert_eq!(layout.positions["b"], [-11., 13.]);
         assert!(layout.positions["a"][0] - layout.positions["b"][0] > 300.);
         assert!(layout.expanded.is_empty());
-        layout.camera = Some(View {
-            pan: [0., 0.],
-            zoom: 0.,
-        });
+        layout.camera = Some(View { zoom: 0. });
         assert!(layout.validate().is_err());
     }
 
@@ -1413,10 +1309,10 @@ mod tests {
     fn saving_after_a_library_reload_uses_portable_names_and_releases_buttons() {
         let (folder, paths) = Paths::fixture();
         let (mut doc, mut catalog) = Catalog::open(paths.read().unwrap()).unwrap();
-        let mut workspace = Workspace::starter();
+        let mut workspace = Workspace::bare();
         workspace.graph.simulation_hz = 125;
         workspace.apply(&mut doc, &mut catalog).unwrap();
-        let file = folder.path().join("library/color.js");
+        let file = folder.path().join("nodes/color.js");
         fs::write(
             &file,
             fs::read_to_string(&file)
@@ -1434,7 +1330,7 @@ mod tests {
             "order":["mix-3","color-1","color-2","button-4"],
             "positions":{"button-4":[220,66]},
             "expanded":[{"node":"color-1","key":"details:components:color"}],
-            "camera":{"pan":[35,-21],"zoom":0.5}
+            "camera":{"zoom":0.5}
         }))
         .unwrap();
         let workspace =
@@ -1473,8 +1369,8 @@ mod tests {
         let paths = Paths {
             root: folder.path().to_owned(),
         };
-        fs::create_dir(folder.path().join("library")).unwrap();
-        fs::write(folder.path().join("library/hold.js"),r#"
+        fs::create_dir(folder.path().join("nodes")).unwrap();
+        fs::write(folder.path().join("nodes/hold.js"),r#"
             export default {
               config:{advanced:false,held:false,sticky:false},
               display:({config}) => config.advanced ? [ui.details([ui.column([ui.field(gp.row().children([
@@ -1506,95 +1402,6 @@ mod tests {
     }
 
     #[test]
-    fn the_clock_of_an_older_file_stands_left_of_the_cards_that_it_feeds() {
-        let open = |positions: serde_json::Value| {
-            let (mut doc, mut catalog) = Catalog::open(Paths::local().read().unwrap()).unwrap();
-            let old: Workspace = serde_json::from_value(json!({
-                "version":1,
-                "graph":{
-                    "nodes":[
-                        {"id":"far","kind":"@gemma/signals#delay"},
-                        {"id":"near","kind":"@gemma/signals#delay"},
-                        {"id":"other","kind":"@gemma/signals#boolean"}
-                    ],
-                    "bindings":{"far":{"value":"Time"},"near":{"value":"Time"}}
-                },
-                "layout":{"positions":positions}
-            }))
-            .unwrap();
-            let mut layout = old.apply(&mut doc, &mut catalog).unwrap().layout;
-            assert_eq!(doc.graph.nodes[3].id, "clock");
-            layout.complete(&doc.graph);
-            layout.positions
-        };
-        let cards = open(json!({"far":[704, 88], "near":[22, 220], "other":[0, -66]}));
-        assert_eq!(cards["clock"], [-352., 220.]);
-        assert_eq!(cards["near"], [22., 220.]);
-        let cards = open(json!({}));
-        assert_eq!(cards["clock"], [0., 308.]);
-    }
-
-    #[test]
-    fn a_converted_file_never_replaces_the_only_copy_of_its_old_text() {
-        let folder = tempfile::tempdir_in("target").unwrap();
-        let path = folder.path().join("workspace.json");
-        let text = |name: &str| fs::read_to_string(folder.path().join(name)).unwrap();
-        let old = |name: &str| {
-            json!({"version":1, "graph":{
-                "nodes":[
-                    {"id":"n","kind":"number"},
-                    {"id":"bar","kind":"@gemma/signals#beat-monitor"}
-                ],
-                "globals":{name:{"node":"n","port":"value"}},
-                "bindings":{"bar":{"modulus":name}}
-            }})
-            .to_string()
-        };
-        let save = |text: &str| {
-            fs::write(&path, text).unwrap();
-            let (tx, rx) = mpsc::channel();
-            let (store, revision) = Store::start(path.clone(), move |event| {
-                tx.send(event).unwrap();
-            });
-            store.save(1, &revision, revision.parse().unwrap().unwrap());
-            drop(store);
-            rx.into_iter().find_map(|event| match event {
-                Event::Saved(_, error) => error,
-                _ => None,
-            })
-        };
-        let copies = || {
-            let files = fs::read_dir(folder.path()).unwrap();
-            files.count() - 1
-        };
-        assert_eq!(save(&old("First")), None);
-        assert_eq!(text("workspace.globals.json"), old("First"));
-        let saved = text("workspace.json");
-        assert!(
-            ["globals", "notes", "modulus"]
-                .iter()
-                .all(|old| !saved.contains(old))
-        );
-        assert!(saved.contains("@gemma/math#math"));
-        assert_eq!(
-            save(&json!({"version":1,"graph":{"nodes":[]}}).to_string()),
-            None
-        );
-        assert_eq!(copies(), 1);
-        for _ in 0..2 {
-            assert_eq!(save(&old("Second")), None);
-            assert_eq!(save(&old("First")), None);
-        }
-        assert_eq!(text("workspace.globals.json"), old("First"));
-        assert_eq!(text("workspace.globals-2.json"), old("Second"));
-        assert_eq!(copies(), 2);
-        fs::remove_file(folder.path().join("workspace.globals.json")).unwrap();
-        fs::create_dir(folder.path().join("workspace.globals.json")).unwrap();
-        assert!(save(&old("Third")).is_some());
-        assert_eq!(text("workspace.json"), old("Third"));
-    }
-
-    #[test]
     fn stale_writes_cannot_replace_a_newer_external_save() {
         let folder = tempfile::tempdir_in("target").unwrap();
         let path = folder.path().join("workspace.json");
@@ -1602,7 +1409,7 @@ mod tests {
         let (store, old) = Store::start(path.clone(), move |event| {
             tx.send(event).unwrap();
         });
-        let external = r#"{"version":1,"graph":{"nodes":[]}}"#;
+        let external = r#"{"graph":{"nodes":[]}}"#;
         fs::write(&path, external).unwrap();
         store.save(1, &old, Workspace::starter());
         let Event::Changed(new) = rx.recv_timeout(Duration::from_secs(60)).unwrap() else {
@@ -1682,52 +1489,6 @@ mod tests {
     fn pipe(path: &Path) {
         let made = std::process::Command::new("mkfifo").arg(path).status();
         assert!(made.unwrap().success());
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn a_slow_conversion_backup_cannot_overwrite_a_newer_or_abandoned_file() {
-        let old = json!({"version":1, "graph":{
-            "nodes":[{"id":"n","kind":"number"}],
-            "globals":{"Four":{"node":"n","port":"value"}}
-        }})
-        .to_string();
-        for (save_as, switched) in [(false, false), (false, true), (true, false)] {
-            let workspace: Workspace = serde_json::from_str(&old).unwrap();
-            assert!(!workspace.graph.notes.is_empty());
-            let folder = tempfile::tempdir_in("target").unwrap();
-            let path = folder.path().canonicalize().unwrap().join("legacy.json");
-            let backup = path.with_extension("globals.json");
-            fs::write(&path, &old).unwrap();
-            pipe(&backup);
-            let shared = Shared::default();
-            thread::scope(|threads| {
-                let writer = threads.spawn(|| {
-                    if save_as {
-                        let result = create(&path, true, workspace, &path, true, &shared);
-                        assert!(matches!(result, Err(Failure::Exists(name)) if name == path));
-                    } else {
-                        let mut known = Ok(Some(old.as_str().into()));
-                        assert!(!save(&path, &mut known, &workspace, &shared).unwrap());
-                    }
-                });
-                let mut gate = fs::OpenOptions::new().write(true).open(&backup).unwrap();
-                if switched {
-                    shared.leave();
-                } else {
-                    fs::write(&path, "external edit").unwrap();
-                }
-                gate.write_all(old.as_bytes()).unwrap();
-                drop(gate);
-                writer.join().unwrap();
-            });
-            let expected = if switched {
-                old.as_str()
-            } else {
-                "external edit"
-            };
-            assert_eq!(fs::read_to_string(&path).unwrap(), expected);
-        }
     }
 
     #[cfg(unix)]

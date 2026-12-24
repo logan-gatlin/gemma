@@ -194,11 +194,10 @@ mod tests {
     fn a_clip_finds_its_nodes_files_and_places_in_a_project() {
         let (_folder, paths) = Paths::fixture();
         let (mut doc, mut catalog) = Catalog::open(paths.read().unwrap()).unwrap();
-        let starter = Workspace::starter();
+        let starter = Workspace::bare();
         starter.apply(&mut doc, &mut catalog).unwrap();
         let picture = paths.root.join("assets/a.png");
-        let clip = json!({"version":1,
-            "graph":{
+        let clip = json!({"graph":{
                 "nodes":[
                     {"id":"a", "kind":"image", "config":{"path":picture}},
                     {"id":"b", "kind":"image", "config":{"path":"/elsewhere/b.png"}},
@@ -234,7 +233,7 @@ mod tests {
         assert_eq!(order[..2], ["number-6", "group-7"]);
         assert_eq!(expanded.iter().next().unwrap().node, "number-6");
 
-        let missing = json!({"version":1, "graph":{"nodes":[{"id":"n", "kind":"no-such-node"}]}});
+        let missing = json!({"graph":{"nodes":[{"id":"n", "kind":"no-such-node"}]}});
         let pasted = paste(&missing).make(&mut doc, &mut catalog).unwrap();
         let mut nodes = doc.graph.nodes.iter();
         let node = nodes.find(|node| pasted.cards.contains(&node.id)).unwrap();

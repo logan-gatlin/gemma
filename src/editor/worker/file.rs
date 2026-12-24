@@ -292,11 +292,6 @@ impl Worker {
         }
     }
 
-    pub fn old_copy(&self) -> Option<PathBuf> {
-        let file = self.file.as_ref()?;
-        self.revision.old_copy(&file.path)
-    }
-
     pub fn nudge(&self) {
         let _ = self.replies.unbounded_send(Reply::Nudge);
     }

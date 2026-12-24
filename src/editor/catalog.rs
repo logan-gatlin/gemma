@@ -294,10 +294,8 @@ impl Catalog {
 
     pub fn runs(&self, graph: &gemma::Graph) -> bool {
         graph.nodes.iter().all(|node| {
-            let stem = self.sources.project.resolve(&node.kind);
-            let stem = stem.unwrap_or(&node.kind);
             let mut entries = self.entries.values();
-            entries.any(|entry| entry.stem == stem && entry.rejected.is_none())
+            entries.any(|entry| entry.stem == node.kind && entry.rejected.is_none())
         })
     }
 
@@ -706,7 +704,6 @@ impl Catalog {
         let mut stem = format!("{prefix}{slug}");
         let mut suffix = 2;
         while self.entries.values().any(|t| t.stem == stem)
-            || self.sources.project.is_retired_kind(&stem)
             || self.sources.shared.contains_key(&self.sources.path(&stem))
         {
             stem = format!("{prefix}{slug}-{suffix}");
@@ -891,7 +888,7 @@ mod tests {
 
     fn with_starter(sources: Sources) -> (Document, Catalog) {
         let (mut doc, mut catalog) = Catalog::open(sources).unwrap();
-        crate::editor::workspace::Workspace::starter()
+        crate::editor::workspace::Workspace::bare()
             .apply(&mut doc, &mut catalog)
             .unwrap();
         (doc, catalog)
@@ -1068,7 +1065,7 @@ mod tests {
     fn concurrent_saves_and_deletes_cannot_erase_external_changes() {
         let (_folder, paths) = Paths::fixture();
         let (mut doc, mut catalog) = with_starter(paths.read().unwrap());
-        let path = catalog.sources.library.join("color.js");
+        let path = catalog.sources.path("color");
         let external = catalog.sources.nodes["color"].replace("Color", "External");
         fs::write(&path, &external).unwrap();
         let links = doc.graph.connections.clone();
@@ -1146,7 +1143,7 @@ mod tests {
         }
         assert_eq!(catalog.sources.nodes["gain-control"], source);
         assert_eq!(catalog.sources.nodes["gain-control-2"], source);
-        let file = catalog.sources.library.join("outside.js");
+        let file = catalog.sources.path("outside");
         fs::write(&file, "export default {}").unwrap();
         assert!(
             catalog
@@ -1284,7 +1281,7 @@ mod tests {
         {
             let (mut doc, mut catalog) = with_starter(paths.read().unwrap());
             let source = r##"export default {
-              name: "Message", category: "Typography", tags: ["Caption"],
+              name: "Message", tags: ["Caption"],
               icon: `<svg viewBox="0 0 8 8"><path d="M0 0H8V8Z" fill="currentColor"/></svg>`,
               description: "Edit labels", accent: "#abcdef", config: { code: "1" },
               display: () => [ui.textEditor("code", { language: "javascript" })]

@@ -34,11 +34,9 @@ function button(w, value, driven) {
   const action = momentary ? ui.hold(binding) : toggle ? ui.flip(binding) : ui.increment(binding);
   const colors = buttonColors(w.color);
   if (face) {
-    const image =
-      face.type === "surface" ? face.root : { image: face, style: { size: { width: "100%", height: "100%" } } };
     const root = gp.div().cursor("pointer").onPress(action).build(face.width, face.height);
     root.children = [
-      image,
+      face.root,
       gp.div().absolute().inset(0).rounded(nodeCorners.display).hover({ bg: "#ffffff16" }).build(face.width, face.height),
     ];
     return { type: "surface", width: face.width, height: face.height, grow: false, root };

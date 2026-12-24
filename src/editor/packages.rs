@@ -782,7 +782,6 @@ mod tests {
         let mut fork = catalog(&other);
         assert!(fork.sources.writable("local-copy#scale"));
         assert!(fork.entries["local-copy#scale"].rejected.is_none());
-        assert!(fork.sources.project.resolve("scale").is_err());
         fork.manage(&Action::Remove {
             owner: String::new(),
             dependency: package.into(),
@@ -793,7 +792,7 @@ mod tests {
         assert_eq!(fs::read(other.root.join("bun.lock")).unwrap(), locked);
         let reopened = Project::open(&other.root).unwrap();
         assert!(!reopened.packages.contains_key(package));
-        assert_eq!(reopened.resolve("scale").unwrap(), "local-copy#scale");
+        assert!(reopened.nodes.contains_key("local-copy#scale"));
     }
 
     #[test]
@@ -874,7 +873,7 @@ mod tests {
     fn missing_library_preserves_config_and_wires_until_it_returns() {
         let (_folder, paths) = project();
         let (mut doc, mut library) = Catalog::open(paths.read().unwrap()).unwrap();
-        let saved = json!({"version":1,"graph":{"nodes":[
+        let saved = json!({"graph":{"nodes":[
             {"id":"a","kind":"missing#source","config":{"n":42}},
             {"id":"b","kind":"missing#sink","config":{"caption":"kept"}}
         ],"connections":[{"from":{"node":"a","port":"value"},"to":{"node":"b","port":"n"}}]}});
@@ -933,7 +932,7 @@ mod tests {
         fs::create_dir(paths.root.join("nodes")).unwrap();
         fs::write(paths.root.join("nodes/sink.js"),r#"
             export default {inputs:{n:number()},outputs:{result:number()},execute:({inputs})=>({result:inputs.n??7})};"#).unwrap();
-        let saved = json!({"version":1,"graph":{"nodes":[
+        let saved = json!({"graph":{"nodes":[
             {"id":"a","kind":"broken#source","config":{"n":21}},
             {"id":"b","kind":"sink","config":{}}
         ],"connections":[{"from":{"node":"a","port":"value"},"to":{"node":"b","port":"n"}}]}});
@@ -1102,7 +1101,7 @@ mod tests {
             dependency: "numbers".into(),
         })
         .unwrap();
-        let workspace: Workspace = serde_json::from_value(json!({"version":1,"graph":{"nodes":[
+        let workspace: Workspace = serde_json::from_value(json!({"graph":{"nodes":[
             {"id":"value","kind":"numbers#start","config":{"n":41}},{"id":"sink","kind":"sink"}
         ],"connections":[{"from":{"node":"value","port":"n"},"to":{"node":"sink","port":"n"}}]}}))
         .unwrap();

@@ -8,7 +8,7 @@ use std::{
     path::{Component, Path, PathBuf},
 };
 
-const MARKS: [&str; 4] = ["package.json", "nodes", "library", USUAL];
+const MARKS: [&str; 3] = ["package.json", "nodes", USUAL];
 const ENTRIES: usize = 20_000;
 const BYTES: u64 = 4 << 30;
 
@@ -430,7 +430,7 @@ pub(in crate::editor) mod tests {
             .iter()
             .map(|id| serde_json::json!({"id": id, "kind": "k"}))
             .collect();
-        serde_json::json!({"version": 1, "graph": {"nodes": nodes}}).to_string()
+        serde_json::json!({"graph": {"nodes": nodes}}).to_string()
     }
 
     #[test]

@@ -74,8 +74,7 @@ impl<'a> Kinds<'a> {
     }
 
     fn find(&self, stem: &str) -> Option<(&'a str, &'a NodeKind)> {
-        let current = self.project.resolve(stem).unwrap_or(stem);
-        self.stems.get(current).copied()
+        self.stems.get(stem).copied()
     }
 
     pub fn key(&self, stem: &str) -> Option<&'a str> {

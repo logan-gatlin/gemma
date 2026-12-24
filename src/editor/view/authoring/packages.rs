@@ -665,18 +665,7 @@ impl Editor {
                     owner.is_empty() || project.packages.get(owner).is_some_and(|p| p.editable),
                 )
             }
-            Destination::New => (
-                root.join(
-                    if root.join("library").is_dir() && !root.join("package.json").is_file() {
-                        "library"
-                    } else {
-                        "nodes"
-                    },
-                )
-                .join("draft.js"),
-                String::new(),
-                true,
-            ),
+            Destination::New => (root.join("nodes/draft.js"), String::new(), true),
             Destination::NewIn(name) => (
                 project.packages.get(name)?.dir.join("draft.js"),
                 name.clone(),

@@ -1,3 +1,5 @@
+#[cfg(test)]
+use super::workspace::Workspace;
 use super::{disk::Seen, packages, projects};
 use gemma::{Project, Scripts, project::module_file};
 use regex::Regex;
@@ -20,7 +22,6 @@ pub(super) struct Sources {
     imports: BTreeMap<PathBuf, Option<Vec<u8>>>,
     pub nodes: BTreeMap<String, String>,
     pub read_errors: BTreeMap<String, String>,
-    pub library: PathBuf,
 }
 
 impl Sources {
@@ -65,7 +66,7 @@ impl Sources {
         {
             return package.dir.join(format!("{id}.js"));
         }
-        self.library.join(format!("{stem}.js"))
+        self.project.root.join(format!("nodes/{stem}.js"))
     }
 
     pub fn writable(&self, stem: &str) -> bool {
@@ -134,7 +135,6 @@ impl Paths {
                     dir.join("package.json").is_file()
                         || dir.join("workspace.json").is_file()
                         || dir.join("nodes").is_dir()
-                        || dir.join("library").is_dir()
                 })
             })?;
         Some(Self { root })
@@ -147,9 +147,7 @@ impl Paths {
                 .ok()
                 .and_then(|exe| exe.parent().map(Path::to_owned))
                 .filter(|dir| {
-                    dir.join("package.json").is_file()
-                        || dir.join("library").is_dir()
-                        || !checkout.join("src/prelude.js").is_file()
+                    dir.join("package.json").is_file() || !checkout.join("src/prelude.js").is_file()
                 })
                 .unwrap_or(checkout);
             Self { root }
@@ -193,11 +191,7 @@ impl Paths {
         file.ancestors()
             .skip(1)
             .take_while(|dir| dir.parent().is_some() && home != Some(dir))
-            .find(|dir| {
-                dir.join("package.json").is_file()
-                    || dir.join("nodes").is_dir()
-                    || dir.join("library").is_dir()
-            })
+            .find(|dir| dir.join("package.json").is_file() || dir.join("nodes").is_dir())
             .map(Path::to_owned)
     }
 
@@ -205,13 +199,21 @@ impl Paths {
     pub fn fixture() -> (tempfile::TempDir, Self) {
         let folder = tempfile::tempdir_in("target").unwrap();
         let root = folder.path().canonicalize().unwrap();
-        let library = root.join("library");
-        fs::create_dir_all(&library).unwrap();
+        let nodes = root.join("nodes");
+        fs::create_dir_all(root.join("own")).unwrap();
+        fs::create_dir_all(&nodes).unwrap();
+        fs::write(root.join("own/package.json"), r#"{"name":"@gemma/core"}"#).unwrap();
+        fs::write(root.join("package.json"), r#"{"workspaces":["own"]}"#).unwrap();
+        fs::write(
+            root.join("workspace.json"),
+            Workspace::bare().text().unwrap(),
+        )
+        .unwrap();
         let project = Project::open(env!("CARGO_MANIFEST_DIR")).unwrap();
         for pkg in project.packages.values() {
             let shared = format!("shared/{}", pkg.name);
             for module in &pkg.modules {
-                let path = library
+                let path = nodes
                     .join(&shared)
                     .join(module.strip_prefix(&pkg.dir).unwrap());
                 fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -219,18 +221,18 @@ impl Paths {
             }
             let fonts = pkg.dir.join("fonts");
             if fonts.is_dir() {
-                packages::copy_package(&fonts, &library.join(&shared).join("fonts")).unwrap();
+                packages::copy_package(&fonts, &nodes.join(&shared).join("fonts")).unwrap();
             }
             for (key, path) in &pkg.nodes {
                 let source = fs::read_to_string(path)
                     .unwrap()
                     .replace("from \"./", &format!("from \"./{shared}/"));
-                fs::write(library.join(format!("{key}.js")), source).unwrap();
+                fs::write(nodes.join(format!("{key}.js")), source).unwrap();
             }
         }
         let libraries = concat!(env!("CARGO_MANIFEST_DIR"), "/libraries/*");
         let names = serde_json::json!({"compilerOptions":{"paths":{"@gemma/*":[libraries]}}});
-        fs::write(library.join("tsconfig.json"), names.to_string()).unwrap();
+        fs::write(nodes.join("tsconfig.json"), names.to_string()).unwrap();
         (folder, Self { root })
     }
 
@@ -330,11 +332,6 @@ impl Paths {
                 read(&prelude)?
             } else {
                 gemma::embedded_prelude().into()
-            },
-            library: if root.join("library").is_dir() && !root.join("package.json").exists() {
-                root.join("library")
-            } else {
-                root.join("nodes")
             },
             project: Arc::new(project),
             nodes: BTreeMap::new(),
@@ -483,7 +480,7 @@ mod tests {
         };
         make("outer/nodes");
         make("outer/sets/live");
-        make("inner/deep/library");
+        make("inner/deep/nodes");
         make("inner/deep/songs");
         make("plain");
         fs::write(top.join("inner/package.json"), "{}").unwrap();
@@ -520,7 +517,7 @@ mod tests {
     #[test]
     fn the_watched_paths_cover_every_edit_that_changes_the_sources() {
         let (_folder, Paths { root }) = Paths::fixture();
-        fs::remove_dir_all(root.join("library")).unwrap();
+        fs::remove_dir_all(root.join("nodes")).unwrap();
         let write = |path: &str, text: &str| {
             let path = root.join(path);
             fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -665,7 +662,7 @@ mod tests {
     #[test]
     fn an_edit_is_passed_on_once_after_it_settles() {
         let (_folder, paths) = Paths::fixture();
-        let file = paths.root.join("library/own.js");
+        let file = paths.root.join("nodes/own.js");
         fs::write(&file, "one").unwrap();
         let first = paths.read().unwrap();
         let (stop, stopped) = mpsc::channel();

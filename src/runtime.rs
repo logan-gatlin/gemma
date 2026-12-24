@@ -118,7 +118,6 @@ pub struct Metadata {
     pub tags: Vec<String>,
     pub icon: String,
     pub accent: u32,
-    #[serde(default)]
     pub housing: Housing,
     pub delay: Option<String>,
     pub retain_on_disconnect: Option<String>,

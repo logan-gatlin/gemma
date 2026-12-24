@@ -979,7 +979,7 @@ impl Render for Editor {
             .when(
                 shut > 0. && !self.authoring.editing() && self.film.is_none(),
                 |s| {
-                    s.child(self.top_bar(view, cx).opacity(shut))
+                    s.child(self.top_bar(cx).opacity(shut))
                         .children(menu)
                         .children(file_panel.map(|panel| panel.opacity(shut)))
                 },

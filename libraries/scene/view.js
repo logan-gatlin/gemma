@@ -57,7 +57,6 @@ export function cameraFault(settings) {
   const { eye, target, up } = settings;
   if (!eye) return "No position";
   if (!target) return "No target";
-  if (!up) return "No up";
   if (!aim(eye, target, up)) return "Position is on target";
   return lensFault(settings);
 }

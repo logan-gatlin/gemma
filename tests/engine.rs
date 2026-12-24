@@ -83,27 +83,6 @@ async fn vector_validates_lengths_at_the_call_site() {
     assert_eq!(outputs["x"], json!([]));
 }
 
-#[test]
-fn color_picker_loads_saved_colors_without_the_model_selector() {
-    for (model, sample) in [
-        ("RGB", json!([0, 1, 0])),
-        ("HSV", json!([120, 100, 100])),
-        ("HSL", json!([120, 100, 50])),
-    ] {
-        let g = graph(
-            json!({"nodes":[{"id":"c","kind":"@gemma/basics#color","config":{"model":model,"color":sample,"alpha":true,"opacity":0.4}}]}),
-        );
-        let config = &g.nodes[0].config;
-        assert!(!config.contains_key("model"));
-        assert_eq!(
-            serde_json::from_value::<[f64; 3]>(config["color"].clone()).unwrap(),
-            [0., 1., 0.]
-        );
-        assert_eq!(config["opacity"], 0.4);
-        assert_eq!(config["alpha"], true);
-    }
-}
-
 #[tokio::test]
 async fn mix_grows_with_rgb_and_rgba_wires() {
     let (mut engine, mut graph) = mixer();
@@ -2366,7 +2345,7 @@ async fn mix_weights_follow_input_indices_and_ignore_null_values() {
     let (mut engine, mut graph) = mixer();
     graph.nodes[0]
         .config
-        .insert("weights".into(), json!([3, 1]));
+        .insert("weights".into(), json!({"in0":3, "in1":1}));
     assert_eq!(
         engine.compile(&graph).unwrap().run().unwrap()["blend"]["mean"],
         json!([0.75, 0, 0.25])
@@ -2378,9 +2357,9 @@ async fn mix_weights_follow_input_indices_and_ignore_null_values() {
     ]);
     let mut config = Values::new();
     for (weights, expected) in [
-        (json!([3, 100]), json!([0.25, 0, 0.75])),
-        (json!([0, 100, 0]), json!([0.5, 0, 0.5])),
-        (json!([0, 0, 1]), json!([1, 0, 0])),
+        (json!({"in0":3, "in1":100}), json!([0.25, 0, 0.75])),
+        (json!({"in0":0, "in1":100, "in2":0}), json!([0.5, 0, 0.5])),
+        (json!({"in0":0, "in1":0, "in2":1}), json!([1, 0, 0])),
     ] {
         config.insert("weights".into(), weights);
         assert_eq!(
@@ -2390,7 +2369,13 @@ async fn mix_weights_follow_input_indices_and_ignore_null_values() {
             expected
         );
     }
-    for bad in [json!(-1), json!([1, -1]), json!([null]), json!(["1"])] {
+    for bad in [
+        json!(-1),
+        json!([1]),
+        json!({"in0":-1}),
+        json!({"in0":null}),
+        json!({"in0":"1"}),
+    ] {
         config.insert("weights".into(), bad);
         assert!(engine.resolve("@gemma/graphics#mix", &config).is_err());
     }
@@ -2506,13 +2491,6 @@ async fn minimal_modules_get_defaults_while_explicit_contracts_remain_checked() 
         .unwrap();
     assert!(engine.execute("stub", &empty, &empty).unwrap()["p"].is_null());
     assert!(engine.metadata("stub").unwrap().icon.starts_with("<svg"));
-    for (i, category) in ["'Sources'", "''", "42", "null", "{}"].iter().enumerate() {
-        let source = format!("export default {{ category: {category} }}");
-        engine
-            .register(&format!("older-{i}"), source)
-            .await
-            .unwrap();
-    }
     for source in [
         "export default { tags: [2] }",
         "export default { description: false }",

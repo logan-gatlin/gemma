@@ -305,6 +305,10 @@ pub fn project_root() -> std::path::PathBuf {
     sources::Paths::local().root
 }
 
+pub fn graph(path: &std::path::Path) -> Result<gemma::Graph, String> {
+    Ok(workspace::Workspace::read(path)?.graph)
+}
+
 pub struct Editor {
     worker: Worker,
     focus: FocusHandle,
@@ -340,7 +344,6 @@ pub struct Editor {
     tray: view::Tray,
     menu: view::Menu,
     variants: view::Variants,
-    conversion: Vec<String>,
     authoring: view::Authoring,
     files: files::Files,
     remembered: Option<std::path::PathBuf>,
@@ -461,7 +464,6 @@ impl Editor {
             tray: view::Tray::new(window, cx),
             menu: Default::default(),
             variants: Default::default(),
-            conversion: Vec::new(),
             authoring: view::Authoring::new(window, cx),
             files: Default::default(),
             remembered: None,

@@ -128,7 +128,6 @@ impl Parts {
             connections: (*self.connections).clone(),
             groups: (*self.groups).clone(),
             retained_types: (*self.retained_types).clone(),
-            notes: vec![],
         }
     }
 
@@ -147,8 +146,6 @@ impl Parts {
         catalog: &mut Catalog,
     ) -> Result<Vec<String>, String> {
         let mut graph = self.graph();
-        workspace::apply_names(&mut graph, catalog)?;
-        graph.notes.clear();
         let next_id = workspace::find_kinds(&mut graph, doc, catalog)?;
         for node in &graph.nodes {
             catalog.ensure(doc, &node.kind)?;

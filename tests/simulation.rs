@@ -36,43 +36,6 @@ fn graph(nodes: Value, wires: &[(&str, &str, &str, &str)]) -> Graph {
         .unwrap()
 }
 
-#[test]
-fn legacy_capture_wires_and_globals_follow_the_held_output_only() {
-    let mut graph: Graph = serde_json::from_value(json!({
-        "nodes":[
-            {"id":"now","kind":"@gemma/signals#time"},
-            {"id":"last","kind":"@gemma/signals#capture-time","config":{"clock":7}},
-            {"id":"other","kind":"@gemma/signals#time"}
-        ],
-        "bindings":{"last":{"clock":null,"enabled":"Beat"}},
-        "connections":[
-            {"from":{"node":"now","port":"time"},"to":{"node":"last","port":"clock"}},
-            {"from":{"node":"last","port":"time"},"to":{"node":"other","port":"time"}}
-        ],
-        "globals":{"Stamp":{"node":"last","port":"time"}}
-    }))
-    .unwrap();
-    assert_eq!(graph.nodes[0].kind, "@gemma/motion#clock");
-    assert_eq!(graph.nodes[1].kind, "@gemma/signals#sample");
-    assert_eq!(graph.nodes[3].kind, "@gemma/signals#delay");
-    assert_eq!(graph.nodes[3].config["ms"], 0);
-    assert_eq!(graph.connections[0].from.port, "value");
-    assert_eq!(graph.connections[0].to.node, "last-clock");
-    assert_eq!(graph.connections[1].from.node, "last");
-    assert_eq!(graph.connections[1].from.port, "value");
-    assert_eq!(graph.connections[2].from.node, "last-clock");
-    assert_eq!(graph.connections[2].to.node, "last");
-    assert_eq!(
-        std::mem::take(&mut graph.notes),
-        [
-            "last.trigger used the name Beat, but no output had it.",
-            "The name Stamp is gone. It stood for last.value."
-        ]
-    );
-    let saved = serde_json::to_value(&graph).unwrap();
-    assert_eq!(serde_json::from_value::<Graph>(saved).unwrap(), graph);
-}
-
 #[tokio::test]
 async fn feedback_requires_a_finite_shape_and_checks_the_return_connection() {
     let mut engine = library(&["delay", "repeat", "switch", "fixed"]).await;
@@ -918,7 +881,7 @@ async fn recursive_objects_are_rejected_but_shared_subshapes_are_finite() {
 }
 
 #[tokio::test]
-async fn a_name_from_an_older_file_follows_the_rules_of_a_cable() {
+async fn a_loop_needs_a_delay_and_an_output_that_fits() {
     let mut engine = library(&["delay"]).await;
     engine
         .register(
@@ -937,9 +900,10 @@ async fn a_name_from_an_older_file_follows_the_rules_of_a_cable() {
             {"id":"f","kind":"inc"},{"id":"other","kind":"inc"},
             {"id":"d","kind":"delay","config":{"ms":1}}
           ],
-          "globals":{"Return":{"node":node,"port":port}},
-          "bindings":{"f":{"x":"Return"}},
-          "connections":[{"from":{"node":"f","port":"y"},"to":{"node":"d","port":"value"}}]
+          "connections":[
+            {"from":{"node":"f","port":"y"},"to":{"node":"d","port":"value"}},
+            {"from":{"node":node,"port":port},"to":{"node":"f","port":"x"}}
+          ]
         }))
         .unwrap()
     };
@@ -1466,52 +1430,6 @@ async fn a_stateful_integrator_accounts_for_each_microsecond_once() {
     assert_eq!(live.results()["clock"]["total"], 1000000);
 }
 
-#[test]
-fn split_legacy_clock_keeps_live_and_captured_outputs_separate() {
-    let mut g: Graph = serde_json::from_value(json!({
-        "simulation_hz": 1000,
-        "nodes":[
-            {"id":"clock","kind":"@gemma/signals#time"},
-            {"id":"clock-clock","kind":"@gemma/signals#boolean"},
-            {"id":"edge","kind":"@gemma/signals#pulse-window","config":{"start":0.039,"width":2}},
-            {"id":"sink","kind":"@gemma/signals#delay","config":{"ms":0}}
-        ],
-        "connections":[
-            {"from":{"node":"edge","port":"value"},"to":{"node":"clock","port":"enabled"}},
-            {"from":{"node":"clock","port":"time"},"to":{"node":"sink","port":"value"}}
-        ],
-        "globals":{"Stamp":{"node":"clock","port":"captured"},"Now":{"node":"clock","port":"time"}}
-    }))
-    .unwrap();
-    assert_eq!(g.connections[1].from.node, "clock-clock_");
-    assert_eq!(
-        std::mem::take(&mut g.notes),
-        [
-            "The name Now is gone. It stood for clock-clock_.value.",
-            "The name Stamp is gone. It stood for clock.value."
-        ]
-    );
-    assert_eq!(
-        serde_json::from_value::<Graph>(serde_json::to_value(&g).unwrap()).unwrap(),
-        g
-    );
-    let project = gemma::Project::open(env!("CARGO_MANIFEST_DIR")).unwrap();
-    let engine = project.engine(&g).unwrap();
-    let mut live = engine.live(&g).unwrap();
-    let ids = ["clock".into(), "sink".into()];
-    g.nodes[2].config.insert("startPressed".into(), true.into());
-    live.update(&g).unwrap();
-    live.refresh_at(&ids, ms(0)).unwrap();
-    g.nodes[2]
-        .config
-        .insert("startPressed".into(), false.into());
-    live.update(&g).unwrap();
-    live.refresh_at(&ids, ms(100)).unwrap();
-    let end = live.results();
-    assert_eq!(end["sink"]["value"], 0.1);
-    assert_eq!(end["clock"]["value"], 0.039);
-}
-
 #[tokio::test]
 async fn direct_forwarded_transformed_and_delayed_clocks_sample_the_same_tick() {
     let mut engine = library(&[
@@ -1536,9 +1454,9 @@ async fn direct_forwarded_transformed_and_delayed_clocks_sample_the_same_tick() 
         )
         .await
         .unwrap();
-    let g: Graph = serde_json::from_value(json!({
-      "simulation_hz": 1000,
-      "nodes":[
+    let g = graph(
+        json!([
+        {"id":"time","kind":"@gemma/motion#clock"},
         {"id":"clock","kind":"relay"},
         {"id":"scale","kind":"scale"},
         {"id":"zero","kind":"delay","config":{"ms":0}},
@@ -1549,26 +1467,28 @@ async fn direct_forwarded_transformed_and_delayed_clocks_sample_the_same_tick() 
         {"id":"alias","kind":"sample"},{"id":"h","kind":"hold"},
         {"id":"before","kind":"previous"},{"id":"n","kind":"counter"},
         {"id":"bit","kind":"sample"},{"id":"delayed","kind":"sample"}
-      ],
-      "globals":{"Double":{"node":"scale","port":"v"},"Gate":{"node":"window","port":"value"}},
-      "bindings":{
-        "clock":{"value":"Time"},"direct":{"value":"Time","trigger":"Gate"},
-        "via":{"trigger":"Gate"},"alias":{"value":"Double","trigger":"Gate"},
-        "bit":{"trigger":"Gate"},"h":{"value":"Double","enabled":"Gate"},
-        "delayed":{"trigger":"Gate"}
-      },
-      "connections":[
-        {"from":{"node":"clock","port":"value"},"to":{"node":"scale","port":"x"}},
-        {"from":{"node":"clock","port":"value"},"to":{"node":"zero","port":"value"}},
-        {"from":{"node":"zero","port":"value"},"to":{"node":"via","port":"value"}},
-        {"from":{"node":"clock","port":"value"},"to":{"node":"late","port":"value"}},
-        {"from":{"node":"late","port":"value"},"to":{"node":"delayed","port":"value"}},
-        {"from":{"node":"scale","port":"brief"},"to":{"node":"bit","port":"value"}},
-        {"from":{"node":"scale","port":"brief"},"to":{"node":"n","port":"count"}},
-        {"from":{"node":"scale","port":"v"},"to":{"node":"before","port":"value"}}
-      ]
-    }))
-    .unwrap();
+        ]),
+        &[
+            ("time", "value", "clock", "value"),
+            ("time", "value", "direct", "value"),
+            ("window", "value", "direct", "trigger"),
+            ("window", "value", "via", "trigger"),
+            ("scale", "v", "alias", "value"),
+            ("window", "value", "alias", "trigger"),
+            ("window", "value", "bit", "trigger"),
+            ("scale", "v", "h", "value"),
+            ("window", "value", "h", "enabled"),
+            ("window", "value", "delayed", "trigger"),
+            ("clock", "value", "scale", "x"),
+            ("clock", "value", "zero", "value"),
+            ("zero", "value", "via", "value"),
+            ("clock", "value", "late", "value"),
+            ("late", "value", "delayed", "value"),
+            ("scale", "brief", "bit", "value"),
+            ("scale", "brief", "n", "count"),
+            ("scale", "v", "before", "value"),
+        ],
+    );
     let mut plan = engine.compile(&g).unwrap();
     for t in [100, 40, 39, 40, 41, 100] {
         let values = plan.run_at(ms(t)).unwrap();
@@ -1989,46 +1909,6 @@ async fn a_wired_zero_delay_passes_through_even_during_off_grid_reads() {
     for (us, value) in [(39900, 0.039), (40700, 0.04), (100, 0.), (2000, 0.002)] {
         let values = plan.run_at(Duration::from_micros(us)).unwrap();
         assert_eq!(values["d"]["value"].as_f64(), Some(value));
-    }
-}
-
-#[test]
-fn pulse_preserves_the_waveform_and_legacy_grayscale_connections() {
-    let mut g: Graph = serde_json::from_value(json!({
-        "nodes":[
-            {"id":"p","kind":"@gemma/signals#pulse"},
-            {"id":"channel","kind":"@gemma/signals#previous"},
-            {"id":"gray","kind":"@gemma/signals#delay","config":{"ms":0}},
-            {"id":"blue","kind":"@gemma/signals#delay","config":{"ms":0}}
-        ],
-        "globals":{"Gray":{"node":"p","port":"color"},"Blue":{"node":"p","port":"color.b"}},
-        "bindings":{"gray":{"value":"Gray"},"blue":{"value":"Blue"}},
-        "connections":[{"from":{"node":"p","port":"color.r"},"to":{"node":"channel","port":"value"}}]
-    })).unwrap();
-    assert_eq!(g.connections[0].from.port, "value");
-    assert_eq!(
-        std::mem::take(&mut g.notes),
-        [
-            "The name Blue is gone. A cable from p.value takes its place.",
-            "The name Gray is gone. A cable from p-rgb.value takes its place."
-        ]
-    );
-    assert_eq!(
-        serde_json::from_value::<Graph>(serde_json::to_value(&g).unwrap()).unwrap(),
-        g
-    );
-    let project = gemma::Project::open(env!("CARGO_MANIFEST_DIR")).unwrap();
-    let mut engine = project.engine(&g).unwrap();
-    let mut plan = engine.compile(&g).unwrap();
-    let outputs = &plan.interfaces()["p"].outputs;
-    assert_eq!(outputs.len(), 1);
-    assert_eq!(outputs["value"], Shape::Number);
-    for (t, expected) in [(0, 0.), (500, 0.5), (1000, 1.), (1500, 0.5), (2000, 0.)] {
-        let sample = plan.run_at(ms(t)).unwrap();
-        let value = &sample["p"]["value"];
-        assert!((value.as_f64().unwrap() - expected).abs() < 1e-10);
-        assert_eq!(&sample["blue"]["value"], value);
-        assert_eq!(sample["gray"]["value"], json!([value, value, value]));
     }
 }
 

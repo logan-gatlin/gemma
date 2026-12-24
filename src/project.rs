@@ -1,5 +1,4 @@
-use crate::{Endpoint, Engine, Error, Graph, Values, bun_command, graph::current_kind};
-use serde::Deserialize;
+use crate::{Engine, Error, Graph, bun_command};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::{
@@ -43,8 +42,6 @@ pub struct Package {
     pub editable: bool,
     pub dependencies: BTreeMap<String, String>,
     pub nodes: BTreeMap<String, PathBuf>,
-    renames: BTreeMap<String, Rename>,
-    retired: BTreeMap<String, Retired>,
     pub modules: BTreeSet<PathBuf>,
 }
 
@@ -67,73 +64,6 @@ impl Label {
                 .or_else(|| line(&manifest["description"]))
                 .unwrap_or_default(),
         }
-    }
-}
-
-#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
-#[serde(deny_unknown_fields)]
-struct Rename {
-    to: Option<String>,
-    #[serde(default)]
-    inputs: BTreeMap<String, String>,
-    #[serde(default)]
-    outputs: BTreeMap<String, String>,
-}
-
-#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
-#[serde(deny_unknown_fields)]
-struct Retired {
-    #[serde(default)]
-    inputs: BTreeSet<String>,
-    #[serde(default)]
-    outputs: BTreeSet<String>,
-    #[serde(default)]
-    evidence: BTreeSet<String>,
-    set: Values,
-}
-
-impl Retired {
-    fn mark(&self, kind: &str, graph: &mut Graph) {
-        let nodes = || graph.nodes.iter().filter(|n| n.kind == kind);
-        if nodes().any(|n| self.set.keys().any(|key| n.config.contains_key(key))) {
-            return;
-        }
-        let ids: BTreeSet<_> = nodes().map(|n| n.id.as_str()).collect();
-        let on = |end: &Endpoint, ports: &BTreeSet<String>| {
-            ports.contains(&end.port) && ids.contains(end.node.as_str())
-        };
-        let mut wires = graph.connections.iter();
-        let old = wires.any(|c| on(&c.to, &self.inputs) || on(&c.from, &self.outputs));
-        let mut wires = graph.connections.iter();
-        let known = self.evidence.is_empty()
-            || wires.any(|c| on(&c.to, &self.evidence))
-            || nodes().any(|n| self.evidence.iter().any(|key| n.config.contains_key(key)));
-        if !old || !known {
-            return;
-        }
-        for node in graph.nodes.iter_mut().filter(|n| n.kind == kind) {
-            node.config.extend(self.set.clone());
-        }
-    }
-}
-
-impl Rename {
-    fn validate(&self) -> Result<(), String> {
-        for ports in [&self.inputs, &self.outputs] {
-            let mut targets = BTreeSet::new();
-            for (old, new) in ports {
-                if old.is_empty()
-                    || new.is_empty()
-                    || ports.contains_key(new)
-                    || !targets.insert(new)
-                {
-                    return Err(format!(
-                        "expected distinct old and current names for {old:?} -> {new:?}"
-                    ));
-                }
-            }
-        }
-        Ok(())
     }
 }
 
@@ -350,12 +280,9 @@ impl Project {
             root,
             ..Self::default()
         };
-        for folder in ["nodes", "library"] {
-            let dir = project.root.join(folder);
-            used.insert(dir.clone());
-            if !dir.is_dir() {
-                continue;
-            }
+        let dir = project.root.join("nodes");
+        used.insert(dir.clone());
+        if dir.is_dir() {
             let entries = fs::read_dir(&dir).map_err(|e| e.to_string())?;
             for entry in entries {
                 let path = entry.map_err(|e| e.to_string())?.path();
@@ -409,7 +336,7 @@ impl Project {
     }
 
     fn add_built_in(&mut self, used: &mut BTreeSet<PathBuf>) -> Result<(), String> {
-        let Some(folder) = libraries().filter(|_| !self.root.join("library").is_dir()) else {
+        let Some(folder) = libraries() else {
             return Ok(());
         };
         let mut found = vec![];
@@ -452,26 +379,6 @@ impl Project {
         let project = self;
         let name = manifest["name"].as_str().unwrap_or(key).to_owned();
         let nodes = declarations(&dir, manifest)?;
-        let renames: BTreeMap<String, Rename> = manifest["gemma"]
-            .get("renames")
-            .cloned()
-            .map(serde_json::from_value)
-            .transpose()
-            .map_err(|e| format!("{}: gemma.renames: {e}", dir.display()))?
-            .unwrap_or_default();
-        for (id, rule) in &renames {
-            rule.validate().map_err(|e| format!("{key}#{id}: {e}"))?;
-            if rule.to.is_some() && nodes.contains_key(id) {
-                return Err(format!("{key}#{id} is still declared in gemma.nodes"));
-            }
-        }
-        let retired: BTreeMap<String, Retired> = manifest["gemma"]
-            .get("retired")
-            .cloned()
-            .map(serde_json::from_value)
-            .transpose()
-            .map_err(|e| format!("{}: gemma.retired: {e}", dir.display()))?
-            .unwrap_or_default();
         for (id, path) in &nodes {
             project.nodes.insert(format!("{key}#{id}"), path.clone());
         }
@@ -491,8 +398,6 @@ impl Project {
                 dir,
                 editable,
                 nodes,
-                renames,
-                retired,
                 modules: shared,
                 version: manifest["version"].as_str().unwrap_or("").into(),
                 dependencies: dependencies(
@@ -558,106 +463,6 @@ impl Project {
         Ok(())
     }
 
-    pub fn resolve(&self, key: &str) -> Result<&str, String> {
-        if let Some((key, _)) = self.nodes.get_key_value(key) {
-            return Ok(key);
-        }
-        let current = current_kind(key);
-        let mut matches = self.nodes.keys().filter(|id| {
-            current_kind(id) == current || id.split_once('#').is_some_and(|(_, node)| node == key)
-        });
-        let found = matches
-            .next()
-            .ok_or_else(|| format!("Missing node {key}"))?;
-        if matches.next().is_some() {
-            return Err(format!(
-                "Ambiguous node {key}. Use a package-qualified name."
-            ));
-        }
-        Ok(found)
-    }
-
-    pub fn is_retired_kind(&self, key: &str) -> bool {
-        current_kind(key) != key
-            || key.split_once('#').is_some_and(|(package, id)| {
-                self.packages
-                    .get(package)
-                    .and_then(|p| p.renames.get(id))
-                    .is_some_and(|rule| rule.to.is_some())
-            })
-    }
-
-    pub fn apply_renames(&self, graph: &mut Graph) -> Result<(), String> {
-        self.rename(graph)?;
-        for (name, package) in &self.packages {
-            for (id, rule) in &package.retired {
-                if package.nodes.contains_key(id) {
-                    rule.mark(&format!("{name}#{id}"), graph);
-                }
-            }
-        }
-        Ok(())
-    }
-
-    fn rename(&self, graph: &mut Graph) -> Result<(), String> {
-        let rule = |kind: &str| {
-            let (name, id) = kind.split_once('#')?;
-            let (name, package) = self.packages.get_key_value(name)?;
-            let (id, rule) = package.renames.get_key_value(id)?;
-            Some((name, package, id, rule))
-        };
-        let mut rules = BTreeMap::new();
-        for node in &graph.nodes {
-            let found = rule(&node.kind).or_else(|| rule(&current_kind(&node.kind)));
-            let Some((name, package, id, rule)) = found else {
-                continue;
-            };
-            let target = rule.to.as_deref().unwrap_or(id);
-            if !package.nodes.contains_key(target) {
-                return Err(format!(
-                    "{}: missing rename target {name}#{target}",
-                    node.kind
-                ));
-            }
-            for (old, new) in &rule.inputs {
-                if node.config.contains_key(old) && node.config.contains_key(new) {
-                    return Err(format!("{} has settings for both {old} and {new}", node.id));
-                }
-            }
-            rules.insert(node.id.clone(), (format!("{name}#{target}"), rule));
-        }
-        if rules.is_empty() {
-            return Ok(());
-        }
-        for wire in &mut graph.connections {
-            if let Some((_, rule)) = rules.get(&wire.to.node)
-                && let Some(port) = rule.inputs.get(&wire.to.port)
-            {
-                wire.to.port.clone_from(port);
-            }
-            if let Some((_, rule)) = rules.get(&wire.from.node)
-                && let Some(port) = rule.outputs.get(&wire.from.port)
-            {
-                wire.from.port.clone_from(port);
-            }
-        }
-        for node in &mut graph.nodes {
-            let Some((kind, rule)) = rules.remove(&node.id) else {
-                continue;
-            };
-            node.kind = kind;
-            for (old, new) in &rule.inputs {
-                if let Some(value) = node.config.shift_remove(old) {
-                    node.config.insert(new.clone(), value);
-                }
-                if node.pinned_inputs.remove(old) {
-                    node.pinned_inputs.insert(new.clone());
-                }
-            }
-        }
-        Ok(())
-    }
-
     pub fn engine(&self, graph: &Graph) -> Result<Engine, Error> {
         let mut engine = Engine::in_project(&self.root, crate::embedded_prelude(), None)?;
         for node in &graph.nodes {
@@ -669,8 +474,8 @@ impl Project {
     }
 
     pub fn register(&self, engine: &mut Engine, kind: &str) -> Result<(), Error> {
-        let key = self.resolve(kind).map_err(Error::Runtime)?;
-        let path = &self.nodes[key];
+        let path =
+            (self.nodes.get(kind)).ok_or_else(|| Error::Runtime(format!("Missing node {kind}")))?;
         let source = fs::read_to_string(path)
             .map_err(|e| Error::Runtime(format!("{}: {e}", path.display())))?;
         engine.register_at(kind, &source, Some(path))

@@ -473,7 +473,7 @@ fn evaluate(doc: &mut Document, catalog: &mut Catalog, edit: Edit) -> Reply {
 type Replies = asynchronous::UnboundedSender<Reply>;
 const MAX_PENDING: usize = 4096;
 
-const EMPTY: &str = r#"{"version":1,"graph":{"nodes":[],"connections":[]}}"#;
+const EMPTY: &str = r#"{"graph":{"nodes":[]}}"#;
 
 enum Origin {
     Scene(String),
@@ -2076,7 +2076,7 @@ mod tests {
     #[tokio::test]
     async fn saved_workspaces_do_not_depend_on_the_sample_colors() {
         let (folder, paths) = Paths::fixture();
-        let color = folder.path().join("library/color.js");
+        let color = folder.path().join("nodes/color.js");
         let source = std::fs::read_to_string(&color).unwrap().replace(
             "holds: channels,",
             "holds: color => { if (color[0] === 1) throw Error('no red'); return true; },",
@@ -2089,7 +2089,8 @@ mod tests {
             assert_eq!(worker.snapshot.graph.nodes.len(), 3);
             assert!(worker.library["color"].rejected.is_none());
         }
-        let saved = r#"{"version":1,"graph":{"nodes":[{"id":"green","kind":"color","config":{"color":[0,1,0]}}]}}"#;
+        let saved =
+            r#"{"graph":{"nodes":[{"id":"green","kind":"color","config":{"color":[0,1,0]}}]}}"#;
         std::fs::write(folder.path().join("workspace.json"), saved).unwrap();
         let (mut worker, mut events) = Worker::start_at(paths);
         worker.receive(next(&mut events).await).unwrap();
@@ -2107,8 +2108,7 @@ mod tests {
         let scene = |value: u32| {
             let node = serde_json::json!({"id":"n", "kind":"@gemma/basics#number",
                 "config":{"value":value}});
-            serde_json::json!({"version":1, "project":other.root, "graph":{"nodes":[node]}})
-                .to_string()
+            serde_json::json!({"project":other.root, "graph":{"nodes":[node]}}).to_string()
         };
         let checkout = Path::new(env!("CARGO_MANIFEST_DIR"));
         let (mut worker, mut events) = Worker::start_scene(scene(1));
@@ -2134,7 +2134,7 @@ mod tests {
         use std::fs;
         let (folder, paths) = Paths::fixture();
         let file = folder.path().join("workspace.json");
-        let original = r#"{"version":1,"graph":{"nodes":[{"id":"late","kind":"new-source"}]}}"#;
+        let original = r#"{"graph":{"nodes":[{"id":"late","kind":"new-source"}]}}"#;
         fs::write(&file, original).unwrap();
         let (mut worker, mut events) = Worker::start_at(paths);
         worker.receive(next(&mut events).await).unwrap();
@@ -2142,7 +2142,7 @@ mod tests {
         let kind = &worker.snapshot.graph.nodes[0].kind;
         assert!(worker.library[kind].rejected.is_some());
         fs::write(
-            folder.path().join("library/new-source.js"),
+            folder.path().join("nodes/new-source.js"),
             r#"export default {name:"New source",outputs:{v:number()},execute:()=>({v:5})}"#,
         )
         .unwrap();
@@ -2156,7 +2156,7 @@ mod tests {
     async fn a_project_opens_without_what_no_longer_fits_and_says_so() {
         let (folder, paths) = Paths::fixture();
         let file = folder.path().join("workspace.json");
-        let saved = r#"{"version":1,"graph":{
+        let saved = r#"{"graph":{
             "nodes":[{"id":"a","kind":"number","config":{"value":4,"gone":1}},{"id":"b","kind":"math"}],
             "connections":[{"from":{"node":"a","port":"gone"},"to":{"node":"b","port":"a"}}]}}"#;
         std::fs::write(&file, saved).unwrap();
@@ -2183,7 +2183,7 @@ mod tests {
         use std::fs;
         let (folder, paths) = Paths::fixture();
         fs::write(
-            folder.path().join("library/marker.js"),
+            folder.path().join("nodes/marker.js"),
             r#"export default {
               inputs: { value: input(number(), 0) },
               outputs: { value: number() },
@@ -2196,7 +2196,6 @@ mod tests {
         let file = folder.path().join("workspace.json");
         let write = |x, value| {
             let workspace = serde_json::json!({
-                "version":1,
                 "graph":{"nodes":[{"id":"n","kind":"marker","config":{"value":value}}]},
                 "layout":{"positions":{"n":[x,0]}}
             });
@@ -2262,9 +2261,9 @@ mod tests {
         );
 
         for bad in [
-            r#"{"version":1,"graph":"#,
-            r#"{"version":33,"graph":{"nodes":[]}}"#,
-            r#"{"version":1,"graph":{"nodes":[{"id":"n","kind":"number"}],"connections":[{"from":{"node":"missing","port":"value"},"to":{"node":"n","port":"value"}}]}}"#,
+            r#"{"graph":"#,
+            r#"{"name":"gemma"}"#,
+            r#"{"graph":{"nodes":[{"id":"n","kind":"number"}],"connections":[{"from":{"node":"missing","port":"value"},"to":{"node":"n","port":"value"}}]}}"#,
         ] {
             fs::write(&file, bad).unwrap();
             worker.receive(next(&mut events).await).unwrap();
@@ -2276,7 +2275,8 @@ mod tests {
             assert_eq!(fs::read_to_string(&file).unwrap(), bad);
         }
         let swap = folder.path().join("atomic-save");
-        let fixed = r#"{"version":1,"graph":{"nodes":[{"id":"number-20","kind":"number","config":{"value":77}}]}}"#;
+        let fixed =
+            r#"{"graph":{"nodes":[{"id":"number-20","kind":"number","config":{"value":77}}]}}"#;
         fs::write(&swap, fixed).unwrap();
         fs::rename(swap, &file).unwrap();
         worker.receive(next(&mut events).await).unwrap();
@@ -2376,7 +2376,7 @@ mod tests {
         drain(&mut worker, &mut events, &mix).await;
         assert_eq!(mean(&worker), before);
 
-        let saved = r#"{"version":1,"graph":{"nodes":[{"id":"n","kind":"number"}],
+        let saved = r#"{"graph":{"nodes":[{"id":"n","kind":"number"}],
             "groups":[{"id":"group-20","name":"Late","members":["n"]}]}}"#;
         fs::write(&file, saved).unwrap();
         worker.receive(next(&mut events).await).unwrap();
@@ -2392,7 +2392,7 @@ mod tests {
         use crate::editor::display::Widget;
         let (folder, paths) = Paths::fixture();
         std::fs::write(
-            folder.path().join("library/marker.js"),
+            folder.path().join("nodes/marker.js"),
             r#"export default {
               inputs: { value: input(number(), 0) },
               outputs: { value: number() },
@@ -2404,7 +2404,7 @@ mod tests {
         let (mut worker, mut events) = Worker::start_at(paths);
         worker.receive(next(&mut events).await).unwrap();
         drain(&mut worker, &mut events, &[]).await;
-        let clip = r#"{"version":1, "graph":{"nodes":[
+        let clip = r#"{"graph":{"nodes":[
             {"id":"m", "kind":"marker", "config":{"value":7}}]}}"#;
         let paste = Paste {
             name: "duplicate",
@@ -2475,7 +2475,7 @@ mod tests {
         let (folder, paths) = Paths::fixture();
         let hold = folder.path().join("hold");
         std::fs::write(
-            folder.path().join("library/slow.js"),
+            folder.path().join("nodes/slow.js"),
             r#"
             import {existsSync} from "node:fs";
             export default {
@@ -2505,64 +2505,6 @@ mod tests {
         std::fs::remove_file(hold).unwrap();
         drain(&mut worker, &mut events, &["slow-4".into()]).await;
         assert!(["early", "late"].contains(&text(&worker).as_str()));
-    }
-
-    #[tokio::test]
-    async fn names_in_an_older_workspace_become_cables_and_the_old_file_stays() {
-        use std::fs;
-        let (folder, paths) = Paths::fixture();
-        let file = folder.path().join("workspace.json");
-        let old = r#"{"version":1,"graph":{
-            "nodes":[{"id":"n","kind":"number","config":{"value":4}},{"id":"c","kind":"compare"}],
-            "globals":{"Level":{"node":"n","port":"value"}},
-            "bindings":{"c":{"a":"Level", "b":"Lost"}}}}"#;
-        fs::write(&file, old).unwrap();
-        let (mut worker, mut events) = Worker::start_at(paths.clone());
-        let ready = next(&mut events).await;
-        let Reply::Ready {
-            workspace: Ok(layout),
-            ..
-        } = &ready
-        else {
-            panic!("missing workspace")
-        };
-        assert_eq!(
-            layout.notes,
-            [
-                "c.b used the name Lost, but no output had it.",
-                "The name Level is gone. A cable from n.value takes its place.",
-            ]
-        );
-        worker.receive(ready).unwrap();
-        let copy = folder.path().join("workspace.globals.json");
-        assert_eq!(
-            worker.old_copy().as_deref(),
-            copy.file_name().map(Path::new)
-        );
-        drain(&mut worker, &mut events, &["c".into()]).await;
-        let wire = &worker.snapshot.graph.connections[0];
-        assert_eq!(
-            (&wire.from, &wire.to),
-            (&port("n", "value"), &port("c", "a"))
-        );
-        assert!(worker.previews.errors.is_empty());
-        assert_eq!(fs::read_to_string(&file).unwrap(), old);
-        assert!(!copy.exists());
-        worker.save_workspace(Layout::default());
-        drop(worker);
-        assert_eq!(fs::read_to_string(&copy).unwrap(), old);
-
-        let (mut worker, mut events) = Worker::start_at(paths);
-        let ready = next(&mut events).await;
-        assert!(matches!(&ready, Reply::Ready { workspace: Ok(layout), .. }
-            if layout.notes.is_empty()));
-        worker.receive(ready).unwrap();
-        assert_eq!(worker.snapshot.graph.connections.len(), 1);
-        fs::write(&file, old).unwrap();
-        worker.receive(next(&mut events).await).unwrap();
-        worker.request(vec![], None);
-        let reply = next(&mut events).await;
-        assert!(matches!(&reply, Reply::Canvas(layout) if layout.notes.len() == 2));
     }
 
     #[tokio::test]
@@ -2737,7 +2679,7 @@ mod tests {
     async fn tapped(hz: u32, paused: bool, taps: usize) -> (Worker, Duration) {
         let folder = tempfile::tempdir_in("target").unwrap();
         let root = folder.path().to_owned();
-        std::fs::create_dir(root.join("library")).unwrap();
+        std::fs::create_dir(root.join("nodes")).unwrap();
         for (name, source) in [
             (
                 "tap",
@@ -2757,11 +2699,11 @@ mod tests {
                 }"#,
             ),
         ] {
-            std::fs::write(root.join(format!("library/{name}.js")), source).unwrap();
+            std::fs::write(root.join(format!("nodes/{name}.js")), source).unwrap();
         }
         std::fs::write(
             root.join("workspace.json"),
-            serde_json::json!({"version": 1, "graph": {
+            serde_json::json!({"graph": {
                 "simulation_hz": hz,
                 "nodes": [{"id": "b", "kind": "tap"}, {"id": "c", "kind": "count"}],
                 "connections": [{"from": {"node": "b", "port": "on"}, "to": {"node": "c", "port": "on"}}],
@@ -2848,7 +2790,7 @@ mod tests {
     async fn ticks_progress_without_preview_requests_and_send_one_wake() {
         let (folder, paths) = Paths::fixture();
         std::fs::write(
-            folder.path().join("library/timers.js"),
+            folder.path().join("nodes/timers.js"),
             r#"
           export default {
             name:"Timers", stateful:true, outputs:{ticks:number()},
@@ -2911,7 +2853,7 @@ mod tests {
         };
         let (folder, paths) = Paths::fixture();
         std::fs::write(
-            folder.path().join("library/dial.js"),
+            folder.path().join("nodes/dial.js"),
             r#"export default {
               name:"Dial", inputs:{off:boolean()},
               display:({ports}) => [ui.text(ports.off.value ? "off" : String(performance.now()))],
@@ -2970,7 +2912,7 @@ mod tests {
         use std::fs;
         let (folder, paths) = Paths::fixture();
         fs::write(
-            folder.path().join("library/dig.js"),
+            folder.path().join("nodes/dig.js"),
             r#"import { existsSync } from "node:fs";
             export default {
               config: { depth: 1 }, outputs: { depth: number() },
@@ -2983,7 +2925,7 @@ mod tests {
         )
         .unwrap();
         fs::write(
-            folder.path().join("library/echo.js"),
+            folder.path().join("nodes/echo.js"),
             r#"export default {
               config: { value: 0 }, outputs: { value: number() },
               execute: ({ config }) => ({ value: config.value }),
@@ -2993,7 +2935,7 @@ mod tests {
         .unwrap();
         fs::write(
             folder.path().join("workspace.json"),
-            r#"{"version":1,"graph":{"nodes":[{"id":"dig","kind":"dig"},{"id":"n","kind":"echo"}]}}"#,
+            r#"{"graph":{"nodes":[{"id":"dig","kind":"dig"},{"id":"n","kind":"echo"}]}}"#,
         )
         .unwrap();
         let ids = ["dig", "n"].map(String::from);
@@ -3031,7 +2973,7 @@ mod tests {
         let marker = folder.path().join("drawing");
         let release = folder.path().join("release");
         std::fs::write(
-            folder.path().join("library/busy.js"),
+            folder.path().join("nodes/busy.js"),
             r#"
             import {existsSync, writeFileSync} from "node:fs";
             export default {
@@ -3210,9 +3152,9 @@ mod tests {
         use std::fs;
         let folder = tempfile::tempdir_in("target").unwrap();
         let root = folder.path();
-        fs::create_dir(root.join("library")).unwrap();
+        fs::create_dir(root.join("nodes")).unwrap();
         fs::write(
-            root.join("library/label.js"),
+            root.join("nodes/label.js"),
             r#"
             export default {display:[ui.component("Missing")]};
         "#,
@@ -3220,7 +3162,7 @@ mod tests {
         .unwrap();
         fs::write(
             root.join("workspace.json"),
-            r#"{"version":1,"graph":{"nodes":[
+            r#"{"graph":{"nodes":[
             {"id":"n","kind":"label"}
         ]}}"#,
         )
@@ -3250,14 +3192,14 @@ mod tests {
         use std::fs;
         let folder = tempfile::tempdir_in("target").unwrap();
         let root = folder.path();
-        fs::create_dir(root.join("library")).unwrap();
+        fs::create_dir(root.join("nodes")).unwrap();
         fs::create_dir(root.join("ui")).unwrap();
         let component = root.join("ui/badge.js");
         let original = r#"components.Badge = (props, {config}) =>
             ui.field(gp.text("first " + config.count).onPress(ui.action("bump")));"#;
         fs::write(&component, original).unwrap();
         fs::write(
-            root.join("library/meter.js"),
+            root.join("nodes/meter.js"),
             r#"
             let executions = 0;
             export default {
@@ -3274,7 +3216,7 @@ mod tests {
         .unwrap();
         fs::write(
             root.join("workspace.json"),
-            r#"{"version":1,"graph":{"nodes":[
+            r#"{"graph":{"nodes":[
             {"id":"n","kind":"meter","config":{"count":1}}
         ]}}"#,
         )
@@ -3371,7 +3313,7 @@ mod tests {
         use std::fs;
         let (folder, paths) = Paths::fixture();
         let root = folder.path();
-        let library = root.join("library");
+        let library = root.join("nodes");
         fs::create_dir(root.join("src")).unwrap();
         let (mut worker, mut events) = Worker::start_at(paths);
         worker.receive(next(&mut events).await).unwrap();
@@ -3424,7 +3366,7 @@ mod tests {
         use std::fs;
         let (folder, paths) = Paths::fixture();
         let root = folder.path();
-        let library = root.join("library");
+        let library = root.join("nodes");
         fs::create_dir(root.join("src")).unwrap();
         let prelude = root.join("src/prelude.js");
         fs::write(&prelude, include_str!("../prelude.js")).unwrap();
@@ -3762,7 +3704,7 @@ mod tests {
         let (folder, paths) = Paths::fixture();
         std::fs::write(
             folder.path().join("workspace.json"),
-            r#"{"version":1,"graph":{
+            r#"{"graph":{
             "nodes":[{"id":"s","kind":"switch","config":{"choices":[null,null,null]}}]
         }}"#,
         )
@@ -3798,9 +3740,9 @@ mod tests {
     ) {
         let folder = tempfile::tempdir_in("target").unwrap();
         let root = folder.path().to_owned();
-        std::fs::create_dir(root.join("library")).unwrap();
+        std::fs::create_dir(root.join("nodes")).unwrap();
         std::fs::write(
-            root.join("library/fader.js"),
+            root.join("nodes/fader.js"),
             r#"export default {
                 config: { x: 0, at: [0, 0, 0] }, outputs: { x: number() },
                 execute: ({ config }) => ({ x: config.x }),
@@ -3811,7 +3753,7 @@ mod tests {
         .unwrap();
         std::fs::write(
             root.join("workspace.json"),
-            r#"{"version":1,"graph":{"nodes":[
+            r#"{"graph":{"nodes":[
                 {"id":"n","kind":"fader"},{"id":"m","kind":"fader"}]}}"#,
         )
         .unwrap();
@@ -3945,9 +3887,9 @@ mod tests {
     async fn a_setting_paints_its_node_and_those_behind_it_before_the_rest() {
         let folder = tempfile::tempdir_in("target").unwrap();
         let root = folder.path().to_owned();
-        std::fs::create_dir(root.join("library")).unwrap();
+        std::fs::create_dir(root.join("nodes")).unwrap();
         std::fs::write(
-            root.join("library/gain.js"),
+            root.join("nodes/gain.js"),
             r#"export default {
                 config: { k: 2 }, inputs: { x: input(number(), 1) }, outputs: { x: number() },
                 execute: ({ inputs, config }) => ({ x: inputs.x * config.k }),
@@ -3957,7 +3899,7 @@ mod tests {
         .unwrap();
         std::fs::write(
             root.join("workspace.json"),
-            r#"{"version":1,"graph":{"nodes":[
+            r#"{"graph":{"nodes":[
                 {"id":"a","kind":"gain"},{"id":"b","kind":"gain"},
                 {"id":"c","kind":"gain"},{"id":"d","kind":"gain"}],
               "groups":[{"id":"g","name":"G","members":["b"],"inputs":["in"],"outputs":["out"]}],
@@ -4087,7 +4029,7 @@ mod tests {
         }
 
         let (folder, paths) = Paths::fixture();
-        std::fs::write(folder.path().join("workspace.json"), r#"{"version":1,"graph":{
+        std::fs::write(folder.path().join("workspace.json"), r#"{"graph":{
           "nodes":[{"id":"b","kind":"boolean"},{"id":"n","kind":"changed","config":{"width":9007199254740991}}],
           "connections":[{"from":{"node":"b","port":"value"},"to":{"node":"n","port":"value"}}]
         }}"#).unwrap();
@@ -4162,9 +4104,9 @@ mod tests {
 
         let folder = tempfile::tempdir_in("target").unwrap();
         let root = folder.path().canonicalize().unwrap();
-        fs::create_dir(root.join("library")).unwrap();
+        fs::create_dir(root.join("nodes")).unwrap();
         fs::write(
-            root.join("library/timer.js"),
+            root.join("nodes/timer.js"),
             r#"export default {
             config:{ms:100}, validate:{ms:n=>{ while (n > 1e12) {} return true; }},
             display:[ui.integer("ms",{profile:"duration",min:1})]
@@ -4173,7 +4115,7 @@ mod tests {
         .unwrap();
         fs::write(
             root.join("workspace.json"),
-            r#"{"version":1,"graph":{"nodes":[{"id":"n","kind":"timer"}]}}"#,
+            r#"{"graph":{"nodes":[{"id":"n","kind":"timer"}]}}"#,
         )
         .unwrap();
         let (mut worker, mut events) = Worker::start_at(Paths { root });
@@ -4211,9 +4153,9 @@ mod tests {
 
         let folder = tempfile::tempdir_in("target").unwrap();
         let root = folder.path();
-        fs::create_dir(root.join("library")).unwrap();
+        fs::create_dir(root.join("nodes")).unwrap();
         fs::write(
-            root.join("library/meter.js"),
+            root.join("nodes/meter.js"),
             r#"export default {
           config:{ms:999},validate:{ms: n=>n<=1100},
           display:[ui.integer("ms",{profile:"duration",min:1})]
@@ -4222,7 +4164,7 @@ mod tests {
         .unwrap();
         fs::write(
             root.join("workspace.json"),
-            r#"{"version":1,"graph":{"nodes":[{"id":"n","kind":"meter","config":{"ms":999}}]}}"#,
+            r#"{"graph":{"nodes":[{"id":"n","kind":"meter","config":{"ms":999}}]}}"#,
         )
         .unwrap();
         let ids = ["n".to_owned()];
@@ -4303,9 +4245,9 @@ mod tests {
         use std::fs;
         let folder = tempfile::tempdir_in("target").unwrap();
         let root = folder.path();
-        fs::create_dir(root.join("library")).unwrap();
+        fs::create_dir(root.join("nodes")).unwrap();
         fs::write(
-            root.join("library/rail.js"),
+            root.join("nodes/rail.js"),
             r#"export default {
           config:{at:0,from:0,runs:0},
           actions:{
@@ -4317,7 +4259,7 @@ mod tests {
         .unwrap();
         fs::write(
             root.join("workspace.json"),
-            r#"{"version":1,"graph":{"nodes":[{"id":"n","kind":"rail"}]}}"#,
+            r#"{"graph":{"nodes":[{"id":"n","kind":"rail"}]}}"#,
         )
         .unwrap();
         let ids = vec!["n".to_owned()];
@@ -4803,83 +4745,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn manifest_renames_rewire_the_open_graph_and_old_workspaces() {
-        use std::fs;
-        let dir = tempfile::tempdir_in("target").unwrap();
-        let paths = Paths {
-            root: dir.path().canonicalize().unwrap(),
-        };
-        let library = paths.root.join("libraries/test");
-        fs::create_dir_all(&library).unwrap();
-        fs::write(
-            paths.root.join("package.json"),
-            r#"{"workspaces":["libraries/*"],"dependencies":{"test":"workspace:*"}}"#,
-        )
-        .unwrap();
-        let manifest = library.join("package.json");
-        fs::write(
-            &manifest,
-            r#"{"name":"test","gemma":{"nodes":{"old":"old.js"}}}"#,
-        )
-        .unwrap();
-        fs::write(
-            library.join("old.js"),
-            r#"export default {
-            inputs:{start:input(number(),0)}, outputs:{value:number()},
-            execute:({inputs})=>({value:inputs.start}),
-            display:[ui.readout(ui.output("value"),{label:"Result"})]
-        }"#,
-        )
-        .unwrap();
-        fs::write(
-            library.join("new.js"),
-            r#"export default {
-            inputs:{time:input(number(),0),start:boolean()}, outputs:{result:number()},
-            execute:({inputs})=>({result:inputs.time+1}),
-            display:[ui.readout(ui.output("result"),{label:"Result"})]
-        }"#,
-        )
-        .unwrap();
-        fs::write(paths.root.join("workspace.json"), r#"{"version":1,"graph":{
-            "nodes":[{"id":"a","kind":"test#old","config":{"start":7}},{"id":"b","kind":"test#old"}],
-            "connections":[{"from":{"node":"a","port":"value"},"to":{"node":"b","port":"start"}}]
-        }}"#).unwrap();
-        let ids = ["a".into(), "b".into()];
-        let (mut worker, mut events) = Worker::start_at(paths.clone());
-        worker.receive(next(&mut events).await).unwrap();
-        drain(&mut worker, &mut events, &ids).await;
-        assert_eq!(worker.workspace_error, None);
-        assert_eq!(worker.previews.displays["b"].readouts["output:value"], "7");
-
-        let changed = r#"{"name":"test","gemma":{"nodes":{"new":"new.js"},
-            "renames":{"old":{"to":"new","inputs":{"start":"time"},"outputs":{"value":"result"}}}}}"#;
-        fs::write(
-            &manifest,
-            changed.replace(r#""to":"new""#, r#""to":"missing""#),
-        )
-        .unwrap();
-        reload(&mut worker, &mut events, &ids).await;
-        assert!(worker.reload_error.as_ref().unwrap().contains("missing"));
-        assert_eq!(worker.previews.displays["b"].readouts["output:value"], "7");
-        fs::write(&manifest, changed).unwrap();
-        reload(&mut worker, &mut events, &ids).await;
-        let check = |worker: &Worker| {
-            assert_eq!(worker.reload_error, None);
-            let graph = &worker.snapshot.graph;
-            assert_eq!(graph.nodes[0].kind, "test#new");
-            assert_eq!(graph.nodes[0].config["time"], 7);
-            assert_eq!(graph.connections[0].from, port("a", "result"));
-            assert_eq!(graph.connections[0].to, port("b", "time"));
-            assert_eq!(worker.previews.displays["b"].readouts["output:result"], "9");
-        };
-        check(&worker);
-        let (mut reopened, mut events) = Worker::start_at(paths);
-        reopened.receive(next(&mut events).await).unwrap();
-        drain(&mut reopened, &mut events, &ids).await;
-        check(&reopened);
-    }
-
-    #[tokio::test]
     async fn package_labels_reload_without_a_new_simulation() {
         use super::super::display::Widget;
         use serde_json::{Value, json};
@@ -4905,7 +4770,7 @@ mod tests {
         .unwrap();
         fs::write(
             root.join("workspace.json"),
-            r#"{"version":1,"graph":{"nodes":[{"id":"n","kind":"test#runs"}]}}"#,
+            r#"{"graph":{"nodes":[{"id":"n","kind":"test#runs"}]}}"#,
         )
         .unwrap();
         let save = |version: &str, mut gemma: Value| {
@@ -5001,7 +4866,11 @@ mod tests {
                export default {name:"Number "+n,outputs:{value:number()},execute:()=>({value:n}),display:[ui.readout(ui.output("value"),{label:"Result"})]};
             "#).unwrap();
         }
-        fs::write(paths.root.join("workspace.json"),r#"{"version":1,"graph":{"nodes":[{"id":"a","kind":"test#a"},{"id":"b","kind":"test#b"}]}}"#).unwrap();
+        fs::write(
+            paths.root.join("workspace.json"),
+            r#"{"graph":{"nodes":[{"id":"a","kind":"test#a"},{"id":"b","kind":"test#b"}]}}"#,
+        )
+        .unwrap();
         let (mut worker, mut events) = Worker::start_at(paths);
         let ids = vec!["a".into(), "b".into()];
         worker.receive(next(&mut events).await).unwrap();

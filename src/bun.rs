@@ -1,7 +1,6 @@
 use crate::profiler;
 use serde_json::{Value, json};
 use std::{
-    borrow::Cow,
     collections::{HashMap, HashSet},
     io::{self, BufRead, BufReader, Read, Seek, Write},
     path::{Path, PathBuf},
@@ -230,16 +229,6 @@ impl Stuck {
     }
 }
 
-fn one_line(request: &[u8]) -> Cow<'_, [u8]> {
-    let separator = |bytes: &[u8]| matches!(bytes, [0xe2, 0x80, 0xa8 | 0xa9]);
-    if !request.contains(&0xe2) || !request.windows(3).any(separator) {
-        return request.into();
-    }
-    let text = String::from_utf8_lossy(request);
-    let text = text.replace('\u{2028}', "\\u2028");
-    text.replace('\u{2029}', "\\u2029").into_bytes().into()
-}
-
 struct Pipes {
     input: ChildStdin,
     output: BufReader<ChildStdout>,
@@ -266,7 +255,7 @@ impl Pipes {
             writeln!(self.input, "m{}", block.len())?;
             self.input.write_all(block)?;
         }
-        self.input.write_all(&one_line(bytes))?;
+        self.input.write_all(bytes)?;
         let mut blocks = Vec::new();
         let (kind, line) = loop {
             let mut kind = [0];

@@ -23,7 +23,6 @@ fn node(id: &str, kind: &str, config: serde_json::Value) -> serde_json::Value {
 fn workspace(nodes: &[serde_json::Value], places: serde_json::Value) -> String {
     let wires: [serde_json::Value; 0] = [];
     json!({
-        "version": 1,
         "graph": { "nodes": nodes, "connections": wires },
         "layout": { "positions": places },
     })
@@ -62,7 +61,7 @@ fn a_file_that_is_no_workspace_has_no_picture() {
         "null",
         "{}",
         "[1, 2",
-        "{\"version\": 2}",
+        "{\"graph\": 2}",
         &good[..good.len() / 2],
     ] {
         assert_eq!(see(bytes.as_bytes()), None, "{bytes}");
@@ -157,7 +156,6 @@ fn the_cache_does_not_grow_without_end() {
 
 fn opened(path: &Path) -> Moment {
     let sources = Paths::of(path, None).read().unwrap();
-    let project = sources.project.clone();
     let (mut doc, mut catalog) = Catalog::open(sources).unwrap();
     let file = Workspace::parse(&fs::read(path).unwrap()).unwrap();
     let mut layout = file.apply(&mut doc, &mut catalog).unwrap().layout;
@@ -170,7 +168,6 @@ fn opened(path: &Path) -> Moment {
     let (order, expanded) = layout.stack();
     Moment {
         path: path.to_owned(),
-        project,
         interfaces: doc.live.interfaces().clone(),
         displays: displays.collect(),
         positions: layout.places()[0].clone(),
@@ -199,7 +196,6 @@ fn a_picture_is_only_kept_for_the_state_that_it_shows() {
     let path = folder.path().join("workspace.json");
     let cache = folder.path().join("cache");
     let file = json!({
-        "version": 1,
         "graph": {
             "nodes": [
                 node("number", "@gemma/basics#number", json!({ "value": 3 })),
@@ -246,7 +242,7 @@ fn gemma_knows_its_own_nodes_whatever_project_is_open() {
     };
     let store = Store::at(folder.path().join("cache"));
     let bare = || {
-        let shelf = Shelf::open(&Library::new(), Arc::default());
+        let shelf = Shelf::open(&Library::new());
         Kinds {
             open: Some(Arc::new(shelf)),
             shipped: Shelf::shipped,
@@ -257,13 +253,4 @@ fn gemma_knows_its_own_nodes_whatever_project_is_open() {
     let face = find(&path, Some(&store), bare).unwrap();
     assert_ne!(face, makeshift);
     assert_eq!(find(&path, Some(&store), bare).unwrap(), face);
-    file("keyframes");
-    assert_eq!(find(&path, None, bare).unwrap(), face);
-    fs::create_dir(folder.path().join("nodes")).unwrap();
-    let own = folder.path().join("nodes/keyframes.js");
-    fs::write(&own, "throw new Error('looking runs nothing')").unwrap();
-    assert_ne!(find(&path, None, bare).unwrap(), face);
-    let ours = "export { default } from \"../../../libraries/motion/keyframes.js\";";
-    fs::write(&own, ours).unwrap();
-    assert_eq!(find(&path, None, bare).unwrap(), face);
 }

@@ -624,8 +624,7 @@
   ];
 
   function checkKey(key) {
-    if (definitionKeys.includes(key) || key === "category") return;
-    if (key === "timeDependent") fail(key, "removed. " + readClock);
+    if (definitionKeys.includes(key)) return;
     for (const name of definitionKeys) {
       if (Math.abs(name.length - key.length) > 2) continue;
       let row = Array.from({ length: name.length + 1 }, (_, i) => i);
@@ -953,7 +952,7 @@
     for (const name of Object.keys(overrides)) {
       if (!Object.hasOwn(def.config, name)) fail(`config.${name}`, "unknown option");
     }
-    let config = def.validate({ ...def.config, ...overrides });
+    const config = def.validate({ ...def.config, ...overrides });
     const { inputs } = def;
     const [declared, stated] = splitRoles(inputs(Object.freeze({ config, requested: Object.freeze([...names]) })));
     const [declarations, components] = expandPorts(declared, "inputs", config);
@@ -980,7 +979,7 @@
       const { weights } = spec;
       if (weights !== undefined) {
         if (typeof weights !== "string" || !Object.hasOwn(config, weights) ||
-            !config[weights] || typeof config[weights] !== "object") {
+            !config[weights] || typeof config[weights] !== "object" || Array.isArray(config[weights])) {
           fail(path, "weights must name a weight setting");
         }
         if (groupBindings.has(weights)) fail(path, "each group needs its own weight setting");
@@ -1019,10 +1018,6 @@
       groups[key] = { shape: item, members, weights };
       for (const name of members) ports[name] = item;
       if (weights !== undefined) {
-        if (Array.isArray(config[weights])) {
-          const entries = config[weights].map((value, i) => [key + i, value]);
-          config = Object.freeze({ ...config, [weights]: Object.freeze(Object.fromEntries(entries)) });
-        }
         for (const name of members) {
           const port = weights + "." + name;
           if (Object.hasOwn(declarations, port)) fail(path, "reserved weight port " + port);
@@ -1445,17 +1440,10 @@
     return ticks;
   }
 
-  const readClock = "Call performance.now() for the simulation time in milliseconds";
-  const retired = Object.freeze({
-    __proto__: null,
-    get time() { return fail("time", "removed. " + readClock); },
-    get globals() { return fail("globals", "removed. Connect a cable for the value"); },
-  });
-
   function runNode(id, def, config, inputs, outputs, clock, dims, previous = null, draft = {}) {
     const { execute } = def;
     const context = {
-      __proto__: retired, inputs, config, connected: def.connected,
+      __proto__: null, inputs, config, connected: def.connected,
       hasOutput: name => Object.hasOwn(outputs, name),
     };
     if (def.background) context.signal = draft.signal;
@@ -1945,7 +1933,7 @@
     return done;
   }
 
-  function previewSnapshot({visible, inspect, layout, fresh, raw}) {
+  function previewSnapshot({visible, inspect, layout, fresh}) {
     if (fresh) {
       sent.rows.clear();
       sent.flowing = null;
@@ -1997,13 +1985,12 @@
       });
       next.set(id, { inputs, value, points, delayWindow, pixels, busy, plain, text, media: [...numbers] });
     }
-    const blocks = [], counts = raw ? [] : undefined;
+    const blocks = [], counts = [];
     const contents = [];
     each([...media], ([number, item]) => {
       const first = blocks.length;
-      const data = mediaData(...item, raw ? a => blocks.push(a) - 1 - first
-        : a => Buffer.from(a.buffer, a.byteOffset, a.byteLength).toString("base64"));
-      counts?.push(blocks.length - first);
+      const data = mediaData(...item, a => blocks.push(a) - 1 - first);
+      counts.push(blocks.length - first);
       contents.push([number, data]);
     });
     const json = '{"rows":[' + Array.from(next, ([id, row]) =>
@@ -2129,7 +2116,7 @@
       shown.dropped = [];
     }
     for (const [number, [handle, data, height, rgba], first] of media) {
-      const bytes = s => typeof s === "string" ? new Uint8Array(Buffer.from(s, "base64")) : blocks[first + s];
+      const bytes = s => blocks[first + s];
       const floats = s => new Float32Array(bytes(s).buffer);
       if (!handle) {
         shown.media.set(number, pixelMatrix({width:data, height, rgba:bytes(rgba)}));
@@ -2218,7 +2205,6 @@
     const parts = Array.from(staged, ([text, number]) => "[" + number + "," + text + "]");
     const { dropped } = shown;
     shown.dropped = [];
-    if (motion === undefined) animate ||= transitioning;
     return '{"displays":{' + changed.join() + '},"parts":[' + parts.join() + '],"dropped":' + JSON.stringify(dropped) +
       ',"animate":' + animate + ',"transitioning":' + transitioning + ',"awake":' + showsClock() + "}";
   }

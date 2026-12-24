@@ -67,8 +67,7 @@ fn direct_packages_use_their_own_dependencies_and_stable_ids() {
     let project = Project::open(&root).unwrap();
     assert_eq!(own(&project), 2);
     assert!(project.missing.contains("absent"));
-    assert!(project.resolve("shade").unwrap_err().contains("Ambiguous"));
-    assert!(project.resolve("hidden").is_err());
+    assert!(project.nodes.keys().all(|key| !key.ends_with("hidden")));
     let mut engine = open(&root);
     for key in project.nodes.keys() {
         project.register(&mut engine, key).unwrap();
@@ -184,11 +183,6 @@ fn a_shipped_library_can_be_added_without_the_others() {
 #[test]
 fn shipped_nodes_import_their_helpers_and_do_not_inject_them() {
     let project = Project::open(env!("CARGO_MANIFEST_DIR")).unwrap();
-    assert_eq!(project.resolve("trig").unwrap(), "@gemma/math#trig");
-    assert_eq!(
-        project.resolve("counter").unwrap(),
-        "@gemma/signals#counter"
-    );
     assert!(!project.nodes.contains_key("display"));
     let mut engine = open(&project.root);
     for key in project.nodes.keys() {
@@ -282,25 +276,6 @@ fn other_packages_can_import_the_camera_and_surface_apis() {
     let empty = Default::default();
     let values = engine.execute("probe", &empty, &empty).unwrap();
     assert_eq!(values["found"], true);
-}
-
-#[test]
-fn a_pulse_window_becomes_an_alarm_in_the_package_that_has_it_now() {
-    let project = Project::open(env!("CARGO_MANIFEST_DIR")).unwrap();
-    let mut graph = graph(json!({
-        "nodes":[
-            {"id":"seconds","kind":"@gemma/basics#number"},
-            {"id":"window","kind":"@gemma/motion#pulse-window","config":{"start":1.5,"width":250}}
-        ],
-        "connections":[
-            {"from":{"node":"seconds","port":"value"},"to":{"node":"window","port":"start"}}
-        ]
-    }));
-    project.apply_renames(&mut graph).unwrap();
-    let alarm = &graph.nodes[1];
-    assert_eq!(alarm.kind, "@gemma/motion#alarm");
-    assert_eq!(json!(alarm.config), json!({"time":1.5,"width":250}));
-    assert_eq!(graph.connections[0].to.port, "time");
 }
 
 #[test]

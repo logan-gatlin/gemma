@@ -12,7 +12,7 @@ use super::{
     sources::{Paths, Sources},
     workspace::{Workspace, make_portable},
 };
-use gemma::{Graph, Interface, Node, project::Project};
+use gemma::{Graph, Interface, Node};
 use gpui::{AsyncApp, Context, Task, WeakEntity};
 use graph::{Canvas, Live};
 use image::{ExtendedColorType, ImageEncoder as _, codecs::png};
@@ -28,7 +28,6 @@ use std::{
 pub(super) use store::bounded;
 use store::{Origin, Store, print};
 
-const LOOK: &str = "2";
 const LARGEST: u64 = 8 << 20;
 const PATIENCE: Duration = Duration::from_secs(4);
 const PORTRAIT: (u32, u32) = (640, 400);
@@ -46,7 +45,6 @@ fn find(path: &Path, store: Option<&Store>, kinds: impl FnOnce() -> Kinds) -> Op
         return known;
     }
     let kinds = kinds();
-    let file = file.named(&kinds);
     let state = file.state(&kinds);
     if let Some(png) = store.and_then(|store| store.load(&file.path, Origin::Drawn, &state)) {
         return Some(png);
@@ -93,25 +91,10 @@ impl File {
         })
     }
 
-    fn named(mut self, kinds: &Kinds) -> Self {
-        let Workspace { project, graph, .. } = &mut self.workspace;
-        let project = project.as_ref();
-        let named = project.and_then(|project| Paths::named(&self.path, project));
-        let root = named.or_else(|| Paths::around(&self.path));
-        for node in &mut graph.nodes {
-            if let Some(kind) = kinds.name(&node.kind, root.as_deref()) {
-                node.kind = kind;
-            }
-        }
-        kinds.apply_renames(graph);
-        self
-    }
-
     fn state(&self, kinds: &Kinds) -> String {
         let nodes = self.workspace.graph.nodes.iter();
         let used: BTreeSet<&str> = nodes.map(|node| &*node.kind).collect();
-        let mut parts = vec![LOOK.as_bytes(), env!("CARGO_PKG_VERSION").as_bytes()];
-        parts.push(self.canvas.as_bytes());
+        let mut parts = vec![env!("CARGO_PKG_VERSION").as_bytes(), self.canvas.as_bytes()];
         let sources: Vec<_> = used.iter().map(|kind| kinds.source(kind)).collect();
         for (kind, source) in used.iter().zip(&sources) {
             parts.push(kind.as_bytes());
@@ -179,7 +162,6 @@ fn encode(map: Pixmap) -> Option<Vec<u8>> {
 }
 
 struct Shelf {
-    project: Arc<Project>,
     sources: BTreeMap<String, Arc<str>>,
     faces: OnceLock<BTreeMap<String, Arc<NodeKind>>>,
     files: Option<Sources>,
@@ -198,12 +180,11 @@ fn faces(library: &Library) -> BTreeMap<String, Arc<NodeKind>> {
 }
 
 impl Shelf {
-    fn open(library: &Library, project: Arc<Project>) -> Self {
+    fn open(library: &Library) -> Self {
         let faces = faces(library);
         let sources = faces.iter();
         let sources = sources.map(|(stem, kind)| (stem.clone(), kind.source.clone()));
         Self {
-            project,
             sources: sources.collect(),
             faces: faces.into(),
             files: None,
@@ -232,7 +213,6 @@ impl Shelf {
         let sources = files.nodes.iter();
         let sources = sources.map(|(stem, source)| (stem.clone(), Arc::from(source.as_str())));
         Some(Self {
-            project: files.project.clone(),
             sources: sources.collect(),
             faces: OnceLock::new(),
             files: Some(files),
@@ -246,18 +226,6 @@ impl Shelf {
             careful(run).map_or_else(BTreeMap::new, |(_, catalog)| faces(&catalog.entries))
         });
         faces.get(stem).cloned()
-    }
-
-    fn name(&self, kind: &str) -> Option<String> {
-        let known = |stem: &str| self.sources.contains_key(stem);
-        if kind.contains('#') {
-            let stem = self.project.resolve(kind).ok()?;
-            return known(stem).then(|| stem.to_owned());
-        }
-        let stems = self.sources.keys();
-        let mut found = stems.filter(|stem| stem.rsplit('#').next() == Some(kind));
-        let stem = found.next()?;
-        found.next().is_none().then(|| stem.clone())
     }
 }
 
@@ -296,53 +264,10 @@ impl Kinds {
         self.search(|shelf| shelf.sources.get(stem).and_then(|_| shelf.face(stem)))
             .filter(|_| ours(stem))
     }
-
-    fn name(&self, kind: &str, root: Option<&Path>) -> Option<String> {
-        if kind.contains('#') {
-            return self.search(|shelf| shelf.name(kind));
-        }
-        let own = root
-            .filter(|_| !kind.contains(['/', '\\']))
-            .and_then(|root| {
-                let folders = ["nodes", "library"].map(|folder| root.join(folder));
-                let files = folders.map(|folder| folder.join(format!("{kind}.js")));
-                files.into_iter().find(|file| file.exists())
-            });
-        let name = match own {
-            Some(file) => passed_on(&bounded(&file, 1024)?)?,
-            None => kind.to_owned(),
-        };
-        self.search(|shelf| shelf.name(&name))
-    }
-
-    fn apply_renames(&self, graph: &mut Graph) {
-        let ours = |shelf: &&Arc<Shelf>| !shelf.sources.is_empty();
-        let shelf = self.open.as_ref().filter(ours).cloned();
-        let Some(shelf) = shelf.or_else(self.shipped) else {
-            return;
-        };
-        let mut current = graph.clone();
-        if shelf.project.apply_renames(&mut current).is_ok() {
-            *graph = current;
-        }
-    }
-}
-
-fn passed_on(source: &[u8]) -> Option<String> {
-    let source = std::str::from_utf8(source).ok()?;
-    let lines = source.lines().map(str::trim);
-    let mut lines = lines.filter(|line| !line.is_empty() && !line.starts_with("//"));
-    let line = lines.next().filter(|_| lines.next().is_none())?;
-    let from = line.strip_prefix("export { default } from ")?;
-    let from = from.trim_end_matches(';').trim_matches(['"', '\'']);
-    let ours = from.starts_with("@gemma/") || from.contains("/libraries/");
-    let name = from.rsplit(['/', '#']).next()?;
-    ours.then(|| name.trim_end_matches(".js").to_owned())
 }
 
 struct Moment {
     path: PathBuf,
-    project: Arc<Project>,
     graph: Graph,
     interfaces: BTreeMap<String, Interface>,
     displays: BTreeMap<String, Arc<Display>>,
@@ -353,15 +278,7 @@ struct Moment {
 }
 
 impl Moment {
-    fn shows(&self, mut file: Graph) -> bool {
-        for node in &mut file.nodes {
-            if let Ok(kind) = self.project.resolve(&node.kind) {
-                node.kind = kind.to_owned();
-            }
-        }
-        if self.project.apply_renames(&mut file).is_err() {
-            return false;
-        }
+    fn shows(&self, file: Graph) -> bool {
         let plain = |mut graph: Graph| {
             for node in &mut graph.nodes {
                 let known = self.library.get(&node.kind);
@@ -501,8 +418,7 @@ pub(super) struct Camera {
 
 impl Editor {
     pub(super) fn publish_kinds(&self) {
-        let project = self.worker.snapshot.project.clone();
-        let next = Arc::new(Shelf::open(&self.worker.library, project));
+        let next = Arc::new(Shelf::open(&self.worker.library));
         let (open, news) = &OPEN;
         let old = open
             .lock()
@@ -535,7 +451,6 @@ impl Editor {
         let worker = &self.worker;
         Moment {
             path,
-            project: worker.snapshot.project.clone(),
             graph: worker.snapshot.graph.clone(),
             interfaces: worker.snapshot.interfaces.clone(),
             displays: worker.previews.displays.clone(),

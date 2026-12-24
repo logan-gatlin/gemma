@@ -1,5 +1,5 @@
-import { choice, input, instruments, string, ui } from "@gemma/core";
-import { sampling, shaderShape, standard, surfaceType } from "./material.js";
+import { input, instruments, string, ui } from "@gemma/core";
+import { shaderShape, standard, surfaceType } from "./material.js";
 
 const validation = {
   suffix: `${surfaceType}
@@ -18,12 +18,10 @@ export default {
     <path d="M5.5 4.5 1.5 9l4 4.5M12.5 4.5l4 4.5-4 4.5M11 2 7 16"/>
   </svg>`,
   inputs: { source: input(string(), standard) },
-  config: { aa: "9×" },
-  validate: { aa: choice(...sampling) },
   outputs: { shader: shaderShape },
   labels: { inputs: { source: "WGSL code" } },
-  execute({ inputs: { source }, config: { aa } }) {
-    return source == null ? null : { shader: { source: source.trim() || standard, aa } };
+  execute({ inputs: { source } }) {
+    return source == null ? null : { shader: { source: source.trim() || standard } };
   },
   display: context => [ui.ports(instruments.program(context, "source", validation), { output: "shader" })],
 };

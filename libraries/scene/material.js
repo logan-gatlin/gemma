@@ -6,7 +6,7 @@ export const lightShape = struct({
   position: optional(vector(3)), angle: optional(number()), shadows: optional(boolean()),
 });
 export const sampling = ["Off", "5×", "9×"];
-export const shaderShape = struct({ source: string(), aa: choice(...sampling) });
+export const shaderShape = struct({ source: string() });
 export const standard = `fn shade(s: Surface) -> vec3f {
   return s.lit;
 }`;

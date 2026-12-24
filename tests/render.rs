@@ -11,12 +11,15 @@ use std::{
 type Vec3 = [f64; 3];
 
 const ROOT: &str = env!("CARGO_MANIFEST_DIR");
-const NODES: [&str; 12] = [
+const NODES: [&str; 15] = [
     "camera",
+    "lens",
     "project",
     "render",
     "light",
     "mesh",
+    "object",
+    "material",
     "instance",
     "transform-3d",
     "apply-transform",
@@ -31,18 +34,41 @@ const VECTORS: &str = "export default {
     execute: ({ config: { value } }) => ({ value, first: value[0] ?? null }),
 }";
 const EMPTY: &str = "
-    import { transform } from '@gemma/core';
     import { Surface } from 'ROOT/libraries/scene/surface.js';
     import { cameraShape } from 'ROOT/libraries/scene/view.js';
+    import { lightShape } from 'ROOT/libraries/scene/material.js';
     export default {
-        outputs: {
-            camera: cameraShape, mesh: Surface, transform: transform(3), color: vector(3), number: number(),
-            meshes: array(Surface), transforms: array(transform(3)), colors: array(vector(3)),
+        outputs: { camera: cameraShape, mesh: Surface, light: lightShape, meshes: array(Surface) },
+        execute: () => ({ camera: null, mesh: null, light: null, meshes: [] }),
+    };";
+const STAGE: &str = "
+    import { transform } from '@gemma/core';
+    import { Surface } from 'ROOT/libraries/scene/surface.js';
+    import { objectShape } from 'ROOT/libraries/scene/material.js';
+    const painted = (mesh, color) => {
+        const columns = Object.keys(mesh.mesh).map(key => [key, readBuffer(mesh, key)]);
+        return createMesh({ ...mesh.mesh, color: vector(3) }, { ...Object.fromEntries(columns),
+            color: Array.from({ length: 3 * mesh.vertices }, (_, i) => color[i % 3]) });
+    };
+    export default {
+        config: { colors: [] }, validate: { colors: Array.isArray },
+        inputs: { meshes: array(Surface), places: array(transform(3)) },
+        outputs: { objects: array(objectShape) },
+        execute({ inputs: { meshes, places }, config: { colors } }) {
+            if (!meshes || !places) return null;
+            const all = meshes.map((mesh, i) => painted(mesh, colors[i]));
+            return { objects: places.map((placement, i) => ({ geometry: all[i % all.length], placement })) };
         },
-        execute: () => ({
-            camera: null, mesh: null, transform: null, color: null, number: null,
-            meshes: [], transforms: [], colors: [],
-        }),
+    };";
+const SUN: &str = "
+    import { lightShape } from 'ROOT/libraries/scene/material.js';
+    import { lightFrom } from 'ROOT/libraries/scene/raster.js';
+    export default {
+        config: { around: -20, above: 50, fill: 0.3 }, outputs: { lights: array(lightShape) },
+        execute: ({ config: { around, above, fill } }) => ({ lights: [
+            { mode: 'Directional', toward: lightFrom(around, above), color: [1, 1, 1], intensity: 1 - fill },
+            { mode: 'Ambient', toward: [0, 0, 0], color: [1, 1, 1], intensity: fill },
+        ] }),
     };";
 const CROWD: &str = "
     import { transform, transforms } from '@gemma/core';
@@ -98,6 +124,8 @@ async fn prepare(mut engine: Engine) -> Engine {
     let own = [
         ("vectors", VECTORS),
         ("empty", EMPTY),
+        ("stage", STAGE),
+        ("sun", SUN),
         ("crowd", CROWD),
         ("spots", SPOTS),
         ("stands", STANDS),
@@ -215,17 +243,20 @@ struct Scene {
 
 impl Scene {
     fn new(camera: Value, light: Value, things: &[Thing]) -> Self {
+        Self::sized("Full", camera, light, things)
+    }
+
+    fn sized(size: &str, camera: Value, light: Value, things: &[Thing]) -> Self {
         let colors: Vec<_> = things.iter().map(|thing| thing.color).collect();
         let mut scene = Self::default()
-            .node("camera", "camera", camera)
-            .node("render", "render", light.clone())
+            .node("render", "render", json!({"size":size}))
+            .seen_from(camera)
             .node("meshes", "vector", json!({}))
             .node("places", "vector", json!({}))
-            .node("colors", "vectors", json!({"value": colors}))
-            .cable("camera:camera", "render:camera")
-            .cable("meshes:value", "render:mesh")
-            .cable("places:value", "render:transform")
-            .cable("colors:value", "render:color");
+            .node("stage", "stage", json!({"colors": colors}))
+            .cable("meshes:value", "stage:meshes")
+            .cable("places:value", "stage:places")
+            .cable("stage:objects", "render:mesh");
         for (i, thing) in things.iter().enumerate() {
             let [mesh, place] = ["mesh", "place"].map(|name| format!("{name}{i}"));
             scene = scene
@@ -235,8 +266,30 @@ impl Scene {
                 .cable(&format!("{place}:transform"), &format!("places:in{i}"));
         }
         scene.things = things.to_vec();
-        scene.light = light;
-        scene
+        if light == json!({}) {
+            scene
+        } else {
+            scene.lit(light)
+        }
+    }
+
+    fn seen_from(self, mut camera: Value) -> Self {
+        let camera_keys = camera.as_object_mut().unwrap();
+        let lens = ["projection", "angle", "height", "frame", "clip"];
+        let lens = lens
+            .iter()
+            .filter_map(|key| camera_keys.remove_entry(*key))
+            .collect();
+        self.node("lens", "lens", lens)
+            .node("camera", "camera", camera)
+            .cable("lens:lens", "camera:lens")
+            .cable("camera:camera", "render:camera")
+    }
+
+    fn lit(mut self, light: Value) -> Self {
+        self.light = light.clone();
+        self.node("sun", "sun", light)
+            .cable("sun:lights", "render:lights")
     }
 
     fn node(mut self, id: &str, kind: &str, config: Value) -> Self {
@@ -417,7 +470,7 @@ fn shoot(engine: &mut Engine, scene: &Scene) -> Shot {
             above.sin(),
             around.cos() * above.cos(),
         ],
-        fill: number("fill", 0.3).clamp(0., 1.),
+        fill: number("fill", 0.3),
     };
     let image = &results["render"]["image"]["texture"];
     let [width, height] = ["width", "height"].map(|key| image[key].as_u64().unwrap() as usize);
@@ -563,7 +616,7 @@ async fn every_pixel_shows_what_a_ray_through_it_meets_first(mut engine: Engine)
         (
             "inside the ball",
             json!({"eye":[1.5,-0.72,0.9],"target":[-0.9,0.3,-0.2],"clip":[0.05,50],"height":1.5}),
-            json!({"around":200,"above":100,"fill":-3}),
+            json!({"around":200,"above":100,"fill":0}),
         ),
     ];
     let things = things();
@@ -572,7 +625,7 @@ async fn every_pixel_shows_what_a_ray_through_it_meets_first(mut engine: Engine)
     for (name, camera, light) in views {
         for lens in LENSES {
             let mut camera = camera.clone();
-            camera["lens"] = json!(lens);
+            camera["projection"] = json!(lens);
             camera["frame"] = json!([97, 55]);
             let shot = shoot(&mut engine, &Scene::new(camera, light.clone(), &things));
             let seen = compare(&shot, &colors, &format!("{lens} {name}"));
@@ -634,7 +687,7 @@ async fn a_pin_on_a_face_keeps_its_pixel_and_hides_behind_surfaces(mut engine: E
                     [0.3, 0.6, 1.],
                 ),
             ];
-            let camera = json!({"lens":lens,"frame":[384, 216]});
+            let camera = json!({"projection":lens,"frame":[384, 216]});
             let scene = Scene::new(camera, json!({}), &things)
                 .node("spots", "spots", json!({"spots":spots}))
                 .node("pins", "apply-transform", json!({}))
@@ -767,53 +820,26 @@ async fn the_light_stays_in_the_world_while_the_camera_and_the_things_move() {
 }
 
 #[tokio::test]
-async fn shorter_lists_start_over_and_empty_ones_draw_nothing() {
+async fn a_list_draws_the_same_in_any_order_and_an_empty_one_draws_nothing() {
     let mut engine = library().await;
-    let mesh = json!({"divisions":1});
-    let [red, blue] = [[0.9, 0.2, 0.1], [0.1, 0.3, 0.9]];
     let place = |x: f64, y: f64| json!({"position":[x, y, 0],"rotation":[0, 40. * x, 0]});
     let row = [
-        thing(mesh.clone(), place(-1.6, 0.), red),
-        thing(mesh.clone(), place(0., 0.4), blue),
-        thing(mesh, place(1.6, -0.4), red),
+        ([-1.6, 0.], [0.9, 0.2, 0.1]),
+        ([0., 0.4], [0.1, 0.3, 0.9]),
+        ([1.6, -0.4], [0.2, 0.8, 0.4]),
     ];
-    let camera = json!({"frame":[160, 90]});
-    let scene = Scene::new(camera.clone(), json!({}), &row);
-    let whole = shoot(&mut engine, &scene);
-    compare(&whole, &[red, blue, red], "the row");
-    let equal = |a: &Shot, b: &Shot| a.image == b.image && a.depth == b.depth;
-    let short = Scene::new(camera.clone(), json!({}), &row)
-        .node("two", "vectors", json!({"value":[red, blue]}))
-        .cable("mesh0:mesh", "render:mesh")
-        .cable("two:value", "render:color");
-    assert!(equal(&whole, &shoot(&mut engine, &short)));
-    let one = Scene::new(camera.clone(), json!({}), &row[..1]);
-    let stack = one
-        .clone()
-        .node("many", "vectors", json!({"value":[red, blue, blue]}))
-        .cable("mesh0:mesh", "render:mesh")
-        .cable("place0:transform", "render:transform")
-        .cable("many:value", "render:color");
-    let one = shoot(&mut engine, &one);
-    assert!(equal(&one, &shoot(&mut engine, &stack)));
-    let single = stack.clone().cable("many:first", "render:color");
-    assert!(equal(&one, &shoot(&mut engine, &single)));
-    let reversed: Vec<_> = row.iter().rev().cloned().collect();
-    let reversed = shoot(&mut engine, &Scene::new(camera, json!({}), &reversed));
+    let mut row = row.map(|([x, y], color)| thing(json!({"divisions":1}), place(x, y), color));
+    let scene = |row: &[Thing]| Scene::new(json!({"frame":[160, 90]}), json!({}), row);
+    let whole = shoot(&mut engine, &scene(&row));
+    let none = scene(&row)
+        .node("none", "empty", json!({}))
+        .cable("none:meshes", "render:mesh");
+    let none = shoot(&mut engine, &none);
+    assert!(none.image.iter().all(|&level| level == 0));
+    assert!(none.depth.iter().all(|&depth| depth == 1000.));
+    row.reverse();
+    let reversed = shoot(&mut engine, &scene(&row));
     assert!(same_shape(&whole, &reversed) && same_colors(&whole, &reversed));
-    for (port, list) in [
-        ("mesh", "meshes"),
-        ("transform", "transforms"),
-        ("color", "colors"),
-    ] {
-        let none = scene
-            .clone()
-            .node("none", "empty", json!({}))
-            .cable(&format!("none:{list}"), &format!("render:{port}"));
-        let none = shoot(&mut engine, &none);
-        assert!(none.image.iter().all(|&level| level == 0), "{port}");
-        assert!(none.depth.iter().all(|&depth| depth == 1000.), "{port}");
-    }
 }
 
 async fn copies_show_like_the_same_things_set_up_one_by_one(mut engine: Engine) {
@@ -854,9 +880,7 @@ async fn copies_show_like_the_same_things_set_up_one_by_one(mut engine: Engine) 
                 .cable("stands:elements", "copies:elements")
                 .cable("stands:amounts", "copies:amount")
                 .cable("gold:first", "copies:color")
-                .cable("copies:copies", "render:mesh")
-                .without("render:transform")
-                .without("render:color");
+                .cable("copies:copies", "render:mesh");
             let [single, together] = [single, together].map(|scene| shoot(&mut engine, &scene));
             let rays = (0..192 * 108).step_by(7).map(|i| [i % 192, i / 192]);
             let hits = rays.filter_map(|at| single.world.look(single.place(at.map(f64::from))));
@@ -883,23 +907,28 @@ async fn a_mesh_brings_a_color_for_each_triangle_and_no_alpha_takes_it_away(mut 
         ),
         ([[1., 1., 1., 0.]; 3], [0, 0, 255]),
     ];
-    let mut look = |size: usize, color: Option<Vec3>| -> Vec<([u8; 3], f32)> {
+    let mut look = |size: usize, tint: Option<Vec3>| -> Vec<([u8; 3], f32)> {
         let corners = squares.map(|square| square.0);
-        let camera = json!({"lens":"Orthographic","height":1,"eye":[2.5, 0.5, 5],"target":[2.5, 0.5, 0],"frame":[50, 10]});
+        let camera = json!({"projection":"Orthographic","height":1,"eye":[2.5, 0.5, 5],"target":[2.5, 0.5, 0],"frame":[50, 10]});
         let mut scene = Scene::default()
-            .node("camera", "camera", camera)
-            .node("render", "render", json!({"fill":1}))
+            .node("render", "render", json!({}))
+            .seen_from(camera)
+            .lit(json!({"fill":1}))
             .node(
                 "squares",
                 "squares",
                 json!({"squares":corners,"wall":wall[..size]}),
             )
-            .cable("camera:camera", "render:camera")
             .cable("squares:mesh", "render:mesh");
-        if let Some(color) = color {
+        if let Some(tint) = tint {
             scene = scene
-                .node("color", "vectors", json!({"value":[color]}))
-                .cable("color:first", "render:color");
+                .node("tint", "vectors", json!({"value":[tint]}))
+                .node("material", "material", json!({}))
+                .node("object", "object", json!({}))
+                .cable("tint:first", "material:tint")
+                .cable("material:material", "object:material")
+                .cable("squares:mesh", "object:mesh")
+                .cable("object:object", "render:mesh");
         }
         let mut plan = engine.compile(&scene.graph()).unwrap();
         plan.run().unwrap();
@@ -917,9 +946,9 @@ async fn a_mesh_brings_a_color_for_each_triangle_and_no_alpha_takes_it_away(mut 
     let expected = squares.map(|square| square.1);
     let at = [4., 4., 4., 4., 5.];
     assert!(look(4, None).into_iter().eq(expected.into_iter().zip(at)));
-    let half: Vec<_> = look(4, Some([0.5, 1., 1.])).iter().map(|n| n.0).collect();
-    assert_eq!(half[1], [43, 85, 85]);
-    assert_eq!([half[2], half[4]], [expected[2], expected[4]]);
+    let less: Vec<_> = look(4, Some([0.6, 1., 1.])).iter().map(|n| n.0).collect();
+    assert_eq!(less[1], [51, 85, 85]);
+    assert_eq!([less[2], less[4]], [expected[2], expected[4]]);
     let plain = look(3, None);
     assert_eq!(plain[..4], look(4, None)[..4]);
     assert_eq!(plain[4], ([255; 3], 4.));
@@ -980,11 +1009,7 @@ async fn a_missing_input_gives_no_picture_and_says_which_one() {
     for (port, from, words) in [
         ("camera", "camera", "No camera"),
         ("mesh", "mesh", "No mesh"),
-        ("transform", "transform", "No transform"),
-        ("color", "color", "No color"),
-        ("around", "number", "No light"),
-        ("above", "number", "No light"),
-        ("fill", "number", "No fill"),
+        ("lights", "light", "No light"),
     ] {
         let port = format!("render:{port}");
         let lost = look(&whole.clone().cable(&format!("none:{from}"), &port), words);
@@ -993,16 +1018,9 @@ async fn a_missing_input_gives_no_picture_and_says_which_one() {
         assert_eq!(look(&whole, ""), pin);
     }
     let hole = whole.clone().cable("none:mesh", "meshes:in1");
-    look(&hole, "No mesh");
+    look(&hole.cable("meshes:value", "render:mesh"), "No mesh");
     look(&whole.clone().without("render:camera"), "No camera");
     look(&whole.clone().without("render:mesh"), "No mesh");
-    look(
-        &whole
-            .clone()
-            .without("render:transform")
-            .without("render:color"),
-        "",
-    );
 }
 
 #[tokio::test]
@@ -1095,7 +1113,7 @@ async fn every_size_fits_the_frame_of_its_camera(mut engine: Engine) {
         ([4096., 3.], [[4096, 3], [2731, 2], [1365, 1]]),
     ] {
         for (size, [width, height]) in ["Full", "Half", "Quarter"].into_iter().zip(sizes) {
-            let scene = Scene::new(json!({"frame":frame}), json!({"size":size}), &things)
+            let scene = Scene::sized(size, json!({"frame":frame}), json!({}), &things)
                 .node("pins", "vectors", json!({"value":[[0, 0, 1], [0, 0, -1]]}))
                 .node("project", "project", json!({}))
                 .cable("camera:camera", "project:camera")
@@ -1122,7 +1140,7 @@ async fn what_would_take_too_long_is_refused_in_words() {
     let scene = |camera: Value, count: usize| {
         Scene::new(camera, json!({}), &things)
             .node("crowd", "crowd", json!({"count":count}))
-            .cable("crowd:places", "render:transform")
+            .cable("crowd:places", "stage:places")
     };
     let small = json!({"frame":[64, 36]});
     let mut desk = Desk::new(&scene(small.clone(), 1)).await;
@@ -1156,11 +1174,14 @@ async fn the_picture_lies_over_another_without_a_rim_and_works_as_a_mask() {
                 "mesh",
                 json!({"shape":"Plane","width":60,"height":60}),
             )
-            .node("white", "vectors", json!({"value":[white]}))
-            .node("backdrop", "render", json!({"fill":1}))
+            .node("white", "material", json!({}))
+            .node("backdrop-wall", "object", json!({}))
+            .node("backdrop", "render", json!({}))
+            .cable("sun:lights", "backdrop:lights")
             .cable("camera:camera", "backdrop:camera")
-            .cable("wall:mesh", "backdrop:mesh")
-            .cable("white:value", "backdrop:color")
+            .cable("wall:mesh", "backdrop-wall:mesh")
+            .cable("white:material", "backdrop-wall:material")
+            .cable("backdrop-wall:object", "backdrop:mesh")
             .node("both", "composite", json!({}))
             .cable("render:image", "both:foreground")
             .cable("backdrop:image", "both:background")
@@ -1282,7 +1303,7 @@ async fn the_card_draws_every_state_within_its_limits() {
         let marble = [thing(marble.clone(), json!({}), [1., 0.5, 0.2])];
         Scene::new(camera, light, &marble)
             .node("crowd", "crowd", json!({"count":count}))
-            .cable("crowd:places", "render:transform")
+            .cable("crowd:places", "stage:places")
     };
     let none = json!({});
     let bare = Scene::default().node("render", "render", none.clone());
@@ -1343,11 +1364,11 @@ async fn the_card_draws_every_state_within_its_limits() {
 #[tokio::test]
 async fn an_empty_pixel_is_no_wall_to_project() {
     let scene = |far: f64| {
-        Scene::new(json!({"frame":[64, 36],"clip":[0.1, far]}), json!({}), &[])
+        Scene::default()
+            .node("render", "render", json!({}))
+            .seen_from(json!({"frame":[64, 36],"clip":[0.1, far]}))
             .node("none", "empty", json!({}))
             .cable("none:meshes", "render:mesh")
-            .without("render:transform")
-            .without("render:color")
             .node("pin", "vectors", json!({"value":[[0, 0, 0]]}))
             .node("project", "project", json!({}))
             .cable("camera:camera", "project:camera")
@@ -1381,11 +1402,13 @@ async fn cards_keep_their_controls_and_tell_the_cause_when_the_gpu_refuses_a_pro
     let graph = |image: &str, shade: &str| -> Graph {
         let wire = |a: &str, port: &str, b: &str, to: &str| json!({"from":{"node":a,"port":port},"to":{"node":b,"port":to}});
         serde_json::from_value(json!({"nodes":[
-            {"id":"camera","kind":"camera","config":{"frame":[32,24]}}, {"id":"mesh","kind":"mesh"},
+            {"id":"lens","kind":"lens","config":{"frame":[32,24]}},
+            {"id":"camera","kind":"camera"}, {"id":"mesh","kind":"mesh"},
             {"id":"text","kind":"wgsl","config":{"text":shade}}, {"id":"shader","kind":"shader"},
             {"id":"render","kind":"render"}, {"id":"tone","kind":"tone-map"},
             {"id":"image","kind":"image-pass","config":{"source":image}}
         ],"connections":[
+            wire("lens","lens","camera","lens"),
             wire("camera","camera","render","camera"), wire("mesh","mesh","render","mesh"),
             wire("text","text","shader","source"), wire("shader","shader","render","shader"),
             wire("render","frame","tone","frame"), wire("tone","image","image","image")
