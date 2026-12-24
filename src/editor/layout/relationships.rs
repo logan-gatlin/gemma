@@ -25,15 +25,7 @@ fn card(title: &str, widgets: Value) -> CardLayout {
     }))
     .unwrap();
     let widgets: Vec<Widget> = serde_json::from_value(widgets).unwrap();
-    CardLayout::measured(
-        "fixture",
-        &spec,
-        &widgets,
-        &HashSet::new(),
-        title,
-        &Print::default(),
-        &width,
-    )
+    CardLayout::measured("fixture", &spec, &widgets, &HashSet::new(), title, &width)
 }
 
 fn bank(labels: &[&str], label: &str, width: usize) -> Value {
@@ -68,7 +60,7 @@ fn a_bank_reserves_the_longest_caption_at_both_sides_of_a_wrap() {
     for room in 116..=full + 5 {
         let card = card(
             "",
-            json!([bank(&labels, "", room), {"type":"text","text":"next"}]),
+            json!([bank(&labels, "", room), {"type":"surface","width":116,"height":28,"grow":true,"root":{}}]),
         );
         let item = &card.widgets[0];
         let total = f32::from(item.bounds.size.height);
@@ -100,7 +92,7 @@ fn form_controls_use_one_edge_without_starving_a_narrow_cell() {
             {"type":"number","binding":"a","label":"Rate"},
             bank(&["Wet","Dry","Both"], "Blend", 212),
             {"type":"surface","width":212,"height":28,"grow":true,"root":{},"label":"Sync"},
-            {"type":"grid","columns":2,"children":[
+            {"type":"row","children":[
                 {"type":"labelValue","label":"A","value":"8"},
                 {"type":"labelValue","label":"B","value":"8"}
             ]},
@@ -223,15 +215,7 @@ async fn automatic_ports_follow_active_rows_through_wrapping_and_nested_groups()
     let (spec, display) = live.template("unfamiliar").unwrap();
     let display: Display = serde_json::from_value(display).unwrap();
     assert_eq!(display.error, None);
-    let card = CardLayout::measured(
-        "n",
-        &spec,
-        &display.widgets,
-        &HashSet::new(),
-        "",
-        &Print::default(),
-        &width,
-    );
+    let card = CardLayout::measured("n", &spec, &display.widgets, &HashSet::new(), "", &width);
     let pair = &card.widgets[0];
     assert!(pair.children[1].bounds.top() > pair.children[0].bounds.bottom());
     for (i, item) in pair.children.iter().enumerate() {
@@ -322,7 +306,6 @@ async fn registers_fit_the_actual_formatted_sign_exponent_and_unit_between_both_
             std::slice::from_ref(w),
             &HashSet::new(),
             "",
-            &Print::default(),
             &width,
         );
         let (Widget::Integer(c) | Widget::Number(c)) = w.content() else {
@@ -364,10 +347,8 @@ fn changing_a_sample_or_a_key_color_keeps_the_card_but_changing_a_caption_remeas
     current["label"] = json!("Mode");
     current["keys"]["labels"][0] = json!("Different");
     assert!(!original.same_layout(&widget(current)));
-    let text =
-        |name: &str, legend: bool| widget(json!({"type":"text","legend":legend,"text":name}));
-    assert!(text("A", false).same_layout(&text("BBBB", false)));
-    assert!(!text("A", true).same_layout(&text("BBBB", true)));
+    let legend = |name: &str| widget(json!({"type":"legend","text":name}));
+    assert!(!legend("A").same_layout(&legend("BBBB")));
 }
 
 #[tokio::test]
@@ -413,7 +394,6 @@ async fn a_missing_sample_cannot_move_a_wired_field_or_its_neighbor() {
             &d.widgets,
             &HashSet::new(),
             "",
-            &Print::default(),
             &width,
         );
         (d, card)
@@ -460,7 +440,7 @@ fn clipped_text_keeps_graphemes_intact_and_marks_the_omission() {
     let form = card(
         &long,
         json!([
-            {"type":"text","text":long, "legend":true},
+            {"type":"legend","text":long},
             {"type":"number","binding":"time","label":long},
             {"type":"details","label":long, "children":[]}
         ]),

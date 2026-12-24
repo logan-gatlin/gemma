@@ -1,13 +1,13 @@
 use super::*;
 use crate::editor::controls::{
     ControlDrag, Entry, Field, FieldPart, Gesture, Hsv, Input, Target, Weights as InputWeights,
-    direction_angle, hex_color, packed, rgb_values,
+    hex_color, packed, rgb_values,
 };
 use crate::editor::display::{AlphaBindings, Control, Language, Page, Widget};
 use crate::editor::layout::{
     CAPTION_LINE, COMPACT_STEP, CONTROL_HEIGHT, GAP, KEY_GAP, KEY_INSET, LEGEND_SIZE, SEAM,
     STEP_WIDTH, SWATCH, TIGHT_GAP, TRACK, UNIT_GAP, UNIT_SIZE, VALUE_PAD, WidgetLayout,
-    component_name, details_target, field_label,
+    details_target, field_label,
 };
 use crate::editor::surface::Drawing;
 use gpui::{Axis, ContentMask, ShapedLine};
@@ -20,7 +20,7 @@ use std::{
 };
 use unicode_segmentation::UnicodeSegmentation;
 
-use instruments::{AXES, CONTROL_RADIUS, DETAIL_RADIUS, DISPLAY_RADIUS, INK, LEGEND, picker};
+use instruments::{AXES, CONTROL_RADIUS, DISPLAY_RADIUS, INK, LEGEND, picker};
 
 fn drawn_face(drawing: &Arc<Drawing>) -> Div {
     div().child(scene(drawing).size_full())
@@ -132,35 +132,6 @@ fn drag_with_handle(
         .when(button == MouseButton::Left, |s| claimed(s, cx))
 }
 
-impl Control {
-    fn button_style(&self, default: ButtonStyle) -> ButtonStyle {
-        match self.color {
-            None => default,
-            Some(ButtonColor::Primary) => ButtonStyle::PRIMARY,
-            Some(ButtonColor::Secondary) => ButtonStyle::SECONDARY,
-            Some(ButtonColor::Custom(fill)) => {
-                let ink = contrast_ink(fill);
-                let tint = |overlay| u32::from(rgb(fill).blend(rgba(overlay))) >> 8;
-                let lighter = tint(0xffffff30);
-                let hover = if contrast_ink(lighter) != ink || luminance(fill) > 0.75 {
-                    tint(0x00000020)
-                } else {
-                    lighter
-                };
-                ButtonStyle { fill, hover, ink }
-            }
-        }
-    }
-
-    fn choice_style(&self, selected: bool) -> ButtonStyle {
-        if selected {
-            self.button_style(ButtonStyle::PRIMARY)
-        } else {
-            ButtonStyle::IDLE
-        }
-    }
-}
-
 fn control_group(scale: f32, controls: impl IntoIterator<Item = Div>) -> Div {
     let u = |n| px(n * scale);
     let padding = KEY_INSET;
@@ -203,26 +174,17 @@ fn field_row(layout: &WidgetLayout, name: Div, value: Div, height: Pixels, scale
 
 fn step_button(
     scale: f32,
-    style: ButtonStyle,
     file: &'static str,
     action: impl Fn(&mut Editor) + 'static,
     cx: &mut Context<Editor>,
 ) -> Div {
     let u = |n| px(n * scale);
-    claimed(instruments::key(scale, style), cx)
+    claimed(instruments::key(scale), cx)
         .w(u(STEP_WIDTH))
         .flex_none()
         .justify_center()
         .cursor_pointer()
-        .child(symbol(
-            file,
-            u(10.),
-            if style.fill == ButtonStyle::SECONDARY.fill {
-                INK
-            } else {
-                style.ink
-            },
-        ))
+        .child(symbol(file, u(10.), INK))
         .on_mouse_down(
             MouseButton::Left,
             cx.listener(move |this, _, _, cx| {
@@ -665,7 +627,6 @@ impl Editor {
             let field = field.clone();
             step_button(
                 scale,
-                control.button_style(ButtonStyle::SECONDARY),
                 if sign < 0. { "minus.svg" } else { "plus.svg" },
                 move |this| {
                     if field.profile.is_some() {
@@ -683,8 +644,6 @@ impl Editor {
         let feedback = self.worker.scrub_readout(&field);
         let text = if let Some(readout) = feedback {
             readout.text.clone()
-        } else if let FieldPart::Component(i) = field.part {
-            number_at(&control.numbers, i, n)
         } else if let Some(text) = &control.formatted {
             text.clone()
         } else {
@@ -811,72 +770,6 @@ impl Editor {
             .child(track)
             .child(row().w(u(picker::REGISTER)).child(input))
     }
-
-    fn length_row(
-        &self,
-        target: Target,
-        count: usize,
-        control: &Control,
-        cx: &mut Context<Self>,
-    ) -> Div {
-        let u = |n| px(n * self.camera.scale());
-        let (min, max, fill) = if control.resizable {
-            let zero = 0_f64.clamp(
-                control.min.unwrap_or(f64::MIN),
-                control.max.unwrap_or(f64::MAX),
-            );
-            (0, u32::MAX as usize, Some(zero))
-        } else {
-            (
-                control.min.unwrap_or_default() as usize,
-                control.max.unwrap_or(u32::MAX as f64) as usize,
-                None,
-            )
-        };
-        let resize = |grow: bool, cx: &mut Context<Self>| {
-            let Target { node: id, key } = target.clone();
-            step_button(
-                self.camera.scale(),
-                control.button_style(ButtonStyle::SECONDARY),
-                if grow { "plus.svg" } else { "minus.svg" },
-                move |this| {
-                    let current = &this.worker.snapshot.interfaces[&id].config[&key];
-                    let Some(next) = resized(current, grow, min, max, fill) else {
-                        return;
-                    };
-                    this.worker.set_field(&id, &key, next);
-                    this.relayout();
-                },
-                cx,
-            )
-            .when(control.compact, |key| key.w(u(COMPACT_STEP)))
-        };
-        control_group(
-            self.camera.scale(),
-            [
-                resize(false, cx),
-                instruments::readout(self.camera.scale())
-                    .flex_1()
-                    .justify_center()
-                    .child(label(count.to_string()).text_size(u(13.))),
-                resize(true, cx),
-            ],
-        )
-    }
-}
-
-fn resized(value: &Value, grow: bool, min: usize, max: usize, fill: Option<f64>) -> Option<Value> {
-    let items = value.as_array()?;
-    if (grow && items.len() >= max) || (!grow && items.len() <= min) {
-        return None;
-    }
-    let mut next = items.clone();
-    if grow {
-        next.push(fill.map_or_else(|| json!(items.len()), Value::from));
-    } else {
-        next.pop();
-    }
-    Some(Value::Array(next))
 }
 
 pub(super) fn full_label(area: Div, id: String, text: &str) -> impl IntoElement + use<> {
@@ -957,13 +850,6 @@ fn exact_number(value: f64) -> String {
     format!("{value:?}").trim_end_matches(".0").to_owned()
 }
 
-fn number_at(numbers: &[String], i: usize, value: f64) -> String {
-    numbers
-        .get(i)
-        .cloned()
-        .unwrap_or_else(|| exact_number(value))
-}
-
 impl Editor {
     pub(super) fn body(
         &self,
@@ -981,7 +867,7 @@ impl Editor {
                 continue;
             }
             let weights = group.weights.as_ref().map(|key| {
-                let weights = InputWeights::variadic(
+                let weights = InputWeights::new(
                     display.driven.get(key).unwrap_or(&card.spec.config[key]),
                     &group.members,
                     &display.active,
@@ -1061,14 +947,17 @@ impl Editor {
         );
         let area = super::cards::place(div(), bounds);
         match widget {
-            Row { children, .. } | Column { children, .. } | Grid { children, .. } => area
-                .children(children.iter().zip(&layout.children).enumerate().map(
+            Row { children, .. } | Column { children, .. } => {
+                area.children(children.iter().zip(&layout.children).enumerate().map(
                     |(i, (child, rect))| {
                         let path = format!("{path}.{i}");
                         self.blank(card, definition, child.content(), rect, &path, cx)
                     },
-                )),
-            Text { .. } | Details { .. } => self.widget(card, definition, widget, layout, path, cx),
+                ))
+            }
+            Legend { .. } | Details { .. } => {
+                self.widget(card, definition, widget, layout, path, cx)
+            }
             Surface(s) if s.root.empty() => area,
             _ => {
                 let key = widget.binding();
@@ -1141,13 +1030,15 @@ impl Editor {
                 scale,
                 cx,
             ),
-            Row { children, .. } | Column { children, .. } | Grid { children, .. } => div()
-                .relative()
-                .children(children.iter().zip(&layout.children).enumerate().map(
-                    |(i, (child, rect))| {
-                        self.widget(card, definition, child, rect, &format!("{path}.{i}"), cx)
-                    },
-                )),
+            Row { children, .. } | Column { children, .. } => {
+                div()
+                    .relative()
+                    .children(children.iter().zip(&layout.children).enumerate().map(
+                        |(i, (child, rect))| {
+                            self.widget(card, definition, child, rect, &format!("{path}.{i}"), cx)
+                        },
+                    ))
+            }
             Weight {
                 formatted,
                 binding,
@@ -1214,7 +1105,6 @@ impl Editor {
                     )
                 }
             }
-            Length(c) => self.length_row(target(c), bound(c).as_array().map_or(0, Vec::len), c, cx),
             LabelValue {
                 value, formatted, ..
             } => match formatted {
@@ -1387,151 +1277,17 @@ impl Editor {
                 page,
                 cx,
             ),
-            Text { text, legend: true } => row().justify_center().child(
+            Legend { text } => row().justify_center().child(
                 field_name(layout.short_label.as_deref().unwrap_or(text), scale)
                     .min_w_0()
                     .truncate(),
             ),
-            Text { text, .. } => row().child(div().truncate().child(text.clone())),
-            AngleEditor(c) => {
-                let field = Field::new(card.id, c, false, FieldPart::Angle);
-                let degrees = direction_angle(bound(c)).map(|angle| {
-                    let degrees = angle.to_degrees().rem_euclid(360.);
-                    let hundredths = (degrees * 100.).round() as u32 % 36_000;
-                    c.formatted
-                        .clone()
-                        .unwrap_or_else(|| exact_number(f64::from(hundredths) / 100.))
-                });
-                let unit = if degrees.is_some() { "°" } else { "" };
-                self.input(
-                    Input::Number(field),
-                    degrees.unwrap_or_else(|| "—".into()),
-                    unit,
-                    scale,
-                    cx,
-                )
-            }
             Color {
                 source,
                 hide_hex,
                 face,
             } => swatch(source.read(display, config), !hide_hex, face),
-            Vector {
-                source,
-                numbers,
-                compact: true,
-                large: true,
-                label,
-            } => {
-                let number = source
-                    .read(display, config)
-                    .as_f64()
-                    .map(|value| number_at(numbers, 0, value))
-                    .unwrap_or_else(|| "—".into());
-                let width = f32::from(bounds.size.width) - 8.;
-                let font_size = (width / (0.63 * 9.)).clamp(11., 27.);
-                surface()
-                    .flex()
-                    .flex_col()
-                    .items_center()
-                    .justify_center()
-                    .when_some(label.as_ref(), |s, name| {
-                        s.child(muted(name).text_size(u(13.)))
-                    })
-                    .child(
-                        div()
-                            .w_full()
-                            .px(u(4.))
-                            .text_right()
-                            .truncate()
-                            .text_size(u(font_size))
-                            .font_weight(FontWeight::BOLD)
-                            .text_color(rgb(definition.metadata.accent))
-                            .child(number),
-                    )
-            }
-            Vector {
-                source,
-                numbers,
-                compact: true,
-                large: false,
-                label,
-            } => {
-                let values = samples(source.read(display, config));
-                row()
-                    .gap(u(6.))
-                    .text_size(u(12.))
-                    .when_some(label.as_ref(), |s, name| {
-                        s.child(muted(name).text_size(u(12.)))
-                    })
-                    .when(values.is_empty(), |s| s.child(muted("—").text_size(u(12.))))
-                    .children(values.iter().take(6).enumerate().map(|(i, &v)| {
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .truncate()
-                            .text_right()
-                            .child(number_at(numbers, i, v))
-                    }))
-                    .when(values.len() > 6, |s| s.child("…"))
-            }
-            Vector {
-                source, numbers, ..
-            } => vector_bars(source.read(display, config), numbers, scale),
-            Weights {
-                binding,
-                inputs,
-                labels,
-            } => {
-                let target = Target::new(card.id, binding);
-                let weights = Arc::new(InputWeights::new(
-                    display.effective(binding, config),
-                    inputs,
-                    &display.active,
-                ));
-                column().children(
-                    (0..inputs.len()).map(|i| {
-                        self.weight_row(target.clone(), i, weights.clone(), labels, None, cx)
-                    }),
-                )
-            }
-            Svg(face) => div().child(image(&face.texture).size_full()),
             ColorEditor { control, alpha } => self.color_editor(card, control, alpha.as_ref(), cx),
-            VectorEditor { control: c, .. } => {
-                let values = bound(c).as_array().map(Vec::as_slice).unwrap_or_default();
-                let mut fields = stack();
-                if c.resizable {
-                    let name = field_name(
-                        layout
-                            .short_label
-                            .as_deref()
-                            .or(c.label.as_deref())
-                            .unwrap_or("Length"),
-                        scale,
-                    );
-                    let value = self.length_row(target(c), values.len(), c, cx);
-                    fields =
-                        fields.child(field_row(layout, name, value, px(CONTROL_HEIGHT), scale));
-                }
-                for (i, n) in values.iter().enumerate() {
-                    let axis = field_name(&component_name(i), scale)
-                        .text_color(rgb(*AXES.get(i).unwrap_or(&LEGEND)));
-                    let value = self.number_row(
-                        Field::new(card.id, c, false, FieldPart::Component(i)),
-                        n.as_f64().unwrap_or_default(),
-                        c,
-                        layout,
-                        cx,
-                    );
-                    let item = field_row(layout, axis, value, px(CONTROL_HEIGHT), scale);
-                    fields = fields.child(if display.channel_locked(&c.binding, i) {
-                        locked_field(item.relative().opacity(0.7), cx)
-                    } else {
-                        item
-                    });
-                }
-                fields
-            }
             Number(c) | Integer(c) | Slider(c) if driven.is_some() => {
                 let n = bound(c);
                 let text = if let Some(text) = &c.formatted {
@@ -1573,16 +1329,9 @@ impl Editor {
                     control_group(
                         scale,
                         options.map(|v| {
-                            choice(
-                                target(c),
-                                v.to_string(),
-                                json!(v),
-                                c.choice_style(n == v as f64),
-                                scale,
-                                cx,
-                            )
-                            .pl_0()
-                            .justify_center()
+                            choice(target(c), v.to_string(), json!(v), n == v as f64, scale, cx)
+                                .pl_0()
+                                .justify_center()
                         }),
                     )
                 } else {
@@ -1632,13 +1381,10 @@ impl Editor {
                 widget,
                 Row { .. }
                     | Column { .. }
-                    | Grid { .. }
-                    | Text { .. }
+                    | Legend { .. }
                     | Readout { .. }
                     | LabelValue { .. }
                     | Color { .. }
-                    | Vector { .. }
-                    | Svg(_)
             );
         let id = card.id.to_string();
         let mut element = column()
@@ -1652,9 +1398,8 @@ impl Editor {
             && self.drag.is_none()
             && self.wire_source.is_none()
             && let Some(text) = (match widget {
-                Text { text, legend: true } => Some(text.as_str()),
+                Legend { text } => Some(text.as_str()),
                 Details { label, .. } => label.as_deref(),
-                VectorEditor { control, .. } => control.label.as_deref(),
                 _ => field_label(widget),
             })
         {
@@ -1723,10 +1468,15 @@ fn choice(
     target: Target,
     name: String,
     value: Value,
-    style: ButtonStyle,
+    chosen: bool,
     scale: f32,
     cx: &mut Context<Editor>,
 ) -> Div {
+    let style = if chosen {
+        ButtonStyle::PRIMARY
+    } else {
+        ButtonStyle::IDLE
+    };
     style
         .apply(choice_area(target, value, cx))
         .h(px(CONTROL_HEIGHT * scale))
@@ -1769,73 +1519,6 @@ fn contrast_ink(color: u32) -> u32 {
     }
 }
 
-fn samples(value: &Value) -> Vec<f64> {
-    if let Some(n) = value.as_f64() {
-        return vec![n];
-    }
-    value
-        .as_array()
-        .into_iter()
-        .flatten()
-        .take(128)
-        .filter_map(Value::as_f64)
-        .collect()
-}
-
-fn vector_bars(value: &Value, numbers: &[String], scale: f32) -> Div {
-    let u = |n| px(n * scale);
-    let values = samples(value);
-    let max = values.iter().map(|v| v.abs()).fold(1., f64::max);
-    let signed = values.iter().any(|v| *v < 0.);
-    let mut bars = row()
-        .gap(u(6.))
-        .rounded(u(DISPLAY_RADIUS))
-        .px(u(9.))
-        .bg(rgb(0x14181f))
-        .overflow_hidden();
-    for (i, &v) in values.iter().take(6).enumerate() {
-        let amount = (v.abs() / max) as f32;
-        let height = if signed { 22. } else { 44. };
-        let zero = if signed { 22. } else { 44. };
-        let y = if v < 0. { zero } else { zero - height * amount };
-        bars = bars.child(
-            column()
-                .gap(u(4.))
-                .flex_1()
-                .min_w_0()
-                .child(
-                    div()
-                        .relative()
-                        .w_full()
-                        .h(u(44.))
-                        .rounded(u(DETAIL_RADIUS))
-                        .bg(rgb(0x242a35))
-                        .child(
-                            div()
-                                .absolute()
-                                .w_full()
-                                .top(u(y))
-                                .h(u(amount * height))
-                                .rounded(u(DETAIL_RADIUS.min(amount * height * 0.5)))
-                                .bg(rgb(if v < 0. { 0xe79385 } else { 0x80b7ec })),
-                        ),
-                )
-                .child(
-                    div()
-                        .w_full()
-                        .truncate()
-                        .text_right()
-                        .text_size(u(11.))
-                        .child(number_at(numbers, i, v)),
-                ),
-        );
-    }
-    if values.len() > 6 {
-        bars = bars.child("…");
-    }
-    bars
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1859,55 +1542,6 @@ mod tests {
         }
         for reading in ["0", "false", r#""null""#, "[null, 0]"] {
             assert_eq!(readout_text(Some(reading)), (reading.to_owned(), false));
-        }
-    }
-
-    #[test]
-    fn list_bounds_do_not_select_the_next_value() {
-        let list = json!(["a", "b"]);
-        assert_eq!(resized(&list, false, 2, 4, None), None);
-        assert_eq!(resized(&list, true, 0, 2, None), None);
-        for min in [0, 2] {
-            assert_eq!(
-                resized(&list, true, min, 4, None),
-                Some(json!(["a", "b", 2]))
-            );
-        }
-        assert_eq!(
-            resized(&json!([4]), true, 0, 4, Some(-1.)),
-            Some(json!([4, -1.]))
-        );
-    }
-
-    #[test]
-    fn button_labels_remain_readable_at_rest_and_on_hover() {
-        let check = |style: ButtonStyle| {
-            assert_ne!(style.fill, style.hover);
-            let ink = luminance(style.ink);
-            for color in [style.fill, style.hover] {
-                let bg = luminance(color);
-                let contrast = (ink.max(bg) + 0.05) / (ink.min(bg) + 0.05);
-                assert!(contrast >= 4.5, "{color:06x} contrast {contrast}");
-            }
-        };
-        for style in [
-            ButtonStyle::PRIMARY,
-            ButtonStyle::SECONDARY,
-            ButtonStyle::IDLE,
-        ] {
-            check(style);
-        }
-        for fill in (0..=255)
-            .map(|c| c * 0x010101)
-            .chain([0xff0000, 0x00ff00, 0x0000ff, 0x633582, 0xfdb675])
-        {
-            let control = Control {
-                color: Some(ButtonColor::Custom(fill)),
-                ..Default::default()
-            };
-            let selected = control.choice_style(true);
-            assert_eq!(selected.fill, fill);
-            check(selected);
         }
     }
 }

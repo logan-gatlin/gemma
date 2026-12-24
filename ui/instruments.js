@@ -642,16 +642,16 @@ const instruments = (() => {
     });
     if (frame) board.child(gp.div().absolute()
       .left(travel(binding + ".x", frame[0])).top(travel(binding + ".y", frame[1])).size(cell, pitch)
-      .child(selectorFrame(frameColor(color, driven))));
+      .child(selectorFrame(driven ? "#a9b4b7" : color)));
     const plates = ui.fixed(width, height, board);
     return ui.ports(plates, { input: binding, at: (caption + height) / 2 / height });
   }
 
   return Object.freeze({
     ink, ivory, glass, mint, amber, red, low, dim, grid, axisInk, tone, tint, sample, lacking, travel, magnifier, colorHex: hexColor,
-    face, portCap, portLabel, plate, screen, switchRow, toggle, latchingSwitch,
+    face, portCap, plate, screen, switchRow, toggle, latchingSwitch,
     momentaryKey, trigger, number, numberFace, scaleField, readout: numericReadout, formatNumber,
-    source, encoder, addInput, bank, springKeys, program, sheets, keycap, colorFace, channels, unlit, clip,
+    source, encoder, incoming, addInput, bank, springKeys, program, sheets, keycap, colorFace, channels, unlit, clip,
     ...meters(pathPoint), ...relays(pathPoint, glow), ...scopes(pathPoint), ...curves(pathPoint),
     ...pictures(), ...prints,
   });

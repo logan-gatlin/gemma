@@ -1,11 +1,12 @@
 import { gp, instruments, ui } from "@gemma/core";
+import { plural } from "./rows.js";
 import { blend, digits, ladder, light, turned } from "./viewer.js";
 import { grip } from "@gemma/graphics/board.js";
 
 const { abs, cos, floor, hypot, max, min, round, sin, sqrt } = Math;
 export const glassWidth = 322;
 const width = glassWidth, height = 228, center = [126, 112], radius = 94;
-const jacks = { path: 24, mesh: 74, faces: 144 };
+const jacks = { path: 24, mesh: 109 };
 export const grasp = 18;
 export const turnGlass = drag => turned(drag, [width, height]);
 const mostPaths = 4000, mostSides = 8000, mostCells = 400, mostPairs = 2e5, shades = 12;
@@ -252,7 +253,7 @@ function picture(look, bodies, sorted) {
   return paths;
 }
 
-export function solidGlass({ preview, mesh, faces, scale, fault }, paint, handles = []) {
+export function solidGlass({ preview, mesh, scale, fault }, paint, handles = []) {
   const { amber, low, tint } = instruments, { linear } = gp;
   const panel = instruments.face(width, height, p => {
     const { draw, path, text: print } = p, mint = instruments.mint;
@@ -262,7 +263,7 @@ export function solidGlass({ preview, mesh, faces, scale, fault }, paint, handle
       print(width - 43, 26, "PREVIEW", low, 10);
     }
     print(width - 12, jacks.mesh + 4, mesh ? mesh.vertices / 3 + " tris" : "—", mint, 12, "end");
-    print(width - 12, jacks.faces + 4, faces ? "list of " + faces.length : "—", mint, 12, "end");
+    if (mesh) print(width - 12, jacks.mesh + 20, plural(mesh.faces.length, "face"), low, 12, "end");
     if (scale) {
       const bar = ladder(46 / scale), length = bar * scale;
       path(`M${width - 12} ${height - 17}v5h${(-length).toFixed(2)}v-5`, low, 1.4);
@@ -286,6 +287,5 @@ export function solidGlass({ preview, mesh, faces, scale, fault }, paint, handle
   const glass = gp.div().sizeFull().relative()
     .child(gp.div().absolute().inset(0).child(panel).cursor("grab").onDrag(ui.action("turn")))
     .children(handles.map(({ at, action }) => grip(at, action, grasp / 2)));
-  return [{ input: "path", at: jacks.path }, { output: "mesh", at: jacks.mesh }, { output: "faces", at: jacks.faces }]
-    .reduce((part, { at, ...port }) => ui.ports(part, { ...port, at: at / height }), ui.fixed(width, height, glass));
+  return instruments.mount(ui.fixed(width, height, glass), { path: jacks.path }, { mesh: jacks.mesh });
 }

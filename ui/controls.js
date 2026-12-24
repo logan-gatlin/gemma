@@ -1,54 +1,10 @@
 const keyPadding = 2;
 const keyBedRadius = nodeCorners.control + keyPadding;
 
-function keyBank(labels, keys) {
-  const gap = 0;
-  const group = gp.row().sizeFull().padding(keyPadding).gap(gap)
-    .rounded(keyBedRadius).bg(labels.length === 1 ? instruments.ink : "#202628")
-    .children(keys);
-  const slot = ui.fill({ width: labels.length === 1 ? 116 : fieldSize.width, height: 34 }, group);
-  return { ...slot, keys: { labels, inset: keyPadding, gap } };
-}
-
-function choiceButton(name, action, colors, pressed) {
-  return gp
-    .row()
-    .flex1()
-    .minWidth(0)
-    .height("100%")
-    .cursor("pointer")
-    .bg(colors.fill)
-    .color(colors.ink)
-    .onPress(action)
-    .relative()
-    .weight(600)
-    .fontSize(13)
-    .child(instruments.keycap(pressed, colors.fill))
-    .child(gp.text(name).truncate())
-    .child(gp.div().absolute().inset(0).rounded(nodeCorners.control).hover({ bg: "#ffffff24" }));
-}
-
-function button(w, value, driven) {
-  const { binding, type, momentary, face, label } = w;
-  const toggle = type === "toggle";
-  const action = momentary ? ui.hold(binding) : toggle ? ui.flip(binding) : ui.increment(binding);
-  const colors = buttonColors(w.color);
-  if (face) {
-    const root = gp.div().cursor("pointer").onPress(action).build(face.width, face.height);
-    root.children = [
-      face.root,
-      gp.div().absolute().inset(0).rounded(nodeCorners.display).hover({ bg: "#ffffff16" }).build(face.width, face.height),
-    ];
-    return { type: "surface", width: face.width, height: face.height, grow: false, root };
-  }
-  if (toggle) {
-    const legend = label ?? (binding === "value" ? undefined : binding);
-    const options = { driven, color: w.color ? colors.fill : undefined };
-    return legend ? instruments.switchRow(binding, value, legend, options)
-      : instruments.toggle(binding, value, options);
-  }
-  const key = choiceButton(label ?? binding, action, colors, momentary && value);
-  return keyBank([label ?? binding], [key.rounded(nodeCorners.control).justifyCenter()]);
+function toggle({ binding, label, color }, value, driven) {
+  const legend = label ?? (binding === "value" ? undefined : binding);
+  return legend ? instruments.switchRow(binding, value, legend, { driven, color })
+    : instruments.toggle(binding, value, { driven, color });
 }
 
 const stretched = (height, paint) => gp.canvas(({ draw }) => paint(draw), { width: 30, height })
@@ -71,12 +27,11 @@ function selectorFrame(body) {
         }
       }, { width: 15, height: 2.4 }).size(15, 2.4)));
 }
-const frameColor = (color, driven) => driven ? "#a9b4b7" : buttonColors(color).fill;
 
 function select(w, value, driven) {
   const labels = w.labels ?? w.options, { linear } = gp, last = labels.length - 1;
   const print = w.locked ? "#8d8d83" : instruments.ink;
-  const box = () => gp.div().absolute(), frame = () => selectorFrame(frameColor(w.color, driven));
+  const box = () => gp.div().absolute(), frame = () => selectorFrame(driven ? "#a9b4b7" : w.color ?? "#75baff");
   const at = w.options.indexOf(value), target = at < 0 && last ? 0.5 : Math.max(at, 0);
   const key = w.action?.name ?? w.binding;
   const stop = w.wrap === false ? instruments.travel(`strip:${key}:${w.index ?? ""}:${last}`, target) : target;
@@ -105,9 +60,9 @@ function select(w, value, driven) {
     const glass = box().inset(0);
     cells.push(w.locked ? glass.cursor("OperationNotAllowed").onPress(w.action) : glass.cursor("pointer").onDrag(w.action));
   }
-  const { keys, ...slot } = keyBank(labels, cells);
-  if (w.width !== undefined) slot.width = w.width;
-  const group = w.wrap === false ? slot : { ...slot, keys };
+  const slot = ui.fill({ width: w.width, height: 34 }, gp.row().sizeFull().padding(keyPadding)
+    .rounded(keyBedRadius).bg("#202628").children(cells));
+  const group = w.wrap === false ? slot : { ...slot, keys: { labels, inset: keyPadding, gap: 0 } };
   return w.label ? { ...group, label: w.label } : group;
 }
 
@@ -139,8 +94,7 @@ function editNumber(options) {
 
 function weightLabels(inputs, weights, active) {
   const available = new Set(active);
-  const values = inputs.map((name, index) => available.has(name)
-    ? Math.max(0, weights[Array.isArray(weights) ? index : name] ?? 1) : null);
+  const values = inputs.map(name => available.has(name) ? Math.max(0, weights[name] ?? 1) : null);
   const total = values.reduce((sum, value) => sum + (value ?? 0), 0);
   const count = values.filter(value => value !== null).length;
   return values.map(value => {
@@ -172,32 +126,14 @@ function lower(w, env) {
       const { text, unit } = formatNumber(w.format, Number(raw), { ...w, compact: false });
       return { ...w, formatted: text, unit };
     }
-    case "vector": {
-      const value = env[w.source.kind][w.source.key];
-      const series = Array.isArray(value) ? value.slice(0, 128).filter(Number.isFinite) : [value];
-      return { ...w, numbers: series.slice(0, 6).map(n => formatNumber("default", n).text) };
-    }
-    case "angleEditor": {
-      const v = bound();
-      if (!Array.isArray(v) || v.length !== 2 || !v.every(Number.isFinite) || !v.some(Boolean)) return w;
-      const degrees = (Math.atan2(v[1], v[0]) * 180 / Math.PI + 360) % 360;
-      return { ...w, formatted: decimal(Math.round(degrees * 100) % 36000 / 100, {places:2, compact:true}) };
-    }
     case "channel": {
       const array = w.editable ? env.driven[w.key] ?? env.input[w.key] ?? env.config[w.key] : env.output[w.key] ?? env.input[w.key];
       const options = w.rgb && w.editable ? {compact:true, places:4} : {compact:w.editable};
       return { ...w, formatted: formatNumber("default", array?.[w.index], options).text };
     }
-    case "weights":
-      return { ...w, labels: weightLabels(w.inputs, bound(), env.active) };
     case "weight": {
       const value = w.wired ? env.driven[key]?.[w.name] : env.config[key][w.name] ?? 1;
       return { ...w, formatted: formatNumber("default", value, {compact:!w.wired}).text };
-    }
-    case "vectorEditor": {
-      const values = bound();
-      return { ...w, numbers: Array.isArray(values) ? values.map(n =>
-        formatNumber("default", n, {compact:true, places:4, digits:8}).text) : [] };
     }
     case "number":
     case "slider":
@@ -214,20 +150,11 @@ function lower(w, env) {
       const value = env[w.source.kind][w.source.key];
       return { ...w, face: instruments.colorFace(value, !w.hideHex, w.meterWidth, true) };
     }
-    case "button":
     case "toggle":
-      return { ...button(w, bound(), Object.hasOwn(env.driven, key)), binding: key };
+      return { ...toggle(w, bound(), Object.hasOwn(env.driven, key)), binding: key };
     case "select": {
       const [strip, value] = w.index === undefined ? [w, bound()] : entry(w, bound() ?? []);
       return { ...select(strip, value, Object.hasOwn(env.driven, key)), binding: key };
-    }
-    case "directionEditor":
-      return { ...dial(bound(), key, Object.hasOwn(env.driven, key)), binding: key };
-    case "direction":
-      return dial(env[w.source.kind][w.source.key]);
-    case "plot": {
-      const { kind, key } = w.source;
-      return plot(env.plots[kind + ":" + key] ?? env[kind][key]);
     }
     default:
       return w;

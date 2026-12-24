@@ -7,14 +7,18 @@ const { abs, floor, hypot, log2, max, min } = Math;
 
 export const Pieces = array(struct({ face: number(), size: vector(2), drawing: drawing() }, "drawing piece"));
 
-const along = ([a, b, c, d], [x, y]) => [a * x + c * y, b * x + d * y];
+export const along = ([a, b, c, d], [x, y]) => [a * x + c * y, b * x + d * y];
 export const at = (map, point) => along(map, point).map((n, i) => n + map[4 + i]);
 export const chain = (outer, inner) =>
   [...along(outer, inner), ...along(outer, inner.slice(2)), ...at(outer, inner.slice(4))];
+export const inverse = ([a, b, c, d, e, f]) => {
+  const area = a * d - b * c, turn = [d / area, -b / area, -c / area, a / area];
+  return [...turn, ...along(turn, [-e, -f])];
+};
 export const still = [1, 0, 0, 1, 0, 0];
 
 const between = (a, b, t) => a.map((n, i) => n + (b[i] - n) * t);
-const distance = (a, b) => hypot(b[0] - a[0], b[1] - a[1]);
+export const distance = (a, b) => hypot(b[0] - a[0], b[1] - a[1]);
 
 export const memo = build => {
   const known = new WeakMap();
@@ -68,7 +72,7 @@ export const plan = memo(faces => {
   const largest = faces.reduce((most, { size }) => max(most, ...size), 0) || 1, least = 1e-6 * largest, slack = 1e-9 * largest;
   const sheets = faces.map(({ id, name, size, corners }) => {
     const [w, h] = size.map(n => max(n, least));
-    return { id, name, size: [w, h], empty: min(...size) < least, points: corners.map(({ uv: [u, v] }) => [u * w, v * h]) };
+    return { id, name, size: [w, h], empty: min(...size) < least, points: corners.map(([u, v]) => [u * w, v * h]) };
   });
   const index = new Map(sheets.map(({ id }, i) => [id, i]));
   const joints = faces.map(({ neighbors }, i) => neighbors.map((next, edge) => {

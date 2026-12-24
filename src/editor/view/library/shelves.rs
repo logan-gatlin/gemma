@@ -662,7 +662,7 @@ mod tests {
              Deform deform, Distribute distribute, Extrude extrude, Instance instance, Lens lens, \
              Light light, Material material, Mesh mesh, Motion Map motion-map, Object object, Parent parent, \
              Project Point project-point, Render render, Surface Shader surface-shader, Sweep sweep, \
-             Transform transform, Transform 3D transform-3d",
+             Transform transform, Transform 3D transform-3d, Wrap Drawing wrap-drawing",
         ),
     ];
 

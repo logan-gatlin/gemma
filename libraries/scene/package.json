@@ -40,6 +40,7 @@
       "parent": "./parent.js",
       "mesh": "./mesh.js",
       "attach-to-surface": "./attach-to-surface.js",
+      "wrap-drawing": "./wrap-drawing.js",
       "distribute": "./distribute.js",
       "instance": "./instance.js",
       "camera": "./camera.js",

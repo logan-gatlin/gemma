@@ -1,15 +1,9 @@
-mod common;
-
-use common::library_node;
 use gemma::{Engine, Values};
 use serde_json::{Value, json};
 
 const ROOT: &str = env!("CARGO_MANIFEST_DIR");
 type Vec3 = [f64; 3];
 
-fn values(value: Value) -> Values {
-    serde_json::from_value(value).unwrap()
-}
 fn vec3(value: &Value) -> Vec3 {
     [0, 1, 2].map(|k| value[k].as_f64().unwrap())
 }
@@ -24,12 +18,16 @@ const TOOLS: &str = r#"
     import { transforms } from "@gemma/core";
     import { surfacePoints } from "ROOT/libraries/scene/surface.js";
     import mesh from "ROOT/libraries/scene/mesh.js";
+    import pinned from "ROOT/libraries/scene/attach-to-surface.js";
     import { at, chain, locate, pieces, plan, pose, spread, still } from "ROOT/libraries/scene/attachment.js";
     import { net, unfold } from "ROOT/libraries/scene/unfolding.js";
     const { abs, floor, hypot, max, min } = Math;
-    const solid = (settings = {}) => mesh.execute({
-        inputs: { width: 1, height: 1, depth: 1, divisions: settings.shape === "Sphere" ? 32 : 4, ...settings }, config: { shape: "Box", ...settings },
-    });
+    const solid = (settings = {}) => {
+        const made = mesh.execute({
+            inputs: { width: 1, height: 1, depth: 1, divisions: settings.shape === "Sphere" ? 32 : 4, ...settings }, config: { shape: "Box", ...settings },
+        });
+        return { ...made, faces: made.mesh.faces };
+    };
     let seed = 7;
     const random = (from = 0, to = 1) => from + (to - from) * (seed = seed * 16807 % 2147483647) / 2147483647;
     const far = (a, b) => hypot(...a.map((n, i) => n - b[i]));
@@ -71,7 +69,7 @@ async fn a_pin_walks_over_every_edge_and_back_without_a_step() {
             return locate(faces, { face, u, v });
         };
         for (const settings of [{}, { width: 2, depth: 0.5 }, { shape: "Sphere" }, { shape: "Sphere", height: 1.6 }]) {
-            const { mesh, faces } = solid(settings);
+            const { mesh, faces } = solid(settings), find = surfacePoints(mesh);
             for (const { id, corners, neighbors } of faces) for (const [edge, next] of neighbors.entries()) for (const t of [0, 0.2, 0.5, 0.9]) {
                 const inside = beside(faces, id, edge, t, -step), beyond = beside(faces, id, edge, t, step);
                 const back = beside(faces, next.face, next.edge, 1 - t, step);
@@ -82,7 +80,7 @@ async fn a_pin_walks_over_every_edge_and_back_without_a_step() {
                     bend = max(bend, far(a.z, b.z));
                     if (t === 0.5) drift = max(drift, far(a.x, b.x));
                 } else if (t) {
-                    const [from, to] = [edge, (edge + 1) % 4].map(k => corners[k].position), length = far(from, to);
+                    const [from, to] = [edge, (edge + 1) % 4].map(k => find(id, ...corners[k]).position), length = far(from, to);
                     const along = to.map((n, k) => (n - from[k]) / length);
                     const ways = ({ x, z }) => [dot(x, along), dot(x, cross(along, z))];
                     turn = max(turn, far(ways(a), ways(b)));
@@ -272,16 +270,16 @@ async fn a_fold_leaves_a_dot_whole_on_paper_and_a_cut_parts_it() {
 async fn open_edges_dents_and_loops_keep_to_the_surface() {
     let result = library(
         r#"
-        const square = [[0, 0], [1, 0], [1, 1], [0, 1]], flat = ([u, v]) => ({ uv: [u, v], position: [u, v, 0] });
+        const square = [[0, 0], [1, 0], [1, 1], [0, 1]];
 
         const plane = solid({ shape: "Plane" }), gone = locate(plane.faces, { face: 0, u: 1.1, v: 0.5 });
         const rest = attach(plane.faces, disc(0.3), { face: 0, u: 1.1, v: 0.5 });
 
-        const tube = [{ id: 0, name: "Tube", size: [4, 2], corners: square.map(flat), neighbors: [null, { face: 0, edge: 3 }, null, { face: 0, edge: 1 }] }];
+        const tube = [{ id: 0, name: "Tube", size: [4, 2], corners: square, neighbors: [null, { face: 0, edge: 3 }, null, { face: 0, edge: 1 }] }];
         const around1 = [1.2375, 0.2375, -0.7625].map(u => locate(tube, { face: 0, u, v: 0.5 }).u);
         const joined = attach(tube, disc(0.5), { face: 0, u: 0.95, v: 0.5 });
 
-        const bent = [{ id: 9, name: "Bracket", size: [2, 2], corners: [[0, 0], [1, 0], [1, 0.5], [0.5, 0.5], [0.5, 1], [0, 1]].map(flat), neighbors: Array(6).fill(null) }];
+        const bent = [{ id: 9, name: "Bracket", size: [2, 2], corners: [[0, 0], [1, 0], [1, 0.5], [0.5, 0.5], [0.5, 1], [0, 1]], neighbors: Array(6).fill(null) }];
         const parts = attach(bent, disc(0.9), { face: 9, u: 0.25, v: 0.25 }), known = rings(parts[0]);
         let wrong = 0;
         for (let i = 0; i < 2000; i++) {
@@ -291,7 +289,7 @@ async fn open_edges_dents_and_loops_keep_to_the_surface() {
         }
 
         const inner = [[0.25, 0.25], [0.25, 0.75], [0.75, 0.75], [0.75, 0.25], [0.25, 0.25]];
-        const frame = [{ id: 3, name: "Frame", size: [2, 2], corners: [...square, square[0], ...inner].map(flat),
+        const frame = [{ id: 3, name: "Frame", size: [2, 2], corners: [...square, square[0], ...inner],
             neighbors: Array.from({ length: 10 }, (_, edge) => edge === 4 || edge === 9 ? { face: 3, edge: 13 - edge } : null) }];
         const laid = attach(frame, disc(0.9), { face: 3, u: 0.25, v: 0.5 }).flatMap(rings);
         let missed = 0;
@@ -301,7 +299,7 @@ async fn open_edges_dents_and_loops_keep_to_the_surface() {
             if (around(laid, [x, y]) > 0 !== (way < 0.9 && max(abs(x - 1), abs(y - 1)) > 0.5)) missed++;
         }
 
-        const five = [0, 1, 2, 3, 4].map(id => ({ id, name: "Square", size: [1, 1], corners: square.map(flat),
+        const five = [0, 1, 2, 3, 4].map(id => ({ id, name: "Square", size: [1, 1], corners: square,
             neighbors: [{ face: (id + 4) % 5, edge: 3 }, null, null, { face: (id + 1) % 5, edge: 0 }] }));
         const { corners, folds, outlines, size } = unfold(five), middles = corners.map(points => [0, 1].map(k => points.reduce((sum, p) => sum + p[k] / 4, 0)));
         const room = min(...middles.flatMap((a, i) => middles.slice(i + 1).map(b => far(a, b))));
@@ -346,45 +344,32 @@ async fn open_edges_dents_and_loops_keep_to_the_surface() {
 }
 
 #[tokio::test]
-async fn a_missing_value_takes_along_only_what_needs_it() {
-    let mut engine = Engine::new().unwrap();
-    for kind in ["attach-to-surface", "mesh"] {
-        engine.register(kind, library_node(kind)).await.unwrap();
-    }
-    let none = Values::new();
-    let faces = engine.execute("mesh", &none, &none).unwrap()["faces"].clone();
-    let sticker = json!({"layers": [{"fill": [1,0,0,1], "path": {"contours": [
-        {"closed": true, "knots": [[-9,-9,0,0,0,0],[9,-9,0,0,0,0],[0,9,0,0,0,0]]}]}}]});
-    let mut run = |config: Value, inputs: Value| {
-        let mut all = json!({"faces": faces, "drawing0": sticker});
-        for (key, value) in inputs.as_object().unwrap() {
-            all[key] = value.clone();
-        }
-        engine.execute("attach-to-surface", &values(config), &values(all))
-    };
-    let mut found = |config: Value, inputs: Value| {
-        let result = run(config, inputs).unwrap();
-        let count = |list: &Value| list.as_array().map(Vec::len);
-        let layers = count(&result["net"]["layers"]);
-        let placed = [&result["transform"], &result["position"]].map(|v| !v.is_null());
-        (placed, count(&result["pieces"]), layers)
-    };
-    let flat = ([false, false], Some(1), Some(4));
-    assert_eq!(found(json!({}), json!({})), flat);
-    assert_eq!(found(json!({"sheet": "Clear"}), json!({})).2, Some(1));
-    for key in ["faces", "face", "u", "v", "angle", "scale", "unit"] {
-        let nothing = ([false, false], None, None);
-        assert_eq!(found(json!({}), json!({key: null})), nothing, "{key}");
-    }
-    for face in [json!(6), json!(-1), json!(0.5)] {
-        assert_eq!(found(json!({}), json!({"face": face})).2, None, "{face}");
-    }
-    let bare = ([false, false], Some(0), Some(3));
-    assert_eq!(found(json!({}), json!({"drawing0": null})), bare);
-    assert_eq!(found(json!({}), json!({"scale": 0})), bare);
-    let second = json!({"drawing0": null, "drawing1": sticker});
-    assert_eq!(found(json!({}), second), flat);
-    for bad in [json!({"sheet": "Card"}), json!({"view": [0, 91]})] {
-        assert!(run(bad.clone(), json!({})).is_err(), "{bad}");
-    }
+async fn a_pin_on_the_solid_follows_the_pointer() {
+    let result = library(
+        r#"
+        const drag = (action, start, dx, dy, more) => pinned.actions[action]({
+            config: start, start, inputs: {}, connected: [], dx: dx / 22, dy: dy / 22, ...more,
+        });
+        const front = { face: 0, u: 0.5, v: 0.5, angle: 0, view: [0, 0] }, across = 1.6 * 115 / Math.sqrt(3);
+        const { mesh } = solid(), wired = { inputs: { mesh, face: 0, v: 0.2 }, connected: ["mesh", "face", "v"] };
+        return [
+            drag("pin", front, 0.25 * across, -0.3 * across), drag("pin", front, 9 * across, 0),
+            drag("pin", { ...front, view: [45, 0] }, across * Math.SQRT2 / 2, 0),
+            drag("pin", front, 0.25 * across, -0.3 * across, wired),
+            drag("turn", front, -40, -40), drag("turn", { ...front, angle: 350 }, 0, 30), drag("pin", front, 0, 0),
+        ];"#,
+    )
+    .await;
+    assert_eq!(
+        result,
+        json!([
+            {"face": 0, "u": 0.75, "v": 0.8},
+            {"face": 0, "u": 1, "v": 0.5},
+            {"face": 1, "u": 0.5, "v": 0.5},
+            {"u": 0.75},
+            {"angle": 90},
+            {"angle": 317},
+            {}
+        ])
+    );
 }

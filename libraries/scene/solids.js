@@ -75,15 +75,12 @@ function writeCap(out, section, cap, tube, end, place, normal) {
     out.vertex(...place(point, end), ...normal, ...capPoint(section, point, end), id);
   }
 }
-function capRecord(section, cap, tube, end, name, place) {
+function capRecord(section, cap, tube, end, name) {
   const { corners } = cap, n = corners.length, id = capId(section, cap, end, tube), edge = i => end ? i : n - 1 - i;
   const number = section.islands * tube + cap.number;
   return {
     id, name: number ? name + " " + number : name, size: section.box.slice(2),
-    corners: corners.map((_, i) => {
-      const { point } = corners[end ? i : (n - i) % n];
-      return { uv: capPoint(section, point, end), position: place(point, end) };
-    }),
+    corners: corners.map((_, i) => capPoint(section, corners[end ? i : (n - i) % n].point, end)),
     neighbors: corners.map((_, i) => {
       const { wall, step, twin } = corners[edge(i)];
       return wall ? { face: wallId(section, wall, tube), edge: end ? 2 * (wall.stops.length - 1) - step : step } : { face: id, edge: edge(twin) };
@@ -99,12 +96,12 @@ function rims({ caps }) {
   });
   return found;
 }
-function wallRecord(section, wall, tube, way, rim, place) {
+function wallRecord(section, wall, tube, way, rim) {
   const id = wallId(section, wall, tube), stopsOf = ({ stops }) => rim && !way.closed ? stops : [stops[0], stops.at(-1)];
   const beside = (other, left) => other ? { face: wallId(section, other, tube), edge: (left ? 2 : 1) * stopsOf(other).length - 1 } : null;
   const along = end => way.closed ? [{ face: id, edge: end ? 0 : 2 }] : !rim ? [null]
     : rim.edges.map(edge => ({ face: capId(section, rim.cap, end, tube), edge: end ? edge : rim.cap.corners.length - 1 - edge }));
-  const corners = end => stopsOf(wall).map(({ point, u }) => ({ uv: [u, end ? way.to : way.from], position: place(point, end) }));
+  const corners = end => stopsOf(wall).map(({ u }) => [u, end ? way.to : way.from]);
   return {
     id, name: "Side " + id, size: [wall.length, way.length],
     corners: [...corners(false), ...corners(true).reverse()],
@@ -132,16 +129,13 @@ function prism(section) {
 
 export function extrude(section, depth) {
   if (depth > largest) throw "The surface is too large.";
-  const { position: whole, normal, uv, face, rim } = prism(section), position = whole.slice(), { x, y, walls, caps } = section;
+  const { position: whole, normal, uv, face, rim } = prism(section), position = whole.slice(), { walls, caps } = section;
   for (let i = 2; i < position.length; i += 3) position[i] = whole[i] * depth;
-  const place = (point, end) => [x[point], y[point], (end ? 0.5 : -0.5) * depth], way = { length: depth, from: 0, to: 1 };
-  return {
-    mesh: createSurface({ position, normal, uv, face }),
-    faces: [
-      ...caps.flatMap(cap => [true, false].map(end => capRecord(section, cap, 0, end, end ? "Front" : "Back", place))),
-      ...walls.map(wall => wallRecord(section, wall, 0, way, rim.get(wall), place)),
-    ],
-  };
+  const way = { length: depth, from: 0, to: 1 };
+  return createSurface({ position, normal, uv, face }, [
+    ...caps.flatMap(cap => [true, false].map(end => capRecord(section, cap, 0, end, end ? "Front" : "Back"))),
+    ...walls.map(wall => wallRecord(section, wall, 0, way, rim.get(wall))),
+  ]);
 }
 
 export function rolled({ x, y }, degrees) {
@@ -211,15 +205,15 @@ export function sweep(section, rails, roll = 0) {
     if (!closed) for (const cap of caps) for (const end of [true, false]) {
       const [lx, ly] = rings[end ? last : 0].left, away = end ? 1 : -1;
       writeCap(out, section, cap, tube, end, place, [away * ly + 0, 0 - away * lx, 0]);
-      faces.push(capRecord(section, cap, tube, end, end ? "End" : "Start", place));
+      faces.push(capRecord(section, cap, tube, end, end ? "End" : "Start"));
     }
     for (const wall of walls) {
       writeWall(out, bands, wall.stops.map(({ point, nx, ny, u }) => {
         const [across, up] = turn(nx, ny);
         return { ...line(point), z: above[point], u, across, up, side: beside[point] > 0 ? "left" : "right" };
       }), wallId(section, wall, tube));
-      faces.push(wallRecord(section, wall, tube, { length, from: rings[0].v, to: rings[last].v, closed }, rim.get(wall), place));
+      faces.push(wallRecord(section, wall, tube, { length, from: rings[0].v, to: rings[last].v, closed }, rim.get(wall)));
     }
   }
-  return { mesh: createSurface(out.columns()), faces };
+  return createSurface(out.columns(), faces);
 }

@@ -267,7 +267,7 @@
     return resource(spec, data);
   }
 
-  function createMesh(attributes, columns, vertices) {
+  function createMesh(attributes, columns, vertices, faces = []) {
     const spec = mediaShape(mesh(attributes), "mesh");
     const widthOf = attr => attr === "number" ? 1 : attr.length;
     const build = columns => {
@@ -285,7 +285,7 @@
     if (vertices !== undefined || typeof columns === "function") extent(vertices, "vertices");
     const size = Object.values(spec.mesh).reduce((sum, attr) => sum + widthOf(attr), 0) * Float32Array.BYTES_PER_ELEMENT;
     const data = typeof columns === "function" ? new Undrawn(() => build(columns()), vertices * size) : build(columns);
-    return resource(spec, data, { vertices });
+    return resource(spec, data, { vertices, faces });
   }
 
   function telling(pixels) {
@@ -727,7 +727,7 @@
         fail(key, "component names must match");
       const names = incoming ? inputs[key] : outputs[key];
       compounds.set(key, { names, ports: names.map(name => key + "." + name), inputs: incoming, outputs: outgoing,
-        resize: def.locals.get(key)?.resize, color: shapes[key].name === "color" });
+        color: shapes[key].name === "color" });
     }
     return { ...def, compounds };
   }
@@ -803,8 +803,7 @@
         const spec = names === "*" ? vector() : Array.isArray(names) ? bundle(field.input, names) : field.input;
         Object.defineProperty(saved, key, { value: field.value, enumerable: true });
         locals.set(key, {
-          shape: shape(spec, "inputs." + key), resize: names === "*",
-          components: !!names, color: !!field.input?.color,
+          shape: shape(spec, "inputs." + key), components: names, color: !!field.input?.color,
         });
       }
     }
@@ -1528,7 +1527,6 @@
         displayTimeout: reusable?.displayTimeout,
         past: reusable?.past,
         media: reusable?.media ?? { timed: false, last: null },
-        history: reusable?.history ?? new Map(),
         display: def.display,
         variadic,
         config,
@@ -1949,7 +1947,7 @@
       "[" + JSON.stringify(id) + "," + row.text + "," + JSON.stringify(row.media) + "," + row.plain + "]").join() + "]," +
       JSON.stringify({
         media: contents, blocks: counts,
-        tick: Math.max(0, state.tick), stamp: layout ? false : String(state.tick), errors,
+        tick: Math.max(0, state.tick), errors,
         sample: inspect ? wireValue(samples.get(inspect.node)?.value[inspect.port]) : undefined,
         flowing: steady ? undefined : flowing, late,
       }).slice(1);
@@ -2065,7 +2063,7 @@
 
   const showsClock = () => live.plan.values().some(step => step.clockTick !== undefined);
 
-  function paintSnapshot({fresh, whole, tick, playhead, stamp, visible, rows, media, entry, entry_selection, motion, ahead}, blocks) {
+  function paintSnapshot({fresh, whole, tick, playhead, visible, rows, media, entry, entry_selection, motion, ahead}, blocks) {
     if (fresh) {
       for (const key of ["rows", "media", "displays", "parts", "counts"]) shown[key].clear();
       shown.dropped = [];
@@ -2124,7 +2122,7 @@
       const frame = motion === false ? undefined : {
         now, moving: false, tracks: old?.step.kind === step.kind ? old.tracks : undefined,
       };
-      const display = describe(step, stamp, cache, tick, cursor, draft, frame);
+      const display = describe(step, cache, tick, cursor, draft, frame);
       const moving = !!frame?.moving && display.error === undefined;
       transitioning ||= moving;
       if (step.layout?.animation || step.displayTimeout?.waiting) animate = true;
@@ -2175,7 +2173,7 @@
     return contents.length ? { json, blocks: contents } : json;
   }
 
-  function describe(step, stamp, cache, tick = Math.max(0, live.state.tick), cursor = tick / live.hz, entry, frame) {
+  function describe(step, cache, tick = Math.max(0, live.state.tick), cursor = tick / live.hz, entry, frame) {
     if (!step) fail("display", "unknown node");
     const { display, config, shapes, outputs, bindings } = step;
     const busy = cache?.busy ?? background.busy(step, cache);
@@ -2301,7 +2299,6 @@
         }
         const previews = { input: new Map(), output: new Map() };
         const editors = new Map();
-        const vectors = new Map();
         const colors = new Set();
         function collectAnchor(location) {
           if (!("input" in location || "output" in location))
@@ -2372,7 +2369,7 @@
               if (["dragX","dragY","scrub"].includes(type) && !Number.isFinite(value))
                 fail("surface","expected a number setting");
               if (type === "scrub") ui.scrub(binding, action);
-              if (!!element.drag !== ["dragX","dragY","scrub","direction","flick"].includes(type))
+              if (!!element.drag !== ["dragX","dragY","scrub","flick"].includes(type))
                 fail("surface","action does not match gesture");
             }
           }
@@ -2401,31 +2398,21 @@
             if (widget.type === "surface") collectElement(widget.root);
             if (widget.face?.type === "surface") collectElement(widget.face.root);
             if (widget.type === "colorEditor" && widget.channels !== false) colors.add(widget.binding);
-            if (widget.type === "vectorEditor" && widget.resizable && !vectors.has(widget.binding))
-              vectors.set(widget.binding, widget);
             if (!explicit && widget.binding && Object.hasOwn(step.locals, widget.binding) && !editors.has(widget.binding))
               editors.set(widget.binding, { list, index });
             if (widget.min > widget.max) fail("display", "min exceeds max");
             if ("binding" in widget && !Object.hasOwn(config, widget.binding)) {
               fail("display", "unknown setting " + widget.binding);
             }
-            if (widget.type === "item" || widget.type === "length") {
+            if (widget.type === "item") {
               let list = config[widget.binding];
-              if (!Array.isArray(list)) fail(widget.type, "expected an array");
-              if (widget.type === "item") {
-                const path = [widget.index].flat(), free = step.wired.has(widget.binding);
-                for (const index of path.length ? path : [undefined]) {
-                  if (!Number.isInteger(index) || index < 0 || !free && !(index < list?.length))
-                    fail("item", "expected an index in the array");
-                  list = list?.[index];
-                }
+              if (!Array.isArray(list)) fail("item", "expected an array");
+              const path = [widget.index].flat(), free = step.wired.has(widget.binding);
+              for (const index of path.length ? path : [undefined]) {
+                if (!Number.isInteger(index) || index < 0 || !free && !(index < list?.length))
+                  fail("item", "expected an index in the array");
+                list = list?.[index];
               }
-            }
-            if (widget.type === "button") {
-              if (widget.momentary && typeof config[widget.binding] !== "boolean")
-                fail("button", "expected a boolean setting for a momentary button");
-              if (!widget.momentary && !Number.isSafeInteger(config[widget.binding]))
-                fail("button", "expected an integer setting");
             }
             if (widget.type === "textEditor") {
               if (typeof config[widget.binding] !== "string")
@@ -2436,20 +2423,11 @@
                   typeof widget.validation?.suffix !== "string" || typeof widget.validation?.hint !== "string"))
                 fail("textEditor", "expected WGSL validation with a suffix and hint");
             }
-            if (widget.type === "weights") {
-              if (!Array.isArray(widget.inputs) || !Array.isArray(config[widget.binding])) {
-                fail("weights", "expected input names and a config array");
-              }
-              for (const key of widget.inputs) {
-                anchor("input", key);
-                weighted.add(key);
-              }
-            }
             if (widget.source) {
               const { kind, key } = widget.source;
               const fields = kind === "input" ? shapes : kind === "output" ? outputs : config;
               if (!Object.hasOwn(fields, key)) fail("display", "unknown " + kind + " " + key);
-              if (kind !== "config" || ["plot", "readout"].includes(widget.type)) refs.push(widget);
+              if (kind !== "config" || widget.type === "readout") refs.push(widget);
               if (!explicit) preview(kind, key, {list, index});
             }
           }
@@ -2489,11 +2467,6 @@
             if (group.outputs && !anchors.output.has(port)) ends.output = port;
             return ends;
           });
-          if (group.resize) {
-            const editor = vectors.get(key);
-            if (editor) editor.channels = channels;
-            continue;
-          }
           const children = channels.flatMap((ends, index) => {
             const mounted = ends.input || ends.output;
             if (!mounted && !picker) return [];
@@ -2528,7 +2501,6 @@
       const values = {
         input: Object.create(null),
         output: Object.create(null),
-        plots: Object.create(null),
         readouts: Object.create(null),
         active: step.layout.weighted.filter((key) => input(key) !== null),
       };
@@ -2554,20 +2526,6 @@
             values.numeric[id] = toolkit.formatNumber("default", value).text;
           }
           continue;
-        }
-        if (type === "plot") {
-          const id = kind + ":" + key;
-          if (stamp && value === null) step.history.delete(id);
-          if (typeof value === "number" && !Object.hasOwn(values.plots, id)) {
-            const history = step.history.get(id) ?? { values: [] };
-            if (stamp && stamp !== history.stamp) {
-              history.stamp = stamp;
-              history.values.push(value);
-              if (history.values.length > 128) history.values.shift();
-              step.history.set(id, history);
-            }
-            values.plots[id] = history.values;
-          }
         }
         if (kind === "config") continue;
         values[kind][key] = lists.isPacked(value) ? Array.from({ length: Math.min(128, value.length) }, (_, i) => value.at(i))
@@ -2718,13 +2676,10 @@
       }
       case "preview": {
         const plan = buildPlan([arg], [{ id: arg, kind: arg, sources: {}, actual: config.inputs, interface: config }]);
-        const display = describe(plan.get(arg), false, undefined, 0);
-        if (editorUi) {
-          display.port_cap = toolkit.instruments.portCap?.();
-          display.port_label = toolkit.instruments.portLabel;
-        }
-        return JSON.stringify(display);
+        return JSON.stringify(describe(plan.get(arg), undefined, 0));
       }
+      case "portCap":
+        return JSON.stringify(toolkit.instruments.portCap());
       case "refresh":
         return withFreshBuffers(() => refresh(arg, config));
       case "shutdown":
@@ -2738,7 +2693,6 @@
         io.sync();
         io.sync(live.plan);
         for (const step of live.plan.values()) {
-          step.history.clear();
           step.timeout = step.displayTimeout = step.past = undefined;
         }
         live = new Simulation(live.plan, live.hz);

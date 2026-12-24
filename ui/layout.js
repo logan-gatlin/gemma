@@ -26,10 +26,8 @@ function group(type, children, options = {}) {
   if (!Array.isArray(children)) throw TypeError("Expected an array of widgets");
   if (options === null || typeof options !== "object" || Array.isArray(options))
     throw TypeError("Expected layout options");
-  const grid = type === "grid";
   const allowed = ["gap", "align"];
   if (type !== "column") allowed.push("justify");
-  if (grid) allowed.push("rowGap", "columnGap");
   const packing = {};
   for (const key of Object.keys(options)) {
     const value = options[key];
@@ -45,15 +43,10 @@ function group(type, children, options = {}) {
     }
     packing[key] = value;
   }
-  if (!grid) return { type, children, ...packing };
-  const columns = children[0]?.length;
-  if (!columns || children.some(row => !Array.isArray(row) || row.length !== columns))
-    throw TypeError("A grid needs equal, nonempty rows");
-  return { type, columns, children: children.flat(), ...packing };
+  return { type, children, ...packing };
 }
 
-const captioned = new Set(["number", "integer", "slider", "length", "item", "readout", "labelValue", "channel", "weight",
-  "angleEditor", "surface"]);
+const captioned = new Set(["number", "integer", "slider", "item", "readout", "labelValue", "channel", "weight", "surface"]);
 
 function ports(widget, ends) {
   if (isElement(widget)) return widget.ports(ends);
@@ -73,7 +66,7 @@ function ports(widget, ends) {
 
 function legend(label) {
   if (typeof label !== "string" || !label.trim()) throw TypeError("Expected a nonempty legend");
-  return { type: "text", text: label, legend: true };
+  return { type: "legend", text: label };
 }
 
 const writePath = path => path.map(step => "/" + String(step).replaceAll("~", "~0").replaceAll("/", "~1")).join("");
@@ -133,7 +126,7 @@ const ui = (() => {
       if ("standalone" in options && (typeof options.standalone !== "boolean" ||
           (options.standalone && !["number", "integer"].includes(type))))
         throw TypeError("Standalone registers require a number or integer");
-      if (options.compact && !["number", "integer", "slider", "item", "length"].includes(type))
+      if (options.compact && !["number", "integer", "slider", "item"].includes(type))
         throw TypeError("Compact layout is unavailable for " + type);
       if (options.compact && options.standalone)
         throw TypeError("A compact field cannot also be standalone");
@@ -144,11 +137,6 @@ const ui = (() => {
       if (type === "integer" && [min, max, step].some(n => n !== undefined && !Number.isSafeInteger(n))) {
         throw TypeError("Expected integer bounds and step");
       }
-      if (
-        type === "length" &&
-        [min, max].some(n => n !== undefined && (!Number.isSafeInteger(n) || n < 0 || n > 0xffffffff))
-      )
-        throw RangeError("Expected non-negative integer list lengths up to 4294967295");
       if (type === "slider" && !(min < max)) throw RangeError("Slider requires min < max");
       if (
         type === "select" &&
@@ -200,66 +188,14 @@ const ui = (() => {
     output: ref("output"),
     number: edit("number"),
     item: edit("item"),
-    length: edit("length"),
     readout: preview("readout"),
     integer: edit("integer"),
     slider: edit("slider"),
     toggle: edit("toggle"),
-    button: edit("button"),
     select: edit("select"),
-    vectorEditor: edit("vectorEditor"),
-    weights: (target, inputs) => edit("weights")(target, { inputs }),
     textEditor: edit("textEditor"),
     colorEditor: edit("colorEditor"),
-    directionEditor: edit("directionEditor"),
-    angleEditor: edit("angleEditor"),
     color: preview("color"),
-    direction: preview("direction"),
-    vector: preview("vector"),
-    plot: preview("plot"),
-    svg(markup, { width = 212, height = 100 } = {}) {
-      if (typeof markup !== "string" || !markup.trim()) throw TypeError("Expected inline SVG markup");
-      if (![width, height].every(n => Number.isInteger(n) && n >= 1 && n <= 1024))
-        throw RangeError("SVG dimensions must be integers from 1 to 1024");
-      return { type: "svg", markup, width, height };
-    },
-    curve(sample, { labels, color = "#78baff", limit = 1 }) {
-      if (!Array.isArray(labels) || labels.length < 2) throw TypeError("Expected at least two labels");
-      if (!Number.isFinite(limit) || limit <= 0) throw RangeError("Expected a positive curve limit");
-      const escape = s => String(s).replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll('"', "&quot;");
-      const x = t => 18 + 176 * t;
-      const path = [];
-      let move = true;
-      for (let i = 0; i <= 256; i++) {
-        const t = i / 256;
-        const y = sample(t);
-        if (!Number.isFinite(y)) {
-          move = true;
-          continue;
-        }
-        path.push(`${move ? "M" : "L"}${x(t)} ${(42 - (29 * y) / limit).toFixed(2)}`);
-        move = false;
-      }
-      return ui.svg(`<svg viewBox="0 0 212 100">
-      <rect width="212" height="100" rx="${nodeCorners.display}" fill="#14181f"/>
-      <path d="M18 13H194 M18 71H194" stroke="#293341"/>
-      <path d="M18 42H194" stroke="#526377"/>
-      <g font-family="Noto Sans, sans-serif" font-size="11" text-anchor="middle" fill="#b3bfd0">
-        ${labels
-          .map((label, i) => {
-            const t = i / (labels.length - 1);
-            const gap = !Number.isFinite(sample(t));
-            return `<path d="M${x(t)} 10V75" ${gap ? 'stroke="#77859a" stroke-dasharray="3 3"' : 'stroke="#303b49"'}/>
-            <text x="${x(t)}" y="91">${escape(label)}</text>`;
-          })
-          .join("")}
-      </g>
-      <clipPath id="plot"><rect x="16" y="10" width="180" height="64"/></clipPath>
-      <path d="${path.join(" ")}" clip-path="url(#plot)" fill="none" stroke="${escape(color)}"
-        stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
-    </svg>`);
-    },
-    text: text => ({ type: "text", text: String(text) }),
     labelValue: (label, value) => ({
       type: "labelValue",
       label: String(label),
@@ -269,7 +205,6 @@ const ui = (() => {
     ports, legend,
     row: (children, options) => group("row", children, options),
     column: (children, options) => group("column", children, options),
-    grid: (rows, options) => group("grid", rows, options),
     details: (children, options = {}) => ({
       id: options.id ?? options.label ?? JSON.stringify(children.map(c => c.binding ?? c.type)),
       ...options,
@@ -279,10 +214,15 @@ const ui = (() => {
   });
 })();
 
-function defaultDisplay({ config }, locals) {
+function defaultDisplay({ config, ports }, locals) {
   return Object.entries(config).flatMap(([key, value]) => {
     const local = locals.get(key);
-    if (local?.components) return [local.color ? ui.colorEditor(key) : ui.vectorEditor(key)];
+    if (local?.color) return [ui.colorEditor(key)];
+    if (local?.components) return [ui.ports(ui.column(value.map((_, i) => {
+      const port = key + "." + (Array.isArray(local.components) ? local.components[i] : i);
+      return ports[port].connected ? instruments.incoming(port)
+        : ui.ports(ui.number(key, { path: [i] }), { input: port });
+    })), { input: key })];
     const options = local?.shape.union?.map(member => member.literal);
     if (options?.every(option => typeof option === "string")) return [ui.select(key, { options })];
     if (typeof value === "string") return [ui.textEditor(key)];

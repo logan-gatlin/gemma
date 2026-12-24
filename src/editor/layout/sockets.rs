@@ -95,29 +95,12 @@ impl Sockets {
             );
             widget = child;
         }
-        match widget {
-            Widget::VectorEditor { channels, control } => {
-                for (i, pair) in channels.iter().enumerate() {
-                    let row = i + usize::from(control.resizable);
-                    let y = CONTROL_HEIGHT * 0.5 + row as f32 * (CONTROL_HEIGHT + GAP);
-                    add(
-                        pair.input.as_deref(),
-                        pair.output.as_deref(),
-                        Line::Offset(y),
-                    );
-                }
-            }
-            Widget::Weights { inputs, .. } => {
-                for (row, key) in inputs.iter().enumerate() {
-                    add(Some(key), None, Line::Offset((row as f32 + 0.5) * ROW));
-                }
-            }
-            Widget::Surface(s) => s.root.visit(&mut |element| {
+        if let Widget::Surface(s) = widget {
+            s.root.visit(&mut |element| {
                 for anchor in &element.anchors {
                     sockets.include([anchor.input.is_some(), anchor.output.is_some()]);
                 }
-            }),
-            _ => {}
+            });
         }
         sockets
     }

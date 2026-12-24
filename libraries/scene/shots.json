@@ -76,325 +76,35 @@
     "fine": {"config": {"shape": "Sphere", "divisions": 32}, "inputs": {"height": {"node": "pulse", "config": {"rate": 0.5}}}, "at": 0.7}
   },
  "attach-to-surface": {
-  "hinge": {
-   "inputs": {
-    "mesh": {"node": "mesh", "port": "mesh"},
-    "faces": {"node": "mesh", "port": "faces"},
-    "drawing0": {
-     "node": "paint",
-     "port": "drawing",
-     "inputs": {
-      "path": {"node": "shape", "port": "path", "config": {"shape": "ellipse", "width": 210, "height": 210}},
-      "fill0": [1, 0.42, 0.2]
-     },
-     "config": {"width": 0}
-    },
-    "drawing1": {
-     "node": "paint",
-     "port": "drawing",
-     "inputs": {
-      "path": {
-       "node": "shape",
-       "port": "path",
-       "config": {"shape": "polygon", "sides": 3, "width": 130, "height": 130}
-      },
-      "fill0": [1, 0.93, 0.6]
-     },
-     "config": {"width": 0}
-    }
-   },
-   "config": {"u": 1}
-  },
-  "cut": {
-   "inputs": {
-    "mesh": {"node": "mesh", "port": "mesh"},
-    "faces": {"node": "mesh", "port": "faces"},
-    "drawing0": {
-     "node": "paint",
-     "port": "drawing",
-     "inputs": {
-      "path": {"node": "shape", "port": "path", "config": {"shape": "ellipse", "width": 210, "height": 210}},
-      "fill0": [1, 0.42, 0.2]
-     },
-     "config": {"width": 0}
-    },
-    "drawing1": {
-     "node": "paint",
-     "port": "drawing",
-     "inputs": {
-      "path": {
-       "node": "shape",
-       "port": "path",
-       "config": {"shape": "polygon", "sides": 3, "width": 130, "height": 130}
-      },
-      "fill0": [1, 0.93, 0.6]
-     },
-     "config": {"width": 0}
-    }
-   },
-   "config": {"u": 3}
-  },
-  "corner": {
-   "inputs": {
-    "mesh": {"node": "mesh", "port": "mesh"},
-    "faces": {"node": "mesh", "port": "faces"},
-    "drawing0": {
-     "node": "paint",
-     "port": "drawing",
-     "inputs": {
-      "path": {"node": "shape", "port": "path", "config": {"shape": "ellipse", "width": 300, "height": 300}},
-      "fill0": [1, 0.42, 0.2]
-     },
-     "config": {"width": 0}
-    },
-    "drawing1": {
-     "node": "paint",
-     "port": "drawing",
-     "inputs": {
-      "path": {
-       "node": "shape",
-       "port": "path",
-       "config": {"shape": "polygon", "sides": 3, "width": 130, "height": 130}
-      },
-      "fill0": [1, 0.93, 0.6]
-     },
-     "config": {"width": 0}
-    }
-   },
-   "config": {"u": 0.86, "v": 0.82, "angle": 30}
-  },
-  "bare": {"inputs": {"mesh": {"node": "mesh", "port": "mesh"}, "faces": {"node": "mesh", "port": "faces"}}},
-  "sphere": {
-   "inputs": {
-    "mesh": {"node": "mesh", "port": "mesh", "config": {"shape": "Sphere"}},
-    "faces": {"node": "mesh", "port": "faces", "config": {"shape": "Sphere"}},
-    "drawing0": {
-     "node": "paint",
-     "port": "drawing",
-     "inputs": {
-      "path": {"node": "shape", "port": "path", "config": {"shape": "ellipse", "width": 230, "height": 230}},
-      "fill0": [1, 0.42, 0.2]
-     },
-     "config": {"width": 0}
-    },
-    "drawing1": {
-     "node": "paint",
-     "port": "drawing",
-     "inputs": {
-      "path": {
-       "node": "shape",
-       "port": "path",
-       "config": {"shape": "polygon", "sides": 3, "width": 130, "height": 130}
-      },
-      "fill0": [1, 0.93, 0.6]
-     },
-     "config": {"width": 0}
-    }
-   },
-   "config": {"u": 0.95, "v": 0.7}
-  },
-  "box": {
-   "inputs": {
-    "mesh": {"node": "mesh", "port": "mesh", "config": {"width": 1.6, "height": 0.7, "depth": 0.5}},
-    "faces": {"node": "mesh", "port": "faces", "config": {"width": 1.6, "height": 0.7, "depth": 0.5}},
-    "drawing0": {
-     "node": "paint",
-     "port": "drawing",
-     "inputs": {
-      "path": {"node": "shape", "port": "path", "config": {"shape": "ellipse", "width": 150, "height": 150}},
-      "stroke": [0.12, 0.2, 0.42]
-     },
-     "config": {"width": 14}
-    }
-   },
-   "config": {"face": 4, "u": 0.75, "v": 0.2, "angle": 45}
-  },
-  "plane": {
-   "inputs": {
-    "mesh": {"node": "mesh", "port": "mesh", "config": {"shape": "Plane", "width": 1.6}},
-    "faces": {"node": "mesh", "port": "faces", "config": {"shape": "Plane", "width": 1.6}},
-    "drawing0": {
-     "node": "paint",
-     "port": "drawing",
-     "inputs": {
-      "path": {"node": "shape", "port": "path", "config": {"shape": "ellipse", "width": 210, "height": 210}},
-      "fill0": [1, 0.42, 0.2]
-     },
-     "config": {"width": 0}
-    },
-    "drawing1": {
-     "node": "paint",
-     "port": "drawing",
-     "inputs": {
-      "path": {
-       "node": "shape",
-       "port": "path",
-       "config": {"shape": "polygon", "sides": 3, "width": 130, "height": 130}
-      },
-      "fill0": [1, 0.93, 0.6]
-     },
-     "config": {"width": 0}
-    }
-   },
-   "config": {"u": 0.94}
-  },
-  "off": {
-   "inputs": {
-    "mesh": {"node": "mesh", "port": "mesh", "config": {"shape": "Plane", "width": 1.6}},
-    "faces": {"node": "mesh", "port": "faces", "config": {"shape": "Plane", "width": 1.6}},
-    "drawing0": {
-     "node": "paint",
-     "port": "drawing",
-     "inputs": {
-      "path": {"node": "shape", "port": "path", "config": {"shape": "ellipse", "width": 210, "height": 210}},
-      "fill0": [1, 0.42, 0.2]
-     },
-     "config": {"width": 0}
-    },
-    "drawing1": {
-     "node": "paint",
-     "port": "drawing",
-     "inputs": {
-      "path": {
-       "node": "shape",
-       "port": "path",
-       "config": {"shape": "polygon", "sides": 3, "width": 130, "height": 130}
-      },
-      "fill0": [1, 0.93, 0.6]
-     },
-     "config": {"width": 0}
-    }
-   },
-   "config": {"u": 1.1}
-  },
-  "wired": {
-   "inputs": {
-    "mesh": {"node": "mesh", "port": "mesh"},
-    "faces": {"node": "mesh", "port": "faces"},
-    "drawing0": {
-     "node": "paint",
-     "port": "drawing",
-     "inputs": {
-      "path": {"node": "shape", "port": "path", "config": {"shape": "ellipse", "width": 210, "height": 210}},
-      "fill0": [1, 0.42, 0.2]
-     },
-     "config": {"width": 0}
-    },
-    "face": 1,
-    "u": 0.3,
-    "v": 0.6,
-    "angle": 15,
-    "scale": 1.5
-   }
-  },
-  "clear": {
-   "inputs": {
-    "mesh": {"node": "mesh", "port": "mesh"},
-    "faces": {"node": "mesh", "port": "faces"},
-    "drawing0": {
-     "node": "paint",
-     "port": "drawing",
-     "inputs": {
-      "path": {"node": "shape", "port": "path", "config": {"shape": "ellipse", "width": 210, "height": 210}},
-      "fill0": [1, 0.42, 0.2]
-     },
-     "config": {"width": 0}
-    },
-    "drawing1": {
-     "node": "paint",
-     "port": "drawing",
-     "inputs": {
-      "path": {
-       "node": "shape",
-       "port": "path",
-       "config": {"shape": "polygon", "sides": 3, "width": 130, "height": 130}
-      },
-      "fill0": [1, 0.93, 0.6]
-     },
-     "config": {"width": 0}
-    }
-   },
-   "config": {"u": 0.9, "sheet": "Clear"}
-  },
-  "flat": {
-   "inputs": {
-    "faces": {"node": "mesh", "port": "faces"},
-    "drawing0": {
-     "node": "paint",
-     "port": "drawing",
-     "inputs": {
-      "path": {"node": "shape", "port": "path", "config": {"shape": "ellipse", "width": 210, "height": 210}},
-      "fill0": [1, 0.42, 0.2]
-     },
-     "config": {"width": 0}
-    }
-   },
-   "config": {"u": 0.8}
-  },
-  "hidden": {
-   "inputs": {
-    "mesh": {"node": "mesh", "port": "mesh"},
-    "faces": {"node": "mesh", "port": "faces"},
-    "drawing0": {
-     "node": "paint",
-     "port": "drawing",
-     "inputs": {
-      "path": {"node": "shape", "port": "path", "config": {"shape": "ellipse", "width": 210, "height": 210}},
-      "fill0": [1, 0.42, 0.2]
-     },
-     "config": {"width": 0}
-    }
-   },
-   "config": {"face": 2}
-  },
-  "no-face": {
-   "inputs": {
-    "mesh": {"node": "mesh", "port": "mesh"},
-    "faces": {"node": "mesh", "port": "faces"},
-    "drawing0": {
-     "node": "paint",
-     "port": "drawing",
-     "inputs": {
-      "path": {"node": "shape", "port": "path", "config": {"shape": "ellipse", "width": 210, "height": 210}},
-      "fill0": [1, 0.42, 0.2]
-     },
-     "config": {"width": 0}
-    }
-   },
-   "config": {"face": 7}
-  },
-  "missing": {
-   "inputs": {
-    "mesh": {"node": "mesh", "port": "mesh"},
-    "faces": {"node": "mesh", "port": "faces"},
-    "drawing0": {
-     "node": "paint",
-     "port": "drawing",
-     "inputs": {
-      "path": {"node": "shape", "port": "path", "config": {"shape": "ellipse", "width": 210, "height": 210}},
-      "fill0": [1, 0.42, 0.2]
-     },
-     "config": {"width": 0}
-    },
-    "u": {"node": "previous", "inputs": {"value": 0.5}}
-   }
-  },
-  "long": {
-   "inputs": {
-    "mesh": {"node": "mesh", "port": "mesh", "config": {"width": 1234.5, "height": 987.25, "depth": 3210.75}},
-    "faces": {"node": "mesh", "port": "faces", "config": {"width": 1234.5, "height": 987.25, "depth": 3210.75}},
-    "drawing0": {
-     "node": "paint",
-     "port": "drawing",
-     "inputs": {
-      "path": {"node": "shape", "port": "path", "config": {"shape": "ellipse", "width": 400000, "height": 400000}},
-      "fill0": [1, 0.42, 0.2]
-     },
-     "config": {"width": 0}
-    }
-   },
-   "config": {"u": -12.3456, "v": 1234.5678, "angle": -1234.5, "scale": 1.23456}
-  }
+  "box": {"inputs": {"mesh": {"node": "mesh", "port": "mesh", "config": {"width": 1.6, "height": 0.7, "depth": 0.5}}}, "config": {"face": 4, "u": 0.75, "v": 0.2, "angle": 45}},
+  "over": {"inputs": {"mesh": {"node": "mesh", "port": "mesh"}}, "config": {"u": 1.3, "angle": 20}},
+  "sphere": {"inputs": {"mesh": {"node": "mesh", "port": "mesh", "config": {"shape": "Sphere"}}}, "config": {"u": 0.95, "v": 0.7}},
+  "deformed": {"inputs": {"mesh": {"node": "deform", "port": "result", "config": {"amount": 0.3}, "inputs": {"mesh": {"node": "mesh", "port": "mesh", "config": {"shape": "Plane", "width": 1.6}}}}}, "config": {"u": 0.8}},
+  "extruded": {"inputs": {"mesh": {"node": "extrude", "port": "mesh", "inputs": {"path": {"node": "shape", "port": "path", "config": {"shape": "polygon", "sides": 5}}}}}, "config": {"face": -1, "u": 0.5, "v": 0.6}},
+  "behind": {"inputs": {"mesh": {"node": "mesh", "port": "mesh"}}, "config": {"face": 2}},
+  "wired": {"inputs": {"mesh": {"node": "mesh", "port": "mesh"}, "face": 1, "u": 0.3, "v": 0.7, "angle": 15}},
+  "list": {"item": 1, "inputs": {"mesh": {"node": "mesh", "port": "mesh"}, "face": {"node": "list", "inputs": {"in0": 0, "in1": 1, "in2": 4}}}},
+  "off": {"inputs": {"mesh": {"node": "mesh", "port": "mesh", "config": {"shape": "Plane"}}}, "config": {"u": 1.1}},
+  "no-face": {"inputs": {"mesh": {"node": "mesh", "port": "mesh"}}, "config": {"face": 7}},
+  "missing": {"inputs": {"mesh": {"node": "mesh", "port": "mesh"}, "u": {"node": "previous", "inputs": {"value": 0.5}}}},
+  "long": {"inputs": {"mesh": {"node": "mesh", "port": "mesh"}}, "config": {"u": -12.3456, "v": 1234.5678, "angle": -1234.5}}
+ },
+ "wrap-drawing": {
+  "hinge": {"inputs": {"mesh": {"node": "mesh", "port": "mesh"}, "drawing0": {"node": "paint", "port": "drawing", "inputs": {"path": {"node": "shape", "port": "path", "config": {"shape": "ellipse", "width": 210, "height": 210}}, "fill0": [1, 0.42, 0.2]}, "config": {"width": 0}}, "drawing1": {"node": "paint", "port": "drawing", "inputs": {"path": {"node": "shape", "port": "path", "config": {"shape": "polygon", "sides": 3, "width": 130, "height": 130}}, "fill0": [1, 0.93, 0.6]}, "config": {"width": 0}}}, "config": {"u": 1}},
+  "cut": {"inputs": {"mesh": {"node": "mesh", "port": "mesh"}, "drawing0": {"node": "paint", "port": "drawing", "inputs": {"path": {"node": "shape", "port": "path", "config": {"shape": "ellipse", "width": 210, "height": 210}}, "fill0": [1, 0.42, 0.2]}, "config": {"width": 0}}, "drawing1": {"node": "paint", "port": "drawing", "inputs": {"path": {"node": "shape", "port": "path", "config": {"shape": "polygon", "sides": 3, "width": 130, "height": 130}}, "fill0": [1, 0.93, 0.6]}, "config": {"width": 0}}}, "config": {"u": 3}},
+  "corner": {"inputs": {"mesh": {"node": "mesh", "port": "mesh"}, "drawing0": {"node": "paint", "port": "drawing", "inputs": {"path": {"node": "shape", "port": "path", "config": {"shape": "ellipse", "width": 300, "height": 300}}, "fill0": [1, 0.42, 0.2]}, "config": {"width": 0}}, "drawing1": {"node": "paint", "port": "drawing", "inputs": {"path": {"node": "shape", "port": "path", "config": {"shape": "polygon", "sides": 3, "width": 130, "height": 130}}, "fill0": [1, 0.93, 0.6]}, "config": {"width": 0}}}, "config": {"u": 0.86, "v": 0.82, "angle": 30}},
+  "bare": {"inputs": {"mesh": {"node": "mesh", "port": "mesh"}}},
+  "sphere": {"inputs": {"mesh": {"node": "mesh", "port": "mesh", "config": {"shape": "Sphere"}}, "drawing0": {"node": "paint", "port": "drawing", "inputs": {"path": {"node": "shape", "port": "path", "config": {"shape": "ellipse", "width": 230, "height": 230}}, "fill0": [1, 0.42, 0.2]}, "config": {"width": 0}}, "drawing1": {"node": "paint", "port": "drawing", "inputs": {"path": {"node": "shape", "port": "path", "config": {"shape": "polygon", "sides": 3, "width": 130, "height": 130}}, "fill0": [1, 0.93, 0.6]}, "config": {"width": 0}}}, "config": {"u": 0.95, "v": 0.7}},
+  "box": {"inputs": {"mesh": {"node": "mesh", "port": "mesh", "config": {"width": 1.6, "height": 0.7, "depth": 0.5}}, "drawing0": {"node": "paint", "port": "drawing", "inputs": {"path": {"node": "shape", "port": "path", "config": {"shape": "ellipse", "width": 150, "height": 150}}, "stroke": [0.12, 0.2, 0.42]}, "config": {"width": 14}}}, "config": {"face": 4, "u": 0.75, "v": 0.2, "angle": 45}},
+  "plane": {"inputs": {"mesh": {"node": "mesh", "port": "mesh", "config": {"shape": "Plane", "width": 1.6}}, "drawing0": {"node": "paint", "port": "drawing", "inputs": {"path": {"node": "shape", "port": "path", "config": {"shape": "ellipse", "width": 210, "height": 210}}, "fill0": [1, 0.42, 0.2]}, "config": {"width": 0}}, "drawing1": {"node": "paint", "port": "drawing", "inputs": {"path": {"node": "shape", "port": "path", "config": {"shape": "polygon", "sides": 3, "width": 130, "height": 130}}, "fill0": [1, 0.93, 0.6]}, "config": {"width": 0}}}, "config": {"u": 0.94}},
+  "list": {"item": 1, "inputs": {"mesh": {"node": "mesh", "port": "mesh"}, "u": {"node": "list", "inputs": {"in0": 0.3, "in1": 1}}, "drawing0": {"node": "paint", "port": "drawing", "inputs": {"path": {"node": "shape", "port": "path", "config": {"shape": "ellipse", "width": 210, "height": 210}}, "fill0": [1, 0.42, 0.2]}, "config": {"width": 0}}}},
+  "off": {"inputs": {"mesh": {"node": "mesh", "port": "mesh", "config": {"shape": "Plane", "width": 1.6}}, "drawing0": {"node": "paint", "port": "drawing", "inputs": {"path": {"node": "shape", "port": "path", "config": {"shape": "ellipse", "width": 210, "height": 210}}, "fill0": [1, 0.42, 0.2]}, "config": {"width": 0}}, "drawing1": {"node": "paint", "port": "drawing", "inputs": {"path": {"node": "shape", "port": "path", "config": {"shape": "polygon", "sides": 3, "width": 130, "height": 130}}, "fill0": [1, 0.93, 0.6]}, "config": {"width": 0}}}, "config": {"u": 1.1}},
+  "wired": {"inputs": {"mesh": {"node": "mesh", "port": "mesh"}, "drawing0": {"node": "paint", "port": "drawing", "inputs": {"path": {"node": "shape", "port": "path", "config": {"shape": "ellipse", "width": 210, "height": 210}}, "fill0": [1, 0.42, 0.2]}, "config": {"width": 0}}, "face": 1, "u": 0.3, "v": 0.6, "angle": 15, "scale": 1.5}},
+  "clear": {"inputs": {"mesh": {"node": "mesh", "port": "mesh"}, "drawing0": {"node": "paint", "port": "drawing", "inputs": {"path": {"node": "shape", "port": "path", "config": {"shape": "ellipse", "width": 210, "height": 210}}, "fill0": [1, 0.42, 0.2]}, "config": {"width": 0}}, "drawing1": {"node": "paint", "port": "drawing", "inputs": {"path": {"node": "shape", "port": "path", "config": {"shape": "polygon", "sides": 3, "width": 130, "height": 130}}, "fill0": [1, 0.93, 0.6]}, "config": {"width": 0}}}, "config": {"u": 0.9, "sheet": "Clear"}},
+  "hidden": {"inputs": {"mesh": {"node": "mesh", "port": "mesh"}, "drawing0": {"node": "paint", "port": "drawing", "inputs": {"path": {"node": "shape", "port": "path", "config": {"shape": "ellipse", "width": 210, "height": 210}}, "fill0": [1, 0.42, 0.2]}, "config": {"width": 0}}}, "config": {"face": 2}},
+  "no-face": {"inputs": {"mesh": {"node": "mesh", "port": "mesh"}, "drawing0": {"node": "paint", "port": "drawing", "inputs": {"path": {"node": "shape", "port": "path", "config": {"shape": "ellipse", "width": 210, "height": 210}}, "fill0": [1, 0.42, 0.2]}, "config": {"width": 0}}}, "config": {"face": 7}},
+  "missing": {"inputs": {"mesh": {"node": "mesh", "port": "mesh"}, "drawing0": {"node": "paint", "port": "drawing", "inputs": {"path": {"node": "shape", "port": "path", "config": {"shape": "ellipse", "width": 210, "height": 210}}, "fill0": [1, 0.42, 0.2]}, "config": {"width": 0}}, "u": {"node": "previous", "inputs": {"value": 0.5}}}},
+  "long": {"inputs": {"mesh": {"node": "mesh", "port": "mesh", "config": {"width": 1234.5, "height": 987.25, "depth": 3210.75}}, "drawing0": {"node": "paint", "port": "drawing", "inputs": {"path": {"node": "shape", "port": "path", "config": {"shape": "ellipse", "width": 400000, "height": 400000}}, "fill0": [1, 0.42, 0.2]}, "config": {"width": 0}}}, "config": {"u": -12.3456, "v": 1234.5678, "angle": -1234.5, "scale": 1.23456}}
  },
  "camera": {
   "orthographic": {

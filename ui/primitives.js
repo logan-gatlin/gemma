@@ -311,14 +311,19 @@ const gp = Object.freeze({
   column: () => new Element().flex().style({ flex_direction: "Column" }),
   text: text => new Element({ text: String(text ?? "—") }),
   readout: source => new Element({ source }),
-  svg: (markup, options) => new Element({ image: ui.svg(markup, options) }),
+  svg(markup, { width = 212, height = 100 } = {}) {
+    if (typeof markup !== "string" || !markup.trim()) throw TypeError("Expected inline SVG markup");
+    if (![width, height].every(n => Number.isInteger(n) && n >= 1 && n <= 1024))
+      throw RangeError("SVG dimensions must be integers from 1 to 1024");
+    return new Element({ image: { markup, width, height } });
+  },
   image(picture, { width, height, density = 2 } = {}) {
     if (!picture?.texture) throw TypeError("Expected a picture");
     if (![width, height].every(n => Number.isInteger(n) && n >= 1 && n <= 1024))
       throw RangeError("Image dimensions must be integers from 1 to 1024");
     const fit = (size, room) => Math.max(1, Math.min(2048, size, Math.round(room * density)));
     const small = shrink(picture, fit(picture.texture.width, width), fit(picture.texture.height, height));
-    return new Element(small ? { image: { type: "svg", width, height, ...small } } : {});
+    return new Element(small ? { image: { width, height, ...small } } : {});
   },
   canvas(paint, { width, height } = {}) {
     if (typeof paint !== "function") throw TypeError("Expected a canvas painter");

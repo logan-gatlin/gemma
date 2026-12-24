@@ -15,7 +15,6 @@ pub(super) enum Role {
 pub(super) enum Flow {
     Row,
     Column,
-    Grid(usize),
 }
 
 #[derive(Default)]
@@ -37,7 +36,6 @@ impl Tracks {
         let n = match flow {
             Flow::Row => children.len(),
             Flow::Column => 1,
-            Flow::Grid(n) => n.min(children.len()),
         }
         .max(1);
         let n = Sockets::columns(children, n);
@@ -92,11 +90,7 @@ impl Tracks {
     }
 
     fn column_gap(&self) -> Pixels {
-        px(self
-            .packing
-            .column_gap
-            .or(self.packing.gap)
-            .map_or(GAP, f32::from))
+        px(self.packing.gap.map_or(GAP, f32::from))
     }
 
     fn visible_columns(&self) -> usize {
@@ -109,7 +103,7 @@ impl Tracks {
     }
 
     fn row_gap(&self, before: Role, after: Role) -> Pixels {
-        if let Some(gap) = self.packing.row_gap.or(self.packing.gap) {
+        if let Some(gap) = self.packing.gap {
             return px(gap.into());
         }
         let section = self.stack

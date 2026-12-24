@@ -1,8 +1,9 @@
 import { gp, instruments, readBuffer, ui } from "@gemma/core";
+import { plural } from "./rows.js";
 import { surfacePoints } from "./surface.js";
 
 export const width = 290;
-const height = 254, center = [127, 121], ports = { mesh: 76, faces: 156 };
+const height = 254, center = [127, 121], jack = 72;
 const light = [-0.4, 0.75, 0.53];
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 export const home = [32, 24];
@@ -45,7 +46,7 @@ const ladder = most => {
 };
 export { blend, digits, ladder, light };
 
-export function viewer(context, { mesh, faces, flat, effective }) {
+export function viewer(context, { mesh, flat, effective }) {
   const { config } = context;
   const sizes = effective(key => instruments.sample(context, key)).map(n => Math.max(0, n ?? 0));
   const [around, above] = config.view.map(n => n * degree);
@@ -61,7 +62,7 @@ export function viewer(context, { mesh, faces, flat, effective }) {
   const at = ([x, y]) => x.toFixed(2) + " " + y.toFixed(2);
 
   const { low, ivory } = instruments;
-  const gauges = mesh && faces ? [0, 1, 2].map(measure).filter(Boolean) : [];
+  const gauges = mesh ? [0, 1, 2].map(measure).filter(Boolean) : [];
   function measure(axis) {
     const [i, k] = [0, 1, 2].filter(other => other !== axis);
     const ends = [];
@@ -117,12 +118,13 @@ export function viewer(context, { mesh, faces, flat, effective }) {
   const panel = instruments.face(width, height, p => {
     const { draw, path, text } = p, { mint } = instruments;
     p.well(0, 0, width, height);
-    text(width - 12, ports.mesh + 4, mesh ? mesh.vertices / 3 + " tris" : "—", mint, 12, "end");
-    text(width - 12, ports.faces + 4, faces ? "list of " + faces.length : "—", mint, 12, "end");
-    if (!mesh || !faces) {
+    text(width - 12, jack + 4, mesh ? mesh.vertices / 3 + " tris" : "—", mint, 12, "end");
+    if (!mesh) {
       text(...center, instruments.lacking(context.ports) ?? "—", low, 14);
       return;
     }
+    const { faces } = mesh;
+    text(width - 12, jack + 20, plural(faces.length, "face"), low, 12, "end");
     const bar = ladder(46 / scale), length = bar * scale;
     path(`M12 ${height - 16}v5h${length.toFixed(2)}v-5`, low, 1.4);
     text(12, height - 21, instruments.formatNumber("default", bar, { compact: true }).text, low, 11, "start");
@@ -200,8 +202,7 @@ export function viewer(context, { mesh, faces, flat, effective }) {
     board.child(gp.div().absolute().left(x - w / 2).top(y - h / 2).size(w, h).rounded(4)
       .cursor("grab").hover({ bg: "#ffb45c33" }).onDrag(ui.action("resize", data)));
   }
-  const glass = ui.fixed(width, height, board);
-  return Object.entries(ports).reduce((part, [output, y]) => ui.ports(part, { output, at: y / height }), glass);
+  return ui.ports(ui.fixed(width, height, board), { output: "mesh", at: jack / height });
 }
 
 export function resize({ start, dx, dy, shift, data }) {

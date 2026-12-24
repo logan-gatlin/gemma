@@ -185,11 +185,9 @@ impl Tree<'_> {
                 Some(SurfaceDrag::DragX(axis) | SurfaceDrag::DragY(axis)) => {
                     Some(axis.binding.as_str())
                 }
-                Some(
-                    SurfaceDrag::Direction { binding }
-                    | SurfaceDrag::Flick { binding }
-                    | SurfaceDrag::Scrub { binding, .. },
-                ) => Some(binding.as_str()),
+                Some(SurfaceDrag::Flick { binding } | SurfaceDrag::Scrub { binding, .. }) => {
+                    Some(binding.as_str())
+                }
                 _ => None,
             });
         if bound.is_some_and(|key| self.display.driven.contains_key(key)) {
@@ -280,9 +278,6 @@ impl Tree<'_> {
                     target: Target::new(self.node, binding),
                     state: Default::default(),
                 },
-                SurfaceDrag::Direction { binding } => {
-                    Gesture::Direction(Target::new(self.node, binding))
-                }
                 SurfaceDrag::Action { name, data } => Gesture::Action {
                     target: Target::new(self.node, name),
                     data: data.clone(),

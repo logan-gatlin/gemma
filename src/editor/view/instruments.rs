@@ -434,7 +434,7 @@ pub(super) fn counter(item: usize, count: usize, scale: f32) -> Div {
 
 pub(super) fn pager(forward: bool, able: bool, scale: f32) -> Div {
     let u = |n| px(n * scale);
-    key(scale, ButtonStyle::SECONDARY)
+    key(scale)
         .size(u(17.))
         .flex_none()
         .pb(u(2.))
@@ -445,22 +445,20 @@ pub(super) fn pager(forward: bool, able: bool, scale: f32) -> Div {
         .child(if forward { "›" } else { "‹" })
 }
 
-pub(super) fn key(scale: f32, style: ButtonStyle) -> Div {
+pub(super) fn key(scale: f32) -> Div {
     let u = |n| px(n * scale);
-    let tinted = style.fill != ButtonStyle::SECONDARY.fill;
-    let cap = if tinted { style.fill } else { IVORY };
-    let bottom = u32::from(rgb(cap).blend(rgba(0x14191e3b))) >> 8;
+    let bottom = u32::from(rgb(IVORY).blend(rgba(0x14191e3b))) >> 8;
     row()
         .rounded(u(CONTROL_RADIUS))
         .justify_center()
-        .bg(ramp(cap, bottom))
+        .bg(ramp(IVORY, bottom))
         .border(u(1.))
         .border_color(rgba(0xffffff72))
         .shadow(vec![
             shadow(scale, 1.7, 0.2, 0x82898aff),
             shadow(scale, 2.4, 1.6, 0x00000092),
         ])
-        .hover(move |s| s.bg(ramp(0xffffff, cap)))
+        .hover(move |s| s.bg(ramp(0xffffff, IVORY)))
 }
 
 pub(super) const FADER_END: f32 = 14.;

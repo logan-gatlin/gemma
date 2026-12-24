@@ -8,7 +8,7 @@ export default {
   validate: { offset: vector(3) },
   inputs: { points: array(Positioned) },
   outputs: ({ shapes }) => ({ translated: shapes.points }),
-  display: [ui.vectorEditor("offset", { color: "secondary" })],
+  display: [ui.row(["x", "y", "z"].map((label, i) => ui.number("offset", { path: [i], label })))],
   execute({ inputs, config }) {
     if (inputs.points === null) return null;
     const translated = inputs.points.map(point => ({

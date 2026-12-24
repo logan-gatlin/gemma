@@ -8,7 +8,7 @@ async fn a_recording_tells_which_node_is_slow() {
         format!(
             "export default {{ stateful:true, outputs:{{n:number()}},
               execute({{tick}}) {{ Bun.sleepSync({ms}); return {{n:tick}}; }},
-              display: ({{output}}) => [ui.text(String(output('n')))] }}"
+              display: ({{output}}) => [ui.field(gp.text(String(output('n'))))] }}"
         )
     };
     engine.register("slow", source(3)).await.unwrap();

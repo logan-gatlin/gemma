@@ -8,7 +8,7 @@ import { fields, glass, letters, reading } from "./rows.js";
 import { previewBox } from "./primitives.js";
 
 const places = Array.from({ length: 9 }, (_, i) => [(i % 3 - 1) * 1.6, 0, (Math.floor(i / 3) - 1) * 1.6]);
-const sampleGrid = () => ({ original: previewBox().mesh, elements: places });
+const sampleGrid = () => ({ original: previewBox(), elements: places });
 
 const { max, min } = Math;
 const keys = ["original", "elements", "amount", "move", "turn", "scale", "color", "opacity"];

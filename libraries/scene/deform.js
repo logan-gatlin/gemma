@@ -86,7 +86,7 @@ export default {
   pixels: false,
   execute({ inputs: { mesh, source, amount } }) {
     if (!mesh || source == null || amount == null) return null;
-    return { result: mesh.vertices ? createMesh(mesh.mesh, () => deform(mesh, source, amount), mesh.vertices) : mesh };
+    return { result: mesh.vertices ? createMesh(mesh.mesh, () => deform(mesh, source, amount), mesh.vertices, mesh.faces) : mesh };
   },
   display(context) {
     const { value: mesh } = context.ports.mesh;

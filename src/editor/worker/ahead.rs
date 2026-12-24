@@ -169,11 +169,11 @@ impl Worker {
         let Some(id) = (self.lead.node.clone()).filter(|id| displays.contains_key(id)) else {
             return;
         };
-        if self.confirmed(&id) {
+        if self.lead.shown && !self.confirmed(&id) {
+            displays.remove(&id);
+        } else {
             self.lead.wanted = self.lead.next;
             self.lead.shown = false;
-        } else if self.lead.shown {
-            displays.remove(&id);
         }
     }
 
@@ -194,14 +194,8 @@ impl Worker {
         self.lead.in_flight = None;
         if self.leads(&face) {
             self.lead.shown = true;
-            for (id, mut next) in face.displays.into_iter().flatten() {
-                if let Some(old) = self.previews.displays.get(&id)
-                    && old.plots != next.plots
-                {
-                    Arc::make_mut(&mut next).plots.clone_from(&old.plots);
-                }
-                self.previews.displays.insert(id, next);
-            }
+            let next = face.displays.into_iter().flatten();
+            self.previews.displays.extend(next);
         } else if face.number >= self.lead.wanted {
             self.lead.end();
         }

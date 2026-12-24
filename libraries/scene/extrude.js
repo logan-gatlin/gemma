@@ -1,5 +1,5 @@
-import { array, input, instruments, number, ui } from "@gemma/core";
-import { Face, stepsOf, Surface } from "./surface.js";
+import { input, instruments, number, ui } from "@gemma/core";
+import { stepsOf, Surface } from "./surface.js";
 import { home } from "./viewer.js";
 import { path, polygon } from "@gemma/graphics";
 import { glassWidth, grasp, paintSolid, sight, solidGlass, turnGlass } from "./solid-view.js";
@@ -71,7 +71,7 @@ export default {
     <path d="M1.8 7.2H10V15.6H1.8ZM1.8 7.2 6.6 2.4H15.6V10.8L10 15.6M10 7.2 15.6 2.4"/>
   </svg>`,
   inputs: { path: path(), depth: input(number(), 100), divisions: input(number(), 16) },
-  outputs: { mesh: Surface, faces: array(Face) },
+  outputs: { mesh: Surface },
   labels: { inputs: { divisions: "Curve steps" } },
   config: { view: home },
   validate: {
@@ -80,7 +80,7 @@ export default {
   execute({ inputs }) {
     if (Object.values(inputs).includes(null)) return null;
     const { path, depth, divisions } = inputs;
-    return solids(sections(path, stepsOf(divisions)), max(0, depth));
+    return { mesh: solids(sections(path, stepsOf(divisions)), max(0, depth)) };
   },
   actions: { turn: turnGlass, pullBack: pull(-1), pullFront: pull(1) },
   display(context) {
@@ -91,9 +91,7 @@ export default {
     const fault = instruments.lacking(ports, preview ? ["depth"] : ["path", "depth"]) ?? faultOf(path, drawn);
     const look = !fault && lookAt(config.view, drawn.box, max(depth, config.depth)), deep = max(0, depth);
     const ruler = look && caliper(look, drawn.box, deep), free = !ports.depth.connected;
-    const glass = solidGlass({
-      preview, mesh: context.output("mesh"), faces: context.output("faces"), scale: look?.scale, fault,
-    }, p => {
+    const glass = solidGlass({ preview, mesh: context.output("mesh"), scale: look?.scale, fault }, p => {
       if (!look) return;
       const { x, y } = drawn;
       paintSolid(p, look, [{

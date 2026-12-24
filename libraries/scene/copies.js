@@ -2,6 +2,7 @@ import { createMesh, equalValues, mesh, number, readBuffer, transforms, union, v
 import { bounds, drawing, transform } from "@gemma/graphics";
 import { positionOf } from "@gemma/motion/elements.js";
 import { limit } from "./layouts.js";
+import { plural } from "./rows.js";
 import { colorWidth } from "./surface.js";
 
 const { abs, max, min, sqrt } = Math;
@@ -62,7 +63,6 @@ function reachOf(elements) {
   return reaches.get(elements);
 }
 
-const plural = (n, one) => n + " " + one + (n === 1 ? "" : "s");
 function faultOf({ original, elements, amount, move, scale }) {
   const { length } = elements;
   if (length > limit) return "At most " + limit.toLocaleString("en");

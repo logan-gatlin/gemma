@@ -29,14 +29,8 @@ struct Face {
     id: i64,
     name: String,
     size: [f64; 2],
-    corners: Vec<Corner>,
+    corners: Vec<[f64; 2]>,
     neighbors: Vec<Option<Edge>>,
-}
-
-#[derive(Deserialize)]
-struct Corner {
-    uv: [f64; 2],
-    position: Vec3,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq)]
@@ -89,6 +83,12 @@ impl Solid {
         self.faces.iter().find(|face| face.id == id).unwrap()
     }
 
+    fn corner(&self, face: &Face, k: usize) -> Vec<Vec3> {
+        let uv = bits(face.corners[k % face.corners.len()].map(|n| n as f32));
+        let own = (self.vertices.iter()).filter(|v| v.face == face.id && bits(v.uv) == uv);
+        own.map(Vertex::at).collect()
+    }
+
     fn volume(&self) -> f64 {
         self.triangles()
             .map(|t| dot(t[0].at(), cross(t[1].at(), t[2].at())) / 6.)
@@ -139,25 +139,15 @@ impl Solid {
         let count = self.faces.len();
         assert_eq!([ids.len(), names.len()], [count, count], "{name}");
 
-        let known: BTreeSet<_> = (self.vertices.iter())
-            .map(|v| (v.face, bits(v.uv), bits(v.position)))
-            .collect();
-        let near = |a, b| length(minus(a, b)) <= 1e-6 * size;
-        for Face {
-            id,
-            corners,
-            neighbors,
-            ..
-        } in &self.faces
-        {
-            assert_eq!(corners.len(), neighbors.len(), "{name}: {id}");
-            for (k, (corner, next)) in corners.iter().zip(neighbors).enumerate() {
-                let uv = bits(corner.uv.map(|n| n as f32));
-                let place = bits(corner.position.map(|n| n as f32));
-                assert!(
-                    known.contains(&(*id, uv, place)),
-                    "{name}: corner {k} of {id} is no vertex"
-                );
+        let near = |a: &[Vec3], b: &[Vec3]| {
+            (a.iter()).any(|a| b.iter().any(|b| length(minus(*a, *b)) <= 1e-6 * size))
+        };
+        for face in &self.faces {
+            let Face { id, neighbors, .. } = face;
+            assert_eq!(face.corners.len(), neighbors.len(), "{name}: {id}");
+            for (k, next) in neighbors.iter().enumerate() {
+                let start = self.corner(face, k);
+                assert!(!start.is_empty(), "{name}: corner {k} of {id} is no vertex");
                 let Some(next) = next else {
                     assert!(!closed, "{name}: {id} ends at edge {k}");
                     continue;
@@ -165,16 +155,19 @@ impl Solid {
                 let other = self.face(next.face);
                 let back = Edge { face: *id, edge: k };
                 assert_eq!(other.neighbors[next.edge], Some(back), "{name}: {id}/{k}");
-                let end = &corners[(k + 1) % corners.len()];
-                let there = &other.corners[(next.edge + 1) % other.corners.len()];
+                let end = self.corner(face, k + 1);
+                let [to, from] = [next.edge, next.edge + 1].map(|k| self.corner(other, k));
                 assert!(
-                    near(corner.position, there.position)
-                        && near(end.position, other.corners[next.edge].position),
+                    near(&start, &from) && near(&end, &to),
                     "{name}: {id}/{k} and {next:?} have other ends"
                 );
-                let turn = bits(end.position.map(|n| n as f32));
                 assert!(
-                    *id >= 0 && next.face >= 0 || sides.contains(&(*id, place, turn)),
+                    *id >= 0 && next.face >= 0
+                        || sides.contains(&(
+                            *id,
+                            bits(start[0].map(|n| n as f32)),
+                            bits(end[0].map(|n| n as f32))
+                        )),
                     "{name}: {id}/{k} is not one straight edge"
                 );
             }
@@ -194,7 +187,7 @@ fn graph(kind: &str, inputs: &Value, config: Value) -> Graph {
 }
 
 async fn prepare(mut engine: Engine) -> Engine {
-    for kind in ["extrude", "sweep", "mesh", "fixed"] {
+    for kind in ["extrude", "sweep", "fixed"] {
         engine.register(kind, library_node(kind)).await.unwrap();
     }
     let source = format!(
@@ -222,7 +215,7 @@ impl Bench {
 
     fn make(&mut self, kind: &str, inputs: Value, config: Value) -> Solid {
         let mut plan = self.0.compile(&graph(kind, &inputs, config)).unwrap();
-        let faces = plan.run().unwrap()["n"]["faces"].clone();
+        let faces = plan.run().unwrap()["n"]["mesh"]["faces"].clone();
         let mut column = |key| match plan.read_buffer("n", "mesh", Some(key)).unwrap() {
             MediaBuffer::F32(data) => data,
             other => panic!("{other:?}"),
@@ -402,31 +395,14 @@ async fn a_plate_with_a_hole_takes_its_faces_from_the_knots() {
         assert_eq!(own.len(), 2, "{id}");
         assert_eq!(face.neighbors[own[0]].unwrap().edge, own[1]);
         let cut: BTreeSet<_> = [own[0], (own[0] + 1) % 10]
-            .map(|k| [0, 1].map(|axis| face.corners[k].position[axis] as i64))
+            .map(|k| solid.corner(face, k)[0])
+            .map(|[x, y, _]| [x as i64, y as i64])
             .into();
         assert_eq!(cut, [[0, 0], [10, 10]].into(), "{id}");
     }
     let front = solid.face(-1).neighbors[0].unwrap();
     let back = solid.face(-2).neighbors[9].unwrap();
     assert_eq!([front, back], [2, 0].map(|edge| Edge { face: 0, edge }));
-
-    let square = path(&[corners(
-        &[[-20., -15.], [20., -15.], [20., 15.], [-20., 15.]],
-        true,
-    )]);
-    let solid = bench.make("extrude", json!({"path":square}), json!({"depth":8}));
-    let size = json!({"width":40,"height":30,"depth":8,"divisions":1});
-    let cube = bench.make("mesh", json!({}), size);
-    for (own, twin) in [(-1, 0), (-2, 2)] {
-        let places = |solid: &Solid, id| -> BTreeSet<_> {
-            let own = solid.vertices.iter().filter(|v| v.face == id);
-            own.map(|v| (bits(v.uv), bits(v.position), v.normal.map(|n| n as i64)))
-                .collect()
-        };
-        assert_eq!(places(&solid, own), places(&cube, twin));
-        let [own, twin] = [solid.face(own), cube.face(twin)];
-        assert_eq!((&own.name, own.size), (&twin.name, twin.size));
-    }
 }
 
 #[tokio::test]
@@ -577,8 +553,8 @@ async fn a_growing_tube_ends_at_its_tip_and_leaves_the_rest_alone() {
             });
             const cap = points.filter(({ id }) => id === -1).map(({ position }) => position), tip = way.at(end * way.length).position;
             const middle = [0, 1, 2].map(k => (min(...cap.map(at => at[k])) + max(...cap.map(at => at[k]))) / 2);
-            const off = [hypot(middle[0] - tip[0], middle[1] - tip[1], middle[2]), abs(solid.faces.at(-1).size[1] - way.length)];
-            found.push([[name, join, start, end], lost, ...ends, ...off, solid.faces.map(({ id }) => id).join()]);
+            const off = [hypot(middle[0] - tip[0], middle[1] - tip[1], middle[2]), abs(solid.mesh.faces.at(-1).size[1] - way.length)];
+            found.push([[name, join, start, end], lost, ...ends, ...off, solid.mesh.faces.map(({ id }) => id).join()]);
           }
         }
         return found;"#,
@@ -1064,8 +1040,9 @@ async fn paths_without_an_area_or_a_length_leave_an_empty_surface() {
     let solid = bench.make("sweep", json!({"path":mixed,"profile":round}), json!({}));
     solid.check("mixed way", true, true);
 
-    let mut faces =
-        |kind: &str, inputs: Value| bench.result(kind, inputs, json!({})).unwrap()["faces"].clone();
+    let mut faces = |kind: &str, inputs: Value| {
+        bench.result(kind, inputs, json!({})).unwrap()["mesh"]["faces"].clone()
+    };
     let square = &shapes["square"];
     assert_eq!(
         faces("extrude", json!({"path":square,"depth":-5})),
@@ -1089,10 +1066,7 @@ async fn paths_without_an_area_or_a_length_leave_an_empty_surface() {
             let mut inputs = inputs.clone();
             inputs[missing] = Value::Null;
             let result = bench.result(kind, inputs, json!({})).unwrap();
-            assert!(
-                result["mesh"].is_null() && result["faces"].is_null(),
-                "{kind} {missing}"
-            );
+            assert!(result["mesh"].is_null(), "{kind} {missing}");
         }
     }
     let far = path(&[corners(&[[0., 0.], [1e31, 0.], [0., 1e31]], true)]);

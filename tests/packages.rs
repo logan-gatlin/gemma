@@ -262,11 +262,11 @@ fn other_packages_can_import_the_camera_and_surface_apis() {
         &root,
         "nodes/probe.js",
         r#"import { cameraShape, project, unproject } from "@gemma/scene";
-           import { createSurface, Face, gridColumns, Surface, surfacePoints } from "@gemma/scene/surface.js";
+           import { createSurface, gridColumns, Surface, surfacePoints } from "@gemma/scene/surface.js";
            export default {
                outputs: { found: boolean() },
                execute: () => ({
-                   found: ![cameraShape, project, unproject, createSurface, Face, gridColumns, Surface, surfacePoints].includes(undefined),
+                   found: ![cameraShape, project, unproject, createSurface, gridColumns, Surface, surfacePoints].includes(undefined),
                }),
            };"#,
     );

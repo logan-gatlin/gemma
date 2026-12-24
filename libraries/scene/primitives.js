@@ -93,18 +93,11 @@ function build(shape, size, divisions) {
   }
   const ball = half.every(n => n === half[0]);
   const reach = axis => half[axis.findIndex(n => n)];
-  return {
-    mesh: createSurface({ position, normal: round && !ball ? ellipsoidNormals(normal, half) : normal, uv, face }),
-    faces: (flat ? sides.slice(0, 1) : sides).map(side => ({
-      id: side.id,
-      name: side.name,
-      size: [side.right, side.up].map(axis => round ? arc(reach(axis), reach(side.out)) : 2 * reach(axis)),
-      corners: corners.map(uv => ({
-        uv, position: pointOf(side, 2 * uv[0] - 1, 2 * uv[1] - 1, round).map((n, k) => n * half[k]),
-      })),
-      neighbors: hinges[side.id].map(hinge => flat ? null : hinge),
-    })),
-  };
+  return createSurface({ position, normal: round && !ball ? ellipsoidNormals(normal, half) : normal, uv, face },
+    (flat ? sides.slice(0, 1) : sides).map(({ id, name, right, up, out }) => ({
+      id, name, corners, neighbors: hinges[id].map(hinge => flat ? null : hinge),
+      size: [right, up].map(axis => round ? arc(reach(axis), reach(out)) : 2 * reach(axis)),
+    })));
 }
 
 const recent = new Map();

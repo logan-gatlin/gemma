@@ -734,6 +734,11 @@ impl LiveGraph {
         Ok(())
     }
 
+    pub fn port_cap(&mut self) -> Result<serde_json::Value, Error> {
+        let cap = self.engine.request(json!(["portCap"]));
+        decode(cap.map_err(Error::Runtime)?)
+    }
+
     pub fn ui_action(
         &mut self,
         id: &str,

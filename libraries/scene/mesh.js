@@ -1,6 +1,6 @@
-import { array, choice, input, instruments, number, ui } from "@gemma/core";
+import { choice, input, instruments, number, ui } from "@gemma/core";
 import { largest, surfaceOf } from "./primitives.js";
-import { Face, stepsOf, Surface } from "./surface.js";
+import { stepsOf, Surface } from "./surface.js";
 import { width as glassWidth, home, resize, turned, viewer } from "./viewer.js";
 
 const shapes = ["Box", "Sphere", "Plane"], dimensions = ["width", "height", "depth"];
@@ -26,21 +26,20 @@ export default {
     shape: choice(...shapes),
     view: v => Array.isArray(v) && v.length === 2 && v.every(Number.isFinite) && Math.abs(v[1]) <= 90,
   },
-  outputs: { mesh: Surface, faces: array(Face) },
+  outputs: { mesh: Surface },
   execute({ inputs, config }) {
     const { shape } = config, size = sizesOf(shape, key => inputs[key]);
     if (Math.max(...size) > largest) throw "The mesh is too large.";
-    return surfaceOf(shape, size, stepsOf(inputs.divisions));
+    return { mesh: surfaceOf(shape, size, stepsOf(inputs.divisions)) };
   },
   actions: { turn: turned, resize },
   display(context) {
     const { shape } = context.config, flat = shape === "Plane";
     const wired = Object.values(context.ports).some(port => port.connected);
-    const made = context.output("mesh") || wired
-      ? { mesh: context.output("mesh"), faces: context.output("faces") }
+    const mesh = context.output("mesh") || wired ? context.output("mesh")
       : surfaceOf(shape, sizesOf(shape, key => context.config[key]), stepsOf(context.config.divisions));
     return [
-      viewer(context, { ...made, flat, effective: read => sizesOf(shape, read) }),
+      viewer(context, { mesh, flat, effective: read => sizesOf(shape, read) }),
       instruments.bank("shape", shapes),
       ui.column([
         ...dimensions.map(key => instruments.scaleField(context, key, { width: glassWidth, min: 0, step: 0.01, pitch: 0.1 })),

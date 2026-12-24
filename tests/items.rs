@@ -51,11 +51,11 @@ const NODES: &[(&str, &str)] = &[
     ("gaps", "inputs: { list: array(union(number(), literal(null))) }, outputs: { list: array(union(number(), literal(null))) },
         execute: ({ inputs: { list } }) => ({ list: list?.map(x => x ?? 0).toSpliced(1, 0, null) ?? null })"),
     ("face", "inputs: { x: number() }, outputs: { y: number() }, execute: ({ inputs: { x } }) => ({ y: x * 2 }),
-        all: ['x', 'y'], display: ({ ports, output, item }) => [ui.text(ports.x.value + ' to ' + output('y') +
-            ', ' + (item + 1) + ' of ' + ports.x.all.map((x, i) => x + '-' + output.all('y')[i]).join(' '))]"),
+        all: ['x', 'y'], display: ({ ports, output, item }) => [ui.field(gp.text(ports.x.value + ' to ' + output('y') +
+            ', ' + (item + 1) + ' of ' + ports.x.all.map((x, i) => x + '-' + output.all('y')[i]).join(' ')))]"),
     ("aim", "inputs: { at: input({ components: ['x', 'y'] }, [1, 2]) }, outputs: {}, all: ['at'],
-        display: ({ ports }) => [ui.text(JSON.stringify(ports.at.all))]"),
-    ("shy", "inputs: { x: number() }, display: ({ ports }) => [ui.text(ports.x.all.join())]"),
+        display: ({ ports }) => [ui.field(gp.text(JSON.stringify(ports.at.all)))]"),
+    ("shy", "inputs: { x: number() }, display: ({ ports }) => [ui.field(gp.text(ports.x.all.join()))]"),
     ("flip", "inputs: { v: vector(3) }, outputs: { v: vector(3) },
         execute: ({ inputs: { v } }) => v === null ? null : { v: v.toReversed() }"),
     ("before", "stateful: true, inputs: { x: any() }, outputs: ({ shapes }) => ({ y: shapes.x }),

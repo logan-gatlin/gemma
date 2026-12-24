@@ -203,9 +203,6 @@ pub enum Drag {
     Flick {
         binding: String,
     },
-    Direction {
-        binding: String,
-    },
     Action {
         name: String,
         #[serde(default)]
@@ -418,7 +415,7 @@ impl Style {
     }
 }
 
-#[derive(Deserialize, PartialEq)]
+#[derive(Default, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct Drawing {
     #[serde(deserialize_with = "dimension")]

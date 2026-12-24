@@ -9,7 +9,6 @@ impl CardLayout {
         title: &str,
         window: bool,
         spare: Option<Spare<'_>>,
-        print: &Print,
         width: &dyn Fn(&str, Type) -> Pixels,
     ) -> Self {
         let spare_on = |input| usize::from(spare.is_some_and(|spare| spare.input == input));
@@ -18,7 +17,7 @@ impl CardLayout {
             spec.outputs.len() + spare_on(false),
         ];
         let heading = width(title, Type::Title).min(px(MAX_CAPTION));
-        let (legends, strips) = legends(spec, spare, print, None, width);
+        let (legends, strips) = legends(spec, spare, None, width);
         let (legends, strips, body) = if window {
             (
                 legends,
@@ -28,10 +27,10 @@ impl CardLayout {
         } else {
             let names = spec.inputs.keys().chain(spec.outputs.keys());
             let widest = names
-                .map(|name| width(name, Type::Port(print.size, print.weight)))
+                .map(|name| width(name, Type::Port))
                 .fold(heading.max(px(MIN_BODY)), Pixels::max)
                 .min(px(MAX_CAPTION));
-            let (legends, strips) = self::legends(spec, spare, print, Some(widest), width);
+            let (legends, strips) = self::legends(spec, spare, Some(widest), width);
             (legends, strips, px(0.))
         };
         let rows = counts[0].max(counts[1]);
@@ -69,7 +68,6 @@ impl CardLayout {
             text_fields: vec![],
             legends,
             strips,
-            print: *print,
             pending: vec![],
             original: None,
         }
@@ -119,7 +117,7 @@ mod tests {
         window: bool,
         spare: Option<Spare>,
     ) -> CardLayout {
-        CardLayout::terminals(spec, title, window, spare, &Print::default(), &advance)
+        CardLayout::terminals(spec, title, window, spare, &advance)
     }
 
     #[test]
@@ -148,11 +146,10 @@ mod tests {
         for (input, output) in [(long, long), ("x", long), (long, "x")] {
             let spec = spec(&[input], &[output]);
             let card = card(&spec, long, true, None);
-            let print = Print::default();
             for legend in &card.legends {
                 let bounds = card.legend_bounds(legend);
                 for line in &legend.lines {
-                    let width = advance(line, Type::Port(print.size, print.weight));
+                    let width = advance(line, Type::Port);
                     assert!(width <= bounds.size.width);
                 }
                 assert!(bounds.size.height <= px(2. * PORT_RADIUS));

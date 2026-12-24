@@ -1,7 +1,5 @@
 use super::*;
 
-#[derive(Clone, Copy, Debug, PartialEq, serde::Deserialize)]
-#[serde(default, deny_unknown_fields)]
 pub(in crate::editor) struct Print {
     pub size: f32,
     pub line: f32,
@@ -13,20 +11,16 @@ pub(in crate::editor) struct Print {
     pub fade: [f32; 2],
 }
 
-impl Default for Print {
-    fn default() -> Self {
-        Self {
-            size: 11.5,
-            line: 13.,
-            weight: 500.,
-            ink: 0x424b50,
-            lit: 0x105ea2,
-            gap: 4.,
-            room: 72.,
-            fade: [0.2, 0.4],
-        }
-    }
-}
+pub(in crate::editor) const PRINT: Print = Print {
+    size: 11.5,
+    line: 13.,
+    weight: 500.,
+    ink: 0x424b50,
+    lit: 0x105ea2,
+    gap: 4.,
+    room: 72.,
+    fade: [0.2, 0.4],
+};
 
 impl Print {
     pub fn sign(&self) -> f32 {
@@ -70,11 +64,10 @@ fn halves(text: &str, width: impl Fn(&str) -> Pixels) -> Option<([&str; 2], Pixe
 pub(super) fn legends(
     spec: &gemma::Interface,
     spare: Option<Spare<'_>>,
-    print: &Print,
     fixed: Option<Pixels>,
     width: &dyn Fn(&str, Type) -> Pixels,
 ) -> (Vec<Legend>, [Pixels; 2]) {
-    let width = |text: &str| width(text, Type::Port(print.size, print.weight));
+    let width = |text: &str| width(text, Type::Port);
     let mut legends = vec![];
     let strips = [true, false].map(|input| {
         let ports = if input { &spec.inputs } else { &spec.outputs };
@@ -105,8 +98,8 @@ pub(super) fn legends(
         };
         let strip = fixed.unwrap_or_else(|| {
             let widest = texts.iter().zip(&folded).map(narrow);
-            let tally = px(print.sign() + SIGN_GAP - 0.5 * print.gap) + width("000");
-            widest.fold(tally, Pixels::max).min(px(print.room))
+            let tally = px(PRINT.sign() + SIGN_GAP - 0.5 * PRINT.gap) + width("000");
+            widest.fold(tally, Pixels::max).min(px(PRINT.room))
         });
         for (index, (text, folded)) in texts.iter().zip(&folded).enumerate() {
             let parts = match folded {
@@ -129,7 +122,7 @@ pub(super) fn legends(
             });
         }
         let edge = port_inset(gemma::Housing::Panel) + PORT_RADIUS;
-        strip + px(2. * print.gap - (PORT_DIVIDER - edge))
+        strip + px(2. * PRINT.gap - (PORT_DIVIDER - edge))
     });
     (legends, strips)
 }
@@ -147,14 +140,14 @@ impl CardLayout {
 
     pub fn legend_bounds(&self, legend: &Legend) -> Bounds<Pixels> {
         let jack = self.ports.offset(legend.input, legend.index);
-        let reach = px(PORT_RADIUS + self.print.gap);
-        let groove = px(PORT_DIVIDER - self.print.gap) + self.strips[usize::from(!legend.input)];
+        let reach = px(PORT_RADIUS + PRINT.gap);
+        let groove = px(PORT_DIVIDER - PRINT.gap) + self.strips[usize::from(!legend.input)];
         let (left, right) = if legend.input {
             (jack.x + reach, groove)
         } else {
             (self.bounds.size.width - groove, jack.x - reach)
         };
-        let height = px(self.print.line * legend.lines.len() as f32);
+        let height = px(PRINT.line * legend.lines.len() as f32);
         Bounds::new(
             point(left, jack.y - height * 0.5),
             size(right - left, height),

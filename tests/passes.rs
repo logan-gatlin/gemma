@@ -85,7 +85,7 @@ const STAGE: &str = "
     };";
 const VIEW: &str = "export default {
     inputs: { image: texture() },
-    display: ({ ports: { image } }) => [ui.text(glance(image.value)?.data.slice(0, 4).join() ?? 'on its way')],
+    display: ({ ports: { image } }) => [ui.field(gp.text(glance(image.value)?.data.slice(0, 4).join() ?? 'on its way'))],
 };";
 const READER: &str = "export default {
     inputs: { image: texture() }, outputs: { text: string() },

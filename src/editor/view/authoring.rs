@@ -56,7 +56,7 @@ export default {
   execute() {
     return { value: Math.sin(performance.now() / 1000) };
   },
-  display: [ui.plot(ui.output("value"))],
+  display: [ui.readout(ui.output("value"))],
 };
 "#,
     ),

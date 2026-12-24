@@ -31,6 +31,7 @@ use super::{
     playback::{Command, Playback, Status},
     sources::{Code, Paths, Sources},
     stash::{Fit, Fitted, Goal, Note},
+    surface::Drawing,
     trace,
     workspace::{self, Layout, Revision, Workspace},
 };
@@ -48,6 +49,7 @@ pub struct Snapshot {
     pub routes: Routes,
     pub insides: HashMap<String, Inside>,
     pub lists: Lists,
+    pub port_cap: Arc<Drawing>,
 }
 
 impl Snapshot {
@@ -65,6 +67,7 @@ impl Snapshot {
             lists: Lists::new(&doc.graph, &interfaces, &routes),
             interfaces,
             routes,
+            port_cap: catalog.port_cap.clone(),
         }
     }
 }
@@ -207,7 +210,7 @@ enum Job {
     StartAhead(mpsc::Receiver<ahead::Request>),
     Restore(Revision, Option<PathBuf>),
     Reload(Checks),
-    CommitUi(Library, Box<Sources>),
+    CommitUi(Library, Arc<Drawing>, Box<Sources>),
     Edit(Instant, Edit),
     Layout(Option<Vec<String>>, Option<NumberDraft>),
     Frame(FrameRequest),
@@ -274,6 +277,7 @@ pub enum Reply {
     Ui {
         files: Box<Sources>,
         library: Library,
+        port_cap: Arc<Drawing>,
         displays: BTreeMap<String, Arc<Display>>,
     },
     SimulationDue,
@@ -966,8 +970,9 @@ fn serve(
                     if paint
                         .send(Box::new(move |_| {
                             Some(match check() {
-                                Ok((library, displays)) => Reply::Ui {
+                                Ok((library, port_cap, displays)) => Reply::Ui {
                                     library,
+                                    port_cap,
                                     displays,
                                     files: Box::new(files),
                                 },
@@ -989,11 +994,12 @@ fn serve(
                     Err(e) => refused(&files, e),
                 },
             }
-        } else if let Job::CommitUi(library, files) = job {
+        } else if let Job::CommitUi(library, port_cap, files) = job {
             match doc.live.install_ui(&files.ui) {
                 Ok(()) => {
                     files.fits();
                     catalog.entries = library;
+                    catalog.port_cap = port_cap;
                     catalog.sources = *files;
                     continue;
                 }
@@ -1270,7 +1276,7 @@ impl Worker {
                 trace: Trace::None,
                 status,
                 idle_frame: None,
-                library: BTreeMap::new(),
+                library: Library::new(),
                 snapshot: Snapshot::default(),
                 previews: Previews::default(),
                 scrub: scrub::Feedback::default(),
@@ -1898,15 +1904,17 @@ impl Worker {
             Reply::ReloadAgain => self.dirty = Some(Checks::new()),
             Reply::Ui {
                 library,
+                port_cap,
                 displays,
                 files,
             } => {
                 self.scrub.reload();
                 self.lead.end();
                 self.jobs
-                    .send(Job::CommitUi(library.clone(), files))
+                    .send(Job::CommitUi(library.clone(), port_cap.clone(), files))
                     .map_err(|_| "Worker stopped")?;
                 self.library = library;
+                self.snapshot.port_cap = port_cap;
                 self.previews.displays = displays;
                 self.idle_frame = None;
             }
@@ -2169,6 +2177,11 @@ mod tests {
         }
     }
 
+    fn reading(worker: &Worker, node: &str, port: &str) -> Value {
+        let readouts = &worker.previews.displays[node].readouts;
+        serde_json::from_str(&readouts[&format!("output:{port}")]).unwrap()
+    }
+
     async fn drain(
         worker: &mut Worker,
         events: &mut asynchronous::UnboundedReceiver<Reply>,
@@ -2317,8 +2330,8 @@ mod tests {
               inputs: { value: input(number(), 0) },
               outputs: { value: number() },
               execute: ({inputs}) => ({ value: inputs.value }),
-              display: ({config}) => [ui.text(String(config.value)),
-                ui.vector(ui.output("value"), {compact:true})]
+              display: ({config}) => [ui.field(gp.text(String(config.value))),
+                ui.readout(ui.output("value"))]
             }"#,
         )
         .unwrap();
@@ -2335,10 +2348,10 @@ mod tests {
         let ids = ["n".to_string()];
         worker.receive(next(&mut events).await).unwrap();
         assert!(matches!(&worker.previews.displays["n"].widgets[0],
-            Widget::Text { text, .. } if text == "7"));
+            Widget::Surface(s) if s.root.text.as_deref() == Some("7")));
         assert!(!worker.needs_layout);
         drain(&mut worker, &mut events, &ids).await;
-        assert_eq!(worker.previews.displays["n"].output["value"], 7);
+        assert_eq!(worker.previews.displays["n"].readouts["output:value"], "7");
 
         write(22, 7);
         worker.receive(next(&mut events).await).unwrap();
@@ -2346,7 +2359,7 @@ mod tests {
         let canvas = next(&mut events).await;
         assert!(matches!(canvas, Reply::Canvas(_)));
         worker.receive(canvas).unwrap();
-        assert_eq!(worker.previews.displays["n"].output["value"], 7);
+        assert_eq!(worker.previews.displays["n"].readouts["output:value"], "7");
         worker.request(ids.to_vec(), None);
         assert!(worker.state == State::Idle);
 
@@ -2355,10 +2368,10 @@ mod tests {
         worker.request(ids.to_vec(), None);
         worker.receive(next(&mut events).await).unwrap();
         assert!(matches!(&worker.previews.displays["n"].widgets[0],
-            Widget::Text { text, .. } if text == "9"));
+            Widget::Surface(s) if s.root.text.as_deref() == Some("9")));
         assert!(!worker.needs_layout);
         drain(&mut worker, &mut events, &ids).await;
-        assert_eq!(worker.previews.displays["n"].output["value"], 9);
+        assert_eq!(worker.previews.displays["n"].readouts["output:value"], "9");
     }
 
     #[tokio::test]
@@ -2526,7 +2539,7 @@ mod tests {
               inputs: { value: input(number(), 0) },
               outputs: { value: number() },
               execute: ({inputs}) => ({ value: inputs.value }),
-              display: ({config}) => [ui.text(String(config.value))]
+              display: ({config}) => [ui.field(gp.text(String(config.value)))]
             }"#,
         )
         .unwrap();
@@ -2553,7 +2566,9 @@ mod tests {
             );
             worker.receive(reply).unwrap();
             let face = &worker.previews.displays[id].widgets;
-            assert!(matches!(&face[0], Widget::Text { text, .. } if text == shown));
+            assert!(
+                matches!(&face[0], Widget::Surface(s) if s.root.text.as_deref() == Some(shown))
+            );
         }
         let before = worker.library.clone();
         worker.queue(Edit::Delete(HashSet::from(["marker-4".to_owned()])));
@@ -2615,7 +2630,7 @@ mod tests {
                 display() {
                     const held = existsSync("hold");
                     while (existsSync("hold")) Bun.sleepSync(2);
-                    return [ui.text(held ? "late" : "early")];
+                    return [ui.field(gp.text(held ? "late" : "early"))];
                 }
             }
         "#,
@@ -2629,7 +2644,7 @@ mod tests {
         worker.request(vec![], None);
         until_edited(&mut worker, &mut events).await;
         let text = |worker: &Worker| match &worker.previews.displays["slow-4"].widgets[0] {
-            crate::editor::display::Widget::Text { text, .. } => text.clone(),
+            crate::editor::display::Widget::Surface(s) => s.root.text.clone().unwrap(),
             _ => unreachable!(),
         };
         assert_eq!(text(&worker), "early");
@@ -2838,7 +2853,7 @@ mod tests {
                 r#"export default {
                     config: { pressed: false }, outputs: { on: boolean() },
                     execute: ({ config }) => ({ on: config.pressed }),
-                    display: [ui.vector(ui.output("on"))],
+                    display: [ui.readout(ui.output("on"))],
                 }"#,
             ),
             (
@@ -2847,7 +2862,7 @@ mod tests {
                     stateful: true, inputs: { on: boolean() }, outputs: { n: number() },
                     execute: ({ inputs, previous }) => ({ n: (previous?.outputs.n ?? 0)
                         + (inputs.on && !previous?.inputs.on ? 1 : 0) }),
-                    display: [ui.vector(ui.output("n"))],
+                    display: [ui.readout(ui.output("n"))],
                 }"#,
             ),
         ] {
@@ -2900,8 +2915,8 @@ mod tests {
             time <= limit + 1.001 / f64::from(hz),
             "{time} s in {limit} s"
         );
-        assert_eq!(worker.previews.displays["b"].output["on"], false);
-        worker.previews.displays["c"].output["n"].as_u64()
+        assert_eq!(reading(&worker, "b", "on"), false);
+        reading(&worker, "c", "n").as_u64()
     }
 
     #[tokio::test]
@@ -2950,7 +2965,7 @@ mod tests {
               if (ticks === 5) writeFileSync("fifth", "");
               return {ticks};
             },
-            display:[ui.vector(ui.output("ticks"))]
+            display:[ui.readout(ui.output("ticks"))]
           }
         "#,
         )
@@ -2972,12 +2987,7 @@ mod tests {
         written(&folder.path().join("fifth")).await;
         worker.receive(wake).unwrap();
         drain(&mut worker, &mut events, &["timers-4".into()]).await;
-        assert!(
-            worker.previews.displays["timers-4"].output["ticks"]
-                .as_u64()
-                .unwrap()
-                >= 5
-        );
+        assert!(reading(&worker, "timers-4", "ticks").as_u64().unwrap() >= 5);
         assert!(worker.status.active);
     }
 
@@ -2998,7 +3008,7 @@ mod tests {
             }
         }
         let shown = |worker: &Worker| match &worker.previews.displays["dial-4"].widgets[0] {
-            super::super::display::Widget::Text { text, .. } => text.to_string(),
+            super::super::display::Widget::Surface(s) => s.root.text.clone().unwrap(),
             _ => unreachable!(),
         };
         let check_time = |worker: &Worker| {
@@ -3010,7 +3020,7 @@ mod tests {
             folder.path().join("nodes/dial.js"),
             r#"export default {
               name:"Dial", inputs:{off:boolean()},
-              display:({ports}) => [ui.text(ports.off.value ? "off" : String(performance.now()))],
+              display:({ports}) => [ui.field(gp.text(ports.off.value ? "off" : String(performance.now())))],
             }"#,
         )
         .unwrap();
@@ -3074,7 +3084,7 @@ mod tests {
                 while (!existsSync("done" + config.depth));
                 return { depth: config.depth };
               },
-              display: ({ busy, output }) => [ui.text(busy + " " + output("depth"))],
+              display: ({ busy, output }) => [ui.field(gp.text(busy + " " + output("depth")))],
             }"#,
         )
         .unwrap();
@@ -3083,7 +3093,7 @@ mod tests {
             r#"export default {
               config: { value: 0 }, outputs: { value: number() },
               execute: ({ config }) => ({ value: config.value }),
-              display: [ui.vector(ui.output("value"))],
+              display: [ui.readout(ui.output("value"))],
             }"#,
         )
         .unwrap();
@@ -3103,7 +3113,7 @@ mod tests {
                 loop {
                     let display = &worker.previews.displays["dig"];
                     if matches!(&display.widgets[0],
-                        super::super::display::Widget::Text { text: shown, .. } if **shown == text)
+                        super::super::display::Widget::Surface(s) if s.root.text.as_ref() == Some(&text))
                     {
                         assert_eq!(display.busy, text.starts_with("true"));
                         break;
@@ -3113,7 +3123,7 @@ mod tests {
                     let reply = next(&mut events).await;
                     worker.receive(reply).unwrap();
                 }
-                assert_eq!(worker.previews.displays["n"].output["value"], depth);
+                assert_eq!(reading(&worker, "n", "value"), depth);
                 fs::write(folder.path().join(format!("done{depth}")), "").unwrap();
             }
         }
@@ -3671,7 +3681,7 @@ mod tests {
             ("src/bun.js", &*wired),
             (
                 "ui/fresh.js",
-                "components.Fresh = () => ui.text(String(fresh))",
+                "components.Fresh = () => ui.field(gp.text(String(fresh)))",
             ),
             (
                 "nodes/fresh.js",
@@ -3925,7 +3935,7 @@ mod tests {
                 config: { x: 0, at: [0, 0, 0] }, outputs: { x: number() },
                 execute: ({ config }) => ({ x: config.x }),
                 actions: { move: ({ start, dx }) => ({ x: start.x + dx }) },
-                display: [ui.number("x"), ui.vector(ui.output("x"), { compact: true })],
+                display: [ui.number("x"), ui.readout(ui.output("x"))],
             }"#,
         )
         .unwrap();
@@ -4050,14 +4060,14 @@ mod tests {
                         break;
                     }
                 }
-                let shown = &worker.previews.displays["n"].output["x"];
+                let shown = reading(&worker, "n", "x");
                 assert!(
                     shown.as_u64().unwrap() + 8 >= x as u64,
                     "the face still shows {shown} at {x}, slow: {slow}"
                 );
             }
             drain(&mut worker, &mut events, &ids).await;
-            assert_eq!(worker.previews.displays["n"].output["x"], 39);
+            assert_eq!(reading(&worker, "n", "x"), 39);
         }
     }
 
@@ -4071,7 +4081,7 @@ mod tests {
             r#"export default {
                 config: { k: 2 }, inputs: { x: input(number(), 1) }, outputs: { x: number() },
                 execute: ({ inputs, config }) => ({ x: inputs.x * config.k }),
-                display: [ui.number("k"), ui.vector(ui.output("x"), { compact: true })],
+                display: [ui.number("k"), ui.readout(ui.output("x"))],
             }"#,
         )
         .unwrap();
@@ -4112,10 +4122,10 @@ mod tests {
             }
         };
         assert_eq!(faces(&mut worker, "a", 3).await, ["a", "b", "c"]);
-        assert_eq!(worker.previews.displays["c"].output["x"], 12);
+        assert_eq!(reading(&worker, "c", "x"), 12);
         assert_eq!(worker.previews.displays.len(), 4);
         assert_eq!(faces(&mut worker, "c", 5).await, ["c"]);
-        assert_eq!(worker.previews.displays["c"].output["x"], 30);
+        assert_eq!(reading(&worker, "c", "x"), 30);
         worker.refresh.visible = ids.to_vec();
         worker.dragging = true;
         worker.refresh.cost = Duration::ZERO;
@@ -4182,7 +4192,7 @@ mod tests {
         worker.receive(late).unwrap();
         assert!(!worker.previews.displays.contains_key("m"));
         drain(&mut worker, &mut events, &ids[..1]).await;
-        assert_eq!(worker.previews.displays["n"].output["x"], 1);
+        assert_eq!(reading(&worker, "n", "x"), 1);
     }
 
     #[tokio::test]
@@ -4643,73 +4653,6 @@ mod tests {
         worker.receive(next(&mut events).await).unwrap();
         assert!(worker.previews.displays["mix-3"].output.is_empty());
         assert!(worker.previews.displays["mix-3"].active.is_empty());
-    }
-
-    #[tokio::test]
-    async fn toolkit_decodes_into_native_controls_and_reads_bound_values() {
-        use super::super::display::Widget;
-        let mut engine =
-            gemma::Engine::for_editor(include_str!("../prelude.js"), super::super::catalog::BUDGET)
-                .unwrap();
-        engine
-            .register(
-                "composite",
-                r#"
-          export default {
-            config: { flag:true, mode:"a", axis:[1,0], rgb:[1,0,0], gain:1, count:3 },
-            inputs: () => ({ signal:vector() }), outputs: () => ({ v:vector() }),
-            display() {
-              return [
-                ui.row([ui.toggle("flag"),ui.select("mode",{options:["a","b"]})]),
-                ui.details([ui.colorEditor("rgb"),ui.vectorEditor("axis"),
-                  ui.directionEditor("axis"),ui.number("gain"),ui.integer("count"),
-                  ui.slider("gain",{min:0,max:2})]),
-                ui.direction(ui.bind("axis")),ui.color(ui.bind("rgb")),
-                ui.vector(ui.output("v")),ui.plot(ui.input("signal")),ui.text("test"),
-                ui.labelValue("Count", 0)
-              ];
-            },
-            execute() { return { v:[3,4] }; }
-          }"#,
-            )
-            .await
-            .unwrap();
-        let graph =
-            serde_json::from_value(serde_json::json!({"nodes":[{"id":"n","kind":"composite"}]}))
-                .unwrap();
-        let mut live = engine.live(&graph).unwrap();
-        live.refresh(&["n".into()]).unwrap();
-        let frame = look(&mut live, &["n".into()], None);
-        let result = previews(frame.displays, frame.errors);
-        assert!(result.errors.is_empty(), "{:?}", result.errors);
-        let d = &result.displays["n"];
-        let config = &live.interfaces()["n"].config;
-        assert!(d.error.is_none(), "{:?}", d.error);
-        assert!(matches!(&d.widgets[0], Widget::Row {children,..} if children.len()==2));
-        assert!(matches!(&d.widgets[1], Widget::Details {children,..} if children.len()==6));
-        let Widget::Surface(dial) = &d.widgets[2] else {
-            panic!("expected direction dial")
-        };
-        use svgtypes::SimplePathSegment::{ClosePath, CurveTo, LineTo, MoveTo};
-        let marks = &dial.root.canvas.as_ref().unwrap().commands;
-        assert!(marks.iter().any(|mark| matches!(&**mark,
-        super::super::surface::Command::Path { d, .. } if matches!(&**d,
-            [MoveTo { x, y }, LineTo { x: a, y: top }, .., CurveTo { x: b, y: bottom, .. }, ClosePath]
-            if *x > 75. && *x < 99. && (*y - 58.).abs() < 0.01 && (a - b).abs() < 0.01
-                && *a < *x && (top + bottom - 116.).abs() < 0.01 && *top < *bottom
-        ))));
-        let Widget::Ports { output, widget, .. } = &d.widgets[4] else {
-            panic!("unique output preview should be anchored")
-        };
-        assert_eq!(output.as_deref(), Some("v"));
-        let Widget::Vector { source, .. } = widget.as_ref() else {
-            panic!()
-        };
-        assert_eq!(source.read(d, config), &serde_json::json!([3, 4]));
-        assert!(
-            matches!(&d.widgets[7], Widget::LabelValue { label, value, formatted }
-            if label == "Count" && value == "0" && formatted.as_deref() == Some("0.000"))
-        );
     }
 
     #[tokio::test]

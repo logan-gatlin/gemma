@@ -22,7 +22,7 @@ mod stash;
 mod strip;
 mod surface;
 use super::{
-    display::{ButtonColor, single_line},
+    display::single_line,
     typing::Typing,
     wires::{Flow, Look, Trail},
     *,
@@ -378,11 +378,7 @@ impl Editor {
                 let marked = |s: &Socket| s.matches(data.id, name, input);
                 let idle = input && data.spec.unused.contains(name) && mount.open();
                 let closed = idle || held.is_some() && self.controls.closed.iter().any(marked);
-                let mut kinds = self.worker.library.values();
-                let cap = closed
-                    .then(|| kinds.find_map(|kind| kind.display.port_cap.clone()))
-                    .flatten();
-                let ring = if cap.is_some() {
+                let ring = if closed {
                     Ring::add(lit)
                 } else if input {
                     Ring::input(data.role(name), lit)
@@ -393,7 +389,11 @@ impl Editor {
                     mount,
                     center: data.layout.ports.offset(input, i),
                     ring,
-                    face: cap.map_or(Face::Port, Face::Cap),
+                    face: if closed {
+                        Face::Cap(self.worker.snapshot.port_cap.clone())
+                    } else {
+                        Face::Port
+                    },
                 });
             }
         }
@@ -463,7 +463,7 @@ impl Editor {
         cx: &mut Context<Self>,
     ) -> Vec<Div> {
         let scale = self.camera.scale();
-        let print = &data.layout.print;
+        let print = &layout::PRINT;
         let opacity = print.opacity(scale);
         let dims = live && print::printing();
         if opacity == 0. && !dims {

@@ -80,27 +80,25 @@ async fn nested_elements_share_the_validation_of_ports_and_actions() {
               case 9: return [ui.field(gp.readout(ui.output("missing")))];
               case 10: field.onPress(ui.hold("flag")).onDrag(ui.dragY("bad")); break;
               case 11: return [ui.field(gp.canvas(async () => {}))];
-              case 12: return [ui.grid([[ui.text("a")],[]])];
-              case 13: return [ui.row([], {gap:-2})];
-              case 14: return [ui.column([], {align:"between"})];
-              case 15: return [ui.grid([[ui.text("a")]], {columnGap:4.5})];
-              case 16: return [ui.row([], {gpa:7})];
-              case 17: return [ui.column([], {justify:"end"})];
-              case 18: return [ui.number("bad", {compact:true,standalone:true})];
-              case 19: return [ui.vectorEditor("bad", {compact:true})];
-              case 20: field.onDrag(ui.flick("bad")); break;
-              case 21: field.onPress(ui.flick("flag")); break;
-              case 22: field.onDrag(ui.scrub("flag")); break;
-              case 23: field.onDrag(ui.scrub("bad",{step:0})); break;
-              case 24: gp.linear("red","green",Infinity); break;
-              case 25: return [ui.row([], {gap:"tiny"})];
-              case 26: return [ui.legend("  ")];
-              case 27: return [instruments.plate(30,p=>p.input(31))];
-              case 28: return [instruments.plate(30,p=>{p.output(8);p.output(12)})];
-              case 29: return [ui.field(field, {label:1})];
-              case 30: return [ui.slider("bad", {min:0,max:2,standalone:true})];
-              case 31: return [instruments.numberFace(context, "bad", {height:48,header:48}, ()=>{})];
-              case 32: return [instruments.numberFace(context, "bad", {}, "missing")];
+              case 12: return [ui.row([], {gap:-2})];
+              case 13: return [ui.column([], {align:"between"})];
+              case 14: return [ui.row([], {gpa:7})];
+              case 15: return [ui.column([], {justify:"end"})];
+              case 16: return [ui.number("bad", {compact:true,standalone:true})];
+              case 17: return [ui.colorEditor("bad", {compact:true})];
+              case 18: field.onDrag(ui.flick("bad")); break;
+              case 19: field.onPress(ui.flick("flag")); break;
+              case 20: field.onDrag(ui.scrub("flag")); break;
+              case 21: field.onDrag(ui.scrub("bad",{step:0})); break;
+              case 22: gp.linear("red","green",Infinity); break;
+              case 23: return [ui.row([], {gap:"tiny"})];
+              case 24: return [ui.legend("  ")];
+              case 25: return [instruments.plate(30,p=>p.input(31))];
+              case 26: return [instruments.plate(30,p=>{p.output(8);p.output(12)})];
+              case 27: return [ui.field(field, {label:1})];
+              case 28: return [ui.slider("bad", {min:0,max:2,standalone:true})];
+              case 29: return [instruments.numberFace(context, "bad", {height:48,header:48}, ()=>{})];
+              case 30: return [instruments.numberFace(context, "bad", {}, "missing")];
               default: field.ports({input:"a",output:"v"}).onPress(ui.flip("flag"));
             }
             return [ui.field(gp.div().child(field))];
@@ -119,10 +117,8 @@ async fn nested_elements_share_the_validation_of_ports_and_actions() {
         "unknown output",
         "press or a drag",
         "synchronous",
-        "equal, nonempty rows",
         "gap must be",
         "Invalid column align",
-        "columnGap must be",
         "Unknown row option",
         "Unknown column option",
         "compact field",
@@ -228,7 +224,7 @@ async fn replacing_the_toolkit_keeps_the_clock_plot_and_running_module() {
         export default {
           outputs:{n:number(),seconds:number()},
           execute:()=>({n:++executions,seconds:performance.now() / 1000}),
-          display:[ui.component("Heading","live"),ui.plot(ui.output("n")),ui.readout(ui.output("seconds"), {label:"Time"})]
+          display:[ui.component("Heading","live"),ui.readout(ui.output("n")),ui.readout(ui.output("seconds"), {label:"Time"})]
         }"#,
         )
         .await
@@ -246,19 +242,19 @@ async fn replacing_the_toolkit_keeps_the_clock_plot_and_running_module() {
         original["widgets"][0]["root"]["text"], "Original live",
         "{original}"
     );
-    assert_eq!(original["plots"]["output:n"].as_array().unwrap().len(), 3);
     assert_eq!(original["readouts"]["output:seconds"], "0.05");
     live.install_ui(&toolkit("Updated")).unwrap();
     assert!(live.install_ui("let x = ;").is_err());
     let after = look(&mut live, &ids, None);
     let changed = &after.displays["n"];
     assert_eq!(changed["widgets"][0]["root"]["text"], "Updated live");
-    for key in ["plots", "readouts", "output"] {
-        assert_eq!(original[key], changed[key]);
-    }
+    assert_eq!(original["readouts"], changed["readouts"]);
     live.advance_to(Duration::from_millis(75), 32).unwrap();
     let next = look(&mut live, &ids, None);
-    assert!(next.displays["n"]["output"]["n"].as_u64() > changed["output"]["n"].as_u64());
+    assert_ne!(
+        next.displays["n"]["readouts"]["output:n"],
+        changed["readouts"]["output:n"]
+    );
 }
 
 #[tokio::test]
@@ -308,7 +304,7 @@ async fn automatic_anchors_respect_explicit_placement_and_split_component_groups
               gp.readout(ui.output("tint.b")),
               gp.readout(ui.output("tint.b")),
             ])),
-            ui.ports(ui.text("Out"),{output:"level"}),
+            ui.ports(ui.field(gp.text("Out")),{output:"level"}),
           ],{id:"panel"})],
         }
     "#,
@@ -493,7 +489,7 @@ async fn isolated_previews_read_committed_values_without_reexecuting_or_sharing_
             execute() { calls++; return {now:performance.now(), label:"\0hello"}; },
             display({output}) {
                 if (calls || output("label") !== "\0hello") throw Error("shared runtime or corrupt string");
-                return [ui.readout(ui.output("now"), {label:"Time"}),ui.plot(ui.output("now"))];
+                return [ui.readout(ui.output("now"), {label:"Time"})];
             }
         }
     "#).await.unwrap();
@@ -511,17 +507,17 @@ async fn isolated_previews_read_committed_values_without_reexecuting_or_sharing_
     );
     live.install_ui(&embedded_ui()).unwrap();
     let new = live.prepare_preview(&ids, None, false)(&mut renderer).unwrap();
-    assert_eq!(new.displays["n"]["plots"]["output:now"], json!([25, 50]));
+    assert_eq!(new.displays["n"]["readouts"]["output:now"], "50");
     let mut graph = single("watch");
     graph.simulation_hz = 100;
     live.update(&graph).unwrap();
     live.advance_to(Duration::from_millis(10), 2).unwrap();
     let retimed = live.prepare_preview(&ids, None, false)(&mut renderer).unwrap();
-    assert_eq!(retimed.displays["n"]["plots"]["output:now"], json!([10]));
+    assert_eq!(retimed.displays["n"]["readouts"]["output:now"], "10");
     live.reset().unwrap();
     live.advance_to(Duration::ZERO, 1).unwrap();
     let reset = live.prepare_preview(&ids, None, false)(&mut renderer).unwrap();
-    assert_eq!(reset.displays["n"]["plots"]["output:now"], json!([0]));
+    assert_eq!(reset.displays["n"]["readouts"]["output:now"], "0");
 }
 
 #[tokio::test]
@@ -590,7 +586,7 @@ async fn large_media_reach_a_card_bit_for_bit_also_after_a_crash() {
             },
             display({ config, output }) {
                 if (config.stop === "display") process.exit(1);
-                return [ui.text(output("digest") === digest(output, (media, attribute) => media.texture ? glance(media, attribute).data : readBuffer(media, attribute)) ? "Same " + config.seed : "Different")];
+                return [ui.field(gp.text(output("digest") === digest(output, (media, attribute) => media.texture ? glance(media, attribute).data : readBuffer(media, attribute)) ? "Same " + config.seed : "Different"))];
             },
         }"#;
     for (kind, execute) in [("direct", "execute"), ("threaded", "async execute")] {
@@ -659,7 +655,7 @@ async fn waiting_pictures_in_a_list_keep_their_samples_apart() {
                         try {{ return glance(image).data.join(); }}
                         catch (error) {{ return ["torn", "{hint}"].find(text => String(error).includes(text)) ?? "?"; }}
                     }};
-                    return [ui.text((ports.list.value ?? []).map(look).join(" | "))];
+                    return [ui.field(gp.text((ports.list.value ?? []).map(look).join(" | ")))];
                 }},
             }}"#
         );
@@ -718,7 +714,7 @@ async fn a_picture_on_a_card_keeps_its_pixels_or_takes_their_mean() {
                 shown.push([image.columns, image.rows, ...image.pixels.bytes].join());
             }
             shown.push(glance(output("color")).data.join(), glance(output("gray"), "r8").data.join());
-            return [ui.text(shown.join(" "))];
+            return [ui.field(gp.text(shown.join(" ")))];
         },
     }"#;
     engine.register("print", source).await.unwrap();
@@ -749,7 +745,7 @@ async fn a_card_forgets_the_error_of_a_picture_that_was_drawn_after_all() {
                 if (!tries++) throw Error("out of ink");
                 return new Uint8Array([1, 2, 3, 255]);
             }) }),
-            display: ({ output }) => [ui.text(mediaError(output("image")) ?? glance(output("image")).data.join())],
+            display: ({ output }) => [ui.field(gp.text(mediaError(output("image")) ?? glance(output("image")).data.join()))],
         }"#;
     engine.register("ink", source).await.unwrap();
     let mut live = engine.live(&single("ink")).unwrap();
@@ -1084,15 +1080,15 @@ async fn frames_that_carry_only_changes_add_up_to_complete_ones() {
                     return [
                         ui.fill({width:40, height:20}, gp.div().bg("#202020").child(canvas)),
                         ui.fill({width:4, height:4}, picture ? gp.image(picture, {width:4, height:4}) : gp.div()),
-                        ui.text((picture && glance(picture).data[0]) + output("note")),
-                        ui.plot(ui.output("level")),
+                        ui.field(gp.text((picture && glance(picture).data[0]) + output("note"))),
+                        ui.readout(ui.output("level")),
                     ];
                 },
             }"##,
         )
         .await
         .unwrap();
-    let face = "export default {display: () => [ui.text(String(performance.now()))]}";
+    let face = "export default {display: () => [ui.field(gp.text(String(performance.now())))]}";
     engine.register("face", face).await.unwrap();
     for kind in ["toggle", "rising-edge"] {
         engine
@@ -2255,11 +2251,11 @@ async fn a_card_can_go_without_a_failed_picture_but_never_hides_an_error() {
     };
     let own = "createTexture({ width: 1, height: 1 }, () => { throw Error('own slip'); })";
     let cards = [
-        ("body", "", "return [ui.text(tell()), ui.number('gain')];".into()),
+        ("body", "", "return [ui.field(gp.text(tell())), ui.number('gain')];".into()),
         ("face", "", "return [ui.number('gain'), ui.fixed(60, 20, instruments.face(60, 20, p => { p.text(0, 9, tell(), '#ffffff', 9); }))];".into()),
-        ("slip", "", "tell(); return [ui.text(nothing)];".into()),
-        ("own", "", format!("return [ui.text(mediaError({own}))];")),
-        ("unread", "pixels: false,", "return [ui.text(tell())];".into()),
+        ("slip", "", "tell(); return [ui.field(gp.text(nothing))];".into()),
+        ("own", "", format!("return [ui.field(gp.text(mediaError({own})))];")),
+        ("unread", "pixels: false,", "return [ui.field(gp.text(tell()))];".into()),
     ];
     let mut engine = editor();
     engine.register("ink", ink).await.unwrap();

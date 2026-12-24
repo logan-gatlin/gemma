@@ -1,5 +1,5 @@
-import { array, choice, input, instruments, number, ui } from "@gemma/core";
-import { Face, stepsOf, Surface } from "./surface.js";
+import { choice, input, instruments, number, ui } from "@gemma/core";
+import { stepsOf, Surface } from "./surface.js";
 import { home } from "./viewer.js";
 import { knot, path, rectangle } from "@gemma/graphics";
 import { glassWidth, grasp, solidGlass, turnGlass } from "./solid-view.js";
@@ -76,7 +76,7 @@ export default {
     path: path(), profile: path(),
     roll: input(number(), 0), start: input(number(), 0), end: input(number(), 1), divisions: input(number(), 8),
   },
-  outputs: { mesh: Surface, faces: array(Face) },
+  outputs: { mesh: Surface },
   labels: { inputs: { divisions: "Curve steps" } },
   config: { join: "miter", view: home },
   validate: {
@@ -86,7 +86,7 @@ export default {
   execute({ inputs, config: { join } }) {
     if (Object.values(inputs).includes(null)) return null;
     const { path, profile, roll, start, end, divisions } = inputs;
-    return solids(profile, path, stepsOf(divisions), join, clamp(start), clamp(end), roll);
+    return { mesh: solids(profile, path, stepsOf(divisions), join, clamp(start), clamp(end), roll) };
   },
   actions: { turn: turnGlass, turnDie, pullStart: slide("start"), pullEnd: slide("end") },
   display(context) {
@@ -104,7 +104,7 @@ export default {
       handles.push({ at, action, way: key === "end" && long > 0.15 ? way.map(n => n / long) : null });
     }
     return [
-      solidGlass({ preview, mesh: context.output("mesh"), faces: context.output("faces"), scale: look?.scale, fault },
+      solidGlass({ preview, mesh: context.output("mesh"), scale: look?.scale, fault },
         p => look && paintSweep(p, look, config, values), handles),
       ui.row([
         ui.column([

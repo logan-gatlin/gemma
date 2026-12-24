@@ -25,11 +25,8 @@ pub(super) fn single_line(text: &str) -> Cow<'_, str> {
 #[serde(default)]
 pub struct Display {
     pub widgets: Vec<Widget>,
-    pub port_cap: Option<Arc<Drawing>>,
-    pub port_label: Option<super::layout::Print>,
     pub input: Values,
     pub output: Values,
-    pub plots: Values,
     pub readouts: HashMap<String, String>,
     pub numeric: HashMap<String, String>,
     pub shares: HashMap<String, Vec<String>>,
@@ -54,7 +51,6 @@ impl Display {
     pub fn same_samples(&self, other: &Self) -> bool {
         self.input == other.input
             && self.output == other.output
-            && self.plots == other.plots
             && self.active == other.active
             && self.item == other.item
             && self.counts == other.counts
@@ -63,7 +59,6 @@ impl Display {
     pub fn keep_samples(&mut self, previous: &Self) {
         self.input.clone_from(&previous.input);
         self.output.clone_from(&previous.output);
-        self.plots.clone_from(&previous.plots);
         self.active.clone_from(&previous.active);
         self.item.clone_from(&previous.item);
         self.counts.clone_from(&previous.counts);
@@ -203,8 +198,6 @@ pub enum Justify {
 #[serde(default, rename_all = "camelCase")]
 pub struct Packing {
     pub gap: Option<u16>,
-    pub row_gap: Option<u16>,
-    pub column_gap: Option<u16>,
     pub align: Option<Align>,
     pub justify: Option<Justify>,
 }
@@ -240,7 +233,6 @@ pub enum Widget {
         #[serde(default)]
         label: String,
     },
-    Length(Control),
     LabelValue {
         formatted: Option<String>,
         label: String,
@@ -258,24 +250,12 @@ pub enum Widget {
     },
     Integer(Control),
     Slider(Control),
-    VectorEditor {
-        #[serde(flatten)]
-        control: Control,
-        #[serde(default)]
-        channels: Vec<PortPair>,
-    },
     Weight {
         formatted: Option<String>,
         binding: String,
         name: String,
         label: String,
         wired: bool,
-    },
-    Weights {
-        #[serde(default)]
-        labels: Vec<String>,
-        binding: String,
-        inputs: Vec<String>,
     },
     ColorEditor {
         #[serde(flatten)]
@@ -291,28 +271,14 @@ pub enum Widget {
         #[serde(default)]
         page: Page,
     },
-    AngleEditor(Control),
     Color {
         source: Source,
         #[serde(default, rename = "hideHex")]
         hide_hex: bool,
         face: Option<Arc<Drawing>>,
     },
-    Vector {
-        #[serde(default)]
-        numbers: Vec<String>,
-        source: Source,
-        #[serde(default)]
-        compact: bool,
-        #[serde(default)]
-        large: bool,
-        label: Option<String>,
-    },
-    Svg(SvgImage),
-    Text {
+    Legend {
         text: String,
-        #[serde(default)]
-        legend: bool,
     },
     Ports {
         widget: Box<Widget>,
@@ -328,12 +294,6 @@ pub enum Widget {
     },
     Column {
         children: Vec<Widget>,
-        #[serde(flatten)]
-        packing: Packing,
-    },
-    Grid {
-        children: Vec<Widget>,
-        columns: std::num::NonZeroUsize,
         #[serde(flatten)]
         packing: Packing,
     },
@@ -357,37 +317,6 @@ pub enum Widget {
     },
 }
 
-#[derive(Clone, Copy, Debug, Deserialize, PartialEq)]
-#[serde(try_from = "String")]
-pub enum ButtonColor {
-    Primary,
-    Secondary,
-    Custom(u32),
-}
-
-impl TryFrom<String> for ButtonColor {
-    type Error = &'static str;
-
-    fn try_from(value: String) -> Result<Self, Self::Error> {
-        match value.as_str() {
-            "primary" => Ok(Self::Primary),
-            "secondary" => Ok(Self::Secondary),
-            _ => value
-                .strip_prefix('#')
-                .filter(|hex| hex.len() == 6 && hex.bytes().all(|b| b.is_ascii_hexdigit()))
-                .and_then(|hex| u32::from_str_radix(hex, 16).ok())
-                .map(Self::Custom)
-                .ok_or("expected button color primary, secondary or #RRGGBB"),
-        }
-    }
-}
-
-#[derive(Clone, Default, Deserialize, PartialEq)]
-pub struct PortPair {
-    pub input: Option<String>,
-    pub output: Option<String>,
-}
-
 #[derive(Clone, Debug, Deserialize, PartialEq)]
 pub struct AlphaBindings {
     pub enabled: String,
@@ -406,7 +335,6 @@ pub struct Control {
     pub entry_stops: Vec<(usize, f32)>,
     #[serde(default)]
     pub path: String,
-    pub color: Option<ButtonColor>,
     pub label: Option<String>,
     pub min: Option<f64>,
     pub max: Option<f64>,
@@ -417,10 +345,6 @@ pub struct Control {
     pub formatted: Option<String>,
     #[serde(rename = "editText")]
     pub edit_text: Option<String>,
-    #[serde(default)]
-    pub numbers: Vec<String>,
-    #[serde(default)]
-    pub resizable: bool,
     #[serde(default)]
     pub standalone: bool,
     #[serde(default)]
@@ -593,16 +517,8 @@ impl Widget {
         use Widget::*;
         match self {
             Surface(s) => s.binding.as_deref(),
-            Number(c)
-            | Integer(c)
-            | Slider(c)
-            | VectorEditor { control: c, .. }
-            | Length(c)
-            | ColorEditor { control: c, .. }
-            | AngleEditor(c) => Some(&c.binding),
-            TextEditor { binding, .. } | Item { binding, .. } | Weights { binding, .. } => {
-                Some(binding)
-            }
+            Number(c) | Integer(c) | Slider(c) | ColorEditor { control: c, .. } => Some(&c.binding),
+            TextEditor { binding, .. } | Item { binding, .. } => Some(binding),
             _ => None,
         }
     }
@@ -628,7 +544,6 @@ impl Widget {
             }
             Self::Row { children, .. }
             | Self::Column { children, .. }
-            | Self::Grid { children, .. }
             | Self::Details { children, .. } => children.iter().find_map(|child| child.role(port)),
             _ => None,
         }
@@ -640,7 +555,6 @@ impl Widget {
             Self::Ports { widget, .. } => widget.shows_sample_of(key),
             Self::Row { children, .. }
             | Self::Column { children, .. }
-            | Self::Grid { children, .. }
             | Self::Details { children, .. } => {
                 children.iter().any(|child| child.shows_sample_of(key))
             }
@@ -654,7 +568,6 @@ impl Widget {
             Self::Ports { widget, .. } => widget.has_nested_ports(),
             Self::Row { children, .. }
             | Self::Column { children, .. }
-            | Self::Grid { children, .. }
             | Self::Details { children, .. } => children.iter().any(Self::has_nested_ports),
             _ => false,
         }
@@ -676,12 +589,7 @@ impl Widget {
                     && ((!a.root.has_anchors() && !b.root.has_anchors())
                         || a.root.same_layout(&b.root))
             }
-            (Svg(a), Svg(b)) => (a.width, a.height) == (b.width, b.height),
-            (Integer(a), Integer(b))
-            | (Number(a), Number(b))
-            | (Slider(a), Slider(b))
-            | (Length(a), Length(b))
-            | (AngleEditor(a), AngleEditor(b)) => {
+            (Integer(a), Integer(b)) | (Number(a), Number(b)) | (Slider(a), Slider(b)) => {
                 a.binding == b.binding
                     && same_face_size(&a.face, &b.face)
                     && a.face_header == b.face_header
@@ -694,7 +602,6 @@ impl Widget {
                     && (a.profile.as_deref() != Some("duration") || a.min == b.min)
                     && (!matches!(self, Integer(_)) || (a.min, a.max) == (b.min, b.max))
             }
-            (Text { legend: false, .. }, Text { legend: false, .. }) => true,
             (LabelValue { label: a, .. }, LabelValue { label: b, .. }) => a == b,
             (
                 Readout {
@@ -744,18 +651,6 @@ impl Widget {
                     packing: y,
                 },
             ) => x == y && same_layout(a, b),
-            (
-                Grid {
-                    children: a,
-                    packing: x,
-                    columns: ca,
-                },
-                Grid {
-                    children: b,
-                    packing: y,
-                    columns: cb,
-                },
-            ) => ca == cb && x == y && same_layout(a, b),
             (
                 Details {
                     children: a,

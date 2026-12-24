@@ -862,7 +862,7 @@ async fn every_picture_fits_every_picture_port_and_reads_in_every_format() {
     export default {
         pixels: true, inputs: { image: texture() }, outputs: { text: string() },
         execute: ({ inputs: { image } }) => ({ text: show(image) }),
-        display: ({ ports: { image } }) => [ui.text(['rgba8', 'r8'].map(format => glance(image.value, format).data.join()).join(' '))],
+        display: ({ ports: { image } }) => [ui.field(gp.text(['rgba8', 'r8'].map(format => glance(image.value, format).data.join()).join(' ')))],
     }";
     engine.register("make", make).await.unwrap();
     engine.register("read", read).await.unwrap();
@@ -1862,8 +1862,8 @@ async fn display_tracks_input_reads_and_binds_the_requested_port_before_and_afte
           display({ config, ports: {pos} }) {
             if (!Object.isFrozen(config) || !Object.isFrozen(pos.shape)) throw Error("mutable");
             return [
-              ui.text([pos.connected, pos.shape.length, pos.value?.[0] ?? "empty"].join("/")),
-              ui.row([ui.direction(ui.input("pos")),ui.vector(ui.output("scaled"))]),
+              ui.field(gp.text([pos.connected, pos.shape.length, pos.value?.[0] ?? "empty"].join("/"))),
+              ui.row([ui.readout(ui.input("pos")),ui.readout(ui.output("scaled"))]),
               ui.details([ui.number(ui.bind("gain"),{min:0,max:1})])
             ];
           },
@@ -1880,26 +1880,29 @@ async fn display_tracks_input_reads_and_binds_the_requested_port_before_and_afte
     let mut live = engine.live(&g).unwrap();
     let ids = ["v".into()];
     let before = look(&mut live, &ids, None).displays;
-    assert_eq!(before["v"]["widgets"][0]["text"], "true/2/empty");
+    assert_eq!(before["v"]["widgets"][0]["root"]["text"], "true/2/empty");
     assert_eq!(before["v"]["widgets"][2]["children"][0]["binding"], "gain");
     for (i, label) in ["true/2/0", "true/2/empty", "true/2/2"].iter().enumerate() {
         live.step().unwrap();
         let frame = look(&mut live, &ids, None);
         assert!(frame.errors.is_empty());
         let d = &frame.displays["v"];
-        assert_eq!(d["widgets"][0]["text"], *label);
-        if i == 1 {
-            assert_eq!(d["output"], json!({"scaled":null}));
+        assert_eq!(d["widgets"][0]["root"]["text"], *label);
+        let scaled = if i == 1 {
+            "null".to_owned()
         } else {
-            assert_eq!(d["input"]["pos"], json!([i, 2]));
-            assert_eq!(d["output"]["scaled"], json!([i * 2, 4]));
-        }
+            format!("[{}, 4]", i * 2)
+        };
+        assert_eq!(d["readouts"]["output:scaled"], scaled);
     }
     g.connections.clear();
     live.update(&g).unwrap();
     live.refresh(&ids).unwrap();
     let frame = look(&mut live, &ids, None);
-    assert_eq!(frame.displays["v"]["widgets"][0]["text"], "false/*/empty");
+    assert_eq!(
+        frame.displays["v"]["widgets"][0]["root"]["text"],
+        "false/*/empty"
+    );
 }
 
 #[tokio::test]
@@ -1915,7 +1918,7 @@ async fn displays_follow_deliveries_without_advancing_the_graph() {
               outputs: { value: number() },
               execute: ({inputs}) => ({ value: inputs.value }),
               display: ({ports, output}) => [
-                ui.text([++draws, ports.value.value, output("value") ?? "empty"].join("/"))
+                ui.field(gp.text([++draws, ports.value.value, output("value") ?? "empty"].join("/")))
               ]
             }"#,
         )
@@ -1928,7 +1931,7 @@ async fn displays_follow_deliveries_without_advancing_the_graph() {
             .unwrap();
         for _ in 0..2 {
             let frame = look(&mut live, &ids, None);
-            assert_eq!(frame.displays["n"]["widgets"][0]["text"], expected);
+            assert_eq!(frame.displays["n"]["widgets"][0]["root"]["text"], expected);
         }
     }
 }
@@ -1955,7 +1958,7 @@ async fn wire_inspection_samples_an_offscreen_output_once_per_tick() {
         export default {
           inputs: () => ({ value: number() }),
           outputs: () => ({ echo: number() }),
-          display: () => [ui.plot(ui.output("echo"))],
+          display: () => [ui.readout(ui.output("echo"))],
           execute: ({ inputs: { value } }) => ({ echo: value })
         }"#,
         )
@@ -1972,7 +1975,10 @@ async fn wire_inspection_samples_an_offscreen_output_once_per_tick() {
         let frame = look(&mut live, &["r".into()], Some(output));
         assert_eq!(frame.sample, Some(i.to_string()));
         assert!(frame.flowing.contains(output));
-        assert_eq!(frame.displays["r"]["output"]["echo"], i);
+        assert_eq!(
+            frame.displays["r"]["readouts"]["output:echo"],
+            i.to_string()
+        );
         assert!(!frame.displays.contains_key("t"));
     }
     let frame = look(&mut live, &[], Some(output));
@@ -2055,12 +2061,12 @@ async fn display_errors_are_local_and_symbolic_previews_reuse_layouts() {
     let mut engine = Engine::new().unwrap();
     engine
         .register(
-            "plot",
+            "meter",
             r#"
         let calls = 0;
         export default {
           config:{}, inputs:()=>({}), outputs:()=>({unused:"number",level:"number"}),
-          display() { return [ui.text(++calls), ui.plot(ui.output("level"))]; },
+          display() { return [ui.field(gp.text(++calls)), ui.readout(ui.output("level"))]; },
           execute() { return {unused:42, level:performance.now()}; }
         }"#,
         )
@@ -2078,7 +2084,7 @@ async fn display_errors_are_local_and_symbolic_previews_reuse_layouts() {
         .await
         .unwrap();
     let g = graph(
-        json!({"simulation_hz": 1000, "nodes":[{"id":"b","kind":"bad"},{"id":"p","kind":"plot"}]}),
+        json!({"simulation_hz": 1000, "nodes":[{"id":"b","kind":"bad"},{"id":"p","kind":"meter"}]}),
     );
     let mut live = engine.live(&g).unwrap();
     let ids = ["p".into(), "b".into()];
@@ -2093,11 +2099,10 @@ async fn display_errors_are_local_and_symbolic_previews_reuse_layouts() {
                 .unwrap()
                 .contains("missing")
         );
-        assert_eq!(frame.displays["p"]["widgets"][0]["text"], "1");
-        assert_eq!(frame.displays["p"]["output"], json!({"level":i}));
+        assert_eq!(frame.displays["p"]["widgets"][0]["root"]["text"], "1");
         assert_eq!(
-            frame.displays["p"]["plots"]["output:level"],
-            json!((0..=i).collect::<Vec<_>>())
+            frame.displays["p"]["readouts"],
+            json!({"output:level":i.to_string()})
         );
     }
 }
@@ -2143,7 +2148,7 @@ async fn a_widget_can_align_both_ports_and_keep_its_live_preview() {
             r#"
         export default {
           config: {}, inputs: () => ({ x: vector() }), outputs: () => ({ x: vector() }),
-          display: () => [ui.ports(ui.vector(ui.output("x")), { input: "x", output: "x" })],
+          display: () => [ui.ports(ui.readout(ui.output("x")), { input: "x", output: "x" })],
           execute: () => ({ x: [1, 2] })
         }"#,
         )
@@ -2156,57 +2161,47 @@ async fn a_widget_can_align_both_ports_and_keep_its_live_preview() {
     let widget = &display["widgets"][0];
     assert_eq!(widget["input"], "x");
     assert_eq!(widget["output"], "x");
-    assert_eq!(display["output"]["x"], json!([1, 2]));
+    assert_eq!(display["readouts"]["output:x"], "[1, 2]");
 }
 
 #[tokio::test]
 async fn invalid_widgets_only_affect_the_display() {
     for (kind, widgets, error) in [
         (
-            "negative",
-            r#"ui.length("weights", { min: -1 })"#,
-            "non-negative integer list lengths",
-        ),
-        (
-            "fractional",
-            r#"ui.length("weights", { max: 1.5 })"#,
-            "non-negative integer list lengths",
-        ),
-        (
             "position",
-            r#"ui.ports(ui.text("X"), { input: "x", at: 1.5 })"#,
+            r#"ui.ports(ui.field(gp.text("X")), { input: "x", at: 1.5 })"#,
             "expected a position from 0 to 1",
         ),
         (
             "role",
-            r#"ui.ports(ui.text("X"), { input: "x", role: "needed" })"#,
+            r#"ui.ports(ui.field(gp.text("X")), { input: "x", role: "needed" })"#,
             "role must be required, override or optional",
         ),
         (
             "output-role",
-            r#"ui.ports(ui.text("X"), { output: "x", role: "optional" })"#,
+            r#"ui.ports(ui.field(gp.text("X")), { output: "x", role: "optional" })"#,
             "only an input has a role",
         ),
         (
             "missing",
-            r#"ui.ports(ui.text("X"), {})"#,
+            r#"ui.ports(ui.field(gp.text("X")), {})"#,
             "expected an input or output",
         ),
         (
             "unknown",
-            r#"ui.ports(ui.text("X"), { output: "y" })"#,
+            r#"ui.ports(ui.field(gp.text("X")), { output: "y" })"#,
             "unknown output y",
         ),
         (
             "duplicate",
-            r#"ui.weights("weights", ["x"]), ui.ports(ui.text("X"), { input: "x" })"#,
+            r#"ui.ports(ui.field(gp.text("X")), { input: "x" }), ui.ports(ui.field(gp.text("Y")), { input: "x" })"#,
             "duplicate input anchor x",
         ),
     ] {
         let code = format!(
             r#"
             export default {{
-              config: {{ weights: [] }}, inputs: () => ({{ x: number() }}), outputs: () => ({{ x: number() }}),
+              inputs: () => ({{ x: number() }}), outputs: () => ({{ x: number() }}),
               display: () => [{widgets}], execute: () => ({{ x: 0 }})
             }}"#
         );
@@ -2404,44 +2399,6 @@ async fn math_takes_one_or_two_operands_and_has_no_result_outside_its_domain() {
         assert_eq!(spec.unused.contains("b"), op == "sqrt");
         assert_eq!(spec.config, config);
     }
-}
-
-#[tokio::test]
-async fn direction_angle_and_arrow_share_the_full_precision_output() {
-    let mut engine = Engine::new().unwrap();
-    engine
-        .register(
-            "direction",
-            r#"export default {
-                config: { direction: [1, 0] },
-                outputs: { direction: components("x", "y") },
-                execute: ({ config }) => ({ direction: config.direction }),
-                display: () => [
-                    ui.ports(ui.directionEditor("direction"), { output: "direction" }),
-                    ui.angleEditor("direction"),
-                ],
-            }"#,
-        )
-        .await
-        .unwrap();
-    let mut graph = single("direction");
-    let mut live = engine.live(&graph).unwrap();
-    let ids = ["n".into()];
-    let displays = look(&mut live, &ids, None).displays;
-    let widgets = &displays["n"]["widgets"];
-    assert_eq!(widgets[0]["output"], "direction");
-    assert_eq!(widgets[0]["widget"]["binding"], "direction");
-    assert_eq!(
-        widgets[1],
-        json!({"type": "angleEditor", "binding": "direction"})
-    );
-    let vector = json!([0.6, -0.8]);
-    graph.nodes[0]
-        .config
-        .insert("direction".into(), vector.clone());
-    live.update(&graph).unwrap();
-    live.refresh(&ids).unwrap();
-    assert_eq!(live.results()["n"]["direction"], vector);
 }
 
 #[tokio::test]
@@ -2678,9 +2635,9 @@ async fn preview_alignment_respects_duplicates_and_explicit_anchors() {
             r#"export default {
         outputs: { a: number(), b: number(), c: number() },
         display: [
-            ui.plot(ui.output("a")), ui.plot(ui.output("a")),
-            ui.plot(ui.output("b")), ui.ports(ui.text("label"), { output: "b" }),
-            ui.row([ui.plot(ui.output("c"))]),
+            ui.readout(ui.output("a")), ui.readout(ui.output("a")),
+            ui.readout(ui.output("b")), ui.ports(ui.field(gp.text("label")), { output: "b" }),
+            ui.row([ui.readout(ui.output("c"))]),
         ]
     }"#,
         )
@@ -2690,7 +2647,7 @@ async fn preview_alignment_respects_duplicates_and_explicit_anchors() {
     let displays = look(&mut live, &["n".into()], None).displays;
     let widgets = &displays["n"]["widgets"];
     for i in 0..3 {
-        assert_eq!(widgets[i]["type"], "plot");
+        assert_eq!(widgets[i]["type"], "readout");
     }
     assert_eq!(widgets[3]["output"], "b");
     assert_eq!(widgets[4]["children"][0]["output"], "c");
@@ -2721,7 +2678,7 @@ async fn counted() -> (Engine, Graph) {
                 stateful:true, inputs:{v:vector()},
                 outputs({shapes}) { asked++; return {v:shapes.v, asked:number()} },
                 execute: ({inputs}) => ({v:inputs.v, asked}),
-                display: ({ports}) => [{type:"text", text:JSON.stringify([ports.v.shape, ports.v.value])}],
+                display: ({ports}) => [{type:"legend", text:JSON.stringify([ports.v.shape, ports.v.value])}],
             }"#,
         ),
     ] {

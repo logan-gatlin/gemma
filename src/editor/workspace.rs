@@ -174,7 +174,6 @@ fn visit_presses(widgets: &[Widget], visit: &mut dyn FnMut(&Press)) {
             Widget::Ports { widget, .. } => visit_presses(std::slice::from_ref(widget), visit),
             Widget::Details { children, .. }
             | Widget::Row { children, .. }
-            | Widget::Grid { children, .. }
             | Widget::Column { children, .. } => visit_presses(children, visit),
             _ => (),
         }

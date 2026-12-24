@@ -449,11 +449,10 @@ impl Editor {
             }
             let chosen = self.marks(id, || bounds);
             let live = self.touches(id) || self.in_use(id);
-            let layout = &self.layouts[id];
             let stand = Stand {
-                room: layout.bounds.size,
+                room: self.layouts[id].bounds.size,
                 scale,
-                legend: layout.print.opacity(scale),
+                legend: layout::PRINT.opacity(scale),
                 live,
             };
             if live {

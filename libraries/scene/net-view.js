@@ -1,0 +1,107 @@
+import { gp, instruments, ui } from "@gemma/core";
+import { dash, markup, polyline } from "@gemma/graphics";
+import { grip, pin as peg, proof } from "@gemma/graphics/board.js";
+import { along, at, axes, chain, inverse, nearest, plan } from "./attachment.js";
+import { reach, settle, start, trail, turn } from "./surface-view.js";
+import { rhythm, unfold } from "./unfolding.js";
+
+const { hypot, max, min } = Math;
+const table = { width: 300, height: 230, margin: 27 }, arm = 22;
+
+function arrange(faces) {
+  const sheet = unfold(faces), [w, h] = sheet.size;
+  const scale = min((table.width - 2 * table.margin) / (w || 1), (table.height - 2 * table.margin) / (h || 1));
+  return { ...sheet, scale, px: ([x, y]) => [table.width / 2 + x * scale, table.height / 2 - y * scale] };
+}
+function planted(faces, spot, { places, scale }) {
+  const place = places[plan(faces).index.get(spot.face)], edge = [table.width, table.height].map(n => (n / 2 - 10) / scale);
+  return {
+    foot: at(place, spot.point).map((n, i) => max(-edge[i], min(edge[i], n))),
+    ways: chain([...place.slice(0, 4), 0, 0], [...spot.turn, 0, 0]),
+  };
+}
+
+export const actions = {
+  pin(drag) {
+    const { dx, dy, shift } = drag, { mesh, spot, face, u, v, free } = start(drag);
+    if (!spot || !dx && !dy) return {};
+    const { faces } = mesh, sheet = arrange(faces), { cells, sheets, index } = plan(faces), { foot, ways } = planted(faces, spot, sheet);
+    const by = [dx, -dy].map(n => n * 2 * reach / sheet.scale * (shift ? 0.1 : 1));
+    const place = (point, { size }) => point.map((n, i) => settle(n / size[i], size[i] * sheet.scale, shift));
+    if (free.length === 3) {
+      const hand = foot.map((n, i) => n + by[i]);
+      let best = { away: Infinity };
+      cells.forEach(cell => {
+        const found = nearest(cell, at(inverse(sheet.places[cell.face]), hand));
+        if (found.away < best.away) best = { ...found, ...cell };
+      });
+      const [u, v] = place(best.point, sheets[best.face]);
+      return { face: sheets[best.face].id, u, v };
+    }
+    const home = sheets[index.get(face)], way = along(inverse(ways), by);
+    const moved = place([u, v].map((n, i) => max(0, min(home.size[i], n * home.size[i] + way[i]))), home);
+    return Object.fromEntries(["u", "v"].flatMap((key, i) => free.includes(key) ? [[key, moved[i]]] : []));
+  },
+  turn(drag) {
+    const { mesh, spot, angle } = start(drag);
+    if (!spot || angle === null || !drag.dx && !drag.dy) return {};
+    const { ways } = planted(mesh.faces, spot, arrange(mesh.faces));
+    return turn(drag, ways, pointer(ways, angle));
+  },
+};
+function pointer(ways, angle) {
+  const tip = along(ways, axes({ turn: [1, 0, 0, 1] }, angle)), length = hypot(...tip) || 1;
+  return tip.map(n => n * arm / length);
+}
+
+export function mat({ preview, mesh, spot, angle, net, unit, bare, held, fixed, note }) {
+  const { width, height } = table, faces = mesh?.faces, sheet = faces?.length ? arrange(faces) : null, { linear } = gp;
+  const layer = paint => instruments.face(width, height, paint).absolute().left(0).top(0).size(width, height);
+  const board = gp.div().sizeFull().relative().child(layer(p => {
+    const { draw, path } = p, pitch = 22;
+    p.opening(0, 0, width, height);
+    draw.rect(1, 1, width - 2, height - 2, { radius: 3, fill: linear("#2c6354", "#245246") });
+    let grid = "";
+    for (let x = width / 2 % pitch; x < width; x += pitch) grid += `M${x} 1V${height - 1}`;
+    for (let y = height / 2 % pitch; y < height; y += pitch) grid += `M1 ${y}H${width - 1}`;
+    path(grid, "#d8f0e01e", 0.8);
+    if (!sheet) return p.text(width / 2, height / 2 + 5, note, "#c9e2d6", 14);
+    if (bare) return;
+    const outline = by => sheet.outlines.map(points => trail(points.map(q => sheet.px(q).map((n, i) => n + by[i]))) + "Z").join("");
+    draw.path(outline([0.8, 2]), { fill: "#0b101340", nonzero: true });
+    draw.path(outline([0, 0]), { fill: "#f7f3e6", nonzero: true });
+  }));
+  if (sheet) {
+    const art = { layers: net?.layers.filter(({ stroke }) => !stroke) ?? [] };
+    if (art.layers.length) board.child(gp.div().absolute().left(1).top(1).size(width - 2, height - 2).overflowHidden()
+      .child(gp.svg(`<svg viewBox="0 0 ${width} ${height}">${markup(art, { width, height, scale: sheet.scale / unit })}</svg>`, { width, height })
+        .absolute().left(-1).top(-1).size(width, height)));
+    const place = spot && planted(faces, spot, sheet), [x, y] = place ? sheet.px(place.foot) : [];
+    const tip = place && !spot.lost && angle !== null ? pointer(place.ways, angle) : null, end = tip && [x + tip[0], y - tip[1]];
+    board.child(layer(p => {
+      const { draw, path } = p, ink = bare ? "#eaf5ee" : "#263034";
+      const dashes = sheet.folds.map(edge => edge.map(sheet.px)).flatMap(edge => dash({ contours: [polyline(edge)] }, rhythm(edge, 1)).contours);
+      if (dashes.length) path(dashes.map(({ knots }) => trail(knots)).join(""), ink + "b0", 1.1);
+      if (sheet.outlines.length) path(sheet.outlines.map(points => trail(points.map(sheet.px)) + "Z").join(""), ink, 1.4);
+      faces.forEach(({ id }, i) => {
+        const corners = sheet.corners[i].map(sheet.px), [a, b, c] = [corners[0], corners[1], corners.at(-1)];
+        const [one, two] = [b, c].map(q => hypot(q[0] - a[0], q[1] - a[1]));
+        if (min(one, two) < 22) return;
+        const [tx, ty] = a.map((n, k) => n + 8 * (b[k] - a[k]) / one + 8 * (c[k] - a[k]) / two);
+        p.text(tx, ty + 4, String(id), ink + "c0", 11);
+      });
+      if (tip) {
+        p.rod(x, y, ...end, 3.4);
+        draw.circle(...end, 5, { fill: fixed ? "#59666b" : "#6e1a12", shadow: p.cast(1.2) });
+        draw.circle(...end, 4, { fill: fixed ? linear("#e4e9e9", "#98a4a8") : linear("#ff8a70", "#c8281a") });
+      }
+      if (preview) proof(p);
+      if (place) peg(p, [x, y], { cross: true, locked: held });
+      draw.rect(0.5, 0.5, width - 1, height - 1, { radius: 4, stroke: "#5e686b", strokeWidth: 1 });
+      p.lip(0, 0, width, height, { ends: 5 });
+    }));
+    if (tip && !fixed) board.child(grip(end, "turn", reach));
+    if (place && !held) board.child(grip([x, y], "pin", reach));
+  } else board.child(layer(p => p.lip(0, 0, width, height, { ends: 5 })));
+  return ui.fixed(width, height, board);
+}

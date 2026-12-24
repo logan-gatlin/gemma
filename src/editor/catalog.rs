@@ -9,6 +9,7 @@ use super::{
         Note,
         nodes::{self, Own},
     },
+    surface::Drawing,
 };
 use gemma::{Interface, Metadata, Project, Values};
 use std::{
@@ -303,10 +304,16 @@ impl Search {
 
 pub type Library = BTreeMap<String, Arc<NodeKind>>;
 
+fn port_cap(live: &mut gemma::LiveGraph) -> Result<Arc<Drawing>, String> {
+    let cap = live.port_cap().map_err(|e| format!("ui: {e}"))?;
+    serde_json::from_value(cap).map_err(|e| format!("ui: {e}"))
+}
+
 #[derive(Clone)]
 pub struct Catalog {
     pub(super) sources: Sources,
     pub entries: Library,
+    pub port_cap: Arc<Drawing>,
     revision: usize,
 }
 
@@ -315,6 +322,7 @@ impl Catalog {
         let live = sources.engine()?;
         let mut stage = sources.engine()?;
         let doc = Document::new(live);
+        let port_cap = port_cap(&mut stage)?;
         let mut entries = Library::new();
         for (kind, source) in &sources.nodes {
             let t = NodeKind::stage(&mut stage, &sources, kind, source)?.with_file(kind, &sources);
@@ -323,6 +331,7 @@ impl Catalog {
         }
         let catalog = Self {
             entries,
+            port_cap,
             revision: 0,
             sources,
         };
@@ -542,14 +551,15 @@ impl Catalog {
         doc: &mut Document,
         files: Sources,
         checks: Checks,
-    ) -> impl FnOnce() -> Result<(Library, Displays), String> + Send + use<> {
+    ) -> impl FnOnce() -> Result<(Library, Arc<Drawing>, Displays), String> + Send + use<> {
         let catalog = self.clone();
         let mut entries = self.entries.clone();
         let check = Self::check_instances(doc, &entries);
         move || {
             catalog.check_templates(&files, &checks, &mut entries)?;
+            let port_cap = port_cap(&mut files.engine()?)?;
             let displays = check(&files.ui)?;
-            Ok((entries, displays))
+            Ok((entries, port_cap, displays))
         }
     }
 
@@ -727,6 +737,7 @@ impl Catalog {
             }
             return Err(error);
         }
+        self.port_cap = port_cap(&mut doc.live)?;
         self.sources = files;
         self.entries = entries;
         self.prune(doc);
@@ -976,7 +987,7 @@ mod tests {
         let version = |name: &str, max: u32| {
             let mut next = files.clone();
             next.ui = gemma::ui_source([("badge.js".into(), format!(
-                "components.{name} = (_, {{ config }}) => ui.text('{name} ' + config.count);"
+                "components.{name} = (_, {{ config }}) => ui.field(gp.text('{name} ' + config.count));"
             ))].into());
             next.nodes.insert(
                 "meter".into(),
@@ -997,7 +1008,8 @@ mod tests {
         doc.set(&id, Values::from([("count".into(), 3.into())]))
             .unwrap();
         let label = |doc: &mut Document| {
-            look(&mut doc.live, std::slice::from_ref(&id), None).displays[&id]["widgets"][0]["text"]
+            look(&mut doc.live, std::slice::from_ref(&id), None).displays[&id]["widgets"][0]["root"]
+                ["text"]
                 .clone()
         };
         assert_eq!(label(&mut doc), "First 3");
@@ -1382,9 +1394,9 @@ mod tests {
             "export default {outputs:()=>({p:'bad'})}",
             "export default {display:()=>[ui.number('missing')]}",
             "export default {icon: '<svg><path></svg>'}",
-            "export default {display:()=>[ui.svg('<svg><path></svg>')]}",
-            "export default {display:()=>[ui.svg('<svg/>', {width:0})]}",
-            "export default {display:()=>[ui.svg('<svg/>', {height:1025})]}",
+            "export default {display:()=>[ui.field(gp.svg('<svg><path></svg>'))]}",
+            "export default {display:()=>[ui.field(gp.svg('<svg/>', {width:0}))]}",
+            "export default {display:()=>[ui.field(gp.svg('<svg/>', {height:1025}))]}",
         ] {
             assert!(
                 catalog

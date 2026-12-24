@@ -1,18 +1,10 @@
-import { array, createMesh, literal, mesh, number, readBuffer, string, struct, union, vector } from "@gemma/core";
+import { createMesh, mesh, number, readBuffer, vector } from "@gemma/core";
 
 const attributes = { position: vector(3), normal: vector(3), uv: vector(2), face: number() };
 
 export const Surface = mesh(attributes);
 
-export const Face = struct({
-  id: number(),
-  name: string(),
-  size: vector(2),
-  corners: array(struct({ uv: vector(2), position: vector(3) })),
-  neighbors: array(union(struct({ face: number(), edge: number() }), literal(null))),
-}, "face");
-
-export const createSurface = columns => createMesh(attributes, columns);
+export const createSurface = (columns, faces) => createMesh(attributes, columns, columns.face.length, faces);
 
 export const colorWidth = ({ mesh }) => [3, 4].includes(mesh.color?.length) ? mesh.color.length : 0;
 

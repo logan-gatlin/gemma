@@ -131,14 +131,6 @@ pub fn rgb_values(value: &Value) -> Option<[f64; 3]> {
     Some([r.as_f64()?, g.as_f64()?, b.as_f64()?].map(|v| v.clamp(0., 1.)))
 }
 
-pub fn direction_angle(value: &Value) -> Option<f64> {
-    let [x, y] = value.as_array()?.as_slice() else {
-        return None;
-    };
-    let (x, y) = (x.as_f64()?, y.as_f64()?);
-    (x != 0. || y != 0.).then(|| y.atan2(x))
-}
-
 pub(super) fn calibrated_scrub(initial: f64, pixels: f64, rate: f64) -> f64 {
     let unit = 10_f64.powi((32. / rate).log10().ceil().max(0.) as i32);
     let ticks = (pixels * rate * unit).round();
@@ -153,16 +145,10 @@ pub(super) fn calibrated_scrub(initial: f64, pixels: f64, rate: f64) -> f64 {
     }
 }
 
-fn unit_direction(radians: f64) -> Value {
-    let (y, x) = radians.sin_cos();
-    json!([x, y])
-}
-
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum FieldPart {
     Scalar,
     Component(usize),
-    Angle,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -205,16 +191,13 @@ impl Field {
         match self.part {
             FieldPart::Scalar => raw.as_f64(),
             FieldPart::Component(i) => raw[i].as_f64(),
-            FieldPart::Angle => {
-                direction_angle(raw).map(|angle| angle.to_degrees().rem_euclid(360.))
-            }
         }
     }
 
     pub fn step(&self) -> f64 {
         if let Some(step) = self.increment {
             step
-        } else if self.integer || self.part == FieldPart::Angle {
+        } else if self.integer {
             1.
         } else {
             self.range().map_or(0.1, |(min, max)| (max - min) / 100.)
@@ -224,7 +207,7 @@ impl Field {
     fn scrub_value(&self, initial: f64, pixels: f64, fine: bool) -> f64 {
         let default = self.step() / if self.integer { 8. } else { 4. };
         let mut per_pixel = default;
-        if self.increment.is_none() && self.range().is_none() && self.part != FieldPart::Angle {
+        if self.increment.is_none() && self.range().is_none() {
             let target = initial.abs() / 200.;
             if target > default {
                 let decade = 10_f64.powi(target.log10().floor() as i32);
@@ -251,9 +234,7 @@ impl Field {
 
     fn checked(&self, n: f64) -> Value {
         let n = n.clamp(self.min.unwrap_or(f64::MIN), self.max.unwrap_or(f64::MAX));
-        if self.part == FieldPart::Angle {
-            unit_direction(n.rem_euclid(360.).to_radians())
-        } else if self.integer && self.precise {
+        if self.integer && self.precise {
             json!(n.round())
         } else if self.integer {
             json!(n.round().clamp(-9007199254740991., 9007199254740991.) as i64)
@@ -510,7 +491,7 @@ impl Controls {
 }
 
 pub struct Weights {
-    keys: Option<Vec<String>>,
+    keys: Vec<String>,
     values: Vec<f64>,
     active: Vec<usize>,
     total: f64,
@@ -518,19 +499,8 @@ pub struct Weights {
 
 impl Weights {
     pub fn new(values: &Value, inputs: &[String], available: &HashSet<String>) -> Self {
-        let values = values
-            .as_array()
-            .into_iter()
-            .flatten()
-            .map(|v| v.as_f64().unwrap_or(1.))
-            .collect();
-        Self::from_values(values, inputs, available)
-    }
-
-    fn from_values(mut values: Vec<f64>, inputs: &[String], available: &HashSet<String>) -> Self {
-        if values.len() < inputs.len() {
-            values.resize(inputs.len(), 1.);
-        }
+        let weight = |name| values.get(name).and_then(Value::as_f64).unwrap_or(1.);
+        let mut values: Vec<_> = inputs.iter().map(weight).collect();
         let active: Vec<_> = inputs
             .iter()
             .enumerate()
@@ -544,35 +514,16 @@ impl Weights {
             total = active.len() as f64;
         }
         Self {
-            keys: None,
+            keys: inputs.to_vec(),
             values,
             active,
             total,
         }
     }
 
-    pub fn variadic(values: &Value, inputs: &[String], available: &HashSet<String>) -> Self {
-        let ordered = inputs
-            .iter()
-            .map(|name| values.get(name).and_then(Value::as_f64).unwrap_or(1.))
-            .collect();
-        let mut weights = Self::from_values(ordered, inputs, available);
-        weights.keys = Some(inputs.to_vec());
-        weights
-    }
-
     fn setting(&self, index: usize, fraction: f64) -> Value {
-        let next = self.adjusted(index, fraction);
-        if let Some(keys) = &self.keys {
-            Value::Object(
-                keys.iter()
-                    .cloned()
-                    .zip(next.into_iter().map(Value::from))
-                    .collect(),
-            )
-        } else {
-            json!(next)
-        }
+        let next = self.adjusted(index, fraction).into_iter().map(Value::from);
+        Value::Object(self.keys.iter().cloned().zip(next).collect())
     }
 
     pub fn share(&self, index: usize) -> Option<f64> {
@@ -649,7 +600,6 @@ pub enum Gesture {
     Weight(Target, usize, Arc<Weights>),
     Wheel(Target, f64),
     Brightness(Target, Hsv),
-    Direction(Target),
     Slider(Field),
     Axis {
         field: Field,
@@ -699,10 +649,7 @@ impl Gesture {
 
     pub fn target(&self) -> &Target {
         match self {
-            Self::Weight(t, ..)
-            | Self::Wheel(t, _)
-            | Self::Brightness(t, _)
-            | Self::Direction(t) => t,
+            Self::Weight(t, ..) | Self::Wheel(t, _) | Self::Brightness(t, _) => t,
             Self::Slider(field)
             | Self::Axis { field, .. }
             | Self::Scrub { field, .. }
@@ -853,14 +800,6 @@ impl Editor {
                     },
                     press,
                 );
-            }
-            Gesture::Direction(target) => {
-                let offset = pointer - drag.bounds.center();
-                if offset == Pos::default() {
-                    return;
-                }
-                let angle = f64::from(-f32::from(offset.y)).atan2(f64::from(f32::from(offset.x)));
-                self.drag_field(target, unit_direction(angle), press);
             }
             Gesture::Action {
                 target,
@@ -1243,7 +1182,7 @@ mod tests {
         let inputs = ["in0", "in2", "in5"].map(str::to_owned);
         let active = HashSet::from(["in0".into(), "in2".into()]);
         let values = json!({"in0":1, "in2":3, "in5":7});
-        let weights = Weights::variadic(&values, &inputs, &active);
+        let weights = Weights::new(&values, &inputs, &active);
         assert_eq!(weights.share(1), Some(0.75));
         assert_eq!(weights.share(2), None);
         assert_eq!(
@@ -1256,16 +1195,16 @@ mod tests {
     fn dragging_a_weight_preserves_ratios_and_dormant_channels() {
         let inputs = ["a", "b", "c", "d"].map(str::to_owned);
         let active = ["a", "c", "d"].map(str::to_owned).into_iter().collect();
-        let weights = Weights::new(&json!([1, 9, 3, 4, 5]), &inputs, &active);
+        let weights = Weights::new(&json!({"a":1, "b":9, "c":3, "d":4}), &inputs, &active);
         assert_eq!(weights.share(1), None);
         assert_eq!(weights.share(3), Some(0.5));
-        assert_eq!(weights.adjusted(3, 1.), vec![0., 9., 0., 8., 5.]);
-        assert_eq!(weights.adjusted(3, 0.75), vec![0.5, 9., 1.5, 6., 5.]);
-        let solo = Weights::new(&json!([0, 9, 0, 8]), &inputs, &active);
+        assert_eq!(weights.adjusted(3, 1.), vec![0., 9., 0., 8.]);
+        assert_eq!(weights.adjusted(3, 0.75), vec![0.5, 9., 1.5, 6.]);
+        let solo = Weights::new(&json!({"a":0, "b":9, "c":0, "d":8}), &inputs, &active);
         assert_eq!(solo.adjusted(3, 0.5), vec![2., 9., 2., 4.]);
-        let silent = Weights::new(&json!([0, 9, 0, 0]), &inputs, &active);
+        let silent = Weights::new(&json!({"a":0, "b":9, "c":0, "d":0}), &inputs, &active);
         assert_eq!(silent.share(0), Some(1. / 3.));
-        let single = Weights::new(&json!([]), &inputs, &HashSet::from(["c".into()]));
+        let single = Weights::new(&json!({}), &inputs, &HashSet::from(["c".into()]));
         assert!(!single.editable());
         assert_eq!(single.share(2), Some(1.));
     }
@@ -1323,35 +1262,6 @@ mod tests {
     }
 
     #[test]
-    fn angle_edits_wrap_and_preserve_unit_vectors() {
-        let field = Field::new(
-            "node",
-            &Control {
-                binding: "direction".into(),
-                ..Default::default()
-            },
-            false,
-            FieldPart::Angle,
-        );
-        let mut config = Values::new();
-        for (input, degrees, [x, y]) in [
-            (360., 0., [1., 0.]),
-            (450., 90., [0., 1.]),
-            (180., 180., [-1., 0.]),
-            (-90., 270., [0., -1.]),
-            (22.5, 22.5, [0.9238795325112867, 0.3826834323650898]),
-        ] {
-            let vector = field.checked(input);
-            assert!((vector[0].as_f64().unwrap() - x).abs() < 1e-12);
-            assert!((vector[1].as_f64().unwrap() - y).abs() < 1e-12);
-            config.insert("direction".into(), vector);
-            assert!((field.value(&config).unwrap() - degrees).abs() < 1e-12);
-        }
-        config.insert("direction".into(), json!([0, 0]));
-        assert_eq!(field.value(&config), None);
-    }
-
-    #[test]
     fn horizontal_scrubbing_scales_with_the_starting_value() {
         let mut field = Field::new("n", &Control::default(), false, FieldPart::Scalar);
         for (start, delta) in [
@@ -1386,9 +1296,6 @@ mod tests {
         field.integer = true;
         assert_eq!(field.scrub_value(8., 8., false), 9.);
         assert_eq!(field.scrub_value(1000., 20., false), 1100.);
-        field.part = FieldPart::Angle;
-        field.integer = false;
-        assert_eq!(field.scrub_value(300., 20., false), 305.);
     }
 
     #[test]

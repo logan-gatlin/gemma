@@ -271,22 +271,14 @@ impl Measure<'_> {
                     Widget::Details {
                         label: Some(text), ..
                     } => measure.shortened(text, width - px(DRAWER_TRIM), Type::Drawer),
-                    Widget::Text { legend: true, text } => {
-                        measure.shortened(text, width, Type::Legend)
-                    }
-                    Widget::VectorEditor { control, .. } if control.resizable => {
-                        control.label.as_ref().and_then(|text| {
-                            measure.shortened(text, cell.label_width.unwrap_or(width), Type::Legend)
-                        })
-                    }
+                    Widget::Legend { text } => measure.shortened(text, width, Type::Legend),
                     _ => None,
                 };
                 cell.clipped_label = cell.short_label.is_some();
                 match widget.content() {
                     Widget::Column { children, .. }
                     | Widget::Row { children, .. }
-                    | Widget::Details { children, .. }
-                    | Widget::Grid { children, .. } => {
+                    | Widget::Details { children, .. } => {
                         collect(measure, children, &mut cell.children, x, columns);
                     }
                     field if cell.label_width.is_some_and(|w| w <= px(MAX_INLINE)) => {
