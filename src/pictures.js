@@ -86,7 +86,7 @@
   function handlesOf(sample) {
     if (!scans.has(sample)) {
       const found = [];
-      for (const part of ["raw", "inputs", "value", "pending", "previous"]) find(sample[part] ?? null, handle => found.push(handle));
+      for (const part of ["raw", "inputs", "value", "previous"]) find(sample[part] ?? null, handle => found.push(handle));
       scans.set(sample, found);
     }
     return scans.get(sample);

@@ -314,7 +314,7 @@
         clocks.enter(task.tick, task.hz);
         const returned = await perform(task, freezeTree(inputs), freezeTree(previous), draft);
         const { value, media } = pack([returned, draft.state, draft.fault ?? null], { known: handles });
-        message = { value, media };
+        message = { value, media, passing: !!draft.passing };
       } catch (error) {
         message = { error: trace(error), passing: error?.passing };
       }

@@ -1,6 +1,7 @@
 ((api) => {
   "use strict";
-  const { lists: { isPacked, isHoled, gather, at, matches }, mustMatch, sameValue, sizeOf, emptyOutputs, ticksFor, freezeTree, trace, join, admit, spot } = api;
+  const { lists: { isPacked, isHoled, gather, at, matches }, mustMatch, sameValue, sizeOf, emptyOutputs, ticksFor, freezeTree, excuse, join, admit, spot } = api;
+  const crowded = { message: "There is no memory left for this delay. Use a shorter delay or smaller values.", passing: true };
   let picks = [];
 
   const empties = spec => spec === "any" || spec.literal === null || !!spec.union?.some(empties);
@@ -77,10 +78,10 @@
       const columns = names.map(() => new Array(count)), past = names.map(name => previous?.outputs[name] ?? null);
       const kept = keeps ? new Array(count) : null, rests = def.everyTick ? new Array(count) : null;
       const chosen = Math.min(picks[depth] ?? 0, count - 1);
-      const faults = new Map(), earlier = new Map(old?.faults), base = { ...inputs };
+      const faults = new Map(), passing = [], earlier = new Map(old?.faults), base = { ...inputs };
 
       function reuse(i, place) {
-        if (!reusable || place < 0 || rests && !old.rests[place] || earlier.size && earlier.get(place) === "" && !faults.size) return false;
+        if (!reusable || place < 0 || rests && !old.rests[place] || old.passing.includes(place) || earlier.size && earlier.get(place) === "" && !faults.size) return false;
         for (let k = 0; k < lists.length; k++) if (!matches(lists[k], i, before[k], place, sameValue)) return false;
         for (let k = 0; k < names.length; k++) columns[k][i] = at(past[k], place);
         if (keeps) kept[i] = old.items[place];
@@ -94,27 +95,35 @@
         const last = keeps && place >= 0 ? old.items[place] : null;
         spot(depth, ids ? ids[i] : i);
         return { inputs: values, last, state: last?.state ?? null, point: undefined, fault: undefined, rest: false,
-          loose: true, fresh: draft.fresh, signal: draft.signal, report: draft.report, waits: draft.waits };
+          loose: true, fresh: draft.fresh, signal: draft.signal, report: draft.report, waits: draft.waits, full: draft.full };
+      }
+      const named = (i, text) => `Item ${i + 1} of ${count}: ${text}`;
+      function blame(i, one, text) {
+        faults.set(i, text);
+        if (!one.passing) return;
+        passing.push(i);
+        draft.passing ??= { ...one.passing, error: named(i, one.passing.error) };
       }
       function finish(i, one, value) {
         for (let k = 0; k < names.length; k++) columns[k][i] = value[names[k]];
         if (keeps) kept[i] = Object.freeze({ inputs: one.inputs, outputs: Object.freeze(value), config, state: one.state });
         if (rests) rests[i] = one.rest && one.fault === undefined;
-        if (one.fault !== undefined) faults.set(i, one.fault);
+        if (one.fault !== undefined) blame(i, one, one.fault);
         if (one.point && i === chosen) draft.point = one.point;
       }
       function fail(i, one, error) {
-        for (const column of columns) column[i] = null;
+        const last = def.delay === undefined ? null : one.last;
+        for (let k = 0; k < names.length; k++) columns[k][i] = last?.outputs[names[k]] ?? null;
         if (keeps) kept[i] = one.last;
         if (rests) rests[i] = false;
-        faults.set(i, faults.size ? "" : trace(error));
+        blame(i, one, faults.size && !error?.passing ? "" : excuse(one, error, clock));
       }
       function collect() {
         for (const [i, text] of faults) {
-          draft.fault = `Item ${i + 1} of ${count}: ${text}`;
+          draft.fault = named(i, text);
           break;
         }
-        draft.state = { by: signature, ids, count, items: kept, rests, faults: [...faults] };
+        draft.state = { by: signature, ids, count, items: kept, rests, passing, faults: [...faults] };
         draft.rest = !rests?.includes(false);
         const value = {};
         let same = past.length > 0;
@@ -147,34 +156,43 @@
 
   function later({ def, outputs, config }, run) {
     return (inputs, clock, previous, draft) => {
-      const now = clock.tick / clock.simulationHz, empty = emptyOutputs(outputs);
-      const old = previous?.state, token = old?.token ?? {};
-      let serial = old?.serial ?? 0;
+      const old = previous?.state, empty = emptyOutputs(outputs), last = previous?.outputs ?? empty;
+      const now = clock.tick / clock.simulationHz, token = old?.token ?? {};
+      let serial = old?.serial ?? 0, ticks = 0, pending;
       if (inputs[def.delay] === null) {
-        draft.state = { token, serial, arrived: serial, own: old?.own ?? null };
+        draft.state = { token, serial, arrived: serial, ticks, own: old?.own ?? null };
         return empty;
       }
-      const ticks = ticksFor(inputs[def.delay], clock.simulationHz);
-      draft.state = old?.own?.state ?? null;
-      const pending = run(inputs, clock, old?.own ?? null, draft);
+      try {
+        ticks = ticksFor(inputs[def.delay], clock.simulationHz);
+        draft.state = old?.own?.state ?? null;
+        pending = run(inputs, clock, old?.own ?? null, draft);
+      } catch (error) {
+        draft.fault = excuse(draft, error, clock, ticks);
+        draft.state = old ?? null;
+        return last;
+      }
       const own = def.remembers ? Object.freeze({ inputs, outputs: Object.freeze(pending), config, state: draft.state }) : null;
       let window = old?.window?.until >= now ? old.window : undefined;
-      if (ticks && !sameValue(pending, old?.pending ?? empty)) {
+      const fresh = ticks && !sameValue(pending, old?.pending ?? empty);
+      if (fresh && draft.full) {
+        draft.fault = excuse(draft, crowded, clock);
+        pending = old?.pending;
+      } else if (fresh) {
         const due = clock.tick + ticks;
         if (!draft.waits.has(due)) draft.waits.set(due, new Map());
         draft.waits.get(due).set(token, { serial: ++serial, value: pending });
         window = { start: window?.start ?? now, until: due / clock.simulationHz };
       }
-      draft.state = { token, serial, arrived: ticks ? old?.arrived ?? 0 : serial, pending, window, own };
-      return ticks ? previous?.outputs ?? empty : pending;
+      draft.state = { token, serial, arrived: ticks ? old?.arrived ?? 0 : serial, ticks, pending, window, own };
+      return ticks ? last : pending;
     };
   }
 
   function spread(step, run) {
-    const once = step.def.delay === undefined ? run : later(step, run);
     const leaf = (inputs, clock, previous, draft) => {
       for (const name of step.parts) inputs[name] = fitted(step, name, inputs[name]);
-      return once(draft.inputs = join(step.def, inputs, step.wired), clock, previous, draft);
+      return run(draft.inputs = join(step.def, inputs, step.wired), clock, previous, draft);
     };
     return step.spread.reduceRight((run, ports, depth) => level(step, ports, depth, run), leaf);
   }
@@ -198,7 +216,7 @@
     return { ...sample, previous, value: sample.value === sample.previous?.outputs ? previous.outputs : sample.value };
   }
 
-  const weigh = value => value instanceof Map ? value.values().reduce((bytes, one) => bytes + sizeOf(one.value), 0) : sizeOf(value);
+  const weigh = lanes => lanes.values().reduce((bytes, { value }) => bytes + sizeOf(value), 0);
 
   function receive(step, value) {
     const restore = (list, depth) =>
@@ -263,7 +281,7 @@
     });
 
   return {
-    spread, arrive, weigh, receive, shown, rows, mend, empties,
+    spread, later, arrive, weigh, receive, shown, rows, mend, empties,
     get picks() { return picks; },
     pick(next = []) { if (!sameValue(next, picks)) picks = next; },
   };

@@ -515,32 +515,56 @@
     toJSON() { return Bun.hash(this.bytes).toString(36); }
   }
 
-  function snapshot(value, path, ancestors) {
+  const settled = new WeakSet(), MARKED = 16;
+  let counted = 0;
+
+  function isSettled(value, depth = 0) {
+    if (settled.has(value) || whole(value)) {
+      counted += MARKED;
+      return true;
+    }
+    if (!Object.isFrozen(value) || depth > 64) return false;
+    const list = Array.isArray(value);
+    if (!list && (Object.getPrototypeOf(value)?.constructor ?? Object) !== Object) return false;
+    const items = list ? value : Object.values(value);
+    counted += items.length;
+    for (const item of items)
+      if (isScalar(item) ? Object.is(item, -0) : typeof item !== "object" || !isSettled(item, depth + 1)) return false;
+    return true;
+  }
+
+  function snapshot(value, path, lasts = false, above = null) {
     if (isScalar(value)) return value === 0 ? 0 : value;
     if (value === undefined) fail(path, "has no value");
     if (typeof value === "number") fail(path, "expected a finite number, got " + value);
     if (typeof value === "function") fail(path, "unexpected function. Did you mean " + value.name + "()?");
     if (typeof value !== "object") fail(path, "expected plain data, got " + typeof value);
     if (value instanceof Print) return value;
-    ancestors ??= new Set();
-    if (ancestors.has(value)) fail(path, "recursive reference");
-    ancestors.add(value);
-    let copy;
-    if (Array.isArray(value)) {
-      copy = [];
-      for (const item of value)
-        copy.push(item === 0 ? 0 : isScalar(item) ? item : snapshot(item, path + "[" + copy.length + "]", ancestors));
-      if (lists.isHoled(value)) lists.mark(copy);
-    } else {
-      const kind = Object.getPrototypeOf(value)?.constructor;
-      if (kind && kind !== Object) fail(path, "expected plain data, got " + (kind.name || "a class"));
-      copy = {};
-      for (const key of Object.keys(record(value, path))) {
-        const item = value[key];
-        put(copy, key, item === 0 ? 0 : isScalar(item) ? item : snapshot(item, path + "." + key, ancestors));
+    const before = counted, done = lasts && isSettled(value);
+    let copy = value;
+    if (!done) {
+      counted = before;
+      for (let up = above; up; up = up.above) if (up.value === value) fail(path, "recursive reference");
+      const here = { value, above };
+      if (Array.isArray(value)) {
+        copy = [];
+        for (const item of value)
+          copy.push(item === 0 ? 0 : isScalar(item) ? item : snapshot(item, path + "[" + copy.length + "]", lasts, here));
+        counted += copy.length;
+        if (lists.isHoled(value)) lists.mark(copy);
+      } else {
+        const kind = Object.getPrototypeOf(value)?.constructor;
+        if (kind && kind !== Object) fail(path, "expected plain data, got " + (kind.name || "a class"));
+        copy = {};
+        for (const key of Object.keys(record(value, path))) {
+          const item = value[key];
+          put(copy, key, item === 0 ? 0 : isScalar(item) ? item : snapshot(item, path + "." + key, lasts, here));
+          counted++;
+        }
       }
+      if (lasts) Object.freeze(copy);
     }
-    ancestors.delete(value);
+    if (lasts && counted - before >= MARKED) settled.add(copy);
     return copy;
   }
 
@@ -1165,7 +1189,7 @@
     if (matches(spec, value) || spec[lasting] && known.get(value) === spec) return value;
     if (spec === "any") {
       if (whole(value) || lists.isHoled(value) || lists.isNested(value)) return value;
-      return freezeTree(snapshot(value, path));
+      return snapshot(value, path, true);
     }
     if (typeof spec === "string")
       fail(path, `expected ${spec}, got ${typeof value === "number" ? value : typeof value}`);
@@ -1281,7 +1305,7 @@
     remembers: {
       get changed() { return key => this[PAST] !== null && !sameValue(this[PAST].inputs[key], this[RAW][key]); },
       get rises() { return key => this[PAST]?.inputs[key] === false && this[RAW][key] === true; },
-      get saveState() { return value => { this[DRAFT].state = freezeTree(snapshot(value, "saveState")); }; },
+      get saveState() { return value => { this[DRAFT].state = snapshot(value, "saveState", true); }; },
     },
     forgets: {
       get forward() {
@@ -1534,7 +1558,8 @@
         outputs,
         entry,
       };
-      if (spread.length) step.run = items.spread(step, run);
+      if (def.delay !== undefined) step.run = items.later(step, run);
+      if (spread.length) step.run = items.spread(step, step.run);
       plan.set(id, step);
     }
     let index = 0;
@@ -1558,12 +1583,10 @@
     return bytes;
   }
 
-  const noticed = 0.5;
-  function crowded(step, sample, { tick, simulationHz }, strict) {
-    const error = "There is no memory left for this delay. Use a shorter delay or smaller values.";
-    if (strict) throw strictly(step, error);
-    sample.passing = { error, until: tick + noticed * simulationHz };
-    sample.error ??= error;
+  function excuse(draft, error, clock, ticks = 0) {
+    const text = trace(error);
+    if (error?.passing) draft.passing = { error: text, until: clock ? clock.tick + Math.max(ticks, clock.simulationHz / 2) : 0 };
+    return text;
   }
 
   function evaluate(step, raw, old, clock, strict, state) {
@@ -1585,16 +1608,12 @@
     if (step.def.background && !strict)
       return { raw, inputs, value: old?.value ?? emptyOutputs(step.outputs), error: old?.error, job: old?.job ?? { id: step.id } };
     const start = probe.on ? probe.now() : 0;
-    const previous = old?.previous ?? null, spread = step.spread.length > 0;
+    const previous = old?.previous ?? null, spread = step.spread.length > 0, delays = step.def.delay !== undefined;
     const draft = { state: previous?.state ?? null, rest: false };
-    if (spread) {
-      draft.fresh = !!(old?.timed || step.media.timed || state.force);
-      if (step.def.delay !== undefined) draft.waits = new Map();
-    }
+    if (spread) draft.fresh = !!(old?.timed || step.media.timed || state.force);
+    if (delays) [draft.waits, draft.full] = [new Map(), state.full];
     const { tick } = clock;
-    const { delay } = step.def;
-    let delayTicks = 0, timeout;
-    if (delay !== undefined && !spread && inputs[delay] === null && !refused.length) return { raw, inputs, previous, tick, value: emptyOutputs(step.outputs), delayTicks };
+    let timeout;
     if (step.timeout) {
       if (mustWait(step, raw, old, state)) ({ timeout } = step);
       else retry(step, "timeout");
@@ -1605,7 +1624,6 @@
     clocks.enter(tick, clock.simulationHz);
     try {
       if (refused.length) throw refused[0];
-      if (delay !== undefined && !spread) delayTicks = ticksFor(inputs[delay], clock.simulationHz);
       if (timeout) throw new Retold(timeout.error);
       const value = step.def.background ? background.wait(step, inputs, clock, draft, previous)
         : Object.freeze(step.run(inputs, clock, previous, draft));
@@ -1619,21 +1637,18 @@
         tracePoints = points.slice(first);
         tracePoints.push(draft.point);
       }
-      const passing = old?.passing?.until > tick ? old.passing : undefined;
+      const passing = draft.passing ?? (old?.passing?.until > tick ? old.passing : undefined);
       return {
-        raw, inputs, value, delayTicks: spread ? undefined : delayTicks, waits: draft.waits, error: draft.fault ?? passing?.error, passing,
+        raw, inputs, value, waits: draft.waits, error: draft.fault ?? passing?.error, passing,
         tick, timed: clocks.leave() || !!draft.timed, tracePoints, traced: items.picks, rest: draft.rest,
-        pending: step.def.delay === undefined ? undefined : value,
-        previous: step.def.remembers || spread
+        previous: step.def.remembers || spread || delays
           ? Object.freeze({ inputs, outputs: value, config: step.config, state: draft.state }) : null,
       };
     } catch (error) {
       if (strict) throw strictly(step, error);
-      const value = delayTicks > 0 && old ? old.value : emptyOutputs(step.outputs);
-      const timed = clocks.leave();
-      const passing = error?.passing && { error: trace(error), until: tick + Math.max(delayTicks, noticed * clock.simulationHz) };
-      return { raw, inputs, previous, tick, timed: timeout ? timeout.timed : timed, value, pending: old?.pending, tracePoints: old?.tracePoints, traced: old?.traced,
-        error: timeout?.error ?? trace(error), timeout, passing };
+      const timed = clocks.leave(), text = excuse(draft, error, clock);
+      return { raw, inputs, previous, tick, timed: timeout ? timeout.timed : timed, value: delays && old ? old.value : emptyOutputs(step.outputs),
+        tracePoints: old?.tracePoints, traced: old?.traced, error: timeout?.error ?? text, timeout, passing: draft.passing };
     } finally {
       if (probe.on) probe.add("execute", step.id, start);
       sound.leave();
@@ -1642,9 +1657,9 @@
   }
 
   const pictures = makePictures({ lists, light, buffers, Undrawn, Retold, trace, fail });
-  const items = makeItems({ lists, mustMatch, sameValue, sizeOf: value => sizeOf(value, true), emptyOutputs, ticksFor, freezeTree, trace, join: joinComponents, admit, spot: sound.spot });
+  const items = makeItems({ lists, mustMatch, sameValue, sizeOf: value => sizeOf(value, true), emptyOutputs, ticksFor, freezeTree, excuse, join: joinComponents, admit, spot: sound.spot });
   const Simulation = makeScheduler({
-    evaluate, crowded, resolveValues, sameValue, emptyOutputs, items, each, holds: step => io.holds(step), begin(clock) { moment = clock; }, tidy,
+    evaluate, resolveValues, sameValue, emptyOutputs, items, each, holds: step => io.holds(step), begin(clock) { moment = clock; }, tidy,
   });
   let compiled;
 
@@ -1779,7 +1794,8 @@
   }
 
   function seen(step, sample) {
-    if (!sample || !step?.spread.length) return sample;
+    if (!sample || !step?.spread.length)
+      return step?.def.delay === undefined || !sample ? sample : { ...sample, delayWindow: sample.previous?.state?.window };
     return { ...sample, busy: background.busy(step, sample),
       ...items.shown(step, sample.inputs, sample.value, sample.previous) };
   }
@@ -1809,6 +1825,7 @@
   }
 
   const TRACE_SECONDS = 4;
+  const scrolls = (points, cursor) => points?.at(-1)[0] > cursor - TRACE_SECONDS;
   const sent = { rows: new Map(), flowing: null, serial: 0, numbers: new WeakMap() };
 
   function isPlain(value) {
@@ -2115,7 +2132,7 @@
         selection: Object.freeze(entry_selection ?? [entry.selected ? 0 : entry.text.length, entry.text.length]),
       }) : undefined;
       const points = cache?.tracePoints;
-      if (points?.length > 1 && points.at(-1)[0] > cursor - TRACE_SECONDS) animate = true;
+      if (points?.length > 1 && scrolls(points, cursor)) animate = true;
       if (old && !old.moving && old.step === step && old.cache === cache && old.toolkit === toolkit &&
           old.timeout === step.displayTimeout && sameValue(old.draft, draft)) return;
       const start = probe.on ? probe.now() : 0;
@@ -2496,7 +2513,7 @@
             id: "weights:" + prefix, label: "Weights", components: true,
           }));
         }
-        step.layout = { widgets, entry, mediaErrors, facts: told, moving: frame?.moving, traced: !!cache?.tracePoints, tracksDelay, window, animation, reads: [...reads], results: [...results], wholes, refs, weighted: [...weighted] };
+        step.layout = { widgets, entry, mediaErrors, facts: told, moving: frame?.moving, traced: scrolls(cache?.tracePoints, cursor), tracksDelay, window, animation, reads: [...reads], results: [...results], wholes, refs, weighted: [...weighted] };
       }
       const values = {
         input: Object.create(null),

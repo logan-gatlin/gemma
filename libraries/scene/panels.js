@@ -37,7 +37,7 @@ export function mount(camera, { x, y, width, height, margin = 12 }) {
   };
 }
 
-export function finder(p, camera, { x = 0, y = 0, width, height, margin = 12, fault }, scene) {
+export function finder(p, camera, { x = 0, y = 0, width, height, margin = 12, fault, under }, scene) {
   const { draw, path, line, text } = p;
   p.well(x, y, width, height);
   const inner = [x + 3, y + 3, width - 6, height - 6], edge = box(...inner);
@@ -57,6 +57,7 @@ export function finder(p, camera, { x = 0, y = 0, width, height, margin = 12, fa
   const corners = [[left, top], [left + w, top], [left + w, top + h], [left, top + h]];
   const floor = side ? crop(corners, [at => side * rise(view.from(at)) - 1e-9]) : [];
   if (floor.length > 2) draw.path(polyline(floor) + "Z", { fill: ground });
+  under?.(view);
 
   const step = nice(camera.height / 8), aim = camera.eye.map((n, i) => n + camera.forward[i] * camera.distance);
   const [ox, oz] = [aim[0], aim[2]].map(n => Math.round(n / step) * step);

@@ -1,6 +1,7 @@
-import { boolean, instruments, role, texture, transforms, ui } from "@gemma/core";
-import { thingsShape } from "./shapes.js";
+import { boolean, instruments, mediaError, role, texture, transforms, ui } from "@gemma/core";
 import { compute, levelsOf } from "@gemma/graphics/pass.js";
+import { finder } from "./panels.js";
+import { thingsShape } from "./shapes.js";
 import { cameraShape, mapFits, scaleAt } from "./view.js";
 
 const code = `struct View {
@@ -39,6 +40,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   textureStore(motion, id.xy, vectorAt(vec2i(id.xy), vec2f(size)));
 }`;
 
+const size = { width: 266, height: 154 };
 const zero = Array(16).fill(0), listOf = value => Array.isArray(value) ? value : [value];
 function mapToLast(object, old) {
   if (!old || (old.geometry ?? old) !== (object.geometry ?? object)) return zero;
@@ -62,7 +64,7 @@ export default {
   stateful: true,
   pixels: ["motion"],
   inputs: { camera: cameraShape, mesh: thingsShape, depth: texture(), ids: texture(), reset: role("optional", boolean()) },
-  labels: { inputs: { depth: "Depth map", ids: "Object map" } },
+  labels: { inputs: { depth: "Depth map", ids: "Object map" }, outputs: { motion: "Motion map" } },
   outputs: { motion: texture() },
   execute({ inputs, connected, previous, changed, rest }) {
     const { camera, mesh, depth, ids, reset } = inputs;
@@ -81,8 +83,10 @@ export default {
   },
   display({ ports, output, error }) {
     const map = key => ui.ports(ui.labelValue("", instruments.extent(ports[key].value, true)), { input: key });
-    const { connected, value } = ports.reset, motion = output("motion");
-    const screen = instruments.picturePanel(motion, instruments.lacking(ports) ?? "—", { sized: true, fault: motion ? undefined : error });
+    const { connected, value } = ports.reset, motion = output("motion"), fault = motion ? mediaError(motion) : error;
+    const screen = fault || !motion ? instruments.picturePanel(motion, instruments.lacking(ports) ?? "—", { fault })
+      : ui.fixed(size.width, size.height, instruments.face(size.width, size.height, p =>
+        finder(p, ports.camera.value, { ...size, under: view => p.picture(motion, view.left, view.top, view.w, view.h) })));
     return [
       instruments.mount(screen, { camera: 55, mesh: 99 }, { motion: 77 }),
       ui.column([map("depth"), map("ids"), ui.ports(ui.labelValue("", connected && value !== null ? value ? "On" : "Off" : null), { input: "reset" })]),

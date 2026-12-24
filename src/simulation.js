@@ -1,6 +1,6 @@
 ((api) => {
   "use strict";
-  const { evaluate, crowded, resolveValues, sameValue, emptyOutputs, items, each, holds, begin, tidy } = api;
+  const { evaluate, resolveValues, sameValue, emptyOutputs, items, each, holds, begin, tidy } = api;
   const MAX_QUEUED = 65536;
   const MAX_BYTES = 128 * 1024 * 1024;
 
@@ -26,9 +26,10 @@
       this.buckets = prior ? prior.buckets.slice() : [];
       this.written = new Set();
       this.size = prior?.size ?? 0;
-      this.serial = prior?.serial ?? 0;
       this.bytes = prior?.bytes ?? 0;
     }
+
+    get full() { return this.size >= MAX_QUEUED || this.bytes >= MAX_BYTES; }
 
     writable(tick) {
       const key = tick % BUCKETS;
@@ -39,29 +40,24 @@
       return this.buckets[key];
     }
 
-    store(id, tick, value, serial = ++this.serial) {
+    store(id, tick, value) {
       const bucket = this.writable(tick);
       const slot = new Map(bucket.get(tick));
       const replaced = slot.get(id);
-      if (replaced && value instanceof Map) value = new Map([...replaced.value, ...value]);
+      if (replaced) value = new Map([...replaced.value, ...value]);
       const bytes = items.weigh(value);
-      const size = this.size + (replaced ? 0 : 1), total = this.bytes + bytes - (replaced?.bytes ?? 0);
-      if (size > MAX_QUEUED || total > MAX_BYTES) return false;
-      this.size = size;
-      this.bytes = total;
-      slot.set(id, { value, bytes, serial });
+      this.bytes += bytes - (replaced?.bytes ?? 0);
+      if (!replaced) this.size++;
+      slot.set(id, { value, bytes });
       bucket.set(tick, slot);
-      return true;
     }
 
     deliver(tick, samples) {
       const slot = this.buckets[tick % BUCKETS]?.get(tick);
       if (!slot) return;
       this.writable(tick).delete(tick);
-      for (const [id, { value, bytes, serial }] of slot) {
-        const sample = samples.get(id);
-        if (value instanceof Map) samples.set(id, items.arrive(sample, value));
-        else if (serial > (sample.arrived ?? 0)) samples.set(id, { ...sample, value, arrived: serial });
+      for (const [id, { value, bytes }] of slot) {
+        samples.set(id, items.arrive(samples.get(id), value));
         this.bytes -= bytes;
         this.size--;
       }
@@ -76,8 +72,8 @@
       for (const bucket of prior.buckets) {
         if (!bucket) continue;
         for (const [tick, slot] of bucket) {
-          for (const [id, { value, serial }] of slot) {
-            if (ids.has(id)) this.store(id, tick, value, serial);
+          for (const [id, { value }] of slot) {
+            if (ids.has(id)) this.store(id, tick, value);
           }
         }
       }
@@ -104,7 +100,6 @@
 
   function runTick(steps, state, clock, strict, force) {
     const { samples, delays, edited, observed: previews = state.previews } = state;
-    const time = clock.tick / clock.simulationHz;
     begin(clock);
     delays.deliver(clock.tick, samples);
     run(steps, samples, step => {
@@ -116,25 +111,8 @@
         samples.set(step.id, preview);
         return;
       }
-      const sample = evaluate(step, read(step, samples), old, clock, strict, { edited, ticking: true, force });
-      sample.waits?.forEach((lanes, due) => delays.store(step.id, due, lanes) || crowded(step, sample, clock, strict));
-      if (step.def.delay !== undefined) sample.arrived = sample.delayTicks === 0 ? delays.serial : old?.arrived;
-      if (sample.delayTicks > 0) {
-        sample.value = old?.value ?? emptyOutputs(step.outputs);
-        const prior = old?.delayWindow;
-        if (prior && prior.until >= time) sample.delayWindow = prior;
-        if (!sameValue(sample.pending, old?.pending ?? emptyOutputs(step.outputs))) {
-          const due = clock.tick + sample.delayTicks;
-          if (delays.store(step.id, due, sample.pending)) sample.delayWindow = {
-            start: sample.delayWindow?.start ?? time,
-            until: due / clock.simulationHz,
-          };
-          else {
-            sample.pending = old?.pending;
-            crowded(step, sample, clock, strict);
-          }
-        }
-      }
+      const sample = evaluate(step, read(step, samples), old, clock, strict, { edited, ticking: true, force, full: delays.full });
+      sample.waits?.forEach((lanes, due) => delays.store(step.id, due, lanes));
       samples.set(step.id, sample);
     });
   }
@@ -165,7 +143,6 @@
       const state = this.state;
       state.tick = prior.state.tick;
       state.edited = true;
-      state.delays.serial = prior.state.delays.serial;
       state.previews = new Map();
       const previews = prior.state.observed ?? prior.state.previews;
       const retained = new Set();
@@ -193,8 +170,6 @@
             state.samples.set(step.id, {
               ...cache, raw: undefined, error: step.def.background ? cache.error : undefined,
               value: rewired && step.def.delay !== undefined ? emptyOutputs(step.outputs) : cache.value,
-              pending: rewired ? undefined : cache.pending,
-              delayWindow: rewired ? undefined : cache.delayWindow,
               previous: rewired && step.def.delay !== undefined ? null : cache.previous,
             });
           }
@@ -230,7 +205,7 @@
       const { edited } = state;
       run(groups.flat(), samples, step => {
         const committed = samples.get(step.id);
-        const bypass = step.delaySource && committed?.delayTicks === 0 && !step.def.everyTick
+        const bypass = step.delaySource && committed?.previous?.state?.ticks === 0 && !step.def.everyTick
           && valueOf(step.delaySource, samples) === 0;
         if (step.storage && !bypass) {
           if (!strict && (!step.sink || step.def.background)) {

@@ -37,6 +37,20 @@ const NODES: &[(&str, &str)] = &[
         execute({ inputs: { x, by } }) { appendFileSync('log', x + ' '); return { y: x * by }; }"),
     ("later", "delay: 'wait', inputs: { x: number(), wait: input(number(), 0.002) }, outputs: { y: number() },
         execute: ({ inputs: { x } }) => ({ y: x })"),
+    ("wary", "delay: 'wait', inputs: { x: number(), wait: input(number(), 0.001) }, outputs: { y: number() },
+        execute({ inputs: { x } }) { if (x < 0) throw Error('below zero: ' + x); return { y: x }; }"),
+    ("bulky", "delay: 'wait', inputs: { x: number(), wait: input(number(), 0.01) }, outputs: { y: string() },
+        execute: ({ inputs: { x } }) => ({ y: String(x).repeat(3e7) })"),
+    ("first", "inputs: { x: string() }, outputs: { y: string() }, execute: ({ inputs: { x } }) => ({ y: x?.[0] ?? null })"),
+    ("keep", "stateful: true, inputs: { x: any() }, outputs: { y: string() },
+        execute({ inputs: { x }, previous, saveState }) {
+            const past = [...(previous?.state ?? []), x], seen = globalThis.seen ??= [];
+            past.slice(0, -1).forEach((item, i) => { if (seen[i] !== undefined && item !== seen[i]) throw Error('copied ' + i); seen[i] = item; });
+            saveState(past);
+            const last = past.at(-1), mine = previous?.state.at(-1);
+            if (mine && !(Object.isFrozen(mine) && mine.every(row => typeof row !== 'object' || Object.isFrozen(row)))) throw Error('open');
+            return { y: JSON.stringify(past.map(list => list.length)) + last.length };
+        }"),
     ("set", "config: { to: [] }, outputs: { out: array(number()) }, execute: ({ config: { to } }) => ({ out: to })"),
     ("slow", "inputs: { x: number() }, outputs: { y: number() }, async execute({ inputs: { x } }) {
             await Bun.sleep(1);
@@ -414,8 +428,14 @@ fn a_node_with_memory_goes_on_when_its_list_goes() {
     let none = json!([null, null]);
     assert_eq!(
         lab.ticks(4, "later", "y"),
-        [none.clone(), none.clone(), json!([3, 4]), none]
+        [none.clone(), none.clone(), json!([3, 4]), none.clone()]
     );
+    let gone = json!({"in": ["numbers", null], "later": "later"});
+    lab.live.update(&plan(gone, &["in.out > later.x"])).unwrap();
+    assert_eq!(lab.step().see("later", "y"), none);
+    lab.live.reset().unwrap();
+    lab.next = 0;
+    assert_eq!(lab.step().see("later", "y"), Value::Null);
 }
 
 #[test]
@@ -521,6 +541,80 @@ fn every_item_waits_its_own_delay() {
             last
         ]
     );
+}
+
+#[test]
+fn a_node_with_a_delay_that_fails_goes_on_with_what_is_under_way() {
+    for list in [false, true] {
+        let of = |n: Value| if list { json!([n]) } else { n };
+        let shape = |kind: &str| {
+            if list {
+                format!("{kind}s")
+            } else {
+                kind.to_owned()
+            }
+        };
+        let mut lab = Lab::new(
+            json!({"in": [shape("number"), of(json!(1)), of(json!(-1)), of(json!(-1)), of(json!(3))], "wary": "wary"}),
+            &["in.out > wary.x"],
+        );
+        let mut seen = vec![];
+        for _ in 0..5 {
+            seen.push((lab.step().see("wary", "y"), lab.error("wary").is_some()));
+        }
+        let expected = [
+            (Value::Null, false),
+            (json!(1), true),
+            (json!(1), true),
+            (json!(1), false),
+            (json!(3), false),
+        ];
+        assert_eq!(seen, expected.map(|(value, failed)| (of(value), failed)));
+    }
+}
+
+#[test]
+fn a_delay_without_room_says_so_and_still_ends_on_the_last_value() {
+    for list in [false, true] {
+        let of = |n: Value| if list { json!([n]) } else { n };
+        let kind = if list { "numbers" } else { "number" };
+        let mut lab = Lab::new(
+            json!({"in": [kind, of(json!(1)), of(json!(2)), of(json!(3)), of(json!(4))], "bulky": "bulky", "first": "first"}),
+            &["in.out > bulky.x", "bulky.y > first.x"],
+        );
+        let mut seen = vec![];
+        for tick in 0..520 {
+            lab.step();
+            if [2, 3, 12, 519].contains(&tick) {
+                seen.push((lab.see("first", "y"), lab.error("bulky").is_some()));
+            }
+        }
+        let expected = [
+            (Value::Null, false),
+            (Value::Null, true),
+            (json!("3"), true),
+            (json!("4"), false),
+        ];
+        assert_eq!(seen, expected.map(|(value, failed)| (of(value), failed)));
+    }
+}
+
+#[test]
+fn a_saved_state_is_copied_once_and_can_not_be_changed() {
+    for (kind, list) in [
+        ("numbers", json!([1, 2])),
+        ("points", json!([[1, 2, 3]])),
+        ("numbers", json!(vec![7; 100])),
+    ] {
+        let mut lab = Lab::new(
+            json!({"in": [kind, list], "keep": "keep"}),
+            &["in.out > keep.x"],
+        );
+        let seen = lab.ticks(4, "keep", "y");
+        assert_eq!(lab.error("keep"), None);
+        let n = list.as_array().unwrap().len();
+        assert_eq!(seen[3], format!("[{n},{n},{n},{n}]{n}"));
+    }
 }
 
 #[test]

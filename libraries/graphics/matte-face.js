@@ -2,7 +2,7 @@ import { instruments, mediaError, ui } from "@gemma/core";
 import { absent } from "./matte.js";
 import { megabytes } from "./matte-sources.js";
 
-const { amber, ivory, low, mint, picturePanel } = instruments, wide = 266, small = { width: 64, height: 48 }, gap = 7;
+const { amber, ivory, mint, picturePanel } = instruments, wide = 266, small = { width: 64, height: 48 }, gap = 7;
 
 function counted({ stage, done, total }) {
   if (stage === "Downloading") return `${Math.floor(done)} of ${Math.round(total)} MB`;
@@ -10,13 +10,12 @@ function counted({ stage, done, total }) {
 }
 
 const gauge = (width, state, done) => ui.fixed(width, small.height, instruments.face(width, small.height, p => {
-  const bar = width - 16, share = state?.total ? Math.min(1, state.done / state.total) : 0;
+  const bar = width - 16, share = done ? 1 : state?.total ? Math.min(1, state.done / state.total) : 0, color = done ? mint : amber;
   p.well(0, 0, width, small.height);
-  if (!state) return p.text(width / 2, small.height / 2 + 4.5, done ? "Done" : "—", done ? mint : low, 12.5);
-  p.draw.text(8, 16, state.stage, { color: amber, size: 11.5, maxWidth: bar });
+  p.draw.text(8, 16, done ? "Done" : state ? state.stage : "", { color, size: 11.5, maxWidth: bar });
   p.draw.rect(8, 22, bar, 6, { fill: "#30464a", radius: 2 });
-  if (share > 0) p.draw.rect(8, 22, Math.max(3, bar * share), 6, { fill: amber, radius: 2 });
-  p.draw.text(width - 8, 41, counted(state), { color: ivory, size: 11.5, align: "end", maxWidth: bar });
+  if (share > 0) p.draw.rect(8, 22, Math.max(3, bar * share), 6, { fill: color, radius: 2 });
+  if (state) p.draw.text(width - 8, 41, counted(state), { color: ivory, size: 11.5, align: "end", maxWidth: bar });
 }));
 
 const strands = [[10, -3, 50], [14, 2, 72], [18, -4, 58], [23, 3, 76], [27, -2, 46], [31, 4, 70], [36, -3, 62], [40, 4, 74], [44, 2, 44]];

@@ -27,14 +27,19 @@ function weightAt({ center, reach, soft, normal, edge }, at) {
   return away === 0 ? 1 : Math.max(0, 1 - away / soft) || 0;
 }
 
+const span = (from, to) => `M${from} 34H${to}M${from + 2.5} 31.5L${from} 34L${from + 2.5} 36.5M${to - 2.5} 31.5L${to} 34L${to - 2.5} 36.5`;
 const signs = {
-  reach({ draw, line }, color) {
-    draw.rect(9, 15, 15, 14, { fill: color + "80" });
-    line(24.5, 13, 24.5, 31, color, 1.8);
+  reach({ draw, path }, color, edge) {
+    path(edge ? "M7 27L18 12L29 27" : "M18 12L29 27", color + "70", 1.4);
+    if (!edge) draw.path("M6 12H18V27H6Z", { fill: color + "80" });
+    path(edge ? "M18 11V27" : "M6 12H18V27", color, 1.8);
+    path(span(6, 18), color, 1.3);
   },
-  soft({ draw, line }, color) {
-    line(9.5, 13, 9.5, 31, color, 1.8);
-    for (let i = 0; i < 8; i++) draw.rect(11 + 2 * i, 15, 2, 14, { fill: color + Math.round(150 * (1 - i / 7)).toString(16).padStart(2, "0") });
+  soft({ draw, path }, color, edge) {
+    draw.path(edge ? "M18 12L29 27H7Z" : "M18 12L29 27H18Z", { fill: color + "80" });
+    path(edge ? "M18 12V27" : "M6 12H18V27", color + "70", 1.4);
+    path(edge ? "M7 27L18 12L29 27" : "M18 12L29 27", color, 1.8);
+    path(span(18, 29), color, 1.3);
   },
   angle({ path }, color) {
     path("M9 29H26M9 29L22 15", color, 1.6);
@@ -94,8 +99,8 @@ export default {
         width: rail, height: h, inlineEntry: true, ...(key === "soft" && { min: 0 }), step: unit ? 1 : 0.01,
       }, (p, r) => {
         p.well(0, 0, rail, h);
-        if (!r.entry) signs[key](p, r.color);
-        p.number(r.value, { x: r.entry ? 9 : 30, y: h / 2, width: rail - (r.entry ? 18 : 39), size: 14, slots: 1, compact: true, color: r.color, unit, entry: r.entry });
+        if (!r.entry) signs[key](p, r.color, values.mode === "Edge");
+        p.number(r.value, { x: r.entry ? 9 : 32, y: h / 2, width: rail - (r.entry ? 18 : 41), size: 14, slots: 1, compact: true, color: r.color, unit, entry: r.entry });
       });
       return ui.ports(control, { input: key });
     };
