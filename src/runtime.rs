@@ -17,6 +17,7 @@ use thiserror::Error;
 
 use crate::{
     Config, Endpoint, Graph, GraphError, Interface, Node, Values,
+    devices::{News, Watched},
     graph::Step,
     sound::{self, Beat, FILM, Fact, Offline, Sample, Scout},
 };
@@ -622,6 +623,7 @@ impl Engine {
             beats: vec![],
             ears: Ears::default(),
             scout: None,
+            watched: None,
         })
     }
 
@@ -665,6 +667,7 @@ pub struct LiveGraph {
     beats: Vec<Beat>,
     ears: Ears,
     scout: Option<Scout>,
+    watched: Option<Watched>,
 }
 
 type Ears = (u32, Vec<(sound::Id, Vec<Sample>)>);
@@ -685,6 +688,7 @@ struct Advance {
     progress: Progress,
     beats: Vec<Beat>,
     wants: Vec<PathBuf>,
+    watched: Option<Watched>,
 }
 
 #[derive(serde::Deserialize)]
@@ -959,6 +963,15 @@ impl LiveGraph {
         self.ears = (rate, ears);
     }
 
+    pub fn watched(&mut self) -> Option<Watched> {
+        self.watched.take()
+    }
+
+    pub fn touch(&mut self, news: &[News]) -> Result<(), Error> {
+        let result = self.engine.request(json!(["touch", news]));
+        result.map(drop).map_err(Error::Execution)
+    }
+
     fn learn(&mut self) -> Result<(), Error> {
         let news = self.scout.as_mut().map_or_else(Vec::new, Scout::news);
         if !news.is_empty() {
@@ -973,10 +986,14 @@ impl LiveGraph {
             progress,
             beats,
             wants,
+            watched,
         } = decode(result)?;
         self.beats.extend(beats);
         if !wants.is_empty() {
             self.scout.get_or_insert_default().look(wants);
+        }
+        if let Some(watched) = watched {
+            self.watched.get_or_insert_default().update(watched);
         }
         Ok(Progress {
             restarted: std::mem::take(&mut self.engine.runtime.restarted),

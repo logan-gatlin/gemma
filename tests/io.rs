@@ -1,5 +1,5 @@
 mod shown;
-use gemma::{Engine, Graph, LiveGraph};
+use gemma::{Engine, Graph, LiveGraph, devices};
 use serde_json::{Value, json};
 use shown::look;
 use std::{
@@ -361,4 +361,104 @@ fn only_a_setting_that_connect_reads_opens_the_device_again() {
         fs::read_to_string(dir.path().join("log")).unwrap(),
         "open1 level0 level2 close1 open5 level2 "
     );
+}
+
+#[test]
+fn a_watched_control_wakes_the_node_and_the_newest_of_hand_and_face_counts() {
+    let dir = tempfile::tempdir_in("target").unwrap();
+    let mut engine = runtime(dir.path());
+    engine
+        .register_at(
+            "knob",
+            r#"
+        import {appendFileSync} from "node:fs";
+        export default {config:{control:"Knob",level:0.25},outputs:{n:number(),on:boolean()},
+            connect({config,watch,emit}) {
+                appendFileSync("log",config.control + " ");
+                watch(config.control,(value,shown) => {
+                    const n = value.by ? shown.n + value.by : value;
+                    emit({n,on:n > 0.5});
+                });
+            },
+            execute:({config,arrived}) => arrived ?? {n:config.level,on:false},
+        };
+    "#,
+            None,
+        )
+        .unwrap();
+    let mut plan = graph(json!({"nodes":[{"id":"k","kind":"knob"}]}));
+    let mut offline = engine.compile(&plan).unwrap();
+    let still = offline.run_at(Duration::from_secs(1)).unwrap();
+    assert_eq!(still["k"]["n"], json!(0.25));
+    drop(offline);
+
+    let mut live = engine.live(&plan).unwrap();
+    let mut at = 0;
+    let mut turn = |live: &mut LiveGraph| {
+        at += 20;
+        let mut next = None;
+        for _ in 0..4 {
+            at += 10;
+            let now = Duration::from_millis(at);
+            next = live.advance_to(now, 100).unwrap().next;
+        }
+        live.refresh_at(&["k".into()], Duration::from_millis(at))
+            .unwrap();
+        (json!(live.results()["k"]), next.is_some())
+    };
+    let shown = |n: f64, on: bool| json!({"n":n,"on":on});
+    let news = |n: f64| devices::News("Knob".into(), json!(n), None);
+    assert_eq!(turn(&mut live), (shown(0.25, false), false));
+    let watched = live.watched().unwrap();
+    let knob = std::collections::BTreeSet::from(["Knob".to_owned()]);
+    assert_eq!((&watched.controls, &watched.fresh), (&knob, &knob));
+    assert!(live.watched().is_none());
+
+    live.touch(&[news(0.75), news(0.5)]).unwrap();
+    assert!(
+        live.advance_to(Duration::from_millis(70), 1)
+            .unwrap()
+            .next
+            .is_some()
+    );
+    assert_eq!(turn(&mut live), (shown(0.5, false), false));
+    plan.nodes[0].config.insert("level".into(), json!(0.1));
+    live.update(&plan).unwrap();
+    assert_eq!(turn(&mut live), (shown(0.1, false), false));
+    let by = |n: f64| devices::News("Knob".into(), json!({"by": n}), None);
+    live.touch(&[by(0.25), by(0.5)]).unwrap();
+    assert_eq!(turn(&mut live), (shown(0.85, true), false));
+    plan.nodes[0].config.insert("level".into(), json!(0.25));
+    live.update(&plan).unwrap();
+    live.touch(&[by(0.25)]).unwrap();
+    assert_eq!(turn(&mut live), (shown(0.5, false), false));
+    live.touch(&[news(0.875)]).unwrap();
+    assert_eq!(turn(&mut live), (shown(0.875, true), false));
+    assert!(live.watched().is_none(), "the same session goes on");
+
+    let gone = "Box is not connected.";
+    live.touch(&[devices::News(
+        "Knob".into(),
+        json!(0.875),
+        Some(gone.into()),
+    )])
+    .unwrap();
+    assert_eq!(turn(&mut live).0, shown(0.875, true));
+    let errors = |live: &mut LiveGraph| look(live, &["k".into()], None).errors.clone();
+    assert_eq!(errors(&mut live)["k"], gone);
+    live.touch(&[news(0.875)]).unwrap();
+    turn(&mut live);
+    assert!(errors(&mut live).is_empty());
+
+    plan.nodes[0]
+        .config
+        .insert("control".into(), "Fader".into());
+    live.update(&plan).unwrap();
+    assert_eq!(turn(&mut live), (shown(0.25, false), false));
+    assert!(live.watched().unwrap().controls.contains("Fader"));
+    live.update(&Graph::default()).unwrap();
+    live.step().unwrap();
+    assert!(live.watched().unwrap().controls.is_empty());
+    let log = fs::read_to_string(dir.path().join("log")).unwrap();
+    assert_eq!(log, "Knob Fader ");
 }

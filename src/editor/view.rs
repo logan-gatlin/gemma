@@ -8,6 +8,7 @@ mod diagnostics;
 mod files;
 mod glimpse;
 mod group;
+mod hands;
 mod instruments;
 mod library;
 mod marks;
@@ -43,6 +44,7 @@ use gpui::{
 };
 use group::scaled;
 pub(super) use group::{ADD_INPUT, ADD_OUTPUT, clear_area};
+pub(super) use hands::Hands;
 pub(super) use library::Tray;
 use marks::Dim;
 pub(super) use marks::{Pen, plate};
@@ -434,6 +436,19 @@ impl Editor {
         wire.is_some_and(|wire| wire.from_input() != input)
     }
 
+    fn beckons(&self, id: &str) -> bool {
+        let spec = &self.worker.snapshot.interfaces[id];
+        let spare = |legend: &layout::Legend| {
+            let ports = if legend.input {
+                &spec.inputs
+            } else {
+                &spec.outputs
+            };
+            legend.index >= ports.len() && self.offers(legend.input)
+        };
+        self.wire_source.is_some() && self.layouts[id].shown().any(spare)
+    }
+
     fn spare_row(&self, data: CardData<'_>, input: bool, slot: usize) -> Div {
         let layout = &data.layout.ports;
         let unit = |n| px(n * self.camera.scale());
@@ -501,10 +516,6 @@ impl Editor {
                 .font_weight(FontWeight(print.weight))
                 .text_color(rgb(ink))
         };
-        let aimed = |input| {
-            let wire = self.wire_source.as_ref();
-            live && wire.is_some_and(|wire| wire.from_input() != input)
-        };
         let label = |legend: &layout::Legend| {
             let ports = if legend.input {
                 &data.spec.inputs
@@ -528,7 +539,7 @@ impl Editor {
                 return cards::place(div(), scaled(bounds, scale)).child(field.size_full());
             }
             let lit = live && self.hovers(data.id, port, legend.input)
-                || name.is_none() && aimed(legend.input);
+                || live && name.is_none() && self.offers(legend.input);
             let count = lists
                 .and_then(|lists| lists.length(data.id, legend.input, port, data.display))
                 .or(each.filter(|_| alone && !legend.input).map(Some));
@@ -842,7 +853,7 @@ impl Editor {
             .on_mouse_down(MouseButton::Middle, cx.listener(Self::start))
             .on_mouse_down(MouseButton::Right, cx.listener(Self::right_click))
             .on_scroll(cx.listener(|this, e: &ScrollEvent, window, cx| {
-                if this.authoring.editing() {
+                if this.authoring.editing() || this.turn_wheel(e) {
                     return;
                 }
                 this.settle_view();
@@ -887,11 +898,12 @@ impl Render for Editor {
         let (mechanical, relayout) = self.cables.advance(now);
         if relayout {
             self.relayout();
-            self.canvas.owe(self.order.clone());
             self.update_hover();
         }
         self.resolve_layout(window, cx);
         if self.part_cards() {
+            let groups: Vec<_> = self.group_cards().map(str::to_owned).collect();
+            self.canvas.owe(groups);
             self.update_hover();
         }
         self.sync_files(window, cx);
@@ -1018,6 +1030,10 @@ impl Render for Editor {
             .on_mouse_up(MouseButton::Middle, cx.listener(Self::finish))
             .on_mouse_up_out(MouseButton::Left, cx.listener(Self::finish))
             .on_mouse_up_out(MouseButton::Middle, cx.listener(Self::finish))
+            .child(Self::hands(cx))
+            .capture_key_down(cx.listener(|this, e: &KeyDownEvent, _, cx| {
+                this.press_key(&e.keystroke, cx);
+            }))
             .capture_key_down(cx.listener(|this, e: &KeyDownEvent, _, cx| {
                 this.held_key.press(&e.keystroke, e.is_held, Instant::now());
                 this.act_at(this.pointer);
@@ -1026,7 +1042,8 @@ impl Render for Editor {
                     this.dismiss_remark(cx);
                 }
             }))
-            .capture_key_up(cx.listener(|this, e: &KeyUpEvent, _, _| {
+            .capture_key_up(cx.listener(|this, e: &KeyUpEvent, _, cx| {
+                this.release_key(&e.keystroke, cx);
                 this.held_key.release(&e.keystroke, Instant::now());
             }))
             .on_modifiers_changed(cx.listener(|this, e: &ModifiersChangedEvent, _, _| {

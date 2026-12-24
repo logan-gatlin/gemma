@@ -9,6 +9,7 @@ license = "MIT"
 cpal = { version = "0.18", features = ["pulseaudio"] }
 dirs = "7"
 futures = "0.3"
+gilrs = "0.11.2"
 glob = "0.3"
 gpui = "0.3.0"
 gpui_platform = { version = "0.3.0", features = ["wayland", "x11"] }
@@ -16,6 +17,7 @@ gpui-component = { version = "1.1.0", features = ["tree-sitter"] }
 image = { version = "0.25", default-features = false, features = ["png"] }
 indexmap = { version = "2", features = ["serde"] }
 lyon_geom = "1"
+midir = "0.11.2"
 naga = { version = "31", features = ["wgsl-in"] }
 regex = "1"
 resvg = { version = "0.51", default-features = false, features = ["memmap-fonts", "system-fonts", "text"] }

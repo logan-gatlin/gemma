@@ -151,7 +151,7 @@ pub enum FieldPart {
     Component(usize),
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug)]
 pub struct Field {
     pub target: Target,
     pub path: String,
@@ -163,6 +163,13 @@ pub struct Field {
     pub inline_entry: bool,
     pub profile: Option<String>,
     pub increment: Option<f64>,
+    pub from: Option<f64>,
+}
+
+impl PartialEq for Field {
+    fn eq(&self, other: &Self) -> bool {
+        (&self.target, &self.path, self.part) == (&other.target, &other.path, other.part)
+    }
 }
 
 impl Field {
@@ -178,6 +185,7 @@ impl Field {
             inline_entry: control.inline_entry && control.face.is_some() && control.standalone,
             profile: control.profile.clone(),
             increment: control.step,
+            from: control.from,
         }
     }
 
@@ -187,6 +195,9 @@ impl Field {
     }
 
     pub fn value(&self, values: &Values) -> Option<f64> {
+        if self.from.is_some() {
+            return self.from;
+        }
         let raw = values.get(&self.target.key)?.pointer(&self.path)?;
         match self.part {
             FieldPart::Scalar => raw.as_f64(),
@@ -481,6 +492,7 @@ pub struct Controls {
     pub(super) closed: Vec<Socket>,
     pub(super) pull: Option<pull::Pull>,
     pub(super) choosing: Option<gpui::Task<()>>,
+    pub(super) learning: Option<Target>,
 }
 
 impl Controls {

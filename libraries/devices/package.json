@@ -1,0 +1,21 @@
+{
+  "name": "@gemma/devices",
+  "version": "0.1.0",
+  "type": "module",
+  "peerDependencies": {
+    "@gemma/core": "^0.1.0"
+  },
+  "peerDependenciesMeta": {
+    "@gemma/core": {
+      "optional": true
+    }
+  },
+  "gemma": {
+    "displayName": "Devices",
+    "description": "Play a project with your hands",
+    "nodes": {
+      "control": "./control.js",
+      "pointer": "./pointer.js"
+    }
+  }
+}

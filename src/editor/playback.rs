@@ -1,5 +1,5 @@
 use super::{speaker::Speaker, trace};
-use gemma::{LiveGraph, Progress};
+use gemma::{LiveGraph, Progress, devices::Devices};
 use std::time::{Duration, Instant};
 
 #[derive(Clone, Copy, Debug)]
@@ -80,6 +80,7 @@ pub(super) struct Playback {
     measurement: (Instant, f64),
     slow_since: Option<Instant>,
     speaker: Speaker,
+    pub devices: Option<Devices>,
 }
 
 impl Playback {
@@ -106,10 +107,28 @@ impl Playback {
             measurement: (now, 0.),
             slow_since: None,
             speaker: Speaker::default(),
+            devices: None,
         }
     }
 
+    fn touch(&self, live: &mut LiveGraph) -> Result<(), String> {
+        let news = self.devices.as_ref().map(Devices::news).unwrap_or_default();
+        if news.is_empty() {
+            return Ok(());
+        }
+        live.touch(&news).map_err(|e| e.to_string())
+    }
+
+    pub fn tend(&self, live: &mut LiveGraph) {
+        let Some(devices) = &self.devices else { return };
+        if let Some(watched) = live.watched() {
+            devices.watch(watched);
+        }
+        devices.play(self.status.running && !self.held && self.status.fault.is_none());
+    }
+
     fn speak(&mut self, live: &mut LiveGraph) {
+        self.tend(live);
         if !self.held {
             let (anchor, origin, rate) = (self.anchor, self.origin, self.status.rate);
             self.speaker.follow(live, &self.status, |time| {
@@ -261,6 +280,9 @@ impl Playback {
     pub fn fault(&mut self, error: String) {
         self.status.fault = Some(trace::message(&error).to_owned());
         self.speaker.rest();
+        if let Some(devices) = &self.devices {
+            devices.play(false);
+        }
         self.anchor(Instant::now(), self.progress.time);
     }
 
@@ -335,6 +357,7 @@ impl Playback {
         if self.held || self.status.fault.is_some() {
             return Ok(false);
         }
+        self.touch(live)?;
         let dispatch = Instant::now();
         let progress = if self.asleep() {
             live.sleep_to(target)
@@ -365,6 +388,7 @@ impl Playback {
         let Some(end) = self.window_end().filter(|_| self.status.fault.is_none()) else {
             return Ok(false);
         };
+        self.touch(live)?;
         let target = Duration::from_secs_f64(self.wall_position(at).min(end));
         let dispatch = Instant::now();
         let progress = live

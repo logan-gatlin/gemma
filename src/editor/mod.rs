@@ -357,6 +357,7 @@ pub struct Editor {
     hovered_port: Option<Socket>,
     port_entered: std::time::Instant,
     controls: controls::Controls,
+    hands: view::Hands,
     cursor: wrap::Cursor,
     camera: Camera,
     viewport: workspace::Viewport,
@@ -416,6 +417,7 @@ impl Editor {
         cx.observe_window_activation(window, |this, window, cx| {
             if !window.is_window_active() {
                 this.held_key = Default::default();
+                this.hands_off(cx);
                 this.release_button(cx);
                 if matches!(&this.drag, Some(Drag::Control(drag)) if drag.relative()) {
                     this.drag = None;
@@ -457,6 +459,7 @@ impl Editor {
                     let reason = "Gemma's engine crashed. Open the project again to go on.";
                     let _ = editor.worker.receive(Reply::Failed(reason.into()));
                 }
+                editor.canvas.owe_all();
                 cx.notify();
             });
         })
@@ -470,6 +473,7 @@ impl Editor {
             hovered_port: None,
             port_entered: std::time::Instant::now(),
             controls: Default::default(),
+            hands: Default::default(),
             cursor: Default::default(),
             layouts: HashMap::new(),
             library_layouts: HashMap::new(),
@@ -581,6 +585,10 @@ impl Editor {
         if let Reply::Opened(number, result) = reply {
             self.files.arrive(&self.worker, number, result);
             cx.notify();
+            return Change::Nothing;
+        }
+        if let Reply::Learned(target, control) = reply {
+            self.learned(&target, control, cx);
             return Change::Nothing;
         }
         self.files.hear(&reply);
@@ -985,6 +993,7 @@ impl Editor {
             let mut layout = self.measured(node, spec, self.openings(id));
             self.cables.reserve_rows(id, &mut layout);
             self.measure_layout |= layout.needs_measurement();
+            self.canvas.owe([id.clone()]);
             self.crowded |= lay_out(&mut self.layouts, id.clone(), layout);
         }
         for group in &self.worker.snapshot.graph.groups {
@@ -1011,6 +1020,7 @@ impl Editor {
                 let width = |label: &str, role| self.typography.width(label, role);
                 let mut layout = CardLayout::terminals(spec, title, window, spare, &width);
                 self.cables.reserve_rows(&id, &mut layout);
+                self.canvas.owe([id.clone()]);
                 self.crowded |= lay_out(&mut self.layouts, id, layout);
             }
         }

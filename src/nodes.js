@@ -805,10 +805,10 @@
       fail("execute", "expected a function");
     if (connect !== undefined) {
       if (typeof connect !== "function") fail("connect", "expected a function");
-      if (Object.hasOwn(definition, "execute") || stateful || delay !== undefined)
-        fail("connect", "provide either a live connection or an execute callback");
+      if (stateful || delay !== undefined) fail("connect", "a node with a live connection can't be stateful or have a delay");
     }
     const background = Object.prototype.toString.call(execute) === "[object AsyncFunction]";
+    if (connect !== undefined && background) fail("connect", "a node with a live connection can't run in the background");
     if (delay !== undefined && (typeof delay !== "string" || !delay))
       fail("delay", "expected the name of an input with seconds");
     if (delay !== undefined && background)
@@ -846,7 +846,7 @@
     const config = validate(saved);
     definitions.set(kind, {
       title: definition.name?.trim() ?? /([^\\/]+)\.\w+$/.exec(request[3])?.[1],
-      config, inputs, outputs, execute, connect, validate, display, actions, accent, delay, pixels, all, events, speaker, locals, when: uses,
+      config, inputs, outputs, execute, connect, answers: connect !== undefined && Object.hasOwn(definition, "execute"), validate, display, actions, accent, delay, pixels, all, events, speaker, locals, when: uses,
       labels: labelsOf(labels),
       background, request, everyTick: stateful && !background, remembers: stateful,
     });
@@ -1311,6 +1311,9 @@
     speaker: {
       get play() { return (sound, device = null) => { (this[DRAFT].played ??= []).push({ sound, device }); }; },
     },
+    answers: {
+      get arrived() { return this[DRAFT].came ?? null; },
+    },
     background: {
       get signal() { return this[DRAFT].signal; },
       get again() { return !!this[DRAFT].again; },
@@ -1357,7 +1360,7 @@
   }
 
   function contextOf(def, config, shapes, wants, gives) {
-    const { remembers, background, speaker, everyTick } = def, taken = longPorts(wants), given = longPorts(gives);
+    const { remembers, background, speaker, everyTick, answers } = def, taken = longPorts(wants), given = longPorts(gives);
     const long = taken.length > 0 || remembers && given.length > 0;
     function Context(inputs, outputs, clock, previous, draft) {
       this.inputs = long ? lists.view(inputs, taken) : inputs;
@@ -1370,7 +1373,7 @@
       this[CLOCK] = clock;
       this[DRAFT] = draft;
     }
-    const able = { every: true, background, speaker, everyTick, remembers, forgets: !remembers, short: !long };
+    const able = { every: true, background, speaker, everyTick, answers, remembers, forgets: !remembers, short: !long };
     Context.prototype = Object.create(null, Object.getOwnPropertyDescriptors({ config, shapes, connected: def.connected }));
     for (const [name, members] of Object.entries(abilities))
       if (able[name]) Object.defineProperties(Context.prototype, Object.getOwnPropertyDescriptors(members));
@@ -1604,7 +1607,7 @@
 
   function evaluate(step, raw, old, clock, strict, state) {
     const refused = [], inputs = resolveValues(step, raw, refused);
-    if (step.def.connect) {
+    if (step.def.connect && !step.def.answers) {
       const sample = { raw, inputs, value: old?.value ?? emptyOutputs(step.outputs) };
       try {
         if (refused.length) throw refused[0];
@@ -1622,7 +1625,7 @@
       return { raw, inputs, value: old?.value ?? emptyOutputs(step.outputs), error: old?.error, job: old?.job ?? { id: step.id } };
     const start = probe.on ? probe.now() : 0;
     const previous = old?.previous ?? null, spread = step.spread.length > 0, delays = step.def.delay !== undefined;
-    const draft = { state: previous?.state ?? null, rest: false };
+    const draft = { state: previous?.state ?? null, came: old?.came, rest: false };
     if (spread) draft.fresh = !!(old?.timed || step.media.timed || state.force);
     if (delays) [draft.waits, draft.full] = [new Map(), state.full];
     const { tick } = clock;
@@ -1654,6 +1657,7 @@
       return {
         raw, inputs, value, waits: draft.waits, error: draft.fault ?? passing?.error, passing,
         tick, timed: clocks.leave() || !!draft.timed, tracePoints, traced: items.picks, told: draft.told, played: draft.played, rest: draft.rest,
+          ...step.def.answers && { came: old?.came, rows: spread ? items.rows(step, inputs) : [inputs] },
         previous: step.def.remembers || spread || delays
           ? Object.freeze({ inputs, outputs: value, config: step.config, state: draft.state }) : null,
       };
@@ -1672,7 +1676,7 @@
   const pictures = makePictures({ lists, light, buffers, Undrawn, Retold, trace, fail });
   const items = makeItems({ lists, mustMatch, sameValue, sizeOf: value => sizeOf(value, true), emptyOutputs, ticksFor, freezeTree, excuse, join: joinComponents, admit, spot: sound.spot });
   const Simulation = makeScheduler({
-    evaluate, resolveValues, sameValue, emptyOutputs, items, each, holds: step => io.holds(step), begin(clock) { moment = clock; }, tidy,
+    evaluate, resolveValues, sameValue, emptyOutputs, items, each, holds: step => io.holds(step), awake: id => io.awake(id), begin(clock) { moment = clock; }, tidy,
   });
   let compiled;
 
@@ -2057,7 +2061,7 @@
       const copy = { ...item };
       const { image } = item;
       if (image?.pixels instanceof Print) copy.image = { ...image, pixels: part(image.pixels) };
-      for (const key of ["style", "hover", "active", "image"]) if (copy[key] != null) copy[key] = part(copy[key]);
+      for (const key of ["style", "hover", "active", "armed", "image"]) if (copy[key] != null) copy[key] = part(copy[key]);
       if (Array.isArray(item.canvas?.commands)) copy.canvas = drawing(item.canvas);
       if (Array.isArray(item.children)) copy.children = item.children.map(element);
       return copy;
@@ -2441,7 +2445,7 @@
               const value = config[binding];
               if (["hold","flip","flick"].includes(type) && typeof value !== "boolean")
                 fail("surface","expected a boolean setting");
-              if (["file", "device"].includes(type) && typeof value !== "string")
+              if (["file", "device", "learn"].includes(type) && typeof value !== "string")
                 fail("surface","expected a string setting");
               if (type === "increment" && !Number.isSafeInteger(value))
                 fail("surface","expected an integer setting");
@@ -2780,12 +2784,13 @@
         published.clear();
         exposed.clear();
         return;
+      case "touch": return io.touch(arg, id => (live.state.observed?.get(id) ?? live.glance(id))?.value ?? null);
       case "learn": return learn(arg);
       case "hear": return sound.receive(arg, config, values);
       case "advance": {
         exposed.clear();
         const progress = advance(arg, config);
-        return JSON.stringify({ ...progress, beats: progress.steps ? sounds(live) : [], wants: sound.wants() });
+        return JSON.stringify({ ...progress, beats: progress.steps ? sounds(live) : [], wants: sound.wants(), watched: io.watched() });
       }
       case "play": {
         exposed.clear();
@@ -2799,7 +2804,7 @@
           if (progress.steps) beats.push(...sounds(live));
           io_changed ||= !!progress.io_changed;
           if (progress.reached || progress.listening || clocks.wall() >= end)
-            return JSON.stringify({ ...progress, steps, io_changed, beats, wants: sound.wants() });
+            return JSON.stringify({ ...progress, steps, io_changed, beats, wants: sound.wants(), watched: io.watched() });
         }
       }
       case "compile":

@@ -13,14 +13,14 @@ use std::{
 };
 
 use futures::channel::mpsc as asynchronous;
-use gemma::{Endpoint, Graph, Interface, Routes, Values};
+use gemma::{Endpoint, Graph, Interface, Routes, Values, devices::Devices};
 use serde_json::Value;
 
 use super::{
     Pos, WireSource,
     catalog::{Catalog, Checks, Destination, Library},
     clipboard::{Paste, Pasted},
-    controls::NumberDraft,
+    controls::{NumberDraft, Target},
     display::Display,
     document::{Batch, Brought, Document, Loose, Refusal},
     groups::Inside,
@@ -215,6 +215,7 @@ enum Job {
     Layout(Option<Vec<String>>, Option<NumberDraft>),
     Frame(FrameRequest),
     Picture(Vec<String>, mpsc::Sender<Option<gemma::Picture>>),
+    News,
 }
 
 #[derive(Default)]
@@ -243,7 +244,7 @@ impl Previews {
 }
 
 pub(super) struct Replacement {
-    jobs: mpsc::Sender<Job>,
+    jobs: Arc<mpsc::Sender<Job>>,
     interrupt: gemma::Interrupt,
 }
 
@@ -281,6 +282,7 @@ pub enum Reply {
         displays: BTreeMap<String, Arc<Display>>,
     },
     SimulationDue,
+    Learned(Target, String),
     Nudge,
     Transport(Status),
     Ready {
@@ -578,7 +580,9 @@ fn run(
         if turn.recv().is_err() {
             return Ok(());
         }
+        let devices = clock.devices.take();
         clock = Playback::new(Instant::now());
+        clock.devices = devices;
     }
     serve(doc, catalog, paths, jobs, replies, clock, painter);
     Ok(())
@@ -637,6 +641,7 @@ struct Restart {
     files: Sources,
     running: bool,
     rate: f64,
+    devices: Devices,
 }
 
 impl Restart {
@@ -670,13 +675,15 @@ impl Restart {
         doc.brought = self.brought;
         catalog.sources.fits();
         self.catalog = catalog;
-        let (jobs, requests) = mpsc::channel();
+        let (jobs, requests) = line();
+        heed(&self.devices, &jobs);
         let replacement = Replacement {
             jobs,
             interrupt: doc.live.interrupt_handle(),
         };
         replies.unbounded_send(refreshed(&doc, &self.catalog, Some(replacement)))?;
         let mut clock = Playback::new(Instant::now());
+        clock.devices = Some(self.devices);
         clock.status.running = self.running;
         clock.status.rate = self.rate;
         clock.status.speed = if self.running { self.rate } else { 0. };
@@ -699,6 +706,20 @@ fn refused(files: &Sources, error: String) -> Reply {
     } else {
         Reply::ReloadStatus(Some(error))
     }
+}
+
+fn line() -> (Arc<mpsc::Sender<Job>>, mpsc::Receiver<Job>) {
+    let (jobs, requests) = mpsc::channel();
+    (Arc::new(jobs), requests)
+}
+
+fn heed(devices: &Devices, jobs: &Arc<mpsc::Sender<Job>>) {
+    let jobs = Arc::downgrade(jobs);
+    devices.on_news(move || {
+        if let Some(jobs) = jobs.upgrade() {
+            let _ = jobs.send(Job::News);
+        }
+    });
 }
 
 #[derive(Default)]
@@ -836,6 +857,7 @@ fn serve(
             Job::StartScrub(_)
             | Job::StartAhead(_)
             | Job::Picture(..)
+            | Job::News
             | Job::Edit(
                 _,
                 Edit::Transport(Command::Reset | Command::Seek(_) | Command::Overflow),
@@ -863,6 +885,21 @@ fn serve(
             continue;
         } else if let Job::Picture(nodes, picture) = job {
             portraits.push_back((nodes, picture));
+            continue;
+        } else if let Job::News = job {
+            if clock.progress.next.is_none() {
+                let at = clock.target(Instant::now());
+                let changed = clock.advance(&mut doc.live, at).unwrap_or_else(|e| {
+                    clock.fault(e);
+                    true
+                });
+                if changed && !notified {
+                    if replies.unbounded_send(Reply::SimulationDue).is_err() {
+                        break;
+                    }
+                    notified = true;
+                }
+            }
             continue;
         } else if let Job::Edit(at, Edit::Transport(command)) = job {
             if let Err(error) = clock.command(&mut doc.live, command, at) {
@@ -950,6 +987,7 @@ fn serve(
                         files,
                         running: clock.status.running,
                         rate: clock.status.rate,
+                        devices: clock.devices.clone().unwrap_or_else(|| Devices::new(false)),
                     };
                     let events = replies.clone();
                     let new_paths = paths.clone();
@@ -1138,7 +1176,8 @@ impl Refresh {
 }
 
 pub struct Worker {
-    jobs: mpsc::Sender<Job>,
+    jobs: Arc<mpsc::Sender<Job>>,
+    pub(super) devices: Devices,
     state: State,
     editing: bool,
     interrupt: Option<gemma::Interrupt>,
@@ -1207,12 +1246,12 @@ impl Worker {
         mut paths: Paths,
         origin: Origin,
     ) -> (Self, asynchronous::UnboundedReceiver<Reply>) {
-        let (jobs, requests) = mpsc::channel();
+        let (jobs, requests) = line();
         let (watch, stop) = mpsc::channel();
         let (replies, events) = asynchronous::unbounded();
         let now = Instant::now();
         let mut lost_project = None;
-        let (clock, file, revision, turn) = match origin {
+        let (mut clock, file, revision, turn) = match origin {
             Origin::Scene(text) => (Playback::held(now), None, Revision::scene(text), None),
             Origin::File(path, turn) => {
                 let (mut file, revision) = file::File::start(path, paths.root.clone(), &replies);
@@ -1222,6 +1261,9 @@ impl Worker {
                 (Playback::new(now), Some(file), revision, turn)
             }
         };
+        let devices = Devices::new(!cfg!(test));
+        heed(&devices, &jobs);
+        clock.devices = Some(devices.clone());
         let status = clock.status.clone();
         let initial = revision.clone();
         let answers = replies.clone();
@@ -1236,6 +1278,7 @@ impl Worker {
         (
             Self {
                 jobs,
+                devices,
                 state: State::Starting,
                 editing: false,
                 interrupt: None,
@@ -1825,6 +1868,13 @@ impl Worker {
         }
     }
 
+    pub fn learn(&self, target: Target) {
+        let replies = self.replies.clone();
+        self.devices.learn(move |control| {
+            let _ = replies.unbounded_send(Reply::Learned(target, control));
+        });
+    }
+
     pub fn picture(&self, nodes: Vec<String>) -> mpsc::Receiver<Option<gemma::Picture>> {
         let (picture, answer) = mpsc::channel();
         let _ = self.jobs.send(Job::Picture(nodes, picture));
@@ -1925,6 +1975,7 @@ impl Worker {
             | Reply::Opened(..)
             | Reply::SourcesChanged(_)
             | Reply::SimulationDue
+            | Reply::Learned(..)
             | Reply::Nudge => {
                 unreachable!("handled independently of worker jobs")
             }
@@ -3072,6 +3123,75 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_moved_control_wakes_a_sleeping_project_and_waits_while_it_is_paused() {
+        async fn until(
+            worker: &mut Worker,
+            events: &mut asynchronous::UnboundedReceiver<Reply>,
+            done: impl Fn(&Worker) -> bool,
+        ) {
+            let start = Instant::now();
+            while !done(worker) {
+                assert!(start.elapsed() < Duration::from_secs(20), "never happened");
+                worker.request(vec!["k".into()], None);
+                let reply = tokio::time::timeout(Duration::from_millis(50), events.next());
+                if let Ok(Some(reply)) = reply.await {
+                    worker.receive(reply).unwrap();
+                }
+            }
+        }
+        let (folder, paths) = Paths::fixture();
+        std::fs::write(
+            folder.path().join("nodes/knob.js"),
+            r#"export default {
+              config: { control: "Key A" }, outputs: { value: number() },
+              connect({ config, watch, emit }) { watch(config.control, value => emit({ value })); },
+              display: ({ output }) => [ui.field(gp.text(String(output("value"))))],
+            }"#,
+        )
+        .unwrap();
+        std::fs::write(
+            folder.path().join("workspace.json"),
+            r#"{"graph":{"nodes":[{"id":"k","kind":"knob"}]}}"#,
+        )
+        .unwrap();
+        let shows = |text: &'static str| {
+            move |worker: &Worker| {
+                matches!(&worker.previews.displays["k"].widgets[0],
+                    super::super::display::Widget::Surface(s) if s.root.text.as_deref() == Some(text))
+            }
+        };
+        let (mut worker, mut events) = Worker::start_at(paths);
+        worker.receive(next(&mut events).await).unwrap();
+        let listens = |worker: &Worker| worker.devices.takes("Key A") && !worker.status.active;
+        until(&mut worker, &mut events, listens).await;
+        worker.devices.touch("Key A", serde_json::json!(1));
+        until(&mut worker, &mut events, shows("1")).await;
+        until(&mut worker, &mut events, |worker| !worker.status.active).await;
+
+        worker.queue(Edit::Transport(Command::Pause));
+        until(&mut worker, &mut events, |worker| {
+            !worker.devices.takes("Key A")
+        })
+        .await;
+        worker.devices.touch("Key A", serde_json::json!(0));
+        drain(&mut worker, &mut events, &["k".into()]).await;
+        assert!(shows("1")(&worker));
+        worker.queue(Edit::Transport(Command::Play));
+        until(&mut worker, &mut events, shows("0")).await;
+
+        worker.learn(Target::new("k", "control"));
+        worker.devices.touch("Key B", serde_json::json!(1));
+        let learned = loop {
+            let reply = next(&mut events).await;
+            if let Reply::Learned(target, control) = reply {
+                break (target.node, target.key, control);
+            }
+            worker.receive(reply).unwrap();
+        };
+        assert_eq!(learned, ("k".into(), "control".into(), "Key B".to_owned()));
+    }
+
+    #[tokio::test]
     async fn a_card_is_busy_until_the_result_is_in_and_the_controls_go_on() {
         use std::fs;
         let (folder, paths) = Paths::fixture();
@@ -4002,6 +4122,7 @@ mod tests {
             inline_entry: false,
             profile: None,
             increment: None,
+            from: None,
         };
         for end in [MAX_PENDING * 2, 7] {
             let press = Instant::now();

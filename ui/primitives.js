@@ -90,6 +90,10 @@ class Element {
     this.data.active = style;
     return this;
   }
+  armed(style) {
+    this.data.armed = style;
+    return this;
+  }
   cursor(name) {
     const cursors = {
       pointer: "PointingHand",

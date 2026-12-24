@@ -61,6 +61,7 @@ pub struct Primitive {
     pub style: Style,
     pub hover: Option<Style>,
     pub active: Option<Style>,
+    pub armed: Option<Style>,
     pub text: Option<String>,
     pub source: Option<Source>,
     #[serde(default, deserialize_with = "image")]
@@ -155,6 +156,9 @@ pub enum Press {
         #[serde(default)]
         filters: Vec<(String, Vec<String>)>,
     },
+    Learn {
+        binding: String,
+    },
     Device {
         binding: String,
     },
@@ -172,6 +176,7 @@ impl Press {
             | Self::Hold { binding }
             | Self::Flip { binding }
             | Self::Increment { binding }
+            | Self::Learn { binding }
             | Self::Device { binding }
             | Self::File { binding, .. } => Some(binding),
             Self::Action { .. } => None,
@@ -203,6 +208,7 @@ pub enum Drag {
         min: Option<f64>,
         max: Option<f64>,
         step: f64,
+        from: Option<f64>,
     },
     Flick {
         binding: String,

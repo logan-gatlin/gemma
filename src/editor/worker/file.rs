@@ -100,7 +100,7 @@ impl Arrival {
             .name("gemma-close".into())
             .spawn(move || {
                 let _file = old.file.take();
-                old.jobs = mpsc::channel().0;
+                old.jobs = mpsc::channel().0.into();
                 if let Some(engine) = &old.interrupt {
                     let limit = Instant::now() + Duration::from_secs(2);
                     while !engine.stopped() && Instant::now() < limit {

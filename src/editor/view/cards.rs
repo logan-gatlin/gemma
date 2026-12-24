@@ -21,7 +21,7 @@ const STRETCH: f32 = 0.25;
 struct Card {
     editor: WeakEntity<Editor>,
     id: String,
-    chosen: bool,
+    lit: [bool; 2],
     proof: Proof,
 }
 
@@ -225,9 +225,9 @@ impl Canvas {
     pub fn new(cx: &mut Context<Editor>) -> Self {
         cx.observe_self(|editor, _| {
             let Canvas {
-                cards, owed, due, ..
+                touched, owed, due, ..
             } = &mut editor.canvas;
-            owed.extend(cards.keys().cloned());
+            owed.extend(touched.iter().cloned());
             *due = true;
         })
         .detach();
@@ -264,6 +264,10 @@ impl Canvas {
 
     pub fn owe(&mut self, ids: impl IntoIterator<Item = String>) {
         self.owed.extend(ids);
+    }
+
+    pub fn owe_all(&mut self) {
+        self.owed.extend(self.cards.keys().cloned());
     }
 }
 
@@ -315,7 +319,10 @@ impl Editor {
         cx: &mut Context<Self>,
     ) {
         match change {
-            Change::All => cx.notify(),
+            Change::All => {
+                self.canvas.owe_all();
+                cx.notify();
+            }
             Change::Panels => self.redraw(cx),
             Change::Cards(ids) => {
                 self.canvas.owe(ids);
@@ -447,7 +454,7 @@ impl Editor {
             if !bounds.dilate(reach).intersects(&viewport) && !self.in_use(id) {
                 continue;
             }
-            let chosen = self.marks(id, || bounds);
+            let lit = [self.marks(id, || bounds), self.beckons(id)];
             let live = self.touches(id) || self.in_use(id);
             let stand = Stand {
                 room: self.layouts[id].bounds.size,
@@ -463,7 +470,7 @@ impl Editor {
                 let card = cx.new(|_| Card {
                     editor,
                     id: id.clone(),
-                    chosen,
+                    lit,
                     proof: Proof::default(),
                 });
                 Shown {
@@ -476,8 +483,8 @@ impl Editor {
             let owed = self.canvas.owed.contains(id);
             let renew = renew.contains(id);
             let card = shown.card.view.update(cx, |card, _| {
-                let clean = !owed && card.chosen == chosen;
-                card.chosen = chosen;
+                let clean = !owed && card.lit == lit;
+                card.lit = lit;
                 let same = card.proof.turn(clean, stand, renew);
                 strained |= card.proof.strained();
                 same
@@ -543,6 +550,7 @@ impl Editor {
                 .as_ref()
                 .is_some_and(|e| held(e.target.target()))
             || controls.pressed.as_ref().is_some_and(held)
+            || controls.learning.as_ref().is_some_and(held)
             || controls.sliding.as_ref().is_some_and(|(t, _)| held(t))
     }
 

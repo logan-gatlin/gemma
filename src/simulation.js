@@ -1,6 +1,6 @@
 ((api) => {
   "use strict";
-  const { evaluate, resolveValues, sameValue, emptyOutputs, items, each, holds, begin, tidy } = api;
+  const { evaluate, resolveValues, sameValue, emptyOutputs, items, each, holds, awake, begin, tidy } = api;
   const MAX_QUEUED = 65536;
   const MAX_BYTES = 128 * 1024 * 1024;
 
@@ -106,7 +106,7 @@
       const old = samples.get(step.id);
       const always = (step.def.everyTick && !old?.rest) || (force && !step.def.background);
       if (!always && !changed(step, samples, clock.tick, old)) return;
-      const preview = !always && !step.storage && previews?.get(step.id);
+      const preview = !always && !step.storage && !step.def.connect && previews?.get(step.id);
       if (preview && !changed(step, samples, clock.tick, preview)) {
         samples.set(step.id, preview);
         return;
@@ -129,7 +129,7 @@
         if (step.feedback != null && group?.[0].feedback === step.feedback) group.push(step);
         else this.groups.push([step]);
         const delay = step.def.delay;
-        step.storage = step.def.everyTick || !!step.def.connect ||
+        step.storage = step.def.everyTick || !!step.def.connect && !step.def.answers ||
           (step.def.background && (!compiled || step.def.remembers)) ||
           (delay !== undefined && (step.wired.has(delay) || step.locals[delay] !== 0));
       }
@@ -170,7 +170,7 @@
             const rewired = !sameValue(step.bindings, old.bindings);
             if (!rewired && step.storage) retained.add(step.id);
             state.samples.set(step.id, {
-              ...cache, raw: undefined, error: step.def.background ? cache.error : undefined,
+              ...cache, raw: undefined, came: undefined, error: step.def.background ? cache.error : undefined,
               value: rewired && step.def.delay !== undefined ? emptyOutputs(step.outputs) : cache.value,
               previous: rewired && step.def.delay !== undefined ? null : cache.previous,
             });
@@ -229,7 +229,7 @@
 
     continuous(groups, samples) {
       return groups.some(group => group.some(({ id, def, timeout, media }) => timeout ? timeout.waiting
-        : def.everyTick && !samples.get(id)?.rest || !!def.connect || media.timed || !!samples.get(id)?.timed || !!samples.get(id)?.passing ||
+        : def.everyTick && !samples.get(id)?.rest || !!def.connect && awake(id) || media.timed || !!samples.get(id)?.timed || !!samples.get(id)?.passing ||
           !!samples.get(id)?.played));
     }
 
@@ -240,7 +240,7 @@
     }
 
     advance(seconds, { requested, strict = false, limit = Infinity, skip = false,
-      observe = false, awake = false, incoming, committed } = {}) {
+      observe = false, awake: shown = false, incoming, committed } = {}) {
       const { hz } = this;
       const nextTick = this.state.tick + 1;
       if (seconds == null && !Number.isSafeInteger(nextTick)) throw RangeError("Simulation time range exceeded");
@@ -269,7 +269,7 @@
       }
       if ((observe && state.tick === target || state.edited || (!steps && base.observed)) && state.tick >= 0)
         this.observe(state, strict, groups);
-      const active = awake || state.delays.size || state.tick < 0 || (state.edited && this.history.length) ||
+      const active = shown || state.delays.size || state.tick < 0 || (state.edited && this.history.length) ||
         this.continuous(groups, state.observed ?? state.samples);
       return { state, groups, progress: {
         reached: state.tick === target, tick: state.tick < 0 ? null : state.tick,

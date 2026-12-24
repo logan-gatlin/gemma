@@ -278,7 +278,7 @@ const instruments = (() => {
       else ticks(p, x, x, r + 5, 30);
       dialFace(p, a, { x, y: x, r, endless: !bounded });
     });
-    return ui.fixed(size, size, panel.cursor("ns-resize").onDrag(ui.scrub(binding, { min, max, step })));
+    return ui.fixed(size, size, panel.cursor("ns-resize").onDrag(ui.scrub(binding, { min, max, step, from: Number.isFinite(value) ? value : undefined })));
   }
 
   function keycap(down, color) {
@@ -491,7 +491,7 @@ const instruments = (() => {
 
   return Object.freeze({
     ink, ivory, glass, mint, amber, red, low, dim, grid, axisInk, tone, tint, sample, lacking, travel, glow, magnifier, colorHex: hexColor,
-    face, portCap, plate, screen, mount, switchRow, toggle, number, numberFace, scaleField, readout: numericReadout, formatNumber,
+    face, portCap, plate, screen, knob, mount, switchRow, toggle, number, numberFace, scaleField, readout: numericReadout, formatNumber,
     encoder, incoming, addInput, bank, springKeys, program, sheets, keycap, colorFace, channels, unlit, ...pictures(), ...prints,
   });
 })();

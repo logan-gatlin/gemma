@@ -140,7 +140,7 @@ function lower(w, env) {
     case "integer": {
       const profile = w.profile ?? (w.type === "integer" ? "integer" : "default");
       const live = Object.hasOwn(env.driven, key);
-      const value = valueAt(bound(), w.path);
+      const value = w.from ?? valueAt(bound(), w.path);
       if (typeof value === "boolean") return { ...w, profile };
       const { text, edit, unit } = formatField(profile, value, w, live);
       return { ...w, profile, formatted: text, editText: edit, unit: value == null ? w.unit : unit };

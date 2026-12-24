@@ -1,0 +1,10 @@
+{
+  "control": {
+    "knob": {"config": {"control": "Knob 21 on nanoKONTROL2", "value": 0.62}},
+    "stick": {"config": {"control": "Left stick up and down on Xbox Wireless Controller", "value": -0.35}},
+    "key": {"config": {"control": "Key A", "value": 1}}
+  },
+  "pointer": {
+    "corner": {"config": {"position": [0.9, 0.2]}}
+  }
+}

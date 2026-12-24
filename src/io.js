@@ -6,7 +6,7 @@
   const MAX_BYTES = 128 * 1024 * 1024;
   const STILL = 500, SLOWEST = 8_000;
   let pending = 0, writing = 0, changed = false, ticked = 0, still = STILL;
-  let connected = [];
+  let connected = [], fresh = new Set(), altered = false;
 
   const close = session => outside(() => session.controller.abort());
 
@@ -69,7 +69,7 @@
     const controller = new AbortController();
     const { signal } = controller;
     const session = {
-      id, controller, signal, step, serial: 0, read: Object.create(null), arrived: [], count: 0, bytes: 0,
+      id, controller, signal, step, watches: [], serial: 0, read: Object.create(null), arrived: [], count: 0, bytes: 0,
       turn: { filled: events.length > 0 },
     };
     const config = settings(session);
@@ -84,13 +84,22 @@
         return false;
       }
     }
+    function watch(control, callback) {
+      if (signal.aborted) return;
+      if (typeof control !== "string" || typeof callback !== "function") throw TypeError("watch: expected the name of a control and a function");
+      session.watches.push([control, callback]);
+      fresh.add(control);
+      altered = true;
+    }
+    signal.addEventListener("abort", () => { altered ||= session.watches.length > 0; });
     session.ready = Promise.resolve().then(async () => {
       if (signal.aborted) return;
       for (const name of events)
         if (!step.outputs[name]?.items) throw TypeError("events: expected " + name + " to be an output with a list");
-      const receive = await outside(() => step.def.connect(Object.freeze({ id, config, signal, emit })));
+      const receive = await outside(() => step.def.connect(Object.freeze({ id, config, signal, emit, watch })));
       if (receive !== undefined && typeof receive !== "function")
         throw TypeError("connect must return a function or nothing");
+      session.settled = true;
       return receive;
     }).catch(cause => error(session, cause));
     return session;
@@ -134,6 +143,45 @@
     return [value, { shown: present, waiting: rest, newest, filled: chunks.length > 0 }];
   }
 
+  function touch(news, valueOf) {
+    for (const [control, value, trouble] of news) {
+      for (const session of sessions.values()) {
+        if (session.signal.aborted) continue;
+        for (const [name, callback] of session.watches) {
+          if (name !== control) continue;
+          if (session.trouble !== trouble) changed = true;
+          session.trouble = trouble;
+          if (trouble || value === null) continue;
+          try {
+            const { turn } = session;
+            outside(() => callback(value, turn.waiting ? turn.newest : valueOf(session.id)));
+          } catch (cause) {
+            error(session, cause);
+          }
+        }
+      }
+    }
+  }
+
+  function watched() {
+    if (!altered) return undefined;
+    altered = false;
+    const controls = new Set(sessions.values().filter(session => !session.signal.aborted)
+      .flatMap(session => session.watches.map(([control]) => control)));
+    const news = [...fresh].filter(control => controls.has(control));
+    fresh.clear();
+    return { controls: [...controls], fresh: news };
+  }
+
+  const idles = ({ settled, watches }) => settled && watches.length > 0;
+
+  function awake(id) {
+    const session = sessions.get(id);
+    if (!session) return true;
+    const { turn, arrived } = session;
+    return !session.signal.aborted && !idles(session) || !!turn.waiting || turn.filled || arrived.length > 0;
+  }
+
   function sync(plan) {
     connected = plan ? [...plan.values()].filter(step => step.def.connect) : [];
     for (const [id, session] of sessions) {
@@ -156,7 +204,7 @@
         const turn = turns.get(session) ?? session.turn, chunks = turns.has(session) ? [] : session.arrived;
         if (!turn.waiting && !turn.filled && !chunks.length) continue;
         const [value, next] = take(session, turn, chunks);
-        samples.set(session.id, { ...samples.get(session.id), value });
+        samples.set(session.id, { ...samples.get(session.id), ...session.step.def.answers ? { raw: undefined, came: value } : { value } });
         turns.set(session, next);
       }
     }
@@ -181,11 +229,16 @@
       still = Math.max(STILL, SLOWEST / live.hz);
     }
     for (const args of deliveries) send(...args);
-    batch.progress.listening = connected.some(step => !sessions.get(step.id)?.signal.aborted);
+    batch.progress.listening = connected.some(({ id }) => {
+      const session = sessions.get(id);
+      return !session || !session.signal.aborted && !idles(session);
+    });
     batch.progress.io_changed = changed;
     changed = false;
     return batch;
   }
 
-  return { sync, advance, holds, error: id => sessions.get(id)?.error };
+  const wrong = ({ error, trouble } = {}) => error ?? trouble;
+
+  return { sync, advance, holds, awake, touch, watched, error: id => wrong(sessions.get(id)) };
 })

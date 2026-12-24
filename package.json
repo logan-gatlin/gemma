@@ -8,6 +8,7 @@
   "dependencies": {
     "@gemma/basics": "workspace:*",
     "@gemma/core": "workspace:*",
+    "@gemma/devices": "workspace:*",
     "@gemma/graphics": "workspace:*",
     "@gemma/math": "workspace:*",
     "@gemma/motion": "workspace:*",

@@ -1021,15 +1021,19 @@ impl Editor {
             Ports { widget, .. } => {
                 return self.widget(card, definition, widget, layout, path, cx);
             }
-            Surface(s) => super::surface::content(
-                card.id,
+            Surface(s) => super::surface::Tree {
+                node: card.id,
                 display,
-                &s.root,
-                layout.key_rows.as_deref(),
-                path,
                 scale,
-                cx,
-            ),
+                measuring: None,
+                key_rows: layout.key_rows.as_deref(),
+                armed: self
+                    .controls
+                    .learning
+                    .as_ref()
+                    .is_some_and(|target| target.node == card.id),
+            }
+            .root(&s.root, path, cx),
             Row { children, .. } | Column { children, .. } => {
                 div()
                     .relative()

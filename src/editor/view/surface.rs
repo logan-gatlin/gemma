@@ -15,7 +15,7 @@ use gpui::{
 use std::{cell::RefCell, rc::Rc, time::Instant};
 use svgtypes::SimplePathSegment as Segment;
 
-type Locations = Rc<RefCell<Vec<(LayoutId, Vec<Anchor>)>>>;
+pub(super) type Locations = Rc<RefCell<Vec<(LayoutId, Vec<Anchor>)>>>;
 
 struct Measure {
     child: AnyElement,
@@ -68,16 +68,17 @@ impl Element for Measure {
     }
 }
 
-struct Tree<'a> {
-    node: &'a str,
-    display: &'a Display,
-    scale: f32,
-    measuring: Option<Locations>,
-    key_rows: Option<&'a KeyRows>,
+pub(super) struct Tree<'a> {
+    pub node: &'a str,
+    pub display: &'a Display,
+    pub scale: f32,
+    pub measuring: Option<Locations>,
+    pub key_rows: Option<&'a KeyRows>,
+    pub armed: bool,
 }
 
 impl Tree<'_> {
-    fn root(&self, root: &Primitive, path: &str, cx: &mut Context<Editor>) -> Div {
+    pub fn root(&self, root: &Primitive, path: &str, cx: &mut Context<Editor>) -> Div {
         let slot = column().size_full().overflow_hidden();
         if let Some(keys) = self.key_rows {
             return slot
@@ -121,6 +122,9 @@ impl Tree<'_> {
         let scale = self.scale;
         let mut el = div();
         *el.style() = part.style.project(scale);
+        if let Some(style) = part.armed.as_ref().filter(|_| self.armed) {
+            gpui::Refineable::refine(el.style(), &style.project(scale));
+        }
         if let Some(family) = &mut el.style().text.font_family
             && *family == "monospace"
         {
@@ -252,6 +256,10 @@ impl Tree<'_> {
                         this.choose_file(target.clone(), title, filters, window, cx);
                         return;
                     }
+                    if let Press::Learn { .. } = &action {
+                        this.learn(target.clone(), cx);
+                        return;
+                    }
                     if let Press::Device { .. } = &action {
                         this.choose_device(target.clone(), window, cx);
                         return;
@@ -269,7 +277,10 @@ impl Tree<'_> {
                         Press::Increment { .. } => {
                             old.as_i64().unwrap_or_default().saturating_add(1).into()
                         }
-                        Press::File { .. } | Press::Device { .. } | Press::Action { .. } => {
+                        Press::File { .. }
+                        | Press::Device { .. }
+                        | Press::Learn { .. }
+                        | Press::Action { .. } => {
                             unreachable!()
                         }
                     };
@@ -295,6 +306,7 @@ impl Tree<'_> {
                     min,
                     max,
                     step,
+                    from,
                 } => Gesture::Rotary {
                     field: Field {
                         target: Target::new(self.node, binding),
@@ -304,6 +316,7 @@ impl Tree<'_> {
                         max: *max,
                         profile: None,
                         increment: Some(*step),
+                        from: *from,
                         inline_entry: false,
                         integer: false,
                         precise: false,
@@ -320,6 +333,7 @@ impl Tree<'_> {
                         max: Some(axis.max),
                         profile: None,
                         increment: axis.step,
+                        from: None,
                         inline_entry: false,
                         integer: false,
                         precise: false,
@@ -345,25 +359,6 @@ impl Tree<'_> {
     }
 }
 
-pub(super) fn content(
-    node: &str,
-    display: &Display,
-    root: &Primitive,
-    key_rows: Option<&KeyRows>,
-    path: &str,
-    scale: f32,
-    cx: &mut Context<Editor>,
-) -> Div {
-    Tree {
-        node,
-        display,
-        scale,
-        measuring: None,
-        key_rows,
-    }
-    .root(root, path, cx)
-}
-
 fn measure(
     root: &Primitive,
     size: Size<Pixels>,
@@ -378,6 +373,7 @@ fn measure(
         scale: 1.,
         measuring: Some(locations.clone()),
         key_rows: None,
+        armed: false,
     };
     let mut element = tree
         .root(root, "", cx)
@@ -405,10 +401,13 @@ impl Editor {
         let mut changed = false;
         for (id, layout) in &mut self.layouts {
             if let Some(display) = self.worker.previews.displays.get(id) {
-                changed |= layout
-                    .resolve_nested(&self.worker.snapshot.interfaces[id], |root, size| {
-                        measure(root, size, display, window, cx)
-                    });
+                let interface = &self.worker.snapshot.interfaces[id];
+                if layout.resolve_nested(interface, |root, size| {
+                    measure(root, size, display, window, cx)
+                }) {
+                    self.canvas.owe([id.clone()]);
+                    changed = true;
+                }
             }
         }
         let mut resized = false;

@@ -12,11 +12,12 @@ use std::{
     sync::Arc,
 };
 
-const ORDER: [&str; 7] = [
+const ORDER: [&str; 8] = [
     "@gemma/basics",
     "@gemma/math",
     "@gemma/signals",
     "@gemma/motion",
+    "@gemma/devices",
     "@gemma/graphics",
     "@gemma/scene",
     "@gemma/sound",
@@ -616,7 +617,7 @@ mod tests {
         super::stock(library, labels, &rack, current, query, size, ticket)
     }
 
-    const SHIPPED: [(&str, &str, &str, &str); 7] = [
+    const SHIPPED: [(&str, &str, &str, &str); 8] = [
         (
             "@gemma/basics",
             "Basics",
@@ -645,6 +646,12 @@ mod tests {
             "Accumulate accumulate, Alarm alarm, Clock clock, Curve curve, Falloff falloff, \
              Noise noise, Progress progress, Pulse pulse, Smooth smooth, Spring spring, \
              Stagger stagger, Trail trail",
+        ),
+        (
+            "@gemma/devices",
+            "Devices",
+            "Play a project with your hands",
+            "Control control, Pointer pointer",
         ),
         (
             "@gemma/graphics",
@@ -848,7 +855,7 @@ mod tests {
             ("plain".into(), Some("@studio".into()))
         );
 
-        let prints = &shelves[8].stock;
+        let prints = &shelves[SHIPPED.len() + 1].stock;
         let origins: Vec<_> = prints.iter().map(|item| item.origin.as_deref()).collect();
         assert_eq!(origins, [None, Some("shade"), Some("shade-soft")]);
         assert_eq!(
@@ -901,7 +908,7 @@ mod tests {
         assert_eq!(keys, ["List", "Repeat", "Color", "Mix"]);
         assert_eq!(found.spots[found.best].name, "List");
         assert_eq!(found.first_of(1), None);
-        assert_eq!(found.first_of(4), Some(2));
+        assert_eq!(found.first_of(5), Some(2));
 
         let search = |query: &str| count(&stock(&library, &labels, None, query, device, ticket));
         assert_eq!(search("colors"), [(colors.clone(), 3), (other.clone(), 1)]);

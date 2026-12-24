@@ -22,15 +22,24 @@ pub(super) fn magnification(lift: f32) -> f32 {
 pub(super) const DRAWN_LENGTH: f32 = 8.;
 const DRAWN: f32 = BEZEL_EDGE + DRAWN_LENGTH + TAIL;
 
-const ALIGN: f32 = 0.135;
-const DRAW: f32 = 0.095;
-const INSERT: f32 = 0.095;
-const TURN: f32 = 0.155;
-const UNLOCK: f32 = 0.115;
-const WITHDRAW: f32 = 0.095;
-const RELEASE: f32 = UNLOCK + WITHDRAW;
-const REEL: f32 = 0.30;
-const TRANSFER: f32 = 0.18;
+const ALIGN: u64 = 90;
+const DRAW: u64 = 50;
+const INSERT: u64 = 45;
+const TURN: u64 = 80;
+const UNLOCK: u64 = 55;
+const WITHDRAW: u64 = 45;
+const RELEASE: u64 = UNLOCK + WITHDRAW;
+const REEL: u64 = 150;
+const TRANSFER: u64 = 90;
+
+fn stage(age: Duration, before: u64, length: u64) -> f32 {
+    let length = motion::span(length);
+    if length.is_zero() {
+        return 1.;
+    }
+    let passed = age.saturating_sub(motion::span(before));
+    (passed.as_secs_f32() / length.as_secs_f32()).min(1.)
+}
 
 pub(super) fn ease(t: f32) -> f32 {
     let t = t.clamp(0., 1.);
@@ -51,16 +60,16 @@ impl Joint {
         lift: 0.,
     };
 
-    fn insert(t: f32) -> Self {
+    fn insert(age: Duration) -> Self {
         Self {
             shoulder: 0.,
-            turn: ease((t - INSERT) / TURN),
-            lift: 1. - ease(t / INSERT),
+            turn: ease(stage(age, INSERT, TURN)),
+            lift: 1. - ease(stage(age, 0, INSERT)),
         }
     }
 
-    fn pickup(t: f32) -> Self {
-        let joint = Self::insert(t);
+    fn pickup(age: Duration) -> Self {
+        let joint = Self::insert(age);
         Self {
             shoulder: -CLEAR * joint.lift,
             turn: joint.turn,
@@ -68,20 +77,20 @@ impl Joint {
         }
     }
 
-    fn lift_off(self, t: f32) -> Self {
-        let travel = ease((t - UNLOCK) / WITHDRAW);
+    fn lift_off(self, age: Duration) -> Self {
+        let travel = ease(stage(age, UNLOCK, WITHDRAW));
         Self {
             shoulder: self.shoulder * (1. - travel),
-            turn: self.turn * (1. - ease(t / UNLOCK)),
+            turn: self.turn * (1. - ease(stage(age, 0, UNLOCK))),
             lift: self.lift + (1. - self.lift) * travel,
         }
     }
 
-    fn release(self, t: f32) -> Self {
-        let travel = ease((t - UNLOCK) / WITHDRAW);
+    fn release(self, age: Duration) -> Self {
+        let travel = ease(stage(age, UNLOCK, WITHDRAW));
         Self {
             shoulder: self.shoulder + (CLEAR - self.shoulder) * travel,
-            turn: self.turn * (1. - ease(t / UNLOCK)),
+            turn: self.turn * (1. - ease(stage(age, 0, UNLOCK))),
             lift: self.lift * (1. - travel),
         }
     }
@@ -289,12 +298,12 @@ struct Glide {
 
 impl Glide {
     fn end(self) -> Instant {
-        self.start + Duration::from_secs_f32(ALIGN)
+        self.start + motion::span(ALIGN)
     }
 
     fn sample(self, now: Instant, goal: Head) -> Head {
         self.from
-            .towards(goal, now.duration_since(self.start).as_secs_f32() / ALIGN)
+            .towards(goal, stage(now.duration_since(self.start), 0, ALIGN))
     }
 }
 
@@ -361,18 +370,19 @@ pub(super) struct Release {
 impl Release {
     pub fn withdrawing(&self, now: Instant) -> Option<(&Unplug, Joint)> {
         let unplug = self.unplug.as_ref()?;
-        let age = RELEASE - self.clear_at.saturating_duration_since(now).as_secs_f32();
+        let left = self.clear_at.saturating_duration_since(now);
+        let age = motion::span(RELEASE).saturating_sub(left);
         Some((unplug, unplug.joint.release(age)))
     }
-    fn reel(&self, now: Instant) -> f32 {
-        now.saturating_duration_since(self.clear_at).as_secs_f32()
+    fn reel(&self, now: Instant) -> Duration {
+        now.saturating_duration_since(self.clear_at)
     }
     pub fn remaining(&self, now: Instant) -> f32 {
-        1. - ease(self.reel(now) / REEL)
+        1. - ease(stage(self.reel(now), 0, REEL))
     }
     pub fn dock(&self, now: Instant) -> Option<f32> {
-        let t = (self.reel(now) - REEL) / DRAW;
-        (t >= 0.).then(|| DRAWN * (1. - ease(t)))
+        let age = self.reel(now);
+        (age >= motion::span(REEL)).then(|| DRAWN * (1. - ease(stage(age, REEL, DRAW))))
     }
 }
 
@@ -386,9 +396,9 @@ struct Pickup {
 
 impl Pickup {
     fn new(now: Instant, connected: bool, pointer: Pos) -> Self {
-        let delay = if connected { 0. } else { INSERT + TURN };
+        let delay = if connected { 0 } else { INSERT + TURN };
         Self {
-            draw_at: now + Duration::from_secs_f32(delay),
+            draw_at: now + motion::span(delay),
             seating: !connected,
             press: pointer,
             pull: 0.,
@@ -396,7 +406,7 @@ impl Pickup {
     }
 
     fn ready(self) -> Instant {
-        self.draw_at + Duration::from_secs_f32(DRAW)
+        self.draw_at + motion::span(DRAW)
     }
 
     fn track(&mut self, pointer: Pos, scale: f32, targeting: bool) -> bool {
@@ -415,7 +425,8 @@ impl Pickup {
 
     fn joint(self, now: Instant) -> Joint {
         if self.seating && now < self.draw_at {
-            let age = INSERT + TURN - self.draw_at.duration_since(now).as_secs_f32();
+            let left = self.draw_at.duration_since(now);
+            let age = motion::span(INSERT + TURN).saturating_sub(left);
             Joint::pickup(age)
         } else {
             Joint::LOCKED
@@ -426,8 +437,8 @@ impl Pickup {
         if self.pull >= DRAWN || now >= self.ready() {
             return None;
         }
-        let age = now.duration_since(self.draw_at).as_secs_f32();
-        let shoulder = self.pull.max(DRAWN * ease(age / DRAW));
+        let age = now.duration_since(self.draw_at);
+        let shoulder = self.pull.max(DRAWN * ease(stage(age, 0, DRAW)));
         Some(Port::extending(
             input,
             self.joint(now),
@@ -491,13 +502,13 @@ impl Cables {
 
     pub fn lifting(&self) -> Option<Joint> {
         let (start, joint) = self.lifting?;
-        let age = self.now.duration_since(start).as_secs_f32();
-        (age < RELEASE).then(|| joint.lift_off(age))
+        let age = self.now.duration_since(start);
+        (age < motion::span(RELEASE)).then(|| joint.lift_off(age))
     }
 
     fn land(&mut self, to: Endpoint, now: Instant, approach: Approach, align: Option<Glide>) {
         let delay = match approach {
-            Approach::Open | Approach::FromInput => 0.,
+            Approach::Open | Approach::FromInput => 0,
             Approach::Replace => RELEASE,
             Approach::Swap | Approach::Displaced(..) => RELEASE + TRANSFER,
             Approach::Return(_) => TRANSFER,
@@ -505,7 +516,7 @@ impl Cables {
         self.incoming.insert(
             to,
             Landing {
-                start: now + Duration::from_secs_f32(delay),
+                start: now + motion::span(delay),
                 approach,
                 align,
                 clicked: false,
@@ -525,7 +536,7 @@ impl Cables {
             if matches!(landing.approach, Approach::FromInput) {
                 return Joint::LOCKED;
             }
-            Joint::insert(self.now.duration_since(landing.start).as_secs_f32())
+            Joint::insert(self.now.duration_since(landing.start))
         })
     }
 
@@ -590,18 +601,18 @@ impl Cables {
         let mut click = false;
         for pickups in [&mut self.pickups, &mut self.input_pickups] {
             pickups.retain(|_, pickup| {
-                let seat = pickup.draw_at - Duration::from_secs_f32(TURN);
+                let seat = pickup.draw_at - motion::span(TURN);
                 click |= pickup.seating && previous < seat && now >= seat;
-                now.duration_since(pickup.draw_at).as_secs_f32() < DRAW * 2.
+                now.duration_since(pickup.draw_at) < motion::span(2 * DRAW)
             });
         }
         self.incoming.retain(|_, landing| {
-            let age = now.duration_since(landing.start).as_secs_f32();
-            if !landing.clicked && age >= INSERT {
+            let age = now.duration_since(landing.start);
+            if !landing.clicked && age >= motion::span(INSERT) {
                 landing.clicked = true;
                 click = true;
             }
-            age < INSERT + TURN
+            age < motion::span(INSERT + TURN)
         });
         if click {
             Click::Seat.play();
@@ -612,7 +623,7 @@ impl Cables {
             {
                 layout |= unplug.reserve;
             }
-            let returning = r.reel(now) < REEL + DRAW;
+            let returning = r.reel(now) < motion::span(REEL + DRAW);
             layout |= !returning && r.retired_outlet.is_some();
             returning
         });
@@ -666,10 +677,10 @@ impl Editor {
             if let Some(glide) = landing.align.filter(|g| now < g.end()) {
                 return Some(Transfer::AtOutput(
                     glide.sample(now, goal),
-                    Joint::insert(0.),
+                    Joint::insert(Duration::ZERO),
                 ));
             }
-            let plug = Joint::insert(now.duration_since(landing.start).as_secs_f32());
+            let plug = Joint::insert(now.duration_since(landing.start));
             if plug.lift == 0.
                 && self
                     .worker
@@ -686,7 +697,8 @@ impl Editor {
         if self.cables.now >= landing.start {
             return None;
         }
-        let remaining = (landing.start - self.cables.now).as_secs_f32();
+        let remaining = landing.start - self.cables.now;
+        let age = motion::span(RELEASE + TRANSFER).saturating_sub(remaining);
         let goal = Head::straight(self.socket_point(&wire.to, true));
         if let Some(glide) = landing.align.filter(|g| self.cables.now < g.end()) {
             return Some(Transfer::Loose(glide.sample(self.cables.now, goal)));
@@ -694,15 +706,12 @@ impl Editor {
         let head = match &landing.approach {
             Approach::Displaced(origin, joint) => {
                 let origin = self.try_socket_point(origin, true)?;
-                if remaining > TRANSFER {
-                    return Some(Transfer::Withdrawing(
-                        origin,
-                        joint.lift_off(RELEASE + TRANSFER - remaining),
-                    ));
+                if remaining > motion::span(TRANSFER) {
+                    return Some(Transfer::Withdrawing(origin, joint.lift_off(age)));
                 }
-                Head::straight(origin).towards(goal, 1. - remaining / TRANSFER)
+                Head::straight(origin).towards(goal, stage(age, RELEASE, TRANSFER))
             }
-            Approach::Return(head) => head.towards(goal, 1. - remaining / TRANSFER),
+            Approach::Return(head) => head.towards(goal, stage(age, RELEASE, TRANSFER)),
             _ => goal,
         };
         Some(Transfer::Loose(head))
@@ -736,7 +745,11 @@ impl Editor {
             .get(wire.anchor())
             .filter(|pickup| pickup.pull == 0.)
             .map_or(1., |pickup| {
-                ease(self.cables.now.duration_since(pickup.ready()).as_secs_f32() / DRAW)
+                ease(stage(
+                    self.cables.now.duration_since(pickup.ready()),
+                    0,
+                    DRAW,
+                ))
             });
         Head::pull_from(
             source,
@@ -829,14 +842,11 @@ impl Editor {
         let lane = target.and_then(|to| self.held_lane(&from, &to, input));
         let mut clear_at = Instant::now();
         if head.angle == 0. && head.shoulder == root + pos(if input { -DRAWN } else { DRAWN }, 0.) {
-            let age = pickup.map_or(DRAW, |p| {
-                self.cables
-                    .now
-                    .duration_since(p.draw_at)
-                    .as_secs_f32()
-                    .min(DRAW)
+            let drawn = motion::span(DRAW);
+            let age = pickup.map_or(drawn, |p| {
+                self.cables.now.duration_since(p.draw_at).min(drawn)
             });
-            clear_at -= Duration::from_secs_f32(REEL + DRAW - age);
+            clear_at -= motion::span(REEL) + drawn - age;
         }
         self.cables.returning.push(Release {
             input,
@@ -1002,7 +1012,7 @@ impl Editor {
             let (shoulder, delay) = if unplug.is_some() {
                 (CLEAR, RELEASE)
             } else {
-                (joint.shoulder, 0.)
+                (joint.shoulder, 0)
             };
             let head = loose.unwrap_or(Head::straight(socket + pos(shoulder, 0.)));
             let lane = self.wire_lane(&wire.from, &wire.to);
@@ -1014,7 +1024,7 @@ impl Editor {
                 unplug,
                 retired_outlet,
                 was_held: loose.is_some(),
-                clear_at: begin + Duration::from_secs_f32(delay),
+                clear_at: begin + motion::span(delay),
             });
         }
         if detached {
@@ -1071,7 +1081,7 @@ mod tests {
             lift: 0.,
             turn: 0.,
         };
-        for ms in 0..250 {
+        for ms in 0..INSERT + TURN {
             let Some(Port::Feed {
                 joint: plug,
                 input: false,
@@ -1088,9 +1098,10 @@ mod tests {
             last = plug;
         }
         assert!(last.turn > 0.999);
-        assert!(matches!(at(250), Some(Port::Feed { shoulder: 0., .. })));
+        let drawing = INSERT + TURN;
+        assert!(matches!(at(drawing), Some(Port::Feed { shoulder: 0., .. })));
         assert!(
-            matches!(at(300), Some(Port::Feed { shoulder, .. }) if shoulder > 0. && shoulder < DRAWN)
+            matches!(at(drawing + DRAW / 2), Some(Port::Feed { shoulder, .. }) if shoulder > 0. && shoulder < DRAWN)
         );
         assert!(pickup.port(pickup.ready(), false, None).is_none());
     }
@@ -1104,11 +1115,11 @@ mod tests {
                 let mut pickup = Pickup::new(start, connected, press);
                 let pointer = press + pos(190., -125.) * scale;
                 assert!(pickup.track(pointer, scale, false));
-                for ms in [15, 50, 95, 160, 250, 300, 400] {
+                for ms in [INSERT / 3, INSERT - 1, INSERT, INSERT + TURN, 400] {
                     let now = start + Duration::from_millis(ms);
                     assert!(pickup.port(now, false, None).is_none());
                     let joint = pickup.joint(now);
-                    if !connected && ms < 95 {
+                    if !connected && ms < INSERT {
                         assert!(joint.shoulder > 0. && joint.turn == 0.);
                     }
                     let source = press / scale + pos(joint.shoulder, 0.);
@@ -1124,7 +1135,7 @@ mod tests {
     fn a_short_pull_extends_the_guards_without_waiting_for_the_lock() {
         let start = Instant::now();
         let mut pickup = Pickup::new(start, false, Pos::default());
-        let now = start + Duration::from_millis(40);
+        let now = start + Duration::from_millis(INSERT / 2);
         pickup.track(pos(40., 0.), 2., false);
         let Some(Port::Feed {
             joint, shoulder, ..
@@ -1142,7 +1153,7 @@ mod tests {
     fn drawing_a_branch_keeps_the_first_plug_locked() {
         let now = Instant::now();
         let pickup = Pickup::new(now, true, Pos::default());
-        for ms in 0..95 {
+        for ms in 0..DRAW {
             let port = pickup.port(now + Duration::from_millis(ms), false, Some(&Port::OUTLET));
             assert!(matches!(
                 port,
@@ -1161,23 +1172,24 @@ mod tests {
 
     #[test]
     fn plug_locks_only_when_concentric() {
-        let hover = Joint::pickup(0.);
+        let hover = Joint::pickup(Duration::ZERO);
         assert_eq!(hover.shoulder - CAP - LIP, GAP);
         for i in 0..=100 {
             let t = i as f32 / 100.;
-            let entering = Joint::insert(t * (INSERT + TURN));
-            let leaving = Joint::LOCKED.release(t * RELEASE);
+            let entering = Joint::insert(motion::span(INSERT + TURN).mul_f32(t));
+            let leaving = Joint::LOCKED.release(motion::span(RELEASE).mul_f32(t));
             for joint in [entering, leaving] {
                 assert!(joint.turn == 0. || joint.shoulder == 0.);
             }
         }
-        assert_eq!(Joint::LOCKED.release(RELEASE).shoulder, CLEAR);
+        let gone = Joint::LOCKED.release(motion::span(RELEASE));
+        assert_eq!(gone.shoulder, CLEAR);
     }
 
     #[test]
     fn entering_retargeting_and_leaving_a_port_continue_from_the_visible_pose() {
         let now = Instant::now();
-        let at = |fraction| now + Duration::from_secs_f32(fraction * ALIGN);
+        let at = |fraction| now + motion::span(ALIGN).mul_f32(fraction);
         let target = Endpoint {
             node: "mix".into(),
             port: "in0".into(),
@@ -1220,16 +1232,15 @@ mod tests {
         let held = magnification(1.);
         assert!(held > 1. && CAP * held < LIP);
         let mut previous = held;
-        for ms in 0..=250 {
-            let t = ms as f32 / 1000.;
-            let joint = Joint::insert(t);
+        for ms in 0..=INSERT + TURN {
+            let joint = Joint::insert(Duration::from_millis(ms));
             let size = magnification(joint.lift);
             assert_eq!(joint.shoulder, 0.);
             assert!((1.0..=previous).contains(&size));
-            assert_eq!(size == 1., t >= INSERT);
+            assert_eq!(size == 1., ms >= INSERT);
             assert!(joint.turn == 0. || size == 1.);
-            if t <= INSERT {
-                let lifting = Joint::LOCKED.lift_off(RELEASE - t);
+            if ms <= INSERT.min(WITHDRAW) {
+                let lifting = Joint::LOCKED.lift_off(Duration::from_millis(RELEASE - ms));
                 assert_eq!(lifting.shoulder, 0.);
                 assert!((magnification(lifting.lift) - size).abs() < 0.0001);
             }
@@ -1252,7 +1263,7 @@ mod tests {
     #[test]
     fn returning_plug_docks_at_the_center_even_when_another_branch_remains() {
         let clear_at = Instant::now();
-        let dock_at = clear_at + Duration::from_secs_f32(REEL);
+        let dock_at = clear_at + motion::span(REEL);
         for other in [None, Some(Port::OUTLET)] {
             let mut cables = Cables::default();
             cables.returning.push(Release {
@@ -1278,13 +1289,13 @@ mod tests {
                 }
                 let (moving, _) = cables.advance(now);
                 if !moving {
-                    assert!(previous * 4. < 0.25);
+                    assert!(previous * 4. < 0.5);
                     assert_eq!(shoulder, 0.);
                     assert_eq!(port.span(), other.unwrap_or(Port::Open).span());
-                    assert_eq!(ms, 95);
+                    assert_eq!(ms, DRAW);
                     break;
                 }
-                let max_speed = 1.5 * DRAWN / (DRAW * 1000.);
+                let max_speed = 1.5 * DRAWN / DRAW as f32;
                 assert!((0.0..=max_speed).contains(&(previous - shoulder)));
                 previous = shoulder;
             }

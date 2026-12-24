@@ -1,4 +1,5 @@
 mod bun;
+pub mod devices;
 mod graph;
 pub mod profiler;
 pub mod project;

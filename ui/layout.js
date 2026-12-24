@@ -130,7 +130,7 @@ const ui = (() => {
         throw TypeError("Compact layout is unavailable for " + type);
       if (options.compact && options.standalone)
         throw TypeError("A compact field cannot also be standalone");
-      for (const n of [min, max, step]) {
+      for (const n of [min, max, step, options.from]) {
         if (n !== undefined && !Number.isFinite(n)) throw TypeError("Expected a finite limit");
       }
       if (min > max || step <= 0) throw RangeError("Invalid control bounds or step");
@@ -167,6 +167,7 @@ const ui = (() => {
     flick: binding => ({ type: "flick", binding }),
     flip: binding => ({ type: "flip", binding }),
     increment: binding => ({ type: "increment", binding }),
+    learn: binding => ({ type: "learn", binding }),
     device: binding => ({ type: "device", binding }),
     file(binding, { title = "Choose a file", filters = [] } = {}) {
       const word = /^\w+$/;
@@ -177,11 +178,11 @@ const ui = (() => {
     },
     dragX: (binding, options) => axisDrag("dragX", binding, options),
     dragY: (binding, options) => axisDrag("dragY", binding, options),
-    scrub(binding, { min, max, step = 0.1 } = {}) {
-      if (![min, max].every(n => n === undefined || Number.isFinite(n)) ||
+    scrub(binding, { min, max, step = 0.1, from } = {}) {
+      if (![min, max, from].every(n => n === undefined || Number.isFinite(n)) ||
           min > max || !Number.isFinite(step) || step <= 0)
         throw RangeError("Expected finite scrub bounds and a positive step");
-      return { type: "scrub", binding, step, ...(min == null ? {} : { min }), ...(max == null ? {} : { max }) };
+      return { type: "scrub", binding, step, ...(min == null ? {} : { min }), ...(max == null ? {} : { max }), ...(from == null ? {} : { from }) };
     },
     action: (name, data) => ({ type: "action", name, ...(data === undefined ? {} : { data }) }),
     again: () => ({ type: "action", name: "$gemma.again" }),

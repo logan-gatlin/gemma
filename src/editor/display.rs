@@ -359,6 +359,7 @@ pub struct Control {
     pub min: Option<f64>,
     pub max: Option<f64>,
     pub step: Option<f64>,
+    pub from: Option<f64>,
     #[serde(default)]
     pub unit: String,
     pub profile: Option<String>,
