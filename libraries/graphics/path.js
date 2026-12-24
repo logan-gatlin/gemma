@@ -1,5 +1,5 @@
 import { array, choice, gp, input, instruments, integer, literal, ui, union, vector } from "@gemma/core";
-import { board, clip, outline, pin, rescale, settle, slats, squareRule, view } from "./board.js";
+import { board, clip, outline, pin, rescale, settle, squareRule, view } from "./board.js";
 import { through } from "./outlines.js";
 import { nearest, path, pointAt, segments, split, still, straight, tangentAt } from "./knots.js";
 
@@ -180,13 +180,13 @@ export default {
           .left(x - 9).top(y - 9).size(18).cursor(i < pins.length && wired ? "pointer" : "grab"))),
     ]);
 
-    const place = ["X", "Y"].map((label, axis) => chosen ? ui.number("points", { path: [selected, axis], label, step: 10 }) : ui.field(slats(), { label }));
+    const place = ["X", "Y"].map((label, axis) => ui.number("points", { path: [selected, axis], label, step: 10 }));
     return [
       ui.ports(ui.ports(face, { input: "points" }), { output: "path" }),
       ui.select("bends", {
         options: Object.keys(bends), labels: Object.values(bends), color: instruments.amber, wrap: false, index: selected, missing: "auto",
       }),
-      ui.row([ui.column(place), instruments.springKeys([["remove", "Remove", wired || !chosen]], { width: 82 })]),
+      ui.row([...place, instruments.springKeys([["remove", "Remove", wired || !chosen]], { width: 82 })]),
       instruments.bank("ends", ["open", "closed"], { labels: ["Open", "Closed"] }),
     ];
   },

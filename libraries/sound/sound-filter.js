@@ -72,7 +72,7 @@ export default {
       instruments.mount(ui.fixed(width, height, face), { sound: height / 2 }, { sound: height / 2 }),
       ui.number("frequency", { unit: "Hz", min: 0, step: 1 }),
       ui.number("resonance", { min: least, max: most, step: 0.1 }),
-      instruments.bank("pass", names, { width }),
+      instruments.bank("pass", names),
     ];
   },
 };

@@ -74,7 +74,7 @@ export default {
       instruments.mount(ui.fixed(width, height, scope(wave, hz)), {}, { sound: middle }),
       keys,
       ui.number("frequency", { unit: "Hz", min: 0, step: 1 }),
-      instruments.bank("wave", kinds, { width }),
+      instruments.bank("wave", kinds),
     ];
   },
 };

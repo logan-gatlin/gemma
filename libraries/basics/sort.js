@@ -113,7 +113,7 @@ export default {
     const panel = face({ ...shown, by: by.connected ? by.value : null, wired: by.connected, way, preview });
     return [
       instruments.mount(ui.fixed(width, height, panel), { list: rows.list, by: rows.by }, { list: rows.sorted, order: rows.order }, { by: "optional" }),
-      instruments.bank("way", ways, { width }),
+      instruments.bank("way", ways),
     ];
   },
 };

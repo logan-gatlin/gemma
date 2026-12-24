@@ -2,7 +2,7 @@ import { input, instruments, number, ui } from "@gemma/core";
 import { stepsOf, Surface } from "./surface.js";
 import { angles, home } from "./orbit.js";
 import { path, polygon } from "@gemma/graphics";
-import { glassWidth, grasp, lookAround, paintSolid, sight, solidGlass } from "./solid-view.js";
+import { grasp, lookAround, paintSolid, sight, solidGlass } from "./solid-view.js";
 import { capId, extrude, kept, sections, wallId } from "./solids.js";
 import { fits } from "./trace.js";
 
@@ -104,12 +104,8 @@ export default {
     p => ruler && measured(p, ruler, free));
     return [
       glass,
-      ui.column([
-        instruments.scaleField(context, "depth", { width: glassWidth, min: 0, step: 10, pitch: 10 }),
-        instruments.scaleField(context, "divisions", {
-          width: glassWidth, min: 1, max: 32, format: "integer", span: [1, 32],
-        }),
-      ], { gap: "joined" }),
+      ui.number("depth", { min: 0, step: 10 }),
+      ui.number("divisions", { format: "integer", min: 1, max: 32, span: [1, 32] }),
     ];
   },
 };

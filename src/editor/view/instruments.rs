@@ -1,7 +1,5 @@
 use super::{marks::Pen, *};
-pub(super) use gemma::ui_metrics::{
-    CONTROL_RADIUS, DETAIL_RADIUS, DISPLAY_RADIUS, INK, IVORY, LEGEND, MINT,
-};
+pub(super) use gemma::ui_metrics::{CONTROL_RADIUS, DETAIL_RADIUS, INK, IVORY, LEGEND, MINT};
 use gemma::{Housing, ui_metrics::AMBER};
 use gpui::{Background, BoxShadow};
 
@@ -308,7 +306,7 @@ pub(super) fn pager(forward: bool, able: bool, scale: f32) -> Div {
         .child(if forward { "›" } else { "‹" })
 }
 
-pub(super) fn key(scale: f32) -> Div {
+fn key(scale: f32) -> Div {
     let u = |n| px(n * scale);
     let bottom = u32::from(rgb(IVORY).blend(rgba(0x14191e3b))) >> 8;
     row()
@@ -327,6 +325,7 @@ pub(super) fn key(scale: f32) -> Div {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use gemma::ui_metrics::DISPLAY_RADIUS;
     use serde_json::Value;
 
     #[tokio::test]

@@ -2,10 +2,9 @@ import { gp, instruments, transforms, ui, vectors } from "@gemma/core";
 import { project } from "./stage.js";
 import { coordinates, mark, sizes, windowHeight } from "./table.js";
 
-export const scopeWidth = 254;
 const height = 150, square = 16;
 
-export function scope({ width = scopeWidth, frames, mechanism, before = [], after = [], faint = 0, kind, editable, solid, result, count, label, fault }) {
+export function scope({ width = 254, frames, mechanism, before = [], after = [], faint = 0, kind, editable, solid, result, count, label, fault }) {
   const view = solid ? v => project(v.length === 2 ? [...v, 0] : v) : v => [v[0], -v[1]];
   const axes = t => solid ? transforms.solid(t) : t, keys = solid ? ["x", "y", "z"] : ["x", "y"];
   const tips = t => keys.map(key => vectors.plus(axes(t)[key], axes(t).origin));

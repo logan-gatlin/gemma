@@ -59,14 +59,11 @@ export function chase({ trace, ports, output }) {
   }, width), { input: "value", output: "value" });
 }
 
-export function bent(context, key, options, paint) {
-  const rowHeight = 40, plot = { x: 10, y: 8, w: 104, h: rowHeight - 16 };
-  return ui.ports(instruments.numberFace(context, key, { width, height: rowHeight, inlineEntry: true, ...options },
-    (p, { value, color, entry }) => {
-      p.well(0, 0, width, rowHeight);
-      if (value !== null) paint(p, { ...plot, value, color });
-      p.number(value, { x: 118, width: width - 128, size: 16, slots: 1, compact: true, format: options.format, color, entry });
-    }), { input: key });
+export function bent(key, rules, paint) {
+  const height = 40, plot = { x: 10, y: 8, w: 104, h: height - 16 };
+  return ui.number(key, { ...rules, width, height, inset: 118, sign(p, { value, color }) {
+    if (value !== null) paint(p, { ...plot, value, color });
+  } });
 }
 export const stretch = seconds => Math.max(0, seconds) / (Math.max(0, seconds) + 0.5);
 

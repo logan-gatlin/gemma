@@ -146,7 +146,7 @@ export default {
         instruments.addInput("fill"),
         ui.ports(instruments.colorField(context, "stroke", { color: [0, 0, 0] }), { input: "stroke" }),
         ui.number("width", { min: 0, step: 1 }),
-        ui.ports(ui.column(["Length", "Gap"].map((label, i) => ui.number("dash", { path: [i], label, min: 0, step: 1 }))), { input: "dash" }),
+        ui.vector("dash", ["Length", "Gap"], { min: 0, step: 1 }),
         ui.number("offset", { step: 5 }),
       ]),
       ui.column([

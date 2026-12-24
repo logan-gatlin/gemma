@@ -40,7 +40,7 @@ export default {
     return [
       instruments.mount(panel, { position: height / 2 }, { image: height / 2, length: height - 12 }),
       instruments.fileLine(context, "path", { width, press: ui.file("path", kinds) }),
-      instruments.bank("loop", [false, true], { labels: ["Once", "Loop"], width }),
+      instruments.bank("loop", [false, true], { labels: ["Once", "Loop"] }),
     ];
   },
 };

@@ -1,4 +1,4 @@
-import { input, instruments, number, union } from "@gemma/core";
+import { input, instruments, number, ui, union } from "@gemma/core";
 import { place, positionOf } from "./elements.js";
 import { bent, draw } from "./follow.js";
 import { terrain } from "./terrain.js";
@@ -27,9 +27,9 @@ export default {
     const [place, detail, seed] = ["place", "detail", "seed"].map(key => instruments.sample(context, key));
     return [
       terrain(context, { place: positionOf(place), detail, seed }),
-      bent(context, "detail", { min: 0, max: 1, format: "percentage" }, (p, plot) =>
+      bent("detail", { min: 0, max: 1, format: "percentage" }, (p, plot) =>
         draw(p, plot, t => perlin([4 + 3 * t], Math.max(0, Math.min(1, plot.value)), 1))),
-      instruments.number(context, "seed", { label: "", format: "integer" }),
+      ui.number("seed", { format: "integer" }),
     ];
   },
 };

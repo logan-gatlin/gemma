@@ -27,7 +27,7 @@ use super::{
     Pos, WireSource,
     catalog::{Catalog, Checks, Destination, Library},
     clipboard::{Paste, Pasted},
-    controls::{NumberDraft, Target},
+    controls::{GO, Target},
     display::Display,
     document::{Batch, Brought, Document, Loose, Refusal},
     groups::Inside,
@@ -179,6 +179,7 @@ impl Edit {
             Self::AddPort(_) => "add port",
             Self::RenamePort(..) => "rename port",
             Self::RemovePort(_) => "remove port",
+            Self::Action { event, .. } if event["gesture"] == GO => return None,
             Self::Set { .. } | Self::Action { .. } => "change setting",
             Self::Publish(Destination::Text(_), _) => "change text",
             Self::SimulationHz(_) => "change simulation rate",
@@ -209,7 +210,6 @@ struct FrameRequest {
     visible: Vec<String>,
     picks: Vec<usize>,
     inspect: Option<Endpoint>,
-    entry: Option<NumberDraft>,
 }
 
 enum Job {
@@ -219,7 +219,7 @@ enum Job {
     CommitUi(Library, Arc<Drawing>, Box<Sources>),
     Move(PathBuf, PathBuf, mpsc::Receiver<()>),
     Edit(Instant, Edit),
-    Layout(Option<Vec<String>>, Option<NumberDraft>),
+    Layout(Option<Vec<String>>),
     Frame(FrameRequest),
     Picture(Vec<String>, mpsc::Sender<Option<gemma::Picture>>),
     Ask(Box<dyn FnOnce(&mut LiveGraph) + Send>),
@@ -327,14 +327,11 @@ fn preview(
     visible: &[String],
     inspect: Option<Endpoint>,
     playhead: Option<Duration>,
-    entry: Option<NumberDraft>,
 ) -> impl FnOnce(&mut Painter) -> Result<Previews, String> + Send + use<> {
     let pending = doc
         .live
         .prepare_frame(visible, inspect.as_ref(), playhead.is_none(), playhead);
     move |painter| {
-        painter.presenter.entry_selection = entry.as_ref().map(|draft| draft.selection);
-        painter.presenter.entry = entry.map(|draft| draft.entry);
         painter.presenter.motion = super::motion::enabled();
         let frame = pending(&mut painter.presenter).map_err(|e| e.to_string())?;
         Ok(Previews {
@@ -375,7 +372,6 @@ fn ports(doc: &Document) -> HashMap<String, u64> {
 fn layouts(
     doc: &mut Document,
     ids: Option<Vec<String>>,
-    entry: Option<NumberDraft>,
 ) -> impl FnOnce(&mut Painter) -> Result<Previews, String> + Send + use<> {
     let nodes = doc.live.interfaces();
     let ids = match ids {
@@ -385,7 +381,7 @@ fn layouts(
         }
         None => nodes.keys().cloned().collect(),
     };
-    preview(doc, &ids, None, None, entry)
+    preview(doc, &ids, None, None)
 }
 
 fn evaluate(doc: &mut Document, catalog: &mut Catalog, edit: Edit) -> Reply {
@@ -562,9 +558,7 @@ fn run(
     let mut painter = Painter::default();
     replies.unbounded_send(Reply::Ready {
         first_run,
-        controls: layouts(&mut doc, None, None)(&mut painter)
-            .ok()
-            .map(Box::new),
+        controls: layouts(&mut doc, None)(&mut painter).ok().map(Box::new),
         workspace,
         note: doc.note.take(),
         warning,
@@ -686,7 +680,7 @@ impl Restart {
         if doubtful {
             doc.live.reset()?;
             Playback::new(Instant::now()).advance(&mut doc.live, Duration::ZERO)?;
-            layouts(&mut doc, None, None)(&mut Painter::default())?;
+            layouts(&mut doc, None)(&mut Painter::default())?;
         }
         doc.next_id = self.next_id;
         doc.brought = self.brought;
@@ -962,13 +956,7 @@ fn serve(
             structural_layout = false;
             let playhead = clock.presentation_time(Instant::now());
             doc.live.pick(request.picks);
-            let pending = preview(
-                &mut doc,
-                &request.visible,
-                request.inspect,
-                Some(playhead),
-                request.entry,
-            );
+            let pending = preview(&mut doc, &request.visible, request.inspect, Some(playhead));
             let status = clock.status.clone();
             let finish = move |painter: &mut Painter| {
                 let frame = pending(painter).map(|previews| (previews, status));
@@ -994,7 +982,7 @@ fn serve(
                 Ok(applied) => {
                     clock.held = file.is_none();
                     evaluate_plan = true;
-                    let pending = layouts(&mut doc, None, None);
+                    let pending = layouts(&mut doc, None);
                     let library = catalog.entries.clone();
                     let snapshot = Snapshot::new(&doc, &catalog);
                     let note = doc.note.take();
@@ -1107,8 +1095,8 @@ fn serve(
                 }
                 Err(e) => refused(&files, e.to_string()),
             }
-        } else if let Job::Layout(ids, entry) = job {
-            let pending = layouts(&mut doc, ids, entry);
+        } else if let Job::Layout(ids) = job {
+            let pending = layouts(&mut doc, ids);
             let sampled = !structural_layout;
             if paint
                 .send(Box::new(move |painter| {
@@ -1165,7 +1153,7 @@ fn serve(
             };
             other.retain(|id, ports| known.get(id) != Some(ports) || again.contains(id));
             if !other.is_empty() {
-                let pending = layouts(&mut doc, Some(other.into_keys().collect()), None);
+                let pending = layouts(&mut doc, Some(other.into_keys().collect()));
                 let reply = Arc::new(Mutex::new(Some(reply)));
                 let (late, sender) = (reply.clone(), replies.clone());
                 let finish = move |painter: &mut Painter| {
@@ -1261,7 +1249,6 @@ pub struct Worker {
     unseen: Option<Instant>,
     lag: Duration,
     moving: Vec<String>,
-    entry: Option<NumberDraft>,
     paint_due: bool,
     pub picks: Vec<usize>,
     dirty: Option<Checks>,
@@ -1370,7 +1357,6 @@ impl Worker {
                 unseen: None,
                 lag: Duration::ZERO,
                 moving: vec![],
-                entry: None,
                 paint_due: false,
                 picks: Vec::new(),
                 dirty: None,
@@ -1801,15 +1787,15 @@ impl Worker {
             ids.sort();
             ids.dedup();
         }
-        Job::Layout(ids, None)
+        Job::Layout(ids)
     }
 
-    fn repaint(&mut self, ids: Vec<String>, entry: Option<NumberDraft>) -> Job {
+    fn repaint(&mut self, ids: Vec<String>) -> Job {
         self.state = State::Rendering;
         self.painting = Some(HashSet::new());
         self.refresh.ask(false);
         self.moving.clone_from(&ids);
-        Job::Layout(Some(ids), entry)
+        Job::Layout(Some(ids))
     }
 
     fn reached(&self, from: &HashSet<String>) -> HashSet<String> {
@@ -1842,7 +1828,6 @@ impl Worker {
         &mut self,
         visible: Vec<String>,
         inspect: Option<Endpoint>,
-        entry: Option<NumberDraft>,
         dragging: bool,
     ) -> bool {
         if !dragging && self.state == State::Rendering {
@@ -1856,7 +1841,6 @@ impl Worker {
             visible,
             picks: self.picks.clone(),
             inspect,
-            entry,
         });
         !idle
             || matches!(
@@ -1870,7 +1854,6 @@ impl Worker {
             visible,
             picks: self.picks.clone(),
             inspect,
-            entry: None,
         });
     }
 
@@ -1944,15 +1927,9 @@ impl Worker {
             Job::Restore(self.revision.clone(), self.file().map(Path::to_owned))
         } else if self.needs_layout {
             self.layout_job()
-        } else if self.entry != request.entry {
-            let old = std::mem::replace(&mut self.entry, request.entry.clone());
-            let nodes = [&old, &request.entry].into_iter().flatten();
-            let mut nodes: Vec<_> = nodes.map(|draft| draft.entry.node.clone()).collect();
-            nodes.dedup();
-            self.repaint(nodes, request.entry)
         } else if !self.moving.is_empty() && !self.refresh.due() {
             let moving = std::mem::take(&mut self.moving);
-            self.repaint(moving, request.entry)
+            self.repaint(moving)
         } else if self.idle_frame.as_ref() != Some(&request) {
             self.state = State::Rendering;
             self.refresh.ask(true);
@@ -3521,7 +3498,6 @@ mod tests {
         for (kind, source) in [
             ("gain", include_str!("../../tests/fixtures/gain.js")),
             ("pair", include_str!("../../tests/fixtures/pair.js")),
-            ("face", include_str!("../../tests/fixtures/face.js")),
             ("spacing", include_str!("../../tests/fixtures/spacing.js")),
             ("style", include_str!("../../tests/fixtures/style.js")),
         ] {
@@ -3530,8 +3506,7 @@ mod tests {
         let graph = serde_json::from_value(
             serde_json::json!({"nodes":[{"id":"n","kind":"gain","config":{"gain":1.5}},
             {"id":"style","kind":"style"},{"id":"pair","kind":"pair"},
-            {"id":"spacing","kind":"spacing"},
-            {"id":"face","kind":"face"}]}),
+            {"id":"spacing","kind":"spacing"}]}),
         )
         .unwrap();
         let mut live = engine.live(&graph).unwrap();
@@ -3543,11 +3518,6 @@ mod tests {
             assert_eq!(display.error, None);
         }
         assert_eq!(views.displays["pair"].readouts["output:result"], "3");
-        let face = &views.displays["face"];
-        let spec = &live.interfaces()["face"];
-        let card = CardLayout::new(spec, &face.widgets);
-        let bounds = card.widgets[0].bounds;
-        assert_eq!(card.ports.offset(true, 0).y, bounds.top() + gpui::px(50.));
         let meter = &views.displays["n"];
         assert_eq!(meter.readouts["output:result"], "6");
         let spec = &live.interfaces()["n"];
@@ -3711,7 +3681,7 @@ mod tests {
             }),
         );
         let error = worker.receive(next(&mut events).await).unwrap_err();
-        assert_eq!(error.text, "Enter a time, for example 250ms or 1.5s.");
+        assert_eq!(error.text, "Enter a time, for example 1.5s or 1:30.");
         worker.action("n", "invalid", serde_json::json!({}));
         let error = worker.receive(next(&mut events).await).unwrap_err();
         assert!(error.text.contains("count"), "{error:?}");
@@ -4283,7 +4253,6 @@ mod tests {
 
     #[tokio::test]
     async fn faces_follow_a_pointer_that_never_rests() {
-        use crate::editor::display::Widget;
         let ids = ["n".to_owned(), "m".to_owned()];
         type Move = fn(&mut Worker, usize, Instant);
         let named: Move = |worker, x, _| pull("n", worker, x);
@@ -4305,7 +4274,7 @@ mod tests {
             let mut shown = 0;
             for x in 1..40 {
                 move_to(&mut worker, x, press);
-                worker.request_view(ids.to_vec(), None, None, true);
+                worker.request_view(ids.to_vec(), None, true);
                 loop {
                     let reply = next_from_graph(&mut worker, &mut events).await;
                     worker.receive(reply).unwrap();
@@ -4314,10 +4283,12 @@ mod tests {
                         break;
                     }
                 }
-                let Widget::Number(x) = worker.previews.displays["n"].widgets[0].content() else {
-                    panic!("expected a number")
-                };
-                let next: usize = x.formatted.as_ref().unwrap().parse().unwrap();
+                let mut next = 0;
+                worker.previews.displays["n"].widgets[0].visit_surfaces(&mut |part| {
+                    if let Some(edit) = &part.edit {
+                        next = edit.text.parse::<usize>().unwrap();
+                    }
+                });
                 assert!(
                     next > 0 || shown == 0,
                     "the face went back to where the pointer began, slow: {slow}"
@@ -4398,7 +4369,7 @@ mod tests {
         let ids = ["n".to_owned(), "m".to_owned()];
         let (_folder, mut worker, mut events) = fader().await;
         pull("n", &mut worker, 0);
-        worker.request_view(ids.to_vec(), None, None, true);
+        worker.request_view(ids.to_vec(), None, true);
         while worker.state != State::Rendering {
             worker.receive(next(&mut events).await).unwrap();
             worker.dispatch_controls();
@@ -4426,7 +4397,7 @@ mod tests {
         let ids = ["n".to_owned(), "m".to_owned()];
         let (_folder, mut worker, mut events) = fader().await;
         pull("n", &mut worker, 0);
-        worker.request_view(ids.to_vec(), None, None, true);
+        worker.request_view(ids.to_vec(), None, true);
         while worker.state != State::Rendering {
             worker.receive(next(&mut events).await).unwrap();
             worker.dispatch_controls();
@@ -4498,7 +4469,7 @@ mod tests {
         worker.action("n", "pull", event(0.75, false));
         assert_eq!(worker.pending.len(), 3);
 
-        worker.request_view(ids.clone(), None, None, true);
+        worker.request_view(ids.clone(), None, true);
         let edited = next_from_graph(&mut worker, &mut events).await;
         worker.receive(edited).unwrap();
         worker.request(ids.clone(), None);
@@ -4577,7 +4548,7 @@ mod tests {
         };
         let initial = sample(&worker);
         worker.set_field("color-1", "hue", serde_json::json!(120));
-        worker.request_view(ids.clone(), None, None, true);
+        worker.request_view(ids.clone(), None, true);
         worker.set_field("color-1", "hue", serde_json::json!(240));
         assert_eq!(sample(&worker), initial);
         loop {

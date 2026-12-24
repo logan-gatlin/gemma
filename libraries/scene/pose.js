@@ -7,7 +7,7 @@ import { angles, home } from "./orbit.js";
 import { drawnAt, moved, outsize, part, placeOf, placesOf, point, spots, whole } from "./places.js";
 import { height, portrait, width } from "./portrait.js";
 import { rowsOf, spanOf } from "./recipe.js";
-import { fields, glass, letters, reading } from "./rows.js";
+import { glass, reading } from "./rows.js";
 
 const { ceil, floor, hypot, log10, log2, max, min } = Math;
 const wide = 254, sheet = { width, height };
@@ -183,19 +183,17 @@ export default {
     const count = (kind, one) => drawn && given.every(kind) && plural(given.length, one);
     const told = preview || !given ? "—" : given.layers ? "Drawing"
       : count(item => item?.text !== undefined, "text piece") || count(item => item?.layers || item?.drawing, "drawing") || plural(given.length, "place");
-    const row = (key, cells) => ui.ports(ui.row(cells), { input: key }), depth = !preview && drawn ? null : 2;
+    const axes = ["X", "Y", "Z"], used = !preview && drawn ? 2 : 3;
     return [ui.row([
       ui.column([
         ui.ports(reading(told, !preview && given, wide), { input: "elements" }),
-        Array.isArray(amount) ? row("amount", [ui.fixed(wide, 28, bars(amount, wide, 28))])
-          : instruments.scaleField(context, "amount", { width: wide, step: 0.01, span: [0, 1] }),
-        ui.column([
-          ui.column([letters([0, 1, 2]), row("move", fields(context, "move", [0, 1, depth]))], { gap: "tight" }),
-          row("turn", fields(context, "turn", [0, 1, 2])),
-          row("scale", fields(context, "scale", [0, 1, depth])),
-        ], { gap: "normal" }),
+        Array.isArray(amount) ? ui.ports(ui.fixed(wide, 28, bars(amount, wide, 28)), { input: "amount" })
+          : ui.number("amount", { format: "percentage", span: [0, 1] }),
+        ui.vector("move", axes, { step: 0.01, used }),
+        ui.vector("turn", axes, { unit: "°", step: 1, from: Number.isFinite(values.turn) ? [0, 0, values.turn] : [] }),
+        ui.vector("scale", axes, { step: 0.01, used }),
         ui.ports(instruments.colorField(context, "color", { width: wide }), { input: "color" }),
-        instruments.scaleField(context, "opacity", { width: wide, format: "percentage", min: 0, max: 1, span: [0, 1] }),
+        ui.number("opacity", { format: "percentage", min: 0, max: 1, span: [0, 1] }),
       ]),
       instruments.mount(drawn ? flat(made, amount, { preview, locked: ports.move.connected }) : solidScreen(report, { error }),
         {}, ports.elements.shape?.fields?.layers ? { drawing: height / 2 } : drawn ? { drawing: (height - instruments.jack) / 2, elements: (height + instruments.jack) / 2 } : { elements: height / 2 }),

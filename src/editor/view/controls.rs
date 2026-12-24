@@ -1,29 +1,21 @@
 use super::*;
 use crate::editor::controls::{ControlDrag, Entry, Field, Gesture, Input, Move, Target};
-use crate::editor::display::{Control, Language, Page, Widget};
+use crate::editor::display::{Language, Page, Widget};
 use crate::editor::layout::{
-    CAPTION_LINE, COMPACT_STEP, CONTROL_HEIGHT, GAP, KEY_GAP, KEY_INSET, LEGEND_SIZE, STEP_WIDTH,
-    TIGHT_GAP, UNIT_GAP, UNIT_SIZE, VALUE_PAD, WidgetLayout, field_label,
+    CAPTION_LINE, CONTROL_HEIGHT, GAP, LEGEND_SIZE, TIGHT_GAP, VALUE_PAD, WidgetLayout, field_label,
 };
-use crate::editor::surface::Drawing;
 use gpui::{ContentMask, ShapedLine};
-use serde_json::{Value, json};
 use std::{
     cell::{Cell, RefCell},
     ops::Range,
     rc::Rc,
-    sync::Arc,
 };
 use unicode_segmentation::UnicodeSegmentation;
 
-use instruments::{CONTROL_RADIUS, DISPLAY_RADIUS, INK, LEGEND};
+use instruments::LEGEND;
 
 gpui::actions!(gemma, [NextField, PreviousField]);
 pub(super) const TYPING_CONTEXT: &str = "GemmaTyping";
-
-fn drawn_face(drawing: &Arc<Drawing>) -> Div {
-    div().child(scene(drawing).size_full())
-}
 
 pub(super) fn draggable(element: Div, gesture: Gesture, cx: &mut Context<Editor>) -> Div {
     drag_area(element, gesture, size(px(0.), px(0.)), cx)
@@ -114,20 +106,6 @@ fn drag_with_handle(
         .when(button == MouseButton::Left, |s| claimed(s, cx))
 }
 
-fn control_group(scale: f32, controls: impl IntoIterator<Item = Div>) -> Div {
-    let u = |n| px(n * scale);
-    let padding = KEY_INSET;
-    row()
-        .flex_1()
-        .min_w_0()
-        .h(u(CONTROL_HEIGHT))
-        .gap(u(KEY_GAP))
-        .rounded(u(CONTROL_RADIUS + padding))
-        .p(u(padding))
-        .bg(rgb(0x242a2c))
-        .children(controls.into_iter().map(|control| control.h_full()))
-}
-
 fn field_row(layout: &WidgetLayout, name: Div, value: Div, height: Pixels, scale: f32) -> Div {
     let field = row().h(height * scale).flex_none();
     if layout.caption.is_some() {
@@ -138,7 +116,6 @@ fn field_row(layout: &WidgetLayout, name: Div, value: Div, height: Pixels, scale
                     .justify_center()
                     .child(
                         name.w_full()
-                            .when(layout.center_caption, |name| name.text_center())
                             .line_height(px(CAPTION_LINE * scale))
                             .whitespace_nowrap(),
                     ),
@@ -154,31 +131,8 @@ fn field_row(layout: &WidgetLayout, name: Div, value: Div, height: Pixels, scale
     }
 }
 
-fn step_button(
-    scale: f32,
-    file: &'static str,
-    action: impl Fn(&mut Editor) + 'static,
-    cx: &mut Context<Editor>,
-) -> Div {
-    let u = |n| px(n * scale);
-    claimed(instruments::key(scale), cx)
-        .w(u(STEP_WIDTH))
-        .flex_none()
-        .justify_center()
-        .cursor_pointer()
-        .child(symbol(file, u(10.), INK))
-        .on_mouse_down(
-            MouseButton::Left,
-            cx.listener(move |this, _, _, cx| {
-                action(this);
-                cx.notify();
-            }),
-        )
-}
-
 fn typed_line(
     entry: &Entry,
-    unit: &str,
     align: f32,
     scale: f32,
 ) -> (
@@ -187,11 +141,7 @@ fn typed_line(
 ) {
     let original = entry.buffer.text.to_string();
     let length = original.len();
-    let mut text = single_line(&original).into_owned();
-    if !unit.is_empty() && !text.ends_with(char::is_alphabetic) && !text.ends_with(unit) {
-        text.push(' ');
-        text.push_str(&single_line(unit));
-    }
+    let text = single_line(&original).into_owned();
     let selection = entry.buffer.selection;
     let marked = entry.buffer.marked.clone();
     let caret = entry.caret.clone();
@@ -288,11 +238,10 @@ impl Editor {
         register: Div,
         entry: &Entry,
         numeric: bool,
-        unit: &str,
         scale: f32,
         cx: &mut Context<Self>,
     ) -> Div {
-        let (line, offset) = typed_line(entry, unit, f32::from(numeric), scale);
+        let (line, offset) = typed_line(entry, f32::from(numeric), scale);
         let register = register.child(line.flex_1().min_w_0().h_full());
         Self::select_register(register, entry, numeric, offset, cx)
     }
@@ -314,7 +263,7 @@ impl Editor {
             (_, Some(TextAlign::Center)) => 0.5,
             _ => 0.,
         };
-        let (line, offset) = typed_line(entry, "", align, scale);
+        let (line, offset) = typed_line(entry, align, scale);
         let shown = if shown.is_empty() { "0" } else { shown };
         let line = div()
             .relative()
@@ -378,52 +327,11 @@ impl Editor {
             }))
     }
 
-    fn inline_register(
-        entry: &Entry,
-        control: &Control,
-        scale: f32,
-        cx: &mut Context<Self>,
-    ) -> Div {
-        let origin = Rc::new(Cell::new(px(0.)));
-        let left = origin.clone();
-        let caret = entry.caret.clone();
-        let stops: Vec<_> = control
-            .entry_stops
-            .iter()
-            .filter(|(index, _)| *index <= entry.buffer.text.len_utf16())
-            .map(|&(index, x)| (entry.buffer.text.utf16_to_byte_idx(index), px(x * scale)))
-            .collect();
-        let hit = div().child(
-            canvas(
-                move |bounds, _, _| {
-                    left.set(bounds.left() - px(CONTROL_RADIUS * scale));
-                    caret.set(Some(bounds));
-                },
-                |_, _, _, _| {},
-            )
-            .size_full(),
-        );
-        Self::select_register(
-            hit,
-            entry,
-            true,
-            move |x| {
-                let local = x - origin.get();
-                stops
-                    .iter()
-                    .min_by_key(|(_, stop)| (*stop - local).abs())
-                    .map(|(index, _)| *index)
-            },
-            cx,
-        )
-    }
-
     fn input_token(
         &self,
         target: Input,
         value: String,
         edit: Option<String>,
-        unit: &str,
         scale: f32,
         cx: &mut Context<Self>,
     ) -> Div {
@@ -441,7 +349,7 @@ impl Editor {
             .when(numeric, |s| s.justify_end())
             .text_size(u(13.));
         if let Some(entry) = entry {
-            return self.editing_register(register, entry, numeric, unit, scale, cx);
+            return self.editing_register(register, entry, numeric, scale, cx);
         }
         let register = register
             .when(!numeric, |s| s.justify_center())
@@ -457,16 +365,7 @@ impl Editor {
                     .truncate()
                     .when(numeric, |s| s.text_right())
                     .child(single_line(&value).into_owned()),
-            )
-            .when(!unit.is_empty(), |s| {
-                s.child(
-                    div()
-                        .flex_none()
-                        .ml(u(UNIT_GAP))
-                        .text_size(u(UNIT_SIZE))
-                        .child(single_line(unit).into_owned()),
-                )
-            });
+            );
         Self::editable_register(register, target, edit.unwrap_or(value), false, cx)
     }
 
@@ -480,6 +379,9 @@ impl Editor {
         claimed(register, cx).on_mouse_down(
             MouseButton::Left,
             cx.listener(move |this, e: &MouseDownEvent, window, cx| {
+                if window.default_prevented() {
+                    return;
+                }
                 if let Input::Field(field) = &target
                     && target.numeric()
                 {
@@ -503,82 +405,6 @@ impl Editor {
                 cx.notify();
             }),
         )
-    }
-
-    fn number_row(
-        &self,
-        field: Field,
-        control: &Control,
-        layout: &WidgetLayout,
-        cx: &mut Context<Self>,
-    ) -> Div {
-        let scale = self.camera.scale();
-        let adjust = |way: i32, cx: &mut Context<Self>| {
-            let field = field.clone();
-            step_button(
-                scale,
-                if way < 0 { "minus.svg" } else { "plus.svg" },
-                move |this| {
-                    let step = json!({"gesture": "step", "begin": true, "way": way});
-                    this.worker.edit_value(&field, step);
-                },
-                cx,
-            )
-            .when(control.compact, |key| key.w(px(COMPACT_STEP * scale)))
-        };
-        let text = control.formatted.clone().unwrap_or_default();
-        let unit = &control.unit;
-        let edit = control.edit_text.clone();
-        let target = Input::Field(field.clone());
-        if control.standalone
-            && let Some(face) = &control.face
-        {
-            let editing = self.controls.entry.as_ref().filter(|e| e.target == target);
-            let digits = match editing {
-                Some(entry) if control.inline_entry => {
-                    Self::inline_register(entry, control, scale, cx)
-                }
-                Some(_) => {
-                    let value = self
-                        .input_token(target, text, edit, unit, scale, cx)
-                        .text_size(px(15. * scale));
-                    control_group(scale, [adjust(-1, cx), value, adjust(1, cx)])
-                }
-                None => Self::editable_register(
-                    div().cursor(CursorStyle::ResizeLeftRight),
-                    target,
-                    edit.unwrap_or(text),
-                    true,
-                    cx,
-                ),
-            };
-            let inset = px(CONTROL_RADIUS * scale);
-            let top = px(control.face_header.min(face.height) * scale).max(inset);
-            return drawn_face(face).relative().overflow_hidden().child(
-                div()
-                    .absolute()
-                    .inset(inset)
-                    .top(top)
-                    .child(digits.size_full()),
-            );
-        }
-        let display_size = control.standalone.then(|| {
-            self.typography
-                .encoder_size(&text, unit, layout.value_width())
-        });
-        let value = self.input_token(target, text, edit, unit, scale, cx);
-        if let Some(display_size) = display_size {
-            let u = |n| px(n * scale);
-            return column().justify_center().child(
-                row().h(u(43.)).child(
-                    value
-                        .h_full()
-                        .rounded(u(DISPLAY_RADIUS))
-                        .text_size(u(display_size)),
-                ),
-            );
-        }
-        control_group(scale, [adjust(-1, cx), value, adjust(1, cx)])
     }
 }
 
@@ -626,21 +452,12 @@ fn readout_text(reading: Option<&str>) -> (String, bool) {
     (text.to_owned(), false)
 }
 
-fn numeric_register(text: String, unit: &str, scale: f32) -> Div {
+fn numeric_register(text: String, scale: f32) -> Div {
     instruments::readout(scale)
         .flex_1()
         .justify_end()
         .px(px(VALUE_PAD * scale))
         .child(div().min_w_0().truncate().text_right().child(text))
-        .when(!unit.is_empty(), |s| {
-            s.child(
-                div()
-                    .flex_none()
-                    .ml(px(UNIT_GAP * scale))
-                    .text_size(px(UNIT_SIZE * scale))
-                    .child(unit.to_owned()),
-            )
-        })
 }
 
 fn locked_field(element: Div, cx: &mut Context<Editor>) -> Div {
@@ -673,7 +490,7 @@ impl Editor {
                     let reading = display.readouts.get(&id).map(String::as_str);
                     let (text, empty) = readout_text(reading);
                     row().child(match display.numeric.get(&id) {
-                        Some(number) => numeric_register(number.clone(), "", scale),
+                        Some(number) => numeric_register(number.clone(), scale),
                         None => register(text, empty, scale),
                     })
                 };
@@ -751,7 +568,6 @@ impl Editor {
         let config = &card.spec.config;
         let bounds = layout.bounds;
         let stack = || column().gap(u(GAP));
-        let bound = |c: &Control| display.effective(&c.binding, config);
         let driven = widget.binding().and_then(|key| display.driven.get(key));
         let content = match widget {
             Ports { widget, .. } => {
@@ -792,30 +608,16 @@ impl Editor {
                     register(text, blank, scale)
                 } else {
                     let shown = if blank { hint.clone() } else { text.clone() };
-                    self.input_token(target, shown, Some(text), "", scale, cx)
+                    self.input_token(target, shown, Some(text), scale, cx)
                         .when(blank, |s| s.text_color(rgb(0x839796)))
                 }
             }
             LabelValue {
                 value, formatted, ..
             } => match formatted {
-                Some(n) => numeric_register(n.clone(), "", scale),
+                Some(n) => numeric_register(n.clone(), scale),
                 None => register(value.clone(), value == "—", scale),
             },
-            Readout {
-                formatted,
-                unit,
-                source,
-                ..
-            } => {
-                let reading = display.readouts.get(&source.id()).map(String::as_str);
-                let (text, empty) = readout_text(reading);
-                if let Some(number) = formatted {
-                    numeric_register(number.clone(), unit, scale)
-                } else {
-                    register(text, empty, scale)
-                }
-            }
             TextEditor {
                 binding,
                 label,
@@ -835,39 +637,6 @@ impl Editor {
                     .min_w_0()
                     .truncate(),
             ),
-            Number(c) if driven.is_some() => {
-                let n = bound(c).pointer(&c.path).unwrap_or(&Value::Null);
-                let text = if let Some(text) = &c.formatted {
-                    text.clone()
-                } else if let Some(bit) = n.as_bool() {
-                    if bit { "True · 1" } else { "False · 0" }.to_owned()
-                } else {
-                    "—".to_owned()
-                };
-                let unit = if n.is_number() { c.unit.as_str() } else { "" };
-                let display_size = c.standalone.then(|| {
-                    self.typography
-                        .encoder_size(&text, unit, layout.value_width())
-                });
-                let value = numeric_register(text, unit, scale);
-                if c.standalone
-                    && let Some(face) = &c.face
-                {
-                    drawn_face(face).overflow_hidden()
-                } else if let Some(display_size) = display_size {
-                    column().justify_center().child(
-                        row().h(u(43.)).child(
-                            value
-                                .h_full()
-                                .rounded(u(DISPLAY_RADIUS))
-                                .text_size(u(display_size)),
-                        ),
-                    )
-                } else {
-                    value
-                }
-            }
-            Number(c) => self.number_row(Field::number(card.id, c), c, layout, cx),
         };
         let label = field_label(widget);
         let content = if let Some(label) = label {
@@ -888,7 +657,7 @@ impl Editor {
         let interactive = !matches!(widget,Surface(s) if !s.root.interactive())
             && !matches!(
                 widget,
-                Row { .. } | Column { .. } | Legend { .. } | Readout { .. } | LabelValue { .. }
+                Row { .. } | Column { .. } | Legend { .. } | LabelValue { .. }
             );
         let id = card.id.to_string();
         let mut element = column()
@@ -932,7 +701,6 @@ impl Editor {
                         language: Language::Text,
                         ..
                     }
-                    | Number(_)
             );
             if value.is_null() && !drawn {
                 return locked_field(

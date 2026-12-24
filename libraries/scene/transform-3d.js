@@ -1,7 +1,7 @@
 import { components, input, instruments, number, transform, ui, union, vector } from "@gemma/core";
 import { finite, place } from "./placing.js";
 import { actions, stage } from "./stage.js";
-import { graduation, header, rail, sizes } from "./table.js";
+import { header, rail, setting, sizes } from "./table.js";
 
 export default {
   name: "Transform 3D",
@@ -34,7 +34,7 @@ export default {
       position: ports.position.value, rotation: ports.rotation.value, scale: read("scale"), pivot: read("pivot"),
       square: config.square, connected, whole: context.output("transform"), result: context.output("position"),
     });
-    const strip = key => ui.ports(ui.row([header(key, 100, instruments.jack), ...[0, 1, 2].map(i => graduation(context, key, i, 90, instruments.jack))],
+    const strip = key => ui.ports(ui.row([header(key, 100, instruments.jack), ...[0, 1, 2].map(i => setting(key, i, 90, instruments.jack))],
       { gap: "joined" }), { input: key });
     return [
       ui.column([

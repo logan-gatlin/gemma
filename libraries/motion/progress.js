@@ -51,7 +51,7 @@ export default {
   },
   display: context => [
     bar(context.output("progress")),
-    instruments.number(context, "duration", { format: "duration", min: 0.001 }),
+    ui.number("duration", { format: "duration", min: 0.001 }),
     keys.display(context, panelWidth),
   ],
 };

@@ -104,20 +104,14 @@ export default {
       if (layout && layout.missing.length) notice(p, "No shape for " + layout.missing.join(" "));
       for (const { at, ...options } of shown) pin(p, at, options);
     }, shown.filter(pin => !pin.locked).map(({ at, action }) => grip(at, action)));
-    const measure = (key, step, options) => instruments.scaleField(context, key, { step, pitch: step, ...options });
     const middle = sheet.height / 2;
     return [ui.row([
       ui.column([
         ui.ports(ui.labelValue("", instruments.caption(ports.text.value, { letters: 15 })), { input: "text" }),
-        ui.ports(ui.column([
-          measure("position", 1, { label: "X", path: [0] }),
-          measure("position", 1, { label: "Y", path: [1] }),
-        ], { gap: "joined" }), { input: "position" }),
-        ui.column([
-          measure("size", 10, { min: 0 }),
-          measure("leading", 0.1),
-          measure("tracking", 10),
-        ], { gap: "joined" }),
+        ui.vector("position", ["X", "Y"], { step: 1 }),
+        ui.number("size", { min: 0, step: 10 }),
+        ui.number("leading"),
+        ui.number("tracking", { step: 10 }),
         ui.ports(instruments.colorField(context, "color", { color: [0, 0, 0] }), { input: "color" }),
       ]),
       ui.column([

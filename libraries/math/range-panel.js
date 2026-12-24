@@ -1,6 +1,6 @@
 import { gp, instruments, ui } from "@gemma/core";
 
-const width = 212, field = 112, band = 44, caption = 36, total = 2 * band + caption, span = total - band, start = band / 2;
+const width = 104, band = 28, total = 124, span = total - band, start = band / 2;
 const frame = "#30393c", paper = "#f4efdb", mark = "#47463c";
 
 function graduations(a, b, margin, emit) {
@@ -20,52 +20,27 @@ function graduations(a, b, margin, emit) {
   }
 }
 
-const reading = (value, fault) => fault
-  ? instruments.screen(36, p => p.text(width - 12, 23, fault, instruments.low, 14, "end", width - 24), width)
-  : value?.sound ? instruments.screen(36, p => p.value(value, { x: 12, y: 18, width: width - 24, height: 22 }), width)
-  : instruments.readout(value, { width, height: 36, inset: 12, size: 19, digits: 10 });
-
-function backing({ draw, width, height }, top, bottom, right = false) {
-  const left = right ? 0 : 3, y = top ? 3 : 0, w = width - 3;
-  draw.rect(0, 0, width, height, { fill: frame });
-  draw.rect(left, y, w, height - y - (bottom ? 3 : 0), { fill: paper });
-  if (top) draw.rect(left, 3, w, 7, { fill: gp.linear("#342a1640", "#342a1600") });
-  if (bottom) draw.rect(left, height - 4, w, 1, { fill: "#fffdf7" });
-}
-
-function endpoint(context, key, top) {
-  const paint = (p, { value, connected, entry, text }) => {
-    backing(p, top, !top);
-    const y = band / 2;
-    p.draw.rect(10, y - 13, field - 16, 26, {
-      radius: 3, fill: connected ? "#d2dad3" : "#fffdf2", stroke: entry ? "#b74928" : "#bcb69f",
-    });
-    if (value?.sound) return p.value(value, { x: 20, y, width: field - 36, height: 20, color: "#126056" });
-    p.number(value, { token: text, entry, entryDigits: 12, align: "center", width: field - 26, x: 15, y,
-      size: 16, slots: 1, color: connected ? "#126056" : instruments.ink });
-  };
-  return ui.ports(instruments.numberFace(context, key, { width: field, height: band, inlineEntry: true }, paint), { input: key });
-}
-
-const rail = (context, { first, last, stops }, part, given) => instruments.face(width - field, total, p => {
-  const { draw, line, path } = p, x = 56, at = share => start + share * span, limit = 14 / span;
-  backing(p, true, true, true);
+const rail = (context, { first, last, stops }, part, given) => instruments.face(width, total, p => {
+  const { draw, line, path } = p, x = 58, at = share => start + share * span, limit = 9 / span;
+  draw.rect(0, 0, width, total, { radius: 4, fill: frame });
+  draw.rect(3, 3, width - 6, total - 6, { radius: 1, fill: paper });
+  draw.rect(3, 3, width - 6, 7, { fill: gp.linear("#342a1640", "#342a1600") });
   const ends = [instruments.sample(context, first), instruments.sample(context, last)];
   if (stops) {
-    const far = p.width - 3, deep = start - 3;
+    const far = width - 3, deep = start - 3;
     for (const y of [3, at(1)]) {
       let hatch = "";
-      for (let i = 0; i < far + deep; i += 6) {
-        const low = Math.max(0, i - far), high = Math.min(deep, i);
+      for (let i = 6; i < far + deep; i += 6) {
+        const low = Math.max(0, i - far), high = Math.min(deep, i - 3);
         hatch += `M${i - low} ${y + low}L${i - high} ${y + high}`;
       }
-      draw.rect(0, y, far, deep, { fill: "#4a525240" });
+      draw.rect(3, y, far - 3, deep, { fill: "#4a525240" });
       path(hatch, "#30393c70", 1);
     }
   }
-  for (const input of [0, 1]) line(stops ? 0 : 2, at(input), stops ? p.width - 3 : x + 14, at(input), mark, 1.6);
+  for (const input of [0, 1]) line(3, at(input), stops ? width - 3 : x + 14, at(input), mark, 1.6);
   let ticks = "", margin = "";
-  graduations(...ends, stops ? 0 : 12, (offset, length) => {
+  graduations(...ends, stops ? 0 : 9, (offset, length) => {
     const tick = `M${gp.point([x, start + offset])}h-${length.toFixed(2)}`;
     if (offset < 0 || offset > span) margin += tick;
     else ticks += tick;
@@ -76,7 +51,7 @@ const rail = (context, { first, last, stops }, part, given) => instruments.face(
     else ticks += tick;
   }
   if (!stops) for (const share of [0, 1]) p.text(x + 27, at(share) + 5, String(share), mark, 14);
-  line(x, stops ? start : 10, x, stops ? at(1) : total - 10, mark, 1.2);
+  line(x, stops ? start : 5, x, stops ? at(1) : total - 5, mark, 1.2);
   if (ticks) path(ticks, mark, 1);
   if (margin) path(margin, "#aca892", 1);
   const needle = (share, color) => {
@@ -89,14 +64,12 @@ const rail = (context, { first, last, stops }, part, given) => instruments.face(
 });
 
 export function rangePanel(context, { first, last, stops = false }, { value, result, part, given, fault }) {
-  const fields = [
-    endpoint(context, first, true),
-    ui.fixed(field, caption, instruments.face(field, caption, p => backing(p, false, false))),
-    endpoint(context, last, false),
-  ];
   return ui.column([
-    ui.ports(reading(value), { input: "value" }),
-    ui.row([ui.column(fields, { gap: "joined" }), ui.fixed(width - field, total, rail(context, { first, last, stops }, part, given))], { gap: "joined" }),
-    ui.ports(reading(result, fault), { output: "value" }),
-  ], { gap: 8 });
+    ui.ports(ui.readout(value), { input: "value" }),
+    ui.row([
+      ui.column([ui.number(first), ui.number(last)], { gap: total - 2 * band }),
+      ui.fixed(width, total, rail(context, { first, last, stops }, part, given)),
+    ], { gap: "tight" }),
+    ui.ports(ui.readout(result, fault ? { note: fault } : {}), { output: "value" }),
+  ]);
 }

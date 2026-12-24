@@ -159,14 +159,11 @@ export default {
       }
     });
     if (known && !(ports.tolerance.connected && ports.softness.connected)) scope.cursor("ew-resize").onDrag(ui.action("slide"));
-    const field = key => ui.ports(instruments.numberFace(context, key, {
-      width: rail, height: row, inlineEntry: true, format: "percentage", min: 0, max: 1,
-    }, (p, { value, color, entry }) => {
-      p.well(0, 0, rail, row);
+    const field = key => ui.number(key, { format: "percentage", min: 0, max: 1, width: rail, height: row, inset: 32, sign({ draw, path }, { color }) {
       const [line, x, y] = signs[key];
-      if (!entry) p.path(line, instruments.low, 1.4), p.draw.circle(x, y, 2.6, { fill: instruments.ivory });
-      p.number(value, { x: entry ? 9 : 32, width: rail - (entry ? 18 : 41), size: 14, slots: 1, compact: true, color, entry });
-    }), { input: key });
+      path(line, color, 1.4);
+      draw.circle(x, y, 2.6, { fill: color });
+    } });
     const picker = gp.div().absolute().inset(0).cursor("crosshair").onDrag(ui.action("pick"));
     return [
       ui.ports(instruments.picturePanel(result, { ...face, grips: result && !ports.color.connected ? [picker] : [] }), { input: "image", output: "image" }),

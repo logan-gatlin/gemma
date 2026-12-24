@@ -70,7 +70,6 @@ export default {
     const spot = mesh && ![face, u, v].includes(null) ? locate(mesh.faces, { face, u, v }) : null, cut = context.output("pieces");
     const given = names.map(name => ports[name].value).filter(Boolean), shown = !preview ? { pieces: cut, net: context.output("net") }
       : spot && angle !== null && scale !== null && wrapped(mesh.faces, face, u, v, angle, unit, config.sheet, ...given.length ? given : [sticker]);
-    const setting = (key, options) => instruments.scaleField(context, key, { width, ...options });
     const jacks = ["mesh", ...names, "drawing"], { jack } = instruments;
     const missing = mesh && !spot && ![face, u, v].includes(null) && "No face " + face;
     return [ui.row([
@@ -78,12 +77,12 @@ export default {
         instruments.mount(solid({ preview, mesh, chosen: spot?.face, view: config.view, height: Math.max(low, jack * jacks.length - 7), pieces: shown?.pieces }),
           Object.fromEntries(jacks.map((input, i) => [input, 14 + jack * i]))),
         ui.column([
-          setting("face", { format: "integer" }),
-          setting("u", { step: 0.01, span: [0, 1] }),
-          setting("v", { step: 0.01, span: [0, 1] }),
-          setting("angle", { unit: "°", step: 1, pitch: 5 }),
-          setting("scale", { min: least, step: 0.01, pitch: 0.1 }),
-        ], { gap: "joined" }),
+          ui.number("face", { format: "integer" }),
+          ui.number("u", { step: 0.01, span: [0, 1] }),
+          ui.number("v", { step: 0.01, span: [0, 1] }),
+          ui.number("angle", { unit: "°", step: 1 }),
+          ui.number("scale", { min: least, step: 0.01 }),
+        ]),
       ], { gap: "section" }),
       ui.column([
         mat({

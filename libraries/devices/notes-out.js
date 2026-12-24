@@ -28,7 +28,7 @@ export default {
     return [
       instruments.piano(width, new Set(down)),
       ui.number("pitch", { min: 0, max: 127, step: 1 }),
-      ui.number("velocity", { min: 0, max: 1, step: 0.01 }),
+      ui.number("velocity", { format: "percentage", min: 0, max: 1, span: [0, 1] }),
       ui.ports(instruments.springKeys([[ui.hold("pressed"), "Play", pressed.connected]], { width }), { input: "pressed" }),
       ui.number("channel", { format: "integer", ...channels }),
       chosen(config.device, "midi", notes(channel.value)),

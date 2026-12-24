@@ -1,9 +1,17 @@
 use resvg::usvg::{FontdbResolver, fontdb::Database};
-use std::borrow::Cow;
+use std::{
+    borrow::Cow,
+    sync::{Arc, LazyLock},
+};
 
 pub const TEXT: &str = "Adwaita Sans";
 pub const TITLE: &str = "Noto Sans";
 pub const CODE: &str = "Cascadia Mono";
+
+pub static DIGITS: LazyLock<gpui::Font> = LazyLock::new(|| gpui::Font {
+    features: gpui::FontFeatures(Arc::new(vec![("tnum".into(), 1)])),
+    ..gpui::font(TEXT)
+});
 
 const FILES: [&[u8]; 5] = [
     include_bytes!("../assets/fonts/AdwaitaSans-Regular.ttf"),

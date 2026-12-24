@@ -442,53 +442,31 @@ async fn the_pad_moves_only_the_selected_dot_one_axis_at_a_time() {
 }
 
 #[tokio::test]
-async fn pressing_the_point_number_cycles_the_selection_without_editing_the_curve() {
-    let mut bench = Bench::new(mixed(), 3).await;
-    for to in [4, 0, 1, 2, 3] {
-        let from = bench.selected();
-        let display = bench.display();
-        let row = &display["widgets"][0]["children"][2]["children"];
-        let badge = &row[0]["root"];
-        let label = format!("Point {from}");
-        assert!(
-            badge["canvas"]["commands"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .any(|cmd| cmd["text"] == label)
-        );
-        assert_eq!(row[1]["path"], format!("/{from}/at"));
-        assert_eq!(row[2]["path"], format!("/{from}/value"));
-        let action = badge["press"]["name"].as_str().unwrap();
-        assert_eq!(
-            bench.act(action, json!({"gesture":"press"})),
-            json!({"selected": to})
-        );
-        assert_eq!(bench.keys(), mixed());
-    }
-}
-
-#[tokio::test]
 async fn number_fields_edit_the_chosen_key_inside_the_list() {
     let mut bench = Bench::new(mixed(), 2).await;
     let display = bench.display();
-    let fields = &display["widgets"][0]["children"][2]["children"]
+    let [_, x, y] = display["widgets"][1]["children"]
         .as_array()
-        .unwrap()[1..];
-    assert_eq!(fields[0]["path"], "/2/at");
-    assert_eq!(fields[0]["formatted"], "0.6");
+        .unwrap()
+        .as_slice()
+    else {
+        panic!("{display}")
+    };
+    let fields = [x, y].map(|field| &field["root"]["children"][0]["edit"]);
     assert_eq!(
-        (&fields[0]["min"], &fields[0]["max"]),
+        (&fields[0]["path"], &fields[0]["text"]),
+        (&json!("/2/at"), &json!("0.6"))
+    );
+    let rules = &fields[0]["rules"];
+    assert_eq!(
+        (&rules["min"], &rules["max"]),
         (&json!(0.301), &json!(0.799))
     );
     let mut edit = |field: &Value, gesture: Value| {
         let mut event = gesture;
         event["begin"] = true.into();
-        for key in ["binding", "path"] {
+        for key in ["binding", "path", "rules"] {
             event[key] = field[key].clone();
-        }
-        for key in ["profile", "min", "max", "step"] {
-            event["rules"][key] = field[key].clone();
         }
         bench.act("$gemma.edit", event);
         bench.keys()
@@ -500,12 +478,10 @@ async fn number_fields_edit_the_chosen_key_inside_the_list() {
         (1, "-0.25", "value", -0.25),
     ] {
         expected[2][key] = json!(value);
-        assert_eq!(edit(&fields[field], json!({"text":text})), expected);
+        assert_eq!(edit(fields[field], json!({"text":text})), expected);
     }
-    expected[2]["value"] = json!(-0.24);
-    assert_eq!(edit(&fields[1], json!({"way":1})), expected);
-    let pulled = edit(&fields[1], json!({"pixels":40}));
-    assert!(pulled[2]["value"].as_f64().unwrap() > -0.24, "{pulled}");
+    let pulled = edit(fields[1], json!({"pixels":40}));
+    assert!(pulled[2]["value"].as_f64().unwrap() > -0.25, "{pulled}");
 }
 
 #[tokio::test]

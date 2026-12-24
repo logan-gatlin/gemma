@@ -4,8 +4,7 @@ import { digits } from "./viewer.js";
 import { grip } from "@gemma/graphics/board.js";
 
 const { abs, floor, hypot, max, min } = Math, { dot, mix, plus, unit } = vectors;
-export const glassWidth = 322;
-const width = glassWidth, height = 228, center = [width / 2, 106], radius = 94;
+const width = 322, height = 228, center = [width / 2, 106], radius = 94;
 const jacks = { path: 24, mesh: 109 };
 export const grasp = 18;
 export const lookAround = drag => turned(drag, [width, height]);

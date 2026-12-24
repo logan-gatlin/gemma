@@ -472,7 +472,6 @@ impl Editor {
         self.worker.request_view(
             self.canvas.sampled.clone(),
             source,
-            self.controls.entry.as_ref().and_then(|e| e.number_face()),
             matches!(self.drag, Some(Drag::Control(_))),
         )
     }

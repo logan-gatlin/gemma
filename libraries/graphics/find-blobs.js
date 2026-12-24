@@ -161,7 +161,7 @@ export default {
     } });
     return [
       ui.ports(panel, { input: "image", output: "blobs" }),
-      instruments.number(context, "smallest", { min: 0, step: 1, unit: "px" }),
+      ui.number("smallest", { unit: "px", min: 0, step: 1 }),
     ];
   },
 };

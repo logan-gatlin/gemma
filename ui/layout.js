@@ -38,8 +38,7 @@ const captioned = new Set(["number", "readout", "labelValue", "surface", "select
 function ports(widget, ends) {
   if (isElement(widget)) return widget.ports(ends);
   if (captioned.has(widget?.type)) widget = { ...widget, label: "" };
-  const at = ends?.at ?? widget?.middle;
-  return { ...ends, ...(at !== undefined && { at }), type: "ports", widget };
+  return { ...ends, type: "ports", widget };
 }
 
 function legend(label) {
@@ -57,6 +56,7 @@ function writePath(path) {
     throw TypeError("Expected a path of keys and indexes");
   return path.map(step => "/" + String(step).replaceAll("~", "~0").replaceAll("/", "~1")).join("");
 }
+const isPort = of => ["input", "output"].includes(of?.kind) && typeof of.key === "string";
 const readPath = path => (path || "").split("/").slice(1).map(step => step.replaceAll("~1", "/").replaceAll("~0", "~"));
 const valueAt = (value, path) => readPath(path).reduce((part, step) =>
   part !== null && typeof part === "object" && Object.hasOwn(part, step) ? part[step] : undefined, value);
@@ -76,62 +76,14 @@ function numberRules({ format = "default", unit, from, min, max, step }) {
   const limits = [min, max, step].filter(n => n !== undefined);
   if (![from ?? 0, ...limits].every(Number.isFinite) || min > max || step <= 0)
     throw RangeError("Expected finite limits and a positive step");
-  if (step !== undefined && !["default", "integer", "scientific"].includes(format)) throw TypeError("The number format " + format + " has its own step");
+  if (step !== undefined && !["default", "integer"].includes(format)) throw TypeError("The number format " + format + " has its own step");
   if (format === "integer" && !limits.every(Number.isSafeInteger)) throw TypeError("Expected whole limits and a whole step");
   return given({ profile: format === "default" ? undefined : format, unit, from, min, max, step });
 }
 
 const ui = (() => {
   const ref = kind => key => ({ kind, key: named(key) });
-  const edit =
-    type =>
-    (key, options = {}) => {
-      const binding = named(key);
-      if (options.format !== undefined) {
-        if (options.profile !== undefined) throw TypeError("Supply one number format");
-        const { format, ...rest } = options;
-        options = { ...rest, profile: format };
-      }
-      const { min, max, step } = options, numeric = type === "number";
-      if ("profile" in options) {
-        const profile = numberProfiles[options.profile];
-        if (!numeric || typeof options.profile !== "string" ||
-            !["format", "parse", "step", "scrub"].every(key => typeof profile?.[key] === "function"))
-          throw TypeError("Invalid number profile " + options.profile);
-        if (step !== undefined && !["default","integer","scientific"].includes(options.profile)) throw TypeError("A number profile supplies its own step");
-      }
-      if ("precise" in options && (!numeric || typeof options.precise !== "boolean"))
-        throw TypeError("Expected a boolean precise option on a number");
-      if (options.path !== undefined) {
-        if (!numeric) throw TypeError("Only a number has a path");
-        options = { ...options, path: writePath(options.path) };
-      }
-      if ("compact" in options && typeof options.compact !== "boolean")
-        throw TypeError("Expected a boolean compact option");
-      if ("standalone" in options && (typeof options.standalone !== "boolean" || (options.standalone && !numeric)))
-        throw TypeError("Standalone registers require a number");
-      if (options.compact && !numeric)
-        throw TypeError("Compact layout is unavailable for " + type);
-      if (options.compact && options.standalone)
-        throw TypeError("A compact field cannot also be standalone");
-      for (const n of [min, max, step, options.from]) {
-        if (n !== undefined && !Number.isFinite(n)) throw TypeError("Expected a finite limit");
-      }
-      if (min > max || step <= 0) throw RangeError("Invalid control bounds or step");
-      if (options.profile === "integer" && [min, max, step].some(n => n !== undefined && !Number.isSafeInteger(n))) {
-        throw TypeError("Expected integer bounds and step");
-      }
-      if (
-        type === "select" &&
-        (!Array.isArray(options.options) ||
-          !options.options.length ||
-          !options.options.every(x => ["string", "boolean"].includes(typeof x)))
-      ) {
-        throw TypeError("Expected a nonempty list of choices");
-      }
-      return { ...options, type, binding };
-    };
-  const preview = type => (source, options = {}) => ({ ...options, type, source });
+  const bind = type => (key, options = {}) => ({ ...options, type, binding: named(key) });
   return Object.freeze({
     fixed: (width, height, root) => slot({ width, height }, root),
     fill: ({ width = fieldSize.width, height = fieldSize.height, label }, root) =>
@@ -162,11 +114,19 @@ const ui = (() => {
     again: () => ({ type: "action", name: "$gemma.again" }),
     input: ref("input"),
     output: ref("output"),
-    number: edit("number"),
-    readout: preview("readout"),
-    select: edit("select"),
-    textEditor: edit("textEditor"),
-    textLine: edit("textLine"),
+    number: (key, { path, format, unit, from, min, max, step, ...look } = {}) =>
+      ({ ...look, type: "number", binding: named(key), path: path ? writePath(path) : "", rules: numberRules({ format, unit, from, min, max, step }) }),
+    readout: (of, look = {}) => ({
+      ...look, type: "readout",
+      ...(isPort(of) ? { source: of } : { value: of && typeof of === "object" && !Array.isArray(of) ? instruments.caption(of) : of ?? null }),
+    }),
+    select(key, { options, ...look }) {
+      if (!Array.isArray(options) || !options.length || !options.every(option => ["string", "boolean"].includes(typeof option)))
+        throw TypeError("Expected a nonempty list of choices");
+      return { ...look, type: "select", binding: named(key), options };
+    },
+    textEditor: bind("textEditor"),
+    textLine: bind("textLine"),
     labelValue: (label, value) => ({
       type: "labelValue",
       label: String(label),
@@ -174,6 +134,8 @@ const ui = (() => {
       ...(typeof value === "number" ? { formatted: formatNumber("default", value).text } : {}),
     }),
     ports, legend,
+    vector: (key, labels, { path = [], from = [], used = labels.length, ...look } = {}) =>
+      ports(group("row", labels.map((label, i) => ui.number(key, { ...look, path: [...path, i], from: from[i], label, unused: i >= used })), { gap: "joined" }), { input: key }),
     row: (children, options) => group("row", children, options),
     column: (children, options) => group("column", children, options),
   });
@@ -181,15 +143,12 @@ const ui = (() => {
 
 const isColor = shape => shape.name === "color" || !!shape.union?.every(isColor);
 function defaultDisplay(context, locals, words) {
-  const { config, ports } = context;
+  const { config } = context;
   return Object.entries(config).flatMap(([key, value]) => {
     const local = locals.get(key), label = words(key);
     if (local && isColor(local.shape)) return [ui.ports(colors.field(context, key), { input: key })];
-    if (local?.components) return [ui.ports(ui.column(value.map((_, i) => {
-      const port = key + "." + (Array.isArray(local.components) ? local.components[i] : i);
-      return ports[port].connected ? instruments.incoming(port)
-        : ui.ports(ui.number(key, { path: [i] }), { input: port });
-    })), { input: key })];
+    if (local?.components) return [ui.ports(ui.column(value.map((_, i) => ui.ports(ui.number(key, { path: [i] }),
+      { input: key + "." + (Array.isArray(local.components) ? local.components[i] : i) })), { gap: "joined" }), { input: key })];
     const options = local?.shape.union?.map(member => member.literal);
     if (options?.every(option => typeof option === "string")) return [ui.select(key, { options, label })];
     if (typeof value === "string") return [ui.textEditor(key, { label })];
@@ -210,4 +169,35 @@ function expand(widget, context, depth = 0) {
   if (widget?.type === "ports") return { ...widget, widget: next(widget.widget) };
   if (Array.isArray(widget?.children)) return { ...widget, children: widget.children.map(next) };
   return widget;
+}
+
+const panes = new Set(["number", "readout", "select"]), leastPane = 56;
+const roomBeside = (widget, spans) => spans.reduce((sum, span) => sum + span, (widget.gap ?? spacing.normal) * (spans.length - 1));
+function spanOf(widget, open = 0) {
+  if (widget?.type === "ports") return spanOf(widget.widget, open);
+  if (panes.has(widget?.type)) return widget.width ?? open;
+  const spans = (widget?.children ?? []).map(child => spanOf(child, open));
+  if (widget?.type !== "row") return widget?.width ?? Math.max(0, ...spans);
+  return spans.length && spans.every(Boolean) ? roomBeside(widget, spans) : 0;
+}
+function signOf({ binding, path, rules, width, height = fieldSize.height, sign }, context) {
+  const held = instruments.sample(context, binding), value = rules.from ?? (Number.isFinite(held) ? held : valueAt(held, path));
+  const color = instruments.inkOf(value, context.ports[binding]?.connected);
+  return instruments.painted(width, height, p => sign(p, { value, color })).build(width, height).canvas.commands;
+}
+function fit(widget, room, context) {
+  if (widget?.type === "ports") return { ...widget, widget: fit(widget.widget, room, context) };
+  if (panes.has(widget?.type)) {
+    const sized = { ...widget, width: widget.width ?? room };
+    return widget.type === "number" && widget.sign ? { ...sized, sign: signOf(sized, context) } : sized;
+  }
+  if (!Array.isArray(widget?.children)) return widget;
+  if (widget.type !== "row") return { ...widget, children: widget.children.map(child => fit(child, room, context)) };
+  const spans = widget.children.map(child => spanOf(child)), open = spans.filter(span => !span).length;
+  const share = Math.floor(2 * (room - roomBeside(widget, spans)) / open) / 2;
+  return { ...widget, children: widget.children.map((child, i) => fit(child, spans[i] || Math.max(share, spanOf(child, leastPane)), context)) };
+}
+function compose(widgets, context, beside = []) {
+  const whole = widgets.map(widget => expand(widget, context)), room = Math.max(fieldSize.width, ...[...beside, ...whole].map(widget => spanOf(widget, leastPane)));
+  return whole.map(widget => fit(widget, room, context));
 }

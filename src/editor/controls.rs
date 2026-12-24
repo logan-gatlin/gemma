@@ -1,6 +1,6 @@
 use super::buffer::Buffer;
 use super::clipboard::Transfer;
-use super::display::{Control, Display, Language, Widget, single_line};
+use super::display::{Display, Language, Widget};
 use super::document::LONGEST_NAME;
 use super::history::Way;
 use super::surface;
@@ -33,7 +33,6 @@ pub struct Field {
     pub target: Target,
     pub path: String,
     pub rules: Option<Value>,
-    pub inline_entry: bool,
     below: Option<String>,
     action: Option<String>,
 }
@@ -44,13 +43,15 @@ impl PartialEq for Field {
     }
 }
 
-fn after(path: &str, below: &str) -> String {
+fn after(path: &str, below: &str) -> Option<String> {
     let parts = path.split('/').zip(below.split('/')).map(|(from, to)| {
         let rows = from.parse::<i64>().ok().zip(to.parse::<i64>().ok());
-        let rows = rows.filter(|(from, to)| from != to);
-        rows.map_or(to.into(), |(from, to)| (2 * to - from).to_string())
+        match rows.filter(|(from, to)| from != to) {
+            Some((from, to)) => (2 * to >= from).then(|| (2 * to - from).to_string()),
+            None => Some(to.into()),
+        }
     });
-    parts.collect::<Vec<_>>().join("/")
+    Some(parts.collect::<Option<Vec<_>>>()?.join("/"))
 }
 
 impl Field {
@@ -59,7 +60,6 @@ impl Field {
             target,
             path,
             rules,
-            inline_entry: false,
             below: None,
             action: None,
         }
@@ -74,23 +74,19 @@ impl Field {
         }
     }
 
-    pub fn number(node: &str, control: &Control) -> Self {
-        let rules = json!({
-            "profile": control.profile, "precise": control.precise, "from": control.from,
-            "min": control.min, "max": control.max, "step": control.step,
-        });
-        let target = Target::new(node, &control.binding);
-        Self {
-            inline_entry: control.inline_entry && control.face.is_some() && control.standalone,
-            ..Self::new(target, control.path.clone(), Some(rules))
-        }
-    }
-
     fn onward(&self) -> Option<Self> {
         let path = self.below.clone()?;
         Some(Self {
-            below: Some(after(&self.path, &path)),
+            below: after(&self.path, &path),
             path,
+            ..self.clone()
+        })
+    }
+
+    fn back(&self) -> Option<Self> {
+        Some(Self {
+            path: after(self.below.as_ref()?, &self.path)?,
+            below: Some(self.path.clone()),
             ..self.clone()
         })
     }
@@ -123,6 +119,7 @@ impl Input {
     }
 }
 
+pub const GO: &str = "go";
 const LONGEST_TEXT: usize = 4096;
 const NO_ROOM: &str = "This text is too long for the field.";
 
@@ -139,15 +136,10 @@ fn decimal_point(text: &str) -> Cow<'_, str> {
     text.replacen(',', ".", 1).into()
 }
 
-#[derive(Clone, PartialEq)]
-pub(super) struct NumberDraft {
-    pub entry: gemma::NumberEntry,
-    pub selection: [usize; 2],
-}
-
 pub struct Entry {
     pub target: Input,
     pub ahead: bool,
+    pub(super) seeks: bool,
     pub buffer: Buffer,
     pub(super) press: Option<Pixels>,
     pub(super) caret: Rc<Cell<Option<Bounds<Pixels>>>>,
@@ -160,6 +152,7 @@ impl Entry {
         Self {
             target,
             ahead: false,
+            seeks: false,
             buffer,
             press: None,
             caret: Rc::default(),
@@ -182,6 +175,14 @@ impl Entry {
         }
     }
 
+    pub fn states_unit(&self) -> bool {
+        let text = &self.buffer.text;
+        let last = text.chars().last();
+        let stated = last.is_some_and(|c| c.is_alphabetic() || "%°".contains(c));
+        self.target.numeric() && (stated || text.chars().any(|c| c == ':'))
+    }
+
+    #[cfg(test)]
     pub fn selected(&self) -> bool {
         !self.buffer.selection.empty()
             && self.buffer.selection.range() == (0..self.buffer.text.len())
@@ -232,6 +233,7 @@ impl Entry {
             self.buffer.start_from(&text);
             self.target = target;
             self.ahead = false;
+            self.seeks = false;
         }
     }
 
@@ -241,24 +243,6 @@ impl Entry {
         }
         self.buffer.undo(way == Way::Redo);
         true
-    }
-
-    pub fn number_face(&self) -> Option<NumberDraft> {
-        let Input::Field(field) = &self.target else {
-            return None;
-        };
-        let selection = self.buffer.selection;
-        field.inline_entry.then(|| NumberDraft {
-            entry: gemma::NumberEntry {
-                node: field.target.node.clone(),
-                key: field.target.key.clone(),
-                path: field.path.clone(),
-                text: single_line(&self.buffer.text.to_string()).into_owned(),
-                selected: self.selected(),
-            },
-            selection: [selection.anchor, selection.head]
-                .map(|i| self.buffer.text.byte_to_utf16_idx(i)),
-        })
     }
 
     pub fn commit(self, worker: &mut Worker) -> Option<Result<(), &'static str>> {
@@ -462,10 +446,6 @@ impl Fields<'_> {
                     self.add(Field::placed(self.node, edit), &edit.text);
                 }
             }),
-            Widget::Number(control) => {
-                let text = control.edit_text.as_deref().unwrap_or_default();
-                self.add(Field::number(self.node, control), text);
-            }
             Widget::TextLine { binding, .. } => {
                 let text = self.display.effective(binding, &self.spec.config);
                 let target = Target::new(self.node, binding);
@@ -490,17 +470,13 @@ impl Worker {
         gesture["binding"] = json!(field.target.key);
         gesture["path"] = json!(field.path);
         gesture["rules"] = json!(field.rules);
-        self.action(&field.target.node, EDIT_ACTION, gesture)
+        let action = field.action.as_deref().unwrap_or(EDIT_ACTION);
+        self.action(&field.target.node, action, gesture)
     }
 
     pub(super) fn hand_over(&mut self, field: &Field, gesture: &str, text: &str) {
-        let mut event = json!({"gesture": gesture, "begin": true, "text": text});
-        if let Some(name) = &field.action {
-            event["path"] = json!(field.path);
-            self.action(&field.target.node, name, event);
-        } else {
-            self.edit_value(field, event);
-        }
+        let event = json!({"gesture": gesture, "begin": true, "text": text});
+        self.edit_value(field, event);
     }
 
     fn drag_number(&mut self, field: &Field, key: &str, n: f64, sent: &mut Option<f64>) {
@@ -681,7 +657,9 @@ impl Editor {
         };
         let next = match to {
             Move::Below => field.onward(),
-            Move::Above => shown(fields.iter().position(above)).cloned(),
+            Move::Above => shown(fields.iter().position(above))
+                .cloned()
+                .or_else(|| field.back()),
             Move::Next => shown(at.map(|at| at + 1)).cloned(),
             Move::Previous => shown(at.and_then(|at| at.checked_sub(1))).cloned(),
         };
@@ -690,6 +668,7 @@ impl Editor {
         self.commit_entry();
         self.controls.entry = next.map(|field| Entry {
             ahead,
+            seeks: !ahead,
             ..Entry::new(Input::Field(field), String::new())
         });
         self.meet_entry();
@@ -714,7 +693,13 @@ impl Editor {
             let entry = self.controls.entry.as_mut();
             entry.unwrap().meet(field, text);
         } else if self.worker.shows_every_edit() {
-            self.controls.entry = None;
+            let entry = self.controls.entry.as_mut().unwrap();
+            let goal = std::mem::take(&mut entry.seeks).then(|| entry.target.clone());
+            let asked = matches!(goal, Some(Input::Field(field)) if field.action.is_some()
+                && self.worker.edit_value(&field, json!({"gesture": GO, "begin": true})));
+            if !asked {
+                self.controls.entry = None;
+            }
         }
     }
 
@@ -807,6 +792,7 @@ impl Typist for Editor {
 
 #[cfg(test)]
 mod tests {
+    use super::super::display::single_line;
     use super::*;
 
     fn number() -> Input {
@@ -873,8 +859,19 @@ mod tests {
             field = field.onward().unwrap();
             assert_eq!(field.path, path);
         }
+        for path in [
+            "/4/amount/0",
+            "/3/amount/0",
+            "/2/amount/0",
+            "/1/amount/0",
+            "/0/amount/0",
+        ] {
+            field = field.back().unwrap();
+            assert_eq!(field.path, path);
+        }
+        assert!(field.back().is_none());
         let alone = cell(json!({"binding":"rows", "path":"/0", "text":""}));
-        assert!(alone.onward().is_none());
+        assert!(alone.onward().is_none() && alone.back().is_none());
 
         let mut entry = Entry::new(Input::Field(field.clone()), String::new());
         for (copied, block) in [

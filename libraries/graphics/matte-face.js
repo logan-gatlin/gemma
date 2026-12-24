@@ -29,19 +29,15 @@ function hair(from, y, bend, length, reach) {
   return path;
 }
 
-const band = context => instruments.numberFace(context, "edge", {
-  width: wide, height: 54, format: "percentage", min: 0, max: 4, inlineEntry: true,
-}, (p, { value, text, unit, color, entry }) => {
+const band = ui.number("edge", { format: "percentage", min: 0, max: 4, width: wide, height: 54, inset: 160, sign(p, { value, color }) {
   const left = 5, right = 160, high = p.height - 10, edge = (left + right) / 2, reach = travel("edge", 18 * Math.min(4, Math.max(0, value)));
-  p.well(0, 0, p.width, p.height);
-  p.draw.rect(left, 5, edge - left, high, { fill: "#d9d2bd" });
+  p.draw.rect(left, 5, edge - left, high, { fill: gp.fade(color, 0.3) });
   if (reach) {
-    p.path(strands.map(([y, bend, length]) => hair(edge, y, bend, length, reach)).join(""), "#d9d2bd", 1.5);
+    p.path(strands.map(([y, bend, length]) => hair(edge, y, bend, length, reach)).join(""), gp.fade(color, 0.6), 1.5);
     p.draw.rect(edge - reach, 5, 2 * reach, high, { fill: gp.fade(instruments.amber, 0.25) });
   }
   for (const side of reach ? [-1, 1] : [1]) p.line(edge + side * reach, 6, edge + side * reach, 4 + high, color, 2);
-  p.number(value, { x: right + 12, y: p.height / 2, width: p.width - right - 22, size: 16, slots: 1, compact: true, color, token: text, unit, entry });
-});
+} });
 
 export function face(context, models) {
   const { ports, busy, report, error, output } = context, { image, mask: rough } = ports;
@@ -62,6 +58,6 @@ export function face(context, models) {
         picturePanel(output("mask"), small),
       ], { gap }), { ...rough && { input: "mask" }, output: "mask" }),
     ], { gap }),
-    band(context),
+    band,
   ];
 }

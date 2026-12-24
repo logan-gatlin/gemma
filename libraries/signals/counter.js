@@ -1,4 +1,4 @@
-import { boolean, input, instruments, number, role } from "@gemma/core";
+import { boolean, input, instruments, number, role, ui } from "@gemma/core";
 
 export default {
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
@@ -18,9 +18,7 @@ export default {
     return { value: inputs.reset ? 0 : count + (rises("count") ? 1 : 0) };
   },
   display({ output }) {
-    const total = instruments.readout(output("value"), {
-      width: 166, height: 72, inset: 12, size: 38, format: "integer", color: instruments.ivory,
-    });
+    const total = ui.readout(output("value"), { width: 166, height: 72, size: 38, format: "integer" });
     return [instruments.mount(total, { count: 14, reset: 14 + instruments.jack }, { value: 36 })];
   },
 };

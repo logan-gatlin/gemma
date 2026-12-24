@@ -37,8 +37,7 @@ function cells(p, left, y, parts, options) {
   parts.forEach(([letter, value, unit], i) => {
     const x = left + i * cell;
     if (i) p.line(x - 7, y + 8, x - 7, y + windowHeight - 8, "#48605e");
-    p.text(x, y + 18.5, letter, instruments.low, 12, "start");
-    p.number(value, { x: x + 10, y: y + windowHeight / 2, width: cell - 22, unit, ...options });
+    p.number(value, { x, y: y + windowHeight / 2, width: cell - 12, label: letter, unit, ...options });
   });
 }
 export function coordinates(p, y, values, count, { label, fault } = {}) {
@@ -54,7 +53,7 @@ export function whole(p, y, held, solid) {
   const angle = held && tidy(Math.round(Math.atan2(held.x[1], held.x[0]) * 18000 / Math.PI) / 100), at = held?.origin ?? [];
   p.well(0, y, p.width, windowHeight);
   cells(p, 11, y, [["X", at[0]], ["Y", at[1]], solid ? ["Z", at[2]] : ["∠", angle, "°"], ["×", lengths && Math.max(...lengths)]],
-    { size: 13, slots: 1, digits: 5, compact: true });
+    { size: 13, digits: 5, compact: true });
 }
 
 export const zoomKeys = {
@@ -81,19 +80,9 @@ export function neighbors(size, fits) {
   return [sizes[i + 1], nearer !== undefined && fits(nearer) ? nearer : undefined];
 }
 
-export function graduation(context, key, i, width, height) {
-  const port = key + "." + "xyz"[i], letter = !context.ports[port] && "XYZ"[i], angle = key === "rotation";
-  const settings = { width, height, port, inlineEntry: true, step: angle ? 1 : 0.01, ...(i !== undefined && { path: [i] }) };
-  return instruments.numberFace(context, key, settings, (p, { value, connected, entry }) => {
-    const y = height / 2, c = instruments.axisInk[i] ?? instruments.ink;
-    p.draw.rect(0, 0, width, height, { fill: "#d8dfdf" });
-    p.draw.rect(5, y - 13, width - 10, 26, { radius: 3, stroke: entry ? "#be561d" : "#a4acab", fill: connected ? "#bdcfcc" : "#fffdf1" });
-    if (i !== undefined) p.draw.rect(5.5, y - 12.5, 3.5, 25, { radius: 2.5, fill: c });
-    if (letter) p.text(13, y + 4.5, letter, c, 12, "start");
-    p.number(value, { x: letter ? 26 : 13, width: width - (letter ? 37 : 24), y, compact: true, slots: 1, size: 14, color: connected ? "#16574e" : instruments.ink,
-      entry, unit: angle ? "°" : "", unitColor: c });
-  });
-}
+export const setting = (key, i, width, height) => ui.number(key, {
+  ...i !== undefined && { path: [i], label: "XYZ"[i] }, ...key === "rotation" ? { unit: "°", step: 1 } : { step: 0.01 }, width, height,
+});
 
 const signs = {
   position: ({ path }, x, y, ink) => {
@@ -123,13 +112,13 @@ export function rail(context, keys, width, height) {
   for (const key of keys) {
     const value = context.config[key];
     if (!Array.isArray(value)) {
-      fields.push(ui.ports(graduation(context, key, undefined, width, jack), { input: key }));
+      fields.push(setting(key, undefined, width, jack));
       continue;
     }
     const axes = value.map((_, i) => key + "." + "xyz"[i]), tall = axes.some(axis => context.ports[axis]) ? jack : height;
     fields.push(ui.ports(header(key, width, tall), { input: key }));
     axes.forEach((axis, i) => {
-      const part = graduation(context, key, i, width, tall);
+      const part = setting(key, i, width, tall);
       fields.push(context.ports[axis] ? ui.ports(part, { input: axis }) : part);
     });
   }

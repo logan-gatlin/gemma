@@ -2,7 +2,7 @@ import { glance, gp, input, instruments, light, mediaError, number, texture, ui 
 import { grip, pin } from "./board.js";
 import { budget, pass } from "./pass.js";
 
-const { ceil, floor, hypot, log, max, min, round } = Math;
+const { ceil, floor, hypot, log, max, min } = Math;
 const most = 120, group = 14;
 const strides = { rgba16f: 8, r8: 1 };
 
@@ -79,8 +79,8 @@ function sheets(shelf, tick, span) {
 const well = { width: 214, height: 172 }, gap = 6, width = 2 * well.width + gap;
 const box = { left: 13, bottom: well.height - 27, width: 122, height: 88 }, way = [64, -50], ahead = way.map(n => n / hypot(...way));
 function time(seconds) {
-  const { text, unit } = instruments.formatNumber("duration", round(seconds * 1000) / 1000);
-  return `${Number(Number(text).toPrecision(3))} ${unit}`;
+  const { text, unit } = instruments.formatNumber("duration", seconds < 60 ? Number(seconds.toPrecision(3)) : seconds, { compact: true });
+  return `${text} ${unit}`.trim();
 }
 const share = length => min(1, log(1 + 20 * max(0, length)) / log(201));
 
@@ -152,7 +152,7 @@ export default {
       instruments.mount(fault ? instruments.picturePanel(null, { width, height: well.height, fault })
         : ui.fixed(width, well.height, face.children(shown && !locked ? [grip(knob, "stretch", 13)] : [])),
       { image: 56, map: 116 }, { image: well.height / 2 }),
-      instruments.number(context, "length", { min: 0, format: "duration" }),
+      ui.number("length", { format: "duration", min: 0 }),
     ];
   },
 };

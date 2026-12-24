@@ -41,7 +41,7 @@ export default {
     });
     return [
       ui.ports(ui.fixed(width, height, panel), { input: "sound", output: "levels" }),
-      instruments.number(context, "count", { format: "integer", min: 1, max: most }),
+      ui.number("count", { format: "integer", min: 1, max: most }),
     ];
   },
 };

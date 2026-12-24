@@ -205,14 +205,13 @@ impl Measure<'_> {
         (advance(text) > width).then(|| ellipsize(text, width, advance))
     }
 
-    pub(super) fn label(&self, field: &mut WidgetLayout, text: &str, compact: bool, limit: f32) {
+    pub(super) fn label(&self, field: &mut WidgetLayout, text: &str, limit: f32) {
         if text.is_empty() {
             return;
         }
         let width = (self.width)(text, Type::Legend);
-        if compact || width > px(limit) {
+        if width > px(limit) {
             field.caption = Some(single_line(text).into_owned());
-            field.center_caption = compact;
             field.bounds.size.width = field.bounds.size.width.max(width.min(px(FIELD)));
         } else {
             let width = width.max(px(MIN_LABEL));

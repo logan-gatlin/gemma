@@ -29,14 +29,14 @@ function blade(p, y) {
 
 const pane = (height, y, value, shape, chosen = false) => ui.fixed(window, height, instruments.face(window, height, p => {
   p.well(0, y - 16, window, 32);
-  p.value(value, { x: 8, y, width: window - 16, size: 14, shape });
+  p.value(value, { x: 8, y, width: window - 16, size: 15, shape });
   if (chosen) p.line(9, y + 11, window - 9, y + 11, instruments.amber, 1.6);
 }));
 
 const header = ({ connected, value }, position) => ui.fixed(window, pitch, instruments.face(window, pitch, p => {
   const number = connected ? value === null ? null : Number(value) : position < 0 ? null : position;
   p.well(0, pitch / 2 - 15, window, 30);
-  p.number(number, { x: 7, width: window - 14, format: number === null || Number.isInteger(number) ? "integer" : "default" });
+  p.number(number, { x: 8, width: window - 16, size: 15, format: "integer" });
 }));
 
 const rail = (names, position, locked, latched) => instruments.face(track, (names.length + 1) * pitch, p => {

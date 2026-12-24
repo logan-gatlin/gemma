@@ -99,9 +99,9 @@ export default {
         { length: 17, beat: 55, bar: shelf + 9 }),
       pad(beat),
       instruments.encoder(context, "tempo", {
-        min: slowest, max: fastest, step: 1, unit: "BPM", output: false, ...context.ports.tempo.connected && { format: "integer" },
+        min: slowest, max: fastest, step: 1, unit: "BPM", ...context.ports.tempo.connected && { format: "integer" },
       }),
-      instruments.number(context, "beats", { min: 1, max: longest, format: "integer" }),
+      ui.number("beats", { min: 1, max: longest, format: "integer" }),
     ];
   },
 };

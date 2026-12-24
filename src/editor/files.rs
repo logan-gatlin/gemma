@@ -493,7 +493,6 @@ mod tests {
         catalog::Destination,
         controls::{Controls, Field, Input, Target},
         disk::{pace, rounds::Rounds},
-        display::Control,
         playback::Command,
         sources::Paths,
         worker::Edit,
@@ -536,7 +535,7 @@ mod tests {
         }
 
         async fn next(&mut self) -> Reply {
-            self.worker.request_view(vec![], None, None, false);
+            self.worker.request_view(vec![], None, false);
             tokio::time::timeout(Duration::from_secs(20), self.events.next())
                 .await
                 .expect("worker timed out")
@@ -732,7 +731,7 @@ mod tests {
             let watched = [Some(nodes), file].into_iter().flatten();
             let watched: Vec<_> = watched.map(|path| Rounds::of(&path)).collect();
             let end = Instant::now() + Duration::from_millis(700);
-            self.worker.request_view(vec![], None, None, false);
+            self.worker.request_view(vec![], None, false);
             while Instant::now() < end {
                 let looked = watched.iter().all(|watched| watched.passed() >= 3);
                 let over = looked && self.worker.quiet();
@@ -741,7 +740,7 @@ mod tests {
                     Ok(reply) => self.take(reply.expect("worker closed")),
                     Err(_) if over => return,
                     Err(_) => {
-                        self.worker.request_view(vec![], None, None, false);
+                        self.worker.request_view(vec![], None, false);
                     }
                 }
             }
@@ -749,11 +748,8 @@ mod tests {
     }
 
     fn number() -> Input {
-        let control = Control {
-            binding: "value".into(),
-            ..Default::default()
-        };
-        Input::Field(Field::number("g", &control))
+        let rules = Some(json!({}));
+        Input::Field(Field::new(Target::new("g", "value"), String::new(), rules))
     }
 
     fn at_place(x: i32, y: i32) -> Layout {

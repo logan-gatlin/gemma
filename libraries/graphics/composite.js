@@ -54,7 +54,7 @@ export default {
     const { foreground, background } = context.ports;
     return [
       monitors(context, { foreground: foreground.value, background: background.value }),
-      instruments.scaleField(context, "opacity", { width: 310, format: "percentage", min: 0, max: 1, span: [0, 1] }),
+      ui.number("opacity", { format: "percentage", min: 0, max: 1, span: [0, 1] }),
       ui.select("mode", { options: modes, color: instruments.amber }),
     ];
   },

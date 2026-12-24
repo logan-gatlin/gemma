@@ -105,7 +105,7 @@ export default {
       ui.ports(face, { output: "path" }),
       instruments.bank("shape", names, { labels: names.map(name => shapes[name].print) }),
       ui.column([
-        ui.ports(ui.column(["X", "Y"].map((label, i) => ui.number("position", { path: [i], label, step: 10 }))), { input: "position" }),
+        ui.vector("position", ["X", "Y"], { step: 10 }),
         ui.number("width", { step: 10 }),
         ui.number("height", { step: 10 }),
         ui.number("corner", { step: 5, min: 0 }),

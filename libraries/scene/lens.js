@@ -31,25 +31,9 @@ function barrel(context, settings) {
     p.lip(0, 0, ringWidth, 66);
   });
   if (!locked) ring.cursor("ew-resize").onDrag(ui.action("focus", { key }));
-  const field = (name, bounds) => ui.ports(instruments.numberFace(context, name,
-    { width: fields, height: 33, inlineEntry: true, ...bounds }, (p, r) => {
-      p.well(0, 0, fields, 33);
-      p.number(r.value, { x: 10, width: fields - 20, size: 15, slots: 1, compact: true, color: r.color,
-        unit: name === "angle" ? "°" : "", entry: r.entry });
-    }), { input: name });
-  return ui.row([ui.column([field("angle", { min: 1, max: 179, step: 1 }),
-    field("height", { min: 0.001 })], { gap: "joined" }), ui.fixed(ringWidth, 66, ring)]);
-}
-
-function pair(context, key, labels, bounds) {
-  return ui.ports(ui.row(labels.map((label, i) => instruments.numberFace(context, key, {
-    width: width / 2, height: 34, inlineEntry: true, path: [i], ...bounds[i],
-    step: key === "frame" ? 1 : 0.01,
-  }, (p, r) => {
-    p.well(0, 0, width / 2, 34);
-    p.text(10, 22, label, instruments.low, 12, "start");
-    p.number(r.value, { x: 55, width: 76, size: 15, slots: 1, compact: true, color: r.color, entry: r.entry });
-  })), { gap: "joined" }), { input: key });
+  const window = { width: fields, height: 33 };
+  return ui.row([ui.column([ui.number("angle", { ...window, unit: "°", min: 1, max: 179, step: 1 }),
+    ui.number("height", { ...window, min: 0.001 })], { gap: "joined" }), ui.fixed(ringWidth, 66, ring)]);
 }
 
 export default {
@@ -94,8 +78,11 @@ export default {
     return [
       instruments.bank("projection", lenses),
       ui.ports(barrel(context, settings), { output: "lens" }),
-      pair(context, "frame", ["Width", "Height"], [{ min: 0.001 }, { min: 0.001 }]),
-      pair(context, "clip", ["Near", "Far"], [{ min: least, max: Math.max(least, far * (1 - 1e-9)) }, { min: near * (1 + 1e-9) }]),
+      ui.vector("frame", ["Width", "Height"], { min: 0.001, step: 1 }),
+      ui.ports(ui.row([
+        ui.number("clip", { path: [0], label: "Near", min: least, max: Math.max(least, far * (1 - 1e-9)), step: 0.01 }),
+        ui.number("clip", { path: [1], label: "Far", min: near * (1 + 1e-9), step: 0.01 }),
+      ], { gap: "joined" }), { input: "clip" }),
     ];
   },
 };

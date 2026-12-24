@@ -54,8 +54,8 @@ export default {
       ui.ports(reading(size ? size.width + " × " + size.height : "Solid", !!size),
         { input: "image", output: "material" }),
       ui.ports(reading(shader.value ? program(shader.value.source).title ?? "WGSL code" : "Lit by scene", !!shader.value), { input: "shader" }),
-      ui.number("roughness", { format: "percentage", min: 0, max: 1 }),
-      ui.number("metal", { format: "percentage", min: 0, max: 1 }),
+      ui.number("roughness", { format: "percentage", min: 0, max: 1, span: [0, 1] }),
+      ui.number("metal", { format: "percentage", min: 0, max: 1, span: [0, 1] }),
       ui.ports(surroundings(environment.value), { input: "environment" }),
       instruments.bank("alpha", ["Cutout", "Blend"]),
     ];

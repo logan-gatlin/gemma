@@ -48,6 +48,12 @@ const instruments = (() => {
     });
   }
 
+  function slip(draw, x, y, w, h, r = corners.control) {
+    draw.rect(x, y, w, h, { radius: r, fill: linear("#59656a", "#ffffff") });
+    draw.rect(x + 1, y + 1, w - 2, h - 2, { radius: r - 1, fill: "#fffdf3" });
+    draw.rect(x + 1, y + 1, w - 2, 5, { radius: r - 1, fill: linear("#0b101338", "#0b101300") });
+  }
+
   function glow(key, on, color, blur, strength) {
     const share = travel("glow:" + key, on ? strength : 0, on ? 0 : 260);
     return share ? { shadow: { color: gp.fade(color, share), blur } } : {};
@@ -119,9 +125,10 @@ const instruments = (() => {
     const ways = ([x, y], r, color) => [1, -1].forEach(side => head([x + side * (r + 2.5), y], side > 0 ? 0 : Math.PI, color));
     const p = {
       draw, width, height, text, note, rail, veil, path, line, trace, graticule, span, head, ways,
-      number: (value, options) => paintNumber({ width, height, text, line }, value, options),
+      number: (value, options) => paintNumber({ draw, width, height }, value, options),
       lamp: (...args) => lamp(draw, ...args),
       well: (...args) => well(draw, ...args),
+      slip: (...args) => slip(draw, ...args),
       ...materials({ draw, path, line }),
     };
     return Object.assign(p, on(p));
@@ -161,19 +168,18 @@ const instruments = (() => {
   }
 
   function knob(binding, value, { min, max, step = 0.1 } = {}) {
-    const size = 82, x = size / 2, r = x - 12, cap = r * 0.72, live = Number.isFinite(value), { PI } = Math;
-    const bounded = min != null && max != null, turn = share => PI * (bounded ? 1.25 - 1.5 * share : 0.5 - 2 * share);
+    const bounded = min != null && max != null, size = 82, x = size / 2, r = bounded ? x - 12 : x - 10, cap = r * 0.72;
+    const live = Number.isFinite(value), { PI } = Math, turn = share => PI * (bounded ? 1.25 - 1.5 * share : 0.5 - 2 * share);
     const point = (angle, reach) => [x + reach * Math.cos(angle), x - reach * Math.sin(angle)];
     const spoke = (angle, from, to) => gp.trail([point(angle, from), point(angle, to)]);
     const panel = face(size, size, p => {
-      const { draw, line, path } = p, [count, group] = bounded ? [20, 5] : [30, 3];
+      const { draw, line, path } = p;
       const angle = live ? turn(bounded ? clamp((value - min) / (max - min)) : value % 10 / 10) : null;
-      const marks = Array.from({ length: count + bounded }, (_, i) => i), spokes = Array.from({ length: 32 }, (_, i) => i / 16 * PI);
-      const print = (list, reach) => list.map(i => spoke(turn(i / count), r + 5, r + reach)).join("");
-      path(print(marks.filter(i => i % group), 8), "#737a7c", 1.1);
-      path(print(marks.filter(i => i % group === 0), 11), ink, 1.8);
+      const spokes = Array.from({ length: 32 }, (_, i) => i / 16 * PI);
+      if (bounded) for (const [every, reach, color, weight] of [[1, 8, "#737a7c", 1.1], [5, 11, ink, 1.8]])
+        path(Array.from({ length: 21 }, (_, i) => i).filter(i => i % 5 === 0 === every > 1).map(i => spoke(turn(i / 20), r + 5, r + reach)).join(""), color, weight);
       draw.circle(x, x, r + 2, { fill: linear("#5d6162", "#ffffff") });
-      draw.circle(x, x, r, { fill: "#171c1f", shadow: { y: 3, blur: 5, color: "#1013179c" } });
+      draw.circle(x, x, r, { fill: "#171c1f", shadow: { y: 2.5, blur: 3.5, color: "#101317a8" } });
       draw.circle(x, x - 1, r - 1, { fill: linear("#53595d", "#13191b") });
       path(spokes.map(at => spoke(at + (angle ?? 0), r * 0.79, r - 1.7)).join(""), "#0a101380", 1.4);
       draw.circle(x, x, r * 0.84, { fill: linear("#171b1f", "#53595b") });
@@ -246,86 +252,69 @@ const instruments = (() => {
     }));
   }
 
-  function reading(key, field, options) {
-    const { unit = "", format = options.profile ?? "default" } = options;
-    return ui.readout(ui.input(key), { ...field, unit, format });
-  }
-  function incoming(key, label, options = {}) {
-    return ui.ports(reading(key, { label }, options), { input: key });
-  }
-  function field(context, control, label = control.label) {
-    const key = control.binding;
-    if (Object.hasOwn(context.config, key) && control.type === "number")
-      return control;
-    return context.ports[key]?.connected ? incoming(key, label ?? key, control) : control;
-  }
-  function number(context, key, options = {}) {
-    if (typeof context === "string") return ui.number(context, key);
-    return field(context, ui.number(key, options));
-  }
-  function numberFace(context, key, options, paint) {
-    const { width = fieldSize.width, height = 44, header = 0, port, ...settings } = options;
-    if (typeof paint !== "function") throw TypeError("Expected a number face painter");
-    if ("inlineEntry" in settings && typeof settings.inlineEntry !== "boolean")
-      throw TypeError("Expected a boolean inlineEntry option");
-    if (!Number.isFinite(header) || header < 0 || height - header < fieldSize.height)
-      throw RangeError("A number face needs room for a field below its header");
-    const control = ui.number(key, { ...settings, standalone: true }), { ports } = context;
-    const shown = ports[port]?.connected ?? false, connected = shown || (ports[key]?.connected ?? false);
-    const held = connected ? ports[key].value : context.config[key], value = Number.isFinite(held) ? held : valueAt(held, control.path);
-    const { text, unit } = formatField(control.profile, value, control, connected);
-    const center = (header + height) / 2;
-    const color = value == null ? dim : connected ? mint : amber;
-    const draft = context.entry;
-    let entryStops;
-    const entry = settings.inlineEntry && !connected && draft?.key === key &&
-      (draft.path ?? "") === (control.path ?? "") ? inlineNumberEntry(draft, stops => { entryStops = stops; }) : null;
-    const panel = painted(width, height, p => paint(p, { value, text, unit, connected, color, center, entry }));
-    if (shown) return ui.fixed(width, height, panel);
+  const edge = 10, grounds = {
+    glass: { cut: well, ink: mint, quiet: low, axes: axisGlow, marks: ["#48605e", low], needle: mint },
+    paper: { cut: slip, ink, quiet: legend, axes: axisInk, marks: ["#aca892", "#47463c"], needle: "#d83a26" },
+  };
+  const inkOf = (value, live) => value == null ? dim : grounds[live ? "glass" : "paper"].ink;
+  function figure(value, { unit, format, size, room, right, color, quiet, live, field }) {
+    const least = live ? 11 : 8, tail = formatNumber(format, value, { unit }).unit;
+    const cells = Math.floor((room - (tail ? unitGap + least * unitShare * prints.measure(tail) : 0)) / (0.648 * least) - 0.5);
+    const digits = Math.min(15, Math.max(4, cells, Math.min(8, String(Math.trunc(value ?? 0)).length)));
+    const print = formatNumber(format, value, { unit, compact: !live, places: !live ? 4 : format === "percentage" ? 1 : 3, digits });
+    const type = fitNumber(print.text, print.unit, size, room), small = gp.round(Math.min(14, unitShare * type));
+    const suffix = {
+      text: print.unit,
+      style: {
+        inset: { top: length(gp.round(0.364 * (type - small))) }, margin: { left: length(unitGap) }, text: { color: quiet, font_size: length(small) },
+      },
+    };
     return {
-      ...control, face: panel.build(width, height).canvas, faceHeader: header,
-      ...(entryStops && { entryStops }),
-      middle: center / height,
+      text: print.text,
+      style: {
+        position: "Absolute", inset: edges(0), padding: { left: length(right - room), right: length(edge) },
+        display: "Flex", align_items: "Center", justify_content: "End", ...(field === null && { mouse_cursor: "OperationNotAllowed" }),
+        text: { color, font_size: length(type), white_space: "Nowrap", font_features: { tnum: 1 } },
+      },
+      ...(field && { edit: { ...field, text: print.edit } }),
+      ...(print.unit && { children: [suffix] }),
     };
   }
-  function scaleField(context, key, { label, width = fieldSize.width, span, pitch = 1, ...options } = {}) {
-    const height = 32, left = label ? 20 + 8 * label.length : 12, right = width - 96;
-    const paint = (p, { value, connected, entry, text, unit }) => {
-      const { draw, line } = p, live = Number.isFinite(value);
-      draw.rect(0, 1.5, width, height - 3, { radius: 4, fill: "#eceadf", stroke: "#8b928e", strokeWidth: 1 });
-      if (label) p.text(10, 21, label, ink, 13, "start");
-      if (right > left + 25) {
-        const length = right - left, middle = (left + right) / 2;
-        const x = span && live ? left + length * clamp((value - span[0]) / (span[1] - span[0])) : middle;
-        const spacing = span ? length / 20 : 5;
-        const origin = span ? left : middle - (live ? value % (pitch * 10) / pitch * spacing : 0);
-        let marks = "";
-        for (let i = Math.ceil((left - origin) / spacing); i <= (right - origin) / spacing + 1e-8; i++) {
-          const h = i % 5 ? 5 : 10;
-          marks += `M${gp.point([origin + i * spacing, 23])}v-${h}`;
-        }
-        p.path(marks, live ? "#69695f" : "#b4bbb8", 1);
-        if (live) {
-          const color = connected ? "#167863" : "#b23b23";
-          line(x, 11, x, 24, color, 1.6);
-          draw.path(`M${x - 3.4} 7h6.8L${x} 12Z`, { fill: color });
-        }
-      }
-      const box = width - 85;
-      draw.rect(box, 4, 80, 24, { radius: 3, fill: connected ? "#c3d9d2" : "#fffdf3",
-        stroke: entry ? "#b23b23" : "#b4b7ad" });
-      p.number(value, { x: box + 5, width: 70, slots: 1, size: 15, compact: true, unit, unitColor: ink,
-        color: connected ? "#145947" : ink, token: text, entry });
-    };
-    return numberFace(context, key, { width, height, inlineEntry: true, ...options }, paint);
+  function ruler(draw, from, to, middle, share, { marks, needle }) {
+    const parts = to - from < 90 ? 10 : 20, at = i => gp.round(from + (to - from) * i / parts), lines = ["", ""];
+    for (let i = 0; i <= parts; i++) lines[share !== null && i <= share * parts + 1e-9 ? 1 : 0] += `M${at(i)} ${middle + 6}v-${i % 5 ? 5 : 9}`;
+    lines.forEach((d, i) => { if (d) draw.path(d, { stroke: marks[i], strokeWidth: 1.1 }); });
+    if (share !== null) draw.line(at(share * parts), middle - 7, at(share * parts), middle + 8, { color: needle, width: 2, round: true });
   }
-  function encoder(context, key, { output = key, ...options } = {}) {
-    const { min, max, step = 0.025 } = options;
-    const controls = ui.row([
-      knob(key, sample(context, key), { min, max, step }),
-      ui.number(key, { ...options, standalone: true }),
-    ]);
-    return ui.ports(controls, output ? { output } : { input: key });
+  function pane(value, field, look) {
+    const { width = fieldSize.width, height = fieldSize.height, size = 15, label = "", sign, span, note, shape } = look;
+    const shown = value ?? note, words = shown != null && !Number.isFinite(shown), middle = height / 2, live = !field;
+    const ground = grounds[live ? "glass" : "paper"], color = value == null && note ? low : inkOf(value, live);
+    const long = labelSize * prints.measure(label), above = width >= fieldSize.width && long > width / 2 - edge, tag = above ? 0 : Math.min(long, width / 2 - edge);
+    const left = look.inset ?? (tag ? edge + tag + labelGap : edge), end = width - 80, right = width - edge;
+    const from = left + 2, to = end - 8, ruled = span && to - from >= 40, room = ruled ? right - end : right - left;
+    const { canvas, children = [] } = gp.canvas(({ draw }) => {
+      ground.cut(draw, 0, 0, width, height);
+      if (tag) paintLabel(draw, edge, middle + 0.364 * size, label, { ...ground, space: tag + 4 });
+      if (sign) draw.commands.push(...sign);
+      if (ruled) ruler(draw, from, to, middle, Number.isFinite(value) ? clamp((value - span[0]) / (span[1] - span[0])) : null, ground);
+      if (words) tools({ draw, width, height }).value(shown, { x: right - room, y: middle, width: room, size, color, shape });
+    }, { width, height }).build(width, height);
+    if (!words) children.push(figure(value, { ...look, size, room, right, color, quiet: ground.quiet, live, field }));
+    if (ruled && field) {
+      children.push({
+        style: {
+          position: "Absolute", inset: { left: 100 * from / width + "%", top: length(0), bottom: length(0) },
+          size: { width: 100 * (to - from) / width + "%" }, mouse_cursor: "ResizeLeftRight",
+        },
+        drag: { ...ui.slide(field.binding, { min: span[0], max: span[1], step: field.rules.step ?? (look.format === "integer" ? 1 : (span[1] - span[0]) / 100) }), path: field.path },
+      });
+    }
+    return { type: "surface", width, height, grow: true, ...(above && { label }), ...(look.unused && { unused: true }), root: { canvas, children } };
+  }
+  function encoder(context, key, { value = sample(context, key), unit, ...rules } = {}) {
+    const { min, max, step = 0.025 } = rules, from = Number.isFinite(value) ? value : undefined;
+    return ui.row([knob(key, value, { min, max, step }), ui.number(key, { ...rules, unit, from, label: "", width: 123, height: 43, size: 22 })]);
   }
   function addInput(input) {
     return ui.ports(ui.field(gp.row()), { input });
@@ -411,7 +400,6 @@ const instruments = (() => {
 
   return Object.freeze({
     jack, ink, legend, ivory, glass, paper, clear, mint, amber, red, low, dim, grid, axisInk, axisGlow, tone, tint, sample, travel, glow, magnifier, colorHex: hexColor,
-    face, portCap, screen, knob, mount, number, numberFace, scaleField, readout: numericReadout, formatNumber,
-    encoder, incoming, addInput, bank, springKeys, fileLine, sendLamp, sheets, fader, slideFader, colorLamp, colorField: colors.field, colorWheel: colors.wheel, opacityFace: colors.opacity, opacityAt: colors.slide, readHex: colors.read, splitColor: colors.split, joinColor: colors.join, moveColor: colors.moved, ...pictures(), ...reels(), ...pianos(), ...prints,
+    face, painted, portCap, screen, pane, inkOf, mount, formatNumber, encoder, addInput, bank, springKeys, fileLine, sendLamp, sheets, fader, slideFader, colorLamp, colorField: colors.field, colorWheel: colors.wheel, opacityFace: colors.opacity, opacityAt: colors.slide, readHex: colors.read, splitColor: colors.split, joinColor: colors.join, moveColor: colors.moved, ...pictures(), ...reels(), ...pianos(), ...prints,
   });
 })();

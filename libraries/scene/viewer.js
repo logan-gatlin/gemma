@@ -2,7 +2,7 @@ import { gp, instruments, readBuffer, ui, vectors } from "@gemma/core";
 import { behind, counts, orbit, scaleBar, shade, turned } from "./orbit.js";
 import { surfacePoints } from "./surface.js";
 
-export const width = 290;
+const width = 290;
 const height = 254, center = [width / 2, 121], jack = 72;
 const { dot, plus } = vectors;
 
@@ -85,7 +85,7 @@ export function viewer(context, { mesh, flat, effective }) {
       if (long < 19) return;
       draw.rect(x - 27, y - 9, 54, 18, { radius: 3, fill: instruments.glass, stroke: color });
       text(x - 22, y + 4, "WHD"[axis], color, 11, "start");
-      p.number(sizes[axis], { x: x - 10, y, width: 33, color: ivory, compact: true, slots: 1, size: 12, digits: 4 });
+      p.number(sizes[axis], { x: x - 10, y, width: 33, color: ivory, compact: true, size: 12, digits: 4 });
     };
   }
 

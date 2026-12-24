@@ -2,7 +2,7 @@ import { choice, input, instruments, number, plural, ui, vectors } from "@gemma/
 import { stepsOf, Surface } from "./surface.js";
 import { angles, home } from "./orbit.js";
 import { knot, path, rectangle } from "@gemma/graphics";
-import { glassWidth, grasp, lookAround, solidGlass } from "./solid-view.js";
+import { grasp, lookAround, solidGlass } from "./solid-view.js";
 import { kept, rails, sections, sweep } from "./solids.js";
 import { die, dieFace, guides, lookAt, paintSweep } from "./sweep-view.js";
 import { fits } from "./trace.js";
@@ -108,18 +108,13 @@ export default {
         ui.column([
           ui.ports(ui.labelValue("", !profile || preview ? "—" : profile.contours.length === 1
             ? profile.contours[0].closed ? "Closed" : "Open" : plural(profile.contours.length, "contour")), { input: "profile" }),
-          instruments.scaleField(context, "roll", { width: glassWidth - die - 7, unit: "°", step: 1, pitch: 5 }),
+          ui.number("roll", { unit: "°", step: 1 }),
         ], { gap: "tight" }),
         ui.fixed(die, die, dieFace(config, profile, roll, ports.roll.connected).cursor("grab").onDrag(ui.action("turnDie"))),
       ]),
-      ui.column([
-        ...["start", "end"].map(key => instruments.scaleField(context, key,
-          { width: glassWidth, format: "percentage", min: 0, max: 1, span: [0, 1] })),
-        instruments.scaleField(context, "divisions", {
-          width: glassWidth, min: 1, max: 32, format: "integer", span: [1, 32],
-        }),
-      ], { gap: "joined" }),
-      instruments.bank("join", Object.keys(joins), { label: "Corners", labels: Object.values(joins), width: glassWidth }),
+      ...["start", "end"].map(key => ui.number(key, { format: "percentage", min: 0, max: 1, span: [0, 1] })),
+      ui.number("divisions", { format: "integer", min: 1, max: 32, span: [1, 32] }),
+      instruments.bank("join", Object.keys(joins), { label: "Corners", labels: Object.values(joins) }),
     ];
   },
 };

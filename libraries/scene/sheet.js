@@ -135,7 +135,7 @@ export function sheet({ position, rotation, scale, pivot, connected, square: cho
       for (const [cx, cy] of edge) line(cx - outward[0] * 4, cy - outward[1] * 4, cx + outward[0] * 4, cy + outward[1] * 4, axisInk[i], 1.2);
       if (Math.hypot(center[0] - x, center[1] - y) > 16) {
         draw.rect(center[0] - 14, center[1] - 7, 28, 14, { radius: 3, fill: "#fffdf3ed" });
-        p.number(uniform[i], { x: center[0] - 13, y: center[1], width: 26, align: "center", size: 11, slots: 1, digits: 3, compact: true, color: axisInk[i] });
+        p.number(uniform[i], { x: center[0] - 13, y: center[1], width: 26, align: "middle", size: 11, digits: 3, compact: true, color: axisInk[i] });
       }
     }
     const grip = (sx, sy, red) => {
@@ -148,7 +148,7 @@ export function sheet({ position, rotation, scale, pivot, connected, square: cho
     grip(ux, uy, true);
     const [ax, ay] = angleTag;
     draw.rect(ax - 18, ay - 9, 36, 18, { radius: 4, fill: "#fffdf2", stroke: "#8b8d81" });
-    p.number(rotation, { x: ax - 16, y: ay, width: 32, size: 11, slots: 1, digits: 4, compact: true, unit: "°", color: "#98351e", unitColor: "#98351e" });
+    p.number(rotation, { x: ax - 16, y: ay, width: 32, size: 11, digits: 4, compact: true, unit: "°", color: "#98351e" });
 
     if (!locked.scale) {
       const [cx, cy] = card([1, 1]);

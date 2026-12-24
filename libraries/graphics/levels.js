@@ -85,13 +85,10 @@ export default {
       }
     });
     if (known && !keys.every(key => ports[key].connected)) scope.cursor("ew-resize").onDrag(ui.action("slide"));
-    const field = (key, i) => ui.ports(instruments.numberFace(context, key, {
-      width: rail, height: row, inlineEntry: true, step: 0.01, ...key === "gamma" && { min: 1 / steepest, max: steepest },
-    }, (p, { value, color, entry }) => {
-      p.well(0, 0, rail, row);
-      if (!entry) p.draw.path("M10 27L16 16L22 27Z", { fill: shades[i], stroke: "#a9b7b7", strokeWidth: 1 });
-      p.number(value, { x: entry ? 9 : 28, width: rail - (entry ? 18 : 37), size: 14, slots: 1, compact: true, color, entry });
-    }), { input: key });
+    const field = (key, i) => ui.number(key, {
+      width: rail, height: row, inset: 26, step: 0.01, ...key === "gamma" && { min: 1 / steepest, max: steepest },
+      sign: ({ draw, height }, { color }) => draw.path(`M10 ${height / 2 + 6}l6 -11l6 11Z`, { fill: shades[i], stroke: color, strokeWidth: 1.2 }),
+    });
     return [
       ui.ports(instruments.picturePanel(output("image")), { input: "image", output: "image" }),
       ui.row([ui.column(keys.map(field), { gap: "joined" }), ui.fixed(chart.width, chart.height, scope)], { gap: "joined" }),

@@ -618,7 +618,7 @@ mod tests {
 
         async fn until(&mut self, done: impl Fn(&Self) -> bool) {
             while !done(self) {
-                self.worker.request_view(vec![], None, None, false);
+                self.worker.request_view(vec![], None, false);
                 self.step().await;
             }
         }

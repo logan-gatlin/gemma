@@ -67,7 +67,7 @@ export default {
     return [
       instruments.mount(ui.fixed(width, height, panel), { position: middle }, { sound: middle, length: height - 12 }),
       instruments.fileLine(context, "path", { width, press: ui.file("path", kinds) }),
-      instruments.bank("loop", [false, true], { labels: ["Once", "Loop"], width }),
+      instruments.bank("loop", [false, true], { labels: ["Once", "Loop"] }),
     ];
   },
 };

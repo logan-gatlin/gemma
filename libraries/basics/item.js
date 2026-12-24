@@ -60,7 +60,7 @@ export default {
     if (free) row.cursor("ew-resize").onDrag(ui.action("roll"));
     return [
       instruments.mount(ui.fixed(width, height, row), { list: 76 }, { item: 23 }),
-      instruments.number(context, "position", { format: "integer", step: 1 }),
+      ui.number("position", { format: "integer", step: 1 }),
     ];
   },
 };

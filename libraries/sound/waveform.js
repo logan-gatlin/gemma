@@ -77,8 +77,8 @@ export default {
     });
     return [
       instruments.mount(ui.fixed(width, 2 * lane, panel), { sound: lane }, { left: lane / 2, right: 1.5 * lane }),
-      instruments.number(context, "duration", { compact: true, min: 0.001, max: longest, format: "duration" }),
-      instruments.number(context, "count", { compact: true, min: 1, max: most, format: "integer" }),
+      ui.number("duration", { format: "duration", min: 0.001, max: longest }),
+      ui.number("count", { format: "integer", min: 1, max: most }),
     ];
   },
 };

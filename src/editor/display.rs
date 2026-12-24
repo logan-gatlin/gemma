@@ -1,7 +1,7 @@
 use super::{
     layout::PREVIEW_ROWS,
     parts::Part,
-    surface::{Drawing, Primitive, Surface},
+    surface::{Primitive, Surface},
 };
 use gemma::Values;
 use serde::{Deserialize, Deserializer};
@@ -214,7 +214,6 @@ pub struct Packing {
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum Widget {
     Surface(Surface),
-    Number(Control),
     TextLine {
         binding: String,
         #[serde(default)]
@@ -224,14 +223,6 @@ pub enum Widget {
         formatted: Option<String>,
         label: String,
         value: String,
-    },
-    Readout {
-        formatted: Option<String>,
-        #[serde(default)]
-        unit: String,
-        source: Source,
-        #[serde(default)]
-        label: String,
     },
     TextEditor {
         binding: String,
@@ -263,47 +254,6 @@ pub enum Widget {
         #[serde(flatten)]
         packing: Packing,
     },
-}
-
-#[derive(Clone, Default, Deserialize, PartialEq)]
-pub struct Control {
-    pub binding: String,
-    pub face: Option<Arc<Drawing>>,
-    #[serde(default, rename = "faceHeader")]
-    pub face_header: f32,
-    #[serde(default, rename = "inlineEntry")]
-    pub inline_entry: bool,
-    #[serde(default, rename = "entryStops")]
-    pub entry_stops: Vec<(usize, f32)>,
-    #[serde(default)]
-    pub path: String,
-    pub label: Option<String>,
-    pub min: Option<f64>,
-    pub max: Option<f64>,
-    pub step: Option<f64>,
-    pub from: Option<f64>,
-    #[serde(default)]
-    pub unit: String,
-    pub profile: Option<String>,
-    pub formatted: Option<String>,
-    #[serde(rename = "editText")]
-    pub edit_text: Option<String>,
-    #[serde(default)]
-    pub standalone: bool,
-    #[serde(default)]
-    pub compact: bool,
-    #[serde(default)]
-    pub precise: bool,
-}
-
-impl Control {
-    pub fn unit_space(&self) -> &str {
-        match self.profile.as_deref() {
-            Some("duration") => "min",
-            Some("percentage") => "%",
-            _ => &self.unit,
-        }
-    }
 }
 
 #[derive(Clone, Deserialize, PartialEq)]
@@ -454,14 +404,15 @@ impl Widget {
             ports += 1;
             inner = widget;
         }
-        ports > 0 || self.binding().is_some_and(|key| spec.unused.contains(key))
+        ports > 0
+            || matches!(inner, Self::Surface(surface) if surface.unused)
+            || self.binding().is_some_and(|key| spec.unused.contains(key))
     }
 
     pub fn binding(&self) -> Option<&str> {
         use Widget::*;
         match self {
             Surface(s) => s.binding.as_deref(),
-            Number(c) => Some(&c.binding),
             TextEditor { binding, .. } | TextLine { binding, .. } => Some(binding),
             _ => None,
         }
@@ -527,20 +478,7 @@ impl Widget {
                     && ((!a.root.has_anchors() && !b.root.has_anchors())
                         || a.root.same_layout(&b.root))
             }
-            (Number(a), Number(b)) => {
-                a.binding == b.binding
-                    && same_face_size(&a.face, &b.face)
-                    && a.face_header == b.face_header
-                    && a.compact == b.compact
-                    && a.standalone == b.standalone
-                    && a.precise == b.precise
-                    && a.label == b.label
-                    && a.profile == b.profile
-                    && a.unit_space() == b.unit_space()
-                    && (a.profile.as_deref() != Some("duration") || a.min == b.min)
-            }
-            (LabelValue { label: a, .. }, LabelValue { label: b, .. })
-            | (Readout { label: a, .. }, Readout { label: b, .. }) => a == b,
+            (LabelValue { label: a, .. }, LabelValue { label: b, .. }) => a == b,
             (
                 Ports {
                     widget: a,
@@ -584,11 +522,6 @@ impl Widget {
 
 fn same_layout(a: &[Widget], b: &[Widget]) -> bool {
     a.len() == b.len() && a.iter().zip(b).all(|(left, right)| left.same_layout(right))
-}
-
-fn same_face_size(a: &Option<Arc<Drawing>>, b: &Option<Arc<Drawing>>) -> bool {
-    let size = |face: &Arc<Drawing>| (face.width, face.height);
-    a.as_ref().map(size) == b.as_ref().map(size)
 }
 
 #[cfg(test)]

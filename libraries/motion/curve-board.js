@@ -135,28 +135,5 @@ export function passage(position, value) {
   })), { input: "position", output: "value", at: 21 / height });
 }
 
-export function coordinates(context, horizontal, vertical, nextPoint) {
-  const height = 38, badge = 66, half = (width - badge) / 2, { selected } = context.config;
-  const base = ({ draw, width }, left, right) => {
-    const x = left ? rim : 0, w = width - x - (right ? rim : 0);
-    draw.rect(0, 0, width, height, { radius: 6, fill: frame });
-    draw.rect(0, 0, width, height - 7, { fill: frame });
-    draw.rect(x, height - 8, w, 8, { fill: frame });
-    draw.rect(x, 0, w, height - rim, { fill: lcd });
-    draw.rect(x, 0, w, 1, { fill: ink });
-  };
-  const index = instruments.face(badge, height, p => {
-    base(p, true, false);
-    p.draw.rect(12, 6, 52, 21, { radius: 2, fill: ink });
-    p.text(38, 21, "Point " + selected, lcd, 12, "middle", 48);
-  }).cursor("pointer").onPress(nextPoint);
-  const field = (axis, [name, min, max]) => instruments.numberFace(context, "keys",
-    { width: half, height, path: [selected, name], min, max, step: 0.01, inlineEntry: true }, (p, { value, entry }) => {
-      base(p, false, axis === "Y");
-      p.text(20, 22, axis + "=", ink, 15, "start");
-      const size = 16, cells = entry && entry.text.length - (entry.text.includes(".") ? 0.5 : 0);
-      p.number(value, { x: 43, y: 16, slots: 5, size, color: ink, width: entry ? Math.min(68, Math.max(48, cells * size / 1.68)) : 48,
-        ...(entry && { entry, entryDigits: 9, markY: 26 }) });
-    });
-  return ui.row([ui.fixed(badge, height, index), field("X", horizontal), field("Y", vertical)], { gap: "joined" });
-}
+export const foot = () => ui.fixed(width, 8, instruments.painted(width, 8, ({ draw }) =>
+  draw.path(`M0 0H${width}V1A7 7 0 0 1 ${width - 7} 8H7A7 7 0 0 1 0 1Z`, { fill: frame })));

@@ -1,5 +1,5 @@
 import { array, gp, input, instruments, integer, mediaError, texture, ui, vector } from "@gemma/core";
-import { clip, grip, pair, pin } from "./board.js";
+import { clip, grip, pin } from "./board.js";
 import { pass } from "./pass.js";
 import { resample, taps } from "./resample.js";
 
@@ -79,13 +79,6 @@ function moved(point, { dx, dy, shift }, scale, corner) {
   });
 }
 
-const names = ["X", "Y"];
-const unmoved = point => ui.ports(ui.row(point.map((n, i) => ui.fixed(133, 34, instruments.face(133, 34, p => {
-  p.well(0, 0, 133, 34);
-  p.text(10, 22, names[i], instruments.low, 12, "start");
-  p.number(n, { x: 55, width: 67, size: 15, slots: 1, compact: true, color: instruments.amber, unit: "px" });
-}).fontFamily("Adwaita Sans").cursor("pointer").onPress(ui.action("begin")))), { gap: "joined" }), { input: "corners" });
-
 export default {
   name: "Corner Pin",
   description: "Pull a picture into place by its four corners, to project it onto a wall or an object",
@@ -116,7 +109,10 @@ export default {
       const by = moved([0, 0], { dx: dx * face.width / 26, dy: dy * face.height / 26, shift }, scaleOf(image.texture));
       return { corners: cornersOf(start.corners, image.texture).map(point => point.map((n, i) => n + by[i])) };
     },
-    begin: ({ config, inputs: { image } }) => image ? { corners: cornersOf(config.corners, image.texture) } : {},
+    place({ config, inputs: { image }, path: [i, axis], value }) {
+      const points = cornersOf(config.corners, image?.texture);
+      return { corners: points.with(i, points[i].with(axis, value)) };
+    },
   },
   display(context) {
     const { ports, output, config: { selected } } = context, image = ports.image.value, result = output("image"), locked = ports.corners.connected;
@@ -150,7 +146,7 @@ export default {
     });
     return [
       instruments.mount(panel, { image: center[1] }, { image: center[1] }),
-      shown && !given.length && !locked ? unmoved(points[selected]) : pair(context, "corners", names, { step: 1, unit: "px", path: [selected] }),
+      ui.vector("corners", ["X", "Y"], { path: [selected], from: points?.[selected], action: "place", step: 1, unit: "px" }),
     ];
   },
 };

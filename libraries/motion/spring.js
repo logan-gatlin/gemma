@@ -34,12 +34,12 @@ export default {
   display(context) {
     return [
       chase(context),
-      bent(context, "duration", { min: 0, format: "duration" }, (p, plot) => {
+      bent("duration", { min: 0, format: "duration" }, (p, plot) => {
         const reach = stretch(plot.value);
         draw(p, plot, t => 1 - swing({ gap: 1, speed: 0 }, 0, t / reach).gap);
         p.draw.circle(plot.x + plot.w * reach, plot.y, 3.6, { fill: plot.color });
       }),
-      bent(context, "bounce", { min: 0, max: 1, format: "percentage" }, (p, plot) => {
+      bent("bounce", { min: 0, max: 1, format: "percentage" }, (p, plot) => {
         const { x, y, w, h, value, color } = plot, turns = 2.5, middle = y + h / 2;
         p.line(x, middle, x + w, middle, instruments.dim);
         draw(p, plot, t => 0.5 - 0.5 * swing({ gap: 1, speed: 0 }, value, turns * t).gap);

@@ -20,7 +20,7 @@ mod preview;
 mod program;
 use bundle::hex;
 pub use bundle::{bun_command, carry_bun};
-pub use preview::{Ahead, Basis, NumberEntry, Presenter, PreviewFrame};
+pub use preview::{Ahead, Basis, Presenter, PreviewFrame};
 
 #[derive(Default)]
 struct State {

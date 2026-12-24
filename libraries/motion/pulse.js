@@ -19,7 +19,7 @@ export default {
     const swing = pendulum(context.output("value"), instruments.sample(context, "rate"), context.trace?.points.at(-1)[1] ?? 0);
     return [
       ui.ports(swing, { output: "value" }),
-      instruments.encoder(context, "rate", { min: 0, max: 2, step: 0.01, unit: "Hz", output: false }),
+      ui.ports(instruments.encoder(context, "rate", { min: 0, max: 2, step: 0.01, unit: "Hz" }), { input: "rate" }),
     ];
   },
 

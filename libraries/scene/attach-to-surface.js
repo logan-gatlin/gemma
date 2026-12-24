@@ -13,8 +13,7 @@ function spotted(faces, spot, fault) {
     if (fault || !spot) return p.text(10, 18.6, fault ?? "—", fault ? instruments.amber : instruments.dim, 13, "start", width - 20);
     p.text(10, 18.6, name, instruments.mint, 13, "start", 66);
     [["U", spot.u, 100], ["V", spot.v, 200]].forEach(([letter, value, x]) => {
-      p.text(x, 18.6, letter, instruments.low, 12, "start");
-      p.number(value, { x: x + 12, y: 14, width: 76, size: 15, digits: 4 });
+      p.number(value, { x, y: 14, width: 88, label: letter, size: 15, digits: 4 });
     });
   }, width);
 }
@@ -45,19 +44,16 @@ export default {
     const spot = known ? locate(mesh.faces, { face, u, v }) : null;
     const placed = !preview ? context.output("transform") : spot && angle !== null ? pose(mesh, spot, angle) : null;
     const fault = !known ? undefined : !spot ? "No face " + face : spot.lost ? "Off the surface" : placed || angle === null ? undefined : "Not on the mesh";
-    const setting = (key, options) => instruments.scaleField(context, key, { width, ...options });
     return [
       ui.ports(solid({
         mesh, view: config.view, height, placed, preview, chosen: spot?.face,
         held: locked("u") && locked("v"), fixed: locked("angle"),
       }), { input: "mesh" }),
       ui.ports(spotted(mesh?.faces, spot, fault), { output: "transform" }),
-      ui.column([
-        setting("face", { format: "integer" }),
-        setting("u", { step: 0.01, span: [0, 1] }),
-        setting("v", { step: 0.01, span: [0, 1] }),
-        setting("angle", { unit: "°", step: 1, pitch: 5 }),
-      ], { gap: "joined" }),
+      ui.number("face", { format: "integer" }),
+      ui.number("u", { step: 0.01, span: [0, 1] }),
+      ui.number("v", { step: 0.01, span: [0, 1] }),
+      ui.number("angle", { unit: "°", step: 1 }),
     ];
   },
 };

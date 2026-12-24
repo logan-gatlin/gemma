@@ -114,9 +114,8 @@ function register(p, camera, seen, verdict) {
   if (!seen) return [0, 1].forEach(row => word(row, "—")), p.lamp(left + 8, y(2), null, 6), word(2, verdict ?? "—");
   const { position, depth, state } = seen;
   fromMiddle(camera, position).forEach((n, i) => {
-    const x = left + i * (right - left) / 2;
-    p.text(x + (i ? 10 : 0), y(0) + 5, "XY"[i], low, 12, "start");
-    p.number(n, { x: x + (i ? 22 : 12), y: y(0), width: (right - left) / 2 - (i ? 22 : 12), size: 15, digits: 5 });
+    const half = (right - left) / 2, inset = i ? 10 : 0;
+    p.number(n, { x: left + i * half + inset, y: y(0), width: half - inset, label: "XY"[i], size: 15, digits: 5 });
   });
   p.number(depth, { x: left, y: y(1), width: right - left, size: 15, digits: 8 });
   const on = state === "visible";

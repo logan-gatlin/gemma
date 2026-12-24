@@ -1,5 +1,4 @@
 import { choice, gp, input, instruments, mediaError, texture, ui, union, vector } from "@gemma/core";
-import { pair } from "./board.js";
 import { resample } from "./resample.js";
 
 const { abs, max, min, round } = Math;
@@ -84,9 +83,9 @@ export default {
     return [
       ui.ports(face, { input: "image", output: "image" }),
       size?.texture ? ui.ports(ui.labelValue("", instruments.extent(size)), { input: "size" })
-        : pair(context, "size", ["Width", "Height"], { step: 1, min: 1, max: most }),
+        : ui.vector("size", ["Width", "Height"], { step: 1, min: 1, max: most }),
       instruments.bank("fit", modes, { labels: ["Whole", "Fill", "Stretch", "Keep"] }),
-      pair(context, "align", ["Across", "Up"], { step: 0.1, min: -1, max: 1 }),
+      ui.vector("align", ["Across", "Up"], { step: 0.1, min: -1, max: 1 }),
     ];
   },
 };

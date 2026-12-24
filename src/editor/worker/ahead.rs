@@ -1,5 +1,5 @@
 use super::{EDIT_ACTION, Edit, Job, Painter, Replies, Reply, State, Worker};
-use crate::editor::{controls::NumberDraft, display::Display};
+use crate::editor::display::Display;
 use serde_json::{Value, json};
 use std::{
     collections::BTreeMap,
@@ -17,7 +17,6 @@ type Step = (Option<String>, Value);
 pub(super) struct Request {
     number: u64,
     basis: gemma::Basis,
-    entry: Option<NumberDraft>,
     ahead: gemma::Ahead,
 }
 
@@ -120,7 +119,6 @@ impl Worker {
         let request = Request {
             number,
             basis,
-            entry: self.entry.clone(),
             ahead: gemma::Ahead {
                 begin: std::mem::take(&mut self.lead.begin),
                 steps: std::mem::take(&mut self.lead.steps),
@@ -206,9 +204,6 @@ pub(super) fn start(requests: mpsc::Receiver<Request>, replies: &Replies) {
                         continue;
                     }
                 };
-                painter.presenter.entry_selection =
-                    request.entry.as_ref().map(|draft| draft.selection);
-                painter.presenter.entry = request.entry.map(|draft| draft.entry);
                 painter.presenter.motion = crate::editor::motion::enabled();
                 let frame = painter.presenter.steer(request.basis, &request.ahead);
                 let displays = frame.ok().and_then(|frame| {

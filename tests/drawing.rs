@@ -1185,7 +1185,7 @@ async fn a_cable_moves_the_points_of_a_curve_and_leaves_its_bends() {
     let ids = ["n".to_string()];
     let display = look(&mut hand.live, &ids, None).displays["n"].clone();
     assert_eq!(display["error"], Value::Null, "{display}");
-    assert!(display.to_string().contains(r#""formatted":"200.000""#));
+    assert!(display.to_string().contains(r#""text":"200.000""#));
 }
 
 #[tokio::test]

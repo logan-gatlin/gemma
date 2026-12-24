@@ -17,6 +17,8 @@ pub struct Surface {
     pub height: f32,
     #[serde(default)]
     pub grow: bool,
+    #[serde(default)]
+    pub unused: bool,
     pub binding: Option<String>,
     pub keys: Option<KeyBank>,
     pub label: Option<String>,
@@ -254,6 +256,8 @@ impl Press {
 pub enum Drag {
     Slide {
         binding: String,
+        #[serde(default)]
+        path: String,
         rules: Value,
     },
     Scrub {
@@ -548,6 +552,8 @@ pub enum Command {
         max_width: Option<f32>,
         #[serde(default)]
         bold: bool,
+        #[serde(default)]
+        digits: bool,
         #[serde(default)]
         align: Align,
     },

@@ -150,7 +150,7 @@ export function stage({ position, rotation, scale, pivot, connected, square: cho
       for (const { axis, tip, center: [cx, cy] } of tags) {
         line(...tip, cx, cy, colors[axis] + "90", 1);
         draw.rect(cx - 17, cy - 9, 34, 18, { radius: 3, fill: "#fffdf2", stroke: colors[axis] });
-        p.number(uniform[axis], { x: cx - 15, y: cy, width: 30, color: colors[axis], align: "center", size: 12, slots: 1, compact: true, digits: 4 });
+        p.number(uniform[axis], { x: cx - 15, y: cy, width: 30, color: colors[axis], align: "middle", size: 12, compact: true, digits: 4 });
       }
       const bead = ([cx, cy], r, color, on) => {
         draw.circle(cx, cy, r + 1.4, { fill: "#0c1517" });

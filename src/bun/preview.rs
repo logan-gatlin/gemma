@@ -298,24 +298,12 @@ struct Shown {
 
 type PaintedRow<'a> = (&'a str, &'a RawValue, Vec<(u64, u64)>, bool);
 
-#[derive(Clone, PartialEq, Serialize)]
-pub struct NumberEntry {
-    pub node: String,
-    pub key: String,
-    pub path: String,
-    pub text: String,
-    pub selected: bool,
-}
-
 #[derive(Serialize)]
 struct Paint<'a> {
     fresh: bool,
     whole: bool,
     tick: &'a RawValue,
     playhead: Option<f64>,
-    entry: Option<&'a NumberEntry>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    entry_selection: Option<[usize; 2]>,
     motion: bool,
     visible: Vec<&'a str>,
     rows: Vec<PaintedRow<'a>>,
@@ -338,8 +326,6 @@ struct Painted {
 
 #[derive(Default)]
 pub struct Presenter {
-    pub entry: Option<NumberEntry>,
-    pub entry_selection: Option<[usize; 2]>,
     pub motion: bool,
     runtime: Option<Bun>,
     plan: Option<Arc<Plan>>,
@@ -505,8 +491,6 @@ impl Presenter {
             whole,
             tick: &report.tick,
             playhead: snapshot.playhead,
-            entry: self.entry.as_ref(),
-            entry_selection: self.entry_selection,
             motion: self.motion,
             visible: snapshot.rows.iter().map(|(id, _)| id.as_str()).collect(),
             rows: changed

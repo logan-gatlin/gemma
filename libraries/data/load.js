@@ -79,7 +79,7 @@ export default {
       instruments.mount(ui.fixed(width, height, face), {}, { text: glass / 2 }),
       instruments.fileLine(context, "from", { width, hint: "File or https://…", press: web ? ui.again() : ui.file("from", kinds) }),
       ...typed && holdsKey(from) ? [ui.fixed(width, 26, warning)] : [],
-      instruments.number(context, "every", { format: "duration", min: 1 }),
+      ui.number("every", { format: "duration", min: 1 }),
     ];
   },
 

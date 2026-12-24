@@ -35,7 +35,7 @@ function crowd(p, transforms, to) {
 const lines = ["transform", "position", "tangent", "normal", "distance", "length"];
 const inks = { tangent: axisGlow[0], normal: axisGlow[1] };
 function register(results, fault) {
-  const { low, dim, mint } = instruments, width = sheet.width, names = lines, right = width - 12;
+  const { dim, mint } = instruments, width = sheet.width, names = lines, right = width - 12;
   const panel = instruments.face(width, names.length * row, p => {
     p.well(0, 0, width, p.height);
     p.path(names.slice(1).map((_, i) => `M10 ${(i + 1) * row}H${width - 10}`).join(""), instruments.grid, 1);
@@ -45,16 +45,10 @@ function register(results, fault) {
       const say = (text, color = mint) => p.text(right, y + 5, text, color, 14, "end", width - 60);
       if (value === null) return say(fault && !i ? fault : "—", fault && !i ? instruments.amber : dim);
       if (typeof value === "number") return p.number(value, { x: 12, y, width: right - 12, size: 15, digits: 9 });
-      if (value.origin) return [...value.origin, atan2(value.x[1], value.x[0]) * 180 / Math.PI].forEach((n, i) => {
-        const x = 12 + i * 82;
-        p.text(x, y + 5, "XY∠"[i], low, 12, "start");
-        p.number(abs(n) < 1e-9 ? 0 : n, { x: x + (i < 2 ? 9 : 11), y, width: i < 2 ? 60 : right - x - 11, size: 13, slots: 1, digits: 4, compact: true, unit: i < 2 ? "" : "°" });
-      });
-      value.forEach((n, axis) => {
-        const x = 82 + axis * 88, trace = 1e-13 * (name === "position" ? results.length : 1);
-        p.text(x, y + 5, "XY"[axis], low, 12, "start");
-        p.number(abs(n) < trace ? 0 : n, { x: x + 12, y, width: 70, size: 15, digits: 6 });
-      });
+      if (value.origin) return [...value.origin, atan2(value.x[1], value.x[0]) * 180 / Math.PI].forEach((n, i) =>
+        p.number(abs(n) < 1e-9 ? 0 : n, { x: 12 + i * 82, y, width: i < 2 ? 70 : right - 176, label: "XY∠"[i], size: 13, digits: 4, unit: i < 2 ? "" : "°" }));
+      const trace = 1e-13 * (name === "position" ? results.length : 1);
+      value.forEach((n, axis) => p.number(abs(n) < trace ? 0 : n, { x: 82 + axis * 88, y, width: 82, label: "XY"[axis], size: 15, digits: 6 }));
     });
   });
   return names.reduce((part, output, i) => ui.ports(part, { output, at: (i + 0.5) / names.length }), ui.fixed(width, names.length * row, panel));
@@ -119,7 +113,7 @@ export default {
     const results = Object.fromEntries(lines.map(name => [name, output(name)]));
     return [
       ui.ports(face, { input: "path" }),
-      instruments.scaleField(context, "at", { width: sheet.width, format: "percentage", min: 0, max: 1, span: [0, 1] }),
+      ui.number("at", { format: "percentage", min: 0, max: 1, span: [0, 1] }),
       register(results, fault),
     ];
   },

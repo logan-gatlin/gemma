@@ -86,9 +86,6 @@ export default {
       }
       return changes(config, { keys, selected });
     },
-    nextPoint({ config: { keys, selected } }) {
-      return { selected: (selected + 1) % keys.length };
-    },
     nudge({ config, data: { dx, dy }, shift }) {
       const step = shift ? 0.001 : 0.01;
       return changes(config, { keys: curve.move(config.keys, config.selected, [dx * step, dy * step]) });
@@ -126,7 +123,12 @@ export default {
         board.wireBoard({
           keys, selected, stretch, stretches: stretches(keys), arms: arms(config), position, value,
         }, ui.action("edit"), ui.action("remove", { atPointer: true })),
-        board.coordinates(context, ["at", from, to], ["value", curve.low, curve.high], ui.action("nextPoint")),
+        board.foot(),
+      ], { gap: "joined" }),
+      ui.row([
+        ui.number("selected", { format: "integer", min: 0, max: keys.length - 1, label: "Point" }),
+        ui.number("keys", { path: [selected, "at"], label: "X", min: from, max: to, step: 0.01 }),
+        ui.number("keys", { path: [selected, "value"], label: "Y", min: curve.low, max: curve.high, step: 0.01 }),
       ], { gap: "joined" }),
       keypad(config, stretch),
     ];

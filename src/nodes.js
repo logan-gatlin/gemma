@@ -2,7 +2,7 @@ export default ({
   simulation: makeScheduler, io: makeIO, background: makeBackground, items: makeItems, pictures: makePictures,
   sound: makeSound, helper: makeHelper, film: makeFilm, live: makeLive, programs, toolkit: shippedToolkit, lists, watch, api, serialize, deserialize, defaultHz, probe, clocks, explain, Retold, Refused, seconds, resolve, disk, spawn,
 }) => {
-  const { inWords, isList, light, literal, mesh, mustMatch, struct, tuple, ui, vector } = api;
+  const { inWords, isList, light, literal, mesh, mustMatch, plural, struct, tuple, ui, vector } = api;
   const definitions = new Map();
   let lastDefinition;
   let toolkit, editorUi = false;
@@ -923,6 +923,8 @@ export default ({
   const withComponents = (def, components) => ({ ...def, compounds: new Map(Object.entries(components)
     .map(([key, names]) => [key, names.map(name => key + "." + name)])) });
 
+  const portsTold = widget => widget?.source ? [widget.source.key] : [widget?.widget, ...(widget?.children ?? [])].filter(Boolean).flatMap(portsTold);
+
   function register(kind, definition, request) {
     lastDefinition = definition;
     record(definition, "default export");
@@ -943,7 +945,7 @@ export default ({
       stateful = false,
       delay,
       labels = {},
-      pixels = typeof layout === "function" && layout !== defaultDisplay,
+      pixels = Array.isArray(layout) ? layout.flatMap(portsTold) : typeof layout === "function" && layout !== defaultDisplay,
       all = [],
       events = [],
       speaker = false,
@@ -2488,6 +2490,7 @@ export default ({
       grabbed = { id, name, start: step.settings, from: { x, y }, dx, dy };
     const event = { ...values, config: step.settings, start: grabbed.start };
     if (!edit) {
+      if (event.rules && ["type", "drag"].includes(event.gesture)) event.value = toolkit.editedNumber(event);
       if (event.path !== undefined) event.path = toolkit.readPath(event.path).map(part => /^(0|[1-9]\d*)$/.test(part) ? Number(part) : part);
       event.from = grabbed.from;
       event.dx = dx - grabbed.dx;
@@ -2574,7 +2577,7 @@ export default ({
     return shown.lists.get(key)[1];
   }
 
-  function paintSnapshot({fresh, whole, tick, playhead, visible, rows, media, entry, entry_selection, motion, ahead}, blocks) {
+  function paintSnapshot({fresh, whole, tick, playhead, visible, rows, media, motion, ahead}, blocks) {
     if (fresh) {
       for (const key of ["rows", "media", "lists", "displays", "parts", "counts"]) shown[key].clear();
       shown.dropped = [];
@@ -2632,19 +2635,15 @@ export default ({
     each(visible, id => {
       const { step, cache } = steered ?? { step: live.plan.get(id), cache: shown.rows.get(id)?.cache };
       const old = shown.displays.get(id);
-      const draft = entry?.node === id ? Object.freeze({
-        key: entry.key, path: entry.path ?? "", text: entry.text, selected: entry.selected,
-        selection: Object.freeze(entry_selection ?? [entry.selected ? 0 : entry.text.length, entry.text.length]),
-      }) : undefined;
       const points = cache?.tracePoints;
       if (points?.length > 1 && scrolls(points, cursor)) animate = true;
       if (old && !old.moving && old.step === step && old.settings === step.settings && old.cache === cache && old.toolkit === toolkit &&
-          old.timeout === step.displayTimeout && sameValue(old.draft, draft)) return;
+          old.timeout === step.displayTimeout) return;
       const start = probe.on ? probe.now() : 0;
       const frame = motion === false ? undefined : {
         now, moving: false, tracks: old?.step.kind === step.kind ? old.tracks : undefined,
       };
-      const lacking = pictures.missing.length, display = describe(step, cache, tick, cursor, draft, frame);
+      const lacking = pictures.missing.length, display = describe(step, cache, tick, cursor, frame);
       if (pictures.missing.length > lacking) {
         step.layout = undefined;
         return;
@@ -2663,7 +2662,7 @@ export default ({
       const text = JSON.stringify(editorUi && !whole
         ? { ...display, widgets: display.widgets.map(widget => shareParts(widget, part)) } : display);
       painted.push([id, {
-        step, settings: step.settings, cache, toolkit, draft, timeout: step.displayTimeout, text, used,
+        step, settings: step.settings, cache, toolkit, timeout: step.displayTimeout, text, used,
         tracks: frame?.tracks,
         moving: moving || display.error !== undefined || step.clockTick !== undefined || !!step.layout?.animation || !!step.layout?.traced || !!step.layout?.refs.some(ref => ref.type === "plot"),
       }]);
@@ -2699,7 +2698,7 @@ export default ({
     return contents.length ? { json, blocks: contents } : json;
   }
 
-  function describe(step, cache, tick = Math.max(0, live.state.tick), cursor = tick / live.hz, entry, frame) {
+  function describe(step, cache, tick = Math.max(0, live.state.tick), cursor = tick / live.hz, frame) {
     if (!step) fail("display", "unknown node");
     const { display, settings: config, shapes, outputs, bindings } = step;
     const busy = cache?.busy ?? works(step, cache);
@@ -2726,7 +2725,7 @@ export default ({
     clocks.enter(tick, live.hz);
     try {
       const window = cache?.delayWindow;
-      if (!step.layout || step.layout.moving || !sameValue(step.layout.entry, entry) || cache?.tracePoints || step.layout.traced || step.layout.animation ||
+      if (!step.layout || step.layout.moving || cache?.tracePoints || step.layout.traced || step.layout.animation ||
           (clockTick !== undefined && clockTick !== tick) ||
           (step.layout.tracksDelay && !sameValue(step.layout.window, window)) ||
           Object.entries(step.layout.facts).some(([key, value]) => !sameValue(facts[key], value)) ||
@@ -2775,7 +2774,7 @@ export default ({
         let tracksDelay = false, animation;
         const told = {};
         const context = Object.freeze({
-          config, ports: Object.freeze(ports), output, accent:step.def.accent, entry,
+          config, ports: Object.freeze(ports), output, accent:step.def.accent,
           get busy() { return told.busy = facts.busy; },
           get item() { return told.item = facts.item; },
           get report() { return told.report = facts.report; },
@@ -2798,7 +2797,7 @@ export default ({
         });
         const raw = display(context);
         if (!Array.isArray(raw)) fail("display", "expected an array of widgets");
-        const widgets = snapshot(raw.map(w => toolkit.expand(w, context)), "display");
+        const widgets = snapshot(toolkit.compose(raw, context), "display");
         if (!lists.settle()) fail("display", "a card must not change a list that it shows. Change a copy, such as [...list]");
         const refs = [];
         const anchors = { input: new Set(), output: new Set() };
@@ -2917,10 +2916,8 @@ export default ({
             }
             if (widget.children) collect(widget.children);
             if (widget.type === "surface") collectElement(widget.root);
-            if (widget.face?.type === "surface") collectElement(widget.face.root);
             if (!explicit && widget.binding && Object.hasOwn(step.locals, widget.binding) && !editors.has(widget.binding))
               editors.set(widget.binding, { list, index });
-            if (widget.min > widget.max) fail("display", "min exceeds max");
             if ("binding" in widget && !Object.hasOwn(config, widget.binding)) {
               fail("display", "unknown setting " + widget.binding);
             }
@@ -2963,11 +2960,10 @@ export default ({
             anchors[side].add(key);
           }
         }
-        for (const [key, ports] of step.def.compounds) ports.forEach((port, i) => {
-          if (!anchors.input.has(port)) widgets.push(ui.ports(Object.hasOwn(config, key)
-            ? ui.number(key, { path: [i], label: step.labels[port] }) : ui.readout(ui.input(port), { label: step.labels[port] }), { input: port }));
-        });
-        step.layout = { widgets, entry, mediaErrors, facts: told, moving: frame?.moving, traced: scrolls(cache?.tracePoints, cursor), tracksDelay, window, animation, reads: [...reads], results: [...results], wholes, refs };
+        const rest = [...step.def.compounds].flatMap(([key, ports]) => ports.flatMap((port, i) => anchors.input.has(port) ? [] : ui.ports(Object.hasOwn(config, key)
+          ? ui.number(key, { path: [i], label: step.labels[port] }) : ui.readout(ui.input(port), { label: step.labels[port] }), { input: port })));
+        widgets.push(...toolkit.compose(rest, context, widgets));
+        step.layout = { widgets, mediaErrors, facts: told, moving: frame?.moving, traced: scrolls(cache?.tracePoints, cursor), tracksDelay, window, animation, reads: [...reads], results: [...results], wholes, refs };
       }
       const values = {
         input: Object.create(null),
@@ -3021,7 +3017,12 @@ export default ({
       const counts = [input, result].map((read, side) =>
         Object.fromEntries(step.listed[side].map(key => [key, read(key)?.length]).filter(([, count]) => count !== undefined)));
       const data = { driven, masked, ...values, counts };
-      const env = {config, accent:step.def.accent, ...data};
+      const read = ({ kind, key }) => {
+        const value = kind === "input" ? input(key) : result(key);
+        return lists.isPacked(value) && value.length > 12 ? plural(value.length, "item") : lists.open(value);
+      };
+      const shape = ({ kind, key }) => (kind === "input" ? shapes : outputs)[key];
+      const env = { config, accent: step.def.accent, words: sentence, read, shape, ...data };
       const widgets = editorUi ? step.layout.widgets.map(w => toolkit.lower(w,env)) : step.layout.widgets;
       return { widgets, ...data, item: cache?.item, media_error: [...mediaErrors].join("\n\n") || undefined, busy: busy || undefined };
     } catch (error) {
@@ -3040,7 +3041,7 @@ export default ({
     switch (operation) {
       case "installUi": {
         const next = compileUi(arg);
-        if (!next.ui || !next.gp || typeof next.lower !== "function" || typeof next.expand !== "function")
+        if (!next.ui || !next.gp || typeof next.lower !== "function" || typeof next.compose !== "function")
           fail("ui", "invalid toolkit");
         toolkit = next;
         editorUi = config ?? editorUi;

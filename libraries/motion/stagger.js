@@ -86,27 +86,19 @@ export default {
     const progress = preview && delays && elapsed !== null
       ? delays.map(delay => progressAt(elapsed, delay, length)) : context.output("progress");
     const sheet = runSheet({ ...plan, elapsed, progress, ports, preview });
-    const field = key => {
-      const count = key === "elements", width = 92, height = 48;
-      const paint = (p, { value, color, entry }) => {
-        p.well(0, 0, width, height);
-        p.number(value, { x: 8, y: 24, width: 76, color, compact: true, size: 15, slots: 1,
-          format: count ? "integer" : "duration", entry });
-      };
-      const control = count
-        ? ui.fixed(width, height, instruments.face(width, height, p =>
-          paint(p, { value: preview ? null : inputs.elements?.length, color: instruments.mint })))
-        : instruments.numberFace(context, key, { width, height, inlineEntry: true, format: "duration",
-          ...(key === "duration" && { min: 0 }) }, paint);
-      return ui.ports(control, { input: key });
-    };
+    const window = { width: 92, height: 48 }, time = { ...window, format: "duration" };
     return [
       ui.row([
-        ui.column(["elapsed", "elements", "offset", "duration"].map(field), { gap: "joined" }),
+        ui.column([
+          ui.number("elapsed", time),
+          ui.ports(ui.readout(preview ? null : inputs.elements?.length, { ...window, format: "integer" }), { input: "elements" }),
+          ui.number("offset", time),
+          ui.number("duration", { ...time, min: 0 }),
+        ], { gap: "joined" }),
         sheet,
       ], { gap: "tight" }),
       instruments.bank("by", measures),
-      instruments.bank("from", origins, { width: 424 }),
+      instruments.bank("from", origins),
     ];
   },
 };

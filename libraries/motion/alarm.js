@@ -1,5 +1,5 @@
-import { boolean, input, instruments, number, ui } from "@gemma/core";
-import { alarmFace, counting, status } from "./alarm-face.js";
+import { boolean, input, number, ui } from "@gemma/core";
+import { countdown } from "./alarm-face.js";
 import { keys } from "./transport.js";
 
 export default {
@@ -31,8 +31,9 @@ export default {
     return { value: tick < until, remaining: due === null ? null : (due - tick) / simulationHz };
   },
   display: context => [
-    ui.ports(ui.ports(alarmFace(context), { input: "duration", output: "remaining", at: counting }), { output: "value", at: status }),
-    instruments.number(context, "ring", { format: "duration", min: 0.001 }),
+    ui.ports(countdown(context), { output: "remaining" }),
+    ui.number("duration", { format: "duration", min: 0 }),
+    ui.ports(ui.number("ring", { format: "duration", min: 0.001 }), { input: "ring", output: "value" }),
     keys.display(context, 248),
   ],
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">

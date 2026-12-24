@@ -2,7 +2,7 @@ import { any, array, choice, gp, input, instruments, number, plural, readBuffer,
 import { bounds, path } from "@gemma/graphics";
 import { board, outline, pin, pitch, settle, squareRule, view } from "@gemma/graphics/board.js";
 import { arrange, element, layouts, limit, originOf, planeNames, sized, total } from "./layouts.js";
-import { fields, letters, reading } from "./rows.js";
+import { reading } from "./rows.js";
 import { sizes } from "./table.js";
 
 const { abs, atan2, floor, hypot, max, min, PI, round } = Math;
@@ -253,26 +253,18 @@ export default {
     }, pins.filter(({ locked }) => !locked).map(({ at: [x, y], action }) => gp.div().absolute().left(x - side / 2).top(y - side / 2)
       .size(side).cursor("grab").onDrag(ui.action(action, { square }))));
 
-    const jack = (key, part) => ui.ports(part, { input: key });
-    const single = (key, options) => instruments.scaleField(context, key, { width: 254, ...options });
-    const [across, along, out] = values.position?.length === 2 ? [0, 1, null] : plane === "Floor" ? [0, 2, 1] : [0, 1, 2];
     const strip = (label, key, options) => ui.select(key, { options, label, color: instruments.amber, wrap: false });
     return [ui.row([
       ui.column([
         ui.select("layout", { options: layouts, wrap: false, color: instruments.amber }),
         ui.ports(reading(guide ? "Path" : "—", guide, 254), { input: "guide" }),
-        ui.ports(reading(items.value ? plural(items.value.length, "item") + (made ? ` → ${plural(count, "place")}` : "") : "—", items.value, 254), { input: "items" }),
-        ui.column([
-          single("count", { format: "integer", min: 0, max: limit }),
-          single("rows", { format: "integer", min: 0, max: limit }),
-          single("radius", { pitch: 10 }),
-          single("angle", { unit: "°", step: 1, pitch: 5 }),
-        ], { gap: "joined" }),
-        ui.column([
-          letters(plane === "Floor" ? [0, 2, 1] : [0, 1, 2]),
-          jack("spacing", ui.row([...fields(context, "spacing", [0, layout === "Grid" ? 1 : null]), ui.fixed(80, 28, gp.div())])),
-          jack("position", ui.row(fields(context, "position", [across, along, out]))),
-        ], { gap: "tight" }),
+        ui.ports(ui.readout(items.value && plural(items.value.length, "item") + (made ? ` → ${plural(count, "place")}` : "")), { input: "items" }),
+        ui.number("count", { format: "integer", min: 0, max: limit }),
+        ui.number("rows", { format: "integer", min: 0, max: limit }),
+        ui.number("radius"),
+        ui.number("angle", { unit: "°", step: 1 }),
+        ui.vector("spacing", ["X", plane === "Floor" ? "Z" : "Y"], { step: 0.01, used: layout === "Grid" ? 2 : 1 }),
+        ui.vector("position", ["X", "Y", "Z"], { step: 0.01, from: values.position?.length === 2 ? originOf(values.position, plane) : [] }),
       ]),
       ui.column([
         ui.ports(face, { output: "elements" }),

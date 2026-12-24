@@ -1,8 +1,7 @@
 import { boolean, choice, color, gp, input, instruments, light as rules, number, ui, vector } from "@gemma/core";
-import { fields, letters } from "./rows.js";
 import { lightFrom, lightShape, modes } from "./shapes.js";
 
-const dish = 98, wide = 134, axis = (dish + wide - 8) / 3, middle = dish / 2, bead = 7, ball = 32, ring = middle - 1 - bead - ball, turned = 75;
+const dish = 98, wide = 134, middle = dish / 2, bead = 7, ball = 32, ring = middle - 1 - bead - ball, turned = 75;
 const radians = Math.PI / 180;
 
 function seat([x, y, z]) {
@@ -112,23 +111,15 @@ export default {
     const { config, ports } = context, ambient = config.mode === "Ambient" || config.mode === "Point";
     const connected = Object.keys(ports).filter(key => ports[key].connected);
     const values = Object.fromEntries(Object.keys(ports).map(key => [key, instruments.sample(context, key)]));
-    const field = (key, options) => {
-      const paint = (p, r) => {
-        p.well(0, 0, wide, 32);
-        if (r.entry) p.number(r.value, { x: 10, width: wide - 20, size: 14, slots: 1, color: r.color, entry: r.entry });
-        else p.text(wide - 10, 21, r.text + r.unit, r.color, 14, "end", wide - 20);
-      };
-      return ui.ports(instruments.numberFace(context, key, { width: wide, height: 32, inlineEntry: true, ...options }, paint), { input: key });
-    };
     return [
       instruments.bank("mode", modes, { labels: ["Sun", "Ambient", "Point", "Spot"] }),
-      ui.column([letters([0, 1, 2], axis), ui.ports(ui.row(fields(context, "position", [0, 1, 2], axis)), { input: "position" })], { gap: "tight" }),
+      ui.vector("position", ["X", "Y", "Z"], { step: 0.01 }),
       ui.number("angle", { unit: "°", min: 1, max: 179, step: 1 }),
       ui.row([
         ui.column([
-          field("around", { unit: "°", step: 1 }),
-          field("above", { unit: "°", step: 1, min: -90, max: 90 }),
-          field("intensity", { format: "percentage", min: 0 }),
+          ui.number("around", { unit: "°", step: 1, height: 32 }),
+          ui.number("above", { unit: "°", step: 1, min: -90, max: 90, height: 32 }),
+          ui.number("intensity", { format: "percentage", min: 0, height: 32 }),
         ], { gap: "joined" }),
         ui.ports(dial(values, connected, ambient), { output: "light" }),
       ]),

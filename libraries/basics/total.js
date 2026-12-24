@@ -143,7 +143,7 @@ export default {
         instruments.mount(ui.fixed(width, height, panel), { list: height / 2 }, { running: height / 2 }),
         ui.ports(result, { output: "value" }),
       ], { gap: "joined" }),
-      instruments.bank("way", Object.keys(ways), { width }),
+      instruments.bank("way", Object.keys(ways)),
     ];
   },
 };

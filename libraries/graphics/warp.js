@@ -1,5 +1,5 @@
-import { choice, glance, gp, input, instruments, mediaError, number, texture, union, vector } from "@gemma/core";
-import { grip, pair, pin } from "./board.js";
+import { choice, glance, gp, input, instruments, mediaError, number, texture, ui, union, vector } from "@gemma/core";
+import { grip, pin } from "./board.js";
 import { pass } from "./pass.js";
 import { edgeKinds, taps } from "./resample.js";
 
@@ -168,7 +168,7 @@ export default {
     });
     return [
       instruments.mount(panel, { image: center[1] - 30, map: center[1] + 30 }, { image: center[1] }),
-      pair(context, "amount", ["Across", "Up"], map && measured(map) ? { step: 0.01, unit: "×" } : { step: 1, unit: "px" }),
+      ui.vector("amount", ["X", "Y"], map && measured(map) ? { unit: "×", step: 0.01 } : { unit: "px", step: 1 }),
       instruments.bank("edges", edgeKinds, { labels: ["Clear", "Held", "Repeated", "Mirrored"] }),
     ];
   },

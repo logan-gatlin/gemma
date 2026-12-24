@@ -1,4 +1,4 @@
-import { instruments, number } from "@gemma/core";
+import { instruments, number, ui } from "@gemma/core";
 
 export default {
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
@@ -9,6 +9,6 @@ export default {
   config: { value: 0 },
   outputs: { value: number() },
   execute: ({ config: { value } }) => ({ value }),
-  display: context => [instruments.encoder(context, "value")],
+  display: context => [ui.ports(instruments.encoder(context, "value"), { output: "value" })],
   description: "A number that you set", tags: ["scalar", "constant", "value"],
 };

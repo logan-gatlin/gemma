@@ -1,8 +1,8 @@
 import { choice, input, instruments, transform, transforms, ui, union, vector } from "@gemma/core";
 import { depths } from "./placing.js";
 import { project } from "./stage.js";
-import { graduation, snap } from "./table.js";
-import { scope, scopeWidth as width } from "./scope.js";
+import { snap } from "./table.js";
+import { scope } from "./scope.js";
 
 const kinds = ["Point", "Direction", "Normal"], ways = ["World", "Local"];
 
@@ -67,14 +67,12 @@ export default {
       before: [...others.map(([before]) => before), ...point ? [point] : []], after: [...others.map(([, after]) => after), ...value ? [value] : []],
       result: value ?? undefined, count: solid ? 3 : 2, label: to, fault,
     });
-    const axes = solid ? [0, 1, 2] : [0, 1];
-    const input = ui.row(axes.map(i => graduation(context, "point", i, width / axes.length, 32)), { gap: "joined" });
     return [
       ui.column([
-        ui.ports(input, { input: "point" }),
+        ui.vector("point", solid ? ["X", "Y", "Z"] : ["X", "Y"], { step: 0.01 }),
         ui.ports(ui.ports(screen.face, { input: "transform", at: screen.at(75) }), { output: "value", at: screen.window }),
       ], { gap: "joined" }),
-      instruments.bank("kind", kinds, { width }),
+      instruments.bank("kind", kinds),
       instruments.bank("to", ways, { labels: ["To world", "To local"] }),
     ];
   },

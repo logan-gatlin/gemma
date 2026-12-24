@@ -52,7 +52,7 @@ export default {
       told("elements", ({ length }) => length === undefined ? "Transform" : plural(length, "place")),
       ui.ports(flat ? flatScreen(report?.original ? copied(report.original, ports.elements.value, held) : report ?? {})
         : solidScreen(report, { preview, error }), { output: "copies" }),
-      instruments.bank("held", holds, { label: "Held at", width }),
+      instruments.bank("held", holds, { label: "Held at" }),
     ])];
   },
 };

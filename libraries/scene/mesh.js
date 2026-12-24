@@ -2,7 +2,7 @@ import { choice, input, instruments, number, ui } from "@gemma/core";
 import { angles, home } from "./orbit.js";
 import { largest, surfaceOf } from "./primitives.js";
 import { stepsOf, Surface } from "./surface.js";
-import { width as glassWidth, lookAround, resize, viewer } from "./viewer.js";
+import { lookAround, resize, viewer } from "./viewer.js";
 
 const finest = 256, shapes = ["Box", "Sphere", "Plane"], dimensions = ["width", "height", "depth"];
 
@@ -40,10 +40,8 @@ export default {
     return [
       viewer(context, { mesh, flat, effective: read => sizesOf(shape, read) }),
       instruments.bank("shape", shapes),
-      ui.column([
-        ...dimensions.map(key => instruments.scaleField(context, key, { width: glassWidth, min: 0, step: 0.01, pitch: 0.1 })),
-        instruments.scaleField(context, "divisions", { width: glassWidth, min: 1, max: finest, format: "integer", span: [1, 32] }),
-      ], { gap: "joined" }),
+      ...dimensions.map(key => ui.number(key, { min: 0, step: 0.01 })),
+      ui.number("divisions", { format: "integer", min: 1, max: finest, span: [1, 32] }),
     ];
   },
 };

@@ -1,4 +1,4 @@
-import { input, instruments, number, sound, ui } from "@gemma/core";
+import { gp, input, instruments, number, sound, ui } from "@gemma/core";
 import { axis, highest, levels, lowest, pitch, place, scale } from "./analysis.js";
 
 const { abs, max, min, round } = Math;
@@ -40,7 +40,7 @@ function gauge(level) {
       marks[color] = (marks[color] ?? "") + `M${(12 + (i + 0.5) * step).toFixed(1)} 11v${meter.height - 22}`;
     }
     for (const [color, d] of Object.entries(marks)) p.draw.path(d, { stroke: color, strokeWidth: step - 2.4 });
-    p.number(level, { x: meter.room + 16, width: meter.width - meter.room - 27, size: 15, slots: 1, token: level.toFixed(2) });
+    p.number(gp.round(level), { x: meter.room + 16, width: meter.width - meter.room - 27, size: 15, digits: 3 });
   });
 }
 
@@ -76,13 +76,10 @@ export default {
     const { ports, output, report } = context, [low, high] = keys.map(key => instruments.sample(context, key));
     const face = scope(low, high, report ?? []);
     if (low !== null && high !== null && !keys.every(key => ports[key].connected)) face.cursor("ew-resize").onDrag(ui.action("slide"));
-    const field = (key, i) => ui.ports(instruments.numberFace(context, key, {
-      width: rail, height: row, inlineEntry: true, min: 0,
-    }, (p, { value, color, entry }) => {
-      p.well(0, 0, rail, row);
-      if (!entry) p.draw.path(i ? "M19 15h-7l7 8ZM19 15V29" : "M11 15h7l-7 8ZM11 15V29", { fill: instruments.amber, stroke: instruments.amber, strokeWidth: 1.4 });
-      p.number(value, { x: entry ? 9 : 25, width: rail - (entry ? 18 : 34), size: 14, slots: 1, compact: true, color, entry, digits: 5, unit: "Hz" });
-    }), { input: key });
+    const field = (key, i) => ui.number(key, {
+      unit: "Hz", min: 0, width: rail, height: row, inset: 23,
+      sign: ({ draw, height }, { color }) => draw.path(i ? `M19 ${height / 2 - 6}h-7l7 8ZM19 ${height / 2 - 6}v14` : `M11 ${height / 2 - 6}h7l-7 8ZM11 ${height / 2 - 6}v14`, { fill: color, stroke: color, strokeWidth: 1.4 }),
+    });
     return [
       ui.ports(ui.fixed(meter.width, meter.height, gauge(output("level"))), { input: "sound", output: "level" }),
       ui.row([ui.column(keys.map(field), { gap: "joined" }), ui.fixed(chart.width, chart.height, face)], { gap: "joined" }),

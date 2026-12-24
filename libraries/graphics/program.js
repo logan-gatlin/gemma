@@ -72,7 +72,7 @@ const nice = n => {
 export function field(input) {
   const { type, limits, unit } = input, span = limits && limits[1] > limits[0] ? limits : null, percent = unit === "%", one = !types[type].parts;
   const steps = type === "i32" ? { format: "integer", step: 1 } : percent ? {} : span ? { step: nice((span[1] - span[0]) / 200) }
-    : one && type === "f32" ? { step: 0.01, pitch: 0.1 } : {};
+    : one && type === "f32" ? { step: 0.01 } : {};
   const options = { ...(limits && { min: limits[0], max: limits[1] }), ...(percent ? { format: "percentage" } : unit && { unit }), ...steps, ...(one && span && { span }) };
   return { ...input, options };
 }
@@ -182,19 +182,13 @@ export function feed({ settings, pictures, arrays }, values) {
 export const startsOf = made => feed(made, Object.fromEntries(made.inputs.map(({ name, type, value }) => [name, isPicture({ type }) ? null : value])));
 export const fieldsOf = made => pack(startsOf(made).settings).fields;
 
-export function row(context, { name, type, value: start, options }, width = 264) {
-  const port = context.ports[name], { read, parts } = types[type];
+export function row(context, { name, type, value: start, options, parts = types[type].parts }) {
+  const port = context.ports[name], { read } = types[type];
   if (!read || isPicture({ type })) {
     const { value } = port;
     return ui.labelValue("", type in lists ? value && String(value.length) : instruments.extent(value, type in levels) ?? start?.toString());
   }
-  if (type === "bool") return instruments.bank(name, [false, true], { width });
-  if (type === "color") return instruments.colorField(context, name, { width });
-  if (!parts) return instruments.scaleField(context, name, { width, ...options });
-  const each = width / parts.length, room = 20;
-  return ui.row(parts.map((label, i) => instruments.numberFace(context, name, { width: each, height: 34, inlineEntry: true, path: [i], ...options }, (p, { value, color, entry, unit, text }) => {
-    p.well(0, 0, each, 34);
-    p.text(8, 22, label, instruments.low, 12, "start");
-    p.number(value, { x: room, width: each - room - 8, size: 15, slots: 1, compact: true, color, entry, unit, token: text });
-  })), { gap: "joined" });
+  if (type === "bool") return instruments.bank(name, [false, true]);
+  if (type === "color") return instruments.colorField(context, name, { width: 264 });
+  return parts ? ui.row(parts.map((label, i) => ui.number(name, { ...options, path: [i], label })), { gap: "joined" }) : ui.number(name, options);
 }

@@ -91,7 +91,7 @@ export default {
         ui.ports(glass(p => coordinates(p, 0, held?.origin, solid ? 3 : 2)), { output: "position" }),
       ]),
       ui.column(parts.map(key =>
-        instruments.bank(key, [false, true], { labels: ["Stays", "Follows"], width: pane })), { gap: "tight" }),
+        instruments.bank(key, [false, true], { labels: ["Stays", "Follows"] })), { gap: "tight" }),
     ];
   },
 };

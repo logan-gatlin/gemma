@@ -84,24 +84,20 @@ function openEdit({ rules, ...edit }, config) {
   return numeric ? { ...edit, rules, text: formatNumber(rules.profile, value, rules).edit } : { ...edit, text: value ?? "" };
 }
 
-function editSetting({ config, start, binding, path, rules, text, way, at, pixels }) {
-  if (!rules) {
-    const held = valueAt(config[binding], path);
-    return { [binding]: replaceAt(config[binding], path, Array.isArray(held) ? colors.typed(text, held) : text) };
-  }
-  const { from, min, max, precise } = rules, name = rules.profile ?? "default", integer = name === "integer";
-  const profile = numberProfiles[name], options = { ...rules, integer };
-  const held = config => from ?? valueAt(config[binding], path) ?? 0;
+function editedNumber({ config, start, binding, path, rules, text, at, pixels }) {
+  const { from, min = -Infinity, max = Infinity, unit } = rules, name = rules.profile ?? "default", integer = name === "integer";
+  const profile = numberProfiles[name], options = { ...rules, integer }, held = config => from ?? valueAt(config[binding], path) ?? 0;
   if (!profile || !Number.isFinite(held(config))) throw TypeError("Invalid number binding");
-  let value = text !== undefined ? profile.parse(text, held(config), options) : way ? profile.step(held(config), way, options)
+  const typed = text?.trim();
+  let value = typed !== undefined ? profile.parse(unit && typed.endsWith(unit) ? typed.slice(0, -unit.length) : typed, held(config))
     : at !== undefined ? placed(at, options) : profile.scrub(held(start), pixels, options);
   if (!Number.isFinite(value)) throw profile.hint ?? "Enter a number, for example 12.5.";
-  value = Math.min(max ?? Infinity, Math.max(min ?? -Infinity, value));
-  if (integer) {
-    value = Math.round(value);
-    if (!precise) value = Math.min(Number.MAX_SAFE_INTEGER, Math.max(Number.MIN_SAFE_INTEGER, value));
-  }
-  return { [binding]: replaceAt(config[binding], path, value) };
+  if (integer) value = Math.min(Number.MAX_SAFE_INTEGER, Math.max(Number.MIN_SAFE_INTEGER, Math.round(value)));
+  return Math.min(max, Math.max(min, value));
+}
+function editSetting(event) {
+  const { config, binding, path, rules, text } = event, held = valueAt(config[binding], path);
+  return { [binding]: replaceAt(config[binding], path, rules ? editedNumber(event) : Array.isArray(held) ? colors.typed(text, held) : text) };
 }
 
 function lower(w, env) {
@@ -115,19 +111,15 @@ function lower(w, env) {
         ? env.input[key]
         : env.config[key];
   switch (w.type) {
-    case "readout": {
-      const raw = env.readouts[w.source.kind + ":" + w.source.key];
-      if (!raw || !Number.isFinite(Number(raw))) return w;
-      const { text, unit } = formatNumber(w.format, Number(raw), { ...w, compact: false });
-      return { ...w, formatted: text, unit };
-    }
+    case "readout":
+      return w.source ? instruments.pane(env.read(w.source), undefined, { ...w, shape: env.shape(w.source) }) : instruments.pane(w.value, undefined, w);
     case "number": {
-      const { profile = "default" } = w;
-      const live = Object.hasOwn(env.driven, key);
-      const value = w.from ?? valueAt(bound(), w.path);
-      if (typeof value === "boolean") return { ...w, profile };
-      const { text, edit, unit } = formatField(profile, value, w, live);
-      return { ...w, profile, formatted: text, editText: edit, unit: value == null ? w.unit : unit };
+      const { path, rules, action, label = env.words(key) } = w, live = Object.hasOwn(env.driven, key) || !!env.masked[key]?.[readPath(path)[0]];
+      const held = live ? bound() : env.config[key], part = Number.isFinite(held) ? held : valueAt(held, path);
+      const cut = path.lastIndexOf("/"), list = rules.from === undefined && cut >= 0 && valueAt(held, path.slice(0, cut));
+      const value = rules.from ?? (typeof part === "boolean" ? Number(part) : part), field = live || value === undefined ? null : given({ binding: key, path, rules, action });
+      const unused = w.unused || Array.isArray(list) && path.slice(cut + 1) >= list.length;
+      return { ...instruments.pane(value, field, { ...w, label, unused, format: rules.profile, unit: rules.unit }), binding: key };
     }
     case "select": {
       const [strip, value] = w.index === undefined ? [w, bound()] : entry(w, bound() ?? []);

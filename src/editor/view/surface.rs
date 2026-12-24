@@ -185,7 +185,8 @@ impl Tree<'_> {
         if let Some(canvas) = part.canvas.as_ref().filter(|_| !typing) {
             el = el.child(super::scene(canvas).absolute().inset_0().size_full());
         }
-        for (i, child) in part.children.iter().enumerate() {
+        let stated = matches!(edit, Some((.., Some(entry))) if entry.states_unit());
+        for (i, child) in part.children.iter().enumerate().filter(|_| !stated) {
             el = el.child(self.element(child, false, &format!("{path}.{i}"), cx));
         }
         if let Some(locations) = &self.measuring {
@@ -337,9 +338,9 @@ impl Tree<'_> {
             );
         }
         if let Some(drag) = &part.drag {
-            let field = |binding: &str, rules: &Value| {
+            let field = |binding: &str, path: &str, rules: &Value| {
                 let target = Target::new(self.node, binding);
-                Field::new(target, String::new(), Some(rules.clone()))
+                Field::new(target, path.into(), Some(rules.clone()))
             };
             let gesture = match drag {
                 SurfaceDrag::Flick { binding } => Gesture::Flick {
@@ -354,13 +355,17 @@ impl Tree<'_> {
                     grip: Default::default(),
                 },
                 SurfaceDrag::Scrub { binding, rules } => Gesture::Scrub {
-                    field: field(binding, rules),
+                    field: field(binding, "", rules),
                     turn: true,
                     start: Pos::default(),
                     pull: Default::default(),
                     click: None,
                 },
-                SurfaceDrag::Slide { binding, rules } => Gesture::Slide(field(binding, rules)),
+                SurfaceDrag::Slide {
+                    binding,
+                    path,
+                    rules,
+                } => Gesture::Slide(field(binding, path, rules)),
             };
             el = controls::draggable(el, gesture, cx);
         }
@@ -570,12 +575,16 @@ impl Drawing {
                     size,
                     max_width,
                     bold,
+                    digits,
                     align,
                 } => {
                     let text = text.replace(['\n', '\r'], " ");
                     let mut run = pen.window.text_style().to_run(text.len());
                     if let Some(color) = color {
                         run.color = *color;
+                    }
+                    if *digits {
+                        run.font = fonts::DIGITS.clone();
                     }
                     if *bold {
                         run.font.weight = FontWeight::BOLD;

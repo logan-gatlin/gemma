@@ -19,14 +19,12 @@ export default {
     watch(config.control, (value, shown) => emit(answer(Number.isFinite(value.by) ? clamp(shown.value + value.by) : value)));
   },
   execute: ({ config, arrived }) => arrived ?? answer(config.value),
-  display({ config, output }) {
+  display(context) {
+    const { config, output } = context;
     const min = bothWays(config.control) ? -1 : 0, value = output("value") ?? config.value;
     return [
       plate(parted(config.control), { asked: ["Move or press", "any control or key"] }),
-      ui.ports(ui.row([
-        instruments.knob("value", value, { min, max: 1, step: 0.02 }),
-        ui.number("value", { min, max: 1, step: 0.02, from: value, standalone: true }),
-      ]), { output: "value" }),
+      ui.ports(instruments.encoder(context, "value", { value, min, max: 1, step: 0.02 }), { output: "value" }),
       ui.ports(ui.row([
         learn("control", { wide: config.control ? width - 44 : width }),
         ...config.control ? [ui.fixed(36, tall, instruments.face(36, tall, p => p.lamp(24, tall / 2, output("pressed"), 7)))] : [],

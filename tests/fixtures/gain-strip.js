@@ -15,8 +15,3 @@ components.GainStrip = ({ max }, { ports, config, accent }) => {
     ui.readout(ui.output("result"), { label: "Result" }),
   ]);
 };
-
-numberProfiles.finePercent = {
-  ...numberProfiles.percentage,
-  step: (value, direction) => value + direction / 1000,
-};

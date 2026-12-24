@@ -2,7 +2,6 @@ import { light, plural, ui } from "@gemma/core";
 import { columnOf, computeColumns, pack } from "@gemma/graphics/pass.js";
 import { feed, language, row, startsOf } from "@gemma/graphics/program.js";
 import { grainOf, moved, originOf, outOf } from "./moved.js";
-import { reading } from "./rows.js";
 import { geometry } from "./shapes.js";
 import { once } from "./surface.js";
 
@@ -101,7 +100,7 @@ export default {
   display(context) {
     const { value: mesh } = context.ports.mesh, { inputs } = program(context.config.source);
     return [
-      ui.ports(reading(mesh ? plural(mesh.vertices / 3, "triangle") : "—", !!mesh, 264), { input: "mesh", output: "result" }),
+      ui.ports(ui.readout(mesh && plural(mesh.vertices / 3, "triangle")), { input: "mesh", output: "result" }),
       page(),
       ...inputs.map(field => ui.ports(row(context, field), { input: field.name })),
     ];

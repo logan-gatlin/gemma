@@ -1,4 +1,4 @@
-use super::display::{Align, Control, Justify, Language, Packing, Widget, single_line};
+use super::display::{Align, Justify, Language, Packing, Widget, single_line};
 use super::surface::{Anchor, Primitive};
 use super::*;
 use crate::fonts;
@@ -23,17 +23,7 @@ use gemma::ui_metrics::SECTION_GAP;
 pub(super) use gemma::ui_metrics::{CONTROL_HEIGHT, FIELD, GAP, PORT_STEP, TIGHT_GAP};
 pub(super) const LEGEND_SIZE: f32 = 13.;
 pub(super) const COMPACT_LABEL: f32 = 22.;
-const COMPACT_WIDTH: f32 = 102.;
-pub(super) const STEP_WIDTH: f32 = 26.;
-pub(super) const COMPACT_STEP: f32 = 24.;
-pub(super) const KEY_INSET: f32 = 2.;
-pub(super) const KEY_GAP: f32 = 2.;
 pub(super) const VALUE_PAD: f32 = 5.;
-pub(super) const UNIT_GAP: f32 = 3.;
-pub(super) const UNIT_SIZE: f32 = 11.;
-const ENCODER_DIGITS: f32 = 22.;
-const ENCODER_SMALL: f32 = 15.;
-const REGISTER_TRIM: f32 = 2. * (VALUE_PAD + 1.);
 pub(super) const PREVIEW_ROWS: usize = 5;
 pub(super) const PREVIEW_LINE_HEIGHT: f32 = 19.;
 pub(super) const PREVIEW_PADDING: f32 = 8.;
@@ -46,9 +36,6 @@ pub(super) enum Type {
     Title,
     Legend,
     Key,
-    Digits,
-    Encoder(f32),
-    Unit,
     Port,
 }
 
@@ -88,14 +75,6 @@ impl Typography {
                 font.weight = FontWeight::BOLD;
                 13.
             }
-            Type::Digits | Type::Encoder(_) | Type::Unit => {
-                font.weight = FontWeight::SEMIBOLD;
-                match role {
-                    Type::Unit => UNIT_SIZE,
-                    Type::Encoder(size) => size,
-                    _ => 13.,
-                }
-            }
         };
         self.line(text, size, font)
     }
@@ -117,28 +96,6 @@ impl Typography {
             .width
             .ceil()
     }
-
-    pub fn encoder_size(&self, text: &str, unit: &str, room: Pixels) -> f32 {
-        let width = |s: &str, role| self.width(s, role);
-        if register_width(&width, Type::Encoder(ENCODER_DIGITS), text, unit) <= room {
-            ENCODER_DIGITS
-        } else {
-            ENCODER_SMALL
-        }
-    }
-}
-
-fn register_width(
-    width: &dyn Fn(&str, Type) -> Pixels,
-    digits: Type,
-    text: &str,
-    unit: &str,
-) -> Pixels {
-    let mut room = px(REGISTER_TRIM) + width(text, digits);
-    if !unit.is_empty() {
-        room += px(UNIT_GAP) + width(unit, Type::Unit);
-    }
-    room
 }
 
 struct Measure<'a> {
@@ -173,7 +130,6 @@ pub(super) struct WidgetLayout {
     pub children: Vec<Self>,
     pub label_width: Option<Pixels>,
     min_value: Pixels,
-    pub center_caption: bool,
     pub clipped_label: bool,
     pub short_label: Option<String>,
     pub caption: Option<String>,
@@ -208,7 +164,6 @@ impl WidgetLayout {
             key_rows: None,
             label_width: None,
             min_value: px(0.),
-            center_caption: false,
             caption: None,
             clipped_label: false,
             short_label: None,
@@ -225,95 +180,24 @@ const MIN_LABEL: f32 = 20.;
 pub(super) fn field_label(widget: &Widget) -> Option<&str> {
     use Widget::*;
     let label: Option<&str> = match widget {
-        Readout { label, .. } | LabelValue { label, .. } => Some(label),
+        LabelValue { label, .. } => Some(label),
         Surface(s) => s.label.as_deref(),
-        Number(c) if !c.standalone => Some(c.label.as_deref().unwrap_or(&c.binding)),
         _ => None,
     };
     label.filter(|label| !label.is_empty())
 }
 
 impl Measure<'_> {
-    fn number_width(&self, c: &Control) -> Pixels {
-        let (buttons, digits) = if c.standalone {
-            (0., Type::Encoder(ENCODER_SMALL))
-        } else {
-            let step = if c.compact { COMPACT_STEP } else { STEP_WIDTH };
-            (2. * (KEY_INSET + step + KEY_GAP), Type::Digits)
-        };
-        let reading = |sample: &str, unit: &str| register_width(self.width, digits, sample, unit);
-        let buttons = px(buttons);
-        let unit = c.unit_space();
-        let local = self
-            .spec
-            .config
-            .get(&c.binding)
-            .and_then(|v| v.pointer(&c.path)?.as_f64())
-            .unwrap_or_default();
-        match c.profile.as_deref() {
-            Some("duration") => {
-                let full =
-                    reading("-000000000.00000000", "d").max(reading("-0000000000000000", "ms"));
-                let editable = if local.abs() >= 86_400. {
-                    full
-                } else {
-                    let local_reading = |n: &str, suffix| {
-                        let unsigned = c.min.is_some_and(|min| min >= 0.) && local >= 0.;
-                        reading(
-                            if unsigned {
-                                n.trim_start_matches('-')
-                            } else {
-                                n
-                            },
-                            suffix,
-                        )
-                    };
-                    local_reading("-00.00000", "min")
-                        .max(local_reading("-00.0000000", "h"))
-                        .max(local_reading("-0.000e-000", "ms"))
-                };
-                full.max(editable + buttons)
-            }
-            Some("scientific") => reading("-0.0000e-000", unit) + buttons,
-            profile if c.precise => {
-                let full = reading("-0.0000012345678901234567", unit)
-                    .max(reading("-1.7976931348623157e+308", unit));
-                let editable =
-                    if profile == Some("integer") && local.abs() <= 9_007_199_254_740_991. {
-                        reading("-9007199254740991", unit)
-                    } else {
-                        full
-                    };
-                full.max(editable + buttons)
-            }
-            _ => reading("-0.000e-000", unit).max(reading("0000.0000", unit)) + buttons,
-        }
-    }
-
     fn field(&self, widget: &Widget) -> WidgetLayout {
-        use Widget::*;
-        let label = field_label(widget).unwrap_or_default();
-        let compact = matches!(widget, Number(c) if c.compact);
-        let preferred = match widget {
-            _ if compact => COMPACT_WIDTH,
-            LabelValue { .. } => MIN_BODY,
-            _ => FIELD,
+        let preferred = if matches!(widget, Widget::LabelValue { .. }) {
+            MIN_BODY
+        } else {
+            FIELD
         };
         let mut field = WidgetLayout::leaf(preferred, CONTROL_HEIGHT, true, Role::Field);
-        let register = px(if compact {
-            COMPACT_WIDTH
-        } else {
-            FIELD - MAX_INLINE - TIGHT_GAP
-        });
-        field.min_value = match widget {
-            Number(c) => {
-                let min = register.max(self.number_width(c));
-                field.bounds.size.width = field.bounds.size.width.max(min);
-                min
-            }
-            _ => px(76.),
-        };
-        self.label(&mut field, label, compact, MAX_INLINE);
+        field.min_value = px(76.);
+        let label = field_label(widget).unwrap_or_default();
+        self.label(&mut field, label, MAX_INLINE);
         field.axis = Some(px(CONTROL_HEIGHT * 0.5));
         field
     }
@@ -351,7 +235,7 @@ impl Measure<'_> {
                     } else {
                         (FIELD - s.width - TIGHT_GAP).max(MAX_INLINE)
                     };
-                    self.label(&mut item, label, false, limit);
+                    self.label(&mut item, label, limit);
                 }
                 item
             }
@@ -380,18 +264,7 @@ impl Measure<'_> {
                     Role::Legend,
                 )
             }
-            Number(c) if c.standalone => match &c.face {
-                Some(d) => leaf(d.width, d.height, false, Role::Display),
-                None => leaf(
-                    f32::from(self.number_width(c)).max(123.),
-                    82.,
-                    true,
-                    Role::Field,
-                ),
-            },
-            Number(_) | TextLine { .. } | Readout { .. } | LabelValue { .. } => {
-                self.field(widget.content())
-            }
+            TextLine { .. } | LabelValue { .. } => self.field(widget.content()),
         };
         item.sockets = Sockets::collect(self.spec, widget, &item);
         item
@@ -610,6 +483,10 @@ mod tests {
     use crate::shown::look;
     use serde_json::{Value, json};
 
+    fn window(label: &str) -> Value {
+        json!({"type":"surface","width":212,"height":28,"grow":true,"label":label,"root":{}})
+    }
+
     fn layout(widgets: Value) -> CardLayout {
         let spec = gemma::Interface {
             outputs: [("out".to_string(), gemma::Shape::Number)].into(),
@@ -643,12 +520,8 @@ mod tests {
             let widgets: Vec<Widget> = names
                 .iter()
                 .map(|&key| {
-                    serde_json::from_value(json!({
-                        "type":"ports", (side):key, "widget":{
-                            "type":"readout", "label":key, "source": {"kind":side, "key":key}
-                        }
-                    }))
-                    .unwrap()
+                    let row = json!({"type":"ports", (side):key, "widget":window(key)});
+                    serde_json::from_value(row).unwrap()
                 })
                 .collect();
             let card = CardLayout::measured(&spec, &widgets, "", &|s, _| px(s.len() as f32 * 6.));
@@ -681,9 +554,8 @@ mod tests {
         .unwrap();
         let widgets: Vec<Widget> = (0..12)
             .map(|i| {
-                serde_json::from_value(json!({
-            "type":"ports", "input":format!("in{i}"), "widget":{"type":"number","binding":"gain"}
-        })).unwrap()
+                let row = json!({"type":"ports", "input":format!("in{i}"), "widget":window("")});
+                serde_json::from_value(row).unwrap()
             })
             .collect();
         let card = CardLayout::new(&spec, &widgets);
@@ -742,19 +614,15 @@ mod tests {
     }
 
     #[test]
-    fn columns_measure_their_own_legends_and_ignore_compact_captions() {
+    fn columns_measure_their_own_legends_and_ignore_captions() {
         let widgets: Vec<Widget> = serde_json::from_value(json!([{
             "type":"row", "children":[
                 {"type":"column","children":[
-                    {"type":"number","binding":"a","label":"Wide"},
-                    {"type":"ports","output":"out","widget":{
-                        "type":"readout","label":"iiiiii","source":{"kind":"output","key":"out"}}},
-                    {"type":"number","binding":"c","compact":true,"label":"enormous caption"}
+                    window("Wide"),
+                    {"type":"ports","output":"out","widget":window("iiiiii")},
+                    window("a caption with more letters than fit")
                 ]},
-                {"type":"column","children":[
-                    {"type":"number","binding":"b","label":"i"},
-                    {"type":"number","binding":"items","path":"/0","label":"i"}
-                ]}
+                {"type":"column","children":[window("i"), window("i")]}
             ]
         }]))
         .unwrap();
@@ -891,7 +759,7 @@ mod tests {
     #[test]
     fn a_wide_sibling_centers_the_square_dial_and_the_port_tracks_its_center() {
         let card = layout(json!([
-            {"type":"number", "binding":"speed"},
+            window(""),
             {"type":"ports", "output":"out", "widget":{"type":"surface","width":116,"height":116,"root":{}}}
         ]));
         let dial = card.widgets[1].bounds;
@@ -917,9 +785,7 @@ mod tests {
         let card = layout(json!([row]));
         let natural = &card.widgets[0];
         assert_eq!(natural.bounds.size.width, px(116. + 126. + 116. + 2. * GAP));
-        let wide = layout(json!([row, {"type":"row", "children":[
-            {"type":"number", "binding":"x"}, {"type":"number", "binding":"y"}
-        ]}]));
+        let wide = layout(json!([row, {"type":"row", "children":[window(""), window("")]}]));
         let grown = &wide.widgets[0];
         let extra = (grown.bounds.size.width - natural.bounds.size.width) * 0.5;
         assert!(extra > px(0.));
@@ -953,7 +819,7 @@ mod tests {
                         {"type":"ports","output":"out","widget":{"type":"surface","width":10,"height":10,"root":{}}}
                     ]}
                 ]
-            },{"type":"number","binding":"x"}]));
+            }, window("")]));
             let row = &card.widgets[0];
             let col = &row.children[1];
             assert_eq!(row.children[0].bounds.left(), px(start));

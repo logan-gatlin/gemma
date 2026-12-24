@@ -78,7 +78,7 @@ export default {
   actions: { center: pullCenter, front: pullFront, soften: pullSoft },
   display(context) {
     const values = Object.fromEntries([...settings, "angle", "tilt"].map(key => [key, instruments.sample(context, key)]));
-    const element = context.ports.element.value, elements = context.ports.element.all, places = placesOf(elements);
+    const element = context.ports.element.value, spot = element?.position ?? element, elements = context.ports.element.all, places = placesOf(elements);
     const free = key => !context.ports[key].connected, line = values.shape === "Line";
     const field = fieldOf(values);
     const scope = radar({
@@ -88,38 +88,16 @@ export default {
       free: { soft: free("soft"), center: free("center"), reach: free("reach"), angle: line && free("angle") && free("tilt") },
     });
     const rail = 91, h = radar.height / 5;
-    const info = instruments.face(rail, h, p => {
-      p.well(0, 0, rail, h);
-      const at = [element?.position ?? element].flat(), shown = at[2] === 0 ? at.slice(0, 2) : at, wide = (rail - 10) / shown.length;
-      shown.forEach((n, i) => p.number(n, { x: 5 + i * wide, y: h / 2, width: wide - 3, size: shown.length > 2 ? 11 : 13, slots: 1, compact: true,
-        digits: shown.length > 2 ? 3 : 4, color: instruments.mint }));
-    });
-    const range = (key, unit = "") => {
-      const control = instruments.numberFace(context, key, {
-        width: rail, height: h, inlineEntry: true, ...(key === "soft" && { min: 0 }), step: unit ? 1 : 0.01,
-      }, (p, r) => {
-        p.well(0, 0, rail, h);
-        if (!r.entry) signs[key](p, r.color, values.mode === "Edge");
-        p.number(r.value, { x: r.entry ? 9 : 32, y: h / 2, width: rail - (r.entry ? 18 : 41), size: 14, slots: 1, compact: true, color: r.color, unit, entry: r.entry });
-      });
-      return ui.ports(control, { input: key });
-    };
+    const setting = (key, rules) => ui.number(key, { step: 0.01, ...rules, width: rail, height: h, inset: 32,
+      sign: (p, { color }) => signs[key](p, color, values.mode === "Edge") });
     const sidebar = ui.column([
-      ui.ports(ui.fixed(rail, h, info), { input: "element" }),
-      range("reach"), range("soft"), range("angle", "°"), range("tilt", "°"),
+      ui.ports(ui.readout(spot?.[2] === 0 ? spot.slice(0, 2) : spot, { width: rail, height: h }), { input: "element" }),
+      setting("reach"), setting("soft", { min: 0 }), setting("angle", { unit: "°", step: 1 }), setting("tilt", { unit: "°", step: 1 }),
     ], { gap: "joined" });
-    const center = [0, 1, 2].map(i => instruments.numberFace(context, "center", {
-      width: 107, height: 32, inlineEntry: true, path: [i], step: 0.01,
-    }, (p, r) => {
-      p.well(0, 0, 107, 32);
-      p.text(8, 20, "XYZ"[i], instruments.low, 12, "start");
-      p.number(values.center ? values.center[i] ?? 0 : null, { x: 22, width: 77, size: 14, slots: 1, compact: true,
-        color: r.connected ? instruments.mint : r.color, entry: r.entry });
-    }));
     return [
       ui.column([
         ui.row([sidebar, ui.ports(scope, { output: "weight", at: radar.weight })], { gap: "tight" }),
-        ui.ports(ui.row(center, { gap: "tight" }), { input: "center" }),
+        ui.vector("center", ["X", "Y", "Z"], { step: 0.01 }),
       ], { gap: "tight" }),
       instruments.bank("shape", shapes),
       instruments.bank("mode", modes),

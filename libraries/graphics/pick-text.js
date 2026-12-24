@@ -84,10 +84,10 @@ export default {
       hairline(p, silhouette(elements), at, sheet);
       if (preview) p.veil({ ground: instruments.paper });
     }, [gp.div().absolute().inset(0).cursor("text").onDrag(ui.action("pick"))]);
-    const setting = (key, options) => instruments.scaleField(context, key, { width: sheet.width, format: "integer", min: 0, ...options });
     return [ui.column([
       instruments.mount(face, { elements: sheet.height / 2 }, { picked: sheet.height / 2 - instruments.jack - 12, rest: sheet.height / 2, drawing: sheet.height / 2 + instruments.jack + 12 }),
-      ui.column([setting("first"), setting("count")], { gap: "joined" }),
+      ui.number("first", { format: "integer", min: 0 }),
+      ui.number("count", { format: "integer", min: 0 }),
       strip("Pick", "by", kinds),
     ])];
   },

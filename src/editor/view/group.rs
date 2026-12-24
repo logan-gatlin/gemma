@@ -193,7 +193,7 @@ impl Editor {
             .px(u(VALUE_PAD))
             .text_size(u(text))
             .text_color(rgb(IVORY));
-        Some(self.editing_register(register, entry, false, "", scale, cx))
+        Some(self.editing_register(register, entry, false, scale, cx))
     }
 
     pub(super) fn group_card(

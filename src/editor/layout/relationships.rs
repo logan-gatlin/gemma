@@ -5,7 +5,6 @@ use serde_json::{Value, json};
 fn width(text: &str, role: Type) -> Pixels {
     let scale = match role {
         Type::Title => 1.25,
-        Type::Encoder(size) => size / 13.,
         _ => 1.,
     };
     px(text
@@ -26,6 +25,10 @@ fn card(title: &str, widgets: Value) -> CardLayout {
     .unwrap();
     let widgets: Vec<Widget> = serde_json::from_value(widgets).unwrap();
     CardLayout::measured(&spec, &widgets, title, &width)
+}
+
+fn field(label: &str) -> Value {
+    json!({"type":"surface", "width":212, "height":28, "grow":true, "label":label, "root":{}})
 }
 
 fn bank(labels: &[&str], label: &str, width: usize) -> Value {
@@ -91,14 +94,14 @@ fn form_controls_use_one_edge_without_starving_a_narrow_cell() {
     let sheet = card(
         "",
         json!([
-            {"type":"number","binding":"a","label":"Rate"},
+            field("Rate"),
             bank(&["Wet","Dry","Both"], "Blend", 212),
-            {"type":"surface","width":212,"height":28,"grow":true,"root":{},"label":"Sync"},
+            field("Sync"),
             {"type":"row","children":[
                 {"type":"labelValue","label":"A","value":"8"},
                 {"type":"labelValue","label":"B","value":"8"}
             ]},
-            {"type":"readout","label":"WWWWWW","source":{"kind":"output","key":"delta"}}
+            field("WWWWWW")
         ]),
     );
     let widgets = &sheet.widgets;
@@ -115,33 +118,8 @@ fn form_controls_use_one_edge_without_starving_a_narrow_cell() {
 }
 
 #[test]
-fn a_compact_pair_and_the_field_below_it_share_edges_without_squeezing_digits() {
-    let form = card(
-        "",
-        json!([
-            {"type":"row","children":[
-                {"type":"number","binding":"a","compact":true},
-                {"type":"number","binding":"b","compact":true}
-            ]},
-            {"type":"number","binding":"c"}
-        ]),
-    );
-    let row = &form.widgets[0];
-    let below = form.widgets[1].bounds;
-    let a = &row.children[0];
-    let b = &row.children[1];
-    assert_eq!(row.bounds.left() + a.bounds.left(), below.left());
-    assert_eq!(row.bounds.left() + b.bounds.right(), below.right());
-    assert_eq!(a.bounds.right() + px(GAP), b.bounds.left());
-    assert_eq!(a.bounds.size, b.bounds.size);
-    assert_eq!(row.bounds.size.height, px(COMPACT_LABEL + CONTROL_HEIGHT));
-    let trim = 2. * (KEY_INSET + COMPACT_STEP + KEY_GAP + VALUE_PAD + 1.);
-    assert!(a.value_width() - px(trim) >= width("-123.4567", Type::Digits));
-}
-
-#[test]
 fn empty_groups_cost_no_space_and_sections_are_further_apart_than_peers() {
-    let field = json!({"type":"number","binding":"a"});
+    let field = field("");
     let blank = json!({"type":"row","children":[{"type":"column","children":[]}]});
     let plain = card("", json!([field, field]));
     let padded = card("", json!([blank, field, blank, field, blank]));
@@ -201,11 +179,8 @@ async fn automatic_ports_follow_active_rows_through_wrapping_and_nested_groups()
           config:{c:8}, inputs:{a:input(number(),2),b:input(number(),5)},
           outputs:{d:number()},
           display:()=>[
-            ui.row([
-              ui.number("a",{compact:true,label:"Begin"}),
-              ui.number("b",{compact:true,label:"End"})
-            ]),
-            ui.ports(ui.column([ui.number("c",{min:0,max:10,
+            ui.row([ui.number("a"), ui.number("b")]),
+            ui.ports(ui.column([ui.field(gp.div(), {
               label:"The accumulated duration of the active interval"})]), {output:"d"})
           ]
         }
@@ -239,95 +214,8 @@ async fn automatic_ports_follow_active_rows_through_wrapping_and_nested_groups()
 }
 
 #[test]
-fn the_label_and_numeric_budgets_can_come_from_different_rows() {
-    let form = card(
-        "",
-        json!([
-            {"type":"readout","label":"Time","source":{"kind":"input","key":"time"}},
-            {"type":"number","binding":"start","label":"Start","profile":"duration","unit":"s"},
-            {"type":"number","binding":"width","label":"Width","profile":"duration","unit":"ms"},
-            {"type":"number","binding":"x","label":"X","unit":"centimeters per second"},
-            {"type":"number","binding":"amplitude","label":"Amplitude"}
-        ]),
-    );
-    let edge = form.widgets[0].value_left();
-    assert!(edge >= width("Amplitude", Type::Legend));
-    for field in &form.widgets {
-        assert_eq!(field.value_left(), edge);
-        assert!(field.value_width() >= field.min_value);
-    }
-    let numbers = card(
-        "",
-        json!([
-            {"type":"number","binding":"a","precise":true,"compact":true}
-        ]),
-    );
-    let precise = &numbers.widgets[0];
-    let trim = px(2. * (KEY_INSET + COMPACT_STEP + KEY_GAP + VALUE_PAD + 1.));
-    assert!(precise.value_width() - trim >= width("-9007199254740991", Type::Digits));
-}
-
-#[tokio::test]
-async fn registers_fit_the_actual_formatted_sign_exponent_and_unit_between_both_keys() {
-    let mut engine =
-        gemma::Engine::for_editor(include_str!("../../prelude.js"), catalog::BUDGET).unwrap();
-    engine
-        .register(
-            "ranges",
-            r#"
-        export default {
-          config: { a: -Number.MAX_VALUE, b: -0.0000012345678901234567, c: -101311111111,
-            d: -Number.MAX_SAFE_INTEGER, e: -1.123e-285, f: 9e-101, g: 1e250 },
-          display: () => [
-            ui.number("a", { precise:true }),
-            ui.number("b", { precise:true, unit:"Hz", compact:true }),
-            ui.number("c", { format:"duration" }),
-            ui.number("d", { format:"integer" }),
-            ui.number("e", { format:"scientific", compact:true }),
-            ui.number("f", { standalone:true, unit:"mm" }),
-            ui.number("g", { format:"integer", precise:true, standalone:true }),
-          ]
-        }
-    "#,
-        )
-        .await
-        .unwrap();
-    let mut live = engine.live(&Default::default()).unwrap();
-    let (spec, display) = live.template("ranges").unwrap();
-    let display: Display = serde_json::from_value(display).unwrap();
-    assert_eq!(display.error, None);
-    assert_eq!(display.widgets.len(), 7);
-    for w in &display.widgets {
-        let form = CardLayout::measured(&spec, std::slice::from_ref(w), "", &width);
-        let Widget::Number(c) = w.content() else {
-            panic!("expected a numeric field")
-        };
-        let text = c.formatted.as_deref().unwrap();
-        let mut room = form.widgets[0].value_width() - px(2. * (VALUE_PAD + 1.));
-        let font = if c.standalone {
-            assert!(form.widgets[0].bounds.size.height >= px(43. + CONTROL_HEIGHT));
-            Type::Encoder(ENCODER_SMALL)
-        } else {
-            let button = if c.compact { COMPACT_STEP } else { STEP_WIDTH };
-            room -= px(2. * (KEY_INSET + button + KEY_GAP));
-            Type::Digits
-        };
-        if !c.unit.is_empty() {
-            room -= px(UNIT_GAP) + width(&c.unit, Type::Unit);
-        }
-        assert!(width(text, font) <= room, "{text} {} loses digits", c.unit);
-    }
-}
-
-#[test]
 fn changing_a_sample_or_a_key_color_keeps_the_card_but_changing_a_caption_remeasures_it() {
     let widget = |v: Value| serde_json::from_value::<Widget>(v).unwrap();
-    let clock = |unit: &str, formatted: &str| {
-        widget(json!({
-            "type":"number","binding":"t","label":"Time","profile":"duration","unit":unit,"formatted":formatted
-        }))
-    };
-    assert!(clock("s", "1.2").same_layout(&clock("min", "47")));
     let selector = bank(&["Short", "Longer"], "Mode", 212);
     let mut current = selector.clone();
     current["root"]["children"][1]["text"] = json!("selected");
@@ -394,10 +282,7 @@ async fn a_missing_sample_cannot_move_a_wired_field_or_its_neighbor() {
 #[test]
 fn wrapped_captions_use_the_second_line_without_stranding_the_last_word() {
     let label = "Time before the next sample is accepted";
-    let form = card(
-        "",
-        json!([{"type":"number","binding":"hold","label":label}]),
-    );
+    let form = card("", json!([field(label)]));
     let field = &form.widgets[0];
     let caption = field.caption.as_ref().unwrap();
     let (first, second) = caption.split_once('\n').unwrap();
@@ -425,7 +310,7 @@ fn clipped_text_keeps_graphemes_intact_and_marks_the_omission() {
         &long,
         json!([
             {"type":"legend","text":long},
-            {"type":"number","binding":"time","label":long}
+            field(&long)
         ]),
     );
     for short in [

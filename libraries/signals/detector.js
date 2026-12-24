@@ -1,4 +1,4 @@
-import { boolean, gp, input, instruments, number } from "@gemma/core";
+import { boolean, gp, input, instruments, number, ui } from "@gemma/core";
 
 const width = 212, height = 116, right = 198, came = 30, went = 72;
 
@@ -67,7 +67,7 @@ export function detector(name, shape, fires, description, icon, mode = "change")
     },
     display: context => [
       instruments.mount(scope(context.trace, context.ports.value.value, context.output("value"), mode), { value: came }, { value: went }),
-      instruments.number(context, "duration", { format: "duration", min: 0.001 }),
+      ui.number("duration", { format: "duration", min: 0.001 }),
     ],
   };
 }

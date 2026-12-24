@@ -6,7 +6,7 @@ function goods() {
   const broken = value => !!value?.texture && core().mediaError(value) !== null;
   const pictured = value => !!value?.texture && !broken(value);
   const isVector = value => Array.isArray(value) && value.length > 1 && value.length < 5 && value.every(Number.isFinite);
-  const widths = [[/[ .,:;!'`ijlJ()[\]-]/, 0.34], [/[frtI{}/\\_?"]/, 0.48], [/[\d+=<>$~^]/, 0.58], [/[mwMW@%]|[^\0-\u10ff]/, 0.98], [/[A-Z&]/, 0.76]];
+  const widths = [[/[ .,:;!'`ijlJ()[\]-]/, 0.34], [/[frtI{}/\\_?"°]/, 0.48], [/[\d+=<>$~^]/, 0.58], [/[mwMW@%]|[^\0-\u10ff]/, 0.98], [/[A-Z&]/, 0.76]];
   const measure = text => Array.from(text).reduce((sum, c) => sum + (widths.find(([kind]) => kind.test(c))?.[1] ?? 0.64), 0);
 
   function figure(n, digits, bare) {
@@ -31,9 +31,13 @@ function goods() {
         .replace(/[\u0000-\u001f\ufffe\uffff]/gu, "�").toWellFormed());
       return chars.slice(0, letters).join("") + (chars.length > letters ? "…" : "") || "“”";
     }
-    if (!Array.isArray(value)) return broken(value) ? "Failed" : thing(value, shape);
-    if (isVector(value)) return value.map(n => figure(n, digits, bare)).join(", ");
-    return core().plural(value.length, "item");
+    const roomy = letters > 24, part = value => caption(value, { digits, bare, letters: 12 });
+    if (!Array.isArray(value)) {
+      const name = broken(value) ? "Failed" : thing(value, shape);
+      return roomy && name === "Value" && Object.entries(value).slice(0, 12).map(([key, value]) => key + " " + part(value)).join(", ") || name;
+    }
+    const told = isVector(value) || roomy && value.length && value.length < 13 && value.every(item => item === null || typeof item !== "object");
+    return told ? value.map(part).join(", ") : core().plural(value.length, "item");
   }
 
   const heard = value => value?.sound !== undefined;
@@ -99,9 +103,10 @@ function goods() {
       const room = isVector(value) ? (width + 6) / value.length - 6 : 0, places = Math.min(6, Math.floor(room / 6.5 - 0.35));
       if (places > 2 && value.every(n => Math.abs(n) < 10 ** (places - (n < 0))))
         return value.forEach((n, i) => p.number(n, { x: x + i * (room + 6), y, width: room, size, digits: places, color: ink }));
-      const least = Math.max(9, 0.5 * size), names = styles.map(style => caption(value, { ...style, letters: 48, shape }));
-      const name = names.find(name => least * measure(name) <= width) ?? names.at(-1), type = Math.max(least, Math.min(0.9 * size, width / measure(name)));
-      p.text(x + width, y + 0.36 * type, name, ink, type, "end", width);
+      const wide = isVector(value) ? numberWidth : measure, least = Math.max(11, 0.5 * size), names = styles.map(style => caption(value, { ...style, letters: 48, shape }));
+      if (Array.isArray(value) && !isVector(value)) names.push(core().plural(value.length, "item"));
+      const name = names.find(name => least * wide(name) <= width) ?? names.at(-1), type = Math.max(9, Math.min(0.9 * size, width / wide(name)));
+      draw.text(x + width, y + 0.364 * type, name, { color: ink, size: type, align: "end", maxWidth: width, digits: true });
     }
     return { picture, swatch, wave, value };
   }

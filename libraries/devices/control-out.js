@@ -1,5 +1,5 @@
 import { choice, input, instruments, number, ui } from "@gemma/core";
-import { chosen, onChannel, towards, width } from "./learn.js";
+import { chosen, onChannel, towards } from "./learn.js";
 
 const channels = { min: 1, max: 16 }, knobs = { min: 0, max: 127 };
 const kinds = ["Knob", "Pitch bend", "Key pressure"], short = ["Knob", "Bend", "Pressure"];
@@ -28,8 +28,8 @@ export default {
     const [kind, knob, channel] = ["kind", "knob", "channel"].map(key => instruments.sample(context, key));
     const min = kind === "Pitch bend" ? -1 : 0;
     return [
-      instruments.encoder(context, "value", { min, max: 1, step: 0.02, output: null }),
-      instruments.bank("kind", kinds, { labels: short, width }),
+      ui.ports(instruments.encoder(context, "value", { min, max: 1, step: 0.02 }), { input: "value" }),
+      instruments.bank("kind", kinds, { labels: short }),
       ui.number("knob", { format: "integer", ...knobs }),
       ui.number("channel", { format: "integer", ...channels }),
       chosen(context.config.device, "midi", part(kind, knob, channel)),

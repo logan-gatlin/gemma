@@ -56,8 +56,8 @@ export function runSheet({ delays, factors, length, total, fault, elapsed, progr
     p.note(fault ?? (!count && "—"), { y: (top + bottom) / 2, color: legend });
     if (total != null) {
       text(left, scale + 2, "0", ink, 12, "start");
-      const { text: end, unit: scaleUnit } = formatNumber("duration", span);
-      text(right, scale + 2, end + " " + scaleUnit, ink, 12, "end", 175);
+      const end = formatNumber("duration", span);
+      text(right, scale + 2, (end.text + " " + end.unit).trim(), ink, 12, "end", 175);
     }
     if (elapsed != null && count) {
       const cursor = gp.round(Math.max(left, Math.min(right, x(elapsed))));
@@ -92,7 +92,7 @@ export function runSheet({ delays, factors, length, total, fault, elapsed, progr
     p.well(0, 0, gauge, split - 3);
     p.well(0, split, gauge, height - split);
     for (const { y, value } of bars) {
-      if (pitch >= 14) p.number(value, { x: 8, y, width: edge - 14, size: Math.min(13, pitch * 0.62), slots: 1, digits: 3, compact: true, color });
+      if (pitch >= 14) p.number(value, { x: 8, y, width: edge - 14, size: Math.min(13, pitch * 0.62), digits: 3, compact: true, color });
       else {
         p.draw.rect(8, y - bar / 2, edge - 14, bar, { fill: "#2b3d3e" });
         if (value > 0) p.draw.rect(8, y - bar / 2, (edge - 14) * value, bar, { fill: mint });
@@ -100,8 +100,7 @@ export function runSheet({ delays, factors, length, total, fault, elapsed, progr
     }
     if (bars.length) p.path(`M${edge - 2} ${bars[0].y - bar / 2}h5V${bars.at(-1).y + bar / 2}h-5M${edge + 3} ${middle}H${gauge - 3}`, low, 1.4);
     else p.note("—", { y: middle });
-    const { text: sum, unit } = total == null ? { text: "—", unit: "" } : formatNumber("duration", total, { digits: 4 });
-    p.text(gauge - 8, split + 18.5, (sum + " " + unit).trim(), color, 13, "end", gauge - 14);
+    p.number(total, { x: 6, y: split + 14, width: gauge - 14, format: "duration", size: 14, digits: 4, color });
   });
   return ui.row([ui.fixed(width, height, root),
     ui.ports(ui.ports(ui.fixed(gauge, height, readings), { output: "progress", at: middle / height }), { output: "total", at: (split + 14) / height }),
