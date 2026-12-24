@@ -265,7 +265,7 @@ impl Workspace {
 
     pub fn parse(bytes: &[u8]) -> Result<Self, String> {
         let workspace: Self =
-            serde_json::from_slice(bytes).map_err(|e| format!("This is not a workspace: {e}"))?;
+            serde_json::from_slice(bytes).map_err(|e| format!("This is not a project: {e}"))?;
         workspace.check()?;
         Ok(workspace)
     }

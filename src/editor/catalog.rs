@@ -19,7 +19,7 @@ use std::{
 
 type Displays = BTreeMap<String, Arc<Display>>;
 
-pub const IN_USE: &str = "Cards of this project use it.";
+pub const IN_USE: &str = "Nodes of this project use it.";
 
 #[derive(Clone)]
 pub enum Destination {
@@ -894,7 +894,7 @@ impl Catalog {
                     return self.save_module(doc, path, expected, &source);
                 };
                 if !self.sources.writable(&entry.stem) {
-                    return Err("Fork this library in Packages to edit it.".into());
+                    return Err("Fork this package to edit it.".into());
                 }
                 (Some(kind.clone()), expected)
             }

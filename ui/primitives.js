@@ -275,24 +275,19 @@ class Drawing {
   }
 }
 
-function whole(data, one) {
-  if (one) {
-    const out = Buffer.alloc(4 * data.length, 255);
-    for (let i = 0, at = 0; i < data.length; i++, at += 4) out[at] = out[at + 1] = out[at + 2] = data[i];
-    return out;
-  }
+function whole(data) {
   for (let at = 0; at < data.length; at += 4) if (!data[at + 3]) data[at] = data[at + 1] = data[at + 2] = 0;
   return Buffer.from(data.buffer, data.byteOffset, data.byteLength);
 }
 
-function mean(data, one, width, height, columns, rows) {
+function mean(data, width, height, columns, rows) {
   const sums = new Float64Array(4 * columns * rows), counts = new Float64Array(columns * rows);
   const across = Int32Array.from({ length: width }, (_, x) => Math.floor(x * columns / width));
   for (let y = 0, i = 0; y < height; y++) {
     const row = Math.floor(y * rows / height) * columns;
     for (let x = 0; x < width; x++, i++) {
-      const at = row + across[x], alpha = one ? 255 : data[4 * i + 3];
-      for (let c = 0; c < 3; c++) sums[4 * at + c] += (one ? data[i] : data[4 * i + c]) * alpha;
+      const at = row + across[x], alpha = data[4 * i + 3];
+      for (let c = 0; c < 3; c++) sums[4 * at + c] += data[4 * i + c] * alpha;
       sums[4 * at + 3] += alpha;
       counts[at]++;
     }
@@ -313,11 +308,9 @@ function shrink(image, columns, rows) {
   if (known?.wanted === wanted) return known.small;
   const seen = globalThis[Symbol.for("gemma.core")].glance(image);
   if (!seen) return null;
-  const { width, height, format, data } = seen;
-  if (format === "r32f") throw TypeError("Expected a picture with 8 bits a channel");
+  const { width, height, data } = seen;
   if (width < 1.5 * columns && height < 1.5 * rows) [columns, rows] = [width, height];
-  const one = format === "r8";
-  const out = columns === width && rows === height ? whole(data, one) : mean(data, one, width, height, columns, rows);
+  const out = columns === width && rows === height ? whole(data) : mean(data, width, height, columns, rows);
   const small = { columns, rows, pixels: globalThis[Symbol.for("gemma.media")].print(out) };
   shrunk.set(image, { wanted, small });
   return small;

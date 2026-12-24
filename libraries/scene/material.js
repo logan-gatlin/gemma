@@ -26,13 +26,5 @@ export const objectShape = struct({
 }, "object");
 
 export const frameShape = struct({
-  color: texture({ format: "rgba16f" }), depth: texture({ format: "r32f" }), ids: texture({ format: "r32f" }),
+  color: texture(), depth: texture(), ids: texture(),
 }, "raw frame");
-export const linear = c => c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
-export const display = c => c <= 0.0031308 ? c * 12.92 : 1.055 * c ** (1 / 2.4) - 0.055;
-export const transfer = `fn linearRGB(c: vec3f) -> vec3f {
-  return select(pow(max(vec3f(0), (c + 0.055) / 1.055), vec3f(2.4)), c / 12.92, c <= vec3f(0.04045));
-}
-fn displayRGB(c: vec3f) -> vec3f {
-  return select(1.055 * pow(max(c, vec3f(0)), vec3f(1.0 / 2.4)) - 0.055, c * 12.92, c <= vec3f(0.0031308));
-}`;

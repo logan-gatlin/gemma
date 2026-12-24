@@ -1023,17 +1023,7 @@ impl Render for Editor {
                         this.worker.play_or_pause();
                     }
                     "backspace" | "delete" => this.delete(),
-                    "escape" => {
-                        if this.inspector.take().is_some() {
-                            cx.notify();
-                            return;
-                        } else if this.wire_source.is_some() {
-                            this.cancel_wire();
-                        } else {
-                            this.escape();
-                        }
-                        this.remark = None;
-                    }
+                    "escape" => this.escape(),
                     "w" if e.keystroke.modifiers.control || e.keystroke.modifiers.platform => {
                         this.close(Exit::default(), window, cx)
                     }

@@ -10,8 +10,8 @@ use std::{
 const FLAT: &str = "
     import { pass } from 'ROOT/libraries/scene/pass.js';
     export default {
-        config: { color: [0, 0, 0, 1], size: [4, 2] }, outputs: { image: texture() },
-        execute: ({ config: { color, size: [width, height] } }) => ({ image: pass({ width, height,
+        config: { color: [0, 0, 0, 1], size: [4, 2], deep: false }, outputs: { image: texture() },
+        execute: ({ config: { color, size: [width, height], deep } }) => ({ image: pass({ width, height, deep,
             settings: { color }, code: 'fn draw(at: vec2f) -> vec4f { return settings.color; }' }) }),
     };";
 const SUM: &str = "
@@ -24,6 +24,36 @@ const SUM: &str = "
                 return textureLoad(image0, vec2i(at), 0) + textureLoad(image1, vec2i(at), 0); }` }) };
         },
     };";
+const SCALE: &str = "
+    import { pass } from 'ROOT/libraries/scene/pass.js';
+    export default {
+        config: { factor: 1 }, inputs: { image: texture() }, outputs: { image: texture() },
+        execute({ config: { factor }, inputs: { image } }) {
+            const { width, height } = image.texture;
+            return { image: pass({ width, height, images: [image], settings: { factor }, code: `fn draw(at: vec2f) -> vec4f {
+                let c = textureSampleLevel(image0, smoothly, at / vec2f(textureDimensions(image0)), 0.0);
+                return vec4f(c.rgb * settings.factor, c.a); }` }) };
+        },
+    };";
+const GRAY: &str = "
+    export default {
+        config: { format: 'r8', level: 0 }, outputs: { image: texture() },
+        execute: ({ config: { format, level } }) => ({ image: createTexture({ width: 4, height: 2, format }, Array(8).fill(level)) }),
+    };";
+const ANSWERS: &str = "export default {
+    outputs: { text: string() },
+    execute() {
+        const { card } = globalThis[Symbol.for('gemma.media')];
+        const note = new Uint8Array(new SharedArrayBuffer(16));
+        new TextEncoder().encodeInto('torn', note);
+        const told = [1, -4, -1, -3, 0].map(status => {
+            const cells = new Int32Array(new SharedArrayBuffer(16));
+            cells[0] = status;
+            try { return card.answer({ cells, note }); } catch ({ message, passing }) { return passing ?? message; }
+        });
+        return { text: told.join() };
+    },
+};";
 const TRAIL: &str = "
     import { budget, pass } from 'ROOT/libraries/scene/pass.js';
     budget.card = 8 * 1024 * 1024;
@@ -57,6 +87,8 @@ async fn library() -> Option<Engine> {
     for (kind, source) in [
         ("flat", FLAT),
         ("sum", SUM),
+        ("scale", SCALE),
+        ("gray", GRAY),
         ("trail", TRAIL),
         ("view", VIEW),
         ("reader", READER),
@@ -119,6 +151,47 @@ async fn a_pass_reads_an_empty_picture_as_transparent() {
     plan.run().unwrap();
     let image = plan.read_buffer("sum", "image", None).unwrap();
     assert_eq!(first(image), [51, 102, 153, 255]);
+}
+
+#[tokio::test]
+async fn a_pass_keeps_the_depth_of_its_picture_and_reads_gray_as_gray() {
+    let Some(mut engine) = library().await else {
+        return;
+    };
+    let nodes = json!([
+        {"id": "flat", "kind": "flat", "config": {"color": [0.2, 0.4, 0.6, 1], "deep": true}},
+        {"id": "dim", "kind": "scale", "config": {"factor": 0.002}},
+        {"id": "lit", "kind": "scale", "config": {"factor": 1000}},
+        {"id": "mask", "kind": "gray", "config": {"level": 51}},
+        {"id": "half", "kind": "scale", "config": {"factor": 2}},
+        {"id": "depth", "kind": "gray", "config": {"format": "r32f", "level": 4000}},
+        {"id": "near", "kind": "scale", "config": {"factor": 0.0001}},
+    ]);
+    let wires = [
+        ("flat:image", "dim:image"),
+        ("dim:image", "lit:image"),
+        ("mask:image", "half:image"),
+        ("depth:image", "near:image"),
+    ];
+    let mut plan = engine.compile(&graph(nodes, &wires)).unwrap();
+    plan.run().unwrap();
+    let mut read = |node| first(plan.read_buffer(node, "image", None).unwrap());
+    assert_eq!(read("lit"), [102, 204, 255, 255]);
+    assert_eq!(read("half"), [102, 102, 102, 255]);
+    assert_eq!(read("near"), [102, 102, 102, 255]);
+}
+
+#[tokio::test]
+async fn an_answer_of_the_card_says_whether_a_new_try_can_help() {
+    let mut engine = Engine::new().unwrap();
+    engine.register("answers", ANSWERS).await.unwrap();
+    let nodes = graph(json!([{"id": "answers", "kind": "answers"}]), &[]);
+    let mut live = engine.live(&nodes).unwrap();
+    live.refresh(&["answers".into()]).unwrap();
+    assert_eq!(
+        live.results()["answers"]["text"],
+        "true,false,torn,crowded,late"
+    );
 }
 
 #[tokio::test]

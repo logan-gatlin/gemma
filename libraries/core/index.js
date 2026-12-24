@@ -47,7 +47,7 @@ export function isDimension(value) {
 }
 
 export function texture(options = {}) {
-  return { texture: { format: "rgba8", width: "*", height: "*", ...options } };
+  return { texture: { width: "*", height: "*", ...options } };
 }
 
 export function audio(options = {}) {
@@ -264,6 +264,39 @@ export const transforms = (() => {
 
   const identity = dimensions => from(dimensions === 3 ? { rotation: [0, 0, 0] } : {});
   return Object.freeze({ identity, from, join, inverse, solid, point, direction, normal, rotation, matrix });
+})();
+
+export const light = (() => {
+  const linear = c => c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  const display = c => c <= 0.0031308 ? c * 12.92 : 1.055 * c ** (1 / 2.4) - 0.055;
+  return Object.freeze({
+    linear,
+    fromLight: display,
+    fromFile: c => c,
+    toScreen: c => c > 0 ? c < 1 ? c : 1 : 0,
+    brightness: (r, g, b) => (2126 * r + 7152 * g + 722 * b) / 10000,
+    wgsl: `fn linearRGB(c: vec3f) -> vec3f {
+  return select(pow(max(vec3f(0), (c + 0.055) / 1.055), vec3f(2.4)), c / 12.92, c <= vec3f(0.04045));
+}
+fn displayRGB(c: vec3f) -> vec3f {
+  return select(1.055 * pow(max(c, vec3f(0)), vec3f(1.0 / 2.4)) - 0.055, c * 12.92, c <= vec3f(0.0031308));
+}
+fn lightOf(picture: vec4f) -> vec4f {
+  return vec4f(linearRGB(picture.rgb / max(picture.a, 1e-5)), picture.a);
+}
+fn pictureOf(light: vec4f) -> vec4f {
+  return vec4f(displayRGB(light.rgb) * light.a, light.a);
+}
+fn brightnessOf(picture: vec4f) -> f32 {
+  return dot(picture.rgb, vec3f(0.2126, 0.7152, 0.0722));
+}`,
+    edges: `fn fromFile(c: vec3f) -> vec3f {
+  return c;
+}
+fn toScreen(c: vec3f) -> vec3f {
+  return clamp(c, vec3f(0), vec3f(1));
+}`,
+  });
 })();
 
 const media = () => globalThis[Symbol.for("gemma.media")];

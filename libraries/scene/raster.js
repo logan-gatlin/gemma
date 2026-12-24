@@ -1,10 +1,10 @@
-import { createTexture, transforms } from "@gemma/core";
+import { createTexture, light, transforms } from "@gemma/core";
 import { scaleAt } from "./view.js";
 import { previews } from "./preview.js";
 import { compute } from "./pass.js";
 import { materials } from "./artwork.js";
 import { gpuFrame } from "./wgsl.js";
-import { display, linear, standard } from "./material.js";
+import { standard } from "./material.js";
 
 function pattern(order) {
   const places = order.length, all = (1 << places) - 1, center = 1 << (places >> 1);
@@ -337,7 +337,7 @@ function bend(t, normal, i, o, turn, mirror, sx, sy) {
 
 let picture = new Int32Array(0), depths = new Float32Array(0);
 let inks = new Float64Array(0);
-const steps = 65536, bytes = Uint8Array.from({ length: steps + 1 }, (_, i) => Math.round(255 * display(i / steps)));
+const steps = 65536, bytes = Uint8Array.from({ length: steps + 1 }, (_, i) => Math.round(255 * light.toScreen(light.fromLight(i / steps))));
 const byte = n => bytes[Math.max(0, Math.min(steps, n * steps + 0.5)) | 0];
 const pack = (r, g, b, alpha) => alpha + 0.5 << 24 | byte(b) << 16 | byte(g) << 8 | byte(r);
 
@@ -392,10 +392,10 @@ function paint() {
   }
 }
 
-const one = [1, 1, 1], light = n => linear(Math.max(0, n));
+const one = [1, 1, 1], lit = n => light.linear(Math.max(0, n));
 const brightness = 4 ** 2;
 const shining = ({ color, intensity, ...lamp }) => ({
-  ...lamp, color: color.map(light), intensity: lamp.position ? intensity * brightness : intensity,
+  ...lamp, color: color.map(lit), intensity: lamp.position ? intensity * brightness : intensity,
 });
 export function draw(camera, size, objects, lamps, { source = standard, aa = "9Ã—", maps = [], solid = false } = {}, cpu = false) {
   ({ width, height } = size);
@@ -420,7 +420,7 @@ export function draw(camera, size, objects, lamps, { source = standard, aa = "9Ã
   lists = backCount = 0;
   count = 1;
   inks = Float64Array.from(objects.flatMap(({ color, tints = one }) =>
-    tints.map((n, k) => Math.min(1, light(n) * light(color[k % 3])))));
+    tints.map((n, k) => Math.min(1, lit(n) * lit(color[k % 3])))));
   let first = 0;
   for (const [index, object] of objects.entries()) {
     place(camera, object, first, index);

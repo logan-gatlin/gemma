@@ -122,7 +122,7 @@ impl Editor {
         let full = |clip: &Workspace| !clip.graph.nodes.is_empty() || !clip.graph.groups.is_empty();
         match clip.filter(full) {
             Some(clip) => self.bring("paste", clip, vec![], self.aim(aim, view)),
-            None => self.refuse("The clipboard has no cards."),
+            None => self.refuse("The clipboard has no nodes."),
         }
     }
 

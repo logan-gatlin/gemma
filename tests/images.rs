@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 const PICTURE: &str = r#"export default {
     config: { width: 1, height: 1, format: "rgba8", bytes: [] },
-    outputs: ({ config: { format } }) => ({ image: texture({ format }) }),
+    outputs: { image: texture() },
     execute: ({ config: { width, height, format, bytes } }) =>
         ({ image: createTexture({ width, height, format }, bytes) }),
 }"#;

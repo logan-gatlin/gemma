@@ -50,7 +50,7 @@ use std::{
     collections::{HashMap, HashSet},
     sync::Arc,
 };
-use worker::{Edit, Reply, Worker};
+use worker::{Edit, Edited, Reply, Worker};
 
 type Pos = Point<Pixels>;
 fn pos(x: f32, y: f32) -> Pos {
@@ -436,7 +436,7 @@ impl Editor {
                     .update_in(cx, |editor, window, cx| {
                         let _span = gemma::profiler::span("main thread: reply");
                         let setting = matches!(&reply,
-                            Reply::Edited { checked, error: None, layout: None, .. } if !checked.is_empty()
+                            Reply::Edited(Edited { checked, error: None, layout: None, .. }) if !checked.is_empty()
                         );
                         let change = editor.receive(reply, cx);
                         let more = editor.worker.dispatch_controls();
@@ -513,7 +513,7 @@ impl Editor {
             Reply::Layout {
                 result: Ok(frame), ..
             } => (frame, &self.worker.status),
-            Reply::Edited {
+            Reply::Edited(Edited {
                 snapshot,
                 checked,
                 library: None,
@@ -521,7 +521,7 @@ impl Editor {
                 package: None,
                 added: None,
                 ..
-            } if !checked.is_empty()
+            }) if !checked.is_empty()
                 && snapshot.graph.connections == before.graph.connections
                 && snapshot.interfaces.keys().eq(before.interfaces.keys()) =>
             {
@@ -640,48 +640,36 @@ impl Editor {
                 ..
             }
             | Reply::Canvas(layout)
-            | Reply::Edited {
+            | Reply::Edited(Edited {
                 layout: Some((layout, _)),
                 ..
-            } => Some(std::mem::take(layout)),
+            }) => Some(std::mem::take(layout)),
             _ => None,
         };
         let former = restored.as_ref().map(|_| self.before_file());
         let mut landing = None;
-        if let Reply::Edited {
-            snapshot, error, ..
-        } = &reply
-        {
+        if let Reply::Edited(edited) = &reply {
+            let done = edited.error.is_none();
             if self.worker.travels() {
-                landing = self.arrive(error.is_none());
+                landing = self.arrive(done);
                 change = Change::All;
-            } else if error.is_none() {
-                self.record_edit(snapshot);
+            } else if done {
+                self.record_edit(&edited.snapshot);
             }
         }
-        let save = first_run
-            || matches!(
-                &reply,
-                Reply::Edited {
-                    layout: None,
-                    error: None,
-                    ..
-                }
-            );
-        let library_changed = matches!(
-            &reply,
-            Reply::Ready { .. }
-                | Reply::Ui { .. }
-                | Reply::Edited {
-                    library: Some(_),
-                    ..
-                }
-        );
+        let save = match &reply {
+            Reply::Edited(edited) => edited.layout.is_none() && edited.error.is_none(),
+            _ => first_run,
+        };
+        let library_changed = match &reply {
+            Reply::Edited(edited) => edited.library.is_some(),
+            reply => matches!(reply, Reply::Ready { .. } | Reply::Ui { .. }),
+        };
         let mut published = None;
-        if let Reply::Edited {
+        if let Reply::Edited(Edited {
             library: Some(next),
             ..
-        } = &reply
+        }) = &reply
         {
             published = next.iter().find_map(|(kind, definition)| {
                 (definition.listed && !self.worker.library.contains_key(kind)).then(|| kind.clone())
@@ -698,13 +686,7 @@ impl Editor {
                 }
             }
         }
-        let package = matches!(
-            &reply,
-            Reply::Edited {
-                package: Some(_),
-                ..
-            }
-        );
+        let package = matches!(&reply, Reply::Edited(e) if e.package.is_some());
         let submitted = self.worker.publishing();
         let stopped = self.worker.submission_stopped(&reply);
         let updates = match &reply {
@@ -712,20 +694,20 @@ impl Editor {
             | Reply::Layout {
                 result: Ok(frame), ..
             } => Some(&frame.displays),
-            Reply::Edited { faces, .. } => Some(faces),
+            Reply::Edited(Edited { faces, .. }) => Some(faces),
             Reply::Ui { displays, .. } => Some(displays),
             Reply::Ahead(face) => face.displays.as_ref(),
             _ => None,
         };
         let mut changed = HashSet::new();
         let full_layout = match &reply {
-            Reply::Edited {
+            Reply::Edited(Edited {
                 snapshot,
                 checked,
                 library: None,
                 layout: None,
                 ..
-            } if !checked.is_empty() => {
+            }) if !checked.is_empty() => {
                 changed.extend(checked.iter().cloned());
                 for (id, spec) in &snapshot.interfaces {
                     if self.worker.snapshot.interfaces.get(id).is_none_or(|old| {
@@ -738,7 +720,7 @@ impl Editor {
                 }
                 false
             }
-            Reply::Ready { .. } | Reply::Edited { .. } | Reply::Canvas(_) => true,
+            Reply::Ready { .. } | Reply::Edited(_) | Reply::Canvas(_) => true,
             _ => false,
         };
         if let Reply::Ui { library, .. } = &reply {
@@ -775,28 +757,21 @@ impl Editor {
                 }
             }
         }
-        let mut pasted = match &mut reply {
-            Reply::Edited { pasted, .. } => pasted.take(),
-            _ => None,
-        };
-        let mut fitted = match &mut reply {
-            Reply::Edited { fitted, .. } => fitted.take(),
-            _ => None,
-        };
-        let note = match &mut reply {
-            Reply::Edited { note, .. } | Reply::Ready { note, .. } => note.take(),
-            _ => None,
+        let (mut pasted, mut fitted, note) = match &mut reply {
+            Reply::Edited(e) => (e.pasted.take(), e.fitted.take(), e.note.take()),
+            Reply::Ready { note, .. } => (None, None, note.take()),
+            _ => (None, None, None),
         };
         let mut dissolved = Vec::new();
         let mut grouped = None;
         let mut named = None;
-        if let Reply::Edited {
+        if let Reply::Edited(Edited {
             snapshot,
             added,
             port,
             error,
             ..
-        } = &reply
+        }) = &reply
         {
             self.follow_ports(&snapshot.graph);
             if restored.is_none() && landing.is_none() {
@@ -862,7 +837,7 @@ impl Editor {
                 }
             }
         }
-        let edited = matches!(reply, Reply::Edited { .. });
+        let edited = matches!(reply, Reply::Edited(_));
         let result = self.worker.receive(reply);
         if let Some(landing) = &landing {
             self.place_trip(landing);

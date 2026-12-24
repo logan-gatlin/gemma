@@ -16,7 +16,7 @@ impl Command {
 
     pub fn name(self) -> &'static str {
         match self {
-            Self::New => "New…",
+            Self::New => "New project…",
             Self::Open => "Open…",
             Self::Save => "Save",
             Self::SaveAs => "Save As…",
@@ -143,12 +143,8 @@ impl Trouble {
             Request::SaveAs { path, .. } => ("save", path.as_path(), SAVE_AS),
             Request::Save | Request::Stop => ("save", present, SAVE),
         };
-        let name = match request {
-            Request::Open { .. } => names::known(path),
-            _ => names::name(path),
-        };
         Self {
-            title: format!("Could not {verb} {name}"),
+            title: format!("Could not {verb} {}", names::known(path)),
             reason,
             ways,
         }
@@ -252,7 +248,7 @@ impl Flow {
 
     pub fn not_made(&mut self, path: &Path, reason: &str) -> Next {
         self.trouble = Some(Trouble {
-            title: format!("Could not make {}", names::name(path)),
+            title: format!("Could not make {}", names::known(path)),
             reason: names::reason(reason),
             ways: &[Command::New],
         });

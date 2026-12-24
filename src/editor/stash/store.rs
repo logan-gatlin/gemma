@@ -274,7 +274,7 @@ fn plain(name: &str) -> String {
     if name.is_empty() { "Node".into() } else { name }
 }
 
-fn alike(a: &str, b: &str) -> bool {
+pub fn alike(a: &str, b: &str) -> bool {
     a.to_lowercase() == b.to_lowercase()
 }
 

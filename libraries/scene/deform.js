@@ -59,7 +59,7 @@ function deform(mesh, source, amount) {
   if (count > 3_700_000) throw Error("Too many vertices for a Deform buffer");
   const { vertices } = compute({ width, height: 6 * Math.ceil(count / width), targets: { vertices: "r32f" },
     code: source + suffix, buffers: [new Float32Array([amount, count]), stream(mesh)] });
-  const values = readBuffer(vertices), position = new Float32Array(3 * count), normal = new Float32Array(3 * count);
+  const values = readBuffer(vertices, "r32f"), position = new Float32Array(3 * count), normal = new Float32Array(3 * count);
   for (let i = 0; i < count; i++) {
     const at = Math.floor(i / width) * 6 * width + i % width;
     for (let k = 0; k < 3; k++) {

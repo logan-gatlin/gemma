@@ -1,8 +1,9 @@
+import { light } from "@gemma/core";
 import { physical, transparency } from "./lighting.js";
 import { visibility } from "./shadows.js";
 import { scaleAt } from "./view.js";
 import { artwork, coordinates, shaders } from "./artwork.js";
-import { surfaceType, transfer } from "./material.js";
+import { surfaceType } from "./material.js";
 
 const tile = 16, limit = 128 * 1024 * 1024, maxReferences = 4_000_000;
 const finer = 2 ** 23 * 1022;
@@ -166,7 +167,7 @@ struct TileFace { heights: vec3f, face: u32, edges: vec3f, near: f32 }
 @group(0) @binding(6) var depths: texture_storage_2d<r32float, write>;
 @group(0) @binding(7) var radiance: texture_storage_2d<rgba16float, write>;
 @group(0) @binding(8) var objectIDs: texture_storage_2d<r32float, write>;
-${transfer}
+${light.wgsl}
 ${palette.images.length ? "@group(0) @binding(9) var artSampler: sampler;" : ""}
 ${artwork(palette, 10)}
 ${visibility(palette.maps.length, palette.images.length ? 10 + palette.images.length : 9)}
@@ -201,7 +202,7 @@ fn surface(t: Triangle, p: vec2f, near: f32) -> Surface {
   let depth = depthOf(near);
   let offset = scene.right * ((uv.x - 0.5) * scene.spanX) + scene.up * ((0.5 - uv.y) * scene.spanY);
   let position = scene.eye + scene.forward * depth + offset * select(1.0, depth, scene.perspective > 0.0);
-  let color = ${palette.images.length ? "t.color * linearRGB(artwork(t, q).rgb)" : "t.color"};
+  let color = ${palette.images.length ? "t.color * artwork(t, q).rgb" : "t.color"};
   var light = vec3f(0.0);
   ${palette.physical ? `let view = select(-scene.forward, normalize(scene.eye - position), scene.perspective > 0.0);
   var reflectionLight = reflection(t, view, normal, color);` : ""}
@@ -288,7 +289,7 @@ fn gemmaRender(@builtin(global_invocation_id) id: vec3u) {
   }`}
   let result = rgb / max(1e-7, covered);
   let alpha = covered / ${n}.0;
-  textureStore(radiance, id.xy, vec4f(clamp(result, vec3f(-65504), vec3f(65504)), alpha));
+  textureStore(radiance, id.xy, pictureOf(vec4f(clamp(result, vec3f(-65504), vec3f(65504)), alpha)));
   textureStore(image, id.xy, gemmaLevels(vec4f(displayRGB(result), alpha)));
 }`;
 }

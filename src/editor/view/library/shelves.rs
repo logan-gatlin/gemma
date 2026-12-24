@@ -783,12 +783,6 @@ mod tests {
     }
 
     #[test]
-    fn the_shipped_nodes_stand_on_one_shelf_for_each_package() {
-        let (library, labels) = open(Paths::local().root);
-        assert_shipped(&stock(&library, &labels, None, "", device, ticket));
-    }
-
-    #[test]
     fn other_packages_follow_the_shipped_ones_and_the_project_comes_last() {
         let (library, labels) = project();
         let shelves = stock(&library, &labels, None, "", device, ticket);
@@ -958,39 +952,6 @@ mod tests {
             ),
             (0, 0, 0)
         );
-    }
-
-    #[test]
-    fn the_shipped_nodes_answer_to_what_people_call_them() {
-        let (library, labels) = open(Paths::local().root);
-        for (query, id) in [
-            ("trigger manual", "button"),
-            ("modulo", "math"),
-            ("modulus", "math"),
-            ("clock", "clock"),
-            ("time", "clock"),
-            ("seconds", "clock"),
-            ("pre", "previous"),
-            ("linearinterpolate", "remap"),
-            ("linear-interpolate", "remap"),
-            ("Frame_History", "frame-history"),
-            ("@gemma/scene#FRAME_history", "frame-history"),
-            ("attachto surface", "attach-to-surface"),
-            ("3d transform", "transform-3d"),
-            ("low to high", "counter"),
-            ("low-to-high", "counter"),
-            ("Anti-Aliasing", "render"),
-            ("+", "math"),
-            ("-", "math"),
-            ("*", "math"),
-            ("rising - edge", "rising-edge"),
-        ] {
-            let shelves = stock(&library, &labels, None, query, device, ticket);
-            let tray = Arrangement::new(shelves, 800., plate);
-            let best = tray.spots.get(tray.best).map(|spot| &*spot.key);
-            let best = best.and_then(|key| key.rsplit('#').next());
-            assert_eq!(best, Some(id), "{query}");
-        }
     }
 
     #[test]

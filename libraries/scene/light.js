@@ -1,7 +1,7 @@
-import { choice, color, gp, input, instruments, number, ui, vector } from "@gemma/core";
+import { choice, color, gp, input, instruments, light as rules, number, ui, vector } from "@gemma/core";
 import { pan } from "@gemma/graphics/board.js";
 import { fields, letters } from "./rows.js";
-import { display as shown, lightShape, linear, modes } from "./material.js";
+import { lightShape, modes } from "./material.js";
 import { lightFrom } from "./raster.js";
 
 const dish = 98, wide = 134, axis = (dish + wide - 8) / 3, middle = dish / 2, bead = 7, ball = 32, ring = middle - 1 - bead - ball, turned = 75;
@@ -25,7 +25,7 @@ function light({ config, connected, x, y }) {
 }
 
 const rgb = (color, level) => "#" + color.slice(0, 3).map(n =>
-  Math.round(255 * shown(Math.max(0, Math.min(1, linear(Math.max(0, n)) * level)))).toString(16).padStart(2, "0")).join("");
+  Math.round(255 * rules.toScreen(rules.fromLight(rules.linear(Math.max(0, n)) * level))).toString(16).padStart(2, "0")).join("");
 const round = n => Math.round(n * 100) / 100;
 
 function matte({ draw }, [x, y, z], color, intensity) {

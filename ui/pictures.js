@@ -15,6 +15,9 @@ function pictures() {
     shown.forEach((line, i) => p.text(width / 2, height / 2 + 5 + leading * (i - (shown.length - 1) / 2), line, instruments.red, type, "middle", width - 16));
   }
 
+  const extent = (picture, gray = false) => picture && (gray && picture.texture.format.startsWith("rgba") ? "Brightness of " : "") +
+    picture.texture.width + " × " + picture.texture.height;
+
   function picturePanel(picture, note, {
     width = size.width, height = size.height, name, sized = false, fault = picture && globalThis[Symbol.for("gemma.core")].mediaError(picture),
   } = {}) {
@@ -25,9 +28,9 @@ function pictures() {
       else if (picture) p.picture(picture, rim, rim, width - 2 * rim, room - 2 * rim, { backed: true });
       else p.text(width / 2, room / 2 + 5, note, note === "—" ? dim : low, 13, "middle", width - 16);
       if (name) p.text(10, base, name, picture ? mint : low, 11, "start", width - (picture ? 90 : 20));
-      if (sized && picture) p.text(width - 10, base, picture.texture.width + " × " + picture.texture.height, low, 11, "end");
+      if (sized && picture) p.text(width - 10, base, extent(picture), low, 11, "end");
     }));
   }
 
-  return { picturePanel };
+  return { picturePanel, extent };
 }

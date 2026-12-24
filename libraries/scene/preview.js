@@ -28,7 +28,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
 function extremes(depth, far, size) {
   const none = Math.fround(far);
   let low = none, high = 0;
-  for (const n of readBuffer(depth)) {
+  for (const n of readBuffer(depth, "r32f")) {
     if (n < low) low = n;
     if (n < none && n > high) high = n;
   }

@@ -202,7 +202,7 @@ impl FileBar {
         let title = if self.flow.homeless {
             "Gemma".into()
         } else {
-            format!("{} — Gemma", names::name(&self.status.path))
+            format!("{} — Gemma", names::known(&self.status.path))
         };
         if self.title != title {
             window.set_window_title(&title);
@@ -583,7 +583,7 @@ impl FileBar {
             .px(px(9.))
             .py(px(5.))
             .gap(px(2.))
-            .child(one_line(label(names::name(path))))
+            .child(one_line(label(names::known(path))))
             .child(muted(names::full(folder, user_folder().as_deref())).min_w_0())
             .children(trouble.map(|at| {
                 muted(format!("{}. {}", at.title, at.reason))
@@ -595,7 +595,7 @@ impl FileBar {
     fn question(&self, question: &Question, at: Way, cx: &Context<Self>) -> Div {
         const CLOSE: &str = "Close Gemma and lose changes?";
         const CODE: &str = "The code editor has changes that are not applied.";
-        let present = names::name(&self.status.path);
+        let present = names::known(&self.status.path);
         let lost = |reason: &str| format!("{present} does not hold your last changes. {reason}");
         let (title, notes, agree) = match question {
             Question::Replace(path) if *path == self.status.path => (
@@ -604,8 +604,8 @@ impl FileBar {
                 "Replace",
             ),
             Question::Replace(path) => (
-                format!("Replace {}?", names::name(path)),
-                vec![format!("{} already holds this file.", names::folder(path))],
+                format!("Replace {}?", names::known(path)),
+                vec!["There is already a project with this name.".into()],
                 "Replace",
             ),
             Question::Discard {
@@ -637,7 +637,7 @@ impl FileBar {
             }
             Question::Hurry { request, code } => {
                 let name = match request {
-                    Request::SaveAs { path, .. } => names::name(path),
+                    Request::SaveAs { path, .. } => names::known(path),
                     _ => present,
                 };
                 let note = format!("Your last changes are still being saved to {name}.");
@@ -688,8 +688,8 @@ impl FileBar {
         let (field, reason) = self.field.as_ref()?;
         let (title, verb) = match command {
             Command::New => ("Name of the new project", "Create"),
-            Command::Open => ("Path of the workspace to open", "Open"),
-            _ => ("Path to save the workspace to", "Save"),
+            Command::Open => ("Path of the project to open", "Open"),
+            _ => ("Path to save the project to", "Save"),
         };
         let cancel = cx.listener(|this, _: &MouseDownEvent, window, cx| {
             cx.stop_propagation();
@@ -723,7 +723,7 @@ impl FileBar {
         {
             return state;
         }
-        let way = |name: &'static str, command| {
+        let way = |command: Command| {
             row()
                 .h(px(32.))
                 .px(px(11.))
@@ -733,7 +733,7 @@ impl FileBar {
                 .text_size(px(13.))
                 .text_color(rgb(0xc6cedb))
                 .hover(|s| s.bg(rgb(LIT)))
-                .child(name)
+                .child(command.name())
                 .on_mouse_down(
                     MouseButton::Left,
                     cx.listener(move |this, _, window, cx| {
@@ -745,8 +745,7 @@ impl FileBar {
         };
         row()
             .flex_none()
-            .child(way("New…", Command::New))
-            .child(way("Open file…", Command::Open))
+            .children([Command::New, Command::Open].map(way))
     }
 
     fn gallery_alarm(&self, cx: &Context<Self>) -> Option<Div> {

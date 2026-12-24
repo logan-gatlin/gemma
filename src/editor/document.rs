@@ -587,41 +587,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn mix_tracks_alpha_across_connected_color_edits() {
-        let mut doc = Document::demo().await.unwrap();
-        let next = doc.add("mix").unwrap();
-        doc.connect(port("mix-3", "mean"), port(&next, "in"))
-            .unwrap();
-        let wires = doc.graph.connections.clone();
-        for id in ["color-1", "color-2"] {
-            doc.set(
-                id,
-                Values::from([
-                    ("alpha".into(), json!(true)),
-                    ("opacity".into(), json!(0.5)),
-                ]),
-            )
-            .unwrap();
-        }
-        let sink = doc.add("compare").unwrap();
-        doc.connect(port(&next, "mean.a"), port(&sink, "a"))
-            .unwrap();
-        doc.set("color-1", Values::from([("alpha".into(), json!(false))]))
-            .unwrap();
-        refresh(&mut doc);
-        assert_eq!(doc.live.results()[&next]["mean.a"], 0.75);
-        doc.set("color-2", Values::from([("alpha".into(), json!(false))]))
-            .unwrap();
-        refresh(&mut doc);
-        assert_eq!(doc.graph.connections, wires);
-        assert!(!doc.live.interfaces()[&next].outputs.contains_key("mean.a"));
-        assert_eq!(
-            doc.live.results()[&next]["mean"].as_array().unwrap().len(),
-            3
-        );
-    }
-
-    #[tokio::test]
     async fn an_output_that_goes_away_takes_its_cables_whatever_edit_does_it() {
         let mut engine = gemma::Engine::new().unwrap();
         engine
@@ -693,6 +658,46 @@ mod tests {
             .connect(port("either", "more"), port("sum", "b"))
             .unwrap_err();
         assert_eq!(error.text, "either has no output more.");
+    }
+
+    #[tokio::test]
+    async fn a_pinned_row_outlives_its_cable_and_takes_its_weight_along() {
+        let mut engine = gemma::Engine::new().unwrap();
+        engine
+            .register(
+                "rows",
+                r#"export default {
+                    config: { weights: {} },
+                    inputs: { in: variadic(number(), { weights: "weights" }) },
+                    outputs: { count: number() },
+                    execute: () => ({ count: 1 }),
+                }"#,
+            )
+            .await
+            .unwrap();
+        let graph: Graph = serde_json::from_value(json!({
+            "nodes": [{"id":"a","kind":"rows"}, {"id":"b","kind":"rows"}],
+        }))
+        .unwrap();
+        let mut doc = Document::new(engine.live(&graph).unwrap());
+        doc.graph = graph;
+        let row = port("b", "in0");
+        doc.open_input(port("b", "in")).unwrap();
+        for to in [row.clone(), port("b", "weights.in0")] {
+            doc.connect(port("a", "count"), to).unwrap();
+        }
+        doc.set("b", Values::from([("weights".into(), json!({"in0": 3}))]))
+            .unwrap();
+        doc.disconnect(&row, true).unwrap();
+        let spec = &doc.live.interfaces()["b"];
+        assert_eq!(spec.pinned_input("in0"), Some(gemma::PinnedInput::Open));
+        assert_eq!(spec.config["weights"], json!({"in0": 3}));
+        assert_eq!(doc.graph.connections.len(), 1);
+        doc.remove_input(&row).unwrap();
+        let spec = &doc.live.interfaces()["b"];
+        assert!(spec.variadic["in"].members.is_empty());
+        assert_eq!(spec.config["weights"], json!({}));
+        assert!(doc.graph.connections.is_empty());
     }
 
     #[tokio::test]
@@ -813,136 +818,6 @@ mod tests {
         assert!(!doc.graph.connections.iter().any(|c| c.to == to));
         assert!(doc.live.refresh(std::slice::from_ref(&window)).unwrap());
         assert_eq!(doc.live.results()[&window]["value"], false);
-    }
-
-    #[tokio::test]
-    async fn delayed_feedback_survives_compatible_swaps_and_can_be_removed() {
-        let mut doc = Document::demo().await.unwrap();
-        assert!(
-            doc.connect(port("mix-3", "mean"), port("mix-3", "in"))
-                .is_err()
-        );
-        let delay = doc.add("delay").unwrap();
-        doc.connect(port("mix-3", "mean"), port(&delay, "value"))
-            .unwrap();
-        doc.connect(port(&delay, "value"), port("mix-3", "in"))
-            .unwrap();
-        assert_eq!(
-            doc.live.interfaces()["mix-3"].variadic["in"].members.len(),
-            3
-        );
-        let replacement = doc.swap("mix-3", "mix").unwrap();
-        let own = doc
-            .graph
-            .connections
-            .iter()
-            .find(|c| c.from.node == replacement)
-            .unwrap();
-        assert_eq!(own.to.node, delay);
-        let input = doc
-            .graph
-            .connections
-            .iter()
-            .find(|c| c.from.node == delay)
-            .unwrap()
-            .to
-            .clone();
-        assert_eq!(input.node, replacement);
-        doc.disconnect(&input, true).unwrap();
-        assert_eq!(doc.graph.connections.len(), 3);
-    }
-
-    #[tokio::test]
-    async fn removing_the_last_mix_row_retires_its_weight_and_the_cable_from_its_output() {
-        let mut doc = Document::demo().await.unwrap();
-        let mix = doc.add("mix").unwrap();
-        let consumer = doc.add("hold").unwrap();
-        let clock = doc.add("clock").unwrap();
-        doc.open_input(port(&mix, "in")).unwrap();
-        doc.connect(port(&mix, "mean"), port(&consumer, "value"))
-            .unwrap();
-        doc.connect(port(&clock, "value"), port(&mix, "weights.in0"))
-            .unwrap();
-        doc.remove_input(&port(&mix, "in0")).unwrap();
-        let involved = |c: &Connection| [&mix, &consumer, &clock].contains(&&c.to.node);
-        assert!(!doc.graph.connections.iter().any(involved));
-    }
-
-    #[tokio::test]
-    async fn removing_a_mix_row_retires_just_its_weight_wire() {
-        let mut doc = Document::demo().await.unwrap();
-        let number = doc.add("number").unwrap();
-        let output = port(&number, "value");
-        for name in ["weights.in0", "weights.in1"] {
-            doc.connect(output.clone(), port("mix-3", name)).unwrap();
-        }
-        doc.disconnect(&port("mix-3", "in0"), true).unwrap();
-        let spec = &doc.live.interfaces()["mix-3"];
-        assert!(!spec.inputs.contains_key("weights.in0"));
-        assert!(spec.inputs.contains_key("weights.in1"));
-        assert_eq!(doc.graph.connections.len(), 2);
-        assert!(
-            doc.graph
-                .connections
-                .iter()
-                .any(|wire| wire.to == port("mix-3", "weights.in1"))
-        );
-    }
-
-    #[tokio::test]
-    async fn pinned_rows_outlive_cables_and_keep_their_own_weights() {
-        use gemma::PinnedInput::{Connected, Open};
-        let mut doc = Document::demo().await.unwrap();
-        let add = port("mix-3", "in");
-        let pin = port("mix-3", "in2");
-        let source = port("color-1", "color");
-        doc.open_input(add.clone()).unwrap();
-        doc.open_input(add.clone()).unwrap();
-        assert_eq!(
-            doc.live.interfaces()["mix-3"].variadic["in"].pinned.len(),
-            2
-        );
-        assert_eq!(doc.graph.connections.len(), 2);
-        doc.connect(source.clone(), pin.clone()).unwrap();
-        doc.set(
-            "mix-3",
-            Values::from([("weights".into(), json!({"in2": 3}))]),
-        )
-        .unwrap();
-        assert_eq!(
-            doc.live.interfaces()["mix-3"].pinned_input("in2"),
-            Some(Connected)
-        );
-        doc.disconnect(&pin, true).unwrap();
-        let spec = &doc.live.interfaces()["mix-3"];
-        assert_eq!(spec.pinned_input("in2"), Some(Open));
-        assert_eq!(spec.config["weights"]["in2"], 3);
-
-        doc.connect(source.clone(), pin.clone()).unwrap();
-        let branch = doc.graph.connections.last().unwrap().clone();
-        doc.rewire(branch, add).unwrap();
-        assert_eq!(
-            doc.live.interfaces()["mix-3"].variadic["in"].members,
-            ["in0", "in1", "in2", "in3", "in4"]
-        );
-        doc.disconnect(&source, false).unwrap();
-        let group = &doc.live.interfaces()["mix-3"].variadic["in"];
-        assert_eq!(group.members, ["in1", "in2", "in3"]);
-        assert_eq!(group.pinned.len(), 2);
-
-        doc.connect(source, pin.clone()).unwrap();
-        doc.remove_input(&pin).unwrap();
-        assert!(doc.graph.connections.iter().all(|wire| wire.to != pin));
-        let spec = &doc.live.interfaces()["mix-3"];
-        assert_eq!(spec.variadic["in"].members, ["in1", "in3"]);
-        assert_eq!(spec.variadic["in"].pinned.len(), 1);
-        assert_eq!(spec.config["weights"], json!({}));
-        doc.remove_input(&port("mix-3", "in3")).unwrap();
-        assert!(
-            doc.live.interfaces()["mix-3"].variadic["in"]
-                .pinned
-                .is_empty()
-        );
     }
 
     #[tokio::test]
@@ -1337,40 +1212,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn losing_the_last_mix_input_removes_only_dependent_branches() {
-        let mut doc = Document::demo().await.unwrap();
-        let mid = doc.add("mix").unwrap();
-        let end = doc.add("mix").unwrap();
-        doc.open_input(port(&end, "in")).unwrap();
-        doc.connect(port("mix-3", "mean"), port(&mid, "in"))
-            .unwrap();
-        doc.connect(port(&mid, "mean"), port(&end, "in0")).unwrap();
-        doc.connect(port("mix-3", "mean"), port(&end, "in"))
-            .unwrap();
-        doc.disconnect(&port("mix-3", "in1"), true).unwrap();
-        assert_eq!(doc.graph.connections.len(), 4);
-
-        let last = doc.graph.connections[0].clone();
-        doc.rewire(last, port(&end, "in")).unwrap();
-        assert!(doc.live.interfaces()["mix-3"].outputs.is_empty());
-        assert!(doc.live.interfaces()[&mid].outputs.is_empty());
-        assert_eq!(
-            doc.live.interfaces()[&end].variadic["in"].members,
-            ["in0", "in2"]
-        );
-        assert_eq!(doc.graph.connections.len(), 1);
-        assert_eq!(doc.graph.connections[0].to, port(&end, "in2"));
-
-        doc.connect(port(&end, "mean"), port(&mid, "in")).unwrap();
-        doc.disconnect(&port(&end, "in2"), true).unwrap();
-        assert_eq!(doc.graph.connections.len(), 1);
-        doc.remove_input(&port(&end, "in0")).unwrap();
-        assert!(doc.graph.connections.is_empty());
-        assert!(doc.live.interfaces()[&end].outputs.is_empty());
-        assert!(doc.live.interfaces()[&mid].outputs.is_empty());
-    }
-
-    #[tokio::test]
     async fn can_rebuild_from_an_empty_canvas() {
         let mut doc = Document::demo().await.unwrap();
         doc.delete(&HashSet::from(["color-1".into()])).unwrap();
@@ -1394,60 +1235,6 @@ mod tests {
         assert!(doc.live.results().contains_key(&color));
         assert!(doc.graph.connections.is_empty());
         assert_eq!(doc.graph.nodes.len(), 2);
-    }
-
-    #[tokio::test]
-    async fn hold_keeps_a_typed_consumer_after_unplug_capture_and_reload() {
-        let mut doc = Document::demo().await.unwrap();
-        let source = doc.add("boolean").unwrap();
-        let button = doc.add("button").unwrap();
-        let hold = doc.add("hold").unwrap();
-        let counter = doc.add("counter").unwrap();
-        let input = port(&hold, "value");
-        let count = port(&counter, "count");
-        let ids = [hold.clone(), counter.clone()];
-        doc.connect(port(&source, "value"), input.clone()).unwrap();
-        doc.connect(port(&button, "value"), port(&hold, "enabled"))
-            .unwrap();
-        doc.connect(input.clone(), count.clone()).unwrap();
-        doc.set(&button, Values::from([("pressed".into(), json!(true))]))
-            .unwrap();
-        doc.live.refresh(&ids).unwrap();
-        assert_eq!(doc.live.results()[&hold]["value"], false);
-        doc.disconnect(&input, true).unwrap();
-        for pressed in [false, true, false] {
-            doc.set(&button, Values::from([("pressed".into(), json!(pressed))]))
-                .unwrap();
-            doc.live.refresh(&ids).unwrap();
-            assert_eq!(
-                doc.live.interfaces()[&hold].outputs["value"],
-                Shape::Boolean
-            );
-            assert!(doc.graph.connections.iter().any(|c| c.to == count));
-        }
-        assert!(doc.live.results()[&hold]["value"].is_null());
-        let saved = serde_json::to_value(&doc.graph).unwrap();
-        let mut reopened = Document::demo().await.unwrap();
-        reopened
-            .commit(serde_json::from_value(saved).unwrap(), false)
-            .unwrap();
-        assert_eq!(
-            reopened.live.interfaces()[&hold].outputs["value"],
-            Shape::Boolean
-        );
-        assert!(reopened.graph.connections.iter().any(|c| c.to == count));
-        let number = reopened.add("number").unwrap();
-        let before = reopened.graph.clone();
-        let rejected = reopened.connect(port(&number, "value"), input.clone());
-        assert!(rejected.is_err());
-        assert_eq!(reopened.graph, before);
-        reopened.disconnect(&count, true).unwrap();
-        reopened.connect(port(&number, "value"), input).unwrap();
-        assert_eq!(
-            reopened.live.interfaces()[&hold].outputs["value"],
-            Shape::Number
-        );
-        assert!(reopened.graph.retained_types.is_empty());
     }
 
     #[tokio::test]

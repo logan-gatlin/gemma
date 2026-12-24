@@ -47,12 +47,12 @@ export function layer(frame, front, mode, opacity) {
 
 export const channels = ["Alpha", "Luminance"];
 
-export function level({ data, format }, i, luminance) {
-  if (format === "r8") return data[i];
-  const at = 4 * i, alpha = data[at + 3];
-  if (!luminance) return alpha;
-  return ((2126 * data[at] + 7152 * data[at + 1] + 722 * data[at + 2]) * alpha / 2550000 + 0.5) | 0;
+export function stencil(picture, channel, read) {
+  const alpha = channel === "Alpha" && picture.texture.format.startsWith("rgba"), seen = read(picture, alpha ? "rgba8" : "r8");
+  return seen && { ...seen, stride: alpha ? 4 : 1, first: alpha ? 3 : 0 };
 }
+
+export const level = ({ data, stride, first }, i) => data[stride * i + first];
 
 const FINE = 2 ** 20;
 
@@ -107,36 +107,36 @@ function turned(field, width, height) {
   return out;
 }
 
-function inked(mask, luminance, left, right, top, bottom) {
+function inked(mask, left, right, top, bottom) {
   let x0 = right, x1 = left, y0 = bottom, y1 = top;
   for (let y = top; y < bottom; y++) {
     const row = y * mask.width;
     let from = left, to = right;
-    while (from < right && !level(mask, row + from, luminance)) from++;
+    while (from < right && !level(mask, row + from)) from++;
     if (from >= right) continue;
-    while (to > x1 && !level(mask, row + to - 1, luminance)) to--;
+    while (to > x1 && !level(mask, row + to - 1)) to--;
     x0 = Math.min(x0, from), x1 = Math.max(x1, to);
     y0 = Math.min(y0, y), y1 = y + 1;
   }
   return y1 > y0 ? { x0, x1, y0, y1 } : null;
 }
 
-export function coverage(mask, frame, { channel, invert, feather }) {
-  const { width, height } = frame, luminance = channel === "Luminance", flip = invert ? 255 : 0;
+export function coverage(mask, frame, { invert, feather }) {
+  const { width, height } = frame, flip = invert ? 255 : 0;
   const { left, top, x0, x1, y0, y1 } = overlap(frame, mask);
   const out = new Uint8Array(width * height), radius = Math.min(1e5, Math.max(0, feather) / 6);
   if (!radius) {
     if (flip) out.fill(flip);
     for (let y = y0; y < y1; y++) {
       let i = y * width + x0, j = (y - top) * mask.width + x0 - left;
-      for (let x = x0; x < x1; x++, i++, j++) out[i] = level(mask, j, luminance) ^ flip;
+      for (let x = x0; x < x1; x++, i++, j++) out[i] = level(mask, j) ^ flip;
     }
     return out;
   }
   const reach = 3 * Math.ceil(radius), right = left + mask.width, bottom = top + mask.height;
   let l = Math.max(-reach, Math.min(0, left)), r = Math.min(width + reach, Math.max(width, right));
   let t = Math.max(-reach, Math.min(0, top)), b = Math.min(height + reach, Math.max(height, bottom));
-  const ink = inked(mask, luminance, Math.max(l, left) - left, Math.min(r, right) - left, Math.max(t, top) - top, Math.min(b, bottom) - top);
+  const ink = inked(mask, Math.max(l, left) - left, Math.min(r, right) - left, Math.max(t, top) - top, Math.min(b, bottom) - top);
   if (flip) out.fill(flip);
   if (!ink) return out;
   l = Math.max(l, left + ink.x0 - reach - 1), r = Math.min(r, left + ink.x1 + reach + 1);
@@ -145,7 +145,7 @@ export function coverage(mask, frame, { channel, invert, feather }) {
   let field = new Int32Array(w * h);
   for (let y = top + ink.y0; y < top + ink.y1; y++) {
     let i = (y - t) * w + from - l, j = (y - top) * mask.width + ink.x0;
-    for (let x = from; x < to; x++, i++, j++) field[i] = FINE * level(mask, j, luminance);
+    for (let x = from; x < to; x++, i++, j++) field[i] = FINE * level(mask, j);
   }
   soften(field, w, radius);
   field = turned(field, w, h);

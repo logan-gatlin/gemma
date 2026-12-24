@@ -132,12 +132,7 @@ impl Noun {
             Shape::Audio { .. } => Self::mass("sound"),
             Shape::Mesh { .. } => Self::thing("mesh"),
             Shape::Texture { texture } => {
-                let picture = Self::thing(match texture.format.as_str() {
-                    "r8" => "mask",
-                    "r32f" => "data map",
-                    "rgba16f" => "raw image",
-                    _ => "image",
-                });
+                let picture = Self::thing("image");
                 match (texture.width, texture.height) {
                     (ArrayLength::Fixed(w), ArrayLength::Fixed(h)) => {
                         picture.sized(&format!(" of {w} × {h}"))
@@ -339,8 +334,7 @@ mod tests {
             let names = names.iter().map(|name| json!({ "literal": name }));
             json!({"union": names.collect::<Vec<_>>()})
         };
-        let picture =
-            |format: &str| json!({"texture": {"format": format, "width": "*", "height": "*"}});
+        let picture = json!({"texture": {"width": "*", "height": "*"}});
         let place = json!({"fields": {"x": "number", "y": "number"}, "name": "place"});
         for (shape, bare, one) in [
             (json!("number"), "number", "a number"),
@@ -373,9 +367,9 @@ mod tests {
                 "1, 2 or 3 numbers",
             ),
             (
-                json!({"union": [picture("rgba8"), picture("r8"), list(picture("rgba8"))]}),
-                "one or more images or mask",
-                "one or more images or a mask",
+                json!({"union": [picture, list(picture.clone())]}),
+                "one or more images",
+                "one or more images",
             ),
             (
                 json!({"union": ["number", "boolean", {"literal": null}]}),
@@ -404,9 +398,9 @@ mod tests {
         let given = [camera(json!("number")), camera(json!("boolean"))];
         assert_eq!(lacking(&given[0], &given[1]), Some("depth"));
         assert_eq!(lacking(&given[0], &given[0]), None);
-        let mask = serde_json::from_value(picture("r8")).unwrap();
-        assert_eq!(kind_of("Mask", &mask), None);
-        assert_eq!(kind_of("Shape", &mask).unwrap(), "mask");
+        let picture = serde_json::from_value(picture).unwrap();
+        assert_eq!(kind_of("Image", &picture), None);
+        assert_eq!(kind_of("Shape", &picture).unwrap(), "image");
         assert_eq!(plural("frame history"), "frame histories");
         assert_eq!(plural("lens"), "lenses");
         assert_eq!(plural("array"), "arrays");

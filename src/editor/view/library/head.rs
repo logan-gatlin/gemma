@@ -11,15 +11,15 @@ const LIT: u32 = 0x343d42;
 enum Tool {
     NewNode,
     Packages,
-    EditSource,
 }
+
+const TOOLS: [Tool; 2] = [Tool::NewNode, Tool::Packages];
 
 impl Tool {
     fn name(self) -> &'static str {
         match self {
             Self::NewNode => "New node",
             Self::Packages => "Packages",
-            Self::EditSource => "Edit shared JS",
         }
     }
 }
@@ -47,7 +47,7 @@ impl Editor {
         let empty = query.is_empty();
         let swap = (self.swap_kind())
             .and_then(|kind| self.worker.library.get(kind))
-            .map(|kind| format!("Swap {}", kind.metadata.name));
+            .map(|kind| format!("Replace {}", kind.metadata.name));
         row()
             .min_w_0()
             .h(px(36.))
@@ -161,21 +161,6 @@ impl Editor {
         }
     }
 
-    fn selected_source(&self) -> Option<&str> {
-        if !matches!(self.picker, Some(Picker::Add { .. })) || self.selected.len() != 1 {
-            return None;
-        }
-        let kind = self.node_kind(self.selected.iter().next()?)?;
-        let listed = self.worker.library.get(kind).is_some_and(|k| k.listed);
-        listed.then_some(kind)
-    }
-
-    fn tools(&self) -> Vec<Tool> {
-        let mut tools = vec![Tool::NewNode, Tool::Packages];
-        tools.extend(self.selected_source().map(|_| Tool::EditSource));
-        tools
-    }
-
     pub(super) fn tray_menu(&self, right: f32, cx: &Context<Self>) -> Option<Div> {
         let at = self.tray.menu.as_ref()?.at;
         let shut = || {
@@ -185,20 +170,14 @@ impl Editor {
                 cx.notify();
             })
         };
-        let kind = (self.selected_source())
-            .and_then(|kind| self.worker.library.get(kind))
-            .map(|kind| kind.metadata.name.clone());
         let choice = |tool: Tool| {
-            let kind = kind.clone().filter(|_| tool == Tool::EditSource);
             row()
                 .h(px(32.))
                 .px(px(10.))
-                .gap(px(12.))
                 .rounded(px(6.))
                 .cursor_pointer()
                 .when(at == Some(tool), |s| s.bg(rgb(LIT)))
-                .child(div().flex_none().child(tool.name()))
-                .children(kind.map(|kind| one_line(muted(kind)).flex_1().text_right()))
+                .child(tool.name())
                 .on_mouse_move(cx.listener(move |this, _, _, cx| {
                     if let Some(menu) = &mut this.tray.menu
                         && menu.at != Some(tool)
@@ -228,7 +207,7 @@ impl Editor {
             .shadow_lg()
             .text_size(px(13.))
             .occlude()
-            .children(self.tools().into_iter().map(choice));
+            .children(TOOLS.map(choice));
         let beside = div()
             .absolute()
             .inset_0()
@@ -245,19 +224,18 @@ impl Editor {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        let tools = self.tools();
         let Some(menu) = &mut self.tray.menu else {
             return false;
         };
-        let at = tools.iter().position(|tool| menu.at == Some(*tool));
-        let last = tools.len() - 1;
+        let at = TOOLS.iter().position(|tool| menu.at == Some(*tool));
+        let last = TOOLS.len() - 1;
         match key {
             "escape" => self.focus_search(window, cx),
-            "up" => menu.at = Some(tools[at.map_or(last, |at| at.checked_sub(1).unwrap_or(last))]),
-            "down" => menu.at = Some(tools[at.map_or(0, |at| (at + 1) % tools.len())]),
+            "up" => menu.at = Some(TOOLS[at.map_or(last, |at| at.checked_sub(1).unwrap_or(last))]),
+            "down" => menu.at = Some(TOOLS[at.map_or(0, |at| (at + 1) % TOOLS.len())]),
             "enter" | "return" | "space" => {
                 if let Some(at) = at {
-                    self.use_tool(tools[at], window, cx);
+                    self.use_tool(TOOLS[at], window, cx);
                 }
             }
             _ => return false,
@@ -270,12 +248,6 @@ impl Editor {
         match tool {
             Tool::NewNode => self.new_node(catalog::Destination::New, window, cx),
             Tool::Packages => self.open_packages(window, cx),
-            Tool::EditSource => {
-                if let Some(kind) = self.selected_source().map(str::to_owned) {
-                    self.picker = None;
-                    self.edit_node(&kind, window, cx);
-                }
-            }
         }
         cx.notify();
     }

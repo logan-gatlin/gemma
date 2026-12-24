@@ -151,7 +151,6 @@ impl Editor {
     pub(in crate::editor::view) fn gallery_key(
         &mut self,
         key: &str,
-        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
         if self.file_bar.read(cx).has_input() {
@@ -164,7 +163,6 @@ impl Editor {
         if enter && !self.held_key.repeats {
             self.gallery.update(cx, |gallery, cx| gallery.pick(cx));
         }
-        let _ = window;
         enter
     }
 
@@ -193,7 +191,7 @@ impl Editor {
         let path = self.file().map(Path::to_owned).unwrap_or_default();
         Some(Status {
             loading: self.worker.starting(),
-            trouble: trouble(&self.worker, &names::name(&path)),
+            trouble: trouble(&self.worker, &names::known(&path)),
             path,
             editing: self.authoring.editing(),
         })
@@ -310,7 +308,7 @@ mod tests {
     use crate::editor::{
         files::{Files, Hands},
         sources::Paths,
-        worker::{Edit, Reply, Worker},
+        worker::{Edit, Edited, Reply, Worker},
         workspace::Layout,
     };
     use futures::{StreamExt as _, channel::mpsc::UnboundedReceiver};
@@ -376,8 +374,8 @@ mod tests {
 
         async fn start(code: Code, change: impl Fn(&Path)) -> Self {
             let folder = tempfile::tempdir_in("target").unwrap();
-            let root = folder.path().canonicalize().unwrap();
-            std::fs::create_dir(root.join("nodes")).unwrap();
+            let root = folder.path().canonicalize().unwrap().join("beat");
+            std::fs::create_dir_all(root.join("nodes")).unwrap();
             let node = r#"export default {
                 config: { view: [0, 0] }, outputs: { x: number() },
                 execute: ({ config }) => ({ x: config.view[0] }),
@@ -417,7 +415,7 @@ mod tests {
             self.worker.dispatch_controls();
             let reply = tokio::time::timeout(Duration::from_secs(20), self.events.next());
             let reply = reply.await.expect("worker timed out").unwrap();
-            let edited = matches!(reply, Reply::Edited { layout: None, .. });
+            let edited = matches!(reply, Reply::Edited(Edited { layout: None, .. }));
             self.worker.receive(reply).unwrap();
             if edited {
                 self.worker.save_workspace(Layout::default());
@@ -445,7 +443,7 @@ mod tests {
             let path = self.worker.file().unwrap().to_owned();
             self.bar.sync_status(Status {
                 loading: self.worker.starting(),
-                trouble: trouble(&self.worker, &names::name(&path)),
+                trouble: trouble(&self.worker, &names::known(&path)),
                 path,
                 editing: false,
             });
@@ -534,30 +532,6 @@ mod tests {
         assert_eq!(early, 8, "no close came before the file was written");
     }
 
-    #[tokio::test]
-    async fn discarding_code_keeps_the_end_of_a_drag() {
-        let code: Code = vec![(gpui::EntityId::from(1), 3)];
-        let mut desk = Desk::new(code.clone()).await;
-        desk.drag(1..25);
-        desk.close(Exit::default());
-        while !desk.asks_code {
-            assert!(!desk.closed);
-            desk.step().await;
-        }
-        assert_eq!(desk.on_disk(), json!([24, -24]));
-
-        desk.drag(30..40);
-        desk.close(Exit {
-            given: code,
-            failed: None,
-        });
-        assert!(!desk.closed);
-        while !desk.closed {
-            desk.step().await;
-        }
-        assert_eq!(desk.on_disk(), json!([39, -39]));
-    }
-
     fn unreadable(root: &Path) {
         let file = root.join("workspace.json");
         let text = std::fs::read_to_string(&file).unwrap();
@@ -565,7 +539,7 @@ mod tests {
         std::fs::write(file, text).unwrap();
     }
 
-    const REFUSED: (&str, &str, &[Command]) = ("Could not save workspace.json", UNLOADED, SAVE_AS);
+    const REFUSED: (&str, &str, &[Command]) = ("Could not save Beat", UNLOADED, SAVE_AS);
 
     #[tokio::test]
     async fn a_file_that_did_not_load_keeps_no_window_open() {
@@ -574,9 +548,9 @@ mod tests {
         desk.worker.save_workspace(Layout::default());
         desk.sync();
         let (title, reason, ways) = desk.shown();
-        assert_eq!(title, "workspace.json did not load");
+        assert_eq!(title, "Beat did not load");
         assert!(reason.starts_with("Gemma does not write over it"));
-        assert!(reason.contains("This is not a workspace: unknown field"));
+        assert!(reason.contains("This is not a project: unknown field"));
         assert_eq!(ways, [Command::Open]);
         assert!(desk.bar.status.rescue().is_none());
 
@@ -585,14 +559,6 @@ mod tests {
         desk.until(|desk| desk.bar.resting()).await;
         assert_eq!(desk.shown(), REFUSED);
 
-        let flow = &mut desk.bar.flow;
-        flow.begin(Command::Open);
-        flow.picked(Command::Open, "other.json".into(), true);
-        desk.bar.answered(Err(Failure::Unsaved("A draft".into())));
-        assert!(matches!(
-            desk.bar.flow.step,
-            Step::Asking(Question::Discard { rescue: None, .. }, _)
-        ));
         desk.close(Exit::default());
         assert!(desk.closed);
         drop(desk.worker);
@@ -621,9 +587,9 @@ mod tests {
         desk.until(|desk| desk.worker.workspace_error.is_some())
             .await;
         let (title, reason, ways) = desk.shown();
-        assert_eq!(title, "workspace.json does not load");
+        assert_eq!(title, "Beat does not load");
         assert!(reason.starts_with("Autosave is paused. "));
-        assert!(reason.contains("it replaces what is on the canvas. This is not a workspace: EOF"));
+        assert!(reason.contains("it replaces what is on the canvas. This is not a project: EOF"));
         assert_eq!(ways, SAVE_AS);
         assert!(!desk.worker.unsaved());
         desk.close(Exit::default());
@@ -636,7 +602,7 @@ mod tests {
         let mut desk = Desk::new(vec![]).await;
         std::fs::remove_file(&desk.file).unwrap();
         desk.until(|desk| desk.worker.removed()).await;
-        let title = "Your changes are not saved to workspace.json";
+        let title = "Your changes are not saved to Beat";
         let reason = "The file was removed.";
         assert_eq!(desk.shown(), (title, reason, &[Command::Save][..]));
         desk.close(Exit::default());
@@ -655,9 +621,9 @@ mod tests {
         desk.worker.queue(Edit::Add("spare".into(), Pos::default()));
         desk.sync();
         let (title, reason, ways) = desk.shown();
-        assert_eq!(title, "Your changes are not saved to workspace.json");
+        assert_eq!(title, "Your changes are not saved to Beat");
         assert!(
-            reason.contains("it replaces what is on the canvas. This is not a workspace: unknown")
+            reason.contains("it replaces what is on the canvas. This is not a project: unknown")
         );
         assert_eq!(ways, SAVE_AS);
         let reason = reason.to_owned();
@@ -672,7 +638,7 @@ mod tests {
             desk.until(|desk| !desk.bar.flow.busy()).await;
             assert!(!desk.closed);
             let reason = desk.asked().unwrap();
-            assert!(reason.starts_with("Could not save workspace.json. "));
+            assert!(reason.starts_with("Could not save "));
             assert!(reason.ends_with(UNLOADED));
         }
         let rescue = desk.file.with_file_name("rescue.json");

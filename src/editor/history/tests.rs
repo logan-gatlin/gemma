@@ -2,7 +2,7 @@ use super::*;
 use crate::editor::{
     sources::Paths,
     stash::{self, Fit, Goal, Saved},
-    worker::Reply,
+    worker::{Edited, Reply},
     workspace::{Layout, Workspace},
 };
 use serde_json::json;
@@ -96,12 +96,12 @@ impl Desk {
     fn take(&mut self, reply: Reply) {
         let mut trip = None;
         let mut save = false;
-        if let Reply::Edited {
+        if let Reply::Edited(Edited {
             snapshot,
             library,
             error,
             ..
-        } = &reply
+        }) = &reply
         {
             save = error.is_none();
             if self.worker.travels() {

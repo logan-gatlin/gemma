@@ -12,7 +12,8 @@ use super::{
 use nodes::{Own, Twins};
 use std::{collections::BTreeSet, path::PathBuf, sync::Arc};
 pub use store::{
-    Draft, NODES, Refusal, Setup, discard, folder, list, picture, remove, rename, save, title,
+    Draft, NODES, Refusal, Setup, alike, discard, folder, list, picture, remove, rename, save,
+    title,
 };
 
 #[derive(Debug, PartialEq)]
@@ -201,7 +202,7 @@ impl Fit {
             Goal::Add { canvas, at, .. } => (None, canvas, Some(at)),
             Goal::Apply(id) => (Some(id), None, None),
             Goal::Swap(id, at) => {
-                let kind = kind.ok_or("A group cannot take the place of a node.")?;
+                let kind = kind.ok_or("A group cannot replace a node.")?;
                 let same = |node: &&gemma::Node| node.id == id && node.kind == kind;
                 match doc.graph.nodes.iter().find(same) {
                     Some(_) => (Some(id), None, None),

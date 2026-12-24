@@ -119,23 +119,18 @@ impl<'a> Export<'a> {
                 let time = Duration::from_nanos(
                     u64::from(frame) * 1_000_000_000 / u64::from(self.fps) + 1000,
                 );
-                let values = patient(|| plan.run_at(time))?;
+                let values = plan.run_at(time)?;
                 let picture = values
                     .get(self.node)
                     .and_then(|row| row.get(self.port))
                     .ok_or_else(|| format!("Unknown output {}.{}", self.node, self.port))?;
                 let size = &picture["texture"];
-                let layout = match size["format"].as_str() {
-                    Some("rgba8") => "rgba",
-                    Some("r8") => "gray",
-                    _ => {
-                        return Err(format!(
-                            "Expected an rgba8 or r8 picture at frame {frame} on {}.{}",
-                            self.node, self.port
-                        )
-                        .into());
-                    }
-                };
+                if !size.is_object() {
+                    let (node, port) = (self.node, self.port);
+                    return Err(
+                        format!("Expected a picture at frame {frame} on {node}.{port}").into(),
+                    );
+                }
                 let [w, h] = ["width", "height"].map(|k| size[k].as_u64().unwrap_or(0) as u32);
                 if film && dimensions.replace((w, h)).is_some_and(|old| old != (w, h)) {
                     return Err(format!("Picture dimensions changed at frame {frame}").into());
@@ -147,13 +142,12 @@ impl<'a> Export<'a> {
                 {
                     return Err("Use dimensions from 1 to 16384, both even for MP4".into());
                 }
-                let MediaBuffer::Bytes(pixels) =
-                    patient(|| plan.read_buffer(self.node, self.port, None))?
+                let MediaBuffer::Bytes(pixels) = plan.read_buffer(self.node, self.port, None)?
                 else {
-                    return Err("Expected a picture with 8 bits a channel".into());
+                    return Err("Expected a picture".into());
                 };
                 let input = format!(
-                    "-v error {write} -f rawvideo -pix_fmt {layout} -s {w}x{h} -r {} -i -",
+                    "-v error {write} -f rawvideo -pix_fmt rgba -s {w}x{h} -r {} -i -",
                     self.fps
                 );
                 if film {
@@ -192,16 +186,6 @@ impl<'a> Export<'a> {
         }
     }
 }
-fn patient<T, E: std::fmt::Display>(mut work: impl FnMut() -> Result<T, E>) -> Result<T, E> {
-    for _ in 0..60 {
-        match work() {
-            Err(error) if error.to_string().contains("still at work") => {}
-            result => return result,
-        }
-    }
-    work()
-}
-
 fn ffmpeg(input: &str, output: &str, file: &str) -> Result<std::process::Child, Failure> {
     Ok(Command::new("ffmpeg")
         .args(input.split_whitespace().chain(output.split_whitespace()))

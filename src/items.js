@@ -1,6 +1,6 @@
 ((api) => {
   "use strict";
-  const { lists: { isPacked, isHoled, seal, gather, at, matches }, sameValue, sizeOf, emptyOutputs, delayTicksOf, freezeTree, trace, paint, join } = api;
+  const { lists: { isPacked, isHoled, gather, at, matches }, sameValue, sizeOf, emptyOutputs, delayTicksOf, freezeTree, trace, join } = api;
   let picks = [];
 
   const plural = n => n + (n === 1 ? " item" : " items");
@@ -15,7 +15,7 @@
     return value.every(item => item === null ? empties(spec.items) : takes(spec.items, item));
   }
 
-  const mend = (step, name, value) => takes(step.wants[name], value) ? paint(step, name, value) : null;
+  const mend = (step, name, value) => takes(step.wants[name], value) ? value : null;
 
   function countOf(step, ports, inputs) {
     let count, first;
@@ -206,13 +206,7 @@
     [{ values: inputs, path: [] }]);
   }
 
-  const listOf = (step, name, list) => step.gray.has(name) && Array.isArray(list) ? seal(list.map(item => paint(step, name, item))) : list ?? [];
-
-  function given(step, values) {
-    const inputs = { ...values };
-    for (const name of step.parts) inputs[name] = paint(step, name, inputs[name]);
-    return join(step.def, inputs, step.wired);
-  }
+  const given = (step, values) => join(step.def, { ...values }, step.wired);
 
   function everything(step, inputs, value, item) {
     const all = { at: item[0][0], inputs: {}, outputs: {} }, [ports, inner] = step.spread;
@@ -221,7 +215,7 @@
     if (each) all.at = Math.max(0, each.findIndex(({ path }) => path.every((i, depth) => i === item[depth][0])));
     for (const name of step.def.all) {
       if (Object.hasOwn(inputs, name)) all.inputs[name] = each ? gather(each.map(({ values }) => values[name]))
-        : ports.includes(name) ? listOf(step, name, inputs[name]) : gather(new Array(item[0][1]).fill(inputs[name]));
+        : ports.includes(name) ? inputs[name] ?? [] : gather(new Array(item[0][1]).fill(inputs[name]));
       if (value && Object.hasOwn(value, name)) all.outputs[name] = step.def.connect ? [value[name]]
         : each ? gather(each.map(({ path }) => path.reduce(at, value[name]))) : value[name] ?? [];
     }

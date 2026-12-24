@@ -291,7 +291,8 @@ async fn a_depth_map_hides_what_lies_behind_its_surfaces() {
             [visible, visible],
             "{tolerance}: {seen:?}"
         );
-        let MediaBuffer::F32(depths) = plan.read_buffer("balls", "depths", None).unwrap() else {
+        let MediaBuffer::F32(depths) = plan.read_buffer("balls", "depths", Some("r32f")).unwrap()
+        else {
             panic!("a depth map holds floats");
         };
         assert_eq!(depths.len(), 160 * 90);

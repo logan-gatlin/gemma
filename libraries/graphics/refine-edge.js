@@ -13,7 +13,7 @@ export default {
   </svg>`,
   config: { edge: 100, start: 0 },
   inputs: { image: texture(), mask: texture() },
-  outputs: { image: texture(), mask: texture({ format: "r8" }) },
+  outputs: { image: texture(), mask: texture() },
   stateful: true,
   async execute(context) {
     return cutOut(context, models);

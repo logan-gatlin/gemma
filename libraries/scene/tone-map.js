@@ -1,14 +1,13 @@
 import { choice, input, instruments, number, texture, ui } from "@gemma/core";
-import { frameShape, transfer } from "./material.js";
+import { frameShape } from "./material.js";
 import { pass } from "./pass.js";
 
 const modes = ["Soft", "Clip"];
-const code = `${transfer}
-fn draw(at: vec2f) -> vec4f {
-  let c = textureLoad(image0, vec2i(at), 0);
+const code = `fn draw(at: vec2f) -> vec4f {
+  let c = lightOf(textureLoad(image0, vec2i(at), 0));
   let light = max(c.rgb, vec3f(0)) * exp2(settings.exposure);
   let mapped = select(light, light / (1.0 + light), settings.soft > 0.0);
-  return vec4f(displayRGB(mapped) * c.a, c.a);
+  return pictureOf(vec4f(mapped, c.a));
 }`;
 
 export default {

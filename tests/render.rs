@@ -495,7 +495,7 @@ fn shoot(engine: &mut Engine, scene: &Scene) -> Shot {
         width,
         height,
         image: bytes(plan.read_buffer("render", "image", None).unwrap()),
-        depth: floats(plan.read_buffer("render", "depth", None).unwrap()),
+        depth: floats(plan.read_buffer("render", "depth", Some("r32f")).unwrap()),
         results,
         world,
     };
@@ -948,7 +948,7 @@ async fn a_mesh_brings_a_color_for_each_triangle_and_no_alpha_takes_it_away(mut 
         let mut plan = engine.compile(&scene.graph()).unwrap();
         plan.run().unwrap();
         let image = bytes(plan.read_buffer("render", "image", None).unwrap());
-        let depth = floats(plan.read_buffer("render", "depth", None).unwrap());
+        let depth = floats(plan.read_buffer("render", "depth", Some("r32f")).unwrap());
         let middles = (0..5).map(|i| 5 * 50 + 10 * i + 5);
         middles
             .map(|at| {

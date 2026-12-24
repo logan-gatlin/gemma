@@ -95,7 +95,7 @@
   }
 
   function changed(step, samples, tick, old) {
-    if (!old?.raw || step.timeout !== old.timeout) return true;
+    if (!old?.raw || step.timeout !== old.timeout || old.passing?.until <= tick) return true;
     if ((old.timed || step.media.timed) && old.tick !== tick) return true;
     return step.wires.some((wire, i) => !sameValue(valueOf(wire[1], samples), old.raw[i]));
   }
@@ -250,7 +250,7 @@
 
     continuous(groups, samples) {
       return groups.some(group => group.some(({ id, def, timeout, media }) => timeout ? timeout.waiting
-        : def.stateful || !!def.connect || media.timed || !!samples.get(id)?.timed));
+        : def.stateful || !!def.connect || media.timed || !!samples.get(id)?.timed || !!samples.get(id)?.passing));
     }
 
     preview(requested, present) {

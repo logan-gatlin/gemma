@@ -249,6 +249,9 @@ impl Editor {
         if let Some((_, kind)) = one.filter(|_| found) {
             lines.push(Choice::new(Item::Browse(kind.to_owned()), "Show in library", true).into());
         }
+        if let Some((_, kind)) = one {
+            lines.push(Choice::new(Item::Edit(kind.to_owned()), "Edit code", true).into());
+        }
         let bond = one.map(|(_, kind)| self.bond_lines(kind));
         if let Some(bond) = bond.filter(|bond| !bond.is_empty()) {
             lines.push(Line::Rule);

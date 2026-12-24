@@ -1,12 +1,12 @@
 import { createTexture, glance, instruments, readBuffer, ui } from "@gemma/core";
-import { centered, coverage, level } from "./pixels.js";
+import { centered, coverage, level, stencil } from "./pixels.js";
 
 const feed = { width: 92, height: 60 }, gap = 7, taps = 2;
 
-export const pixels = image => ({ ...image.texture, data: readBuffer(image) });
+export const pixels = (image, format = "rgba8") => ({ ...image.texture, format, data: readBuffer(image, format) });
 
 export function levels(mask, frame, settings) {
-  const seen = glance(mask);
+  const seen = stencil(mask, settings.channel, glance);
   if (!seen) return null;
   const scale = Math.min(1, 2 * feed.width / frame.width, 2 * feed.height / frame.height);
   const [width, height] = [frame.width, frame.height].map(n => Math.max(1, Math.round(n * scale)));
@@ -15,11 +15,11 @@ export function levels(mask, frame, settings) {
     return at < 0 || at >= size ? -1 : Math.floor(at * small / size);
   });
   const across = along(width, frame.width, mask.texture.width, seen.width), down = along(height, frame.height, mask.texture.height, seen.height);
-  const sums = new Float32Array(width * height), luminance = settings.channel === "Luminance", size = { width, height, format: "r8" };
+  const sums = new Float32Array(width * height), size = { width, height, format: "r8" };
   down.forEach((row, y) => row < 0 || across.forEach((column, x) => {
-    if (column >= 0) sums[Math.floor(y / taps) * width + Math.floor(x / taps)] += level(seen, row * seen.width + column, luminance);
+    if (column >= 0) sums[Math.floor(y / taps) * width + Math.floor(x / taps)] += level(seen, row * seen.width + column);
   }));
-  const small = { ...size, data: Uint8Array.from(sums, sum => sum / taps ** 2 + 0.5) };
+  const small = { ...size, stride: 1, first: 0, data: Uint8Array.from(sums, sum => sum / taps ** 2 + 0.5) };
   return createTexture(size, coverage(small, size, { ...settings, feather: settings.feather * scale }));
 }
 

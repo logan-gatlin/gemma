@@ -154,7 +154,7 @@ async fn incompatible_or_forged_resources_are_rejected() {
     for (port, spec) in [
         ("points", "mesh({position:vector(2)})"),
         ("sound", "audio({channels:1})"),
-        ("image", "texture({format:'r8'})"),
+        ("image", "texture({width:3})"),
     ] {
         let mut e = engine(
             include_str!("fixtures/media.js"),
@@ -172,14 +172,14 @@ async fn incompatible_or_forged_resources_are_rejected() {
         ("texture()", "createTexture({width:1,height:1},[1])"),
         (
             "texture()",
-            "createTexture({format:'r32f',width:1,height:1},[1])",
+            "createTexture({format:'r32g',width:1,height:1},[1])",
         ),
         (
-            "texture({format:'r32f'})",
+            "texture()",
             "createTexture({format:'r32f',width:1,height:1},[1,2])",
         ),
         (
-            "texture({format:'r32f'})",
+            "texture()",
             "createTexture({format:'r32f',width:1,height:1},[NaN])",
         ),
         (
@@ -271,7 +271,7 @@ async fn a_picture_on_demand_is_drawn_once_and_only_for_a_reader() {
             globalThis.drawn = [];
             const late = (name, draw) => createTexture({ width: 2, height: 1 }, () => { drawn.push(name); return draw(); });
             export default {
-                outputs: { fine: texture(), either: union(audio(), texture()), short: texture(), flaky: texture(), depth: texture({ format: "r32f" }), invalid: texture({ format: "r32f" }) },
+                outputs: { fine: texture(), either: union(audio(), texture()), short: texture(), flaky: texture(), depth: texture(), invalid: texture() },
                 execute() {
                     const fine = late("fine", () => globalThis.source = new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8]));
                     return {
@@ -331,11 +331,11 @@ async fn a_picture_on_demand_is_drawn_once_and_only_for_a_reader() {
     assert_eq!(live.results()["r"]["drawn"], "fine");
 
     assert_eq!(
-        live.read_buffer("w", "depth", None).unwrap(),
+        live.read_buffer("w", "depth", Some("r32f")).unwrap(),
         MediaBuffer::F32(vec![0.25, -8.5])
     );
 
-    let error = live.read_buffer("w", "invalid", None).unwrap_err();
+    let error = live.read_buffer("w", "invalid", Some("r32f")).unwrap_err();
     assert!(error.to_string().contains("non-finite sample"), "{error}");
     let error = live.read_buffer("w", "short", None).unwrap_err();
     let expected = "texture: expected the function to return a Uint8Array of 8 samples";
@@ -489,9 +489,8 @@ async fn a_mesh_of_another_mesh_never_has_to_catch_up_and_takes_up_room_in_a_del
 }
 
 #[tokio::test]
-async fn dynamic_refinement_cannot_change_format_or_discard_equality() {
+async fn dynamic_refinement_cannot_change_channels_or_discard_equality() {
     for out in [
-        "texture({format: d ? 'r8' : 'rgba8'})",
         "d ? vector() : vector(n)",
         "audio({channels:d ? 1 : 2})",
         "mesh({x:vector(d ? 3 : 2)})",

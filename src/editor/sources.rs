@@ -120,7 +120,7 @@ impl Sources {
     ) -> io::Result<()> {
         if !self.writable(stem) {
             return Err(io::Error::other(
-                "Fork the installed library before editing it.",
+                "Fork the installed package before editing it.",
             ));
         }
         let path = self.path(stem);

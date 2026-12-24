@@ -19,20 +19,20 @@ const motion = `struct View {
 
 fn vectorAt(p: vec2i, size: vec2f) -> vec4f {
   let id = u32(textureLoad(ids, p, 0).x);
-  if (view.enabled == 0 || id == 0u || id > arrayLength(&view.models)) { return vec4f(0); }
+  if (view.enabled == 0 || id == 0u || id > arrayLength(&view.models)) { return vec4f(0, 0, 0, 1); }
   let uv = (vec2f(p) + 0.5) / size;
   let z = textureLoad(depth, p, 0).x;
   let span = view.right * (uv.x - 0.5) + view.up * (0.5 - uv.y);
   let world = view.eye + view.forward * z + span * select(1.0, z, view.perspective > 0);
   let back = view.models[id - 1u] * vec4f(world, 1.0);
   let clip = view.last * back;
-  if (clip.w <= 0 || any(abs(clip.xy) >= vec2f(clip.w))) { return vec4f(0); }
+  if (clip.w <= 0 || any(abs(clip.xy) >= vec2f(clip.w))) { return vec4f(0, 0, 0, 1); }
   let old = clip.xy / clip.w * vec2f(0.5, -0.5) + 0.5;
   let pixel = vec2i(old * size);
   let expected = dot(view.previousForward, back.xyz - view.previousEye);
   let error = abs(textureLoad(oldDepth, pixel, 0).x - expected);
   let valid = u32(textureLoad(oldIDs, pixel, 0).x) == id && error <= max(1e-4, expected * 0.01);
-  return vec4f((old - uv) * size, select(0.0, 1.0, valid), 0);
+  return vec4f((old - uv) * size, select(0.0, 1.0, valid), 1);
 }
 @compute @workgroup_size(8,8)
 fn main(@builtin(global_invocation_id) id: vec3u) {

@@ -66,7 +66,7 @@ const objectsOf = mesh => listOf(mesh).map(item => {
 const ranges = new WeakMap();
 function rangeOf(depth, far) {
   if (!ranges.has(depth)) {
-    const depths = glance(depth)?.data, none = Math.fround(far);
+    const depths = glance(depth, "r32f")?.data, none = Math.fround(far);
     if (!depths) return null;
     let near = Infinity, deep = -Infinity;
     for (let i = 0; i < depths.length; i++) {
@@ -110,7 +110,7 @@ export default {
   },
   config: { size: "Full", aa: "9×" },
   validate: { aa: choice(...sampling), size: choice(...Object.keys(sizes)) },
-  outputs: { image: texture(), depth: texture({ format: "r32f" }), frame: frameShape },
+  outputs: { image: texture(), depth: texture(), frame: frameShape },
   labels: { inputs: { shader: "Surface shader" }, outputs: { depth: "Depth map", frame: "Raw frame" } },
   pixels: ["image", "depth"],
   execute({ inputs, config, connected }) {

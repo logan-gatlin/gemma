@@ -159,14 +159,15 @@ impl Editor {
                     self.focus.focus(window, cx);
                 }
             }
-            "enter" | "return" => {
-                if !matches!(self.authoring.packages.prompt, Some(Prompt::Confirm(_))) {
-                    self.submit_package(window, cx);
-                }
-            }
+            "enter" | "return" => self.submit_package(window, cx),
             _ => return false,
         }
         true
+    }
+
+    fn reviewed(&self, prompt: &Prompt) -> bool {
+        !matches!(prompt, Prompt::Confirm(Action::Publish(_)))
+            || matches!(self.worker.package_message, Some(Ok(_)))
     }
 
     fn submit_package(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -175,6 +176,7 @@ impl Editor {
         let name = state.field.read(cx).text().to_string().trim().to_owned();
         let action = match state.prompt.clone() {
             None | Some(Prompt::Move(_)) => return,
+            Some(prompt) if !self.reviewed(&prompt) => return,
             Some(Prompt::Confirm(action)) => action,
             _ if name.is_empty() => return,
             Some(Prompt::Create) => Action::Create(name),
@@ -229,7 +231,7 @@ impl Editor {
                     }
                 }
                 if count == 0 {
-                    targets = targets.child(muted("Create a local library first"));
+                    targets = targets.child(muted("Create a package first"));
                 }
                 return targets.child(click("Cancel", false, cx, |this, window, cx| {
                     this.package_key("escape", window, cx);
@@ -239,7 +241,7 @@ impl Editor {
                 format!("Set the version of {owner}, e.g. 1.0.0"),
                 "Set version",
             ),
-            Prompt::Create => ("Library name, e.g. @studio/filters".into(), "Create"),
+            Prompt::Create => ("Package name, e.g. @studio/filters".into(), "Create"),
             Prompt::Fork => (format!("Local name for your copy of {owner}"), "Fork"),
             Prompt::Install => (
                 format!("Add to {owner} · npm name, directory or .tgz · Only install trusted code"),
@@ -265,15 +267,11 @@ impl Editor {
                 .when(!confirm, |s| {
                     s.child(div().flex_1().min_w_0().child(Input::new(&state.field)))
                 })
-                .when(
-                    !matches!(action, Prompt::Confirm(Action::Publish(_)))
-                        || matches!(self.worker.package_message, Some(Ok(_))),
-                    |s| {
-                        s.child(click(submit, true, cx, |this, window, cx| {
-                            this.submit_package(window, cx)
-                        }))
-                    },
-                )
+                .when(self.reviewed(action), |s| {
+                    s.child(click(submit, true, cx, |this, window, cx| {
+                        this.submit_package(window, cx)
+                    }))
+                })
                 .child(click("Cancel", false, cx, |this, window, cx| {
                     this.package_key("escape", window, cx);
                 })),
@@ -326,11 +324,7 @@ impl Editor {
                 .gap(px(9.))
                 .child(label(title).text_size(px(18.)).truncate())
                 .when_some(package, |s, p| {
-                    let source = if p.editable {
-                        "Local library"
-                    } else {
-                        "Installed"
-                    };
+                    let source = if p.editable { "Local" } else { "Installed" };
                     let name = if p.name != owner {
                         format!("{}  ·  ", p.name)
                     } else {
@@ -381,9 +375,7 @@ impl Editor {
                         cx,
                     ))
             })
-            .when(!editable, |s| {
-                s.child(prompt("Fork library", Prompt::Fork, cx))
-            })
+            .when(!editable, |s| s.child(prompt("Fork", Prompt::Fork, cx)))
             .when(!root, |s| {
                 s.child(run("Why", Action::Why(owner.into()), cx))
             });
@@ -415,7 +407,7 @@ impl Editor {
                     .child(muted(format!("{uses} placed")))
                     .child(click(
                         if matches!(self.picker, Some(Picker::Swap(_))) {
-                            "Swap"
+                            "Replace"
                         } else {
                             "Place"
                         },
@@ -473,7 +465,7 @@ impl Editor {
                 .filter(|name| !project.dependencies.contains_key(*name))
             {
                 if first {
-                    body = body.child(section("Other workspace packages"));
+                    body = body.child(section("Other packages of this project"));
                     first = false;
                 }
                 body = body.child(item().child(label(name).flex_1().min_w_0()).child(run(
@@ -558,7 +550,7 @@ impl Editor {
                 .child(label("Packages").text_size(px(18.)).flex_1())
                 .child(run("Dependency tree", Action::Tree, cx))
                 .child(run("Restore", Action::Restore, cx))
-                .child(prompt("Create library", Prompt::Create, cx)),
+                .child(prompt("Create package", Prompt::Create, cx)),
         );
         if let Some(action) = &state.prompt {
             p = p.child(

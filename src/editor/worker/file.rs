@@ -63,7 +63,7 @@ impl File {
             return None;
         }
         Some(format!(
-            "The workspace names the project folder {}, which is not there. Its nodes come from {} instead.",
+            "The project names the folder {}, which is not there. Its nodes come from {} instead.",
             named.display(),
             self.root.display()
         ))

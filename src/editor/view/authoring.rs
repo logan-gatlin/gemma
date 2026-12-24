@@ -616,7 +616,7 @@ impl Editor {
             return;
         } else if self.file_key(e, window, cx) {
         } else if self.file_bar.read(cx).gallery() {
-            if !self.gallery_key(key, window, cx) {
+            if !self.gallery_key(key, cx) {
                 return;
             }
         } else if self.authoring.editing() || self.file_bar.read(cx).has_input() {
@@ -640,7 +640,7 @@ impl Editor {
         } else if self.controls.entry.is_none()
             && self.selected.len() == 1
             && !cmd
-            && matches!(key, "enter" | "return" | "f2")
+            && matches!(key, "enter" | "return")
         {
             let id = self.selected.iter().next().unwrap().clone();
             if self.layouts[&id].text_fields.is_empty() {

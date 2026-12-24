@@ -2,7 +2,7 @@
   simulation: makeScheduler, io: makeIO, background: makeBackground, items: makeItems, pictures: makePictures,
   lists, watch, api, defaultHz, probe, clocks, spawn,
 }) => {
-  const { audio, color, isDimension, isList, literal, mesh, struct, texture, tuple, ui, vector } = api;
+  const { audio, color, isDimension, isList, light, literal, mesh, struct, texture, tuple, ui, vector } = api;
   const definitions = new Map();
   let lastDefinition;
   let toolkit, editorUi = false;
@@ -58,9 +58,6 @@
     get layered() {
       return this.#layered ??= !!this.#maker?.raw.some(value => !isPlain(value));
     }
-    get byteLength() {
-      return this.samples || this.layered ? this.size : 0;
-    }
     get origin() { return this.#maker?.raw; }
     #run(work) {
       const frame = this.#maker, maker = live.plan.get(frame?.id), expired = this.#expired ?? maker?.timeout?.error;
@@ -104,6 +101,9 @@
     }
     send() {
       return !!this.remote && this.#run(() => this.remote.send());
+    }
+    turned(format) {
+      return !this.samples && this.remote ? this.#run(() => this.remote.read(format)) : undefined;
     }
     expire(error) { this.#expired = error; }
     failure() {
@@ -237,13 +237,11 @@
     exactKeys(value, [key], path);
     const options = record(value[key], path);
     const fields =
-      key === "texture" ? ["format", "width", "height"] : ["channels", "sampleRate", "frames"];
+      key === "texture" ? ["width", "height"] : ["channels", "sampleRate", "frames"];
     exactKeys(options, fields, path);
     for (const field of fields) {
       const v = options[field];
-      if (field === "format") {
-        if (!["rgba8", "r8", "r32f", "rgba16f"].includes(v)) fail(path, "expected rgba8, r8, r32f or rgba16f");
-      } else if (v !== "*" && !isDimension(v)) {
+      if (v !== "*" && !isDimension(v)) {
         extent(v, path + "." + field, field === "frames" ? 0 : 1);
       }
     }
@@ -251,7 +249,8 @@
   }
 
   function packed(value, Type, path) {
-    if (!(value instanceof Type) && !Array.isArray(value)) fail(path, "expected packed data");
+    if (!(value instanceof Type) && !Array.isArray(value) && !(Type === Float16Array && value instanceof Float32Array))
+      fail(path, "expected packed data");
     if (Array.isArray(value)) {
       for (const n of value) {
         if (
@@ -262,7 +261,7 @@
       }
     }
     const copy = new Type(value);
-    if (Type === Float32Array)
+    if (Type !== Uint8Array)
       for (let i = 0; i < copy.length; i++) if (!Number.isFinite(copy[i])) fail(path, "non-finite sample");
     return copy;
   }
@@ -277,21 +276,19 @@
   function wellFormed(data, Type, size, path) {
     if (!(data instanceof Type) || data.length !== size)
       fail(path, "expected the function to return a " + Type.name + " of " + size + " samples");
-    if (Type === Float32Array)
+    if (Type !== Uint8Array)
       for (let i = 0; i < size; i++) if (!Number.isFinite(data[i])) fail(path, "non-finite sample");
     return data;
   }
 
-  function createTexture(options, samples, preview) {
-    const spec = mediaShape(texture(options), "texture");
-    const { width, height, format } = spec.texture;
-    const size =
-      extent(width, "width", 1) * extent(height, "height", 1) * (format.startsWith("rgba") ? 4 : 1);
-    const Type = format.endsWith("f") ? Float32Array : Uint8Array;
+  function createTexture({ width, height, format = "rgba8", ...rest }, samples, preview) {
+    exactKeys(rest, [], "texture");
+    const { channels, Type } = pictures.formatOf(format), spec = { texture: { format, width, height } };
+    const size = extent(width, "width", 1) * extent(height, "height", 1) * channels;
     const remote = samples?.desk ? samples : null;
     if (remote || typeof samples === "function") {
       if (remote) pictures.enlist(remote.desk);
-      const draw = () => wellFormed(remote ? pictures.samplesOf(format, remote.read()) : samples(), Type, size, "texture").slice();
+      const draw = () => wellFormed(remote ? pictures.samplesOf(format, remote.read(format)) : samples(), Type, size, "texture").slice();
       const handle = resource(spec, new Undrawn(draw, size * Type.BYTES_PER_ELEMENT, null, remote));
       if (preview && watch.node) cardTextures.set(handle, { owner: watch.node.id, preview });
       return handle;
@@ -301,52 +298,6 @@
     pictures.grow(data.byteLength);
     return resource(spec, data);
   }
-
-  const colored = new WeakMap(), repainted = new WeakMap();
-  function colors(gray) {
-    const known = colored.get(gray);
-    if (known) return known;
-    const { width, height } = gray.texture, count = width * height;
-    const data = new Undrawn(() => {
-      let levels;
-      try {
-        levels = bufferFor(gray);
-      } catch (error) {
-        data.failed = trace(error);
-        throw error;
-      }
-      const rgba = new Uint32Array(count);
-      for (let i = 0; i < count; i++) rgba[i] = 0xff000000 + 0x10101 * levels[i];
-      return new Uint8Array(rgba.buffer);
-    }, 4 * count);
-    const handle = resource(texture({ width, height }), data);
-    colored.set(gray, handle);
-    return handle;
-  }
-
-  function painted(spec, value) {
-    if (value === null || typeof value !== "object") return value;
-    if (spec.optional) return painted(spec.optional, value);
-    if (spec.union) {
-      const options = spec.union.map(member => painted(member, value)).filter(option => option !== undefined);
-      return options.length && !options.includes(value) ? options[0] : value;
-    }
-    if (spec.texture) {
-      const format = value.texture?.format;
-      return format === spec.texture.format ? value : format === "r8" ? colors(value) : undefined;
-    }
-    const list = Array.isArray(value);
-    if (list ? !spec.items && !spec.tuple : !spec.fields) return undefined;
-    const known = repainted.get(value);
-    if (known?.spec === spec) return known.copy;
-    const part = (item, key) => painted((list ? spec.tuple?.[key] ?? spec.items : spec.fields[key]) ?? "any", item) ?? item;
-    const copy = list ? lists.seal(value.map(part))
-      : Object.freeze(Object.fromEntries(Object.entries(value).map(([key, item]) => [key, part(item, key)])));
-    repainted.set(value, { spec, copy });
-    return copy;
-  }
-
-  const paint = (step, name, value) => step.gray.has(name) ? painted(step.shapes[name], value) ?? value : value;
 
   function createAudio({ channels, sampleRate, ...rest }, samples) {
     extent(channels, "channels", 1);
@@ -393,7 +344,7 @@
   function picture(ids, wait) {
     const { samples, observed = samples } = live.state;
     const handles = ids.flatMap(id => Object.values(observed.get(id)?.value ?? {}).map(first))
-      .filter(value => value?.texture?.format === "rgba8" && buffers.has(value));
+      .filter(value => value?.texture?.format.startsWith("rgba") && buffers.has(value));
     let view;
     each([handles], handles => { view = pictures.portrait(handles, wait, telling); });
     pictures.flush();
@@ -423,8 +374,9 @@
   function bufferFor(handle, attribute) {
     const data = buffers.get(handle);
     if (!data) fail("resource", "expected a live resource handle");
+    if (handle.texture) return pictures.read(handle, attribute ?? "rgba8");
     if (handle.mesh && !Object.hasOwn(handle.mesh, attribute)) fail("mesh", "expected an attribute name");
-    if (!handle.mesh && attribute != null) fail("resource", "only meshes have attributes");
+    if (!handle.mesh && attribute != null) fail("resource", "sound has no attributes");
     const samples = data instanceof Undrawn ? data.read() : data;
     return handle.mesh ? samples[attribute] : samples;
   }
@@ -445,12 +397,14 @@
     return error;
   }
 
+  const pixelsOf = (width, height, bytes) => resource({ texture: { format: "rgba8", width, height } }, bytes);
+
   function textureFromPixels(pixels) {
     if (pixels === null) return null;
     const image = images.get(pixels);
     if (image) {
       const { width, height, rgba } = image;
-      return resource(texture({ width, height }), rgba);
+      return pixelsOf(width, height, rgba);
     }
     if (!Array.isArray(pixels)) fail("texture", "expected an RGBA matrix");
     const height = extent(pixels.length, "height", 1);
@@ -467,12 +421,12 @@
         }
       }
     }
-    return resource(texture({ width, height }), bytes);
+    return pixelsOf(width, height, bytes);
   }
 
   function texturePixels(handle) {
     if (handle === null) return null;
-    if (handle?.texture?.format !== "rgba8") fail("texture", "expected rgba8");
+    if (!handle?.texture) fail("texture", "expected a picture");
     return pixelMatrix({ ...handle.texture, rgba: bufferFor(handle) });
   }
 
@@ -534,8 +488,9 @@
 
   Object.defineProperty(globalThis, Symbol.for("gemma.media"), {
     value: Object.freeze({
-      createTexture, createAudio, createMesh, readBuffer, glance: handle => pictures.glance(handle), print: bytes => new Print(bytes), mediaError, textureFromPixels, texturePixels,
+      createTexture, createAudio, createMesh, readBuffer, glance: (handle, format) => pictures.glance(handle, format), print: bytes => new Print(bytes), mediaError, textureFromPixels, texturePixels,
       equalValues: sameValue, withGaps: lists.mark,
+      get card() { return pictures.card; },
     }),
   });
 
@@ -604,7 +559,7 @@
     const detail = trace(error);
     const wrapped = new Error(id + ": " + phase + " threw " + detail.split("\n", 1)[0]);
     wrapped.stack = id + ": " + phase + " threw " + detail;
-    return wrapped;
+    return Object.assign(wrapped, { passing: error?.passing });
   }
 
   function reason(error) {
@@ -1240,7 +1195,7 @@
         [key]: Object.fromEntries(
           Object.entries(spec[key]).map(([k, v]) => [
             k,
-            k === "format" ? declared?.[key]?.format ?? v : transform(v, declared?.[key]?.[k]),
+            transform(v, declared?.[key]?.[k]),
           ]),
         ),
       };
@@ -1810,8 +1765,6 @@
         Object.hasOwn(sources, name) ? sources[name] : null,
       ]);
       const shapes = inputShapes(actual, patterns ?? inputs);
-      const formats = spec => JSON.stringify(spec).match(/"format":"\w+"/g)?.join();
-      const gray = new Set(Object.keys(shapes).filter(name => formats(shapes[name]) !== formats(actual[name])));
       const constraints = Object.entries(patterns ?? {}).filter(
         ([name, pattern]) => Object.hasOwn(sources, name) && hasLength(pattern, isDimension),
       );
@@ -1883,7 +1836,6 @@
         dimensions,
         locals,
         wired,
-        gray,
         parts: new Set(spread.flat()),
         delaySource: def.delay === undefined ? undefined : sources[def.delay],
         run,
@@ -1917,9 +1869,7 @@
     if (lists.isPacked(value)) return value.data.byteLength;
     if (images.has(value)) return images.get(value).rgba.byteLength;
     if (buffers.has(value)) {
-      if (held && value.texture) return 32;
-      const data = buffers.get(value);
-      return data.byteLength ?? Object.values(data).reduce((n, a) => n + a.byteLength, 0);
+      return held && value.texture ? 32 : pictures.bytesOf(value);
     }
     let bytes = 32;
     if (Array.isArray(value)) {
@@ -1986,9 +1936,9 @@
         tracePoints = points.slice(first);
         tracePoints.push(draft.point);
       }
-      const full = old?.full?.until > tick ? old.full : undefined;
+      const passing = old?.passing?.until > tick ? old.passing : undefined;
       return {
-        raw, inputs, value, delayTicks: spread ? undefined : delayTicks, waits: draft.waits, error: draft.fault ?? full?.error, full,
+        raw, inputs, value, delayTicks: spread ? undefined : delayTicks, waits: draft.waits, error: draft.fault ?? passing?.error, passing,
         tick, timed: clocks.leave() || !!draft.timed, tracePoints, traced: items.picks,
         pending: step.def.delay === undefined ? undefined : value,
         previous: step.def.remembers || spread
@@ -1998,17 +1948,17 @@
       if (strict) throw error;
       const value = delayTicks > 0 && old ? old.value : emptyOutputs(step.outputs);
       const timed = clocks.leave();
-      const full = error?.full && { error: trace(error), until: tick + Math.max(delayTicks, clock.simulationHz / 2) };
+      const passing = error?.passing && { error: trace(error), until: tick + Math.max(delayTicks, clock.simulationHz / 2) };
       return { raw, inputs, previous, tick, timed: timeout ? timeout.timed : timed, value, pending: old?.pending, tracePoints: old?.tracePoints, traced: old?.traced,
-        error: timeout?.error ?? trace(error), timeout, full };
+        error: timeout?.error ?? trace(error), timeout, passing };
     } finally {
       if (probe.on) probe.add("execute", step.id, start);
       leave(null);
     }
   }
 
-  const pictures = makePictures({ lists, buffers, images, Undrawn, trace, fail });
-  const items = makeItems({ lists, sameValue, sizeOf: value => sizeOf(value, true), emptyOutputs, delayTicksOf, freezeTree, trace, paint, join: joinComponents });
+  const pictures = makePictures({ lists, light, buffers, images, Undrawn, trace, fail });
+  const items = makeItems({ lists, sameValue, sizeOf: value => sizeOf(value, true), emptyOutputs, delayTicksOf, freezeTree, trace, join: joinComponents });
   const Simulation = makeScheduler({
     evaluate, resolveValues, sameValue, emptyOutputs, items, each, holds: step => io.holds(step), begin(clock) { moment = clock; }, tidy,
   });
@@ -2021,6 +1971,7 @@
 
   function compile(order, entries, hz) {
     const sim = compiled = new Simulation(buildPlan(order, entries), hz, undefined, true);
+    pictures.patient("export");
     return time => withFreshBuffers(() => {
       const batch = sim.advance(time, { strict: true, observe: time != null });
       const results = Object.create(null);
@@ -2096,7 +2047,7 @@
   }
 
   const background = makeBackground({
-    io, clocks, probe, sameValue, emptyOutputs, freezeTree, trace, callbackError, pack, unpack, spawn, each, rest: pictures.rest, flush: pictures.flush,
+    io, clocks, probe, sameValue, emptyOutputs, freezeTree, trace, callbackError, pack, unpack, spawn, each, pictures,
     outputs: received,
     perform: ({ id, entry, call }, inputs, previous, draft) => call ? standalone(...call, draft)
       : buildPlan([id], [entry]).get(id).run(inputs, null, previous, draft),
@@ -2115,8 +2066,8 @@
     if (image) return image.width + " × " + image.height + " RGBA";
     if (buffers.has(value)) {
       if (value.texture) {
-        const { width, height, format } = value.texture;
-        return width + " × " + height + " " + format;
+        const { width, height } = value.texture;
+        return width + " × " + height;
       }
       if (value.audio) {
         const { channels, sampleRate, frames } = value.audio;
@@ -2255,7 +2206,7 @@
       const sample = seen(step, observed.get(id)), old = sent.rows.get(id);
       if (!sample || !pixels) return;
       const known = old?.pixels === pixels ? old : null;
-      if (known && !known.late && known.inputs === sample.inputs && known.value === sample.value) return;
+      if (known && !pictures.late(id) && known.inputs === sample.inputs && known.value === sample.value) return;
       pictures.follow(id, wantedIn(id, step, sample), wait);
       for (const [ports, before] of [[sample.inputs, known?.inputs], [sample.value, known?.value]])
         for (const port in ports) if (ports[port] !== before?.[port] && reads(pixels, port)) pictures.find(ports[port], mold);
@@ -2301,12 +2252,12 @@
       const inputs = sample?.inputs ?? null, value = sample?.value ?? null, points = sample?.tracePoints;
       const { delayWindow, item, all, busy = background.busy(step, sample) } = sample ?? {};
       const pixels = step?.def.pixels, looks = pictures.shownIn(id), report = background.report(sample), error = sample?.error ?? io.error(id) ?? null;
-      late ||= looks.late;
+      late ||= pictures.late(id);
       if (old && old.looks.length === looks.list.length && old.looks.every((view, i) => view === looks.list[i]) &&
           old.delayWindow === delayWindow && old.points === points && old.pixels === pixels && old.busy === busy &&
           old.report === report && old.error === error && sameValue(old.item, item) && sameValue(old.inputs, inputs) &&
           sameValue(old.value, value) && sameValue(old.all, all)) {
-        Object.assign(old, { inputs, value, all, late: looks.late });
+        Object.assign(old, { inputs, value, all });
         continue;
       }
       const numbers = new Set(), plain = isPlain(inputs) && isPlain(value) && (!all || isPlain(all));
@@ -2324,7 +2275,7 @@
         if (!held.has(number)) media.set(number, [item.texture ? part : item, read, pixels]);
         return "\0" + number;
       }).slice(0, -1) + "," + JSON.stringify([points, delayWindow, busy, item, report, error]).slice(1);
-      next.set(id, { inputs, value, points, delayWindow, pixels, busy, item, all, report, error, plain, text, media: [...numbers], looks: looks.list, late: looks.late });
+      next.set(id, { inputs, value, points, delayWindow, pixels, busy, item, all, report, error, plain, text, media: [...numbers], looks: looks.list });
     }
     const blocks = [], counts = [];
     const contents = [];
@@ -3068,11 +3019,12 @@
       case "clearBuffers":
         exposed.clear();
         compiled = undefined;
+        pictures.patient("tick");
         return;
       case "buffer": {
         let buffer;
         each([exposed.get(arg)?.get(config)], handle => { buffer = bufferFor(handle, values); });
-        return buffer;
+        return buffer instanceof Float16Array ? Float32Array.from(buffer) : buffer;
       }
       case "picture": return picture(arg, config);
       case "clearDefinition":

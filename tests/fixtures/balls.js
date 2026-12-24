@@ -18,7 +18,7 @@ function rays(camera, width, height) {
 export default {
   name: "Balls",
   inputs: { camera: cameraShape, radius: input(number(), 1) },
-  outputs: { centers: array(vector(3), 3), depths: texture({ format: "r32f" }) },
+  outputs: { centers: array(vector(3), 3), depths: texture() },
   execute({ inputs: { camera, radius } }) {
     if (camera === null || radius === null) return null;
     const { frame, near, far } = camera, width = 160, height = Math.max(1, Math.round(width * frame[1] / frame[0]));

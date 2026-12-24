@@ -25,13 +25,13 @@ pub fn choose(
     let open = command == Command::Open;
     let (title, accept) = match command {
         Command::New => ("New project", "Create"),
-        Command::Open => ("Open workspace", "Open"),
-        _ => ("Save workspace as", "Save"),
+        Command::Open => ("Open project", "Open"),
+        _ => ("Save project as", "Save"),
     };
     Dialog {
         title,
         accept,
-        filters: vec![("Workspaces", vec!["*.json".into()])],
+        filters: vec![("Projects", vec!["*.json".into()])],
         folder: current.parent().unwrap_or(Path::new("")),
         save: (!open).then(|| super::names::name(current)),
     }

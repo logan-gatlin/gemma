@@ -1,15 +1,16 @@
-import { createTexture, readBuffer } from "@gemma/core";
+import { createTexture, light, readBuffer } from "@gemma/core";
 
-const connect = globalThis[Symbol.for("gemma.connect")];
+const { card } = globalThis[Symbol.for("gemma.media")], connect = globalThis[Symbol.for("gemma.connect")];
 const [DONE, LOST, KIND, HELD] = [0, 1, 2, 3], HARDWARE = 1;
-const MB = 1 << 20, longest = connect ? 10_000 : 1500, ahead = 2;
+const MB = 1 << 20, ahead = 2;
 const signals = new Int32Array(new SharedArrayBuffer(16)), note = new Uint8Array(new SharedArrayBuffer(4096));
 export const budget = { card: 2048 * MB, get taken() { return Atomics.load(signals, HELD) * MB; } };
 const pictures = new WeakMap(), programs = new Map(), held = new Map();
-const gone = "The graphics card was reset, so this picture is gone.", late = "The GPU is still at work on this picture";
 let worker, serial = 0, used = 0, sent = 0, losses = 0, room = Infinity, restless = false, idle, batch = empty();
 
 const kinds = { 1: "f32", 2: "vec2f", 3: "vec3f", 4: "vec4f" };
+const gray = format => format === "r8" || format === "r32f";
+const samplesOf = handle => readBuffer(handle, handle.texture.format);
 const listOf = value => typeof value === "number" ? [value] : Array.from(value);
 
 function pack(settings) {
@@ -45,6 +46,7 @@ var<private> meshNormal: vec3f;
 
 function program(code, fields, count, mesh, initialize = "") {
   return `${code}
+${light.wgsl}
 struct PassSettings { ${(fields.length ? fields : ["none: vec4f"]).join(", ")} }
 @group(0) @binding(0) var<uniform> settings: PassSettings;
 @group(0) @binding(1) var smoothly: sampler;
@@ -81,8 +83,7 @@ function empty() {
   return { drop: new Map(), spills: [], uploads: [], jobs: [], reads: [] };
 }
 
-const words = bytes => new TextDecoder().decode(bytes.slice()).replace(/\0+$/, "").trim();
-const stride = format => format === "rgba16f" ? 8 : 4;
+const stride = format => ({ rgba16f: 8, r8: 1 })[format] ?? 4;
 const weigh = ({ width, height, format }) => stride(format) * width * height;
 const again = picture => !picture || !!(picture.recipe || picture.sampled || picture.stored);
 
@@ -91,7 +92,7 @@ function start() {
   try {
     const url = new URL("./pass-worker.js", import.meta.url);
     worker = connect ? connect(url) : new Worker(url);
-    worker.postMessage({ signals, note, card: budget.card });
+    worker.postMessage({ signals, note, card: budget.card, light: light.edges });
     worker.unref();
   } catch (error) {
     new TextEncoder().encodeInto("This picture needs WebGPU. " + error, note);
@@ -101,8 +102,7 @@ function start() {
 
 function adapter() {
   start();
-  if (Atomics.wait(signals, KIND, 0, longest) === "timed-out") throw Error(late);
-  return Atomics.load(signals, KIND);
+  return card.wait(signals, KIND, 0);
 }
 
 function local({ cpu, reference }) {
@@ -134,21 +134,21 @@ function slotOf(bytes) {
 }
 
 function finish(slot) {
-  if (Atomics.wait(slot.cells, 0, 0, longest) === "timed-out") throw Error(late);
-  const status = Atomics.load(slot.cells, 0);
-  if (status === 1) return true;
-  if (status === -4) return false;
-  const text = words(status === -2 ? note : slot.note), id = Atomics.load(slot.cells, 1);
-  for (const program of programs.values()) if (program.id === id) program.error = text;
-  throw Error(text);
+  try {
+    return card.answer(slot);
+  } catch (error) {
+    for (const program of programs.values()) if (program.id === error.program) program.error = error.message;
+    throw error;
+  }
 }
 
 function flush() {
   const { drop, spills, uploads, jobs, reads } = batch;
   if (!drop.size && ![spills, uploads, jobs, reads].some(list => list.length)) return false;
   start();
-  for (let done; sent - (done = Atomics.load(signals, DONE)) > ahead;)
-    if (Atomics.wait(signals, DONE, done, longest) === "timed-out") break;
+  try {
+    for (let done = Atomics.load(signals, DONE); sent - done > ahead;) done = card.wait(signals, DONE, done);
+  } catch {}
   batch = empty();
   worker?.postMessage({ drop: [...drop.keys()], spills, uploads, jobs, reads },
     uploads.flatMap(({ data }) => data ? [data.buffer] : []));
@@ -163,7 +163,7 @@ function release(id, item) {
 }
 
 function spill(id, { picture, size }) {
-  if (size > room) throw Object.assign(RangeError("There is no memory left for this picture. Use smaller pictures or a shorter delay."), { full: true });
+  if (size > room) throw card.trouble("full");
   room -= size;
   picture.stored = slotOf(size);
   batch.spills.push({ id, slot: picture.stored });
@@ -195,7 +195,7 @@ function find(id) {
 function load(picture, loads) {
   const { id, recipe, handle, stored, lost } = actual(picture);
   if (loads.has(id) || stored || lost || find(id)) return;
-  loads.set(id, recipe ? null : readBuffer(handle));
+  loads.set(id, recipe ? null : samplesOf(handle));
   if (!recipe) return;
   if (recipe.program.error) throw Error(recipe.program.error);
   if (recipe.mesh) interleave(recipe.mesh);
@@ -220,7 +220,7 @@ function plan(picture) {
     else if (picture.lost) return null;
     else if (!recipe) {
       if (batch.spills.some(spill => spill.id === id)) flush();
-      uploads.push({ id, width, height, format, ...(stored ? { slot: stored } : { data: loads.get(id) ?? readBuffer(handle) }) });
+      uploads.push({ id, width, height, format, ...(stored ? { slot: stored } : { data: loads.get(id) ?? samplesOf(handle) }) });
       add(id, { handle, picture, size: weigh(texture), sure: true });
     } else {
       const { images, mesh, program, job, made } = recipe;
@@ -239,7 +239,7 @@ function plan(picture) {
     return id;
   }
   const id = visit(picture);
-  if (id === null) throw Error(gone);
+  if (id === null) throw card.trouble("gone");
   return { id, jobs, uploads, uses, fresh };
 }
 
@@ -296,33 +296,35 @@ class Picture {
     return [...images, mesh].filter(Boolean);
   }
   ask(work, { width, height, format }, bytes) {
+    if (Atomics.load(signals, KIND) < 0) throw Error(card.words(note));
     const slot = slotOf(bytes);
     batch.reads.push({ id: work.id, slot, width, height, format });
     return slot;
   }
-  fetch() {
-    if (this.slot) return;
-    const work = plan(this);
+  fetch(format) {
+    if (this.slot?.format === format) return;
+    const work = plan(this), view = { ...this.texture, format };
     commit(work);
-    this.slot = this.ask(work, this.texture, weigh(this.texture));
+    this.slot = Object.assign(this.ask(work, view, weigh(view)), { format, sent: false });
   }
   send() {
     if (local(this)) return false;
-    this.fetch();
-    this.sent = true;
+    this.fetch(this.texture.format);
+    this.slot.sent = true;
     return this.slot;
   }
-  read() {
+  read(format) {
+    const own = format === this.texture.format;
     for (let tries = 0; !local(this); tries++) {
-      this.fetch();
+      this.fetch(format);
       flush();
       const { slot } = this;
       try {
         if (finish(slot)) {
-          if (!this.sent) idle = slot;
-          return this.taken(slot.data);
+          if (!slot.sent) idle = slot;
+          return own ? this.taken(slot.data) : slot.data;
         }
-        if (tries) throw Error(gone);
+        if (tries) throw card.trouble("gone");
         resync();
       } catch (error) {
         if (Atomics.load(slot.cells, 0)) forget(this);
@@ -331,7 +333,7 @@ class Picture {
         if (Atomics.load(slot.cells, 0)) this.slot = undefined;
       }
     }
-    return this.taken(this.cpu());
+    return own ? this.taken(this.cpu()) : undefined;
   }
   taken(samples) {
     this.recipe = this.cpu = undefined;
@@ -347,7 +349,7 @@ class Picture {
       const slot = this.ask(work, this.texture, 0);
       flush();
       try {
-        if (!finish(slot)) throw Error(gone);
+        if (!finish(slot)) throw card.trouble("gone");
       } catch (error) {
         forget(this);
         throw error;
@@ -388,9 +390,9 @@ function pictureOf(handle) {
   return pictures.get(handle);
 }
 
-function programOf(job, mesh, formats, targets) {
+function programOf(job, mesh, targets) {
   const { code, entry, buffers, mipmaps } = job;
-  const key = [entry, buffers?.length, mipmaps, !!mesh, formats, targets.map(({ format }) => format), code].join("\n");
+  const key = [entry, buffers?.length, mipmaps, !!mesh, targets.map(({ format }) => format), code].join("\n");
   let program = programs.get(key);
   if (program) programs.delete(key);
   else {
@@ -408,8 +410,8 @@ function outputs(width, height, job, images, mesh, formats, fallback, previews =
     if (!["rgba8", "r32f", "rgba16f"].includes(format)) throw TypeError("Unexpected target format " + format);
     return { id: ++serial, name, format };
   });
-  const reads = images.map(image => image?.texture.format ?? "rgba8"), program = programOf(job, mesh, reads, targets);
-  const made = [], recipe = { images, mesh, program, made, job: { ...job, width, height, targets, formats: reads, program: program.id } };
+  const program = programOf(job, mesh, targets);
+  const made = [], recipe = { images, mesh, program, made, job: { ...job, width, height, targets, program: program.id } };
   let drawn;
   start();
   return Object.fromEntries(targets.map(({ id, name, format }) => {
@@ -417,7 +419,7 @@ function outputs(width, height, job, images, mesh, formats, fallback, previews =
     if (fallback) picture.cpu = () => {
       drawn ??= fallback.draw();
       if (!drawn[name]) throw Error("Linear frames require WebGPU.");
-      return readBuffer(drawn[name]);
+      return samplesOf(drawn[name]);
     };
     if (fallback?.names.includes(name)) picture.reference = Object.assign(new Picture(texture), { sampled: true });
     const handle = createTexture(texture, picture, previews[name]);
@@ -434,12 +436,28 @@ export function compute({ width, height, code, buffers = [], targets, images = [
   return outputs(width, height, { code, entry, buffers, mipmaps }, images.slice(), null, targets, fallback, previews);
 }
 
+const levels = new WeakMap(), leveling = `${light.wgsl}
+@group(0) @binding(0) var levels: texture_storage_2d<r32float, write>;
+@group(0) @binding(1) var picture: texture_2d<f32>;
+@compute @workgroup_size(8, 8)
+fn main(@builtin(global_invocation_id) id: vec3u) {
+  if (any(id.xy >= textureDimensions(levels))) { return; }
+  textureStore(levels, id.xy, vec4f(brightnessOf(textureLoad(picture, id.xy, 0))));
+}`;
+export function levelsOf(picture) {
+  if (!picture || gray(picture.texture.format)) return picture;
+  const { width, height } = picture.texture;
+  if (!levels.has(picture)) levels.set(picture, compute({ width, height, code: leveling, images: [picture], targets: { levels: "r32f" } }).levels);
+  return levels.get(picture);
+}
+
 export function passSuffix(settings, count, mesh = false) {
   return program("", pack(settings).fields, count, mesh);
 }
 
-export function pass({ width, height, code, settings = {}, images = [], mesh = null, initialize = "", implicitImages = images.length }) {
+export function pass({ width, height, code, settings = {}, images = [], mesh = null, initialize = "", implicitImages = images.length, deep = false }) {
   const { fields, numbers } = pack(settings);
   const shader = "diagnostic(off, derivative_uniformity); " + program(code, fields, implicitImages, mesh, initialize);
-  return outputs(width, height, { code: shader, numbers }, images.slice(), mesh, { image: "rgba8" }).image;
+  const fine = deep || images.some(image => image && !image.texture.format.endsWith("8"));
+  return outputs(width, height, { code: shader, numbers }, images.slice(), mesh, { image: fine ? "rgba16f" : "rgba8" }).image;
 }

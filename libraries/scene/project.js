@@ -13,7 +13,7 @@ const isClear = ({ camera, depthMap, tolerance }, mapped) =>
 
 const maps = new WeakMap();
 function mapOf(depthMap) {
-  if (!maps.has(depthMap)) maps.set(depthMap, readBuffer(depthMap));
+  if (!maps.has(depthMap)) maps.set(depthMap, readBuffer(depthMap, "r32f"));
   return maps.get(depthMap);
 }
 
@@ -31,7 +31,7 @@ const judged = (camera, point, visible) => {
 };
 
 function relief({ draw }, { camera, depthMap }, { left, top, w, h }) {
-  const map = glance(depthMap), { width, height } = depthMap.texture, { frame } = camera;
+  const map = glance(depthMap, "r32f"), { width, height } = depthMap.texture, { frame } = camera;
   if (!map) return;
   const spots = (count, small, size) => Array.from({ length: count }, (_, i) => {
     const at = Math.floor((i + 0.5) / count * small);
@@ -134,7 +134,7 @@ export default {
   inputs: {
     camera: cameraShape,
     point: place,
-    depthMap: role("optional", texture({ format: "r32f" })),
+    depthMap: role("optional", texture()),
     tolerance: input(number(), 0),
   },
   outputs: { position: vector(2), depth: number(), visible: boolean() },
@@ -157,7 +157,6 @@ export default {
     const verdict = !mapped || !camera || clear ? undefined
       : instruments.lacking(ports, ["depthMap", "tolerance"]) ?? "Wrong map shape";
 
-    const map = depthMap?.texture;
     const view = ui.fixed(width, glass, instruments.face(width, glass, p => {
       finder(p, camera, { width, height: glass, fault: instruments.lacking(ports, ["camera"]) },
         view => mapped && clear && relief(p, inputs, view));
@@ -173,7 +172,7 @@ export default {
       instruments.mount(view, { camera: glass / 2 - 20, point: glass / 2 + 20 }),
       instruments.mount(ui.fixed(width, 3 * line, results), {}, { position: line / 2, depth: 1.5 * line, visible: 2.5 * line }),
       ui.column([
-        ui.ports(ui.labelValue("", map ? map.width + " × " + map.height : null), { input: "depthMap" }),
+        ui.ports(ui.labelValue("", instruments.extent(depthMap, true)), { input: "depthMap" }),
         mapped ? ui.number("tolerance", { min: 0 }) : shut("tolerance"),
       ]),
     ];

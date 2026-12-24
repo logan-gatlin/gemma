@@ -47,8 +47,8 @@ impl Lab {
         serde_json::from_str(found.as_str().unwrap()).unwrap()
     }
 
-    fn bytes(&mut self, port: &str) -> Vec<u8> {
-        match self.graph.read_buffer("cut", port, None).unwrap() {
+    fn bytes(&mut self, port: &str, format: &str) -> Vec<u8> {
+        match self.graph.read_buffer("cut", port, Some(format)).unwrap() {
             MediaBuffer::Bytes(bytes) => bytes.to_vec(),
             other => panic!("{other:?}"),
         }
@@ -77,7 +77,7 @@ fn the_subject_stays_and_the_rest_turns_clear() {
             "connections": [{"from": {"node": "photo", "port": "image"}, "to": {"node": "cut", "port": "image"}}],
         }),
     );
-    let (image, mask) = (lab.bytes("image"), lab.bytes("mask"));
+    let (image, mask) = (lab.bytes("image", "rgba8"), lab.bytes("mask", "r8"));
     let pixel = |x: usize, y: usize| &image[4 * (60 * y + x)..][..4];
     assert_eq!(pixel(5, 5), [0, 0, 0, 0]);
     assert_eq!(pixel(30, 20), [220, 0, 0, 255]);

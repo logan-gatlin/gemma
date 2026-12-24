@@ -1,9 +1,9 @@
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createTexture, readBuffer } from "@gemma/core";
-import { coverage } from "./pixels.js";
+import { coverage, stencil } from "./pixels.js";
 
-const pixels = image => ({ ...image.texture, data: readBuffer(image) });
+const pixels = (image, format = "rgba8") => ({ ...image.texture, format, data: readBuffer(image, format) });
 const crowded = /out of (device |host )?memory|OUT_OF_\w*MEMORY|allocat|insufficient|Invalid Buffer/i;
 const exhausted = "There is not enough free memory for this picture. Close other programs and try again";
 
@@ -41,7 +41,7 @@ export async function cutOut({ inputs: { image, mask }, config, previous, signal
   const pressed = previous && previous.config.start !== config.start;
   if (!pressed && absent(models, !!mask, config.edge).length) return null;
   const picture = pixels(image), size = { width: picture.width, height: picture.height };
-  const cover = mask && pixels(mask), rough = mask && coverage(cover, size, { channel: opaque(cover) ? "Luminance" : "Alpha", feather: 0 });
+  const rough = mask && coverage(stencil(mask, opaque(pixels(mask)) ? "Luminance" : "Alpha", pixels), size, { feather: 0 });
   const { data, mask: level } = await separate({
     module: models.module, picture: { ...size, data: picture.data }, rough, edge: Math.min(4, Math.max(0, config.edge / 100)),
   }, signal, report);

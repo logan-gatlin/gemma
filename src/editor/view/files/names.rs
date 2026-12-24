@@ -1,7 +1,4 @@
-use std::{
-    ffi::OsStr,
-    path::{Path, PathBuf},
-};
+use std::path::{Path, PathBuf};
 
 pub fn typed(text: &str, folder: &Path, home: Option<&Path>) -> Option<PathBuf> {
     let text = text.trim();
@@ -32,12 +29,9 @@ pub fn halves(path: &str) -> (String, String) {
     (above.to_owned(), end.to_owned())
 }
 
-fn lossy(part: Option<&OsStr>) -> String {
-    part.unwrap_or_default().to_string_lossy().into_owned()
-}
-
 pub fn name(path: &Path) -> String {
-    lossy(path.file_name())
+    let name = path.file_name().unwrap_or_default();
+    name.to_string_lossy().into_owned()
 }
 
 pub fn known(path: &Path) -> String {
@@ -45,10 +39,6 @@ pub fn known(path: &Path) -> String {
         "workspace.json" => crate::editor::projects::title(path),
         other => other.to_owned(),
     }
-}
-
-pub fn folder(path: &Path) -> String {
-    lossy(path.parent().and_then(Path::file_name))
 }
 
 pub fn reason(text: &str) -> String {
@@ -122,16 +112,13 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
-    fn paths_read_from_home_and_names_carry_their_folder() {
+    fn paths_read_from_home_and_a_project_has_the_name_of_its_folder() {
         let home = Some(Path::new("/home/ada"));
         let path = Path::new("/home/ada/feedback/workspace.json");
         assert_eq!(full(path, home), "~/feedback/workspace.json");
         assert_eq!(full(path, None), "/home/ada/feedback/workspace.json");
         assert_eq!(full(Path::new("/home/adam/x"), home), "/home/adam/x");
-        assert_eq!(
-            (folder(path), name(path)),
-            ("feedback".into(), "workspace.json".into())
-        );
-        assert_eq!(folder(Path::new("/x.json")), "");
+        assert_eq!(known(path), "Feedback");
+        assert_eq!(known(Path::new("/x.json")), "x.json");
     }
 }

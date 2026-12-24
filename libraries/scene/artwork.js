@@ -92,8 +92,7 @@ fn artwork(t: Triangle, p: vec3f) -> vec4f {
       let dx = (coordinates(t, p + vec3f(1,0,0)) - uv) * size;
       let dy = (coordinates(t, p + vec3f(0,1,0)) - uv) * size;
       let lod = max(0.0, 0.5 * log2(max(dot(dx,dx), dot(dy,dy))));
-      let c = textureSampleLevel(art${i}, artSampler, at, lod);
-      return vec4f(c.rgb / max(1e-6, c.a), c.a);
+      return lightOf(textureSampleLevel(art${i}, artSampler, at, lod));
     }`).join("\n    ")}
     default: {}
   }` : ""}

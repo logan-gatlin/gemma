@@ -1,5 +1,5 @@
-import { choice, createTexture, input, instruments, mediaError, number, texture, ui, union } from "@gemma/core";
-import { channels, coverage, cut } from "./pixels.js";
+import { choice, createTexture, input, instruments, mediaError, number, texture, ui } from "@gemma/core";
+import { channels, coverage, cut, stencil } from "./pixels.js";
 import { levels, monitors, pixels } from "./monitor.js";
 
 export default {
@@ -13,7 +13,7 @@ export default {
   config: { channel: "Alpha", invert: false },
   validate: { channel: choice(...channels) },
   inputs: {
-    image: texture(), mask: union(texture(), texture({ format: "r8" })),
+    image: texture(), mask: texture(),
     feather: input(number(), 0),
   },
   outputs: { image: texture() },
@@ -23,7 +23,7 @@ export default {
     const { width, height } = image.texture;
     return { image: createTexture({ width, height }, () => {
       const picture = pixels(image);
-      cut(picture, coverage(pixels(mask), picture, { ...config, feather }));
+      cut(picture, coverage(stencil(mask, config.channel, pixels), picture, { ...config, feather }));
       return picture.data;
     }) };
   },

@@ -1,5 +1,5 @@
 import { input, instruments, number, role, string, texture, ui, vector } from "@gemma/core";
-import { pass, passSuffix } from "./pass.js";
+import { levelsOf, pass, passSuffix } from "./pass.js";
 
 const initial = `var<private> gain: f32 = 1.0; // @input
 
@@ -19,7 +19,7 @@ function parameters(source) {
       const [, index, name, type] = extra;
       if (+index !== binding) throw "Expected texture binding " + binding + " for " + name;
       binding++;
-      fields.push({ name, type, image: true, shape: texture({ format: type === "depth" ? "r32f" : "rgba8" }) });
+      fields.push({ name, type, image: true, shape: texture() });
       continue;
     }
     if (!/\/\/\s*@input\s*$/.test(line)) continue;
@@ -30,7 +30,7 @@ function parameters(source) {
   }
   const used = new Set();
   for (const { name } of fields) {
-    if (["image", "source", "result", "size", "settings", "__proto__"].includes(name) || used.has(name))
+    if (["image", "source", "result", "size", "settings", "deep", "__proto__"].includes(name) || used.has(name))
       throw "Choose another input name for " + name;
     used.add(name);
   }
@@ -45,7 +45,7 @@ export default {
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round">
     <rect x="1.5" y="3" width="15" height="12" rx="2"/><path d="m4 12 3-4 3 3 2-2 2 3M9 3v12"/>
   </svg>`,
-  config: { source: initial },
+  config: { source: initial, deep: false },
   inputs({ config }) {
     const values = parameters(config.source).map(({ name, shape, image }) => [name, image ? shape : role("override", shape)]);
     return { image: texture(), source: input(string(), config.source), ...Object.fromEntries(values) };
@@ -61,7 +61,8 @@ export default {
       if (names(source) !== names(config.source)) throw Error("Wired WGSL must declare the same @input names and types.");
     }
     const fields = parameters(source), numbers = fields.filter(({ image, name }) => !image && connected.includes(name));
-    const images = [image, ...fields.filter(({ image }) => image).map(({ name }) => inputs[name])];
+    const images = [image, ...fields.filter(({ image }) => image)
+      .map(({ name, type }) => type === "depth" ? levelsOf(inputs[name]) : inputs[name])];
     const first = images.find(Boolean);
     if (!first || numbers.some(({ name }) => inputs[name] === null)) return null;
     const { width, height } = first.texture, settings = { size: [width, height] };
@@ -70,16 +71,17 @@ export default {
       settings[name] = inputs[name];
       initialize += `${name} = settings.${name}; `;
     }
-    return { result: pass({ width, height, code: source, images, implicitImages: 1, settings, initialize }) };
+    return { result: pass({ width, height, code: source, images, implicitImages: 1, settings, initialize, deep: config.deep }) };
   },
   display(context) {
     const { config, ports, output } = context;
-    const reading = ({ name, initial, image }) => ports[name].connected ? ui.readout(ui.input(name))
-      : ui.labelValue("", image ? null : initial);
+    const reading = ({ name, type, initial, image }) => image ? ui.labelValue("", instruments.extent(ports[name].value, type === "depth"))
+      : ports[name].connected ? ui.readout(ui.input(name)) : ui.labelValue("", initial);
     return [
       ui.ports(instruments.picturePanel(output("result"), instruments.lacking(ports) ?? "—"), { input: "image", output: "result" }),
       instruments.program(context, "source", validation),
       ...parameters(config.source).map(field => ui.ports(reading(field), { input: field.name })),
+      ui.toggle("deep", { label: "16-bit" }),
     ];
   },
 };

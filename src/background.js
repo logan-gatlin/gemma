@@ -1,7 +1,7 @@
 ((api) => {
   "use strict";
   const { io, clocks, probe, sameValue, emptyOutputs, outputs, freezeTree, trace, callbackError,
-    pack, unpack, perform, spawn, each, rest, flush } = api;
+    pack, unpack, perform, spawn, each, pictures } = api;
   const THREADS = 8;
   const IDLE = 30_000;
   const GRACE = 100;
@@ -64,9 +64,9 @@
     return open(step);
   }
 
-  function post(thread, run) {
+  function post(thread, run, patience = "thread") {
     const { step, tick, hz, value, media } = run;
-    thread.port.postMessage({ id: step.id, entry: step.entry, call: step.call, tick, hz, value, media });
+    thread.port.postMessage({ id: step.id, entry: step.entry, call: step.call, tick, hz, value, media, patience });
     clearTimeout(thread.timer);
     thread.run = run;
     Object.assign(run, { thread, posted: clocks.wall() });
@@ -119,6 +119,7 @@
       const { value, error, state } = result(run, reply);
       job.run = undefined;
       job.result = { value, error };
+      if (reply.passing) job.last = undefined;
       job.limit = Math.max(HANGS, 4 * (clocks.wall() - (run.posted ?? clocks.wall())));
       if ((step.def.remembers || step.spread.length) && run.posted)
         job.previous = Object.freeze({ inputs, outputs: value, config: step.config, state });
@@ -212,7 +213,7 @@
       if (!sample.job) samples.set(step.id, Object.assign(sample, { job: { id: step.id } }));
       want(sample.job, { step, inputs: sample.inputs, tick, hz: live.hz });
     });
-    flush();
+    pictures.flush();
     pump();
     progress.io_changed ||= reported;
     reported = false;
@@ -231,10 +232,10 @@
   function wait(step, inputs, clock, draft, previous) {
     for (const thread of threads.values()) if (thread.run) release(thread, true);
     const run = { step, previous, tick: clock.tick, hz: clock.simulationHz, cancelled: true, ...pack([inputs, previous], { sends: true }) };
-    flush();
+    pictures.flush();
     const thread = threadFor(step);
     Atomics.store(thread.flag, 0, 0);
-    post(thread, run);
+    post(thread, run, "export");
     setImmediate(() => {
       if (thread.run === run) release(thread, true);
     });
@@ -298,6 +299,7 @@
       }
       const current = run = { id: task.id, controller: new AbortController() };
       let message;
+      pictures.patient(task.patience);
       try {
         const { value: [inputs, previous], handles } = unpack(task);
         const draft = {
@@ -315,9 +317,9 @@
         const { value, media } = pack([returned, draft.state, draft.fault ?? null], { known: handles });
         message = { value, media };
       } catch (error) {
-        message = { error: trace(error) };
+        message = { error: trace(error), passing: error?.passing };
       }
-      rest();
+      pictures.rest();
       if (run === current) end(message);
     };
   }

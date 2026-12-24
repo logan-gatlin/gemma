@@ -692,24 +692,17 @@ impl Editor {
     }
 
     pub(super) fn escape(&mut self) {
-        if !self.let_go_of_all() && !self.held_key.repeats {
+        let told = self.remark.take().is_some();
+        if self.inspector.take().is_some() {
+        } else if self.wire_source.is_some() {
+            self.cancel_wire();
+        } else if self.end_drag().is_some() {
+            self.save_workspace();
+        } else if self.selected_wire.take().is_some() || !self.selected.is_empty() {
+            self.selected.clear();
+        } else if !told && !self.held_key.repeats {
             self.leave_group();
         }
-    }
-
-    fn let_go_of_all(&mut self) -> bool {
-        let held = self.end_drag().is_some();
-        let wire = self.selected_wire.take().is_some();
-        let before = self.controls.expanded.clone();
-        let mut expanded = std::mem::take(&mut self.controls.expanded);
-        expanded.retain(|target| !self.here(&target.node));
-        self.controls.expanded = expanded;
-        self.relayout();
-        let shut = self.controls.expanded != before;
-        if held || shut {
-            self.save_workspace();
-        }
-        held || wire || shut || self.remark.is_some()
     }
 
     pub(super) fn group_key(&mut self, key: &gpui::Keystroke, view: gpui::Size<Pixels>) -> bool {

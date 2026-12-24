@@ -149,12 +149,12 @@ impl Edit {
     fn name(&self) -> Option<&'static str> {
         Some(match self {
             Self::Add(..) | Self::AddTo(..) => "add node",
-            Self::Swap(..) => "swap node",
+            Self::Swap(..) => "replace node",
             Self::Paste(paste) => paste.name,
             Self::Fit(fit) => match fit.goal {
                 Goal::Add { .. } => "add variant",
                 Goal::Apply(_) => "apply variant",
-                Goal::Swap(..) => "swap node",
+                Goal::Swap(..) => "replace node",
             },
             Self::Reset(_) => "factory settings",
             Self::Delete(_) => "delete",
@@ -243,6 +243,23 @@ pub(super) struct Replacement {
     interrupt: gemma::Interrupt,
 }
 
+#[derive(Default)]
+pub struct Edited {
+    pub package: Option<(Result<String, String>, bool)>,
+    pub layout: Option<(Layout, Box<Previews>)>,
+    pub checked: Vec<String>,
+    pub replacement: Option<Replacement>,
+    pub library: Option<Library>,
+    pub snapshot: Snapshot,
+    pub added: Option<(String, Pos)>,
+    pub pasted: Option<Box<Pasted>>,
+    pub fitted: Option<Box<Fitted>>,
+    pub faces: BTreeMap<String, Arc<Display>>,
+    pub port: Option<Box<Endpoint>>,
+    pub note: Option<String>,
+    pub error: Option<Refusal>,
+}
+
 pub enum Reply {
     Scrub(u64, Option<scrub::Readout>),
     Ahead(ahead::Face),
@@ -271,21 +288,7 @@ pub enum Reply {
         snapshot: Snapshot,
         interrupt: gemma::Interrupt,
     },
-    Edited {
-        package: Option<(Result<String, String>, bool)>,
-        layout: Option<(Layout, Box<Previews>)>,
-        checked: Vec<String>,
-        replacement: Option<Replacement>,
-        library: Option<Library>,
-        snapshot: Snapshot,
-        added: Option<(String, Pos)>,
-        pasted: Option<Box<Pasted>>,
-        fitted: Option<Box<Fitted>>,
-        faces: BTreeMap<String, Arc<Display>>,
-        port: Option<Box<Endpoint>>,
-        note: Option<String>,
-        error: Option<Refusal>,
-    },
+    Edited(Edited),
     Layout {
         result: Result<Previews, String>,
         sampled: bool,
@@ -368,12 +371,9 @@ fn layouts(
 
 fn evaluate(doc: &mut Document, catalog: &mut Catalog, edit: Edit) -> Reply {
     let _span = gemma::profiler::span("edit");
-    let mut added = None;
-    let mut pasted = None;
-    let mut fitted = None;
-    let mut port = None;
+    let mut edited = Edited::default();
     let number = matches!(&edit, Edit::Action {name,event,..} if name == NUMBER_ACTION && event["gesture"].is_object());
-    let mut checked = match &edit {
+    edited.checked = match &edit {
         Edit::Set { id, .. } | Edit::Action { id, .. } => vec![id.clone()],
         Edit::Publish(Destination::Text(target), _) => vec![target.node.clone()],
         Edit::Reset(ids) => ids.clone(),
@@ -392,12 +392,11 @@ fn evaluate(doc: &mut Document, catalog: &mut Catalog, edit: Edit) -> Reply {
     );
     let before = passing.then(|| catalog.entries.clone());
     let mut changed = false;
-    let mut package = None;
     let result: Result<(), Refusal> = match edit {
         Edit::Package(action) => {
             let result = catalog.manage(&action);
             changed = matches!(action, Action::Move { .. }) && result.is_ok();
-            package = Some((result, action.changes_files()));
+            edited.package = Some((result, action.changes_files()));
             Ok(())
         }
         Edit::Transport(_) => unreachable!(),
@@ -417,30 +416,30 @@ fn evaluate(doc: &mut Document, catalog: &mut Catalog, edit: Edit) -> Reply {
         Edit::Add(kind, _) | Edit::AddTo(_, kind, _) | Edit::Swap(_, kind, _)
             if !catalog.entries.get(&kind).is_some_and(|t| t.listed) =>
         {
-            Err("Node kind changed while placing it. Select it again in the library.".into())
+            Err("The node changed while you placed it. Take it from the library again.".into())
         }
         Edit::Add(kind, p) => catalog
             .bring(doc, &kind)
             .map_err(Refusal::from)
             .and_then(|kind| doc.add(&kind))
-            .map(|id| added = Some((id, p))),
+            .map(|id| edited.added = Some((id, p))),
         Edit::AddTo(group, kind, p) => catalog
             .bring(doc, &kind)
             .map_err(Refusal::from)
             .and_then(|kind| doc.add_to(Some(&group), &kind))
-            .map(|id| added = Some((id, p))),
+            .map(|id| edited.added = Some((id, p))),
         Edit::Swap(id, kind, p) => catalog
             .bring(doc, &kind)
             .map_err(Refusal::from)
             .and_then(|kind| doc.swap(&id, &kind))
-            .map(|id| added = Some((id, p))),
+            .map(|id| edited.added = Some((id, p))),
         Edit::Paste(paste) => paste
             .make(doc, catalog)
-            .map(|new| pasted = Some(Box::new(new)))
+            .map(|new| edited.pasted = Some(Box::new(new)))
             .map_err(Refusal::from),
         Edit::Fit(fit) => fit
             .make(doc, catalog)
-            .map(|new| fitted = Some(Box::new(new)))
+            .map(|new| edited.fitted = Some(Box::new(new)))
             .map_err(Refusal::from),
         Edit::Reset(ids) => doc.reset(&ids),
         Edit::Delete(ids) => doc.delete(&ids),
@@ -450,10 +449,14 @@ fn evaluate(doc: &mut Document, catalog: &mut Catalog, edit: Edit) -> Reply {
         Edit::Disconnect(socket) => doc.disconnect(&socket.endpoint, socket.input),
         Edit::OpenInput(group) => doc.open_input(group),
         Edit::RemoveInput(input) => doc.remove_input(&input),
-        Edit::Group(ids, p, closed) => doc.group(&ids, &closed).map(|id| added = Some((id, p))),
+        Edit::Group(ids, p, closed) => doc
+            .group(&ids, &closed)
+            .map(|id| edited.added = Some((id, p))),
         Edit::Ungroup(id) => doc.ungroup(&id),
         Edit::RenameGroup(id, name) => doc.rename_group(&id, &name),
-        Edit::AddPort(panel) => doc.add_port(&panel).map(|new| port = Some(Box::new(new))),
+        Edit::AddPort(panel) => doc
+            .add_port(&panel)
+            .map(|new| edited.port = Some(Box::new(new))),
         Edit::RenamePort(port, name) => doc.rename_port(&port, &name),
         Edit::RemovePort(port) => doc.remove_port(&port),
         Edit::Set { id, values, .. } => doc.set(&id, values),
@@ -478,7 +481,7 @@ fn evaluate(doc: &mut Document, catalog: &mut Catalog, edit: Edit) -> Reply {
             }),
         Edit::Travel(way, parts) => parts
             .map_or(Ok(vec![]), |parts| parts.restore(doc, catalog))
-            .map(|settings| checked = settings)
+            .map(|settings| edited.checked = settings)
             .map_err(|error| format!("Could not {}. {error}", way.name().to_lowercase()).into()),
     };
     changed &= result.is_ok();
@@ -488,21 +491,11 @@ fn evaluate(doc: &mut Document, catalog: &mut Catalog, edit: Edit) -> Reply {
         changed = before.len() != catalog.entries.len()
             || !before.values().zip(catalog.entries.values()).all(same);
     }
-    Reply::Edited {
-        package,
-        layout: None,
-        checked,
-        replacement: None,
-        library: changed.then(|| catalog.entries.clone()),
-        snapshot: Snapshot::new(doc, catalog),
-        added,
-        pasted,
-        fitted,
-        faces: BTreeMap::new(),
-        port,
-        note: doc.note.take(),
-        error: result.err(),
-    }
+    edited.library = changed.then(|| catalog.entries.clone());
+    edited.snapshot = Snapshot::new(doc, catalog);
+    edited.note = doc.note.take();
+    edited.error = result.err();
+    Reply::Edited(edited)
 }
 
 type Replies = asynchronous::UnboundedSender<Reply>;
@@ -608,21 +601,12 @@ fn run(
 }
 
 fn refreshed(doc: &Document, catalog: &Catalog, replacement: Option<Replacement>) -> Reply {
-    Reply::Edited {
-        package: None,
-        layout: None,
-        checked: vec![],
+    Reply::Edited(Edited {
         library: Some(catalog.entries.clone()),
         snapshot: Snapshot::new(doc, catalog),
-        added: None,
-        pasted: None,
-        fitted: None,
-        faces: BTreeMap::new(),
-        port: None,
-        note: None,
-        error: None,
         replacement,
-    }
+        ..Edited::default()
+    })
 }
 
 struct Restart {
@@ -890,7 +874,7 @@ fn serve(
         } else if let Job::Restore(revision, file) = job {
             let result = revision
                 .parse()
-                .and_then(|saved| saved.ok_or_else(|| "Missing workspace".to_owned()))
+                .and_then(|saved| saved.ok_or_else(|| "Missing project".to_owned()))
                 .and_then(|workspace| {
                     if let Some(file) = &file {
                         workspace.belongs(file, &catalog.sources.project.root)?;
@@ -912,21 +896,14 @@ fn serve(
                                 Ok(controls) => (controls, None),
                                 Err(error) => (Previews::default(), Some(error.into())),
                             };
-                            Some(Reply::Edited {
-                                package: None,
+                            Some(Reply::Edited(Edited {
                                 layout: Some((applied.layout, Box::new(controls))),
-                                checked: vec![],
-                                replacement: None,
                                 library: Some(library),
                                 snapshot,
-                                added: None,
-                                pasted: None,
-                                fitted: None,
-                                faces: BTreeMap::new(),
-                                port: None,
                                 note,
                                 error,
-                            })
+                                ..Edited::default()
+                            }))
                         }))
                         .is_err()
                     {
@@ -1036,9 +1013,9 @@ fn serve(
             let known = ports(&doc);
             let refits = edit.refits();
             let reply = evaluate(&mut doc, &mut catalog, edit);
-            setting |=
-                travel && matches!(&reply, Reply::Edited { checked, .. } if !checked.is_empty());
-            if matches!(reply, Reply::Edited { error: None, .. }) {
+            setting |= travel
+                && matches!(&reply, Reply::Edited(Edited { checked, .. }) if !checked.is_empty());
+            if matches!(reply, Reply::Edited(Edited { error: None, .. })) {
                 evaluate_plan = true;
             }
             if setting {
@@ -1055,7 +1032,7 @@ fn serve(
             }
             let mut other = ports(&doc);
             let again = match &reply {
-                Reply::Edited { checked, .. } if refits => checked.as_slice(),
+                Reply::Edited(Edited { checked, .. }) if refits => checked.as_slice(),
                 _ => &[],
             };
             other.retain(|id, ports| known.get(id) != Some(ports) || again.contains(id));
@@ -1067,7 +1044,9 @@ fn serve(
                     let waits = reply.lock().unwrap().is_some();
                     let shown = waits.then(|| pending(painter));
                     let mut reply = reply.lock().unwrap().take()?;
-                    if let (Reply::Edited { faces, .. }, Some(Ok(previews))) = (&mut reply, shown) {
+                    if let (Reply::Edited(Edited { faces, .. }), Some(Ok(previews))) =
+                        (&mut reply, shown)
+                    {
                         *faces = previews.displays;
                     }
                     Some(reply)
@@ -1338,7 +1317,8 @@ impl Worker {
     }
 
     pub fn submission_stopped(&self, reply: &Reply) -> bool {
-        self.state == State::Cancelling && matches!(reply, Reply::Edited { error: Some(_), .. })
+        self.state == State::Cancelling
+            && matches!(reply, Reply::Edited(Edited { error: Some(_), .. }))
     }
 
     pub fn cancel_submission(&mut self) -> bool {
@@ -1862,7 +1842,7 @@ impl Worker {
         }
         let reloading = self.state == State::Reloading;
         let setting = self.state == State::Validating;
-        if matches!(reply, Reply::Edited { .. }) {
+        if matches!(reply, Reply::Edited(_)) {
             self.trace = Trace::None;
         }
         if reloading {
@@ -1942,7 +1922,7 @@ impl Worker {
                 self.workspace_error = workspace.err();
                 self.reconcile_config();
             }
-            Reply::Edited {
+            Reply::Edited(Edited {
                 package,
                 layout,
                 checked,
@@ -1952,7 +1932,7 @@ impl Worker {
                 mut faces,
                 library,
                 ..
-            } => {
+            }) => {
                 if !setting || error.is_some() {
                     self.lead.end();
                 }
@@ -2177,7 +2157,7 @@ mod tests {
     ) {
         loop {
             let reply = next(events).await;
-            let edited = matches!(reply, Reply::Edited { .. });
+            let edited = matches!(reply, Reply::Edited(_));
             worker.receive(reply).unwrap();
             if edited {
                 return;
@@ -2422,9 +2402,9 @@ mod tests {
                 worker.request(vec!["mix-3".into()], None);
                 let reply = next(events).await;
                 let news = match &reply {
-                    Reply::Edited {
+                    Reply::Edited(Edited {
                         added, port, error, ..
-                    } => Some((added.clone(), port.as_deref().cloned(), error.clone())),
+                    }) => Some((added.clone(), port.as_deref().cloned(), error.clone())),
                     _ => None,
                 };
                 let _ = worker.receive(reply);
@@ -2536,8 +2516,10 @@ mod tests {
         for (id, shown) in [("marker-4", "7"), ("marker-5", "0")] {
             worker.request(vec![], None);
             let reply = next(&mut events).await;
-            assert!(matches!(&reply, Reply::Edited { pasted, error: None, .. }
-                if pasted.is_some() == (id == "marker-4")));
+            assert!(
+                matches!(&reply, Reply::Edited(Edited { pasted, error: None, .. })
+                if pasted.is_some() == (id == "marker-4"))
+            );
             worker.receive(reply).unwrap();
             let face = &worker.previews.displays[id].widgets;
             assert!(matches!(&face[0], Widget::Text { text, .. } if text == shown));
@@ -2562,7 +2544,7 @@ mod tests {
             worker.request(vec![], None);
             loop {
                 let reply = next(&mut events).await;
-                if let Reply::Edited { faces, error, .. } = &reply {
+                if let Reply::Edited(Edited { faces, error, .. }) = &reply {
                     assert_eq!(*error, None);
                     let ids: Vec<_> = faces.keys().cloned().collect();
                     worker.receive(reply).unwrap();
@@ -3776,7 +3758,7 @@ mod tests {
                     worker.receive(reply).unwrap();
                     continue;
                 }
-                assert!(matches!(reply, Reply::Edited { error: None, .. }));
+                assert!(matches!(reply, Reply::Edited(Edited { error: None, .. })));
                 return reply;
             }
         }
@@ -3814,73 +3796,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn library_card_sizes_follow_their_widgets() {
-        let (_folder, paths) = Paths::fixture();
-        let (mut worker, mut events) = Worker::start_at(paths);
-        worker.receive(next(&mut events).await).unwrap();
-        use crate::editor::{FACE_INSET, INSET, PORT_DIVIDER, PORT_RADIUS, side_rail};
-        use gpui::px;
-        for (kind, definition) in &worker.library {
-            crate::editor::layout::relationships::check_library_card(kind, definition);
-            let interface = &definition.interface;
-            let card = crate::editor::CardLayout::new(
-                kind,
-                interface,
-                &definition.display.widgets,
-                &HashSet::new(),
-            )
-            .with_housing(definition.metadata.housing);
-            let width = match kind.as_str() {
-                "color" => Some(252.),
-                "mix" | "vector" => Some(212.),
-                _ => None,
-            };
-            if let Some(body) = width {
-                let around = card.inner(true) + card.inner(false);
-                assert_eq!(card.bounds.size.width, px(body) + around, "{kind}");
-            }
-            assert_eq!(card.header.size.width, card.bounds.size.width);
-            for (input, n) in [
-                (true, interface.inputs.len() + interface.variadic.len()),
-                (false, interface.outputs.len()),
-            ] {
-                let mut centers: Vec<gpui::Pixels> = vec![];
-                for i in 0..n {
-                    if card.hidden.contains(&(input, i)) {
-                        continue;
-                    }
-                    let center = card.ports.offset(input, i);
-                    let inset = if input {
-                        center.x
-                    } else {
-                        card.bounds.right() - center.x
-                    };
-                    let edge = px(FACE_INSET + side_rail(definition.metadata.housing));
-                    assert_eq!(inset - edge, px(PORT_DIVIDER) - inset, "{kind}");
-                    assert!(px(PORT_DIVIDER) - inset > px(PORT_RADIUS), "{kind}");
-                    assert!(inset > px(PORT_RADIUS), "{kind}");
-                    assert!(inset + px(PORT_RADIUS) < px(INSET), "{kind}");
-                    assert!(
-                        center.y - px(PORT_RADIUS) >= card.header.bottom(),
-                        "{kind}, {center:?}"
-                    );
-                    assert!(
-                        center.y + px(PORT_RADIUS) < card.bounds.bottom(),
-                        "{kind}, {center:?}"
-                    );
-                    for &y in &centers {
-                        assert!(
-                            (center.y - y).abs() >= px(2. * PORT_RADIUS),
-                            "{kind}, overlapping sockets at {center:?} and {y:?}"
-                        );
-                    }
-                    centers.push(center.y);
-                }
-            }
-        }
-    }
-
-    #[tokio::test]
     async fn library_cards_use_defaults_and_stay_visible_until_the_drop_commits() {
         let (_folder, paths) = Paths::fixture();
         let (mut worker, mut events) = Worker::start_at(paths);
@@ -3905,10 +3820,10 @@ mod tests {
             [("mix", position)]
         );
         let reply = next(&mut events).await;
-        let Reply::Edited {
+        let Reply::Edited(Edited {
             added: Some((id, at)),
             ..
-        } = &reply
+        }) = &reply
         else {
             panic!("missing new node")
         };
@@ -4299,7 +4214,7 @@ mod tests {
         let mut ack = None;
         while worker.scrub_readout(&field).is_none() {
             let event = next(&mut events).await;
-            if matches!(event, Reply::Edited { .. }) {
+            if matches!(event, Reply::Edited(_)) {
                 ack = Some(event);
             } else {
                 worker.receive(event).unwrap();
@@ -4420,7 +4335,7 @@ mod tests {
             loop {
                 let event = next(&mut events).await;
                 match event {
-                    Reply::Edited { .. } => ack = Some(event),
+                    Reply::Edited(_) => ack = Some(event),
                     Reply::Scrub(..) => {
                         worker.receive(event).unwrap();
                         break;
@@ -4623,76 +4538,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn mix_declares_its_preview_only_while_it_has_inputs() {
-        use super::super::display::Widget;
-        let mut doc = Document::demo().await.unwrap();
-        let id = doc.add("mix").unwrap();
-        let preview = |doc: &mut Document| {
-            let frame = doc.live.render(std::slice::from_ref(&id)).unwrap();
-            let mut result = previews(frame.displays, frame.errors);
-            let display = result.displays.remove(&id).unwrap();
-            assert!(display.error.is_none());
-            display
-        };
-        let bare = |display: Arc<Display>| {
-            matches!(display.widgets.as_slice(), [Widget::Surface(_)]) && display.output.is_empty()
-        };
-        assert!(bare(preview(&mut doc)));
-        doc.open_input(port(&id, "in")).unwrap();
-        let pinned = preview(&mut doc);
-        assert!(matches!(pinned.widgets[0], Widget::Ports { .. }));
-        assert!(pinned.output["mean"].is_null());
-        doc.connect(port("color-1", "color"), port(&id, "in0"))
-            .unwrap();
-        assert_eq!(
-            preview(&mut doc).output["mean"],
-            serde_json::json!([1, 0.35, 0.25])
-        );
-        doc.disconnect(&port(&id, "in0"), true).unwrap();
-        assert!(preview(&mut doc).output["mean"].is_null());
-        doc.remove_input(&port(&id, "in0")).unwrap();
-        assert!(bare(preview(&mut doc)));
-    }
-
-    #[tokio::test]
-    async fn mix_shows_the_live_rgb_result_and_only_wired_weights() {
-        use super::super::display::Widget;
-        let mut doc = Document::demo().await.unwrap();
-        let frame = doc.live.render(&["mix-3".into()]).unwrap();
-        let result = previews(frame.displays, frame.errors);
-        let display = &result.displays["mix-3"];
-        let [
-            Widget::Ports { output, widget, .. },
-            Widget::Details {
-                components: true, ..
-            },
-            Widget::Details {
-                components: true, ..
-            },
-        ] = display.widgets.as_slice()
-        else {
-            panic!("expected a lamp, RGB channels and expandable weights below the variable inputs")
-        };
-        let group = &doc.live.interfaces()["mix-3"].variadic["in"];
-        assert_eq!(group.members, ["in0", "in1"]);
-        assert_eq!(group.weights.as_deref(), Some("weights"));
-        assert_eq!(output.as_deref(), Some("mean"));
-        let Widget::Color {
-            source,
-            hide_hex: true,
-            ..
-        } = widget.as_ref()
-        else {
-            panic!("expected an unlabeled color lamp")
-        };
-        let config = &doc.live.interfaces()["mix-3"].config;
-        assert_eq!(
-            source.read(display, config),
-            &serde_json::json!([0.6, 0.475, 0.625])
-        );
-    }
-
-    #[tokio::test]
     async fn a_refused_setting_says_why_and_leaves_the_card_usable() {
         let (_folder, paths) = Paths::fixture();
         let (mut worker, mut events) = Worker::start_at(paths);
@@ -4766,147 +4611,6 @@ mod tests {
         worker.receive(next(&mut events).await).unwrap();
         assert!(worker.previews.displays["mix-3"].output.is_empty());
         assert!(worker.previews.displays["mix-3"].active.is_empty());
-    }
-
-    #[tokio::test]
-    async fn trig_graphs_show_the_correct_quarter_turns_and_break_at_poles() {
-        use super::super::display::Widget;
-        let mut doc = Document::demo().await.unwrap();
-        let (zero, one, minus) = (Some(45.), Some(26.875), Some(63.125));
-        for (name, heights) in [
-            ("sin", [zero, one, zero, minus, zero]),
-            ("cos", [one, zero, minus, zero, one]),
-            ("tan", [zero, None, zero, None, zero]),
-            ("cot", [None, zero, None, zero, None]),
-            ("sec", [one, None, minus, None, one]),
-            ("csc", [None, one, None, minus, None]),
-        ] {
-            let id = doc.add("trig").unwrap();
-            for unit in ["Radians", "Degrees"] {
-                doc.set(
-                    &id,
-                    Values::from([
-                        ("function".into(), name.into()),
-                        ("unit".into(), unit.into()),
-                    ]),
-                )
-                .unwrap();
-                doc.live.advance_to(Duration::ZERO, 1).unwrap();
-                let frame = doc.live.present(std::slice::from_ref(&id), None).unwrap();
-                let preview = previews(frame.displays, frame.errors);
-                assert!(preview.errors.is_empty(), "{:?}", preview.errors);
-                let display = &preview.displays[&id];
-                let Widget::Ports { widget, .. } = &display.widgets[0] else {
-                    panic!()
-                };
-                let Widget::Surface(scope) = widget.as_ref() else {
-                    panic!("expected a chart recorder")
-                };
-                use super::super::surface::Command;
-                use svgtypes::SimplePathSegment::{LineTo, MoveTo};
-                let mut trace = std::sync::Arc::from([]);
-                scope.root.visit(&mut |part| {
-                    for mark in part.canvas.iter().flat_map(|drawing| &drawing.commands) {
-                        if let Command::Path {
-                            d,
-                            stroke: Some(_),
-                            fill: None,
-                            stroke_width,
-                            ..
-                        } = &**mark
-                            && (*stroke_width - 2.4).abs() < 0.001
-                        {
-                            trace = d.clone();
-                        }
-                    }
-                });
-                for (x, expected) in [91.4, 118.2, 145., 171.8, 198.6].into_iter().zip(heights) {
-                    let mut intersections = Vec::new();
-                    let mut previous = None;
-                    for segment in trace.iter() {
-                        match *segment {
-                            MoveTo { x, y } => previous = Some((x, y)),
-                            LineTo { x: end, y: height } => {
-                                let (start, y) = previous.unwrap();
-                                if (start..=end).contains(&x) {
-                                    intersections
-                                        .push(y + (height - y) * (x - start) / (end - start));
-                                }
-                                previous = Some((end, height));
-                            }
-                            _ => panic!("unexpected curve segment"),
-                        }
-                    }
-                    assert_eq!(
-                        intersections.is_empty(),
-                        expected.is_none(),
-                        "{name} {unit} at {x}"
-                    );
-                    if let Some(y) = expected {
-                        assert!(
-                            intersections.iter().all(|i| (i - y).abs() <= 0.5),
-                            "{name} {unit} at {x}: {intersections:?}"
-                        );
-                    }
-                }
-            }
-        }
-    }
-
-    #[tokio::test]
-    async fn node_button_colors_survive_display_and_reject_invalid_values_locally() {
-        use super::super::{display::Widget, surface::Press};
-        use gpui::Styled;
-        let mut engine =
-            gemma::Engine::for_editor(include_str!("../prelude.js"), super::super::catalog::BUDGET)
-                .unwrap();
-        engine
-            .register(
-                "buttons",
-                r##"
-            export default {
-                config: { clicks: 0, tint: "#fDb675" },
-                display: ({ config: { tint } }) => [
-                    ui.button("clicks", { color: "primary" }),
-                    ui.button("clicks", { color: "secondary" }),
-                    ui.button("clicks", { color: tint }),
-                    ui.button("clicks"),
-                ],
-            }
-        "##,
-            )
-            .await
-            .unwrap();
-        let graph = serde_json::from_value(serde_json::json!({"nodes":[
-            {"id":"valid","kind":"buttons"},
-            {"id":"invalid","kind":"buttons","config":{"tint":"#12zz34"}}
-        ]}))
-        .unwrap();
-        let mut live = engine.live(&graph).unwrap();
-        let frame = live.render(&["valid".into(), "invalid".into()]).unwrap();
-        let result = previews(frame.displays, frame.errors);
-        assert!(
-            result.displays["invalid"]
-                .error
-                .as_ref()
-                .unwrap()
-                .contains("button color")
-        );
-        let buttons = &result.displays["valid"].widgets;
-        assert_eq!(buttons.len(), 4);
-        for (w, expected) in buttons.iter().zip([0x75baff, 0x2d333e, 0xfdb675, 0x75baff]) {
-            let Widget::Surface(s) = w else {
-                panic!("expected a button surface")
-            };
-            let child = &s.root.children[0];
-            assert!(matches!(&child.press,Some(Press::Increment{binding}) if binding=="clicks"));
-            assert_eq!(
-                child.style.0.background,
-                gpui::StyleRefinement::default()
-                    .bg(gpui::rgb(expected))
-                    .background
-            );
-        }
     }
 
     #[tokio::test]

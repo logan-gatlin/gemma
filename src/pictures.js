@@ -1,10 +1,42 @@
 ((memory) => (api) => {
   "use strict";
-  const { lists, buffers, images, Undrawn, trace, fail } = api;
-  const ROOM = [520, 300], LEAST = 128, SLACK = 64 * 1024 * 1024, TAPS = 3, PATIENCE = 10_000;
+  const { lists, light, buffers, images, Undrawn, trace, fail } = api;
+  const ROOM = [520, 300], LEAST = 128, SLACK = 64 * 1024 * 1024, TAPS = 3;
+  const [DONE, CROWDED, LOST] = [1, -3, -4];
+  const troubles = {
+    full: "There is no memory left for this picture. Use smaller pictures or a shorter delay.",
+    crowded: "The graphics card has too little free memory for this picture.",
+    gone: "The graphics card was reset, so this picture is gone.",
+    late: "The graphics card is still at work on this picture.",
+  };
   const desks = new Set(), scans = new WeakMap(), carriers = new WeakMap();
-  const views = new WeakMap(), blanks = new WeakMap(), rows = new Map();
-  let taken = 0, fresh = 0;
+  const views = new WeakMap(), blanks = new WeakMap(), turned = new WeakMap(), rows = new Map();
+  const formats = {
+    rgba8: { channels: 4, Type: Uint8Array, most: 255 }, rgba16f: { channels: 4, Type: Float16Array, most: 1 },
+    r8: { channels: 1, Type: Uint8Array, most: 255 }, r32f: { channels: 1, Type: Float32Array, most: 1 },
+  };
+  const patiences = { tick: 1500, thread: 10_000, export: 90_000 };
+  let taken = 0, fresh = 0, round = 0, patience = patiences.tick;
+
+  const trouble = passing => Object.assign(Error(troubles[passing]), { passing });
+  const words = bytes => new TextDecoder().decode(bytes.slice()).replace(/\0+$/, "").trim();
+
+  function wait(cells, cell, old) {
+    if (Atomics.wait(cells, cell, old, patience) === "timed-out") throw trouble("late");
+    return Atomics.load(cells, cell);
+  }
+
+  function answer({ cells, note }) {
+    const status = wait(cells, 0, 0);
+    if (status === DONE) return true;
+    if (status === LOST) return false;
+    throw status === CROWDED ? trouble("crowded") : Object.assign(Error(words(note)), { program: Atomics.load(cells, 1) });
+  }
+
+  function formatOf(name) {
+    if (!Object.hasOwn(formats, name)) fail("texture", "expected rgba8, rgba16f, r8 or r32f");
+    return formats[name];
+  }
 
   class Seen {
     constructor(view, error, failed) {
@@ -30,13 +62,14 @@
   }
 
   function bytesOf(handle) {
-    const data = buffers.get(handle);
-    if (!(data instanceof Undrawn)) return data.byteLength;
-    return (data.samples ? data.size : 0) + (data.remote?.bytes ?? 0);
+    const data = buffers.get(handle), sum = parts => parts.reduce((bytes, part) => bytes + part.byteLength, 0);
+    const copies = sum(turned.get(handle)?.values().toArray() ?? []);
+    if (!(data instanceof Undrawn)) return copies + (handle.mesh ? sum(Object.values(data)) : data.byteLength);
+    return copies + (data.samples || handle.mesh && data.layered ? data.size : 0) + (data.remote?.bytes ?? 0);
   }
 
   function hold(value, draws) {
-    if (taken > memory) throw Object.assign(RangeError("There is no memory left for this picture. Use smaller pictures or a shorter delay."), { full: true });
+    if (taken > memory) throw trouble("full");
     if (draws) find(value, handle => {
       const data = buffers.get(handle);
       if (data instanceof Undrawn && !data.samples) data.keep();
@@ -89,23 +122,66 @@
     for (const desk of desks) desk.tend(alive, memory - taken);
   }
 
-  const flush = () => desks.forEach(desk => desk.flush());
+  function flush() {
+    round++;
+    desks.forEach(desk => desk.flush());
+  }
 
   function rest() {
     for (const desk of desks) desk.tend(new Set(), Infinity);
   }
 
   function samplesOf(format, data) {
-    if (data instanceof Float32Array || format.endsWith("8")) return data;
-    const { buffer, byteOffset, byteLength } = data;
-    return format === "r32f" ? new Float32Array(buffer, byteOffset, byteLength / 4)
-      : Float32Array.from(new Float16Array(buffer, byteOffset, byteLength / 2));
+    const { Type } = formats[format];
+    return data instanceof Type ? data : new Type(data.buffer, data.byteOffset, data.byteLength / Type.BYTES_PER_ELEMENT);
   }
 
-  function receive(format, { cells, note, data }) {
-    if (Atomics.wait(cells, 0, 0, PATIENCE) === "timed-out") throw Error("The graphics card did not finish this picture.");
-    if (Atomics.load(cells, 0) === 1) return samplesOf(format, data);
-    throw Error(new TextDecoder().decode(note.slice()).replace(/\0+$/, "").trim() || "The graphics card was reset, so this picture is gone.");
+  function turn(data, from, to) {
+    if (from === to) return data;
+    const { most } = formats[from], { Type, most: full } = formats[to], bytes = Type === Uint8Array;
+    const colored = from.startsWith("rgba"), step = colored ? 4 : 1, count = data.length / step;
+    const enter = most === 1 ? c => c : c => light.fromFile(c / most), leave = bytes ? c => 255 * light.toScreen(c) + 0.5 : c => c;
+    if (!to.startsWith("rgba")) {
+      const out = new Type(count);
+      for (let i = 0, at = 0; i < count; i++, at += step) {
+        const one = colored ? light.brightness(data[at], data[at + 1], data[at + 2]) * (data[at + 3] / most) / most : data[at] / most;
+        out[i] = bytes ? 255 * Math.min(1, Math.max(0, one)) + 0.5 : one;
+      }
+      return out;
+    }
+    const out = new Type(4 * count);
+    for (let i = 0, at = 0; i < out.length; i += 4, at += step) {
+      if (colored) {
+        out[i] = leave(enter(data[at]));
+        out[i + 1] = leave(enter(data[at + 1]));
+        out[i + 2] = leave(enter(data[at + 2]));
+        out[i + 3] = bytes ? 255 * Math.min(1, Math.max(0, data[at + 3] / most)) + 0.5 : data[at + 3] / most;
+      } else {
+        out[i] = out[i + 1] = out[i + 2] = leave(enter(data[at]));
+        out[i + 3] = full;
+      }
+    }
+    return out;
+  }
+
+  function read(handle, format) {
+    const data = buffers.get(handle), own = handle.texture.format;
+    formatOf(format);
+    if (format === own) return data instanceof Undrawn ? data.read() : data;
+    if (!turned.has(handle)) turned.set(handle, new Map());
+    const copies = turned.get(handle);
+    if (!copies.has(format)) {
+      const drawn = own === "rgba16f" && format === "rgba8" && data instanceof Undrawn && data.turned(format);
+      const copy = drawn ? drawn.slice() : turn(data instanceof Undrawn ? data.read() : data, own, format);
+      copies.set(format, copy);
+      fresh += copy.byteLength;
+    }
+    return copies.get(format);
+  }
+
+  function receive(format, slot) {
+    if (!answer(slot)) throw trouble("gone");
+    return samplesOf(format, slot.data);
   }
 
   function shrink({ width, height, format }, data, columns, rows) {
@@ -128,7 +204,8 @@
       }
       return { ...size, format, data: out };
     }
-    const out = new Uint8ClampedArray(4 * columns * rows), most = format === "rgba8" ? 255 : 1, scale = 255 / most;
+    const out = new Uint8ClampedArray(4 * columns * rows), { most } = formats[format];
+    const shade = most === 1 ? c => 255 * light.toScreen(c) : c => c;
     for (let row = 0, i = 0; row < rows; row++) for (let x = 0; x < across.length; x += tapsX, i += 4) {
       let r = 0, g = 0, b = 0, a = 0;
       for (let y = row * tapsY; y < (row + 1) * tapsY; y++) for (let k = x; k < x + tapsX; k++) {
@@ -139,10 +216,10 @@
         a += alpha;
       }
       if (!a) continue;
-      out[i] = r / a * scale;
-      out[i + 1] = g / a * scale;
-      out[i + 2] = b / a * scale;
-      out[i + 3] = a / taps * scale;
+      out[i] = shade(r / a);
+      out[i + 1] = shade(g / a);
+      out[i + 2] = shade(b / a);
+      out[i + 3] = a / taps * 255 / most;
     }
     return { ...size, format: "rgba8", data: new Uint8Array(out.buffer) };
   }
@@ -166,7 +243,9 @@
     if (!views.has(handle)) views.set(handle, new Map());
     const known = views.get(handle), key = room.join();
     let item = known.get(key);
-    if (item?.view) return item.view;
+    const failed = item?.view?.error && item.view;
+    if (item?.view && (item.round === round || !stale(item.view))) return item.view;
+    if (item?.view) item = undefined;
     try {
       item ??= ask(handle, room, wait);
       if (item) known.set(key, item);
@@ -176,13 +255,17 @@
         item = view && { view };
       }
     } catch (error) {
-      item = { view: { error: trace(error) } };
+      item = { view: { error: trace(error), passing: !!error?.passing } };
+      if (failed?.error === item.view.error) item.view = failed;
     }
     if (!item) return wait && !known.has(key) ? look(handle, room, wait) : undefined;
     known.set(key, item);
+    item.round = round;
     item.view.handle = handle;
     return item.view;
   }
+
+  const stale = ({ error, passing, handle }) => !!error && (passing || !!buffers.get(handle).samples);
 
   const under = ({ handle, room }) => views.get(handle)?.has(room.join());
 
@@ -202,7 +285,7 @@
       next.set(path, place);
       place.handle = handle;
       collect(place);
-      if (current(place) || place.asked && !wait) continue;
+      if (current(place) && !stale(place.shown) || place.asked && !wait) continue;
       const view = look(handle, room, wait);
       if (view) place.shown = view;
       else if (under({ handle, room })) place.asked = { handle, room };
@@ -219,28 +302,29 @@
 
   function shownIn(id) {
     const parts = new Map();
-    let late = false;
     for (const place of rows.get(id)?.values() ?? []) {
       collect(place);
-      late ||= !current(place);
       parts.set(place.handle, place.shown ?? blank(place.handle));
     }
-    return { parts, late, list: [...parts.values()] };
+    return { parts, list: [...parts.values()] };
   }
+
+  const late = id => !!rows.get(id)?.values().some(place => !current(place) || stale(place.shown));
 
   function roomFor(count) {
     const share = Math.ceil(Math.sqrt(count));
     return ROOM.map(n => Math.max(LEAST, Math.floor(n / share)));
   }
 
-  function glance(handle) {
+  function glance(handle, format = "rgba8") {
     if (!handle?.texture || !buffers.has(handle)) fail("glance", "expected a picture");
     const data = buffers.get(handle), view = data instanceof Seen ? data.view : look(handle, ROOM, true);
     const error = data instanceof Seen ? data.error : view.error;
     if (error) throw Error(error);
     if (!view) return null;
-    const { width, height, format } = view;
-    return { width, height, format, data: view.data.slice() };
+    formatOf(format);
+    const { width, height, format: own, data: samples } = view;
+    return { width, height, format, data: own === format ? samples.slice() : turn(samples, own, format) };
   }
 
   function faultOf(handle) {
@@ -260,7 +344,7 @@
   }
 
   return {
-    Seen, ROOM, samplesOf, receive, find, hold, land, tidy, flush, rest, follow, shownIn, blank, roomFor, glance, faultOf, portrait,
+    Seen, ROOM, card: Object.freeze({ wait, answer, trouble, words }), patient(kind) { patience = patiences[kind]; }, bytesOf, formatOf, read, samplesOf, receive, find, hold, land, tidy, flush, rest, follow, shownIn, late, blank, roomFor, glance, faultOf, portrait,
     enlist: desk => desks.add(desk), grow(bytes) { fresh += bytes; }, leave: id => rows.delete(id), rows,
   };
 })

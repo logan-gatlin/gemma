@@ -5,7 +5,7 @@ function goods() {
   const colored = shape => shape !== undefined && core().members(shape).some(({ name }) => name === "color");
   const isColor = (value, shape) => Array.isArray(value) && colored(shape);
   const broken = value => !!value?.texture && core().mediaError(value) !== null;
-  const pictured = value => ["rgba8", "r8"].includes(value?.texture?.format) && !broken(value);
+  const pictured = value => !!value?.texture && !broken(value);
   const isVector = value => Array.isArray(value) && value.length > 1 && value.length < 5 && value.every(Number.isFinite);
   const widths = [[/[ .,:;!'`ijlJ()[\]-]/, 0.34], [/[frtI{}/\\_?"]/, 0.48], [/[\d+=<>$~^]/, 0.58], [/[mwMW@%]|[^\0-\u10ff]/, 0.98], [/[A-Z&]/, 0.76]];
   const measure = text => Array.from(text).reduce((sum, c) => sum + (widths.find(([kind]) => kind.test(c))?.[1] ?? 0.64), 0);
@@ -17,10 +17,9 @@ function goods() {
     return bare ? text.replace(/^(-?)0\./, "$1.") : text;
   }
 
-  const pictures = { rgba8: "image", r8: "mask", r32f: "data map", rgba16f: "raw image" };
   function thing(value, shape = "any") {
     const holds = ({ fields }) => fields && Object.keys(fields).every(key => fields[key].optional || Object.hasOwn(value, key));
-    const name = pictures[value.texture?.format] ?? (value.mesh ? "mesh" : value.audio ? "sound" : core().members(shape).find(holds)?.name ?? "value");
+    const name = value.texture ? "image" : value.mesh ? "mesh" : value.audio ? "sound" : core().members(shape).find(holds)?.name ?? "value";
     return name[0].toUpperCase() + name.slice(1);
   }
 
@@ -61,7 +60,7 @@ function goods() {
       const { format, ...size } = image.texture, scale = Math.min(width / size.width, height / size.height);
       const [w, h] = [size.width, size.height].map(n => Math.max(1, n * scale));
       const left = x + (width - w) * { start: 0, middle: 0.5, end: 1 }[align], top = y + (height - h) / 2;
-      if (backed && format === "rgba8") p.checks(left + 1, top + 1, w - 2, h - 2, Math.max(3, Math.min(8, h / 4)));
+      if (backed && format.startsWith("rgba")) p.checks(left + 1, top + 1, w - 2, h - 2, Math.max(3, Math.min(8, h / 4)));
       draw.image(image, left, top, w, h, { opacity });
     }
 

@@ -547,7 +547,7 @@ async fn isolated_previews_preserve_media_and_lazy_pixels() {
     let preview =
         live.prepare_preview(&["n".into()], None, false)(&mut gemma::Presenter::default()).unwrap();
     assert_eq!(
-        preview.displays["n"]["readouts"]["output:image"], "1 × 1 rgba8",
+        preview.displays["n"]["readouts"]["output:image"], "1 × 1",
         "{:?}",
         preview.displays
     );
@@ -563,7 +563,7 @@ async fn large_media_reach_a_card_bit_for_bit_also_after_a_crash() {
         const floats = (n, seed) => Float32Array.from({ length: n }, (_, i) => i % 7 ? i / 7 + seed : odd[i / 7 % 5]);
         const solid = { position: vector(3), shade: number() };
         const outputs = {
-            color: texture(size), gray: texture({ ...size, format: "r8" }), depth: texture({ ...size, format: "r32f" }),
+            color: texture(size), gray: texture(size), depth: texture(size),
             sound: audio(), solid: mesh(solid), none: mesh(plain),
         };
         const make = seed => ({
@@ -574,7 +574,7 @@ async fn large_media_reach_a_card_bit_for_bit_also_after_a_crash() {
             solid: createMesh(solid, { position: floats(90000, seed), shade: floats(30000, seed + 1) }),
             none: createMesh(plain, { position: [] }),
         });
-        const digest = (read, look = readBuffer) => [["color"], ["gray"], ["depth"], ["sound"], ["solid", "position"], ["solid", "shade"], ["none", "position"]]
+        const digest = (read, look = readBuffer) => [["color"], ["gray", "r8"], ["depth", "r32f"], ["sound"], ["solid", "position"], ["solid", "shade"], ["none", "position"]]
             .map(([port, attribute]) => Bun.hash(look(read(port), attribute))).join();
         export default {
             config: { seed: 0, stop: "" }, outputs: { ...outputs, digest: string() },
@@ -585,7 +585,7 @@ async fn large_media_reach_a_card_bit_for_bit_also_after_a_crash() {
             },
             display({ config, output }) {
                 if (config.stop === "display") process.exit(1);
-                return [ui.text(output("digest") === digest(output, (media, attribute) => media.texture ? glance(media).data : readBuffer(media, attribute)) ? "Same " + config.seed : "Different")];
+                return [ui.text(output("digest") === digest(output, (media, attribute) => media.texture ? glance(media, attribute).data : readBuffer(media, attribute)) ? "Same " + config.seed : "Different")];
             },
         }"#;
     for (kind, execute) in [("direct", "execute"), ("threaded", "async execute")] {
@@ -701,7 +701,7 @@ async fn waiting_pictures_in_a_list_keep_their_samples_apart() {
 async fn a_picture_on_a_card_keeps_its_pixels_or_takes_their_mean() {
     let mut engine = editor();
     let source = r#"export default {
-        outputs: { color: texture(), gray: texture({ format: "r8" }) },
+        outputs: { color: texture(), gray: texture() },
         execute: () => ({
             color: createTexture({ width: 2, height: 2 }, [10,20,30,255, 200,100,50,128, 9,9,9,0, 0,0,0,255]),
             gray: createTexture({ width: 2, height: 2, format: "r8" }, [0,7,128,255]),
@@ -712,7 +712,7 @@ async fn a_picture_on_a_card_keeps_its_pixels_or_takes_their_mean() {
                 const { image } = gp.image(output(port), { width: 1, height: 1, density }).build(1, 1);
                 shown.push([image.columns, image.rows, ...image.pixels.bytes].join());
             }
-            shown.push(glance(output("color")).data.join(), glance(output("gray")).data.join());
+            shown.push(glance(output("color")).data.join(), glance(output("gray"), "r8").data.join());
             return [ui.text(shown.join(" "))];
         },
     }"#;
@@ -732,6 +732,32 @@ async fn a_picture_on_a_card_keeps_its_pixels_or_takes_their_mean() {
         "0,7,128,255",
     ];
     assert!(shown.to_string().contains(&expected.join(" ")), "{shown}");
+}
+
+#[tokio::test]
+async fn a_card_forgets_the_error_of_a_picture_that_was_drawn_after_all() {
+    let mut engine = editor();
+    let source = r#"let tries = 0;
+        export default {
+            outputs: { image: texture() },
+            execute: () => ({ image: createTexture({ width: 1, height: 1 }, () => {
+                if (!tries++) throw Error("out of ink");
+                return new Uint8Array([1, 2, 3, 255]);
+            }) }),
+            display: ({ output }) => [ui.text(mediaError(output("image")) ?? glance(output("image")).data.join())],
+        }"#;
+    engine.register("ink", source).await.unwrap();
+    let mut live = engine.live(&single("ink")).unwrap();
+    live.advance_to(Duration::ZERO, 1).unwrap();
+    let mut presenter = gemma::Presenter::default();
+    let mut card = |live: &mut gemma::LiveGraph| {
+        let draw = live.prepare_frame(&["n".into()], None, false, None);
+        draw(&mut presenter).unwrap().displays["n"].get().to_owned()
+    };
+    assert!(card(&mut live).contains("out of ink"));
+    live.refresh(&["n".into()]).unwrap();
+    live.read_buffer("n", "image", None).unwrap();
+    assert!(card(&mut live).contains("1,2,3,255"));
 }
 
 #[tokio::test]

@@ -6,7 +6,7 @@ const kinds = { title: "Choose an image", filters: [["Images", ["jpg", "jpeg", "
 export default {
   name: "Image",
   config: { path: "", reload: 0 },
-  outputs: { image: texture({ width: "*", height: "*", format: "rgba8" }) },
+  outputs: { image: texture() },
   async execute({ config: { path }, signal }) {
     if (!path) return null;
     const { data, ...size } = await readImage(path, signal);

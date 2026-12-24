@@ -1075,7 +1075,7 @@ impl Editor {
                 s.child(controls::full_label(
                     area,
                     "add".into(),
-                    "Node library (Tab) · Replace selection (Shift+Tab)",
+                    "Library (Tab) · Replace (Shift+Tab)",
                 ))
             })
             .on_mouse_down(

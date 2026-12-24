@@ -4,7 +4,7 @@ const attributes = { position: vector(3), weight: number() };
 export default {
   name: "Media sample",
   outputs: {
-    image: texture({ format: "rgba8", width: 2, height: 1 }),
+    image: texture({ width: 2, height: 1 }),
     sound: audio({ channels: 2 }),
     points: mesh(attributes),
   },

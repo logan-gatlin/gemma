@@ -1,7 +1,7 @@
 use super::{
     Editor,
     controls::Entry,
-    worker::{Arrival, Fate, Reply, Worker, close},
+    worker::{Arrival, Edited, Fate, Reply, Worker, close},
     workspace::Layout,
 };
 use futures::channel::mpsc::UnboundedReceiver;
@@ -124,7 +124,7 @@ impl Files {
     fn begin(&mut self, worker: &Worker, operation: Operation) -> bool {
         let opens = matches!(operation, Operation::Open(_));
         let refusal = if worker.file().is_none() && !opens {
-            "This workspace does not come from a file."
+            "This project does not come from a file."
         } else if self.running.is_some() {
             "Another file command is still running."
         } else {
@@ -177,11 +177,11 @@ impl Files {
     }
 
     pub fn hear(&mut self, reply: &Reply) {
-        if let Reply::Edited {
+        if let Reply::Edited(Edited {
             layout: None,
             error: Some(error),
             ..
-        } = reply
+        }) = reply
         {
             self.refuse(message(&error.text));
         }
@@ -362,7 +362,7 @@ fn active(worker: &Worker) -> PathBuf {
 }
 
 fn empty() -> Failure {
-    Failure::Other("The workspace did not load, so there is nothing to save.".into())
+    Failure::Other("The project did not load, so there is nothing to save.".into())
 }
 
 impl Editor {
@@ -519,27 +519,27 @@ mod tests {
                 return self.advance();
             }
             self.files.hear(&reply);
-            self.edits += usize::from(matches!(reply, Reply::Edited { .. }));
+            self.edits += usize::from(matches!(reply, Reply::Edited(_)));
             let save = matches!(
                 &reply,
                 Reply::Ready {
                     first_run: true,
                     ..
-                } | Reply::Edited {
+                } | Reply::Edited(Edited {
                     layout: None,
                     error: None,
                     ..
-                }
+                })
             );
             if let Reply::Ready {
                 workspace: Ok(layout),
                 ..
             }
             | Reply::Canvas(layout)
-            | Reply::Edited {
+            | Reply::Edited(Edited {
                 layout: Some((layout, _)),
                 ..
-            } = &mut reply
+            }) = &mut reply
             {
                 self.layout = std::mem::take(layout);
             }
@@ -965,18 +965,18 @@ mod tests {
         let node = r#"{"id":"n","kind":"gauge"}"#;
         for (text, reason) in [
             (None, "The file does not exist."),
-            (Some(String::new()), "This is not a workspace: EOF"),
+            (Some(String::new()), "This is not a project: EOF"),
             (
                 Some(text(5)[..40].into()),
-                "This is not a workspace: EOF while parsing",
+                "This is not a project: EOF while parsing",
             ),
             (
                 Some("\u{89}PNG".into()),
-                "This is not a workspace: expected value",
+                "This is not a project: expected value",
             ),
             (
                 Some(r#"{"name":"gemma"}"#.into()),
-                "This is not a workspace: unknown field `name`",
+                "This is not a project: unknown field `name`",
             ),
             (
                 Some(format!(r#"{{"graph":{{"nodes":[{node},{node}]}}}}"#)),
@@ -1459,10 +1459,7 @@ mod tests {
         let Err(Failure::Unsaved(reason)) = desk.open(&second).await else {
             panic!("lost a change")
         };
-        assert!(
-            reason.starts_with("This is not a workspace: EOF"),
-            "{reason}"
-        );
+        assert!(reason.starts_with("This is not a project: EOF"), "{reason}");
         assert_eq!((desk.value(), desk.worker.file()), (3, Some(&*active)));
         assert_eq!(desk.discard_and_open(&second).await, Ok(second.clone()));
         assert_eq!(desk.value(), 20);
@@ -2085,11 +2082,11 @@ mod tests {
             {"from":{"node":"a","port":"b"},"to":{"node":"c","port":"d"}}
         ]}}"#;
         for (original, reason) in [
-            (&b""[..], "This is not a workspace: EOF"),
-            (br#"{"graph":"#, "This is not a workspace: EOF"),
+            (&b""[..], "This is not a project: EOF"),
+            (br#"{"graph":"#, "This is not a project: EOF"),
             (
                 br#"{"name":"gemma"}"#,
-                "This is not a workspace: unknown field",
+                "This is not a project: unknown field",
             ),
             (b"\xff", "stream did not contain"),
             (torn.as_bytes(), "unknown node"),
@@ -2182,7 +2179,7 @@ mod tests {
         let Err(Failure::Unsaved(reason)) = desk.open(&second).await else {
             panic!("lost an edit")
         };
-        assert!(reason.starts_with("This is not a workspace"), "{reason}");
+        assert!(reason.starts_with("This is not a project"), "{reason}");
         assert!(desk.worker.never_loaded() && desk.worker.unsaved());
         assert_eq!(desk.worker.snapshot.graph, made);
 

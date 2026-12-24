@@ -1,7 +1,7 @@
 use super::*;
 use crate::editor::{
     stash::{
-        Draft, Refusal, Setup,
+        Draft, Refusal, Setup, alike,
         nodes::{self, Own, Twins},
         rename, save, title,
     },
@@ -24,6 +24,7 @@ enum Goal {
 
 pub(super) struct Naming {
     goal: Goal,
+    hover: Option<usize>,
     field: Entity<InputState>,
     replace: Option<String>,
     trouble: Option<String>,
@@ -33,21 +34,10 @@ pub(super) struct Naming {
 }
 
 impl Naming {
-    fn main(&self) -> Option<&str> {
-        match &self.goal {
-            Goal::Save { mains, at, .. } => mains.get(*at).map(String::as_str),
-            Goal::Rename(_) => None,
-        }
-    }
-
     fn settle(&mut self) {
         self.replace = None;
         self.trouble = None;
     }
-}
-
-fn alike(a: &str, b: &str) -> bool {
-    a.to_lowercase() == b.to_lowercase()
 }
 
 impl Editor {
@@ -138,6 +128,7 @@ impl Editor {
         });
         let naming = Naming {
             goal,
+            hover: None,
             field,
             replace: None,
             trouble: None,
@@ -185,6 +176,7 @@ impl Editor {
                 if let Goal::Save { mains, at, .. } = &mut naming.goal {
                     let n = mains.len();
                     *at = (*at + if key == "up" { n - 1 } else { 1 }) % n;
+                    naming.hover = None;
                     naming.scroll.scroll_to_item(*at);
                     naming.settle();
                 }
@@ -334,12 +326,13 @@ impl Editor {
     }
 
     pub(super) fn ring(&self, naming: &Naming) -> Option<Div> {
-        let Goal::Save { mains, .. } = &naming.goal else {
+        let Goal::Save { mains, at, .. } = &naming.goal else {
             return None;
         };
-        let main = naming.main().filter(|_| mains.len() > 1)?;
+        let main = mains.get(naming.hover.unwrap_or(*at));
+        let main = main.filter(|_| mains.len() > 1)?;
         let routes = &self.worker.snapshot.routes;
-        let mut card = main;
+        let mut card = main.as_str();
         while !self.here(card) {
             card = routes.home(card)?;
         }
@@ -417,7 +410,25 @@ impl Editor {
                     };
                     (heading, None)
                 } else {
-                    let row = |(i, id): (usize, &String)| self.main_row(i, id, i == *at, group, cx);
+                    let names: Vec<_> = mains.iter().map(|id| name(id)).collect();
+                    let numbered = |i: usize| {
+                        let mut same = (0..names.len()).filter(|&j| names[j] == names[i]);
+                        match same.clone().count() {
+                            1 => names[i].clone(),
+                            _ => {
+                                let place = same.position(|j| j == i).unwrap_or(0) + 1;
+                                format!("{} {place}", names[i])
+                            }
+                        }
+                    };
+                    let row = |(i, id): (usize, &String)| {
+                        let text = match group {
+                            Some(_) if self.definition(id).is_none() => "As a group".into(),
+                            Some(_) => format!("As variant of {}", numbered(i)),
+                            None => numbered(i),
+                        };
+                        self.main_row(i, id, text, i == *at, group, cx)
+                    };
                     let rows: Vec<_> = mains.iter().enumerate().map(row).collect();
                     let list = column()
                         .id("mains")
@@ -487,16 +498,11 @@ impl Editor {
         &self,
         at: usize,
         id: &str,
+        text: String,
         chosen: bool,
         whole: Option<&String>,
         cx: &mut Context<Self>,
-    ) -> Div {
-        let name = self.definition(id).map(|kind| &*kind.metadata.name);
-        let text = match name {
-            None => "As a group".to_owned(),
-            Some(name) if whole.is_some() => format!("As variant of {name}"),
-            Some(name) => name.to_owned(),
-        };
+    ) -> impl IntoElement + use<> {
         let routes = &self.worker.snapshot.routes;
         let home = routes
             .home(id)
@@ -504,12 +510,22 @@ impl Editor {
             .filter(|home| whole.is_none_or(|whole| whole != home));
         let group = home.and_then(|home| self.worker.snapshot.graph.group(home));
         row()
+            .id(at)
             .flex_none()
             .h(px(ROW))
             .px(px(9.))
             .gap(px(10.))
             .rounded(px(6.))
             .cursor_pointer()
+            .hover(|s| s.bg(rgb(LIT)))
+            .on_hover(cx.listener(move |this, over: &bool, _, cx| {
+                if let Some(naming) = this.naming()
+                    && (*over || naming.hover == Some(at))
+                {
+                    naming.hover = over.then_some(at);
+                    cx.notify();
+                }
+            }))
             .when(chosen, |s| s.bg(rgb(LIT)))
             .child(
                 div()

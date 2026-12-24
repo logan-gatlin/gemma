@@ -8,7 +8,8 @@ fn reflection(t: Triangle, v: vec3f, n: vec3f, color: vec3f) -> vec3f {
   switch u32(t.environment) {
     ${images.map((_, i) => `case ${i + 1}u: {
       let lod = t.roughness * f32(textureNumLevels(art${i}) - 1u);
-      return fresnel * linearRGB(textureSampleLevel(art${i}, artSampler, st, lod).rgb);
+      let sky = lightOf(textureSampleLevel(art${i}, artSampler, st, lod));
+      return fresnel * sky.rgb * sky.a;
     }`).join("\n")}
     default: { return vec3f(0); }
   }

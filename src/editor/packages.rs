@@ -52,7 +52,7 @@ pub(super) fn owner_dir<'a>(project: &'a Project, owner: &str) -> Result<&'a Pat
         .get(owner)
         .filter(|p| p.editable)
         .map(|p| p.dir.as_path())
-        .ok_or_else(|| format!("Fork {owner} into a local library to edit it."))
+        .ok_or_else(|| format!("Fork {owner} to edit it."))
 }
 
 fn run(dir: &Path, args: &[&str]) -> Result<String, String> {
@@ -211,7 +211,7 @@ fn create(project: &Project, name: &str, from: Option<&str>) -> Result<String, S
         .map_err(|e| e.to_string())?
         .starts_with(&project.root)
     {
-        return Err("Library directory must be inside the project".into());
+        return Err("The folder of a package must be inside the project".into());
     }
     let library = parent.join(name.trim_start_matches('@').replace('/', "-"));
     if library.exists() {
@@ -395,7 +395,7 @@ impl Catalog {
             return Err("Only valid local nodes can be moved".into());
         }
         if target.is_empty() || owner == target {
-            return Err("Choose a different library".into());
+            return Err("Choose a different package".into());
         }
         let stem = format!("{target}#{id}");
         if self.sources.nodes.contains_key(&stem) {
@@ -446,7 +446,7 @@ impl Catalog {
                 || rel == Path::new("package.json")
             {
                 return Err(format!(
-                    "Move {} into the target library first",
+                    "Move {} into the target package first",
                     file.display()
                 ));
             }
@@ -500,7 +500,7 @@ impl Catalog {
         if !root.join("package.json").is_file()
             && !matches!(action, Action::Create(_) | Action::Install { .. })
         {
-            return Err("Create a library or add a package to initialize this project".into());
+            return Err("Create or add a package first".into());
         }
         match action {
             Action::Create(name) => create(project, name, None),
@@ -609,7 +609,7 @@ impl Catalog {
                     "{}-{}",
                     name.trim_start_matches('@').replace('/', "-"),
                     semver::Version::parse(
-                        &project.packages.get(name).ok_or("Unknown library")?.version
+                        &project.packages.get(name).ok_or("Unknown package")?.version
                     )
                     .map_err(|e| e.to_string())?
                 );
