@@ -119,7 +119,7 @@ fn a_compact_pair_and_the_field_below_it_share_edges_without_squeezing_digits() 
         json!([
             {"type":"row","children":[
                 {"type":"number","binding":"a","compact":true},
-                {"type":"integer","binding":"b","compact":true}
+                {"type":"number","binding":"b","compact":true}
             ]},
             {"type":"number","binding":"c"}
         ]),
@@ -203,7 +203,7 @@ async fn automatic_ports_follow_active_rows_through_wrapping_and_nested_groups()
               ui.number("a",{compact:true,label:"Begin"}),
               ui.number("b",{compact:true,label:"End"})
             ]),
-            ui.ports(ui.column([ui.slider("c",{min:0,max:10,
+            ui.ports(ui.column([ui.number("c",{min:0,max:10,
               label:"The accumulated duration of the active interval"})]), {output:"d"})
           ]
         }
@@ -222,17 +222,17 @@ async fn automatic_ports_follow_active_rows_through_wrapping_and_nested_groups()
         let center = pair.bounds.top() + item.bounds.bottom() - px(CONTROL_HEIGHT * 0.5);
         assert_eq!(card.ports.offset(true, i).y, center);
     }
-    let slider = &card.widgets[1].children[0];
-    let label = slider.caption.as_ref().unwrap();
+    let long = &card.widgets[1].children[0];
+    let label = long.caption.as_ref().unwrap();
     assert!(label.lines().count() > 1);
     assert_eq!(
         label.replace('\n', " "),
         "The accumulated duration of the active interval"
     );
     for line in label.lines() {
-        assert!(width(line, Type::Legend) <= slider.bounds.size.width);
+        assert!(width(line, Type::Legend) <= long.bounds.size.width);
     }
-    let center = card.widgets[1].bounds.bottom() - px(TRACK + GAP + CONTROL_HEIGHT * 0.5);
+    let center = card.widgets[1].bounds.bottom() - px(CONTROL_HEIGHT * 0.5);
     assert_eq!(card.ports.offset(false, 0).y, center);
 }
 
@@ -257,16 +257,12 @@ fn the_label_and_numeric_budgets_can_come_from_different_rows() {
     let numbers = card(
         "",
         json!([
-            {"type":"number","binding":"a","precise":true,"compact":true},
-            {"type":"integer","binding":"b","min":0,"max":3},
-            {"type":"integer","binding":"c","min":9111110,"max":9111113}
+            {"type":"number","binding":"a","precise":true,"compact":true}
         ]),
     );
     let precise = &numbers.widgets[0];
     let trim = px(2. * (KEY_INSET + COMPACT_STEP + KEY_GAP + VALUE_PAD + 1.));
     assert!(precise.value_width() - trim >= width("-9007199254740991", Type::Digits));
-    assert_eq!(numbers.widgets[1].integer_keys, Some(0..=3));
-    assert_eq!(numbers.widgets[2].integer_keys, None);
 }
 
 #[tokio::test]
@@ -284,10 +280,10 @@ async fn registers_fit_the_actual_formatted_sign_exponent_and_unit_between_both_
             ui.number("a", { precise:true }),
             ui.number("b", { precise:true, unit:"Hz", compact:true }),
             ui.number("c", { format:"duration" }),
-            ui.integer("d", { format:"duration" }),
+            ui.number("d", { format:"integer" }),
             ui.number("e", { format:"scientific", compact:true }),
             ui.number("f", { standalone:true, unit:"mm" }),
-            ui.integer("g", { precise:true, standalone:true }),
+            ui.number("g", { format:"integer", precise:true, standalone:true }),
           ]
         }
     "#,
@@ -308,7 +304,7 @@ async fn registers_fit_the_actual_formatted_sign_exponent_and_unit_between_both_
             "",
             &width,
         );
-        let (Widget::Integer(c) | Widget::Number(c)) = w.content() else {
+        let Widget::Number(c) = w.content() else {
             panic!("expected a numeric field")
         };
         let text = c.formatted.as_deref().unwrap();

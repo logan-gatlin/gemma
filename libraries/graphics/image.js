@@ -19,12 +19,12 @@ export default {
     const image = context.output("image"), name = path?.split(/[\\/]/).pop();
     return [
       instruments.mount(instruments.picturePanel(image, path ? "Reading" : "No image",
-        { width: 212, height, name, sized: true, fault: image || busy ? undefined : error }), { path: height - 12 }, { image: height / 2 }),
+        { width: 212, height, name, sized: true, fault: image || busy ? undefined : error }), {}, { image: height / 2 }),
+      ui.textLine("path", { hint: "From the project folder" }),
       instruments.springKeys([
         [ui.file("path", kinds), "Choose…", ports.path.connected],
         [ui.again(), "Reload", !path],
       ]),
-      ui.details([ui.textEditor("path", { label: "From the project folder" })], { id: "path", label: "File" }),
     ];
   },
 

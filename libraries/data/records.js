@@ -1,0 +1,125 @@
+import { any, array, boolean, instruments, members, number, string, withGaps } from "@gemma/core";
+
+const types = { number: number(), string: string(), boolean: boolean(), any: any() }, words = { number: "a number", string: "a text", boolean: "true or false", object: "a record" };
+const own = Object.hasOwn, known = value => value !== null && value !== undefined;
+
+export const typeNames = Object.keys(types);
+export const isRecord = value => known(value) && typeof value === "object" && !Array.isArray(value) && !own(value, "resourceId");
+
+const part = (value, step) => typeof step === "number" ? Array.isArray(value) ? value[step] : undefined
+  : known(value) && typeof value === "object" && !Array.isArray(value) && own(value, step) ? value[step] : undefined;
+
+function fit(value, type, lists) {
+  if (lists && Array.isArray(value)) return withGaps(value.map(item => fit(item, type, lists - 1)));
+  return !lists && known(value) && (type === "any" || typeof value === type) ? value : null;
+}
+
+function take(value, path, type, lists, i = 0) {
+  while (i < path.length && path[i] !== true) value = part(value, path[i++]);
+  if (i === path.length) return fit(value, type, lists);
+  if (!known(value)) return null;
+  const items = Array.isArray(value) ? value : [value], taken = [];
+  for (const item of items) taken.push(take(item, path, type, lists, i + 1));
+  return withGaps(taken);
+}
+
+const depth = ({ path, lists }) => path.filter(step => step === true).length + lists;
+
+export const pickFrom = (data, { path, type, lists }) => take(data, path, type, lists);
+
+export function gather(value, path, most = Infinity, i = 0, found = []) {
+  if (i === path.length || !known(value)) found.push(value);
+  else if (path[i] !== true) gather(part(value, path[i]), path, most, i + 1, found);
+  else for (const item of Array.isArray(value) ? value : [value]) {
+    if (found.length >= most) break;
+    gather(item, path, most, i + 1, found);
+  }
+  return found;
+}
+
+function merge(a, b) {
+  if (!a || !b) return a ?? b;
+  if (a.lists === b.lists) return { type: a.type === b.type ? a.type : a.type && b.type ? "any" : a.type ?? b.type, lists: a.lists };
+  const [less, more] = a.lists < b.lists ? [a, b] : [b, a];
+  return less.type ? { type: "any", lists: less.lists } : more;
+}
+
+function kindOf(value) {
+  if (!Array.isArray(value)) return { type: own(types, typeof value) ? typeof value : "any", lists: 0 };
+  let inner;
+  for (const item of value) if (known(item)) inner = merge(inner, kindOf(item));
+  return { type: inner?.type, lists: (inner?.lists ?? 0) + 1 };
+}
+
+export function typeAt(data, path) {
+  const { type = "any", lists } = kindOf(gather(data, path));
+  return { type, lists: lists - 1 };
+}
+
+function shapeAt(shape, path) {
+  const kinds = shape === undefined || shape === "any" ? [] : members(shape.optional ?? shape);
+  if (kinds.length !== 1) return;
+  const [{ items, vector, fields }] = kinds, [step, ...rest] = path;
+  if (!path.length) return JSON.stringify(shape).includes('"any"') ? undefined : kinds[0];
+  if (typeof step === "string") return fields && own(fields, step) ? shapeAt(fields[step], rest) : undefined;
+  if (items === undefined || step === true && vector) return;
+  const inner = shapeAt(items, rest);
+  return step === true && inner ? array(inner) : inner;
+}
+
+export function shapeOf(shape, pick) {
+  const known = shapeAt(shape, pick.path);
+  if (known) return known;
+  let out = types[pick.type];
+  for (let i = depth(pick); i > 0; i--) out = array(out);
+  return out;
+}
+
+function odd(value, type, lists) {
+  if (!known(value)) return null;
+  if (lists) {
+    if (!Array.isArray(value)) return words[typeof value] + ", not a list";
+    for (const item of value.slice(0, 200)) {
+      const wrong = odd(item, type, lists - 1);
+      if (wrong) return wrong;
+    }
+    return null;
+  }
+  return type === "any" || typeof value === type ? null : `${Array.isArray(value) ? "a list" : words[typeof value]}, not ${words[type]}`;
+}
+
+export function trouble(data, { path, type, lists }) {
+  const found = gather(data, path, 200);
+  if (found.length && found.every(value => value === undefined)) return "not in the data";
+  for (const value of found) {
+    const wrong = odd(value, type, lists);
+    if (wrong) return wrong;
+  }
+  return null;
+}
+
+export function measure(value) {
+  if (Array.isArray(value)) {
+    const first = value.find(known), count = isRecord(first) ? Object.keys(first).length : 0;
+    return count ? `${value.length} × ${count}` : value.length + (value.length === 1 ? " item" : " items");
+  }
+  if (!isRecord(value)) return instruments.caption(value, { digits: 6, letters: 24 });
+  const { length } = Object.keys(value);
+  return length + (length === 1 ? " name" : " names");
+}
+
+const holds = value => Array.isArray(value) && value.some(item => isRecord(item) || Array.isArray(item));
+
+export function look(data, place) {
+  let path = [...place], found;
+  const search = () => (found = gather(data, path, 40).filter(known)).length;
+  while (!search() && path.length) path.pop();
+  while (path.at(-1) === true) path.pop();
+  const seen = { place: [...path] };
+  while (search() && found.some(holds)) path.push(true);
+  const records = found.filter(isRecord), lists = found.filter(Array.isArray);
+  if (records.length) seen.steps = [...new Set(records.flatMap(Object.keys))];
+  else if (lists.length) seen.count = Math.max(...lists.map(({ length }) => length));
+  else seen.alone = found[0] ?? null;
+  return { ...seen, path };
+}

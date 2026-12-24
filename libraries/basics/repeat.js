@@ -81,7 +81,7 @@ export default {
     const fault = samples && copies && outputLength(samples.length, copies) === "*" ? "Too many copies" : null;
     return [
       instruments.mount(ui.fixed(width, height, printer(copies && samples, itemOf(ports.samples.shape), copies, fault)), { samples: rows.list }, { repeated: rows.tape }),
-      ui.integer("copies", { precise: true, ...bounds }),
+      ui.number("copies", { format: "integer", precise: true, ...bounds }),
     ];
   },
 

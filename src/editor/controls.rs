@@ -158,7 +158,6 @@ pub struct Field {
     pub part: FieldPart,
     pub min: Option<f64>,
     pub max: Option<f64>,
-    pub integer: bool,
     pub precise: bool,
     pub inline_entry: bool,
     pub profile: Option<String>,
@@ -173,14 +172,13 @@ impl PartialEq for Field {
 }
 
 impl Field {
-    pub fn new(node: &str, control: &Control, integer: bool, part: FieldPart) -> Self {
+    pub fn new(node: &str, control: &Control, part: FieldPart) -> Self {
         Self {
             target: Target::new(node, &control.binding),
             path: control.path.clone(),
             part,
             min: control.min,
             max: control.max,
-            integer,
             precise: control.precise,
             inline_entry: control.inline_entry && control.face.is_some() && control.standalone,
             profile: control.profile.clone(),
@@ -208,15 +206,13 @@ impl Field {
     pub fn step(&self) -> f64 {
         if let Some(step) = self.increment {
             step
-        } else if self.integer {
-            1.
         } else {
             self.range().map_or(0.1, |(min, max)| (max - min) / 100.)
         }
     }
 
     fn scrub_value(&self, initial: f64, pixels: f64, fine: bool) -> f64 {
-        let default = self.step() / if self.integer { 8. } else { 4. };
+        let default = self.step() / 4.;
         let mut per_pixel = default;
         if self.increment.is_none() && self.range().is_none() {
             let target = initial.abs() / 200.;
@@ -244,14 +240,7 @@ impl Field {
     }
 
     fn checked(&self, n: f64) -> Value {
-        let n = n.clamp(self.min.unwrap_or(f64::MIN), self.max.unwrap_or(f64::MAX));
-        if self.integer && self.precise {
-            json!(n.round())
-        } else if self.integer {
-            json!(n.round().clamp(-9007199254740991., 9007199254740991.) as i64)
-        } else {
-            json!(n)
-        }
+        json!(n.clamp(self.min.unwrap_or(f64::MIN), self.max.unwrap_or(f64::MAX)))
     }
 }
 
@@ -259,8 +248,8 @@ impl Field {
 pub enum Input {
     Number(Field),
     Hex(Target, Option<AlphaBindings>),
-    Item(Target, String, bool),
     Weight(Target, String),
+    Text(Target),
     Name(Target),
 }
 
@@ -269,8 +258,8 @@ impl Input {
         match self {
             Self::Number(field) => &field.target,
             Self::Hex(target, ..)
-            | Self::Item(target, ..)
             | Self::Weight(target, ..)
+            | Self::Text(target)
             | Self::Name(target) => target,
         }
     }
@@ -278,11 +267,13 @@ impl Input {
     fn room(&self) -> usize {
         match self {
             Self::Name(_) => LONGEST_NAME,
+            Self::Text(_) => LONGEST_TEXT,
             _ => 256,
         }
     }
 }
 
+const LONGEST_TEXT: usize = 4096;
 const NO_NUMBER: &str = "Enter a number, for example 12.5.";
 const NO_ROOM: &str = "This text is too long for the field.";
 
@@ -302,18 +293,6 @@ fn decimal_point(text: &str) -> Cow<'_, str> {
 fn parse_number(text: &str) -> Option<f64> {
     let n = decimal_point(text.trim()).parse::<f64>().ok()?;
     n.is_finite().then_some(n)
-}
-
-fn parse_item(text: &str, old: &Value, nullable: bool) -> Result<Value, &'static str> {
-    Ok(match serde_json::from_str(text) {
-        Ok(Value::Null) if nullable => Value::Null,
-        Ok(value @ (Value::Bool(_) | Value::Number(_) | Value::String(_))) => value,
-        _ if old.is_number() && text.trim().is_empty() => return Err(NO_NUMBER),
-        _ => match parse_number(text).filter(|_| old.is_number()) {
-            Some(n) => json!(n),
-            None => text.into(),
-        },
-    })
 }
 
 #[derive(Clone, PartialEq)]
@@ -433,14 +412,8 @@ impl Entry {
                 weights.as_object_mut()?.insert(name, json!(n));
                 worker.set_field(&target.node, &target.key, weights);
             }
-            Input::Item(target, index, nullable) => {
-                let mut list = setting(worker, &target)?;
-                let item = list.pointer_mut(&index)?;
-                match parse_item(&text, item, nullable) {
-                    Ok(value) => *item = value,
-                    Err(error) => return Some(Err(error)),
-                }
-                worker.set_field(&target.node, &target.key, list);
+            Input::Text(target) => {
+                worker.set_field(&target.node, &target.key, text.trim().into());
             }
             Input::Name(Target { node, key: port }) => {
                 let name = text.trim().to_owned();
@@ -690,15 +663,6 @@ impl Worker {
             };
             *item = value;
             value = vec;
-        } else if !field.path.is_empty() {
-            let Some(mut all) = spec.config.get(key).cloned() else {
-                return;
-            };
-            let Some(item) = all.pointer_mut(&field.path) else {
-                return;
-            };
-            *item = value;
-            value = all;
         }
         match press {
             Some(press) => self.scrub_field(id, key, value, press),
@@ -986,21 +950,9 @@ impl Typist for Editor {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::editor::display::Widget;
 
     fn write(entry: &mut Entry, text: &str) -> Result<(), &'static str> {
         entry.insert(text, |page, text| page.write(None, text))
-    }
-
-    #[test]
-    fn nullable_rows_distinguish_an_empty_contact_from_text() {
-        let item = |text, nullable| parse_item(text, &json!("old"), nullable).unwrap();
-        assert!(item("null", true).is_null());
-        assert_eq!(item(r#""null""#, true), "null");
-        assert_eq!(item("null", false), "null");
-        for text in ["1,5", ".5", ""] {
-            assert_eq!(item(text, false), text);
-        }
     }
 
     #[test]
@@ -1016,7 +968,6 @@ mod tests {
             ("+5", 5.),
         ] {
             assert_eq!(parse_number(text), Some(n), "{text}");
-            assert_eq!(parse_item(text, &json!(0), false), Ok(json!(n)), "{text}");
         }
         for text in [
             "1,000", "-12,345", "1,2,3", "1.234,5", "1,", ",", "", "4e", "inf", "nan", "1e999",
@@ -1024,9 +975,6 @@ mod tests {
             assert_eq!(parse_number(text), None, "{text}");
         }
         assert_eq!(decimal_point("1,5 s"), "1.5 s");
-        assert_eq!(parse_item("7", &json!(0), false), Ok(json!(7)));
-        assert_eq!(parse_item(" ", &json!(0), false), Err(NO_NUMBER));
-        assert_eq!(parse_item("red", &json!(0), false), Ok(json!("red")));
     }
 
     #[test]
@@ -1144,23 +1092,6 @@ mod tests {
     }
 
     #[test]
-    fn an_item_can_lie_in_a_list_of_lists() {
-        let place = |index: Value| {
-            let widget = json!({"type":"item","binding":"points","index":index});
-            let Ok(Widget::Item { index, .. }) = serde_json::from_value(widget) else {
-                panic!("expected an item");
-            };
-            index
-        };
-        let mut points = json!([[1, 2], [3, 4]]);
-        let item = points.pointer_mut(&place(json!([1, 0]))).unwrap();
-        *item = parse_item("7.5", item, false).unwrap();
-        *points.pointer_mut(&place(json!(0))).unwrap() = json!([9, 9]);
-        assert_eq!(points, json!([[9, 9], [7.5, 4]]));
-        assert!(points.pointer(&place(json!([5, 0]))).is_none());
-    }
-
-    #[test]
     fn a_flick_latches_once_per_direction_at_every_zoom() {
         for scale in [0.25, 1., 4.] {
             let height = px(60. * scale);
@@ -1275,7 +1206,7 @@ mod tests {
 
     #[test]
     fn horizontal_scrubbing_scales_with_the_starting_value() {
-        let mut field = Field::new("n", &Control::default(), false, FieldPart::Scalar);
+        let mut field = Field::new("n", &Control::default(), FieldPart::Scalar);
         for (start, delta) in [
             (0., 0.5),
             (10., 1.),
@@ -1304,10 +1235,6 @@ mod tests {
         field.min = Some(0.);
         field.max = Some(2000.);
         assert_eq!(field.scrub_value(1500., 20., false), 1600.);
-        field.max = None;
-        field.integer = true;
-        assert_eq!(field.scrub_value(8., 8., false), 9.);
-        assert_eq!(field.scrub_value(1000., 20., false), 1100.);
     }
 
     #[test]
@@ -1330,40 +1257,7 @@ mod tests {
     }
 
     #[test]
-    fn whole_number_signals_round_without_clamping_large_magnitudes() {
-        let field = Field::new(
-            "n",
-            &Control {
-                binding: "modulus".into(),
-                min: Some(1.),
-                precise: true,
-                ..Default::default()
-            },
-            true,
-            FieldPart::Scalar,
-        );
-        assert_eq!(field.checked(182.25), json!(182.));
-        assert_eq!(field.checked(2.75), json!(3.));
-        assert_eq!(field.checked(0.), json!(1.));
-        assert_eq!(field.checked(2e200), json!(2e200));
-    }
-
-    #[test]
-    fn numeric_inputs_round_integers_and_enforce_limits() {
-        let channels = Field::new(
-            "node",
-            &Control {
-                binding: "channels".into(),
-                min: Some(1.),
-                max: Some(32.),
-                ..Default::default()
-            },
-            true,
-            FieldPart::Scalar,
-        );
-        assert_eq!(channels.checked(5.7), 6);
-        assert_eq!(channels.checked(-1.), 1);
-        assert_eq!(channels.checked(55.), 32);
+    fn numeric_inputs_enforce_limits() {
         let component = Field::new(
             "node",
             &Control {
@@ -1372,7 +1266,6 @@ mod tests {
                 max: Some(1.),
                 ..Default::default()
             },
-            false,
             FieldPart::Component(0),
         );
         assert_eq!(component.checked(-0.33), -0.33);

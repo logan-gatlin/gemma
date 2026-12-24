@@ -1,4 +1,5 @@
 import { dlopen } from "bun:ffi";
+import { deserialize, serialize } from "bun:jsc";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { Console } from "node:console";
 import { constants, existsSync, openSync, readFileSync, writeSync } from "node:fs";
@@ -237,7 +238,7 @@ async function handle(request) {
       const parts = ["simulation", "io", "background", "items", "sound", "lists"].map(name => [name, script(name)]);
       dispatch = script("nodes")({
         ...Object.fromEntries(parts), pictures: script("pictures")(totalmem() / 4),
-        watch, api, probe, clocks, explain, Retold, Refused, seconds, resolve, defaultHz: arg.defaultHz, spawn: Bun.isMainThread && spawn,
+        watch, api, serialize, deserialize, probe, clocks, explain, Retold, Refused, seconds, resolve, defaultHz: arg.defaultHz, spawn: Bun.isMainThread && spawn,
       });
       run(() => dispatch(["installUi", arg.ui, !!budget]));
       if (overlay) {

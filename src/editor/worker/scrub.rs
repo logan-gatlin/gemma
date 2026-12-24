@@ -117,7 +117,7 @@ impl Worker {
         let typed = gesture["kind"] == "parse";
         let event = json!({
             "binding": field.target.key, "path": field.path, "profile": field.profile, "gesture": gesture,
-            "min": field.min, "max": field.max, "integer": field.integer, "precise": field.precise, "step":field.increment
+            "min": field.min, "max": field.max, "precise": field.precise, "step":field.increment
         });
         if motion
             && self.scrub.continuing

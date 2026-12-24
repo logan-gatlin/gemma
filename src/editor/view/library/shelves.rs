@@ -12,8 +12,9 @@ use std::{
     sync::Arc,
 };
 
-const ORDER: [&str; 8] = [
+const ORDER: [&str; 9] = [
     "@gemma/basics",
+    "@gemma/data",
     "@gemma/math",
     "@gemma/signals",
     "@gemma/motion",
@@ -617,13 +618,19 @@ mod tests {
         super::stock(library, labels, &rack, current, query, size, ticket)
     }
 
-    const SHIPPED: [(&str, &str, &str, &str); 8] = [
+    const SHIPPED: [(&str, &str, &str, &str); 9] = [
         (
             "@gemma/basics",
             "Basics",
             "Create and assemble values",
-            "Button button, Chain chain, Filter filter, Item item, List list, Number number, \
+            "Button button, Chain chain, Filter filter, Find find, Item item, List list, Number number, \
              Repeat repeat, Sort sort, Text text, Toggle toggle, Total total",
+        ),
+        (
+            "@gemma/data",
+            "Data",
+            "Read texts and files, and take values out of them",
+            "Parse parse, Pick pick",
         ),
         (
             "@gemma/math",
@@ -650,8 +657,8 @@ mod tests {
         (
             "@gemma/devices",
             "Devices",
-            "Play a project with your hands",
-            "Control control, Pointer pointer",
+            "Keys, controllers, lights and other programs",
+            "Control control, Lights lights, Notes notes, OSC osc, OSC Out osc-out, Pointer pointer",
         ),
         (
             "@gemma/graphics",
@@ -855,7 +862,9 @@ mod tests {
             ("plain".into(), Some("@studio".into()))
         );
 
-        let prints = &shelves[SHIPPED.len() + 1].stock;
+        let mut stocks = shelves.iter();
+        let prints = stocks.find(|shelf| shelf.sign.package == "@studio/prints");
+        let prints = &prints.unwrap().stock;
         let origins: Vec<_> = prints.iter().map(|item| item.origin.as_deref()).collect();
         assert_eq!(origins, [None, Some("shade"), Some("shade-soft")]);
         assert_eq!(
@@ -874,7 +883,13 @@ mod tests {
         );
         let bare = stock(&library, &Labels::new(), None, "", device, ticket);
         assert_eq!(sign(&bare, "@gemma/math").name, "@gemma/math");
-        assert_eq!(bare[1].sign.package, "@gemma/math");
+        let packages: Vec<_> = bare.iter().map(|shelf| &shelf.sign.package).collect();
+        assert!(packages.is_sorted_by_key(|package| {
+            ORDER
+                .iter()
+                .position(|name| name == package)
+                .unwrap_or(ORDER.len())
+        }));
     }
 
     #[test]
@@ -907,8 +922,9 @@ mod tests {
         let keys: Vec<_> = found.spots.iter().map(|spot| spot.name.as_str()).collect();
         assert_eq!(keys, ["List", "Repeat", "Color", "Mix"]);
         assert_eq!(found.spots[found.best].name, "List");
-        assert_eq!(found.first_of(1), None);
-        assert_eq!(found.first_of(5), Some(2));
+        let place = |package: &str| ORDER.iter().position(|name| *name == package).unwrap();
+        assert_eq!(found.first_of(place("@gemma/math")), None);
+        assert_eq!(found.first_of(place("@gemma/graphics")), Some(2));
 
         let search = |query: &str| count(&stock(&library, &labels, None, query, device, ticket));
         assert_eq!(search("colors"), [(colors.clone(), 3), (other.clone(), 1)]);

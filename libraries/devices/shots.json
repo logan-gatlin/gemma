@@ -4,6 +4,24 @@
     "stick": {"config": {"control": "Left stick up and down on Xbox Wireless Controller", "value": -0.35}},
     "key": {"config": {"control": "Key A", "value": 1}}
   },
+  "notes": {
+    "keyboard": {"config": {"keyboard": "Notes on Keystation Mini 32"}},
+    "two": {"config": {"voices": 2}},
+    "many": {"config": {"voices": 32}}
+  },
+  "osc": {
+    "wired": {"inputs": {"address": "/title", "port": 8001}}
+  },
+  "osc-out": {
+    "number": {"inputs": {"value": 0.42}, "config": {"address": "/synth/cutoff"}},
+    "list": {"config": {"host": "192.168.1.20"}, "inputs": {"value": {"node": "@gemma/basics#list", "inputs": {"in0": 0.2, "in1": 0.75, "in2": 1}}}},
+    "wired": {"inputs": {"value": "Hello", "address": "/title", "port": 8001}}
+  },
+  "lights": {
+    "few": {"inputs": {"levels": {"node": "@gemma/basics#list", "inputs": {"in0": 0.1, "in1": 1, "in2": 0.6, "in3": 0.3, "in4": 0, "in5": 0.8}}}},
+    "many": {"inputs": {"levels": {"node": "@gemma/motion#stagger", "port": "progress", "config": {"elapsed": 3, "duration": 2}, "inputs": {"elements": {"node": "@gemma/scene#distribute", "port": "elements", "config": {"layout": "Line", "count": 120}}}}}},
+    "wired": {"inputs": {"host": "10.0.0.40", "universe": 3}}
+  },
   "pointer": {
     "corner": {"config": {"position": [0.9, 0.2]}}
   }

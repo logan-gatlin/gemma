@@ -6,11 +6,11 @@ use crate::editor::controls::{
 use crate::editor::display::{AlphaBindings, Control, Language, Page, Widget};
 use crate::editor::layout::{
     CAPTION_LINE, COMPACT_STEP, CONTROL_HEIGHT, GAP, KEY_GAP, KEY_INSET, LEGEND_SIZE, SEAM,
-    STEP_WIDTH, SWATCH, TIGHT_GAP, TRACK, UNIT_GAP, UNIT_SIZE, VALUE_PAD, WidgetLayout,
-    details_target, field_label,
+    STEP_WIDTH, SWATCH, TIGHT_GAP, UNIT_GAP, UNIT_SIZE, VALUE_PAD, WidgetLayout, details_target,
+    field_label,
 };
 use crate::editor::surface::Drawing;
-use gpui::{Axis, ContentMask, ShapedLine};
+use gpui::{ContentMask, ShapedLine};
 use serde_json::{Value, json};
 use std::{
     cell::{Cell, RefCell},
@@ -407,8 +407,7 @@ impl Editor {
             .entry
             .as_ref()
             .filter(|entry| entry.target == target);
-        let numeric = matches!(target, Input::Number(_) | Input::Weight(..))
-            || matches!(target, Input::Item(..)) && edit.is_some();
+        let numeric = matches!(target, Input::Number(_) | Input::Weight(..));
         let register = instruments::readout(scale)
             .flex_1()
             .text_color(rgb(instruments::IVORY))
@@ -424,14 +423,7 @@ impl Editor {
             };
             return self.editing_register(register, entry, numeric, suffix, scale, cx);
         }
-        let empty_item = matches!(target, Input::Item(_, _, true)) && value == "null";
-        let shown = match &target {
-            _ if empty_item => "—".into(),
-            Input::Item(..) if value.is_empty() => "\"\"".into(),
-            _ => single_line(&value).into_owned(),
-        };
         let register = register
-            .when(empty_item, |s| s.text_color(rgb(0x597074)))
             .when(!numeric, |s| s.justify_center())
             .hover(|s| s.border_color(rgb(0x6085aa)))
             .cursor(if matches!(target, Input::Number(_)) {
@@ -444,7 +436,7 @@ impl Editor {
                     .min_w_0()
                     .truncate()
                     .when(numeric, |s| s.text_right())
-                    .child(shown),
+                    .child(single_line(&value).into_owned()),
             )
             .when(!unit.is_empty(), |s| {
                 s.child(
@@ -505,49 +497,6 @@ impl Editor {
                 });
                 cx.notify();
             }),
-        )
-    }
-
-    fn slider(
-        &self,
-        field: Field,
-        fraction: Option<f64>,
-        editable: bool,
-        scale: f32,
-        cx: &mut Context<Self>,
-    ) -> Div {
-        let u = |n| px(n * scale);
-        let slot = div()
-            .rounded_full()
-            .bg(instruments::ramp(0x0a1011, 0x444e50))
-            .child(
-                div()
-                    .h_full()
-                    .rounded_full()
-                    .bg(rgb(instruments::MINT))
-                    .w(gpui::relative(fraction.unwrap_or(0.) as f32)),
-            );
-        let track = div().flex_1().h(u(TRACK)).child(
-            slot.absolute()
-                .top(u(5.))
-                .w_full()
-                .h(u(8.))
-                .border(u(0.8))
-                .border_color(rgba(0x11171b9a)),
-        );
-        let cap = fraction.map(|fraction| {
-            instruments::slider_cap(Axis::Horizontal, scale * 0.6, fraction, instruments::IVORY)
-                .top_0()
-        });
-        if !editable {
-            return track.children(cap);
-        }
-        drag_with_handle(
-            track.cursor_pointer(),
-            cap.map(|part| part.cursor_pointer()),
-            Gesture::Slider(field),
-            size(px(0.), px(0.)),
-            cx,
         )
     }
 
@@ -617,7 +566,6 @@ impl Editor {
     fn number_row(
         &self,
         field: Field,
-        n: f64,
         control: &Control,
         layout: &WidgetLayout,
         cx: &mut Context<Self>,
@@ -629,26 +577,19 @@ impl Editor {
                 scale,
                 if sign < 0. { "minus.svg" } else { "plus.svg" },
                 move |this| {
-                    if field.profile.is_some() {
-                        this.worker
-                            .edit_number(&field, json!({"kind":"step","direction":sign}));
-                    } else {
-                        this.worker
-                            .set_number(&field, n + sign * field.step(), None);
-                    }
+                    this.worker
+                        .edit_number(&field, json!({"kind":"step","direction":sign}));
                 },
                 cx,
             )
             .when(control.compact, |key| key.w(px(COMPACT_STEP * scale)))
         };
         let feedback = self.worker.scrub_readout(&field);
-        let text = if let Some(readout) = feedback {
-            readout.text.clone()
-        } else if let Some(text) = &control.formatted {
-            text.clone()
-        } else {
-            exact_number(n)
-        };
+        let text = feedback
+            .map(|r| &r.text)
+            .or(control.formatted.as_ref())
+            .cloned()
+            .unwrap_or_default();
         let unit = feedback
             .map(|r| r.unit.as_str())
             .filter(|s| !s.is_empty())
@@ -807,14 +748,6 @@ fn register(text: String, empty: bool, scale: f32) -> Div {
         .px(px(5. * scale))
         .when(empty, |s| s.text_color(rgb(0x839796)))
         .child(div().w_full().text_center().truncate().child(text))
-}
-
-fn item_text(value: &Value, nullable: bool) -> String {
-    match value.as_str() {
-        Some("null" | "—") if nullable => value.to_string(),
-        Some(text) => text.to_owned(),
-        None => value.to_string(),
-    }
 }
 
 fn readout_text(reading: Option<&str>) -> (String, bool) {
@@ -988,7 +921,6 @@ impl Editor {
         let stack = || column().gap(u(GAP));
         let bound = |c: &Control| display.effective(&c.binding, config);
         let driven = widget.binding().and_then(|key| display.driven.get(key));
-        let target = |c: &Control| Target::new(card.id, &c.binding);
         let surface = || {
             div()
                 .rounded(u(DISPLAY_RADIUS))
@@ -1081,32 +1013,18 @@ impl Editor {
                     )
                 }
             }
-            Item {
-                formatted,
-                nullable,
-                binding,
-                index,
-                ..
-            } => {
-                let list = display.effective(binding, config);
-                let text = item_text(list.pointer(index).unwrap_or(&Value::Null), *nullable);
+            TextLine { binding, hint } => {
+                let text = display.effective(binding, config);
+                let text = text.as_str().unwrap_or("—").to_owned();
+                let target = Input::Text(Target::new(card.id, binding));
+                let entry = self.controls.entry.as_ref();
+                let blank = text.is_empty() && entry.is_none_or(|entry| entry.target != target);
                 if driven.is_some() {
-                    match formatted {
-                        Some(number) => numeric_register(number.clone(), "", scale),
-                        None => {
-                            let (text, empty) = readout_text(Some(&text));
-                            register(text, empty, scale)
-                        }
-                    }
+                    register(text, blank, scale)
                 } else {
-                    self.input_token(
-                        Input::Item(Target::new(card.id, binding), index.clone(), *nullable),
-                        formatted.clone().unwrap_or_else(|| text.clone()),
-                        formatted.as_ref().map(|_| text),
-                        "",
-                        scale,
-                        cx,
-                    )
+                    let shown = if blank { hint.clone() } else { text.clone() };
+                    self.input_token(target, shown, Some(text), "", scale, cx)
+                        .when(blank, |s| s.text_color(rgb(0x839796)))
                 }
             }
             LabelValue {
@@ -1162,7 +1080,7 @@ impl Editor {
                     step: *step,
                     ..Default::default()
                 };
-                let field = Field::new(card.id, &control, false, FieldPart::Component(*index));
+                let field = Field::new(card.id, &control, FieldPart::Component(*index));
                 if *editable
                     && *color
                     && let Some(channels) = rgb_values(value)
@@ -1292,14 +1210,14 @@ impl Editor {
                 face,
             } => swatch(source.read(display, config), !hide_hex, face),
             ColorEditor { control, alpha } => self.color_editor(card, control, alpha.as_ref(), cx),
-            Number(c) | Integer(c) | Slider(c) if driven.is_some() => {
-                let n = bound(c);
+            Number(c) if driven.is_some() => {
+                let n = bound(c).pointer(&c.path).unwrap_or(&Value::Null);
                 let text = if let Some(text) = &c.formatted {
                     text.clone()
                 } else if let Some(bit) = n.as_bool() {
                     if bit { "True · 1" } else { "False · 0" }.to_owned()
                 } else {
-                    n.as_f64().map_or_else(|| "—".to_owned(), exact_number)
+                    "—".to_owned()
                 };
                 let unit = if n.is_number() { c.unit.as_str() } else { "" };
                 let display_size = c.standalone.then(|| {
@@ -1324,26 +1242,12 @@ impl Editor {
                     value
                 }
             }
-            Number(c) | Slider(c) | Integer(c) => {
-                let integer = matches!(widget, Integer(_));
-                let n = bound(c).pointer(&c.path).and_then(Value::as_f64);
-                let n = n.unwrap_or_default();
-                let field = Field::new(card.id, c, integer, FieldPart::Scalar);
-                if let Some(options) = layout.integer_keys.clone() {
-                    control_group(
-                        scale,
-                        options.map(|v| {
-                            choice(target(c), v.to_string(), json!(v), n == v as f64, scale, cx)
-                                .pl_0()
-                                .justify_center()
-                        }),
-                    )
-                } else {
-                    self.number_row(field, n, c, layout, cx)
-                }
+            Number(c) => {
+                let field = Field::new(card.id, c, FieldPart::Scalar);
+                self.number_row(field, c, layout, cx)
             }
         };
-        let label = field_label(widget).or(matches!(widget, Slider(_)).then_some(""));
+        let label = field_label(widget);
         let content = if let Some(label) = label {
             let mut name = field_name(layout.caption.as_deref().unwrap_or(label), scale);
             if let Channel { index, .. } = widget {
@@ -1358,25 +1262,7 @@ impl Editor {
             } else {
                 (content, px(CONTROL_HEIGHT))
             };
-            let field = field_row(layout, name, content, height, scale);
-            let controls = stack().child(field);
-            if let Slider(c) = widget {
-                let field = Field::new(card.id, c, false, FieldPart::Scalar);
-                let fraction = field.range().and_then(|(min, max)| {
-                    bound(c)
-                        .as_f64()
-                        .map(|n| ((n - min) / (max - min)).clamp(0., 1.))
-                });
-                controls.child(row().px(u(6.)).child(self.slider(
-                    field,
-                    fraction,
-                    driven.is_none(),
-                    scale,
-                    cx,
-                )))
-            } else {
-                controls
-            }
+            stack().child(field_row(layout, name, content, height, scale))
         } else {
             content
         };
@@ -1433,9 +1319,7 @@ impl Editor {
                         language: Language::Text,
                         ..
                     }
-                    | Integer(_)
                     | Number(_)
-                    | Slider(_)
             );
             if value.is_null() && !drawn {
                 return locked_field(
@@ -1466,40 +1350,6 @@ impl Editor {
             }),
         )
     }
-}
-
-fn choice(
-    target: Target,
-    name: String,
-    value: Value,
-    chosen: bool,
-    scale: f32,
-    cx: &mut Context<Editor>,
-) -> Div {
-    let style = if chosen {
-        ButtonStyle::PRIMARY
-    } else {
-        ButtonStyle::IDLE
-    };
-    style
-        .apply(choice_area(target, value, cx))
-        .h(px(CONTROL_HEIGHT * scale))
-        .pl(px(8. * scale))
-        .rounded(px(CONTROL_RADIUS * scale))
-        .font_weight(FontWeight::MEDIUM)
-        .child(div().truncate().child(name))
-}
-
-fn choice_area(target: Target, value: Value, cx: &mut Context<Editor>) -> Div {
-    let area = row().flex_1().min_w_0().cursor_pointer();
-    claimed(area, cx).on_mouse_down(
-        MouseButton::Left,
-        cx.listener(move |this, _, _, cx| {
-            this.worker
-                .set_field(&target.node, &target.key, value.clone());
-            cx.notify();
-        }),
-    )
 }
 
 fn luminance(color: u32) -> f32 {
@@ -1537,10 +1387,6 @@ mod tests {
 
     #[test]
     fn empty_registers_are_quiet_but_a_literal_null_string_is_a_reading() {
-        assert_eq!(item_text(&Value::Null, true), "null");
-        assert_eq!(item_text(&json!("null"), true), r#""null""#);
-        assert_eq!(item_text(&json!("—"), true), r#""—""#);
-        assert_eq!(item_text(&json!("null"), false), "null");
         for reading in [None, Some("null")] {
             assert_eq!(readout_text(reading), ("—".to_owned(), true));
         }

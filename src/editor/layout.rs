@@ -43,7 +43,6 @@ const ENCODER_DIGITS: f32 = 22.;
 const ENCODER_SMALL: f32 = 15.;
 const REGISTER_TRIM: f32 = 2. * (VALUE_PAD + 1.);
 pub(super) const SWATCH: f32 = 44.;
-pub(super) const TRACK: f32 = 18.;
 pub(super) const PREVIEW_ROWS: usize = 5;
 pub(super) const PREVIEW_LINE_HEIGHT: f32 = 19.;
 pub(super) const PREVIEW_PADDING: f32 = 8.;
@@ -255,7 +254,6 @@ pub(super) struct WidgetLayout {
     pub short_label: Option<String>,
     pub caption: Option<String>,
     pub key_rows: Option<Box<KeyRows>>,
-    pub integer_keys: Option<std::ops::RangeInclusive<i64>>,
     axis: Option<Pixels>,
     role: Role,
     stretch: bool,
@@ -337,7 +335,6 @@ impl WidgetLayout {
             tracks: None,
             keys: None,
             key_rows: None,
-            integer_keys: None,
             label_width: None,
             min_value: px(0.),
             center_caption: false,
@@ -364,15 +361,12 @@ pub(super) fn field_label(widget: &Widget) -> Option<&str> {
             editable: true,
             ..
         } => None,
-        Item { label, .. }
-        | Readout { label, .. }
+        Readout { label, .. }
         | LabelValue { label, .. }
         | Channel { label, .. }
         | Weight { label, .. } => Some(label),
         Surface(s) => s.label.as_deref(),
-        Integer(c) | Number(c) | Slider(c) if !c.standalone => {
-            Some(c.label.as_deref().unwrap_or(&c.binding))
-        }
+        Number(c) if !c.standalone => Some(c.label.as_deref().unwrap_or(&c.binding)),
         _ => None,
     };
     label.filter(|label| !label.is_empty())
@@ -435,33 +429,16 @@ impl Measure<'_> {
         }
     }
 
-    fn integer_keys(&self, c: &Control, room: Pixels) -> Option<std::ops::RangeInclusive<i64>> {
-        let (min, max) = (c.min?, c.max?);
-        if !(max > min && max - min <= 3. && matches!(c.profile.as_deref(), None | Some("integer")))
-        {
-            return None;
-        }
-        let range = min as i64..=max as i64;
-        let count = range.clone().count() as f32;
-        let width = range
-            .clone()
-            .map(|n| (self.width)(&n.to_string(), Type::Key) + px(12.))
-            .max()?
-            .max(px(COMPACT_STEP));
-        let required = width * count + px(KEY_INSET * 2. + KEY_GAP * (count - 1.));
-        (required <= room).then_some(range)
-    }
-
     fn field(&self, widget: &Widget) -> WidgetLayout {
         use Widget::*;
         let label = field_label(widget).unwrap_or_default();
         let compact = match widget {
-            Integer(c) | Number(c) | Slider(c) => c.compact,
-            Item { compact, .. } | Readout { compact, .. } | Channel { compact, .. } => *compact,
+            Number(c) => c.compact,
+            Readout { compact, .. } | Channel { compact, .. } => *compact,
             _ => false,
         };
         let preferred = match widget {
-            Item { .. } | Readout { .. } | Channel { .. } if compact && label.is_empty() => 80.,
+            Readout { .. } | Channel { .. } if compact && label.is_empty() => 80.,
             _ if compact => COMPACT_WIDTH,
             LabelValue { .. } | Channel { .. } => MIN_BODY,
             _ => FIELD,
@@ -473,20 +450,14 @@ impl Measure<'_> {
             FIELD - MAX_INLINE - TIGHT_GAP
         });
         field.min_value = match widget {
-            Number(c) | Integer(c) | Slider(c) => {
+            Number(c) => {
                 let min = register.max(self.number_width(c));
                 field.bounds.size.width = field.bounds.size.width.max(min);
-                if matches!(widget, Integer(_)) {
-                    field.integer_keys = self.integer_keys(c, min);
-                }
                 min
             }
             _ => px(76.),
         };
         self.label(&mut field, label, compact, MAX_INLINE);
-        if matches!(widget, Slider(_)) {
-            field.bounds.size.height += px(GAP + TRACK);
-        }
         field.axis = Some(px(CONTROL_HEIGHT * 0.5));
         field
     }
@@ -598,7 +569,7 @@ impl Measure<'_> {
                     Role::Legend,
                 )
             }
-            Number(c) | Integer(c) if c.standalone => match &c.face {
+            Number(c) if c.standalone => match &c.face {
                 Some(d) => leaf(d.width, d.height, false, Role::Display),
                 None => leaf(
                     f32::from(self.number_width(c)).max(123.),
@@ -607,10 +578,8 @@ impl Measure<'_> {
                     Role::Field,
                 ),
             },
-            Integer(_)
-            | Number(_)
-            | Slider(_)
-            | Item { .. }
+            Number(_)
+            | TextLine { .. }
             | Readout { .. }
             | Weight { .. }
             | LabelValue { .. }
@@ -1144,8 +1113,8 @@ mod tests {
                     {"type":"number","binding":"c","compact":true,"label":"enormous caption"}
                 ]},
                 {"type":"column","children":[
-                    {"type":"integer","binding":"b","label":"i"},
-                    {"type":"item","binding":"items","index":0,"label":"i"}
+                    {"type":"number","binding":"b","label":"i"},
+                    {"type":"number","binding":"items","path":"/0","label":"i"}
                 ]}
             ]
         }]))

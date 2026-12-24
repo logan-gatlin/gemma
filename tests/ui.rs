@@ -96,7 +96,7 @@ async fn nested_elements_share_the_validation_of_ports_and_actions() {
               case 25: return [instruments.plate(30,p=>p.input(31))];
               case 26: return [instruments.plate(30,p=>{p.output(8);p.output(12)})];
               case 27: return [ui.field(field, {label:1})];
-              case 28: return [ui.slider("bad", {min:0,max:2,standalone:true})];
+              case 28: return [ui.toggle("bad", {standalone:true})];
               case 29: return [instruments.numberFace(context, "bad", {height:48,header:48}, ()=>{})];
               case 30: return [instruments.numberFace(context, "bad", {}, "missing")];
               case 31: field.onPress(ui.again()); break;
@@ -1064,12 +1064,13 @@ async fn frames_that_carry_only_changes_add_up_to_complete_ones() {
             "gauge",
             r##"export default {
                 stateful:true, config:{rate:1, die:false, quit:false},
-                outputs:{level:number(), picture:texture(), note:string()},
+                outputs:{level:number(), picture:texture(), note:string(), rows:any(), page:string()},
                 execute({config, previous}) {
                     if (config.die) process.exit(1);
                     const level = (previous?.outputs.level ?? 0) + config.rate;
                     const shade = Math.floor(level / 3) * 20 % 240;
-                    return {level, note:"\0" + shade,
+                    const rows = Array.from({length:90}, (_, i) => ({i, turn:Math.floor(level / 4), gap:null}));
+                    return {level, note:"\0" + shade, rows, page:"\0".repeat(5000) + Math.floor(level / 5),
                         picture:createTexture({width:1,height:1}, [shade,0,0,255])};
                 },
                 display({config, output}) {
@@ -1083,6 +1084,7 @@ async fn frames_that_carry_only_changes_add_up_to_complete_ones() {
                         ui.fill({width:40, height:20}, gp.div().bg("#202020").child(canvas)),
                         ui.fill({width:4, height:4}, picture ? gp.image(picture, {width:4, height:4}) : gp.div()),
                         ui.field(gp.text((picture && glance(picture).data[0]) + output("note"))),
+                        ui.field(gp.text(output("rows")?.[89].turn + "/" + output("page")?.slice(5000))),
                         ui.readout(ui.output("level")),
                     ];
                 },
@@ -1454,7 +1456,7 @@ async fn a_control_edits_one_entry_of_a_list_and_shows_what_a_cable_brings() {
             r#"export default {
                 inputs: { points: input(array(vector(2)), [[10, 20], [30, 40]]) }, config: { modes: ["a"], at: 1 },
                 display: ({ config }) => [
-                    ui.item("points", { index: [config.at, 0], label: "X" }),
+                    ui.number("points", { path: [config.at, 0], label: "X" }),
                     ui.select("modes", { options: ["a", "b", "c"], index: 2, missing: "b" }),
                 ],
             }"#,
@@ -1474,18 +1476,15 @@ async fn a_control_edits_one_entry_of_a_list_and_shows_what_a_cable_brings() {
     let display = show(&mut live);
     assert_eq!(display["error"], Value::Null, "{display}");
     let text = display.to_string();
-    assert!(text.contains(r#""index":[1,0]"#) && text.contains(r#""formatted":"30""#));
+    assert!(text.contains(r#""path":"/1/0""#) && text.contains(r#""formatted":"30""#));
     for choice in ["a", "b", "c"] {
         let list = format!(r#""value":["a","b","{choice}"]"#);
         assert_eq!(text.matches(&list).count(), 1, "{choice}: {text}");
     }
     graph.nodes[1].config.insert("at".into(), json!(2));
     live.update(&graph).unwrap();
-    let error = show(&mut live)["error"].to_string();
-    assert!(
-        error.contains("item: expected an index in the array"),
-        "{error}"
-    );
+    let display = show(&mut live).to_string();
+    assert!(display.contains(r#""formatted":"—""#), "{display}");
     graph.connections = serde_json::from_value(
         json!([{"from":{"node":"far","port":"list"},"to":{"node":"n","port":"points"}}]),
     )
@@ -2018,6 +2017,9 @@ async fn calibrated_scrubs_drop_pointer_noise_and_keep_fractions() {
         ("default", third, 40.0006, false, third + 1.),
         ("default", third, 0.0006, false, third),
         ("default", 980., 40.0006, false, 1180.),
+        ("integer", 8., 8., false, 9.),
+        ("integer", 8., 10., false, 9.),
+        ("integer", 1000., 20., false, 1100.),
     ] {
         let edit = json!({
             "binding":"x", "profile":profile,
@@ -2188,12 +2190,12 @@ async fn a_missing_reading_keeps_the_whole_dash_inside_the_register() {
 async fn number_profiles_preserve_edit_tokens_and_numeric_types() {
     let mut engine = editor();
     engine.register("fields", r#"export default {
-      config:{level:1.2345678901234567,ratio:0.29,time:0.000001,count:32,big:1e120,tiny:-1e-110,items:[0.123456789,"123"]},
+      config:{level:1.2345678901234567,ratio:0.29,time:0.000001,count:32,big:1e120,tiny:-1e-110,items:[0.123456789]},
       display:[
         instruments.number("level"), instruments.number("ratio",{format:"percentage"}),
         instruments.number("time",{format:"duration"}), instruments.number("count",{format:"integer"}),
         ui.number("big"), ui.number("tiny"), ui.readout(ui.bind("level")),
-        ui.item("items",{index:0}), ui.item("items",{index:1}), ui.readout(ui.bind("count"),{compact:true})
+        ui.number("items",{path:[0]}), ui.readout(ui.bind("count"),{compact:true})
       ]
     }"#).await.unwrap();
     let mut live = engine.live(&single("fields")).unwrap();
@@ -2205,13 +2207,12 @@ async fn number_profiles_preserve_edit_tokens_and_numeric_types() {
     assert_eq!(w[1]["editText"], "29");
     assert_eq!(w[1]["unit"], "%");
     assert_eq!(w[2]["formatted"], "0.001");
-    assert_eq!(w[3]["type"], "integer");
+    assert_eq!(w[3]["formatted"], "32");
     assert_eq!(w[4]["formatted"], "1.000e120");
     assert_eq!(w[5]["formatted"], "-1.000e-110");
     assert_eq!(w[6]["formatted"], "1.235");
     assert_eq!(w[7]["formatted"], "0.1235");
-    assert!(w[8]["formatted"].is_null());
-    assert_eq!(w[9]["formatted"], "32.000");
+    assert_eq!(w[8]["formatted"], "32.000");
     for (i, value) in [1.2345678901234567, 0.29, 0.000001, 32., 1e120, -1e-110]
         .into_iter()
         .enumerate()
@@ -2222,7 +2223,7 @@ async fn number_profiles_preserve_edit_tokens_and_numeric_types() {
                 "n",
                 "$gemma.number",
                 &json!({
-                    "binding":key,"profile":w[i]["profile"],"integer":i==3,
+                    "binding":key,"profile":w[i]["profile"],
                     "gesture":{"kind":"parse","text":w[i]["editText"]}
                 }),
             )

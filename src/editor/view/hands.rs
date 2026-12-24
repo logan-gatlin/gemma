@@ -1,4 +1,5 @@
 use super::{super::controls::Target, *};
+use gemma::devices::Wish;
 use gpui::{DispatchPhase, Keystroke, ScrollEvent};
 use serde_json::json;
 
@@ -128,8 +129,7 @@ impl Editor {
         let delta = e.delta;
         let lines = f32::from(delta.pixel_delta(px(1.)).y);
         let lines = if delta.precise() { lines / 28. } else { lines };
-        let devices = &self.worker.devices;
-        devices.turn(MOUSE_WHEEL, f64::from(lines * LINE));
+        self.touch(MOUSE_WHEEL, json!({ "by": f64::from(lines * LINE) }));
         true
     }
 
@@ -176,8 +176,8 @@ impl Editor {
         self.stop_learning(cx);
     }
 
-    pub(super) fn learn(&mut self, target: Target, cx: &mut Context<Self>) {
-        self.worker.learn(target.clone());
+    pub(super) fn learn(&mut self, target: Target, wish: Wish, cx: &mut Context<Self>) {
+        self.worker.learn(target.clone(), wish);
         self.controls.learning = Some(target);
         cx.notify();
     }

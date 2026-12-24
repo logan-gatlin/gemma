@@ -1,4 +1,4 @@
-import { choice, input, instruments, number, texture, ui } from "@gemma/core";
+import { choice, input, instruments, number, texture } from "@gemma/core";
 import { monitors } from "./monitor.js";
 import { pass } from "./pass.js";
 
@@ -44,7 +44,7 @@ export default {
     const { foreground, background } = context.ports;
     return [
       monitors(context, { foreground: foreground.value, background: background.value }),
-      ui.slider("opacity", { min: 0, max: 1, step: 0.01 }),
+      instruments.scaleField(context, "opacity", { width: 310, format: "percentage", min: 0, max: 1, span: [0, 1] }),
       instruments.bank("mode", modes),
     ];
   },

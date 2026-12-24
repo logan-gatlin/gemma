@@ -347,7 +347,7 @@ const instruments = (() => {
   }
   function field(context, control, label = control.label) {
     const key = control.binding;
-    if (Object.hasOwn(context.config, key) && ["integer", "number", "slider"].includes(control.type))
+    if (Object.hasOwn(context.config, key) && control.type === "number")
       return control;
     return context.ports[key]?.connected ? incoming(key, label ?? key, control) : control;
   }

@@ -256,8 +256,8 @@ impl Tree<'_> {
                         this.choose_file(target.clone(), title, filters, window, cx);
                         return;
                     }
-                    if let Press::Learn { .. } = &action {
-                        this.learn(target.clone(), cx);
+                    if let Press::Learn { wish, .. } = &action {
+                        this.learn(target.clone(), wish.clone(), cx);
                         return;
                     }
                     if let Press::Device { .. } = &action {
@@ -318,7 +318,6 @@ impl Tree<'_> {
                         increment: Some(*step),
                         from: *from,
                         inline_entry: false,
-                        integer: false,
                         precise: false,
                     },
                     start: Pos::default(),
@@ -335,7 +334,6 @@ impl Tree<'_> {
                         increment: axis.step,
                         from: None,
                         inline_entry: false,
-                        integer: false,
                         precise: false,
                     },
                     vertical: matches!(drag, SurfaceDrag::DragY(_)),

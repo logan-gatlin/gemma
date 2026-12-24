@@ -81,11 +81,6 @@ impl ButtonStyle {
         hover: 0x404957,
         ink: TEXT,
     };
-    const IDLE: Self = Self {
-        fill: 0x171b22,
-        hover: 0x252c36,
-        ink: 0xbac4d2,
-    };
 
     fn apply(self, button: Div) -> Div {
         button

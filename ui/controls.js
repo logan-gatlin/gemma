@@ -73,7 +73,8 @@ function entry(w, list) {
 }
 
 function editNumber(options) {
-  const { config, binding, path, profile, gesture, min, max, integer, precise } = options;
+  const { config, binding, path, profile, gesture, min, max, precise } = options, integer = profile === "integer";
+  options = { ...options, integer };
   const current = valueAt(config[binding], path), rules = numberProfiles[profile];
   if (!rules || !Number.isFinite(current)) throw TypeError("Invalid number binding");
   let value;
@@ -116,10 +117,6 @@ function lower(w, env) {
         ? env.input[key]
         : env.config[key];
   switch (w.type) {
-    case "item": {
-      const value = [w.index].flat().reduce((list, i) => list?.[i], bound()), live = Object.hasOwn(env.driven, key);
-      return Number.isFinite(value) ? { ...w, formatted: formatField("default", value, w, live).text } : w;
-    }
     case "readout": {
       const raw = env.readouts[w.source.kind + ":" + w.source.key];
       if (!raw || !Number.isFinite(Number(raw))) return w;
@@ -135,10 +132,8 @@ function lower(w, env) {
       const value = w.wired ? env.driven[key]?.[w.name] : env.config[key][w.name] ?? 1;
       return { ...w, formatted: formatNumber("default", value, {compact:!w.wired}).text };
     }
-    case "number":
-    case "slider":
-    case "integer": {
-      const profile = w.profile ?? (w.type === "integer" ? "integer" : "default");
+    case "number": {
+      const { profile = "default" } = w;
       const live = Object.hasOwn(env.driven, key);
       const value = w.from ?? valueAt(bound(), w.path);
       if (typeof value === "boolean") return { ...w, profile };

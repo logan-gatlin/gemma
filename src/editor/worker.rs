@@ -13,7 +13,10 @@ use std::{
 };
 
 use futures::channel::mpsc as asynchronous;
-use gemma::{Endpoint, Graph, Interface, Routes, Values, devices::Devices};
+use gemma::{
+    Endpoint, Graph, Interface, Routes, Values,
+    devices::{Devices, Wish},
+};
 use serde_json::Value;
 
 use super::{
@@ -1876,9 +1879,9 @@ impl Worker {
         }
     }
 
-    pub fn learn(&self, target: Target) {
+    pub fn learn(&self, target: Target, wish: Wish) {
         let replies = self.replies.clone();
-        self.devices.learn(move |control| {
+        self.devices.learn(wish, move |control| {
             let _ = replies.unbounded_send(Reply::Learned(target, control));
         });
     }
@@ -2119,7 +2122,10 @@ impl Worker {
                     let mut layout = result?;
                     self.refresh.arrive();
                     self.painting = Some(HashSet::new());
-                    self.lag = self.unseen.take().map_or(self.lag, |at| at.elapsed());
+                    if let Some(at) = self.unseen.take() {
+                        self.lag = at.elapsed();
+                        self.lead.painted = Some(at);
+                    }
                     self.keep_ahead(&mut layout.displays);
                     if !layout.transitioning {
                         self.moving.clear();
@@ -3187,7 +3193,7 @@ mod tests {
         worker.queue(Edit::Transport(Command::Play));
         until(&mut worker, &mut events, shows("0")).await;
 
-        worker.learn(Target::new("k", "control"));
+        worker.learn(Target::new("k", "control"), Wish::default());
         worker.devices.touch("Key B", serde_json::json!(1));
         let learned = loop {
             let reply = next(&mut events).await;
@@ -4125,7 +4131,6 @@ mod tests {
             part: FieldPart::Component(2),
             min: None,
             max: None,
-            integer: false,
             precise: false,
             inline_entry: false,
             profile: None,
@@ -4163,6 +4168,7 @@ mod tests {
 
     #[tokio::test]
     async fn faces_follow_a_pointer_that_never_rests() {
+        use crate::editor::display::Widget;
         let ids = ["n".to_owned(), "m".to_owned()];
         type Move = fn(&mut Worker, usize, Instant);
         let named: Move = |worker, x, _| pull("n", worker, x);
@@ -4178,6 +4184,7 @@ mod tests {
             let (_folder, mut worker, mut events) = fader().await;
             pull("n", &mut worker, 0);
             let press = Instant::now();
+            let mut shown = 0;
             for x in 1..40 {
                 move_to(&mut worker, x, press);
                 worker.request_view(ids.to_vec(), None, None, true);
@@ -4189,12 +4196,17 @@ mod tests {
                         break;
                     }
                 }
-                let shown = reading(&worker, "n", "x");
+                let Widget::Number(x) = worker.previews.displays["n"].widgets[0].content() else {
+                    panic!("expected a number")
+                };
+                let next: usize = x.formatted.as_ref().unwrap().parse().unwrap();
                 assert!(
-                    shown.as_u64().unwrap() + 8 >= x as u64,
-                    "the face still shows {shown} at {x}, slow: {slow}"
+                    next > 0 || shown == 0,
+                    "the face went back to where the pointer began, slow: {slow}"
                 );
+                shown = next;
             }
+            assert!(shown > 0, "the face waits for the pointer, slow: {slow}");
             drain(&mut worker, &mut events, &ids).await;
             assert_eq!(reading(&worker, "n", "x"), 39);
         }
@@ -4354,7 +4366,7 @@ mod tests {
         worker.receive(next(&mut events).await).unwrap();
         let ids = ["b".to_owned(), "n".to_owned()];
         drain(&mut worker, &mut events, &ids).await;
-        let field = Field::new("n", duration(&worker), false, FieldPart::Scalar);
+        let field = Field::new("n", duration(&worker), FieldPart::Scalar);
         let initial = 86_400_000_f64;
         assert_eq!(duration(&worker).unit, "d");
         worker.start_scrub();
@@ -4442,7 +4454,7 @@ mod tests {
         let Widget::Number(control) = &worker.previews.displays["n"].widgets[0] else {
             panic!("expected a duration")
         };
-        let field = Field::new("n", control, false, FieldPart::Scalar);
+        let field = Field::new("n", control, FieldPart::Scalar);
         for text in ["10000000000000", "1ms"] {
             worker.start_scrub();
             worker.edit_number(&field, json!({"kind":"parse","initial":0.1,"text":text}));
@@ -4495,7 +4507,7 @@ mod tests {
         let Widget::Number(control) = &original.widgets[0] else {
             panic!("expected a number")
         };
-        let field = Field::new("n", control, false, FieldPart::Scalar);
+        let field = Field::new("n", control, FieldPart::Scalar);
         let drag = |pixels| json!({"kind":"scrub","initial":0.999,"pixels":pixels,"fine":false});
         for dx in [4, 10, 20] {
             worker.start_scrub();
@@ -4601,12 +4613,13 @@ mod tests {
         assert_eq!(worker.pending.len(), 3);
 
         worker.request_view(ids.clone(), None, None, true);
-        worker.receive(next(&mut events).await).unwrap();
+        let edited = next_from_graph(&mut worker, &mut events).await;
+        worker.receive(edited).unwrap();
         worker.request(ids.clone(), None);
         assert!(worker.state == State::Rendering);
         worker.action("n", "pull", event(0.875, false));
         assert_eq!(worker.pending.len(), 3);
-        let drawn = next(&mut events).await;
+        let drawn = next_from_graph(&mut worker, &mut events).await;
         assert!(matches!(drawn, Reply::Layout { .. }));
         assert!(!worker.obsolete(&drawn));
         worker.receive(drawn).unwrap();

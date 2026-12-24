@@ -69,7 +69,7 @@
     const controller = new AbortController();
     const { signal } = controller;
     const session = {
-      id, controller, signal, step, watches: [], serial: 0, read: Object.create(null), arrived: [], count: 0, bytes: 0,
+      id, controller, signal, step, watches: [], busy: 0, complaint: null, serial: 0, read: Object.create(null), arrived: [], count: 0, bytes: 0,
       turn: { filled: events.length > 0 },
     };
     const config = settings(session);
@@ -87,16 +87,27 @@
     function watch(control, callback) {
       if (signal.aborted) return;
       if (typeof control !== "string" || typeof callback !== "function") throw TypeError("watch: expected the name of a control and a function");
-      session.watches.push([control, callback]);
+      const entry = [control, callback];
+      session.watches.push(entry);
       fresh.add(control);
       altered = true;
+      return () => {
+        session.watches = session.watches.filter(other => other !== entry);
+        session.trouble = null;
+        altered = changed = true;
+      };
+    }
+    function complain(words) {
+      if (words !== null && typeof words !== "string") throw TypeError("complain: expected a sentence or null");
+      if (session.complaint !== words) changed = true;
+      session.complaint = words;
     }
     signal.addEventListener("abort", () => { altered ||= session.watches.length > 0; });
     session.ready = Promise.resolve().then(async () => {
       if (signal.aborted) return;
       for (const name of events)
         if (!step.outputs[name]?.items) throw TypeError("events: expected " + name + " to be an output with a list");
-      const receive = await outside(() => step.def.connect(Object.freeze({ id, config, signal, emit, watch })));
+      const receive = await outside(() => step.def.connect(Object.freeze({ id, config, signal, emit, watch, complain })));
       if (receive !== undefined && typeof receive !== "function")
         throw TypeError("connect must return a function or nothing");
       session.settled = true;
@@ -115,6 +126,7 @@
       return;
     }
     pending++;
+    session.busy++;
     writing += size;
     const sequence = session.serial++;
     session.ready = session.ready.then(async receive => {
@@ -123,6 +135,7 @@
       return receive;
     }).catch(cause => error(session, cause)).finally(() => {
       pending--;
+      session.busy--;
       writing -= size;
     });
   }
@@ -173,7 +186,7 @@
     return { controls: [...controls], fresh: news };
   }
 
-  const idles = ({ settled, watches }) => settled && watches.length > 0;
+  const idles = ({ settled, busy, complaint, watches, step }) => settled && !busy && !complaint && (watches.length > 0 || !Object.keys(step.outputs).length);
 
   function awake(id) {
     const session = sessions.get(id);
@@ -229,6 +242,7 @@
       still = Math.max(STILL, SLOWEST / live.hz);
     }
     for (const args of deliveries) send(...args);
+    if (deliveries.length) batch.progress.next ??= ((batch.progress.tick ?? -1) + 1) / live.hz;
     batch.progress.listening = connected.some(({ id }) => {
       const session = sessions.get(id);
       return !session || !session.signal.aborted && !idles(session);
@@ -238,7 +252,7 @@
     return batch;
   }
 
-  const wrong = ({ error, trouble } = {}) => error ?? trouble;
+  const wrong = ({ error, complaint, trouble } = {}) => error ?? complaint ?? trouble;
 
   return { sync, advance, holds, awake, touch, watched, error: id => wrong(sessions.get(id)) };
 })

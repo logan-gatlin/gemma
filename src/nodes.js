@@ -1,6 +1,6 @@
 (({
   simulation: makeScheduler, io: makeIO, background: makeBackground, items: makeItems, pictures: makePictures,
-  sound: makeSound, lists, watch, api, defaultHz, probe, clocks, explain, Retold, Refused, seconds, resolve, spawn,
+  sound: makeSound, lists, watch, api, serialize, deserialize, defaultHz, probe, clocks, explain, Retold, Refused, seconds, resolve, spawn,
 }) => {
   const { color, inWords, isList, light, literal, mesh, mustMatch, struct, tuple, ui, vector } = api;
   const definitions = new Map();
@@ -24,7 +24,7 @@
       if (make && watch.node?.raw) this.#maker = watch.node;
     }
     get layered() {
-      return this.#layered ??= !!this.#maker?.raw.some(value => !isPlain(value));
+      return this.#layered ??= !!this.#maker?.raw.some(value => !pictures.isPlain(value));
     }
     get origin() { return this.#maker?.raw; }
     #run(work) {
@@ -390,7 +390,7 @@
       }
       return places.get(item);
     };
-    return { value: isPlain(root) ? root : copy(root), media, handles: places.keys().toArray() };
+    return { value: pictures.isPlain(root) ? root : copy(root), media, handles: places.keys().toArray() };
   }
 
   function unpack({ value, media }, known = []) {
@@ -555,12 +555,15 @@
       } else {
         const kind = Object.getPrototypeOf(value)?.constructor;
         if (kind && kind !== Object) fail(path, "expected plain data, got " + (kind.name || "a class"));
-        copy = {};
-        for (const key of Object.keys(record(value, path))) {
-          const item = value[key];
-          put(copy, key, item === 0 ? 0 : isScalar(item) ? item : snapshot(item, path + "." + key, lasts, here));
-          counted++;
+        plain(value, path);
+        copy = { ...value };
+        const keys = Object.keys(copy);
+        if (Reflect.ownKeys(value).length > keys.length) record(value, path);
+        for (const key of keys) {
+          const item = copy[key];
+          if (item === 0 ? Object.is(item, -0) : !isScalar(item)) put(copy, key, item === 0 ? 0 : snapshot(item, path + "." + key, lasts, here));
         }
+        counted += keys.length;
       }
       if (lasts) Object.freeze(copy);
     }
@@ -1898,21 +1901,14 @@
 
   const TRACE_SECONDS = 4;
   const scrolls = (points, cursor) => points?.at(-1)[0] > cursor - TRACE_SECONDS;
-  const sent = { rows: new Map(), flowing: null, serial: 0, numbers: new WeakMap() };
-
-  function isPlain(value) {
-    if (typeof value === "string") return !value.startsWith("\0");
-    if (value === null || typeof value !== "object") return true;
-    if (bulk(value)) return false;
-    if (Array.isArray(value)) return value.every(item => typeof item === "number" || isPlain(item));
-    return Object.values(value).every(isPlain);
-  }
+  const sent = { rows: new Map(), flowing: null, serial: 0, numbers: new WeakMap(), texts: new Map() };
 
   const reads = (pixels, port) => Array.isArray(pixels) ? pixels.includes(port) : pixels;
   const unread = pixels => (pixels ? "pixels of this node leaves out this port" : "this node has pixels: false") +
     ", so its display gets the size only";
 
   function mediaData(value, read, pixels, bytes) {
+    if (value === null) return [null, bytes(new Uint8Array(serialize(read)))];
     if (lists.isPacked(value)) return [false, bytes(value.data), value.rows, value.cols, lists.isHoled(value)];
     if (value.handle) {
       const { handle, width, height, format, data, error, note = error } = value;
@@ -1992,6 +1988,7 @@
     const steady = layout || sent.flowing?.length === flowing.length && flowing.every((name, i) => name === sent.flowing[i]);
     const held = new Set();
     for (const { media } of sent.rows.values()) for (const number of media) held.add(number);
+    for (const [text, number] of sent.texts) if (!held.has(number)) sent.texts.delete(text);
     const next = new Map(), media = new Map();
     let late = false;
     for (const id of visible) {
@@ -2007,20 +2004,26 @@
         Object.assign(old, { inputs, value, all });
         continue;
       }
-      const numbers = new Set(), plain = isPlain(inputs) && isPlain(value) && (!all || isPlain(all));
+      const numbers = new Set(), groups = [inputs, value, all?.inputs, all?.outputs];
+      const plain = groups.every(ports => !ports || Object.values(ports).every(pictures.isLight));
+      const lend = (part, ...how) => {
+        const known = typeof part === "string" ? sent.texts : sent.numbers;
+        if (!known.has(part)) known.set(part, ++sent.serial);
+        const number = known.get(part);
+        numbers.add(number);
+        if (!held.has(number)) media.set(number, how);
+        return "\0" + number;
+      };
       let read = pixels;
       const text = JSON.stringify([inputs, value, all], plain ? undefined : function (key, item) {
         if (this === inputs || this === value || this === all?.inputs || this === all?.outputs) read = reads(pixels, key);
         if (this === value && read) item = cardTexture(id, item);
         if (typeof item === "string" && item.startsWith("\0")) return "\0" + item;
+        if (key !== "" && item !== all && !groups.includes(item) && pictures.isHeavy(item)) return lend(item, null, item, pixels);
         if (!bulk(item)) return item;
         const data = buffers.get(item), part = item.texture ? read && looks.parts.get(item) || pictures.blank(item, unread(pixels))
           : data instanceof Undrawn && !read ? data : item;
-        if (!sent.numbers.has(part)) sent.numbers.set(part, ++sent.serial);
-        const number = sent.numbers.get(part);
-        numbers.add(number);
-        if (!held.has(number)) media.set(number, [item.texture ? part : item, read, pixels]);
-        return "\0" + number;
+        return lend(part, item.texture ? part : item, read, pixels);
       }).slice(0, -1) + "," + JSON.stringify([points, delayWindow, busy, item, report, error]).slice(1);
       next.set(id, { inputs, value, points, delayWindow, pixels, busy, item, all, report, error, plain, text, media: [...numbers], looks: looks.list });
     }
@@ -2087,7 +2090,14 @@
     return copy;
   }
 
+  function usedPorts(id) {
+    const used = new Set();
+    for (const { wires } of live.plan.values()) for (const [, from] of wires) if (from.node === id) used.add(from.port);
+    return [...used];
+  }
+
   const AGAIN = "$gemma.again";
+
   function act(step, name, values, tick, inputs) {
     const { id } = step;
     if (name === AGAIN && step.def.background) {
@@ -2109,6 +2119,7 @@
       event.dy = dy - grabbed.dy;
       event.inputNames = step.bindings.map(([name]) => name);
       event.connected = step.def.connected;
+      event.used = usedPorts(id);
       event.inputs = grabbed.inputs ??= lists.bare(inputs());
     }
     const updates = mapRecord(handler(freezeTree(event)), "action", snapshot);
@@ -2165,6 +2176,10 @@
     for (const [number, [handle, data, height, rgba, holed], first] of media) {
       const bytes = s => blocks[first + s];
       const floats = s => new Float32Array(bytes(s).buffer);
+      if (handle === null) {
+        shown.media.set(number, freezeTree(deserialize(bytes(data))));
+        continue;
+      }
       if (handle === false) {
         shown.media.set(number, lists.load(new Float64Array(bytes(data).buffer), height, rgba, holed));
         continue;
@@ -2500,16 +2515,8 @@
             if ("binding" in widget && !Object.hasOwn(config, widget.binding)) {
               fail("display", "unknown setting " + widget.binding);
             }
-            if (widget.type === "item") {
-              let list = config[widget.binding];
-              if (!Array.isArray(list)) fail("item", "expected an array");
-              const path = [widget.index].flat(), free = step.wired.has(widget.binding);
-              for (const index of path.length ? path : [undefined]) {
-                if (!Number.isInteger(index) || index < 0 || !free && !(index < list?.length))
-                  fail("item", "expected an index in the array");
-                list = list?.[index];
-              }
-            }
+            if (widget.type === "textLine" && typeof config[widget.binding] !== "string")
+              fail("textLine", "expected a string setting");
             if (widget.type === "textEditor") {
               if (typeof config[widget.binding] !== "string")
                 fail("textEditor", "expected a string setting");

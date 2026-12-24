@@ -5,7 +5,7 @@ use std::{
     collections::BTreeMap,
     sync::{Arc, mpsc},
     thread,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 const PATIENCE: Duration = Duration::from_millis(33);
@@ -32,7 +32,8 @@ pub(super) struct Lead {
     node: Option<String>,
     begin: bool,
     steps: Vec<Step>,
-    in_flight: Option<u64>,
+    in_flight: Option<(u64, Instant)>,
+    pub(super) painted: Option<Instant>,
     next: u64,
     wanted: u64,
     shown: bool,
@@ -149,7 +150,7 @@ impl Worker {
             self.lead.sender = Some(sender);
             let _ = self.jobs.send(Job::StartAhead(requests));
         }
-        self.lead.in_flight = Some(number);
+        self.lead.in_flight = Some((number, Instant::now()));
         self.lead.next += 1;
     }
 
@@ -169,11 +170,11 @@ impl Worker {
         let Some(id) = (self.lead.node.clone()).filter(|id| displays.contains_key(id)) else {
             return;
         };
-        if self.lead.shown && !self.confirmed(&id) {
-            displays.remove(&id);
-        } else {
+        if self.confirmed(&id) {
             self.lead.wanted = self.lead.next;
             self.lead.shown = false;
+        } else if self.lead.shown {
+            displays.remove(&id);
         }
     }
 
@@ -188,15 +189,16 @@ impl Worker {
     }
 
     pub(super) fn receive_ahead(&mut self, face: Face) {
-        if self.lead.in_flight != Some(face.number) {
+        let answers = |(number, _): &mut (u64, Instant)| *number == face.number;
+        let Some((_, asked)) = self.lead.in_flight.take_if(answers) else {
             return;
-        }
-        self.lead.in_flight = None;
-        if self.leads(&face) {
+        };
+        let late = !self.lead.shown && self.lead.painted.is_some_and(|at| asked < at);
+        if !late && self.leads(&face) {
             self.lead.shown = true;
             let next = face.displays.into_iter().flatten();
             self.previews.displays.extend(next);
-        } else if face.number >= self.lead.wanted {
+        } else if !late && face.number >= self.lead.wanted {
             self.lead.end();
         }
         self.ask_ahead();

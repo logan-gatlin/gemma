@@ -139,7 +139,7 @@ export default {
         instruments.addInput("fill"),
         ui.ports(ui.field(pan(ink)), { input: "stroke" }),
         ui.number("width", { min: 0, step: 1 }),
-        ui.ports(ui.column([ui.item("dash", { index: 0, label: "Length" }), ui.item("dash", { index: 1, label: "Gap" })]), { input: "dash" }),
+        ui.ports(ui.column(["Length", "Gap"].map((label, i) => ui.number("dash", { path: [i], label, min: 0, step: 1 }))), { input: "dash" }),
         ui.number("offset", { step: 5 }),
       ]),
       ui.column([

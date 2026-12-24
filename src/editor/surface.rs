@@ -2,6 +2,7 @@ use super::{
     display::{Source, SvgImage},
     parts::{Part, Shared},
 };
+use gemma::devices::Wish;
 use gpui::{AbsoluteLength, DefiniteLength, Hsla, Length, StyleRefinement, Styled};
 use serde::{Deserialize, Deserializer, de::Error as _};
 use serde_json::Value;
@@ -158,6 +159,7 @@ pub enum Press {
     },
     Learn {
         binding: String,
+        wish: Wish,
     },
     Device {
         binding: String,
@@ -176,7 +178,7 @@ impl Press {
             | Self::Hold { binding }
             | Self::Flip { binding }
             | Self::Increment { binding }
-            | Self::Learn { binding }
+            | Self::Learn { binding, .. }
             | Self::Device { binding }
             | Self::File { binding, .. } => Some(binding),
             Self::Action { .. } => None,

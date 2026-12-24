@@ -47,12 +47,30 @@
     }
   }
 
-  function find(value, visit) {
-    if (value === null || typeof value !== "object" || lists.isPacked(value)) return;
-    if (buffers.has(value)) return visit(value);
-    const items = Array.isArray(value) ? value : value instanceof Map ? value.values() : Object.values(value);
-    for (const item of items) if (item !== null && typeof item === "object") find(item, visit);
+  const weights = new WeakMap(), HEAVY = 256;
+
+  function weigh(value, visit) {
+    if (typeof value === "string") return value.startsWith("\0") ? NaN : 1 + (value.length >> 4);
+    if (value === null || typeof value !== "object") return 1;
+    const known = weights.get(value);
+    if (known) return known;
+    if (lists.isPacked(value)) return NaN;
+    if (buffers.has(value)) {
+      visit?.(value);
+      return NaN;
+    }
+    let weight = 1;
+    for (const item of Array.isArray(value) ? value : value instanceof Map ? value.values() : Object.values(value)) {
+      weight += typeof item === "number" ? 1 : weigh(item, visit);
+      if (!visit && weight !== weight) return NaN;
+    }
+    if (weight >= HEAVY && Object.isFrozen(value)) weights.set(value, weight);
+    return weight;
   }
+
+  const isPlain = value => weigh(value) > 0;
+  const isLight = value => weigh(value) < HEAVY;
+  const isHeavy = value => weigh(value) >= HEAVY && (typeof value === "string" || weights.has(value));
 
   const carries = spec => spec === "any" || !!(spec.texture || spec.mesh || spec.items && carries(spec.items) ||
     spec.union?.some(carries) || spec.tuple?.some(carries) || spec.fields && Object.values(spec.fields).some(carries));
@@ -73,14 +91,14 @@
 
   function hold(value, draws) {
     if (taken > memory) throw trouble("full");
-    if (draws) find(value, handle => {
+    if (draws) weigh(value, handle => {
       const data = buffers.get(handle);
       if (data instanceof Undrawn && !data.samples) data.keep();
     });
   }
 
   function land(value) {
-    find(value, handle => {
+    weigh(value, handle => {
       const data = buffers.get(handle);
       if (data instanceof Undrawn) data.read();
     });
@@ -89,7 +107,7 @@
   function handlesOf(sample) {
     if (!scans.has(sample)) {
       const found = [];
-      for (const part of ["raw", "inputs", "value", "previous"]) find(sample[part] ?? null, handle => found.push(handle));
+      for (const part of ["raw", "inputs", "value", "previous"]) weigh(sample[part] ?? null, handle => found.push(handle));
       scans.set(sample, found);
     }
     return scans.get(sample);
@@ -103,7 +121,7 @@
       const data = buffers.get(handle);
       if (!(data instanceof Undrawn) || data.samples) return;
       if (data.remote) data.remote.sources.forEach(add);
-      else find(data.origin ?? null, add);
+      else weigh(data.origin ?? null, add);
     }
     for (const { plan, state } of sims) {
       const ids = carriersOf(plan), { samples, observed, previews, delays } = state;
@@ -111,9 +129,9 @@
         const sample = known.get(id);
         if (sample) handlesOf(sample).forEach(add);
       }
-      if (ids.length && delays.size) delays.each(value => find(value, add));
+      if (ids.length && delays.size) delays.each(value => weigh(value, add));
     }
-    find(extra, add);
+    weigh(extra, add);
     return alive;
   }
 
@@ -349,7 +367,7 @@
   }
 
   return {
-    Seen, ROOM, card: Object.freeze({ wait, answer, trouble, words }), patient(kind) { patience = patiences[kind]; }, bytesOf, formatOf, read, samplesOf, receive, find, hold, land, tidy, flush, rest, follow, shownIn, late, blank, roomFor, glance, shrink, faultOf, portrait,
+    Seen, ROOM, card: Object.freeze({ wait, answer, trouble, words }), patient(kind) { patience = patiences[kind]; }, bytesOf, formatOf, read, samplesOf, receive, find: weigh, isPlain, isLight, isHeavy, hold, land, tidy, flush, rest, follow, shownIn, late, blank, roomFor, glance, shrink, faultOf, portrait,
     enlist: desk => desks.add(desk), grow(bytes) { fresh += bytes; }, leave: id => rows.delete(id), rows,
   };
 })

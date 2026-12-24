@@ -7,6 +7,7 @@
       "dependencies": {
         "@gemma/basics": "workspace:*",
         "@gemma/core": "workspace:*",
+        "@gemma/data": "workspace:*",
         "@gemma/devices": "workspace:*",
         "@gemma/graphics": "workspace:*",
         "@gemma/math": "workspace:*",
@@ -29,6 +30,16 @@
     "libraries/core": {
       "name": "@gemma/core",
       "version": "0.1.0",
+    },
+    "libraries/data": {
+      "name": "@gemma/data",
+      "version": "0.1.0",
+      "peerDependencies": {
+        "@gemma/core": "^0.1.0",
+      },
+      "optionalPeers": [
+        "@gemma/core",
+      ],
     },
     "libraries/devices": {
       "name": "@gemma/devices",
@@ -113,6 +124,8 @@
     "@gemma/basics": ["@gemma/basics@workspace:libraries/basics"],
 
     "@gemma/core": ["@gemma/core@workspace:libraries/core"],
+
+    "@gemma/data": ["@gemma/data@workspace:libraries/data"],
 
     "@gemma/devices": ["@gemma/devices@workspace:libraries/devices"],
 

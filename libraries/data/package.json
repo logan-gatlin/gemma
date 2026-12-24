@@ -1,0 +1,21 @@
+{
+  "name": "@gemma/data",
+  "version": "0.1.0",
+  "type": "module",
+  "peerDependencies": {
+    "@gemma/core": "^0.1.0"
+  },
+  "peerDependenciesMeta": {
+    "@gemma/core": {
+      "optional": true
+    }
+  },
+  "gemma": {
+    "displayName": "Data",
+    "description": "Read texts and files, and take values out of them",
+    "nodes": {
+      "parse": "./parse.js",
+      "pick": "./pick.js"
+    }
+  }
+}

@@ -462,3 +462,58 @@ fn a_watched_control_wakes_the_node_and_the_newest_of_hand_and_face_counts() {
     let log = fs::read_to_string(dir.path().join("log")).unwrap();
     assert_eq!(log, "Knob Fader ");
 }
+
+#[test]
+fn a_connected_node_can_change_what_it_watches_and_say_what_is_wrong() {
+    let dir = tempfile::tempdir_in("target").unwrap();
+    let mut engine = runtime(dir.path());
+    engine
+        .register_at(
+            "sender",
+            r#"
+        export default {inputs:{from:input(string(),"Knob")},outputs:{},
+            connect({watch,complain}) {
+                let stop;
+                return ({inputs:{from}}) => {
+                    stop?.();
+                    stop = from ? watch(from,() => {}) : undefined;
+                    complain(from ? null : "Say what to follow.");
+                };
+            },
+        };
+    "#,
+            None,
+        )
+        .unwrap();
+    let mut plan = graph(json!({"nodes":[{"id":"s","kind":"sender"}]}));
+    let mut live = engine.live(&plan).unwrap();
+    let mut at = 0;
+    let mut follow = |live: &mut LiveGraph, from: &str| {
+        plan.nodes[0].config.insert("from".into(), from.into());
+        live.update(&plan).unwrap();
+        let mut asleep = false;
+        for _ in 0..9 {
+            at += 20;
+            let now = Duration::from_millis(at);
+            asleep = live.advance_to(now, 100).unwrap().next.is_none();
+            if asleep {
+                break;
+            }
+        }
+        let watched = live.watched().map(|watched| watched.controls);
+        let error = look(live, &["s".into()], None).errors.get("s").cloned();
+        (
+            watched.unwrap_or_default().into_iter().collect::<Vec<_>>(),
+            error,
+            asleep,
+        )
+    };
+    assert_eq!(follow(&mut live, "Knob"), (vec!["Knob".into()], None, true));
+    assert_eq!(
+        follow(&mut live, "Fader"),
+        (vec!["Fader".into()], None, true)
+    );
+    let wrong = Some("Say what to follow.".into());
+    assert_eq!(follow(&mut live, ""), (vec![], wrong, false));
+    assert_eq!(follow(&mut live, "Knob"), (vec!["Knob".into()], None, true));
+}

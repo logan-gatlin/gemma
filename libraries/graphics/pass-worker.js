@@ -1,10 +1,10 @@
 const [DONE, LOST, KIND, HELD] = [0, 1, 2, 3];
-const MB = 1 << 20, samples = 4, pause = 2000, rounds = 240;
+const MB = 1 << 20, samples = 4, pause = 2000, rounds = 240, page = 65536;
 const depths = { "rgba8unorm-srgb": 4, r8unorm: 1, r32float: 4, rgba16float: 8, depth32float: 4 };
 const features = ["float32-filterable", "texture-component-swizzle"];
 const programs = new Map(), clients = new Set(), free = [];
 let gpu, device, flags, refusal, smoothly, blank, kind = 0, card = 0;
-let allocated = 0, round = 0, resting, turn = Promise.resolve();
+let allocated = 0, round = 0, resting, taken = [], turn = Promise.resolve();
 
 const corner = `@vertex fn passCorner(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
   return vec4f(f32(i & 1u) * 4.0 - 1.0, f32(i >> 1u) * 4.0 - 1.0, 0.0, 1.0);
@@ -34,6 +34,15 @@ const tools = {
 const full = { message: "There is too little free memory." };
 const storage = { rgba8: "rgba8unorm-srgb", rgba16f: "rgba16float", r8: "r8unorm", r32f: "r32float" };
 const seen = (thing, view = {}) => thing.createView(thing.format.startsWith("rgba") ? view : { ...view, swizzle: "rrr1" });
+const looks = new WeakMap(), faces = new WeakMap();
+
+function once(map, thing, make) {
+  if (!map.has(thing)) map.set(thing, make());
+  return map.get(thing);
+}
+
+const look = thing => once(looks, thing, () => seen(thing));
+const face = thing => once(faces, thing, () => thing.createView());
 
 function tell(cell, value) {
   for (const { signals } of clients) {
@@ -88,7 +97,12 @@ function shed(bytes) {
 
 async function take(key, bytes, create) {
   const at = free.findLastIndex(item => item.key === key);
-  if (at >= 0) return free.splice(at, 1)[0];
+  const item = at >= 0 ? free.splice(at, 1)[0] : await fetch(key, bytes, create);
+  taken.push(item);
+  return item;
+}
+
+async function fetch(key, bytes, create) {
   for (let again = false; ; again = true) {
     shed(allocated + bytes - card);
     device.pushErrorScope("out-of-memory");
@@ -107,18 +121,31 @@ function give(...items) {
   for (const item of items) if (item) free.push(Object.assign(item, { fresh: false, round }));
 }
 
-function surface(width, height, format, { mips = 1, sampleCount = 1 } = {}) {
+function surface(width, height, format, { mips = 1, sampleCount = 1, computed = false } = {}) {
   const { GPUTextureUsage: usage } = flags;
   const use = sampleCount > 1 ? usage.RENDER_ATTACHMENT : usage.TEXTURE_BINDING | usage.RENDER_ATTACHMENT |
-    usage.COPY_SRC | usage.COPY_DST | ([storage.rgba8, storage.r8].includes(format) || mips > 1 ? 0 : usage.STORAGE_BINDING);
+    usage.COPY_SRC | usage.COPY_DST | (computed ? usage.STORAGE_BINDING : 0);
   const bytes = Math.ceil(depths[format] * width * height * sampleCount * (mips > 1 ? 4 / 3 : 1));
-  return take([format, width, height, mips, sampleCount].join(), bytes, () =>
+  return take([format, width, height, mips, sampleCount, computed].join(), bytes, () =>
     device.createTexture({ size: [width, height], format, mipLevelCount: mips, sampleCount, usage: use }));
 }
 
 function memory(length, usage) {
   const size = 2 ** Math.ceil(Math.log2(Math.max(256, length)));
   return take(usage + " " + size, size, () => device.createBuffer({ size, usage }));
+}
+
+async function numbers(batch, values) {
+  const { buffer, byteOffset, byteLength } = values, size = Math.max(page, byteLength);
+  if (!(batch.pages.at(-1)?.length + byteLength <= page)) {
+    const item = await memory(size, flags.GPUBufferUsage.UNIFORM | flags.GPUBufferUsage.COPY_DST);
+    batch.pages.push({ item, data: new Uint8Array(size), length: 0 });
+    batch.spent.push(item);
+  }
+  const { item, data, length: offset } = batch.pages.at(-1);
+  data.set(new Uint8Array(buffer, byteOffset, byteLength), offset);
+  batch.pages.at(-1).length = Math.ceil((offset + byteLength) / 256) * 256;
+  return { buffer: item.thing, offset, size: byteLength };
 }
 
 async function filled(data, usage) {
@@ -179,7 +206,7 @@ const tool = (name, format) => known(name + " " + format, () => {
 
 function pipeline({ code, entry, buffers, mipmaps, corners, inputs, targets }) {
   const mesh = !!corners;
-  return known(JSON.stringify([code, entry, buffers?.length, mipmaps, mesh, inputs.length, targets.map(t => t.format)]), () => {
+  return known([entry, buffers?.length, mipmaps, mesh, inputs.length, ...targets.map(t => t.format), code].join(), () => {
     const module = device.createShaderModule({ code });
     const { VERTEX, FRAGMENT, COMPUTE } = flags.GPUShaderStage, pictures = inputs.map(() => ({ texture: {} }));
     const bindings = entry ? [
@@ -218,14 +245,11 @@ function bind(run, program, resources) {
 const painting = (view, more) => ({ colorAttachments: [{ view, loadOp: "clear", storeOp: "store", ...more }] });
 
 async function convert(batch, name, from, to, views = {}) {
-  const { made } = await tool(name, to.format), room = Float32Array.of(to.width, to.height);
-  const values = await filled(room, flags.GPUBufferUsage.UNIFORM);
-  const encoder = device.createCommandEncoder(), run = encoder.beginRenderPass(painting(to.createView(views.to)));
-  batch.spent.push(values.item);
-  bind(run, made, [seen(from, views.from), values.binding]);
+  const { made } = await tool(name, to.format), room = await numbers(batch, Float32Array.of(to.width, to.height));
+  const run = batch.encoder.beginRenderPass(painting(views.to ? to.createView(views.to) : face(to)));
+  bind(run, made, [views.from ? seen(from, views.from) : look(from), room]);
   run.draw(3);
   run.end();
-  batch.commands.push(encoder.finish());
 }
 
 function forget({ pictures }, id) {
@@ -239,9 +263,8 @@ async function filtered(batch, picture) {
   if (!picture.pyramid) {
     const mips = 1 + Math.floor(Math.log2(Math.max(width, height)));
     picture.pyramid = await surface(width, height, format, { mips });
-    const { thing } = picture.pyramid, encoder = device.createCommandEncoder();
-    encoder.copyTextureToTexture({ texture: source }, { texture: thing }, [width, height]);
-    batch.commands.push(encoder.finish());
+    const { thing } = picture.pyramid;
+    batch.encoder.copyTextureToTexture({ texture: source }, { texture: thing }, [width, height]);
     const level = baseMipLevel => ({ baseMipLevel, mipLevelCount: 1 });
     for (let i = 1; i < mips; i++) await convert(batch, "halve", thing, thing, { from: level(i - 1), to: level(i) });
   }
@@ -270,41 +293,38 @@ async function draw(batch, { pictures }, job, targets) {
   const { GPUBufferUsage: usage } = flags, views = [];
   for (const id of inputs) {
     const from = pictures.get(id);
-    views.push(seen(!from?.item ? blank : mipmaps ? await filtered(batch, from) : from.item.thing));
+    views.push(look(!from?.item ? blank : mipmaps ? await filtered(batch, from) : from.item.thing));
   }
-  for (const { format } of job.targets) targets.push(await surface(width, height, storage[format]));
-  const encoder = device.createCommandEncoder();
+  for (const { format } of job.targets) targets.push(await surface(width, height, storage[format], { computed: !!entry }));
+  const { encoder } = batch;
   if (entry) {
     const buffers = [];
     for (const data of job.buffers) buffers.push(await filled(data, usage.STORAGE));
     for (const { item } of buffers) batch.spent.push(item);
-    for (const { fresh, thing } of targets) if (!fresh) encoder.beginRenderPass(painting(thing.createView())).end();
+    for (const { fresh, thing } of targets) if (!fresh) encoder.beginRenderPass(painting(face(thing))).end();
     const run = encoder.beginComputePass();
-    bind(run, made, [...buffers.map(({ binding }) => binding), ...targets.map(({ thing }) => thing.createView()),
+    bind(run, made, [...buffers.map(({ binding }) => binding), ...targets.map(({ thing }) => face(thing)),
       ...(mipmaps ? [smoothly] : []), ...views]);
     run.dispatchWorkgroups(Math.ceil(width / 8), Math.ceil(height / 8));
-    run.end();
-    return encoder.finish();
+    return run.end();
   }
-  const values = await filled(job.numbers, usage.UNIFORM), [{ thing }] = targets;
-  batch.spent.push(values.item);
-  let goal = painting(thing.createView());
+  const values = await numbers(batch, job.numbers), [{ thing }] = targets;
+  let goal = painting(face(thing));
   if (corners) {
     if (corners.data) pictures.set(corners.id, await filled(corners.data, usage.VERTEX));
     const color = await surface(width, height, thing.format, { sampleCount: samples });
     const depth = await surface(width, height, "depth32float", { sampleCount: samples });
     give(color, depth);
     goal = {
-      ...painting(color.thing.createView(), { resolveTarget: thing.createView(), storeOp: "discard" }),
-      depthStencilAttachment: { view: depth.thing.createView(), depthClearValue: 1, depthLoadOp: "clear", depthStoreOp: "discard" },
+      ...painting(face(color.thing), { resolveTarget: face(thing), storeOp: "discard" }),
+      depthStencilAttachment: { view: face(depth.thing), depthClearValue: 1, depthLoadOp: "clear", depthStoreOp: "discard" },
     };
   }
   const run = encoder.beginRenderPass(goal);
-  bind(run, made, [values.binding, smoothly, ...views]);
+  bind(run, made, [values, smoothly, ...views]);
   if (corners) run.setVertexBuffer(0, pictures.get(corners.id).item.thing);
   if (corners?.count !== 0) run.draw(corners?.count ?? 3);
   run.end();
-  return encoder.finish();
 }
 
 function settle({ cells, note }, status, error) {
@@ -320,9 +340,8 @@ function settle({ cells, note }, status, error) {
 async function copy(batch, { thing }, slot) {
   const { width, height, format } = thing, line = depths[format] * width, row = Math.ceil(line / 256) * 256;
   const { COPY_DST, MAP_READ } = flags.GPUBufferUsage, item = await memory(row * height, COPY_DST | MAP_READ);
-  const encoder = device.createCommandEncoder(), buffer = item.thing;
-  encoder.copyTextureToBuffer({ texture: thing }, { buffer, bytesPerRow: row }, [width, height]);
-  batch.commands.push(encoder.finish());
+  const buffer = item.thing;
+  batch.encoder.copyTextureToBuffer({ texture: thing }, { buffer, bytesPerRow: row }, [width, height]);
   return async () => {
     try {
       await buffer.mapAsync(flags.GPUMapMode.READ, 0, row * height);
@@ -361,42 +380,95 @@ async function spill(batch, { pictures, spills }, { id, slot }) {
   return () => { spills.set(id, finish().then(() => spills.delete(id))); };
 }
 
-async function perform(client, { drop, spills, uploads, jobs, reads }) {
-  const { pictures } = client, batch = { commands: [], spent: [] }, after = [];
-  round++;
-  for (const id of drop) forget(client, id);
-  if (!device && kind >= 0) await open();
-  if (kind < 0) {
-    for (const { slot } of [...spills, ...reads]) settle(slot, -1, refusal);
-    return;
+function begin(careful) {
+  taken = [];
+  return { careful, encoder: device.createCommandEncoder(), commands: [], pages: [], spent: [], after: [] };
+}
+
+function send({ commands, pages, spent, after }) {
+  for (const { item, data, length } of pages) device.queue.writeBuffer(item.thing, 0, data, 0, length);
+  device.queue.submit(commands);
+  give(...spent);
+  for (const finish of after) finish();
+}
+
+function undo({ pictures }) {
+  const items = new Set(taken);
+  free.splice(0, Infinity, ...free.filter(item => !items.has(item)));
+  give(...items);
+  for (const [id, picture] of pictures) {
+    if (items.has(picture.pyramid)) picture.pyramid = undefined;
+    if (items.has(picture.item)) pictures.delete(id);
   }
-  const attempt = async (slot, run) => {
-    try { after.push(await checked(run)); }
-    catch (error) { settle(slot, -1, error); }
-  };
-  for (const item of spills) await attempt(item.slot, () => spill(batch, client, item));
-  for (const item of uploads) {
-    try { await checked(() => upload(batch, client, item)); }
-    catch (error) { pictures.set(item.id, { fault: { message: said(error) } }); }
+}
+
+async function step(batch, run, failed) {
+  if (!batch.careful) return run();
+  try {
+    let result;
+    batch.commands.push(await checked(async () => {
+      result = await run();
+      return batch.encoder.finish();
+    }));
+    return result;
+  } catch (error) {
+    failed(error);
+  } finally {
+    batch.encoder = device?.createCommandEncoder();
   }
+}
+
+async function work(batch, client, { uploads, jobs, reads }) {
+  const { pictures } = client;
+  for (const item of uploads)
+    await step(batch, () => upload(batch, client, item), error => pictures.set(item.id, { fault: { message: said(error) } }));
   for (const job of jobs) {
     const targets = [];
     let fault = job.inputs.map(id => pictures.get(id)?.fault).find(fault => fault?.spreads);
-    if (!fault) try {
-      batch.commands.push(await checked(() => draw(batch, client, job, targets)));
-    } catch (error) {
+    if (!fault) await step(batch, () => draw(batch, client, job, targets), error => {
       fault = { message: said(error), program: error?.program, spreads: error !== full };
       batch.spent.push(...targets);
-    }
+    });
     job.targets.forEach(({ id }, i) => {
       forget(client, id);
       pictures.set(id, fault ? { fault } : { item: targets[i] });
     });
   }
-  for (const item of reads) await attempt(item.slot, () => read(batch, client, item));
-  device.queue.submit(batch.commands);
-  give(...batch.spent);
-  for (const finish of after) finish();
+  await copies(batch, client, reads, read);
+}
+
+async function copies(batch, client, list, copy) {
+  for (const item of list) {
+    const finish = await step(batch, () => copy(batch, client, item), error => settle(item.slot, device ? -1 : -4, error));
+    if (finish) batch.after.push(finish);
+  }
+}
+
+async function perform(client, message) {
+  round++;
+  for (const id of message.drop) forget(client, id);
+  if (!device && kind >= 0) await open();
+  if (kind < 0) {
+    for (const { slot } of [...message.spills, ...message.reads]) settle(slot, -1, refusal);
+    return;
+  }
+  if (message.spills.length) {
+    const batch = begin(true);
+    await copies(batch, client, message.spills, spill);
+    send(batch);
+  }
+  let batch = begin(false);
+  try {
+    batch.commands.push(await checked(async () => {
+      await work(batch, client, message);
+      return batch.encoder.finish();
+    }));
+  } catch {
+    undo(client);
+    batch = begin(true);
+    await work(batch, client, message);
+  }
+  send(batch);
 }
 
 const count = () => tell(HELD, Math.round(allocated / MB));

@@ -2,11 +2,13 @@ import { input, instruments, number, texture, ui, union, vector } from "@gemma/c
 import { grip, pin } from "./board.js";
 import { pass } from "./pass.js";
 
-const fold = `fn fold(at: vec2f) -> vec2f {
-  return 1.0 - abs(1.0 - 2.0 * fract(0.5 * abs(at / vec2f(textureDimensions(image0)))));
+const fold = `var<private> whole: vec2f;
+fn fold(at: vec2f) -> vec2f {
+  return 1.0 - abs(1.0 - 2.0 * fract(0.5 * abs(at / whole)));
 }
 `;
 const shrink = fold + `fn draw(at: vec2f) -> vec4f {
+  whole = vec2f(textureDimensions(image0));
   let middle = at * settings.scale;
   let first = floor(middle - settings.scale - 0.5) + 1.5;
   var sum = vec4f(0);
@@ -24,6 +26,7 @@ const shrink = fold + `fn draw(at: vec2f) -> vec4f {
   return sum / total;
 }`;
 const soften = fold + `fn draw(at: vec2f) -> vec4f {
+  whole = vec2f(textureDimensions(image0));
   let middle = at / mix(vec2f(1), vec2f(settings.scale), settings.way);
   let place = dot(middle, settings.way);
   let first = floor(place - settings.reach) + 0.5;

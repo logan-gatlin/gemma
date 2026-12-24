@@ -46,7 +46,7 @@ function group(type, children, options = {}) {
   return { type, children, ...packing };
 }
 
-const captioned = new Set(["number", "integer", "slider", "item", "readout", "labelValue", "channel", "weight", "surface"]);
+const captioned = new Set(["number", "readout", "labelValue", "channel", "weight", "surface"]);
 
 function ports(widget, ends) {
   if (isElement(widget)) return widget.ports(ends);
@@ -101,21 +101,18 @@ const ui = (() => {
         const { format, ...rest } = options;
         options = { ...rest, profile: format };
       }
-      if (type === "number" && options.profile === "integer") return edit("integer")(target, options);
-      const { min, max, step } = options;
+      const { min, max, step } = options, numeric = type === "number";
       if ("profile" in options) {
         const profile = numberProfiles[options.profile];
-        if (!["number", "integer"].includes(type) || typeof options.profile !== "string" ||
+        if (!numeric || typeof options.profile !== "string" ||
             !["format", "parse", "step", "scrub"].every(key => typeof profile?.[key] === "function"))
           throw TypeError("Invalid number profile " + options.profile);
         if (step !== undefined && !["default","integer","scientific"].includes(options.profile)) throw TypeError("A number profile supplies its own step");
       }
-      if ("nullable" in options && (type !== "item" || typeof options.nullable !== "boolean"))
-        throw TypeError("Expected a boolean nullable option on a list item");
-      if ("precise" in options && (!["number", "integer"].includes(type) || typeof options.precise !== "boolean"))
+      if ("precise" in options && (!numeric || typeof options.precise !== "boolean"))
         throw TypeError("Expected a boolean precise option on a number");
       if (options.path !== undefined) {
-        if (type !== "number" || !Array.isArray(options.path) || !options.path.length ||
+        if (!numeric || !Array.isArray(options.path) || !options.path.length ||
             !options.path.every(step => typeof step === "string" || (Number.isInteger(step) && step >= 0)))
           throw TypeError("Expected a path of keys and indexes to a number");
         if (source.kind !== "config") throw TypeError("A number inside a setting has no input");
@@ -123,10 +120,9 @@ const ui = (() => {
       }
       if ("compact" in options && typeof options.compact !== "boolean")
         throw TypeError("Expected a boolean compact option");
-      if ("standalone" in options && (typeof options.standalone !== "boolean" ||
-          (options.standalone && !["number", "integer"].includes(type))))
-        throw TypeError("Standalone registers require a number or integer");
-      if (options.compact && !["number", "integer", "slider", "item"].includes(type))
+      if ("standalone" in options && (typeof options.standalone !== "boolean" || (options.standalone && !numeric)))
+        throw TypeError("Standalone registers require a number");
+      if (options.compact && !numeric)
         throw TypeError("Compact layout is unavailable for " + type);
       if (options.compact && options.standalone)
         throw TypeError("A compact field cannot also be standalone");
@@ -134,10 +130,9 @@ const ui = (() => {
         if (n !== undefined && !Number.isFinite(n)) throw TypeError("Expected a finite limit");
       }
       if (min > max || step <= 0) throw RangeError("Invalid control bounds or step");
-      if (type === "integer" && [min, max, step].some(n => n !== undefined && !Number.isSafeInteger(n))) {
+      if (options.profile === "integer" && [min, max, step].some(n => n !== undefined && !Number.isSafeInteger(n))) {
         throw TypeError("Expected integer bounds and step");
       }
-      if (type === "slider" && !(min < max)) throw RangeError("Slider requires min < max");
       if (
         type === "select" &&
         (!Array.isArray(options.options) ||
@@ -167,7 +162,7 @@ const ui = (() => {
     flick: binding => ({ type: "flick", binding }),
     flip: binding => ({ type: "flip", binding }),
     increment: binding => ({ type: "increment", binding }),
-    learn: binding => ({ type: "learn", binding }),
+    learn: (binding, wish = {}) => ({ type: "learn", binding, wish }),
     device: binding => ({ type: "device", binding }),
     file(binding, { title = "Choose a file", filters = [] } = {}) {
       const word = /^\w+$/;
@@ -190,13 +185,11 @@ const ui = (() => {
     input: ref("input"),
     output: ref("output"),
     number: edit("number"),
-    item: edit("item"),
     readout: preview("readout"),
-    integer: edit("integer"),
-    slider: edit("slider"),
     toggle: edit("toggle"),
     select: edit("select"),
     textEditor: edit("textEditor"),
+    textLine: edit("textLine"),
     colorEditor: edit("colorEditor"),
     color: preview("color"),
     labelValue: (label, value) => ({

@@ -1,5 +1,6 @@
 mod gamepad;
 mod midi;
+mod osc;
 #[cfg(test)]
 mod tests;
 
@@ -34,9 +35,42 @@ pub struct News(pub String, pub Value, pub Option<String>);
 type Wake = Box<dyn Fn() + Send>;
 type Learned = Box<dyn FnOnce(String) + Send>;
 
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(default, deny_unknown_fields)]
+pub struct Wish {
+    pub part: Option<String>,
+    pub device: Option<String>,
+}
+
 struct Learning {
+    wish: Wish,
     from: HashMap<String, Value>,
     learned: Learned,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Kind {
+    Midi,
+    Gamepad,
+    Osc,
+}
+
+type Serve = fn(Arc<Shared>);
+
+const KINDS: [(Kind, Serve); 3] = [
+    (Kind::Midi, midi::serve),
+    (Kind::Gamepad, gamepad::serve),
+    (Kind::Osc, osc::serve),
+];
+
+fn kind(part: &str, device: &str) -> Kind {
+    if device.starts_with(osc::PORT) {
+        Kind::Osc
+    } else if gamepad::knows(part) {
+        Kind::Gamepad
+    } else {
+        Kind::Midi
+    }
 }
 
 #[derive(Default)]
@@ -50,7 +84,7 @@ struct State {
     told: HashMap<String, (Value, Option<String>)>,
     news: Vec<News>,
     wake: Option<Wake>,
-    started: HashSet<fn(Arc<Shared>)>,
+    started: HashSet<Serve>,
 }
 
 #[derive(Default)]
@@ -75,17 +109,33 @@ pub fn part_and_device(control: &str) -> (&str, Option<&str>) {
 }
 
 fn stays(part: &str) -> bool {
-    part.starts_with(midi::KNOB) || part.starts_with(midi::WHEEL)
+    part.starts_with(midi::KNOB) || part.starts_with(midi::WHEEL) || part.starts_with('/')
+}
+
+fn step(value: &Value) -> Option<f64> {
+    value.get("by")?.as_f64()
 }
 
 impl State {
-    fn wants(&self, gamepad: bool) -> BTreeSet<String> {
+    fn wants(&self, wanted: Kind) -> Need {
         let watched = self.watched.iter().filter(|_| self.playing);
-        let devices = watched.filter_map(|control| {
-            let (part, device) = part_and_device(control);
-            device.filter(|_| gamepad::knows(part) == gamepad)
-        });
-        devices.map(str::to_owned).collect()
+        let asked = self.learning.as_ref().map(|learning| &learning.wish.device);
+        let devices = watched
+            .filter_map(|control| {
+                let (part, device) = part_and_device(control);
+                Some((part, device?))
+            })
+            .chain(
+                asked
+                    .into_iter()
+                    .flatten()
+                    .map(|device| ("", device.as_str())),
+            );
+        let devices = devices.filter(|(part, device)| kind(part, device) == wanted);
+        Need {
+            devices: devices.map(|(_, device)| device.to_owned()).collect(),
+            all: asked.is_some_and(Option::is_none) && wanted != Kind::Osc,
+        }
     }
 
     fn tell(&mut self, control: &str) {
@@ -124,27 +174,45 @@ impl State {
         }
     }
 
-    fn learn(&mut self, control: &str, value: f64) {
+    fn learn(&mut self, control: &str, value: &Value) {
         let Some(learning) = &mut self.learning else {
             return;
         };
-        let (part, _) = part_and_device(control);
-        let sure = if !stays(part) {
-            value.abs() > 0.5
-        } else if let Some(from) = learning.from.get(control).and_then(Value::as_f64) {
-            (value - from).abs() >= SURE
-        } else {
-            learning.from.insert(control.to_owned(), json!(value));
-            value == 1.
-        };
-        if sure {
-            self.learned(control);
+        let (part, device) = part_and_device(control);
+        let Wish {
+            part: only,
+            device: of,
+        } = &learning.wish;
+        let named = only
+            .as_ref()
+            .is_none_or(|only| part.starts_with(only.as_str()));
+        if !named || of.is_some() && of.as_deref() != device {
+            return;
         }
-    }
-
-    fn learned(&mut self, control: &str) {
+        let before = learning.from.get(control);
+        let sure = if step(value).is_some() {
+            device.is_none() || before == Some(value)
+        } else if part.starts_with('/') {
+            let on = *value == json!(true) || value.as_f64() == Some(1.);
+            before.map_or(on, |before| before != value)
+        } else if let Value::Array(held) = value {
+            only.is_some() && !held.is_empty()
+        } else if !stays(part) {
+            value.as_f64().is_some_and(|value| value.abs() > 0.5)
+        } else if let (Some(now), Some(before)) = (value.as_f64(), before.and_then(Value::as_f64)) {
+            (now - before).abs() >= SURE && !(midi::may_turn(now) && midi::may_turn(before))
+        } else {
+            false
+        };
+        if !sure {
+            if step(value).is_some() || before.is_none() {
+                learning.from.insert(control.to_owned(), value.clone());
+            }
+            return;
+        }
         if let Some(learning) = self.learning.take() {
-            (learning.learned)(control.to_owned());
+            let whole = learning.wish.device.is_none();
+            (learning.learned)(if whole { control } else { part }.to_owned());
         }
     }
 
@@ -152,19 +220,16 @@ impl State {
         if self.last.get(control) == Some(&value) {
             return;
         }
-        if let Some(value) = value.as_f64() {
-            self.learn(control, value);
+        self.learn(control, &value);
+        if step(&value).is_some() {
+            if self.playing && self.watched.contains(control) {
+                let trouble = self.trouble(control);
+                self.report(News(control.to_owned(), value, trouble));
+            }
+            return;
         }
         self.last.insert(control.to_owned(), value);
         self.tell(control);
-    }
-
-    fn turn(&mut self, control: &str, by: f64) {
-        self.learned(control);
-        if self.playing && self.watched.contains(control) {
-            let trouble = self.trouble(control);
-            self.report(News(control.to_owned(), json!({ "by": by }), trouble));
-        }
     }
 }
 
@@ -173,9 +238,8 @@ impl Shared {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    fn touch(&self, device: &str, part: &str, value: f64) {
-        self.state()
-            .touch(&format!("{part} on {device}"), json!(value));
+    fn touch(&self, device: &str, part: &str, value: Value) {
+        self.state().touch(&format!("{part} on {device}"), value);
     }
 
     fn trouble(&self, device: &str, trouble: Option<String>) {
@@ -192,32 +256,34 @@ impl Shared {
 
     fn release(&self, device: Option<&str>) {
         let mut state = self.state();
-        let held = state.last.iter().filter(|(control, value)| {
+        let held = state.last.iter().filter_map(|(control, value)| {
             let (part, on) = part_and_device(control);
-            on == device && !stays(part) && value.as_f64().is_some_and(|value| value != 0.)
+            let rest = match value {
+                Value::Number(_) if !stays(part) => json!(0),
+                Value::Array(_) if part.starts_with(midi::NOTES) => json!([]),
+                _ => return None,
+            };
+            (on == device).then(|| (control.clone(), rest))
         });
-        for control in held.map(|(control, _)| control.clone()).collect::<Vec<_>>() {
-            state.touch(&control, json!(0));
+        for (control, rest) in held.collect::<Vec<_>>() {
+            state.touch(&control, rest);
         }
     }
 
-    fn needed(&self, gamepad: bool, open: bool, patience: Duration) -> Option<Need> {
+    fn needed(&self, kind: Kind, open: bool, patience: Duration) -> Option<Need> {
         let mut state = self.state();
         if open {
             let wait = self.turned.wait_timeout(state, patience);
             state = wait.unwrap_or_else(PoisonError::into_inner).0;
         }
         while !state.closed && !open {
-            if state.learning.is_some() || !state.wants(gamepad).is_empty() {
+            if !state.wants(kind).nothing() {
                 break;
             }
             let wait = self.turned.wait(state);
             state = wait.unwrap_or_else(PoisonError::into_inner);
         }
-        (!state.closed).then(|| Need {
-            devices: state.wants(gamepad),
-            all: state.learning.is_some(),
-        })
+        (!state.closed).then(|| state.wants(kind))
     }
 }
 
@@ -262,8 +328,8 @@ impl Devices {
         let Owner { shared, real } = &*self.0;
         let mut state = shared.state();
         let result = change(&mut state);
-        for (gamepad, serve) in [(false, midi::serve as fn(_)), (true, gamepad::serve)] {
-            let needed = state.learning.is_some() || !state.wants(gamepad).is_empty();
+        for (kind, serve) in KINDS {
+            let needed = !state.wants(kind).nothing();
             if *real && needed && state.started.insert(serve) {
                 let shared = shared.clone();
                 let thread = std::thread::Builder::new().name("gemma-devices".into());
@@ -307,9 +373,10 @@ impl Devices {
         });
     }
 
-    pub fn learn(&self, learned: impl FnOnce(String) + Send + 'static) {
+    pub fn learn(&self, wish: Wish, learned: impl FnOnce(String) + Send + 'static) {
         self.change(|state| {
             state.learning = Some(Learning {
+                wish,
                 from: state.last.clone(),
                 learned: Box::new(learned),
             });
@@ -327,10 +394,6 @@ impl Devices {
 
     pub fn touch(&self, control: &str, value: Value) {
         self.0.shared.state().touch(control, value);
-    }
-
-    pub fn turn(&self, control: &str, by: f64) {
-        self.0.shared.state().turn(control, by);
     }
 
     pub fn let_go(&self) {

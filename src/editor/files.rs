@@ -747,7 +747,7 @@ mod tests {
             profile: profile.map(Into::into),
             ..Default::default()
         };
-        Input::Number(Field::new("g", &control, true, FieldPart::Scalar))
+        Input::Number(Field::new("g", &control, FieldPart::Scalar))
     }
 
     fn at_place(x: i32, y: i32) -> Layout {
@@ -861,8 +861,8 @@ mod tests {
 
     fn value(path: &Path) -> i64 {
         json(path)["graph"]["nodes"][0]["config"]["value"]
-            .as_i64()
-            .unwrap()
+            .as_f64()
+            .unwrap() as i64
     }
 
     fn protect(path: &Path, on: bool) {

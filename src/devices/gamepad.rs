@@ -1,5 +1,6 @@
-use super::{Shared, absent, unlike};
+use super::{Kind, Shared, absent, unlike};
 use gilrs::{Axis, Button, Event, EventType, GamepadId, Gilrs, GilrsBuilder};
+use serde_json::json;
 use std::{collections::HashMap, sync::Arc, time::Duration};
 
 const LOOK: Duration = Duration::from_millis(50);
@@ -63,7 +64,7 @@ fn meet(gilrs: &Gilrs, names: &mut Names) {
 pub fn serve(shared: Arc<Shared>) {
     let mut open: Option<Gilrs> = None;
     let mut names = Names::new();
-    while let Some(need) = shared.needed(true, open.is_some(), Duration::ZERO) {
+    while let Some(need) = shared.needed(Kind::Gamepad, open.is_some(), Duration::ZERO) {
         if need.nothing() {
             open = None;
             for name in std::mem::take(&mut names).values() {
@@ -88,7 +89,7 @@ pub fn serve(shared: Arc<Shared>) {
                 } else if let Some((part, value)) = read(event)
                     && need.is(name)
                 {
-                    shared.touch(name, part, value);
+                    shared.touch(name, part, json!(value));
                 }
             }
         } else {

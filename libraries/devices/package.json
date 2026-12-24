@@ -12,9 +12,13 @@
   },
   "gemma": {
     "displayName": "Devices",
-    "description": "Play a project with your hands",
+    "description": "Keys, controllers, lights and other programs",
     "nodes": {
       "control": "./control.js",
+      "lights": "./lights.js",
+      "notes": "./notes.js",
+      "osc": "./osc.js",
+      "osc-out": "./osc-out.js",
       "pointer": "./pointer.js"
     }
   }

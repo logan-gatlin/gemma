@@ -222,36 +222,15 @@ pub struct Packing {
     pub justify: Option<Justify>,
 }
 
-fn place<'de, D: Deserializer<'de>>(source: D) -> Result<String, D::Error> {
-    #[derive(Deserialize)]
-    #[serde(untagged)]
-    enum Index {
-        Flat(usize),
-        Nested(Vec<usize>),
-    }
-    let path = match Index::deserialize(source)? {
-        Index::Flat(index) => vec![index],
-        Index::Nested(path) => path,
-    };
-    Ok(path.iter().map(|index| format!("/{index}")).collect())
-}
-
 #[derive(Clone, Deserialize, PartialEq)]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum Widget {
     Surface(Surface),
     Number(Control),
-    Item {
-        formatted: Option<String>,
-        #[serde(default)]
-        compact: bool,
-        #[serde(default)]
-        nullable: bool,
+    TextLine {
         binding: String,
-        #[serde(deserialize_with = "place")]
-        index: String,
         #[serde(default)]
-        label: String,
+        hint: String,
     },
     LabelValue {
         formatted: Option<String>,
@@ -268,8 +247,6 @@ pub enum Widget {
         #[serde(default)]
         label: String,
     },
-    Integer(Control),
-    Slider(Control),
     Weight {
         formatted: Option<String>,
         binding: String,
@@ -538,8 +515,8 @@ impl Widget {
         use Widget::*;
         match self {
             Surface(s) => s.binding.as_deref(),
-            Number(c) | Integer(c) | Slider(c) | ColorEditor { control: c, .. } => Some(&c.binding),
-            TextEditor { binding, .. } | Item { binding, .. } => Some(binding),
+            Number(c) | ColorEditor { control: c, .. } => Some(&c.binding),
+            TextEditor { binding, .. } | TextLine { binding, .. } => Some(binding),
             _ => None,
         }
     }
@@ -610,7 +587,7 @@ impl Widget {
                     && ((!a.root.has_anchors() && !b.root.has_anchors())
                         || a.root.same_layout(&b.root))
             }
-            (Integer(a), Integer(b)) | (Number(a), Number(b)) | (Slider(a), Slider(b)) => {
+            (Number(a), Number(b)) => {
                 a.binding == b.binding
                     && same_face_size(&a.face, &b.face)
                     && a.face_header == b.face_header
@@ -621,7 +598,6 @@ impl Widget {
                     && a.profile == b.profile
                     && a.unit_space() == b.unit_space()
                     && (a.profile.as_deref() != Some("duration") || a.min == b.min)
-                    && (!matches!(self, Integer(_)) || (a.min, a.max) == (b.min, b.max))
             }
             (LabelValue { label: a, .. }, LabelValue { label: b, .. }) => a == b,
             (

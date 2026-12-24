@@ -182,8 +182,7 @@ export default {
           .left(x - 9).top(y - 9).size(18).cursor(i < pins.length && wired ? "pointer" : "grab"))),
     ]);
 
-    const coordinate = (label, axis) => [ui.legend(label),
-      chosen ? ui.item("points", { index: [selected, axis], label: "", compact: true }) : ui.fill({ width: 80, height: 28 }, slats())];
+    const place = ["X", "Y"].map((label, axis) => chosen ? ui.number("points", { path: [selected, axis], label, step: 10 }) : ui.field(slats(), { label }));
     const locked = wired || !chosen;
     const remove = gp.row().sizeFull().padding(2).rounded(6).bg("#202628").child(
       gp.row().sizeFull().relative().justifyCenter().rounded(4)
@@ -195,7 +194,7 @@ export default {
       ui.select("bends", {
         options: Object.keys(bends), labels: Object.values(bends), color: instruments.amber, wrap: false, index: selected, missing: "auto",
       }),
-      ui.row([...coordinate("X", 0), ...coordinate("Y", 1), ui.fixed(82, 34, remove)]),
+      ui.row([ui.column(place), ui.fixed(82, 34, remove)]),
       instruments.bank("ends", ["open", "closed"], { labels: ["Open", "Closed"] }),
     ];
   },

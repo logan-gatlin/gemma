@@ -101,12 +101,11 @@ export default {
       }
       for (const { at, ...options } of shown) pin(p, at, options);
     }, shown.filter(pin => !pin.locked).map(({ at, action }) => grip(at, action)));
-    const coordinate = (label, index) => [ui.legend(label), ui.item("position", { index, label: "", compact: true })];
     return [
       ui.ports(face, { output: "path" }),
       instruments.bank("shape", names, { labels: names.map(name => shapes[name].print) }),
       ui.column([
-        ui.ports(ui.row([...coordinate("X", 0), ...coordinate("Y", 1)]), { input: "position" }),
+        ui.ports(ui.column(["X", "Y"].map((label, i) => ui.number("position", { path: [i], label, step: 10 }))), { input: "position" }),
         ui.number("width", { step: 10 }),
         ui.number("height", { step: 10 }),
         ui.number("corner", { step: 5, min: 0 }),

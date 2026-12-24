@@ -84,10 +84,10 @@ export default {
     const name = path?.split(/[\\/]/).pop(), position = ports.position.connected ? ports.position.value : now();
     const panel = tape(name, path ? "Reading" : "No sound", error, path ? report : null, position, loop);
     return [
-      instruments.mount(ui.fixed(width, height, panel), { position: middle, path: height - 12 }, { sound: middle, length: height - 12 }),
+      instruments.mount(ui.fixed(width, height, panel), { position: middle }, { sound: middle, length: height - 12 }),
+      ui.textLine("path", { hint: "From the project folder" }),
       instruments.springKeys([[ui.file("path", kinds), "Choose…", ports.path.connected]], { width }),
       instruments.bank("loop", [false, true], { width }),
-      ui.details([ui.textEditor("path", { label: "From the project folder" })], { id: "path", label: "File" }),
     ];
   },
 };

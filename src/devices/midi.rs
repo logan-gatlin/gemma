@@ -1,42 +1,103 @@
-use super::{Shared, absent, unlike};
+use super::{Kind, Shared, absent, unlike};
 use midir::{Ignore, MidiInput, MidiInputConnection, MidiInputPort};
-use std::{collections::BTreeMap, sync::Arc, time::Duration};
+use serde_json::{Value, json};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    sync::Arc,
+    time::Duration,
+};
 
 pub const KNOB: &str = "Knob ";
+pub const NOTES: &str = "Notes";
 pub const WHEEL: &str = "Modulation wheel";
 const LOOK: Duration = Duration::from_secs(1);
-const NOTES: [&str; 12] = [
+const NAMES: [&str; 12] = [
     "C", "C♯", "D", "D♯", "E", "F", "F♯", "G", "G♯", "A", "A♯", "B",
 ];
 
-pub fn read(message: &[u8]) -> Option<(String, f64)> {
-    let (&status, data) = message.split_first()?;
-    let channel = (status & 15) + 1;
-    let (part, value) = match (status >> 4, data) {
-        (8, [note, ..]) => (name(*note), 0.),
-        (9, [note, velocity, ..]) => (name(*note), f64::from(u8::from(*velocity > 0))),
-        (11, [1, value, ..]) => (WHEEL.into(), f64::from(*value) / 127.),
-        (11, [64, value, ..]) => ("Sustain pedal".into(), f64::from(*value) / 127.),
-        (11, [120..=127, ..]) => return None,
-        (11, [knob, value, ..]) => (format!("{KNOB}{knob}"), f64::from(*value) / 127.),
-        (13, [value, ..]) => ("Key pressure".into(), f64::from(*value) / 127.),
-        (14, [low, high, ..]) => {
-            let bend = f64::from(u16::from(*high) << 7 | u16::from(*low)) - 8192.;
-            let reach = if bend > 0. { 8191. } else { 8192. };
-            ("Pitch bend".into(), bend / reach)
+#[derive(Default)]
+pub struct Keys {
+    held: BTreeMap<u8, Vec<(u8, f64)>>,
+    signed: BTreeSet<(u8, u8)>,
+}
+
+impl Keys {
+    pub fn read(&mut self, message: &[u8]) -> Vec<(String, Value)> {
+        let Some((&status, data)) = message.split_first() else {
+            return Vec::new();
+        };
+        let channel = (status & 15) + 1;
+        let whole = |value: u8| json!(f64::from(value) / 127.);
+        let mut parts = match (status >> 4, data) {
+            (8, [note, ..]) | (9, [note, 0, ..]) => self.turn(channel, *note, None),
+            (9, [note, velocity, ..]) => {
+                self.turn(channel, *note, Some(f64::from(*velocity) / 127.))
+            }
+            (11, [1, value, ..]) => vec![(WHEEL.into(), whole(*value))],
+            (11, [64, value, ..]) => vec![("Sustain pedal".into(), whole(*value))],
+            (11, [120 | 123, ..]) => {
+                let held = self.held.get(&channel).cloned().unwrap_or_default();
+                let off = held
+                    .iter()
+                    .flat_map(|(note, _)| self.turn(channel, *note, None));
+                off.collect()
+            }
+            (11, [121..=127, ..]) => Vec::new(),
+            (11, [knob, value, ..]) => {
+                let mut parts = vec![(format!("{KNOB}{knob}"), whole(*value))];
+                if let Some(by) = self.step((channel, *knob), *value) {
+                    let by = json!({ "by": f64::from(by) / 127. });
+                    parts.push((format!("Endless knob {knob}"), by));
+                }
+                parts
+            }
+            (13, [value, ..]) => vec![("Key pressure".into(), whole(*value))],
+            (14, [low, high, ..]) => {
+                let bend = f64::from(u16::from(*high) << 7 | u16::from(*low)) - 8192.;
+                let reach = if bend > 0. { 8191. } else { 8192. };
+                vec![("Pitch bend".into(), json!(bend / reach))]
+            }
+            _ => Vec::new(),
+        };
+        if channel > 1 {
+            for (part, _) in &mut parts {
+                part.push_str(&format!(" (channel {channel})"));
+            }
         }
-        _ => return None,
-    };
-    let part = match channel {
-        1 => part,
-        _ => format!("{part} (channel {channel})"),
-    };
-    Some((part, value))
+        parts
+    }
+
+    fn step(&mut self, knob: (u8, u8), code: u8) -> Option<i16> {
+        let code = i16::from(code);
+        if (1..32).contains(&code) {
+            self.signed.insert(knob);
+        }
+        match code {
+            1..=31 => Some(code),
+            33..=63 => Some(code - 64),
+            65..=95 if self.signed.contains(&knob) => Some(64 - code),
+            65..=95 => Some(code - 64),
+            96..=127 => Some(code - 128),
+            _ => None,
+        }
+    }
+
+    fn turn(&mut self, channel: u8, note: u8, velocity: Option<f64>) -> Vec<(String, Value)> {
+        let held = self.held.entry(channel).or_default();
+        held.retain(|(other, _)| *other != note);
+        held.extend(velocity.map(|velocity| (note, velocity)));
+        let pressed = json!(u8::from(velocity.is_some()));
+        vec![(name(note), pressed), (NOTES.into(), json!(held))]
+    }
+}
+
+pub fn may_turn(place: f64) -> bool {
+    matches!((place * 127.).round() as u8, 1..=15 | 49..=79 | 113..=127)
 }
 
 fn name(note: u8) -> String {
     let octave = i32::from(note / 12) - 1;
-    format!("Note {}{octave}", NOTES[usize::from(note % 12)])
+    format!("Note {}{octave}", NAMES[usize::from(note % 12)])
 }
 
 pub fn plain(port: &str) -> &str {
@@ -80,8 +141,9 @@ fn connect(
     port: &MidiInputPort,
 ) -> Result<MidiInputConnection<()>, String> {
     let (shared, device) = (shared.clone(), name.to_owned());
+    let mut keys = Keys::default();
     let listen = move |_, message: &[u8], _: &mut ()| {
-        if let Some((part, value)) = read(message) {
+        for (part, value) in keys.read(message) {
             shared.touch(&device, &part, value);
         }
     };
@@ -93,7 +155,7 @@ fn connect(
 pub fn serve(shared: Arc<Shared>) {
     let mut scout = None;
     let mut open: BTreeMap<String, MidiInputConnection<()>> = BTreeMap::new();
-    while let Some(need) = shared.needed(false, scout.is_some(), LOOK) {
+    while let Some(need) = shared.needed(Kind::Midi, scout.is_some(), LOOK) {
         if need.nothing() {
             for (name, _) in std::mem::take(&mut open) {
                 shared.release(Some(&name));
