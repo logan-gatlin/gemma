@@ -6,7 +6,7 @@ rust-version = "1.100"
 license = "MIT"
 
 [dependencies]
-cpal = "0.18"
+cpal = { version = "0.18", features = ["pulseaudio"] }
 dirs = "7"
 futures = "0.3"
 glob = "0.3"
@@ -19,6 +19,7 @@ lyon_geom = "1"
 naga = { version = "31", features = ["wgsl-in"] }
 regex = "1"
 resvg = { version = "0.51", default-features = false, features = ["memmap-fonts", "system-fonts", "text"] }
+ropus = "0.14"
 rtrb = "0.4"
 rust-embed = { version = "8", features = ["debug-embed", "include-exclude"] }
 semver = "1"

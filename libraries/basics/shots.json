@@ -84,6 +84,8 @@
     "count": {"config": {"way": "Count"}, "inputs": {"list": {"node": "list", "inputs": {"in0": "Pear", "in1": "apple", "in2": "Fig"}}}},
     "words": {"inputs": {"list": {"node": "list", "inputs": {"in0": "Pear", "in1": "apple", "in2": "Fig"}}}},
     "points": {"config": {"way": "Mean"}, "inputs": {"list": {"node": "list", "inputs": {"in0": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": 1, "in1": 2, "in2": 0}}, "in1": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": 3, "in1": 1, "in2": 0}}, "in2": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": 2, "in1": 6, "in2": -3}}}}}},
+    "sounds": {"inputs": {"list": {"node": "list", "inputs": {"in0": {"node": "@gemma/sound#sound", "port": "sound", "config": {"path": "tests/sounds/beat.opus"}}, "in1": {"node": "@gemma/sound#sound", "port": "sound", "config": {"path": "tests/sounds/beat.opus"}}, "in2": {"node": "@gemma/sound#sound", "port": "sound", "config": {"path": "tests/sounds/beat.opus"}}}}}},
+    "loudest": {"config": {"way": "Max"}, "inputs": {"list": {"node": "list", "inputs": {"in0": {"node": "@gemma/sound#sound", "port": "sound", "config": {"path": "tests/sounds/beat.opus"}}, "in1": {"node": "@gemma/sound#sound", "port": "sound", "config": {"path": "tests/sounds/beat.opus"}}}}}},
     "gaps": {"inputs": {"list": {"node": "math", "config": {"op": "divide"}, "inputs": {"a": 6, "b": {"node": "list", "inputs": {"in0": 1, "in1": 0, "in2": 2, "in3": 4}}}}}},
     "negative": {"inputs": {"list": {"node": "list", "inputs": {"in0": 3, "in1": -5, "in2": 4, "in3": -1}}}},
     "empty": {"inputs": {"list": {"node": "list"}}},
@@ -92,6 +94,7 @@
     "long": {"inputs": {"list": {"node": "total", "port": "running", "config": {"way": "Count"}, "inputs": {"list": {"node": "repeat", "port": "repeated", "config": {"copies": 50000}, "inputs": {"samples": {"node": "list", "inputs": {"in0": 0, "in1": 0}}}}}}}}
   },
   "chain": {
+    "sounds": {"inputs": {"list0": {"node": "list", "inputs": {"in0": {"node": "@gemma/sound#sound", "port": "sound", "config": {"path": "tests/sounds/beat.opus"}}, "in1": {"node": "@gemma/sound#sound", "port": "sound", "config": {"path": "tests/sounds/beat.opus"}}}}}},
     "wired": {"inputs": {"list0": {"node": "list", "inputs": {"in0": 3, "in1": 1}}, "list1": {"node": "list", "inputs": {"in0": 4, "in1": 1.5, "in2": 2}}}},
     "words": {"inputs": {"list0": {"node": "list", "inputs": {"in0": "Pear", "in1": "apple", "in2": "Fig"}}, "list1": {"node": "list", "inputs": {"in0": "Kiwi"}}}},
     "colors": {"inputs": {"list0": {"node": "list", "inputs": {"in0": [1, 0.4, 0.3], "in1": [0.3, 0.8, 0.5], "in2": [0.3, 0.5, 0.95], "in3": [0.95, 0.8, 0.3]}}, "list1": {"node": "list", "inputs": {"in0": [1, 1, 1], "in1": [0, 0, 0]}}}},

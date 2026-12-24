@@ -1,6 +1,6 @@
 use crate::bun::{Bun, Interrupt, PlanStep, Response};
 use crate::scripts::{Scripts, embedded_prelude, embedded_ui};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::{
     collections::{BTreeMap, HashMap, VecDeque},
     sync::{
@@ -18,7 +18,7 @@ use thiserror::Error;
 use crate::{
     Config, Endpoint, Graph, GraphError, Interface, Node, Values,
     graph::Step,
-    sound::{self, Beat},
+    sound::{self, Beat, FILM, Fact, Offline, Sample, Scout},
 };
 
 #[derive(Debug, Error)]
@@ -606,6 +606,8 @@ impl Engine {
         Ok(CompiledGraph {
             engine: self,
             interfaces,
+            simulation_hz: graph.simulation_hz,
+            film: None,
         })
     }
 
@@ -620,7 +622,8 @@ impl Engine {
             simulation_hz: graph.simulation_hz,
             shows_clock: Arc::default(),
             beats: vec![],
-            ears: Default::default(),
+            ears: Ears::default(),
+            scout: None,
         })
     }
 
@@ -662,7 +665,20 @@ pub struct LiveGraph {
     simulation_hz: u32,
     shows_clock: Arc<AtomicBool>,
     beats: Vec<Beat>,
-    ears: (u32, Vec<(sound::Id, Vec<sound::Sample>)>),
+    ears: Ears,
+    scout: Option<Scout>,
+}
+
+type Ears = (u32, Vec<(sound::Id, Vec<Sample>)>);
+
+fn packed(ears: Ears) -> (serde_json::Value, Vec<Vec<u8>>) {
+    let (rate, ears) = ears;
+    let (ids, blocks): (Vec<_>, Vec<_>) = ears.into_iter().unzip();
+    let bytes = |block: &Vec<Sample>| {
+        let samples = block.as_flattened().iter();
+        samples.flat_map(|sample| sample.to_ne_bytes()).collect()
+    };
+    (json!([rate, ids]), blocks.iter().map(bytes).collect())
 }
 
 #[derive(serde::Deserialize)]
@@ -670,6 +686,14 @@ struct Advance {
     #[serde(flatten)]
     progress: Progress,
     beats: Vec<Beat>,
+    wants: Vec<PathBuf>,
+}
+
+#[derive(serde::Deserialize)]
+struct Ran {
+    values: Option<BTreeMap<String, Values>>,
+    beats: Vec<Beat>,
+    wants: Vec<PathBuf>,
 }
 
 #[derive(Clone, Copy, Debug, Default, serde::Deserialize)]
@@ -915,25 +939,15 @@ impl LiveGraph {
 
     pub fn play_to(&mut self, target: Duration, slice: Duration) -> Result<Progress, Error> {
         self.idle_requests = None;
+        self.learn()?;
         let (target, slice) = (target.as_secs_f64(), slice.as_secs_f64() * 1000.);
         let mut request = json!(["play", target, slice, self.shows_clock()]);
-        let (rate, ears) = std::mem::take(&mut self.ears);
-        let (ids, blocks): (Vec<_>, Vec<_>) = ears.into_iter().unzip();
-        if !ids.is_empty()
+        let (about, blocks) = packed(std::mem::take(&mut self.ears));
+        if !blocks.is_empty()
             && let Some(request) = request.as_array_mut()
         {
-            request.push(json!([rate, ids]));
+            request.push(about);
         }
-        let blocks: Vec<Vec<u8>> = blocks
-            .iter()
-            .map(|block| {
-                block
-                    .as_flattened()
-                    .iter()
-                    .flat_map(|s| s.to_ne_bytes())
-                    .collect()
-            })
-            .collect();
         let runtime = &mut self.engine.runtime;
         let result = runtime.request_with(&request, &blocks);
         self.progress(result.map_err(Error::Execution)?)
@@ -943,17 +957,38 @@ impl LiveGraph {
         std::mem::take(&mut self.beats)
     }
 
-    pub fn hear(&mut self, rate: u32, ears: Vec<(sound::Id, Vec<sound::Sample>)>) {
+    pub fn hear(&mut self, rate: u32, ears: Vec<(sound::Id, Vec<Sample>)>) {
         self.ears = (rate, ears);
     }
 
+    fn learn(&mut self) -> Result<(), Error> {
+        let news = self.scout.as_mut().map_or_else(Vec::new, Scout::news);
+        if !news.is_empty() {
+            let learned = self.engine.request(json!(["learn", news]));
+            learned.map_err(Error::Execution)?;
+        }
+        Ok(())
+    }
+
     fn progress(&mut self, result: Response) -> Result<Progress, Error> {
-        let Advance { progress, beats } = decode(result)?;
+        let Advance {
+            progress,
+            beats,
+            wants,
+        } = decode(result)?;
         self.beats.extend(beats);
+        if !wants.is_empty() {
+            self.scout.get_or_insert_default().look(wants);
+        }
         Ok(Progress {
             restarted: std::mem::take(&mut self.engine.runtime.restarted),
             ..progress
         })
+    }
+
+    pub fn open_files(&mut self, timeout: Duration) -> bool {
+        let scout = self.scout.as_mut();
+        scout.is_some_and(|scout| scout.wait(timeout))
     }
 
     pub fn restarted(&self) -> bool {
@@ -989,6 +1024,7 @@ impl LiveGraph {
             ));
         }
         self.idle_requests = None;
+        self.learn()?;
         options["limit"] = json!(limit);
         options["awake"] = json!(self.shows_clock());
         let result = self
@@ -1116,6 +1152,8 @@ impl LiveGraph {
 pub struct CompiledGraph<'a> {
     engine: &'a mut Engine,
     interfaces: BTreeMap<String, Interface>,
+    simulation_hz: u32,
+    film: Option<Offline>,
 }
 
 impl Drop for CompiledGraph<'_> {
@@ -1147,11 +1185,49 @@ impl CompiledGraph<'_> {
     }
 
     fn sample(&mut self, time: Option<Duration>) -> Result<BTreeMap<String, Values>, Error> {
-        let result = self
-            .engine
-            .request(json!(["run", time.map(|t| t.as_secs_f64())]))
-            .map_err(Error::Execution)?;
-        decode(result)
+        let request = json!(["run", time.map(|t| t.as_secs_f64())]);
+        loop {
+            let result = self.engine.request(request.clone());
+            let Ran {
+                values,
+                beats,
+                wants,
+            } = decode(result.map_err(Error::Execution)?)?;
+            for beat in beats {
+                let film = self
+                    .film
+                    .get_or_insert_with(|| Offline::new(FILM, self.simulation_hz));
+                let (about, blocks) = packed((FILM, film.listen(&beat)));
+                if !blocks.is_empty() {
+                    let request = json!(["hear", about[0], about[1]]);
+                    let heard = self.engine.runtime.request_with(&request, &blocks);
+                    heard.map_err(Error::Execution)?;
+                }
+            }
+            if let Some(values) = values {
+                return Ok(values);
+            }
+            if !wants.is_empty() {
+                let news: Vec<_> = wants.iter().map(|file| Fact::new(file)).collect();
+                let learned = self.engine.request(json!(["learn", news]));
+                learned.map_err(Error::Execution)?;
+            }
+        }
+    }
+
+    pub fn sound(&mut self) -> Vec<Sample> {
+        let film = self.film.as_mut();
+        film.map_or_else(Vec::new, |film| std::mem::take(&mut film.sound))
+    }
+
+    pub fn sound_until(&mut self, end: Duration) -> Result<Vec<Sample>, Error> {
+        if self.film.is_some() {
+            self.run_at(end)?;
+        }
+        if let Some(film) = &mut self.film {
+            film.run((end.as_secs_f64() * f64::from(FILM)) as u64);
+        }
+        Ok(self.sound())
     }
 }
 

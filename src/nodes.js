@@ -1,6 +1,6 @@
 (({
   simulation: makeScheduler, io: makeIO, background: makeBackground, items: makeItems, pictures: makePictures,
-  sound: makeSound, lists, watch, api, defaultHz, probe, clocks, explain, Retold, Refused, seconds, spawn,
+  sound: makeSound, lists, watch, api, defaultHz, probe, clocks, explain, Retold, Refused, seconds, resolve, spawn,
 }) => {
   const { color, inWords, isList, light, literal, mesh, mustMatch, struct, texture, tuple, ui, vector } = api;
   const definitions = new Map();
@@ -172,7 +172,7 @@
     return !timeout.waiting || clocks.wall() < timeout.until;
   }
 
-  const sound = makeSound({ fail }), { isSound } = sound;
+  const sound = makeSound({ fail, freezeTree, resolve }), { isSound } = sound;
   const buffers = new WeakMap();
   let nextResource = 0;
   function resource(spec, data, extra = {}) {
@@ -779,7 +779,7 @@
       pixels = typeof layout === "function" && layout !== defaultDisplay,
       all = [],
       events = [],
-      speaker,
+      speaker = false,
       when = {},
     } = definition;
     if (typeof name !== "string" || !name.trim()) fail("name", "expected a non-empty string");
@@ -799,7 +799,7 @@
       fail("pixels", "expected a boolean or a list of ports");
     if (!Array.isArray(all) || !all.every(port => typeof port === "string")) fail("all", "expected a list of ports");
     if (!Array.isArray(events) || !events.every(port => typeof port === "string")) fail("events", "expected a list of outputs");
-    if (speaker !== undefined && typeof speaker !== "string") fail("speaker", "expected the name of an output with a sound");
+    if (typeof speaker !== "boolean") fail("speaker", "expected a boolean");
     if (events.length && connect === undefined) fail("events", "only a node with connect receives events");
     if (Object.hasOwn(definition, "execute") && typeof definition.execute !== "function")
       fail("execute", "expected a function");
@@ -1297,10 +1297,20 @@
           return sound.listen(value, this[CLOCK].tick);
         };
       },
+      get openSound() { return sound.open; },
+      get report() {
+        return value => {
+          const draft = this[DRAFT], told = Object.isFrozen(value) ? value : freezeTree(snapshot(value, "report"));
+          if (draft.report) draft.report(told);
+          else draft.told = told;
+        };
+      },
+    },
+    speaker: {
+      get play() { return (sound, device = null) => { (this[DRAFT].played ??= []).push({ sound, device }); }; },
     },
     background: {
       get signal() { return this[DRAFT].signal; },
-      get report() { return value => { this[DRAFT].report?.(snapshot(value, "report")); }; },
     },
     remembers: {
       get changed() { return key => this[PAST] !== null && !sameValue(this[PAST].inputs[key], this[RAW][key]); },
@@ -1344,7 +1354,7 @@
   }
 
   function contextOf(def, config, shapes, wants, gives) {
-    const { remembers, background, everyTick } = def, taken = longPorts(wants), given = longPorts(gives);
+    const { remembers, background, speaker, everyTick } = def, taken = longPorts(wants), given = longPorts(gives);
     const long = taken.length > 0 || remembers && given.length > 0;
     function Context(inputs, outputs, clock, previous, draft) {
       this.inputs = long ? lists.view(inputs, taken) : inputs;
@@ -1357,7 +1367,7 @@
       this[CLOCK] = clock;
       this[DRAFT] = draft;
     }
-    const able = { every: true, background, everyTick, remembers, forgets: !remembers, short: !long };
+    const able = { every: true, background, speaker, everyTick, remembers, forgets: !remembers, short: !long };
     Context.prototype = Object.create(null, Object.getOwnPropertyDescriptors({ config, shapes, connected: def.connected }));
     for (const [name, members] of Object.entries(abilities))
       if (able[name]) Object.defineProperties(Context.prototype, Object.getOwnPropertyDescriptors(members));
@@ -1640,7 +1650,7 @@
       const passing = draft.passing ?? (old?.passing?.until > tick ? old.passing : undefined);
       return {
         raw, inputs, value, waits: draft.waits, error: draft.fault ?? passing?.error, passing,
-        tick, timed: clocks.leave() || !!draft.timed, tracePoints, traced: items.picks, rest: draft.rest,
+        tick, timed: clocks.leave() || !!draft.timed, tracePoints, traced: items.picks, told: draft.told, played: draft.played, rest: draft.rest,
         previous: step.def.remembers || spread || delays
           ? Object.freeze({ inputs, outputs: value, config: step.config, state: draft.state }) : null,
       };
@@ -1670,14 +1680,33 @@
 
   function compile(order, entries, hz) {
     const sim = compiled = new Simulation(buildPlan(order, entries), hz, undefined, true);
+    const { speakers } = sim, options = { strict: true, limit: sim.sounds ? 1 : Infinity }, beats = [];
     pictures.patient("export");
+    sound.reset();
+    const attempt = time => {
+      try {
+        return sim.advance(time, { ...options, observe: time != null });
+      } catch (error) {
+        return { error };
+      }
+    };
     return time => withFreshBuffers(() => {
-      const batch = sim.advance(time, { strict: true, observe: time != null });
-      const results = Object.create(null);
-      for (const [id, sample] of batch.state.observed ?? batch.state.samples) results[id] = lists.bare(expose(id, sample.value));
-      const response = JSON.stringify(results);
-      sim.state = batch.state;
-      return response;
+      for (;;) {
+        const { state, progress, error } = attempt(time), wants = sound.wants();
+        if (wants.length) return JSON.stringify({ wants, beats: beats.splice(0) });
+        if (error) throw error;
+        if (progress.steps) beats.push(...sounds({ state, speakers }));
+        if (progress.reached) {
+          const values = Object.create(null);
+          for (const [id, sample] of state.observed ?? state.samples) values[id] = lists.bare(expose(id, sample.value));
+          const response = JSON.stringify({ values, wants, beats });
+          sim.state = state;
+          beats.length = 0;
+          return response;
+        }
+        sim.state = state;
+        if (sound.listens()) return JSON.stringify({ wants, beats: beats.splice(0) });
+      }
     });
   }
 
@@ -1738,9 +1767,32 @@
     return runNode({ def: instance, Context: contextOf(instance, settings, declared, declared, outputs) }, inputs, outputs, clock, null, draft);
   }
 
-  function sounds({ tick, samples }) {
-    const beat = sound.collect(tick, live.speakers, samples);
+  function sounds({ state: { tick, samples }, speakers }) {
+    const beat = sound.collect(tick, speakers.flatMap(({ id }) => samples.get(id)?.played ?? []));
     return beat ? [beat] : [];
+  }
+
+  function advance(time, options) {
+    const batch = background.advance(live, time, options), { state, progress } = batch, opening = sound.opening();
+    live.state = state;
+    if (learned && !progress.steps) progress.io_changed = true;
+    learned = false;
+    if (opening) {
+      progress.running = (progress.running ?? 0) + opening;
+      progress.continuous = true;
+      progress.next ??= (state.tick + 1) / live.hz;
+    }
+    return progress;
+  }
+
+  function learn(news) {
+    const { state } = live, samples = new Map(state.samples);
+    for (const id of sound.learn(news)) {
+      const sample = samples.get(id);
+      if (sample) samples.set(id, { ...sample, raw: undefined, timed: true });
+    }
+    live.state = { ...state, samples, observed: undefined, previews: undefined, edited: true };
+    learned = true;
   }
 
   const background = makeBackground({
@@ -1749,7 +1801,7 @@
     perform: ({ id, entry, call }, inputs, previous, draft) => call ? standalone(...call, draft)
       : buildPlan([id], [entry]).get(id).run(inputs, null, previous, draft),
   });
-  let live = new Simulation(new Map(), defaultHz);
+  let live = new Simulation(new Map(), defaultHz), learned = false;
   let published = new Map();
 
   function wireValue(value, depth = 0) {
@@ -1926,7 +1978,7 @@
       const old = sent.rows.get(id), step = live.plan.get(id), sample = seen(step, samples.get(id));
       const inputs = sample?.inputs ?? null, value = sample?.value ?? null, points = sample?.tracePoints;
       const { delayWindow, item, all, busy = background.busy(step, sample) } = sample ?? {};
-      const pixels = step?.def.pixels, looks = pictures.shownIn(id), report = background.report(sample), error = sample?.error ?? io.error(id) ?? null;
+      const pixels = step?.def.pixels, looks = pictures.shownIn(id), report = background.report(sample) ?? sample?.told ?? null, error = sample?.error ?? io.error(id) ?? null;
       late ||= pictures.late(id);
       if (old && old.looks.length === looks.list.length && old.looks.every((view, i) => view === looks.list[i]) &&
           old.delayWindow === delayWindow && old.points === points && old.pixels === pixels && old.busy === busy &&
@@ -2195,7 +2247,7 @@
     const { display, config, shapes, outputs, bindings } = step;
     const busy = cache?.busy ?? background.busy(step, cache);
     const facts = {
-      busy, item: cache?.all?.at ?? 0, report: cache?.report ?? background.report(cache), error: reason(cache?.error ?? io.error(step.id)),
+      busy, item: cache?.all?.at ?? 0, report: cache?.report ?? background.report(cache) ?? cache?.told ?? null, error: reason(cache?.error ?? io.error(step.id)),
     };
     const input = name => cache?.inputs[name] ?? null;
     const result = (name) => cache?.value?.[name] ?? null;
@@ -2379,7 +2431,7 @@
               const value = config[binding];
               if (["hold","flip","flick"].includes(type) && typeof value !== "boolean")
                 fail("surface","expected a boolean setting");
-              if (type === "file" && typeof value !== "string")
+              if (["file", "device"].includes(type) && typeof value !== "string")
                 fail("surface","expected a string setting");
               if (type === "increment" && !Number.isSafeInteger(value))
                 fail("surface","expected an integer setting");
@@ -2718,13 +2770,12 @@
         published.clear();
         exposed.clear();
         return;
+      case "learn": return learn(arg);
+      case "hear": return sound.receive(arg, config, values);
       case "advance": {
         exposed.clear();
-        const batch = background.advance(live, arg, config);
-        const beats = batch.progress.steps ? sounds(batch.state) : [];
-        const result = JSON.stringify({ ...batch.progress, beats });
-        live.state = batch.state;
-        return result;
+        const progress = advance(arg, config);
+        return JSON.stringify({ ...progress, beats: progress.steps ? sounds(live) : [], wants: sound.wants() });
       }
       case "play": {
         exposed.clear();
@@ -2733,14 +2784,12 @@
         let steps = 0, io_changed = false;
         const beats = [];
         for (;;) {
-          const batch = background.advance(live, arg, { limit: 1, awake: values });
-          live.state = batch.state;
-          const { progress } = batch;
+          const progress = advance(arg, { limit: 1, awake: values });
           steps += progress.steps;
-          if (progress.steps) beats.push(...sounds(batch.state));
+          if (progress.steps) beats.push(...sounds(live));
           io_changed ||= !!progress.io_changed;
           if (progress.reached || progress.listening || clocks.wall() >= end)
-            return JSON.stringify({ ...progress, steps, io_changed, beats });
+            return JSON.stringify({ ...progress, steps, io_changed, beats, wants: sound.wants() });
         }
       }
       case "compile":

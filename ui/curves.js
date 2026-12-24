@@ -66,22 +66,21 @@ function curves(pathPoint) {
       text(label, zero - unit - 6, "1", ink, 11);
       text(width - label, zero + 16, "1", ink, 11);
     });
-    const wire = face(width, height, ({ draw, path }) => {
-      const [start, end] = [pins[stretch][0], pins[stretch + 1][0]];
-      draw.rect(start, height - 4, end - start, 3, { fill: ink });
-      let trace = `M${edge} ${pins[0][1]}L${pathPoint(...pins[0])}`, steps = "";
-      for (const { shape, points } of stretches) {
+    const wire = face(width, height, ({ path }) => {
+      let chosen = "", others = `M${edge} ${pins[0][1]}H${pins[0][0]}M${pathPoint(...pins.at(-1))}H${width - edge}`, steps = "";
+      stretches.forEach(({ shape, points }, i) => {
         const [a, b, c, d] = points.map(point);
-        if (shape === "hold") {
-          trace += `L${pathPoint(d[0], a[1])}M${pathPoint(...d)}`;
-          for (let y = Math.min(a[1], d[1]) + 4; y < Math.max(a[1], d[1]) - 3; y += 5)
-            steps += `M${pathPoint(d[0], y)}v1.5`;
-        } else trace += shape === "linear" ? "L" + pathPoint(...d)
-          : `C${pathPoint(...b)} ${pathPoint(...c)} ${pathPoint(...d)}`;
-      }
+        const piece = "M" + pathPoint(...a) + (shape === "hold" ? `H${d[0]}` : shape === "linear" ? "L" + pathPoint(...d)
+          : `C${pathPoint(...b)} ${pathPoint(...c)} ${pathPoint(...d)}`);
+        if (i === stretch) chosen = piece;
+        else others += piece;
+        if (shape === "hold") for (let y = Math.min(a[1], d[1]) + 4; y < Math.max(a[1], d[1]) - 3; y += 5)
+          steps += `M${pathPoint(d[0], y)}v1.5`;
+      });
       if (steps) path(steps, "#455e4f", 1.3);
       for (const { from, to } of arms) path("M" + point(from) + "L" + point(to), "#53695a", 1.4);
-      path(trace + "H" + (width - edge), ink, 2.6);
+      path(others, ink, 1.6);
+      path(chosen, ink, 3.8);
       if (Number.isFinite(position)) path(`M${hair(position)} 0V${height}`, "#a13729", 1.2);
     });
     const works = face(width, height, ({ draw }) => {

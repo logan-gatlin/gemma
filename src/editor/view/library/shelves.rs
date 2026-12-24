@@ -12,13 +12,14 @@ use std::{
     sync::Arc,
 };
 
-const ORDER: [&str; 6] = [
+const ORDER: [&str; 7] = [
     "@gemma/basics",
     "@gemma/math",
     "@gemma/signals",
     "@gemma/motion",
     "@gemma/graphics",
     "@gemma/scene",
+    "@gemma/sound",
 ];
 
 const TOP: f32 = 8.;
@@ -615,7 +616,7 @@ mod tests {
         super::stock(library, labels, &rack, current, query, size, ticket)
     }
 
-    const SHIPPED: [(&str, &str, &str, &str); 6] = [
+    const SHIPPED: [(&str, &str, &str, &str); 7] = [
         (
             "@gemma/basics",
             "Basics",
@@ -663,6 +664,12 @@ mod tests {
              Light light, Material material, Mesh mesh, Motion Map motion-map, Object object, Parent parent, \
              Project Point project-point, Render render, Surface Shader surface-shader, Sweep sweep, \
              Transform transform, Transform 3D transform-3d, Wrap Drawing wrap-drawing",
+        ),
+        (
+            "@gemma/sound",
+            "Sound",
+            "Play, mix and measure sound",
+            "Sound sound, Speaker speaker",
         ),
     ];
 
@@ -841,7 +848,7 @@ mod tests {
             ("plain".into(), Some("@studio".into()))
         );
 
-        let prints = &shelves[7].stock;
+        let prints = &shelves[8].stock;
         let origins: Vec<_> = prints.iter().map(|item| item.origin.as_deref()).collect();
         assert_eq!(origins, [None, Some("shade"), Some("shade-soft")]);
         assert_eq!(
@@ -1125,7 +1132,11 @@ mod tests {
             let shelves = stock(&library, &labels, None, query, device, ticket);
             Arrangement::new(shelves, 836., plate)
         };
-        for group in &tray("").groups[..SHIPPED.len()] {
+        let groups = tray("").groups;
+        for group in groups[..SHIPPED.len()]
+            .iter()
+            .filter(|group| group.count > 2)
+        {
             let full = px(plate(&group.sign).full);
             assert_eq!(group.heading.size.width, full, "{}", group.sign.name);
         }

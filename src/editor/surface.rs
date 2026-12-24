@@ -155,6 +155,9 @@ pub enum Press {
         #[serde(default)]
         filters: Vec<(String, Vec<String>)>,
     },
+    Device {
+        binding: String,
+    },
     Action {
         name: String,
         #[serde(default)]
@@ -169,6 +172,7 @@ impl Press {
             | Self::Hold { binding }
             | Self::Flip { binding }
             | Self::Increment { binding }
+            | Self::Device { binding }
             | Self::File { binding, .. } => Some(binding),
             Self::Action { .. } => None,
         }

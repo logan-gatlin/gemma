@@ -1,4 +1,4 @@
-import { choice, input, instruments, number } from "@gemma/core";
+import { any, choice, createSound, input, instruments, members, number, sound, union } from "@gemma/core";
 
 function modulo(a, b) {
   const rest = a % b, n = rest && rest < 0 !== b < 0 ? rest + b : rest;
@@ -31,8 +31,20 @@ const singles = {
 const operations = { ...pairs, ...singles }, names = Object.keys(operations);
 const unary = op => Object.hasOwn(singles, op);
 
+const isSound = value => value?.sound !== undefined;
+const both = levels => (a, b) => isSound(a) && isSound(b) ? { kind: "mix", from: [a, b], levels } : { fault: `${isSound(a) ? "B" : "A"} must be a sound` };
+const louder = (a, level) => ({ kind: "mix", from: [a], levels: [level] });
+const sounding = {
+  add: both([1, 1]),
+  subtract: both([1, -1]),
+  multiply: (a, b) => isSound(a) && isSound(b) ? { kind: "product", from: [a, b] } : isSound(a) ? louder(a, b) : louder(b, a),
+  divide: (a, b) => isSound(b) ? { fault: "B must be a number" } : b === 0 ? { fault: "B must not be 0" } : louder(a, 1 / b),
+  negate: a => louder(a, -1),
+};
+
 function calculate(op, a, b) {
   if (op == null || a == null || (!unary(op) && b == null)) return { value: null };
+  if (isSound(a) || !unary(op) && isSound(b)) return { value: null, ...sounding[op]?.(a, b) ?? { fault: "Not for a sound" } };
   const { of, fault } = operations[op], reason = fault?.(a, b);
   if (reason) return { value: null, fault: reason };
   const value = of(a, b);
@@ -42,28 +54,35 @@ function calculate(op, a, b) {
 
 export default {
   name: "Math", accent: "#61e3c2",
-  description: "Arithmetic, powers and rounding on one or two numbers",
+  description: "Arithmetic, powers and rounding on one or two numbers. Also mixes sounds and makes them louder",
   tags: ["+", "-", "*", "×", "/", "÷", "%", "^", "add", "plus", "sum", "subtract", "minus", "difference", "multiply", "times", "product", "divide",
     "quotient", "ratio", "modulo", "modulus", "remainder", "wrap", "cycle", "power", "exponent", "minimum", "maximum",
-    "negate", "invert", "absolute", "floor", "ceiling", "round", "square root", "exponential", "logarithm"],
+    "negate", "invert", "absolute", "floor", "ceiling", "round", "square root", "exponential", "logarithm", "sound", "mix", "volume", "gain", "louder", "quieter", "fade"],
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">
     <path d="M5 2.2v5.6M2.2 5h5.6M10.6 5h5.2M3 11l4 4M7 11l-4 4M10.6 13h5.2M13.2 10.2v.1M13.2 15.7v.1"/>
   </svg>`,
-  inputs: { a: number(), b: number(), op: input(choice(...names), "add") },
+  inputs: { a: union(number(), sound()), b: union(number(), sound()), op: input(choice(...names), "add") },
   when: { b: { op: Object.keys(pairs) } },
-  outputs: { value: number() },
+  outputs({ shapes, connected }) {
+    const kinds = ["a", "b"].filter(key => connected.includes(key)).map(key => members(shapes[key])), may = kind => kinds.flat().includes(kind);
+    if (kinds.some(kind => kind.every(shape => shape === sound()))) return { value: sound() };
+    return { value: may(any()) ? any() : may(sound()) ? union(number(), sound()) : number() };
+  },
   labels: { inputs: { op: "Operation" }, outputs: { value: "Result" } },
   execute({ inputs: { a, b, op } }) {
-    return { value: calculate(op, a, b).value };
+    const { value, kind, from, levels } = calculate(op, a, b);
+    return { value: kind ? createSound(kind, { from, levels }) : value };
   },
   display(context) {
     const op = instruments.sample(context, "op"), { print, sign = print, whole } = operations[op] ?? {};
     const { ports } = context, a = ports.a.value, b = ports.b.value;
+    const { kind, fault } = calculate(op, a, b), wave = value => isSound(value) ? instruments.ripple(value) : () => value;
+    const mixed = kind && (([x, y]) => t => operations[op].of(x(t), y(t)))([wave(a), wave(b)]);
     const strip = group => Object.entries(group).map(([name, { print }]) => [name, print]);
     return [
       instruments.calculation({
-        a, b, sign, unary: unary(op), result: context.output("value"),
-        fault: instruments.lacking(ports, ["op"]) ?? calculate(op, a, b).fault,
+        a, b, sign, unary: unary(op), result: mixed ?? context.output("value"),
+        fault: instruments.lacking(ports, ["op"]) ?? fault,
         format: whole ? "integer" : "default",
       }),
       instruments.sheets(context, "op", [

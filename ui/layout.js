@@ -167,6 +167,7 @@ const ui = (() => {
     flick: binding => ({ type: "flick", binding }),
     flip: binding => ({ type: "flip", binding }),
     increment: binding => ({ type: "increment", binding }),
+    device: binding => ({ type: "device", binding }),
     file(binding, { title = "Choose a file", filters = [] } = {}) {
       const word = /^\w+$/;
       if (typeof title !== "string" || !Array.isArray(filters) || !filters.every(([name, extensions]) =>

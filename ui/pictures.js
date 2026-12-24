@@ -32,5 +32,5 @@ function pictures() {
     }).children(fault ? [] : grips));
   }
 
-  return { picturePanel, extent };
+  return { picturePanel, complain, extent };
 }

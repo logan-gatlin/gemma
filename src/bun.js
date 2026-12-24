@@ -236,7 +236,7 @@ async function handle(request) {
       const parts = ["simulation", "io", "background", "items", "sound", "lists"].map(name => [name, script(name)]);
       dispatch = script("nodes")({
         ...Object.fromEntries(parts), pictures: script("pictures")(totalmem() / 4),
-        watch, api, probe, clocks, explain, Retold, Refused, seconds, defaultHz: arg.defaultHz, spawn: Bun.isMainThread && spawn,
+        watch, api, probe, clocks, explain, Retold, Refused, seconds, resolve, defaultHz: arg.defaultHz, spawn: Bun.isMainThread && spawn,
       });
       run(() => dispatch(["installUi", arg.ui, !!budget]));
       if (overlay) {

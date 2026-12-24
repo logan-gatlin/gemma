@@ -1,13 +1,18 @@
 use crate::editor;
-use gemma::{MediaBuffer, Project};
+use gemma::{
+    MediaBuffer, Project,
+    sound::{FILM, Sample},
+};
 use serde_json::Value;
 use std::{
     error::Error,
-    io::Write,
-    path::Path,
+    fs::{self, File},
+    io::{BufWriter, Write},
+    path::{Path, PathBuf},
     process::{Command, Stdio},
     time::Duration,
 };
+use tempfile::TempDir;
 
 type Failure = Box<dyn Error>;
 
@@ -106,8 +111,21 @@ impl<'a> Export<'a> {
         }
         let mut engine = project.engine(&graph)?;
         let mut plan = engine.compile(&graph)?;
+        if frames.is_empty() {
+            return Err("Expected at least one frame".into());
+        }
+        let target = Path::new(self.file);
+        if film && !self.overwrite && target.exists() {
+            return Err(format!("{} exists already. Use --force", self.file).into());
+        }
+        let time = |frame: u32| {
+            Duration::from_nanos(u64::from(frame) * 1_000_000_000 / u64::from(self.fps) + 1000)
+        };
+        let mut reel = film
+            .then(|| Reel::new(target, time(frames.start)))
+            .transpose()?;
+        let end = time(frames.end);
         let mut frames = frames.peekable();
-        frames.peek().ok_or("Expected at least one frame")?;
         let mut encoder = None;
         let mut dimensions = None;
         let write = if self.overwrite { "-y" } else { "-n" };
@@ -116,10 +134,7 @@ impl<'a> Export<'a> {
                 if !film && frames.peek().is_some() && !self.file.contains("%04d") {
                     return Err("For a sequence, include %04d in the PNG name".into());
                 }
-                let time = Duration::from_nanos(
-                    u64::from(frame) * 1_000_000_000 / u64::from(self.fps) + 1000,
-                );
-                let values = plan.run_at(time)?;
+                let values = plan.run_at(time(frame))?;
                 let picture = values
                     .get(self.node)
                     .and_then(|row| row.get(self.port))
@@ -150,21 +165,22 @@ impl<'a> Export<'a> {
                     "-v error {write} -f rawvideo -pix_fmt rgba -s {w}x{h} -r {} -i -",
                     self.fps
                 );
-                if film {
+                if let Some(reel) = &mut reel {
                     if encoder.is_none() {
                         let codec = format!(
                             "-vf scale={width}:{height}:out_color_matrix=bt709:out_range=tv,format=yuv420p \
                             -colorspace bt709 -color_primaries bt709 -color_trc bt709 -color_range tv \
                             -c:v libx264 -preset medium -crf 14 -movflags +faststart"
                         );
-                        encoder = Some(ffmpeg(&input, &codec, self.file)?);
+                        encoder = Some(ffmpeg(&input, &codec, &reel.picture())?);
                     }
+                    reel.record(&plan.sound())?;
                     let pipe = encoder.as_mut().and_then(|child| child.stdin.as_mut());
                     pipe.ok_or("ffmpeg takes no pictures")?.write_all(&pixels)?;
                 } else {
                     let file = self.file.replace("%04d", &format!("{frame:04}"));
                     let flags = format!("-vf scale={width}:{height} -frames:v 1 -update 1");
-                    let mut child = ffmpeg(&input, &flags, &file)?;
+                    let mut child = ffmpeg(&input, &flags, Path::new(&file))?;
                     let status = child
                         .stdin
                         .take()
@@ -180,13 +196,74 @@ impl<'a> Export<'a> {
             drop(child.stdin.take());
             let closed = finish(child);
             result?;
-            closed
+            closed?;
         } else {
-            result
+            result?;
         }
+        if let Some(mut reel) = reel {
+            reel.record(&plan.sound_until(end)?)?;
+            reel.develop(target)?;
+        }
+        Ok(())
     }
 }
-fn ffmpeg(input: &str, output: &str, file: &str) -> Result<std::process::Child, Failure> {
+
+struct Reel {
+    folder: TempDir,
+    sound: BufWriter<File>,
+    ahead: usize,
+    silent: bool,
+}
+
+impl Reel {
+    fn new(file: &Path, start: Duration) -> Result<Self, Failure> {
+        let folder = file.parent().filter(|folder| *folder != Path::new(""));
+        let folder = tempfile::Builder::new()
+            .prefix(".gemma-")
+            .tempdir_in(folder.unwrap_or(Path::new(".")))?;
+        Ok(Self {
+            sound: BufWriter::new(File::create(folder.path().join("sound"))?),
+            folder,
+            ahead: (start.as_secs_f64() * f64::from(FILM)) as usize,
+            silent: true,
+        })
+    }
+
+    fn picture(&self) -> PathBuf {
+        self.folder.path().join("picture.mp4")
+    }
+
+    fn record(&mut self, sound: &[Sample]) -> Result<(), Failure> {
+        let skip = self.ahead.min(sound.len());
+        self.ahead -= skip;
+        for value in sound[skip..].as_flattened() {
+            self.silent &= *value == 0.;
+            self.sound.write_all(&value.clamp(-1., 1.).to_le_bytes())?;
+        }
+        Ok(())
+    }
+
+    fn develop(mut self, file: &Path) -> Result<(), Failure> {
+        self.sound.flush()?;
+        if self.silent {
+            return Ok(fs::rename(self.picture(), file)?);
+        }
+        let from = format!("-f f32le -ac 2 -ar {FILM} -i");
+        let to = "-c:v copy -c:a aac -b:a 320k -movflags +faststart";
+        let both = Command::new("ffmpeg")
+            .args(["-v", "error", "-y", "-i"])
+            .arg(self.picture())
+            .args(from.split(' '))
+            .arg(self.folder.path().join("sound"))
+            .args(to.split(' '))
+            .arg(file)
+            .stdin(Stdio::null())
+            .spawn()?;
+        finish(both)
+    }
+}
+
+fn ffmpeg(input: &str, output: &str, file: &Path) -> Result<std::process::Child, Failure> {
     Ok(Command::new("ffmpeg")
         .args(input.split_whitespace().chain(output.split_whitespace()))
         .arg(file)

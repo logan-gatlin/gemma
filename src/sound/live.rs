@@ -1,10 +1,10 @@
 use super::{
     Beat, Id, Sample,
-    desk::{Book, Desk, Files, Span},
+    desk::{Book, Desk, Files, Part, Span},
     mixer::{Change, Mixer, Shot},
 };
 use rtrb::{Consumer, Producer, RingBuffer};
-use std::{collections::BTreeMap, sync::Arc};
+use std::{cell::RefCell, collections::BTreeMap, rc::Rc, sync::Arc};
 
 const CHANGES: usize = 4096;
 const FAR: f64 = 0.1;
@@ -92,7 +92,7 @@ pub struct Live {
 }
 
 impl Live {
-    pub fn new(rate: u32, block: u32, files: Files) -> (Self, Mixer) {
+    pub fn new(rate: u32, block: u32, files: Rc<RefCell<Files>>) -> (Self, Mixer) {
         let (changes, incoming) = RingBuffer::new(CHANGES);
         let (outgoing, spent) = RingBuffer::new(CHANGES);
         let live = Self {
@@ -110,10 +110,6 @@ impl Live {
             shots: 0,
         };
         (live, Mixer::new(rate, incoming, outgoing))
-    }
-
-    pub fn files(self) -> Files {
-        self.desk.files
     }
 
     fn send(&mut self, change: Change) {
@@ -142,7 +138,7 @@ impl Live {
         }
     }
 
-    pub fn beat(&mut self, beat: &Beat, book: &Book, due: f64, now: f64) -> Taps {
+    pub fn beat(&mut self, beat: &Beat, book: &Book, part: Part, due: f64, now: f64) -> Taps {
         let span = if self.playing {
             if !self.open {
                 self.timing.last = None;
@@ -159,9 +155,10 @@ impl Live {
         };
         let mut change = Change::default();
         if std::mem::replace(&mut self.begun, true) {
-            self.desk.beat(beat, span, &mut change);
+            self.desk.beat(beat, part, span, &mut change);
         } else {
-            self.desk.beat(&book.whole(beat.tick), span, &mut change);
+            let whole = book.whole(beat.tick);
+            self.desk.beat(&whole, part, span, &mut change);
         }
         self.beaten = now;
         if self.playing && !self.open {
@@ -208,8 +205,8 @@ pub fn drain(tap: &mut Consumer<Sample>) -> Vec<Sample> {
 pub struct Offline {
     live: Live,
     mixer: Mixer,
+    book: Book,
     per: f64,
-    start: Option<u64>,
     taps: BTreeMap<Id, Consumer<Sample>>,
     pub sound: Vec<Sample>,
 }
@@ -218,21 +215,20 @@ impl Offline {
     pub fn new(rate: u32, ticks_per_second: u32) -> Self {
         let mut files = Files::default();
         files.patient = true;
-        let (live, mut mixer) = Live::new(rate, 0, files);
+        let (live, mut mixer) = Live::new(rate, 0, Rc::new(RefCell::new(files)));
         mixer.open();
         Self {
             live,
             mixer,
+            book: Book::default(),
             per: f64::from(rate) / f64::from(ticks_per_second),
-            start: None,
             taps: BTreeMap::new(),
             sound: vec![],
         }
     }
 
     pub fn listen(&mut self, beat: &Beat) -> Vec<(Id, Vec<Sample>)> {
-        let start = *self.start.get_or_insert(beat.tick);
-        let to = beat.tick.saturating_sub(start) as f64 * self.per;
+        let to = beat.tick as f64 * self.per;
         let from = to - self.per;
         let glide = self
             .per
@@ -244,22 +240,28 @@ impl Offline {
             end: to as u64,
         };
         let mut change = Change::default();
-        self.live.desk.beat(beat, span, &mut change);
+        self.book.note(beat);
+        let part = self.book.part();
+        self.live.desk.beat(beat, part, span, &mut change);
         let taps = self.live.desk.listen(&mut change);
         self.live.send(change);
-        let frames = span.end.saturating_sub(self.mixer.now());
         for (id, tap) in taps {
             match tap {
                 Some(tap) => self.taps.insert(id, tap),
                 None => self.taps.remove(&id),
             };
         }
-        let old = self.sound.len();
-        self.sound.resize(old + frames as usize, [0.; 2]);
-        self.mixer.render(&mut self.sound[old..]);
+        self.run(span.end);
         self.taps
             .iter_mut()
             .map(|(id, tap)| (*id, drain(tap)))
             .collect()
+    }
+
+    pub fn run(&mut self, until: u64) {
+        let frames = until.saturating_sub(self.mixer.now());
+        let old = self.sound.len();
+        self.sound.resize(old + frames as usize, [0.; 2]);
+        self.mixer.render(&mut self.sound[old..]);
     }
 }

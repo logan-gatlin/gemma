@@ -1,0 +1,14 @@
+{
+  "sound": {
+    "playing": {"config": {"path": "tests/sounds/beat.opus"}, "at": 1.3},
+    "loop": {"config": {"path": "tests/sounds/beat.opus", "loop": true}, "inputs": {"position": 7.3}, "at": 0.5},
+    "ended": {"config": {"path": "tests/sounds/beat.opus"}, "at": 30},
+    "wired": {"inputs": {"path": "tests/sounds/beat.opus", "position": 0.4, "loop": false}, "open": true, "at": 0.5},
+    "missing": {"config": {"path": "tests/sounds/gone.wav"}, "at": 0.5, "error": "There is no such file"},
+    "strange": {"config": {"path": "tests/images/cutout.png"}, "at": 0.5, "error": "This file is not a sound"}
+  },
+  "speaker": {
+    "wired": {"inputs": {"sound0": {"node": "@gemma/sound#sound", "port": "sound", "config": {"path": "tests/sounds/beat.opus"}}}, "at": 0.5},
+    "several": {"config": {"device": "USB Audio Interface Analog Stereo"}, "inputs": {"sound0": {"node": "@gemma/sound#sound", "port": "sound", "config": {"path": "tests/sounds/beat.opus"}}, "sound1": {"node": "@gemma/sound#sound", "port": "sound", "config": {"path": "tests/sounds/chirp.webm"}}, "sound2": {"node": "@gemma/sound#sound", "port": "sound"}, "sound3": {"node": "@gemma/sound#sound", "port": "sound"}, "sound4": {"node": "@gemma/sound#sound", "port": "sound"}}, "at": 0.5}
+  }
+}

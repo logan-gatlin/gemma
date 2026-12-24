@@ -133,8 +133,10 @@
           (step.def.background && (!compiled || step.def.remembers)) ||
           (delay !== undefined && (step.wired.has(delay) || step.locals[delay] !== 0));
       }
-      this.speakers = plan.values().filter(step => step.def.speaker !== undefined).toArray();
-      this.history = this.demand(this.speakers.map(step => step.id), false);
+      this.speakers = plan.values().filter(step => step.def.speaker).toArray();
+      const ears = compiled ? plan.values().filter(step => JSON.stringify(step.shapes).includes('"sound"')).toArray() : [];
+      this.sounds = this.speakers.length + ears.length > 0;
+      this.history = this.demand([...this.speakers, ...ears].map(step => step.id), false);
       this.state = initialState();
       if (prior) this.reuse(prior);
     }
@@ -228,7 +230,7 @@
     continuous(groups, samples) {
       return groups.some(group => group.some(({ id, def, timeout, media }) => timeout ? timeout.waiting
         : def.everyTick && !samples.get(id)?.rest || !!def.connect || media.timed || !!samples.get(id)?.timed || !!samples.get(id)?.passing ||
-          def.speaker !== undefined && samples.get(id)?.value?.[def.speaker] != null));
+          !!samples.get(id)?.played));
     }
 
     glance(id) {
@@ -265,7 +267,7 @@
       if (steps) {
         state.observed = state.previews = undefined;
       }
-      if ((observe || state.edited || (!steps && base.observed)) && state.tick >= 0)
+      if ((observe && state.tick === target || state.edited || (!steps && base.observed)) && state.tick >= 0)
         this.observe(state, strict, groups);
       const active = awake || state.delays.size || state.tick < 0 || (state.edited && this.history.length) ||
         this.continuous(groups, state.observed ?? state.samples);

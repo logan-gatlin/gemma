@@ -1,22 +1,29 @@
 mod clip;
 mod desk;
+mod devices;
 mod edits;
 mod kernel;
 mod live;
+mod matroska;
 mod mixer;
+mod opus;
 mod output;
+mod scout;
 #[cfg(test)]
 mod tests;
 
 pub use clip::{Recording, decode};
+pub use devices::outputs;
 pub use live::Offline;
 pub use output::{Session, click, end};
+pub use scout::{Fact, Scout};
 
 use serde::Deserialize;
-use std::path::PathBuf;
+use std::{collections::BTreeMap, path::PathBuf};
 
 pub type Sample = [f32; 2];
 pub type Id = u32;
+pub const FILM: u32 = 48_000;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -39,7 +46,7 @@ pub enum Pass {
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(tag = "kind", rename_all = "lowercase", deny_unknown_fields)]
 pub enum Voice {
-    Clip { file: PathBuf },
+    Clip { file: PathBuf, turn: u32 },
     Tone { tone: Tone },
     Mix { from: Vec<Id> },
     Product { from: Vec<Id> },
@@ -76,6 +83,6 @@ pub struct Beat {
     pub set: Vec<(Id, Voice, Vec<Option<f64>>)>,
     pub turn: Vec<(Id, usize, Option<f64>)>,
     pub drop: Vec<Id>,
-    pub heard: Option<Vec<Id>>,
+    pub heard: Option<BTreeMap<String, Vec<Id>>>,
     pub tapped: Option<Vec<Id>>,
 }

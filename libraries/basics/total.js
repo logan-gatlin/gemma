@@ -1,4 +1,4 @@
-import { array, boolean, choice, instruments, itemOf, lengthOf, literal, number, sound, string, struct, texture, ui, union, vector, withGaps } from "@gemma/core";
+import { array, boolean, choice, createSound, instruments, itemOf, lengthOf, literal, number, sound, string, struct, texture, ui, union, vector, withGaps } from "@gemma/core";
 
 const numeric = [number(), vector(2), vector(3), vector(4)];
 const countable = [string(), boolean(), texture(), sound(), struct({})];
@@ -11,6 +11,7 @@ const ways = {
   Count: null,
 };
 const measured = value => typeof value === "number" || Array.isArray(value);
+const isSound = value => value?.sound !== undefined;
 const each = (a, b, of) => Array.isArray(a) ? a.map((n, i) => of(n, b[i])) : of(a, b);
 const finite = value => [value].flat().every(Number.isFinite);
 
@@ -24,6 +25,18 @@ function add(list, way, none) {
     return way === "Mean" ? each(held, held, n => n / count) : held;
   });
   return { value: way === "Count" ? count : running.findLast(value => value !== null) ?? (way === "Sum" ? none : null), running };
+}
+
+function mix(list, way) {
+  const sounds = list.filter(Boolean), level = way === "Mean" ? 1 / sounds.length : 1;
+  let held = null, count = 0;
+  const running = list.map(value => {
+    if (value === null) return null;
+    count++;
+    held = held === null ? value : createSound("mix", { from: [held, value] });
+    return way === "Mean" ? createSound("mix", { from: [held], levels: [1 / count] }) : held;
+  });
+  return { value: sounds.length ? createSound("mix", { from: sounds, levels: sounds.map(() => level) }) : null, running: withGaps(running) };
 }
 
 const width = 236, height = 104, edge = 9, base = height - 12, tones = ["#ff8f7d", "#7de39a", "#7db8ff", "#d9b3ff"];
@@ -71,11 +84,25 @@ function graph(list, running, way) {
   });
 }
 
+function lanes(list) {
+  const sounds = list.filter(Boolean), shown = sounds.slice(0, 24), step = (height - 12) / shown.length;
+  return instruments.face(width, height, p => {
+    p.well(0, 0, width, height);
+    shown.forEach((value, i) => p.wave(instruments.ripple(value), edge, 6 + (i + 0.5) * step, width - 2 * edge, Math.min(44, 1.5 * step),
+      tones[i % tones.length], shown.length > 8 ? 1 : 1.6));
+  });
+}
+
+function together(list, way) {
+  const waves = list.filter(Boolean).map(instruments.ripple), level = way === "Mean" ? 1 / waves.length : 1;
+  return t => level * waves.reduce((sum, wave) => sum + wave(t), 0);
+}
+
 export default {
   name: "Total", accent: "#8fc7ff",
-  description: "Make one number from a list of numbers",
+  description: "Make one number from a list of numbers, or one sound from many",
   tags: ["sum", "add", "mean", "average", "min", "minimum", "least", "smallest", "max", "maximum", "greatest", "largest", "count", "length", "size",
-    "running total", "cumulative", "reduce", "center", "array", "list"],
+    "running total", "cumulative", "reduce", "center", "array", "list", "sound", "mix", "mixer"],
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
     <path d="M13.8 5V3H4.2l5 6-5 6h9.6v-2"/>
   </svg>`,
@@ -84,11 +111,12 @@ export default {
   inputs: { list: array(union(...numeric, ...countable, literal(null))) },
   outputs({ shapes: { list }, config, connected }) {
     const item = connected.includes("list") && config.way !== "Count" ? itemOf(list) : number();
-    const value = (item.union ?? [item]).every(shape => shape === "number" || shape.items === "number") ? item : number();
+    const value = item === sound() || (item.union ?? [item]).every(shape => shape === "number" || shape.items === "number") ? item : number();
     return { value, running: array(value, lengthOf(list)) };
   },
   labels: ({ config }) => ({ outputs: { value: config.way, running: "So far" } }),
   execute({ inputs: { list }, config: { way }, shapes }) {
+    if (list && itemOf(shapes.list) === sound() && ["Sum", "Mean"].includes(way)) return mix(list, way);
     if (!list || way !== "Count" && !list.every(value => value === null || measured(value))) return null;
     const item = itemOf(shapes.list), { value, running } = add(list, way, item.items ? Array(item.length).fill(0) : 0);
     if (value !== null && !finite(value)) return null;
@@ -96,10 +124,11 @@ export default {
   },
   display(context) {
     const list = context.ports.list.value, value = context.output("value"), { way } = context.config;
-    const panel = graph(list, context.output("running"), way);
+    const mixed = value !== null && isSound(value), panel = mixed ? lanes(list) : graph(list, context.output("running"), way);
     const result = instruments.plate(44, p => {
       p.well(0, 0, width, 44);
-      if (Array.isArray(value)) value.forEach((n, i) => p.number(n, { x: 10 + i * (width - 14) / value.length, y: 22, width: (width - 14) / value.length - 6, size: 15, digits: 5, color: tones[i] }));
+      if (mixed) p.wave(together(list, way), 12, 22, width - 24, 34, instruments.mint, 2);
+      else if (Array.isArray(value)) value.forEach((n, i) => p.number(n, { x: 10 + i * (width - 14) / value.length, y: 22, width: (width - 14) / value.length - 6, size: 15, digits: 5, color: tones[i] }));
       else p.number(value, { x: 12, y: 22, width: width - 24, size: 24, digits: 10, format: way === "Count" ? "integer" : "default" });
     }, width);
     return [

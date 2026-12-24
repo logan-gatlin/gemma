@@ -65,6 +65,7 @@ const WINDOW: Duration = Duration::from_millis(8);
 const PATIENCE: Duration = Duration::from_millis(250);
 const SHORT: Duration = Duration::from_millis(60);
 const SETTLE: Duration = Duration::from_secs(10);
+const OPENING: Duration = Duration::from_secs(1);
 const SUSTAINED: Duration = Duration::from_secs(3);
 const RESULTS: Duration = Duration::from_millis(16);
 
@@ -301,6 +302,9 @@ impl Playback {
                     let progress = live.advance_to(time, 250).map_err(|e| e.to_string())?;
                     self.observe(now, progress);
                     if progress.reached {
+                        if live.open_files(OPENING) {
+                            continue;
+                        }
                         break;
                     }
                     if progress.running > 0 && !patience.is_zero() {

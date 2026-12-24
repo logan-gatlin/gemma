@@ -8,6 +8,7 @@ use super::{
 use crate::editor::{
     catalog::Destination,
     clipboard::Transfer,
+    controls::Target,
     history::Way,
     playback::Command,
     stash::{Fit, Goal, Saved},
@@ -32,6 +33,7 @@ pub(super) enum Whose {
     Canvas,
     Cards(Vec<String>),
     Thing(Thing),
+    Device(Target, Vec<String>),
 }
 
 struct Rates {
@@ -82,6 +84,7 @@ pub(super) enum Item {
     Copy(PathBuf),
     Folder(PathBuf),
     Remove(Thing),
+    Device(Target, String),
 }
 
 impl Item {
@@ -145,7 +148,7 @@ impl Choice {
         }
     }
 
-    fn icon(self, icon: &'static str) -> Self {
+    pub fn icon(self, icon: &'static str) -> Self {
         let icon = Some(icon);
         Self { icon, ..self }
     }
@@ -349,6 +352,7 @@ impl Editor {
             Whose::Canvas => self.canvas_lines(cx),
             Whose::Cards(cards) => self.card_lines(cards),
             Whose::Thing(thing) => self.thing_lines(thing, cx),
+            Whose::Device(target, found) => self.device_lines(target, found),
         }
     }
 
@@ -557,6 +561,10 @@ impl Editor {
             Item::Copy(project) => self.copy_project(project, at, cx),
             Item::Folder(path) => cx.reveal_path(&path),
             Item::Remove(thing) => self.throw_away(thing, at, cx),
+            Item::Device(target, name) => {
+                self.worker
+                    .set_field(&target.node, &target.key, name.into());
+            }
         }
         cx.notify();
     }

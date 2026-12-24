@@ -6,9 +6,11 @@ use super::{
     mixer::Mixer,
 };
 use std::{
+    cell::RefCell,
     f64::consts::TAU,
     io::Cursor,
     path::{Path, PathBuf},
+    rc::Rc,
 };
 
 const RATE: u32 = 48_000;
@@ -56,6 +58,7 @@ impl Rig {
     fn new() -> Self {
         let mut files = Files::default();
         files.patient = true;
+        let files = Rc::new(RefCell::new(files));
         let (mut live, mixer) = Live::new(RATE, BLOCK as u32, files);
         live.play(120.);
         Self {
@@ -81,7 +84,8 @@ impl Rig {
         self.until(arrives);
         self.book.note(&beat);
         let due = (beat.tick * TICK) as f64;
-        self.live.beat(&beat, &self.book, due, self.clock);
+        let part = self.book.part();
+        self.live.beat(&beat, &self.book, part, due, self.clock);
     }
 }
 
@@ -129,6 +133,7 @@ mod allocations {
 fn clip(file: &Path) -> Voice {
     Voice::Clip {
         file: file.to_owned(),
+        turn: 0,
     }
 }
 
@@ -139,7 +144,7 @@ fn start(tick: u64, voices: Vec<(u32, Voice, Vec<f64>)>, heard: u32) -> Beat {
             .into_iter()
             .map(|(id, voice, numbers)| (id, voice, numbers.into_iter().map(Some).collect()))
             .collect(),
-        heard: Some(vec![heard]),
+        heard: Some([(String::new(), vec![heard])].into()),
         ..Beat::default()
     }
 }
@@ -264,7 +269,7 @@ fn an_edit_fades_in_and_out() {
             120 => start(120, vec![], 1),
             180 => Beat {
                 tick: 180,
-                heard: Some(vec![]),
+                heard: Some(Default::default()),
                 drop: vec![1, 2],
                 ..Beat::default()
             },

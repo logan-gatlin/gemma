@@ -12,7 +12,8 @@
     "@gemma/math": "workspace:*",
     "@gemma/motion": "workspace:*",
     "@gemma/scene": "workspace:*",
-    "@gemma/signals": "workspace:*"
+    "@gemma/signals": "workspace:*",
+    "@gemma/sound": "workspace:*"
   },
   "trustedDependencies": []
 }

@@ -37,9 +37,16 @@ function goods() {
     return value.length + (value.length === 1 ? " item" : " items");
   }
 
+  const heard = value => value?.sound !== undefined;
+  function ripple({ voice }) {
+    const part = k => (voice * k) % 1, [a, b, c] = [part(0.618034), part(0.754878), part(0.56984)];
+    return t => 0.8 * Math.sqrt(Math.sin(Math.PI * t)) *
+      (0.6 * Math.sin(2 * Math.PI * ((2.2 + 2.6 * b) * t + a)) + 0.4 * Math.sin(2 * Math.PI * ((8 + 5 * c) * t + b)));
+  }
+
   function chipWidth(list, kind) {
     const first = list?.find(value => value !== null);
-    return typeof first === "string" || typeof first === "object" && !first?.texture && !isColor(first, kind) ? 52 : 34;
+    return typeof first === "string" || typeof first === "object" && !first?.texture && !heard(first) && !isColor(first, kind) ? 52 : 34;
   }
 
   const styles = [[6, false, 12], [4, false, 8], [3, false, 5], [3, true, 3], [2, true, 2]].map(([digits, bare, letters]) => ({ digits, bare, letters }));
@@ -72,12 +79,19 @@ function goods() {
       draw.rect(x + 0.5, y + 0.5, width - 1, height - 1, { radius: 2.5, stroke: "#ffffff" + see(0.45 * opacity), strokeWidth: 1 });
     }
 
+    function wave(of, x, y, width, height, color, weight = 1.6) {
+      const count = Math.max(12, Math.round(width / 2.5));
+      const at = i => `${(x + width * i / count).toFixed(1)} ${(y - height / 2 * Math.max(-1, Math.min(1, of(i / count)))).toFixed(1)}`;
+      p.path("M" + Array.from({ length: count + 1 }, (_, i) => at(i)).join("L"), color, weight);
+    }
+
     function value(value, { x, y, width, size = 18, height = 1.3 * size, color, digits, shape }) {
       const { tone, dim, red } = instruments, box = [x, y - height / 2, width, height];
       const ink = value == null ? color ? color + "80" : dim : broken(value) ? red : color ?? tone(value);
       if (Number.isFinite(value)) return p.number(value, { x, y, width, size, digits, color: ink });
       if (pictured(value)) return picture(value, ...box, { align: "end", backed: true });
       if (isColor(value, shape)) return swatch(value, ...box);
+      if (heard(value)) return wave(ripple(value), x, y, width, height, ink);
       const room = isVector(value) ? (width + 6) / value.length - 6 : 0, places = Math.min(6, Math.floor(room / 6.5 - 0.35));
       if (places > 2 && value.every(n => Math.abs(n) < 10 ** (places - (n < 0))))
         return value.forEach((n, i) => p.number(n, { x: x + i * (room + 6), y, width: room, size, digits: places, color: ink }));
@@ -85,11 +99,11 @@ function goods() {
       const name = names.find(name => least * measure(name) <= width) ?? names.at(-1), type = Math.max(least, Math.min(0.9 * size, width / measure(name)));
       p.text(x + width, y + 0.36 * type, name, ink, type, "end", width);
     }
-    return { picture, swatch, value };
+    return { picture, swatch, wave, value };
   }
 
   function tray(width, height, items, kind, back, front) {
-    const written = new Map(), plain = items.filter(({ value }) => value != null && !isColor(value, kind) && !pictured(value));
+    const written = new Map(), plain = items.filter(({ value }) => value != null && !isColor(value, kind) && !pictured(value) && !heard(value));
     for (const group of Map.groupBy(plain, item => item.width).values()) {
       const { names, size } = fit(group.map(({ value }) => value), group[0].width - 6, 0.5 * group[0].height, kind);
       group.forEach((item, i) => written.set(item, [names[i], size]));
@@ -110,6 +124,7 @@ function goods() {
         }
         p.draw.rect(...box, { radius: 3, fill: card + alpha, shadow });
         if (pictured(value)) p.picture(value, x - w / 2 + 2, y - h / 2 + 2, w - 4, h - 4, { opacity });
+        else if (heard(value)) p.wave(ripple(value), x - w / 2 + 4, y, w - 8, 0.8 * h, print + alpha, 1.2);
         else {
           const [name, size] = written.get(item);
           p.text(x, y + 0.36 * size, name, print + alpha, size, "middle", w - 2);
@@ -119,5 +134,5 @@ function goods() {
     }).overflowHidden();
   }
 
-  return { caption, measure, chipWidth, tray, on };
+  return { caption, measure, chipWidth, heard, ripple, tray, on };
 }

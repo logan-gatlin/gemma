@@ -83,12 +83,15 @@ function relays(pathPoint, glow) {
       const { line, text } = p;
       p.well(0, 0, width, height);
       line(12, rule, right, rule, dim, 1.4);
-      const figure = { x: 58, width: right - 58, size: 18, digits: 10 };
-      p.number(a, { ...figure, y: rows[0], color: mint });
-      if (!unary) p.number(b, { ...figure, y: rows[1], color: mint });
+      const figure = { x: 58, width: right - 58, size: 18, digits: 10, color: mint };
+      const from = sign.length > 1 ? 72 : 40, wave = (of, y, height, weight) => p.wave(of, from, y, right - from, height, mint, weight);
+      const show = (value, y) => instruments.heard(value) ? wave(instruments.ripple(value), y, 25) : p.number(value, { ...figure, y });
+      show(a, rows[0]);
+      if (!unary) show(b, rows[1]);
       const caret = sign === "^";
       text(12, rows[unary ? 0 : 1] + (caret ? 11 : 6), sign, amber, caret ? 25 : sign.length > 1 ? 15 : 20, "start");
       if (fault) text(right, total + 5, fault, low, 14, "end", right - 12);
+      else if (typeof result === "function") wave(result, total, 42, 2);
       else p.number(result, { x: 12, width: right - 12, y: total, size: 28, digits: 10, format, color: mint });
       const h = instruments.travel("shutter", unary ? 32 : 0);
       if (h > 0.5) p.shutter(3, rows[1] - 16, width - 6, h);

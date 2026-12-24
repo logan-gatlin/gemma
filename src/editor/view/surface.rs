@@ -252,6 +252,10 @@ impl Tree<'_> {
                         this.choose_file(target.clone(), title, filters, window, cx);
                         return;
                     }
+                    if let Press::Device { .. } = &action {
+                        this.choose_device(target.clone(), window, cx);
+                        return;
+                    }
                     let next = match &action {
                         Press::Set { value, .. } => {
                             this.controls.sliding = Some((target.clone(), Instant::now()));
@@ -265,7 +269,9 @@ impl Tree<'_> {
                         Press::Increment { .. } => {
                             old.as_i64().unwrap_or_default().saturating_add(1).into()
                         }
-                        Press::File { .. } | Press::Action { .. } => unreachable!(),
+                        Press::File { .. } | Press::Device { .. } | Press::Action { .. } => {
+                            unreachable!()
+                        }
                     };
                     this.worker.set_field(&target.node, &target.key, next);
                     cx.notify();

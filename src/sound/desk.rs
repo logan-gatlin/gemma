@@ -5,8 +5,10 @@ use super::{
 };
 use rtrb::{Consumer, RingBuffer};
 use std::{
+    cell::RefCell,
     collections::{BTreeMap, HashMap, HashSet},
     path::{Path, PathBuf},
+    rc::Rc,
     sync::{Arc, mpsc},
     thread,
 };
@@ -34,13 +36,13 @@ enum File {
 
 #[derive(Default)]
 pub struct Files {
-    known: HashMap<PathBuf, File>,
+    known: HashMap<PathBuf, (u32, File)>,
     pub patient: bool,
 }
 
 impl Files {
-    fn get(&mut self, path: &Path) -> Option<&Opened> {
-        if !self.known.contains_key(path) {
+    fn get(&mut self, path: &Path, turn: u32) -> Option<&Opened> {
+        if self.known.get(path).is_none_or(|(known, _)| *known != turn) {
             let file = if self.patient {
                 File::Open(Recording::open(path))
             } else {
@@ -53,9 +55,9 @@ impl Files {
                     });
                 File::Opening(rx)
             };
-            self.known.insert(path.to_owned(), file);
+            self.known.insert(path.to_owned(), (turn, file));
         }
-        let file = self.known.get_mut(path)?;
+        let (_, file) = self.known.get_mut(path)?;
         if let File::Opening(rx) = file {
             *file = match rx.try_recv() {
                 Ok(opened) => File::Open(opened),
@@ -73,6 +75,12 @@ impl Files {
 #[derive(Default)]
 pub struct Book {
     pub voices: BTreeMap<Id, (Voice, Vec<Option<f64>>)>,
+    pub heard: BTreeMap<String, Vec<Id>>,
+    pub tapped: Vec<Id>,
+}
+
+#[derive(Default)]
+pub struct Part {
     pub heard: Vec<Id>,
     pub tapped: Vec<Id>,
 }
@@ -102,6 +110,13 @@ impl Book {
         }
     }
 
+    pub fn part(&self) -> Part {
+        Part {
+            heard: self.heard.values().flatten().copied().collect(),
+            tapped: self.tapped.clone(),
+        }
+    }
+
     pub fn whole(&self, tick: u64) -> Beat {
         Beat {
             tick,
@@ -110,8 +125,6 @@ impl Book {
                 .iter()
                 .map(|(id, (voice, numbers))| (*id, voice.clone(), numbers.clone()))
                 .collect(),
-            heard: Some(self.heard.clone()),
-            tapped: Some(self.tapped.clone()),
             ..Beat::default()
         }
     }
@@ -149,7 +162,7 @@ struct Place {
 
 pub struct Desk {
     rate: f64,
-    pub files: Files,
+    files: Rc<RefCell<Files>>,
     seats: BTreeMap<Id, Seat>,
     places: Vec<Option<Place>>,
     room: usize,
@@ -376,7 +389,7 @@ impl Reel {
 }
 
 impl Desk {
-    pub fn new(rate: u32, files: Files) -> Self {
+    pub fn new(rate: u32, files: Rc<RefCell<Files>>) -> Self {
         Self {
             rate: f64::from(rate),
             files,
@@ -403,8 +416,9 @@ impl Desk {
     fn make(&mut self, slot: u32, voice: &Voice, numbers: &[Option<f64>]) -> Option<Kind> {
         let number = |which| seconds(numbers, which) as f32;
         Some(match voice {
-            Voice::Clip { file } => {
-                let recording = self.files.get(file)?.as_ref().ok()?.clone();
+            Voice::Clip { file, turn } => {
+                let mut files = self.files.borrow_mut();
+                let recording = files.get(file, *turn)?.as_ref().ok()?.clone();
                 let clip = Clip::new(f64::from(recording.rate), recording.frames as i64);
                 let place = self.places[slot as usize].as_mut()?;
                 place.reel = Some(Reel::new(recording));
@@ -424,7 +438,7 @@ impl Desk {
         })
     }
 
-    pub fn beat(&mut self, beat: &Beat, span: Span, change: &mut Change) {
+    pub fn beat(&mut self, beat: &Beat, part: Part, span: Span, change: &mut Change) {
         self.turn += 1;
         (change.at, change.end) = (span.at, span.end);
         let gone = span.end + u64::from(FADE);
@@ -435,11 +449,9 @@ impl Desk {
             }
             self.outs.clear();
         }
-        if let Some(heard) = &beat.heard {
-            self.outs.clone_from(heard);
-        }
         let mut moved =
-            beat.afresh || beat.heard.is_some() || !beat.drop.is_empty() || !beat.set.is_empty();
+            beat.afresh || part.heard != self.outs || !beat.drop.is_empty() || !beat.set.is_empty();
+        self.outs = part.heard;
         for id in &beat.drop {
             if let Some(seat) = self.seats.remove(id) {
                 self.leave(seat.slot, gone);
@@ -491,11 +503,9 @@ impl Desk {
         if moved || dead {
             self.wire(span, &fresh, change);
         }
-        if let Some(tapped) = &beat.tapped {
-            self.tapped.retain(|id, _| tapped.contains(id));
-            for id in tapped {
-                self.tapped.entry(*id).or_insert(NOWHERE);
-            }
+        self.tapped.retain(|id, _| part.tapped.contains(id));
+        for id in part.tapped {
+            self.tapped.entry(id).or_insert(NOWHERE);
         }
         let mut reels = vec![];
         for seat in self.seats.values() {
@@ -555,8 +565,8 @@ impl Desk {
             let empty = self.places[seat.slot as usize]
                 .as_ref()
                 .is_some_and(|place| place.reel.is_none());
-            if let (true, Voice::Clip { file }) = (empty, &seat.voice)
-                && let Some(Ok(_)) = self.files.get(file)
+            if let (true, Voice::Clip { file, turn }) = (empty, &seat.voice)
+                && let Some(Ok(_)) = self.files.borrow_mut().get(file, *turn)
             {
                 waiting.push((*id, seat.voice.clone()));
             }
@@ -693,6 +703,7 @@ impl Desk {
     }
 
     pub fn supply(&mut self, now: f64, change: &mut Change) {
+        let patient = self.files.borrow().patient;
         for (slot, place) in self.places.iter_mut().enumerate() {
             if let Some(Place {
                 reel: Some(reel),
@@ -700,7 +711,6 @@ impl Desk {
                 ..
             }) = place
             {
-                let patient = self.files.patient;
                 reel.supply(slot as u32, now, self.rate, patient, self.turn, change);
             }
         }

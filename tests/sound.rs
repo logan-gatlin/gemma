@@ -1,9 +1,14 @@
 use gemma::{
     Engine, Graph, LiveGraph,
-    sound::{Beat, Id, Offline, Voice},
+    sound::{Beat, Id, Offline, Recording, Voice},
 };
 use serde_json::{Value, json};
-use std::{fs, time::Duration};
+use std::{
+    f64::consts::TAU,
+    fs,
+    path::Path,
+    time::{Duration, Instant},
+};
 
 const NODES: &[(&str, &str)] = &[
     (
@@ -19,8 +24,11 @@ const NODES: &[(&str, &str)] = &[
     ),
     (
         "speaker",
-        "inputs: { sounds: union(sound(), array(sound())) }, outputs: { sound: sound() }, speaker: 'sound',
-        execute: ({ inputs: { sounds } }) => ({ sound: sounds && createSound('mix', { from: sounds }) })",
+        "inputs: { sounds: union(sound(), array(sound())) }, speaker: true,
+        execute({ inputs: { sounds }, play }) {
+            if (sounds) play(createSound('mix', { from: sounds }));
+            return {};
+        }",
     ),
     (
         "gate",
@@ -46,6 +54,16 @@ const NODES: &[(&str, &str)] = &[
         "inputs: { sound: sound() }, execute() { appendFileSync('log', 'x'); return {}; }",
     ),
     (
+        "clip",
+        "config: { path: 'tune.wav' }, outputs: { sound: sound(), length: number() },
+        execute({ config: { path }, openSound, report }) {
+            const file = openSound(path);
+            if (!file) return null;
+            report(file.shape);
+            return { sound: createSound('clip', { file: path, position: performance.now() / 1000 }), length: file.seconds };
+        }",
+    ),
+    (
         "ear",
         "inputs: { sound: sound() }, outputs: { peak: number() },
         execute({ inputs: { sound }, listen }) {
@@ -53,6 +71,34 @@ const NODES: &[(&str, &str)] = &[
         }",
     ),
 ];
+
+fn wav(path: &Path, frames: u32, sound: impl Fn(u32) -> f32) {
+    let [riff, wave, about, data] =
+        [b"RIFF", b"WAVE", b"fmt ", b"data"].map(|w| u32::from_le_bytes(*w));
+    let bytes = frames * 8;
+    let head = [
+        riff,
+        bytes + 36,
+        wave,
+        about,
+        16,
+        3 | 2 << 16,
+        48_000,
+        384_000,
+        8 | 32 << 16,
+        data,
+        bytes,
+    ];
+    let mut file: Vec<u8> = head.iter().flat_map(|word| word.to_le_bytes()).collect();
+    for i in 0..frames {
+        file.extend([sound(i).to_le_bytes(); 2].concat());
+    }
+    fs::write(path, file).unwrap();
+}
+
+fn count(i: u32) -> f32 {
+    (i % 65_536 + 1) as f32 / 65_536.
+}
 
 struct Lab {
     folder: tempfile::TempDir,
@@ -79,20 +125,29 @@ fn graph(nodes: Value, wires: &[&str]) -> Graph {
         .unwrap()
 }
 
+fn engine(folder: &Path) -> Engine {
+    let prelude = include_str!("../src/prelude.js");
+    let budget = Some(Duration::from_secs(1));
+    let mut engine = Engine::in_project(folder, prelude, budget).unwrap();
+    for (kind, body) in NODES {
+        let source =
+            format!("import {{ appendFileSync }} from 'node:fs'; export default {{ {body} }}");
+        engine.register_at(kind, &source, None).unwrap();
+    }
+    engine
+}
+
 impl Lab {
     fn new(nodes: Value, wires: &[&str]) -> Self {
         let folder = tempfile::tempdir_in("target").unwrap();
-        let prelude = include_str!("../src/prelude.js");
-        let budget = Some(Duration::from_secs(1));
-        let mut engine = Engine::in_project(folder.path(), prelude, budget).unwrap();
-        for (kind, body) in NODES {
-            let source =
-                format!("import {{ appendFileSync }} from 'node:fs'; export default {{ {body} }}");
-            engine.register_at(kind, &source, None).unwrap();
-        }
-        let live = engine.live(&graph(nodes, wires)).unwrap();
+        let live = engine(folder.path()).live(&graph(nodes, wires)).unwrap();
         let tick = 0;
         Self { folder, live, tick }
+    }
+
+    fn look(&mut self, id: &str) {
+        let time = Duration::from_secs_f64(f64::from(self.tick - 1) / 120. + 1e-6);
+        self.live.refresh_at(&[id.into()], time).unwrap();
     }
 
     fn step(&mut self) -> Beat {
@@ -203,10 +258,113 @@ fn a_node_hears_what_was_played() {
         let beat = lab.step();
         let heard = film.listen(&beat);
         lab.live.hear(48_000, heard);
-        let time = Duration::from_secs_f64(f64::from(lab.tick - 1) / 120. + 1e-6);
-        lab.live.refresh_at(&["ear".into()], time).unwrap();
+        lab.look("ear");
         peaks.push(lab.live.results()["ear"]["peak"].as_f64().unwrap());
     }
     assert_eq!(peaks[..2], [0., 0.]);
     assert!(peaks[4..].iter().all(|peak| *peak > 0.99), "{peaks:?}");
+}
+
+#[test]
+fn a_file_opens_beside_the_ticks_and_again_when_it_changes() {
+    let mut lab = Lab::new(
+        json!({"clip": ["clip"], "out": ["speaker"]}),
+        &["clip.sound > out.sounds"],
+    );
+    let path = lab.folder.path().join("tune.wav");
+    let clip = |beat: Beat| {
+        beat.set.into_iter().find_map(|(_, voice, _)| match voice {
+            Voice::Clip { turn, .. } => Some(turn),
+            _ => None,
+        })
+    };
+    let mut wait = |file: &dyn Fn(&mut Lab) -> bool| {
+        let start = Instant::now();
+        while !file(&mut lab) {
+            assert!(start.elapsed() < Duration::from_secs(20));
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    };
+    let result = |lab: &mut Lab, key: &str| {
+        lab.look("clip");
+        match key {
+            "error" => lab.live.errors().get("clip").cloned().unwrap_or_default(),
+            _ => lab.live.results()["clip"][key].to_string(),
+        }
+    };
+    wait(&|lab| {
+        lab.step();
+        result(lab, "error").contains("There is no such file: tune.wav")
+    });
+    wav(&path, 24_000, count);
+    let first = std::cell::Cell::new(None);
+    wait(&|lab| {
+        first.set(clip(lab.step()));
+        first.get().is_some()
+    });
+    wait(&|lab| {
+        lab.step();
+        result(lab, "length") == "0.5"
+    });
+    wav(&path, 48_000, count);
+    let second = std::cell::Cell::new(None);
+    wait(&|lab| {
+        second.set(clip(lab.step()));
+        second.get().is_some()
+    });
+    assert!(second.get() > first.get());
+    wait(&|lab| {
+        lab.step();
+        result(lab, "length") == "1"
+    });
+}
+
+#[test]
+fn a_film_holds_the_sound_of_its_files_to_the_sample() {
+    let folder = tempfile::tempdir_in("target").unwrap();
+    wav(&folder.path().join("tune.wav"), 96_000, count);
+    let graph = graph(
+        json!({"clip": ["clip"], "ear": ["ear"], "out": ["speaker"]}),
+        &["clip.sound > out.sounds", "clip.sound > ear.sound"],
+    );
+    let mut engine = engine(folder.path());
+    let mut film = engine.compile(&graph).unwrap();
+    let mut sound = vec![];
+    for frame in 0..24 {
+        let time = Duration::from_secs_f64(f64::from(frame) / 24. + 1e-6);
+        let values = film.run_at(time).unwrap();
+        assert_eq!(values["clip"]["length"], 2.);
+        let peak = values["ear"]["peak"].as_f64().unwrap();
+        assert_eq!(peak > 0., frame > 0, "frame {frame}");
+        sound.extend(film.sound());
+    }
+    let end = Duration::from_secs_f64(1. + 1e-6);
+    sound.extend(film.sound_until(end).unwrap());
+    assert_eq!(sound.len(), 48_000);
+    for (i, sample) in (0..).zip(&sound).skip(400) {
+        assert_eq!(*sample, [count(i); 2], "sample {i}");
+    }
+}
+
+#[test]
+fn a_packed_file_keeps_its_place_wherever_it_is_read() {
+    let tune = |frame: i64| {
+        let time = frame as f64 / 48_000.;
+        0.5 * (TAU * (300. + 60. * time) * time).sin()
+    };
+    for name in ["chirp.opus", "chirp.webm"] {
+        let file = Recording::open(&Path::new("tests/sounds").join(name)).unwrap();
+        assert!((file.seconds() - 10.).abs() < 0.01, "{name}");
+        for index in [0, 20, 1, 27, 11] {
+            let chunk = file.read(index);
+            let start = i64::from(index) * 16_384 + 8_000;
+            let wrong = |shift: i64| -> f64 {
+                let frames = start..start + 1_000;
+                let gap = |i| tune(i + shift) - f64::from(chunk.frame(i)[0]);
+                frames.map(|i| gap(i).powi(2)).sum()
+            };
+            let least = (-96..=96).map(wrong).fold(f64::MAX, f64::min);
+            assert!(least < 10., "{name} {index} {least}");
+        }
+    }
 }

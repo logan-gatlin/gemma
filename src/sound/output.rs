@@ -1,16 +1,19 @@
 use super::{
     Beat, Id, Sample,
-    desk::{Book, Files},
+    desk::{Book, Files, Part},
+    devices::{Roster, output},
     live::{Live, drain},
     mixer::Mixer,
 };
 use cpal::{
     BufferSize, Device, ErrorKind, FromSample, SampleFormat, SizedSample, Stream, StreamConfig,
-    traits::{DeviceTrait, HostTrait, StreamTrait},
+    traits::{DeviceTrait, StreamTrait},
 };
 use rtrb::Consumer;
 use std::{
-    collections::HashMap,
+    cell::RefCell,
+    collections::{BTreeMap, HashMap},
+    rc::Rc,
     sync::{
         Arc, LazyLock, Mutex, PoisonError,
         atomic::{AtomicBool, AtomicI64, AtomicU32, AtomicU64, Ordering::Relaxed},
@@ -53,7 +56,7 @@ static HOUSE: LazyLock<Sender<Order>> = LazyLock::new(|| {
     let (tx, rx) = mpsc::channel();
     let _ = thread::Builder::new()
         .name("gemma-sound".into())
-        .spawn(move || House::default().run(&rx));
+        .spawn(move || House::new().run(&rx));
     tx
 });
 
@@ -256,15 +259,15 @@ struct Stage {
     live: Live,
     pulse: Arc<Pulse>,
     rate: u32,
+    used: Instant,
     _stream: Stream,
 }
 
 impl Stage {
-    fn open(files: Files) -> Result<Self, Files> {
-        let block = if hurries() { QUICK } else { CALM };
-        let Some(device) = cpal::default_host().default_output_device() else {
-            return Err(files);
-        };
+    fn open(name: &str, files: &Rc<RefCell<Files>>) -> Option<Self> {
+        let quick = name.is_empty() || !cfg!(target_os = "linux");
+        let block = if quick && hurries() { QUICK } else { CALM };
+        let device = output(name)?;
         let mut plans = vec![(2, RATE, SampleFormat::F32, BufferSize::Fixed(block))];
         if let Ok(usual) = device.default_output_config() {
             let (channels, rate) = (usual.channels(), usual.sample_rate());
@@ -272,78 +275,75 @@ impl Stage {
             plans.push((channels, rate, format, BufferSize::Fixed(block)));
             plans.push((channels, rate, format, BufferSize::Default));
         }
-        let mut files = files;
-        for (channels, sample_rate, format, buffer_size) in plans {
-            let config = StreamConfig {
-                channels,
-                sample_rate,
-                buffer_size,
-            };
-            let (live, mixer) = Live::new(sample_rate, block, files);
-            let pulse = Arc::new(Pulse::new());
-            let stream = match format {
-                SampleFormat::I16 => build::<i16>(&device, config, mixer, &pulse),
-                SampleFormat::I32 => build::<i32>(&device, config, mixer, &pulse),
-                SampleFormat::U16 => build::<u16>(&device, config, mixer, &pulse),
-                _ => build::<f32>(&device, config, mixer, &pulse),
-            };
-            match stream {
-                Ok(stream) => {
-                    return Ok(Self {
-                        live,
-                        pulse,
-                        rate: sample_rate,
-                        _stream: stream,
-                    });
-                }
-                Err(_) => files = live.files(),
-            }
-        }
-        Err(files)
+        plans
+            .into_iter()
+            .find_map(|(channels, sample_rate, format, buffer_size)| {
+                let config = StreamConfig {
+                    channels,
+                    sample_rate,
+                    buffer_size,
+                };
+                let (live, mixer) = Live::new(sample_rate, block, files.clone());
+                let pulse = Arc::new(Pulse::new());
+                let stream = match format {
+                    SampleFormat::I16 => build::<i16>(&device, config, mixer, &pulse),
+                    SampleFormat::I32 => build::<i32>(&device, config, mixer, &pulse),
+                    SampleFormat::U16 => build::<u16>(&device, config, mixer, &pulse),
+                    _ => build::<f32>(&device, config, mixer, &pulse),
+                };
+                Some(Self {
+                    live,
+                    pulse,
+                    rate: sample_rate,
+                    used: Instant::now(),
+                    _stream: stream.ok()?,
+                })
+            })
     }
 
     fn now(&self) -> f64 {
         self.pulse.frame(Instant::now(), self.rate)
     }
-}
 
-struct House {
-    stage: Option<Stage>,
-    files: Files,
-    book: Book,
-    session: u64,
-    taps: Taps,
-    tempo: Option<f64>,
-    pace: f64,
-    used: Instant,
-    retry: Instant,
-}
-
-impl Default for House {
-    fn default() -> Self {
-        let now = Instant::now();
-        Self {
-            stage: None,
-            files: Files::default(),
-            book: Book::default(),
-            session: 0,
-            taps: Taps::default(),
-            tempo: None,
-            pace: 120.,
-            used: now,
-            retry: now,
-        }
+    fn pause(&mut self) {
+        let now = self.now();
+        self.live.pause(now);
     }
 }
 
+struct House {
+    stages: BTreeMap<String, Stage>,
+    retry: BTreeMap<String, Instant>,
+    roster: Option<Roster>,
+    files: Rc<RefCell<Files>>,
+    book: Book,
+    session: u64,
+    taps: Taps,
+    ears: String,
+    tempo: Option<f64>,
+}
+
 impl House {
+    fn new() -> Self {
+        Self {
+            stages: BTreeMap::new(),
+            retry: BTreeMap::new(),
+            roster: None,
+            files: Rc::default(),
+            book: Book::default(),
+            session: 0,
+            taps: Taps::default(),
+            ears: String::new(),
+            tempo: None,
+        }
+    }
+
     fn run(mut self, orders: &mpsc::Receiver<Order>) {
         loop {
-            let waiting = self.stage.is_some() || self.wants_stage();
-            let order = if waiting {
-                orders.recv_timeout(TEND)
-            } else {
+            let order = if self.stages.is_empty() && !self.is_playing() {
                 orders.recv().map_err(|_| RecvTimeoutError::Disconnected)
+            } else {
+                orders.recv_timeout(TEND)
             };
             match order {
                 Ok(order) => self.take(order),
@@ -354,36 +354,74 @@ impl House {
         }
     }
 
-    fn wants_stage(&self) -> bool {
-        !self.book.heard.is_empty() && self.tempo.is_some()
+    fn is_playing(&self) -> bool {
+        self.tempo.is_some() && !(self.book.heard.is_empty() && self.book.tapped.is_empty())
     }
 
-    fn raise(&mut self) {
-        if self.stage.is_some() || Instant::now() < self.retry {
+    fn place(&self, device: &str) -> Option<String> {
+        if device.is_empty() || self.stages.contains_key(device) {
+            return Some(device.to_owned());
+        }
+        let present = self.roster.as_ref()?.has(device)?;
+        let failed = self.retry.contains_key(device);
+        (!present || failed).then(String::new)
+    }
+
+    fn parts(&self) -> BTreeMap<String, Part> {
+        let mut parts = BTreeMap::<String, Part>::new();
+        for (device, heard) in &self.book.heard {
+            if let Some(place) = self.place(device) {
+                parts.entry(place).or_default().heard.extend(heard);
+            }
+        }
+        if !self.book.tapped.is_empty() {
+            let place = parts.keys().next().cloned().unwrap_or_default();
+            parts.entry(place).or_default().tapped = self.book.tapped.clone();
+        }
+        parts
+    }
+
+    fn raise(&mut self, device: &str) {
+        let now = Instant::now();
+        if self.stages.contains_key(device) || self.retry.get(device).is_some_and(|at| now < *at) {
             return;
         }
-        match Stage::open(std::mem::take(&mut self.files)) {
-            Ok(mut stage) => {
-                if let Some(pace) = self.tempo {
-                    stage.live.play(pace);
-                }
-                self.stage = Some(stage);
-            }
-            Err(files) => {
-                self.files = files;
-                self.retry = Instant::now() + RETRY;
-            }
+        let Some(mut stage) = Stage::open(device, &self.files) else {
+            let wait = if device.is_empty() { RETRY } else { 10 * RETRY };
+            self.retry.insert(device.to_owned(), now + wait);
+            return;
+        };
+        if let Some(pace) = self.tempo {
+            stage.live.play(pace);
+        }
+        self.retry.remove(device);
+        self.stages.insert(device.to_owned(), stage);
+    }
+
+    fn lower(&mut self, device: &str) {
+        self.stages.remove(device);
+        if self.ears == device {
+            let mut ears = self.taps.lock().unwrap_or_else(PoisonError::into_inner);
+            ears.taps.clear();
         }
     }
 
-    fn lower(&mut self) {
-        if let Some(stage) = self.stage.take() {
-            self.files = stage.live.files();
-            self.taps
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .taps
-                .clear();
+    fn gather(&mut self) {
+        if !self.is_playing() {
+            return;
+        }
+        let devices: Vec<_> = self.book.heard.keys().cloned().collect();
+        for device in devices.iter().filter(|device| !device.is_empty()) {
+            let roster = self.roster.get_or_insert_default();
+            if roster.has(device) == Some(true) {
+                self.raise(device);
+            }
+        }
+        for place in self.parts().into_keys() {
+            self.raise(&place);
+            if let Some(stage) = self.stages.get_mut(&place) {
+                stage.used = Instant::now();
+            }
         }
     }
 
@@ -400,40 +438,33 @@ impl House {
                 self.clear();
             }
             Order::Play(session, pace) if session == self.session => {
-                (self.tempo, self.pace) = (Some(pace), pace);
-                if let Some(stage) = &mut self.stage {
+                self.tempo = Some(pace);
+                for stage in self.stages.values_mut() {
                     stage.live.play(pace);
                 }
             }
             Order::Pause(session) if session == self.session => {
                 self.tempo = None;
-                if let Some(stage) = &mut self.stage {
-                    let now = stage.now();
-                    stage.live.pause(now);
-                }
+                self.stages.values_mut().for_each(Stage::pause);
             }
             Order::Beat(session, beat, due) if session == self.session => {
                 self.book.note(&beat);
-                if self.wants_stage() {
-                    self.raise();
-                    self.used = Instant::now();
-                }
+                self.gather();
                 self.beat(&beat, due);
             }
             Order::End(done) => {
                 self.tempo = None;
-                if let Some(stage) = &mut self.stage {
-                    let now = stage.now();
-                    stage.live.pause(now);
+                if !self.stages.is_empty() {
+                    self.stages.values_mut().for_each(Stage::pause);
                     thread::sleep(ENDING);
-                    self.lower();
+                    self.stages.clear();
                 }
                 let _ = done.send(());
             }
             Order::Click(sound) => {
-                self.raise();
-                self.used = Instant::now();
-                if let Some(stage) = &mut self.stage {
+                self.raise("");
+                if let Some(stage) = self.stages.get_mut("") {
+                    stage.used = Instant::now();
                     let now = stage.now();
                     stage.live.shoot(sound, now);
                 }
@@ -449,16 +480,23 @@ impl House {
         };
         self.book.note(&beat);
         self.beat(&beat, Instant::now());
-        self.files = Files::default();
+        self.files.take();
+        self.roster = None;
     }
 
     fn beat(&mut self, beat: &Beat, due: Instant) {
-        let Some(stage) = self.stage.as_mut().filter(|stage| stage.pulse.is_settled()) else {
-            return;
-        };
-        let (due, now) = (stage.pulse.frame(due, stage.rate), stage.now());
-        let fresh = stage.live.beat(beat, &self.book, due, now);
-        if !fresh.is_empty() {
+        let mut parts = self.parts();
+        for (device, stage) in &mut self.stages {
+            if !stage.pulse.is_settled() {
+                continue;
+            }
+            let part = parts.remove(device).unwrap_or_default();
+            let (due, now) = (stage.pulse.frame(due, stage.rate), stage.now());
+            let fresh = stage.live.beat(beat, &self.book, part, due, now);
+            if fresh.is_empty() {
+                continue;
+            }
+            self.ears.clone_from(device);
             let mut ears = self.taps.lock().unwrap_or_else(PoisonError::into_inner);
             ears.rate = stage.rate;
             for (id, tap) in fresh {
@@ -471,24 +509,20 @@ impl House {
     }
 
     fn tend(&mut self) {
-        let wants = self.wants_stage();
-        if wants {
-            self.used = Instant::now();
-        }
-        let Some(stage) = &mut self.stage else {
-            if wants {
-                self.raise();
+        self.gather();
+        let mut gone = vec![];
+        for (device, stage) in &mut self.stages {
+            let now = stage.now();
+            stage.live.tend(now);
+            let deaf = stage.live.broken || stage.pulse.is_deaf();
+            let roster = self.roster.as_ref();
+            let left = roster.and_then(|roster| roster.has(device)) == Some(false);
+            if deaf || left && !device.is_empty() || stage.used.elapsed() > REST {
+                gone.push(device.clone());
             }
-            return;
-        };
-        let now = stage.now();
-        stage.live.tend(now);
-        let deaf = stage.live.broken || stage.pulse.is_deaf();
-        if deaf {
-            self.retry = Instant::now();
         }
-        if deaf || self.used.elapsed() > REST {
-            self.lower();
+        for device in gone {
+            self.lower(&device);
         }
     }
 }

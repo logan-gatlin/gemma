@@ -5,7 +5,11 @@
     "divide-by-zero": {"config": {"op": "divide"}, "inputs": {"a": 5, "b": 0}},
     "missing-b": {"config": {"op": "subtract"}, "inputs": {"a": 5}},
     "unused-b": {"config": {"op": "round"}, "inputs": {"a": -12.75, "b": 4}},
-    "long": {"config": {"op": "multiply"}, "inputs": {"a": -1234567.891, "b": 0.00001234}}
+    "long": {"config": {"op": "multiply"}, "inputs": {"a": -1234567.891, "b": 0.00001234}},
+    "quieter": {"config": {"op": "multiply"}, "inputs": {"a": {"node": "@gemma/sound#sound", "port": "sound", "config": {"path": "tests/sounds/beat.opus"}}, "b": 0.4}},
+    "mixed": {"inputs": {"a": {"node": "@gemma/sound#sound", "port": "sound", "config": {"path": "tests/sounds/beat.opus"}}, "b": {"node": "@gemma/sound#sound", "port": "sound", "config": {"path": "tests/sounds/beat.opus"}}}},
+    "no-sound": {"config": {"op": "round"}, "inputs": {"a": {"node": "@gemma/sound#sound", "port": "sound", "config": {"path": "tests/sounds/beat.opus"}}}},
+    "sound-and-number": {"inputs": {"a": {"node": "@gemma/sound#sound", "port": "sound", "config": {"path": "tests/sounds/beat.opus"}}, "b": 2}}
   },
   "trig": {
     "wired": {"inputs": {"value": 126}},

@@ -1,19 +1,21 @@
-use super::{Sample, edits::edits, kernel::WIDEST, mixer::LOUDEST};
+use super::{Sample, edits::edits, kernel::WIDEST, matroska::Matroska, mixer::LOUDEST, opus::Opus};
 use std::{
     collections::HashMap,
     fs::File,
-    io::{Cursor, Seek},
+    io::{Cursor, ErrorKind, Seek},
     ops::RangeInclusive,
+    panic::{AssertUnwindSafe, catch_unwind},
     path::{Path, PathBuf},
     sync::{Arc, Condvar, LazyLock, Mutex, MutexGuard, Weak},
     thread,
     time::SystemTime,
 };
 use symphonia::core::{
-    codecs::audio::AudioDecoder,
+    codecs::audio::{AudioCodecParameters, AudioDecoder, well_known::CODEC_ID_OPUS},
     errors::Error as Fault,
     formats::{FormatReader, SeekMode, SeekTo, TrackType, probe::Hint},
     io::{MediaSource, MediaSourceStream, MediaSourceStreamOptions},
+    packet::Packet,
     units::Timestamp,
 };
 
@@ -26,6 +28,8 @@ const READERS: usize = 2;
 const TRIES: u32 = 64;
 const RATES: RangeInclusive<u32> = 1_000..=1_536_000;
 const LONGEST: u64 = 1 << 20;
+const COLUMNS: usize = 512;
+const STRANGE: &str = "This file is not a sound that Gemma can read. Use a WAV, FLAC or MP3";
 
 pub struct Chunk {
     pub index: u32,
@@ -43,11 +47,48 @@ impl Chunk {
     }
 }
 
+enum Decoder {
+    Usual(Box<dyn AudioDecoder>),
+    Opus(Opus),
+}
+
+impl Decoder {
+    fn new(params: &AudioCodecParameters) -> Option<Self> {
+        if params.codec == CODEC_ID_OPUS {
+            return Opus::new(params).map(Self::Opus);
+        }
+        symphonia::default::get_codecs()
+            .make_audio_decoder(params, &Default::default())
+            .ok()
+            .map(Self::Usual)
+    }
+
+    fn reset(&mut self) {
+        match self {
+            Self::Usual(decoder) => decoder.reset(),
+            Self::Opus(opus) => opus.reset(),
+        }
+    }
+
+    fn decode(&mut self, packet: &Packet, out: &mut Vec<f32>) -> Option<usize> {
+        match self {
+            Self::Usual(decoder) => {
+                let sound = decoder.decode(packet).ok()?;
+                sound.copy_to_vec_interleaved(out);
+                Some(sound.spec().channels().count().max(1))
+            }
+            Self::Opus(opus) => opus.decode(packet, out).then_some(2),
+        }
+    }
+}
+
 struct Reader {
     format: Box<dyn FormatReader>,
-    decoder: Box<dyn AudioDecoder>,
+    decoder: Decoder,
     track: u32,
     frames_per_unit: f64,
+    seconds_per_frame: f64,
+    matroska: Option<Matroska>,
     skip: i64,
     start: i64,
     frames: Vec<Sample>,
@@ -57,15 +98,34 @@ struct Reader {
     scratch: Vec<f32>,
 }
 
+fn probe(
+    source: Box<dyn MediaSource>,
+    extension: Option<&str>,
+) -> Result<Box<dyn FormatReader>, String> {
+    let mut hint = Hint::new();
+    if let Some(extension) = extension {
+        hint.with_extension(extension);
+    }
+    let options = MediaSourceStreamOptions {
+        buffer_len: 1 << 18,
+    };
+    let stream = MediaSourceStream::new(source, options);
+    symphonia::default::get_probe()
+        .probe(&hint, stream, Default::default(), Default::default())
+        .map_err(|_| STRANGE.to_owned())
+}
+
 impl Reader {
     fn open(path: &Path) -> Result<(Self, u32, Option<u64>), String> {
-        let mut file = File::open(path).map_err(|e| e.to_string())?;
+        let mut file = File::open(path).map_err(|e| reason(&e))?;
         let edits = edits(&mut file);
         file.rewind().map_err(|e| e.to_string())?;
         let extension = path.extension().and_then(|e| e.to_str());
+        let matroska = Matroska::new(path);
         let (mut reader, rate, mut length) = Self::from(Box::new(file), extension)?;
+        reader.matroska = matroska;
         if let Some(edits) = edits {
-            reader.skip = (edits.skip * f64::from(rate)).round() as i64;
+            reader.skip += (edits.skip * f64::from(rate)).round() as i64;
             length = length.map(|frames| frames.saturating_add_signed(-reader.skip));
             let listed = (edits.length * f64::from(rate)).round() as u64;
             if listed > 0 {
@@ -79,37 +139,28 @@ impl Reader {
         source: Box<dyn MediaSource>,
         extension: Option<&str>,
     ) -> Result<(Self, u32, Option<u64>), String> {
-        let mut hint = Hint::new();
-        if let Some(extension) = extension {
-            hint.with_extension(extension);
-        }
-        let options = MediaSourceStreamOptions {
-            buffer_len: 1 << 18,
-        };
-        let stream = MediaSourceStream::new(source, options);
-        let format = symphonia::default::get_probe()
-            .probe(&hint, stream, Default::default(), Default::default())
-            .map_err(|_| "Not a sound file that can be read".to_owned())?;
+        let format = probe(source, extension)?;
         let track = format
             .default_track(TrackType::Audio)
-            .ok_or("The file has no sound")?;
+            .ok_or("This file has no sound")?;
         let params = track
             .codec_params
             .as_ref()
             .and_then(|params| params.audio())
-            .ok_or("The file has no sound that can be read")?;
-        let rate = params.sample_rate.ok_or("The file has no sample rate")?;
+            .ok_or(STRANGE)?;
+        let rate = params.sample_rate.ok_or(STRANGE)?;
         let packet = params.max_frames_per_packet.unwrap_or(0);
         if !RATES.contains(&rate) || packet > LONGEST {
-            return Err("Not a sound file that can be read".into());
+            return Err(STRANGE.into());
         }
-        let decoder = symphonia::default::get_codecs()
-            .make_audio_decoder(params, &Default::default())
-            .map_err(|_| "The file uses a sound format that cannot be read".to_owned())?;
+        let decoder = Decoder::new(params).ok_or(STRANGE)?;
         let unit = track.time_base.map_or(1. / f64::from(rate), |base| {
             f64::from(base.numer.get()) / f64::from(base.denom.get())
         });
-        let (track, length) = (track.id, track.num_frames);
+        let delay = track.delay.filter(|_| params.codec == CODEC_ID_OPUS);
+        let skip = delay.unwrap_or(0);
+        let length = track.num_frames.map(|n| n.saturating_sub(skip.into()));
+        let track = track.id;
         let about = format.media_info();
         let length = length.or_else(|| {
             let (base, lasts) = (about.time_base?, about.duration?);
@@ -122,7 +173,9 @@ impl Reader {
             decoder,
             track,
             frames_per_unit: unit * f64::from(rate),
-            skip: 0,
+            seconds_per_frame: 1. / f64::from(rate),
+            matroska: None,
+            skip: skip.into(),
             start: 0,
             frames: vec![],
             loose: true,
@@ -139,20 +192,32 @@ impl Reader {
 
     fn seek(&mut self, frame: i64) {
         let frame = frame + self.skip;
-        let ts = |frame: i64| Timestamp::new((frame.max(0) as f64 / self.frames_per_unit) as i64);
-        let track_id = self.track;
-        let to = |ts| SeekTo::Timestamp { ts, track_id };
-        let mut reached = self.format.seek(SeekMode::Accurate, to(ts(frame - RUN_UP)));
-        if reached.as_ref().is_ok_and(|at| at.actual_ts > ts(frame)) {
-            reached = self.format.seek(SeekMode::Accurate, to(ts(0)));
+        let near = (frame - RUN_UP).max(0) as f64;
+        if let Some(matroska) = &self.matroska {
+            let source = matroska.from(near * self.seconds_per_frame);
+            let format = source.and_then(|source| probe(Box::new(source), Some("mkv")).ok());
+            self.ended = format.is_none();
+            if let Some(format) = format {
+                self.format = format;
+            }
+        } else {
+            let to = SeekTo::Timestamp {
+                ts: Timestamp::new((near / self.frames_per_unit) as i64),
+                track_id: self.track,
+            };
+            self.ended = self.format.seek(SeekMode::Accurate, to).is_err();
         }
-        self.ended = reached.is_err();
         self.decoder.reset();
         self.frames.clear();
         self.loose = true;
     }
 
     fn advance(&mut self) {
+        let read = catch_unwind(AssertUnwindSafe(|| self.take_packet()));
+        self.ended |= read.is_err();
+    }
+
+    fn take_packet(&mut self) {
         let packet = match self.format.next_packet() {
             Ok(Some(packet)) => packet,
             Err(Fault::DecodeError(_)) if self.broken < TRIES => {
@@ -171,15 +236,15 @@ impl Reader {
         let units = packet.pts.get() + packet.trim_start.get() as i64;
         let at = (units as f64 * self.frames_per_unit).round() as i64 - self.skip;
         self.scratch.clear();
-        let mut channels = 1;
-        if let Ok(sound) = self.decoder.decode(&packet) {
-            channels = sound.spec().channels().count().max(1);
-            sound.copy_to_vec_interleaved(&mut self.scratch);
+        let decoded = self.decoder.decode(&packet, &mut self.scratch);
+        let channels = decoded.unwrap_or(1);
+        if decoded.is_some() {
             for value in &mut self.scratch {
                 *value = if value.abs() <= LOUDEST { *value } else { 0. };
             }
         } else {
             let missing = (packet.dur.get() as f64 * self.frames_per_unit).round();
+            self.scratch.clear();
             self.scratch.resize((missing as usize).min(CHUNK), 0.);
         }
         if self.loose && !self.scratch.is_empty() {
@@ -232,6 +297,48 @@ impl Reader {
             self.frames.clear();
         }
         self.start.max(0) as u64
+    }
+}
+
+pub struct Survey {
+    reader: Reader,
+    frames: u64,
+    peaks: Vec<f32>,
+}
+
+impl Survey {
+    pub fn new(path: &Path, frames: u64) -> Result<Self, String> {
+        Ok(Self {
+            reader: Reader::open(path)?.0,
+            frames: frames.max(1),
+            peaks: vec![0.; COLUMNS],
+        })
+    }
+
+    pub fn step(&mut self) -> bool {
+        self.reader.advance();
+        for [left, right] in self.reader.frames.drain(..) {
+            let place = self.reader.start as i128 * COLUMNS as i128 / i128::from(self.frames);
+            let peak = usize::try_from(place).ok();
+            if let Some(peak) = peak.and_then(|place| self.peaks.get_mut(place)) {
+                *peak = peak.max(left.abs()).max(right.abs());
+            }
+            self.reader.start += 1;
+        }
+        self.reader.ended || self.reader.start >= self.frames as i64
+    }
+
+    pub fn shape(&self) -> Vec<f32> {
+        let peaks = self.peaks.iter();
+        peaks.map(|p| (p.min(1.) * 1000.).round() / 1000.).collect()
+    }
+}
+
+fn reason(error: &std::io::Error) -> String {
+    match error.kind() {
+        ErrorKind::NotFound => "There is no such file".into(),
+        ErrorKind::PermissionDenied => "Gemma may not read this file".into(),
+        _ => error.to_string(),
     }
 }
 
@@ -303,7 +410,10 @@ impl Recording {
     pub fn open(path: &Path) -> Result<Arc<Self>, String> {
         static OPEN: LazyLock<Mutex<HashMap<Stamp, Weak<Recording>>>> =
             LazyLock::new(Mutex::default);
-        let about = path.metadata().map_err(|e| e.to_string())?;
+        let about = path.metadata().map_err(|e| reason(&e))?;
+        if !about.is_file() {
+            return Err("This is not a file".into());
+        }
         let stamp = (path.to_owned(), about.modified().ok(), about.len());
         if let Some(known) = lock(&OPEN).get(&stamp).and_then(Weak::upgrade) {
             return Ok(known);

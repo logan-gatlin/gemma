@@ -73,12 +73,13 @@
       }
       const ids = arrived === undefined ? old.ids : idsOf(ports, inputs, old?.ids), places = placesOf(ids, old);
       const lists = ports.map(port => inputs[port]), before = ports.map(port => previous?.inputs[port] ?? null);
-      const reusable = !draft.fresh && old?.by === signature &&
+      const reusable = !def.speaker && !draft.fresh && old?.by === signature &&
         shared.every(name => sameValue(inputs[name], previous.inputs[name]));
       const columns = names.map(() => new Array(count)), past = names.map(name => previous?.outputs[name] ?? null);
       const kept = keeps ? new Array(count) : null, rests = def.everyTick ? new Array(count) : null;
       const chosen = Math.min(picks[depth] ?? 0, count - 1);
       const faults = new Map(), passing = [], earlier = new Map(old?.faults), base = { ...inputs };
+      const told = new Map(), spoken = new Map(old?.told);
 
       function reuse(i, place) {
         if (!reusable || place < 0 || rests && !old.rests[place] || old.passing.includes(place) || earlier.size && earlier.get(place) === "" && !faults.size) return false;
@@ -87,6 +88,7 @@
         if (keeps) kept[i] = old.items[place];
         if (rests) rests[i] = true;
         if (earlier.size && earlier.has(place)) faults.set(i, earlier.get(place));
+        if (spoken.has(place)) told.set(i, spoken.get(place));
         return true;
       }
       function begin(i, place) {
@@ -110,6 +112,8 @@
         if (rests) rests[i] = one.rest && one.fault === undefined;
         if (one.fault !== undefined) blame(i, one, one.fault);
         if (one.point && i === chosen) draft.point = one.point;
+        if (one.told !== undefined) told.set(i, one.told);
+        if (one.played) (draft.played ??= []).push(...one.played);
       }
       function fail(i, one, error) {
         const last = def.delay === undefined ? null : one.last;
@@ -123,8 +127,9 @@
           draft.fault = named(i, text);
           break;
         }
-        draft.state = { by: signature, ids, count, items: kept, rests, passing, faults: [...faults] };
+        draft.state = { by: signature, ids, count, items: kept, rests, passing, told: [...told], faults: [...faults] };
         draft.rest = !rests?.includes(false);
+        draft.told = told.get(chosen);
         const value = {};
         let same = past.length > 0;
         for (let k = 0; k < names.length; k++) {

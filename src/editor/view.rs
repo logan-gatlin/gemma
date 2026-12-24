@@ -3,6 +3,7 @@ mod backdrop;
 mod cables;
 mod cards;
 mod controls;
+mod device;
 mod diagnostics;
 mod files;
 mod glimpse;

@@ -111,8 +111,11 @@ export default {
     const ring = radius === null || !ports.image.value ? {} : {
       paint(p) {
         const oval = `M${x - across} ${y}a${across} ${up} 0 0 1 ${2 * across} 0a${across} ${up} 0 0 1 ${-2 * across} 0Z`;
-        p.path(oval, "#0b1013a0", 4);
-        p.path(oval, instruments.ivory, 1.8);
+        const spokes = `M${x + across} ${y}H${x}` + (radius.length ? `V${y - up}` : "");
+        p.path(oval + spokes, "#0b1013a0", 4);
+        p.path(oval + spokes, instruments.ivory, 1.8);
+        p.draw.circle(x, y, 3.4, { fill: "#0b1013a0" });
+        p.draw.circle(x, y, 2.4, { fill: instruments.ivory });
         pin(p, [x + across, y], { locked });
       },
       grips: locked ? [] : [grip([x + across, y], "pull", 13)],

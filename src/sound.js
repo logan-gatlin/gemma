@@ -1,6 +1,6 @@
 ((api) => {
   "use strict";
-  const { fail } = api;
+  const { fail, freezeTree, resolve } = api;
   const kinds = {
     clip: { fixed: { file: "string" }, numbers: ["position"] },
     tone: { fixed: { tone: ["sine", "triangle", "saw", "square"] }, numbers: ["frequency"] },
@@ -11,6 +11,7 @@
   };
   const HELD = 1 << 13;
   const inside = new WeakMap(), voices = new Map(), taps = new Map();
+  const files = new Map(), users = new Map(), asked = new Set();
   const trail = [];
   let owner, count = 0, serial = 0, made = 0, afresh = true;
   let playing = new Map(), heard = [], tapped = [], loose = false, turned = new Set();
@@ -39,6 +40,34 @@
     return value;
   }
 
+  function open(path) {
+    if (typeof path !== "string" || !path) fail("openSound", "expected the path of a file");
+    const file = resolve(path), known = files.get(file);
+    if (!users.has(file)) users.set(file, new Set());
+    if (owner !== undefined) users.get(file).add(owner);
+    if (!known) asked.add(file);
+    if (known?.error) throw `${known.error}: ${path}`;
+    return known ?? null;
+  }
+
+  function learn(news) {
+    const touched = new Set();
+    for (const { file, ...facts } of news) {
+      asked.delete(file);
+      files.set(file, freezeTree(facts));
+      for (const id of users.get(file) ?? []) touched.add(id);
+    }
+    return touched;
+  }
+
+  function wants() {
+    const paths = [...asked];
+    asked.clear();
+    return paths;
+  }
+
+  const opening = () => users.keys().reduce((count, file) => count + (files.get(file)?.whole ? 0 : 1), 0);
+
   function create(kind, { from, levels, ...rest } = {}) {
     if (owner === undefined) fail("sound", "only execute can make a sound, and not in the background");
     const rules = kinds[kind] ?? fail("sound", "unknown kind " + kind);
@@ -48,6 +77,10 @@
       if (Array.isArray(rule) ? !rule.includes(value) : typeof value !== rule)
         fail(path + "." + name, "expected " + (Array.isArray(rule) ? rule.join(", ") : "a " + rule));
       fixed[name] = value;
+    }
+    if (kind === "clip") {
+      fixed.file = resolve(fixed.file);
+      fixed.turn = files.get(fixed.file)?.turn ?? 0;
     }
     const sources = rules.one || rules.many ? listOf(from, path + ".from") : [];
     if (rules.one && sources.length !== 1) return null;
@@ -98,16 +131,23 @@
     return found;
   }
 
-  function collect(tick, speakers, samples) {
-    const now = speakers.flatMap(({ id, def }) => gather(samples.get(id)?.value?.[def.speaker] ?? null));
+  function group(places) {
+    const devices = {};
+    for (const [device, voice] of places) (devices[device] ??= []).push(voice.number);
+    return devices;
+  }
+
+  function collect(tick, played) {
+    const now = played.flatMap(({ sound, device }) => gather(sound).map(voice => [device ?? "", voice]));
     for (const [voice, tap] of taps) if (tap.until < tick) taps.delete(voice);
     const ears = [...taps.keys()];
-    const moved = !sameList(now, heard) || !sameList(ears, tapped);
+    const heardMoved = now.length !== heard.length || now.some(([device, voice], i) => device !== heard[i][0] || voice !== heard[i][1]);
+    const moved = heardMoved || !sameList(ears, tapped);
     if (!moved && !playing.size) return null;
     const beat = { tick, afresh };
     afresh = false;
     if (moved || loose) {
-      const next = reach([...now, ...ears]), set = [], drop = [];
+      const next = reach([...now.map(([, voice]) => voice), ...ears]), set = [], drop = [];
       for (const [voice, number] of playing) {
         if (next.has(voice)) continue;
         drop.push(number);
@@ -131,7 +171,7 @@
       playing = new Map([...next].map(voice => [voice, voice.number]));
       if (set.length) beat.set = set;
       if (drop.length) beat.drop = drop;
-      if (!sameList(now, heard) || drop.length || fresh.length) beat.heard = now.map(voice => voice.number);
+      if (heardMoved || drop.length || fresh.length) beat.heard = group(now);
       if (!sameList(ears, tapped) || drop.length || fresh.length) beat.tapped = ears.map(voice => voice.number);
       [heard, tapped, loose] = [now, ears, false];
       for (const [key, voice] of voices) if (!voice.fresh && voice.number === undefined) voices.delete(key);
@@ -178,5 +218,5 @@
     loose = true;
   }
 
-  return { isSound, enter, spot, begin, create, collect, listen, receive, reset, leave() { owner = undefined; } };
+  return { isSound, enter, spot, begin, create, open, learn, wants, opening, collect, listen, receive, reset, listens: () => taps.size > 0, leave() { owner = undefined; } };
 })
