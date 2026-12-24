@@ -11,6 +11,9 @@ function pictures() {
     }
     const shown = lines.slice(0, most);
     if (shown.length < lines.length) shown[most - 1] += " …";
+    const wide = Math.min(width - 12, type * Math.max(...shown.map(line => instruments.measure(line))) + 18), tall = leading * shown.length + 10;
+    const glass = y => gp.blend("#101c20", "#1b3031", y / height), top = (height - tall) / 2;
+    p.draw.rect((width - wide) / 2, top, wide, tall, { radius: 4, fill: gp.linear(glass(top), glass(top + tall)) });
     shown.forEach((line, i) => p.text(width / 2, height / 2 + 5 + leading * (i - (shown.length - 1) / 2), line, instruments.red, type, "middle", width - 16));
   }
 

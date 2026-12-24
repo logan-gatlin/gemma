@@ -1,4 +1,4 @@
-use crate::common::library_node;
+use crate::common::{graphics, library_node};
 use crate::shown::look;
 use gemma::{Engine, Graph, LiveGraph, MediaBuffer, Values};
 use serde::Deserialize;
@@ -1528,6 +1528,9 @@ async fn a_model_gives_the_same_parts_whatever_the_file_is_written_in() {
 
 #[tokio::test]
 async fn an_animation_turns_bones_and_the_parts_that_hang_on_them() {
+    if !graphics() {
+        return;
+    }
     let folder = tempfile::tempdir().unwrap();
     let half = 0.5f32.sqrt();
     let numbers: Vec<f32> = [

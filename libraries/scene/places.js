@@ -1,5 +1,6 @@
 import { array, color, createPoints, number, optional, points, readBuffer, struct, transforms, union, vector } from "@gemma/core";
 import { transform } from "@gemma/graphics";
+import { columnOf } from "@gemma/graphics/pass.js";
 import { positionOf } from "@gemma/motion/elements.js";
 import { limit } from "./layouts.js";
 
@@ -48,7 +49,7 @@ function tidyColumn(places, name) {
     return blanks[name].column;
   }
   if (!tidied[name].has(own))
-    tidied[name].set(own, type.items === whole[name].items && type.length === whole[name].length && fits(name, readBuffer(places, name))
+    tidied[name].set(own, columnOf(places, name).desk || type.items === whole[name].items && type.length === whole[name].length && fits(name, readBuffer(places, name))
       ? own : made(name, vectorsOf(places, name)));
   return tidied[name].get(own);
 }
@@ -56,7 +57,7 @@ export function placesOf(elements) {
   if (!known.has(elements)) {
     const listed = Array.isArray(elements) && elements.map(element => element?.position === undefined ? { position: element } : element);
     known.set(elements, listed ? createPoints(whole, Object.fromEntries(names.map(name => [name, laid(name, listed.map(item => item[name]))])))
-      : createPoints({ ...elements.points, ...whole }, { ...elements.columns, ...Object.fromEntries(names.map(name => [name, tidyColumn(elements, name)])) }));
+      : createPoints({ ...elements.points, ...whole }, { ...elements.columns, ...Object.fromEntries(names.map(name => [name, tidyColumn(elements, name)])) }, elements.length, elements));
   }
   return known.get(elements);
 }

@@ -142,7 +142,7 @@ function table(settings, camera, config, connected) {
     }
     const scaleEnd = plan - 9;
     path(`M${scaleEnd - step} ${board - 15}v6h${step}v-6`, instruments.legend, 1.5);
-    text(scaleEnd - step / 2, board - 19, instruments.formatNumber("default", units, { compact: true }).text, instruments.legend, 12);
+    text(scaleEnd - step / 2, board - 19, instruments.formatNumber("default", units).text, instruments.legend, 12);
     for (const at of Object.values(rods)) p.rod(at, 6, at, board - 6, 4);
     for (const [x, w] of [[0, plan], [heights, rail]]) p.lip(x, 0, w, board);
   });
@@ -183,13 +183,12 @@ function readout(settings) {
   const { eye, target } = settings;
   const distance = eye && target ? Math.hypot(...minus(eye, target)) : null;
   const display = instruments.face(width, 34, p => {
-    const format = n => instruments.formatNumber("default", n, { compact: true, digits: 5 }).text, { dim, low, mint } = instruments;
-    const size = lensFault(settings) ? null
-      : settings.lens === "Perspective" ? format(settings.angle) + "°" : "Ortho " + format(settings.height);
+    const { low, mint } = instruments, flat = settings.lens !== "Perspective", size = lensFault(settings) ? null : flat ? settings.height : settings.angle;
     p.well(0, 0, width, 34);
-    p.text(12, 22, size ?? "—", size ? mint : dim, 14, "start", 90);
-    if (!settings.oriented) p.text(width - 158, 22, "To target", low, 12, "start");
-    p.text(width - 12, 22, settings.oriented ? "Free aim" : format(distance), settings.oriented || distance !== null ? mint : dim, 14, "end", 82);
+    p.number(size, { x: 12, y: 17, width: 90, align: "start", size: 14, digits: 5, ...(size === null ? {} : flat ? { label: "Ortho" } : { unit: "°" }) });
+    if (settings.oriented) return p.text(width - 12, 22, "Free aim", mint, 14, "end", 82);
+    p.text(width - 158, 22, "To target", low, 12, "start");
+    p.number(distance, { x: width - 94, y: 17, width: 82, size: 14, digits: 5 });
   });
   return ui.ports(ui.fixed(width, 34, display), { input: "lens" });
 }

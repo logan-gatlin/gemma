@@ -79,7 +79,7 @@ function sheets(shelf, tick, span) {
 const well = { width: 214, height: 172 }, gap = 6, width = 2 * well.width + gap;
 const box = { left: 13, bottom: well.height - 27, width: 122, height: 88 }, way = [64, -50], ahead = way.map(n => n / hypot(...way));
 function time(seconds) {
-  const { text, unit } = instruments.formatNumber("duration", seconds < 60 ? Number(seconds.toPrecision(3)) : seconds, { compact: true });
+  const { text, unit } = instruments.formatNumber("duration", seconds < 60 ? Number(seconds.toPrecision(3)) : seconds);
   return `${text} ${unit}`.trim();
 }
 const share = length => min(1, log(1 + 20 * max(0, length)) / log(201));

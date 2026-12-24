@@ -57,7 +57,7 @@ function pointer(ways, angle) {
 
 function ruler({ path, text }, scale, unit) {
   const units = 10 ** ceil(log10(16 / scale)), end = 10 + units * scale, y = table.height - 11, ink = "#d8f0e0";
-  const [long, pixels] = [units, units * unit].map(n => instruments.formatNumber("default", n, { compact: true }).text);
+  const [long, pixels] = [units, units * unit].map(n => instruments.formatNumber("default", n).text);
   path(`M10 ${y - 4}V${y + 4}M10 ${y}H${end}M${end} ${y - 4}V${y + 4}`, ink, 1.4);
   text(end + 7, y + 4, `${long} ${units === 1 ? "unit" : "units"} = ${pixels} px`, ink, 12, "start");
 }

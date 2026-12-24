@@ -1,0 +1,19 @@
+{
+  "main": "force",
+  "node": "Force",
+  "about": "Turn particles around an axis",
+  "workspace": {
+    "graph": {
+      "nodes": [
+        {
+          "id": "force",
+          "kind": "@gemma/scene#force",
+          "config": {
+            "source": "name Swirl;\ninput center: vec3f;\ninput axis: vec3f = 0, 0, 1;\ninput strength: f32 = 4, -20 to 20;\ninput reach: f32 = 2, 0 to 10;\n\nfn push(p: Particle) -> vec3f {\n  let way = axis / max(length(axis), 0.0001);\n  let line = p.position - center;\n  let out = line - way * dot(line, way);\n  let far = max(length(out), 0.001);\n  let share = exp(-far * far / max(reach * reach, 0.0001));\n  return share * (strength * cross(way, out) - 0.5 * abs(strength) * out) / far;\n}"
+          }
+        }
+      ],
+      "connections": []
+    }
+  }
+}

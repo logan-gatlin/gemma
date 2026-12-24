@@ -1,13 +1,13 @@
 #![cfg(target_os = "linux")]
 mod camera;
+#[path = "../../tests/patience.rs"]
+mod patience;
 
 use camera::{Camera, Stage};
 use gemma::{Engine, LiveGraph};
+use patience::{pause, until};
 use serde_json::json;
-use std::{
-    thread::sleep,
-    time::{Duration, Instant},
-};
+use std::time::{Duration, Instant};
 
 const TELLER: &str = "export default {
     config: { device: '' }, outputs: { number: number() },
@@ -39,15 +39,11 @@ impl Show {
     }
 
     fn until(&mut self, done: impl Fn(&Result<Option<u64>, String>) -> bool) -> Option<u64> {
-        let end = Instant::now() + Duration::from_secs(20);
-        loop {
+        let seen = until(|| {
             let seen = self.look();
-            if done(&seen) {
-                return seen.unwrap_or_default();
-            }
-            assert!(Instant::now() < end, "{seen:?}");
-            sleep(Duration::from_millis(5));
-        }
+            if done(&seen) { Ok(seen) } else { Err(seen) }
+        });
+        seen.unwrap_or_default()
     }
 
     fn gone(&mut self) {
@@ -83,15 +79,14 @@ fn a_camera_shows_its_newest_picture_while_the_project_plays() {
     let first = show.past(0);
     let later = show.past(first + 5);
 
-    sleep(Duration::from_millis(500));
-    assert!(camera.count() > later + 10);
+    until(|| camera.count() > later + 10);
     let waiting = show.past(later);
     assert!(show.past(waiting) > later + 10);
 
     show.live.perform(false).unwrap();
-    sleep(Duration::from_millis(500));
+    pause(300);
     let still = camera.count();
-    sleep(Duration::from_millis(300));
+    pause(200);
     assert_eq!(camera.count(), still);
     assert!(show.look().unwrap().is_some());
 

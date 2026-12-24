@@ -5,7 +5,6 @@ members = ["film", "film/length", "live"]
 name = "gemma"
 version = "0.1.0"
 edition = "2024"
-rust-version = "1.100"
 license = "MIT"
 autotests = false
 

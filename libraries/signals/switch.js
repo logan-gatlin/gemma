@@ -36,7 +36,7 @@ const pane = (height, y, value, shape, chosen = false) => ui.fixed(window, heigh
 const header = ({ connected, value }, position) => ui.fixed(window, pitch, instruments.face(window, pitch, p => {
   const number = connected ? value === null ? null : Number(value) : position < 0 ? null : position;
   p.well(0, pitch / 2 - 15, window, 30);
-  p.number(number, { x: 8, width: window - 16, size: 15, format: "integer" });
+  p.number(number, { x: 8, width: window - 16, size: 15 });
 }));
 
 const rail = (names, position, locked, latched) => instruments.face(track, (names.length + 1) * pitch, p => {

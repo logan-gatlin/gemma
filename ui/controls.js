@@ -100,9 +100,9 @@ function editSetting(event) {
   return { [binding]: replaceAt(config[binding], path, rules ? editedNumber(event) : Array.isArray(held) ? colors.typed(text, held) : text) };
 }
 
-function lower(w, env) {
-  if (w.type === "ports") return { ...w, widget: lower(w.widget, env) };
-  if (w.children) return { ...w, children: w.children.map(child => lower(child, env)) };
+function lower(w, env, at) {
+  if (w.type === "ports") return { ...w, widget: lower(w.widget, env, at) };
+  if (w.children) return { ...w, children: w.children.map((child, i) => lower(child, env, at + "/" + i)) };
   const key = w.binding;
   const bound = () =>
     Object.hasOwn(env.driven, key)
@@ -112,14 +112,14 @@ function lower(w, env) {
         : env.config[key];
   switch (w.type) {
     case "readout":
-      return w.source ? instruments.pane(env.read(w.source), undefined, { ...w, shape: env.shape(w.source) }) : instruments.pane(w.value, undefined, w);
+      return instruments.pane(w.source ? env.read(w.source) : w.value, undefined, { ...w, key: at, shape: w.source && env.shape(w.source) });
     case "number": {
       const { path, rules, action, label = env.words(key) } = w, live = Object.hasOwn(env.driven, key) || !!env.masked[key]?.[readPath(path)[0]];
       const held = live ? bound() : env.config[key], part = Number.isFinite(held) ? held : valueAt(held, path);
       const cut = path.lastIndexOf("/"), list = rules.from === undefined && cut >= 0 && valueAt(held, path.slice(0, cut));
       const value = rules.from ?? (typeof part === "boolean" ? Number(part) : part), field = live || value === undefined ? null : given({ binding: key, path, rules, action });
       const unused = w.unused || Array.isArray(list) && path.slice(cut + 1) >= list.length;
-      return { ...instruments.pane(value, field, { ...w, label, unused, format: rules.profile, unit: rules.unit }), binding: key };
+      return { ...instruments.pane(value, field, { ...w, key: at, label, unused, format: rules.profile, unit: rules.unit }), binding: key };
     }
     case "select": {
       const [strip, value] = w.index === undefined ? [w, bound()] : entry(w, bound() ?? []);

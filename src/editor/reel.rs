@@ -5,7 +5,7 @@ use super::{
     files::Failure,
     trace,
 };
-use crate::export::{Export, News, name, saved};
+use crate::export::{Export, News, Trouble, name, saved};
 use futures::{StreamExt as _, channel::mpsc};
 use gemma::{Endpoint, Picture};
 use gpui::{Context, Task, Window};
@@ -106,10 +106,13 @@ impl Reel {
             .name("gemma-film".into())
             .spawn(move || {
                 let end = match make(&export, orders, going, &tell) {
-                    Ok(()) => "The film ended too early.".into(),
+                    Ok(()) => "The film ended too early.".to_owned(),
                     Err(error) => error.to_string(),
                 };
-                let _ = tell.unbounded_send(News::Failed(end));
+                let _ = tell.unbounded_send(News::Failed(Trouble {
+                    card: None,
+                    text: end,
+                }));
             })?;
         let task = cx.spawn(async move |this, cx| {
             while let Some(news) = news.next().await {
@@ -163,6 +166,7 @@ impl Editor {
             Ok(Some(Export {
                 root,
                 graph: graph.only(&feeds.nodes),
+                shown: feeds.shown,
                 from,
                 file: path,
                 frames: 0..(seconds * f64::from(FPS)).ceil().max(1.) as u32,
@@ -213,29 +217,17 @@ impl Editor {
                 self.stop_film(cx);
                 self.say(None, text, cx);
             }
-            News::Failed(reason) => {
-                let mut refusal = self.blame(&reason);
-                refusal.text = format!("Could not save {name}. {}", refusal.text);
+            News::Failed(Trouble { card, text }) => {
+                let here = reel.root == self.worker.snapshot.project.root;
+                let refusal = Refusal {
+                    text: format!("Could not save {name}. {}", trace::message(&text)),
+                    cards: card.filter(|_| here).into_iter().collect(),
+                };
                 self.stop_film(cx);
                 self.refuse_at(None, refusal);
             }
         }
         cx.notify();
-    }
-
-    fn blame(&self, reason: &str) -> Refusal {
-        let now = &self.worker.snapshot;
-        let reason = trace::message(reason);
-        let here = self.reel.as_ref();
-        let here = here.is_some_and(|reel| reel.root == now.project.root);
-        let known = reason.split_once(": ").filter(|_| here);
-        let known = known.and_then(|(id, said)| {
-            let node = now.graph.nodes.iter().find(|node| node.id == id)?;
-            let name = &self.worker.library.get(&node.kind)?.metadata.name;
-            Some((format!("{name}: {said}"), vec![id.to_owned()]))
-        });
-        let (text, cards) = known.unwrap_or_else(|| (reason.to_owned(), vec![]));
-        Refusal { text, cards }
     }
 
     pub(super) fn stop_film(&mut self, cx: &mut Context<Self>) {

@@ -1455,9 +1455,7 @@ async fn interrupting_a_slow_frame_allows_the_next_config_to_run() {
     let interrupt = live.interrupt_handle();
     let other = interrupt.clone();
     let cancel = std::thread::spawn(move || {
-        while !started.exists() {
-            std::thread::sleep(std::time::Duration::from_millis(1));
-        }
+        crate::patience::until(|| started.exists());
         other.cancel();
     });
     let ids = ["n".into()];

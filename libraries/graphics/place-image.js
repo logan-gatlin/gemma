@@ -134,7 +134,7 @@ export default {
         p.draw.checks(...frame, 6);
         if (result) p.draw.image(result, ...frame);
         p.draw.rect(...frame, { stroke: instruments.ivory, strokeWidth: 1.4 });
-        const [x, y] = [through.x, through.y].map((axis, i) => (i || !flipped(through) ? 1 : -1) * hypot(...axis)), say = n => instruments.formatNumber("default", n, { compact: true, digits: 6 }).text;
+        const [x, y] = [through.x, through.y].map((axis, i) => (i || !flipped(through) ? 1 : -1) * hypot(...axis)), say = n => instruments.formatNumber("default", n, { digits: 6 }).text;
         const percent = n => say(round(1000 * n) / 10), sizes = percent(x) === percent(y) ? percent(x) : percent(x) + " × " + percent(y);
         const facts = [through.origin.map(n => say(round(n))).join(", ") + " px", say(round(10 * angleOf(through)) / 10) + "°", sizes + " %"];
         facts.forEach((fact, i) => p.text([12, center[0], face.width - 12][i], face.height - 9, fact, locked ? instruments.mint : instruments.amber, 12, ["start", "middle", "end"][i], 100));

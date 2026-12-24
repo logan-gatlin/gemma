@@ -1,4 +1,5 @@
 use crate::shown::look;
+use std::collections::BTreeMap;
 use std::time::{Duration, Instant, SystemTime};
 
 use crate::common::library_node;
@@ -529,7 +530,7 @@ async fn steps_pauses_batches_and_replays_reach_the_same_values() {
                 let slice = Duration::from_millis(500);
                 while !live.play_to(at(tick), slice).unwrap().reached {}
                 let before = read(live, at(tick));
-                std::thread::sleep(Duration::from_millis(5));
+                crate::patience::pause(5);
                 assert_eq!(read(live, at(tick)), before);
             }
         });
@@ -582,7 +583,7 @@ async fn modules_and_declarations_stand_at_the_start_of_the_simulation() {
 }
 
 #[tokio::test]
-async fn a_live_connection_keeps_the_real_clocks_and_no_other_node_sees_them() {
+async fn a_live_connection_and_real_time_follow_the_wall_and_no_other_node_does() {
     let mut engine = Engine::new().unwrap();
     engine
         .register(
@@ -606,15 +607,44 @@ async fn a_live_connection_keeps_the_real_clocks_and_no_other_node_sees_them() {
         .await
         .unwrap();
     engine.register("reader", reader(false)).await.unwrap();
-    let g = graph(
-        1000,
-        json!([{"id":"device","kind":"device"},{"id":"n","kind":"reader"}]),
-        &[["n", "now", "device", "n"]],
-    );
+    engine
+        .register(
+            "wall",
+            r#"export default {
+            outputs: {now: number()},
+            execute({realTime}) { Bun.sleepSync(1); return {now: realTime()}; },
+        }"#,
+        )
+        .await
+        .unwrap();
+    let walls = json!([{"id":"a","kind":"wall"},{"id":"b","kind":"wall"}]);
+    let moment = |values: &BTreeMap<String, Values>| {
+        let [a, b] = ["a", "b"].map(|id| values[id]["now"].as_f64().unwrap());
+        assert_eq!(a, b);
+        a
+    };
     let now = || {
         let since = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH);
         since.unwrap().as_secs_f64() * 1000.
     };
+    let began = now();
+    let mut plan = engine.compile(&graph(4, walls, &[])).unwrap();
+    let mut film = |ms| moment(&plan.run_at(Duration::from_millis(ms)).unwrap());
+    let start = film(0);
+    assert!(began <= start + 1. && start <= now() + 1.);
+    assert_eq!(
+        [1250, 60_000, 250].map(|ms| film(ms) - start),
+        [1250., 60_000., 250.]
+    );
+    drop(plan);
+    let g = graph(
+        1000,
+        json!([
+            {"id":"device","kind":"device"},{"id":"n","kind":"reader"},
+            {"id":"a","kind":"wall"},{"id":"b","kind":"wall"}
+        ]),
+        &[["n", "now", "device", "n"]],
+    );
     let (began, limit) = (now(), Instant::now() + Duration::from_secs(10));
     let mut live = engine.live(&g).unwrap();
     let ids = ["device", "n"].map(str::to_owned);
@@ -648,6 +678,19 @@ async fn a_live_connection_keeps_the_real_clocks_and_no_other_node_sees_them() {
     assert!(seen["waited"].as_f64().unwrap() >= 19., "{seen:?}");
     let at = seen["at"].as_f64().unwrap() * 1000.;
     assert!(at < 10_000. && (at - at.round()).abs() < 1e-9, "{at}");
+    let read = |live: &mut LiveGraph| {
+        let ids = ["a", "b"].map(str::to_owned);
+        live.refresh_at(&ids, Duration::from_millis(20)).unwrap();
+        moment(live.results())
+    };
+    live.reset().unwrap();
+    live.advance_to(Duration::from_millis(20), 100).unwrap();
+    let time = read(&mut live);
+    assert!(ended <= time + 1. && time <= now() + 1.);
+    live.reset().unwrap();
+    let [at, five] = [Duration::from_millis(20), Duration::from_secs(5)];
+    live.rehearse_to(at, five).unwrap();
+    assert_eq!(read(&mut live), 5020.);
 }
 
 #[tokio::test]

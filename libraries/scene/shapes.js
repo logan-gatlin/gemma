@@ -10,9 +10,10 @@ export function lightFrom(around, above) {
   const [a, b] = [around, above].map(n => n * Math.PI / 180);
   return [Math.sin(a) * Math.cos(b), Math.sin(b), Math.cos(a) * Math.cos(b)];
 }
-export const shaderShape = struct({
+const written = {
   source: string(), numbers: array(number()), images: array(struct({ picture: optional(texture()) })), lists: array(struct({ numbers: array(number()) })),
-}, "surface shader");
+};
+export const shaderShape = struct(written, "surface shader"), forceShape = struct(written, "force");
 export const standard = Object.freeze({
   source: `fn shade(s: Surface) -> vec3f {
   return s.lit;

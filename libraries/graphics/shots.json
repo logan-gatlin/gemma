@@ -120,7 +120,7 @@
     "long": {"config": {"at": 0.0001234, "square": 5000}, "inputs": {"path": {"node": "path", "port": "path", "config": {"points": [[-12345.6789, 9876.54321], [120, 80], [0.0001234, -1e9]]}}}}
   },
   "text-layout": {
-    "title": {"inputs": {"text": "Letters arrive\none by one"}},
+    "title": {"config": {"color": [0.1, 0.35, 0.85]}, "inputs": {"text": "Letters arrive\none by one"}},
     "words": {"config": {"unit": "Words", "align": "Left", "weight": "Bold", "position": [-600, 0], "tracking": 40}, "inputs": {"text": "Words keep\ntheir spaces", "color": [0.1, 0.35, 0.85]}},
     "lines": {"config": {"unit": "Lines", "align": "Right", "weight": "Medium", "size": 120, "leading": 1.4, "position": [600, 0]}, "inputs": {"text": "White letters keep\n\na fine edge", "color": [1, 1, 1]}},
     "scripts": {"config": {"size": 110}, "inputs": {"text": "Καλημέρα κόσμε\nСъешь ещё булок\nTo\u0301xic Ẹ̀kọ́ ǖ AVATAR"}},

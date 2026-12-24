@@ -33,6 +33,7 @@ pub struct Field {
     pub target: Target,
     pub path: String,
     pub rules: Option<Value>,
+    exact: bool,
     below: Option<String>,
     action: Option<String>,
 }
@@ -60,8 +61,16 @@ impl Field {
             target,
             path,
             rules,
+            exact: false,
             below: None,
             action: None,
+        }
+    }
+
+    pub fn line(node: &str, binding: &str) -> Self {
+        Self {
+            exact: true,
+            ..Self::new(Target::new(node, binding), String::new(), None)
         }
     }
 
@@ -263,7 +272,7 @@ impl Entry {
                 });
             }
             Input::Field(field) => {
-                let text = text.trim();
+                let text = if field.exact { &text } else { text.trim() };
                 let number = field.rules.is_some().then(|| decimal_point(text));
                 worker.hand_over(&field, "type", &number.unwrap_or(text.into()));
             }
@@ -448,9 +457,8 @@ impl Fields<'_> {
             }),
             Widget::TextLine { binding, .. } => {
                 let text = self.display.effective(binding, &self.spec.config);
-                let target = Target::new(self.node, binding);
                 let text = text.as_str().unwrap_or_default();
-                self.add(Field::new(target, String::new(), None), text);
+                self.add(Field::line(self.node, binding), text);
             }
             _ => {}
         }
@@ -960,6 +968,7 @@ mod tests {
         let mut entry = Entry::new(name, original.into());
         let line = single_line(original);
         assert_eq!(line, "雪  Fog room 🚲");
+        assert_eq!(crate::editor::display::with_signs("  a\r\n- "), "␣␣a↵-␣");
         assert_eq!(entry.buffer.selected(), original);
         assert!(!entry.buffer.dirty());
         let start = original.find("room").unwrap();

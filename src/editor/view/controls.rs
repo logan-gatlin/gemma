@@ -600,14 +600,17 @@ impl Editor {
             TextLine { binding, hint } => {
                 let text = display.effective(binding, config);
                 let text = text.as_str().unwrap_or("—").to_owned();
-                let target = Target::new(card.id, binding);
-                let target = Input::Field(Field::new(target, String::new(), None));
+                let target = Input::Field(Field::line(card.id, binding));
                 let entry = self.controls.entry.as_ref();
                 let blank = text.is_empty() && entry.is_none_or(|entry| entry.target != target);
                 if driven.is_some() {
-                    register(text, blank, scale)
+                    register(with_signs(&text), blank, scale)
                 } else {
-                    let shown = if blank { hint.clone() } else { text.clone() };
+                    let shown = if blank {
+                        hint.clone()
+                    } else {
+                        with_signs(&text)
+                    };
                     self.input_token(target, shown, Some(text), scale, cx)
                         .when(blank, |s| s.text_color(rgb(0x839796)))
                 }

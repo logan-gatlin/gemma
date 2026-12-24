@@ -13,8 +13,19 @@ export default () => {
   const none = x => x === undefined || x !== x;
   const empty = (data, width, i, loose) => width < 0 ? data[i] = loose ? null : undefined : data.fill(loose ? Infinity : NaN, i * sizeOf(width), (i + 1) * sizeOf(width));
   const bytes = ({ buffer, byteOffset, byteLength }) => new Uint8Array(buffer, byteOffset, byteLength);
-  const same = (a, b) => a === b || a.length === b.length &&
+  const same = (a, b) => a === b || !a.desk && !b.desk && a.length === b.length &&
     (Array.isArray(a) ? a.every((item, i) => item === b[i]) : !Array.isArray(b) && Buffer.compare(bytes(a), bytes(b)) === 0);
+
+  const opened = new WeakMap();
+  function numbersOf(data, width) {
+    if (!data.desk) return data;
+    if (!opened.has(data)) {
+      const given = data.read(), numbers = room(given.length / sizeOf(width), width);
+      for (let i = 0; i < given.length; i++) numbers[i] = given[i] * 0 === 0 ? given[i] + 0 : 0;
+      opened.set(data, numbers);
+    }
+    return opened.get(data);
+  }
 
   function compile(fields, cols, loose) {
     const bare = fields[0][0] === null, tests = new Set(), cells = [];
@@ -87,17 +98,27 @@ export default () => {
   }
 
   class Packed {
-    constructor(columns, layout, length, holed) {
-      this.columns = columns;
+    #columns;
+    constructor(held, layout, length, holed) {
+      this.held = held;
       this.layout = layout;
       this.length = length;
+      this.far = held.some(column => column.desk);
+      if (!this.far) this.#columns = held;
       if (holed) holes.add(this);
       Object.freeze(this);
+    }
+    get columns() {
+      return this.#columns ??= this.held.map((column, f) => numbersOf(column, this.layout.widths[f]));
     }
     at(i) {
       return this.layout.read(this.columns, i);
     }
     kinds() {
+      if (this.far) return [[0, this.layout.read(this.held.map((column, f) => column.desk ? new Float64Array(sizeOf(this.layout.widths[f])) : column), 0)]];
+      return this.places().map(i => [i, this.at(i)]);
+    }
+    places() {
       if (!this.layout.loose) {
         let i = 0;
         while (this.at(i) === null) i++;
@@ -107,13 +128,13 @@ export default () => {
     }
     column(name) {
       const f = this.layout.fields.findIndex(field => field[0] === name && field[1] < 1);
-      return f < 0 || this.layout.loose && holes.has(this) ? null : this.columns[f];
+      return f < 0 || this.layout.loose && holes.has(this) ? null : numbersOf(this.held[f], 0);
     }
     only(names) {
-      const { columns, layout: { fields, loose }, length } = this;
+      const { held, layout: { fields, loose }, length } = this;
       if (fields.length === names.length && fields.every(([name], i) => name === names[i])) return this;
       const chosen = names.map(name => fields.findIndex(([known]) => known === name));
-      return packed(chosen.map(f => [...fields[f], columns[f]]), length, holes.has(this), loose);
+      return packed(chosen.map(f => [...fields[f], held[f]]), length, holes.has(this), loose);
     }
     open() {
       const list = this.layout.open(this.columns, this.length);
@@ -124,8 +145,8 @@ export default () => {
       return list.length === this.length && this.layout.holds(this.columns, list);
     }
     equals(other) {
-      if (other.layout !== this.layout) return !this.layout.bare && !other.layout.bare && this.holds(other.open());
-      return other.length === this.length && this.columns.every((column, c) => same(column, other.columns[c]));
+      if (other.layout !== this.layout) return !this.far && !other.far && !this.layout.bare && !other.layout.bare && this.holds(other.open());
+      return other.length === this.length && this.held.every((column, c) => same(column, other.held[c]));
     }
     matches(i, other, j) {
       return this.layout.same(this.columns, i, other.columns, j);
@@ -166,9 +187,9 @@ export default () => {
 
   function adopt(list, prior) {
     if (!isPacked(list) || !isPacked(prior) || list.layout !== prior.layout || list.length !== prior.length) return list;
-    const columns = list.columns.map((column, c) => same(column, prior.columns[c]) ? prior.columns[c] : column);
-    if (columns.every((column, c) => column === prior.columns[c])) return prior;
-    return columns.every((column, c) => column === list.columns[c]) ? list : new Packed(columns, list.layout, list.length, holes.has(list));
+    const columns = list.held.map((column, c) => same(column, prior.held[c]) ? prior.held[c] : column);
+    if (columns.every((column, c) => column === prior.held[c])) return prior;
+    return columns.every((column, c) => column === list.held[c]) ? list : new Packed(columns, list.layout, list.length, holes.has(list));
   }
 
   let serial = 0;
@@ -184,13 +205,13 @@ export default () => {
   const token = (data, width) => tokens.get(data) ?? new Column(data, width);
   const typeOf = width => width > 0 ? Object.freeze({ length: width, items: "number", vector: true }) : ["number", "string", "boolean", "any"][-width];
 
-  function tabled(entries, length) {
+  function tabled(entries, length, box) {
     const points = {}, held = {};
     for (const [name, width, data] of entries) {
       points[name] = typeOf(width);
       held[name] = token(data, width);
     }
-    return Object.freeze({ points: Object.freeze(points), columns: Object.freeze(held), length });
+    return Object.freeze({ points: Object.freeze(points), columns: Object.freeze(held), length, ...(box && { box }) });
   }
 
   function gathered(list, name, blank, width) {
@@ -213,9 +234,9 @@ export default () => {
     if (tables.has(value)) return tables.get(value);
     let entries;
     if (isPacked(value) && !(value.layout.loose && holes.has(value))) {
-      entries = value.layout.fields.map((field, f) => [...field, value.columns[f]]);
-      if (value.layout.loose) for (const column of value.columns) if (column.some(none)) gaps.add(column);
-      if (holes.has(value)) for (const column of value.columns) gaps.add(column);
+      entries = value.layout.fields.map((field, f) => [...field, value.held[f]]);
+      if (value.layout.loose) for (const column of value.held) if (column.some(none)) gaps.add(column);
+      if (holes.has(value)) for (const column of value.held) gaps.add(column);
     } else {
       const list = isPacked(value) ? value.open() : value, names = new Set(list.flatMap(item => item ? Object.keys(item) : []));
       if (!list.some(Boolean)) for (const name of Object.keys(blanks)) names.add(name);
@@ -226,10 +247,11 @@ export default () => {
 
   function columnOf(value, name, type = "any") {
     if (!isPacked(value)) return Array.isArray(value) ? pluck(value, name, type) : null;
-    const { columns, layout: { bare, fields, loose }, length } = value, holed = holes.has(value), f = fields.findIndex(([known]) => known === name);
+    const { held, layout: { bare, fields, loose }, length } = value, holed = holes.has(value), f = fields.findIndex(([known]) => known === name);
     if (bare || f < 0) return null;
-    const width = fields[f][1], data = columns[f];
+    const width = fields[f][1];
     if (width > 0 || type !== "any" && typeOf(width) !== type || loose && holed) return pluck(value, name, type);
+    const data = numbersOf(held[f], width);
     if (!alone.has(data)) alone.set(data, data.every(none) ? null : new Packed(Object.freeze([data]), bareOf(width), length, (loose || holed) && data.some(none)));
     return alone.get(data);
   }
@@ -265,10 +287,16 @@ export default () => {
     return data;
   }
 
+  function numbers(given) {
+    const data = copied(given, 0);
+    if (data && !gaps.has(data)) return data.length < LONG ? Object.freeze(Array.from(data)) : new Packed([data], bareOf(0), data.length);
+  }
+
   function packed(entries, length, holed = false, loose = false) {
-    const fields = entries.map(([name, width]) => [name, width]), columns = entries.map(([, , data]) => data);
-    if (length >= LONG && fields.length && entries.every(([, width, data]) => width !== MIXED && (holed || !gaps.has(data))))
+    const fields = entries.map(([name, width]) => [name, width]), columns = entries.map(([, , data]) => data), far = columns.some(column => column.desk);
+    if ((far || length >= LONG) && fields.length && entries.every(([, width, data]) => width !== MIXED && (holed || !gaps.has(data))))
       return new Packed(columns, layoutOf(fields, 0, loose), length, holed);
+    if (far) return packed(entries.map(([name, width, data]) => [name, width, numbersOf(data, width)]), length, holed, loose);
     const gappy = entries.filter(([, , data]) => holed || gaps.has(data));
     const list = Array.from({ length }, (_, i) => {
       const item = {};
@@ -379,12 +407,14 @@ export default () => {
     LONG, isPacked, isHoled, isNested, bytes, pack, adopt, mark, seal, gather, grow, layoutFor, at, matches, equal, open, lend, settle, view, table, columnOf,
     bare: values => view(values, open),
     load: ({ columns, fields, cols, loose, length, holed }) => new Packed(columns, layoutOf(fields, cols, loose), length, holed),
-    send: value => ({ columns: value.columns, fields: value.layout.fields, cols: value.layout.cols, loose: value.layout.loose, length: value.length, holed: holes.has(value) }),
-    sizeOf: ({ columns }, each) => columns.reduce((sum, column) => sum + (column.byteLength ?? column.reduce((sum, item) => sum + each(item), 0)), 0),
+    send: value => ({ columns: value.held, fields: value.layout.fields, cols: value.layout.cols, loose: value.layout.loose, length: value.length, holed: holes.has(value) }),
+    sizeOf: ({ held }, each) => held.reduce((sum, column) => sum + (column.byteLength ?? column.reduce((sum, item) => sum + each(item), 0)), 0),
     tell, tableOf: value => values.get(value),
-    read: (made, name) => columns.get(made.columns[name]).slice(),
+    read: (made, name) => numbersOf(columns.get(made.columns[name]), made.columns[name].width).slice(),
     dataOf: value => columns.get(value),
-    copied, isTable: value => values.has(value),
-    build: (entries, length) => tell(packed(entries, length), tabled(entries, length)),
+    numbersOf, tokenOf: data => tokens.get(data),
+    far(value) { return (isPacked(value) ? value : values.get(value)).held?.filter(column => column.desk) ?? []; },
+    copied, numbers, isTable: value => values.has(value),
+    build: (entries, length, box) => tell(packed(entries, length), tabled(entries, length, box)),
   };
 };

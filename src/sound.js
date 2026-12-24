@@ -1,6 +1,6 @@
 export default (api) => {
   "use strict";
-  const { fail, freezeTree, resolve } = api;
+  const { fail, freezeTree, resolve, useDevice } = api;
   const kinds = {
     clip: { fixed: { file: "string" }, numbers: ["position"] },
     tone: { fixed: { tone: ["sine", "triangle", "saw", "square"] }, numbers: ["frequency"] },
@@ -89,6 +89,7 @@ export default (api) => {
   function create(kind, { from, levels, key: name, loop, ...rest } = {}) {
     if (owner === undefined) fail("sound", "only execute can make a sound, and not in the background");
     const rules = kinds[kind] ?? fail("sound", "unknown kind " + kind);
+    if (kind === "input") useDevice();
     const path = "sound." + kind, fixed = { kind };
     if (loop !== undefined && (kind !== "clip" || typeof loop !== "boolean")) fail(path + ".loop", "expected a boolean, and only for a clip");
     if (name !== undefined && typeof name !== "string") fail(path + ".key", "expected a string");

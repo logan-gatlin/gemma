@@ -1,19 +1,14 @@
-function exponent(value, places, compact = false) {
-  return value.toExponential(places).replace(compact ? /\.?0*e\+?/ : "e+", "e");
-}
+const exponent = (value, places) => value.toExponential(places).replace(/\.?0*e\+?/, "e");
 
-function decimal(value, { digits = 6, places = 3, compact = false } = {}) {
+function decimal(value, { digits = 6, whole = 15, places = 3, fixed } = {}) {
+  const held = fixed !== undefined;
   if (!Number.isInteger(places) || places < 0 || places > 100) throw RangeError("Invalid decimal precision");
-  if (value === 0) value = 0;
-  const magnitude = Math.abs(value);
-  if (places === 0 || magnitude === 0 || magnitude >= 10 ** -places) {
-    for (let precision = places; precision >= 0; precision--) {
-      const candidate = value.toFixed(precision);
-      if (!candidate.includes("e") && candidate.replace(".", "").length <= digits && (Number(candidate) || !value || !places))
-        return compact ? String(Number(candidate)) : candidate;
-    }
+  if (held || !places || !value || Math.abs(value) >= 10 ** -places) for (let n = held ? fixed : places; n >= 0; n--) {
+    const text = value.toFixed(n), rounded = Number(text);
+    if (text.includes("e") || text.replace(".", "").length > (n ? digits : Math.max(digits, whole)) || !rounded && value && places && !held) continue;
+    return held ? rounded ? text : (0).toFixed(n) : String(rounded || 0);
   }
-  return exponent(value, Math.max(0, Math.min(places, digits - 5)), compact);
+  return exponent(value, Math.max(0, Math.min(places, digits - 5)));
 }
 
 function adaptiveRate(initial, floor) {
@@ -56,14 +51,7 @@ numberProfiles.default = {
     return scrubbed(initial, pixels, calibrated ? rate : adaptiveRate(initial, rate));
   },
 };
-numberProfiles.integer = {
-  ...numberProfiles.default,
-  format(value, { digits = 10 } = {}) {
-    if (!Number.isInteger(value)) return numberProfiles.default.format(value, { digits });
-    const raw = String(value), fits = !raw.includes("e") && raw.length <= digits;
-    return { text: fits ? raw : exponent(value, Math.max(0, Math.min(6, digits - 5))), edit: raw };
-  },
-};
+numberProfiles.integer = numberProfiles.default;
 function shiftDecimal(token, amount) {
   const [base, power = 0] = token.split(/e/i);
   return base + "e" + (Number(power) + amount);
@@ -75,8 +63,8 @@ numberProfiles.percentage = {
     const scaled = Number(shifted);
     const edit = Number.isFinite(scaled) && Number(shiftDecimal(String(scaled), -2)) === value
       ? String(scaled) : shifted;
-    const { places = 1, compact } = options, text = !Number.isFinite(scaled) ? shiftDecimal(exponent(value, 2), 2)
-      : decimal(compact ? scaled : Number(scaled.toFixed(places)), { places, ...options });
+    const text = !Number.isFinite(scaled) ? shiftDecimal(exponent(value, 2), 2)
+      : decimal(options.places === undefined ? Number(scaled.toFixed(1)) : scaled, { ...options, places: options.places ?? 1 });
     return { text, edit, unit: "%" };
   },
   parse(text) {
@@ -103,13 +91,14 @@ const inMs = seconds => {
 const shortTime = ms => Math.abs(ms) < 1000 ? ["ms", 1] : ["s", 1000];
 numberProfiles.duration = {
   hint: "Enter a time, for example 1.5s or 1:30.",
-  format(value, options) {
-    const ms = inMs(value), size = Math.abs(Math.round(ms)), [unit, scale] = shortTime(ms), n = ms / scale;
+  format(value, options = {}) {
+    const ms = inMs(value), size = Math.abs(Math.round(ms)), [unit, scale] = shortTime(ms), n = ms / scale, { fixed } = options;
     if (size < 60000 || !Number.isSafeInteger(size))
-      return { text: Number.isSafeInteger(ms) ? String(n) : decimal(n, options), edit: inSeconds(n, scale) === value ? String(n) : value + "s", unit };
+      return { text: Number.isSafeInteger(ms) && !fixed ? String(n) : decimal(n, options), edit: inSeconds(n, scale) === value ? String(n) : value + "s", unit };
     const [hours, minutes, seconds] = [size / 3600000, size / 60000 % 60, size / 1000 % 60].map(Math.floor), pair = n => String(n).padStart(2, "0");
-    const text = (value < 0 ? "-" : "") + (hours ? hours + ":" + pair(minutes) : minutes) + ":" + pair(seconds) + String(size % 1000 / 1000).slice(1);
-    return { text, edit: Math.abs(value) === size / 1000 ? text : value + "s" };
+    const clock = (value < 0 ? "-" : "") + (hours ? hours + ":" + pair(minutes) : minutes) + ":" + pair(seconds), rest = size % 1000 / 1000;
+    const text = clock + String(rest).slice(1);
+    return { text: fixed ? clock + rest.toFixed(fixed).slice(1) : text, edit: Math.abs(value) === size / 1000 ? text : value + "s" };
   },
   parse(text, current) {
     const token = text.trim();
@@ -143,16 +132,40 @@ function fitNumber(text, unit, size, room) {
   return most < size ? Math.max(1, Math.floor(2 * most) / 2) : size;
 }
 
+const lull = 500, placesOf = text => text.includes("e") ? 0 : (text.split(".")[1] ?? "").length;
+function steady(key, value, { format = "default", size = 16, room = Infinity, least = Math.min(size, 11), digits, ...options } = {}) {
+  const tail = formatNumber(format, value, options).unit;
+  const fits = type => Math.min(15, Math.floor((room - (tail ? unitGap + type * unitShare * instruments.measure(tail) : 0)) / (0.648 * type) - 0.5));
+  const rules = { ...options, digits: digits ?? Math.max(4, fits(least)), whole: Math.max(5, fits(Math.min(least, 8))) };
+  const print = fixed => {
+    const { text, edit, unit } = formatNumber(format, value, { ...rules, fixed });
+    return { text, edit, unit, size: fitNumber(text, unit, size, room) };
+  };
+  const natural = print(), frame = currentMotion();
+  if (!frame || !Number.isFinite(value)) return natural;
+  const tracks = frame.tracks ??= new Map(), old = tracks.get(key), need = placesOf(natural.text);
+  const moves = old && frame.now < old.until && old.unit === natural.unit, places = moves ? Math.max(need, old.places) : need;
+  const shown = places > need ? print(places) : { ...natural }, until = old?.value === value ? old.until : frame.now + lull;
+  if (moves) shown.size = Math.min(shown.size, old.size);
+  if (places > need || shown.size < natural.size) frame.until = Math.min(frame.until ?? Infinity, until);
+  tracks.set(key, { value, places, until, unit: natural.unit, size: shown.size });
+  return shown;
+}
+const inOrder = () => {
+  const frame = currentMotion();
+  return frame && "painted " + (frame.painted = (frame.painted ?? 0) + 1);
+};
+
 const labelSize = 12, labelGap = 6;
 function paintLabel(draw, x, baseline, label, { axes = instruments.axisGlow, quiet = instruments.low, space } = {}) {
   draw.text(x, baseline, label, { size: labelSize, color: axes["XYZ".indexOf(label)] ?? quiet, digits: true, ...(space && { maxWidth: space }) });
 }
 
 function paintNumber({ draw, width, height }, value, options = {}) {
-  const { format = "default", x = 0, y = height / 2, width: whole = width, align = "end", size = 16, color = instruments.mint,
-    label, unit, compact = false, digits = format === "integer" ? 10 : 6 } = options;
+  const { key = inOrder(), format = "default", x = 0, y = height / 2, width: whole = width, align = "end", size = 16, color = instruments.mint,
+    label, unit, digits = 6 } = options;
   const tag = label ? labelSize * instruments.measure(label) + labelGap : 0, room = whole - tag;
-  const print = formatNumber(format, value, { unit, compact, digits }), type = fitNumber(print.text, print.unit, size, room);
+  const print = steady(key, value, { format, unit, digits, size, room }), type = print.size;
   const small = unitShare * type, tail = print.unit ? unitGap + small * instruments.measure(print.unit) : 0;
   const wide = type * numberWidth(print.text) + tail, spare = { start: 0, middle: 0.5, end: 1 }[align] * (room - wide);
   const right = x + tag + spare + wide - tail, baseline = y + 0.364 * type;

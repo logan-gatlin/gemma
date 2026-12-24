@@ -148,7 +148,7 @@ mod tests {
         serve_in(path, path.into(), move |ask| {
             if matches!(ask, Ask::Watch) {
                 let _work = profiler::node_span("execute", "busy");
-                thread::sleep(Duration::from_millis(20));
+                crate::patience::pause(20);
                 profiler::count("socket test", 7);
             }
             asked.send(ask).unwrap();

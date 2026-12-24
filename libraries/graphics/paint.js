@@ -7,7 +7,7 @@ import { ellipse } from "./outlines.js";
 
 const { abs, hypot, max, min, round } = Math;
 const sheet = { width: 264, height: 154 }, accent = "#ff9f6b";
-const black = [0, 0, 0, 1], example = { contours: [ellipse({ width: 440, height: 440 })] };
+const example = { contours: [ellipse({ width: 440, height: 440 })] };
 const parts = n => round(1000 * n) / 1000;
 
 const closed = path => path?.contours.some(contour => contour.closed && contour.knots.length > 1) ?? false;
@@ -20,14 +20,14 @@ function rod(config, path) {
   return { half, from: place(x0, y0), to: place(x1, y1) };
 }
 
-function painted(path, config, values, ink) {
-  const layer = { path }, used = fills(values).filter(name => values[name] !== null), { width, dash, offset } = values;
+function painted(path, config, values) {
+  const layer = { path }, used = fills(values).filter(name => values[name] !== null), { stroke, width, dash, offset } = values;
   if (used.length > 1 && closed(path)) {
     const { from, to } = rod(config, path), at = places(config.stops, used);
     layer.fill = { gradient: config.gradient, from, to, stops: used.map((name, i) => [at[i], ...rgba(values[name])]) };
   } else if (used.length && closed(path)) layer.fill = rgba(values[used[0]]);
-  if (width > 0 && ![ink, dash, offset].includes(null)) layer.stroke = {
-    paint: rgba(ink), width, offset, dash: dash[1] > 0 ? dash.map(n => max(0, n)) : [], cap: config.cap, join: config.join,
+  if (width > 0 && ![stroke, dash, offset].includes(null)) layer.stroke = {
+    paint: rgba(stroke), width, offset, dash: dash[1] > 0 ? dash.map(n => max(0, n)) : [], cap: config.cap, join: config.join,
   };
   return { layers: [layer] };
 }
@@ -51,7 +51,7 @@ export default {
   inputs: {
     path: path(),
     fill: role("optional", variadic(color())),
-    stroke: role("optional", color()),
+    stroke: input(color(), [0, 0, 0]),
     width: input(number(), 8),
     dash: input(vector(2), [0, 0]),
     offset: input(number(), 0),
@@ -69,9 +69,9 @@ export default {
     cap: choice("butt", "round", "square"), join: choice("miter", "round", "bevel"), square: squareRule,
   },
   pixels: false,
-  execute({ inputs, config, connected }) {
+  execute({ inputs, config }) {
     const { path } = inputs;
-    return path && { drawing: painted(path, config, inputs, connected.includes("stroke") ? inputs.stroke : black) };
+    return path && { drawing: painted(path, config, inputs) };
   },
   actions: {
     rescale,
@@ -111,9 +111,8 @@ export default {
     const { config, ports } = context, preview = !ports.path.connected, path = preview ? example : ports.path.value, names = fills(ports);
     const size = { ...sheet, square: config.square }, { at, scale } = view(size);
     const colors = names.map(name => ports[name].value && rgba(ports[name].value)), used = names.filter((_, i) => colors[i]);
-    const ink = ports.stroke.connected ? ports.stroke.value && rgba(ports.stroke.value) : black;
-    const values = Object.fromEntries([...names, "width", "dash", "offset"].map(key => [key, instruments.sample(context, key)]));
-    const result = preview ? painted(path, config, values, ink) : context.output("drawing");
+    const values = Object.fromEntries([...names, "stroke", "width", "dash", "offset"].map(key => [key, instruments.sample(context, key)]));
+    const result = preview ? painted(path, config, values) : context.output("drawing");
     const open = !!path && !closed(path), graded = used.length > 1 && closed(path);
     const beads = [];
     let ends;
@@ -144,7 +143,7 @@ export default {
         ui.ports(ui.labelValue("", preview || !path ? null : path.contours.length === 1 ? open ? "Open" : "Closed" : plural(path.contours.length, "contour")), { input: "path" }),
         ...names.map((name, i) => ui.ports(open && colors[i] ? ui.field(slats()) : instruments.colorField(context, name), { input: name })),
         instruments.addInput("fill"),
-        ui.ports(instruments.colorField(context, "stroke", { color: [0, 0, 0] }), { input: "stroke" }),
+        ui.ports(instruments.colorField(context, "stroke"), { input: "stroke" }),
         ui.number("width", { min: 0, step: 1 }),
         ui.vector("dash", ["Length", "Gap"], { min: 0, step: 1 }),
         ui.number("offset", { step: 5 }),

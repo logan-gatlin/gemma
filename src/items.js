@@ -41,18 +41,32 @@ export default (api) => {
     return typeof id === "string" || typeof id === "number" ? id : undefined;
   }
 
+  const rising = new WeakSet();
+  function rises(ids) {
+    for (let i = 0; i < ids.length; i++) if (typeof ids[i] !== "number" || !(i ? ids[i] > ids[i - 1] : ids[i] === ids[i])) return false;
+    return !!rising.add(ids);
+  }
+
   function idsOf(ports, inputs, known) {
     for (const port of ports) {
       const list = inputs[port], ids = isPacked(list) ? list.column("id") : list?.length && idOf(list[0]) !== undefined ? list.map(idOf) : null;
       if (!ids) continue;
       if (known?.length === ids.length && ids.every((id, i) => id === known[i])) return known;
-      if (ids.every(id => id === id && id != null) && new Set(ids).size === ids.length) return ids;
+      if (rises(ids) || ids.every(id => id === id && id != null) && new Set(ids).size === ids.length) return ids;
     }
     return null;
   }
 
   function placesOf(ids, old) {
     if (!ids || !old?.ids || ids === old.ids) return null;
+    if (rising.has(ids) && rising.has(old.ids)) {
+      const places = new Int32Array(ids.length);
+      for (let i = 0, k = 0; i < ids.length; i++) {
+        while (old.ids[k] < ids[i]) k++;
+        places[i] = old.ids[k] === ids[i] ? k : -1;
+      }
+      return places;
+    }
     const places = new Map(old.ids.map((id, i) => [id, i]));
     return ids.map(id => places.get(id) ?? -1);
   }
@@ -173,7 +187,7 @@ export default (api) => {
       const looks = draft.drawn;
       draft.drawn = undefined;
       const blank = () => ({ inputs: null, last: null, state: null, drawn: undefined, point: undefined, fault: undefined, told: undefined, played: undefined, passing: undefined, files: undefined, due: undefined,
-        rest: false, quiet: false, mould: undefined, clock, loose, fresh: draft.fresh, again: draft.again, signal: draft.signal, report: draft.report, waits: draft.waits, full: draft.full });
+        rest: false, quiet: false, mould: undefined, clock, loose, ticking: draft.ticking, fresh: draft.fresh, again: draft.again, signal: draft.signal, report: draft.report, waits: draft.waits, full: draft.full });
       const only = blank();
 
       function reuse(i, place) {
@@ -227,7 +241,7 @@ export default (api) => {
         if (one.fault !== undefined) blame(i, one, one.fault);
         else if (one.passing) {
           passing.push(i);
-          draft.passing ??= one.passing;
+          if (!draft.passing?.late) draft.passing = one.passing;
         }
         if (one.point && i === chosen) draft.point = one.point;
         if (one.played) (draft.played ??= []).push(...one.played);

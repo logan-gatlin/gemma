@@ -1,6 +1,9 @@
 mod bun;
 pub mod devices;
 mod graph;
+#[cfg(test)]
+#[path = "../tests/patience.rs"]
+mod patience;
 pub mod profiler;
 pub mod project;
 pub use project::Project;

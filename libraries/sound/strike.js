@@ -64,9 +64,13 @@ function pad(down, struck) {
     draw.rect(1, 1, width - 2, plate - 2, { radius: 8, fill: "#15191b" });
     draw.rect(4, y, width - 8, plate - 8, { radius: 6, fill: glow, ...light > 0 && { shadow: { color: pale("#ffa23e", 0.7 * light), blur: 9 } } });
     draw.rect(6.5, y + 2.5, width - 13, plate - 13, { radius: 4.5, fill: linear(blend("#4b5357", "#8a6237", 0.7 * light), blend("#2b3235", "#5d3f20", 0.7 * light)) });
-    let grain = "";
-    for (let x = 18; x < width - 14; x += 8) for (let i = y + 13; i < y + plate - 18; i += 8) grain += `M${x} ${i}v0`;
-    draw.path(grain, { stroke: pale("#0b0f11", 0.45), strokeWidth: 2.2, round: true });
+    const heart = y + (plate - 8) / 2, ink = blend("#14191b", "#ffb45e", light);
+    for (const [r, share] of [[29, 0.45], [21, 0.7]]) {
+      draw.circle(middle, heart + 1, r, { stroke: "#ffffff1c", strokeWidth: 2 });
+      draw.circle(middle, heart, r, { stroke: blend("#14191b", "#ffb45e", light * share), strokeWidth: 2 });
+    }
+    draw.circle(middle, heart + 1, 12.5, { fill: "#ffffff24" });
+    draw.circle(middle, heart, 12.5, { fill: ink, ...light > 0 && { shadow: { color: pale("#ffa23e", 0.6 * light), blur: 8 } } });
     draw.rect(6.5, y + 2.5, width - 13, 1.4, { radius: 0.7, fill: "#ffffff38" });
   });
 }

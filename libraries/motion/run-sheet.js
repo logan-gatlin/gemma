@@ -92,7 +92,7 @@ export function runSheet({ delays, factors, length, total, fault, elapsed, progr
     p.well(0, 0, gauge, split - 3);
     p.well(0, split, gauge, height - split);
     for (const { y, value } of bars) {
-      if (pitch >= 14) p.number(value, { x: 8, y, width: edge - 14, size: Math.min(13, pitch * 0.62), digits: 3, compact: true, color });
+      if (pitch >= 14) p.number(value, { x: 8, y, width: edge - 14, size: Math.min(13, pitch * 0.62), digits: 3, color });
       else {
         p.draw.rect(8, y - bar / 2, edge - 14, bar, { fill: "#2b3d3e" });
         if (value > 0) p.draw.rect(8, y - bar / 2, (edge - 14) * value, bar, { fill: mint });

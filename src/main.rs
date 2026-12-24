@@ -2,6 +2,9 @@ mod editor;
 mod export;
 mod fonts;
 mod icons;
+#[cfg(test)]
+#[path = "../tests/patience.rs"]
+mod patience;
 mod profile;
 mod shot;
 #[cfg(test)]

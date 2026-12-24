@@ -42,7 +42,13 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
 }`;
 const [fromPoints, fromBoxes] = [boxing(3), boxing(6)];
 
+const boxes = new WeakMap();
 export function boxAround(position) {
+  if (!boxes.has(position)) boxes.set(position, boxed(position));
+  return boxes.get(position);
+}
+
+function boxed(position) {
   let points = position, count = position.length / 3;
   do {
     const rows = ceil(count / span);
@@ -50,8 +56,7 @@ export function boxAround(position) {
       numbers: Float32Array.of(count, 0, 0, 0), tables: [points], brief: { boxes: 6 * rows } }));
     count = rows;
   } while (count > 1);
-  const box = points.read();
-  return [0, 1, 2].map(k => [box[k], box[k + 3]]);
+  return points;
 }
 
 const meeting = `@group(0) @binding(0) var<uniform> settings: vec4f;

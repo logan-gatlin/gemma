@@ -1,4 +1,4 @@
-use crate::common::shipped;
+use crate::common::{graphics, needs_graphics, shipped};
 use gemma::{Engine, Graph, MediaBuffer, Values};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -142,6 +142,9 @@ impl Bench {
         config: Value,
         wires: [(&str, Option<&Picture>); 2],
     ) -> Option<Vec<[f64; 4]>> {
+        if !graphics() {
+            return None;
+        }
         let wires = wires.into_iter();
         let wires = wires.filter_map(|(port, picture)| Some((port, picture?.node())));
         let graph = Self::graph(node, config, wires.collect());
@@ -157,12 +160,7 @@ impl Bench {
                 Some(pixels.collect())
             }
             Ok(other) => panic!("{other:?}"),
-            Err(error) => {
-                let error = error.to_string();
-                assert!(error.contains("needs WebGPU"), "{error}");
-                eprintln!("NOT CHECKED: there is no WebGPU adapter");
-                None
-            }
+            Err(error) => needs_graphics(error),
         }
     }
 

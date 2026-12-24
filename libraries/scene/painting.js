@@ -23,10 +23,10 @@ function lampsOf(lamps, firsts, eye) {
   return data;
 }
 
-function matrixOf(camera, [low, high]) {
+function matrixOf(camera, { span: [low, high], guessed }) {
   const { near, far, eye, angle } = camera;
   if (angle) return depthMatrix(camera, eye, max(near, nearest), high > far ? far : Infinity);
-  const pad = low <= high ? (high - low) * 1e-3 + 1e-6 * high : 0, start = max(near, low - pad), end = min(far, high + pad);
+  const pad = low <= high ? (high - low) * (guessed ? 1 : 1e-3) + 1e-6 * high : 0, start = max(near, low - pad), end = min(far, high + pad);
   return depthMatrix(camera, eye, ...start < end ? [start, end] : [near, far]);
 }
 
@@ -45,10 +45,10 @@ function arrived(objects) {
 
 export function paint(camera, size, things, lamps, shader) {
   const { eye } = camera, far = min(camera.far, farthest), share = size.height / camera.frame[1];
-  const objects = arrived(things), scene = arrange(objects, shader, camera, depth => share * scaleAt(camera, depth));
+  const objects = arrived(things), scene = arrange(objects, looks.last, shader, camera, depth => share * scaleAt(camera, depth));
   const { sheet, sights, firsts } = shadowsOf(objects, scene, lamps, eye);
   looks.last = objects;
-  const views = [{ values: sceneView(matrixOf(camera, scene.span), camera, lamps.length, size, far) }];
+  const views = [{ values: sceneView(matrixOf(camera, scene), camera, lamps.length, size, far) }];
   const shared = { ...size, tables: [scene.things, lampsOf(lamps, firsts, eye), sights], views };
   const images = [sheet], codes = [], shaders = [], at = (list, item) => list.includes(item) ? list.indexOf(item) : list.push(item) - 1;
   const placed = pictures => pictures.map(picture => picture && at(images, picture));

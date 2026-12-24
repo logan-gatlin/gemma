@@ -11,6 +11,7 @@ use std::{
     process::{Child, Command, Stdio},
     sync::Mutex,
     thread,
+    time::Duration,
 };
 
 pub const USAGE: &str = "\
@@ -35,6 +36,7 @@ Prints the files and what went wrong in them. Exits with 1 if anything did.";
 
 const FILM: &str = "--film";
 pub const VIEW: (u16, u16) = (1600, 1200);
+pub const NOW: Duration = Duration::from_secs(1_798_126_328);
 
 #[derive(Debug, Default, PartialEq)]
 struct Options {
@@ -337,6 +339,7 @@ fn shoot(scenes: &mut VecDeque<Scene>, set: &Set, done: &dyn Fn(Take)) -> Result
         .env("DISPLAY", display)
         .env_remove("WAYLAND_DISPLAY")
         .env("GPUI_X11_SCALE_FACTOR", "1")
+        .env("TZ", "UTC")
         .env("VK_DRIVER_FILES", set.driver)
         .env("VK_ICD_FILENAMES", set.driver)
         .env("LP_NUM_THREADS", set.threads.to_string())

@@ -146,7 +146,7 @@ function paintWeights({ text }, view, places, weights) {
 export function radar({ field, places, weights, chosen, fault, weightAt, free }) {
   const { face, ivory, low, grid, formatNumber } = instruments, found = places.filter(Boolean);
   const view = viewOf(found.length < 2 && field ? [field.center, ...found] : found, field), section = field && sectionOf(field, view);
-  const short = n => formatNumber("default", n, { compact: true }).text;
+  const short = n => formatNumber("default", n).text;
 
   const glass = face(width, height, p => {
     p.well(0, 0, width, height);

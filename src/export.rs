@@ -1,11 +1,13 @@
 use crate::editor;
 use gemma::{
-    Endpoint, Graph, MediaBuffer, Project, project,
+    Endpoint, Engine, Graph, MediaBuffer, Project, Values, project,
     sound::{FILM, Sample},
 };
 use serde::{Deserialize, Serialize};
 use std::{
+    collections::BTreeMap,
     error::Error,
+    fmt,
     fs::{self, File},
     io::{self, BufWriter, Read as _, Seek as _, Write as _},
     ops::Range,
@@ -29,6 +31,7 @@ static STOP: AtomicBool = AtomicBool::new(false);
 pub struct Export {
     pub root: PathBuf,
     pub graph: Graph,
+    pub shown: BTreeMap<String, Values>,
     pub from: Endpoint,
     pub file: PathBuf,
     pub frames: Range<u32>,
@@ -41,8 +44,22 @@ pub struct Export {
 pub enum News {
     Share(f32),
     Done { sound: bool },
-    Failed(String),
+    Failed(Trouble),
 }
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct Trouble {
+    pub card: Option<String>,
+    pub text: String,
+}
+
+impl fmt::Display for Trouble {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.text)
+    }
+}
+
+impl Error for Trouble {}
 
 pub fn name(file: &Path) -> String {
     let name = file.file_name().unwrap_or_default();
@@ -70,7 +87,7 @@ pub fn command() -> Option<i32> {
             0
         }
         Err(error) => {
-            eprintln!("gemma export: {}", plainly(error));
+            eprintln!("gemma export: {}", plainly(error).text);
             1
         }
     })
@@ -102,16 +119,23 @@ fn serve() {
     });
 }
 
-fn plainly(error: Failure) -> String {
-    let said = match error.downcast::<io::Error>() {
-        Ok(error) => editor::plain(*error).to_string(),
-        Err(error) => error.to_string(),
+fn plainly(error: Failure) -> Trouble {
+    let error = error.downcast::<io::Error>().map_or_else(
+        |error| error,
+        |error| editor::plain(*error).to_string().into(),
+    );
+    let mut trouble = match error.downcast::<Trouble>() {
+        Ok(trouble) => *trouble,
+        Err(error) => Trouble {
+            card: None,
+            text: error.to_string(),
+        },
     };
-    if said.contains(FRAME) || said.ends_with(['.', '!', '?', ')']) {
-        said
-    } else {
-        said + "."
+    let said = &mut trouble.text;
+    if !said.contains(FRAME) && !said.ends_with(['.', '!', '?', ')']) {
+        said.push('.');
     }
+    trouble
 }
 
 fn when(error: &gemma::Error, at: f64) -> String {
@@ -144,6 +168,7 @@ fn run(mut args: impl Iterator<Item = String>) -> Result<String, Failure> {
     let mut job = Export {
         root: path.parent().ok_or("Missing project folder")?.to_owned(),
         graph: editor::graph(&path)?,
+        shown: BTreeMap::new(),
         from: Endpoint { node, port },
         file: file.into(),
         frames: 0..0,
@@ -217,14 +242,36 @@ impl Export {
         let folder = editor::stage(folder(&self.file)?)?;
         let project = Project::open(&self.root)?;
         let mut engine = project.engine(&self.graph)?;
+        let made = self.make(&mut engine, folder.path(), film, &mut tell);
+        made.map_err(|error| self.blame(&engine, error))
+    }
+
+    fn blame(&self, engine: &Engine, error: Failure) -> Failure {
+        let said = error.to_string();
+        let known = said.split_once(": ").and_then(|(id, said)| {
+            let node = self.graph.nodes.iter().find(|node| node.id == id)?;
+            Some(Trouble {
+                card: Some(id.to_owned()),
+                text: format!("{}: {said}", engine.name(&node.kind)?),
+            })
+        });
+        known.map_or(error, Into::into)
+    }
+
+    fn make(
+        &self,
+        engine: &mut Engine,
+        folder: &Path,
+        film: bool,
+        tell: &mut impl FnMut(f32),
+    ) -> Result<bool, Failure> {
         let mut plan = engine.compile(&self.graph)?;
+        plan.export_only(&self.from.node, film, &self.shown)?;
         let time = |frame: u32| {
             Duration::from_nanos(u64::from(frame) * 1_000_000_000 / u64::from(self.fps) + 1000)
         };
         let start = time(self.frames.start);
-        let mut reel = film
-            .then(|| Reel::new(&self, folder.path(), start))
-            .transpose()?;
+        let mut reel = film.then(|| Reel::new(self, folder, start)).transpose()?;
         let mut told = -1.;
         for (done, frame) in self.frames.clone().enumerate() {
             if STOP.load(Ordering::Relaxed) {
@@ -259,7 +306,7 @@ impl Export {
                 reel.expose(taken, at)?;
             } else {
                 let taken = taken.ok_or_else(|| format!("There is no picture at {at:.2} s."))?;
-                self.still(&taken, frame, folder.path())?;
+                self.still(&taken, frame, folder)?;
             }
         }
         let Some(mut reel) = reel else {

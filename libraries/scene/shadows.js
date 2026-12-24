@@ -27,8 +27,8 @@ function viewsOf(lamp, center, radius, size) {
 export const sceneView = (matrix, camera, count, { width, height }, far = camera.far) => Float32Array.of(
   ...matrix, ...camera.eye, Number(camera.angle > 0), ...camera.forward, count, width, height, camera.near, far);
 
-export const drawn = ({ vertex, columns, width, count, instances, first, spots }) =>
-  ({ vertex, columns: Object.values(columns), wide: width === 4, count, instances, first, spots });
+export const drawn = ({ vertex, columns, width, count, instances, first, spots, each }) =>
+  ({ vertex, columns: Object.values(columns), wide: width === 4, count, instances, first, spots, each, copied: !!spots || each });
 
 function cast(objects, { parts, things, low, high }, lamps, eye) {
   const center = plus(eye, mix(low, high, 0.5)), radius = max(1e-3, hypot(...minus(high, low)) / 2);
@@ -47,9 +47,9 @@ function cast(objects, { parts, things, low, high }, lamps, eye) {
 }
 
 function castFor(objects, scene, lamps, eye) {
-  const [{ columns, spots }] = scene.parts, key = columns.position ?? spots, known = cache.get(key) ?? [], told = JSON.stringify(lamps);
-  let found = known.find(entry => entry.told === told && entry.objects.length === objects.length && entry.objects.every((item, i) => sameThing(item, objects[i])));
-  if (!found) cache.set(key, [found = { told, ...cast(objects, scene, lamps, eye) }, ...known.slice(0, 3)]);
+  const key = scene.parts[0].columns.position, known = cache.get(key) ?? [], told = JSON.stringify(lamps);
+  let found = known.find(entry => entry.told === told && entry.guessed === scene.guessed && entry.objects.length === objects.length && entry.objects.every((item, i) => sameThing(item, objects[i])));
+  if (!found) cache.set(key, [found = { told, guessed: scene.guessed, ...cast(objects, scene, lamps, eye) }, ...known.slice(0, 3)]);
   return found;
 }
 

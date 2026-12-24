@@ -1,4 +1,7 @@
-use crate::shown::look;
+use crate::{
+    patience::{arrives, pause, until},
+    shown::look,
+};
 use gemma::{Engine, Graph, LiveGraph, MediaBuffer, Presenter, Progress};
 use serde_json::{Value, json};
 use std::{
@@ -62,15 +65,11 @@ impl Lab {
 
     #[track_caller]
     fn logs(&self, count: usize) -> String {
-        let start = Instant::now();
-        loop {
+        until(|| {
             let log = self.log();
-            if log.split_whitespace().count() >= count {
-                return log;
-            }
-            assert!(start.elapsed() < LONG, "only {log:?}");
-            std::thread::sleep(Duration::from_millis(1));
-        }
+            let enough = log.split_whitespace().count() >= count;
+            if enough { Ok(log) } else { Err(log) }
+        })
     }
 }
 
@@ -173,7 +172,7 @@ fn ticks_go_on_during_slow_io_and_a_calculation_before_the_first_await() {
         ]}),
     );
     assert_eq!(live.step().running, 2);
-    request.recv_timeout(LONG).unwrap();
+    arrives(&request);
     lab.logs(1);
     for tick in 1..=500 {
         let progress = live.step();
@@ -333,11 +332,10 @@ fn a_run_that_never_ends_gives_way_to_a_newer_value() {
     lab.logs(1);
     live.update(graph(2));
     let start = Instant::now();
-    while live.read("job")["n"].is_null() {
+    until(|| {
         live.look();
-        assert!(start.elapsed() < 2 * LONG);
-        std::thread::sleep(Duration::from_millis(10));
-    }
+        !live.read("job")["n"].is_null()
+    });
     assert!(start.elapsed() > Duration::from_millis(400));
     assert_eq!(live.read("job"), json!({"n":2}));
     assert_eq!(lab.log(), "1 stop 2 ");
@@ -437,11 +435,12 @@ fn an_edit_replaces_a_run_that_goes_on_unless_the_node_has_a_memory_or_wants_to_
     lab.logs(4);
     live.update(graph(3));
     let start = Instant::now();
-    while live.read("spin")["n"].is_null() || live.read("wait")["n"].is_null() {
+    until(|| {
         live.step();
-        assert!(start.elapsed() < LONG);
-        std::thread::sleep(Duration::from_millis(1));
-    }
+        ["spin", "wait"]
+            .iter()
+            .all(|id| !live.read(id)["n"].is_null())
+    });
     assert!(start.elapsed() > Duration::from_millis(180));
     assert!(lab.log().find("stopped swap") < lab.log().find("stopped wait"));
     assert_eq!(live.read("swap"), json!({"n":3}));
@@ -912,9 +911,8 @@ fn a_card_shows_the_last_report_of_a_run_and_why_it_failed_even_in_a_pause() {
     let mut presenter = Presenter::default();
     let mut card = String::new();
     let mut await_card = |live: &mut Live, text: &str| {
-        let start = Instant::now();
         let mut changed = false;
-        loop {
+        until(|| {
             changed |= live.look().io_changed;
             let draw = live.graph.prepare_preview(&["job".into()], None, false);
             if let Some(display) = draw(&mut presenter).unwrap().displays.get("job") {
@@ -923,11 +921,11 @@ fn a_card_shows_the_last_report_of_a_run_and_why_it_failed_even_in_a_pause() {
             let frame = look(&mut live.graph, &["job".into()], None);
             let shown = frame.displays["job"].to_string();
             if changed && card.contains(text) && shown.contains(text) {
-                return;
+                Ok(())
+            } else {
+                Err(format!("{changed} {text}: {card}"))
             }
-            assert!(start.elapsed() < LONG, "{changed} {text}: {card}");
-            std::thread::sleep(Duration::from_millis(1));
-        }
+        });
     };
     live.step();
     await_card(&mut live, "true:3:");
@@ -983,17 +981,16 @@ fn a_run_over_a_list_reports_too_and_names_the_item_that_failed() {
     let mut live = lab.live(&[("list", list), ("job", job)], graph);
     live.step();
     for text in ["4:null", "4:Item 1: no luck"] {
-        let start = Instant::now();
-        loop {
+        until(|| {
             live.look();
             let frame = look(&mut live.graph, &["job".into()], None);
             let card = frame.displays["job"].to_string();
             if card.contains(text) {
-                break;
+                Ok(())
+            } else {
+                Err(format!("{text}: {card}"))
             }
-            assert!(start.elapsed() < LONG, "{text}: {card}");
-            std::thread::sleep(Duration::from_millis(1));
-        }
+        });
         lab.create("go");
     }
 }
@@ -1067,7 +1064,7 @@ fn more_nodes_than_threads_take_turns() {
     let mut live = lab.live(&[("job", job)], json!({"nodes":nodes}));
     assert_eq!(live.step().running, 12);
     lab.logs(8);
-    std::thread::sleep(Duration::from_millis(30));
+    pause(30);
     assert_eq!(lab.log().split_whitespace().count(), 8);
     lab.create("go");
     live.settle();
@@ -1105,11 +1102,7 @@ fn a_run_asked_for_again_knows_it_for_every_item_and_so_does_the_run_that_replac
     live.step();
     lab.logs(5);
     live.update(graph(true));
-    let start = Instant::now();
-    while live.step().running > 0 {
-        assert!(start.elapsed() < LONG);
-        std::thread::sleep(Duration::from_millis(1));
-    }
+    until(|| live.step().running == 0);
     assert!(
         lab.log().ends_with("again4 again4 again5 "),
         "{}",
@@ -1141,13 +1134,14 @@ fn only_the_items_whose_file_has_changed_run_again_even_in_a_pause() {
     live.settle();
     assert_eq!(live.read("job"), json!({"text":["1", "2", null]}));
     let expect = |live: &mut Live, text: Value, log: &str| {
-        let start = Instant::now();
-        while live.read("job") != json!({ "text": text }) {
-            assert!(start.elapsed() < LONG, "{log}: {}", lab.log());
+        until(|| {
+            if live.read("job") == json!({ "text": text }) {
+                return Ok(());
+            }
             let progress = live.look();
             assert!(progress.look.is_some() || progress.running > 0, "{log}");
-            std::thread::sleep(Duration::from_millis(5));
-        }
+            Err(lab.log())
+        });
         assert_eq!(lab.log(), log);
     };
     fs::write(lab.path("b"), "two").unwrap();
@@ -1191,15 +1185,13 @@ fn only_the_items_whose_file_has_changed_run_again_even_in_a_pause() {
     let new = new.join("renamed");
     fs::rename(&old, &new).unwrap();
     live.graph.move_to(&old, &new).unwrap();
-    let (start, mut runs) = (Instant::now(), 0);
-    while runs < all {
-        assert!(start.elapsed() < LONG, "only {runs} runs");
+    until(|| {
         live.look();
         assert_eq!(live.read("job"), moved);
-        std::thread::sleep(Duration::from_millis(5));
         let log = fs::read_to_string(new.join("log")).unwrap();
-        runs = log.split_whitespace().count();
-    }
+        let runs = log.split_whitespace().count();
+        if runs < all { Err(runs) } else { Ok(()) }
+    });
 }
 
 #[test]
@@ -1218,15 +1210,13 @@ fn a_run_can_ask_for_another_one_later_and_a_pause_puts_it_off() {
     );
     live.step();
     live.settle();
-    let start = Instant::now();
-    while start.elapsed() < Duration::from_millis(100) {
+    for _ in 0..10 {
         live.look();
-        std::thread::sleep(Duration::from_millis(5));
+        pause(10);
     }
     assert_eq!(lab.log(), "1 ");
     live.step();
     lab.logs(2);
-    assert!(start.elapsed() < LONG);
 }
 
 #[test]
@@ -1424,15 +1414,14 @@ fn native_work_ends_before_its_thread_and_holds_up_no_other() {
     live.step();
     live.settle();
     assert_eq!(live.read("job"), json!({"n":2}));
-    std::thread::sleep(Duration::from_millis(30));
+    pause(30);
     assert_eq!(lab.log(), "+ < ");
     lab.create("go");
-    let start = Instant::now();
-    while lab.log() != "+ < > - " {
+    until(|| {
         live.graph.settle(Duration::ZERO).unwrap();
-        assert!(start.elapsed() < LONG, "{:?}", lab.log());
-        std::thread::sleep(Duration::from_millis(1));
-    }
+        let log = lab.log();
+        if log == "+ < > - " { Ok(()) } else { Err(log) }
+    });
     live.step();
     assert_eq!(live.read("job"), json!({"n":2}));
 }
@@ -1473,11 +1462,10 @@ fn an_edit_during_native_work_waits_for_the_same_thread() {
     let mut live = lab.live(&[("job", &job)], graph(0));
     live.step();
     assert_eq!(lab.logs(2), "+ < ");
-    let start = Instant::now();
     live.update(graph(3));
-    while start.elapsed() < Duration::from_millis(400) {
+    for _ in 0..40 {
         assert_eq!(live.step().running, 1);
-        std::thread::sleep(Duration::from_millis(5));
+        pause(10);
     }
     assert_eq!(live.read("job"), json!({"n":null}));
     lab.create("go");
@@ -1544,11 +1532,7 @@ fn threads_share_a_worker_that_outlives_them() {
         assert_eq!(live.read("b"), json!({"n":7 * n + 7}));
         live.update(graph(kind, n, true));
         live.step();
-        let start = Instant::now();
-        while lab.log().matches("hangs").count() < n as usize {
-            assert!(start.elapsed() < LONG, "{:?}", lab.log());
-            std::thread::sleep(Duration::from_millis(1));
-        }
+        until(|| lab.log().matches("hangs").count() >= n as usize);
     };
     check("job", 1);
     check("again", 2);

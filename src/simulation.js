@@ -12,8 +12,8 @@ export default (api) => {
     return aligned ? nearest : Math.floor(time * hz);
   }
 
-  function clockAt(tick, hz, ticks = 1) {
-    return { tick, frame: tick, delta: tick === 0 ? 0 : ticks / hz, simulationHz: hz };
+  function clockAt(tick, hz, began, ticks = 1) {
+    return { tick, frame: tick, delta: tick === 0 ? 0 : ticks / hz, simulationHz: hz, began };
   }
 
   const newer = entries => entries.filter(({ serial }, i) => entries.every((other, k) => k >= i || other.serial < serial));
@@ -164,6 +164,7 @@ export default (api) => {
     constructor(plan, hz, prior, compiled = false) {
       this.hz = hz;
       this.plan = plan;
+      this.began = null;
       this.groups = [];
       for (const step of plan.values()) {
         const group = this.groups.at(-1);
@@ -244,7 +245,7 @@ export default (api) => {
 
     observe(state, strict, groups) {
       const samples = new Map(state.samples);
-      const clock = clockAt(Math.max(0, state.tick), this.hz);
+      const clock = clockAt(Math.max(0, state.tick), this.hz, this.began);
       begin(clock);
       const { edited } = state;
       run(groups.flat(), samples, step => {
@@ -304,7 +305,7 @@ export default (api) => {
       }
       if (!running.length && observe) state.tick = target;
       while (state.tick < target && steps < limit) {
-        const clock = clockAt(++state.tick, hz, ticks);
+        const clock = clockAt(++state.tick, hz, this.began, ticks);
         incoming?.(state.samples);
         runTick(order, state, clock, strict, strict && seconds == null);
         state.edited = false;

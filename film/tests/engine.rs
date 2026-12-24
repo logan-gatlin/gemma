@@ -1,7 +1,7 @@
-use crate::films::film;
+use crate::{films::film, patience::until};
 use gemma::{Engine, Graph, MediaBuffer};
 use serde_json::{Value, json};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 const TELLER: &str = "export default {
     config: { path: '', times: [0] }, outputs: { number: number() },
@@ -43,17 +43,11 @@ fn a_waiting_project_comes_to_the_right_picture() {
     let (engine, graph) = teller();
     let mut live = engine.live(&graph).unwrap();
     for (second, number) in (0..).zip(NUMBERS) {
-        let start = Instant::now();
-        loop {
-            let progress = live
-                .advance_to(Duration::from_secs(second), usize::MAX)
-                .unwrap();
-            if progress.reached && progress.running == 0 {
-                break;
-            }
-            assert!(start.elapsed() < Duration::from_secs(20));
-            std::thread::sleep(Duration::from_millis(5));
-        }
+        until(|| {
+            let time = Duration::from_secs(second);
+            let progress = live.advance_to(time, usize::MAX).unwrap();
+            progress.reached && progress.running == 0
+        });
         live.refresh(&["teller".into()]).unwrap();
         let values = &live.results()["teller"];
         assert_eq!(values["number"], number, "second {second}");
@@ -62,6 +56,9 @@ fn a_waiting_project_comes_to_the_right_picture() {
 
 #[test]
 fn every_film_shows_its_own_colors() {
+    if std::env::var_os("GEMMA_NO_GRAPHICS").is_some() {
+        return eprintln!("NOT CHECKED, because GEMMA_NO_GRAPHICS is set");
+    }
     let mut engine = Engine::new().unwrap();
     let library = concat!(
         env!("CARGO_MANIFEST_DIR"),
@@ -76,10 +73,7 @@ fn every_film_shows_its_own_colors() {
         let picture = match plan.read_buffer("video", "image", None) {
             Ok(MediaBuffer::Bytes(bytes)) => bytes,
             Ok(_) => panic!("expected bytes"),
-            Err(error) => {
-                assert!(error.to_string().contains("needs WebGPU"), "{error}");
-                return eprintln!("NOT CHECKED: there is no WebGPU adapter");
-            }
+            Err(error) => panic!("{error}"),
         };
         for (shown, wanted) in picture[..4].iter().zip([51, 102, 204, 255]) {
             assert!(shown.abs_diff(wanted) <= 3, "{name}: {:?}", &picture[..4]);

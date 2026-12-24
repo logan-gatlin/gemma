@@ -21,6 +21,17 @@ pub(super) fn single_line(text: &str) -> Cow<'_, str> {
     }
 }
 
+pub(super) fn with_signs(text: &str) -> String {
+    let left = text.len() - text.trim_start_matches(' ').len();
+    let inner = text[left..].trim_end_matches(' ');
+    let right = text.len() - left - inner.len();
+    let inner = inner
+        .replace("\r\n", "↵")
+        .replace(['\r', '\n'], "↵")
+        .replace('\t', "⇥");
+    format!("{}{inner}{}", "␣".repeat(left), "␣".repeat(right))
+}
+
 #[derive(Clone, Default, Deserialize)]
 #[serde(default)]
 pub struct Display {

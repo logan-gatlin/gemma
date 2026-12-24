@@ -625,8 +625,7 @@ mod tests {
 
         async fn step(&mut self) {
             self.worker.dispatch_controls();
-            let reply = tokio::time::timeout(Duration::from_secs(20), self.events.next());
-            let reply = reply.await.expect("worker timed out").unwrap();
+            let reply = crate::patience::soon(self.events.next()).await.unwrap();
             let edited = matches!(reply, Reply::Edited(Edited { layout: None, .. }));
             self.worker.receive(reply).unwrap();
             if edited {

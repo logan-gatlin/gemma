@@ -351,7 +351,8 @@ impl Files {
             self.finish(Err(Failure::Unsaved(reason)));
             return None;
         }
-        let arrival = self.arrival.take()?;
+        let mut arrival = self.arrival.take()?;
+        arrival.plays = anew.then(|| worker.will_run());
         let late = self.late;
         self.finish(Ok(active(&arrival.worker)));
         self.late = late;
@@ -492,13 +493,14 @@ mod tests {
         Pos, Socket, WireSource,
         catalog::Destination,
         controls::{Controls, Field, Input, Target},
-        disk::{pace, rounds::Rounds},
+        disk::rounds::Rounds,
         playback::Command,
         sources::Paths,
         worker::Edit,
         workspace::{Event, UNLOADED},
     };
-    use futures::StreamExt as _;
+    use crate::patience::{again, pause, poll, soon};
+    use futures::{FutureExt as _, StreamExt as _};
     use gemma::{Endpoint, Graph};
     use serde_json::{Value, json};
     use std::{
@@ -536,10 +538,7 @@ mod tests {
 
         async fn next(&mut self) -> Reply {
             self.worker.request_view(vec![], None, false);
-            tokio::time::timeout(Duration::from_secs(20), self.events.next())
-                .await
-                .expect("worker timed out")
-                .expect("worker closed")
+            soon(self.events.next()).await.expect("worker closed")
         }
 
         fn take(&mut self, mut reply: Reply) {
@@ -598,7 +597,7 @@ mod tests {
                 self.events = events;
                 self.take(ready);
             } else if busy && self.files.arrival.is_some() {
-                std::thread::sleep(Duration::from_millis(5));
+                again();
                 self.worker.nudge();
             }
         }
@@ -735,11 +734,15 @@ mod tests {
             while Instant::now() < end {
                 let looked = watched.iter().all(|watched| watched.passed() >= 3);
                 let over = looked && self.worker.quiet();
-                let patience = Duration::from_millis(if over { 0 } else { 20 });
-                match tokio::time::timeout(patience, self.events.next()).await {
-                    Ok(reply) => self.take(reply.expect("worker closed")),
-                    Err(_) if over => return,
-                    Err(_) => {
+                let reply = if over {
+                    self.events.next().now_or_never()
+                } else {
+                    poll(self.events.next()).await
+                };
+                match reply {
+                    Some(reply) => self.take(reply.expect("worker closed")),
+                    None if over => return,
+                    None => {
                         self.worker.request_view(vec![], None, false);
                     }
                 }
@@ -1421,7 +1424,7 @@ mod tests {
         let mut desk = Desk::start(&root).await;
         desk.begin_open(&second, false);
         let reply = desk.opened().await;
-        std::thread::sleep(Duration::from_millis(100));
+        pause(100);
         let shown = Instant::now();
         desk.take(reply);
         assert_eq!(desk.worker.file(), Some(&*second));
@@ -2396,7 +2399,7 @@ mod tests {
         let mut desk = Desk::start(&root).await;
         for round in 0..6 {
             write(&active, 100 + round);
-            std::thread::sleep(pace(Duration::from_millis(60 * round as u64)));
+            pause(12 * round as u64);
             assert_eq!(desk.save().await, Ok(active.clone()));
             desk.settle().await;
             assert_eq!(desk.value(), 100 + round);

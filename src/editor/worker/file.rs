@@ -89,7 +89,8 @@ pub struct Arrival {
     pub worker: Worker,
     events: asynchronous::UnboundedReceiver<Reply>,
     ready: Reply,
-    start: mpsc::Sender<()>,
+    start: mpsc::Sender<Option<bool>>,
+    pub plays: Option<bool>,
 }
 
 impl Arrival {
@@ -98,7 +99,7 @@ impl Arrival {
         if let Some(file) = &old.file {
             file.store.leave();
         }
-        let start = self.start;
+        let (start, plays) = (self.start, self.plays);
         let left = old.file().filter(|file| worker.file() != Some(*file));
         let left = left.map(Path::to_owned);
         thread::Builder::new()
@@ -113,7 +114,7 @@ impl Arrival {
                     }
                 }
                 drop(old);
-                let _ = start.send(());
+                let _ = start.send(plays);
                 left.iter().for_each(|file| home::sweep(file));
             })
             .expect("close a workspace");
@@ -396,5 +397,6 @@ fn load(path: &Path, active: Option<&Path>) -> Result<Option<Box<Arrival>>, Stri
         events,
         ready,
         start,
+        plays: None,
     })))
 }

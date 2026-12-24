@@ -7,7 +7,7 @@ export const words = value => typeof value === "number" ? String(Number(value.to
 export const line = text => text.replaceAll(/\s+/g, " ");
 
 const signs = { "\n": "↵", " ": "␣", "\t": "⇥" };
-const sign = mark => mark.replaceAll(/[\n\t]|^ | $/g, blank => signs[blank]);
+const sign = mark => mark.replaceAll(/[\n\t]|^ +| +$/g, blanks => signs[blanks[0]].repeat(blanks.length));
 
 function lay(parts, mark) {
   const glue = mark ? sign(mark).slice(0, 12) : "", wide = glue ? Math.min(60, 12 * instruments.measure(glue) + 8) : 0;

@@ -135,8 +135,8 @@ fn an_endless_knob_is_told_by_its_even_steps() {
         let (devices, mut keys) = (Devices::new(false), midi::Keys::default());
         let (send, heard) = mpsc::channel();
         devices.learn(Wish::default(), move |control| send.send(control).unwrap());
-        for code in codes {
-            std::thread::sleep(Duration::from_millis(rest));
+        for (n, code) in codes.iter().enumerate() {
+            crate::patience::pause(if n == 0 { 0 } else { rest });
             for (part, value) in keys.read(&[0xb0, 21, *code]) {
                 devices.0.shared.touch("Box", &part, value);
             }

@@ -24,6 +24,7 @@ mod mesh;
 mod motion;
 mod packages;
 mod passes;
+mod patience;
 mod profiler;
 mod progress;
 mod progress_clock;

@@ -130,6 +130,7 @@ pub struct Reel {
     pub seconds: Option<f64>,
     pub sound: bool,
     pub nodes: HashSet<String>,
+    pub shown: BTreeMap<String, Values>,
 }
 
 #[derive(Clone, Debug, PartialEq, serde::Deserialize)]
@@ -1063,10 +1064,20 @@ impl LiveGraph {
     }
 
     pub fn play_to(&mut self, target: Duration, slice: Duration) -> Result<Progress, Error> {
+        self.play_from(None, target, slice)
+    }
+
+    fn play_from(
+        &mut self,
+        began: Option<Duration>,
+        target: Duration,
+        slice: Duration,
+    ) -> Result<Progress, Error> {
         self.idle_requests = None;
         self.learn()?;
-        let (target, slice) = (target.as_secs_f64(), slice.as_secs_f64() * 1000.);
-        let mut request = json!(["play", target, slice, self.shows_clock()]);
+        let ms = |time: Duration| time.as_secs_f64() * 1000.;
+        let pace = (ms(slice), began.map(ms));
+        let mut request = json!(["play", target.as_secs_f64(), pace, self.shows_clock()]);
         let (about, blocks) = packed(std::mem::take(&mut self.ears));
         if !blocks.is_empty()
             && let Some(request) = request.as_array_mut()
@@ -1078,7 +1089,7 @@ impl LiveGraph {
         self.progress(result.map_err(Error::Execution)?)
     }
 
-    pub fn rehearse_to(&mut self, target: Duration) -> Result<Progress, Error> {
+    pub fn rehearse_to(&mut self, target: Duration, began: Duration) -> Result<Progress, Error> {
         let film = self
             .film
             .get_or_insert_with(|| Offline::new(FILM, self.simulation_hz));
@@ -1086,7 +1097,7 @@ impl LiveGraph {
             self.ears = (FILM, film.listen(&beat));
             film.sound.clear();
         }
-        let progress = self.play_to(target, Duration::ZERO)?;
+        let progress = self.play_from(Some(began), target, Duration::ZERO)?;
         self.open_files(Duration::from_secs(1));
         Ok(progress)
     }
@@ -1109,6 +1120,14 @@ impl LiveGraph {
 
     pub fn sent(&mut self) -> Vec<String> {
         std::mem::take(&mut self.sent)
+    }
+
+    pub fn listens(&mut self) -> Result<bool, Error> {
+        decode(
+            self.engine
+                .request(json!(["listens"]))
+                .map_err(Error::Execution)?,
+        )
     }
 
     pub fn perform(&mut self, performing: bool) -> Result<bool, Error> {
@@ -1349,6 +1368,17 @@ impl CompiledGraph<'_> {
 
     pub fn interfaces(&self) -> &BTreeMap<String, Interface> {
         &self.interfaces
+    }
+
+    pub fn export_only(
+        &mut self,
+        node: &str,
+        sound: bool,
+        shown: &BTreeMap<String, Values>,
+    ) -> Result<(), Error> {
+        let order = json!(["export", node, sound, shown]);
+        let told = self.engine.request(order);
+        told.map(drop).map_err(Error::Execution)
     }
 
     pub fn run(&mut self) -> Result<BTreeMap<String, Values>, Error> {

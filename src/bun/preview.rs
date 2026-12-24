@@ -187,6 +187,7 @@ impl Snapshot {
             animate: false,
             late: self.report.late,
             transitioning: false,
+            settling: false,
             shows_clock: false,
             basis: Basis {
                 origin: Some(Arc::new(Origin {
@@ -216,6 +217,7 @@ pub struct PreviewFrame {
     pub animate: bool,
     pub late: bool,
     pub transitioning: bool,
+    pub settling: bool,
     pub shows_clock: bool,
     pub basis: Basis,
 }
@@ -322,6 +324,7 @@ struct Painted {
     animate: bool,
     awake: bool,
     transitioning: bool,
+    settling: bool,
 }
 
 #[derive(Default)]
@@ -504,7 +507,7 @@ impl Presenter {
             ahead,
         };
         let bun = self.runtime.as_mut().unwrap();
-        let (mut animate, mut transitioning) = (false, false);
+        let (mut animate, mut transitioning, mut settling) = (false, false, false);
         let shows_clock = loop {
             let mut blocks: Vec<&[u8]> = Vec::new();
             for (medium, lent) in wanted {
@@ -525,6 +528,7 @@ impl Presenter {
             let (painted, blocks): (Painted, _) = decode(bun.forward_blocks(&request, &blocks)?)?;
             animate |= painted.animate;
             transitioning |= painted.transitioning;
+            settling |= painted.settling;
             shown.displays.extend(painted.displays);
             if !painted.parts.is_empty() || !painted.dropped.is_empty() {
                 let parts = Arc::make_mut(&mut shown.parts);
@@ -563,6 +567,7 @@ impl Presenter {
         let frame = PreviewFrame {
             animate,
             transitioning,
+            settling,
             shows_clock,
             ..snapshot.frame(&shown)?
         };

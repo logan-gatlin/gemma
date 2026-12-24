@@ -1,11 +1,10 @@
-use crate::{common::library_node, shown};
+use crate::{common::library_node, patience::until, shown};
 use gemma::{Engine, Graph, Values};
 use serde_json::{Value, json};
 use std::{
     io::{Read, Write},
     net::TcpListener,
     sync::mpsc,
-    time::{Duration, Instant},
 };
 
 async fn reader() -> Engine {
@@ -149,16 +148,18 @@ async fn load_keeps_the_last_text_folder_sorts_by_numbers_table_and_record_take_
     ]}))
     .unwrap();
     let mut live = engine.live(&graph).unwrap();
-    let start = Instant::now();
-    let mut card = String::new();
     let mut requests = vec![];
-    while !card.contains("(503)") {
-        assert!(start.elapsed() < Duration::from_secs(20), "{card}");
+    until(|| {
         live.step().unwrap();
         requests.extend(asked.try_iter());
-        card = shown::look(&mut live, &["load".into()], None).displays["load"].to_string();
-        std::thread::sleep(Duration::from_millis(5));
-    }
+        let shown = shown::look(&mut live, &["load".into()], None);
+        let card = shown.displays["load"].to_string();
+        if card.contains("(503)") {
+            Ok(())
+        } else {
+            Err(card)
+        }
+    });
     assert_eq!(requests, [false, true, true]);
     live.refresh(&["load".into(), "folder".into()]).unwrap();
     assert_eq!(live.results()["load"]["text"], "one");

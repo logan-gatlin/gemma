@@ -21,9 +21,9 @@ const pairs = {
 const singles = {
   negate: { print: "−A", sign: "−", of: a => -a },
   abs: { print: "abs", of: Math.abs },
-  floor: { print: "floor", of: Math.floor, whole: true },
-  ceil: { print: "ceil", of: Math.ceil, whole: true },
-  round: { print: "round", of: Math.round, whole: true },
+  floor: { print: "floor", of: Math.floor },
+  ceil: { print: "ceil", of: Math.ceil },
+  round: { print: "round", of: Math.round },
   sqrt: { print: "√A", sign: "√", of: Math.sqrt, fault: a => a < 0 && "A must be 0 or more" },
   exp: { print: "eᴬ", sign: "e^", of: Math.exp },
   ln: { print: "ln", of: Math.log, fault: a => a <= 0 && "A must be above 0" },
@@ -55,7 +55,7 @@ function calculate(op, a, b) {
 
 const width = 212, height = 133, right = width - 12, first = 19, second = first + instruments.jack, rule = 83, total = 108;
 
-function register({ a, b, sign = "", alone, result, fault, whole }) {
+function register({ a, b, sign = "", alone, result, fault }) {
   const { amber, mint, low, dim, heard, ripple } = instruments;
   return instruments.screen(height, p => {
     p.line(12, rule, right, rule, dim, 1.4);
@@ -68,7 +68,7 @@ function register({ a, b, sign = "", alone, result, fault, whole }) {
     p.text(12, (alone ? first : second) + (caret ? 11 : 6), sign, amber, caret ? 25 : sign.length > 1 ? 15 : 20, "start");
     if (fault) p.text(right, total + 5, fault, low, 14, "end", right - 12);
     else if (typeof result === "function") wave(result, total, 38, 2);
-    else p.number(result, { x: 12, width: right - 12, y: total, size: 28, digits: 10, format: whole ? "integer" : "default", color: mint });
+    else p.number(result, { x: 12, width: right - 12, y: total, size: 28, digits: 10, color: mint });
     const shut = instruments.travel("shutter", alone ? 32 : 0);
     if (shut > 0.5) p.shutter(3, second - 16, width - 6, shut);
   });
@@ -97,14 +97,14 @@ export default {
     return { value: kind ? createSound(kind, { from, levels }) : value };
   },
   display(context) {
-    const op = instruments.sample(context, "op"), { print, sign = print, whole } = operations[op] ?? {};
+    const op = instruments.sample(context, "op"), { print, sign = print } = operations[op] ?? {};
     const { ports } = context, a = ports.a.value, b = ports.b.value, alone = unary(op);
     const { kind, fault } = calculate(op, a, b), wave = value => isSound(value) ? instruments.ripple(value) : () => value;
     const mixed = kind && (([x, y]) => t => operations[op].of(x(t), y(t)))([wave(a), wave(b)]);
     const strip = group => Object.entries(group).map(([name, { print }]) => [name, print]);
     return [
       instruments.mount(register({
-        a, b, sign, alone, whole, result: mixed ?? context.output("value"), fault,
+        a, b, sign, alone, result: mixed ?? context.output("value"), fault,
       }), { a: first, b: second }, { value: total }, { b: alone ? "optional" : "required" }),
       instruments.sheets(context, "op", [
         { label: "A and B", options: strip(pairs) }, { label: "A only", options: strip(singles) },

@@ -2,7 +2,6 @@
 name = "gemma-live"
 version = "0.1.0"
 edition = "2024"
-rust-version = "1.100"
 license = "MIT"
 autotests = false
 
@@ -20,6 +19,7 @@ zune-jpeg = "0.5"
 
 [dev-dependencies]
 gemma = { path = ".." }
+tokio = { version = "1", features = ["time"] }
 
 [[test]]
 name = "all"

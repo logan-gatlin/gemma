@@ -8,7 +8,7 @@ const instruments = (() => {
     if (!Number.isFinite(target) || !Number.isFinite(ms) || ms < 0)
       throw RangeError("Expected a finite position and nonnegative travel time");
     const frame = currentMotion();
-    if (!frame) return target;
+    if (!frame || frame.still) return target;
     const tracks = frame.tracks ??= new Map();
     const old = tracks.get(key);
     const at = part => {
@@ -257,12 +257,8 @@ const instruments = (() => {
     paper: { cut: slip, ink, quiet: legend, axes: axisInk, marks: ["#aca892", "#47463c"], needle: "#d83a26" },
   };
   const inkOf = (value, live) => value == null ? dim : grounds[live ? "glass" : "paper"].ink;
-  function figure(value, { unit, format, size, room, right, color, quiet, live, field }) {
-    const least = live ? 11 : 8, tail = formatNumber(format, value, { unit }).unit;
-    const cells = Math.floor((room - (tail ? unitGap + least * unitShare * prints.measure(tail) : 0)) / (0.648 * least) - 0.5);
-    const digits = Math.min(15, Math.max(4, cells, Math.min(8, String(Math.trunc(value ?? 0)).length)));
-    const print = formatNumber(format, value, { unit, compact: !live, places: !live ? 4 : format === "percentage" ? 1 : 3, digits });
-    const type = fitNumber(print.text, print.unit, size, room), small = gp.round(Math.min(14, unitShare * type));
+  function figure(value, { key, unit, format, size, room, right, color, quiet, live, field }) {
+    const print = steady(key, value, { format, unit, size, room, least: live ? 11 : 8, ...(!live && { places: 4 }) }), type = print.size, small = gp.round(Math.min(14, unitShare * type));
     const suffix = {
       text: print.unit,
       style: {
@@ -287,7 +283,7 @@ const instruments = (() => {
     if (share !== null) draw.line(at(share * parts), middle - 7, at(share * parts), middle + 8, { color: needle, width: 2, round: true });
   }
   function pane(value, field, look) {
-    const { width = fieldSize.width, height = fieldSize.height, size = 15, label = "", sign, span, note, shape } = look;
+    const { width = fieldSize.width, height = fieldSize.height, size = 15, label = "", sign, span, note } = look;
     const shown = value ?? note, words = shown != null && !Number.isFinite(shown), middle = height / 2, live = !field;
     const ground = grounds[live ? "glass" : "paper"], color = value == null && note ? low : inkOf(value, live);
     const long = labelSize * prints.measure(label), above = width >= fieldSize.width && long > width / 2 - edge, tag = above ? 0 : Math.min(long, width / 2 - edge);
@@ -298,7 +294,7 @@ const instruments = (() => {
       if (tag) paintLabel(draw, edge, middle + 0.364 * size, label, { ...ground, space: tag + 4 });
       if (sign) draw.commands.push(...sign);
       if (ruled) ruler(draw, from, to, middle, Number.isFinite(value) ? clamp((value - span[0]) / (span[1] - span[0])) : null, ground);
-      if (words) tools({ draw, width, height }).value(shown, { x: right - room, y: middle, width: room, size, color, shape });
+      if (words) tools({ draw, width, height }).value(shown, { ...look, x: right - room, y: middle, width: room, height: 1.3 * size, size, color });
     }, { width, height }).build(width, height);
     if (!words) children.push(figure(value, { ...look, size, room, right, color, quiet: ground.quiet, live, field }));
     if (ruled && field) {

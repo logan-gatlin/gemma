@@ -1,4 +1,4 @@
-import { choice, color, input, instruments, number, role, string, ui, vector } from "@gemma/core";
+import { choice, color, input, instruments, number, string, ui, vector } from "@gemma/core";
 import { board, grip, hairline, paper, picture, pin, rescale, settle, squareRule, strip, view } from "./board.js";
 import { drawing } from "./drawing.js";
 import { weights } from "./font.js";
@@ -8,7 +8,6 @@ import { typeset } from "./typeset.js";
 
 const { hypot, max, min } = Math;
 const sheet = { width: 308, height: 176 }, accent = "#a5d86e";
-const black = [0, 0, 0, 1];
 const rgba = ([r, g, b, a = 1]) => [r, g, b, a].map(n => max(0, min(1, n)));
 const specimen = "Aa Bb\nCc Dd";
 const measures = ["size", "leading", "tracking", "position"];
@@ -52,7 +51,7 @@ export default {
     size: input(number(), 160),
     leading: input(number(), 1.2),
     tracking: input(number(), 0),
-    color: role("optional", color()),
+    color: input(color(), [0, 0, 0]),
   },
   outputs: { drawing: drawing(), path: path(), elements: pieces() },
   labels: { outputs: { elements: "Text pieces" } },
@@ -62,10 +61,9 @@ export default {
     weight: choice(...weights), align: choice("Left", "Center", "Right"), unit: choice(...Object.keys(units)), square: squareRule,
   },
   pixels: false,
-  execute({ inputs, config: { align, weight, unit }, connected }) {
-    const ink = connected.includes("color") ? inputs.color : black;
-    if (ink === null || inputs.text === null || measures.some(key => inputs[key] === null)) return null;
-    const fill = rgba(ink), elements = cut(typeset({ ...inputs, align, weight }), unit, fill), path = tidied(silhouette(elements));
+  execute({ inputs, config: { align, weight, unit } }) {
+    if (inputs.color === null || inputs.text === null || measures.some(key => inputs[key] === null)) return null;
+    const fill = rgba(inputs.color), elements = cut(typeset({ ...inputs, align, weight }), unit, fill), path = tidied(silhouette(elements));
     return { drawing: { layers: fill[3] && path.contours.length ? [{ path, fill }] : [] }, path, elements };
   },
   actions: {
@@ -87,7 +85,7 @@ export default {
     const values = Object.fromEntries(measures.map(key => [key, instruments.sample(context, key)])), { position } = values;
     const at = view({ ...sheet, square }), free = key => !ports[key].connected, pins = [];
     const preview = free("text"), text = preview ? specimen : ports.text.value ?? "";
-    const ink = free("color") ? black : ports.color.value && rgba(ports.color.value);
+    const tone = instruments.sample(context, "color"), ink = tone && rgba(tone);
     const layout = !measures.some(key => values[key] === null) && typeset({ ...values, text, align, weight });
     const sample = preview && layout && ink ? cut(layout, unit, ink) : null;
     const result = sample ? assemble(sample) : context.output("drawing");
@@ -112,7 +110,7 @@ export default {
         ui.number("size", { min: 0, step: 10 }),
         ui.number("leading"),
         ui.number("tracking", { step: 10 }),
-        ui.ports(instruments.colorField(context, "color", { color: [0, 0, 0] }), { input: "color" }),
+        ui.ports(instruments.colorField(context, "color"), { input: "color" }),
       ]),
       ui.column([
         instruments.mount(face, {}, { drawing: middle - instruments.jack, path: middle, elements: middle + instruments.jack }),

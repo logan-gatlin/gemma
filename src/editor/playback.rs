@@ -1,5 +1,5 @@
 use super::{speaker::Speaker, trace};
-use gemma::{LiveGraph, Progress, devices::Devices};
+use gemma::{Error, LiveGraph, Progress, devices::Devices};
 use std::{
     sync::{
         Arc,
@@ -83,6 +83,7 @@ pub(super) struct Playback {
     pub status: Status,
     pub progress: Progress,
     pub held: bool,
+    opening: bool,
     seen: Instant,
     window: Duration,
     slice: Duration,
@@ -102,6 +103,13 @@ impl Playback {
         Self::with_status(now, Status::default())
     }
 
+    pub fn opening(now: Instant) -> Self {
+        Self {
+            opening: true,
+            ..Self::new(now)
+        }
+    }
+
     pub fn held(now: Instant) -> Self {
         Self {
             held: true,
@@ -114,6 +122,7 @@ impl Playback {
             status,
             progress: Progress::default(),
             held: false,
+            opening: false,
             seen: now,
             window: WINDOW,
             slice: WINDOW,
@@ -130,7 +139,7 @@ impl Playback {
     }
 
     fn performs(&self) -> bool {
-        self.status.running && !self.held && self.status.fault.is_none()
+        self.status.running && !self.held && !self.opening && self.status.fault.is_none()
     }
 
     fn touch(&self, live: &mut LiveGraph) -> Result<(), String> {
@@ -392,7 +401,7 @@ impl Playback {
                 let mut patience = SETTLE;
                 loop {
                     let progress = if scene {
-                        live.rehearse_to(time)
+                        live.rehearse_to(time, crate::shot::NOW)
                     } else {
                         live.advance_to(time, 250)
                     };
@@ -412,7 +421,7 @@ impl Playback {
                 }
             }
             Command::Rate(rate) => self.status.rate = rate,
-            Command::Play => self.status.running = true,
+            Command::Play => (self.status.running, self.opening) = (true, false),
             Command::Pause => self.status.running = false,
             Command::Step => {
                 self.status.running = false;
@@ -442,8 +451,28 @@ impl Playback {
         } else {
             live.advance_to(target, 1)
         };
+        self.take_in(live, dispatch, progress)
+    }
+
+    fn take_in(
+        &mut self,
+        live: &mut LiveGraph,
+        dispatch: Instant,
+        progress: Result<Progress, Error>,
+    ) -> Result<bool, String> {
         let progress = progress.map_err(|e| e.to_string())?;
         self.observe(dispatch, progress);
+        if progress.restarted && live.perform(self.performs()).map_err(|e| e.to_string())? {
+            let again = live.advance_to(Duration::from_secs_f64(progress.time), 1);
+            self.observe(dispatch, again.map_err(|e| e.to_string())?);
+        }
+        if progress.tick.is_some()
+            && std::mem::take(&mut self.opening)
+            && live.listens().map_err(|e| e.to_string())?
+        {
+            self.status.running = false;
+            self.anchor(dispatch, progress.time);
+        }
         self.speak(live);
         Ok(progress.steps > 0 || progress.io_changed)
     }
@@ -473,10 +502,7 @@ impl Playback {
         } else {
             live.play_to(target, self.slice)
         };
-        let progress = progress.map_err(|e| e.to_string())?;
-        self.observe(dispatch, progress);
-        self.speak(live);
-        Ok(progress.steps > 0 || progress.io_changed)
+        self.take_in(live, dispatch, progress)
     }
 }
 

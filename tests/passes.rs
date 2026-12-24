@@ -1,11 +1,10 @@
-use crate::common::library_node;
+use crate::{
+    common::{graphics, library_node, needs_graphics},
+    patience::until,
+};
 use gemma::{Engine, Graph, LiveGraph, MediaBuffer, Presenter, Verdict};
 use serde_json::{Value, json};
-use std::{
-    task::Poll,
-    thread::{sleep, yield_now},
-    time::{Duration, Instant},
-};
+use std::{task::Poll, time::Duration};
 
 const FLAT: &str = "
     import { pass } from 'ROOT/libraries/graphics/pass.js';
@@ -101,16 +100,18 @@ const SWELL: &str = "
         @group(0) @binding(2) var<storage, read_write> grown: array<f32>;
         @compute @workgroup_size(9) fn main(@builtin(global_invocation_id) id: vec3u) { grown[id.x] = old[id.x] + 1; }`;
     export default {
-        stateful: true, outputs: { mesh: mesh({ position: vector(3) }) },
+        stateful: true, outputs: { mesh: mesh({ position: vector(3) }), dots: points({ position: vector(3) }) },
         execute({ previous }) {
-            const last = previous?.outputs.mesh ?? createMesh({ position: vector(3) }, { position: Array(9).fill(0) });
-            const columns = computeColumns({ code, groups: 1, tables: [columnOf(last, 'position')], columns: { position: 9 } });
-            return { mesh: createMesh(last.mesh, columns, 3) };
+            const swollen = last => computeColumns({
+                code, groups: 1, tables: [last ? columnOf(last, 'position') : new Float32Array(9)], columns: { position: 9 },
+            });
+            const { mesh, dots } = previous?.outputs ?? {}, attributes = { position: vector(3) };
+            return { mesh: createMesh(attributes, swollen(mesh), 3), dots: createPoints(attributes, swollen(dots)) };
         },
     };";
 const POINTS: &str = "export default {
-    inputs: { mesh: mesh({ position: vector(3) }) }, outputs: { text: string() },
-    async execute({ inputs: { mesh } }) { return { text: readBuffer(mesh, 'position').join() }; },
+    inputs: { mesh: mesh({ position: vector(3) }), dots: array(struct({ position: vector(3) })) }, outputs: { text: string() },
+    async execute({ inputs: { mesh, dots } }) { return { text: [...readBuffer(mesh, 'position'), dots[2].position].join() }; },
 };";
 const TORN: &str = "
     import { pass } from 'ROOT/libraries/graphics/pass.js';
@@ -155,6 +156,9 @@ const HEAP: &str = "
     };";
 
 async fn library() -> Option<Engine> {
+    if !graphics() {
+        return None;
+    }
     let mut engine = Engine::new().unwrap();
     for (kind, source) in [
         ("flat", FLAT),
@@ -194,12 +198,7 @@ async fn library() -> Option<Engine> {
     drop(plan);
     match image {
         Ok(_) => Some(engine),
-        Err(error) => {
-            let error = error.to_string();
-            assert!(error.contains("needs WebGPU"), "{error}");
-            eprintln!("NOT CHECKED: there is no WebGPU adapter");
-            None
-        }
+        Err(error) => needs_graphics(error),
     }
 }
 
@@ -232,12 +231,10 @@ fn covered(picture: MediaBuffer, width: usize) -> Vec<String> {
 }
 
 fn verdict(live: &mut LiveGraph, text: &str) -> Verdict {
-    loop {
-        if let Poll::Ready(verdict) = live.check("shader", "source", text).unwrap() {
-            return verdict;
-        }
-        yield_now();
-    }
+    until(|| match live.check("shader", "source", text).unwrap() {
+        Poll::Ready(verdict) => Ok(verdict),
+        Poll::Pending => Err("a verdict"),
+    })
 }
 
 #[tokio::test]
@@ -513,6 +510,8 @@ async fn pictures_that_no_longer_fit_on_the_card_wait_in_main_memory() {
         let points = live.read_buffer(node, port, Some("position")).unwrap();
         assert_eq!(points, MediaBuffer::F32(vec![grown; 9]), "{node}");
     }
+    let dots = json!(live.results()["swell"]["dots"]);
+    assert_eq!(dots[2]["position"].to_string(), "[100,100,100]");
     let taken = live.results()["trail"]["taken"].as_u64().unwrap();
     assert!((8 << 20..=16 << 20).contains(&taken), "{taken}");
 }
@@ -529,15 +528,12 @@ async fn many_new_pictures_go_to_the_card_one_after_another_but_not_in_an_export
     assert_eq!(export["heap"]["waiting"], json!([0]));
     let mut live = engine.live(&nodes).unwrap();
     live.step().unwrap();
-    let begin = Instant::now();
-    loop {
+    until(|| {
         live.refresh(&["heap".into()]).unwrap();
-        let waiting = &live.results()["heap"]["waiting"];
-        if (waiting.as_array().unwrap()).ends_with(&[2, 1, 0].map(Value::from)) {
-            break;
-        }
-        assert!(begin.elapsed() < Duration::from_secs(20), "{waiting}");
-    }
+        let waiting = live.results()["heap"]["waiting"].clone();
+        let all = (waiting.as_array().unwrap()).ends_with(&[2, 1, 0].map(Value::from));
+        if all { Ok(()) } else { Err(waiting) }
+    });
 }
 
 #[tokio::test]
@@ -555,8 +551,7 @@ async fn a_card_shows_its_last_picture_until_the_next_one_has_arrived() {
     let mut presenter = Presenter::default();
     let mut look = |live: &mut LiveGraph, last: &str, next: &str| {
         live.step().unwrap();
-        let begin = Instant::now();
-        loop {
+        until(|| {
             let draw = live.prepare_frame(&["view".into()], None, false, None);
             let frame = draw(&mut presenter).unwrap();
             let card = frame.displays["view"].get();
@@ -564,12 +559,8 @@ async fn a_card_shows_its_last_picture_until_the_next_one_has_arrived() {
                 card.contains(if frame.late { last } else { next }),
                 "{card}"
             );
-            if !frame.late {
-                break;
-            }
-            assert!(begin.elapsed() < Duration::from_secs(20));
-            sleep(Duration::from_millis(1));
-        }
+            !frame.late
+        });
     };
     look(&mut live, "on its way", "51,102,153,255");
     live.update(&painted(Value::Null)).unwrap();
@@ -592,6 +583,7 @@ async fn a_node_on_its_own_thread_waits_there_for_a_picture_of_the_card() {
         ("flat:image", "good:image"),
         ("torn:image", "bad:image"),
         ("swell:mesh", "points:mesh"),
+        ("swell:dots", "points:dots"),
     ];
     let mut live = engine.live(&graph(nodes, &wires)).unwrap();
     live.step().unwrap();
@@ -600,7 +592,7 @@ async fn a_node_on_its_own_thread_waits_there_for_a_picture_of_the_card() {
     live.refresh(&["good", "bad", "points"].map(String::from))
         .unwrap();
     assert_eq!(live.results()["good"]["text"], "51,102,153,255");
-    assert_eq!(live.results()["points"]["text"], "1,1,1,1,1,1,1,1,1");
+    assert_eq!(live.results()["points"]["text"], "1,1,1,1,1,1,1,1,1,1,1,1");
     let errors = live.errors();
     assert!(
         !errors.contains_key("good") && errors["bad"].contains("torn"),

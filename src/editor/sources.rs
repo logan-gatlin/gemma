@@ -338,11 +338,24 @@ impl Paths {
     }
 
     #[cfg(test)]
+    const NODES: [&str; 16] = [
+        "button", "clock", "color", "counter", "delay", "hold", "image", "list", "math", "mix",
+        "number", "repeat", "switch", "table", "text", "toggle",
+    ];
+
+    #[cfg(test)]
+    pub fn expect_in_fixture(kind: &str) {
+        let shipped = Project::open(env!("CARGO_MANIFEST_DIR")).unwrap().nodes;
+        let left_out = shipped.keys().any(|stem| split(stem).1 == kind);
+        assert!(
+            !left_out || Self::NODES.contains(&kind),
+            "The project that this test starts from has no {kind} node: add \"{kind}\" to Paths::NODES in {}.",
+            file!()
+        );
+    }
+
+    #[cfg(test)]
     pub fn fixture() -> (tempfile::TempDir, Self) {
-        const NODES: [&str; 16] = [
-            "button", "clock", "color", "counter", "delay", "hold", "image", "list", "math", "mix",
-            "number", "repeat", "switch", "table", "text", "toggle",
-        ];
         let (folder, Self { root }) = Self::bare();
         let nodes = root.join("nodes");
         fs::write(
@@ -365,7 +378,7 @@ impl Paths {
                 packages::copy_package(&fonts, &nodes.join(&shared).join("fonts")).unwrap();
             }
             for (key, path) in &pkg.nodes {
-                if !NODES.contains(&key.as_str()) {
+                if !Self::NODES.contains(&key.as_str()) {
                     continue;
                 }
                 let source = fs::read_to_string(path)
@@ -809,7 +822,7 @@ mod tests {
                 send.send((source(old), source(new))).is_ok()
             })
         });
-        let next = || changes.recv_timeout(Duration::from_secs(60)).unwrap();
+        let next = || crate::patience::arrives(&changes);
         fs::write(&file, "two").unwrap();
         assert_eq!(next(), ("one".into(), "two".into()));
         fs::write(&file, "six").unwrap();

@@ -1,6 +1,6 @@
 export default ({
   simulation: makeScheduler, io: makeIO, background: makeBackground, items: makeItems, pictures: makePictures,
-  sound: makeSound, helper: makeHelper, film: makeFilm, live: makeLive, programs, toolkit: shippedToolkit, lists, watch, api, serialize, deserialize, defaultHz, probe, clocks, explain, Retold, Refused, seconds, resolve, disk, spawn,
+  sound: makeSound, helper: makeHelper, film: makeFilm, live: makeLive, programs, toolkit: shippedToolkit, toolkitText, lists, watch, api, serialize, deserialize, defaultHz, probe, clocks, explain, Retold, Refused, seconds, resolve, disk, spawn,
 }) => {
   const { inWords, isList, light, literal, mesh, mustMatch, plural, struct, tuple, ui, vector } = api;
   const definitions = new Map();
@@ -171,8 +171,15 @@ export default ({
     return !timeout.waiting || clocks.wall() < timeout.until;
   }
 
-  const sound = makeSound({ fail, freezeTree, resolve }), { isSound } = sound;
-  const reels = { fail, freezeTree, resolve, makeHelper, wall: clocks.wall, place: sound.place, texture(width, height, data) {
+  const LIVE = "Live input cannot be saved. Connect a ";
+  let exporting = false, listens = false;
+  function useDevice() {
+    if (exporting) throw LIVE + "recording instead";
+    listens = true;
+  }
+
+  const sound = makeSound({ fail, freezeTree, resolve, useDevice }), { isSound } = sound;
+  const reels = { fail, freezeTree, resolve, makeHelper, useDevice, wall: clocks.wall, place: sound.place, texture(width, height, data) {
     pictures.grow(data.byteLength);
     return resource({ texture: { format: "r8", width, height } }, data);
   } };
@@ -307,19 +314,20 @@ export default ({
     return resource(spec, data, { vertices, faces, ...(box && { box }), ...(closed !== undefined && { closed }) });
   }
 
-  function createPoints(attributes, columns, length) {
+  function createPoints(attributes, columns, length, { box } = {}) {
     exactKeys(record(columns, "points"), Object.keys(record(attributes, "points")), "points");
     const entries = Object.entries(columns).map(([key, given]) => {
-      const path = "points." + key, own = lists.dataOf(given), type = attributes[key], kind = ["number", "string", "boolean"].indexOf(type);
-      const width = own ? given.width : kind > 0 ? -kind : kind ? type?.items === "number" && type.length || fail(path, "expected a number, a fixed vector, a string or a boolean") : 0;
+      const path = "points." + key, own = given?.desk ? given : lists.dataOf(given), type = attributes[key], kind = ["number", "string", "boolean"].indexOf(type);
+      const width = own && own !== given ? given.width : kind > 0 ? -kind : kind ? type?.items === "number" && type.length || fail(path, "expected a number, a fixed vector, a string or a boolean") : 0;
       const count = (own ?? given)?.length / (width > 0 ? width : 1);
       extent(count, path);
       length ??= count;
       if (length !== count) fail(path, "inconsistent length");
+      if (own?.desk) pictures.enlist(own.desk);
       const data = own ?? (width < 0 ? given.every(word => typeof word === type) && [...given] : lists.copied(given, width));
       return data ? [key, width, data] : fail(path, "invalid value");
     });
-    return lists.build(entries, extent(length ?? 0, "length"));
+    return lists.build(entries, extent(length ?? 0, "length"), box);
   }
 
   function telling(pixels) {
@@ -353,17 +361,26 @@ export default ({
     return view ? { json: JSON.stringify([view.width, view.height]), blocks: [view.data] } : "null";
   }
 
+  function feeders({ plan, speakers }, id, sound) {
+    const needed = new Set([id, ...sound ? speakers.map(step => step.id) : []]);
+    for (const id of needed) for (const [, from] of plan.get(id)?.wires ?? []) needed.add(from.node);
+    return needed;
+  }
+
+  const rests = ({ def, config, outputs }) => def.answers && Object.keys(outputs).some(name => Object.hasOwn(config, name));
+
   function reel(id) {
     const { samples, observed = samples } = live.state;
-    const needed = new Set([id, ...live.speakers.map(step => step.id)]);
+    if (!live.plan.has(id)) fail("reel", "unknown node " + id);
+    const needed = feeders(live, id, true);
     let seconds = null;
     for (const id of needed) {
-      const { def, wires } = live.plan.get(id) ?? fail("reel", "unknown node " + id), { value, inputs } = observed.get(id) ?? {};
-      for (const [, from] of wires) needed.add(from.node);
+      const { def } = live.plan.get(id), { value, inputs } = observed.get(id) ?? {};
       const span = def.lasts && (value?.[def.lasts] ?? inputs?.[def.lasts]);
       if (span > 0 && span < Infinity) seconds = Math.max(seconds, span);
     }
-    return JSON.stringify({ seconds, sound: live.speakers.length > 0, nodes: [...needed] });
+    const resting = [...needed].filter(id => rests(live.plan.get(id)) && samples.get(id)?.came);
+    return JSON.stringify({ seconds, sound: live.speakers.length > 0, nodes: [...needed], shown: Object.fromEntries(resting.map(id => [id, samples.get(id).came])) });
   }
 
   function checked(id, key, text) {
@@ -396,6 +413,7 @@ export default ({
   const dataOf = handle => buffers.get(handle) ?? fail("resource", "expected a live resource handle");
 
   function columnOf(handle, attribute) {
+    if (lists.isTable(handle)) return lists.dataOf(handle.columns[attribute]) ?? fail("points", "expected a column name");
     const data = dataOf(handle);
     if (handle.texture) return pictures.read(handle, attribute ?? "rgba8");
     if (!Object.hasOwn(handle.mesh, attribute)) fail("mesh", "expected an attribute name");
@@ -538,7 +556,7 @@ export default ({
           return Object.fromEntries(Object.entries(item).map(([key, value]) => [key, copy(value)]));
         places.set(item, BigInt(places.size));
         const list = posted(item);
-        if (list && cuts) list.columns = list.columns.map(column => Array.isArray(column) ? spell(column) : column);
+        if (list) list.columns = list.columns.map(column => column.desk ? lists.numbersOf(column) : cuts && Array.isArray(column) ? spell(column) : column);
         media.push(list ? { list } : lend(item, sends));
       }
       return places.get(item);
@@ -587,12 +605,9 @@ export default ({
     throw new Refused(`${path}: ${message}`);
   }
 
-  function compileUi(source) {
-    if (source === null) return shippedToolkit(() => motionFrame);
-    const lines = source.split("\n");
-    const files = [];
+  function sectionsOf(source) {
+    const lines = source.split("\n"), files = [], marker = "// @gemma-ui ";
     lines.forEach((line, i) => {
-      const marker = "// @gemma-ui ";
       if (line.startsWith(marker)) files.push({ name: line.slice(marker.length), start: i + 1 });
     });
     const locate = stack => stack.replace(/ui\.js(?:, <anonymous>)?:(\d+):/g, (match, n) => {
@@ -600,6 +615,16 @@ export default ({
       const file = files.findLast(f => f.start < line);
       return file ? "ui/" + file.name + ":" + (line - file.start) + ":" : match;
     });
+    return { lines, files, locate };
+  }
+
+  function compileUi(source) {
+    if (source === null) {
+      let sections;
+      const locate = stack => stack.includes("ui.js:") ? (sections ??= sectionsOf(toolkitText())).locate(stack) : stack;
+      return { ...shippedToolkit(() => motionFrame), locate };
+    }
+    const { lines, files, locate } = sectionsOf(source);
     try {
       const build = new Function("currentMotion", source + "\n//# sourceURL=ui.js");
       return { ...build(() => motionFrame), locate };
@@ -779,6 +804,11 @@ export default ({
     for (const key of Object.keys(settings)) (view.includes(key) ? seen : plain)[key] = settings[key];
     return [plain, seen];
   }
+
+  const unreadable = view => Object.fromEntries(view.map(key => [key, {
+    get() { fail("config." + key, "only the card and its actions can read a setting that is listed in view"); },
+  }]));
+  const shut = (config, hidden) => freezeTree(Object.isFrozen(config) ? config : Object.defineProperties(config, hidden));
 
   function declaration(value, key) {
     if (typeof value === "function") return value;
@@ -1026,16 +1056,16 @@ export default ({
     });
     if (!Array.isArray(view)) fail("view", "expected a list of settings");
     for (const key of view) if (!Object.hasOwn(saved, key) || locals.has(key)) fail("view", "unknown setting " + key);
-    const rules = definition.validate, own = rules === undefined || typeof rules === "function" ? {} : record(rules, "validate");
+    const hidden = unreadable(view), rules = definition.validate, own = rules === undefined || typeof rules === "function" ? {} : record(rules, "validate");
     const [plain, seen] = parted(saved, view), [ruled, viewed] = parted(own, view);
     const check = validator(plain, typeof rules === "function" ? rules : ruled, locals), sees = validator(seen, viewed, locals);
     function validate(config) {
       for (const [key, local] of locals) checkedValue(local.shape, config[key], "config." + key);
-      return check(config);
+      return check(shut(config, hidden));
     }
     const config = validate(plain);
     definitions.set(kind, {
-      view, look: sees(seen), sees,
+      view, hidden, look: sees(seen), sees,
       title: definition.name?.trim() ?? /([^\\/]+)\.\w+$/.exec(request[3])?.[1],
       config, inputs, outputs, execute, connect, answers: connect !== undefined && Object.hasOwn(definition, "execute"), validate, checks, display, actions, accent, delay, pixels, all, events, speaker, drives, lasts, edited, locals, open: typeof inputSpec === "function", when: uses,
       labels: labelsOf(labels),
@@ -1187,7 +1217,7 @@ export default ({
     for (const name of Object.keys(others)) if (!def.open) fail(`config.${name}`, "unknown option");
     const fixed = def.validate({ ...def.config, ...own });
     const [declared, stated] = splitRoles(def.inputs(Object.freeze({ config: fixed })));
-    const config = def.open ? freezeTree({ ...fixed, ...openSettings(declared, fixed, others) }) : fixed;
+    const config = def.open ? shut({ ...fixed, ...openSettings(declared, fixed, others) }, def.hidden) : fixed;
     const idle = outOfUse(def, declared, config, names);
     const [declarations, components] = expandPorts(declared, config);
     const ports = Object.create(null);
@@ -1303,9 +1333,9 @@ export default ({
     return { union: Array.from(unique.values()) };
   }
 
-  function resolveOutputs(outputs, config, shapes, connected, feedback = false) {
+  function resolveOutputs({ outputs, hidden }, config, shapes, connected, feedback = false) {
     const ports = outputs(Object.freeze({
-      config: freezeTree(config), shapes: freezeTree(shapes),
+      config: shut(config, hidden), shapes: freezeTree(shapes),
       connected: Object.freeze(connected),
     }));
     const declared = mapRecord(ports, "outputs", shape);
@@ -1432,7 +1462,7 @@ export default ({
     if (typeof expected === "number" && length !== expected)
       fail(path, `expected length ${expected}, got ${length}`);
     if (lists.isPacked(value)) {
-      const [checked] = value.kinds().map(i => checkedValue(spec.items, value.at(i), `${path}[${i}]`, wide));
+      const [checked] = value.kinds().map(([i, item]) => checkedValue(spec.items, item, `${path}[${i}]`, wide));
       return value.layout.bare ? value : value.only(Object.keys(checked));
     }
     const long = length >= LONG && typeof spec.items === "string" && spec.items !== "any";
@@ -1464,7 +1494,7 @@ export default ({
   }
 
   const mayMiss = spec => spec.union ? spec.union.some(mayMiss) : !!spec.items && items.empties(spec.items);
-  const compact = (value, spec) => Array.isArray(value) ? value.length >= LONG && lists.pack(value, mayMiss(spec) || undefined) || value : lists.tableOf(value) ?? value;
+  const compact = (value, spec) => ArrayBuffer.isView(value) ? lists.numbers(value) ?? value : Array.isArray(value) ? value.length >= LONG && lists.pack(value, mayMiss(spec) || undefined) || value : lists.tableOf(value) ?? value;
 
   const quick = (loose, name, item) => item !== null && typeof item === "object" && loose[name]?.copy(item);
 
@@ -1531,6 +1561,13 @@ export default ({
         return value => {
           clocks.note();
           return sound.listen(value, this[DRAFT].clock.tick);
+        };
+      },
+      get realTime() {
+        return () => {
+          const clock = this[DRAFT].clock ?? {};
+          clocks.note();
+          return clock.date ??= clock.began == null ? clocks.date() : clock.began + clock.tick * 1000 / clock.simulationHz;
         };
       },
       get openSound() { return sound.open; },
@@ -1813,7 +1850,7 @@ export default ({
         name,
         Object.hasOwn(sources, name) ? sources[name] : null,
       ]);
-      freezeTree(config);
+      shut(config, def.hidden);
       freezeTree(shapes);
       const self = { def, Context: contextOf(def, config, shapes, inputs, outputs) };
       const draws = feedback != null || !!def.remembers, holds = !def.background && (draws ||
@@ -1912,10 +1949,10 @@ export default ({
 
   const TRIES = 7;
 
-  function goOn() {
-    const { draft, clock } = watch.node ?? {};
+  function goOn(quietly = false) {
+    const { draft, clock } = watch.node ?? {}, late = !quietly || !draft?.ticking;
     if (!draft || !clock) return false;
-    draft.passing = { late: true, partly: true, until: clock.tick };
+    if (late || !draft.passing) draft.passing = { late, partly: late, until: clock.tick };
     return true;
   }
 
@@ -1956,7 +1993,7 @@ export default ({
       return { raw, inputs, value: last(), error: old?.error, job: old?.job ?? { id: step.id }, previous: old?.previous ?? null };
     const start = probe.on ? probe.now() : 0;
     const previous = old?.previous ?? null, spread = step.spread.length > 0, delays = step.def.delay !== undefined;
-    const draft = { state: previous?.state ?? null, came: old?.came, drawn: old?.drawn, rest: false };
+    const draft = { state: previous?.state ?? null, came: old?.came, drawn: old?.drawn, ticking: state.ticking, rest: false };
     if (spread) draft.fresh = !!(old?.timed || step.media.timed || state.force);
     if (delays) [draft.waits, draft.full] = [new Map(), state.full];
     const { tick } = clock;
@@ -2018,20 +2055,21 @@ export default ({
   }
 
   function compile(order, entries, hz) {
-    const sim = compiled = new Simulation(buildPlan(order, entries), hz, undefined, true);
-    const { speakers } = sim, options = { strict: true, limit: sim.sounds ? 1 : Infinity }, beats = [];
+    compiled = new Simulation(buildPlan(order, entries), hz, undefined, true);
+    compiled.began = clocks.date();
+    const beats = [];
     pictures.patient("export");
     film.patient(true);
-    eyes.patient(true);
     sound.reset();
     const attempt = time => {
       try {
-        return sim.advance(time, { ...options, observe: time != null });
+        return compiled.advance(time, { strict: true, limit: compiled.sounds ? 1 : Infinity, observe: time != null });
       } catch (error) {
         return { error };
       }
     };
     return time => withFreshBuffers(() => {
+      const sim = compiled, { speakers } = sim;
       for (;;) {
         const { state, progress, error } = attempt(time), wants = sound.wants();
         if (wants.length) return JSON.stringify({ wants, beats: beats.splice(0) });
@@ -2049,6 +2087,21 @@ export default ({
         if (sound.listens()) return JSON.stringify({ wants, beats: beats.splice(0) });
       }
     });
+  }
+
+  function follows({ def, config, outputs }) {
+    const texts = Object.values(config).filter(value => typeof value === "string");
+    return def.connect && Object.keys(outputs).length > 0 && (!texts.length || texts.some(Boolean));
+  }
+
+  function exportOnly(id, sound, shown) {
+    const needed = feeders(compiled, id, sound), plan = new Map([...compiled.plan].filter(([id]) => needed.has(id)));
+    for (const step of plan.values()) if (follows(step) && !rests(step)) throw strictly(step, LIVE + "fixed value instead");
+    const { hz, began } = compiled;
+    exporting = true;
+    compiled = new Simulation(plan, hz, undefined, true);
+    compiled.began = began;
+    for (const [id, came] of Object.entries(shown)) if (plan.has(id)) compiled.state.samples.set(id, { came: freezeTree(came) });
   }
 
   function sameValue(a, b) {
@@ -2101,7 +2154,7 @@ export default ({
         }
       }
     }
-    const outputs = resolveOutputs(def.outputs, settings, declared, Object.keys(values));
+    const outputs = resolveOutputs(def, settings, declared, Object.keys(values));
     instance.connected = Object.freeze(Object.keys(values));
     const clock = { tick: 0, frame: 0, delta: 0, simulationHz: defaultHz };
     if (def.background && spawn)
@@ -2268,7 +2321,11 @@ export default ({
 
   function mediaData(value, read, pixels, bytes) {
     if (value === null) return [null, bytes(read instanceof Uint8Array ? read : new Uint8Array(serialize(read)))];
-    if (value === false) return [false, bytes(Array.isArray(read) ? spelled.get(read) ?? spell(read) : read), Array.isArray(read)];
+    if (value === false) try {
+      return read ? [false, bytes(Array.isArray(read) ? spelled.get(read) ?? spell(read) : lists.numbersOf(read)), Array.isArray(read)] : [false, null, unread(pixels)];
+    } catch (error) {
+      return [false, null, trace(error)];
+    }
     if (value.handle) {
       const { handle, width, height, format, data, error, note = error } = value;
       return [handle, data ? [width, height, format, bytes(data)] : null, note, !!error];
@@ -2326,6 +2383,7 @@ export default ({
   }
 
   function mold(handle) {
+    if (handle.desk) try { handle.read(); } catch {}
     const data = buffers.get(handle);
     if (handle.mesh) try { columnsOf(data instanceof Undrawn ? data.read() : data); } catch {}
   }
@@ -2390,7 +2448,8 @@ export default ({
         if (typeof item === "string" && item.startsWith("\0")) return "\0" + item;
         const list = posted(item);
         if (list) {
-          return "\0{" + JSON.stringify({ ...list, columns: list.columns.map(column => Number(lend(column, false, column, pixels).slice(1))) }).slice(1);
+          const lent = column => column.desk && !read ? lend(lists.tokenOf(column), false, null, pixels) : lend(column, false, column, pixels);
+          return "\0{" + JSON.stringify({ ...list, columns: list.columns.map(column => Number(lent(column).slice(1))) }).slice(1);
         }
         if (key !== "" && item !== all && !groups.includes(item) && pictures.isHeavy(item)) {
           const { pieces } = written.get(item) ?? {};
@@ -2532,7 +2591,7 @@ export default ({
 
   function foresee({ step, cache }, tick) {
     if (!foresees || !step.alone || step.run === live.plan.get(step.id)?.run || cache.all || cache.error || JSON.stringify(step.outputs).includes('"sound"') ||
-        pictures.carriersOf(live.plan).includes(step.id)) return { step, cache };
+        pictures.isCarrier(step)) return { step, cache };
     const draft = {};
     enter(step, undefined, {});
     clocks.enter(tick, live.hz);
@@ -2590,7 +2649,7 @@ export default ({
         continue;
       }
       if (handle === false) {
-        shown.media.set(number, height ? deserialize(bytes(data)) : new Float64Array(bytes(data).buffer));
+        shown.media.set(number, data === null ? { desk: true, read: () => fail("points", height) } : height ? deserialize(bytes(data)) : new Float64Array(bytes(data).buffer));
         continue;
       }
       if (handle.texture) {
@@ -2631,25 +2690,27 @@ export default ({
     const steered = ahead && foresee(watch.limit(() => steer(visible[0], ahead, tick)), tick);
     const staged = new Map(), painted = [];
     const now = clocks.wall();
-    let animate = false, transitioning = false, serial = shown.serial;
+    let animate = false, transitioning = false, settling = false, serial = shown.serial;
     each(visible, id => {
       const { step, cache } = steered ?? { step: live.plan.get(id), cache: shown.rows.get(id)?.cache };
       const old = shown.displays.get(id);
       const points = cache?.tracePoints;
       if (points?.length > 1 && scrolls(points, cursor)) animate = true;
       if (old && !old.moving && old.step === step && old.settings === step.settings && old.cache === cache && old.toolkit === toolkit &&
-          old.timeout === step.displayTimeout) return;
+          old.timeout === step.displayTimeout && !(old.until <= now)) {
+        settling ||= old.until !== undefined;
+        return;
+      }
       const start = probe.on ? probe.now() : 0;
-      const frame = motion === false ? undefined : {
-        now, moving: false, tracks: old?.step.kind === step.kind ? old.tracks : undefined,
-      };
+      const frame = { now, moving: false, still: motion === false, tracks: old?.step.kind === step.kind ? old.tracks : undefined };
       const lacking = pictures.missing.length, display = describe(step, cache, tick, cursor, frame);
       if (pictures.missing.length > lacking) {
         step.layout = undefined;
         return;
       }
-      const moving = !!frame?.moving && display.error === undefined;
+      const moving = frame.moving && display.error === undefined;
       transitioning ||= moving;
+      settling ||= frame.until !== undefined;
       if (step.layout?.animation || step.displayTimeout?.waiting) animate = true;
       const used = new Set();
       const part = data => {
@@ -2663,7 +2724,7 @@ export default ({
         ? { ...display, widgets: display.widgets.map(widget => shareParts(widget, part)) } : display);
       painted.push([id, {
         step, settings: step.settings, cache, toolkit, timeout: step.displayTimeout, text, used,
-        tracks: frame?.tracks,
+        tracks: frame.tracks, until: frame.until,
         moving: moving || display.error !== undefined || step.clockTick !== undefined || !!step.layout?.animation || !!step.layout?.traced || !!step.layout?.refs.some(ref => ref.type === "plot"),
       }]);
       if (probe.on) probe.add("display", id, start);
@@ -2694,7 +2755,7 @@ export default ({
     const { dropped } = shown;
     shown.dropped = [];
     const json = '{"displays":{' + changed.join() + '},"parts":[' + parts.join() + '],"prints":' + JSON.stringify(prints) + ',"dropped":' + JSON.stringify(dropped) + ',"missing":' + JSON.stringify([...new Set(pictures.missing.splice(0))]) +
-      ',"animate":' + animate + ',"transitioning":' + transitioning + ',"awake":' + showsClock() + "}";
+      ',"animate":' + animate + ',"transitioning":' + transitioning + ',"settling":' + settling + ',"awake":' + showsClock() + "}";
     return contents.length ? { json, blocks: contents } : json;
   }
 
@@ -2725,7 +2786,7 @@ export default ({
     clocks.enter(tick, live.hz);
     try {
       const window = cache?.delayWindow;
-      if (!step.layout || step.layout.moving || cache?.tracePoints || step.layout.traced || step.layout.animation ||
+      if (!step.layout || step.layout.moving || step.layout.until <= frame?.now || cache?.tracePoints || step.layout.traced || step.layout.animation ||
           (clockTick !== undefined && clockTick !== tick) ||
           (step.layout.tracksDelay && !sameValue(step.layout.window, window)) ||
           Object.entries(step.layout.facts).some(([key, value]) => !sameValue(facts[key], value)) ||
@@ -2963,8 +3024,8 @@ export default ({
         const rest = [...step.def.compounds].flatMap(([key, ports]) => ports.flatMap((port, i) => anchors.input.has(port) ? [] : ui.ports(Object.hasOwn(config, key)
           ? ui.number(key, { path: [i], label: step.labels[port] }) : ui.readout(ui.input(port), { label: step.labels[port] }), { input: port })));
         widgets.push(...toolkit.compose(rest, context, widgets));
-        step.layout = { widgets, mediaErrors, facts: told, moving: frame?.moving, traced: scrolls(cache?.tracePoints, cursor), tracksDelay, window, animation, reads: [...reads], results: [...results], wholes, refs };
-      }
+        step.layout = { widgets, mediaErrors, facts: told, moving: frame?.moving, until: frame?.until, traced: scrolls(cache?.tracePoints, cursor), tracksDelay, window, animation, reads: [...reads], results: [...results], wholes, refs };
+      } else if (frame) frame.until = step.layout.until;
       const values = {
         input: Object.create(null),
         output: Object.create(null),
@@ -2984,7 +3045,7 @@ export default ({
           values.readouts[id] = wireValue(value);
           if (editorUi && surface && typeof value === "number") {
             values.numeric ??= Object.create(null);
-            values.numeric[id] = toolkit.formatNumber("default", value).text;
+            values.numeric[id] = toolkit.steady(id, value).text;
           }
           continue;
         }
@@ -2998,7 +3059,7 @@ export default ({
           values.readouts[id] = wireValue(value);
           if (editorUi && typeof value === "number") {
             values.numeric ??= Object.create(null);
-            values.numeric[id] = toolkit.formatNumber("default", value).text;
+            values.numeric[id] = toolkit.steady(id, value).text;
           }
         }
       }
@@ -3019,11 +3080,12 @@ export default ({
       const data = { driven, masked, ...values, counts };
       const read = ({ kind, key }) => {
         const value = kind === "input" ? input(key) : result(key);
+        if (value?.texture && !reads(step.def.pixels, key)) return wireValue(value);
         return lists.isPacked(value) && value.length > 12 ? plural(value.length, "item") : lists.open(value);
       };
       const shape = ({ kind, key }) => (kind === "input" ? shapes : outputs)[key];
       const env = { config, accent: step.def.accent, words: sentence, read, shape, ...data };
-      const widgets = editorUi ? step.layout.widgets.map(w => toolkit.lower(w,env)) : step.layout.widgets;
+      const widgets = editorUi ? step.layout.widgets.map((widget, i) => toolkit.lower(widget, env, String(i))) : step.layout.widgets;
       return { widgets, ...data, item: cache?.item, media_error: [...mediaErrors].join("\n\n") || undefined, busy: busy || undefined };
     } catch (error) {
       lists.settle();
@@ -3065,7 +3127,7 @@ export default ({
         compiled = undefined;
         pictures.patient("tick");
         film.patient(false);
-        eyes.patient(false);
+        exporting = false;
         return;
       case "buffer": {
         let buffer;
@@ -3088,9 +3150,8 @@ export default ({
       case "inputs":
         return JSON.stringify(resolveInputs(arg, config, values, extra));
       case "outputs": {
-        const { outputs, labels } = definitions.get(arg);
-        const ports = resolveOutputs(outputs, config, values, extra, more);
-        return JSON.stringify([ports, printLabels(labels({ config, connected: extra }).outputs, ports)]);
+        const def = definitions.get(arg), ports = resolveOutputs(def, config, values, extra, more);
+        return JSON.stringify([ports, printLabels(def.labels({ config, connected: extra }).outputs, ports)]);
       }
       case "execute":
         return withFreshBuffers(() => JSON.stringify(lists.bare(expose(arg, standalone(arg, config, values)))));
@@ -3151,10 +3212,12 @@ export default ({
         sound.reset();
         film.reset();
         eyes.reset();
+        listens = false;
         published.clear();
         exposed.clear();
         return;
       case "touch": return touch(arg);
+      case "listens": return String(listens);
       case "perform": return String(eyes.play(arg));
       case "move":
         for (const { request } of definitions.values()) if (request[3]) request[3] = arg(request[3]);
@@ -3169,7 +3232,8 @@ export default ({
       }
       case "play": {
         exposed.clear();
-        const end = clocks.wall() + config;
+        const [slice, began] = config, end = clocks.wall() + slice;
+        live.began = began;
         if (extra) sound.receive(...extra, more);
         let steps = 0, io_changed = false;
         const beats = [], drives = [];
@@ -3185,6 +3249,7 @@ export default ({
             return JSON.stringify({ ...progress, steps, io_changed, beats, driven: drives, wants: sound.wants(), watched: io.watched(), sent: io.sent() });
         }
       }
+      case "export": return exportOnly(arg, config, values);
       case "compile":
         exposed.clear();
         return compile(arg, config, values);

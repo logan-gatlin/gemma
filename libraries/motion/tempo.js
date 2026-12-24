@@ -98,9 +98,7 @@ export default {
       instruments.mount(ui.fixed(width, height, measure(beat, bar, length, beats === null ? null : barOf(beats))), {},
         { length: 17, beat: 55, bar: shelf + 9 }),
       pad(beat),
-      instruments.encoder(context, "tempo", {
-        min: slowest, max: fastest, step: 1, unit: "BPM", ...context.ports.tempo.connected && { format: "integer" },
-      }),
+      instruments.encoder(context, "tempo", { min: slowest, max: fastest, step: 1, unit: "BPM" }),
       ui.number("beats", { min: 1, max: longest, format: "integer" }),
     ];
   },

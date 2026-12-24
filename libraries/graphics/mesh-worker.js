@@ -70,10 +70,10 @@ export async function drawMeshes(card, batch, { pictures }, job, targets) {
     const formats = layered ? [] : colors.map(({ format }) => ({ format }));
     const buffers = columns.map(([format, arrayStride], shaderLocation) => {
       const [kind, stride] = part.wide && shaderLocation === tints ? ["float32x4", 16] : [format, arrayStride];
-      return { arrayStride: part.columns[shaderLocation] ? stride : 0, attributes: [{ shaderLocation, offset: 0, format: kind }] };
+      return { arrayStride: part.columns[shaderLocation] ? stride : 0, ...(part.each && { stepMode: "instance" }), attributes: [{ shaderLocation, offset: 0, format: kind }] };
     });
-    buffers.push({ arrayStride: part.spots ? 0 : 4, stepMode: "instance", attributes: [{ shaderLocation: columns.length, offset: 0, format: "uint32" }] });
-    const key = ["mesh", serials.get(module), part.vertex, entry, samples, layered, part.wide, ...buffers.map(b => b.arrayStride), ...formats.map(f => f.format)];
+    buffers.push({ arrayStride: part.copied ? 0 : 4, stepMode: "instance", attributes: [{ shaderLocation: columns.length, offset: 0, format: "uint32" }] });
+    const key = ["mesh", serials.get(module), part.vertex, entry, samples, layered, part.wide, part.each, ...buffers.map(b => b.arrayStride), ...formats.map(f => f.format)];
     return made(key.join(), () => device.createRenderPipeline({
       layout: device.createPipelineLayout({ bindGroupLayouts: [kit.view, kit.skin, ...(part.own === undefined ? [] : [kit.ownOf(job.own[part.own])]), ...(layered ? [kit.layers] : [])] }),
       vertex: { module, entryPoint: part.vertex, buffers },
@@ -101,17 +101,17 @@ export async function drawMeshes(card, batch, { pictures }, job, targets) {
     const steps = [];
     for (const part of parts) {
       if (!(stage in part)) continue;
-      const skin = [part.spots, ...part.images].join(), pipe = [part.code, stage, part.vertex, part[stage], part.wide, !part.spots, ...part.columns.map(Boolean)].join();
+      const skin = [part.spots, ...part.images].join(), pipe = [part.code, stage, part.vertex, part[stage], part.wide, part.copied, ...part.columns.map(Boolean)].join();
       if (!skins.has(skin)) skins.set(skin, await skinOf(part.images, part.spots));
       if (!pipes.has(pipe)) pipes.set(pipe, await pipeOf(part, modules[part.code], part[stage], stage === "layer"));
       steps.push({ ...part, skin: skins.get(skin), own: owns[part.own], pipe: pipes.get(pipe),
-        buffers: part.columns.map((id, i) => id ? stored(id) : i === tints ? kit.ones : kit.zeros) });
+        buffers: part.columns.map((id, i) => id ? stored(id) : i === tints || part.each ? kit.ones : kit.zeros) });
     }
     return steps;
   }
 
   const tables = job.tables.map(id => ({ buffer: stored(id) })), cast = pictures.get(inputs[job.sheet])?.item;
-  const order = orderOf(kit, card, parts.reduce((end, { first, instances, spots }) => max(end, first + (spots ? 1 : instances)), 0)), scenes = [];
+  const order = orderOf(kit, card, parts.reduce((end, { first, instances, copied }) => max(end, first + (copied ? 1 : instances)), 0)), scenes = [];
   for (const { values, area } of views) scenes.push({ area, scene: group(kit.view, [await numbers(batch, values), ...tables, ...kit.samplers, cast ? face(cast.thing) : kit.open, kit.tiled]) });
   function run(pass, steps, [x, y, w, h] = [0, 0, width, height]) {
     for (const { area, scene } of scenes) {
@@ -119,13 +119,13 @@ export async function drawMeshes(card, batch, { pictures }, job, targets) {
       if (area) pass.setViewport(...area, 0, 1);
       pass.setScissorRect(...(area ?? [x, y, w, h]));
       let last;
-      for (const { pipe, skin, own, buffers, count, instances, first, spots } of steps) {
+      for (const { pipe, skin, own, buffers, count, instances, first, copied } of steps) {
         if (pipe !== last) pass.setPipeline(last = pipe);
         pass.setBindGroup(1, skin);
         if (own) pass.setBindGroup(2, own);
         buffers.forEach((buffer, i) => pass.setVertexBuffer(i, buffer));
-        pass.setVertexBuffer(columns.length, order, spots ? 4 * first : 0);
-        pass.draw(count, instances, 0, spots ? 0 : first);
+        pass.setVertexBuffer(columns.length, order, copied ? 4 * first : 0);
+        pass.draw(count, instances, 0, copied ? 0 : first);
       }
     }
     pass.end();

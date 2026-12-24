@@ -6,7 +6,6 @@ use crate::editor::{
     workspace::{Layout, Workspace},
 };
 use serde_json::json;
-use std::time::Duration;
 
 fn shelve(folder: &std::path::Path) -> Vec<Arc<Saved>> {
     for (name, hue, weight) in [("Blue", 240, 3), ("Red", 0, 5)] {
@@ -166,8 +165,7 @@ impl Desk {
     }
 
     async fn hear(&mut self) {
-        let reply = tokio::time::timeout(Duration::from_secs(20), self.events.next());
-        let reply = reply.await.expect("worker timed out").unwrap();
+        let reply = crate::patience::soon(self.events.next()).await.unwrap();
         self.take(reply);
     }
 

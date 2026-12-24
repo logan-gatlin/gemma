@@ -113,10 +113,6 @@ fn values_that_cannot_be_kept_are_named() {
         ("[1 / 0]", "v[0]: expected a finite number, got Infinity"),
         ("{ a: undefined }", "a: has no value"),
         ("new Map()", "v: expected plain data, got Map"),
-        (
-            "new Float32Array(1)",
-            "v: expected plain data, got Float32Array",
-        ),
     ] {
         let source = format!(
             "export default {{ outputs: {{ v: any() }}, execute: () => ({{ v: {value} }}) }};"

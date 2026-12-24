@@ -1,11 +1,10 @@
-use crate::shown::look;
+use crate::{
+    patience::{pause, until},
+    shown::look,
+};
 use gemma::{Engine, Graph, LiveGraph, devices};
 use serde_json::{Value, json};
-use std::{
-    fs,
-    path::Path,
-    time::{Duration, Instant},
-};
+use std::{fs, path::Path, time::Duration};
 
 fn runtime(root: &Path) -> Engine {
     Engine::in_project(
@@ -21,18 +20,12 @@ fn graph(value: Value) -> Graph {
 }
 
 fn drive(live: &mut LiveGraph, mut predicate: impl FnMut(&mut LiveGraph) -> bool) {
-    let start = Instant::now();
-    for t in 0.. {
-        live.advance_to(Duration::from_millis(t), 100).unwrap();
-        if predicate(live) {
-            return;
-        }
-        assert!(
-            start.elapsed() < Duration::from_secs(2),
-            "I/O did not settle"
-        );
-        std::thread::sleep(Duration::from_millis(2));
-    }
+    let mut ms = 0..;
+    until(|| {
+        let time = Duration::from_millis(ms.next().unwrap());
+        live.advance_to(time, 100).unwrap();
+        predicate(live)
+    });
 }
 
 #[test]
@@ -231,10 +224,7 @@ fn cancelling_a_draft_leaves_the_live_process_and_connection_intact() {
     let other = interrupt.clone();
     let started = dir.path().join("started");
     let cancel = std::thread::spawn(move || {
-        let now = Instant::now();
-        while !started.exists() && now.elapsed() < Duration::from_secs(1) {
-            std::thread::sleep(Duration::from_millis(2));
-        }
+        until(|| started.exists());
         other.cancel();
     });
     let draft = r#"
@@ -296,13 +286,9 @@ fn a_tick_takes_all_events_and_the_newest_value_and_misses_no_press() {
     let first: Vec<_> = (1..=9).collect();
     assert_eq!(read(1), json!({"all":first,"n":9,"on":true}));
     assert_eq!(read(2), json!({"all":[],"n":9,"on":false}));
-    std::thread::sleep(Duration::from_millis(550));
+    pause(550);
     fs::write(dir.path().join("go"), "").unwrap();
-    let start = Instant::now();
-    while !dir.path().join("sent").exists() {
-        assert!(start.elapsed() < Duration::from_secs(10));
-        std::thread::sleep(Duration::from_millis(2));
-    }
+    until(|| dir.path().join("sent").exists());
     let late = read(3);
     let all = late["all"].as_array().unwrap();
     assert_eq!(
@@ -518,4 +504,64 @@ fn a_connected_node_can_change_what_it_watches_and_say_what_is_wrong() {
     let wrong = Some("Say what to follow.".into());
     assert_eq!(follow(&mut live, ""), (vec![], wrong, false));
     assert_eq!(follow(&mut live, "Knob"), (vec!["Knob".into()], None, true));
+}
+
+#[test]
+fn an_export_refuses_only_the_live_input_it_needs() {
+    let mut engine = Engine::new().unwrap();
+    for (kind, source) in [
+        (
+            "knob",
+            "{config:{device:''},outputs:{n:number()},connect() {},execute:()=>({n:1})}",
+        ),
+        (
+            "dial",
+            "{config:{device:'',n:3},outputs:{n:number()},connect() {},execute:({config:{n},arrived})=>arrived??{n}}",
+        ),
+        (
+            "ear",
+            "{outputs:{s:sound()},execute:()=>({s:createSound('input',{device:''})})}",
+        ),
+        (
+            "speaker",
+            "{inputs:{s:sound()},speaker:true,execute({inputs:{s},play}) { play(s); return {}; }}",
+        ),
+        (
+            "face",
+            "{inputs:{n:input(number(),0)},outputs:{n:number()},execute:({inputs})=>inputs}",
+        ),
+    ] {
+        let source = format!("export default {source}");
+        engine.register_at(kind, &source, None).unwrap();
+    }
+    for (source, device, sound, told) in [
+        ("knob", "", false, Ok(1.)),
+        (
+            "knob",
+            "USB",
+            false,
+            Err("knob: Live input cannot be saved."),
+        ),
+        ("dial", "USB", false, Ok(7.)),
+        ("dial", "USB", true, Err("ear: Live input cannot be saved.")),
+    ] {
+        let plan = graph(json!({"nodes":[
+            {"id":"knob","kind":"knob","config":{"device":device}},
+            {"id":"dial","kind":"dial","config":{"device":device}},
+            {"id":"ear","kind":"ear"},{"id":"speaker","kind":"speaker"},{"id":"face","kind":"face"},
+        ],"connections":[
+            {"from":{"node":source,"port":"n"},"to":{"node":"face","port":"n"}},
+            {"from":{"node":"ear","port":"s"},"to":{"node":"speaker","port":"s"}},
+        ]}));
+        let shown = serde_json::from_value(json!({"dial":{"n":7}})).unwrap();
+        let mut film = engine.compile(&plan).unwrap();
+        let made = film.export_only("face", sound, &shown);
+        let made = made.and_then(|()| film.run());
+        let made = made.map(|made| made["face"]["n"].as_f64().unwrap());
+        match (made, told) {
+            (Ok(made), Ok(told)) => assert_eq!(made, told),
+            (Err(made), Err(told)) => assert!(made.to_string().starts_with(told), "{made}"),
+            (made, told) => panic!("{made:?} {told:?}"),
+        }
+    }
 }

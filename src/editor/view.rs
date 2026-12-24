@@ -24,7 +24,7 @@ mod strip;
 mod surface;
 mod wall;
 use super::{
-    display::single_line,
+    display::{single_line, with_signs},
     typing::Typing,
     wires::{Flow, Look, Trail},
     *,

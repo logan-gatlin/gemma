@@ -1,9 +1,7 @@
+use crate::patience::until;
 use gemma::{Engine, Error, Graph, GraphError, LiveGraph, Presenter, Shape};
 use serde_json::{Value, json};
-use std::{
-    fs,
-    time::{Duration, Instant},
-};
+use std::{fs, time::Duration};
 
 const NODES: &[(&str, &str)] = &[
     ("double", "inputs: { x: number() }, outputs: { y: number() }, execute: ({ inputs: { x } }) => x === null ? null : { y: x * 2 }"),
@@ -679,11 +677,10 @@ fn a_background_node_works_through_the_items_that_changed() {
         json!({"in": ["numbers", [1, 2, 3], [1, 7, 3]], "slow": "slow", "double": "double"}),
         &["in.out > slow.x", "slow.y > double.x"],
     );
-    let start = Instant::now();
-    while lab.step().see("double", "y") != json!([4, 28, 12]) {
-        assert!(start.elapsed() < Duration::from_secs(10), "{}", lab.log());
+    until(|| {
         lab.live.settle(Duration::from_millis(50)).unwrap();
-    }
+        lab.step().see("double", "y") == json!([4, 28, 12])
+    });
     assert_eq!(lab.log(), "1 2 3 7 ");
 }
 
@@ -698,13 +695,12 @@ fn a_background_node_works_through_its_items_during_a_pause() {
         (json!([1, 7, 3]), json!([4, 28, 12])),
     ] {
         lab.live.update(&plan(nodes(to), &wires)).unwrap();
-        let start = Instant::now();
-        while lab.see("double", "y") != seen {
-            assert!(start.elapsed() < Duration::from_secs(10), "{}", lab.log());
+        until(|| {
             lab.live.settle(Duration::from_millis(50)).unwrap();
             let progress = lab.live.advance_to(Duration::ZERO, 1).unwrap();
             assert_eq!(progress.tick, Some(0));
-        }
+            lab.see("double", "y") == seen
+        });
     }
     assert_eq!(lab.log(), "1 2 3 7 ");
 }
@@ -716,12 +712,11 @@ fn a_connected_node_receives_every_item_that_changed() {
         &["in.out > send.x"],
     );
     lab.step().step();
-    let start = Instant::now();
-    while lab.log() != "1 2 3 7 " {
-        assert!(start.elapsed() < Duration::from_secs(10), "{}", lab.log());
+    until(|| {
         lab.live.settle(Duration::from_millis(5)).unwrap();
         lab.refresh();
-    }
+        lab.log() == "1 2 3 7 "
+    });
 }
 
 #[test]

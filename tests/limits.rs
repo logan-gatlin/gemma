@@ -1,4 +1,4 @@
-use crate::shown::look;
+use crate::{patience::until, shown::look};
 use gemma::{Engine, Graph, LiveGraph, Presenter};
 use serde_json::{Value, json};
 use std::{
@@ -123,11 +123,11 @@ fn a_node_on_a_clock_waits_before_it_tries_again() {
     let start = Instant::now();
     live.advance_to(ms(0), 1).unwrap();
     let mut tick = 0;
-    while runs(&mut live, "w") < 2 {
+    until(|| {
         tick += 10;
         assert!(live.advance_to(ms(tick), 100).unwrap().next.is_some());
-        std::thread::sleep(ms(20));
-    }
+        runs(&mut live, "w") >= 2
+    });
     assert!(start.elapsed() > ms(600));
 }
 
@@ -231,13 +231,12 @@ fn a_display_that_ran_out_of_time_tries_again_with_another_value() {
     let error = frame.displays["view"]["error"].as_str().unwrap();
     assert!(error.contains("took longer"), "{error}");
     live.update(&with(6)).unwrap();
-    let start = Instant::now();
-    let mut frame = show(&mut live);
-    while !frame.displays["view"]["error"].is_null() {
-        assert!(frame.animate && start.elapsed() < ms(60_000));
-        std::thread::sleep(ms(5));
-        frame = show(&mut live);
-    }
+    until(|| {
+        let frame = show(&mut live);
+        let well = frame.displays["view"]["error"].is_null();
+        assert!(well || frame.animate);
+        well
+    });
 }
 
 #[test]

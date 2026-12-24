@@ -1,4 +1,4 @@
-use crate::common::library_node;
+use crate::common::{graphics, library_node, needs_graphics};
 use crate::shown::look;
 use gemma::{Engine, Graph, LiveGraph, MediaBuffer, Values};
 use serde_json::{Value, json};
@@ -142,6 +142,9 @@ async fn editor() -> Option<Engine> {
 }
 
 fn checked(mut engine: Engine) -> Option<Engine> {
+    if !graphics() {
+        return None;
+    }
     let scene = Scene::new(json!({"frame":[8, 8]}), json!({}), &things());
     let mut plan = engine.compile(&scene.graph()).unwrap();
     plan.run().unwrap();
@@ -149,12 +152,7 @@ fn checked(mut engine: Engine) -> Option<Engine> {
     drop(plan);
     match image {
         Ok(_) => Some(engine),
-        Err(error) => {
-            let error = error.to_string();
-            assert!(error.contains("needs WebGPU"), "{error}");
-            eprintln!("NOT CHECKED: there is no WebGPU adapter");
-            None
-        }
+        Err(error) => needs_graphics(error),
     }
 }
 
@@ -1437,4 +1435,47 @@ async fn cards_keep_their_controls_and_tell_the_cause_when_the_gpu_refuses_a_pro
             );
         }
     }
+}
+
+#[tokio::test]
+async fn a_particle_keeps_its_speed_and_its_id_while_others_die() {
+    let Some(mut engine) = library().await else {
+        return;
+    };
+    let source = library_node("particles");
+    engine.register("particles", source).await.unwrap();
+    let config =
+        json!({"rate": 300, "duration": 0.5, "velocity": [1, 0, 0], "spread": 0, "variation": 0.5});
+    let nodes = json!([{"id": "particles", "kind": "particles", "config": config}]);
+    let mut live = engine
+        .live(&serde_json::from_value(json!({"nodes": nodes, "connections": []})).unwrap())
+        .unwrap();
+    let mut ticks: Vec<BTreeMap<u64, f64>> = vec![];
+    for _ in 0..60 {
+        live.step().unwrap();
+        live.refresh(&["particles".into()]).unwrap();
+        let places = json!(live.results()["particles"]["places"]);
+        let ids = places.as_array().unwrap().iter();
+        let found: Vec<_> = ids
+            .map(|place| {
+                let x = place["position"][0].as_f64().unwrap();
+                (place["id"].as_u64().unwrap(), x)
+            })
+            .collect();
+        assert!(found.is_sorted_by(|a, b| a.0 < b.0));
+        ticks.push(found.into_iter().collect());
+    }
+    let mut early = 0;
+    for three in ticks.windows(3) {
+        for (id, x) in &three[1] {
+            match (three[0].get(id), three[2].get(id)) {
+                (Some(before), Some(after)) => {
+                    assert!(x > before && (after - 2. * x + before).abs() < 1e-5, "{id}");
+                }
+                (_, None) if three[2].keys().next() < Some(id) => early += 1,
+                _ => {}
+            }
+        }
+    }
+    assert!(early > 20, "{early}");
 }

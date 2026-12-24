@@ -9,9 +9,9 @@ function goods() {
   const widths = [[/[ .,:;!'`ijlJ()[\]-]/, 0.34], [/[frtI{}/\\_?"°]/, 0.48], [/[\d+=<>$~^]/, 0.58], [/[mwMW@%]|[^\0-\u10ff]/, 0.98], [/[A-Z&]/, 0.76]];
   const measure = text => Array.from(text).reduce((sum, c) => sum + (widths.find(([kind]) => kind.test(c))?.[1] ?? 0.64), 0);
 
-  function figure(n, digits, bare) {
-    const size = Math.abs(n);
-    if (size && (size >= 1e5 || size < 1e-3)) return n.toExponential(digits - 1).replace(/\.?0*e\+?/, "e");
+  function figure(n, digits, bare, whole) {
+    const size = Math.abs(n), long = size >= 1e15 || String(Math.floor(size)).length > Math.max(5, whole);
+    if (size && (long || size < 1e-3)) return exponent(n, digits - 1);
     const text = String(Number(n.toPrecision(Math.max(digits, String(Math.floor(size)).length))));
     return bare ? text.replace(/^(-?)0\./, "$1.") : text;
   }
@@ -22,16 +22,16 @@ function goods() {
     return name[0].toUpperCase() + name.slice(1);
   }
 
-  function caption(value, { digits = 3, bare = false, letters = 5, shape } = {}) {
+  function caption(value, { digits = 3, bare = false, letters = 5, whole = letters, shape } = {}) {
     if (value == null) return "—";
     if (typeof value === "boolean") return value ? "True" : "False";
-    if (typeof value === "number") return figure(value, digits, bare);
+    if (typeof value === "number") return figure(value, digits, bare, whole);
     if (typeof value === "string") {
       const chars = Array.from(value.slice(0, 2 * (letters + 1)).replace(/\r\n?|\n/gu, "¶").replaceAll("\t", " ")
         .replace(/[\u0000-\u001f\ufffe\uffff]/gu, "�").toWellFormed());
       return chars.slice(0, letters).join("") + (chars.length > letters ? "…" : "") || "“”";
     }
-    const roomy = letters > 24, part = value => caption(value, { digits, bare, letters: 12 });
+    const roomy = letters > 24, part = value => caption(value, { digits, bare, whole, letters: 12 });
     if (!Array.isArray(value)) {
       const name = broken(value) ? "Failed" : thing(value, shape);
       return roomy && name === "Value" && Object.entries(value).slice(0, 12).map(([key, value]) => key + " " + part(value)).join(", ") || name;
@@ -93,19 +93,19 @@ function goods() {
         color, weight);
     }
 
-    function value(value, { x, y, width, size = 18, height = 1.3 * size, color, digits, shape }) {
+    function value(value, { key, x, y, width, size = 18, height = 1.3 * size, color, digits, shape }) {
       const { tone, dim, red } = instruments, box = [x, y - height / 2, width, height];
       const ink = value == null ? color ? color + "80" : dim : broken(value) ? red : color ?? tone(value);
-      if (Number.isFinite(value)) return p.number(value, { x, y, width, size, digits, color: ink });
+      if (Number.isFinite(value)) return p.number(value, { key, x, y, width, size, digits, color: ink });
       if (pictured(value)) return picture(value, ...box, { align: "end", backed: true });
       if (isColor(value, shape)) return swatch(value, ...box);
       if (heard(value)) return wave(ripple(value), x, y, width, height, ink);
       const room = isVector(value) ? (width + 6) / value.length - 6 : 0, places = Math.min(6, Math.floor(room / 6.5 - 0.35));
       if (places > 2 && value.every(n => Math.abs(n) < 10 ** (places - (n < 0))))
-        return value.forEach((n, i) => p.number(n, { x: x + i * (room + 6), y, width: room, size, digits: places, color: ink }));
-      const wide = isVector(value) ? numberWidth : measure, least = Math.max(11, 0.5 * size), names = styles.map(style => caption(value, { ...style, letters: 48, shape }));
+        return value.forEach((n, i) => p.number(n, { key: key && key + "," + i, x: x + i * (room + 6), y, width: room, size, digits: places, color: ink }));
+      const wide = isVector(value) ? numberWidth : measure, space = width - 1, least = Math.max(11, 0.5 * size), names = styles.map(style => caption(value, { ...style, whole: style.letters, letters: 48, shape }));
       if (Array.isArray(value) && !isVector(value)) names.push(core().plural(value.length, "item"));
-      const name = names.find(name => least * wide(name) <= width) ?? names.at(-1), type = Math.max(9, Math.min(0.9 * size, width / wide(name)));
+      const name = names.find(name => least * wide(name) <= space) ?? names.at(-1), type = Math.max(9, Math.min(0.9 * size, space / wide(name)));
       draw.text(x + width, y + 0.364 * type, name, { color: ink, size: type, align: "end", maxWidth: width, digits: true });
     }
     return { picture, swatch, wave, value };

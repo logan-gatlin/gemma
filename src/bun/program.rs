@@ -18,7 +18,7 @@ fn files(engine: &Texts) -> Vec<(PathBuf, String)> {
         name => format!("src/{name}.js").into(),
     };
     let toolkit = format!(
-        "export default function (currentMotion) {{\n{}\n}}\n",
+        "export default function (currentMotion\n) {{\n{}\n}}\n",
         wrapped(embedded_ui())
     );
     let scripts = engine
@@ -41,7 +41,8 @@ fn build(folder: &Path, files: &[(PathBuf, String)]) -> io::Result<()> {
         .map_err(failed)?
         .current_dir(folder)
         .args(["build", "--bytecode", "--target=bun", "--format=cjs"])
-        .args(["--outdir=out", &format!("src/{ENTRY}")])
+        .args(["--sourcemap=external", "--outdir=out"])
+        .arg(format!("src/{ENTRY}"))
         .output()?;
     if built.status.success() {
         Ok(())

@@ -54,7 +54,7 @@ async fn symbolic_readouts_keep_their_tree_across_samples() {
         let d = &look(&mut live, &ids, None).displays["n"];
         assert_eq!(d["error"], Value::Null, "{d}");
         assert_eq!(d["readouts"]["output:level"], (time * 2).to_string());
-        assert_eq!(d["numeric"]["output:level"], format!("{}.000", time * 2));
+        assert_eq!(d["numeric"]["output:level"], (time * 2).to_string());
         if time == 0 {
             tree = d["widgets"].clone();
         }
@@ -401,7 +401,18 @@ async fn toolkit_diagnostics_name_the_edited_file_and_prior_builders_still_work(
         )
         .await
         .unwrap();
-    let mut live = engine.live(&single("custom")).unwrap();
+    let wrong = "export default { display: () => [ui.number('n', { step: 0 })] };";
+    engine.register("wrong", wrong).await.unwrap();
+    let mut live = engine.live(&single("wrong")).unwrap();
+    let error = &look(&mut live, &["n".into()], None).displays["n"]["error"];
+    let mut lines = include_str!("../ui/layout.js").lines();
+    let line = lines
+        .position(|line| line.contains("Expected finite limits and a positive step"))
+        .unwrap()
+        + 1;
+    let place = format!("ui/layout.js:{line}:");
+    assert!(error.as_str().unwrap().contains(&place), "{error}");
+    live.update(&single("custom")).unwrap();
     let script = |s: &str| gemma::ui_source([("extra.js".into(), s.into())].into());
     let broken = live
         .install_ui(&script("components.Extra = ;"))
@@ -1427,9 +1438,33 @@ async fn only_the_card_and_its_actions_see_a_view_setting_and_it_runs_nothing() 
         let error = engine.register("wrong", source).await.unwrap_err();
         assert!(error.to_string().contains(view), "{error}");
     }
+    let given = gemma::Values::new;
+    for (i, reads) in [
+        "execute: ({ config }) => ({ a: config.angle })",
+        "stateful: true, execute: ({ config: { angle } }) => ({ a: angle })",
+        "inputs: ({ config }) => ({ b: input(number(), config.angle) })",
+        "outputs: ({ config }) => ({ a: config.angle ? number() : string() })",
+        "labels: ({ config }) => ({ title: String(config.angle) })",
+        "inputs: { b: input(number(), 0) }, when: { b: { angle: [1] } }",
+        "validate: ({ config }) => config.angle > 0",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let kind = format!("reads {i}");
+        let source = format!(
+            "export default {{ config: {{ angle: 10 }}, view: ['angle'], outputs: {{ a: number() }}, execute: () => ({{ a: 1 }}), {reads} }}"
+        );
+        let error = match engine.register(&kind, source).await {
+            Ok(()) => engine.execute(&kind, &given(), &given()).unwrap_err(),
+            Err(error) => error,
+        };
+        let words = "config.angle: only the card and its actions can read";
+        assert!(error.to_string().contains(words), "{reads}: {error}");
+    }
     let source = r#"
         let runs = 0;
-        const sees = ({ config }) => String("angle" in config);
+        const sees = ({ config }) => String(Object.keys({ ...config }).includes("angle"));
         export default {
             config: { size: 2, angle: 10 }, view: ["angle"], validate: { angle: n => n < 100 },
             inputs: context => ({ [sees(context)]: input(number(), 0) }),
@@ -1532,7 +1567,7 @@ async fn a_control_edits_one_entry_of_a_list_and_shows_what_a_cable_brings() {
     live.update(&graph).unwrap();
     let display = show(&mut live);
     assert_eq!(display["error"], Value::Null, "{display}");
-    assert_eq!(figure(&display["widgets"][0]), ["5.500", "", ""]);
+    assert_eq!(figure(&display["widgets"][0]), ["5.5", "", ""]);
 }
 
 #[tokio::test]

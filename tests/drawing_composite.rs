@@ -1,3 +1,7 @@
+use crate::{
+    common::{graphics, shipped},
+    patience::until,
+};
 use gemma::{Graph, LiveGraph, MediaBuffer, Presenter};
 use serde_json::{Value, json};
 use std::time::Duration;
@@ -58,10 +62,10 @@ async fn run(nodes: Value, wires: &[&str]) -> LiveGraph {
         .collect();
     let whole = json!({"simulation_hz": 1000, "nodes": nodes, "connections": connections});
     let graph: Graph = serde_json::from_value(whole).unwrap();
-    let mut shipped = Graph::default();
+    let mut own = Graph::default();
     let nodes = graph.nodes.iter().filter(|n| n.kind.starts_with('@'));
-    shipped.nodes.extend(nodes.cloned());
-    let mut engine = crate::common::shipped().engine(&shipped).unwrap();
+    own.nodes.extend(nodes.cloned());
+    let mut engine = shipped().engine(&own).unwrap();
     let own = [
         ("white", WHITE),
         ("ink", INK),
@@ -81,17 +85,18 @@ fn play(live: &mut LiveGraph, tick: u64, ids: &[&str]) {
 }
 
 fn read(live: &mut LiveGraph, node: &str, port: &str) -> Vec<[u8; 4]> {
-    loop {
-        match live.read_buffer(node, port, None) {
-            Ok(MediaBuffer::Bytes(bytes)) => return bytes.as_chunks().0.to_vec(),
-            Err(error) if error.to_string().contains("still at work") => {}
-            other => panic!("{other:?}"),
-        }
-    }
+    until(|| match live.read_buffer(node, port, None) {
+        Ok(MediaBuffer::Bytes(bytes)) => Ok(bytes.as_chunks().0.to_vec()),
+        Err(error) if error.to_string().contains("still at work") => Err(error),
+        other => panic!("{other:?}"),
+    })
 }
 
 #[tokio::test]
 async fn an_animation_paints_only_the_pictures_in_use() {
+    if !graphics() {
+        return;
+    }
     let nodes = json!([
         {"id":"front","kind":"ink"}, {"id":"back","kind":"ink","config":{"width":3}},
         {"id":"over","kind":COMPOSITE}, {"id":"cut","kind":MASK}
@@ -142,6 +147,9 @@ fn trail(fails: i64) -> Value {
 
 #[tokio::test]
 async fn a_failed_picture_stops_a_trail_at_its_tick_and_the_next_one_starts_over() {
+    if !graphics() {
+        return;
+    }
     let mut live = run(trail(3), &TRAIL).await;
     for tick in 0..=9 {
         play(&mut live, tick, &["cut"]);
@@ -158,6 +166,9 @@ async fn a_failed_picture_stops_a_trail_at_its_tick_and_the_next_one_starts_over
 
 #[tokio::test]
 async fn a_delay_passes_on_the_picture_of_an_earlier_tick_and_draws_no_other() {
+    if !graphics() {
+        return;
+    }
     let graph = |side: u32, delay: f64| {
         json!([
             {"id":"front","kind":"ink"}, {"id":"back","kind":"ink","config":{"width":side,"height":side}},

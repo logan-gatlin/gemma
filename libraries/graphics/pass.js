@@ -5,7 +5,7 @@ const [DONE, LOST, KIND, HELD] = [0, 1, 2, 3];
 const MB = 1 << 20, ahead = 2, portion = 16 * MB;
 const signals = new Int32Array(new SharedArrayBuffer(16)), note = new Uint8Array(new SharedArrayBuffer(4096));
 export const budget = { card: 2048 * MB, get taken() { return Atomics.load(signals, HELD) * MB; } };
-export const { drawn } = card;
+export const { drawn, goOn } = card;
 export { columnOf };
 const pictures = new WeakMap(), columns = new WeakMap(), programs = new Map(), held = new Map();
 let worker, serial = 0, used = 0, sent = 0, losses = 0, room = Infinity, restless = false, idle, batch = empty(), owed = { batch: null, before: new Set(), now: new Set() };
@@ -354,6 +354,11 @@ class Column extends Picture {
   get handle() { return this; }
   get length() { return this.shape.length; }
   get byteLength() { return 4 * this.shape.length; }
+  get isRead() {
+    if (this.samples) return true;
+    this.fetch();
+    return !!Atomics.load(this.slot.cells, 0);
+  }
   read() {
     return this.samples ?? (super.read(), this.samples);
   }

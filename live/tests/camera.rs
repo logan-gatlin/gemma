@@ -23,8 +23,7 @@ use std::{
         Arc,
         atomic::{AtomicU64, Ordering},
     },
-    thread::{self, JoinHandle, sleep},
-    time::{Duration, Instant},
+    thread::{self, JoinHandle},
 };
 use tempfile::TempDir;
 
@@ -70,11 +69,7 @@ impl Stage {
             quiet.unwrap_or_else(|error| panic!("{name}: {error}"))
         };
         let mut servers = vec![start("pipewire")];
-        let end = Instant::now() + Duration::from_secs(10);
-        while !folder.join("pipewire-0").exists() {
-            assert!(Instant::now() < end, "PipeWire does not start");
-            sleep(Duration::from_millis(10));
-        }
+        crate::patience::until(|| folder.join("pipewire-0").exists());
         servers.push(start("wireplumber"));
         Self {
             servers,

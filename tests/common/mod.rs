@@ -24,6 +24,18 @@ pub fn shipped() -> &'static Project {
     &SHIPPED
 }
 
+pub fn graphics() -> bool {
+    let wanted = std::env::var_os("GEMMA_NO_GRAPHICS").is_none();
+    if !wanted {
+        eprintln!("NOT CHECKED, because GEMMA_NO_GRAPHICS is set");
+    }
+    wanted
+}
+
+pub fn needs_graphics(error: impl std::fmt::Display) -> ! {
+    panic!("{error}\nGEMMA_NO_GRAPHICS=1 leaves out the tests that need a graphics card.")
+}
+
 pub fn library_node(kind: &str) -> String {
     match kind {
         "relay" => return RELAY.into(),

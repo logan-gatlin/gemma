@@ -337,7 +337,7 @@ fn preview(
         Ok(Previews {
             scrolling: frame.animate,
             late: frame.late,
-            transitioning: frame.transitioning,
+            transitioning: frame.transitioning || frame.settling,
             shows_clock: frame.shows_clock,
             flowing: frame.flowing,
             sample: inspect.zip(frame.sample),
@@ -431,6 +431,8 @@ fn evaluate(doc: &mut Document, catalog: &mut Catalog, edit: Edit) -> Reply {
         Edit::Add(kind, _) | Edit::AddTo(_, kind, _) | Edit::Swap(_, kind, _)
             if !catalog.entries.get(&kind).is_some_and(|t| t.listed) =>
         {
+            #[cfg(test)]
+            Paths::expect_in_fixture(&kind);
             Err("The node changed while you placed it. Take it from the library again.".into())
         }
         Edit::Add(kind, p) => catalog
@@ -518,14 +520,14 @@ const MAX_PENDING: usize = 4096;
 
 enum Origin {
     Scene(String),
-    File(PathBuf, Option<mpsc::Receiver<()>>),
+    File(PathBuf, Option<mpsc::Receiver<Option<bool>>>),
 }
 
 fn run(
     paths: Paths,
     revision: Revision,
     mut clock: Playback,
-    turn: Option<mpsc::Receiver<()>>,
+    turn: Option<mpsc::Receiver<Option<bool>>>,
     stop: mpsc::Receiver<()>,
     jobs: mpsc::Receiver<Job>,
     replies: &Replies,
@@ -569,11 +571,13 @@ fn run(
     })?;
     watch(&paths, initial, stop, replies)?;
     if let Some(turn) = turn {
-        if turn.recv().is_err() {
+        let Ok(plays) = turn.recv() else {
             return Ok(());
-        }
+        };
         let devices = clock.devices.take();
-        clock = Playback::new(Instant::now());
+        let now = Instant::now();
+        clock = plays.map_or_else(|| Playback::opening(now), |_| Playback::new(now));
+        clock.status.running = plays.unwrap_or(true);
         clock.devices = devices;
     }
     serve(doc, catalog, paths, jobs, replies, clock, painter);
@@ -679,7 +683,7 @@ impl Restart {
         saved.restore(&mut doc, &mut catalog)?;
         if doubtful {
             doc.live.reset()?;
-            Playback::new(Instant::now()).advance(&mut doc.live, Duration::ZERO)?;
+            doc.live.advance_to(Duration::ZERO, 1)?;
             layouts(&mut doc, None)(&mut Painter::default())?;
         }
         doc.next_id = self.next_id;
@@ -1313,7 +1317,7 @@ impl Worker {
                 if turn.is_none() {
                     lost_project = file.find_project(&revision, &mut paths);
                 }
-                (Playback::new(now), Some(file), revision, turn)
+                (Playback::opening(now), Some(file), revision, turn)
             }
         };
         let devices = Devices::new(!cfg!(test));
@@ -2274,7 +2278,10 @@ impl Drop for Worker {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::shown::look;
+    use crate::{
+        patience::{self, pause, poll, rests, soon},
+        shown::look,
+    };
     use futures::StreamExt;
 
     fn previews(raw: BTreeMap<String, Value>, errors: BTreeMap<String, String>) -> Previews {
@@ -2318,20 +2325,11 @@ mod tests {
     }
 
     async fn next(events: &mut asynchronous::UnboundedReceiver<Reply>) -> Reply {
-        tokio::time::timeout(Duration::from_secs(60), events.next())
-            .await
-            .expect("worker timed out")
-            .expect("worker closed")
+        soon(events.next()).await.expect("worker closed")
     }
 
-    async fn written(file: &std::path::Path) {
-        tokio::time::timeout(Duration::from_secs(60), async {
-            while !file.exists() {
-                tokio::time::sleep(Duration::from_millis(5)).await;
-            }
-        })
-        .await
-        .expect("never written");
+    fn written(file: &std::path::Path) {
+        patience::until(|| file.exists());
     }
 
     async fn next_from_graph(
@@ -2561,11 +2559,7 @@ mod tests {
         assert!(worker.unsaved());
         worker.receive(next(&mut events).await).unwrap();
         assert!(!worker.unsaved());
-        assert!(
-            tokio::time::timeout(Duration::from_millis(400), events.next())
-                .await
-                .is_err()
-        );
+        assert!(rests(events.next(), 100).await);
 
         for bad in [
             r#"{"graph":"#,
@@ -2840,6 +2834,32 @@ mod tests {
                     .iter()
                     .any(|wire| wire.from == output && wire.to == input)
             );
+        }
+    }
+
+    #[tokio::test]
+    async fn a_project_that_listens_opens_paused() {
+        for (kind, plays) in [("quiet", true), ("ear", false)] {
+            let (folder, paths) = Paths::fixture();
+            for (name, value) in [
+                ("quiet", "null"),
+                ("ear", "createSound('input',{device:''})"),
+            ] {
+                let source = format!(
+                    "export default {{outputs:{{s:sound()}},execute:()=>({{s:{value}}}),display:()=>[]}}"
+                );
+                std::fs::write(folder.path().join(format!("nodes/{name}.js")), source).unwrap();
+            }
+            let saved = serde_json::json!({"graph":{"nodes":[{"id":"n","kind":kind}]}});
+            std::fs::write(folder.path().join("workspace.json"), saved.to_string()).unwrap();
+            let (mut worker, mut events) = Worker::start_at(paths);
+            worker.receive(next(&mut events).await).unwrap();
+            let ids = ["n".to_owned()];
+            drain(&mut worker, &mut events, &ids).await;
+            assert_eq!(worker.status.running, plays, "{kind}");
+            worker.queue(Edit::Transport(Command::Play));
+            drain(&mut worker, &mut events, &ids).await;
+            assert!(worker.status.running);
         }
     }
 
@@ -3155,12 +3175,8 @@ mod tests {
         let wake = replies.pop().unwrap();
         assert!(matches!(wake, Reply::SimulationDue));
         worker.receive(replies.pop().unwrap()).unwrap();
-        assert!(
-            tokio::time::timeout(Duration::from_millis(120), events.next())
-                .await
-                .is_err()
-        );
-        written(&folder.path().join("fifth")).await;
+        assert!(rests(events.next(), 120).await);
+        written(&folder.path().join("fifth"));
         worker.receive(wake).unwrap();
         drain(&mut worker, &mut events, &["timers-4".into()]).await;
         assert!(reading(&worker, "timers-4", "ticks").as_u64().unwrap() >= 5);
@@ -3233,7 +3249,7 @@ mod tests {
         let asleep = |worker: &Worker| shown(worker) == "off" && !worker.status.active;
         until(&mut worker, &mut events, &ids[0], asleep).await;
         let position = worker.status.position;
-        tokio::time::sleep(Duration::from_millis(40)).await;
+        pause(40);
         drain(&mut worker, &mut events, &["mix-3".to_owned()]).await;
         assert_eq!(worker.status.position, position);
 
@@ -3258,8 +3274,7 @@ mod tests {
             while !done(worker) {
                 assert!(start.elapsed() < Duration::from_secs(20), "never happened");
                 worker.request(vec!["k".into()], None);
-                let reply = tokio::time::timeout(Duration::from_millis(50), events.next());
-                if let Ok(Some(reply)) = reply.await {
+                if let Some(Some(reply)) = poll(events.next()).await {
                     worker.receive(reply).unwrap();
                 }
             }
@@ -3411,9 +3426,9 @@ mod tests {
         worker.request(vec![], None);
         until_edited(&mut worker, &mut events).await;
         worker.request(vec!["busy-4".into()], None);
-        written(&moving).await;
+        written(&moving);
         worker.queue(Edit::Transport(Command::Pause));
-        let reply = tokio::time::timeout(Duration::from_secs(30), async {
+        let reply = soon(async {
             loop {
                 let reply = next(&mut events).await;
                 if matches!(reply, Reply::Transport(_)) {
@@ -3425,9 +3440,7 @@ mod tests {
         })
         .await;
         std::fs::write(release, "").unwrap();
-        worker
-            .receive(reply.expect("pause waited for display"))
-            .unwrap();
+        worker.receive(reply).unwrap();
         assert!(!worker.status.running);
         drain(&mut worker, &mut events, &["busy-4".into()]).await;
         assert_eq!(
@@ -4002,11 +4015,7 @@ mod tests {
             "export default { inputs() { while (true) {} } }".into(),
         ));
         worker.request(vec![], None);
-        assert!(
-            tokio::time::timeout(Duration::from_millis(80), events.next())
-                .await
-                .is_err()
-        );
+        assert!(rests(events.next(), 80).await);
         assert!(worker.cancel_submission());
         let reply = next(&mut events).await;
         assert!(worker.submission_stopped(&reply));

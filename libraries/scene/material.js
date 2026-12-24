@@ -29,7 +29,7 @@ export default {
   validate: { finish: choice("Matte", "Physical"), alpha: choice("Cutout", "Blend") },
   inputs: {
     roughness: input(number(), 0.35), metal: input(number(), 0), environment: role("optional", texture()),
-    tint: role("optional", color()),
+    tint: input(color(), [1, 1, 1]),
     image: role("optional", texture()), shader: role("optional", shaderShape),
   },
   when: { roughness: { finish: "Physical" }, metal: { finish: "Physical" }, environment: { finish: "Physical" } },
@@ -40,7 +40,7 @@ export default {
     const { tint, image, shader, roughness, metal, environment } = inputs;
     if (connected.some(key => inputs[key] == null)) return null;
     return { material: {
-      tint: tint ? [...tint.slice(0, 3), tint[3] ?? 1] : [1, 1, 1, 1],
+      tint: [...tint.slice(0, 3), tint[3] ?? 1],
       alpha: config.alpha,
       ...(config.finish === "Physical" && { roughness, metal, ...(environment && { environment }) }),
       ...(image && { image }), ...(shader && { shader }),
@@ -50,7 +50,7 @@ export default {
     const { ports } = context, { image, shader, environment } = ports, size = image.value?.texture;
     return [
       instruments.bank("finish", ["Matte", "Physical"]),
-      ui.ports(instruments.colorField(context, "tint", { color: [1, 1, 1] }), { input: "tint" }),
+      ui.ports(instruments.colorField(context, "tint"), { input: "tint" }),
       ui.ports(reading(size ? size.width + " × " + size.height : "Solid", !!size),
         { input: "image", output: "material" }),
       ui.ports(reading(shader.value ? program(shader.value.source).title ?? "WGSL code" : "Lit by scene", !!shader.value), { input: "shader" }),

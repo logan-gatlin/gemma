@@ -136,7 +136,7 @@ export default {
     const result = instruments.screen(44, p => {
       if (mixed) p.wave(together(list, way), 12, 22, width - 24, 34, instruments.mint, 2);
       else if (Array.isArray(value)) value.forEach((n, i) => p.number(n, { x: 10 + i * (width - 14) / value.length, y: 22, width: (width - 14) / value.length - 6, size: 15, digits: 5, color: tones[i] }));
-      else p.number(value, { x: 12, y: 22, width: width - 24, size: 24, digits: 10, format: way === "Count" ? "integer" : "default", color: preview ? instruments.dim : undefined });
+      else p.number(value, { x: 12, y: 22, width: width - 24, size: 24, digits: 10, color: preview ? instruments.dim : undefined });
     }, width);
     return [
       ui.column([

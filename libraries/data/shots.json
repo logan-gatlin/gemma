@@ -1,4 +1,14 @@
 {
+  "date": {
+    "later": {"at": 7},
+    "text": {"inputs": {"date": "2027-02-08 07:05:09"}},
+    "dotted": {"inputs": {"date": "1.9.2026"}},
+    "feed": {"inputs": {"date": "Wed, 30 Sep 2026 21:14:00 GMT"}},
+    "seconds": {"inputs": {"date": 0}},
+    "broken": {"inputs": {"date": "tomorrow at noon"}, "error": "is no date"},
+    "waiting": {"inputs": {"date": {"node": "load", "port": "text"}}},
+    "list": {"inputs": {"date": {"node": "list", "inputs": {"in0": "2026-12-24", "in1": "2026-12-31", "in2": "2027-01-06"}}}}
+  },
   "folder": {
     "pictures": {"config": {"path": "tests/images", "kind": "Images"}},
     "all": {"config": {"path": "."}},

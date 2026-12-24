@@ -1114,7 +1114,10 @@ fn create(
 mod tests {
     use super::*;
     use crate::editor::{disk::rounds::Rounds, sources::Paths};
-    use crate::shown::look;
+    use crate::{
+        patience::{arrives, stays_quiet, until},
+        shown::look,
+    };
     use serde_json::json;
     use std::sync::Barrier;
 
@@ -1459,7 +1462,7 @@ mod tests {
         let external = r#"{"graph":{"nodes":[]}}"#;
         fs::write(&path, external).unwrap();
         store.save(1, &old, Workspace::starter());
-        let Event::Changed(new) = rx.recv_timeout(Duration::from_secs(60)).unwrap() else {
+        let Event::Changed(new) = arrives(&rx) else {
             panic!("missing reload")
         };
         assert!(new.parse().unwrap().unwrap().graph.nodes.is_empty());
@@ -1513,7 +1516,7 @@ mod tests {
         }
 
         fn answer(&self) -> (u64, Option<String>) {
-            match self.events.recv_timeout(Duration::from_secs(20)).unwrap() {
+            match arrives(&self.events) {
                 Event::Saved(change, error) => (change, error),
                 _ => panic!("nobody else has written the file"),
             }
@@ -1657,7 +1660,7 @@ mod tests {
                     }
                     let saved = |e: &Event| matches!(e, Event::Saved(_, None));
                     loop {
-                        let event = shelf.events.recv_timeout(Duration::from_secs(20)).unwrap();
+                        let event = arrives(&shelf.events);
                         assert!(!saved(&event));
                         if matches!(event, Event::Changed(_)) {
                             break;
@@ -1715,7 +1718,7 @@ mod tests {
         pipe(&new);
         fs::rename(&new, &shelf.path).unwrap();
         shelf.save(2);
-        assert!(shelf.events.recv_timeout(3 * LOOK).is_err());
+        assert!(stays_quiet(&shelf.events, 3 * LOOK.as_millis() as u64));
         shelf.store.end(LOOK);
         assert!(shelf.events.try_recv().is_err());
         fs::write(&shelf.path, "").unwrap();
@@ -1732,9 +1735,7 @@ mod tests {
             thread::scope(|threads| {
                 let writer =
                     threads.spawn(|| create(&path, true, with(2), &path, loaded, &shared).err());
-                while fs::read_dir(&root).unwrap().count() == 0 {
-                    thread::yield_now();
-                }
+                until(|| fs::read_dir(&root).unwrap().count() > 0);
                 fs::write(&path, "back").unwrap();
                 drop(turn);
                 assert_eq!(writer.join().unwrap(), Some(Failure::Exists(path.clone())));
@@ -1760,7 +1761,7 @@ mod tests {
                     save(&path, &mut known, &with(2), &shared).unwrap();
                 });
                 start.wait();
-                thread::sleep(Duration::from_micros(round % 40 * 10));
+                (0..round % 40 * 200).for_each(|_| std::hint::spin_loop());
                 assert!(create(&path, true, with(new), &path, true, &shared).is_ok());
             });
             assert_eq!(hz(&path), new, "round {round}");

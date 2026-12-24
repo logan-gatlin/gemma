@@ -36,6 +36,7 @@ const values = value => !Array.isArray(value) ? brief(value) : value.length ? li
 function preview(data, path) {
   const found = gather(data, path, 9), first = found.find(value => value !== null && value !== undefined);
   if (first === undefined) return { words: "—" };
+  if (typeof first === "number" && found.length === 1) return { number: first, words: brief(first) };
   const inner = typeof first === "object", nested = isRecord(first) || inner && (!first.length || first.some(item => item !== null && typeof item === "object"));
   return { inner, nested, words: nested ? measure(first) : list(inner ? first : found) };
 }
@@ -97,11 +98,12 @@ export default {
       if (data !== null) p.text(deep ? 28 : 12, 18.5, deep ? route(seen.place, 13, room) : "Everything", low, 13, "start", room);
       p.text(width - 12, 18.5, size, mint, 13, "end", taken);
       p.note(!count && "—", { y: bar + 3 + glass / 2 });
-      for (const { step, y, picked, words, inner, nested } of shown) {
+      for (const { step, y, picked, words, number, inner, nested } of shown) {
         const base = y + 15.5, end = right - (inner ? 16 : 2), name = String(step).slice(0, 80), part = share(name, words, end - 28);
         p.lamp(16, y + 11, picked, 4, amber);
         p.text(28, base, name, picked ? "#ffffff" : low, 13, "start", part - 8);
-        p.text(end, base, words, nested || words === "—" ? dim : mint, 12.5, "end", end - 28 - part);
+        if (number !== undefined) p.number(number, { x: 28 + part, y: y + pitch / 2, width: end - 28 - part, size: 12.5 });
+        else p.text(end, base, words, nested || words === "—" ? dim : mint, 12.5, "end", end - 28 - part);
         if (inner) p.path(`M${right - 9} ${y + 6.5}l4.5 4.5-4.5 4.5`, amber, 2);
       }
       if (most) p.rail(width - lane - 2, bar + 9, 8, glass - 12, rows / count, top / most);
@@ -122,6 +124,7 @@ export default {
         p.well(0, 0, width, strip - 3);
         p.path(`M12 ${strip / 2 - 5.5}l8 8M20 ${strip / 2 - 5.5}l-8 8`, low, 1.8);
         p.text(32, 17, route(pick.path, 12, width - 48), low, 12, "start", width - 42);
+        if (!wrong && typeof value === "number") return p.number(value, { x: 32, y: 29.5, width: width - 42, align: "start", size: 14 });
         p.text(32, 34.5, wrong ?? values(value), wrong ? red : value === null ? dim : mint, 14, "start", width - 42);
       });
       const row = gp.div().sizeFull().relative().child(plate.absolute().inset(0)).child(gp.div().absolute().left(4).top(3).size(24, strip - 9).rounded(3)

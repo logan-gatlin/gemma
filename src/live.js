@@ -1,11 +1,11 @@
 export default (api) => {
   "use strict";
-  const { fail, freezeTree, wall, place, texture, program, makeHelper } = api;
+  const { fail, freezeTree, wall, place, texture, program, makeHelper, useDevice } = api;
   const { closeSync, openSync, readSync, unlinkSync } = process.getBuiltinModule("node:fs");
   const ROW = 8192, IDLE = 500, AGAIN = 1000;
   const ALONE = "Gemma's program for cameras and screens, gemma-live, is missing";
   const readers = new Map();
-  let serial = 0, playing = false, patient = false, until = 0;
+  let serial = 0, playing = false, until = 0;
   const { start, tell, hear } = makeHelper({
     program,
     mute: () => readers.values().filter(reader => reader.live).map(({ live }) => ({ live, error: "PipeWire was not found on this computer" })).toArray(),
@@ -82,7 +82,7 @@ export default (api) => {
   function find(device) {
     if (typeof device !== "string" || !device) fail("openLive", "expected the name of a device");
     const [id] = place() ?? fail("openLive", "only execute can open a device, and not in the background");
-    if (patient) throw "A live picture cannot be exported";
+    useDevice();
     let reader = readers.get(device);
     if (!reader) readers.set(device, reader = { device, users: new Map(), live: 0, shown: null, error: null });
     reader.users.set(id, wall());
@@ -104,5 +104,5 @@ export default (api) => {
     }
   }
 
-  return { open: find, news, flush, reset, play, runs: () => playing && readers.size > 0, patient(value) { patient = value; } };
+  return { open: find, news, flush, reset, play, runs: () => playing && readers.size > 0 };
 };

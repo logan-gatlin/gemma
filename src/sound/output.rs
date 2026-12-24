@@ -106,6 +106,7 @@ impl Session {
     }
 
     pub fn beat(&self, beat: Beat, due: Instant) {
+        self.enter();
         let _ = HOUSE.send(Order::Beat(self.id, beat, due));
     }
 

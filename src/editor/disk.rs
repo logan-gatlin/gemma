@@ -259,9 +259,7 @@ pub(super) mod rounds {
         }
 
         pub fn wait(&self, rounds: usize) {
-            while self.passed() < rounds {
-                std::thread::sleep(std::time::Duration::from_millis(1));
-            }
+            crate::patience::until(|| self.passed() >= rounds);
         }
     }
 

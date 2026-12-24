@@ -61,7 +61,10 @@ export default (memory) => (api) => {
     if (value === null || typeof value !== "object") return 1;
     const known = weights.get(value);
     if (known) return known;
-    if (lists.isPacked(value) || lists.isTable(value)) return NaN;
+    if (lists.isPacked(value) || lists.isTable(value)) {
+      if (visit) lists.far(value).forEach(visit);
+      return NaN;
+    }
     if (buffers.has(value)) {
       visit?.(value);
       return NaN;
@@ -80,13 +83,15 @@ export default (memory) => (api) => {
   const isLight = value => weigh(value) < HEAVY;
   const isHeavy = value => weigh(value) >= HEAVY && (typeof value === "string" || weights.has(value));
 
-  const carries = spec => spec === "any" || !!(spec.texture || spec.mesh || spec.items && carries(spec.items) ||
-    spec.union?.some(carries) || spec.tuple?.some(carries) || spec.fields && Object.values(spec.fields).some(carries));
+  function carries(spec, listed) {
+    const any = specs => !!specs && Object.values(specs).some(spec => carries(spec, listed));
+    return spec === "any" || !!(spec.texture || spec.mesh || spec.items && (listed && spec.items.fields || carries(spec.items, listed)) ||
+      any(spec.union) || any(spec.tuple) || any(spec.fields));
+  }
+  const isCarrier = ({ shapes, outputs }, listed = false) => carries({ fields: { ...shapes } }, listed) || carries({ fields: outputs }, listed);
 
   function carriersOf(plan) {
-    if (!carriers.has(plan)) carriers.set(plan, plan.values()
-      .filter(({ shapes, outputs }) => carries({ fields: { ...shapes } }) || carries({ fields: outputs }))
-      .map(({ id }) => id).toArray());
+    if (!carriers.has(plan)) carriers.set(plan, plan.values().filter(step => isCarrier(step, true)).map(({ id }) => id).toArray());
     return carriers.get(plan);
   }
 
@@ -102,6 +107,7 @@ export default (memory) => (api) => {
   function hold(value, draws) {
     if (taken > memory) throw trouble("full");
     if (draws) weigh(value, handle => {
+      if (handle.desk) return handle.keep();
       const data = buffers.get(handle);
       if (data instanceof Undrawn && !data.samples) data.keep();
       if (handle.mesh) columnsOf(data).forEach(column => column.keep?.());
@@ -110,6 +116,7 @@ export default (memory) => (api) => {
 
   function land(value) {
     weigh(value, handle => {
+      if (handle.desk) return handle.read();
       const data = buffers.get(handle);
       if (data instanceof Undrawn) data.read();
       if (handle.mesh) columnsOf(data).forEach(column => column.read?.());
@@ -408,7 +415,7 @@ export default (memory) => (api) => {
   }
 
   return {
-    Seen, ROOM, card: Object.freeze({ wait, answer, trouble, words, goOn: () => patience === patiences.tick && goOn(), drawn }), patient(kind) { patience = patiences[kind]; }, carriersOf, bytesOf, formatOf, read, samplesOf, receive, find: weigh, isPlain, isLight, isHeavy, know, hold, land, tidy, flush, rest, follow, shownIn, late, blank, roomFor, viewOf, glance, missing, shrink, faultOf, portrait,
+    Seen, ROOM, card: Object.freeze({ wait, answer, trouble, words, goOn: quietly => patience === patiences.tick && goOn(quietly), drawn }), patient(kind) { patience = patiences[kind]; }, isCarrier, bytesOf, formatOf, read, samplesOf, receive, find: weigh, isPlain, isLight, isHeavy, know, hold, land, tidy, flush, rest, follow, shownIn, late, blank, roomFor, viewOf, glance, missing, shrink, faultOf, portrait,
     enlist: desk => desks.add(desk), grow(bytes) { fresh += bytes; }, leave: id => rows.delete(id), rows,
   };
 };

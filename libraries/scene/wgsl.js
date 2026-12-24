@@ -1,5 +1,6 @@
 import { light } from "@gemma/core";
 import { lighting, shadowing } from "./lighting.js";
+import { breadth } from "./dots.js";
 import { finest, marks } from "./things.js";
 
 const tiny = 3, whole = "0.999", taps = "array<vec2f, 4>(vec2f(-0.125, -0.375), vec2f(0.375, -0.125), vec2f(-0.375, 0.125), vec2f(0.125, 0.375))";
@@ -12,7 +13,6 @@ struct GemmaThing {
   x: vec3f, id: f32, y: vec3f, roughness: f32, z: vec3f, metal: f32, origin: vec3f, marks: f32, tint: vec4f, middle: vec3f, reach: vec3f,
 }
 struct GemmaSpot { x: vec3f, opacity: f32, y: vec3f, z: vec3f, origin: vec3f, color: vec4f }
-struct GemmaDot { origin: vec3f, width: f32, color: vec3f, opacity: f32 }
 @group(0) @binding(0) var<uniform> gemmaView: GemmaView;
 @group(0) @binding(1) var<storage, read> gemmaThings: array<GemmaThing>;
 @group(0) @binding(4) var gemmaSmooth: sampler;
@@ -20,7 +20,6 @@ struct GemmaDot { origin: vec3f, width: f32, color: vec3f, opacity: f32 }
 @group(1) @binding(0) var gemmaArt: texture_2d<f32>;
 @group(1) @binding(1) var gemmaAround: texture_2d<f32>;
 @group(1) @binding(2) var<storage, read> gemmaSpots: array<GemmaSpot>;
-@group(1) @binding(2) var<storage, read> gemmaDots: array<GemmaDot>;
 struct GemmaPoint {
   @builtin(position) at: vec4f,
   @location(0) @interpolate(perspective, centroid) position: vec3f,
@@ -58,20 +57,21 @@ fn gemmaTurned(v: vec2f) -> vec3f {
   let m = gemmaView.matrix;
   return normalize(vec3f(m[0].x, m[1].x, m[2].x)) * v.x + normalize(vec3f(m[0].y, m[1].y, m[2].y)) * v.y;
 }
-@vertex fn gemmaDot(@builtin(vertex_index) index: u32, @builtin(instance_index) copy: u32, @location(5) thing: u32) -> GemmaPoint {
+fn gemmaReal(v: vec3f) -> bool { return all((bitcast<vec3u>(v) & vec3u(0x7f800000u)) != vec3u(0x7f800000u)); }
+@vertex fn gemmaDot(@builtin(vertex_index) index: u32, @location(0) spot: vec3f, @location(3) scale: f32, @location(4) color: vec4f, @location(5) thing: u32) -> GemmaPoint {
   let t = gemmaThings[thing];
-  let spot = gemmaDots[copy];
-  let middle = mat3x3f(t.x, t.y, t.z) * spot.origin + t.origin;
+  let middle = mat3x3f(t.x, t.y, t.z) * spot + t.origin;
   let pixel = gemmaPixel(middle);
-  let own = spot.width * sqrt(length(cross(t.x, t.y)));
+  let own = ${breadth} * scale * sqrt(length(cross(t.x, t.y)));
   let fine = own < ${fine} * pixel;
   let width = select(max(own, ${least} * pixel), 4.0 * pixel, fine);
   let corner = select(index, 6u - index, index > 2u);
   let uv = vec2f(f32(corner & 1u), f32(corner >> 1u));
   let side = gemmaTurned(2.0 * uv - 1.0);
   let p = middle + 0.5 * width * side;
-  let paint = min(vec3f(1), t.tint.rgb * linearRGB(max(vec3f(0), spot.color)));
-  return GemmaPoint(gemmaView.matrix * vec4f(p, 1), p, select(-gemmaView.forward, side, !gemmaMarked(t, ${marks.art}u)), uv, vec4f(paint, t.tint.a * spot.opacity * select(1.0, 0.0, own <= 0.0)),
+  let paint = min(vec3f(1), t.tint.rgb * linearRGB(max(vec3f(0), color.rgb)));
+  let there = own > 0.0 && gemmaReal(spot);
+  return GemmaPoint(select(vec4f(0, 0, 2, 1), gemmaView.matrix * vec4f(p, 1), there), p, select(-gemmaView.forward, side, !gemmaMarked(t, ${marks.art}u)), uv, vec4f(paint, t.tint.a * color.a),
     uv, thing, 0u, select(0u, ${tiny}u, fine), 0.5 * own);
 }
 fn gemmaIs(p: GemmaPoint, mark: u32) -> bool { return gemmaMarked(gemmaThings[p.thing], mark); }

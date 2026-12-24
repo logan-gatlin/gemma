@@ -1,5 +1,5 @@
 import { createMesh, mesh, number, vector, vectors } from "@gemma/core";
-import { columnOf } from "@gemma/graphics/pass.js";
+import { columnOf, goOn } from "@gemma/graphics/pass.js";
 import { boxAround, numbersOf, originOf } from "./moved.js";
 
 const { cross, dot, minus, plus, unit } = vectors;
@@ -53,10 +53,29 @@ export const boundsOf = position => [0, 1, 2].map(axis => {
   }
   return [low, high];
 });
-export const meshBox = once(mesh => {
+export const sixOf = box => [0, 1, 2].map(k => [box[k], box[k + 3]]);
+const boxOnCard = mesh => {
   const position = mesh.box ? null : columnOf(mesh, "position");
-  return mesh.box ?? (position.desk ? boxAround(position) : boundsOf(position));
+  return position?.desk ? boxAround(position) : null;
+};
+export const meshBox = once(mesh => {
+  const onCard = boxOnCard(mesh)?.read();
+  return onCard ? sixOf(onCard) : mesh.box ?? boundsOf(columnOf(mesh, "position"));
 });
+
+const guesses = new WeakMap(), slack = 1 / 16;
+const isMeasured = mesh => boxOnCard(mesh)?.isRead ?? true;
+function lastBox(mesh) {
+  try {
+    return isMeasured(mesh) ? meshBox(mesh) : guesses.get(mesh);
+  } catch {}
+}
+export function guessOf(mesh, last) {
+  if (isMeasured(mesh) || !goOn(true)) return null;
+  if (!guesses.has(mesh)) guesses.set(mesh, last !== mesh && last?.vertices === mesh.vertices && lastBox(last) || meshBox(originOf(mesh)));
+  const box = guesses.get(mesh), more = slack * Math.max(...box.map(([low, high]) => high - low));
+  return box.map(([low, high]) => [low - more, high + more]);
+}
 
 const numbers = new Int32Array(1), real = new Float32Array(numbers.buffer);
 export function sealed(position) {

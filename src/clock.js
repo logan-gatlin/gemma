@@ -55,7 +55,7 @@ export default (AsyncLocalStorage) => {
   });
 
   const RealDate = Date;
-  replace(RealDate, "now", () => {
+  const now = replace(RealDate, "now", () => {
     const time = tick * 1000;
     return (time - time % hz) / hz;
   });
@@ -93,6 +93,7 @@ export default (AsyncLocalStorage) => {
   return Object.freeze({
     wall,
     now: () => start + wall(),
+    date: () => now.call(RealDate),
     note: simulated,
     outside: fn => outside.run(true, fn),
     enter(at, rate) {

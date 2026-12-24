@@ -3,12 +3,7 @@ use gemma::{
     sound::{Beat, Id, Offline, Recording, Voice},
 };
 use serde_json::{Value, json};
-use std::{
-    f64::consts::TAU,
-    fs,
-    path::Path,
-    time::{Duration, Instant},
-};
+use std::{f64::consts::TAU, fs, path::Path, time::Duration};
 
 const NODES: &[(&str, &str)] = &[
     (
@@ -310,13 +305,7 @@ fn a_file_opens_beside_the_ticks_and_again_when_it_changes() {
             _ => None,
         })
     };
-    let mut wait = |file: &dyn Fn(&mut Lab) -> bool| {
-        let start = Instant::now();
-        while !file(&mut lab) {
-            assert!(start.elapsed() < Duration::from_secs(20));
-            std::thread::sleep(Duration::from_millis(5));
-        }
-    };
+    let mut wait = |file: &dyn Fn(&mut Lab) -> bool| crate::patience::until(|| file(&mut lab));
     let result = |lab: &mut Lab, key: &str| {
         lab.look("clip");
         match key {

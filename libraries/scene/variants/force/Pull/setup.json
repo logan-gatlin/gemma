@@ -1,0 +1,19 @@
+{
+  "main": "force",
+  "node": "Force",
+  "about": "Draw particles to a point, or push them away from it",
+  "workspace": {
+    "graph": {
+      "nodes": [
+        {
+          "id": "force",
+          "kind": "@gemma/scene#force",
+          "config": {
+            "source": "name Pull;\ninput center: vec3f;\ninput strength: f32 = 2, -20 to 20;\n\nfn push(p: Particle) -> vec3f {\n  let way = center - p.position;\n  return strength * way / (0.2 + dot(way, way));\n}"
+          }
+        }
+      ],
+      "connections": []
+    }
+  }
+}

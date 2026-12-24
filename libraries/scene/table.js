@@ -53,7 +53,7 @@ export function whole(p, y, held, solid) {
   const angle = held && tidy(Math.round(Math.atan2(held.x[1], held.x[0]) * 18000 / Math.PI) / 100), at = held?.origin ?? [];
   p.well(0, y, p.width, windowHeight);
   cells(p, 11, y, [["X", at[0]], ["Y", at[1]], solid ? ["Z", at[2]] : ["∠", angle, "°"], ["×", lengths && Math.max(...lengths)]],
-    { size: 13, digits: 5, compact: true });
+    { size: 13, digits: 5 });
 }
 
 export const zoomKeys = {

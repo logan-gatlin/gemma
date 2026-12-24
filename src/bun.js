@@ -265,7 +265,7 @@ async function handle(request) {
       Object.defineProperty(globalThis, Symbol.for("gemma.core"), { value: api });
       new Script(arg.prelude, { filename: "prelude.js" }).runInThisContext(budget ? { timeout: budget } : {});
       dispatch = nodes({
-        simulation, io, background, items, sound, helper, film, live, lists: lists(), toolkit, pictures: pictures(totalmem() / 4),
+        simulation, io, background, items, sound, helper, film, live, lists: lists(), toolkit, toolkitText, pictures: pictures(totalmem() / 4),
         watch, api, serialize, deserialize, probe, clocks, explain, Retold, Refused, seconds, resolve, disk, defaultHz: arg.defaultHz, programs: arg.programs, spawn: Bun.isMainThread && spawn,
       });
       run(() => dispatch(["installUi", arg.ui, !!budget]));
@@ -317,8 +317,13 @@ const clean = text => moves.reduce((text, [from, to]) => text.replaceAll(from + 
 
 const seconds = ms => Number((ms / 1000).toPrecision(2)) + " s";
 
-let file;
-const here = () => file ??= setup ? realpathSync(setup[1].file) : "[eval]";
+let home;
+const here = () => home ??= setup ? dirname(dirname(realpathSync(setup[1].file))) + sep : "[eval]";
+
+function toolkitText() {
+  const { sources, sourcesContent } = JSON.parse(readFileSync(setup[1].file + ".map", "utf8"));
+  return sourcesContent[sources.findIndex(name => name.endsWith("/ui.js"))].split("\n").slice(2).join("\n");
+}
 
 function explain(error, locate = stack => stack) {
   if (error instanceof Retold) return error.text;
@@ -328,7 +333,7 @@ function explain(error, locate = stack => stack) {
     if (place) return clean((first ?? error).message + `\n    at ${place.file}:${place.line}:${place.column}`);
     const { message, name, stack } = Object(error);
     const text = typeof error === "string" ? error : typeof message === "string" ? message || name : "The code threw " + error;
-    const lines = typeof stack === "string" ? locate(stack).split("\n").filter(line => line.startsWith("    at ")) : [];
+    const lines = typeof stack === "string" ? locate(stack.replaceAll(here() + join("src", "ui.js"), "ui.js")).split("\n").filter(line => line.startsWith("    at ")) : [];
     const own = lines.filter(line => /[\\/]/.test(line) && !line.includes(here()));
     return clean([text || "Error", ...own.length || error instanceof Refused ? own : lines].join("\n"));
   } catch {

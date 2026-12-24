@@ -1,0 +1,19 @@
+{
+  "main": "force",
+  "node": "Force",
+  "about": "Carry particles along, or slow them down when it is still",
+  "workspace": {
+    "graph": {
+      "nodes": [
+        {
+          "id": "force",
+          "kind": "@gemma/scene#force",
+          "config": {
+            "source": "name Wind;\ninput speed: vec3f = 1, 0, 0;\ninput grip: f32 = 1, 0 to 10;\n\nfn push(p: Particle) -> vec3f {\n  return grip * (speed - p.velocity);\n}"
+          }
+        }
+      ],
+      "connections": []
+    }
+  }
+}

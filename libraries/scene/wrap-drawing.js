@@ -29,7 +29,7 @@ function covered(faces, pieces) {
   return names.length ? words(plural(names.length, "piece") + ": " + names.join(", "), instruments.mint) : words();
 }
 const sized = (faces, unit) => faces?.length ? words("Drawing, " + unfold(faces).size
-  .map(n => instruments.formatNumber("default", n * unit, { compact: true }).text).join(" × ") + " px", instruments.mint) : words();
+  .map(n => instruments.formatNumber("default", n * unit).text).join(" × ") + " px", instruments.mint) : words();
 
 export default {
   name: "Wrap Drawing",
