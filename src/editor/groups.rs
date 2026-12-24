@@ -1042,7 +1042,14 @@ mod tests {
             let group = self.doc.graph.group(&id).unwrap().clone();
             for card in [&id, &group.inlet(), &group.outlet()] {
                 let window = *card == id;
-                let layout = CardLayout::terminals(&specs[card], "", window, None, &|_, _| px(60.));
+                let layout = CardLayout::terminals(
+                    &specs[card],
+                    "",
+                    window,
+                    None,
+                    &layout::Print::default(),
+                    &|_, _| px(60.),
+                );
                 self.layouts.insert(card.clone(), layout);
             }
             self.edit(|table| {

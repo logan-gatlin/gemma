@@ -191,7 +191,7 @@ export default {
         .child(gp.text("Remove").fontSize(13).weight(600).color(locked ? "#7d888c" : instruments.ink)));
     if (!locked) remove.cursor("pointer").onPress(ui.action("remove"));
     return [
-      ui.ports(face, { input: "points", output: "path" }),
+      ui.ports(ui.ports(face, { input: "points" }), { output: "path" }),
       ui.select("bends", {
         options: Object.keys(bends), labels: Object.values(bends), color: instruments.amber, wrap: false, index: selected, missing: "auto",
       }),

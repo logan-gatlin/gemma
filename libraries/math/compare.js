@@ -1,4 +1,4 @@
-import { boolean, choice, input, instruments, number, ui } from "@gemma/core";
+import { boolean, choice, input, instruments, number } from "@gemma/core";
 
 const tests = ["<", "≤", "=", "≠", "≥", ">"];
 export default {
@@ -13,16 +13,15 @@ export default {
     a: number(), b: number(), op: input(choice(...tests), ">"),
   },
   outputs: { value: boolean() },
+  labels: { inputs: { op: "Test" }, outputs: { value: "Result" } },
   execute({ inputs: { a, b, op } }) {
     if (a === null || b === null || op === null) return null;
     return { value: [a < b, a <= b, a === b, a !== b, a >= b, a > b][tests.indexOf(op)] };
   },
   display(context) {
     const { a, b } = context.ports, op = instruments.sample(context, "op");
-    const rows = ["a", "b"].map(key => instruments.operand(key, key.toUpperCase(), { height: 45.5 }));
     return [
-      instruments.circuit(rows, () => ui.ports(
-        instruments.balance(a.value, b.value, context.output("value"), op), { output: "value" })),
+      instruments.balance(a.value, b.value, context.output("value"), op),
       instruments.bank("op", tests),
     ];
   },

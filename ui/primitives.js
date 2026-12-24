@@ -70,14 +70,12 @@ class Element {
     return this;
   }
   onPress(action) {
-    if (action?.type === "file" && (typeof hostGestures === "undefined" || !hostGestures.file))
-      throw Error("Restart Gemma to choose files");
     this.data.press = action;
     return this;
   }
   onRightPress(action) {
     if (action?.type !== "action") throw TypeError("Right presses require a named action");
-    if (typeof hostGestures !== "undefined" && hostGestures.rightPress) this.data.rightPress = action;
+    this.data.rightPress = action;
     return this;
   }
   onDrag(action) {

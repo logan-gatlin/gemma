@@ -159,19 +159,7 @@ pub(super) struct Surface {
 impl Surface {
     pub fn new(code: bool, cx: &App) -> Self {
         let family = if code {
-            let installed = cx.text_system().all_font_names();
-            [
-                "Cascadia Mono",
-                "JetBrains Mono",
-                "Menlo",
-                "Consolas",
-                "DejaVu Sans Mono",
-                "Liberation Mono",
-                "Noto Sans Mono",
-            ]
-            .into_iter()
-            .find(|name| installed.iter().any(|f| f == name))
-            .map_or_else(|| cx.theme().mono_font_family.clone(), Into::into)
+            cx.theme().mono_font_family.clone()
         } else {
             cx.theme().font_family.clone()
         };

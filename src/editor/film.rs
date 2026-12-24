@@ -113,13 +113,11 @@ impl Editor {
                 self.worker.set(subject, scene.config);
                 let at = Duration::from_secs_f64(scene.at);
                 self.worker.queue(Edit::Transport(Command::Seek(at)));
-                if scene.open {
-                    self.open_case(subject);
-                }
                 cx.notify();
             }
             Phase::Settling if self.worker.settled() && self.canvas.still() => {
-                if self.frame_subject(scene.zoom, window) {
+                let opened = scene.open && self.open_case(&scene.subject);
+                if !opened && self.frame_subject(scene.zoom, window) {
                     self.film.as_mut().unwrap().frame += 1;
                     self.film.as_mut().unwrap().phase = Phase::Exposing;
                 }
@@ -174,15 +172,19 @@ impl Editor {
         true
     }
 
-    fn open_case(&mut self, id: &str) {
+    fn open_case(&mut self, id: &str) -> bool {
         let widgets = self.worker.previews.displays.get(id).map(|d| &d.widgets);
+        let mut opened = false;
         for widget in widgets.into_iter().flatten() {
             if let super::display::Widget::Details { id: key, label, .. } = widget {
                 let target = layout::details_target(id, key, label);
-                self.controls.expanded.insert(target);
+                opened |= self.controls.expanded.insert(target);
             }
         }
-        self.relayout();
+        if opened {
+            self.relayout();
+        }
+        opened
     }
 
     fn picture(&self) -> Bounds<Pixels> {

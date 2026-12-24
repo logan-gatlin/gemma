@@ -107,17 +107,17 @@ export default {
         p => look && paintSweep(p, look, config, values), handles),
       ui.row([
         ui.column([
-          ui.ports(ui.labelValue("Profile", !profile || preview ? "—" : profile.contours.length === 1
+          ui.ports(ui.labelValue("", !profile || preview ? "—" : profile.contours.length === 1
             ? profile.contours[0].closed ? "Closed" : "Open" : profile.contours.length + " contours"), { input: "profile" }),
-          instruments.scaleField(context, "roll", "Roll", { width: glassWidth - die - 7, unit: "°", step: 1, pitch: 5 }),
+          instruments.scaleField(context, "roll", { width: glassWidth - die - 7, unit: "°", step: 1, pitch: 5 }),
         ], { gap: "tight" }),
         ui.fixed(die, die, dieFace(config, profile, roll, ports.roll.connected).cursor("grab").onDrag(ui.action("turnDie"))),
       ]),
       ui.column([
-        ...["start", "end"].map(key => instruments.scaleField(context, key, key === "start" ? "Start" : "End",
+        ...["start", "end"].map(key => instruments.scaleField(context, key,
           { width: glassWidth, format: "percentage", min: 0, max: 1, span: [0, 1] })),
-        instruments.scaleField(context, "divisions", "Divisions", {
-          width: glassWidth, min: 1, max: 32, format: "integer", span: [1, 32],
+        instruments.scaleField(context, "divisions", {
+          label: "Divisions", width: glassWidth, min: 1, max: 32, format: "integer", span: [1, 32],
           inactive: path && profile && !curved(path) && !curved(profile) && !(bent && config.join === "round"),
         }),
       ], { gap: "joined" }),

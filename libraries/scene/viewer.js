@@ -1,7 +1,7 @@
 import { gp, instruments, readBuffer, ui } from "@gemma/core";
 import { surfacePoints } from "./surface.js";
 
-const width = 322, height = 254, center = [127, 121], ports = { mesh: 76, faces: 156 };
+const width = 290, height = 254, center = [127, 121], ports = { mesh: 76, faces: 156 };
 const light = [-0.4, 0.75, 0.53];
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 export const home = [32, 24];
@@ -116,12 +116,8 @@ export function viewer(context, { mesh, faces, flat, effective }) {
   const panel = instruments.face(width, height, p => {
     const { draw, path, text } = p, { mint } = instruments;
     p.well(0, 0, width, height);
-    const port = (y, name, value) => {
-      text(width - 12, y - 2, name, mint, 13, "end");
-      text(width - 12, y + 12, value, low, 11, "end");
-    };
-    port(ports.mesh, "Mesh", mesh ? mesh.vertices / 3 + " tris" : "—");
-    port(ports.faces, "Faces", faces ? String(faces.length) : "—");
+    text(width - 12, ports.mesh + 4, mesh ? mesh.vertices / 3 + " tris" : "—", mint, 12, "end");
+    text(width - 12, ports.faces + 4, faces ? "list of " + faces.length : "—", mint, 12, "end");
     if (!mesh || !faces) {
       text(...center, "—", low, 24);
       return;
@@ -221,9 +217,8 @@ export function controls(context, dimensions, flat, limit) {
     const blank = flat && i === 2;
     const paint = (p, { value, entry, connected }) => {
       p.opening(0, 0, fieldWidth, 32, { fill: "#e9e9df" });
-      p.text(9, 20, ["Width", "Height", "Depth"][i], ink, 13, "start");
-      p.draw.rect(63, 4, fieldWidth - 67, 24, { radius: 3, fill: blank || connected ? "#c0cecb" : "#fffdf2", stroke: entry ? "#a53527" : "#aeb3ac" });
-      p.number(value, { x: 70, width: fieldWidth - 82, size: 15, slots: 1, compact: true, color: ink, entry });
+      p.draw.rect(4, 4, fieldWidth - 8, 24, { radius: 3, fill: blank || connected ? "#c0cecb" : "#fffdf2", stroke: entry ? "#a53527" : "#aeb3ac" });
+      p.number(value, { x: 11, width: fieldWidth - 23, size: 15, slots: 1, compact: true, color: ink, entry });
     };
     const field = blank ? ui.fixed(fieldWidth, 32, face(fieldWidth, 32, p => paint(p, { value: null })))
       : numberFace(context, key, { width: fieldWidth, height: 32, step: 0.01, min: 0, inlineEntry: true }, paint);

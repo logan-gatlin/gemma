@@ -52,6 +52,7 @@ export default {
   </svg>`,
   inputs: { a: number(), b: number(), op: input(choice(...names), "add") },
   outputs: { value: number() },
+  labels: { inputs: { op: "Operation" }, outputs: { value: "Result" } },
   execute({ inputs: { a, b, op } }) {
     return { value: calculate(op, a, b).value };
   },
@@ -66,7 +67,7 @@ export default {
       }),
       instruments.sheets(context, "op", [
         { label: "A and B", options: strip(pairs) }, { label: "A only", options: strip(singles) },
-      ], { width: 232 }),
+      ]),
     ];
   },
 };

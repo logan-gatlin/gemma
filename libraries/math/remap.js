@@ -1,5 +1,4 @@
 import { input, instruments, number } from "@gemma/core";
-import * as legacy from "./legacy-remap.js";
 
 function remap({ value, toLow, toHigh }) {
   if (value == null || toLow == null || toHigh == null) return null;
@@ -16,19 +15,14 @@ export default {
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
     <path d="M5.5 3.5h7M2.5 14.5h13M5.5 3.5L2.5 14.5M12.5 3.5l3 11"/>
   </svg>`,
-  config: { toLow: 0, toHigh: 1, ...legacy.settings },
-  inputs: ({ config }) => ({
-    value: number(), toLow: input(number(), config.toLow), toHigh: input(number(), config.toHigh),
-    ...(legacy.applies(config) ? legacy.inputs(config) : {}),
-  }),
+  inputs: { value: number(), toLow: input(number(), 0), toHigh: input(number(), 1) },
   outputs: { value: number() },
-  execute({ inputs, config }) {
-    if (legacy.applies(config)) return { value: legacy.remap(inputs).value };
+  labels: { inputs: { value: "Position", toLow: "At 0", toHigh: "At 1" }, outputs: { value: "Result" } },
+  execute({ inputs }) {
     const result = remap(inputs);
     return { value: Number.isFinite(result) ? result : null };
   },
   display(context) {
-    if (legacy.applies(context.config)) return legacy.display(context);
     const value = instruments.sample(context, "value"), result = context.output("value");
     const missing = [value, instruments.sample(context, "toLow"), instruments.sample(context, "toHigh")]
       .some(n => n == null);

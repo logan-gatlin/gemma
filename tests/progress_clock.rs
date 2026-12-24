@@ -70,16 +70,6 @@ async fn playback_matches_the_tick_times_and_stays_exact_at_the_seams() {
 }
 
 #[tokio::test]
-async fn an_old_loop_setting_cannot_keep_a_short_press_running() {
-    let mut engine = engine().await;
-    let mut g = graph(1000, 0, false, 100.);
-    g.nodes[1].config.insert("loop".into(), true.into());
-    let mut plan = engine.compile(&g).unwrap();
-    let result = plan.run_at(Duration::from_millis(150)).unwrap();
-    assert_eq!(result["p"]["progress"], 1.);
-}
-
-#[tokio::test]
 async fn looping_carries_fractional_time_across_passes() {
     let mut engine = engine().await;
     let graph = graph(1000, 0, true, 2.5);

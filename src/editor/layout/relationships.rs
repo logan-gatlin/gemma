@@ -25,7 +25,15 @@ fn card(title: &str, widgets: Value) -> CardLayout {
     }))
     .unwrap();
     let widgets: Vec<Widget> = serde_json::from_value(widgets).unwrap();
-    CardLayout::measured("fixture", &spec, &widgets, &HashSet::new(), title, &width)
+    CardLayout::measured(
+        "fixture",
+        &spec,
+        &widgets,
+        &HashSet::new(),
+        title,
+        &Print::default(),
+        &width,
+    )
 }
 
 fn bank(labels: &[&str], label: &str, width: usize) -> Value {
@@ -196,7 +204,7 @@ async fn automatic_ports_follow_active_rows_through_wrapping_and_nested_groups()
             "unfamiliar",
             r#"
         export default {
-          inputs:{a:input(number(),2),b:input(number(),5),c:input(number(),8)},
+          config:{c:8}, inputs:{a:input(number(),2),b:input(number(),5)},
           outputs:{d:number()},
           display:()=>[
             ui.row([
@@ -215,7 +223,15 @@ async fn automatic_ports_follow_active_rows_through_wrapping_and_nested_groups()
     let (spec, display) = live.template("unfamiliar").unwrap();
     let display: Display = serde_json::from_value(display).unwrap();
     assert_eq!(display.error, None);
-    let card = CardLayout::measured("n", &spec, &display.widgets, &HashSet::new(), "", &width);
+    let card = CardLayout::measured(
+        "n",
+        &spec,
+        &display.widgets,
+        &HashSet::new(),
+        "",
+        &Print::default(),
+        &width,
+    );
     let pair = &card.widgets[0];
     assert!(pair.children[1].bounds.top() > pair.children[0].bounds.bottom());
     for (i, item) in pair.children.iter().enumerate() {
@@ -233,7 +249,6 @@ async fn automatic_ports_follow_active_rows_through_wrapping_and_nested_groups()
         assert!(width(line, Type::Legend) <= slider.bounds.size.width);
     }
     let center = card.widgets[1].bounds.bottom() - px(TRACK + GAP + CONTROL_HEIGHT * 0.5);
-    assert_eq!(card.ports.offset(true, 2).y, center);
     assert_eq!(card.ports.offset(false, 0).y, center);
 }
 
@@ -307,6 +322,7 @@ async fn registers_fit_the_actual_formatted_sign_exponent_and_unit_between_both_
             std::slice::from_ref(w),
             &HashSet::new(),
             "",
+            &Print::default(),
             &width,
         );
         let (Widget::Integer(c) | Widget::Number(c)) = w.content() else {
@@ -397,6 +413,7 @@ async fn a_missing_sample_cannot_move_a_wired_field_or_its_neighbor() {
             &d.widgets,
             &HashSet::new(),
             "",
+            &Print::default(),
             &width,
         );
         (d, card)
@@ -460,79 +477,6 @@ fn clipped_text_keeps_graphemes_intact_and_marks_the_omission() {
     assert!(form.widgets.iter().all(|item| item.clipped_label));
 }
 
-#[tokio::test]
-async fn a_diagrams_painted_leads_meet_jacks_even_with_unequal_input_heights() {
-    use crate::editor::surface::Command;
-    use svgtypes::SimplePathSegment::MoveTo;
-    let mut engine =
-        gemma::Engine::for_editor(include_str!("../../prelude.js"), catalog::BUDGET).unwrap();
-    engine
-        .register(
-            "contacts",
-            r#"
-        export default {
-          inputs:{a:number(),b:number(),c:number()}, outputs:{x:number(),y:number()},
-          display:()=>[
-            instruments.circuit([
-              [ui.legend("Positive"),ui.ports(ui.fixed(37,41,gp.div()),{input:"a"})],
-              [ui.legend("Negative"),ui.ports(ui.fixed(29,68,gp.div()),{input:"b"})],
-            ], ({height,centers})=>ui.ports(instruments.plate(height,p=>{
-              for (const y of centers) p.line(0,y,21,y,instruments.ink);
-              const y=p.output(height*0.4);
-              p.line(21,y,40,y,instruments.ink);
-            },40),{output:"x"})),
-            ui.ports(instruments.plate(97,p=>{
-              p.line(0,p.input(27),26,p.output(79),instruments.ink);
-            }),{input:"c",output:"y"})
-          ]
-        }
-    "#,
-        )
-        .await
-        .unwrap();
-    let mut live = engine.live(&Default::default()).unwrap();
-    let (spec, display) = live.template("contacts").unwrap();
-    let display: Display = serde_json::from_value(display).unwrap();
-    assert_eq!(display.error, None);
-    let card = CardLayout::measured(
-        "diagram",
-        &spec,
-        &display.widgets,
-        &HashSet::new(),
-        "",
-        &width,
-    );
-    let Widget::Row { children, .. } = &display.widgets[0] else {
-        panic!()
-    };
-    let Widget::Surface(s) = children[1].content() else {
-        panic!()
-    };
-    let face = &card.widgets[0].children[1];
-    let top = card.widgets[0].bounds.top() + face.bounds.top();
-    let commands = &s.root.canvas.as_ref().unwrap().commands;
-    assert_eq!(commands.len(), 3);
-    for (i, cmd) in commands.iter().enumerate() {
-        let Command::Path { d, .. } = &**cmd else {
-            panic!()
-        };
-        let MoveTo { y, .. } = d[0] else { panic!() };
-        let jack = card.ports.offset(i != 2, i % 2).y;
-        assert!((jack - top - px(y as f32)).abs() < px(0.001));
-        if i != 2 {
-            let grid = &card.widgets[0].children[0];
-            let control = grid.children[2 * i + 1].bounds;
-            assert_eq!(
-                card.widgets[0].bounds.top() + grid.bounds.top() + control.center().y,
-                jack
-            );
-        }
-    }
-    let top = card.widgets[1].bounds.top();
-    assert!((card.ports.offset(true, 2).y - top - px(27.)).abs() < px(0.001));
-    assert!((card.ports.offset(false, 1).y - top - px(79.)).abs() < px(0.001));
-}
-
 pub(in crate::editor) fn check_library_card(kind: &str, definition: &catalog::NodeKind) {
     let widgets = &definition.display.widgets;
     let spec = &definition.interface;
@@ -562,6 +506,7 @@ pub(in crate::editor) fn check_library_card(kind: &str, definition: &catalog::No
             widgets,
             &expanded,
             &definition.metadata.name,
+            &Print::default(),
             &width,
         );
         assert!(

@@ -1,7 +1,7 @@
 import { boolean, role, transforms, ui } from "@gemma/core";
 import { historyShape, poses } from "./frame.js";
 import { frameShape } from "./material.js";
-import { name, reading } from "./rows.js";
+import { reading } from "./rows.js";
 import { compute } from "./pass.js";
 import { scaleAt } from "./view.js";
 
@@ -82,8 +82,8 @@ export default {
   display({ ports }) {
     const size = ports.frame.value?.color.texture;
     return [
-      ui.ports(ui.row([name("Frame"), reading(152, size ? size.width + " × " + size.height : "—", !!size)]), { input: "frame", output: "history" }),
-      ui.ports(ui.row([name("Reset"), reading(152, ports.reset.value ? "Clear" : "—", !!ports.reset.value)]), { input: "reset" }),
+      ui.ports(reading(size ? size.width + " × " + size.height : "—", !!size), { input: "frame", output: "history" }),
+      ui.ports(reading(ports.reset.value === null || !ports.reset.connected ? "—" : ports.reset.value ? "On" : "Off", !!ports.reset.value), { input: "reset" }),
     ];
   },
 };

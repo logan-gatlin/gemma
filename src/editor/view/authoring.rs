@@ -7,7 +7,7 @@ use crate::editor::{
     buffer,
     catalog::{Destination, NodeKind},
     controls::Target,
-    display::Language,
+    display::{Language, Page},
     layout::{PREVIEW_FOOTER, PREVIEW_LINE_HEIGHT, PREVIEW_PADDING, PREVIEW_ROWS, SHEET_STACK},
 };
 use draft::{Draft, DraftEvent, Title};
@@ -408,12 +408,12 @@ impl Editor {
         name: Option<&str>,
         value: Option<&str>,
         language: Language,
-        sheet: bool,
+        page: &Page,
         cx: &mut Context<Self>,
     ) -> Div {
         let u = |n| px(n * self.camera.scale());
         let code = !language.multiline_preview();
-        let sheet = sheet && !code;
+        let sheet = page.sheet && !code;
         let preview = value.and_then(|text| field_preview(text, language));
         let lines = value.unwrap_or_default().split('\n').count();
         let info = row()
@@ -508,9 +508,16 @@ impl Editor {
                         .overflow_hidden()
                         .line_height(u(PREVIEW_LINE_HEIGHT))
                         .when(preview.is_none(), |s| s.text_color(rgb(0x5c645d)))
-                        .children(preview.or_else(|| value.map(|_| "Write text…".into()))),
+                        .when(page.monospace, |s| {
+                            s.font_family(cx.theme().mono_font_family.clone())
+                        })
+                        .when_some(page.size, |s, size| s.text_size(u(size)))
+                        .when(!page.wrap, |s| s.whitespace_nowrap())
+                        .children(preview.or_else(|| value.map(|_| page.hint.clone()))),
                 )
-                .child(info.h(u(PREVIEW_FOOTER)).flex_none())
+                .when(page.footer, |s| {
+                    s.child(info.h(u(PREVIEW_FOOTER)).flex_none())
+                })
         };
         let content = if sheet {
             let place = |el: Div, n: f32| {

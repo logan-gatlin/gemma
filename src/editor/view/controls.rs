@@ -3,7 +3,7 @@ use crate::editor::controls::{
     ControlDrag, Entry, Field, FieldPart, Gesture, Hsv, Input, Target, Weights as InputWeights,
     direction_angle, hex_color, packed, rgb_values,
 };
-use crate::editor::display::{AlphaBindings, Control, Language, Widget};
+use crate::editor::display::{AlphaBindings, Control, Language, Page, Widget};
 use crate::editor::layout::{
     CAPTION_LINE, COMPACT_STEP, CONTROL_HEIGHT, GAP, KEY_GAP, KEY_INSET, LEGEND_SIZE, SEAM,
     STEP_WIDTH, SWATCH, TIGHT_GAP, TRACK, UNIT_GAP, UNIT_SIZE, VALUE_PAD, WidgetLayout,
@@ -1008,25 +1008,15 @@ impl Editor {
                     let id = format!("input:{name}");
                     let reading = display.readouts.get(&id).map(String::as_str);
                     let (text, empty) = readout_text(reading);
-                    row()
-                        .gap(px(TIGHT_GAP * scale))
-                        .when(prefix != "in", |s| {
-                            s.child(
-                                label(name)
-                                    .flex_none()
-                                    .text_color(rgb(LEGEND))
-                                    .text_size(px(12. * scale)),
-                            )
-                        })
-                        .child(match display.numeric.get(&id) {
-                            Some(number) => numeric_register(number.clone(), "", scale),
-                            None => register(text, empty, scale),
-                        })
+                    row().child(match display.numeric.get(&id) {
+                        Some(number) => numeric_register(number.clone(), "", scale),
+                        None => register(text, empty, scale),
+                    })
                 };
                 body = body.child(
                     item.absolute()
-                        .left(px(INSET * scale))
-                        .right(px(INSET * scale))
+                        .left(card.layout.inner(true) * scale)
+                        .right(card.layout.inner(false) * scale)
                         .top((center.y - px(ROW * 0.5)) * scale)
                         .h(px(ROW * scale)),
                 );
@@ -1059,7 +1049,7 @@ impl Editor {
         let scale = self.camera.scale();
         let u = |n| px(n * scale);
         let config = &card.spec.config;
-        let mut bounds = layout.bounds;
+        let bounds = layout.bounds;
         let stack = || column().gap(u(GAP));
         let bound = |c: &Control| display.effective(&c.binding, config);
         let driven = widget.binding().and_then(|key| display.driven.get(key));
@@ -1104,13 +1094,7 @@ impl Editor {
                 path,
                 scale,
                 cx,
-            )
-            .when(s.port_leads && !s.root.interactive(), |slot| {
-                let margin = px(INSET - card.layout.ports.inset);
-                bounds.origin.x -= margin;
-                bounds.size.width += margin * 2.;
-                slot.px(margin * scale)
-            }),
+            ),
             Row { children, .. } | Column { children, .. } | Grid { children, .. } => div()
                 .relative()
                 .children(children.iter().zip(&layout.children).enumerate().map(
@@ -1123,6 +1107,7 @@ impl Editor {
                 binding,
                 name,
                 wired,
+                ..
             } => {
                 let amount = if *wired {
                     display
@@ -1342,7 +1327,7 @@ impl Editor {
                 binding,
                 label,
                 language,
-                sheet,
+                page,
                 ..
             } => self.text_field(
                 Target::new(card.id, binding),
@@ -1353,7 +1338,7 @@ impl Editor {
                 }),
                 display.effective(binding, config).as_str(),
                 *language,
-                *sheet,
+                page,
                 cx,
             ),
             Text { text, legend: true } => row().justify_center().child(
@@ -1561,7 +1546,8 @@ impl Editor {
                 }
             }
         };
-        let content = if let Some(label) = field_label(widget) {
+        let label = field_label(widget).or(matches!(widget, Slider(_)).then_some(""));
+        let content = if let Some(label) = label {
             let mut name = field_name(layout.caption.as_deref().unwrap_or(label), scale);
             if let Channel { index, .. } = widget {
                 name = name.text_color(rgb(*AXES.get(*index).unwrap_or(&LEGEND)));
@@ -1650,7 +1636,7 @@ impl Editor {
                 Surface(_)
                     | ColorEditor { .. }
                     | TextEditor {
-                        sheet: true,
+                        page: Page { sheet: true, .. },
                         language: Language::Text,
                         ..
                     }

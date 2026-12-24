@@ -21,6 +21,7 @@ export default {
   config: { space: "Local", square: 1 },
   validate: { space: choice("Local", "World"), square: n => sizes.includes(n), scale: Array.isArray },
   outputs: placed(2),
+  labels: { outputs: { transform: "World transform", position: "World position" } },
   execute({ inputs, config, connected }) {
     if (missing({ inputs, connected })) return null;
     const { parent, position, rotation, scale, pivot } = inputs;

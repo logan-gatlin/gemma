@@ -12,6 +12,7 @@ export default {
   config: { startPressed: false, resetPressed: false },
   validate: { width: x => Number.isFinite(x) && x > 0 },
   outputs: { value: boolean(), remaining: number() },
+  labels: { inputs: { width: "Ring for" }, outputs: { value: "Ringing", remaining: "Time left" } },
   execute({ inputs, config, previous, tick, simulationHz, ticksForMs, saveState }) {
     const { time, width } = inputs;
     const prior = previous?.state;
@@ -44,16 +45,16 @@ export default {
     };
   },
   display(context) {
-    const key = (port, label, red) => {
+    const key = (port, red) => {
       const binding = port + "Pressed";
       const down = context.config[binding] || context.ports[port].value === true;
-      return ui.ports(instruments.momentaryKey(binding, down, label, { width: 248, red }), { input: port });
+      return ui.ports(instruments.momentaryKey(binding, down, port, { width: 248, red }), { input: port });
     };
     return [
       instruments.alarm(context),
-      instruments.number(context, "width", { label: "Ring for", format: "duration", min: 0.001 }),
-      key("start", "Start", true),
-      key("reset", "Reset", false),
+      instruments.number(context, "width", { format: "duration", min: 0.001 }),
+      key("start", true),
+      key("reset", false),
     ];
   },
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">

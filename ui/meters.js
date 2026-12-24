@@ -9,7 +9,7 @@ function meters(pathPoint) {
       size: 38, format: "integer", color: instruments.ivory });
   }
 
-  function elapsed(p, seconds, y) {
+  function elapsed(p, seconds, y, room) {
     const { mint, low } = instruments;
     const whole = Math.floor(seconds);
     const parts = [];
@@ -24,10 +24,10 @@ function meters(pathPoint) {
     const gap = parts.length === 4 ? 8 : 12;
     const cells = parts.reduce((n, part) => n + part.digits.length, 0);
     const spacing = parts.reduce((n, part) => n + part.width, (parts.length - 1) * gap);
-    const pitch = Math.min(28 * 0.59, (p.width - 24 - spacing) / cells);
+    const pitch = Math.min(28 * 0.59, (room - 24 - spacing) / cells);
     const size = pitch / 0.59;
     const baseline = y + size * 0.35;
-    let x = (p.width - spacing - cells * pitch) / 2;
+    let x = (room - spacing - cells * pitch) / 2;
     for (const { digits, unit, width } of parts) {
       x += digits.length * pitch;
       p.text(x, baseline, digits, mint, size, "end");
@@ -51,19 +51,25 @@ function meters(pathPoint) {
         const a = turn * 2 * Math.PI, sin = Math.sin(a), cos = Math.cos(a);
         return pathPoint(x + radius * sin + across * cos, y - radius * cos + across * sin + drop);
       };
-      const rim = r - 12;
+      const rim = r - 12, running = Number.isFinite(seconds);
       let fine = "", bold = "";
       for (let i = 0; i < 60; i++) {
         const mark = length => `M${at(i / 60, rim - length)}L${at(i / 60, rim)}`;
         if (i % 5) fine += mark(5);
-        else bold += mark(i % 15 ? 11 : 14);
+        else bold += mark(10);
       }
-      path(fine, "#827f70", 1.4);
-      path(bold, ink, 3.5);
-      for (const hour of [12, 3, 6, 9]) {
-        const angle = hour * Math.PI / 6;
-        p.text(x + Math.sin(angle) * 55, y - Math.cos(angle) * 55 + 6, String(hour), ink, 17);
-      }
+      path(fine, "#827f70", 1.2);
+      path(bold, ink, 2.8);
+      const print = (radius, size, count, color) => {
+        for (let i = 1; i <= 12; i++) {
+          const angle = i * Math.PI / 6;
+          p.text(x + Math.sin(angle) * radius, y - Math.cos(angle) * radius + size * 0.35, String(i * count), color, size);
+        }
+      };
+      print(63, 13, 5, ink);
+      const minutes = instruments.travel("minutes", running && seconds >= 60 ? 1 : 0);
+      const hours = instruments.travel("hours", running && seconds >= 3600 ? 1 : 0);
+      if (hours > 0) print(38, 10, 1, "#827f70" + Math.round(255 * hours).toString(16).padStart(2, "0"));
       const hand = (period, tip, tail, root, end, color, lift) => {
         const turn = seconds % period / period;
         const blade = drop => "M" + [[-tail, -root], [tip, -end], [tip, end], [-tail, root]]
@@ -71,14 +77,13 @@ function meters(pathPoint) {
         draw.path(blade(lift), { fill: "#0b101338" });
         draw.path(blade(0), { fill: color });
       };
-      if (Number.isFinite(seconds)) {
-        hand(43200, 43, 3, 4, 2.8, ink, 1.4);
-        hand(3600, rim - 16, 3, 3, 1.6, ink, 1.9);
-        hand(60, rim - 2, 17, 1.6, 0.8, "#d3260f", 2.4);
-      }
+      if (hours > 0) hand(43200, 28 * hours, 3, 4, 2.8, ink, 1.4);
+      if (minutes > 0) hand(3600, (rim - 26) * minutes, 3, 3, 1.6, ink, 1.9);
+      if (running) hand(60, rim - 2, 17, 1.6, 0.8, "#d3260f", 2.4);
       p.disc(x, y, 6, "brass");
+      const middle = p.output(windowTop + height / 2);
       p.well(0, windowTop, p.width, height);
-      elapsed(p, seconds, p.output(windowTop + height / 2));
+      elapsed(p, seconds, middle, p.width);
     });
   }
 

@@ -51,7 +51,8 @@ const instruments = (() => {
     if (typeof value === "number") return formatNumber("default", value).text;
     if (typeof value === "object") return Array.isArray(value) ? "[" + value.length + "]" : "{…}";
     if (value === "null") return '"null"';
-    const chars = Array.from(String(value).slice(0, 2 * (limit + 1)).replace(/[\u0000-\u001f\ufffe\uffff]/gu, "�").toWellFormed());
+    const chars = Array.from(String(value).slice(0, 2 * (limit + 1)).replace(/\r\n?|\n/gu, "¶").replaceAll("\t", " ")
+      .replace(/[\u0000-\u001f\ufffe\uffff]/gu, "�").toWellFormed());
     return '"' + chars.slice(0, limit).join("") + (chars.length > limit ? "…" : "") + '"';
   }
 
@@ -88,8 +89,7 @@ const instruments = (() => {
 
   function tools({ draw, width, height }) {
     const text = (x, y, value, color = ivory, size = 14, align = "middle", space, bold = true) => {
-      const measure = space && typeof hostLayout !== "undefined" ? { maxWidth: space } : {};
-      draw.text(x, y, value, { size, color, align, bold, ...measure });
+      draw.text(x, y, value, { size, color, align, bold, ...(space && { maxWidth: space }) });
     };
     const path = (d, stroke, strokeWidth = 2, fill) => draw.path(d, {
       stroke, strokeWidth, round: true, ...(fill ? { fill } : {}),
@@ -147,43 +147,6 @@ const instruments = (() => {
       panel.well(0, 0, width, height);
       paint(panel);
     }, width);
-  }
-
-  function operand(input, label, { height = fieldSize.height, idle = false } = {}) {
-    const print = plate(height, p => p.text(8, height / 2 + 5, label, idle ? "#8b9599" : legendInk, 14, "middle"), 16);
-    return [ui.ports(print, { input })];
-  }
-
-  function circuit(rows, diagram, { joined = false } = {}) {
-    if (!Array.isArray(rows) || !rows.length || rows.some(row => !Array.isArray(row) || !row.length))
-      throw TypeError("A circuit needs nonempty input rows");
-    function heightOf(part, input) {
-      while (part.type === "ports") {
-        if (input && part.at != null && part.at !== 0.5)
-          throw RangeError("Circuit inputs must be centered on their rows");
-        part = part.widget;
-      }
-      if (part.type === "svg" || (part.type === "surface" && !part.label && !part.keys)) return part.height;
-      if (part.compact && part.label === "" &&
-          ["item", "readout", "number", "integer", "length"].includes(part.type)) return fieldSize.height;
-      throw TypeError("A circuit needs fixed-height controls");
-    }
-    let height = 0;
-    const centers = rows.map((row, index) => {
-      if (row.length > 2 || (row.length === 2 && !row[0]?.legend))
-        throw TypeError("Supply one control and an optional leading legend per circuit row");
-      const size = heightOf(row.at(-1), true);
-      if (size < fieldSize.height) throw RangeError("A circuit row must fit its jack");
-      if (index) height += spacing.normal;
-      height += size;
-      return height - size / 2;
-    });
-    const inputs = rows.every(row => row.length === rows[0].length)
-      ? ui.grid(rows, { rowGap: "normal" })
-      : ui.column(rows.map(row => ui.row(row)), { gap: "normal" });
-    const face = diagram({ height, centers });
-    if (heightOf(face) !== height) throw RangeError("Expected a diagram spanning the input rows");
-    return ui.row([inputs, face], joined ? { gap: "joined" } : {});
   }
 
   function lever({ draw, line }, x, y, sign, scale, driven, color) {
@@ -320,17 +283,17 @@ const instruments = (() => {
       .child(gp.text(label).truncate().fontSize(13).weight(600).color(legendInk)));
   }
 
-  function indicator(value, color = mint) {
-    return plate(22, p => p.lamp(11, 11, value, 6, color), 22);
-  }
-
   function switchRow(binding, value, label, options = {}) {
     return { ...toggle(binding, value, { ...options, compact: true }), label };
   }
 
-  function momentaryKey(binding, down, label, { driven = false, red = false, width = 94 } = {}) {
+  const keyMarks = {
+    start: [[[-5, -6], [6, 0], [-5, 6]]],
+    reset: [[[6, -6], [-3, 0], [6, 6]], [[-6, -6], [-3.6, -6], [-3.6, 6], [-6, 6]]],
+  };
+  function momentaryKey(binding, down, mark, { driven = false, red = false, width = 94 } = {}) {
     const height = 34, r = nodeCorners.control;
-    const panel = face(width, height, ({ draw, text }) => {
+    const panel = face(width, height, ({ draw }) => {
       const y = travel(binding, down ? 5 : 2, down ? 85 : 215);
       draw.rect(0, 0, width, height, { radius: r + 3, fill: linear("#727b7e", "#ffffff") });
       draw.rect(1, 1, width - 2, height - 2, { radius: r + 2, fill: "#24292c" });
@@ -340,7 +303,9 @@ const instruments = (() => {
         : (down ? linear("#b4b7b5", "#dddeda") : linear("#fffef8", "#deded7"));
       const stroke = red ? (down ? "#771715" : "#ff9283") : (down ? "#888f90" : "#ffffff");
       draw.rect(3, y, width - 6, 25, { radius: r, fill, stroke, strokeWidth: 0.8 });
-      text(width / 2, y + 17, label, red ? "#ffffff" : driven ? "#697579" : ink, 13);
+      const print = keyMarks[mark].map(points =>
+        "M" + points.map(([dx, dy]) => pathPoint(width / 2 + dx, y + 12.5 + dy)).join("L") + "Z").join("");
+      draw.path(print, { fill: red ? "#ffffff" : driven ? "#697579" : ink });
     });
     if (!driven) panel.cursor("pointer").onPress(ui.hold(binding));
     return ui.fixed(width, height, panel);
@@ -543,8 +508,6 @@ const instruments = (() => {
       throw TypeError("Expected a boolean inlineEntry option");
     if (!Number.isFinite(header) || header < 0 || height - header < fieldSize.height)
       throw RangeError("A number face needs room for a field below its header");
-    if (settings.path && (typeof hostGestures === "undefined" || !hostGestures.entryPath))
-      settings.inlineEntry = false;
     const control = ui.number(key, { ...settings, standalone: true });
     const value = valueAt(sample(context, key), control.path), connected = context.ports[key]?.connected ?? false;
     const { text, unit } = formatField(control.profile, value, control, connected);
@@ -561,13 +524,13 @@ const instruments = (() => {
       guides: { input: center / height, output: center / height },
     };
   }
-  function scaleField(context, key, label, { width = 264, span, pitch = 1, inactive = false, ...options } = {}) {
-    const height = 32, left = 76, right = width - 96;
+  function scaleField(context, key, { label, width = fieldSize.width, span, pitch = 1, inactive = false, ...options } = {}) {
+    const height = 32, left = label ? 20 + 8 * label.length : 12, right = width - 96;
     const paint = (p, { value, connected, entry, text, unit }) => {
       const { draw, line } = p, live = !inactive && Number.isFinite(value);
       const print = inactive ? "#838e8d" : ink;
       draw.rect(0, 1.5, width, height - 3, { radius: 4, fill: "#eceadf", stroke: "#8b928e", strokeWidth: 1 });
-      p.text(10, 21, label, print, 13, "start");
+      if (label) p.text(10, 21, label, print, 13, "start");
       if (right > left + 25) {
         const length = right - left, middle = (left + right) / 2;
         const x = span && live ? left + length * clamp((value - span[0]) / (span[1] - span[0])) : middle;
@@ -594,32 +557,6 @@ const instruments = (() => {
     if (inactive) return ui.fixed(width, height, face(width, height, p => paint(p, { value: null })));
     return numberFace(context, key, { width, height, inlineEntry: true, ...options }, paint);
   }
-  function numberRows(context, rows) {
-    return ui.column(rows.map(([key, label, options = {}]) => number(context, key, { ...options, label })));
-  }
-  function vectorRows(context, rows, { axes = ["X", "Y"], label = 56 } = {}) {
-    const head = (height, text) => label ? [ui.fixed(label, height, gp.row().sizeFull()
-      .child(gp.text(text).truncate().fontSize(13).weight(600).color(legendInk)))] : [];
-    const letters = ui.row([...head(14, ""), ...axes.map((axis, i) => ui.fill({ width: 80, height: 14 },
-      gp.row().sizeFull().justifyCenter().child(gp.text(axis).fontSize(13).weight(700).color(axisInk[i]))))]);
-    const lines = rows.map(([key, name, options = {}]) => {
-      const value = context.config[key], driven = context.ports[key]?.connected;
-      const step = options.step === undefined ? {} : { step: options.step };
-      const fields = !Array.isArray(value) ? [ui.number(key, { ...options, label: "" })]
-        : driven && typeof context.ports[key].value === "number" ? [ui.readout(ui.input(key), { ...options, label: "", compact: true })]
-        : axes.map((_, index) => ({
-          type: "channel", key, index, label: "", rgb: false, editable: true, compact: true, ...step,
-        }));
-      return ui.ports(ui.row([...head(fieldSize.height, name), ...fields]), { input: key });
-    });
-    return ui.column([ui.column([letters, lines[0]], { gap: "tight" }), ...lines.slice(1)], { gap: "normal" });
-  }
-  function axisRows(key, caption, axes = ["X", "Y"]) {
-    const rows = axes.map((label, index) => ui.ports(
-      { type: "channel", key, index, label, rgb: false, editable: true }, { input: key + "." + label.toLowerCase() }));
-    return ui.details(rows, { id: "axes:" + key, label: caption + " " + axes.join(" "), components: true });
-  }
-
   function source(key, control) {
     return ui.ports(control, { output: key });
   }
@@ -634,12 +571,8 @@ const instruments = (() => {
   function addInput(input) {
     return ui.ports(ui.field(gp.row()), { input });
   }
-  function inputLabel(input, label) {
-    const caption = gp.text(label).truncate().fontSize(12).weight(600).color(legendInk);
-    return ui.ports(ui.field(gp.row().child(caption)), { input });
-  }
-  function bank(binding, options, { labels = options, color = amber, width, value, locked = false } = {}) {
-    const strip = { options, labels, color, wrap: false, ...(width && { width }) };
+  function bank(binding, options, { label, labels = options, color = amber, width, value, locked = false } = {}) {
+    const strip = { options, labels, color, wrap: false, ...(label && { label }), ...(width && { width }) };
     return binding?.type === "action" ? select({ ...strip, action: binding, locked }, value, locked) : ui.select(binding, strip);
   }
   function springKeys(keys, { width = fieldSize.width } = {}) {
@@ -655,6 +588,17 @@ const instruments = (() => {
       bed.child(gp.div().flex1().minWidth(0).height("100%").relative().overflowHidden().rounded(nodeCorners.control).child(key));
     }
     return ui.fill({ width, height: 34 }, bed);
+  }
+  function program(context, key, validation) {
+    const width = 264, height = 113, { connected, value } = context.ports[key];
+    const lines = (value ?? "—").split("\n").slice(0, 5);
+    const glass = () => ui.fill({ width, height }, gp.canvas(args => {
+      const p = tools(args);
+      p.well(0, 0, args.width, height);
+      lines.forEach((line, i) => p.text(10, 22 + 19 * i, line, mint, 12, "start", args.width - 20, false));
+    }, { width, height }).fontFamily("monospace"));
+    return ui.ports(connected ? glass() : ui.textEditor(key, { language: "wgsl", validation,
+      page: { width, size: 12, monospace: true, wrap: false, footer: false, hint: "Edit code…" } }), { input: key });
   }
   function sheets(context, binding, groups, { width = fieldSize.width, columns = 2, color = amber } = {}) {
     const caption = 21, pitch = 27, rows = Math.max(...groups.map(({ options }) => Math.ceil(options.length / columns)));
@@ -691,15 +635,16 @@ const instruments = (() => {
     if (frame) board.child(gp.div().absolute()
       .left(travel(binding + ".x", frame[0])).top(travel(binding + ".y", frame[1])).size(cell, pitch)
       .child(selectorFrame(frameColor(color, driven))));
-    return ui.ports(ui.fixed(width, height, board), { input: binding, at: (caption + height) / 2 / height });
+    const plates = ui.fixed(width, height, board);
+    return ui.ports(plates, { input: binding, at: (caption + height) / 2 / height });
   }
 
   return Object.freeze({
     ink, alloy, ivory, glass, mint, amber, low, dim, grid, axisInk, tone, tint, sample, short, travel,
-    face, portCap, plate, screen, circuit, operand, legend, indicator, compactLeverHeight, switchRow, toggle, latchingSwitch,
+    face, portCap, portLabel, plate, screen, legend, compactLeverHeight, switchRow, toggle, latchingSwitch,
     momentaryKey, trigger, knob, ticks, dialFace,
-    field, number, numberFace, scaleField, numberRows, vectorRows, axisRows, readout: numericReadout, formatNumber,
-    source, encoder, incoming, addInput, inputLabel, bank, springKeys, sheets, keycap, colorFace, channels, unlit, clip,
+    field, number, numberFace, scaleField, readout: numericReadout, formatNumber,
+    source, encoder, incoming, addInput, bank, springKeys, program, sheets, keycap, colorFace, channels, unlit, clip,
     ...meters(pathPoint), ...relays(pathPoint, glow), ...scopes(pathPoint), ...curves(pathPoint),
     ...pictures(),
   });

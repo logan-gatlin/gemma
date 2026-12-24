@@ -3157,10 +3157,6 @@ mod tests {
             ("pair", include_str!("../../tests/fixtures/pair.js")),
             ("face", include_str!("../../tests/fixtures/face.js")),
             ("spacing", include_str!("../../tests/fixtures/spacing.js")),
-            (
-                "terminals",
-                include_str!("../../tests/fixtures/terminals.js"),
-            ),
             ("plate", include_str!("../../tests/fixtures/plate.js")),
             ("style", include_str!("../../tests/fixtures/style.js")),
         ] {
@@ -3169,7 +3165,7 @@ mod tests {
         let graph = serde_json::from_value(
             serde_json::json!({"nodes":[{"id":"n","kind":"gain","config":{"gain":1.5}},
             {"id":"style","kind":"style"},{"id":"pair","kind":"pair"},
-            {"id":"spacing","kind":"spacing"},{"id":"terminals","kind":"terminals"},
+            {"id":"spacing","kind":"spacing"},
             {"id":"plate","kind":"plate"},{"id":"face","kind":"face"}]}),
         )
         .unwrap();
@@ -3679,7 +3675,8 @@ mod tests {
                 _ => None,
             };
             if let Some(body) = width {
-                assert_eq!(card.bounds.size.width, px(body + 2. * INSET), "{kind}");
+                let around = card.inner(true) + card.inner(false);
+                assert_eq!(card.bounds.size.width, px(body) + around, "{kind}");
             }
             assert_eq!(card.header.size.width, card.bounds.size.width);
             for (input, n) in [
@@ -3787,14 +3784,14 @@ mod tests {
         drain(&mut worker, &mut events, &["s".to_owned()]).await;
 
         let press = Instant::now();
-        worker.scrub_field("s", "index", 1.into(), press);
+        worker.scrub_field("s", "index", "case1".into(), press);
         for i in 0..=MAX_PENDING * 2 {
-            worker.scrub_field("s", "index", (i % 3).into(), press);
+            worker.scrub_field("s", "index", format!("case{}", i % 3).into(), press);
         }
-        worker.scrub_field("s", "index", 2.into(), press);
+        worker.scrub_field("s", "index", "case2".into(), press);
         assert_eq!(worker.pending.len(), 1);
-        worker.set_field("s", "index", 0.into());
-        for expected in [1, 2, 0] {
+        worker.set_field("s", "index", "case0".into());
+        for expected in ["case1", "case2", "case0"] {
             let reply = next_from_graph(&mut worker, &mut events).await;
             worker.receive(reply).unwrap();
             assert_eq!(worker.snapshot.graph.nodes[0].config["index"], expected);

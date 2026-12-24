@@ -16,8 +16,7 @@
     "reset": {"inputs": {"start": true, "reset": true}, "at": 0.35},
     "reset-released": {"inputs": {"start": true, "reset": {"node": "compare", "config": {"op": "<"}, "inputs": {"a": {"node": "clock"}, "b": 0.35}}}, "at": 0.85},
     "empty": {"inputs": {"duration": {"node": "@gemma/math#math"}}, "at": 0.4},
-    "long": {"config": {"duration": 1234567890.125}},
-    "legacy": {"config": {"legacy": true, "mode": "ping-pong"}, "inputs": {"start": true, "reverse": false}, "at": 1.4}
+    "long": {"config": {"duration": 1234567890.125}}
   },
   "keyframes": {
     "guides": {"config": {"keys": [{"at": 0, "value": 0.12}, {"at": 1, "value": -0.14}]}},
@@ -73,6 +72,7 @@
     "missing-reach": {"inputs": {"elements": {"node": "vector", "inputs": {"in0": {"node": "vector", "inputs": {"in0": -3, "in1": 1.5}}, "in1": {"node": "vector", "inputs": {"in0": -1, "in1": 1.5}}, "in2": {"node": "vector", "inputs": {"in0": 1, "in1": 1.5}}, "in3": {"node": "vector", "inputs": {"in0": 3, "in1": 1.5}}, "in4": {"node": "vector", "inputs": {"in0": -3, "in1": 0}}, "in5": {"node": "vector", "inputs": {"in0": -1, "in1": 0}}, "in6": {"node": "vector", "inputs": {"in0": 1, "in1": 0}}, "in7": {"node": "vector", "inputs": {"in0": 3, "in1": 0}}, "in8": {"node": "vector", "inputs": {"in0": -3, "in1": -1.5}}, "in9": {"node": "vector", "inputs": {"in0": -1, "in1": -1.5}}, "in10": {"node": "vector", "inputs": {"in0": 1, "in1": -1.5}}, "in11": {"node": "vector", "inputs": {"in0": 3, "in1": -1.5}}}}, "reach": {"node": "math", "config": {"op": "divide"}, "inputs": {"a": 1, "b": 0}}}},
     "no-position": {"inputs": {"elements": {"node": "vector", "inputs": {"in0": {"node": "vector", "inputs": {"in0": 1, "in1": 2, "in2": 3, "in3": 4}}}}}},
     "long": {"config": {"center": [-12345.678, 98765.4321, -1.234e-05], "reach": 123456.789, "soft": 4567.8912, "shape": "Circle"}, "inputs": {"elements": {"node": "vector", "inputs": {"in0": 100000, "in1": 110000.5}}}},
+    "parts": {"config": {"reach": 1, "soft": 4}, "inputs": {"elements": {"node": "vector", "inputs": {"in0": -1, "in1": 1, "in2": 2, "in3": 3, "in4": 4}}}, "open": true},
     "open": {"config": {"angle": -30, "tilt": 15, "center": [0.5, -0.25, 1]}, "inputs": {"elements": {"node": "vector", "inputs": {"in0": -1, "in1": 1}}}, "open": true}
   }
 }

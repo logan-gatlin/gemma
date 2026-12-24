@@ -257,17 +257,12 @@ export function solidGlass({ preview, mesh, faces, scale, fault }, paint, handle
   const panel = instruments.face(width, height, p => {
     const { draw, path, text: print } = p, mint = instruments.mint;
     p.well(0, 0, width, height);
-    print(12, jacks.path + 5, "Path", low, 13, "start", undefined, false);
     if (preview) {
       draw.rect(width - 73, 14, 61, 17, { radius: 2, stroke: "#688680" });
       print(width - 43, 26, "PREVIEW", low, 10);
     }
-    for (const [y, name, value] of [
-      [jacks.mesh, "Mesh", mesh ? mesh.vertices / 3 + " tris" : "—"], [jacks.faces, "Faces", faces ? String(faces.length) : "—"],
-    ]) {
-      print(width - 12, y - 2, name, mint, 13, "end");
-      print(width - 12, y + 12, value, low, 11, "end");
-    }
+    print(width - 12, jacks.mesh + 4, mesh ? mesh.vertices / 3 + " tris" : "—", mint, 12, "end");
+    print(width - 12, jacks.faces + 4, faces ? "list of " + faces.length : "—", mint, 12, "end");
     if (scale) {
       const bar = ladder(46 / scale), length = bar * scale;
       path(`M${width - 12} ${height - 17}v5h${(-length).toFixed(2)}v-5`, low, 1.4);

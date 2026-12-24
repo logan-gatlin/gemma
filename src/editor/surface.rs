@@ -17,8 +17,6 @@ pub struct Surface {
     pub height: f32,
     #[serde(default)]
     pub grow: bool,
-    #[serde(default)]
-    pub port_leads: bool,
     pub binding: Option<String>,
     pub keys: Option<KeyBank>,
     pub label: Option<String>,

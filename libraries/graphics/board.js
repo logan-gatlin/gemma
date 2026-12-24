@@ -145,7 +145,7 @@ export function grip([x, y], action, r = 11) {
   return gp.div().absolute().left(x - r).top(y - r).size(2 * r).cursor("grab").onDrag(ui.action(action));
 }
 
-export const shutter = (key, label) => ui.ports(ui.field(slats(), { label }), { input: key, role: "optional" });
+export const shutter = key => ui.ports(ui.field(slats()), { input: key, role: "optional" });
 export function slats() {
   const steel = gp.canvas(({ draw, width, height }) => {
     for (let i = 0; i < 3; i++) draw.rect(0, i * height / 3, width, height / 3 - 0.8, { fill: gp.linear("#f2f5f3", "#97a3a7") });
@@ -211,7 +211,7 @@ export function hairline({ draw }, path, { matrix }, { width, height }, { stroke
   if (knots && knots < 2000) draw.path(data({ contours }), { stroke, strokeWidth: 0.7, round: true, nonzero: true, ...paint });
 }
 
-export function proof(p) {
-  p.draw.rect(9, 9, 62, 17, { radius: 2, fill: "#f5f1df", stroke: "#7c8b83" });
-  p.text(40, 21, "PREVIEW", "#526560", 10);
+export function proof(p, x = 9, y = 9) {
+  p.draw.rect(x, y, 62, 17, { radius: 2, fill: "#f5f1df", stroke: "#7c8b83" });
+  p.text(x + 31, y + 12, "PREVIEW", "#526560", 10);
 }

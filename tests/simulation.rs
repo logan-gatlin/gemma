@@ -1651,7 +1651,7 @@ async fn selecting_a_clock_with_the_same_starting_value_changes_future_samples()
         .unwrap();
     let mut g = graph(
         json!([
-            {"id":"selector","kind":"switch","config":{"index":0}},
+            {"id":"selector","kind":"switch","config":{"index":"case0"}},
             {"id":"clock","kind":"clock"},
             {"id":"width","kind":"number","config":{"value":0}},
             {"id":"wire","kind":"delay"},
@@ -1670,7 +1670,7 @@ async fn selecting_a_clock_with_the_same_starting_value_changes_future_samples()
     let mut live = engine.live(&g).unwrap();
     let ids = ["n".into()];
     live.refresh_at(&ids, ms(0)).unwrap();
-    g.nodes[0].config.insert("index".into(), json!(1));
+    g.nodes[0].config.insert("index".into(), json!("case1"));
     live.update(&g).unwrap();
     live.advance_to(ms(39), 100).unwrap();
     let contact = serde_json::from_value(json!({"node":"selector","port":"value"})).unwrap();
@@ -1686,7 +1686,7 @@ async fn selecting_a_clock_with_the_same_starting_value_changes_future_samples()
 
     live.reset().unwrap();
     live.refresh_at(&ids, ms(0)).unwrap();
-    g.nodes[0].config.insert("index".into(), json!(0));
+    g.nodes[0].config.insert("index".into(), json!("case0"));
     live.update(&g).unwrap();
     live.refresh_at(&ids, ms(100)).unwrap();
     assert_eq!(live.results()["n"]["value"], 0);
@@ -1699,7 +1699,7 @@ async fn an_inactive_switch_contact_cannot_add_clock_samples() {
         json!([
             {"id":"event","kind":"test-window","config":{"start":0.039,"width":2}},
             {"id":"clock","kind":"clock"},
-            {"id":"route","kind":"switch","config":{"index":0}},
+            {"id":"route","kind":"switch","config":{"index":"case0"}},
             {"id":"direct","kind":"previous"},
             {"id":"routed","kind":"previous"}
         ]),

@@ -27,6 +27,7 @@ pub(super) fn single_line(text: &str) -> Cow<'_, str> {
 pub struct Display {
     pub widgets: Vec<Widget>,
     pub port_cap: Option<Arc<Drawing>>,
+    pub port_label: Option<super::layout::Print>,
     pub input: Values,
     pub output: Values,
     pub plots: Values,
@@ -125,6 +126,32 @@ pub enum Language {
     Wgsl,
 }
 
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+#[serde(default, deny_unknown_fields)]
+pub struct Page {
+    pub width: Option<f32>,
+    pub size: Option<f32>,
+    pub monospace: bool,
+    pub wrap: bool,
+    pub footer: bool,
+    pub sheet: bool,
+    pub hint: String,
+}
+
+impl Default for Page {
+    fn default() -> Self {
+        Self {
+            width: None,
+            size: None,
+            monospace: false,
+            wrap: true,
+            footer: true,
+            sheet: false,
+            hint: "Write text…".into(),
+        }
+    }
+}
+
 #[derive(Clone, Deserialize, PartialEq)]
 pub struct Validation {
     pub suffix: String,
@@ -183,7 +210,6 @@ pub struct Packing {
     pub column_gap: Option<u16>,
     pub align: Option<Align>,
     pub justify: Option<Justify>,
-    pub balanced: bool,
 }
 
 fn place<'de, D: Deserializer<'de>>(source: D) -> Result<String, D::Error> {
@@ -245,6 +271,7 @@ pub enum Widget {
         formatted: Option<String>,
         binding: String,
         name: String,
+        label: String,
         wired: bool,
     },
     Weights {
@@ -265,7 +292,7 @@ pub enum Widget {
         language: Language,
         validation: Option<Arc<Validation>>,
         #[serde(default)]
-        sheet: bool,
+        page: Page,
     },
     AngleEditor(Control),
     Color {

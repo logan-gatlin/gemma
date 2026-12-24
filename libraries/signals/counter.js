@@ -1,4 +1,4 @@
-import { boolean, input, instruments, number, role, ui } from "@gemma/core";
+import { boolean, input, instruments, number, role } from "@gemma/core";
 import { signalUI } from "./display.js";
 
 export default {
@@ -12,15 +12,14 @@ export default {
   stateful: true,
   inputs: { count: boolean(), reset: role("optional", input(boolean(), false)) },
   outputs: { value: number() },
+  labels: { outputs: { value: "Total" } },
   execute({ inputs, previous }) {
     const count = previous?.outputs.value ?? 0;
     const rising = inputs.count === true && previous?.inputs.count !== true;
     return { value: inputs.reset ? 0 : count + (rising ? 1 : 0) };
   },
   display({ output }) {
-    return [ui.terminals(instruments.counter(output("value")), {
-      inputs: { count: "Count", reset: "Reset" },
-      outputs: { value: "Value" },
-    })];
+    const face = instruments.counter(output("value"));
+    return [instruments.mount(face, { count: 17, reset: 51 }, { value: 34 })];
   },
 };

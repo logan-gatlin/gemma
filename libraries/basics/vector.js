@@ -35,8 +35,8 @@ function itemShape(shapes, connected) {
       if (shape === "any") continue;
       const both = type === undefined ? shape : join(type, shape);
       if (both === undefined) throw first === i
-        ? `Input ${i + 1} can be ${label(type)} or ${label(shape)}. A list holds one type.`
-        : `Input ${i + 1} is ${label(shape)}, but input ${first + 1} is ${label(type)}. A list holds one type.`;
+        ? `Item ${i + 1} can be ${label(type)} or ${label(shape)}. A list holds one type.`
+        : `Item ${i + 1} is ${label(shape)}, but item ${first + 1} is ${label(type)}. A list holds one type.`;
       first ??= i;
       type = both;
     }
@@ -47,6 +47,7 @@ function itemShape(shapes, connected) {
 export default {
   name: "List",
   inputs: { in: variadic(any()) },
+  labels: { inputs: { in: "Item" }, outputs: { value: "List" } },
   outputs: ({ shapes, connected }) => ({
     value: array(itemShape(shapes, connected), Object.keys(shapes).length),
   }),

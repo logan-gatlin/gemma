@@ -19,7 +19,7 @@ const parts = {
   dial: event => turning(event, 0, 36, 18),
   turn: event => turning(event, 0),
   swing: event => turning(event, 180),
-  stretch({ config, start, shift, connected, ...event }) {
+  stretch({ start, shift, ...event }) {
     const [across, up] = travel(event, 16, 16), angle = start.rotation * Math.PI / 180;
     const c = Math.cos(angle), s = Math.sin(angle), size = sizeFor(start, reach);
     const pull = [across * c + up * s, up * c - across * s];
@@ -219,7 +219,7 @@ export function sheet({ position, rotation, scale, pivot, space, connected, squa
     carriage(left - 11, hub[1], 1);
   });
 
-  const tall = height + 6 + windowHeight, at = height / 2 / tall;
+  const tall = height + 6 + windowHeight, at = (top + 13) / tall;
   const inside = () => gp.div().absolute().left(left).top(top).size(width - left - 1, height - top - 1).overflowHidden();
   const board = gp.div().sizeFull().relative().child(paper.absolute().left(0).top(0).size(width, height));
   if (present) board.child(inside().child(instruments.face(width, height, hang).absolute().left(-left).top(-top).size(width, height)));

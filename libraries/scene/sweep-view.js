@@ -1,4 +1,4 @@
-import { gp, instruments } from "@gemma/core";
+import { instruments } from "@gemma/core";
 import { measure } from "@gemma/graphics";
 import { paintSolid, rimsOf, sight, thinned } from "./solid-view.js";
 import { capId, carry, kept, rails, rolled, sections, tracks, wallId } from "./solids.js";

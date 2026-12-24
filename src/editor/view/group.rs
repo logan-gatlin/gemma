@@ -1,6 +1,6 @@
 use super::{
     diagnostics::{Issue, badges},
-    instruments::{CONTROL_RADIUS, DETAIL_RADIUS, IVORY, LEGEND, MINT, ramp},
+    instruments::{CONTROL_RADIUS, DETAIL_RADIUS, IVORY, MINT, ramp},
     menu::action,
     *,
 };
@@ -258,6 +258,22 @@ impl Editor {
                     }),
             )
             .children(lip(scale))
+            .when(!group.members.is_empty(), |s| {
+                let count = group.members.len();
+                let ending = if count == 1 { "" } else { "s" };
+                s.child(
+                    div()
+                        .absolute()
+                        .left(u(6.))
+                        .bottom(u(5.))
+                        .px(u(4.))
+                        .rounded(u(DETAIL_RADIUS))
+                        .bg(rgba((INSIDE << 8) | 0xd8))
+                        .text_size(u(11.))
+                        .text_color(rgb(0x9fadb2))
+                        .child(format!("Group of {count} node{ending}")),
+                )
+            })
             .when(quiet, |s| {
                 let hint = format!("inside:{}", self.spot(&group.id));
                 let area = div().absolute().inset_0();
@@ -265,7 +281,7 @@ impl Editor {
             })
     }
 
-    fn name_field(
+    pub(super) fn name_field(
         &self,
         target: &Target,
         text: f32,
@@ -335,10 +351,10 @@ impl Editor {
             issues.last().map(|issue| rgb(issue.badge.color).into()),
             self.chosen(data).then(|| rgb(BLUE).into()),
         ];
-        self.shell(Housing::Panel, data.layout, !troubles.is_empty(), cx)
+        self.shell(Housing::Panel, data.layout, cx)
             .child(header)
             .child(self.window_inside(data, group, &troubles))
-            .children(self.legends(data, false, cx))
+            .children(self.port_labels(data, true, false, cx))
             .children(outlines(scale, lines))
             .children(self.jacks(data, Some(ports)))
     }
@@ -350,9 +366,9 @@ impl Editor {
         cx: &mut Context<Self>,
     ) -> Div {
         let scale = self.camera.scale();
-        let (icon, title, input, caption) = match self.place_of(data.id) {
-            Some(Place::Inlet(_)) => ("inlet.svg", "Inputs", false, ADD_INPUT),
-            _ => ("outlet.svg", "Outputs", true, ADD_OUTPUT),
+        let (icon, title, input) = match self.place_of(data.id) {
+            Some(Place::Inlet(_)) => ("inlet.svg", "Inputs", false),
+            _ => ("outlet.svg", "Outputs", true),
         };
         let slot = if input {
             data.spec.inputs.len()
@@ -366,10 +382,10 @@ impl Editor {
             scale,
             data.layout.ports.inset,
         );
-        let ghost = self.ghost(data, (input, NEW_PORT), slot, caption, Some(ports));
-        self.shell(Housing::Panel, data.layout, false, cx)
+        let ghost = self.ghost(data, (input, NEW_PORT), slot, Some(ports));
+        self.shell(Housing::Panel, data.layout, cx)
             .child(header.child(instruments::grip(scale)))
-            .children(self.legends(data, true, cx))
+            .children(self.port_labels(data, true, true, cx))
             .children(outlines(
                 scale,
                 [None, self.chosen(data).then(|| rgb(BLUE).into())],
@@ -384,49 +400,6 @@ impl Editor {
         self.marks(data.id, || {
             self.card_bounds_at(data, self.positions[data.id])
         })
-    }
-
-    fn legends(&self, data: CardData<'_>, editable: bool, cx: &mut Context<Self>) -> Vec<Div> {
-        let scale = self.camera.scale();
-        let quiet = self.drag.is_none() && self.wire_source.is_none();
-        let line = |legend: &layout::Legend| {
-            let port = Endpoint {
-                node: data.id.to_owned(),
-                port: legend.port.clone(),
-            };
-            let target = Target::new(&port.node, &port.port);
-            if editable && let Some(field) = self.name_field(&target, LEGEND_SIZE, scale, cx) {
-                let mut bounds = legend.bounds;
-                bounds.origin.x = px(INSET);
-                bounds.size.width = data.layout.bounds.size.width - px(2. * INSET);
-                return cards::place(div(), scaled(bounds, scale)).child(field.size_full());
-            }
-            let text = legend.short.as_ref().unwrap_or(&legend.port);
-            cards::place(row(), scaled(legend.bounds, scale))
-                .when(!legend.input, |s| s.justify_end())
-                .text_size(px(LEGEND_SIZE * scale))
-                .text_color(rgb(LEGEND))
-                .child(label(single_line(text)).whitespace_nowrap())
-                .when(legend.short.is_some() && quiet, |s| {
-                    let area = div().absolute().inset_0();
-                    let spot = self.spot(data.id);
-                    let id = format!("legend:{spot}:{}:{}", legend.input, legend.port);
-                    s.child(controls::full_label(area, id, &legend.port))
-                })
-                .when(editable && quiet, |s| {
-                    s.cursor(CursorStyle::IBeam)
-                        .hover(|s| s.text_color(rgb(0x105ea2)))
-                        .on_mouse_down(
-                            MouseButton::Left,
-                            cx.listener(move |this, _, _, cx| {
-                                cx.stop_propagation();
-                                this.begin_port_name(&port);
-                                cx.notify();
-                            }),
-                        )
-                })
-        };
-        data.layout.legends.iter().map(line).collect()
     }
 
     pub(super) fn selection_bar(
@@ -594,7 +567,7 @@ fn bar() -> Div {
         .occlude()
 }
 
-fn scaled(bounds: Bounds<Pixels>, scale: f32) -> Bounds<Pixels> {
+pub(super) fn scaled(bounds: Bounds<Pixels>, scale: f32) -> Bounds<Pixels> {
     Bounds::new(bounds.origin * scale, bounds.size.map(|v| v * scale))
 }
 

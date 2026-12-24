@@ -3,7 +3,7 @@ import { centered, coverage, level } from "./pixels.js";
 
 const checks = [[233, 235, 235], [150, 159, 162]], check = 8;
 const cell = 2, budget = 1200;
-const edge = 5, feed = { width: 80, height: 48 };
+const edge = 5, feed = { width: 92, height: 60 };
 const hex = Array.from({ length: 256 }, (_, n) => n.toString(16).padStart(2, "0"));
 const round = n => Math.round(n * 100) / 100;
 
@@ -159,16 +159,13 @@ export function levels(mask, frame, settings) {
   return { ...size, data: coverage(small, size, { ...settings, feather: settings.feather * columns / frame.width }) };
 }
 
-const caption = 17, gap = 7, foot = 14;
-const row = caption + feed.height, height = 2 * row + gap;
+const gap = 7, foot = 14, height = 2 * feed.height + gap;
 
 export function monitors(context, sources) {
-  const feeds = Object.entries(sources).map(([key, { label, ...source }]) => {
+  const feeds = Object.entries(sources).map(([key, source]) => {
     const shown = seen(source);
-    return ui.ports(ui.fixed(feed.width, row, instruments.face(feed.width, row, p => {
-      p.text(p.width / 2, 12, label, "#424b50", 12.5);
-      screen(p, caption, feed.height, shown);
-    })), { input: key, at: (caption + feed.height / 2) / row });
+    return ui.ports(ui.fixed(feed.width, feed.height, instruments.face(feed.width, feed.height, p =>
+      screen(p, 0, feed.height, shown))), { input: key });
   });
   const picture = context.output("image"), shown = seen({ picture }), width = 211;
   const result = ui.fixed(width, height, instruments.face(width, height, p => {

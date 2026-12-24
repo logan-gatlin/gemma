@@ -1,7 +1,7 @@
 {
   "switch": {
     "selected": {"inputs": {"index": 1, "case0": 10, "case1": 20}},
-    "latched": {"config": {"index": 0}, "inputs": {"case0": "left", "case1": "right"}},
+    "latched": {"config": {"index": "case0"}, "inputs": {"case0": "left", "case1": "right"}},
     "auto": {"inputs": {"case1": 0.5}}
   },
   "changed": {

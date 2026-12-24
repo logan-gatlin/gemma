@@ -1,10 +1,10 @@
 import { choice, gp, input, instruments, number, ui, union, vector } from "@gemma/core";
 import { pan } from "@gemma/graphics/board.js";
-import { fields, name } from "./rows.js";
+import { fields, letters } from "./rows.js";
 import { modes, lightShape } from "./material.js";
 import { lightFrom } from "./raster.js";
 
-const dish = 98, middle = dish / 2, bead = 7, ball = 32, ring = middle - 1 - bead - ball, turned = 75;
+const dish = 98, wide = 134, axis = (dish + wide - 8) / 3, middle = dish / 2, bead = 7, ball = 32, ring = middle - 1 - bead - ball, turned = 75;
 const radians = Math.PI / 180;
 
 function seat([x, y, z]) {
@@ -101,6 +101,7 @@ export default {
     };
   },
   outputs: { light: lightShape },
+  labels: { inputs: { angle: "Cone" } },
   execute({ config: { mode, shadows }, inputs: { around, above, color, intensity, position, angle } }) {
     const aimed = mode === "Directional" || mode === "Spot", local = mode === "Spot" || mode === "Point";
     if (!color || intensity == null || (aimed && (around == null || above == null)) ||
@@ -115,36 +116,33 @@ export default {
     const { config, ports } = context, ambient = config.mode === "Ambient" || config.mode === "Point";
     const connected = Object.keys(ports).filter(key => ports[key].connected);
     const values = Object.fromEntries(Object.keys(ports).map(key => [key, instruments.sample(context, key)]));
-    const field = (key, label, options) => {
+    const field = (key, options) => {
       const inactive = ambient && key !== "intensity";
       const paint = (p, r) => {
-        p.well(0, 0, 176, 32);
-        p.text(10, 21, label, instruments.low, 12, "start");
-        if (r.entry) p.number(r.value, { x: 78, width: 88, size: 14, slots: 1, color: r.color, entry: r.entry });
-        else p.text(166, 21, inactive ? "—" : r.text + r.unit, inactive ? instruments.dim : r.color, 14, "end", 88);
+        p.well(0, 0, wide, 32);
+        if (r.entry) p.number(r.value, { x: 10, width: wide - 20, size: 14, slots: 1, color: r.color, entry: r.entry });
+        else p.text(wide - 10, 21, inactive ? "—" : r.text + r.unit, inactive ? instruments.dim : r.color, 14, "end", wide - 20);
       };
-      const face = inactive ? ui.fixed(176, 32, instruments.face(176, 32, p => paint(p, {})))
-        : instruments.numberFace(context, key, { width: 176, height: 32, inlineEntry: true, ...options }, paint);
+      const face = inactive ? ui.fixed(wide, 32, instruments.face(wide, 32, p => paint(p, {})))
+        : instruments.numberFace(context, key, { width: wide, height: 32, inlineEntry: true, ...options }, paint);
       return ui.ports(face, { input: key, role: inactive ? "optional" : "override" });
     };
     return [
       instruments.bank("mode", modes, { labels: ["Sun", "Ambient", "Point", "Spot"] }),
-      ...(ports.position ? [ui.ports(ui.row([name("Position"), ...fields(context, "position", [0, 1, 2])]), { input: "position" })] : []),
-      ...(ports.angle ? [ui.number("angle", { label: "Cone", unit: "°", min: 1, max: 179, step: 1 })] : []),
+      ...(ports.position ? [ui.column([letters([0, 1, 2], axis), ui.ports(ui.row(fields(context, "position", [0, 1, 2], axis)), { input: "position" })], { gap: "tight" })] : []),
+      ...(ports.angle ? [ui.number("angle", { unit: "°", min: 1, max: 179, step: 1 })] : []),
       ui.row([
         ui.column([
-          field("around", "Around", { unit: "°", step: 1 }),
-          field("above", "Above", { unit: "°", step: 1, min: -90, max: 90 }),
-          field("intensity", "Intensity", { format: "percentage", min: 0 }),
+          field("around", { unit: "°", step: 1 }),
+          field("above", { unit: "°", step: 1, min: -90, max: 90 }),
+          field("intensity", { format: "percentage", min: 0 }),
         ], { gap: "joined" }),
         ui.ports(dial(values, connected, ambient), { output: "light" }),
       ]),
       ui.ports(ui.row([
-        ui.fixed(176, 30, instruments.face(176, 30, p => {
-          p.text(10, 20, "Color", instruments.ink, 13, "start");
-          p.text(166, 20, values.color ? rgb(values.color, 1).toUpperCase() : "—", instruments.ink, 13, "end");
-        })),
-        ui.fixed(98, 30, pan(values.color && [...values.color.slice(0, 3).map(v => Math.min(1, Math.max(0, v))), 1])),
+        ui.fixed(wide, 30, instruments.face(wide, 30, p =>
+          p.text(wide / 2, 20, values.color ? rgb(values.color, 1).toUpperCase() : "—", instruments.ink, 13))),
+        ui.fixed(dish, 30, pan(values.color && [...values.color.slice(0, 3).map(v => Math.min(1, Math.max(0, v))), 1])),
       ]), { input: "color" }),
       ...(config.mode === "Ambient" ? [] : [instruments.bank("shadows", ["Off", "On"], { labels: ["No shadows", "Shadows"] })]),
     ];

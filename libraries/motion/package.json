@@ -13,17 +13,6 @@
   "gemma": {
     "displayName": "Motion",
     "description": "Drive animation and timing",
-    "renames": {
-      "pulse-window": { "to": "alarm", "inputs": { "start": "time" } }
-    },
-    "retired": {
-      "progress": {
-        "inputs": ["mode", "reverse"],
-        "outputs": ["active", "finished"],
-        "evidence": ["start", "reset", "startPressed", "resetPressed"],
-        "set": { "legacy": true }
-      }
-    },
     "nodes": {
       "clock": "./clock.js",
       "progress": "./progress.js",

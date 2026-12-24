@@ -45,6 +45,7 @@ export default {
     shape: input(choice(...shapes), "Line"), mode: input(choice(...modes), "Fill"), ramp: input(choice(...ramps), "Smooth"),
   },
   outputs: ({ shapes }) => ({ weight: perElement(lengthOf(shapes.elements)) }),
+  labels: { inputs: { soft: "Softness", tilt: "Tilt to Z" } },
   execute({ inputs }) {
     const field = fieldOf(inputs), places = inputs.elements && cachedPositions(inputs.elements);
     return { weight: field && places ? places.map(at => weightAt(field, at)) : null };
@@ -61,20 +62,19 @@ export default {
       weightAt: at => weightAt(field, at),
       free: { soft: free("soft"), center: free("center"), reach: free("reach"), angle: line && free("angle") && free("tilt") },
     });
-    const rail = 98, h = 36;
+    const rail = 91, h = 36;
     const info = instruments.face(rail, h, p => {
       p.well(0, 0, rail, h);
-      p.text(8, 22, "Elements", instruments.low, 11, "start");
-      p.number(elements?.length, { x: 62, y: 18, width: rail - 70, size: 12, format: "integer" });
+      const count = elements?.length;
+      p.text(rail / 2, 22, !elements ? "Places" : count === 1 ? "1 place" : count + " places", elements ? instruments.mint : instruments.dim, 13, "middle", rail - 12);
     });
-    const range = (key, label, unit = "") => {
+    const range = (key, unit = "") => {
       const control = instruments.numberFace(context, key, {
         width: rail, height: h, inlineEntry: true, ...(key === "soft" && { min: 0 }), step: unit ? 1 : 0.01,
       }, (p, r) => {
         const color = unit && !line ? instruments.low : r.color;
         p.well(0, 0, rail, h);
-        p.text(8, 15, label, instruments.low, 11, "start");
-        p.number(r.value, { x: 9, y: 23, width: rail - 18, size: 14, slots: 1, compact: true, color, unit, entry: r.entry });
+        p.number(r.value, { x: 9, y: 18, width: rail - 18, size: 14, slots: 1, compact: true, color, unit, entry: r.entry });
       });
       return ui.ports(control, { input: key });
     };
@@ -87,21 +87,21 @@ export default {
     if (free("ramp")) ramp.cursor("pointer").onPress(ui.set("ramp", values.ramp === "Smooth" ? "Linear" : "Smooth"));
     const sidebar = ui.column([
       ui.ports(ui.fixed(rail, h, info), { input: "elements" }),
-      range("reach", "Reach"), range("soft", "Softness"), range("angle", "Angle", "°"), range("tilt", "Tilt", "°"),
+      range("reach"), range("soft"), range("angle", "°"), range("tilt", "°"),
       ui.ports(ui.fixed(rail, h, ramp), { input: "ramp" }),
     ], { gap: "joined" });
     const center = [0, 1, 2].map(i => instruments.numberFace(context, "center", {
-      width: 88, height: 32, inlineEntry: true, path: [i], step: 0.01,
+      width: 107, height: 32, inlineEntry: true, path: [i], step: 0.01,
     }, (p, r) => {
-      p.well(0, 0, 88, 32);
+      p.well(0, 0, 107, 32);
       p.text(8, 20, "XYZ"[i], instruments.low, 12, "start");
-      p.number(values.center ? values.center[i] ?? 0 : null, { x: 22, width: 58, size: 14, slots: 1, compact: true,
+      p.number(values.center ? values.center[i] ?? 0 : null, { x: 22, width: 77, size: 14, slots: 1, compact: true,
         color: r.connected ? instruments.mint : r.color, entry: r.entry });
     }));
     return [
       ui.column([
         ui.row([sidebar, ui.ports(scope, { output: "weight", at: radar.weight })], { gap: "tight" }),
-        ui.ports(ui.row([ui.legend("Center"), ...center]), { input: "center" }),
+        ui.ports(ui.row(center, { gap: "tight" }), { input: "center" }),
       ], { gap: "tight" }),
       instruments.bank("shape", shapes),
       instruments.bank("mode", modes),

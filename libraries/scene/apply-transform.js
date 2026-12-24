@@ -2,7 +2,7 @@ import { array, choice, input, instruments, transform, transforms, ui, union, ve
 import { depths } from "./placing.js";
 import { project } from "./stage.js";
 import { graduation, snap } from "./table.js";
-import { scope, width } from "./scope.js";
+import { scope, scopeWidth as width } from "./scope.js";
 
 const kinds = ["Points", "Directions", "Normals"], ways = ["World", "Local"];
 const many = value => Array.isArray(value?.[0]);
@@ -47,6 +47,7 @@ export default {
     const unique = [...new Map(members.map(shape => [JSON.stringify(shape), shape])).values()];
     return { value: unique.length > 1 ? union(...unique) : unique[0] };
   },
+  labels: { outputs: { value: "Result" } },
   execute({ inputs: { transform: through, points }, config: { kind, to }, connected }) {
     points = operand({ points, through, wired: connected.includes("points") });
     return { value: convert({ through, points, kind, to }).value };
@@ -79,7 +80,7 @@ export default {
     return [
       ui.column([
         ui.ports(input, { input: "points" }),
-        ui.ports(ui.ports(screen.face, { input: "transform", at: screen.screen }), { output: "value", at: screen.window }),
+        ui.ports(ui.ports(screen.face, { input: "transform", at: screen.at(75) }), { output: "value", at: screen.window }),
       ], { gap: "joined" }),
       instruments.bank("kind", kinds),
       instruments.bank("to", ways, { labels: ["To world", "To local"] }),

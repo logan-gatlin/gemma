@@ -845,22 +845,6 @@ mod tests {
     use std::fs;
 
     #[test]
-    fn new_nodes_skip_names_that_old_graphs_still_use() {
-        let (_, catalog) = Catalog::open(Paths::local().read().unwrap()).unwrap();
-        for (package, name, id) in [
-            ("@gemma/math", "Repeat", "repeat-2"),
-            ("@gemma/signals", "Pulse Window", "pulse-window-2"),
-            ("@gemma/motion", "Pulse Window", "pulse-window-2"),
-            ("@studio/math", "Repeat", "repeat"),
-        ] {
-            assert_eq!(
-                catalog.new_stem(name, &format!("{package}#")),
-                format!("{package}#{id}")
-            );
-        }
-    }
-
-    #[test]
     fn a_component_and_its_caller_can_change_names_in_the_same_save() {
         let mut files = Paths::local().read().unwrap();
         files.nodes.clear();

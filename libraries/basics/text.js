@@ -6,7 +6,7 @@ export default source({
   output: "text",
   value: "",
   display: () => [
-    ui.column([instruments.clip(), instruments.source("text", ui.textEditor("text", { sheet: true }))], { gap: "joined" }),
+    ui.column([instruments.clip(), instruments.source("text", ui.textEditor("text", { page: { sheet: true } }))], { gap: "joined" }),
   ],
 
   description: "Editable string",

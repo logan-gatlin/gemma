@@ -4,10 +4,6 @@ import { signalUI } from "./display.js";
 const isCase = name => name.startsWith("case");
 const rows = ports => Object.keys(ports).filter(isCase);
 
-function latch(config) {
-  return typeof config.index === "number" ? "case" + config.index : config.index;
-}
-
 function selected(names, latched, wired, read) {
   if (!wired) return names.includes(latched) ? latched : names.find(name => read(name) != null);
   const index = read("index");
@@ -24,20 +20,20 @@ export default {
   tags: ["select", "if", "condition", "branch", "choice", "index", "coalesce", "fallback", "seed"],
   config: { index: null, choices: [null, null] },
   validate: {
-    index: value => value === null || (Number.isSafeInteger(value) && value >= 0) ||
-      (typeof value === "string" && /^case(0|[1-9][0-9]*)$/.test(value)),
+    index: value => value === null || (typeof value === "string" && /^case(0|[1-9][0-9]*)$/.test(value)),
     choices: values => Array.isArray(values) && values.length >= 2 && values.every(v => v === null),
   },
   inputs: {
     index: role("override", union(boolean(), number())),
     case: variadic(any(), { items: "choices", min: 2 }),
   },
+  labels: { inputs: { case: i => String(i) }, outputs: { value: "Selected" } },
   outputs({ shapes, connected }) {
     const cases = rows(shapes).filter(key => connected.includes(key)).map(key => shapes[key]);
     return { value: cases.length > 1 ? union(...cases) : cases[0] ?? any() };
   },
   execute({ config, inputs, connected, forward }) {
-    const name = selected(rows(inputs), latch(config), connected.includes("index"), key => inputs[key]);
+    const name = selected(rows(inputs), config.index, connected.includes("index"), key => inputs[key]);
     return name == null ? null : forward(name, "value");
   },
   actions: {
@@ -46,13 +42,13 @@ export default {
       const names = inputNames.filter(isCase);
       const stop = Math.min(names.length, Math.floor(y * (names.length + 1)));
       const index = names[stop - 1] ?? null;
-      return latch(config) === index ? {} : { index };
+      return config.index === index ? {} : { index };
     },
   },
   display(context) {
     const { config, ports } = context;
     const names = rows(ports);
-    const latched = latch(config);
+    const latched = config.index;
     const read = name => ports[name].value;
     const active = selected(names, latched, ports.index.connected, read);
     return [

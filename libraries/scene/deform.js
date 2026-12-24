@@ -1,6 +1,7 @@
-import { createMesh, input, number, readBuffer, string, ui } from "@gemma/core";
+import { createMesh, input, instruments, number, readBuffer, string, ui } from "@gemma/core";
 import { geometry } from "./material.js";
 import { compute } from "./pass.js";
+import { reading } from "./rows.js";
 
 const initial = `fn place(v: Vertex, amount: f32) -> Vertex {
   var result = v;
@@ -81,18 +82,18 @@ export default {
   </svg>`,
   inputs: { mesh: geometry, source: input(string(), initial), amount: input(number(), 0.1) },
   outputs: ({ shapes }) => ({ result: shapes.mesh }),
+  labels: { inputs: { source: "WGSL code" } },
   pixels: false,
   execute({ inputs: { mesh, source, amount } }) {
     if (!mesh || source == null || amount == null) return null;
     return { result: mesh.vertices ? createMesh(mesh.mesh, () => deform(mesh, source, amount), mesh.vertices) : mesh };
   },
-  display({ ports }) {
+  display(context) {
+    const { value: mesh } = context.ports.mesh;
     return [
-      ui.ports(ui.labelValue("Mesh", ports.mesh.value ? ports.mesh.value.vertices + " vertices" : "—"), { input: "mesh", output: "result" }),
-      ui.ports(ports.source.connected ? ui.labelValue("WGSL", "Wired") : ui.textEditor("source", {
-        label: "WGSL", language: "wgsl", validation: { suffix, hint: "Expected fn place(v: Vertex, amount: f32) -> Vertex" },
-      }), { input: "source" }),
-      ui.number("amount", { label: "Amount", step: 0.01 }),
+      ui.ports(reading(mesh ? mesh.vertices + " vertices" : "—", !!mesh), { input: "mesh", output: "result" }),
+      instruments.program(context, "source", { suffix, hint: "Expected fn place(v: Vertex, amount: f32) -> Vertex" }),
+      instruments.scaleField(context, "amount", { width: 264, step: 0.01, pitch: 0.1 }),
     ];
   },
 };

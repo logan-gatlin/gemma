@@ -22,6 +22,10 @@ export default {
     scale: input(number(), 1),
   },
   outputs: { image: texture() },
+  labels: { inputs: {
+    drawing: (i, count) => count === 1 ? "Drawing" : i === 0 ? "Back" : i === count - 1 ? "Front" : "Layer " + (i + 1),
+    scale: "Resolution",
+  } },
   pixels: false,
   execute({ inputs }) {
     const { width, height, scale } = inputs;
@@ -64,17 +68,17 @@ export default {
       p.disc(table.width / 2, 168.2, 4.8, "steel", { shadow: false });
       p.lip(0, 0, table.width, table.height, { ends: 5 });
     }));
-    const print = names.length > 1 ? i => i === 0 ? "Back" : i === names.length - 1 ? "Front" : "Layer " + (i + 1) : () => "Drawing";
+    const count = value => value ? value.layers.length + (value.layers.length === 1 ? " part" : " parts") : null;
     return [
       ui.ports(ui.fixed(table.width, table.height, gp.div().sizeFull().relative().children(parts)), { output: "image" }),
       ui.column([
-        ...names.map((name, i) => ui.ports(ui.field(gp.row().child(gp.text(print(i)).fontSize(13).color("#424b50"))), { input: name })),
+        ...names.map(name => ui.ports(ui.labelValue("", count(ports[name].value)), { input: name })),
         instruments.addInput("drawing"),
       ]),
       ui.column([
-        ui.number("width", { label: "Width", format: "integer", min: 1, step: 10 }),
-        ui.number("height", { label: "Height", format: "integer", min: 1, step: 10 }),
-        ui.number("scale", { label: "Scale", format: "percentage", min: 0.01 }),
+        ui.number("width", { format: "integer", min: 1, step: 10 }),
+        ui.number("height", { format: "integer", min: 1, step: 10 }),
+        ui.number("scale", { format: "percentage", min: 0.01 }),
         ui.labelValue("Pixels", image ? `${image.texture.width} × ${image.texture.height}` : null),
       ]),
     ];

@@ -56,6 +56,7 @@ export default {
     offset: input(number(), 0),
   },
   outputs: { drawing: drawing() },
+  labels: { inputs: { offset: "Dash offset" } },
   config: {
     gradient: "linear", linear: [-1, 0, 1, 0], radial: [0, 0, 1, 0], stops: {},
     cap: "butt", join: "miter", square: 100,
@@ -146,19 +147,18 @@ export default {
     const dash = sample(context, "dash");
     return [ui.row([
       ui.column([
-        ui.ports(ui.field(gp.row().child(gp.text("Path").fontSize(13).color("#424b50"))), { input: "path" }),
-        ...names.map((name, i) => ui.ports(ui.field(open && colors[i] ? slats() : pan(colors[i]),
-          { label: names.length > 1 ? `Fill ${i + 1}` : "Fill" }), { input: name })),
+        ui.ports(ui.labelValue("", path && (path.contours.length === 1 ? open ? "Open" : "Closed" : path.contours.length + " contours")), { input: "path" }),
+        ...names.map((name, i) => ui.ports(ui.field(open && colors[i] ? slats() : pan(colors[i])), { input: name })),
         instruments.addInput("fill"),
-        ui.ports(ui.field(pan(ink), { label: "Stroke" }), { input: "stroke" }),
-        ui.number("width", { label: "Width", min: 0, step: 1 }),
-        ui.ports(ui.column([ui.item("dash", { index: 0, label: "Dash" }), ui.item("dash", { index: 1, label: "Gap" })]), { input: "dash" }),
-        dash && !(dash[1] > 0) ? shutter("offset", "Offset") : ui.number("offset", { label: "Offset", step: 5 }),
+        ui.ports(ui.field(pan(ink)), { input: "stroke" }),
+        ui.number("width", { min: 0, step: 1 }),
+        ui.ports(ui.column([ui.item("dash", { index: 0, label: "Length" }), ui.item("dash", { index: 1, label: "Gap" })]), { input: "dash" }),
+        dash && !(dash[1] > 0) ? shutter("offset") : ui.number("offset", { step: 5 }),
       ]),
       ui.column([
         ui.ports(face, { output: "drawing" }),
-        graded ? strip("Fill", "gradient", { linear: "Linear", radial: "Radial" })
-          : ui.fill({ width: 212, height: 34, label: "Fill" }, slats()),
+        graded ? strip("Gradient", "gradient", { linear: "Linear", radial: "Radial" })
+          : ui.fill({ width: 212, height: 34, label: "Gradient" }, slats()),
         strip("Ends", "cap", { butt: "Flat", round: "Round", square: "Square" }),
         strip("Corners", "join", { miter: "Sharp", round: "Round", bevel: "Cut" }),
       ]),

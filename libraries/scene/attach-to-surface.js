@@ -1,6 +1,6 @@
-import { array, choice, gp, input, instruments, number, role, transform, transforms, ui, union, variadic, vector } from "@gemma/core";
+import { array, choice, input, instruments, number, role, transform, transforms, ui, union, variadic, vector } from "@gemma/core";
 import { drawing } from "@gemma/graphics";
-import { actions, folded, home, mat, place, readings, recall, touched } from "./attach-views.js";
+import { actions, folded, flat, home, mat, place, readings, recall, touched } from "./attach-views.js";
 import { locate, Pieces, pieces, pose, spread } from "./attachment.js";
 import { previewBox } from "./primitives.js";
 import { Face, Surface } from "./surface.js";
@@ -22,7 +22,6 @@ function artwork(faces, drawings, { face, u, v, angle, scale, unit, sheet }) {
   return entry.result;
 }
 
-const name = (text, width, height = 28) => ui.fixed(width, height, gp.row().sizeFull().child(gp.text(text).truncate().fontSize(13).color("#424b50")));
 
 export default {
   name: "Attach to Surface",
@@ -45,6 +44,7 @@ export default {
     scale: input(number(), 1),
   },
   outputs: { transform: transform(3), position: vector(3), pieces: Pieces, net: drawing() },
+  labels: { outputs: { pieces: "Cut drawing", net: "Flat net" } },
   config: { unit: 300, sheet: "Paper", view: home },
   validate: {
     unit: n => Number.isFinite(n) && n > 0, sheet: choice("Paper", "Clear"),
@@ -75,23 +75,19 @@ export default {
     const fault = preview || !known ? undefined : !spot ? "No face " + face : spot.lost ? "Off the surface" : !mesh ? "No mesh"
       : !parent ? "No parent" : !placed && angle !== null ? "Not on the mesh" : undefined;
     const pin = preview && spot && angle !== null ? pose(mesh, spot, angle) : null;
-    const setting = (key, label, options) => instruments.scaleField(context, key, label, { width: 264, ...options });
-    const row = (label, output, window) => ui.ports(ui.row([name(label, 66), window]), { output });
-    const jack = (label, input) => ui.ports(name(label, 74), { input });
-    const jacks = [
-      jack("Mesh", "mesh"), jack("Faces", "faces"), jack("Parent", "parent"),
-      ...names.map((input, i) => jack(names.length > 1 ? "Drawing " + (i + 1) : "Drawing", input)), jack("", "drawing"),
-    ];
+    const setting = (key, options) => instruments.scaleField(context, key, { width: 264, ...options });
+    const jacks = ["mesh", "faces", "parent", ...names, "drawing"];
+    const view = folded({ mesh, faces, parent, placed: pin && parent ? transforms.join(parent, pin) : placed, pieces: cut, view: config.view, rows: jacks.length });
     return [ui.row([
       ui.column([
-        ui.row([ui.column(jacks), folded({ mesh, faces, parent, placed: pin && parent ? transforms.join(parent, pin) : placed, pieces: cut, view: config.view, rows: jacks.length })], { align: "start" }),
+        instruments.mount(view, Object.fromEntries(jacks.map((input, i) => [input, 14 + 35 * i]))),
         ui.column([
-          setting("face", "Face", { format: "integer" }),
-          setting("u", "U", { step: 0.01, span: [0, 1] }),
-          setting("v", "V", { step: 0.01, span: [0, 1] }),
-          setting("angle", "Angle", { unit: "°", step: 1, pitch: 5 }),
-          setting("scale", "Scale", { format: "percentage", pitch: 0.1 }),
-          setting("unit", "Unit", { unit: "px", min: 1, step: 10, pitch: 10 }),
+          setting("face", { format: "integer" }),
+          setting("u", { step: 0.01, span: [0, 1] }),
+          setting("v", { step: 0.01, span: [0, 1] }),
+          setting("angle", { unit: "°", step: 1, pitch: 5 }),
+          setting("scale", { format: "percentage", pitch: 0.1 }),
+          setting("unit", { label: "Unit", unit: "px", min: 1, step: 10, pitch: 10 }),
         ], { gap: "joined" }),
       ], { gap: "section" }),
       ui.column([
@@ -100,10 +96,11 @@ export default {
           held: locked("u") && locked("v"), fixed: locked("angle"),
         }),
         ui.column([
-          row("Transform", "transform", place(faces, preview ? null : spot, fault)),
-          row("Position", "position", readings(["X", "Y", "Z"], placed?.origin)),
-          row("Pieces", "pieces", touched(faces, cut)),
-          row("Net", "net", instruments.bank("sheet", ["Paper", "Clear"], { width: 227 })),
+          ui.ports(place(faces, preview ? null : spot, fault), { output: "transform" }),
+          ui.ports(readings(["X", "Y", "Z"], placed?.origin), { output: "position" }),
+          ui.ports(touched(faces, cut), { output: "pieces" }),
+          ui.ports(flat(faces, config.unit), { output: "net" }),
+          instruments.bank("sheet", ["Paper", "Clear"], { label: "Backing" }),
         ]),
       ], { gap: "section" }),
     ], { gap: "section", align: "start" })];

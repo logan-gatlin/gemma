@@ -67,9 +67,7 @@ pub fn ui_source(mut scripts: BTreeMap<String, String>) -> String {
     use ui_metrics::*;
     let mut source = format!(
         "const hostLayout = Object.freeze({{width:{FIELD}, height:{CONTROL_HEIGHT}, \
-         tight:{TIGHT_GAP}, normal:{GAP}, section:{SECTION_GAP}}});\n\
-         const hostGestures = Object.freeze({{rightPress:true, entryPath:true, file:true}});\n\
-         const hostWgsl = true;\n"
+         tight:{TIGHT_GAP}, normal:{GAP}, section:{SECTION_GAP}}});\n"
     );
     let mut append = |name: &str, body: &str| {
         source.push_str("// @gemma-ui ");
@@ -174,7 +172,7 @@ impl<T: Clone> Memo<T> {
 #[derive(Default)]
 struct PortCache {
     inputs: Memo<Interface>,
-    outputs: Memo<(crate::Ports, crate::Components)>,
+    outputs: Memo<(crate::Ports, crate::Components, BTreeMap<String, String>)>,
 }
 
 pub struct Engine {
@@ -307,7 +305,11 @@ impl Engine {
             connected,
             feedback
         ]);
-        (interface.outputs, interface.output_components) = self
+        (
+            interface.outputs,
+            interface.output_components,
+            interface.labels.outputs,
+        ) = self
             .ports
             .outputs
             .resolve(&payload, || ask(&mut self.runtime, id, kind, &payload))?;

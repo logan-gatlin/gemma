@@ -4,7 +4,7 @@ import { path } from "./path.js";
 import { carriage, practice, inside, neat, pull, rest, stand } from "./rail.js";
 import { tape } from "./tape.js";
 
-const { abs, floor, max, min } = Math, { axisInk } = instruments;
+const { abs, atan2, floor, max, min } = Math, { axisInk } = instruments;
 const sheet = { width: 264, height: 154 }, accent = "#b18cff", row = 30;
 const isList = Array.isArray;
 
@@ -27,26 +27,31 @@ function span(numbers, format = "default") {
   return print(numbers.reduce((a, b) => min(a, b))) + " to " + print(numbers.reduce((a, b) => max(a, b)));
 }
 
-const lines = { position: "Position", tangent: "Tangent", normal: "Normal", distance: "Distance", length: "Length" };
+const lines = ["transform", "position", "tangent", "normal", "distance", "length"];
 const inks = { tangent: "#ff8f7d", normal: "#74dc9f" };
 function register(results, fault) {
-  const { low, dim, mint } = instruments, width = sheet.width, names = Object.keys(lines), right = width - 12;
+  const { low, dim, mint } = instruments, width = sheet.width, names = lines, right = width - 12;
   const panel = instruments.face(width, names.length * row, p => {
     p.well(0, 0, width, p.height);
     p.path(names.slice(1).map((_, i) => `M10 ${(i + 1) * row}H${width - 10}`).join(""), instruments.grid, 1);
     names.forEach((name, i) => {
       const y = (i + 0.5) * row, value = results[name];
-      p.text(12, y + 5, lines[name], inks[name] ?? low, 13, "start");
-      const say = (text, color = mint) => p.text(right, y + 5, text, color, 14, "end", width - 90);
+      if (inks[name]) arrow(p, [12, y], [1, 0], 18, inks[name]);
+      const say = (text, color = mint) => p.text(right, y + 5, text, color, 14, "end", width - 60);
       if (value === null) return say(fault && !i ? fault : "—", fault && !i ? instruments.amber : dim);
-      if (typeof value === "number") return p.number(value, { x: 90, y, width: right - 90, size: 15, digits: 9 });
+      if (typeof value === "number") return p.number(value, { x: 12, y, width: right - 12, size: 15, digits: 9 });
+      if (value.origin) return [...value.origin, atan2(value.x[1], value.x[0]) * 180 / Math.PI].forEach((n, i) => {
+        const x = 12 + i * 82;
+        p.text(x, y + 5, "XY∠"[i], low, 12, "start");
+        p.number(abs(n) < 1e-9 ? 0 : n, { x: x + (i < 2 ? 9 : 11), y, width: i < 2 ? 60 : right - x - 11, size: 13, slots: 1, digits: 4, compact: true, unit: i < 2 ? "" : "°" });
+      });
       if (typeof value[0] === "number" && name !== "distance") return value.forEach((n, axis) => {
         const x = 82 + axis * 88, trace = 1e-13 * (name === "position" ? results.length : 1);
         p.text(x, y + 5, "XY"[axis], low, 12, "start");
         p.number(abs(n) < trace ? 0 : n, { x: x + 12, y, width: 70, size: 15, digits: 6 });
       });
       if (name === "distance" && value.length) return say(span(value));
-      const word = { position: "place", distance: "distance" }[name] ?? "direction";
+      const word = { transform: "transform", position: "place", distance: "distance" }[name] ?? "direction";
       say(`${value.length} ${word}${value.length === 1 ? "" : "s"}`);
     });
   });
@@ -127,11 +132,11 @@ export default {
     }, wired ? [] : shown.map(({ place: [x, y] }) => gp.div().id("carriage").absolute().left(x - 13).top(y - 13).size(26)
       .cursor("grab").onDrag(ui.action("ride", { size: 26 }))));
 
-    const results = Object.fromEntries(Object.keys(lines).map(name => [name, output(name)]));
+    const results = Object.fromEntries(lines.map(name => [name, output(name)]));
     return [
-      ui.ports(face, { input: "path", output: "transform" }),
-      many ? ui.ports(ui.labelValue("At", at.length ? span(at, "percentage") + " %" : "—"), { input: "at" })
-        : instruments.scaleField(context, "at", "At", { format: "percentage", min: 0, max: 1, span: [0, 1] }),
+      ui.ports(face, { input: "path" }),
+      many ? ui.ports(ui.labelValue("", at.length ? span(at, "percentage") + " %" : "—"), { input: "at" })
+        : instruments.scaleField(context, "at", { width: sheet.width, format: "percentage", min: 0, max: 1, span: [0, 1] }),
       register(results, fault),
     ];
   },

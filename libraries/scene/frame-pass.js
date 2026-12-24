@@ -1,7 +1,8 @@
-import { input, number, role, string, texture, ui } from "@gemma/core";
+import { input, instruments, number, role, string, texture, ui } from "@gemma/core";
 import { historyShape, poses } from "./frame.js";
 import { frameShape } from "./material.js";
 import { compute } from "./pass.js";
+import { reading } from "./rows.js";
 
 const initial = `@compute @workgroup_size(8, 8)
 fn main(@builtin(global_invocation_id) id: vec3u) {
@@ -36,6 +37,7 @@ export default {
   inputs: { frame: frameShape, source: input(string(), initial), amount: input(number(), 1),
     history: role("optional", historyShape), mask: role("optional", texture({ format: "r32f" })) },
   outputs: { result: frameShape, field: texture({ format: "r32f" }) },
+  labels: { inputs: { source: "WGSL code", history: "Past frame" }, outputs: { field: "Data map" } },
   pixels: false,
   execute({ inputs, connected }) {
     const { frame, source, amount, history, mask } = inputs;
@@ -49,17 +51,15 @@ export default {
     if (poses.has(frame.color)) poses.set(color, poses.get(frame.color));
     return { result: { ...frame, color }, field };
   },
-  display({ ports }) {
-    const size = ports.frame.value?.color.texture;
+  display(context) {
+    const { ports } = context, size = ports.frame.value?.color.texture;
     return [
-      ui.ports(ui.labelValue("Frame", size ? size.width + " × " + size.height : "—"), { input: "frame", output: "result" }),
-      ui.ports(ports.source.connected ? ui.labelValue("WGSL", "Wired") : ui.textEditor("source", {
-        label: "WGSL", language: "wgsl", validation: { suffix, hint: "Use @compute @workgroup_size(8, 8) fn main" },
-      }), { input: "source" }),
-      ui.number("amount", { label: "Amount", step: 0.01 }),
-      ui.ports(ui.labelValue("History", ports.history.value ? "Previous" : "Current"), { input: "history" }),
-      ui.ports(ui.labelValue("Mask", ports.mask.value ? "Field" : "Object IDs"), { input: "mask" }),
-      ui.ports(ui.labelValue("Field", "r32f"), { output: "field" }),
+      ui.ports(reading(size ? size.width + " × " + size.height : "—", !!size), { input: "frame", output: "result" }),
+      instruments.program(context, "source", { suffix, hint: "Use @compute @workgroup_size(8, 8) fn main" }),
+      instruments.scaleField(context, "amount", { width: 264, step: 0.01, pitch: 0.1 }),
+      ui.ports(reading(ports.history.value ? "Ready" : "—", !!ports.history.value), { input: "history" }),
+      ui.ports(reading(ports.mask.value ? "1 value per pixel" : "—", !!ports.mask.value), { input: "mask" }),
+      ui.ports(reading("1 value per pixel", true), { output: "field" }),
     ];
   },
 };

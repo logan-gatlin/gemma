@@ -1,9 +1,7 @@
 import { choice, components, input, instruments, number, role, transform, ui, union, vector } from "@gemma/core";
 import { missing, place, placed, finite } from "./placing.js";
 import { actions, stage } from "./stage.js";
-import { graduation, rail, reference, sizes } from "./table.js";
-
-
+import { graduation, header, rail, reference, sizes } from "./table.js";
 
 export default {
   name: "Transform 3D",
@@ -23,6 +21,7 @@ export default {
   config: { space: "Local", square: 1 },
   validate: { space: choice("Local", "World"), square: n => sizes.includes(n), scale: Array.isArray },
   outputs: placed(3),
+  labels: { outputs: { transform: "World transform", position: "World position" } },
   execute({ inputs, config, connected }) {
     if (missing({ inputs, connected })) return null;
     const { parent, position, rotation, scale, pivot } = inputs;
@@ -35,21 +34,14 @@ export default {
     const read = key => instruments.sample(context, key);
     const board = stage({
       position: ports.position.value, rotation: ports.rotation.value, scale: read("scale"), pivot: read("pivot"),
-      space: config.space, square: config.square, connected, parent: ports.parent.value, result: context.output("position"),
+      space: config.space, square: config.square, connected, parent: ports.parent.value, whole: context.output("transform"), result: context.output("position"),
     });
-    const strip = (key, name) => {
-      const head = instruments.face(100, 32, p => {
-        p.draw.rect(0, 0, 100, 32, { fill: "#c1cbcb" });
-        p.text(10, 20, name, instruments.ink, 12, "start");
-        p.screw(88, 16, 3.5);
-      });
-      return ui.ports(ui.row([ui.fixed(100, 32, head), ...[0, 1, 2].map(i => graduation(context, key, i, 90, 32))],
-        { gap: "joined" }), { input: key });
-    };
+    const strip = key => ui.ports(ui.row([header(key, 100, 32), ...[0, 1, 2].map(i => graduation(context, key, i, 90, 32))],
+      { gap: "joined" }), { input: key });
     return [
       ui.column([
         ui.row([rail(context, ["position", "rotation"], 100, 32), board], { gap: "joined" }),
-        strip("scale", "Scale"), strip("pivot", "Pivot"),
+        strip("scale"), strip("pivot"),
       ], { gap: "joined" }),
       reference(context),
     ];

@@ -1,6 +1,6 @@
 import { role, ui } from "@gemma/core";
 import { coating, geometry, objectShape, placement } from "./material.js";
-import { name, reading } from "./rows.js";
+import { reading } from "./rows.js";
 
 export default {
   name: "Object",
@@ -20,12 +20,12 @@ export default {
   },
   display({ ports }) {
     const { mesh, transform, material } = ports;
-    const row = (key, title, text) => ui.ports(ui.row([name(title), reading(152, text, !!ports[key].value)]),
+    const row = (key, text) => ui.ports(reading(text, !!ports[key].value),
       { input: key, ...(key === "transform" && { output: "object" }) });
     return [
-      row("mesh", "Mesh", mesh.value ? mesh.value.vertices / 3 + " triangles" : "No mesh"),
-      row("transform", "Pose", transform.value ? transform.value.origin.map(n => +n.toFixed(2)).join("   ") : "Origin"),
-      row("material", "Surface", material.value ? material.value.image ? "Textured" : "Tinted" : "Scene"),
+      row("mesh", mesh.value ? mesh.value.vertices / 3 + " triangles" : "No mesh"),
+      row("transform", transform.value ? transform.value.origin.map(n => +n.toFixed(2)).join("   ") : "Origin"),
+      row("material", material.value ? material.value.image ? "Textured" : "Tinted" : "Scene"),
     ];
   },
 };

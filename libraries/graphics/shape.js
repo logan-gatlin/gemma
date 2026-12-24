@@ -57,6 +57,7 @@ export default {
     sides: input(number(), 6),
   },
   outputs: { path: path() },
+  labels: { inputs: { corner: "Corner radius" } },
   config: { square: 100 },
   validate: { square: squareRule },
   pixels: false,
@@ -101,17 +102,17 @@ export default {
       }
       for (const { at, ...options } of shown) pin(p, at, options);
     }, shown.filter(pin => !pin.locked).map(({ at, action }) => grip(at, action)));
-    const setting = (key, label, options) => uses.includes(key) ? ui.number(key, { label, ...options }) : shutter(key, label);
+    const setting = (key, options) => uses.includes(key) ? ui.number(key, options) : shutter(key);
     const coordinate = (label, index) => [ui.legend(label), ui.item("position", { index, label: "", compact: true })];
     return [
       ui.ports(face, { output: "path" }),
       instruments.bank("shape", names, { labels: names.map(name => shapes[name].print) }),
       ui.column([
         ui.ports(ui.row([...coordinate("X", 0), ...coordinate("Y", 1)]), { input: "position" }),
-        ui.number("width", { label: "Width", step: 10 }),
-        ui.number("height", { label: "Height", step: 10 }),
-        setting("corner", "Corner", { step: 5, min: 0 }),
-        setting("sides", "Sides", { format: "integer", min: 3, max: maxSides }),
+        ui.number("width", { step: 10 }),
+        ui.number("height", { step: 10 }),
+        setting("corner", { step: 5, min: 0 }),
+        setting("sides", { format: "integer", min: 3, max: maxSides }),
       ]),
     ];
   },

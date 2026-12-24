@@ -1,4 +1,4 @@
-import { any, boolean, equalValues, instruments, ui } from "@gemma/core";
+import { any, boolean, equalValues, instruments } from "@gemma/core";
 
 export default {
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
@@ -9,10 +9,7 @@ export default {
   tags: ["equal", "compare", "choice", "condition"],
   inputs: { a: any(), b: any() },
   outputs: { value: boolean() },
+  labels: { outputs: { value: "Result" } },
   execute: ({ inputs: { a, b } }) => a === null || b === null ? null : { value: equalValues(a, b) },
-  display(context) {
-    const rows = ["a", "b"].map(key => instruments.operand(key, key.toUpperCase()));
-    return [instruments.circuit(rows, tracks =>
-      ui.ports(instruments.equality(context.output("value"), tracks), { output: "value" }), { joined: true })];
-  },
+  display: context => [instruments.equality(context.output("value"))],
 };

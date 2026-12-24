@@ -27,15 +27,16 @@ fn reading(values: &Values) -> f64 {
 #[tokio::test]
 async fn only_the_three_controls_take_cables_and_the_bar_has_one_output() {
     let mut engine = bench(&[]).await;
-    let older = values(json!({"mode": "hold", "reverse": false}));
-    let interface = engine.resolve("progress", &older).unwrap();
+    let interface = engine.resolve("progress", &Values::new()).unwrap();
     assert_eq!(interface.inputs.len(), 3);
     for port in ["duration", "start", "reset"] {
         assert!(interface.inputs.contains_key(port));
     }
     assert_eq!(interface.outputs.len(), 1);
     assert!(interface.outputs.contains_key("progress"));
-    let idle = engine.execute("progress", &older, &Values::new()).unwrap();
+    let idle = engine
+        .execute("progress", &Values::new(), &Values::new())
+        .unwrap();
     assert_eq!(idle, values(json!({"progress":0})));
     let missing = values(json!({"duration": null}));
     let result = engine

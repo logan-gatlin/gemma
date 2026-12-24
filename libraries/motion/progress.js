@@ -1,5 +1,4 @@
 import { boolean, input, instruments, number, role, ui } from "@gemma/core";
-import * as legacy from "./legacy-progress.js";
 
 const panelWidth = 228;
 
@@ -28,21 +27,15 @@ export default {
     <path d="M1.5 14.5h3L13 5.5h3.5M9 1.5v15"/><circle cx="9" cy="9.8" r="2" fill="currentColor" stroke="none"/>
   </svg>`,
   stateful: true,
-  config: {
-    startPressed: false, resetPressed: false, duration: 1000,
-    mode: "hold", reverse: false, loop: false, legacy: false,
-  },
-  inputs: ({ config }) => ({
+  config: { startPressed: false, resetPressed: false },
+  inputs: {
     start: role("optional", boolean()),
     reset: role("optional", boolean()),
-    duration: input(number(), config.duration),
-    ...(config.legacy ? legacy.inputs(config) : {}),
-  }),
+    duration: input(number(), 1000),
+  },
   validate: { duration: ms => Number.isFinite(ms) && ms > 0 },
-  outputs: ({ config }) => ({ progress: number(), ...(config.legacy ? legacy.outputs : {}) }),
-  execute(context) {
-    const { inputs, config, previous, tick, simulationHz, saveState } = context;
-    if (config.legacy) return legacy.execute(context);
+  outputs: { progress: number() },
+  execute({ inputs, config, previous, tick, simulationHz, saveState }) {
     const { start, reset, duration } = inputs;
     const held = start || config.startPressed;
     const pressed = (start && !previous?.inputs.start) ||
@@ -65,16 +58,15 @@ export default {
   },
   display(context) {
     const { config, ports, output } = context;
-    const key = (port, label, red) => {
+    const key = (port, red) => {
       const binding = port + "Pressed";
       const down = config[binding] || ports[port].value === true;
-      return ui.ports(instruments.momentaryKey(binding, down, label, { width: panelWidth, red }), { input: port });
+      return ui.ports(instruments.momentaryKey(binding, down, port, { width: panelWidth, red }), { input: port });
     };
     return [
       bar(output("progress")),
-      instruments.number(context, "duration", { label: "Duration", format: "duration", min: 0.001 }),
-      ui.column([key("start", "Start", true), key("reset", "Reset", false)]),
-      ...(config.legacy ? legacy.display(context, panelWidth) : []),
+      instruments.number(context, "duration", { format: "duration", min: 0.001 }),
+      ui.column([key("start", true), key("reset", false)]),
     ];
   },
 };

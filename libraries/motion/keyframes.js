@@ -121,7 +121,7 @@ export default {
     const position = ports.position.value, value = context.output("value");
     return [
       ui.column([
-        instruments.passage(["position", "Position", position], ["value", "Value", value]),
+        instruments.passage(["position", position], ["value", value]),
         instruments.wireBoard({
           keys, selected, stretch, stretches: stretches(keys), arms: arms(config), position, value,
         }, ui.action("edit"), ui.action("remove", { atPointer: true })),

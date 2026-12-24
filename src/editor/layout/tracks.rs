@@ -54,13 +54,6 @@ impl Tracks {
                     .max(column.label + px(TIGHT_GAP) + column.value);
             }
         }
-        if packing.balanced
-            && let [left, _, right] = &mut columns[..]
-        {
-            let width = left.width.max(right.width);
-            left.width = width;
-            right.width = width;
-        }
         Self {
             columns,
             packing,
@@ -131,8 +124,6 @@ impl Tracks {
         let extra = (width - self.width()).max(px(0.));
         let horizontal = if self.stack {
             self.packing.align.unwrap_or(Align::Center)
-        } else if self.packing.balanced {
-            Align::Center
         } else {
             Align::Start
         };

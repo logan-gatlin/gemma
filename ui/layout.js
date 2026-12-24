@@ -1,8 +1,5 @@
-const metrics = typeof hostLayout === "undefined"
-  ? { width: 212, height: 28, tight: 4, normal: 7, section: 14 }
-  : hostLayout;
-const fieldSize = Object.freeze({ width: metrics.width, height: metrics.height });
-const spacing = Object.freeze({ joined: 0, tight: metrics.tight, normal: metrics.normal, section: metrics.section });
+const fieldSize = Object.freeze({ width: hostLayout.width, height: hostLayout.height });
+const spacing = Object.freeze({ joined: 0, tight: hostLayout.tight, normal: hostLayout.normal, section: hostLayout.section });
 
 function slot({ width, height, grow = false, label }, root) {
   dimensionPx(width, "Slot width");
@@ -55,8 +52,12 @@ function group(type, children, options = {}) {
   return { type, columns, children: children.flat(), ...packing };
 }
 
+const captioned = new Set(["number", "integer", "slider", "length", "item", "readout", "labelValue", "channel", "weight",
+  "angleEditor", "surface"]);
+
 function ports(widget, ends) {
   if (isElement(widget)) return widget.ports(ends);
+  if (captioned.has(widget?.type)) widget = { ...widget, label: "" };
   const wrap = (widget, location, at) => ({
     ...location, ...(at === undefined ? {} : { at }), type: "ports", widget,
   });
@@ -73,20 +74,6 @@ function ports(widget, ends) {
 function legend(label) {
   if (typeof label !== "string" || !label.trim()) throw TypeError("Expected a nonempty legend");
   return { type: "text", text: label, legend: true };
-}
-
-function terminals(face, { inputs = {}, outputs = {} } = {}) {
-  const side = (names, end) => {
-    if (!names || typeof names !== "object" || Array.isArray(names))
-      throw TypeError("Expected terminal names and labels");
-    const labels = Object.entries(names).map(([key, label]) => ports(legend(label), { [end]: key }));
-    return labels.length ? group("column", labels, { align: end === "input" ? "start" : "end" }) : null;
-  };
-  const left = side(inputs, "input"), right = side(outputs, "output");
-  if (!left && !right) throw TypeError("Expected at least one terminal");
-  const row = group("row", [left, face, right].filter(Boolean));
-  if (left && right) row.balanced = true;
-  return row;
 }
 
 const writePath = path => path.map(step => "/" + String(step).replaceAll("~", "~0").replaceAll("/", "~1")).join("");
@@ -116,8 +103,6 @@ const ui = (() => {
     (target, options = {}) => {
       const source = typeof target === "string" ? bind(target) : target;
       if (!["input", "config"].includes(source.kind)) throw TypeError("Cannot edit an output");
-      if (type === "textEditor" && options.language === "wgsl" && typeof hostWgsl === "undefined")
-        options = { label: options.label };
       if (options.format !== undefined) {
         if (options.profile !== undefined) throw TypeError("Supply one number format");
         const { format, ...rest } = options;
@@ -281,7 +266,7 @@ const ui = (() => {
       value: String(value ?? "—"),
       ...(typeof value === "number" ? { formatted: formatNumber("default", value).text } : {}),
     }),
-    ports, legend, terminals,
+    ports, legend,
     row: (children, options) => group("row", children, options),
     column: (children, options) => group("column", children, options),
     grid: (rows, options) => group("grid", rows, options),

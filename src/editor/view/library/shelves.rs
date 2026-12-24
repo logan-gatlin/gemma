@@ -623,8 +623,8 @@ mod tests {
             "@gemma/motion",
             "Motion",
             "Drive animation and timing",
-            "Alarm alarm, Clock clock, Curve keyframes, Falloff falloff, Progress progress, \
-             Pulse pulse, Stagger stagger",
+            "Alarm alarm, Clock clock, Curve keyframes, Falloff falloff, Progress progress, Pulse pulse, \
+             Stagger stagger",
         ),
         (
             "@gemma/graphics",
@@ -641,7 +641,7 @@ mod tests {
             "Apply Transform apply-transform, Attach to Surface attach-to-surface, Camera camera, \
              Deform deform, Distribute distribute, Extrude extrude, Frame History frame-history, \
              Frame Pass frame-pass, Image Pass image-pass, Instance instance, Lens lens, Light light, \
-             Material material, Mesh mesh, Object object, Parent parent, Project project, \
+             Material material, Mesh mesh, Object object, Parent parent, Project Points project, \
              Render render, Surface Shader shader, Sweep sweep, Tone Map tone-map, \
              Transform transform, Transform 3D transform-3d",
         ),

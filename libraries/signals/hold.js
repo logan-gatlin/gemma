@@ -12,6 +12,7 @@ export default {
   retainOnDisconnect: "value",
   inputs: { value: any(), enabled: input(boolean(), false) },
   outputs: ({ shapes }) => ({ value: shapes.value }),
+  labels: { inputs: { enabled: "Follow" } },
   execute({ inputs, connected, previous }) {
     const wasEnabled = connected.includes("enabled") ? previous?.inputs.enabled : previous?.config.enabled;
     const capture = inputs.enabled && (connected.includes("value") || !wasEnabled);

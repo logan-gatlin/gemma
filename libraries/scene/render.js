@@ -1,6 +1,5 @@
-import { array, choice, gp, instruments, mediaError, number, readBuffer, role, texture, transforms, ui, union, vector } from "@gemma/core";
+import { array, choice, instruments, mediaError, number, readBuffer, role, texture, transforms, ui, union, vector } from "@gemma/core";
 import { poses } from "./frame.js";
-import { caption } from "./panels.js";
 import { draw, isClosed, lightFrom, mostTriangles } from "./raster.js";
 import { frameShape, geometry as Mesh, objectShape, placement as Place, lightShape, sampling, shaderShape } from "./material.js";
 import { shadowMaps } from "./shadows.js";
@@ -8,8 +7,8 @@ import { show } from "./screen.js";
 import { colorWidth } from "./surface.js";
 import { cameraShape, mapSize } from "./view.js";
 
-const width = 364, column = 82, pane = width - column, glass = 222, rim = 5, foot = 14, line = 30, gap = 7;
-const jacks = { camera: "Camera", mesh: "Mesh", transform: "Transform", color: "Color", lights: "Lights", shader: "Shader" };
+const pane = 284, glass = 222, rim = 5, foot = 14, line = 30;
+const jacks = ["camera", "mesh", "transform", "color", "lights", "shader"];
 const samples = (config, shader) => config.aa || shader?.aa || "9×";
 const sizes = { Full: 1, Half: 1 / 2, Quarter: 1 / 4 };
 const mostPixels = 7680 * 4320;
@@ -110,9 +109,7 @@ function gauge(p, depth, camera) {
   word(short(near) === short(far) ? short(near) : `${short(near)} to ${short(far)}`, mint);
 }
 
-const panel = (height, ...parts) => ui.fixed(width, height, gp.div().sizeFull().relative().children(parts));
-const printed = (height, ...parts) => ui.fixed(column - gap, height, gp.div().sizeFull().relative().children(parts));
-const beside = (height, paint) => instruments.face(pane, height, paint).absolute().left(column).top(0).size(pane, height);
+const panel = (height, paint) => ui.fixed(pane, height, instruments.face(pane, height, paint));
 
 export default {
   name: "Render",
@@ -142,6 +139,7 @@ export default {
   },
   validate: { aa: value => value === "" || sampling.includes(value), size: choice(...Object.keys(sizes)) },
   outputs: { image: texture(), depth: texture({ format: "r32f" }), frame: frameShape },
+  labels: { outputs: { depth: "Depth map" } },
   pixels: ["image", "depth"],
   execute({ inputs, config, connected }) {
     if (lack(inputs, connected)) return null;
@@ -159,7 +157,7 @@ export default {
     const inputs = Object.fromEntries(Object.keys(ports).map(key => [key, instruments.sample(context, key) ?? null]));
     const image = context.output("image"), depth = context.output("depth");
     const fault = image && mediaError(image), measured = depth && !mediaError(depth) ? depth : null;
-    const screen = beside(glass, p => {
+    const screen = panel(glass, p => {
       p.well(0, 0, pane, glass);
       if (!image) return p.text(pane / 2, glass / 2 + 5, lack(inputs, connected) ?? "—", instruments.low, 14, "middle", pane - 24);
       if (fault) instruments.complain(p, fault, pane, glass - foot);
@@ -167,26 +165,19 @@ export default {
       const size = mapSize(inputs.camera, sizes[config.size]);
       p.text(pane / 2, glass - 7, size.width + " × " + size.height, instruments.low, 11);
     });
-    const names = Object.entries(jacks), pitch = 36, level = i => glass / 2 + (i - (names.length - 1) / 2) * pitch;
+    const pitch = 36, level = i => glass / 2 + (i - (jacks.length - 1) / 2) * pitch;
     return [
-      names.reduce((part, [input], i) => ui.ports(part, { input, at: level(i) / glass }),
-        ui.ports(panel(glass, ...names.map(([, name], i) => caption(name, level(i))), screen), { output: "image" })),
-      ui.ports(panel(line, caption("Depth", line / 2), beside(line, p => gauge(p, measured, inputs.camera))), { output: "depth" }),
-      ui.ports(panel(line, caption("Frame", line / 2), beside(line, p => {
+      instruments.mount(screen, Object.fromEntries(jacks.map((input, i) => [input, level(i)])), { image: glass / 2 }),
+      ui.ports(panel(line, p => gauge(p, measured, inputs.camera)), { output: "depth" }),
+      ui.ports(panel(line, p => {
         p.well(0, 0, pane, line);
         p.text(pane - 12, 20, context.output("frame") ? "Linear HDR   ·   Depth   ·   IDs" : "—", instruments.low, 13, "end");
-      })), { output: "frame" }),
+      }), { output: "frame" }),
       ...oldControls.filter(key => ports[key]).map(key => ui.ports(ui.labelValue(key, String(inputs[key] ?? "—")), { input: key })),
-      ui.row([
-        printed(34, caption("Size", 17)),
-        instruments.bank("size", Object.keys(sizes), { width: pane }),
-      ]),
-      ui.row([
-        printed(34, caption("Edges", 17)),
-        instruments.bank(ui.action("samples"), sampling, {
-          labels: ["Off", "5 samples", "9 samples"], width: pane, value: samples(config, inputs.shader),
-        }),
-      ]),
+      instruments.bank("size", Object.keys(sizes), { label: "Size" }),
+      instruments.bank(ui.action("samples"), sampling, {
+        label: "Edges", labels: ["Off", "5 samples", "9 samples"], value: samples(config, inputs.shader),
+      }),
     ];
   },
 };

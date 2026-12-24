@@ -928,41 +928,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn an_old_remap_example_opens_and_keeps_its_ranges_after_a_save() {
-        let (_folder, root) = packages();
-        let old = include_str!("../../tests/workspaces/remap-a4ef82e.json");
-        let (file, copy) = (root.join("old.json"), root.join("copy.json"));
-        fs::write(&file, old).unwrap();
-        let mut desk = Desk::start(&root).await;
-        assert_eq!(desk.open(&file).await, Ok(file.clone()));
-        desk.rest().await;
-        assert!(!desk.worker.unsaved());
-        assert_eq!(fs::read_to_string(&file).unwrap(), old);
-
-        desk.worker.set_field("progress", "fromHigh", json!(4));
-        desk.settle().await;
-        assert_eq!(desk.save_as(&copy, false).await, Ok(copy.clone()));
-        let made = desk.worker.snapshot.graph.clone();
-        assert_eq!(made.connections, graph(&file).connections);
-        let config = |id: &str| {
-            let nodes = json(&copy)["graph"]["nodes"].as_array().unwrap().clone();
-            nodes.into_iter().find(|node| node["id"] == id).unwrap()["config"].take()
-        };
-        assert_eq!(config("progress"), json!({"fromHigh":4, "legacy":true}));
-        assert_eq!(
-            config("size"),
-            json!({"toLow":100, "toHigh":20, "clamp":true, "legacy":true})
-        );
-        assert_eq!(config("angle"), json!({"toLow":-90, "toHigh":90}));
-
-        assert_eq!(desk.open(&file).await, Ok(file));
-        assert_eq!(desk.open(&copy).await, Ok(copy.clone()));
-        assert_eq!(desk.worker.snapshot.graph, made);
-        assert!(desk.worker.previews.errors.is_empty());
-        assert_eq!(desk.worker.workspace_error, None);
-    }
-
-    #[tokio::test]
     async fn an_old_file_is_converted_and_only_written_after_a_change() {
         let (_folder, root) = packages();
         let (_other, other) = project("Other");
@@ -1260,37 +1225,6 @@ mod tests {
         let mut expected = cards(&new);
         expected["graph"]["nodes"][1]["config"]["value"] = json!(31);
         assert_eq!(json(&file), expected);
-    }
-
-    #[tokio::test]
-    async fn an_old_progress_example_opens_and_comes_back_the_same_after_a_save() {
-        let (_folder, root) = packages();
-        let old = include_str!("../../tests/workspaces/progress-9c9a615.json");
-        let (file, copy) = (root.join("old.json"), root.join("copy.json"));
-        fs::write(&file, old).unwrap();
-        let mut desk = Desk::start(&root).await;
-        assert_eq!(desk.open(&file).await, Ok(file.clone()));
-        let wires = graph(&file).connections;
-        let made = desk.worker.snapshot.graph.clone();
-        assert_eq!(made.connections, wires);
-        desk.rest().await;
-        assert!(!desk.worker.unsaved());
-        assert_eq!(fs::read_to_string(&file).unwrap(), old);
-
-        assert_eq!(desk.save_as(&copy, false).await, Ok(copy.clone()));
-        assert_eq!(fs::read_to_string(&file).unwrap(), old);
-        assert_eq!(desk.save().await, Ok(copy.clone()));
-        let saved = graph(&copy);
-        assert_eq!(saved.connections, wires);
-        for id in ["fade", "swing"] {
-            let node = saved.nodes.iter().find(|node| node.id == id).unwrap();
-            assert_eq!(node.config["legacy"], json!(true));
-        }
-        assert_eq!(desk.open(&file).await, Ok(file));
-        assert_eq!(desk.open(&copy).await, Ok(copy));
-        assert_eq!(desk.worker.snapshot.graph, made);
-        assert!(desk.worker.previews.errors.is_empty());
-        assert_eq!(desk.worker.workspace_error, None);
     }
 
     #[tokio::test]

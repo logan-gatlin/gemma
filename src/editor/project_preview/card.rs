@@ -3,7 +3,7 @@ use super::{
     surface::{self, Glass, Reading, Tree, number_text, written},
 };
 use crate::editor::{
-    FACE_INSET, INSET, PORT_DIVIDER, PORT_RADIUS, ROW, cable,
+    FACE_INSET, HEADER, INSET, PORT_RADIUS, ROW, cable,
     controls::{Hsv, direction_angle, hex_color, packed, rgb_values},
     display::{Control, Display, Widget},
     layout::{self, CardLayout, WidgetLayout, field_label},
@@ -43,6 +43,7 @@ fn width(text: &str, role: layout::Type) -> Pixels {
         Digits => (13., 600.),
         Encoder(size) => (size, 600.),
         Unit => (layout::UNIT_SIZE, 600.),
+        Port(size, weight) => (size, weight),
     };
     gpui::px(ink::width(text, size, weight).ceil())
 }
@@ -55,7 +56,8 @@ pub fn measure(
     look: &Look,
 ) -> CardLayout {
     let widgets = &reading.display.widgets;
-    let mut layout = CardLayout::measured(id, spec, widgets, expanded, look.title, &width)
+    let print = reading.display.port_label.unwrap_or_default();
+    let mut layout = CardLayout::measured(id, spec, widgets, expanded, look.title, &print, &width)
         .with_housing(look.housing);
     layout.resolve_nested(spec, |root, size| {
         let size = (size.width.into(), size.height.into());
@@ -64,8 +66,8 @@ pub fn measure(
     layout
 }
 
-pub fn terminals(spec: &Interface, title: &str, window: bool) -> CardLayout {
-    CardLayout::terminals(spec, title, window, None, &width)
+pub fn terminals(spec: &Interface, title: &str, print: &layout::Print) -> CardLayout {
+    CardLayout::terminals(spec, title, true, None, print, &width)
 }
 
 pub fn area(bounds: Bounds<Pixels>) -> Area {
@@ -97,15 +99,21 @@ impl Card<'_> {
             self.widget(ink, widget, item, x, y, 1.);
         }
         self.inputs(ink, size);
-        for legend in &self.layout.legends {
+        let print = &self.layout.print;
+        for legend in self.layout.shown() {
             let side = if legend.input {
                 Side::Left
             } else {
                 Side::Right
             };
-            let name = legend.short.as_ref().unwrap_or(&legend.port);
-            let style = Type::new(layout::LEGEND_SIZE, 500., LEGEND).side(side);
-            ink.label(name, area(legend.bounds).moved(x, y), style);
+            let mut line = area(self.layout.legend_bounds(legend)).moved(x, y);
+            line.h = print.line;
+            let mut style = Type::new(print.size, print.weight, print.ink).side(side);
+            style.color.a = print.opacity(ink.scale);
+            for text in &legend.lines {
+                ink.label(text, line, style);
+                line.y += print.line;
+            }
         }
     }
 
@@ -129,9 +137,11 @@ impl Card<'_> {
         let face = layer(FACE_INSET, 6., rail);
         ink.rect(face, 13., ramp(0xe9eae7, 0xc1c6c7));
         ink.frame(face, 13., 0.8, rgba(0xffffff74));
-        let groove = PORT_DIVIDER + FACE_INSET + rail - 1.5;
-        for x in [size.x + groove, size.right() - groove - 1.5] {
-            let line = Area::new(x, size.y + 12., 1.5, size.h - 27.);
+        let [left, right] = self.layout.grooves().map(|at| at.map(f32::from));
+        let left = left.map(|at| size.x + at);
+        let right = right.map(|at| size.right() - at);
+        for x in left.into_iter().chain(right) {
+            let line = Area::new(x - 0.75, size.y + HEADER + 5., 1.5, size.h - HEADER - 20.);
             ink.rect(line.moved(0., 1.), 0.75, rgba(0xffffffb0));
             ink.rect(line, 0.75, 0x999f9f);
         }
@@ -182,7 +192,9 @@ impl Card<'_> {
                     continue;
                 };
                 let y = size.y + f32::from(self.layout.ports.offset(true, index).y);
-                let row = Area::new(size.x + INSET, y - ROW / 2., size.w - 2. * INSET, ROW);
+                let (left, right) = (self.layout.inner(true), self.layout.inner(false));
+                let (left, right) = (f32::from(left), f32::from(right));
+                let row = Area::new(size.x + left, y - ROW / 2., size.w - left - right, ROW);
                 if let Some(key) = &group.weights {
                     let color = display.input.get(name).filter(|_| self.reading.live);
                     let color = color.and_then(rgb_values).map(packed);
@@ -208,11 +220,6 @@ impl Card<'_> {
                     let window = Area::new(row.x, row.y + 9., row.w, 28.);
                     register(ink, window, text.map_or("—", |t| t), Side::Right, 1.);
                 }
-            }
-            let last = self.spec.inputs.len();
-            if let Some(Some(y)) = self.layout.ports.inputs.get(last) {
-                let row = Area::new(size.x + INSET, size.y + y - 14., 100., 28.);
-                ink.label("Add input", row, Type::new(12., 600., LEGEND));
             }
         }
     }

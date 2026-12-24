@@ -5,6 +5,7 @@ const seconds = () => performance.now() / 1000;
 export default {
   name: "Clock",
   outputs: { value: number() },
+  labels: { outputs: { value: "Seconds" } },
   execute: () => ({ value: seconds() }),
   display: () => [ui.ports(instruments.clock(seconds()), { output: "value" })],
 

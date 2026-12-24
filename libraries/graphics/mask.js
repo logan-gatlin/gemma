@@ -32,10 +32,10 @@ export default {
     const view = cutter => levels(pixels(cutter), (image.value ?? cutter).texture, { ...context.config, feather });
     return [
       monitors(context, {
-        image: { label: "Image", picture: image.value, connected: image.connected },
-        mask: { label: "Mask", picture: mask.value, view, connected: mask.connected },
+        image: { picture: image.value, connected: image.connected },
+        mask: { picture: mask.value, view, connected: mask.connected },
       }),
-      instruments.number(context, "feather", { label: "Feather", min: 0, step: 1, unit: "px" }),
+      instruments.number(context, "feather", { min: 0, step: 1, unit: "px" }),
       ui.row([instruments.bank("channel", channels), ui.toggle("invert", { label: "Invert" })]),
     ];
   },

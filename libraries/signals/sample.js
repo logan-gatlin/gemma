@@ -8,6 +8,7 @@ export default {
   stateful: true,
   inputs: { value: any(), trigger: role("required", input(boolean(), false)) },
   outputs: ({ shapes }) => ({ value: shapes.value }),
+  labels: { outputs: { value: "Stored" } },
   execute({ inputs, previous }) {
     const rising = inputs.trigger === true && previous?.inputs.trigger !== true;
     return { value: rising ? inputs.value : previous?.outputs.value ?? null };

@@ -88,13 +88,13 @@ export default {
         .cursor("grab").onDrag(ui.action("pull", { key, size: wide }));
     }));
 
-    const range = line?.ring ? {} : { min: 0, max: 1 }, percent = { format: "percentage" };
+    const range = line?.ring ? {} : { min: 0, max: 1 }, percent = { width: sheet.width, format: "percentage" };
     return [
       ui.ports(face, { input: "path", output: "path" }),
       ui.column([
-        instruments.scaleField(context, "start", "Start", { ...percent, ...range, span: [0, 1] }),
-        instruments.scaleField(context, "end", "End", { ...percent, ...range, span: [0, 1] }),
-        instruments.scaleField(context, "offset", "Offset", { ...percent, pitch: 0.05 }),
+        instruments.scaleField(context, "start", { ...percent, ...range, span: [0, 1] }),
+        instruments.scaleField(context, "end", { ...percent, ...range, span: [0, 1] }),
+        instruments.scaleField(context, "offset", { ...percent, pitch: 0.05 }),
       ], { gap: "joined" }),
       ...path?.contours.length > 1 ? [ui.select("contours", {
         options: Object.keys(orders), labels: Object.values(orders), label: "Contours", color: instruments.amber, wrap: false,

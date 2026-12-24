@@ -1,10 +1,11 @@
 import { gp, instruments, transforms, ui } from "@gemma/core";
 import {
-  axisFree, clamp, coordinates, drags, free, hold, neighbors, point, shrink, sizeFor, sizes, snap, windowHeight, wound, zoomKeys,
+  axisFree, clamp, coordinates, drags, free, hold, neighbors, point, shrink, sizeFor, sizes, snap, whole, windowHeight, wound, zoomKeys,
 } from "./table.js";
 
-const square = 21, width = 270, height = 222, middle = [width / 2, height / 2 - 6], reach = [4, 3, 4];
-const ring = 68, largest = 2.2, plate = [width - 60, height - 34];
+const square = 21, width = 270, height = 190, middle = [width / 2, height / 2 - 6], reach = [4, 3, 4];
+const windows = [height + 6, height + 10 + windowHeight], tall = windows[1] + windowHeight;
+const ring = 62, largest = 2.2, plate = [width - 60, height - 34];
 export const beam = ["#ff7a66", "#5fdc92", "#6fb4ff"];
 
 const yaw = 30 * Math.PI / 180, pitch = 22 * Math.PI / 180;
@@ -16,7 +17,7 @@ const add = (a, b, k = 1) => a.map((n, i) => n + k * b[i]);
 const times = (a, k) => a.map(n => n * k);
 export const project = v => [dot(right, v), -dot(up, v)];
 
-function gimbal([x, y, z]) {
+function gimbal([, y, z]) {
   const outer = transforms.from({ rotation: [0, 0, z] }), inner = transforms.from({ rotation: [0, y, z] });
   return [[inner.y, inner.z], [outer.z, outer.x], [[1, 0, 0], [0, 1, 0]]];
 }
@@ -67,7 +68,7 @@ for (const size of sizes) {
 }
 export const actions = drags(parts);
 
-export function stage({ position, rotation, scale, pivot, space, connected, square: chosen, parent, result }) {
+export function stage({ position, rotation, scale, pivot, space, connected, square: chosen, parent, whole: held, result }) {
   const present = [position, rotation, scale, pivot].every(value => value !== null);
   const size = present ? sizeFor({ position, pivot, square: chosen }, reach) : chosen;
   const steps = neighbors(size, next => !present || sizeFor({ position, pivot, square: next }, reach) === next);
@@ -90,7 +91,7 @@ export function stage({ position, rotation, scale, pivot, space, connected, squa
     });
   });
 
-  const frame = instruments.face(width, height + 6 + windowHeight, p => {
+  const frame = instruments.face(width, tall, p => {
     const { draw, line, text } = p, rose = [22, height - 22];
     const axes = !local ? [[1, 0, 0], [0, 1, 0], [0, 0, 1]] : parent ? ["x", "y", "z"].map(key => transforms.solid(parent)[key]) : [];
     axes.forEach((axis, i) => {
@@ -102,7 +103,8 @@ export function stage({ position, rotation, scale, pivot, space, connected, squa
     });
     text(42, height - 15, local ? "Parent axes" : "World axes", "#5d6a6c", 12, "start");
     zoomKeys.paint(p, ...plate, steps);
-    coordinates(p, height + 6, result, 3);
+    whole(p, windows[0], held, true);
+    coordinates(p, windows[1], result, 3);
   });
 
   const inside = () => gp.div().absolute().left(3).top(3).size(width - 6, height - 6).overflowHidden();
@@ -192,7 +194,6 @@ export function stage({ position, rotation, scale, pivot, space, connected, squa
     board.child(frame.absolute().inset(0)).child(grips);
   } else board.child(frame.absolute().inset(0));
   zoomKeys.mount(board, ...plate, steps);
-  const tall = height + 6 + windowHeight;
-  return ui.ports(ui.ports(ui.fixed(width, tall, board), { output: "transform", at: height / 2 / tall }),
-    { output: "position", at: (height + 6 + windowHeight / 2) / tall });
+  return ui.ports(ui.ports(ui.fixed(width, tall, board), { output: "transform", at: (windows[0] + windowHeight / 2) / tall }),
+    { output: "position", at: (windows[1] + windowHeight / 2) / tall });
 }

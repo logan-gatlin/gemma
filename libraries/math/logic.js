@@ -12,6 +12,7 @@ export default {
     a: boolean(), b: boolean(), op: input(choice(...ops), "AND"),
   },
   outputs: { value: boolean() },
+  labels: { inputs: { op: "Operation" }, outputs: { value: "Result" } },
   execute({ inputs: { a, b, op } }) {
     if (a === null || op === null || (op !== "NOT" && b === null)) return null;
     return { value: { AND: a && b, OR: a || b, XOR: a !== b, NOT: !a }[op] };

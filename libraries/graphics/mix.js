@@ -43,6 +43,7 @@ export default {
     const alpha = connected.some(name => name.startsWith("in") && carriesAlpha(shapes[name]));
     return { mean: alpha ? components("r", "g", "b", "a") : rgb() };
   },
+  labels: { inputs: { in: "Color" }, outputs: { mean: "Mixed" } },
   execute({ inputs, config, hasOutput }) {
     const active = weightedInputs(inputs, config.weights);
     if (!active.length) return null;

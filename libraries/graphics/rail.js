@@ -1,6 +1,6 @@
 import { instruments } from "@gemma/core";
 
-const { abs, ceil, floor, hypot, max, min, round } = Math;
+const { abs, ceil, hypot, max, min, round } = Math;
 
 export function pull({ length, ring, at }, from, now, [dx, dy], scale) {
   const [x, y] = at(from * length).position, target = [x + dx / scale, y - dy / scale];

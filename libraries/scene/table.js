@@ -33,16 +33,28 @@ export function mark(n) {
 }
 
 export const windowHeight = 28;
-export function coordinates(p, y, values, count, { label = "World", fault } = {}) {
-  const inset = 50, cell = (p.width - inset - 5) / count;
+export function coordinates(p, y, values, count, { label, fault } = {}) {
+  const inset = label ? 50 : 11, cell = (p.width - inset - 5) / count;
   p.well(0, y, p.width, windowHeight);
-  p.text(9, y + 18.5, label, instruments.low, 12, "start");
+  if (label) p.text(9, y + 18.5, label, instruments.low, 12, "start");
   if (fault) return p.text(p.width - 10, y + 18.5, fault, instruments.amber, 12, "end", p.width - inset - 10);
   for (let i = 0; i < count; i++) {
     const x = inset + i * cell;
     p.text(x, y + 18.5, "XYZ"[i], instruments.low, 12, "start");
     p.number(values?.[i], { x: x + 12, y: y + windowHeight / 2, width: cell - 20, size: 16, digits: 6 });
   }
+}
+
+export function whole(p, y, held, solid) {
+  const { low } = instruments, left = 11, pitch = (p.width - left - 5) / 4;
+  const lengths = held && [held.x, held.y, ...(held.z ? [held.z] : [])].map(axis => Number(Math.hypot(...axis).toPrecision(6)));
+  const angle = held && tidy(Math.round(Math.atan2(held.x[1], held.x[0]) * 18000 / Math.PI) / 100), at = held?.origin ?? [];
+  p.well(0, y, p.width, windowHeight);
+  [["X", at[0]], ["Y", at[1]], solid ? ["Z", at[2]] : ["∠", angle, "°"], ["×", lengths && Math.max(...lengths)]].forEach(([letter, value, unit], i) => {
+    const x = left + pitch * i;
+    p.text(x, y + 18.5, letter, low, 12, "start");
+    p.number(value, { x: x + 10, y: y + windowHeight / 2, width: pitch - 17, size: 13, slots: 1, digits: 3, compact: true, unit });
+  });
 }
 
 export const zoomKeys = {
@@ -70,8 +82,8 @@ export function neighbors(size, fits) {
   return [sizes[i + 1], nearer !== undefined && fits(nearer) ? nearer : undefined];
 }
 
-export function graduation(context, key, i, width, height, label = "XYZ"[i]) {
-  const axis = key + "." + "xyz"[i], angle = key === "rotation";
+export function graduation(context, key, i, width, height) {
+  const axis = key + "." + "xyz"[i], letter = !context.ports[axis] && "XYZ"[i], angle = key === "rotation";
   const driven = context.ports[key]?.connected || context.ports[axis]?.connected;
   const settings = { width, height, inlineEntry: true, step: angle ? 1 : 0.01 };
   if (i !== undefined) settings.path = [i];
@@ -79,8 +91,9 @@ export function graduation(context, key, i, width, height, label = "XYZ"[i]) {
     const y = height / 2, c = instruments.axisInk[i] ?? instruments.ink;
     p.draw.rect(0, 0, width, height, { fill: "#d8dfdf" });
     p.draw.rect(5, 3, width - 10, height - 6, { radius: 3, stroke: entry ? "#be561d" : "#a4acab", fill: driven ? "#bdcfcc" : "#fffdf1" });
-    p.text(10, y + 4.5, label, c, 12, "start");
-    p.number(value, { x: 26, width: width - 37, y, compact: true, slots: 1, size: 14, color: driven ? "#16574e" : instruments.ink,
+    if (i !== undefined) p.draw.rect(5.5, 3.5, 3.5, height - 7, { radius: 2.5, fill: c });
+    if (letter) p.text(13, y + 4.5, letter, c, 12, "start");
+    p.number(value, { x: letter ? 26 : 13, width: width - (letter ? 37 : 24), y, compact: true, slots: 1, size: 14, color: driven ? "#16574e" : instruments.ink,
       entry, unit: angle ? "°" : "", unitColor: c });
   };
   if (!driven) return instruments.numberFace(context, key, settings, paint);
@@ -88,20 +101,38 @@ export function graduation(context, key, i, width, height, label = "XYZ"[i]) {
   return ui.fixed(width, height, instruments.face(width, height, p => paint(p, { value: n })));
 }
 
+const signs = {
+  position: ({ path }, x, y, ink) => {
+    path(`M${x - 8} ${y}h16M${x} ${y - 8}v16`, ink, 1.6);
+    path(`M${x - 6} ${y - 2.5}l-2.5 2.5 2.5 2.5M${x + 6} ${y - 2.5}l2.5 2.5-2.5 2.5M${x - 2.5} ${y - 6}l2.5-2.5 2.5 2.5M${x - 2.5} ${y + 6}l2.5 2.5 2.5-2.5`, ink, 1.6);
+  },
+  rotation: ({ path }, x, y, ink) => path(`M${x + 7} ${y + 1}A7 7 0 1 1 ${x + 3.5} ${y - 6}M${x + 0.5} ${y - 9}l3.4 3-3.6 2.8`, ink, 1.6),
+  scale: ({ path }, x, y, ink) => {
+    path(`M${x - 7.5} ${y - 0.5}h8v8h-8Z`, ink, 1.6);
+    path(`M${x + 2} ${y - 2}l5.5-5.5M${x + 3} ${y - 7.7}h4.7v4.7`, ink, 1.6);
+  },
+  pivot: ({ draw, path }, x, y, ink) => {
+    draw.circle(x, y, 5, { stroke: ink, strokeWidth: 1.6 });
+    path(`M${x - 9} ${y}h6M${x + 3} ${y}h6M${x} ${y - 9}v6M${x} ${y + 3}v6`, ink, 1.6);
+  },
+};
+export function header(key, width, height) {
+  return ui.fixed(width, height, instruments.face(width, height, p => {
+    p.draw.rect(0, 0, width, height, { fill: gp.linear("#f2f5f4", "#b2bcbc") });
+    signs[key](p, 20, height / 2, instruments.ink);
+    p.screw(width - 12, height / 2, 3.5);
+  }));
+}
+
 export function rail(context, keys, width, height) {
   const fields = [];
   for (const key of keys) {
     const value = context.config[key];
     if (!Array.isArray(value)) {
-      fields.push(ui.ports(graduation(context, key, undefined, width, height, "∠"), { input: key }));
+      fields.push(ui.ports(graduation(context, key, undefined, width, height), { input: key }));
       continue;
     }
-    const title = instruments.face(width, height, p => {
-      p.draw.rect(0, 0, width, height, { fill: gp.linear("#f2f5f4", "#b2bcbc") });
-      p.text(10, height / 2 + 4, key[0].toUpperCase() + key.slice(1), instruments.ink, 12, "start");
-      p.screw(width - 12, height / 2, 3.5);
-    });
-    fields.push(ui.ports(ui.fixed(width, height, title), { input: key }));
+    fields.push(ui.ports(header(key, width, height), { input: key }));
     value.forEach((_, i) => {
       const part = graduation(context, key, i, width, height);
       const axis = key + "." + "xyz"[i];
@@ -113,5 +144,5 @@ export function rail(context, keys, width, height) {
 
 export function reference(context) {
   const select = instruments.bank("space", ["Local", "World"], context.ports.parent.connected ? {} : { color: "#a9b4b7" });
-  return ui.ports(ui.row([ui.legend("Parent"), select]), { input: "parent" });
+  return ui.ports(select, { input: "parent" });
 }

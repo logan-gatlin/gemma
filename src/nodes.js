@@ -619,7 +619,7 @@
   }
 
   const definitionKeys = [
-    "name", "description", "tags", "icon", "accent", "housing", "config", "inputs", "outputs",
+    "name", "description", "tags", "icon", "accent", "housing", "config", "inputs", "outputs", "labels",
     "validate", "display", "actions", "execute", "connect", "stateful", "retainOnDisconnect", "delay", "pixels",
   ];
 
@@ -677,6 +677,45 @@
       if (role && role !== "required") roles[key] = role;
     }
     return roles;
+  }
+
+  function checkLabels(labels) {
+    exactKeys(labels, Object.keys(labels).filter(side => ["inputs", "outputs"].includes(side)), "labels");
+    return Object.fromEntries(["inputs", "outputs"].map(side => [side,
+      mapRecord(labels[side] ?? {}, "labels." + side, (label, path) => {
+        if (typeof label !== "function" && (typeof label !== "string" || !label.trim()))
+          fail(path, "expected a name to print or a function of the row");
+        return label;
+      })]));
+  }
+
+  function labelsOf(labels) {
+    if (typeof labels === "function") return facts => checkLabels(record(labels(facts), "labels"));
+    const fixed = checkLabels(record(labels, "labels"));
+    return () => fixed;
+  }
+
+  function sentence(name) {
+    const words = { in: "input", out: "output" }[name] ??
+      name.replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/[_\s-]+/g, " ").trim().toLowerCase();
+    return words.charAt(0).toUpperCase() + words.slice(1);
+  }
+
+  function printLabels(stated, ports, components, groups = {}) {
+    const labels = Object.create(null);
+    const print = key => typeof stated[key] === "string" ? stated[key] : sentence(key) || key;
+    for (const key of [...Object.keys(ports), ...Object.keys(groups)]) labels[key] = print(key);
+    for (const [key, names] of Object.entries(components)) {
+      for (const name of names) labels[key + "." + name] = sentence(name);
+    }
+    for (const [key, { members, weights }] of Object.entries(groups)) {
+      members.forEach((name, i) => {
+        const place = members.length > 1 ? " " + (i + 1) : "";
+        labels[name] = typeof stated[key] === "function" ? String(stated[key](i, members.length)) : print(key) + place;
+        if (weights !== undefined) labels[weights + "." + name] = "Weight" + place;
+      });
+    }
+    return labels;
   }
 
   function expandPorts(declarations, side, config) {
@@ -738,6 +777,7 @@
       stateful = false,
       retainOnDisconnect,
       delay,
+      labels = {},
       pixels = typeof layout === "function" && layout !== defaultDisplay,
     } = definition;
     if (typeof name !== "string" || !name.trim()) fail("name", "expected a non-empty string");
@@ -805,6 +845,7 @@
     const config = validate(saved);
     definitions.set(kind, {
       config, inputs, outputs, execute, connect, validate, display, actions, accent, delay, pixels, locals,
+      labels: labelsOf(labels),
       background, request, stateful: stateful && !background, remembers: stateful,
     });
     return JSON.stringify({
@@ -993,6 +1034,7 @@
     if (def.delay !== undefined && ports[def.delay] !== "number")
       fail("delay", "expected a numeric duration input");
     return { config, inputs: ports, variadic: groups, locals, roles: inputRoles(ports, locals, stated, components, groups),
+      labels: { inputs: printLabels(def.labels({ config, connected: names }).inputs, ports, components, groups) },
       input_components: components, outputs: {} };
   }
 
@@ -2480,11 +2522,11 @@
         }
         for (const [prefix, { weights, members }] of Object.entries(step.variadic)) {
           if (weights == null || !members.length) continue;
-          const children = members.flatMap((name) => {
+          const children = members.flatMap((name, i) => {
             const port = weights + "." + name;
             if (anchors.input.has(port)) return [];
             return ui.ports({
-              type: "weight", binding: weights, name,
+              type: "weight", binding: weights, name, label: "Input " + (i + 1),
               wired: step.wired.has(port),
             }, { input: port });
           });
@@ -2646,16 +2688,12 @@
         return recoverPorts();
       case "inputs":
         return JSON.stringify(resolveInputs(arg, config, values, dimensions));
-      case "outputs":
-        return JSON.stringify(
-          resolveOutputs(
-            definitions.get(arg).outputs,
-            config,
-            inputShapes(values, declaredInputs),
-            dimensions,
-            connected, feedback,
-          ),
-        );
+      case "outputs": {
+        const { outputs, labels } = definitions.get(arg);
+        const [ports, components] = resolveOutputs(
+          outputs, config, inputShapes(values, declaredInputs), dimensions, connected, feedback);
+        return JSON.stringify([ports, components, printLabels(labels({ config, connected }).outputs, ports, components)]);
+      }
       case "execute":
         return withFreshBuffers(() => JSON.stringify(expose(arg, standalone(arg, config, values))));
       case "previewPlan":
@@ -2683,7 +2721,10 @@
       case "preview": {
         const plan = buildPlan([arg], [{ id: arg, kind: arg, sources: {}, actual: config.inputs, interface: config }]);
         const display = describe(plan.get(arg), false, undefined, 0);
-        if (editorUi) display.port_cap = toolkit.instruments.portCap?.();
+        if (editorUi) {
+          display.port_cap = toolkit.instruments.portCap?.();
+          display.port_label = toolkit.instruments.portLabel;
+        }
         return JSON.stringify(display);
       }
       case "displays":

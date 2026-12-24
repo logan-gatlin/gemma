@@ -10,7 +10,7 @@ const example = () => specimen ??= cut(typeset({
 }), "Characters", [0.12, 0.16, 0.16, 1]);
 
 const { floor, max, min } = Math;
-const sheet = { width: 308, height: 176 }, accent = "#ffd84a";
+const sheet = { width: 340, height: 176 }, accent = "#ffd84a";
 const kinds = ["All", "Characters", "Words", "Lines"], motions = ["Arrive", "Leave"];
 
 const eases = {
@@ -150,29 +150,29 @@ export default {
       ...reached && free ? [grip(end, "shift")] : [],
     ]);
     const listed = ports.progress.connected && Array.isArray(progress), numbers = listed && progress.length;
-    const setting = (key, label, options) => instruments.scaleField(context, key, label, { width: 232, ...options });
-    const range = (key, label, least) => ui.ports(setting(key, label, { format: "integer", min: least, inactive: by === "All" }),
+    const setting = (key, options) => instruments.scaleField(context, key, options);
+    const range = (key, least) => ui.ports(setting(key, { format: "integer", min: least, inactive: by === "All" }),
       { input: key, role: by === "All" ? "optional" : "override" });
     const percent = { format: "percentage", min: 0, max: 1, span: [0, 1] };
     return [ui.row([
       ui.column([
-        ui.ports(ui.labelValue("Elements", preview ? "—" : elements && String(elements.length)), { input: "elements" }),
-        listed ? ui.ports(ui.labelValue("Progress", planned && numbers !== planned.expected ? `${numbers} of ${planned.expected}` : `${numbers} values`), { input: "progress" })
-          : setting("progress", "Progress", percent),
-        ui.column([range("first", "First", 1), range("count", "Count", 0)], { gap: "joined" }),
+        ui.ports(ui.labelValue("", preview ? "—" : elements && String(elements.length)), { input: "elements" }),
+        listed ? ui.ports(ui.labelValue("", planned && numbers !== planned.expected ? `${numbers} of ${planned.expected}` : `${numbers} values`), { input: "progress" })
+          : setting("progress", percent),
+        ui.column([range("first", 1), range("count", 0)], { gap: "joined" }),
         ui.ports(ui.column([
-          setting("shift", "Shift X", { path: [0], pitch: 10 }),
-          setting("shift", "Shift Y", { path: [1], pitch: 10 }),
+          setting("shift", { label: "X", path: [0], pitch: 10 }),
+          setting("shift", { label: "Y", path: [1], pitch: 10 }),
         ], { gap: "joined" }), { input: "shift" }),
         ui.column([
-          setting("rotation", "Rotation", { unit: "°", step: 5, pitch: 5 }),
-          setting("scale", "Scale", { format: "percentage", min: 0, pitch: 0.1 }),
-          setting("opacity", "Opacity", percent),
+          setting("rotation", { unit: "°", step: 5, pitch: 5 }),
+          setting("scale", { format: "percentage", min: 0, pitch: 0.1 }),
+          setting("opacity", percent),
         ], { gap: "joined" }),
       ]),
       ui.column([
-        ui.terminals(face, { outputs: { drawing: "Drawing", elements: "Elements" } }),
-        strip("Pick", "by", kinds),
+        instruments.mount(face, {}, { drawing: sheet.height / 2 - 18, elements: sheet.height / 2 + 18 }),
+        strip("Pick", "by", { ...Object.fromEntries(kinds.map(kind => [kind, kind])), Characters: "Letters" }),
         strip("Motion", "motion", motions),
         strip("Ease", "ease", Object.keys(eases)),
       ]),

@@ -2,13 +2,12 @@ import { choice, gp, input, instruments, number, ui } from "@gemma/core";
 import { nice } from "./panels.js";
 import { lenses, lensFault, lensShape, optics, validClip, validFrame } from "./view.js";
 
-const width = 284;
+const width = 284, fields = 100, ringWidth = width - fields - 7;
 const clamp = (n, min, max) => Math.max(min, Math.min(max, n));
 
 function barrel(context, settings) {
   const key = settings.projection === "Orthographic" ? "height" : "angle";
   const active = settings[key], locked = context.ports[key].connected || !settings.projection;
-  const ringWidth = width - 119;
   const ring = instruments.face(ringWidth, 66, p => {
     const { draw, line, text } = p, mid = ringWidth / 2;
     p.opening(0, 0, ringWidth, 66);
@@ -32,18 +31,17 @@ function barrel(context, settings) {
     p.lip(0, 0, ringWidth, 66);
   });
   if (!locked) ring.cursor("ew-resize").onDrag(ui.action("focus", { key }));
-  const field = (name, label, bounds) => {
+  const field = (name, bounds) => {
     const used = key === name;
-    const reading = instruments.numberFace(context, name, { width: 112, height: 33, inlineEntry: true, ...bounds }, (p, r) => {
-      p.well(0, 0, 112, 33);
-      p.text(9, 21, label, used ? instruments.low : "#8a9d9d", 11, "start");
-      p.number(r.value, { x: 49, width: 54, size: 14, slots: 1, compact: true, color: used ? r.color : "#8a9d9d",
+    const reading = instruments.numberFace(context, name, { width: fields, height: 33, inlineEntry: true, ...bounds }, (p, r) => {
+      p.well(0, 0, fields, 33);
+      p.number(r.value, { x: 10, width: fields - 20, size: 15, slots: 1, compact: true, color: used ? r.color : "#8a9d9d",
         unit: name === "angle" ? "°" : "", entry: r.entry });
     });
     return ui.ports(reading, { input: name, role: used ? "override" : "optional" });
   };
-  return ui.row([ui.column([field("angle", "FOV", { min: 1, max: 179, step: 1 }),
-    field("height", "Span", { min: 0.001 })], { gap: "joined" }), ui.fixed(ringWidth, 66, ring)]);
+  return ui.row([ui.column([field("angle", { min: 1, max: 179, step: 1 }),
+    field("height", { min: 0.001 })], { gap: "joined" }), ui.fixed(ringWidth, 66, ring)]);
 }
 
 function pair(context, key, labels, bounds) {
@@ -73,6 +71,7 @@ export default {
   config: { frame: optics.frame, clip: optics.clip },
   validate: { frame: validFrame, clip: validClip },
   outputs: { lens: lensShape },
+  labels: { inputs: { angle: "View angle", height: "Ortho height" } },
   execute({ inputs, config }) {
     const { projection, angle, height } = inputs, { frame, clip } = config;
     if (lensFault({ lens: projection, angle, height, frame, clip })) return null;
@@ -81,7 +80,7 @@ export default {
   actions: {
     focus({ start, data: { key }, dx, shift }) {
       if (!dx) return {};
-      const travel = dx * (width - 119) / (75 * 0.55) / (shift ? 10 : 1);
+      const travel = dx * ringWidth / (75 * 0.55) / (shift ? 10 : 1);
       if (key === "angle") return { angle: clamp(Math.round((start.angle - travel * 10) * 10) / 10, 1, 179) };
       return { height: Math.max(0.001, Number((start.height - travel * nice(start.height / 5)).toPrecision(5))) };
     },

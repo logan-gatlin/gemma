@@ -9,6 +9,7 @@ export default {
   </svg>`,
   inputs: { value: number(), min: input(number(), 0), max: input(number(), 1) },
   outputs: { value: number() },
+  labels: { outputs: { value: "Result" } },
   execute({ inputs: { value, min, max } }) {
     if (value == null || min == null || max == null) return { value: null };
     return { value: Math.max(Math.min(min, max), Math.min(value, Math.max(min, max))) };

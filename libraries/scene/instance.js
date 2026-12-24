@@ -4,7 +4,7 @@ import { pan } from "@gemma/graphics/board.js";
 import { placed } from "@gemma/motion/elements.js";
 import { arrangeCopies, copiesOf, holds, isMesh, makeCopies } from "./copies.js";
 import { home, look, screen } from "./copies-screen.js";
-import { fields, glass, letters, name, reading } from "./rows.js";
+import { fields, glass, letters, reading } from "./rows.js";
 import { previewBox } from "./primitives.js";
 
 const places = Array.from({ length: 9 }, (_, i) => [(i % 3 - 1) * 1.6, 0, (Math.floor(i / 3) - 1) * 1.6]);
@@ -52,6 +52,7 @@ export default {
     view: value => Array.isArray(value) && value.length === 2 && value.every(Number.isFinite) && Math.abs(value[1]) <= 90,
   },
   outputs: ({ shapes, connected }) => ({ copies: connected.includes("original") ? copiesOf(shapes.original) : drawing() }),
+  labels: { inputs: { amount: "Strength" } },
   pixels: ["original"],
   execute({ inputs, config, connected }) {
     return { copies: missing(inputs, connected) ? null : makeCopies(inputs, config) };
@@ -65,29 +66,29 @@ export default {
     const lacks = missing(shown, connected), made = lacks ? { fault: "No " + lacks } : arrangeCopies(shown, config);
 
     const flat = original && !isMesh(original), many = Array.isArray(amount);
-    const row = (key, label, cells) => ui.ports(ui.row([name(label), ...cells]), { input: key });
-    const told = (key, hint, text) => row(key, key[0].toUpperCase() + key.slice(1),
-      [reading(wide, !ports[key].connected ? hint : values[key] == null ? "—" : text(values[key]), values[key] != null)]);
-    const strip = (label, key, options) => ui.select(key, { options, label, color: instruments.amber, wrap: false });
+    const row = (key, cells) => ui.ports(ui.row(cells), { input: key });
+    const told = (key, hint, text) => ui.ports(reading(
+      !ports[key].connected ? hint : values[key] == null ? "—" : text(values[key]), values[key] != null, wide), { input: key });
+    const strip = (label, key, options, labels = options) => ui.select(key, { options, labels, label, color: instruments.amber, wrap: false });
     const count = (n, one) => n.toLocaleString("en") + " " + one + (n === 1 ? "" : "s");
     return [ui.row([
       ui.column([
         told("original", "Drawing or mesh", value => isMesh(value) ? "Mesh, " + count(value.vertices / 3, "triangle") : "Drawing"),
         told("elements", "Places", value => count(value.length, "place")),
-        many ? row("amount", "Amount", [bars(amount)])
-          : instruments.scaleField(context, "amount", "Amount", { width: 319, step: 0.01, span: [0, 1] }),
+        many ? row("amount", [bars(amount)])
+          : instruments.scaleField(context, "amount", { width: wide, step: 0.01, span: [0, 1] }),
         ui.column([
-          ui.column([letters([0, 1, 2]), row("move", "Move", fields(context, "move", [0, 1, flat ? null : 2]))], { gap: "tight" }),
-          row("turn", "Turn", fields(context, "turn", [0, 1, 2])),
-          row("scale", "Scale", fields(context, "scale", [0, 1, flat ? null : 2])),
+          ui.column([letters([0, 1, 2]), row("move", fields(context, "move", [0, 1, flat ? null : 2]))], { gap: "tight" }),
+          row("turn", fields(context, "turn", [0, 1, 2])),
+          row("scale", fields(context, "scale", [0, 1, flat ? null : 2])),
         ], { gap: "normal" }),
-        row("color", "Color", [ui.fill({ width: 80, height: 28 }, pan(color && [...color.slice(0, 3), color[3] ?? 1].map(n => max(0, min(1, n)))))]),
-        instruments.scaleField(context, "opacity", "Opacity", { width: 319, format: "percentage", min: 0, max: 1, span: [0, 1] }),
+        row("color", [ui.fill({ width: wide, height: 28 }, pan(color && [...color.slice(0, 3), color[3] ?? 1].map(n => max(0, min(1, n)))))]),
+        instruments.scaleField(context, "opacity", { width: wide, format: "percentage", min: 0, max: 1, span: [0, 1] }),
       ]),
       ui.column([
         ui.ports(screen(shown, made, config, context.output("copies"), ports.amount.connected, preview), { output: "copies" }),
         strip("Held at", "held", holds),
-        strip("Pose at", "pose", ["0", "1"]),
+        strip("Full at", "pose", ["0", "1"], ["Strength 0", "Strength 1"]),
         strip("Ease", "ease", ["Linear", "Smooth"]),
       ]),
     ], { gap: "section", align: "start" })];

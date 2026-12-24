@@ -8,6 +8,7 @@ export function detector(name, shape, test, description, icon, edge = "change") 
     inputs: { value: shape, width: input(number(), 100) },
     validate: { width: n => Number.isFinite(n) && n > 0 },
     outputs: { value: boolean() },
+    labels: { inputs: { width: "Pulse length", ...(edge !== "change" && { value: "Signal" }) }, outputs: { value: "Pulse" } },
     execute({ inputs, previous, changed, tick, ticksForMs, saveState, recordTrace }) {
       let until = previous?.state ?? 0;
       if (changed("value") && test(previous.inputs.value, inputs.value)) {

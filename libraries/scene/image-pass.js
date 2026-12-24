@@ -24,10 +24,10 @@ function parameters(source) {
       continue;
     }
     if (!/\/\/\s*@input\s*$/.test(line)) continue;
-    const match = /^\s*var\s*<\s*private\s*>\s+([A-Za-z_]\w*)\s*:\s*(f32|vec[234]f)\s*(?:=[^;]*)?;\s*\/\//.exec(line);
+    const match = /^\s*var\s*<\s*private\s*>\s+([A-Za-z_]\w*)\s*:\s*(f32|vec[234]f)\s*(?:=([^;]*))?;\s*\/\//.exec(line);
     if (!match) throw "Mark a private f32 or vector declaration with // @input";
-    const [, name, type] = match;
-    fields.push({ name, type, shape: type === "f32" ? number() : vector(Number(type[3])) });
+    const [, name, type, initial] = match;
+    fields.push({ name, type, initial: initial?.trim() || "0", shape: type === "f32" ? number() : vector(Number(type[3])) });
   }
   const used = new Set();
   for (const { name } of fields) {
@@ -52,6 +52,7 @@ export default {
     return { image: texture(), source: input(string(), config.source), ...Object.fromEntries(values) };
   },
   outputs: { result: texture() },
+  labels: { inputs: { source: "WGSL code" } },
   pixels: ["result"],
   execute({ config, inputs, connected }) {
     const { image, source } = inputs;
@@ -77,13 +78,14 @@ export default {
     return { result: pass({ width, height, code: source, images, implicitImages: 1, settings, initialize,
       preview: panelView }) };
   },
-  display({ config, ports, output }) {
-    const code = ports.source.connected ? ui.labelValue("WGSL", "Wired")
-      : ui.textEditor("source", { label: "WGSL", language: "wgsl", validation });
+  display(context) {
+    const { config, ports, output } = context;
+    const reading = ({ name, initial, image }) => ports[name].connected ? ui.readout(ui.input(name))
+      : ui.labelValue("", image ? null : initial);
     return [
       ui.ports(instruments.picturePanel(output("result"), ports.image.value ? "Waiting for input" : "No image"), { input: "image", output: "result" }),
-      ui.ports(code, { input: "source" }),
-      ...parameters(config.source).map(({ name, type }) => ui.ports(ui.labelValue(name, type), { input: name })),
+      instruments.program(context, "source", validation),
+      ...parameters(config.source).map(field => ui.ports(reading(field), { input: field.name })),
     ];
   },
 };

@@ -11,6 +11,7 @@ export default {
   stateful: true,
   inputs: { value: any() },
   outputs: ({ shapes }) => ({ value: shapes.value }),
+  labels: { outputs: { value: "Previous" } },
   execute({ previous, changed }) {
     return { value: changed("value") ? previous.inputs.value : previous?.outputs.value ?? null };
   },

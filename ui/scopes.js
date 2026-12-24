@@ -109,7 +109,7 @@ function scopes(pathPoint) {
   function changeScope(history, input, output, edge) {
     const { screen, mint, amber, low } = instruments;
     const { now, span, points } = history ?? { now: 0, span: 4, points: [[0, input, output]] };
-    const left = 42, right = 218, start = now - span;
+    const left = edge === "change" ? 14 : 34, right = 198, start = now - span;
     const x = time => Math.max(left, Math.min(right, left + (time - start) / span * (right - left)));
     let first = 0;
     while (first + 1 < points.length && points[first + 1][0] <= start) first++;
@@ -123,8 +123,7 @@ function scopes(pathPoint) {
     }
     return screen(116, p => {
       p.graticule(left, 13, right, 89, 8, 4);
-      function channel(index, center, label, color) {
-        p.text(22, center + 4, label, color, 11);
+      function channel(index, center, color) {
         const y = value => {
           if (typeof value === "boolean") return center + (value ? -12 : 12);
           if (!Number.isFinite(value)) return center;
@@ -144,8 +143,8 @@ function scopes(pathPoint) {
         p.trace(path + 'H' + right, color, 2.1);
         p.draw.circle(right, level, 3, { fill: color });
       }
-      channel(1, p.input(30), "IN", mint);
-      channel(2, p.output(72), "OUT", "#ffda50");
+      channel(1, p.input(30), mint);
+      channel(2, p.output(72), "#ffda50");
       const rise = edge === "rise";
       if (rise || edge === "fall") {
         const sign = rise ? 1 : -1;
@@ -157,12 +156,12 @@ function scopes(pathPoint) {
           if (r > 1) marks += `M${pathPoint(at - r, 30 + 0.9 * r * sign)}h${2 * r}l${-r} ${-1.8 * r * sign}Z`;
         });
         if (marks) p.draw.path(marks, { fill: amber });
-        p.path(rise ? "M15 53h7v-11h7M18.5 48.5l3.5-3.5 3.5 3.5" : "M15 42h7v11h7M18.5 46.5l3.5 3.5 3.5-3.5", amber, 1.7);
+        p.path(rise ? "M9 53h7v-11h7M12.5 48.5l3.5-3.5 3.5 3.5" : "M9 42h7v11h7M12.5 46.5l3.5 3.5 3.5-3.5", amber, 1.7);
       }
       p.text(left, 106, "−" + span + "s", low, 11, "start", 38, false);
       p.text((left + right) / 2, 106, "−" + span / 2 + "s", low, 11, "middle", 38, false);
       p.text(right, 106, "Now", low, 11, "end", 38, false);
-    }, 232);
+    });
   }
 
   const chamber = [[-26, -37], [26, -37], [26, -26], [23, -20], [2, -2], [-2, -2], [-23, -20], [-26, -26]];
@@ -311,8 +310,8 @@ function scopes(pathPoint) {
       const remaining = context.output("remaining");
       const reading = value == null ? "--:--:--.---" : text + unit;
       if (remaining != null && !entry) {
-        p.text(16, 25, "SET", low, 13, "start");
-        p.text(56, 25, reading, color, 13, "start", 140);
+        p.text(16, 25, "TIME LEFT", color, 13, "start");
+        p.text(92, 25, "of " + reading, low, 13, "start", 114);
       } else {
         p.text(16, 25, "ALARM", low, 13, "start");
         p.line(73, status, 198, status, "#395152");
@@ -332,9 +331,9 @@ function scopes(pathPoint) {
     return ui.ports(ui.ports(setting, { input: "time", output: "remaining" }), { output: "value", at: status / clock.height });
   }
 
-  function pendulum(level, rate) {
+  function pendulum(level, rate, phase) {
     const { face, ink } = instruments;
-    const width = 212, height = 144, x = width / 2, pivot = 18, reach = 0.6;
+    const width = 212, height = 178, x = width / 2, pivot = 18, reach = 0.6;
     return ui.fixed(width, height, face(width, height, p => {
       const { draw, line, path } = p, { linear } = gp;
       const at = (angle, radius, across = 0) => [
@@ -351,6 +350,12 @@ function scopes(pathPoint) {
         marks += `M${pathPoint(...at(a, scale - (i % 5 ? 5 : 10)))}L${pathPoint(...at(a, scale))}`;
       }
       path(marks, "#59584f", 1.4);
+      let trail = "";
+      for (let i = 0; i <= 40; i++) {
+        const value = (1 - Math.cos(2 * Math.PI * (phase - i / 28))) / 2;
+        trail += (i ? "L" : "M") + pathPoint(at(angle(value), scale)[0], pivot + scale + 6 + i * 0.95);
+      }
+      if (Number.isFinite(phase)) path(trail, "#c62d18", 1.6);
       for (const value of [0, 1]) {
         const [tx, ty] = at(angle(value) * 1.24, scale - 5);
         p.text(tx, ty + 6, String(value), ink, 18);

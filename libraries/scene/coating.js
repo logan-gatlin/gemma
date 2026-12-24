@@ -1,7 +1,7 @@
 import { choice, input, instruments, number, role, texture, ui, union, vector } from "@gemma/core";
 import { pan } from "@gemma/graphics/board.js";
 import { coating, shaderShape } from "./material.js";
-import { name, reading } from "./rows.js";
+import { reading } from "./rows.js";
 
 export default {
   name: "Material",
@@ -24,6 +24,7 @@ export default {
     };
   },
   outputs: { material: coating },
+  labels: { inputs: { metal: "Metalness" } },
   pixels: false,
   execute({ config, inputs, connected }) {
     const { tint, image, shader, roughness, metal, environment } = inputs;
@@ -40,13 +41,13 @@ export default {
     const color = tint.value ?? [1, 1, 1];
     return [
       instruments.bank("finish", ["Matte", "Physical"]),
-      ui.ports(ui.row([name("Tint"), ui.fixed(152, 28, pan([...color.slice(0, 3), color[3] ?? 1]))]), { input: "tint" }),
-      ui.ports(ui.row([name("Image"), reading(152, size ? size.width + " × " + size.height : "Solid", !!size)]),
+      ui.ports(ui.field(pan([...color.slice(0, 3), color[3] ?? 1])), { input: "tint" }),
+      ui.ports(reading(size ? size.width + " × " + size.height : "Solid", !!size),
         { input: "image", output: "material" }),
-      ui.ports(ui.row([name("Shader"), reading(152, shader.value ? "Surface" : "Scene", !!shader.value)]), { input: "shader" }),
-      ...(ports.roughness ? [ui.number("roughness", { label: "Roughness", format: "percentage", min: 0, max: 1 })] : []),
-      ...(ports.metal ? [ui.number("metal", { label: "Metalness", format: "percentage", min: 0, max: 1 })] : []),
-      ...(ports.environment ? [ui.ports(ui.labelValue("Environment", ports.environment.value ? "Panorama" : "—"), { input: "environment" })] : []),
+      ui.ports(reading(shader.value ? "WGSL code" : "Lit by scene", !!shader.value), { input: "shader" }),
+      ...(ports.roughness ? [ui.number("roughness", { format: "percentage", min: 0, max: 1 })] : []),
+      ...(ports.metal ? [ui.number("metal", { format: "percentage", min: 0, max: 1 })] : []),
+      ...(ports.environment ? [ui.ports(reading(ports.environment.value ? "Panorama" : "—", !!ports.environment.value), { input: "environment" })] : []),
       instruments.bank("alpha", ["Cutout", "Blend"]),
     ];
   },

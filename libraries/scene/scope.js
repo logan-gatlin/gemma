@@ -2,20 +2,20 @@ import { gp, instruments, transforms, ui } from "@gemma/core";
 import { project } from "./stage.js";
 import { coordinates, mark, point, sizes, windowHeight } from "./table.js";
 
-export const width = 254;
+export const scopeWidth = 254;
 const height = 150, square = 16;
 
-export function scope({ frames, names = [], mechanism, before = [], after = [], kind, editable, solid, result, count, label, fault }) {
+export function scope({ width = scopeWidth, frames, mechanism, before = [], after = [], kind, editable, solid, result, count, label, fault }) {
   const view = solid ? v => project(v.length === 2 ? [...v, 0] : v) : v => [v[0], -v[1]];
   const axes = t => solid ? transforms.solid(t) : t, keys = solid ? ["x", "y", "z"] : ["x", "y"];
   const tips = t => keys.map(key => axes(t)[key].map((n, i) => n + axes(t).origin[i]));
-  const left = names.length ? 62 : 8, foot = 24, half = [(width - 8 - left) / 2, (height - 8 - foot) / 2];
+  const left = 8, foot = 24, half = [(width - 8 - left) / 2, (height - 8 - foot) / 2];
   const middle = [left + half[0], 8 + half[1]];
   const all = [...frames.flatMap(({ of }) => [of.origin, ...tips(of)]), ...before, ...after].map(view);
   const need = all.reduce((n, [x, y]) => Math.max(n, Math.abs(x) * square / half[0], Math.abs(y) * square / half[1]), 0);
   const size = !need ? (editable ? 0.5 : 1) : sizes.find(n => n >= need * (1 - 1e-9) && n >= (editable ? 0.5 : 1e-3)) ?? sizes.at(-1);
   const px = v => { const [x, y] = view(v); return [middle[0] + x / size * square, middle[1] + y / size * square]; };
-  const tall = height + 6 + windowHeight;
+  const window = height + 6, tall = count ? window + windowHeight : height;
 
   const screen = instruments.face(width, tall, p => {
     const { draw, path, line, text } = p;
@@ -66,8 +66,7 @@ export function scope({ frames, names = [], mechanism, before = [], after = [], 
       }
     }
     if (all.length) text(12, height - 11, mark(size) + " per square", instruments.low, 11, "start");
-    for (const [y, name, color = instruments.low] of names) text(12, y + 4, name, color, 12, "start");
-    coordinates(p, height + 6, result, count, { label, fault });
+    if (count) coordinates(p, window, result, count, { label, fault });
   });
   const board = gp.div().relative().sizeFull().child(screen.absolute().inset(0));
   if (editable && before.length) {
@@ -75,5 +74,5 @@ export function scope({ frames, names = [], mechanism, before = [], after = [], 
     board.child(gp.div().absolute().left(x - 12).top(y - 12).size(24).cursor("grab")
       .onDrag(ui.action("move", { unit: 24 * size / square, solid })));
   }
-  return { face: ui.fixed(width, tall, board), screen: height / 2 / tall, window: (height + 6 + windowHeight / 2) / tall, at: y => y / tall };
+  return { board, face: ui.fixed(width, tall, board), tall, window: (window + windowHeight / 2) / tall, at: y => y / tall };
 }

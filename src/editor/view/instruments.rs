@@ -282,25 +282,25 @@ fn engrave(window: &mut Window, center: Pos, height: Pixels, scale: f32) {
 pub(super) fn separators(
     scale: f32,
     inset: f32,
-    has_issues: bool,
+    lines: [Option<Pixels>; 2],
     height: Pixels,
     seams: &[Seam],
 ) -> Vec<AnyElement> {
     let parts = parts(height, seams);
     let last = parts.len() - 1;
     let solid = parts.iter().enumerate().map(|(i, &(top, bottom))| {
-        let top = top + px(if i == 0 { 12. } else { 6. });
+        let top = top + px(if i == 0 { HEADER + 5. } else { 6. });
         let bottom = bottom - px(if i == last { 15. } else { 6. });
-        (top, bottom, has_issues && i == 0)
+        (top, bottom)
     });
     let trays = seams
         .iter()
-        .map(|seam| (seam.top + px(11.), seam.lip - px(7.), false));
+        .map(|seam| (seam.top + px(11.), seam.lip - px(7.)));
     solid
         .chain(trays)
-        .filter(|(top, bottom, _)| bottom > top)
-        .map(|(top, bottom, issues)| {
-            grooves(scale, inset, issues)
+        .filter(|(top, bottom)| bottom > top)
+        .map(|(top, bottom)| {
+            grooves(scale, inset, lines)
                 .top(top * scale)
                 .h((bottom - top) * scale)
                 .into_any_element()
@@ -308,26 +308,24 @@ pub(super) fn separators(
         .collect()
 }
 
-fn grooves(scale: f32, inset: f32, has_issues: bool) -> Part<gpui::Canvas<()>> {
-    let gap = PORT_DIVIDER - inset;
+fn grooves(scale: f32, inset: f32, lines: [Option<Pixels>; 2]) -> Part<gpui::Canvas<()>> {
     drawing(scale, move |bounds, scale, window| {
         let dpi = window.scale_factor();
-        let offset = px(PORT_RADIUS * scale + (gap * scale * dpi).round() / dpi);
-        let left = point(bounds.left() + offset, bounds.center().y);
-        let right = point(bounds.right() - offset, bounds.center().y);
-        let height = bounds.size.height;
-        engrave(window, left, height, scale);
-        let skip = if has_issues {
-            px((HEADER + 5. - 12.) * scale)
-        } else {
-            px(0.)
+        let offset = |line: Pixels| {
+            let gap = f32::from(line) - inset;
+            px(PORT_RADIUS * scale + (gap * scale * dpi).round() / dpi)
         };
-        engrave(
-            window,
-            point(right.x, right.y + skip * 0.5),
-            height - skip,
-            scale,
-        );
+        let [left, right] = lines.map(|line| line.map(offset));
+        let left = left.map(|at| bounds.left() + at);
+        let right = right.map(|at| bounds.right() - at);
+        for x in left.into_iter().chain(right) {
+            engrave(
+                window,
+                point(x, bounds.center().y),
+                bounds.size.height,
+                scale,
+            );
+        }
     })
     .absolute()
     .left(px((inset - PORT_RADIUS) * scale))

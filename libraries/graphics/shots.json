@@ -9,21 +9,25 @@
   "mix": {
     "alpha": {"inputs": {"in0": {"node": "color", "port": "color", "config": {"color": [1, 0, 0], "alpha": true, "opacity": 0.5}}, "in1": [0, 0, 1]}, "open": true},
     "transparent": {"inputs": {"in0": {"node": "color", "port": "color", "config": {"color": [1, 0, 0], "alpha": true, "opacity": 0}}, "in1": {"node": "color", "port": "color", "config": {"color": [0, 1, 0], "alpha": true, "opacity": 0.5}}}, "open": true},
-    "wired": {"inputs": {"in0": [1, 0.2, 0.1], "in1": [0.1, 0.3, 1]}}
+    "wired": {"inputs": {"in0": [1, 0.2, 0.1], "in1": [0.1, 0.3, 1]}},
+    "open": {"inputs": {"in0": [1, 0.2, 0.1], "in1": [0.1, 0.3, 1]}, "open": true}
   },
   "composite": {
     "multiply": {"config": {"mode": "Multiply", "opacity": 0.35}},
     "wired": {"config": {"mode": "Add"}, "inputs": {"opacity": 0.75}},
-    "beyond": {"inputs": {"opacity": -1234567.891}}
+    "beyond": {"inputs": {"opacity": -1234567.891}},
+    "pictures": {"config": {"opacity": 0.8}, "inputs": {"foreground": {"node": "cel", "port": "image", "config": {"width": 1440}, "inputs": {"drawing0": {"node": "paint", "port": "drawing", "config": {"width": 0}, "inputs": {"path": {"node": "shape", "port": "path", "config": {"shape": "polygon", "width": 700, "height": 700, "sides": 5, "corner": 60}}, "fill0": [1, 0.8, 0.2]}}}}, "background": {"node": "cel", "port": "image", "config": {"width": 1440}, "inputs": {"drawing0": {"node": "paint", "port": "drawing", "config": {"width": 0}, "inputs": {"path": {"node": "shape", "port": "path", "config": {"width": 1920, "height": 1080}}, "fill0": [0.1, 0.25, 0.6], "fill1": [0.85, 0.35, 0.5]}}}}}}
   },
   "image": {
     "cutout": {"config": {"path": "tests/images/cutout.png"}, "at": 0.5},
+    "open": {"config": {"path": "tests/images/cutout.png"}, "open": true, "at": 0.5},
     "upright": {"config": {"path": "tests/images/turned-6.jpg"}, "open": true, "at": 0.5}
   },
   "mask": {
     "luminance": {"config": {"channel": "Luminance", "invert": true, "feather": 24}},
     "wired": {"inputs": {"feather": 12.5}},
-    "long": {"config": {"feather": 123456.789}}
+    "long": {"config": {"feather": 123456.789}},
+    "pictures": {"config": {"feather": 24}, "inputs": {"image": {"node": "cel", "port": "image", "config": {"width": 1440}, "inputs": {"drawing0": {"node": "paint", "port": "drawing", "config": {"width": 0}, "inputs": {"path": {"node": "shape", "port": "path", "config": {"width": 1920, "height": 1080}}, "fill0": [0.1, 0.25, 0.6], "fill1": [0.85, 0.35, 0.5]}}}}, "mask": {"node": "cel", "port": "image", "config": {"width": 1440}, "inputs": {"drawing0": {"node": "paint", "port": "drawing", "config": {"width": 0}, "inputs": {"path": {"node": "shape", "port": "path", "config": {"shape": "ellipse", "width": 760, "height": 760}}, "fill0": [1, 1, 1]}}}}}}
   },
   "remove-background": {
     "cutout": {"inputs": {"image": {"node": "@gemma/graphics#image", "port": "image", "config": {"path": "tests/images/figure.png"}}}, "at": 0.5},

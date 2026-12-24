@@ -1,4 +1,4 @@
-import { gp, instruments, ui } from "@gemma/core";
+import { instruments, ui } from "@gemma/core";
 import { projectLine, trim, unproject } from "./view.js";
 
 export const finderSize = { width: 284, height: 158 };
@@ -96,14 +96,11 @@ export function finder(p, camera, { x = 0, y = 0, width, height, margin = 12, fa
 }
 
 export const legend = "#424b50";
-export const caption = (name, y) => gp.column().absolute().left(0).top(y - 14).height(28).justifyCenter()
-  .children(name.split("\n").map(line => gp.row().height(15).child(gp.text(line).fontSize(13).color(legend))));
-
-export function shut(input, label) {
+export function shut(input) {
   const width = 174, height = 28;
   const window = instruments.face(width, height, p => {
     p.well(0, 0, width, height);
     p.shutter(3, 3, width - 6, height - 6, { slat: 5.5 });
   });
-  return ui.ports(ui.fill({ width, height, label }, window), { input, role: "optional" });
+  return ui.ports(ui.fill({ width, height }, window), { input, role: "optional" });
 }

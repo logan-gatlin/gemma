@@ -865,6 +865,7 @@ impl Editor {
                     &t.display.widgets,
                     &HashSet::new(),
                     &t.metadata.name,
+                    &t.display.port_label.unwrap_or_default(),
                     &|label, role| self.typography.width(label, role),
                 )
                 .with_housing(t.metadata.housing);
@@ -990,6 +991,7 @@ impl Editor {
             self.measure_layout |= layout.needs_measurement();
             self.crowded |= lay_out(&mut self.layouts, id.clone(), layout);
         }
+        let print = self.print();
         for group in &self.worker.snapshot.graph.groups {
             let spare = |input, caption| Some(layout::Spare { input, caption });
             for (id, title, window, spare) in [
@@ -1012,11 +1014,17 @@ impl Editor {
                 }
                 let spec = &self.worker.snapshot.interfaces[&id];
                 let width = |label: &str, role| self.typography.width(label, role);
-                let mut layout = CardLayout::terminals(spec, title, window, spare, &width);
+                let mut layout = CardLayout::terminals(spec, title, window, spare, &print, &width);
                 self.cables.reserve_rows(&id, &mut layout);
                 self.crowded |= lay_out(&mut self.layouts, id, layout);
             }
         }
+    }
+
+    fn print(&self) -> layout::Print {
+        let mut kinds = self.worker.library.values();
+        let print = kinds.find_map(|kind| kind.display.port_label);
+        print.unwrap_or_default()
     }
 
     fn widgets(&self, id: &str) -> &[display::Widget] {
@@ -1033,10 +1041,12 @@ impl Editor {
         let definition = self.worker.library.get(&node.kind);
         let title = definition.map_or(node.kind.as_str(), |t| t.metadata.name.as_str());
         let housing = definition.map(|t| t.metadata.housing).unwrap_or_default();
+        let print = self.print();
         let openings: layout::Openings = openings.into();
         let width = |label: &str, role| self.typography.width(label, role);
         let widgets = self.widgets(&node.id);
-        CardLayout::measured(&node.id, spec, widgets, openings, title, &width).with_housing(housing)
+        CardLayout::measured(&node.id, spec, widgets, openings, title, &print, &width)
+            .with_housing(housing)
     }
 
     fn shut_card(&self, id: &str) -> Option<CardLayout> {

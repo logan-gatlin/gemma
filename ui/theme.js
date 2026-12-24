@@ -1,5 +1,9 @@
 const nodeCorners = Object.freeze({ display: 8, control: 4, detail: 2 });
 
+const portLabel = Object.freeze({
+  size: 11.5, line: 13, weight: 500, ink: 0x424b50, lit: 0x105ea2, gap: 4, room: 72, fade: [0.2, 0.4],
+});
+
 const theme = Object.freeze({
   primary: { fill: "#75baff", hover: "#98ccff", ink: "#101216" },
   secondary: { fill: "#2d333e", hover: "#404957", ink: "#f1f4fa" },

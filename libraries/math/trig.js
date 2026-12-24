@@ -38,6 +38,7 @@ export default {
   </svg>`,
   inputs: { value: number(), function: input(choice(...names), "sin"), unit: input(choice(...units), "Radians") },
   outputs: { value: number() },
+  labels: { inputs: { value: "Angle", unit: "Angle unit" }, outputs: { value: "Result" } },
   execute({ inputs: { value, function: name, unit } }) {
     if (value === null || name === null || unit === null) return null;
     return { value: sample(name, value, unit) };

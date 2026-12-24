@@ -10,6 +10,7 @@ use gpui::{
     AnyElement, App, AvailableSpace, Element, ElementId, GlobalElementId, InspectorElementId,
     LayoutId, MouseMoveEvent, Size,
 };
+use gpui_component::ActiveTheme;
 use lyon_tessellation::path::Path;
 use std::{cell::RefCell, rc::Rc, time::Instant};
 use svgtypes::SimplePathSegment as Segment;
@@ -126,6 +127,14 @@ impl Tree<'_> {
         let scale = self.scale;
         let mut el = div();
         *el.style() = part.style.project(scale);
+        if let Some(text) = &mut el.style().text
+            && text
+                .font_family
+                .as_ref()
+                .is_some_and(|name| name == "monospace")
+        {
+            text.font_family = Some(cx.theme().mono_font_family.clone());
+        }
         if root {
             el.style()
                 .size

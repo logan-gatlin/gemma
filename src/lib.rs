@@ -326,6 +326,14 @@ pub enum Role {
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Labels {
+    #[serde(default)]
+    pub inputs: std::collections::BTreeMap<String, String>,
+    #[serde(default)]
+    pub outputs: std::collections::BTreeMap<String, String>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Interface {
     #[serde(skip)]
     pub retained_type: Option<Shape>,
@@ -336,6 +344,8 @@ pub struct Interface {
     pub input_components: Components,
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub roles: std::collections::BTreeMap<String, Role>,
+    #[serde(default)]
+    pub labels: Labels,
     #[serde(default)]
     pub output_components: Components,
     pub inputs: Ports,
@@ -351,6 +361,15 @@ impl Interface {
                 && group.members.len() > group.min
                 && group.members.iter().any(|n| n == name)
         })
+    }
+
+    pub fn label<'a>(&'a self, input: bool, port: &'a str) -> &'a str {
+        let labels = if input {
+            &self.labels.inputs
+        } else {
+            &self.labels.outputs
+        };
+        labels.get(port).map_or(port, String::as_str)
     }
 
     pub fn role(&self, input: &str) -> Role {

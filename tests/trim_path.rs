@@ -701,8 +701,8 @@ fn the_faces_say_what_they_have_and_what_is_missing() {
     for (graph, shown, hidden) in [
         (null(&trim), "No path", "In turn"),
         (null(&sample), "No path", "Too large"),
-        (track(&trim, json!({}), "line"), "Offset", "In turn"),
-        (track(&trim, json!({"end":0}), "ring"), "Offset", "No path"),
+        (track(&trim, json!({}), "line"), "", "In turn"),
+        (track(&trim, json!({"end":0}), "ring"), "", "No path"),
         (track(&trim, json!({}), "two"), "In turn", "No path"),
         (
             track(&trim, json!({"contours":"together"}), "two"),
@@ -711,7 +711,7 @@ fn the_faces_say_what_they_have_and_what_is_missing() {
         ),
         (track(&sample, json!({"at":0.25}), "ring"), "300", "No path"),
         (track(&sample, json!({"at":1}), "two"), "700", "No path"),
-        (far(&trim), "Offset", "No path"),
+        (far(&trim), "", "No path"),
         (far(&sample), "Too large", "No path"),
     ] {
         let face = Hand::new(graph).face().to_string();

@@ -12,10 +12,10 @@ export default {
     if (a == null || b == null || mode == null) return null;
     return { result: mode === "Add" ? a + b : a - b };
   },
-  display(context) {
-    const inputs = instruments.numberRows(context, [["a", "A"], ["b", "B"]]);
+  display() {
     return [
-      inputs,
+      ui.number("a"),
+      ui.number("b"),
       instruments.bank("mode", ["Add", "Subtract"]),
       ui.readout(ui.output("result"), { label: "Result" }),
     ];

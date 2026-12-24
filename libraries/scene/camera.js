@@ -1,11 +1,11 @@
 import { choice, gp, input, instruments, number, role, transform, ui, union, vector } from "@gemma/core";
-import { box, caption, crop, finder, finderSize, legend, nice, polyline } from "./panels.js";
+import { box, crop, finder, finderSize, legend, nice, polyline } from "./panels.js";
 import { aim, cameraFault, cameraShape, createCamera, lenses, lensFault, lensShape, optics, validClip, validFrame } from "./view.js";
 
 const { ink } = instruments;
 const axes = ["x", "y", "z"], places = ["eye", "target"];
-const width = 304, glass = finderSize.height;
-const board = 168, plan = 64, heights = plan + board + 6, rail = width - heights, half = board / 2, throwOf = half - 14;
+const { width, height: glass } = finderSize;
+const board = 168, rail = 66, heights = width - rail, plan = heights - 6, half = board / 2, throwOf = half - 14;
 const titles = { eye: "Eye", target: "Target", up: "Up" }, jacks = { eye: 18, target: 59 };
 const rods = { eye: heights + 18, target: heights + 48 }, grip = 28;
 const closest = 0.001;
@@ -127,28 +127,24 @@ function rider(p, x, y, key, driven) {
 function table(settings, camera, config, connected) {
   const least = fit(settings), reach = Math.max(config.reach, least);
   const scale = throwOf / reach, units = nice(reach / 5), step = units * scale;
-  const center = [plan + half, half];
+  const center = [plan / 2, half];
   const px = n => Math.round(100 * clamp(n * scale, -throwOf, throwOf)) / 100;
   const sheet = instruments.face(width, board, p => {
     const { draw, path, text, line } = p;
-    const left = (plan - 6 - step) / 2;
-    path(`M${left} 101v6h${step}v-6`, legend, 1.5);
-    text(29, 124, instruments.formatNumber("default", units, { compact: true }).text + " / div", legend, 12, "middle", 58);
-    for (const [x, w, columns] of [[plan, board, true], [heights, rail, false]]) {
+    for (const [x, w, columns] of [[0, plan, true], [heights, rail, false]]) {
       p.opening(x, 0, w, board, { fill: "#f6f3e6" });
       let grid = "";
-      for (let i = -Math.floor(half / step); i <= half / step; i++) {
-        if (!i) continue;
-        grid += `M${x + 1.5} ${half + i * step}h${w - 3}`;
-        if (columns) grid += `M${center[0] + i * step} 1.5v${board - 3}`;
+      for (let i = 1; i <= center[0] / step; i++) for (const side of [-i, i]) {
+        if (i <= half / step) grid += `M${x + 1.5} ${half + side * step}h${w - 3}`;
+        if (columns) grid += `M${center[0] + side * step} 1.5v${board - 3}`;
       }
       path(grid, "#b9cbc6", 0.8);
     }
     const [x, y, z] = ["#a53527", "#17623a", "#19538e"];
-    line(plan + 2, half, plan + board - 2, half, x, 1.2);
+    line(2, half, plan - 2, half, x, 1.2);
     line(center[0], 2, center[0], board - 2, z, 1.2);
     line(heights + 2, half, width - 2, half, y, 1.2);
-    text(plan + board - 9, half - 5, "X", x, 12);
+    text(plan - 9, half - 5, "X", x, 12);
     text(center[0] + 8, board - 6, "Z", z, 12);
     text(heights + rail / 2, 15, "Y", y, 12);
     if (camera) {
@@ -158,7 +154,7 @@ function table(settings, camera, config, connected) {
       const at = (depth, side) => [0, 2].map((i, k) =>
         center[k] + (eye[i] + forward[i] * depth + right[i] * side) * scale);
       const start = angle ? 0 : wide;
-      const field = crop([at(0, -start), at(depth, -wide), at(depth, wide), at(0, start)], box(plan + 2, 2, board - 4, board - 4));
+      const field = crop([at(0, -start), at(depth, -wide), at(depth, wide), at(0, start)], box(2, 2, plan - 4, board - 4));
       if (field.length > 2) draw.path(polyline(field) + "Z", { fill: "#23877330", stroke: "#237a68", strokeWidth: 1.2 });
     }
     for (let i = -4; i <= 4; i++) {
@@ -166,11 +162,13 @@ function table(settings, camera, config, connected) {
       line(heights + 3, y, heights + 3 + span, y, "#526763", 1);
       line(width - 3, y, width - 3 - span, y, "#526763", 1);
     }
+    const scaleEnd = plan - 9;
+    path(`M${scaleEnd - step} ${board - 15}v6h${step}v-6`, legend, 1.5);
+    text(scaleEnd - step / 2, board - 19, instruments.formatNumber("default", units, { compact: true }).text, legend, 12);
     for (const at of Object.values(rods)) p.rod(at, 6, at, board - 6, 4);
-    for (const [x, w] of [[plan, board], [heights, rail]]) p.lip(x, 0, w, board);
+    for (const [x, w] of [[0, plan], [heights, rail]]) p.lip(x, 0, w, board);
   });
   const panel = gp.div().sizeFull().relative().child(sheet);
-  for (const [key, y] of Object.entries(jacks)) panel.child(caption(key === "eye" ? "Position" : "Target", y));
   const handle = (x, y, along, key, action, paint) => {
     const free = isFree(connected, key, along);
     const part = instruments.face(grip + 8, grip + 8, p => paint(p, grip / 2 + 4, !free))
@@ -196,7 +194,7 @@ function table(settings, camera, config, connected) {
       p.draw.rect(0.5, 0.5, 19, 17.5, { radius: 3.5, fill: gp.linear("#fffef8", "#d3d4cd") });
       p.path(sign > 0 ? "M6 9.2h8M10 5.2v8" : "M6 9.2h8", free ? ink : "#a7adab", 2);
     });
-    panel.child(gp.div().absolute().left(6 + i * 26).top(board - 21).size(20).child(key)
+    panel.child(gp.div().absolute().left(6).top(28 - i * 22).size(20).child(key)
       .cursor(free ? "pointer" : "OperationNotAllowed").onPress(ui.action(action)));
   });
   const slot = ui.fixed(width, board, panel);
@@ -210,10 +208,9 @@ function readout(settings) {
     const format = n => instruments.formatNumber("default", n, { compact: true, digits: 5 }).text;
     const size = settings.lens === "Perspective" ? format(settings.angle) + "°" : "Ortho " + format(settings.height);
     p.well(0, 0, width, 34);
-    p.text(10, 22, "Lens", instruments.low, 12, "start");
-    p.text(49, 22, lensFault(settings) ? "—" : size, instruments.mint, 14, "start", 90);
-    if (!settings.oriented) p.text(151, 22, "Distance", instruments.low, 12, "start");
-    p.text(width - 10, 22, settings.oriented ? "Free aim" : format(distance),
+    p.text(12, 22, lensFault(settings) ? "—" : size, instruments.mint, 14, "start", 90);
+    if (!settings.oriented) p.text(width - 158, 22, "To target", instruments.low, 12, "start");
+    p.text(width - 12, 22, settings.oriented ? "Free aim" : format(distance),
       instruments.mint, 14, "end", 82);
   });
   return ui.ports(ui.fixed(width, 34, display), { input: "lens" });
@@ -243,6 +240,7 @@ export default {
     frame: validFrame, clip: validClip, reach: n => Number.isFinite(n) && n > 0,
   },
   outputs: { camera: cameraShape },
+  labels: { inputs: { eye: "Position" } },
   execute({ inputs, config, connected }) {
     const camera = createCamera(settingsOf(config, inputs, connected));
     return camera && { camera };

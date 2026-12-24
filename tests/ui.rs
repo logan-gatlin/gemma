@@ -92,17 +92,13 @@ async fn nested_elements_share_validation_with_legacy_ports_and_actions() {
               case 23: field.onDrag(ui.scrub("bad",{step:0})); break;
               case 24: gp.linear("red","green",Infinity); break;
               case 25: return [ui.row([], {gap:"tiny"})];
-              case 26: return [ui.terminals(ui.text("x"), {})];
-              case 27: return [ui.terminals(ui.text("x"), {inputs:{a:"  "}})];
-              case 28: return [instruments.plate(30,p=>p.input(31))];
-              case 29: return [instruments.plate(30,p=>{p.output(8);p.output(12)})];
-              case 30: return [instruments.circuit([[ui.number("bad")]],()=>ui.fixed(40,40,field))];
-              case 31: return [instruments.circuit([[ui.fixed(40,40,field)]],()=>ui.fixed(40,41,field))];
-              case 32: return [instruments.circuit([[ui.fixed(40,8,field)]],()=>ui.fixed(40,8,field))];
-              case 33: return [ui.field(field, {label:1})];
-              case 34: return [ui.slider("bad", {min:0,max:2,standalone:true})];
-              case 35: return [instruments.numberFace(context, "bad", {height:48,header:48}, ()=>{})];
-              case 36: return [instruments.numberFace(context, "bad", {}, "missing")];
+              case 26: return [ui.legend("  ")];
+              case 27: return [instruments.plate(30,p=>p.input(31))];
+              case 28: return [instruments.plate(30,p=>{p.output(8);p.output(12)})];
+              case 29: return [ui.field(field, {label:1})];
+              case 30: return [ui.slider("bad", {min:0,max:2,standalone:true})];
+              case 31: return [instruments.numberFace(context, "bad", {height:48,header:48}, ()=>{})];
+              case 32: return [instruments.numberFace(context, "bad", {}, "missing")];
               default: field.ports({input:"a",output:"v"}).onPress(ui.flip("flag"));
             }
             return [ui.field(gp.div().child(field))];
@@ -135,13 +131,9 @@ async fn nested_elements_share_validation_with_legacy_ports_and_actions() {
         "scrub bounds",
         "gradient angle",
         "gap must be",
-        "at least one terminal",
         "nonempty legend",
         "on the plate",
         "Duplicate output guide",
-        "fixed-height controls",
-        "spanning the input rows",
-        "fit its jack",
         "slot label",
         "Standalone registers",
         "below its header",
@@ -1197,6 +1189,8 @@ async fn scrolls_both_edges(detector: &str, held: bool) {
     live.update(&graph).unwrap();
     let done = live.advance_to(Duration::from_secs(2), 1001).unwrap();
     assert!(done.reached && done.continuous);
+    let marked = detector != "changed";
+    let (left, step) = if marked { (34., 0.041) } else { (14., 0.046) };
     let mut presenter = gemma::Presenter::default();
     let mut view = |ms| {
         let display =
@@ -1216,7 +1210,7 @@ async fn scrolls_both_edges(detector: &str, held: bool) {
                 match part.unwrap() {
                     svgtypes::SimplePathSegment::MoveTo { x, .. } => last = Some(x),
                     svgtypes::SimplePathSegment::LineTo { x, .. } => {
-                        if last == Some(x) && x >= 42. {
+                        if last == Some(x) && x > left {
                             xs.push(x);
                         }
                         last = Some(x);
@@ -1237,16 +1231,15 @@ async fn scrolls_both_edges(detector: &str, held: bool) {
     };
     let (moving, first, arrows) = view(2000);
     assert!(moving);
-    let marked = detector != "changed";
     assert_eq!(arrows, if marked { vec![first[0][0]] } else { vec![] });
     assert_eq!(first.len(), 2, "{first:?}");
     assert_eq!(first[0][0], first[1][0]);
-    assert_eq!(first[1][1] - first[1][0], 33.);
+    assert_eq!(first[1][1] - first[1][0], 750. * step);
     assert_eq!(view(2000).1, first);
     let (_, later, arrows) = view(2500);
-    assert_eq!(first[0][0] - later[0][0], 22.);
+    assert_eq!(first[0][0] - later[0][0], 500. * step);
     assert_eq!(arrows, if marked { vec![later[0][0]] } else { vec![] });
-    assert_eq!(later[1][1] - later[1][0], 33.);
+    assert_eq!(later[1][1] - later[1][0], 750. * step);
     assert_eq!(view(6000), (false, vec![], vec![]));
 }
 
@@ -1297,7 +1290,8 @@ async fn detectors_keep_their_history_when_a_cable_comes_or_goes() {
                         .unwrap();
                 let data = frame.displays["d"].to_string();
                 for (edge, traces) in [(1000, 2), (1750, 1)] {
-                    let x = 218. - (ms - edge) as f64 * 0.044;
+                    let step = if detector == "changed" { 0.046 } else { 0.041 };
+                    let x = 198. - (ms - edge) as f64 * step;
                     let paths = data.matches(&format!("H{x:.2}V")).count();
                     assert_eq!(
                         paths,

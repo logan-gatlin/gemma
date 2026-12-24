@@ -643,7 +643,7 @@ async fn every_ring_and_handle_of_the_stage_moves_its_own_setting() {
         {"id":"n","kind":"number","config":{"value":0}}
     ]);
     let mut b = bench(nodes, &[]).await;
-    let ring_radius = 68.;
+    let ring_radius = 62.;
     let grid_step = 21.;
     let (yaw, pitch) = (30f64.to_radians(), 22f64.to_radians());
     let view = move |[x, y, z]: [f64; 3]| {

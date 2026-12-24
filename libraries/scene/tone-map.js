@@ -35,7 +35,7 @@ export default {
   display({ output }) {
     return [
       ui.ports(instruments.picturePanel(output("image"), "No frame"), { input: "frame", output: "image" }),
-      ui.number("exposure", { label: "Exposure", unit: "EV", step: 0.25, min: -32, max: 32 }),
+      ui.number("exposure", { unit: "EV", step: 0.25, min: -32, max: 32 }),
       instruments.bank("mode", modes),
     ];
   },

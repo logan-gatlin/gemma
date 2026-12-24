@@ -102,27 +102,27 @@ export default {
       if (layout && layout.missing.length) notice(p, "No shape for " + layout.missing.join(" "));
       for (const { at, ...options } of shown) pin(p, at, options);
     }, shown.filter(pin => !pin.locked).map(({ at, action }) => grip(at, action)));
-    const measure = (key, label, step, options) =>
-      instruments.scaleField(context, key, label, { width: 230, step, pitch: step, ...options });
+    const measure = (key, step, options) => instruments.scaleField(context, key, { step, pitch: step, ...options });
+    const middle = sheet.height / 2;
     return [ui.row([
       ui.column([
-        ui.ports(ui.labelValue("Text", instruments.short(ports.text.value, 15)), { input: "text" }),
+        ui.ports(ui.labelValue("", instruments.short(ports.text.value, 15)), { input: "text" }),
         ui.ports(ui.column([
-          measure("position", "X", 1, { path: [0] }),
-          measure("position", "Y", 1, { path: [1] }),
+          measure("position", 1, { label: "X", path: [0] }),
+          measure("position", 1, { label: "Y", path: [1] }),
         ], { gap: "joined" }), { input: "position" }),
         ui.column([
-          measure("size", "Size", 10, { min: 0 }),
-          measure("leading", "Leading", 0.1),
-          measure("tracking", "Tracking", 10),
+          measure("size", 10, { min: 0 }),
+          measure("leading", 0.1),
+          measure("tracking", 10),
         ], { gap: "joined" }),
-        ui.ports(ui.field(pan(ink), { label: "Color" }), { input: "color" }),
+        ui.ports(ui.field(pan(ink)), { input: "color" }),
       ]),
       ui.column([
-        ui.terminals(face, { outputs: { drawing: "Drawing", path: "Path" } }),
+        instruments.mount(face, {}, { drawing: middle - 36, path: middle, elements: middle + 36 }),
         strip("Weight", "weight", weights),
         strip("Align", "align", ["Left", "Center", "Right"]),
-        ui.ports(strip("Elements", "unit", Object.keys(units)), { output: "elements" }),
+        strip("Split by", "unit", { Characters: "Letters", Words: "Words", Lines: "Lines" }),
       ]),
     ], { gap: "section", align: "start" })];
   },

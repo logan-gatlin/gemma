@@ -30,6 +30,7 @@ use gpui::{
     CursorStyle, FontWeight, KeyDownEvent, KeyUpEvent, ModifiersChangedEvent, MouseButton,
     ScrollWheelEvent, canvas, fill, linear_color_stop, linear_gradient, prelude::*, rgb, rgba,
 };
+use group::scaled;
 pub(super) use group::{ADD_INPUT, ADD_OUTPUT, clear_area};
 pub(super) use library::Tray;
 pub(super) use menu::Menu;
@@ -202,7 +203,7 @@ impl Editor {
         });
         let housing = definition.metadata.housing;
         let mut card = self
-            .shell(housing, data.layout, !issues.is_empty(), cx)
+            .shell(housing, data.layout, cx)
             .child(header)
             .child(
                 self.body(data, definition, cx)
@@ -219,15 +220,11 @@ impl Editor {
                     (chosen > 0.).then(|| gpui::Hsla::from(rgb(BLUE)).opacity(chosen)),
                 ],
             ))
+            .children(self.port_labels(data, !preview, false, cx))
             .children(self.jacks(data, connections));
         for (i, (name, group)) in spec.variadic.iter().enumerate() {
-            let caption = if name == "in" || group.items.is_some() {
-                ADD_INPUT.to_string()
-            } else {
-                format!("Add {name}")
-            };
             let slot = spec.inputs.len() + i;
-            let ghost = self.ghost(data, (true, name), slot, &caption, connections);
+            let ghost = self.ghost(data, (true, name), slot, connections);
             let row = ghost.row.when(!group.pinned.is_empty(), |s| {
                 s.child(
                     muted(format!("{} pinned", group.pinned.len()))
@@ -248,13 +245,7 @@ impl Editor {
         })
     }
 
-    fn shell(
-        &self,
-        housing: gemma::Housing,
-        layout: &CardLayout,
-        troubled: bool,
-        cx: &mut Context<Self>,
-    ) -> Div {
+    fn shell(&self, housing: gemma::Housing, layout: &CardLayout, cx: &mut Context<Self>) -> Div {
         let scale = self.camera.scale();
         let seams: Vec<_> = layout.seams().collect();
         let height = layout.bounds.size.height;
@@ -270,7 +261,7 @@ impl Editor {
             .children(instruments::separators(
                 scale,
                 layout.ports.inset,
-                troubled,
+                layout.grooves(),
                 height,
                 &seams,
             ))
@@ -346,12 +337,92 @@ impl Editor {
         jacks
     }
 
+    fn port_labels(
+        &self,
+        data: CardData<'_>,
+        live: bool,
+        editable: bool,
+        cx: &mut Context<Self>,
+    ) -> Vec<Div> {
+        let scale = self.camera.scale();
+        let print = &data.layout.print;
+        let opacity = print.opacity(scale);
+        if opacity == 0. {
+            return vec![];
+        }
+        let quiet = self.drag.is_none() && self.wire_source.is_none();
+        let aimed = |input| {
+            let wire = self.wire_source.as_ref();
+            live && wire.is_some_and(|wire| wire.from_input() != input)
+        };
+        let label = |legend: &layout::Legend| {
+            let ports = if legend.input {
+                &data.spec.inputs
+            } else {
+                &data.spec.outputs
+            };
+            let name = ports.get_index(legend.index).map(|(name, _)| name);
+            let more = legend.index.checked_sub(ports.len());
+            let more = more.filter(|_| legend.input);
+            let more = more.and_then(|i| data.spec.variadic.get_index(i));
+            let port = name
+                .or(more.map(|(name, _)| name))
+                .map_or(NEW_PORT, String::as_str);
+            let bounds = data.layout.legend_bounds(legend);
+            if let Some(name) = name.filter(|_| editable)
+                && let target = super::controls::Target::new(data.id, name)
+                && let Some(field) = self.name_field(&target, print.size, scale, cx)
+            {
+                let height = px(layout::CONTROL_HEIGHT);
+                let bounds = Bounds::centered_at(bounds.center(), size(bounds.size.width, height));
+                return cards::place(div(), scaled(bounds, scale)).child(field.size_full());
+            }
+            let lit = live && self.hovers(data.id, port, legend.input)
+                || name.is_none() && aimed(legend.input);
+            cards::place(column(), scaled(bounds, scale))
+                .when(!legend.input, |s| s.items_end())
+                .opacity(opacity)
+                .text_size(px(print.size * scale))
+                .line_height(px(print.line * scale))
+                .font_weight(FontWeight(print.weight))
+                .text_color(rgb(if lit { print.lit } else { print.ink }))
+                .children(
+                    legend
+                        .lines
+                        .iter()
+                        .map(|line| div().whitespace_nowrap().child(line.clone())),
+                )
+                .when(legend.clipped && live && quiet, |s| {
+                    let area = div().absolute().inset_0();
+                    let id = format!("legend:{}:{}:{port}", self.spot(data.id), legend.input);
+                    let whole = data.spec.label(legend.input, port).to_owned();
+                    s.child(controls::full_label(area, id, &whole))
+                })
+                .when_some(name.filter(|_| editable && quiet), |s, name| {
+                    let port = Endpoint {
+                        node: data.id.to_owned(),
+                        port: name.clone(),
+                    };
+                    s.cursor(CursorStyle::IBeam)
+                        .hover(|s| s.text_color(rgb(print.lit)))
+                        .on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(move |this, _, _, cx| {
+                                cx.stop_propagation();
+                                this.begin_port_name(&port);
+                                cx.notify();
+                            }),
+                        )
+                })
+        };
+        data.layout.shown().map(label).collect()
+    }
+
     fn ghost(
         &self,
         data: CardData<'_>,
         (input, name): (bool, &str),
         slot: usize,
-        caption: &str,
         held: Option<&Ports>,
     ) -> Ghost {
         let layout = &data.layout.ports;
@@ -388,27 +459,7 @@ impl Editor {
                     .when(!open, |s| s.invisible())
                     .child(symbol("ghost-plus.svg", unit(21.), tint)),
             )
-            .child(
-                column()
-                    .flex_1()
-                    .min_w_0()
-                    .map(|s| {
-                        let gap = unit(INSET - layout.inset - PORT_RADIUS);
-                        if input {
-                            s.pl(gap)
-                        } else {
-                            s.pr(gap).text_right()
-                        }
-                    })
-                    .text_size(unit(12.))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(rgb(if active {
-                        0x105ea2
-                    } else {
-                        instruments::LEGEND
-                    }))
-                    .child(div().truncate().child(caption.to_owned())),
-            );
+            .justify_between();
         Ghost {
             jack: open.then(|| port(cable::Port::Open.into())),
             row,
@@ -470,7 +521,11 @@ impl Editor {
                         .bg(rgb(PANEL))
                         .shadow_md()
                         .text_size(px(12.))
-                        .child(label(&port.port).text_color(rgb(BLUE)).truncate())
+                        .child(
+                            label(interface.label(socket.input, &port.port))
+                                .text_color(rgb(BLUE))
+                                .truncate(),
+                        )
                         .child(muted(kind).min_w_0().truncate())
                         .when(socket.can_close(&self.worker.snapshot), |s| {
                             s.child(if self.controls.closed.contains(socket) {

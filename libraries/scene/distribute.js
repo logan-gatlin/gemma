@@ -3,7 +3,7 @@ import { bounds, path } from "@gemma/graphics";
 import { board, outline, pin, pitch, settle, squareRule, view } from "@gemma/graphics/board.js";
 import { lengthOf, placed } from "@gemma/motion/elements.js";
 import { arrange, element, isUsed, layouts, limit, originOf, planeNames, total } from "./layouts.js";
-import { dots, fields, glass, letters, name, reading } from "./rows.js";
+import { dots, fields, glass, letters, reading } from "./rows.js";
 
 const { abs, atan2, floor, hypot, max, min, PI, round } = Math;
 const paper = { width: 264, height: 242 }, accent = "#8fd0c0", ink = "#2b6a5e";
@@ -151,6 +151,9 @@ export default {
     layout: choice(...layouts), plane: choice(...planeNames), turn: choice("Follow", "Upright"), square: squareRule,
     spacing: Array.isArray, position: value => value.length === 3,
   },
+  labels: ({ config, connected }) => ({ inputs: {
+    count: config.layout !== "Grid" || connected.includes("guide") ? "Count" : "Columns",
+  } }),
   outputs({ config, shapes, connected }) {
     const wired = connected.includes("guide"), free = !connected.some(key => key === "count" || key === "rows");
     const length = wired ? lengthOf(shapes.guide) : free && total(config.layout, config) <= limit ? total(config.layout, config) : "*";
@@ -164,7 +167,7 @@ export default {
   display(context) {
     const { config, ports } = context, wired = ports.guide.connected, connected = Object.keys(ports).filter(key => ports[key].connected);
     const values = Object.fromEntries(keys.map(key => [key, instruments.sample(context, key)]));
-    const guide = wired ? ports.guide.value : undefined, { plane, layout } = config;
+    const guide = wired ? ports.guide.value : undefined, { plane } = config;
     const made = arrange({ ...config, ...values, guide }), { fault, elements = [] } = made;
     const kind = made.kind ?? (ports.guide.shape?.fields ? "Path" : "Points");
     const flat = flatten[plane], places = elements.map(({ position }) => flat(position));
@@ -224,8 +227,8 @@ export default {
       .size(side).cursor("grab").onDrag(ui.action(action, { square }))));
 
     const used = key => isUsed(kind, key), jack = (key, part) => ui.ports(part, { input: key, role: used(key) ? "override" : "optional" });
-    const single = (key, label, options) => jack(key, instruments.scaleField(context, key, label, {
-      width: 232, inactive: !used(key), ...options,
+    const single = (key, options) => jack(key, instruments.scaleField(context, key, {
+      width: 254, inactive: !used(key), ...options,
     }));
     const [across, along, out] = !used("position") ? [null, null, null] : values.position?.length === 2 ? [0, 1, null] : plane === "Floor" ? [0, 2, 1] : [0, 1, 2];
     const strip = (label, key, options) => ui.select(key, { options, label, color: instruments.amber, wrap: false });
@@ -233,27 +236,24 @@ export default {
     return [ui.row([
       ui.column([
         ui.select("layout", { options: layouts, wrap: false, color: wired ? "#a9b4b7" : instruments.amber, locked: wired }),
-        ui.ports(ui.row([name("Guide"), reading(167, guided, guide)]), { input: "guide" }),
+        ui.ports(reading(guided, guide, 254), { input: "guide" }),
         ui.column([
-          single("count", kind === "Grid" ? "Columns" : "Count", { format: "integer", min: 0, max: limit }),
-          single("rows", "Rows", { format: "integer", min: 0, max: limit }),
-          single("radius", "Radius", { pitch: 10 }),
-          single("angle", "Angle", { unit: "°", step: 1, pitch: 5 }),
+          single("count", { format: "integer", min: 0, max: limit }),
+          single("rows", { format: "integer", min: 0, max: limit }),
+          single("radius", { pitch: 10 }),
+          single("angle", { unit: "°", step: 1, pitch: 5 }),
         ], { gap: "joined" }),
         ui.column([
-          letters(plane === "Floor" ? [0, 2] : [0, 1]),
-          jack("spacing", ui.row([name("Spacing"), ...fields(context, "spacing", used("spacing") ? [0, kind === "Grid" ? 1 : null] : [null, null])])),
+          letters(plane === "Floor" ? [0, 2, 1] : [0, 1, 2]),
+          jack("spacing", ui.row([...fields(context, "spacing", used("spacing") ? [0, kind === "Grid" ? 1 : null] : [null, null]), ui.fixed(80, 28, gp.div())])),
         ], { gap: "tight" }),
-        jack("position", ui.column([
-          ui.row([name("Position"), ...fields(context, "position", [across, along])]),
-          ui.row([name(plane === "Floor" ? "Height" : "Depth"), ...fields(context, "position", [out])]),
-        ])),
+        jack("position", ui.row(fields(context, "position", [across, along, out]))),
       ]),
       ui.column([
         ui.ports(face, { output: "elements" }),
         strip("Plane", "plane", planeNames),
         strip("Turn", "turn", ["Follow", "Upright"]),
-        ui.ports(ui.field(stairs(elements.length), { label: "Index" }), { output: "index" }),
+        ui.ports(ui.field(stairs(elements.length)), { output: "index" }),
       ]),
     ], { gap: "section", align: "start" })];
   },

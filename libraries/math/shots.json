@@ -24,9 +24,7 @@
     "reversed": {"inputs": {"value": 0.25}, "config": {"toLow": 1, "toHigh": -1}},
     "constant": {"inputs": {"value": 0.5}, "config": {"toLow": 1}},
     "wired-range": {"inputs": {"value": 0.5, "toLow": -90, "toHigh": 360}},
-    "long": {"inputs": {"value": -1234567.891}, "config": {"toLow": -0.00001234, "toHigh": 98765432.1}},
-    "legacy": {"inputs": {"value": 1.5}, "config": {"legacy": true, "fromHigh": 2, "toLow": -90, "toHigh": 90}},
-    "legacy-wired": {"inputs": {"value": 3, "fromHigh": 2, "clamp": true}, "config": {"legacy": true, "toHigh": 100}}
+    "long": {"inputs": {"value": -1234567.891}, "config": {"toLow": -0.00001234, "toHigh": 98765432.1}}
   },
   "compare": {
     "greater": {"inputs": {"a": 3, "b": 2}},

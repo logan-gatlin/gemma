@@ -192,7 +192,7 @@ async fn switch_priority_skips_only_null_and_keeps_the_wired_index() {
     let mut g = graph(
         json!([
             {"id":"flag","kind":"boolean","config":{"value":true}},
-            {"id":"s","kind":"switch","config":{"index":0}}
+            {"id":"s","kind":"switch","config":{"index":"case0"}}
         ]),
         &[("flag", "value", "s", "index")],
     );
@@ -207,7 +207,7 @@ async fn switch_priority_skips_only_null_and_keeps_the_wired_index() {
     assert_eq!(read(&mut engine, &g), true);
     g.connections.remove(0);
     assert_eq!(read(&mut engine, &g), false);
-    g.nodes[1].config.insert("index".into(), json!(1));
+    g.nodes[1].config.insert("index".into(), json!("case1"));
     assert_eq!(read(&mut engine, &g), true);
     g.nodes[1].config.insert("index".into(), Value::Null);
     assert_eq!(read(&mut engine, &g), false);
@@ -260,8 +260,6 @@ async fn wired_switch_index_uses_visible_positions_after_removal() {
     feed(&mut g, "s", &[("case1", json!(20)), ("case2", json!(30))]);
     assert_eq!(engine.compile(&g).unwrap().run().unwrap()["s"]["value"], 30);
     g.connections.remove(0);
-    assert_eq!(engine.compile(&g).unwrap().run().unwrap()["s"]["value"], 20);
-    g.nodes[1].config.insert("index".into(), json!(1));
     assert_eq!(engine.compile(&g).unwrap().run().unwrap()["s"]["value"], 20);
 }
 
@@ -447,7 +445,7 @@ async fn switch_handles_boolean_indexed_and_typed_wired_branches() {
         json!([
             {"id":"a","kind":"color","config":{"color":[1,0,0]}},
             {"id":"b","kind":"color","config":{"color":[0,1,0]}},
-            {"id":"sw","kind":"switch","config":{"index":1}}, {"id":"c","kind":"tint"}
+            {"id":"sw","kind":"switch","config":{"index":"case1"}}, {"id":"c","kind":"tint"}
         ]),
         &[
             ("a", "color", "sw", "case0"),
@@ -592,7 +590,7 @@ async fn switching_to_a_matching_string_emits_one_pulse() {
     let ids = ["units", "enter"].map(str::to_owned);
     live.refresh_at(&ids, Duration::ZERO).unwrap();
     assert_eq!(live.results()["enter"]["value"], false);
-    g.nodes[0].config.insert("index".into(), json!(2));
+    g.nodes[0].config.insert("index".into(), json!("case2"));
     live.update(&g).unwrap();
     live.refresh_at(&ids, Duration::from_millis(50)).unwrap();
     assert_eq!(live.results()["enter"]["value"], true);

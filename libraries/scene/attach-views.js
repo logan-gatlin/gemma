@@ -8,8 +8,8 @@ import { rhythm, unfold } from "./unfolding.js";
 
 const { abs, atan2, ceil, cos, floor, hypot, max, min, PI, round, sin } = Math;
 const degree = PI / 180;
-const glass = { width: 183, radius: 70, axis: 26 }, table = { width: 300, height: 230, margin: 27 };
-const arm = 22, reach = 11, field = { width: 227, height: 28 };
+const glass = { width: 264, radius: 70, axis: 26 }, table = { width: 300, height: 230, margin: 27 };
+const arm = 22, reach = 11, field = { width: 300, height: 28 };
 export const home = [32, 24];
 
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
@@ -34,7 +34,6 @@ const shapes = memo(mesh => {
     if (!triangles.has(face[i])) triangles.set(face[i], []);
     triangles.get(face[i]).push(i);
   }
-  const place = i => [0, 1, 2].map(k => position[3 * i + k]);
   const shares = i => {
     const [u, v, u1, v1, u2, v2] = uv.subarray(2 * i, 2 * i + 6), [a, b, c, d] = [u1 - u, v1 - v, u2 - u, v2 - v], area = a * d - b * c;
     if (!area) return null;
@@ -227,19 +226,26 @@ const words = (text, color) => window(p => p.text(10, base, text, color, 13, "st
 export function place(faces, spot, fault) {
   if (fault) return words(fault, instruments.amber);
   if (!spot) return words("—", instruments.dim);
-  const { name } = faces.find(({ id }) => id === spot.face), { width } = field;
+  const { name } = faces.find(({ id }) => id === spot.face);
   return window(p => {
-    p.text(10, base, name, instruments.mint, 13, "start", 72);
-    [["U", spot.u, 90], ["V", spot.v, 159]].forEach(([letter, value, x]) => {
+    p.text(10, base, name, instruments.mint, 13, "start", 66);
+    [["U", spot.u, 100], ["V", spot.v, 200]].forEach(([letter, value, x]) => {
       p.text(x, base, letter, instruments.low, 12, "start");
-      p.number(value, { x: x + 12, y: field.height / 2, width: width - 159 - 20, size: 15, digits: 4 });
+      p.number(value, { x: x + 12, y: field.height / 2, width: 76, size: 15, digits: 4 });
     });
   });
 }
 export function touched(faces, pieces) {
   if (!pieces) return words("—", instruments.dim);
   const names = pieces.map(({ face }) => faces?.find(({ id }) => id === face)?.name).filter(name => name !== undefined);
-  return names.length ? words(names.join(", "), instruments.mint) : words("None", instruments.low);
+  return names.length ? words((names.length > 1 ? names.length + " pieces: " : "1 piece: ") + names.join(", "), instruments.mint)
+    : words("None", instruments.low);
+}
+
+export function flat(faces, unit) {
+  if (!faces?.length) return words("—", instruments.dim);
+  const print = n => instruments.formatNumber("default", n * unit, { compact: true }).text;
+  return words("Drawing, " + unfold(faces).size.map(print).join(" × ") + " px", instruments.mint);
 }
 
 function arrange(faces) {
@@ -282,7 +288,7 @@ export const actions = {
     if (free.every(Boolean)) {
       const hand = foot.map((n, i) => n + by[i]);
       let best = { away: Infinity };
-      cells.forEach((cell, i) => {
+      cells.forEach(cell => {
         const found = nearest(cell, at(inverse(sheet.places[cell.face]), hand));
         if (found.away < best.away) best = { ...found, ...cell };
       });
@@ -321,8 +327,6 @@ export function mat({ preview, faces, spot, angle, net, unit, bare, held, fixed 
     for (let y = height / 2 % pitch; y < height; y += pitch) grid += `M1 ${y}H${width - 1}`;
     path(grid, "#d8f0e01e", 0.8);
     if (!sheet) return p.text(width / 2, height / 2 + 5, "No faces", "#c9e2d6", 14);
-    const print = n => instruments.formatNumber("default", n * unit, { compact: true }).text;
-    p.text(width - 9, height - 9, sheet.size.map(print).join(" × "), "#c9e2d6", 12, "end");
     if (bare) return;
     const outline = by => sheet.outlines.map(points => trail(points.map(q => sheet.px(q).map((n, i) => n + by[i]))) + "Z").join("");
     draw.path(outline([0.8, 2]), { fill: "#0b101340", nonzero: true });

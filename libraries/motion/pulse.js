@@ -13,7 +13,7 @@ export default {
   },
   display(context) {
     const rate = instruments.sample(context, "rate");
-    const swing = instruments.pendulum(context.output("value"), rate);
+    const swing = instruments.pendulum(context.output("value"), rate, rate * performance.now() / 1000);
     return [
       ui.ports(swing, { output: "value" }),
       instruments.encoder(context, "rate", { min: 0, max: 2, step: 0.01, unit: "Hz", output: false }),
@@ -21,7 +21,7 @@ export default {
   },
 
   description: "Oscillate smoothly between 0 and 1",
-  tags: ["time", "oscillator", "signal"],
+  tags: ["time", "oscillator", "swing", "wave", "sine", "signal"],
   icon: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
     <path d="M5 1.8h8M9 1.8v8M1.8 9.6a9 9 0 0 0 2.3 4.2M16.2 9.6a9 9 0 0 1-2.3 4.2"/>
     <circle cx="9" cy="12.6" r="3" fill="currentColor" stroke="none"/>

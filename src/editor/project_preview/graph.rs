@@ -8,7 +8,7 @@ use crate::editor::{
     catalog::NodeKind,
     controls::Target,
     display::Display,
-    layout::CardLayout,
+    layout::{CardLayout, Print},
     placement::{Spot, part},
 };
 use gemma::{Endpoint, Graph, Housing, Interface, Node, NodeGroup, Shape};
@@ -221,12 +221,18 @@ impl<'a> Canvas<'a> {
                 .as_ref()
                 .map(|k| k.metadata.housing)
                 .unwrap_or_default(),
-            layout: card::terminals(&Interface::default(), "", false),
+            layout: card::terminals(&Interface::default(), "", &Print::default()),
             group: None,
         };
         let card = item.card();
         item.layout = card::measure(&node.id, card.spec, card.reading, self.expanded, &card.look);
         Some(item)
+    }
+
+    fn print(&self) -> Print {
+        let mut nodes = self.graph.nodes.iter();
+        let print = nodes.find_map(|node| (self.kinds)(node)?.display.port_label);
+        print.unwrap_or_default()
     }
 
     fn group(&self, group: &'a NodeGroup) -> Option<Item<'a>> {
@@ -240,7 +246,7 @@ impl<'a> Canvas<'a> {
             id: &group.id,
             at: self.place(&group.id)?,
             title: group.name.as_str().into(),
-            layout: card::terminals(&spec, &group.name, true),
+            layout: card::terminals(&spec, &group.name, &self.print()),
             spec: Cow::Owned(spec),
             display: Arc::default(),
             live: false,

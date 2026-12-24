@@ -81,6 +81,7 @@ export default {
     progress: perElement(connected.includes("elements") ? lengthOf(shapes.elements) : listOf(config.elements)?.length ?? 0),
     total: number(),
   }),
+  labels: { inputs: { by: "Order by", from: "Start from" } },
   execute({ inputs }) {
     const { delays, length, total = null } = schedule(inputs), { elapsed } = inputs;
     return { progress: !delays || elapsed === null ? null : delays.map(delay => progressAt(elapsed, delay, length)), total };
@@ -91,12 +92,11 @@ export default {
     const inputs = Object.fromEntries(["elapsed", "elements", "offset", "duration", "by", "from"].map(key => [key, instruments.sample(context, key)]));
     const plan = schedule(inputs, true);
     const sheet = runSheet({ ...plan, elapsed: inputs.elapsed, progress: context.output("progress"), ports });
-    const field = (key, label) => {
-      const count = key === "elements", width = 100, height = 48;
+    const field = key => {
+      const count = key === "elements", width = 92, height = 48;
       const paint = (p, { value, color, entry }) => {
         p.well(0, 0, width, height);
-        p.text(10, 17, label, instruments.low, 11, "start");
-        p.number(value, { x: 10, y: 32, width: 80, color, compact: true, size: 15, slots: 1,
+        p.number(value, { x: 8, y: 24, width: 76, color, compact: true, size: 15, slots: 1,
           format: count ? "integer" : "duration", entry });
       };
       const control = count && ports.elements.connected && typeof inputs.elements !== "number"
@@ -107,8 +107,8 @@ export default {
     };
     return [
       ui.row([
-        ui.column([field("elapsed", "Elapsed"), field("elements", "Elements"), field("offset", "Offset"), field("duration", "Duration")], { gap: "joined" }),
-        ui.ports(ui.ports(sheet, { output: "progress", at: runSheet.progress }), { output: "total", at: runSheet.total }),
+        ui.column(["elapsed", "elements", "offset", "duration"].map(field), { gap: "joined" }),
+        sheet,
       ], { gap: "tight" }),
       instruments.bank("by", measures),
       instruments.bank("from", origins),

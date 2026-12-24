@@ -126,20 +126,18 @@ function curves(pathPoint) {
     return places;
   }
 
-  function passage([input, from, incoming], [output, to, outgoing], { width = paper.width } = {}) {
+  function passage([input, incoming], [output, outgoing], { width = paper.width } = {}) {
     const height = 36, mid = width / 2;
     const window = instruments.face(width, height, p => {
-      const { draw, text } = p;
+      const { draw } = p;
       draw.rect(0, 0, width, height, { radius: 7, fill: gp.linear("#596366", frame) });
       draw.rect(0, 7, width, height - 7, { fill: frame });
       draw.rect(rim - 1, rim - 1, width - 2 * rim + 2, height - rim + 1, { fill: "#1b2525" });
       draw.rect(rim, rim, width - 2 * rim, height - rim, { fill: gp.linear("#90a07f", lcd) });
       draw.rect(rim, height - 1, width - 2 * rim, 1, { fill: ink });
-      text(14, 25, from, ink, 12, "start");
-      text(width - 14, 25, to, ink, 12, "end");
       p.path(`M${mid - 6} 21h12m-5 -5l5 5l-5 5`, ink, 1.5);
-      const figure = { y: 21, width: mid - 85, size: 16, color: ink };
-      p.number(incoming, { ...figure, x: 65 });
+      const figure = { y: 21, width: mid - 33, size: 16, color: ink };
+      p.number(incoming, { ...figure, x: 14 });
       p.number(outgoing, { ...figure, x: mid + 19 });
     });
     return ui.ports(ui.fixed(width, height, window), { input, output, at: 21 / height });
@@ -202,12 +200,11 @@ function curves(pathPoint) {
     const total = 2 * band + caption, span = total - band, start = band / 2;
     const frame = "#30393c", paper = "#f4efdb", mark = "#47463c";
 
-    function reading(label, n, error) {
+    function reading(n, error) {
       return ui.fixed(width, height, face(width, height, p => {
         p.well(0, 0, width, height);
-        p.text(12, height / 2 + 4.5, label, low, 13, "start");
-        if (error) p.text(width - 12, height / 2 + 5, error, low, 14, "end", width - 54);
-        else p.number(n, { x: 44, width: width - 56, size: 19, digits: 10 });
+        if (error) p.text(width - 12, height / 2 + 5, error, low, 14, "end", width - 24);
+        else p.number(n, { x: 12, width: width - 24, size: 19, digits: 10 });
       }));
     }
 
@@ -235,10 +232,7 @@ function curves(pathPoint) {
 
     const fields = [
       endpoint(first, true, false),
-      ui.fixed(field, caption, face(field, caption, p => {
-        backing(p, false, false);
-        p.text(field / 2 + 2, caption / 2 + 4.5, stops ? "Limits" : "Range", mark, 13);
-      })),
+      ui.fixed(field, caption, face(field, caption, p => backing(p, false, false))),
       endpoint(last, false, true),
     ];
 
@@ -281,9 +275,9 @@ function curves(pathPoint) {
       path(`M${rail - 12} ${y - 5}v10L${edge - 9} ${y}Z`, "#a42318", 0.6, "#ed432c");
     });
     return ui.column([
-      ui.ports(reading("In", value), { input: "value" }),
+      ui.ports(reading(value), { input: "value" }),
       ui.row([ui.column(fields, { gap: "joined" }), ui.fixed(width - field, total, track)], { gap: "joined" }),
-      ui.ports(reading("Out", result, fault), { output: "value" }),
+      ui.ports(reading(result, fault), { output: "value" }),
     ], { gap: 8 });
   }
 

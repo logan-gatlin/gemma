@@ -31,6 +31,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         gpui_component::init(cx);
         Editor::bind_library_keys(cx);
         Theme::change(ThemeMode::Dark, None, cx);
+        if let Some(family) = fonts::code(cx) {
+            Theme::global_mut(cx).mono_font_family = family;
+        }
         LanguageRegistry::singleton().register(
             "javascript",
             &LanguageConfig::new(
