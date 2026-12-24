@@ -1,0 +1,25 @@
+{
+  "name": "@gemma/basics",
+  "version": "0.1.0",
+  "type": "module",
+  "peerDependencies": {
+    "@gemma/core": "^0.1.0"
+  },
+  "peerDependenciesMeta": {
+    "@gemma/core": {
+      "optional": true
+    }
+  },
+  "gemma": {
+    "displayName": "Basics",
+    "description": "Create and assemble values",
+    "nodes": {
+      "number": "./number.js",
+      "text": "./text.js",
+      "button": "./button.js",
+      "boolean": "./boolean.js",
+      "vector": "./vector.js",
+      "repeat": "./repeat.js"
+    }
+  }
+}

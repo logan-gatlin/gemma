@@ -1,0 +1,1161 @@
+use crate::bun::{Bun, Interrupt, PlanStep, Response, Scripts};
+use std::path::Path;
+use std::{
+    collections::{BTreeMap, HashMap, VecDeque},
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::{Duration, Instant},
+};
+
+use serde::de::DeserializeOwned;
+use serde_json::json;
+use thiserror::Error;
+
+use crate::{Config, Endpoint, Graph, GraphError, Interface, Node, Values, graph::Step};
+
+#[derive(Debug, Error)]
+pub enum Error {
+    #[error("Bun runtime: {0}")]
+    Runtime(String),
+    #[error("invalid node kind {0:?} (empty or already registered)")]
+    InvalidKind(String),
+    #[error("node kind {kind:?}: {message}")]
+    Definition { kind: String, message: String },
+    #[error("node {id:?} ({kind}): {message}")]
+    Resolve {
+        id: String,
+        kind: String,
+        message: String,
+    },
+    #[error(transparent)]
+    Graph(#[from] GraphError),
+    #[error("execution failed: {0}")]
+    Execution(String),
+    #[error("invalid data from JavaScript: {0}")]
+    Data(#[from] serde_json::Error),
+}
+
+pub mod ui_metrics {
+    pub const FIELD: f32 = 212.;
+    pub const CONTROL_HEIGHT: f32 = 28.;
+    pub const GAP: f32 = 7.;
+    pub const TIGHT_GAP: f32 = 4.;
+    pub const SECTION_GAP: f32 = 2. * GAP;
+}
+
+fn ui_files() -> [(&'static str, &'static str); 12] {
+    [
+        ("primitives.js", script!("ui/primitives.js")),
+        ("layout.js", script!("ui/layout.js")),
+        ("numbers.js", script!("ui/numbers.js")),
+        ("theme.js", script!("ui/theme.js")),
+        ("materials.js", script!("ui/materials.js")),
+        ("scopes.js", script!("ui/scopes.js")),
+        ("curves.js", script!("ui/curves.js")),
+        ("relays.js", script!("ui/relays.js")),
+        ("meters.js", script!("ui/meters.js")),
+        ("instruments.js", script!("ui/instruments.js")),
+        ("controls.js", script!("ui/controls.js")),
+        ("charts.js", script!("ui/charts.js")),
+    ]
+}
+
+pub fn ui_source(mut scripts: BTreeMap<String, String>) -> String {
+    use ui_metrics::*;
+    let mut source = format!(
+        "const hostLayout = Object.freeze({{width:{FIELD}, height:{CONTROL_HEIGHT}, \
+         tight:{TIGHT_GAP}, normal:{GAP}, section:{SECTION_GAP}}});\n\
+         const hostGestures = Object.freeze({{rightPress:true, entryPath:true, file:true}});\n\
+         const hostWgsl = true;\n"
+    );
+    let mut append = |name: &str, body: &str| {
+        source.push_str("// @gemma-ui ");
+        source.push_str(&name.replace(['\r', '\n'], " "));
+        source.push('\n');
+        source.push_str(body);
+        source.push('\n');
+    };
+    for (name, default) in ui_files() {
+        append(name, scripts.remove(name).as_deref().unwrap_or(default));
+    }
+    for (name, body) in scripts {
+        append(&name, &body);
+    }
+    source
+}
+
+pub fn embedded_prelude() -> &'static str {
+    script!("src/prelude.js")
+}
+
+pub fn embedded_ui() -> String {
+    ui_source(BTreeMap::new())
+}
+
+enum Pass {
+    Once,
+    Infer,
+    Feedback,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Housing {
+    #[default]
+    Panel,
+    Pedal,
+    Console,
+    Meter,
+}
+
+#[derive(Clone, Debug, serde::Deserialize)]
+pub struct Metadata {
+    pub name: String,
+    pub name_is_default: bool,
+    pub config: Config,
+    pub description: String,
+    pub tags: Vec<String>,
+    pub icon: String,
+    pub accent: u32,
+    #[serde(default)]
+    pub housing: Housing,
+    pub delay: Option<String>,
+    pub retain_on_disconnect: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum MediaBuffer {
+    Bytes(Vec<u8>),
+    F32(Vec<f32>),
+}
+
+struct Memo<T> {
+    answers: HashMap<Vec<u8>, (u64, T)>,
+    round: u64,
+}
+
+impl<T> Default for Memo<T> {
+    fn default() -> Self {
+        Self {
+            answers: HashMap::new(),
+            round: 0,
+        }
+    }
+}
+
+impl<T: Clone> Memo<T> {
+    const ROUNDS: u64 = 8;
+
+    fn resolve(
+        &mut self,
+        request: &serde_json::Value,
+        ask: impl FnOnce() -> Result<T, Error>,
+    ) -> Result<T, Error> {
+        let key = serde_json::to_vec(request)?;
+        if let Some((used, answer)) = self.answers.get_mut(&key) {
+            *used = self.round;
+            return Ok(answer.clone());
+        }
+        let answer = ask()?;
+        self.answers.insert(key, (self.round, answer.clone()));
+        Ok(answer)
+    }
+
+    fn next_round(&mut self) {
+        self.round += 1;
+        let oldest = self.round.saturating_sub(Self::ROUNDS);
+        self.answers.retain(|_, (used, _)| *used >= oldest);
+    }
+}
+
+#[derive(Default)]
+struct PortCache {
+    inputs: Memo<Interface>,
+    outputs: Memo<(crate::Ports, crate::Components)>,
+}
+
+pub struct Engine {
+    runtime: Bun,
+    metadata: BTreeMap<String, Metadata>,
+    ports: PortCache,
+}
+
+impl Engine {
+    pub fn new() -> Result<Self, Error> {
+        Self::with_prelude(embedded_prelude())
+    }
+
+    pub fn with_prelude(prelude: &str) -> Result<Self, Error> {
+        Self::in_project(Path::new("."), prelude, None)
+    }
+
+    pub fn for_editor(prelude: &str, timeout: Duration) -> Result<Self, Error> {
+        Self::in_project(Path::new("."), prelude, Some(timeout))
+    }
+
+    pub fn in_project(
+        root: &Path,
+        prelude: &str,
+        timeout: Option<Duration>,
+    ) -> Result<Self, Error> {
+        Self::in_project_with_ui(root, prelude, timeout, &embedded_ui())
+    }
+
+    pub fn in_project_with_ui(
+        root: &Path,
+        prelude: &str,
+        timeout: Option<Duration>,
+        ui: &str,
+    ) -> Result<Self, Error> {
+        Self::in_project_with_scripts(root, prelude, timeout, ui, Scripts::embedded().into())
+    }
+
+    pub fn in_project_with_scripts(
+        root: &Path,
+        prelude: &str,
+        timeout: Option<Duration>,
+        ui: &str,
+        scripts: std::sync::Arc<Scripts>,
+    ) -> Result<Self, Error> {
+        Ok(Self {
+            runtime: Bun::new(root, scripts, prelude, ui, timeout, None, None)
+                .map_err(Error::Runtime)?,
+            metadata: BTreeMap::new(),
+            ports: PortCache::default(),
+        })
+    }
+
+    pub async fn register(&mut self, kind: &str, source: impl Into<String>) -> Result<(), Error> {
+        self.register_at(kind, &source.into(), None)
+    }
+
+    pub fn register_at(
+        &mut self,
+        kind: &str,
+        source: &str,
+        origin: Option<&Path>,
+    ) -> Result<(), Error> {
+        if kind.trim().is_empty() || self.metadata.contains_key(kind) {
+            return Err(Error::InvalidKind(kind.to_owned()));
+        }
+        let result = self
+            .request(json!(["register", kind, source, origin]))
+            .map_err(|message| Error::Definition {
+                kind: kind.to_owned(),
+                message,
+            })?;
+        self.metadata.insert(kind.to_owned(), decode(result)?);
+        Ok(())
+    }
+
+    pub fn config(&self, kind: &str) -> Option<&Config> {
+        self.metadata.get(kind).map(|m| &m.config)
+    }
+
+    pub fn metadata(&self, kind: &str) -> Option<&Metadata> {
+        self.metadata.get(kind)
+    }
+
+    pub fn name(&self, kind: &str) -> Option<&str> {
+        self.metadata.get(kind).map(|m| m.name.as_str())
+    }
+
+    pub fn resolve(&mut self, kind: &str, config: &Values) -> Result<Interface, Error> {
+        let mut interface = self.resolve_inputs(kind, kind, config, &[], &Default::default())?;
+        let shapes = crate::graph::InputShapes {
+            actual: interface.inputs.clone(),
+            patterns: interface.inputs.clone(),
+            dimensions: Default::default(),
+        };
+        self.resolve_outputs(kind, kind, &mut interface, &shapes, &[], false)?;
+        Ok(interface)
+    }
+
+    fn resolve_inputs(
+        &mut self,
+        id: &str,
+        kind: &str,
+        config: &Values,
+        names: &[&str],
+        groups: &std::collections::BTreeMap<String, crate::InputGroup>,
+    ) -> Result<Interface, Error> {
+        let payload = json!(["inputs", kind, config, names, groups]);
+        self.ports
+            .inputs
+            .resolve(&payload, || ask(&mut self.runtime, id, kind, &payload))
+    }
+
+    fn resolve_outputs(
+        &mut self,
+        id: &str,
+        kind: &str,
+        interface: &mut Interface,
+        shapes: &crate::graph::InputShapes,
+        connected: &[&str],
+        feedback: bool,
+    ) -> Result<(), Error> {
+        let payload = json!([
+            "outputs",
+            kind,
+            interface.config,
+            shapes.actual,
+            shapes.dimensions,
+            shapes.patterns,
+            connected,
+            feedback
+        ]);
+        (interface.outputs, interface.output_components) = self
+            .ports
+            .outputs
+            .resolve(&payload, || ask(&mut self.runtime, id, kind, &payload))?;
+        Ok(())
+    }
+
+    fn resolve_request<T: DeserializeOwned>(
+        &mut self,
+        id: &str,
+        kind: &str,
+        payload: serde_json::Value,
+    ) -> Result<T, Error> {
+        ask(&mut self.runtime, id, kind, &payload)
+    }
+
+    pub fn execute(
+        &mut self,
+        kind: &str,
+        config: &Values,
+        inputs: &Values,
+    ) -> Result<Values, Error> {
+        let result = self
+            .request(json!(["execute", kind, config, inputs]))
+            .map_err(Error::Execution)?;
+        decode(result)
+    }
+
+    pub fn read_buffer(
+        &mut self,
+        node: &str,
+        port: &str,
+        attribute: Option<&str>,
+    ) -> Result<MediaBuffer, Error> {
+        let result = self
+            .request(json!(["buffer", node, port, attribute]))
+            .map_err(Error::Execution)?;
+        let Response::Buffer { floats, bytes } = result else {
+            return Err(Error::Execution("Invalid media buffer".into()));
+        };
+        Ok(if floats {
+            MediaBuffer::F32(
+                bytes
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
+                    .copied()
+                    .map(f32::from_ne_bytes)
+                    .collect(),
+            )
+        } else {
+            MediaBuffer::Bytes(bytes)
+        })
+    }
+
+    fn interfaces(
+        &mut self,
+        graph: &Graph,
+        mut plan: Option<&mut Vec<PlanStep>>,
+        previous: Option<&BTreeMap<String, Interface>>,
+    ) -> Result<BTreeMap<String, Interface>, Error> {
+        self.ports.inputs.next_round();
+        self.ports.outputs.next_round();
+        let mut interfaces = BTreeMap::new();
+        for (index, group) in graph
+            .schedule(&self.metadata, previous)?
+            .into_iter()
+            .enumerate()
+        {
+            let mut members = Vec::new();
+            for step in &group.steps {
+                members.push((step, self.declare_step(step)?));
+            }
+            if group.feedback {
+                let unstable = || {
+                    GraphError::FeedbackType(
+                        members.iter().map(|(s, _)| s.node.id.clone()).collect(),
+                    )
+                };
+                let indices: BTreeMap<_, _> = members
+                    .iter()
+                    .enumerate()
+                    .map(|(i, (step, _))| (step.node.id.as_str(), i))
+                    .collect();
+                let mut users = vec![vec![]; members.len()];
+                for (i, (step, _)) in members.iter().enumerate() {
+                    for from in step.sources.values() {
+                        if let Some(&producer) = indices.get(from.node.as_str()) {
+                            users[producer].push(i);
+                        }
+                    }
+                }
+                let order = self.tick_order(&members, &users)?;
+                let mut work: VecDeque<_> = order.iter().copied().collect();
+                let mut queued = vec![true; members.len()];
+                let mut visits = vec![0; members.len()];
+                while let Some(i) = work.pop_front() {
+                    queued[i] = false;
+                    visits[i] += 1;
+                    if visits[i] > members.len() + 16 {
+                        return Err(unstable().into());
+                    }
+                    let (step, base) = &members[i];
+                    let (spec, _) =
+                        self.resolve_step(step, base.clone(), &interfaces, Pass::Infer)?;
+                    if interfaces
+                        .get(&step.node.id)
+                        .is_some_and(|prev| prev.outputs == spec.outputs)
+                    {
+                        continue;
+                    }
+                    if !crate::graph::finite_feedback(&spec.outputs) {
+                        return Err(unstable().into());
+                    }
+                    interfaces.insert(step.node.id.clone(), spec);
+                    for &user in &users[i] {
+                        if !std::mem::replace(&mut queued[user], true) {
+                            work.push_back(user);
+                        }
+                    }
+                }
+
+                let mut rank = vec![0; members.len()];
+                for (position, i) in order.into_iter().enumerate() {
+                    rank[i] = position;
+                }
+                members.sort_by_key(|(step, _)| rank[indices[step.node.id.as_str()]]);
+            }
+
+            for (step, base) in members {
+                let (spec, inputs) = self.resolve_step(
+                    step,
+                    base,
+                    &interfaces,
+                    if group.feedback {
+                        Pass::Feedback
+                    } else {
+                        Pass::Once
+                    },
+                )?;
+                if group.feedback && interfaces[&step.node.id].outputs != spec.outputs {
+                    return Err(GraphError::FeedbackType(vec![step.node.id.clone()]).into());
+                }
+                if let Some(plan) = &mut plan {
+                    let json = json!({
+                        "dimensions": inputs.dimensions,
+                        "patterns": inputs.patterns,
+                        "actual": inputs.actual,
+                        "id": step.node.id,
+                        "kind": step.node.kind,
+                        "sources": step.sources,
+                        "feedback": group.feedback.then_some(index),
+                        "interface": spec,
+                    });
+                    plan.push(PlanStep {
+                        id: step.node.id.clone(),
+                        json: serde_json::to_vec(&json)?,
+                    });
+                }
+                interfaces.insert(step.node.id.clone(), spec);
+            }
+        }
+        Ok(interfaces)
+    }
+
+    fn tick_order(
+        &self,
+        members: &[(&Step<'_>, Interface)],
+        users: &[Vec<usize>],
+    ) -> Result<Vec<usize>, GraphError> {
+        let mut dependencies = vec![0; members.len()];
+        let mut current = Vec::with_capacity(members.len());
+        for ((step, spec), edges) in members.iter().zip(users) {
+            let delayed = self.metadata[&step.node.kind]
+                .delay
+                .as_ref()
+                .is_some_and(|port| {
+                    !step.sources.contains_key(port)
+                        && spec
+                            .locals
+                            .get(port)
+                            .and_then(serde_json::Value::as_f64)
+                            .is_some_and(|ms| ms > 0.)
+                });
+            let edges = if delayed { &[][..] } else { edges.as_slice() };
+            for &dest in edges {
+                dependencies[dest] += 1;
+            }
+            current.push(edges);
+        }
+        let mut order: Vec<_> = (0..members.len())
+            .filter(|&i| dependencies[i] == 0)
+            .collect();
+        let mut next = 0;
+        while next < order.len() {
+            for &dest in current[order[next]] {
+                dependencies[dest] -= 1;
+                if dependencies[dest] == 0 {
+                    order.push(dest);
+                }
+            }
+            next += 1;
+        }
+        if order.len() != members.len() {
+            let cycle = members
+                .iter()
+                .enumerate()
+                .filter(|(i, _)| dependencies[*i] > 0)
+                .map(|(_, (step, _))| step.node.id.clone())
+                .collect();
+            return Err(GraphError::InstantFeedback(cycle));
+        }
+        Ok(order)
+    }
+
+    fn declare_step(&mut self, step: &Step<'_>) -> Result<Interface, Error> {
+        let node = step.node;
+        let wired = |name: &str| step.sources.contains_key(name) || step.open.contains(name);
+        let cables = step.sources.keys().chain(&step.open);
+        let pins = node.pinned_inputs.iter().filter(|name| !wired(name));
+        let names: Vec<_> = cables.chain(pins).map(String::as_str).collect();
+        let mut interface = self.resolve_inputs(
+            &node.id,
+            &node.kind,
+            &node.config,
+            &names,
+            &node.input_groups,
+        )?;
+        let lost = |port: &&String| !interface.inputs.contains_key(*port);
+        if let Some(port) = step.open.iter().find(lost) {
+            return Err(GraphError::UnknownInput(Endpoint {
+                node: node.id.clone(),
+                port: port.clone(),
+            })
+            .into());
+        }
+        if !node.pinned_inputs.is_empty() {
+            let mut pins = node.pinned_inputs.clone();
+            for group in interface
+                .variadic
+                .values_mut()
+                .filter(|g| g.items.is_none())
+            {
+                for name in &group.members {
+                    if let Some(pin) = pins.take(name) {
+                        let state = if wired(name) {
+                            crate::PinnedInput::Connected
+                        } else {
+                            crate::PinnedInput::Open
+                        };
+                        group.pinned.insert(pin, state);
+                    }
+                }
+            }
+            if let Some(port) = pins.pop_first() {
+                return Err(GraphError::InvalidPin(Endpoint {
+                    node: node.id.clone(),
+                    port,
+                })
+                .into());
+            }
+        }
+        Ok(interface)
+    }
+
+    fn resolve_step(
+        &mut self,
+        step: &Step<'_>,
+        mut interface: Interface,
+        upstream: &BTreeMap<String, Interface>,
+        pass: Pass,
+    ) -> Result<(Interface, crate::graph::InputShapes), Error> {
+        let node = step.node;
+        let mut shapes =
+            step.input_shapes(&interface.inputs, upstream, matches!(pass, Pass::Infer))?;
+        if let Some((port, shape)) = &step.retained
+            && shapes.actual.get(port) == Some(&crate::Shape::Any)
+        {
+            shapes.actual.insert(port.clone(), shape.clone());
+            interface.retained_type = Some(shape.clone());
+        }
+        let connected = step
+            .sources
+            .iter()
+            .filter(|(_, source)| {
+                !matches!(pass, Pass::Infer) || upstream.contains_key(&source.node)
+            })
+            .map(|(port, _)| port.as_str())
+            .collect::<Vec<_>>();
+        self.resolve_outputs(
+            &node.id,
+            &node.kind,
+            &mut interface,
+            &shapes,
+            &connected,
+            !matches!(pass, Pass::Once),
+        )?;
+        Ok((interface, shapes))
+    }
+
+    pub fn check(&mut self, graph: &Graph) -> Result<BTreeMap<String, Interface>, Error> {
+        self.interfaces(graph, None, None)
+    }
+
+    pub fn compile(&mut self, graph: &Graph) -> Result<CompiledGraph<'_>, Error> {
+        let interfaces = self.prepare(graph, "compile", None)?;
+        Ok(CompiledGraph {
+            engine: self,
+            interfaces,
+        })
+    }
+
+    pub fn live(mut self, graph: &Graph) -> Result<LiveGraph, Error> {
+        let interfaces = self.prepare(graph, "live", None)?;
+        Ok(LiveGraph {
+            engine: self,
+            interfaces,
+            results: BTreeMap::new(),
+            errors: BTreeMap::new(),
+            idle_requests: None,
+            simulation_hz: graph.simulation_hz,
+            shows_clock: Arc::default(),
+        })
+    }
+
+    fn prepare(
+        &mut self,
+        graph: &Graph,
+        operation: &'static str,
+        previous: Option<&BTreeMap<String, Interface>>,
+    ) -> Result<BTreeMap<String, Interface>, Error> {
+        let mut plan = Vec::with_capacity(graph.nodes.len());
+        let interfaces = self.interfaces(graph, Some(&mut plan), previous)?;
+        self.runtime
+            .install(operation, plan, graph.simulation_hz)
+            .map_err(Error::Runtime)?;
+        Ok(interfaces)
+    }
+
+    pub fn preview_number(
+        &mut self,
+        event: &serde_json::Value,
+    ) -> Result<serde_json::Value, Error> {
+        let response = self
+            .request(json!(["previewNumber", event]))
+            .map_err(Error::Execution)?;
+        decode(response)
+    }
+
+    fn request(&mut self, payload: serde_json::Value) -> Result<Response, String> {
+        self.runtime.request(&payload)
+    }
+}
+
+pub struct LiveGraph {
+    engine: Engine,
+    interfaces: BTreeMap<String, Interface>,
+    results: BTreeMap<String, Values>,
+    errors: BTreeMap<String, String>,
+    idle_requests: Option<Vec<String>>,
+    simulation_hz: u32,
+    shows_clock: Arc<AtomicBool>,
+}
+
+#[derive(Clone, Copy, Debug, Default, serde::Deserialize)]
+pub struct Progress {
+    pub reached: bool,
+    pub time: f64,
+    pub tick: Option<u64>,
+    pub next: Option<f64>,
+    pub steps: usize,
+    pub queued: usize,
+    pub continuous: bool,
+    #[serde(default)]
+    pub listening: bool,
+    #[serde(default)]
+    pub io_changed: bool,
+    #[serde(default)]
+    pub running: usize,
+    #[serde(skip)]
+    pub restarted: bool,
+}
+
+#[derive(serde::Deserialize)]
+struct Frame {
+    updates: BTreeMap<String, Values>,
+    removed: Vec<String>,
+    errors: BTreeMap<String, String>,
+    animate: bool,
+}
+
+#[derive(serde::Deserialize)]
+pub struct DisplayFrame {
+    pub flowing: std::collections::HashSet<Endpoint>,
+    pub displays: BTreeMap<String, serde_json::Value>,
+    pub sample: Option<String>,
+    pub errors: BTreeMap<String, String>,
+    pub animate: bool,
+}
+
+impl TryFrom<crate::PreviewFrame> for DisplayFrame {
+    type Error = Error;
+
+    fn try_from(frame: crate::PreviewFrame) -> Result<Self, Error> {
+        let displays = frame
+            .displays
+            .into_iter()
+            .map(|(id, display)| Ok((id, serde_json::from_str(display.get())?)))
+            .collect::<Result<_, serde_json::Error>>()?;
+        Ok(Self {
+            flowing: std::sync::Arc::unwrap_or_clone(frame.flowing),
+            displays,
+            sample: frame.sample,
+            errors: frame.errors,
+            animate: frame.animate || frame.shows_clock,
+        })
+    }
+}
+
+impl LiveGraph {
+    pub fn install_ui(&mut self, source: &str) -> Result<(), Error> {
+        self.engine
+            .request(json!(["installUi", source]))
+            .map_err(Error::Runtime)?;
+        Ok(())
+    }
+
+    pub fn ui_action(
+        &mut self,
+        id: &str,
+        name: &str,
+        event: &serde_json::Value,
+    ) -> Result<Values, Error> {
+        let value = self
+            .engine
+            .request(json!(["uiAction", id, name, event]))
+            .map_err(Error::Execution)?;
+        decode(value)
+    }
+
+    pub fn recover_ports(&mut self) -> Result<Interface, Error> {
+        let result = self
+            .engine
+            .request(json!(["recoverPorts"]))
+            .map_err(Error::Runtime)?;
+        decode(result)
+    }
+
+    pub fn read_buffer(
+        &mut self,
+        node: &str,
+        port: &str,
+        attribute: Option<&str>,
+    ) -> Result<MediaBuffer, Error> {
+        self.engine.read_buffer(node, port, attribute)
+    }
+
+    pub async fn register(&mut self, kind: &str, source: &str) -> Result<(), Error> {
+        self.engine.register(kind, source).await
+    }
+
+    pub fn metadata(&self, kind: &str) -> Option<&Metadata> {
+        self.engine.metadata(kind)
+    }
+
+    pub fn template(&mut self, kind: &str) -> Result<(Interface, serde_json::Value), Error> {
+        let interface = self.engine.resolve(kind, &Values::new())?;
+        let display =
+            self.engine
+                .resolve_request(kind, kind, json!(["preview", kind, interface]))?;
+        Ok((interface, display))
+    }
+
+    pub fn validation(&self, overlay: Option<(&Path, &str)>) -> Result<Self, Error> {
+        Engine {
+            runtime: self
+                .engine
+                .runtime
+                .validation(overlay)
+                .map_err(Error::Runtime)?,
+            metadata: BTreeMap::new(),
+            ports: PortCache::default(),
+        }
+        .live(&Graph::default())
+    }
+
+    pub fn interrupt_handle(&self) -> Interrupt {
+        self.engine.runtime.interrupt.clone()
+    }
+
+    pub fn register_at(
+        &mut self,
+        kind: &str,
+        source: &str,
+        origin: Option<&Path>,
+    ) -> Result<(), Error> {
+        self.engine.register_at(kind, source, origin)
+    }
+
+    pub fn config(&self, kind: &str) -> Option<&Config> {
+        self.engine.config(kind)
+    }
+
+    pub fn name(&self, kind: &str) -> Option<&str> {
+        self.engine.name(kind)
+    }
+
+    pub fn interfaces(&self) -> &BTreeMap<String, Interface> {
+        &self.interfaces
+    }
+
+    pub fn results(&self) -> &BTreeMap<String, Values> {
+        &self.results
+    }
+
+    pub fn errors(&self) -> &BTreeMap<String, String> {
+        &self.errors
+    }
+
+    pub fn preview_node(
+        &mut self,
+        node: &Node,
+        cables: BTreeMap<&str, Option<&Endpoint>>,
+    ) -> Result<Interface, Error> {
+        let mut step = Step {
+            retained: None,
+            node,
+            sources: BTreeMap::new(),
+            open: Default::default(),
+        };
+        for (name, source) in cables {
+            let name = name.to_owned();
+            if let Some(source) = source {
+                step.sources.insert(name, source.clone());
+            } else {
+                step.open.insert(name);
+            }
+        }
+        let spec = self.engine.declare_step(&step)?;
+        self.engine
+            .resolve_step(&step, spec, &self.interfaces, Pass::Once)
+            .map(|(interface, _)| interface)
+    }
+
+    pub fn update(&mut self, graph: &Graph) -> Result<(), Error> {
+        let interfaces = self.engine.prepare(graph, "live", Some(&self.interfaces))?;
+        if self.simulation_hz != graph.simulation_hz {
+            self.results.clear();
+            self.errors.clear();
+            self.simulation_hz = graph.simulation_hz;
+        }
+        self.interfaces = interfaces;
+        self.idle_requests = None;
+        Ok(())
+    }
+
+    pub fn simulation_hz(&self) -> u32 {
+        self.simulation_hz
+    }
+
+    pub fn shows_clock(&self) -> bool {
+        self.shows_clock.load(Ordering::Relaxed)
+    }
+
+    pub fn step(&mut self) -> Result<Progress, Error> {
+        self.advance_inner(None, 1, false)
+    }
+
+    pub fn advance_to(&mut self, target: Duration, limit: usize) -> Result<Progress, Error> {
+        self.advance_inner(Some(target), limit, false)
+    }
+
+    pub fn advance_before(&mut self, target: Duration, limit: usize) -> Result<Progress, Error> {
+        self.advance_inner(Some(target), limit, true)
+    }
+
+    pub fn play_to(&mut self, target: Duration, slice: Duration) -> Result<Progress, Error> {
+        self.idle_requests = None;
+        let result = self
+            .engine
+            .request(json!([
+                "play",
+                target.as_secs_f64(),
+                slice.as_secs_f64() * 1000.,
+                self.shows_clock()
+            ]))
+            .map_err(Error::Execution)?;
+        self.progress(result)
+    }
+
+    fn progress(&mut self, result: Response) -> Result<Progress, Error> {
+        Ok(Progress {
+            restarted: std::mem::take(&mut self.engine.runtime.restarted),
+            ..decode(result)?
+        })
+    }
+
+    pub fn restarted(&self) -> bool {
+        self.engine.runtime.restarted
+    }
+
+    pub fn settle(&mut self, timeout: Duration) -> Result<bool, Error> {
+        const SLICE: Duration = Duration::from_millis(100);
+        let start = Instant::now();
+        loop {
+            let left = timeout.saturating_sub(start.elapsed());
+            let slice = left.min(SLICE).as_millis() as u64;
+            let result = self
+                .engine
+                .request(json!(["settle", slice]))
+                .map_err(Error::Execution)?;
+            let settled = decode(result)?;
+            if settled || left <= SLICE {
+                return Ok(settled);
+            }
+        }
+    }
+
+    fn advance_inner(
+        &mut self,
+        target: Option<Duration>,
+        limit: usize,
+        before: bool,
+    ) -> Result<Progress, Error> {
+        if limit == 0 {
+            return Err(Error::Execution(
+                "The simulation step budget must be positive".into(),
+            ));
+        }
+        self.idle_requests = None;
+        let options = json!({"limit": limit, "before": before, "awake": self.shows_clock()});
+        let result = self
+            .engine
+            .request(json!(["advance", target.map(|d| d.as_secs_f64()), options]))
+            .map_err(Error::Execution)?;
+        self.progress(result)
+    }
+
+    pub fn reset(&mut self) -> Result<(), Error> {
+        self.engine
+            .request(json!(["reset"]))
+            .map_err(Error::Execution)?;
+        self.engine.runtime.restarted = false;
+        self.idle_requests = None;
+        self.results.clear();
+        self.errors.clear();
+        Ok(())
+    }
+
+    pub fn displays(
+        &mut self,
+        ids: &[String],
+    ) -> Result<BTreeMap<String, serde_json::Value>, Error> {
+        let result = self
+            .engine
+            .request(json!(["displays", ids]))
+            .map_err(Error::Execution)?;
+        decode(result)
+    }
+
+    pub fn render(&mut self, ids: &[String]) -> Result<DisplayFrame, Error> {
+        self.render_inspecting(ids, None)
+    }
+
+    pub fn render_inspecting(
+        &mut self,
+        ids: &[String],
+        output: Option<&Endpoint>,
+    ) -> Result<DisplayFrame, Error> {
+        self.draw(ids, output, true)
+    }
+
+    pub fn present(
+        &mut self,
+        ids: &[String],
+        output: Option<&Endpoint>,
+    ) -> Result<DisplayFrame, Error> {
+        self.draw(ids, output, false)
+    }
+
+    pub fn prepare_preview(
+        &mut self,
+        ids: &[String],
+        output: Option<&Endpoint>,
+        layout: bool,
+    ) -> impl FnOnce(&mut crate::Presenter) -> Result<DisplayFrame, Error> + Send + use<> {
+        self.prepare_preview_at(ids, output, layout, None)
+    }
+
+    pub fn prepare_preview_at(
+        &mut self,
+        ids: &[String],
+        output: Option<&Endpoint>,
+        layout: bool,
+        playhead: Option<Duration>,
+    ) -> impl FnOnce(&mut crate::Presenter) -> Result<DisplayFrame, Error> + Send + use<> {
+        let draw = self.draw_frame(ids, output, layout, playhead, true);
+        move |presenter| draw(presenter)?.try_into()
+    }
+
+    pub fn prepare_frame(
+        &mut self,
+        ids: &[String],
+        output: Option<&Endpoint>,
+        layout: bool,
+        playhead: Option<Duration>,
+    ) -> impl FnOnce(&mut crate::Presenter) -> Result<crate::PreviewFrame, Error> + Send + use<>
+    {
+        self.draw_frame(ids, output, layout, playhead, false)
+    }
+
+    fn draw_frame(
+        &mut self,
+        ids: &[String],
+        output: Option<&Endpoint>,
+        layout: bool,
+        playhead: Option<Duration>,
+        whole: bool,
+    ) -> impl FnOnce(&mut crate::Presenter) -> Result<crate::PreviewFrame, Error> + Send + use<>
+    {
+        let snapshot = self.engine.runtime.snapshot(ids, output, layout, playhead);
+        let shows_clock = self.shows_clock.clone();
+        move |presenter| {
+            let frame = snapshot
+                .and_then(|frame| presenter.render(&frame, whole))
+                .map_err(Error::Execution)?;
+            shows_clock.store(frame.shows_clock, Ordering::Relaxed);
+            Ok(frame)
+        }
+    }
+
+    pub fn prepare_ui_check(
+        &mut self,
+        ids: &[String],
+    ) -> impl FnOnce(&str) -> Result<(DisplayFrame, DisplayFrame), Error> + Send + use<> {
+        let snapshot = self.engine.runtime.snapshot(ids, None, true, None);
+        move |source| {
+            let (old, new) = snapshot
+                .and_then(|frame| frame.compare_ui(source))
+                .map_err(Error::Execution)?;
+            Ok((old.try_into()?, new.try_into()?))
+        }
+    }
+
+    fn draw(
+        &mut self,
+        ids: &[String],
+        output: Option<&Endpoint>,
+        refresh: bool,
+    ) -> Result<DisplayFrame, Error> {
+        self.idle_requests = None;
+        let result = self
+            .engine
+            .request(json!(["render", {"visible": ids, "inspect": output}, refresh]))
+            .map_err(Error::Execution);
+        decode(result?)
+    }
+
+    pub fn refresh(&mut self, requested: &[String]) -> Result<bool, Error> {
+        if self.idle_requests.as_deref() == Some(requested) {
+            return Ok(false);
+        }
+        self.sample(requested, None)
+    }
+
+    pub fn refresh_at(&mut self, requested: &[String], time: Duration) -> Result<bool, Error> {
+        self.sample(requested, Some(time))
+    }
+
+    fn sample(&mut self, requested: &[String], time: Option<Duration>) -> Result<bool, Error> {
+        if let Some(id) = requested
+            .iter()
+            .find(|id| !self.interfaces.contains_key(*id))
+        {
+            return Err(GraphError::UnknownNode(id.clone()).into());
+        }
+        let result = self
+            .engine
+            .request(json!(["refresh", requested, time.map(|t| t.as_secs_f64())]))
+            .map_err(Error::Execution)?;
+        let frame: Frame = decode(result)?;
+        for id in frame.removed {
+            self.results.remove(&id);
+        }
+        self.results.extend(frame.updates);
+        self.errors = frame.errors;
+        self.idle_requests = (!frame.animate).then(|| requested.to_vec());
+        Ok(frame.animate)
+    }
+}
+
+pub struct CompiledGraph<'a> {
+    engine: &'a mut Engine,
+    interfaces: BTreeMap<String, Interface>,
+}
+
+impl Drop for CompiledGraph<'_> {
+    fn drop(&mut self) {
+        let _ = self.engine.request(json!(["clearBuffers"]));
+    }
+}
+
+impl CompiledGraph<'_> {
+    pub fn read_buffer(
+        &mut self,
+        node: &str,
+        port: &str,
+        attribute: Option<&str>,
+    ) -> Result<MediaBuffer, Error> {
+        self.engine.read_buffer(node, port, attribute)
+    }
+
+    pub fn interfaces(&self) -> &BTreeMap<String, Interface> {
+        &self.interfaces
+    }
+
+    pub fn run(&mut self) -> Result<BTreeMap<String, Values>, Error> {
+        self.sample(None)
+    }
+
+    pub fn run_at(&mut self, time: Duration) -> Result<BTreeMap<String, Values>, Error> {
+        self.sample(Some(time))
+    }
+
+    fn sample(&mut self, time: Option<Duration>) -> Result<BTreeMap<String, Values>, Error> {
+        let result = self
+            .engine
+            .request(json!(["run", time.map(|t| t.as_secs_f64())]))
+            .map_err(Error::Execution)?;
+        decode(result)
+    }
+}
+
+fn ask<T: DeserializeOwned>(
+    runtime: &mut Bun,
+    id: &str,
+    kind: &str,
+    payload: &serde_json::Value,
+) -> Result<T, Error> {
+    let result = runtime.request(payload).map_err(|message| Error::Resolve {
+        id: id.into(),
+        kind: kind.into(),
+        message,
+    })?;
+    decode(result)
+}
+
+fn decode<T: DeserializeOwned>(response: Response) -> Result<T, Error> {
+    let Response::Json(bytes) = response else {
+        return Err(Error::Runtime("Expected a JSON response".into()));
+    };
+    Ok(serde_json::from_slice(&bytes)?)
+}

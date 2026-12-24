@@ -1,0 +1,1164 @@
+use gemma::{Engine, Graph, LiveGraph, MediaBuffer, Presenter, Progress};
+use serde_json::{Value, json};
+use std::{
+    fs,
+    io::{Read, Write},
+    net::TcpListener,
+    path::PathBuf,
+    sync::mpsc,
+    time::{Duration, Instant},
+};
+
+const LONG: Duration = Duration::from_secs(10);
+const TICK: (&str, &str) = (
+    "tick",
+    "export default { stateful: true, outputs: { n: number() }, execute: ({ tick }) => ({ n: tick }) }",
+);
+
+struct Lab(tempfile::TempDir);
+
+impl Lab {
+    fn new() -> Self {
+        Self(tempfile::tempdir_in("target").unwrap())
+    }
+
+    fn path(&self, name: &str) -> PathBuf {
+        self.0.path().join(name)
+    }
+
+    fn engine(&self, nodes: &[(&str, &str)]) -> Engine {
+        let budget = Some(Duration::from_secs(1));
+        let mut engine =
+            Engine::in_project(self.0.path(), include_str!("../src/prelude.js"), budget).unwrap();
+        for (kind, source) in nodes {
+            let source = format!(
+                r#"import {{ appendFileSync, existsSync }} from "node:fs";
+                const log = text => appendFileSync("log", text + " ");
+                const file = async name => {{ while (!existsSync(name)) await Bun.sleep(1); }};
+                {source}"#
+            );
+            engine.register_at(kind, &source, None).unwrap();
+        }
+        engine
+    }
+
+    fn live(&self, nodes: &[(&str, &str)], graph: Value) -> Live {
+        let graph = self.engine(nodes).live(&plan(graph)).unwrap();
+        Live { graph, tick: None }
+    }
+
+    fn create(&self, name: &str) {
+        fs::write(self.path(name), "").unwrap();
+    }
+
+    fn log(&self) -> String {
+        fs::read_to_string(self.path("log")).unwrap_or_default()
+    }
+
+    #[track_caller]
+    fn logs(&self, count: usize) -> String {
+        let start = Instant::now();
+        loop {
+            let log = self.log();
+            if log.split_whitespace().count() >= count {
+                return log;
+            }
+            assert!(start.elapsed() < LONG, "only {log:?}");
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    }
+}
+
+struct Live {
+    graph: LiveGraph,
+    tick: Option<u64>,
+}
+
+impl Live {
+    fn step(&mut self) -> Progress {
+        let progress = self.graph.step().unwrap();
+        self.tick = progress.tick;
+        progress
+    }
+
+    #[track_caller]
+    fn settle(&mut self) -> Progress {
+        assert!(self.graph.settle(LONG).unwrap(), "a run does not end");
+        self.step()
+    }
+
+    fn read(&mut self, id: &str) -> Value {
+        let time = Duration::from_millis(self.tick.unwrap());
+        self.graph.refresh_at(&[id.into()], time).unwrap();
+        json!(self.graph.results()[id])
+    }
+
+    fn error(&self, id: &str) -> &str {
+        self.graph.errors().get(id).map_or("", String::as_str)
+    }
+
+    fn busy(&mut self, id: &str) -> bool {
+        let frame = self.graph.present(&[id.into()], None).unwrap();
+        frame.displays[id]
+            .get("busy")
+            .is_some_and(|busy| busy == true)
+    }
+
+    fn update(&mut self, graph: Value) {
+        self.graph.update(&plan(graph)).unwrap();
+    }
+}
+
+fn plan(mut graph: Value) -> Graph {
+    graph
+        .as_object_mut()
+        .unwrap()
+        .entry("simulation_hz")
+        .or_insert(json!(1000));
+    serde_json::from_value(graph).unwrap()
+}
+
+fn wire(from: [&str; 2], to: [&str; 2]) -> Value {
+    let [from, to] = [from, to].map(|[node, port]| json!({"node":node,"port":port}));
+    json!({"from":from,"to":to})
+}
+
+#[test]
+fn ticks_go_on_during_slow_io_and_a_calculation_before_the_first_await() {
+    let lab = Lab::new();
+    let server = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}", server.local_addr().unwrap());
+    let (asked, request) = mpsc::channel();
+    let (answer, answers) = mpsc::channel::<()>();
+    std::thread::spawn(move || {
+        let (mut stream, _) = server.accept().unwrap();
+        let _ = stream.read(&mut [0; 4096]).unwrap();
+        asked.send(()).unwrap();
+        answers.recv().unwrap();
+        write!(stream, "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n42").unwrap();
+    });
+    let fetch = "export default { config: { url: '' }, outputs: { n: number() },
+        async execute({ config, signal }) {
+            const response = await fetch(config.url, { signal });
+            return { n: await response.json() };
+        } }";
+    let spin = "export default { outputs: { n: number() },
+        async execute() {
+            log('spinning');
+            let n = 0;
+            while (!existsSync('go')) for (let i = 0; i < 1e5; i++) n = (n + i) % 7;
+            return { n: 43 };
+        } }";
+    let mut live = lab.live(
+        &[TICK, ("fetch", fetch), ("spin", spin)],
+        json!({"nodes":[
+            {"id":"clock","kind":"tick"},
+            {"id":"fetch","kind":"fetch","config":{"url":url}},
+            {"id":"spin","kind":"spin"},
+        ]}),
+    );
+    assert_eq!(live.step().running, 2);
+    request.recv_timeout(LONG).unwrap();
+    lab.logs(1);
+    for tick in 1..=500 {
+        let progress = live.step();
+        assert_eq!((progress.tick, progress.running), (Some(tick), 2));
+        assert!(progress.next.is_some());
+    }
+    assert_eq!(live.read("clock"), json!({"n":500}));
+    for id in ["fetch", "spin"] {
+        assert_eq!(live.read(id), json!({"n":null}));
+        assert!(live.busy(id));
+    }
+    assert!(!live.busy("clock"));
+
+    answer.send(()).unwrap();
+    lab.create("go");
+    assert!(live.graph.settle(LONG).unwrap());
+    assert_eq!(live.read("fetch"), json!({"n":null}));
+    assert_eq!(live.step().running, 0);
+    assert_eq!(live.read("clock"), json!({"n":501}));
+    assert_eq!(live.read("fetch"), json!({"n":42}));
+    assert_eq!(live.read("spin"), json!({"n":43}));
+    assert!(!live.busy("fetch"));
+}
+
+#[test]
+fn only_a_tick_with_a_new_value_or_setting_starts_a_run() {
+    let lab = Lab::new();
+    let job = "export default {
+        config: { m: 0 }, inputs: { n: input(number(), 1) }, outputs: { n: number() },
+        async execute({ inputs, config }) {
+            log(inputs.n + ':' + config.m);
+            return { n: inputs.n + config.m + 0 * performance.now() };
+        } }";
+    let graph = |config| json!({"nodes":[{"id":"job","kind":"job","config":config}]});
+    let mut live = lab.live(&[("job", job)], graph(json!({})));
+    let ids = ["job".to_string()];
+    let mut presenter = Presenter::default();
+    let mut look = |live: &mut Live| {
+        live.graph.template("job").unwrap();
+        live.graph.render(&ids).unwrap();
+        live.graph.present(&ids, None).unwrap();
+        live.graph.displays(&ids).unwrap();
+        let draw = live.graph.prepare_preview(&ids, None, false);
+        let frame = draw(&mut presenter).unwrap();
+        assert_eq!(
+            frame.displays["job"].get("busy").is_some(),
+            live.busy("job")
+        );
+    };
+    look(&mut live);
+    live.graph.refresh(&ids).unwrap();
+    live.graph
+        .refresh_at(&ids, Duration::from_millis(9))
+        .unwrap();
+    assert_eq!(lab.log(), "");
+
+    let mut run = |live: &mut Live| {
+        live.step();
+        look(live);
+        live.settle();
+        for _ in 0..100 {
+            live.step();
+        }
+        look(live);
+        assert_eq!(live.step().next, None);
+    };
+    run(&mut live);
+    assert_eq!(lab.log(), "1:0 ");
+    live.update(graph(json!({"m":0})));
+    run(&mut live);
+    assert_eq!(lab.log(), "1:0 ");
+    live.update(graph(json!({"m":5})));
+    assert!(live.busy("job"));
+    assert_eq!(live.read("job"), json!({"n":1}));
+    assert_eq!(lab.log(), "1:0 ");
+    run(&mut live);
+    live.update(graph(json!({"m":5,"n":2})));
+    run(&mut live);
+    assert_eq!(lab.log(), "1:0 1:5 2:5 ");
+    assert_eq!(live.read("job"), json!({"n":7}));
+}
+
+#[test]
+fn values_that_arrive_during_a_run_wait_for_its_end_and_only_the_newest_counts() {
+    let lab = Lab::new();
+    let job = "export default { inputs: { n: number() }, outputs: { n: number() },
+        async execute({ inputs }) {
+            log('<' + inputs.n);
+            await file('go' + inputs.n);
+            log(inputs.n + '>');
+            return { n: inputs.n };
+        } }";
+    let gate = "export default { stateful: true, outputs: { n: number() },
+        execute: ({ tick }) => ({ n: Math.min(tick, 20) }) }";
+    let mut live = lab.live(
+        &[("gate", gate), ("job", job)],
+        json!({
+            "nodes":[{"id":"gate","kind":"gate"},{"id":"job","kind":"job"}],
+            "connections":[{"from":{"node":"gate","port":"n"},"to":{"node":"job","port":"n"}}],
+        }),
+    );
+    let start = live.graph.advance_to(Duration::from_millis(10), 100);
+    assert_eq!(start.unwrap().tick, Some(0));
+    let rest = live.graph.advance_to(Duration::from_millis(10), 100);
+    live.tick = rest.unwrap().tick;
+    assert_eq!(live.tick, Some(10));
+    assert_eq!(lab.logs(1), "<0 ");
+    lab.create("go0");
+    assert!(live.graph.settle(LONG).unwrap());
+    assert_eq!(lab.log(), "<0 0> ");
+    live.step();
+    assert_eq!(live.read("job"), json!({"n":0}));
+    assert_eq!(lab.logs(3), "<0 0> <11 ");
+    while live.tick < Some(50) {
+        live.step();
+    }
+    for n in [11, 20] {
+        lab.create(&format!("go{n}"));
+        live.settle();
+        assert_eq!(live.read("job"), json!({"n":n}));
+    }
+    assert_eq!(live.step().running, 0);
+    assert_eq!(lab.log(), "<0 0> <11 11> <20 20> ");
+}
+
+#[test]
+fn an_edit_replaces_a_run_that_goes_on_unless_the_node_has_a_memory() {
+    let lab = Lab::new();
+    let spin = "export default { config: { n: 0 }, outputs: { n: number() },
+        async execute({ config }) { while (config.n === 0); return { n: config.n }; } }";
+    let wait = "export default { config: { n: 0 }, inputs: { t: input(number(), 0) }, outputs: { n: number() },
+        async execute({ config, signal }) {
+            signal.addEventListener('abort', () => log('stopped'));
+            if (config.n === 0) await file('go');
+            return { n: config.n };
+        } }";
+    let keep = format!("{} ", wait.replacen("config", "stateful: true, config", 1));
+    let graph = |n: u32| {
+        json!({
+            "nodes":[
+                {"id":"tick","kind":"tick"},
+                {"id":"spin","kind":"spin","config":{"n":n}},
+                {"id":"wait","kind":"wait","config":{"n":n}},
+                {"id":"keep","kind":"keep","config":{"n":n}},
+                {"id":"cable","kind":"wait"},
+            ],
+            "connections":[{"from":{"node":"tick","port":"n"},"to":{"node":"cable","port":"t"}}],
+        })
+    };
+    let nodes = [TICK, ("spin", spin), ("wait", wait), ("keep", &keep)];
+    let mut live = lab.live(&nodes, graph(0));
+    assert_eq!(live.step().running, 4);
+    live.update(graph(3));
+    let start = Instant::now();
+    while live.read("spin")["n"].is_null() || live.read("wait")["n"].is_null() {
+        live.step();
+        assert!(start.elapsed() < LONG);
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    assert!(start.elapsed() > Duration::from_millis(900));
+    assert_eq!(lab.log(), "stopped ");
+    assert_eq!(live.read("cable"), json!({"n":null}));
+    assert_eq!(live.read("keep"), json!({"n":null}));
+    lab.create("go");
+    for n in [0, 3] {
+        live.settle();
+        assert_eq!(live.read("keep"), json!({"n":n}));
+    }
+    assert_eq!(lab.log(), "stopped ");
+}
+
+#[test]
+fn a_failed_run_clears_the_outputs_and_the_next_value_can_succeed() {
+    let lab = Lab::new();
+    let cases = [
+        (
+            "rejects",
+            "await 0; throw Error('no answer');",
+            "execute threw Error: no answer",
+        ),
+        (
+            "throws",
+            "throw Error('broken');",
+            "execute threw Error: broken",
+        ),
+        (
+            "mistypes",
+            "return { n: 'x' };",
+            "expected number, got string",
+        ),
+        (
+            "forgets",
+            "Promise.reject(Error('nobody waits')); await new Promise(() => {});",
+            "nobody waits",
+        ),
+        (
+            "fires",
+            "setTimeout(() => { throw Error('too late'); }); await new Promise(() => {});",
+            "too late",
+        ),
+        ("exits", "process.exit(3);", "ended its process with code 3"),
+    ];
+    let sources = cases.map(|(kind, body, _)| {
+        let source = format!(
+            "export default {{ config: {{ fail: false }}, outputs: {{ n: number() }},
+                async execute({{ config }}) {{
+                    log('{kind}');
+                    if (config.fail) {{ {body} }}
+                    return {{ n: 1 }};
+                }} }}"
+        );
+        (kind, source)
+    });
+    let mut nodes: Vec<_> = sources.iter().map(|(k, s)| (*k, s.as_str())).collect();
+    let plain =
+        "export default { outputs: { n: number() }, execute: () => Promise.resolve({ n: 1 }) }";
+    nodes.push(("plain", plain));
+    let graph = |fail: bool| {
+        let node =
+            |(kind, ..): &(&str, &str, &str)| json!({"id":kind,"kind":kind,"config":{"fail":fail}});
+        let mut nodes: Vec<_> = cases.iter().map(node).collect();
+        nodes.push(json!({"id":"plain","kind":"plain"}));
+        json!({"nodes":nodes})
+    };
+    let mut live = lab.live(&nodes, graph(false));
+    let mut runs = 0;
+    for fail in [false, true, false] {
+        live.update(graph(fail));
+        live.step();
+        live.settle();
+        for _ in 0..50 {
+            live.step();
+        }
+        runs += cases.len();
+        assert_eq!(lab.logs(runs).split_whitespace().count(), runs);
+        for (id, _, error) in cases {
+            assert_eq!(
+                live.read(id),
+                json!({"n":if fail { None } else { Some(1) }})
+            );
+            let message = live.error(id);
+            if fail {
+                assert!(message.contains(id) && message.contains(error), "{message}");
+            } else {
+                assert_eq!(message, "");
+            }
+        }
+    }
+    live.read("plain");
+    assert!(live.error("plain").contains("Declare async execute()"));
+}
+
+#[test]
+fn a_reset_a_removal_and_the_end_of_the_graph_stop_a_run() {
+    let lab = Lab::new();
+    let job = "export default { outputs: { n: number() },
+        async execute({ signal }) {
+            log('start');
+            signal.addEventListener('abort', () => log('stop'));
+            await file('go');
+            return { n: 1 };
+        } }";
+    let graph = json!({"nodes":[{"id":"job","kind":"job"}]});
+    let mut live = lab.live(&[("job", job)], graph.clone());
+    let mut expected = String::new();
+    let mut started = |live: &mut Live, lab: &Lab| {
+        assert_eq!(live.step().running, 1);
+        expected += "start ";
+        assert_eq!(lab.logs(expected.split_whitespace().count()), expected);
+        expected += "stop ";
+        expected.clone()
+    };
+    let log = started(&mut live, &lab);
+    live.graph.reset().unwrap();
+    assert_eq!(lab.logs(2), log);
+    let log = started(&mut live, &lab);
+    live.update(json!({"nodes":[]}));
+    assert_eq!(lab.logs(4), log);
+    live.update(graph.clone());
+    let log = started(&mut live, &lab);
+    let mut faster = graph.clone();
+    faster["simulation_hz"] = json!(2000);
+    live.update(faster);
+    assert_eq!(lab.logs(6), log);
+    let log = started(&mut live, &lab);
+    let start = Instant::now();
+    drop(live);
+    assert!(start.elapsed() < Duration::from_secs(1));
+    assert_eq!(lab.log(), log);
+}
+
+#[test]
+fn a_run_reads_the_time_of_the_tick_that_started_it() {
+    let lab = Lab::new();
+    let late = "const port = { late: mesh({ ms: number() }) },
+        late = () => createMesh({ ms: number() }, () => ({ ms: [performance.now()] }), 1);";
+    let source = format!(
+        "{late} export default {{ config: {{ run: 0 }}, outputs: port, execute: () => ({{ late: late() }}) }}"
+    );
+    let job = format!(
+        "{late} export default {{ config: {{ run: 0 }}, inputs: port, outputs: {{ ...port, times: vector() }},
+            async execute({{ inputs, config }}) {{
+                const before = performance.now(), [made] = readBuffer(inputs.late, 'ms');
+                await file('go' + config.run);
+                return {{ late: late(), times: [made, before, performance.now(), Date.now()] }};
+            }} }}"
+    );
+    let graph = |run: u32| {
+        json!({
+            "nodes":[{"id":"source","kind":"source","config":{"run":run}},{"id":"job","kind":"job","config":{"run":run}}],
+            "connections":[wire(["source", "late"], ["job", "late"])],
+        })
+    };
+    let check = |live: &mut Live, tick: u8| {
+        live.settle();
+        assert_eq!(live.read("job")["times"], json!([tick, tick, tick, tick]));
+        let late = live.graph.read_buffer("job", "late", Some("ms"));
+        assert_eq!(late.unwrap(), MediaBuffer::F32(vec![tick.into()]));
+    };
+    let mut live = lab.live(&[("source", &source), ("job", &job)], graph(0));
+    lab.create("go0");
+    live.step();
+    check(&mut live, 0);
+    while live.tick < Some(24) {
+        live.step();
+    }
+    live.update(graph(1));
+    while live.tick < Some(99) {
+        assert_eq!(live.step().running, 1);
+    }
+    lab.create("go1");
+    check(&mut live, 25);
+}
+
+#[test]
+fn a_stateful_node_repeats_nothing_until_its_trigger_changes() {
+    let lab = Lab::new();
+    let send = "export default {
+        stateful: true, config: { text: '' }, inputs: { send: input(number(), 0) },
+        outputs: { sent: string() },
+        async execute({ config, previous, changed, saveState }) {
+            if (!changed('send')) return previous?.outputs ?? null;
+            const count = (previous.state ?? 0) + 1;
+            saveState(count);
+            log(config.text);
+            if (config.text === 'bad') throw Error('refused');
+            return { sent: count + config.text };
+        } }";
+    let graph = |text: &str, send: u32| json!({"nodes":[{"id":"send","kind":"send","config":{"text":text,"send":send}}]});
+    let mut live = lab.live(&[("send", send)], graph("a", 7));
+    let mut set = |text: &str, send: u32| {
+        live.update(graph(text, send));
+        live.step();
+        live.settle();
+        (
+            live.read("send")["sent"].clone(),
+            live.error("send").is_empty(),
+        )
+    };
+    assert_eq!(set("a", 7), (json!(null), true));
+    assert_eq!(set("b", 7), (json!(null), true));
+    assert_eq!(set("b", 8), (json!("1b"), true));
+    assert_eq!(set("bad", 8), (json!("1b"), true));
+    assert_eq!(set("bad", 9), (json!(null), false));
+    assert_eq!(set("c", 9), (json!(null), true));
+    assert_eq!(set("c", 10), (json!("2c"), true));
+    assert_eq!(lab.log(), "b bad c ");
+}
+
+#[test]
+fn compiled_graphs_and_single_executions_wait_for_the_result() {
+    let lab = Lab::new();
+    let job = "export default { inputs: { n: input(number(), 1) }, outputs: { sound: 'any', n: number() },
+        async execute({ inputs, signal }) {
+            log(inputs.n);
+            if (inputs.n < 0) throw Error('negative');
+            if (inputs.n === 0) await new Promise(() => {});
+            await Bun.sleep(5);
+            return { sound: createAudio({ channels: 1, sampleRate: 1 }, [inputs.n, 2]), n: 2 * inputs.n };
+        } }";
+    let timed = "export default { outputs: { ms: number() },
+        async execute() { await 0; return { ms: performance.now() }; } }";
+    let mut engine = lab.engine(&[("job", job), ("timed", timed)]);
+    let values = |n: i32| serde_json::from_value(json!({"n":n})).unwrap();
+    let samples = |n: f32| MediaBuffer::F32(vec![n, 2.]);
+    let mut run = |n| engine.execute("job", &Default::default(), &values(n));
+    assert_eq!(run(3).unwrap()["n"], 6);
+    assert!(run(-1).unwrap_err().to_string().contains("negative"));
+    assert!(run(0).unwrap_err().to_string().contains("timed out"));
+    assert_eq!(run(4).unwrap()["n"], 8);
+    assert_eq!(
+        engine.read_buffer("job", "sound", None).unwrap(),
+        samples(4.)
+    );
+    assert_eq!(lab.log(), "3 -1 0 4 ");
+
+    let graph =
+        json!({"nodes":[{"id":"job","kind":"job","config":{"n":5}},{"id":"timed","kind":"timed"}]});
+    let mut graph = engine.compile(&plan(graph)).unwrap();
+    for tick in 0..3 {
+        let outputs = graph.run().unwrap();
+        assert_eq!(
+            (&outputs["job"]["n"], &outputs["timed"]["ms"]),
+            (&json!(10), &json!(tick))
+        );
+    }
+    for ms in [700, 20] {
+        let outputs = graph.run_at(Duration::from_millis(ms)).unwrap();
+        assert_eq!(outputs["timed"]["ms"], ms);
+    }
+    assert_eq!(
+        graph.read_buffer("job", "sound", None).unwrap(),
+        samples(5.)
+    );
+    assert_eq!(lab.log(), "3 -1 0 4 5 5 ");
+}
+
+#[test]
+fn media_cross_to_the_thread_and_back_without_new_handles_for_old_data() {
+    let lab = Lab::new();
+    let source = "export default { outputs: { mesh: mesh({ position: vector(3) }), picture: texture({ width: 1, height: 1 }) },
+        execute: () => ({
+            mesh: createMesh({ position: vector(3) }, { position: [1, 2, 3] }),
+            picture: createTexture({ width: 1, height: 1 }, () => new Uint8Array([9, 8, 7, 255])),
+        }) }";
+    let job = "export default {
+        config: { scale: 2 },
+        inputs: { mesh: mesh({ position: vector(3) }), picture: texture({ width: 1, height: 1 }) },
+        outputs: {
+            mesh: mesh({ position: vector(3) }), same: mesh({ position: vector(3) }), red: number(),
+            data: struct({ picture: texture({ width: 1, height: 1 }), text: string() }),
+        },
+        async execute({ inputs: { mesh, picture }, config }) {
+            const position = readBuffer(mesh, 'position').map(n => n * config.scale);
+            const [[pixel]] = texturePixels(picture);
+            return {
+                mesh: createMesh({ position: vector(3) }, { position }), same: mesh, red: pixel[0],
+                data: { picture, text: '\\0 5' },
+            };
+        } }";
+    let watch = "export default { inputs: { same: 'any' }, execute({ inputs }) { log(inputs.same ? 'mesh' : 'none'); return {}; } }";
+    let graph = |scale: f32| {
+        json!({
+            "nodes":[
+                {"id":"source","kind":"source"},{"id":"watch","kind":"watch"},
+                {"id":"job","kind":"job","config":{"scale":scale}},
+            ],
+            "connections":[
+                {"from":{"node":"source","port":"mesh"},"to":{"node":"job","port":"mesh"}},
+                {"from":{"node":"source","port":"picture"},"to":{"node":"job","port":"picture"}},
+                {"from":{"node":"job","port":"same"},"to":{"node":"watch","port":"same"}},
+            ],
+        })
+    };
+    let nodes = [("source", source), ("job", job), ("watch", watch)];
+    let mut live = lab.live(&nodes, graph(2.));
+    for scale in [2., 10.] {
+        live.update(graph(scale));
+        live.step();
+        live.settle();
+        let outputs = live.read("job");
+        assert_eq!(live.error("job"), "");
+        let position = live.graph.read_buffer("job", "mesh", Some("position"));
+        assert_eq!(
+            position.unwrap(),
+            MediaBuffer::F32([1., 2., 3.].map(|n| n * scale).into())
+        );
+        assert_eq!(outputs["red"], 9. / 255.);
+        assert_eq!(outputs["data"]["text"], "\0 5");
+        let source = live.read("source");
+        assert_eq!(outputs["same"], source["mesh"]);
+        assert_eq!(outputs["data"]["picture"], source["picture"]);
+    }
+    assert_eq!(lab.log(), "none mesh ");
+}
+
+#[test]
+fn media_on_demand_are_made_and_moved_once_for_all_runs() {
+    let lab = Lab::new();
+    let ports = "const ports = { mesh: mesh({ x: vector(3) }), picture: texture({ width: 2, height: 2 }) };";
+    let source = format!(
+        "{ports} globalThis.SharedArrayBuffer = new Proxy(SharedArrayBuffer, {{
+            construct(target, [size]) {{ if (size > 4) log(size); return new target(size); }},
+        }});
+        export default {{ outputs: ports, execute: () => ({{
+            mesh: createMesh({{ x: vector(3) }}, () => {{ log('mesh'); return {{ x: [1, 2, 3] }}; }}, 1),
+            picture: createTexture({{ width: 2, height: 2 }}, () => {{ log('picture'); return new Uint8Array(16); }}),
+        }}) }}"
+    );
+    let job = format!(
+        "{ports} export default {{ config: {{ scale: 1 }}, inputs: ports, outputs: {{ ...ports, scaled: ports.mesh }},
+            async execute({{ inputs, config }}) {{
+                if (!inputs.mesh) return null;
+                const columns = () => ({{ x: readBuffer(inputs.mesh, 'x').map(x => x * config.scale) }});
+                return {{ ...inputs, scaled: createMesh({{ x: vector(3) }}, columns, 1) }};
+            }} }}"
+    );
+    let graph = |scale: f32| {
+        json!({
+            "nodes":[
+                {"id":"source","kind":"source"},
+                {"id":"a","kind":"job","config":{"scale":scale}},
+                {"id":"b","kind":"job","config":{"scale":scale}},
+            ],
+            "connections":[
+                wire(["source", "mesh"], ["a", "mesh"]),
+                wire(["source", "picture"], ["a", "picture"]),
+                wire(["a", "scaled"], ["b", "mesh"]),
+                wire(["a", "picture"], ["b", "picture"]),
+            ],
+        })
+    };
+    let mut live = lab.live(&[("source", &source), ("job", &job)], graph(2.));
+    for scale in [2., 10.] {
+        live.update(graph(scale));
+        live.step();
+        live.settle();
+        live.settle();
+        let [source, a, b] = ["source", "a", "b"].map(|id| live.read(id));
+        assert!(live.graph.errors().is_empty(), "{:?}", live.graph.errors());
+        assert_eq!(
+            [&a["mesh"], &a["picture"]],
+            [&source["mesh"], &source["picture"]]
+        );
+        assert_eq!(
+            [&b["mesh"], &b["picture"]],
+            [&a["scaled"], &source["picture"]]
+        );
+        for (id, factor) in [("a", scale), ("b", scale * scale)] {
+            let x = live.graph.read_buffer(id, "scaled", Some("x")).unwrap();
+            assert_eq!(x, MediaBuffer::F32([1., 2., 3.].map(|n| n * factor).into()));
+        }
+        assert_eq!(lab.log(), "mesh 12 picture 16 ");
+    }
+}
+
+#[test]
+fn a_mesh_takes_up_room_in_a_delay_once_a_run_has_made_it() {
+    let lab = Lab::new();
+    let big = "const port = { mesh: mesh({ x: number() }) },
+        big = () => ({ mesh: createMesh({ x: number() }, () => ({ x: new Float32Array(1e6) }), 1e6) });
+        export default";
+    let nodes = [
+        ("source", "{ outputs: port, execute: big }"),
+        ("job", "{ inputs: port, outputs: port, execute: async () => big() }"),
+        ("blink", "{ stateful: true, inputs: port, outputs: port, execute: ({ inputs, tick }) => tick % 2 ? inputs : null }"),
+        ("wait", "{ delay: 'ms', inputs: { ...port, ms: input(number(), 900) }, outputs: port, execute: ({ forward }) => forward('mesh') }"),
+    ]
+    .map(|(kind, node)| (kind, format!("{big} {node}")));
+    let nodes = nodes.each_ref().map(|(kind, node)| (*kind, node.as_str()));
+    for (from, job, full) in [
+        ("source", None, false),
+        ("source", Some("source"), true),
+        ("job", None, true),
+    ] {
+        let mut wires = vec![(from, "blink"), ("blink", "wait")];
+        wires.extend(job.map(|from| (from, "job")));
+        let mut live = lab.live(&nodes, json!({
+            "nodes":nodes.map(|(kind, _)| json!({"id":kind,"kind":kind})),
+            "connections":wires.iter().map(|(from, to)| wire([from, "mesh"], [to, "mesh"])).collect::<Vec<_>>(),
+        }));
+        live.step();
+        live.settle();
+        let end = live
+            .graph
+            .advance_to(Duration::from_millis(800), usize::MAX);
+        let error = end.map_or_else(|error| error.to_string(), |_| String::new());
+        assert_eq!(
+            error.contains("queue full at wait"),
+            full,
+            "{wires:?}: {error}"
+        );
+    }
+}
+
+#[test]
+fn a_busy_card_gets_the_samples_of_the_ports_that_it_names() {
+    let port = "const port = { mesh: mesh({ x: number() }) },
+        late = n => ({ mesh: createMesh({ x: number() }, () => ({ x: [n] }), 1) });";
+    let source = format!("{port} export default {{ outputs: port, execute: () => late(5) }}");
+    let unlisted = "pixels of this node leaves out this port, so its display gets the size only";
+    for (pixels, reads, shown) in [
+        ("['given']", "x(ports.given.value)", ["true:5", "false:5"]),
+        ("['mesh']", "x(output('mesh'))", ["true:none", "false:6"]),
+        ("['given']", "x(output('mesh'))", ["true:none", unlisted]),
+        (
+            "[]",
+            "output('mesh')?.vertices",
+            ["true:undefined", "false:1"],
+        ),
+    ] {
+        let lab = Lab::new();
+        let job = format!(
+            "{port} export default {{ pixels: {pixels}, inputs: {{ given: port.mesh }}, outputs: port,
+                async execute() {{ await file('go'); return late(6); }},
+                display({{ ports, output, busy }}) {{
+                    const x = mesh => mesh ? readBuffer(mesh, 'x')[0] : 'none';
+                    return [ui.labelValue('Text', busy + ':' + {reads})];
+                }} }}"
+        );
+        let graph = json!({
+            "nodes":[{"id":"source","kind":"source"},{"id":"job","kind":"job"}],
+            "connections":[wire(["source", "mesh"], ["job", "given"])],
+        });
+        let mut live = lab.live(&[("source", &source), ("job", &job)], graph);
+        let mut presenter = Presenter::default();
+        let mut show = |live: &mut Live, text: &str| {
+            let draw = live.graph.prepare_preview(&["job".into()], None, false);
+            let display = &draw(&mut presenter).unwrap().displays["job"];
+            assert!(
+                display.to_string().contains(text),
+                "{pixels} {reads}: {display}"
+            );
+            assert_eq!(display.get("busy").is_some(), live.busy("job"));
+        };
+        live.step();
+        show(&mut live, shown[0]);
+        lab.create("go");
+        live.settle();
+        show(&mut live, shown[1]);
+    }
+}
+
+#[test]
+fn an_input_that_cannot_be_made_is_no_run_to_remember() {
+    let lab = Lab::new();
+    let source =
+        "export default { config: { fail: false }, outputs: { mesh: mesh({ x: number() }) },
+        execute({ config }) {
+            const columns = () => { if (config.fail) throw Error('no mesh'); return { x: [1] }; };
+            return { mesh: createMesh({ x: number() }, columns, 1) };
+        } }";
+    let job = "export default { stateful: true, inputs: { mesh: mesh({ x: number() }) }, outputs: { runs: number() },
+        async execute({ previous, saveState }) {
+            const runs = (previous?.state ?? 0) + 1;
+            saveState(runs);
+            return { runs };
+        } }";
+    let graph = |fail: bool| {
+        json!({
+            "nodes":[{"id":"source","kind":"source","config":{"fail":fail}},{"id":"job","kind":"job"}],
+            "connections":[wire(["source", "mesh"], ["job", "mesh"])],
+        })
+    };
+    let mut live = lab.live(&[("source", source), ("job", job)], graph(false));
+    for (fail, runs) in [(false, Some(1)), (true, None), (false, Some(2))] {
+        live.update(graph(fail));
+        live.step();
+        live.settle();
+        assert_eq!(live.read("job"), json!({"runs":runs}));
+        assert_eq!(live.error("job").contains("no mesh"), fail);
+    }
+}
+
+#[test]
+fn a_picture_that_never_ends_costs_a_tick_but_no_run() {
+    let lab = Lab::new();
+    let source = "export default { config: { ends: false }, outputs: { picture: texture() },
+        execute: ({ config }) => ({ picture: createTexture({ width: 1, height: 1 },
+            () => { while (!config.ends); return new Uint8Array(4); }) }) }";
+    let job = "export default { inputs: { picture: texture() }, outputs: { size: number() },
+        async execute({ inputs: { picture } }) {
+            return picture && { size: readBuffer(picture).length };
+        } }";
+    let graph = |ends: bool| {
+        json!({
+            "nodes":[{"id":"source","kind":"source","config":{"ends":ends}},{"id":"job","kind":"job"}],
+            "connections":[{"from":{"node":"source","port":"picture"},"to":{"node":"job","port":"picture"}}],
+        })
+    };
+    let mut live = lab.live(&[("source", source), ("job", job)], graph(false));
+    let _ = live.graph.step();
+    assert!(live.graph.settle(LONG).unwrap());
+    live.update(graph(true));
+    live.step();
+    live.settle();
+    assert_eq!(live.read("job"), json!({"size":4}));
+}
+
+#[test]
+fn more_nodes_than_threads_take_turns() {
+    let lab = Lab::new();
+    let job = "export default { config: { n: 0 }, outputs: { n: number() },
+        async execute({ config }) { log('+'); await file('go'); return { n: config.n }; } }";
+    let ids: Vec<_> = (0..12).map(|n| format!("job{n}")).collect();
+    let nodes: Vec<_> = (ids.iter().enumerate())
+        .map(|(n, id)| json!({"id":id,"kind":"job","config":{"n":n}}))
+        .collect();
+    let mut live = lab.live(&[("job", job)], json!({"nodes":nodes}));
+    assert_eq!(live.step().running, 12);
+    lab.logs(8);
+    std::thread::sleep(Duration::from_millis(100));
+    assert_eq!(lab.log().split_whitespace().count(), 8);
+    lab.create("go");
+    live.settle();
+    for (n, id) in ids.iter().enumerate() {
+        assert_eq!(live.read(id), json!({"n":n}));
+    }
+}
+
+#[test]
+fn async_nodes_refresh_on_request_and_save_only_when_triggered() {
+    let forecast = include_str!("fixtures/forecast.js");
+    let save = include_str!("fixtures/save.js");
+
+    let server = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = format!("http://{}/forecast", server.local_addr().unwrap());
+    std::thread::spawn(move || {
+        for (count, stream) in server.incoming().enumerate() {
+            let mut stream = stream.unwrap();
+            let mut request = [0; 4096];
+            let size = stream.read(&mut request).unwrap();
+            let request = String::from_utf8_lossy(&request[..size]);
+            let text = format!("{count} {}", request.split_whitespace().nth(1).unwrap());
+            let head = format!("Connection: close\r\nContent-Length: {}", text.len());
+            write!(stream, "HTTP/1.1 200 OK\r\n{head}\r\n\r\n{text}").unwrap();
+        }
+    });
+
+    let lab = Lab::new();
+    let source = "export default { config: { text: 'one', save: 0 },
+        outputs: { text: string(), save: number() }, execute: ({ config }) => config }";
+    let nodes = [("forecast", forecast), ("save", save), ("source", source)];
+    let graph = |refresh: i32, text: &str, save: i32| {
+        json!({"nodes":[
+            {"id":"forecast","kind":"forecast","config":{"address":address,"refresh":refresh}},
+            {"id":"source","kind":"source","config":{"text":text,"save":save}},
+            {"id":"save","kind":"save","config":{"file":lab.path("notes.txt")}}],
+          "connections":[
+            {"from":{"node":"source","port":"text"},"to":{"node":"save","port":"text"}},
+            {"from":{"node":"source","port":"save"},"to":{"node":"save","port":"save"}}]})
+    };
+    let written = || fs::read_to_string(lab.path("notes.txt")).unwrap_or_default();
+    let mut live = lab.live(&nodes, graph(0, "one", 0));
+    for (count, refresh, text, save, file) in [
+        (0, 0, "one", 0, ""),
+        (1, 1, "two", 0, ""),
+        (1, 1, "two", 1, "two"),
+        (2, 2, "three", 1, "two"),
+    ] {
+        live.update(graph(refresh, text, save));
+        live.step();
+        live.settle();
+        let forecast = json!({"text": format!("{count} /forecast?day=0")});
+        assert_eq!(live.read("forecast"), forecast, "{:?}", live.graph.errors());
+        assert_eq!(written(), file);
+    }
+    assert_eq!(live.read("save"), json!({"saved": 1}));
+    let frame = live.graph.present(&["forecast".into()], None).unwrap();
+    assert_eq!(frame.displays["forecast"].get("error"), None);
+}
+
+#[cfg(unix)]
+const SHOUT: &str = r#"
+    import { dlopen, ptr } from "bun:ffi";
+    import { fstatSync } from "node:fs";
+    const libc = { darwin: "libSystem.B.dylib", freebsd: "libc.so.7" }[process.platform] ?? "libc.so.6";
+    const { write } = dlopen(libc, { write: { args: ["i32", "ptr", "u64"], returns: "i64" } }).symbols;
+    const shout = text => {
+        const bytes = Buffer.from(text);
+        if (Number(write(1, ptr(bytes), bytes.length)) !== bytes.length) throw Error("lost " + text);
+        const [out, err] = [1, 2].map(fd => fstatSync(fd));
+        return out.dev === err.dev && out.ino === err.ino;
+    };
+"#;
+
+#[cfg(unix)]
+#[test]
+fn native_output_never_reaches_the_responses() {
+    let lab = Lab::new();
+    let main = format!(
+        r#"{SHOUT}
+        const code = `{SHOUT} shout("line of a worker\\n"); postMessage(shout("j part of a worker "));`;
+        const worker = new Worker(URL.createObjectURL(new Blob([code], {{ type: "text/javascript" }})));
+        const answer = await new Promise((resolve, reject) => {{
+            worker.onmessage = ({{ data }}) => resolve(data);
+            worker.onerror = reject;
+        }});
+        worker.terminate();
+        export default {{ stateful: true, outputs: {{ n: number(), calm: "any", big: "any" }}, execute({{ tick }}) {{
+            const calm = [answer, shout("line\n"), shout("m12\n"), shout("j part ")];
+            const child = Bun.spawnSync(["sh", "-c", "printf 'e part of a child '"], {{ stdio: ["ignore", "inherit", "inherit"] }});
+            console.log("console");
+            const big = createAudio({{ channels: 1, sampleRate: 1 }}, new Float32Array(300_000).fill(tick));
+            return {{ n: tick, calm: [...calm, child.success], big }};
+        }} }}"#
+    );
+    let thread = format!(
+        r#"{SHOUT}
+        export default {{ inputs: {{ n: input(number(), 0) }}, outputs: {{ n: number(), calm: "any" }}, async execute({{ inputs }}) {{
+            const calm = [shout("line of a thread\n"), shout("j part of a thread ")];
+            await Bun.sleep(1);
+            return {{ n: 2 * inputs.n, calm: [...calm, shout("b7\n")] }};
+        }} }}"#
+    );
+    let graph = json!({
+        "nodes":[{"id":"main","kind":"main"},{"id":"thread","kind":"thread","config":{"n":21}}],
+    });
+    let mut live = lab.live(&[("main", &main), ("thread", &thread)], graph);
+    for _ in 0..5 {
+        live.step();
+        live.settle();
+        assert_eq!((live.error("main"), live.error("thread")), ("", ""));
+        let tick = live.tick.unwrap();
+        let main = live.read("main");
+        assert_eq!(main["n"], tick);
+        assert_eq!(main["calm"], json!([true, true, true, true, true]));
+        assert_eq!(
+            live.graph.read_buffer("main", "big", None).unwrap(),
+            MediaBuffer::F32(vec![tick as f32; 300_000])
+        );
+        assert_eq!(
+            live.read("thread"),
+            json!({"n":42,"calm":[true, true, true]})
+        );
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_dead_process_is_noticed_while_its_child_still_has_the_output() {
+    let lab = Lab::new();
+    let source =
+        "export default { stateful: true, config: { die: false }, outputs: { n: number() },
+        execute({ config, tick }) {
+            if (config.die) {
+                Bun.spawn(['sleep', '20'], { stdio: ['ignore', 'inherit', 'ignore'] }).unref();
+                process.kill(process.pid, 'SIGKILL');
+                for (;;) {}
+            }
+            return { n: tick };
+        } }";
+    let graph = |die: bool| json!({"nodes":[{"id":"node","kind":"node","config":{"die":die}}]});
+    let mut live = lab.live(&[("node", source)], graph(false));
+    live.step();
+    live.update(graph(true));
+    let start = Instant::now();
+    let error = live.graph.step().unwrap_err().to_string();
+    assert!(start.elapsed() < LONG, "{:?}", start.elapsed());
+    assert!(error.contains("exited without a response"), "{error}");
+    live.update(graph(false));
+    live.step();
+    let tick = live.tick.unwrap();
+    assert_eq!(live.read("node")["n"], tick);
+}
+
+const NATIVE: &str = "if (!Bun.isMainThread) {
+        log('+');
+        process.on('exit', () => log('-'));
+        try { process.dlopen({ exports: {} }, './missing.node'); } catch {}
+    }
+    const block = name => { while (!existsSync(name)) Bun.sleepSync(1); };";
+
+#[test]
+fn idle_threads_stay_open_however_many_nodes_take_turns() {
+    let lab = Lab::new();
+    let job = "if (!Bun.isMainThread) log('+');
+        export default { config: { n: 0 }, outputs: { n: number() },
+            async execute({ config }) { return { n: config.n }; } }";
+    let ids: Vec<_> = (0..12).map(|n| format!("job{n}")).collect();
+    let graph = |round: usize| {
+        let node = |(n, id)| json!({"id":id,"kind":"job","config":{"n":n + 100 * round}});
+        json!({"nodes":ids.iter().enumerate().map(node).collect::<Vec<_>>()})
+    };
+    let mut live = lab.live(&[("job", job)], graph(0));
+    for round in 0..6 {
+        live.update(graph(round));
+        live.step();
+        live.settle();
+        for (n, id) in ids.iter().enumerate() {
+            assert_eq!(live.read(id), json!({"n":n + 100 * round}));
+        }
+    }
+    assert_eq!(lab.log(), "+ ".repeat(12));
+}
+
+#[test]
+fn native_work_ends_before_its_thread_and_holds_up_no_other() {
+    let lab = Lab::new();
+    let job = format!(
+        "{NATIVE} export default {{ outputs: {{ n: number() }},
+            async execute() {{ log('<'); block('go'); log('>'); return {{ n: 1 }}; }} }}"
+    );
+    let next = "export default { outputs: { n: number() }, execute: async () => ({ n: 2 }) }";
+    let graph = |kind: &str| json!({"nodes":[{"id":"job","kind":kind}]});
+    let mut live = lab.live(&[("job", &job), ("next", next)], graph("job"));
+    live.step();
+    assert_eq!(lab.logs(2), "+ < ");
+    live.update(graph("next"));
+    live.step();
+    live.settle();
+    assert_eq!(live.read("job"), json!({"n":2}));
+    std::thread::sleep(Duration::from_millis(300));
+    assert_eq!(lab.log(), "+ < ");
+    lab.create("go");
+    let start = Instant::now();
+    while lab.log() != "+ < > - " {
+        live.graph.settle(Duration::ZERO).unwrap();
+        assert!(start.elapsed() < LONG, "{:?}", lab.log());
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    live.step();
+    assert_eq!(live.read("job"), json!({"n":2}));
+}
+
+#[test]
+fn an_edit_during_native_work_waits_for_the_same_thread() {
+    let lab = Lab::new();
+    let job = format!(
+        "{NATIVE} export default {{ config: {{ n: 0 }}, outputs: {{ n: number() }},
+            async execute({{ config, signal }}) {{
+                if (config.n === 0) {{ log('<'); block('go'); await 0; log('>'); }}
+                return {{ n: config.n }};
+            }} }}"
+    );
+    let graph = |n: u32| json!({"nodes":[{"id":"job","kind":"job","config":{"n":n}}]});
+    let mut live = lab.live(&[("job", &job)], graph(0));
+    live.step();
+    assert_eq!(lab.logs(2), "+ < ");
+    let start = Instant::now();
+    live.update(graph(3));
+    while start.elapsed() < Duration::from_millis(1500) {
+        assert_eq!(live.step().running, 1);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert_eq!(live.read("job"), json!({"n":null}));
+    lab.create("go");
+    live.settle();
+    assert_eq!(live.read("job"), json!({"n":3}));
+    assert_eq!(lab.log(), "+ < > ");
+}
+
+#[test]
+fn threads_share_a_worker_that_outlives_them() {
+    let lab = Lab::new();
+    let log = "const { appendFileSync } = require('node:fs'), log = text => appendFileSync('log', text + ' ');";
+    fs::write(
+        lab.path("shared.js"),
+        format!(
+            "{log} log('+');
+            function listen(port) {{
+                port.onmessage = ({{ data }}) => {{
+                    if (data.port) return listen(data.port);
+                    Atomics.store(data.cell, 0, 7 * data.n);
+                    Atomics.notify(data.cell, 0);
+                }};
+                port.addEventListener('close', () => log('closed'));
+            }}
+            listen(self);"
+        ),
+    )
+    .unwrap();
+    let job = "const cell = new Int32Array(new SharedArrayBuffer(4));
+        let port;
+        const ask = n => {
+            port ??= globalThis[Symbol.for('gemma.connect')]('file://' + process.cwd() + '/shared.js');
+            Atomics.store(cell, 0, 0);
+            port.postMessage({ cell, n });
+            if (Atomics.wait(cell, 0, 0, 5000) === 'timed-out') throw Error('no answer');
+            return cell[0];
+        };
+        export default { config: { n: 1, hang: false }, outputs: { n: number() },
+            async execute({ config }) {
+                const n = ask(config.n);
+                if (config.hang) { log('hangs'); while (true) ask(1); }
+                return { n };
+            } }";
+    let mut engine = lab.engine(&[("job", job), ("again", job)]);
+    let values = serde_json::from_value(json!({"n":6})).unwrap();
+    let alone = engine.execute("job", &values, &Default::default());
+    assert_eq!(alone.unwrap()["n"], 42);
+    let graph = |a: &str, n: u32, hang: bool| {
+        json!({"nodes":[
+            {"id":"a","kind":a,"config":{"n":n,"hang":hang}},
+            {"id":"b","kind":"job","config":{"n":n + 1}},
+        ]})
+    };
+    let live = engine.live(&plan(graph("job", 1, false))).unwrap();
+    let mut live = Live {
+        graph: live,
+        tick: None,
+    };
+    let mut check = |kind: &str, n: u32| {
+        live.update(graph(kind, n, false));
+        live.step();
+        live.settle();
+        assert_eq!(live.read("a"), json!({"n":7 * n}));
+        assert_eq!(live.read("b"), json!({"n":7 * n + 7}));
+        live.update(graph(kind, n, true));
+        live.step();
+        let start = Instant::now();
+        while lab.log().matches("hangs").count() < n as usize {
+            assert!(start.elapsed() < LONG, "{:?}", lab.log());
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    };
+    check("job", 1);
+    check("again", 2);
+    check("job", 3);
+    drop(live);
+    assert_eq!(lab.log().matches('+').count(), 1, "{:?}", lab.log());
+    assert!(lab.log().matches("closed").count() >= 2, "{:?}", lab.log());
+}

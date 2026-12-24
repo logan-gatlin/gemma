@@ -1,0 +1,1133 @@
+use super::{catalog::Catalog, sources::Sources};
+use gemma::{
+    Project, bun_command,
+    project::{module_file, package_name},
+};
+use serde_json::{Value, json};
+use std::{
+    fs,
+    io::{self, Write},
+    path::{Path, PathBuf},
+    process::Stdio,
+    sync::Arc,
+};
+
+#[derive(Clone, Debug)]
+pub enum Action {
+    Create(String),
+    Fork { package: String, name: String },
+    Install { owner: String, spec: String },
+    Update { owner: String, dependency: String },
+    Remove { owner: String, dependency: String },
+    Move { kind: String, target: String },
+    Version { owner: String, version: String },
+    Review(String),
+    Pack(String),
+    Publish(String),
+    Why(String),
+    Tree,
+    Restore,
+}
+
+impl Action {
+    pub fn changes_files(&self) -> bool {
+        !matches!(
+            self,
+            Self::Review(_) | Self::Pack(_) | Self::Publish(_) | Self::Why(_) | Self::Tree
+        )
+    }
+}
+
+pub(super) fn owner_dir<'a>(project: &'a Project, owner: &str) -> Result<&'a Path, String> {
+    if owner.is_empty() {
+        return Ok(&project.root);
+    }
+    project
+        .packages
+        .get(owner)
+        .filter(|p| p.editable)
+        .map(|p| p.dir.as_path())
+        .ok_or_else(|| format!("Fork {owner} into a local library to edit it."))
+}
+
+fn run(dir: &Path, args: &[&str]) -> Result<String, String> {
+    let result = bun_command()?
+        .current_dir(dir)
+        .args(args)
+        .env("NO_COLOR", "1")
+        .stdin(Stdio::null())
+        .output()
+        .map_err(|e| e.to_string())?;
+    let text = [result.stdout, result.stderr]
+        .into_iter()
+        .map(|s| String::from_utf8_lossy(&s).trim().to_string())
+        .filter(|s| !s.is_empty())
+        .collect::<Vec<_>>()
+        .join("\n");
+    if !result.status.success() {
+        return Err(if text.is_empty() {
+            format!("Bun exited with {}", result.status)
+        } else {
+            text
+        });
+    }
+    Ok(text)
+}
+
+fn install(root: &Path) -> Result<String, String> {
+    run(
+        root,
+        &[
+            "install",
+            "--ignore-scripts",
+            "--no-progress",
+            "--linker",
+            "isolated",
+        ],
+    )
+}
+
+fn read_json(file: &Path) -> Result<(String, Value), String> {
+    let source = fs::read_to_string(file).map_err(|e| format!("{}: {e}", file.display()))?;
+    let data = serde_json::from_str(&source).map_err(|e| format!("{}: {e}", file.display()))?;
+    Ok((source, data))
+}
+
+fn pretty(data: &Value) -> String {
+    serde_json::to_string_pretty(data).unwrap() + "\n"
+}
+
+pub(super) fn write(path: &Path, expected: Option<&str>, source: Option<&str>) -> io::Result<()> {
+    let dir = path.parent().unwrap();
+    let mut replacement = if let Some(text) = source {
+        fs::create_dir_all(dir)?;
+        let mut file = tempfile::NamedTempFile::new_in(dir)?;
+        file.write_all(text.as_bytes())?;
+        Some(file)
+    } else {
+        None
+    };
+    if let Some(expected) = expected {
+        if fs::symlink_metadata(path)?.file_type().is_symlink()
+            || fs::read_to_string(path)? != expected
+        {
+            return Err(io::Error::other(format!(
+                "{} changed on disk. Reopen it before saving.",
+                path.display()
+            )));
+        }
+        if let Some(file) = replacement.take() {
+            file.as_file()
+                .set_permissions(fs::metadata(path)?.permissions())?;
+            file.persist(path)?;
+        } else {
+            fs::remove_file(path)?;
+        }
+    } else if let Some(file) = replacement {
+        file.persist_noclobber(path)?;
+    } else {
+        return Err(io::Error::other("Missing file"));
+    }
+    Ok(())
+}
+
+pub(super) fn copy_package(src: &Path, dst: &Path) -> io::Result<()> {
+    fs::create_dir_all(dst)?;
+    for entry in fs::read_dir(src)? {
+        let entry = entry?;
+        let name = entry.file_name();
+        if name == "node_modules"
+            || name == ".git"
+            || name == ".npmrc"
+            || name.to_string_lossy().starts_with(".env")
+        {
+            continue;
+        }
+        let kind = entry.file_type()?;
+        if kind.is_file() {
+            fs::copy(entry.path(), dst.join(&name))?;
+        } else if kind.is_dir() {
+            copy_package(&entry.path(), &dst.join(&name))?;
+        }
+    }
+    Ok(())
+}
+
+fn project_manifest() -> Value {
+    json!({"name":"gemma-project","type":"module","private":true,"trustedDependencies":[],"workspaces":["libraries/*"]})
+}
+
+fn create(project: &Project, name: &str, from: Option<&str>) -> Result<String, String> {
+    if !package_name(name) || name.to_lowercase() != name || name.len() > 214 {
+        return Err("Choose a lowercase npm name such as my-tools or @studio/math".into());
+    }
+    if project.dependencies.contains_key(name)
+        || project.workspaces.contains_key(name)
+        || project.packages.contains_key(name)
+    {
+        return Err(format!("{name} is already a dependency"));
+    }
+    let root = project.root.join("package.json");
+    let (previous, mut manifest) = if root.exists() {
+        let (old, manifest) = read_json(&root)?;
+        (Some(old), manifest)
+    } else {
+        (None, project_manifest())
+    };
+    if manifest["workspaces"].is_null() {
+        manifest["workspaces"] = json!([]);
+    }
+    let workspaces = if manifest["workspaces"].is_object() {
+        &mut manifest["workspaces"]["packages"]
+    } else {
+        &mut manifest["workspaces"]
+    };
+    let globs = workspaces
+        .as_array_mut()
+        .ok_or("Expected a workspace list")?;
+    if !globs.iter().any(|p| p == "libraries/*") {
+        globs.push(json!("libraries/*"));
+    }
+    if !manifest["dependencies"].is_null() && !manifest["dependencies"].is_object() {
+        return Err("Expected package dependencies to be an object".into());
+    }
+    manifest["dependencies"][name] = json!("workspace:*");
+    let parent = project.root.join("libraries");
+    fs::create_dir_all(&parent).map_err(|e| e.to_string())?;
+    if !parent
+        .canonicalize()
+        .map_err(|e| e.to_string())?
+        .starts_with(&project.root)
+    {
+        return Err("Library directory must be inside the project".into());
+    }
+    let library = parent.join(name.trim_start_matches('@').replace('/', "-"));
+    if library.exists() {
+        return Err(format!("{} already exists", library.display()));
+    }
+    let staging = tempfile::tempdir_in(&project.root).map_err(|e| e.to_string())?;
+    let mut metadata = if let Some(key) = from {
+        let package = project.packages.get(key).ok_or("Unknown package")?;
+        copy_package(&package.dir, staging.path()).map_err(|e| e.to_string())?;
+        let (_, mut data) = read_json(&staging.path().join("package.json"))?;
+        data["name"] = json!(name);
+        data["version"] = json!("0.1.0");
+        data
+    } else {
+        json!({"name":name,"version":"0.1.0","type":"module","gemma":{"nodes":{}}})
+    };
+    if from.is_none() && !metadata["peerDependencies"].is_object() {
+        metadata["peerDependencies"] = json!({});
+    }
+    if from.is_none() && metadata["peerDependencies"]["@gemma/core"].is_null() {
+        metadata["peerDependencies"]["@gemma/core"] = json!("^0.1.0");
+        metadata["peerDependenciesMeta"]["@gemma/core"] = json!({"optional":true});
+    }
+    fs::write(staging.path().join("package.json"), pretty(&metadata)).map_err(|e| e.to_string())?;
+    let updated = pretty(&manifest);
+    write(&root, previous.as_deref(), Some(&updated)).map_err(|e| e.to_string())?;
+    if let Err(e) = fs::rename(staging.path(), &library) {
+        let _ = write(&root, Some(&updated), previous.as_deref());
+        return Err(e.to_string());
+    }
+    if let Err(e) = install(&project.root) {
+        if write(&root, Some(&updated), previous.as_deref()).is_ok() {
+            let _ = fs::rename(&library, staging.path());
+        }
+        return Err(e);
+    }
+    Ok(format!("Created {name} in {}", library.display()))
+}
+
+pub(super) fn node_file(
+    files: &mut Sources,
+    stem: &str,
+    source: Option<&str>,
+) -> Result<(), String> {
+    let (owner, id) = stem.split_once('#').unwrap_or(("", stem));
+    let dir = owner_dir(&files.project, owner)?;
+    let manifest = dir.join("package.json");
+    let (before, mut data) = read_json(&manifest)?;
+    if files.shared.get(&manifest).map(Vec::as_slice) != Some(before.as_bytes()) {
+        return Err(format!(
+            "{} changed on disk. Wait for the editor to reload.",
+            manifest.display()
+        ));
+    }
+    let expected = files.nodes.get(stem).map(String::as_str);
+    let path = files.path(stem);
+    if owner.is_empty() && data["gemma"]["nodes"].get(id).is_none() {
+        return write(&path, expected, source).map_err(|e| e.to_string());
+    }
+    if !data["gemma"].is_null() && !data["gemma"].is_object() {
+        return Err("Expected gemma to be an object in package.json".into());
+    }
+    let entry = &mut data["gemma"]["nodes"][id];
+    if source.is_some() {
+        if expected.is_some() || !entry.is_null() {
+            return Err(format!("Node {stem} already exists"));
+        }
+        let rel = path.strip_prefix(dir).map_err(|e| e.to_string())?;
+        *entry = json!(format!("./{}", rel.to_string_lossy().replace('\\', "/")));
+    } else {
+        if !entry.as_str().is_some_and(|v| dir.join(v) == path) {
+            return Err("Node path changed on disk".into());
+        }
+        data["gemma"]["nodes"].as_object_mut().unwrap().remove(id);
+    }
+    let change_file = source.is_some()
+        || !files
+            .project
+            .nodes
+            .iter()
+            .any(|(other, file)| other != stem && file == &path);
+    if change_file {
+        write(&path, expected, source).map_err(|e| e.to_string())?;
+    }
+    let updated = pretty(&data);
+    if let Err(error) = write(&manifest, Some(&before), Some(&updated)) {
+        if change_file {
+            let _ = write(&path, source, expected);
+        }
+        return Err(error.to_string());
+    }
+    files.shared.insert(manifest, updated.into_bytes());
+    Ok(())
+}
+
+pub(super) fn module_path(project: &Project, owner: &str, name: &str) -> Result<PathBuf, String> {
+    let dir = owner_dir(project, owner)?;
+    let name = if Path::new(name).extension().is_none() {
+        format!("{name}.js")
+    } else {
+        name.to_owned()
+    };
+    let part = Path::new(&name);
+    if !module_file(part)
+        || part.file_name() != Some(part.as_os_str())
+        || name.contains(['#', '?', '\\'])
+    {
+        return Err("Choose a JavaScript or TypeScript filename".into());
+    }
+    Ok(if owner.is_empty() {
+        dir.join("modules")
+    } else {
+        dir.to_owned()
+    }
+    .join(name))
+}
+
+impl Catalog {
+    fn node_imports(&self) -> Result<Vec<Import>, String> {
+        let project = &self.sources.project;
+        let mut entries = Vec::new();
+        for entry in self
+            .entries
+            .values()
+            .filter(|e| e.listed && e.rejected.is_none())
+        {
+            let Some(path) = project.nodes.get(&entry.stem) else {
+                continue;
+            };
+            let dir = entry
+                .stem
+                .split_once('#')
+                .and_then(|(owner, _)| project.packages.get(owner))
+                .map_or(&project.root, |p| &p.dir);
+            entries.push((path.as_path(), entry.source.as_ref(), dir.as_path()));
+        }
+        imports(&project.root, &entries, true)
+    }
+
+    fn usage(&self, name: &str) -> Result<String, String> {
+        let project = &self.sources.project;
+        let mut users = std::collections::BTreeSet::new();
+        for import in self.node_imports()? {
+            if import.name.as_deref() != Some(name) {
+                continue;
+            }
+            for (kind, path) in &project.nodes {
+                if *path == import.entry {
+                    let via = if import.file == import.entry {
+                        String::new()
+                    } else {
+                        format!(
+                            " via {}",
+                            import
+                                .file
+                                .strip_prefix(&project.root)
+                                .unwrap_or(&import.file)
+                                .display()
+                        )
+                    };
+                    users.insert(format!("{kind}{via}"));
+                }
+            }
+        }
+        Ok(if users.is_empty() {
+            "No node imports found".into()
+        } else {
+            format!(
+                "Imported by {}\n{}",
+                users.len(),
+                users.into_iter().collect::<Vec<_>>().join("\n")
+            )
+        })
+    }
+
+    fn move_node(&mut self, kind: &str, target: &str) -> Result<String, String> {
+        let entry = self.entries.get(kind).ok_or("Unknown node")?;
+        let project = &self.sources.project;
+        let (owner, id) = entry.stem.split_once('#').unwrap_or(("", &entry.stem));
+        if !entry.listed || !self.sources.writable(&entry.stem) || entry.rejected.is_some() {
+            return Err("Only valid local nodes can be moved".into());
+        }
+        if target.is_empty() || owner == target {
+            return Err("Choose a different library".into());
+        }
+        let stem = format!("{target}#{id}");
+        if self.sources.nodes.contains_key(&stem) {
+            return Err(format!("{stem} already exists"));
+        }
+        let source_dir = owner_dir(project, owner)?;
+        let target_dir = owner_dir(project, target)?;
+        let from = &project.nodes[&entry.stem];
+        let dest = target_dir.join(from.strip_prefix(source_dir).map_err(|e| e.to_string())?);
+        if dest.exists() {
+            return Err(format!("{} already exists", dest.display()));
+        }
+        let mut files = std::collections::BTreeMap::new();
+        for import in self.node_imports()? {
+            if import.path.as_ref() == Some(from) && import.entry != *from {
+                return Err(format!(
+                    "{} is also imported by {}",
+                    from.display(),
+                    import.file.display()
+                ));
+            }
+            if import.entry != *from || import.builtin {
+                continue;
+            }
+            if let Some(dependency) = &import.name {
+                if !project.packages[target]
+                    .dependencies
+                    .contains_key(dependency)
+                {
+                    return Err(format!(
+                        "Add {dependency} to {target} before moving this node"
+                    ));
+                }
+                continue;
+            }
+            let file = import
+                .path
+                .ok_or_else(|| format!("Unresolved import {}", import.specifier))?;
+            if file == *from {
+                continue;
+            }
+            let rel = file
+                .strip_prefix(source_dir)
+                .map_err(|_| format!("{} is outside the source package", file.display()))?;
+            if !import.specifier.starts_with('.')
+                || (!module_file(&file) && file.extension().is_none_or(|e| e != "json"))
+                || rel.components().any(|c| c.as_os_str() == "node_modules")
+                || rel == Path::new("package.json")
+            {
+                return Err(format!(
+                    "Move {} into the target library first",
+                    file.display()
+                ));
+            }
+            let path = target_dir.join(rel);
+            let source = fs::read_to_string(&file).map_err(|e| e.to_string())?;
+            if path.exists() {
+                if fs::read_to_string(&path).ok().as_deref() != Some(source.as_str()) {
+                    return Err(format!("{} already has different contents", path.display()));
+                }
+            } else {
+                files.insert(path, source);
+            }
+        }
+        let mut created = Vec::new();
+        let mut modified = self.sources.clone();
+        Arc::make_mut(&mut modified.project)
+            .nodes
+            .insert(stem.clone(), dest.clone());
+        let result = (|| -> Result<(), String> {
+            for (path, source) in &files {
+                write(path, None, Some(source)).map_err(|e| e.to_string())?;
+                created.push((path, source));
+            }
+            let mut test = self.sources.engine()?;
+            test.register_at(&stem, &entry.source, Some(&dest))
+                .map_err(|e| format!("Resolve imports in {target} before moving. {e}"))?;
+            test.template(&stem).map_err(|e| e.to_string())?;
+            modified
+                .save(&stem, Some(&entry.source))
+                .map_err(|e| e.to_string())?;
+            if let Err(e) = modified.save(&entry.stem, None) {
+                let _ = modified.save(&stem, None);
+                return Err(e.to_string());
+            }
+            Ok(())
+        })();
+        if let Err(e) = result {
+            for (path, source) in created {
+                let _ = write(path, Some(source), None);
+            }
+            return Err(e);
+        }
+        Arc::make_mut(self.entries.get_mut(kind).unwrap()).stem = stem.clone();
+        Ok(format!("Moved to {stem}"))
+    }
+
+    pub fn manage(&mut self, action: &Action) -> Result<String, String> {
+        let project = &self.sources.project;
+        let root = &project.root;
+        if !root.join("package.json").is_file()
+            && !matches!(action, Action::Create(_) | Action::Install { .. })
+        {
+            return Err("Create a library or add a package to initialize this project".into());
+        }
+        match action {
+            Action::Create(name) => create(project, name, None),
+            Action::Fork { package, name } => create(project, name, Some(package)),
+            Action::Install { owner, spec } => {
+                let spec = spec.trim();
+                if spec.starts_with('-') || spec.is_empty() || spec.contains(['\r', '\n']) {
+                    return Err("Enter a package name, version, local directory or archive".into());
+                }
+                let dir = owner_dir(project, owner)?;
+                if !root.join("package.json").is_file() {
+                    write(
+                        &root.join("package.json"),
+                        None,
+                        Some(&pretty(&project_manifest())),
+                    )
+                    .map_err(|e| e.to_string())?;
+                }
+                let local;
+                let spec = if project.workspaces.contains_key(spec) {
+                    if owner == spec {
+                        return Err("A package cannot depend on itself".into());
+                    }
+                    local = format!("{spec}@workspace:*");
+                    &local
+                } else {
+                    spec
+                };
+                run(
+                    dir,
+                    &[
+                        "add",
+                        "--ignore-scripts",
+                        "--no-progress",
+                        "--linker",
+                        "isolated",
+                        spec,
+                    ],
+                )
+            }
+            Action::Update { owner, dependency } | Action::Remove { owner, dependency } => {
+                if !package_name(dependency) {
+                    return Err("Invalid package name".into());
+                }
+                let command = if matches!(action, Action::Remove { .. }) {
+                    "remove"
+                } else {
+                    "update"
+                };
+                run(
+                    owner_dir(project, owner)?,
+                    &[command, "--ignore-scripts", "--no-progress", dependency],
+                )
+            }
+            Action::Why(name) => {
+                if !package_name(name) {
+                    return Err("Invalid package name".into());
+                }
+                let why = run(root, &["why", name])?;
+                let usage = self
+                    .usage(name)
+                    .unwrap_or_else(|e| format!("Cannot inspect node imports. {e}"));
+                Ok(format!("{why}\n{usage}"))
+            }
+            Action::Tree => run(root, &["pm", "ls", "--all"]),
+            Action::Restore if root.join("bun.lock").is_file() => {
+                Project::restore(root)?;
+                Ok("Restored dependencies from bun.lock".into())
+            }
+            Action::Restore => install(root),
+            Action::Review(name) => run(
+                owner_dir(project, name)?,
+                &["pm", "pack", "--ignore-scripts", "--dry-run"],
+            ),
+            Action::Version { owner, version } => {
+                let next = semver::Version::parse(version)
+                    .map_err(|e| format!("Invalid package version. {e}"))?;
+                let manifest = owner_dir(project, owner)?.join("package.json");
+                let (previous, mut data) = read_json(&manifest)?;
+                data["version"] = json!(next.to_string());
+                let current = pretty(&data);
+                write(&manifest, Some(&previous), Some(&current)).map_err(|e| e.to_string())?;
+                if let Err(error) = install(root) {
+                    let _ = write(&manifest, Some(&current), Some(&previous));
+                    return Err(error);
+                }
+                Ok(format!("{owner} is now at version {next}"))
+            }
+            Action::Pack(name) => {
+                let dir = owner_dir(project, name)?;
+                let temp = tempfile::tempdir_in(root).map_err(|e| e.to_string())?;
+                let archive = temp.path().join("package.tgz");
+                run(
+                    dir,
+                    &[
+                        "pm",
+                        "pack",
+                        "--ignore-scripts",
+                        "--filename",
+                        archive.to_str().ok_or("Invalid path")?,
+                    ],
+                )?;
+                let folder = root.join("exports");
+                fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
+                let file = format!(
+                    "{}-{}",
+                    name.trim_start_matches('@').replace('/', "-"),
+                    semver::Version::parse(
+                        &project.packages.get(name).ok_or("Unknown library")?.version
+                    )
+                    .map_err(|e| e.to_string())?
+                );
+                for n in 0.. {
+                    let target = folder.join(if n == 0 {
+                        format!("{file}.tgz")
+                    } else {
+                        format!("{file}-{n}.tgz")
+                    });
+                    match fs::hard_link(&archive, &target) {
+                        Ok(()) => return Ok(format!("Exported {}", target.display())),
+                        Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
+                        Err(e) => return Err(e.to_string()),
+                    }
+                }
+                unreachable!()
+            }
+            Action::Publish(name) => {
+                run(owner_dir(project, name)?, &["publish", "--ignore-scripts"])
+            }
+            Action::Move { kind, target } => self.move_node(kind, target),
+        }
+    }
+}
+
+#[derive(serde::Deserialize, Debug, Clone)]
+pub(super) struct Import {
+    pub entry: PathBuf,
+    pub file: PathBuf,
+    pub specifier: String,
+    pub path: Option<PathBuf>,
+    pub builtin: bool,
+    pub name: Option<String>,
+}
+
+pub(super) fn imports(
+    root: &Path,
+    entries: &[(&Path, &str, &Path)],
+    recursive: bool,
+) -> Result<Vec<Import>, String> {
+    let mut process = bun_command()?
+        .current_dir(root)
+        .args(["--no-install", "--eval", include_str!("imports.js")])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| e.to_string())?;
+    let payload = serde_json::to_writer(
+        process.stdin.take().unwrap(),
+        &json!({"entries":entries,"recursive":recursive,"libraries":gemma::project::libraries()}),
+    );
+    let output = process.wait_with_output().map_err(|e| e.to_string())?;
+    if !output.status.success() {
+        return Err(String::from_utf8_lossy(&output.stderr).trim().into());
+    }
+    payload.map_err(|e| e.to_string())?;
+    serde_json::from_slice(&output.stdout).map_err(|e| e.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::editor::{
+        catalog::Destination,
+        sources::Paths,
+        workspace::{Layout, Workspace},
+    };
+
+    fn project() -> (tempfile::TempDir, Paths) {
+        let folder = tempfile::tempdir_in("target").unwrap();
+        let root = folder.path().canonicalize().unwrap();
+        fs::write(root.join("package.json"),pretty(&json!({"name":"project","workspaces":["libraries/*"],"private":true,"trustedDependencies":[]}))).unwrap();
+        (folder, Paths { root })
+    }
+
+    fn catalog(paths: &Paths) -> Catalog {
+        Catalog::open(paths.read().unwrap()).unwrap().1
+    }
+
+    #[test]
+    fn create_move_share_pack_fork_and_restore_a_library() {
+        let (_dir, paths) = project();
+        let root = &paths.root;
+        fs::create_dir(root.join("modules")).unwrap();
+        fs::create_dir(root.join("nodes")).unwrap();
+        fs::write(
+            root.join("modules/double.ts"),
+            "export const twice = (value:number) => value * 2;",
+        )
+        .unwrap();
+        fs::write(root.join("nodes/scale.ts"),r#"
+          import { twice } from "../modules/double.ts";
+          import { number, input } from "@gemma/core";
+          export default {name:"Scale",inputs:{n:input(number(),2)},outputs:{scaled:number()},execute:({inputs})=>({scaled:twice(inputs.n)})};
+        "#).unwrap();
+        let mut first = catalog(&paths);
+        assert!(first.manage(&Action::Create("../oops".into())).is_err());
+        first.manage(&Action::Create("@me/filters".into())).unwrap();
+        let (mut doc, mut library) = Catalog::open(paths.read().unwrap()).unwrap();
+        let package = "@me/filters";
+        library.ensure(&mut doc, "scale").unwrap();
+        doc.add("scale").unwrap();
+        library
+            .manage(&Action::Move {
+                kind: "scale".into(),
+                target: package.into(),
+            })
+            .unwrap();
+        let saved = Workspace::capture(
+            &doc.graph,
+            &library.entries,
+            &Default::default(),
+            Layout::default(),
+        );
+        assert_eq!(saved.graph.nodes[0].kind, "@me/filters#scale");
+        let (mut doc, mut library) = Catalog::open(paths.read().unwrap()).unwrap();
+        saved.apply(&mut doc, &mut library).unwrap();
+        doc.live.refresh(&[doc.graph.nodes[0].id.clone()]).unwrap();
+        assert_eq!(doc.live.results()[&doc.graph.nodes[0].id]["scaled"], 4);
+        assert!(
+            library
+                .usage("@gemma/core")
+                .unwrap()
+                .contains("@me/filters#scale")
+        );
+        assert!(
+            library
+                .manage(&Action::Tree)
+                .unwrap()
+                .contains("@me/filters")
+        );
+        assert!(
+            library
+                .manage(&Action::Why(package.into()))
+                .unwrap()
+                .contains("filters")
+        );
+        let path = module_path(&library.sources.project, package, "triple.ts").unwrap();
+        library
+            .apply(
+                &mut doc,
+                Destination::Module {
+                    path: path.clone(),
+                    previous: None,
+                },
+                "export const triple = (v:number) => v*3;".into(),
+            )
+            .unwrap();
+        assert!(path.is_file());
+        library
+            .apply(
+                &mut doc,
+                Destination::NewIn(package.into()),
+                r#"
+            import { triple } from "./triple.ts";
+            export default {name:"Triple",outputs:{n:number()},execute:()=>({n:triple(10)})};
+        "#
+                .into(),
+            )
+            .unwrap();
+        let mut library = catalog(&paths);
+        assert!(library.entries["@me/filters#triple"].rejected.is_none());
+        library.manage(&Action::Pack(package.into())).unwrap();
+        let archive = root.join("exports/me-filters-0.1.0.tgz");
+        assert!(archive.is_file());
+        let (_other, other) = project();
+        catalog(&other)
+            .manage(&Action::Install {
+                owner: String::new(),
+                spec: archive.display().to_string(),
+            })
+            .unwrap();
+        let mut installed = catalog(&other);
+        assert!(!installed.sources.writable("@me/filters#scale"));
+        assert!(installed.entries["@me/filters#scale"].rejected.is_none());
+        installed
+            .manage(&Action::Fork {
+                package: package.into(),
+                name: "local-copy".into(),
+            })
+            .unwrap();
+        let mut fork = catalog(&other);
+        assert!(fork.sources.writable("local-copy#scale"));
+        assert!(fork.entries["local-copy#scale"].rejected.is_none());
+        assert!(fork.sources.project.resolve("scale").is_err());
+        fork.manage(&Action::Remove {
+            owner: String::new(),
+            dependency: package.into(),
+        })
+        .unwrap();
+        let locked = fs::read(other.root.join("bun.lock")).unwrap();
+        Project::restore(&other.root).unwrap();
+        assert_eq!(fs::read(other.root.join("bun.lock")).unwrap(), locked);
+        let reopened = Project::open(&other.root).unwrap();
+        assert!(!reopened.packages.contains_key(package));
+        assert_eq!(reopened.resolve("scale").unwrap(), "local-copy#scale");
+    }
+
+    #[test]
+    fn package_install_is_scoped_to_its_owner_and_skips_scripts() {
+        let (_folder, paths) = project();
+        let code = paths.root.join("plain");
+        fs::create_dir_all(&code).unwrap();
+        fs::write(code.join("package.json"),pretty(&json!({"name":"plain-helper","version":"1.0.0","type":"module","main":"index.js","scripts":{"postinstall":"exit 99"}}))).unwrap();
+        fs::write(code.join("index.js"), "export const answer=42;").unwrap();
+        catalog(&paths)
+            .manage(&Action::Create("lib".into()))
+            .unwrap();
+        catalog(&paths)
+            .manage(&Action::Install {
+                owner: "lib".into(),
+                spec: code.display().to_string(),
+            })
+            .unwrap();
+        let (mut doc, mut lib) = Catalog::open(paths.read().unwrap()).unwrap();
+        assert!(
+            lib.sources.project.packages["lib"]
+                .dependencies
+                .contains_key("plain-helper")
+        );
+        assert!(
+            !lib.sources
+                .project
+                .dependencies
+                .contains_key("plain-helper")
+        );
+        lib.apply(
+            &mut doc,
+            Destination::NewIn("lib".into()),
+            r#"
+            import {answer} from "plain-helper";
+            export default {name:"Answer",outputs:{value:number()},execute:()=>({value:answer})};
+        "#
+            .into(),
+        )
+        .unwrap();
+        assert!(
+            lib.manage(&Action::Why("plain-helper".into()))
+                .unwrap()
+                .contains("lib#answer")
+        );
+        lib.manage(&Action::Update {
+            owner: "lib".into(),
+            dependency: "plain-helper".into(),
+        })
+        .unwrap();
+        assert!(
+            lib.manage(&Action::Install {
+                owner: String::new(),
+                spec: "--help".into()
+            })
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn scene_installs_before_the_libraries_that_two_of_its_nodes_import() {
+        let (_folder, paths) = project();
+        let shipped = Path::new(env!("CARGO_MANIFEST_DIR")).join("libraries");
+        for name in ["scene", "graphics", "motion"] {
+            catalog(&paths)
+                .manage(&Action::Install {
+                    owner: String::new(),
+                    spec: shipped.join(name).display().to_string(),
+                })
+                .unwrap();
+        }
+        let entries = catalog(&paths).entries;
+        assert!(entries.contains_key("@gemma/scene#instance"));
+        assert!(entries.values().all(|entry| entry.rejected.is_none()));
+    }
+
+    #[test]
+    fn missing_library_preserves_config_and_wires_until_it_returns() {
+        let (_folder, paths) = project();
+        let (mut doc, mut library) = Catalog::open(paths.read().unwrap()).unwrap();
+        let saved = json!({"version":1,"graph":{"nodes":[
+            {"id":"a","kind":"missing#source","config":{"n":42}},
+            {"id":"b","kind":"missing#sink","config":{"caption":"kept"}}
+        ],"connections":[{"from":{"node":"a","port":"value"},"to":{"node":"b","port":"n"}}]}});
+        let workspace: Workspace = serde_json::from_value(saved.clone()).unwrap();
+        workspace.apply(&mut doc, &mut library).unwrap();
+        let mut gone = library.entries.values();
+        assert!(gone.any(|e| e.stem.starts_with("missing#")));
+        let mut gone = library.entries.values();
+        assert!(gone.all(|e| e.stem.starts_with("@gemma/") || !e.listed && e.rejected.is_some()));
+        let captured = Workspace::capture(
+            &doc.graph,
+            &library.entries,
+            &Default::default(),
+            Layout::default(),
+        );
+        assert_eq!(
+            serde_json::to_value(&captured.graph).unwrap(),
+            saved["graph"]
+        );
+        library.manage(&Action::Create("missing".into())).unwrap();
+        let (mut doc, mut library) = Catalog::open(paths.read().unwrap()).unwrap();
+        for source in [
+            r#"export default {name:"Source",config:{n:0},outputs:{value:number()},execute:({config})=>({value:config.n})};"#,
+            r#"export default {name:"Sink",config:{caption:""},inputs:{n:number()},outputs:{result:number()},execute:({inputs})=>({result:inputs.n})};"#,
+        ] {
+            library
+                .apply(
+                    &mut doc,
+                    Destination::NewIn("missing".into()),
+                    source.into(),
+                )
+                .unwrap();
+        }
+        captured.apply(&mut doc, &mut library).unwrap();
+        doc.live.refresh(&["b".into()]).unwrap();
+        assert_eq!(doc.live.results()["b"]["result"], 42);
+    }
+
+    #[test]
+    fn broken_imports_keep_the_graph_editable_and_recover_the_placed_node() {
+        let (_dir, paths) = project();
+        catalog(&paths)
+            .manage(&Action::Create("broken".into()))
+            .unwrap();
+        let library = paths.root.join("libraries/broken");
+        let source = r#"import {work} from "./lost.ts";
+            export default {config:{n:0},outputs:{value:number()},execute:({config})=>({value:work(config.n)})};"#;
+        fs::write(library.join("source.ts"), source).unwrap();
+        fs::write(
+            library.join("package.json"),
+            pretty(&json!({
+                "name":"broken","version":"0.1.0","gemma":{"nodes":{"source":"./source.ts"}}
+            })),
+        )
+        .unwrap();
+        fs::create_dir(paths.root.join("nodes")).unwrap();
+        fs::write(paths.root.join("nodes/sink.js"),r#"
+            export default {inputs:{n:number()},outputs:{result:number()},execute:({inputs})=>({result:inputs.n??7})};"#).unwrap();
+        let saved = json!({"version":1,"graph":{"nodes":[
+            {"id":"a","kind":"broken#source","config":{"n":21}},
+            {"id":"b","kind":"sink","config":{}}
+        ],"connections":[{"from":{"node":"a","port":"value"},"to":{"node":"b","port":"n"}}]}});
+        let (mut doc, mut lib) = Catalog::open(paths.read().unwrap()).unwrap();
+        let workspace: Workspace = serde_json::from_value(saved.clone()).unwrap();
+        workspace.apply(&mut doc, &mut lib).unwrap();
+        let entry = &lib.entries["broken#source"];
+        assert!(entry.listed);
+        assert!(entry.rejected.as_ref().unwrap().trace.contains("lost.ts"));
+        assert_eq!(entry.source.as_ref(), source);
+        doc.live.refresh(&["b".into()]).unwrap();
+        assert_eq!(doc.live.results()["b"]["result"], 7);
+        let captured = Workspace::capture(
+            &doc.graph,
+            &lib.entries,
+            &Default::default(),
+            Layout::default(),
+        );
+        assert_eq!(
+            serde_json::to_value(&captured.graph).unwrap(),
+            saved["graph"]
+        );
+        fs::write(
+            library.join("lost.ts"),
+            "export const work = (v:number) => 2*v;",
+        )
+        .unwrap();
+        let (mut doc, mut lib) = Catalog::open(paths.read().unwrap()).unwrap();
+        captured.apply(&mut doc, &mut lib).unwrap();
+        doc.live.refresh(&["b".into()]).unwrap();
+        assert_eq!(doc.live.results()["b"]["result"], 42);
+    }
+
+    #[test]
+    fn local_node_changes_match_the_watch_snapshot_and_protect_concurrent_edits() {
+        let (_dir, paths) = project();
+        catalog(&paths)
+            .manage(&Action::Create("local".into()))
+            .unwrap();
+        let mut files = paths.read().unwrap();
+        files.save("local#one", Some("export default {};")).unwrap();
+        assert!(paths.read().unwrap() == files);
+        files.save("local#one", None).unwrap();
+        assert!(paths.read().unwrap() == files);
+        let manifest = paths.root.join("libraries/local/package.json");
+        let mut changed = read_json(&manifest).unwrap().1;
+        changed["description"] = json!("external");
+        fs::write(&manifest, pretty(&changed)).unwrap();
+        assert!(files.save("local#two", Some("export default {};")).is_err());
+        assert!(!files.path("local#two").exists());
+        assert_eq!(read_json(&manifest).unwrap().1, changed);
+    }
+
+    #[test]
+    fn a_missing_declared_file_can_be_recreated_and_removed_from_the_project_module() {
+        let (_dir, paths) = project();
+        let manifest = paths.root.join("package.json");
+        let mut data = read_json(&manifest).unwrap().1;
+        data["gemma"] = json!({"nodes":{"show":"./tools/demo.ts"}});
+        fs::write(&manifest, pretty(&data)).unwrap();
+        let (mut doc, mut catalog) = Catalog::open(paths.read().unwrap()).unwrap();
+        let error = &catalog.entries["show"].rejected.as_ref().unwrap().trace;
+        assert!(error.contains("tools/demo.ts"), "{error}");
+        catalog
+            .apply(
+                &mut doc,
+                Destination::Kind("show".into()),
+                "export default {name:'Fixed'};".into(),
+            )
+            .unwrap();
+        assert!(paths.root.join("tools/demo.ts").exists());
+        assert!(paths.read().unwrap() == catalog.sources);
+        let mut kinds = catalog.entries.iter();
+        let key = kinds
+            .find(|(_, entry)| entry.stem == "show")
+            .unwrap()
+            .0
+            .clone();
+        catalog
+            .apply(&mut doc, Destination::Remove(key), String::new())
+            .unwrap();
+        assert!(!paths.root.join("tools/demo.ts").exists());
+        assert!(!paths.read().unwrap().nodes.contains_key("show"));
+        assert_eq!(read_json(&manifest).unwrap().1["gemma"]["nodes"], json!({}));
+    }
+
+    #[test]
+    fn saving_a_shared_file_stages_all_importers_before_writing() {
+        let (_dir, paths) = project();
+        let module = paths.root.join("modules/shared.ts");
+        let original = "export const value:number=2;";
+        fs::create_dir(paths.root.join("modules")).unwrap();
+        fs::create_dir(paths.root.join("nodes")).unwrap();
+        fs::write(&module, original).unwrap();
+        for name in ["one", "two"] {
+            fs::write(
+                paths.root.join("nodes").join(format!("{name}.js")),
+                r#"
+              import {value} from "../modules/shared.ts";
+              export default {name:"Test "+value,outputs:{n:number()},execute:()=>({n:value})};
+            "#,
+            )
+            .unwrap();
+        }
+        let (mut doc, mut catalog) = Catalog::open(paths.read().unwrap()).unwrap();
+        catalog.ensure(&mut doc, "one").unwrap();
+        let id = doc.add("one").unwrap();
+        let dest = Destination::Module {
+            path: module.clone(),
+            previous: Some(original.into()),
+        };
+        let error = catalog
+            .apply(&mut doc, dest.clone(), "export const renamed = 5;".into())
+            .unwrap_err();
+        assert!(error.contains("value"), "{error}");
+        assert_eq!(fs::read_to_string(&module).unwrap(), original);
+        doc.live.refresh(std::slice::from_ref(&id)).unwrap();
+        assert_eq!(doc.live.results()[&id]["n"], 2);
+        catalog
+            .apply(
+                &mut doc,
+                dest.clone(),
+                "export const value:number=42;".into(),
+            )
+            .unwrap();
+        let latest = paths.read().unwrap();
+        assert!(latest.needs_restart(&catalog.sources));
+        let (_, next) = Catalog::open(latest).unwrap();
+        for name in ["one", "two"] {
+            assert_eq!(next.entries[name].metadata.name, "Test 42");
+        }
+        assert!(
+            catalog
+                .apply(&mut doc, dest, "export const value=0;".into())
+                .unwrap_err()
+                .contains("changed on disk")
+        );
+    }
+
+    #[test]
+    fn removing_and_readding_a_direct_library_keeps_the_working_half_of_the_graph() {
+        let (_folder, paths) = project();
+        fs::create_dir(paths.root.join("nodes")).unwrap();
+        fs::write(paths.root.join("nodes/sink.ts"),r#"
+          export default {inputs:{n:number()}, outputs:{value:number()}, execute:({inputs})=>({value:inputs.n===null?0:inputs.n+1})};
+        "#).unwrap();
+        catalog(&paths)
+            .manage(&Action::Create("numbers".into()))
+            .unwrap();
+        let (mut doc, mut lib) = Catalog::open(paths.read().unwrap()).unwrap();
+        lib.apply(&mut doc,Destination::NewIn("numbers".into()),r#"
+            export default {name:"Start",inputs:{n:input(number(),1)},outputs:{n:number()},execute:({inputs})=>({n:inputs.n})};
+        "#.into()).unwrap();
+        lib.manage(&Action::Version {
+            owner: "numbers".into(),
+            version: "1.2.3".into(),
+        })
+        .unwrap();
+        let mut lib = catalog(&paths);
+        assert_eq!(lib.sources.project.packages["numbers"].version, "1.2.3");
+        let review = lib.manage(&Action::Review("numbers".into())).unwrap();
+        assert!(review.contains("start.js"));
+        assert!(!paths.root.join("exports").exists());
+        lib.manage(&Action::Remove {
+            owner: String::new(),
+            dependency: "numbers".into(),
+        })
+        .unwrap();
+        let workspace: Workspace = serde_json::from_value(json!({"version":1,"graph":{"nodes":[
+            {"id":"value","kind":"numbers#start","config":{"n":41}},{"id":"sink","kind":"sink"}
+        ],"connections":[{"from":{"node":"value","port":"n"},"to":{"node":"sink","port":"n"}}]}}))
+        .unwrap();
+        let (mut doc, mut lib) = Catalog::open(paths.read().unwrap()).unwrap();
+        assert!(lib.sources.project.workspaces.contains_key("numbers"));
+        assert!(!lib.entries.contains_key("numbers#start"));
+        workspace.apply(&mut doc, &mut lib).unwrap();
+        doc.live.refresh(&["sink".into()]).unwrap();
+        assert_eq!(doc.live.results()["sink"]["value"], 0);
+        let saved = Workspace::capture(
+            &doc.graph,
+            &lib.entries,
+            &Default::default(),
+            Layout::default(),
+        );
+        assert_eq!(saved.graph.connections.len(), 1);
+        assert_eq!(saved.graph.nodes[0].config["n"], 41);
+        lib.manage(&Action::Install {
+            owner: String::new(),
+            spec: "numbers".into(),
+        })
+        .unwrap();
+        let (mut doc, mut lib) = Catalog::open(paths.read().unwrap()).unwrap();
+        saved.apply(&mut doc, &mut lib).unwrap();
+        doc.live.refresh(&["sink".into()]).unwrap();
+        assert_eq!(doc.live.results()["sink"]["value"], 42);
+    }
+}

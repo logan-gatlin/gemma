@@ -1,0 +1,19 @@
+Gemma patch cable sounds
+
+seat.wav and release.wav use CC0 samples trimmed, pitched, filtered,
+faded and mixed to 48 kHz mono.
+
+Kenney, Interface Sounds
+https://opengameart.org/content/interface-sounds
+  seat.wav     click_001
+  release.wav  click_005
+
+Kenney, 51 UI sound effects
+https://opengameart.org/content/51-ui-sound-effects-buttons-switches-and-clicks
+  seat.wav     switch22
+  release.wav  switch27
+
+rubberduck, 100 CC0 SFX 2
+https://opengameart.org/content/100-cc0-sfx-2
+  seat.wav     sfx100v2_misc_01
+  release.wav  sfx100v2_misc_08

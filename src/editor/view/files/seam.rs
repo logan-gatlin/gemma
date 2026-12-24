@@ -1,0 +1,647 @@
+use super::*;
+use crate::editor::projects;
+
+impl Editor {
+    pub(in crate::editor) fn new_file_bar(
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Entity<FileBar> {
+        let bar = cx.new(|_| FileBar::default());
+        cx.observe(&bar, |_, _, cx| cx.notify()).detach();
+        cx.subscribe_in(&bar, window, Self::file_event).detach();
+        let editor = cx.weak_entity();
+        window.on_window_should_close(cx, move |window, cx| {
+            let editor = editor.clone();
+            let wish = window.spawn(cx, async move |cx| {
+                let _ = editor.update_in(cx, |this, window, cx| {
+                    this.close(Exit::default(), window, cx);
+                });
+            });
+            wish.detach();
+            false
+        });
+        bar
+    }
+
+    fn file_event(
+        &mut self,
+        bar: &Entity<FileBar>,
+        event: &FileEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match event {
+            FileEvent::Begin => {
+                self.drop_all();
+                self.menu.shut();
+            }
+            FileEvent::Browse => {
+                self.picker = None;
+                let current = self.file().map(Path::to_owned);
+                self.gallery
+                    .update(cx, |gallery, cx| gallery.begin(current, window, cx));
+            }
+            FileEvent::Moved => {
+                let bar = bar.read(cx);
+                if bar.calls() && !self.authoring.editing() {
+                    self.picker = None;
+                    self.menu.shut();
+                }
+                if !bar.has_input() {
+                    self.authoring.refocus();
+                }
+            }
+            FileEvent::Exit(exit) => {
+                if self.may_close(exit.clone(), window, cx) {
+                    close(window);
+                }
+                return;
+            }
+            FileEvent::CloseWindow => return close(window),
+            FileEvent::Send(request) => match request.clone() {
+                Request::Open { path, discard } => self.open_file(path, discard, cx),
+                Request::Stop => self.cancel_open(cx),
+                Request::Save => self.save_file(cx),
+                Request::SaveAs { path, replace } => self.save_file_as(path, replace, cx),
+            },
+        }
+        cx.notify();
+    }
+
+    pub(in crate::editor::view) fn file_key(
+        &mut self,
+        e: &KeyDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let escape = e.keystroke.key == "escape";
+        let library = self.picker.is_some() && self.file_bar.read(cx).resting();
+        let covered = escape && (library || self.menu.is_open());
+        self.drag.is_none()
+            && !covered
+            && self.file_bar.update(cx, |bar, cx| bar.key(e, window, cx))
+    }
+
+    pub(in crate::editor::view) fn sync_files(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(status) = self.file_status() else {
+            return;
+        };
+        self.remember_file(cx);
+        let outcome = self.files.outcome.take();
+        self.file_bar.update(cx, |bar, cx| {
+            bar.update(status, window);
+            if let Some(outcome) = outcome {
+                bar.answer(outcome.result.map(drop), window, cx);
+            }
+        });
+    }
+
+    pub(in crate::editor) fn new_gallery(
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Entity<Gallery> {
+        let gallery = cx.new(|cx| Gallery::new(window, cx));
+        cx.observe(&gallery, |this, _, cx| this.redraw(cx)).detach();
+        cx.subscribe_in(&gallery, window, |this, _, event, window, cx| {
+            this.file_bar.update(cx, |bar, cx| match event {
+                GalleryEvent::Pick(path) => bar.pick(path.clone(), window, cx),
+                GalleryEvent::New => bar.command(Command::New, window, cx),
+            });
+        })
+        .detach();
+        gallery
+    }
+
+    pub(in crate::editor::view) fn gallery_layer(
+        &mut self,
+        view: gpui::Size<Pixels>,
+        now: Instant,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<Div> {
+        let bar = self.file_bar.read(cx);
+        let stage = Stage {
+            view,
+            now,
+            live: bar.gallery(),
+            browsing: bar.browsing(),
+            current: bar.status.path.clone(),
+            opening: bar.flow.opened().map(Path::to_owned),
+        };
+        if !stage.live && self.gallery.read(cx).travel(now) <= 0. {
+            return None;
+        }
+        let aside = self.file_bar.update(cx, |bar, cx| bar.aside(cx));
+        let alarm = self.file_bar.update(cx, |bar, cx| bar.gallery_alarm(cx));
+        let pixels = window.scale_factor();
+        let (layer, moving, retired) = self.gallery.update(cx, |gallery, cx| {
+            let moving = gallery.advance(&stage);
+            let layer = gallery.layer(&stage, aside, pixels, cx);
+            (layer, moving, gallery.retired())
+        });
+        for image in retired {
+            self.retired_images.retire(image);
+        }
+        if moving || !stage.live {
+            cx.on_next_frame(window, |this, _, cx| this.redraw(cx));
+        }
+        layer.map(|layer| layer.children(alarm))
+    }
+
+    pub(in crate::editor::view) fn gallery_key(
+        &mut self,
+        key: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if self.file_bar.read(cx).has_input() {
+            return false;
+        }
+        if !self.file_bar.read(cx).browsing() {
+            return true;
+        }
+        let enter = matches!(key, "enter" | "return");
+        if enter && !self.held_key.repeats {
+            self.gallery.update(cx, |gallery, cx| gallery.pick(cx));
+        }
+        let _ = window;
+        enter
+    }
+
+    fn remember_file(&mut self, cx: &Context<Self>) {
+        if self.worker.workspace_error.is_none()
+            && self.worker.ready()
+            && let Some(path) = self.worker.file()
+            && self.remembered.as_deref() != Some(path)
+        {
+            let path = path.to_owned();
+            self.remembered = Some(path.clone());
+            cx.background_spawn(async move { projects::visit(&path) })
+                .detach();
+        }
+    }
+
+    pub(in crate::editor) fn browse(&self, window: &mut Window, cx: &mut Context<Self>) {
+        self.file_bar
+            .update(cx, |bar, cx| bar.command(Command::Open, window, cx));
+    }
+
+    fn file_status(&self) -> Option<Status> {
+        if self.film.is_some() {
+            return None;
+        }
+        let path = self.file().map(Path::to_owned).unwrap_or_default();
+        Some(Status {
+            loading: self.worker.starting(),
+            trouble: trouble(&self.worker, &names::name(&path)),
+            path,
+            editing: self.authoring.editing(),
+        })
+    }
+
+    fn may_close(&mut self, exit: Exit, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if self.authoring.checking(cx) {
+            self.file_bar.update(cx, |bar, cx| bar.stay(exit, cx));
+            return false;
+        }
+        self.commit_entry();
+        let code = self.authoring.unapplied(cx);
+        let unsaved = self.unsaved();
+        let refused = self.action_error.as_ref().map(|(_, error)| error.clone());
+        let status = self.file_status();
+        let verdict = self.file_bar.update(cx, |bar, cx| {
+            if let Some(status) = status {
+                bar.update(status, window);
+            }
+            bar.closing(code, unsaved, refused, exit, window, cx)
+        });
+        if self.file_bar.read(cx).asks_to_close() {
+            self.action_error = None;
+        }
+        let ask = verdict == Verdict::AskCode;
+        self.authoring.ask_before_closing(ask, window, cx);
+        cx.notify();
+        verdict == Verdict::Close
+    }
+
+    fn asked_to_close(&mut self, exit: Exit, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        self.action_error = None;
+        if matches!(self.drag, Some(Drag::Move(_))) {
+            self.save_workspace();
+        }
+        self.may_close(exit, window, cx)
+    }
+
+    pub(in crate::editor::view) fn close(
+        &mut self,
+        exit: Exit,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.asked_to_close(exit, window, cx) {
+            close(window);
+        }
+    }
+}
+
+fn trouble(worker: &Worker, name: &str) -> Option<Trouble> {
+    let unsaved = format!("Your changes are not saved to {name}");
+    let Some(reason) = &worker.workspace_error else {
+        return worker.save_error.as_ref().map(|reason| Trouble {
+            title: unsaved,
+            reason: reason.clone(),
+            ways: SAVE,
+        });
+    };
+    let (title, state, ways) = if !worker.never_loaded() {
+        (
+            format!("{name} does not load"),
+            "Autosave is paused. Once the file loads again, it replaces what is on the canvas.",
+            SAVE_AS,
+        )
+    } else if worker.unsaved() {
+        (
+            unsaved,
+            "The file did not load, so Gemma does not write over it. Once it loads, it replaces \
+             what is on the canvas.",
+            SAVE_AS,
+        )
+    } else {
+        (
+            format!("{name} did not load"),
+            "Gemma does not write over it, and loads it as soon as it can.",
+            &[Command::Open][..],
+        )
+    };
+    Some(Trouble {
+        title,
+        reason: format!("{state} {reason}"),
+        ways,
+    })
+}
+
+#[allow(clippy::disallowed_methods)]
+fn close(window: &mut Window) {
+    window.remove_window();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::editor::{
+        files::{Files, Hands},
+        sources::Paths,
+        worker::{Edit, Reply, Worker},
+        workspace::Layout,
+    };
+    use futures::{StreamExt as _, channel::mpsc::UnboundedReceiver};
+    use serde_json::{Value, json};
+
+    #[test]
+    fn a_successful_retry_clears_only_the_active_file_save_warning() {
+        let current = Status {
+            path: "current.json".into(),
+            ..Status::default()
+        };
+        let mut failed = current.clone();
+        failed.trouble = Some(Trouble {
+            title: "Not saved".into(),
+            reason: "Read-only".into(),
+            ways: SAVE,
+        });
+        for command in Command::ALL {
+            let mut bar = FileBar::default();
+            bar.sync_status(failed.clone());
+            bar.flow.begin(command);
+            if command != Command::Save {
+                bar.flow.picked(command, "other.json".into(), true);
+            }
+            let error = Failure::Other("Read-only".into());
+            bar.flow.answered(Err(error), &current.path, true);
+            bar.sync_status(failed.clone());
+            let warning = bar.shown().unwrap().clone();
+            assert!(warning.title.starts_with("Could not"));
+            bar.sync_status(current.clone());
+            if command == Command::Save {
+                assert!(bar.shown().is_none());
+            } else {
+                assert_eq!(bar.shown(), Some(&warning));
+            }
+        }
+    }
+
+    struct Desk {
+        _folder: tempfile::TempDir,
+        file: PathBuf,
+        worker: Worker,
+        events: UnboundedReceiver<Reply>,
+        files: Files,
+        bar: FileBar,
+        code: Code,
+        asks_code: bool,
+        closed: bool,
+    }
+
+    const START: [f64; 2] = [-28., 0.];
+    const BROKEN: &str = "export default {";
+
+    impl Desk {
+        async fn new(code: Code) -> Self {
+            let mut desk = Self::start(code, |_| {}).await;
+            while desk.worker.unsaved() {
+                desk.step().await;
+            }
+            assert_eq!(desk.on_disk(), json!(START));
+            desk
+        }
+
+        async fn start(code: Code, change: impl Fn(&Path)) -> Self {
+            let folder = tempfile::tempdir_in("target").unwrap();
+            let root = folder.path().canonicalize().unwrap();
+            std::fs::create_dir(root.join("nodes")).unwrap();
+            let node = r#"export default {
+                config: { view: [0, 0] }, outputs: { x: number() },
+                execute: ({ config }) => ({ x: config.view[0] }),
+            }"#;
+            for name in ["orbit", "spare"] {
+                std::fs::write(root.join("nodes").join(name).with_extension("js"), node).unwrap();
+            }
+            let node = json!({"id": "cube", "kind": "orbit", "config": {"view": START}});
+            let workspace = json!({"version": 1, "graph": {"nodes": [node]}});
+            let file = root.join("workspace.json");
+            std::fs::write(&file, workspace.to_string()).unwrap();
+            change(&root);
+            let (worker, events) = Worker::start_at(Paths { root });
+            let mut desk = Self {
+                _folder: folder,
+                file,
+                worker,
+                events,
+                files: Files::default(),
+                bar: FileBar::default(),
+                code,
+                asks_code: false,
+                closed: false,
+            };
+            desk.step().await;
+            desk
+        }
+
+        async fn until(&mut self, done: impl Fn(&Self) -> bool) {
+            while !done(self) {
+                self.worker.request_view(vec![], None, None, false);
+                self.step().await;
+            }
+        }
+
+        async fn step(&mut self) {
+            self.worker.dispatch_controls();
+            let reply = tokio::time::timeout(Duration::from_secs(20), self.events.next());
+            let reply = reply.await.expect("worker timed out").unwrap();
+            let edited = matches!(reply, Reply::Edited { layout: None, .. });
+            self.worker.receive(reply).unwrap();
+            if edited {
+                self.worker.save_workspace(Layout::default());
+            }
+            self.advance();
+        }
+
+        fn advance(&mut self) {
+            let hands = Hands {
+                busy: false,
+                entry: &mut None,
+            };
+            let arrival = self
+                .files
+                .advance(&mut self.worker, false, hands, Layout::default);
+            assert!(arrival.is_none());
+            self.sync();
+            if let Some(outcome) = self.files.outcome.take() {
+                let next = self.bar.answered(outcome.result.map(drop));
+                self.follow(next);
+            }
+        }
+
+        fn sync(&mut self) {
+            let path = self.worker.file().unwrap().to_owned();
+            self.bar.sync_status(Status {
+                loading: self.worker.starting(),
+                trouble: trouble(&self.worker, &names::name(&path)),
+                path,
+                editing: false,
+            });
+        }
+
+        fn shown(&self) -> (&str, &str, &[Command]) {
+            let shown = self.bar.shown().expect("a panel");
+            (&shown.title, &shown.reason, shown.ways)
+        }
+
+        fn close(&mut self, exit: Exit) {
+            self.sync();
+            let unsaved = self.worker.unsaved();
+            let next = self.bar.leave(self.code.clone(), unsaved, None, exit);
+            self.follow(next);
+        }
+
+        fn asked(&self) -> Option<&str> {
+            match &self.bar.flow.step {
+                Step::Asking(Question::Close { reason, .. }, _) => reason.as_deref(),
+                step => panic!("{step:?}"),
+            }
+        }
+
+        fn save_as(&mut self, path: &Path) {
+            let next = self.bar.flow.decide(Way::SaveAs);
+            assert_eq!(next, Next::Choose(Command::SaveAs));
+            let next = self.bar.flow.picked(Command::SaveAs, path.into(), true);
+            self.follow(next);
+        }
+
+        fn follow(&mut self, next: Next) {
+            match next {
+                Next::Send(Request::Save) => {
+                    assert!(self.files.save(&self.worker));
+                    self.advance();
+                }
+                Next::Send(Request::SaveAs { path, replace }) => {
+                    assert!(self.files.save_as(&self.worker, path, replace));
+                    self.advance();
+                }
+                Next::Exit(exit) => self.close(exit),
+                Next::AskCode => self.asks_code = true,
+                Next::CloseWindow => self.closed = true,
+                Next::Nothing => {}
+                next => panic!("{next:?}"),
+            }
+        }
+
+        fn drag(&mut self, motions: std::ops::Range<i32>) {
+            for step in motions {
+                self.worker.set_field("cube", "view", json!([step, -step]));
+            }
+        }
+
+        fn on_disk(&self) -> Value {
+            let text = std::fs::read_to_string(&self.file).unwrap();
+            let workspace: Value = serde_json::from_str(&text).unwrap();
+            workspace["graph"]["nodes"][0]["config"]["view"].clone()
+        }
+    }
+
+    #[tokio::test]
+    async fn the_end_of_a_drag_is_in_the_file_before_the_window_goes() {
+        let mut early = 0;
+        for replies in 0..8 {
+            let mut desk = Desk::new(vec![]).await;
+            desk.drag(1..17);
+            for _ in 0..replies {
+                if desk.worker.unsaved() {
+                    desk.step().await;
+                }
+            }
+            desk.drag(17..25);
+            early += usize::from(desk.on_disk() != json!([24, -24]));
+            desk.close(Exit::default());
+            assert!(!desk.closed, "{replies} replies: closed with a queued edit");
+            while !desk.closed {
+                desk.step().await;
+            }
+            assert_eq!(desk.bar.flow.step, Step::Rest, "nothing to ask");
+            assert_eq!(desk.on_disk(), json!([24, -24]), "{replies} replies");
+        }
+        assert_eq!(early, 8, "no close came before the file was written");
+    }
+
+    #[tokio::test]
+    async fn discarding_code_keeps_the_end_of_a_drag() {
+        let code: Code = vec![(gpui::EntityId::from(1), 3)];
+        let mut desk = Desk::new(code.clone()).await;
+        desk.drag(1..25);
+        desk.close(Exit::default());
+        while !desk.asks_code {
+            assert!(!desk.closed);
+            desk.step().await;
+        }
+        assert_eq!(desk.on_disk(), json!([24, -24]));
+
+        desk.drag(30..40);
+        desk.close(Exit {
+            given: code,
+            failed: None,
+        });
+        assert!(!desk.closed);
+        while !desk.closed {
+            desk.step().await;
+        }
+        assert_eq!(desk.on_disk(), json!([39, -39]));
+    }
+
+    fn break_orbit(root: &Path) {
+        std::fs::write(root.join("nodes/orbit.js"), BROKEN).unwrap();
+    }
+
+    const REFUSED: (&str, &str, &[Command]) = ("Could not save workspace.json", UNLOADED, SAVE_AS);
+
+    #[tokio::test]
+    async fn a_file_that_did_not_load_keeps_no_window_open() {
+        let mut desk = Desk::start(vec![], break_orbit).await;
+        let original = std::fs::read(&desk.file).unwrap();
+        desk.worker.save_workspace(Layout::default());
+        desk.sync();
+        let (title, reason, ways) = desk.shown();
+        assert_eq!(title, "workspace.json did not load");
+        assert!(reason.starts_with("Gemma does not write over it"));
+        assert!(reason.contains("Fix ") && reason.ends_with(" to load cube"));
+        assert_eq!(ways, [Command::Open]);
+        assert!(desk.bar.status.at_stake().is_none());
+
+        let next = desk.bar.flow.begin(Command::Save);
+        desk.follow(next);
+        desk.until(|desk| desk.bar.resting()).await;
+        assert_eq!(desk.shown(), REFUSED);
+
+        let flow = &mut desk.bar.flow;
+        flow.begin(Command::Open);
+        flow.picked(Command::Open, "other.json".into(), true);
+        desk.bar.answered(Err(Failure::Unsaved("A draft".into())));
+        assert!(matches!(
+            desk.bar.flow.step,
+            Step::Asking(Question::Discard { rescue: false, .. }, _)
+        ));
+        desk.close(Exit::default());
+        assert!(desk.closed);
+        drop(desk.worker);
+        assert_eq!(std::fs::read(&desk.file).unwrap(), original);
+    }
+
+    #[tokio::test]
+    async fn a_refusal_ends_when_the_file_loads_at_last() {
+        let mut desk = Desk::start(vec![], break_orbit).await;
+        let orbit = desk.file.with_file_name("nodes/orbit.js");
+        let spare = std::fs::read(desk.file.with_file_name("nodes/spare.js")).unwrap();
+        for command in [Command::Save, Command::SaveAs] {
+            let mut next = desk.bar.flow.begin(command);
+            if command == Command::SaveAs {
+                next = desk.bar.flow.picked(command, desk.file.clone(), true);
+            }
+            desk.follow(next);
+            desk.until(|desk| desk.bar.resting()).await;
+            assert_eq!(desk.shown(), REFUSED);
+        }
+        std::fs::write(orbit, spare).unwrap();
+        desk.until(|desk| !desk.worker.never_loaded()).await;
+        assert!(desk.bar.shown().is_none());
+
+        std::fs::write(&desk.file, "{").unwrap();
+        desk.until(|desk| desk.worker.workspace_error.is_some())
+            .await;
+        let (title, reason, ways) = desk.shown();
+        assert_eq!(title, "workspace.json does not load");
+        assert!(reason.starts_with("Autosave is paused. "));
+        assert!(reason.contains("it replaces what is on the canvas. EOF"));
+        assert_eq!(ways, SAVE_AS);
+        assert!(!desk.worker.unsaved());
+        desk.close(Exit::default());
+        assert!(!desk.closed);
+        assert!(desk.asked().unwrap().starts_with("Autosave is paused. "));
+    }
+
+    #[tokio::test]
+    async fn edits_beside_a_file_that_did_not_load_go_to_another_file_before_the_window() {
+        let mut desk = Desk::start(vec![], break_orbit).await;
+        let original = std::fs::read(&desk.file).unwrap();
+        desk.worker.queue(Edit::Add("spare".into(), Pos::default()));
+        desk.sync();
+        let (title, reason, ways) = desk.shown();
+        assert_eq!(title, "Your changes are not saved to workspace.json");
+        assert!(reason.contains("Once it loads, it replaces what is on the canvas. Fix "));
+        assert_eq!(ways, SAVE_AS);
+        let reason = reason.to_owned();
+        desk.until(|desk| desk.worker.quiet()).await;
+        desk.close(Exit::default());
+        assert!(!desk.closed);
+        assert_eq!(desk.asked(), Some(&*reason));
+
+        for name in ["workspace.json", "nodes/../workspace.json"] {
+            let path = desk.file.with_file_name(name);
+            desk.save_as(&path);
+            desk.until(|desk| !desk.bar.flow.busy()).await;
+            assert!(!desk.closed);
+            let reason = desk.asked().unwrap();
+            assert!(reason.starts_with("Could not save workspace.json. "));
+            assert!(reason.ends_with(UNLOADED));
+        }
+        let rescue = desk.file.with_file_name("rescue.json");
+        desk.save_as(&rescue);
+        desk.until(|desk| desk.closed).await;
+        assert_eq!(std::fs::read(&desk.file).unwrap(), original);
+        let text = std::fs::read_to_string(rescue).unwrap();
+        let rescued: Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(rescued["graph"]["nodes"][0]["kind"], "spare");
+    }
+}

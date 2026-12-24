@@ -1,0 +1,74 @@
+[package]
+name = "gemma"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+
+[dependencies]
+base64 = "0.22"
+dirs = "5"
+futures = "0.3"
+glob = "0.3"
+gpui = "0.2.2"
+gpui-component = "0.5.1"
+image = { version = "0.25", default-features = false, features = ["png"] }
+indexmap = { version = "2", features = ["serde"] }
+lyon_geom = "1"
+lyon_tessellation = "1"
+naga = { version = "25", features = ["wgsl-in"] }
+regex = "1"
+resvg = { version = "0.45", default-features = false, features = ["text", "system-fonts"] }
+rodio = { version = "0.21.1", default-features = false, features = ["playback", "hound"] }
+rust-embed = { version = "8", features = ["debug-embed"] }
+semver = "1"
+sha2 = "0.10"
+serde = { version = "1", features = ["derive", "rc"] }
+serde_json = { version = "1", features = ["preserve_order", "float_roundtrip", "raw_value"] }
+serde_ignored = "0.1"
+svgtypes = "0.15"
+taffy = "=0.9.0"
+tempfile = "3"
+thiserror = "2"
+tree-sitter = "0.25"
+tree-sitter-javascript = "0.25"
+tree-sitter-typescript = "0.23.2"
+tree-sitter-wgsl-bevy = "0.1.4"
+ttf-parser = "0.25"
+unicode-segmentation = "1"
+zip = { version = "2", default-features = false, features = ["deflate"] }
+
+[build-dependencies]
+sha2 = "0.10"
+ureq = { version = "~3.5", default-features = false, features = ["rustls"] }
+zip = { version = "2", default-features = false, features = ["deflate"] }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["macros", "rt", "time"] }
+
+[profile.dev]
+opt-level = 1
+
+[profile.dev.package."*"]
+opt-level = 3
+debug = 0
+
+[profile.shot]
+inherits = "dev"
+debug = 0
+strip = true
+
+[profile.shot.package."*"]
+opt-level = 3
+
+[target.'cfg(target_os = "linux")'.dependencies]
+ashpd = { version = "0.11.1", default-features = false, features = ["async-std", "raw_handle"] }
+raw-window-handle = "0.6"
+wayland-client = { version = "0.31", features = ["system"] }
+wayland-protocols = { version = "0.32", features = ["client", "staging", "unstable"] }
+x11rb = "0.13"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+core-graphics = "0.24"
+
+[target.'cfg(target_os = "windows")'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_UI_WindowsAndMessaging"] }

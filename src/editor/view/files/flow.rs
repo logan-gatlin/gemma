@@ -1,0 +1,1132 @@
+use super::names;
+pub(super) use crate::editor::files::Failure;
+use gpui::{EntityId, Keystroke};
+use std::path::{Path, PathBuf};
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Command {
+    New,
+    Open,
+    Save,
+    SaveAs,
+}
+
+impl Command {
+    pub const ALL: [Self; 4] = [Self::New, Self::Open, Self::Save, Self::SaveAs];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::New => "New…",
+            Self::Open => "Open…",
+            Self::Save => "Save",
+            Self::SaveAs => "Save As…",
+        }
+    }
+
+    pub fn shortcut(self) -> &'static str {
+        match (self, cfg!(target_os = "macos")) {
+            (Self::New, true) => "⌘N",
+            (Self::Open, true) => "⌘O",
+            (Self::Save, true) => "⌘S",
+            (Self::SaveAs, true) => "⇧⌘S",
+            (Self::New, false) => "Ctrl+N",
+            (Self::Open, false) => "Ctrl+O",
+            (Self::Save, false) => "Ctrl+S",
+            (Self::SaveAs, false) => "Ctrl+Shift+S",
+        }
+    }
+
+    pub fn pressed(stroke: &Keystroke) -> Option<Self> {
+        let held = stroke.modifiers;
+        if !held.secondary() || held.number_of_modifiers() != 1 + u8::from(held.shift) {
+            return None;
+        }
+        match (stroke.key.to_ascii_lowercase().as_str(), held.shift) {
+            ("n", false) => Some(Self::New),
+            ("o", false) => Some(Self::Open),
+            ("s", false) => Some(Self::Save),
+            ("s", true) => Some(Self::SaveAs),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Request {
+    Open { path: PathBuf, discard: bool },
+    Stop,
+    Save,
+    SaveAs { path: PathBuf, replace: bool },
+}
+
+pub type Code = Vec<(EntityId, usize)>;
+
+#[derive(Clone, Debug, Default)]
+pub struct Risk {
+    pub code: Code,
+    pub unsaved: bool,
+    pub blocked: Option<String>,
+    pub refused: Option<String>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Exit {
+    pub given: Code,
+    pub failed: Option<(Request, String)>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Question {
+    Replace(PathBuf),
+    Discard {
+        path: PathBuf,
+        reason: String,
+        rescue: bool,
+    },
+    Close {
+        reason: Option<String>,
+        refused: Option<String>,
+        code: bool,
+        given: Code,
+    },
+    Hurry {
+        request: Request,
+        code: bool,
+    },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Way {
+    Cancel,
+    SaveAs,
+    Agree,
+}
+
+impl Question {
+    pub fn ways(&self) -> &'static [Way] {
+        match self {
+            Self::Close {
+                reason: Some(_), ..
+            }
+            | Self::Discard { rescue: true, .. } => &[Way::Cancel, Way::SaveAs, Way::Agree],
+            _ => &[Way::Cancel, Way::Agree],
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub enum Step {
+    #[default]
+    Rest,
+    Browsing,
+    Choosing(Command),
+    Typing(Command),
+    Asking(Question, Way),
+    Running(Request),
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Trouble {
+    pub title: String,
+    pub reason: String,
+    pub ways: &'static [Command],
+}
+
+impl Trouble {
+    fn new(request: &Request, reason: String, present: &Path) -> Self {
+        let (verb, path, ways) = match request {
+            Request::Open { path, .. } => ("open", path.as_path(), &[Command::Open][..]),
+            Request::SaveAs { path, .. } => ("save", path.as_path(), SAVE_AS),
+            Request::Save | Request::Stop => ("save", present, SAVE),
+        };
+        let name = match request {
+            Request::Open { .. } => names::known(path),
+            _ => names::name(path),
+        };
+        Self {
+            title: format!("Could not {verb} {name}"),
+            reason,
+            ways,
+        }
+    }
+}
+
+pub const FOREIGN: &str = "Something else has changed this file, and it does not load.";
+
+pub const SAVE: &[Command] = &[Command::Save, Command::SaveAs];
+pub const SAVE_AS: &[Command] = &[Command::SaveAs];
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Next {
+    Nothing,
+    Browse,
+    Choose(Command),
+    Send(Request),
+    Written,
+    AskCode,
+    Exit(Exit),
+    CloseWindow,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+enum Then {
+    Open(PathBuf),
+    Close(Code),
+}
+
+#[derive(Default)]
+pub struct Flow {
+    pub step: Step,
+    pub trouble: Option<Trouble>,
+    then: Option<Then>,
+    gallery: bool,
+    pub homeless: bool,
+}
+
+impl Flow {
+    pub fn busy(&self) -> bool {
+        matches!(self.step, Step::Choosing(_) | Step::Running(_))
+    }
+
+    pub fn opening(&self) -> bool {
+        matches!(self.step, Step::Running(Request::Open { .. }))
+    }
+
+    pub fn gallery(&self) -> bool {
+        self.gallery
+    }
+
+    pub fn opened(&self) -> Option<&Path> {
+        match &self.step {
+            Step::Running(Request::Open { path, .. }) => Some(path),
+            _ => None,
+        }
+    }
+
+    fn home(&self) -> Step {
+        if self.gallery {
+            Step::Browsing
+        } else {
+            Step::Rest
+        }
+    }
+
+    pub fn cancellable(&self) -> bool {
+        matches!(self.step, Step::Choosing(_)) || self.opening()
+    }
+
+    pub fn leaving(&self) -> bool {
+        matches!(self.step, Step::Running(_)) && matches!(self.then, Some(Then::Close(_)))
+    }
+
+    pub fn open(&self) -> bool {
+        matches!(self.step, Step::Typing(_) | Step::Asking(..))
+    }
+
+    pub fn begin(&mut self, command: Command) -> Next {
+        let saves = matches!(command, Command::Save | Command::SaveAs);
+        if self.busy() || self.homeless && saves {
+            return Next::Nothing;
+        }
+        if self.step == Step::Browsing && matches!(command, Command::New | Command::Open) {
+            return self.choose_from_gallery(command);
+        }
+        self.gallery = false;
+        self.cancel();
+        self.trouble = None;
+        self.start(command)
+    }
+
+    pub fn choose_from_gallery(&mut self, command: Command) -> Next {
+        if self.step != Step::Browsing {
+            return Next::Nothing;
+        }
+        self.trouble = None;
+        self.step = Step::Choosing(command);
+        Next::Choose(command)
+    }
+
+    pub fn not_made(&mut self, path: &Path, reason: &str) -> Next {
+        self.trouble = Some(Trouble {
+            title: format!("Could not make {}", names::name(path)),
+            reason: names::reason(reason),
+            ways: &[Command::New],
+        });
+        self.step = self.home();
+        Next::Nothing
+    }
+
+    fn start(&mut self, command: Command) -> Next {
+        if command == Command::Save {
+            return self.send(Request::Save);
+        }
+        if command == Command::Open {
+            self.gallery = true;
+            self.step = Step::Browsing;
+            return Next::Browse;
+        }
+        self.step = Step::Choosing(command);
+        Next::Choose(command)
+    }
+
+    fn send(&mut self, request: Request) -> Next {
+        self.step = Step::Running(request.clone());
+        Next::Send(request)
+    }
+
+    fn open_now(&mut self, path: PathBuf, discard: bool) -> Next {
+        self.send(Request::Open { path, discard })
+    }
+
+    pub fn cancel(&mut self) -> Next {
+        let next = match &self.step {
+            Step::Running(Request::Open { .. }) => Next::Send(Request::Stop),
+            Step::Running(_) => {
+                self.then = None;
+                return Next::Nothing;
+            }
+            Step::Browsing => {
+                self.gallery = self.homeless;
+                self.trouble = None;
+                Next::Nothing
+            }
+            _ => Next::Nothing,
+        };
+        self.step = self.home();
+        self.then = None;
+        next
+    }
+
+    pub fn picked(&mut self, command: Command, path: PathBuf, agreed: bool) -> Next {
+        let asked = match self.step {
+            Step::Choosing(c) | Step::Typing(c) => c == command,
+            Step::Browsing => command == Command::Open,
+            _ => false,
+        };
+        if !asked {
+            return Next::Nothing;
+        }
+        self.trouble = None;
+        if command != Command::SaveAs {
+            return self.open_now(path, false);
+        }
+        let replace = agreed;
+        self.send(Request::SaveAs { path, replace })
+    }
+
+    fn ask(&mut self, question: Question) -> Next {
+        self.step = Step::Asking(question, Way::Cancel);
+        Next::Nothing
+    }
+
+    pub fn closing(&mut self, risk: Risk, exit: Exit, present: &Path) -> Next {
+        let Exit { given, failed } = exit;
+        let code = !risk.code.is_empty() && risk.code != given;
+        let safe = !risk.unsaved && risk.blocked.is_none();
+        self.gallery = false;
+        match &self.step {
+            Step::Running(request) if !self.opening() => {
+                if matches!(self.then, Some(Then::Close(_))) {
+                    let request = request.clone();
+                    return self.ask(Question::Hurry { request, code });
+                }
+                self.then = Some(Then::Close(given));
+                return Next::Nothing;
+            }
+            Step::Asking(Question::Hurry { .. }, _) => return Next::Nothing,
+            _ => {
+                self.step = Step::Rest;
+                self.then = None;
+            }
+        }
+        let reason = match failed {
+            failed @ Some((Request::SaveAs { .. }, _)) if safe => {
+                self.stay(Exit { given, failed }, present);
+                return Next::Nothing;
+            }
+            Some((request @ Request::SaveAs { .. }, reason)) => {
+                let trouble = Trouble::new(&request, reason, present);
+                Some(format!("{}. {}", trouble.title, trouble.reason))
+            }
+            Some((_, reason)) if !safe => Some(reason),
+            _ => risk.blocked,
+        };
+        if reason.is_none() && risk.unsaved {
+            self.then = Some(Then::Close(given));
+            self.send(Request::Save)
+        } else if reason.is_some() || risk.refused.is_some() {
+            self.ask(Question::Close {
+                reason,
+                refused: risk.refused,
+                code,
+                given,
+            })
+        } else if code {
+            Next::AskCode
+        } else {
+            Next::CloseWindow
+        }
+    }
+
+    pub fn stay(&mut self, exit: Exit, present: &Path) {
+        if let Some((request, reason)) = exit.failed {
+            self.trouble = Some(Trouble::new(&request, reason, present));
+        }
+    }
+
+    pub fn answered(&mut self, answer: Result<(), Failure>, present: &Path, trouble: bool) -> Next {
+        let request = match std::mem::take(&mut self.step) {
+            Step::Running(request) | Step::Asking(Question::Hurry { request, .. }, _) => request,
+            step => {
+                self.step = step;
+                return Next::Nothing;
+            }
+        };
+        let closing = matches!(self.then, Some(Then::Close(_)));
+        let reason = match (answer, &request) {
+            (Ok(()), Request::Open { .. }) => {
+                self.gallery = false;
+                return Next::Nothing;
+            }
+            (Ok(()), _) => {
+                return match self.then.take() {
+                    Some(Then::Open(path)) => self.open_now(path, false),
+                    Some(Then::Close(given)) => Next::Exit(Exit {
+                        given,
+                        failed: None,
+                    }),
+                    None => Next::Written,
+                };
+            }
+            (Err(Failure::Exists(_)), Request::Save) if closing => FOREIGN.into(),
+            (Err(Failure::Exists(path)), _) => return self.ask(Question::Replace(path)),
+            (Err(Failure::Unsaved(reason)), Request::Open { path, .. }) => {
+                return self.ask(Question::Discard {
+                    path: path.clone(),
+                    reason: names::reason(&reason),
+                    rescue: trouble,
+                });
+            }
+            (Err(Failure::Unsaved(reason) | Failure::Other(reason)), _) => names::reason(&reason),
+        };
+        if let Some(Then::Close(given)) = self.then.take() {
+            let failed = Some((request, reason));
+            return Next::Exit(Exit { given, failed });
+        }
+        self.trouble = Some(Trouble::new(&request, reason, present));
+        self.step = self.home();
+        Next::Nothing
+    }
+
+    pub fn decide(&mut self, way: Way) -> Next {
+        let Step::Asking(question, _) = std::mem::take(&mut self.step) else {
+            return Next::Nothing;
+        };
+        match (way, question) {
+            (Way::Cancel, Question::Hurry { request, .. }) => {
+                self.step = Step::Running(request);
+                self.then = None;
+                Next::Nothing
+            }
+            (Way::Cancel, _) => self.cancel(),
+            (Way::Agree, Question::Replace(path)) => self.send(Request::SaveAs {
+                path,
+                replace: true,
+            }),
+            (Way::Agree, Question::Discard { path, .. }) => self.open_now(path, true),
+            (Way::Agree, Question::Close { .. } | Question::Hurry { .. }) => Next::CloseWindow,
+            (Way::SaveAs, question) => {
+                self.then = match question {
+                    Question::Discard { path, .. } => Some(Then::Open(path)),
+                    Question::Close { given, .. } => Some(Then::Close(given)),
+                    _ => return self.cancel(),
+                };
+                self.start(Command::SaveAs)
+            }
+        }
+    }
+
+    pub fn mark_next(&mut self, back: bool) {
+        if let Step::Asking(question, at) = &mut self.step {
+            let ways = question.ways();
+            let n = ways.len();
+            let here = ways.iter().position(|way| way == at).unwrap_or(0);
+            *at = ways[(here + if back { n - 1 } else { 1 }) % n];
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn open(path: &str, discard: bool) -> Next {
+        let path = path.into();
+        Next::Send(Request::Open { path, discard })
+    }
+
+    fn save_as(path: &str, replace: bool) -> Next {
+        let path = path.into();
+        Next::Send(Request::SaveAs { path, replace })
+    }
+
+    fn answer(flow: &mut Flow, answer: Result<(), Failure>) -> Next {
+        flow.answered(answer, Path::new(SONG), true)
+    }
+
+    fn failed(reason: &str) -> Result<(), Failure> {
+        Err(Failure::Other(reason.into()))
+    }
+
+    const SONG: &str = "/w/song.json";
+    const COPY: &str = "/w/copy.json";
+
+    #[test]
+    fn shortcuts_need_their_exact_modifiers() {
+        let pressed = |stroke: &str| Command::pressed(&Keystroke::parse(stroke).unwrap());
+        assert_eq!(pressed("secondary-o"), Some(Command::Open));
+        assert_eq!(pressed("secondary-s"), Some(Command::Save));
+        assert_eq!(pressed("secondary-shift-s"), Some(Command::SaveAs));
+        for other in [
+            "o",
+            "s",
+            "shift-s",
+            "alt-s",
+            "secondary-alt-s",
+            "secondary-shift-o",
+            "secondary-w",
+        ] {
+            assert_eq!(pressed(other), None, "{other}");
+        }
+    }
+
+    #[test]
+    fn one_command_runs_at_a_time_and_a_cancelled_dialog_asks_for_nothing() {
+        let mut flow = Flow::default();
+        assert_eq!(flow.begin(Command::SaveAs), Next::Choose(Command::SaveAs));
+        for command in Command::ALL {
+            assert_eq!(flow.begin(command), Next::Nothing);
+        }
+        assert_eq!(flow.step, Step::Choosing(Command::SaveAs));
+        assert_eq!(flow.cancel(), Next::Nothing);
+        assert_eq!(flow.step, Step::Rest);
+
+        assert_eq!(flow.begin(Command::Save), Next::Send(Request::Save));
+        assert_eq!(flow.begin(Command::Open), Next::Nothing);
+        assert_eq!(flow.cancel(), Next::Nothing);
+        assert_eq!(flow.step, Step::Running(Request::Save));
+        assert_eq!(answer(&mut flow, Ok(())), Next::Written);
+        assert_eq!(flow.step, Step::Rest);
+    }
+
+    #[test]
+    fn opening_can_be_stopped_and_its_late_answer_changes_nothing() {
+        let mut flow = Flow::default();
+        flow.begin(Command::Open);
+        let sent = flow.picked(Command::Open, "/w/a.json".into(), true);
+        assert_eq!(sent, open("/w/a.json", false));
+        assert_eq!(flow.cancel(), Next::Send(Request::Stop));
+        assert_eq!(flow.step, Step::Browsing);
+        let late = Err(Failure::Other("too late".into()));
+        assert_eq!(answer(&mut flow, late), Next::Nothing);
+        assert_eq!((&flow.step, &flow.trouble), (&Step::Browsing, &None));
+    }
+
+    #[test]
+    fn every_way_out_of_a_dialog_or_a_failure_leads_back_to_the_gallery() {
+        let mut flow = Flow::default();
+        assert_eq!(flow.begin(Command::Open), Next::Browse);
+        assert_eq!(flow.begin(Command::Open), Next::Choose(Command::Open));
+        assert_eq!(flow.begin(Command::Open), Next::Nothing);
+        flow.cancel();
+        assert_eq!((&flow.step, flow.gallery()), (&Step::Browsing, true));
+
+        flow.picked(Command::Open, "/w/gone.json".into(), true);
+        assert_eq!(answer(&mut flow, failed("No such file")), Next::Nothing);
+        assert_eq!((&flow.step, flow.gallery()), (&Step::Browsing, true));
+        assert!(flow.trouble.is_some());
+        let sent = flow.picked(Command::Open, "/w/a.json".into(), true);
+        assert_eq!(sent, open("/w/a.json", false));
+        assert!(flow.trouble.is_none());
+        assert_eq!(answer(&mut flow, Ok(())), Next::Nothing);
+        assert_eq!((&flow.step, flow.gallery()), (&Step::Rest, false));
+
+        flow.begin(Command::Open);
+        flow.picked(Command::Open, "/w/gone.json".into(), true);
+        let _ = answer(&mut flow, failed("No such file"));
+        flow.cancel();
+        assert_eq!((&flow.step, &flow.trouble), (&Step::Rest, &None));
+        flow.begin(Command::Open);
+        assert_eq!(flow.begin(Command::Save), Next::Send(Request::Save));
+        assert!(!flow.gallery());
+        assert_eq!(answer(&mut flow, Ok(())), Next::Written);
+        assert_eq!(flow.step, Step::Rest);
+    }
+
+    #[test]
+    fn nothing_is_replaced_before_someone_agrees() {
+        let exists = || Err(Failure::Exists("/w/beat.json".into()));
+        let mut flow = Flow::default();
+        flow.begin(Command::SaveAs);
+        let sent = flow.picked(Command::SaveAs, "/w/beat".into(), false);
+        assert_eq!(sent, save_as("/w/beat", false));
+        assert_eq!(answer(&mut flow, exists()), Next::Nothing);
+        let asked = Step::Asking(Question::Replace("/w/beat.json".into()), Way::Cancel);
+        assert_eq!(flow.step, asked);
+        assert_eq!(flow.decide(Way::Cancel), Next::Nothing);
+        assert_eq!(flow.step, Step::Rest);
+
+        flow.begin(Command::Save);
+        assert_eq!(answer(&mut flow, exists()), Next::Nothing);
+        assert_eq!(flow.step, asked);
+        assert_eq!(flow.decide(Way::Agree), save_as("/w/beat.json", true));
+        assert_eq!(answer(&mut flow, Ok(())), Next::Written);
+    }
+
+    #[test]
+    fn unsaved_changes_can_be_kept_lost_or_moved_to_another_file() {
+        const NEXT: &str = "/w/next.json";
+        let ask = |flow: &mut Flow| {
+            flow.begin(Command::Open);
+            flow.picked(Command::Open, NEXT.into(), true);
+            let blocked = Err(Failure::Unsaved("Read-only folder".into()));
+            assert_eq!(answer(flow, blocked), Next::Nothing);
+            let question = Question::Discard {
+                path: NEXT.into(),
+                reason: "Read-only folder".into(),
+                rescue: true,
+            };
+            assert_eq!(flow.step, Step::Asking(question, Way::Cancel));
+        };
+        let mut flow = Flow::default();
+        ask(&mut flow);
+        assert_eq!(flow.decide(Way::Cancel), Next::Nothing);
+        assert_eq!(flow.step, Step::Browsing);
+
+        ask(&mut flow);
+        assert_eq!(flow.decide(Way::Agree), open(NEXT, true));
+        assert_eq!(answer(&mut flow, Ok(())), Next::Nothing);
+
+        ask(&mut flow);
+        assert_eq!(flow.decide(Way::SaveAs), Next::Choose(Command::SaveAs));
+        flow.picked(Command::SaveAs, "/w/copy.json".into(), true);
+        assert_eq!(answer(&mut flow, Ok(())), open(NEXT, false));
+        assert_eq!(answer(&mut flow, Ok(())), Next::Nothing);
+
+        ask(&mut flow);
+        flow.decide(Way::SaveAs);
+        flow.cancel();
+        flow.begin(Command::Save);
+        assert_eq!(answer(&mut flow, Ok(())), Next::Written);
+    }
+
+    #[test]
+    fn opening_offers_another_file_only_for_what_a_file_can_hold() {
+        let mut flow = Flow::default();
+        flow.begin(Command::Open);
+        flow.picked(Command::Open, "/w/next.json".into(), true);
+        let code = Err(Failure::Unsaved("The code is not applied.".into()));
+        flow.answered(code, Path::new(SONG), false);
+        let Step::Asking(question, _) = &flow.step else {
+            panic!("{:?}", flow.step)
+        };
+        assert_eq!(question.ways(), [Way::Cancel, Way::Agree]);
+    }
+
+    #[derive(Default)]
+    struct Desk {
+        flow: Flow,
+        risk: Risk,
+        disk: Option<Failure>,
+        slow: bool,
+        closed: bool,
+        asks_code: bool,
+        asked: usize,
+        saves: usize,
+    }
+
+    fn full() -> Option<Failure> {
+        Some(Failure::Other("Disk full".into()))
+    }
+
+    impl Desk {
+        fn new(code: usize, unsaved: bool, disk: Option<Failure>) -> Self {
+            let mut desk = Self {
+                disk,
+                ..Self::default()
+            };
+            desk.risk.unsaved = unsaved;
+            desk.edit_code(code);
+            desk
+        }
+
+        fn edit_code(&mut self, edits: usize) {
+            self.risk.code = match edits {
+                0 => vec![],
+                n => vec![(1.into(), n)],
+            };
+        }
+
+        fn follow(&mut self, next: Next) {
+            match next {
+                Next::Exit(exit) => return self.exit(exit),
+                Next::CloseWindow => self.closed = true,
+                Next::AskCode => {
+                    assert_eq!(self.flow.step, Step::Rest, "a panel hides the question");
+                    self.asks_code = true;
+                }
+                Next::Send(Request::Save) => {
+                    self.saves += 1;
+                    assert!(self.saves < 10, "saves for ever");
+                    if !self.slow {
+                        return self.answer(self.disk.clone().map_or(Ok(()), Err));
+                    }
+                }
+                Next::Nothing | Next::Browse | Next::Send(_) | Next::Choose(_) | Next::Written => {}
+            }
+            let asks = matches!(self.flow.step, Step::Asking(..));
+            if asks {
+                self.risk.refused = None;
+            }
+            assert!(!(asks && self.asks_code), "two questions at once");
+            self.asked += usize::from(asks || self.asks_code);
+        }
+
+        fn exit(&mut self, exit: Exit) {
+            assert!(!self.closed);
+            self.asks_code = false;
+            let next = self.flow.closing(self.risk.clone(), exit, Path::new(SONG));
+            self.follow(next);
+        }
+
+        fn press_close(&mut self) {
+            self.exit(Exit::default());
+        }
+
+        fn discard_code(&mut self) {
+            assert!(self.asks_code);
+            let given = self.risk.code.clone();
+            self.exit(Exit {
+                given,
+                failed: None,
+            });
+        }
+
+        fn decide(&mut self, way: Way) {
+            let next = self.flow.decide(way);
+            self.follow(next);
+        }
+
+        fn answer(&mut self, answer: Result<(), Failure>) {
+            if answer.is_ok() {
+                self.risk.unsaved = false;
+                self.risk.blocked = None;
+            }
+            let next = self
+                .flow
+                .answered(answer, Path::new(SONG), self.risk.unsaved);
+            self.follow(next);
+        }
+
+        fn question(&self) -> (&str, bool) {
+            match &self.flow.step {
+                Step::Asking(Question::Close { reason, code, .. }, Way::Cancel) => {
+                    (reason.as_deref().unwrap_or_default(), *code)
+                }
+                step => panic!("{step:?}"),
+            }
+        }
+
+        fn save_copy(&mut self) {
+            self.decide(Way::SaveAs);
+            assert_eq!(self.flow.step, Step::Choosing(Command::SaveAs));
+            let next = self.flow.picked(Command::SaveAs, COPY.into(), true);
+            self.follow(next);
+        }
+
+        fn stays(&self) -> bool {
+            !self.closed && !self.asks_code && self.flow.step == Step::Rest
+        }
+    }
+
+    #[test]
+    fn a_window_with_nothing_to_lose_closes_at_once() {
+        let mut desk = Desk::new(0, false, full());
+        desk.flow.begin(Command::Open);
+        let gone = "/w/gone.json".into();
+        desk.flow.picked(Command::Open, gone, true);
+        desk.answer(failed("No such file"));
+        assert!(desk.flow.trouble.is_some());
+        desk.press_close();
+        assert_eq!((desk.closed, desk.asked, desk.saves), (true, 0, 0));
+    }
+
+    #[test]
+    fn the_last_changes_are_written_before_the_window_goes() {
+        let mut desk = Desk::new(0, true, None);
+        desk.press_close();
+        assert_eq!((desk.closed, desk.asked, desk.saves), (true, 0, 1));
+
+        let mut desk = Desk::new(0, true, None);
+        desk.slow = true;
+        desk.press_close();
+        assert!(!desk.closed);
+        let next = desk.flow.answered(Ok(()), Path::new(SONG), false);
+        desk.follow(next);
+        assert_eq!((desk.closed, desk.saves), (false, 2));
+        desk.answer(Ok(()));
+        assert_eq!((desk.closed, desk.asked), (true, 0));
+    }
+
+    #[test]
+    fn changes_that_cannot_be_saved_keep_the_window_until_someone_decides() {
+        for (disk, reason) in [
+            (full(), "Disk full"),
+            (Some(Failure::Exists(SONG.into())), FOREIGN),
+        ] {
+            let mut desk = Desk::new(0, true, disk);
+            desk.press_close();
+            assert_eq!(desk.question(), (reason, false));
+            desk.decide(Way::Cancel);
+            assert!(desk.stays());
+            desk.press_close();
+            desk.decide(Way::Agree);
+            assert_eq!((desk.closed, desk.asked, desk.saves), (true, 2, 2));
+        }
+        let mut desk = Desk::new(0, true, full());
+        desk.press_close();
+        desk.save_copy();
+        desk.answer(Ok(()));
+        assert_eq!((desk.closed, desk.asked), (true, 1));
+
+        let mut desk = Desk::new(0, false, None);
+        desk.risk.blocked = Some("Bad JSON".into());
+        desk.press_close();
+        assert_eq!(desk.question(), ("Bad JSON", false));
+        assert_eq!(desk.saves, 0);
+    }
+
+    #[test]
+    fn code_and_workspace_that_can_both_get_lost_are_one_question() {
+        let both = || {
+            let mut desk = Desk::new(3, true, full());
+            desk.press_close();
+            assert_eq!(desk.question(), ("Disk full", true));
+            desk
+        };
+        let mut desk = both();
+        desk.decide(Way::Agree);
+        assert_eq!((desk.closed, desk.asked), (true, 1));
+
+        let mut desk = both();
+        desk.decide(Way::Cancel);
+        assert!(desk.stays());
+        desk.press_close();
+        assert_eq!(desk.question(), ("Disk full", true));
+
+        let mut desk = both();
+        desk.save_copy();
+        assert!(!desk.closed);
+        desk.answer(Ok(()));
+        assert!(desk.asks_code && !desk.closed);
+        desk.discard_code();
+        assert_eq!((desk.closed, desk.asked), (true, 2));
+
+        let mut desk = Desk::new(3, true, None);
+        desk.press_close();
+        assert!(desk.asks_code && !desk.closed);
+    }
+
+    #[test]
+    fn discarding_code_does_not_discard_a_workspace_that_fails_meanwhile() {
+        let discarded = || {
+            let mut desk = Desk::new(3, false, full());
+            desk.press_close();
+            assert!(desk.asks_code);
+            desk.risk.unsaved = true;
+            desk.discard_code();
+            assert_eq!(desk.question(), ("Disk full", false));
+            desk
+        };
+        let mut desk = discarded();
+        desk.save_copy();
+        desk.answer(Ok(()));
+        assert_eq!((desk.closed, desk.asked), (true, 2));
+
+        let mut desk = discarded();
+        desk.decide(Way::Cancel);
+        desk.risk.unsaved = false;
+        desk.press_close();
+        assert!(desk.asks_code && !desk.closed);
+    }
+
+    #[test]
+    fn code_that_was_edited_after_the_consent_is_asked_about_again() {
+        let mut desk = Desk::new(3, false, full());
+        desk.press_close();
+        desk.risk.unsaved = true;
+        desk.discard_code();
+        desk.save_copy();
+        desk.edit_code(4);
+        desk.answer(Ok(()));
+        assert!(desk.asks_code && !desk.closed);
+    }
+
+    #[test]
+    fn a_copy_that_fails_leaves_the_question_open_with_the_reason() {
+        let mut desk = Desk::new(3, true, full());
+        desk.press_close();
+        desk.save_copy();
+        desk.answer(failed("Read-only folder"));
+        let reason = "Could not save copy.json. Read-only folder";
+        assert_eq!(desk.question(), (reason, true));
+        assert_eq!(desk.saves, 1);
+        desk.save_copy();
+        desk.answer(Err(Failure::Exists(COPY.into())));
+        assert_eq!(desk.flow.decide(Way::Agree), save_as(COPY, true));
+        desk.answer(Ok(()));
+        assert!(desk.asks_code && !desk.closed);
+
+        for in_dialog in [true, false] {
+            let mut desk = Desk::new(0, true, full());
+            desk.press_close();
+            if in_dialog {
+                desk.decide(Way::SaveAs);
+                assert_eq!(desk.flow.cancel(), Next::Nothing);
+            } else {
+                desk.decide(Way::Cancel);
+            }
+            desk.flow.begin(Command::Save);
+            assert_eq!(answer(&mut desk.flow, Ok(())), Next::Written);
+        }
+    }
+
+    #[test]
+    fn closing_waits_for_a_file_that_is_being_written_unless_asked_twice() {
+        let saving = |code| {
+            let mut desk = Desk::new(code, true, None);
+            desk.slow = true;
+            desk.flow.begin(Command::Save);
+            desk.press_close();
+            assert_eq!(desk.flow.step, Step::Running(Request::Save));
+            assert_eq!(desk.saves, 0);
+            desk
+        };
+        let mut desk = saving(0);
+        desk.answer(Ok(()));
+        assert_eq!((desk.closed, desk.asked), (true, 0));
+
+        let hurry = |code| {
+            let mut desk = saving(code);
+            for _ in 0..2 {
+                desk.press_close();
+                let question = Question::Hurry {
+                    request: Request::Save,
+                    code: code > 0,
+                };
+                assert_eq!(desk.flow.step, Step::Asking(question, Way::Cancel));
+                assert!(!desk.closed);
+            }
+            desk
+        };
+        let mut desk = hurry(3);
+        desk.decide(Way::Agree);
+        assert!(desk.closed);
+        let mut desk = hurry(0);
+        desk.answer(Ok(()));
+        assert!(desk.closed);
+        let mut desk = hurry(3);
+        desk.answer(Ok(()));
+        assert!(desk.asks_code && !desk.closed);
+        let mut desk = hurry(3);
+        desk.answer(failed("Disk full"));
+        assert_eq!(desk.question(), ("Disk full", true));
+        let mut desk = hurry(3);
+        desk.decide(Way::Cancel);
+        assert_eq!(desk.flow.step, Step::Running(Request::Save));
+        assert_eq!(answer(&mut desk.flow, Ok(())), Next::Written);
+    }
+
+    #[test]
+    fn an_edit_that_is_refused_on_the_way_out_is_not_lost_in_silence() {
+        let refused = |code, disk: Option<Failure>| {
+            let mut desk = Desk::new(code, true, None);
+            desk.slow = true;
+            desk.press_close();
+            desk.risk.refused = Some("Timed out".into());
+            desk.answer(disk.map_or(Ok(()), Err));
+            let Step::Asking(question, _) = &desk.flow.step else {
+                panic!("{:?}", desk.flow.step)
+            };
+            let Question::Close { refused, .. } = question else {
+                panic!("{question:?}")
+            };
+            assert_eq!(refused.as_deref(), Some("Timed out"));
+            assert!(!desk.closed);
+            desk
+        };
+        let mut desk = refused(0, None);
+        let Step::Asking(question, _) = &desk.flow.step else {
+            panic!()
+        };
+        assert_eq!(question.ways(), [Way::Cancel, Way::Agree]);
+        desk.decide(Way::Agree);
+        assert_eq!((desk.closed, desk.asked), (true, 1));
+        let mut desk = refused(0, None);
+        desk.decide(Way::Cancel);
+        assert!(desk.stays());
+        desk.press_close();
+        assert_eq!((desk.closed, desk.asked), (true, 1));
+
+        let mut desk = refused(3, None);
+        assert_eq!(desk.question(), ("", true));
+        desk.decide(Way::Agree);
+        assert_eq!((desk.closed, desk.asked), (true, 1));
+        let mut desk = refused(3, full());
+        assert_eq!(desk.question(), ("Disk full", true));
+        desk.save_copy();
+        desk.answer(Ok(()));
+        assert!(desk.asks_code && !desk.closed);
+    }
+
+    #[test]
+    fn closing_can_be_taken_back_while_the_file_is_being_written() {
+        let mut desk = Desk::new(3, true, None);
+        desk.slow = true;
+        desk.press_close();
+        assert!(desk.flow.leaving());
+        assert_eq!(desk.flow.cancel(), Next::Nothing);
+        assert!(!desk.flow.leaving());
+        assert_eq!(desk.flow.step, Step::Running(Request::Save));
+        assert_eq!(answer(&mut desk.flow, Ok(())), Next::Written);
+
+        desk.flow.begin(Command::Save);
+        assert!(!desk.flow.leaving());
+        desk.press_close();
+        assert!(desk.flow.leaving());
+        desk.press_close();
+        assert!(desk.flow.open() && !desk.flow.leaving());
+    }
+
+    #[test]
+    fn a_window_that_has_to_stay_still_tells_what_failed() {
+        let mut desk = Desk::new(3, true, full());
+        desk.press_close();
+        desk.save_copy();
+        let Next::Exit(exit) = answer(&mut desk.flow, failed("Read-only folder")) else {
+            panic!("{:?}", desk.flow.step)
+        };
+        desk.flow.stay(exit, Path::new(SONG));
+        assert!(desk.stays());
+        let trouble = desk.flow.trouble.as_ref().unwrap();
+        assert_eq!(trouble.title, "Could not save copy.json");
+        assert_eq!(trouble.reason, "Read-only folder");
+        desk.flow.stay(Exit::default(), Path::new(SONG));
+        assert!(desk.flow.trouble.is_some());
+    }
+
+    #[test]
+    fn a_copy_of_a_safe_workspace_that_fails_says_so_and_asks_nothing() {
+        let mut desk = Desk::new(0, false, None);
+        desk.flow.begin(Command::SaveAs);
+        desk.flow.picked(Command::SaveAs, COPY.into(), true);
+        desk.press_close();
+        desk.answer(failed("Read-only folder"));
+        assert!(desk.stays());
+        let trouble = desk.flow.trouble.as_ref().unwrap();
+        assert_eq!(trouble.title, "Could not save copy.json");
+        assert_eq!(trouble.reason, "Read-only folder");
+        desk.press_close();
+        assert!(desk.closed);
+    }
+
+    #[test]
+    fn an_unanswered_dialog_cannot_block_close_or_act_afterwards() {
+        for command in [Command::Open, Command::SaveAs] {
+            let mut desk = Desk::new(0, true, full());
+            desk.flow.begin(command);
+            desk.flow.choose_from_gallery(Command::Open);
+            desk.press_close();
+            assert_eq!((desk.closed, desk.asked, desk.saves), (false, 1, 1));
+            let question = desk.flow.step.clone();
+            assert_eq!(desk.flow.picked(command, COPY.into(), true), Next::Nothing);
+            assert_eq!(desk.flow.step, question);
+            desk.decide(Way::Cancel);
+            assert!(desk.stays());
+            desk.risk.unsaved = false;
+            desk.flow.begin(command);
+            desk.press_close();
+            assert!(desk.closed);
+        }
+    }
+
+    #[test]
+    fn a_cancelled_picker_cannot_redirect_the_next_command() {
+        for command in [Command::Open, Command::SaveAs] {
+            let mut flow = Flow::default();
+            flow.begin(command);
+            flow.choose_from_gallery(Command::Open);
+            flow.cancel();
+            assert_eq!(flow.begin(Command::Save), Next::Send(Request::Save));
+            assert_eq!(flow.picked(command, COPY.into(), true), Next::Nothing);
+            assert_eq!(answer(&mut flow, Ok(())), Next::Written);
+        }
+    }
+
+    #[test]
+    fn a_late_answer_does_not_shut_what_someone_reads() {
+        let mut flow = Flow {
+            step: Step::Asking(Question::Replace(COPY.into()), Way::Agree),
+            ..Flow::default()
+        };
+        let before = flow.step.clone();
+        assert_eq!(answer(&mut flow, Ok(())), Next::Nothing);
+        assert_eq!(flow.step, before);
+    }
+
+    #[test]
+    fn a_failure_names_the_file_and_offers_a_way_on() {
+        let mut flow = Flow::default();
+        let mut trouble = |command, path: &str| {
+            flow.begin(command);
+            if command != Command::Save {
+                flow.picked(command, path.into(), true);
+            }
+            let failed = Err(Failure::Other("No such file".into()));
+            assert_eq!(answer(&mut flow, failed), Next::Nothing);
+            assert!(!flow.busy());
+            let trouble = flow.trouble.take().unwrap();
+            assert_eq!(trouble.reason, "No such file");
+            (trouble.title, trouble.ways)
+        };
+        assert_eq!(
+            trouble(Command::Open, "/w/a.json"),
+            ("Could not open a.json".into(), &[Command::Open][..])
+        );
+        assert_eq!(
+            trouble(Command::SaveAs, "/w/b.json"),
+            ("Could not save b.json".into(), &[Command::SaveAs][..])
+        );
+        assert_eq!(
+            trouble(Command::Save, ""),
+            ("Could not save song.json".into(), SAVE)
+        );
+        flow.begin(Command::Save);
+        let _ = answer(&mut flow, Err(Failure::Other("Disk full".into())));
+        assert!(flow.trouble.is_some());
+        flow.begin(Command::Save);
+        assert!(flow.trouble.is_none());
+    }
+
+    #[test]
+    fn arrows_go_round_the_answers() {
+        let mut flow = Flow {
+            step: Step::Asking(Question::Replace("/w/a".into()), Way::Cancel),
+            ..Flow::default()
+        };
+        flow.mark_next(false);
+        assert!(matches!(flow.step, Step::Asking(_, Way::Agree)));
+        flow.mark_next(false);
+        assert!(matches!(flow.step, Step::Asking(_, Way::Cancel)));
+    }
+}

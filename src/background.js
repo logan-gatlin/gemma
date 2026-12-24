@@ -1,0 +1,282 @@
+((api) => {
+  "use strict";
+  const { io, clocks, probe, sameValue, emptyOutputs, outputs, freezeTree, trace, callbackError,
+    pack, unpack, perform, spawn, each } = api;
+  const THREADS = 8;
+  const IDLE = 30_000;
+  const GRACE = 100;
+  const PATIENCE = 1_000;
+  const NATIVE_GRACE = 10_000;
+  const LINGER = 60_000;
+
+  const threads = new Map();
+  const ending = new Set();
+  const waiting = new Set();
+  const jobs = new Map();
+  let steps = [];
+
+  function close(thread) {
+    if (threads.get(thread.id) === thread) threads.delete(thread.id);
+    clearTimeout(thread.timer);
+    thread.run = undefined;
+    if (thread.native()) ending.add(thread);
+    thread.stop();
+  }
+
+  function open({ id, def }) {
+    const thread = { id, execute: def.execute, ...spawn([def.request], () => {
+      ending.delete(thread);
+      if (threads.get(id) !== thread) return;
+      const { run } = thread;
+      threads.delete(id);
+      clearTimeout(thread.timer);
+      conclude(run, { error: id + ": execute ended its thread" });
+    }) };
+    thread.port.onmessage = ({ data }) => {
+      if (data.connect) return thread.connect(data);
+      const { run } = thread;
+      if (threads.get(id) !== thread || !run) return;
+      release(thread, data.fatal || run.cancelled && !thread.native());
+      conclude(run, data);
+    };
+    threads.set(id, thread);
+    return thread;
+  }
+
+  function release(thread, broken) {
+    thread.run = undefined;
+    if (broken) return close(thread);
+    thread.timer = setTimeout(close, IDLE, thread);
+  }
+
+  function threadFor(step) {
+    const thread = threads.get(step.id);
+    if (thread?.run || threads.values().filter(thread => thread.run).toArray().length >= THREADS) return;
+    if (thread?.execute === step.def.execute) return thread;
+    if (thread) close(thread);
+    return open(step);
+  }
+
+  function post(thread, run) {
+    const { step, tick, hz, value, media } = run;
+    thread.port.postMessage({ id: step.id, entry: step.entry, call: step.call, tick, hz, value, media });
+    clearTimeout(thread.timer);
+    thread.run = run;
+    Object.assign(run, { thread, posted: clocks.wall() });
+  }
+
+  function pump() {
+    for (const run of waiting) {
+      const thread = threadFor(run.step);
+      if (!thread) continue;
+      waiting.delete(run);
+      post(thread, run);
+    }
+  }
+
+  function result({ step, previous, handles, posted }, reply) {
+    if (probe.on && posted) probe.count("background", step.id, clocks.wall() - posted);
+    let { error } = reply, value = emptyOutputs(step.outputs), state = previous?.state ?? null;
+    try {
+      if (!error) {
+        const [returned, saved] = unpack(reply, handles).value;
+        value = outputs(step, returned);
+        state = freezeTree(saved);
+      }
+    } catch (cause) {
+      error = trace(cause);
+    }
+    return { value, error, state };
+  }
+
+  function start(job, values, run = { job, previous: job.previous }) {
+    let packed;
+    clocks.enter(values.tick, values.hz);
+    try {
+      packed = pack([values.inputs, run.previous]);
+    } catch (error) {
+      packed = { error: trace(error) };
+    }
+    clocks.leave();
+    job.run = job.last = Object.assign(run, values, packed);
+    jobs.set(job.id, job);
+    if (!packed.error) return waiting.add(run);
+    waiting.delete(run);
+    conclude(run, packed);
+  }
+
+  function conclude(run, reply) {
+    if (run && !run.cancelled) {
+      const { job, step, inputs } = run;
+      const { value, error, state } = result(run, reply);
+      job.run = undefined;
+      job.result = { value, error };
+      if (step.def.remembers && run.posted)
+        job.previous = Object.freeze({ inputs, outputs: value, config: step.config, state });
+    }
+    pump();
+  }
+
+  function cancel(run) {
+    run.cancelled = true;
+    run.job.run = undefined;
+    if (waiting.delete(run)) return;
+    const { thread } = run;
+    thread.port.postMessage("abort");
+    setTimeout(() => {
+      if (thread.run !== run) return;
+      release(thread, true);
+      pump();
+    }, thread.native() ? NATIVE_GRACE : GRACE);
+  }
+
+  const edited = (a, b) => a !== b && !(sameValue(a.config, b.config) && sameValue(a.bindings, b.bindings));
+  const same = (a, b) => sameValue(a.inputs, b.inputs) && (a.step === b.step ||
+    sameValue(a.step.config, b.step.config) && sameValue(a.step.def.connected, b.step.def.connected));
+
+  function want(job, values) {
+    const { run } = job;
+    if (job.last && same(job.last, values)) {
+      if (run) run.outdated = undefined;
+    } else if (!run || waiting.has(run)) {
+      start(job, values, run);
+    } else if (!values.step.def.remembers && edited(run.step, values.step)) {
+      run.outdated ??= clocks.wall();
+      if (clocks.wall() - run.outdated < PATIENCE) return;
+      cancel(run);
+      start(job, values);
+    }
+  }
+
+  function busy(step, sample) {
+    if (!sample || !step?.def.background) return false;
+    const { job, inputs } = sample;
+    return !job?.last || !!job.run || !!job.result || !same(job.last, { step, inputs });
+  }
+
+  const running = () => jobs.values().reduce((count, job) => count + (job.run ? 1 : 0), 0);
+
+  function sync(plan, samples) {
+    steps = plan ? plan.values().filter(step => step.def.background).toArray() : [];
+    for (const [id, job] of jobs) {
+      if (samples?.get(id)?.job === job) continue;
+      jobs.delete(id);
+      if (job.run) cancel(job.run);
+    }
+    for (const thread of threads.values()) {
+      const free = !thread.run || thread.run.cancelled && thread.native();
+      if (free && plan?.get(thread.id)?.def.execute !== thread.execute) close(thread);
+    }
+  }
+
+  function advance(live, time, options) {
+    if (!steps.length) return io.advance(live, time, options);
+    let arrived = jobs.values().some(job => job.result);
+    const batch = io.advance(live, time, {
+      ...options,
+      incoming(samples) {
+        if (!arrived) return;
+        arrived = false;
+        for (const { id, result } of jobs.values())
+          if (result) samples.set(id, { ...samples.get(id), ...result });
+      },
+      committed: samples => steps.some(step => {
+        const sample = samples.get(step.id), job = sample?.job;
+        return job && !job.run && !(job.last && same(job.last, { step, inputs: sample.inputs }));
+      }),
+    });
+    const { state, progress } = batch;
+    live.state = state;
+    if (progress.steps) {
+      for (const job of jobs.values()) job.result = undefined;
+      each(steps, step => {
+        const sample = state.samples.get(step.id);
+        if (sample) want(sample.job, { step, inputs: sample.inputs, tick: state.tick, hz: live.hz });
+      });
+      pump();
+    }
+    progress.running = running();
+    if (steps.some(step => !state.samples.has(step.id) || busy(step, state.samples.get(step.id)))) {
+      progress.continuous = true;
+      progress.next ??= (state.tick + 1) / live.hz;
+    }
+    return batch;
+  }
+
+  function wait(step, inputs, clock, draft, previous) {
+    for (const thread of threads.values()) if (thread.run) release(thread, true);
+    const run = { step, previous, tick: clock.tick, hz: clock.simulationHz, cancelled: true, ...pack([inputs, previous]) };
+    const thread = threadFor(step);
+    Atomics.store(thread.flag, 0, 0);
+    post(thread, run);
+    setImmediate(() => {
+      if (thread.run === run) release(thread, true);
+    });
+    let reply;
+    while (!reply) {
+      Atomics.wait(thread.flag, 0, 0);
+      Atomics.store(thread.flag, 0, 0);
+      reply = thread.take();
+    }
+    release(thread, reply.fatal);
+    const { value, error, state } = result(run, reply);
+    if (error) throw Object.assign(Error(), { stack: error });
+    draft.state = state;
+    draft.timed = reply.timed;
+    return value;
+  }
+
+  async function settle(ms, done = () => !running()) {
+    for (const end = clocks.wall() + ms; !done() && clocks.wall() < end;) await Bun.sleep(1);
+    return done();
+  }
+
+  function shutdown() {
+    sync();
+    return settle(20, () => !threads.size && !ending.size);
+  }
+
+  function serve(port, reply) {
+    let run, last = false;
+    function leave() {
+      port.close();
+      setTimeout(() => process.exit(), LINGER).unref();
+    }
+    function end(message) {
+      run = undefined;
+      reply({ ...message, timed: clocks.leave() });
+      if (last) leave();
+    }
+    function stray(error) {
+      if (run) end({ error: trace(callbackError(run.id, "execute", error)), fatal: true });
+      else console.error(error);
+    }
+    process.on("uncaughtException", stray);
+    process.on("unhandledRejection", stray);
+    process.prependListener("exit", code => {
+      if (run) end({ error: run.id + ": execute ended its process with code " + code, fatal: true });
+    });
+    port.onmessage = async ({ data: task }) => {
+      if (task === "abort") return run?.controller.abort();
+      if (task === "end") {
+        last = true;
+        return run || leave();
+      }
+      const current = run = { id: task.id, controller: new AbortController() };
+      let message;
+      try {
+        const { value: [inputs, previous], handles } = unpack(task);
+        const draft = { signal: run.controller.signal, state: previous?.state ?? null };
+        clocks.enter(task.tick, task.hz);
+        const returned = await perform(task, freezeTree(inputs), freezeTree(previous), draft);
+        const { value, media } = pack([returned, draft.state], handles);
+        message = { value, media };
+      } catch (error) {
+        message = { error: trace(error) };
+      }
+      if (run === current) end(message);
+    };
+  }
+
+  return { sync, advance, busy, wait, settle, shutdown, serve };
+})

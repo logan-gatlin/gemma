@@ -1,0 +1,8 @@
+/target/
+
+/workspace.json
+/workspace.globals*.json
+
+node_modules/
+/exports/
+/shots/

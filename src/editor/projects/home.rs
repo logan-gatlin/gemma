@@ -1,0 +1,661 @@
+use super::{USUAL, skipped, title};
+use gemma::Graph;
+use std::{
+    collections::HashSet,
+    ffi::OsString,
+    fs,
+    io::{self, Write as _},
+    path::{Component, Path, PathBuf},
+};
+
+const MARKS: [&str; 4] = ["package.json", "nodes", "library", USUAL];
+const ENTRIES: usize = 20_000;
+const BYTES: u64 = 4 << 30;
+
+pub fn folder() -> Option<PathBuf> {
+    #[cfg(test)]
+    let folder = tests::FOLDER.get().cloned();
+    #[cfg(not(test))]
+    let folder = match std::env::var_os("GEMMA_PROJECTS").filter(|dir| !dir.is_empty()) {
+        Some(dir) => std::path::absolute(dir).ok(),
+        None => dirs::document_dir()
+            .or_else(|| Some(dirs::home_dir()?.join("Documents")))
+            .map(|dir| dir.join("Gemma").join("Projects")),
+    };
+    folder.map(|dir| dir.canonicalize().unwrap_or(dir))
+}
+
+pub fn root(file: &Path) -> Option<PathBuf> {
+    let folder = folder()?;
+    let parent = file.parent()?;
+    let real = parent.canonicalize().ok()?;
+    if !real.starts_with(&folder) {
+        return None;
+    }
+    let mut around = real.ancestors().take_while(|dir| **dir != folder);
+    let found = around.find(|dir| MARKS.iter().any(|mark| dir.join(mark).exists()));
+    Some(found.unwrap_or(&real).to_owned())
+}
+
+fn is_gemma(root: &Path) -> bool {
+    root.join("libraries/core/package.json").is_file()
+}
+
+pub fn suggest(current: Option<&Path>) -> Option<PathBuf> {
+    let folder = folder()?;
+    let name = match current {
+        None => "Untitled".to_owned(),
+        Some(file) => {
+            let mut around = file.ancestors().skip(1);
+            let gemma = around.find(|dir| is_gemma(dir));
+            if gemma.is_none() && !file.starts_with(&folder) {
+                return None;
+            }
+            if gemma == file.parent() {
+                "Untitled".into()
+            } else {
+                title(file)
+            }
+        }
+    };
+    fs::create_dir_all(&folder).ok()?;
+    let entries = fs::read_dir(&folder).ok()?.flatten();
+    let taken: HashSet<_> = entries
+        .map(|entry| {
+            let path = entry.path();
+            title(&if path.is_dir() {
+                path.join(USUAL)
+            } else {
+                path
+            })
+            .to_lowercase()
+        })
+        .collect();
+    let mut names = (0..).map(|n| match n {
+        0 => name.clone(),
+        n if name == "Untitled" => format!("{name} {}", n + 1),
+        1 => format!("{name} copy"),
+        n => format!("{name} copy {n}"),
+    });
+    let free = |name: &String| !taken.contains(&title(&Path::new(name).join(USUAL)).to_lowercase());
+    Some(folder.join(names.find(free)?))
+}
+
+fn ending(path: &Path) -> bool {
+    path.extension()
+        .is_some_and(|ending| ending.eq_ignore_ascii_case("json"))
+}
+
+fn named(chosen: &Path) -> io::Result<(PathBuf, PathBuf)> {
+    let name = if ending(chosen) {
+        chosen.file_stem()
+    } else {
+        chosen.file_name()
+    };
+    let name = name.ok_or_else(|| io::Error::other("Choose a name for the project."))?;
+    Ok((chosen.with_file_name(name), USUAL.into()))
+}
+
+pub fn claimed(chosen: &Path) -> io::Result<Option<(PathBuf, PathBuf)>> {
+    let Some(home) = folder() else {
+        return Ok(None);
+    };
+    let Some(parent) = chosen.parent().and_then(|dir| dir.canonicalize().ok()) else {
+        return Ok(None);
+    };
+    if chosen.is_file() || !parent.starts_with(&home) {
+        return Ok(None);
+    }
+    if parent == home {
+        return named(chosen).map(Some);
+    }
+    let project = |dir: &Path| {
+        let marked = MARKS.iter().any(|mark| dir.join(mark).exists());
+        let files = fs::read_dir(dir).into_iter().flatten().flatten();
+        let mut files = files.map(|entry| entry.path());
+        marked || files.any(|path| ending(&path) && super::worth_showing(&path))
+    };
+    if (parent.ancestors().take_while(|dir| **dir != home)).any(project) {
+        return Ok(None);
+    }
+    if fs::read_dir(&parent)?.next().is_some() {
+        return named(chosen).map(Some);
+    }
+    let mut name = PathBuf::from(chosen.file_name().unwrap_or_default());
+    if !ending(&name) {
+        name.as_mut_os_string().push(".json");
+    }
+    Ok(Some((parent, name)))
+}
+
+fn taken() -> io::Error {
+    let reason = "There is already a project with this name. Choose another one.";
+    io::Error::new(io::ErrorKind::AlreadyExists, reason)
+}
+
+pub fn make(folder: &Path, fill: impl FnOnce(&Path) -> io::Result<()>) -> io::Result<()> {
+    let present = match fs::symlink_metadata(folder) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => false,
+        Err(e) => return Err(e),
+        Ok(data) if data.is_dir() && fs::read_dir(folder)?.next().is_none() => true,
+        Ok(_) => return Err(taken()),
+    };
+    let around = if present {
+        folder
+    } else {
+        folder.parent().unwrap_or(folder)
+    };
+    fs::create_dir_all(around)?;
+    let mut options = tempfile::Builder::new();
+    options.prefix(".gemma-");
+    #[cfg(unix)]
+    if !present {
+        use std::os::unix::fs::PermissionsExt as _;
+        options.permissions(fs::Permissions::from_mode(0o777));
+    }
+    let stage = options.tempdir_in(around)?;
+    fill(stage.path())?;
+    fs::create_dir_all(stage.path().join("nodes"))?;
+    if present {
+        return unpack(stage.path(), folder);
+    }
+    if fs::symlink_metadata(folder).is_ok() {
+        return Err(taken());
+    }
+    fs::rename(stage.path(), folder)
+}
+
+fn unpack(stage: &Path, folder: &Path) -> io::Result<()> {
+    let names = |dir: &Path| -> io::Result<Vec<_>> {
+        let entries = fs::read_dir(dir)?;
+        entries.map(|entry| Ok(entry?.file_name())).collect()
+    };
+    if names(folder)?.iter().any(|name| !stage.ends_with(name)) {
+        return Err(taken());
+    }
+    let mut names = names(stage)?;
+    names.sort_by_key(|name| (!stage.join(name).is_dir(), ending(Path::new(name))));
+    let place = |name: &OsString| {
+        let (from, to) = (stage.join(name), folder.join(name));
+        if fs::symlink_metadata(&to).is_ok() {
+            return Err(taken());
+        }
+        if fs::symlink_metadata(&from)?.is_dir() {
+            return fs::rename(from, to);
+        }
+        fs::File::create_new(&to)?;
+        fs::rename(from, &to).inspect_err(|_| {
+            let _ = fs::remove_file(&to);
+        })
+    };
+    for (count, name) in names.iter().enumerate() {
+        if let Err(error) = place(name) {
+            for name in &names[..count] {
+                let _ = fs::rename(folder.join(name), stage.join(name));
+            }
+            return Err(error);
+        }
+    }
+    Ok(())
+}
+
+fn write(path: &Path, text: &[u8]) -> io::Result<()> {
+    let mut file = fs::File::create_new(path)?;
+    file.write_all(text)?;
+    file.sync_all()
+}
+
+pub fn create(chosen: &Path, workspace: &[u8]) -> io::Result<PathBuf> {
+    let (folder, file) = match claimed(chosen)? {
+        Some(place) => place,
+        None => named(chosen)?,
+    };
+    make(&folder, |stage| write(&stage.join(&file), workspace))?;
+    folder.join(file).canonicalize()
+}
+
+pub fn portable(graph: &Graph, root: &Path) -> bool {
+    if is_gemma(root) {
+        let mut packages = graph.nodes.iter().filter_map(|n| n.kind.split_once('#'));
+        return packages.all(|(package, _)| package.starts_with("@gemma/"));
+    }
+    let root = root.canonicalize();
+    !folder().is_some_and(|home| root.is_ok_and(|root| home.starts_with(root)))
+}
+
+pub fn within(root: &Path, path: &Path) -> String {
+    let real = path.canonicalize();
+    let real = real.as_deref().unwrap_or(path);
+    let inside = path.strip_prefix(root).or_else(|_| real.strip_prefix(root));
+    inside.map_or_else(
+        |_| path.to_string_lossy().into_owned(),
+        |inside| {
+            let parts: Vec<_> = inside.iter().map(|part| part.to_string_lossy()).collect();
+            parts.join("/")
+        },
+    )
+}
+
+pub type Carry<'a> = dyn FnMut(&str, bool) -> io::Result<String> + 'a;
+
+pub fn copy(
+    root: &Path,
+    (folder, file): (&Path, &Path),
+    workspace: impl FnOnce(&mut Carry) -> io::Result<String>,
+) -> io::Result<(PathBuf, String)> {
+    let mut text = String::new();
+    make(folder, |stage| {
+        let mut copy = Copy::new(root)?;
+        if is_gemma(root) {
+            for part in ["nodes", "modules"] {
+                let (from, to) = (copy.root.join(part), stage.join(part));
+                if !from.is_dir() {
+                    continue;
+                }
+                let real = from.canonicalize()?;
+                if real.starts_with(&copy.root) {
+                    copy.folder(&real, &to)?;
+                } else {
+                    copy.link(&from, &to)?;
+                }
+            }
+        } else {
+            copy.all(stage)?;
+        }
+        let mut file = fs::File::create_new(stage.join(file))?;
+        text = workspace(&mut |path, wanted| copy.carry(path, wanted, stage))?;
+        file.write_all(text.as_bytes())?;
+        file.sync_all()
+    })?;
+    Ok((folder.join(file).canonicalize()?, text))
+}
+
+fn plain(path: &Path) -> bool {
+    path.components().all(|part| match part {
+        Component::CurDir => true,
+        Component::Normal(name) => !skipped(&name.to_string_lossy()),
+        _ => false,
+    })
+}
+
+fn inner(root: &Path, path: &Path) -> Option<PathBuf> {
+    if !plain(path) {
+        return None;
+    }
+    let real = root.join(path).canonicalize().ok()?;
+    (plain(real.strip_prefix(root).ok()?) && real.is_file()).then_some(real)
+}
+
+#[cfg(unix)]
+fn limit(from: &Path, to: &Path) -> io::Result<()> {
+    use std::os::unix::fs::PermissionsExt as _;
+    let from = fs::metadata(from)?.permissions().mode();
+    let now = fs::metadata(to)?.permissions().mode();
+    let mode = now & (from | 0o7700);
+    if mode != now {
+        fs::set_permissions(to, fs::Permissions::from_mode(mode))?;
+    }
+    Ok(())
+}
+
+struct Copy {
+    root: PathBuf,
+    entries: usize,
+    bytes: u64,
+}
+
+impl Copy {
+    fn new(root: &Path) -> io::Result<Self> {
+        Ok(Self {
+            root: root.canonicalize()?,
+            entries: ENTRIES,
+            bytes: BYTES,
+        })
+    }
+
+    fn all(&mut self, to: &Path) -> io::Result<()> {
+        self.folder(&self.root.clone(), to)
+    }
+
+    fn carry(&mut self, path: &str, wanted: bool, stage: &Path) -> io::Result<String> {
+        let (from, to) = (self.root.join(path), stage.join(path));
+        let kept = Path::new(path).is_absolute() || !from.is_file();
+        if kept || (plain(Path::new(path)) && to.is_file()) {
+            return Ok(path.to_owned());
+        }
+        match inner(&self.root, Path::new(path)).filter(|_| wanted) {
+            Some(real) => {
+                fs::create_dir_all(to.parent().unwrap_or(stage))?;
+                self.file(&real, &to)?;
+                Ok(path.to_owned())
+            }
+            None => Ok(from.canonicalize()?.to_str().unwrap_or(path).to_owned()),
+        }
+    }
+
+    fn folder(&mut self, from: &Path, to: &Path) -> io::Result<()> {
+        fs::create_dir_all(to)?;
+        #[cfg(unix)]
+        limit(from, to)?;
+        for entry in fs::read_dir(from)? {
+            let entry = entry?;
+            let (path, name) = (entry.path(), entry.file_name());
+            let (to, kind) = (to.join(&name), entry.file_type()?);
+            let name = name.to_string_lossy();
+            if skipped(&name) {
+                continue;
+            }
+            let left = self.entries.checked_sub(1);
+            self.entries = left.ok_or_else(too_large)?;
+            if kind.is_symlink() {
+                self.link(&path, &to)?;
+            } else if kind.is_dir() {
+                if !path.join(USUAL).exists() {
+                    self.folder(&path, &to)?;
+                }
+            } else if kind.is_file()
+                && name != USUAL
+                && !(from == self.root && name.ends_with(".json") && super::worth_showing(&path))
+            {
+                self.file(&path, &to)?;
+            }
+        }
+        Ok(())
+    }
+
+    fn file(&mut self, from: &Path, to: &Path) -> io::Result<()> {
+        let left = self.bytes.checked_sub(fs::metadata(from)?.len());
+        self.bytes = left.ok_or_else(too_large)?;
+        fs::copy(from, to)?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt as _;
+            let mode = fs::metadata(to)?.permissions().mode();
+            if mode & 0o200 == 0 {
+                fs::set_permissions(to, fs::Permissions::from_mode(mode | 0o200))?;
+            }
+        }
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    fn link(&mut self, from: &Path, to: &Path) -> io::Result<()> {
+        let target = fs::read_link(from)?;
+        let real = from.canonicalize().ok();
+        let inside = |real: &PathBuf| target.is_relative() && real.starts_with(&self.root);
+        let target = real.filter(|real| !inside(real)).unwrap_or(target);
+        std::os::unix::fs::symlink(target, to)
+    }
+
+    #[cfg(not(unix))]
+    fn link(&mut self, from: &Path, to: &Path) -> io::Result<()> {
+        let path = from.strip_prefix(&self.root).unwrap_or(from);
+        match inner(&self.root, path) {
+            Some(real) => self.file(&real, to),
+            None => Err(io::Error::other(format!(
+                "{} is a link that Gemma cannot copy.",
+                from.display()
+            ))),
+        }
+    }
+}
+
+fn too_large() -> io::Error {
+    io::Error::other("The project is too large to copy. Copy its folder yourself.")
+}
+
+#[cfg(test)]
+pub(in crate::editor) mod tests {
+    use super::*;
+    use std::sync::OnceLock;
+
+    pub static FOLDER: OnceLock<PathBuf> = OnceLock::new();
+
+    pub fn shared() -> &'static Path {
+        FOLDER.get_or_init(|| {
+            let folder = PathBuf::from(format!("target/test-projects-{}", std::process::id()));
+            fs::create_dir_all(&folder).unwrap();
+            folder.canonicalize().unwrap()
+        })
+    }
+
+    fn put(path: PathBuf, text: &str) -> PathBuf {
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(&path, text).unwrap();
+        path
+    }
+
+    fn graph(ids: &[&str]) -> String {
+        let nodes: Vec<_> = ids
+            .iter()
+            .map(|id| serde_json::json!({"id": id, "kind": "k"}))
+            .collect();
+        serde_json::json!({"version": 1, "graph": {"nodes": nodes}}).to_string()
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn files_of_the_project_have_relative_paths() {
+        let root = Path::new("/p/night");
+        let within = |path| within(root, Path::new(path));
+        assert_eq!(within("/p/night/assets/a b.jpg"), "assets/a b.jpg");
+        assert_eq!(within("/p/night-2/a.jpg"), "/p/night-2/a.jpg");
+    }
+
+    #[test]
+    fn a_name_in_the_projects_folder_stands_for_a_project_folder() {
+        let home = shared();
+        let new = home.join("Night v1.5.json");
+        let file = create(&new, b"one").unwrap();
+        assert_eq!(file, home.join("Night v1.5").join(USUAL));
+        assert_eq!(root(&file).as_deref(), file.parent());
+        assert!(create(&home.join("Night v1.5"), b"two").is_err());
+        assert_eq!(fs::read(&file).unwrap(), b"one");
+        assert_eq!(claimed(&file.with_file_name("dawn.json")).unwrap(), None);
+        let moved = home.join("Dawn");
+        fs::rename(file.parent().unwrap(), &moved).unwrap();
+        assert_eq!(root(&moved.join(USUAL)), Some(moved.clone()));
+
+        assert_eq!(
+            suggest(Some(&moved.join(USUAL))),
+            Some(home.join("Dawn copy"))
+        );
+        create(&home.join("Dawn copy"), b"").unwrap();
+        assert_eq!(
+            suggest(Some(&moved.join(USUAL))),
+            Some(home.join("Dawn copy 2"))
+        );
+        assert_eq!(suggest(Some(Path::new("/art/night.json"))), None);
+    }
+
+    #[test]
+    fn a_copy_has_the_files_of_the_project_and_no_other_workspaces() {
+        let folder = tempfile::tempdir_in("target").unwrap();
+        let top = folder.path().canonicalize().unwrap();
+        let old = top.join("old");
+        for file in [
+            "nodes/a.js",
+            "assets/a.png",
+            "package.json",
+            "node_modules/b/b.js",
+        ] {
+            put(old.join(file), "{}");
+        }
+        for file in [USUAL, "night.json", "other/workspace.json"] {
+            put(old.join(file), &graph(&["a"]));
+        }
+        put(old.join("other/cover.png"), "cover");
+        put(top.join("outside.png"), "outside");
+        let new = top.join("new");
+        let place = (&*new, Path::new(USUAL));
+        let names = copy(&old, place, |carry| {
+            let paths = [
+                "assets/a.png",
+                "other/cover.png",
+                "../outside.png",
+                "gone.png",
+            ];
+            let paths: io::Result<Vec<_>> = paths.iter().map(|path| carry(path, true)).collect();
+            Ok(paths?.join("\n"))
+        });
+        let (file, text) = names.unwrap();
+        assert_eq!(file, new.join(USUAL));
+        let outside = top.join("outside.png");
+        let expected = [
+            "assets/a.png",
+            "other/cover.png",
+            outside.to_str().unwrap(),
+            "gone.png",
+        ];
+        assert_eq!(text, expected.join("\n"));
+        assert_eq!(fs::read(new.join("other/cover.png")).unwrap(), b"cover");
+        let mut names: Vec<_> = fs::read_dir(&new).unwrap().flatten().collect();
+        names.sort_by_key(|entry| entry.file_name());
+        let names: Vec<_> = names.iter().map(|entry| entry.file_name()).collect();
+        assert_eq!(names, ["assets", "nodes", "other", "package.json", USUAL]);
+        assert_eq!(fs::read(new.join(USUAL)).unwrap(), text.as_bytes());
+
+        put(old.join("libraries/core/package.json"), "{}");
+        let new = top.join("newer");
+        let place = (&*new, Path::new(USUAL));
+        copy(&old, place, |carry| {
+            for path in ["assets/a.png", "night.json/..", "gone.png", USUAL, ""] {
+                assert_eq!(carry(path, true)?, path);
+            }
+            let cover = old.join("other/cover.png");
+            assert_eq!(carry("other/cover.png", false)?, cover.to_str().unwrap());
+            Ok("new".into())
+        })
+        .unwrap();
+        assert_eq!(fs::read(new.join(USUAL)).unwrap(), b"new");
+        assert!(!new.join("other").exists());
+        assert!(new.join("assets/a.png").is_file() && new.join("nodes/a.js").is_file());
+        assert!(!new.join("package.json").exists() && !new.join("libraries").exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn only_plain_paths_that_stay_in_the_project_name_a_file() {
+        use std::os::unix::fs::symlink;
+        let folder = tempfile::tempdir_in("target").unwrap();
+        let top = folder.path().canonicalize().unwrap();
+        let root = top.join("project");
+        put(top.join("outside/a.png"), "private");
+        for file in ["assets/a.png", ".env", "target/a.png", ".git/a.png"] {
+            put(root.join(file), "");
+        }
+        for (target, link) in [
+            ("a.png", "own.png"),
+            ("../.env", "hidden.png"),
+            ("../target/a.png", "built.png"),
+            ("../../outside/a.png", "away.png"),
+            ("../../outside", "away"),
+        ] {
+            symlink(target, root.join("assets").join(link)).unwrap();
+        }
+        let real = Some(root.join("assets/a.png"));
+        for path in ["assets/a.png", "./assets/a.png", "assets/own.png"] {
+            assert_eq!(inner(&root, Path::new(path)), real, "{path}");
+        }
+        for path in [
+            "",
+            "assets",
+            ".env",
+            "target/a.png",
+            ".git/a.png",
+            "../outside/a.png",
+            "assets/../assets/a.png",
+            "assets/hidden.png",
+            "assets/built.png",
+            "assets/away.png",
+            "assets/away/a.png",
+            root.join("assets/a.png").to_str().unwrap(),
+        ] {
+            assert_eq!(inner(&root, Path::new(path)), None, "{path}");
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_empty_folder_stays_the_same_one_with_the_same_rights() {
+        use std::os::unix::fs::{MetadataExt as _, PermissionsExt as _};
+        let state = |path: &Path| {
+            let data = fs::metadata(path).unwrap();
+            (data.ino(), data.mode() & 0o7777)
+        };
+        let names = |path: &Path| {
+            let entries = fs::read_dir(path).unwrap().flatten();
+            let mut names: Vec<_> = entries.map(|entry| entry.file_name()).collect();
+            names.sort();
+            names
+        };
+        let folder = tempfile::tempdir_in("target").unwrap();
+        let top = folder.path().canonicalize().unwrap();
+        let empty = |name: &str, mode| {
+            let path = top.join(name);
+            fs::create_dir(&path).unwrap();
+            fs::set_permissions(&path, fs::Permissions::from_mode(mode)).unwrap();
+            path
+        };
+        for (name, mode) in [("private", 0o700), ("group", 0o2770), ("open", 0o755)] {
+            let path = empty(name, mode);
+            let before = state(&path);
+            assert_eq!(create(&path, b"new").unwrap(), path.join(USUAL));
+            assert_eq!(state(&path), before);
+            assert_eq!(names(&path), ["nodes", USUAL]);
+        }
+
+        let path = empty("failed", 0o700);
+        let before = state(&path);
+        let failed = make(&path, |stage| {
+            assert!(stage.starts_with(&path));
+            write(&stage.join("a"), b"")?;
+            Err(io::Error::other("full"))
+        });
+        assert!(failed.is_err() && names(&path).is_empty());
+        let late = make(&path, |stage| {
+            write(&stage.join("a"), b"new")?;
+            write(&path.join("a"), b"mine")
+        });
+        assert_eq!(late.unwrap_err().kind(), io::ErrorKind::AlreadyExists);
+        assert_eq!(names(&path), ["a"]);
+        assert_eq!(fs::read(path.join("a")).unwrap(), b"mine");
+        assert_eq!(state(&path), before);
+
+        let old = empty("old", 0o700);
+        put(old.join("nodes/a.js"), "");
+        fs::set_permissions(old.join("nodes"), fs::Permissions::from_mode(0o750)).unwrap();
+        let new = top.join("new");
+        copy(&old, (&new, Path::new(USUAL)), |_| Ok("new".into())).unwrap();
+        assert_eq!(state(&new).1, 0o700);
+        assert_eq!(
+            state(&new.join("nodes")).1 & 0o027,
+            state(&old.join("nodes")).1 & 0o027 & state(&top.join("open/nodes")).1
+        );
+    }
+
+    #[test]
+    fn a_folder_of_projects_takes_new_ones_and_a_project_takes_files() {
+        let home = shared();
+        let group = home.join("Series");
+        put(group.join("cover.txt"), "");
+        put(group.join("one/workspace.json"), &graph(&["a"]));
+        fs::create_dir_all(group.join("one/drafts")).unwrap();
+        fs::create_dir(group.join("two")).unwrap();
+        let claim = |path: &str| claimed(&group.join(path)).unwrap();
+        let new = |folder: &str, file: &str| Some((group.join(folder), file.into()));
+        assert_eq!(claim("three.json"), new("three", USUAL));
+        assert_eq!(claim("two/night"), new("two", "night.json"));
+        assert_eq!(claim("one/night.json"), None);
+        assert_eq!(claim("one/drafts/night.json"), None);
+        put(home.join("Loose/dawn.json"), &graph(&["a"]));
+        assert_eq!(claimed(&home.join("Loose/night.json")).unwrap(), None);
+    }
+
+    #[test]
+    fn a_project_around_the_projects_folder_is_not_copied_into_it() {
+        let around = shared().parent().unwrap();
+        assert!(!portable(&Graph::default(), around));
+        assert!(portable(&Graph::default(), &around.join("debug")));
+    }
+}

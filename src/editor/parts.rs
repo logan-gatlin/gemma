@@ -1,0 +1,227 @@
+use super::display::Display;
+use serde::{
+    Deserialize, Deserializer,
+    de::{self, value},
+};
+use serde_json::{Value, value::RawValue};
+use std::{
+    any::Any,
+    cell::RefCell,
+    collections::{BTreeMap, HashMap},
+    fmt,
+    marker::PhantomData,
+    sync::Arc,
+};
+
+pub trait Part: Send + Sync + Sized + 'static {
+    const EXPECTED: &'static str;
+
+    fn decode<'de, D: Deserializer<'de>>(d: D) -> Result<Self, D::Error>;
+}
+
+pub struct Shared<T>(pub Arc<T>);
+
+impl<'de, T: Part> Deserialize<'de> for Shared<T> {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        struct Visitor<T>(PhantomData<T>);
+
+        impl<'de, T: Part> de::Visitor<'de> for Visitor<T> {
+            type Value = Arc<T>;
+
+            fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result {
+                f.write_str(T::EXPECTED)
+            }
+
+            fn visit_u64<E: de::Error>(self, number: u64) -> Result<Arc<T>, E> {
+                find(number)
+                    .ok_or_else(|| E::invalid_type(de::Unexpected::Unsigned(number), &self))?
+                    .map_err(E::custom)
+            }
+
+            fn visit_map<A: de::MapAccess<'de>>(self, map: A) -> Result<Arc<T>, A::Error> {
+                T::decode(value::MapAccessDeserializer::new(map)).map(Arc::new)
+            }
+
+            fn visit_seq<A: de::SeqAccess<'de>>(self, seq: A) -> Result<Arc<T>, A::Error> {
+                T::decode(value::SeqAccessDeserializer::new(seq)).map(Arc::new)
+            }
+        }
+
+        d.deserialize_any(Visitor(PhantomData)).map(Self)
+    }
+}
+
+type Numbered = Arc<HashMap<u32, Arc<RawValue>>>;
+
+#[derive(Default)]
+struct Parts {
+    json: Numbered,
+    decoded: HashMap<u32, (Arc<RawValue>, Arc<dyn Any + Send + Sync>)>,
+}
+
+thread_local! {
+    static PARTS: RefCell<Parts> = RefCell::default();
+}
+
+fn find<T: Part>(number: u64) -> Option<Result<Arc<T>, serde_json::Error>> {
+    let number = u32::try_from(number).ok()?;
+    let (json, known) = PARTS.with_borrow(|parts| {
+        let json = parts.json.get(&number)?;
+        let known = parts.decoded.get(&number);
+        let known = known.filter(|(old, _)| Arc::ptr_eq(old, json));
+        Some((
+            json.clone(),
+            known.and_then(|(_, part)| part.clone().downcast().ok()),
+        ))
+    })?;
+    Some(known.map_or_else(
+        || {
+            let part = T::decode(&mut serde_json::Deserializer::from_str(json.get()))
+                .or_else(|_| T::decode(serde_json::from_str::<Value>(json.get())?))
+                .map(Arc::new)?;
+            PARTS.with_borrow_mut(|parts| {
+                parts.decoded.insert(number, (json, part.clone()));
+            });
+            Ok(part)
+        },
+        Ok,
+    ))
+}
+
+#[derive(Default)]
+pub struct Displays {
+    parts: Parts,
+    displays: HashMap<String, (Arc<RawValue>, Arc<Display>)>,
+}
+
+impl Displays {
+    pub fn decode(
+        &mut self,
+        displays: BTreeMap<String, Arc<RawValue>>,
+        parts: Numbered,
+    ) -> BTreeMap<String, Arc<Display>> {
+        self.parts.json = parts;
+        PARTS.set(std::mem::take(&mut self.parts));
+        let next = displays
+            .into_iter()
+            .map(|(id, json)| {
+                if let Some((old, display)) = self.displays.get(&id)
+                    && Arc::ptr_eq(old, &json)
+                {
+                    return (id, display.clone());
+                }
+                let display = serde_json::from_str(json.get())
+                    .or_else(|_| serde_json::from_value(serde_json::from_str(json.get())?))
+                    .unwrap_or_else(|e| Display::failed(&id, &e));
+                let display = Arc::new(display);
+                self.displays.insert(id.clone(), (json, display.clone()));
+                (id, display)
+            })
+            .collect();
+        self.parts = PARTS.take();
+        self.parts.json = Arc::default();
+        self.displays
+            .retain(|_, (json, _)| Arc::strong_count(json) > 1);
+        self.parts
+            .decoded
+            .retain(|_, (json, _)| Arc::strong_count(json) > 1);
+        next
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::editor::{display::Widget, surface::Drawing};
+    use serde_json::json;
+
+    fn raw(value: Value) -> Arc<RawValue> {
+        serde_json::value::to_raw_value(&value).unwrap().into()
+    }
+
+    fn display(root: Value) -> Arc<RawValue> {
+        raw(json!({"widgets":[{"type":"surface","width":10,"height":10,"root":root}]}))
+    }
+
+    fn drawing(display: &Display) -> &Drawing {
+        let Widget::Surface(surface) = &display.widgets[0] else {
+            panic!("no surface")
+        };
+        surface.root.canvas.as_ref().unwrap()
+    }
+
+    #[test]
+    fn numbered_parts_are_decoded_once_and_shared_between_frames() {
+        let path = |d: &str| raw(json!({"op":"path","d":d,"stroke":"#ffffff"}));
+        let canvas = |needle: u32| {
+            display(json!({"style":3,"canvas":{"width":10,"height":10,"commands":[1,needle]}}))
+        };
+        let mut parts = HashMap::from([
+            (1, path("M0 0L9 9")),
+            (2, path("M0 0L1 5")),
+            (3, raw(json!({"opacity":0.5}))),
+        ]);
+        let mut displays = Displays::default();
+        let first = canvas(2);
+        let still = display(json!({"canvas":{"width":10,"height":10,"commands":[1]}}));
+        let frame = [("a".to_owned(), first), ("b".into(), still.clone())];
+        let one = displays.decode(frame.into(), Arc::new(parts.clone()));
+        assert_eq!(drawing(&one["a"]).commands.len(), 2);
+        assert!(Arc::ptr_eq(
+            &drawing(&one["a"]).commands[0],
+            &drawing(&one["b"]).commands[0]
+        ));
+
+        parts.remove(&2);
+        parts.insert(4, path("M0 0L2 5"));
+        let frame = [("a".to_owned(), canvas(4)), ("b".into(), still)];
+        let two = displays.decode(frame.into(), Arc::new(parts.clone()));
+        assert!(Arc::ptr_eq(&one["b"], &two["b"]));
+        let (before, after) = (drawing(&one["a"]), drawing(&two["a"]));
+        assert!(Arc::ptr_eq(&before.commands[0], &after.commands[0]));
+        assert!(before.commands[1] != after.commands[1]);
+
+        parts.insert(1, path("M5 5L6 6"));
+        let three = displays.decode([("a".to_owned(), canvas(4))].into(), Arc::new(parts));
+        assert!(drawing(&three["a"]).commands[0] != before.commands[0]);
+    }
+
+    #[test]
+    fn a_bad_part_reads_like_the_same_mistake_written_in_place() {
+        for (part, root) in [
+            (
+                json!({"opacity":-1}),
+                (|style: Value| json!({"style":style})) as fn(Value) -> Value,
+            ),
+            (json!({"dipslay":"Flex"}), |style| json!({"hover":style})),
+            (json!(5), |style| json!({"style":style})),
+            (json!("wide"), |style| json!({"style":style})),
+            (
+                json!({"op":"path","d":"M0 0L23"}),
+                |command| json!({"canvas":{"width":1,"height":1,"commands":[command]}}),
+            ),
+            (
+                json!({"op":"rect","x":0,"y":0,"width":-1,"height":2}),
+                |command| json!({"canvas":{"width":1,"height":1,"commands":[command]}}),
+            ),
+            (
+                json!({"markup":"<svg/>","width":0,"height":2}),
+                |image| json!({"image":image}),
+            ),
+        ] {
+            let read = |root, parts: HashMap<u32, Arc<RawValue>>| {
+                Displays::default()
+                    .decode([("n".to_owned(), display(root))].into(), Arc::new(parts))["n"]
+                    .error
+                    .clone()
+                    .unwrap()
+            };
+            let numbered = read(root(json!(1)), [(1, raw(part.clone()))].into());
+            let direct: Result<Display, _> =
+                serde_json::from_str::<Value>(display(root(part)).get())
+                    .and_then(serde_json::from_value);
+            let direct = direct.err().unwrap();
+            assert_eq!(numbered, format!("n.display: {direct}"));
+        }
+    }
+}

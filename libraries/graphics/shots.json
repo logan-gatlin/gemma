@@ -1,0 +1,137 @@
+{
+  "color": {
+    "alpha": {"config": {"color": [1, 0.45, 0.1], "alpha": true, "opacity": 0.6}},
+    "alpha-off": {"config": {"color": [1, 0.45, 0.1], "opacity": 0.6}},
+    "transparent": {"config": {"color": [0.1, 0.55, 1], "alpha": true, "opacity": 0}},
+    "opaque": {"config": {"color": [1, 1, 1], "alpha": true}},
+    "blue": {"config": {"color": [0.1234, 0.5678, 1]}}
+  },
+  "mix": {
+    "alpha": {"inputs": {"in0": {"node": "color", "port": "color", "config": {"color": [1, 0, 0], "alpha": true, "opacity": 0.5}}, "in1": [0, 0, 1]}, "open": true},
+    "transparent": {"inputs": {"in0": {"node": "color", "port": "color", "config": {"color": [1, 0, 0], "alpha": true, "opacity": 0}}, "in1": {"node": "color", "port": "color", "config": {"color": [0, 1, 0], "alpha": true, "opacity": 0.5}}}, "open": true},
+    "wired": {"inputs": {"in0": [1, 0.2, 0.1], "in1": [0.1, 0.3, 1]}}
+  },
+  "composite": {
+    "multiply": {"config": {"mode": "Multiply", "opacity": 0.35}},
+    "wired": {"config": {"mode": "Add"}, "inputs": {"opacity": 0.75}},
+    "beyond": {"inputs": {"opacity": -1234567.891}}
+  },
+  "image": {
+    "cutout": {"config": {"path": "tests/images/cutout.png"}, "at": 0.5},
+    "upright": {"config": {"path": "tests/images/turned-6.jpg"}, "open": true, "at": 0.5}
+  },
+  "mask": {
+    "luminance": {"config": {"channel": "Luminance", "invert": true, "feather": 24}},
+    "wired": {"inputs": {"feather": 12.5}},
+    "long": {"config": {"feather": 123456.789}}
+  },
+  "shape": {
+    "line": {"config": {"shape": "line"}},
+    "ellipse": {"config": {"shape": "ellipse", "position": [120, 40], "width": 260, "height": 260}},
+    "polygon": {"config": {"shape": "polygon", "corner": 30, "sides": 5}},
+    "wired": {"inputs": {"position": {"node": "vector", "inputs": {"in0": 150, "in1": -40}}, "width": 320, "corner": 40}},
+    "silent": {"inputs": {"width": {"node": "math"}}},
+    "long": {"config": {"position": [-1234.5678, 98765.4321], "width": 1234567.891, "height": 0.0001234, "corner": 1e-9}}
+  },
+  "path": {
+    "smooth": {"config": {"points": [[-500, -200], [-150, 150], [250, -50], [550, 250]], "bends": ["auto", "smooth", "free", "auto"], "handles": [null, [-150, -20, 260, 34.667], [-40, 160, 120, 180], null], "selected": 1}},
+    "closed": {"config": {"points": [[-250, -250], [250, -250], [250, 100], [0, 300], [-250, 100]], "bends": ["sharp", "sharp", "sharp", "auto", "sharp"], "selected": 0, "ends": "closed"}},
+    "empty": {"config": {"points": [], "selected": 0}},
+    "wired": {"config": {"selected": 1}, "inputs": {"points": {"node": "list", "inputs": {
+      "in0": {"node": "vector", "inputs": {"in0": -400, "in1": 0}},
+      "in1": {"node": "vector", "inputs": {"in0": -100, "in1": 200}},
+      "in2": {"node": "vector", "inputs": {"in0": 200, "in1": -150}},
+      "in3": {"node": "vector", "inputs": {"in0": 450, "in1": 50}}
+    }}}},
+    "silent": {"inputs": {"points": {"node": "list", "inputs": {"in0": {"node": "vector", "inputs": {"in0": 1, "in1": {"node": "math"}}}}}}},
+    "long": {"config": {"points": [[-12345.6789, 9876.54321], [120, 80], [0.0001234, -1e9]], "selected": 0, "square": 5000}}
+  },
+  "paint": {
+    "flat": {"inputs": {"path": {"node": "shape", "port": "path", "config": {"corner": 40}}, "fill0": [0.2, 0.55, 1], "stroke": [0.05, 0.1, 0.3], "width": 20}},
+    "linear": {"config": {"linear": [-1, 1, 1, -1], "stops": {"fill1": 0.3}}, "inputs": {
+      "path": {"node": "shape", "port": "path", "config": {"width": 700, "height": 440, "shape": "ellipse"}},
+      "fill0": [1, 0.85, 0.2], "fill1": [1, 0.3, 0.35], "fill2": [0.25, 0.1, 0.6], "width": 0
+    }},
+    "radial": {"config": {"gradient": "radial", "radial": [-0.3, 0.35, 0.8, -0.5]}, "inputs": {
+      "path": {"node": "shape", "port": "path", "config": {"width": 460, "height": 460, "shape": "ellipse"}},
+      "fill0": [1, 1, 1], "fill1": {"node": "color", "port": "color", "config": {"color": [0.1, 0.4, 0.9], "alpha": true, "opacity": 0.35}}, "width": 6
+    }},
+    "dashed": {"config": {"cap": "round", "square": 50}, "inputs": {
+      "path": {"node": "path", "port": "path"}, "fill0": [1, 0.4, 0.2], "stroke": [0.9, 0.15, 0.3], "width": 12,
+      "dash": {"node": "vector", "inputs": {"in0": 40, "in1": 28}}, "offset": 10
+    }},
+    "silent": {"inputs": {"path": {"node": "shape", "port": "path", "inputs": {"width": {"node": "math"}}}, "stroke": {"node": "sample", "inputs": {"value": [1, 0, 0]}}}},
+    "long": {"config": {"offset": -1234567.891, "dash": [12345.678, 0.0001234], "square": 5000}, "inputs": {"path": {"node": "shape", "port": "path", "config": {"width": 60000, "height": 20000}}, "width": 1234.5678}}
+  },
+  "cel": {
+    "layers": {"inputs": {
+      "drawing0": {"node": "paint", "port": "drawing", "inputs": {"path": {"node": "shape", "port": "path", "config": {"width": 1500, "height": 800, "corner": 120}}, "fill0": [0.1, 0.25, 0.45], "width": 0}},
+      "drawing1": {"node": "paint", "port": "drawing", "inputs": {"path": {"node": "shape", "port": "path", "config": {"shape": "ellipse", "position": [250, 60], "width": 500, "height": 500}}, "fill0": [1, 0.8, 0.3], "fill1": [1, 0.35, 0.3], "width": 0}},
+      "drawing2": {"node": "paint", "port": "drawing", "config": {"cap": "round"}, "inputs": {"path": {"node": "path", "port": "path"}, "stroke": [1, 1, 1], "width": 40}}
+    }},
+    "portrait": {"config": {"width": 1080, "height": 1920, "scale": 0.5}, "inputs": {
+      "drawing0": {"node": "paint", "port": "drawing", "inputs": {"path": {"node": "shape", "port": "path", "config": {"shape": "polygon", "width": 800, "height": 800, "sides": 5}}, "fill0": [0.3, 0.8, 0.5], "width": 24}}
+    }},
+    "silent": {"inputs": {"drawing0": {"node": "paint", "port": "drawing"}, "width": {"node": "math"}}},
+    "long": {"config": {"width": 16000, "height": 1, "scale": 0.123456}}
+  },
+  "trim-path": {
+    "whole": {"inputs": {"path": {"node": "path", "port": "path"}}},
+    "section": {"config": {"start": 0.2, "end": 0.75}, "inputs": {"path": {"node": "path", "port": "path"}}},
+    "closed": {"config": {"end": 0.6, "offset": 0.75}, "inputs": {"path": {"node": "shape", "port": "path", "config": {"width": 700, "height": 400, "corner": 120}}}},
+    "empty": {"config": {"start": 0.4, "end": 0.4}, "inputs": {"path": {"node": "path", "port": "path"}}},
+    "wired": {"inputs": {"path": {"node": "path", "port": "path", "config": {"points": [[-450, -200], [-150, 150], [150, -150], [450, 200]], "bends": ["sharp", "sharp", "sharp", "sharp"]}}, "start": 0.15, "end": 0.7, "offset": 0.1}},
+    "silent": {"inputs": {"path": {"node": "path", "port": "path"}, "end": {"node": "math"}}},
+    "long": {"config": {"start": -12.345678, "end": 1234.5678, "offset": 0.0001234, "square": 5000}, "inputs": {"path": {"node": "path", "port": "path", "config": {"points": [[-12345.6789, 9876.54321], [120, 80], [0.0001234, -1e9]]}}}}
+  },
+  "sample-path": {
+    "middle": {"inputs": {"path": {"node": "path", "port": "path"}}},
+    "start": {"config": {"at": 0}, "inputs": {"path": {"node": "path", "port": "path"}}},
+    "corner": {"config": {"at": 0.25}, "inputs": {"path": {"node": "shape", "port": "path", "config": {"shape": "polygon", "width": 520, "height": 520, "sides": 4}}}},
+    "wired": {"inputs": {"path": {"node": "path", "port": "path"}, "at": 0.85}},
+    "list": {"inputs": {"path": {"node": "path", "port": "path"}, "at": {"node": "vector", "inputs": {"in0": 0, "in1": 0.25, "in2": 0.5, "in3": 0.75, "in4": 1}}}},
+    "silent": {"inputs": {"path": {"node": "path", "port": "path"}, "at": {"node": "math"}}},
+    "long": {"config": {"at": 0.0001234, "square": 5000}, "inputs": {"path": {"node": "path", "port": "path", "config": {"points": [[-12345.6789, 9876.54321], [120, 80], [0.0001234, -1e9]]}}}}
+  },
+  "text-layout": {
+    "title": {"inputs": {"text": "Letters arrive\none by one"}},
+    "words": {"config": {"unit": "Words", "align": "Left", "weight": "Bold", "position": [-600, 0], "tracking": 40}, "inputs": {"text": "Words keep\ntheir spaces", "color": [0.1, 0.35, 0.85]}},
+    "lines": {"config": {"unit": "Lines", "align": "Right", "weight": "Medium", "size": 120, "leading": 1.4, "position": [600, 0]}, "inputs": {"text": "White letters keep\n\na fine edge", "color": [1, 1, 1]}},
+    "scripts": {"config": {"size": 110}, "inputs": {"text": "Καλημέρα κόσμε\nСъешь ещё булок\nTo\u0301xic Ẹ̀kọ́ ǖ AVATAR"}},
+    "unprintable": {"config": {"size": 120}, "inputs": {"text": "Here → there\n≈ 3 km"}},
+    "blank": {"inputs": {"text": " \n "}},
+    "wired": {"inputs": {"text": "Cables", "position": {"node": "vector", "inputs": {"in0": 100, "in1": -50}}, "size": 240, "leading": 1, "tracking": 80,
+      "color": {"node": "color", "port": "color", "config": {"color": [0.9, 0.2, 0.3], "alpha": true, "opacity": 0.5}}}},
+    "silent": {"inputs": {"text": "No size", "size": {"node": "math"}}},
+    "long": {"config": {"size": 20.123456, "leading": -1234.5678, "tracking": 1e-9, "position": [-1234.5678, 98765.4321]}, "inputs": {"text": "Out of the window"}},
+    "page": {"config": {"size": 48, "unit": "Words", "align": "Left", "position": [-650, 0]}, "inputs": {"text": "A longer text is set in lines that end where it\nsays so. The spaces between the words, the pairs\nthat move closer together such as AV and To, and\nthe line that all letters stand on come from the\nfont, and nothing of this changes when a letter\nis moved, turned or made larger by another node."}}
+  },
+  "select": {
+    "title": {"inputs": {
+      "elements": {"node": "text-layout", "port": "elements", "inputs": {"text": "Letters arrive\none by one"}},
+      "progress": {"node": "stagger", "port": "progress", "config": {"elapsed": 600}, "inputs": {"elements": {"node": "text-layout", "port": "elements", "inputs": {"text": "Letters arrive\none by one"}}}}
+    }},
+    "rest": {"inputs": {"elements": {"node": "text-layout", "port": "elements", "inputs": {"text": "At rest"}}}},
+    "letters": {"config": {"by": "Characters", "first": 3, "count": 4, "progress": 0.35, "shift": [0, 90], "ease": "Linear", "opacity": 0.4}, "inputs": {
+      "elements": {"node": "text-layout", "port": "elements", "inputs": {"text": "Letters"}}}},
+    "word": {"config": {"by": "Words", "first": 3, "progress": 0.7, "shift": [0, 0], "scale": 0, "opacity": 1, "ease": "Overshoot"}, "inputs": {
+      "elements": {"node": "text-layout", "port": "elements", "inputs": {"text": "Make this\npop today"}}}},
+    "leave": {"config": {"by": "Lines", "first": 2, "motion": "Leave", "shift": [60, -220], "rotation": -50}, "inputs": {
+      "elements": {"node": "text-layout", "port": "elements", "inputs": {"text": "This line stays\nthis one goes", "color": [0.1, 0.35, 0.85]}},
+      "progress": {"node": "stagger", "port": "progress", "config": {"elapsed": 300, "elements": 11}}
+    }},
+    "wired": {"config": {"by": "Words"}, "inputs": {
+      "elements": {"node": "text-layout", "port": "elements", "inputs": {"text": "Held by\nits cables"}},
+      "progress": 0.5, "first": 2, "count": 2, "shift": {"node": "vector", "inputs": {"in0": 120, "in1": -90}}, "rotation": 20, "scale": 1.4, "opacity": 0.3
+    }},
+    "short": {"inputs": {
+      "elements": {"node": "text-layout", "port": "elements", "inputs": {"text": "Five letters go"}},
+      "progress": {"node": "stagger", "port": "progress", "config": {"elapsed": 200, "elements": 5}}
+    }},
+    "beyond": {"config": {"by": "Lines", "first": 4, "count": 2, "progress": 0}, "inputs": {"elements": {"node": "text-layout", "port": "elements", "inputs": {"text": "Only two\nlines here"}}}},
+    "blank": {"inputs": {"elements": {"node": "text-layout", "port": "elements", "inputs": {"text": ""}}}},
+    "silent": {"inputs": {"elements": {"node": "text-layout", "port": "elements", "inputs": {"text": "No progress"}}, "progress": {"node": "math"}}},
+    "long": {"config": {"by": "Characters", "first": 1234567, "count": 7654321, "progress": 0.123456789, "shift": [-1234.5678, 98765.4321], "rotation": 12345.678, "scale": 1234.5678, "opacity": 0.00123},
+      "inputs": {"elements": {"node": "text-layout", "port": "elements", "inputs": {"text": "Long numbers"}}}}
+  }
+}

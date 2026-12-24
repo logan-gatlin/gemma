@@ -1,0 +1,350 @@
+use super::{Edit, Job, NUMBER_ACTION, Painter, Replies, Reply, State, Worker};
+use crate::editor::{controls::NumberDraft, display::Display};
+use serde_json::{Value, json};
+use std::{
+    collections::BTreeMap,
+    sync::{Arc, mpsc},
+    thread,
+    time::Duration,
+};
+
+const PATIENCE: Duration = Duration::from_millis(33);
+const IDLE: Duration = Duration::from_secs(120);
+
+type Displays = BTreeMap<String, Arc<Display>>;
+type Step = (Option<String>, Value);
+
+pub(super) struct Request {
+    number: u64,
+    basis: gemma::Basis,
+    entry: Option<NumberDraft>,
+    ahead: gemma::Ahead,
+}
+
+pub struct Face {
+    number: u64,
+    pub displays: Option<Displays>,
+}
+
+#[derive(Default)]
+pub(super) struct Lead {
+    sender: Option<mpsc::Sender<Request>>,
+    node: Option<String>,
+    begin: bool,
+    steps: Vec<Step>,
+    in_flight: Option<u64>,
+    next: u64,
+    wanted: u64,
+    shown: bool,
+}
+
+impl Lead {
+    pub(super) fn end(&mut self) {
+        self.node = None;
+        self.steps.clear();
+        self.wanted = self.next;
+        self.shown = false;
+    }
+
+    pub(super) fn reload(&mut self) {
+        self.end();
+        self.sender = None;
+        self.in_flight = None;
+    }
+
+    fn push(&mut self, step: Step) {
+        let same = |(old, before): &Step, (new, now): &Step| {
+            old == new
+                && match new.as_deref() {
+                    None => before
+                        .as_object()
+                        .zip(now.as_object())
+                        .is_some_and(|(a, b)| a.keys().eq(b.keys())),
+                    Some(NUMBER_ACTION) => {
+                        ["binding", "path"].iter().all(|k| before[k] == now[k])
+                            && before["gesture"]["kind"] == "scrub"
+                            && now["gesture"]["kind"] == "scrub"
+                    }
+                    Some(_) => moves(before) && moves(now),
+                }
+        };
+        match self.steps.last_mut() {
+            Some(last) if same(last, &step) => *last = step,
+            _ => self.steps.push(step),
+        }
+    }
+}
+
+fn moves(event: &Value) -> bool {
+    event["gesture"] == "drag" && event["begin"] == false
+}
+
+fn starts(name: &str, event: &Value) -> bool {
+    if name == NUMBER_ACTION {
+        event["gesture"]["kind"] == "scrub"
+    } else {
+        event["gesture"] == "drag" && event["begin"] == true
+    }
+}
+
+impl Worker {
+    pub(super) fn lead_action(&mut self, id: &str, name: &str, event: &Value) {
+        let step = (Some(name.to_owned()), event.clone());
+        self.lead(id, starts(name, event), step);
+    }
+
+    pub(super) fn lead_settings(&mut self, id: &str, values: &gemma::Values, drag: bool) {
+        let sampled = self
+            .previews
+            .displays
+            .get(id)
+            .is_some_and(|display| values.keys().any(|key| display.shows_sample_of(key)));
+        self.lead(id, drag && !sampled, (None, json!(values)));
+    }
+
+    fn lead(&mut self, id: &str, start: bool, step: Step) {
+        let leads = self.lead.node.as_deref() == Some(id);
+        if start && self.confirmed(id) {
+            if !leads {
+                self.lead.end();
+                if self.refresh.cost.max(self.lag) < PATIENCE {
+                    return;
+                }
+            }
+            self.lead.node = Some(id.to_owned());
+            self.lead.steps.clear();
+            self.lead.begin = true;
+        } else if !leads {
+            return;
+        }
+        self.lead.push(step);
+        self.ask_ahead();
+    }
+
+    fn ask_ahead(&mut self) {
+        if self.lead.in_flight.is_some() || self.lead.steps.is_empty() {
+            return;
+        }
+        let Some(id) = &self.lead.node else { return };
+        let Some(basis) = self.previews.basis.only(id) else {
+            return self.lead.end();
+        };
+        let number = self.lead.next;
+        let request = Request {
+            number,
+            basis,
+            entry: self.entry.clone(),
+            ahead: gemma::Ahead {
+                begin: std::mem::take(&mut self.lead.begin),
+                steps: std::mem::take(&mut self.lead.steps),
+            },
+        };
+        let request = match &self.lead.sender {
+            Some(sender) => sender.send(request).err().map(|e| e.0),
+            None => Some(request),
+        };
+        if let Some(request) = request {
+            let (sender, requests) = mpsc::channel();
+            let _ = sender.send(request);
+            self.lead.sender = Some(sender);
+            let _ = self.jobs.send(Job::StartAhead(requests));
+        }
+        self.lead.in_flight = Some(number);
+        self.lead.next += 1;
+    }
+
+    fn confirmed(&self, id: &str) -> bool {
+        let without = |nodes: &Option<std::collections::HashSet<String>>| {
+            nodes.as_ref().is_some_and(|nodes| !nodes.contains(id))
+        };
+        without(&self.touched)
+            && (self.state != State::Rendering || without(&self.painting))
+            && (self.state != State::Validating || self.making.as_deref() != Some(id))
+            && !self.pending.iter().any(|(_, edit)| {
+                matches!(edit, Edit::Set { id: node, .. } | Edit::Action { id: node, .. } if node == id)
+            })
+    }
+
+    pub(super) fn keep_ahead(&mut self, displays: &mut Displays) {
+        let Some(id) = (self.lead.node.clone()).filter(|id| displays.contains_key(id)) else {
+            return;
+        };
+        if self.confirmed(&id) {
+            self.lead.wanted = self.lead.next;
+            self.lead.shown = false;
+        } else if self.lead.shown {
+            displays.remove(&id);
+        }
+    }
+
+    pub fn leads(&self, face: &Face) -> bool {
+        face.number >= self.lead.wanted
+            && face.displays.as_ref().is_some_and(|displays| {
+                displays.iter().all(|(id, next)| {
+                    let shown = self.previews.displays.get(id);
+                    next.error.is_none() && shown.is_some_and(|old| old.same_layout(next))
+                })
+            })
+    }
+
+    pub(super) fn receive_ahead(&mut self, face: Face) {
+        if self.lead.in_flight != Some(face.number) {
+            return;
+        }
+        self.lead.in_flight = None;
+        if self.leads(&face) {
+            self.lead.shown = true;
+            for (id, mut next) in face.displays.into_iter().flatten() {
+                if let Some(old) = self.previews.displays.get(&id)
+                    && old.plots != next.plots
+                {
+                    Arc::make_mut(&mut next).plots.clone_from(&old.plots);
+                }
+                self.previews.displays.insert(id, next);
+            }
+        } else if face.number >= self.lead.wanted {
+            self.lead.end();
+        }
+        self.ask_ahead();
+    }
+}
+
+pub(super) fn start(requests: mpsc::Receiver<Request>, replies: &Replies) {
+    let replies = replies.clone();
+    let _ = thread::Builder::new()
+        .name("gemma-ahead".into())
+        .spawn(move || {
+            let mut painter = Painter::default();
+            loop {
+                let request = match requests.recv_timeout(IDLE) {
+                    Ok(request) => request,
+                    Err(mpsc::RecvTimeoutError::Disconnected) => break,
+                    Err(mpsc::RecvTimeoutError::Timeout) => {
+                        painter = Painter::default();
+                        continue;
+                    }
+                };
+                painter.presenter.entry_selection =
+                    request.entry.as_ref().map(|draft| draft.selection);
+                painter.presenter.entry = request.entry.map(|draft| draft.entry);
+                painter.presenter.motion = crate::editor::motion::enabled();
+                let frame = painter.presenter.steer(request.basis, &request.ahead);
+                let displays = frame.ok().and_then(|frame| {
+                    let displays = painter.displays.decode(frame.displays, frame.parts);
+                    (!frame.transitioning).then_some(displays)
+                });
+                let face = Face {
+                    number: request.number,
+                    displays,
+                };
+                if replies.unbounded_send(Reply::Ahead(face)).is_err() {
+                    break;
+                }
+            }
+        });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::editor::sources::Paths;
+    use futures::StreamExt;
+
+    #[tokio::test]
+    async fn a_held_control_runs_ahead_until_the_graph_has_its_last_position() {
+        let folder = tempfile::tempdir_in("target").unwrap();
+        let root = folder.path().canonicalize().unwrap();
+        std::fs::create_dir(root.join("library")).unwrap();
+        std::fs::write(
+            root.join("library/dial.js"),
+            r#"export default {
+              config: { at: 0.2, more: false }, outputs: { twice: number() },
+              inputs: ({ config }) => ({ at: input(number(), config.at), ...(config.more && { extra: number() }) }),
+              execute: ({ inputs }) => ({ twice: inputs.at * 2 }),
+              actions: {
+                turn: ({ start, dx }) => ({ at: start.at + dx }),
+                open: () => ({ more: true }),
+              },
+              display: ({ ports, output }) => [ui.field(
+                gp.text(ports.at.value + " " + output("twice")).onDrag(ui.action("turn")))],
+            }"#,
+        )
+        .unwrap();
+        std::fs::write(
+            root.join("workspace.json"),
+            r#"{"version":1,"graph":{"nodes":[{"id":"n","kind":"dial"}]}}"#,
+        )
+        .unwrap();
+        let (mut worker, mut events) = Worker::start_at(Paths { root });
+        let ids = ["n".to_owned()];
+        let text = |worker: &Worker| {
+            let display = &worker.previews.displays["n"];
+            assert_eq!(display.error, None);
+            let crate::editor::display::Widget::Surface(surface) = display.widgets[0].content()
+            else {
+                panic!("expected a surface")
+            };
+            surface.root.text.clone().unwrap()
+        };
+        let drag = |worker: &mut Worker, name: &str, begin: bool, dx: f64| {
+            let event = json!({"gesture":"drag","begin":begin,"x":0.5,"y":0.5,"dx":dx,"dy":0});
+            assert!(worker.action("n", name, event));
+        };
+        worker.receive(events.next().await.unwrap()).unwrap();
+        while !worker.settled() {
+            worker.request(ids.to_vec(), None);
+            if !worker.settled() {
+                worker.receive(events.next().await.unwrap()).unwrap();
+            }
+        }
+        assert_eq!(text(&worker), "0.2 0.4");
+
+        worker.lag = Duration::ZERO;
+        worker.refresh.cost = Duration::ZERO;
+        drag(&mut worker, "turn", true, 0.);
+        assert!(worker.lead.node.is_none());
+        worker.lag = Duration::from_secs(1);
+        while !worker.settled() {
+            worker.receive(events.next().await.unwrap()).unwrap();
+            worker.request(ids.to_vec(), None);
+        }
+
+        worker.lag = Duration::from_secs(1);
+        let mut late = vec![];
+        for (begin, dx, expected) in [(true, 0., "0.2 0.4"), (false, 0.5, "0.7 0.4")] {
+            drag(&mut worker, "turn", begin, dx);
+            loop {
+                match events.next().await.unwrap() {
+                    reply @ Reply::Ahead(_) => break worker.receive(reply).unwrap(),
+                    reply => late.push(reply),
+                }
+            }
+            assert_eq!(text(&worker), expected);
+            assert_eq!(worker.snapshot.interfaces["n"].config["at"], 0.2);
+        }
+        let mut late = late.into_iter();
+        while !worker.settled() {
+            let reply = match late.next() {
+                Some(reply) => reply,
+                None => events.next().await.unwrap(),
+            };
+            worker.receive(reply).unwrap();
+            worker.request(ids.to_vec(), None);
+            assert!(text(&worker).starts_with("0.7 "), "{}", text(&worker));
+        }
+        assert_eq!(text(&worker), "0.7 1.4");
+        assert_eq!(worker.snapshot.graph.nodes[0].config["at"], 0.7);
+        assert!(!worker.lead.shown);
+
+        worker.lag = Duration::from_secs(1);
+        drag(&mut worker, "open", true, 0.);
+        assert!(worker.lead.node.is_some());
+        while !worker.settled() || worker.lead.in_flight.is_some() {
+            worker.receive(events.next().await.unwrap()).unwrap();
+            worker.request(ids.to_vec(), None);
+        }
+        assert!(!worker.lead.shown);
+        assert_eq!(text(&worker), "0.7 1.4");
+        assert!(worker.snapshot.interfaces["n"].inputs.contains_key("extra"));
+    }
+}

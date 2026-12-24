@@ -1,0 +1,3 @@
+[[disallowed-methods]]
+path = "gpui::Window::remove_window"
+reason = "it loses unsaved changes without asking. Use `Editor::close`."

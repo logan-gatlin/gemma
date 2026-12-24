@@ -1,0 +1,286 @@
+((api) => {
+  "use strict";
+  const { evaluate, resolveValues, sameValue, emptyOutputs, sizeOf, each } = api;
+  const MAX_QUEUED = 65536;
+  const MAX_BYTES = 128 * 1024 * 1024;
+
+  function tickAt(time, hz, before = false) {
+    const nearest = Math.round(time * hz);
+    if (!Number.isSafeInteger(nearest) || !Number.isFinite(time) || time < 0)
+      throw RangeError("Invalid simulation time");
+    const aligned = Math.round(time * 1e9) === Math.round(nearest / hz * 1e9);
+    if (!aligned) return Math.floor(time * hz);
+    return before ? nearest - 1 : nearest;
+  }
+
+  function clockAt(tick, hz) {
+    return { tick, frame: tick, delta: tick === 0 ? 0 : 1 / hz, simulationHz: hz };
+  }
+
+  function initialState() {
+    return { tick: -1, samples: new Map(), delays: new DelayQueue() };
+  }
+
+  const BUCKETS = 256;
+  class DelayQueue {
+    constructor(prior) {
+      this.buckets = prior ? prior.buckets.slice() : [];
+      this.written = new Set();
+      this.size = prior?.size ?? 0;
+      this.bytes = prior?.bytes ?? 0;
+    }
+
+    writable(tick) {
+      const key = tick % BUCKETS;
+      if (!this.written.has(key)) {
+        this.buckets[key] = new Map(this.buckets[key]);
+        this.written.add(key);
+      }
+      return this.buckets[key];
+    }
+
+    store(id, tick, value) {
+      if (!Number.isSafeInteger(tick)) throw RangeError(id + ": Delay exceeds simulation time range");
+      const bucket = this.writable(tick);
+      const slot = new Map(bucket.get(tick));
+      const replaced = slot.get(id);
+      const bytes = sizeOf(value);
+      this.bytes += bytes - (replaced?.bytes ?? 0);
+      if (!replaced) this.size++;
+      if (this.size > MAX_QUEUED || this.bytes > MAX_BYTES)
+        throw RangeError("Simulation paused. Delay queue full at " + id +
+          ". Reduce the delay or the input rate, then reset.");
+      slot.set(id, { value, bytes });
+      bucket.set(tick, slot);
+    }
+
+    deliver(tick, samples) {
+      const slot = this.buckets[tick % BUCKETS]?.get(tick);
+      if (!slot) return;
+      this.writable(tick).delete(tick);
+      for (const [id, {value, bytes}] of slot) {
+        const sample = samples.get(id);
+        if (sample.delayTicks !== 0) samples.set(id, { ...sample, value });
+        this.bytes -= bytes;
+        this.size--;
+      }
+    }
+
+    retain(prior, ids) {
+      for (const bucket of prior.buckets) {
+        if (!bucket) continue;
+        for (const [tick, slot] of bucket) {
+          for (const [id, {value}] of slot) {
+            if (ids.has(id)) this.store(id, tick, value);
+          }
+        }
+      }
+    }
+  }
+
+  function valueOf(from, samples) {
+    return samples.get(from.node)?.value?.[from.port] ?? null;
+  }
+
+  function read(step, samples) {
+    return step.wires.map(wire => valueOf(wire[1], samples));
+  }
+
+  function changed(step, samples, tick, old) {
+    if (!old?.raw || step.timeout !== old.timeout) return true;
+    if (old.timed && old.tick !== tick) return true;
+    return step.wires.some((wire, i) => !sameValue(valueOf(wire[1], samples), old.raw[i]));
+  }
+
+  function run(steps, samples, visit) {
+    if (each(steps, visit)) each(steps.filter(({ id, timeout }) => timeout && timeout !== samples.get(id)?.timeout), visit);
+  }
+
+  function runTick(steps, state, clock, strict, force) {
+    const { samples, delays, edited, observed: previews = state.previews } = state;
+    const time = clock.tick / clock.simulationHz;
+    delays.deliver(clock.tick, samples);
+    run(steps, samples, step => {
+      const old = samples.get(step.id);
+      const always = step.def.stateful || (force && !step.def.background);
+      if (!always && !changed(step, samples, clock.tick, old)) return;
+      const preview = !always && !step.storage && previews?.get(step.id);
+      if (preview && !changed(step, samples, clock.tick, preview)) {
+        samples.set(step.id, preview);
+        return;
+      }
+      const sample = evaluate(step, read(step, samples), old, clock, strict, { edited, ticking: true });
+      if (sample.delayTicks > 0) {
+        sample.value = old?.value ?? emptyOutputs(step.outputs);
+        const prior = old?.delayWindow;
+        if (prior && prior.until >= time) sample.delayWindow = prior;
+        if (!sameValue(sample.pending, old?.pending ?? emptyOutputs(step.outputs))) {
+          const due = clock.tick + sample.delayTicks;
+          delays.store(step.id, due, sample.pending);
+          sample.delayWindow = {
+            start: sample.delayWindow?.start ?? time,
+            until: Math.max(sample.delayWindow?.until ?? 0, due / clock.simulationHz),
+          };
+        }
+      }
+      samples.set(step.id, sample);
+    });
+  }
+
+  return class Simulation {
+    static tickAt = tickAt;
+
+    constructor(plan, hz, prior, compiled = false) {
+      this.hz = hz;
+      this.plan = plan;
+      this.groups = [];
+      for (const step of plan.values()) {
+        const group = this.groups.at(-1);
+        if (step.feedback != null && group?.[0].feedback === step.feedback) group.push(step);
+        else this.groups.push([step]);
+        const delay = step.def.delay;
+        step.storage = step.def.stateful || !!step.def.connect ||
+          (step.def.background && (!compiled || step.def.remembers)) ||
+          (delay !== undefined && (step.wired.has(delay) || step.locals[delay] !== 0));
+      }
+      this.history = this.demand([], false);
+      this.state = initialState();
+      if (prior) this.reuse(prior);
+    }
+
+    reuse(prior) {
+      const state = this.state;
+      state.tick = prior.state.tick;
+      state.edited = true;
+      state.previews = new Map();
+      const previews = prior.state.observed ?? prior.state.previews;
+      const retained = new Set();
+      for (const group of this.groups) {
+        if (group[0].feedback != null && group.some(step => {
+          const old = prior.plan.get(step.id);
+          return old?.feedback == null || old.def.execute !== step.def.execute ||
+            !sameValue(old.bindings, step.bindings) || !sameValue(old.outputs, step.outputs);
+        })) continue;
+        for (const step of group) {
+          const old = prior.plan.get(step.id);
+          if (!old || (old.feedback != null) !== (step.feedback != null)) continue;
+          const preview = previews?.get(step.id);
+          if (preview && !step.storage && old.signature === step.signature) state.previews.set(step.id, preview);
+          const cache = prior.state.samples.get(step.id);
+          if (!cache) continue;
+          if (old.signature === step.signature) {
+            state.samples.set(step.id, cache);
+            retained.add(step.id);
+          } else if (!step.def.connect && old.def.execute === step.def.execute && sameValue(old.outputs, step.outputs)) {
+            const rewired = !sameValue(step.bindings, old.bindings);
+            if (!rewired && step.storage) retained.add(step.id);
+            state.samples.set(step.id, {
+              ...cache, raw: undefined, error: step.def.background ? cache.error : undefined,
+              value: rewired && step.def.delay !== undefined ? emptyOutputs(step.outputs) : cache.value,
+              pending: rewired ? undefined : cache.pending,
+              delayWindow: rewired ? undefined : cache.delayWindow,
+            });
+          }
+        }
+      }
+      if (prior.state.delays.size) {
+        const removed = prior.groups.some(group => group.some(step =>
+          step.def.delay !== undefined && !retained.has(step.id)));
+        if (removed) state.delays.retain(prior.state.delays, retained);
+        else state.delays = prior.state.delays;
+      }
+    }
+
+    demand(requested, includeSinks = true) {
+      if (!requested) return this.groups;
+      const needed = new Set(requested);
+      const groups = [];
+      for (let i = this.groups.length - 1; i >= 0; i--) {
+        const group = this.groups[i];
+        if (!group.some(step => step.storage || (includeSinks && step.sink) || needed.has(step.id))) continue;
+        groups.push(group);
+        for (const step of group) {
+          for (const [, from] of step.wires) needed.add(from.node);
+        }
+      }
+      return groups.reverse();
+    }
+
+    observe(state, strict, groups) {
+      const samples = new Map(state.samples);
+      const clock = clockAt(Math.max(0, state.tick), this.hz);
+      const { edited } = state;
+      run(groups.flat(), samples, step => {
+        const committed = samples.get(step.id);
+        const bypass = step.delaySource && committed?.delayTicks === 0 && !step.def.stateful
+          && valueOf(step.delaySource, samples) === 0;
+        if (step.storage && !bypass) {
+          if (!strict && !step.sink) {
+            const inputs = resolveValues(step, read(step, samples));
+            samples.set(step.id, { ...committed, inputs, value: committed?.value ?? emptyOutputs(step.outputs) });
+          }
+          return;
+        }
+        const old = (state.observed ?? state.previews)?.get(step.id) ?? committed;
+        if (changed(step, samples, clock.tick, old)) {
+          samples.set(step.id, evaluate(step, read(step, samples), old, clock, strict, { edited }));
+        } else if (old !== committed) {
+          samples.set(step.id, old);
+        }
+      });
+      state.observed = samples;
+      state.previews = undefined;
+    }
+
+    continuous(groups, samples) {
+      return groups.some(group => group.some(({ id, def, timeout }) => timeout ? timeout.waiting
+        : def.stateful || !!def.connect || !!samples.get(id)?.timed));
+    }
+
+    preview(requested, present) {
+      const groups = this.demand(requested);
+      const state = present ? this.state : { ...this.state };
+      if (!present) this.observe(state, false, groups);
+      return { state, groups, progress: {
+        continuous: !present && (this.continuous(groups, state.observed) || state.delays.size > 0),
+      } };
+    }
+
+    advance(seconds, { requested, strict = false, limit = Infinity, before = false,
+      observe = false, awake = false, incoming, committed } = {}) {
+      const { hz } = this;
+      const nextTick = this.state.tick + 1;
+      if (seconds == null && !Number.isSafeInteger(nextTick)) throw RangeError("Simulation time range exceeded");
+      const target = seconds == null ? nextTick : tickAt(seconds, hz, before);
+      const base = strict && target < this.state.tick ? initialState() : this.state;
+      if (target < base.tick)
+        throw RangeError("Simulation time cannot move backwards. Reset before seeking.");
+      const state = { ...base, samples: new Map(base.samples), delays: new DelayQueue(base.delays) };
+      const groups = this.demand(requested);
+      const running = observe ? this.history : groups;
+      const order = running.flat();
+      let steps = 0;
+      if (!running.length && observe) state.tick = target;
+      while (state.tick < target && steps < limit) {
+        const clock = clockAt(++state.tick, hz);
+        incoming?.(state.samples);
+        runTick(order, state, clock, strict, strict && seconds == null);
+        state.edited = false;
+        steps++;
+        if (committed?.(state.samples, state.tick / hz)) break;
+      }
+      if (steps) {
+        state.observed = state.previews = undefined;
+      }
+      if ((observe || state.edited || (!steps && base.observed)) && state.tick >= 0)
+        this.observe(state, strict, groups);
+      const continuous = awake || this.continuous(groups, state.observed ?? state.samples);
+      const active = continuous || state.delays.size || state.tick < 0 || (state.edited && this.history.length);
+      return { state, groups, progress: {
+        reached: state.tick === target, tick: state.tick < 0 ? null : state.tick,
+        time: Math.max(0, state.tick) / hz, next: active ? (state.tick + 1) / hz : null,
+        steps, continuous, queued: state.delays.size,
+      } };
+    }
+  };
+})

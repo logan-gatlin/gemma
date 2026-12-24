@@ -1,0 +1,60 @@
+{
+  "name": "@gemma/scene",
+  "version": "0.1.0",
+  "type": "module",
+  "exports": {
+    ".": "./view.js",
+    "./surface.js": "./surface.js",
+    "./layouts.js": "./layouts.js",
+    "./attachment.js": "./attachment.js",
+    "./pass.js": "./pass.js"
+  },
+  "optionalDependencies": {
+    "webgpu": "0.6.2"
+  },
+  "peerDependencies": {
+    "@gemma/core": "^0.1.0",
+    "@gemma/graphics": "^0.1.0",
+    "@gemma/motion": "^0.1.0"
+  },
+  "peerDependenciesMeta": {
+    "@gemma/core": {
+      "optional": true
+    },
+    "@gemma/graphics": {
+      "optional": true
+    },
+    "@gemma/motion": {
+      "optional": true
+    }
+  },
+  "gemma": {
+    "displayName": "Scene",
+    "description": "Transform geometry and project it through a camera",
+    "nodes": {
+      "light": "./light.js",
+      "shader": "./shader.js",
+      "image-pass": "./image-pass.js",
+      "tone-map": "./tone-map.js",
+      "frame-pass": "./frame-pass.js",
+      "frame-history": "./history.js",
+      "deform": "./deform.js",
+      "material": "./coating.js",
+      "object": "./object.js",
+      "transform": "./transform.js",
+      "transform-3d": "./transform-3d.js",
+      "apply-transform": "./apply-transform.js",
+      "parent": "./parent.js",
+      "mesh": "./mesh.js",
+      "attach-to-surface": "./attach-to-surface.js",
+      "distribute": "./distribute.js",
+      "instance": "./instance.js",
+      "camera": "./camera.js",
+      "lens": "./lens.js",
+      "project": "./project.js",
+      "render": "./render.js",
+      "extrude": "./extrude.js",
+      "sweep": "./sweep.js"
+    }
+  }
+}

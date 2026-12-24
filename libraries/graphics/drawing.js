@@ -1,0 +1,232 @@
+import { array, choice, number, optional, struct, union, vector } from "@gemma/core";
+import { bounds as pathBounds, path, transform as moved } from "./path.js";
+import { dash, outline } from "./stroke.js";
+
+const { abs, hypot, max, min, round, sqrt } = Math;
+const paint = union(vector(4), struct({
+  gradient: choice("linear", "radial"), from: vector(2), to: vector(2), stops: array(vector(5)),
+}));
+const type = struct({
+  layers: array(struct({
+    path: path(),
+    fill: optional(paint),
+    stroke: optional(struct({
+      paint, width: number(), offset: number(), dash: array(number()),
+      cap: choice("butt", "round", "square"), join: choice("miter", "round", "bevel"),
+    })),
+  })),
+});
+export const drawing = () => type;
+
+export function colorAt(stops, at) {
+  const next = stops.findIndex(stop => stop[0] > at);
+  if (next === 0) return stops[0].slice(1);
+  if (next < 0) return stops.at(-1)?.slice(1) ?? [0, 0, 0, 0];
+  const a = stops[next - 1], b = stops[next], t = (at - a[0]) / (b[0] - a[0]);
+  const alpha = a[4] + (b[4] - a[4]) * t;
+  if (!alpha) return [0, 0, 0, 0];
+  return [...[1, 2, 3].map(i => (a[i] * a[4] * (1 - t) + b[i] * b[4] * t) / alpha), alpha];
+}
+
+function repaint(paint, matrix) {
+  if (Array.isArray(paint)) return paint;
+  const [a, b, c, d, e, f] = matrix;
+  const at = ([x, y]) => [a * x + c * y + e, b * x + d * y + f];
+  const from = at(paint.from), [ux, uy] = [paint.to[0] - paint.from[0], paint.to[1] - paint.from[1]];
+  if (paint.gradient === "radial") {
+    const scale = sqrt(abs(a * d - b * c)), length = hypot(a * ux + c * uy, b * ux + d * uy);
+    const reach = length ? scale * hypot(ux, uy) / length : 0;
+    return { ...paint, from, to: [from[0] + (a * ux + c * uy) * reach, from[1] + (b * ux + d * uy) * reach] };
+  }
+  const [px, py] = [-a * uy + c * ux, -b * uy + d * ux], size = px * px + py * py;
+  const [x, y] = [a * ux + c * uy, b * ux + d * uy], along = size ? (x * px + y * py) / size : 0;
+  return { ...paint, from, to: [from[0] + x - along * px, from[1] + y - along * py] };
+}
+
+export function transform(value, matrix) {
+  if (value.contours) return moved(value, matrix);
+  const scale = sqrt(abs(matrix[0] * matrix[3] - matrix[1] * matrix[2]));
+  return {
+    layers: value.layers.map(({ path, fill, stroke }) => ({
+      path: moved(path, matrix),
+      ...(fill && { fill: repaint(fill, matrix) }),
+      ...(stroke && { stroke: {
+        ...stroke, paint: repaint(stroke.paint, matrix),
+        width: stroke.width * scale, offset: stroke.offset * scale, dash: stroke.dash.map(n => n * scale),
+      } }),
+    })),
+  };
+}
+
+const reach = { butt: 0, round: 1, square: Math.SQRT2 };
+
+export function bounds(value) {
+  if (value.contours) return pathBounds(value);
+  return value.layers.flatMap(({ path, fill, stroke }) => {
+    const box = pathBounds(path);
+    if (!box) return [];
+    const shut = path.contours.filter(contour => contour.closed);
+    const area = fill && (shut.length === path.contours.length ? box : pathBounds({ contours: shut }));
+    if (!(stroke?.width > 0)) return [area];
+    const { width, cap, dash } = stroke, ends = dash.length ? width / 2 * reach[cap] : 0;
+    const fine = 1e-5 * (max(box[2] - box[0], box[3] - box[1]) + width);
+    return [area, pathBounds(outline(path, stroke, fine)), ends && [box[0] - ends, box[1] - ends, box[2] + ends, box[3] + ends]];
+  }).filter(Boolean).reduce((all, box) => all
+    ? [min(all[0], box[0]), min(all[1], box[1]), max(all[2], box[2]), max(all[3], box[3])] : box, null);
+}
+
+export function data({ contours }, digits = 2) {
+  const unit = 10 ** digits, n = value => round(value * unit) / unit || 0;
+  return contours.map(({ closed, knots }) => {
+    if (!knots.length) return "";
+    let text = `M${n(knots[0][0])} ${n(knots[0][1])}`;
+    for (let i = 1; i < knots.length + (closed ? 1 : 0); i++) {
+      const a = knots[i - 1], b = knots[i % knots.length];
+      if (a[4] || a[5] || b[2] || b[3]) text += `C${n(a[0] + a[4])} ${n(a[1] + a[5])} ${n(b[0] + b[2])} ${n(b[1] + b[3])} ${n(b[0])} ${n(b[1])}`;
+      else if (i < knots.length) text += `L${n(b[0])} ${n(b[1])}`;
+    }
+    return text + (closed ? "Z" : knots.length > 1 ? "" : "h0");
+  }).join("");
+}
+
+function numbersOf({ contours }) {
+  const parts = [];
+  let count = 1;
+  for (const { closed, knots } of contours) {
+    const { length } = knots;
+    parts.push([closed, knots, length]), count += 2 + 6 * length;
+  }
+  const numbers = new Float64Array(count);
+  let at = 0;
+  numbers[at++] = parts.length;
+  for (const [closed, knots, length] of parts) {
+    numbers[at++] = closed ? 1 : 0, numbers[at++] = length;
+    for (let i = 0; i < length; i++) {
+      const knot = knots[i];
+      for (let k = 0; k < 6; k++) {
+        const value = knot[k];
+        if (typeof value !== "number") return null;
+        numbers[at++] = value;
+      }
+    }
+  }
+  return numbers;
+}
+
+function lasts(path) {
+  const held = (object, key) => {
+    const { configurable = true, writable = true } = Object.getOwnPropertyDescriptor(object, key) ?? {};
+    return !configurable && !writable;
+  };
+  const every = (list, test) => {
+    if (!held(list, "length")) return false;
+    for (let i = 0; i < list.length; i++) if (!held(list, i) || !test(list[i])) return false;
+    return true;
+  };
+  return held(path, "contours") && every(path.contours, contour => held(contour, "closed") && held(contour, "knots") &&
+    every(contour.knots, knot => [0, 1, 2, 3, 4, 5].every(k => held(knot, k))));
+}
+
+function pathOf(numbers) {
+  let at = 1;
+  return { contours: Array.from({ length: numbers[0] }, () => {
+    const closed = numbers[at++] === 1, count = numbers[at++];
+    return { closed, knots: Array.from({ length: count }, () => Array.from(numbers.subarray(at, at += 6))) };
+  }) };
+}
+
+const known = [], seen = new Set(), visits = new WeakMap(), fixed = new WeakMap();
+const most = { paths: 32, results: 6, size: 1.6e7, marks: 256 };
+
+const markOf = ({ contours }) => contours.reduce((sum, { knots: [knot] }) =>
+  knot ? (31 * sum + knot[0] + 7 * knot[1]) % 1e9 : sum, contours.length);
+
+function again(mark) {
+  const met = seen.delete(mark);
+  seen.add(mark);
+  if (seen.size > most.marks) seen.delete(seen.values().next().value);
+  return met;
+}
+
+function trim() {
+  let count = 0, size = 0;
+  for (const { bytes, results } of known) {
+    size += bytes.length;
+    for (const result of results.values()) if (typeof result === "string") size += result.length;
+    if (count && size > most.size || count === most.paths) break;
+    count++;
+  }
+  known.length = count;
+}
+
+export function recall(path) {
+  let numbers = fixed.get(path);
+  if (!numbers && again(markOf(path))) {
+    const count = (visits.get(path) ?? 0) + 1;
+    visits.set(path, count);
+    const lasting = count === 3 && lasts(path);
+    numbers = numbersOf(path);
+    if (lasting && numbers) fixed.set(path, numbers);
+  }
+  if (!numbers) return (key, make) => make(path);
+  const bytes = Buffer.from(numbers.buffer), at = known.findIndex(entry => entry.bytes.equals(bytes));
+  const entry = at < 0 ? { bytes, results: new Map() } : known.splice(at, 1)[0], { results } = entry;
+  let copy;
+  known.unshift(entry), trim();
+  return (key, make) => {
+    const result = results.has(key) ? results.get(key) : make(copy ??= pathOf(numbers));
+    results.delete(key), results.set(key, result);
+    if (results.size > most.results) results.delete(results.keys().next().value);
+    trim();
+    return result;
+  };
+}
+
+const channel = n => round(255 * max(0, min(1, n)));
+const color = paint => `rgb(${channel(paint[0])},${channel(paint[1])},${channel(paint[2])})`;
+
+export function markup({ layers }, { width, height, scale = 1, center = [0, 0], id = "g" }) {
+  const digits = max(0, min(6, Math.ceil(Math.log10(scale)) + 2)), defs = [];
+  const use = (paint, name) => {
+    if (Array.isArray(paint)) return `${name}="${color(paint)}" ${name}-opacity="${paint[3]}"`;
+    const key = `${id}${defs.length}`, [x1, y1] = paint.from, [x2, y2] = paint.to;
+    const stops = paint.stops.flatMap((stop, i) => {
+      const next = paint.stops[i + 1], fades = next && stop[4] !== next[4] && [1, 2, 3].some(c => stop[c] !== next[c]);
+      const n = fades && next[0] > stop[0] ? 12 : 1;
+      return Array.from({ length: n }, (_, k) => {
+        const at = stop[0] + k / n * (n > 1 ? next[0] - stop[0] : 0);
+        return [at, ...(k ? colorAt(paint.stops, at) : fades && !stop[4] ? [...next.slice(1, 4), 0] : stop.slice(1))];
+      });
+    }).map(([at, ...c]) => `<stop offset="${at}" stop-color="${color(c)}" stop-opacity="${c[3]}"/>`).join("");
+    const kind = paint.gradient, r = hypot(x2 - x1, y2 - y1);
+    defs.push(`<${kind}Gradient id="${key}" gradientUnits="userSpaceOnUse" ${kind === "radial"
+      ? `cx="${x1}" cy="${y1}" r="${r}"` : `x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}"`}>${stops}</${kind}Gradient>`);
+    return `${name}="url(#${key})"`;
+  };
+  const shapes = layers.map(({ path, fill, stroke }) => {
+    const { width, cap, join, offset } = stroke ?? {}, look = recall(path);
+    let text = "";
+    const inside = fill ? look(`area ${digits}`, ({ contours }) => {
+      const closed = { contours: contours.filter(contour => contour.closed) };
+      return closed.contours.length ? data(closed, digits) : null;
+    }) : null;
+    if (inside !== null) text += `<path d="${inside}" ${use(fill, "fill")}/>`;
+    if (width > 0) {
+      const pattern = [...stroke.dash], pen = [scale, width, cap, join], cut = [digits, offset, ...pattern];
+      const plain = [scale, width, ...cut].every(n => typeof n === "number") && [cap, join].every(name => typeof name === "string");
+      const see = plain ? look : (key, make) => make(path);
+      const line = see(`line ${cut}`, path => {
+        const line = dash(path, pattern, offset), long = line.contours.reduce((sum, { knots }) => sum + knots.length, 0) > 500;
+        return long ? data(line, digits) : line;
+      });
+      const long = typeof line === "string";
+      const shape = long ? line : see(`outline ${pen} ${cut}`, () => data(outline(line, { width, cap, join }, 0.1 / scale), digits));
+      if (long) text += `<path d="${shape}" fill="none" ${use(stroke.paint, "stroke")} stroke-width="${width}"` +
+        ` stroke-linecap="${cap}" stroke-linejoin="${join}" stroke-miterlimit="10"/>`;
+      else if (shape) text += `<path d="${shape}" ${use(stroke.paint, "fill")}/>`;
+    }
+    return text;
+  }).join("");
+  const x = width / 2 - scale * center[0], y = height / 2 + scale * center[1];
+  return (defs.length ? `<defs>${defs.join("")}</defs>` : "") + `<g transform="matrix(${scale} 0 0 ${-scale} ${x} ${y})">${shapes}</g>`;
+}

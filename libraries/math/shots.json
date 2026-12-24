@@ -1,0 +1,45 @@
+{
+  "math": {
+    "mod": {"config": {"op": "mod"}, "inputs": {"a": 13, "b": 12}},
+    "sqrt": {"config": {"op": "sqrt"}, "inputs": {"a": 16}},
+    "divide-by-zero": {"config": {"op": "divide"}, "inputs": {"a": 5, "b": 0}},
+    "missing-b": {"config": {"op": "subtract"}, "inputs": {"a": 5}},
+    "unused-b": {"config": {"op": "round"}, "inputs": {"a": -12.75, "b": 4}},
+    "long": {"config": {"op": "multiply"}, "inputs": {"a": -1234567.891, "b": 0.00001234}}
+  },
+  "trig": {
+    "wired": {"inputs": {"value": 2.2}},
+    "tan-degrees": {"config": {"function": "tan", "unit": "Degrees"}, "inputs": {"value": 60}}
+  },
+  "clamp": {
+    "wired": {"inputs": {"value": 0.35}},
+    "above": {"inputs": {"value": 1.4}},
+    "below": {"inputs": {"value": -20, "min": -10, "max": 10}},
+    "reversed": {"inputs": {"value": 25}, "config": {"min": 100, "max": 0}},
+    "long": {"inputs": {"value": -1234567.891}, "config": {"min": -2000000, "max": -0.00001234}}
+  },
+  "remap": {
+    "wired": {"inputs": {"value": 0.35}, "config": {"toLow": -90, "toHigh": 90}},
+    "beyond": {"inputs": {"value": 1.12}, "config": {"toHigh": 100}},
+    "reversed": {"inputs": {"value": 0.25}, "config": {"toLow": 1, "toHigh": -1}},
+    "constant": {"inputs": {"value": 0.5}, "config": {"toLow": 1}},
+    "wired-range": {"inputs": {"value": 0.5, "toLow": -90, "toHigh": 360}},
+    "long": {"inputs": {"value": -1234567.891}, "config": {"toLow": -0.00001234, "toHigh": 98765432.1}},
+    "legacy": {"inputs": {"value": 1.5}, "config": {"legacy": true, "fromHigh": 2, "toLow": -90, "toHigh": 90}},
+    "legacy-wired": {"inputs": {"value": 3, "fromHigh": 2, "clamp": true}, "config": {"legacy": true, "toHigh": 100}}
+  },
+  "compare": {
+    "greater": {"inputs": {"a": 3, "b": 2}},
+    "less": {"config": {"op": "≤"}, "inputs": {"a": -1, "b": 4}}
+  },
+  "equals": {
+    "same": {"inputs": {"a": 4, "b": 4}},
+    "different": {"inputs": {"a": "yes", "b": "no"}}
+  },
+  "logic": {
+    "or": {"config": {"op": "OR"}, "inputs": {"a": false, "b": false}},
+    "not": {"config": {"op": "NOT"}, "inputs": {"a": false}},
+    "true": {"inputs": {"a": true, "b": true}},
+    "xor": {"config": {"op": "XOR"}, "inputs": {"a": true, "b": false}}
+  }
+}

@@ -1,0 +1,260 @@
+export function number() {
+  return "number";
+}
+export function boolean() {
+  return "boolean";
+}
+export function string() {
+  return "string";
+}
+
+export function input(shape, value) {
+  return { input: shape, value };
+}
+
+export function role(name, port) {
+  if (!["required", "override", "optional"].includes(name))
+    throw TypeError("role must be required, override or optional");
+  return { role: name, port };
+}
+
+export function any() {
+  return "any";
+}
+
+export function components(...names) {
+  return { components: names };
+}
+
+export function rgb() {
+  return components("r", "g", "b");
+}
+
+export const dimension = (() => {
+  let next = 0;
+  return function dimension() {
+    return Object.freeze({ dimension: ++next });
+  };
+})();
+
+export function isDimension(value) {
+  return (
+    Number.isSafeInteger(value?.dimension) &&
+    value.dimension > 0 &&
+    value.dimension <= 0xffffffff &&
+    Object.keys(value).length === 1
+  );
+}
+
+export function texture(options = {}) {
+  return { texture: { format: "rgba8", width: "*", height: "*", ...options } };
+}
+
+export function audio(options = {}) {
+  return { audio: { channels: "*", sampleRate: "*", frames: "*", ...options } };
+}
+
+export function mesh(attributes) {
+  return { mesh: attributes };
+}
+
+export function array(items, length = "*") {
+  if (
+    length !== "*" &&
+    !isDimension(length) &&
+    (!Number.isInteger(length) || length < 0 || length > 0xffffffff)
+  ) {
+    throw new RangeError('array length must be "*" or a non-negative integer up to 4294967295');
+  }
+  return { length, items };
+}
+
+export function vector(length) {
+  if (arguments.length === 0) return array(number());
+  if (isDimension(length)) return array(number(), length);
+  if (!Number.isInteger(length) || length < 0 || length > 0xffffffff) {
+    throw new RangeError("vector length must be a non-negative integer up to 4294967295");
+  }
+  return array(number(), length);
+}
+
+export function variadic(shape, options = {}) {
+  return { variadic: shape, ...options };
+}
+
+export function struct(fields) {
+  return { fields };
+}
+export function tuple(...items) {
+  return { tuple: items };
+}
+export function optional(shape) {
+  return { optional: shape };
+}
+export function literal(value) {
+  if (value !== null && !["boolean", "string"].includes(typeof value) && !Number.isFinite(value)) {
+    throw new TypeError("literal requires a finite number, boolean, string or null");
+  }
+  return { literal: value };
+}
+export function union(...shapes) {
+  if (!shapes.length) throw new TypeError("union requires at least one shape");
+  return { union: shapes };
+}
+
+function toolkit(name) {
+  const current = () => globalThis[Symbol.for("gemma.ui")][name];
+  return new Proxy(Object.create(null), {
+    get: (_, key) => current()[key],
+    has: (_, key) => key in current(),
+    ownKeys: () => Reflect.ownKeys(current()),
+    getOwnPropertyDescriptor(_, key) {
+      const field = Object.getOwnPropertyDescriptor(current(), key);
+      if (field) return { ...field, configurable: true };
+    },
+  });
+}
+
+export const ui = toolkit("ui");
+export const gp = toolkit("gp");
+export const instruments = toolkit("instruments");
+
+export function choice(...values) {
+  return union(...values.map(literal));
+}
+
+export function integer({ min = Number.MIN_SAFE_INTEGER, max = Number.MAX_SAFE_INTEGER } = {}) {
+  if (!Number.isSafeInteger(min) || !Number.isSafeInteger(max) || min > max)
+    throw RangeError("Invalid integer bounds");
+  const check = (n) => Number.isSafeInteger(n) && min <= n && n <= max;
+  check.message = `expected an integer from ${min} to ${max}`;
+  return check;
+}
+
+export function mapLength(shape, transform) {
+  if (shape.union) return union(...shape.union.map((item) => mapLength(item, transform)));
+  if (shape.literal === null) return shape;
+  const n = shape.tuple?.length ?? shape.length;
+  const members = shape.tuple && [...new Set(shape.tuple)];
+  const items = shape.items ?? (members?.length > 1 ? union(...members) : members?.[0] ?? number());
+  return array(items, typeof n === "number" ? transform(n) : "*");
+}
+
+export function transform(dimensions) {
+  if (dimensions !== 2 && dimensions !== 3) throw RangeError("A transform has 2 or 3 dimensions");
+  const names = ["x", "y", "z"].slice(0, dimensions);
+  return struct(Object.fromEntries([...names, "origin"].map(name => [name, vector(dimensions)])));
+}
+
+export const transforms = (() => {
+  const flat = t => t.z === undefined;
+  const lift = v => v.length === 2 ? [v[0], v[1], 0] : v;
+  const make = (axes, origin) => {
+    const [x, y, z, o] = [...axes, ...(axes.length === 2 ? [undefined] : []), origin].map(v => v?.map(n => n || 0));
+    return z ? { x, y, z, origin: o } : { x, y, origin: o };
+  };
+  const solid = t => flat(t) ? make([lift(t.x), lift(t.y), [0, 0, 1]], lift(t.origin)) : t;
+  const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+  const dot = (a, b) => a.reduce((sum, n, i) => sum + n * b[i], 0);
+
+  function turn(degrees) {
+    const angle = degrees % 360, quarter = angle / 90;
+    if (Number.isInteger(quarter)) {
+      const i = (quarter + 4) % 4;
+      return [[1, 0, -1, 0][i], [0, 1, 0, -1][i]];
+    }
+    return [Math.cos(angle * Math.PI / 180), Math.sin(angle * Math.PI / 180)];
+  }
+
+  function direction(t, v) {
+    if (flat(t) && v.length === 2)
+      return [t.x[0] * v[0] + t.y[0] * v[1], t.x[1] * v[0] + t.y[1] * v[1]];
+    const { x, y, z } = solid(t), [a, b, c] = lift(v);
+    return [0, 1, 2].map(i => x[i] * a + y[i] * b + z[i] * c);
+  }
+  function point(t, p) {
+    const moved = direction(t, p), origin = moved.length === 3 ? lift(t.origin) : t.origin;
+    return moved.map((n, i) => n + origin[i]);
+  }
+
+  function from({ position = [0, 0], rotation = 0, scale = 1, pivot = [0, 0] } = {}) {
+    const deep = typeof rotation !== "number" || position.length === 3 || pivot.length === 3 || scale.length === 3;
+    let axes;
+    if (deep) {
+      if (typeof rotation === "number") rotation = [0, 0, rotation];
+      if (scale.length === 2) scale = [...scale, 1];
+      const [[cx, sx], [cy, sy], [cz, sz]] = rotation.map(turn);
+      axes = [
+        [cz * cy, sz * cy, -sy],
+        [cz * sy * sx - sz * cx, sz * sy * sx + cz * cx, cy * sx],
+        [cz * sy * cx + sz * sx, sz * sy * cx - cz * sx, cy * cx],
+      ];
+    } else {
+      const [c, s] = turn(rotation);
+      axes = [[c, s], [-s, c]];
+    }
+    axes = axes.map((axis, i) => axis.map(n => n * (typeof scale === "number" ? scale : scale[i])));
+    const [p, v] = deep ? [lift(position), lift(pivot)] : [position, pivot];
+    const held = direction(make(axes, p), v);
+    return make(axes, p.map((n, i) => n + v[i] - held[i]));
+  }
+
+  function join(parent, child) {
+    const inner = flat(parent) ? child : solid(child);
+    const axes = [inner.x, inner.y, ...(flat(inner) ? [] : [inner.z])];
+    return make(axes.map(axis => direction(parent, axis)), point(parent, inner.origin));
+  }
+
+  function cofactors(t) {
+    if (flat(t)) return [[[t.y[1], -t.y[0]], [-t.x[1], t.x[0]]], t.x[0] * t.y[1] - t.x[1] * t.y[0]];
+    const rows = [cross(t.y, t.z), cross(t.z, t.x), cross(t.x, t.y)];
+    return [rows, dot(t.x, rows[0])];
+  }
+
+  function inverse(t) {
+    const [rows, volume] = cofactors(t);
+    const size = [t.x, t.y, ...(flat(t) ? [] : [t.z])].reduce((n, axis) => n * Math.hypot(...axis), 1);
+    if (!(Math.abs(volume) > 1e-12 * size)) return null;
+    const axes = rows.map((_, i) => rows.map(row => row[i] / volume));
+    return make(axes, rows.map(row => -dot(row, t.origin) / volume));
+  }
+
+  function normal(t, n) {
+    const both = flat(t) && n.length === 2, [rows, volume] = cofactors(both ? t : solid(t));
+    const v = both ? n : lift(n), sign = volume < 0 ? -1 : 1;
+    const turned = v.map((_, i) => rows.reduce((sum, row, j) => sum + sign * row[i] * v[j], 0));
+    const length = Math.hypot(...turned);
+    return turned.map(c => (length ? c / length : 0) || 0);
+  }
+
+  function rotation(t) {
+    const unit = v => { const n = Math.hypot(...v); return n > 0 ? v.map(c => c / n) : null; };
+    if (flat(t)) {
+      const x = unit(t.x) ?? unit([t.y[1], -t.y[0]]) ?? [1, 0];
+      return make([x, [-x[1], x[0]]], [0, 0]);
+    }
+    const x = unit(t.x) ?? unit(cross(t.y, t.z)) ?? [1, 0, 0];
+    const across = v => unit(v.map((n, i) => n - dot(v, x) * x[i]));
+    const y = across(t.y) ?? across(cross(t.z, x)) ?? across([0, 1, 0]) ?? [0, 0, 1];
+    return make([x, y, cross(x, y)], [0, 0, 0]);
+  }
+
+  function matrix(t) {
+    const { x, y, z, origin } = solid(t);
+    return [...x, 0, ...y, 0, ...z, 0, ...origin, 1];
+  }
+
+  const identity = dimensions => from(dimensions === 3 ? { rotation: [0, 0, 0] } : {});
+  return Object.freeze({ identity, from, join, inverse, solid, point, direction, normal, rotation, matrix });
+})();
+
+const media = () => globalThis[Symbol.for("gemma.media")];
+
+export const createTexture = (...args) => media().createTexture(...args);
+export const createAudio = (...args) => media().createAudio(...args);
+export const createMesh = (...args) => media().createMesh(...args);
+export const readBuffer = (...args) => media().readBuffer(...args);
+export const mediaError = (...args) => media().mediaError(...args);
+export const textureFromPixels = (...args) => media().textureFromPixels(...args);
+export const texturePixels = (...args) => media().texturePixels(...args);
+export const equalValues = (...args) => media().equalValues(...args);

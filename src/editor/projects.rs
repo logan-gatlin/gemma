@@ -1,0 +1,539 @@
+pub(super) mod home;
+
+use super::sources::Paths;
+use serde::Deserialize;
+use std::{
+    collections::{BTreeMap, HashSet},
+    ffi::OsStr,
+    fs,
+    io::{self, Read, Write as _},
+    path::{Path, PathBuf},
+    sync::Mutex,
+    time::{Duration, Instant},
+};
+
+const USUAL: &str = "workspace.json";
+
+const DEPTH: usize = 3;
+const FOLDERS: usize = 1500;
+const FILES: usize = 160;
+const TIME: Duration = Duration::from_millis(1500);
+const SIZE: u64 = 16 << 20;
+const MEMORY: usize = 60;
+const RECENT: usize = 24;
+
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct Project {
+    pub path: PathBuf,
+    pub title: String,
+    pub origin: Option<String>,
+}
+
+fn stem(path: &Path) -> String {
+    let own = path.file_name().is_none_or(|name| name != USUAL);
+    let name = if own {
+        path.file_stem()
+    } else {
+        path.parent().and_then(Path::file_name)
+    };
+    name.or(path.file_name())
+        .unwrap_or_default()
+        .to_string_lossy()
+        .into_owned()
+}
+
+pub(super) fn title(path: &Path) -> String {
+    let name: Vec<char> = stem(path).chars().collect();
+    let digit = |at: Option<usize>| {
+        at.and_then(|at| name.get(at))
+            .is_some_and(char::is_ascii_digit)
+    };
+    let mut plain = String::new();
+    for (i, &c) in name.iter().enumerate() {
+        let number = c == '-' && digit(i.checked_sub(1)) && digit(Some(i + 1));
+        plain.push(if c == '_' || c == '-' && !number {
+            ' '
+        } else {
+            c
+        });
+    }
+    let plain = plain.split_whitespace().collect::<Vec<_>>().join(" ");
+    let mut letters = plain.chars();
+    match letters.next() {
+        Some(first) => first.to_uppercase().chain(letters).collect(),
+        None => name.into_iter().collect(),
+    }
+}
+
+#[derive(Deserialize)]
+struct Head {
+    version: u32,
+    graph: Nodes,
+}
+
+#[derive(Deserialize)]
+struct Nodes {
+    nodes: Vec<serde::de::IgnoredAny>,
+}
+
+fn worth_showing(path: &Path) -> bool {
+    let data = fs::metadata(path);
+    if !data.is_ok_and(|data| data.is_file() && data.len() <= SIZE) {
+        return false;
+    }
+    let read = || -> io::Result<bool> {
+        let mut file = fs::File::open(path)?;
+        let mut start = Vec::new();
+        Read::by_ref(&mut file).take(4096).read_to_end(&mut start)?;
+        let has = |word: &[u8]| start.windows(word.len()).any(|part| part == word);
+        if !has(b"\"version\"") || !has(b"\"graph\"") {
+            return Ok(false);
+        }
+        let all = io::BufReader::new(io::Cursor::new(start).chain(file));
+        let head: Head = serde_json::from_reader(all)?;
+        Ok(head.version == 1 && !head.graph.nodes.is_empty())
+    };
+    read().unwrap_or(false)
+}
+
+fn skipped(name: &str) -> bool {
+    name.starts_with('.') || matches!(name, "node_modules" | "target" | "dist" | "build")
+}
+
+struct Search {
+    seen: HashSet<PathBuf>,
+    found: Vec<PathBuf>,
+    folders: usize,
+    end: Instant,
+    all: bool,
+}
+
+impl Search {
+    fn new() -> Self {
+        Self {
+            seen: HashSet::new(),
+            found: vec![],
+            folders: 0,
+            end: Instant::now() + TIME,
+            all: false,
+        }
+    }
+
+    fn over(&self) -> bool {
+        self.folders >= FOLDERS || self.found.len() >= FILES || Instant::now() > self.end
+    }
+
+    fn folder(&mut self, root: &Path, depth: usize) {
+        let mut level = vec![root.to_owned()];
+        for depth in (0..=depth).rev() {
+            let mut below = vec![];
+            for folder in std::mem::take(&mut level) {
+                if self.over() {
+                    return;
+                }
+                if !self.seen.insert(folder.clone()) {
+                    continue;
+                }
+                self.folders += 1;
+                let named = folder == root || folder.join(USUAL).is_file();
+                let Ok(entries) = fs::read_dir(&folder) else {
+                    continue;
+                };
+                for entry in entries.flatten().take(4 * FOLDERS) {
+                    if self.over() {
+                        return;
+                    }
+                    let (Ok(kind), name) = (entry.file_type(), entry.file_name()) else {
+                        continue;
+                    };
+                    let name = name.to_string_lossy();
+                    if kind.is_dir() {
+                        if depth > 0 && !skipped(&name) {
+                            below.push(entry.path());
+                        }
+                    } else if (name == USUAL || named && name.ends_with(".json"))
+                        && !name.starts_with('.')
+                        && (self.all && name == USUAL || worth_showing(&entry.path()))
+                    {
+                        self.found.push(entry.path());
+                    }
+                }
+            }
+            below.sort();
+            level = below;
+        }
+    }
+}
+
+fn everybodys(folder: &Path) -> bool {
+    let home = dirs::home_dir().and_then(|home| home.canonicalize().ok());
+    folder.parent().is_none()
+        || folder == std::env::temp_dir()
+        || home.is_some_and(|home| home.starts_with(folder))
+}
+
+fn near(file: Option<&Path>, start: &Path) -> Vec<PathBuf> {
+    let mut search = Search::new();
+    let own = file.and_then(Path::parent);
+    let mut roots = vec![];
+    if let Some(folder) = own {
+        roots.push((folder.to_owned(), 1));
+        let outer = file.into_iter().flat_map(Path::ancestors).skip(1);
+        let outer = outer.take_while(|dir| {
+            let name = dir.file_name().unwrap_or_default().to_string_lossy();
+            !everybodys(dir) && !skipped(&name)
+        });
+        let outer = outer.filter(|dir| Paths::around(&dir.join(USUAL)).as_deref() == Some(*dir));
+        roots.extend(outer.last().map(|dir| (dir.to_owned(), DEPTH)));
+        if !folder.join(".git").exists() {
+            roots.extend(folder.parent().map(|dir| (dir.to_owned(), 1)));
+        }
+    }
+    roots.push((start.to_owned(), DEPTH));
+    let home = home::folder();
+    roots.retain(|(root, _)| !home.as_ref().is_some_and(|home| root.starts_with(home)));
+    roots.sort_by_key(|(_, depth)| std::cmp::Reverse(*depth));
+    for (root, depth) in roots {
+        if !everybodys(&root) {
+            search.folder(&root, depth);
+        }
+    }
+    search.found
+}
+
+fn stored() -> Vec<PathBuf> {
+    let mut search = Search::new();
+    search.all = true;
+    if let Some(folder) = home::folder() {
+        search.folder(&folder, DEPTH);
+    }
+    search.found
+}
+
+pub(super) fn find(current: Option<&Path>, start: &Path) -> Vec<Project> {
+    list(current, recent(), stored(), near(current, start))
+}
+
+fn list(
+    current: Option<&Path>,
+    recent: Vec<PathBuf>,
+    mut stored: Vec<PathBuf>,
+    mut near: Vec<PathBuf>,
+) -> Vec<Project> {
+    stored.sort_by_cached_key(|path| stem(path).to_lowercase());
+    near.sort_by_cached_key(|path| stem(path).to_lowercase());
+    let recent = recent.into_iter().filter(|path| path.is_file());
+    let known = current.map(Path::to_owned).into_iter().chain(recent);
+    let mut seen = HashSet::new();
+    let mut new = |path: &PathBuf| seen.insert(path.canonicalize().unwrap_or(path.clone()));
+    let mut paths: Vec<PathBuf> = known.filter(&mut new).take(RECENT + 1).collect();
+    paths.extend(stored.into_iter().chain(near).filter(&mut new));
+    let titles: Vec<_> = paths.iter().map(|path| title(path)).collect();
+    let mut twins: BTreeMap<&str, Vec<usize>> = BTreeMap::new();
+    for (at, title) in titles.iter().enumerate() {
+        twins.entry(title).or_default().push(at);
+    }
+    let mut names = vec![None; paths.len()];
+    for twins in twins.into_values().filter(|twins| twins.len() > 1) {
+        let own: Vec<&Path> = twins.iter().map(|&at| &*paths[at]).collect();
+        for (at, name) in twins.into_iter().zip(origins(&own)) {
+            names[at] = Some(name);
+        }
+    }
+    let named = paths.into_iter().zip(titles).zip(names);
+    named
+        .map(|((path, title), origin)| Project {
+            path,
+            title,
+            origin,
+        })
+        .collect()
+}
+
+fn origins(paths: &[&Path]) -> Vec<String> {
+    let usual = |path: &Path| usize::from(path.file_name().is_some_and(|name| name == USUAL));
+    let folders: Vec<Vec<_>> = paths
+        .iter()
+        .map(|path| {
+            let above = path.ancestors().skip(1 + usual(path));
+            above.filter_map(Path::file_name).collect()
+        })
+        .collect();
+    let ways: Vec<_> = (0..paths.len())
+        .map(|at| {
+            let own = &folders[at];
+            (1..=own.len()).map(|n| &own[..n]).find(|way| {
+                let mut others = folders.iter().enumerate().filter(|(i, _)| *i != at);
+                others.all(|(_, other)| !other.starts_with(way))
+            })
+        })
+        .collect();
+    let whole = |parts: &[&OsStr]| {
+        let path: PathBuf = parts.iter().rev().collect();
+        path.display().to_string()
+    };
+    let last = |at: usize| ways[at].and_then(<[_]>::last);
+    (0..paths.len())
+        .map(|at| match (ways[at], last(at)) {
+            (Some(way), Some(name)) => {
+                if (0..paths.len()).any(|i| i != at && last(i) == Some(name)) {
+                    whole(way)
+                } else {
+                    name.to_string_lossy().into_owned()
+                }
+            }
+            _ => {
+                let path = paths[at];
+                let mut parents = path.ancestors().skip(1 + usual(path));
+                let name = parents.find_map(|parent| {
+                    let tail = path.strip_prefix(parent).ok()?;
+                    let mut others = (0..paths.len()).filter(|&i| i != at && ways[i].is_none());
+                    others.all(|i| !paths[i].ends_with(tail)).then_some(tail)
+                });
+                name.unwrap_or(path).display().to_string()
+            }
+        })
+        .collect()
+}
+
+pub(super) fn matches(project: &Project, query: &str) -> bool {
+    let mut names: Vec<_> = (project.path.iter().rev().take(3))
+        .map(|part| part.to_string_lossy().to_lowercase())
+        .collect();
+    names.push(project.title.to_lowercase());
+    names.extend(project.origin.as_ref().map(|name| name.to_lowercase()));
+    query
+        .to_lowercase()
+        .split_whitespace()
+        .all(|word| names.iter().any(|name| name.contains(word)))
+}
+
+static WRITING: Mutex<()> = Mutex::new(());
+
+fn memory() -> Option<PathBuf> {
+    let folder = dirs::state_dir().or_else(dirs::data_local_dir)?;
+    Some(folder.join("gemma/recent.json"))
+}
+
+fn remembered(list: &Path) -> Vec<PathBuf> {
+    let text = fs::read(list).unwrap_or_default();
+    serde_json::from_slice(&text).unwrap_or_default()
+}
+
+pub(super) fn last() -> Option<PathBuf> {
+    let home = home::folder()?;
+    let mut recent = recent().into_iter();
+    recent.find(|path| path.starts_with(&home) && path.is_file())
+}
+
+fn recent() -> Vec<PathBuf> {
+    memory().map_or(vec![], |list| remembered(&list))
+}
+
+pub(super) fn visit(path: &Path) {
+    let short_lived = [std::env::temp_dir(), "/tmp".into(), "/var/tmp".into()];
+    if !short_lived.iter().any(|dir| path.starts_with(dir))
+        && let Some(list) = memory()
+    {
+        let _ = remember(&list, path);
+    }
+}
+
+fn remember(list: &Path, path: &Path) -> io::Result<()> {
+    let _alone = WRITING.lock();
+    let mut paths = remembered(list);
+    if paths.first().is_some_and(|first| first == path) {
+        return Ok(());
+    }
+    paths.retain(|old| old != path);
+    paths.insert(0, path.to_owned());
+    paths.truncate(MEMORY);
+    let text = serde_json::to_vec_pretty(&paths)?;
+    let folder = list.parent().unwrap_or(list);
+    fs::create_dir_all(folder)?;
+    let mut file = tempfile::NamedTempFile::new_in(folder)?;
+    file.write_all(&text)?;
+    file.persist(list)?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const WORKSPACE: &str = r#"{"version": 1, "graph": {"nodes": [{"id": "a", "kind": "b"}]}}"#;
+
+    fn folder() -> (tempfile::TempDir, PathBuf) {
+        let folder = tempfile::tempdir_in("target").unwrap();
+        let root = folder.path().canonicalize().unwrap();
+        (folder, root)
+    }
+
+    fn put(root: &Path, file: &str, text: &str) -> PathBuf {
+        let path = root.join(file);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(&path, text).unwrap();
+        path
+    }
+
+    #[test]
+    fn a_title_comes_from_the_folder_or_from_a_name_of_its_own() {
+        for (path, name) in [
+            ("/p/figure-2-9/workspace.json", "Figure 2-9"),
+            ("/p/trim-path/workspace.json", "Trim path"),
+            ("/p/wheel/night_ride.json", "Night ride"),
+            ("/p/Été/workspace.json", "Été"),
+            ("/p/--/workspace.json", "--"),
+            ("/workspace.json", "Workspace.json"),
+        ] {
+            assert_eq!(title(Path::new(path)), name, "{path}");
+        }
+    }
+
+    #[test]
+    fn the_search_finds_workspaces_and_leaves_other_files_and_folders_alone() {
+        let (_folder, root) = folder();
+        let own = put(&root, "workspace.json", WORKSPACE);
+        put(&root, "package.json", r#"{"name": "songs"}"#);
+        let copy = put(&root, "night.json", WORKSPACE);
+        let deep = put(&root, "songs/wheel/workspace.json", WORKSPACE);
+        for (file, text) in [
+            ("src/starter.json", WORKSPACE),
+            ("songs/wheel/graph.json", r#"{"version": 1, "nodes": []}"#),
+            (
+                "songs/empty/workspace.json",
+                r#"{"version": 1, "graph": {"nodes": []}}"#,
+            ),
+            (
+                "songs/later/workspace.json",
+                r#"{"version": 9, "graph": {"nodes": [1]}}"#,
+            ),
+            (
+                "songs/broken/workspace.json",
+                r#"{"version": 1, "graph": {"nodes": ["#,
+            ),
+            ("node_modules/x/workspace.json", WORKSPACE),
+            ("target/x/workspace.json", WORKSPACE),
+            (".trash/x/workspace.json", WORKSPACE),
+            ("a/b/c/d/workspace.json", WORKSPACE),
+        ] {
+            put(&root, file, text);
+        }
+        for start in [&own, &deep] {
+            let mut found = near(Some(start), &root);
+            found.sort();
+            assert_eq!(found, [copy.clone(), deep.clone(), own.clone()]);
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_circle_of_links_ends_and_names_no_file_twice() {
+        let (_folder, root) = folder();
+        let own = put(&root, "songs/one/workspace.json", WORKSPACE);
+        std::os::unix::fs::symlink(&root, root.join("songs/again")).unwrap();
+        assert_eq!(near(Some(&own), &root), std::slice::from_ref(&own));
+    }
+
+    #[test]
+    fn the_present_file_is_first_and_nothing_is_listed_twice() {
+        let (_folder, root) = folder();
+        let file = |name: &str| put(&root, name, WORKSPACE);
+        let own = file("workspace.json");
+        let (wheel, sweep) = (
+            file("a/wheel/workspace.json"),
+            file("b/sweep/workspace.json"),
+        );
+        let old = file("old/workspace.json");
+        let all = list(
+            Some(&own),
+            vec![old.clone(), root.join("gone.json"), own.clone()],
+            vec![wheel.clone()],
+            vec![wheel.clone(), sweep.clone(), old.clone(), own.clone()],
+        );
+        let paths: Vec<_> = all.into_iter().map(|project| project.path).collect();
+        assert_eq!(paths, [own, old, wheel, sweep]);
+    }
+
+    #[test]
+    fn projects_with_one_title_name_the_folder_that_differs() {
+        let (_folder, root) = folder();
+        let file = |name: &str| put(&root, name, WORKSPACE);
+        let recent = vec![
+            file("may/songs/wheel/workspace.json"),
+            file("june/songs/wheel/workspace.json"),
+            file("july/wheel.json"),
+            file("july/other.json"),
+        ];
+        let all = list(None, recent, vec![], vec![]);
+        let origins: Vec<_> = all.iter().map(|p| p.origin.as_deref()).collect();
+        assert_eq!(origins, [Some("may"), Some("june"), Some("july"), None]);
+        assert!(matches(&all[0], "MAY wheel") && !matches(&all[1], "may wheel"));
+    }
+
+    #[test]
+    fn no_two_projects_have_one_title_and_one_origin() {
+        let origins = |paths: &[&str]| {
+            let paths: Vec<_> = paths.iter().map(Path::new).collect();
+            origins(&paths).join(" | ").replace('\\', "/")
+        };
+        assert_eq!(
+            origins(&[
+                "/may/songs/wheel/workspace.json",
+                "/june/songs/wheel/workspace.json",
+                "/june/wheel.json",
+            ]),
+            "may | june/songs | june"
+        );
+        assert_eq!(
+            origins(&["/art/wheel.json", "/art/wheel/workspace.json"]),
+            "wheel.json | wheel/workspace.json"
+        );
+        assert_eq!(
+            origins(&["/art/wheel.json", "/old/art/wheel.json"]),
+            "wheel.json | old"
+        );
+        assert_eq!(
+            origins(&[
+                "/may/wheel.json",
+                "/may/wheel/workspace.json",
+                "/june/wheel.json",
+                "/june/wheel/workspace.json",
+            ]),
+            "may/wheel.json | may/wheel/workspace.json | june/wheel.json | june/wheel/workspace.json"
+        );
+    }
+
+    #[test]
+    fn a_large_folder_does_not_break_the_limits() {
+        let (_folder, root) = folder();
+        for i in 0..FILES + 40 {
+            put(&root, &format!("{i}.json"), WORKSPACE);
+        }
+        put(&root, "below/workspace.json", WORKSPACE);
+        let mut search = Search::new();
+        search.folder(&root, 1);
+        assert_eq!(search.found.len(), FILES);
+        let mut search = Search::new();
+        search.end = Instant::now();
+        search.folder(&root, 1);
+        assert!(search.found.is_empty());
+    }
+
+    #[test]
+    fn the_last_file_comes_first_and_the_list_stays_short() {
+        let (_folder, root) = folder();
+        let list = root.join("state/recent.json");
+        let file = |n: usize| PathBuf::from(format!("/w/{n}.json"));
+        for n in (0..MEMORY + 5).chain([MEMORY, MEMORY]) {
+            remember(&list, &file(n)).unwrap();
+        }
+        let paths = remembered(&list);
+        assert_eq!(paths.len(), MEMORY);
+        assert_eq!(paths[..2], [file(MEMORY), file(MEMORY + 4)]);
+        fs::write(&list, "{").unwrap();
+        assert!(remembered(&list).is_empty());
+        remember(&list, &file(1)).unwrap();
+        assert_eq!(remembered(&list), [file(1)]);
+    }
+}

@@ -1,0 +1,273 @@
+function exponent(value, places) {
+  return value.toExponential(places).replace("e+", "e");
+}
+
+function decimal(value, { digits = 6, places = 3, compact = false } = {}) {
+  if (!Number.isInteger(places) || places < 0 || places > 100) throw RangeError("Invalid decimal precision");
+  if (value === 0) value = 0;
+  const magnitude = Math.abs(value);
+  if (places === 0 || magnitude === 0 || magnitude >= 10 ** -places) {
+    for (let precision = places; precision >= 0; precision--) {
+      const candidate = value.toFixed(precision);
+      if (!candidate.includes("e") && candidate.replace(".", "").length <= digits)
+        return compact ? String(Number(candidate)) : candidate;
+    }
+  }
+  return exponent(value, Math.max(0, Math.min(places, digits - 5)));
+}
+
+function adaptiveRate(initial, floor) {
+  const target = Math.abs(initial) / 200;
+  if (target <= floor) return floor;
+  const base = 10 ** Math.floor(Math.log10(target));
+  const n = target / base;
+  return Math.max(floor, base * (n < 1.5 ? 1 : n < 3.5 ? 2 : n < 7.5 ? 5 : 10));
+}
+
+function calibratedScrub(initial, pixels, rate) {
+  const unit = 10 ** Math.max(0, Math.ceil(Math.log10(32 / rate)));
+  const way = pixels * rate * unit, ticks = Math.sign(way) * Math.round(Math.abs(way));
+  if (!Number.isFinite(unit) || !Number.isFinite(ticks)) return initial + pixels * rate;
+  const start = Math.round(initial * unit);
+  return start / unit === initial ? (start + ticks) / unit : initial + ticks / unit;
+}
+
+function increment({ step, min, max, integer }) {
+  return step ?? (integer ? 1 : min != null && max != null ? (max - min) / 100 : 0.1);
+}
+
+function parseScalar(text) {
+  if (!/^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(text.trim())) return NaN;
+  return Number(text);
+}
+
+numberProfiles.default = {
+  format: (value, options) => ({
+    text: options?.precise ? String(value) : decimal(value, options), edit: String(value),
+  }),
+  parse: parseScalar,
+  step: (value, direction, options) => value + direction * increment(options),
+  scrub(initial, pixels, fine, options) {
+    const floor = increment(options) / (options.integer ? 8 : 4);
+    const calibrated = options.step != null || (options.min != null && options.max != null);
+    const rate = calibrated ? floor : adaptiveRate(initial, floor), scale = rate / (fine ? 10 : 1);
+    return rate > floor ? initial + Math.sign(pixels) * Math.round(Math.abs(pixels)) * scale
+      : calibratedScrub(initial, pixels, scale);
+  },
+};
+numberProfiles.integer = {
+  ...numberProfiles.default,
+  format(value, { digits = 10, precise } = {}) {
+    if (!Number.isInteger(value)) return numberProfiles.default.format(value, { digits, precise });
+    const raw = String(value);
+    const fits = !raw.includes("e") && raw.length <= digits;
+    const text = precise || fits ? raw : exponent(value, Math.max(0, Math.min(6, digits - 5)));
+    return { text, edit: raw };
+  },
+};
+numberProfiles.scientific = {
+  ...numberProfiles.default,
+  format: (value, { places = 3 } = {}) => ({ text: exponent(value, places), edit: String(value) }),
+};
+function shiftDecimal(token, amount) {
+  const [base, power = 0] = token.split(/e/i);
+  return base + "e" + (Number(power) + amount);
+}
+
+numberProfiles.percentage = {
+  format(value, options = {}) {
+    const shifted = shiftDecimal(String(value), 2);
+    const scaled = Number(shifted);
+    const edit = Number.isFinite(scaled) && Number(shiftDecimal(String(scaled), -2)) === value
+      ? String(scaled) : shifted;
+    const text = Number.isFinite(scaled) ? decimal(scaled, { places: 1, ...options })
+      : shiftDecimal(exponent(value, 2), 2);
+    return { text, edit, unit: "%" };
+  },
+  parse(text) {
+    const token = text.trim().replace(/%$/, "").trim();
+    return Number.isNaN(parseScalar(token)) ? NaN : Number(shiftDecimal(token, -2));
+  },
+  step: (value, direction) => value + direction / 100,
+  scrub: (initial, pixels, fine) => calibratedScrub(initial, pixels, 1 / (fine ? 4000 : 400)),
+};
+
+const durationUnits = [["d", 86400000], ["h", 3600000], ["min", 60000], ["s", 1000], ["ms", 1]];
+function parseTime(text, defaultScale, storageScale) {
+  const match = /^([+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?)\s*([a-z]+)?$/i.exec(text.trim());
+  if (!match) return NaN;
+  const suffix = match[2]?.toLowerCase();
+  const unit = suffix === "m" ? "min" : suffix;
+  const scale = unit ? durationUnits.find(([name]) => name === unit)?.[1] : defaultScale;
+  const value = Number(match[1]);
+  return scale < storageScale ? value / (storageScale / scale) : value * (scale / storageScale);
+}
+
+numberProfiles.clock = {
+  ...numberProfiles.default,
+  hint: "Enter a time, for example 1.5s or 1:30.",
+  scrub(initial, pixels, fine, options) {
+    if (pixels === 0) return initial;
+    const seconds = numberProfiles.default.scrub(initial, pixels, fine, options);
+    const ms = Math.round(Math.abs(seconds) * 1000);
+    return ms >= 360000000 ? seconds : Math.sign(seconds) * ms / 1000;
+  },
+  format(value) {
+    const ms = Math.round(Math.abs(value) * 1000);
+    if (ms >= 360000000 || (value !== 0 && Math.abs(value) < 0.001))
+      return { text: decimal(value, { digits: 11, places: 6, compact: true }), edit: String(value), unit: "s" };
+    const pair = n => String(Math.floor(n)).padStart(2, "0");
+    const sign = value < 0 ? "-" : "";
+    const time = [ms / 3600000, ms / 60000 % 60, ms / 1000 % 60].map(pair).join(":");
+    const text = sign + time + "." + String(ms % 1000).padStart(3, "0");
+    return { text, edit: ms / 1000 === Math.abs(value) ? text : String(value) };
+  },
+  parse(text) {
+    const token = text.trim();
+    if (!token.includes(":")) return parseTime(token, 1000, 1000);
+    const parts = /^([+-]?)(?:(\d+):)?(\d+):([0-5]?\d)(\.\d+)?$/.exec(token);
+    if (!parts || (parts[2] && Number(parts[3]) >= 60)) return NaN;
+    const seconds = Number(parts[2] ?? 0) * 3600 + Number(parts[3]) * 60 + Number(parts[4]);
+    return Number(parts[1] + seconds + (parts[5] ?? ""));
+  },
+};
+
+numberProfiles.duration = (() => {
+  const unitFor = value => durationUnits.find(([, scale]) => Math.abs(value) >= scale) ?? durationUnits.at(-1);
+  return {
+    hint: "Enter a time, for example 250ms or 1.5s.",
+    format(value, options = {}) {
+      const [unit, scale] = unitFor(value);
+      if (!Number.isSafeInteger(value)) {
+        const scaled = value / scale;
+        const edit = scaled * scale === value ? String(scaled) : value + "ms";
+        return { text: decimal(scaled, options), edit, unit };
+      }
+      for (let places = 0; places <= 8; places++) {
+        const n = Number((value / scale).toFixed(places));
+        if (Math.round(n * scale) === value) {
+          const edit = n * scale === value || options.integer || options.type === "integer" ? String(n) : value + "ms";
+          return { text: String(n), edit, unit };
+        }
+      }
+      return { text: String(value), unit: "ms" };
+    },
+    parse(text, current) {
+      return parseTime(text, unitFor(current)[1], 1);
+    },
+    step(value, direction) {
+      return value + direction * Math.max(1, unitFor(value)[1] / 10);
+    },
+    scrub(initial, pixels, fine) {
+      const scale = unitFor(initial)[1];
+      const floor = scale === 1 ? 1 / 8 : 0.005;
+      const rate = adaptiveRate(initial / scale, floor);
+      const step = scale * rate / (fine ? 10 : 1);
+      return rate > floor || scale > 1 ? initial + Math.sign(pixels) * Math.round(Math.abs(pixels)) * step
+        : calibratedScrub(initial, pixels, step);
+    },
+  };
+})();
+
+function formatNumber(profile = "default", value, options = {}) {
+  if (!Number.isFinite(value)) return { text: "—", edit: "", unit: "" };
+  const rules = numberProfiles[profile];
+  if (!rules) throw TypeError("Unknown number format " + profile);
+  const { text, edit = text, unit = options.unit ?? "" } = rules.format(value, options);
+  if ([text, edit, unit].some(token => typeof token !== "string"))
+    throw TypeError("Expected text, edit and unit strings");
+  return { text, edit, unit };
+}
+
+function formatField(profile, value, options, live = false) {
+  return formatNumber(profile, value, {
+    ...options, compact: !live, places: live ? 3 : 4, digits: options.precise ? 16 : 8,
+  });
+}
+
+function numberCells(text) {
+  return text.length - (text.includes(".") ? 0.5 : 0);
+}
+
+function inlineNumberEntry(draft, capture) {
+  const { text, selected } = draft;
+  const [anchor, head] = draft.selection ?? [selected ? 0 : text.length, text.length];
+  return {
+    ...draft,
+    window(limit, dots = true) {
+      let offset = 0;
+      const glyphs = Array.from(text, ch => {
+        const index = offset;
+        offset += ch.length;
+        return { ch, index };
+      });
+      if (glyphs.length <= limit) return { glyphs, end: text.length };
+      const cursor = glyphs.findIndex(glyph => glyph.index >= head);
+      const start = cursor < 0 ? glyphs.length - limit
+        : Math.max(0, Math.min(glyphs.length - limit, cursor - Math.floor(limit * 0.7)));
+      const run = glyphs.slice(start, start + limit), end = glyphs[start + limit]?.index ?? text.length;
+      if (dots && start) run[0] = { ch: "…", index: 0 };
+      if (dots && end < text.length) run[limit - 1].ch = "…";
+      return { glyphs: run, end: dots ? text.length : end };
+    },
+    mark(stops) {
+      capture(stops);
+      const x = index => (stops.find(([offset]) => offset >= index) ?? stops.at(-1))[1];
+      return [x(Math.min(anchor, head)), x(Math.max(anchor, head))];
+    },
+  };
+}
+
+function paintNumber(p, value, options = {}) {
+  const { format = "default", x = 0, y = p.height / 2, width = p.width,
+    align = "end", size = 16, color = instruments.mint, unitColor = instruments.low,
+    stacked = false, digits = format === "integer" ? 10 : 6 } = options;
+  const result = formatNumber(format, value, { ...options, digits });
+  const unit = result.unit;
+  const suffixSize = Math.min(14, size * 0.7);
+  const space = Math.max(1, width - (unit ? 6 + unit.length * suffixSize * 0.65 : 0));
+  const right = x + space;
+  const middle = align === "center" || align === "middle";
+  const { entry } = options;
+  const run = entry?.window(options.entryDigits ?? Math.max(5, Math.floor(space / 5.5)));
+  const token = run ? run.glyphs.map(g => g.ch).join("") : options.token;
+  const parts = token != null ? [token] : stacked ? result.text.split("e") : [result.text];
+  const text = parts[0];
+  const cells = run ? run.glyphs.reduce((sum, { ch }) => sum + (ch === "." ? 0.5 : 1), 0) : numberCells(text);
+  const scientific = !stacked && text.includes("e");
+  const reserve = options.slots ?? (scientific ? text.split("e")[0].replace("-", "").length + 5.5
+    : format === "default" ? digits + 0.5 : 0);
+  const pitch = Math.min(size / 1.68, space / Math.max(cells, reserve, 1));
+  const font = pitch * 1.68;
+  const baseline = y + font * 0.35 - (parts.length > 1 ? 7 : 0);
+  if (!Number.isFinite(value) && !entry) {
+    p.text(middle ? x + space / 2 : right, baseline, text, instruments.dim, font,
+      middle ? "middle" : "end", space);
+    return;
+  }
+  let edge = middle ? x + (space + cells * pitch) / 2 : right;
+  const stops = run && [[run.end, edge]];
+  for (let i = (run ? run.glyphs.length : text.length) - 1; i >= 0; --i) {
+    const ch = run ? run.glyphs[i].ch : text[i];
+    const cell = ch === "." ? pitch / 2 : pitch;
+    p.text(edge - cell / 2, baseline, ch, color, font);
+    edge -= cell;
+    if (run) stops.push([run.glyphs[i].index, edge]);
+  }
+  if (run) {
+    const [left, right] = entry.mark(stops.reverse());
+    const bottom = options.markY ?? Math.min(p.height - 3, y + size * 0.6);
+    if (left === right) p.line(left, y - font * 0.52, left, bottom, color, 1.3);
+    else p.line(left, bottom, right, bottom, color, 1.5);
+  }
+  if (parts.length > 1) p.text(x + space / 2, y + 16, "e" + parts[1], color, 13);
+  if (unit) p.text(right + 6, baseline, unit, unitColor, suffixSize, "start");
+  return edge;
+}
+
+function numericReadout(value, options = {}) {
+  const { width = 212, height = 44, inset = 10, size = 23 } = options;
+  return instruments.screen(height, p => p.number(value, {
+    ...options, size, x: inset, width: width - inset * 2,
+  }), width);
+}

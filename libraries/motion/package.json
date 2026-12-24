@@ -1,0 +1,37 @@
+{
+  "name": "@gemma/motion",
+  "version": "0.1.0",
+  "type": "module",
+  "peerDependencies": {
+    "@gemma/core": "^0.1.0"
+  },
+  "peerDependenciesMeta": {
+    "@gemma/core": {
+      "optional": true
+    }
+  },
+  "gemma": {
+    "displayName": "Motion",
+    "description": "Drive animation and timing",
+    "renames": {
+      "pulse-window": { "to": "alarm", "inputs": { "start": "time" } }
+    },
+    "retired": {
+      "progress": {
+        "inputs": ["mode", "reverse"],
+        "outputs": ["active", "finished"],
+        "evidence": ["start", "reset", "startPressed", "resetPressed"],
+        "set": { "legacy": true }
+      }
+    },
+    "nodes": {
+      "clock": "./clock.js",
+      "progress": "./progress.js",
+      "keyframes": "./keyframes.js",
+      "pulse": "./pulse.js",
+      "alarm": "./alarm.js",
+      "stagger": "./stagger.js",
+      "falloff": "./falloff.js"
+    }
+  }
+}

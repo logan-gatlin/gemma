@@ -1,0 +1,353 @@
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+
+use serde::{Deserialize, Serialize};
+
+use super::{Connection, Endpoint, Graph, GraphError, Node};
+use crate::{Interface, Literal, Role, Shape};
+
+const INLET: &str = "in";
+const OUTLET: &str = "out";
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NodeGroup {
+    pub id: String,
+    pub name: String,
+    pub members: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub inputs: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub outputs: Vec<String>,
+}
+
+impl NodeGroup {
+    pub fn inlet(&self) -> String {
+        format!("{}/{INLET}", self.id)
+    }
+
+    pub fn outlet(&self) -> String {
+        format!("{}/{OUTLET}", self.id)
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Routes {
+    homes: HashMap<String, String>,
+    feeds: HashMap<Endpoint, Option<Endpoint>>,
+}
+
+impl Routes {
+    pub fn home(&self, id: &str) -> Option<&str> {
+        self.homes.get(id).map(String::as_str)
+    }
+
+    pub fn source<'a>(&'a self, from: &'a Endpoint) -> Option<&'a Endpoint> {
+        let mut from = from;
+        while let Some(feed) = self.feeds.get(from) {
+            from = feed.as_ref()?;
+        }
+        Some(from)
+    }
+
+    fn passed<'a>(&'a self, from: &'a Endpoint) -> impl Iterator<Item = &'a Endpoint> {
+        let port = |from| self.feeds.get_key_value(from);
+        std::iter::successors(port(from), move |(_, feed)| port(feed.as_ref()?))
+            .map(|(port, _)| port)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Place<'a> {
+    Node(&'a Node),
+    Group(&'a NodeGroup),
+    Inlet(&'a NodeGroup),
+    Outlet(&'a NodeGroup),
+}
+
+impl Graph {
+    pub fn group(&self, id: &str) -> Option<&NodeGroup> {
+        self.groups.iter().find(|group| group.id == id)
+    }
+
+    pub fn place(&self, id: &str) -> Option<Place<'_>> {
+        if let Some(node) = self.nodes.iter().find(|node| node.id == id) {
+            return Some(Place::Node(node));
+        }
+        if let Some(group) = self.group(id) {
+            return Some(Place::Group(group));
+        }
+        let (group, side) = id.rsplit_once('/')?;
+        let group = self.group(group)?;
+        match side {
+            INLET => Some(Place::Inlet(group)),
+            OUTLET => Some(Place::Outlet(group)),
+            _ => None,
+        }
+    }
+
+    pub fn contents(&self, id: &str) -> Vec<&str> {
+        let mut found = Vec::new();
+        let mut next = self.group(id);
+        let mut groups = Vec::new();
+        while let Some(group) = next {
+            found.extend(group.members.iter().map(String::as_str));
+            groups.extend(group.members.iter().filter_map(|id| self.group(id)));
+            next = groups.pop();
+        }
+        found
+    }
+
+    pub fn reached<'a>(&'a self, to: &'a Endpoint) -> BTreeSet<&'a str> {
+        let mut nodes = BTreeSet::new();
+        let mut seen = HashSet::new();
+        let mut next = vec![to];
+        while let Some(to) = next.pop() {
+            let start = self.groups.iter().find_map(|group| {
+                let inside = to.node == group.outlet();
+                (inside || to.node == group.id).then(|| Endpoint {
+                    node: if inside {
+                        group.id.clone()
+                    } else {
+                        group.inlet()
+                    },
+                    port: to.port.clone(),
+                })
+            });
+            match start {
+                Some(start) if seen.insert(start.clone()) => {
+                    let leaving = self.connections.iter().filter(|wire| wire.from == start);
+                    next.extend(leaving.map(|wire| &wire.to));
+                }
+                Some(_) => {}
+                None => _ = nodes.insert(to.node.as_str()),
+            }
+        }
+        nodes
+    }
+
+    pub fn behind<'a>(&'a self, nodes: &'a [String]) -> BTreeSet<&'a str> {
+        let mut found = BTreeSet::new();
+        let mut next: Vec<_> = nodes.iter().map(String::as_str).collect();
+        while let Some(id) = next.pop() {
+            if found.insert(id) {
+                let leaving = self.connections.iter().filter(|wire| wire.from.node == id);
+                next.extend(leaving.flat_map(|wire| self.reached(&wire.to)));
+            }
+        }
+        found
+    }
+
+    pub fn routes(&self) -> Result<Routes, GraphError> {
+        let places = self.places()?;
+        let homes = self.homes(&places)?;
+
+        let mut arriving = HashMap::new();
+        for Connection { from, to } in &self.connections {
+            let find = |id: &String| {
+                let unknown = || GraphError::UnknownNode(id.clone());
+                places.get(id).ok_or_else(unknown)
+            };
+            let known = match find(&to.node)? {
+                Place::Node(_) => true,
+                Place::Group(group) => group.inputs.contains(&to.port),
+                Place::Inlet(_) => false,
+                Place::Outlet(group) => group.outputs.contains(&to.port),
+            };
+            if !known {
+                return Err(GraphError::UnknownInput(to.clone()));
+            }
+            if arriving.insert(to, from).is_some() {
+                return Err(GraphError::DuplicateInput(to.clone()));
+            }
+            let known = match find(&from.node)? {
+                Place::Node(_) => true,
+                Place::Group(group) => group.outputs.contains(&from.port),
+                Place::Inlet(group) => group.inputs.contains(&from.port),
+                Place::Outlet(_) => false,
+            };
+            if !known {
+                return Err(GraphError::UnknownOutput(from.clone()));
+            }
+            if homes.get(&from.node) != homes.get(&to.node) {
+                return Err(GraphError::Crossing {
+                    from: from.clone(),
+                    to: to.clone(),
+                });
+            }
+        }
+
+        let mut feeds = HashMap::new();
+        for group in &self.groups {
+            let sides = [
+                (&group.inputs, group.id.clone(), group.inlet()),
+                (&group.outputs, group.outlet(), group.id.clone()),
+            ];
+            for (names, end, start) in sides {
+                for name in names {
+                    let port = |node: &str| Endpoint {
+                        node: node.into(),
+                        port: name.clone(),
+                    };
+                    let feed = arriving.get(&port(&end)).map(|&from| from.clone());
+                    feeds.insert(port(&start), feed);
+                }
+            }
+        }
+        let routes = Routes { homes, feeds };
+        self.check_circles(&routes)?;
+        Ok(routes)
+    }
+
+    fn places(&self) -> Result<HashMap<String, Place<'_>>, GraphError> {
+        let nodes = self.nodes.iter();
+        let nodes = nodes.map(|node| (node.id.clone(), Place::Node(node)));
+        let groups = self.groups.iter().flat_map(|group| {
+            [
+                (group.id.clone(), Place::Group(group)),
+                (group.inlet(), Place::Inlet(group)),
+                (group.outlet(), Place::Outlet(group)),
+            ]
+        });
+        let mut places = HashMap::with_capacity(self.nodes.len() + 3 * self.groups.len());
+        for (id, place) in nodes.chain(groups) {
+            if id.trim().is_empty() {
+                return Err(GraphError::EmptyId);
+            }
+            if places.insert(id.clone(), place).is_some() {
+                return Err(GraphError::DuplicateId(id));
+            }
+        }
+        Ok(places)
+    }
+
+    fn homes(
+        &self,
+        places: &HashMap<String, Place<'_>>,
+    ) -> Result<HashMap<String, String>, GraphError> {
+        let mut homes = HashMap::new();
+        for group in &self.groups {
+            let broken = |why: String| Err(GraphError::Group(group.id.clone(), why));
+            for names in [&group.inputs, &group.outputs] {
+                let mut seen = HashSet::new();
+                for name in names {
+                    if name.trim().is_empty() {
+                        return broken("has a port without a name".into());
+                    }
+                    if !seen.insert(name) {
+                        return broken(format!("has two ports with the name {name:?} on one side"));
+                    }
+                }
+            }
+            for id in &group.members {
+                match places.get(id) {
+                    Some(Place::Node(_) | Place::Group(_)) => {}
+                    Some(_) => return broken(format!("cannot hold the panel {id:?}")),
+                    None => return Err(GraphError::UnknownNode(id.clone())),
+                }
+                if homes.insert(id.clone(), group.id.clone()).is_some() {
+                    return broken(format!("holds {id:?}, which is in a group already"));
+                }
+            }
+            for panel in [group.inlet(), group.outlet()] {
+                homes.insert(panel, group.id.clone());
+            }
+        }
+        for group in &self.groups {
+            let mut around = homes.get(&group.id);
+            for _ in 0..self.groups.len() {
+                around = around.and_then(|id| homes.get(id));
+            }
+            if around.is_some() {
+                return Err(GraphError::Group(group.id.clone(), "holds itself".into()));
+            }
+        }
+        Ok(homes)
+    }
+
+    fn check_circles(&self, routes: &Routes) -> Result<(), GraphError> {
+        for group in &self.groups {
+            let inputs = group.inputs.iter().map(|name| (group.inlet(), name));
+            let outputs = group.outputs.iter().map(|name| (group.id.clone(), name));
+            for (node, name) in inputs.chain(outputs) {
+                let port = Endpoint {
+                    node,
+                    port: name.clone(),
+                };
+                if let Some(within) = routes.passed(&port).nth(routes.feeds.len()) {
+                    let circle = routes.passed(within).take(routes.feeds.len());
+                    let groups = circle.filter_map(|port| self.group(&port.node));
+                    let ids: BTreeSet<_> = groups.map(|group| group.id.clone()).collect();
+                    return Err(GraphError::InstantFeedback(ids.into_iter().collect()));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    pub fn group_interfaces(
+        &self,
+        routes: &Routes,
+        nodes: &BTreeMap<String, Interface>,
+    ) -> BTreeMap<String, Interface> {
+        let mut wanted: HashMap<&Endpoint, (&Shape, Role)> = HashMap::new();
+        for Connection { from, to } in &self.connections {
+            let Some(spec) = nodes.get(&to.node) else {
+                continue;
+            };
+            let Some(shape) = spec.inputs.get(&to.port) else {
+                continue;
+            };
+            let role = spec.role(&to.port);
+            for port in routes.passed(from) {
+                let (strictest, strongest) = wanted.entry(port).or_insert((shape, role));
+                if strictest.accepts(shape) {
+                    *strictest = shape;
+                }
+                if role == Role::Required || *strongest == Role::Optional {
+                    *strongest = role;
+                }
+            }
+        }
+        let wanted = |port: &Endpoint| match wanted.get(port) {
+            Some(&(shape, role)) => (shape.clone(), role),
+            None => (Shape::Any, Role::Optional),
+        };
+        let given = |port: &Endpoint| {
+            let source = routes.source(port);
+            let shape = source.and_then(|from| nodes.get(&from.node)?.outputs.get(&from.port));
+            shape.cloned().unwrap_or(Shape::Literal {
+                literal: Literal::Null,
+            })
+        };
+
+        let mut interfaces = BTreeMap::new();
+        for group in &self.groups {
+            let [mut outside, mut inlet, mut outlet] = [(); 3].map(|()| Interface::default());
+            for name in &group.inputs {
+                let port = Endpoint {
+                    node: group.inlet(),
+                    port: name.clone(),
+                };
+                let (shape, role) = wanted(&port);
+                outside.inputs.insert(name.clone(), shape);
+                if role != Role::Required {
+                    outside.roles.insert(name.clone(), role);
+                }
+                inlet.outputs.insert(name.clone(), given(&port));
+            }
+            for name in &group.outputs {
+                let port = Endpoint {
+                    node: group.id.clone(),
+                    port: name.clone(),
+                };
+                outside.outputs.insert(name.clone(), given(&port));
+                outlet.inputs.insert(name.clone(), wanted(&port).0);
+                outlet.roles.insert(name.clone(), Role::Optional);
+            }
+            interfaces.insert(group.id.clone(), outside);
+            interfaces.insert(group.inlet(), inlet);
+            interfaces.insert(group.outlet(), outlet);
+        }
+        interfaces
+    }
+}

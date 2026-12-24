@@ -1,0 +1,37 @@
+{
+  "switch": {
+    "selected": {"inputs": {"index": 1, "case0": 10, "case1": 20}},
+    "latched": {"config": {"index": 0}, "inputs": {"case0": "left", "case1": "right"}},
+    "auto": {"inputs": {"case1": 0.5}}
+  },
+  "changed": {
+    "wired": {"inputs": {"value": {"node": "compare", "inputs": {"a": {"node": "pulse", "port": "value", "config": {"rate": 1}}, "b": 0.5}}}, "at": 3.3}
+  },
+  "rising-edge": {
+    "wired": {"inputs": {"value": {"node": "compare", "inputs": {"a": {"node": "pulse", "port": "value", "config": {"rate": 1}}, "b": 0.5}}}, "at": 3.3}
+  },
+  "falling-edge": {
+    "wired": {"inputs": {"value": {"node": "compare", "inputs": {"a": {"node": "pulse", "port": "value", "config": {"rate": 1}}, "b": 0.5}}}, "at": 3.3}
+  },
+  "counter": {
+    "counted": {"inputs": {"count": {"node": "compare", "inputs": {"a": {"node": "pulse", "port": "value", "config": {"rate": 2}}, "b": 0.5}}}, "at": 6.1}
+  },
+  "delay": {
+    "settled": {"inputs": {"value": 1}, "at": 1.5},
+    "flipping": {"config": {"ms": 2000}, "inputs": {"value": 1}, "at": 0.15},
+    "running": {"config": {"ms": 400}, "inputs": {"value": {"node": "trig", "inputs": {"value": {"node": "clock"}}}}, "at": 3.15}
+  },
+  "hold": {
+    "unplugged": {"config": {"enabled": true}},
+    "long": {"config": {"enabled": true}, "inputs": {"value": "Signal from the northern observatory"}},
+    "waiting": {"inputs": {"value": -123456789.98765}},
+    "tracking": {"config": {"enabled": true}, "inputs": {"value": 0.62}},
+    "holding": {"inputs": {"value": {"node": "trig", "inputs": {"value": {"node": "clock"}}}, "enabled": {"node": "compare", "inputs": {"a": {"node": "pulse", "port": "value", "config": {"rate": 0.5}}, "b": 0.5}}}, "at": 2.2}
+  },
+  "previous": {
+    "wired": {"inputs": {"value": {"node": "counter", "inputs": {"count": {"node": "compare", "inputs": {"a": {"node": "pulse", "port": "value", "config": {"rate": 1}}, "b": 0.5}}}}}, "at": 4.2}
+  },
+  "sample": {
+    "taken": {"inputs": {"value": {"node": "trig", "inputs": {"value": {"node": "clock"}}}, "trigger": {"node": "compare", "inputs": {"a": {"node": "pulse", "port": "value", "config": {"rate": 1}}, "b": 0.5}}}, "at": 2.7}
+  }
+}

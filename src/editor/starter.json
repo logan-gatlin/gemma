@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "graph": {
+    "nodes": [
+      { "id": "color-1", "kind": "color", "config": { "color": [1, 0.35, 0.25] } },
+      { "id": "color-2", "kind": "color", "config": { "color": [0.2, 0.6, 1] } },
+      { "id": "mix-3", "kind": "mix" }
+    ],
+    "connections": [
+      { "from": { "node": "color-1", "port": "color" }, "to": { "node": "mix-3", "port": "in0" } },
+      { "from": { "node": "color-2", "port": "color" }, "to": { "node": "mix-3", "port": "in1" } }
+    ]
+  },
+  "layout": {
+    "positions": {
+      "color-1": [0, 0],
+      "color-2": [0, 374],
+      "mix-3": [506, 198]
+    },
+    "camera": { "zoom": 0.85 }
+  }
+}

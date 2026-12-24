@@ -1,0 +1,223 @@
+use super::{shelves::PILE, *};
+use crate::editor::{placement::Spot as Place, variants::Card};
+
+const TILE: gpui::Size<f32> = gpui::Size {
+    width: 360.,
+    height: 225.,
+};
+const FRAME: f32 = 0.028;
+
+pub(super) fn pile_caption(Pile { count, open }: Pile) -> String {
+    let variants = if count == 1 { "variant" } else { "variants" };
+    let keys = match (cfg!(target_os = "macos"), open) {
+        (true, false) => "⌘↓",
+        (true, true) => "⌘↑",
+        (false, false) => "Ctrl+↓",
+        (false, true) => "Ctrl+↑",
+    };
+    format!("{count} {variants} ({keys})")
+}
+
+impl Editor {
+    pub(super) fn rack(&self, scale: f32) -> Rack {
+        let kinds = self.kinds();
+        let mut rack = Rack {
+            open: self.tray.unfolded.clone(),
+            tile: TILE.map(|v| px(v * scale)),
+            ..Rack::default()
+        };
+        for variant in self.all_variants() {
+            let ware = Ware {
+                variant: variant.clone(),
+                trouble: kinds.trouble(variant),
+            };
+            match kinds.home(variant) {
+                Some(key) => rack.kinds.entry(key.to_owned()).or_default().push(ware),
+                None => rack.lost.push(ware),
+            }
+        }
+        rack
+    }
+
+    pub(super) fn unfold_lifted(&mut self, open: bool, cx: &mut Context<Self>) {
+        if let Some(kind) = self.tray.spot().map(|spot| spot.kind.clone()) {
+            self.unfold(&kind, open, cx);
+        }
+    }
+
+    pub(super) fn unfold(&mut self, kind: &str, open: bool, cx: &mut Context<Self>) {
+        let known = |variant: &Arc<Variant>| self.kinds().home(variant) == Some(kind);
+        let next = open && self.all_variants().iter().any(known);
+        let next = next.then(|| kind.to_owned());
+        if next == self.tray.unfolded || !open && self.tray.unfolded.as_deref() != Some(kind) {
+            return;
+        }
+        self.tray.unfolded = next;
+        if self.tray.plan.find(kind).is_some() {
+            self.tray.lead = Some(kind.to_owned());
+        }
+        self.restock(cx);
+        self.redraw(cx);
+    }
+
+    pub(in crate::editor::view) fn browse_variants(
+        &mut self,
+        kind: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.drop_all();
+        self.menu.shut();
+        self.tray.lead = Some(kind.clone());
+        self.tray.unfolded = Some(kind);
+        self.tray.outdate();
+        self.picker = Some(Picker::Add {
+            aim: Some(self.pointer),
+        });
+        self.focus_picker(window, cx);
+        self.rescan_variants(cx);
+    }
+
+    pub(super) fn beside_tile(&self, variant: &Arc<Variant>) -> Pos {
+        let mut spots = self.tray.plan.spots.iter();
+        let spot = spots.find(|spot| {
+            let ware = spot.ware.as_ref();
+            ware.is_some_and(|ware| ware.variant.path == variant.path)
+        });
+        let bounds = spot.and_then(|spot| self.tray.drawn.get(&spot.key));
+        bounds.map_or(self.pointer, |bounds| bounds.bottom_left() + pos(8., 4.))
+    }
+
+    pub(in crate::editor::view) fn photo_room(&self, window: &Window) -> (u32, u32) {
+        let scale = self.tray.space.scale.max(0.41) * (1. + GROWTH) * window.scale_factor();
+        let [width, height] = [TILE.width, TILE.height].map(|v| (v * scale).ceil() as u32);
+        (width, height)
+    }
+
+    pub(super) fn tile(&self, variant: &Variant, extent: gpui::Size<Pixels>) -> Div {
+        let edge = extent.width * FRAME;
+        let inner = extent.map(|v| v - edge * 2.);
+        div()
+            .p(edge)
+            .rounded(px(3.))
+            .overflow_hidden()
+            .bg(instruments::ramp(0xaab3b6, 0x59646a))
+            .child(self.photo(variant, inner).rounded(px(1.5)))
+    }
+
+    pub(super) fn pile_button(&self, kind: &str, pile: Pile, cx: &mut Context<Self>) -> Div {
+        let kind = kind.to_owned();
+        let arrow = if pile.open {
+            "expanded.svg"
+        } else {
+            "collapsed.svg"
+        };
+        row()
+            .justify_center()
+            .cursor_pointer()
+            .child(
+                row()
+                    .justify_center()
+                    .w(px(PILE - 4.))
+                    .h(px(17.))
+                    .gap(px(3.))
+                    .rounded(px(3.))
+                    .border_1()
+                    .border_color(rgb(0x7f8f94))
+                    .bg(rgb(cabinet::SLIP.0))
+                    .hover(|s| s.bg(rgb(cabinet::SLIP.1)))
+                    .text_size(px(11.5))
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(rgb(instruments::INK))
+                    .child(pile.count.to_string())
+                    .child(symbol(arrow, px(6.), instruments::INK)),
+            )
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, _, window, cx| {
+                    cx.stop_propagation();
+                    this.focus_search(window, cx);
+                    this.unfold(&kind, !pile.open, cx);
+                }),
+            )
+    }
+
+    pub(super) fn tile_button(&self, variant: Arc<Variant>, cx: &mut Context<Self>) -> Div {
+        row()
+            .justify_center()
+            .cursor_pointer()
+            .child(symbol("more.svg", px(14.), FAINT))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, e: &MouseDownEvent, window, cx| {
+                    cx.stop_propagation();
+                    this.open_variant_menu(variant.clone(), e.position, window, cx);
+                }),
+            )
+    }
+
+    pub(super) fn ware_caption(&self, variant: &Variant) -> String {
+        let grouped = variant
+            .cards
+            .iter()
+            .any(|card| card.main && card.kind.is_none());
+        match (self.company(variant), grouped) {
+            (Some(names), false) => format!("Comes with {names}, connected as they were."),
+            (Some(names), true) => {
+                format!("Comes in its group and with {names}, connected as they were.")
+            }
+            (None, true) => "Comes in its group, with everything in it.".into(),
+            (None, false) => "Settings of this node, without other nodes.".into(),
+        }
+    }
+
+    pub(super) fn lost_caption(&self, Ware { variant, trouble }: &Ware) -> Div {
+        column()
+            .flex_1()
+            .min_w_0()
+            .gap(px(4.))
+            .child(
+                row()
+                    .items_baseline()
+                    .gap(px(10.))
+                    .child(one_line(heavy(&variant.name).text_size(px(16.))))
+                    .child(muted(format!("Variant of {}", variant.node)).flex_none()),
+            )
+            .children(trouble.clone().map(|trouble| {
+                div()
+                    .text_size(px(13.))
+                    .line_height(px(19.))
+                    .text_color(rgb(WARNING))
+                    .line_clamp(2)
+                    .text_ellipsis()
+                    .child(trouble)
+            }))
+    }
+
+    pub(super) fn block_position(
+        &self,
+        variant: &Variant,
+        kind: &str,
+        aim: Option<Pos>,
+        view: gpui::Size<Pixels>,
+    ) -> Pos {
+        let kinds = self.kinds();
+        let extent = |card: &Card| {
+            let own = if card.main && card.kind.is_some() {
+                Some(kind)
+            } else {
+                card.kind.as_deref().and_then(|stem| kinds.key(stem))
+            };
+            let known = own.and_then(|key| self.library_card(key));
+            known.map_or(
+                Bounds::new(card.offset, size(px(FALLBACK_WIDTH), px(HEADER))),
+                |known| Place::of(known.layout, card.offset).footprint,
+            )
+        };
+        let block = variant.cards.iter().map(extent);
+        match block.reduce(|a, b| a.union(&b)) {
+            Some(block) => self.block_near(block, self.aim(aim, view), view),
+            None => self.initial_position(kind, aim, view),
+        }
+    }
+}

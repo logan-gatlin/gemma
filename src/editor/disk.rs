@@ -1,0 +1,145 @@
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fs::{self, Metadata},
+    path::{Path, PathBuf},
+    time::{Duration, SystemTime},
+};
+
+const RECENT: Duration = Duration::from_secs(3);
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct Stamp {
+    len: u64,
+    modified: Option<SystemTime>,
+    #[cfg(unix)]
+    changed: (i64, i64),
+    #[cfg(unix)]
+    file: (u64, u64),
+}
+
+impl Stamp {
+    pub fn of(path: &Path) -> Option<Self> {
+        fs::metadata(path).ok().map(|data| Self::new(&data))
+    }
+
+    fn new(data: &Metadata) -> Self {
+        #[cfg(unix)]
+        use std::os::unix::fs::MetadataExt;
+        Self {
+            len: data.len(),
+            modified: data.modified().ok(),
+            #[cfg(unix)]
+            changed: (data.ctime(), data.ctime_nsec()),
+            #[cfg(unix)]
+            file: (data.dev(), data.ino()),
+        }
+    }
+
+    fn settled(&self, now: SystemTime) -> bool {
+        let old = |time: SystemTime| now.duration_since(time).is_ok_and(|age| age > RECENT);
+        #[cfg(unix)]
+        if !u64::try_from(self.changed.0)
+            .is_ok_and(|seconds| old(SystemTime::UNIX_EPOCH + Duration::from_secs(seconds)))
+        {
+            return false;
+        }
+        self.modified.is_some_and(old)
+    }
+}
+
+pub(super) fn same_file(a: &Path, b: &Path) -> bool {
+    #[cfg(unix)]
+    if let (Some(a), Some(b)) = (Stamp::of(a), Stamp::of(b))
+        && a.file == b.file
+    {
+        return true;
+    }
+    a.canonicalize()
+        .is_ok_and(|a| b.canonicalize().is_ok_and(|b| a == b))
+}
+
+#[derive(Default)]
+pub(super) struct Seen {
+    paths: BTreeMap<PathBuf, Option<Stamp>>,
+    sure: bool,
+}
+
+impl Seen {
+    pub fn refresh<T>(&mut self, read: impl FnOnce(&mut BTreeSet<PathBuf>) -> T) -> Option<T> {
+        self.refresh_at(SystemTime::now(), read)
+    }
+
+    fn refresh_at<T>(
+        &mut self,
+        now: SystemTime,
+        read: impl FnOnce(&mut BTreeSet<PathBuf>) -> T,
+    ) -> Option<T> {
+        let paths: BTreeMap<_, _> = self
+            .paths
+            .keys()
+            .map(|path| (path.clone(), Stamp::of(path)))
+            .collect();
+        if self.sure
+            && paths == self.paths
+            && paths.values().flatten().all(|stamp| stamp.settled(now))
+        {
+            return None;
+        }
+        let mut used = BTreeSet::new();
+        let result = read(&mut used);
+        self.sure = used.iter().all(|path| paths.contains_key(path));
+        self.paths = used
+            .into_iter()
+            .map(|path| {
+                let stamp = paths.get(&path).cloned().flatten();
+                (path, stamp)
+            })
+            .collect();
+        Some(result)
+    }
+
+    pub fn forget(&mut self) {
+        self.sure = false;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn age(path: &Path) {
+        let time = SystemTime::now() - Duration::from_secs(60);
+        fs::File::open(path).unwrap().set_modified(time).unwrap();
+    }
+
+    #[test]
+    fn only_changed_or_recent_paths_are_read_again() {
+        let folder = tempfile::tempdir_in("target").unwrap();
+        let (file, missing) = (folder.path().join("a"), folder.path().join("b"));
+        fs::write(&file, "one").unwrap();
+        let mut seen = Seen::default();
+        let read = |seen: &mut Seen, later: u64| {
+            seen.refresh_at(SystemTime::now() + Duration::from_secs(later), |used| {
+                used.extend([file.clone(), missing.clone()]);
+                (fs::read_to_string(&file).ok(), missing.exists())
+            })
+        };
+        let one = Some((Some("one".to_owned()), false));
+        assert_eq!(read(&mut seen, 9), one);
+        assert_eq!(read(&mut seen, 9), one);
+        assert_eq!(read(&mut seen, 9), None);
+        assert_eq!(read(&mut seen, 0), one);
+        assert_eq!(read(&mut seen, 9), None);
+        seen.forget();
+        assert_eq!(read(&mut seen, 9), one);
+        assert_eq!(read(&mut seen, 9), None);
+
+        fs::write(&file, "two").unwrap();
+        age(&file);
+        assert_eq!(read(&mut seen, 9), Some((Some("two".to_owned()), false)));
+        fs::write(&missing, "").unwrap();
+        assert_eq!(read(&mut seen, 9), Some((Some("two".to_owned()), true)));
+        fs::remove_file(&file).unwrap();
+        assert_eq!(read(&mut seen, 9), Some((None, true)));
+    }
+}

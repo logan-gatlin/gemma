@@ -1,0 +1,962 @@
+mod authoring;
+mod cables;
+mod cards;
+mod controls;
+mod diagnostics;
+mod files;
+mod group;
+mod instruments;
+mod library;
+mod menu;
+mod print;
+pub(super) use instruments::picker::{
+    CHANNEL_HEIGHT, HEIGHT as COLOR_HEIGHT, SAMPLE_Y, WIDTH as COLOR_WIDTH,
+};
+mod surface;
+mod variants;
+use super::{
+    display::{ButtonColor, single_line},
+    document::socket_label,
+    wires::{Flow, Jacket, Look},
+    *,
+};
+pub(super) use authoring::Authoring;
+use cables::{Connections, Ports, Ring};
+use cards::Wire;
+pub(super) use cards::{Canvas, Change};
+pub(super) use files::{Exit, FileBar, Gallery};
+use gemma::Place;
+use gpui::{
+    CursorStyle, FontWeight, KeyDownEvent, KeyUpEvent, ModifiersChangedEvent, MouseButton,
+    ScrollWheelEvent, canvas, fill, linear_color_stop, linear_gradient, prelude::*, rgb, rgba,
+};
+pub(super) use group::{ADD_INPUT, ADD_OUTPUT, clear_area};
+pub(super) use library::Tray;
+pub(super) use menu::Menu;
+use print::{Div, Part, div, drawing, image, printing, scene, symbol};
+use std::{
+    rc::Rc,
+    time::{Duration, Instant},
+};
+pub(super) use variants::Variants;
+
+const BG: u32 = 0x101216;
+const PANEL: u32 = 0x191c22;
+const MUTED: u32 = 0xa1a9b9;
+const TEXT: u32 = 0xf1f4fa;
+const BLUE: u32 = 0x75baff;
+
+#[derive(Clone, Copy)]
+struct ButtonStyle {
+    fill: u32,
+    hover: u32,
+    ink: u32,
+}
+
+impl ButtonStyle {
+    const PRIMARY: Self = Self {
+        fill: BLUE,
+        hover: 0x98ccff,
+        ink: BG,
+    };
+    const SECONDARY: Self = Self {
+        fill: 0x2d333e,
+        hover: 0x404957,
+        ink: TEXT,
+    };
+    const IDLE: Self = Self {
+        fill: 0x171b22,
+        hover: 0x252c36,
+        ink: 0xbac4d2,
+    };
+
+    fn apply(self, button: Div) -> Div {
+        button
+            .bg(rgb(self.fill))
+            .text_color(rgb(self.ink))
+            .hover(move |s| s.bg(rgb(self.hover)))
+    }
+}
+
+fn row() -> Div {
+    div().flex().items_center()
+}
+fn column() -> Div {
+    div().flex().flex_col()
+}
+fn label(text: impl Into<String>) -> Div {
+    div().font_weight(FontWeight::SEMIBOLD).child(text.into())
+}
+fn muted(text: impl Into<String>) -> Div {
+    div()
+        .text_size(px(12.))
+        .text_color(rgb(MUTED))
+        .child(text.into())
+}
+
+struct PaintedWire {
+    jacket: Rc<Jacket>,
+    start: Pos,
+    light: Option<Light>,
+}
+
+struct Light {
+    flow: Flow,
+    points: Rc<Vec<(Pos, f32)>>,
+    width: f32,
+}
+
+fn outlines(scale: f32, colors: [Option<gpui::Hsla>; 2]) -> impl Iterator<Item = Div> {
+    const LINE: f32 = 2.5;
+    let lines = colors.into_iter().flatten().enumerate();
+    lines.map(move |(place, color)| {
+        let inset = -1.5 - LINE * place as f32;
+        let line = div().absolute().inset(px(inset * scale));
+        instruments::shape(line, inset, scale)
+            .border(px(LINE * scale))
+            .border_color(color)
+            .glows()
+    })
+}
+
+struct Ghost {
+    jack: Option<Div>,
+    row: Div,
+    plug: Option<Div>,
+}
+
+#[derive(Clone, Copy)]
+enum Guise<'a> {
+    Live(&'a Ports),
+    Preview,
+    Stocked(f32),
+}
+
+impl Editor {
+    fn card(&self, id: &str, ports: &Ports, cx: &mut Context<Self>) -> Div {
+        let data = self.card_data(id);
+        match self.place_of(id).expect("a card of the graph") {
+            Place::Node(node) => {
+                let guise = Guise::Live(ports);
+                self.render_card(data, &node.kind, guise, cx)
+            }
+            Place::Group(group) => self.group_card(data, group, ports, cx),
+            Place::Inlet(_) | Place::Outlet(_) => self.panel_card(data, ports, cx),
+        }
+    }
+
+    fn render_card(
+        &self,
+        data: CardData<'_>,
+        kind: &str,
+        guise: Guise<'_>,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let connections = match guise {
+            Guise::Live(ports) => Some(ports),
+            _ => None,
+        };
+        let preview = connections.is_none();
+        let definition = &self.worker.library[kind];
+        let id = data.id;
+        let spec = data.spec;
+        let scale = self.camera.scale();
+        let unit = |n| px(n * scale);
+        let chosen = match guise {
+            Guise::Live(_) => f32::from(u8::from(self.chosen(data))),
+            Guise::Preview => 1.,
+            Guise::Stocked(lift) => lift,
+        };
+        let layout = &data.layout.ports;
+        let issues = if preview {
+            vec![]
+        } else {
+            self.issues(id, definition)
+        };
+        let name = &definition.metadata.name;
+        let title = data.layout.short_title.as_ref();
+        let header = instruments::header(
+            image(&definition.icon).size(unit(16.)),
+            instruments::title(title.unwrap_or(name), scale),
+            data.layout.header.size.height,
+            scale,
+            layout.inset,
+        )
+        .when(title.is_some() && !preview, |s| {
+            s.relative().children(self.full_title(id, name))
+        })
+        .when(issues.is_empty(), |s| {
+            let busy = data.display.is_some_and(|display| display.busy);
+            s.child(if busy {
+                instruments::busy_lamp(scale)
+            } else {
+                instruments::grip(scale)
+            })
+        })
+        .when(!issues.is_empty(), |s| {
+            s.child(
+                self.issue_button(id, &issues, cx)
+                    .min_w(unit(2. * PORT_RADIUS))
+                    .justify_center(),
+            )
+        });
+        let housing = definition.metadata.housing;
+        let mut card = self
+            .shell(housing, data.layout, !issues.is_empty(), cx)
+            .child(header)
+            .child(
+                self.body(data, definition, cx)
+                    .id(gpui::SharedString::from(if preview {
+                        format!("preview:{kind}")
+                    } else {
+                        format!("card:{id}")
+                    })),
+            )
+            .children(outlines(
+                scale,
+                [
+                    issues.last().map(|issue| rgb(issue.badge.color).into()),
+                    (chosen > 0.).then(|| gpui::Hsla::from(rgb(BLUE)).opacity(chosen)),
+                ],
+            ))
+            .children(self.jacks(data, connections));
+        for (i, (name, group)) in spec.variadic.iter().enumerate() {
+            let caption = if name == "in" || group.items.is_some() {
+                ADD_INPUT.to_string()
+            } else {
+                format!("Add {name}")
+            };
+            let slot = spec.inputs.len() + i;
+            let ghost = self.ghost(data, (true, name), slot, &caption, connections);
+            let row = ghost.row.when(!group.pinned.is_empty(), |s| {
+                s.child(
+                    muted(format!("{} pinned", group.pinned.len()))
+                        .text_color(rgb(instruments::LEGEND))
+                        .text_size(unit(12.))
+                        .flex_none(),
+                )
+            });
+            card = card.children(ghost.jack).child(row).children(ghost.plug);
+        }
+        card.when(matches!(guise, Guise::Preview), |card| {
+            let cover = div().absolute().inset_0();
+            card.child(
+                cover
+                    .block_mouse_except_scroll()
+                    .cursor(CursorStyle::ClosedHand),
+            )
+        })
+    }
+
+    fn shell(
+        &self,
+        housing: gemma::Housing,
+        layout: &CardLayout,
+        troubled: bool,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let scale = self.camera.scale();
+        let seams: Vec<_> = layout.seams().collect();
+        let height = layout.bounds.size.height;
+        Self::part_of_canvas(instruments::case(housing, scale, height, &seams), cx)
+            .text_size(px(13. * scale))
+            .text_color(rgb(instruments::INK))
+            .capture_any_mouse_down(cx.listener(|this, e: &MouseDownEvent, window, cx| {
+                if e.button == MouseButton::Left && this.wire_source.is_some() {
+                    this.start(e, window, cx);
+                    cx.stop_propagation();
+                }
+            }))
+            .children(instruments::separators(
+                scale,
+                layout.ports.inset,
+                troubled,
+                height,
+                &seams,
+            ))
+    }
+
+    fn part_of_canvas(element: Div, cx: &mut Context<Self>) -> Div {
+        element
+            .block_mouse_except_scroll()
+            .on_mouse_down(MouseButton::Left, cx.listener(Self::start))
+            .on_mouse_down(MouseButton::Middle, cx.listener(Self::start))
+            .on_mouse_down(MouseButton::Right, cx.listener(Self::right_click))
+            .on_mouse_move(cx.listener(Self::hover))
+    }
+
+    fn full_title(&self, id: &str, name: &str) -> Option<impl IntoElement + use<>> {
+        let inset = px(INSET * self.camera.scale());
+        let area = div().absolute().top_0().bottom_0().left(inset).right(inset);
+        (self.drag.is_none() && self.wire_source.is_none())
+            .then(|| controls::full_label(area, format!("title:{}", self.spot(id)), name))
+    }
+
+    fn spot(&self, id: &str) -> String {
+        let at = self.positions.get(id).map(|at| self.camera.project(*at));
+        format!("{id}:{at:?}:{}", self.camera.log_zoom)
+    }
+
+    fn hovers(&self, id: &str, name: &str, input: bool) -> bool {
+        self.hovered_port.as_ref().is_some_and(|port| {
+            port.input == input && port.endpoint.node == id && port.endpoint.port == name
+        })
+    }
+
+    fn jacks(&self, data: CardData<'_>, held: Option<&Ports>) -> Vec<Div> {
+        let scale = self.camera.scale();
+        let mut jacks = Vec::new();
+        for (input, ports) in [(true, &data.spec.inputs), (false, &data.spec.outputs)] {
+            for (i, name) in ports.keys().enumerate() {
+                if data.layout.hidden.contains(&(input, i)) {
+                    continue;
+                }
+                let center = data.layout.ports.offset(input, i) * scale;
+                let port = held
+                    .and_then(|held| held.get(input, name))
+                    .unwrap_or_else(|| cable::Port::new(input, false).into());
+                let lit = held.is_some() && self.hovers(data.id, name, input);
+                let closed = held.is_some()
+                    && self
+                        .controls
+                        .closed
+                        .iter()
+                        .any(|s| s.matches(data.id, name, input));
+                if closed
+                    && let Some(cap) = self
+                        .worker
+                        .library
+                        .values()
+                        .find_map(|kind| kind.display.port_cap.as_ref())
+                {
+                    jacks.push(
+                        cables::port(port, center, scale, Ring::add(lit))
+                            .child(scene(cap).absolute().inset_0().size_full()),
+                    );
+                    continue;
+                }
+                let ring = if input {
+                    Ring::input(data.role(name), lit)
+                } else {
+                    Ring::output(lit)
+                };
+                jacks.push(cables::port(port, center, scale, ring).cursor(CursorStyle::OpenHand));
+            }
+        }
+        jacks
+    }
+
+    fn ghost(
+        &self,
+        data: CardData<'_>,
+        (input, name): (bool, &str),
+        slot: usize,
+        caption: &str,
+        held: Option<&Ports>,
+    ) -> Ghost {
+        let layout = &data.layout.ports;
+        let scale = self.camera.scale();
+        let unit = |n| px(n * scale);
+        let center = layout.offset(input, slot) * scale;
+        let receiver = held.and_then(|held| held.get(input, name));
+        let hovered = held.is_some() && self.hovers(data.id, name, input);
+        let holding = self.wire_source.as_ref();
+        let holding = holding.is_some_and(|wire| wire.from_input() != input);
+        let active = hovered || holding;
+        let tint = if active { BLUE } else { 0x95adc6 };
+        let port = |mount| cables::port(mount, center, scale, Ring::add(hovered));
+        let open = receiver.is_none();
+        let row = row()
+            .absolute()
+            .top(center.y - unit(PORT_RADIUS))
+            .h(unit(2. * PORT_RADIUS))
+            .map(|s| {
+                if input {
+                    s.left(center.x - unit(PORT_RADIUS)).right(unit(INSET))
+                } else {
+                    s.left(unit(INSET))
+                        .right(unit(layout.inset - PORT_RADIUS))
+                        .flex_row_reverse()
+                }
+            })
+            .cursor_pointer()
+            .when(holding, |s| s.cursor(CursorStyle::Crosshair))
+            .child(
+                self::row()
+                    .size(unit(2. * PORT_RADIUS))
+                    .justify_center()
+                    .when(!open, |s| s.invisible())
+                    .child(symbol("ghost-plus.svg", unit(21.), tint)),
+            )
+            .child(
+                column()
+                    .flex_1()
+                    .min_w_0()
+                    .map(|s| {
+                        let gap = unit(INSET - layout.inset - PORT_RADIUS);
+                        if input {
+                            s.pl(gap)
+                        } else {
+                            s.pr(gap).text_right()
+                        }
+                    })
+                    .text_size(unit(12.))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(rgb(if active {
+                        0x105ea2
+                    } else {
+                        instruments::LEGEND
+                    }))
+                    .child(div().truncate().child(caption.to_owned())),
+            );
+        Ghost {
+            jack: open.then(|| port(cable::Port::Open.into())),
+            row,
+            plug: receiver.map(port),
+        }
+    }
+
+    fn port_tooltip(&self, view: gpui::Size<Pixels>) -> Option<impl IntoElement> {
+        let socket = self.hovered_port.as_ref()?;
+        let port = &socket.endpoint;
+        let interface = self.worker.snapshot.interfaces.get(&port.node)?;
+        let side = if socket.input {
+            &interface.inputs
+        } else {
+            &interface.outputs
+        };
+        let shape = side.get(&port.port)?;
+        let pinned = socket.input && interface.pinned_input(&port.port).is_some();
+        let open = !socket.input && self.worker.snapshot.routes.source(port).is_none();
+        let kind = if open {
+            "Nothing connected".into()
+        } else {
+            socket_label(shape, false)
+        };
+        let point = self
+            .camera
+            .project(self.try_socket_point(port, socket.input)?);
+        let scale = self.camera.scale();
+        let above = point.y > px(48. + PORT_RADIUS * scale);
+        let inset = self.layouts[&port.node].ports.inset;
+        let x = px(6. + inset * scale);
+        let y = px(5. + PORT_RADIUS * scale);
+        let corner = match (socket.input, above) {
+            (true, true) => gpui::Corner::BottomRight,
+            (true, false) => gpui::Corner::TopRight,
+            (false, true) => gpui::Corner::BottomLeft,
+            (false, false) => gpui::Corner::TopLeft,
+        };
+        Some(
+            gpui::anchored()
+                .position(
+                    point
+                        + gpui::point(
+                            if socket.input { -x } else { x },
+                            if above { -y } else { y },
+                        ),
+                )
+                .anchor(corner)
+                .snap_to_window_with_margin(px(8.))
+                .child(
+                    row()
+                        .max_w(px(320.).min(view.width - px(16.)))
+                        .px(px(9.))
+                        .py(px(5.))
+                        .gap(px(6.))
+                        .rounded(px(6.))
+                        .border_1()
+                        .border_color(rgb(0x41546a))
+                        .bg(rgb(PANEL))
+                        .shadow_md()
+                        .text_size(px(12.))
+                        .child(label(&port.port).text_color(rgb(BLUE)).truncate())
+                        .child(muted(kind).min_w_0().truncate())
+                        .when(socket.can_close(&self.worker.snapshot), |s| {
+                            s.child(if self.controls.closed.contains(socket) {
+                                "· Right-click to reopen"
+                            } else {
+                                "· Right-click to close"
+                            })
+                        })
+                        .when(
+                            socket.input
+                                && !self.is_panel(&port.node)
+                                && !self.controls.closed.contains(socket),
+                            |s| {
+                                s.child(match self.card_data(&port.node).role(&port.port) {
+                                    gemma::Role::Required => "· Required",
+                                    gemma::Role::Override => "· Overrides setting",
+                                    gemma::Role::Optional => "· Optional",
+                                })
+                            },
+                        )
+                        .when(pinned, |s| s.child("· Pinned"))
+                        .when(socket.input && interface.removable_item(&port.port), |s| {
+                            s.child("· Right-click to remove input")
+                        })
+                        .when(self.unused_port(socket), |s| {
+                            s.child("· Right-click to remove")
+                        }),
+                ),
+        )
+    }
+
+    fn wire_tooltip(&self, wire: &Connection, view: gpui::Size<Pixels>) -> impl IntoElement {
+        let output = &wire.from;
+        let shape = &self.worker.snapshot.interfaces[&output.node].outputs[&output.port];
+        let source = self.worker.snapshot.routes.source(output);
+        let sample = self.worker.previews.sample.as_ref();
+        let sample = sample.filter(|(sampled, _)| Some(sampled) == source);
+        let sample = match source {
+            Some(_) => sample.map_or("…", |(_, value)| value.as_str()),
+            None => "Nothing connected",
+        };
+        let above = self.pointer.y > px(100.);
+        gpui::anchored()
+            .position(self.pointer + pos(14., if above { -14. } else { 18. }))
+            .anchor(if above {
+                gpui::Corner::BottomLeft
+            } else {
+                gpui::Corner::TopLeft
+            })
+            .snap_to_window_with_margin(px(8.))
+            .child(
+                column()
+                    .max_w(px(370.).min(view.width - px(16.)))
+                    .px(px(11.))
+                    .py(px(7.))
+                    .gap(px(3.))
+                    .rounded(px(7.))
+                    .border_1()
+                    .border_color(rgb(0x41546a))
+                    .bg(rgb(PANEL))
+                    .shadow_md()
+                    .child(
+                        row()
+                            .gap(px(8.))
+                            .child(
+                                label(&output.port)
+                                    .text_color(rgb(BLUE))
+                                    .text_size(px(12.))
+                                    .truncate(),
+                            )
+                            .child(muted(socket_label(shape, false)).truncate()),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(14.))
+                            .truncate()
+                            .child(sample.to_string()),
+                    ),
+            )
+    }
+
+    fn backdrop(&self, wires: Vec<PaintedWire>, cx: &Context<Self>) -> impl IntoElement {
+        let editor = cx.weak_entity();
+        let pressed = editor.clone();
+        let camera = self.camera;
+        let scale = camera.scale();
+        let dots = if self.open_group().is_some() {
+            group::DOTS
+        } else {
+            0x2c3039
+        };
+        canvas(
+            |_, _, _| (),
+            move |bounds, _, window, _| {
+                window.on_mouse_event(move |e: &MouseMoveEvent, phase, window, cx| {
+                    if phase.capture() {
+                        let _ = editor.update(cx, |this, cx| this.motion(e, window, cx));
+                    }
+                });
+                window.on_mouse_event(move |_: &MouseDownEvent, phase, _, cx| {
+                    if phase.capture() {
+                        let _ = pressed.update(cx, |this, cx| {
+                            this.files.pressed();
+                            this.controls.claims_press = false;
+                            if this.variants.pressed() {
+                                cx.notify();
+                            }
+                            this.begin_step();
+                            this.dismiss_error(cx);
+                        });
+                    }
+                });
+                let origin = bounds.origin;
+                let mut spacing = GRID * scale;
+                while spacing < 11. {
+                    spacing *= 2.;
+                }
+                let start = pos(
+                    f32::from(camera.pan.x).rem_euclid(spacing),
+                    f32::from(camera.pan.y).rem_euclid(spacing),
+                );
+                window.paint_layer(bounds, |window| {
+                    let mut dot = fill(Bounds::new(origin, size(px(2.), px(2.))), rgb(dots))
+                        .corner_radii(px(1.));
+                    let mut x = start.x;
+                    while x < bounds.size.width {
+                        let mut y = start.y;
+                        while y < bounds.size.height {
+                            dot.bounds.origin = origin + point(x, y);
+                            window.paint_quad(dot.clone());
+                            y += px(spacing);
+                        }
+                        x += px(spacing);
+                    }
+                });
+                for wire in &wires {
+                    wire.jacket.paint(origin + wire.start, window);
+                }
+                window.paint_layer(bounds, |window| {
+                    for light in wires.iter().filter_map(|wire| wire.light.as_ref()) {
+                        light.flow.paint(&light.points, light.width, origin, window);
+                    }
+                });
+            },
+        )
+        .absolute()
+        .size_full()
+    }
+
+    fn workspace(
+        &self,
+        wires: Vec<PaintedWire>,
+        cards: Vec<Div>,
+        moving: cables::Moving,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        div()
+            .relative()
+            .flex_1()
+            .h_full()
+            .bg(rgb(if self.open_group().is_some() {
+                group::INSIDE
+            } else {
+                BG
+            }))
+            .overflow_hidden()
+            .child(self.backdrop(wires, cx))
+            .children(cards)
+            .child(self.pulse())
+            .child(self.held_layer(moving))
+            .when_some(self.marquee(), |s, rect| {
+                s.child(
+                    div()
+                        .absolute()
+                        .left(rect.origin.x)
+                        .top(rect.origin.y)
+                        .w(rect.size.width)
+                        .h(rect.size.height)
+                        .bg(rgba((BLUE << 8) | 0x20))
+                        .border_1()
+                        .border_color(rgb(BLUE)),
+                )
+            })
+            .children(
+                self.worker
+                    .pending_adds(self.open_group())
+                    .filter(|(kind, position)| !self.shows_pending(kind, *position))
+                    .filter_map(|(kind, position)| {
+                        let data = self.library_card(kind)?;
+                        let card = self.render_card(data, kind, Guise::Preview, cx);
+                        Some(cards::place(card, self.card_bounds_at(data, position)))
+                    }),
+            )
+            .on_mouse_down(MouseButton::Left, cx.listener(Self::start))
+            .on_mouse_down(MouseButton::Middle, cx.listener(Self::start))
+            .on_mouse_down(MouseButton::Right, cx.listener(Self::right_click))
+            .on_scroll_wheel(cx.listener(|this, e: &ScrollWheelEvent, window, cx| {
+                if this.authoring.editing() {
+                    return;
+                }
+                this.settle_view();
+                this.pointer = e.position;
+                let least = Camera::least_zoom(&this.canvas_bounds(), window.viewport_size());
+                if this
+                    .camera
+                    .scroll(this.pointer, e.delta, e.modifiers, least)
+                {
+                    this.save_workspace();
+                }
+                this.move_selection();
+                this.update_hover();
+                cx.notify();
+            }))
+    }
+}
+
+impl Editor {
+    fn canvas_focused(&self, cx: &gpui::App) -> bool {
+        let files = self.file_bar.read(cx);
+        self.picker.is_none()
+            && !self.authoring.editing()
+            && !self.menu.is_open()
+            && !self.variants.is_open()
+            && !files.has_input()
+            && !files.gallery()
+    }
+
+    fn canvas_free(&self) -> bool {
+        self.controls.entry.is_none()
+            && self.drag.is_none()
+            && self.wire_source.is_none()
+            && self.film.is_none()
+    }
+}
+
+fn remark(at: Pos, text: String, ink: u32) -> gpui::Anchored {
+    gpui::anchored()
+        .position(at + pos(12., 16.))
+        .snap_to_window_with_margin(px(8.))
+        .child(
+            div()
+                .max_w(px(380.))
+                .px(px(12.))
+                .py(px(8.))
+                .rounded(px(6.))
+                .bg(rgb(PANEL))
+                .text_color(rgb(ink))
+                .child(text),
+        )
+}
+
+impl Render for Editor {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let mut phases = profiling::Phases::begin();
+        self.restore_focus(window, cx);
+        self.schedule_image_cleanup(window, cx);
+        let now = Instant::now();
+        self.advance_animation(now);
+        let sliding = self.advance_section(now);
+        let (mechanical, relayout) = self.cables.advance(now);
+        if relayout {
+            self.relayout();
+            self.update_hover();
+        }
+        self.resolve_layout(window, cx);
+        if self.part_cards() {
+            self.update_hover();
+        }
+        self.sync_files(window, cx);
+        let view = window.viewport_size();
+        self.advance_library(view, now, window, cx);
+        let gallery = self.gallery_layer(view, now, window, cx);
+        let raised = self.gallery.read(cx).travel(now);
+        let covered = raised >= 1.;
+        let diving = self.advance_dive(view, now);
+        let opening = if self.viewport.size().is_none() {
+            self.canvas_bounds()
+        } else {
+            Vec::new()
+        };
+        if self.viewport.update(&mut self.camera, view, &opening) {
+            self.update_hover();
+        }
+        let viewport = Bounds::new(Pos::default(), view);
+        let graph = &self.worker.snapshot.graph;
+        let shown =
+            |id: &str| !covered && self.here(id) && self.card_bounds(id).intersects(&viewport);
+        let inspecting = self.inspector.as_ref().is_some_and(|id| {
+            let definition = self.node_definition(id);
+            shown(id) && definition.is_some_and(|t| !self.issues(id, t).is_empty())
+        });
+        let nodes = graph.nodes.iter().map(|node| node.id.as_str());
+        let groups = graph.groups.iter().filter(|group| shown(&group.id));
+        let nodes = nodes.filter(|id| shown(id));
+        let insides = &self.worker.snapshot.insides;
+        let ends = groups.flat_map(|group| &insides[&group.id].ends);
+        let nodes = nodes.chain(ends.map(String::as_str));
+        let mut visible: Vec<_> = nodes.map(str::to_owned).collect();
+        let mut requested: HashSet<_> = visible.iter().cloned().collect();
+        let time = self.animation_time();
+        let mut wires = Vec::new();
+        let aim = self.target_port();
+        let guiding = self.guide_head(aim.as_ref().map(|s| &s.endpoint));
+        let mut connections = Connections::new(&self.cables);
+        for wire in &self.worker.snapshot.graph.connections {
+            if covered || !self.here(&wire.to.node) || self.lifted(wire) {
+                continue;
+            }
+            let path = self.wire_path(wire);
+            connections.outlet(&wire.from, path.outlet);
+            connections.join(&wire.to, self.cables.joint(&wire.to), path.plug);
+            if !path.visible_in(viewport) {
+                continue;
+            }
+            let source = self.worker.snapshot.routes.source(&wire.from);
+            wires.push(Wire {
+                path,
+                to: wire.to.clone(),
+                look: Look {
+                    live: self.flows(wire),
+                    selected: self.selected_wire.as_ref() == Some(wire),
+                    hovered: self.hovered_wire.as_ref() == Some(wire),
+                },
+                flow: Flow::new(source.unwrap_or(&wire.from), time),
+            });
+            if !requested.contains(&wire.to.node)
+                && let Some(source) = source
+                && requested.insert(source.node.clone())
+            {
+                visible.push(source.node.clone());
+            }
+        }
+        let moving = self.moving(&mut connections, aim.as_ref());
+        let ports = connections.by_card();
+        if mechanical || sliding || guiding || diving {
+            window.request_animation_frame();
+        }
+        let label_due = self
+            .hovered_port
+            .as_ref()
+            .and_then(|_| Duration::from_millis(250).checked_sub(self.port_entered.elapsed()));
+        self.await_label(label_due, cx);
+        if wires.iter().any(|wire| wire.look.live) {
+            self.animate_lights(cx);
+        }
+        let wires = self.painted(wires, view);
+        let cards = self.cards(viewport, ports, window, cx);
+        let workspace = self.workspace(wires, cards, moving, cx);
+        self.sample(visible);
+        if !inspecting {
+            self.inspector = None;
+        }
+        let library = self.library(now, window, cx);
+        let flying = self.flying(now, cx);
+        let shut = 1. - self.library_travel(now).max(raised);
+        let file_panel = self.file_bar.update(cx, |bar, cx| bar.panel(cx));
+        let menu = self.menu_panel(view, cx);
+        let popup = self.popup(view, window, cx);
+        let above = self.authoring.editing() || raised > 0.;
+        let (cover, file_panel) = if above {
+            (file_panel, None)
+        } else {
+            (None, file_panel)
+        };
+        let (first, last) = phases.elements().unzip();
+        row()
+            .relative()
+            .size_full()
+            .track_focus(&self.focus)
+            .when(self.canvas_focused(cx) && self.canvas_free(), |s| {
+                Self::library_shortcuts(s, cx)
+            })
+            .when(self.variants.is_open(), |s| Self::popup_shortcuts(s, cx))
+            .bg(rgb(BG))
+            .text_color(rgb(TEXT))
+            .text_size(px(14.))
+            .on_mouse_move(cx.listener(Self::hover))
+            .on_mouse_up(MouseButton::Left, cx.listener(Self::finish))
+            .on_mouse_up(MouseButton::Middle, cx.listener(Self::finish))
+            .on_mouse_up_out(MouseButton::Left, cx.listener(Self::finish))
+            .on_mouse_up_out(MouseButton::Middle, cx.listener(Self::finish))
+            .capture_key_down(cx.listener(|this, e: &KeyDownEvent, _, cx| {
+                this.held_key.press(&e.keystroke, e.is_held, Instant::now());
+                this.begin_step();
+                if e.keystroke.key != "escape" {
+                    this.dismiss_error(cx);
+                }
+            }))
+            .capture_key_up(cx.listener(|this, e: &KeyUpEvent, _, _| {
+                this.held_key.release(&e.keystroke, Instant::now());
+            }))
+            .on_modifiers_changed(cx.listener(|this, e: &ModifiersChangedEvent, _, _| {
+                this.held_key.modify(e.modifiers);
+            }))
+            .capture_key_down(cx.listener(Self::authoring_key))
+            .on_key_down(cx.listener(|this, e: &KeyDownEvent, window, cx| {
+                if !this.canvas_focused(cx) {
+                    return;
+                }
+                if this.edit_key(e, cx)
+                    || this.history_key(&e.keystroke, cx)
+                    || this.canvas_key(&e.keystroke, window, cx)
+                    || this.group_key(&e.keystroke, window.viewport_size())
+                {
+                    cx.notify();
+                    return;
+                }
+                match e.keystroke.key.as_str() {
+                    "right"
+                        if !this.worker.will_run()
+                            && this.worker.status.fault.is_none()
+                            && !this.held_key.repeats
+                            && !e.keystroke.modifiers.modified() =>
+                    {
+                        this.worker.queue(Edit::Transport(playback::Command::Step));
+                    }
+                    "space" if !this.held_key.repeats && !e.keystroke.modifiers.modified() => {
+                        this.worker.play_or_pause();
+                    }
+                    "backspace" | "delete" => this.delete(),
+                    "escape" => {
+                        if this.inspector.take().is_some() {
+                            cx.notify();
+                            return;
+                        } else if this.wire_source.is_some() {
+                            this.cancel_wire();
+                        } else {
+                            this.escape();
+                        }
+                        this.action_error = None;
+                    }
+                    "w" if e.keystroke.modifiers.control || e.keystroke.modifiers.platform => {
+                        this.close(Exit::default(), window, cx)
+                    }
+                    _ => return,
+                }
+                cx.notify();
+            }))
+            .children(first)
+            .child(workspace)
+            .when(!self.authoring.editing(), |s| {
+                s.children(self.selection_bar(view, cx))
+            })
+            .when(!mechanical && label_due.is_none(), |s| {
+                s.children(self.port_tooltip(view))
+            })
+            .when_some(self.hovered_wire.as_ref(), |s, wire| {
+                s.child(self.wire_tooltip(wire, view))
+            })
+            .when_some(self.issue_panel(view, cx), |s, panel| s.child(panel))
+            .when(
+                shut > 0. && !self.authoring.editing() && self.film.is_none(),
+                |s| {
+                    s.child(self.top_bar(view, cx).opacity(shut))
+                        .children(menu)
+                        .children(file_panel.map(|panel| panel.opacity(shut)))
+                },
+            )
+            .when_some(self.action_error.clone(), |s, (at, error)| {
+                s.child(remark(at, error, 0xff9b94))
+            })
+            .children(library)
+            .children(gallery)
+            .when(self.file().is_some(), |s| s.child(self.add_button(now, cx)))
+            .children(flying)
+            .children(self.notice())
+            .children(popup)
+            .when_some(self.film.as_ref(), |s, film| {
+                s.child(
+                    row()
+                        .absolute()
+                        .left_0()
+                        .top_0()
+                        .children(film.mark().map(|lit| {
+                            div()
+                                .size(px(film::MARK))
+                                .bg(rgb(if lit { 0xffffff } else { 0 }))
+                        })),
+                )
+            })
+            .when_some(self.draft_panel(), |s, panel| s.child(panel))
+            .children(cover)
+            .children(last)
+            .map(|s| {
+                phases.built();
+                s
+            })
+    }
+}

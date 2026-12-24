@@ -1,0 +1,26 @@
+{
+  "name": "@gemma/math",
+  "version": "0.1.0",
+  "type": "module",
+  "peerDependencies": {
+    "@gemma/core": "^0.1.0"
+  },
+  "peerDependenciesMeta": {
+    "@gemma/core": {
+      "optional": true
+    }
+  },
+  "gemma": {
+    "displayName": "Math",
+    "description": "Calculate and compare values",
+    "nodes": {
+      "math": "./math.js",
+      "trig": "./trig.js",
+      "remap": "./remap.js",
+      "clamp": "./clamp.js",
+      "compare": "./compare.js",
+      "equals": "./equals.js",
+      "logic": "./logic.js"
+    }
+  }
+}

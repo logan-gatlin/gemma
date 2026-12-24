@@ -1,0 +1,1426 @@
+#[cfg(test)]
+use super::sources::Paths;
+use super::{controls::Target, display::Display, document::Document, sources::Sources};
+use gemma::{Interface, Metadata, Values};
+use std::{collections::BTreeMap, sync::Arc};
+
+type Displays = BTreeMap<String, Arc<Display>>;
+
+#[derive(Clone)]
+pub enum Destination {
+    New,
+    NewIn(String),
+    Module {
+        path: std::path::PathBuf,
+        previous: Option<Arc<str>>,
+    },
+    Kind(String),
+    Remove(String),
+    Text(Target),
+}
+
+#[derive(Clone)]
+pub struct NodeKind {
+    pub(super) stem: String,
+    pub metadata: Metadata,
+    pub icon: Arc<gpui::RenderImage>,
+    pub source: Arc<str>,
+    pub rejected: Option<Rejected>,
+    pub listed: bool,
+    pub interface: Interface,
+    pub display: Arc<Display>,
+}
+
+#[derive(Clone)]
+pub struct Rejected {
+    pub trace: Arc<str>,
+    runnable: Arc<str>,
+    pub placeholder: bool,
+}
+
+pub(super) const BUDGET: std::time::Duration = std::time::Duration::from_secs(2);
+#[derive(Default)]
+pub(super) struct Checks {
+    files: Option<Arc<Sources>>,
+    entries: BTreeMap<String, NodeKind>,
+    error: Option<String>,
+}
+
+impl Checks {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    fn matches(&self, files: &Sources) -> bool {
+        self.files
+            .as_deref()
+            .is_some_and(|old| old.ui == files.ui && !files.needs_restart(old))
+    }
+
+    fn get(&self, files: &Sources, stem: &str, source: &str) -> Option<&NodeKind> {
+        let entry = self.entries.get(stem)?;
+        (entry.source.as_ref() == source && self.matches(files)).then_some(entry)
+    }
+}
+
+impl NodeKind {
+    pub(super) fn runnable(&self) -> &str {
+        self.rejected.as_ref().map_or(&self.source, |r| &r.runnable)
+    }
+
+    fn reject(&mut self, source: &str, trace: String) {
+        self.rejected = Some(Rejected {
+            runnable: self.runnable().into(),
+            trace: trace.into(),
+            placeholder: self.rejected.as_ref().is_some_and(|r| r.placeholder),
+        });
+        self.source = source.into();
+    }
+
+    fn diagnostic(error: gemma::Error) -> String {
+        match error {
+            gemma::Error::Definition { message, .. } | gemma::Error::Resolve { message, .. } => {
+                message
+            }
+            other => other.to_string(),
+        }
+    }
+
+    fn stage(
+        live: &mut gemma::LiveGraph,
+        files: &Sources,
+        stem: &str,
+        source: &str,
+    ) -> Result<Self, String> {
+        let path = files.path(stem);
+        let result = live
+            .register_at(stem, source, Some(&path))
+            .map_err(Self::diagnostic)
+            .and_then(|()| Self::resolve(live, stem, source));
+        let trace = match result {
+            Ok(t) => return Ok(t),
+            Err(trace) => trace,
+        };
+        let inert = live
+            .recover_ports()
+            .ok()
+            .map(|spec| Self::inert(&spec))
+            .unwrap_or_else(|| "export default {}".into());
+        let key = format!("#placeholder#{stem}");
+        live.register_at(&key, &inert, None)
+            .map_err(Self::diagnostic)?;
+        let mut t = Self::resolve(live, &key, &inert)?;
+        t.rejected = Some(Rejected {
+            trace: trace.into(),
+            runnable: inert.into(),
+            placeholder: true,
+        });
+        t.source = source.into();
+        Ok(t)
+    }
+
+    fn inert(spec: &Interface) -> String {
+        let config = serde_json::to_string(&spec.config).unwrap();
+        let inputs = serde_json::to_string(&spec.inputs).unwrap();
+        let outputs = serde_json::to_string(&spec.outputs).unwrap();
+        format!(
+            "export default {{config: {config}, inputs:{inputs}, outputs:{outputs}, display:[]}}"
+        )
+    }
+
+    fn with_file(mut self, stem: &str, files: &Sources) -> Self {
+        self.stem = stem.to_owned();
+        if self.metadata.name_is_default {
+            self.metadata.name = self.stem.rsplit('#').next().unwrap().into();
+        }
+        if let Some(error) = &mut self.rejected {
+            let path = files.path(stem);
+            let file = path.strip_prefix(&files.project.root).unwrap_or(&path);
+            error.trace = files
+                .read_errors
+                .get(stem)
+                .cloned()
+                .unwrap_or_else(|| format!("{}\n{}", file.display(), error.trace))
+                .into();
+        }
+        self
+    }
+
+    fn resolve(live: &mut gemma::LiveGraph, kind: &str, source: &str) -> Result<Self, String> {
+        let (interface, raw) = live.template(kind).map_err(Self::diagnostic)?;
+        let display: Arc<Display> =
+            serde_json::from_value(raw).map_err(|e| format!("display: {e}"))?;
+        if let Some(error) = &display.error {
+            return Err(error.clone());
+        }
+        let metadata = live.metadata(kind).unwrap().clone();
+        let icon = crate::icons::node(&metadata.icon, metadata.accent)?;
+        Ok(Self {
+            stem: String::new(),
+            metadata,
+            icon,
+            source: source.into(),
+            rejected: None,
+            listed: true,
+            interface,
+            display,
+        })
+    }
+}
+
+pub(super) type SearchRank = [bool; 8];
+
+pub(super) struct Search {
+    words: Vec<String>,
+    joined: String,
+    phrase: String,
+}
+
+fn search_key(text: &str, joined: bool) -> String {
+    let key: String = text
+        .chars()
+        .filter(|c| !matches!(c, '-' | '_') && !(joined && c.is_whitespace()))
+        .flat_map(char::to_lowercase)
+        .collect();
+    if key.trim().is_empty() {
+        text.to_lowercase()
+    } else {
+        key
+    }
+}
+
+impl Search {
+    pub fn new(text: &str) -> Self {
+        let text = text.trim();
+        let words: Vec<_> = text.split_whitespace().collect();
+        let blank = |word: &&&str| word.trim_matches(['-', '_']).is_empty();
+        let some = !words.iter().all(|word| blank(&word));
+        let words = words.iter().filter(|word| !(some && blank(word)));
+        Self {
+            words: words.map(|word| search_key(word, true)).collect(),
+            joined: search_key(text, true),
+            phrase: search_key(text, false),
+        }
+    }
+
+    pub fn blank(&self) -> bool {
+        self.words.is_empty()
+    }
+
+    pub fn rank_variant(&self, name: &str, node: &str, by_node: bool) -> Option<SearchRank> {
+        let [name, node] = [name, node].map(|text| search_key(text, true));
+        let named = |word: &String| name.contains(word);
+        let words = || self.words.iter();
+        let whole = words().all(|word| named(word) || node.contains(word));
+        (whole && (by_node || words().any(named))).then(|| {
+            [
+                name != self.joined,
+                true,
+                true,
+                !words().all(named),
+                !name.starts_with(&self.joined),
+                !name.contains(&self.joined),
+                true,
+                true,
+            ]
+        })
+    }
+
+    pub fn rank(&self, kind: &NodeKind, shelf: &str) -> Option<SearchRank> {
+        if self.words.is_empty() {
+            return Some([false; 8]);
+        }
+        let meta = &kind.metadata;
+        let name = search_key(&meta.name, true);
+        let origin = search_key(&kind.stem, true);
+        let shelf = search_key(shelf, true);
+        let description = search_key(&meta.description, false);
+        let tags = meta.tags.iter().map(|tag| search_key(tag, true));
+        let tags: Vec<_> = tags.collect();
+        let matches = self.words.iter().all(|word| {
+            [&name, &origin, &shelf, &description]
+                .into_iter()
+                .chain(&tags)
+                .any(|field| field.contains(word))
+        });
+        if !matches {
+            return None;
+        }
+        let (package, id) = origin.split_once('#').unwrap_or(("", &origin));
+        Some([
+            name != self.joined,
+            shelf != self.joined && package != self.joined,
+            id != self.joined,
+            !self.words.iter().all(|word| name.contains(word)),
+            !name.starts_with(&self.joined),
+            !name.contains(&self.joined),
+            !tags.contains(&self.joined),
+            !description.contains(&self.phrase),
+        ])
+    }
+}
+
+pub type Library = BTreeMap<String, Arc<NodeKind>>;
+
+#[derive(Clone)]
+pub struct Catalog {
+    pub(super) sources: Sources,
+    pub entries: Library,
+    revision: usize,
+}
+
+impl Catalog {
+    pub fn open(sources: Sources) -> Result<(Document, Self), String> {
+        let live = sources.engine()?;
+        let mut stage = sources.engine()?;
+        let doc = Document {
+            live,
+            graph: Default::default(),
+            next_id: 1,
+            brought: vec![],
+        };
+        let mut entries = Library::new();
+        for (kind, source) in &sources.nodes {
+            let t = NodeKind::stage(&mut stage, &sources, kind, source)?.with_file(kind, &sources);
+            entries.insert(kind.clone(), Arc::new(t));
+        }
+        let catalog = Self {
+            entries,
+            revision: 0,
+            sources,
+        };
+        Ok((doc, catalog))
+    }
+
+    pub fn recover_packages(
+        &mut self,
+        doc: &mut Document,
+        graph: &gemma::Graph,
+    ) -> Result<(), String> {
+        use serde_json::json;
+        let packages = graph
+            .nodes
+            .iter()
+            .map(|n| &n.kind)
+            .filter(|stem| stem.contains('#'))
+            .collect::<std::collections::BTreeSet<_>>();
+        for stem in packages {
+            let existing = self.entries.iter().find(|(_, entry)| entry.stem == *stem);
+            if let Some((key, entry)) = existing
+                && (doc.live.metadata(key).is_some()
+                    || !entry.rejected.as_ref().is_some_and(|r| r.placeholder))
+            {
+                continue;
+            }
+            let mut config = json!({});
+            let mut inputs = json!({});
+            let mut outputs = json!({});
+            let mut groups = std::collections::BTreeSet::new();
+            for node in graph.nodes.iter().filter(|n| n.kind == *stem) {
+                for key in node.config.keys() {
+                    config[key] = json!(null);
+                }
+                for name in &node.pinned_inputs {
+                    let prefix = name.trim_end_matches(|c: char| c.is_ascii_digit());
+                    if !prefix.is_empty() && prefix != name {
+                        groups.insert(prefix);
+                    }
+                }
+                for wire in &graph.connections {
+                    if wire.to.node == node.id {
+                        inputs[&wire.to.port] = json!("any");
+                    }
+                    if wire.from.node == node.id {
+                        outputs[&wire.from.port] = json!({"literal":null});
+                    }
+                }
+            }
+            for prefix in groups {
+                inputs
+                    .as_object_mut()
+                    .unwrap()
+                    .retain(|key, _| key.trim_end_matches(|c: char| c.is_ascii_digit()) != prefix);
+                inputs[prefix] = json!({"variadic":"any"});
+            }
+            let stub = json!({"name":format!("Missing · {stem}"), "config":config,"inputs":inputs,"outputs":outputs,"display":[]});
+            let source = format!("export default JSON.parse({:?});", stub.to_string());
+            let (key, original) = match existing {
+                Some((key, entry)) => (key.clone(), Some(entry.clone())),
+                None => (self.next_kind(doc), None),
+            };
+            doc.live
+                .register_at(&key, &source, None)
+                .map_err(NodeKind::diagnostic)?;
+            let mut entry = NodeKind::resolve(&mut doc.live, &key, &source)?;
+            entry.stem = stem.clone();
+            entry.listed = original.is_some();
+            let trace = if let Some(original) = original {
+                entry.source = original.source.clone();
+                original.rejected.as_ref().unwrap().trace.clone()
+            } else {
+                format!("Restore {stem} in Packages to resume this node.").into()
+            };
+            entry.rejected = Some(Rejected {
+                trace,
+                runnable: source.into(),
+                placeholder: true,
+            });
+            self.entries.insert(key, Arc::new(entry));
+        }
+        Ok(())
+    }
+
+    pub fn ensure(&self, doc: &mut Document, kind: &str) -> Result<(), String> {
+        if doc.live.metadata(kind).is_none() {
+            let entry = self
+                .entries
+                .get(kind)
+                .ok_or_else(|| format!("Missing node {kind}"))?;
+            doc.live
+                .register_at(
+                    kind,
+                    entry.runnable(),
+                    Some(&self.sources.path(&entry.stem)),
+                )
+                .map_err(|e| e.to_string())?;
+        }
+        Ok(())
+    }
+
+    pub fn check_changes(old: Option<&Sources>, new: &Sources) -> Checks {
+        let mut checks = Checks::new();
+        let Some(old) = old.filter(|s| !new.needs_restart(s)) else {
+            return checks;
+        };
+        checks.files = Some(Arc::new(new.clone()));
+        let mut stage = None;
+        for (stem, source) in &new.nodes {
+            if old.ui == new.ui && old.nodes.get(stem) == Some(source) {
+                continue;
+            }
+            if stage.is_none() {
+                match new.engine() {
+                    Ok(engine) => stage = Some(engine),
+                    Err(error) => {
+                        checks.error = Some(error);
+                        break;
+                    }
+                }
+            }
+            if let Ok(t) = NodeKind::stage(stage.as_mut().unwrap(), new, stem, source) {
+                checks.entries.insert(stem.clone(), t);
+            }
+        }
+        checks
+    }
+
+    pub fn ui_only(&self, files: &Sources, checks: &Checks) -> bool {
+        files.ui != self.sources.ui
+            && files.nodes == self.sources.nodes
+            && files.project == self.sources.project
+            && files.shared == self.sources.shared
+            && files.read_errors == self.sources.read_errors
+            && !self.entries.values().any(|old| {
+                old.rejected.is_some()
+                    && checks
+                        .get(files, &old.stem, &old.source)
+                        .is_some_and(|next| next.rejected.is_none())
+            })
+    }
+
+    pub fn prepare_ui(
+        &self,
+        doc: &mut Document,
+        files: Sources,
+        checks: Checks,
+    ) -> impl FnOnce() -> Result<(Library, Displays, String), String> + Send + use<> {
+        let catalog = self.clone();
+        let mut entries = self.entries.clone();
+        let check = Self::check_instances(doc, &entries);
+        move || {
+            catalog.check_templates(&files, &checks, &mut entries)?;
+            let displays = check(&files.ui)?;
+            Ok((entries, displays, files.ui))
+        }
+    }
+
+    fn install_ui(
+        &self,
+        doc: &mut Document,
+        files: &Sources,
+        checks: &Checks,
+        entries: &mut Library,
+    ) -> Result<(), String> {
+        self.check_templates(files, checks, entries)?;
+        Self::check_instances(doc, entries)(&files.ui)?;
+        doc.live
+            .install_ui(&files.ui)
+            .map_err(|e| format!("ui: {e}"))
+    }
+
+    fn check_templates(
+        &self,
+        files: &Sources,
+        checks: &Checks,
+        entries: &mut Library,
+    ) -> Result<(), String> {
+        if checks.matches(files)
+            && let Some(error) = &checks.error
+        {
+            return Err(error.clone());
+        }
+        let mut stage = None;
+        for (kind, old) in entries.iter_mut() {
+            if !self.entries.contains_key(kind) {
+                continue;
+            }
+            let candidate;
+            let t = if let Some(t) = checks.get(files, &old.stem, old.runnable()) {
+                t
+            } else {
+                if stage.is_none() {
+                    stage = Some(files.engine()?);
+                }
+                candidate =
+                    NodeKind::stage(stage.as_mut().unwrap(), files, &old.stem, old.runnable())?;
+                &candidate
+            };
+            if let Some(rejection) = &t.rejected {
+                return Err(format!("ui ({}): {}", old.stem, rejection.trace));
+            }
+            Arc::make_mut(old).display = t.display.clone();
+        }
+        Ok(())
+    }
+
+    fn check_instances(
+        doc: &mut Document,
+        entries: &Library,
+    ) -> impl FnOnce(&str) -> Result<BTreeMap<String, Arc<Display>>, String> + Send + use<> {
+        let ids = doc
+            .graph
+            .nodes
+            .iter()
+            .filter(|n| entries.contains_key(&n.kind))
+            .map(|n| n.id.clone())
+            .collect::<Vec<_>>();
+        let check = doc.live.prepare_ui_check(&ids);
+        move |source| {
+            let (old, new) = check(source).map_err(|e| format!("ui: {e}"))?;
+            let current = old.displays;
+            let next = new.displays;
+            let mut ready = BTreeMap::new();
+            for (id, raw) in next {
+                let display: Display =
+                    serde_json::from_value(raw).unwrap_or_else(|e| Display::failed(&id, &e));
+                if let Some(error) = &display.error
+                    && serde_json::from_value::<Display>(current[&id].clone())
+                        .is_ok_and(|old| old.error.is_none())
+                {
+                    return Err(format!("ui: {error}"));
+                }
+                ready.insert(id, Arc::new(display));
+            }
+            Ok(ready)
+        }
+    }
+
+    #[cfg(test)]
+    pub fn reload(&mut self, doc: &mut Document, files: Sources) -> Result<(), String> {
+        self.reload_checked(doc, files, &Checks::new())
+    }
+
+    pub fn reload_checked(
+        &mut self,
+        doc: &mut Document,
+        files: Sources,
+        checks: &Checks,
+    ) -> Result<(), String> {
+        let fresh = files.needs_restart(&self.sources);
+        let mixed = !fresh && files.ui != self.sources.ui;
+        let mut stage = None;
+        let mut entries = Library::new();
+        let mut changes = BTreeMap::new();
+        let mut by_stem = BTreeMap::new();
+        for (key, entry) in &self.entries {
+            by_stem.insert(entry.stem.clone(), Some(key.clone()));
+        }
+        for stem in files.nodes.keys() {
+            by_stem.entry(stem.clone()).or_insert(None);
+        }
+
+        for (stem, old) in by_stem {
+            let stem = stem.as_str();
+            let listed = files.nodes.contains_key(stem);
+            if !listed
+                && !doc
+                    .graph
+                    .nodes
+                    .iter()
+                    .any(|n| Some(&n.kind) == old.as_ref())
+            {
+                continue;
+            }
+            let source = files
+                .nodes
+                .get(stem)
+                .map(String::as_str)
+                .unwrap_or_else(|| &self.entries[old.as_ref().unwrap()].source);
+            let read_error = files.read_errors.get(stem);
+            let (key, mut definition) = if !fresh
+                && read_error == self.sources.read_errors.get(stem)
+                && let Some(key) = &old
+                && self.entries[key].source.as_ref() == source
+                && !(mixed && self.entries[key].rejected.is_some())
+            {
+                (key.clone(), self.entries[key].clone())
+            } else {
+                let mut t = if let Some(t) = checks.get(&files, stem, source) {
+                    t.clone()
+                } else {
+                    if stage.is_none() {
+                        stage = Some(files.engine()?);
+                    }
+                    NodeKind::stage(stage.as_mut().unwrap(), &files, stem, source)?
+                }
+                .with_file(stem, &files);
+                let key = if let Some(failed) = &t.rejected
+                    && let Some(previous) = &old
+                {
+                    let trace = failed.trace.to_string();
+                    t = (*self.entries[previous]).clone();
+                    t.reject(source, trace);
+                    previous.clone()
+                } else {
+                    self.next_kind(doc)
+                };
+                if let Some(old) = old
+                    && old != key
+                {
+                    changes.insert(old, key.clone());
+                }
+                (key, Arc::new(t))
+            };
+            if definition.listed != listed {
+                Arc::make_mut(&mut definition).listed = listed;
+            }
+            entries.insert(key, definition);
+        }
+
+        if mixed {
+            self.install_ui(doc, &files, checks, &mut entries)?;
+        }
+        if let Err(error) = self.switch_kinds(doc, &mut entries, changes, &files) {
+            if mixed {
+                doc.live
+                    .install_ui(&self.sources.ui)
+                    .map_err(|e| e.to_string())?;
+            }
+            return Err(error);
+        }
+        self.sources = files;
+        self.entries = entries;
+        self.prune(doc);
+        Ok(())
+    }
+
+    fn switch_kinds(
+        &self,
+        doc: &mut Document,
+        entries: &mut Library,
+        mut changes: BTreeMap<String, String>,
+        files: &Sources,
+    ) -> Result<(), String> {
+        let fresh = files.needs_restart(&self.sources);
+        loop {
+            let mut graph = doc.graph.clone();
+            let mut changed = fresh;
+            for node in &mut graph.nodes {
+                if let Some(new) = changes.get(&node.kind) {
+                    changed = true;
+                    node.kind.clone_from(new);
+                    node.config
+                        .retain(|k, _| entries[new].interface.config.contains_key(k));
+                }
+                if doc.live.metadata(&node.kind).is_none() {
+                    let entry = &entries[&node.kind];
+                    doc.live
+                        .register_at(&node.kind, entry.runnable(), Some(&files.path(&entry.stem)))
+                        .map_err(|e| e.to_string())?;
+                }
+            }
+            if !changed {
+                break;
+            }
+            match doc.try_commit(graph, true) {
+                Ok(()) => break,
+                Err(gemma::Error::Resolve { id, kind, message }) => {
+                    if !fresh && self.sources.ui != files.ui {
+                        return Err(format!("{id}: {message}"));
+                    }
+                    let Some(node) = doc
+                        .graph
+                        .nodes
+                        .iter()
+                        .find(|node| node.id == id && changes.get(&node.kind) == Some(&kind))
+                    else {
+                        return Err(format!("{id}: {message}"));
+                    };
+                    let old = &node.kind;
+                    changes.remove(old);
+                    let failed = entries.remove(&kind).unwrap();
+                    let mut previous = (*self.entries[old]).clone();
+                    previous.reject(&failed.source, format!("{id}: {message}"));
+                    previous.listed = failed.listed;
+                    entries.insert(old.clone(), Arc::new(previous));
+                }
+                Err(e) => return Err(e.to_string()),
+            }
+        }
+        Ok(())
+    }
+
+    fn next_kind(&mut self, doc: &Document) -> String {
+        loop {
+            self.revision += 1;
+            let key = format!("node-{}", self.revision);
+            if !self.entries.contains_key(&key) && doc.live.metadata(&key).is_none() {
+                return key;
+            }
+        }
+    }
+
+    fn new_stem(&self, name: &str, prefix: &str) -> String {
+        let slug = name
+            .split(|c: char| !c.is_alphanumeric())
+            .filter(|part| !part.is_empty())
+            .collect::<Vec<_>>()
+            .join("-")
+            .to_lowercase();
+        let slug = if slug.is_empty() { "node" } else { &slug };
+        let mut stem = format!("{prefix}{slug}");
+        let mut suffix = 2;
+        while self.entries.values().any(|t| t.stem == stem)
+            || self.sources.project.is_retired_kind(&stem)
+            || self.sources.shared.contains_key(&self.sources.path(&stem))
+        {
+            stem = format!("{prefix}{slug}-{suffix}");
+            suffix += 1;
+        }
+        stem
+    }
+
+    pub fn prune(&mut self, doc: &Document) {
+        self.entries
+            .retain(|kind, entry| entry.listed || doc.graph.nodes.iter().any(|n| n.kind == *kind));
+    }
+
+    pub fn apply(
+        &mut self,
+        doc: &mut Document,
+        dest: Destination,
+        source: String,
+    ) -> Result<(), String> {
+        let save_error = |e| format!("Could not save node library: {e}");
+        use Destination::*;
+        let prefix = match &dest {
+            NewIn(name) => {
+                super::packages::owner_dir(&self.sources.project, name)?;
+                format!("{name}#")
+            }
+            _ => String::new(),
+        };
+        let previous = match &dest {
+            Module { path, previous } => {
+                if previous.is_some() && !self.sources.shared.contains_key(path) {
+                    return Err("The shared file is no longer part of this project".into());
+                }
+                let mut stage = doc
+                    .live
+                    .validation(Some((path, &source)))
+                    .map_err(|e| e.to_string())?;
+                for (key, entry) in &self.entries {
+                    let origin = self.sources.path(&entry.stem);
+                    stage
+                        .register_at(key, entry.runnable(), Some(&origin))
+                        .map_err(NodeKind::diagnostic)?;
+                    if entry.rejected.is_none() {
+                        NodeKind::resolve(&mut stage, key, entry.runnable())
+                            .map_err(|e| format!("{}: {e}", entry.stem))?;
+                    }
+                }
+                stage.update(&doc.graph).map_err(|e| e.to_string())?;
+                super::packages::write(path, previous.as_deref(), Some(&source))
+                    .map_err(save_error)?;
+                return Ok(());
+            }
+            Text(target) => {
+                if doc.graph.nodes.iter().any(|node| {
+                    node.id == target.node && self.entries[&node.kind].rejected.is_some()
+                }) {
+                    return Err("Settings are locked until the node passes validation.".into());
+                }
+                return doc.set(
+                    &target.node,
+                    Values::from([(target.key.clone(), source.into())]),
+                );
+            }
+            Remove(kind) => {
+                let entry = self.entries.get_mut(kind).ok_or("Unknown node kind")?;
+                self.sources.save(&entry.stem, None).map_err(save_error)?;
+                Arc::make_mut(entry).listed = false;
+                self.prune(doc);
+                return Ok(());
+            }
+            Kind(kind) => {
+                if !self.entries.get(kind).is_some_and(|t| t.listed) {
+                    return Err(
+                        "Node kind changed or was removed. Reopen it to edit the latest version."
+                            .into(),
+                    );
+                }
+                if !self.sources.writable(&self.entries[kind].stem) {
+                    return Err("Fork this library in Packages to edit it.".into());
+                }
+                Some(kind)
+            }
+            New | NewIn(_) => None,
+        };
+
+        let kind = self.next_kind(doc);
+        let draft = format!("{prefix}draft");
+        let path = previous.map_or_else(
+            || self.sources.path(&draft),
+            |old| self.sources.path(&self.entries[old].stem),
+        );
+        let mut definition = {
+            let mut stage = doc.live.validation(None).map_err(|e| e.to_string())?;
+            stage
+                .register_at(&kind, &source, Some(&path))
+                .map_err(NodeKind::diagnostic)?;
+            NodeKind::resolve(&mut stage, &kind, &source)?
+        };
+        let mut rollback = None;
+        if let Some(old) = previous
+            && doc.graph.nodes.iter().any(|node| node.kind == *old)
+        {
+            doc.live
+                .register_at(&kind, &source, Some(&path))
+                .map_err(NodeKind::diagnostic)?;
+            definition = NodeKind::resolve(&mut doc.live, &kind, &source)?;
+            let original = doc.graph.clone();
+            let mut graph = original.clone();
+            for node in graph.nodes.iter_mut().filter(|node| node.kind == *old) {
+                node.kind.clone_from(&kind);
+                node.config
+                    .retain(|name, _| definition.interface.config.contains_key(name));
+            }
+            doc.commit(graph, true)?;
+            rollback = Some(original);
+        }
+        let stem = match previous {
+            Some(old) => self.entries[old].stem.clone(),
+            None if definition.metadata.name_is_default => self.new_stem(&kind, &prefix),
+            None => self.new_stem(&definition.metadata.name, &prefix),
+        };
+        let definition = definition.with_file(&stem, &self.sources);
+        if let Err(error) = self.sources.save(&definition.stem, Some(&source)) {
+            if let Some(graph) = rollback {
+                doc.commit(graph, false)?;
+            }
+            return Err(save_error(error));
+        }
+        if let Some(old) = previous {
+            self.entries.remove(old);
+        }
+        self.entries.insert(kind, Arc::new(definition));
+        self.prune(doc);
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    #[test]
+    fn new_nodes_skip_names_that_old_graphs_still_use() {
+        let (_, catalog) = Catalog::open(Paths::local().read().unwrap()).unwrap();
+        for (package, name, id) in [
+            ("@gemma/math", "Repeat", "repeat-2"),
+            ("@gemma/signals", "Pulse Window", "pulse-window-2"),
+            ("@gemma/motion", "Pulse Window", "pulse-window-2"),
+            ("@studio/math", "Repeat", "repeat"),
+        ] {
+            assert_eq!(
+                catalog.new_stem(name, &format!("{package}#")),
+                format!("{package}#{id}")
+            );
+        }
+    }
+
+    #[test]
+    fn a_component_and_its_caller_can_change_names_in_the_same_save() {
+        let mut files = Paths::local().read().unwrap();
+        files.nodes.clear();
+        let version = |name: &str, max: u32| {
+            let mut next = files.clone();
+            next.ui = gemma::ui_source([("badge.js".into(), format!(
+                "components.{name} = (_, {{ config }}) => ui.text('{name} ' + config.count);"
+            ))].into());
+            next.nodes.insert(
+                "meter".into(),
+                format!(
+                    r#"
+                export default {{
+                    config: {{ count: 0 }}, validate: {{ count: integer({{ max: {max} }}) }},
+                    display: [ui.component("{name}")],
+                }}
+            "#
+                ),
+            );
+            next
+        };
+        let (mut doc, mut catalog) = Catalog::open(version("First", 4)).unwrap();
+        catalog.ensure(&mut doc, "meter").unwrap();
+        let id = doc.add("meter").unwrap();
+        doc.set(&id, Values::from([("count".into(), 3.into())]))
+            .unwrap();
+        let label = |doc: &mut Document| {
+            doc.live.displays(std::slice::from_ref(&id)).unwrap()[&id]["widgets"][0]["text"].clone()
+        };
+        assert_eq!(label(&mut doc), "First 3");
+        let renamed = version("Renamed", 5);
+        let checks = Catalog::check_changes(Some(&catalog.sources), &renamed);
+        catalog.reload_checked(&mut doc, renamed, &checks).unwrap();
+        assert_eq!(label(&mut doc), "Renamed 3");
+        assert!(
+            catalog
+                .reload(&mut doc, version("Incompatible", 1))
+                .is_err()
+        );
+        assert_eq!(label(&mut doc), "Renamed 3");
+        catalog.reload(&mut doc, version("Fixed", 4)).unwrap();
+        assert_eq!(label(&mut doc), "Fixed 3");
+    }
+
+    fn node_kind<'a>(doc: &'a Document, id: &str) -> &'a str {
+        &doc.graph.nodes.iter().find(|n| n.id == id).unwrap().kind
+    }
+
+    fn with_starter(sources: Sources) -> (Document, Catalog) {
+        let (mut doc, mut catalog) = Catalog::open(sources).unwrap();
+        crate::editor::workspace::Workspace::starter()
+            .apply(&mut doc, &mut catalog)
+            .unwrap();
+        (doc, catalog)
+    }
+
+    #[test]
+    fn invalid_files_do_not_reject_working_nodes() {
+        let (_folder, paths) = Paths::fixture();
+        let mut files = paths.read().unwrap();
+        files
+            .nodes
+            .insert("repeat".into(), "export default {".into());
+        let (doc, catalog) = with_starter(files);
+        assert!(catalog.entries["repeat"].rejected.is_some());
+        assert!(catalog.entries["color"].rejected.is_none());
+        assert_eq!(doc.graph.connections.len(), 2);
+    }
+
+    #[test]
+    fn unused_failure_is_inert_then_publishes_null_until_repaired() {
+        let (_folder, paths) = Paths::fixture();
+        let (mut doc, mut catalog) = with_starter(paths.read().unwrap());
+        let mut files = catalog.sources.clone();
+        files.nodes.insert(
+            "broken".into(),
+            r#"
+            export default {
+                validate() { throw new Error("missing data"); },
+                outputs: () => ({foo: number(), bar: string()}),
+                execute: () => ({foo: 8, bar: "wrong"})
+            }
+        "#
+            .into(),
+        );
+        catalog.reload(&mut doc, files.clone()).unwrap();
+        let (key, entry) = catalog
+            .entries
+            .iter()
+            .find(|(_, t)| t.stem == "broken")
+            .unwrap();
+        let rejected = entry.rejected.as_ref().unwrap();
+        assert!(rejected.placeholder);
+        assert!(rejected.trace.contains("missing data") && rejected.trace.contains("validate"));
+        assert!(doc.live.metadata(key).is_none());
+        catalog.ensure(&mut doc, key).unwrap();
+        let id = doc.add(key).unwrap();
+        let ids = [id.clone(), "mix-3".into()];
+        doc.live.refresh(&ids).unwrap();
+        assert_eq!(doc.live.results()[&id].len(), 2);
+        assert!(doc.live.results()[&id].values().all(|v| v.is_null()));
+        assert_eq!(doc.live.results()["mix-3"]["mean"][0], 0.6);
+        files.nodes.insert(
+            "broken".into(),
+            r#"export default {
+            outputs:()=>({foo:number(),bar:string()}), execute:()=>({foo:9,bar:"ok"})
+        }"#
+            .into(),
+        );
+        catalog.reload(&mut doc, files).unwrap();
+        doc.live.refresh(&ids).unwrap();
+        assert_eq!(doc.live.results()[&id]["foo"], 9);
+        assert!(catalog.entries[node_kind(&doc, &id)].rejected.is_none());
+    }
+
+    #[test]
+    fn incompatible_settings_reject_the_reload_for_the_whole_kind() {
+        let (_folder, paths) = Paths::fixture();
+        let (mut doc, mut catalog) = with_starter(paths.read().unwrap());
+        let mut files = catalog.sources.clone();
+        let original = files.nodes["color"].clone();
+        let links = doc.graph.connections.clone();
+        let changed = original
+            .replace(
+                "holds: channels,",
+                r#"holds: color => { if (color[0] === 1) throw new Error("too red"); return true; },"#,
+            )
+            .replace(
+                "export default source({",
+                "export default source({ execute: () => ({color:[0,1,0]}),",
+            );
+        files.nodes.insert("color".into(), changed);
+        let mix = files.nodes["mix"].replace(r#""Mix""#, r#""Blend""#);
+        files.nodes.insert("mix".into(), mix);
+        catalog.reload(&mut doc, files.clone()).unwrap();
+        let ids = ["color-1".into(), "color-2".into()];
+        doc.live.refresh(&ids).unwrap();
+        assert_eq!(doc.live.results()["color-1"]["color"][0], 1.);
+        assert_eq!(doc.live.results()["color-2"]["color"][1], 0.6);
+        assert_eq!(node_kind(&doc, "color-1"), node_kind(&doc, "color-2"));
+        let old = &catalog.entries[node_kind(&doc, "color-1")];
+        assert!(old.listed);
+        let trace = &old.rejected.as_ref().unwrap().trace;
+        assert!(trace.contains("color-1") && trace.contains("too red"));
+        assert_eq!(
+            catalog.entries[node_kind(&doc, "mix-3")].metadata.name,
+            "Blend"
+        );
+        assert_eq!(doc.graph.connections, links);
+        files.nodes.insert("color".into(), original);
+        catalog.reload(&mut doc, files).unwrap();
+        assert_eq!(node_kind(&doc, "color-1"), node_kind(&doc, "color-2"));
+        assert_eq!(doc.graph.connections, links);
+        assert!(catalog.entries.values().all(|t| t.rejected.is_none()));
+        doc.live.refresh(&ids).unwrap();
+        assert_eq!(doc.live.results()["color-2"]["color"][1], 0.6);
+    }
+
+    #[test]
+    fn disk_reload_updates_all_nodes_and_checks_changed_wires_as_a_batch() {
+        let (_folder, paths) = Paths::fixture();
+        let (mut doc, mut catalog) = with_starter(paths.read().unwrap());
+        let color = catalog.entries["color"].source.clone();
+        let mut files = catalog.sources.clone();
+        files.nodes.insert(
+            "a".into(),
+            "export default {outputs:()=>({x:number()}),execute:()=>({x:42})}".into(),
+        );
+        files.nodes.insert(
+            "b".into(),
+            "export default {inputs:()=>({y:number()})}".into(),
+        );
+        catalog.reload(&mut doc, files.clone()).unwrap();
+        let key = |name: &str| {
+            catalog
+                .entries
+                .iter()
+                .find(|(_, t)| t.stem == name)
+                .unwrap()
+                .0
+                .clone()
+        };
+        for name in ["a", "b"] {
+            catalog.ensure(&mut doc, &key(name)).unwrap();
+        }
+        let a = doc.add(&key("a")).unwrap();
+        let b = doc.add(&key("b")).unwrap();
+        doc.connect(
+            gemma::Endpoint {
+                node: a.clone(),
+                port: "x".into(),
+            },
+            gemma::Endpoint {
+                node: b,
+                port: "y".into(),
+            },
+        )
+        .unwrap();
+        let links = doc.graph.connections.clone();
+        files
+            .nodes
+            .insert("color".into(), color.replace("Color", "Updated"));
+        files.nodes.insert(
+            "a".into(),
+            "export default {outputs:()=>({x:string()}),execute:()=>({x:'ok'})}".into(),
+        );
+        files.nodes.insert(
+            "b".into(),
+            "export default {inputs:()=>({y:string()})}".into(),
+        );
+        catalog.reload(&mut doc, files).unwrap();
+        assert_eq!(node_kind(&doc, "color-1"), node_kind(&doc, "color-2"));
+        assert_eq!(
+            catalog.entries[node_kind(&doc, "color-2")].metadata.name,
+            "Updated"
+        );
+        assert_eq!(links, doc.graph.connections);
+        doc.live.refresh(std::slice::from_ref(&a)).unwrap();
+        assert_eq!(doc.live.results()[&a]["x"], "ok");
+    }
+
+    #[test]
+    fn concurrent_saves_and_deletes_cannot_erase_external_changes() {
+        let (_folder, paths) = Paths::fixture();
+        let (mut doc, mut catalog) = with_starter(paths.read().unwrap());
+        let path = catalog.sources.library.join("color.js");
+        let external = catalog.sources.nodes["color"].replace("Color", "External");
+        fs::write(&path, &external).unwrap();
+        let links = doc.graph.connections.clone();
+        for dest in [
+            Destination::Kind("color".into()),
+            Destination::Remove("color".into()),
+        ] {
+            let err = catalog
+                .apply(&mut doc, dest, "export default {}".into())
+                .unwrap_err();
+            assert!(err.contains("changed on disk"), "{err}");
+            assert_eq!(fs::read_to_string(&path).unwrap(), external);
+            assert_eq!(node_kind(&doc, "color-1"), "color");
+            assert_eq!(doc.graph.connections, links);
+            assert!(catalog.entries["color"].listed);
+        }
+        catalog.reload(&mut doc, paths.read().unwrap()).unwrap();
+        assert_eq!(
+            catalog.entries[node_kind(&doc, "color-1")].metadata.name,
+            "External"
+        );
+    }
+
+    #[test]
+    fn only_unnamed_modules_take_their_file_name() {
+        let folder = tempfile::tempdir_in("target").unwrap();
+        let paths = Paths {
+            root: folder.path().to_owned(),
+        };
+        let mut files = paths.read().unwrap();
+        files
+            .save("custom", Some("export default {name:'candidate'}"))
+            .unwrap();
+        let (mut doc, mut catalog) = Catalog::open(files).unwrap();
+        assert_eq!(catalog.entries["custom"].metadata.name, "candidate");
+
+        let mut kind = "custom".to_owned();
+        for (source, expected) in [
+            ("export default {name:'placeholder'}", "placeholder"),
+            ("export default {name:'node-2'}", "node-2"),
+            ("export default {}", "custom"),
+        ] {
+            catalog.ensure(&mut doc, &kind).unwrap();
+            let id = doc.add(&kind).unwrap();
+            catalog
+                .apply(&mut doc, Destination::Kind(kind), source.into())
+                .unwrap();
+            kind = node_kind(&doc, &id).to_owned();
+            assert_eq!(catalog.entries[&kind].metadata.name, expected);
+            let (_, reopened) = Catalog::open(paths.read().unwrap()).unwrap();
+            assert_eq!(reopened.entries["custom"].metadata.name, expected);
+        }
+    }
+
+    #[test]
+    fn a_project_without_nodes_has_those_of_gemma_and_new_files_do_not_collide() {
+        let folder = tempfile::tempdir_in("target").unwrap();
+        let paths = Paths {
+            root: folder.path().to_owned(),
+        };
+        let (mut doc, mut catalog) = Catalog::open(paths.read().unwrap()).unwrap();
+        assert!(doc.graph.nodes.is_empty());
+        let own = |catalog: &Catalog| {
+            let mut stems = catalog.entries.values().map(|entry| entry.stem.as_str());
+            assert!(stems.any(|stem| stem == "@gemma/basics#number"));
+            let stems = catalog.entries.values().map(|entry| entry.stem.as_str());
+            stems.filter(|stem| !stem.starts_with("@gemma/")).count()
+        };
+        assert_eq!(own(&catalog), 0);
+        let source = "export default {name:'../Gain control'}";
+        for _ in 0..2 {
+            catalog
+                .apply(&mut doc, Destination::New, source.into())
+                .unwrap();
+        }
+        assert_eq!(catalog.sources.nodes["gain-control"], source);
+        assert_eq!(catalog.sources.nodes["gain-control-2"], source);
+        let file = catalog.sources.library.join("outside.js");
+        fs::write(&file, "export default {}").unwrap();
+        assert!(
+            catalog
+                .apply(
+                    &mut doc,
+                    Destination::New,
+                    "export default { name:'Outside' }".into()
+                )
+                .is_err()
+        );
+        assert_eq!(fs::read_to_string(file).unwrap(), "export default {}");
+        let (doc, catalog) = Catalog::open(paths.read().unwrap()).unwrap();
+        assert!(doc.graph.nodes.is_empty());
+        assert_eq!(own(&catalog), 3);
+    }
+
+    #[test]
+    fn copying_each_library_source_preserves_its_icon_under_a_new_kind() {
+        let (_, catalog) = Catalog::open(Paths::local().read().unwrap()).unwrap();
+        let mut engine = gemma::Engine::new().unwrap();
+        for (kind, definition) in &catalog.entries {
+            let key = format!("copy-{kind}");
+            engine
+                .register_at(
+                    &key,
+                    definition.source.as_ref(),
+                    Some(&catalog.sources.path(kind)),
+                )
+                .unwrap();
+            let copy = engine.metadata(&key).unwrap();
+            assert!(copy.icon.starts_with("<svg"), "{kind}");
+            assert!(definition.source.contains(&copy.icon), "{kind}");
+            let icon = crate::icons::node(&copy.icon, copy.accent).unwrap();
+            assert_eq!(icon.as_bytes(0), definition.icon.as_bytes(0), "{kind}");
+            let (pixels, _) = icon.as_bytes(0).unwrap().as_chunks::<4>();
+            assert!(pixels.iter().any(|p| p[3] != 0), "{kind}");
+            if kind == "@gemma/graphics#color" {
+                for [r, g, b] in [[0xff, 0x76, 0x6e], [0x66, 0xc6, 0xff], [0xff, 0xca, 0x69]] {
+                    assert!(pixels.contains(&[b, g, r, 255]));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn editing_a_kind_updates_existing_and_future_nodes_together() {
+        let (_folder, paths) = Paths::fixture();
+        let (mut doc, mut catalog) = with_starter(paths.read().unwrap());
+        let original = catalog.entries["color"].source.clone();
+        let links = doc.graph.connections.clone();
+        let updated = original.replace(r#""Color""#, r#""Shared""#).replace(
+            "export default source({",
+            "export default source({ execute: () => ({ color: [0, 1, 0] }),",
+        );
+        catalog
+            .apply(&mut doc, Destination::Kind("color".into()), updated.clone())
+            .unwrap();
+        let kind = node_kind(&doc, "color-1").to_string();
+        assert_eq!(node_kind(&doc, "color-2"), kind);
+        assert!(catalog.entries[&kind].listed);
+        assert_eq!(catalog.entries[&kind].metadata.name, "Shared");
+        assert_eq!(paths.read().unwrap().nodes["color"], updated);
+        assert_eq!(doc.graph.connections, links);
+        assert_eq!(
+            doc.live.interfaces()["color-1"].config["color"],
+            serde_json::json!([1, 0.35, 0.25])
+        );
+        assert_eq!(
+            doc.live.interfaces()["color-2"].config["color"],
+            serde_json::json!([0.20, 0.60, 1])
+        );
+        let third = doc.add(&kind).unwrap();
+        doc.live.refresh(&["mix-3".into(), third.clone()]).unwrap();
+        assert_eq!(
+            doc.live.results()["mix-3"]["mean"],
+            serde_json::json!([0, 1, 0])
+        );
+        assert_eq!(
+            doc.live.results()[&third]["color"],
+            serde_json::json!([0, 1, 0])
+        );
+
+        let incompatible = original.replace(
+            "holds: channels,",
+            "holds: color => { if (color[0] === 1) throw Error('red'); return true; },",
+        );
+        for bad in [
+            &incompatible[..],
+            "export default {",
+            "export default {outputs:()=>({p:'bad'})}",
+            "export default {display:()=>[ui.number('missing')]}",
+            "export default {icon: '<svg><path></svg>'}",
+            "export default {display:()=>[ui.svg('<svg><path></svg>')]}",
+            "export default {display:()=>[ui.svg('<svg/>', {width:0})]}",
+            "export default {display:()=>[ui.svg('<svg/>', {height:1025})]}",
+        ] {
+            assert!(
+                catalog
+                    .apply(&mut doc, Destination::Kind(kind.clone()), bad.into())
+                    .is_err()
+            );
+            for id in ["color-1", "color-2", &third] {
+                assert_eq!(node_kind(&doc, id), kind);
+            }
+            assert_eq!(doc.graph.connections, links);
+        }
+        catalog
+            .apply(
+                &mut doc,
+                Destination::Kind(kind),
+                "export default {}".into(),
+            )
+            .unwrap();
+        assert!(doc.graph.connections.is_empty());
+        let revised = node_kind(&doc, &third).to_string();
+        assert_eq!(node_kind(&doc, "color-1"), revised);
+        assert_eq!(node_kind(&doc, "color-2"), revised);
+        assert_eq!(catalog.entries[&revised].metadata.name, "color");
+        catalog
+            .apply(
+                &mut doc,
+                Destination::Remove(revised.clone()),
+                String::new(),
+            )
+            .unwrap();
+        assert!(!catalog.entries[&revised].listed);
+        assert_eq!(doc.graph.nodes.len(), 4);
+        doc.live
+            .refresh(&["color-1".into(), "color-2".into(), third])
+            .unwrap();
+        let (reopened, catalog) = Catalog::open(paths.read().unwrap()).unwrap();
+        assert!(!catalog.entries.contains_key("color"));
+        assert!(catalog.entries.contains_key("mix"));
+        assert!(reopened.graph.nodes.is_empty());
+    }
+
+    #[test]
+    fn library_round_trip_creates_updates_and_deletes_individual_files() {
+        let (_folder, paths) = Paths::fixture();
+        {
+            let (mut doc, mut catalog) = with_starter(paths.read().unwrap());
+            let source = r##"export default {
+              name: "Message", category: "Typography", tags: ["Caption"],
+              icon: `<svg viewBox="0 0 8 8"><path d="M0 0H8V8Z" fill="currentColor"/></svg>`,
+              description: "Edit labels", accent: "#abcdef", config: { code: "1" },
+              display: () => [ui.textEditor("code", { language: "javascript" })]
+            }"##;
+            catalog
+                .apply(&mut doc, Destination::New, source.into())
+                .unwrap();
+            catalog
+                .apply(
+                    &mut doc,
+                    Destination::Kind("number".into()),
+                    "export default {name:'Compass'}".into(),
+                )
+                .unwrap();
+            catalog
+                .apply(
+                    &mut doc,
+                    Destination::Remove("vector".into()),
+                    String::new(),
+                )
+                .unwrap();
+            catalog
+                .apply(
+                    &mut doc,
+                    Destination::Kind("mix".into()),
+                    "export default {name:'Local'}".into(),
+                )
+                .unwrap();
+            let saved = paths.read().unwrap();
+            assert_eq!(saved.nodes["message"], source);
+            assert!(!saved.nodes.contains_key("vector"));
+            assert_eq!(saved.nodes["number"], "export default {name:'Compass'}");
+            assert!(!saved.nodes.contains_key("compass"));
+            assert!(
+                catalog
+                    .apply(
+                        &mut doc,
+                        Destination::New,
+                        "export default {tags: 42}".into()
+                    )
+                    .is_err()
+            );
+            assert!(paths.read().unwrap() == saved);
+        }
+        let (_, catalog) = Catalog::open(paths.read().unwrap()).unwrap();
+        let entries = &catalog.entries;
+        assert!(!entries.contains_key("vector"));
+        assert_eq!(entries["mix"].metadata.name, "Local");
+        assert!(entries.values().any(|t| t.metadata.name == "Compass"));
+        let search = Search::new("caption lab");
+        let custom = entries
+            .values()
+            .find(|t| search.rank(t, "Project").is_some())
+            .unwrap();
+        assert!(
+            Search::new("message titles")
+                .rank(custom, "Titles")
+                .is_some()
+        );
+        assert!(
+            Search::new("message typography")
+                .rank(custom, "Project")
+                .is_none()
+        );
+        assert_eq!(custom.metadata.accent, 0xabcdef);
+        assert!(custom.source.contains(&custom.metadata.icon));
+        assert!(custom.metadata.icon.contains("M0 0H8V8Z"));
+        assert!(matches!(
+            &custom.display.widgets[0],
+            crate::editor::display::Widget::TextEditor {
+                language: crate::editor::display::Language::JavaScript,
+                ..
+            }
+        ));
+    }
+
+    #[test]
+    fn open_text_drafts_cannot_change_settings_after_a_failed_reload() {
+        let (_folder, paths) = Paths::fixture();
+        let (mut doc, mut catalog) = Catalog::open(paths.read().unwrap()).unwrap();
+        catalog.ensure(&mut doc, "text").unwrap();
+        let id = doc.add("text").unwrap();
+        let draft = Destination::Text(Target::new(&id, "text"));
+        let good = catalog.sources.clone();
+        let mut broken = good.clone();
+        broken
+            .nodes
+            .insert("text".into(), "export default {".into());
+        catalog.reload(&mut doc, broken).unwrap();
+        let error = catalog
+            .apply(&mut doc, draft.clone(), "unsaved".into())
+            .unwrap_err();
+        assert!(error.contains("locked"));
+        assert_eq!(doc.live.interfaces()[&id].config["text"], "");
+        catalog.reload(&mut doc, good).unwrap();
+        catalog.apply(&mut doc, draft, "saved".into()).unwrap();
+        assert_eq!(doc.live.interfaces()[&id].config["text"], "saved");
+    }
+
+    #[test]
+    fn text_config_is_committed_as_a_string_and_validated_on_the_worker() {
+        let (mut doc, mut catalog) = Catalog::open(Paths::local().read().unwrap()).unwrap();
+        catalog.ensure(&mut doc, "@gemma/basics#text").unwrap();
+        let id = doc.add("@gemma/basics#text").unwrap();
+        let value = "héllo\n世界 🟢";
+        catalog
+            .apply(
+                &mut doc,
+                Destination::Text(Target::new(&id, "text")),
+                value.into(),
+            )
+            .unwrap();
+        doc.live.refresh(std::slice::from_ref(&id)).unwrap();
+        assert_eq!(doc.live.results()[&id]["text"], value);
+    }
+}

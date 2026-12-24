@@ -1,0 +1,14 @@
+{
+  "nodes": [
+    {"id": "size", "kind": "@gemma/basics#number", "config": {"value": 144}},
+    {"id": "root", "kind": "@gemma/math#math", "config": {"op": "sqrt"}}
+  ],
+  "groups": [
+    {"id": "g", "name": "Square", "members": ["root"], "inputs": ["area"], "outputs": ["side"]}
+  ],
+  "connections": [
+    {"from": {"node": "size", "port": "value"}, "to": {"node": "g", "port": "area"}},
+    {"from": {"node": "g/in", "port": "area"}, "to": {"node": "root", "port": "a"}},
+    {"from": {"node": "root", "port": "value"}, "to": {"node": "g/out", "port": "side"}}
+  ]
+}

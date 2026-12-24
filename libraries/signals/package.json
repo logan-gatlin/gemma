@@ -1,0 +1,28 @@
+{
+  "name": "@gemma/signals",
+  "version": "0.1.0",
+  "type": "module",
+  "peerDependencies": {
+    "@gemma/core": "^0.1.0"
+  },
+  "peerDependenciesMeta": {
+    "@gemma/core": {
+      "optional": true
+    }
+  },
+  "gemma": {
+    "displayName": "Signals",
+    "description": "Route signals, detect events and remember state",
+    "nodes": {
+      "switch": "./switch.js",
+      "changed": "./changed.js",
+      "rising-edge": "./rising-edge.js",
+      "falling-edge": "./falling-edge.js",
+      "counter": "./counter.js",
+      "delay": "./delay.js",
+      "hold": "./hold.js",
+      "previous": "./previous.js",
+      "sample": "./sample.js"
+    }
+  }
+}

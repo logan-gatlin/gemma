@@ -1,0 +1,32 @@
+{
+  "version": 1,
+  "graph": {
+    "nodes": [
+      { "id": "go", "kind": "@gemma/signals#boolean", "config": { "value": true } },
+      { "id": "length", "kind": "@gemma/basics#number", "config": { "value": 2000 } },
+      { "id": "fade", "kind": "@gemma/signals#progress" },
+      { "id": "warm", "kind": "@gemma/basics#color", "config": { "color": [1, 0.36, 0.2] } },
+      { "id": "cool", "kind": "@gemma/basics#color", "config": { "color": [0.2, 0.55, 1] } },
+      { "id": "blend", "kind": "@gemma/basics#mix" },
+      { "id": "swing", "kind": "@gemma/signals#progress", "config": { "duration": 400, "mode": "ping-pong" } },
+      { "id": "reach", "kind": "@gemma/basics#number", "config": { "value": 640 } },
+      { "id": "x", "kind": "@gemma/math#math", "config": { "op": "multiply" } }
+    ],
+    "connections": [
+      { "from": { "node": "go", "port": "value" }, "to": { "node": "fade", "port": "start" } },
+      { "from": { "node": "length", "port": "value" }, "to": { "node": "fade", "port": "duration" } },
+      { "from": { "node": "fade", "port": "finished" }, "to": { "node": "swing", "port": "start" } },
+      { "from": { "node": "warm", "port": "color" }, "to": { "node": "blend", "port": "in0" } },
+      { "from": { "node": "cool", "port": "color" }, "to": { "node": "blend", "port": "in1" } },
+      { "from": { "node": "fade", "port": "progress" }, "to": { "node": "blend", "port": "weights.in1" } },
+      { "from": { "node": "swing", "port": "progress" }, "to": { "node": "x", "port": "a" } },
+      { "from": { "node": "reach", "port": "value" }, "to": { "node": "x", "port": "b" } }
+    ]
+  },
+  "layout": {
+    "positions": {
+      "go": [-836, -44], "length": [-836, 198], "fade": [-440, -22], "warm": [-440, 374], "cool": [-66, 374], "blend": [352, 44],
+      "swing": [-440, 792], "reach": [-440, 1232], "x": [88, 968]
+    }
+  }
+}

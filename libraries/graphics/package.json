@@ -1,0 +1,36 @@
+{
+  "name": "@gemma/graphics",
+  "version": "0.1.0",
+  "type": "module",
+  "exports": {
+    ".": "./index.js",
+    "./board.js": "./board.js"
+  },
+  "peerDependencies": {
+    "@gemma/core": "^0.1.0"
+  },
+  "peerDependenciesMeta": {
+    "@gemma/core": {
+      "optional": true
+    }
+  },
+  "gemma": {
+    "displayName": "Graphics",
+    "description": "Draw paths, mix colors and composite images",
+    "nodes": {
+      "color": "./color.js",
+      "mix": "./mix.js",
+      "image": "./image.js",
+      "composite": "./composite.js",
+      "mask": "./mask.js",
+      "shape": "./shape.js",
+      "path": "./bezier.js",
+      "paint": "./paint.js",
+      "cel": "./cel.js",
+      "trim-path": "./trim-path.js",
+      "sample-path": "./sample-path.js",
+      "text-layout": "./text-layout.js",
+      "select": "./select.js"
+    }
+  }
+}

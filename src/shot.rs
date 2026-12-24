@@ -1,0 +1,411 @@
+mod scene;
+mod sheet;
+
+pub use scene::Scene;
+use serde::{Deserialize, Serialize};
+use std::{
+    collections::VecDeque,
+    env, fs,
+    io::{BufRead, BufReader, Write},
+    path::{Path, PathBuf},
+    process::{Child, Command, Stdio},
+    sync::Mutex,
+    thread,
+};
+
+pub const USAGE: &str = "\
+Draw nodes with the real editor and save a picture of each state.
+
+  gemma shot [NODE]... [OPTIONS]
+
+NODE is a node's file name (button), its full id (@gemma/basics#button) or, if
+only one node has it, its title. Without any, every node is drawn. The states
+come from shots.json next to a package's package.json, or from nodes/shots.json.
+
+  --state NAME       only this state (may be repeated)
+  --set KEY=JSON     draw one custom state with this setting
+  --input PORT=JSON  the same, with this value on a cable to the input
+  --open             the same, with the case pulled open
+  --at SECONDS       draw the simulation at exactly this time
+  --zoom N           pixels per graph unit, from 0.25 to 4 (default 2)
+  --out DIR          where the pictures go (default shots)
+  --jobs N           editors to run at the same time
+  --list             print the nodes and their states, and draw nothing
+
+Prints the files and what went wrong in them. Exits with 1 if anything did.";
+
+const FILM: &str = "--film";
+pub const VIEW: (u16, u16) = (1600, 1200);
+
+#[derive(Debug, Default, PartialEq)]
+struct Options {
+    nodes: Vec<String>,
+    states: Vec<String>,
+    custom: Option<scene::State>,
+    at: Option<f64>,
+    zoom: Option<f32>,
+    out: Option<PathBuf>,
+    jobs: Option<usize>,
+    list: bool,
+    help: bool,
+}
+
+impl Options {
+    fn parse(args: impl IntoIterator<Item = String>) -> Result<Self, String> {
+        let mut options = Self::default();
+        let mut args = args.into_iter();
+        while let Some(arg) = args.next() {
+            let (name, mut joined) = match arg.split_once('=') {
+                Some((name, value)) if name.starts_with("--") => {
+                    (name.to_owned(), Some(value.to_owned()))
+                }
+                _ => (arg, None),
+            };
+            let mut value = || {
+                joined
+                    .take()
+                    .or_else(|| args.next())
+                    .ok_or_else(|| format!("{name} needs a value"))
+            };
+            fn number<T: std::str::FromStr>(name: &str, text: &str) -> Result<T, String> {
+                text.parse()
+                    .map_err(|_| format!("{name} needs a number, not {text:?}"))
+            }
+            fn pair(name: &str, text: &str) -> Result<(String, serde_json::Value), String> {
+                let (key, value) = text
+                    .split_once('=')
+                    .ok_or_else(|| format!("{name} needs NAME=VALUE, not {text:?}"))?;
+                let value = serde_json::from_str(value).unwrap_or_else(|_| value.into());
+                Ok((key.to_owned(), value))
+            }
+            match name.as_str() {
+                "--state" => options.states.push(value()?),
+                "--set" => {
+                    let (key, value) = pair(&name, &value()?)?;
+                    let custom = options.custom.get_or_insert_default();
+                    custom.config.insert(key, value);
+                }
+                "--input" => {
+                    let (key, value) = pair(&name, &value()?)?;
+                    let custom = options.custom.get_or_insert_default();
+                    let value = serde_json::from_value(value).map_err(|e| e.to_string())?;
+                    custom.inputs.insert(key, value);
+                }
+                "--open" => options.custom.get_or_insert_default().open = true,
+                "--at" => {
+                    let at: f64 = number(&name, &value()?)?;
+                    if !(0. ..=3600.).contains(&at) {
+                        return Err("--at must be from 0 to 3600 seconds".into());
+                    }
+                    options.at = Some(at);
+                }
+                "--zoom" => {
+                    let zoom: f32 = number(&name, &value()?)?;
+                    if !(0.25..=4.).contains(&zoom) {
+                        return Err("--zoom must be from 0.25 to 4".into());
+                    }
+                    options.zoom = Some(zoom);
+                }
+                "--out" => options.out = Some(value()?.into()),
+                "--jobs" => options.jobs = Some(number::<usize>(&name, &value()?)?.max(1)),
+                "--list" => options.list = true,
+                "--help" | "-h" => options.help = true,
+                _ if name.starts_with('-') => return Err(format!("Unknown option {name}")),
+                _ => options.nodes.push(name.clone()),
+            }
+            if joined.is_some() {
+                return Err(format!("{name} takes no value"));
+            }
+        }
+        if options.custom.is_some() && !options.states.is_empty() {
+            return Err("--state draws a saved state. Leave out --set, --input and --open.".into());
+        }
+        Ok(options)
+    }
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct Take {
+    pub name: String,
+    pub size: Option<(u32, u32)>,
+    pub problems: Vec<String>,
+}
+
+pub enum Role {
+    Editor,
+    Film(Vec<Scene>),
+    Exit(i32),
+}
+
+pub fn role() -> Role {
+    let mut args = env::args().skip(1);
+    if args.next().as_deref() != Some("shot") {
+        return Role::Editor;
+    }
+    let args: Vec<_> = args.collect();
+    if args.first().is_some_and(|arg| arg == FILM) {
+        let scenes = std::io::stdin().lines().map_while(Result::ok);
+        return Role::Film(
+            scenes
+                .map(|line| serde_json::from_str(&line).expect("a scene from gemma shot"))
+                .collect(),
+        );
+    }
+    Role::Exit(match run(args) {
+        Ok(true) => 0,
+        Ok(false) => 1,
+        Err(error) => {
+            eprintln!("gemma shot: {error}");
+            2
+        }
+    })
+}
+
+fn run(args: Vec<String>) -> Result<bool, String> {
+    let options = Options::parse(args)?;
+    if options.help {
+        println!("{USAGE}");
+        return Ok(true);
+    }
+    let root = crate::editor::project_root();
+    let gallery = scene::Gallery::open(&root)?;
+    if options.list {
+        print!("{gallery}");
+        return Ok(true);
+    }
+    if cfg!(not(target_os = "linux")) {
+        return Err("only Linux can draw without a window so far".into());
+    }
+    let out = options.out.clone().unwrap_or_else(|| "shots".into());
+    fs::create_dir_all(&out).map_err(|e| format!("{}: {e}", out.display()))?;
+    let out = out
+        .canonicalize()
+        .map_err(|e| format!("{}: {e}", out.display()))?;
+    let scenes = gallery.scenes(&options, &out)?;
+    let driver = &software_vulkan().ok_or(
+        "No software Vulkan driver. Install mesa-vulkan-drivers (vulkan-swrast on Arch Linux).",
+    )?;
+    let version = Command::new("Xvfb").arg("-version").output();
+    version.map_err(|e| {
+        format!("Cannot start Xvfb: {e}. Install xvfb (xorg-server-xvfb on Arch Linux).")
+    })?;
+    let cores = thread::available_parallelism().map_or(1, usize::from);
+    let jobs = options
+        .jobs
+        .unwrap_or_else(|| (cores / 3).clamp(1, 6).min(scenes.len().div_ceil(3)))
+        .min(scenes.len());
+    let threads = (cores / jobs).clamp(1, 8);
+
+    let mut shares = vec![VecDeque::new(); jobs];
+    for (i, scene) in scenes.iter().enumerate() {
+        shares[i % jobs].push_back(scene.clone());
+    }
+    let takes = Mutex::new(vec![]);
+    thread::scope(|scope| {
+        for share in shares {
+            let takes = &takes;
+            scope.spawn(move || {
+                film(share, driver, threads, &|take| {
+                    takes.lock().unwrap().push(take)
+                })
+            });
+        }
+    });
+    let mut takes = takes.into_inner().unwrap();
+    takes.sort_by_key(|take| scenes.iter().position(|scene| scene.name == take.name));
+
+    let shown = env::current_dir()
+        .ok()
+        .and_then(|dir| Some(out.strip_prefix(dir).ok()?.to_owned()))
+        .unwrap_or_else(|| out.clone());
+    let mut good = true;
+    for take in &takes {
+        let file = shown.join(format!("{}.png", take.name));
+        match take.size {
+            Some((width, height)) => println!("{}  {width}x{height}", file.display()),
+            None => println!("{}  not drawn", file.display()),
+        }
+        for problem in &take.problems {
+            good = false;
+            println!("  {}", problem.trim_end().replace('\n', "\n  "));
+        }
+    }
+    let drawn: Vec<_> = takes.iter().filter(|take| take.size.is_some()).collect();
+    if drawn.len() > 1 {
+        let names: Vec<_> = drawn.iter().map(|take| take.name.as_str()).collect();
+        sheet::save(&out, &names)?;
+        println!(
+            "{}  all {} together",
+            shown.join("sheet.png").display(),
+            names.len()
+        );
+    }
+    let failed = takes.iter().filter(|t| !t.problems.is_empty()).count();
+    if failed > 0 {
+        println!("{failed} of {} have problems", takes.len());
+    }
+    Ok(good)
+}
+
+fn film(mut scenes: VecDeque<Scene>, driver: &Path, threads: usize, done: &dyn Fn(Take)) {
+    while !scenes.is_empty() {
+        if let Err(error) = shoot(&mut scenes, driver, threads, done)
+            && let Some(scene) = scenes.pop_front()
+        {
+            done(Take {
+                name: scene.name,
+                size: None,
+                problems: vec![error],
+            });
+        }
+    }
+}
+
+struct Running(Child);
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+fn display() -> Result<(Running, String), String> {
+    let (width, height) = VIEW;
+    let mut server = Command::new("Xvfb")
+        .args(["-displayfd", "1", "-nolisten", "tcp", "-dpi", "96"])
+        .args(["-screen", "0", &format!("{width}x{height}x24")])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|e| format!("Cannot start Xvfb: {e}"))?;
+    let output = server.stdout.take().unwrap();
+    let server = Running(server);
+    let mut number = String::new();
+    let read = BufReader::new(output).read_line(&mut number);
+    if read.is_err() || number.trim().is_empty() {
+        return Err("Xvfb did not start".into());
+    }
+    Ok((server, format!(":{}", number.trim())))
+}
+
+fn software_vulkan() -> Option<PathBuf> {
+    ["/usr/share/vulkan/icd.d", "/etc/vulkan/icd.d"]
+        .iter()
+        .flat_map(|dir| fs::read_dir(dir).into_iter().flatten().flatten())
+        .map(|entry| entry.path())
+        .find(|path| {
+            path.file_name()
+                .is_some_and(|name| name.to_string_lossy().starts_with("lvp_icd"))
+        })
+}
+
+fn shoot(
+    scenes: &mut VecDeque<Scene>,
+    driver: &Path,
+    threads: usize,
+    done: &dyn Fn(Take),
+) -> Result<(), String> {
+    let (_server, display) = display()?;
+    let program = env::current_exe().map_err(|e| e.to_string())?;
+    let log = tempfile::tempfile().map_err(|e| e.to_string())?;
+    let mut editor = Command::new(program)
+        .args(["shot", FILM])
+        .env("DISPLAY", display)
+        .env_remove("WAYLAND_DISPLAY")
+        .env("GPUI_X11_SCALE_FACTOR", "1")
+        .env("VK_DRIVER_FILES", driver)
+        .env("VK_ICD_FILENAMES", driver)
+        .env("LP_NUM_THREADS", threads.to_string())
+        .env("ALSA_CONFIG_PATH", "/dev/null")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(log.try_clone().map_err(|e| e.to_string())?)
+        .spawn()
+        .map_err(|e| format!("Cannot start the editor: {e}"))?;
+    let mut input = editor.stdin.take().unwrap();
+    let output = editor.stdout.take().unwrap();
+    let mut editor = Running(editor);
+    let before = scenes.len();
+    for scene in scenes.iter() {
+        let _ = writeln!(input, "{}", serde_json::to_string(scene).unwrap());
+    }
+    drop(input);
+    for line in BufReader::new(output).lines().map_while(Result::ok) {
+        let Ok(take) = serde_json::from_str::<Take>(&line) else {
+            continue;
+        };
+        scenes.pop_front();
+        done(take);
+    }
+    if scenes.is_empty()
+        || scenes.len() < before && editor.0.wait().is_ok_and(|status| status.success())
+    {
+        return Ok(());
+    }
+    Err(format!("The editor stopped.\n{}", tail(log)))
+}
+
+fn tail(mut log: fs::File) -> String {
+    use std::io::{Read, Seek};
+    let mut text = vec![];
+    let _ = log.rewind();
+    let _ = log.read_to_end(&mut text);
+    let text = String::from_utf8_lossy(&text);
+    let lines: Vec<_> = text.lines().collect();
+    lines[lines.len().saturating_sub(12)..].join("\n")
+}
+
+fn file(out: &Path, name: &str) -> PathBuf {
+    out.join(format!("{name}.png"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn parse(args: &[&str]) -> Result<Options, String> {
+        Options::parse(args.iter().map(|arg| (*arg).to_owned()))
+    }
+
+    #[test]
+    fn arguments_accept_both_forms_and_bare_words() {
+        let options = parse(&[
+            "trig",
+            "--set",
+            "unit=Degrees",
+            "--set=copies=3",
+            "--input",
+            "value=[1,2,3]",
+            "--zoom=3",
+            "--at",
+            "1.5",
+        ])
+        .unwrap();
+        assert_eq!(options.nodes, ["trig"]);
+        assert_eq!((options.zoom, options.at), (Some(3.), Some(1.5)));
+        let custom = options.custom.unwrap();
+        assert_eq!(custom.config["unit"], json!("Degrees"));
+        assert_eq!(custom.config["copies"], json!(3));
+        assert_eq!(custom.inputs.len(), 1);
+    }
+
+    #[test]
+    fn mistakes_in_arguments_are_named() {
+        for (args, reason) in [
+            (&["--zoom"][..], "needs a value"),
+            (&["--zoom", "big"], "needs a number"),
+            (&["--zoom", "9"], "0.25 to 4"),
+            (&["--at", "-1"], "0 to 3600"),
+            (&["--set", "pressed"], "NAME=VALUE"),
+            (&["--list=yes"], "takes no value"),
+            (&["--colour"], "Unknown option"),
+            (&["--state", "on", "--open"], "--state"),
+        ] {
+            let error = parse(args).unwrap_err();
+            assert!(error.contains(reason), "{args:?}: {error}");
+        }
+    }
+}

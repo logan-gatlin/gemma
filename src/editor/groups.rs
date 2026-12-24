@@ -1,0 +1,1318 @@
+use super::{
+    controls::{Entry, Input, Target},
+    motion::{self, Slide},
+    placement::{Spot, free_position},
+    workspace::Viewport,
+    *,
+};
+use gemma::{Graph, NodeGroup, Place, Routes};
+use std::time::Instant;
+
+const DIVE: u64 = 280;
+const SMALLEST: f32 = 0.001;
+const FARTHEST: f32 = 2.;
+const LARGEST_GLIMPSE: f32 = 0.3;
+const GLIMPSE_MARGIN: f32 = 9.;
+const AISLE: f32 = 4. * GRID;
+
+struct Level {
+    group: String,
+    camera: Camera,
+    viewport: Viewport,
+}
+
+struct Dive {
+    from: Camera,
+    to: Camera,
+    slide: Slide,
+}
+
+#[derive(Default)]
+pub(super) struct Levels {
+    open: Vec<Level>,
+    dive: Option<Dive>,
+}
+
+impl Levels {
+    pub fn groups(&self) -> impl DoubleEndedIterator<Item = &str> + ExactSizeIterator {
+        self.open.iter().map(|level| level.group.as_str())
+    }
+
+    pub fn diving(&self) -> bool {
+        self.dive.is_some()
+    }
+
+    pub fn views<'a>(
+        &'a mut self,
+        camera: &'a mut Camera,
+        viewport: &'a mut Viewport,
+    ) -> impl Iterator<Item = (&'a mut Camera, &'a mut Viewport)> {
+        let around = self.open.iter_mut();
+        let around = around.map(|level| (&mut level.camera, &mut level.viewport));
+        around.chain([(camera, viewport)])
+    }
+
+    pub fn outermost<'a>(
+        &'a mut self,
+        camera: Camera,
+        viewport: &'a mut Viewport,
+    ) -> (Camera, &'a mut Viewport) {
+        let goal = self.dive.as_ref().map(|dive| dive.to);
+        match self.open.first_mut() {
+            Some(level) => (level.camera, &mut level.viewport),
+            None => (goal.unwrap_or(camera), viewport),
+        }
+    }
+
+    fn standing(&self, routes: &Routes, graph: &Graph) -> usize {
+        let mut around = None;
+        let standing = self.groups().take_while(|group| {
+            let there = graph.group(group).is_some() && routes.home(group) == around;
+            around = Some(*group);
+            there
+        });
+        standing.count()
+    }
+}
+
+impl Camera {
+    fn framing(bounds: Bounds<Pixels>, area: Bounds<Pixels>, most: f32) -> Self {
+        let scale = (area.size.width / bounds.size.width)
+            .min(area.size.height / bounds.size.height)
+            .clamp(SMALLEST, most);
+        Self {
+            pan: area.center() - bounds.center() * scale,
+            log_zoom: scale.log2(),
+        }
+    }
+
+    pub(super) fn least_zoom(cards: &[Bounds<Pixels>], view: gpui::Size<Pixels>) -> f32 {
+        let all = cards.iter().copied().reduce(|a, b| a.union(&b));
+        all.map_or(LEAST_ZOOM, |all| {
+            Self::framing(all, view::clear_area(view), LEAST_ZOOM.exp2()).log_zoom
+        })
+    }
+
+    pub(super) fn keep_visible(&mut self, cards: &[Bounds<Pixels>], view: gpui::Size<Pixels>) {
+        let Some(all) = cards.iter().copied().reduce(|a, b| a.union(&b)) else {
+            return;
+        };
+        let area = view::clear_area(view);
+        let seen = |card: &Bounds<Pixels>| {
+            Bounds::new(self.project(card.origin), self.project_size(card.size)).intersects(&area)
+        };
+        if !cards.iter().any(seen) {
+            let center = self.unproject(view.center());
+            let distance = |card: &Bounds<Pixels>| (card.center() - center).magnitude();
+            if let Some(near) = cards
+                .iter()
+                .min_by(|a, b| distance(a).total_cmp(&distance(b)))
+            {
+                self.pan = view.center() - near.center() * self.scale();
+            }
+        }
+        self.pull_in(all, view);
+    }
+
+    fn pull_in(&mut self, all: Bounds<Pixels>, view: gpui::Size<Pixels>) {
+        let area = view::clear_area(view);
+        let shift = |start: Pixels, end: Pixels, low: Pixels, high: Pixels, span: Pixels| {
+            let (min, max) = (low - start, high - end);
+            if end - start > span {
+                px(0.)
+            } else if min > max {
+                (span - start - end) * 0.5
+            } else {
+                px(0.).clamp(min, max)
+            }
+        };
+        let start = self.project(all.origin);
+        let end = self.project(all.bottom_right());
+        self.pan.x += shift(start.x, end.x, area.left(), area.right(), view.width);
+        self.pan.y += shift(start.y, end.y, area.top(), area.bottom(), view.height);
+    }
+
+    fn sees_enough(self, cards: &[Bounds<Pixels>], view: gpui::Size<Pixels>) -> bool {
+        let area = |bounds: Bounds<Pixels>| {
+            let [width, height] = [bounds.size.width, bounds.size.height].map(f32::from);
+            width.max(0.) * height.max(0.)
+        };
+        let window = Bounds::new(Pos::default(), view);
+        let cards = cards.iter().map(|card| {
+            let card = Bounds::new(self.project(card.origin), self.project_size(card.size));
+            (area(card), area(card.intersect(&window)))
+        });
+        let (all, seen) = cards.fold((0., 0.), |(all, seen), card| (all + card.0, seen + card.1));
+        3. * seen >= area(window).min(all)
+    }
+
+    fn showing(self, cards: Bounds<Pixels>, view: gpui::Size<Pixels>) -> Option<Self> {
+        let seen = Bounds::new(self.project(cards.origin), self.project_size(cards.size));
+        if seen.is_contained_within(&placement::window(view)) {
+            return None;
+        }
+        let area = view::clear_area(view);
+        if seen.size.width > area.size.width || seen.size.height > area.size.height {
+            return Some(Self::framing(cards, area, self.scale()));
+        }
+        let mut goal = self;
+        goal.pull_in(cards, view);
+        Some(goal)
+    }
+
+    fn through(self, outer: Self) -> Self {
+        Self {
+            pan: outer.project(self.pan),
+            log_zoom: self.log_zoom + outer.log_zoom,
+        }
+    }
+
+    fn around(self, window: Self) -> Self {
+        let mut outer = Self {
+            pan: Pos::default(),
+            log_zoom: self.log_zoom - window.log_zoom,
+        };
+        outer.pan = self.pan - window.pan * outer.scale();
+        outer
+    }
+
+    fn towards(self, end: Self, t: f32) -> Self {
+        if t >= 1. {
+            return end;
+        }
+        let log_zoom = self.log_zoom + (end.log_zoom - self.log_zoom) * t;
+        let (a, b) = (self.scale(), end.scale());
+        let share = if (b - a).abs() > 1e-4 * b {
+            (log_zoom.exp2() - a) / (b - a)
+        } else {
+            t
+        };
+        Self {
+            pan: self.pan + (end.pan - self.pan) * share,
+            log_zoom,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(super) struct Inside {
+    pub nodes: Vec<usize>,
+    pub ends: Vec<String>,
+    pub wires: Vec<usize>,
+}
+
+impl Inside {
+    pub fn of_all(graph: &Graph, routes: &Routes) -> HashMap<String, Self> {
+        let groups = graph.groups.iter().map(|group| group.id.as_str());
+        let mut all: HashMap<_, _> = groups.map(|id| (id, Self::default())).collect();
+        if all.is_empty() {
+            return HashMap::new();
+        }
+        let around = |id| std::iter::successors(routes.home(id), |group| routes.home(group));
+        let nodes: HashSet<_> = graph.nodes.iter().map(|node| node.id.as_str()).collect();
+        let (mut feeding, mut leaving) = (HashSet::new(), HashSet::new());
+        for (i, wire) in graph.connections.iter().enumerate() {
+            let to = wire.to.node.as_str();
+            let home = routes.home(to);
+            if let Some(inside) = home.and_then(|home| all.get_mut(home)) {
+                inside.wires.push(i);
+            }
+            let Some(source) = routes.source(&wire.from) else {
+                continue;
+            };
+            let from = source.node.as_str();
+            if nodes.contains(to) {
+                let both = around(to).filter(|group| around(from).any(|other| other == *group));
+                feeding.extend(both.map(|group| (group, from)));
+            } else if let Some(home) = home.filter(|_| !all.contains_key(to)) {
+                leaving.insert((home, from));
+            }
+        }
+        for (i, node) in graph.nodes.iter().enumerate() {
+            for group in around(&node.id) {
+                let end = (group, node.id.as_str());
+                let inside = all.get_mut(group).expect("a group around a node");
+                inside.nodes.push(i);
+                if leaving.contains(&end) || !feeding.contains(&end) {
+                    inside.ends.push(node.id.clone());
+                }
+            }
+        }
+        all.into_iter()
+            .map(|(id, inside)| (id.to_owned(), inside))
+            .collect()
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Stand {
+    middle: Pos,
+    footprint: Bounds<Pixels>,
+}
+
+impl Stand {
+    fn of(card: &CardLayout) -> Self {
+        Self {
+            middle: card.window().center(),
+            footprint: card.footprint(),
+        }
+    }
+
+    fn place(self, middle: Pos, fixed: &[Bounds<Pixels>]) -> Pos {
+        let corner = snap_to_grid(middle - self.middle);
+        free_position(&[self.footprint], fixed, corner)
+    }
+}
+
+pub(super) struct Dissolved {
+    members: Vec<String>,
+    travel: Pos,
+}
+
+struct Table<'a> {
+    graph: &'a Graph,
+    routes: &'a Routes,
+    layouts: &'a HashMap<String, CardLayout>,
+    positions: &'a mut HashMap<String, Pos>,
+    placed: &'a mut HashMap<String, Pos>,
+    arriving: Vec<Spot>,
+}
+
+impl Table<'_> {
+    fn spot(&self, id: &str) -> Option<Spot> {
+        Some(Spot::of(self.layouts.get(id)?, *self.positions.get(id)?))
+    }
+
+    fn others(&self, canvas: Option<&str>, moving: impl Fn(&str) -> bool) -> Vec<Spot> {
+        let cards = self.positions.keys().map(String::as_str);
+        let cards = cards.filter(|id| self.routes.home(id) == canvas && !moving(id));
+        let cards = cards.filter_map(|id| self.spot(id));
+        cards.chain(self.arriving.iter().copied()).collect()
+    }
+
+    fn rooms(&self, id: &str) -> Vec<Bounds<Pixels>> {
+        let others = self.others(self.routes.home(id), |other| other == id);
+        others.iter().map(Spot::room).collect()
+    }
+
+    fn extent(&self, group: &NodeGroup) -> Option<Bounds<Pixels>> {
+        let cards = group.members.iter().filter_map(|id| self.spot(id));
+        cards.map(|card| card.face).reduce(|a, b| a.union(&b))
+    }
+
+    fn recall(&mut self) {
+        for group in &self.graph.groups {
+            if !self.placed.contains_key(&group.id)
+                && let Some(card) = self.layouts.get(&group.id)
+                && let Some(inside) = self.extent(group)
+            {
+                let at = Stand::of(card).place(inside.center(), &self.rooms(&group.id));
+                self.placed.insert(group.id.clone(), at);
+            }
+        }
+    }
+
+    fn dissolved(&mut self, next: &Graph) -> Vec<Dissolved> {
+        let ids = |graph: &Graph| -> Vec<_> {
+            let groups = graph.groups.iter();
+            groups.map(|group| group.id.clone()).collect()
+        };
+        if ids(self.graph) == ids(next) {
+            return vec![];
+        }
+        self.recall();
+        let groups = self.graph.groups.iter();
+        let gone = groups.filter(|group| next.group(&group.id).is_none());
+        gone.filter_map(|group| {
+            let members = group.members.iter();
+            let left = members.filter(|id| next.place(id).is_some());
+            Some(Dissolved {
+                members: left.cloned().collect(),
+                travel: *self.positions.get(&group.id)? - *self.placed.get(&group.id)?,
+            })
+        })
+        .collect()
+    }
+
+    fn put(&mut self, id: String, at: Pos) {
+        self.positions.insert(id.clone(), at);
+        self.placed.insert(id, at);
+    }
+
+    fn panels(&self, group: &NodeGroup) -> Option<[(String, Pos); 2]> {
+        let inside = self.extent(group)?;
+        let (inlet, outlet) = (group.inlet(), group.outlet());
+        let level = |id: &str| inside.center().y - self.layouts[id].bounds.center().y;
+        let left = inside.left() - px(AISLE) - self.layouts[&inlet].bounds.size.width;
+        let right = inside.right() + px(AISLE);
+        let [left, right] = [point(left, level(&inlet)), point(right, level(&outlet))];
+        Some([(inlet, snap_to_grid(left)), (outlet, snap_to_grid(right))])
+    }
+
+    fn place_group(&mut self, group: &NodeGroup, center: Pos) {
+        let card = Stand::of(&self.layouts[&group.id]);
+        let at = card.place(center, &self.rooms(&group.id));
+        self.put(group.id.clone(), at);
+        for (id, at) in self.panels(group).into_iter().flatten() {
+            self.put(id, at);
+        }
+    }
+
+    fn loose(&self, canvas: Option<&str>) -> Vec<String> {
+        let groups = self.graph.groups.iter().map(|group| group.id.clone());
+        let groups = groups.filter(|id| self.routes.home(id) == canvas);
+        let panels = canvas.and_then(|id| self.graph.group(id));
+        let panels = panels.map(|group| [group.inlet(), group.outlet()]);
+        let cards = groups.chain(panels.into_iter().flatten());
+        cards
+            .filter(|id| {
+                let placed = self.placed.get(id);
+                placed.is_some() && placed == self.positions.get(id)
+            })
+            .collect()
+    }
+
+    fn place_contents(&mut self, group: &Dissolved) {
+        let Some(first) = group.members.first() else {
+            return;
+        };
+        let canvas = self.routes.home(first);
+        let mut loose = self.loose(canvas);
+        let cards = group.members.iter().filter(|id| !loose.contains(id));
+        let cards: Vec<_> = cards.filter_map(|id| self.spot(id)).collect();
+        let others = self.others(canvas, |id| {
+            let is = |other: &String| other == id;
+            group.members.iter().any(is) || loose.iter().any(is)
+        });
+        let beside: Vec<_> = others.iter().map(|card| card.room_beside(&cards)).collect();
+        let cards: Vec<_> = cards.iter().map(|card| card.footprint).collect();
+        let shift = free_position(&cards, &beside, snap_to_grid(group.travel));
+        for id in &group.members {
+            if let Some(at) = self.positions.get_mut(id) {
+                *at += shift;
+            }
+        }
+        loose.sort_by_key(|id| !group.members.contains(id));
+        for id in loose {
+            self.make_way(&id);
+        }
+    }
+
+    fn make_way(&mut self, id: &str) {
+        let Some(card) = self.spot(id) else {
+            return;
+        };
+        let canvas = self.routes.home(id);
+        let others = self.others(canvas, |other| other == id);
+        let beside: Vec<_> = others
+            .iter()
+            .map(|other| other.room_beside(&[card]))
+            .collect();
+        let mut way = free_position(&[card.footprint], &beside, Pos::default());
+        if way == Pos::default() {
+            return;
+        }
+        let panels = canvas.and_then(|canvas| self.panels(self.graph.group(canvas)?));
+        let mut panels = panels.into_iter().flatten();
+        if let Some((_, at)) = panels.find(|(panel, _)| panel == id) {
+            way = free_position(&[card.footprint], &beside, at - self.positions[id]);
+        }
+        for places in [&mut *self.positions, &mut *self.placed] {
+            if let Some(at) = places.get_mut(id) {
+                *at += way;
+            }
+        }
+    }
+}
+
+impl Editor {
+    pub(super) fn open_group(&self) -> Option<&str> {
+        self.levels.groups().next_back()
+    }
+
+    pub(super) fn here(&self, id: &str) -> bool {
+        self.worker.snapshot.routes.home(id) == self.open_group()
+    }
+
+    pub(super) fn place_of(&self, id: &str) -> Option<Place<'_>> {
+        self.worker.snapshot.graph.place(id)
+    }
+
+    pub(super) fn is_panel(&self, id: &str) -> bool {
+        matches!(self.place_of(id), Some(Place::Inlet(_) | Place::Outlet(_)))
+    }
+
+    pub(super) fn unused_port(&self, socket: &Socket) -> bool {
+        let mut wires = self.worker.snapshot.graph.connections.iter();
+        let used = |wire: &Connection| {
+            let end = if socket.input { &wire.to } else { &wire.from };
+            *end == socket.endpoint
+        };
+        self.is_panel(&socket.endpoint.node) && !wires.any(used)
+    }
+
+    pub(super) fn canvas_cards(&self) -> impl Iterator<Item = &str> {
+        self.order
+            .iter()
+            .map(String::as_str)
+            .filter(|id| self.here(id))
+    }
+
+    pub(super) fn canvas_bounds(&self) -> Vec<Bounds<Pixels>> {
+        let ids = self.canvas_cards();
+        ids.filter_map(|id| self.card_extent(id)).collect()
+    }
+
+    pub(super) fn card_extent(&self, id: &str) -> Option<Bounds<Pixels>> {
+        Some(self.layouts.get(id)?.bounds + *self.positions.get(id)?)
+    }
+
+    pub(super) fn extent<'a>(
+        &self,
+        ids: impl IntoIterator<Item = &'a str>,
+    ) -> Option<Bounds<Pixels>> {
+        let cards = ids.into_iter().filter_map(|id| self.card_extent(id));
+        cards.reduce(|a, b| a.union(&b))
+    }
+
+    pub(super) fn inside(&self, group: &NodeGroup) -> Option<Bounds<Pixels>> {
+        let panels = [group.inlet(), group.outlet()];
+        let panels = panels.iter().map(String::as_str);
+        self.extent(group.members.iter().map(String::as_str).chain(panels))
+    }
+
+    pub(super) fn glimpse(&self, group: &NodeGroup) -> Option<Camera> {
+        let window = self.layouts.get(&group.id)?.window();
+        let area = window.inset(px(GLIMPSE_MARGIN));
+        Some(Camera::framing(self.inside(group)?, area, LARGEST_GLIMPSE))
+    }
+
+    fn window_of(&self, group: &NodeGroup) -> Option<Camera> {
+        let mut inside = self.glimpse(group)?;
+        inside.pan += *self.positions.get(&group.id)?;
+        Some(inside)
+    }
+
+    pub(super) fn settle_view(&mut self) {
+        if let Some(dive) = self.levels.dive.take() {
+            self.camera = dive.to;
+        }
+    }
+
+    pub(super) fn destination(&self) -> Camera {
+        let dive = self.levels.dive.as_ref();
+        dive.map_or(self.camera, |dive| dive.to)
+    }
+
+    fn dive(&mut self, from: Option<Camera>, to: Camera) {
+        let span = motion::span(DIVE);
+        self.camera = to;
+        let Some(mut from) = from.filter(|_| !span.is_zero()) else {
+            return;
+        };
+        let zoom = (to.log_zoom - from.log_zoom).abs();
+        if zoom > FARTHEST {
+            from = from.towards(to, 1. - FARTHEST / zoom);
+        }
+        self.camera = from;
+        self.levels.dive = Some(Dive {
+            from,
+            to,
+            slide: Slide::new(0., 1., span, Instant::now()),
+        });
+    }
+
+    pub(super) fn advance_dive(&mut self, view: gpui::Size<Pixels>, now: Instant) -> bool {
+        let Some(dive) = &self.levels.dive else {
+            return false;
+        };
+        if dive.slide.moving(now) && self.viewport.has(view) {
+            self.camera = dive.from.towards(dive.to, dive.slide.at(now));
+            return true;
+        }
+        self.settle_view();
+        self.update_hover();
+        false
+    }
+
+    fn put_down(&mut self) {
+        self.commit_entry();
+        self.cancel_wire();
+        self.end_drag();
+        self.selected.clear();
+        self.selected_wire = None;
+        self.hovered_wire = None;
+        self.hovered_port = None;
+        self.inspector = None;
+    }
+
+    pub(super) fn enter_group(&mut self, id: &str, view: gpui::Size<Pixels>) {
+        let Some(group) = self.worker.snapshot.graph.group(id).cloned() else {
+            return;
+        };
+        self.settle_view();
+        self.put_down();
+        let outer = self.camera;
+        let from = self.window_of(&group).map(|inside| inside.through(outer));
+        let goal = self.inside(&group).map_or(outer, |bounds| {
+            Camera::framing(bounds, view::clear_area(view), outer.scale().max(1.))
+        });
+        self.levels.open.push(Level {
+            group: group.id,
+            camera: outer,
+            viewport: std::mem::replace(&mut self.viewport, Viewport::of(view)),
+        });
+        self.dive(from, goal);
+    }
+
+    pub(super) fn leave_to(&mut self, depth: usize) {
+        if depth >= self.levels.open.len() {
+            return;
+        }
+        self.settle_view();
+        self.put_down();
+        let inner = self.camera;
+        let mut left = self.levels.open.drain(depth..);
+        let level = left.next().expect("an open group");
+        let direct = left.next().is_none();
+        drop(left);
+        (self.camera, self.viewport) = (level.camera, level.viewport);
+        let group = self.worker.snapshot.graph.group(&level.group).cloned();
+        let window = group.as_ref().filter(|_| direct);
+        let window = window.and_then(|group| self.window_of(group));
+        let from = window.map(|inside| inner.around(inside));
+        self.selected = group.map(|group| group.id).into_iter().collect();
+        self.dive(from, self.camera);
+    }
+
+    pub(super) fn leave_group(&mut self) {
+        if let Some(depth) = self.levels.open.len().checked_sub(1) {
+            self.leave_to(depth);
+        }
+    }
+
+    pub(super) fn check_levels(&mut self) {
+        let snapshot = &self.worker.snapshot;
+        let standing = self.levels.standing(&snapshot.routes, &snapshot.graph);
+        self.leave_to(standing);
+    }
+
+    pub(super) fn go_to(&mut self, id: &str, view: gpui::Size<Pixels>) {
+        let home = self.worker.snapshot.routes.home(id).map(str::to_owned);
+        self.open_canvas(home.as_deref(), view);
+        if self.here(id) {
+            self.selected = HashSet::from([id.to_owned()]);
+        }
+    }
+
+    pub(super) fn open_canvas(&mut self, group: Option<&str>, view: gpui::Size<Pixels>) {
+        let routes = &self.worker.snapshot.routes;
+        let around = std::iter::successors(group, |group| routes.home(group));
+        let mut path: Vec<_> = around.map(str::to_owned).collect();
+        path.reverse();
+        let open = self.levels.groups().zip(&path);
+        let open = open.take_while(|(open, group)| open == group).count();
+        self.leave_to(open);
+        for group in &path[open..] {
+            self.enter_group(group, view);
+        }
+    }
+
+    pub(super) fn select_all_cards(&mut self) {
+        self.selected_wire = None;
+        self.selected = self
+            .canvas_cards()
+            .filter(|id| !self.is_panel(id))
+            .map(str::to_owned)
+            .collect();
+    }
+
+    pub(super) fn frame_cards(&mut self, selection: bool, view: gpui::Size<Pixels>) {
+        let cards: Vec<_> = self
+            .canvas_cards()
+            .filter(|id| !selection || self.selected.contains(*id))
+            .filter_map(|id| self.card_extent(id))
+            .collect();
+        let Some(all) = cards.iter().copied().reduce(|a, b| a.union(&b)) else {
+            return;
+        };
+        self.settle_view();
+        let before = self.camera;
+        self.camera = Camera::framing(all, view::clear_area(view), before.scale().max(1.));
+        self.camera.keep_visible(&cards, view);
+        self.update_hover();
+        if self.camera.log_zoom != before.log_zoom && self.open_group().is_none() {
+            self.save_workspace();
+        }
+    }
+
+    pub(super) fn look_at(&mut self, ids: &HashSet<String>) {
+        let camera = self.destination();
+        let (Some(view), Some(all)) = (
+            self.viewport.size(),
+            self.extent(ids.iter().map(String::as_str)),
+        ) else {
+            return;
+        };
+        let cards = ids.iter().filter_map(|id| self.extent([id.as_str()]));
+        let cards: Vec<_> = cards.collect();
+        if !camera.sees_enough(&cards, view) {
+            self.reveal(all, view);
+        }
+    }
+
+    pub(super) fn reveal(&mut self, cards: Bounds<Pixels>, view: gpui::Size<Pixels>) {
+        let camera = self.destination();
+        if let Some(goal) = camera.showing(cards, view) {
+            self.settle_view();
+            self.dive(Some(camera), goal);
+        }
+    }
+
+    pub(super) fn reveal_new(&mut self, kind: &str, at: Pos, view: gpui::Size<Pixels>) {
+        if let Some(card) = self.library_card(kind) {
+            self.reveal(card.layout.footprint() + at, view);
+        }
+    }
+
+    pub(super) fn group_cards(&self) -> impl Iterator<Item = &str> {
+        let groups = self.worker.snapshot.graph.groups.iter();
+        let ids = groups.map(|group| group.id.as_str());
+        ids.filter(|id| self.here(id))
+    }
+
+    pub(super) fn escape(&mut self) {
+        if !self.let_go_of_all() && !self.held_key.repeats {
+            self.leave_group();
+        }
+    }
+
+    fn let_go_of_all(&mut self) -> bool {
+        let held = self.end_drag().is_some();
+        let wire = self.selected_wire.take().is_some();
+        let before = self.controls.expanded.clone();
+        let mut expanded = std::mem::take(&mut self.controls.expanded);
+        expanded.retain(|target| !self.here(&target.node));
+        self.controls.expanded = expanded;
+        self.relayout();
+        let shut = self.controls.expanded != before;
+        if held || shut {
+            self.save_workspace();
+        }
+        held || wire || shut || self.action_error.is_some()
+    }
+
+    pub(super) fn group_key(&mut self, key: &gpui::Keystroke, view: gpui::Size<Pixels>) -> bool {
+        let command = key.modifiers.control || key.modifiers.platform;
+        let group = self.selected_group().map(|group| group.id.clone());
+        let first = !self.held_key.repeats;
+        match (key.key.as_str(), group) {
+            ("g", _) if command && !first => {}
+            ("g", _) if command && key.modifiers.shift => self.ungroup_selection(),
+            ("g", _) if command => self.group_selection(),
+            ("enter" | "return", Some(id)) if first && !command => self.enter_group(&id, view),
+            ("f2", Some(id)) if !command => self.begin_rename(&id),
+            _ => return false,
+        }
+        true
+    }
+
+    pub(super) fn groupable(&self) -> Vec<String> {
+        let cards = self.selected.iter().filter(|id| !self.is_panel(id));
+        let mut cards: Vec<_> = cards.cloned().collect();
+        cards.sort_by_key(|id| self.positions.get(id).map(|at| (at.y, at.x)));
+        cards
+    }
+
+    fn free_hands(&mut self) -> bool {
+        if matches!(self.drag, Some(Drag::Marquee { .. })) {
+            return false;
+        }
+        self.commit_entry();
+        self.cancel_wire();
+        self.end_drag();
+        true
+    }
+
+    pub(super) fn group_selection(&mut self) {
+        if !self.free_hands() {
+            return;
+        }
+        let cards = self.groupable();
+        let extent = self.extent(cards.iter().map(String::as_str));
+        if let Some(extent) = extent.filter(|_| cards.len() > 1) {
+            self.worker.queue(Edit::Group(
+                cards,
+                extent.center(),
+                self.controls.closed.clone(),
+            ));
+        } else {
+            self.action_error = Some((self.pointer, TOO_FEW.into()));
+        }
+    }
+
+    pub(super) fn selected_group(&self) -> Option<&NodeGroup> {
+        let mut ids = self.selected.iter();
+        let (id, None) = (ids.next()?, ids.next()) else {
+            return None;
+        };
+        self.worker.snapshot.graph.group(id)
+    }
+
+    pub(super) fn ungroup_selection(&mut self) {
+        if !self.free_hands() {
+            return;
+        }
+        let graph = &self.worker.snapshot.graph;
+        let groups = self.selected.iter().filter(|id| graph.group(id).is_some());
+        let mut groups: Vec<_> = groups.cloned().collect();
+        groups.sort_unstable();
+        for id in groups {
+            self.worker.queue(Edit::Ungroup(id));
+        }
+    }
+
+    pub(super) fn begin_rename(&mut self, id: &str) {
+        let name = self.worker.snapshot.graph.group(id);
+        self.enter_name(id, "", name.map(|group| group.name.clone()));
+    }
+
+    pub(super) fn begin_port_name(&mut self, port: &Endpoint) {
+        if self.here(&port.node) {
+            self.enter_name(&port.node, &port.port, Some(port.port.clone()));
+        }
+    }
+
+    fn enter_name(&mut self, card: &str, port: &str, name: Option<String>) {
+        self.commit_entry();
+        let target = Input::Name(Target::new(card, port));
+        self.controls.entry = name.map(|text| Entry::new(target, None, text));
+    }
+
+    fn table(&mut self, canvas: Option<&str>) -> Table<'_> {
+        let arriving = self.arriving(canvas);
+        Table {
+            graph: &self.worker.snapshot.graph,
+            routes: &self.worker.snapshot.routes,
+            layouts: &self.layouts,
+            positions: &mut self.positions,
+            placed: &mut self.placed,
+            arriving,
+        }
+    }
+
+    pub(super) fn follow_ports(&mut self, next: &Graph) {
+        let graph = &self.worker.snapshot.graph;
+        for socket in &mut self.controls.closed {
+            let end = &mut socket.endpoint;
+            let (Some(old), Some(new)) = (graph.group(&end.node), next.group(&end.node)) else {
+                continue;
+            };
+            let (old, new) = if socket.input {
+                (&old.inputs, &new.inputs)
+            } else {
+                (&old.outputs, &new.outputs)
+            };
+            if old.len() == new.len()
+                && let Some(i) = old.iter().position(|name| *name == end.port)
+            {
+                end.port.clone_from(&new[i]);
+            }
+        }
+    }
+
+    pub(super) fn dissolved(&mut self, next: &worker::Snapshot) -> Vec<Dissolved> {
+        self.table(None).dissolved(&next.graph)
+    }
+
+    pub(super) fn place_group(&mut self, id: &str, center: Pos) {
+        let Some(group) = self.worker.snapshot.graph.group(id).cloned() else {
+            return;
+        };
+        let home = self.worker.snapshot.routes.home(id).map(str::to_owned);
+        self.table(home.as_deref()).place_group(&group, center);
+        for id in [group.inlet(), group.outlet(), group.id] {
+            if !self.order.contains(&id) {
+                self.order.push(id);
+            }
+        }
+    }
+
+    pub(super) fn place_contents(&mut self, group: Dissolved) {
+        let Some(first) = group.members.first() else {
+            return;
+        };
+        let home = self.worker.snapshot.routes.home(first).map(str::to_owned);
+        self.table(home.as_deref()).place_contents(&group);
+        if home.as_deref() == self.open_group() {
+            self.selected.extend(group.members);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::editor::document::Document;
+    use serde_json::json;
+
+    fn view(x: f32, y: f32, log_zoom: f32) -> Camera {
+        Camera {
+            pan: pos(x, y),
+            log_zoom,
+        }
+    }
+
+    fn close(a: Pos, b: Pos) {
+        let d = a - b;
+        assert!(d.x.abs().max(d.y.abs()) < px(0.01), "{a:?} != {b:?}");
+    }
+
+    fn nested(connections: &[[&str; 2]]) -> (Graph, Routes) {
+        let end = |end: &str| {
+            let (node, port) = end.split_once('.').unwrap();
+            json!({"node":node, "port":port})
+        };
+        let wire = |[from, to]: &[&str; 2]| json!({"from":end(from), "to":end(to)});
+        let nodes = ["a", "b", "c"].map(|id| json!({"id":id, "kind":"hold"}));
+        let wires: Vec<_> = connections.iter().map(wire).collect();
+        let graph: Graph = serde_json::from_value(json!({
+            "nodes": nodes,
+            "groups": [
+                {"id":"h", "name":"H", "members":["c"], "inputs":["x"], "outputs":["y"]},
+                {"id":"g", "name":"G", "members":["b", "h"], "inputs":["x"], "outputs":["y"]},
+            ],
+            "connections": wires,
+        }))
+        .unwrap();
+        let routes = graph.routes().unwrap();
+        (graph, routes)
+    }
+
+    #[test]
+    fn a_new_card_comes_whole_into_the_window_with_the_least_movement() {
+        let window = size(px(1180.), px(760.));
+        let camera = view(100., 40., 0.);
+        let card = |x: f32, y: f32| Bounds::new(pos(x, y), size(px(300.), px(280.)));
+        for (x, y) in [(400., 200.), (-80., -20.), (760., 420.)] {
+            assert!(camera.showing(card(x, y), window).is_none(), "{x} {y}");
+        }
+        for ((x, y), way) in [
+            ((640., 520.), pos(0., -128.)),
+            ((-300., 100.), pos(256., 0.)),
+            ((900., -200.), pos(-176., 248.)),
+            ((9000., 100.), pos(-8276., 0.)),
+        ] {
+            let goal = camera.showing(card(x, y), window).unwrap();
+            assert_eq!(goal.scale(), camera.scale());
+            close(goal.pan - camera.pan, way);
+            assert!(goal.showing(card(x, y), window).is_none());
+        }
+        let near = view(0., 0., 2.);
+        let goal = near.showing(card(0., 0.), window).unwrap();
+        assert!(goal.scale() < near.scale());
+        close(goal.project(card(0., 0.).center()), pos(590., 400.));
+        assert!(goal.showing(card(0., 0.), window).is_none());
+    }
+
+    #[test]
+    fn a_step_back_moves_the_view_only_if_there_is_little_of_it_to_see() {
+        let window = size(px(1180.), px(760.));
+        let card = |x: f32, y: f32| Bounds::new(pos(x, y), size(px(300.), px(280.)));
+        let row = [card(0., 0.), card(440., 0.), card(880., 0.)];
+        for (pan, zoom, enough) in [
+            (pos(0., 0.), 0., true),
+            (pos(-400., 0.), 0., true),
+            (pos(-880., 0.), 0., true),
+            (pos(-1130., 0.), 0., false),
+            (pos(1130., 700.), 0., false),
+            (pos(5000., 0.), 0., false),
+            (pos(-300., -300.), 2., true),
+        ] {
+            let camera = view(f32::from(pan.x), f32::from(pan.y), zoom);
+            assert_eq!(camera.sees_enough(&row, window), enough, "{pan:?} {zoom}");
+        }
+        assert!(view(0., 0., 0.).sees_enough(&[], window));
+    }
+
+    #[test]
+    fn a_canvas_fits_into_its_area_within_the_limits_of_the_zoom() {
+        let area = Bounds::new(pos(56., 88.), size(px(1068.), px(624.)));
+        for (width, height, scale) in [
+            (2136., 100., 0.5),
+            (300., 832., 0.75),
+            (30., 20., 1.),
+            (10680., 20., 0.1),
+            (9999999., 20., SMALLEST),
+        ] {
+            let cards = Bounds::new(pos(-500., 40.), size(px(width), px(height)));
+            let view = Camera::framing(cards, area, 1.);
+            assert!((view.scale() - scale).abs() < 1e-6);
+            close(view.project(cards.center()), area.center());
+        }
+    }
+
+    #[test]
+    fn the_way_in_starts_in_the_window_of_the_card_and_the_way_out_ends_there() {
+        let window = view(418., 66., -2.);
+        for outer in [view(0., 0., 0.), view(-310., 95., -0.8), view(12., 7., 1.6)] {
+            let inside = window.through(outer);
+            for point in [pos(0., 0.), pos(880., -44.)] {
+                close(inside.project(point), outer.project(window.project(point)));
+            }
+            let back = inside.around(window);
+            assert!((back.log_zoom - outer.log_zoom).abs() < 1e-5);
+            close(back.pan, outer.pan);
+        }
+    }
+
+    #[test]
+    fn everything_moves_straight_from_one_view_to_the_other() {
+        let points = [pos(0., 0.), pos(640., -90.), pos(-77., 1200.)];
+        for (from, to) in [
+            (view(40., -20., -1.5), view(-300., 75., 0.25)),
+            (view(-300., 75., 0.25), view(40., -20., -1.5)),
+            (view(-300., 75., 0.25), view(40., -20., 0.25)),
+        ] {
+            assert_eq!(from.towards(to, 0.), from);
+            assert_eq!(from.towards(to, 1.), to);
+            for point in points {
+                let (start, end) = (from.project(point), to.project(point));
+                let mut before = 0.;
+                for i in 1..=20 {
+                    let at = from.towards(to, i as f32 / 20.).project(point) - start;
+                    let way = end - start;
+                    let along = |a: Pos| f32::from(a.x * f32::from(way.x) + a.y * f32::from(way.y));
+                    let share = along(at) / along(way);
+                    assert!(share > before && share < 1.001, "{share} after {before}");
+                    close(way * share, at);
+                    before = share;
+                }
+            }
+        }
+    }
+
+    struct Desk {
+        doc: Document,
+        layouts: HashMap<String, CardLayout>,
+        positions: HashMap<String, Pos>,
+        placed: HashMap<String, Pos>,
+    }
+
+    impl Desk {
+        async fn with(cards: &[[f32; 4]]) -> (Self, Vec<String>) {
+            let mut doc = Document::demo().await.unwrap();
+            let demo = doc.graph.nodes.iter().map(|node| node.id.clone()).collect();
+            doc.delete(&demo).unwrap();
+            let mut desk = Self {
+                doc,
+                layouts: HashMap::new(),
+                positions: HashMap::new(),
+                placed: HashMap::new(),
+            };
+            let mut ids = vec![];
+            for &[x, y, width, height] in cards {
+                let id = desk.doc.add("number").unwrap();
+                let spec = &desk.doc.live.interfaces()[&id];
+                let mut layout = CardLayout::new(&id, spec, &[], &HashSet::new());
+                layout.bounds.size = size(px(width), px(height));
+                desk.layouts.insert(id.clone(), layout);
+                desk.positions.insert(id.clone(), pos(x, y));
+                ids.push(id);
+            }
+            (desk, ids)
+        }
+
+        fn edit<T>(&mut self, act: impl FnOnce(&mut Table) -> T) -> T {
+            act(&mut Table {
+                graph: &self.doc.graph,
+                routes: &self.doc.routes(),
+                layouts: &self.layouts,
+                positions: &mut self.positions,
+                placed: &mut self.placed,
+                arriving: vec![],
+            })
+        }
+
+        fn group(&mut self, ids: &[&String]) -> String {
+            let ids: Vec<_> = ids.iter().map(|id| (*id).clone()).collect();
+            self.edit(|table| table.recall());
+            let id = self.doc.group(&ids, &[]).unwrap();
+            let specs = self.doc.interfaces(&self.doc.routes());
+            let group = self.doc.graph.group(&id).unwrap().clone();
+            for card in [&id, &group.inlet(), &group.outlet()] {
+                let window = *card == id;
+                let layout = CardLayout::terminals(&specs[card], "", window, None, &|_, _| px(60.));
+                self.layouts.insert(card.clone(), layout);
+            }
+            self.edit(|table| {
+                let center = table.extent(&group).unwrap().center();
+                table.place_group(&group, center);
+            });
+            self.check();
+            id
+        }
+
+        fn ungroup(&mut self, id: &str) {
+            let mut next = self.doc.graph.clone();
+            next.groups.retain(|group| group.id != id);
+            let gone = self.edit(|table| table.dissolved(&next));
+            self.doc.ungroup(id).unwrap();
+            let specs = self.doc.interfaces(&self.doc.routes());
+            for places in [&mut self.positions, &mut self.placed] {
+                places.retain(|id, _| specs.contains_key(id));
+            }
+            self.edit(|table| gone.iter().for_each(|group| table.place_contents(group)));
+            self.check();
+        }
+
+        fn check(&mut self) {
+            let ids: Vec<_> = self.positions.keys().cloned().collect();
+            self.edit(|table| {
+                for id in &ids {
+                    let card = table.spot(id).unwrap().face;
+                    for other in table.others(table.routes.home(id), |other| other == id) {
+                        assert!(!other.face.intersects(&card), "{id} is covered");
+                    }
+                }
+            });
+        }
+
+        fn reopen(&mut self) {
+            let layout = workspace::Layout::new(
+                &self.positions,
+                &self.placed,
+                &[],
+                &HashSet::new(),
+                &[],
+                Camera::default(),
+                &mut Viewport::default(),
+            );
+            let text = serde_json::to_string(&layout).unwrap();
+            assert_eq!(text.contains("placed"), !self.doc.graph.groups.is_empty());
+            let mut layout: workspace::Layout = serde_json::from_str(&text).unwrap();
+            layout.complete(&self.doc.graph);
+            [self.positions, self.placed] = layout.places();
+        }
+
+        fn arrangement(&self, ids: &[String]) -> Vec<Pos> {
+            let places = ids.iter().map(|id| self.positions[id]);
+            places.map(|at| at - self.positions[&ids[0]]).collect()
+        }
+    }
+
+    const FIXTURE: [[f32; 4]; 9] = [
+        [-380., -500., 302., 200.],
+        [-380., -100., 302., 214.],
+        [-380., 300., 260., 250.],
+        [-40., -100., 344., 132.],
+        [-40., 300., 302., 180.],
+        [340., -100., 322., 328.],
+        [340., 300., 302., 146.],
+        [340., 480., 322., 328.],
+        [690., -100., 322., 328.],
+    ];
+    const ROW: [[f32; 4]; 4] = [
+        [0., 0., 302., 180.],
+        [330., 0., 302., 180.],
+        [660., 0., 302., 180.],
+        [990., 0., 302., 180.],
+    ];
+
+    #[tokio::test]
+    async fn groups_that_come_and_go_in_any_order_leave_the_nodes_where_they_were() {
+        type Case = (&'static [[f32; 4]], &'static [&'static [usize]]);
+        let cases: [Case; 5] = [
+            (&FIXTURE, &[&[1, 2, 3, 4, 5, 6, 7], &[5, 6, 7]]),
+            (&FIXTURE, &[&[1, 2, 3, 4, 5, 6, 7], &[1, 2], &[5, 7]]),
+            (&ROW, &[&[0, 3], &[4, 1]]),
+            (&ROW, &[&[0, 2, 3], &[0, 2]]),
+            (&ROW, &[&[0, 2], &[1, 3]]),
+        ];
+        for (cards, groups) in cases {
+            let count = groups.len();
+            for order in 0..count {
+                for reopened in [false, true] {
+                    let (mut desk, mut ids) = Desk::with(cards).await;
+                    let nodes = ids.clone();
+                    let before = desk.arrangement(&nodes);
+                    for group in groups {
+                        let members: Vec<_> = group.iter().map(|&i| &ids[i]).collect();
+                        let id = desk.group(&members);
+                        ids.push(id);
+                    }
+                    for i in 0..count {
+                        if reopened {
+                            desk.reopen();
+                        }
+                        desk.ungroup(&ids[cards.len() + (order + i) % count]);
+                    }
+                    assert_eq!(desk.arrangement(&nodes), before, "{groups:?} from {order}");
+                    assert!(desk.placed.is_empty());
+                    desk.reopen();
+                }
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn contents_go_along_with_every_move_and_make_room_together() {
+        let inside = 1..8;
+        let column = 5..8;
+        let (far, aside) = (pos(2200., -440.), pos(66., 220.));
+        for outer_first in [false, true] {
+            for covered in [false, true] {
+                let (mut desk, ids) = Desk::with(&FIXTURE).await;
+                let before = desk.positions.clone();
+                let outer = desk.group(&ids[inside.clone()].iter().collect::<Vec<_>>());
+                *desk.positions.get_mut(&ids[4]).unwrap() += pos(0., 44.);
+                let inner = desk.group(&ids[column.clone()].iter().collect::<Vec<_>>());
+                *desk.positions.get_mut(&inner).unwrap() += aside;
+                *desk.positions.get_mut(&outer).unwrap() += far;
+                if covered {
+                    let at = before[&ids[1]] + far + pos(44., 22.);
+                    desk.positions.insert(ids[8].clone(), at);
+                }
+                desk.reopen();
+                let groups = if outer_first {
+                    [outer, inner]
+                } else {
+                    [inner, outer]
+                };
+                groups.iter().for_each(|id| desk.ungroup(id));
+                let way = |i: usize| {
+                    let origin = desk.positions[&ids[0]] - before[&ids[0]];
+                    desk.positions[&ids[i]] - before[&ids[i]] - origin
+                };
+                let shift = way(1);
+                assert_eq!(shift != far, covered);
+                assert_eq!([way(2), way(3)], [shift; 2]);
+                assert_eq!(way(4), shift + pos(0., 44.));
+                for i in column.clone() {
+                    assert_eq!(way(i), shift + aside);
+                }
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn an_older_file_tells_from_its_contents_how_far_a_card_has_come() {
+        for way in [Pos::default(), pos(2200., -440.)] {
+            let (mut desk, ids) = Desk::with(&FIXTURE).await;
+            let before = desk.arrangement(&ids);
+            let inside: Vec<_> = ids[1..8].iter().collect();
+            let outer = desk.group(&inside);
+            *desk.positions.get_mut(&outer).unwrap() += way;
+            desk.placed.clear();
+            let inner = desk.group(&inside[4..]);
+            desk.reopen();
+            desk.ungroup(&outer);
+            desk.ungroup(&inner);
+            let after = desk.arrangement(&ids);
+            for (i, (after, before)) in after.iter().zip(&before).enumerate() {
+                let moved = (1..8).contains(&i);
+                let way = if moved { way } else { Pos::default() };
+                assert_eq!(*after - *before, way);
+            }
+        }
+    }
+
+    #[test]
+    fn a_group_that_is_gone_closes_with_all_that_were_open_in_it() {
+        let level = |group: &str| Level {
+            group: group.into(),
+            camera: Camera::default(),
+            viewport: Viewport::default(),
+        };
+        let levels = Levels {
+            open: ["g", "h"].map(level).into(),
+            dive: None,
+        };
+        assert_eq!(levels.groups().collect::<Vec<_>>(), ["g", "h"]);
+        let standing = |change: &dyn Fn(&mut Graph)| {
+            let (mut graph, _) = nested(&[]);
+            change(&mut graph);
+            levels.standing(&graph.routes().unwrap(), &graph)
+        };
+        assert_eq!(standing(&|_| {}), 2);
+        assert_eq!(
+            standing(&|graph| {
+                graph.groups[1].members = vec!["b".into(), "c".into()];
+                graph.groups.remove(0);
+            }),
+            1
+        );
+        assert_eq!(
+            standing(&|graph| graph.groups[1].members = vec!["b".into()]),
+            1
+        );
+        assert_eq!(standing(&|graph| _ = graph.groups.remove(1)), 0);
+    }
+
+    #[test]
+    fn a_file_keeps_the_view_of_the_outermost_canvas() {
+        let (outer, inner) = (view(7., 3., -1.), view(90., 60., 0.));
+        let window = size(px(800.), px(600.));
+        let mut shown = Viewport::of(window);
+        let slide = Slide::rest(0.);
+        let mut levels = Levels {
+            open: vec![],
+            dive: Some(Dive {
+                from: inner,
+                to: outer,
+                slide,
+            }),
+        };
+        assert_eq!(levels.outermost(view(50., 30., -0.5), &mut shown).0, outer);
+        levels.open.push(Level {
+            group: "g".into(),
+            camera: outer,
+            viewport: Viewport::default(),
+        });
+        let (camera, viewport) = levels.outermost(inner, &mut shown);
+        assert!(camera == outer && !viewport.has(window));
+        let mut camera = inner;
+        let views = levels.views(&mut camera, &mut shown);
+        let views: Vec<_> = views.map(|(camera, _)| *camera).collect();
+        assert_eq!(views, [outer, inner]);
+    }
+
+    #[test]
+    fn a_group_knows_its_last_nodes_and_its_own_cables() {
+        let inside = |wires: &[[&str; 2]], group: &str| {
+            let (graph, routes) = nested(wires);
+            let inside = Inside::of_all(&graph, &routes).remove(group).unwrap();
+            let nodes = inside.nodes.iter().map(|&i| graph.nodes[i].id.as_str());
+            (
+                nodes.collect::<String>(),
+                inside.ends.concat(),
+                inside.wires,
+            )
+        };
+        let found = |nodes: &str, ends: &str, wires: &[usize]| {
+            (nodes.to_owned(), ends.to_owned(), wires.to_vec())
+        };
+        assert_eq!(inside(&[], "g"), found("bc", "bc", &[]));
+        let mut wires = vec![
+            ["a.v", "g.x"],
+            ["g/in.x", "b.v"],
+            ["b.v", "h.x"],
+            ["h/in.x", "c.v"],
+            ["c.v", "h/out.y"],
+            ["h.y", "g/out.y"],
+        ];
+        assert_eq!(inside(&wires, "g"), found("bc", "c", &[1, 2, 5]));
+        assert_eq!(inside(&wires, "h"), found("c", "c", &[3, 4]));
+        wires[5] = ["b.v", "g/out.y"];
+        assert_eq!(inside(&wires, "g").1, "bc");
+        wires[1] = ["h.y", "b.v"];
+        assert_eq!(inside(&wires, "g").1, "b");
+        wires[1] = ["g/in.x", "b.v"];
+        wires[2] = ["g/in.x", "h.x"];
+        wires.push(["g.y", "a.v"]);
+        wires.remove(0);
+        assert_eq!(inside(&wires, "g").1, "bc");
+        let flat = serde_json::from_value(json!({"nodes":[{"id":"n", "kind":"hold"}]}));
+        assert!(Inside::of_all(&flat.unwrap(), &Routes::default()).is_empty());
+    }
+}

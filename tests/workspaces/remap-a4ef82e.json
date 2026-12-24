@@ -1,0 +1,238 @@
+{
+  "version": 1,
+  "graph": {
+    "nodes": [
+      {
+        "id": "clock",
+        "kind": "@gemma/signals#clock"
+      },
+      {
+        "id": "pulse",
+        "kind": "@gemma/signals#pulse",
+        "config": {
+          "rate": 0.25
+        }
+      },
+      {
+        "id": "swing",
+        "kind": "@gemma/math#keyframes",
+        "config": {
+          "keys": [
+            {
+              "at": 0,
+              "value": 0
+            },
+            {
+              "at": 0.5,
+              "value": 1.1,
+              "in": [
+                -0.18,
+                0
+              ],
+              "out": [
+                0.18,
+                0
+              ]
+            },
+            {
+              "at": 1,
+              "value": 1
+            }
+          ],
+          "selected": 1
+        }
+      },
+      {
+        "id": "angle",
+        "kind": "@gemma/math#remap",
+        "config": {
+          "toLow": -90,
+          "toHigh": 90
+        }
+      },
+      {
+        "id": "seconds",
+        "kind": "@gemma/basics#number",
+        "config": {
+          "value": 2
+        }
+      },
+      {
+        "id": "lap",
+        "kind": "@gemma/math#math",
+        "config": {
+          "op": "mod"
+        }
+      },
+      {
+        "id": "progress",
+        "kind": "@gemma/math#remap",
+        "config": {
+          "fromHigh": 2
+        }
+      },
+      {
+        "id": "steps",
+        "kind": "@gemma/math#keyframes",
+        "config": {
+          "keys": [
+            {
+              "at": 0,
+              "value": 0,
+              "shape": "hold"
+            },
+            {
+              "at": 0.25,
+              "value": 1.2,
+              "shape": "linear"
+            },
+            {
+              "at": 0.5,
+              "value": 0.5
+            },
+            {
+              "at": 1,
+              "value": 0
+            }
+          ],
+          "selected": 2
+        }
+      },
+      {
+        "id": "size",
+        "kind": "@gemma/math#remap",
+        "config": {
+          "toLow": 100,
+          "toHigh": 20,
+          "clamp": true
+        }
+      }
+    ],
+    "connections": [
+      {
+        "from": {
+          "node": "clock",
+          "port": "value"
+        },
+        "to": {
+          "node": "lap",
+          "port": "a"
+        }
+      },
+      {
+        "from": {
+          "node": "pulse",
+          "port": "value"
+        },
+        "to": {
+          "node": "swing",
+          "port": "position"
+        }
+      },
+      {
+        "from": {
+          "node": "swing",
+          "port": "value"
+        },
+        "to": {
+          "node": "angle",
+          "port": "value"
+        }
+      },
+      {
+        "from": {
+          "node": "seconds",
+          "port": "value"
+        },
+        "to": {
+          "node": "lap",
+          "port": "b"
+        }
+      },
+      {
+        "from": {
+          "node": "lap",
+          "port": "value"
+        },
+        "to": {
+          "node": "progress",
+          "port": "value"
+        }
+      },
+      {
+        "from": {
+          "node": "progress",
+          "port": "value"
+        },
+        "to": {
+          "node": "steps",
+          "port": "position"
+        }
+      },
+      {
+        "from": {
+          "node": "steps",
+          "port": "value"
+        },
+        "to": {
+          "node": "size",
+          "port": "value"
+        }
+      }
+    ]
+  },
+  "layout": {
+    "positions": {
+      "clock": [
+        -330,
+        420
+      ],
+      "pulse": [
+        350,
+        60
+      ],
+      "swing": [
+        730,
+        0
+      ],
+      "angle": [
+        1210,
+        0
+      ],
+      "seconds": [
+        -330,
+        600
+      ],
+      "lap": [
+        0,
+        520
+      ],
+      "progress": [
+        340,
+        510
+      ],
+      "steps": [
+        730,
+        510
+      ],
+      "size": [
+        1210,
+        510
+      ]
+    },
+    "order": [
+      "clock",
+      "pulse",
+      "swing",
+      "angle",
+      "seconds",
+      "lap",
+      "progress",
+      "steps",
+      "size"
+    ],
+    "camera": {
+      "zoom": 0.6
+    }
+  }
+}

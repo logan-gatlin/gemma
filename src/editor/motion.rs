@@ -1,0 +1,130 @@
+use std::{
+    sync::atomic::{AtomicBool, Ordering},
+    time::{Duration, Instant},
+};
+
+static REDUCED: AtomicBool = AtomicBool::new(false);
+
+pub fn enabled() -> bool {
+    !REDUCED.load(Ordering::Relaxed)
+}
+
+pub fn span(milliseconds: u64) -> Duration {
+    if !enabled() {
+        Duration::ZERO
+    } else {
+        Duration::from_millis(milliseconds)
+    }
+}
+
+pub fn ask(cx: &gpui::App) {
+    if let Some(choice) = std::env::var_os("GEMMA_REDUCE_MOTION") {
+        REDUCED.store(choice != "0", Ordering::Relaxed);
+        return;
+    }
+    #[cfg(target_os = "linux")]
+    cx.background_executor()
+        .spawn(async {
+            if still_desktop().await.unwrap_or(false) {
+                REDUCED.store(true, Ordering::Relaxed);
+            }
+        })
+        .detach();
+    #[cfg(not(target_os = "linux"))]
+    let _ = cx;
+}
+
+#[cfg(target_os = "linux")]
+async fn still_desktop() -> ashpd::Result<bool> {
+    let settings = ashpd::desktop::settings::Settings::new().await?;
+    let animated = settings.read::<bool>("org.gnome.desktop.interface", "enable-animations");
+    animated.await.map(|animated| !animated)
+}
+
+fn settle(t: f32) -> f32 {
+    1. - (1. - t).powi(3)
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Slide {
+    from: f32,
+    to: f32,
+    start: Instant,
+    span: Duration,
+}
+
+impl Slide {
+    pub fn rest(at: f32) -> Self {
+        Self {
+            from: at,
+            to: at,
+            start: Instant::now(),
+            span: Duration::ZERO,
+        }
+    }
+
+    pub fn new(from: f32, to: f32, span: Duration, now: Instant) -> Self {
+        Self {
+            from,
+            to,
+            start: now,
+            span,
+        }
+    }
+
+    pub fn progress(&self, now: Instant) -> f32 {
+        if self.span.is_zero() {
+            return 1.;
+        }
+        let passed = now.saturating_duration_since(self.start);
+        (passed.as_secs_f32() / self.span.as_secs_f32()).min(1.)
+    }
+
+    pub fn at(&self, now: Instant) -> f32 {
+        match self.progress(now) {
+            1. => self.to,
+            t => self.from + (self.to - self.from) * settle(t),
+        }
+    }
+
+    pub fn end(&self) -> f32 {
+        self.to
+    }
+
+    pub fn moving(&self, now: Instant) -> bool {
+        self.progress(now) < 1.
+    }
+
+    pub fn go(&mut self, to: f32, span: Duration, now: Instant) {
+        if self.to != to {
+            *self = Self::new(self.at(now), to, span, now);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_slide_turns_round_where_it_is_and_reaches_its_end() {
+        let start = Instant::now();
+        let at = |ms| start + Duration::from_millis(ms);
+        let span = Duration::from_millis(200);
+        let mut slide = Slide::rest(0.);
+        assert!(!slide.moving(start));
+        slide.go(1., span, at(0));
+        slide.go(1., span, at(50));
+        let half = slide.at(at(100));
+        assert!(half > 0.8 && half < 1.);
+        slide.go(0., span, at(100));
+        assert!((slide.at(at(100)) - half).abs() < 1e-6);
+        assert!(slide.at(at(150)) < half);
+        assert!(slide.moving(at(299)));
+        assert!(!slide.moving(at(300)));
+        assert_eq!(slide.at(at(300)), 0.);
+        assert_eq!(slide.end(), 0.);
+        slide.go(1., Duration::ZERO, at(400));
+        assert_eq!(slide.at(at(400)), 1.);
+    }
+}

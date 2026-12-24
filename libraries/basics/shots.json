@@ -1,0 +1,28 @@
+{
+  "number": {
+    "negative": {"config": {"value": -12.75}},
+    "long": {"config": {"value": 1234567.891}}
+  },
+  "text": {
+    "written": {"config": {"text": "Feed the cat\nWater the plants\nA line that is much too long to fit on one row of the paper"}}
+  },
+  "button": {
+    "pressed": {"config": {"pressed": true}}
+  },
+  "boolean": {
+    "on": {"config": {"value": true}}
+  },
+  "vector": {
+    "single": {"inputs": {"in0": 1}},
+    "wired": {"inputs": {"in0": 1, "in1": 2.5, "in2": -3}}
+  },
+  "repeat": {
+    "wired": {"inputs": {"samples": {"node": "vector", "inputs": {"in0": 1, "in1": 2, "in2": 3}}}, "config": {"copies": 3}},
+    "empty": {"inputs": {"samples": {"node": "vector"}}},
+    "text": {"inputs": {"samples": {"node": "vector", "inputs": {"in0": "Hi", "in1": "B"}}}},
+    "long": {"inputs": {"samples": {"node": "vector", "inputs": {"in0": "Winter garden", "in1": "Sunset"}}}},
+    "flags": {"inputs": {"samples": {"node": "vector", "inputs": {"in0": false, "in1": true}}}},
+    "lists": {"inputs": {"samples": {"node": "vector", "inputs": {"in0": [1,0,0], "in1": [0,0,1]}}}},
+    "limit": {"inputs": {"samples": {"node": "vector", "inputs": {"in0": 1, "in1": 2}}}, "config": {"copies": 4294967295}}
+  }
+}
