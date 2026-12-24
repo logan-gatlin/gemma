@@ -39,14 +39,14 @@ export default {
   outputs: { result: frameShape, field: texture({ format: "r32f" }) },
   labels: { inputs: { frame: "Raw frame", source: "WGSL code", history: "Past frame" }, outputs: { field: "Data map" } },
   pixels: false,
-  execute({ inputs, connected }) {
+  execute({ inputs }) {
     const { frame, source, amount, history, mask } = inputs;
-    if (!frame || amount == null || source == null || connected.some(key => inputs[key] == null)) return null;
+    if (!frame || amount == null || source == null) return null;
     const { width, height } = frame.color.texture;
     if (history && (history.motion.texture.width !== width || history.motion.texture.height !== height))
       throw Error("History must match the frame size");
     const { result: color, field } = compute({ width, height, code: source + suffix, buffers: [new Float32Array([amount])],
-      images: [frame.color, frame.depth, frame.ids, history?.previous.color ?? frame.color, history?.motion ?? frame.ids, mask ?? frame.ids],
+      images: [frame.color, frame.depth, frame.ids, history?.previous.color ?? frame.color, history?.motion, mask],
       targets: { result: "rgba16f", field: "r32f" } });
     if (poses.has(frame.color)) poses.set(color, poses.get(frame.color));
     return { result: { ...frame, color }, field };

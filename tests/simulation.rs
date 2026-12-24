@@ -990,6 +990,48 @@ async fn feedback_preserves_declared_finite_vector_choices() {
 }
 
 #[tokio::test]
+async fn a_loop_starts_from_a_seed_of_another_size() {
+    let mut engine = library(&["delay"]).await;
+    for (kind, source) in [
+        (
+            "seed",
+            "outputs: { y: texture() }, execute: () => ({ y: createTexture({ width: 2, height: 1 }, new Uint8Array(8)) })",
+        ),
+        (
+            "either",
+            "inputs: { a: any(), b: any() }, outputs: ({ shapes }) => ({ y: union(shapes.a, shapes.b) }),
+            execute: ({ inputs: { a, b } }) => ({ y: a ?? b })",
+        ),
+        (
+            "wider",
+            "inputs: { x: texture() }, outputs: { y: texture() },
+            execute({ inputs: { x } }) {
+                const width = x.texture.width + 1;
+                return { y: createTexture({ width, height: 1 }, new Uint8Array(4 * width)) };
+            }",
+        ),
+    ] {
+        let source = format!("export default {{ {source} }}");
+        engine.register(kind, source).await.unwrap();
+    }
+    let g = graph(
+        json!([{"id":"seed","kind":"seed"}, {"id":"either","kind":"either"}, {"id":"wider","kind":"wider"},
+            {"id":"back","kind":"delay","config":{"delay":0.001}}]),
+        &[
+            ("back", "value", "either", "a"),
+            ("seed", "y", "either", "b"),
+            ("either", "y", "wider", "x"),
+            ("wider", "y", "back", "value"),
+        ],
+    );
+    let mut plan = engine.compile(&g).unwrap();
+    for width in 3..6 {
+        let results = plan.run_at(ms(width - 3)).unwrap();
+        assert_eq!(results["wider"]["y"]["texture"]["width"], width);
+    }
+}
+
+#[tokio::test]
 async fn a_sub_tick_window_opens_only_if_a_tick_lands_in_it() {
     let mut engine = library(&["test-window", "counter"]).await;
     let mut g = graph(

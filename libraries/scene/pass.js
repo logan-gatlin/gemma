@@ -144,7 +144,7 @@ function plan(output) {
       used.set(id, bytes);
     } else if (recipe) {
       const { images, mesh, ...job } = recipe;
-      const inputs = images.map(image => visit(inputOf(image)));
+      const inputs = images.map(image => image ? visit(inputOf(image)) : null);
       for (const target of job.targets) used.set(target.id, stride(target.format) * width * height);
       let corners;
       if (mesh) {
@@ -153,7 +153,7 @@ function plan(output) {
         corners = { id, count: data.length / 12, data: upload ? data : null };
         used.set(id, data.byteLength);
       }
-      jobs.push({ ...job, inputs, formats: images.map(i => i.texture.format), corners });
+      jobs.push({ ...job, inputs, formats: images.map(image => image?.texture.format ?? "rgba8"), corners });
     } else {
       uploads.push({ id, width, height, format, data: readBuffer(handle) });
       used.set(id, bytes);

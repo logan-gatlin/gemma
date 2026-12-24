@@ -1,4 +1,4 @@
-let gpu, device, flags, smoothly, lost, software, works = false;
+let gpu, device, flags, smoothly, blank, lost, software, works = false;
 let resident, turn = Promise.resolve();
 const pipelines = new Map(), clients = new Set();
 
@@ -44,6 +44,7 @@ async function open() {
   flags = globals;
   works = true;
   smoothly = device.createSampler({ magFilter: "linear", minFilter: "linear", mipmapFilter: "linear" });
+  blank = target(1, 1);
 }
 
 const storage = format => format === "r32f" ? "r32float" : format === "rgba16f" ? "rgba16float" : "rgba8unorm";
@@ -174,6 +175,10 @@ async function encode({ jobs, uploads, drop, read, pixels, bytes }, spent) {
     const { width, height, code, numbers, inputs, corners, targets, entry } = job;
     const program = await pipeline(code, job), views = [];
     for (const id of inputs) {
+      if (id === null) {
+        views.push(blank.createView());
+        continue;
+      }
       const { data, straight } = resident.get(id);
       if (straight && !joined.has(id)) {
         const converted = target(data.width, data.height);

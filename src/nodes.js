@@ -1649,11 +1649,11 @@
         const dims = { ...dimensions };
         let contract = outputs;
         for (const [name, pattern] of constraints) specialize(pattern, [values[name]], dims);
-        if (dynamic && !def.remembers) {
+        if (dynamic && !def.remembers && feedback == null) {
           const concrete = specialize({ fields: substitute(shapes, dims) }, [values], dims).fields;
           let groups;
           try {
-            [contract, groups] = resolveOutputs(declared, config, concrete, dims, Object.keys(sources), feedback != null);
+            [contract, groups] = resolveOutputs(declared, config, concrete, dims, Object.keys(sources));
           } catch (error) {
             throw callbackError(id, "outputs", error);
           }

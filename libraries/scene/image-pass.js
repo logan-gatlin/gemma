@@ -56,22 +56,18 @@ export default {
   pixels: ["result"],
   execute({ config, inputs, connected }) {
     const { image, source } = inputs;
-    if (!image || source == null || connected.some(key => inputs[key] === null)) return null;
-    const { width, height } = image.texture, settings = { size: [width, height] };
-    const fields = parameters(source);
+    if (source == null) return null;
     if (connected.includes("source")) {
       const names = text => parameters(text).map(({ name, type }) => name + ":" + type).sort().join();
       if (names(source) !== names(config.source)) throw Error("Wired WGSL must declare the same @input names and types.");
     }
+    const fields = parameters(source), numbers = fields.filter(({ image, name }) => !image && connected.includes(name));
+    const images = [image, ...fields.filter(({ image }) => image).map(({ name }) => inputs[name])];
+    const first = images.find(Boolean);
+    if (!first || numbers.some(({ name }) => inputs[name] === null)) return null;
+    const { width, height } = first.texture, settings = { size: [width, height] };
     let initialize = "";
-    const images = [image];
-    for (const { name, image } of fields) {
-      if (image) {
-        if (!inputs[name]) return null;
-        images.push(inputs[name]);
-        continue;
-      }
-      if (!connected.includes(name)) continue;
+    for (const { name } of numbers) {
       settings[name] = inputs[name];
       initialize += `${name} = settings.${name}; `;
     }
