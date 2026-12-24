@@ -50,40 +50,48 @@ function endpoint(context, key, top) {
   return ui.ports(instruments.numberFace(context, key, { width: field, height: band, inlineEntry: true }, paint), { input: key });
 }
 
-const rail = (context, { first, last, arrows }, part) => instruments.face(width - field, total, p => {
-  const { draw, line, path } = p, { linear } = gp, x = p.width - (arrows ? 44 : 26), edge = x - 17, half = 7;
+const rail = (context, { first, last, stops }, part, given) => instruments.face(width - field, total, p => {
+  const { draw, line, path } = p, x = 56, at = share => start + share * span, limit = 14 / span;
   backing(p, true, true, true);
-  for (const input of [0, 1]) {
-    const y = start + input * span;
-    line(2, y, edge, y, mark, 1.6);
-    if (arrows) {
-      path(`M${x + 19 - 3 * arrows} ${y}l${6 * arrows} -3.5v7Z`, mark, 0.5, mark);
-      p.text(x + 32, y + 5, String(input), mark, 14);
+  const ends = [instruments.sample(context, first), instruments.sample(context, last)];
+  if (stops) {
+    const far = p.width - 3, deep = start - 3;
+    for (const y of [3, at(1)]) {
+      let hatch = "";
+      for (let i = 0; i < far + deep; i += 6) {
+        const low = Math.max(0, i - far), high = Math.min(deep, i);
+        hatch += `M${i - low} ${y + low}L${i - high} ${y + high}`;
+      }
+      draw.rect(0, y, far, deep, { fill: "#4a525240" });
+      path(hatch, "#30393c70", 1);
     }
   }
+  for (const input of [0, 1]) line(stops ? 0 : 2, at(input), stops ? p.width - 3 : x + 14, at(input), mark, 1.6);
   let ticks = "", margin = "";
-  graduations(instruments.sample(context, first), instruments.sample(context, last), arrows ? 12 : 0, (offset, length) => {
-    const tick = `M${gp.point([edge, start + offset])}h-${length.toFixed(2)}`;
+  graduations(...ends, stops ? 0 : 12, (offset, length) => {
+    const tick = `M${gp.point([x, start + offset])}h-${length.toFixed(2)}`;
     if (offset < 0 || offset > span) margin += tick;
     else ticks += tick;
   });
+  if (!stops) for (let i = -1; i <= 11; i++) {
+    const tick = `M${gp.point([x, at(i / 10)])}h${i % 5 ? 6 : 11}`;
+    if (i < 0 || i > 10) margin += tick;
+    else ticks += tick;
+  }
+  if (!stops) for (const share of [0, 1]) p.text(x + 27, at(share) + 5, String(share), mark, 14);
+  line(x, stops ? start : 10, x, stops ? at(1) : total - 10, mark, 1.2);
   if (ticks) path(ticks, mark, 1);
   if (margin) path(margin, "#aca892", 1);
-  p.opening(x - 14, 4, 28, total - 8);
-  p.rod(x, 9, x, total - 9, 5, "steel", { shadow: false });
-  if (!arrows) for (const side of [-1, 1]) {
-    const y = total / 2 + side * (span / 2 + half + 5);
-    draw.rect(x - 12, y - 5, 24, 10, { radius: 2, fill: linear("#fffef7", "#909da1") });
-    p.screw(x, y, 3.5);
-  }
-  if (!Number.isFinite(part)) return;
-  const y = start + Math.max(-12, Math.min(span + 12, part * span));
-  draw.rect(x - 12, y - half, 24, 2 * half, { radius: 2, fill: linear("#526265", "#111c20"), stroke: "#101a1c" });
-  line(x - 11, y, x + 11, y, "#ff5138", 2);
-  path(`M${x - 12} ${y - 5}v10L${edge - 9} ${y}Z`, "#a42318", 0.6, "#ed432c");
+  const needle = (share, color) => {
+    const y = at(Math.max(-limit, Math.min(1 + limit, share)));
+    line(x - 28, y + 1.4, x + 12, y + 1.4, "#1a140a40", 2);
+    line(x - 28, y, x + 12, y, color, 2);
+  };
+  if (Number.isFinite(given) && given !== part) needle(given, "#e9a99a");
+  if (Number.isFinite(part)) needle(part, "#d83a26");
 });
 
-export function rangePanel(context, { first, last, arrows = 0 }, { value, result, part, fault }) {
+export function rangePanel(context, { first, last, stops = false }, { value, result, part, given, fault }) {
   const fields = [
     endpoint(context, first, true),
     ui.fixed(field, caption, instruments.face(field, caption, p => backing(p, false, false))),
@@ -91,7 +99,7 @@ export function rangePanel(context, { first, last, arrows = 0 }, { value, result
   ];
   return ui.column([
     ui.ports(reading(value), { input: "value" }),
-    ui.row([ui.column(fields, { gap: "joined" }), ui.fixed(width - field, total, rail(context, { first, last, arrows }, part))], { gap: "joined" }),
+    ui.row([ui.column(fields, { gap: "joined" }), ui.fixed(width - field, total, rail(context, { first, last, stops }, part, given))], { gap: "joined" }),
     ui.ports(reading(result, fault), { output: "value" }),
   ], { gap: 8 });
 }

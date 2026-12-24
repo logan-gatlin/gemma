@@ -83,6 +83,7 @@ function flat({ from, by, drawing, fault }, amount, { preview, locked }) {
   };
   return board({ ...sheet, note, sheet: base, picture: drawing && picture([drawing], sheet, at) }, p => {
     if (preview) proof(p);
+    for (const [i, dx, dy] of [[0, 15, 0], [1, 0, -15]]) p.line(width - 26, height - 14, width - 26 + dx, height - 14 + dy, instruments.axisInk[i], 2);
     hairline(p, silhouette([posed(last, { ...by, opacity: 1 })]), at, sheet, { stroke: "#1a2023a0", fill: "#1a202318" });
     p.rod(...rod[0], ...rod[1], 3);
     pin(p, rod[1], { locked });

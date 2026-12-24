@@ -27,6 +27,6 @@ export default {
     const [value, low, high] = ["value", "toLow", "toHigh"].map(key => instruments.sample(context, key));
     const result = context.output("value"), missing = [value, low, high].some(n => n == null);
     const fault = result !== null || missing ? null : "Too large", part = result === null ? null : value;
-    return [rangePanel(context, { first: "toLow", last: "toHigh", arrows: 1 }, { value, result, part, fault })];
+    return [rangePanel(context, { first: "toLow", last: "toHigh" }, { value, result, part, fault })];
   },
 };

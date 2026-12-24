@@ -17,8 +17,8 @@ export default {
   },
   display(context) {
     const [value, min, max] = ["value", "min", "max"].map(key => instruments.sample(context, key)), result = context.output("value");
-    const k = Number.isFinite(max - min) ? 1 : 0.5;
-    const part = result == null ? null : min === max ? 0.5 : (result * k - min * k) / (max * k - min * k);
-    return [rangePanel(context, { first: "min", last: "max" }, { value, result, part })];
+    const k = Number.isFinite(max - min) ? 1 : 0.5, share = n => min === max ? 0.5 : (n * k - min * k) / (max * k - min * k);
+    const [part, given] = [result, value].map(n => n == null || result == null ? null : share(n));
+    return [rangePanel(context, { first: "min", last: "max", stops: true }, { value, result, part, given })];
   },
 };
