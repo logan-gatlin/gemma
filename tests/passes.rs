@@ -39,6 +39,16 @@ const VIEW: &str = "export default {
     inputs: { image: texture() },
     display: ({ ports: { image } }) => [ui.text(glance(image.value)?.data.slice(0, 4).join() ?? 'on its way')],
 };";
+const READER: &str = "export default {
+    inputs: { image: texture() }, outputs: { text: string() },
+    async execute({ inputs: { image } }) { return { text: readBuffer(image).slice(0, 4).join() }; },
+};";
+const TORN: &str = "
+    import { pass } from 'ROOT/libraries/scene/pass.js';
+    export default {
+        outputs: { image: texture() },
+        execute: () => ({ image: pass({ width: 4, height: 2, code: 'fn draw(at: vec2f) -> vec4f { return torn; }' }) }),
+    };";
 const EMPTY: &str =
     "export default { outputs: { image: texture() }, execute: () => ({ image: null }) };";
 
@@ -49,6 +59,8 @@ async fn library() -> Option<Engine> {
         ("sum", SUM),
         ("trail", TRAIL),
         ("view", VIEW),
+        ("reader", READER),
+        ("torn", TORN),
         ("empty", EMPTY),
     ] {
         let source = source.replace("ROOT", env!("CARGO_MANIFEST_DIR"));
@@ -162,4 +174,27 @@ async fn a_card_goes_on_until_its_picture_has_arrived() {
         assert!(begin.elapsed() < Duration::from_secs(20));
         sleep(Duration::from_millis(1));
     }
+}
+
+#[tokio::test]
+async fn a_node_on_its_own_thread_waits_there_for_a_picture_of_the_card() {
+    let Some(engine) = library().await else {
+        return;
+    };
+    let nodes = json!([
+        {"id": "flat", "kind": "flat", "config": {"color": [0.2, 0.4, 0.6, 1]}}, {"id": "good", "kind": "reader"},
+        {"id": "torn", "kind": "torn"}, {"id": "bad", "kind": "reader"},
+    ]);
+    let wires = [("flat:image", "good:image"), ("torn:image", "bad:image")];
+    let mut live = engine.live(&graph(nodes, &wires)).unwrap();
+    live.step().unwrap();
+    assert!(live.settle(Duration::from_secs(20)).unwrap());
+    live.step().unwrap();
+    live.refresh(&["good", "bad"].map(String::from)).unwrap();
+    assert_eq!(live.results()["good"]["text"], "51,102,153,255");
+    let errors = live.errors();
+    assert!(
+        !errors.contains_key("good") && errors["bad"].contains("torn"),
+        "{errors:?}"
+    );
 }

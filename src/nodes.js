@@ -102,6 +102,9 @@
     glance(width, height, wait) {
       return this.#run(() => this.remote.glance(width, height, wait));
     }
+    send() {
+      return !!this.remote && this.#run(() => this.remote.send());
+    }
     expire(error) { this.#expired = error; }
     failure() {
       try {
@@ -288,7 +291,7 @@
     const remote = samples?.desk ? samples : null;
     if (remote || typeof samples === "function") {
       if (remote) pictures.enlist(remote.desk);
-      const draw = remote ? () => wellFormed(remote.read(), Type, size, "texture") : () => wellFormed(samples(), Type, size, "texture").slice();
+      const draw = () => wellFormed(remote ? pictures.samplesOf(format, remote.read()) : samples(), Type, size, "texture").slice();
       const handle = resource(spec, new Undrawn(draw, size * Type.BYTES_PER_ELEMENT, null, remote));
       if (preview && watch.node) cardTextures.set(handle, { owner: watch.node.id, preview });
       return handle;
@@ -480,13 +483,15 @@
     return moved;
   }
 
-  function lend(item) {
+  function lend(item, sends) {
     const image = images.get(item);
     if (image) {
       image.rgba = shared(image.rgba);
       return { image };
     }
     const held = buffers.get(item), late = held instanceof Undrawn;
+    const parcel = sends && late && !held.samples && held.send();
+    if (parcel) return { handle: item, parcel, size: held.size };
     let data = late ? held.read() : held;
     if (item.mesh) {
       for (const key of Object.keys(data)) data[key] = shared(data[key]);
@@ -498,7 +503,7 @@
     return { handle: item, data, size: late ? held.size : undefined };
   }
 
-  function pack(root, known = []) {
+  function pack(root, { known = [], sends = false } = {}) {
     const places = new Map(known.map((item, place) => [item, BigInt(place)])), media = [];
     const copy = item => {
       if (item === null || typeof item !== "object") return item;
@@ -507,7 +512,7 @@
         if (!images.has(item) && !buffers.has(item) && !lists.isPacked(item))
           return Object.fromEntries(Object.entries(item).map(([key, value]) => [key, copy(value)]));
         places.set(item, BigInt(places.size));
-        media.push(lists.isPacked(item) ? { list: item.data, rows: item.rows, cols: item.cols, holed: lists.isHoled(item) } : lend(item));
+        media.push(lists.isPacked(item) ? { list: item.data, rows: item.rows, cols: item.cols, holed: lists.isHoled(item) } : lend(item, sends));
       }
       return places.get(item);
     };
@@ -515,8 +520,9 @@
   }
 
   function unpack({ value, media }, known = []) {
-    const handles = known.concat(media.map(({ image, handle, data, size, list, rows, cols, holed }) =>
-      list ? lists.load(list, rows, cols, holed) : image ? pixelMatrix(image) : resource(handle, size === undefined ? data : new Undrawn(null, size, data))));
+    const handles = known.concat(media.map(({ image, handle, data, size, parcel, list, rows, cols, holed }) =>
+      list ? lists.load(list, rows, cols, holed) : image ? pixelMatrix(image) : resource(handle, size === undefined ? data
+        : new Undrawn(parcel ? () => pictures.receive(handle.texture.format, parcel) : null, size, data))));
     const revive = item => {
       if (typeof item === "bigint") return handles[item];
       if (Array.isArray(item)) return lists.mark(item.map(revive));
@@ -2084,7 +2090,7 @@
   }
 
   const background = makeBackground({
-    io, clocks, probe, sameValue, emptyOutputs, freezeTree, trace, callbackError, pack, unpack, spawn, each, rest: pictures.rest,
+    io, clocks, probe, sameValue, emptyOutputs, freezeTree, trace, callbackError, pack, unpack, spawn, each, rest: pictures.rest, flush: pictures.flush,
     outputs: received,
     perform: ({ id, entry, call }, inputs, previous, draft) => call ? standalone(...call, draft)
       : buildPlan([id], [entry]).get(id).run(inputs, null, previous, draft),

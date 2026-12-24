@@ -290,7 +290,7 @@ class Picture {
     this.texture = texture;
   }
   get desk() { return desk; }
-  get bytes() { return this.stored?.data.length ?? 0; }
+  get bytes() { return (this.stored?.data.length ?? 0) + (this.slot?.data.length ?? 0); }
   get sources() {
     const { images = [], mesh } = this.recipe ?? {};
     return [...images, mesh].filter(Boolean);
@@ -300,19 +300,27 @@ class Picture {
     batch.reads.push({ id: work.id, slot, width, height, format });
     return slot;
   }
+  fetch() {
+    if (this.slot) return;
+    const work = plan(this);
+    commit(work);
+    this.slot = this.ask(work, this.texture, weigh(this.texture));
+  }
+  send() {
+    if (local(this)) return false;
+    this.fetch();
+    this.sent = true;
+    return this.slot;
+  }
   read() {
     for (let tries = 0; !local(this); tries++) {
-      if (!this.slot) {
-        const work = plan(this);
-        commit(work);
-        this.slot = this.ask(work, this.texture, weigh(this.texture));
-      }
+      this.fetch();
       flush();
       const { slot } = this;
       try {
         if (finish(slot)) {
-          idle = slot;
-          return this.taken(samples(slot.data, this.texture.format));
+          if (!this.sent) idle = slot;
+          return this.taken(slot.data);
         }
         if (tries) throw Error(gone);
         resync();
@@ -378,13 +386,6 @@ class Picture {
 function pictureOf(handle) {
   if (!pictures.has(handle)) pictures.set(handle, Object.assign(new Picture(handle.texture), { handle, sampled: true }));
   return pictures.get(handle);
-}
-
-function samples(data, format) {
-  if (format === "rgba8") return data.slice();
-  const { buffer, byteOffset, length } = data;
-  return format === "r32f" ? new Float32Array(buffer, byteOffset, length / 4).slice()
-    : Float32Array.from(new Float16Array(buffer, byteOffset, length / 2));
 }
 
 function programOf(job, mesh, formats, targets) {

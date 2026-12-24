@@ -1,7 +1,7 @@
 ((api) => {
   "use strict";
   const { io, clocks, probe, sameValue, emptyOutputs, outputs, freezeTree, trace, callbackError,
-    pack, unpack, perform, spawn, each, rest } = api;
+    pack, unpack, perform, spawn, each, rest, flush } = api;
   const THREADS = 8;
   const IDLE = 30_000;
   const GRACE = 100;
@@ -101,7 +101,7 @@
     let packed;
     clocks.enter(values.tick, values.hz);
     try {
-      packed = pack([values.inputs, run.previous]);
+      packed = pack([values.inputs, run.previous], { sends: true });
     } catch (error) {
       packed = { error: trace(error) };
     }
@@ -212,6 +212,7 @@
       if (!sample.job) samples.set(step.id, Object.assign(sample, { job: { id: step.id } }));
       want(sample.job, { step, inputs: sample.inputs, tick, hz: live.hz });
     });
+    flush();
     pump();
     progress.io_changed ||= reported;
     reported = false;
@@ -229,7 +230,8 @@
 
   function wait(step, inputs, clock, draft, previous) {
     for (const thread of threads.values()) if (thread.run) release(thread, true);
-    const run = { step, previous, tick: clock.tick, hz: clock.simulationHz, cancelled: true, ...pack([inputs, previous]) };
+    const run = { step, previous, tick: clock.tick, hz: clock.simulationHz, cancelled: true, ...pack([inputs, previous], { sends: true }) };
+    flush();
     const thread = threadFor(step);
     Atomics.store(thread.flag, 0, 0);
     post(thread, run);
@@ -310,7 +312,7 @@
         };
         clocks.enter(task.tick, task.hz);
         const returned = await perform(task, freezeTree(inputs), freezeTree(previous), draft);
-        const { value, media } = pack([returned, draft.state, draft.fault ?? null], handles);
+        const { value, media } = pack([returned, draft.state, draft.fault ?? null], { known: handles });
         message = { value, media };
       } catch (error) {
         message = { error: trace(error) };

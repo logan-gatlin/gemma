@@ -1,7 +1,7 @@
 ((memory) => (api) => {
   "use strict";
   const { lists, buffers, images, Undrawn, trace, fail } = api;
-  const ROOM = [520, 300], LEAST = 128, SLACK = 64 * 1024 * 1024, TAPS = 3;
+  const ROOM = [520, 300], LEAST = 128, SLACK = 64 * 1024 * 1024, TAPS = 3, PATIENCE = 10_000;
   const desks = new Set(), scans = new WeakMap(), carriers = new WeakMap();
   const views = new WeakMap(), blanks = new WeakMap(), rows = new Map();
   let taken = 0, fresh = 0;
@@ -93,6 +93,19 @@
 
   function rest() {
     for (const desk of desks) desk.tend(new Set(), Infinity);
+  }
+
+  function samplesOf(format, data) {
+    if (data instanceof Float32Array || format.endsWith("8")) return data;
+    const { buffer, byteOffset, byteLength } = data;
+    return format === "r32f" ? new Float32Array(buffer, byteOffset, byteLength / 4)
+      : Float32Array.from(new Float16Array(buffer, byteOffset, byteLength / 2));
+  }
+
+  function receive(format, { cells, note, data }) {
+    if (Atomics.wait(cells, 0, 0, PATIENCE) === "timed-out") throw Error("The graphics card did not finish this picture.");
+    if (Atomics.load(cells, 0) === 1) return samplesOf(format, data);
+    throw Error(new TextDecoder().decode(note.slice()).replace(/\0+$/, "").trim() || "The graphics card was reset, so this picture is gone.");
   }
 
   function shrink({ width, height, format }, data, columns, rows) {
@@ -247,7 +260,7 @@
   }
 
   return {
-    Seen, ROOM, find, hold, land, tidy, flush, rest, follow, shownIn, blank, roomFor, glance, faultOf, portrait,
+    Seen, ROOM, samplesOf, receive, find, hold, land, tidy, flush, rest, follow, shownIn, blank, roomFor, glance, faultOf, portrait,
     enlist: desk => desks.add(desk), grow(bytes) { fresh += bytes; }, leave: id => rows.delete(id), rows,
   };
 })
