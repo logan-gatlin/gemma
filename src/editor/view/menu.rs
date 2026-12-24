@@ -13,6 +13,7 @@ use crate::editor::{
     playback::Command,
     projects::home,
     stash::{self, Fit, Goal, Saved},
+    surface::Outlet,
 };
 use gpui::{Entity, Focusable as _, Keystroke, ScrollHandle};
 use gpui_component::input::{Input, InputState};
@@ -34,7 +35,7 @@ pub(super) enum Whose {
     Canvas,
     Cards(Vec<String>),
     Thing(Thing),
-    Device(Target, Vec<String>),
+    Device(Target, Outlet, Vec<String>),
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -379,7 +380,7 @@ impl Editor {
             Whose::Canvas => self.canvas_lines(cx),
             Whose::Cards(cards) => self.card_lines(cards),
             Whose::Thing(thing) => self.thing_lines(thing, cx),
-            Whose::Device(target, found) => self.device_lines(target, found),
+            Whose::Device(target, of, found) => self.device_lines(target, *of, found),
         }
     }
 

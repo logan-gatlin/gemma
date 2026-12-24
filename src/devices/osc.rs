@@ -1,4 +1,4 @@
-use super::{Kind, Shared};
+use super::{Kind, Shared, taken};
 use serde_json::{Value, json};
 use std::{
     collections::BTreeMap,
@@ -139,8 +139,7 @@ pub fn serve(shared: Arc<Shared>) {
                 shared.trouble(name, None);
             } else {
                 busy = true;
-                let trouble = "could not be opened. Another program may be using it.";
-                shared.trouble(name, Some(format!("P{} {trouble}", &name[1..])));
+                shared.trouble(name, Some(taken(&format!("P{}", &name[1..]))));
             }
         }
     }

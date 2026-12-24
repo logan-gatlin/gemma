@@ -1,5 +1,8 @@
-use super::{Kind, Shared, absent, unlike};
-use midir::{Ignore, MidiInput, MidiInputConnection, MidiInputPort};
+use super::{Kind, Shared, absent, taken, towards, unlike};
+use midir::{
+    Ignore, MidiInput, MidiInputConnection, MidiInputPort, MidiOutput, MidiOutputConnection,
+    MidiOutputPort,
+};
 use serde_json::{Value, json};
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -8,7 +11,10 @@ use std::{
 };
 
 pub const KNOB: &str = "Knob ";
+pub const ENDLESS: &str = "Endless knob ";
 pub const NOTES: &str = "Notes";
+const PITCH_BEND: &str = "Pitch bend";
+const KEY_PRESSURE: &str = "Key pressure";
 pub const WHEEL: &str = "Modulation wheel";
 const LOOK: Duration = Duration::from_secs(1);
 const NAMES: [&str; 12] = [
@@ -47,15 +53,15 @@ impl Keys {
                 let mut parts = vec![(format!("{KNOB}{knob}"), whole(*value))];
                 if let Some(by) = self.step((channel, *knob), *value) {
                     let by = json!({ "by": f64::from(by) / 127. });
-                    parts.push((format!("Endless knob {knob}"), by));
+                    parts.push((format!("{ENDLESS}{knob}"), by));
                 }
                 parts
             }
-            (13, [value, ..]) => vec![("Key pressure".into(), whole(*value))],
+            (13, [value, ..]) => vec![(KEY_PRESSURE.into(), whole(*value))],
             (14, [low, high, ..]) => {
                 let bend = f64::from(u16::from(*high) << 7 | u16::from(*low)) - 8192.;
                 let reach = if bend > 0. { 8191. } else { 8192. };
-                vec![("Pitch bend".into(), json!(bend / reach))]
+                vec![(PITCH_BEND.into(), json!(bend / reach))]
             }
             _ => Vec::new(),
         };
@@ -118,10 +124,12 @@ pub fn plain(port: &str) -> &str {
     port.split_once(':').map_or(port, |(client, _)| client)
 }
 
-fn ports(input: &MidiInput) -> BTreeMap<String, MidiInputPort> {
+const OURS: &str = "Gemma";
+
+fn named<P>(ports: impl IntoIterator<Item = (Option<String>, P)>) -> BTreeMap<String, P> {
     let mut found = BTreeMap::new();
-    for port in input.ports() {
-        if let Ok(name) = input.port_name(&port) {
+    for (name, port) in ports {
+        if let Some(name) = name.filter(|name| plain(name) != OURS) {
             let name = unlike(plain(&name).to_owned(), |name| found.contains_key(name));
             found.insert(name, port);
         }
@@ -129,17 +137,33 @@ fn ports(input: &MidiInput) -> BTreeMap<String, MidiInputPort> {
     found
 }
 
-fn listener() -> Result<MidiInput, midir::InitError> {
-    let mut input = MidiInput::new("Gemma")?;
+fn ports(input: &MidiInput) -> BTreeMap<String, MidiInputPort> {
+    let ports = input.ports().into_iter();
+    named(ports.map(|port| (input.port_name(&port).ok(), port)))
+}
+
+fn ports_out(output: &MidiOutput) -> BTreeMap<String, MidiOutputPort> {
+    let ports = output.ports().into_iter();
+    named(ports.map(|port| (output.port_name(&port).ok(), port)))
+}
+
+pub fn outputs() -> Vec<String> {
+    let output = MidiOutput::new(OURS).ok();
+    let found = output.as_ref().map(ports_out).unwrap_or_default();
+    found.into_keys().collect()
+}
+
+fn listener() -> Option<MidiInput> {
+    let mut input = MidiInput::new(OURS).ok()?;
     input.ignore(Ignore::All);
-    Ok(input)
+    Some(input)
 }
 
 fn connect(
     shared: &Arc<Shared>,
     name: &str,
     port: &MidiInputPort,
-) -> Result<MidiInputConnection<()>, String> {
+) -> Option<MidiInputConnection<()>> {
     let (shared, device) = (shared.clone(), name.to_owned());
     let mut keys = Keys::default();
     let listen = move |_, message: &[u8], _: &mut ()| {
@@ -147,55 +171,166 @@ fn connect(
             shared.touch(&device, &part, value);
         }
     };
-    let input = listener().map_err(|error| error.to_string())?;
-    let connection = input.connect(port, "Controls", listen, ());
-    connection.map_err(|error| error.to_string())
+    listener()?.connect(port, "Controls", listen, ()).ok()
+}
+
+#[derive(Default)]
+pub struct Sent(BTreeMap<(u8, u8), u16>);
+
+impl Sent {
+    pub fn next<'a>(&mut self, wanted: impl Iterator<Item = (&'a str, &'a Value)>) -> Vec<Vec<u8>> {
+        let mut now = BTreeMap::new();
+        for (part, value) in wanted {
+            write(part, value, &mut now);
+        }
+        let before = std::mem::replace(&mut self.0, now);
+        let gone = before.keys().filter(|key| !self.0.contains_key(key));
+        let offs = gone.filter(|(status, _)| status >> 4 == NOTE);
+        let offs = offs.map(|(status, note)| vec![status - 16, *note, 0]);
+        let ons = self.0.iter().filter(|((status, first), value)| {
+            let old = before.get(&(*status, *first));
+            old.is_none() || status >> 4 != NOTE && old != Some(value)
+        });
+        let ons = ons.map(|(&(status, first), &value)| match status >> 4 {
+            BEND => vec![status, (value & 127) as u8, (value >> 7) as u8],
+            PRESSURE => vec![status, value as u8],
+            _ => vec![status, first, value as u8],
+        });
+        offs.chain(ons).collect()
+    }
+}
+
+const NOTE: u8 = 9;
+const TURN: u8 = 11;
+const PRESSURE: u8 = 13;
+const BEND: u8 = 14;
+
+fn write(part: &str, value: &Value, now: &mut BTreeMap<(u8, u8), u16>) {
+    let split = part
+        .strip_suffix(')')
+        .and_then(|part| part.rsplit_once(" (channel "));
+    let (part, channel) = split.unwrap_or((part, "1"));
+    let Some(channel) = channel.parse::<u8>().ok().filter(|n| (1..=16).contains(n)) else {
+        return;
+    };
+    let status = |kind: u8| kind << 4 | (channel - 1);
+    let small = |n: f64| (n.clamp(0., 1.) * 127.).round() as u16;
+    if part == NOTES {
+        for held in value.as_array().into_iter().flatten() {
+            let (Some(pitch), Some(velocity)) = (held[0].as_f64(), held[1].as_f64()) else {
+                continue;
+            };
+            let pitch = pitch.round();
+            if (0. ..128.).contains(&pitch) && velocity > 0. {
+                let place = now.entry((status(NOTE), pitch as u8)).or_default();
+                *place = small(velocity).max(1).max(*place);
+            }
+        }
+        return;
+    }
+    let Some(value) = value.as_f64() else { return };
+    if part == PITCH_BEND {
+        let reach = if value > 0. { 8191. } else { 8192. };
+        let bend = 8192. + value.clamp(-1., 1.) * reach;
+        now.insert((status(BEND), 0), bend.round() as u16);
+    } else if part == KEY_PRESSURE {
+        now.insert((status(PRESSURE), 0), small(value));
+    } else if let Some(knob) = part.strip_prefix(KNOB).and_then(|n| n.parse().ok())
+        && knob < 128
+    {
+        now.insert((status(TURN), knob), small(value));
+    }
+}
+
+pub struct Out {
+    line: MidiOutputConnection,
+    sent: Sent,
+}
+
+impl Out {
+    pub fn show<'a>(&mut self, wanted: impl Iterator<Item = (&'a str, &'a Value)>) {
+        for message in self.sent.next(wanted) {
+            let _ = self.line.send(&message);
+        }
+    }
+}
+
+impl Drop for Out {
+    fn drop(&mut self) {
+        self.show(std::iter::empty());
+    }
 }
 
 pub fn serve(shared: Arc<Shared>) {
+    let connect = |name: &str, port: &_| connect(&shared, name, port);
+    let close = |name: &str| shared.release(Some(name));
+    attend(&shared, Kind::Midi, listener, ports, connect, close);
+}
+
+pub fn serve_out(shared: Arc<Shared>) {
+    let start = || MidiOutput::new(OURS).ok();
+    let connect = |name: &str, port: &MidiOutputPort| {
+        let line = start()?.connect(port, "Notes and controls").ok()?;
+        let sent = Sent::default();
+        let mut state = shared.state();
+        state.outs.insert(name.to_owned(), Out { line, sent });
+        state.show();
+        Some(())
+    };
+    let close = |name: &str| drop(shared.state().outs.remove(name));
+    attend(&shared, Kind::MidiOut, start, ports_out, connect, close);
+}
+
+fn attend<S, P, C>(
+    shared: &Shared,
+    kind: Kind,
+    start: impl Fn() -> Option<S>,
+    ports: impl Fn(&S) -> BTreeMap<String, P>,
+    connect: impl Fn(&str, &P) -> Option<C>,
+    close: impl Fn(&str),
+) {
     let mut scout = None;
-    let mut open: BTreeMap<String, MidiInputConnection<()>> = BTreeMap::new();
-    while let Some(need) = shared.needed(Kind::Midi, scout.is_some(), LOOK) {
+    let mut open: BTreeMap<String, C> = BTreeMap::new();
+    let trouble = |name: &str, words| {
+        let name = if kind == Kind::MidiOut {
+            towards(name)
+        } else {
+            name.to_owned()
+        };
+        shared.trouble(&name, words);
+    };
+    while let Some(need) = shared.needed(kind, scout.is_some(), LOOK) {
         if need.nothing() {
             for (name, _) in std::mem::take(&mut open) {
-                shared.release(Some(&name));
+                close(&name);
             }
             scout = None;
             continue;
         }
         if scout.is_none() {
-            scout = listener().ok();
+            scout = start();
         }
-        let found = scout.as_ref().map(ports).unwrap_or_default();
+        let found = scout.as_ref().map(&ports).unwrap_or_default();
         open.retain(|name, _| {
             let stays = need.is(name) && found.contains_key(name);
             if !stays {
-                shared.release(Some(name));
+                close(name);
             }
             stays
         });
         for (name, port) in &found {
             if need.is(name) && !open.contains_key(name) {
-                match connect(&shared, name, port) {
-                    Ok(connection) => {
-                        open.insert(name.clone(), connection);
-                        shared.trouble(name, None);
-                    }
-                    Err(_) => shared.trouble(
-                        name,
-                        Some(format!(
-                            "{name} could not be opened. Another program may be using it."
-                        )),
-                    ),
+                let connection = connect(name, port);
+                trouble(name, connection.is_none().then(|| taken(name)));
+                if let Some(connection) = connection {
+                    open.insert(name.clone(), connection);
                 }
             }
         }
-        for name in need
-            .devices
-            .iter()
-            .filter(|name| !found.contains_key(*name))
-        {
-            shared.trouble(name, absent(name));
+        for name in &need.devices {
+            if !found.contains_key(name) {
+                trouble(name, absent(name));
+            }
         }
         if scout.is_none() {
             std::thread::sleep(LOOK);

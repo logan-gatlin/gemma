@@ -9,6 +9,16 @@
     "two": {"config": {"voices": 2}},
     "many": {"config": {"voices": 32}}
   },
+  "notes-out": {
+    "chord": {"config": {"device": "FluidSynth"}, "inputs": {"pitch": {"node": "@gemma/basics#list", "inputs": {"in0": 60, "in1": 64, "in2": 67}}, "pressed": true}}
+  },
+  "control-out": {
+    "bend": {"config": {"kind": "Pitch bend", "value": -0.4, "device": "FluidSynth"}},
+    "wired": {"inputs": {"value": 0.7, "knob": 74, "channel": 2}}
+  },
+  "serial": {
+    "board": {"config": {"device": "Arduino Uno", "speed": 115200}, "inputs": {"send": 0.5}}
+  },
   "osc": {
     "wired": {"inputs": {"address": "/title", "port": 8001}}
   },
@@ -23,6 +33,6 @@
     "wired": {"inputs": {"host": "10.0.0.40", "universe": 3}}
   },
   "pointer": {
-    "corner": {"config": {"position": [0.9, 0.2]}}
+    "corner": {"config": {"position": [760, 320]}}
   }
 }

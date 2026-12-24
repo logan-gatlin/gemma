@@ -1,7 +1,7 @@
 import { array, input, instruments, number, ui, union } from "@gemma/core";
 import { host, sender } from "./network.js";
 
-const { amber, dim, low } = instruments;
+const { amber, low } = instruments;
 const width = 264, height = 112, edge = 10, foot = 22;
 const universes = { min: 0, max: 32767 }, port = 6454, room = 512, pace = 25, again = 800;
 const flat = levels => [levels].flat(Infinity);
@@ -68,7 +68,8 @@ export default {
         if (size) p.draw.rect(x, edge + tall - size, step - gap, size, { radius: Math.min(1.5, size / 2), fill: amber });
       }
       const count = levels.length;
-      p.text(edge, height - 7, count ? `${count} ${count === 1 ? "channel" : "channels"}` : "No levels", count ? low : dim, 11, "start");
+      if (count) p.text(edge, height - 7, `${count} ${count === 1 ? "channel" : "channels"}`, low, 11, "start");
+      p.note(!count && "—");
     });
     return [
       ui.ports(ui.fixed(width, height, board), { input: "levels" }),

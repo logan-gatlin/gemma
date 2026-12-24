@@ -616,7 +616,7 @@
 
   const definitionKeys = [
     "name", "description", "tags", "icon", "accent", "housing", "config", "inputs", "outputs", "labels",
-    "validate", "display", "actions", "execute", "connect", "stateful", "delay", "pixels", "all", "events", "speaker", "when",
+    "validate", "display", "actions", "execute", "connect", "stateful", "delay", "pixels", "all", "events", "speaker", "drives", "when",
   ];
 
   function checkKey(key) {
@@ -783,6 +783,7 @@
       all = [],
       events = [],
       speaker = false,
+      drives = false,
       when = {},
     } = definition;
     if (typeof name !== "string" || !name.trim()) fail("name", "expected a non-empty string");
@@ -803,6 +804,7 @@
     if (!Array.isArray(all) || !all.every(port => typeof port === "string")) fail("all", "expected a list of ports");
     if (!Array.isArray(events) || !events.every(port => typeof port === "string")) fail("events", "expected a list of outputs");
     if (typeof speaker !== "boolean") fail("speaker", "expected a boolean");
+    if (typeof drives !== "boolean") fail("drives", "expected a boolean");
     if (events.length && connect === undefined) fail("events", "only a node with connect receives events");
     if (Object.hasOwn(definition, "execute") && typeof definition.execute !== "function")
       fail("execute", "expected a function");
@@ -849,7 +851,7 @@
     const config = validate(saved);
     definitions.set(kind, {
       title: definition.name?.trim() ?? /([^\\/]+)\.\w+$/.exec(request[3])?.[1],
-      config, inputs, outputs, execute, connect, answers: connect !== undefined && Object.hasOwn(definition, "execute"), validate, display, actions, accent, delay, pixels, all, events, speaker, locals, when: uses,
+      config, inputs, outputs, execute, connect, answers: connect !== undefined && Object.hasOwn(definition, "execute"), validate, display, actions, accent, delay, pixels, all, events, speaker, drives, locals, when: uses,
       labels: labelsOf(labels),
       background, request, everyTick: stateful && !background, remembers: stateful,
     });
@@ -1314,6 +1316,14 @@
     speaker: {
       get play() { return (sound, device = null) => { (this[DRAFT].played ??= []).push({ sound, device }); }; },
     },
+    drives: {
+      get drive() {
+        return (control, value) => {
+          if (typeof control !== "string") fail("drive", "expected the name of a control");
+          (this[DRAFT].driven ??= []).push([control, freezeTree(snapshot(value, "drive"))]);
+        };
+      },
+    },
     answers: {
       get arrived() { return this[DRAFT].came ?? null; },
     },
@@ -1363,7 +1373,7 @@
   }
 
   function contextOf(def, config, shapes, wants, gives) {
-    const { remembers, background, speaker, everyTick, answers } = def, taken = longPorts(wants), given = longPorts(gives);
+    const { remembers, background, speaker, drives, everyTick, answers } = def, taken = longPorts(wants), given = longPorts(gives);
     const long = taken.length > 0 || remembers && given.length > 0;
     function Context(inputs, outputs, clock, previous, draft) {
       this.inputs = long ? lists.view(inputs, taken) : inputs;
@@ -1376,7 +1386,7 @@
       this[CLOCK] = clock;
       this[DRAFT] = draft;
     }
-    const able = { every: true, background, speaker, everyTick, answers, remembers, forgets: !remembers, short: !long };
+    const able = { every: true, background, speaker, drives, everyTick, answers, remembers, forgets: !remembers, short: !long };
     Context.prototype = Object.create(null, Object.getOwnPropertyDescriptors({ config, shapes, connected: def.connected }));
     for (const [name, members] of Object.entries(abilities))
       if (able[name]) Object.defineProperties(Context.prototype, Object.getOwnPropertyDescriptors(members));
@@ -1670,7 +1680,7 @@
       const passing = draft.passing ?? (old?.passing?.until > tick ? old.passing : undefined);
       return {
         raw, inputs, value, waits: draft.waits, error: still ? undefined : draft.fault ?? passing?.error, passing,
-        tick, timed: clocks.leave() || !!draft.timed, tracePoints, traced: items.picks, told: draft.told, played: draft.played, rest: draft.rest,
+        tick, timed: clocks.leave() || !!draft.timed, tracePoints, traced: items.picks, told: draft.told, played: draft.played, driven: draft.driven, rest: draft.rest,
           ...step.def.answers && { came: old?.came, rows: spread ? items.rows(step, inputs) : [inputs] },
         previous: step.def.remembers || spread || delays
           ? Object.freeze({ inputs, outputs: value, config: step.config, state: draft.state }) : null,
@@ -1793,6 +1803,32 @@
     return beat ? [beat] : [];
   }
 
+  function driven({ state: { samples }, drivers }) {
+    const now = {};
+    for (const { id } of drivers)
+      for (const [control, value] of samples.get(id)?.driven ?? [])
+        now[control] = Array.isArray(now[control]) && Array.isArray(value) ? [...now[control], ...value] : value;
+    for (const control of refused.keys())
+      if (!Object.hasOwn(now, control)) refused.delete(control);
+    if (said && sameValue(said, now)) return [];
+    said = now;
+    return [now];
+  }
+
+  function faultOf(id) {
+    return io.error(id) ?? live.state.samples.get(id)?.driven?.map(([control]) => refused.get(control)).find(Boolean);
+  }
+
+  function touch(news) {
+    for (const [control, , trouble] of news) {
+      if (!said || !Object.hasOwn(said, control)) continue;
+      if (trouble) refused.set(control, trouble);
+      else refused.delete(control);
+      learned = true;
+    }
+    io.touch(news, id => (live.state.observed?.get(id) ?? live.glance(id))?.value ?? null);
+  }
+
   function advance(time, options) {
     const batch = background.advance(live, time, options), { state, progress } = batch, opening = sound.opening();
     live.state = state;
@@ -1822,7 +1858,8 @@
     perform: ({ id, entry, call }, inputs, previous, draft) => call ? standalone(...call, draft)
       : buildPlan([id], [entry]).get(id).run(inputs, null, previous, draft),
   });
-  let live = new Simulation(new Map(), defaultHz), learned = false;
+  let live = new Simulation(new Map(), defaultHz), learned = false, said;
+  const refused = new Map();
   let published = new Map();
 
   function wireValue(value, depth = 0) {
@@ -1884,7 +1921,7 @@
       for (const { id } of group) {
         const sample = samples.get(id);
         if (!sample) continue;
-        const error = sample.error ?? io.error(id);
+        const error = sample.error ?? faultOf(id);
         if (error) errors[id] = error;
         const value = expose(id, sample.value);
         if (!visible.has(id)) continue;
@@ -1977,7 +2014,7 @@
         for (const {id} of group) {
           const sample = samples.get(id);
           if (!sample) continue;
-          const error = sample.error ?? io.error(id);
+          const error = sample.error ?? faultOf(id);
           if (error) errors[id] = error;
           for (const port of Object.keys(sample.value)) {
             if (sample.value[port] !== null) flowing.push(id, port);
@@ -1995,7 +2032,7 @@
       const old = sent.rows.get(id), step = live.plan.get(id), sample = seen(step, samples.get(id));
       const inputs = sample?.inputs ?? null, value = sample?.value ?? null, points = sample?.tracePoints;
       const { delayWindow, item, all, busy = works(step, sample) } = sample ?? {};
-      const pixels = step?.def.pixels, looks = pictures.shownIn(id), report = background.report(sample) ?? sample?.told ?? null, error = sample?.error ?? io.error(id) ?? null;
+      const pixels = step?.def.pixels, looks = pictures.shownIn(id), report = background.report(sample) ?? sample?.told ?? null, error = sample?.error ?? faultOf(id) ?? null;
       late ||= pictures.late(id) || busy && !step.storage && !step.def.background;
       if (old && old.looks.length === looks.list.length && old.looks.every((view, i) => view === looks.list[i]) &&
           old.delayWindow === delayWindow && old.points === points && old.pixels === pixels && old.busy === busy &&
@@ -2287,7 +2324,7 @@
     const { display, config, shapes, outputs, bindings } = step;
     const busy = cache?.busy ?? works(step, cache);
     const facts = {
-      busy, item: cache?.all?.at ?? 0, report: cache?.report ?? background.report(cache) ?? cache?.told ?? null, error: reason(cache?.error ?? io.error(step.id)),
+      busy, item: cache?.all?.at ?? 0, report: cache?.report ?? background.report(cache) ?? cache?.told ?? null, error: reason(cache?.error ?? faultOf(step.id)),
     };
     const input = name => cache?.inputs[name] ?? null;
     const result = (name) => cache?.value?.[name] ?? null;
@@ -2804,27 +2841,30 @@
         published.clear();
         exposed.clear();
         return;
-      case "touch": return io.touch(arg, id => (live.state.observed?.get(id) ?? live.glance(id))?.value ?? null);
+      case "touch": return touch(arg);
       case "learn": return learn(arg);
       case "hear": return sound.receive(arg, config, values);
       case "advance": {
         exposed.clear();
         const progress = advance(arg, config);
-        return JSON.stringify({ ...progress, beats: progress.steps ? sounds(live) : [], wants: sound.wants(), watched: io.watched() });
+        return JSON.stringify({ ...progress, beats: progress.steps ? sounds(live) : [], driven: progress.steps ? driven(live) : [], wants: sound.wants(), watched: io.watched() });
       }
       case "play": {
         exposed.clear();
         const end = clocks.wall() + config;
         if (extra) sound.receive(...extra, more);
         let steps = 0, io_changed = false;
-        const beats = [];
+        const beats = [], drives = [];
         for (;;) {
           const progress = advance(arg, { limit: 1, awake: values });
           steps += progress.steps;
-          if (progress.steps) beats.push(...sounds(live));
+          if (progress.steps) {
+            beats.push(...sounds(live));
+            drives.push(...driven(live));
+          }
           io_changed ||= !!progress.io_changed;
           if (progress.reached || progress.listening || clocks.wall() >= end)
-            return JSON.stringify({ ...progress, steps, io_changed, beats, wants: sound.wants(), watched: io.watched() });
+            return JSON.stringify({ ...progress, steps, io_changed, beats, driven: drives, wants: sound.wants(), watched: io.watched() });
         }
       }
       case "compile":

@@ -431,6 +431,7 @@ impl Editor {
             this.drag = None;
             this.cursor = Default::default();
             gemma::sound::end();
+            this.worker.devices.play(false);
             async {}
         })
         .detach();

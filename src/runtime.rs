@@ -17,7 +17,7 @@ use thiserror::Error;
 
 use crate::{
     Config, Endpoint, Graph, GraphError, Interface, Node, Values,
-    devices::{News, Watched},
+    devices::{Driven, News, Watched},
     graph::Step,
     sound::{self, Beat, FILM, Fact, Offline, Sample, Scout},
 };
@@ -621,6 +621,7 @@ impl Engine {
             simulation_hz: graph.simulation_hz,
             shows_clock: Arc::default(),
             beats: vec![],
+            driven: vec![],
             ears: Ears::default(),
             scout: None,
             watched: None,
@@ -665,6 +666,7 @@ pub struct LiveGraph {
     simulation_hz: u32,
     shows_clock: Arc<AtomicBool>,
     beats: Vec<Beat>,
+    driven: Vec<Driven>,
     ears: Ears,
     scout: Option<Scout>,
     watched: Option<Watched>,
@@ -687,6 +689,7 @@ struct Advance {
     #[serde(flatten)]
     progress: Progress,
     beats: Vec<Beat>,
+    driven: Vec<Driven>,
     wants: Vec<PathBuf>,
     watched: Option<Watched>,
 }
@@ -967,6 +970,10 @@ impl LiveGraph {
         self.ears = (rate, ears);
     }
 
+    pub fn driven(&mut self) -> Vec<Driven> {
+        std::mem::take(&mut self.driven)
+    }
+
     pub fn watched(&mut self) -> Option<Watched> {
         self.watched.take()
     }
@@ -989,10 +996,12 @@ impl LiveGraph {
         let Advance {
             progress,
             beats,
+            driven,
             wants,
             watched,
         } = decode(result)?;
         self.beats.extend(beats);
+        self.driven.extend(driven);
         if !wants.is_empty() {
             self.scout.get_or_insert_default().look(wants);
         }

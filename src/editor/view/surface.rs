@@ -260,8 +260,8 @@ impl Tree<'_> {
                         this.learn(target.clone(), wish.clone(), cx);
                         return;
                     }
-                    if let Press::Device { .. } = &action {
-                        this.choose_device(target.clone(), window, cx);
+                    if let Press::Device { of, .. } = &action {
+                        this.choose_device(target.clone(), *of, window, cx);
                         return;
                     }
                     let next = match &action {

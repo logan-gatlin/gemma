@@ -175,9 +175,10 @@
           (delay !== undefined && (step.wired.has(delay) || step.locals[delay] !== 0));
       }
       this.speakers = plan.values().filter(step => step.def.speaker).toArray();
+      this.drivers = plan.values().filter(step => step.def.drives).toArray();
       const ears = compiled ? plan.values().filter(step => JSON.stringify(step.shapes).includes('"sound"')).toArray() : [];
       this.sounds = this.speakers.length + ears.length > 0;
-      this.history = this.demand([...this.speakers, ...ears].map(step => step.id), false);
+      this.history = this.demand([...this.speakers, ...this.drivers, ...ears].map(step => step.id), false);
       this.state = initialState();
       if (prior) this.reuse(prior);
     }

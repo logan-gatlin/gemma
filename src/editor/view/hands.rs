@@ -29,7 +29,7 @@ fn button_name(button: MouseButton) -> &'static str {
 
 #[derive(Default)]
 pub(in crate::editor) struct Hands {
-    at: Option<[f64; 2]>,
+    at: Option<[f32; 4]>,
     down: bool,
     released: HashMap<String, gpui::Task<()>>,
 }
@@ -75,8 +75,9 @@ impl Editor {
     }
 
     fn touch_pointer(&self) {
-        if let Some([x, y]) = self.hands.at {
-            self.touch(POINTER, json!([x, y, u8::from(self.hands.down)]));
+        if let Some([x, y, width, height]) = self.hands.at {
+            let down = u8::from(self.hands.down);
+            self.touch(POINTER, json!([x, y, down, width, height]));
         }
     }
 
@@ -85,8 +86,9 @@ impl Editor {
             return;
         }
         let room = window.viewport_size();
-        self.hands.at =
-            Some([at.x / room.width, at.y / room.height].map(|n| f64::from(n.clamp(0., 1.))));
+        let (x, y) = (room.width / 2., room.height / 2.);
+        let place = [(at.x - x).clamp(-x, x), (y - at.y).clamp(-y, y)];
+        self.hands.at = Some([place[0], place[1], room.width, room.height].map(f32::from));
         self.touch_pointer();
     }
 

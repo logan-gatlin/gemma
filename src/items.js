@@ -73,7 +73,7 @@
       }
       const ids = arrived === undefined ? old.ids : idsOf(ports, inputs, old?.ids), places = placesOf(ids, old);
       const lists = ports.map(port => inputs[port]), before = ports.map(port => previous?.inputs[port] ?? null);
-      const reusable = !def.speaker && !draft.fresh && old?.by === signature &&
+      const reusable = !def.speaker && !def.drives && !draft.fresh && old?.by === signature &&
         shared.every(name => sameValue(inputs[name], previous.inputs[name]));
       const columns = names.map(() => new Array(count)), past = names.map(name => previous?.outputs[name] ?? null);
       const kept = keeps ? new Array(count) : null, rests = def.everyTick ? new Array(count) : null;
@@ -114,6 +114,7 @@
         if (one.point && i === chosen) draft.point = one.point;
         if (one.told !== undefined) told.set(i, one.told);
         if (one.played) (draft.played ??= []).push(...one.played);
+        if (one.driven) (draft.driven ??= []).push(...one.driven);
       }
       function fail(i, one, error) {
         const last = def.delay === undefined ? null : one.last;

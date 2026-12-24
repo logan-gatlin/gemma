@@ -658,7 +658,8 @@ mod tests {
             "@gemma/devices",
             "Devices",
             "Keys, controllers, lights and other programs",
-            "Control control, Lights lights, Notes notes, OSC osc, OSC Out osc-out, Pointer pointer",
+            "Control control, Control Out control-out, Lights lights, Notes notes, Notes Out notes-out, OSC osc, \
+             OSC Out osc-out, Pointer pointer, Serial serial",
         ),
         (
             "@gemma/graphics",

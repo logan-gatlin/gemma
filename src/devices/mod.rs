@@ -1,19 +1,23 @@
 mod gamepad;
 mod midi;
 mod osc;
+mod serial;
 #[cfg(test)]
 mod tests;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{
-    collections::{BTreeSet, HashMap, HashSet},
+    collections::{BTreeMap, BTreeSet, HashMap, HashSet},
     sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError},
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 const FULL: usize = 65_536;
 const SURE: f64 = 0.05;
+const ROUNDS: usize = 4;
+const PRESSES: usize = 3;
+const QUICK: Duration = Duration::from_millis(100);
 
 #[derive(Clone, Debug, Default, Deserialize)]
 pub struct Watched {
@@ -32,6 +36,8 @@ impl Watched {
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct News(pub String, pub Value, pub Option<String>);
 
+pub type Driven = BTreeMap<String, Value>;
+
 type Wake = Box<dyn Fn() + Send>;
 type Learned = Box<dyn FnOnce(String) + Send>;
 
@@ -45,6 +51,7 @@ pub struct Wish {
 struct Learning {
     wish: Wish,
     from: HashMap<String, Value>,
+    presses: HashMap<String, (Instant, usize)>,
     learned: Learned,
 }
 
@@ -53,19 +60,25 @@ enum Kind {
     Midi,
     Gamepad,
     Osc,
+    MidiOut,
+    Serial,
 }
 
 type Serve = fn(Arc<Shared>);
 
-const KINDS: [(Kind, Serve); 3] = [
+const KINDS: [(Kind, Serve); 5] = [
     (Kind::Midi, midi::serve),
     (Kind::Gamepad, gamepad::serve),
     (Kind::Osc, osc::serve),
+    (Kind::MidiOut, midi::serve_out),
+    (Kind::Serial, serial::serve),
 ];
 
 fn kind(part: &str, device: &str) -> Kind {
     if device.starts_with(osc::PORT) {
         Kind::Osc
+    } else if part.starts_with(serial::LINE) {
+        Kind::Serial
     } else if gamepad::knows(part) {
         Kind::Gamepad
     } else {
@@ -77,9 +90,12 @@ fn kind(part: &str, device: &str) -> Kind {
 struct State {
     closed: bool,
     playing: bool,
+    stale: usize,
     watched: BTreeSet<String>,
     learning: Option<Learning>,
     last: HashMap<String, Value>,
+    driven: Driven,
+    outs: HashMap<String, midi::Out>,
     troubles: HashMap<String, String>,
     told: HashMap<String, (Value, Option<String>)>,
     news: Vec<News>,
@@ -108,6 +124,10 @@ pub fn part_and_device(control: &str) -> (&str, Option<&str>) {
     }
 }
 
+fn part_and_goal(control: &str) -> Option<(&str, &str)> {
+    control.split_once(" to ")
+}
+
 fn stays(part: &str) -> bool {
     part.starts_with(midi::KNOB) || part.starts_with(midi::WHEEL) || part.starts_with('/')
 }
@@ -117,7 +137,32 @@ fn step(value: &Value) -> Option<f64> {
 }
 
 impl State {
+    fn goals(&self) -> impl Iterator<Item = (&str, &str, &Value)> {
+        let driven = self
+            .driven
+            .iter()
+            .filter(|_| self.playing && self.stale == 0);
+        driven.filter_map(|(control, value)| {
+            let (part, goal) = part_and_goal(control)?;
+            Some((part, goal, value))
+        })
+    }
+
     fn wants(&self, wanted: Kind) -> Need {
+        if wanted == Kind::MidiOut {
+            let midi = |(part, _, _): &(&str, &str, &Value)| !part.starts_with(serial::LINE);
+            let goals = self.goals().filter(midi);
+            return Need {
+                devices: goals.map(|(_, goal, _)| goal.to_owned()).collect(),
+                all: false,
+            };
+        }
+        if wanted == Kind::Serial {
+            return Need {
+                devices: serial::wanted(self).into_keys().collect(),
+                all: false,
+            };
+        }
         let watched = self.watched.iter().filter(|_| self.playing);
         let asked = self.learning.as_ref().map(|learning| &learning.wish.device);
         let devices = watched
@@ -139,11 +184,18 @@ impl State {
     }
 
     fn tell(&mut self, control: &str) {
-        if !self.playing || !self.watched.contains(control) {
+        let now = if !self.playing {
             return;
-        }
-        let value = self.last.get(control).cloned().unwrap_or_default();
-        let now = (value, self.trouble(control));
+        } else if self.watched.contains(control) {
+            let value = self.last.get(control).cloned().unwrap_or_default();
+            (value, self.trouble(control))
+        } else if let Some((_, goal)) =
+            part_and_goal(control).filter(|_| self.driven.contains_key(control))
+        {
+            (Value::Null, self.troubles.get(&towards(goal)).cloned())
+        } else {
+            return;
+        };
         if self.told.get(control) == Some(&now)
             || now == (Value::Null, None) && !self.told.contains_key(control)
         {
@@ -169,9 +221,19 @@ impl State {
     }
 
     fn tell_all(&mut self) {
-        for control in self.watched.clone() {
+        let controls = self.watched.iter().chain(self.driven.keys());
+        for control in controls.cloned().collect::<Vec<_>>() {
             self.tell(&control);
         }
+    }
+
+    fn show(&mut self) {
+        let mut outs = std::mem::take(&mut self.outs);
+        for (name, out) in &mut outs {
+            let wanted = self.goals().filter(|(_, goal, _)| goal == name);
+            out.show(wanted.map(|(part, _, value)| (part, value)));
+        }
+        self.outs = outs;
     }
 
     fn learn(&mut self, control: &str, value: &Value) {
@@ -186,10 +248,29 @@ impl State {
         let named = only
             .as_ref()
             .is_none_or(|only| part.starts_with(only.as_str()));
-        if !named || of.is_some() && of.as_deref() != device {
+        if !named || of.is_some() && of.as_deref() != device || part.starts_with(serial::LINE) {
             return;
         }
         let before = learning.from.get(control);
+        let full = control
+            .strip_prefix(midi::ENDLESS)
+            .map(|rest| format!("{}{rest}", midi::KNOB))
+            .filter(|knob| self.last.get(knob) == Some(&json!(1.)));
+        if let Some(knob) = full {
+            let (at, count) = learning
+                .presses
+                .entry(knob.clone())
+                .or_insert((Instant::now(), 0));
+            let again = before == Some(value);
+            if at.elapsed() > QUICK || !again {
+                (*at, *count) = (Instant::now(), if again { *count } else { 0 } + 1);
+                if *count == PRESSES {
+                    return self.learned(&knob);
+                }
+                learning.from.insert(control.to_owned(), value.clone());
+                return;
+            }
+        }
         let sure = if step(value).is_some() {
             device.is_none() || before == Some(value)
         } else if part.starts_with('/') {
@@ -210,6 +291,11 @@ impl State {
             }
             return;
         }
+        self.learned(control);
+    }
+
+    fn learned(&mut self, control: &str) {
+        let (part, _) = part_and_device(control);
         if let Some(learning) = self.learning.take() {
             let whole = learning.wish.device.is_none();
             (learning.learned)(if whole { control } else { part }.to_owned());
@@ -302,6 +388,14 @@ impl Need {
     }
 }
 
+fn towards(goal: &str) -> String {
+    format!("to {goal}")
+}
+
+fn taken(name: &str) -> String {
+    format!("{name} could not be opened. Another program may be using it.")
+}
+
 fn absent(device: &str) -> Option<String> {
     Some(format!("{device} is not connected."))
 }
@@ -311,9 +405,20 @@ fn unlike(name: String, taken: impl Fn(&str) -> bool) -> String {
     names.into_iter().find(|name| !taken(name)).unwrap_or(name)
 }
 
+pub fn midi_outputs() -> Vec<String> {
+    midi::outputs()
+}
+
+pub fn serial_ports() -> Vec<String> {
+    serial::names().into_keys().collect()
+}
+
 impl Drop for Owner {
     fn drop(&mut self) {
-        self.shared.state().closed = true;
+        let mut state = self.shared.state();
+        state.closed = true;
+        state.outs.clear();
+        drop(state);
         self.shared.turned.notify_all();
     }
 }
@@ -359,6 +464,8 @@ impl Devices {
             state.playing = playing;
             state.news.clear();
             state.tell_all();
+            state.stale = if state.news.is_empty() { 0 } else { ROUNDS };
+            state.show();
         });
     }
 
@@ -367,6 +474,31 @@ impl Devices {
             state.watched = watched.controls;
             let kept = |control: &String| {
                 state.watched.contains(control) && !watched.fresh.contains(control)
+                    || state.driven.contains_key(control)
+            };
+            state.told.retain(|control, _| kept(control));
+            state.tell_all();
+        });
+    }
+
+    pub fn drive(&self, driven: Vec<Driven>, steps: usize, settled: bool) {
+        if driven.is_empty() && self.0.shared.state().stale == 0 {
+            return;
+        }
+        self.change(|state| {
+            let settled = settled && state.news.is_empty();
+            state.stale = if settled {
+                0
+            } else {
+                state.stale.saturating_sub(steps)
+            };
+            state.show();
+            for now in driven {
+                state.driven = now;
+                state.show();
+            }
+            let kept = |control: &String| {
+                state.watched.contains(control) || state.driven.contains_key(control)
             };
             state.told.retain(|control, _| kept(control));
             state.tell_all();
@@ -378,6 +510,7 @@ impl Devices {
             state.learning = Some(Learning {
                 wish,
                 from: state.last.clone(),
+                presses: HashMap::new(),
                 learned: Box::new(learned),
             });
         });

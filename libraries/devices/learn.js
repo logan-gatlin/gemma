@@ -33,3 +33,6 @@ export function parted(control) {
 
 export const learn = (binding, { wide = width, wish, locked = false } = {}) =>
   instruments.springKeys([[ui.learn(binding, wish), "Learn", locked]], { width: wide });
+
+export const chosen = (device, of) => instruments.springKeys([[ui.device("device", of), device || "Choose a device"]], { width });
+export const onChannel = (part, channel) => channel === 1 ? part : `${part} (channel ${channel})`;

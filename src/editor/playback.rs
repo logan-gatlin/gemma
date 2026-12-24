@@ -132,6 +132,8 @@ impl Playback {
         if let Some(watched) = live.watched() {
             devices.watch(watched);
         }
+        let Progress { steps, next, .. } = self.progress;
+        devices.drive(live.driven(), steps, next.is_none());
         devices.play(self.status.running && !self.held && self.status.fault.is_none());
     }
 

@@ -163,7 +163,7 @@ const ui = (() => {
     flip: binding => ({ type: "flip", binding }),
     increment: binding => ({ type: "increment", binding }),
     learn: (binding, wish = {}) => ({ type: "learn", binding, wish }),
-    device: binding => ({ type: "device", binding }),
+    device: (binding, of = "sound") => ({ type: "device", binding, of }),
     file(binding, { title = "Choose a file", filters = [] } = {}) {
       const word = /^\w+$/;
       if (typeof title !== "string" || !Array.isArray(filters) || !filters.every(([name, extensions]) =>

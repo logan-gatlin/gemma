@@ -15,11 +15,14 @@
     "description": "Keys, controllers, lights and other programs",
     "nodes": {
       "control": "./control.js",
+      "control-out": "./control-out.js",
       "lights": "./lights.js",
       "notes": "./notes.js",
+      "notes-out": "./notes-out.js",
       "osc": "./osc.js",
       "osc-out": "./osc-out.js",
-      "pointer": "./pointer.js"
+      "pointer": "./pointer.js",
+      "serial": "./serial.js"
     }
   }
 }

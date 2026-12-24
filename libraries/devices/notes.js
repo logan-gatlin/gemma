@@ -1,10 +1,9 @@
 import { array, boolean, input, instruments, number, ui } from "@gemma/core";
 import { learn, parted, plate, width } from "./learn.js";
+import { height, nameOf, piano } from "./piano.js";
 
 const { amber, dim, mint } = instruments;
 const bounds = { min: 1, max: 64 }, wish = { part: "Notes" };
-const names = ["C", "C♯", "D", "D♯", "E", "F", "F♯", "G", "G♯", "A", "A♯", "B"];
-const nameOf = pitch => names[pitch % 12] + (Math.floor(pitch / 12) - 1);
 const countOf = voices => Math.max(bounds.min, Math.min(bounds.max, Math.floor(voices)));
 const still = () => ({ pitch: 60, velocity: 0, pressed: false, since: 0 });
 const lists = voices => Object.fromEntries(["pitch", "velocity", "pressed"].map(key => [key, voices.map(voice => voice[key])]));
@@ -37,24 +36,6 @@ function player(emit) {
   }
   return { play, resize };
 }
-
-const keys = Array.from({ length: 88 }, (_, i) => {
-  const pitch = 21 + i, octave = Math.floor(pitch / 12), step = pitch % 12;
-  const black = names[step].length > 1;
-  return { pitch, black, at: octave * 7 + [0, 1, 1, 2, 2, 3, 4, 4, 5, 5, 6, 6][step] - 12 };
-});
-const key = 4, tall = 42;
-
-const piano = pressed => instruments.face(width, tall, ({ draw }) => {
-  draw.rect(0, 0, width, tall, { radius: 4, fill: "#14191b" });
-  for (const dark of [false, true])
-    for (const { pitch, black, at } of keys) {
-      if (black !== dark) continue;
-      const on = pressed.has(pitch);
-      if (black) draw.rect(2 + at * key - 1.4, 3, 2.8, 23, { radius: 0.6, fill: on ? amber : "#1b2123" });
-      else draw.rect(2 + at * key + 0.2, 3, key - 0.4, tall - 6, { radius: 0.8, fill: on ? amber : "#f2efe2" });
-    }
-});
 
 const strip = (output, values, paint) => ui.ports(ui.fixed(width, 26, instruments.face(width, 26, p => {
   const wide = (width - 8) / values.length;
@@ -90,7 +71,7 @@ export default {
     const tone = i => pressed[i] ? amber : velocity[i] ? mint : dim;
     return [
       plate(parted(config.keyboard), { asked: ["Play a note", "on the keyboard to follow"] }),
-      ui.fixed(width, tall, piano(new Set(pitch.filter((_, i) => pressed[i])))),
+      ui.fixed(width, height, piano(new Set(pitch.filter((_, i) => pressed[i])))),
       learn("keyboard", { wish }),
       ui.number("voices", { format: "integer", ...bounds }),
       strip("pitch", pitch, (p, value, x, wide, i) => {

@@ -135,6 +135,15 @@ impl Anchor {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub enum Outlet {
+    #[default]
+    Sound,
+    Midi,
+    Serial,
+}
+
 #[derive(Clone, Deserialize, PartialEq)]
 #[serde(tag = "type", rename_all = "camelCase", deny_unknown_fields)]
 pub enum Press {
@@ -163,6 +172,8 @@ pub enum Press {
     },
     Device {
         binding: String,
+        #[serde(default)]
+        of: Outlet,
     },
     Action {
         name: String,
@@ -179,7 +190,7 @@ impl Press {
             | Self::Flip { binding }
             | Self::Increment { binding }
             | Self::Learn { binding, .. }
-            | Self::Device { binding }
+            | Self::Device { binding, .. }
             | Self::File { binding, .. } => Some(binding),
             Self::Action { .. } => None,
         }

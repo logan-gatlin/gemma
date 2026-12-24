@@ -131,11 +131,12 @@ fn midi_messages_become_named_controls() {
 
 #[test]
 fn an_endless_knob_is_told_by_its_even_steps() {
-    let learned = |codes: &[u8]| {
+    let learned = |codes: &[u8], rest: u64| {
         let (devices, mut keys) = (Devices::new(false), midi::Keys::default());
         let (send, heard) = mpsc::channel();
         devices.learn(Wish::default(), move |control| send.send(control).unwrap());
         for code in codes {
+            std::thread::sleep(Duration::from_millis(rest));
             for (part, value) in keys.read(&[0xb0, 21, *code]) {
                 devices.0.shared.touch("Box", &part, value);
             }
@@ -144,12 +145,15 @@ fn an_endless_knob_is_told_by_its_even_steps() {
     };
     let endless = Some("Endless knob 21 on Box".to_owned());
     for codes in [&[1, 1][..], &[127, 127], &[65, 65], &[1, 3, 127, 2, 2]] {
-        assert_eq!(learned(codes), endless, "{codes:?}");
+        assert_eq!(learned(codes, 0), endless, "{codes:?}");
     }
     let knob = Some("Knob 21 on Box".to_owned());
     for codes in [&[1, 2, 5, 11, 18][..], &[90, 80], &[127, 0], &[64, 81]] {
-        assert_eq!(learned(codes), knob, "{codes:?}");
+        assert_eq!(learned(codes, 0), knob, "{codes:?}");
     }
+    assert_eq!(learned(&[127, 127], 110), None);
+    assert_eq!(learned(&[127, 127, 127], 110), knob);
+    assert_eq!(learned(&[65, 65], 110), endless);
     let mut keys = midi::Keys::default();
     let mut step = |code| keys.read(&[0xb0, 21, code])[1].1["by"].as_f64().unwrap() * 127.;
     let steps = [65, 63, 127, 2, 65].map(|code| step(code).round());
@@ -185,4 +189,74 @@ fn osc_messages_become_named_controls() {
         (read(b"/a\0\0,f\0\0\x3f"), read(b"hello")),
         (vec![], vec![])
     );
+}
+
+#[test]
+fn what_a_project_plays_becomes_midi_and_nothing_hangs() {
+    let mut sent = midi::Sent::default();
+    let mut show =
+        |wanted: &[(&str, Value)]| sent.next(wanted.iter().map(|(part, value)| (*part, value)));
+    let chord = json!([[60, 1], [64.2, 0.5], [130, 1], [50, 0]]);
+    let first = show(&[("Notes", chord), ("Knob 21 (channel 2)", json!(1))]);
+    assert_eq!(first, [[0x90, 60, 127], [0x90, 64, 64], [0xb1, 21, 127]]);
+    let next = show(&[("Notes", json!([[64, 1], [67, 0.001]]))]);
+    assert_eq!(next, [[0x80, 60, 0], [0x90, 67, 1]]);
+    assert!(show(&[("Notes", json!([[64, 1], [67, 0.001]]))]).is_empty());
+    assert_eq!(show(&[]), [[0x80, 64, 0], [0x80, 67, 0]]);
+    let bend = |value| show(&[("Pitch bend", json!(value))]);
+    assert_eq!(
+        [0., 1., -1.].map(bend),
+        [[[0xe0, 0, 64]], [[0xe0, 127, 127]], [[0xe0, 0, 0]]]
+    );
+    assert_eq!(show(&[("Key pressure", json!(1))]), [[0xd0, 127]]);
+}
+
+#[test]
+fn a_project_hears_when_what_it_plays_on_is_missing() {
+    let devices = Devices::new(false);
+    devices.play(true);
+    let driven = |value| vec![Driven::from([("Notes to Box".to_owned(), json!(value))])];
+    devices.drive(driven([0; 0]), 1, true);
+    assert!(devices.news().is_empty());
+    let shared = &devices.0.shared;
+    shared.trouble("to Box", absent("Box"));
+    let gone = |words| News("Notes to Box".into(), Value::Null, words);
+    assert_eq!(devices.news(), [gone(absent("Box"))]);
+    devices.drive(driven([1; 0]), 1, true);
+    assert!(devices.news().is_empty());
+    shared.trouble("to Box", None);
+    assert_eq!(devices.news(), [gone(None)]);
+}
+
+#[test]
+fn a_key_let_go_during_a_pause_is_not_played_again() {
+    let devices = Devices::new(false);
+    let sounds = || devices.0.shared.state().goals().count();
+    let key = "Note C4 on Keys";
+    devices.watch(watched(&[key], &[key]));
+    devices.play(true);
+    devices.touch(key, json!(1));
+    devices.news();
+    let driven = |held| vec![Driven::from([("Notes to Box".into(), held)])];
+    devices.drive(driven(json!([[60, 1]])), 1, true);
+    assert_eq!(sounds(), 1);
+    devices.play(false);
+    devices.touch(key, json!(0));
+    devices.play(true);
+    devices.drive(vec![], 0, true);
+    assert_eq!(sounds(), 0);
+    assert_eq!(values(&devices), [json!(0)]);
+    devices.drive(vec![], 1, false);
+    assert_eq!(sounds(), 0);
+    devices.drive(driven(json!([])), 1, true);
+    assert_eq!(sounds(), 1);
+}
+
+#[test]
+fn a_line_is_a_number_a_list_or_a_text() {
+    let read = |line: &str| serial::read(line.as_bytes()).unwrap_or_default();
+    assert_eq!(read("12.5\r"), json!(12.5));
+    assert_eq!(read("1, 2;3\t4"), json!([1., 2., 3., 4.]));
+    assert_eq!(read("door 3 open"), json!("door 3 open"));
+    assert_eq!(read(" \r"), Value::Null);
 }
