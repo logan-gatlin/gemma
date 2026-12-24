@@ -1185,8 +1185,11 @@ async fn the_faces_name_what_is_wrong() {
         (vec![], "PREVIEW"),
         (vec![("bare:copies", "n:original")], "No original"),
         (vec![five], "No original"),
-        (vec![block], "No elements"),
-        (vec![block, five, ("silent:value", "n:amount")], "No amount"),
+        (vec![block], "No places"),
+        (
+            vec![block, five, ("silent:value", "n:amount")],
+            "No strength",
+        ),
         (vec![block, five, ("silent:value", "n:turn")], "No turn"),
         (vec![block, five, ("tint:value", "n:color")], "No color"),
         (

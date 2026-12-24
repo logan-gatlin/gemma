@@ -153,7 +153,7 @@ export default {
   },
   labels: ({ config, connected }) => ({ inputs: {
     count: config.layout !== "Grid" || connected.includes("guide") ? "Count" : "Columns",
-  } }),
+  }, outputs: { elements: "Places", index: "Fraction" } }),
   outputs({ config, shapes, connected }) {
     const wired = connected.includes("guide"), free = !connected.some(key => key === "count" || key === "rows");
     const length = wired ? lengthOf(shapes.guide) : free && total(config.layout, config) <= limit ? total(config.layout, config) : "*";

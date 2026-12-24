@@ -12,6 +12,7 @@ const sampleGrid = () => ({ original: previewBox().mesh, elements: places });
 
 const { max, min } = Math;
 const keys = ["original", "elements", "amount", "move", "turn", "scale", "color", "opacity"];
+const words = { elements: "places", amount: "strength" };
 const missing = (values, connected) => keys.find(key => values[key] == null && (key !== "color" || connected.includes(key)));
 
 const wide = 254;
@@ -52,7 +53,7 @@ export default {
     view: value => Array.isArray(value) && value.length === 2 && value.every(Number.isFinite) && Math.abs(value[1]) <= 90,
   },
   outputs: ({ shapes, connected }) => ({ copies: connected.includes("original") ? copiesOf(shapes.original) : drawing() }),
-  labels: { inputs: { amount: "Strength" } },
+  labels: { inputs: { elements: "Places", amount: "Strength" } },
   pixels: ["original"],
   execute({ inputs, config, connected }) {
     return { copies: missing(inputs, connected) ? null : makeCopies(inputs, config) };
@@ -63,7 +64,7 @@ export default {
     const values = Object.fromEntries(keys.map(key => [key, instruments.sample(context, key)])), { original, amount, color } = values;
     const preview = !ports.original.connected && !ports.elements.connected && !Array.isArray(amount);
     const shown = preview ? { ...values, ...sampleGrid() } : values;
-    const lacks = missing(shown, connected), made = lacks ? { fault: "No " + lacks } : arrangeCopies(shown, config);
+    const lacks = missing(shown, connected), made = lacks ? { fault: "No " + (words[lacks] ?? lacks) } : arrangeCopies(shown, config);
 
     const flat = original && !isMesh(original), many = Array.isArray(amount);
     const row = (key, cells) => ui.ports(ui.row(cells), { input: key });
@@ -74,7 +75,7 @@ export default {
     return [ui.row([
       ui.column([
         told("original", "Drawing or mesh", value => isMesh(value) ? "Mesh, " + count(value.vertices / 3, "triangle") : "Drawing"),
-        told("elements", "Places", value => count(value.length, "place")),
+        told("elements", "Points", value => count(value.length, "place")),
         many ? row("amount", [bars(amount)])
           : instruments.scaleField(context, "amount", { width: wide, step: 0.01, span: [0, 1] }),
         ui.column([

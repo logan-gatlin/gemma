@@ -312,7 +312,7 @@ struct Plan<'a> {
 }
 
 impl Plan<'_> {
-    const COLUMN: f64 = 700.;
+    const COLUMN: f64 = 900.;
     const ROW: f64 = 60.;
 
     fn feed(
