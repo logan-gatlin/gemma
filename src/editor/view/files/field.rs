@@ -22,7 +22,7 @@ impl Editor {
                         this.worker
                             .set_field(&target.node, &target.key, path.into());
                     }
-                    Err(reason) if still => this.action_error = Some((this.pointer, reason)),
+                    Err(reason) if still => this.refuse(reason),
                     _ => {}
                 }
                 cx.notify();

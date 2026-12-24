@@ -406,10 +406,12 @@ impl FileBar {
                     _ => start,
                 };
                 let start = names::full(&start, user_folder().as_deref());
-                let field = cx.new(|cx| InputState::new(window, cx));
+                let name = start.rfind(std::path::is_separator).map_or(0, |at| at + 1);
+                let name = name..start.len();
+                let field = cx.new(|cx| InputState::new(window, cx).default_value(start));
                 field.update(cx, |field, cx| {
-                    field.set_value(start, window, cx);
                     field.focus(window, cx);
+                    field.set_selected_range(name, cx);
                 });
                 self.field = Some((field, reason));
                 self.flow.step = Step::Typing(command);

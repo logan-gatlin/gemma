@@ -14,11 +14,11 @@ mod print;
 pub(super) use instruments::picker::{
     CHANNEL_HEIGHT, HEIGHT as COLOR_HEIGHT, SAMPLE_Y, WIDTH as COLOR_WIDTH,
 };
+mod remark;
 mod stash;
 mod surface;
 use super::{
     display::{ButtonColor, single_line},
-    document::socket_label,
     wires::{Flow, Look},
     *,
 };
@@ -38,6 +38,7 @@ pub(super) use group::{ADD_INPUT, ADD_OUTPUT, clear_area};
 pub(super) use library::Tray;
 pub(super) use menu::Menu;
 use print::{Div, Part, div, drawing, image, printing, scene, symbol};
+pub(super) use remark::Remark;
 pub(super) use stash::Stash;
 use std::{
     rc::Rc,
@@ -220,7 +221,7 @@ impl Editor {
             .children(outlines(
                 scale,
                 [
-                    issues.first().map(|issue| rgb(issue.badge.color).into()),
+                    self.trouble(id, &issues),
                     (chosen > 0.).then(|| gpui::Hsla::from(rgb(BLUE)).opacity(chosen)),
                 ],
             ))
@@ -510,10 +511,11 @@ impl Editor {
         let shape = side.get(&port.port)?;
         let pinned = socket.input && interface.pinned_input(&port.port).is_some();
         let open = !socket.input && self.worker.snapshot.routes.source(port).is_none();
+        let name = interface.name(socket.input, &port.port);
         let kind = if open {
-            "Nothing connected".into()
+            Some("Nothing connected".into())
         } else {
-            socket_label(shape, false)
+            words::kind_of(&name, shape)
         };
         let point = self
             .camera
@@ -552,12 +554,8 @@ impl Editor {
                         .bg(rgb(PANEL))
                         .shadow_md()
                         .text_size(px(12.))
-                        .child(
-                            label(interface.label(socket.input, &port.port))
-                                .text_color(rgb(BLUE))
-                                .truncate(),
-                        )
-                        .child(muted(kind).min_w_0().truncate())
+                        .child(label(name).text_color(rgb(BLUE)).truncate())
+                        .children(kind.map(|kind| muted(kind).min_w_0().truncate()))
                         .when(socket.can_close(&self.worker.snapshot), |s| {
                             s.child(if self.controls.closed.contains(socket) {
                                 "· Right-click to reopen"
@@ -590,7 +588,10 @@ impl Editor {
 
     fn wire_tooltip(&self, wire: &Connection, view: gpui::Size<Pixels>) -> impl IntoElement {
         let output = &wire.from;
-        let shape = &self.worker.snapshot.interfaces[&output.node].outputs[&output.port];
+        let interface = &self.worker.snapshot.interfaces[&output.node];
+        let shape = &interface.outputs[&output.port];
+        let name = interface.name(false, &output.port);
+        let kind = words::kind_of(&name, shape);
         let source = self.worker.snapshot.routes.source(output);
         let sample = self.worker.previews.sample.as_ref();
         let sample = sample.filter(|(sampled, _)| Some(sampled) == source);
@@ -622,12 +623,12 @@ impl Editor {
                         row()
                             .gap(px(8.))
                             .child(
-                                label(&output.port)
+                                label(name)
                                     .text_color(rgb(BLUE))
                                     .text_size(px(12.))
                                     .truncate(),
                             )
-                            .child(muted(socket_label(shape, false)).truncate()),
+                            .children(kind.map(|kind| muted(kind).truncate())),
                     )
                     .child(
                         div()
@@ -661,11 +662,8 @@ impl Editor {
                         let _ = pressed.update(cx, |this, cx| {
                             this.files.pressed();
                             this.controls.claims_press = false;
-                            if this.stash.pressed() {
-                                cx.notify();
-                            }
                             this.begin_step();
-                            this.dismiss_error(cx);
+                            this.dismiss_remark(cx);
                         });
                     }
                 });
@@ -788,22 +786,6 @@ impl Editor {
             && self.wire_source.is_none()
             && self.film.is_none()
     }
-}
-
-fn remark(at: Pos, text: String, ink: u32) -> gpui::Anchored {
-    gpui::anchored()
-        .position(at + pos(12., 16.))
-        .snap_to_window_with_margin(px(8.))
-        .child(
-            div()
-                .max_w(px(380.))
-                .px(px(12.))
-                .py(px(8.))
-                .rounded(px(6.))
-                .bg(rgb(PANEL))
-                .text_color(rgb(ink))
-                .child(text),
-        )
 }
 
 impl Render for Editor {
@@ -939,7 +921,7 @@ impl Render for Editor {
                 this.held_key.press(&e.keystroke, e.is_held, Instant::now());
                 this.begin_step();
                 if e.keystroke.key != "escape" {
-                    this.dismiss_error(cx);
+                    this.dismiss_remark(cx);
                 }
             }))
             .capture_key_up(cx.listener(|this, e: &KeyUpEvent, _, _| {
@@ -983,7 +965,7 @@ impl Render for Editor {
                         } else {
                             this.escape();
                         }
-                        this.action_error = None;
+                        this.remark = None;
                     }
                     "w" if e.keystroke.modifiers.control || e.keystroke.modifiers.platform => {
                         this.close(Exit::default(), window, cx)
@@ -997,11 +979,11 @@ impl Render for Editor {
             .when(!self.authoring.editing(), |s| {
                 s.children(self.selection_bar(view, cx))
             })
-            .when(!mechanical && label_due.is_none(), |s| {
-                s.children(self.port_tooltip(view))
-            })
-            .when_some(self.hovered_wire.as_ref(), |s, wire| {
-                s.child(self.wire_tooltip(wire, view))
+            .when(!self.refused(), |s| {
+                let wire = self.hovered_wire.as_ref();
+                let port = !mechanical && label_due.is_none();
+                s.children(port.then(|| self.port_tooltip(view)).flatten())
+                    .children(wire.map(|wire| self.wire_tooltip(wire, view)))
             })
             .when_some(self.issue_panel(view, cx), |s, panel| s.child(panel))
             .when(
@@ -1012,14 +994,11 @@ impl Render for Editor {
                         .children(file_panel.map(|panel| panel.opacity(shut)))
                 },
             )
-            .when_some(self.action_error.clone(), |s, (at, error)| {
-                s.child(remark(at, error, 0xff9b94))
-            })
             .children(library)
             .children(gallery)
             .when(self.file().is_some(), |s| s.child(self.add_button(now, cx)))
             .children(flying)
-            .children(self.notice())
+            .children(self.remark())
             .children(popup)
             .when_some(self.film.as_ref(), |s, film| {
                 s.child(

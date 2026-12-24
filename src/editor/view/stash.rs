@@ -17,9 +17,8 @@ use gpui::{ScrollHandle, Task};
 use gpui_component::input;
 use naming::Naming;
 use photos::Photos;
-use std::{collections::BTreeMap, io, path::PathBuf, sync::Arc};
+use std::{io, path::PathBuf, sync::Arc};
 
-const SAID: Duration = Duration::from_secs(5);
 const MARGIN: f32 = 8.;
 const IN_USE: &str = "Cards of this project use it.";
 
@@ -29,7 +28,6 @@ pub(in crate::editor) struct Stash {
     scan: Option<Task<()>>,
     due: bool,
     popup: Option<Popup>,
-    said: Option<Said>,
     worn: HashMap<String, String>,
     photos: Photos,
 }
@@ -50,12 +48,6 @@ pub(super) enum Thing {
     Saved(Arc<Saved>),
 }
 
-struct Said {
-    at: Pos,
-    text: String,
-    _end: Task<()>,
-}
-
 impl Stash {
     pub(in crate::editor) fn is_open(&self) -> bool {
         self.popup.is_some()
@@ -63,11 +55,6 @@ impl Stash {
 
     pub(super) fn shut(&mut self) {
         self.popup = None;
-        self.said = None;
-    }
-
-    pub(super) fn pressed(&mut self) -> bool {
-        self.said.take().is_some()
     }
 
     pub(in crate::editor) fn wear(&mut self, node: &str, name: String) {
@@ -90,35 +77,6 @@ pub(super) fn popup_panel() -> Div {
         .shadow_lg()
         .text_size(px(13.))
         .occlude()
-}
-
-fn counted(names: Vec<String>) -> Vec<String> {
-    let mut counts: BTreeMap<&str, usize> = BTreeMap::new();
-    for name in &names {
-        *counts.entry(name).or_default() += 1;
-    }
-    let mut seen = HashSet::new();
-    let first = names.iter().filter(|name| seen.insert(*name));
-    first
-        .map(|name| match counts[&**name] {
-            1 => name.clone(),
-            n => format!("{n} × {name}"),
-        })
-        .collect()
-}
-
-fn joined(names: Vec<String>, most: usize) -> Option<String> {
-    let mut names = counted(names);
-    if names.len() > most {
-        let rest = names.split_off(most - 1);
-        names.push(format!("{} more", rest.len()));
-    }
-    let last = names.pop()?;
-    Some(if names.is_empty() {
-        last
-    } else {
-        format!("{} and {last}", names.join(", "))
-    })
 }
 
 impl Editor {
@@ -195,7 +153,7 @@ impl Editor {
             return;
         };
         if self.used_here(&thing) {
-            return self.say(at, IN_USE.into(), cx);
+            return self.refuse_at(at, IN_USE);
         }
         let work = move || match thing {
             Thing::Node(_) => discard(&path),
@@ -214,12 +172,12 @@ impl Editor {
     ) {
         let work = cx.background_spawn(async move { work() });
         cx.spawn(async move |this, cx| {
-            let text = match work.await {
-                Ok(()) => done,
-                Err(error) => error.to_string(),
-            };
+            let result = work.await;
             let _ = this.update(cx, |this, cx| {
-                this.say(at, text, cx);
+                match result {
+                    Ok(()) => this.say(at, done, cx),
+                    Err(error) => this.refuse_at(at, error.to_string()),
+                }
                 this.rescan_stash(cx);
                 cx.notify();
             });
@@ -233,7 +191,7 @@ impl Editor {
             let kind = kinds.key(stem).and_then(|key| self.worker.library.get(key));
             kind.map_or_else(|| stem.to_owned(), |kind| kind.metadata.name.clone())
         });
-        joined(names.collect(), 5)
+        words::all(names, 5)
     }
 
     pub(super) fn company(&self, saved: &Saved) -> Option<String> {
@@ -246,11 +204,11 @@ impl Editor {
             let kind = key.and_then(|key| self.worker.library.get(key));
             kind.map_or_else(|| stem.clone(), |kind| kind.metadata.name.clone())
         });
-        joined(names.collect(), 4)
+        words::all(names, 4)
     }
 
     fn open_popup(&mut self, at: Pos, face: Face) {
-        self.stash.said = None;
+        self.remark = None;
         self.stash.popup = Some(Popup { at, face });
     }
 
@@ -262,21 +220,6 @@ impl Editor {
             self.focus.focus(window, cx);
         }
         cx.notify();
-    }
-
-    fn say(&mut self, at: Pos, text: String, cx: &mut Context<Self>) {
-        let end = cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(SAID).await;
-            let _ = this.update(cx, |this, cx| {
-                this.stash.said = None;
-                cx.notify();
-            });
-        });
-        self.stash.said = Some(Said {
-            at,
-            text,
-            _end: end,
-        });
     }
 
     pub(super) fn popup_key(
@@ -363,25 +306,5 @@ impl Editor {
                 .child(beside)
                 .child(place),
         )
-    }
-
-    pub(super) fn notice(&self) -> Option<impl IntoElement + use<>> {
-        let Said { at, text, .. } = self.stash.said.as_ref()?;
-        Some(remark(*at, text.clone(), TEXT))
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn many_companions_fit_on_one_line() {
-        let list = |names: &[&str]| joined(names.iter().map(|name| (*name).into()).collect(), 3);
-        assert_eq!(list(&[]), None);
-        assert_eq!(list(&["Image"]).unwrap(), "Image");
-        assert_eq!(list(&["Mix", "Image", "Mix"]).unwrap(), "2 × Mix and Image");
-        assert_eq!(list(&["A", "B", "C"]).unwrap(), "A, B and C");
-        assert_eq!(list(&["A", "B", "C", "D"]).unwrap(), "A, B and 2 more");
     }
 }

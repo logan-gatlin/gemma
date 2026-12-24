@@ -3,12 +3,10 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use gemma::{Connection, Endpoint, Graph, Interface, NodeGroup, Role, Routes};
 use indexmap::IndexMap;
 
-use super::Document;
+use super::{Document, GROUP_GONE, NODE_GONE, Refusal};
 use crate::editor::Socket;
 
 pub const NEW_PORT: &str = "";
-
-pub(super) const GONE: &str = "That group is gone.";
 pub const LONGEST_NAME: usize = 60;
 pub const TOO_FEW: &str = "Select at least two nodes to group.";
 
@@ -32,11 +30,7 @@ struct Names(Vec<String>);
 
 impl Names {
     fn add(&mut self, wish: &str) -> String {
-        let wish = match tidy(&wish.replace('.', " ")) {
-            wish if wish.is_empty() => "value".into(),
-            wish => wish,
-        };
-        let name = free_name(&wish, &Vec::from_iter(&self.0));
+        let name = free_name(&tidy(wish), &Vec::from_iter(&self.0));
         self.0.push(name.clone());
         name
     }
@@ -49,27 +43,17 @@ fn port(node: &str, name: &str) -> Endpoint {
     }
 }
 
-fn numbered(spec: &Interface, input: &str) -> Option<String> {
-    spec.variadic.iter().find_map(|(prefix, group)| {
-        let number = input.strip_prefix(prefix.as_str())?;
-        number.parse::<u32>().ok()?;
-        let index = group.members.iter().position(|name| name == input);
-        let index = index.unwrap_or(group.members.len());
-        Some(format!("{prefix} {}", index + 1))
-    })
-}
-
-fn is_component(components: &gemma::Components, port: &str) -> bool {
-    let owner = port.rsplit_once('.');
-    owner.is_some_and(|(key, _)| components.contains_key(key))
+fn is_row(spec: &Interface, input: &str) -> bool {
+    let owner = spec.owner(true, input);
+    owner.is_some_and(|key| spec.variadic.contains_key(key))
 }
 
 fn new_port(graph: &mut Graph, panel: &str, wish: Option<&str>) -> Result<Endpoint, String> {
-    let (group, inlet) = panel_of(graph, panel).ok_or(GONE)?;
+    let (group, inlet) = panel_of(graph, panel).ok_or(GROUP_GONE)?;
     let (names, usual) = if inlet {
-        (&mut group.inputs, "input")
+        (&mut group.inputs, "Input")
     } else {
-        (&mut group.outputs, "output")
+        (&mut group.outputs, "Output")
     };
     let mut taken = Names(std::mem::take(names));
     let name = taken.add(wish.unwrap_or(usual));
@@ -86,7 +70,7 @@ fn panel_of<'a>(graph: &'a mut Graph, panel: &str) -> Option<(&'a mut NodeGroup,
 
 pub fn dissolve(graph: &mut Graph, id: &str) -> Result<(), String> {
     let index = graph.groups.iter().position(|group| group.id == id);
-    let group = graph.groups.remove(index.ok_or(GONE)?);
+    let group = graph.groups.remove(index.ok_or(GROUP_GONE)?);
     let (inlet, outlet) = (group.inlet(), group.outlet());
     for other in &mut graph.groups {
         if let Some(at) = other.members.iter().position(|member| member == id) {
@@ -130,7 +114,7 @@ impl Document {
         all
     }
 
-    pub fn group(&mut self, ids: &[String], closed: &[Socket]) -> Result<String, String> {
+    pub fn group(&mut self, ids: &[String], closed: &[Socket]) -> Result<String, Refusal> {
         let routes = self.routes();
         let specs = self.interfaces(&routes);
         let inside: HashSet<_> = ids.iter().map(String::as_str).collect();
@@ -140,7 +124,7 @@ impl Document {
         let home = routes.home(&ids[0]);
         for id in ids {
             if self.graph.group(id).is_none() && !self.live.interfaces().contains_key(id) {
-                return Err(format!("{id} cannot go into a group."));
+                return Err(NODE_GONE.into());
             }
             if routes.home(id) != home {
                 return Err("Only nodes on the same canvas can form a group.".into());
@@ -174,18 +158,19 @@ impl Document {
                 let Some(&from) = arriving.get(&to) else {
                     if spec.role(input) == Role::Required
                         && !closed.iter().any(|s| s.matches(id, input, true))
-                        && !is_component(&spec.input_components, input)
+                        && (spec.owner(true, input).is_none() || is_row(spec, input))
                     {
-                        let wish = numbered(spec, input);
-                        let name = inputs.add(wish.as_ref().unwrap_or(input));
-                        open.push((name, to));
+                        open.push((inputs.add(&spec.name(true, input)), to));
                     }
                     continue;
                 };
                 if !inside.contains(from.node.as_str()) && !sources.contains_key(from) {
-                    let numbered = numbered(spec, input).is_some();
-                    let name = inputs.add(if numbered { &from.port } else { input });
-                    sources.insert(from.clone(), name);
+                    let name = if is_row(spec, input) {
+                        specs[&from.node].name(false, &from.port)
+                    } else {
+                        spec.name(true, input)
+                    };
+                    sources.insert(from.clone(), inputs.add(&name));
                 }
             }
             let ends = |output: &String| leaving.get(&port(id, output));
@@ -194,12 +179,13 @@ impl Document {
                 let leaves = match ends(output) {
                     Some(ends) => ends.iter().any(|to| !inside.contains(to.node.as_str())),
                     None => {
-                        last && !is_component(&spec.output_components, output)
+                        last && spec.owner(false, output).is_none()
                             && !closed.iter().any(|s| s.matches(id, output, false))
                     }
                 };
                 if leaves {
-                    results.insert(port(id, output), outputs.add(output));
+                    let name = outputs.add(&spec.name(false, output));
+                    results.insert(port(id, output), name);
                 }
             }
         }
@@ -236,52 +222,64 @@ impl Document {
         Ok(id)
     }
 
-    pub fn ungroup(&mut self, id: &str) -> Result<(), String> {
+    pub fn ungroup(&mut self, id: &str) -> Result<(), Refusal> {
         let mut graph = self.graph.clone();
         dissolve(&mut graph, id)?;
         self.commit(graph, true)
     }
 
-    pub fn rename_group(&mut self, id: &str, name: &str) -> Result<(), String> {
+    pub fn rename_group(&mut self, id: &str, name: &str) -> Result<(), Refusal> {
         let mut graph = self.graph.clone();
         let group = graph.groups.iter_mut().find(|group| group.id == id);
         let name = tidy(name);
         if name.is_empty() {
             return Err("A group needs a name.".into());
         }
-        group.ok_or(GONE)?.name = name;
+        group.ok_or(GROUP_GONE)?.name = name;
         self.commit(graph, false)
     }
 
-    pub fn add_port(&mut self, panel: &str) -> Result<Endpoint, String> {
+    pub fn add_port(&mut self, panel: &str) -> Result<Endpoint, Refusal> {
         let mut graph = self.graph.clone();
         let port = new_port(&mut graph, panel, None)?;
         self.commit(graph, false)?;
         Ok(port)
     }
 
+    pub(super) fn input_name(&mut self, graph: &Graph, to: &Endpoint) -> Option<String> {
+        let mut nodes = graph.nodes.iter();
+        let node = nodes.find(|node| node.id == to.node)?;
+        let wires = graph.connections.iter().filter(|c| c.to.node == to.node);
+        let ends = wires.map(|c| &c.to).chain([to]);
+        let cables = ends.map(|end| (&*end.port, None)).collect();
+        let spec = self.live.preview_node(node, cables).ok()?;
+        Some(spec.name(true, &to.port))
+    }
+
     pub(super) fn make_ports(
-        &self,
+        &mut self,
         graph: &mut Graph,
         from: &mut Endpoint,
         to: &mut Endpoint,
     ) -> Result<(), String> {
         if from.port == NEW_PORT {
-            let spec = self.live.interfaces().get(&to.node);
-            let wish = spec.and_then(|spec| numbered(spec, &to.port));
-            let wish = wish.unwrap_or_else(|| to.port.clone());
-            let wish = (wish != NEW_PORT).then_some(wish.as_str());
-            *from = new_port(graph, &from.node, wish)?;
+            let wish = match &*to.port {
+                NEW_PORT => None,
+                port => self.input_name(graph, to).or_else(|| Some(port.to_owned())),
+            };
+            *from = new_port(graph, &from.node, wish.as_deref())?;
         }
         if to.port == NEW_PORT {
-            *to = new_port(graph, &to.node, Some(&from.port))?;
+            let spec = self.live.interfaces().get(&from.node);
+            let wish = spec.map_or(from.port.clone(), |spec| spec.name(false, &from.port));
+            *to = new_port(graph, &to.node, Some(&wish))?;
         }
         Ok(())
     }
 
-    pub fn rename_port(&mut self, old: &Endpoint, name: &str) -> Result<(), String> {
+    pub fn rename_port(&mut self, old: &Endpoint, name: &str) -> Result<(), Refusal> {
         let mut graph = self.graph.clone();
-        let (group, inlet) = panel_of(&mut graph, &old.node).ok_or(GONE)?;
+        let (group, inlet) = panel_of(&mut graph, &old.node).ok_or(GROUP_GONE)?;
         let id = group.id.clone();
         let names = if inlet {
             &mut group.inputs
@@ -298,7 +296,7 @@ impl Document {
             return Ok(());
         }
         if names.contains(&name) {
-            return Err(format!("There is a port {name} already."));
+            return Err(format!("There is a port {name} already.").into());
         }
         names[at].clone_from(&name);
         for Connection { from, to } in &mut graph.connections {
@@ -316,9 +314,9 @@ impl Document {
         self.commit(graph, false)
     }
 
-    pub fn remove_port(&mut self, port: &Endpoint) -> Result<(), String> {
+    pub fn remove_port(&mut self, port: &Endpoint) -> Result<(), Refusal> {
         let mut graph = self.graph.clone();
-        let (group, inlet) = panel_of(&mut graph, &port.node).ok_or(GONE)?;
+        let (group, inlet) = panel_of(&mut graph, &port.node).ok_or(GROUP_GONE)?;
         let id = group.id.clone();
         let names = if inlet {
             &mut group.inputs
@@ -362,7 +360,7 @@ mod tests {
         let other = doc.add("number").unwrap();
         let group = group_of(doc, [id, &other]);
         doc.delete(&[other].into()).unwrap();
-        doc.remove_port(&port(&format!("{group}/out"), "value"))
+        doc.remove_port(&port(&format!("{group}/out"), "Value"))
             .unwrap();
         assert_eq!(members(doc, &group), [id]);
         group
@@ -415,20 +413,20 @@ mod tests {
         let id = group_of(&mut doc, ["mix-3", &hold]);
         let group = doc.graph.group(&id).unwrap();
         assert_eq!(group.name, "Group");
-        assert_eq!(group.inputs, ["color", "color 2"]);
-        assert_eq!(group.outputs, ["mean", "value"]);
+        assert_eq!(group.inputs, ["Color", "Color 2"]);
+        assert_eq!(group.outputs, ["Mixed", "Value"]);
         assert_eq!(
             wires(&doc),
             [
-                "color-1.color > group-6.color",
-                "color-2.color > group-6.color 2",
-                "group-6.mean > mix-4.in0",
-                "group-6/in.color 2 > mix-3.in1",
-                "group-6/in.color > hold-5.value",
-                "group-6/in.color > mix-3.in0",
-                "group-6/in.color > mix-3.in2",
-                "hold-5.value > group-6/out.value",
-                "mix-3.mean > group-6/out.mean",
+                "color-1.color > group-6.Color",
+                "color-2.color > group-6.Color 2",
+                "group-6.Mixed > mix-4.in0",
+                "group-6/in.Color 2 > mix-3.in1",
+                "group-6/in.Color > hold-5.value",
+                "group-6/in.Color > mix-3.in0",
+                "group-6/in.Color > mix-3.in2",
+                "hold-5.value > group-6/out.Value",
+                "mix-3.mean > group-6/out.Mixed",
             ]
         );
         assert_eq!(result(&mut doc, &reader, "mean"), before.1);
@@ -447,9 +445,12 @@ mod tests {
         let mut doc = Document::demo().await.unwrap();
         let color = result(&mut doc, "mix-3", "mean");
         let whole = group_of(&mut doc, ["color-1", "color-2", "mix-3"]);
-        assert_eq!(wires(&doc).last().unwrap(), "mix-3.mean > group-4/out.mean");
+        assert_eq!(
+            wires(&doc).last().unwrap(),
+            "mix-3.mean > group-4/out.Mixed"
+        );
         let group = doc.graph.group(&whole).unwrap();
-        assert!(group.inputs.is_empty() && group.outputs == ["mean"]);
+        assert!(group.inputs.is_empty() && group.outputs == ["Mixed"]);
 
         let compare = doc.add("compare").unwrap();
         let switch = doc.add("switch").unwrap();
@@ -461,12 +462,12 @@ mod tests {
         let id = group_of(&mut doc, [&compare, &switch]);
         let group = doc.graph.group(&id).unwrap();
         assert_eq!(group.name, "Group 2");
-        assert_eq!(group.inputs, ["a", "b", "case 1", "value"]);
-        assert_eq!(group.outputs, ["value", "value 2"]);
-        doc.connect(port(&two, "value"), port(&id, "a")).unwrap();
+        assert_eq!(group.inputs, ["A", "B", "Case 0", "Value"]);
+        assert_eq!(group.outputs, ["Result", "Selected"]);
+        doc.connect(port(&two, "value"), port(&id, "A")).unwrap();
         set(&mut doc, &two, "value", json!(3));
         assert_eq!(result(&mut doc, &compare, "value"), json!(true));
-        doc.connect(port(&whole, "mean"), port(&id, "case 1"))
+        doc.connect(port(&whole, "Mixed"), port(&id, "Case 0"))
             .unwrap();
         assert_eq!(result(&mut doc, &switch, "value"), color);
     }
@@ -489,13 +490,13 @@ mod tests {
         ];
         let first = doc.group(&ids, &closed).unwrap();
         let group = doc.graph.group(&first).unwrap();
-        assert_eq!(group.inputs, ["b"]);
-        assert_eq!(group.outputs, ["color"]);
+        assert_eq!(group.inputs, ["B"]);
+        assert_eq!(group.outputs, ["Color"]);
         doc.ungroup(&first).unwrap();
         let next = doc.group(&ids, &[]).unwrap();
         let group = doc.graph.group(&next).unwrap();
-        assert_eq!(group.inputs, ["a", "b"]);
-        assert_eq!(group.outputs, ["value", "color"]);
+        assert_eq!(group.inputs, ["A", "B"]);
+        assert_eq!(group.outputs, ["Result", "Color"]);
     }
 
     #[tokio::test]
@@ -517,11 +518,11 @@ mod tests {
         let mix = doc.swap("mix-3", "mix").unwrap();
         assert_eq!(members(&doc, &id), [mix.as_str(), &blue]);
         let kept = [
-            format!("color-1.color > {id}.color"),
+            format!("color-1.color > {id}.Color"),
             format!("{blue}.color > {mix}.in1"),
-            format!("{id}.mean > {reader}.in0"),
-            format!("{inlet}.color > {mix}.in0"),
-            format!("{mix}.mean > {outlet}.mean"),
+            format!("{id}.Mixed > {reader}.in0"),
+            format!("{inlet}.Color > {mix}.in0"),
+            format!("{mix}.mean > {outlet}.Mixed"),
         ];
         assert_eq!(wires(&doc), kept);
         set(&mut doc, "color-1", "color", json!([1, 0, 0]));
@@ -532,7 +533,7 @@ mod tests {
         assert_eq!(result(&mut doc, &reader, "mean"), json!([0, 0, 1]));
         let green = doc.add("color").unwrap();
         set(&mut doc, &green, "color", json!([0, 1, 0]));
-        doc.connect(port(&green, "color"), port(&id, "color"))
+        doc.connect(port(&green, "color"), port(&id, "Color"))
             .unwrap();
         assert_eq!(result(&mut doc, &reader, "mean"), json!([0, 0.5, 0.5]));
 
@@ -561,9 +562,9 @@ mod tests {
             let group = doc.graph.group(&id).unwrap();
             [group.inputs.join(", "), group.outputs.join(", ")]
         };
-        assert_eq!(doc.add_port(&inlet).unwrap(), port(&inlet, "input"));
+        assert_eq!(doc.add_port(&inlet).unwrap(), port(&inlet, "Input"));
         doc.add_port(&outlet).unwrap();
-        assert_eq!(names(&doc), ["color, color 2, input", "mean, output"]);
+        assert_eq!(names(&doc), ["Color, Color 2, Input", "Mixed, Output"]);
 
         let free = |panel: &str| port(panel, NEW_PORT);
         doc.connect(free(&inlet), port("mix-3", "in")).unwrap();
@@ -572,29 +573,29 @@ mod tests {
         assert_eq!(
             names(&doc),
             [
-                "color, color 2, input, in 3, input 2",
-                "mean, output, mean 2, input 2"
+                "Color, Color 2, Input, Color 3, Input 2",
+                "Mixed, Output, Mixed 2, Input 2"
             ]
         );
-        assert!(wires(&doc).contains(&format!("{inlet}.input 2 > {outlet}.input 2")));
+        assert!(wires(&doc).contains(&format!("{inlet}.Input 2 > {outlet}.Input 2")));
         let wire = doc.graph.connections.last().unwrap().clone();
         doc.rewire(wire, free(&outlet)).unwrap();
-        doc.remove_port(&port(&outlet, "input 2")).unwrap();
-        doc.remove_port(&port(&outlet, "input 3")).unwrap();
-        doc.remove_port(&port(&inlet, "input")).unwrap();
-        doc.remove_port(&port(&outlet, "output")).unwrap();
+        doc.remove_port(&port(&outlet, "Input 2")).unwrap();
+        doc.remove_port(&port(&outlet, "Input 3")).unwrap();
+        doc.remove_port(&port(&inlet, "Input")).unwrap();
+        doc.remove_port(&port(&outlet, "Output")).unwrap();
 
-        doc.rename_port(&port(&inlet, "color"), "  Warm \n color ")
+        doc.rename_port(&port(&inlet, "Color"), "  Warm \n color ")
             .unwrap();
-        doc.rename_port(&port(&outlet, "mean 2"), "Warm color")
+        doc.rename_port(&port(&outlet, "Mixed 2"), "Warm color")
             .unwrap();
-        for taken in ["color 2", " "] {
+        for taken in ["Color 2", " "] {
             let error = doc.rename_port(&port(&inlet, "Warm color"), taken);
             assert!(error.is_err(), "{taken:?}");
         }
         assert_eq!(
             names(&doc),
-            ["Warm color, color 2, in 3, input 2", "mean, Warm color"]
+            ["Warm color, Color 2, Color 3, Input 2", "Mixed, Warm color"]
         );
         let sink = doc.add("hold").unwrap();
         doc.connect(port(&id, "Warm color"), port(&sink, "value"))
@@ -605,13 +606,13 @@ mod tests {
             wires(&doc),
             [
                 format!("color-1.color > {id}.Warm color"),
-                format!("color-2.color > {id}.color 2"),
+                format!("color-2.color > {id}.Color 2"),
                 format!("{id}.Out > {sink}.value"),
+                format!("{inlet}.Color 2 > mix-3.in1"),
+                format!("{inlet}.Color 3 > mix-3.in2"),
                 format!("{inlet}.Warm color > mix-3.in0"),
-                format!("{inlet}.color 2 > mix-3.in1"),
-                format!("{inlet}.in 3 > mix-3.in2"),
+                format!("mix-3.mean > {outlet}.Mixed"),
                 format!("mix-3.mean > {outlet}.Out"),
-                format!("mix-3.mean > {outlet}.mean"),
             ]
         );
         doc.rename_group(&id, " Warm  mix ").unwrap();
@@ -619,7 +620,7 @@ mod tests {
         assert_eq!(doc.graph.group(&id).unwrap().name, "Warm mix");
 
         doc.remove_port(&port(&inlet, "Warm color")).unwrap();
-        doc.remove_port(&port(&inlet, "in 3")).unwrap();
+        doc.remove_port(&port(&inlet, "Color 3")).unwrap();
         assert_eq!(
             doc.live.interfaces()["mix-3"].variadic["in"].members,
             ["in1"]
@@ -628,9 +629,9 @@ mod tests {
         assert_eq!(
             wires(&doc),
             [
-                format!("color-2.color > {id}.color 2"),
-                format!("{inlet}.color 2 > mix-3.in1"),
-                format!("mix-3.mean > {outlet}.mean"),
+                format!("color-2.color > {id}.Color 2"),
+                format!("{inlet}.Color 2 > mix-3.in1"),
+                format!("mix-3.mean > {outlet}.Mixed"),
             ]
         );
     }
@@ -652,14 +653,14 @@ mod tests {
             assert_eq!(members(&doc, &outer), ["color-2", middle.as_str()]);
             assert_eq!(doc.graph.contents(&outer).len(), 5);
             let group = doc.graph.group(&outer).unwrap();
-            assert_eq!(group.inputs, ["color"]);
-            assert_eq!(group.outputs, ["value"]);
+            assert_eq!(group.inputs, ["Color"]);
+            assert_eq!(group.outputs, ["Value"]);
             let specs = doc.interfaces(&doc.routes());
             let color = Shape::Array {
                 length: gemma::ArrayLength::Fixed(3),
                 items: Shape::Number.into(),
             };
-            assert_eq!(specs[&outer].outputs["value"], color);
+            assert_eq!(specs[&outer].outputs["Value"], color);
             assert_eq!(result(&mut doc, &list, "value"), flat.1);
             let groups = [inner, middle, outer];
             for i in order {
@@ -686,9 +687,9 @@ mod tests {
             .unwrap();
         let hold = doc.add("hold").unwrap();
         let through = format!("color-1.color > {hold}.value");
-        doc.connect(port("color-1", "color"), port(&id, "input"))
+        doc.connect(port("color-1", "color"), port(&id, "Input"))
             .unwrap();
-        doc.connect(port(&id, "input"), port(&hold, "value"))
+        doc.connect(port(&id, "Input"), port(&hold, "value"))
             .unwrap();
         let open = doc.add_port(&outlet).unwrap();
         doc.connect(port(&id, &open.port), port("mix-3", "in"))
@@ -716,16 +717,16 @@ mod tests {
         let inner = doc.graph.connections.iter();
         let inner = inner.clone().find(|wire| wire.from.node == inlet);
         let inner = inner.unwrap().clone();
-        doc.rewire(inner, port(&outlet, "output")).unwrap();
+        doc.rewire(inner, port(&outlet, "Output")).unwrap();
         assert!(doc.live.interfaces()[&mix].outputs.is_empty());
         let mut left = wires(&doc);
         left.retain(|wire| wire.contains(&id));
         assert_eq!(
             left,
             [
-                format!("color-1.color > {id}.color"),
-                format!("{id}.mean > {hold}.value"),
-                format!("{inlet}.color > {outlet}.output"),
+                format!("color-1.color > {id}.Color"),
+                format!("{id}.Mixed > {hold}.value"),
+                format!("{inlet}.Color > {outlet}.Output"),
             ]
         );
     }

@@ -3,7 +3,7 @@ use super::sources::Paths;
 use super::{
     controls::Target,
     display::Display,
-    document::{Document, describe},
+    document::Document,
     sources::{Sources, path_of},
     stash::nodes::{self, Own},
 };
@@ -754,7 +754,7 @@ impl Catalog {
             if !changed {
                 break;
             }
-            match doc.recode(graph) {
+            match doc.recode(&graph) {
                 Ok(()) => break,
                 Err(gemma::Error::Resolve { id, kind, message }) => {
                     if !fresh && self.sources.ui != files.ui {
@@ -776,7 +776,7 @@ impl Catalog {
                     previous.listed = failed.listed;
                     entries.insert(old.clone(), Arc::new(previous));
                 }
-                Err(e) => return Err(e.to_string()),
+                Err(error) => return Err(doc.refuse(error, &graph).into()),
             }
         }
         Ok(())
@@ -840,8 +840,7 @@ impl Catalog {
                     .map_err(|e| format!("{}: {e}", entry.stem))?;
             }
         }
-        let whole = doc.loose.whole(&doc.graph).into_owned();
-        Document::new(stage).fit(whole).map_err(describe)?;
+        Document::new(stage).fit(&doc.loose.whole(&doc.graph))?;
         super::packages::write(path, expected, Some(source)).map_err(could_not_save)
     }
 
@@ -872,10 +871,8 @@ impl Catalog {
                 (Some(kind.clone()), expected)
             }
             Text(target) => {
-                return doc.set(
-                    &target.node,
-                    Values::from([(target.key.clone(), source.into())]),
-                );
+                let values = Values::from([(target.key.clone(), source.into())]);
+                return Ok(doc.set(&target.node, values)?);
             }
             Remove(path) => {
                 let node = node_at(&self.entries, &self.sources.project, path);
@@ -932,7 +929,8 @@ impl Catalog {
             for node in graph.nodes.iter_mut().filter(|node| node.kind == *old) {
                 node.kind.clone_from(&kind);
             }
-            doc.recode(graph).map_err(describe)?;
+            doc.recode(&graph)
+                .map_err(|error| doc.refuse(error, &graph))?;
             rollback = Some(original);
         }
         let stem = match previous {

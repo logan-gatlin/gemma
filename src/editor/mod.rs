@@ -26,6 +26,7 @@ mod stash;
 mod surface;
 mod view;
 mod wires;
+mod words;
 mod worker;
 mod workspace;
 mod wrap;
@@ -357,7 +358,7 @@ pub struct Editor {
     files: files::Files,
     remembered: Option<std::path::PathBuf>,
     pointer: Pos,
-    action_error: Option<(Pos, String)>,
+    remark: Option<view::Remark>,
     inspector: Option<String>,
     film: Option<film::Film>,
     album: project_preview::Camera,
@@ -477,7 +478,7 @@ impl Editor {
             files: Default::default(),
             remembered: None,
             pointer: Pos::default(),
-            action_error: None,
+            remark: None,
             inspector: None,
             film: None,
             album: Default::default(),
@@ -848,12 +849,12 @@ impl Editor {
         if stopped {
             self.resume_draft(cx);
         } else if submitted {
-            self.finish_submission(result, published, cx);
-        } else if let Err(error) = result {
-            self.action_error = Some((self.pointer, error));
-            self.redraw(cx);
+            self.finish_submission(result.map_err(String::from), published, cx);
+        } else if let Err(refusal) = result {
+            self.refuse(refusal);
+            cx.notify();
         } else if edited && self.turning() {
-            self.dismiss_error(cx);
+            self.dismiss_remark(cx);
         }
         if edited || library_changed || restored.is_some() {
             self.picture_later(cx);
@@ -892,7 +893,7 @@ impl Editor {
             }
         }
         if let Some(note) = note {
-            self.action_error = Some((self.pointer, note));
+            self.say(self.pointed().filter(|_| edited), note, cx);
         }
         if refresh_ports {
             self.controls
@@ -1252,7 +1253,7 @@ impl Editor {
             return;
         }
         if end.input == start.from_input() {
-            self.action_error = Some((self.pointer, "Link an output to an input.".into()));
+            self.refuse("Link an output to an input.");
             self.cancel_wire();
             return;
         }
@@ -1707,8 +1708,7 @@ impl Editor {
             let cards = self.selected.iter().filter(|id| !self.is_panel(id));
             let cards: HashSet<_> = cards.cloned().collect();
             if cards.is_empty() {
-                let error = "Inputs and Outputs stay with their group.";
-                self.action_error = Some((self.pointer, error.into()));
+                self.refuse("Inputs and Outputs stay with their group.");
             } else {
                 self.worker.queue(Edit::Delete(cards));
             }

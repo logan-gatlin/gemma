@@ -2,7 +2,7 @@ use super::{
     catalog::{Catalog, Library},
     controls::Target,
     display::Display,
-    document::{Document, describe},
+    document::Document,
     worker::{Snapshot, Worker},
     workspace, *,
 };
@@ -167,7 +167,7 @@ impl Parts {
         if settings && changed.is_empty() {
             return Ok(vec![]);
         }
-        doc.loose = doc.fit(graph).map_err(describe)?;
+        doc.loose = doc.fit(&graph)?;
         doc.next_id = doc.next_id.max(next_id);
         Ok(changed)
     }

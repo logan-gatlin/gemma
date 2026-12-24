@@ -1,6 +1,6 @@
 import { array, boolean, struct, vector } from "@gemma/core";
 
-const type = struct({ contours: array(struct({ closed: boolean(), knots: array(vector(6)) })) });
+const type = struct({ contours: array(struct({ closed: boolean(), knots: array(vector(6)) })) }, "path");
 export const path = () => type;
 
 const { abs, ceil, floor, hypot, max, min, sqrt } = Math;

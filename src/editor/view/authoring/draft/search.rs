@@ -11,7 +11,6 @@ pub(super) struct Search {
     kind: Tool,
     query: Entity<InputState>,
     replacement: Option<Entity<InputState>>,
-    select_query: Option<String>,
 }
 
 impl Search {
@@ -93,18 +92,20 @@ impl Draft {
         })
         .detach();
         if kind != Tool::GoTo {
-            self.last_find = value.clone();
+            self.last_find = value;
             self.search();
         } else {
             self.matches.clear();
         }
         let replacement = (kind == Tool::Replace).then(|| cx.new(|cx| InputState::new(window, cx)));
-        query.update(cx, |input, cx| input.focus(window, cx));
+        query.update(cx, |input, cx| {
+            input.focus(window, cx);
+            input.select_all(window, cx);
+        });
         self.tool = Some(Search {
             kind,
             query,
             replacement,
-            select_query: (!value.is_empty()).then_some(value),
         });
         cx.notify();
     }
@@ -206,18 +207,7 @@ impl Draft {
     }
 
     pub(super) fn tools(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<Div> {
-        let tool = self.tool.as_mut()?;
-        if let Some(value) = tool.select_query.take() {
-            let query = tool.query.downgrade();
-            cx.on_next_frame(window, move |_, window, cx| {
-                if let Some(query) = query.upgrade() {
-                    let focus = query.focus_handle(cx);
-                    if focus.is_focused(window) && query.read(cx).value() == value {
-                        focus.dispatch_action(&input::SelectAll, window, cx);
-                    }
-                }
-            });
-        }
+        let tool = self.tool.as_ref()?;
         let go = tool.kind == Tool::GoTo;
         let text = tool.query.read(cx).value();
         let status = if go {

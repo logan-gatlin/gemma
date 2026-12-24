@@ -56,6 +56,12 @@ pub(super) fn badges(issues: &[Issue<'_>], scale: f32) -> Div {
 }
 
 impl Editor {
+    pub(super) fn trouble(&self, id: &str, issues: &[Issue<'_>]) -> Option<gpui::Hsla> {
+        let blamed = self.blames(id).then_some(FAILURE);
+        let badge = blamed.or_else(|| issues.first().map(|issue| issue.badge));
+        badge.map(|badge| rgb(badge.color).into())
+    }
+
     pub(super) fn issues<'a>(
         &'a self,
         id: &str,

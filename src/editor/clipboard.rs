@@ -109,10 +109,7 @@ impl Editor {
         clip.anchor_files(&self.worker.snapshot.project.root);
         match clip.text() {
             Ok(text) => cx.write_to_clipboard(ClipboardItem::new_string(text)),
-            Err(error) => {
-                self.action_error = Some((self.pointer, error));
-                return;
-            }
+            Err(error) => return self.refuse(error),
         }
         if transfer == Transfer::Cut {
             self.delete();
@@ -125,10 +122,7 @@ impl Editor {
         let full = |clip: &Workspace| !clip.graph.nodes.is_empty() || !clip.graph.groups.is_empty();
         match clip.filter(full) {
             Some(clip) => self.bring("paste", clip, vec![], self.aim(aim, view)),
-            None => {
-                let error = "The clipboard has no cards.";
-                self.action_error = Some((self.pointer, error.into()));
-            }
+            None => self.refuse("The clipboard has no cards."),
         }
     }
 
@@ -141,7 +135,6 @@ impl Editor {
     }
 
     fn bring(&mut self, name: &'static str, clip: Workspace, feeds: Vec<Connection>, aim: Pos) {
-        self.action_error = None;
         let canvas = self.open_group().map(str::to_owned);
         self.worker.queue(Edit::Paste(Box::new(Paste {
             name,

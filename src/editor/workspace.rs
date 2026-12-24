@@ -601,7 +601,7 @@ impl Editor {
         self.hovered_wire = None;
         self.hovered_port = None;
         self.inspector = None;
-        self.action_error = None;
+        self.remark = None;
         self.menu = Default::default();
         self.controls = Default::default();
         layout.complete(&self.worker.snapshot.graph);

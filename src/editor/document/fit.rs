@@ -3,7 +3,8 @@ use std::{borrow::Cow, collections::HashMap};
 use gemma::{Connection, Endpoint, Error, Graph, LiveGraph, Node};
 use serde_json::Value;
 
-use super::{Document, describe};
+use super::{Document, Refusal};
+use crate::editor::words;
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Loose {
@@ -28,7 +29,7 @@ pub(super) fn left_out(settings: usize, cables: usize) -> Option<String> {
     let parts = [(settings, "setting"), (cables, "cable")];
     let parts = parts.into_iter().filter(|(count, _)| *count > 0);
     let parts: Vec<_> = parts
-        .map(|(count, name)| format!("{count} {name}{}", if count == 1 { "" } else { "s" }))
+        .map(|(count, name)| words::count(count, name))
         .collect();
     let fit = if settings + cables == 1 {
         "fits"
@@ -122,7 +123,12 @@ pub(super) fn trim(live: &mut LiveGraph, node: &mut Node) -> Result<(), Error> {
 }
 
 impl Document {
-    pub fn fit(&mut self, graph: Graph) -> Result<Loose, Error> {
+    pub fn fit(&mut self, graph: &Graph) -> Result<Loose, Refusal> {
+        self.try_fit(graph)
+            .map_err(|error| self.refuse(error, graph))
+    }
+
+    fn try_fit(&mut self, graph: &Graph) -> Result<Loose, Error> {
         let known = by_id(&self.graph.nodes);
         let mut fitted = graph.clone();
         for node in &mut fitted.nodes {
@@ -131,24 +137,24 @@ impl Document {
                 trim(&mut self.live, node)?;
             }
         }
-        if self.try_commit(fitted.clone(), false).is_err() {
-            self.try_commit(fitted, true)?;
+        if self.apply_graph(&mut fitted, false, &[]).is_err() {
+            self.apply_graph(&mut fitted, true, &[])?;
         }
-        Ok(Loose::between(&graph, &self.graph))
+        Ok(Loose::between(graph, &self.graph))
     }
 
-    pub fn admit(&mut self, graph: Graph) -> Result<(), String> {
-        let loose = self.fit(graph).map_err(describe)?;
+    pub fn admit(&mut self, graph: Graph) -> Result<(), Refusal> {
+        let loose = self.fit(&graph)?;
         let settings = loose.settings.iter();
         let settings = settings.filter(|setting| setting.left.is_none());
         self.note = left_out(settings.count(), loose.cables.len());
         Ok(())
     }
 
-    pub fn recode(&mut self, graph: Graph) -> Result<(), Error> {
-        let whole = self.loose.whole(&graph).into_owned();
-        self.loose = match self.fit(whole) {
-            Err(Error::Graph(_)) => self.fit(graph)?,
+    pub fn recode(&mut self, graph: &Graph) -> Result<(), Error> {
+        let whole = self.loose.whole(graph).into_owned();
+        self.loose = match self.try_fit(&whole) {
+            Err(Error::Graph(_)) => self.try_fit(graph)?,
             fitted => fitted?,
         };
         Ok(())
@@ -181,7 +187,7 @@ mod tests {
         let mut graph = doc.graph.clone();
         let mut nodes = graph.nodes.iter_mut();
         nodes.find(|node| node.id == "sum").unwrap().kind = kind.into();
-        doc.recode(graph).unwrap();
+        doc.recode(&graph).unwrap();
         doc.graph.clone()
     }
 

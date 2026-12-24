@@ -5,7 +5,7 @@ import { dash, outline } from "./stroke.js";
 const { abs, hypot, max, min, round, sqrt } = Math;
 const paint = union(vector(4), struct({
   gradient: choice("linear", "radial"), from: vector(2), to: vector(2), stops: array(vector(5)),
-}));
+}, "gradient"));
 const type = struct({
   layers: array(struct({
     path: path(),
@@ -15,7 +15,7 @@ const type = struct({
       cap: choice("butt", "round", "square"), join: choice("miter", "round", "bevel"),
     })),
   })),
-});
+}, "drawing");
 export const drawing = () => type;
 
 export function colorAt(stops, at) {

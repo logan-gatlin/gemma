@@ -10,7 +10,7 @@ export const Face = struct({
   size: vector(2),
   corners: array(struct({ uv: vector(2), position: vector(3) })),
   neighbors: array(union(struct({ face: number(), edge: number() }), literal(null))),
-});
+}, "face");
 
 export const createSurface = columns => createMesh(attributes, columns);
 

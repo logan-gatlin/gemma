@@ -7,7 +7,7 @@ export const limit = 10_000;
 
 export const element = struct({
   id: string(), order: number(), index: number(), position: vector(3), rotation: vector(3),
-});
+}, "place");
 
 const uses = {
   Line: ["count", "spacing", "angle", "position"],

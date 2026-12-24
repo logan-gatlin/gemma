@@ -529,14 +529,19 @@ impl Engine {
             }
             next += 1;
         }
-        if order.len() != members.len() {
-            let cycle = members
-                .iter()
-                .enumerate()
-                .filter(|(i, _)| dependencies[*i] > 0)
-                .map(|(_, (step, _))| step.node.id.clone())
-                .collect();
-            return Err(GraphError::InstantFeedback(cycle));
+        let stuck = |feeds: &dyn Fn(usize) -> bool| {
+            (0..members.len()).find(|&i| dependencies[i] > 0 && feeds(i))
+        };
+        let mut path = vec![];
+        let mut last = stuck(&|_| true);
+        while let Some(i) = last {
+            if let Some(start) = path.iter().position(|&seen| seen == i) {
+                let cycle = path[start..].iter().rev();
+                let ids = cycle.map(|&i: &usize| members[i].0.node.id.clone());
+                return Err(GraphError::InstantFeedback(ids.collect()));
+            }
+            path.push(i);
+            last = stuck(&|source| current[source].contains(&i));
         }
         Ok(order)
     }

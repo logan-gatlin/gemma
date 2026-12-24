@@ -207,7 +207,8 @@ impl Editor {
         self.commit_entry();
         let code = self.authoring.unapplied(cx);
         let unsaved = self.unsaved();
-        let refused = self.action_error.as_ref().map(|(_, error)| error.clone());
+        let refused = self.remark.as_ref().and_then(|remark| remark.refusal());
+        let refused = refused.map(str::to_owned);
         let status = self.file_status();
         let verdict = self.file_bar.update(cx, |bar, cx| {
             if let Some(status) = status {
@@ -216,7 +217,7 @@ impl Editor {
             bar.closing(code, unsaved, refused, exit, window, cx)
         });
         if self.file_bar.read(cx).asks_to_close() {
-            self.action_error = None;
+            self.remark = None;
         }
         let ask = verdict == Verdict::AskCode;
         self.authoring.ask_before_closing(ask, window, cx);
@@ -225,7 +226,7 @@ impl Editor {
     }
 
     fn asked_to_close(&mut self, exit: Exit, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        self.action_error = None;
+        self.remark = None;
         if matches!(self.drag, Some(Drag::Move(_))) {
             self.save_workspace();
         }

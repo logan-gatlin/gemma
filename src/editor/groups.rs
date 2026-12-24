@@ -709,7 +709,7 @@ impl Editor {
         if held || shut {
             self.save_workspace();
         }
-        held || wire || shut || self.action_error.is_some()
+        held || wire || shut || self.remark.is_some()
     }
 
     pub(super) fn group_key(&mut self, key: &gpui::Keystroke, view: gpui::Size<Pixels>) -> bool {
@@ -757,7 +757,7 @@ impl Editor {
                 self.controls.closed.clone(),
             ));
         } else {
-            self.action_error = Some((self.pointer, TOO_FEW.into()));
+            self.refuse(TOO_FEW);
         }
     }
 

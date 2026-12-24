@@ -1030,8 +1030,7 @@ impl Editor {
             Some(id) => Some(Picker::Swap(id)),
             None if swap && !self.selected.is_empty() => {
                 let error = "Select a single node to replace it.";
-                self.action_error = Some((aim.unwrap_or(self.pointer), error.into()));
-                return;
+                return self.refuse_at(aim.or(self.pointed()), error);
             }
             None => Some(Picker::Add { aim }),
         };
@@ -1450,19 +1449,32 @@ impl Editor {
             f32::from(line.width)
         };
         let socket = |ring: Ring, name: &str, shape: &gemma::Shape| {
-            let shape = socket_label(shape, false);
+            let kind = words::kind_of(name, shape);
+            let kinds =
+                (kind.as_ref()).map(|kind| SOCKET_GAP + width(kind, 12., FontWeight::NORMAL));
             let room = SOCKET
-                + 2. * SOCKET_GAP
+                + SOCKET_GAP
                 + width(name, 13., FontWeight::SEMIBOLD)
-                + width(&shape, 12., FontWeight::NORMAL);
+                + kinds.unwrap_or_default();
             let color = ring.color().unwrap_or(0x8d979b);
-            (color, name.to_owned(), shape, room.ceil().min(SOCKET_WIDTH))
+            (color, name.to_owned(), kind, room.ceil().min(SOCKET_WIDTH))
         };
-        let inputs: Vec<_> = (interface.inputs.iter())
-            .map(|(name, shape)| socket(Ring::input(interface.role(name), false), name, shape))
+        let rows = interface.variadic.iter();
+        let rows = rows.map(|(name, rows)| (name, &rows.shape));
+        let whole = |input: bool| {
+            move |(name, _): &(&String, &gemma::Shape)| interface.owner(input, name).is_none()
+        };
+        let inputs: Vec<_> = (interface.inputs.iter().filter(whole(true)).chain(rows))
+            .map(|(name, shape)| {
+                let ring = Ring::input(interface.role(name), false);
+                socket(ring, interface.label(true, name), shape)
+            })
             .collect();
-        let outputs: Vec<_> = (interface.outputs.iter())
-            .map(|(name, shape)| socket(Ring::output(false), name, shape))
+        let outputs: Vec<_> = (interface.outputs.iter().filter(whole(false)))
+            .map(|(name, shape)| {
+                let name = interface.label(false, name);
+                socket(Ring::output(false), name, shape)
+            })
             .collect();
         let half = (self.tray.space.width - FRONT - 2. * PAD - CAPTION_GAP) / 2.;
         let name = f32::from(self.typography.width(title, Type::Title)) + 10.;
@@ -1490,13 +1502,13 @@ impl Editor {
         };
         let lines = |sockets| shelves::pack(&rooms(sockets), SOCKETS_GAP, room, usize::MAX, 0.).1;
         let (ins, outs) = shelves::share(lines(&inputs), lines(&outputs), 3);
-        let side = |title: &str, sockets: Vec<(u32, String, String, f32)>, lines: usize| {
+        let side = |title: &str, sockets: Vec<(u32, String, Option<String>, f32)>, lines: usize| {
             let more = |n: usize| format!("{n} more");
             let rest = width(&more(sockets.len()), 12., FontWeight::NORMAL);
             let (shown, _) = shelves::pack(&rooms(&sockets), SOCKETS_GAP, room, lines, rest);
             let hidden = sockets.len() - shown;
             let line = || row().flex_none().h(px(23.));
-            let socket = |(color, name, shape, room): (u32, String, String, f32)| {
+            let socket = |(color, name, kind, room): (u32, String, Option<String>, f32)| {
                 line()
                     .w(px(room))
                     .gap(px(SOCKET_GAP))
@@ -1510,7 +1522,7 @@ impl Editor {
                             .bg(rgb(0x0c0f10)),
                     )
                     .child(one_line(label(name).text_size(px(13.))))
-                    .child(one_line(muted(shape)).flex_1())
+                    .children(kind.map(|kind| one_line(muted(kind)).flex_1()))
             };
             (!sockets.is_empty()).then(|| {
                 row()

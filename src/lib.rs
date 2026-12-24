@@ -79,6 +79,8 @@ pub enum Shape {
     #[serde(untagged)]
     Record {
         fields: Ports,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        name: Option<String>,
     },
     #[serde(untagged)]
     Tuple {
@@ -278,21 +280,24 @@ impl Shape {
                         .iter_mut()
                         .all(|item| item.match_source(items, false, dims))
             }
-            (Record { fields }, Record { fields: produced }) => {
-                fields
-                    .iter_mut()
-                    .all(|(name, input)| match (input, produced.get(name)) {
-                        (Optional { .. }, None) => true,
-                        (Optional { optional }, Some(Optional { optional: actual })) => {
-                            optional.match_source(actual, false, dims)
-                        }
-                        (Optional { optional }, Some(actual)) => {
-                            optional.match_source(actual, false, dims)
-                        }
-                        (input, Some(actual)) => input.match_source(actual, false, dims),
-                        (_, None) => false,
-                    })
-            }
+            (
+                Record { fields, .. },
+                Record {
+                    fields: produced, ..
+                },
+            ) => fields
+                .iter_mut()
+                .all(|(name, input)| match (input, produced.get(name)) {
+                    (Optional { .. }, None) => true,
+                    (Optional { optional }, Some(Optional { optional: actual })) => {
+                        optional.match_source(actual, false, dims)
+                    }
+                    (Optional { optional }, Some(actual)) => {
+                        optional.match_source(actual, false, dims)
+                    }
+                    (input, Some(actual)) => input.match_source(actual, false, dims),
+                    (_, None) => false,
+                }),
             _ => self == output,
         }
     }
@@ -380,6 +385,34 @@ impl Interface {
             &self.labels.outputs
         };
         labels.get(port).map_or(port, String::as_str)
+    }
+
+    pub fn owner(&self, input: bool, port: &str) -> Option<&str> {
+        let parts = if input {
+            &self.input_components
+        } else {
+            &self.output_components
+        };
+        let part = port.rsplit_once('.');
+        let part = part.and_then(|(whole, _)| parts.get_key_value(whole));
+        let is_row = |prefix: &&String| {
+            let number = port.strip_prefix(prefix.as_str());
+            input && number.is_some_and(|number| number.parse::<u32>().is_ok())
+        };
+        let owner = part.map(|(whole, _)| whole);
+        let owner = owner.or_else(|| self.variadic.keys().find(is_row));
+        owner.map(String::as_str)
+    }
+
+    pub fn name(&self, input: bool, port: &str) -> String {
+        let label = self.label(input, port);
+        match self
+            .owner(input, port)
+            .map(|whole| self.label(input, whole))
+        {
+            Some(whole) if !label.starts_with(whole) => format!("{whole} {label}"),
+            _ => label.to_owned(),
+        }
     }
 
     pub fn role(&self, input: &str) -> Role {

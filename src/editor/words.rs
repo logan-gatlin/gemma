@@ -1,0 +1,362 @@
+use std::collections::{BTreeMap, HashSet};
+
+use gemma::{ArrayLength, Literal, Ports, Shape};
+
+const CHOICES: usize = 4;
+
+pub fn plural(noun: &str) -> String {
+    let before = noun.chars().rev().nth(1);
+    match noun.strip_suffix('y') {
+        Some(stem) if before.is_some_and(|c| !"aeiou".contains(c)) => format!("{stem}ies"),
+        _ if ["s", "x", "ch", "sh"].iter().any(|end| noun.ends_with(end)) => format!("{noun}es"),
+        _ => format!("{noun}s"),
+    }
+}
+
+pub fn count(n: usize, noun: &str) -> String {
+    if n == 1 {
+        format!("1 {noun}")
+    } else {
+        format!("{n} {}", plural(noun))
+    }
+}
+
+fn counted(names: Vec<String>) -> Vec<String> {
+    let mut counts: BTreeMap<&str, usize> = BTreeMap::new();
+    for name in &names {
+        *counts.entry(name).or_default() += 1;
+    }
+    let mut seen = HashSet::new();
+    let first = names.iter().filter(|name| seen.insert(*name));
+    first
+        .map(|name| match counts[&**name] {
+            1 => name.clone(),
+            n => format!("{n} × {name}"),
+        })
+        .collect()
+}
+
+fn joined(mut names: Vec<String>, word: &str, most: usize) -> Option<String> {
+    if names.len() > most {
+        let rest = names.split_off(most - 1);
+        names.push(format!("{} more", rest.len()));
+    }
+    let last = names.pop()?;
+    Some(if names.is_empty() {
+        last
+    } else {
+        format!("{} {word} {last}", names.join(", "))
+    })
+}
+
+pub fn list(names: impl IntoIterator<Item = String>, most: usize) -> Option<String> {
+    joined(names.into_iter().collect(), "and", most)
+}
+
+pub fn all(names: impl IntoIterator<Item = String>, most: usize) -> Option<String> {
+    list(counted(names.into_iter().collect()), most)
+}
+
+struct Noun {
+    bare: String,
+    one: String,
+    many: String,
+}
+
+impl Noun {
+    fn mass(name: impl Into<String>) -> Self {
+        let bare = name.into();
+        Self {
+            one: bare.clone(),
+            many: bare.clone(),
+            bare,
+        }
+    }
+
+    fn thing(name: &str) -> Self {
+        let article = if name.starts_with(['a', 'e', 'i', 'o', 'u']) {
+            "an"
+        } else {
+            "a"
+        };
+        Self {
+            bare: name.into(),
+            one: format!("{article} {name}"),
+            many: plural(name),
+        }
+    }
+
+    fn set(name: String) -> Self {
+        Self {
+            many: format!("sets of {name}"),
+            ..Self::mass(name)
+        }
+    }
+
+    fn list(items: &str) -> Self {
+        Self {
+            bare: format!("list of {items}"),
+            one: format!("a list of {items}"),
+            many: format!("lists of {items}"),
+        }
+    }
+
+    fn sized(mut self, size: &str) -> Self {
+        for form in [&mut self.bare, &mut self.one, &mut self.many] {
+            form.push_str(size);
+        }
+        self
+    }
+
+    fn of(shape: &Shape) -> Self {
+        match shape {
+            Shape::Any => Self {
+                many: "values".into(),
+                ..Self::mass("anything")
+            },
+            Shape::Number => Self::thing("number"),
+            Shape::Boolean => Self::either(vec![Self::mass("true"), Self::mass("false")]),
+            Shape::String => Self::mass("text"),
+            Shape::Audio { .. } => Self::mass("sound"),
+            Shape::Mesh { .. } => Self::thing("mesh"),
+            Shape::Texture { texture } => {
+                let picture = Self::thing(match texture.format.as_str() {
+                    "r8" => "mask",
+                    "r32f" => "data map",
+                    "rgba16f" => "raw image",
+                    _ => "image",
+                });
+                match (texture.width, texture.height) {
+                    (ArrayLength::Fixed(w), ArrayLength::Fixed(h)) => {
+                        picture.sized(&format!(" of {w} × {h}"))
+                    }
+                    _ => picture,
+                }
+            }
+            Shape::Array { length, items } => {
+                let item = Self::of(items);
+                match length {
+                    ArrayLength::Fixed(0) => Self::thing("empty list"),
+                    ArrayLength::Fixed(1) => Self::list(&format!("1 {}", item.bare)),
+                    ArrayLength::Fixed(n) => Self::set(format!("{n} {}", item.many)),
+                    _ => Self::list(&item.many),
+                }
+            }
+            Shape::Tuple { tuple } => {
+                let ones = tuple.iter().map(|item| Self::of(item).one);
+                Self::set(joined(ones.collect(), "and", CHOICES).unwrap_or_default())
+            }
+            Shape::Record {
+                name: Some(name), ..
+            } => Self::thing(name),
+            Shape::Record { fields, .. } => {
+                let names = fields.keys().cloned().collect();
+                Self::set(joined(names, "and", CHOICES).unwrap_or_default())
+            }
+            Shape::Optional { optional } => Self::of(optional),
+            Shape::Literal { literal } => Self::mass(match literal {
+                Literal::String(text) => format!("“{text}”"),
+                Literal::Number(n) => n.to_string(),
+                Literal::Boolean(on) => on.to_string(),
+                Literal::Null => "nothing".into(),
+            }),
+            Shape::Union { union } => Self::any_of(union),
+        }
+    }
+
+    fn either(words: Vec<Self>) -> Self {
+        let join = |form: fn(&Self) -> &String| {
+            let mut seen = HashSet::new();
+            let words = words.iter().map(form).cloned();
+            let words = words.filter(|word| seen.insert(word.clone()));
+            joined(words.collect(), "or", CHOICES).unwrap_or_default()
+        };
+        Self {
+            bare: join(|word| &word.bare),
+            one: join(|word| &word.one),
+            many: join(|word| &word.many),
+        }
+    }
+
+    fn any_of(union: &[Shape]) -> Self {
+        let mut shapes: Vec<&Shape> = vec![];
+        let mut next: Vec<_> = union.iter().rev().collect();
+        while let Some(shape) = next.pop() {
+            match shape {
+                Shape::Union { union } => next.extend(union.iter().rev()),
+                _ if shapes.contains(&shape) => {}
+                _ => shapes.push(shape),
+            }
+        }
+        let item = |list: &Shape| match list {
+            Shape::Array {
+                length: ArrayLength::Any | ArrayLength::Symbol { .. },
+                items,
+            } => Some((**items).clone()),
+            _ => None,
+        };
+        let repeated: Vec<_> = shapes.iter().filter_map(|shape| item(shape)).collect();
+        let repeated: Vec<_> = repeated
+            .into_iter()
+            .filter(|item| shapes.contains(&item))
+            .collect();
+        let size = |shape: &Shape| match shape {
+            Shape::Number => Some(1),
+            Shape::Array {
+                length: ArrayLength::Fixed(n),
+                items,
+            } if **items == Shape::Number => Some(*n),
+            _ => None,
+        };
+        shapes.retain(|shape| {
+            let listed = |shape: &Shape| repeated.contains(shape);
+            !listed(shape) && !item(shape).is_some_and(|item| listed(&item))
+        });
+
+        let mut words = vec![];
+        if !repeated.is_empty() {
+            let many = Self::any_of(&repeated).many;
+            words.push(Self::mass(format!("one or more {many}")));
+        }
+        let sizes: Vec<_> = shapes.iter().filter_map(|shape| size(shape)).collect();
+        if sizes.len() > 1 {
+            shapes.retain(|shape| size(shape).is_none());
+            let sizes = sizes.iter().map(u32::to_string).collect();
+            let sizes = joined(sizes, "or", CHOICES).unwrap_or_default();
+            words.push(Self::set(format!("{sizes} numbers")));
+        }
+        for shape in shapes {
+            match shape {
+                Shape::Boolean => words.extend([Self::mass("true"), Self::mass("false")]),
+                _ => words.push(Self::of(shape)),
+            }
+        }
+        Self::either(words)
+    }
+}
+
+pub fn kind(shape: &Shape) -> String {
+    Noun::of(shape).bare
+}
+
+pub fn a_kind(shape: &Shape) -> String {
+    Noun::of(shape).one
+}
+
+pub fn lacking<'a>(expected: &'a Shape, actual: &Shape) -> Option<&'a str> {
+    let missing = |fields: &'a Ports, whole: fn(Ports) -> Shape| {
+        let taken = |(key, shape): &(&String, &Shape)| {
+            let part = Ports::from([((*key).clone(), (*shape).clone())]);
+            whole(part).accepts(actual)
+        };
+        fields.iter().find(|field| !taken(field))
+    };
+    let field = match (expected, actual) {
+        (Shape::Union { union }, _) => {
+            return union.iter().find_map(|shape| lacking(shape, actual));
+        }
+        (Shape::Array { items, .. }, Shape::Array { items: given, .. }) => {
+            return lacking(items, given);
+        }
+        (Shape::Array { items, .. }, _) => return lacking(items, actual),
+        (_, Shape::Array { items: given, .. }) => return lacking(expected, given),
+        (Shape::Mesh { mesh }, Shape::Mesh { .. }) => missing(mesh, |mesh| Shape::Mesh { mesh }),
+        (
+            Shape::Record {
+                fields,
+                name: Some(name),
+            },
+            Shape::Record {
+                name: Some(given), ..
+            },
+        ) if name == given => missing(fields, |fields| Shape::Record { fields, name: None }),
+        _ => None,
+    };
+    field.map(|(key, _)| key.as_str())
+}
+
+pub fn kind_of(name: &str, shape: &Shape) -> Option<String> {
+    Some(kind(shape)).filter(|kind| !kind.eq_ignore_ascii_case(name))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn many_names_fit_on_one_line() {
+        let list = |names: &[&str]| all(names.iter().map(|name| (*name).into()), 3);
+        assert_eq!(list(&[]), None);
+        assert_eq!(list(&["Image"]).unwrap(), "Image");
+        assert_eq!(list(&["Mix", "Image", "Mix"]).unwrap(), "2 × Mix and Image");
+        assert_eq!(list(&["A", "B", "C"]).unwrap(), "A, B and C");
+        assert_eq!(list(&["A", "B", "C", "D"]).unwrap(), "A, B and 2 more");
+    }
+
+    #[test]
+    fn types_read_like_words() {
+        let numbers = |length| json!({"length": length, "items": "number"});
+        let list = |items| json!({"length": "*", "items": items});
+        let choice = |names: &[&str]| {
+            let names = names.iter().map(|name| json!({ "literal": name }));
+            json!({"union": names.collect::<Vec<_>>()})
+        };
+        let picture =
+            |format: &str| json!({"texture": {"format": format, "width": "*", "height": "*"}});
+        let place = json!({"fields": {"x": "number", "y": "number"}, "name": "place"});
+        for (shape, bare, one) in [
+            (json!("number"), "number", "a number"),
+            (json!("boolean"), "true or false", "true or false"),
+            (numbers(json!(3)), "3 numbers", "3 numbers"),
+            (numbers(json!("*")), "list of numbers", "a list of numbers"),
+            (
+                list(numbers(json!(2))),
+                "list of sets of 2 numbers",
+                "a list of sets of 2 numbers",
+            ),
+            (
+                json!({"union": ["number", numbers(json!(2)), numbers(json!(3))]}),
+                "1, 2 or 3 numbers",
+                "1, 2 or 3 numbers",
+            ),
+            (
+                json!({"union": [picture("rgba8"), picture("r8"), list(picture("rgba8"))]}),
+                "one or more images or mask",
+                "one or more images or a mask",
+            ),
+            (
+                json!({"union": ["number", "boolean", {"literal": null}]}),
+                "number, true, false or nothing",
+                "a number, true, false or nothing",
+            ),
+            (
+                json!({"union": [place, list(place.clone())]}),
+                "one or more places",
+                "one or more places",
+            ),
+            (
+                choice(&["a", "b", "c", "d", "e"]),
+                "“a”, “b”, “c” or 2 more",
+                "“a”, “b”, “c” or 2 more",
+            ),
+        ] {
+            let shape: Shape = serde_json::from_value(shape).unwrap();
+            assert_eq!((&*kind(&shape), &*a_kind(&shape)), (bare, one));
+        }
+        let camera = |depth| {
+            let shape =
+                json!({"fields": {"at": numbers(json!(3)), "depth": depth}, "name": "camera"});
+            serde_json::from_value::<Shape>(shape).unwrap()
+        };
+        let given = [camera(json!("number")), camera(json!("boolean"))];
+        assert_eq!(lacking(&given[0], &given[1]), Some("depth"));
+        assert_eq!(lacking(&given[0], &given[0]), None);
+        let mask = serde_json::from_value(picture("r8")).unwrap();
+        assert_eq!(kind_of("Mask", &mask), None);
+        assert_eq!(kind_of("Shape", &mask).unwrap(), "mask");
+        assert_eq!(plural("frame history"), "frame histories");
+        assert_eq!(plural("lens"), "lenses");
+        assert_eq!(plural("array"), "arrays");
+    }
+}

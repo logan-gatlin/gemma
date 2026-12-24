@@ -2,12 +2,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 
 use gemma::{Connection, Endpoint, Graph, Interface, Metadata};
 
-use super::{
-    Document,
-    groups::{GONE, free_name},
-    prune_weights,
-    variants::MISSING,
-};
+use super::{Document, GROUP_GONE, NODE_GONE, groups::free_name, prune_weights};
 
 pub fn excerpt<'a>(
     graph: &Graph,
@@ -83,7 +78,7 @@ impl Document {
                 let old = std::mem::replace(&mut node.id, id.to_owned());
                 ids.insert(old, id.to_owned());
                 let mut nodes = graph.nodes.iter_mut();
-                *nodes.find(|node| node.id == id).ok_or(MISSING)? = node;
+                *nodes.find(|node| node.id == id).ok_or(NODE_GONE)? = node;
                 continue;
             }
             let id = fresh(&node.kind);
@@ -115,7 +110,7 @@ impl Document {
         if let Some(canvas) = canvas {
             let mut around = graph.groups.iter_mut();
             let around = around.find(|group| group.id == canvas);
-            around.ok_or(GONE)?.members.extend(top);
+            around.ok_or(GROUP_GONE)?.members.extend(top);
         }
 
         let routes = self.routes();
@@ -259,7 +254,7 @@ mod tests {
         let beside = doc.paste(clip.clone(), Some(&outer), feeds).unwrap();
         let fed = Connection {
             from: port("color-1", "color"),
-            to: port(&beside[&inner], "color"),
+            to: port(&beside[&inner], "Color"),
         };
         assert!(
             doc.graph.connections.contains(&fed),

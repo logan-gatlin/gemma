@@ -183,7 +183,7 @@ impl Files {
             ..
         } = reply
         {
-            self.refuse(message(error));
+            self.refuse(message(&error.text));
         }
     }
 

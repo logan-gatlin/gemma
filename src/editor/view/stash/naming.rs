@@ -8,7 +8,7 @@ use crate::editor::{
     view::files::{buttons, panel, small},
 };
 use gpui::{Entity, Subscription};
-use gpui_component::input::{Input, InputEvent, InputState, SelectAll};
+use gpui_component::input::{Input, InputEvent, InputState};
 
 const ROWS: f32 = 5.5;
 const ROW: f32 = 30.;
@@ -122,14 +122,12 @@ impl Editor {
         let field = cx.new(|cx| {
             InputState::new(window, cx)
                 .placeholder("Name")
-                .default_value(name.clone())
+                .default_value(name)
         });
-        field.update(cx, |field, cx| field.focus(window, cx));
-        if !name.is_empty() {
-            cx.on_next_frame(window, |_, window, cx| {
-                window.dispatch_action(Box::new(SelectAll), cx);
-            });
-        }
+        field.update(cx, |field, cx| {
+            field.focus(window, cx);
+            field.select_all(window, cx);
+        });
         let changes = cx.subscribe(&field, |this, _, e: &InputEvent, cx| {
             if matches!(e, InputEvent::Change)
                 && let Some(naming) = this.naming()
@@ -370,12 +368,12 @@ impl Editor {
         let mut notes = vec![];
         if home != main {
             let count = graph.nodes.len() - 1;
-            let nodes = if count == 1 { "node" } else { "nodes" };
             if count > 0 {
-                notes.push(format!("Brings its group with {count} more {nodes}."));
+                let nodes = words::count(count, "more node");
+                notes.push(format!("Brings its group with {nodes}."));
             }
         }
-        if let Some(names) = joined(names.collect(), 5) {
+        if let Some(names) = words::all(names, 5) {
             notes.push(format!("Brings {names} along."));
         }
         let (known, new): (Vec<_>, Vec<_>) = self
@@ -383,8 +381,7 @@ impl Editor {
             .into_iter()
             .filter(|(_, same)| *same != Some(true))
             .partition(|(_, same)| same.is_some());
-        let names =
-            |own: Vec<(Own, _)>| joined(own.into_iter().map(|(own, _)| own.name).collect(), 3);
+        let names = |own: Vec<(Own, _)>| words::all(own.into_iter().map(|(own, _)| own.name), 3);
         if let Some(names) = names(new) {
             notes.push(format!("Puts {names} in the library too."));
         }

@@ -204,7 +204,7 @@ impl Editor {
             .children(lip(scale))
             .when(!group.members.is_empty(), |s| {
                 let count = group.members.len();
-                let ending = if count == 1 { "" } else { "s" };
+                let nodes = words::count(count, "node");
                 s.child(
                     div()
                         .absolute()
@@ -215,7 +215,7 @@ impl Editor {
                         .bg(rgba((INSIDE << 8) | 0xd8))
                         .text_size(u(11.))
                         .text_color(rgb(0x9fadb2))
-                        .child(format!("Group of {count} node{ending}")),
+                        .child(format!("Group of {nodes}")),
                 )
             })
             .when(quiet, |s| {
@@ -292,7 +292,7 @@ impl Editor {
             header.child(instruments::grip(scale))
         };
         let lines = [
-            issues.first().map(|issue| rgb(issue.badge.color).into()),
+            self.trouble(&group.id, &issues),
             self.chosen(data).then(|| rgb(BLUE).into()),
         ];
         self.shell(Housing::Panel, data.layout, cx)
@@ -332,7 +332,10 @@ impl Editor {
             .children(self.port_labels(data, true, true, cx))
             .children(outlines(
                 scale,
-                [None, self.chosen(data).then(|| rgb(BLUE).into())],
+                [
+                    self.trouble(data.id, &[]),
+                    self.chosen(data).then(|| rgb(BLUE).into()),
+                ],
             ))
             .children(self.jacks(data, Some(ports)))
             .children(ghost.jack)

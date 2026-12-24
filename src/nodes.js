@@ -943,8 +943,11 @@
     if (["texture", "audio", "mesh"].some((k) => Object.hasOwn(value, k)))
       return mediaShape(value, path, ancestors);
     if (Object.hasOwn(value, "fields")) {
-      exactKeys(value, ["fields"], path);
+      const named = Object.hasOwn(value, "name");
+      exactKeys(value, named ? ["fields", "name"] : ["fields"], path);
+      if (named && (typeof value.name !== "string" || !value.name.trim())) fail(path + ".name", "expected a name");
       return {
+        ...value,
         fields: mapRecord(value.fields, path + ".fields", (item, key) => shape(item, key, true, ancestors)),
       };
     }
@@ -1105,6 +1108,7 @@
       return { optional: mapLengths(spec.optional, transform, declared?.optional) };
     if (spec.fields)
       return {
+        ...spec,
         fields: Object.fromEntries(
           Object.entries(spec.fields).map(([k, v]) => [
             k,
@@ -1269,6 +1273,7 @@
     }
     if (spec.fields) {
       return {
+        ...spec,
         fields: Object.fromEntries(
           Object.entries(spec.fields).map(([key, field]) => [
             key,

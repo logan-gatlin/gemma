@@ -162,7 +162,6 @@ pub(super) fn action(
             MouseButton::Left,
             cx.listener(move |this, _, window, cx| {
                 cx.stop_propagation();
-                this.action_error = None;
                 this.controls.entry = None;
                 click(this, window, cx);
                 cx.notify();
@@ -192,7 +191,7 @@ impl Editor {
         self.hovered_port = None;
         self.hovered_wire = None;
         self.inspector = None;
-        self.action_error = None;
+        self.remark = None;
         self.stash.shut();
     }
 
@@ -314,7 +313,6 @@ impl Editor {
             open.rates = None;
             open.at = Some(Item::Rate);
         }
-        self.action_error = None;
     }
 
     fn submit_simulation_hz(&mut self, window: &mut Window, cx: &mut Context<Self>) {

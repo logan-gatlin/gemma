@@ -82,8 +82,8 @@ export function variadic(shape, options = {}) {
   return { variadic: shape, ...options };
 }
 
-export function struct(fields) {
-  return { fields };
+export function struct(fields, name) {
+  return name === undefined ? { fields } : { fields, name };
 }
 export function tuple(...items) {
   return { tuple: items };
@@ -143,7 +143,7 @@ export function mapLength(shape, transform) {
 export function transform(dimensions) {
   if (dimensions !== 2 && dimensions !== 3) throw RangeError("A transform has 2 or 3 dimensions");
   const names = ["x", "y", "z"].slice(0, dimensions);
-  return struct(Object.fromEntries([...names, "origin"].map(name => [name, vector(dimensions)])));
+  return struct(Object.fromEntries([...names, "origin"].map(name => [name, vector(dimensions)])), dimensions + "D transform");
 }
 
 export const transforms = (() => {

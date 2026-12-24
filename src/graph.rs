@@ -347,7 +347,9 @@ pub(crate) fn finite_feedback(outputs: &Ports) -> bool {
             Shape::Array { items, .. } | Shape::Optional { optional: items } => {
                 fits(items, depth - 1, left)
             }
-            Shape::Record { fields } | Shape::Mesh { mesh: fields } => fields.values().all(visit),
+            Shape::Record { fields, .. } | Shape::Mesh { mesh: fields } => {
+                fields.values().all(visit)
+            }
             Shape::Tuple { tuple } | Shape::Union { union: tuple } => tuple.iter().all(visit),
             _ => true,
         }

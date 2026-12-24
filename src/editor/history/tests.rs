@@ -120,7 +120,7 @@ impl Desk {
             self.positions.retain(|id, _| known.contains_key(id));
             self.order.retain(|id| known.contains_key(id));
         }
-        self.error = self.worker.receive(reply).err();
+        self.error = self.worker.receive(reply).err().map(String::from);
         let known = &self.worker.snapshot.interfaces;
         if let Some(trip) = trip {
             let cards = Cards {

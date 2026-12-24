@@ -3,9 +3,8 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use gemma::{Connection, Endpoint, Graph, InputGroup, Node, NodeGroup, Values};
 use serde::{Deserialize, Serialize};
 
-use super::{Document, describe, fit::trim};
+use super::{Document, NODE_GONE, Refusal, fit::trim};
 
-pub(super) const MISSING: &str = "That node is gone.";
 const BATCHES: usize = 100;
 
 #[derive(Clone)]
@@ -82,13 +81,13 @@ impl Document {
         node: &mut Node,
         id: &str,
         wires: &[Connection],
-    ) -> Result<(), String> {
+    ) -> Result<(), Refusal> {
         let mut fitted = node.clone();
-        trim(&mut self.live, &mut fitted).map_err(describe)?;
-        let spec = self.live.preview_node(&fitted, Default::default());
-        let spec = spec.map_err(describe)?;
+        let spec = trim(&mut self.live, &mut fitted)
+            .and_then(|()| self.live.preview_node(&fitted, Default::default()));
+        let spec = spec.map_err(|error| self.failure(error))?;
         let old = self.graph.nodes.iter().find(|old| old.id == id);
-        let old = old.ok_or(MISSING)?;
+        let old = old.ok_or(NODE_GONE)?;
         for (prefix, group) in &spec.variadic {
             if group.items.is_none() {
                 continue;
@@ -112,11 +111,11 @@ impl Document {
         Ok(())
     }
 
-    pub fn reset(&mut self, ids: &[String]) -> Result<(), String> {
+    pub fn reset(&mut self, ids: &[String]) -> Result<(), Refusal> {
         let mut graph = self.graph.clone();
         for id in ids {
             let mut nodes = graph.nodes.iter_mut();
-            let node = nodes.find(|node| node.id == *id).ok_or(MISSING)?;
+            let node = nodes.find(|node| node.id == *id).ok_or(NODE_GONE)?;
             let mut fresh = setup(id, &node.kind);
             self.keep_wired(&mut fresh, id, &graph.connections)?;
             *node = fresh;
@@ -129,11 +128,11 @@ impl Document {
         mut clip: Graph,
         main: &str,
         id: &str,
-    ) -> Result<HashMap<String, String>, String> {
+    ) -> Result<HashMap<String, String>, Refusal> {
         let kind = |graph: &Graph, id: &str| {
             let mut nodes = graph.nodes.iter();
             let node = nodes.find(|node| node.id == id);
-            node.map(|node| node.kind.clone()).ok_or(MISSING)
+            node.map(|node| node.kind.clone()).ok_or(NODE_GONE)
         };
         if kind(&self.graph, id)? != kind(&clip, main)? {
             return Err("This variant belongs to another node.".into());
@@ -147,7 +146,7 @@ impl Document {
         let displaced = here.filter(|wire| wire.to.node == id && brings(&wire.to.port));
         let displaced: Vec<_> = displaced.cloned().collect();
         let mut nodes = clip.nodes.iter_mut();
-        let node = nodes.find(|node| node.id == main).ok_or(MISSING)?;
+        let node = nodes.find(|node| node.id == main).ok_or(NODE_GONE)?;
         self.keep_wired(node, id, &graph.connections)?;
         let canvas = self.routes().home(id).map(str::to_owned);
         if !clip.retained_types.contains_key(main)
@@ -394,7 +393,7 @@ mod tests {
             mine,
             [
                 format!("{new}.color > mix-3.in1"),
-                format!("{group}/in.color > mix-3.in0"),
+                format!("{group}/in.Color > mix-3.in0"),
                 format!("mix-3.mean > {next}.in0"),
             ]
         );

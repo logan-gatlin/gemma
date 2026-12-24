@@ -5,7 +5,7 @@ import { surfacePoints } from "./surface.js";
 
 const { abs, floor, hypot, log2, max, min } = Math;
 
-export const Pieces = array(struct({ face: number(), size: vector(2), drawing: drawing() }));
+export const Pieces = array(struct({ face: number(), size: vector(2), drawing: drawing() }, "drawing piece"));
 
 const along = ([a, b, c, d], [x, y]) => [a * x + c * y, b * x + d * y];
 export const at = (map, point) => along(map, point).map((n, i) => n + map[4 + i]);

@@ -753,12 +753,6 @@ impl Editor {
         matches!(self.drag, Some(Drag::Control(_))) || self.controls.sliding.is_some()
     }
 
-    pub(super) fn dismiss_error(&mut self, cx: &mut Context<Self>) {
-        if self.action_error.take().is_some() {
-            self.redraw(cx);
-        }
-    }
-
     fn drag_color(&mut self, target: &Target, color: Hsv, press: std::time::Instant) {
         if color.value == 0. {
             self.controls.dark.insert(target.clone(), color);
@@ -939,7 +933,7 @@ impl Editor {
             }
             Some(Err(error)) => {
                 self.files.refuse(error);
-                self.action_error = Some((self.pointer, error.into()));
+                self.refuse(error);
             }
             None => {}
         }
@@ -970,7 +964,7 @@ impl Editor {
                 if let Some(text) = cx.read_from_clipboard().and_then(|s| s.text())
                     && let Err(error) = entry.insert(&text, true)
                 {
-                    self.action_error = Some((self.pointer, error.into()));
+                    self.refuse(error);
                 }
                 return true;
             }
@@ -1007,7 +1001,7 @@ impl Editor {
                     .or_else(|| (key.chars().count() == 1).then_some(key))
                     && let Err(error) = entry.insert(text, false)
                 {
-                    self.action_error = Some((self.pointer, error.into()));
+                    self.refuse(error);
                 }
             }
         }

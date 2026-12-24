@@ -5,7 +5,7 @@ const range = vector(2);
 const type = array(struct({
   id: string(), index: number(), order: number(), position: vector(2), drawing: drawing(),
   text: string(), characters: range, words: range, lines: range,
-}));
+}, "text element"));
 export const pieces = () => type;
 
 const { PI, cos, max, min, round, sin } = Math;

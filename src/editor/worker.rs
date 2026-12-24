@@ -21,7 +21,7 @@ use super::{
     clipboard::{Paste, Pasted},
     controls::NumberDraft,
     display::Display,
-    document::{Batch, Brought, Document, Loose},
+    document::{Batch, Brought, Document, Loose, Refusal},
     groups::Inside,
     history::{Parts, Way},
     packages::Action,
@@ -273,7 +273,7 @@ pub enum Reply {
         faces: BTreeMap<String, Arc<Display>>,
         port: Option<Box<Endpoint>>,
         note: Option<String>,
-        error: Option<String>,
+        error: Option<Refusal>,
     },
     Layout {
         result: Result<Previews, String>,
@@ -379,7 +379,7 @@ fn evaluate(doc: &mut Document, catalog: &mut Catalog, edit: Edit) -> Reply {
     let before = passing.then(|| catalog.entries.clone());
     let mut changed = false;
     let mut package = None;
-    let result = match edit {
+    let result: Result<(), Refusal> = match edit {
         Edit::Package(action) => {
             let result = catalog.manage(&action);
             changed = matches!(action, Action::Move { .. }) && result.is_ok();
@@ -394,7 +394,7 @@ fn evaluate(doc: &mut Document, catalog: &mut Catalog, edit: Edit) -> Reply {
         }
         Edit::Publish(dest, source) => {
             changed = !matches!(dest, Destination::Text(_));
-            catalog.apply(doc, dest, source)
+            catalog.apply(doc, dest, source).map_err(Refusal::from)
         }
         Edit::Add(kind, _) | Edit::AddTo(_, kind, _) | Edit::Swap(_, kind, _)
             if !catalog.entries.get(&kind).is_some_and(|t| t.listed) =>
@@ -403,22 +403,27 @@ fn evaluate(doc: &mut Document, catalog: &mut Catalog, edit: Edit) -> Reply {
         }
         Edit::Add(kind, p) => catalog
             .bring(doc, &kind)
+            .map_err(Refusal::from)
             .and_then(|kind| doc.add(&kind))
             .map(|id| added = Some((id, p))),
         Edit::AddTo(group, kind, p) => catalog
             .bring(doc, &kind)
+            .map_err(Refusal::from)
             .and_then(|kind| doc.add_to(Some(&group), &kind))
             .map(|id| added = Some((id, p))),
         Edit::Swap(id, kind, p) => catalog
             .bring(doc, &kind)
+            .map_err(Refusal::from)
             .and_then(|kind| doc.swap(&id, &kind))
             .map(|id| added = Some((id, p))),
         Edit::Paste(paste) => paste
             .make(doc, catalog)
-            .map(|new| pasted = Some(Box::new(new))),
+            .map(|new| pasted = Some(Box::new(new)))
+            .map_err(Refusal::from),
         Edit::Fit(fit) => fit
             .make(doc, catalog)
-            .map(|new| fitted = Some(Box::new(new))),
+            .map(|new| fitted = Some(Box::new(new)))
+            .map_err(Refusal::from),
         Edit::Reset(ids) => doc.reset(&ids),
         Edit::Delete(ids) => doc.delete(&ids),
         Edit::Connect(WireSource::Output(from), to) => doc.connect(from, to),
@@ -437,9 +442,9 @@ fn evaluate(doc: &mut Document, catalog: &mut Catalog, edit: Edit) -> Reply {
         Edit::Action { id, name, event } => doc
             .live
             .ui_action(&id, &name, &event)
-            .map_err(|e| match e {
-                gemma::Error::Execution(message) if number => message,
-                e => e.to_string(),
+            .map_err(|error| Refusal {
+                cards: vec![id.clone()],
+                ..doc.failure(error)
             })
             .and_then(|values| {
                 if values.is_empty()
@@ -456,7 +461,7 @@ fn evaluate(doc: &mut Document, catalog: &mut Catalog, edit: Edit) -> Reply {
         Edit::Travel(way, parts) => parts
             .map_or(Ok(vec![]), |parts| parts.restore(doc, catalog))
             .map(|settings| checked = settings)
-            .map_err(|error| format!("Could not {}. {error}", way.name().to_lowercase())),
+            .map_err(|error| format!("Could not {}. {error}", way.name().to_lowercase()).into()),
     };
     changed &= result.is_ok();
     if let Some(before) = before {
@@ -852,7 +857,7 @@ fn serve(
                         .send(Box::new(move |painter| {
                             let (controls, error) = match pending(painter) {
                                 Ok(controls) => (controls, None),
-                                Err(error) => (Previews::default(), Some(error)),
+                                Err(error) => (Previews::default(), Some(error.into())),
                             };
                             Some(Reply::Edited {
                                 package: None,
@@ -1761,7 +1766,7 @@ impl Worker {
             }
     }
 
-    pub fn receive(&mut self, reply: Reply) -> Result<(), String> {
+    pub fn receive(&mut self, reply: Reply) -> Result<(), Refusal> {
         if self.obsolete(&reply) {
             self.stale_preview = false;
             if matches!(reply, Reply::Layout { .. }) {
@@ -2337,7 +2342,7 @@ mod tests {
             worker: &mut Worker,
             events: &mut asynchronous::UnboundedReceiver<Reply>,
             edit: Edit,
-        ) -> (Option<(String, Pos)>, Option<Endpoint>, Option<String>) {
+        ) -> (Option<(String, Pos)>, Option<Endpoint>, Option<Refusal>) {
             worker.queue(edit);
             loop {
                 worker.request(vec!["mix-3".into()], None);
@@ -2384,11 +2389,11 @@ mod tests {
 
         let inlet = "group-4/in".to_owned();
         let (_, new, _) = edit(&mut worker, &mut events, Edit::AddPort(inlet.clone())).await;
-        assert_eq!(new, Some(port(&inlet, "input")));
-        let taken = Edit::RenamePort(port(&inlet, "input"), "color".into());
+        assert_eq!(new, Some(port(&inlet, "Input")));
+        let taken = Edit::RenamePort(port(&inlet, "Input"), "Color".into());
         let (.., error) = edit(&mut worker, &mut events, taken).await;
-        assert!(error.unwrap().contains("color"));
-        let name = Edit::RenamePort(port(&inlet, "input"), "Glow".into());
+        assert!(error.unwrap().text.contains("Color"));
+        let name = Edit::RenamePort(port(&inlet, "Input"), "Glow".into());
         assert_eq!(
             edit(&mut worker, &mut events, name).await,
             Default::default()
@@ -2406,7 +2411,7 @@ mod tests {
         worker.receive(next(&mut events).await).unwrap();
         assert_eq!(worker.snapshot.graph, graph);
         assert_eq!(graph.groups[0].name, "Warm mix");
-        assert_eq!(graph.groups[0].inputs, ["color", "Glow"]);
+        assert_eq!(graph.groups[0].inputs, ["Color", "Glow"]);
         drain(&mut worker, &mut events, &mix).await;
         assert_eq!(mean(&worker), before);
         let (gone, ..) = edit(&mut worker, &mut events, Edit::Ungroup("group-4".into())).await;
@@ -3350,10 +3355,10 @@ mod tests {
             }),
         );
         let error = worker.receive(next(&mut events).await).unwrap_err();
-        assert_eq!(error, "Enter a time, for example 250ms or 1.5s.");
+        assert_eq!(error.text, "Enter a time, for example 250ms or 1.5s.");
         worker.action("n", "invalid", serde_json::json!({}));
         let error = worker.receive(next(&mut events).await).unwrap_err();
-        assert!(error.contains("count"), "{error}");
+        assert!(error.text.contains("count"), "{error:?}");
         drain(&mut worker, &mut events, &ids).await;
         assert_eq!(worker.snapshot.interfaces["n"].config["count"], 3);
     }
@@ -4206,7 +4211,7 @@ mod tests {
         }
         assert_eq!(worker.scrub_readout(&field).unwrap().value, 0.001);
         let error = worker.receive(next(&mut events).await).unwrap_err();
-        assert!(error.contains("timed out"), "{error}");
+        assert!(error.text.contains("timed out"), "{error:?}");
         assert_eq!(worker.scrub_readout(&field).unwrap().value, 0.001);
         drain(&mut worker, &mut events, &ids).await;
         assert!(worker.scrub_readout(&field).is_none());
@@ -4543,7 +4548,7 @@ mod tests {
         let refused = next_from_graph(&mut worker, &mut events).await;
         worker.scrub_field("mix-3", "weights", share(0.2), press);
         let error = worker.receive(refused).unwrap_err();
-        assert!(error.contains("non-negative weights"), "{error}");
+        assert!(error.text.contains("non-negative weights"), "{error:?}");
         for _ in 0..2 {
             assert_eq!(
                 worker.snapshot.interfaces["mix-3"].config["weights"],
@@ -4562,7 +4567,7 @@ mod tests {
         worker.request(vec![], None);
         worker.set_field("color-1", "color", serde_json::json!([0.95, 0.35, 0.25]));
         let error = worker.receive(next(&mut events).await).unwrap_err();
-        assert!(error.contains("non-negative weights"), "{error}");
+        assert!(error.text.contains("non-negative weights"), "{error:?}");
         assert_eq!(
             worker.snapshot.interfaces["mix-3"].config["weights"],
             serde_json::json!({})

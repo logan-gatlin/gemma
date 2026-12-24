@@ -159,7 +159,7 @@ impl Editor {
         println!("{}", serde_json::to_string(&take).unwrap());
         film.phase = Phase::Loading;
         film.since = Instant::now();
-        self.action_error = None;
+        self.remark = None;
         if take.size.is_none() && self.worker.workspace_error.is_none() {
             return false;
         }
@@ -238,9 +238,7 @@ impl Editor {
         .into_iter()
         .filter_map(|(what, error)| Some(format!("{what}: {}", explain(error.as_ref()?))))
         .collect();
-        if let Some((_, error)) = &self.action_error {
-            problems.push(explain(error));
-        }
+        problems.extend(self.remark.iter().map(|remark| explain(&remark.text)));
         let subject = self.film.as_ref().expect("a film").subject();
         for node in &worker.snapshot.graph.nodes {
             let Some(definition) = worker.library.get(&node.kind) else {
