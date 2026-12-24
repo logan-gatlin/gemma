@@ -1,7 +1,7 @@
 export default (api) => {
   "use strict";
-  const { fail, freezeTree, resolve, wall, place, texture, program, makeHelper } = api;
-  const { closeSync, openSync, readSync, unlinkSync } = process.getBuiltinModule("node:fs");
+  const { fail, freezeTree, resolve, wall, place, texture, program, sharing, makeHelper } = api;
+  const { closeSync } = process.getBuiltinModule("node:fs");
   const ROW = 8192, NEAR = 0.001, IDLE = 3000, PATIENCE = 90_000;
   const MISSING = "FFmpeg 9 was not found on this computer";
   const ALONE = "Gemma's program for films, gemma-film, is missing";
@@ -48,10 +48,9 @@ export default (api) => {
         reader.error = error;
       } else if (facts) {
         reader.facts = freezeTree(facts);
-        Object.assign(reader, { ring: openSync(ring, "r"), size, slots });
+        Object.assign(reader, { ring: sharing.open(ring), size, slots });
         if (patient) reader.shown = undefined;
         if (!reader.shown) reader.face = reader.facts;
-        try { unlinkSync(ring); } catch {}
       } else {
         reader.held.set(slot, [from, to]);
         if (reader.shown?.film !== film) Object.assign(reader, { shown: undefined, face: reader.facts });
@@ -74,12 +73,8 @@ export default (api) => {
   }
 
   function load(reader, slot) {
-    const data = new Uint8Array(reader.size), start = slot * reader.size;
-    for (let at = 0; at < data.length;) {
-      const count = readSync(reader.ring, data, at, data.length - at, start + at);
-      if (!count) throw "The pictures of this film are gone";
-      at += count;
-    }
+    const { ring: file, size } = reader, data = sharing.read({ file, at: slot * size, size });
+    if (!data) throw "The pictures of this film are gone";
     return texture(ROW, data.length / ROW, data);
   }
 
@@ -121,7 +116,7 @@ export default (api) => {
   }
 
   function find(path) {
-    if (typeof path !== "string" || !path) fail("openFilm", "expected the path of a film");
+    if (typeof path !== "string" || !path.trim()) fail("openFilm", "expected the path of a film");
     const spot = place() ?? fail("openFilm", "only execute can open a film, and not in the background");
     const file = resolve(path), key = JSON.stringify([spot, file]);
     let reader = readers.get(key);

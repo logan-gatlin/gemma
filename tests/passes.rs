@@ -4,7 +4,7 @@ use crate::{
 };
 use gemma::{Engine, Graph, LiveGraph, MediaBuffer, Presenter, Verdict};
 use serde_json::{Value, json};
-use std::{task::Poll, time::Duration};
+use std::{fs::File, os::unix::fs::FileExt, path::Path, task::Poll, time::Duration};
 
 const FLAT: &str = "
     import { pass } from 'ROOT/libraries/graphics/pass.js';
@@ -598,4 +598,91 @@ async fn a_node_on_its_own_thread_waits_there_for_a_picture_of_the_card() {
         !errors.contains_key("good") && errors["bad"].contains("torn"),
         "{errors:?}"
     );
+}
+
+struct Window(File);
+
+impl Window {
+    fn open(path: &Path) -> Self {
+        let file = File::options().read(true).write(true).open(path).unwrap();
+        std::fs::remove_file(path).unwrap();
+        Self(file)
+    }
+
+    fn ask(&self, turn: i32) {
+        self.0.write_all_at(&turn.to_ne_bytes(), 0).unwrap();
+    }
+
+    fn read(&self, number: i32) -> Option<[u8; 64]> {
+        let newest = || {
+            let mut cell = [0; 4];
+            self.0.read_exact_at(&mut cell, 4).unwrap();
+            i32::from_ne_bytes(cell)
+        };
+        until(|| newest() / 4 == number);
+        let place = newest() as u64 % 4;
+        (place < 3).then(|| {
+            let mut pixels = [0; 64];
+            self.0.read_exact_at(&mut pixels, 64 + 64 * place).unwrap();
+            pixels
+        })
+    }
+}
+
+#[tokio::test]
+async fn a_window_gets_the_newest_whole_picture_once_it_asks() {
+    let Some(mut engine) = library().await else {
+        return;
+    };
+    engine
+        .register("screen", library_node("screen"))
+        .await
+        .unwrap();
+    let from = |kind: &str, config: Value| {
+        let picture = json!({"id": "picture", "kind": kind, "config": config});
+        graph(
+            json!([picture, {"id": "screen", "kind": "screen"}]),
+            &[("picture:image", "screen:image")],
+        )
+    };
+    let showing = |color: Value| from("flat", json!({ "color": color }));
+    let framed =
+        |color: [u8; 4]| Some([[0, 0, 0, 255], color, color, [0, 0, 0, 255]].map(|c| [c; 4]));
+    let mut live = engine.live(&showing(json!([1, 0, 0, 1]))).unwrap();
+    let size = json!({"screen": {"width": 4, "height": 4}});
+    let window = Window::open(&live.windows(&size).unwrap()["screen"]);
+    let read = |number| {
+        window.read(number).map(|pixels| {
+            let pixels = pixels.as_chunks::<4>().0;
+            [0, 1, 2, 3].map(|row| [0, 1, 2, 3].map(|x| pixels[4 * row + x]))
+        })
+    };
+    assert_eq!(read(1), framed([255, 0, 0, 255]));
+    for color in [json!([0, 1, 0, 1]), json!([0, 0, 0.0331, 0.5])] {
+        live.update(&showing(color)).unwrap();
+        live.refresh(&[]).unwrap();
+    }
+    window.ask(1);
+    assert_eq!(read(2), framed([0, 0, 51, 255]));
+    window.ask(2);
+    for (broken, node) in [
+        (from("torn", json!({})), "screen"),
+        (showing(json!("red")), "picture"),
+    ] {
+        until(|| {
+            live.update(&broken).unwrap();
+            live.refresh(&["screen".into()]).unwrap();
+            live.errors().keys().eq([node])
+        });
+    }
+    live.update(&showing(json!([0, 1, 1, 1]))).unwrap();
+    live.refresh(&[]).unwrap();
+    assert_eq!(read(3), framed([0, 255, 255, 255]));
+    live.update(&showing(Value::Null)).unwrap();
+    live.refresh(&[]).unwrap();
+    window.ask(3);
+    assert_eq!(read(4), None);
+    assert!(live.windows(&size).unwrap().is_empty());
+    assert!(live.windows(&json!({})).unwrap().is_empty());
+    assert_eq!(live.windows(&size).unwrap().len(), 1);
 }

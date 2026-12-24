@@ -120,6 +120,17 @@ pub(super) fn question(
         .child(buttons().children(answers))
 }
 
+pub(super) fn answered(key: &str, at: &mut usize, count: usize) -> Option<usize> {
+    match key {
+        "escape" => return Some(0),
+        "enter" | "return" | "space" => return Some(*at),
+        "up" | "left" => *at = (*at + count - 1) % count,
+        "down" | "right" => *at = (*at + 1) % count,
+        _ => {}
+    }
+    None
+}
+
 pub(super) fn answer(button: Div, marked: bool, loses: bool) -> Div {
     button
         .border_1()

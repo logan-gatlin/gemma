@@ -19,7 +19,7 @@ use indexmap::IndexMap;
 
 pub use graph::{
     Connection, DEFAULT_SIMULATION_HZ, Endpoint, Graph, GraphError, InputGroup, MAX_SIMULATION_HZ,
-    Node, NodeGroup, Place, Routes,
+    Node, NodeGroup, Place, Routes, Settings,
 };
 pub use runtime::{
     CompiledGraph, DisplayFrame, Engine, Error, Housing, LiveGraph, MediaBuffer, Metadata, Picture,
@@ -30,6 +30,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 pub type Values = IndexMap<String, Value>;
+pub type Interfaces = std::collections::BTreeMap<String, std::sync::Arc<Interface>>;
 pub type Ports = IndexMap<String, Shape>;
 pub type Config = Values;
 

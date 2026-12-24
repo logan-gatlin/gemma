@@ -130,7 +130,7 @@ async fn every_layout_is_exact_and_centered_on_its_position() {
     let mut engine = library().await;
     let mut make = |config: Value| distribute(&mut engine, config, json!({}));
 
-    let line = make(json!({"layout":"Line"}));
+    let line = make(json!({"layout":"Line","spacing":[100, 100]}));
     assert_eq!(
         line[1],
         json!({"id":"1","order":1,"index":0.25,"position":[-100, 0, 0],"rotation":[0, 0, 0]})
@@ -147,7 +147,7 @@ async fn every_layout_is_exact_and_centered_on_its_position() {
     let even = make(json!({"layout":"Line","count":4,"spacing":[30, 7],"position":[10, 20, 30]}));
     let expected = json!([[-35, 20, 30], [-5, 20, 30], [25, 20, 30], [55, 20, 30]]);
     assert_eq!(each(&even, "position"), expected);
-    let up = make(json!({"layout":"Line","count":3,"angle":90}));
+    let up = make(json!({"layout":"Line","count":3,"angle":90,"spacing":[100, 100]}));
     assert_eq!(
         each(&up, "position"),
         json!([[0, -100, 0], [0, 0, 0], [0, 100, 0]])
@@ -327,7 +327,11 @@ async fn a_layout_without_an_answer_says_why() {
         let elements = distribute(&mut engine, config.clone(), inputs);
         assert_eq!(elements.as_array().unwrap().len(), count, "{config}");
     }
-    let short = distribute(&mut engine, json!({"count":2}), json!({"items":[1, 2, 3]}));
+    let short = distribute(
+        &mut engine,
+        json!({"count":2,"spacing":[100, 100]}),
+        json!({"items":[1, 2, 3]}),
+    );
     assert_eq!(short[2]["position"], json!([-50, -50, 0]));
     let one = distribute(&mut engine, json!({"count":1,"rows":1}), json!({}));
     let expected =
@@ -354,6 +358,32 @@ async fn a_layout_without_an_answer_says_why() {
         let out = distribute(&mut engine, json!({"layout":layout}), json!({(key):null}));
         assert!(out.is_array(), "{layout} {key}");
     }
+}
+
+#[tokio::test]
+async fn scattered_places_cover_a_shape_evenly_and_stand_on_it() {
+    probe(
+        r#"
+        const square = (left, size) => g.polyline([[left, 0], [left + size, 0], [left + size, size], [left, size]], true);
+        const guide = { contours: [square(0, 10), square(20, 20), g.polyline([[24, 4], [24, 16], [36, 16], [36, 4]], true)] };
+        const flat = make({ layout: "Scatter", guide, count: 4000 }), inside = ([x, y], left, size) => x >= left && x <= left + size && y >= 0 && y <= size;
+        const small = flat.filter(({ position }) => inside(position, 0, 10)).length / 4000;
+        expect(flat.every(({ position: p }) => inside(p, 0, 10) || inside(p, 20, 20) && !(p[0] > 24.1 && p[0] < 35.9 && p[1] > 4.1 && p[1] < 15.9)));
+        expect(abs(small - 100 / 356) < 0.03, small);
+        expect(near(make({ layout: "Scatter", guide, count: 3 }).flatMap(place => place.position), flat.slice(0, 3).flatMap(place => place.position)));
+        expect(!near(make({ layout: "Scatter", guide, count: 1, seed: 1 })[0].position, flat[0].position));
+        for (const [plane, out] of [["Wall", [0, 0, 1]], ["Floor", [0, 1, 0]]]) {
+            const placed = make({ layout: "Scatter", guide: solid(), count: 200, plane }), sides = new Set();
+            for (const { position, rotation } of placed) {
+                const way = turned(rotation, out), side = position.findIndex(n => abs(abs(n) - 0.5) < 1e-6);
+                sides.add(side + 3 * (position[side] > 0));
+                expect(side >= 0 && near(way, [0, 1, 2].map(k => k === side ? 2 * position[k] : 0), 1e-6), plane, position, way);
+            }
+            expect(sides.size === 6, plane, [...sides]);
+        }
+        "#,
+    )
+    .await;
 }
 
 #[tokio::test]

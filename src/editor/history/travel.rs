@@ -1,5 +1,8 @@
-use super::{Cards, Changes, History, State, Trip, View, Way};
-use crate::editor::*;
+use super::{Aside, Cards, Changes, History, State, Trip, View, Way};
+use crate::editor::{
+    catalog::{Rewrite, node_at},
+    *,
+};
 
 pub(in crate::editor) struct Landing {
     trip: Trip,
@@ -26,6 +29,8 @@ impl Editor {
             placed: &self.placed,
             order: &self.order,
             closed: &self.controls.closed,
+            worn: &self.stash.worn,
+            film: self.lasting,
             moving: moving.or(held),
         };
         let result = act(&mut history, &view);
@@ -68,8 +73,24 @@ impl Editor {
         });
     }
 
-    pub(in crate::editor) fn record_edit(&mut self, next: &worker::Snapshot) {
-        self.with_history(None, |history, view| history.record_edit(next, view));
+    pub(in crate::editor) fn record_edit(
+        &mut self,
+        next: &worker::Snapshot,
+        code: Option<&Rewrite>,
+    ) {
+        self.with_history(None, |history, view| history.record_edit(next, code, view));
+    }
+
+    pub(in crate::editor) fn record_title(&mut self, from: String, to: String) {
+        let step = self.worker.begin_step();
+        let aside = Aside {
+            title: Some([to, from]),
+            ..Aside::default()
+        };
+        self.with_history(None, |history, view| {
+            let before = history.state(view);
+            history.record_with(step, "rename project", before, aside);
+        });
     }
 
     pub(in crate::editor) fn before_file(&mut self) -> Former {
@@ -120,12 +141,20 @@ impl Editor {
         self.worker.queue(Edit::Travel(way, None));
     }
 
-    pub(in crate::editor) fn depart(&mut self) {
+    pub(in crate::editor) fn depart(&mut self, cx: &mut Context<Self>) {
         while let Some(way) = self.worker.departs() {
             let goal = self.with_history(None, |history, view| {
                 let now = history.state(view);
                 history.depart(way, now)
             });
+            if let Some([from, to]) = self.history.renames() {
+                self.history.arrive(true, None);
+                self.worker.send_to(None);
+                if self.file().map(projects::title) == Some(from) {
+                    return self.rename_file(to, false, cx);
+                }
+                continue;
+            }
             let found = goal.is_some();
             self.worker.send_to(goal);
             if found {
@@ -134,9 +163,20 @@ impl Editor {
         }
     }
 
-    pub(in crate::editor) fn arrive(&mut self, there: bool) -> Option<Landing> {
-        let trip = self.history.arrive(there)?;
-        let changes = trip.changes();
+    pub(in crate::editor) fn arrive(
+        &mut self,
+        there: bool,
+        code: Option<&Rewrite>,
+    ) -> Option<Landing> {
+        let trip = self.history.arrive(there, code)?;
+        let mut changes = trip.changes();
+        let now = &self.worker.snapshot;
+        let kind = code.and_then(|code| node_at(&self.worker.library, &now.project, &code.path));
+        if let Some((kind, _)) = kind {
+            let nodes = now.graph.nodes.iter().filter(|node| node.kind == *kind);
+            let nodes = nodes.filter(|node| !changes.gone.contains(&node.id));
+            changes.cards.extend(nodes.map(|node| node.id.clone()));
+        }
         let routes = &self.worker.snapshot.routes;
         let left = changes.gone.iter();
         let left = left.map(|id| routes.home(id).map(str::to_owned)).collect();
@@ -154,6 +194,8 @@ impl Editor {
             placed: &mut self.placed,
             order: &mut self.order,
             closed: &mut self.controls.closed,
+            worn: &mut self.stash.worn,
+            film: &mut self.lasting,
         };
         landing.trip.place(known, self.history.origin, cards);
         let changes = &landing.changes;
@@ -173,7 +215,14 @@ impl Editor {
         }
     }
 
-    pub(in crate::editor) fn show_trip(&mut self, landing: Landing) {
+    pub(in crate::editor) fn show_trip(&mut self, landing: Landing, cx: &mut Context<Self>) {
+        if landing.trip.from.film != landing.trip.to.film {
+            self.say(
+                None,
+                format!("Films last {} s again.", self.film_length()),
+                cx,
+            );
+        }
         let Changes {
             cards,
             ends,
@@ -208,7 +257,10 @@ impl Editor {
             ids.into_iter().filter(|id| self.here(id)).collect()
         };
         let (cards, ends) = (here(cards), here(ends));
-        self.look_at(if cards.is_empty() { &ends } else { &cards });
+        match landing.trip.aside.camera {
+            Some([from, to]) if from == self.destination() => self.move_view(to),
+            _ => self.look_at(if cards.is_empty() { &ends } else { &cards }),
+        }
         if !cards.is_empty() {
             self.selected_wire = None;
             self.selected = cards;

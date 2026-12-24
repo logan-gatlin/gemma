@@ -277,10 +277,14 @@ export default (api) => {
           !!samples.get(id)?.played));
     }
 
-    glance(id) {
+    watch(ids) {
       const state = { ...this.state };
-      this.observe(state, false, this.demand([id]));
-      return state.observed.get(id);
+      this.observe(state, false, this.demand(ids));
+      return state.observed;
+    }
+
+    glance(id) {
+      return this.watch([id]).get(id);
     }
 
     advance(seconds, { requested, strict = false, limit = Infinity, skip = false, leap = false,

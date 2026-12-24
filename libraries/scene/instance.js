@@ -4,12 +4,11 @@ import { copied, copiesOf, geometryOf, holds, isMesh } from "./copies.js";
 import { flatScreen, lookAround, solidScreen } from "./copies-screen.js";
 import { angles, home } from "./orbit.js";
 import { spot, spots } from "./places.js";
-import { portrait, width } from "./portrait.js";
-import { reading } from "./rows.js";
+import { portrait } from "./portrait.js";
 import { previewBox } from "./primitives.js";
 import { objectShape, placement } from "./shapes.js";
 
-const sampleGrid = Array.from({ length: 9 }, (_, i) => [(i % 3 - 1) * 1.6, 0, (Math.floor(i / 3) - 1) * 1.6]);
+const sampleGrid = Array.from({ length: 9 }, (_, i) => [(i % 3 - 1) * 160, 0, (Math.floor(i / 3) - 1) * 160]);
 
 const thingsOf = value => Array.isArray(value) ? value : [value];
 function kindOf(value) {
@@ -46,7 +45,7 @@ export default {
   display(context) {
     const { config: { held }, ports, report, error } = context, preview = !ports.original.connected && !ports.elements.connected;
     const flat = !!ports.original.shape?.fields?.layers;
-    const told = (key, text) => ui.ports(reading(ports[key].value ? text(ports[key].value) : "—", !!ports[key].value, width), { input: key });
+    const told = (key, text) => ui.ports(ui.readout(ports[key].value && text(ports[key].value)), { input: key });
     return [ui.column([
       told("original", kindOf),
       told("elements", ({ length }) => length === undefined ? "Transform" : plural(length, "place")),

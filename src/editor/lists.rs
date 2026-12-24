@@ -1,6 +1,6 @@
-use std::collections::{BTreeMap, HashMap};
+use std::collections::HashMap;
 
-use gemma::{Endpoint, Graph, Interface, Routes, Shape};
+use gemma::{Endpoint, Graph, Interfaces, Routes, Shape};
 
 use super::display::Display;
 
@@ -14,7 +14,7 @@ struct List {
 pub struct Lists(HashMap<String, [HashMap<String, List>; 2]>);
 
 impl Lists {
-    pub fn new(graph: &Graph, interfaces: &BTreeMap<String, Interface>, routes: &Routes) -> Self {
+    pub fn new(graph: &Graph, interfaces: &Interfaces, routes: &Routes) -> Self {
         let mut all = Self::default();
         let sole = interfaces.iter().filter(|(_, spec)| spec.spread.is_empty());
         for (id, spec) in sole {

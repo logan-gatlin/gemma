@@ -186,7 +186,7 @@ export function row(context, { name, type, value: start, options, parts = types[
   const port = context.ports[name], { read } = types[type];
   if (!read || isPicture({ type })) {
     const { value } = port;
-    return ui.labelValue("", type in lists ? value && String(value.length) : instruments.extent(value, type in levels) ?? start?.toString());
+    return ui.readout(type in lists ? value && String(value.length) : instruments.extent(value, type in levels) ?? start?.toString());
   }
   if (type === "bool") return instruments.bank(name, [false, true]);
   if (type === "color") return instruments.colorField(context, name, { width: 264 });

@@ -31,7 +31,7 @@ fn vectorAt(p: vec2i, size: vec2f) -> vec3f {
   let pixel = vec2i(old * size);
   let expected = dot(view.previousForward, back.xyz - view.previousEye);
   let error = abs(textureLoad(oldDepth, pixel, 0).x - expected);
-  let valid = u32(textureLoad(oldIDs, pixel, 0).x) == id && error <= max(1e-4, expected * 0.01);
+  let valid = u32(textureLoad(oldIDs, pixel, 0).x) == id && error <= max(1e-2, expected * 0.01);
   return vec3f((old - uv) * size, select(0.0, 1.0, valid));
 }
 @compute @workgroup_size(8,8)
@@ -89,8 +89,8 @@ export default {
       images: [depth, ids, last.depth, last.ids].map(levelsOf) });
   },
   display({ ports, output, error }) {
-    const map = key => ui.ports(ui.labelValue("", instruments.extent(ports[key].value, true)), { input: key });
-    const { connected, value } = ports.reset, motion = output("motion"), fault = motion ? mediaError(motion) : error;
+    const map = key => ui.ports(ui.readout(instruments.extent(ports[key].value, true)), { input: key });
+    const motion = output("motion"), fault = motion ? mediaError(motion) : error;
     const screen = fault || !motion ? instruments.picturePanel(motion, { fault })
       : ui.fixed(size.width, size.height, instruments.face(size.width, size.height, p => {
         finder(p, ports.camera.value, { ...size, under: view => p.picture(motion, view.left, view.top, view.w, view.h) });
@@ -99,8 +99,8 @@ export default {
       }));
     return [
       instruments.mount(screen, { camera: 77 - instruments.jack / 2, mesh: 77 + instruments.jack / 2 }, { motion: 77 }),
-      ui.column([map("depth"), map("ids"), ui.ports(ui.labelValue("", connected && value !== null ? value ? "On" : "Off" : null), { input: "reset" }),
-        ui.ports(ui.labelValue("", instruments.extent(output("known"))), { output: "known" })]),
+      ui.column([map("depth"), map("ids"), ui.readout(ui.input("reset")),
+        ui.ports(ui.readout(instruments.extent(output("known"))), { output: "known" })]),
     ];
   },
 };

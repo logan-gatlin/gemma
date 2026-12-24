@@ -1,4 +1,4 @@
-import { choice, color, gp, input, instruments, number, plural, role, ui, variadic, vector } from "@gemma/core";
+import { array, choice, color, gp, input, instruments, literal, number, plural, role, ui, union, variadic, vector } from "@gemma/core";
 import { board, clip, glass, picture, rescale, slats, squareRule, strip, view } from "./board.js";
 import { bounds, drawing, recall } from "./drawing.js";
 import { drop, places, rgba } from "./gradient.js";
@@ -50,7 +50,7 @@ export default {
   </svg>`,
   inputs: {
     path: path(),
-    fill: role("optional", variadic(color())),
+    fill: role("optional", variadic(color(), { items: "fill", min: 0 })),
     stroke: input(color(), [0, 0, 0]),
     width: input(number(), 8),
     dash: input(vector(2), [0, 0]),
@@ -59,12 +59,12 @@ export default {
   outputs: { drawing: drawing() },
   labels: { inputs: { offset: "Dash offset" } },
   config: {
-    gradient: "linear", linear: [-1, 0, 1, 0], radial: [0, 0, 1, 0], stops: {},
+    fill: [], gradient: "linear", linear: [-1, 0, 1, 0], radial: [0, 0, 1, 0], stops: {},
     cap: "butt", join: "miter", square: 100,
   },
   view: ["square"],
   validate: {
-    gradient: choice("linear", "radial"), linear: vector(4), radial: vector(4),
+    fill: array(union(color(), literal(null))), gradient: choice("linear", "radial"), linear: vector(4), radial: vector(4),
     stops: stops => !!stops && Object.values(stops).every(n => n >= 0 && n <= 1),
     cap: choice("butt", "round", "square"), join: choice("miter", "round", "bevel"), square: squareRule,
   },
@@ -111,7 +111,7 @@ export default {
     const { config, ports } = context, preview = !ports.path.connected, path = preview ? example : ports.path.value, names = fills(ports);
     const size = { ...sheet, square: config.square }, { at, scale } = view(size);
     const colors = names.map(name => ports[name].value && rgba(ports[name].value)), used = names.filter((_, i) => colors[i]);
-    const values = Object.fromEntries([...names, "stroke", "width", "dash", "offset"].map(key => [key, instruments.sample(context, key)]));
+    const values = Object.fromEntries([...names, "stroke", "width", "dash", "offset"].map(key => [key, ports[key].value]));
     const result = preview ? painted(path, config, values) : context.output("drawing");
     const open = !!path && !closed(path), graded = used.length > 1 && closed(path);
     const beads = [];
@@ -140,9 +140,8 @@ export default {
 
     return [ui.row([
       ui.column([
-        ui.ports(ui.labelValue("", preview || !path ? null : path.contours.length === 1 ? open ? "Open" : "Closed" : plural(path.contours.length, "contour")), { input: "path" }),
-        ...names.map((name, i) => ui.ports(open && colors[i] ? ui.field(slats()) : instruments.colorField(context, name), { input: name })),
-        instruments.addInput("fill"),
+        ui.ports(ui.readout(preview || !path ? null : path.contours.length === 1 ? open ? "Open" : "Closed" : plural(path.contours.length, "contour")), { input: "path" }),
+        instruments.colorList(context, "fill", { cover: color => open && color && slats() }),
         ui.ports(instruments.colorField(context, "stroke"), { input: "stroke" }),
         ui.number("width", { min: 0, step: 1 }),
         ui.vector("dash", ["Length", "Gap"], { min: 0, step: 1 }),

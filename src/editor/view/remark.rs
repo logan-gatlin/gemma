@@ -1,5 +1,5 @@
 use super::*;
-use crate::editor::{document::Refusal, stash::Note};
+use crate::editor::{document::Refusal, history::Way, stash::Note};
 use gpui::{AnyElement, Task};
 
 const SHOWN: Duration = Duration::from_secs(5);
@@ -10,6 +10,7 @@ pub(in crate::editor) struct Remark {
     pub note: Note,
     cards: Vec<String>,
     end: Option<Task<()>>,
+    step: Option<u64>,
 }
 
 impl Remark {
@@ -38,6 +39,7 @@ impl Editor {
             note: trace::message(&text).to_owned().into(),
             cards,
             end: None,
+            step: None,
         });
     }
 
@@ -51,20 +53,51 @@ impl Editor {
         let shown = SHOWN * if note.trashed.is_some() { 2 } else { 1 };
         let end = cx.spawn(async move |this, cx| {
             cx.background_executor().timer(shown).await;
-            let _ = this.update(cx, Self::dismiss_remark);
+            let _ = this.update(cx, Self::close_remark);
         });
         self.remark = Some(Remark {
             at: at.into(),
             note,
             cards: vec![],
             end: Some(end),
+            step: self.history.last(),
         });
     }
 
+    fn close_remark(&mut self, cx: &mut Context<Self>) {
+        self.remark = None;
+        cx.notify();
+    }
+
     pub(in crate::editor) fn dismiss_remark(&mut self, cx: &mut Context<Self>) {
-        if self.remark.take().is_some() {
+        if self.drop_remark() {
             cx.notify();
         }
+    }
+
+    pub(in crate::editor) fn drop_remark(&mut self) -> bool {
+        let gone = self.remark.take_if(|remark| remark.note.trashed.is_none());
+        gone.is_some()
+    }
+
+    fn take_back(&mut self, cx: &mut Context<Self>) {
+        if let Some(trashed) = self.remark.take().and_then(|remark| remark.note.trashed) {
+            self.commit_entry();
+            self.bring_back(trashed, cx);
+        }
+        cx.notify();
+    }
+
+    pub(super) fn remark_key(&mut self, stroke: &gpui::Keystroke, cx: &mut Context<Self>) -> bool {
+        let remark = self.remark.as_ref();
+        let remark = remark.filter(|remark| remark.note.trashed.is_some());
+        let newest = remark.is_some_and(|remark| remark.step == self.history.last());
+        let types = self.controls.entry.is_some() || self.popup.is_some();
+        let back = newest && !types && Way::of(stroke) == Some(Way::Undo);
+        if back {
+            self.take_back(cx);
+        }
+        back
     }
 
     pub(super) fn blames(&self, id: &str) -> bool {
@@ -86,11 +119,9 @@ impl Editor {
     ) -> Option<AnyElement> {
         let remark = self.remark.as_ref()?;
         let ink = remark.refusal().map_or(TEXT, |_| AMBER);
-        let undo = remark.note.trashed.clone().map(|trashed| {
-            let undo = move |this: &mut Self, _: &mut Window, cx: &mut Context<Self>| {
-                this.commit_entry();
-                this.bring_back(trashed.clone(), cx);
-            };
+        let lasts = remark.note.trashed.is_some();
+        let undo = lasts.then(|| {
+            let undo = |this: &mut Self, _: &mut Window, cx: &mut Context<Self>| this.take_back(cx);
             button("Undo", true, cx, undo).occlude()
         });
         let text = tip()
@@ -101,7 +132,19 @@ impl Editor {
             .text_size(px(13.))
             .text_color(rgb(ink))
             .child(div().min_w_0().child(remark.note.text.clone()))
-            .children(undo);
+            .children(undo)
+            .when(lasts, |s| {
+                let close = |this: &mut Self,
+                             _: &MouseDownEvent,
+                             _: &mut Window,
+                             cx: &mut Context<Self>| {
+                    cx.stop_propagation();
+                    this.close_remark(cx);
+                };
+                s.occlude()
+                    .cursor_pointer()
+                    .on_mouse_down(MouseButton::Left, cx.listener(close))
+            });
         let beside = |place: Bounds<Pixels>| {
             let gap = pos(0., popup::APART);
             if place.bottom() + px(ROOM) < view.height {
@@ -113,7 +156,8 @@ impl Editor {
         let free = remark
             .at
             .map(|at| (at + pos(12., 16.), gpui::Anchor::TopLeft));
-        Some(match self.panel_place(view).map(beside).or(free) {
+        let place = self.panel_place(view).map(beside).or(free);
+        Some(match place.filter(|_| !lasts) {
             Some((at, corner)) => gpui::anchored()
                 .position(at)
                 .anchor(corner)

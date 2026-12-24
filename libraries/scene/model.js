@@ -36,7 +36,7 @@ export default {
   pixels: [],
   labels: { inputs: { path: "File" } },
   async execute({ inputs: { path }, config: { view }, previous, again, changed, signal, watchFile, saveState, report }) {
-    if (!path) return null;
+    if (!path?.trim()) return null;
     let { files, lacks } = previous?.state ?? {}, objects = previous?.outputs.objects;
     const seen = files && await Promise.all(files.map(([file]) => stampOf(file)));
     if (again || changed("path") || !objects || seen.some((stamp, i) => stamp !== files[i][1])) {
@@ -77,7 +77,7 @@ export default {
     if (seen) panel.cursor("grab").onDrag(ui.action("look"));
     return [
       ui.ports(ui.fixed(width, height, panel), { output: "objects" }),
-      instruments.fileLine(context, "path", { width, press: ui.file("path", kinds) }),
+      ui.textLine("path", { press: ui.file("path", kinds) }),
     ];
   },
 };

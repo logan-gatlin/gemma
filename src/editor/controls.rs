@@ -33,7 +33,6 @@ pub struct Field {
     pub target: Target,
     pub path: String,
     pub rules: Option<Value>,
-    exact: bool,
     below: Option<String>,
     action: Option<String>,
 }
@@ -61,16 +60,8 @@ impl Field {
             target,
             path,
             rules,
-            exact: false,
             below: None,
             action: None,
-        }
-    }
-
-    pub fn line(node: &str, binding: &str) -> Self {
-        Self {
-            exact: true,
-            ..Self::new(Target::new(node, binding), String::new(), None)
         }
     }
 
@@ -202,8 +193,14 @@ impl Entry {
         text: &str,
         put: impl FnOnce(&mut Buffer, &str),
     ) -> Result<(), &'static str> {
-        let text = text.trim_matches(['\r', '\n']).replace("\r\n", " ");
-        let text = text.replace(char::is_control, " ");
+        let signs: &[char] = match &self.target {
+            Input::Field(field) if field.rules.is_none() => &['\n', '\t'],
+            _ => &[],
+        };
+        let text = text.replace("\r\n", "\n").replace('\r', "\n");
+        let text = text
+            .trim_matches('\n')
+            .replace(|c: char| c.is_control() && !signs.contains(&c), " ");
         let marked = self.buffer.marked.clone();
         if text.is_empty() && marked.is_none() {
             return Ok(());
@@ -254,13 +251,14 @@ impl Entry {
         true
     }
 
-    pub fn commit(self, worker: &mut Worker) -> Option<Result<(), &'static str>> {
+    pub fn commit(&self, worker: &mut Worker) -> Option<Result<(), &'static str>> {
         if self.ahead || !self.buffer.dirty() {
             return None;
         }
         let text = self.buffer.text.to_string();
-        match self.target {
+        match &self.target {
             Input::Name(Target { node, key: port }) => {
+                let (node, port) = (node.clone(), port.clone());
                 let name = text.trim().to_owned();
                 if name.is_empty() {
                     return Some(Err("Enter a name."));
@@ -272,12 +270,21 @@ impl Entry {
                 });
             }
             Input::Field(field) => {
-                let text = if field.exact { &text } else { text.trim() };
-                let number = field.rules.is_some().then(|| decimal_point(text));
-                worker.hand_over(&field, "type", &number.unwrap_or(text.into()));
+                let text = match field.rules {
+                    Some(_) => decimal_point(&text),
+                    None => text.into(),
+                };
+                worker.hand_over(field, "type", &text);
             }
         }
         Some(Ok(()))
+    }
+
+    fn answered(&self, worker: &Worker) -> bool {
+        match &self.target {
+            Input::Field(field) => worker.shows_edits(&field.target.node),
+            Input::Name(_) => worker.shows_every_edit(),
+        }
     }
 }
 
@@ -307,6 +314,7 @@ pub struct Controls {
     pub(super) sliding: Option<(Target, std::time::Instant)>,
     series: Series,
     pub entry: Option<Entry>,
+    handed: Vec<Entry>,
     pub(super) typed: Option<std::time::Instant>,
     pub(super) closed: Vec<Socket>,
     pub(super) choosing: Option<gpui::Task<()>>,
@@ -315,6 +323,13 @@ pub struct Controls {
 }
 
 impl Controls {
+    pub(super) fn written(&self, target: &Input) -> Option<(&Entry, bool)> {
+        let at = |entry: &&Entry| entry.target == *target;
+        let live = self.entry.as_ref().filter(|entry| !entry.ahead).filter(at);
+        live.map(|entry| (entry, true))
+            .or_else(|| self.handed.iter().find(at).map(|entry| (entry, false)))
+    }
+
     pub(super) fn busy(&self) -> bool {
         let typing = self.typed.is_some_and(|at| at.elapsed() < PAUSE);
         self.pressed.is_some() || self.sliding.is_some() || self.entry.is_some() && typing
@@ -455,11 +470,6 @@ impl Fields<'_> {
                     self.add(Field::placed(self.node, edit), &edit.text);
                 }
             }),
-            Widget::TextLine { binding, .. } => {
-                let text = self.display.effective(binding, &self.spec.config);
-                let text = text.as_str().unwrap_or_default();
-                self.add(Field::line(self.node, binding), text);
-            }
             _ => {}
         }
     }
@@ -538,6 +548,9 @@ impl Editor {
     }
 
     pub fn update_control(&mut self, drag: &mut ControlDrag, pointer: Pos, fine: bool) {
+        let node = &drag.gesture.target().node;
+        let elsewhere = |entry: &Entry| entry.target.target().node != *node;
+        self.controls.handed.retain(elsewhere);
         if drag.bounds.size.width <= px(0.) || drag.bounds.size.height <= px(0.) {
             return;
         }
@@ -622,9 +635,17 @@ impl Editor {
         self.begin_step();
         let result = entry.commit(&mut self.worker);
         self.begin_step();
-        if let Some(Err(error)) = result {
-            self.files.refuse(error);
-            self.refuse(error);
+        match result {
+            Some(Err(error)) => {
+                self.files.refuse(error);
+                self.refuse(error);
+            }
+            Some(Ok(())) if !entry.answered(&self.worker) => {
+                let handed = &mut self.controls.handed;
+                handed.retain(|before| before.target != entry.target);
+                handed.push(entry);
+            }
+            _ => {}
         }
     }
 
@@ -683,6 +704,8 @@ impl Editor {
     }
 
     pub(super) fn meet_entry(&mut self) {
+        let worker = &self.worker;
+        self.controls.handed.retain(|entry| !entry.answered(worker));
         let Some(Entry {
             target: Input::Field(field),
             ahead,
@@ -800,7 +823,7 @@ impl Typist for Editor {
 
 #[cfg(test)]
 mod tests {
-    use super::super::display::single_line;
+    use super::super::display::legible;
     use super::*;
 
     fn number() -> Input {
@@ -962,20 +985,20 @@ mod tests {
     }
 
     #[test]
-    fn line_breaks_in_imported_fields_are_only_hidden_while_drawing() {
-        let original = "雪\r\nFog\nroom 🚲";
+    fn blanks_and_breaks_are_only_drawn_as_signs() {
+        let original = "  雪\r\nFog\troom 🚲 ";
         let name = Input::Name(Target::new("group-1", ""));
         let mut entry = Entry::new(name, original.into());
-        let line = single_line(original);
-        assert_eq!(line, "雪  Fog room 🚲");
-        assert_eq!(crate::editor::display::with_signs("  a\r\n- "), "␣␣a↵-␣");
+        let (line, places) = legible(original);
+        assert_eq!(line, "␣␣雪↵Fog⇥room 🚲␣");
+        assert_eq!(places[original.len()], line.len());
         assert_eq!(entry.buffer.selected(), original);
         assert!(!entry.buffer.dirty());
         let start = original.find("room").unwrap();
         entry.buffer.select(start..start + 4);
-        assert_eq!(&line[entry.buffer.selection.range()], "room");
+        assert_eq!(&line[places[start]..places[start + 4]], "room");
         entry.paste("bank").unwrap();
-        assert_eq!(entry.buffer.text, "雪\r\nFog\nbank 🚲");
+        assert_eq!(entry.buffer.text, "  雪\r\nFog\tbank 🚲 ");
         assert!(entry.travel(Way::Undo));
         assert!(!entry.buffer.dirty());
     }

@@ -430,9 +430,8 @@ impl Draft {
 
     fn tab(&mut self, reverse: bool, window: &mut Window, cx: &mut Context<Self>) {
         if self.mode.asks() {
-            let count = self.mode.answers().len();
-            let step = if reverse { count - 1 } else { 1 };
-            self.answer = (self.answer + step) % count;
+            let key = if reverse { "left" } else { "right" };
+            answered(key, &mut self.answer, self.mode.answers().len());
             cx.notify();
             return;
         }
@@ -505,13 +504,13 @@ impl Draft {
             "escape" => self.cancel(window, cx),
             "s" if cmd => self.submit(window, cx),
             "w" if cmd && self.can_edit() => self.cancel(window, cx),
-            _ if self.mode.asks() => match key {
-                "tab" => self.tab(shift, window, cx),
-                "left" => self.answer = self.answer.saturating_sub(1),
-                "right" => self.answer = (self.answer + 1).min(self.mode.answers().len() - 1),
-                "enter" | "return" => self.accept(self.answer, window, cx),
-                _ => {}
-            },
+            "tab" if self.mode.asks() => self.tab(shift, window, cx),
+            _ if self.mode.asks() => {
+                let chosen = answered(key, &mut self.answer, self.mode.answers().len());
+                if let Some(chosen) = chosen.filter(|_| !e.is_held) {
+                    self.accept(chosen, window, cx);
+                }
+            }
             _ if !self.can_edit() => {}
             "b" if cmd && self.origin.is_some() => self.toggle_imports(cx),
             _ if !self.writable()

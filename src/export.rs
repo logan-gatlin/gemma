@@ -71,17 +71,13 @@ pub fn saved(file: &Path, sound: bool) -> String {
     format!("Saved {}{sound}.", name(file))
 }
 
-pub fn command() -> Option<i32> {
-    let mut args = std::env::args().skip(1);
-    if args.next()? != "export" {
-        return None;
-    }
+pub fn command(args: impl Iterator<Item = String>) -> i32 {
     let mut args = args.peekable();
     if args.next_if(|arg| arg == "-").is_some() {
         serve();
-        return Some(0);
+        return 0;
     }
-    Some(match run(args) {
+    match run(args) {
         Ok(saved) => {
             println!("{saved}");
             0
@@ -90,7 +86,7 @@ pub fn command() -> Option<i32> {
             eprintln!("gemma export: {}", plainly(error).text);
             1
         }
-    })
+    }
 }
 
 fn serve() {

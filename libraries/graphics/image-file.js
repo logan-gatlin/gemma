@@ -56,10 +56,4 @@ export async function readBytes(path, signal) {
   }
 }
 
-export async function readImage(path, signal) {
-  try {
-    return await decodeImage(await readBytes(path, signal));
-  } catch (reason) {
-    throw `${reason}: ${path}`;
-  }
-}
+export const readImage = async (path, signal) => decodeImage(await readBytes(path, signal));

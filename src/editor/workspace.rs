@@ -185,9 +185,11 @@ pub(super) fn visit_presses(widgets: &[Widget], visit: &mut dyn FnMut(&Press)) {
     }
 }
 
-fn clear_presses(widgets: &[Widget], config: &mut gemma::Values) {
+fn clear_presses(widgets: &[Widget], config: &mut gemma::Settings) {
     visit_presses(widgets, &mut |press| {
-        if let Press::Hold { binding } = press {
+        if let Press::Hold { binding } = press
+            && config.contains_key(binding)
+        {
             config.shift_remove(binding);
         }
     });
@@ -596,7 +598,7 @@ impl Editor {
         self.hovered_wire = None;
         self.hovered_port = None;
         self.inspector = None;
-        self.remark = None;
+        self.drop_remark();
         self.popup = None;
         self.controls = Default::default();
         layout.complete(&self.worker.snapshot.graph);

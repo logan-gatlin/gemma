@@ -3,7 +3,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use serde::{Deserialize, Serialize};
 
 use super::{Connection, Endpoint, Graph, GraphError, Node};
-use crate::{Interface, Literal, Role, Shape};
+use crate::{Interface, Interfaces, Literal, Role, Shape};
 
 const INLET: &str = "in";
 const OUTLET: &str = "out";
@@ -297,11 +297,7 @@ impl Graph {
         Ok(())
     }
 
-    pub fn group_interfaces(
-        &self,
-        routes: &Routes,
-        nodes: &BTreeMap<String, Interface>,
-    ) -> BTreeMap<String, Interface> {
+    pub fn group_interfaces(&self, routes: &Routes, nodes: &Interfaces) -> Interfaces {
         let mut wanted: HashMap<&Endpoint, (&Shape, Role)> = HashMap::new();
         for Connection { from, to } in &self.connections {
             let Some(spec) = nodes.get(&to.node) else {
@@ -357,9 +353,9 @@ impl Graph {
                 outlet.inputs.insert(name.clone(), wanted(&port).0);
                 outlet.roles.insert(name.clone(), Role::Optional);
             }
-            interfaces.insert(group.id.clone(), outside);
-            interfaces.insert(group.inlet(), inlet);
-            interfaces.insert(group.outlet(), outlet);
+            interfaces.insert(group.id.clone(), outside.into());
+            interfaces.insert(group.inlet(), inlet.into());
+            interfaces.insert(group.outlet(), outlet.into());
         }
         interfaces
     }

@@ -48,15 +48,15 @@ export default {
     const { ports, output, config } = context, names = places(Object.keys(ports)), { connected: wired, value: weights } = ports.weights;
     const colors = Object.fromEntries(names.map(name => [name, ports[name].value]));
     const fits = !wired || weights?.length === names.length, shares = fits ? sharesOf(colors, names, wired ? weights : config.weights, wired) : [];
-    const { mint, amber, formatNumber, colorHex } = instruments, known = shares.filter(share => share != null).length;
+    const { formatNumber, colorHex } = instruments, known = shares.filter(share => share != null).length;
     const rows = names.map((name, i) => {
       const share = shares[i] ?? undefined, { text, unit } = formatNumber("percentage", share ?? 0, { places: 0 });
       return ui.ports(instruments.fader({
-        at: share, text: text + " " + unit, color: wired ? mint : amber, off: !share, mark: known && 1 / known,
+        at: share, text: text + " " + unit, live: wired, off: !share, mark: known && 1 / known,
         meter({ draw }, { x, w, meter }) {
           draw.rect(x, meter - 3, w, 6, { radius: 3, fill: colorHex(colors[name]) ?? "#2b3d41" });
         },
-        drag: !wired && known > 1 && share !== undefined ? ui.action("fade", name) : undefined,
+        drag: known > 1 && share !== undefined ? ui.action("fade", name) : undefined,
       }), { input: name });
     });
     return [

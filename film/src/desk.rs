@@ -78,16 +78,7 @@ impl Desk {
     fn open(path: &Path) -> Result<Self, String> {
         film_length::readable(path)?;
         let reader = Reader::open(path)?;
-        let memory = Path::new("/dev/shm");
-        let folder = if memory.is_dir() {
-            memory.to_owned()
-        } else {
-            std::env::temp_dir()
-        };
-        let ring = tempfile::Builder::new()
-            .prefix("gemma-film-")
-            .tempfile_in(folder)
-            .map_err(|e| e.to_string())?;
+        let ring = gemma_shared::make().map_err(|e| e.to_string())?;
         let slots = (ROOM / reader.size.max(1)).clamp(FEWEST, MOST);
         Ok(Self {
             reader,

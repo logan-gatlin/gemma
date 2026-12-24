@@ -218,7 +218,7 @@ fn a_display_that_ran_out_of_time_tries_again_with_another_value() {
         graph(nodes, &[("n.n", "view.n")])
     };
     let view = "export default { inputs: { n: number() },
-        display({ ports }) { if (ports.n.value > 1000) for (;;); return [ui.labelValue('n', String(ports.n.value))]; } };";
+        display({ ports }) { if (ports.n.value > 1000) for (;;); return [ui.field(gp.text(String(ports.n.value)))]; } };";
     let mut live = live(100, &[("value", VALUE), ("view", view)], &with(5));
     let mut presenter = Presenter::default();
     let mut show = |live: &mut LiveGraph| {

@@ -14,7 +14,7 @@ editor:
     mkdir -p "$dir"
     stamp=$(
       printf '%s\n' "$PWD" "$(uname -sm)"
-      find Cargo.toml Cargo.lock build.rs src assets bundle film/Cargo.toml film/src film/length live/Cargo.toml live/src -type f \
+      find Cargo.toml Cargo.lock build.rs src assets bundle film/Cargo.toml film/src film/length live/Cargo.toml live/src shared -type f \
         \( ! -name '*.js' -o -name imports.js \) -exec cksum {} + | LC_ALL=C sort
     )
     if [[ -x "$dir/gemma" && -f "$dir/stamp" && "$(<"$dir/stamp")" == "$stamp" ]]; then exit 0; fi
@@ -69,3 +69,7 @@ test:
 export +args: editor
     #!/usr/bin/env bash
     exec target/editor/gemma export "$@"
+
+play +args: editor
+    #!/usr/bin/env bash
+    exec target/editor/gemma play "$@"

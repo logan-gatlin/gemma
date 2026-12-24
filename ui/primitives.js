@@ -306,7 +306,7 @@ function shrink(image, columns, rows) {
   const { width, height, format } = view, close = width < 1.5 * columns && height < 1.5 * rows;
   if (close) [columns, rows] = [width, height];
   let pixels = view.print;
-  if (!close || format !== "rgba8") {
+  if (!close || format !== "bgra8") {
     const numbers = format.endsWith("32f") && (format === "rg32f" ? 2 : 1), seen = media.glance(image, numbers ? format : "rgba8");
     if (!seen) return null;
     const { data } = media.shrink(seen, seen.data, columns, rows);

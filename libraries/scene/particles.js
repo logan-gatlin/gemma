@@ -1,25 +1,18 @@
 import { array, createPoints, input, instruments, literal, number, optional, plural, points, role, transforms, ui, union, vector } from "@gemma/core";
 import { columnOf } from "@gemma/graphics/pass.js";
+import { luck } from "./chance.js";
 import { lookAround, solidScreen } from "./copies-screen.js";
 import { numbersOf } from "./moved.js";
 import { angles, home, orbit } from "./orbit.js";
 import { placesOf, spot, spots, whole } from "./places.js";
-import { frameOf, height, portrait, width } from "./portrait.js";
+import { frameOf, height, portrait } from "./portrait.js";
 import { boxFrom, moved, program, pushed, reached } from "./pushes.js";
-import { reading } from "./rows.js";
 import { forceShape } from "./shapes.js";
 
-const { cos, exp, floor, hypot, imul, max, min, PI, sin, sqrt } = Math;
+const { cos, exp, floor, hypot, max, min, PI, sin, sqrt } = Math;
 const wide = 254, most = 1_000_000;
 const looks = { rotation: [0, 0, 0], scale: [1, 1, 1], color: [0, 0, 0, 0], opacity: [1] };
 const origin = placesOf([[0, 0, 0]]);
-
-function luck(id, k, seed) {
-  let n = imul(id + 1, 0x9e3779b1) ^ imul(floor(id / 2 ** 32) + k + 11, 0x85ebca6b) ^ imul(seed + 3, 0xc2b2ae35);
-  n = imul(n ^ n >>> 15, 0x2c1b3c6d);
-  n = imul(n ^ n >>> 12, 0x297a2d39);
-  return ((n ^ n >>> 15) >>> 0) / 2 ** 32;
-}
 
 function aim(velocity) {
   const speed = hypot(...velocity), [a, b, c] = speed ? velocity.map(n => n / speed) : [0, 1, 0];
@@ -146,7 +139,7 @@ export default {
   validate: { view: angles },
   inputs: {
     places: role("optional", union(spots, array(spot))), forces: role("optional", union(forceShape, array(union(forceShape, literal(null))))),
-    rate: input(number(), 100), duration: input(number(), 2), velocity: input(vector(3), [0, 2, 0]),
+    rate: input(number(), 100), duration: input(number(), 2), velocity: input(vector(3), [0, 200, 0]),
     spread: input(number(), 20), variation: input(number(), 0.3), seed: input(number(), 0),
   },
   outputs: { places: points({ ...types, ...Object.fromEntries(Object.keys(looks).map(name => [name, optional(types[name])])) }, "place"), age: array(number()) },
@@ -164,21 +157,20 @@ export default {
   display(context) {
     const { config: { view }, ports: { places, forces }, report, error } = context, list = listOf(forces.value ?? []);
     const preview = !places.connected && !report?.begun, shown = preview ? cloud(context, view) : report;
-    const told = (key, text, live) => ui.ports(reading(text, live, wide), { input: key });
     return [ui.row([
       ui.column([
-        told("places", places.value ? plural(places.value.length, "place") : "—", !!places.value),
-        told("forces", list.map(titleOf).join(" · ") || "—", list.length > 0),
+        ui.ports(ui.readout(places.value && plural(places.value.length, "place"), { width: wide }), { input: "places" }),
+        ui.ports(ui.readout(list.map(titleOf).join(" · ") || null), { input: "forces" }),
         ui.number("rate", { min: 0, unit: "/s", step: 1 }),
         ui.number("duration", { format: "duration", min: 0 }),
-        ui.vector("velocity", ["X", "Y", "Z"], { step: 0.01 }),
+        ui.vector("velocity", ["X", "Y", "Z"], { step: 1 }),
         ui.number("spread", { min: 0, unit: "°", span: [0, 180], max: 180, step: 1 }),
         ui.number("variation", { min: 0, format: "percentage", span: [0, 1], max: 1 }),
         ui.number("seed", { format: "integer" }),
       ]),
       ui.column([
         instruments.mount(solidScreen(shown, { preview, error }), {}, { places: height / 2 - 40, age: height / 2 + 40 }),
-        reading(report ? plural(report.count, "particle") : "—", !!report?.count, width),
+        ui.readout(report && plural(report.count, "particle")),
       ], { gap: "tight" }),
     ], { gap: "section", align: "start" })];
   },

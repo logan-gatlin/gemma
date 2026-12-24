@@ -1,7 +1,7 @@
 use crate::common::library_node;
-use gemma::{Endpoint, Engine, Error, Graph, GraphError, Interface, LiveGraph, Role, Shape};
+use gemma::{Endpoint, Engine, Error, Graph, GraphError, Interfaces, LiveGraph, Role, Shape};
 use serde_json::{Value, json};
-use std::{collections::BTreeMap, time::Duration};
+use std::time::Duration;
 
 fn ms(n: u64) -> Duration {
     Duration::from_millis(n)
@@ -55,7 +55,7 @@ fn port(node: &str, port: &str) -> Endpoint {
     }
 }
 
-fn around(graph: &Graph, nodes: &BTreeMap<String, Interface>) -> BTreeMap<String, Interface> {
+fn around(graph: &Graph, nodes: &Interfaces) -> Interfaces {
     graph.group_interfaces(&graph.routes().unwrap(), nodes)
 }
 

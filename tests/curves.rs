@@ -452,7 +452,7 @@ async fn number_fields_edit_the_chosen_key_inside_the_list() {
     else {
         panic!("{display}")
     };
-    let fields = [x, y].map(|field| &field["root"]["children"][0]["edit"]);
+    let fields = [x, y].map(|field| &field["root"]["edit"]);
     assert_eq!(
         (&fields[0]["path"], &fields[0]["text"]),
         (&json!("/2/at"), &json!("0.6"))

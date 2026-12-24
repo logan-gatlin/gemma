@@ -104,8 +104,8 @@ pub(super) enum Item {
     StopFilm,
     Browse(String),
     Edit(String),
-    Put(String, bool),
-    Take(String, bool),
+    Put(String),
+    Take(String),
     Rename(Thing),
     Copy(PathBuf),
     Folder(PathBuf),
@@ -616,12 +616,7 @@ impl Editor {
             Item::Replace => self.toggle_library(true, None, window, cx),
             Item::Duplicate => self.duplicate_cards(),
             Item::Delete => self.delete(),
-            Item::Factory(nodes) => {
-                for id in &nodes {
-                    self.stash.unwear(id);
-                }
-                self.worker.queue(Edit::Reset(nodes));
-            }
+            Item::Factory(nodes) => self.worker.queue(Edit::Reset(nodes)),
             Item::Wear(id, saved) => {
                 let goal = Goal::Apply(id);
                 self.worker.queue(Edit::Fit(Box::new(Fit { saved, goal })));
@@ -631,8 +626,8 @@ impl Editor {
             Item::StopFilm => self.stop_film(cx),
             Item::Browse(kind) => self.browse_variants(kind, window, cx),
             Item::Edit(kind) => self.edit_node(&kind, window, cx),
-            Item::Put(kind, agreed) => self.put_in_library(&kind, agreed, at, cx),
-            Item::Take(kind, agreed) => self.take_from_library(&kind, agreed, at, cx),
+            Item::Put(kind) => self.put_in_library(&kind, at, cx),
+            Item::Take(kind) => self.take_from_library(&kind, at, cx),
             Item::Rename(thing) => self.rename_thing(thing, at, window, cx),
             Item::Copy(project) => self.copy_project(project, at, cx),
             Item::Folder(path) => cx.reveal_path(&path),

@@ -2,7 +2,7 @@ use crate::bun::{Bun, Interrupt, PlanStep, Response};
 use crate::scripts::{Scripts, embedded_prelude, embedded_ui};
 use std::path::{Path, PathBuf};
 use std::{
-    collections::{BTreeMap, HashMap, HashSet, VecDeque},
+    collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque},
     sync::{
         Arc,
         atomic::{AtomicBool, Ordering},
@@ -16,7 +16,7 @@ use serde_json::json;
 use thiserror::Error;
 
 use crate::{
-    Config, Endpoint, Graph, GraphError, Interface, Node, Values,
+    Config, Endpoint, Graph, GraphError, Interface, Interfaces, Node, Shape, Values,
     devices::{Driven, News, Watched},
     graph::Step,
     sound::{self, Beat, FILM, Fact, Offline, Sample, Scout},
@@ -96,6 +96,7 @@ pub struct Metadata {
     pub remembers: bool,
     pub connected: bool,
     pub view: Vec<String>,
+    pub window: Option<String>,
 }
 
 impl Metadata {
@@ -187,6 +188,50 @@ impl<T: Clone> Memo<T> {
 struct PortCache {
     inputs: Memo<Interface>,
     outputs: Memo<(crate::Ports, BTreeMap<String, String>)>,
+}
+
+struct Seen {
+    node: Node,
+    sources: BTreeMap<String, Endpoint>,
+    open: BTreeSet<String>,
+    fed: Vec<Option<Shape>>,
+}
+
+fn feeds<'a>(
+    step: &'a Step<'_>,
+    interfaces: &'a Interfaces,
+) -> impl Iterator<Item = Option<&'a Shape>> {
+    let sources = step.sources.values();
+    sources.map(|from| interfaces.get(&from.node)?.outputs.get(&from.port))
+}
+
+impl Seen {
+    fn new(step: &Step<'_>, interfaces: &Interfaces) -> Self {
+        Self {
+            node: step.node.clone(),
+            sources: step.sources.clone(),
+            open: step.open.clone(),
+            fed: feeds(step, interfaces).map(Option::<&_>::cloned).collect(),
+        }
+    }
+
+    fn holds(&self, step: &Step<'_>, interfaces: &Interfaces) -> bool {
+        self.node == *step.node
+            && self.sources == step.sources
+            && self.open == step.open
+            && feeds(step, interfaces).eq(self.fed.iter().map(Option::as_ref))
+    }
+}
+
+struct Settled {
+    seen: Seen,
+    interface: Arc<Interface>,
+    step: Arc<PlanStep>,
+}
+
+struct Resolved {
+    interfaces: Interfaces,
+    settled: HashMap<String, Arc<Settled>>,
 }
 
 pub struct Engine {
@@ -378,17 +423,31 @@ impl Engine {
         })
     }
 
-    fn interfaces(
+    fn resolve_graph(
         &mut self,
         graph: &Graph,
-        mut plan: Option<&mut Vec<PlanStep>>,
-        previous: Option<&BTreeMap<String, Interface>>,
-    ) -> Result<BTreeMap<String, Interface>, Error> {
+        previous: Option<&Resolved>,
+    ) -> Result<(Resolved, Vec<Arc<PlanStep>>), Error> {
         self.ports.inputs.next_round();
         self.ports.outputs.next_round();
-        let mut interfaces = BTreeMap::new();
+        let known = previous.map(|last| &last.interfaces);
+        let mut plan = Vec::with_capacity(graph.nodes.len());
+        let mut interfaces = Interfaces::new();
+        let mut settled = HashMap::new();
         for (index, group) in graph.schedule()?.into_iter().enumerate() {
+            let lone = group.steps.first().filter(|_| !group.feedback);
+            if let Some(step) = lone
+                && let Some(same) = previous.and_then(|last| last.settled.get(&step.node.id))
+                && same.seen.holds(step, &interfaces)
+            {
+                let id = &step.node.id;
+                interfaces.insert(id.clone(), same.interface.clone());
+                plan.push(same.step.clone());
+                settled.insert(id.clone(), same.clone());
+                continue;
+            }
             let mut members = Vec::new();
+            let mut seen = lone.map(|step| Seen::new(step, &interfaces));
             for mut step in group.steps {
                 let spec = self.declare_step(&step)?;
                 step.sources.retain(|port, _| !spec.unused.contains(port));
@@ -425,7 +484,7 @@ impl Engine {
                     }
                     let (step, base) = &members[i];
                     let (mut spec, inputs) =
-                        self.resolve_step(step, base.clone(), &interfaces, previous, Pass::Infer)?;
+                        self.resolve_step(step, base.clone(), &interfaces, known, Pass::Infer)?;
                     self.collect(step, &mut spec, &inputs);
                     if interfaces
                         .get(&step.node.id)
@@ -436,7 +495,7 @@ impl Engine {
                     if !crate::graph::finite_feedback(&spec.outputs) {
                         return Err(unstable().into());
                     }
-                    interfaces.insert(step.node.id.clone(), spec);
+                    interfaces.insert(step.node.id.clone(), Arc::new(spec));
                     for &user in &users[i] {
                         if !std::mem::replace(&mut queued[user], true) {
                             work.push_back(user);
@@ -456,39 +515,50 @@ impl Engine {
                     &step,
                     base,
                     &interfaces,
-                    previous,
+                    known,
                     if group.feedback {
                         Pass::Feedback
                     } else {
                         Pass::Once
                     },
                 )?;
-                if let Some(plan) = &mut plan {
-                    let json = json!({
-                        "actual": inputs.actual,
-                        "id": step.node.id,
-                        "kind": step.node.kind,
-                        "sources": step.sources,
-                        "feedback": group.feedback.then_some(index),
-                        "unsure": inputs.unsure,
-                        "spread": inputs.levels.iter().map(|level| &level.ports).collect::<Vec<_>>(),
-                        "interface": spec,
-                    });
-                    let look = self.metadata[&step.node.kind].look(&step.node.config);
-                    plan.push(PlanStep {
-                        id: step.node.id.clone(),
-                        json: serde_json::to_vec(&json)?.into(),
-                        look: serde_json::to_vec(&look)?,
-                    });
-                }
+                let json = json!({
+                    "actual": inputs.actual,
+                    "id": step.node.id,
+                    "kind": step.node.kind,
+                    "sources": step.sources,
+                    "feedback": group.feedback.then_some(index),
+                    "unsure": inputs.unsure,
+                    "spread": inputs.levels.iter().map(|level| &level.ports).collect::<Vec<_>>(),
+                    "interface": spec,
+                });
+                let look = self.metadata[&step.node.kind].look(&step.node.config);
+                plan.push(Arc::new(PlanStep {
+                    id: step.node.id.clone(),
+                    json: serde_json::to_vec(&json)?.into(),
+                    look: serde_json::to_vec(&look)?,
+                }));
                 self.finish(&step, &mut spec, &inputs);
                 if group.feedback && interfaces[&step.node.id].outputs != spec.outputs {
                     return Err(GraphError::FeedbackType(vec![step.node.id.clone()]).into());
                 }
-                interfaces.insert(step.node.id.clone(), spec);
+                let interface = Arc::new(spec);
+                if let (Some(seen), Some(step)) = (seen.take(), plan.last()) {
+                    let same = Settled {
+                        seen,
+                        interface: interface.clone(),
+                        step: step.clone(),
+                    };
+                    settled.insert(step.id.clone(), Arc::new(same));
+                }
+                interfaces.insert(step.node.id.clone(), interface);
             }
         }
-        Ok(interfaces)
+        let resolved = Resolved {
+            interfaces,
+            settled,
+        };
+        Ok((resolved, plan))
     }
 
     fn finish(&self, step: &Step<'_>, spec: &mut Interface, inputs: &crate::graph::InputShapes) {
@@ -612,8 +682,8 @@ impl Engine {
         &mut self,
         step: &Step<'_>,
         mut interface: Interface,
-        upstream: &BTreeMap<String, Interface>,
-        previous: Option<&BTreeMap<String, Interface>>,
+        upstream: &Interfaces,
+        previous: Option<&Interfaces>,
         pass: Pass,
     ) -> Result<(Interface, crate::graph::InputShapes), Error> {
         let node = step.node;
@@ -655,25 +725,25 @@ impl Engine {
         Ok((interface, shapes))
     }
 
-    pub fn check(&mut self, graph: &Graph) -> Result<BTreeMap<String, Interface>, Error> {
-        self.interfaces(graph, None, None)
+    pub fn check(&mut self, graph: &Graph) -> Result<Interfaces, Error> {
+        Ok(self.resolve_graph(graph, None)?.0.interfaces)
     }
 
     pub fn compile(&mut self, graph: &Graph) -> Result<CompiledGraph<'_>, Error> {
-        let interfaces = self.prepare(graph, "compile", None)?;
+        let resolved = self.prepare(graph, "compile", None)?;
         Ok(CompiledGraph {
             engine: self,
-            interfaces,
+            interfaces: resolved.interfaces,
             simulation_hz: graph.simulation_hz,
             film: None,
         })
     }
 
     pub fn live(mut self, graph: &Graph) -> Result<LiveGraph, Error> {
-        let interfaces = self.prepare(graph, "live", None)?;
+        let resolved = self.prepare(graph, "live", None)?;
         Ok(LiveGraph {
             engine: self,
-            interfaces,
+            resolved,
             results: BTreeMap::new(),
             errors: BTreeMap::new(),
             idle_requests: None,
@@ -694,14 +764,13 @@ impl Engine {
         &mut self,
         graph: &Graph,
         operation: &'static str,
-        previous: Option<&BTreeMap<String, Interface>>,
-    ) -> Result<BTreeMap<String, Interface>, Error> {
-        let mut plan = Vec::with_capacity(graph.nodes.len());
-        let interfaces = self.interfaces(graph, Some(&mut plan), previous)?;
+        previous: Option<&Resolved>,
+    ) -> Result<Resolved, Error> {
+        let (resolved, plan) = self.resolve_graph(graph, previous)?;
         self.runtime
             .install(operation, plan, graph.simulation_hz)
             .map_err(Error::Runtime)?;
-        Ok(interfaces)
+        Ok(resolved)
     }
 
     fn request(&mut self, payload: serde_json::Value) -> Result<Response, String> {
@@ -711,7 +780,7 @@ impl Engine {
 
 pub struct LiveGraph {
     engine: Engine,
-    interfaces: BTreeMap<String, Interface>,
+    resolved: Resolved,
     results: BTreeMap<String, Values>,
     errors: BTreeMap<String, String>,
     idle_requests: Option<Vec<String>>,
@@ -966,8 +1035,8 @@ impl LiveGraph {
         self.engine.name(kind)
     }
 
-    pub fn interfaces(&self) -> &BTreeMap<String, Interface> {
-        &self.interfaces
+    pub fn interfaces(&self) -> &Interfaces {
+        &self.resolved.interfaces
     }
 
     pub fn results(&self) -> &BTreeMap<String, Values> {
@@ -1000,8 +1069,8 @@ impl LiveGraph {
         let (mut spec, inputs) = self.engine.resolve_step(
             &step,
             spec,
-            &self.interfaces,
-            Some(&self.interfaces),
+            &self.resolved.interfaces,
+            Some(&self.resolved.interfaces),
             Pass::Once,
         )?;
         self.engine.finish(&step, &mut spec, &inputs);
@@ -1009,13 +1078,13 @@ impl LiveGraph {
     }
 
     pub fn update(&mut self, graph: &Graph) -> Result<(), Error> {
-        let interfaces = self.engine.prepare(graph, "live", Some(&self.interfaces))?;
+        let resolved = self.engine.prepare(graph, "live", Some(&self.resolved))?;
         if self.simulation_hz != graph.simulation_hz {
             self.results.clear();
             self.errors.clear();
             self.simulation_hz = graph.simulation_hz;
         }
-        self.interfaces = interfaces;
+        self.resolved = resolved;
         self.idle_requests = None;
         Ok(())
     }
@@ -1033,8 +1102,8 @@ impl LiveGraph {
             kind: node.kind.clone(),
             message,
         })?;
-        if let Some(spec) = self.interfaces.get_mut(&node.id) {
-            spec.config.extend(look);
+        if let Some(spec) = self.resolved.interfaces.get_mut(&node.id) {
+            Arc::make_mut(spec).config.extend(look);
         }
         Ok(true)
     }
@@ -1144,6 +1213,14 @@ impl LiveGraph {
         result.map(drop).map_err(Error::Execution)
     }
 
+    pub fn windows(
+        &mut self,
+        sizes: &serde_json::Value,
+    ) -> Result<BTreeMap<String, PathBuf>, Error> {
+        let files = self.engine.request(json!(["windows", sizes]));
+        decode(files.map_err(Error::Execution)?)
+    }
+
     fn learn(&mut self) -> Result<(), Error> {
         let news = self.scout.as_mut().map_or_else(Vec::new, Scout::news);
         if !news.is_empty() {
@@ -1186,6 +1263,10 @@ impl LiveGraph {
 
     pub fn restarted(&self) -> bool {
         self.engine.runtime.restarted
+    }
+
+    pub fn starts(&self) -> u64 {
+        self.engine.runtime.starts
     }
 
     pub fn settle(&mut self, timeout: Duration) -> Result<bool, Error> {
@@ -1324,7 +1405,7 @@ impl LiveGraph {
     fn sample(&mut self, requested: &[String], time: Option<Duration>) -> Result<bool, Error> {
         if let Some(id) = requested
             .iter()
-            .find(|id| !self.interfaces.contains_key(*id))
+            .find(|id| !self.resolved.interfaces.contains_key(*id))
         {
             return Err(GraphError::UnknownNode(id.clone()).into());
         }
@@ -1345,7 +1426,7 @@ impl LiveGraph {
 
 pub struct CompiledGraph<'a> {
     engine: &'a mut Engine,
-    interfaces: BTreeMap<String, Interface>,
+    interfaces: Interfaces,
     simulation_hz: u32,
     film: Option<Offline>,
 }
@@ -1366,7 +1447,7 @@ impl CompiledGraph<'_> {
         self.engine.read_buffer(node, port, attribute)
     }
 
-    pub fn interfaces(&self) -> &BTreeMap<String, Interface> {
+    pub fn interfaces(&self) -> &Interfaces {
         &self.interfaces
     }
 

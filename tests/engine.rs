@@ -2,6 +2,7 @@ use crate::common::{library_node, shipped};
 use crate::shown::look;
 use gemma::{ArrayLength, Engine, Error, Graph, GraphError, Shape, Values};
 use serde_json::{Value, json};
+use std::sync::Arc;
 
 fn graph(data: Value) -> Graph {
     serde_json::from_value(data).unwrap()
@@ -750,7 +751,7 @@ async fn vector_connections_check_length_direction_and_nested_item_shapes() {
         engine.check(&g),
         Err(Error::Graph(GraphError::Mismatch { .. }))
     ));
-    g.nodes[0].config = Values::from([("variable".into(), json!(true))]);
+    g.nodes[0].config = Values::from([("variable".into(), json!(true))]).into();
     g.nodes[1].config.insert("variable".into(), json!(false));
     assert!(matches!(
         engine.compile(&g),
@@ -2774,8 +2775,16 @@ async fn an_edit_asks_only_for_the_declarations_it_can_change() {
         ["a", "b"].map(|id| live.results()[id]["asked"].as_u64().unwrap())
     };
     let first = asked(&live);
+    let mut last = live.interfaces().clone();
+    let mut new = |live: &gemma::LiveGraph| {
+        let old = std::mem::replace(&mut last, live.interfaces().clone());
+        let new = live.interfaces().iter();
+        let new = new.filter(|(id, spec)| !Arc::ptr_eq(&old[*id], spec));
+        new.map(|(id, _)| id.clone()).collect::<Vec<_>>()
+    };
     g.nodes[2].config.insert("n".into(), json!(5));
     live.update(&g).unwrap();
+    assert_eq!(new(&live), ["other"]);
     live.refresh(&ids).unwrap();
     assert_eq!(asked(&live), [first[0] + 1, first[1]]);
     assert_eq!(live.results()["other"]["v"], json!([5, 5, 5, 5, 5]));
@@ -2784,6 +2793,7 @@ async fn an_edit_asks_only_for_the_declarations_it_can_change() {
 
     g.nodes[0].config.insert("n".into(), json!(3));
     live.update(&g).unwrap();
+    assert_eq!(new(&live), ["a", "b"]);
     live.refresh(&ids).unwrap();
     assert_eq!(asked(&live), [first[0] + 2, first[1] + 1]);
     assert_eq!(live.results()["b"]["v"], json!([3, 3, 3]));
@@ -2802,6 +2812,11 @@ async fn an_edit_asks_only_for_the_declarations_it_can_change() {
     live.update(&g).unwrap();
     live.refresh(&ids).unwrap();
     assert_eq!(asked(&live), [first[0] + 2, first[1] + 1]);
+
+    new(&live);
+    g.nodes[0].config.insert("die".into(), json!(true));
+    live.update(&g).unwrap();
+    assert_eq!(new(&live), ["a"]);
 }
 
 #[tokio::test]

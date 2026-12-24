@@ -9,11 +9,11 @@ import { Surface } from "./surface.js";
 import { actions as sights, solid, width } from "./surface-view.js";
 import { net, unfold } from "./unfolding.js";
 
-const low = 203, natural = 300, least = 0.001;
+const low = 203, least = 0.001;
 const layers = values => Object.keys(values).filter(name => /^drawing\d+$/.test(name));
 const sticker = { layers: [
-  { path: { contours: [ellipse({ width: 380, height: 380 })] }, fill: [1, 0.42, 0.2, 1] },
-  { path: { contours: [polygon({ width: 230, height: 230, sides: 3 })] }, fill: [1, 0.93, 0.6, 1] },
+  { path: { contours: [ellipse({ width: 127, height: 127 })] }, fill: [1, 0.42, 0.2, 1] },
+  { path: { contours: [polygon({ width: 77, height: 77, sides: 3 })] }, fill: [1, 0.93, 0.6, 1] },
 ] };
 
 const wrapped = kept((faces, face, u, v, angle, unit, sheet, ...drawings) => {
@@ -60,13 +60,13 @@ export default {
   execute({ inputs, config }) {
     const { mesh, face, u, v, angle, scale } = inputs;
     if ([mesh, face, u, v, angle, scale].includes(null)) return null;
-    return wrapped(mesh.faces, face, u, v, angle, natural / Math.max(least, scale), config.sheet, ...layers(inputs).map(name => inputs[name]).filter(Boolean));
+    return wrapped(mesh.faces, face, u, v, angle, 1 / Math.max(least, scale), config.sheet, ...layers(inputs).map(name => inputs[name]).filter(Boolean));
   },
   actions: { ...actions, look: sights(low).look },
   display(context) {
     const { config, ports } = context, read = key => instruments.sample(context, key), locked = key => ports[key].connected;
     const preview = !locked("mesh"), mesh = preview ? previewBox() : ports.mesh.value, names = layers(ports);
-    const [face, u, v, angle] = ["face", "u", "v", "angle"].map(read), scale = read("scale"), unit = natural / Math.max(least, scale ?? 1);
+    const [face, u, v, angle] = ["face", "u", "v", "angle"].map(read), scale = read("scale"), unit = 1 / Math.max(least, scale ?? 1);
     const spot = mesh && ![face, u, v].includes(null) ? locate(mesh.faces, { face, u, v }) : null, cut = context.output("pieces");
     const given = names.map(name => ports[name].value).filter(Boolean), shown = !preview ? { pieces: cut, net: context.output("net") }
       : spot && angle !== null && scale !== null && wrapped(mesh.faces, face, u, v, angle, unit, config.sheet, ...given.length ? given : [sticker]);
@@ -86,7 +86,7 @@ export default {
       ], { gap: "section" }),
       ui.column([
         mat({
-          preview, mesh, spot, angle, net: shown?.net, unit, sized: scale !== null, bare: config.sheet === "Clear",
+          preview, mesh, spot, angle, net: shown?.net, unit, bare: config.sheet === "Clear",
           held: locked("u") && locked("v"), fixed: locked("angle"),
         }),
         ui.column([

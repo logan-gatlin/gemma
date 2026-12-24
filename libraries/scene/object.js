@@ -1,7 +1,6 @@
 import { plural, role, ui } from "@gemma/core";
 import { onlyDots } from "./dots.js";
 import { materialShape, objectShape, placement, solid } from "./shapes.js";
-import { reading } from "./rows.js";
 
 export default {
   name: "Object",
@@ -21,10 +20,7 @@ export default {
     return { object: { geometry: mesh.mesh ? mesh : onlyDots(mesh), ...(transform && { placement: transform }), ...(material && { material }) } };
   },
   display({ ports }) {
-    const row = (key, print, output) => {
-      const { value } = ports[key];
-      return ui.ports(reading(value ? print(value) : "—", !!value), { input: key, ...output });
-    };
+    const row = (key, print, output) => ui.ports(ui.readout(ports[key].value && print(ports[key].value)), { input: key, ...output });
     return [
       row("mesh", ({ vertices, length }) => vertices === undefined ? plural(length, "dot") : plural(vertices / 3, "triangle")),
       row("transform", ({ origin }) => origin.map(n => +n.toFixed(2)).join("   "), { output: "object" }),

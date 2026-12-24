@@ -178,30 +178,13 @@ const MAX_CAPTION: f32 = 318.;
 const MIN_LABEL: f32 = 20.;
 
 pub(super) fn field_label(widget: &Widget) -> Option<&str> {
-    use Widget::*;
-    let label: Option<&str> = match widget {
-        LabelValue { label, .. } => Some(label),
-        Surface(s) => s.label.as_deref(),
-        _ => None,
+    let Widget::Surface(surface) = widget else {
+        return None;
     };
-    label.filter(|label| !label.is_empty())
+    surface.label.as_deref().filter(|label| !label.is_empty())
 }
 
 impl Measure<'_> {
-    fn field(&self, widget: &Widget) -> WidgetLayout {
-        let preferred = if matches!(widget, Widget::LabelValue { .. }) {
-            MIN_BODY
-        } else {
-            FIELD
-        };
-        let mut field = WidgetLayout::leaf(preferred, CONTROL_HEIGHT, true, Role::Field);
-        field.min_value = px(76.);
-        let label = field_label(widget).unwrap_or_default();
-        self.label(&mut field, label, MAX_INLINE);
-        field.axis = Some(px(CONTROL_HEIGHT * 0.5));
-        field
-    }
-
     fn widget(&self, widget: &Widget) -> WidgetLayout {
         use Widget::*;
         let leaf = WidgetLayout::leaf;
@@ -264,7 +247,6 @@ impl Measure<'_> {
                     Role::Legend,
                 )
             }
-            TextLine { .. } | LabelValue { .. } => self.field(widget.content()),
         };
         item.sockets = Sockets::collect(self.spec, widget, &item);
         item
@@ -647,7 +629,7 @@ mod tests {
 
     #[test]
     fn a_long_legend_in_a_stack_cannot_push_the_column_past_its_neighbors() {
-        let field = |label: &str| json!({"type":"labelValue","label":label,"value":"8"});
+        let field = |label: &str| json!({"type":"surface","width":76,"height":28,"grow":true,"label":label,"root":{}});
         let widgets: Vec<Widget> = serde_json::from_value(json!([
             {"type":"row","children":[
                 {"type":"column","children":[field("Tap"),field("Range")]},

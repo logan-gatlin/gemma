@@ -8,7 +8,9 @@ import items from "./items.js";
 import lists from "./lists.js";
 import live from "./live.js";
 import nodes from "./nodes.js";
+import pages from "./pages.js";
 import pictures from "./pictures.js";
+import makeSharing from "./sharing.js";
 import simulation from "./simulation.js";
 import sound from "./sound.js";
 import toolkit from "./ui.js";
@@ -18,6 +20,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { constants, existsSync, openSync, promises, readFileSync, realpathSync, statSync, writeSync } from "node:fs";
 import { setPriority, totalmem } from "node:os";
 import { dirname, extname, isAbsolute, join, resolve, sep } from "node:path";
+import { fileURLToPath } from "node:url";
 import { Script } from "node:vm";
 
 const wall = performance.now.bind(performance);
@@ -129,7 +132,8 @@ async function load(source, origin) {
   }
 }
 
-let dispatch, clocks, compiled, budget, callback, setup;
+let dispatch, clocks, compiled, budget, callback, setup, sharing, sheet;
+const loans = [];
 const probe = {
   on: false,
   nodes: new Map(),
@@ -255,6 +259,8 @@ async function handle(request) {
         overlay = { path: resolve(file), module: moduleSource(file, source) };
       }
       clocks = clock(AsyncLocalStorage);
+      sharing = makeSharing();
+      sheet = sharing.makeSheet(path => write("s" + JSON.stringify(path) + "\n"));
       let core;
       try { core = !apart && Bun.resolveSync("@gemma/core", process.cwd()); } catch {}
       if (!core) {
@@ -265,8 +271,8 @@ async function handle(request) {
       Object.defineProperty(globalThis, Symbol.for("gemma.core"), { value: api });
       new Script(arg.prelude, { filename: "prelude.js" }).runInThisContext(budget ? { timeout: budget } : {});
       dispatch = nodes({
-        simulation, io, background, items, sound, helper, film, live, lists: lists(), toolkit, toolkitText, pictures: pictures(totalmem() / 4),
-        watch, api, serialize, deserialize, probe, clocks, explain, Retold, Refused, seconds, resolve, disk, defaultHz: arg.defaultHz, programs: arg.programs, spawn: Bun.isMainThread && spawn,
+        simulation, io, background, items, sound, helper, film, live, pages, lists: lists(), toolkit, toolkitText, pictures: pictures(totalmem() / 4),
+        watch, api, serialize, deserialize, probe, clocks, sharing, sheet, explain, Retold, Refused, seconds, resolve: placeOf, disk, defaultHz: arg.defaultHz, programs: arg.programs, spawn: Bun.isMainThread && spawn,
       });
       run(() => dispatch(["installUi", arg.ui, !!budget]));
       if (overlay) {
@@ -316,6 +322,7 @@ const moved = (path, from, to) => path === from || path.startsWith(from) && /[\\
 const clean = text => moves.reduce((text, [from, to]) => text.replaceAll(from + sep, to + sep), text).replace(/gemma:(?:\/\/)?(?=\/|[A-Z]:)/g, "").replace(/\?gemma=\d+/g, "");
 
 const seconds = ms => Number((ms / 1000).toPrecision(2)) + " s";
+const placeOf = path => resolve(/^\s*file:\/\//i.test(path) ? fileURLToPath(path.trim()) : path.trim());
 
 let home;
 const here = () => home ??= setup ? dirname(dirname(realpathSync(setup[1].file))) + sep : "[eval]";
@@ -343,28 +350,19 @@ function explain(error, locate = stack => stack) {
 
 async function* requests() {
   const parts = [], blocks = [];
-  let block, filled = 0;
+  let lent;
   for await (let chunk of Bun.stdin.stream()) {
     while (chunk.length) {
-      if (block) {
-        const part = chunk.subarray(0, block.length - filled);
-        block.set(part, filled);
-        filled += part.length;
-        chunk = chunk.subarray(part.length);
-        if (filled === block.length) block = null;
-        continue;
-      }
       const end = chunk.indexOf(10);
       parts.push(end < 0 ? chunk : chunk.subarray(0, end));
       if (end < 0) break;
       chunk = chunk.subarray(end + 1);
       const line = Buffer.concat(parts.splice(0)).toString();
-      if (line[0] !== "m") yield [line, blocks.splice(0)];
-      else {
-        const bytes = new Uint8Array(Number(line.slice(1)));
-        blocks.push(bytes);
-        if (bytes.length) [block, filled] = [bytes, 0];
-      }
+      if (line[0] === "s") lent = sharing.open(JSON.parse(line.slice(1)));
+      else if (line[0] === "m") {
+        const [at, size] = JSON.parse(line.slice(1));
+        blocks.push(sharing.read({ file: lent, at, size }));
+      } else yield [line, blocks.splice(0)];
     }
   }
 }
@@ -372,15 +370,17 @@ async function* requests() {
 const readable = json => !json.includes("\\ud") ? json
   : json.replace(/\\\\|\\ud[89a-f][0-9a-f]{2}/g, found => found === "\\\\" ? found : "\\ufffd");
 
-function send(kind, { buffer, byteOffset, byteLength }) {
-  write(kind + byteLength + "\n");
-  write(Buffer.from(buffer, byteOffset, byteLength));
+function send(kind, block) {
+  const place = ArrayBuffer.isView(block) ? sheet.put(block) : block;
+  if (place !== block) loans.push(place);
+  write(kind + "[" + place.at + "," + place.size + "]\n");
 }
 
 async function serve() {
   for await (const [line, blocks] of requests()) {
     const start = wall();
     let operation = "?";
+    loans.splice(0).forEach(place => sheet.give(place));
     try {
       const request = JSON.parse(line);
       if (blocks.length) request.push(blocks);

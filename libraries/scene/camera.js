@@ -1,6 +1,6 @@
 import { gp, input, instruments, role, transform, ui, union, vector, vectors } from "@gemma/core";
 import { box, crop, finder, finderSize } from "./panels.js";
-import { aim, cameraFault, cameraShape, createCamera, lenses, lensFault, lensShape, optics } from "./view.js";
+import { aim, cameraFault, cameraShape, createCamera, lenses, lensFault, lensShape, optics, stand } from "./view.js";
 
 const { ink } = instruments, { dot, minus, unit } = vectors;
 const places = ["eye", "target"], plain = { projection: lenses[0], ...optics };
@@ -8,7 +8,7 @@ const { width, height: glass } = finderSize;
 const board = 168, rail = 66, heights = width - rail, plan = heights - 6, half = board / 2, throwOf = half - 14;
 const titles = { eye: "Eye", target: "Target" }, jacks = { eye: 18, target: 18 + instruments.jack };
 const rods = { eye: heights + 18, target: heights + 48 }, grip = 28;
-const closest = 0.001;
+const closest = 0.1;
 
 const clamp = (n, min, max) => Math.max(min, Math.min(max, n));
 
@@ -207,7 +207,7 @@ export default {
     target: input(vector(3), config.target),
     lens: role("override", lensShape),
   }),
-  config: { eye: [5, 4, 7], target: [0, 0, 0], reach: 10 },
+  config: { ...stand, reach: 1000 },
   view: ["reach"],
   validate: { eye: vector(3), target: vector(3), reach: n => Number.isFinite(n) && n > 0 },
   outputs: { camera: cameraShape },

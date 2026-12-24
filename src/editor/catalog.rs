@@ -13,7 +13,7 @@ use super::{
     },
     surface::Drawing,
 };
-use gemma::{Interface, Metadata, Project, Values};
+use gemma::{Interface, Metadata, Project, Values, project::moved};
 use std::{
     collections::BTreeMap,
     path::{Path, PathBuf},
@@ -26,7 +26,7 @@ type Displays = BTreeMap<String, Arc<Display>>;
 
 pub const IN_USE: &str = "Nodes of this project use it.";
 
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub enum Destination {
     New,
     NewIn(String),
@@ -35,6 +35,37 @@ pub enum Destination {
         expected: Option<Arc<str>>,
     },
     Text(Target),
+}
+
+#[derive(Clone, Debug)]
+pub struct Rewrite {
+    pub path: PathBuf,
+    dest: Destination,
+    old: Option<Arc<str>>,
+    new: Option<Arc<str>>,
+}
+
+impl Rewrite {
+    pub fn reversed(self) -> Self {
+        Self {
+            old: self.new,
+            new: self.old,
+            ..self
+        }
+    }
+
+    pub fn changes(&self) -> bool {
+        self.old != self.new
+    }
+
+    pub fn move_to(&mut self, from: &Path, to: &Path) {
+        self.path = moved(&self.path, from, to);
+    }
+
+    pub fn weight(&self) -> usize {
+        let texts = [&self.old, &self.new].into_iter().flatten();
+        texts.map(|text| text.len()).sum()
+    }
 }
 
 #[cfg(test)]
@@ -879,8 +910,18 @@ impl Catalog {
         doc: &mut Document,
         dest: Destination,
         source: String,
-    ) -> Result<(), String> {
+    ) -> Result<Option<Rewrite>, String> {
         use Destination::*;
+        let old = match &dest {
+            File { expected, .. } => expected.clone(),
+            _ => None,
+        };
+        let rewrite = |path: PathBuf, dest| Rewrite {
+            path,
+            dest,
+            old: old.clone(),
+            new: Some(source.as_str().into()),
+        };
         let prefix = match &dest {
             NewIn(name) => {
                 super::packages::owner_dir(&self.sources.project, name)?;
@@ -893,7 +934,8 @@ impl Catalog {
                 let expected = expected.as_deref();
                 let node = node_at(&self.entries, &self.sources.project, path);
                 let Some((kind, entry)) = node else {
-                    return self.save_module(doc, path, expected, &source);
+                    self.save_module(doc, path, expected, &source)?;
+                    return Ok(Some(rewrite(path.clone(), dest)));
                 };
                 if !self.sources.writable(&entry.stem) {
                     return Err("Fork this package to edit it.".into());
@@ -902,7 +944,8 @@ impl Catalog {
             }
             Text(target) => {
                 let values = Values::from([(target.key.clone(), source.into())]);
-                return Ok(doc.set(&target.node, values)?);
+                doc.set(&target.node, values)?;
+                return Ok(None);
             }
             New | NewIn(_) => (None, None),
         };
@@ -966,9 +1009,45 @@ impl Catalog {
         if let Some(old) = previous {
             self.entries.remove(old);
         }
+        let path = self.sources.path(&definition.stem);
         self.entries.insert(kind, Arc::new(definition));
         self.prune(doc);
-        Ok(())
+        Ok(Some(rewrite(path, dest)))
+    }
+
+    pub fn rewrite(&mut self, doc: &mut Document, code: Rewrite) -> Result<Rewrite, String> {
+        let name = code.path.file_name().unwrap_or_default().to_string_lossy();
+        let found = std::fs::read_to_string(&code.path).ok();
+        if found.as_deref() != code.old.as_deref() {
+            return Err(format!(
+                "{name} was changed outside Gemma, so its code stays as it is."
+            ));
+        }
+        let unchanged = |error: String| format!("The code of {name} stays as it is. {error}");
+        let Some(source) = &code.new else {
+            let node = node_at(&self.entries, &self.sources.project, &code.path);
+            if let Some(kind) = node.map(|(kind, _)| kind.clone()) {
+                self.trash(doc, &kind).map_err(unchanged)?;
+                doc.note.iter_mut().for_each(|note| note.trashed = None);
+            } else {
+                super::packages::write(&code.path, code.old.as_deref(), None)
+                    .map_err(|error| unchanged(error.to_string()))?;
+            }
+            return Ok(code);
+        };
+        let dest = match (&code.dest, &code.old) {
+            (dest @ (Destination::New | Destination::NewIn(_)), None) => dest.clone(),
+            _ => Destination::File {
+                path: code.path.clone(),
+                expected: code.old.clone(),
+            },
+        };
+        let done = self.apply(doc, dest, source.to_string());
+        let done = done.map_err(unchanged)?;
+        Ok(Rewrite {
+            dest: code.dest,
+            ..done.expect("a file")
+        })
     }
 }
 

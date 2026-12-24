@@ -250,6 +250,7 @@ pub(in crate::editor) struct Canvas {
     drawn: Option<Instant>,
     clock: Clock,
     label: Option<Task<()>>,
+    digits: Option<Task<()>>,
     lights: Lights,
     pub(in crate::editor) sent: Sent,
     dark: Option<Task<()>>,
@@ -282,6 +283,7 @@ impl Canvas {
             drawn: None,
             clock: Clock::default(),
             label: None,
+            digits: None,
             lights: Lights::default(),
             sent: Sent::default(),
             dark: None,
@@ -407,7 +409,7 @@ impl Editor {
         if !std::mem::replace(&mut self.canvas.asking, true) {
             cx.on_next_frame(window, |this, _, cx| {
                 this.canvas.asking = false;
-                if !this.canvas.due && !this.request_samples() {
+                if !this.canvas.due && !this.request_samples(cx) {
                     this.redraw(cx);
                 }
             });
@@ -464,8 +466,8 @@ impl Editor {
         shown.cloned().collect()
     }
 
-    fn request_samples(&mut self) -> bool {
-        self.depart();
+    fn request_samples(&mut self, cx: &mut Context<Self>) -> bool {
+        self.depart(cx);
         let wire = self.hovered_wire.as_ref();
         let source = wire.and_then(|wire| self.worker.snapshot.routes.source(&wire.from));
         let source = source.cloned();
@@ -476,23 +478,33 @@ impl Editor {
         )
     }
 
-    pub(super) fn sample(&mut self, visible: Vec<String>) {
+    pub(super) fn sample(&mut self, visible: Vec<String>, cx: &mut Context<Self>) {
         self.canvas.due = false;
         self.canvas.sampled = visible;
-        self.request_samples();
+        self.request_samples(cx);
     }
 
     pub(super) fn await_label(&mut self, wait: Option<Duration>, cx: &mut Context<Self>) {
-        self.canvas.label = wait.map(|wait| {
+        self.canvas.label = Self::redraw_after(wait, cx);
+    }
+
+    pub(super) fn await_digits(&mut self, now: Instant, cx: &mut Context<Self>) {
+        let status = &self.worker.status;
+        let wait = self.shows_menu().then(|| status.next_time(now));
+        self.canvas.digits = Self::redraw_after(wait.flatten(), cx);
+    }
+
+    fn redraw_after(wait: Option<Duration>, cx: &mut Context<Self>) -> Option<Task<()>> {
+        wait.map(|wait| {
             cx.spawn(async move |this, cx| {
                 cx.background_executor().timer(wait).await;
                 let _ = this.update(cx, |this, cx| this.redraw(cx));
             })
-        });
+        })
     }
 
     pub(super) fn painted(&mut self, wires: &[Wire]) -> Vec<Light> {
-        if !wires.iter().any(Wire::shines) {
+        if !self.worker.status.active || !wires.iter().any(Wire::shines) {
             return vec![];
         }
         let routes = wires.iter().map(|w| (&w.path, w.look.live));
@@ -507,11 +519,11 @@ impl Editor {
     }
 
     pub(super) fn advance_animation(&mut self, now: Instant) {
-        self.canvas.clock.advance(now, self.worker.status.runs());
+        self.canvas.clock.advance(now, self.worker.status.moves());
     }
 
     pub(super) fn animate_lights(&mut self, cx: &mut Context<Self>) {
-        if !self.worker.status.runs() || self.canvas.clock.next.is_some() {
+        if !self.worker.status.moves() || self.canvas.clock.next.is_some() {
             return;
         }
         self.canvas.clock.next = Some(cx.spawn(async move |this, cx| {

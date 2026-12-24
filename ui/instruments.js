@@ -1,5 +1,5 @@
 const instruments = (() => {
-  const { on, ...prints } = goods(), { ink, legend, ivory, glass, mint, amber, red, jack } = host, [clear] = host.checks, paper = "#f1ecdb";
+  const { on, ...prints } = goods(), { ink, legend, ivory, glass, mint, amber, red, jack } = host, [clear] = host.checks, paper = "#f1ecdb", odd = "#b04e00";
   const low = "#b1c4c4", dim = "#597074", grid = "#2c4345";
   const axisInk = ["#a53527", "#17623a", "#19538e"], axisGlow = ["#ff7a66", "#5fdc92", "#6fb4ff"];
   const linear = gp.linear;
@@ -85,10 +85,10 @@ const instruments = (() => {
     const text = (x, y, value, color = ivory, size = 14, align = "middle", space, bold = true) => {
       draw.text(x, y, value, { size, color, align, bold, ...(space && { maxWidth: space }) });
     };
-    const rail = (x, y, w, h, share, at) => {
-      const long = Math.max(w, h), thumb = Math.max(18, long * share), start = (long - thumb) * at;
-      draw.rect(x, y, w, h, { radius: 4, fill: "#0b1416" });
-      draw.rect(...h > w ? [x + 1, y + start, w - 2, thumb] : [x + start, y + 1, thumb, h - 2], { radius: 3, fill: "#8fa3a6" });
+    const rail = (x, y, w, h, share, at, [groove, thumb] = ["#0b1416", "#8fa3a6"]) => {
+      const long = Math.max(w, h), part = Math.max(18, long * share), start = (long - part) * at;
+      draw.rect(x, y, w, h, { radius: 4, fill: groove });
+      draw.rect(...h > w ? [x + 1, y + start, w - 2, part] : [x + start, y + 1, part, h - 2], { radius: 3, fill: thumb });
     };
     const note = (words, { x = width / 2, y = height / 2, room = width - 16, color = words === "—" ? dim : low } = {}) => {
       if (words) text(x, y + 4.5, words, color, 13, "middle", room);
@@ -99,6 +99,8 @@ const instruments = (() => {
       stroke, strokeWidth, round: true, ...(fill ? { fill } : {}),
     });
     const line = (x1, y1, x2, y2, color, width = 1) => draw.line(x1, y1, x2, y2, { color, width, round: true });
+    const cross = (x, y, color, r = 3) => path(`M${x - r} ${y - r}l${2 * r} ${2 * r}M${x + r} ${y - r}l${-2 * r} ${2 * r}`, color, 1.6);
+    const plus = (x, y, color, r = 5) => path(`M${x - r} ${y}h${2 * r}M${x} ${y - r}v${2 * r}`, color, 1.8);
     const trace = (d, color, weight = 2) => {
       path(d, color + "25", weight + 3);
       path(d, color, weight);
@@ -124,7 +126,7 @@ const instruments = (() => {
     };
     const ways = ([x, y], r, color) => [1, -1].forEach(side => head([x + side * (r + 2.5), y], side > 0 ? 0 : Math.PI, color));
     const p = {
-      draw, width, height, text, note, rail, veil, path, line, trace, graticule, span, head, ways,
+      draw, width, height, text, note, rail, veil, path, line, cross, plus, trace, graticule, span, head, ways,
       number: (value, options) => paintNumber({ draw, width, height }, value, options),
       lamp: (...args) => lamp(draw, ...args),
       well: (...args) => well(draw, ...args),
@@ -167,17 +169,25 @@ const instruments = (() => {
     return part;
   }
 
-  function knob(binding, value, { min, max, step = 0.1 } = {}) {
-    const bounded = min != null && max != null, size = 82, x = size / 2, r = bounded ? x - 12 : x - 10, cap = r * 0.72;
-    const live = Number.isFinite(value), { PI } = Math, turn = share => PI * (bounded ? 1.25 - 1.5 * share : 0.5 - 2 * share);
+  function round(min, max) {
+    const bounded = min != null && max != null, size = 82, x = size / 2, { PI } = Math;
     const point = (angle, reach) => [x + reach * Math.cos(angle), x - reach * Math.sin(angle)];
-    const spoke = (angle, from, to) => gp.trail([point(angle, from), point(angle, to)]);
+    return {
+      bounded, size, x, point, marks: Array.from({ length: bounded ? 21 : 20 }, (_, i) => i),
+      share: value => bounded ? clamp((value - min) / (max - min)) : value % 10 / 10,
+      turn: share => PI * (bounded ? 1.25 - 1.5 * share : 0.5 - 2 * share),
+      spoke: (angle, from, to) => gp.trail([point(angle, from), point(angle, to)]),
+    };
+  }
+  function knob(binding, value, { min, max, step = 0.1 } = {}) {
+    const { bounded, size, x, point, marks, share, turn, spoke } = round(min, max), r = bounded ? x - 12 : x - 10, cap = r * 0.72;
+    const live = Number.isFinite(value), { PI } = Math;
     const panel = face(size, size, p => {
       const { draw, line, path } = p;
-      const angle = live ? turn(bounded ? clamp((value - min) / (max - min)) : value % 10 / 10) : null;
+      const angle = live ? turn(share(value)) : null;
       const spokes = Array.from({ length: 32 }, (_, i) => i / 16 * PI);
       if (bounded) for (const [every, reach, color, weight] of [[1, 8, "#737a7c", 1.1], [5, 11, ink, 1.8]])
-        path(Array.from({ length: 21 }, (_, i) => i).filter(i => i % 5 === 0 === every > 1).map(i => spoke(turn(i / 20), r + 5, r + reach)).join(""), color, weight);
+        path(marks.filter(i => i % 5 === 0 === every > 1).map(i => spoke(turn(i / 20), r + 5, r + reach)).join(""), color, weight);
       draw.circle(x, x, r + 2, { fill: linear("#5d6162", "#ffffff") });
       draw.circle(x, x, r, { fill: "#171c1f", shadow: { y: 2.5, blur: 3.5, color: "#101317a8" } });
       draw.circle(x, x - 1, r - 1, { fill: linear("#53595d", "#13191b") });
@@ -203,6 +213,31 @@ const instruments = (() => {
     });
     return ui.fixed(size, size, panel.cursor("ns-resize").onDrag(ui.scrub(binding, { min, max, step, from: live ? value : undefined })));
   }
+  function dial(value, { min, max } = {}) {
+    const { bounded, size, x, point, marks, share, turn, spoke } = round(min, max), r = 36, path = r - 13;
+    return ui.fixed(size, size, face(size, size, p => {
+      p.draw.circle(x, x, r + 2, { fill: linear("#676d6e", "#ffffff") });
+      p.draw.circle(x, x, r + 1, { fill: linear("#090f10", "#323c3d") });
+      p.draw.circle(x, x, r - 1, { fill: linear("#101c20", "#1b3031"), stroke: "#0c1517" });
+      for (const [every, reach, color, weight] of [[1, 8, dim, 1.1], [5, 9.5, low, 1.6]])
+        p.path(marks.filter(i => i % 5 === 0 === every > 1).map(i => spoke(turn(i / 20), r - reach, r - 4)).join(""), color, weight);
+      if (!Number.isFinite(value)) return p.line(x - 7, x, x + 7, x, dim, 2);
+      const at = share(value), angle = turn(at);
+      if (bounded && at) p.path(`M${gp.point(point(turn(0), path))}A${path} ${path} 0 ${at > 2 / 3 ? 1 : 0} 1 ${gp.point(point(angle, path))}`, mint, 4);
+      p.line(...point(angle, bounded ? r - 9 : 6), ...point(angle, r - 4), mint, 2.6);
+    }).cursor("OperationNotAllowed"));
+  }
+  function gauge({ draw, line }, x, y, w, h, share) {
+    const tall = h > w;
+    draw.rect(x, y, w, h, { radius: 3, fill: linear("#101a1e", "#243537"), stroke: "#101718", strokeWidth: 1, shadow: { y: 1, blur: 0.5, color: "#ffffffdc" } });
+    for (let i = 0; i <= 10; i++) {
+      const long = i % 5 ? 3 : 6, at = 2 + ((tall ? h : w) - 4) * i / 10;
+      if (tall) line(x + w - 3 - long, y + at, x + w - 3, y + at, low, 1);
+      else line(x + at, y + h - 1 - long, x + at, y + h - 1, low, 1);
+    }
+    const full = (tall ? h : w) - 4;
+    if (share) draw.rect(...tall ? [x + 4, y + 2 + full * (1 - share), 7, full * share] : [x + 2, y + 3, full * share, 5], { radius: 1.5, fill: mint });
+  }
 
   function keycap(color) {
     const radius = corners.control, width = 2 * radius;
@@ -215,8 +250,8 @@ const instruments = (() => {
   const hexColor = value => Array.isArray(value) && (value.length === 3 || value.length === 4) && value.every(Number.isFinite)
     ? gp.hex(value.slice(0, 3)) : null;
   const track = { width: 264, height: 44, x: 16, y: 15, w: 176, meter: 34 };
-  function fader({ at, text = "—", color = amber, off = false, mark, meter, drag }) {
-    const { width, height, x, y, w } = track, wide = 15, tall = 23;
+  function fader({ at, text = "—", live = false, off = false, mark, meter, drag }) {
+    const { width, height, x, y, w } = track, wide = 15, tall = 23, color = live ? mint : amber;
     const panel = face(width, height, p => {
       const { draw, line } = p;
       p.well(0, 0, width, height);
@@ -224,12 +259,13 @@ const instruments = (() => {
       for (const t of [0, 0.25, 0.5, 1, ...(mark ? [mark] : [])]) line(x + w * t, y + 8, x + w * t, y + (t === mark ? 13 : 11), t === mark ? low : dim, t === mark ? 1.6 : 1);
       meter?.(p, track);
       if (at === undefined) return;
+      p.text(width - 13, height / 2 + 5, text, off ? low : color, 14, "end");
       const middle = x + w * at;
+      if (live) return draw.rect(x - 2, y - 1.5, w * at + 2, 3, { radius: 1.5, fill: mint });
       draw.rect(middle - wide / 2, y - tall / 2, wide, tall, { radius: 3, fill: linear("#fbfaf3", "#a9afaa"), shadow: p.cast(2) });
       draw.rect(middle - 1.2, y - tall / 2 + 2, 2.4, tall - 4, { fill: color });
-      p.text(width - 13, height / 2 + 5, text, off ? low : color, 14, "end");
     });
-    return ui.fixed(width, height, drag ? panel.cursor("ew-resize").onDrag(drag) : panel);
+    return ui.fixed(width, height, live ? panel.cursor("OperationNotAllowed") : drag ? panel.cursor("ew-resize").onDrag(drag) : panel);
   }
   const slideFader = (at, { dx, shift }) => clamp(at + dx * track.width / track.w * (shift ? 0.1 : 1));
 
@@ -257,6 +293,30 @@ const instruments = (() => {
     paper: { cut: slip, ink, quiet: legend, axes: axisInk, marks: ["#aca892", "#47463c"], needle: "#d83a26" },
   };
   const inkOf = (value, live) => value == null ? dim : grounds[live ? "glass" : "paper"].ink;
+  const within = (left, right, field) => ({
+    position: "Absolute", inset: edges(0), padding: { left: length(left), right: length(right) }, ...(field === null && { mouse_cursor: "OperationNotAllowed" }),
+  });
+  function line(value, { width, height, size, left, right, hint, press, color, quiet, field }) {
+    const blank = field && !value, text = blank ? hint : value == null ? "—" : prints.legible(value) || "“”", cut = !press ? "Truncate" : text.includes("://") ? "TruncateMiddle" : "TruncateStart";
+    return {
+      text,
+      style: {
+        ...within(left, width - right, field), overflow: { x: "Hidden", y: "Hidden" },
+        text: { color: blank ? quiet : color, font_size: length(0.9 * size), line_height: length(height), white_space: "Nowrap", text_overflow: { [cut]: "…" } },
+      },
+      ...(field && { edit: { ...field, text: value } }),
+    };
+  }
+  const signs = {
+    folder: ["M6.5 14.6V6.4q0-1 1-1h2.9l1.5 1.7h5.1q1 0 1 1v6.5q0 1-1 1h-9.5q-1 0-1-1z", 1.5],
+    again: ["M16.6 8.2A5 5 0 1 0 17 11.4M16.9 5v3.6h-3.6", 1.7],
+  };
+  function sideKey(press, height) {
+    const [sign, weight] = signs[press.type === "action" ? "again" : "folder"], high = height - 6;
+    return gp.div().absolute().right(3).top(3).size(24, high).overflowHidden().rounded(corners.control - 1).cursor("pointer").onPress(press)
+      .child(gp.div().absolute().inset(0).hover({ opacity: 0.93 }).active({ inset: { top: "1px", bottom: "-1px" } })
+        .child(keycap("#efeee6")).child(face(24, high, p => p.path(sign, ink, weight)).absolute().inset(0))).build(24, high);
+  }
   function figure(value, { key, unit, format, size, room, right, color, quiet, live, field }) {
     const print = steady(key, value, { format, unit, size, room, least: live ? 11 : 8, ...(!live && { places: 4 }) }), type = print.size, small = gp.round(Math.min(14, unitShare * type));
     const suffix = {
@@ -268,8 +328,7 @@ const instruments = (() => {
     return {
       text: print.text,
       style: {
-        position: "Absolute", inset: edges(0), padding: { left: length(right - room), right: length(edge) },
-        display: "Flex", align_items: "Center", justify_content: "End", ...(field === null && { mouse_cursor: "OperationNotAllowed" }),
+        ...within(right - room, edge, field), display: "Flex", align_items: "Center", justify_content: "End",
         text: { color, font_size: length(type), white_space: "Nowrap", font_features: { tnum: 1 } },
       },
       ...(field && { edit: { ...field, text: print.edit } }),
@@ -283,20 +342,23 @@ const instruments = (() => {
     if (share !== null) draw.line(at(share * parts), middle - 7, at(share * parts), middle + 8, { color: needle, width: 2, round: true });
   }
   function pane(value, field, look) {
-    const { width = fieldSize.width, height = fieldSize.height, size = 15, label = "", sign, span, note } = look;
-    const shown = value ?? note, words = shown != null && !Number.isFinite(shown), middle = height / 2, live = !field;
+    const { width = fieldSize.width, height = fieldSize.height, size = 15, label = "", sign, span, note, hint, press } = look;
+    const typed = hint !== undefined, shown = value ?? note, words = !typed && shown != null && !Number.isFinite(shown), middle = height / 2, live = !field;
     const ground = grounds[live ? "glass" : "paper"], color = value == null && note ? low : inkOf(value, live);
     const long = labelSize * prints.measure(label), above = width >= fieldSize.width && long > width / 2 - edge, tag = above ? 0 : Math.min(long, width / 2 - edge);
-    const left = look.inset ?? (tag ? edge + tag + labelGap : edge), end = width - 80, right = width - edge;
+    const left = look.inset ?? (tag ? edge + tag + labelGap : edge), end = width - 80, right = width - (press && field ? 34 : edge);
     const from = left + 2, to = end - 8, ruled = span && to - from >= 40, room = ruled ? right - end : right - left;
-    const { canvas, children = [] } = gp.canvas(({ draw }) => {
+    const { children: layers = [], ...face } = gp.canvas(({ draw }) => {
       ground.cut(draw, 0, 0, width, height);
       if (tag) paintLabel(draw, edge, middle + 0.364 * size, label, { ...ground, space: tag + 4 });
       if (sign) draw.commands.push(...sign);
       if (ruled) ruler(draw, from, to, middle, Number.isFinite(value) ? clamp((value - span[0]) / (span[1] - span[0])) : null, ground);
       if (words) tools({ draw, width, height }).value(shown, { ...look, x: right - room, y: middle, width: room, height: 1.3 * size, size, color });
     }, { width, height }).build(width, height);
-    if (!words) children.push(figure(value, { ...look, size, room, right, color, quiet: ground.quiet, live, field }));
+    const print = { ...look, width, height, size, left, right, room, color, quiet: ground.quiet, live, field };
+    const { children = [], ...text } = words ? {} : typed ? line(value, print) : figure(value, print);
+    children.unshift(...layers);
+    if (press && field) children.push(sideKey(press, height));
     if (ruled && field) {
       children.push({
         style: {
@@ -306,14 +368,36 @@ const instruments = (() => {
         drag: { ...ui.slide(field.binding, { min: span[0], max: span[1], step: field.rules.step ?? (look.format === "integer" ? 1 : (span[1] - span[0]) / 100) }), path: field.path },
       });
     }
-    return { type: "surface", width, height, grow: true, ...(above && { label }), ...(look.unused && { unused: true }), root: { canvas, children } };
+    return { type: "surface", width, height, grow: true, ...(above && { label }), ...(look.unused && { unused: true }), root: { ...face, ...text, children } };
+  }
+  function ledger(edits, width, height, { strip, rules, paint }) {
+    const touched = "#292e3212", sheet = face(width, height, p => {
+      p.slip(0, 0, width, height);
+      p.draw.rect(...strip, { fill: paper });
+      for (const at of rules) p.line(...at, "#d3cdb8");
+      paint(p);
+    });
+    const whole = gp.div().sizeFull().relative().child(sheet.absolute().inset(0));
+    const put = (element, x, y, w, h) => whole.child(element.absolute().left(x).top(y).size(w, h));
+    const cell = (box, text, edit, { color = ink, size = 14, side } = {}) => put(gp.text(text).paddingX(7).rounded(3).fontSize(size).color(color).truncate()
+      .style({ ...(color === odd && { bg: gp.fade(amber, 0.25) }), text: { line_height: length(box[3]), ...(side && { text_align: side }) } })
+      .hover({ bg: touched }).edit(edits.binding, { ...edit, action: edits.action }), ...box);
+    return {
+      whole, put, cell,
+      name: (box, name, title, edit, look) => cell(box, name || title, edit, { ...look, color: !name ? "#7b8584" : name === title ? ink : odd }),
+      key: (box, press) => put(gp.div().rounded(3).hover({ bg: touched }).cursor("pointer").onPress(press), ...box),
+    };
   }
   function encoder(context, key, { value = sample(context, key), unit, ...rules } = {}) {
     const { min, max, step = 0.025 } = rules, from = Number.isFinite(value) ? value : undefined;
-    return ui.row([knob(key, value, { min, max, step }), ui.number(key, { ...rules, unit, from, label: "", width: 123, height: 43, size: 22 })]);
+    return ui.row([context.ports[key]?.connected ? dial(value, rules) : knob(key, value, { min, max, step }), ui.number(key, { ...rules, unit, from, label: "", width: 123, height: 43, size: 22 })]);
   }
   function addInput(input) {
     return ui.ports(ui.field(gp.row()), { input });
+  }
+  function crossKey(press, width, height) {
+    return face(width, height, ({ cross }) => cross(width / 2, height / 2, legend))
+      .size(width, height).rounded(3).hover({ bg: "#292e3212" }).cursor("pointer").onPress(press);
   }
   function bank(binding, options, { label, labels = options[0] === false ? ["Off", "On"] : options, color = amber, width, value, locked = false } = {}) {
     const strip = { options, labels, color, wrap: false, ...(label && { label }), ...(width && { width }) };
@@ -336,25 +420,6 @@ const instruments = (() => {
     }
     return ui.fill({ width, height }, bed);
   }
-  const signs = {
-    folder: ["M6.5 14.6V6.4q0-1 1-1h2.9l1.5 1.7h5.1q1 0 1 1v6.5q0 1-1 1h-9.5q-1 0-1-1z", 1.5],
-    again: ["M16.6 8.2A5 5 0 1 0 17 11.4M16.9 5v3.6h-3.6", 1.7],
-  };
-  function fileLine(context, key, { press, width = fieldSize.width, hint = "From the project folder" }) {
-    const { height } = fieldSize, { connected } = context.ports[key], path = sample(context, key), blank = !connected && !path;
-    const words = gp.text((blank ? hint : path ?? "—").replaceAll("\n", " ")).flex1().minWidth(0).paddingX(9).fontSize(13).weight(600).overflowHidden()
-      .style({ text: { color: connected ? mint : blank ? "#839796" : ivory, text_align: "Center", line_height: length(height - 2), white_space: "Nowrap", text_overflow: { [path?.includes("://") ? "TruncateMiddle" : "TruncateStart"]: "…" } } });
-    const line = gp.row().sizeFull().rounded(corners.control).relative().border(1, "#101718")
-      .child(face(width - 2, height - 2, p => p.draw.rect(0, 0, width - 2, height - 2, { radius: corners.control - 1, fill: linear("#101a1e", "#243537") })).absolute().inset(0)).child(words);
-    if (!connected) {
-      const [sign, weight] = signs[press.type === "action" ? "again" : "folder"], high = height - 6;
-      words.edit(key).cursor("text");
-      line.hover({ border_color: "#6085aa" }).child(gp.div().size(24, high).margin(2, 0).relative().overflowHidden().rounded(corners.control - 1)
-        .cursor("pointer").onPress(press).child(gp.div().absolute().inset(0).hover({ opacity: 0.93 }).active({ inset: { top: "1px", bottom: "-1px" } })
-          .child(keycap("#efeee6")).child(face(24, high, p => p.path(sign, ink, weight)).absolute().inset(0))));
-    }
-    return ui.ports(ui.fixed(width, height, line), { input: key });
-  }
   function sheets(context, binding, groups, { width = fieldSize.width, columns = 2, color = amber } = {}) {
     const caption = groups[0].label ? 21 : 0, pitch = 27, rows = Math.max(...groups.map(({ options }) => Math.ceil(options.length / columns)));
     const bed = (width - (groups.length - 1) * spacing.normal) / groups.length, cell = (bed - 2 * keyPadding) / columns;
@@ -364,15 +429,14 @@ const instruments = (() => {
       groups.forEach(({ options }, g) => {
         const x = left(g), y = caption, h = height - caption, inner = corners.control;
         draw.rect(x, y, bed, h, { radius: keyBedRadius, fill: "#202628" });
-        draw.rect(x + keyPadding, y + keyPadding, bed - 2 * keyPadding, h - 2 * keyPadding, { radius: inner, fill: "#f7f3e4" });
-        draw.rect(x + keyPadding, y + keyPadding, bed - 2 * keyPadding, 8, { radius: inner, fill: linear("#0b101380", "#0b101300") });
+        plate(draw, x + keyPadding, y + keyPadding, bed - 2 * keyPadding, h - 2 * keyPadding, inner, driven);
         let rules = "";
         for (let i = 0; i < options.length; i++) {
           const cx = x + keyPadding + (i % columns) * cell, cy = y + keyPadding + Math.floor(i / columns) * pitch;
           if (i % columns) rules += `M${cx} ${cy + 7}v${pitch - 14}`;
           if (i >= columns) rules += `M${cx + 9} ${cy}h${cell - 18}`;
         }
-        path(rules, "#8c897780", 1);
+        path(rules, driven ? dim : "#8c897780", 1);
       });
     }).absolute().inset(0));
     let frame = null;
@@ -384,18 +448,18 @@ const instruments = (() => {
         if (name === value) frame = [x, y];
         board.child(gp.row().absolute().left(x).top(y).size(cell, pitch).justifyCenter()
           .cursor("pointer").hover({ bg: gp.fade(amber, 0.2) }).onPress(ui.set(binding, name))
-          .child(gp.text(print).fontSize(13).weight(600).color(ink)));
+          .child(gp.text(print).fontSize(13).weight(600).color(!driven ? ink : name === value ? mint : low)));
       });
     });
     if (frame) board.child(gp.div().absolute()
       .left(travel(binding + ".x", frame[0])).top(travel(binding + ".y", frame[1])).size(cell, pitch)
-      .child(selectorFrame(driven ? "#a9b4b7" : color)));
+      .child(choiceFrame(color, driven)));
     const plates = ui.fixed(width, height, board);
     return context.ports[binding] ? ui.ports(plates, { input: binding, at: (caption + height) / 2 / height }) : plates;
   }
 
   return Object.freeze({
-    jack, ink, legend, ivory, glass, paper, clear, mint, amber, red, low, dim, grid, axisInk, axisGlow, tone, tint, sample, travel, glow, magnifier, colorHex: hexColor,
-    face, painted, portCap, screen, pane, inkOf, mount, formatNumber, encoder, addInput, bank, springKeys, fileLine, sendLamp, sheets, fader, slideFader, colorLamp, colorField: colors.field, colorWheel: colors.wheel, opacityFace: colors.opacity, opacityAt: colors.slide, readHex: colors.read, splitColor: colors.split, joinColor: colors.join, moveColor: colors.moved, ...pictures(), ...reels(), ...pianos(), ...prints,
+    jack, ink, legend, ivory, glass, paper, clear, mint, amber, red, low, dim, grid, odd, axisInk, axisGlow, tone, tint, sample, travel, glow, magnifier, colorHex: hexColor,
+    face, painted, portCap, screen, pane, inkOf, ledger, mount, formatNumber, encoder, addInput, crossKey, bank, springKeys, sendLamp, sheets, fader, slideFader, gauge, colorLamp, colorField: colors.field, colorList: colors.list, colorWheel: colors.wheel, opacityFace: colors.opacity, opacityAt: colors.slide, readHex: colors.read, splitColor: colors.split, joinColor: colors.join, moveColor: colors.moved, ...pictures(), ...reels(), ...pianos(), ...prints,
   });
 })();

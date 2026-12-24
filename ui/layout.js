@@ -33,7 +33,7 @@ function group(type, children, options = {}) {
   return { type, children, ...packing };
 }
 
-const captioned = new Set(["number", "readout", "labelValue", "surface", "select", "textEditor"]);
+const captioned = new Set(["number", "readout", "textLine", "surface", "select", "textEditor"]);
 
 function ports(widget, ends) {
   if (isElement(widget)) return widget.ports(ends);
@@ -56,6 +56,7 @@ function writePath(path) {
     throw TypeError("Expected a path of keys and indexes");
   return path.map(step => "/" + String(step).replaceAll("~", "~0").replaceAll("/", "~1")).join("");
 }
+const rowsOf = (ports, group) => Object.keys(ports).filter(name => name.startsWith(group) && /^\d+$/.test(name.slice(group.length)));
 const isPort = of => ["input", "output"].includes(of?.kind) && typeof of.key === "string";
 const readPath = path => (path || "").split("/").slice(1).map(step => step.replaceAll("~1", "/").replaceAll("~0", "~"));
 const valueAt = (value, path) => readPath(path).reduce((part, step) =>
@@ -63,7 +64,7 @@ const valueAt = (value, path) => readPath(path).reduce((part, step) =>
 function replaceAt(value, path, next) {
   const replace = (value, [step, ...rest]) => {
     if (step === undefined) return next;
-    const copy = Array.isArray(value) ? [...value] : { ...value };
+    const copy = Array.isArray(value) ? [...value, ...Array(Math.max(0, step - value.length)).fill(null)] : { ...value };
     copy[step] = replace(copy[step], rest);
     return copy;
   };
@@ -96,6 +97,7 @@ const ui = (() => {
     flip: binding => ({ type: "flip", binding }),
     open: (name, panel) => ({ type: "open", name, panel }),
     learn: (binding, wish = {}) => ({ type: "learn", binding, wish }),
+    window: (binding, monitor) => ({ type: "window", binding, monitor }),
     device: (binding, of = "sound") => ({ type: "device", binding, of }),
     file(binding, { filters = [] } = {}) {
       const word = /^\w+$/;
@@ -105,6 +107,7 @@ const ui = (() => {
       return { type: "file", binding, filters };
     },
     folder: binding => ({ type: "folder", binding }),
+    remove: input => ({ type: "remove", input }),
     slide(binding, { min = 0, max = 1, ...rules } = {}) {
       if (!(min < max) || !Number.isFinite(max - min)) throw RangeError("Expected a finite range to slide over");
       return { type: "slide", binding, rules: numberRules({ min, max, ...rules }) };
@@ -126,13 +129,7 @@ const ui = (() => {
       return { ...look, type: "select", binding: named(key), options };
     },
     textEditor: bind("textEditor"),
-    textLine: bind("textLine"),
-    labelValue: (label, value) => ({
-      type: "labelValue",
-      label: String(label),
-      value: String(value ?? "—"),
-      ...(typeof value === "number" ? { formatted: formatNumber("default", value).text } : {}),
-    }),
+    textLine: (key, { press, hint = press ? "From the project folder" : "", ...look } = {}) => ({ ...look, type: "textLine", binding: named(key), hint, ...(press && { press }) }),
     ports, legend,
     vector: (key, labels, { path = [], from = [], used = labels.length, ...look } = {}) =>
       ports(group("row", labels.map((label, i) => ui.number(key, { ...look, path: [...path, i], from: from[i], label, unused: i >= used })), { gap: "joined" }), { input: key }),
@@ -171,7 +168,7 @@ function expand(widget, context, depth = 0) {
   return widget;
 }
 
-const panes = new Set(["number", "readout", "select"]), leastPane = 56;
+const panes = new Set(["number", "readout", "textLine", "select"]), leastPane = 56;
 const roomBeside = (widget, spans) => spans.reduce((sum, span) => sum + span, (widget.gap ?? spacing.normal) * (spans.length - 1));
 function spanOf(widget, open = 0) {
   if (widget?.type === "ports") return spanOf(widget.widget, open);

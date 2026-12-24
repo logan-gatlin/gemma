@@ -667,11 +667,15 @@ impl Editor {
     }
 
     pub(super) fn reveal(&mut self, cards: Bounds<Pixels>, view: gpui::Size<Pixels>) {
-        let camera = self.destination();
-        if let Some(goal) = camera.showing(cards, view) {
-            self.settle_view();
-            self.dive(Some(camera), goal);
+        if let Some(goal) = self.destination().showing(cards, view) {
+            self.move_view(goal);
         }
+    }
+
+    pub(super) fn move_view(&mut self, goal: Camera) {
+        let camera = self.destination();
+        self.settle_view();
+        self.dive(Some(camera), goal);
     }
 
     pub(super) fn reveal_new(&mut self, kind: &str, at: Pos, view: gpui::Size<Pixels>) {
@@ -687,7 +691,7 @@ impl Editor {
     }
 
     pub(super) fn escape(&mut self) {
-        let told = self.remark.take().is_some();
+        let told = self.drop_remark();
         if self.inspector.take().is_some() {
         } else if self.wire_source.is_some() {
             self.cancel_wire();

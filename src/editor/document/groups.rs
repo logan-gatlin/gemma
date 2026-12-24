@@ -1,6 +1,6 @@
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{HashMap, HashSet};
 
-use gemma::{Connection, Endpoint, Graph, Interface, NodeGroup, Role, Routes};
+use gemma::{Connection, Endpoint, Graph, Interface, Interfaces, NodeGroup, Role, Routes};
 use indexmap::IndexMap;
 
 use super::{Document, GROUP_GONE, NODE_GONE, Refusal};
@@ -107,7 +107,7 @@ impl Document {
         self.graph.routes().expect("the graph runs")
     }
 
-    pub fn interfaces(&self, routes: &Routes) -> BTreeMap<String, Interface> {
+    pub fn interfaces(&self, routes: &Routes) -> Interfaces {
         let nodes = self.live.interfaces();
         let mut all = self.graph.group_interfaces(routes, nodes);
         all.extend(nodes.iter().map(|(id, spec)| (id.clone(), spec.clone())));

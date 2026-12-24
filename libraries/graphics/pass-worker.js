@@ -1,8 +1,9 @@
+import { writeSync } from "node:fs";
 import { drawMeshes } from "./mesh-worker.js";
 
 const [DONE, LOST, KIND, HELD] = [0, 1, 2, 3];
 const MB = 1 << 20, pause = 2000, rounds = 240, page = 65536;
-const depths = { "rgba8unorm-srgb": 4, r8unorm: 1, r32float: 4, rg32float: 8, rgba16float: 8, depth32float: 4 };
+const depths = { "rgba8unorm-srgb": 4, "bgra8unorm-srgb": 4, r8unorm: 1, r32float: 4, rg32float: 8, rgba16float: 8, depth32float: 4 };
 const features = ["float32-filterable", "texture-component-swizzle"];
 const programs = new Map(), clients = new Set(), free = [];
 let gpu, device, flags, refusal, smoothly, blank, kind = 0, card = 0;
@@ -18,9 +19,15 @@ const corner = `@vertex fn passCorner(@builtin(vertex_index) i: u32) -> @builtin
   let size = textureDimensions(source);
   let small = vec2u(room);
   `;
+const apart = format => `fn apart(c: vec4f) -> vec4f {
+  ${format.startsWith("bgra") ? "if (c.a < 0.5 / 255.0) { return vec4f(); }" : ""}
+  return vec4f(c.rgb / max(c.a, 1e-5), c.a);
+}
+`;
 const tools = {
   join: "let c = textureLoad(source, p, 0); return vec4f(c.rgb * c.a, c.a); }",
-  part: "let c = textureLoad(source, p, 0); return vec4f(c.rgb / max(c.a, 1e-5), c.a); }",
+  part: "return apart(textureLoad(source, p, 0)); }",
+  lay: "return vec4f(textureLoad(source, p, 0).rgb, 1.0); }",
   halve: `let q = 2u * p; let r = min(q + 1u, size - 1u);
   return 0.25 * (textureLoad(source, q, 0) + textureLoad(source, vec2u(q.x, r.y), 0)
     + textureLoad(source, vec2u(r.x, q.y), 0) + textureLoad(source, r, 0)); }`,
@@ -28,13 +35,12 @@ const tools = {
   let end = max(start + 1u, (p + 1u) * size / small);
   var c = vec4f(0);
   for (var y = start.y; y < end.y; y++) { for (var x = start.x; x < end.x; x++) { c += textureLoad(source, vec2u(x, y), 0); } }
-  c /= f32((end.x - start.x) * (end.y - start.y));
-  return vec4f(c.rgb / max(c.a, 1e-5), c.a); }`,
+  return apart(c / f32((end.x - start.x) * (end.y - start.y))); }`,
   pick: "return textureLoad(source, (2u * p + 1u) * size / (2u * small), 0); }",
 };
 
 const full = { message: "There is too little free memory." };
-const storage = { rgba8: "rgba8unorm-srgb", rgba16f: "rgba16float", r8: "r8unorm", r32f: "r32float", rg32f: "rg32float", depth32f: "depth32float" };
+const storage = { rgba8: "rgba8unorm-srgb", bgra8: "bgra8unorm-srgb", rgbx8: "rgba8unorm-srgb", rgba16f: "rgba16float", r8: "r8unorm", r32f: "r32float", rg32f: "rg32float", depth32f: "depth32float" };
 const seen = (thing, view = {}) => thing.createView(/^r\d/.test(thing.format) ? { ...view, swizzle: "rrr1" } : view);
 const looks = new WeakMap(), faces = new WeakMap();
 
@@ -199,7 +205,7 @@ const tool = (name, format) => known(name + " " + format, () => {
   const layout = device.createBindGroupLayout({ entries: [
     { binding: 0, visibility: FRAGMENT, texture: {} }, { binding: 1, visibility: FRAGMENT, buffer: { type: "uniform" } },
   ] });
-  const module = device.createShaderModule({ code: corner + tools[name] });
+  const module = device.createShaderModule({ code: apart(format) + corner + tools[name] });
   return device.createRenderPipeline({
     layout: device.createPipelineLayout({ bindGroupLayouts: [layout] }),
     vertex: { module, entryPoint: "passCorner" }, fragment: { module, entryPoint: "passPixel", targets: [{ format }] },
@@ -355,6 +361,18 @@ function settle({ cells, note }, status, error) {
   Atomics.notify(cells, 0);
 }
 
+function hand({ data, place }, bytes, line, row, height) {
+  if (!place) {
+    if (row === line) data.set(bytes);
+    else for (let y = 0; y < height; y++) data.set(bytes.subarray(y * row, y * row + line), y * line);
+    return;
+  }
+  if (row !== line) for (let y = 1; y < height; y++) bytes.copyWithin(y * line, y * row, y * row + line);
+  const { file, at, size, last } = place;
+  for (let done = 0; done < size;) done += writeSync(file, bytes, done, size - done, at + done);
+  if (last) writeSync(file, Int32Array.of(last.value), 0, 4, last.at);
+}
+
 async function copy(batch, { thing }, slot) {
   const { width, height = 1, format } = thing, line = format ? depths[format] * width : slot.data.length, row = format ? Math.ceil(line / 256) * 256 : line;
   const { COPY_DST, MAP_READ } = flags.GPUBufferUsage, item = await memory(row * height, COPY_DST | MAP_READ);
@@ -364,14 +382,12 @@ async function copy(batch, { thing }, slot) {
   return async () => {
     try {
       await buffer.mapAsync(flags.GPUMapMode.READ, 0, row * height);
-      const data = new Uint8Array(buffer.getMappedRange(0, row * height));
-      if (row === line) slot.data.set(data);
-      else for (let y = 0; y < height; y++) slot.data.set(data.subarray(y * row, y * row + line), y * line);
+      hand(slot, new Uint8Array(buffer.getMappedRange(0, row * height)), line, row, height);
       buffer.unmap();
       give(item);
       settle(slot, 1);
-    } catch {
-      settle(slot, -4);
+    } catch (error) {
+      settle(slot, ...error?.syscall ? [-1, { message: "There is no memory left to show this picture." }] : [-4]);
     }
   };
 }
@@ -380,13 +396,13 @@ async function read(batch, { pictures }, { id, slot, width, height, format }) {
   const picture = pictures.get(id);
   if (!picture) return () => settle(slot, -4);
   if (picture.fault) return () => settle(slot, -1, picture.fault);
-  if (!slot.data.length) return () => settle(slot, 1);
+  if (!slot.data.length && !slot.place) return () => settle(slot, 1);
   if (!width) return copy(batch, picture.item, slot);
   const { item } = picture, { thing } = item, whole = thing.width === width && thing.height === height;
   const numeric = format.endsWith("32f");
   if (whole && numeric) return copy(batch, item, slot);
   const small = await surface(width, height, storage[format]);
-  const name = numeric ? "pick" : whole ? "part" : "shrink";
+  const name = numeric ? "pick" : format === "rgbx8" ? "lay" : whole ? "part" : "shrink";
   await convert(batch, name, thing, small.thing);
   batch.spent.push(small);
   return copy(batch, small, slot);

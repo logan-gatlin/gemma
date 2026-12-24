@@ -106,7 +106,7 @@ export default {
         p => look && paintSweep(p, look, config, values), handles),
       ui.row([
         ui.column([
-          ui.ports(ui.labelValue("", !profile || preview ? "—" : profile.contours.length === 1
+          ui.ports(ui.readout(!profile || preview ? null : profile.contours.length === 1
             ? profile.contours[0].closed ? "Closed" : "Open" : plural(profile.contours.length, "contour")), { input: "profile" }),
           ui.number("roll", { unit: "°", step: 1 }),
         ], { gap: "tight" }),

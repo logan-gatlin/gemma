@@ -18,7 +18,7 @@ export default {
   labels: { inputs: { path: "File", position: "Time" } },
   lasts: "length",
   execute({ inputs: { path, position, loop }, connected, openFilm, report }) {
-    if (!path) return null;
+    if (!path?.trim()) return null;
     const film = openFilm(path);
     if (!film) return null;
     const { seconds } = film, at = connected.includes("position") ? position : now();
@@ -39,7 +39,7 @@ export default {
     } });
     return [
       instruments.mount(panel, { position: height / 2 }, { image: height / 2, length: height - 12 }),
-      instruments.fileLine(context, "path", { width, press: ui.file("path", kinds) }),
+      ui.textLine("path", { press: ui.file("path", kinds) }),
       instruments.bank("loop", [false, true], { labels: ["Once", "Loop"] }),
     ];
   },

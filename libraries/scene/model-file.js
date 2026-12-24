@@ -17,11 +17,13 @@ function average({ data }) {
 export const stampOf = file => stat(file).then(({ mtimeMs, size }) => mtimeMs + " " + size, () => "");
 
 export async function readModel(path, signal, watchFile) {
-  const read = readers[extname(path).toLowerCase()], pictures = new Map(), lacks = new Set(), files = new Map();
-  async function watch(file) {
-    watchFile(file);
+  const pictures = new Map(), lacks = new Set(), files = new Map();
+  async function watch(path) {
+    const file = watchFile(path);
     files.set(file, await stampOf(file));
+    return file;
   }
+  const place = await watch(path), kind = extname(place), read = readers[kind.toLowerCase()];
   if (!read) throw `This is not a 3D file that Gemma can read, such as a GLB or OBJ: ${path}`;
   const once = (key, make) => {
     if (!pictures.has(key)) pictures.set(key, make());
@@ -29,7 +31,7 @@ export async function readModel(path, signal, watchFile) {
   };
   async function fetch(uri) {
     if (/^data:/i.test(uri)) return new Uint8Array(await (await globalThis.fetch(uri)).arrayBuffer());
-    const plain = uri.replaceAll("\\", "/"), file = resolve(dirname(path), URL.canParse("file:///" + plain) ? decodeURIComponent(plain) : plain);
+    const plain = uri.replaceAll("\\", "/"), file = resolve(dirname(place), URL.canParse("file:///" + plain) ? decodeURIComponent(plain) : plain);
     await watch(file);
     try {
       return await readBytes(file, signal);
@@ -51,8 +53,7 @@ export async function readModel(path, signal, watchFile) {
     }
   };
   try {
-    await watch(path);
-    const bytes = await readBytes(path, signal), name = basename(path, extname(path)), help = {
+    const bytes = await readBytes(place, signal), name = basename(place, kind), help = {
       fetch, lacks,
       picture: (key, load, opaque) => once("picture " + key, () => see(load, async bytes => {
         const { data, ...size } = await decodeImage(bytes, opaque);

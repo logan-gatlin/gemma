@@ -66,12 +66,18 @@ function within(list, most) {
   for (let i = 0; i < list.length; i++) if (!(abs(list[i]) < most)) return false;
   return true;
 }
-export const outsize = ({ position, scale }) => within(position, 1e30) && within(scale, 1e15) ? undefined : "Too large";
-export const crowd = ({ length }, most = limit) => length > most ? "At most " + most.toLocaleString("en") : undefined;
-export function faultOf(places) {
-  const position = readBuffer(places, "position");
-  return !position.includes(NaN) ? outsize({ position, scale: readBuffer(places, "scale") }) : "No position";
+export const outsize = ({ position, scale }) => within(position, reach.position) && within(scale, reach.scale) ? undefined : "Too large";
+const checked = new WeakMap(), reach = { position: 1e30, scale: 1e15 };
+function columnFault(places, name) {
+  const own = places.columns[name];
+  if (!checked.has(own)) {
+    const data = columnOf(places, name);
+    checked.set(own, data.desk || within(data, reach[name]) ? undefined : data.includes(NaN) ? "No position" : "Too large");
+  }
+  return checked.get(own);
 }
+export const crowd = ({ length }, most = limit) => length > most ? "At most " + most.toLocaleString("en") : undefined;
+export const faultOf = places => columnFault(places, "position") ?? columnFault(places, "scale");
 
 const toward = (n, rest, share) => rest + (n - rest) * share;
 const sized = (n, share) => n < 0 ? toward(n, 1, share) : max(0, toward(n, 1, share));
@@ -83,11 +89,8 @@ export const part = ({ position, rotation, scale, color: [r, g, b, a], opacity }
 const still = ([a, b, c]) => !a && !b && !c;
 const way = new Float64Array(9), more = new Float64Array(9);
 const both = (row, n) => way[n] * more[row] + way[3 + n] * more[row + 1] + way[6 + n] * more[row + 2] + 0;
-function turn(own, at, a, b, c) {
-  if (!a && !b && !c) return;
-  if (!own[at] && !own[at + 1] && !own[at + 2]) return own[at] = a, own[at + 1] = b, own[at + 2] = c;
+function turn(own, at) {
   transforms.axes(own[at], own[at + 1], own[at + 2], way);
-  transforms.axes(a, b, c, more);
   const high = both(3, 2), level = hypot(high, both(6, 2)), free = level > 1e-9;
   own[at] = (free ? atan2(high, both(6, 2)) : atan2(-both(6, 1), both(3, 1))) * 180 / PI;
   own[at + 1] = atan2(-both(0, 2), level) * 180 / PI;
@@ -96,16 +99,29 @@ function turn(own, at, a, b, c) {
 
 const changes = {
   position(own, { position: [x, y, z] }, shares, turns) {
+    let a = NaN, b = NaN, c = NaN;
     for (let i = 0, at = 0; i < shares.length; i++, at += 3) {
-      if (!i || turns[at] !== turns[at - 3] || turns[at + 1] !== turns[at - 2] || turns[at + 2] !== turns[at - 1])
-        transforms.axes(turns[at], turns[at + 1], turns[at + 2], way);
-      const u = x * shares[i], v = y * shares[i], w = z * shares[i];
-      for (let n = 0; n < 3; n++) own[at + n] += way[n] * u + way[3 + n] * v + way[6 + n] * w;
+      const share = shares[i];
+      if (!share) continue;
+      if (turns[at] !== a || turns[at + 1] !== b || turns[at + 2] !== c) transforms.axes(a = turns[at], b = turns[at + 1], c = turns[at + 2], way);
+      const u = x * share, v = y * share, w = z * share;
+      own[at] += way[0] * u + way[3] * v + way[6] * w;
+      own[at + 1] += way[1] * u + way[4] * v + way[7] * w;
+      own[at + 2] += way[2] * u + way[5] * v + way[8] * w;
     }
   },
-  rotation(own, { rotation: by }, shares) {
-    for (let i = 0, at = 0; i < shares.length; i++, at += 3)
-      turn(own, at, by[0] * shares[i], by[1] * shares[i], by[2] * shares[i]);
+  rotation(own, { rotation: [a, b, c] }, shares) {
+    let last = NaN;
+    for (let i = 0, at = 0; i < shares.length; i++, at += 3) {
+      const share = shares[i];
+      if (!share) continue;
+      if (!own[at] && !own[at + 1] && !own[at + 2]) {
+        own[at] = a * share, own[at + 1] = b * share, own[at + 2] = c * share;
+        continue;
+      }
+      if (share !== last) transforms.axes(a * share, b * share, c * share, more), last = share;
+      turn(own, at);
+    }
   },
   scale(own, { scale }, shares) {
     for (let i = 0; i < own.length; i++) own[i] *= sized(scale[i % 3], shares[floor(i / 3)]);
@@ -130,7 +146,10 @@ export function moved(places, by, shares) {
   const columns = Object.fromEntries(names.filter(name => active[name]).map(name => [name, readBuffer(places, name)]));
   for (const name in columns) changes[name](columns[name], by, shares, active.position && readBuffer(places, "rotation"));
   const large = outsize({ position: [], scale: [], ...columns });
-  return large ? { fault: large } : { places: createPoints(places.points, { ...places.columns, ...columns }) };
+  if (large) return { fault: large };
+  const made = createPoints(places.points, { ...places.columns, ...columns }, places.length, columns.position ? undefined : places);
+  for (const name in reach) checked.set(made.columns[name], undefined);
+  return { places: made };
 }
 
 export function drawnAt({ layers }, { x, y, origin }, [r, g, b, share], opacity) {

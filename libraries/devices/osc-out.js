@@ -26,7 +26,7 @@ export default {
   display({ ports: { value, host } }) {
     return [
       ui.ports(plate(value.value == null ? [] : [words(value.value)], { across: 242 }), { input: "value" }),
-      ui.ports(ui.textLine("address"), { input: "address" }),
+      ui.textLine("address"),
       sendTo(host.value),
       ui.number("port", { format: "integer", ...numbers }),
     ];

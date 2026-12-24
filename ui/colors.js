@@ -23,9 +23,10 @@ const colors = (() => {
     const size = digits.length < 6 ? 1 : 2;
     return digits.match(RegExp(`.{${size}}`, "g")).map(part => parseInt(part.repeat(3 - size), 16) / 255);
   }
-  const typed = (text, held) => {
+  const typed = (text, held, clears) => {
+    if (clears && !text.trim()) return null;
     const color = read(text);
-    return [...color, ...held.slice(color.length)];
+    return [...color, ...(held ?? []).slice(color.length)];
   };
 
   function moved(held, { from, dx, dy }, part, way) {
@@ -36,10 +37,11 @@ const colors = (() => {
     return way === undefined ? spot : { ...spot, saturation: unit(spot.saturation * Math.cos(2 * PI * (spot.hue - way))) };
   }
   function turn(event) {
-    const { config, start, x, data: { binding, part } } = event, held = config[binding];
-    if (part === "opacity") return { [binding]: [...held.slice(0, 3), slide(x)] };
-    const { value, ...rest } = moved(split((part === "value" ? start : config)[binding]), event, part);
-    return { [binding]: [...join({ ...rest, value: max(faint, value) }), ...held.slice(3)] };
+    const { config, start, x, data: { binding, path, part } } = event, colorIn = settings => valueAt(settings[binding], path) ?? [1, 1, 1];
+    const held = colorIn(config), put = color => ({ [binding]: replaceAt(config[binding], path, color) });
+    if (part === "opacity") return put([...held.slice(0, 3), slide(x)]);
+    const { value, ...rest } = moved(split(part === "value" ? colorIn(start) : held), event, part);
+    return put([...join({ ...rest, value: max(faint, value) }), ...held.slice(3)]);
   }
 
   let dial;
@@ -108,15 +110,11 @@ const colors = (() => {
   }
 
   function stripFace(color, wired) {
-    return instruments.face(strip, side, ({ draw, line }) => {
+    return instruments.face(strip, side, p => {
+      const { draw } = p;
       draw.rect(35, rim - 2, 16, disc + 4, { radius: 4, fill: linear("#0c1013", "#3e4648"), shadow: { y: 1, blur: 0.4, color: "#ffffffcc" } });
       draw.rect(37, rim, 12, disc, { radius: 2, fill: linear(color ? gp.hex(join({ ...color, value: 1 })) : "#828b8d", "#000000") });
-      if (wired) {
-        const top = color ? rim + disc * (1 - color.value) : rim + disc;
-        draw.rect(8, rim - 2, 24, disc + 4, { radius: 3, fill: linear("#101a1e", "#243537"), stroke: "#101718", strokeWidth: 1, shadow: { y: 1, blur: 0.5, color: "#ffffffdc" } });
-        for (let i = 0; i <= 10; i++) line(i % 5 ? 26 : 23, rim + disc * i / 10, 29, rim + disc * i / 10, instruments.low, 1);
-        return draw.rect(12, top, 7, rim + disc - top, { radius: 1.5, fill: instruments.mint });
-      }
+      if (wired) return instruments.gauge(p, 8, rim - 2, 24, disc + 4, color?.value);
       draw.rect(13, rim, 6, disc, { radius: 3, fill: linear("#0b1011", "#353c3e"), shadow: { y: 1, blur: 0.5, color: "#ffffffdc" } });
       for (let i = 0; i <= 10; i++) draw.rect(25, rim + disc * i / 10 - 0.5, i % 5 ? 3 : 6, 1, { fill: i % 5 ? "#656d6f" : instruments.ink });
       if (!color) return;
@@ -132,16 +130,12 @@ const colors = (() => {
   const end = 14, slide = (x, span = width) => unit((x * span - end) / (span - 2 * end));
   function opacity([r, g, b, alpha = 1], { width: span = width, off = false, wired = false } = {}) {
     const travel = span - 2 * end;
-    return instruments.face(span, 40, ({ draw, line }) => {
-      const tint = off ? "#828b8d" : gp.hex([r, g, b]), x = end + alpha * travel;
+    return instruments.face(span, 40, p => {
+      if (wired) return instruments.gauge(p, end - 2, 11, travel + 4, 17, alpha);
+      const { draw, line } = p, tint = off ? "#828b8d" : gp.hex([r, g, b]), x = end + alpha * travel;
       draw.rect(end - 3, 10, travel + 6, 19, { radius: 4, fill: linear("#6e7678", "#ffffff") });
       draw.rect(end - 2, 11, travel + 4, 16, { radius: 3, fill: "#161c1d" });
       draw.checks(end, 13, travel, 12, 6);
-      if (wired) {
-        draw.rect(end - 2, 11, travel + 4, 16, { radius: 3, fill: linear("#101a1e", "#243537") });
-        for (let i = 0; i <= 10; i++) line(end + travel * i / 10, i % 5 ? 23 : 21, end + travel * i / 10, 26, instruments.low, 1);
-        return draw.rect(end, 14, alpha * travel, 5, { radius: 1.5, fill: instruments.mint });
-      }
       if (off) draw.rect(end, 13, travel, 12, { fill: "#d1d5d5a0" });
       draw.rect(end, 13, travel, 12, { fill: linear(tint + "00", tint, 90) });
       for (let i = 0; i <= 10; i++) {
@@ -174,7 +168,6 @@ const colors = (() => {
     }).absolute().inset(0);
   }
 
-  const drag = (binding, part) => ui.action("$gemma.color", { binding, part });
   const place = (box, left, top) => box.absolute().left(left).top(top);
   function mixing(color, drag, wired = {}) {
     const held = (part, cursor, locked, face) => locked ? face.cursor("OperationNotAllowed") : face.cursor(cursor).onDrag(drag(part));
@@ -185,11 +178,12 @@ const colors = (() => {
   }
   const seeThrough = shape => (shape?.tuple ?? shape)?.length === 4 || !!shape?.union?.some(seeThrough);
 
-  function popup(context, key, { alpha, coded }) {
-    const margin = 14, held = context.config[key].map(unit), [round, strip] = mixing(split(held), part => drag(key, part));
+  function popup(context, key, { alpha, coded, binding, path }) {
+    const margin = 14, where = path && writePath(path), held = valueAt(context.config[binding], where)?.map(unit) ?? null;
+    const drag = part => ui.action("$gemma.color", given({ binding, path: where, part })), [round, strip] = mixing(held && split(held), drag);
     const rows = [];
-    if (coded) rows.push([bar, box(context, key, { width, height: bar, alpha })]);
-    if (alpha) rows.push([40, opacity(held).cursor("ew-resize").onDrag(drag(key, "opacity"))]);
+    if (coded) rows.push([bar, box(context, key, { width, height: bar, alpha, binding, path })]);
+    if (alpha) rows.push([40, held ? opacity(held).cursor("ew-resize").onDrag(drag("opacity")) : opacity([1, 1, 1], { off: true })]);
     const face = gp.div().relative().child(place(round, margin, margin)).child(place(strip, margin + side + gap, margin));
     let high = margin + side;
     for (const [height, row] of rows) {
@@ -199,17 +193,17 @@ const colors = (() => {
     return ui.fixed(width + 2 * margin, high + margin, face.size(width + 2 * margin, high + margin));
   }
 
-  function box(context, key, { width, height, color, action, alpha, opens, connected = context.ports[key]?.connected ?? false }) {
-    const { config, ports } = context, free = Object.hasOwn(config, key) && !connected;
-    const held = action ? color : connected ? ports[key].value : color ?? config[key] ?? null, shown = held && held.slice(0, alpha ? 4 : 3).map(unit), text = hex(shown);
+  function box(context, key, { width, height, color, action, alpha, opens, binding = key, path, connected = context.ports[key]?.connected ?? false }) {
+    const { config, ports } = context, free = Object.hasOwn(config, binding) && !connected;
+    const held = action ? color : connected ? ports[key].value : color ?? valueAt(config[binding], path && writePath(path)) ?? null, shown = held && held.slice(0, alpha ? 4 : 3).map(unit), text = hex(shown);
     const code = width < 130 ? 0 : text.length > 7 ? 106 : 79;
     const box = gp.div().relative().size(width, height).child(sample(shown, { width, height, code, free }));
     if (free && opens) box.child(place(gp.div(), 0, 0).size(width - code, height)
-      .cursor("pointer").onPress(ui.open(key, popup(context, key, { alpha, coded: !code }))));
+      .cursor("pointer").onPress(ui.open(key, popup(context, key, { alpha, coded: !code, binding, path }))));
     if (code) {
       const print = gp.text(text).absolute().right(3).top(3).size(code, height - 6).center()
         .fontSize(14).weight(600).color(connected ? instruments.mint : free ? instruments.ink : instruments.low);
-      box.child(free ? print.edit(key, { text, action }) : print);
+      box.child(free ? print.edit(binding, { path, text: held ? text : "", action }) : print);
     }
     return box;
   }
@@ -218,11 +212,21 @@ const colors = (() => {
     return ui.fixed(width, height, box(context, key, { width, height, color, alpha, opens: true }));
   }
 
+  function list(context, group, { width = fieldSize.width, cover = () => null } = {}) {
+    const { ports } = context, { height } = fieldSize, cross = 24, span = width - cross;
+    return ui.column([...rowsOf(ports, group).map(name => {
+      const row = gp.div().relative().size(width, height), covered = cover(ports[name].value);
+      row.child(covered ? covered.absolute().left(0).top(0).size(span, height)
+        : box(context, name, { width: span, height, binding: group, path: [Number(name.slice(group.length))], alpha: seeThrough(ports[name].shape), opens: true }));
+      return ui.ports(ui.fixed(width, height, row.child(place(instruments.crossKey(ui.remove(name), cross, height), span, 0))), { input: name });
+    }), instruments.addInput(group)]);
+  }
+
   function wheel(context, key, { color, code, action, type, wired }) {
     const [round, strip] = mixing(color, part => ui.action(action, part), wired);
     return gp.div().relative().size(width, side + gap + bar).child(place(round, 0, 0)).child(place(strip, side + gap, 0))
       .child(place(box(context, key, { width, height: bar, alpha: true, color: code, action: type, connected: Object.values(wired).some(Boolean) }), 0, side + gap));
   }
 
-  return { read, split, join, moved, typed, turn, field, wheel, opacity, slide };
+  return { read, split, join, moved, typed, turn, field, list, wheel, opacity, slide };
 })();

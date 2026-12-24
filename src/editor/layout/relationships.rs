@@ -27,8 +27,12 @@ fn card(title: &str, widgets: Value) -> CardLayout {
     CardLayout::measured(&spec, &widgets, title, &width)
 }
 
+fn wide(label: &str, width: usize) -> Value {
+    json!({"type":"surface", "width":width, "height":28, "grow":true, "label":label, "root":{}})
+}
+
 fn field(label: &str) -> Value {
-    json!({"type":"surface", "width":212, "height":28, "grow":true, "label":label, "root":{}})
+    wide(label, 212)
 }
 
 fn bank(labels: &[&str], label: &str, width: usize) -> Value {
@@ -96,11 +100,8 @@ fn form_controls_use_one_edge_without_starving_a_narrow_cell() {
         json!([
             field("Rate"),
             bank(&["Wet","Dry","Both"], "Blend", 212),
-            field("Sync"),
-            {"type":"row","children":[
-                {"type":"labelValue","label":"A","value":"8"},
-                {"type":"labelValue","label":"B","value":"8"}
-            ]},
+            wide("Sync", 260),
+            {"type":"row","children":[wide("A", 76), wide("B", 76)]},
             field("WWWWWW")
         ]),
     );

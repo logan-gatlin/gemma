@@ -6,11 +6,8 @@ const row = 26, rows = 4, high = 21, gap = 5, size = 13;
 export const words = value => typeof value === "number" ? String(Number(value.toPrecision(12))) : String(value);
 export const line = text => text.replaceAll(/\s+/g, " ");
 
-const signs = { "\n": "↵", " ": "␣", "\t": "⇥" };
-const sign = mark => mark.replaceAll(/[\n\t]|^ +| +$/g, blanks => signs[blanks[0]].repeat(blanks.length));
-
 function lay(parts, mark) {
-  const glue = mark ? sign(mark).slice(0, 12) : "", wide = glue ? Math.min(60, 12 * instruments.measure(glue) + 8) : 0;
+  const glue = mark ? instruments.legible(mark).slice(0, 12) : "", wide = glue ? Math.min(60, 12 * instruments.measure(glue) + 8) : 0;
   const slips = [], room = width - 14;
   let x = 0, y = 0;
   for (const [i, part] of parts.entries()) {

@@ -9,7 +9,7 @@ fn editor() -> Engine {
 
 fn figure(widget: &Value) -> [&str; 3] {
     let pane = widget.get("widget").unwrap_or(widget);
-    let number = &pane["root"]["children"][0];
+    let number = &pane["root"];
     let parts = [
         &number["text"],
         &number["children"][0]["text"],
@@ -112,6 +112,7 @@ async fn nested_elements_share_the_validation_of_ports_and_actions() {
               case 32: field.edit("flag"); break;
               case 33: field.edit("bad", {action:"unknown"}); break;
               case 34: field.edit("bad", {min:3,max:2}); break;
+              case 35: field.onPress(ui.remove("a")); break;
               default: field.ports({input:"a",output:"v"}).onPress(ui.flip("flag"));
             }
             return [ui.field(gp.div().child(field))];
@@ -153,6 +154,7 @@ async fn nested_elements_share_the_validation_of_ports_and_actions() {
         "a number or a text",
         "unknown action",
         "finite limits",
+        "not a row of a list",
     ];
     let nodes = (0..reasons.len())
         .map(|i| json!({"id":format!("n{i}"),"kind":"bad","config":{"bad":i}}))
@@ -232,7 +234,7 @@ async fn a_card_says_which_value_a_typed_text_stands_for() {
             "cells",
             r#"
         export default {
-          config:{ title:"Old", words:["one","two"], amounts:[1.5,0.25] },
+          config:{ title:"Old", words:["one","two"], amounts:[1.5,0.25], ink:[0,0,0], tint:null, tints:[] },
           actions:{ fill:({path, text}) => ({ words:[text, typeof path[0], String(path[0] + 1)] }) },
           display:({config:{title, words, amounts}}) => [ui.field(gp.row().children([
             gp.text(title).edit("title"),
@@ -268,6 +270,18 @@ async fn a_card_says_which_value_a_typed_text_stands_for() {
         act("fill", pasted),
         json!({"words":["a\tb\nc","number","2"]})
     );
+    let color = |binding: &str, path: &str, text: &str| json!({"gesture":"type","begin":true,"binding":binding,"path":path,"rules":null,"text":text});
+    for (path, text, patch) in [
+        ("tint", "", json!({"tint":null})),
+        ("tint", "#F00", json!({"tint":[1,0,0]})),
+        ("tints/1", "#0F0", json!({"tints":[null,[0,1,0]]})),
+        ("tints/0", "", json!({"tints":[null]})),
+    ] {
+        let (binding, rest) = path.split_at(path.find('/').unwrap_or(path.len()));
+        assert_eq!(act("$gemma.edit", color(binding, rest, text)), patch);
+    }
+    let refused = live.ui_action("n", "$gemma.edit", &color("ink", "", ""));
+    assert!(refused.unwrap_err().to_string().contains("Enter a color"));
 }
 
 #[tokio::test]
@@ -539,7 +553,7 @@ async fn large_media_reach_a_card_bit_for_bit_also_after_a_crash() {
             solid: mesh(solid), none: mesh(plain),
         };
         const make = seed => ({
-            color: createTexture(size, bytes(4 * area, seed)),
+            color: createTexture(size, bytes(4 * area, seed).map((n, i) => i % 4 === 3 ? n | 1 : n)),
             gray: createTexture({ ...size, format: "r8" }, bytes(area, seed + 1)),
             depth: createTexture({ ...size, format: "r32f" }, () => floats(area, seed)),
             solid: createMesh(solid, { position: floats(90000, seed), shade: floats(30000, seed + 1) }),
@@ -688,7 +702,7 @@ async fn a_picture_on_a_card_keeps_its_pixels_or_takes_their_mean_and_numbers_ge
         let frame = live.prepare_frame(&["n".into()], None, false, None)(&mut presenter).unwrap();
         let shown: Value = serde_json::from_str(frame.displays["n"].get()).unwrap();
         assert_eq!(shown["error"], Value::Null, "{shown}");
-        let literal = "10,20,30,255,200,100,50,128,9,9,9,0,0,0,0,255 0,7,128,255";
+        let literal = "10,20,30,255,200,100,50,128,0,0,0,0,0,0,0,255 0,7,128,255";
         assert_eq!(shown.to_string().contains(literal), read, "{shown}");
         let children = &shown["widgets"][0]["root"]["children"];
         let images = children.as_array().unwrap().iter().filter_map(|child| {
@@ -705,9 +719,9 @@ async fn a_picture_on_a_card_keeps_its_pixels_or_takes_their_mean_and_numbers_ge
             (
                 2,
                 2,
-                vec![10, 20, 30, 255, 200, 100, 50, 128, 9, 9, 9, 0, 0, 0, 0, 255],
+                vec![30, 20, 10, 255, 50, 100, 200, 128, 0, 0, 0, 0, 0, 0, 0, 255],
             ),
-            (1, 1, vec![96, 47, 28, 160]),
+            (1, 1, vec![28, 47, 96, 160]),
             (
                 2,
                 2,
@@ -716,8 +730,8 @@ async fn a_picture_on_a_card_keeps_its_pixels_or_takes_their_mean_and_numbers_ge
                 ],
             ),
             (1, 1, vec![166, 166, 166, 255]),
-            (2, 1, vec![63, 137, 255, 255, 188, 188, 188, 255]),
-            (2, 1, vec![0, 0, 0, 255, 0, 157, 157, 255]),
+            (2, 1, vec![255, 137, 63, 255, 188, 188, 188, 255]),
+            (2, 1, vec![0, 0, 0, 255, 157, 157, 0, 255]),
         ];
         let expected = expected.map(|(columns, rows, bytes)| (json!(columns), json!(rows), bytes));
         assert_eq!(images.collect::<Vec<_>>(), expected);
@@ -755,8 +769,8 @@ async fn a_card_draws_a_waiting_picture_unless_it_never_reads_the_pixels() {
     let mut engine = editor();
     let display = r#"display({ config, output }) {
         const image = output("image");
-        return [ui.labelValue("Size", image.texture.width + " × " + image.texture.height),
-            ui.labelValue("Pixel", config.read ? glance(image).data.join() : "unread")];
+        return [ui.field(gp.text(image.texture.width + " × " + image.texture.height)),
+            ui.field(gp.text(config.read ? glance(image).data.join() : "unread"))];
     },"#;
     let declines = format!("pixels: false, {display}");
     for (kind, card) in [("card", display), ("declines", &declines), ("plain", "")] {
@@ -839,7 +853,7 @@ async fn a_card_gets_the_waiting_samples_of_the_ports_that_it_names() {
                 execute: () => ({{ mesh: late(4), built }}),
                 display({{ ports, output }}) {{
                     const x = mesh => readBuffer(mesh, "x")[0];
-                    return [ui.labelValue("Text", "X:" + [{reads}].join()), ui.labelValue("Count", output("mesh").vertices)];
+                    return [ui.field(gp.text("X:" + [{reads}].join())), ui.field(gp.text(String(output("mesh").vertices)))];
                 }},
             }}"#
         );
@@ -876,7 +890,7 @@ async fn a_list_that_stays_is_searched_for_waiting_pictures_only_once() {
                 stateful: true, config: { at: 0 },
                 inputs: { list: array(texture()), n: input(number(), 0) }, outputs: { tries: number() },
                 execute: () => ({ tries }),
-                display: ({ config, ports }) => [ui.labelValue("Pixel", glance(ports.list.value[config.at]).data.join())],
+                display: ({ config, ports }) => [ui.field(gp.text(glance(ports.list.value[config.at]).data.join()))],
             }"#,
         ),
         (
@@ -935,7 +949,7 @@ async fn a_picture_that_never_gets_done_switches_off_its_node_and_no_other() {
     }"#;
     let view = r#"export default {
         inputs: { image: texture() },
-        display: ({ ports }) => [ui.labelValue("Pixel", ports.image.value ? glance(ports.image.value).data.join() : "none")],
+        display: ({ ports }) => [ui.field(gp.text(ports.image.value ? glance(ports.image.value).data.join() : "none"))],
     }"#;
     let sum = r#"export default {
         inputs: { image: texture() }, outputs: { sum: number() },
@@ -1021,7 +1035,8 @@ fn complete(value: &mut Value, frame: &gemma::PreviewFrame) {
     };
     if let Some(pixels) = value.get_mut("pixels") {
         if let Some(number) = pixels.as_u64() {
-            assert_eq!(frame.prints[&(number as u32)][1..], [0, 0, 255]);
+            let print = &frame.prints[&(number as u32)];
+            assert_eq!([print[0], print[1], print[3]], [0, 0, 255]);
         }
         *pixels = Value::Null;
     }
@@ -1507,7 +1522,7 @@ async fn only_the_card_and_its_actions_see_a_view_setting_and_it_runs_nothing() 
     assert!(live.look(&graph.nodes[0], &angle(200)).is_err());
     assert!(!live.look(&graph.nodes[0], &turned).unwrap());
 
-    graph.nodes[0].config = angle(30);
+    graph.nodes[0].config = angle(30).into();
     live.update(&graph).unwrap();
     shows(&mut live, "2 at 30, run 1");
     graph.nodes[0].config.insert("size".into(), json!(3));
@@ -1875,7 +1890,7 @@ async fn number_profiles_preserve_edit_tokens_and_numeric_types() {
         .into_iter()
         .enumerate()
     {
-        let typed = &w[i]["root"]["children"][0]["edit"];
+        let typed = &w[i]["root"]["edit"];
         let key = typed["binding"].as_str().unwrap();
         let result = live.ui_action("n", "$gemma.edit", typed).unwrap();
         assert_eq!(result[key].as_f64(), Some(value));

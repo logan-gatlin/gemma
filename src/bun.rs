@@ -7,6 +7,7 @@ use crate::{
 use serde_json::{Value, json};
 use std::{
     collections::{HashMap, HashSet},
+    fs::File,
     io::{self, BufRead, BufReader, Read, Seek, Write},
     path::{Path, PathBuf},
     process::{Child, ChildStdin, ChildStdout, Stdio},
@@ -220,7 +221,7 @@ pub(crate) struct Plan {
 }
 
 impl Plan {
-    fn new(steps: Vec<PlanStep>, hz: u32, previous: Option<&Plan>) -> Self {
+    fn new(steps: Vec<Arc<PlanStep>>, hz: u32, previous: Option<&Plan>) -> Self {
         let old: HashMap<_, _> = previous
             .into_iter()
             .flat_map(|plan| &plan.steps)
@@ -228,15 +229,18 @@ impl Plan {
             .collect();
         let steps = steps
             .into_iter()
-            .map(|mut step| match old.get(step.id.as_str()) {
+            .map(|step| match old.get(step.id.as_str()) {
                 Some(same) if same.json == step.json => {
                     if same.look == step.look {
                         return Arc::clone(same);
                     }
-                    step.json = same.json.clone();
-                    Arc::new(step)
+                    Arc::new(PlanStep {
+                        id: step.id.clone(),
+                        json: same.json.clone(),
+                        look: step.look.clone(),
+                    })
                 }
-                _ => Arc::new(step),
+                _ => step,
             })
             .collect();
         Self { steps, hz }
@@ -340,6 +344,8 @@ impl Disabled {
 struct Pipes {
     input: ChildStdin,
     output: BufReader<ChildStdout>,
+    ours: Option<NamedTempFile>,
+    theirs: Option<File>,
     recording: Option<u64>,
 }
 
@@ -359,10 +365,7 @@ impl Pipes {
     }
 
     fn exchange(&mut self, bytes: &[u8], blocks: &[&[u8]]) -> io::Result<Result<Response, String>> {
-        for block in blocks {
-            writeln!(self.input, "m{}", block.len())?;
-            self.input.write_all(block)?;
-        }
+        self.lend(blocks)?;
         self.input.write_all(bytes)?;
         let mut blocks = Vec::new();
         let (kind, line) = loop {
@@ -378,6 +381,10 @@ impl Pipes {
                     if let Some(epoch) = self.recording {
                         profiler::merge(serde_json::from_slice(&line)?, epoch);
                     }
+                }
+                b's' => {
+                    let path: PathBuf = serde_json::from_slice(&line)?;
+                    self.theirs = Some(gemma_shared::open(&path)?);
                 }
                 b'm' => blocks.push(self.block(&line)?),
                 kind => break (kind, words::spell(line)),
@@ -396,10 +403,31 @@ impl Pipes {
         }
     }
 
-    fn block(&mut self, size: &[u8]) -> io::Result<Vec<u8>> {
-        let mut bytes = vec![0; serde_json::from_slice(size)?];
-        self.output.read_exact(&mut bytes)?;
-        Ok(bytes)
+    fn lend(&mut self, blocks: &[&[u8]]) -> io::Result<()> {
+        if blocks.is_empty() {
+            return Ok(());
+        }
+        if self.ours.is_none() {
+            let ours = self.ours.insert(gemma_shared::make()?);
+            writeln!(self.input, "s{}", json!(ours.path()))?;
+        }
+        let Some(ours) = &mut self.ours else {
+            return Ok(());
+        };
+        ours.rewind()?;
+        let mut at = 0;
+        for block in blocks {
+            ours.write_all(block)?;
+            writeln!(self.input, "m[{at},{}]", block.len())?;
+            at += block.len();
+        }
+        Ok(())
+    }
+
+    fn block(&self, place: &[u8]) -> io::Result<Vec<u8>> {
+        let (at, size) = serde_json::from_slice(place)?;
+        let theirs = self.theirs.as_ref().ok_or(io::ErrorKind::InvalidData)?;
+        gemma_shared::read(theirs, at, size)
     }
 }
 
@@ -419,6 +447,7 @@ pub(crate) struct Bun {
     pub picks: Vec<usize>,
     disabled: Disabled,
     pub restarted: bool,
+    pub starts: u64,
     pub core: String,
 }
 
@@ -469,6 +498,7 @@ impl Bun {
             picks: Vec::new(),
             disabled: Disabled::default(),
             restarted: false,
+            starts: 0,
             core: String::new(),
         };
         let core = bun.request(&json!(["init", {
@@ -539,6 +569,8 @@ impl Bun {
         let pipes = Pipes {
             input: child.stdin.take().unwrap(),
             output: BufReader::new(child.stdout.take().unwrap()),
+            ours: None,
+            theirs: None,
             recording: None,
         };
         {
@@ -547,6 +579,7 @@ impl Bun {
             state.starting = true;
         }
         self.pipes = Some(pipes);
+        self.starts += 1;
         let plan = self
             .plan
             .as_ref()
@@ -689,7 +722,7 @@ impl Bun {
     pub fn install(
         &mut self,
         operation: &'static str,
-        steps: Vec<PlanStep>,
+        steps: Vec<Arc<PlanStep>>,
         hz: u32,
     ) -> Result<(), String> {
         let previous = self

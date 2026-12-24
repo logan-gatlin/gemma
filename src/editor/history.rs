@@ -1,11 +1,11 @@
 use super::{
-    catalog::{Catalog, Library},
+    catalog::{Catalog, Library, Rewrite},
     display::Display,
     document::Document,
-    worker::{Snapshot, Worker},
+    worker::{Edited, Snapshot, Worker},
     workspace, *,
 };
-use gemma::{Graph, Interface, Node, NodeGroup, Values};
+use gemma::{Graph, Interfaces, Node, NodeGroup, Values};
 use gpui::Keystroke;
 use serde_json::Value;
 use std::{collections::BTreeMap, sync::Arc};
@@ -71,12 +71,39 @@ pub struct Parts {
 }
 
 fn same_settings(old: &Values, new: &Values, view: &[String]) -> bool {
-    let mut settings = new.iter().filter(|(key, _)| !view.contains(key));
-    let count = settings.clone().count();
-    count == old.len() && settings.all(|(key, value)| old.get(key) == Some(value))
+    let count = |all: &Values| all.keys().filter(|key| !view.contains(key)).count();
+    let same = |(key, value)| view.contains(key) || old.get(key) == Some(value);
+    std::ptr::eq(old, new) || count(old) == count(new) && new.iter().all(same)
+}
+
+fn only_looks(old: &Snapshot, new: &Snapshot, library: &Library) -> bool {
+    let (was, is) = (&old.graph, &new.graph);
+    let mut nodes = was.nodes.iter().zip(&is.nodes);
+    old.loose == new.loose
+        && was.simulation_hz == is.simulation_hz
+        && was.connections == is.connections
+        && was.groups == is.groups
+        && was.nodes.len() == is.nodes.len()
+        && nodes.all(|(old, new)| alike(old, new, looks(library, new)))
+}
+
+fn alike(old: &Node, new: &Node, view: &[String]) -> bool {
+    old.id == new.id
+        && old.kind == new.kind
+        && old.pinned_inputs == new.pinned_inputs
+        && old.input_groups == new.input_groups
+        && same_settings(&old.config, &new.config, view)
+}
+
+fn looks<'a>(library: &'a Library, node: &Node) -> &'a [String] {
+    let definition = library.get(&node.kind);
+    definition.map_or(&[], |definition| &definition.metadata.view)
 }
 
 fn keep_look(node: &mut Node, from: &Node, view: &[String]) {
+    if view.is_empty() {
+        return;
+    }
     for key in view {
         node.config.shift_remove(key);
     }
@@ -105,10 +132,7 @@ impl Parts {
     ) -> Self {
         let known = like.into_iter().flat_map(|like| &like.nodes);
         let known: HashMap<_, _> = known.map(|node| (node.id.as_str(), node)).collect();
-        let view = |node: &Node| {
-            let definition = library.get(&node.kind);
-            definition.map_or(&[][..], |definition| &definition.metadata.view)
-        };
+        let view = |node: &Node| looks(library, node);
         let looks = graph.nodes.iter().filter_map(|node| {
             let keys = view(node).iter();
             let look = keys.filter_map(|key| Some((key.clone(), node.config.get(key)?.clone())));
@@ -129,7 +153,9 @@ impl Parts {
             }
             let view = view(node);
             let mut node = node.clone();
-            node.config.retain(|key, _| !view.contains(key));
+            if view.iter().any(|key| node.config.contains_key(key)) {
+                node.config.retain(|key, _| !view.contains(key));
+            }
             if let Some(definition) = definition {
                 let display = displays.get(&node.id).map(|display| &**display);
                 workspace::make_portable(&mut node, definition, display);
@@ -148,9 +174,9 @@ impl Parts {
     fn graph(&self) -> Graph {
         let nodes = self.nodes.iter().map(|node| {
             let mut node = (**node).clone();
-            let look = self.looks.get(&node.id).into_iter().flatten();
-            node.config
-                .extend(look.map(|(key, value)| (key.clone(), value.clone())));
+            if let Some(look) = self.looks.get(&node.id) {
+                node.config.extend(look.clone());
+            }
             node
         });
         Graph {
@@ -209,6 +235,57 @@ impl Parts {
     }
 }
 
+pub struct Goal {
+    parts: Parts,
+    code: Option<Rewrite>,
+}
+
+impl Goal {
+    pub fn reach(
+        self,
+        doc: &mut Document,
+        catalog: &mut Catalog,
+        edited: &mut Edited,
+    ) -> Result<Vec<String>, String> {
+        let Some(code) = self.code else {
+            return self.parts.restore(doc, catalog);
+        };
+        let code = catalog.rewrite(doc, code);
+        let settings = self.parts.restore(doc, catalog);
+        match code {
+            Ok(done) if settings.is_err() => _ = catalog.rewrite(doc, done.reversed()),
+            Ok(done) => edited.rewrite = Some(Box::new(done)),
+            Err(said) => doc.note = Some(said.into()),
+        }
+        settings.map(|_| vec![])
+    }
+}
+
+#[derive(Clone, Default)]
+struct Aside {
+    code: Option<Rewrite>,
+    title: Option<[String; 2]>,
+    camera: Option<[Camera; 2]>,
+}
+
+impl Aside {
+    fn reversed(self) -> Self {
+        Self {
+            code: self.code.map(Rewrite::reversed),
+            title: self.title.map(|[from, to]| [to, from]),
+            camera: self.camera.map(|[from, to]| [to, from]),
+        }
+    }
+
+    fn acts(&self) -> bool {
+        self.code.is_some() || self.title.is_some()
+    }
+
+    fn weight(&self) -> usize {
+        self.code.as_ref().map_or(0, Rewrite::weight)
+    }
+}
+
 #[derive(Clone)]
 struct State {
     parts: Parts,
@@ -217,12 +294,15 @@ struct State {
     placed: Arc<HashMap<String, Pos>>,
     order: Arc<Vec<String>>,
     closed: Arc<Vec<Socket>>,
+    worn: Arc<HashMap<String, String>>,
+    film: Option<f64>,
 }
 
 impl State {
     fn same(&self, other: &Self) -> bool {
         let shift = other.origin - self.origin;
         self.parts == other.parts
+            && self.film == other.film
             && self.positions.len() == other.positions.len()
             && self
                 .positions
@@ -281,6 +361,8 @@ struct View<'a> {
     placed: &'a HashMap<String, Pos>,
     order: &'a [String],
     closed: &'a Vec<Socket>,
+    worn: &'a HashMap<String, String>,
+    film: Option<f64>,
     moving: Option<&'a GroupMove>,
 }
 
@@ -289,11 +371,14 @@ struct Cards<'a> {
     placed: &'a mut HashMap<String, Pos>,
     order: &'a mut Vec<String>,
     closed: &'a mut Vec<Socket>,
+    worn: &'a mut HashMap<String, String>,
+    film: &'a mut Option<f64>,
 }
 
 struct Step {
     name: &'static str,
     state: State,
+    aside: Aside,
     bytes: usize,
 }
 
@@ -302,6 +387,7 @@ struct Trip {
     name: &'static str,
     from: State,
     to: State,
+    aside: Aside,
 }
 
 #[derive(Debug, Default, PartialEq)]
@@ -313,11 +399,24 @@ struct Changes {
 }
 
 impl Trip {
-    fn place(&self, known: &BTreeMap<String, Interface>, origin: Pos, cards: Cards) {
+    fn place(&self, known: &Interfaces, origin: Pos, cards: Cards) {
         let missing = |id: &&String| !cards.positions.contains_key(*id);
         let back: HashSet<_> = known.keys().filter(missing).cloned().collect();
         let (from, to) = (&self.from, &self.to);
         let shift = to.origin - from.origin;
+        if from.film != to.film {
+            *cards.film = to.film;
+        }
+        for id in from.worn.keys().chain(to.worn.keys()) {
+            let worn = to.worn.get(id);
+            if from.worn.get(id) == worn {
+                continue;
+            }
+            match worn {
+                Some(name) => _ = cards.worn.insert(id.clone(), name.clone()),
+                None => _ = cards.worn.remove(id),
+            }
+        }
         for (old, new, places) in [
             (&from.positions, &to.positions, &mut *cards.positions),
             (&from.placed, &to.placed, cards.placed),
@@ -466,14 +565,24 @@ impl History {
             placed: share(still.map(|like| &like.placed), view.placed),
             order: share(like.map(|like| &like.order), &view.order.to_vec()),
             closed: share(like.map(|like| &like.closed), view.closed),
+            worn: share(like.map(|like| &like.worn), view.worn),
+            film: view.film,
         }
     }
 
-    fn record_edit(&mut self, next: &Snapshot, view: &View) {
+    fn record_edit(&mut self, next: &Snapshot, code: Option<&Rewrite>, view: &View) {
         let Some((step, name)) = view.worker.step_made() else {
             return;
         };
-        if self.open == Some(step) || view.worker.snapshot.graph == next.graph {
+        if let Some(code) = code {
+            let aside = Aside {
+                code: Some(code.clone()),
+                ..Aside::default()
+            };
+            return self.record_with(step, name, self.state(view), aside.reversed());
+        }
+        if self.open == Some(step) || only_looks(&view.worker.snapshot, next, &view.worker.library)
+        {
             return;
         }
         let before = self.state(view);
@@ -483,19 +592,25 @@ impl History {
     }
 
     fn record(&mut self, step: u64, name: &'static str, before: State) {
-        self.open = Some(step);
-        self.future.clear();
-        self.past.pop_if(|last| last.state.same(&before));
-        self.push(name, before);
+        self.record_with(step, name, before, Aside::default());
     }
 
-    fn push(&mut self, name: &'static str, state: State) {
+    fn record_with(&mut self, step: u64, name: &'static str, before: State, aside: Aside) {
+        self.open = Some(step);
+        self.future.clear();
+        self.past
+            .pop_if(|last| !last.aside.acts() && last.state.same(&before));
+        self.push(name, before, aside);
+    }
+
+    fn push(&mut self, name: &'static str, state: State, aside: Aside) {
         if let Some(last) = self.past.last_mut() {
-            last.bytes = last.state.weight(&state);
+            last.bytes = last.state.weight(&state) + last.aside.weight();
         }
         self.past.push(Step {
             name,
             state,
+            aside,
             bytes: 0,
         });
         let mut bytes: usize = self.past.iter().map(|step| step.bytes).sum();
@@ -518,7 +633,7 @@ impl History {
         steps.last().map(|step| step.name)
     }
 
-    fn depart(&mut self, way: Way, now: State) -> Option<Parts> {
+    fn depart(&mut self, way: Way, now: State) -> Option<Goal> {
         self.open = None;
         let steps = match way {
             Way::Undo => &mut self.past,
@@ -526,30 +641,44 @@ impl History {
         };
         let step = loop {
             let step = steps.pop()?;
-            if !step.state.same(&now) {
+            if step.aside.acts() || !step.state.same(&now) {
                 break step;
             }
         };
-        let parts = step.state.parts.clone();
+        let goal = Goal {
+            parts: step.state.parts.clone(),
+            code: step.aside.code.clone(),
+        };
         let trip = Trip {
             way,
             name: step.name,
             from: now,
             to: step.state,
+            aside: step.aside,
         };
-        self.follow(way, trip.name, trip.from.clone());
+        let back = trip.aside.clone().reversed();
+        self.follow(way, trip.name, trip.from.clone(), back);
         self.trip = Some(trip);
-        Some(parts)
+        Some(goal)
     }
 
-    fn follow(&mut self, way: Way, name: &'static str, state: State) {
+    pub fn last(&self) -> Option<u64> {
+        self.open
+    }
+
+    fn renames(&self) -> Option<[String; 2]> {
+        self.trip.as_ref()?.aside.title.clone()
+    }
+
+    fn follow(&mut self, way: Way, name: &'static str, state: State, aside: Aside) {
         match way {
             Way::Undo => self.future.push(Step {
                 name,
                 state,
+                aside,
                 bytes: 0,
             }),
-            Way::Redo => self.push(name, state),
+            Way::Redo => self.push(name, state, aside),
         }
     }
 
@@ -557,20 +686,42 @@ impl History {
         *self = Self::default();
     }
 
-    fn arrive(&mut self, there: bool) -> Option<Trip> {
+    fn arrive(&mut self, there: bool, code: Option<&Rewrite>) -> Option<Trip> {
         let trip = self.trip.take()?;
+        let (way, steps) = match trip.way {
+            Way::Undo => (Way::Redo, &mut self.future),
+            Way::Redo => (Way::Undo, &mut self.past),
+        };
+        let left = steps.last_mut().filter(|_| self.open.is_none());
         if there {
+            if let Some(left) = left {
+                left.aside.code = code.cloned().map(Rewrite::reversed);
+            }
             return Some(trip);
         }
-        if self.open.is_none() {
-            let (way, steps) = match trip.way {
-                Way::Undo => (Way::Redo, &mut self.future),
-                Way::Redo => (Way::Undo, &mut self.past),
-            };
+        if left.is_some() {
             steps.pop();
-            self.follow(way, trip.name, trip.to);
+            self.follow(way, trip.name, trip.to, trip.aside);
         }
         None
+    }
+
+    pub fn looked(&mut self, step: u64, from: Camera, to: Camera) {
+        if from != to
+            && self.open == Some(step)
+            && let Some(last) = self.past.last_mut()
+        {
+            let first = last.aside.camera.map_or(from, |[_, first]| first);
+            last.aside.camera = Some([to, first]);
+        }
+    }
+
+    pub fn move_to(&mut self, from: &std::path::Path, to: &std::path::Path) {
+        for step in self.past.iter_mut().chain(&mut self.future) {
+            if let Some(code) = &mut step.aside.code {
+                code.move_to(from, to);
+            }
+        }
     }
 
     pub fn shift(&mut self, by: Pos) {

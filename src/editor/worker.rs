@@ -1,5 +1,8 @@
 mod ahead;
 mod file;
+mod play;
+
+pub use play::command as play;
 
 use std::{
     collections::{BTreeMap, HashMap, HashSet, VecDeque},
@@ -17,7 +20,7 @@ use std::{
 
 use futures::channel::mpsc as asynchronous;
 use gemma::{
-    Endpoint, Graph, Interface, LiveGraph, Routes, Values, Verdict,
+    Endpoint, Graph, Interface, Interfaces, LiveGraph, Routes, Values, Verdict,
     devices::{Devices, Wish},
     project::moved,
 };
@@ -25,13 +28,13 @@ use serde_json::Value;
 
 use super::{
     Pos, WireSource,
-    catalog::{Catalog, Checks, Destination, Library},
+    catalog::{Catalog, Checks, Destination, Library, Rewrite},
     clipboard::{Paste, Pasted},
     controls::{GO, Target},
     display::Display,
     document::{Batch, Brought, Document, Loose, Refusal},
     groups::Inside,
-    history::{Parts, Way},
+    history::{Goal as Past, Parts, Way},
     lists::Lists,
     packages::Action,
     parts::Displays,
@@ -40,6 +43,7 @@ use super::{
     stash::{Fit, Fitted, Goal, Note, Setup},
     surface::Drawing,
     trace,
+    windows::Windows,
     workspace::{self, EMPTY, Layout, Revision, Workspace},
 };
 pub(super) use file::{Arrival, Fate, close};
@@ -52,7 +56,7 @@ pub struct Snapshot {
     pub graph: Graph,
     pub loose: Loose,
     pub brought: Vec<Batch>,
-    pub interfaces: BTreeMap<String, Interface>,
+    pub interfaces: Interfaces,
     pub routes: Routes,
     pub insides: HashMap<String, Inside>,
     pub lists: Lists,
@@ -122,7 +126,7 @@ pub enum Edit {
         name: String,
         event: Value,
     },
-    Travel(Way, Option<Parts>),
+    Travel(Way, Option<Box<Past>>),
 }
 
 #[derive(Clone, Copy)]
@@ -183,7 +187,9 @@ impl Edit {
             Self::Set { .. } | Self::Action { .. } => "change setting",
             Self::Publish(Destination::Text(_), _) => "change text",
             Self::SimulationHz(_) => "change simulation rate",
-            Self::Publish(..) | Self::Package(_) | Self::Trash(_) => return None,
+            Self::Publish(Destination::File { .. }, _) => "change code",
+            Self::Publish(..) => "create node",
+            Self::Package(_) | Self::Trash(_) => return None,
             Self::Transport(_) | Self::Travel(..) => return None,
         })
     }
@@ -226,6 +232,7 @@ enum Job {
     Ports(String, PathBuf, mpsc::Sender<Interface>),
     Check(Target, String, mpsc::Sender<Verdict>),
     News,
+    Windows,
 }
 
 #[derive(Default)]
@@ -270,6 +277,8 @@ pub struct Edited {
     pub added: Option<(String, Pos)>,
     pub pasted: Option<Box<Pasted>>,
     pub fitted: Option<Box<Fitted>>,
+    pub bare: Vec<String>,
+    pub rewrite: Option<Box<Rewrite>>,
     pub faces: BTreeMap<String, Arc<Display>>,
     pub port: Option<Box<Endpoint>>,
     pub note: Option<Note>,
@@ -328,11 +337,13 @@ fn preview(
     inspect: Option<Endpoint>,
     playhead: Option<Duration>,
 ) -> impl FnOnce(&mut Painter) -> Result<Previews, String> + Send + use<> {
+    let windows = doc.windows.shown();
     let pending = doc
         .live
         .prepare_frame(visible, inspect.as_ref(), playhead.is_none(), playhead);
     move |painter| {
         painter.presenter.motion = super::motion::enabled();
+        painter.presenter.windows = windows;
         let frame = pending(&mut painter.presenter).map_err(|e| e.to_string())?;
         Ok(Previews {
             scrolling: frame.animate,
@@ -422,7 +433,9 @@ fn evaluate(doc: &mut Document, catalog: &mut Catalog, edit: Edit) -> Reply {
         }
         Edit::Publish(dest, source) => {
             changed = !matches!(dest, Destination::Text(_));
-            catalog.apply(doc, dest, source).map_err(Refusal::from)
+            let done = catalog.apply(doc, dest, source);
+            done.map(|done| edited.rewrite = done.filter(Rewrite::changes).map(Box::new))
+                .map_err(Refusal::from)
         }
         Edit::Trash(kind) => {
             changed = true;
@@ -458,7 +471,7 @@ fn evaluate(doc: &mut Document, catalog: &mut Catalog, edit: Edit) -> Reply {
             .make(doc, catalog)
             .map(|new| edited.fitted = Some(Box::new(new)))
             .map_err(Refusal::from),
-        Edit::Reset(ids) => doc.reset(&ids),
+        Edit::Reset(ids) => doc.reset(&ids).map(|()| edited.bare = ids),
         Edit::Delete(ids) => doc.delete(&ids),
         Edit::Connect(WireSource::Output(from), to) => doc.connect(from, to),
         Edit::Connect(WireSource::EmptyInput(to), from) => doc.connect(from, to),
@@ -496,8 +509,8 @@ fn evaluate(doc: &mut Document, catalog: &mut Catalog, edit: Edit) -> Reply {
                     doc.set(&id, values)
                 }
             }),
-        Edit::Travel(way, parts) => parts
-            .map_or(Ok(vec![]), |parts| parts.restore(doc, catalog))
+        Edit::Travel(way, goal) => goal
+            .map_or(Ok(vec![]), |goal| goal.reach(doc, catalog, &mut edited))
             .map(|settings| edited.checked = settings)
             .map_err(|error| format!("Could not {}. {error}", way.name().to_lowercase()).into()),
     };
@@ -523,15 +536,17 @@ enum Origin {
     File(PathBuf, Option<mpsc::Receiver<Option<bool>>>),
 }
 
-fn run(
-    paths: Paths,
-    revision: Revision,
-    mut clock: Playback,
-    turn: Option<mpsc::Receiver<Option<bool>>>,
-    stop: mpsc::Receiver<()>,
-    jobs: mpsc::Receiver<Job>,
-    replies: &Replies,
-) -> Result<(), Box<dyn std::error::Error>> {
+struct Opened {
+    doc: Document,
+    catalog: Catalog,
+    files: Sources,
+    workspace: Result<Layout, String>,
+    first_run: bool,
+    warning: Option<String>,
+    packages: Option<String>,
+}
+
+fn open(paths: &Paths, revision: &Revision) -> Result<Opened, Box<dyn std::error::Error>> {
     let restored = gemma::Project::restore(&paths.root);
     let mut initial = paths.read()?;
     let restored = restored.or_else(|error| initial.project.trouble().map(drop).ok_or(error));
@@ -557,6 +572,36 @@ fn run(
         let applied = workspace.apply(&mut doc, &mut catalog)?;
         Ok(applied.layout)
     });
+    Ok(Opened {
+        doc,
+        catalog,
+        files: initial,
+        workspace,
+        first_run,
+        warning,
+        packages: restored.err(),
+    })
+}
+
+fn run(
+    paths: Paths,
+    revision: &Revision,
+    mut clock: Playback,
+    turn: Option<mpsc::Receiver<Option<bool>>>,
+    stop: mpsc::Receiver<()>,
+    jobs: mpsc::Receiver<Job>,
+    replies: &Replies,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let Opened {
+        mut doc,
+        catalog,
+        files,
+        workspace,
+        first_run,
+        warning,
+        packages,
+    } = open(&paths, revision)?;
+    doc.windows = std::mem::take(&mut clock.windows);
     let mut painter = Painter::default();
     replies.unbounded_send(Reply::Ready {
         first_run,
@@ -564,12 +609,12 @@ fn run(
         workspace,
         note: doc.note.take(),
         warning,
-        packages: restored.err(),
+        packages,
         library: catalog.entries.clone(),
         snapshot: Snapshot::new(&doc, &catalog),
         interrupt: doc.live.interrupt_handle(),
     })?;
-    watch(&paths, initial, stop, replies)?;
+    watch(&paths, files, stop, replies)?;
     if let Some(turn) = turn {
         let Ok(plays) = turn.recv() else {
             return Ok(());
@@ -657,6 +702,7 @@ struct Restart {
     running: bool,
     rate: f64,
     devices: Devices,
+    windows: Windows,
 }
 
 impl Restart {
@@ -688,10 +734,11 @@ impl Restart {
         }
         doc.next_id = self.next_id;
         doc.brought = self.brought;
+        doc.windows = self.windows;
         catalog.sources.fits();
         self.catalog = catalog;
         let (jobs, requests) = line();
-        heed(&self.devices, &jobs);
+        heed(&self.devices, &doc.windows, &jobs);
         let replacement = Replacement {
             jobs,
             interrupt: doc.live.interrupt_handle(),
@@ -728,13 +775,17 @@ fn line() -> (Arc<mpsc::Sender<Job>>, mpsc::Receiver<Job>) {
     (Arc::new(jobs), requests)
 }
 
-fn heed(devices: &Devices, jobs: &Arc<mpsc::Sender<Job>>) {
-    let jobs = Arc::downgrade(jobs);
-    devices.on_news(move || {
-        if let Some(jobs) = jobs.upgrade() {
-            let _ = jobs.send(Job::News);
+fn heed(devices: &Devices, windows: &Windows, jobs: &Arc<mpsc::Sender<Job>>) {
+    let wake = |job: fn() -> Job| {
+        let jobs = Arc::downgrade(jobs);
+        move || {
+            if let Some(jobs) = jobs.upgrade() {
+                let _ = jobs.send(job());
+            }
         }
-    });
+    };
+    devices.on_news(wake(|| Job::News));
+    windows.on_news(wake(|| Job::Windows));
 }
 
 #[derive(Default)]
@@ -806,7 +857,21 @@ fn serve(
     let mut checking: Option<(Target, String, mpsc::Sender<_>)> = None;
     let mut drawn = Instant::now();
     let mut put_off = None;
+    doc.tend_windows();
+    let (mut windows, mut starts) = (Value::Null, 0);
     loop {
+        loop {
+            let wanted = doc.windows.wants();
+            let same = wanted == windows && starts == doc.live.starts();
+            if same && !doc.windows.left_out() {
+                break;
+            }
+            match doc.live.windows(&wanted) {
+                Ok(files) => doc.windows.give(&wanted, files),
+                Err(error) => clock.fault(error.to_string()),
+            }
+            (windows, starts) = (wanted, doc.live.starts());
+        }
         while let Some((nodes, picture)) = portraits.pop_front() {
             let taken = doc.live.picture(&nodes);
             let taken = taken.unwrap_or(Poll::Ready(None));
@@ -896,6 +961,7 @@ fn serve(
             | Job::Ports(..)
             | Job::Check(..)
             | Job::News
+            | Job::Windows
             | Job::Edit(
                 _,
                 Edit::Transport(Command::Reset | Command::Seek(_) | Command::Overflow),
@@ -916,7 +982,7 @@ fn serve(
             }
         }
         let reply = if let Job::StartAhead(requests) = job {
-            ahead::start(requests, replies);
+            ahead::start(requests, &doc.windows, replies);
             continue;
         } else if let Job::Picture(nodes, picture) = job {
             portraits.push_back((nodes, picture));
@@ -948,6 +1014,12 @@ fn serve(
                     notified = true;
                 }
             }
+            continue;
+        } else if let Job::Windows = job {
+            if !notified && replies.unbounded_send(Reply::SimulationDue).is_err() {
+                break;
+            }
+            notified = true;
             continue;
         } else if let Job::Edit(at, Edit::Transport(command)) = job {
             if let Err(error) = clock.command(&mut doc.live, command, at) {
@@ -984,6 +1056,8 @@ fn serve(
             match result {
                 Ok(applied) if !applied.graph_changed => Reply::Canvas(applied.layout),
                 Ok(applied) => {
+                    doc.windows.close();
+                    doc.tend_windows();
                     clock.held = file.is_none();
                     evaluate_plan = true;
                     let pending = layouts(&mut doc, None);
@@ -1031,6 +1105,7 @@ fn serve(
                         running: clock.status.running,
                         rate: clock.status.rate,
                         devices: clock.devices.clone().unwrap_or_else(|| Devices::new(false)),
+                        windows: doc.windows.clone(),
                     };
                     let events = replies.clone();
                     let new_paths = paths.clone();
@@ -1070,6 +1145,7 @@ fn serve(
                     Ok(()) => {
                         files.fits();
                         evaluate_plan = true;
+                        doc.tend_windows();
                         refreshed(&doc, &catalog, None)
                     }
                     Err(e) => refused(&files, e),
@@ -1131,6 +1207,7 @@ fn serve(
             let interrupt = doc.live.interrupt_handle();
             let reply = interrupt.job(|| evaluate(&mut doc, &mut catalog, edit));
             let looked = std::mem::take(&mut doc.looked);
+            doc.tend_windows();
             setting |= travel
                 && matches!(&reply, Reply::Edited(Edited { checked, .. }) if !checked.is_empty());
             if !looked && matches!(reply, Reply::Edited(Edited { error: None, .. })) {
@@ -1237,6 +1314,7 @@ impl Refresh {
 pub struct Worker {
     jobs: Arc<mpsc::Sender<Job>>,
     pub(super) devices: Devices,
+    pub(super) windows: Windows,
     walked: Arc<AtomicU64>,
     state: State,
     editing: bool,
@@ -1321,7 +1399,9 @@ impl Worker {
             }
         };
         let devices = Devices::new(!cfg!(test));
-        heed(&devices, &jobs);
+        let windows = Windows::new(!cfg!(test) && file.is_some());
+        heed(&devices, &windows, &jobs);
+        clock.windows = windows.clone();
         clock.devices = Some(devices.clone());
         let walked = clock.walked.clone();
         let status = clock.status.clone();
@@ -1330,7 +1410,7 @@ impl Worker {
         thread::Builder::new()
             .name("gemma-js".into())
             .spawn(move || {
-                if let Err(error) = run(paths, initial, clock, turn, stop, requests, &replies) {
+                if let Err(error) = run(paths, &initial, clock, turn, stop, requests, &replies) {
                     let _ = replies.unbounded_send(Reply::Failed(error.to_string()));
                 }
             })
@@ -1339,6 +1419,7 @@ impl Worker {
             Self {
                 jobs,
                 devices,
+                windows,
                 walked,
                 state: State::Starting,
                 editing: false,
@@ -1433,6 +1514,10 @@ impl Worker {
             && self.pending.is_empty()
             && !self.needs_layout
             && !self.stale_preview
+    }
+
+    pub fn shows_edits(&self, id: &str) -> bool {
+        self.confirmed(id) || self.runs_ahead(id)
     }
 
     pub fn settled(&self) -> bool {
@@ -1534,17 +1619,19 @@ impl Worker {
 
     pub fn departs(&self) -> Option<Way> {
         match self.pending.front() {
-            Some((_, Edit::Travel(way, None))) if self.state == State::Idle => Some(*way),
+            Some((_, Edit::Travel(way, None))) if self.state == State::Idle && !self.away() => {
+                Some(*way)
+            }
             _ => None,
         }
     }
 
-    pub fn send_to(&mut self, parts: Option<Parts>) {
+    pub fn send_to(&mut self, goal: Option<Past>) {
         if self.departs().is_none() {
             return;
         }
-        match (parts, self.pending.front_mut()) {
-            (Some(parts), Some((_, Edit::Travel(_, goal)))) => *goal = Some(parts),
+        match (goal, self.pending.front_mut()) {
+            (Some(goal), Some((_, Edit::Travel(_, to)))) => *to = Some(Box::new(goal)),
             _ => drop(self.pending.pop_front()),
         }
     }
@@ -1606,7 +1693,7 @@ impl Worker {
             if let Edit::Set { id, values, .. } = edit
                 && let Some(spec) = self.snapshot.interfaces.get_mut(id)
             {
-                spec.config.extend(values.clone());
+                Arc::make_mut(spec).config.extend(values.clone());
             }
             true
         });
@@ -1724,7 +1811,7 @@ impl Worker {
             && last.keys().eq(values.keys())
         {
             stamp.at = Instant::now();
-            spec.config.extend(values.clone());
+            Arc::make_mut(spec).config.extend(values.clone());
             *last = values;
             return;
         }
@@ -1734,7 +1821,7 @@ impl Worker {
             }
             return;
         }
-        spec.config.extend(values.clone());
+        Arc::make_mut(spec).config.extend(values.clone());
         self.queue(Edit::Set {
             id: id.into(),
             scrub,
@@ -1862,7 +1949,8 @@ impl Worker {
     }
 
     fn request_frame(&mut self, request: FrameRequest) {
-        if self.state != State::Idle {
+        let departs = matches!(self.pending.front(), Some((_, Edit::Travel(_, None))));
+        if self.state != State::Idle || departs && self.away() {
             return;
         }
         if self.stale_preview && self.pending.is_empty() {
@@ -4116,7 +4204,7 @@ mod tests {
         assert!(worker.pending_adds(None).next().is_none());
         assert_eq!(worker.snapshot.graph.nodes.len(), 4);
         assert_eq!(
-            worker.snapshot.interfaces[&id],
+            *worker.snapshot.interfaces[&id],
             worker.library["mix"].interface
         );
         let display = &worker.previews.displays[&id];

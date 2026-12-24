@@ -81,7 +81,7 @@ export function neighbors(size, fits) {
 }
 
 export const setting = (key, i, width, height) => ui.number(key, {
-  ...i !== undefined && { path: [i], label: "XYZ"[i] }, ...key === "rotation" ? { unit: "°", step: 1 } : { step: 0.01 }, width, height,
+  ...i !== undefined && { path: [i], label: "XYZ"[i] }, step: key === "scale" ? 0.01 : 1, ...key === "rotation" && { unit: "°" }, width, height,
 });
 
 const signs = {

@@ -98,7 +98,7 @@ const SQUARES: &str = "export default {
     execute({ config: { squares, wall } }) {
         const position = [], normal = [], color = [], size = wall.length;
         const square = (x, z, colors) => [[0, 0], [1, 0], [1, 1], [0, 0], [1, 1], [0, 1]].forEach(([u, v], i) => {
-            position.push(x + u, v, z);
+            position.push(100 * (x + u), 100 * v, 100 * z);
             normal.push(0, 0, 1);
             color.push(...colors[i % 3].slice(0, size));
         });
@@ -646,54 +646,62 @@ fn compare(shot: &Shot, colors: &[Vec3], name: &str) -> Seen {
 fn things() -> Vec<Thing> {
     vec![
         thing(
-            json!({"shape":"Plane","width":7,"height":7,"divisions":1}),
-            json!({"position":[0,-1,0],"rotation":[-90,0,0]}),
+            json!({"shape":"Plane","width":700,"height":700,"divisions":1}),
+            json!({"position":[0,-100,0],"rotation":[-90,0,0]}),
             [0.6, 0.65, 0.7],
         ),
         thing(
-            json!({"width":2,"height":2.4,"depth":1.6,"divisions":1}),
-            json!({"position":[-0.9,0.3,-0.2],"rotation":[20,35,10]}),
+            json!({"width":200,"height":240,"depth":160,"divisions":1}),
+            json!({"position":[-90,30,-20],"rotation":[20,35,10]}),
             [0.95, 0.5, 0.25],
         ),
         thing(
-            json!({"shape":"Sphere","width":1.8,"height":1.8,"depth":1.8,"divisions":4}),
-            json!({"position":[1.4,-0.7,0.9],"rotation":[0,0,25],"scale":[1.3,0.6,1]}),
+            json!({"shape":"Sphere","width":180,"height":180,"depth":180,"divisions":4}),
+            json!({"position":[140,-70,90],"rotation":[0,0,25],"scale":[1.3,0.6,1]}),
             [0.3, 0.6, 1.],
         ),
         thing(
             json!({"divisions":1}),
-            json!({"position":[1.8,0.5,-1.4],"rotation":[0,-30,0],"scale":[-0.8,1.5,0.5],"pivot":[0.3,0.2,0]}),
+            json!({"position":[180,50,-140],"rotation":[0,-30,0],"scale":[-0.8,1.5,0.5],"pivot":[30,20,0]}),
             [1.2, -0.1, 0.5],
         ),
         thing(
-            json!({"shape":"Plane","width":1.2,"height":1.2,"divisions":1}),
-            json!({"position":[-2,0.6,1.6],"rotation":[10,200,0]}),
+            json!({"shape":"Plane","width":120,"height":120,"divisions":1}),
+            json!({"position":[-200,60,160],"rotation":[10,200,0]}),
             [0.2, 0.8, 0.4],
         ),
     ]
 }
 
 #[tokio::test]
-async fn light_above_white_stays_in_the_picture() {
+async fn light_above_white_stays_and_a_lamp_keeps_the_light_from_all_around() {
     let Some(mut engine) = library().await else {
         return;
     };
     let color = [1., 0.5, 0.];
-    let plane = json!({"shape":"Plane","width":9,"height":9,"divisions":1});
-    let scene = Scene::new(
-        json!({"eye":[0,0,5],"target":[0,0,0],"frame":[4,4]}),
-        json!({"around":180,"above":0,"fill":4}),
-        &[thing(plane, json!({}), color)],
-    );
-    let mut plan = engine.compile(&scene.graph()).unwrap();
-    plan.run().unwrap();
-    let image = floats(
-        plan.read_buffer("render", "image", Some("rgba16f"))
-            .unwrap(),
-    );
-    let expected = color.map(|c| 4. * linear(c));
-    for (shown, n) in image.iter().zip([&expected[..], &[1.]].concat()) {
-        assert!((f64::from(*shown) - n).abs() < 2e-3, "{:?}", &image[..4]);
+    let plane = json!({"shape":"Plane","width":900,"height":900,"divisions":1});
+    let scene = |light: Value| {
+        let camera = json!({"eye":[0,0,500],"target":[0,0,0],"frame":[4,4]});
+        Scene::new(camera, light, &[thing(plane.clone(), json!({}), color)])
+    };
+    let lamp = json!({"around":180,"above":0});
+    let behind = scene(json!({}))
+        .node("lamp", "light", lamp)
+        .cable("lamp:light", "render:lights");
+    for (scene, level) in [
+        (scene(json!({"around":180,"above":0,"fill":4})), 4.),
+        (behind, 0.15),
+    ] {
+        let mut plan = engine.compile(&scene.graph()).unwrap();
+        plan.run().unwrap();
+        let image = floats(
+            plan.read_buffer("render", "image", Some("rgba16f"))
+                .unwrap(),
+        );
+        let expected = color.map(|c| level * linear(c));
+        for (shown, n) in image.iter().zip([&expected[..], &[1.]].concat()) {
+            assert!((f64::from(*shown) - n).abs() < 2e-3, "{:?}", &image[..4]);
+        }
     }
 }
 
@@ -706,17 +714,17 @@ async fn every_pixel_shows_what_a_ray_through_it_meets_first() {
         ("from the corner", json!({}), json!({})),
         (
             "from below",
-            json!({"eye":[3.1,-4.2,5.3]}),
+            json!({"eye":[310,-420,530]}),
             json!({"around":70,"above":-35,"fill":0.1}),
         ),
         (
             "cut open",
-            json!({"eye":[1.4,1.6,4.1],"clip":[2.9,6.1]}),
+            json!({"eye":[140,160,410],"clip":[290,610]}),
             json!({"around":-100,"above":10,"fill":0}),
         ),
         (
             "inside the ball",
-            json!({"eye":[1.5,-0.72,0.9],"target":[-0.9,0.3,-0.2],"clip":[0.05,50],"height":1.5}),
+            json!({"eye":[150,-72,90],"target":[-90,30,-20],"clip":[5,5000],"height":150}),
             json!({"around":200,"above":100,"fill":0}),
         ),
     ];
@@ -750,10 +758,10 @@ async fn every_pixel_shows_what_a_ray_through_it_meets_first() {
     };
     let marbles: Vec<_> = (0..24)
         .map(|_| {
-            let size = random(0.3, 0.9);
+            let size = random(30., 90.);
             thing(
                 json!({"shape":"Sphere","width":size,"height":size,"depth":size,"divisions":2}),
-                json!({"position":[random(-1.5, 1.5), random(-1., 1.), random(-1.5, 1.5)]}),
+                json!({"position":[random(-150., 150.), random(-100., 100.), random(-150., 150.)]}),
                 [0; 3].map(|_| random(0., 1.)),
             )
         })
@@ -782,13 +790,13 @@ async fn a_pin_on_a_face_keeps_its_pixel_and_hides_behind_surfaces() {
         for turn in (from..360).step_by(60) {
             let things = [
                 thing(
-                    json!({"width":2,"height":2.4,"depth":1.6,"divisions":1}),
+                    json!({"width":200,"height":240,"depth":160,"divisions":1}),
                     json!({"rotation":[12, turn, 5],"scale":[1, 0.8, 1.3]}),
                     [0.95, 0.5, 0.25],
                 ),
                 thing(
-                    json!({"shape":"Sphere","width":1.6,"height":1.6,"depth":1.6}),
-                    json!({"position":[2.1, 1.2, 1.6]}),
+                    json!({"shape":"Sphere","width":160,"height":160,"depth":160}),
+                    json!({"position":[210, 120, 160]}),
                     [0.3, 0.6, 1.],
                 ),
             ];
@@ -885,7 +893,7 @@ async fn the_light_stays_in_the_world_while_the_camera_moves() {
         return;
     };
     let mut shoot = |around: f64, light: f64| {
-        let camera = json!({"eye":turned([5., 4., 7.], around),"frame":[97, 55]});
+        let camera = json!({"eye":turned([500., 400., 700.], around),"frame":[97, 55]});
         let scene = Scene::new(camera, json!({ "around": light }), &things());
         shoot(&mut engine, &scene)
     };
@@ -921,11 +929,11 @@ async fn a_list_draws_the_same_in_any_order_and_an_empty_one_draws_nothing() {
     let Some(mut engine) = library().await else {
         return;
     };
-    let place = |x: f64, y: f64| json!({"position":[x, y, 0],"rotation":[0, 40. * x, 0]});
+    let place = |x: f64, y: f64| json!({"position":[x, y, 0],"rotation":[0, 0.4 * x, 0]});
     let row = [
-        ([-1.6, 0.], [0.9, 0.2, 0.1]),
-        ([0., 0.4], [0.1, 0.3, 0.9]),
-        ([1.6, -0.4], [0.2, 0.8, 0.4]),
+        ([-160., 0.], [0.9, 0.2, 0.1]),
+        ([0., 40.], [0.1, 0.3, 0.9]),
+        ([160., -40.], [0.2, 0.8, 0.4]),
     ];
     let mut row = row.map(|([x, y], color)| thing(json!({"divisions":1}), place(x, y), color));
     let scene = |row: &[Thing]| Scene::new(json!({"frame":[160, 90]}), json!({}), row);
@@ -935,7 +943,7 @@ async fn a_list_draws_the_same_in_any_order_and_an_empty_one_draws_nothing() {
         .cable("none:meshes", "render:mesh");
     let none = shoot(&mut engine, &none);
     assert!(none.image.iter().all(|&level| level == 0));
-    assert!(none.depth.iter().all(|&depth| depth == 1000.));
+    assert!(none.depth.iter().all(|&depth| depth == 100_000.));
     row.reverse();
     let reversed = shoot(&mut engine, &scene(&row));
     assert!(same_shape(&whole, &reversed) && same_colors(&whole, &reversed));
@@ -949,20 +957,20 @@ async fn copies_show_like_the_same_things_set_up_one_by_one() {
     let gold = [1., 0.6, 0.2];
     let pose = [-0.5, 1.6, 1.2];
     let copies = [
-        ([-2., -1., 0.5], 25., 0.),
-        ([-0.6, 0.5, -1.], -50., 0.25),
-        ([1.2, -0.6, 0.], 140., 0.6),
-        ([2.2, -1., 1.], 10., 0.9),
-        ([2., 0.4, 3.], 0., 1.),
+        ([-200., -100., 50.], 25., 0.),
+        ([-60., 50., -100.], -50., 0.25),
+        ([120., -60., 0.], 140., 0.6),
+        ([220., -100., 100.], 10., 0.9),
+        ([200., 40., 300.], 0., 1.),
     ];
     for mesh in [
         json!({"divisions":1}),
         json!({"shape":"Sphere","divisions":4}),
-        json!({"shape":"Plane","height":1.6,"divisions":1}),
+        json!({"shape":"Plane","height":160,"divisions":1}),
     ] {
         {
             let things = copies.iter().map(|&(at, degrees, amount)| {
-                let way = turned([0.3 * amount, 0.8 * amount, 0.], degrees);
+                let way = turned([30. * amount, 80. * amount, 0.], degrees);
                 let part = |n: f64| 1. + (n - 1.) * amount;
                 let place = json!({
                     "position":add(at, way, 1.),"rotation":[0, degrees, 0],"scale":pose.map(part),
@@ -972,7 +980,7 @@ async fn copies_show_like_the_same_things_set_up_one_by_one() {
             let things: Vec<_> = things.collect();
             let camera = json!({"angle":32,"frame":[192, 108]});
             let single = Scene::new(camera, json!({"around":30}), &things);
-            let config = json!({"move":[0.3, 0.8, 0],"scale":pose});
+            let config = json!({"move":[30, 80, 0],"scale":pose});
             let together = single
                 .clone()
                 .node("original", "mesh", mesh.clone())
@@ -1002,7 +1010,8 @@ async fn a_dot_is_a_ball_and_fades_when_it_is_smaller_than_a_pixel() {
     let Some(mut engine) = library().await else {
         return;
     };
-    let camera = json!({"eye":[0, 0, 10],"projection":"Orthographic","height":4,"frame":[96, 96]});
+    let camera =
+        json!({"eye":[0, 0, 1000],"projection":"Orthographic","height":400,"frame":[96, 96]});
     let mut dots = |stands: Value| {
         let scene = Scene::default()
             .node("render", "render", json!({}))
@@ -1017,12 +1026,12 @@ async fn a_dot_is_a_ball_and_fades_when_it_is_smaller_than_a_pixel() {
     assert!((cover - PI * 144.).abs() < 5., "{cover}");
     let middle = 48 * 96 + 48;
     let [depth, id] = [&shot.depth, &shot.ids].map(|map| map[middle]);
-    assert!((depth - 9.5).abs() < 0.01 && id == 1., "{depth} {id}");
+    assert!((depth - 950.).abs() < 1. && id == 1., "{depth} {id}");
     let many: Vec<_> = (0..200)
         .map(|i| {
             [
-                f64::from(i % 20) * 0.183 - 1.8,
-                f64::from(i / 20) * 0.317 - 1.5,
+                f64::from(i % 20) * 18.3 - 180.,
+                f64::from(i / 20) * 31.7 - 150.,
             ]
         })
         .map(|[x, y]| json!([[x, y, 0], 0, 1, 0.2]))
@@ -1052,7 +1061,7 @@ async fn a_mesh_brings_a_color_for_each_corner_and_no_alpha_takes_it_away() {
     ];
     let mut look = |size: usize, tint: Option<Vec3>| -> Vec<([u8; 3], f32)> {
         let corners = squares.map(|square| square.0);
-        let camera = json!({"projection":"Orthographic","height":1,"eye":[2.5, 0.5, 5],"target":[2.5, 0.5, 0],"frame":[50, 10]});
+        let camera = json!({"projection":"Orthographic","height":100,"eye":[250, 50, 500],"target":[250, 50, 0],"frame":[50, 10]});
         let mut scene = Scene::default()
             .node("render", "render", json!({}))
             .seen_from(camera)
@@ -1087,7 +1096,7 @@ async fn a_mesh_brings_a_color_for_each_corner_and_no_alpha_takes_it_away() {
             .collect()
     };
     let expected = squares.map(|square| square.1);
-    let at = [4., 4., 4., 4., 5.];
+    let at = [400., 400., 400., 400., 500.];
     assert!(look(4, None).into_iter().eq(expected.into_iter().zip(at)));
     let less: Vec<_> = look(4, Some([0.5, 1., 1.])).iter().map(|n| n.0).collect();
     let near = |(a, b): (&u8, u8)| a.abs_diff(b) <= 1;
@@ -1095,8 +1104,8 @@ async fn a_mesh_brings_a_color_for_each_corner_and_no_alpha_takes_it_away() {
     assert_eq!([less[2], less[4]], [expected[2], expected[4]]);
     let plain = look(3, None);
     assert_eq!(plain[..4], look(4, None)[..4]);
-    assert_eq!(plain[4], ([255; 3], 4.));
-    assert!(look(1, None).iter().all(|&n| n == ([214, 214, 209], 4.)));
+    assert_eq!(plain[4], ([255; 3], 400.));
+    assert!(look(1, None).iter().all(|&n| n == ([214, 214, 209], 400.)));
 }
 
 #[tokio::test]
@@ -1104,7 +1113,7 @@ async fn a_faint_copy_lets_through_what_is_behind_it() {
     let Some(mut engine) = library().await else {
         return;
     };
-    let camera = json!({"projection":"Orthographic","height":1,"eye":[0, 0, 5],"target":[0, 0, 0],"frame":[9, 9]});
+    let camera = json!({"projection":"Orthographic","height":100,"eye":[0, 0, 500],"target":[0, 0, 0],"frame":[9, 9]});
     let mut center = |opacity: f64| {
         let scene = Scene::default()
             .node("render", "render", json!({}))
@@ -1164,7 +1173,7 @@ async fn a_missing_input_gives_no_picture_and_says_which_one() {
     let things = [thing(json!({"divisions":1}), json!({}), [1., 0.5, 0.2])];
     let whole = Scene::new(json!({"frame":[64, 36]}), json!({}), &things)
         .node("none", "empty", json!({}))
-        .node("pin", "vectors", json!({"value":[[0, 0, 0.5]]}))
+        .node("pin", "vectors", json!({"value":[[0, 0, 50]]}))
         .node("project", "project-point", json!({}))
         .cable("camera:camera", "project:camera")
         .cable("pin:first", "project:point")
@@ -1194,7 +1203,7 @@ async fn a_missing_input_gives_no_picture_and_says_which_one() {
     }
     let hole = whole.clone().cable("none:mesh", "meshes:in1");
     look(&hole.cable("meshes:value", "render:mesh"), true);
-    look(&whole.clone().without("render:camera"), false);
+    look(&whole.clone().without("render:camera"), true);
     look(&whole.clone().without("render:mesh"), false);
 }
 
@@ -1220,7 +1229,7 @@ async fn extreme_inputs_give_an_empty_picture_or_a_right_one() {
             .filter(|&&alpha| alpha > 0)
             .count()
     };
-    let cube = json!({"width":2,"height":2,"depth":2,"divisions":1});
+    let cube = json!({"width":200,"height":200,"depth":200,"divisions":1});
     let none = json!({});
     let whole = covered("plain", none.clone(), cube.clone(), none.clone());
     assert!(whole > 100);
@@ -1229,11 +1238,11 @@ async fn extreme_inputs_give_an_empty_picture_or_a_right_one() {
         (
             "behind the camera",
             none.clone(),
-            json!({"position":[10,8,14]}),
+            json!({"position":[1000,800,1400]}),
         ),
         (
             "beyond the far plane",
-            json!({"clip":[0.1,5]}),
+            json!({"clip":[10,500]}),
             none.clone(),
         ),
         ("no size", none.clone(), scale(0.)),
@@ -1249,8 +1258,8 @@ async fn extreme_inputs_give_an_empty_picture_or_a_right_one() {
         ("no limit", json!({"clip":[1e-300,1e39]}), none.clone()),
         (
             "a long way off",
-            json!({"eye":[1e7 + 5.,4,7],"target":[1e7,0,0]}),
-            json!({"position":[1e7,0,0]}),
+            json!({"eye":[1e9 + 500.,400,700],"target":[1e9,0,0]}),
+            json!({"position":[1e9,0,0]}),
         ),
     ] {
         assert_eq!(covered(name, camera, cube.clone(), place), whole, "{name}");
@@ -1259,17 +1268,17 @@ async fn extreme_inputs_give_an_empty_picture_or_a_right_one() {
         ("a flat transform", cube.clone(), json!({"scale":[1,0,1]})),
         (
             "a flat mesh",
-            json!({"width":0,"height":2,"depth":2,"divisions":1}),
+            json!({"width":0,"height":200,"depth":200,"divisions":1}),
             none.clone(),
         ),
     ] {
         let count = covered(name, none.clone(), mesh, place);
         assert!(count > 30 && count < whole, "{name}: {count}");
     }
-    let sheet = json!({"shape":"Plane","width":50,"height":40});
-    let edge = covered("edge", json!({"eye":[9,0,0]}), sheet, none.clone());
+    let sheet = json!({"shape":"Plane","width":5000,"height":4000});
+    let edge = covered("edge", json!({"eye":[900,0,0]}), sheet, none.clone());
     assert_eq!(edge, 0);
-    let camera = json!({"eye":[0,0,1],"target":[0.3,0.1,0]});
+    let camera = json!({"eye":[0,0,100],"target":[30,10,0]});
     let inside = covered("eye on a face", camera, cube, none);
     assert_eq!(inside, 64 * 36);
 }
@@ -1280,7 +1289,7 @@ async fn every_size_fits_the_frame_of_its_camera() {
         return;
     };
     let things = [thing(
-        json!({"width":2,"height":2,"depth":2,"divisions":1}),
+        json!({"width":200,"height":200,"depth":200,"divisions":1}),
         json!({}),
         [1., 0.5, 0.2],
     )];
@@ -1295,7 +1304,11 @@ async fn every_size_fits_the_frame_of_its_camera() {
     ] {
         for (size, [width, height]) in ["Full", "Half", "Quarter"].into_iter().zip(sizes) {
             let scene = Scene::sized(size, json!({"frame":frame}), json!({}), &things)
-                .node("pins", "vectors", json!({"value":[[0, 0, 1], [0, 0, -1]]}))
+                .node(
+                    "pins",
+                    "vectors",
+                    json!({"value":[[0, 0, 100], [0, 0, -100]]}),
+                )
                 .node("project", "project-point", json!({}))
                 .cable("camera:camera", "project:camera")
                 .cable("pins:value", "project:point")
@@ -1337,7 +1350,7 @@ async fn an_empty_pixel_is_no_wall_to_project() {
     let scene = |far: f64| {
         Scene::default()
             .node("render", "render", json!({}))
-            .seen_from(json!({"frame":[64, 36],"clip":[0.1, far]}))
+            .seen_from(json!({"frame":[64, 36],"clip":[10, far]}))
             .node("none", "empty", json!({}))
             .cable("none:meshes", "render:mesh")
             .node("pin", "vectors", json!({"value":[[0, 0, 0]]}))
@@ -1346,11 +1359,11 @@ async fn an_empty_pixel_is_no_wall_to_project() {
             .cable("pin:first", "project:point")
             .cable("render:depth", "project:depthMap")
     };
-    let Some(mut desk) = Desk::new(&scene(1000.)).await else {
+    let Some(mut desk) = Desk::new(&scene(100_000.)).await else {
         return;
     };
-    let (_, exact) = desk.show(&scene(1000.), "project");
-    let (results, rounded) = desk.show(&scene(1000.1), "project");
+    let (_, exact) = desk.show(&scene(100_000.), "project");
+    let (results, rounded) = desk.show(&scene(100_000.1), "project");
     assert_eq!(results["project"]["visible"], true);
     assert_eq!(exact, rounded);
 }

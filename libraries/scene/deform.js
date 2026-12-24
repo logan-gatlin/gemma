@@ -5,7 +5,7 @@ import { grainOf, moved, originOf, outOf } from "./moved.js";
 import { geometry } from "./shapes.js";
 import { once } from "./surface.js";
 
-const initial = `input amount: f32 = 0.1, -1 to 1;
+const initial = `input amount: f32 = 10, -100 to 100;
 fn place(v: Vertex) -> vec3f {
   let push = amount * v.normal;
   return v.position + push;

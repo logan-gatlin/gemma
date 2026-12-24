@@ -340,21 +340,15 @@ impl FileBar {
             return true;
         }
         let key = e.keystroke.key.as_str();
-        let enter = matches!(key, "enter" | "return");
         match &self.flow.step {
             Step::Choosing(_) => return false,
             _ if key == "escape" && self.waiting() => self.cancel(window, cx),
-            Step::Asking(..) => match key {
-                "escape" => self.cancel(window, cx),
-                "up" | "left" => self.flow.mark_next(true),
-                "down" | "right" => self.flow.mark_next(false),
-                _ if enter || key == "space" => {
-                    if let Step::Asking(_, way) = self.flow.step {
-                        self.decide(way, window, cx);
-                    }
+            Step::Asking(..) if key == "escape" => self.cancel(window, cx),
+            Step::Asking(..) => {
+                if let Some(way) = self.flow.press(key).filter(|_| !e.is_held) {
+                    self.decide(way, window, cx);
                 }
-                _ => {}
-            },
+            }
             Step::Browsing if key == "escape" => self.cancel(window, cx),
             Step::Rest if key == "escape" && self.shown().is_some() => self.put_away(),
             _ => return self.covers(),

@@ -1193,7 +1193,7 @@ async fn a_gradient_is_set_on_the_picture() {
     let wire = |from: &str, port: &str, to: &str| json!({"from":{"node":from,"port":port},"to":{"node":"n","port":to}});
     let color = |id: &str, hue: f64| json!({"id":id,"kind":"color","config":{"hue":hue}});
     let graph = json!({
-        "nodes":[{"id":"n","kind":"paint"},{"id":"s","kind":"shape"},
+        "nodes":[{"id":"n","kind":"paint","config":{"fill":[null,null,null]}},{"id":"s","kind":"shape"},
             color("red", 0.), color("green", 120.), color("blue", 240.)],
         "connections":[wire("s", "path", "path"), wire("red", "color", "fill0"), wire("green", "color", "fill1"), wire("blue", "color", "fill2")]
     });

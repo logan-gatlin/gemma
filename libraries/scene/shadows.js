@@ -31,7 +31,7 @@ export const drawn = ({ vertex, columns, width, count, instances, first, spots, 
   ({ vertex, columns: Object.values(columns), wide: width === 4, count, instances, first, spots, each, copied: !!spots || each });
 
 function cast(objects, { parts, things, low, high }, lamps, eye) {
-  const center = plus(eye, mix(low, high, 0.5)), radius = max(1e-3, hypot(...minus(high, low)) / 2);
+  const center = plus(eye, mix(low, high, 0.5)), radius = max(0.1, hypot(...minus(high, low)) / 2);
   const total = lamps.reduce((sum, { mode }) => sum + (mode === "Point" ? sides.length : 1), 0);
   const across = ceil(sqrt(total)), size = min(total > 4 ? 1024 : 2048, 2 ** floor(log2(most / across)));
   const sheet = { width: across * size, height: ceil(total / across) * size };

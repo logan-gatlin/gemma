@@ -107,18 +107,14 @@ impl Options {
     }
 }
 
-pub fn command() -> Option<i32> {
-    let mut args = std::env::args().skip(1);
-    if args.next().as_deref() != Some("profile") {
-        return None;
-    }
-    Some(match run(args) {
+pub fn command(args: impl Iterator<Item = String>) -> i32 {
+    match run(args) {
         Ok(()) => 0,
         Err(error) => {
             eprintln!("gemma profile: {error}");
             2
         }
-    })
+    }
 }
 
 fn run(args: impl IntoIterator<Item = String>) -> Result<(), String> {

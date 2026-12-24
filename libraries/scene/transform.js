@@ -17,7 +17,7 @@ export default {
     scale: input(union(number(), vector(2)), [1, 1]),
     pivot: input(vector(2), [0, 0]),
   },
-  config: { square: 1 },
+  config: { square: 100 },
   view: ["square"],
   validate: { square: n => sizes.includes(n), scale: Array.isArray },
   outputs: { transform: transform(2), position: vector(2) },

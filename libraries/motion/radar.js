@@ -28,7 +28,7 @@ function viewOf(places, field) {
   const view = views.reduce((best, view) => span[view.through] < span[best.through] ? view : best);
   const flat = ([axis, sign]) => sign * (box[axis][0] + span[axis] / 2);
   const extent = Math.max(span[view.up[0]], span[view.right[0]] * plot.h / plot.w) / 2;
-  const half = nice(extent > 0 ? extent * 1.3 : Math.max(5, (Math.abs(field?.reach ?? 0) + (field?.soft ?? 0)) * 1.1)), step = half / 4;
+  const half = nice(extent > 0 ? extent * 1.3 : Math.max(500, (Math.abs(field?.reach ?? 0) + (field?.soft ?? 0)) * 1.1)), step = half / 4;
   const middle = [view.right, view.up].map(axis => Math.round(flat(axis) / step) * step);
   const scale = plot.h / 2 / half;
   return {

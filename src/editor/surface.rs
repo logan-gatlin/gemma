@@ -186,6 +186,9 @@ pub enum Press {
     Folder {
         binding: String,
     },
+    Remove {
+        input: String,
+    },
     Learn {
         binding: String,
         wish: Wish,
@@ -194,6 +197,10 @@ pub enum Press {
         binding: String,
         #[serde(default)]
         of: Outlet,
+    },
+    Window {
+        binding: String,
+        monitor: String,
     },
     Action {
         name: String,
@@ -216,9 +223,10 @@ impl Press {
             | Self::Flip { binding }
             | Self::Learn { binding, .. }
             | Self::Device { binding, .. }
+            | Self::Window { binding, .. }
             | Self::Folder { binding }
             | Self::File { binding, .. } => Some(binding),
-            Self::Action { .. } | Self::Open { .. } => None,
+            Self::Action { .. } | Self::Open { .. } | Self::Remove { .. } => None,
         }
     }
 

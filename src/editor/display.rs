@@ -9,6 +9,7 @@ use serde_json::Value;
 use std::{
     borrow::Cow,
     collections::HashMap,
+    rc::Rc,
     sync::{Arc, LazyLock, Mutex, PoisonError, Weak},
 };
 
@@ -21,15 +22,23 @@ pub(super) fn single_line(text: &str) -> Cow<'_, str> {
     }
 }
 
-pub(super) fn with_signs(text: &str) -> String {
-    let left = text.len() - text.trim_start_matches(' ').len();
-    let inner = text[left..].trim_end_matches(' ');
-    let right = text.len() - left - inner.len();
-    let inner = inner
-        .replace("\r\n", "↵")
-        .replace(['\r', '\n'], "↵")
-        .replace('\t', "⇥");
-    format!("{}{inner}{}", "␣".repeat(left), "␣".repeat(right))
+pub(super) fn legible(text: &str) -> (String, Rc<[usize]>) {
+    let start = text.len() - text.trim_start_matches(' ').len();
+    let end = text.trim_end_matches(' ').len();
+    let (mut line, mut places) = (String::new(), vec![]);
+    for (at, c) in text.char_indices() {
+        places.resize(at + c.len_utf8(), line.len());
+        match c {
+            '\r' if text[at..].starts_with("\r\n") => {}
+            '\r' | '\n' => line.push('↵'),
+            '\t' => line.push('⇥'),
+            ' ' if at < start || at >= end => line.push('␣'),
+            c if c.is_control() => line.push('\u{fffd}'),
+            c => line.push(c),
+        }
+    }
+    places.push(line.len());
+    (line, places.into())
 }
 
 #[derive(Clone, Default, Deserialize)]
@@ -225,16 +234,6 @@ pub struct Packing {
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum Widget {
     Surface(Surface),
-    TextLine {
-        binding: String,
-        #[serde(default)]
-        hint: String,
-    },
-    LabelValue {
-        formatted: Option<String>,
-        label: String,
-        value: String,
-    },
     TextEditor {
         binding: String,
         label: Option<String>,
@@ -326,15 +325,9 @@ struct ImageSpec {
     rows: u32,
 }
 
-fn pixels(mut bytes: Vec<u8>, columns: u32, rows: u32) -> Result<Arc<gpui::RenderImage>, String> {
+fn pixels(bytes: Vec<u8>, columns: u32, rows: u32) -> Result<Arc<gpui::RenderImage>, String> {
     if !(1..=2048).contains(&columns) || !(1..=2048).contains(&rows) {
         return Err("image: expected 1 to 2048 pixels on a side".into());
-    }
-    for pixel in bytes.as_chunks_mut::<4>().0 {
-        match pixel[3] {
-            0 => *pixel = [0; 4],
-            _ => pixel.swap(0, 2),
-        }
     }
     let bgra = image::RgbaImage::from_raw(columns, rows, bytes)
         .filter(|image| image.as_raw().len() == 4 * columns as usize * rows as usize)
@@ -424,7 +417,7 @@ impl Widget {
         use Widget::*;
         match self {
             Surface(s) => s.binding.as_deref(),
-            TextEditor { binding, .. } | TextLine { binding, .. } => Some(binding),
+            TextEditor { binding, .. } => Some(binding),
             _ => None,
         }
     }
@@ -489,7 +482,6 @@ impl Widget {
                     && ((!a.root.has_anchors() && !b.root.has_anchors())
                         || a.root.same_layout(&b.root))
             }
-            (LabelValue { label: a, .. }, LabelValue { label: b, .. }) => a == b,
             (
                 Ports {
                     widget: a,
@@ -541,7 +533,7 @@ mod tests {
 
     #[test]
     fn a_picture_keeps_its_pixels_and_must_fill_its_size() {
-        let picture = |columns, rows| pixels(vec![255, 0, 0, 255, 0, 255, 0, 128], columns, rows);
+        let picture = |columns, rows| pixels(vec![0, 0, 255, 255, 0, 255, 0, 128], columns, rows);
         let image = picture(2, 1).unwrap();
         assert_eq!(image.as_bytes(0).unwrap(), [0, 0, 255, 255, 0, 255, 0, 128]);
         assert!(picture(2, 2).is_err() && picture(1, 1).is_err() && picture(0, 1).is_err());

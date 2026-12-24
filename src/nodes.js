@@ -1,6 +1,6 @@
 export default ({
   simulation: makeScheduler, io: makeIO, background: makeBackground, items: makeItems, pictures: makePictures,
-  sound: makeSound, helper: makeHelper, film: makeFilm, live: makeLive, programs, toolkit: shippedToolkit, toolkitText, lists, watch, api, serialize, deserialize, defaultHz, probe, clocks, explain, Retold, Refused, seconds, resolve, disk, spawn,
+  sound: makeSound, helper: makeHelper, film: makeFilm, live: makeLive, pages: makePages, programs, toolkit: shippedToolkit, toolkitText, lists, watch, api, serialize, deserialize, defaultHz, probe, clocks, sharing, sheet, explain, Retold, Refused, seconds, resolve, disk, spawn,
 }) => {
   const { inWords, isList, light, literal, mesh, mustMatch, plural, struct, tuple, ui, vector } = api;
   const definitions = new Map();
@@ -63,8 +63,8 @@ export default ({
       }
       if (this.layered) this.read();
     }
-    glance(width, height, wait) {
-      return this.#run(() => this.remote.glance(width, height, wait));
+    glance(...view) {
+      return this.#run(() => this.remote.glance(...view));
     }
     send() {
       return !!this.remote && this.#run(() => this.remote.send());
@@ -179,7 +179,7 @@ export default ({
   }
 
   const sound = makeSound({ fail, freezeTree, resolve, useDevice }), { isSound } = sound;
-  const reels = { fail, freezeTree, resolve, makeHelper, useDevice, wall: clocks.wall, place: sound.place, texture(width, height, data) {
+  const reels = { fail, freezeTree, resolve, sharing, makeHelper, useDevice, wall: clocks.wall, place: sound.place, texture(width, height, data) {
     pictures.grow(data.byteLength);
     return resource({ texture: { format: "r8", width, height } }, data);
   } };
@@ -590,7 +590,7 @@ export default ({
 
   Object.defineProperty(globalThis, Symbol.for("gemma.media"), {
     value: Object.freeze({
-      createTexture, createMesh, createPoints, readBuffer, columnOf, glance: (handle, format) => pictures.glance(handle, format), shrink: (...args) => pictures.shrink(...args), print: bytes => new Print(bytes), mediaError,
+      createTexture, createMesh, createPoints, readBuffer, columnOf, glance: (handle, format) => pictures.glance(handle, format), shrink: (...args) => pictures.shrink(...args), print: bytes => new Print(pictures.swapped(bytes)), mediaError,
       view(handle) {
         const view = pictures.viewOf(handle);
         if (view) view.print ??= new Print(view.data, view.number);
@@ -821,7 +821,7 @@ export default ({
 
   const definitionKeys = [
     "name", "description", "tags", "icon", "accent", "housing", "config", "inputs", "outputs", "labels",
-    "validate", "check", "display", "actions", "execute", "connect", "stateful", "delay", "pixels", "all", "events", "speaker", "drives", "when", "heavy", "restart", "lasts", "edited", "view",
+    "validate", "check", "display", "actions", "execute", "connect", "stateful", "delay", "pixels", "all", "events", "speaker", "drives", "when", "heavy", "restart", "lasts", "edited", "view", "window",
   ];
 
   function checkKey(key) {
@@ -980,6 +980,7 @@ export default ({
       events = [],
       speaker = false,
       drives = false,
+      window,
       when = {},
       heavy,
       restart = [],
@@ -1006,6 +1007,7 @@ export default ({
     if (!Array.isArray(events) || !events.every(port => typeof port === "string")) fail("events", "expected a list of outputs");
     if (typeof speaker !== "boolean") fail("speaker", "expected a boolean");
     if (typeof drives !== "boolean") fail("drives", "expected a boolean");
+    if (window !== undefined && (typeof window?.monitor !== "string" || typeof window.fit !== "function")) fail("window", "expected the name of the setting with the monitor and a function that fits the picture");
     if (lasts !== undefined && typeof lasts !== "string") fail("lasts", "expected the name of a port with seconds");
     if (edited !== undefined && typeof edited !== "function") fail("edited", "expected a function");
     if (events.length && connect === undefined) fail("events", "only a node with connect receives events");
@@ -1067,7 +1069,7 @@ export default ({
     definitions.set(kind, {
       view, hidden, look: sees(seen), sees,
       title: definition.name?.trim() ?? /([^\\/]+)\.\w+$/.exec(request[3])?.[1],
-      config, inputs, outputs, execute, connect, answers: connect !== undefined && Object.hasOwn(definition, "execute"), validate, checks, display, actions, accent, delay, pixels, all, events, speaker, drives, lasts, edited, locals, open: typeof inputSpec === "function", when: uses,
+      config, inputs, outputs, execute, connect, answers: connect !== undefined && Object.hasOwn(definition, "execute"), validate, checks, display, actions, accent, delay, pixels, all, events, speaker, drives, window, lasts, edited, locals, open: typeof inputSpec === "function", when: uses,
       labels: labelsOf(labels),
       background, heavy, restart, request, everyTick: stateful && !background, remembers: stateful,
     });
@@ -1079,6 +1081,7 @@ export default ({
       delay,
       config: saved,
       view,
+      window: window?.monitor,
       description,
       tags: tags.map((tag) => tag.trim()),
       icon: icon.trim(),
@@ -1600,9 +1603,10 @@ export default ({
       get again() { return !!this[DRAFT].again; },
       get watchFile() {
         return path => {
-          if (typeof path !== "string" || !path) fail("watchFile", "expected the path of a file or a folder");
+          if (typeof path !== "string" || !path.trim()) fail("watchFile", "expected the path of a file or a folder");
           const files = this[DRAFT].files ??= new Map(), file = resolve(path);
           if (!files.has(file)) files.set(file, disk.stamp(file));
+          return file;
         };
       },
       get againIn() {
@@ -1890,7 +1894,7 @@ export default ({
         delaySource: def.delay === undefined ? undefined : sources[def.delay],
         run,
         signature,
-        sink: Object.keys(outputs).length === 0,
+        sink: Object.keys(outputs).length === 0 && !def.window,
         layout: reusable && sameValue(reusable.settings, settings) ? reusable.layout : undefined,
         clockTick: reusable?.clockTick,
         timeout: reusable?.timeout,
@@ -2042,7 +2046,7 @@ export default ({
     }
   }
 
-  const pictures = makePictures({ lists, light, buffers, Undrawn, Retold, trace, fail, goOn, drawn });
+  const pictures = makePictures({ lists, light, buffers, sheet, Undrawn, Retold, trace, fail, goOn, drawn });
   const items = makeItems({ lists, mustMatch, sameValue, sizeOf: value => sizeOf(value, true), emptyOutputs, ticksFor, freezeTree, excuse, join: joinComponents, admit, valued, hand, spoiled, hold: pictures.hold, spot: sound.spot, disk, clocks });
   const Simulation = makeScheduler({
     evaluate, resolveValues, sameValue, emptyOutputs, items, each, holds: step => io.holds(step), awake: id => io.awake(id), begin(clock) { moment = clock; }, tidy,
@@ -2180,7 +2184,7 @@ export default ({
   }
 
   function faultOf(id) {
-    return io.error(id) ?? live.state.samples.get(id)?.driven?.map(([control]) => refused.get(control)).find(Boolean);
+    return io.error(id) ?? pages.fault(id) ?? live.state.samples.get(id)?.driven?.map(([control]) => refused.get(control)).find(Boolean);
   }
 
   function touch(news) {
@@ -2208,8 +2212,34 @@ export default ({
       progress.next ??= (state.tick + 1) / live.hz;
     }
     if (sound.follows()) progress.look = Math.min(progress.look ?? 1, 1);
+    pages.show();
     return progress;
   }
+
+  let glanced = {};
+  function inWindow(id) {
+    const { state } = live, step = live.plan.get(id);
+    if (!step) return;
+    if (glanced.state !== state) glanced = { state };
+    let samples = state.observed ?? state.samples;
+    if (!samples.has(id)) samples = glanced[id] ??= live.watch([id]);
+    const { image } = seen(step, samples.get(id))?.inputs ?? {};
+    return image === undefined || image === null && lacks(step, samples) ? undefined : { image, fit: step.def.window.fit };
+  }
+
+  function lacks(step, samples, met = new Set()) {
+    return step.wires.some(([, { node, port }]) => {
+      const sample = samples.get(node);
+      if (met.has(node) || sample?.value?.[port] != null) return false;
+      met.add(node);
+      return live.state.tick < 0 || !!(sample?.error ?? sample?.passing ?? faultOf(node)) || lacks(live.plan.get(node), samples, met);
+    });
+  }
+
+  const pages = makePages({ sharing, clocks, trace, seen: inWindow, news() { learned = true; }, enlist: pictures.enlist, flush() {
+    pictures.flush();
+    tidy(live, live.state);
+  } });
 
   const learn = news => revive(sound.learn(news));
 
@@ -2286,7 +2316,7 @@ export default ({
 
   function refresh(requested, time) {
     const visible = new Set(requested);
-    const { state, progress, groups } = live.advance(time, { requested, observe: time != null });
+    const { state, progress, groups } = live.advance(time, { requested: [...requested, ...pages.ids()], observe: time != null });
     const samples = state.observed ?? state.samples;
     const errors = Object.create(null), updates = Object.create(null), next = new Map();
     for (const group of groups) {
@@ -2305,6 +2335,7 @@ export default ({
     const response = JSON.stringify({ updates, removed, errors, animate: progress.next != null });
     live.state = state;
     published = next;
+    pages.show();
     return response;
   }
 
@@ -2368,6 +2399,7 @@ export default ({
   function drawPictures(visible, picks, wait) {
     const { samples, observed = samples } = live.state;
     items.pick(picks);
+    pictures.sweep();
     each(visible, id => {
       const step = live.plan.get(id), pixels = step?.def.pixels;
       const sample = seen(step, observed.get(id)), old = sent.rows.get(id);
@@ -2547,7 +2579,7 @@ export default ({
     const { begin, x, y, dx = 0, dy = 0 } = values ?? {};
     if (begin || grabbed?.id !== id || grabbed.name !== name)
       grabbed = { id, name, start: step.settings, from: { x, y }, dx, dy };
-    const event = { ...values, config: step.settings, start: grabbed.start };
+    const event = { ...values, config: step.settings, start: grabbed.start, ...edit && { first: step.def.config[values.binding] } };
     if (!edit) {
       if (event.rules && ["type", "drag"].includes(event.gesture)) event.value = toolkit.editedNumber(event);
       if (event.path !== undefined) event.path = toolkit.readPath(event.path).map(part => /^(0|[1-9]\d*)$/.test(part) ? Number(part) : part);
@@ -2636,7 +2668,7 @@ export default ({
     return shown.lists.get(key)[1];
   }
 
-  function paintSnapshot({fresh, whole, tick, playhead, visible, rows, media, motion, ahead}, blocks) {
+  function paintSnapshot({fresh, whole, tick, playhead, visible, rows, media, motion, windows, ahead}, blocks) {
     if (fresh) {
       for (const key of ["rows", "media", "lists", "displays", "parts", "counts"]) shown[key].clear();
       shown.dropped = [];
@@ -2696,14 +2728,14 @@ export default ({
       const old = shown.displays.get(id);
       const points = cache?.tracePoints;
       if (points?.length > 1 && scrolls(points, cursor)) animate = true;
-      if (old && !old.moving && old.step === step && old.settings === step.settings && old.cache === cache && old.toolkit === toolkit &&
+      if (old && !old.moving && old.step === step && old.settings === step.settings && old.cache === cache && old.toolkit === toolkit && sameValue(old.windows, windows) &&
           old.timeout === step.displayTimeout && !(old.until <= now)) {
         settling ||= old.until !== undefined;
         return;
       }
       const start = probe.on ? probe.now() : 0;
       const frame = { now, moving: false, still: motion === false, tracks: old?.step.kind === step.kind ? old.tracks : undefined };
-      const lacking = pictures.missing.length, display = describe(step, cache, tick, cursor, frame);
+      const lacking = pictures.missing.length, display = describe(step, cache, tick, cursor, frame, windows);
       if (pictures.missing.length > lacking) {
         step.layout = undefined;
         return;
@@ -2723,7 +2755,7 @@ export default ({
       const text = JSON.stringify(editorUi && !whole
         ? { ...display, widgets: display.widgets.map(widget => shareParts(widget, part)) } : display);
       painted.push([id, {
-        step, settings: step.settings, cache, toolkit, timeout: step.displayTimeout, text, used,
+        step, settings: step.settings, cache, toolkit, windows, timeout: step.displayTimeout, text, used,
         tracks: frame.tracks, until: frame.until,
         moving: moving || display.error !== undefined || step.clockTick !== undefined || !!step.layout?.animation || !!step.layout?.traced || !!step.layout?.refs.some(ref => ref.type === "plot"),
       }]);
@@ -2759,12 +2791,13 @@ export default ({
     return contents.length ? { json, blocks: contents } : json;
   }
 
-  function describe(step, cache, tick = Math.max(0, live.state.tick), cursor = tick / live.hz, frame) {
+  function describe(step, cache, tick = Math.max(0, live.state.tick), cursor = tick / live.hz, frame, windows) {
     if (!step) fail("display", "unknown node");
     const { display, settings: config, shapes, outputs, bindings } = step;
     const busy = cache?.busy ?? works(step, cache);
     const facts = {
       busy, item: cache?.all?.at ?? 0, report: cache?.report ?? reportOf(toldOf(step, cache)), error: reason(cache?.error ?? faultOf(step.id) ?? slipOf(toldOf(step, cache))),
+      windows: { monitors: windows?.monitors ?? [], open: windows?.open[step.id] ?? null },
     };
     const input = name => cache?.inputs[name] ?? null;
     const result = (name) => cache?.value?.[name] ?? null;
@@ -2840,6 +2873,7 @@ export default ({
           get item() { return told.item = facts.item; },
           get report() { return told.report = facts.report; },
           get error() { return told.error = facts.error; },
+          get windows() { return told.windows = facts.windows; },
           delayCycle(seconds) {
             if (!(seconds > 0 && Number.isFinite(seconds))) fail("delayCycle", "expected a positive period");
             tracksDelay = true;
@@ -2936,7 +2970,10 @@ export default ({
           if (action) {
             const {type, binding, name, data} = action;
             if (type === "open") collectElement(action.panel.root, depth + 1);
-            else if (type === "action" && name === COLOR) bind(data.binding, element);
+            else if (type === "remove") {
+              if (!Object.values(step.variadic).some(({ items, members }) => items != null && members.includes(action.input)))
+                fail("surface", action.input + " is not a row of a list");
+            } else if (type === "action" && name === COLOR) bind(data.binding, element);
             else if (type === "action" && name === AGAIN) {
               if (!step.def.background) fail("surface", "only an async execute can run again");
             } else if (type === "action") {
@@ -2946,7 +2983,7 @@ export default ({
               const value = config[binding];
               if (["hold","flip","flick"].includes(type) && typeof value !== "boolean")
                 fail("surface","expected a boolean setting");
-              if (["file", "folder", "device", "learn"].includes(type) && typeof value !== "string")
+              if (["file", "folder", "device", "learn", "window"].includes(type) && typeof value !== "string")
                 fail("surface","expected a string setting");
               if (["slide","scrub"].includes(type) && !Number.isFinite(value))
                 fail("surface","expected a number setting");
@@ -2982,8 +3019,10 @@ export default ({
             if ("binding" in widget && !Object.hasOwn(config, widget.binding)) {
               fail("display", "unknown setting " + widget.binding);
             }
-            if (widget.type === "textLine" && typeof config[widget.binding] !== "string")
-              fail("textLine", "expected a string setting");
+            if (widget.type === "textLine") {
+              if (typeof config[widget.binding] !== "string") fail("textLine", "expected a string setting");
+              if (widget.press) collectElement({ press: widget.press });
+            }
             if (widget.type === "textEditor") {
               if (typeof config[widget.binding] !== "string")
                 fail("textEditor", "expected a string setting");
@@ -3217,6 +3256,7 @@ export default ({
         exposed.clear();
         return;
       case "touch": return touch(arg);
+      case "windows": return JSON.stringify(pages.arrange(arg));
       case "listens": return String(listens);
       case "perform": return String(eyes.play(arg));
       case "move":

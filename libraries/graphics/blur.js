@@ -116,7 +116,7 @@ export default {
     };
     return [
       ui.ports(instruments.picturePanel(output("image"), ring), { input: "image", output: "image" }),
-      radius?.length ? ui.ports(ui.labelValue("", radius.map(n => instruments.formatNumber("default", n).text).join(" × ") + " px"), { input: "radius" })
+      radius?.length ? ui.vector("radius", ["Across", "Up"], { unit: "px" })
         : ui.number("radius", { unit: "px", min: 0, step: 1 }),
     ];
   },

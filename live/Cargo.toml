@@ -9,6 +9,7 @@ autotests = false
 ashpd = { version = "0.14", default-features = false, features = ["async-io", "screencast"] }
 dirs = "7"
 futures = "0.3"
+gemma-shared = { path = "../shared" }
 libc = "0.2"
 pipewire = "0.10"
 serde = { version = "1", features = ["derive"] }

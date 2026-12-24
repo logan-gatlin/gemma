@@ -9,7 +9,7 @@
           "id": "deform",
           "kind": "@gemma/scene#deform",
           "config": {
-            "source": "name Push by Picture;\ninput image: map;\ninput height: f32 = 0.5, -5 to 5;\n\nfn place(v: Vertex) -> vec3f {\n  return v.position + v.out * height * look(image, v.uv).r;\n}"
+            "source": "name Push by Picture;\ninput image: map;\ninput height: f32 = 50, -500 to 500;\n\nfn place(v: Vertex) -> vec3f {\n  return v.position + v.out * height * look(image, v.uv).r;\n}"
           }
         }
       ],

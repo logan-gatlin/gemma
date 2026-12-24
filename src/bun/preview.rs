@@ -307,6 +307,8 @@ struct Paint<'a> {
     tick: &'a RawValue,
     playhead: Option<f64>,
     motion: bool,
+    #[serde(skip_serializing_if = "Value::is_null")]
+    windows: &'a Value,
     visible: Vec<&'a str>,
     rows: Vec<PaintedRow<'a>>,
     media: Vec<(u64, &'a RawValue, Option<usize>)>,
@@ -330,6 +332,7 @@ struct Painted {
 #[derive(Default)]
 pub struct Presenter {
     pub motion: bool,
+    pub windows: Value,
     runtime: Option<Bun>,
     plan: Option<Arc<Plan>>,
     shown: Option<Shown>,
@@ -405,6 +408,7 @@ impl Presenter {
                 picks: Vec::new(),
                 disabled: Disabled::default(),
                 restarted: false,
+                starts: 0,
                 core: String::new(),
             });
             self.plan = None;
@@ -495,6 +499,7 @@ impl Presenter {
             tick: &report.tick,
             playhead: snapshot.playhead,
             motion: self.motion,
+            windows: &self.windows,
             visible: snapshot.rows.iter().map(|(id, _)| id.as_str()).collect(),
             rows: changed
                 .iter()

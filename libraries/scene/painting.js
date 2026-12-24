@@ -9,7 +9,7 @@ import { depthMatrix, scaleAt } from "./view.js";
 import { gather, measuring } from "./wgsl.js";
 
 const { cos, max, min, PI } = Math;
-const farthest = (2 - 2 ** -23) * 2 ** 127, nearest = 1e-12, brightness = 4 ** 2;
+const farthest = (2 - 2 ** -23) * 2 ** 127, nearest = 1e-12, brightness = 400 ** 2;
 
 function lampsOf(lamps, firsts, eye) {
   const data = new Float32Array(new SharedArrayBuffer(64 * max(1, lamps.length)));

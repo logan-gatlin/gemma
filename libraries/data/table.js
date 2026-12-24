@@ -1,8 +1,8 @@
 import { any, gp, instruments, ui } from "@gemma/core";
 import { blockOf, clear, columnsOf, kindOf, recordsOf } from "./formats.js";
 
-const width = 440, gutter = 34, side = 26, head = 28, pitch = 24, rows = 8, most = 4, bar = 14, room = 10_000;
-const top = head + 3, glass = rows * pitch, inner = width - gutter - side;
+const width = 440, gutter = 48, side = 26, head = 28, pitch = 24, rows = 8, most = 4, bar = 14, room = 10_000;
+const page = rows * pitch, inner = width - gutter - side;
 
 const isPlace = n => Number.isInteger(n) && n >= 0;
 const isTexts = list => Array.isArray(list) && list.every(text => typeof text === "string");
@@ -20,8 +20,6 @@ function place({ table: { names, rows: lines }, top, left }) {
   const down = Math.max(0, lines.length + 1 - rows), across = Math.max(0, names.length - most);
   return { down, across, top: Math.min(top, down), left: Math.min(left, across), shown: Math.min(names.length, most) };
 }
-
-const crossAt = (x, y) => `M${x - 3} ${y - 3}l6 6M${x + 3} ${y - 3}l-6 6`;
 
 export default {
   name: "Table",
@@ -63,49 +61,46 @@ export default {
   },
   display({ config }) {
     const { table } = config, { names, rows: lines } = table, { down, across, top: first, left, shown } = place(config);
-    const { mint, low, dim, amber, grid } = instruments, wide = inner / shown, height = top + glass + (across ? bar : 0), titles = columnsOf(names);
-    const x = k => gutter + (k - left) * wide, y = i => top + (i - first) * pitch;
+    const { ink, legend, odd } = instruments, wide = inner / shown, height = head + page + (across ? bar : 0), titles = columnsOf(names), size = 13;
+    const x = k => gutter + (k - left) * wide, y = i => head + (i - first) * pitch;
     const columns = Array.from({ length: shown }, (_, i) => left + i), seen = Array.from({ length: rows }, (_, i) => first + i).filter(i => i <= lines.length);
-    const paper = instruments.face(width, height, p => {
-      p.well(0, 0, width, head);
-      p.well(0, top, width, glass);
-      const plus = (x, y, ink) => p.path(`M${x - 5} ${y}h10M${x} ${y - 5}v10`, ink, 1.8);
-      for (let i = 1; i <= Math.min(seen.length, rows - 1); i++) p.line(4, top + i * pitch, width - 4, top + i * pitch, grid, 1);
-      for (const k of columns.slice(1)) for (const [from, to] of [[5, head - 5], [top + 4, top + seen.length * pitch - 4]]) p.line(x(k), from, x(k), to, grid, 1);
-      for (const i of seen) i < lines.length ? p.text(gutter - 6, y(i) + pitch / 2 + 4, String(i), dim, 11, "end", gutter - 8) : plus(gutter - 11, y(i) + pitch / 2, dim);
-      p.note(!lines.length && "Type or paste rows", { y: top + glass / 2 });
-      if (names.length > 1) for (const k of columns) p.path(crossAt(x(k) + wide - 10, head / 2), dim, 1.6);
-      plus(width - side / 2, head / 2, amber);
-      if (down) p.rail(width - 17, top + 6, 8, glass - 12, rows / (lines.length + 1), first / down);
-      if (across) p.rail(gutter, height - 9, inner, 8, most / names.length, left / across);
+    const end = head + seen.length * pitch, cross = names.length > 1 ? 18 : 0;
+    const sheet = instruments.ledger({ binding: "table", action: "fill" }, width, height, {
+      strip: [2, 2, width - 4, head - 2],
+      rules: [head, ...seen.map(i => y(i) + pitch)].map(y => [2, y, width - (y === head ? 2 : side), y]).concat([...columns.map(x), width - side].map(x => [x, 2, x, end])),
+      paint(p) {
+        for (const i of seen) {
+          const middle = y(i) + pitch / 2;
+          if (i === lines.length) p.plus(11, middle, ink);
+          else {
+            p.cross(11, middle, legend);
+            p.text(gutter - 5, middle + 4, String(i), legend, 11, "end");
+          }
+        }
+        p.note(!lines.length && "Type or paste rows", { y: head + page / 2, color: legend });
+        if (cross) for (const k of columns) p.cross(x(k) + wide - 10, head / 2 + 1, legend);
+        p.plus(width - side / 2, head / 2 + 1, ink);
+        const rails = ["#ddd7c4", "#8c9694"];
+        if (down) p.rail(width - 17, head + 6, 8, page - 12, rows / (lines.length + 1), first / down, rails);
+        if (across) p.rail(gutter, height - 11, inner, 8, most / names.length, left / across, rails);
+      },
     });
-    const face = gp.div().sizeFull().relative().child(paper.absolute().inset(0));
-    const spot = (element, x, y, w, h) => face.child(element.absolute().left(x).top(y).size(w, h));
-    const key = (x, y, w, h, action) => spot(gp.div().rounded(3).hover({ bg: "#ffffff17" }).cursor("pointer").onPress(action), x, y, w, h);
-    const cell = (text, path, below, x, y, w, h, ink, side) => spot(gp.text(text).paddingX(6).rounded(3).fontSize(13).color(ink).truncate()
-      .style({ text: { line_height: h + "px", ...(side && { text_align: side }) } }).hover({ bg: "#ffffff10" }).edit("table", { path, below, action: "fill" }), x, y, w, h);
-    const cross = names.length > 1 ? 18 : 0;
     for (const k of columns) {
-      cell(names[k] || titles[k], ["names", k], ["rows", first, k], x(k) + 1, 3, wide - 2 - cross, head - 6, !names[k] ? dim : names[k] === titles[k] ? low : amber);
-      if (cross) key(x(k) + wide - 19, 5, 17, head - 10, ui.action("column", k));
+      sheet.name([x(k) + 1, 2, wide - 2 - cross, head - 3], names[k], titles[k], { path: ["names", k], below: ["rows", first, k] }, { size });
+      if (cross) sheet.key([x(k) + wide - 19, 4, 17, head - 7], ui.action("column", k));
     }
-    key(width - side + 3, 3, side - 6, head - 6, ui.action("add"));
+    sheet.key([width - side + 3, 4, side - 6, head - 7], ui.action("add"));
     const looks = columns.map(k => columnAt(table, k));
     for (const i of seen) {
-      const box = [4, y(i) + 2, gutter - 6, pitch - 4], press = ui.action("row", i);
-      if (i === lines.length) key(...box, press);
-      else spot(gp.canvas(({ draw }) => {
-        draw.rect(0, 0, box[2], box[3], { radius: 3, fill: "#2b3d42" });
-        draw.path(crossAt(box[2] / 2, box[3] / 2), { stroke: "#ffffff", strokeWidth: 1.6 });
-      }, { width: box[2], height: box[3] }).style({ opacity: 0 }).hover({ opacity: 1 }).cursor("pointer").onPress(press), ...box);
+      sheet.key([3, y(i) + 2, i === lines.length ? gutter - 5 : 17, pitch - 4], ui.action("row", i));
       columns.forEach((k, n) => {
         const words = lines[i]?.[k] ?? "", { side, mixed } = looks[n];
-        cell(words, ["rows", i, k], ["rows", i + 1, k], x(k) + 1, y(i) + 1, wide - 2, pitch - 2, mixed && !numeric(words) ? amber : mint, side);
+        sheet.cell([x(k) + 1, y(i) + 1, wide - 2, pitch - 2], words, { path: ["rows", i, k], below: ["rows", i + 1, k] }, { size, side, color: mixed && words && !numeric(words) ? odd : ink });
       });
     }
-    if (down) spot(gp.div().cursor("ns-resize").onDrag(ui.action("down", down)), width - side + 2, top, side - 2, glass);
-    if (across) spot(gp.div().cursor("ew-resize").onDrag(ui.action("across", across)), gutter, height - bar, inner, bar);
-    return [instruments.mount(ui.fixed(width, height, face), {}, { data: top + glass / 2 })];
+    if (down) sheet.put(gp.div().cursor("ns-resize").onDrag(ui.action("down", down)), width - side + 2, head, side - 2, page);
+    if (across) sheet.put(gp.div().cursor("ew-resize").onDrag(ui.action("across", across)), gutter, height - bar, inner, bar);
+    return [instruments.mount(ui.fixed(width, height, sheet.whole), {}, { data: head + page / 2 })];
   },
 
   description: "Rows typed by hand, as a list of records",

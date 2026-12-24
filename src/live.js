@@ -1,7 +1,7 @@
 export default (api) => {
   "use strict";
-  const { fail, freezeTree, wall, place, texture, program, makeHelper, useDevice } = api;
-  const { closeSync, openSync, readSync, unlinkSync } = process.getBuiltinModule("node:fs");
+  const { fail, freezeTree, wall, place, texture, program, sharing, makeHelper, useDevice } = api;
+  const { closeSync } = process.getBuiltinModule("node:fs");
   const ROW = 8192, IDLE = 500, AGAIN = 1000;
   const ALONE = "Gemma's program for cameras and screens, gemma-live, is missing";
   const readers = new Map();
@@ -50,8 +50,7 @@ export default (api) => {
     for (const { live, ring, size, facts, picture, error } of hear()) {
       const reader = readers.values().find(reader => reader.live === live);
       if (ring) {
-        const file = openSync(ring, "r");
-        unlinkSync(ring);
+        const file = sharing.open(ring);
         if (!reader) closeSync(file);
         else {
           if (reader.ring !== undefined) closeSync(reader.ring);
@@ -68,12 +67,8 @@ export default (api) => {
   }
 
   function load(reader) {
-    const data = new Uint8Array(reader.size);
-    for (let at = 0; at < data.length;) {
-      const count = readSync(reader.ring, data, at, data.length - at, at);
-      if (!count) throw "This picture is gone";
-      at += count;
-    }
+    const data = sharing.read({ file: reader.ring, at: 0, size: reader.size });
+    if (!data) throw "This picture is gone";
     reader.shown = Object.freeze({ ...freezeTree(reader.facts), picture: texture(ROW, data.length / ROW, data) });
     reader.fresh = false;
     tell({ live: reader.live, next: null });

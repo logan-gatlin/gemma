@@ -1,8 +1,8 @@
-import { any, gp, instruments, one, role, ui } from "@gemma/core";
+import { any, instruments, one, role, ui } from "@gemma/core";
 import { blockOf, columnsOf, valueOf } from "./formats.js";
 
 const width = 280, gutter = 26, names = 104, pitch = instruments.jack, last = 28, most = 32;
-const words = width - gutter - names, rule = "#d3cdb8", touched = "#292e3212", pale = "#7b8584", odd = "#b04e00";
+const words = width - gutter - names;
 
 const key = ({ id }) => "field" + id;
 const freeIn = fields => Math.max(-1, ...fields.map(({ id }) => id)) + 1;
@@ -55,35 +55,30 @@ export default {
     },
   },
   display({ config: { fields }, ports }) {
-    const { ink, legend, paper } = instruments, titles = titlesOf(fields), count = fields.length, height = count * pitch + last, split = gutter + names;
+    const { ink, legend } = instruments, titles = titlesOf(fields), count = fields.length, height = count * pitch + last, split = gutter + names;
     const values = fields.map(field => ports[key(field)]);
-    const sheet = instruments.face(width, height, p => {
-      p.slip(0, 0, width, height, 6);
-      p.draw.rect(gutter, 2, names, height - 4, { fill: paper });
-      for (let i = 1; i <= count; i++) p.line(2, i * pitch, width - 2, i * pitch, rule, 1);
-      for (const x of [gutter, split]) p.line(x, 2, x, height - 2, rule, 1);
-      fields.forEach((field, i) => {
-        const { connected, value, shape } = values[i], y = (i + 0.5) * pitch;
-        p.path(`M10 ${y - 3}l6 6M16 ${y - 3}l-6 6`, legend, 1.6);
-        if (!connected) return;
-        p.well(split + 3, i * pitch + 3, words - 6, pitch - 6, 5);
-        p.value(value, { key: key(field), x: split + 12, y, width: words - 24, size: 14, shape });
-      });
-      p.path(`M8 ${height - last / 2}h10M13 ${height - last / 2 - 5}v10`, ink, 1.8);
+    const sheet = instruments.ledger({ binding: "fields", action: "fill" }, width, height, {
+      strip: [gutter, 2, names, height - 4],
+      rules: [...fields.map((_, i) => [2, (i + 1) * pitch, width - 2, (i + 1) * pitch]), ...[gutter, split].map(x => [x, 2, x, height - 2])],
+      paint(p) {
+        fields.forEach((field, i) => {
+          const { connected, value, shape } = values[i], y = (i + 0.5) * pitch;
+          p.cross(gutter / 2, y, legend);
+          if (!connected) return;
+          p.well(split + 3, i * pitch + 3, words - 6, pitch - 6, 5);
+          p.value(value, { key: key(field), x: split + 12, y, width: words - 24, size: 14, shape });
+        });
+        p.plus(gutter / 2, height - last / 2, ink);
+      },
     });
-    const face = gp.div().sizeFull().relative().child(sheet.absolute().inset(0));
-    const spot = (element, x, y, w, h) => face.child(element.absolute().left(x).top(y).size(w, h));
-    const press = (y, h, action) => spot(gp.div().rounded(3).hover({ bg: touched }).cursor("pointer").onPress(action), 4, y, gutter - 6, h);
-    const cell = (text, path, below, x, y, w, h, color, side) => spot(gp.text(text).paddingX(7).rounded(3).fontSize(14).color(color).truncate()
-      .style({ text: { line_height: h + "px", ...(side && { text_align: side }) } }).hover({ bg: touched }).edit("fields", { path, below, action: "fill" }), x, y, w, h);
     const under = i => values[i]?.connected ? under(i + 1) : i;
     for (let i = 0; i <= count; i++) {
       const y = i * pitch + 2, h = (i < count ? pitch : last) - 4, { name, text } = fields[i] ?? { name: "", text: "" };
-      press(y, h, ui.action("row", i));
-      cell(name || titles[i] || "", [i, "name"], [i + 1, "name"], gutter + 1, y, names - 2, h, !name ? pale : name === titles[i] ? ink : odd);
-      if (!values[i]?.connected) cell(text, [i, "text"], [under(i + 1), "text"], split + 1, y, words - 3, h, ink, "Right");
+      sheet.key([4, y, gutter - 6, h], ui.action("row", i));
+      sheet.name([gutter + 1, y, names - 2, h], name, titles[i] ?? "", { path: [i, "name"], below: [i + 1, "name"] });
+      if (!values[i]?.connected) sheet.cell([split + 1, y, words - 3, h], text, { path: [i, "text"], below: [under(i + 1), "text"] }, { side: "Right" });
     }
-    return [instruments.mount(ui.fixed(width, height, face), Object.fromEntries(fields.map((field, i) => [key(field), (i + 0.5) * pitch])), { record: height / 2 })];
+    return [instruments.mount(ui.fixed(width, height, sheet.whole), Object.fromEntries(fields.map((field, i) => [key(field), (i + 0.5) * pitch])), { record: height / 2 })];
   },
 
   description: "Named values, typed or wired, as one record",

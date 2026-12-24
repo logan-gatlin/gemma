@@ -50,7 +50,7 @@ impl Editor {
             return vec![];
         };
         let twin = Twins::of(&self.worker.library).of_kind(own);
-        let put = Choice::new(Item::Put(kind.to_owned(), false), "Put in library");
+        let put = Choice::new(Item::Put(kind.to_owned()), "Put in library");
         match twin {
             None => vec![
                 title(format!("{} is only in this project", own.metadata.name)),
@@ -60,7 +60,7 @@ impl Editor {
             Some(_) => vec![
                 title(format!("The library has another {}", own.metadata.name)),
                 put.into(),
-                Choice::new(Item::Take(kind.to_owned(), false), "Take from library").into(),
+                Choice::new(Item::Take(kind.to_owned()), "Take from library").into(),
             ],
         }
     }
@@ -176,7 +176,6 @@ impl Editor {
     pub(in crate::editor::view) fn put_in_library(
         &mut self,
         kind: &str,
-        agreed: bool,
         at: Pos,
         cx: &mut Context<Self>,
     ) {
@@ -189,22 +188,21 @@ impl Editor {
         let Some((own, folder)) = Own::of(node, &project).zip(folder(&project.root)) else {
             return;
         };
-        if known && !agreed {
-            let text = format!("Replace {} in the library?", own.name);
-            return self.ask_first(text, Item::Put(kind.to_owned(), true), at);
-        }
         self.work(at, cx, move || {
             own.check(&project).map_err(Refusal::Other)?;
-            own.put(&folder, agreed)?;
-            let text = format!("{} is in the library now, for every project.", own.name);
-            Ok(Some(text.into()))
+            let trashed = own.put(&folder)?;
+            let text = if known {
+                format!("Replaced {} in the library.", own.name)
+            } else {
+                format!("{} is in the library now, for every project.", own.name)
+            };
+            Ok(Some(Note { text, trashed }))
         });
     }
 
     pub(in crate::editor::view) fn take_from_library(
         &mut self,
         kind: &str,
-        agreed: bool,
         at: Pos,
         cx: &mut Context<Self>,
     ) {
@@ -213,19 +211,15 @@ impl Editor {
         let own = twin.map(|twin| Thing::Node(twin.key.to_owned()));
         let files = own.and_then(|own| {
             let here = Thing::Node(kind.to_owned());
-            Some((self.named_thing(&own)?, self.named_thing(&here)?))
+            Some((self.named_thing(&own)?, self.named_thing(&here)?.1))
         });
-        let Some(((name, from), (old, to))) = files else {
+        let Some(((name, from), to)) = files else {
             return;
         };
-        if !agreed {
-            let text = format!("Replace {old} in this project?");
-            return self.ask_first(text, Item::Take(kind.to_owned(), true), at);
-        }
         self.work(at, cx, move || {
-            nodes::take(&from, &to)?;
+            let trashed = nodes::take(&from, &to)?;
             let text = format!("This project has the {name} of the library now.");
-            Ok(Some(text.into()))
+            Ok(Some(Note { text, trashed }))
         });
     }
 }

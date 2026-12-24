@@ -22,6 +22,18 @@ function selectorFrame(body) {
       }, { width: 15, height: 2.4 }).size(15, 2.4)));
 }
 
+function plate(draw, x, y, width, height, radius, driven) {
+  const { linear } = gp;
+  draw.rect(x, y, width, height, { radius, fill: driven ? linear("#101a1e", "#243537") : "#f7f3e4" });
+  if (!driven) draw.rect(x, y, width, 8, { radius, fill: linear("#0b101380", "#0b101300") });
+}
+
+function choiceFrame(color, driven) {
+  if (!driven) return selectorFrame(color);
+  const { mint } = instruments;
+  return gp.div().absolute().inset(1.5).rounded(keyBedRadius - keyPadding - 1).bg(gp.fade(mint, 0.12)).border(1, gp.fade(mint, 0.45));
+}
+
 function cellEdges(labels, width) {
   const words = labels.map(label => 13 * instruments.measure(label)), cell = (width - 2 * keyPadding) / words.length;
   const air = Math.max(0, cell - words.reduce((sum, word) => sum + word, 0) / words.length), roomy = cell - Math.max(...words) >= 14;
@@ -31,10 +43,10 @@ function cellEdges(labels, width) {
 }
 
 function select(w, value, driven) {
-  const labels = w.labels ?? w.options, { linear } = gp, last = labels.length - 1;
-  const print = w.locked ? "#8d8d83" : instruments.ink;
-  const box = () => gp.div().absolute(), frame = () => selectorFrame(driven ? "#a9b4b7" : w.color ?? "#75baff");
-  const at = w.options.indexOf(value), target = at < 0 && last ? 0.5 : Math.max(at, 0);
+  const labels = w.labels ?? w.options, last = labels.length - 1, { ink, mint, low, dim } = instruments;
+  const at = w.options.indexOf(value), print = i => w.locked ? "#8d8d83" : !driven ? ink : i === at ? mint : low;
+  const box = () => gp.div().absolute(), frame = () => choiceFrame(w.color ?? "#75baff", driven);
+  const target = at < 0 && last ? 0.5 : Math.max(at, 0);
   const key = w.action?.name ?? w.binding;
   const stop = w.wrap === false ? instruments.travel(`strip:${key}:${w.index ?? ""}:${last}`, target) : target;
   const carrier = w.wrap === false ? last : Math.ceil(stop);
@@ -44,19 +56,12 @@ function select(w, value, driven) {
     const share = edges[i + 1] - edges[i], cell = gp.row().flex1().grow(share * labels.length).minWidth(0).height("100%").relative().justifyCenter();
     if (!w.action) cell.cursor("pointer").onPress(ui.set(w.binding, w.options[i]));
     if (i === 0 && w.wrap === false) {
-      const radius = keyBedRadius - keyPadding;
-      cell.child(stretched(30, draw => {
-        draw.rect(0, 0, 30, 30, { radius, fill: "#f7f3e4" });
-        draw.rect(0, 0, 30, 8, { radius, fill: linear("#0b101380", "#0b101300") });
-      }).right("auto").width(100 / share + "%").top(0));
+      cell.child(stretched(30, draw => plate(draw, 0, 0, 30, 30, keyBedRadius - keyPadding, driven)).right("auto").width(100 / share + "%").top(0));
     } else if (w.wrap !== false) {
-      cell.child(stretched(26, draw => {
-        draw.rect(0, 0, 30, 26, { fill: "#f7f3e4" });
-        draw.rect(0, 0, 30, 7, { fill: linear("#0b101380", "#0b101300") });
-      }).right(i < last ? -0.6 : 0).top(2));
+      cell.child(stretched(26, draw => plate(draw, 0, 0, 30, 26, 0, driven)).right(i < last ? -0.6 : 0).top(2));
     }
-    if (i && w.wrap === false) cell.child(box().left(-0.5).top(9).bottom(9).width(1).bg("#8c8977"));
-    cell.child(gp.text(label).truncate().color(print).weight(600).fontSize(13));
+    if (i && w.wrap === false) cell.child(box().left(-0.5).top(9).bottom(9).width(1).bg(driven ? dim : "#8c8977"));
+    cell.child(gp.text(label).truncate().color(print(i)).weight(600).fontSize(13));
     if (i === carrier) cell.child(box().top(0).bottom(0).left(100 * (edge(stop) - edges[i]) / share + "%")
       .width(100 * (edge(stop + 1) - edge(stop)) / share + "%").child(frame()));
     return cell;
@@ -96,8 +101,9 @@ function editedNumber({ config, start, binding, path, rules, text, at, pixels })
   return Math.min(max, Math.max(min, value));
 }
 function editSetting(event) {
-  const { config, binding, path, rules, text } = event, held = valueAt(config[binding], path);
-  return { [binding]: replaceAt(config[binding], path, rules ? editedNumber(event) : Array.isArray(held) ? colors.typed(text, held) : text) };
+  const { config, binding, path, rules, text, first } = event, held = valueAt(config[binding], path);
+  const clears = first !== undefined && valueAt(first, path) == null;
+  return { [binding]: replaceAt(config[binding], path, rules ? editedNumber(event) : typeof held === "string" ? text : colors.typed(text, held, clears)) };
 }
 
 function lower(w, env, at) {
@@ -120,6 +126,10 @@ function lower(w, env, at) {
       const value = rules.from ?? (typeof part === "boolean" ? Number(part) : part), field = live || value === undefined ? null : given({ binding: key, path, rules, action });
       const unused = w.unused || Array.isArray(list) && path.slice(cut + 1) >= list.length;
       return { ...instruments.pane(value, field, { ...w, key: at, label, unused, format: rules.profile, unit: rules.unit }), binding: key };
+    }
+    case "textLine": {
+      const live = Object.hasOwn(env.driven, key), { label = env.words(key) } = w;
+      return { ...instruments.pane(live ? env.driven[key] : env.config[key], live ? null : { binding: key, path: "" }, { ...w, label }), binding: key };
     }
     case "select": {
       const [strip, value] = w.index === undefined ? [w, bound()] : entry(w, bound() ?? []);

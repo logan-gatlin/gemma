@@ -1,7 +1,7 @@
 export default (memory) => (api) => {
   "use strict";
-  const { lists, light, buffers, Undrawn, Retold, trace, fail, goOn, drawn } = api;
-  const ROOM = [520, 300], LEAST = 128, SLACK = 64 * 1024 * 1024, TAPS = 3;
+  const { lists, light, buffers, sheet, Undrawn, Retold, trace, fail, goOn, drawn } = api;
+  const ROOM = [512, 300], LEAST = 128, SLACK = 64 * 1024 * 1024, TAPS = 3;
   const [DONE, CROWDED, LOST] = [1, -3, -4];
   const troubles = {
     full: "There is no memory left for this picture. Use smaller pictures or a shorter delay.",
@@ -9,8 +9,8 @@ export default (memory) => (api) => {
     gone: "The graphics card was reset, so this picture is gone.",
     late: "The graphics card is still at work on this picture.",
   };
-  const desks = new Set(), scans = new WeakMap(), carriers = new WeakMap();
-  const views = new WeakMap(), blanks = new WeakMap(), turned = new WeakMap(), rows = new Map();
+  const desks = new Set(), places = new Map(), scans = new WeakMap(), carriers = new WeakMap();
+  const views = new WeakMap(), cards = new WeakMap(), blanks = new WeakMap(), turned = new WeakMap(), rows = new Map();
   const formats = {
     rgba8: { channels: 4, Type: Uint8Array, most: 255 }, rgba16f: { channels: 4, Type: Float16Array, most: 1 },
     r8: { channels: 1, Type: Uint8Array, most: 255 }, r32f: { channels: 1, Type: Float32Array, most: 1 },
@@ -174,7 +174,7 @@ export default (memory) => (api) => {
   }
 
   function samplesOf(format, data) {
-    const { Type } = formats[format];
+    const { Type } = formats[format] ?? formats.rgba8;
     return data instanceof Type ? data : new Type(data.buffer, data.byteOffset, data.byteLength / Type.BYTES_PER_ELEMENT);
   }
 
@@ -186,8 +186,18 @@ export default (memory) => (api) => {
     return out;
   }
 
+  function swapped(data) {
+    const out = data.slice(), words = new Uint32Array(out.buffer);
+    for (let i = 0; i < words.length; i++) {
+      const word = words[i];
+      words[i] = word >>> 24 && word & 0xff00ff00 | (word & 0xff) << 16 | word >>> 16 & 0xff;
+    }
+    return out;
+  }
+
   function turn(data, from, to) {
     if (from === to) return data;
+    if (from === "bgra8") return turn(swapped(data), "rgba8", to);
     const { most, channels: step } = formats[from], { Type, most: full, channels } = formats[to], bytes = Type === Uint8Array;
     const colored = step === 4, count = data.length / step;
     const enter = entry(from), leave = bytes ? shade : n => n, level = bytes ? n => 255 * part(n) + 0.5 : n => n;
@@ -287,36 +297,39 @@ export default (memory) => (api) => {
     return [width, height].map(n => Math.max(1, Math.round(n * scale)));
   }
 
-  function ask(handle, room, wait) {
+  function ask(handle, room, wait, carded) {
     const data = buffers.get(handle), size = fit(handle.texture, room);
-    if (!(data instanceof Undrawn)) return { view: shrink(handle.texture, data, ...size) };
-    if (!data.samples && data.remote) {
-      const ticket = data.glance(...size, wait);
-      return ticket && { ticket };
+    if (data instanceof Undrawn && !data.samples && data.remote) {
+      const { format } = handle.texture, to = { format: holdsNumbers(format) ? format : "bgra8", place: size => sheet.take(size) };
+      const ticket = data.glance(...size, wait, carded ? to : undefined);
+      return ticket && { ticket, place: ticket.place };
     }
-    return { view: shrink(handle.texture, data.read(), ...size) };
+    const view = shrink(handle.texture, data instanceof Undrawn ? data.read() : data, ...size);
+    return { view: carded && view.format === "rgba8" ? { ...view, format: "bgra8", data: swapped(view.data) } : view };
   }
 
-  function look(handle, room = ROOM, wait = false) {
-    if (!views.has(handle)) views.set(handle, new Map());
-    const known = views.get(handle), key = room.join();
+  function look(handle, room = ROOM, wait = false, carded = false) {
+    const store = carded ? cards : views;
+    if (!store.has(handle)) store.set(handle, new Map());
+    const known = store.get(handle), key = room.join();
     let item = known.get(key);
     const failed = item?.view?.error && item.view;
     if (item?.view && (item.round === round || !stale(item.view))) return item.view;
     if (item?.view) item = undefined;
     try {
-      item ??= ask(handle, room, wait);
+      item ??= ask(handle, room, wait, carded);
       if (item) known.set(key, item);
+      if (item?.place) places.set(item.place, { known, key, item });
       if (item?.ticket) {
         const view = item.ticket.take(wait);
         if (view === null) known.delete(key);
-        item = view && { view };
+        item = view && { view, place: item.place };
       }
     } catch (error) {
       item = { view: { error: trace(error), passing: !!error?.passing } };
       if (failed?.error === item.view.error) item.view = failed;
     }
-    if (!item) return wait && !known.has(key) ? look(handle, room, wait) : undefined;
+    if (!item) return wait && !known.has(key) ? look(handle, room, wait, carded) : undefined;
     known.set(key, item);
     item.round = round;
     item.view.handle = handle;
@@ -325,11 +338,11 @@ export default (memory) => (api) => {
 
   const stale = ({ error, passing, handle }) => !!error && (passing || !!buffers.get(handle).samples);
 
-  const under = ({ handle, room }) => views.get(handle)?.has(room.join());
+  const under = ({ handle, room }) => cards.get(handle)?.has(room.join());
 
   function collect(place) {
     if (!place.asked) return;
-    const view = look(place.asked.handle, place.asked.room);
+    const view = look(place.asked.handle, place.asked.room, false, true);
     if (view || !under(place.asked)) place.asked = undefined;
     if (view) place.shown = view;
   }
@@ -344,7 +357,7 @@ export default (memory) => (api) => {
       place.handle = handle;
       collect(place);
       if (current(place) && !stale(place.shown) || place.asked && !wait) continue;
-      const view = look(handle, room, wait);
+      const view = look(handle, room, wait, true);
       if (view) place.shown = view;
       else if (under({ handle, room })) place.asked = { handle, room };
     }
@@ -353,6 +366,20 @@ export default (memory) => (api) => {
       next.set(path, { handle, shown: { ...shown, handle } });
     }
     rows.set(id, next);
+  }
+
+  function sweep() {
+    const used = new Set();
+    for (const row of rows.values()) for (const { shown, asked } of row.values()) {
+      used.add(shown?.data);
+      if (asked) used.add(cards.get(asked.handle)?.get(asked.room.join())?.place);
+    }
+    for (const [place, { known, key, item }] of places) {
+      if (used.has(place) || !item.ticket.done()) continue;
+      if (known.get(key)?.place === place) known.delete(key);
+      places.delete(place);
+      sheet.give(place);
+    }
   }
 
   function blank(handle, note = null) {
@@ -415,7 +442,7 @@ export default (memory) => (api) => {
   }
 
   return {
-    Seen, ROOM, card: Object.freeze({ wait, answer, trouble, words, goOn: quietly => patience === patiences.tick && goOn(quietly), drawn }), patient(kind) { patience = patiences[kind]; }, isCarrier, bytesOf, formatOf, read, samplesOf, receive, find: weigh, isPlain, isLight, isHeavy, know, hold, land, tidy, flush, rest, follow, shownIn, late, blank, roomFor, viewOf, glance, missing, shrink, faultOf, portrait,
+    Seen, ROOM, card: Object.freeze({ wait, answer, trouble, words, goOn: quietly => patience === patiences.tick && goOn(quietly), drawn }), patient(kind) { patience = patiences[kind]; }, isCarrier, bytesOf, formatOf, read, swapped, samplesOf, receive, find: weigh, isPlain, isLight, isHeavy, know, hold, land, tidy, flush, rest, sweep, follow, shownIn, late, blank, roomFor, viewOf, glance, missing, shrink, faultOf, portrait,
     enlist: desk => desks.add(desk), grow(bytes) { fresh += bytes; }, leave: id => rows.delete(id), rows,
   };
 };

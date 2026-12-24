@@ -3,7 +3,7 @@ use super::{
     disk::{apart, blank},
     document::Refusal,
     files::Failure,
-    trace,
+    helper, trace,
 };
 use crate::export::{Export, News, Trouble, name, saved};
 use futures::{StreamExt as _, channel::mpsc};
@@ -11,9 +11,8 @@ use gemma::{Endpoint, Picture};
 use gpui::{Context, Task, Window};
 use image::{ExtendedColorType, ImageFormat};
 use std::{
-    io::{self, BufRead, BufReader, BufWriter, PipeReader, PipeWriter, Write as _},
+    io::{self, BufWriter, PipeReader, PipeWriter, Write as _},
     path::{Path, PathBuf},
-    process::{Command, Stdio},
     sync::{Arc, LazyLock},
     thread,
 };
@@ -75,23 +74,14 @@ fn make(
     going: PipeWriter,
     tell: &mpsc::UnboundedSender<News>,
 ) -> io::Result<()> {
-    let mut command = Command::new(if cfg!(target_os = "linux") {
-        "/proc/self/exe".into()
-    } else {
-        std::env::current_exe()?
-    });
-    #[cfg(unix)]
-    std::os::unix::process::CommandExt::process_group(&mut command, 0);
-    let command = command.args(["export", "-"]).stdin(orders);
-    let mut maker = command.stdout(Stdio::piped()).spawn()?;
+    let (mut maker, news) = helper::start(&["export", "-"], orders.into())?;
     let mut order = BufWriter::new(going);
     serde_json::to_writer(&mut order, export)?;
     order.write_all(b"\n")?;
     order.flush()?;
     drop(order);
-    let news = maker.stdout.take().map(BufReader::new);
-    for line in news.into_iter().flat_map(BufRead::lines) {
-        let _ = tell.unbounded_send(serde_json::from_str(&line?)?);
+    for news in news {
+        let _ = tell.unbounded_send(news?);
     }
     maker.wait().map(drop)
 }
@@ -182,8 +172,11 @@ impl Editor {
                 let made = made.and_then(|export| match export {
                     Some(export) => {
                         this.start_film(export, cx).map_err(failed)?;
-                        this.lasting = Some(seconds);
-                        this.save_workspace();
+                        if this.film_length() != seconds {
+                            this.record_step("change film length", None);
+                            this.lasting = Some(seconds);
+                            this.save_workspace();
+                        }
                         Ok(())
                     }
                     None => {

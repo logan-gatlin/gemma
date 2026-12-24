@@ -67,7 +67,7 @@ fn gemmaLit(t: GemmaThing, position: vec3f, normal: vec3f, toEye: vec3f, color: 
     var power = lamp.power;
     if (lamp.local > 0.0) {
       let ray = lamp.origin - position;
-      let d2 = max(1e-6, dot(ray, ray));
+      let d2 = max(1e-2, dot(ray, ray));
       toward = ray * inverseSqrt(d2);
       power /= d2;
       if (lamp.cone > 0.0) { power *= smoothstep(lamp.cone, mix(lamp.cone, 1.0, 0.15), dot(toward, lamp.toward)); }

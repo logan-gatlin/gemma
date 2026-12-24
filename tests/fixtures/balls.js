@@ -1,7 +1,7 @@
 import { array, createTexture, input, number, texture, vector } from "@gemma/core";
 import { cameraShape, unproject } from "../../libraries/scene/view.js";
 
-const centers = [[0, 1, 0], [-2.5, 1, -2], [2.5, 1, -3]];
+const centers = [[0, 100, 0], [-250, 100, -200], [250, 100, -300]];
 const minus = (a, b) => a.map((n, i) => n - b[i]);
 
 function rays(camera, width, height) {
@@ -17,7 +17,7 @@ function rays(camera, width, height) {
 
 export default {
   name: "Balls",
-  inputs: { camera: cameraShape, radius: input(number(), 1) },
+  inputs: { camera: cameraShape, radius: input(number(), 100) },
   outputs: { centers: array(vector(3), 3), depths: texture() },
   execute({ inputs: { camera, radius } }) {
     if (camera === null || radius === null) return null;

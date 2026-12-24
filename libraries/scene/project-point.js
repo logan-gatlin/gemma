@@ -173,7 +173,7 @@ export default {
       instruments.mount(view, { camera: (glass - line) / 2, point: (glass + line) / 2 }),
       instruments.mount(ui.fixed(width, 3 * line, results), {}, { position: line / 2, depth: 1.5 * line, visible: 2.5 * line }),
       ui.column([
-        ui.ports(ui.labelValue("", instruments.extent(depthMap, true)), { input: "depthMap" }),
+        ui.ports(ui.readout(instruments.extent(depthMap, true)), { input: "depthMap" }),
         ui.number("tolerance", { min: 0 }),
       ]),
     ];

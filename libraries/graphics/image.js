@@ -11,9 +11,8 @@ export default {
   outputs: { image: texture() },
   labels: { inputs: { path: "File" } },
   async execute({ inputs: { path }, signal, watchFile }) {
-    if (!path) return null;
-    watchFile(path);
-    const { data, ...size } = await readImage(path, signal);
+    if (!path?.trim()) return null;
+    const { data, ...size } = await readImage(watchFile(path), signal).catch(reason => { throw `${reason}: ${path}`; });
     return { image: createTexture(size, data) };
   },
   display(context) {
@@ -21,7 +20,7 @@ export default {
     return [
       instruments.mount(instruments.picturePanel(image,
         { width: 212, height, sized: true, fault: image || busy ? undefined : error }), {}, { image: height / 2 }),
-      instruments.fileLine(context, "path", { width: 212, press: ui.file("path", kinds) }),
+      ui.textLine("path", { press: ui.file("path", kinds) }),
     ];
   },
 

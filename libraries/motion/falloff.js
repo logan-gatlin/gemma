@@ -20,8 +20,18 @@ function fieldOf(values) {
   };
 }
 
+let given = {}, field = null;
+function sameField(values) {
+  const { shape, mode, center, reach, soft, angle, tilt } = values;
+  if (given.center !== center || given.reach !== reach || given.soft !== soft || given.angle !== angle || given.tilt !== tilt || given.shape !== shape || given.mode !== mode) {
+    given = { shape, mode, center, reach, soft, angle, tilt };
+    field = fieldOf(values);
+  }
+  return field;
+}
+
 function weightAt({ center, reach, soft, normal, edge }, at) {
-  const x = at[0] - center[0], y = at[1] - center[1], z = at[2] - center[2];
+  const x = at[0] - center[0], y = at[1] - center[1], z = (at[2] ?? 0) - center[2];
   const gap = (normal ? x * normal[0] + y * normal[1] + z * normal[2] : Math.sqrt(x * x + y * y + z * z)) - reach;
   const away = edge ? Math.abs(gap) : Math.max(0, gap);
   return away === 0 ? 1 : Math.max(0, 1 - away / soft) || 0;
@@ -63,7 +73,7 @@ export default {
   inputs: {
     element: place,
     center: input(union(vector(2), vector(3)), [0, 0, 0]),
-    reach: input(number(), 2), soft: input(number(), 2),
+    reach: input(number(), 200), soft: input(number(), 200),
     angle: input(number(), 0), tilt: input(number(), 0),
     shape: input(choice(...shapes), "Line"), mode: input(choice(...modes), "Fill"),
   },
@@ -71,8 +81,8 @@ export default {
   outputs: { weight: number() },
   labels: { inputs: { element: "Place", soft: "Softness", tilt: "Tilt to Z" } },
   execute({ inputs }) {
-    const field = fieldOf(inputs), { element } = inputs;
-    return { weight: field && element && weightAt(field, positionOf(element)) };
+    const field = sameField(inputs), { element } = inputs;
+    return { weight: field && element && weightAt(field, element.position ?? element) };
   },
   all: ["element", "weight"],
   actions: { center: pullCenter, front: pullFront, soften: pullSoft },
@@ -88,7 +98,7 @@ export default {
       free: { soft: free("soft"), center: free("center"), reach: free("reach"), angle: line && free("angle") && free("tilt") },
     });
     const rail = 91, h = radar.height / 5;
-    const setting = (key, rules) => ui.number(key, { step: 0.01, ...rules, width: rail, height: h, inset: 32,
+    const setting = (key, rules) => ui.number(key, { step: 1, ...rules, width: rail, height: h, inset: 32,
       sign: (p, { color }) => signs[key](p, color, values.mode === "Edge") });
     const sidebar = ui.column([
       ui.ports(ui.readout(spot?.[2] === 0 ? spot.slice(0, 2) : spot, { width: rail, height: h }), { input: "element" }),
@@ -97,7 +107,7 @@ export default {
     return [
       ui.column([
         ui.row([sidebar, ui.ports(scope, { output: "weight", at: radar.weight })], { gap: "tight" }),
-        ui.vector("center", ["X", "Y", "Z"], { step: 0.01 }),
+        ui.vector("center", ["X", "Y", "Z"], { step: 1 }),
       ], { gap: "tight" }),
       instruments.bank("shape", shapes),
       instruments.bank("mode", modes),

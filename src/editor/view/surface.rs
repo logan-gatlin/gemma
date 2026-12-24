@@ -3,11 +3,13 @@ use super::{
     *,
 };
 use crate::editor::{
-    controls::{Entry, Field, Gesture, Input, Target},
-    display::{Display, single_line},
+    controls::{Controls, Field, Gesture, Input, Target},
+    display::{Display, legible},
     layout::KeyRows,
     surface::{Align, Anchor, Command, Drag as SurfaceDrag, Drawing, Fill, Press, Primitive},
+    worker::Edit,
 };
+use gemma::Endpoint;
 use gpui::{
     AnyElement, App, AvailableSpace, Element, ElementId, GlobalElementId, InspectorElementId,
     LayoutId, LineCap, LineJoin, MouseMoveEvent, Size, StrokeOptions,
@@ -76,7 +78,7 @@ pub(super) struct Tree<'a> {
     pub measuring: Option<Locations>,
     pub key_rows: Option<&'a KeyRows>,
     pub armed: bool,
-    pub entry: Option<&'a Entry>,
+    pub controls: Option<&'a Controls>,
     pub sent: Option<&'a super::cards::Sent>,
 }
 
@@ -148,14 +150,20 @@ impl Tree<'_> {
                 .height
                 .get_or_insert(gpui::relative(1.).into());
         }
+        if let Some(image) = &part.image {
+            el = el.child(super::image(&image.texture).size_full());
+        }
+        if let Some(canvas) = &part.canvas {
+            el = el.child(super::scene(canvas).absolute().inset_0().size_full());
+        }
         let edit = part.edit.as_ref().map(|edit| {
             let field = Input::Field(Field::placed(self.node, edit));
-            let entry = self.entry.filter(|entry| entry.target == field);
-            (field, edit, entry)
+            let written = self.controls.and_then(|all| all.written(&field));
+            (field, edit, written)
         });
-        if let Some((.., Some(entry))) = &edit {
+        if let Some((.., Some(written))) = &edit {
             let shown = part.text.as_deref().unwrap_or_default();
-            el = Editor::typed(el, entry, shown, scale, cx);
+            el = Editor::typed(el, *written, shown, scale, cx);
         } else if let Some(text) = &part.text {
             el = if let Some(short) = self.key_rows.and_then(|keys| keys.short_labels.get(text)) {
                 el.child(controls::full_label(
@@ -164,7 +172,7 @@ impl Tree<'_> {
                     text,
                 ))
             } else if edit.is_some() {
-                el.child(single_line(text).into_owned())
+                el.child(legible(text).0)
             } else {
                 el.child(text.clone())
             };
@@ -179,13 +187,7 @@ impl Tree<'_> {
                 el = el.child(reading.cloned().unwrap_or_else(|| "—".into()));
             }
         }
-        if let Some(image) = part.image.as_ref().filter(|_| !typing) {
-            el = el.child(super::image(&image.texture).size_full());
-        }
-        if let Some(canvas) = part.canvas.as_ref().filter(|_| !typing) {
-            el = el.child(super::scene(canvas).absolute().inset_0().size_full());
-        }
-        let stated = matches!(edit, Some((.., Some(entry))) if entry.states_unit());
+        let stated = matches!(edit, Some((.., Some((entry, _)))) if entry.states_unit());
         for (i, child) in part.children.iter().enumerate().filter(|_| !stated) {
             el = el.child(self.element(child, false, &format!("{path}.{i}"), cx));
         }
@@ -266,6 +268,21 @@ impl Tree<'_> {
                     }),
                 );
         }
+        if let Some(Press::Remove { input }) = &part.press {
+            let row = Endpoint {
+                node: self.node.to_owned(),
+                port: input.clone(),
+            };
+            el = controls::claimed(el, cx).on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, _, window, cx| {
+                    window.prevent_default();
+                    this.commit_entry();
+                    this.worker.queue(Edit::RemoveInput(row.clone()));
+                    cx.notify();
+                }),
+            );
+        }
         if let Some(press) = &part.press
             && let Some(key) = press.binding()
         {
@@ -323,8 +340,13 @@ impl Tree<'_> {
                             this.controls.pressed = Some(target.clone());
                             true.into()
                         }
+                        Press::Window { monitor, .. } => {
+                            this.worker.windows.press(&target.node, monitor);
+                            monitor.clone().into()
+                        }
                         Press::File { .. }
                         | Press::Folder { .. }
+                        | Press::Remove { .. }
                         | Press::Device { .. }
                         | Press::Learn { .. }
                         | Press::Open { .. }
@@ -369,14 +391,13 @@ impl Tree<'_> {
             };
             el = controls::draggable(el, gesture, cx);
         }
-        if let Some((field, edit, None)) = edit {
-            let cursor = match field.numeric() {
-                true => CursorStyle::ResizeLeftRight,
-                false => CursorStyle::IBeam,
+        if let Some((Input::Field(field), edit, None | Some((_, false)))) = edit {
+            let cursor = match field.rules {
+                Some(_) => CursorStyle::ResizeLeftRight,
+                None => CursorStyle::IBeam,
             };
             el.style().mouse_cursor.get_or_insert(cursor);
-            let numeric = field.numeric();
-            el = Editor::editable_register(el, field, edit.text.clone(), numeric, cx);
+            el = Editor::editable(el, field, edit.text.clone(), cx);
         }
         if let Some(style) = &part.active {
             let style = style.project(scale);
@@ -409,7 +430,7 @@ fn measure(
         key_rows: None,
         armed: false,
         sent: None,
-        entry: None,
+        controls: None,
     };
     let mut element = tree
         .root(root, "", cx)

@@ -72,14 +72,14 @@ export default {
     return [
       ui.ports(ui.fixed(table.width, table.height, gp.div().sizeFull().relative().children(parts)), { output: "image" }),
       ui.column([
-        ...names.map(name => ui.ports(ui.labelValue("", count(ports[name].value)), { input: name })),
+        ...names.map(name => ui.ports(ui.readout(count(ports[name].value)), { input: name })),
         instruments.addInput("drawing"),
       ]),
       ui.column([
         ui.number("width", { format: "integer", min: 1, step: 10 }),
         ui.number("height", { format: "integer", min: 1, step: 10 }),
         ui.number("scale", { format: "percentage", min: leastScale }),
-        ui.labelValue("Pixels", image ? `${image.texture.width} × ${image.texture.height}` : null),
+        ui.readout(instruments.extent(image), { label: "Pixels" }),
       ]),
     ];
   },

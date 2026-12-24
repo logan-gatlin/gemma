@@ -1,5 +1,6 @@
 use super::*;
 use crate::editor::{
+    catalog::Destination,
     sources::Paths,
     stash::{self, Fit, Goal, Saved},
     worker::{Edited, Reply},
@@ -33,6 +34,9 @@ struct Desk {
     placed: HashMap<String, Pos>,
     order: Vec<String>,
     closed: Vec<Socket>,
+    worn: HashMap<String, String>,
+    film: Option<f64>,
+    note: Option<String>,
     error: Option<String>,
     changes: Changes,
 }
@@ -70,6 +74,9 @@ impl Desk {
             placed: HashMap::new(),
             order: vec![],
             closed: vec![],
+            worn: HashMap::new(),
+            film: None,
+            note: None,
             error: None,
             changes: Changes::default(),
         };
@@ -84,6 +91,8 @@ impl Desk {
             placed: &self.placed,
             order: &self.order,
             closed: &self.closed,
+            worn: &self.worn,
+            film: self.film,
             moving: None,
         };
         act(&mut self.history, &view)
@@ -95,15 +104,18 @@ impl Desk {
         if let Reply::Edited(Edited {
             snapshot,
             library,
+            rewrite,
+            note,
             error,
             ..
         }) = &reply
         {
             save = error.is_none();
             if self.worker.travels() {
-                trip = self.history.arrive(error.is_none());
+                trip = self.history.arrive(error.is_none(), rewrite.as_deref());
+                self.note = note.as_ref().map(|note| note.text.clone());
             } else if error.is_none() {
-                self.look(|history, view| history.record_edit(snapshot, view));
+                self.look(|history, view| history.record_edit(snapshot, rewrite.as_deref(), view));
             }
             for (key, entry) in library.iter().flatten() {
                 if let Some(old) = self.worker.library.get(key)
@@ -124,6 +136,8 @@ impl Desk {
                 placed: &mut self.placed,
                 order: &mut self.order,
                 closed: &mut self.closed,
+                worn: &mut self.worn,
+                film: &mut self.film,
             };
             trip.place(known, self.history.origin, cards);
             self.changes = trip.changes();
@@ -685,4 +699,32 @@ fn shortcuts_are_the_usual_ones() {
     for keys in ["z", "shift-z", "ctrl-alt-z", "y", "ctrl-shift-y"] {
         assert_eq!(way(keys), None, "{keys}");
     }
+}
+
+#[tokio::test]
+async fn code_goes_back_and_forth_but_never_over_what_others_wrote() {
+    let mut desk = Desk::new().await;
+    let id = desk.add("number").await;
+    let path = desk.folder.path().join("nodes/number.js");
+    let read = || std::fs::read_to_string(&path).unwrap();
+    let old = read();
+    let new = old.replacen("Number", "Figure", 1);
+    assert_ne!(old, new);
+    let dest = Destination::File {
+        path: path.clone(),
+        expected: Some(old.as_str().into()),
+    };
+    desk.press([Edit::Publish(dest, new.clone())]).await;
+    desk.go(Way::Undo).await;
+    assert_eq!(read(), old);
+    desk.go(Way::Redo).await;
+    assert_eq!(read(), new);
+
+    let theirs = new.replacen("Figure", "Digit", 1);
+    std::fs::write(&path, &theirs).unwrap();
+    desk.go(Way::Undo).await;
+    assert_eq!((read(), desk.error.take()), (theirs, None));
+    assert!(desk.note.take().unwrap().contains("changed outside"));
+    desk.go(Way::Undo).await;
+    assert!(!desk.worker.snapshot.interfaces.contains_key(&id));
 }

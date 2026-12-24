@@ -9,7 +9,7 @@
           "id": "force",
           "kind": "@gemma/scene#force",
           "config": {
-            "source": "name Pull;\ninput center: vec3f;\ninput strength: f32 = 2, -20 to 20;\n\nfn push(p: Particle) -> vec3f {\n  let way = center - p.position;\n  return strength * way / (0.2 + dot(way, way));\n}"
+            "source": "name Pull;\ninput center: vec3f;\ninput strength: f32 = 200, -2000 to 2000;\ninput reach: f32 = 50, 0 to 1000;\n\nfn push(p: Particle) -> vec3f {\n  let way = center - p.position;\n  return strength * 2 * reach * way / max(reach * reach + dot(way, way), 0.0001);\n}"
           }
         }
       ],

@@ -1,13 +1,19 @@
 import { any, array, choice, gp, input, instruments, number, plural, readBuffer, role, transforms, ui, union, vector, vectors } from "@gemma/core";
-import { bounds, path } from "@gemma/graphics";
+import { bounds, drawing, path } from "@gemma/graphics";
 import { board, outline, pin, pitch, settle, squareRule, view } from "@gemma/graphics/board.js";
-import { arrange, element, layouts, limit, originOf, planeNames, sized, total } from "./layouts.js";
-import { reading } from "./rows.js";
+import { boxOf, copied } from "./copies.js";
+import { lookAround, solidScreen } from "./copies-screen.js";
+import { arrange, element, layouts, limit, lineOf, originOf, planeNames, sized, total } from "./layouts.js";
+import { marker } from "./marker.js";
+import { angles, home } from "./orbit.js";
+import { portrait } from "./portrait.js";
+import { areasOf } from "./scatter.js";
+import { geometry } from "./shapes.js";
 import { sizes } from "./table.js";
 
-const { abs, atan2, floor, hypot, max, min, PI, round } = Math;
+const { abs, atan2, floor, hypot, max, min, PI, round, sqrt } = Math;
 const paper = { width: 264, height: 242 }, accent = "#8fd0c0", ink = "#2b6a5e";
-const keys = ["count", "rows", "spacing", "radius", "angle", "position"];
+const keys = ["count", "rows", "spacing", "radius", "angle", "position", "seed"];
 const axisLetters = { Wall: ["X", "Y"], Floor: ["X", "Z"] };
 
 const flatten = { Wall: ([x, y]) => [x, y], Floor: ([x, , z]) => [x, -z] };
@@ -60,6 +66,7 @@ function drag({ start, inputs, connected, dx, dy, shift, data: { square } }) {
 }
 
 const actions = {
+  look: lookAround,
   move(event) {
     const { start, shift, data: { square } } = event, dragged = drag(event);
     if (!dragged) return {};
@@ -127,11 +134,11 @@ function runs({ count, x, y }) {
   return list;
 }
 
-function studs({ draw, path: stroke }, spots, tipOf) {
+function studs({ draw, path: stroke }, spots, tipOf, gap) {
   const { count, x: across, y: down } = spots;
   if (!count) return 0;
-  let near = Infinity;
-  for (let i = 1; i < count; i++) near = min(near, hypot(across[i] - across[i - 1], down[i] - down[i - 1]) || near);
+  let near = gap || Infinity;
+  if (!gap) for (let i = 1; i < count; i++) near = min(near, hypot(across[i] - across[i - 1], down[i] - down[i - 1]) || near);
   if (count > 400) {
     const list = count > 10_000 ? runs(spots) : squares(spots, near > 3 ? 2 : 1.4);
     for (let i = 0; i < list.length; i += 1600) draw.path(list.slice(i, i + 1600).join(""), { fill: ink, nonzero: true });
@@ -153,54 +160,70 @@ function studs({ draw, path: stroke }, spots, tipOf) {
   return r;
 }
 
+const guidedBy = ["Path", "Scatter"];
+const nameOf = guide => guide.mesh ? "Mesh" : guide.layers ? "Drawing" : "Path";
+
+function covered(mesh, places, view) {
+  const box = boxOf(mesh);
+  if (!places || !box) return null;
+  const size = min(0.08, 1.6 / sqrt(max(1, places.length))) * max(...box.map(([low, high]) => high - low));
+  const marks = places.length ? [{ ...copied(marker(size), places, "Origin").copies, material: { tint: [0.6, 1, 0.85, 1] } }] : [];
+  return portrait([{ geometry: mesh, material: { tint: [0.13, 0.27, 0.26, 1] } }, ...marks], view);
+}
+
 export default {
   name: "Distribute",
-  description: "Places on a line, a ring, a grid or a path, as many as you say or one for each item of a list",
-  tags: ["clone", "cloner", "copies", "array", "repeat", "layout", "line", "ring", "circle", "radial", "grid", "path", "scatter",
-    "position", "order", "index", "elements", "items", "list", "wall", "gallery", "2d", "3d"],
+  description: "Places on a line, a ring, a grid or a path, or all over a shape, as many as you say or one for each item of a list",
+  tags: ["clone", "cloner", "copies", "array", "repeat", "layout", "line", "ring", "circle", "radial", "grid", "path",
+    "scatter", "random", "sprinkle", "seed", "surface", "area", "fill", "mesh", "position", "order", "index", "elements", "items", "list", "wall", "gallery", "2d", "3d"],
   accent,
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round">
     <circle cx="9" cy="9" r="6" stroke-opacity=".45"/><g fill="currentColor" stroke="none"><circle cx="15" cy="9" r="2.1"/><circle cx="9" cy="3" r="2.1"/><circle cx="3" cy="9" r="2.1"/><circle cx="9" cy="15" r="2.1"/></g>
   </svg>`,
   inputs: {
-    guide: path(),
+    guide: union(path(), drawing(), geometry),
     items: role("override", array(any())),
     count: input(number(), 5),
     rows: input(number(), 5),
     radius: input(number(), 200),
     angle: input(number(), 0),
-    spacing: input(union(number(), vector(2)), [100, 100]),
+    spacing: input(union(number(), vector(2)), [120, 120]),
     position: input(union(vector(2), vector(3)), [0, 0, 0]),
+    seed: input(number(), 0),
   },
   when: {
-    guide: { layout: "Path" }, count: [{ layout: "Grid" }, { items: false }], rows: { layout: "Grid", items: false }, radius: { layout: "Ring" }, spacing: { layout: ["Line", "Grid"] },
-    angle: { layout: ["Line", "Ring", "Grid"] }, position: { layout: ["Line", "Ring", "Grid"] },
+    guide: { layout: guidedBy }, count: [{ layout: "Grid" }, { items: false }], rows: { layout: "Grid", items: false }, radius: { layout: "Ring" }, spacing: { layout: ["Line", "Grid"] },
+    angle: { layout: ["Line", "Ring", "Grid"] }, position: { layout: ["Line", "Ring", "Grid"] }, seed: { layout: "Scatter" },
   },
-  config: { layout: "Grid", plane: "Wall", turn: "Follow", square: 100 },
+  config: { layout: "Grid", plane: "Wall", turn: "Follow", square: 100, view: home },
   view: ["square"],
   validate: {
-    layout: choice(...layouts), plane: choice(...planeNames), turn: choice("Follow", "Upright"), square: squareRule,
+    layout: choice(...layouts), plane: choice(...planeNames), turn: choice("Follow", "Upright"), square: squareRule, view: angles,
     spacing: Array.isArray, position: value => value.length === 3,
   },
   labels: ({ config }) => ({ inputs: { count: config.layout === "Grid" ? "Columns" : "Count" }, outputs: { elements: "Places" } }),
   outputs({ config, connected }) {
-    const known = config.layout !== "Path" && !connected.some(key => ["items", "count", "rows"].includes(key));
+    const known = !guidedBy.includes(config.layout) && !connected.some(key => ["items", "count", "rows"].includes(key));
     return { elements: array(element, known && total(config.layout, config) <= limit ? total(config.layout, config) : "*") };
   },
-  execute({ inputs: { items, ...inputs }, config, connected }) {
-    const { places } = arrange({ ...config, ...inputs, ...connected.includes("items") && { items } });
+  pixels: [],
+  execute({ inputs: { items, ...inputs }, config: { view, ...config }, connected, report }) {
+    const { guide } = inputs, { places, fault } = arrange({ ...config, ...inputs, ...connected.includes("items") && { items } });
+    if (config.layout === "Scatter" && guide?.mesh) report(() => fault ? { fault } : covered(guide, places, view));
     return places ? { elements: places } : null;
   },
   actions,
   display(context) {
-    const { config, ports } = context, { layout, plane } = config, guided = layout === "Path", connected = Object.keys(ports).filter(key => ports[key].connected);
+    const { config, ports, report, error } = context, { layout, plane } = config, connected = Object.keys(ports).filter(key => ports[key].connected);
+    const guided = guidedBy.includes(layout), scattered = layout === "Scatter";
     const values = Object.fromEntries(keys.map(key => [key, instruments.sample(context, key)]));
     const { items } = ports;
     if (items.connected) values.items = items.value;
-    const guide = guided ? ports.guide.value : null, { fault, places: made } = arrange({ ...config, ...values, guide });
+    const guide = guided ? ports.guide.value : null, solid = scattered && !!ports.guide.shape?.mesh;
+    const { fault, places: made } = solid ? { places: context.output("elements") } : arrange({ ...config, ...values, guide });
     Object.assign(values, sized(layout, values));
-    const flat = flatten[plane], places = spotsOf(made, plane), { count } = places, own = extentOf(places);
-    const box = guide && bounds(guide), sides = box && [[box[0], box[2]], [box[1], box[3]]];
+    const flat = flatten[plane], places = spotsOf(solid ? null : made, plane), { count } = places, own = extentOf(places);
+    const box = guide && !guide.mesh && bounds(guide), sides = box && [[box[0], box[2]], [box[1], box[3]]];
     const extent = sides && count ? own.map(([low, high], axis) => [min(low, sides[axis][0]), max(high, sides[axis][1])]) : sides ?? (count ? own : null);
     const scales = scalesOf(extent, !guided && connected.some(key => key !== "items"));
     const square = scales.includes(config.square) ? config.square : scales[0];
@@ -214,18 +237,19 @@ export default {
       ...arm ? [{ at: at.at(vectors.plus(middle, arm)), action: "pull", locked: held(layout, connected) }] : [],
     ].filter(({ at: [x, y] }) => x > -6 && x < paper.width + 6 && y > -6 && y < paper.height + 6);
 
-    const note = fault ?? (!made ? "—" : guide && !count && values.count >= 1 && "The path has no length");
-    const face = board({ ...paper, square, squares: scales, note }, p => {
+    const note = fault ?? (!made ? "—" : guide && !count && values.count >= 1 && (scattered ? "The area is 0" : "The path has no length"));
+    const face = solid ? solidScreen(report, { error }) : board({ ...paper, square, squares: scales, note }, p => {
       const { text, line, path: stroke } = p, [cx, cy] = [paper.width / 2, paper.height / 2], { axisInk } = instruments;
       const letters = axisLetters[plane];
       text(paper.width - 10, cy - 5, letters[0], axisInk[0], 12);
       text(cx + 9, plane === "Floor" ? paper.height - 7 : 15, letters[1], axisInk[plane === "Floor" ? 2 : 1], 12);
-      if (guide) outline(p, guide, at, paper, accent);
+      if (guide) for (const path of scattered ? areasOf(guide) : [lineOf(guide)]) outline(p, path, at, paper, accent);
       const turns = made && readBuffer(made, "rotation"), ahead = plane === "Floor" ? [0, 0, 1] : [0, 1, 0];
       const r = studs(p, shown, i => {
         const [u, v] = flat(transforms.direction(transforms.from({ rotation: [...turns.subarray(3 * i, 3 * i + 3)] }), ahead));
         return [u, -v];
-      });
+      }, scattered && 0.8 * sqrt(extentOf(shown).reduce((area, [low, high]) => area * (high - low), 1 / count)));
+      if (scattered) return;
       const [a, b] = [spot(0), spot(1)], gap = count > 1 && hypot(b[0] - a[0], b[1] - a[1]), from = (layout === "Ring" ? 6.5 : r) + 1.5, to = gap - r - 2;
       if (to - from > (guided ? 14 : 5) && inside(...a)) {
         const [u, v] = [(b[0] - a[0]) / gap, (b[1] - a[1]) / gap];
@@ -257,14 +281,15 @@ export default {
     return [ui.row([
       ui.column([
         ui.select("layout", { options: layouts, wrap: false, color: instruments.amber }),
-        ui.ports(reading(guide ? "Path" : "—", guide, 254), { input: "guide" }),
-        ui.ports(ui.readout(items.value && plural(items.value.length, "item") + (made ? ` → ${plural(count, "place")}` : "")), { input: "items" }),
+        ui.ports(ui.readout(guide && nameOf(guide), { width: 254 }), { input: "guide" }),
+        ui.ports(ui.readout(items.value && plural(items.value.length, "item") + (made ? ` → ${plural(made.length, "place")}` : "")), { input: "items" }),
         ui.number("count", { format: "integer", min: 0, max: limit }),
         ui.number("rows", { format: "integer", min: 0, max: limit }),
         ui.number("radius"),
         ui.number("angle", { unit: "°", step: 1 }),
-        ui.vector("spacing", ["X", plane === "Floor" ? "Z" : "Y"], { step: 0.01, used: layout === "Grid" ? 2 : 1 }),
-        ui.vector("position", ["X", "Y", "Z"], { step: 0.01, from: values.position?.length === 2 ? originOf(values.position, plane) : [] }),
+        ui.vector("spacing", ["X", plane === "Floor" ? "Z" : "Y"], { step: 1, used: layout === "Grid" ? 2 : 1 }),
+        ui.vector("position", ["X", "Y", "Z"], { step: 1, from: values.position?.length === 2 ? originOf(values.position, plane) : [] }),
+        ui.number("seed", { format: "integer" }),
       ]),
       ui.column([
         ui.ports(face, { output: "elements" }),

@@ -10,6 +10,7 @@ mod shot;
 #[cfg(test)]
 #[path = "../tests/shown/mod.rs"]
 mod shown;
+mod windows;
 
 use editor::Editor;
 use gpui::{App, AppContext, Bounds, WindowBounds, WindowOptions, px, size};
@@ -17,17 +18,23 @@ use gpui_component::{
     Root, Theme, ThemeMode,
     highlighter::{LanguageConfig, LanguageRegistry},
 };
+use std::process::exit;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     #[cfg(not(test))]
     gemma::carry_bun(include_bytes!(concat!(env!("OUT_DIR"), "/bun.zip")));
-    if let Some(code) = profile::command().or_else(export::command) {
-        std::process::exit(code);
-    }
-    let scenes = match shot::role() {
-        shot::Role::Editor => None,
-        shot::Role::Film(scenes) => Some(scenes),
-        shot::Role::Exit(code) => std::process::exit(code),
+    let mut words = std::env::args().skip(1);
+    let scenes = match words.next().as_deref() {
+        None => None,
+        Some("profile") => exit(profile::command(words)),
+        Some("export") => exit(export::command(words)),
+        Some("play") => exit(editor::play(words)),
+        Some("windows") => exit(windows::command()),
+        Some("shot") => Some(shot::command(words).unwrap_or_else(|code| exit(code))),
+        Some(_) => {
+            eprintln!("Usage: gemma [play | profile | export | shot | windows]");
+            exit(2)
+        }
     };
     editor::remember();
     let app = gpui_platform::application().with_assets(icons::Icons);

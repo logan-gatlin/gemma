@@ -9,7 +9,7 @@
           "id": "deform",
           "kind": "@gemma/scene#deform",
           "config": {
-            "source": "name Wave;\ninput height: f32 = 0.1, 0 to 1;\ninput wavelength: f32 = 1, 0.05 to 10;\ninput shift: f32;\ninput along: vec3f = 1, 0, 0;\n\nfn place(v: Vertex) -> vec3f {\n  let way = along / max(length(along), 0.0001);\n  let turns = dot(v.position, way) / wavelength - shift;\n  return v.position + v.normal * height * sin(radians(360 * turns));\n}"
+            "source": "name Wave;\ninput height: f32 = 10, 0 to 100;\ninput wavelength: f32 = 100, 5 to 1000;\ninput shift: f32;\ninput along: vec3f = 1, 0, 0;\n\nfn place(v: Vertex) -> vec3f {\n  let way = along / max(length(along), 0.0001);\n  let turns = dot(v.position, way) / wavelength - shift;\n  return v.position + v.normal * height * sin(radians(360 * turns));\n}"
           }
         }
       ],

@@ -8,6 +8,7 @@ use std::{
 pub struct Trashed {
     from: PathBuf,
     to: PathBuf,
+    heir: Option<PathBuf>,
     pub manifest: Option<Manifest>,
 }
 
@@ -39,8 +40,22 @@ impl Note {
 }
 
 impl Trashed {
+    pub fn for_heir(self, heir: PathBuf) -> Self {
+        let heir = Some(heir);
+        Self { heir, ..self }
+    }
+
     pub fn restore(self) -> io::Result<()> {
-        let Self { from, to, manifest } = self;
+        let Self {
+            from,
+            to,
+            heir,
+            manifest,
+        } = self;
+        fs::symlink_metadata(&to)?;
+        if let Some(heir) = heir {
+            discard(&heir)?;
+        }
         if fs::symlink_metadata(&from).is_ok() {
             let reason = "Something else has its place now. It stays in the trash.";
             return Err(io::Error::new(io::ErrorKind::AlreadyExists, reason));
@@ -83,6 +98,7 @@ pub fn discard(path: &Path) -> io::Result<Option<Trashed>> {
         Trashed {
             from,
             to,
+            heir: None,
             manifest: None,
         }
     }))
@@ -137,5 +153,12 @@ mod tests {
         assert!(trashed.restore().is_err());
         assert_eq!(fs::read_to_string(&path).unwrap(), "two");
         assert_eq!(discard(&folder.path().join("gone")).unwrap(), None);
+
+        let trashed = discard(&path).unwrap().unwrap().for_heir(path.clone());
+        fs::write(&path, "three").unwrap();
+        trashed.clone().restore().unwrap();
+        assert_eq!(fs::read_to_string(&path).unwrap(), "two");
+        assert!(trashed.restore().is_err());
+        assert_eq!(fs::read_to_string(&path).unwrap(), "two");
     }
 }

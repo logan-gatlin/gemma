@@ -9,11 +9,12 @@ const room = { x: 10, y: 9, w: chart.width - 20, h: chart.height - 26 };
 const part = hz => max(0, min(1, hz > 0 ? place(hz) : 0));
 const neat = hz => Number(max(lowest, min(highest, hz)).toPrecision(3));
 
-function scope(low, high, shown) {
-  const { mint, amber } = instruments, foot = room.y + room.h, x = hz => room.x + room.w * part(hz);
+function scope(band, free, shown) {
+  const { mint, amber, low } = instruments, foot = room.y + room.h;
+  const ends = band.includes(null) ? [] : band.map((hz, i) => [room.x + room.w * part(hz), free[i] ? amber : low]).sort(([a], [b]) => a - b);
   return instruments.face(chart.width, chart.height, p => {
     p.well(0, 0, chart.width, chart.height);
-    const [from, to] = low === null || high === null ? [0, 0] : [low, high].map(x).sort((a, b) => a - b);
+    const [from = 0, to = 0] = ends.map(([at]) => at);
     if (to) p.draw.rect(from, room.y - 4, max(2, to - from), room.h + 4, { fill: "#78edcb26" });
     axis(p, room.x, foot, room.w);
     const columns = { [mint]: "", "#5d7f7c": "" }, step = room.w / bars;
@@ -22,10 +23,11 @@ function scope(low, high, shown) {
       if (height) columns[to && at > from && at < to ? mint : "#5d7f7c"] += `M${at.toFixed(1)} ${foot - 1}v${-height}`;
     });
     for (const [color, d] of Object.entries(columns)) if (d) p.draw.path(d, { stroke: color, strokeWidth: step - 1 });
-    if (to) for (const [at, side] of [[from, 1], [to, -1]]) {
-      p.line(at, room.y - 4, at, foot, amber, 1.6);
-      p.draw.path(`M${at} ${room.y - 4}h${6 * side}l${-6 * side} 7Z`, { fill: amber });
-    }
+    ends.forEach(([at, color], i) => {
+      const side = i ? -1 : 1;
+      p.line(at, room.y - 4, at, foot, color, 1.6);
+      p.draw.path(`M${at} ${room.y - 4}h${6 * side}l${-6 * side} 7Z`, { fill: color });
+    });
   });
 }
 
@@ -74,7 +76,7 @@ export default {
   },
   display(context) {
     const { ports, output, report } = context, [low, high] = keys.map(key => instruments.sample(context, key));
-    const face = scope(low, high, report ?? []);
+    const face = scope([low, high], keys.map(key => !ports[key].connected), report ?? []);
     if (low !== null && high !== null && !keys.every(key => ports[key].connected)) face.cursor("ew-resize").onDrag(ui.action("slide"));
     const field = (key, i) => ui.number(key, {
       unit: "Hz", min: 0, width: rail, height: row, inset: 23,

@@ -5,7 +5,8 @@ export const lenses = ["Perspective", "Orthographic"];
 export const lensShape = struct({
   projection: choice(...lenses), angle: number(), height: number(), frame: vector(2), clip: vector(2),
 }, "lens");
-export const optics = { angle: 40, height: 6, frame: [1920, 1080], clip: [0.1, 1000] };
+export const stand = { eye: [500, 400, 700], target: [0, 0, 0] };
+export const optics = { angle: 40, height: 600, frame: [1920, 1080], clip: [10, 100_000] };
 const positivePair = pair => Array.isArray(pair) && pair.length === 2 && pair.every(n => Number.isFinite(n) && n > 0);
 
 export const cameraShape = struct({

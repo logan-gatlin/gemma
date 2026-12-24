@@ -45,7 +45,7 @@ impl Loose {
         let nodes = by_id(&fitted.nodes);
         for node in &whole.nodes {
             let left = nodes[&*node.id];
-            for (key, value) in &node.config {
+            for (key, value) in node.config.iter() {
                 let now = left.config.get(key);
                 if now != Some(value) {
                     loose.settings.push(Setting {

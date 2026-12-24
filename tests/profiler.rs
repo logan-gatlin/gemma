@@ -32,10 +32,13 @@ async fn a_recording_tells_which_node_is_slow() {
     .unwrap();
     let mut live = engine.live(&graph).unwrap();
     let mut presenter = Presenter::default();
+    presenter.windows = serde_json::json!({ "monitors": [], "open": {} });
     let ids = ["a", "b", "c"].map(String::from);
     let mut work = |ticks: usize| {
         live.advance_to(Duration::from_secs(60), ticks).unwrap();
-        live.prepare_preview(&ids, None, false)(&mut presenter).unwrap();
+        for _ in 0..2 {
+            live.prepare_frame(&ids, None, false, None)(&mut presenter).unwrap();
+        }
     };
     work(1);
 

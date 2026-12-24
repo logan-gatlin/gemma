@@ -1,5 +1,5 @@
 use super::{
-    menu::{Choices, Item, Whose},
+    menu::{Choices, Whose},
     stash::Naming,
     surface::Tree,
     *,
@@ -23,7 +23,6 @@ pub(in crate::editor) struct Popup {
 pub(super) enum Face {
     Choices(Choices),
     Naming(Naming),
-    Asking(String, Item),
     Panel(Target, Bounds<Pixels>),
 }
 
@@ -42,12 +41,12 @@ impl Editor {
         self.hovered_port = None;
         self.hovered_wire = None;
         self.inspector = None;
-        self.remark = None;
+        self.drop_remark();
         self.popup = None;
     }
 
     pub(super) fn open_popup(&mut self, at: Pos, face: Face) {
-        self.remark = None;
+        self.drop_remark();
         self.popup = Some(Popup { at, face });
     }
 
@@ -78,17 +77,6 @@ impl Editor {
             Some(Face::Choices(_)) => self.choices_key(&e.keystroke, window, cx),
             Some(Face::Naming(_)) => self.naming_key(&e.keystroke.key, window, cx),
             Some(Face::Panel(..)) => self.panel_key(&e.keystroke, window, cx),
-            Some(Face::Asking(_, item)) => {
-                let item = item.clone();
-                match e.keystroke.key.as_str() {
-                    "escape" => self.shut_popup(window, cx),
-                    "enter" | "return" if !self.held_key.repeats => {
-                        self.take_choice(item, window, cx);
-                    }
-                    _ => {}
-                }
-                true
-            }
         }
     }
 
@@ -124,10 +112,6 @@ impl Editor {
             _ => {}
         }
         cx.notify();
-    }
-
-    pub(super) fn ask_first(&mut self, question: String, item: Item, at: Pos) {
-        self.open_popup(at, Face::Asking(question, item));
     }
 
     pub(super) fn panel_open(&self) -> bool {
@@ -176,7 +160,7 @@ impl Editor {
             measuring: None,
             key_rows: None,
             armed: false,
-            entry: self.controls.entry.as_ref().filter(|entry| !entry.ahead),
+            controls: Some(&self.controls),
             sent: None,
         };
         let plate = div()
@@ -233,20 +217,9 @@ impl Editor {
         }
         if let Some((field, text)) = field.zip(text) {
             self.begin_step();
-            self.worker.hand_over(&field, "type", text.trim());
+            self.worker.hand_over(&field, "type", &text);
             self.begin_step();
         }
-    }
-
-    fn asking(text: &str, item: &Item, cx: &mut Context<Self>) -> gpui::AnyElement {
-        let item = item.clone();
-        let cancel = button("Cancel", false, cx, Self::shut_popup);
-        let agree = button("Replace", false, cx, move |this: &mut Self, window, cx| {
-            this.take_choice(item.clone(), window, cx);
-        });
-        let answers = [answer(cancel, false, false), answer(agree, true, true)];
-        let note = "The old one goes to the trash.".to_owned();
-        kit::question(text, [note], answers).into_any_element()
     }
 
     pub(super) fn popup(
@@ -266,7 +239,6 @@ impl Editor {
             }
             Face::Choices(_) => (None, self.choices_panel(most, window, cx)),
             Face::Naming(naming) => (self.ring(naming), Some(self.naming_panel(naming, cx))),
-            Face::Asking(text, item) => (None, Some(Self::asking(text, item, cx))),
             Face::Panel(target, _) => (None, self.panel(target, cx)),
         };
         let Some(panel) = panel else {

@@ -1,5 +1,5 @@
 use super::{EDIT_ACTION, Edit, Job, Painter, Replies, Reply, State, Worker};
-use crate::editor::display::Display;
+use crate::editor::{display::Display, windows::Windows};
 use serde_json::{Value, json};
 use std::{
     collections::BTreeMap,
@@ -138,7 +138,7 @@ impl Worker {
         self.lead.next += 1;
     }
 
-    fn confirmed(&self, id: &str) -> bool {
+    pub(super) fn confirmed(&self, id: &str) -> bool {
         let without = |nodes: &Option<std::collections::HashSet<String>>| {
             nodes.as_ref().is_some_and(|nodes| !nodes.contains(id))
         };
@@ -148,6 +148,12 @@ impl Worker {
             && !self.pending.iter().any(|(_, edit)| {
                 matches!(edit, Edit::Set { id: node, .. } | Edit::Action { id: node, .. } if node == id)
             })
+    }
+
+    pub(super) fn runs_ahead(&self, id: &str) -> bool {
+        let lead = &self.lead;
+        let whole = lead.in_flight.is_none() && lead.steps.is_empty();
+        lead.shown && whole && lead.node.as_deref() == Some(id)
     }
 
     pub(super) fn keep_ahead(&mut self, displays: &mut Displays) {
@@ -189,8 +195,8 @@ impl Worker {
     }
 }
 
-pub(super) fn start(requests: mpsc::Receiver<Request>, replies: &Replies) {
-    let replies = replies.clone();
+pub(super) fn start(requests: mpsc::Receiver<Request>, windows: &Windows, replies: &Replies) {
+    let (windows, replies) = (windows.clone(), replies.clone());
     let _ = thread::Builder::new()
         .name("gemma-ahead".into())
         .spawn(move || {
@@ -205,6 +211,7 @@ pub(super) fn start(requests: mpsc::Receiver<Request>, replies: &Replies) {
                     }
                 };
                 painter.presenter.motion = crate::editor::motion::enabled();
+                painter.presenter.windows = windows.shown();
                 let frame = painter.presenter.steer(request.basis, &request.ahead);
                 let displays = frame.ok().and_then(|frame| {
                     let displays =

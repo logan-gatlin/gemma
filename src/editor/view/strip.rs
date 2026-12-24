@@ -123,9 +123,7 @@ impl Editor {
     }
 
     pub(super) fn time(&self) -> String {
-        let status = &self.worker.status;
-        let digits = if status.runs() { 1 } else { 2 };
-        format!("{:.*} s", digits, status.position)
+        self.worker.status.time(Instant::now())
     }
 
     pub(super) fn time_trouble(&self) -> Option<(&'static str, String)> {

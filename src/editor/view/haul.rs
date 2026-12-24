@@ -138,7 +138,7 @@ impl Editor {
             }))
             .on_file_drop_exit(cx.listener(|this, _: &FileDropEvent, _, cx| {
                 if this.haul.take().is_some() {
-                    this.remark = None;
+                    this.drop_remark();
                     cx.notify();
                 }
             }))
@@ -170,7 +170,7 @@ impl Editor {
             Ok(target) => (target.map(|target| target.node), None),
             Err(refusal) => (None, Some(refusal)),
         };
-        let told = self.remark.take().is_some();
+        let told = self.drop_remark();
         let Some(haul) = &mut self.haul else { return };
         let moved = haul.card != card;
         haul.card = card;

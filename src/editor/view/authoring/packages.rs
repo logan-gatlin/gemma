@@ -24,6 +24,7 @@ pub(super) struct Panel {
     owner: String,
     field: Entity<InputState>,
     prompt: Option<Prompt>,
+    answer: usize,
 }
 
 impl Panel {
@@ -33,6 +34,7 @@ impl Panel {
             owner: String::new(),
             field: cx.new(|cx| InputState::new(window, cx)),
             prompt: None,
+            answer: 0,
         }
     }
 }
@@ -116,6 +118,7 @@ impl Editor {
             });
         }
         state.prompt = Some(prompt);
+        state.answer = 0;
     }
 
     fn manage(&mut self, action: Action, window: &mut Window, cx: &mut Context<Self>) {
@@ -142,18 +145,30 @@ impl Editor {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        match key {
-            "escape" => {
-                if self.authoring.packages.prompt.take().is_none() {
-                    self.focus_picker(window, cx);
-                } else {
-                    self.focus.focus(window, cx);
-                }
+        let state = &mut self.authoring.packages;
+        if let Some(prompt @ Prompt::Confirm(_)) = state.prompt.clone() {
+            let count = if self.reviewed(&prompt) { 2 } else { 1 };
+            match answered(key, &mut self.authoring.packages.answer, count) {
+                Some(0) => self.leave_prompt(window, cx),
+                Some(_) if !self.held_key.repeats => self.submit_package(window, cx),
+                _ => {}
             }
+            return true;
+        }
+        match key {
+            "escape" => self.leave_prompt(window, cx),
             "enter" | "return" => self.submit_package(window, cx),
             _ => return false,
         }
         true
+    }
+
+    fn leave_prompt(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.authoring.packages.prompt.take().is_none() {
+            self.focus_picker(window, cx);
+        } else {
+            self.focus.focus(window, cx);
+        }
     }
 
     fn reviewed(&self, prompt: &Prompt) -> bool {
@@ -224,9 +239,7 @@ impl Editor {
                 if count == 0 {
                     targets = targets.child(muted("Create a package first"));
                 }
-                return targets.child(button("Cancel", false, cx, |this, window, cx| {
-                    this.package_key("escape", window, cx);
-                }));
+                return targets.child(button("Cancel", false, cx, Self::leave_prompt));
             }
             Prompt::Version => (
                 format!("Set the version of {owner}, e.g. 1.0.0"),
@@ -251,21 +264,22 @@ impl Editor {
             ),
             Prompt::Confirm(_) => ("Apply changes?".into(), "Continue"),
         };
-        let confirm = matches!(action, Prompt::Confirm(_));
+        let cancel = button("Cancel", false, cx, Self::leave_prompt);
+        let agree = button(submit, true, cx, Self::submit_package);
+        if matches!(action, Prompt::Confirm(_)) {
+            let agree = button(submit, false, cx, Self::submit_package);
+            let agree = self
+                .reviewed(action)
+                .then(|| answer(agree, state.answer == 1, true));
+            let answers = [Some(answer(cancel, state.answer == 0, false)), agree];
+            return question(title, [], answers.into_iter().flatten());
+        }
         column().gap(px(8.)).child(label(title)).child(
             row()
                 .gap(px(8.))
-                .when(!confirm, |s| {
-                    s.child(div().flex_1().min_w_0().child(Input::new(&state.field)))
-                })
-                .when(self.reviewed(action), |s| {
-                    s.child(button(submit, true, cx, |this, window, cx| {
-                        this.submit_package(window, cx)
-                    }))
-                })
-                .child(button("Cancel", false, cx, |this, window, cx| {
-                    this.package_key("escape", window, cx);
-                })),
+                .child(div().flex_1().min_w_0().child(Input::new(&state.field)))
+                .child(agree)
+                .child(cancel),
         )
     }
 

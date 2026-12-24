@@ -46,7 +46,7 @@ export default (api) => {
   }
 
   function open(path) {
-    if (typeof path !== "string" || !path) fail("openSound", "expected the path of a file");
+    if (typeof path !== "string" || !path.trim()) fail("openSound", "expected the path of a file");
     const file = resolve(path), known = files.get(file);
     if (!users.has(file)) users.set(file, new Set());
     if (owner !== undefined) users.get(file).add(owner);

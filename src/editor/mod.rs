@@ -10,6 +10,7 @@ mod files;
 mod film;
 mod groups;
 mod held_key;
+mod helper;
 mod history;
 mod layout;
 mod lists;
@@ -29,6 +30,7 @@ mod surface;
 mod trace;
 mod typing;
 mod view;
+mod windows;
 mod wires;
 mod worker;
 mod workspace;
@@ -53,6 +55,7 @@ use std::{
     collections::{HashMap, HashSet},
     sync::Arc,
 };
+pub use worker::play;
 use worker::{Edit, Edited, Reply, Worker};
 
 type Pos = Point<Pixels>;
@@ -544,7 +547,10 @@ impl Editor {
                 && snapshot.interfaces.keys().eq(before.interfaces.keys()) =>
             {
                 let specs = snapshot.interfaces.iter();
-                let changed = specs.filter(|(id, spec)| before.interfaces[*id] != **spec);
+                let changed = specs.filter(|(id, spec)| {
+                    let old = &before.interfaces[*id];
+                    !Arc::ptr_eq(old, spec) && old != *spec
+                });
                 let ids = changed.map(|(id, _)| id).chain(checked);
                 return Change::Cards(ids.cloned().collect());
             }
@@ -672,10 +678,13 @@ impl Editor {
         if let Reply::Edited(edited) = &reply {
             let done = edited.error.is_none();
             if self.worker.travels() {
-                landing = self.arrive(done);
+                landing = self.arrive(done, edited.rewrite.as_deref());
                 change = Change::All;
             } else if done {
-                self.record_edit(&edited.snapshot);
+                self.record_edit(&edited.snapshot, edited.rewrite.as_deref());
+                for id in &edited.bare {
+                    self.stash.unwear(id);
+                }
             }
         }
         let save = match &reply {
@@ -731,7 +740,11 @@ impl Editor {
             }) if !checked.is_empty() => {
                 changed.extend(checked.iter().cloned());
                 for (id, spec) in &snapshot.interfaces {
-                    if self.worker.snapshot.interfaces.get(id).is_none_or(|old| {
+                    let old = self.worker.snapshot.interfaces.get(id);
+                    if old.is_some_and(|old| Arc::ptr_eq(old, spec)) {
+                        continue;
+                    }
+                    if old.is_none_or(|old| {
                         !old.inputs.keys().eq(spec.inputs.keys())
                             || !old.outputs.keys().eq(spec.outputs.keys())
                             || old.variadic != spec.variadic
@@ -787,6 +800,7 @@ impl Editor {
             && let Some((from, to)) = moved.take().map(|moved| *moved)
         {
             self.move_drafts(&from, &to, cx);
+            self.history.move_to(&from, &to);
         }
         let mut dissolved = Vec::new();
         let mut grouped = None;
@@ -858,6 +872,7 @@ impl Editor {
             }
         }
         let edited = matches!(reply, Reply::Edited(_));
+        let made = self.worker.step_made().filter(|_| edited);
         let result = self.worker.receive(reply);
         if let Some(landing) = &landing {
             self.place_trip(landing);
@@ -928,17 +943,21 @@ impl Editor {
         if let Some((id, center)) = grouped {
             self.place_group(&id, center);
         }
+        let camera = self.destination();
         if let Some(pasted) = pasted {
             self.settle_paste(*pasted);
         }
         if let Some(fitted) = fitted {
             self.settle_fit(*fitted);
         }
+        if let Some((step, _)) = made {
+            self.history.looked(step, camera, self.destination());
+        }
         if let Some(port) = named {
             self.begin_port_name(&port);
         }
         if let Some(landing) = landing {
-            self.show_trip(landing);
+            self.show_trip(landing, cx);
         }
         if self.part_cards() {
             change = Change::All;

@@ -105,7 +105,7 @@ export default {
     const middle = sheet.height / 2;
     return [ui.row([
       ui.column([
-        ui.ports(ui.labelValue("", instruments.caption(ports.text.value, { letters: 15 })), { input: "text" }),
+        ui.readout(ui.input("text")),
         ui.vector("position", ["X", "Y"], { step: 1 }),
         ui.number("size", { min: 0, step: 10 }),
         ui.number("leading"),

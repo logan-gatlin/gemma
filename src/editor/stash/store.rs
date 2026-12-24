@@ -336,7 +336,11 @@ fn free(folder: &Path, wish: &Path, same: impl Fn(&Path) -> bool) -> PathBuf {
     places.next().expect("endless names")
 }
 
-pub fn save(folder: &Path, draft: Draft, replace: bool) -> Result<PathBuf, Refusal> {
+pub fn save(
+    folder: &Path,
+    draft: Draft,
+    replace: bool,
+) -> Result<(PathBuf, Option<Trashed>), Refusal> {
     let Draft {
         name,
         mut setup,
@@ -394,12 +398,11 @@ pub fn save(folder: &Path, draft: Draft, replace: bool) -> Result<PathBuf, Refus
     if let Some(png) = picture() {
         write(&stage.path().join(PICTURE), &png)?;
     }
-    if let Some(old) = old {
-        discard(&old)?;
-    }
+    let trashed = old.map(|old| discard(&old)).transpose()?.flatten();
     let place = shelf.join(&name);
     fs::rename(stage.path(), &place)?;
-    Ok(place)
+    let trashed = trashed.map(|trashed| trashed.for_heir(place.clone()));
+    Ok((place, trashed))
 }
 
 #[cfg(unix)]
@@ -597,7 +600,7 @@ pub(in crate::editor) mod tests {
                 project: self.catalog.sources.project.clone(),
                 picture: Box::new(|| Some(b"png".to_vec())),
             };
-            save(&self.shelf, draft, replace)
+            save(&self.shelf, draft, replace).map(|(place, _)| place)
         }
 
         fn list(&self) -> Vec<Arc<Saved>> {
@@ -926,15 +929,18 @@ pub(in crate::editor) mod tests {
             project: desk.catalog.sources.project.clone(),
             picture: Box::new(|| None),
         };
-        let place = save(&desk.shelf, draft, false).unwrap();
+        let (place, _) = save(&desk.shelf, draft, false).unwrap();
         assert_eq!(place, desk.shelf.join("Groups/Dials"));
         let mut other = own();
         other.source = dial(2).into();
         other.keep(&desk.shelf).unwrap();
         let kept = desk.shelf.join("Nodes/dial.js");
         assert_eq!(fs::read_to_string(&kept).unwrap(), dial(1));
-        other.put(&desk.shelf, true).unwrap();
+        let replaced = other.put(&desk.shelf).unwrap().unwrap();
         assert_eq!(fs::read_to_string(&kept).unwrap(), dial(2));
+        replaced.restore().unwrap();
+        assert_eq!(fs::read_to_string(&kept).unwrap(), dial(1));
+        other.put(&desk.shelf).unwrap();
 
         let mut desk = {
             let next = Desk::new();

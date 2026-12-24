@@ -1,5 +1,6 @@
 import { createPoints, number, string, struct, transforms, vector } from "@gemma/core";
-import { measure } from "@gemma/graphics";
+import { joined, measure } from "@gemma/graphics";
+import { scatter } from "./scatter.js";
 
 const { abs, atan2, floor, max, PI } = Math;
 export const limit = 1_000_000;
@@ -8,7 +9,7 @@ export const element = struct({
   id: string(), order: number(), index: number(), position: vector(3), rotation: vector(3),
 }, "place");
 
-export const layouts = ["Line", "Ring", "Grid", "Path"];
+export const layouts = ["Line", "Ring", "Grid", "Path", "Scatter"];
 
 const whole = n => max(0, floor(n));
 export const total = (kind, { count, rows, items }) => items ? items.length : kind === "Grid" ? whole(count) * whole(rows) : whole(count);
@@ -21,6 +22,8 @@ export function sized(kind, { count, rows, items }) {
 const planes = { Wall: ([x, y]) => [x, y, 0], Floor: ([x, y]) => [x, 0, -y] };
 export const planeNames = Object.keys(planes);
 export const originOf = (position, plane) => position.length === 2 ? planes[plane](position) : position;
+
+export const lineOf = guide => guide.layers ? { contours: guide.layers.flatMap(({ path }) => joined(path).contours) } : guide;
 
 const middle = count => (count - 1) / 2, way = new Float64Array(9);
 
@@ -49,7 +52,7 @@ const stands = {
     } };
   },
   Path({ guide, length: count }) {
-    const rulers = guide.contours.map(contour => ({ ...measure(contour), open: contour.closed ? 0 : 1 }));
+    const rulers = lineOf(guide).contours.map(contour => ({ ...measure(contour), open: contour.closed ? 0 : 1 }));
     const shares = share(rulers, count);
     const spots = rulers.flatMap(({ length, at, open }, line) => Array.from({ length: shares[line] }, (_, i) =>
       ({ id: line + "," + i, ...at(length * i / max(1, shares[line] - open)) })));
@@ -73,22 +76,33 @@ function share(rulers, count) {
   return shares;
 }
 
+let last;
+function numbered(length, id) {
+  if (id === String && last?.length === length) return last.columns;
+  const order = new Float64Array(length), index = new Float64Array(length);
+  for (let i = 0; i < length; i++) order[i] = i, index[i] = i / max(1, length - 1);
+  const { columns } = createPoints({ id: string(), order: number(), index: number() }, { id: Array.from({ length }, (_, i) => id(i)), order, index });
+  if (id === String) last = { length, columns };
+  return columns;
+}
+
 export function arrange({ layout, guide, ...settings }) {
   const { plane, turn, position } = settings, laid = plane === "Floor";
-  if (Object.values(settings).includes(null) || layout === "Path" && !guide) return {};
+  if (Object.values(settings).includes(null) || ["Path", "Scatter"].includes(layout) && !guide) return {};
+  if (layout === "Path" && guide.mesh) return { fault: "A mesh has no path" };
   const wanted = total(layout, settings);
   if (wanted > limit) return { fault: "At most " + limit.toLocaleString("en") };
+  if (layout === "Scatter") {
+    const { fault, length, ...columns } = scatter(guide, { count: wanted, seed: settings.seed, laid, follow: turn !== "Upright" });
+    return fault ? { fault } : { places: createPoints(element.fields, { ...numbered(length, String), ...columns }) };
+  }
   const [ox, oy, oz] = layout === "Path" ? [0, 0, 0] : originOf(position, plane);
   const { length, id, stand } = stands[layout]({ ...settings, guide, length: wanted });
-  const columns = {
-    id: Array.from({ length }, (_, i) => id(i)), order: new Float64Array(length), index: new Float64Array(length),
-    position: new Float64Array(3 * length), rotation: new Float64Array(3 * length),
-  };
-  const { order, index, position: at, rotation } = columns, spot = { x: 0, y: 0, lean: 0 };
+  const columns = { ...numbered(length, id), position: new Float64Array(3 * length), rotation: new Float64Array(3 * length) };
+  const { position: at, rotation } = columns, spot = { x: 0, y: 0, lean: 0 };
   for (let i = 0, k = 0; i < length; i++, k += 3) {
     stand(i, spot);
     if (!(abs(spot.x) + abs(spot.y) < 1e30)) return { fault: "Too large" };
-    order[i] = i, index[i] = i / max(1, length - 1);
     at[k] = spot.x + ox, at[k + 1] = laid ? oy : spot.y + oy, at[k + 2] = laid ? oz - spot.y : oz;
     if (turn !== "Upright") rotation[k + (laid ? 1 : 2)] = spot.lean;
   }

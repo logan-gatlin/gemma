@@ -1,7 +1,7 @@
 import { createMesh, light, readBuffer, vector } from "@gemma/core";
 import { identity, modes, nodeRow, numbersOf, paths, pose, posesOf, roomOf, stood, table, wayOf } from "./rig.js";
 import { standard } from "./shapes.js";
-import { triangles } from "./triangles.js";
+import { metres, triangles } from "./triangles.js";
 
 const { max, min } = Math;
 const readers = {
@@ -16,6 +16,8 @@ const flat = { ...standard, source: `fn shade(s: Surface) -> vec3f {
   return s.color;
 }` };
 const damaged = "This file is damaged";
+const moved = matrix => [...matrix.slice(0, 12), ...metres(matrix.slice(12, 15)), matrix[15]];
+const standing = ({ translation, matrix, ...node }) => ({ ...node, ...(translation && { translation: metres(translation) }), ...(matrix && { matrix: moved(matrix) }) });
 
 function open(bytes) {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength), parts = {};
@@ -204,7 +206,7 @@ export async function readGltf(bytes, { fetch, picture, average }) {
       if (!spot.has(target.node) || path < 0) continue;
       const times = column(input).data, values = column(output).data, count = times.length, width = paths[target.path] || values.length / count / (mode === 2 ? 3 : 1);
       if (mode < 0 || !count || !Number.isInteger(width) || values.length < count * width * (mode === 2 ? 3 : 1)) throw damaged;
-      tracks.push({ animation: clips.length, node: spotOf(target.node), path, mode, count, width, times: keep(times), values: keep(values) });
+      tracks.push({ animation: clips.length, node: spotOf(target.node), path, mode, count, width, times: keep(times), values: keep(path ? values : metres(values)) });
       seconds = max(seconds, times.at(-1));
     }
     if (tracks.at(-1)?.animation !== clips.length) continue;
@@ -215,7 +217,7 @@ export async function readGltf(bytes, { fetch, picture, average }) {
   }
   const all = new Float32Array(filled);
   pool.reduce((at, data) => (all.set(data, at), at + data.length), 0);
-  const file = { nodes: table("nodes", order.map(([i, parent]) => nodeRow(spotOf(parent), nodes[i]))), tracks: table("tracks", tracks), numbers: numbersOf(all) };
+  const file = { nodes: table("nodes", order.map(([i, parent]) => nodeRow(spotOf(parent), standing(nodes[i])))), tracks: table("tracks", tracks), numbers: numbersOf(all) };
   const stance = pose(file, -1, 0), poses = clips.map(({ seconds }, i) => posesOf(file, i, seconds));
   const moving = new Set(), swelling = new Set(tracks.filter(({ path }) => path === 3).map(({ node }) => node));
   const pushed = new Set(tracks.filter(({ path }) => path < 3).map(({ node }) => node));
@@ -230,7 +232,7 @@ export async function readGltf(bytes, { fetch, picture, average }) {
     if (!geometry) return null;
     const normal = new Float32Array(3 * count), sides = readBuffer(geometry, "normal"), attributes = { position: vector(3), normal: vector(3) };
     readBuffer(geometry, "point").forEach((point, i) => normal.set(sides.subarray(3 * i, 3 * i + 3), 3 * point));
-    const given = { position: picked(POSITION.data, 3), normal }, body = {};
+    const given = { position: metres(picked(POSITION.data, 3)), normal }, body = {};
     if (skin !== undefined) {
       const sets = [0, 1].filter(n => columns["JOINTS_" + n] && columns["WEIGHTS_" + n]).map(n => [columns["JOINTS_" + n].data, columns["WEIGHTS_" + n].data]);
       const { length } = skins[skin].joints, wide = 4 * max(1, sets.length), joints = given.joints = new Float32Array(wide * count), weights = given.weights = new Float32Array(wide * count);
@@ -247,7 +249,9 @@ export async function readGltf(bytes, { fetch, picture, average }) {
       const moves = Object.fromEntries(["position", "normal"].map(name => [name, new Float32Array(3 * count * targets.length)]));
       targets.forEach((target, i) => ["position", "normal"].forEach(name => {
         const from = target[name.toUpperCase()];
-        if (from !== undefined) moves[name].set(picked(column(from).data, 3), 3 * count * i);
+        if (from === undefined) return;
+        const move = picked(column(from).data, 3);
+        moves[name].set(name === "position" ? metres(move) : move, 3 * count * i);
       }));
       body.targets = createMesh({ position: vector(3), normal: vector(3) }, moves);
     }
@@ -257,7 +261,7 @@ export async function readGltf(bytes, { fetch, picture, average }) {
   const boneTables = [];
   const bonesOf = i => boneTables[i] ??= (({ joints, inverseBindMatrices }) => {
     const back = inverseBindMatrices === undefined ? null : column(inverseBindMatrices).data;
-    return table("bones", [...joints.map((joint, i) => ({ node: spotOf(joint), way: back ? wayOf(back.subarray(16 * i, 16 * i + 16)) : identity })), { node: -1, way: identity }]);
+    return table("bones", [...joints.map((joint, i) => ({ node: spotOf(joint), way: back ? wayOf(moved(back.subarray(16 * i, 16 * i + 16))) : identity })), { node: -1, way: identity }]);
   })(skins[i]);
 
   const shapes = new Map(), parts = [];

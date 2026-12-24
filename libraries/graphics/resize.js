@@ -12,6 +12,11 @@ function placed([width, height], [w, h], mode, align) {
   return { size, room, start: room.map((n, i) => round(n * side[i])) };
 }
 
+export function resized(image, wanted, fit, align) {
+  const old = pixels(image), { size: length, start } = placed(old, wanted, fit, align);
+  return `${old}` === `${wanted}` && `${old}` === `${length}` ? image : resample(image, wanted, { start, length });
+}
+
 const width = 266, height = 154, rim = 12;
 function stage(old, size, mode, align) {
   const { size: [w, h], room, start: [x, y] } = placed(old, size, mode, align);
@@ -40,10 +45,7 @@ export default {
   validate: { size: vector(2) },
   outputs: { image: texture() },
   execute({ inputs: { image, size, fit, align } }) {
-    if ([image, size, fit, align].includes(null)) return null;
-    const old = pixels(image), wanted = pixels(size), { size: length, start } = placed(old, wanted, fit, align);
-    if (`${old}` === `${wanted}` && `${old}` === `${length}`) return { image };
-    return { image: resample(image, wanted, { start, length }) };
+    return [image, size, fit, align].includes(null) ? null : { image: resized(image, pixels(size), fit, align) };
   },
   actions: {
     move({ start, inputs, dx, dy, shift }) {
@@ -82,7 +84,7 @@ export default {
     });
     return [
       ui.ports(face, { input: "image", output: "image" }),
-      size?.texture ? ui.ports(ui.labelValue("", instruments.extent(size)), { input: "size" })
+      size?.texture ? ui.ports(ui.readout(instruments.extent(size)), { input: "size" })
         : ui.vector("size", ["Width", "Height"], { step: 1, min: 1, max: most }),
       instruments.bank("fit", modes, { labels: ["Whole", "Fill", "Stretch", "Keep"] }),
       ui.vector("align", ["Across", "Up"], { step: 0.1, min: -1, max: 1 }),

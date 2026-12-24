@@ -35,7 +35,7 @@ fn half_an_emoji_harms_neither_the_frame_nor_the_engine() {
         config: { on: true }, outputs: { half: string(), text: string() },
         validate: { on: on => { if (!on) JSON.parse("😀"); return true; } },
         execute: () => ({ half: "😀"[0], text: "C:\\ud83d" }),
-        display: ({ output }) => [ui.labelValue("half", output("half")), ui.labelValue(output("text"), "")],
+        display: ({ output }) => [ui.field(gp.text(output("half"))), ui.field(gp.text(output("text")))],
     };"#;
     let nodes = json!([{"id": "t", "kind": "text"}, {"id": "p", "kind": "parse"}, {"id": "h", "kind": "half"}]);
     let mut graph = graph(nodes, &[("t.text", "p.text")]);

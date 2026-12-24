@@ -6,7 +6,7 @@ import { boundsOf, once, sixOf } from "./surface.js";
 
 const { abs, max, min, sqrt } = Math;
 const most = 4_000_000;
-export const breadth = 0.05;
+export const breadth = 5;
 
 export function onlyDots(places) {
   const pick = columns => Object.fromEntries(Object.keys(place).filter(name => columns[name]).map(name => [name, columns[name]]));

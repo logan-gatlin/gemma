@@ -3,6 +3,7 @@ import { boundsOf, sealed } from "./surface.js";
 
 const { sqrt } = Math;
 const most = 10_000_000;
+export const metres = data => data.map(n => 100 * n);
 const types = { position: vector(3), normal: vector(3), uv: vector(2), point: number() };
 
 function spread({ data, width, index }, count) {
@@ -60,6 +61,7 @@ export function triangles(count, given, { smooth, groups } = {}) {
   if (count > 3 * most) throw `This holds more than ${most.toLocaleString("en")} triangles`;
   const columns = {};
   for (const [name, column] of Object.entries(given)) if (column) columns[name] = spread(column, count);
+  columns.position = metres(columns.position);
   const { position, normal, color } = columns;
   for (let i = 0; i < position.length; i++) if (!Number.isFinite(position[i])) throw "This file is damaged";
   const sides = sidesOf(position);

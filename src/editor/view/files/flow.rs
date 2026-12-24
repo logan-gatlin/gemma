@@ -1,4 +1,4 @@
-use super::names;
+use super::{super::kit::answered, names};
 pub(super) use crate::editor::files::Failure;
 use gpui::{App, EntityId, Keystroke};
 use std::path::{Path, PathBuf};
@@ -565,13 +565,15 @@ impl Flow {
         }
     }
 
-    pub fn mark_next(&mut self, back: bool) {
-        if let Step::Asking(question, at) = &mut self.step {
-            let ways = question.ways();
-            let n = ways.len();
-            let here = ways.iter().position(|way| way == at).unwrap_or(0);
-            *at = ways[(here + if back { n - 1 } else { 1 }) % n];
-        }
+    pub fn press(&mut self, key: &str) -> Option<Way> {
+        let Step::Asking(question, at) = &mut self.step else {
+            return None;
+        };
+        let ways = question.ways();
+        let mut here = ways.iter().position(|way| way == at).unwrap_or(0);
+        let chosen = answered(key, &mut here, ways.len());
+        *at = ways[here];
+        chosen.map(|chosen| ways[chosen])
     }
 }
 
@@ -1322,14 +1324,20 @@ mod tests {
     }
 
     #[test]
-    fn arrows_go_round_the_answers() {
+    fn arrows_go_round_the_answers_and_enter_takes_the_marked_one() {
         let mut flow = Flow {
             step: Step::Asking(Question::Replace("/w/a".into()), Way::Cancel),
             ..Flow::default()
         };
-        flow.mark_next(false);
-        assert!(matches!(flow.step, Step::Asking(_, Way::Agree)));
-        flow.mark_next(false);
-        assert!(matches!(flow.step, Step::Asking(_, Way::Cancel)));
+        assert_eq!(flow.press("enter"), Some(Way::Cancel));
+        for (key, way) in [
+            ("right", Way::Agree),
+            ("down", Way::Cancel),
+            ("up", Way::Agree),
+        ] {
+            assert_eq!(flow.press(key), None);
+            assert_eq!(flow.press("space"), Some(way));
+        }
+        assert_eq!(flow.press("escape"), Some(Way::Cancel));
     }
 }

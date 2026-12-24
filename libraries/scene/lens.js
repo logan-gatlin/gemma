@@ -1,7 +1,7 @@
 import { choice, gp, input, instruments, number, ui, vector } from "@gemma/core";
 import { lenses, lensShape, optics } from "./view.js";
 
-const least = 1e-6, width = 284, fields = 100, ringWidth = width - fields - 7;
+const least = 1e-4, width = 284, fields = 100, ringWidth = width - fields - 7;
 const ordered = ([near, far]) => [Math.max(least, near), Math.max(least * (1 + 1e-9), near * (1 + 1e-9), far)];
 const clamp = (n, min, max) => Math.max(min, Math.min(max, n));
 
@@ -12,7 +12,7 @@ function barrel(context, settings) {
     const { draw, line, text } = p, mid = ringWidth / 2;
     p.opening(0, 0, ringWidth, 66);
     draw.rect(4, 4, ringWidth - 8, 58, { fill: gp.linear("#20292d", "#475157") });
-    const angle = key === "angle", step = angle ? 10 : gp.roundUp(Math.max(0.001, active / 5));
+    const angle = key === "angle", step = angle ? 10 : gp.roundUp(Math.max(0.1, active / 5));
     const index = (active ?? 0) / step;
     for (let i = -14; i <= 14; i++) {
       const tick = Math.floor(index * 5) + i, n = tick * step / 5;
@@ -33,7 +33,7 @@ function barrel(context, settings) {
   if (!locked) ring.cursor("ew-resize").onDrag(ui.action("focus", { key }));
   const window = { width: fields, height: 33 };
   return ui.row([ui.column([ui.number("angle", { ...window, unit: "°", min: 1, max: 179, step: 1 }),
-    ui.number("height", { ...window, min: 0.001 })], { gap: "joined" }), ui.fixed(ringWidth, 66, ring)]);
+    ui.number("height", { ...window, min: 0.1, step: 1 })], { gap: "joined" }), ui.fixed(ringWidth, 66, ring)]);
 }
 
 export default {
@@ -59,7 +59,7 @@ export default {
     const angle = flat ? config.angle : inputs.angle, height = flat ? inputs.height : config.height;
     if ([projection, angle, height, frame, clip].includes(null)) return null;
     return { lens: {
-      projection, angle: clamp(angle, 1, 179), height: Math.max(0.001, height),
+      projection, angle: clamp(angle, 1, 179), height: Math.max(0.1, height),
       frame: frame.map(n => Math.max(0.001, n)), clip: ordered(clip),
     } };
   },
@@ -68,7 +68,7 @@ export default {
       if (!dx) return {};
       const travel = dx * ringWidth / (75 * 0.55) / (shift ? 10 : 1);
       if (key === "angle") return { angle: clamp(Math.round((start.angle - travel * 10) * 10) / 10, 1, 179) };
-      return { height: Math.max(0.001, Number((start.height - travel * gp.roundUp(start.height / 5)).toPrecision(5))) };
+      return { height: Math.max(0.1, Number((start.height - travel * gp.roundUp(start.height / 5)).toPrecision(5))) };
     },
   },
   display(context) {
@@ -80,8 +80,8 @@ export default {
       ui.ports(barrel(context, settings), { output: "lens" }),
       ui.vector("frame", ["Width", "Height"], { min: 0.001, step: 1 }),
       ui.ports(ui.row([
-        ui.number("clip", { path: [0], label: "Near", min: least, max: Math.max(least, far * (1 - 1e-9)), step: 0.01 }),
-        ui.number("clip", { path: [1], label: "Far", min: near * (1 + 1e-9), step: 0.01 }),
+        ui.number("clip", { path: [0], label: "Near", min: least, max: Math.max(least, far * (1 - 1e-9)), step: 1 }),
+        ui.number("clip", { path: [1], label: "Far", min: near * (1 + 1e-9), step: 1 }),
       ], { gap: "joined" }), { input: "clip" }),
     ];
   },

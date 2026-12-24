@@ -5,9 +5,9 @@ use gemma::{
 };
 #[cfg(test)]
 use serde_json::json;
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 
-use super::stash::Note;
+use super::{stash::Note, windows::Windows};
 
 mod clipboard;
 mod fit;
@@ -32,6 +32,7 @@ pub struct Document {
     pub(super) loose: Loose,
     pub(super) note: Option<Note>,
     pub(super) looked: bool,
+    pub(super) windows: Windows,
 }
 
 fn compatible_ports(
@@ -94,7 +95,22 @@ impl Document {
             loose: Loose::default(),
             note: None,
             looked: false,
+            windows: Windows::default(),
         }
+    }
+
+    pub fn tend_windows(&self) {
+        self.windows.tend(&self.monitors());
+    }
+
+    pub fn monitors(&self) -> BTreeMap<&str, &str> {
+        let nodes = self.graph.nodes.iter().filter_map(|node| {
+            let kind = self.live.metadata(&node.kind)?;
+            let monitor = node.config.get(kind.window.as_ref()?);
+            let monitor = monitor.and_then(|monitor| monitor.as_str());
+            Some((&*node.id, monitor.unwrap_or_default()))
+        });
+        nodes.collect()
     }
 
     #[cfg(test)]
@@ -243,7 +259,7 @@ impl Document {
         graph.nodes.push(Node {
             id: id.clone(),
             kind: kind.into(),
-            config: Values::new(),
+            config: Default::default(),
             pinned_inputs: Default::default(),
             input_groups: Default::default(),
         });
@@ -267,7 +283,7 @@ impl Document {
         *node = Node {
             id: new_id.clone(),
             kind: kind.into(),
-            config: Values::new(),
+            config: Default::default(),
             pinned_inputs: Default::default(),
             input_groups: Default::default(),
         };

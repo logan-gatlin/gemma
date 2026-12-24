@@ -1,6 +1,6 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
 
-use gemma::{Connection, Endpoint, Graph, InputGroup, Node, NodeGroup, Values};
+use gemma::{Connection, Endpoint, Graph, InputGroup, Node, NodeGroup};
 use serde::{Deserialize, Serialize};
 
 use super::{Document, NODE_GONE, Refusal, fit::trim};
@@ -69,7 +69,7 @@ fn setup(id: &str, kind: &str) -> Node {
     Node {
         id: id.to_owned(),
         kind: kind.to_owned(),
-        config: Values::new(),
+        config: Default::default(),
         pinned_inputs: Default::default(),
         input_groups: Default::default(),
     }
@@ -264,6 +264,7 @@ impl Document {
 mod tests {
     use super::*;
     use crate::editor::document::excerpt;
+    use gemma::Values;
     use serde_json::{Value, json};
 
     fn port(node: &str, port: &str) -> Endpoint {

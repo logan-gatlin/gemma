@@ -1,13 +1,14 @@
-import { array, color, createMesh, createPoints, input, instruments, itemOf, lengthOf, members, number, plural, readBuffer, role, struct, transforms, ui, union, vector, vectors } from "@gemma/core";
+import { array, color, createPoints, input, instruments, itemOf, lengthOf, literal, members, number, plural, readBuffer, role, struct, transforms, ui, union, vector, vectors } from "@gemma/core";
 import { assemble, bounds, drawing, pieces, silhouette, specimen, transform } from "@gemma/graphics";
 import { around, blank, board, grip, hairline, picture, pin, settle, view } from "@gemma/graphics/board.js";
 import { lookAround, solidScreen } from "./copies-screen.js";
 import { copied, reachOf } from "./copies.js";
+import { marker } from "./marker.js";
 import { angles, home } from "./orbit.js";
 import { drawnAt, moved, outsize, part, placeOf, placesOf, point, spots, whole } from "./places.js";
 import { height, portrait, width } from "./portrait.js";
 import { rowsOf, spanOf } from "./recipe.js";
-import { glass, reading } from "./rows.js";
+import { glass } from "./rows.js";
 
 const { ceil, floor, hypot, log10, log2, max, min } = Math;
 const wide = 254, sheet = { width, height };
@@ -35,7 +36,7 @@ const posed = (piece, { position, transform, color, opacity }) => ({
 
 function arrange({ elements, amount, ...change }, drawn) {
   const list = drawn ? drawingsOf(elements) : placesOf(elements), { length } = list, by = changeOf(change);
-  const shares = Array.isArray(amount) ? amount : new Array(length).fill(amount);
+  const shares = Array.isArray(amount) ? drawn ? amount : Float64Array.from(amount) : new Array(length).fill(amount);
   if (shares.length !== length) return { fault: plural(shares.length, "strength") + " for " + plural(length, "item") };
   if (!drawn) return { shares, by, ...moved(list, by, shares) };
   if (outsize(by)) return { fault: outsize(by) };
@@ -98,24 +99,18 @@ function flat({ from, by, drawing, fault }, amount, { preview, locked }) {
   }, note || locked ? [] : [grip(rod[1], "move")]);
 }
 
-let mark;
-function marker() {
-  const [top, low, ...round] = [[0, 0.65, 0], [0, -0.35, 0], [0.3, 0, 0], [0, 0, -0.18], [-0.3, 0, 0], [0, 0, 0.18]];
-  const sides = round.flatMap((a, i) => [[top, round[(i + 3) % 4], a], [low, a, round[(i + 3) % 4]]]);
-  return mark ??= createMesh({ position: vector(3) }, { position: sides.flat(2) });
-}
 function gapOf(position) {
   const count = position.length / 3 - 1, step = max(1, ceil(count / 1000)), gaps = [];
   for (let i = 0; i < count; i += step) {
     const at = 3 * i, gap = hypot(position[at + 3] - position[at], position[at + 4] - position[at + 1], position[at + 5] - position[at + 2]);
     if (gap) gaps.push(gap);
   }
-  return gaps.sort((a, b) => a - b)[gaps.length >> 1] ?? 1;
+  return gaps.sort((a, b) => a - b)[gaps.length >> 1] ?? 100;
 }
 function solid({ places, by, shares, fault }, given, view) {
   if (fault) return { fault };
   const own = placesOf(given), position = readBuffer(own, "position"), size = 0.75 * gapOf(position);
-  const thing = { geometry: marker(), placement: transforms.from({ scale: [size, size, size] }) };
+  const thing = marker(size);
   const far = n => n > 1.25 ? 2 ** ceil(log2(n)) : 1, [low, high] = rangeOf(shares), top = far(high), lowest = 1 - far(1 - low);
   const steps = Array.from({ length: 13 }, (_, i) => part(by, lowest + (top - lowest) * i / 12));
   const ways = createPoints({ position: vector(3), rotation: vector(3) }, { position, rotation: readBuffer(own, "rotation") });
@@ -138,11 +133,12 @@ export default {
     move: input(union(vector(2), vector(3)), [0, 0, 0]),
     turn: input(union(number(), vector(3)), [0, 0, 0]),
     scale: input(union(number(), vector(2), vector(3)), [1, 1, 1]),
-    color: role("optional", color()),
+    color: role("override", color()),
     opacity: input(number(), 1),
   },
-  config: { view: home },
+  config: { view: home, color: null },
   validate: {
+    color: union(color(), literal(null)),
     amount: value => typeof value === "number", move: value => value.length === 3,
     turn: value => value.length === 3, scale: value => value.length === 3,
     view: angles,
@@ -181,15 +177,15 @@ export default {
     const drawn = preview || isDrawn(ports.elements.shape), missing = !given || settings.some(key => ports[key].connected && values[key] === null);
     const made = missing || !drawn ? {} : arrange({ ...values, elements: given }, drawn);
     const count = (kind, one) => drawn && given.every(kind) && plural(given.length, one);
-    const told = preview || !given ? "—" : given.layers ? "Drawing"
+    const told = preview || !given ? null : given.layers ? "Drawing"
       : count(item => item?.text !== undefined, "text piece") || count(item => item?.layers || item?.drawing, "drawing") || plural(given.length, "place");
     const axes = ["X", "Y", "Z"], used = !preview && drawn ? 2 : 3;
     return [ui.row([
       ui.column([
-        ui.ports(reading(told, !preview && given, wide), { input: "elements" }),
+        ui.ports(ui.readout(told, { width: wide }), { input: "elements" }),
         Array.isArray(amount) ? ui.ports(ui.fixed(wide, 28, bars(amount, wide, 28)), { input: "amount" })
           : ui.number("amount", { format: "percentage", span: [0, 1] }),
-        ui.vector("move", axes, { step: 0.01, used }),
+        ui.vector("move", axes, { step: 1, used }),
         ui.vector("turn", axes, { unit: "°", step: 1, from: Number.isFinite(values.turn) ? [0, 0, values.turn] : [] }),
         ui.vector("scale", axes, { step: 0.01, used }),
         ui.ports(instruments.colorField(context, "color", { width: wide }), { input: "color" }),

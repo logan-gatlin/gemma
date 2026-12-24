@@ -30,7 +30,7 @@ export default {
     });
     return [
       ui.column([instruments.mount(ui.fixed(width, bar + 4 + tray, face), { parts: tray / 2 }, { text: tray + 4 + bar / 2 }), instruments.bank("with", [...Object.keys(marks), "Mark"], { label: "With", width })], { gap: "normal" }),
-      ui.ports(ui.textLine("mark"), { input: "mark" }),
+      ui.textLine("mark"),
     ];
   },
 };

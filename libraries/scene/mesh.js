@@ -20,7 +20,7 @@ export default {
   config: { shape: "Box", view: home },
   view: ["view"],
   inputs: {
-    width: input(number(), 1), height: input(number(), 1), depth: input(number(), 1),
+    width: input(number(), 100), height: input(number(), 100), depth: input(number(), 100),
     divisions: input(number(), 16),
   },
   when: { depth: { shape: ["Box", "Sphere"] } },
@@ -40,7 +40,7 @@ export default {
     return [
       viewer(context, { mesh, flat, effective: read => sizesOf(shape, read) }),
       instruments.bank("shape", shapes),
-      ...dimensions.map(key => ui.number(key, { min: 0, step: 0.01 })),
+      ...dimensions.map(key => ui.number(key, { min: 0, step: 1 })),
       ui.number("divisions", { format: "integer", min: 1, max: finest, span: [1, 32] }),
     ];
   },

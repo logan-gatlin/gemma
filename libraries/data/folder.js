@@ -1,6 +1,5 @@
 import { readdir, stat } from "node:fs/promises";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { array, choice, endings, gp, input, instruments, plural, string, ui } from "@gemma/core";
 
 const width = 264, rows = 6, pitch = 18, glass = 12 + rows * pitch, height = glass + 32, kinds = ["All", ...Object.keys(endings)];
@@ -12,7 +11,6 @@ const reasons = {
   EPERM: "Gemma may not read this folder",
 };
 
-const placeOf = path => /^file:\/\//i.test(path) ? fileURLToPath(path) : path;
 const nameOf = path => path.split(/[\\/]/).findLast(Boolean) ?? path;
 const passes = (name, kind) => kind === "All" || endings[kind].includes(name.slice(name.lastIndexOf(".") + 1).toLowerCase());
 
@@ -26,12 +24,11 @@ export default {
   labels: { inputs: { path: "Folder" } },
   async execute({ config: { kind }, inputs: { path }, watchFile }) {
     if (!path?.trim()) return null;
-    const folder = placeOf(path.trim());
-    watchFile(folder);
+    const folder = watchFile(path), near = /^\s*file:/i.test(path) ? folder : path.trim();
     const entries = await readdir(folder, { withFileTypes: true }).catch(error => { throw reasons[error.code] ?? error.message; });
     const files = [], folders = [];
     for (const entry of entries.sort((a, b) => compare(a.name, b.name))) {
-      const own = join(folder, entry.name), about = entry.isSymbolicLink() ? await stat(own).catch(() => null) : entry;
+      const own = join(near, entry.name), about = entry.isSymbolicLink() ? await stat(own).catch(() => null) : entry;
       if (/^\.|^(?:thumbs\.db|desktop\.ini)$/i.test(entry.name) || !about) continue;
       if (about.isDirectory()) folders.push(own);
       else if (about.isFile() && passes(entry.name, kind)) files.push(own);
@@ -56,7 +53,7 @@ export default {
     });
     return [
       instruments.mount(ui.fixed(width, height, face), {}, { files: glass / 2, folders: (glass + 3 + height) / 2 }),
-      instruments.fileLine(context, "path", { width, press: ui.folder("path") }),
+      ui.textLine("path", { press: ui.folder("path") }),
       instruments.sheets(context, "kind", [{ options: kinds.map(kind => [kind, kind]) }], { width, columns: 3 }),
     ];
   },

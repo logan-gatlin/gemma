@@ -68,7 +68,7 @@ impl Editor {
             Arc::new(LazyLock::new(photo as _))
         });
         self.wanted = Some(Order { from, photo });
-        let last = self.lasting.unwrap_or(USUAL);
+        let last = self.film_length();
         let start = move || {
             let known = projects::folders(kind).into_iter();
             let mut known = known.chain(usual).chain(dirs::home_dir());
@@ -82,6 +82,10 @@ impl Editor {
             start.lasting(seconds.unwrap_or(last), sound)
         };
         self.browse_files(wish, start, window, cx);
+    }
+
+    pub(in crate::editor) fn film_length(&self) -> f64 {
+        self.lasting.unwrap_or(USUAL)
     }
 }
 

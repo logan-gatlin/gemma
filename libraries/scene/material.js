@@ -1,5 +1,5 @@
 import { choice, color, gp, input, instruments, mediaError, number, role, texture, ui } from "@gemma/core";
-import { glass, reading } from "./rows.js";
+import { glass } from "./rows.js";
 import { program } from "./shades.js";
 import { materialShape, shaderShape } from "./shapes.js";
 
@@ -47,13 +47,12 @@ export default {
     } };
   },
   display(context) {
-    const { ports } = context, { image, shader, environment } = ports, size = image.value?.texture;
+    const { ports } = context, { image, shader, environment } = ports;
     return [
       instruments.bank("finish", ["Matte", "Physical"]),
       ui.ports(instruments.colorField(context, "tint"), { input: "tint" }),
-      ui.ports(reading(size ? size.width + " × " + size.height : "Solid", !!size),
-        { input: "image", output: "material" }),
-      ui.ports(reading(shader.value ? program(shader.value.source).title ?? "WGSL code" : "Lit by scene", !!shader.value), { input: "shader" }),
+      ui.ports(ui.readout(instruments.extent(image.value), { note: "Solid" }), { input: "image", output: "material" }),
+      ui.ports(ui.readout(shader.value && (program(shader.value.source).title ?? "WGSL code"), { note: "Lit by scene" }), { input: "shader" }),
       ui.number("roughness", { format: "percentage", min: 0, max: 1, span: [0, 1] }),
       ui.number("metal", { format: "percentage", min: 0, max: 1, span: [0, 1] }),
       ui.ports(surroundings(environment.value), { input: "environment" }),

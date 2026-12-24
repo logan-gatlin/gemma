@@ -1,0 +1,399 @@
+#[cfg(target_os = "linux")]
+mod desk;
+mod pages;
+mod paint;
+
+use paint::{Gpu, Link};
+use serde::{Deserialize, Serialize};
+use std::{
+    any::Any,
+    collections::{BTreeMap, HashMap},
+    io::{self, Write},
+    path::PathBuf,
+    sync::{Arc, PoisonError, atomic::Ordering::Relaxed, mpsc},
+    thread,
+    time::{Duration, Instant},
+};
+#[cfg(target_os = "linux")]
+use winit::platform::wayland::{ActiveEventLoopExtWayland, WindowAttributesWayland};
+use winit::{
+    application::ApplicationHandler,
+    event::{ButtonSource, ElementState, MouseButton, WindowEvent},
+    event_loop::{ActiveEventLoop, ControlFlow, EventLoop},
+    keyboard::{Key, NamedKey},
+    monitor::{Fullscreen, MonitorHandle},
+    window::{Window, WindowAttributes, WindowId},
+};
+
+const LOOK: Duration = Duration::from_secs(1);
+const REST: Duration = Duration::from_secs(2);
+const TWICE: Duration = Duration::from_millis(400);
+
+pub type Place = [f64; 4];
+pub type Wanted = BTreeMap<String, Option<PathBuf>>;
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Monitor {
+    pub id: String,
+    pub name: String,
+    pub place: Place,
+    pub width: u32,
+    pub height: u32,
+    #[serde(default)]
+    pub gone: bool,
+}
+
+impl Monitor {
+    pub fn overlaps(&self, other: &Self) -> bool {
+        let ([x, y, w, h], [left, top, wide, high]) = (self.place, other.place);
+        x < left + wide && left < x + w && y < top + high && top < y + h
+    }
+}
+
+#[derive(Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Word {
+    Monitors(Vec<Monitor>),
+    Sized {
+        monitor: String,
+        width: u32,
+        height: u32,
+    },
+    Missed(String),
+    Closed(String),
+    Escaped(String),
+}
+
+fn leave(code: i32) -> ! {
+    #[cfg(target_os = "linux")]
+    unsafe {
+        libc::_exit(code)
+    }
+    #[cfg(not(target_os = "linux"))]
+    std::process::exit(code)
+}
+
+fn say(word: &Word) {
+    let line = serde_json::to_string(word).expect("a word");
+    if writeln!(io::stdout().lock(), "{line}").is_err() {
+        leave(0);
+    }
+}
+
+pub fn command() -> i32 {
+    let usual = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |panic| {
+        usual(panic);
+        leave(1);
+    }));
+    match run() {
+        Ok(()) => 0,
+        Err(error) => {
+            eprintln!("gemma windows: {error}");
+            1
+        }
+    }
+}
+
+fn run() -> Result<(), Box<dyn std::error::Error>> {
+    let events = EventLoop::new()?;
+    let (orders, wanted) = mpsc::channel();
+    let proxy = events.create_proxy();
+    thread::spawn(move || {
+        for line in io::stdin().lines().map_while(Result::ok) {
+            let Ok(next) = serde_json::from_str::<Wanted>(&line) else {
+                break;
+            };
+            let _ = orders.send(next);
+            proxy.wake_up();
+        }
+        leave(0);
+    });
+    events.run_app(Box::new(Windows {
+        orders: wanted,
+        wanted: Wanted::new(),
+        seen: vec![],
+        monitors: vec![],
+        shown: HashMap::new(),
+        gpu: None,
+    }))?;
+    Ok(())
+}
+
+struct Shown {
+    awake: Option<Box<dyn Any>>,
+    window: Arc<dyn Window>,
+    link: Arc<Link>,
+    rests: Option<Instant>,
+    pressed: Option<Instant>,
+}
+
+impl Drop for Shown {
+    fn drop(&mut self) {
+        self.awake = None;
+        self.link.closed.store(true, Relaxed);
+    }
+}
+
+type Seen = (String, Option<(i32, i32)>, (u32, u32), f64);
+
+struct Windows {
+    orders: mpsc::Receiver<Wanted>,
+    wanted: Wanted,
+    seen: Vec<Seen>,
+    monitors: Vec<Monitor>,
+    shown: HashMap<String, Shown>,
+    gpu: Option<Arc<Gpu>>,
+}
+
+fn known(events: &dyn ActiveEventLoop) -> impl Iterator<Item = MonitorHandle> {
+    let handles = events.available_monitors();
+    handles.filter(|handle| handle.current_video_mode().is_some())
+}
+
+fn connector(handle: &MonitorHandle) -> String {
+    let name = handle.name().map(|name| name.into_owned());
+    name.unwrap_or_else(|| format!("Monitor {}", handle.id()))
+}
+
+fn seen(handle: &MonitorHandle) -> Seen {
+    let size = handle.current_video_mode().map(|mode| mode.size());
+    (
+        connector(handle),
+        handle.position().map(Into::into),
+        size.map_or((0, 0), Into::into),
+        handle.scale_factor(),
+    )
+}
+
+fn named(mut monitors: Vec<Monitor>) -> Vec<Monitor> {
+    let models: Vec<_> = monitors.iter().map(|m| m.name.clone()).collect();
+    for monitor in &mut monitors {
+        let alike = models.iter().filter(|model| **model == monitor.name);
+        let nameless = matches!(monitor.name.as_str(), "" | "Unknown" | "unknown");
+        if nameless || monitor.name.starts_with("0x") || alike.count() > 1 {
+            monitor.name.clone_from(&monitor.id);
+        }
+    }
+    monitors
+}
+
+fn describe(events: &dyn ActiveEventLoop, seen: &[Seen]) -> Vec<Monitor> {
+    #[cfg(target_os = "linux")]
+    let mut outputs = desk::outputs(events.is_wayland());
+    #[cfg(not(target_os = "linux"))]
+    let _ = events;
+    let monitors = seen.iter().map(|(id, at, (width, height), scale)| {
+        let (x, y) = at.unwrap_or_default();
+        let scale = if cfg!(target_os = "macos") {
+            *scale
+        } else {
+            1.
+        };
+        #[allow(unused_mut)]
+        let mut monitor = Monitor {
+            id: id.clone(),
+            name: String::new(),
+            place: [x.into(), y.into(), (*width).into(), (*height).into()].map(|n: f64| n / scale),
+            width: *width,
+            height: *height,
+            gone: false,
+        };
+        #[cfg(target_os = "linux")]
+        if let Some(output) = outputs.remove(id) {
+            monitor.name = output.model;
+            monitor.place = output.place.unwrap_or(monitor.place);
+        }
+        let [_, _, w, h] = monitor.place;
+        if (w > h) != (width > height) {
+            std::mem::swap(&mut monitor.width, &mut monitor.height);
+        }
+        monitor
+    });
+    named(monitors.collect())
+}
+
+impl Windows {
+    fn look(&mut self, events: &dyn ActiveEventLoop) {
+        let seen: Vec<_> = known(events).map(|m| seen(&m)).collect();
+        if seen == self.seen {
+            return;
+        }
+        let monitors = describe(events, &seen);
+        self.seen = seen;
+        if monitors != self.monitors {
+            say(&Word::Monitors(monitors.clone()));
+            self.monitors = monitors;
+        }
+        self.settle(events);
+    }
+
+    fn settle(&mut self, events: &dyn ActiveEventLoop) {
+        let (wanted, monitors) = (&self.wanted, &self.monitors);
+        self.shown
+            .retain(|id, _| wanted.contains_key(id) && monitors.iter().any(|m| m.id == *id));
+        let missing: Vec<_> = known(events)
+            .filter(|handle| {
+                let id = connector(handle);
+                wanted.contains_key(&id) && !self.shown.contains_key(&id)
+            })
+            .collect();
+        for handle in missing {
+            if let Err(error) = self.open(events, handle) {
+                eprintln!("gemma windows: {error}");
+                leave(1);
+            }
+        }
+        for (id, page) in &mut self.wanted {
+            let Some(page) = page.take() else { continue };
+            if let Some(shown) = self.shown.get(id) {
+                *shown
+                    .link
+                    .page
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner) = Some(page);
+            } else {
+                let _ = std::fs::remove_file(page);
+            }
+        }
+    }
+
+    fn open(
+        &mut self,
+        events: &dyn ActiveEventLoop,
+        handle: MonitorHandle,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let monitor = connector(&handle);
+        let mut look = WindowAttributes::default()
+            .with_title("Gemma")
+            .with_fullscreen(Some(Fullscreen::Borderless(Some(handle))));
+        #[cfg(target_os = "linux")]
+        if events.is_wayland() {
+            let named = WindowAttributesWayland::default().with_name("gemma", "");
+            look = look.with_platform_attributes(Box::new(named));
+        }
+        let window: Arc<dyn Window> = events.create_window(look)?.into();
+        window.set_cursor_visible(false);
+        let gpu = match &self.gpu {
+            Some(gpu) => gpu.clone(),
+            None => Arc::new(Gpu::new(events.owned_display_handle(), window.clone())?),
+        };
+        self.gpu = Some(gpu.clone());
+        let link = Arc::new(Link::default());
+        paint::start(gpu, window.clone(), link.clone(), monitor.clone());
+        #[cfg(target_os = "linux")]
+        let awake = desk::keep_awake(&*window)
+            .inspect_err(|error| eprintln!("gemma windows: the monitor may go to sleep: {error}"))
+            .ok();
+        #[cfg(not(target_os = "linux"))]
+        let awake = None;
+        let shown = Shown {
+            awake,
+            window,
+            link,
+            rests: None,
+            pressed: None,
+        };
+        self.shown.insert(monitor, shown);
+        Ok(())
+    }
+
+    fn close(&mut self, monitor: String, word: fn(String) -> Word) {
+        self.shown.remove(&monitor);
+        self.wanted.remove(&monitor);
+        say(&word(monitor));
+    }
+}
+
+impl ApplicationHandler for Windows {
+    fn can_create_surfaces(&mut self, events: &dyn ActiveEventLoop) {
+        self.look(events);
+    }
+
+    fn proxy_wake_up(&mut self, events: &dyn ActiveEventLoop) {
+        while let Ok(wanted) = self.orders.try_recv() {
+            self.wanted = wanted;
+            self.settle(events);
+        }
+    }
+
+    fn about_to_wait(&mut self, events: &dyn ActiveEventLoop) {
+        self.look(events);
+        let now = Instant::now();
+        for shown in self.shown.values_mut() {
+            if shown.rests.is_some_and(|rests| rests <= now) {
+                shown.rests = None;
+                shown.window.set_cursor_visible(false);
+            }
+        }
+        let rests = self.shown.values().filter_map(|shown| shown.rests).min();
+        let next = rests.into_iter().fold(now + LOOK, Instant::min);
+        events.set_control_flow(ControlFlow::WaitUntil(next));
+    }
+
+    fn window_event(&mut self, _: &dyn ActiveEventLoop, id: WindowId, event: WindowEvent) {
+        let Some((monitor, shown)) = self.shown.iter_mut().find(|(_, s)| s.window.id() == id)
+        else {
+            return;
+        };
+        let word: fn(String) -> Word = match event {
+            WindowEvent::CloseRequested => Word::Closed,
+            WindowEvent::KeyboardInput { event, .. }
+                if event.state == ElementState::Pressed
+                    && event.logical_key == Key::Named(NamedKey::Escape) =>
+            {
+                Word::Escaped
+            }
+            WindowEvent::PointerMoved { .. } => {
+                if shown.rests.is_none() {
+                    shown.window.set_cursor_visible(true);
+                }
+                shown.rests = Some(Instant::now() + REST);
+                return;
+            }
+            WindowEvent::PointerButton {
+                state: ElementState::Pressed,
+                button: ButtonSource::Mouse(MouseButton::Left) | ButtonSource::Touch { .. },
+                ..
+            } => {
+                shown.window.focus_window();
+                let before = shown.pressed.replace(Instant::now());
+                if before.is_none_or(|before| before.elapsed() >= TWICE) {
+                    return;
+                }
+                Word::Closed
+            }
+            WindowEvent::RedrawRequested => {
+                shown.link.uncovered.store(true, Relaxed);
+                return;
+            }
+            _ => return,
+        };
+        let monitor = monitor.clone();
+        self.close(monitor, word);
+    }
+}
+
+#[test]
+fn monitors_are_named_by_their_model_unless_two_share_it() {
+    let names = |list: &[(&str, &str)]| {
+        let monitors = list.iter().map(|(id, name)| Monitor {
+            id: (*id).into(),
+            name: (*name).into(),
+            place: [0.; 4],
+            width: 1,
+            height: 1,
+            gone: false,
+        });
+        named(monitors.collect())
+            .into_iter()
+            .map(|m| m.name)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(names(&[("DP-1", "Dell"), ("DP-2", "LG")]), ["Dell", "LG"]);
+    assert_eq!(names(&[("DP-1", "LG"), ("DP-2", "LG")]), ["DP-1", "DP-2"]);
+    assert_eq!(
+        names(&[("DP-1", "Unknown"), ("DP-2", "LG")]),
+        ["DP-1", "LG"]
+    );
+}

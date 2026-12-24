@@ -27,6 +27,7 @@
       "color": "./color.js",
       "mix": "./mix.js",
       "image": "./image.js",
+      "screen": "./screen.js",
       "video": "./video.js",
       "video-input": "./video-input.js",
       "composite": "./composite.js",

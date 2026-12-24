@@ -141,8 +141,8 @@ fn another_file_takes_the_place_of_the_last_one_and_a_bad_one_says_why() {
     assert_eq!(cutout.at(90, 80), [175, 160, 127, 255]);
     assert_eq!(cutout.at(2, 2), [0; 4]);
 
-    lab.save("cutout.png", " my picture.png");
-    assert_eq!(lab.show(" my picture.png").unwrap().pixels, cutout.pixels);
+    lab.save("cutout.png", "my picture.png");
+    assert_eq!(lab.show(" my picture.png ").unwrap().pixels, cutout.pixels);
 
     let photo = lab.show(sample("display-p3.png").to_str().unwrap());
     let photo = photo.unwrap();

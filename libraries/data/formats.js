@@ -222,7 +222,7 @@ export function recordsOf(names, rows, comma) {
 export const valueOf = text => text ? readers[kindOf(1, () => text, clear)](text) : null;
 
 export function blockOf(text) {
-  if (!/[\n\t]/.test(text)) return [[text]];
+  if (!/[\n\t]/.test(text)) return [[text.trim()]];
   try {
     return cellsOf(text, "\t", { blanks: true });
   } catch {

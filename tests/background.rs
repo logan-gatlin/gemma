@@ -866,7 +866,7 @@ fn a_busy_card_gets_the_samples_of_the_ports_that_it_names() {
                 async execute() {{ await file('go'); return late(6); }},
                 display({{ ports, output, busy }}) {{
                     const x = mesh => mesh ? readBuffer(mesh, 'x')[0] : 'none';
-                    return [ui.labelValue('Text', busy + ':' + {reads})];
+                    return [ui.field(gp.text(busy + ':' + {reads}))];
                 }} }}"
         );
         let graph = json!({
@@ -904,8 +904,8 @@ fn a_card_shows_the_last_report_of_a_run_and_why_it_failed_even_in_a_pause() {
             }
             throw RangeError('no luck');
         },
-        display: ({ report, error, busy }) => [ui.labelValue('Text',
-            [busy, report && report.done, error].join(':'))] }";
+        display: ({ report, error, busy }) => [ui.field(gp.text(
+            [busy, report && report.done, error].join(':')))] }";
     let node = |go| json!({"nodes":[{"id":"job","kind":"job","config":{"go":go}}]});
     let mut live = lab.live(&[("job", job)], node(0));
     let mut presenter = Presenter::default();
@@ -946,7 +946,7 @@ fn a_late_report_is_made_when_someone_looks() {
                 report(() => { if (tick === 3) throw 'no luck'; return 'made ' + ++made; });
                 return { n: tick };
             },
-            display: ({ report, error }) => [ui.labelValue('Text', report + ':' + error)] }";
+            display: ({ report, error }) => [ui.field(gp.text(report + ':' + error))] }";
     let mut live = lab.live(
         &[("node", node)],
         json!({"nodes":[{"id":"n","kind":"node"}]}),
@@ -973,7 +973,7 @@ fn a_run_over_a_list_reports_too_and_names_the_item_that_failed() {
             if (x === 5) throw RangeError('no luck');
             return { n: x };
         },
-        display: ({ report, error }) => [ui.labelValue('Text', report + ':' + error)] }";
+        display: ({ report, error }) => [ui.field(gp.text(report + ':' + error))] }";
     let graph = json!({
         "nodes":[{"id":"list","kind":"list"},{"id":"job","kind":"job"}],
         "connections":[wire(["list", "all"], ["job", "x"])],

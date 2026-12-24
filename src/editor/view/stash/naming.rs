@@ -22,11 +22,16 @@ enum Goal {
     Folder(PathBuf),
 }
 
+enum Made {
+    Name,
+    Place(PathBuf),
+    Saved(String, Note),
+}
+
 pub(in crate::editor::view) struct Naming {
     goal: Goal,
     hover: Option<usize>,
     field: Entity<InputState>,
-    replace: Option<String>,
     trouble: Option<String>,
     work: Option<Task<()>>,
     scroll: ScrollHandle,
@@ -41,7 +46,6 @@ impl Naming {
     }
 
     fn settle(&mut self) {
-        self.replace = None;
         self.trouble = None;
     }
 }
@@ -146,7 +150,6 @@ impl Editor {
             goal,
             hover: None,
             field,
-            replace: None,
             trouble: None,
             work: None,
             scroll: ScrollHandle::new(),
@@ -271,27 +274,25 @@ impl Editor {
             naming.work = Some(Task::ready(()));
             return self.retitle(name, window, cx);
         }
-        let agreed = naming.replace.as_ref().is_some_and(|old| alike(old, &name));
-        let (work, said): (gpui::Task<Result<Option<PathBuf>, Refusal>>, _) = match &naming.goal {
+        let work: gpui::Task<Result<Made, Refusal>> = match &naming.goal {
             Goal::Rename(thing) => {
                 let thing = thing.clone();
                 let Some((old, path)) = self.named_thing(&thing) else {
                     return self.shut_popup(window, cx);
                 };
                 let name = name.clone();
-                let work = cx.background_spawn(async move {
+                cx.background_spawn(async move {
                     match thing {
                         Thing::Node(_) => nodes::rename(&path, &old, &name)?,
                         Thing::Saved(_) => _ = rename(&path, &name)?,
-                        Thing::Project(_) => return home::rename(&path, &name).map(Some),
+                        Thing::Project(_) => return home::rename(&path, &name).map(Made::Place),
                     }
-                    Ok(None)
-                });
-                (work, None)
+                    Ok(Made::Name)
+                })
             }
             Goal::Folder(above) => {
                 let (folder, title) = (above.join(&name), name.clone());
-                let work = cx.background_spawn(async move {
+                cx.background_spawn(async move {
                     fs::create_dir(&folder).map_err(|error| match error.kind() {
                         ErrorKind::AlreadyExists => Refusal::Taken(title),
                         ErrorKind::PermissionDenied => {
@@ -299,9 +300,8 @@ impl Editor {
                         }
                         _ => error.into(),
                     })?;
-                    Ok(Some(folder))
-                });
-                (work, None)
+                    Ok(Made::Place(folder))
+                })
             }
             Goal::Save { cards, mains, at } => {
                 let (cards, main) = (cards.clone(), mains[*at].clone());
@@ -310,18 +310,23 @@ impl Editor {
                 else {
                     return self.shut_popup(window, cx);
                 };
-                let node = draft.setup.node.clone();
-                let work = cx.background_spawn(async move {
-                    save(&folder, draft, agreed)?;
-                    Ok(None)
-                });
-                (work, Some((main, node)))
+                let replace = self.twin(&main, &name).is_some();
+                let text = if replace {
+                    format!("Replaced {name}.")
+                } else {
+                    let shelf = draft.setup.node.as_deref().unwrap_or(library::OWN);
+                    format!("Saved {name}. Find it in the library under {shelf}.")
+                };
+                cx.background_spawn(async move {
+                    let (_, trashed) = save(&folder, draft, replace)?;
+                    Ok(Made::Saved(main, Note { text, trashed }))
+                })
             }
         };
         let work = cx.spawn_in(window, async move |this, cx| {
             let done = work.await;
             let _ = this.update_in(cx, |this, window, cx| {
-                this.named(done, name, said, window, cx);
+                this.named(done, name, window, cx);
             });
         });
         if let Some(naming) = self.naming() {
@@ -333,22 +338,21 @@ impl Editor {
 
     fn named(
         &mut self,
-        done: Result<Option<PathBuf>, Refusal>,
+        done: Result<Made, Refusal>,
         name: String,
-        said: Option<(String, Option<String>)>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         let made = |naming: &mut Naming| matches!(naming.goal, Goal::Folder(_));
         if self.naming().is_some_and(made)
-            && let Ok(Some(folder)) = done
+            && let Ok(Made::Place(folder)) = done
         {
             self.shut_popup(window, cx);
             return self
                 .browser
                 .update(cx, |browser, cx| browser.made(folder, window, cx));
         }
-        if let Ok(Some(project)) = &done {
+        if let Ok(Made::Place(project)) = &done {
             self.gallery
                 .update(cx, |gallery, _| gallery.keep_mark(project.clone()));
         }
@@ -358,18 +362,15 @@ impl Editor {
         };
         let Some(naming) = self.naming() else { return };
         naming.work = None;
-        match (done, said) {
-            (Ok(_), said) => {
+        match done {
+            Ok(made) => {
                 self.shut_popup(window, cx);
-                if let Some((main, node)) = said {
-                    let shelf = node.as_deref().unwrap_or(library::OWN);
-                    let text = format!("Saved {name}. Find it in the library under {shelf}.");
+                if let Made::Saved(main, note) = made {
                     self.stash.wear(&main, name);
-                    self.say(at, text, cx);
+                    self.say(at, note, cx);
                 }
             }
-            (Err(Refusal::Taken(old)), Some(_)) => naming.replace = Some(old),
-            (Err(refusal), _) => naming.trouble = Some(refusal.text()),
+            Err(refusal) => naming.trouble = Some(refusal.text()),
         }
         cx.notify();
     }
@@ -444,7 +445,7 @@ impl Editor {
             kind.map_or(String::new(), |kind| kind.metadata.name.clone())
         };
         let mut notes = vec![];
-        let mut old = naming.replace.clone();
+        let mut old = None;
         let (heading, choice) = match &naming.goal {
             Goal::Rename(thing) => {
                 let name = self.named_thing(thing).map(|(name, _)| name);
@@ -455,7 +456,7 @@ impl Editor {
                 notes = self.notes(cards, &mains[*at]);
                 let text = naming.field.read(cx).value();
                 let twin = self.twin(&mains[*at], text.trim());
-                old = old.or(twin.map(|twin| twin.name.clone()));
+                old = twin.map(|twin| twin.name.clone());
                 let group = mains.first().filter(|id| self.group_name(id).is_some());
                 if let [main] = &mains[..] {
                     let heading = match group {
@@ -498,19 +499,13 @@ impl Editor {
                 }
             }
         };
-        let sure = naming.replace.is_some();
-        let warning = old.map(|old| {
-            if sure {
-                format!("Replace {old}? The old one goes to the trash.")
-            } else {
-                Refusal::Taken(old).text()
-            }
-        });
+        let replaces = old.is_some();
+        let warning = old.map(|old| Refusal::Taken(old).text());
         let verb = match &naming.goal {
             _ if busy => "Saving",
             Goal::Rename(_) => "Rename",
             Goal::Folder(_) => "Make",
-            Goal::Save { .. } if sure => "Replace",
+            Goal::Save { .. } if replaces => "Replace",
             Goal::Save { .. } => "Save",
         };
         let cancel = button("Cancel", false, cx, |this: &mut Self, window, cx| {

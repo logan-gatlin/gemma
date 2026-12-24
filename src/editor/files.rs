@@ -1,7 +1,7 @@
 use super::{
     Editor,
     controls::Entry,
-    trace,
+    projects, trace,
     worker::{Arrival, Edited, Fate, Reply, Worker, close},
     workspace::Layout,
 };
@@ -17,7 +17,7 @@ pub(super) enum Operation {
     Open(PathBuf),
     Save,
     SaveAs(PathBuf),
-    Rename,
+    Rename(Option<String>),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -105,8 +105,8 @@ impl Files {
         begun
     }
 
-    pub fn rename(&mut self, worker: &Worker, name: String) -> bool {
-        let begun = self.begin(worker, Operation::Rename);
+    pub fn rename(&mut self, worker: &Worker, name: String, from: Option<String>) -> bool {
+        let begun = self.begin(worker, Operation::Rename(from));
         if begun {
             self.step = Step::Rename(name, None);
         }
@@ -407,8 +407,9 @@ impl Editor {
         cx.notify();
     }
 
-    pub(super) fn rename_file(&mut self, name: String, cx: &mut Context<Self>) {
-        if self.files.rename(&self.worker, name) {
+    pub(super) fn rename_file(&mut self, name: String, step: bool, cx: &mut Context<Self>) {
+        let from = self.file().filter(|_| step).map(projects::title);
+        if self.files.rename(&self.worker, name, from) {
             self.advance_files(cx);
         }
         cx.notify();
@@ -676,7 +677,7 @@ mod tests {
         }
 
         async fn rename(&mut self, name: &str) -> Result<PathBuf, Failure> {
-            assert!(self.files.rename(&self.worker, name.into()));
+            assert!(self.files.rename(&self.worker, name.into(), None));
             self.advance();
             self.outcome().await
         }

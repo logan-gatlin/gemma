@@ -183,17 +183,14 @@ impl Editor {
         scale: f32,
         cx: &mut Context<Self>,
     ) -> Option<Div> {
-        let entry = self.controls.entry.as_ref()?;
-        if !matches!(&entry.target, Input::Name(at) if at == target) {
-            return None;
-        }
+        let written = self.controls.written(&Input::Name(target.clone()))?;
         let u = |n| px(n * scale);
         let register = instruments::readout(scale)
             .overflow_hidden()
             .px(u(VALUE_PAD))
             .text_size(u(text))
             .text_color(rgb(IVORY));
-        Some(self.editing_register(register, entry, false, scale, cx))
+        Some(self.editing_register(register, written, scale, cx))
     }
 
     pub(super) fn group_card(

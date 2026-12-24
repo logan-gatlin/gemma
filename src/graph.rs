@@ -1,9 +1,10 @@
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
-use crate::{Interface, Ports, Shape, Values};
+use crate::{Interface, Interfaces, Ports, Shape, Values};
 
 mod groups;
 mod spread;
@@ -48,13 +49,37 @@ fn uses_default_rate(hz: &u32) -> bool {
     *hz == DEFAULT_SIMULATION_HZ
 }
 
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct Settings(Arc<Values>);
+
+impl From<Values> for Settings {
+    fn from(values: Values) -> Self {
+        Self(values.into())
+    }
+}
+
+impl std::ops::Deref for Settings {
+    type Target = Values;
+
+    fn deref(&self) -> &Values {
+        &self.0
+    }
+}
+
+impl std::ops::DerefMut for Settings {
+    fn deref_mut(&mut self) -> &mut Values {
+        Arc::make_mut(&mut self.0)
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Node {
     pub id: String,
     pub kind: String,
     #[serde(default)]
-    pub config: Values,
+    pub config: Settings,
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub pinned_inputs: BTreeSet<String>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -155,7 +180,7 @@ impl Step<'_> {
     pub fn input_shapes(
         &self,
         interface: &Interface,
-        upstream: &BTreeMap<String, Interface>,
+        upstream: &Interfaces,
         inferring: bool,
     ) -> Result<InputShapes, GraphError> {
         let declared = &interface.inputs;

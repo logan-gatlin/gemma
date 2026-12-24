@@ -142,9 +142,6 @@ export default {
       const color = locked ? low : amber, far = part * hypot(...way), aside = (along, out) => corner(0).map((n, i) => n + ahead[i] * along + [-ahead[1], ahead[0]][i] * out);
       for (const along of [0, far]) p.line(...aside(along, 3), ...aside(along, 10.5), color, 1.2);
       p.span(aside(0, 8), aside(far, 8), color);
-      const label = time(length), room = well.width - 8 - instruments.measure(label) * 12;
-      const [x, y] = aside(min(far / 2, (room - aside(0, 13)[0]) / ahead[0]), 13);
-      p.text(x, y + 7, label, color, 12, "start");
       pin(p, knob, { locked, dot: amber });
       p.text(12, well.height - 9, `${report.kept} ${report.kept === 1 ? "picture" : "pictures"}, ${time(report.every)} apart`, low, 11, "start", well.width - 24);
     });

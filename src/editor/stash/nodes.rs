@@ -1,5 +1,5 @@
 use super::{
-    discard,
+    Trashed, discard,
     store::{NODES, Refusal, title},
 };
 use crate::editor::{
@@ -112,17 +112,17 @@ impl Own {
         }
     }
 
-    pub fn put(&self, folder: &Path, agreed: bool) -> Result<(), Refusal> {
-        if let Some(old) = self.kept(folder) {
-            if fs::read_to_string(&old)? == *self.source {
-                return Ok(());
-            }
-            if !agreed {
-                return Err(Refusal::Taken(self.name.clone()));
-            }
-            discard(&old)?;
+    pub fn put(&self, folder: &Path) -> io::Result<Option<Trashed>> {
+        let old = self.kept(folder);
+        if let Some(old) = &old
+            && fs::read_to_string(old)? == *self.source
+        {
+            return Ok(None);
         }
-        Ok(self.write(folder)?)
+        let trashed = old.map(|old| discard(&old)).transpose()?.flatten();
+        self.write(folder)?;
+        let place = folder.join(NODES).join(self.file());
+        Ok(trashed.map(|trashed| trashed.for_heir(place)))
     }
 
     fn kept(&self, folder: &Path) -> Option<PathBuf> {
@@ -147,10 +147,11 @@ impl Own {
     }
 }
 
-pub fn take(own: &Path, copy: &Path) -> io::Result<()> {
+pub fn take(own: &Path, copy: &Path) -> io::Result<Option<Trashed>> {
     let source = fs::read_to_string(own)?;
-    discard(copy)?;
-    packages::write(copy, None, Some(&source)).map(drop)
+    let trashed = discard(copy)?;
+    packages::write(copy, None, Some(&source))?;
+    Ok(trashed.map(|trashed| trashed.for_heir(copy.to_owned())))
 }
 
 pub fn rename(path: &Path, old: &str, new: &str) -> Result<(), Refusal> {

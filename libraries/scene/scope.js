@@ -7,12 +7,13 @@ const height = 150, square = 16;
 export function scope({ width = 254, frames, mechanism, before = [], after = [], faint = 0, kind, editable, solid, result, count, label, fault }) {
   const view = solid ? v => project(v.length === 2 ? [...v, 0] : v) : v => [v[0], -v[1]];
   const axes = t => solid ? transforms.solid(t) : t, keys = solid ? ["x", "y", "z"] : ["x", "y"];
-  const tips = t => keys.map(key => vectors.plus(axes(t)[key], axes(t).origin));
+  const tips = t => keys.map(key => vectors.plus(axes(t).origin, axes(t)[key], 100));
   const left = 8, foot = 24, half = [(width - 8 - left) / 2, (height - 8 - foot) / 2];
   const middle = [left + half[0], 8 + half[1]];
   const all = [...frames.flatMap(frame => [frame.origin, ...tips(frame)]), ...before, ...after].map(view);
   const need = all.reduce((n, [x, y]) => Math.max(n, Math.abs(x) * square / half[0], Math.abs(y) * square / half[1]), 0);
-  const size = !need ? (editable ? 0.5 : 1) : sizes.find(n => n >= need * (1 - 1e-9) && n >= (editable ? 0.5 : 1e-3)) ?? sizes.at(-1);
+  const least = !editable ? 0.1 : kind === "Point" ? 50 : 0.5;
+  const size = !need ? (editable ? least : 100) : sizes.find(n => n >= need * (1 - 1e-9) && n >= least) ?? sizes.at(-1);
   const unit = instruments.travel("size", size), px = v => vectors.plus(middle, view(v), square / unit);
   const window = height + 6, tall = count ? window + windowHeight : height;
 

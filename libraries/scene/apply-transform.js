@@ -69,7 +69,7 @@ export default {
     });
     return [
       ui.column([
-        ui.vector("point", solid ? ["X", "Y", "Z"] : ["X", "Y"], { step: 0.01 }),
+        ui.vector("point", solid ? ["X", "Y", "Z"] : ["X", "Y"], { step: kind === "Point" ? 1 : 0.01 }),
         ui.ports(ui.ports(screen.face, { input: "transform", at: screen.at(75) }), { output: "value", at: screen.window }),
       ], { gap: "joined" }),
       instruments.bank("kind", kinds),

@@ -86,7 +86,7 @@ export default {
   config: { mode: modes[0] },
   validate: { mode: choice(...modes) },
   inputs: {
-    position: input(vector(3), [0, 3, 3]), angle: input(number(), 55),
+    position: input(vector(3), [0, 300, 300]), angle: input(number(), 55),
     around: input(number(), -20), above: input(number(), 50), intensity: input(number(), 1),
     color: input(color(), [1, 1, 1]), shadows: input(boolean(), false),
   },
@@ -113,7 +113,7 @@ export default {
     const values = Object.fromEntries(Object.keys(ports).map(key => [key, instruments.sample(context, key)]));
     return [
       instruments.bank("mode", modes, { labels: ["Sun", "Ambient", "Point", "Spot"] }),
-      ui.vector("position", ["X", "Y", "Z"], { step: 0.01 }),
+      ui.vector("position", ["X", "Y", "Z"], { step: 1 }),
       ui.number("angle", { unit: "°", min: 1, max: 179, step: 1 }),
       ui.row([
         ui.column([

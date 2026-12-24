@@ -131,7 +131,10 @@ fn made(engine: &mut Engine, config: Value) -> Surface {
 #[tokio::test]
 async fn a_cube_has_six_faces_that_read_like_the_documented_net() {
     let mut engine = engine().await;
-    let cube = made(&mut engine, json!({"divisions": 1}));
+    let cube = made(
+        &mut engine,
+        json!({"divisions": 1, "width": 1, "height": 1, "depth": 1}),
+    );
     assert_eq!(cube.vertices.len(), 36);
     assert_eq!(cube.ids(), [0, 1, 2, 3, 4, 5]);
     let expected: [(&str, Vec3, Vec3, Vec3); 6] = [
@@ -331,12 +334,12 @@ async fn faces_and_vertices_keep_their_identity() {
     }
     let sheet = made(
         &mut engine,
-        json!({"divisions": 5, "shape": "Plane", "width": 2, "depth": 7}),
+        json!({"divisions": 5, "shape": "Plane", "width": 200, "depth": 700}),
     );
     assert_eq!(sheet.vertices.len(), 6 * 25);
     assert_eq!(sheet.faces.as_array().unwrap().len(), 1);
     assert_eq!(sheet.faces[0]["neighbors"], json!([null, null, null, null]));
-    assert_eq!(sheet.faces[0]["size"], json!([2, 1]));
+    assert_eq!(sheet.faces[0]["size"], json!([200, 100]));
     for (a, b) in cube.vertices.iter().zip(&sheet.vertices) {
         assert_eq!((a.face, a.uv, a.normal), (b.face, b.uv, b.normal));
         assert_eq!(b.position, [2. * a.position[0], a.position[1], 0.]);
@@ -448,7 +451,8 @@ async fn a_point_is_found_again_by_its_face_and_coordinates() {
     assert!(found[2].is_empty() && found[3].is_empty());
 
     for shape in ["Box", "Sphere"] {
-        let settings = json!({"shape": shape, "width": 2, "height": 0.7, "divisions": 6});
+        let settings =
+            json!({"shape": shape, "width": 2, "height": 0.7, "depth": 1, "divisions": 6});
         let on = |edge: usize, t: f64| match edge {
             0 => [t, 0.],
             1 => [1., t],

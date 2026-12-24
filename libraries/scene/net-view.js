@@ -55,14 +55,13 @@ function pointer(ways, angle) {
   return times(tip, arm / length);
 }
 
-function ruler({ path, text }, scale, unit) {
-  const units = 10 ** ceil(log10(16 / scale)), end = 10 + units * scale, y = table.height - 11, ink = "#d8f0e0";
-  const [long, pixels] = [units, units * unit].map(n => instruments.formatNumber("default", n).text);
+function ruler({ path, text }, scale) {
+  const long = 10 ** ceil(log10(16 / scale)), end = 10 + long * scale, y = table.height - 11, ink = "#d8f0e0";
   path(`M10 ${y - 4}V${y + 4}M10 ${y}H${end}M${end} ${y - 4}V${y + 4}`, ink, 1.4);
-  text(end + 7, y + 4, `${long} ${units === 1 ? "unit" : "units"} = ${pixels} px`, ink, 12, "start");
+  text(end + 7, y + 4, instruments.formatNumber("default", long).text, ink, 12, "start");
 }
 
-export function mat({ preview, mesh, spot, angle, net, unit, sized, bare, held, fixed }) {
+export function mat({ preview, mesh, spot, angle, net, unit, bare, held, fixed }) {
   const { width, height } = table, faces = mesh?.faces, sheet = faces?.length ? arrange(faces) : null, { linear } = gp;
   const layer = paint => instruments.face(width, height, paint).absolute().left(0).top(0).size(width, height);
   const board = gp.div().sizeFull().relative().child(layer(p => {
@@ -96,7 +95,7 @@ export function mat({ preview, mesh, spot, angle, net, unit, sized, bare, held, 
         if (at) tag(p, at, id, id === spot?.face, ink + "c0", 11);
       });
       if (preview) p.veil({ ground: "#28594c" });
-      if (sized) ruler(p, sheet.scale, unit);
+      ruler(p, sheet.scale);
       if (tip) {
         p.rod(x, y, ...end, 3.4);
         draw.circle(...end, 5, { fill: fixed ? "#59666b" : "#6e1a12", shadow: p.cast(1.2) });

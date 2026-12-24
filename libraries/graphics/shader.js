@@ -54,11 +54,11 @@ export default {
     const main = lead?.type === "picture" ? lead.name : null, image = output("image");
     const size = instruments.sample(context, "size"), wired = ports.size.connected, first = pictures.map(({ name }) => ports[name].value).find(Boolean);
     const strip = instruments.bank("resize", [false, true], { labels: [instruments.extent(first), "Own size"] });
-    const face = () => size?.texture ? ui.labelValue("", instruments.extent(size)) : row(context, measure);
+    const face = () => size?.texture ? ui.readout(instruments.extent(size)) : row(context, measure);
     return [
       ui.ports(instruments.picturePanel(image, { fault: fault ?? undefined }), { ...main && { input: main }, output: "image" }),
       ...(main ? rest : inputs).map(field => ui.ports(row(context, field), { input: field.name })),
-      ...outputs.map(({ name }) => ui.ports(ui.labelValue("", instruments.extent(output(name))), { output: name })),
+      ...outputs.map(({ name }) => ui.ports(ui.readout(instruments.extent(output(name))), { output: name })),
       ui.ports(wired || !first ? face() : config.resize ? ui.column([strip, face()], { gap: "tight" }) : strip, { input: "size" }),
       page(),
     ];

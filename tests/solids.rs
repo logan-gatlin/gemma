@@ -1497,14 +1497,16 @@ async fn a_model_gives_the_same_parts_whatever_the_file_is_written_in() {
         let results = engine.compile(&graph).unwrap().run().unwrap();
         serde_json::from_str(results["parts"]["text"].as_str().unwrap()).unwrap()
     };
-    let first = json!([0, 0, 0, 1, 0, 0, 1, 1, 0]);
-    let whole = json!([0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 0, 0, 1, 1, 0, 0, 1, 0]);
+    let first = json!([0, 0, 0, 100, 0, 0, 100, 100, 0]);
+    let whole = json!([
+        0, 0, 0, 100, 0, 0, 100, 100, 0, 0, 0, 0, 100, 100, 0, 0, 100, 0
+    ]);
     let (up, uv, tint) = (
         json!([0, 0, 1]),
         json!([0, 0, 1, 0, 1, 1, 0, 0, 1, 1, 0, 1]),
         json!([0.5, 0, 1, 0.5]),
     );
-    let place = json!([[0, 2, 0], [-1, 0, 0], [0, 0, 1], [0, 0, 5]]);
+    let place = json!([[0, 2, 0], [-1, 0, 0], [0, 0, 1], [0, 0, 500]]);
     assert_eq!(
         read("quad.gltf"),
         json!([["Quad", whole, up, uv, null, tint, place]])
@@ -1599,7 +1601,7 @@ export default { outputs: { time: number() }, execute: () => ({ time: 1.5 }) }";
         serde_json::from_str(results["parts"]["text"].as_str().unwrap()).unwrap()
     };
     let (flat, up, tint) = (
-        json!([1, 0, 0, 2, 0, 0, 1, 1, 0]),
+        json!([100, 0, 0, 200, 0, 0, 100, 100, 0]),
         json!([0, 0, 1]),
         json!([1, 1, 1, 1]),
     );
@@ -1613,11 +1615,16 @@ export default { outputs: { time: number() }, execute: () => ({ time: 1.5 }) }";
                 null,
                 null,
                 tint,
-                [[0.707, 0.707, 0], [-0.707, 0.707, 0], [0, 0, 1], [1, 0, 0]]
+                [
+                    [0.707, 0.707, 0],
+                    [-0.707, 0.707, 0],
+                    [0, 0, 1],
+                    [100, 0, 0]
+                ]
             ],
             [
                 "Bent",
-                [1, 0, 0, 1.707, 0.707, 0, 0.293, 0.707, 0],
+                [100, 0, 0, 170.711, 70.711, 0, 29.289, 70.711, 0],
                 up,
                 null,
                 null,
@@ -1636,11 +1643,11 @@ export default { outputs: { time: number() }, execute: () => ({ time: 1.5 }) }";
                 null,
                 null,
                 tint,
-                [[0, 1, 0], [-1, 0, 0], [0, 0, 1], [1, 0, 0]]
+                [[0, 1, 0], [-1, 0, 0], [0, 0, 1], [100, 0, 0]]
             ],
             [
                 "Bent",
-                [1, 0, 0, 1, 1, 0, 0, 0, 0],
+                [100, 0, 0, 100, 100, 0, 0, 0, 0],
                 up,
                 null,
                 null,

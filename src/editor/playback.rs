@@ -1,4 +1,4 @@
-use super::{speaker::Speaker, trace};
+use super::{speaker::Speaker, trace, windows::Windows};
 use gemma::{Error, LiveGraph, Progress, devices::Devices};
 use std::{
     sync::{
@@ -28,6 +28,8 @@ pub(super) struct Status {
     pub position: f64,
     pub slow: bool,
     pub fault: Option<String>,
+    anchor: Instant,
+    origin: f64,
 }
 
 impl Status {
@@ -43,8 +45,41 @@ impl Status {
         self.running && self.fault.is_none()
     }
 
+    pub fn moves(&self) -> bool {
+        self.runs() && self.active
+    }
+
+    fn wall(&self, now: Instant) -> f64 {
+        let elapsed = if self.runs() {
+            now.saturating_duration_since(self.anchor).as_secs_f64() * self.rate
+        } else {
+            0.
+        };
+        (self.origin + elapsed).max(self.position)
+    }
+
+    fn shown(&self, now: Instant) -> f64 {
+        if self.active {
+            self.position
+        } else {
+            self.wall(now)
+        }
+    }
+
+    pub fn time(&self, now: Instant) -> String {
+        let digits = if self.runs() { 1 } else { 2 };
+        format!("{:.*} s", digits, self.shown(now))
+    }
+
+    pub fn next_time(&self, now: Instant) -> Option<Duration> {
+        let ticks = self.shown(now) * 10.;
+        let wait = ((ticks + 0.5).floor() + 0.5 - ticks) / (10. * self.rate);
+        (self.runs() && !self.active).then(|| Duration::from_secs_f64(wait))
+    }
+
     pub fn looks_like(&self, other: &Self) -> bool {
         self.running == other.running
+            && self.active == other.active
             && self.rate == other.rate
             && self.slow == other.slow
             && self.fault == other.fault
@@ -63,6 +98,8 @@ impl Default for Status {
             position: 0.,
             slow: false,
             fault: None,
+            anchor: Instant::now(),
+            origin: 0.,
         }
     }
 }
@@ -78,23 +115,24 @@ const SETTLE: Duration = Duration::from_secs(10);
 const OPENING: Duration = Duration::from_secs(1);
 const SUSTAINED: Duration = Duration::from_secs(3);
 const RESULTS: Duration = Duration::from_millis(16);
+const AGAIN: Duration = Duration::from_secs(1);
 
 pub(super) struct Playback {
     pub status: Status,
     pub progress: Progress,
     pub held: bool,
     opening: bool,
+    pub alone: bool,
     seen: Instant,
     window: Duration,
     slice: Duration,
-    anchor: Instant,
-    origin: f64,
     measurement: (Instant, f64),
     slow_since: Option<Instant>,
     trust: Duration,
     aimed: Instant,
     speaker: Speaker,
     pub devices: Option<Devices>,
+    pub windows: Windows,
     pub walked: Arc<AtomicU64>,
 }
 
@@ -119,21 +157,24 @@ impl Playback {
 
     fn with_status(now: Instant, status: Status) -> Self {
         Self {
-            status,
+            status: Status {
+                anchor: now,
+                ..status
+            },
             progress: Progress::default(),
             held: false,
             opening: false,
+            alone: false,
             seen: now,
             window: WINDOW,
             slice: WINDOW,
-            anchor: now,
-            origin: 0.,
             measurement: (now, 0.),
             slow_since: None,
             trust: Duration::ZERO,
             aimed: now,
             speaker: Speaker::default(),
             devices: None,
+            windows: Windows::default(),
             walked: Arc::default(),
         }
     }
@@ -173,7 +214,7 @@ impl Playback {
     fn speak(&mut self, live: &mut LiveGraph) {
         self.tend(live);
         if !self.held {
-            let (anchor, origin, rate) = (self.anchor, self.origin, self.status.rate);
+            let (anchor, origin, rate) = (self.status.anchor, self.status.origin, self.status.rate);
             self.speaker.follow(live, &self.status, |time| {
                 let after = Duration::from_secs_f64((time - origin).abs() / rate);
                 if time < origin {
@@ -186,12 +227,7 @@ impl Playback {
     }
 
     fn wall_position(&self, now: Instant) -> f64 {
-        let elapsed = if self.status.runs() {
-            now.saturating_duration_since(self.anchor).as_secs_f64() * self.status.rate
-        } else {
-            0.
-        };
-        (self.origin + elapsed).max(self.progress.time)
+        self.status.wall(now)
     }
 
     fn asleep(&self) -> bool {
@@ -275,7 +311,7 @@ impl Playback {
             } else if late > MISSED && trust >= PROVEN {
                 leap = true;
             } else {
-                (self.origin, self.anchor) = (end, now);
+                (self.status.origin, self.status.anchor) = (end, now);
             }
         } else {
             self.trust = (self.trust + since).min(TRUST);
@@ -284,8 +320,12 @@ impl Playback {
     }
 
     pub fn sleep_until_look(&self, now: Instant) -> Option<Duration> {
+        if self.status.fault.is_some() {
+            let since = now.saturating_duration_since(self.seen);
+            return self.alone.then(|| AGAIN.saturating_sub(since));
+        }
         let paused = !self.status.running;
-        if self.held || self.status.fault.is_some() || !paused && self.progress.next.is_some() {
+        if self.held || !paused && self.progress.next.is_some() {
             return None;
         }
         let results = (paused && self.progress.running > 0).then_some(RESULTS);
@@ -297,9 +337,9 @@ impl Playback {
     }
 
     fn anchor(&mut self, now: Instant, position: f64) {
-        self.anchor = now;
+        self.status.anchor = now;
         self.aimed = now;
-        self.origin = position;
+        self.status.origin = position;
         self.measurement = (now, position);
         self.slow_since = None;
         self.status.slow = false;
@@ -355,6 +395,10 @@ impl Playback {
     }
 
     pub fn fault(&mut self, error: String) {
+        if self.alone {
+            eprintln!("gemma play: {error}");
+        }
+        self.seen = Instant::now();
         self.status.fault = Some(trace::message(&error).to_owned());
         self.speaker.rest();
         if let Some(devices) = &self.devices {
@@ -442,7 +486,11 @@ impl Playback {
 
     pub fn advance(&mut self, live: &mut LiveGraph, target: Duration) -> Result<bool, String> {
         if self.held || self.status.fault.is_some() {
-            return Ok(false);
+            let now = Instant::now();
+            if self.sleep_until_look(now) != Some(Duration::ZERO) {
+                return Ok(false);
+            }
+            return self.command(live, Command::Reset, now).map(|()| true);
         }
         self.touch(live)?;
         let dispatch = Instant::now();
@@ -537,10 +585,34 @@ mod tests {
             clock.fault("Broken".into());
             let later = start + Duration::from_secs(1);
             assert!(!clock.due(later) && clock.target(later).is_zero());
+            assert_eq!(clock.sleep_until_look(later), None);
+            clock.alone = true;
+            assert!(
+                clock
+                    .sleep_until_look(start)
+                    .is_some_and(|wait| wait > AGAIN / 2)
+            );
+            assert_eq!(clock.sleep_until_look(later + AGAIN), Some(Duration::ZERO));
+            clock.alone = false;
             clock.restart(later);
             clock.observe(later, tick(0., 0.01));
             assert_eq!(clock.sleep_until_next(later).is_some(), running);
         }
+    }
+
+    #[test]
+    fn the_shown_time_goes_on_while_nothing_happens() {
+        let start = Instant::now();
+        let mut status = single(start).status;
+        status.rate = 2.;
+        let mut now = start + Duration::from_millis(1);
+        for shown in ["0.0 s", "0.1 s", "0.2 s", "0.3 s"] {
+            assert_eq!(status.time(now), shown);
+            now += status.next_time(now).unwrap() + Duration::from_micros(1);
+        }
+        assert!(now < start + Duration::from_millis(180));
+        status.active = true;
+        assert_eq!(status.time(now), "0.0 s");
     }
 
     fn beat(tick: u64, hz: f64, reached: bool) -> Progress {
@@ -603,8 +675,8 @@ mod tests {
         }
 
         fn elapsed(&self) -> f64 {
-            (self.now - self.clock.anchor).as_secs_f64()
-                + (self.clock.origin + self.lost) / self.clock.status.rate
+            (self.now - self.clock.status.anchor).as_secs_f64()
+                + (self.clock.status.origin + self.lost) / self.clock.status.rate
         }
 
         fn hang(&mut self, seconds: f64) {

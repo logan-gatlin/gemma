@@ -144,27 +144,15 @@ impl Take {
     }
 }
 
-pub enum Role {
-    Editor,
-    Film(Vec<Scene>),
-    Exit(i32),
-}
-
-pub fn role() -> Role {
-    let mut args = env::args().skip(1);
-    if args.next().as_deref() != Some("shot") {
-        return Role::Editor;
-    }
+pub fn command(args: impl Iterator<Item = String>) -> Result<Vec<Scene>, i32> {
     let args: Vec<_> = args.collect();
     if args.first().is_some_and(|arg| arg == FILM) {
         let scenes = std::io::stdin().lines().map_while(Result::ok);
-        return Role::Film(
-            scenes
-                .map(|line| serde_json::from_str(&line).expect("a scene from gemma shot"))
-                .collect(),
-        );
+        return Ok(scenes
+            .map(|line| serde_json::from_str(&line).expect("a scene from gemma shot"))
+            .collect());
     }
-    Role::Exit(match run(args) {
+    Err(match run(args) {
         Ok(true) => 0,
         Ok(false) => 1,
         Err(error) => {

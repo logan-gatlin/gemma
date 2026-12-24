@@ -1,0 +1,30 @@
+use std::{
+    fs::File,
+    io::{Read, Result, Seek, SeekFrom},
+    path::Path,
+};
+use tempfile::{Builder, NamedTempFile};
+
+pub fn make() -> Result<NamedTempFile> {
+    let memory = Path::new("/dev/shm");
+    let mut name = Builder::new();
+    name.prefix("gemma-");
+    if memory.is_dir() {
+        name.tempfile_in(memory)
+    } else {
+        name.tempfile()
+    }
+}
+
+pub fn open(path: &Path) -> Result<File> {
+    let file = File::options().read(true).write(true).open(path)?;
+    std::fs::remove_file(path)?;
+    Ok(file)
+}
+
+pub fn read(mut file: &File, at: u64, size: usize) -> Result<Vec<u8>> {
+    let mut bytes = vec![0; size];
+    file.seek(SeekFrom::Start(at))?;
+    file.read_exact(&mut bytes)?;
+    Ok(bytes)
+}

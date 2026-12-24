@@ -22,13 +22,16 @@ function goods() {
     return name[0].toUpperCase() + name.slice(1);
   }
 
+  const signs = { "\n": "↵", "\t": "⇥", " ": "␣" };
+  const legible = text => (text.length > 600 ? text.slice(0, 300) + text.slice(-300) : text).replaceAll(/\r\n?/g, "\n").replaceAll(/[\n\t]|^ +| +$/g, blanks => signs[blanks[0]].repeat(blanks.length))
+    .replaceAll(/[\u0000-\u001f\ufffe\uffff]/gu, "�").toWellFormed();
+
   function caption(value, { digits = 3, bare = false, letters = 5, whole = letters, shape } = {}) {
     if (value == null) return "—";
     if (typeof value === "boolean") return value ? "True" : "False";
     if (typeof value === "number") return figure(value, digits, bare, whole);
     if (typeof value === "string") {
-      const chars = Array.from(value.slice(0, 2 * (letters + 1)).replace(/\r\n?|\n/gu, "¶").replaceAll("\t", " ")
-        .replace(/[\u0000-\u001f\ufffe\uffff]/gu, "�").toWellFormed());
+      const chars = Array.from(legible(value));
       return chars.slice(0, letters).join("") + (chars.length > letters ? "…" : "") || "“”";
     }
     const roomy = letters > 24, part = value => caption(value, { digits, bare, whole, letters: 12 });
@@ -143,5 +146,5 @@ function goods() {
     }).overflowHidden();
   }
 
-  return { caption, measure, chipWidth, heard, ripple, tray, on };
+  return { caption, legible, measure, chipWidth, heard, ripple, tray, on };
 }

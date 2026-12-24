@@ -22,7 +22,7 @@ use pipewire::{
     sys::pw_buffer,
 };
 use serde_json::json;
-use std::{cell::RefCell, os::unix::fs::FileExt, path::Path, ptr::null_mut, rc::Rc, slice};
+use std::{cell::RefCell, os::unix::fs::FileExt, ptr::null_mut, rc::Rc, slice};
 use tempfile::NamedTempFile;
 use zune_core::{bytestream::ZCursor, colorspace::ColorSpace, options::DecoderOptions};
 use zune_jpeg::JpegDecoder;
@@ -191,19 +191,7 @@ impl Sight {
         let mut news = json!({ "picture": true });
         let (ring, known) = match self.ring.take() {
             Some(ring) if ring.1 >= size && ring.1 <= size * 4 => (ring, true),
-            _ => {
-                let memory = Path::new("/dev/shm");
-                let folder = if memory.is_dir() {
-                    memory.to_owned()
-                } else {
-                    std::env::temp_dir()
-                };
-                let mut name = tempfile::Builder::new();
-                (
-                    (name.prefix("gemma-live-").tempfile_in(folder)?, size),
-                    false,
-                )
-            }
+            _ => ((gemma_shared::make()?, size), false),
         };
         let (ring, size) = self.ring.insert(ring);
         let size = *size;

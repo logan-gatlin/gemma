@@ -1,6 +1,6 @@
 use super::*;
 use crate::editor::{
-    files::Operation,
+    files::{Operation, Outcome},
     projects::{self, home},
     view::{menu::Whose, stash::Thing},
 };
@@ -96,7 +96,7 @@ impl Editor {
         self.file_bar.update(cx, |bar, cx| {
             let asks = bar.flow.open();
             if asks {
-                bar.flow.mark_next(back);
+                bar.flow.press(if back { "left" } else { "right" });
                 cx.notify();
             }
             asks
@@ -117,9 +117,10 @@ impl Editor {
         self.file_bar
             .update(cx, |bar, _| bar.update(status, window));
         match outcome {
-            Some(outcome) if outcome.operation == Operation::Rename => {
-                self.retitled(outcome.result, window, cx);
-            }
+            Some(Outcome {
+                operation: Operation::Rename(former),
+                result,
+            }) => self.retitled(former, result, window, cx),
             Some(outcome) => self.file_bar.update(cx, |bar, cx| {
                 bar.answer(outcome.result.map(drop), window, cx);
             }),
@@ -136,17 +137,23 @@ impl Editor {
         if self.file().map(projects::title).as_ref() == Some(&name) {
             return self.shut_popup(window, cx);
         }
-        self.rename_file(name, cx);
+        self.rename_file(name, true, cx);
     }
 
     fn retitled(
         &mut self,
+        former: Option<String>,
         result: Result<PathBuf, Failure>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         match result {
             Ok(project) => {
+                let title = projects::title(&project);
+                match former {
+                    Some(former) => self.record_title(former, title),
+                    None => self.say(None, format!("The project is called {title} again."), cx),
+                }
                 self.gallery
                     .update(cx, |gallery, _| gallery.keep_mark(project));
                 self.look_again(cx);

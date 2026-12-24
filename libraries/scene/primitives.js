@@ -111,4 +111,4 @@ export function surfaceOf(shape, size, divisions) {
   return remember(recent, JSON.stringify(settings), () => build(...settings));
 }
 
-export const previewBox = () => surfaceOf("Box", [1, 1, 1], 1);
+export const previewBox = () => surfaceOf("Box", [100, 100, 100], 1);

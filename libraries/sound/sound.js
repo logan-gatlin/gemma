@@ -48,7 +48,7 @@ export default {
   lasts: "length",
   labels: { inputs: { path: "File", position: "Time" } },
   execute({ inputs: { path, position, loop }, connected, openSound, report }) {
-    if (!path) return null;
+    if (!path?.trim()) return null;
     const file = openSound(path);
     if (!file) return null;
     report(file);
@@ -66,7 +66,7 @@ export default {
     const panel = tape(error, path ? report : null, position, loop);
     return [
       instruments.mount(ui.fixed(width, height, panel), { position: middle }, { sound: middle, length: height - 12 }),
-      instruments.fileLine(context, "path", { width, press: ui.file("path", kinds) }),
+      ui.textLine("path", { press: ui.file("path", kinds) }),
       instruments.bank("loop", [false, true], { labels: ["Once", "Loop"] }),
     ];
   },

@@ -9,7 +9,7 @@
           "id": "force",
           "kind": "@gemma/scene#force",
           "config": {
-            "source": "name Gravity;\ninput amount: vec3f = 0, -9.8, 0;\n\nfn push(p: Particle) -> vec3f {\n  return amount;\n}"
+            "source": "name Gravity;\ninput amount: vec3f = 0, -980, 0;\n\nfn push(p: Particle) -> vec3f {\n  return amount;\n}"
           }
         }
       ],

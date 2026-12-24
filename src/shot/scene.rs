@@ -1,5 +1,8 @@
 use super::{Options, file};
-use crate::editor::{OWN_NODES, own_kind};
+use crate::{
+    editor::{OWN_NODES, own_kind},
+    windows::Monitor,
+};
 use gemma::{Connection, Endpoint, Graph, Node, Project, Values};
 use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
@@ -21,6 +24,8 @@ pub struct Scene {
     pub lit: bool,
     pub at: f64,
     pub item: usize,
+    pub monitors: Vec<Monitor>,
+    pub open: Option<String>,
     pub zoom: f32,
     #[serde(skip)]
     pub module: Option<PathBuf>,
@@ -51,6 +56,8 @@ pub struct State {
     pub module: Option<PathBuf>,
     pub error: Option<String>,
     pub item: usize,
+    pub monitors: Vec<Monitor>,
+    pub open: Option<String>,
     #[serde(skip)]
     card: Option<&'static str>,
 }
@@ -286,6 +293,8 @@ impl Gallery {
                     lit: state.lit,
                     at,
                     item: state.item,
+                    monitors: state.monitors.clone(),
+                    open: state.open.clone(),
                     zoom: options.zoom.unwrap_or(2.),
                     module,
                     error: state.error.clone(),
@@ -334,7 +343,7 @@ impl Gallery {
         plan.graph.nodes.push(Node {
             id: SUBJECT.into(),
             kind: kind.into(),
-            config: state.config.clone(),
+            config: state.config.clone().into(),
             pinned_inputs: Default::default(),
             input_groups: Default::default(),
         });
@@ -407,7 +416,7 @@ impl Plan<'_> {
             self.graph.nodes.push(Node {
                 id: id.clone(),
                 kind: self.gallery.find(&feed.node)?.kind.clone(),
-                config: feed.config,
+                config: feed.config.into(),
                 pinned_inputs: Default::default(),
                 input_groups: Default::default(),
             });

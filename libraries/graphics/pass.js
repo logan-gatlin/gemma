@@ -267,9 +267,9 @@ class Picture {
     const { images = [], tables = [] } = this.recipe ?? {};
     return [...images.filter(Boolean), ...tables.filter(data => !data.brief)];
   }
-  ask(work, view, bytes) {
+  ask(work, view, bytes, to) {
     if (Atomics.load(signals, KIND) < 0) throw card.words(note);
-    const slot = slotOf(bytes);
+    const slot = to ? { ...slotOf(0), place: to.place(bytes) } : slotOf(bytes);
     batch.reads.push({ id: work.id, slot, ...view });
     return slot;
   }
@@ -327,13 +327,13 @@ class Picture {
     this.recipe = undefined;
     restless = true;
   }
-  glance(width, height, wait) {
+  glance(width, height, wait, to) {
     start();
     if (!wait && (!Atomics.load(signals, KIND) || sent - Atomics.load(signals, DONE) >= ahead)) return;
-    const work = plan(this), format = holdsNumbers(this.shape.format) ? this.shape.format : "rgba8";
+    const work = plan(this), format = to?.format ?? (holdsNumbers(this.shape.format) ? this.shape.format : "rgba8");
     commit(work);
-    const view = { width, height, format }, slot = this.ask(work, view, weigh(view));
-    return { take: wait => this.take(work, view, slot, wait) };
+    const view = { width, height, format }, slot = this.ask(work, view, weigh(view), to);
+    return { place: slot.place, done: () => !!Atomics.load(slot.cells, 0), take: wait => this.take(work, view, slot, wait) };
   }
   take(work, view, slot, wait) {
     if (wait) flush();
@@ -345,6 +345,7 @@ class Picture {
       throw error;
     }
     trust(work);
+    if (slot.place) return { ...view, data: slot.place };
     const { buffer, byteOffset, length } = slot.data;
     return { ...view, data: holdsNumbers(view.format) ? new Float32Array(buffer, byteOffset, length / 4) : slot.data };
   }
@@ -402,6 +403,8 @@ export function onTheirWay(handles) {
   }
   return waits;
 }
+
+export const remoteOf = handle => pictureOf(handle);
 
 export const order = (handle, format = handle.texture.format) => pictureOf(handle).fetch(format);
 

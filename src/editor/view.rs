@@ -24,7 +24,7 @@ mod strip;
 mod surface;
 mod wall;
 use super::{
-    display::{single_line, with_signs},
+    display::single_line,
     typing::Typing,
     wires::{Flow, Look, Trail},
     *,
@@ -929,6 +929,7 @@ impl Render for Editor {
             .as_ref()
             .and_then(|_| Duration::from_millis(250).checked_sub(self.port_entered.elapsed()));
         self.await_label(label_due, cx);
+        self.await_digits(now, cx);
         if wires.iter().any(Wire::shines) {
             self.animate_lights(cx);
         }
@@ -936,7 +937,7 @@ impl Render for Editor {
         let lights = self.painted(&wires);
         let cards = self.cards(viewport, ports, window, cx);
         let workspace = self.workspace(backdrop, lights, cards, moving, cx);
-        self.sample(visible);
+        self.sample(visible, cx);
         if !inspecting {
             self.inspector = None;
         }

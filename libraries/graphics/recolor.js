@@ -1,4 +1,4 @@
-import { color, gp, instruments, mediaError, role, texture, ui, variadic } from "@gemma/core";
+import { array, color, gp, instruments, literal, mediaError, role, texture, ui, union, variadic } from "@gemma/core";
 import { drop, places, rgba } from "./gradient.js";
 import { pass } from "./pass.js";
 import { bars, histogram } from "./tones.js";
@@ -17,7 +17,7 @@ const code = count => `fn draw(at: vec2f) -> vec4f {
 }`;
 const { abs, max, min, round } = Math;
 const plain = [[0, 0, 0, 1], [1, 1, 1, 1]];
-const inks = values => Object.keys(values).filter(name => /^color\d+$/.test(name));
+const inks = (values, connected) => Object.keys(values).filter(name => /^color\d+$/.test(name) && (values[name] !== null || connected.includes(name)));
 const strip = { width: 266, height: 76 }, room = { x: 14, y: 8, w: strip.width - 28, h: 38 }, bar = { y: 50, h: 15 };
 const reach = 12;
 
@@ -43,21 +43,21 @@ export default {
   icon: `<svg viewBox="0 0 18 18" fill="none">
     <path d="M3.5 15.5V11" stroke="#9d7bff" stroke-width="3.4"/><path d="M9 15.5V7" stroke="#ff8fa8" stroke-width="3.4"/><path d="M14.5 15.5V2.5" stroke="#ffd27a" stroke-width="3.4"/>
   </svg>`,
-  inputs: { image: texture(), color: role("optional", variadic(color())) },
+  inputs: { image: texture(), color: role("optional", variadic(color(), { items: "color", min: 0 })) },
   outputs: { image: texture() },
   labels: { inputs: { color: (i, count) => count === 1 ? "Color" : i === 0 ? "Dark" : i === count - 1 ? "Bright" : "Color " + i } },
-  config: { stops: {} },
-  validate: { stops: stops => !!stops && Object.values(stops).every(n => n >= 0 && n <= 1) },
-  execute({ inputs, config }) {
-    const { image } = inputs, shade = gradient(inks(inputs), inputs, config.stops);
+  config: { color: [], stops: {} },
+  validate: { color: array(union(color(), literal(null))), stops: stops => !!stops && Object.values(stops).every(n => n >= 0 && n <= 1) },
+  execute({ inputs, config, connected }) {
+    const { image } = inputs, shade = gradient(inks(inputs, connected), inputs, config.stops);
     if (!image || !shade) return null;
     const { width, height } = image.texture, { colors, stops } = shade;
     return { image: pass({ width, height, images: [image], code: code(colors.length),
       settings: { colors, stops: stops.map(stop => [stop]) } }) };
   },
   actions: {
-    slide({ start, inputs, from, dx, shift }) {
-      const shade = gradient(inks(inputs), inputs, start.stops);
+    slide({ start, inputs, connected, from, dx, shift }) {
+      const shade = gradient(inks(inputs, connected), inputs, start.stops);
       if (!dx || !(shade?.used.length > 1)) return {};
       const { used, stops } = shade, press = from.x * strip.width, away = stops.map(stop => abs(room.x + stop * room.w - press));
       const near = min(...away);
@@ -69,8 +69,8 @@ export default {
     },
   },
   display(context) {
-    const { ports, output, config } = context, image = ports.image.value, names = inks(ports);
-    const values = Object.fromEntries(names.map(name => [name, ports[name].value])), shade = gradient(names, values, config.stops);
+    const { ports, output, config } = context, image = ports.image.value, values = Object.fromEntries(Object.keys(ports).map(name => [name, ports[name].value]));
+    const connected = Object.keys(ports).filter(name => ports[name].connected), shade = gradient(inks(values, connected), values, config.stops);
     const counts = image && mediaError(image) === null ? histogram(image) : null, x = level => room.x + room.w * level;
     const beads = shade?.used.length > 1 ? shade.used.map((name, i) => ({ at: [x(shade.stops[i]), bar.y + bar.h / 2], color: shade.colors[i] })) : [];
     const face = instruments.face(strip.width, strip.height, p => {
@@ -101,10 +101,7 @@ export default {
     return [
       ui.ports(instruments.picturePanel(output("image")), { input: "image", output: "image" }),
       ui.fixed(strip.width, strip.height, face),
-      ui.column([
-        ...names.map(name => ui.ports(instruments.colorField(context, name, { width: strip.width }), { input: name })),
-        instruments.addInput("color"),
-      ]),
+      instruments.colorList(context, "color", { width: strip.width }),
     ];
   },
 };

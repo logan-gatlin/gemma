@@ -1,5 +1,3 @@
-import { resolve } from "node:path";
-import { fileURLToPath } from "node:url";
 import { endings, gp, input, instruments, number, string, ui } from "@gemma/core";
 import { heightOf, linesOf, print, sheet, width } from "./page.js";
 import { holdsKey, isAddress } from "./texts.js";
@@ -31,8 +29,6 @@ function ask(request) {
   });
 }
 
-const sourceOf = from => /^file:\/\//i.test(from) ? fileURLToPath(from) : isAddress(from) ? new URL(from).href : resolve(from);
-
 function clock(at, now) {
   const [day, today] = [new Date(at), new Date(now)], two = n => String(n).padStart(2, "0");
   const time = `${two(day.getHours())}:${two(day.getMinutes())}`;
@@ -47,8 +43,7 @@ export default {
   when: { every: { from: from => isAddress(from.trim()) } },
   async execute({ inputs: { from, every }, again, watchFile, againIn, report }) {
     if (!from?.trim()) return null;
-    const source = sourceOf(from.trim());
-    if (!isAddress(source)) watchFile(source);
+    const web = isAddress(from.trim()), source = web ? new URL(from).href : watchFile(from);
     const { text, next, ...state } = await ask({ source, every: every === null ? null : Math.max(1, every), again });
     if (next !== null) againIn(next);
     report(state);
@@ -77,7 +72,7 @@ export default {
     const face = gp.div().sizeFull().relative().child(paper.absolute().inset(0)).child(print(lines, height));
     return [
       instruments.mount(ui.fixed(width, height, face), {}, { text: glass / 2 }),
-      instruments.fileLine(context, "from", { width, hint: "File or https://…", press: web ? ui.again() : ui.file("from", kinds) }),
+      ui.textLine("from", { hint: "File or https://…", press: web ? ui.again() : ui.file("from", kinds) }),
       ...typed && holdsKey(from) ? [ui.fixed(width, 26, warning)] : [],
       ui.number("every", { format: "duration", min: 1 }),
     ];

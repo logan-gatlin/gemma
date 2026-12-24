@@ -238,7 +238,7 @@ fn graph(nodes: Value, wires: &[[&str; 4]]) -> Graph {
 #[tokio::test]
 async fn a_depth_map_hides_what_lies_behind_its_surfaces() {
     let mut engine = library().await;
-    for (tolerance, visible) in [(0., false), (0.7, false), (1.01, true)] {
+    for (tolerance, visible) in [(0., false), (70., false), (101., true)] {
         let graph = graph(
             json!([
                 {"id":"camera","kind":"camera"}, {"id":"balls","kind":"balls"},
@@ -273,9 +273,9 @@ async fn points_on_a_surface_are_visible_at_any_slope() {
     let ground: Vec<_> = (0..400)
         .map(|i| {
             [
-                f64::from(i % 20) * 0.37 - 1.5,
+                f64::from(i % 20) * 37. - 150.,
                 0.,
-                f64::from(i / 20) * 0.19 + 1.2,
+                f64::from(i / 20) * 19. + 120.,
             ]
         })
         .collect();
@@ -288,10 +288,10 @@ async fn points_on_a_surface_are_visible_at_any_slope() {
         )
     };
     for (lens, eye) in [
-        ("Perspective", json!([5, 4, 7])),
-        ("Perspective", json!([4, 0.4, 9])),
-        ("Orthographic", json!([5, 4, 7])),
-        ("Orthographic", json!([0, 9, 2])),
+        ("Perspective", json!([500, 400, 700])),
+        ("Perspective", json!([400, 40, 900])),
+        ("Orthographic", json!([500, 400, 700])),
+        ("Orthographic", json!([0, 900, 200])),
     ] {
         {
             let nodes = |points: Value, frame: Value| {
@@ -331,7 +331,7 @@ async fn points_on_a_surface_are_visible_at_any_slope() {
             };
             assert!(count(&free["visible"]) > 100, "{eye} {lens}");
             assert_eq!(seen, free, "{eye} {lens}");
-            let (seen, free) = run(lift(-0.6), same);
+            let (seen, free) = run(lift(-60.), same);
             assert!(count(&free["visible"]) > 100, "{eye} {lens}");
             assert_eq!(count(&seen["visible"]), 0, "{eye} {lens}");
             assert_eq!(
@@ -373,7 +373,7 @@ fn place(face: &Value, action: &str) -> [f64; 2] {
 async fn the_controls_follow_the_pointer_and_leave_cables_alone() {
     let engine = editor().await;
     let mut g = graph(
-        json!([{"id":"c","kind":"camera"}, {"id":"p","kind":"points","config":{"value":[[9,2,-3]]}}]),
+        json!([{"id":"c","kind":"camera"}, {"id":"p","kind":"points","config":{"value":[[900,200,-300]]}}]),
         &[],
     );
     let mut live = engine.live(&g).unwrap();
@@ -417,7 +417,7 @@ async fn the_controls_follow_the_pointer_and_leave_cables_alone() {
     let reach = patch["reach"].as_f64().unwrap();
     for axis in [0, 2] {
         let moved = patch["eye"][axis].as_f64().unwrap();
-        assert!(moved > 10. && moved <= reach, "{patch:?}");
+        assert!(moved > 1000. && moved <= reach, "{patch:?}");
     }
 
     g.nodes[0]
@@ -438,11 +438,11 @@ async fn the_controls_follow_the_pointer_and_leave_cables_alone() {
     let eye: [f64; 3] = serde_json::from_value(patch["eye"].clone()).unwrap();
     assert!(eye[1] > 6.99 && eye[0] > 1., "{eye:?}");
 
-    g.nodes[0].config.extend(values(json!({"eye":[0,0,300]})));
+    g.nodes[0].config.extend(values(json!({"eye":[0,0,30000]})));
     let (_, patch, _) = drag(&mut g, "closer", 0., 0.);
-    assert_eq!(patch["reach"], 500);
+    assert_eq!(patch["reach"], 50_000);
     let (_, patch, _) = drag(&mut g, "wider", 0., 0.);
-    assert_eq!(patch["reach"], 5000);
+    assert_eq!(patch["reach"], 500_000);
     g.nodes[0]
         .config
         .extend(values(json!({"eye":[0,0,3],"reach":5})));

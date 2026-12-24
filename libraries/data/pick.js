@@ -122,7 +122,7 @@ export default {
       const wrong = data === null ? null : trouble(data, pick), value = output(pick.port);
       const plate = instruments.face(width, strip - 3, p => {
         p.well(0, 0, width, strip - 3);
-        p.path(`M12 ${strip / 2 - 5.5}l8 8M20 ${strip / 2 - 5.5}l-8 8`, low, 1.8);
+        p.cross(16, strip / 2 - 1.5, low, 4);
         p.text(32, 17, route(pick.path, 12, width - 48), low, 12, "start", width - 42);
         if (!wrong && typeof value === "number") return p.number(value, { x: 32, y: 29.5, width: width - 42, align: "start", size: 14 });
         p.text(32, 34.5, wrong ?? values(value), wrong ? red : value === null ? dim : mint, 14, "start", width - 42);
