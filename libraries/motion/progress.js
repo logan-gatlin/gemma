@@ -32,7 +32,7 @@ export default {
   inputs: { duration: input(number(), 1), ...keys.inputs },
   outputs: { progress: number() },
   execute(context) {
-    const { inputs: { duration }, previous, tick, simulationHz, saveState } = context;
+    const { inputs: { duration }, previous, tick, simulationHz, saveState, rest } = context;
     const { held, pressed, reset } = keys.read(context), prior = previous?.state ?? null;
     let first = reset ? null : pressed || held && prior === null ? tick : prior;
     const length = duration === null ? Infinity : Math.max(1, duration * simulationHz);
@@ -45,6 +45,7 @@ export default {
       } else ran = length;
     }
     if (first !== prior) saveState(first);
+    if (first === null || duration === null || !held && ran === length) rest();
     return duration === null ? null : { progress: ran / length };
   },
   display: context => [

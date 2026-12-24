@@ -822,7 +822,7 @@ mod tests {
         assert_eq!(wire.from, port(&replacement, "value"));
         doc.delete(&HashSet::from([replacement])).unwrap();
         assert!(!doc.graph.connections.iter().any(|c| c.to == to));
-        assert!(doc.live.refresh(std::slice::from_ref(&window)).unwrap());
+        doc.live.refresh(std::slice::from_ref(&window)).unwrap();
         assert_eq!(doc.live.results()[&window]["value"], false);
     }
 

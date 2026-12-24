@@ -9,7 +9,8 @@ export default {
   inputs: { value: any(), trigger: role("required", input(boolean(), false)) },
   outputs: ({ shapes }) => ({ value: shapes.value }),
   labels: { outputs: { value: "Stored" } },
-  execute({ inputs, previous, rises }) {
+  execute({ inputs, previous, rises, rest }) {
+    rest();
     return { value: rises("trigger") ? inputs.value : previous?.outputs.value ?? null };
   },
   display: context => [instruments.sampler(context)],

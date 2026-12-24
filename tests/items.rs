@@ -29,6 +29,8 @@ const NODES: &[(&str, &str)] = &[
             saveState(seen);
             return { y: seen };
         }"),
+    ("idle", "stateful: true, inputs: { x: number() }, outputs: { y: number() },
+        execute({ inputs: { x }, rest }) { appendFileSync('log', x + ' '); if (x !== 5) rest(); return { y: x }; }"),
     ("strict", "inputs: { x: number() }, outputs: { y: number() },
         execute({ inputs: { x } }) { if (x < 0) throw Error('below zero: ' + x); return x === null ? null : { y: x }; }"),
     ("log", "inputs: { x: number(), by: input(number(), 1) }, outputs: { y: number() },
@@ -330,7 +332,7 @@ fn memory_belongs_to_a_position_or_to_an_id() {
         [
             json!([1, 2]),
             json!([2, 4, 3]),
-            Value::Null,
+            json!([2, 4, 3]),
             json!([3]),
             json!([4, 1])
         ]
@@ -382,6 +384,37 @@ fn a_node_reacts_when_one_of_its_lists_goes_and_comes_back() {
     assert_eq!(
         lab.ticks(3, "add", "y"),
         [json!([4, 6]), json!([null, null]), json!([4, 7])]
+    );
+}
+
+#[test]
+fn a_node_at_rest_runs_again_only_for_what_changed() {
+    let mut lab = Lab::new(
+        json!({"in": ["number", 1, 1, 5, 5, 5, 2, 2], "idle": "idle"}),
+        &["in.out > idle.x"],
+    );
+    lab.ticks(7, "idle", "y");
+    assert_eq!(lab.log(), "1 5 5 5 2 ");
+    let mut lab = Lab::new(
+        json!({"in": ["numbers", [1, 2], [1, 2], [1, 5], [1, 5], [3, 1], null, null], "idle": "idle"}),
+        &["in.out > idle.x"],
+    );
+    let seen = lab.ticks(7, "idle", "y");
+    assert_eq!(seen[3..5], [json!([1, 5]), json!([3, 1])]);
+    assert_eq!(seen[6], json!([null, null]));
+    assert_eq!(lab.log(), "1 2 5 5 3 1 null null ");
+}
+
+#[test]
+fn a_node_with_memory_goes_on_when_its_list_goes() {
+    let mut lab = Lab::new(
+        json!({"in": ["numbers", [3, 4], null], "later": "later"}),
+        &["in.out > later.x"],
+    );
+    let none = json!([null, null]);
+    assert_eq!(
+        lab.ticks(4, "later", "y"),
+        [none.clone(), none.clone(), json!([3, 4]), none]
     );
 }
 

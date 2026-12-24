@@ -55,28 +55,31 @@
     const { def, outputs: contract, config, signature } = step;
     const shared = Object.keys(step.fixed).filter(name => !ports.includes(name));
     const names = Object.keys(contract);
-    const keeps = def.remembers || def.delay !== undefined || depth + 1 < step.spread.length;
+    const lasts = def.remembers || def.delay !== undefined, keeps = lasts || depth + 1 < step.spread.length;
     return (inputs, clock, previous, draft) => {
       draft.inputs = inputs;
-      const old = previous?.state ?? null, count = countOf(step, ports, inputs);
-      if (count === undefined) {
+      const old = previous?.state ?? null, known = old?.count ?? 0;
+      const arrived = countOf(step, ports, inputs), count = arrived ?? (lasts ? known : 0);
+      if (!count && arrived === undefined) {
         draft.state = old && { ...old, by: null };
+        draft.rest = true;
         return emptyOutputs(contract);
       }
-      const ids = idsOf(ports, inputs, old?.ids), places = placesOf(ids, old), known = old?.count ?? 0;
+      const ids = arrived === undefined ? old.ids : idsOf(ports, inputs, old?.ids), places = placesOf(ids, old);
       const lists = ports.map(port => inputs[port]), before = ports.map(port => previous?.inputs[port] ?? null);
-      const reusable = !def.stateful && !draft.fresh && old?.by === signature &&
+      const reusable = !draft.fresh && old?.by === signature &&
         shared.every(name => sameValue(inputs[name], previous.inputs[name]));
       const columns = names.map(() => new Array(count)), past = names.map(name => previous?.outputs[name] ?? null);
-      const kept = keeps ? new Array(count) : null;
+      const kept = keeps ? new Array(count) : null, rests = def.stateful ? new Array(count) : null;
       const chosen = Math.min(picks[depth] ?? 0, count - 1);
       const faults = new Map(), earlier = new Map(old?.faults), base = { ...inputs };
 
       function reuse(i, place) {
-        if (!reusable || place < 0 || earlier.size && earlier.get(place) === "" && !faults.size) return false;
+        if (!reusable || place < 0 || rests && !old.rests[place] || earlier.size && earlier.get(place) === "" && !faults.size) return false;
         for (let k = 0; k < lists.length; k++) if (!matches(lists[k], i, before[k], place, sameValue)) return false;
         for (let k = 0; k < names.length; k++) columns[k][i] = at(past[k], place);
         if (keeps) kept[i] = old.items[place];
+        if (rests) rests[i] = true;
         if (earlier.size && earlier.has(place)) faults.set(i, earlier.get(place));
         return true;
       }
@@ -85,18 +88,20 @@
         for (const port of ports) values[port] = at(inputs[port], i);
         const last = keeps && place >= 0 ? old.items[place] : null;
         spot(depth, ids ? ids[i] : i);
-        return { inputs: values, last, state: last?.state ?? null, point: undefined, fault: undefined,
+        return { inputs: values, last, state: last?.state ?? null, point: undefined, fault: undefined, rest: false,
           loose: true, fresh: draft.fresh, signal: draft.signal, report: draft.report, waits: draft.waits };
       }
       function finish(i, one, value) {
         for (let k = 0; k < names.length; k++) columns[k][i] = value[names[k]];
         if (keeps) kept[i] = Object.freeze({ inputs: one.inputs, outputs: Object.freeze(value), config, state: one.state });
+        if (rests) rests[i] = one.rest && one.fault === undefined;
         if (one.fault !== undefined) faults.set(i, one.fault);
         if (one.point && i === chosen) draft.point = one.point;
       }
       function fail(i, one, error) {
         for (const column of columns) column[i] = null;
         if (keeps) kept[i] = one.last;
+        if (rests) rests[i] = false;
         faults.set(i, faults.size ? "" : trace(error));
       }
       function collect() {
@@ -104,7 +109,8 @@
           draft.fault = `Item ${i + 1} of ${count}: ${text}`;
           break;
         }
-        draft.state = { by: signature, ids, count, items: kept, faults: [...faults] };
+        draft.state = { by: signature, ids, count, items: kept, rests, faults: [...faults] };
+        draft.rest = !rests?.includes(false);
         const value = {};
         let same = past.length > 0;
         for (let k = 0; k < names.length; k++) {
@@ -196,27 +202,29 @@
       [name, restore(value[name], step.spread.length)])));
   }
 
-  const lengthOf = (ports, inputs) => ports.map(port => inputs[port]?.length).find(n => n !== undefined) ?? 0;
+  const lengthOf = (ports, inputs, state) => ports.map(port => inputs[port]?.length).find(n => n !== undefined) ??
+    (state && state.by !== null ? state.count : 0);
 
   const pickEach = (ports, values, i) =>
     ({ ...values, ...Object.fromEntries(ports.map(port => [port, at(values[port], i)])) });
 
-  function runs(step, inputs, count) {
-    return step.spread.reduce((runs, ports) => runs.flatMap(({ values, path }) =>
-      Array.from({ length: count(ports, values) }, (_, i) => ({ values: pickEach(ports, values, i), path: [...path, i] }))),
-    [{ values: inputs, path: [] }]);
+  function runs(step, inputs, count, node) {
+    return step.spread.reduce((runs, ports) => runs.flatMap(({ values, path, node }) =>
+      Array.from({ length: count(ports, values, node?.state) }, (_, i) =>
+        ({ values: pickEach(ports, values, i), path: [...path, i], node: node?.state?.items?.[i] }))),
+    [{ values: inputs, path: [], node }]);
   }
 
   const given = (step, values) => join(step.def, { ...values }, step.wired);
 
-  function everything(step, inputs, value, item) {
+  function everything(step, inputs, value, item, node) {
     const all = { at: item[0][0], inputs: {}, outputs: {} }, [ports, inner] = step.spread;
     const each = inner || step.def.all.some(name => step.def.compounds.get(name)?.inputs)
-      ? runs(step, inputs, lengthOf).map(({ values, path }) => ({ values: given(step, values), path })) : null;
+      ? runs(step, inputs, lengthOf, node).map(({ values, path }) => ({ values: given(step, values), path })) : null;
     if (each) all.at = Math.max(0, each.findIndex(({ path }) => path.every((i, depth) => i === item[depth][0])));
     for (const name of step.def.all) {
       if (Object.hasOwn(inputs, name)) all.inputs[name] = each ? gather(each.map(({ values }) => values[name]))
-        : ports.includes(name) ? inputs[name] ?? [] : gather(new Array(item[0][1]).fill(inputs[name]));
+        : ports.includes(name) ? inputs[name] ?? seal(new Array(item[0][1]).fill(null)) : gather(new Array(item[0][1]).fill(inputs[name]));
       if (value && Object.hasOwn(value, name)) all.outputs[name] = step.def.connect ? [value[name]]
         : each ? gather(each.map(({ path }) => path.reduce(at, value[name]))) : value[name] ?? [];
     }
@@ -224,10 +232,10 @@
   }
 
   function shown(step, inputs, value, node) {
-    const item = [], whole = [inputs, value];
+    const item = [], whole = [inputs, value], root = node;
     let values = inputs;
     step.spread.forEach((ports, depth) => {
-      const count = lengthOf(ports, values), i = Math.min(picks[depth] ?? 0, count - 1);
+      const count = lengthOf(ports, values, node?.state), i = Math.min(picks[depth] ?? 0, count - 1);
       const pick = list => at(list, i);
       item.push([Math.max(0, i), count]);
       values = pickEach(ports, values, i);
@@ -236,7 +244,7 @@
       node = node?.state?.items?.[i];
     });
     for (const name of step.parts) values[name] = mend(step, name, values[name]);
-    const all = step.def.all.length ? everything(step, ...whole, item) : undefined;
+    const all = step.def.all.length ? everything(step, ...whole, item, root) : undefined;
     return { inputs: join(step.def, values, step.wired), value, item, all, delayWindow: node?.state?.window };
   }
 

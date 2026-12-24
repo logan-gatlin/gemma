@@ -1,4 +1,4 @@
-import { any, array, input, instruments, isList, number, ui } from "@gemma/core";
+import { any, array, input, instruments, isList, number, ui, withGaps } from "@gemma/core";
 import { track } from "./track.js";
 
 const longest = 60, most = 1000;
@@ -11,7 +11,7 @@ function between(a, b, part) {
     return Number.isFinite(mixed) ? mixed : a;
   }
   if (a === null || b === null || typeof a !== "object" || typeof b !== "object") return a;
-  if (Array.isArray(a)) return a.length === b.length ? a.map((item, i) => between(item, b[i], part)) : a;
+  if (Array.isArray(a)) return a.length === b.length ? withGaps(a.map((item, i) => between(item, b[i], part))) : a;
   return Object.fromEntries(Object.entries(a).map(([key, item]) => [key, between(item, b[key] ?? null, part)]));
 }
 
@@ -28,9 +28,10 @@ export default {
     if (media(shapes.value)) throw "Trail keeps numbers, points and texts, not pictures, sounds or meshes.";
     return { trail: array(connected.includes("value") ? shapes.value : number()) };
   },
-  execute({ inputs: { value, duration, count }, previous, simulationHz, saveState }) {
+  execute({ inputs: { value, duration, count }, previous, simulationHz, saveState, rest }) {
     if (value === null || duration === null || count === null) {
       saveState(null);
+      rest();
       return null;
     }
     const span = Math.max(0, Math.min(longest, duration)) * simulationHz;

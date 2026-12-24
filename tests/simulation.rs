@@ -141,6 +141,51 @@ async fn feedback_reads_the_previous_tick_and_executes_once_in_either_node_order
 }
 
 #[tokio::test]
+async fn a_graph_whose_nodes_all_rest_sleeps_until_an_edit() {
+    let mut engine = library(&["delay", "previous"]).await;
+    for (kind, source) in [
+        ("limit", "export default { config: { top: 5 }, inputs: { x: number() }, outputs: { y: number() },
+            execute: ({ config: { top }, inputs: { x } }) => ({ y: Math.min((x ?? 0) + 1, top) }) }"),
+        ("ticks", "export default { stateful: true, inputs: { x: number() }, outputs: { at: number() },
+            execute({ tick, rest }) { rest(); return { at: tick }; } }"),
+    ] {
+        engine.register(kind, source).await.unwrap();
+    }
+    let mut g = graph(
+        json!([{"id":"limit","kind":"limit"}, {"id":"delay","kind":"delay","config":{"delay":0.001}},
+            {"id":"previous","kind":"previous"}, {"id":"ticks","kind":"ticks"}]),
+        &[
+            ("limit", "y", "delay", "value"),
+            ("delay", "value", "limit", "x"),
+            ("limit", "y", "previous", "value"),
+            ("previous", "value", "ticks", "x"),
+        ],
+    );
+    let ids = ["limit", "previous", "ticks"].map(String::from);
+    let mut live = engine.live(&g).unwrap();
+    let settle = |live: &mut gemma::LiveGraph, from: u64| {
+        let ticks =
+            (from..from + 50).take_while(|&at| live.advance_to(ms(at), 1).unwrap().next.is_some());
+        let last = from + ticks.count() as u64;
+        live.refresh_at(&ids, ms(last)).unwrap();
+        let results = live.results();
+        let seen = ["limit", "previous", "ticks"]
+            .map(|id| results[id].values().next().unwrap().as_u64().unwrap());
+        assert!(last < from + 50);
+        (last, seen)
+    };
+    let (asleep, seen) = settle(&mut live, 0);
+    assert_eq!(seen, [5, 4, 4]);
+    assert!(asleep < 10);
+    g.nodes[0].config.insert("top".into(), json!(7));
+    live.update(&g).unwrap();
+    let p = live.sleep_to(ms(1000)).unwrap();
+    assert_eq!((p.tick, p.steps, p.next), (Some(1000), 0, Some(1.001)));
+    let (_, seen) = settle(&mut live, 1001);
+    assert_eq!(seen, [7, 6, 1002]);
+}
+
+#[tokio::test]
 async fn each_feedback_path_needs_its_own_fixed_positive_delay() {
     let mut engine = library(&["delay", "number", "relay"]).await;
     engine

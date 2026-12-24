@@ -886,11 +886,15 @@ impl LiveGraph {
     }
 
     pub fn step(&mut self) -> Result<Progress, Error> {
-        self.advance_inner(None, 1)
+        self.advance_inner(None, 1, json!({}))
     }
 
     pub fn advance_to(&mut self, target: Duration, limit: usize) -> Result<Progress, Error> {
-        self.advance_inner(Some(target), limit)
+        self.advance_inner(Some(target), limit, json!({}))
+    }
+
+    pub fn sleep_to(&mut self, target: Duration) -> Result<Progress, Error> {
+        self.advance_inner(Some(target), 1, json!({"skip": true}))
     }
 
     pub fn play_to(&mut self, target: Duration, slice: Duration) -> Result<Progress, Error> {
@@ -957,14 +961,20 @@ impl LiveGraph {
         }
     }
 
-    fn advance_inner(&mut self, target: Option<Duration>, limit: usize) -> Result<Progress, Error> {
+    fn advance_inner(
+        &mut self,
+        target: Option<Duration>,
+        limit: usize,
+        mut options: serde_json::Value,
+    ) -> Result<Progress, Error> {
         if limit == 0 {
             return Err(Error::Execution(
                 "The simulation step budget must be positive".into(),
             ));
         }
         self.idle_requests = None;
-        let options = json!({"limit": limit, "awake": self.shows_clock()});
+        options["limit"] = json!(limit);
+        options["awake"] = json!(self.shows_clock());
         let result = self
             .engine
             .request(json!(["advance", target.map(|d| d.as_secs_f64()), options]))

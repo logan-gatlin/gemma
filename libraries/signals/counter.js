@@ -13,7 +13,8 @@ export default {
   inputs: { count: boolean(), reset: role("optional", input(boolean(), false)) },
   outputs: { value: number() },
   labels: { outputs: { value: "Total" } },
-  execute({ inputs, previous, rises }) {
+  execute({ inputs, previous, rises, rest }) {
+    rest();
     const count = previous?.outputs.value ?? 0;
     return { value: inputs.reset ? 0 : count + (rises("count") ? 1 : 0) };
   },

@@ -2,17 +2,20 @@ import { boolean, gp, instruments, number, ui, union } from "@gemma/core";
 
 export const followed = union(number(), boolean());
 
-export function follow({ inputs, previous, tick, simulationHz, saveState, recordTrace }, move) {
+export function follow({ inputs, previous, tick, simulationHz, saveState, recordTrace, rest }, move) {
   if (Object.values(inputs).includes(null)) {
     saveState(null);
+    rest();
     return null;
   }
   const target = Number(inputs.value), last = previous?.state;
   let state = last ? move(last, Number(previous.inputs.value) - target) : null;
-  if (!state || !Object.values(state).every(Number.isFinite)) state = { gap: 0, speed: 0 };
+  const least = 1e-12 * Math.max(1, Math.abs(target)), parts = Object.values(state ?? {});
+  if (!parts.every(Number.isFinite) || parts.every(n => Math.abs(n) < least)) state = { gap: 0, speed: 0 };
   const value = target + state.gap;
   const moving = !last || previous.inputs.value !== inputs.value || previous.outputs.value !== value;
   saveState({ ...state, moving });
+  if (!moving && !state.gap && !state.speed) rest();
   if (moving !== last?.moving || moving && tick % Math.max(1, Math.round(simulationHz / rate)) === 0) recordTrace(target, value);
   return { value };
 }

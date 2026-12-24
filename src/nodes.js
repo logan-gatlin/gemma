@@ -546,6 +546,7 @@
       copy = [];
       for (const item of value)
         copy.push(item === 0 ? 0 : isScalar(item) ? item : snapshot(item, path + "[" + copy.length + "]", ancestors));
+      if (lists.isHoled(value)) lists.mark(copy);
     } else {
       const kind = Object.getPrototypeOf(value)?.constructor;
       if (kind && kind !== Object) fail(path, "expected plain data, got " + (kind.name || "a class"));
@@ -1541,6 +1542,7 @@
       get delta() { return this[CLOCK].delta; },
       get simulationHz() { return this[CLOCK].simulationHz; },
       get ticksFor() { return seconds => ticksFor(seconds, this.simulationHz); },
+      get rest() { return () => { this[DRAFT].rest = true; }; },
       get recordTrace() {
         const scalar = n => Number.isFinite(n) || typeof n === "boolean" ? n : null;
         return (input, output) => { this[DRAFT].point = [this.tick / this.simulationHz, scalar(input), scalar(output)]; };
@@ -1811,7 +1813,7 @@
       return { raw, inputs, value: old?.value ?? emptyOutputs(step.outputs), error: old?.error, job: old?.job ?? { id: step.id } };
     const start = probe.on ? probe.now() : 0;
     const previous = old?.previous ?? null, spread = step.spread.length > 0;
-    const draft = { state: previous?.state ?? null };
+    const draft = { state: previous?.state ?? null, rest: false };
     if (spread) {
       draft.fresh = !!(old?.timed || step.media.timed || state.force);
       if (step.def.delay !== undefined) draft.waits = new Map();
@@ -1846,7 +1848,7 @@
       const passing = old?.passing?.until > tick ? old.passing : undefined;
       return {
         raw, inputs, value, delayTicks: spread ? undefined : delayTicks, waits: draft.waits, error: draft.fault ?? passing?.error, passing,
-        tick, timed: clocks.leave() || !!draft.timed, tracePoints, traced: items.picks,
+        tick, timed: clocks.leave() || !!draft.timed, tracePoints, traced: items.picks, rest: draft.rest,
         pending: step.def.delay === undefined ? undefined : value,
         previous: step.def.remembers || spread
           ? Object.freeze({ inputs, outputs: value, config: step.config, state: draft.state }) : null,

@@ -12,7 +12,8 @@ export default {
   inputs: { value: any() },
   outputs: ({ shapes }) => ({ value: shapes.value }),
   labels: { outputs: { value: "Previous" } },
-  execute({ previous, changed }) {
+  execute({ previous, changed, rest }) {
+    rest();
     return { value: changed("value") ? previous.inputs.value : previous?.outputs.value ?? null };
   },
   display: context => [instruments.memory(context)],

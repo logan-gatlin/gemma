@@ -127,9 +127,17 @@ impl Playback {
         (self.origin + elapsed).max(self.progress.time)
     }
 
+    fn asleep(&self) -> bool {
+        self.progress.tick.is_some() && self.progress.next.is_none()
+    }
+
     pub fn target(&self, now: Instant) -> Duration {
-        let next = self.progress.next.unwrap_or(self.progress.time);
-        Duration::from_secs_f64(self.wall_position(now).min(next))
+        let wall = self.wall_position(now);
+        Duration::from_secs_f64(if self.asleep() {
+            wall
+        } else {
+            wall.min(self.progress.next.unwrap_or(self.progress.time))
+        })
     }
 
     pub fn presentation_time(&self, now: Instant) -> Duration {
@@ -276,9 +284,9 @@ impl Playback {
             return Ok(());
         }
         self.held = false;
-        let settling = (self.progress.next.is_none()
-            && matches!(command, Command::Pause | Command::Play | Command::Rate(_)))
-        .then(|| self.wall_position(now));
+        if self.asleep() {
+            self.advance(live, self.target(now))?;
+        }
         match command {
             Command::Overflow => {
                 return Err("Simulation paused. Input queue full. Reset to resume.".into());
@@ -314,7 +322,7 @@ impl Playback {
                 self.observe(now, progress);
             }
         }
-        self.anchor(now, settling.unwrap_or(self.progress.time));
+        self.anchor(now, self.progress.time);
         if self.progress.tick.is_none() {
             self.advance(live, Duration::ZERO)?;
         }
@@ -327,7 +335,12 @@ impl Playback {
             return Ok(false);
         }
         let dispatch = Instant::now();
-        let progress = live.advance_to(target, 1).map_err(|e| e.to_string())?;
+        let progress = if self.asleep() {
+            live.sleep_to(target)
+        } else {
+            live.advance_to(target, 1)
+        };
+        let progress = progress.map_err(|e| e.to_string())?;
         self.observe(dispatch, progress);
         self.speak(live);
         Ok(progress.steps > 0 || progress.io_changed)
@@ -485,22 +498,27 @@ mod tests {
     }
 
     #[test]
-    fn a_sleeping_graph_has_no_wall_time_to_catch_up() {
+    fn a_sleeping_graph_wakes_at_the_present_time() {
         let start = Instant::now();
         let mut clock = single(start);
+        clock.observe(
+            start,
+            Progress {
+                tick: Some(0),
+                ..Default::default()
+            },
+        );
         for ms in [10, 40, 75, 100] {
             let submitted = start + Duration::from_millis(ms);
             let dispatch = start + Duration::from_millis(ms + 500);
             let position = clock.target(submitted);
-            assert_eq!(position, Duration::ZERO);
-            assert_eq!(
-                clock.presentation_time(submitted),
-                Duration::from_millis(ms)
-            );
+            assert_eq!(position, Duration::from_millis(ms));
+            assert_eq!(clock.presentation_time(submitted), position);
             clock.observe(
                 dispatch,
                 Progress {
                     time: position.as_secs_f64(),
+                    tick: Some(ms),
                     ..Default::default()
                 },
             );

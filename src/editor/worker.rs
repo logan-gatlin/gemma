@@ -765,7 +765,7 @@ fn serve(
                 clock.restart(Instant::now());
             }
             structural_layout |= evaluate_plan;
-            let at = Duration::from_secs_f64(clock.progress.time);
+            let at = clock.target(Instant::now());
             if let Err(error) = clock.advance(&mut doc.live, at) {
                 clock.fault(error);
             }
@@ -4229,7 +4229,7 @@ mod tests {
             worker.dispatch_controls();
             let reply = match ack.take() {
                 Some(event) => event,
-                None => next(&mut events).await,
+                None => next_from_graph(&mut worker, &mut events).await,
             };
             worker.receive(reply).unwrap();
             assert_eq!(worker.snapshot.interfaces["n"].config["duration"], expected);

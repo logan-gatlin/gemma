@@ -109,7 +109,7 @@
     delays.deliver(clock.tick, samples);
     run(steps, samples, step => {
       const old = samples.get(step.id);
-      const always = step.def.stateful || (force && !step.def.background);
+      const always = (step.def.stateful && !old?.rest) || (force && !step.def.background);
       if (!always && !changed(step, samples, clock.tick, old)) return;
       const preview = !always && !step.storage && previews?.get(step.id);
       if (preview && !changed(step, samples, clock.tick, preview)) {
@@ -249,7 +249,7 @@
 
     continuous(groups, samples) {
       return groups.some(group => group.some(({ id, def, timeout, media }) => timeout ? timeout.waiting
-        : def.stateful || !!def.connect || media.timed || !!samples.get(id)?.timed || !!samples.get(id)?.passing ||
+        : def.stateful && !samples.get(id)?.rest || !!def.connect || media.timed || !!samples.get(id)?.timed || !!samples.get(id)?.passing ||
           def.speaker !== undefined && samples.get(id)?.value?.[def.speaker] != null));
     }
 
@@ -259,7 +259,7 @@
       return state.observed.get(id);
     }
 
-    advance(seconds, { requested, strict = false, limit = Infinity,
+    advance(seconds, { requested, strict = false, limit = Infinity, skip = false,
       observe = false, awake = false, incoming, committed } = {}) {
       const { hz } = this;
       const nextTick = this.state.tick + 1;
@@ -269,6 +269,7 @@
       if (target < base.tick)
         throw RangeError("Simulation time cannot move backwards. Reset before seeking.");
       const state = { ...base, samples: new Map(base.samples), delays: new DelayQueue(base.delays) };
+      if (skip) state.tick = Math.max(state.tick, target);
       const groups = this.demand(requested);
       const running = observe ? this.history : groups;
       const order = running.flat();

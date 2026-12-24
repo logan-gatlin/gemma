@@ -11,10 +11,11 @@ export default {
   outputs: { value: boolean(), remaining: number() },
   labels: { inputs: { ring: "Ring duration" }, outputs: { value: "Ringing", remaining: "Time left" } },
   execute(context) {
-    const { inputs: { duration, ring }, previous, tick, simulationHz, ticksFor, saveState } = context;
+    const { inputs: { duration, ring }, previous, tick, simulationHz, ticksFor, saveState, rest } = context;
     const { held, pressed, reset } = keys.read(context), prior = previous?.state ?? { due: null, until: 0 };
     if (reset) {
       if (previous?.state) saveState(null);
+      rest();
       return { value: false, remaining: null };
     }
     let { due, until } = prior, ended = due === tick;
@@ -25,6 +26,7 @@ export default {
     }
     if (ended && ring !== null) until = Math.max(until, tick + Math.max(1, ticksFor(ring)));
     if (due !== prior.due || until !== prior.until) saveState({ due, until });
+    if (due === null && tick >= until) rest();
     return { value: tick < until, remaining: due === null ? null : (due - tick) / simulationHz };
   },
   display: context => [
