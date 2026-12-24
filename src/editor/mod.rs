@@ -593,7 +593,11 @@ impl Editor {
                 Reply::Scrub(..) => Change::Cards(HashSet::new()),
                 _ => Change::All,
             };
+            let disk = matches!(reply, Reply::Disk(..));
             let _ = self.worker.receive(reply);
+            if disk {
+                self.picture_later(cx);
+            }
             return match change {
                 Change::Cards(_) => {
                     Change::Cards(self.worker.scrubbed().cloned().into_iter().collect())

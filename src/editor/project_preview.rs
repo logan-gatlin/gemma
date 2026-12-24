@@ -156,12 +156,12 @@ impl Editor {
                     let changed = editor.album.changed.as_ref();
                     let early = changed.is_some_and(|at| at.elapsed() < REST);
                     if early || editor.controls.busy() || editor.drag.is_some() {
-                        return None;
+                        return Some(None);
                     }
                     editor.album.changed = None;
-                    editor.keep_picture(store.clone())
+                    editor.keep_picture(store.clone()).map(Some)
                 });
-                let Ok(keep) = keep else { return };
+                let Ok(Some(keep)) = keep else { break };
                 let Some(keep) = keep else { continue };
                 let kept = cx.background_executor().spawn(async move { keep() }).await;
                 let changed = editor.update(cx, |editor, _| editor.album.changed.is_some());
