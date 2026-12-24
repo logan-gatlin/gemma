@@ -1,7 +1,7 @@
 import { createTexture, light, transforms } from "@gemma/core";
 import { scaleAt } from "./view.js";
 import { previews } from "./preview.js";
-import { compute } from "./pass.js";
+import { compute } from "@gemma/graphics/pass.js";
 import { materials } from "./artwork.js";
 import { gpuFrame } from "./wgsl.js";
 import { standard } from "./shapes.js";

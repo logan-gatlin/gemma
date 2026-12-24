@@ -6,11 +6,7 @@
     ".": "./view.js",
     "./surface.js": "./surface.js",
     "./layouts.js": "./layouts.js",
-    "./attachment.js": "./attachment.js",
-    "./pass.js": "./pass.js"
-  },
-  "optionalDependencies": {
-    "webgpu": "0.6.2"
+    "./attachment.js": "./attachment.js"
   },
   "peerDependencies": {
     "@gemma/core": "^0.1.0",
@@ -34,9 +30,6 @@
     "nodes": {
       "light": "./light.js",
       "surface-shader": "./surface-shader.js",
-      "image-pass": "./image-pass.js",
-      "tone-map": "./tone-map.js",
-      "frame-pass": "./frame-pass.js",
       "motion-map": "./motion-map.js",
       "deform": "./deform.js",
       "material": "./material.js",

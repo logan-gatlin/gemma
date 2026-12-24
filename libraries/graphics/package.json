@@ -4,7 +4,11 @@
   "type": "module",
   "exports": {
     ".": "./index.js",
-    "./board.js": "./board.js"
+    "./board.js": "./board.js",
+    "./pass.js": "./pass.js"
+  },
+  "optionalDependencies": {
+    "webgpu": "0.6.2"
   },
   "peerDependencies": {
     "@gemma/core": "^0.1.0"
@@ -25,6 +29,9 @@
       "mask": "./mask.js",
       "remove-background": "./remove-background.js",
       "refine-edge": "./refine-edge.js",
+      "image-pass": "./image-pass.js",
+      "frame-pass": "./frame-pass.js",
+      "tone-map": "./tone-map.js",
       "shape": "./shape.js",
       "path": "./path.js",
       "paint": "./paint.js",

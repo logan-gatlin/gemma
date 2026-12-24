@@ -1,5 +1,5 @@
 import { createTexture, readBuffer } from "@gemma/core";
-import { compute } from "./pass.js";
+import { compute } from "@gemma/graphics/pass.js";
 
 const most = 256;
 const extrema = `@group(0) @binding(0) var<storage, read> far: f32;

@@ -8,14 +8,14 @@ use std::{
 };
 
 const FLAT: &str = "
-    import { pass } from 'ROOT/libraries/scene/pass.js';
+    import { pass } from 'ROOT/libraries/graphics/pass.js';
     export default {
         config: { color: [0, 0, 0, 1], size: [4, 2], deep: false }, outputs: { image: texture() },
         execute: ({ config: { color, size: [width, height], deep } }) => ({ image: pass({ width, height, deep,
             settings: { color }, code: 'fn draw(at: vec2f) -> vec4f { return settings.color; }' }) }),
     };";
 const SUM: &str = "
-    import { pass } from 'ROOT/libraries/scene/pass.js';
+    import { pass } from 'ROOT/libraries/graphics/pass.js';
     export default {
         inputs: { a: texture(), b: texture() }, outputs: { image: texture() },
         execute({ inputs: { a, b } }) {
@@ -25,7 +25,7 @@ const SUM: &str = "
         },
     };";
 const SCALE: &str = "
-    import { pass } from 'ROOT/libraries/scene/pass.js';
+    import { pass } from 'ROOT/libraries/graphics/pass.js';
     export default {
         config: { factor: 1 }, inputs: { image: texture() }, outputs: { image: texture() },
         execute({ config: { factor }, inputs: { image } }) {
@@ -57,7 +57,7 @@ const ANSWERS: &str = "export default {
     },
 };";
 const TRAIL: &str = "
-    import { budget, pass } from 'ROOT/libraries/scene/pass.js';
+    import { budget, pass } from 'ROOT/libraries/graphics/pass.js';
     budget.card = 8 * 1024 * 1024;
     export default {
         stateful: true, outputs: { image: texture(), taken: number() },
@@ -92,7 +92,7 @@ const READER: &str = "export default {
     async execute({ inputs: { image } }) { return { text: readBuffer(image).slice(0, 4).join() }; },
 };";
 const TORN: &str = "
-    import { pass } from 'ROOT/libraries/scene/pass.js';
+    import { pass } from 'ROOT/libraries/graphics/pass.js';
     export default {
         outputs: { image: texture() },
         execute: () => ({ image: pass({ width: 4, height: 2, code: 'fn draw(at: vec2f) -> vec4f { return torn; }' }) }),

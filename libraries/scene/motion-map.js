@@ -1,6 +1,6 @@
 import { boolean, instruments, role, texture, transforms, ui } from "@gemma/core";
 import { thingsShape } from "./shapes.js";
-import { compute, levelsOf } from "./pass.js";
+import { compute, levelsOf } from "@gemma/graphics/pass.js";
 import { cameraShape, mapFits, scaleAt } from "./view.js";
 
 const code = `struct View {

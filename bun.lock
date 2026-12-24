@@ -31,6 +31,9 @@
     "libraries/graphics": {
       "name": "@gemma/graphics",
       "version": "0.1.0",
+      "optionalDependencies": {
+        "webgpu": "0.6.2",
+      },
       "peerDependencies": {
         "@gemma/core": "^0.1.0",
       },
@@ -61,9 +64,6 @@
     "libraries/scene": {
       "name": "@gemma/scene",
       "version": "0.1.0",
-      "optionalDependencies": {
-        "webgpu": "0.6.2",
-      },
       "peerDependencies": {
         "@gemma/core": "^0.1.0",
         "@gemma/graphics": "^0.1.0",

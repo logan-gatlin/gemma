@@ -151,5 +151,35 @@
     "silent": {"inputs": {"elements": {"node": "text-layout", "port": "elements", "inputs": {"text": "No progress"}}, "progress": {"node": "math"}}},
     "long": {"config": {"by": "Characters", "first": 1234567, "count": 7654321, "progress": 0.123456789, "shift": [-1234.5678, 98765.4321], "rotation": 12345.678, "scale": 1234.5678, "opacity": 0.00123},
       "inputs": {"elements": {"node": "text-layout", "port": "elements", "inputs": {"text": "Long numbers"}}}}
+  },
+  "image-pass": {
+   "wired": {"inputs":{"gain":0.65,"image":{"node":"render","port":"image","inputs":{
+    "camera":{"node":"camera","port":"camera","inputs":{"lens":{"node":"lens","port":"lens","config":{"frame":[480,320]}}}},
+    "mesh":{"node":"mesh","port":"mesh","config":{"shape":"Sphere","width":4,"height":4,"depth":4}}
+   }}}},
+   "map": {"config":{"deep":true,"source":"@group(0) @binding(3) var fog: texture_2d<f32>; // @depth\n\nfn draw(at: vec2f) -> vec4f {\n  let fog = textureLoad(fog, vec2i(at), 0).x;\n  return vec4f(fog * vec3f(0.4, 0.7, 1.0), 1.0);\n}"},
+    "inputs":{"fog":{"node":"render","port":"image","inputs":{
+    "camera":{"node":"camera","port":"camera","inputs":{"lens":{"node":"lens","port":"lens","config":{"frame":[480,320]}}}},
+    "mesh":{"node":"mesh","port":"mesh","config":{"shape":"Sphere","width":4,"height":4,"depth":4}}
+   }}}}
+  },
+  "frame-pass": {
+   "wired": {"config":{"amount":0.7},"inputs":{"image":{"node":"render","port":"image","inputs":{
+    "camera":{"node":"camera","port":"camera","inputs":{"lens":{"node":"lens","port":"lens","config":{"frame":[480,320]}}}},
+    "mesh":{"node":"mesh","port":"mesh","config":{"shape":"Sphere","width":4,"height":4,"depth":4}}
+   }},"depth":{"node":"render","port":"depth","inputs":{
+    "camera":{"node":"camera","port":"camera","inputs":{"lens":{"node":"lens","port":"lens","config":{"frame":[480,320]}}}},
+    "mesh":{"node":"mesh","port":"mesh","config":{"shape":"Sphere","width":4,"height":4,"depth":4}}
+   }},"mask":{"node":"render","port":"image","inputs":{
+    "camera":{"node":"camera","port":"camera","inputs":{"lens":{"node":"lens","port":"lens","config":{"frame":[480,320]}}}},
+    "mesh":{"node":"mesh","port":"mesh","config":{"shape":"Sphere","width":4,"height":4,"depth":4}}
+   }}}}
+  },
+  "tone-map": {
+   "bright": {"config":{"exposure":-1.5},"inputs":{"image":{"node":"render","port":"image","inputs":{
+    "camera":{"node":"camera","port":"camera","inputs":{"lens":{"node":"lens","port":"lens","config":{"frame":[480,320]}}}},
+    "mesh":{"node":"mesh","port":"mesh","config":{"shape":"Sphere","width":4,"height":4,"depth":4}},
+    "lights":{"node":"light","port":"light","config":{"intensity":4}}
+   }}}}
   }
 }

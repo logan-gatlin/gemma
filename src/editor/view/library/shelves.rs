@@ -649,19 +649,19 @@ mod tests {
             "@gemma/graphics",
             "Graphics",
             "Draw paths, mix colors and composite images",
-            "Cel cel, Color color, Composite composite, Image image, Mask mask, Mix mix, \
-             Paint paint, Path path, Refine Edge refine-edge, Remove Background remove-background, \
-             Sample Path sample-path, Select select, Shape shape, Text Layout text-layout, Trim Path trim-path",
+            "Cel cel, Color color, Composite composite, Frame Pass frame-pass, Image image, \
+             Image Pass image-pass, Mask mask, Mix mix, Paint paint, Path path, Refine Edge refine-edge, \
+             Remove Background remove-background, Sample Path sample-path, Select select, Shape shape, \
+             Text Layout text-layout, Tone Map tone-map, Trim Path trim-path",
         ),
         (
             "@gemma/scene",
             "Scene",
             "Transform geometry and project it through a camera",
             "Apply Transform apply-transform, Attach to Surface attach-to-surface, Camera camera, \
-             Deform deform, Distribute distribute, Extrude extrude, Frame Pass frame-pass, \
-             Image Pass image-pass, Instance instance, Lens lens, Light light, \
-             Material material, Mesh mesh, Motion Map motion-map, Object object, Parent parent, \
-             Project Point project-point, Render render, Surface Shader surface-shader, Sweep sweep, Tone Map tone-map, \
+             Deform deform, Distribute distribute, Extrude extrude, Instance instance, Lens lens, \
+             Light light, Material material, Mesh mesh, Motion Map motion-map, Object object, Parent parent, \
+             Project Point project-point, Render render, Surface Shader surface-shader, Sweep sweep, \
              Transform transform, Transform 3D transform-3d",
         ),
     ];

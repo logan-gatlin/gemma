@@ -1,5 +1,5 @@
 import { transforms } from "@gemma/core";
-import { compute } from "./pass.js";
+import { compute } from "@gemma/graphics/pass.js";
 import { createCamera } from "./view.js";
 
 const cache = new WeakMap();

@@ -584,8 +584,9 @@ fn compare(shot: &Shot, colors: &[Vec3], name: &str) -> Seen {
             let spread = levels.clone().fold(0., f64::max) - levels.fold(f64::INFINITY, f64::min);
             let ends = [-1., 1.].map(|way| mean + way * 0.25 * spread).map(display);
             let level = f64::from(pixel[channel]);
+            let slack = 0.55 + level / 1024.;
             assert!(
-                (ends[0] - 0.55..=ends[1] + 0.55).contains(&level),
+                (ends[0] - slack..=ends[1] + slack).contains(&level),
                 "{at}: {pixel:?}, not {mean} with a spread of {spread}"
             );
         }

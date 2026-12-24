@@ -1,6 +1,6 @@
 import { createMesh, input, instruments, number, readBuffer, string, ui } from "@gemma/core";
 import { geometry } from "./shapes.js";
-import { compute } from "./pass.js";
+import { compute } from "@gemma/graphics/pass.js";
 import { reading } from "./rows.js";
 
 const initial = `fn place(v: Vertex, amount: f32) -> Vertex {
