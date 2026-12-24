@@ -1,10 +1,10 @@
-import { any, array, instruments, ui, variadic, withGaps } from "@gemma/core";
-import { common, describe, isNested, itemOf, lengthOf } from "./lists.js";
+import { any, array, instruments, isList, itemOf, lengthOf, ui, variadic, withGaps } from "@gemma/core";
+import { common, describe } from "./lists.js";
 
 const width = 212, pitch = 36, strip = 46;
-const flat = shape => isNested(itemOf(shape)) ? itemOf(itemOf(shape)) : itemOf(shape);
-const laid = (list, shape) => list && isNested(itemOf(shape)) ? list.flatMap(items => items ?? []) : list;
-const reach = shape => isNested(itemOf(shape)) ? "*" : lengthOf(shape);
+const flat = shape => isList(itemOf(shape)) ? itemOf(itemOf(shape)) : itemOf(shape);
+const laid = (list, shape) => list && isList(itemOf(shape)) ? list.flatMap(items => items ?? []) : list;
+const reach = shape => isList(itemOf(shape)) ? "*" : lengthOf(shape);
 
 function wagon({ draw }, x, y, w, h, color) {
   draw.rect(x, y - h / 2, w, h, { radius: 4, fill: "#0b1012", shadow: { y: 1.5, blur: 2, color: "#0b1013a0" } });

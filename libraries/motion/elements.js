@@ -6,16 +6,6 @@ export const placed = array(union(point, struct({ position: point }, "place")));
 const spot = union(vector(2), vector(3));
 export const place = union(spot, struct({ position: spot }, "place"));
 
-export function lengthOf(shape) {
-  if (typeof shape === "string") return "*";
-  if (shape.union) {
-    const lengths = new Set(shape.union.filter(member => member.literal !== null).map(lengthOf));
-    return lengths.size === 1 ? lengths.values().next().value : "*";
-  }
-  const length = shape.tuple?.length ?? shape.length;
-  return Number.isInteger(length) ? length : "*";
-}
-
 export function positionOf(element) {
   const at = element?.position ?? element;
   if (typeof at === "number") return [at, 0, 0];

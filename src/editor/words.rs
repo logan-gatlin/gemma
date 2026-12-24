@@ -21,6 +21,18 @@ pub fn count(n: usize, noun: &str) -> String {
     }
 }
 
+pub fn short(n: usize) -> String {
+    let unit = |by: usize, sign| match (n / by, n % by * 10 / by) {
+        (whole @ ..10, tenth @ 1..) => format!("{whole}.{tenth}{sign}"),
+        (whole, _) => format!("{whole}{sign}"),
+    };
+    match n {
+        ..1_000 => n.to_string(),
+        1_000..1_000_000 => unit(1_000, 'k'),
+        _ => unit(1_000_000, 'M'),
+    }
+}
+
 fn counted(names: Vec<String>) -> Vec<String> {
     let mut counts: BTreeMap<&str, usize> = BTreeMap::new();
     for name in &names {
@@ -302,6 +314,12 @@ mod tests {
         assert_eq!(list(&["Mix", "Image", "Mix"]).unwrap(), "2 × Mix and Image");
         assert_eq!(list(&["A", "B", "C"]).unwrap(), "A, B and C");
         assert_eq!(list(&["A", "B", "C", "D"]).unwrap(), "A, B and 2 more");
+    }
+
+    #[test]
+    fn long_counts_stay_short() {
+        let shown = [7, 999, 1000, 1536, 12_345, 999_999, 16_777_216].map(short);
+        assert_eq!(shown, ["7", "999", "1k", "1.5k", "12k", "999k", "16M"]);
     }
 
     #[test]

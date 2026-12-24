@@ -22,7 +22,8 @@
     "text": {"inputs": {"samples": {"node": "vector", "inputs": {"in0": "Hi", "in1": "B"}}}},
     "long": {"inputs": {"samples": {"node": "vector", "inputs": {"in0": "Winter garden", "in1": "Sunset"}}}},
     "flags": {"inputs": {"samples": {"node": "vector", "inputs": {"in0": false, "in1": true}}}},
-    "lists": {"inputs": {"samples": {"node": "vector", "inputs": {"in0": [1, 0, 0], "in1": [0, 0, 1]}}}},
+    "colors": {"inputs": {"samples": {"node": "vector", "inputs": {"in0": [1, 0.4, 0.3], "in1": [0.3, 0.8, 0.5], "in2": [0.3, 0.5, 0.95]}}}},
+    "many": {"inputs": {"samples": {"node": "noise", "inputs": {"place": {"node": "total", "port": "running", "config": {"way": "Count"}, "inputs": {"list": {"node": "repeat", "port": "repeated", "config": {"copies": 100}, "inputs": {"samples": {"node": "vector", "inputs": {"in0": 0, "in1": 0}}}}}}}}}},
     "limit": {"inputs": {"samples": {"node": "vector", "inputs": {"in0": 1, "in1": 2}}}, "config": {"copies": 4294967295}}
   },
   "item": {

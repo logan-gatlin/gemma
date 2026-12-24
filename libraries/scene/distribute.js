@@ -1,7 +1,7 @@
-import { array, choice, gp, input, instruments, number, role, transforms, ui, union, vector } from "@gemma/core";
+import { array, choice, gp, input, instruments, lengthOf, number, role, transforms, ui, union, vector } from "@gemma/core";
 import { bounds, path } from "@gemma/graphics";
 import { board, outline, pin, pitch, settle, squareRule, view } from "@gemma/graphics/board.js";
-import { lengthOf, placed } from "@gemma/motion/elements.js";
+import { placed } from "@gemma/motion/elements.js";
 import { arrange, element, isUsed, layouts, limit, originOf, planeNames, total } from "./layouts.js";
 import { dots, fields, glass, letters, reading } from "./rows.js";
 

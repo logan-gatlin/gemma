@@ -2,33 +2,25 @@ use std::collections::{BTreeMap, HashMap};
 
 use gemma::{Endpoint, Graph, Interface, Routes, Shape};
 
+use super::display::Display;
+
 #[derive(Clone, Copy)]
-struct Taken {
+struct List {
     level: Option<usize>,
     count: Option<usize>,
 }
 
 #[derive(Default)]
-struct Sides {
-    inputs: HashMap<String, Taken>,
-    outputs: HashMap<String, usize>,
-}
-
-#[derive(Default)]
-pub struct Lists(HashMap<String, Sides>);
+pub struct Lists(HashMap<String, [HashMap<String, List>; 2]>);
 
 impl Lists {
     pub fn new(graph: &Graph, interfaces: &BTreeMap<String, Interface>, routes: &Routes) -> Self {
-        let mut all: HashMap<String, Sides> = HashMap::new();
-        for (id, spec) in interfaces {
-            if !spec.spread.is_empty() {
-                continue;
-            }
-            let outputs = spec.outputs.iter();
-            let outputs = outputs.filter_map(|(port, shape)| Some((port.clone(), shape.count()?)));
-            let outputs: HashMap<_, _> = outputs.collect();
-            if !outputs.is_empty() {
-                all.entry(id.clone()).or_default().outputs = outputs;
+        let mut all = Self::default();
+        let sole = interfaces.iter().filter(|(_, spec)| spec.spread.is_empty());
+        for (id, spec) in sole {
+            for (port, shape) in spec.outputs.iter().filter(|(_, shape)| shape.is_list()) {
+                let count = shape.count();
+                all.add(id, false, port, List { level: None, count });
             }
         }
         for wire in &graph.connections {
@@ -41,25 +33,35 @@ impl Lists {
             });
             if level.is_some() || shape.is_some_and(Shape::is_list) {
                 let count = shape.and_then(Shape::count);
-                let sides = all.entry(to.node.clone()).or_default();
-                sides.inputs.insert(to.port.clone(), Taken { level, count });
+                all.add(&to.node, true, &to.port, List { level, count });
             }
         }
-        Self(all)
+        all
+    }
+
+    fn add(&mut self, node: &str, input: bool, port: &str, list: List) {
+        let sides = self.0.entry(node.to_owned()).or_default();
+        sides[usize::from(!input)].insert(port.to_owned(), list);
     }
 
     pub fn carried(&self, to: &Endpoint) -> bool {
         let sides = self.0.get(&to.node);
-        sides.is_some_and(|sides| sides.inputs.contains_key(&to.port))
+        sides.is_some_and(|[inputs, _]| inputs.contains_key(&to.port))
     }
 
-    pub fn taken(&self, node: &str, port: &str, items: &[(usize, usize)]) -> Option<usize> {
-        let taken = self.0.get(node)?.inputs.get(port)?;
-        let shown = taken.level.and_then(|level| items.get(level));
-        shown.map(|(_, count)| *count).or(taken.count)
-    }
-
-    pub fn given(&self, node: &str, port: &str) -> Option<usize> {
-        self.0.get(node)?.outputs.get(port).copied()
+    pub fn length(
+        &self,
+        node: &str,
+        input: bool,
+        port: &str,
+        display: Option<&Display>,
+    ) -> Option<Option<usize>> {
+        let side = usize::from(!input);
+        let list = self.0.get(node)?[side].get(port)?;
+        let read = display.and_then(|display| match list.level {
+            Some(level) => display.item.get(level).map(|(_, count)| *count),
+            None => display.counts[side].get(port).copied(),
+        });
+        Some(read.or(list.count))
     }
 }

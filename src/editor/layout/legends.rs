@@ -29,6 +29,10 @@ impl Default for Print {
 }
 
 impl Print {
+    pub fn sign(&self) -> f32 {
+        0.72 * self.size
+    }
+
     pub fn opacity(&self, scale: f32) -> f32 {
         let [none, full] = self.fade;
         ((scale - none) / (full - none).max(f32::EPSILON)).clamp(0., 1.)
@@ -48,6 +52,7 @@ pub(in crate::editor) struct Spare<'a> {
     pub caption: &'a str,
 }
 
+pub(in crate::editor) const SIGN_GAP: f32 = 2.5;
 const SHORT: Pixels = px(40.);
 
 fn halves(text: &str, width: impl Fn(&str) -> Pixels) -> Option<([&str; 2], Pixels)> {
@@ -100,7 +105,8 @@ pub(super) fn legends(
         };
         let strip = fixed.unwrap_or_else(|| {
             let widest = texts.iter().zip(&folded).map(narrow);
-            widest.fold(px(0.), Pixels::max).min(px(print.room))
+            let tally = px(print.sign() + SIGN_GAP - 0.5 * print.gap) + width("000");
+            widest.fold(tally, Pixels::max).min(px(print.room))
         });
         for (index, (text, folded)) in texts.iter().zip(&folded).enumerate() {
             let parts = match folded {

@@ -416,8 +416,8 @@ impl Editor {
         }
         let quiet = self.drag.is_none() && self.wire_source.is_none();
         let lists = live.then_some(&self.worker.snapshot.lists);
-        let items = data.display.map_or(&[][..], |display| &display.item);
-        let each = items.first().map(|(_, count)| *count);
+        let items = data.display.map(|display| &display.item);
+        let each = items.and_then(|items| Some(items.first()?.1));
         let each = each.filter(|_| live && !data.spec.spread.is_empty());
         let jack = |legend: &layout::Legend| data.layout.ports.offset(false, legend.index);
         let shown = data.layout.shown().filter(|l| each.is_some() && !l.input);
@@ -425,10 +425,11 @@ impl Editor {
         outputs.sort_by(|a, b| jack(a).y.partial_cmp(&jack(b).y).unwrap());
         let alone = outputs.len() == 1;
         let line = |text: String| div().whitespace_nowrap().child(text);
-        let tally = |count: usize, ink| {
-            let list = symbol("list.svg", px(0.72 * print.size * scale), ink);
-            let number = line(count.to_string());
-            row().gap_x(px(2.5 * scale)).child(list).child(number)
+        let tally = |count: Option<usize>, ink| {
+            let list = symbol("list.svg", px(print.sign() * scale), ink);
+            let number = count.map(|count| line(words::short(count)));
+            let gap = px(layout::SIGN_GAP * scale);
+            row().gap_x(gap).child(list).children(number)
         };
         let printed = |ink| {
             div()
@@ -466,10 +467,9 @@ impl Editor {
             }
             let lit = live && self.hovers(data.id, port, legend.input)
                 || name.is_none() && aimed(legend.input);
-            let count = lists.and_then(|lists| match legend.input {
-                true => lists.taken(data.id, port, items),
-                false => lists.given(data.id, port).or(each.filter(|_| alone)),
-            });
+            let count = lists
+                .and_then(|lists| lists.length(data.id, legend.input, port, data.display))
+                .or(each.filter(|_| alone && !legend.input).map(Some));
             let ink = if lit { print.lit } else { print.ink };
             let (last, first) = legend.lines.split_last().expect("a line of text");
             let end = row()
@@ -527,7 +527,7 @@ impl Editor {
             let start = point(groove, jack(top).y - room - px(7.) - half);
             let reach = point(px(0.), px(PORT_RADIUS + 4.));
             let bounds = Bounds::from_corners(start, jack(end) + reach);
-            let sign = tally(count, print.ink).flex_none();
+            let sign = tally(Some(count), print.ink).flex_none();
             let line = || div().border_color(rgb(print.ink));
             let edge = || line().border_t(px(scale)).mt(half * scale);
             let corner = px(4. * scale);

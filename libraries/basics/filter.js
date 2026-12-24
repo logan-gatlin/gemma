@@ -1,5 +1,5 @@
-import { any, array, boolean, instruments, literal, role, ui, union } from "@gemma/core";
-import { itemOf, mustMatch } from "./lists.js";
+import { any, array, boolean, instruments, itemOf, literal, role, ui, union } from "@gemma/core";
+import { mustMatch } from "./lists.js";
 
 const width = 212, height = 132, edge = 8, belt = 42, few = 6, rows = { list: 23, keep: 68, pit: 101 };
 

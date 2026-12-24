@@ -1,5 +1,5 @@
 ((makeScheduler, makeIO, makeBackground, makeItems, lists, makePictures, watch, api, defaultHz, probe, clocks, spawn) => {
-  const { audio, isDimension, literal, mesh, struct, texture, tuple, ui, vector } = api;
+  const { audio, isDimension, isList, literal, mesh, struct, texture, tuple, ui, vector } = api;
   const definitions = new Map();
   let lastDefinition;
   let toolkit, editorUi = false;
@@ -2983,7 +2983,10 @@
         }
         if (group.outputs) values.output[key] = lists.open(cache?.value[key] ?? null);
       }
-      const data = { driven, masked, ...values };
+      step.listed ??= [shapes, outputs].map(ports => Object.keys(ports).filter(key => isList(ports[key])));
+      const counts = [input, result].map((read, side) =>
+        Object.fromEntries(step.listed[side].map(key => [key, read(key)?.length]).filter(([, count]) => count !== undefined)));
+      const data = { driven, masked, ...values, counts };
       const env = {config, accent:step.def.accent, ...data};
       const widgets = editorUi ? step.layout.widgets.map(w => toolkit.lower(w,env)) : step.layout.widgets;
       return { widgets, ...data, item: cache?.item, media_error: [...mediaErrors].join("\n\n") || undefined, busy: busy || undefined };

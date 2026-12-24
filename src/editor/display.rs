@@ -38,6 +38,7 @@ pub struct Display {
     pub masked: HashMap<String, Vec<bool>>,
     pub active: std::collections::HashSet<String>,
     pub item: Vec<(usize, usize)>,
+    pub counts: [HashMap<String, usize>; 2],
     pub busy: bool,
     pub error: Option<String>,
     pub media_error: Option<String>,
@@ -57,6 +58,7 @@ impl Display {
             && self.plots == other.plots
             && self.active == other.active
             && self.item == other.item
+            && self.counts == other.counts
     }
 
     pub fn keep_samples(&mut self, previous: &Self) {
@@ -65,6 +67,7 @@ impl Display {
         self.plots.clone_from(&previous.plots);
         self.active.clone_from(&previous.active);
         self.item.clone_from(&previous.item);
+        self.counts.clone_from(&previous.counts);
     }
 
     pub fn same_layout(&self, other: &Self) -> bool {

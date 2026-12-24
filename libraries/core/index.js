@@ -139,6 +139,21 @@ export function mapLength(shape, transform) {
   return array(items, typeof n === "number" ? transform(n) : "*");
 }
 
+export const members = shape => shape.union ? shape.union.flatMap(members) : shape.literal === null ? [] : [shape];
+
+export const isList = shape => members(shape).some(({ items, vector }) => items !== undefined && !vector);
+
+export function itemOf(shape) {
+  const items = members(shape).flatMap(list => list.tuple ?? list.items ?? []).flatMap(members);
+  const kinds = [...new Map(items.map(item => [JSON.stringify(item), item])).values()];
+  return kinds.length > 1 ? union(...kinds) : kinds[0] ?? any();
+}
+
+export function lengthOf(shape) {
+  const lengths = new Set(members(shape).map(({ tuple, items, length }) => tuple?.length ?? (items !== undefined && typeof length === "number" ? length : "*")));
+  return lengths.size === 1 ? lengths.values().next().value : "*";
+}
+
 export function transform(dimensions) {
   if (dimensions !== 2 && dimensions !== 3) throw RangeError("A transform has 2 or 3 dimensions");
   const names = ["x", "y", "z"].slice(0, dimensions);

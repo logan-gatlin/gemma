@@ -1,5 +1,4 @@
-import { array, audio, boolean, choice, instruments, literal, number, string, struct, texture, ui, union, vector, withGaps } from "@gemma/core";
-import { itemOf, lengthOf } from "./lists.js";
+import { array, audio, boolean, choice, instruments, itemOf, lengthOf, literal, number, string, struct, texture, ui, union, vector, withGaps } from "@gemma/core";
 
 const numeric = [number(), vector(2), vector(3), vector(4)];
 const countable = [string(), boolean(), texture(), audio(), struct({})];

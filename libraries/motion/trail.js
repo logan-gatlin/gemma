@@ -1,4 +1,4 @@
-import { any, array, input, instruments, integer, number, ui } from "@gemma/core";
+import { any, array, input, instruments, integer, isList, number, ui } from "@gemma/core";
 import { track } from "./track.js";
 
 const longest = 60, most = 1000;
@@ -44,7 +44,7 @@ export default {
     }) };
   },
   display: context => [
-    ui.ports(track(context.output("trail")), { input: "value", output: "trail" }),
+    ui.ports(track(context.output("trail"), isList(context.ports.value.shape ?? any())), { input: "value", output: "trail" }),
     instruments.number(context, "length", { compact: true, min: 0, max: longest, format: "duration" }),
     instruments.number(context, "count", { compact: true, min: 1, max: most, format: "integer" }),
   ],

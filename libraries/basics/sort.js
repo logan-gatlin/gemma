@@ -1,5 +1,5 @@
-import { any, array, boolean, choice, instruments, literal, mapLength, number, role, string, ui, union, withGaps } from "@gemma/core";
-import { lengthOf, mustMatch } from "./lists.js";
+import { any, array, boolean, choice, instruments, lengthOf, literal, mapLength, number, role, string, ui, union, withGaps } from "@gemma/core";
+import { mustMatch } from "./lists.js";
 
 const ways = ["Rising", "Falling"], ranks = { boolean: 0, number: 1, string: 2 };
 const texts = new Intl.Collator("en", { numeric: true });

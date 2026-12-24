@@ -1,4 +1,4 @@
-import { any, isDimension, union } from "@gemma/core";
+import { isDimension, members } from "@gemma/core";
 
 const isObject = x => x !== null && typeof x === "object";
 const isLength = x => x === "*" || typeof x === "number" || isDimension(x);
@@ -18,7 +18,6 @@ function join(a, b, ports = false) {
   return Object.fromEntries([...pairs, ...Object.entries(a).filter(([key, value]) => isMark(key) && b[key] === value)]);
 }
 
-const members = shape => shape.union ? shape.union.flatMap(members) : shape.literal === null ? [] : [shape];
 const plural = name => name.replace(/([^aeiou])y$/, "$1ie").replace(/(s|x|ch|sh)$/, "$1e") + "s";
 const thing = name => [(/^[aeiou]/.test(name) ? "an " : "a ") + name, plural(name)];
 const set = name => [name, "sets of " + name];
@@ -37,17 +36,6 @@ export function describe(shape, many = 0) {
   if (shape.union) return series([...new Set(members(shape).map(member => describe(member, many)))], "or");
   return names[shape.literal === undefined ? shape : typeof shape.literal][many];
 }
-
-export function itemOf(shape) {
-  const items = members(shape).flatMap(list => list.tuple ?? list.items ?? []).flatMap(members);
-  const kinds = [...new Map(items.map(item => [JSON.stringify(item), item])).values()];
-  return kinds.length > 1 ? union(...kinds) : kinds[0] ?? any();
-}
-
-export const lengthOf = shape => shape.tuple?.length ?? shape.length ?? "*";
-
-export const isNested = shape => shape.union ? shape.union.some(isNested)
-  : !!shape.items && !shape.vector;
 
 export function common(shapes, complain) {
   let type, first;

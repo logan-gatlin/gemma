@@ -562,12 +562,13 @@ fn a_card_shows_one_item_and_can_read_them_all() {
         json!({
             "in": ["numbers", [1, 2, 3]], "face": "face", "shy": "shy", "alone": ["face", {}],
             "rows": ["grid", [[1, 2], [3, 4, 5]]], "deep": "face", "aim": "aim",
-            "more": ["numbers", (1..=100).collect::<Vec<_>>()], "wide": "face",
+            "more": ["numbers", (1..=100).collect::<Vec<_>>()], "wide": "face", "sum": "sum",
         }),
         &[
             "more.out > wide.x",
             "in.out > face.x",
             "in.out > shy.x",
+            "in.out > sum.list",
             "in.out > aim.at.x",
             "rows.out > deep.x",
         ],
@@ -607,6 +608,8 @@ fn a_card_shows_one_item_and_can_read_them_all() {
         error.contains("to read every item of x, add it to the list"),
         "{error}"
     );
+    assert_eq!(card(&[0], "in")["counts"], json!([{}, {"out": 3}]));
+    assert_eq!(card(&[0], "sum")["counts"], json!([{"list": 3}, {}]));
 }
 
 #[test]

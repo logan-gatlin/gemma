@@ -1,11 +1,58 @@
-import { any, array, instruments, integer, mapLength, number, ui, withGaps } from "@gemma/core";
+import { any, array, gp, instruments, integer, mapLength, number, ui, withGaps } from "@gemma/core";
 
 const maxItems = 16 * 1024 * 1024;
 const bounds = { min: 1, max: 0xffffffff };
+const width = 212, height = 94, slit = 201, edge = 6, room = slit - edge - 9, gap = 2, apart = 6, rows = { list: 20, tape: 70 };
 
 function outputLength(size, copies) {
   const total = size * copies;
   return copies === 1 || total <= maxItems ? total : "*";
+}
+
+function printer(list, copies, fault) {
+  const { tray, chipWidth, mint, low, dim } = instruments, { linear } = gp, count = list?.length ?? 0;
+  const fitted = (room - (count - 1) * apart - count * (copies - 1) * gap) / (count * copies);
+  const card = Math.max(18, Math.min(chipWidth(list), fitted)), used = count * (copies * (card + gap) - gap) + (count - 1) * apart;
+  const more = used > room + 0.01, end = edge + room - (more ? 14 : 0), labels = [];
+  let x = edge + Math.max(0, (room - used) / 2), brackets = "";
+  for (const value of fault ? [] : list ?? []) {
+    const shown = Math.min(copies, Math.floor((end - x + gap + 0.01) / (card + gap)));
+    if (shown < 1) break;
+    const last = x + shown * (card + gap) - gap;
+    labels.push({ value, x: (x + last) / 2, y: rows.list - 2, width: card, height: 23 });
+    for (let k = 0; k < shown; k++) labels.push({ value, x: x + k * (card + gap) + card / 2, y: rows.tape - 0.5, width: card, height: 26 });
+    brackets += `M${x + 1} 32.5v3H${last - 1}` + (shown < copies ? "" : "v-3");
+    x = last + apart;
+  }
+  return tray(width, height, labels, p => {
+    const { draw, line, text } = p, top = rows.tape - 17;
+    p.well(0, 0, width, 2 * rows.list);
+    p.opening(slit - 1, top - 7, 13, 48);
+    draw.rect(3, top + 2.5, slit + 1, 33, { fill: "#0b101330" });
+    draw.rect(3, top, slit + 2, 33, { fill: linear("#f3dfa6", "#e6cb84") });
+    line(3.5, top + 0.5, 3.5, top + 32.5, "#a98d45", 1);
+    if (fault) text((edge + slit) / 2, rows.tape + 4, fault, "#852d1d", 14, "middle", room);
+    if (fault || !count) text(width / 2, rows.list + 5, !list ? "—" : count ? count + " items" : "Empty", list ? low : dim, 13);
+    if (brackets) p.path(brackets, mint + "90", 1.2);
+    if (more && !fault) {
+      text(width - 10, rows.list + 3, "…", mint, 12, "end");
+      text(slit - 11, rows.tape + 4, "…", "#453924", 12, "end");
+    }
+  }, p => {
+    const { draw, line } = p, top = rows.tape - 24, end = top + 48;
+    const blade = (tip, root, back, drop) => {
+      let teeth = `M${back} ${top + drop}H${root}`;
+      for (let at = top; at < end; at += 4) teeth += `L${tip} ${at + 2}L${root} ${Math.min(at + 4, end - drop)}`;
+      return teeth + `H${back}Z`;
+    };
+    draw.rect(slit - 7, top + 7, 13, 33, { fill: linear("#1a140500", "#1a1405e0", 90) });
+    draw.rect(slit + 5, top + 1, 6, 46, { radius: 2, fill: "#0e1416" });
+    draw.rect(slit - 11, top + 7, 5, 33, { fill: linear("#1a140500", "#1a140560", 90) });
+    draw.path(blade(slit - 7.6, slit - 4.6, slit + 3.4, 0), { fill: "#39454a" });
+    draw.path(blade(slit - 6, slit - 3.6, slit + 2.6, 0.9), { fill: "#c3cccd" });
+    line(slit - 2.8, top + 1, slit - 2.8, end - 1, "#f9fcfb", 1.3);
+    for (const at of [top + 4.4, end - 4.4]) p.screw(slit - 0.2, at, 2.4);
+  });
 }
 
 export default {
@@ -31,13 +78,13 @@ export default {
   display({ ports, config }) {
     const samples = ports.samples.value;
     const fault = samples && outputLength(samples.length, config.copies) === "*" ? "Too many copies" : null;
-    const tiles = instruments.copies(samples, config.copies, fault);
     return [
-      ui.ports(tiles, { input: "samples", output: "repeated" }),
+      instruments.mount(ui.fixed(width, height, printer(samples, config.copies, fault)), { samples: rows.list }, { repeated: rows.tape }),
       ui.integer("copies", { label: "Copies", precise: true, ...bounds }),
     ];
   },
 
+  labels: { inputs: { samples: "List" } },
   description: "Duplicate each item in a list",
   tags: ["array", "vector", "copy", "samples"],
   icon: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.7">

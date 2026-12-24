@@ -14,7 +14,7 @@ mod sockets;
 mod terminals;
 mod tracks;
 use legends::legends;
-pub(super) use legends::{Legend, Print, Spare};
+pub(super) use legends::{Legend, Print, SIGN_GAP, Spare};
 use sockets::{Sockets, Span};
 pub(super) use tracks::KeyRows;
 use tracks::{Flow, KeyFit, Role, Tracks};

@@ -1,5 +1,4 @@
-import { any, array, input, instruments, number, ui } from "@gemma/core";
-import { itemOf } from "./lists.js";
+import { any, array, input, instruments, itemOf, number, ui } from "@gemma/core";
 
 const width = 212, height = 112, middle = width / 2, row = 76;
 const pitchOf = list => instruments.chipWidth(list) + 6;
