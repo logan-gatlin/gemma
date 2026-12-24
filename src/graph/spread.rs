@@ -23,6 +23,7 @@ impl Level {
         Shape::Array {
             length: self.length,
             vector: self.vector && item == Shape::Number,
+            name: None,
             items: Box::new(item),
         }
     }

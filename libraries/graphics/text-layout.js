@@ -1,4 +1,4 @@
-import { choice, input, instruments, number, role, string, ui, union, vector } from "@gemma/core";
+import { choice, color, input, instruments, number, role, string, ui, vector } from "@gemma/core";
 import { board, grip, hairline, pan, paper, picture, pin, proof, rescale, settle, squareRule, strip, view } from "./board.js";
 import { drawing } from "./drawing.js";
 import { weights } from "./font.js";
@@ -8,7 +8,7 @@ import { typeset } from "./typeset.js";
 
 const { hypot, max, min } = Math;
 const sheet = { width: 308, height: 176 }, accent = "#a5d86e";
-const color = union(vector(3), vector(4)), black = [0, 0, 0, 1];
+const black = [0, 0, 0, 1];
 const rgba = ([r, g, b, a = 1]) => [r, g, b, a].map(n => max(0, min(1, n)));
 const specimen = "Aa Bb\nCc Dd";
 const measures = ["size", "leading", "tracking", "position"];
@@ -52,7 +52,7 @@ export default {
     size: input(number(), 160),
     leading: input(number(), 1.2),
     tracking: input(number(), 0),
-    color: role("optional", color),
+    color: role("optional", color()),
   },
   outputs: { drawing: drawing(), path: path(), elements: pieces() },
   config: { weight: "Regular", align: "Center", unit: "Characters", square: 100 },
@@ -106,7 +106,7 @@ export default {
     const middle = sheet.height / 2;
     return [ui.row([
       ui.column([
-        ui.ports(ui.labelValue("", instruments.short(ports.text.value, 15)), { input: "text" }),
+        ui.ports(ui.labelValue("", instruments.caption(ports.text.value, { letters: 15 })), { input: "text" }),
         ui.ports(ui.column([
           measure("position", 1, { label: "X", path: [0] }),
           measure("position", 1, { label: "Y", path: [1] }),

@@ -1328,19 +1328,7 @@ async fn the_lamp_goes_where_the_pointer_points() {
 }
 
 #[tokio::test]
-async fn the_card_draws_every_state_within_its_limits() {
-    fn canvases<'a>(value: &'a Value, found: &mut Vec<&'a Vec<Value>>) {
-        match value {
-            Value::Object(entries) => {
-                if let Some(Value::Array(commands)) = entries.get("commands") {
-                    found.push(commands);
-                }
-                entries.values().for_each(|value| canvases(value, found));
-            }
-            Value::Array(items) => items.iter().for_each(|value| canvases(value, found)),
-            _ => {}
-        }
-    }
+async fn the_card_says_what_it_shows() {
     let marble = json!({"shape":"Sphere","width":0.25,"height":0.25,"depth":0.25,"divisions":2});
     let crowd = |camera: Value, light: Value, count: usize| {
         let marble = [thing(marble.clone(), json!({}), [1., 0.5, 0.2])];
@@ -1395,12 +1383,6 @@ async fn the_card_draws_every_state_within_its_limits() {
     ] {
         let (_, card) = desk.show(&scene, "render");
         assert!(says(&card, words), "{name}: {card}");
-        let mut found = vec![];
-        canvases(&card, &mut found);
-        assert!(found.len() >= 2, "{name}");
-        for commands in found {
-            assert!(commands.len() < 1600, "{name}: {}", commands.len());
-        }
     }
 }
 

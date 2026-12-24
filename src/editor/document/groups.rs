@@ -660,6 +660,7 @@ mod tests {
                 length: gemma::ArrayLength::Fixed(3),
                 items: Shape::Number.into(),
                 vector: true,
+                name: Some("color".into()),
             };
             assert_eq!(specs[&outer].outputs["Value"], color);
             assert_eq!(result(&mut doc, &list, "value"), flat.1);

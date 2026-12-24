@@ -1,4 +1,4 @@
-import { choice, gp, input, instruments, number, ui, union, vector } from "@gemma/core";
+import { choice, color, gp, input, instruments, number, ui, vector } from "@gemma/core";
 import { pan } from "@gemma/graphics/board.js";
 import { fields, letters } from "./rows.js";
 import { display as shown, lightShape, linear, modes } from "./material.js";
@@ -97,7 +97,7 @@ export default {
       ...((local || requested.includes("position")) && { position: input(vector(3), config.position) }),
       ...((config.mode === "Spot" || requested.includes("angle")) && { angle: input(number(), config.angle) }),
       around: input(number(), config.around), above: input(number(), config.above), intensity: input(number(), config.intensity),
-      color: input(union(vector(3), vector(4)), config.color),
+      color: input(color(), config.color),
     };
   },
   outputs: { light: lightShape },

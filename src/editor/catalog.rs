@@ -1100,7 +1100,7 @@ mod tests {
         let links = doc.graph.connections.clone();
         let changed = original
             .replace(
-                "holds: channels,",
+                "holds: color(3),",
                 r#"holds: color => { if (color[0] === 1) throw new Error("too red"); return true; },"#,
             )
             .replace(

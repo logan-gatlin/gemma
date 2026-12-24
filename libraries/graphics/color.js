@@ -1,7 +1,6 @@
-import { boolean, gp, instruments, number, ui, vector } from "@gemma/core";
+import { boolean, color, gp, instruments, number, ui } from "@gemma/core";
 import { source } from "./source.js";
 
-const channels = vector(3);
 const height = 40, switchWidth = 82, gap = 4, sliderWidth = 252 - switchWidth - gap;
 const end = 14, travel = sliderWidth - 2 * end;
 const clamp = n => Math.max(0, Math.min(1, n));
@@ -57,8 +56,8 @@ export default source({
   name: "Color",
   output: "color",
   value: [0, 0, 0],
-  outputs: ({ config }) => ({ color: vector(config.alpha ? 4 : 3) }),
-  holds: channels,
+  outputs: ({ config }) => ({ color: color(config.alpha ? 4 : 3) }),
+  holds: color(3),
   config: { alpha: false, opacity: 1 },
   validate: { alpha: boolean(), opacity: n => Number.isFinite(n) && n >= 0 && n <= 1 },
   read({ config }) {

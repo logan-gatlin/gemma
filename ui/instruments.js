@@ -1,6 +1,6 @@
 const instruments = (() => {
-  const ink = "#292e32", legendInk = "#424b50", alloy = "#d8dbdb", ivory = "#f5f4ec";
-  const glass = "#142326", mint = "#78edcb", amber = "#ffb45c";
+  const prints = goods(), ink = "#292e32", legendInk = "#424b50", alloy = "#d8dbdb", ivory = "#f5f4ec";
+  const glass = "#142326", mint = "#78edcb", amber = "#ffb45c", red = "#ff9386";
   const low = "#b1c4c4", dim = "#597074", grid = "#2c4345";
   const axisInk = ["#a53527", "#17623a", "#19538e"];
   const pathPoint = (x, y) => Math.round(x * 1000) / 1000 + " " + Math.round(y * 1000) / 1000;
@@ -47,17 +47,6 @@ const instruments = (() => {
   function lacking(ports, keys = Object.keys(ports)) {
     const key = keys.find(key => ports[key].value === null && (ports[key].connected || ports[key].required));
     return key && "No " + ports[key].label.replace(/^[A-Z](?=[a-z])/, letter => letter.toLowerCase());
-  }
-
-  function short(value, limit = 3) {
-    if (value == null) return "—";
-    if (typeof value === "boolean") return value ? "True" : "False";
-    if (typeof value === "number") return formatNumber("default", value).text;
-    if (typeof value === "object") return Array.isArray(value) ? "[" + value.length + "]" : "{…}";
-    if (value === "null") return '"null"';
-    const chars = Array.from(String(value).slice(0, 2 * (limit + 1)).replace(/\r\n?|\n/gu, "¶").replaceAll("\t", " ")
-      .replace(/[\u0000-\u001f\ufffe\uffff]/gu, "�").toWellFormed());
-    return '"' + chars.slice(0, limit).join("") + (chars.length > limit ? "…" : "") + '"';
   }
 
   function well(draw, x, y, w, h, r = nodeCorners.display) {
@@ -116,13 +105,23 @@ const instruments = (() => {
       for (let i = 0; i <= rows; i++) lines += `M${x1} ${y1 + (y2 - y1) * i / rows}H${x2}`;
       path(lines, grid, 0.8);
     };
-    return {
-      draw, width, height, text, path, line, trace, graticule,
+    const checks = (x, y, w, h, size = 8) => {
+      if (w <= 0 || h <= 0) return;
+      let odd = "";
+      for (let top = 0, row = 0; top < h; top += size, row ^= 1)
+        for (let left = row * size; left < w; left += 2 * size)
+          odd += `M${pathPoint(x + left, y + top)}h${Math.min(size, w - left)}v${Math.min(size, h - top)}h${-Math.min(size, w - left)}Z`;
+      draw.rect(x, y, w, h, { fill: "#e9ebeb" });
+      if (odd) draw.path(odd, { fill: "#969fa2" });
+    };
+    const p = {
+      draw, width, height, text, path, line, trace, graticule, checks,
       number: (value, options) => paintNumber({ width, height, text, line }, value, options),
       lamp: (...args) => lamp(draw, ...args),
       well: (...args) => well(draw, ...args),
       ...materials({ draw, path, line }),
     };
+    return Object.assign(p, prints.on(p));
   }
 
   function face(width, height, paint) {
@@ -651,12 +650,12 @@ const instruments = (() => {
   }
 
   return Object.freeze({
-    ink, alloy, ivory, glass, mint, amber, low, dim, grid, axisInk, tone, tint, sample, lacking, short, travel, magnifier, colorHex: hexColor,
+    ink, alloy, ivory, glass, mint, amber, red, low, dim, grid, axisInk, tone, tint, sample, lacking, travel, magnifier, colorHex: hexColor,
     face, portCap, portLabel, plate, screen, legend, compactLeverHeight, switchRow, toggle, latchingSwitch,
     momentaryKey, trigger, knob, ticks, dialFace,
     field, number, numberFace, scaleField, readout: numericReadout, formatNumber,
     source, encoder, incoming, addInput, bank, springKeys, program, sheets, keycap, colorFace, channels, unlit, clip,
     ...meters(pathPoint), ...relays(pathPoint, glow), ...scopes(pathPoint), ...curves(pathPoint),
-    ...pictures(), ...goods(),
+    ...pictures(), ...prints,
   });
 })();

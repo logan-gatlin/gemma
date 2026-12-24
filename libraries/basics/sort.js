@@ -1,4 +1,4 @@
-import { any, array, boolean, choice, instruments, lengthOf, literal, mapLength, number, role, string, ui, union, withGaps } from "@gemma/core";
+import { any, array, boolean, choice, instruments, itemOf, lengthOf, literal, mapLength, number, role, string, ui, union, withGaps } from "@gemma/core";
 import { mustMatch } from "./lists.js";
 
 const ways = ["Rising", "Falling"], ranks = { boolean: 0, number: 1, string: 2 };
@@ -43,7 +43,7 @@ function bars({ draw, line }, { levels, ends }, order, base, color) {
 
 const rows = { list: 21, by: 49, sorted: 113, order: 144 }, height = 158;
 
-function face({ list, by, wired, order, way, note }) {
+function face({ list, kind, by, wired, order, way, note }) {
   const { mint, low, tray, caption, travel } = instruments, colors = instruments.jackets.map(color => instruments.tint(color, 0.18));
   const count = list?.length ?? 0, chips = count <= few, keyed = wired && chips;
   const from = chips ? keyed ? 60 : 38 : 52, to = chips ? 96 : 84;
@@ -55,11 +55,11 @@ function face({ list, by, wired, order, way, note }) {
     ...list.map((value, i) => ({ value, x: place(i), y: rows.list, ...card })),
     ...(order ?? []).map((at, i) => ({ value: list[at], x: ends[i], y: rows.sorted, ...card })),
   ] : [];
-  return tray(width, height, labels, p => {
+  return tray(width, height, labels, kind, p => {
     p.opening(0, 0, width, height, { fill: "#232d31" });
     if (!list) return;
     if (!count || note) p.text(width / 2, note ? 100 : height / 2 + 4, note ?? "Empty", low, 13);
-    if (keyed && by) by.forEach((key, i) => p.text(place(i), rows.by + 4, key === null ? "—" : caption(key, 3, true, 4), key === null ? low : mint, 11, "middle", pitch - 3));
+    if (keyed && by) by.forEach((key, i) => p.text(place(i), rows.by + 4, caption(key, { bare: true, letters: 4 }), key === null ? low : mint, 11, "middle", pitch - 3));
     if (!order || !count) return;
     if (!chips) {
       const scale = scaleOf(by ?? list, order, way);
@@ -107,7 +107,7 @@ export default {
   display(context) {
     const { ports: { list, by } } = context, order = context.output("order");
     const note = list.value?.length && !by.connected && !order ? "Sort by what?" : null;
-    const panel = face({ list: list.value, by: by.connected ? by.value : null, wired: by.connected, order, way: context.config.way, note });
+    const panel = face({ list: list.value, kind: itemOf(list.shape), by: by.connected ? by.value : null, wired: by.connected, order, way: context.config.way, note });
     return [
       instruments.mount(ui.fixed(width, height, panel), { list: rows.list, by: rows.by }, { list: rows.sorted, order: rows.order }, { by: "optional" }),
       instruments.bank("way", ways, { width }),

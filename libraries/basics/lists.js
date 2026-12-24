@@ -26,12 +26,13 @@ const names = { any: ["anything", "values"], number: thing("number"), string: ["
 const pictures = { r8: "mask", r32f: "data map", rgba16f: "raw image" };
 
 export function describe(shape, many = 0) {
+  if (shape.name) return thing(shape.name)[many];
   if (shape.vector && Number.isInteger(shape.length)) return set(shape.length + (shape.length === 1 ? " number" : " numbers"))[many];
   if (shape.items) return (many ? "lists of " : "a list of ") + describe(shape.items, 1);
   if (shape.texture) return thing(pictures[shape.texture.format] ?? "image")[many];
   if (shape.audio) return "sound";
   if (shape.mesh) return thing("mesh")[many];
-  if (shape.fields) return (shape.name ? thing(shape.name) : set(series(Object.keys(shape.fields), "and")))[many];
+  if (shape.fields) return set(series(Object.keys(shape.fields), "and"))[many];
   if (shape.tuple) return set(series(shape.tuple.map(item => describe(item)), "and"))[many];
   if (shape.union) return series([...new Set(members(shape).map(member => describe(member, many)))], "or");
   return names[shape.literal === undefined ? shape : typeof shape.literal][many];

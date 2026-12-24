@@ -12,7 +12,7 @@ function counted({ stage, done, total }) {
 const gauge = (width, state, done) => ui.fixed(width, small.height, instruments.face(width, small.height, p => {
   const bar = width - 16, share = state?.total ? Math.min(1, state.done / state.total) : 0;
   p.well(0, 0, width, small.height);
-  if (!state) return p.text(width / 2, small.height / 2 + 4.5, done ? "DONE" : "—", done ? mint : low, 12.5);
+  if (!state) return p.text(width / 2, small.height / 2 + 4.5, done ? "Done" : "—", done ? mint : low, 12.5);
   p.draw.text(8, 16, state.stage, { color: amber, size: 11.5, maxWidth: bar });
   p.draw.rect(8, 22, bar, 6, { fill: "#30464a", radius: 2 });
   if (share > 0) p.draw.rect(8, 22, Math.max(3, bar * share), 6, { fill: amber, radius: 2 });
@@ -46,15 +46,15 @@ const band = context => instruments.numberFace(context, "edge", { width: wide, h
 export function face(context, models) {
   const { ports: { image, mask: rough }, config, busy, report, error, output } = context;
   const picture = output("image"), files = picture ? [] : absent(models, !!rough, config.edge), size = `Download ${Math.round(megabytes(files))} MB`;
-  const unplugged = !image.connected ? "No image" : rough && !rough.connected ? "No mask" : null, ready = image.value && rough?.value !== null;
+  const missing = instruments.lacking(context.ports);
   let fault = [image, rough].map(port => port?.value && mediaError(port.value)).find(Boolean);
-  const running = busy && !unplugged && !fault, idle = ready && !running && !picture;
+  const running = busy && !missing && !fault, idle = !missing && !running && !picture;
   if (idle) fault ??= error;
-  const note = unplugged ?? (running ? "Working" : !ready ? "Waiting for input" : files.length ? "Download once, then it works offline" : "Ready");
+  const note = missing ?? (running ? "Working" : files.length ? "Download once, then it works offline" : "Ready");
   const narrow = wide - (rough ? 2 : 1) * (small.width + gap);
   return [
     ui.column([
-      ui.ports(picturePanel(picture, note, fault && { fault }), { input: "image", output: "image" }),
+      ui.ports(picturePanel(picture, note, { fault }), { input: "image", output: "image" }),
       ui.ports(ui.row([
         ...rough ? [picturePanel(rough.value, "—", small)] : [],
         gauge(narrow, running && (report ?? { stage: "Starting" }), !!picture),

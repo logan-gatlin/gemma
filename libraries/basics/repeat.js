@@ -1,4 +1,4 @@
-import { any, array, gp, instruments, integer, mapLength, number, ui, withGaps } from "@gemma/core";
+import { any, array, gp, instruments, integer, itemOf, mapLength, number, ui, withGaps } from "@gemma/core";
 
 const maxItems = 16 * 1024 * 1024;
 const bounds = { min: 1, max: 0xffffffff };
@@ -9,10 +9,10 @@ function outputLength(size, copies) {
   return copies === 1 || total <= maxItems ? total : "*";
 }
 
-function printer(list, copies, fault) {
+function printer(list, kind, copies, fault) {
   const { tray, chipWidth, mint, low, dim } = instruments, { linear } = gp, count = list?.length ?? 0;
   const fitted = (room - (count - 1) * apart - count * (copies - 1) * gap) / (count * copies);
-  const card = Math.max(18, Math.min(chipWidth(list), fitted)), used = count * (copies * (card + gap) - gap) + (count - 1) * apart;
+  const card = Math.max(18, Math.min(chipWidth(list, kind), fitted)), used = count * (copies * (card + gap) - gap) + (count - 1) * apart;
   const more = used > room + 0.01, end = edge + room - (more ? 14 : 0), labels = [];
   let x = edge + Math.max(0, (room - used) / 2), brackets = "";
   for (const value of fault ? [] : list ?? []) {
@@ -24,7 +24,7 @@ function printer(list, copies, fault) {
     brackets += `M${x + 1} 32.5v3H${last - 1}` + (shown < copies ? "" : "v-3");
     x = last + apart;
   }
-  return tray(width, height, labels, p => {
+  return tray(width, height, labels, kind, p => {
     const { draw, line, text } = p, top = rows.tape - 17;
     p.well(0, 0, width, 2 * rows.list);
     p.opening(slit - 1, top - 7, 13, 48);
@@ -79,7 +79,7 @@ export default {
     const samples = ports.samples.value;
     const fault = samples && outputLength(samples.length, config.copies) === "*" ? "Too many copies" : null;
     return [
-      instruments.mount(ui.fixed(width, height, printer(samples, config.copies, fault)), { samples: rows.list }, { repeated: rows.tape }),
+      instruments.mount(ui.fixed(width, height, printer(samples, itemOf(ports.samples.shape), config.copies, fault)), { samples: rows.list }, { repeated: rows.tape }),
       ui.integer("copies", { label: "Copies", precise: true, ...bounds }),
     ];
   },

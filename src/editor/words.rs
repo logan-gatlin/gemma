@@ -146,9 +146,16 @@ impl Noun {
                 }
             }
             Shape::Array {
+                name: Some(name), ..
+            }
+            | Shape::Record {
+                name: Some(name), ..
+            } => Self::thing(name),
+            Shape::Array {
                 length,
                 items,
                 vector,
+                ..
             } => {
                 let item = Self::of(items);
                 match length {
@@ -166,9 +173,6 @@ impl Noun {
                 let ones = tuple.iter().map(|item| Self::of(item).one);
                 Self::set(joined(ones.collect(), "and", CHOICES).unwrap_or_default())
             }
-            Shape::Record {
-                name: Some(name), ..
-            } => Self::thing(name),
             Shape::Record { fields, .. } => {
                 let names = fields.keys().cloned().collect();
                 Self::set(joined(names, "and", CHOICES).unwrap_or_default())
@@ -213,6 +217,7 @@ impl Noun {
                 length: ArrayLength::Any | ArrayLength::Symbol { .. },
                 items,
                 vector: false,
+                ..
             } => Some((**items).clone()),
             _ => None,
         };
@@ -226,6 +231,7 @@ impl Noun {
             Shape::Array {
                 length: ArrayLength::Fixed(n),
                 vector: true,
+                name: None,
                 ..
             } => Some(*n),
             _ => None,
@@ -325,6 +331,8 @@ mod tests {
     #[test]
     fn types_read_like_words() {
         let numbers = |length| json!({"length": length, "items": "number", "vector": true});
+        let color =
+            |length| json!({"length": length, "items": "number", "vector": true, "name": "color"});
         let list = |items| json!({"length": "*", "items": items});
         let sized = |length, items| json!({"length": length, "items": items});
         let choice = |names: &[&str]| {
@@ -358,6 +366,7 @@ mod tests {
                 "list of sets of 2 numbers",
                 "a list of sets of 2 numbers",
             ),
+            (json!({"union": [color(3), color(4)]}), "color", "a color"),
             (
                 json!({"union": ["number", numbers(json!(2)), numbers(json!(3))]}),
                 "1, 2 or 3 numbers",

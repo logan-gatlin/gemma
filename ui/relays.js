@@ -1,17 +1,8 @@
 function relays(pathPoint, glow) {
-  function windowValue(p, x, y, width, value, selected = false) {
-    const { short, tone, amber } = instruments;
-    p.well(x, y - 16, width, 32);
-    if (Number.isFinite(value)) p.number(value, { x: x + 7, y, width: width - 14, size: 13, color: tone(value) });
-    else p.text(x + width / 2, y + 5, short(value), tone(value), 15, "middle", width - 12);
-    if (selected) p.line(x + 9, y + 11, x + width - 9, y + 11, amber, 1.6);
-  }
-
-  function datum(p, value, { x, y, width, size, color, digits }) {
-    const { short, tone, dim } = instruments;
-    if (Number.isFinite(value)) return p.number(value, { x, y, width, size, digits, color: color ?? tone(value) });
-    const name = short(value, 24), type = size * (0.54 * size * name.length > width ? 0.64 : 0.9);
-    p.text(x + width, y + type * 0.36, name, value == null ? color ? color + "80" : dim : color ?? tone(value), type, "end", width);
+  function windowValue(p, width, y, value, shape, selected = false) {
+    p.well(0, y - 16, width, 32);
+    p.value(value, { x: 8, y, width: width - 16, size: 14, shape });
+    if (selected) p.line(9, y + 11, width - 9, y + 11, instruments.amber, 1.6);
   }
 
   function mount(slot, inputs, outputs = {}, roles = {}) {
@@ -37,32 +28,31 @@ function relays(pathPoint, glow) {
     post(p, x, y, 6.5);
   }
 
-  function memory(input, output) {
-    const height = 54;
-    return instruments.plate(height, p => {
-      const y = p.input(height / 2);
-      p.output(y);
+  function memory({ ports: { value }, output }) {
+    const height = 54, y = height / 2;
+    const film = instruments.face(fieldSize.width, height, p => {
       p.opening(0, 0, 212, height);
       p.tape(1, 5, 210, height - 10);
       let tear = "";
       for (let dash = 15; dash < height - 15; dash += 5) tear += `M106 ${dash}v2.4`;
       p.path(tear, "#a39d89", 1);
-      for (const [x, value] of [[12, input], [116, output]])
-        datum(p, value, { x, y, width: 80, size: 20, color: "#2b2822" });
+      for (const [x, frame] of [[12, value.value], [116, output("value")]])
+        p.value(frame, { x, y, width: 80, size: 20, color: "#2b2822", shape: value.shape });
       p.lip(0, 0, 212, height, { ends: 14 });
     });
+    return mount(ui.fixed(fieldSize.width, height, film), { value: y }, { value: y });
   }
 
-  function sampler(input, high, stored) {
-    const { face } = instruments;
+  function sampler({ ports: { value, trigger }, output }) {
+    const { face } = instruments, stored = output("value"), { shape } = value;
     const width = 176, height = 118, live = 19, slip = 88, left = 30;
     const printer = face(width, height, p => {
       const { draw, line } = p, { linear } = gp;
       const [x0, x1] = [left + 9, width - 9], column = x1 - 8;
       p.well(0, 0, width, 2 * live);
-      const figure = { x: x0 + 8, width: column - x0 - 8, size: 22, digits: 10 };
-      datum(p, input, { ...figure, y: live });
-      p.lamp(12, slip, high, 6);
+      const figure = { x: x0 + 8, width: column - x0 - 8, size: 22, digits: 10, shape };
+      p.value(value.value, { ...figure, y: live });
+      p.lamp(12, slip, trigger.value, 6);
 
       p.opening(left, 48, width - left, 24);
       draw.rect(left + 3, 50, width - left - 6, 17, { radius: 4, fill: linear("#4a5559", "#0b1012") });
@@ -79,7 +69,7 @@ function relays(pathPoint, glow) {
       draw.path(sheet(0, 0), { fill: "#f6f3e6" });
       draw.rect(x0, y0, x1 - x0, 9, { fill: linear("#2b282280", "#2b282200") });
       const print = slip + y1 - 112;
-      if (stored != null && print >= y0 + 11) datum(p, stored, { ...figure, y: print, color: "#2b2822" });
+      if (stored != null && print >= y0 + 11) p.value(stored, { ...figure, y: print, color: "#2b2822" });
       p.lip(left, 48, width - left, 24);
     });
     return mount(ui.fixed(width, height, printer), { value: live, trigger: slip }, { value: slip });
@@ -111,7 +101,7 @@ function relays(pathPoint, glow) {
     const { sample, face, amber, mint, travel } = instruments;
     const width = 212, height = 128, feed = 17, valve = 60, kept = 108, middle = width / 2, bore = 25;
     const enabled = sample(context, "enabled") === true, driven = context.ports.enabled.connected;
-    const wired = context.ports.value.connected, live = enabled && wired;
+    const { value } = context.ports, wired = value.connected, live = enabled && wired;
     const turn = travel("valve", enabled ? 1 : 0) * 0.47 * Math.PI, [across, up] = [Math.cos(turn) * bore, Math.sin(turn) * bore];
     const panel = face(width, height, p => {
       const { draw, line, path } = p, { linear } = gp, idle = "#3d4c50";
@@ -126,16 +116,16 @@ function relays(pathPoint, glow) {
       p.rod(middle - across, valve + up, middle + across, valve - up, 8);
       p.disc(middle, valve, 6.5, "brass");
       p.well(0, 0, width, 2 * feed);
-      datum(p, context.ports.value.value, { x: 12, y: feed, width: width - 24, size: 18 });
+      p.value(value.value, { x: 12, y: feed, width: width - 24, size: 18, shape: value.shape });
       p.well(0, height - 40, width, 40);
-      datum(p, context.output("value"), { x: 12, y: kept, width: width - 24, size: 26, color: live ? mint : amber });
+      p.value(context.output("value"), { x: 12, y: kept, width: width - 24, size: 26, height: 28, color: live ? mint : amber, shape: value.shape });
     });
     const screen = gp.div().sizeFull().child(panel);
     if (!driven) screen.cursor("pointer").onPress(ui.flip("enabled"));
     return mount(ui.fixed(width, height, screen), { value: feed, enabled: valve }, { value: kept });
   }
 
-  function selector({ ports, output }, names, active, latched, read) {
+  function selector({ ports, output }, names, active, latched) {
     const { face, plate, ink, amber } = instruments;
     const pitch = 36, height = (names.length + 1) * pitch;
     const row = i => (i + 1.5) * pitch;
@@ -145,10 +135,10 @@ function relays(pathPoint, glow) {
     const number = locked ? (index == null ? null : Number(index)) : position < 0 ? null : position;
     const header = plate(pitch, p => {
       p.well(0, 3, 96, 30);
-      p.number(number, { x: 7, width: 82, format: locked && Number.isFinite(index) ? "default" : "integer" });
+      p.number(number, { x: 7, width: 82, format: number === null || Number.isInteger(number) ? "integer" : "default" });
     }, 96);
     const inputs = names.map(name => {
-      const field = plate(pitch, p => windowValue(p, 0, pitch / 2, 96, read(name), name === active), 96);
+      const field = plate(pitch, p => windowValue(p, 96, pitch / 2, ports[name].value, ports[name].shape, name === active), 96);
       return ui.ports(field, { input: name });
     });
     const rail = face(52, height, p => {
@@ -177,7 +167,7 @@ function relays(pathPoint, glow) {
     });
     if (locked) rail.cursor("OperationNotAllowed").onPress(ui.action("slide"));
     else rail.cursor("ns-resize").onDrag(ui.action("slide"));
-    const out = plate(2 * pitch, p => windowValue(p, 0, p.output(1.5 * pitch), 64, output("value")), 64);
+    const out = plate(2 * pitch, p => windowValue(p, 96, p.output(1.5 * pitch), output("value"), ports[active]?.shape), 96);
     return ui.row([
       ui.column([ui.ports(header, { input: "index" }), ...inputs], { gap: "joined" }),
       ui.fixed(52, height, rail),

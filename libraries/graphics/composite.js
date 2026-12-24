@@ -29,10 +29,7 @@ export default {
   display(context) {
     const { foreground, background } = context.ports;
     return [
-      monitors(context, {
-        foreground: { picture: foreground.value, connected: foreground.connected },
-        background: { picture: background.value, connected: background.connected },
-      }),
+      monitors(context, { foreground: foreground.value, background: background.value }),
       ui.slider("opacity", { min: 0, max: 1, step: 0.01 }),
       instruments.bank("mode", modes),
     ];

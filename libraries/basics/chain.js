@@ -16,8 +16,8 @@ function goodsOn(list, x, y, room, height, wide) {
   return { shown, labels: list.slice(0, shown).map((value, i) => ({ value, x: x + wide / 2 + i * (wide + 4), y, width: wide, height })) };
 }
 
-function face(lists) {
-  const chip = instruments.chipWidth(lists.find(list => list?.length)) - 2;
+function face(lists, kind) {
+  const chip = instruments.chipWidth(lists.find(list => list?.length), kind) - 2;
   const { tray, low, jackets } = instruments, rows = Math.max(1, lists.length), height = rows * pitch + strip, end = height - strip / 2 + 1;
   const total = lists.reduce((sum, list) => sum + (list?.length ?? 0), 0), ready = lists.length && lists.every(Boolean);
   const labels = [], notes = [], wagons = [];
@@ -43,7 +43,7 @@ function face(lists) {
       x += w + 7;
     });
   }
-  return [tray(width, height, labels, p => {
+  return [tray(width, height, labels, kind, p => {
     p.opening(0, 0, width, height, { fill: "#232d31" });
     p.draw.rect(1, height - strip, width - 2, strip - 1, { fill: "#141b1e" });
     p.rod(3, end + 17, width - 3, end + 17, 3);
@@ -77,7 +77,8 @@ export default {
     return !lists.length || lists.includes(null) ? null : { value: withGaps(lists.flat()) };
   },
   display({ ports }) {
-    const names = Object.keys(ports), [panel, height, end] = face(names.map(name => laid(ports[name].value, ports[name].shape)));
+    const names = Object.keys(ports), first = Object.values(ports).find(({ connected }) => connected);
+    const [panel, height, end] = face(names.map(name => laid(ports[name].value, ports[name].shape)), first && flat(first.shape));
     return [ui.column([
       instruments.mount(ui.fixed(width, height, panel), Object.fromEntries(names.map((name, i) => [name, (i + 0.5) * pitch])), { value: end }),
       instruments.addInput("list"),

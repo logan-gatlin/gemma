@@ -77,6 +77,10 @@ export function vector(length) {
   return { ...array(number(), open ? "*" : length), vector: true };
 }
 
+export function color(channels) {
+  return channels === undefined ? union(color(3), color(4)) : { ...vector(channels), name: "color" };
+}
+
 export function variadic(shape, options = {}) {
   return { variadic: shape, ...options };
 }

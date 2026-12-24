@@ -3,11 +3,10 @@ import { poses } from "./frame.js";
 import { draw, isClosed, lightFrom, mostTriangles } from "./raster.js";
 import { frameShape, geometry as Mesh, objectShape, lightShape, sampling, shaderShape } from "./material.js";
 import { shadowMaps } from "./shadows.js";
-import { show } from "./screen.js";
 import { colorWidth } from "./surface.js";
 import { cameraShape, mapSize } from "./view.js";
 
-const pane = 284, glass = 222, rim = 5, foot = 14, line = 30;
+const pane = 284, glass = 222, line = 30;
 const jacks = ["camera", "mesh", "lights", "shader"];
 const sizes = { Full: 1, Half: 1 / 2, Quarter: 1 / 4 };
 const mostPixels = 7680 * 4320;
@@ -127,17 +126,9 @@ export default {
     return { image, depth, frame: color ? { color, depth, ids } : null };
   },
   display(context) {
-    const { config, ports } = context, camera = ports.camera.value;
-    const image = context.output("image"), depth = context.output("depth");
-    const fault = image && mediaError(image), measured = depth && !mediaError(depth) ? depth : null;
-    const screen = panel(glass, p => {
-      p.well(0, 0, pane, glass);
-      if (!image) return p.text(pane / 2, glass / 2 + 5, instruments.lacking(ports) ?? "—", instruments.low, 14, "middle", pane - 24);
-      if (fault) instruments.complain(p, fault, pane, glass - foot);
-      else show(p, image, rim, rim, pane - 2 * rim, glass - 2 * rim - foot);
-      const size = mapSize(camera, sizes[config.size]);
-      p.text(pane / 2, glass - 7, size.width + " × " + size.height, instruments.low, 11);
-    });
+    const { ports } = context, camera = ports.camera.value;
+    const depth = context.output("depth"), measured = depth && !mediaError(depth) ? depth : null;
+    const screen = instruments.picturePanel(context.output("image"), instruments.lacking(ports) ?? "—", { width: pane, height: glass, sized: true });
     const pitch = 36, level = i => glass / 2 + (i - (jacks.length - 1) / 2) * pitch;
     return [
       instruments.mount(screen, Object.fromEntries(jacks.map((input, i) => [input, level(i)])), { image: glass / 2 }),

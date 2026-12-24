@@ -1,4 +1,4 @@
-import { components, instruments, rgb, union, variadic, vector } from "@gemma/core";
+import { color, components, instruments, rgb, variadic } from "@gemma/core";
 
 function weightedInputs(inputs, weights, prefix = "in", binding = "weights") {
   const active = [];
@@ -37,7 +37,7 @@ export default {
       throw RangeError("Expected non-negative weights with a finite sum");
     }
   },
-  inputs: { in: variadic(union(vector(3), vector(4)), { weights: "weights" }) },
+  inputs: { in: variadic(color(), { weights: "weights" }) },
   outputs({ shapes, connected }) {
     if (!Object.keys(shapes).length) return {};
     const alpha = connected.some(name => name.startsWith("in") && carriesAlpha(shapes[name]));

@@ -1,4 +1,4 @@
-import { choice, createTexture, input, instruments, number, texture, ui, union } from "@gemma/core";
+import { choice, createTexture, input, instruments, mediaError, number, texture, ui, union } from "@gemma/core";
 import { channels, coverage, cut } from "./pixels.js";
 import { levels, monitors, pixels } from "./monitor.js";
 
@@ -29,12 +29,9 @@ export default {
   },
   display(context) {
     const { image, mask } = context.ports, feather = instruments.sample(context, "feather") ?? 0;
-    const view = cutter => levels(cutter, (image.value ?? cutter).texture, { ...context.config, feather });
+    const view = cutter => mediaError(cutter) ? cutter : levels(cutter, (image.value ?? cutter).texture, { ...context.config, feather });
     return [
-      monitors(context, {
-        image: { picture: image.value, connected: image.connected },
-        mask: { picture: mask.value, view, connected: mask.connected },
-      }),
+      monitors(context, { image: image.value, mask: mask.value && view(mask.value) }),
       instruments.number(context, "feather", { min: 0, step: 1, unit: "px" }),
       ui.row([instruments.bank("channel", channels), ui.toggle("invert", { label: "Invert" })]),
     ];

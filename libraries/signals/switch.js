@@ -49,10 +49,9 @@ export default {
     const { config, ports } = context;
     const names = rows(ports);
     const latched = config.index;
-    const read = name => ports[name].value;
-    const active = selected(names, latched, ports.index.connected, read);
+    const active = selected(names, latched, ports.index.connected, name => ports[name].value);
     return [
-      instruments.selector(context, names, active, names.includes(latched), read),
+      instruments.selector(context, names, active, names.includes(latched)),
       instruments.addInput("case"),
     ];
   },

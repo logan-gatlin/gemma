@@ -1318,7 +1318,7 @@ mod tests {
             .unwrap_err();
         assert_eq!(
             bad.text,
-            "Mix takes 3 or 4 numbers for Color 2, but Repeat gives a list of 6 numbers."
+            "Mix takes a color for Color 2, but Repeat gives a list of 6 numbers."
         );
         assert_eq!(bad.cards, ["mix-3".to_owned(), repeat.clone()]);
         assert!(

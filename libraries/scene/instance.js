@@ -1,4 +1,4 @@
-import { array, choice, input, instruments, mesh, number, role, ui, union, vector } from "@gemma/core";
+import { array, choice, color, input, instruments, mesh, number, role, ui, union, vector } from "@gemma/core";
 import { drawing } from "@gemma/graphics";
 import { pan } from "@gemma/graphics/board.js";
 import { placed } from "@gemma/motion/elements.js";
@@ -40,7 +40,7 @@ export default {
     move: input(union(vector(2), vector(3)), [0, 0, 0]),
     turn: input(union(number(), vector(3)), [0, 0, 0]),
     scale: input(union(number(), vector(2), vector(3)), [1, 1, 1]),
-    color: role("optional", union(vector(3), vector(4))),
+    color: role("optional", color()),
     opacity: input(number(), 1),
   },
   config: { held: "Origin", pose: "1", ease: "Linear", view: home },

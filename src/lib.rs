@@ -60,6 +60,8 @@ pub enum Shape {
         items: Box<Shape>,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         vector: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        name: Option<String>,
     },
     #[serde(untagged)]
     Record {

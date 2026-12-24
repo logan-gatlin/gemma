@@ -2,7 +2,7 @@
   simulation: makeScheduler, io: makeIO, background: makeBackground, items: makeItems, pictures: makePictures,
   lists, watch, api, defaultHz, probe, clocks, spawn,
 }) => {
-  const { audio, isDimension, isList, literal, mesh, struct, texture, tuple, ui, vector } = api;
+  const { audio, color, isDimension, isList, literal, mesh, struct, texture, tuple, ui, vector } = api;
   const definitions = new Map();
   let lastDefinition;
   let toolkit, editorUi = false;
@@ -844,6 +844,8 @@
     return labels;
   }
 
+  const bundle = names => (/^r,g,b(,a)?$/.test(names.join()) ? color : vector)(names.length);
+
   function expandPorts(declarations, side, config) {
     const ports = Object.create(null), groups = Object.create(null);
     for (const [key, field] of Object.entries(record(declarations, side))) {
@@ -859,7 +861,7 @@
           names.some((n) => typeof n !== "string" || !n || n.includes(".")))
         fail(side + "." + key, "expected distinct component names");
       groups[key] = names;
-      const type = vector(names.length);
+      const type = bundle(names);
       ports[key] = local ? { ...field, input: type } : type;
       for (const name of names) {
         const child = key + "." + name;
@@ -950,7 +952,7 @@
         if (!field || !Object.hasOwn(field, "input")) continue;
         if (Object.hasOwn(saved, key)) fail(key, "already declared in config");
         const names = field.input?.components;
-        const spec = names === "*" ? vector() : Array.isArray(names) ? vector(names.length) : field.input;
+        const spec = names === "*" ? vector() : Array.isArray(names) ? bundle(names) : field.input;
         Object.defineProperty(saved, key, { value: field.value, enumerable: true });
         locals.set(key, {
           shape: shape(spec, "inputs." + key), resize: names === "*",
@@ -1034,13 +1036,17 @@
     return result;
   }
 
+  function naming(value, path) {
+    if (!Object.hasOwn(value, "name")) return [];
+    if (typeof value.name !== "string" || !value.name.trim()) fail(path + ".name", "expected a name");
+    return ["name"];
+  }
+
   function compositeShape(value, path, field, ancestors) {
     if (["texture", "audio", "mesh"].some((k) => Object.hasOwn(value, k)))
       return mediaShape(value, path, ancestors);
     if (Object.hasOwn(value, "fields")) {
-      const named = Object.hasOwn(value, "name");
-      exactKeys(value, named ? ["fields", "name"] : ["fields"], path);
-      if (named && (typeof value.name !== "string" || !value.name.trim())) fail(path + ".name", "expected a name");
+      exactKeys(value, ["fields", ...naming(value, path)], path);
       return {
         ...value,
         fields: mapRecord(value.fields, path + ".fields", (item, key) => shape(item, key, true, ancestors)),
@@ -1070,7 +1076,7 @@
       if (!members.length) fail(path, "expected at least one union member");
       return { union: members.flatMap((member) => member.union ?? [member]) };
     }
-    exactKeys(value, value.vector === true ? ["length", "items", "vector"] : ["length", "items"], path);
+    exactKeys(value, ["length", "items", ...value.vector === true ? ["vector", ...naming(value, path)] : []], path);
     const { length, items } = value;
     if (value.vector && items !== "number") fail(path, "expected numbers in a vector");
     if (
@@ -1083,7 +1089,7 @@
     return listShape(value, length, shape(items, path + ".items", false, ancestors));
   }
 
-  const listShape = ({ vector }, length, items) => vector ? { length, items, vector } : { length, items };
+  const listShape = ({ vector, name }, length, items) => ({ length, items, ...vector && { vector }, ...name && { name } });
 
   function resolveInputs(kind, overrides, names = [], savedGroups = {}) {
     const def = definitions.get(kind);

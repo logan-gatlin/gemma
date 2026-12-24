@@ -367,6 +367,7 @@ async fn config_is_static_and_validated_before_callbacks() {
                     length: ArrayLength::Fixed(3),
                     items: Box::new(Shape::Number),
                     vector: false,
+                    name: None,
                 }
             );
         }
@@ -752,6 +753,7 @@ async fn variable_vectors_change_length_without_recompiling() {
             length: ArrayLength::Any,
             items: Box::new(Shape::Number),
             vector: true,
+            name: None,
         }
     );
     for expected in [json!([]), json!([2, 4, 6]), json!([8])] {
@@ -1858,6 +1860,7 @@ async fn a_list_is_as_long_as_its_inputs_and_waits_for_all_of_them() {
                 length: ArrayLength::Fixed(length),
                 items: Box::new(Shape::Number),
                 vector: (2..=4).contains(&length),
+                name: None,
             }
         );
     }
@@ -1908,7 +1911,7 @@ async fn a_list_holds_the_type_of_its_first_cable() {
     for (ports, items, value) in [
         (
             &["color", "color"][..],
-            numbers(json!(3)),
+            json!({"length":3,"items":"number","vector":true,"name":"color"}),
             json!([[1, 0, 0.5], [1, 0, 0.5]]),
         ),
         (
@@ -1941,7 +1944,7 @@ async fn a_list_holds_the_type_of_its_first_cable() {
         ),
         (
             &["color", "n"],
-            "Item 2 is a number, but item 1 is 3 numbers. A list holds one type.",
+            "Item 2 is a number, but item 1 is a color. A list holds one type.",
         ),
         (
             &["mixed"],
@@ -2013,6 +2016,7 @@ async fn component_settings_are_checked_frozen_and_define_the_output_length() {
                 length: ArrayLength::Fixed(value.as_array().unwrap().len() as u32),
                 items: Box::new(Shape::Number),
                 vector: true,
+                name: None,
             }
         );
     }
@@ -3118,6 +3122,7 @@ async fn an_edit_asks_only_for_the_declarations_it_can_change() {
             length: ArrayLength::Fixed(3),
             items: Box::new(Shape::Number),
             vector: true,
+            name: None,
         }
     );
 

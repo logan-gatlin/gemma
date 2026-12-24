@@ -177,7 +177,7 @@ mod tests {
         let wrong = wrong.unwrap_err();
         assert_eq!(
             wrong.text,
-            "Mix in “Group” takes 3 or 4 numbers for Color 1, but Repeat gives a list of numbers."
+            "Mix in “Group” takes a color for Color 1, but Repeat gives a list of numbers."
         );
         assert_eq!(wrong.cards, [mix, repeat]);
 

@@ -18,7 +18,5 @@ export default {
     const capture = inputs.enabled && (connected.includes("value") || !wasEnabled);
     return { value: capture ? inputs.value : previous?.outputs.value ?? null };
   },
-  display(context) {
-    return [instruments.latch(context)];
-  },
+  display: context => [instruments.latch(context)],
 };

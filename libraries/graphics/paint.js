@@ -1,11 +1,11 @@
-import { choice, gp, input, instruments, number, role, ui, union, variadic, vector } from "@gemma/core";
+import { choice, color, gp, input, instruments, number, role, ui, variadic, vector } from "@gemma/core";
 import { board, clip, glass, hex, pan, picture, rescale, shutter, slats, squareRule, strip, view } from "./board.js";
 import { bounds, drawing, recall } from "./drawing.js";
 import { path } from "./path.js";
 
 const { abs, hypot, max, min, round } = Math;
 const sheet = { width: 264, height: 154 }, accent = "#ff9f6b";
-const color = union(vector(3), vector(4)), black = [0, 0, 0, 1];
+const black = [0, 0, 0, 1];
 const rgba = ([r, g, b, a = 1]) => [r, g, b, a].map(n => max(0, min(1, n)));
 const parts = n => round(1000 * n) / 1000;
 
@@ -49,8 +49,8 @@ export default {
   </svg>`,
   inputs: {
     path: path(),
-    fill: role("optional", variadic(color)),
-    stroke: role("optional", color),
+    fill: role("optional", variadic(color())),
+    stroke: role("optional", color()),
     width: input(number(), 8),
     dash: input(vector(2), [0, 0]),
     offset: input(number(), 0),

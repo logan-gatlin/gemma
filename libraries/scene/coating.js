@@ -1,4 +1,4 @@
-import { choice, input, instruments, number, role, texture, ui, union, vector } from "@gemma/core";
+import { choice, color, input, instruments, number, role, texture, ui } from "@gemma/core";
 import { pan } from "@gemma/graphics/board.js";
 import { coating, shaderShape } from "./material.js";
 import { reading } from "./rows.js";
@@ -19,7 +19,7 @@ export default {
       ...((physical || requested.includes("roughness")) && { roughness: input(number(), config.roughness) }),
       ...((physical || requested.includes("metal")) && { metal: input(number(), config.metal) }),
       ...((physical || requested.includes("environment")) && { environment: role("optional", texture()) }),
-      tint: role("optional", union(vector(3), vector(4))),
+      tint: role("optional", color()),
       image: role("optional", texture()), shader: role("optional", shaderShape),
     };
   },

@@ -1,11 +1,12 @@
 import { any, array, input, instruments, itemOf, number, ui } from "@gemma/core";
 
 const width = 212, height = 112, middle = width / 2, row = 76;
-const pitchOf = list => instruments.chipWidth(list) + 6;
+const pitchOf = (list, kind) => instruments.chipWidth(list, kind) + 6;
 const at = (list, position) => list && position !== null ? list[Math.floor(position)] ?? null : null;
 
-function face(list, position, taken, result, driven) {
-  const { mint, amber, low, tray, travel } = instruments, count = list?.length ?? 0, pitch = pitchOf(list), chip = pitch - 6, reach = 0.5 * width / pitch + 0.6;
+function face(list, kind, position, taken, result, driven) {
+  const { mint, amber, low, tray, travel } = instruments, count = list?.length ?? 0;
+  const pitch = pitchOf(list, kind), chip = pitch - 6, reach = 0.5 * width / pitch + 0.6;
   const place = position === null ? null : Math.max(-1, Math.min(count, Math.floor(position)));
   const roll = travel("roll", place ?? 0), shown = [], numbers = [];
   for (let i = Math.max(0, Math.ceil(roll - reach)); i <= Math.min(count - 1, roll + reach); i++) {
@@ -15,7 +16,7 @@ function face(list, position, taken, result, driven) {
   }
   shown.sort((a, b) => a.width - b.width);
   const color = driven ? mint : amber, empty = list && !count, side = chip / 2 + 2;
-  return tray(width, height, shown, p => {
+  return tray(width, height, shown, kind, p => {
     p.opening(0, 50, width, 62, { fill: "#222c30" });
     if (!empty) p.draw.rect(middle - chip / 2 - 1, row - 14.5, chip + 2, 29, { radius: 4, fill: "#0b1113" });
     if (result !== null) p.trace(`M${middle + 40} 23H${width}`, mint, 2.4);
@@ -51,7 +52,7 @@ export default {
   display(context) {
     const { list, position } = context.ports, value = instruments.sample(context, "position"), free = !position.connected;
     const taken = new Set((free ? [value] : position.all).filter(n => n !== null).map(Math.floor));
-    const row = face(list.value, value, taken, context.output("item"), !free);
+    const row = face(list.value, itemOf(list.shape), value, taken, context.output("item"), !free);
     if (free) row.cursor("ew-resize").onDrag(ui.action("roll"));
     return [
       instruments.mount(ui.fixed(width, height, row), { list: 76 }, { item: 23 }),

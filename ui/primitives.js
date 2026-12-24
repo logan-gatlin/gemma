@@ -225,19 +225,23 @@ class Element {
   build(width, height, depth = 0) {
     if (depth > 32) throw RangeError("UI elements are nested too deeply");
     const data = { ...this.data };
+    let { items } = this;
     if (this.paint) {
-      const { w, h, paint } = this.paint;
-      const draw = new Drawing();
-      const result = paint({ draw, width: w ?? width, height: h ?? height });
+      const size = { width: this.paint.w ?? width, height: this.paint.h ?? height }, draw = new Drawing();
+      const result = this.paint.paint({ draw, ...size });
       if (result?.then) throw TypeError("Canvas painting must be synchronous");
-      data.canvas = { width: w ?? width, height: h ?? height, commands: draw.commands };
+      const [commands, ...over] = [...draw.layers, draw.commands];
+      data.canvas = { ...size, commands };
+      if (over.length) items = [...over.filter(layer => layer.length !== 0).map(layer => layer instanceof Element ? layer
+        : gp.canvas(({ draw }) => { draw.commands = layer; }, size).absolute().inset(0)), ...items];
     }
-    if (this.items.length) data.children = this.items.map(child => child.build(width, height, depth + 1));
+    if (items.length) data.children = items.map(child => child.build(width, height, depth + 1));
     return data;
   }
 }
 
 class Drawing {
+  layers = [];
   commands = [];
   rect(x, y, width, height, options = {}) {
     this.commands.push({ ...options, op: "rect", x, y, width, height });
@@ -261,6 +265,13 @@ class Drawing {
   }
   text(x, y, value, options = {}) {
     this.commands.push({ ...options, op: "text", x, y, text: String(value) });
+  }
+  image(picture, x, y, width, height, { opacity = 1 } = {}) {
+    const near = Math.max(1, 64 / Math.max(width, height));
+    const [w, h] = [width, height].map(n => Math.max(1, Math.min(1024, Math.round(n * near))));
+    this.layers.push(this.commands,
+      gp.image(picture, { width: w, height: h }).absolute().left(x).top(y).size(width, height).opacity(opacity));
+    this.commands = [];
   }
 }
 

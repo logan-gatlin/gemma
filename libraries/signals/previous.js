@@ -1,4 +1,4 @@
-import { any, instruments, ui } from "@gemma/core";
+import { any, instruments } from "@gemma/core";
 import { signalUI } from "./display.js";
 
 export default {
@@ -15,8 +15,5 @@ export default {
   execute({ previous, changed }) {
     return { value: changed("value") ? previous.inputs.value : previous?.outputs.value ?? null };
   },
-  display({ ports, output }) {
-    const frame = instruments.memory(ports.value.value, output("value"));
-    return [ui.ports(frame, { input: "value", output: "value" })];
-  },
+  display: context => [instruments.memory(context)],
 };
