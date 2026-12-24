@@ -881,7 +881,7 @@ async fn elements_carry_order_index_and_position_to_other_nodes() {
     let mut wires = vec![
         ("words:value", "places:guide"),
         ("places:elements", "timing:elements"),
-        ("places:elements", "field:elements"),
+        ("places:elements", "field:element"),
         ("timing:progress", "timed:amount"),
         ("field:weight", "near:amount"),
         ("places:index", "ramp:amount"),

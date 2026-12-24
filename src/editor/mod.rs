@@ -283,6 +283,12 @@ enum Drag {
         press: Pos,
     },
     Control(Box<controls::ControlDrag>),
+    Item {
+        level: usize,
+        first: usize,
+        count: usize,
+        press: Pixels,
+    },
 }
 
 #[derive(Clone, Copy)]
@@ -1461,7 +1467,7 @@ impl Editor {
                         card.spec
                             .inputs
                             .get(key)
-                            .is_some_and(|port| port.accepts(shape))
+                            .is_some_and(|port| port.takes(shape))
                     });
                 accepts.then(|| layout::details_target(id, name, label))
             });
@@ -1526,6 +1532,22 @@ impl Editor {
             Some(Drag::Move(_)) => self.move_selection(),
             Some(Drag::Pan { offset }) => {
                 self.camera.pan = self.pointer - *offset * self.camera.scale()
+            }
+            &Some(Drag::Item {
+                level,
+                first,
+                count,
+                press,
+            }) => {
+                let steps = f32::from(self.pointer.x - press) * (count as f32 / 300.).max(0.125);
+                let item = (first as f32 + steps).clamp(0., count as f32 - 1.) as usize;
+                let picks = &mut self.worker.picks;
+                if picks.len() <= level {
+                    picks.resize(level + 1, 0);
+                }
+                picks[level] = item;
+                self.ask(window, cx);
+                return;
             }
             _ => (),
         }

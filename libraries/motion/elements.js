@@ -1,9 +1,10 @@
-import { array, components, number, struct, union } from "@gemma/core";
+import { array, number, struct, union, vector } from "@gemma/core";
 
 const point = union(number(), array(number()));
 export const placed = array(union(point, struct({ position: point })));
 
-const sockets = 32;
+const spot = union(vector(2), vector(3));
+export const place = union(spot, struct({ position: spot }));
 
 export function lengthOf(shape) {
   if (typeof shape === "string") return "*";
@@ -13,11 +14,6 @@ export function lengthOf(shape) {
   }
   const length = shape.tuple?.length ?? shape.length;
   return Number.isInteger(length) ? length : "*";
-}
-
-export function perElement(count) {
-  return count > 0 && count <= sockets ? components(...Array.from({ length: count }, (_, i) => String(i)))
-    : array(number(), count);
 }
 
 export function positionOf(element) {

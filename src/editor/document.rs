@@ -399,7 +399,7 @@ impl Document {
             let named = defaults
                 .inputs
                 .get(&c.to.port)
-                .is_some_and(|shape| shape.accepts(actual));
+                .is_some_and(|shape| shape.takes(actual));
             (!named, old.inputs.get_index_of(&c.to.port))
         });
         let options: Vec<_> = incoming
@@ -407,7 +407,7 @@ impl Document {
             .map(|c| {
                 let actual = &specs[&c.from.node].outputs[&c.from.port];
                 compatible_ports(&old.inputs, &c.to.port, &defaults.inputs, |input| {
-                    input.accepts(actual)
+                    input.takes(actual)
                 })
             })
             .collect();
@@ -442,7 +442,7 @@ impl Document {
                 &specs[id].outputs,
                 &wire.from.port,
                 &replacement.outputs,
-                |output| expected.accepts(output),
+                |output| expected.takes(output),
             );
             let Some(&index) = choices.first() else {
                 return false;
@@ -464,7 +464,7 @@ impl Document {
                 &specs[id].outputs,
                 &wire.from.port,
                 &replacement.outputs,
-                |output| expected.accepts(output),
+                |output| expected.takes(output),
             );
             if let Some(&index) = choices.first() {
                 let mut wire = wire.clone();

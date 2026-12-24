@@ -390,6 +390,18 @@ pub(super) fn readout(scale: f32) -> Div {
         .shadow(vec![shadow(scale, 1., 0.7, 0xffffffb0)])
 }
 
+pub(super) fn counter(item: usize, count: usize, scale: f32) -> Div {
+    let u = |n| px(n * scale);
+    let digits = count.to_string().len();
+    readout(scale)
+        .h(u(17.))
+        .px(u(5.))
+        .flex_none()
+        .font_family("monospace")
+        .text_size(u(11.))
+        .child(format!("{item:digits$}/{count}"))
+}
+
 pub(super) fn key(scale: f32, style: ButtonStyle) -> Div {
     let u = |n| px(n * scale);
     let tinted = style.fill != ButtonStyle::SECONDARY.fill;

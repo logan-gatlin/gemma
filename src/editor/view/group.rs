@@ -213,6 +213,20 @@ impl Editor {
         source.is_some_and(|source| self.worker.previews.flowing.contains(source))
     }
 
+    pub(super) fn stranded(&self, wire: &Connection) -> bool {
+        let snapshot = &self.worker.snapshot;
+        let spreads = snapshot.interfaces.get(&wire.to.node).is_some_and(|spec| {
+            let mut ports = spec.spread.iter().flatten();
+            ports.any(|port| *port == wire.to.port)
+        });
+        let list = || {
+            let source = snapshot.routes.source(&wire.from)?;
+            let spec = snapshot.interfaces.get(&source.node)?;
+            Some(spec.outputs.get(&source.port)?.is_list())
+        };
+        spreads || list() == Some(true)
+    }
+
     fn window_inside(
         &self,
         data: CardData<'_>,

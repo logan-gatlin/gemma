@@ -1,6 +1,6 @@
 ((api) => {
   "use strict";
-  const { evaluate, resolveValues, sameValue, emptyOutputs, sizeOf, each, begin } = api;
+  const { evaluate, resolveValues, sameValue, emptyOutputs, items, each, begin } = api;
   const MAX_QUEUED = 65536;
   const MAX_BYTES = 128 * 1024 * 1024;
 
@@ -45,7 +45,8 @@
       const bucket = this.writable(tick);
       const slot = new Map(bucket.get(tick));
       const replaced = slot.get(id);
-      const bytes = sizeOf(value);
+      if (replaced && value instanceof Map) value = new Map([...replaced.value, ...value]);
+      const bytes = items.weigh(value);
       this.bytes += bytes - (replaced?.bytes ?? 0);
       if (!replaced) this.size++;
       if (this.size > MAX_QUEUED || this.bytes > MAX_BYTES)
@@ -61,7 +62,8 @@
       this.writable(tick).delete(tick);
       for (const [id, { value, bytes, serial }] of slot) {
         const sample = samples.get(id);
-        if (serial > (sample.arrived ?? 0)) samples.set(id, { ...sample, value, arrived: serial });
+        if (value instanceof Map) samples.set(id, items.arrive(sample, value));
+        else if (serial > (sample.arrived ?? 0)) samples.set(id, { ...sample, value, arrived: serial });
         this.bytes -= bytes;
         this.size--;
       }
@@ -111,7 +113,8 @@
         samples.set(step.id, preview);
         return;
       }
-      const sample = evaluate(step, read(step, samples), old, clock, strict, { edited, ticking: true });
+      const sample = evaluate(step, read(step, samples), old, clock, strict, { edited, ticking: true, force });
+      sample.waits?.forEach((lanes, due) => delays.store(step.id, due, lanes));
       if (step.def.delay !== undefined) sample.arrived = sample.delayTicks === 0 ? delays.serial : old?.arrived;
       if (sample.delayTicks > 0) {
         sample.value = old?.value ?? emptyOutputs(step.outputs);
@@ -163,7 +166,8 @@
         if (group[0].feedback != null && group.some(step => {
           const old = prior.plan.get(step.id);
           return old?.feedback == null || old.def.execute !== step.def.execute ||
-            !sameValue(old.bindings, step.bindings) || !sameValue(old.outputs, step.outputs);
+            !sameValue(old.bindings, step.bindings) || !sameValue(old.outputs, step.outputs) ||
+            !sameValue(old.spread, step.spread);
         })) continue;
         for (const step of group) {
           const old = prior.plan.get(step.id);
@@ -175,7 +179,8 @@
           if (old.signature === step.signature) {
             state.samples.set(step.id, cache);
             retained.add(step.id);
-          } else if (!step.def.connect && old.def.execute === step.def.execute && sameValue(old.outputs, step.outputs)) {
+          } else if (!step.def.connect && old.def.execute === step.def.execute &&
+              sameValue(old.outputs, step.outputs) && sameValue(old.spread, step.spread)) {
             const rewired = !sameValue(step.bindings, old.bindings);
             if (!rewired && step.storage) retained.add(step.id);
             state.samples.set(step.id, {
@@ -183,6 +188,7 @@
               value: rewired && step.def.delay !== undefined ? emptyOutputs(step.outputs) : cache.value,
               pending: rewired ? undefined : cache.pending,
               delayWindow: rewired ? undefined : cache.delayWindow,
+              previous: rewired && step.def.delay !== undefined ? null : cache.previous,
             });
           }
         }

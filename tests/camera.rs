@@ -47,8 +47,8 @@ fn camera(engine: &mut Engine, mut config: Value) -> Value {
     result.unwrap()["camera"].clone()
 }
 
-fn project(engine: &mut Engine, camera: &Value, points: Value) -> Values {
-    let inputs = values(json!({"camera": camera, "points": points}));
+fn project(engine: &mut Engine, camera: &Value, point: Value) -> Values {
+    let inputs = values(json!({"camera": camera, "point": point}));
     engine
         .execute("project", &Values::new(), &inputs)
         .unwrap()
@@ -129,29 +129,14 @@ async fn landmarks_fall_where_the_lens_puts_them() {
     ] {
         let view = camera(&mut engine, front(lens));
         assert!(close(&view["height"], &json!(20)), "{view}");
-        let cases: Vec<_> = shared.iter().chain(own).collect();
-        for &&(point, position, depth, visible) in &cases {
+        for &(point, position, depth, visible) in shared.iter().chain(own) {
             let seen = project(&mut engine, &view, json!(point));
             let expected = json!([position, depth, visible]);
             let found = json!([seen["position"], seen["depth"], seen["visible"]]);
             assert!(close(&found, &expected), "{lens} {point:?}: {found}");
         }
-        let points: Vec<_> = cases.iter().map(|case| case.0).collect();
-        let seen = project(&mut engine, &view, json!(points));
-        let expected = json!([
-            cases.iter().map(|case| case.1).collect::<Vec<_>>(),
-            cases.iter().map(|case| case.2).collect::<Vec<_>>(),
-            cases.iter().map(|case| case.3).collect::<Vec<_>>(),
-        ]);
-        let found = json!([seen["position"], seen["depth"], seen["visible"]]);
-        assert!(close(&found, &expected), "{lens}: {found}");
     }
     let view = camera(&mut engine, front("Perspective"));
-    let none = project(&mut engine, &view, json!([]));
-    assert_eq!(
-        json!(none),
-        json!({"position": [], "depth": [], "visible": []})
-    );
     let missing = project(&mut engine, &view, Value::Null);
     assert_eq!(
         json!(missing),
@@ -294,7 +279,7 @@ async fn a_depth_map_hides_what_lies_behind_its_surfaces() {
             &[
                 ["camera", "camera", "balls", "camera"],
                 ["camera", "camera", "project", "camera"],
-                ["balls", "centers", "project", "points"],
+                ["balls", "centers", "project", "point"],
                 ["balls", "depths", "project", "depthMap"],
             ],
         );
@@ -357,8 +342,8 @@ async fn points_on_a_surface_are_visible_at_any_slope() {
                 ["camera", "camera", "free", "camera"],
                 ["other", "camera", "balls", "camera"],
                 ["balls", "depths", "project", "depthMap"],
-                ["points", "value", "project", "points"],
-                ["points", "value", "free", "points"],
+                ["points", "value", "project", "point"],
+                ["points", "value", "free", "point"],
             ];
             let mut run = |points: Value, frame: Value| {
                 let graph = graph(nodes(points, frame), &wires);
@@ -385,7 +370,7 @@ async fn points_on_a_surface_are_visible_at_any_slope() {
                 [&free["position"], &free["depth"]]
             );
             let (seen, free) = run(lift(0.), json!([1080, 1080]));
-            assert_eq!(seen["visible"], Value::Null);
+            assert_eq!(seen["visible"], json!(vec![Value::Null; ground.len()]));
             assert_eq!(seen["position"], free["position"]);
             let (seen, free) = run(lift(0.), json!([16, 9]));
             assert_eq!(seen, free, "{eye} {lens}");

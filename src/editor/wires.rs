@@ -348,13 +348,18 @@ impl WirePath {
                 if look.selected { 1. } else { 0.67 },
             ));
         }
-        coats.extend([
-            coat(0., 2. * r, 0x1b222c, 1.),
-            coat(-r * 0.12, r * 1.72, 0x343c47, 1.),
-            coat(-r * 0.25, r * 1.36, 0x4b5561, 1.),
-            coat(-r * 0.42, r * 0.9, 0x5b6672, 1.),
-            coat(-r * 0.53, r * 0.42, 0x717d89, 1.),
-        ]);
+        let strands: &[f32] = if look.strands { &[1., 0., -1.] } else { &[0.] };
+        let thin = if look.strands { cable::STRAND } else { r };
+        for place in strands {
+            let at = place * 2. * (r - thin);
+            coats.extend([
+                coat(at, 2. * thin, 0x1b222c, 1.),
+                coat(at - thin * 0.12, thin * 1.72, 0x343c47, 1.),
+                coat(at - thin * 0.25, thin * 1.36, 0x4b5561, 1.),
+                coat(at - thin * 0.42, thin * 0.9, 0x5b6672, 1.),
+                coat(at - thin * 0.53, thin * 0.42, 0x717d89, 1.),
+            ]);
+        }
         coats
     }
 
@@ -431,6 +436,7 @@ pub(super) struct Look {
     pub live: bool,
     pub selected: bool,
     pub hovered: bool,
+    pub strands: bool,
 }
 
 impl Look {
@@ -438,6 +444,7 @@ impl Look {
         live: true,
         selected: false,
         hovered: false,
+        strands: false,
     };
 }
 

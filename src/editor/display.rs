@@ -37,6 +37,7 @@ pub struct Display {
     pub driven: Values,
     pub masked: HashMap<String, Vec<bool>>,
     pub active: std::collections::HashSet<String>,
+    pub item: Vec<(usize, usize)>,
     pub busy: bool,
     pub error: Option<String>,
     pub media_error: Option<String>,
@@ -55,6 +56,7 @@ impl Display {
             && self.output == other.output
             && self.plots == other.plots
             && self.active == other.active
+            && self.item == other.item
     }
 
     pub fn keep_samples(&mut self, previous: &Self) {
@@ -62,6 +64,7 @@ impl Display {
         self.output.clone_from(&previous.output);
         self.plots.clone_from(&previous.plots);
         self.active.clone_from(&previous.active);
+        self.item.clone_from(&previous.item);
     }
 
     pub fn image_ids(&self) -> Vec<gpui::ImageId> {

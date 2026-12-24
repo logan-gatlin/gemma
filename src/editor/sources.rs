@@ -383,13 +383,21 @@ fn unlabeled(manifest: &[u8]) -> Option<String> {
 }
 
 fn engine_scripts(root: &Path, used: &mut BTreeSet<PathBuf>) -> Result<Scripts, String> {
-    let paths = ["bun", "clock", "nodes", "simulation", "io", "background"]
-        .map(|name| root.join("src").join(name).with_extension("js"));
+    let paths = [
+        "bun",
+        "clock",
+        "nodes",
+        "simulation",
+        "io",
+        "background",
+        "items",
+    ]
+    .map(|name| root.join("src").join(name).with_extension("js"));
     used.extend(paths.iter().cloned());
     if !paths.iter().all(|path| path.is_file()) {
         return Ok(Scripts::embedded());
     }
-    let [bun, clock, nodes, simulation, io, background] = &paths;
+    let [bun, clock, nodes, simulation, io, background, items] = &paths;
     Ok(Scripts {
         bun: read(bun)?,
         clock: read(clock)?,
@@ -397,6 +405,7 @@ fn engine_scripts(root: &Path, used: &mut BTreeSet<PathBuf>) -> Result<Scripts, 
         simulation: read(simulation)?,
         io: read(io)?,
         background: read(background)?,
+        items: read(items)?,
     })
 }
 
@@ -544,7 +553,7 @@ mod tests {
         write("packages/one/a.js", "a");
         write("packages/one/deep/helper.js", "helper");
         write("nodes/own.js", "own");
-        for name in ["bun", "clock", "nodes", "simulation", "io"] {
+        for name in ["bun", "clock", "nodes", "simulation", "io", "background"] {
             write(&format!("src/{name}.js"), name);
         }
         write("modules/deep/shared.js", "shared");
@@ -591,9 +600,7 @@ mod tests {
             }),
             ("the toolkit", &|| write("ui/extra.js", "1;")),
             ("the prelude", &|| write("src/prelude.js", "1;")),
-            ("the last engine script", &|| {
-                write("src/background.js", "1;")
-            }),
+            ("the last engine script", &|| write("src/items.js", "1;")),
             ("an engine script", &|| write("src/simulation.js", "1;")),
             ("a config", &|| write("tsconfig.json", "{}")),
         ];

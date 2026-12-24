@@ -60,10 +60,10 @@
     return session;
   }
 
-  function send(step, inputs, time) {
+  function send(step, inputs, time, rows) {
     const session = sessions.get(step.id) ?? open(step);
     if (session.signal.aborted) return;
-    session.inputs = inputs;
+    session.rows = rows;
     const size = sizeOf(inputs);
     if (pending >= MAX_PENDING || writing + size > MAX_BYTES) {
       error(session, RangeError("Output queue full. Reduce the input rate and reset."));
@@ -109,9 +109,10 @@
         const sample = samples.get(step.id);
         const session = sessions.get(step.id);
         if (!sample || sample.error || session?.signal.aborted) continue;
-        if (sameValue(last.get(step.id) ?? session?.inputs, sample.inputs)) continue;
-        last.set(step.id, sample.inputs);
-        deliveries.push([step, sample.inputs, at]);
+        const { rows } = sample, before = last.get(step.id) ?? session?.rows ?? [];
+        if (rows === before) continue;
+        last.set(step.id, rows);
+        rows.forEach((row, i) => sameValue(before[i], row) || deliveries.push([step, row, at, rows]));
       }
       return options.committed?.(samples);
     }

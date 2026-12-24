@@ -135,9 +135,9 @@ async fn constructors_and_directional_assignability() {
         ("flexible", "pair", false),
         ("n", "nothing", true),
         ("nullable", "onlyNull", true),
-        ("flexible", "onlyNull", false),
+        ("flexible", "onlyNull", true),
         ("nullable", "flexible", true),
-        ("flexible", "nullable", false),
+        ("flexible", "nullable", true),
         ("maybeNull", "maybeMissing", false),
         ("maybeMissing", "maybeNull", false),
     ] {

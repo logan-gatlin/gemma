@@ -121,6 +121,7 @@ pub struct Metadata {
     pub housing: Housing,
     pub delay: Option<String>,
     pub retain_on_disconnect: Option<String>,
+    pub connected: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -263,6 +264,7 @@ impl Engine {
     pub fn resolve(&mut self, kind: &str, config: &Values) -> Result<Interface, Error> {
         let mut interface = self.resolve_inputs(kind, kind, config, &[], &Default::default())?;
         let shapes = crate::graph::InputShapes {
+            levels: Vec::new(),
             actual: interface.inputs.clone(),
             patterns: interface.inputs.clone(),
             dimensions: Default::default(),
@@ -411,8 +413,9 @@ impl Engine {
                         return Err(unstable().into());
                     }
                     let (step, base) = &members[i];
-                    let (spec, _) =
+                    let (mut spec, inputs) =
                         self.resolve_step(step, base.clone(), &interfaces, Pass::Infer)?;
+                    self.collect(step, &mut spec, &inputs);
                     if interfaces
                         .get(&step.node.id)
                         .is_some_and(|prev| prev.outputs == spec.outputs)
@@ -438,7 +441,7 @@ impl Engine {
             }
 
             for (step, base) in members {
-                let (spec, inputs) = self.resolve_step(
+                let (mut spec, inputs) = self.resolve_step(
                     step,
                     base,
                     &interfaces,
@@ -448,9 +451,6 @@ impl Engine {
                         Pass::Once
                     },
                 )?;
-                if group.feedback && interfaces[&step.node.id].outputs != spec.outputs {
-                    return Err(GraphError::FeedbackType(vec![step.node.id.clone()]).into());
-                }
                 if let Some(plan) = &mut plan {
                     let json = json!({
                         "dimensions": inputs.dimensions,
@@ -460,6 +460,7 @@ impl Engine {
                         "kind": step.node.kind,
                         "sources": step.sources,
                         "feedback": group.feedback.then_some(index),
+                        "spread": inputs.levels.iter().map(|level| &level.ports).collect::<Vec<_>>(),
                         "interface": spec,
                     });
                     plan.push(PlanStep {
@@ -467,10 +468,20 @@ impl Engine {
                         json: serde_json::to_vec(&json)?,
                     });
                 }
+                self.collect(step, &mut spec, &inputs);
+                if group.feedback && interfaces[&step.node.id].outputs != spec.outputs {
+                    return Err(GraphError::FeedbackType(vec![step.node.id.clone()]).into());
+                }
                 interfaces.insert(step.node.id.clone(), spec);
             }
         }
         Ok(interfaces)
+    }
+
+    fn collect(&self, step: &Step<'_>, spec: &mut Interface, inputs: &crate::graph::InputShapes) {
+        if !self.metadata[&step.node.kind].connected {
+            spec.collect(&inputs.levels);
+        }
     }
 
     fn tick_order(
@@ -851,9 +862,11 @@ impl LiveGraph {
             }
         }
         let spec = self.engine.declare_step(&step)?;
-        self.engine
-            .resolve_step(&step, spec, &self.interfaces, Pass::Once)
-            .map(|(interface, _)| interface)
+        let (mut spec, inputs) =
+            self.engine
+                .resolve_step(&step, spec, &self.interfaces, Pass::Once)?;
+        self.engine.collect(&step, &mut spec, &inputs);
+        Ok(spec)
     }
 
     pub fn update(&mut self, graph: &Graph) -> Result<(), Error> {
@@ -990,6 +1003,10 @@ impl LiveGraph {
         output: Option<&Endpoint>,
     ) -> Result<DisplayFrame, Error> {
         self.draw(ids, output, false)
+    }
+
+    pub fn pick(&mut self, items: Vec<usize>) {
+        self.engine.runtime.picks = items;
     }
 
     pub fn prepare_preview(

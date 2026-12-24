@@ -824,7 +824,13 @@ async fn stagger_and_falloff_reveal_a_text_as_in_the_recipes() {
             .collect()
     };
     let mut reveal = |kind: &str, port: &str, config: Value, select: Value| {
-        let out = run(&mut engine, kind, config, json!({"elements":text}));
+        let out = if kind == "stagger" {
+            run(&mut engine, kind, config, json!({"elements":text}))
+        } else {
+            let weigh = |one| run(&mut engine, kind, config.clone(), json!({"element":one}));
+            let weights: Vec<_> = list(&text).iter().map(weigh).collect();
+            json!({port:weights.iter().map(|one| &one[port]).collect::<Vec<_>>()})
+        };
         let inputs = json!({"elements":text,"progress":out[port]});
         run(&mut engine, "select", select, inputs)["elements"].clone()
     };

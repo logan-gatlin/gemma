@@ -1,0 +1,577 @@
+use gemma::{Engine, Error, Graph, GraphError, LiveGraph, Presenter, Shape};
+use serde_json::{Value, json};
+use std::{
+    fs,
+    time::{Duration, Instant},
+};
+
+const NODES: &[(&str, &str)] = &[
+    ("double", "inputs: { x: number() }, outputs: { y: number() }, execute: ({ inputs: { x } }) => x === null ? null : { y: x * 2 }"),
+    ("add", "inputs: { a: number(), b: input(number(), 100) }, outputs: { y: number() },
+        execute: ({ inputs: { a, b } }) => a === null || b === null ? null : { y: a + b }"),
+    ("plus", "inputs: { a: number(), b: number() }, outputs: { y: number() },
+        execute: ({ inputs: { a, b } }) => ({ y: (a ?? 0) + (b ?? 0) })"),
+    ("sum", "inputs: { list: array(number()) }, outputs: { y: number() },
+        execute: ({ inputs: { list } }) => list === null ? null : { y: list.reduce((a, b) => a + b, 0) }"),
+    ("length", "inputs: { list: any() }, outputs: { y: number() },
+        execute: ({ inputs: { list } }) => ({ y: list?.length ?? -1 })"),
+    ("norm", "inputs: { v: vector(3) }, outputs: { y: number() },
+        execute: ({ inputs: { v } }) => v === null ? null : { y: Math.hypot(...v) }"),
+    ("either", "inputs: { v: union(number(), vector(3)) }, outputs: { y: string() },
+        execute: ({ inputs: { v } }) => ({ y: v === null ? 'none' : typeof v === 'number' ? 'number' : 'vector' })"),
+    ("place", "inputs: { at: input({ components: ['x', 'y'] }, [1, 2]) }, outputs: { at: vector(2) },
+        execute: ({ inputs: { at } }) => ({ at })"),
+    ("total", "stateful: true, inputs: { x: number() }, outputs: { y: number() },
+        execute: ({ inputs: { x }, previous }) => ({ y: (previous?.outputs.y ?? 0) + (x ?? 0) })"),
+    ("tally", "stateful: true, inputs: { item: struct({ id: any(), x: number() }) }, outputs: { y: number() },
+        execute({ inputs: { item }, previous, saveState }) {
+            const seen = (previous?.state ?? 0) + (item?.x ?? 0);
+            saveState(seen);
+            return { y: seen };
+        }"),
+    ("strict", "inputs: { x: number() }, outputs: { y: number() },
+        execute({ inputs: { x } }) { if (x < 0) throw Error('below zero: ' + x); return x === null ? null : { y: x }; }"),
+    ("log", "inputs: { x: number(), by: input(number(), 1) }, outputs: { y: number() },
+        execute({ inputs: { x, by } }) { appendFileSync('log', x + ' '); return { y: x * by }; }"),
+    ("later", "delay: 'wait', inputs: { x: number(), wait: input(number(), 0.002) }, outputs: { y: number() },
+        execute: ({ inputs: { x } }) => ({ y: x })"),
+    ("set", "config: { to: [] }, outputs: { out: array(number()) }, execute: ({ config: { to } }) => ({ out: to })"),
+    ("slow", "inputs: { x: number() }, outputs: { y: number() }, async execute({ inputs: { x } }) {
+            await Bun.sleep(1);
+            appendFileSync('log', x + ' ');
+            if (x < 0) throw Error('below zero');
+            return { y: x * 2 };
+        }"),
+    ("send", "inputs: { x: number() }, outputs: {},
+        connect: () => ({ inputs: { x } }) => appendFileSync('log', x + ' ')"),
+    ("gate", "inputs: { x: any(), open: input(boolean(), true) }, outputs: ({ shapes }) => ({ y: shapes.x }),
+        execute: ({ inputs: { x, open } }) => ({ y: open ? x : null })"),
+    ("gaps", "inputs: { list: array(union(number(), literal(null))) }, outputs: { list: array(union(number(), literal(null))) },
+        execute: ({ inputs: { list } }) => ({ list: list?.map(x => x ?? 0).toSpliced(1, 0, null) ?? null })"),
+    ("face", "inputs: { x: number() }, outputs: { y: number() }, execute: ({ inputs: { x } }) => ({ y: x * 2 }),
+        all: ['x', 'y'], display: ({ ports, output, item }) => [ui.text(ports.x.value + ' to ' + output('y') +
+            ', ' + (item + 1) + ' of ' + ports.x.all.map((x, i) => x + '-' + output.all('y')[i]).join(' '))]"),
+    ("aim", "inputs: { at: input({ components: ['x', 'y'] }, [1, 2]) }, outputs: {}, all: ['at'],
+        display: ({ ports }) => [ui.text(JSON.stringify(ports.at.all))]"),
+    ("shy", "inputs: { x: number() }, display: ({ ports }) => [ui.text(ports.x.all.join())]"),
+    ("pass", "inputs: { x: any() }, outputs: ({ shapes }) => ({ y: shapes.x }), execute: ({ forward }) => forward('x', 'y')"),
+];
+
+const TYPES: &[(&str, &str)] = &[
+    ("number", "number()"),
+    ("numbers", "array(number())"),
+    ("three", "vector(3)"),
+    ("points", "array(vector(3))"),
+    ("grid", "array(array(number()))"),
+    ("records", "array(struct({ id: string(), x: number() }))"),
+    ("words", "array(string())"),
+    ("flags", "array(boolean())"),
+];
+
+struct Lab {
+    folder: tempfile::TempDir,
+    live: LiveGraph,
+    next: u64,
+}
+
+fn engine(folder: &tempfile::TempDir) -> Engine {
+    let budget = Some(Duration::from_secs(1));
+    let prelude = include_str!("../src/prelude.js");
+    let mut engine = Engine::in_project(folder.path(), prelude, budget).unwrap();
+    let mut add = |kind: &str, body: &str| {
+        let source =
+            format!("import {{ appendFileSync }} from 'node:fs'; export default {{ {body} }}");
+        engine.register_at(kind, &source, None).unwrap();
+    };
+    for (kind, body) in NODES {
+        add(kind, body);
+    }
+    for (kind, shape) in TYPES {
+        add(
+            kind,
+            &format!(
+                "stateful: true, config: {{ ticks: [] }}, outputs: {{ out: {shape} }},
+                execute: ({{ config: {{ ticks }}, tick }}) => ({{ out: ticks[Math.min(tick, ticks.length - 1)] }})"
+            ),
+        );
+    }
+    engine
+}
+
+fn plan(nodes: Value, wires: &[&str]) -> Graph {
+    let nodes: Vec<Value> = nodes
+        .as_object()
+        .unwrap()
+        .iter()
+        .map(|(id, node)| match node {
+            Value::String(kind) => json!({"id": id, "kind": kind}),
+            Value::Array(parts) if TYPES.iter().any(|(kind, _)| parts[0] == *kind) => {
+                json!({"id": id, "kind": parts[0], "config": {"ticks": parts[1..]}})
+            }
+            Value::Array(parts) => json!({"id": id, "kind": parts[0], "config": parts[1]}),
+            _ => panic!("{node}"),
+        })
+        .collect();
+    let end = |text: &str| {
+        let (node, port) = text.split_once('.').unwrap();
+        json!({"node": node, "port": port})
+    };
+    let connections: Vec<Value> = wires
+        .iter()
+        .map(|wire| {
+            let (from, to) = wire.split_once(" > ").unwrap();
+            json!({"from": end(from), "to": end(to)})
+        })
+        .collect();
+    serde_json::from_value(
+        json!({"simulation_hz": 1000, "nodes": nodes, "connections": connections}),
+    )
+    .unwrap()
+}
+
+impl Lab {
+    fn new(nodes: Value, wires: &[&str]) -> Self {
+        let folder = tempfile::tempdir_in("target").unwrap();
+        let live = engine(&folder).live(&plan(nodes, wires)).unwrap();
+        Self {
+            folder,
+            live,
+            next: 0,
+        }
+    }
+
+    fn step(&mut self) -> &mut Self {
+        let time = Duration::from_millis(self.next);
+        self.live.advance_to(time, 1).unwrap();
+        self.next += 1;
+        self
+    }
+
+    fn refresh(&mut self) {
+        let ids: Vec<String> = self.live.interfaces().keys().cloned().collect();
+        let time = Duration::from_millis(self.next - 1);
+        self.live.refresh_at(&ids, time).unwrap();
+    }
+
+    fn see(&mut self, node: &str, port: &str) -> Value {
+        self.refresh();
+        self.live.results()[node][port].clone()
+    }
+
+    fn error(&mut self, node: &str) -> Option<String> {
+        self.refresh();
+        let error = self.live.errors().get(node)?;
+        Some(error.lines().next().unwrap().to_owned())
+    }
+
+    fn ticks(&mut self, count: usize, node: &str, port: &str) -> Vec<Value> {
+        (0..count).map(|_| self.step().see(node, port)).collect()
+    }
+
+    fn log(&self) -> String {
+        fs::read_to_string(self.folder.path().join("log")).unwrap_or_default()
+    }
+
+    fn shape(&self, node: &str, port: &str) -> Value {
+        serde_json::to_value(&self.live.interfaces()[node].outputs[port]).unwrap()
+    }
+}
+
+#[test]
+fn a_port_for_one_runs_its_node_once_per_item_and_a_port_for_a_list_takes_it_whole() {
+    let mut lab = Lab::new(
+        json!({"in": ["numbers", [1, 2, 3]], "one": ["number", 10], "double": "double", "add": "add", "sum": "sum"}),
+        &[
+            "in.out > double.x",
+            "double.y > add.a",
+            "one.out > add.b",
+            "add.y > sum.list",
+        ],
+    );
+    lab.step();
+    assert_eq!(lab.see("double", "y"), json!([2, 4, 6]));
+    assert_eq!(lab.see("add", "y"), json!([12, 14, 16]));
+    assert_eq!(lab.see("sum", "y"), json!(42));
+    assert_eq!(
+        lab.shape("add", "y"),
+        json!({"items": "number", "length": "*"})
+    );
+    assert_eq!(lab.shape("sum", "y"), json!("number"));
+}
+
+#[test]
+fn lists_that_meet_must_be_equally_long() {
+    let mut lab = Lab::new(
+        json!({"a": ["numbers", [1, 2], [1, 2, 3], [1]], "b": ["numbers", [5, 6]], "add": "add"}),
+        &["a.out > add.a", "b.out > add.b"],
+    );
+    assert_eq!(lab.step().see("add", "y"), json!([6, 8]));
+    assert_eq!(lab.step().see("add", "y"), Value::Null);
+    let error = lab.error("add").unwrap();
+    assert!(error.contains("A has 3 items, but B has 2"), "{error}");
+    lab.step();
+    let error = lab.error("add").unwrap();
+    assert!(error.contains("A has 1 item, but B has 2"), "{error}");
+}
+
+#[test]
+fn vectors_stay_whole_and_lists_of_lists_run_the_outer_list_first() {
+    let mut lab = Lab::new(
+        json!({
+            "three": ["three", [2, 3, 6]], "points": ["points", [[2, 3, 6], [0, 3, 4]]],
+            "numbers": ["numbers", [1, 2, 3]], "grid": ["grid", [[1, 2], [], [3]]],
+            "norm": "norm", "norms": "norm", "whole": "either", "each": "either",
+            "double": "double", "sums": "sum", "add": "add", "row": ["numbers", [10, 20, 30]],
+        }),
+        &[
+            "three.out > norm.v",
+            "points.out > norms.v",
+            "three.out > whole.v",
+            "numbers.out > each.v",
+            "grid.out > double.x",
+            "grid.out > sums.list",
+            "grid.out > add.a",
+            "row.out > add.b",
+        ],
+    );
+    lab.step();
+    assert_eq!(lab.see("norm", "y"), json!(7));
+    assert_eq!(lab.see("norms", "y"), json!([7, 5]));
+    assert_eq!(lab.see("whole", "y"), json!("vector"));
+    assert_eq!(lab.see("each", "y"), json!(["number", "number", "number"]));
+    assert_eq!(lab.see("double", "y"), json!([[2, 4], [], [6]]));
+    assert_eq!(lab.see("sums", "y"), json!([3, 0, 3]));
+    let shape = lab.shape("double", "y");
+    assert_eq!(
+        shape,
+        json!({"items": {"items": "number", "length": "*"}, "length": "*"})
+    );
+    assert_eq!(lab.see("add", "y"), json!([[11, 12], [], [33]]));
+}
+
+#[test]
+fn a_list_on_a_component_port_makes_a_list_of_vectors() {
+    let mut lab = Lab::new(
+        json!({"xs": ["numbers", [7, 8]], "place": "place"}),
+        &["xs.out > place.at.x"],
+    );
+    assert_eq!(lab.step().see("place", "at"), json!([[7, 2], [8, 2]]));
+}
+
+#[test]
+fn a_port_for_anything_goes_along_when_another_port_runs_the_node_per_item() {
+    let mut lab = Lab::new(
+        json!({
+            "words": ["words", ["a", "b"]], "three": ["three", [1, 2, 3]], "on": ["flags", [true, false]],
+            "whole": "gate", "each": "gate", "shared": "gate",
+        }),
+        &[
+            "words.out > whole.x",
+            "words.out > each.x",
+            "on.out > each.open",
+            "three.out > shared.x",
+            "on.out > shared.open",
+        ],
+    );
+    lab.step();
+    assert_eq!(lab.see("whole", "y"), json!(["a", "b"]));
+    assert_eq!(lab.see("each", "y"), json!(["a", null]));
+    assert_eq!(lab.see("shared", "y"), json!([[1, 2, 3], null]));
+}
+
+#[test]
+fn an_empty_list_gives_an_empty_list_and_no_list_gives_nothing() {
+    let mut lab = Lab::new(
+        json!({"in": ["numbers", [], null, [4]], "double": "double", "sum": "sum"}),
+        &["in.out > double.x", "double.y > sum.list"],
+    );
+    assert_eq!(
+        lab.ticks(3, "double", "y"),
+        [json!([]), Value::Null, json!([8])]
+    );
+}
+
+#[test]
+fn memory_belongs_to_a_position_or_to_an_id() {
+    let mut lab = Lab::new(
+        json!({"in": ["numbers", [1, 2], [1, 2, 3], null, [1], [1, 1]], "total": "total"}),
+        &["in.out > total.x"],
+    );
+    assert_eq!(
+        lab.ticks(5, "total", "y"),
+        [
+            json!([1, 2]),
+            json!([2, 4, 3]),
+            Value::Null,
+            json!([3]),
+            json!([4, 1])
+        ]
+    );
+    let item = |id: &str, x: u32| json!({"id": id, "x": x});
+    let (a, b, c) = (item("a", 1), item("b", 10), item("c", 100));
+    let mut lab = Lab::new(
+        json!({"in": ["records", [a, b], [c, b, a], [a], [a, b], [a, a]], "tally": "tally"}),
+        &["in.out > tally.item"],
+    );
+    assert_eq!(
+        lab.ticks(5, "tally", "y"),
+        [
+            json!([1, 10]),
+            json!([100, 20, 2]),
+            json!([3]),
+            json!([4, 10]),
+            json!([5, 11])
+        ]
+    );
+}
+
+#[test]
+fn memory_survives_an_edit_and_goes_when_the_list_becomes_one_value() {
+    let nodes =
+        json!({"in": ["numbers", [1, 2]], "one": ["number", 5], "total": "total", "add": "add"});
+    let mut lab = Lab::new(nodes.clone(), &["in.out > total.x", "total.y > add.a"]);
+    lab.step().step();
+    let mut next = nodes.clone();
+    next["add"] = json!(["add", {"b": 7}]);
+    lab.live
+        .update(&plan(next, &["in.out > total.x", "total.y > add.a"]))
+        .unwrap();
+    assert_eq!(lab.step().see("add", "y"), json!([10, 13]));
+    lab.live
+        .update(&plan(nodes, &["one.out > total.x", "total.y > add.a"]))
+        .unwrap();
+    assert_eq!(lab.step().see("total", "y"), json!(5));
+}
+
+#[test]
+fn an_item_that_fails_leaves_a_hole_and_the_others_go_on() {
+    let mut lab = Lab::new(
+        json!({
+            "in": ["numbers", [1, -2, 3, -4], [1, 2, 3, -4], [1, 2, 3, 4]], "strict": "strict",
+            "double": "double", "sum": "sum", "length": "length", "pass": "pass",
+        }),
+        &[
+            "in.out > strict.x",
+            "strict.y > double.x",
+            "strict.y > sum.list",
+            "strict.y > pass.x",
+            "pass.y > length.list",
+        ],
+    );
+    lab.step();
+    assert_eq!(lab.see("double", "y"), json!([2, null, 6, null]));
+    assert_eq!(lab.see("sum", "y"), Value::Null);
+    assert_eq!(lab.see("length", "y"), json!(4));
+    let error = lab.error("strict").unwrap();
+    assert!(
+        error.starts_with("Item 2 of 4: ") && error.contains("below zero: -2"),
+        "{error}"
+    );
+    lab.step();
+    let error = lab.error("strict").unwrap();
+    assert!(
+        error.starts_with("Item 4 of 4: ") && error.contains("below zero: -4"),
+        "{error}"
+    );
+    lab.step();
+    assert_eq!(lab.error("strict"), None);
+    assert_eq!(lab.see("sum", "y"), json!(10));
+}
+
+#[test]
+fn a_node_decides_what_an_empty_item_means() {
+    let mut lab = Lab::new(
+        json!({
+            "in": ["numbers", [1, -2, 3]], "strict": "strict", "plus": "plus", "gaps": "gaps",
+            "after": "plus", "sum": "sum", "nothing": ["numbers", null], "none": "plus",
+        }),
+        &[
+            "in.out > strict.x",
+            "strict.y > plus.a",
+            "strict.y > gaps.list",
+            "gaps.list > after.a",
+            "gaps.list > sum.list",
+            "nothing.out > none.a",
+        ],
+    );
+    lab.step();
+    assert_eq!(lab.see("plus", "y"), json!([1, 0, 3]));
+    assert_eq!(lab.see("gaps", "list"), json!([1, null, 0, 3]));
+    assert_eq!(lab.see("after", "y"), json!([1, 0, 0, 3]));
+    assert_eq!(lab.see("sum", "y"), Value::Null);
+    assert_eq!(lab.see("none", "y"), Value::Null);
+}
+
+#[test]
+fn only_the_items_that_changed_run_again() {
+    let mut lab = Lab::new(
+        json!({"in": ["numbers", [1, 2, 3], [1, 5, 3], [1, 5, 3, 4], [1, 5]], "by": ["number", 1, 1, 1, 1, 2], "log": "log"}),
+        &["in.out > log.x", "by.out > log.by"],
+    );
+    lab.ticks(5, "log", "y");
+    assert_eq!(lab.log(), "1 2 3 5 4 1 5 ");
+    assert_eq!(lab.see("log", "y"), json!([2, 10]));
+}
+
+#[test]
+fn every_item_waits_its_own_delay() {
+    let mut lab = Lab::new(
+        json!({"in": ["numbers", [1, 2], [3, 2], [3, 9]], "wait": ["numbers", [0.001, 0.003]], "later": "later"}),
+        &["in.out > later.x", "wait.out > later.wait"],
+    );
+    assert_eq!(
+        lab.ticks(6, "later", "y"),
+        [
+            json!([null, null]),
+            json!([1, null]),
+            json!([3, null]),
+            json!([3, 2]),
+            json!([3, 2]),
+            json!([3, 9])
+        ]
+    );
+    let mut lab = Lab::new(
+        json!({"in": ["numbers", [1, 10], [2, 20]], "wait": ["numbers", [0.004, 0.001], [0.001, 0]], "later": "later"}),
+        &["in.out > later.x", "wait.out > later.wait"],
+    );
+    let last = json!([2, 20]);
+    assert_eq!(
+        lab.ticks(6, "later", "y"),
+        [
+            json!([null, null]),
+            json!([null, 20]),
+            last.clone(),
+            last.clone(),
+            last.clone(),
+            last
+        ]
+    );
+}
+
+#[test]
+fn a_loop_keeps_every_item_apart() {
+    let mut lab = Lab::new(
+        json!({"in": ["numbers", [1, 10]], "plus": "plus", "back": ["later", {"wait": 0.001}]}),
+        &["in.out > plus.b", "plus.y > back.x", "back.y > plus.a"],
+    );
+    let shape = json!({"items": "number", "length": "*"});
+    assert_eq!(lab.shape("plus", "y"), shape);
+    assert_eq!(lab.shape("back", "y"), shape);
+    assert_eq!(
+        lab.ticks(3, "plus", "y"),
+        [json!([1, 10]), json!([2, 20]), json!([3, 30])]
+    );
+}
+
+#[test]
+fn a_background_node_works_through_the_items_that_changed() {
+    let mut lab = Lab::new(
+        json!({"in": ["numbers", [1, 2, 3], [1, 7, 3]], "slow": "slow", "double": "double"}),
+        &["in.out > slow.x", "slow.y > double.x"],
+    );
+    let start = Instant::now();
+    while lab.step().see("double", "y") != json!([4, 28, 12]) {
+        assert!(start.elapsed() < Duration::from_secs(10), "{}", lab.log());
+        lab.live.settle(Duration::from_millis(50)).unwrap();
+    }
+    assert_eq!(lab.log(), "1 2 3 7 ");
+}
+
+#[test]
+fn a_background_node_works_through_its_items_during_a_pause() {
+    let nodes = |to: Value| json!({"in": ["set", {"to": to}], "slow": "slow", "double": "double"});
+    let wires = ["in.out > slow.x", "slow.y > double.x"];
+    let mut lab = Lab::new(nodes(json!([1, 2, 3])), &wires);
+    lab.step();
+    for (to, seen) in [
+        (json!([1, 2, 3]), json!([4, 8, 12])),
+        (json!([1, 7, 3]), json!([4, 28, 12])),
+    ] {
+        lab.live.update(&plan(nodes(to), &wires)).unwrap();
+        let start = Instant::now();
+        while lab.see("double", "y") != seen {
+            assert!(start.elapsed() < Duration::from_secs(10), "{}", lab.log());
+            lab.live.settle(Duration::from_millis(50)).unwrap();
+            let progress = lab.live.advance_to(Duration::ZERO, 1).unwrap();
+            assert_eq!(progress.tick, Some(0));
+        }
+    }
+    assert_eq!(lab.log(), "1 2 3 7 ");
+}
+
+#[test]
+fn a_connected_node_receives_every_item_that_changed() {
+    let mut lab = Lab::new(
+        json!({"in": ["numbers", [1, 2, 3], [1, 7, 3]], "send": "send"}),
+        &["in.out > send.x"],
+    );
+    lab.step().step();
+    let start = Instant::now();
+    while lab.log() != "1 2 3 7 " {
+        assert!(start.elapsed() < Duration::from_secs(10), "{}", lab.log());
+        lab.live.settle(Duration::from_millis(5)).unwrap();
+        lab.refresh();
+    }
+}
+
+#[test]
+fn a_card_shows_one_item_and_can_read_them_all() {
+    let mut lab = Lab::new(
+        json!({
+            "in": ["numbers", [1, 2, 3]], "face": "face", "shy": "shy", "alone": ["face", {}],
+            "rows": ["grid", [[1, 2], [3, 4, 5]]], "deep": "face", "aim": "aim",
+        }),
+        &[
+            "in.out > face.x",
+            "in.out > shy.x",
+            "in.out > aim.at.x",
+            "rows.out > deep.x",
+        ],
+    );
+    lab.step();
+    let mut presenter = Presenter::default();
+    let mut card = |picks: &[usize], id: &str| {
+        lab.live.pick(picks.to_vec());
+        let show = lab.live.prepare_preview_at(&[id.into()], None, false, None);
+        show(&mut presenter).unwrap().displays[id].clone()
+    };
+    for (id, picks, item, text) in [
+        ("face", vec![0], json!([[0, 3]]), "1 to 2, 1 of 1-2 2-4 3-6"),
+        ("face", vec![2], json!([[2, 3]]), "3 to 6, 3 of 1-2 2-4 3-6"),
+        ("face", vec![9], json!([[2, 3]]), "3 to 6, 3 of 1-2 2-4 3-6"),
+        (
+            "deep",
+            vec![1, 1],
+            json!([[1, 2], [1, 3]]),
+            "4 to 8, 4 of 1-2 2-4 3-6 4-8 5-10",
+        ),
+        ("alone", vec![0], json!(null), "null to 0, 1 of null-0"),
+        ("aim", vec![0], json!([[0, 3]]), "[[1,2],[2,2],[3,2]]"),
+    ] {
+        let card = card(&picks, id);
+        assert_eq!(card["item"], item);
+        assert!(card["widgets"].to_string().contains(text), "{card}");
+    }
+    let error = card(&[0], "shy")["error"].to_string();
+    assert!(
+        error.contains("to read every item of x, add it to the list"),
+        "{error}"
+    );
+}
+
+#[test]
+fn a_list_of_the_wrong_items_is_refused_with_its_whole_type() {
+    let folder = tempfile::tempdir_in("target").unwrap();
+    let graph = plan(
+        json!({"in": ["words", ["a"]], "double": "double"}),
+        &["in.out > double.x"],
+    );
+    let Err(Error::Graph(GraphError::Mismatch {
+        actual, expected, ..
+    })) = engine(&folder).check(&graph)
+    else {
+        panic!("a list of words went into a number");
+    };
+    assert!(matches!(*actual, Shape::Array { .. }));
+    assert_eq!(*expected, Shape::Number);
+}

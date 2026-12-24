@@ -6,8 +6,10 @@ use thiserror::Error;
 use crate::{Interface, Ports, Shape, Values};
 
 mod groups;
+mod spread;
 
 pub use groups::{NodeGroup, Place, Routes};
+pub(crate) use spread::Level;
 
 pub const DEFAULT_SIMULATION_HZ: u32 = 120;
 pub const MAX_SIMULATION_HZ: u32 = 1_000_000;
@@ -148,6 +150,7 @@ pub(crate) struct Group<'a> {
 }
 
 pub(crate) struct InputShapes {
+    pub levels: Vec<Level>,
     pub actual: Ports,
     pub patterns: Ports,
     pub dimensions: crate::Dimensions,
@@ -192,10 +195,12 @@ impl Step<'_> {
                 return Err(GraphError::UnknownOutput(from.clone()));
             };
             let untyped = *actual == Shape::NULL && *expected != Shape::Any;
-            if !untyped && (!inferring || expected.accepts(actual)) {
+            if !untyped && (!inferring || expected.takes(actual)) {
                 shapes[port] = actual.clone();
             }
         }
+        let given = shapes.clone();
+        let levels = spread::spread(self.sources.keys(), declared, &mut shapes);
         let mut patterns;
         loop {
             let previous = dimensions.len();
@@ -213,7 +218,7 @@ impl Step<'_> {
                             node: self.node.id.clone(),
                             port: port.clone(),
                         },
-                        actual: Box::new(shapes[port].clone()),
+                        actual: Box::new(given[port].clone()),
                         expected: Box::new(declared[port].clone()),
                     });
                 }
@@ -223,6 +228,7 @@ impl Step<'_> {
             }
         }
         Ok(InputShapes {
+            levels,
             actual: shapes,
             patterns,
             dimensions,
@@ -277,10 +283,11 @@ impl Graph {
                 && let Some(shape) = self
                     .retained_types
                     .get(&node.id)
-                    .or_else(|| previous?.get(&node.id)?.outputs.get(port))
+                    .cloned()
+                    .or_else(|| previous?.get(&node.id)?.output_of_one(port))
                 && !shape.is_open()
             {
-                step.retained = Some((port.clone(), shape.clone()));
+                step.retained = Some((port.clone(), shape));
             }
             for from in step.sources.values() {
                 let src = index[from.node.as_str()];

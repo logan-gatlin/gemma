@@ -252,7 +252,7 @@ impl Shape {
                     length: produced,
                     items: elements,
                 },
-            ) => length.accepts(*produced, dims) && items.match_source(elements, false, dims),
+            ) => length.accepts(*produced, dims) && items.match_source(elements, port, dims),
             (Tuple { tuple }, Tuple { tuple: produced }) => {
                 tuple.len() == produced.len()
                     && tuple
@@ -264,7 +264,7 @@ impl Shape {
                 length.accepts(ArrayLength::Fixed(tuple.len() as u32), dims)
                     && tuple
                         .iter()
-                        .all(|item| items.clone().match_source(item, false, dims))
+                        .all(|item| items.clone().match_source(item, port, dims))
             }
             (
                 Tuple { tuple },
@@ -345,6 +345,8 @@ pub struct Labels {
 pub struct Interface {
     #[serde(skip)]
     pub retained_type: Option<Shape>,
+    #[serde(skip)]
+    pub spread: Vec<Vec<String>>,
     pub config: Values,
     #[serde(default)]
     pub locals: Values,

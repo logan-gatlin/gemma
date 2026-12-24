@@ -4,6 +4,7 @@ use sound::{Audio, Click};
 use std::time::{Duration, Instant};
 
 pub(super) const RADIUS: f32 = 3.55;
+pub(super) const STRAND: f32 = 1.35;
 pub(super) const LIP: f32 = 12.5;
 pub(super) const CAP: f32 = 10.5;
 pub(super) const MAX_PORT_INSET: f32 = port_inset(gemma::Housing::Console);

@@ -185,6 +185,7 @@ impl Edit {
 #[derive(Clone, PartialEq)]
 struct FrameRequest {
     visible: Vec<String>,
+    picks: Vec<usize>,
     inspect: Option<Endpoint>,
     entry: Option<NumberDraft>,
 }
@@ -804,6 +805,7 @@ fn serve(
             notified = false;
             structural_layout = false;
             let playhead = clock.presentation_time(Instant::now());
+            doc.live.pick(request.picks);
             let pending = preview(
                 &mut doc,
                 &request.visible,
@@ -1081,6 +1083,7 @@ pub struct Worker {
     moving: Vec<String>,
     entry: Option<NumberDraft>,
     paint_due: bool,
+    pub picks: Vec<usize>,
     dirty: Option<Checks>,
     _watch: mpsc::Sender<()>,
     pub project_warning: Option<String>,
@@ -1183,6 +1186,7 @@ impl Worker {
                 moving: vec![],
                 entry: None,
                 paint_due: false,
+                picks: Vec::new(),
                 dirty: None,
                 _watch: watch,
                 project_warning: lost_project,
@@ -1627,6 +1631,7 @@ impl Worker {
         let idle = self.state == State::Idle;
         self.request_frame(FrameRequest {
             visible,
+            picks: self.picks.clone(),
             inspect,
             entry,
         });
@@ -1640,6 +1645,7 @@ impl Worker {
     fn request(&mut self, visible: Vec<String>, inspect: Option<Endpoint>) {
         self.request_frame(FrameRequest {
             visible,
+            picks: self.picks.clone(),
             inspect,
             entry: None,
         });
@@ -3370,6 +3376,7 @@ mod tests {
             ("nodes", &scripts.nodes),
             ("io", &scripts.io),
             ("background", &scripts.background),
+            ("items", &scripts.items),
         ] {
             fs::write(root.join(format!("src/{name}.js")), text).unwrap();
         }
@@ -3535,7 +3542,15 @@ mod tests {
         let (folder, paths) = Paths::fixture();
         let src = folder.path().join("src");
         std::fs::create_dir(&src).unwrap();
-        for name in ["bun", "clock", "nodes", "simulation", "io", "background"] {
+        for name in [
+            "bun",
+            "clock",
+            "nodes",
+            "simulation",
+            "io",
+            "background",
+            "items",
+        ] {
             std::fs::write(src.join(format!("{name}.js")), "const broken = ;").unwrap();
         }
         let (mut worker, mut events) = Worker::start_at(paths);

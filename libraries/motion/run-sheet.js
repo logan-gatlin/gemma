@@ -62,7 +62,7 @@ export function runSheet({ delays, factors, length, total, fault, elapsed, progr
         }
       }
     }
-    if (fault || !count) text(width / 2, (top + bottom) / 2 + 4, fault ?? (delays ? "No elements" : "—"), "#77796f", 12);
+    if (fault || !count) text(width / 2, (top + bottom) / 2 + 4, fault ?? (delays ? "No items" : "—"), "#77796f", 12);
     if (total != null) {
       text(left, scale + 2, "0", ink, 12, "start");
       const { text: end, unit: scaleUnit } = formatNumber("duration", span);

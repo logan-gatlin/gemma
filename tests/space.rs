@@ -186,7 +186,7 @@ async fn flat_and_solid_transforms_mix_and_a_solid_parent_makes_solid_children()
             {"id":"flat","kind":"transform","config":{"position":[2,0]}},
             {"id":"plane","kind":"transform","config":{"position":[0,5],"rotation":90}},
             {"id":"solid","kind":"transform-3d","config":{"position":[2,0,3],"space":"World"}},
-            {"id":"far","kind":"apply-transform","config":{"points":[0,1,0]}}
+            {"id":"far","kind":"apply-transform","config":{"point":[0,1,0]}}
         ]),
         &[
             ("room:transform", "flat:parent"),
@@ -222,43 +222,42 @@ async fn points_directions_and_normals_go_through_a_transform_and_back() {
                 {"id":"points","kind":"points","config":{"value":points}},
                 {"id":"a","kind":"apply-transform","config":{"kind":kind,"to":to}}
             ]),
-            &[("t:transform", "a:transform"), ("points:value", "a:points")],
+            &[("t:transform", "a:transform"), ("points:value", "a:point")],
         );
         engine.compile(&g).unwrap().run().unwrap()["a"]["value"].clone()
     };
     let by = json!({"position":[10,20],"rotation":90,"scale":[2,1]});
     let to = |kind: &str, points: Value| (kind.to_string(), points);
     for ((kind, points), expected) in [
-        (to("Points", json!([1, 1])), json!([9, 22])),
-        (to("Directions", json!([1, 1])), json!([-1, 2])),
+        (to("Point", json!([1, 1])), json!([9, 22])),
+        (to("Direction", json!([1, 1])), json!([-1, 2])),
         (
-            to("Points", json!([[0, 0], [1, 0], [0, 1]])),
+            to("Point", json!([[0, 0], [1, 0], [0, 1]])),
             json!([[10, 20], [10, 22], [9, 20]]),
         ),
-        (to("Points", json!([])), json!([])),
-        (to("Points", json!([1, 1, 5])), json!([9, 22, 5])),
-        (to("Normals", json!([0, 7])), json!([-1, 0])),
-        (to("Normals", json!([0, 0])), json!([0, 0])),
+        (to("Point", json!([1, 1, 5])), json!([9, 22, 5])),
+        (to("Normal", json!([0, 7])), json!([-1, 0])),
+        (to("Normal", json!([0, 0])), json!([0, 0])),
     ] {
         assert_eq!(run(&kind, "World", points, by.clone()), expected, "{kind}");
     }
     let by = json!({"position":[1,2,3],"rotation":[20,-50,110],"scale":[3,-0.5,1],"pivot":[0,1,0]});
-    let along = numbers(&run("Directions", "World", json!([1, 2, 0]), by.clone()));
-    let out = numbers(&run("Normals", "World", json!([2, -1, 0]), by.clone()));
+    let along = numbers(&run("Direction", "World", json!([1, 2, 0]), by.clone()));
+    let out = numbers(&run("Normal", "World", json!([2, -1, 0]), by.clone()));
     let dot = |a: &[f64], b: &[f64]| -> f64 { a.iter().zip(b).map(|(a, b)| a * b).sum() };
     assert!(dot(&along, &out).abs() < 1e-12);
     assert!((dot(&out, &out) - 1.).abs() < 1e-12);
     let points = json!([[1, 2, 3], [-4, 0.5, 6]]);
-    for kind in ["Points", "Directions"] {
+    for kind in ["Point", "Direction"] {
         let there = run(kind, "World", points.clone(), by.clone());
         close(&run(kind, "Local", there, by.clone()), points.clone());
     }
     let flat = json!({"scale":[1,0]});
     assert_eq!(
-        run("Points", "World", json!([3, 4]), flat.clone()),
+        run("Point", "World", json!([3, 4]), flat.clone()),
         json!([3, 0])
     );
-    assert_eq!(run("Points", "Local", json!([3, 4]), flat), Value::Null);
+    assert_eq!(run("Point", "Local", json!([3, 4]), flat), Value::Null);
     let shapes = engine
         .check(&graph(
             json!([
@@ -266,7 +265,7 @@ async fn points_directions_and_normals_go_through_a_transform_and_back() {
                 {"id":"points","kind":"points","config":{"value":[[1,2],[3,4]]}},
                 {"id":"a","kind":"apply-transform"}
             ]),
-            &[("t:transform", "a:transform"), ("points:value", "a:points")],
+            &[("t:transform", "a:transform"), ("points:value", "a:point")],
         ))
         .unwrap();
     assert_eq!(
@@ -374,7 +373,7 @@ async fn settings_survive_saving_and_wrong_ones_are_refused() {
         ),
         (
             "apply-transform",
-            json!({"kind":"Normals","to":"Local","points":[1,2,3]}),
+            json!({"kind":"Normal","to":"Local","point":[1,2,3]}),
         ),
     ];
     for (kind, config) in settings {
@@ -396,7 +395,7 @@ async fn settings_survive_saving_and_wrong_ones_are_refused() {
         ("transform-3d", json!({"rotation":90})),
         ("parent", json!({"scale":1})),
         ("apply-transform", json!({"kind":"Planes"})),
-        ("apply-transform", json!({"points":[[1,2,3]]})),
+        ("apply-transform", json!({"point":[[1,2,3]]})),
     ] {
         let g = graph(json!([{"id":"n","kind":kind,"config":config}]), &[]);
         assert!(engine.check(&g).is_err(), "{kind} {config}");
@@ -419,9 +418,9 @@ async fn transformed_points_feed_directly_into_the_camera() {
             {"id":"screen","kind":"project"}
         ]),
         &[
-            ("local:value", "world:points"),
+            ("local:value", "world:point"),
             ("pose:transform", "world:transform"),
-            ("world:value", "screen:points"),
+            ("world:value", "screen:point"),
             ("lens:lens", "view:lens"),
             ("view:camera", "screen:camera"),
         ],
@@ -699,7 +698,7 @@ async fn faces_show_the_result_and_only_offer_parts_that_can_move() {
         {"id":"t","kind":"transform","config":{"position":[2,0]}},
         {"id":"solid","kind":"transform-3d"},
         {"id":"held","kind":"parent"},
-        {"id":"a","kind":"apply-transform","config":{"points":[2,0,0]}},
+        {"id":"a","kind":"apply-transform","config":{"point":[2,0,0]}},
         {"id":"back","kind":"apply-transform","config":{"to":"Local"}},
         {"id":"flat","kind":"transform","config":{"scale":[1,0]}},
         {"id":"n","kind":"number","config":{"value":30}}

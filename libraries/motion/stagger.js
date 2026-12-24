@@ -1,9 +1,9 @@
-import { any, array, choice, input, instruments, number, ui, union } from "@gemma/core";
-import { boundsOf, lengthOf, perElement, positionsOf } from "./elements.js";
+import { any, array, choice, input, instruments, number, ui } from "@gemma/core";
+import { boundsOf, lengthOf, positionsOf } from "./elements.js";
 import { adjust, runSheet } from "./run-sheet.js";
 
 const measures = ["Order", "Distance"], origins = ["First", "Center", "Edges", "Last"];
-const limit = 10_000;
+const example = Array.from({ length: 5 }, (_, i) => i);
 
 const middle = ([min, max]) => min + (max - min) / 2;
 function rangeOf(numbers) {
@@ -31,18 +31,10 @@ const steps = {
   },
 };
 
-function listOf(elements) {
-  if (typeof elements !== "number") return elements;
-  const count = Math.max(0, Math.floor(elements));
-  return count > limit ? null : Array.from({ length: count }, (_, i) => i);
-}
-
 function schedule({ elements, offset, duration, by, from }, editing = false) {
   if ([elements, offset, duration, by, from].includes(null)) return {};
-  const list = listOf(elements);
-  if (!list) return { fault: "At most " + limit.toLocaleString("en") };
-  if (!list.length) return { delays: [], length: 0, total: 0 };
-  const away = steps[by](list, from), count = list.length;
+  if (!elements.length) return { delays: [], length: 0, total: 0 };
+  const away = steps[by](elements, from), count = elements.length;
   if (typeof away === "string") return { count, fault: away };
   const far = from === "Edges" ? rangeOf(away)[1] : 0;
   const starts = away.map(n => offset * (from === "Edges" ? far - n : n)), [first, last] = rangeOf(starts);
@@ -64,34 +56,34 @@ function progressAt(elapsed, delay, length) {
 
 export default {
   name: "Stagger", accent: "#ffbc73",
-  description: "Start each element a little later than the one before it",
+  description: "Start each item of a list a little later than the one before it",
   tags: ["delay", "cascade", "offset", "sequence", "letters", "text", "reveal", "wave", "ripple", "per element", "animation"],
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round">
     <path d="M2.6 3.4h6.2M5.9 9h6.2M9.2 14.6h6.2"/>
   </svg>`,
   inputs: {
     elapsed: input(number(), 0),
-    elements: input(union(number(), array(any())), 5),
+    elements: array(any()),
     offset: input(number(), 0.04),
     duration: input(number(), 0.3),
     by: input(choice(...measures), "Order"),
     from: input(choice(...origins), "First"),
   },
-  outputs: ({ config, shapes, connected }) => ({
-    progress: perElement(connected.includes("elements") ? lengthOf(shapes.elements) : listOf(config.elements)?.length ?? 0),
-    total: number(),
-  }),
-  labels: { inputs: { by: "Order by", from: "Start from" } },
+  outputs: ({ shapes }) => ({ progress: array(number(), lengthOf(shapes.elements)), total: number() }),
+  labels: { inputs: { elements: "Items", by: "Order by", from: "Start from" } },
   execute({ inputs }) {
     const { delays, length, total = null } = schedule(inputs), { elapsed } = inputs;
     return { progress: !delays || elapsed === null ? null : delays.map(delay => progressAt(elapsed, delay, length)), total };
   },
   actions: { adjust },
   display(context) {
-    const { ports } = context;
+    const { ports } = context, preview = !ports.elements.connected;
     const inputs = Object.fromEntries(["elapsed", "elements", "offset", "duration", "by", "from"].map(key => [key, instruments.sample(context, key)]));
-    const plan = schedule(inputs, true);
-    const sheet = runSheet({ ...plan, elapsed: inputs.elapsed, progress: context.output("progress"), ports });
+    if (preview) inputs.elements = example;
+    const plan = schedule(inputs, true), { delays, length } = plan, { elapsed } = inputs;
+    const progress = preview && delays && elapsed !== null
+      ? delays.map(delay => progressAt(elapsed, delay, length)) : context.output("progress");
+    const sheet = runSheet({ ...plan, elapsed, progress, ports });
     const field = key => {
       const count = key === "elements", width = 92, height = 48;
       const paint = (p, { value, color, entry }) => {
@@ -99,10 +91,11 @@ export default {
         p.number(value, { x: 8, y: 24, width: 76, color, compact: true, size: 15, slots: 1,
           format: count ? "integer" : "duration", entry });
       };
-      const control = count && ports.elements.connected && typeof inputs.elements !== "number"
-        ? ui.fixed(width, height, instruments.face(width, height, p => paint(p, { value: inputs.elements?.length, color: instruments.mint })))
-        : instruments.numberFace(context, key, { width, height, inlineEntry: true,
-          ...(count ? { format: "integer", min: 0, max: limit } : { format: "duration", ...(key === "duration" && { min: 0 }) }) }, paint);
+      const control = count
+        ? ui.fixed(width, height, instruments.face(width, height, p =>
+          paint(p, { value: preview ? null : inputs.elements?.length, color: instruments.mint })))
+        : instruments.numberFace(context, key, { width, height, inlineEntry: true, format: "duration",
+          ...(key === "duration" && { min: 0 }) }, paint);
       return ui.ports(control, { input: key });
     };
     return [

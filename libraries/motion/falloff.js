@@ -1,14 +1,14 @@
 import { choice, input, instruments, number, ui, union, vector } from "@gemma/core";
-import { lengthOf, perElement, placed, positionsOf } from "./elements.js";
+import { place, positionOf } from "./elements.js";
 import { directionOf, pullCenter, pullFront, pullSoft, radar } from "./radar.js";
 
 const shapes = ["Line", "Circle"], modes = ["Fill", "Edge"], ramps = ["Smooth", "Linear"];
 const settings = ["shape", "mode", "ramp", "center", "reach", "soft"];
 
-const positions = new WeakMap();
-function cachedPositions(elements) {
-  if (!positions.has(elements)) positions.set(elements, positionsOf(elements));
-  return positions.get(elements);
+const places = new WeakMap();
+function placesOf(elements) {
+  if (!places.has(elements)) places.set(elements, elements.map(element => element && positionOf(element)));
+  return places.get(elements);
 }
 
 function fieldOf(values) {
@@ -30,7 +30,7 @@ function weightAt({ center, reach, soft, normal, edge, smooth }, at) {
 
 export default {
   name: "Falloff", accent: "#ffb45c", housing: "meter",
-  description: "Weight each element from 0 to 1 by its distance from a line, plane, circle or sphere",
+  description: "Weigh a place from 0 to 1 by its distance from a line, plane, circle or sphere",
   tags: ["field", "influence", "effector", "wave", "ripple", "line", "plane", "circle", "sphere", "radial", "distance",
     "soft", "gradient", "mask", "per element", "animation"],
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">
@@ -38,35 +38,37 @@ export default {
     <circle cx="9" cy="9" r="7.5" stroke-opacity=".4"/>
   </svg>`,
   inputs: {
-    elements: placed,
+    element: place,
     center: input(union(vector(2), vector(3)), [0, 0, 0]),
     reach: input(number(), 2), soft: input(number(), 2),
     angle: input(number(), 0), tilt: input(number(), 0),
     shape: input(choice(...shapes), "Line"), mode: input(choice(...modes), "Fill"), ramp: input(choice(...ramps), "Smooth"),
   },
-  outputs: ({ shapes }) => ({ weight: perElement(lengthOf(shapes.elements)) }),
-  labels: { inputs: { soft: "Softness", tilt: "Tilt to Z" }, outputs: { weight: "Weights" } },
+  outputs: { weight: number() },
+  labels: { inputs: { element: "Place", soft: "Softness", tilt: "Tilt to Z" } },
   execute({ inputs }) {
-    const field = fieldOf(inputs), places = inputs.elements && cachedPositions(inputs.elements);
-    return { weight: field && places ? places.map(at => weightAt(field, at)) : null };
+    const field = fieldOf(inputs), { element } = inputs;
+    return { weight: field && element && weightAt(field, positionOf(element)) };
   },
+  all: ["element", "weight"],
   actions: { center: pullCenter, front: pullFront, soften: pullSoft },
   display(context) {
     const values = Object.fromEntries([...settings, "angle", "tilt"].map(key => [key, instruments.sample(context, key)]));
-    const elements = context.ports.elements.value, places = elements && cachedPositions(elements);
+    const element = context.ports.element.value, elements = context.ports.element.all, places = placesOf(elements);
     const free = key => !context.ports[key].connected, line = values.shape === "Line";
     const field = fieldOf(values);
     const scope = radar({
-      field, places, weights: context.output("weight"),
-      fault: elements && !places ? "Position missing" : undefined,
+      field, places, weights: context.output.all("weight"), chosen: context.item,
+      fault: element !== null && !places[context.item] ? "Position missing" : undefined,
       weightAt: at => weightAt(field, at),
       free: { soft: free("soft"), center: free("center"), reach: free("reach"), angle: line && free("angle") && free("tilt") },
     });
     const rail = 91, h = 36;
     const info = instruments.face(rail, h, p => {
       p.well(0, 0, rail, h);
-      const count = elements?.length;
-      p.text(rail / 2, 22, !elements ? "Empty" : count === 1 ? "1 element" : count + " elements", elements ? instruments.mint : instruments.dim, 13, "middle", rail - 12);
+      const at = [element?.position ?? element].flat(), shown = at[2] === 0 ? at.slice(0, 2) : at, wide = (rail - 10) / shown.length;
+      shown.forEach((n, i) => p.number(n, { x: 5 + i * wide, y: 18, width: wide - 3, size: shown.length > 2 ? 11 : 13, slots: 1, compact: true,
+        digits: shown.length > 2 ? 3 : 4, color: instruments.mint }));
     });
     const range = (key, unit = "") => {
       const control = instruments.numberFace(context, key, {
@@ -86,7 +88,7 @@ export default {
     });
     if (free("ramp")) ramp.cursor("pointer").onPress(ui.set("ramp", values.ramp === "Smooth" ? "Linear" : "Smooth"));
     const sidebar = ui.column([
-      ui.ports(ui.fixed(rail, h, info), { input: "elements" }),
+      ui.ports(ui.fixed(rail, h, info), { input: "element" }),
       range("reach"), range("soft"), range("angle", "°"), range("tilt", "°"),
       ui.ports(ui.fixed(rail, h, ramp), { input: "ramp" }),
     ], { gap: "joined" });

@@ -305,6 +305,7 @@ pub struct Scripts {
     pub simulation: String,
     pub io: String,
     pub background: String,
+    pub items: String,
 }
 
 impl Scripts {
@@ -316,6 +317,7 @@ impl Scripts {
             simulation: script!("src/simulation.js").into(),
             io: script!("src/io.js").into(),
             background: script!("src/background.js").into(),
+            items: script!("src/items.js").into(),
         }
     }
 }
@@ -332,6 +334,7 @@ pub(crate) struct Bun {
     setup: Arc<Vec<Arc<Vec<u8>>>>,
     plan: Option<(&'static str, Arc<Plan>)>,
     samples: preview::Samples,
+    pub picks: Vec<usize>,
     stuck: Vec<Stuck>,
     pub restarted: bool,
 }
@@ -369,6 +372,7 @@ impl Bun {
             setup: Arc::default(),
             plan: None,
             samples: Default::default(),
+            picks: Vec::new(),
             stuck: Vec::new(),
             restarted: false,
         };
@@ -381,6 +385,7 @@ impl Bun {
             "defaultHz":crate::DEFAULT_SIMULATION_HZ,
             "io":scripts.io,
             "background":scripts.background,
+            "items":scripts.items,
             "bun":scripts.bun,
             "libraries":crate::project::libraries(),
             "prelude":prelude,

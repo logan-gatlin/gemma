@@ -5,7 +5,7 @@ import { coordinates, mark, point, sizes, windowHeight } from "./table.js";
 export const scopeWidth = 254;
 const height = 150, square = 16;
 
-export function scope({ width = scopeWidth, frames, mechanism, before = [], after = [], kind, editable, solid, result, count, label, fault }) {
+export function scope({ width = scopeWidth, frames, mechanism, before = [], after = [], faint = 0, kind, editable, solid, result, count, label, fault }) {
   const view = solid ? v => project(v.length === 2 ? [...v, 0] : v) : v => [v[0], -v[1]];
   const axes = t => solid ? transforms.solid(t) : t, keys = solid ? ["x", "y", "z"] : ["x", "y"];
   const tips = t => keys.map(key => axes(t)[key].map((n, i) => n + axes(t).origin[i]));
@@ -48,22 +48,23 @@ export function scope({ width = scopeWidth, frames, mechanism, before = [], afte
       const zero = px([0, 0, 0]);
       const vector = (v, color, weight) => {
         const end = px(v), dx = end[0] - zero[0], dy = end[1] - zero[1], length = Math.hypot(dx, dy);
-        if (kind === "Normals" && length > 0) {
+        if (kind === "Normal" && length > 0) {
           const a = -dy / length, b = dx / length, [x, y] = zero;
           line(x - 22 * a, y - 22 * b, x + 22 * a, y + 22 * b, color, weight + 1);
           path(`M${x + 6 * a} ${y + 6 * b}l${6 * b} ${-6 * a}l${-6 * a} ${-6 * b}`, color, 1);
         }
         arrow(zero, end, color, weight);
       };
+      const shade = (color, i) => i < faint ? color + "80" : color;
       before.forEach((v, i) => {
-        if (kind === "Points" && after[i]) line(...px(v), ...px(after[i]), "#88b9ae", 1.3);
-        if (kind !== "Points") vector(v, instruments.amber, 1.5);
-        draw.circle(...px(v), 5, { stroke: instruments.amber, strokeWidth: 1.6, fill: instruments.glass });
+        if (kind === "Point" && after[i]) line(...px(v), ...px(after[i]), shade("#88b9ae", i), i < faint ? 1 : 1.3);
+        if (kind !== "Point") vector(v, shade(instruments.amber, i), i < faint ? 1 : 1.5);
+        draw.circle(...px(v), i < faint ? 3 : 5, { stroke: shade(instruments.amber, i), strokeWidth: i < faint ? 1.2 : 1.6, fill: instruments.glass });
       });
-      for (const v of after) {
-        if (kind !== "Points") vector(v, instruments.mint, 2.3);
-        if (kind === "Points" || Math.hypot(...v) === 0) draw.circle(...px(v), 3.4, { fill: instruments.mint });
-      }
+      after.forEach((v, i) => {
+        if (kind !== "Point") vector(v, shade(instruments.mint, i), i < faint ? 1.4 : 2.3);
+        if (kind === "Point" || Math.hypot(...v) === 0) draw.circle(...px(v), i < faint ? 2.4 : 3.4, { fill: shade(instruments.mint, i) });
+      });
     }
     if (all.length) text(12, height - 11, mark(size) + " per square", instruments.low, 11, "start");
     if (count) coordinates(p, window, result, count, { label, fault });

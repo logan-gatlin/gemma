@@ -26,7 +26,7 @@ const views = [
   { name: "ZY", right: [2, 1], up: [1, 1], through: 0 },
 ];
 function viewOf(places, field) {
-  const box = boundsOf(places ?? []), span = box.map(([min, max]) => max - min);
+  const box = boundsOf(places), span = box.map(([min, max]) => max - min);
   const view = views.reduce((best, view) => span[view.through] < span[best.through] ? view : best);
   const flat = ([axis, sign]) => sign * (box[axis][0] + span[axis] / 2);
   const extent = Math.max(span[view.up[0]], span[view.right[0]] * plot.h / plot.w) / 2;
@@ -101,7 +101,7 @@ function paintField({ draw, trace, path }, field, view, section, weightAt) {
     draw.circle(x, y, front + w / 2, { stroke: color, strokeWidth: w });
 }
 
-function paintBlips({ draw }, view, places, weights) {
+function paintBlips({ draw }, view, places, weights, chosen) {
   const { mint } = instruments, shades = 16, groups = new Map(), crowd = places.length > 400;
   const add = (share, d) => {
     const level = share == null ? -1 : Math.round(share * shades);
@@ -111,6 +111,7 @@ function paintBlips({ draw }, view, places, weights) {
   if (crowd) {
     const cells = new Map(), pitch = 4;
     places.forEach((at, i) => {
+      if (!at) return;
       const [x, y] = view.screen(view.flatten(at)).map(n => Math.floor(n / pitch)), key = x + " " + y;
       const cell = cells.get(key);
       if (!cell) cells.set(key, [x, y, weights?.[i]]);
@@ -118,6 +119,7 @@ function paintBlips({ draw }, view, places, weights) {
     });
     for (const [x, y, share] of cells.values()) add(share, `M${x * pitch} ${y * pitch}h3v3h-3Z`);
   } else places.forEach((at, i) => {
+    if (!at) return;
     const [x, y] = view.screen(view.flatten(at)).map(n => Math.round(n * 10) / 10);
     add(weights?.[i], `M${x - r} ${y}a${r} ${r} 0 0 1 ${2 * r} 0a${r} ${r} 0 0 1${-2 * r} 0Z`);
   });
@@ -126,12 +128,18 @@ function paintBlips({ draw }, view, places, weights) {
     if (share > 0.3 && !crowd) draw.path(d, { stroke: mint + Math.round(90 * share).toString(16).padStart(2, "0"), strokeWidth: 3.5 });
     draw.path(d, { fill: level < 0 ? "#3a4c4f" : blend("#47605f", "#8ffbdc", share) });
   }
+  if (places.length < 2 || !places[chosen]) return;
+  const [x, y] = view.screen(view.flatten(places[chosen]));
+  if (crowd) draw.circle(x, y, 3, { fill: blend("#47605f", "#8ffbdc", weights?.[chosen] ?? 0) });
+  draw.circle(x, y, r + 4, { stroke: "#0c1517", strokeWidth: 3.4 });
+  draw.circle(x, y, r + 4, { stroke: instruments.ivory, strokeWidth: 1.4 });
 }
 
 function paintWeights({ text }, view, places, weights) {
-  if (!weights || places.length > 8) return;
+  if (places.length > 8) return;
   const taken = [];
   places.forEach((at, i) => {
+    if (!at || weights[i] == null) return;
     const [x, y] = view.screen(view.flatten(at));
     if (x < 14 || x > plot.w - 14 || y < 10 || y > plot.h - 4 || taken.some(([a, b]) => Math.abs(a - x) < 27 && Math.abs(b - y) < 24)) return;
     taken.push([x, y]);
@@ -139,9 +147,9 @@ function paintWeights({ text }, view, places, weights) {
   });
 }
 
-export function radar({ field, places, weights, fault, weightAt, free }) {
-  const { face, ivory, low, grid, formatNumber } = instruments;
-  const view = viewOf(places, field), section = field && !fault && sectionOf(field, view);
+export function radar({ field, places, weights, chosen, fault, weightAt, free }) {
+  const { face, ivory, low, grid, formatNumber } = instruments, found = places.filter(Boolean);
+  const view = viewOf(found.length < 2 && field ? [field.center, ...found] : found, field), section = field && sectionOf(field, view);
   const short = n => formatNumber("default", n, { compact: true }).text;
 
   const glass = face(width, height, p => {
@@ -167,10 +175,8 @@ export function radar({ field, places, weights, fault, weightAt, free }) {
     }
     p.path(lines, grid, 0.8);
     if (section) paintField(p, field, view, section, weightAt);
-    if (places) {
-      paintBlips(p, view, places, weights);
-      paintWeights(p, view, places, weights);
-    }
+    paintBlips(p, view, places, weights, chosen);
+    paintWeights(p, view, places, weights);
     if (fault) p.text(plot.w / 2, plot.h / 2 + 4, fault, ivory, 12.5);
   });
 

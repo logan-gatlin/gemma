@@ -231,7 +231,8 @@ async function handle(request) {
       const factory = new Script(arg.nodes, { filename: "nodes.js" }).runInThisContext();
       const io = new Script(arg.io, { filename: "io.js" }).runInThisContext();
       const background = new Script(arg.background, { filename: "background.js" }).runInThisContext();
-      dispatch = factory(scheduler, io, background, watch, api, arg.defaultHz, probe, clocks, Bun.isMainThread && spawn);
+      const items = new Script(arg.items, { filename: "items.js" }).runInThisContext();
+      dispatch = factory(scheduler, io, background, items, watch, api, arg.defaultHz, probe, clocks, Bun.isMainThread && spawn);
       try {
         run(() => dispatch(["installUi", arg.ui, !!budget]));
       } catch (error) {

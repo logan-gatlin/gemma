@@ -1,4 +1,5 @@
-import { array, boolean, gp, input, instruments, number, readBuffer, role, texture, ui, union, vector } from "@gemma/core";
+import { boolean, input, instruments, number, readBuffer, role, texture, ui, vector } from "@gemma/core";
+import { place, positionOf } from "@gemma/motion/elements.js";
 import { finder, finderSize, mount, shut } from "./panels.js";
 import { cameraShape, covered, mapFits, project, scaleAt } from "./view.js";
 
@@ -6,24 +7,26 @@ const { width, height: glass } = finderSize, line = 30;
 const states = {
   visible: "Visible", hidden: "Hidden", outside: "Outside", behind: "Behind camera", near: "Too near", far: "Too far",
 };
-const isList = points => typeof points[0] !== "number";
 
 const isClear = ({ camera, depthMap, tolerance }, mapped) =>
   !mapped || depthMap !== null && tolerance !== null && mapFits(camera, depthMap.texture);
 
-function survey({ camera, points, depthMap, tolerance }, mapped) {
-  const map = mapped && readBuffer(depthMap);
-  return (isList(points) ? points : [points]).map(point => {
-    const seen = project(camera, point);
-    const hidden = map && seen.state === "visible" && covered(camera, depthMap.texture, map, seen, tolerance);
-    return hidden ? { ...seen, state: "hidden" } : seen;
-  });
+const maps = new WeakMap();
+function mapOf(depthMap) {
+  if (!maps.has(depthMap)) maps.set(depthMap, readBuffer(depthMap));
+  return maps.get(depthMap);
+}
+
+function survey({ camera, point, depthMap, tolerance }, mapped) {
+  const seen = project(camera, point);
+  const hidden = mapped && seen.state === "visible" && covered(camera, depthMap.texture, mapOf(depthMap), seen, tolerance);
+  return hidden ? { ...seen, state: "hidden" } : seen;
 }
 
 const shades = ["#223f3f", "#2f5553", "#3f6b67", "#52827c", "#689a92", "#83b4aa"];
 
 function relief({ draw }, { camera, depthMap }, { left, top, w, h }) {
-  const depths = readBuffer(depthMap), { width, height } = depthMap.texture, { frame } = camera;
+  const depths = mapOf(depthMap), { width, height } = depthMap.texture, { frame } = camera;
   const none = Math.fround(camera.far);
   const columns = Math.max(1, Math.round(w / 2)), rows = Math.max(1, Math.round(h / 2));
   const xs = new Float64Array(columns * rows), ys = new Float64Array(columns * rows), zs = new Float64Array(columns * rows);
@@ -63,66 +66,40 @@ function relief({ draw }, { camera, depthMap }, { left, top, w, h }) {
   paths.forEach((d, i) => d && draw.path(d, { fill: shades[i] }));
 }
 
-function locations(seen, camera) {
-  const { at } = mount(camera, { x: 0, y: 0, width, height: glass });
-  const cx = width / 2, cy = glass / 2;
-  const spots = [], step = Math.max(1, Math.ceil(seen.length / 600));
+function mark(p, camera, seen, size) {
+  const { draw, path } = p, { at } = mount(camera, { x: 0, y: 0, width, height: glass }), cx = width / 2, cy = glass / 2;
+  const marks = { visible: "", hidden: "", away: "", arrow: "" }, step = Math.max(1, Math.ceil(seen.length / 600));
   for (let i = 0; i < seen.length; i += step) {
-    const { position, state } = seen[i], [x, y] = at(position);
-    const dx = x - cx, dy = y - cy, length = Math.hypot(dx, dy);
+    const { position, state } = seen[i], [x, y] = at(position), dx = x - cx, dy = y - cy;
     const reach = Math.min((width / 2 - 8) / Math.abs(dx), (glass / 2 - 8) / Math.abs(dy));
-    if (reach >= 1) spots.push({ i, x, y, state });
-    else spots.push({ i, x: cx + dx * reach, y: cy + dy * reach, state, ux: dx / length, uy: dy / length });
-  }
-  return spots;
-}
-
-function mark(p, spots, selected, seen) {
-  const { draw, path } = p;
-  const marks = { visible: "", hidden: "", away: "", arrow: "" };
-  const spot = (px, py, r) => `M${px - r} ${py}a${r} ${r} 0 0 1 ${2 * r} 0a${r} ${r} 0 0 1 ${-2 * r} 0Z`;
-  for (const { x, y, state, ux, uy } of spots) {
-    if (ux === undefined) marks[state === "visible" || state === "hidden" ? state : "away"] += spot(x, y, state === "visible" ? 3 : 2.6);
-    else {
-      const corner = side => `${x - 7 * ux - side * 4 * uy} ${y - 7 * uy + side * 4 * ux}`;
-      marks.arrow += `M${x} ${y}L${corner(1)}L${corner(-1)}Z`;
+    if (reach < 1) {
+      const length = Math.hypot(dx, dy), [ux, uy] = [dx / length * size, dy / length * size], tip = [cx + dx * reach, cy + dy * reach];
+      const corner = side => `${tip[0] - 7 * ux - side * 4 * uy} ${tip[1] - 7 * uy + side * 4 * ux}`;
+      marks.arrow += `M${tip.join(" ")}L${corner(1)}L${corner(-1)}Z`;
+    } else {
+      const r = size * (state === "visible" ? 3 : 2.6);
+      marks[state === "visible" || state === "hidden" ? state : "away"] += `M${x - r} ${y}a${r} ${r} 0 0 1 ${2 * r} 0a${r} ${r} 0 0 1 ${-2 * r} 0Z`;
     }
   }
   if (marks.away) draw.path(marks.away, { fill: "#9fb1b1" });
   if (marks.arrow) draw.path(marks.arrow, { fill: instruments.amber });
   if (marks.hidden) path(marks.hidden, "#0c1517", 3.4), path(marks.hidden, instruments.ivory, 1.4);
   if (marks.visible) path(marks.visible, "#0c1517", 2.4, "#0c1517"), draw.path(marks.visible, { fill: instruments.mint });
-  const hit = spots.find(s => s.i === selected);
-  if (!hit) return;
-  const { position, depth } = seen[selected];
-  draw.circle(hit.x, hit.y, 7, { stroke: instruments.amber, strokeWidth: 1.6 });
-  const y = hit.y < glass / 2 ? glass - 20 : 20;
-  draw.rect(7, y - 13, width - 14, 26, { radius: 3, fill: "#0c1719f0", stroke: "#586a69" });
-  p.text(14, y + 4, "P" + (selected + 1), instruments.amber, 12, "start", 38);
-  [...position, depth].forEach((n, i) => {
-    const x = 55 + 72 * i;
-    p.text(x, y + 4, ["X", "Y", "D"][i], instruments.low, 11, "start");
-    p.number(n, { x: x + 11, y, width: 55, size: 13, digits: 5 });
-  });
 }
 
-function register(p, seen, points, verdict) {
+function ring({ draw }, camera, { position }) {
+  const [x, y] = mount(camera, { x: 0, y: 0, width, height: glass }).at(position);
+  draw.circle(x, y, 8, { stroke: "#0c1517", strokeWidth: 3.4 });
+  draw.circle(x, y, 8, { stroke: instruments.ivory, strokeWidth: 1.4 });
+}
+
+function register(p, seen, verdict) {
   const { mint, low, dim } = instruments, right = width - 12, left = 12;
   p.well(0, 0, width, 3 * line);
   p.path(`M${left} ${line}H${right}M${left} ${2 * line}H${right}`, instruments.grid, 1);
-  const y = row => (row + 0.5) * line, word = (row, text, color = mint, x = right, align = "end") =>
-    p.text(x, y(row) + 5, text, color, 14, align, right - left);
+  const y = row => (row + 0.5) * line, word = (row, text, color = mint) => p.text(right, y(row) + 5, text, color, 14, "end", right - left);
   if (!seen) return [0, 1].forEach(row => word(row, "—", dim)), p.lamp(left + 8, y(2), null, 6), word(2, verdict ?? "—", verdict ? low : dim);
-  if (isList(points)) {
-    const depths = seen.map(({ depth }) => depth), count = seen.length;
-    const short = n => instruments.formatNumber("default", n, { digits: 4 }).text;
-    word(0, count + " × X Y");
-    word(1, count ? `${short(depths.reduce((a, b) => Math.min(a, b)))} to ${short(depths.reduce((a, b) => Math.max(a, b)))}` : "—", count ? mint : dim);
-    const open = seen.filter(({ state }) => state === "visible").length;
-    p.lamp(left + 8, y(2), verdict ? null : open > 0, 6);
-    return word(2, verdict ?? `${open} of ${count}`, verdict ? low : open ? mint : low);
-  }
-  const [{ position, depth, state }] = seen;
+  const { position, depth, state } = seen;
   position.forEach((n, i) => {
     const x = left + i * (right - left) / 2;
     p.text(x + (i ? 10 : 0), y(0) + 5, "XY"[i], low, 12, "start");
@@ -135,8 +112,8 @@ function register(p, seen, points, verdict) {
 }
 
 export default {
-  name: "Project Points",
-  description: "Find where 3D points fall in the frame of a camera, how deep they lie and whether it sees them",
+  name: "Project Point",
+  description: "Find where a 3D point falls in the frame of a camera, how deep it lies and whether the camera sees it",
   tags: ["projection", "3d", "2d", "point", "position", "screen", "overlay", "label", "depth", "visible", "visibility",
     "occlusion", "hidden", "camera", "scene"],
   accent: "#8fd0c0",
@@ -145,60 +122,43 @@ export default {
   </svg>`,
   inputs: {
     camera: cameraShape,
-    points: union(vector(3), array(vector(3))),
+    point: place,
     depthMap: role("optional", texture({ format: "r32f" })),
     tolerance: input(number(), 0),
   },
-  config: { selected: -1 },
-  validate: { selected: n => Number.isSafeInteger(n) && n >= -1 },
-  actions: {
-    inspect({ x, y, config, data }) {
-      const distance = s => Math.hypot(s.x - x * width, s.y - y * glass);
-      const matches = data.filter(s => distance(s) <= 12).sort((a, b) => distance(a) - distance(b));
-      const next = matches.findIndex(s => s.i === config.selected) + 1;
-      return { selected: matches[next]?.i ?? -1 };
-    },
-  },
-  outputs({ shapes: { points }, connected }) {
-    const open = connected.includes("points") && points.union, list = points.items?.items;
-    const each = shape => open ? union(shape, array(shape)) : list ? array(shape, points.length) : shape;
-    return { position: each(vector(2)), depth: each(number()), visible: each(boolean()) };
-  },
-  labels: { inputs: { points: "3D points", depthMap: "Depth map" }, outputs: { position: "Screen XY" } },
+  outputs: { position: vector(2), depth: number(), visible: boolean() },
+  all: ["point"],
+  labels: { inputs: { point: "Place", depthMap: "Depth map" }, outputs: { position: "Screen XY" } },
   execute({ inputs, connected }) {
-    const { camera, points } = inputs, mapped = connected.includes("depthMap");
-    if (camera === null || points === null) return null;
-    const clear = isClear(inputs, mapped), seen = survey(inputs, mapped && clear);
-    const each = read => isList(points) ? seen.map(read) : read(seen[0]);
-    return {
-      position: each(({ position }) => position), depth: each(({ depth }) => depth),
-      visible: clear ? each(({ state }) => state === "visible") : null,
-    };
+    const { camera } = inputs, point = positionOf(inputs.point), mapped = connected.includes("depthMap");
+    if (camera === null || point === null) return null;
+    const clear = isClear(inputs, mapped), { position, depth, state } = survey({ ...inputs, point }, mapped && clear);
+    return { position, depth, visible: clear ? state === "visible" : null };
   },
-  display({ config, ports }) {
+  display({ config, ports, item }) {
     const mapped = ports.depthMap.connected;
     const inputs = {
-      camera: ports.camera.value, points: ports.points.value, depthMap: ports.depthMap.value,
+      camera: ports.camera.value, point: positionOf(ports.point.value), depthMap: ports.depthMap.value,
       tolerance: ports.tolerance.connected ? ports.tolerance.value : config.tolerance,
     };
-    const { camera, points, depthMap } = inputs, ready = camera !== null && points !== null;
+    const { camera, point, depthMap } = inputs, ready = camera !== null && point !== null;
     const clear = camera !== null && isClear(inputs, mapped), seen = ready ? survey(inputs, mapped && clear) : null;
     const verdict = !mapped || !camera || clear ? undefined
       : !depthMap ? "No depth map" : inputs.tolerance === null ? "No tolerance" : "Wrong map shape";
 
     const map = depthMap?.texture;
-    const spots = seen ? locations(seen, camera) : [];
-    const view = instruments.face(width, glass, p => {
+    const view = ui.fixed(width, glass, instruments.face(width, glass, p => {
       finder(p, camera, { width, height: glass, fault: "No camera" },
         view => mapped && clear && relief(p, inputs, view));
-      if (seen) mark(p, spots, config.selected, seen);
-    }).absolute().inset(0);
-    const top = gp.div().sizeFull().relative().child(view);
-    if (spots.length) top.child(gp.div().absolute().left(0).top(0).size(width, glass).cursor("crosshair")
-      .onPress(ui.action("inspect", spots.map(({ x, y, i }) => ({ x, y, i })))));
-    const results = instruments.face(width, 3 * line, p => register(p, seen, points, verdict));
+      if (!camera) return;
+      const others = ports.point.all.map(positionOf).filter((point, i) => point && i !== item);
+      mark(p, camera, others.map(point => survey({ ...inputs, point }, mapped && clear)), 1);
+      if (seen) mark(p, camera, [seen], 1.35);
+      if (seen && others.length) ring(p, camera, seen);
+    }));
+    const results = instruments.face(width, 3 * line, p => register(p, seen, verdict));
     return [
-      instruments.mount(ui.fixed(width, glass, top), { camera: glass / 2 - 20, points: glass / 2 + 20 }),
+      instruments.mount(view, { camera: glass / 2 - 20, point: glass / 2 + 20 }),
       instruments.mount(ui.fixed(width, 3 * line, results), {}, { position: line / 2, depth: 1.5 * line, visible: 2.5 * line }),
       ui.column([
         ui.ports(ui.labelValue("", map ? map.width + " × " + map.height : null), { input: "depthMap" }),

@@ -1870,7 +1870,7 @@ async fn a_list_holds_the_type_of_its_first_cable() {
         (
             &["pair", "color"],
             json!([[3, 4], [3, 4], [1, 0, 0.5], [1, 0, 0.5]]),
-            false,
+            true,
         ),
     ] {
         let mut repeated = graph(ports, true);

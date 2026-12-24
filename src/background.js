@@ -80,9 +80,10 @@
     let { error } = reply, value = emptyOutputs(step.outputs), state = previous?.state ?? null;
     try {
       if (!error) {
-        const [returned, saved] = unpack(reply, handles).value;
+        const [returned, saved, fault] = unpack(reply, handles).value;
         value = outputs(step, returned);
         state = freezeTree(saved);
+        error = fault;
       }
     } catch (cause) {
       error = trace(cause);
@@ -113,7 +114,7 @@
       job.run = undefined;
       job.result = { value, error };
       job.limit = Math.max(HANGS, 4 * (clocks.wall() - (run.posted ?? clocks.wall())));
-      if (step.def.remembers && run.posted)
+      if ((step.def.remembers || step.spread.length) && run.posted)
         job.previous = Object.freeze({ inputs, outputs: value, config: step.config, state });
     }
     pump();
@@ -282,7 +283,7 @@
         const draft = { signal: run.controller.signal, state: previous?.state ?? null };
         clocks.enter(task.tick, task.hz);
         const returned = await perform(task, freezeTree(inputs), freezeTree(previous), draft);
-        const { value, media } = pack([returned, draft.state], handles);
+        const { value, media } = pack([returned, draft.state, draft.fault ?? null], handles);
         message = { value, media };
       } catch (error) {
         message = { error: trace(error) };

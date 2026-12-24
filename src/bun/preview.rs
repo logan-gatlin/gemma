@@ -103,9 +103,9 @@ impl Bun {
         playhead: Option<Duration>,
     ) -> Result<Snapshot, String> {
         let fresh = std::mem::replace(&mut self.samples.lost, true);
-        self.request(&json!(["draw", visible]))?;
+        self.request(&json!(["draw", visible, self.picks]))?;
         let response = self.request(&json!(["snapshot", {
-            "visible": visible, "inspect": inspect, "layout": layout, "fresh": fresh,
+            "visible": visible, "inspect": inspect, "layout": layout, "fresh": fresh, "picks": self.picks,
         }]))?;
         let (response, blocks) = match response {
             Response::Blocks { json, blocks } => (Response::Json(json), blocks),
@@ -360,6 +360,7 @@ impl Presenter {
                 setup: snapshot.setup.clone(),
                 plan: None,
                 samples: Samples::default(),
+                picks: Vec::new(),
                 stuck: Vec::new(),
                 restarted: false,
             });

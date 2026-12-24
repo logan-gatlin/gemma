@@ -1,4 +1,4 @@
-((makeScheduler, makeIO, makeBackground, watch, api, defaultHz, probe, clocks, spawn) => {
+((makeScheduler, makeIO, makeBackground, makeItems, watch, api, defaultHz, probe, clocks, spawn) => {
   const { audio, isDimension, literal, mesh, struct, texture, tuple, ui, vector } = api;
   const definitions = new Map();
   let lastDefinition;
@@ -522,11 +522,15 @@
     return Object.freeze(values);
   }
 
-  function record(value, path) {
+  function plain(value, path) {
     const prototype = value !== null && typeof value === "object" ? Object.getPrototypeOf(value) : undefined;
     if (prototype !== Object.prototype && prototype !== null) {
       fail(path, "expected a plain object" + (value === undefined ? ". Did you forget to return it?" : ""));
     }
+  }
+
+  function record(value, path) {
+    plain(value, path);
     for (const key of Reflect.ownKeys(value)) {
       const prop = Object.getOwnPropertyDescriptor(value, key);
       if (typeof key !== "string" || !key.trim() || !prop.enumerable || !("value" in prop)) {
@@ -628,7 +632,7 @@
 
   const definitionKeys = [
     "name", "description", "tags", "icon", "accent", "housing", "config", "inputs", "outputs", "labels",
-    "validate", "display", "actions", "execute", "connect", "stateful", "retainOnDisconnect", "delay", "pixels",
+    "validate", "display", "actions", "execute", "connect", "stateful", "retainOnDisconnect", "delay", "pixels", "all",
   ];
 
   function checkKey(key) {
@@ -786,6 +790,7 @@
       delay,
       labels = {},
       pixels = typeof layout === "function" && layout !== defaultDisplay,
+      all = [],
     } = definition;
     if (typeof name !== "string" || !name.trim()) fail("name", "expected a non-empty string");
     if (typeof description !== "string") fail("description", "expected a string");
@@ -802,6 +807,7 @@
       fail("tags", "expected a list of non-empty strings");
     if (typeof pixels !== "boolean" && !(Array.isArray(pixels) && pixels.every(port => typeof port === "string")))
       fail("pixels", "expected a boolean or a list of ports");
+    if (!Array.isArray(all) || !all.every(port => typeof port === "string")) fail("all", "expected a list of ports");
     if (Object.hasOwn(definition, "execute") && typeof definition.execute !== "function")
       fail("execute", "expected a function");
     if (connect !== undefined) {
@@ -851,7 +857,7 @@
     }
     const config = validate(saved);
     definitions.set(kind, {
-      config, inputs, outputs, execute, connect, validate, display, actions, accent, delay, pixels, locals,
+      config, inputs, outputs, execute, connect, validate, display, actions, accent, delay, pixels, all, locals,
       labels: labelsOf(labels),
       background, request, stateful: stateful && !background, remembers: stateful,
     });
@@ -859,6 +865,7 @@
       name: name.trim(),
       name_is_default: definition.name === undefined,
       retain_on_disconnect: retainOnDisconnect,
+      connected: connect !== undefined,
       delay,
       config,
       description,
@@ -1320,7 +1327,7 @@
   }
 
   function checkedRecord(fields, value, path, dims, ports = false) {
-    record(value, path);
+    plain(value, path);
     const checked = {};
     let found = 0;
     for (const name of Object.keys(fields)) {
@@ -1340,7 +1347,7 @@
         if (!Object.hasOwn(fields, name)) fail(path, "unexpected " + name);
       }
     }
-    return Object.freeze(checked);
+    return ports ? checked : Object.freeze(checked);
   }
 
   function valueShape(value) {
@@ -1376,7 +1383,7 @@
     if (value === 0) value = 0;
     if (matches(spec, value) || spec[lasting] && known.get(value) === spec) return value;
     if (spec === "any") {
-      if (buffers.has(value) || images.has(value)) return value;
+      if (buffers.has(value) || images.has(value) || items.isHoled(value)) return value;
       return freezeTree(snapshot(value, path));
     }
     if (typeof spec === "string")
@@ -1426,12 +1433,17 @@
     const long = length >= LONG && typeof spec.items === "string" && spec.items !== "any";
     if (long && scalars.get(value) === spec.items) return value;
     const copy = [];
+    let holed = items.isHoled(value);
     for (let i = 0; i < length; i++) {
       if (!Object.hasOwn(value, i)) fail(`${path}[${i}]`, "missing array item");
       const type = spec.tuple ? spec.tuple[i] : spec.items, item = value[i];
-      copy.push(item === 0 && type === "number" ? 0 : matches(type, item) ? item : checkedValue(type, item, `${path}[${i}]`, dims));
+      const checked = item === 0 && type === "number" ? 0 : matches(type, item) || holed && item === null ? item
+        : checkedValue(type, item, `${path}[${i}]`, dims);
+      if (checked === null || items.isHoled(checked)) holed = true;
+      copy.push(checked);
     }
-    Object.freeze(copy);
+    if (holed) items.seal(copy);
+    else Object.freeze(copy);
     if (long) scalars.set(copy, spec.items);
     return passed(spec, copy);
   }
@@ -1449,36 +1461,60 @@
     return ticks;
   }
 
-  function runNode(id, def, config, inputs, outputs, clock, dims, previous = null, draft = {}) {
-    const { execute } = def;
-    const context = {
-      __proto__: null, inputs, config, connected: def.connected,
-      hasOutput: name => Object.hasOwn(outputs, name),
-    };
-    if (def.background) context.signal = draft.signal;
-    if (def.remembers) {
-      context.previous = previous;
-      context.changed = key => previous !== null && !sameValue(previous.inputs[key], inputs[key]);
-      context.rises = key => previous?.inputs[key] === false && inputs[key] === true;
-      context.saveState = value => { draft.state = freezeTree(snapshot(value, id + ".state")); };
-    }
-    if (def.stateful) {
-      Object.assign(context, clock);
-      context.ticksFor = seconds => ticksFor(seconds, clock.simulationHz);
-      context.recordTrace = (input, output) => {
+  const [ID, OUTPUTS, CLOCK, DRAFT] = ["id", "outputs", "clock", "draft"].map(Symbol);
+  const abilities = {
+    every: {
+      get hasOutput() { return name => Object.hasOwn(this[OUTPUTS], name); },
+    },
+    background: {
+      get signal() { return this[DRAFT].signal; },
+    },
+    remembers: {
+      get changed() { return key => this.previous !== null && !sameValue(this.previous.inputs[key], this.inputs[key]); },
+      get rises() { return key => this.previous?.inputs[key] === false && this.inputs[key] === true; },
+      get saveState() { return value => { this[DRAFT].state = freezeTree(snapshot(value, this[ID] + ".state")); }; },
+    },
+    forgets: {
+      get forward() {
+        return (input, output = input) => {
+          if (!Object.hasOwn(this.inputs, input)) fail(this[ID], "unknown forwarded input " + input);
+          return { [output]: this.inputs[input] };
+        };
+      },
+    },
+    stateful: {
+      get tick() { return this[CLOCK].tick; },
+      get frame() { return this[CLOCK].frame; },
+      get delta() { return this[CLOCK].delta; },
+      get simulationHz() { return this[CLOCK].simulationHz; },
+      get ticksFor() { return seconds => ticksFor(seconds, this.simulationHz); },
+      get recordTrace() {
         const scalar = n => Number.isFinite(n) || typeof n === "boolean" ? n : null;
-        draft.point = [clock.tick / clock.simulationHz, scalar(input), scalar(output)];
-      };
+        return (input, output) => { this[DRAFT].point = [this.tick / this.simulationHz, scalar(input), scalar(output)]; };
+      },
+    },
+  };
+
+  function contextOf(id, def, config) {
+    const { remembers, background, stateful } = def;
+    function Context(inputs, outputs, clock, previous, draft) {
+      this.inputs = inputs;
+      if (remembers) this.previous = previous;
+      this[OUTPUTS] = outputs;
+      this[CLOCK] = clock;
+      this[DRAFT] = draft;
     }
-    if (!def.remembers) {
-      context.forward = (input, output = input) => {
-        if (!Object.hasOwn(inputs, input)) fail(id, "unknown forwarded input " + input);
-        return { [output]: inputs[input] };
-      };
-    }
+    const able = { every: true, background, stateful, remembers, forgets: !remembers };
+    Context.prototype = Object.create(null, Object.getOwnPropertyDescriptors({ config, connected: def.connected, [ID]: id }));
+    for (const [name, members] of Object.entries(abilities))
+      if (able[name]) Object.defineProperties(Context.prototype, Object.getOwnPropertyDescriptors(members));
+    return Context;
+  }
+
+  function runNode({ id, def, Context }, inputs, outputs, clock, dims, previous = null, draft = {}) {
     let value;
     try {
-      value = execute(Object.freeze(context));
+      value = def.execute(Object.freeze(new Context(inputs, outputs, clock, previous, draft)));
     } catch (error) {
       throw callbackError(id, "execute", error);
     }
@@ -1517,7 +1553,14 @@
 
   function resolveValues(step, raw) {
     const values = { ...step.fixed };
-    for (let i = 0; i < raw.length; i++) values[step.wires[i][0]] = raw[i];
+    if (step.spread.length) {
+      for (let i = 0; i < raw.length; i++) values[step.wires[i][0]] = raw[i];
+      return Object.freeze(values);
+    }
+    for (let i = 0; i < raw.length; i++) {
+      const [name] = step.wires[i], value = raw[i];
+      values[name] = typeof value === "object" ? items.mend(step, name, value) : value;
+    }
     return joinComponents(step.def, values, step.wired);
   }
 
@@ -1549,7 +1592,7 @@
         plan.set(id, old ?? fail(id, "missing plan entry"));
         continue;
       }
-      const { kind, sources, actual, dimensions = {}, patterns, feedback, interface: spec } = entry;
+      const { kind, sources, actual, dimensions = {}, patterns, feedback, spread = [], interface: spec } = entry;
       const { config, inputs, variadic } = spec, outputs = mapRecord(spec.outputs, "outputs", common);
       const { input_components, output_components } = spec;
       const def = withComponents(definitions.get(kind), input_components, output_components);
@@ -1579,7 +1622,7 @@
       }));
 
       function resolve(values) {
-        if (resolved?.from.every((value, i) => value === values[open[i]])) return resolved;
+        if (resolved && (!resolved.from.length || resolved.from.every((value, i) => value === values[open[i]]))) return resolved;
         const dims = { ...dimensions };
         let contract = outputs;
         for (const [name, pattern] of constraints) specialize(pattern, [values[name]], dims);
@@ -1601,18 +1644,23 @@
         return resolved = { contract, dims, from: asked ? open.map(name => values[name]) : [] };
       }
 
+      const self = { id, def, Context: contextOf(id, def, config) };
+      const binds = Object.values(outputs).some(spec => hasLength(spec, isDimension));
       function run(values, clock, previous, draft) {
         const { contract, dims } = resolve(values);
-        return runNode(id, def, config, values, contract, clock, { ...dims }, previous, draft);
+        return runNode(self, values, contract, clock, binds ? { ...dims } : dims, previous, draft);
       }
 
-      const signature = JSON.stringify([kind, sources, spec, shapes, dimensions, patterns]);
+      const signature = JSON.stringify([kind, sources, spec, shapes, dimensions, patterns, spread]);
       const reusable = old?.signature === signature ? old : undefined;
       const locals = freezeTree(spec.locals ?? {});
       const wired = new Set(def.connected);
-      plan.set(id, {
+      const step = {
         id, kind,
         feedback,
+        spread,
+        wants: inputs,
+        labels: spec.labels.inputs,
         bindings,
         wires: bindings.filter(([, from]) => from),
         fixed: localValues(Object.fromEntries(bindings.map(([name]) => [name, null])), locals, wired),
@@ -1637,7 +1685,9 @@
         shapes: freezeTree(substitute(shapes, dimensions)),
         outputs,
         entry,
-      });
+      };
+      if (spread.length) step.run = items.spread(step, run);
+      plan.set(id, step);
     }
     let index = 0;
     for (const step of plan.values()) step.index = index++;
@@ -1661,18 +1711,39 @@
     return bytes;
   }
 
+  function delayTicksOf(delay, inputs, clock) {
+    try {
+      return ticksFor(inputs[delay], clock.simulationHz);
+    } catch (error) {
+      fail(delay, error.message);
+    }
+  }
+
   function evaluate(step, raw, old, clock, strict, state) {
     const inputs = resolveValues(step, raw);
-    if (step.def.connect) return { raw, inputs, value: old?.value ?? emptyOutputs(step.outputs) };
+    if (step.def.connect) {
+      const sample = { raw, inputs, value: old?.value ?? emptyOutputs(step.outputs) };
+      try {
+        sample.rows = step.spread.length ? items.rows(step, inputs) : [inputs];
+      } catch (error) {
+        if (strict) throw error;
+        sample.error = trace(error);
+      }
+      return sample;
+    }
     if (step.def.background && !strict)
       return { raw, inputs, value: old?.value ?? emptyOutputs(step.outputs), error: old?.error, job: old?.job ?? { id: step.id } };
     const start = probe.on ? probe.now() : 0;
-    const previous = old?.previous ?? null;
+    const previous = old?.previous ?? null, spread = step.spread.length > 0;
     const draft = { state: previous?.state ?? null };
+    if (spread) {
+      draft.fresh = !!(old?.timed || step.media.timed || state.force);
+      if (step.def.delay !== undefined) draft.waits = new Map();
+    }
     const { tick } = clock;
     const { delay } = step.def;
     let delayTicks = 0, timeout;
-    if (delay !== undefined && inputs[delay] === null) return { raw, inputs, previous, tick, value: emptyOutputs(step.outputs), delayTicks };
+    if (delay !== undefined && !spread && inputs[delay] === null) return { raw, inputs, previous, tick, value: emptyOutputs(step.outputs), delayTicks };
     if (step.timeout) {
       if (mustWait(step, raw, old, state)) ({ timeout } = step);
       else retry(step, "timeout");
@@ -1681,17 +1752,12 @@
     step.media.last = watch.node;
     clocks.enter(tick, clock.simulationHz);
     try {
-      if (delay !== undefined) {
-        try {
-          delayTicks = ticksFor(inputs[delay], clock.simulationHz);
-        } catch (error) {
-          fail(delay, error.message);
-        }
-      }
+      if (delay !== undefined && !spread) delayTicks = delayTicksOf(delay, inputs, clock);
       if (timeout) throw Error(timeout.error);
       const value = step.def.background ? background.wait(step, inputs, clock, draft, previous)
-        : step.run(inputs, clock, previous, draft);
-      let tracePoints = old?.tracePoints;
+        : Object.freeze(step.run(inputs, clock, previous, draft));
+      if (strict && draft.fault) throw Object.assign(Error(), { stack: draft.fault });
+      let tracePoints = old?.traced === items.picks ? old.tracePoints : undefined;
       if (!strict && draft.point) {
         const points = tracePoints ?? [];
         const left = draft.point[0] - TRACE_SECONDS;
@@ -1701,16 +1767,17 @@
         tracePoints.push(draft.point);
       }
       return {
-        raw, inputs, value, delayTicks, tick, timed: clocks.leave() || !!draft.timed, tracePoints,
+        raw, inputs, value, delayTicks: spread ? undefined : delayTicks, waits: draft.waits, error: draft.fault,
+        tick, timed: clocks.leave() || !!draft.timed, tracePoints, traced: items.picks,
         pending: step.def.delay === undefined ? undefined : value,
-        previous: step.def.remembers
+        previous: step.def.remembers || spread
           ? Object.freeze({ inputs, outputs: value, config: step.config, state: draft.state }) : null,
       };
     } catch (error) {
       if (strict) throw error;
       const value = delayTicks > 0 && old ? old.value : emptyOutputs(step.outputs);
       const timed = clocks.leave();
-      return { raw, inputs, previous, tick, timed: timeout ? timeout.timed : timed, value, pending: old?.pending, tracePoints: old?.tracePoints,
+      return { raw, inputs, previous, tick, timed: timeout ? timeout.timed : timed, value, pending: old?.pending, tracePoints: old?.tracePoints, traced: old?.traced,
         error: timeout?.error ?? trace(error), timeout };
     } finally {
       if (probe.on) probe.add("execute", step.id, start);
@@ -1718,8 +1785,9 @@
     }
   }
 
+  const items = makeItems({ sameValue, sizeOf, emptyOutputs, delayTicksOf, freezeTree, trace, join: joinComponents });
   const Simulation = makeScheduler({
-    evaluate, resolveValues, sameValue, emptyOutputs, sizeOf, each, begin(clock) { moment = clock; },
+    evaluate, resolveValues, sameValue, emptyOutputs, items, each, begin(clock) { moment = clock; },
   });
 
   function compile(order, entries, hz) {
@@ -1757,7 +1825,7 @@
       keys.every((key) => Object.hasOwn(b, key) && sameValue(a[key], b[key]));
   }
 
-  const received = (step, value) => checkedOutputs(step.id, step.def, step.outputs, value, { ...step.dimensions });
+  const received = (step, value) => step.spread?.length && !step.def.connect ? items.receive(step, value) : Object.freeze(checkedOutputs(step.id, step.def, step.outputs, value, { ...step.dimensions }));
   const io = makeIO({ sameValue, sizeOf, trace, outside: clocks.outside, wall: clocks.wall, outputs: received });
 
   function standalone(kind, config, values, draft) {
@@ -1793,7 +1861,7 @@
     const clock = { tick: 0, frame: 0, delta: 0, simulationHz: defaultHz };
     if (def.background && spawn)
       return background.wait({ id: kind, def: instance, outputs, dimensions: dims, call: [kind, config, values] }, null, clock, {});
-    return runNode(kind, instance, settings, inputs, outputs, clock, dims, null, draft);
+    return runNode({ id: kind, def: instance, Context: contextOf(kind, instance, settings) }, inputs, outputs, clock, dims, null, draft);
   }
 
   const background = makeBackground({
@@ -1848,7 +1916,13 @@
   function inputsOf(id) {
     const { samples, observed = samples } = live.state;
     const sample = observed.get(id) ?? live.preview([id]).state.observed.get(id);
-    return sample?.inputs ?? {};
+    return seen(live.plan.get(id), sample)?.inputs ?? {};
+  }
+
+  function seen(step, sample) {
+    if (!sample || !step?.spread.length) return sample;
+    return { ...sample, busy: background.busy(step, sample),
+      ...items.shown(step, sample.inputs, sample.value, sample.previous) };
   }
 
   function refresh(requested, time, { editor = false, inspect, present = false } = {}) {
@@ -1922,10 +1996,12 @@
     return [value, samples(data)];
   }
 
-  function drawPictures(visible) {
+  function drawPictures(visible, picks) {
     const { samples, observed = samples } = live.state;
+    items.pick(picks);
     each(visible, id => {
-      const sample = observed.get(id), old = sent.rows.get(id), pixels = live.plan.get(id)?.def.pixels;
+      const step = live.plan.get(id), pixels = step?.def.pixels;
+      const sample = seen(step, observed.get(id)), old = sent.rows.get(id);
       if (!sample || !pixels) return;
       const known = old?.pixels === pixels ? old : null;
       if (known && known.inputs === sample.inputs && known.value === sample.value) return;
@@ -1954,7 +2030,8 @@
     return done;
   }
 
-  function previewSnapshot({visible, inspect, layout, fresh}) {
+  function previewSnapshot({visible, inspect, layout, fresh, picks}) {
+    items.pick(picks);
     if (fresh) {
       sent.rows.clear();
       sent.flowing = null;
@@ -1980,20 +2057,20 @@
     for (const { media } of sent.rows.values()) for (const number of media) held.add(number);
     const next = new Map(), media = new Map();
     for (const id of visible) {
-      const sample = samples.get(id);
+      const old = sent.rows.get(id), step = live.plan.get(id), sample = seen(step, samples.get(id));
       const inputs = sample?.inputs ?? null, value = sample?.value ?? null, points = sample?.tracePoints;
-      const delayWindow = sample?.delayWindow;
-      const old = sent.rows.get(id), step = live.plan.get(id);
-      const pixels = step?.def.pixels, busy = background.busy(step, sample);
-      if (old && old.delayWindow === delayWindow && old.points === points && old.pixels === pixels && old.busy === busy && sameValue(old.inputs, inputs) && sameValue(old.value, value)) {
-        old.inputs = inputs;
-        old.value = value;
+      const { delayWindow, item, all, busy = background.busy(step, sample) } = sample ?? {};
+      const pixels = step?.def.pixels;
+      if (old && old.delayWindow === delayWindow && old.points === points && old.pixels === pixels && old.busy === busy &&
+          sameValue(old.item, item) && sameValue(old.inputs, inputs) && sameValue(old.value, value) &&
+          sameValue(old.all, all)) {
+        Object.assign(old, { inputs, value, all });
         continue;
       }
-      const numbers = new Set(), plain = isPlain(inputs) && isPlain(value);
+      const numbers = new Set(), plain = isPlain(inputs) && isPlain(value) && (!all || isPlain(all));
       let read = pixels;
-      const text = JSON.stringify([inputs, value, points, delayWindow, busy], plain ? undefined : function (key, item) {
-        if (this === inputs || this === value) read = reads(pixels, key);
+      const text = JSON.stringify([inputs, value, points, delayWindow, busy, item, all], plain ? undefined : function (key, item) {
+        if (this === inputs || this === value || this === all?.inputs || this === all?.outputs) read = reads(pixels, key);
         if (this === value && read) item = cardTexture(id, item);
         if (typeof item === "string" && item.startsWith("\0")) return "\0" + item;
         if (!images.has(item) && !buffers.has(item)) return item;
@@ -2004,7 +2081,7 @@
         if (!held.has(number)) media.set(number, [item, read, pixels]);
         return "\0" + number;
       });
-      next.set(id, { inputs, value, points, delayWindow, pixels, busy, plain, text, media: [...numbers] });
+      next.set(id, { inputs, value, points, delayWindow, pixels, busy, item, all, plain, text, media: [...numbers] });
     }
     const blocks = [], counts = [];
     const contents = [];
@@ -2022,7 +2099,7 @@
         sample: inspect ? wireValue(samples.get(inspect.node)?.value[inspect.port]) : undefined,
         flowing: steady ? undefined : flowing,
       }).slice(1);
-    for (const [id, { inputs, value, points, delayWindow, pixels, busy, media }] of next) sent.rows.set(id, { inputs, value, points, delayWindow, pixels, busy, media });
+    for (const [id, { plain, text, ...row }] of next) sent.rows.set(id, row);
     if (!steady) sent.flowing = flowing;
     return blocks.length ? { json, blocks } : json;
   }
@@ -2148,7 +2225,7 @@
         : handle.audio || handle.texture.format.endsWith("f") ? floats(data) : bytes(data));
       shown.media.set(number, freezeTree(handle));
     }
-    for (const [id, [inputs, value, tracePoints, delayWindow, busy], numbers, plain] of rows) {
+    for (const [id, [inputs, value, tracePoints, delayWindow, busy, item, all], numbers, plain] of rows) {
       const refs = new Map(numbers);
       const revive = item => {
         if (typeof item === "string") return !item.startsWith("\0") ? item
@@ -2158,7 +2235,7 @@
       };
       const read = plain ? item => item : revive;
       shown.rows.set(id, {
-        cache: inputs && freezeTree({inputs:read(inputs), value:read(value), tracePoints:tracePoints ?? undefined, delayWindow, busy}),
+        cache: inputs && freezeTree({inputs:read(inputs), value:read(value), tracePoints:tracePoints ?? undefined, delayWindow, busy, item:item ?? undefined, all:all ? read(all) : undefined}),
         media: refs.values().toArray(),
       });
     }
@@ -2232,7 +2309,7 @@
 
   function describeAll(ids, stamp, samples) {
     const displays = {};
-    each(ids, id => { displays[id] = describe(live.plan.get(id), stamp, samples.get(id)); });
+    each(ids, id => { displays[id] = describe(live.plan.get(id), stamp, seen(live.plan.get(id), samples.get(id))); });
     return displays;
   }
 
@@ -2242,6 +2319,8 @@
     const busy = cache?.busy ?? background.busy(step, cache);
     const input = name => cache?.inputs[name] ?? null;
     const result = (name) => cache?.value?.[name] ?? null;
+    const whole = (side, name) => cache?.all ? cache.all[side][name] ?? [] : [side === "inputs" ? input(name) : result(name)];
+    const chosen = cache?.all?.at ?? 0;
     const { displayTimeout } = step;
     if (displayTimeout) {
       displayTimeout.cache ??= cache;
@@ -2264,13 +2343,28 @@
           (step.layout.tracksDelay && !sameValue(step.layout.window, window)) ||
           (step.layout.busy ?? busy) !== busy ||
           step.layout.reads.some(([key, value]) => !sameValue(input(key), value)) ||
-          step.layout.results.some(([key, value]) => !sameValue(result(key), value))) {
-        const reads = new Map(), results = new Map();
-        const output = key => {
+          step.layout.results.some(([key, value]) => !sameValue(result(key), value)) ||
+          (step.layout.chosen ?? chosen) !== chosen ||
+          step.layout.wholes.some(([side, key, value]) => !sameValue(whole(side, key), value))) {
+        const reads = new Map(), results = new Map(), wholes = [];
+        const known = key => {
           if (typeof key !== "string" || !Object.hasOwn(outputs, key)) fail("display", "unknown output " + key);
+        };
+        const output = key => {
+          known(key);
           const value = result(key);
           results.set(key, value);
           return value;
+        };
+        const everyItem = (side, key) => {
+          if (!step.def.all.includes(key)) fail("display", `to read every item of ${key}, add it to the list "all" of the node`);
+          const value = whole(side, key);
+          wholes.push([side, key, value]);
+          return value;
+        };
+        output.all = key => {
+          known(key);
+          return everyItem("outputs", key);
         };
         const ports = Object.fromEntries(
           bindings.map(([key, source]) => [
@@ -2283,15 +2377,17 @@
                 reads.set(key, value);
                 return value;
               },
+              get all() { return everyItem("inputs", key); },
             }),
           ]),
         );
         clockTick = undefined;
         mediaErrors = new Set();
-        let tracksDelay = false, animation, readBusy;
+        let tracksDelay = false, animation, readBusy, readChosen;
         const context = Object.freeze({
           config, ports: Object.freeze(ports), output, accent:step.def.accent, entry,
           get busy() { return readBusy = busy; },
+          get item() { return readChosen = chosen; },
           delayCycle(seconds) {
             if (!(seconds > 0 && Number.isFinite(seconds))) fail("delayCycle", "expected a positive period");
             tracksDelay = true;
@@ -2559,7 +2655,7 @@
             id: "weights:" + prefix, label: "Weights", components: true,
           }));
         }
-        step.layout = { widgets, entry, mediaErrors, busy: readBusy, moving: frame?.moving, traced: !!cache?.tracePoints, tracksDelay, window, animation, reads: [...reads], results: [...results], refs, weighted: [...weighted] };
+        step.layout = { widgets, entry, mediaErrors, busy: readBusy, moving: frame?.moving, traced: !!cache?.tracePoints, tracksDelay, window, animation, reads: [...reads], results: [...results], wholes, chosen: readChosen, refs, weighted: [...weighted] };
       }
       const values = {
         input: Object.create(null),
@@ -2655,9 +2751,9 @@
       const data = { driven, masked, ...values };
       const env = {config, accent:step.def.accent, ...data};
       const widgets = editorUi ? step.layout.widgets.map(w => toolkit.lower(w,env)) : step.layout.widgets;
-      return { widgets, ...data, media_error: [...mediaErrors].join("\n\n") || undefined, busy: busy || undefined };
+      return { widgets, ...data, item: cache?.item, media_error: [...mediaErrors].join("\n\n") || undefined, busy: busy || undefined };
     } catch (error) {
-      return { widgets: [], error: step.id + ".display: " + trace(error),
+      return { widgets: [], item: cache?.item, error: step.id + ".display: " + trace(error),
         media_error: [...mediaErrors].join("\n\n") || undefined, busy: busy || undefined };
     } finally {
       motionFrame = mediaErrors = undefined;
@@ -2728,7 +2824,7 @@
         live.hz = values;
         forgetRows(live.plan);
         return;
-      case "draw": return drawPictures(arg);
+      case "draw": return drawPictures(arg, config);
       case "snapshot": return previewSnapshot(arg);
       case "paintSnapshot": case "paintAhead": return paintSnapshot(arg, config);
       case "live": {

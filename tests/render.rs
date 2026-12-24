@@ -711,9 +711,9 @@ async fn a_pin_on_a_face_keeps_its_pixel_and_hides_behind_surfaces(mut engine: E
                 .node("pins", "apply-transform", json!({}))
                 .node("project", "project", json!({}))
                 .cable("mesh0:mesh", "spots:mesh")
-                .cable("spots:points", "pins:points")
+                .cable("spots:points", "pins:point")
                 .cable("place0:transform", "pins:transform")
-                .cable("pins:value", "project:points")
+                .cable("pins:value", "project:point")
                 .cable("camera:camera", "project:camera")
                 .cable("render:depth", "project:depthMap");
             let shot = shoot(&mut engine, &scene);
@@ -1035,7 +1035,7 @@ async fn a_missing_input_gives_no_picture_and_says_which_one() {
         .node("pin", "vectors", json!({"value":[[0, 0, 0.5]]}))
         .node("project", "project", json!({}))
         .cable("camera:camera", "project:camera")
-        .cable("pin:first", "project:points")
+        .cable("pin:first", "project:point")
         .cable("render:depth", "project:depthMap");
     let mut desk = Desk::new(&whole).await;
     let mut look = |scene: &Scene, words: &str| {
@@ -1160,7 +1160,7 @@ async fn every_size_fits_the_frame_of_its_camera(mut engine: Engine) {
                 .node("pins", "vectors", json!({"value":[[0, 0, 1], [0, 0, -1]]}))
                 .node("project", "project", json!({}))
                 .cable("camera:camera", "project:camera")
-                .cable("pins:value", "project:points")
+                .cable("pins:value", "project:point")
                 .cable("render:depth", "project:depthMap");
             let shot = shoot(&mut engine, &scene);
             let at = format!("{frame:?} {size}");
@@ -1415,7 +1415,7 @@ async fn an_empty_pixel_is_no_wall_to_project() {
             .node("pin", "vectors", json!({"value":[[0, 0, 0]]}))
             .node("project", "project", json!({}))
             .cable("camera:camera", "project:camera")
-            .cable("pin:first", "project:points")
+            .cable("pin:first", "project:point")
             .cable("render:depth", "project:depthMap")
     };
     let mut desk = Desk::new(&scene(1000.)).await;

@@ -187,6 +187,7 @@ impl Editor {
         .when(title.is_some() && !preview, |s| {
             s.relative().children(self.full_title(id, name))
         })
+        .children(self.item_counters(data, preview, cx))
         .when(issues.is_empty(), |s| {
             let busy = data.display.is_some_and(|display| display.busy);
             s.child(if busy {
@@ -244,6 +245,33 @@ impl Editor {
                     .cursor(CursorStyle::ClosedHand),
             )
         })
+    }
+
+    fn item_counters(&self, data: CardData<'_>, still: bool, cx: &mut Context<Self>) -> Vec<Div> {
+        let scale = self.camera.scale();
+        let items = data.display.iter().flat_map(|display| &display.item);
+        let counters = items.enumerate().map(|(level, &(first, count))| {
+            let number = if count == 0 { 0 } else { first + 1 };
+            let counter = instruments::counter(number, count, scale);
+            if still || count < 2 {
+                return counter;
+            }
+            counter.cursor(CursorStyle::ResizeLeftRight).on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, e: &MouseDownEvent, _, cx| {
+                    if this.drag.is_none() && this.wire_source.is_none() {
+                        this.drag = Some(Drag::Item {
+                            level,
+                            first,
+                            count,
+                            press: e.position.x,
+                        });
+                        cx.stop_propagation();
+                    }
+                }),
+            )
+        });
+        counters.collect()
     }
 
     fn shell(&self, housing: gemma::Housing, layout: &CardLayout, cx: &mut Context<Self>) -> Div {
@@ -849,6 +877,7 @@ impl Render for Editor {
                     live: self.flows(wire),
                     selected: self.selected_wire.as_ref() == Some(wire),
                     hovered: self.hovered_wire.as_ref() == Some(wire),
+                    strands: self.stranded(wire),
                 },
                 flow: Flow::new(source.unwrap_or(&wire.from), time),
             });

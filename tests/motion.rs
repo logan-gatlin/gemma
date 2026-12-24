@@ -13,7 +13,7 @@ async fn library(names: &[&str]) -> Engine {
         .register(
             "list",
             "export default { config: { value: [] }, validate: { value: () => true },
-                outputs: { value: array(vector()) }, execute: ({ config }) => ({ value: config.value }) }",
+                outputs: { value: array(vector(2)) }, execute: ({ config }) => ({ value: config.value }) }",
         )
         .await
         .unwrap();
@@ -64,7 +64,7 @@ async fn letters_start_40_ms_apart_and_take_300_ms_each() {
             .execute(
                 "stagger",
                 &values(json!({"elapsed":elapsed})),
-                &Values::new(),
+                &values(json!({"elements":[1, 1, 1, 1, 1]})),
             )
             .unwrap()
     };
@@ -86,17 +86,18 @@ async fn letters_start_40_ms_apart_and_take_300_ms_each() {
 #[tokio::test]
 async fn the_earliest_element_starts_at_once_wherever_a_stagger_begins() {
     let mut engine = library(&["stagger"]).await;
-    let mut starts = |settings: Value| {
+    let mut starts = |settings: Value, count: usize| {
         let mut config = values(json!({"offset":100,"duration":100}));
         config.extend(values(settings));
+        let elements = values(json!({"elements":vec![0; count]}));
         let total = {
-            let out = engine.execute("stagger", &config, &Values::new()).unwrap();
+            let out = engine.execute("stagger", &config, &elements).unwrap();
             out["total"].as_f64().unwrap()
         };
         let mut delays = vec![f64::NAN; 0];
         for tick in 0..=(total / 10.) as i32 {
             config.insert("elapsed".into(), json!(tick * 10));
-            let out = engine.execute("stagger", &config, &Values::new()).unwrap();
+            let out = engine.execute("stagger", &config, &elements).unwrap();
             let progress: Vec<f64> = serde_json::from_value(out["progress"].clone()).unwrap();
             delays.resize(progress.len(), f64::NAN);
             for (delay, p) in delays.iter_mut().zip(progress) {
@@ -107,26 +108,26 @@ async fn the_earliest_element_starts_at_once_wherever_a_stagger_begins() {
         }
         (delays, total)
     };
-    let from = |from: &str, elements: u32| json!({"from":from,"elements":elements});
+    let from = |from: &str| json!({"from":from});
     for (settings, delays) in [
-        (from("First", 4), vec![0., 100., 200., 300.]),
-        (from("Last", 4), vec![300., 200., 100., 0.]),
-        (from("Center", 4), vec![100., 0., 0., 100.]),
-        (from("Center", 5), vec![200., 100., 0., 100., 200.]),
-        (from("Edges", 4), vec![0., 100., 100., 0.]),
-        (from("Edges", 5), vec![0., 100., 200., 100., 0.]),
+        (from("First"), vec![0., 100., 200., 300.]),
+        (from("Last"), vec![300., 200., 100., 0.]),
+        (from("Center"), vec![100., 0., 0., 100.]),
+        (from("Center"), vec![200., 100., 0., 100., 200.]),
+        (from("Edges"), vec![0., 100., 100., 0.]),
+        (from("Edges"), vec![0., 100., 200., 100., 0.]),
         (json!({"offset":-100}), vec![400., 300., 200., 100., 0.]),
         (
             json!({"offset":-100,"from":"Center"}),
             vec![0., 100., 200., 100., 0.],
         ),
-        (json!({"offset":0,"elements":3}), vec![0., 0., 0.]),
-        (from("First", 1), vec![0.]),
-        (from("Center", 1), vec![0.]),
+        (json!({"offset":0}), vec![0., 0., 0.]),
+        (from("First"), vec![0.]),
+        (from("Center"), vec![0.]),
     ] {
         let last = delays.iter().copied().fold(0., f64::max);
         assert_eq!(
-            starts(settings.clone()),
+            starts(settings.clone(), delays.len()),
             (delays, last + 100.),
             "{settings}"
         );
@@ -142,9 +143,6 @@ async fn a_stagger_handles_empty_and_unusual_settings() {
             .unwrap();
         json!([out["progress"], out["total"]])
     };
-    let none = json!({});
-    assert_eq!(run(json!({"elements":0}), none.clone()), json!([[], 0]));
-    assert_eq!(run(json!({}), json!({"elements":[]})), json!([[], 0]));
     for from in ["First", "Center", "Edges", "Last"] {
         for by in ["Order", "Distance"] {
             let config = json!({"by":by,"from":from});
@@ -155,17 +153,7 @@ async fn a_stagger_handles_empty_and_unusual_settings() {
             );
         }
     }
-    let ready = json!({"elapsed":1000});
-    assert_eq!(
-        run(ready.clone(), json!({"elements":2.9}))[0],
-        json!([1, 1])
-    );
-    assert_eq!(run(ready.clone(), json!({"elements":-3})), json!([[], 0]));
-    assert_eq!(
-        run(ready, json!({"elements":1e9})),
-        json!([null, null]),
-        "a stray number must not fill the memory"
-    );
+    let row = |count: usize| json!({"elements":vec![1; count]});
     for duration in [0, -50] {
         for (elapsed, on) in [
             (-0.001, [0, 0, 0]),
@@ -174,28 +162,29 @@ async fn a_stagger_handles_empty_and_unusual_settings() {
             (0.04, [1, 1, 0]),
             (0.08, [1, 1, 1]),
         ] {
-            let config = json!({"duration":duration,"elements":3,"elapsed":elapsed});
-            assert_eq!(run(config, none.clone()), json!([on, 0.08]));
+            let config = json!({"duration":duration,"elapsed":elapsed});
+            assert_eq!(run(config, row(3)), json!([on, 0.08]));
         }
     }
-    assert_eq!(run(none.clone(), json!({"elapsed":null}))[0], Value::Null);
-    for key in ["elements", "offset", "duration", "by", "from"] {
-        assert_eq!(
-            run(none.clone(), json!({(key):null})),
-            json!([null, null]),
-            "{key}"
-        );
+    assert_eq!(run(json!({}), json!({})), json!([null, null]));
+    for (key, total) in [
+        ("elapsed", json!(0.16 + 0.3)),
+        ("offset", Value::Null),
+        ("duration", Value::Null),
+        ("by", Value::Null),
+        ("from", Value::Null),
+    ] {
+        let mut inputs = row(5);
+        inputs[key] = Value::Null;
+        assert_eq!(run(json!({}), inputs), json!([null, total]), "{key}");
     }
-    assert_eq!(
-        run(json!({"offset":1e308}), none.clone()),
-        json!([null, null])
-    );
+    assert_eq!(run(json!({"offset":1e308}), row(5)), json!([null, null]));
     for offset in [0.1, 0.7, 33.3, 1e-9] {
         for duration in [0.1, 0.3, 16.7] {
-            let settings = json!({"offset":offset,"duration":duration,"elements":7});
-            let total = run(settings.clone(), none.clone())[1].clone();
-            let done = run(settings, json!({"elapsed":total}));
-            assert_eq!(done[0], json!([1, 1, 1, 1, 1, 1, 1]));
+            let settings = json!({"offset":offset,"duration":duration});
+            let mut inputs = row(7);
+            inputs["elapsed"] = run(settings.clone(), inputs.clone())[1].clone();
+            assert_eq!(run(settings, inputs)[0], json!([1, 1, 1, 1, 1, 1, 1]));
         }
     }
 }
@@ -274,12 +263,13 @@ fn wave() -> Graph {
     graph(
         json!([
             {"id":"clock","kind":"clock"},
+            {"id":"letters","kind":"points","config":{"value":[0, 1, 2, 3, 4]}},
             {"id":"title","kind":"stagger"},
             {"id":"boxes","kind":"points","config":{"value":[[0, 0], [1, 0], [2, 0]]}},
             {"id":"wave","kind":"falloff","config":{"mode":"Edge","soft":1}},
-            {"id":"height","kind":"math","config":{"op":"multiply"}},
             {"id":"points","kind":"list","config":{"value":[[0, 0], [1, 0], [2, 0]]}},
             {"id":"loose","kind":"falloff","config":{"mode":"Edge","soft":1}},
+            {"id":"scaled","kind":"math","config":{"op":"multiply"}},
             {"id":"ripple","kind":"stagger","config":{"by":"Distance"}}
         ]),
         &[
@@ -287,11 +277,12 @@ fn wave() -> Graph {
             ("clock", "value", "loose", "reach"),
             ("clock", "value", "title", "elapsed"),
             ("clock", "value", "ripple", "elapsed"),
-            ("boxes", "value", "wave", "elements"),
-            ("points", "value", "loose", "elements"),
+            ("letters", "value", "title", "elements"),
+            ("boxes", "value", "wave", "element"),
+            ("points", "value", "loose", "element"),
             ("points", "value", "ripple", "elements"),
-            ("title", "progress.2", "height", "a"),
-            ("wave", "weight.1", "height", "b"),
+            ("ripple", "progress", "scaled", "a"),
+            ("wave", "weight", "scaled", "b"),
         ],
     )
 }
@@ -319,11 +310,8 @@ async fn the_same_time_gives_the_same_frame_in_any_order() {
             .collect();
         close(&frame["wave"]["weight"], &weights);
         assert_eq!(frame["wave"]["weight"], frame["loose"]["weight"]);
-        close(
-            &json!([frame["height"]["value"]]),
-            &[progress[2] * weights[1]],
-        );
-        assert_eq!(frame["ripple"]["progress"].as_array().unwrap().len(), 3);
+        let scaled: Vec<_> = progress.iter().zip(&weights).map(|(a, b)| a * b).collect();
+        close(&frame["scaled"]["value"], &scaled);
     }
     for n in [40, 3, 17, 0, 9, 39, 4, 3] {
         let mut plan = engine.compile(&graph).unwrap();
@@ -332,33 +320,23 @@ async fn the_same_time_gives_the_same_frame_in_any_order() {
 }
 
 #[tokio::test]
-async fn known_counts_get_sockets_and_others_stay_lists() {
-    let mut engine = library(&["clock", "stagger", "falloff", "math", "fixed"]).await;
-    let plan = engine.compile(&wave()).unwrap();
-    let ports = |node: &str| plan.interfaces()[node].outputs.len();
-    assert_eq!(ports("title"), 7);
-    assert_eq!(ports("wave"), 4);
-    assert_eq!(ports("loose"), 1);
-    assert_eq!(ports("ripple"), 2);
-    drop(plan);
-    for (elements, expected) in [(0, 2), (1, 3), (32, 34), (33, 2), (10_000, 2)] {
-        let config = values(json!({"elements":elements}));
-        let spec = engine.resolve("stagger", &config).unwrap();
-        assert_eq!(spec.outputs.len(), expected, "{elements}");
-    }
-}
-
-#[tokio::test]
 async fn a_falloff_measures_from_lines_planes_circles_and_spheres() {
     let mut engine = library(&["falloff"]).await;
-    let mut run = |config: Value, elements: Value| {
+    let mut run = |config: Value, places: Value| {
         let mut settings = values(json!({"ramp":"Linear","reach":1,"soft":2}));
         settings.extend(values(config));
-        let inputs = values(json!({"elements":elements}));
-        let mut out = engine.execute("falloff", &settings, &inputs).unwrap();
-        out.swap_remove("weight").unwrap()
+        let mut weigh = |place: &Value| {
+            let inputs = values(json!({"element":place}));
+            engine.execute("falloff", &settings, &inputs).unwrap()["weight"].clone()
+        };
+        places
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(&mut weigh)
+            .collect::<Value>()
     };
-    let row = json!([-5, 0, 1, 1.5, 2, 3, 4]);
+    let row = json!([-5., 0., 1., 1.5, 2., 3., 4.].map(|x| [x, 0.]));
     let full = [1., 1., 1., 0.75, 0.5, 0., 0.];
     close(&run(json!({}), row.clone()), &full);
     close(
@@ -382,7 +360,10 @@ async fn a_falloff_measures_from_lines_planes_circles_and_spheres() {
         close(&run(hard, row.clone()), &[1., 1., 1., 0., 0., 0., 0.]);
     }
     let unborn = json!({"shape":"Circle","reach":-1});
-    close(&run(unborn, json!([0, 0.5, 1])), &[0.5, 0.25, 0.]);
+    close(
+        &run(unborn, json!([[0, 0], [0.5, 0], [1, 0]])),
+        &[0.5, 0.25, 0.],
+    );
     let corners = json!([[0, 1], [0, 1.000001], [-7, 1], [0, -3], [0, 3]]);
     let up = run(json!({"angle":90,"soft":0}), corners.clone());
     assert_eq!(up, json!([1, 0, 1, 1, 0]));
@@ -406,13 +387,15 @@ async fn a_falloff_measures_from_lines_planes_circles_and_spheres() {
     close(
         &run(
             json!({"center":[10, 0, 0]}),
-            json!([{"position":[12, 5],"color":"red"}, {"position":[11, 0, 9]}, {"position":13}]),
+            json!([{"position":[12, 5],"color":"red"}, {"position":[11, 0, 9]}, {"position":[13, 0]}]),
         ),
         &[0.5, 1., 0.],
     );
-    assert_eq!(run(json!({}), json!([])), json!([]));
     assert_eq!(
-        run(json!({"reach":1e308,"center":[-1e308, 0, 0]}), json!([0])),
+        run(
+            json!({"reach":1e308,"center":[-1e308, 0, 0]}),
+            json!([[0, 0]])
+        ),
         json!([1])
     );
 }
@@ -421,24 +404,20 @@ async fn a_falloff_measures_from_lines_planes_circles_and_spheres() {
 async fn a_falloff_without_a_needed_value_is_silent() {
     let mut engine = library(&["falloff"]).await;
     let mut run = |shape: &str, missing: Value| {
-        let mut inputs = values(json!({"elements":[1]}));
+        let mut inputs = values(json!({"element":[1, 0]}));
         inputs.extend(values(missing));
         let config = values(json!({"shape":shape}));
         engine.execute("falloff", &config, &inputs).unwrap()["weight"].clone()
     };
     for key in [
-        "elements", "center", "reach", "soft", "shape", "mode", "ramp",
+        "element", "center", "reach", "soft", "shape", "mode", "ramp",
     ] {
         assert_eq!(run("Line", json!({(key):null})), Value::Null, "{key}");
     }
     for key in ["angle", "tilt"] {
         assert_eq!(run("Line", json!({(key):null})), Value::Null);
-        assert_eq!(run("Circle", json!({(key):null})), json!([1]));
+        assert_eq!(run("Circle", json!({(key):null})), json!(1));
     }
-    assert_eq!(
-        run("Line", json!({"elements":[[1, 2], [1, 2, 3, 4]]})),
-        Value::Null
-    );
 }
 
 fn pull(widget: &Value, name: &str) -> Option<Value> {
@@ -454,7 +433,7 @@ fn pull(widget: &Value, name: &str) -> Option<Value> {
 
 async fn drag(
     config: Value,
-    points: Value,
+    place: Value,
     wired: Value,
     part: &str,
     by: [f64; 2],
@@ -463,7 +442,7 @@ async fn drag(
     let mut nodes = vec![json!({"id":"f","kind":"falloff","config":config})];
     let mut wires = Vec::new();
     let mut inputs = values(wired);
-    inputs.insert("elements".into(), points);
+    inputs.insert("element".into(), place);
     for (port, value) in inputs {
         let kind = if value.is_array() { "points" } else { "fixed" };
         nodes.push(json!({"id":port,"kind":kind,"config":{"value":value}}));

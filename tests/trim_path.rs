@@ -280,15 +280,6 @@ async fn the_nodes_find_places_and_make_nothing_up() {
         let found = run("sample-path", json!({}), json!({"path":slope,"at":at}));
         close(&found, &place(x, y), 1e-9);
     }
-    let many = run("sample-path", json!({}), json!({"path":slope,"at":[0,0.2]}));
-    for (port, results) in many.as_object().unwrap() {
-        let [a, b] = [place(0., 0.), place(60., 80.)].map(|place| place[port].clone());
-        let expected = if port == "length" { a } else { json!([a, b]) };
-        close(results, &expected, 1e-9);
-    }
-    let none = run("sample-path", json!({}), json!({"path":slope,"at":[]}));
-    assert_eq!(none["position"], json!([]));
-    assert_eq!(none["length"], 500);
 
     let empty = json!({"contours":[]});
     let speck = line(&[[7., 8.]]);
@@ -302,12 +293,6 @@ async fn the_nodes_find_places_and_make_nothing_up() {
             json!(500),
         ),
         (json!({"path":empty}), Value::Null, Value::Null, json!(0)),
-        (
-            json!({"path":empty,"at":[0.5]}),
-            Value::Null,
-            Value::Null,
-            json!(0),
-        ),
         (json!({"path":speck}), json!([7, 8]), json!(0), json!(0)),
         (json!({"path":huge}), Value::Null, Value::Null, Value::Null),
     ] {
@@ -392,10 +377,11 @@ fn places_go_on_into_the_nodes_that_use_them() {
         &[
             ("curve", "@gemma/graphics#path", none.clone()),
             (
-                "wave",
-                "@gemma/motion#stagger",
-                json!({"elements":3,"elapsed":0.17}),
+                "steps",
+                "@gemma/scene#distribute",
+                json!({"layout":"Line","count":3}),
             ),
+            ("wave", "@gemma/motion#stagger", json!({"elapsed":0.17})),
             ("many", "@gemma/graphics#sample-path", none.clone()),
             ("chord", "@gemma/graphics#path", none.clone()),
             ("near", "@gemma/motion#falloff", none.clone()),
@@ -411,14 +397,15 @@ fn places_go_on_into_the_nodes_that_use_them() {
             (
                 "corner",
                 "@gemma/scene#apply-transform",
-                json!({"points":[-90,45,0]}),
+                json!({"point":[-90,45,0]}),
             ),
         ],
         &[
             "curve.path many.path",
+            "steps.elements wave.elements",
             "wave.progress many.at",
             "many.position chord.points",
-            "many.position near.elements",
+            "many.position near.element",
             "curve.path one.path",
             "curve.path part.path",
             "part.path again.path",
@@ -438,7 +425,7 @@ fn places_go_on_into_the_nodes_that_use_them() {
     let many = json!({"position":shape("many", "position"),"distance":shape("many", "distance"),"length":shape("many", "length")});
     assert_eq!(
         many,
-        json!({"position":{"items":vector,"length":3},"distance":{"items":"number","length":3},"length":"number"})
+        json!({"position":{"items":vector,"length":3},"distance":{"items":"number","length":3},"length":{"items":"number","length":3}})
     );
 
     let results = engine.compile(&graph).unwrap().run().unwrap();
@@ -450,7 +437,7 @@ fn places_go_on_into_the_nodes_that_use_them() {
         .iter()
         .enumerate()
     {
-        let distance = share.as_f64().unwrap() * found["length"].as_f64().unwrap();
+        let distance = share.as_f64().unwrap() * found["length"][i].as_f64().unwrap();
         close(&found["distance"][i], &json!(distance), 1e-9);
     }
     let half = &results["again"]["path"]["contours"][0]["knots"];
