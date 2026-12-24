@@ -1,4 +1,4 @@
-import { array, choice, glance, instruments, mediaError, role, texture, ui, union } from "@gemma/core";
+import { array, choice, glance, instruments, mediaError, plural, role, texture, ui, union } from "@gemma/core";
 import { paint } from "./painting.js";
 import { lightFrom, lightShape, shaderShape, standard, thingsShape } from "./shapes.js";
 import { cameraShape, mapSize } from "./view.js";
@@ -76,7 +76,7 @@ export default {
   display(context) {
     const { ports } = context, camera = ports.camera.value;
     const depth = context.output("depth"), measured = depth && !mediaError(depth) ? depth : null;
-    const screen = instruments.picturePanel(context.output("image"), instruments.lacking(ports) ?? "—", { width: pane, height: glass, sized: true });
+    const screen = instruments.picturePanel(context.output("image"), { width: pane, height: glass, sized: true });
     const pitch = 36, level = i => glass / 2 + (i - (jacks.length - 1) / 2) * pitch;
     return [
       instruments.mount(screen, Object.fromEntries(jacks.map((input, i) => [input, level(i)])), { image: glass / 2 }),
@@ -84,7 +84,7 @@ export default {
       ui.ports(panel(line, p => {
         p.well(0, 0, pane, line);
         const count = context.output("ids") && listOf(ports.mesh.value).length;
-        p.text(pane - 12, line / 2 + 5, count ? count + (count > 1 ? " objects" : " object") : "—", count ? instruments.mint : instruments.dim, 14, "end");
+        p.text(pane - 12, line / 2 + 5, count ? plural(count, "object") : "—", count ? instruments.mint : instruments.dim, 14, "end");
       }), { output: "ids" }),
       instruments.bank("size", Object.keys(sizes), { label: "Size" }),
     ];

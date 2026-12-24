@@ -153,7 +153,7 @@ export default {
     const pins = points.map((point, i) => [at.at(point), i])
       .filter(([place, i]) => inside(place) && (points.length <= maxPins || i === selected));
 
-    const note = wired ? instruments.nothing(ports, "points") : !points.length && "Click to add a point";
+    const note = !points.length && (wired ? "—" : "Click to add a point");
     const face = board({ ...paper, square: config.square, keys: "rescale", note }, p => {
       if (contour) outline(p, path, at, paper, accent);
       const side = contour && segments(contour)[0];

@@ -1,6 +1,6 @@
 import { gp, instruments, ui } from "@gemma/core";
 
-const { amber, dim, low, mint } = instruments;
+const { amber, low, mint } = instruments;
 export const width = 212;
 export const tall = 34;
 const name = 50;
@@ -11,14 +11,16 @@ const screen = paint => instruments.face(width, name, p => {
 });
 
 const pair = (p, above, below, color, other) => {
-  p.text(width / 2, 22, above, color, 14, "middle", width - 20);
+  if (above) p.text(width / 2, 22, above, color, 14, "middle", width - 20);
+  else p.note("—", { y: 17 });
   p.text(width / 2, 39, below, other, 12, "middle", width - 20, false);
 };
 
 export function plate([above, below], { asked } = {}) {
   const said = screen(p => {
     if (below) pair(p, above, below, mint, low);
-    else p.text(width / 2, name / 2 + 5, above || "—", above ? mint : dim, 14, "middle", width - 20);
+    else if (above) p.text(width / 2, name / 2 + 5, above, mint, 14, "middle", width - 20);
+    else p.note("—");
   });
   if (!asked) return ui.fixed(width, name, said);
   const ask = screen(p => pair(p, ...asked, amber, amber));

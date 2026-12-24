@@ -1,4 +1,4 @@
-import { instruments, role, ui } from "@gemma/core";
+import { plural, role, ui } from "@gemma/core";
 import { materialShape, geometry, objectShape, placement } from "./shapes.js";
 import { reading } from "./rows.js";
 
@@ -19,14 +19,14 @@ export default {
     return { object: { geometry: mesh, ...(transform && { placement: transform }), ...(material && { material }) } };
   },
   display({ ports }) {
-    const row = (key, print, plain) => {
-      const { value } = ports[key], text = value ? print(value) : instruments.lacking(ports, [key]) ?? plain;
-      return ui.ports(reading(text, !!value), { input: key, ...(key === "transform" && { output: "object" }) });
+    const row = (key, print, output) => {
+      const { value } = ports[key];
+      return ui.ports(reading(value ? print(value) : "—", !!value), { input: key, ...output });
     };
     return [
-      row("mesh", ({ vertices }) => vertices / 3 + " triangles"),
-      row("transform", ({ origin }) => origin.map(n => +n.toFixed(2)).join("   "), "Origin"),
-      row("material", ({ image }) => image ? "Textured" : "Tinted", "Scene"),
+      row("mesh", ({ vertices }) => plural(vertices / 3, "triangle")),
+      row("transform", ({ origin }) => origin.map(n => +n.toFixed(2)).join("   "), { output: "object" }),
+      row("material", ({ image }) => image ? "Textured" : "Tinted"),
     ];
   },
 };

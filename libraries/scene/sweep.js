@@ -1,4 +1,4 @@
-import { choice, input, instruments, number, ui, vectors } from "@gemma/core";
+import { choice, input, instruments, number, plural, ui, vectors } from "@gemma/core";
 import { stepsOf, Surface } from "./surface.js";
 import { angles, home } from "./orbit.js";
 import { knot, path, rectangle } from "@gemma/graphics";
@@ -92,8 +92,8 @@ export default {
     const [path, profile] = preview ? [bend, dieShape] : ["path", "profile"].map(key => ports[key].value).map(path => path && fits(path) ? path : null);
     const [roll, start, end] = ["roll", "start", "end"].map(key => instruments.sample(context, key)), share = n => n === null ? null : clamp(n);
     const values = { path, profile, roll, start: share(start), end: share(end) };
-    const fault = instruments.lacking(ports, preview ? [] : ["path"]) ?? faultOf(path, profile);
-    const look = fault ? null : lookAt(config, path, profile), handles = [];
+    const note = preview || ports.path.value ? faultOf(path, profile) : "—";
+    const look = note ? null : lookAt(config, path, profile), handles = [];
     if (look && !Object.values(values).includes(null)) for (const [key, action] of [["start", "pullStart"], ["end", "pullEnd"]]) {
       if (ports[key].connected) continue;
       const guide = guides(path), { position: [x, y], tangent: [tx, ty] } = guide.at(values[key] * guide.length);
@@ -101,12 +101,12 @@ export default {
       handles.push({ at, action, way: key === "end" && hypot(...way) > 0.15 * look.scale ? vectors.unit(way) : null });
     }
     return [
-      solidGlass({ preview, mesh: context.output("mesh"), scale: look?.scale, fault },
+      solidGlass({ preview, mesh: context.output("mesh"), scale: look?.scale, note },
         p => look && paintSweep(p, look, config, values), handles),
       ui.row([
         ui.column([
           ui.ports(ui.labelValue("", !profile || preview ? "—" : profile.contours.length === 1
-            ? profile.contours[0].closed ? "Closed" : "Open" : profile.contours.length + " contours"), { input: "profile" }),
+            ? profile.contours[0].closed ? "Closed" : "Open" : plural(profile.contours.length, "contour")), { input: "profile" }),
           instruments.scaleField(context, "roll", { width: glassWidth - die - 7, unit: "°", step: 1, pitch: 5 }),
         ], { gap: "tight" }),
         ui.fixed(die, die, dieFace(config, profile, roll, ports.roll.connected).cursor("grab").onDrag(ui.action("turnDie"))),

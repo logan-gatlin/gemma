@@ -12,7 +12,7 @@ export function adjust({ start, dx, shift, data: { key, units } }) {
   return { [key]: key === "duration" ? Math.max(0, value) : value };
 }
 
-export function runSheet({ delays, factors, length, total, fault, elapsed, progress, ports }) {
+export function runSheet({ delays, factors, length, total, fault, elapsed, progress, ports, preview }) {
   const { face, ink, legend, formatNumber } = instruments, { linear } = gp;
   const count = delays?.length ?? 0, rows = Math.min(count, rowsMost);
   const at = Array.from({ length: rows }, (_, i) => rows === count ? i : Math.round(i * (count - 1) / (rows - 1)));
@@ -52,7 +52,8 @@ export function runSheet({ delays, factors, length, total, fault, elapsed, progr
         }
       }
     }
-    p.note(fault ?? (count ? null : delays ? "Empty" : "—"), { y: (top + bottom) / 2, color: legend });
+    if (preview) p.veil({ ground: instruments.paper });
+    p.note(fault ?? (!count && "—"), { y: (top + bottom) / 2, color: legend });
     if (total != null) {
       text(left, scale + 2, "0", ink, 12, "start");
       const { text: end, unit: scaleUnit } = formatNumber("duration", span);
@@ -87,11 +88,11 @@ export function runSheet({ delays, factors, length, total, fault, elapsed, progr
   }
   const gauge = 72, split = height - 28, middle = (top + bottom) / 2;
   const readings = face(gauge, height, p => {
-    const { mint, low, dim } = instruments, edge = gauge - 15;
+    const { mint, low, dim } = instruments, edge = gauge - 15, color = preview || total == null ? dim : mint;
     p.well(0, 0, gauge, split - 3);
     p.well(0, split, gauge, height - split);
     for (const { y, value } of bars) {
-      if (pitch >= 14) p.number(value, { x: 8, y, width: edge - 14, size: Math.min(13, pitch * 0.62), slots: 1, digits: 3, compact: true, color: mint });
+      if (pitch >= 14) p.number(value, { x: 8, y, width: edge - 14, size: Math.min(13, pitch * 0.62), slots: 1, digits: 3, compact: true, color });
       else {
         p.draw.rect(8, y - bar / 2, edge - 14, bar, { fill: "#2b3d3e" });
         if (value > 0) p.draw.rect(8, y - bar / 2, (edge - 14) * value, bar, { fill: mint });
@@ -100,7 +101,7 @@ export function runSheet({ delays, factors, length, total, fault, elapsed, progr
     if (bars.length) p.path(`M${edge - 2} ${bars[0].y - bar / 2}h5V${bars.at(-1).y + bar / 2}h-5M${edge + 3} ${middle}H${gauge - 3}`, low, 1.4);
     else p.note("—", { y: middle });
     const { text: sum, unit } = total == null ? { text: "—", unit: "" } : formatNumber("duration", total, { digits: 4 });
-    p.text(gauge - 8, split + 18.5, (sum + " " + unit).trim(), total == null ? dim : mint, 13, "end", gauge - 14);
+    p.text(gauge - 8, split + 18.5, (sum + " " + unit).trim(), color, 13, "end", gauge - 14);
   });
   return ui.row([ui.fixed(width, height, root),
     ui.ports(ui.ports(ui.fixed(gauge, height, readings), { output: "progress", at: middle / height }), { output: "total", at: (split + 14) / height }),

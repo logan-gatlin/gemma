@@ -92,10 +92,16 @@ impl Kit {
 
     pub fn ui(&self, mut own: Texts) -> String {
         use crate::ui_metrics::*;
-        let mut source = format!(
-            "const hostLayout = Object.freeze({{width:{FIELD}, height:{CONTROL_HEIGHT}, \
-             tight:{TIGHT_GAP}, normal:{GAP}, section:{SECTION_GAP}}});\n"
-        );
+        let paint = |color: u32| format!("#{color:06x}");
+        let host = serde_json::json!({
+            "fieldSize": {"width": FIELD, "height": CONTROL_HEIGHT},
+            "spacing": {"joined": 0, "tight": TIGHT_GAP, "normal": GAP, "section": SECTION_GAP},
+            "corners": {"display": DISPLAY_RADIUS, "control": CONTROL_RADIUS, "detail": DETAIL_RADIUS},
+            "ink": paint(INK), "legend": paint(LEGEND), "ivory": paint(IVORY),
+            "glass": paint(GLASS), "mint": paint(MINT), "amber": paint(AMBER), "red": paint(RED),
+            "checks": CHECKS.map(paint),
+        });
+        let mut source = format!("const host = {host};\n");
         let mut append = |name: &str, body: &str| {
             source.push_str("// @gemma-ui ");
             source.push_str(&name.replace(['\r', '\n'], " "));

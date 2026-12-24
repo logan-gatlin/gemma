@@ -1,4 +1,4 @@
-import { instruments, mediaError, ui } from "@gemma/core";
+import { gp, instruments, mediaError, ui } from "@gemma/core";
 import { absent } from "./matte.js";
 import { megabytes } from "./matte-sources.js";
 
@@ -38,7 +38,7 @@ const band = context => instruments.numberFace(context, "edge", {
   p.draw.rect(left, 5, edge - left, high, { fill: "#d9d2bd" });
   if (reach) {
     p.path(strands.map(([y, bend, length]) => hair(edge, y, bend, length, reach)).join(""), "#d9d2bd", 1.5);
-    p.draw.rect(edge - reach, 5, 2 * reach, high, { fill: "#ffb45c40" });
+    p.draw.rect(edge - reach, 5, 2 * reach, high, { fill: gp.fade(instruments.amber, 0.25) });
   }
   for (const side of reach ? [-1, 1] : [1]) p.line(edge + side * reach, 6, edge + side * reach, 4 + high, color, 2);
   p.number(value, { x: right + 12, y: p.height / 2, width: p.width - right - 22, size: 16, slots: 1, compact: true, color, token: text, unit, entry });
@@ -46,21 +46,21 @@ const band = context => instruments.numberFace(context, "edge", {
 
 export function face(context, models) {
   const { ports, busy, report, error, output } = context, { image, mask: rough } = ports;
-  const picture = output("image"), missing = instruments.lacking(ports);
+  const picture = output("image"), missing = Object.keys(ports).some(key => instruments.sample(context, key) == null);
   const damaged = [image, rough].map(port => port?.value && mediaError(port.value)).find(Boolean);
   const running = busy && !missing && !damaged, idle = !missing && !damaged && !running && !picture;
   const files = idle ? absent(models, !!rough, instruments.sample(context, "edge")) : [], failed = idle && error;
-  const note = missing ?? (running ? "Working" : files.length ? "Download once, then it works offline" : "Ready");
+  const note = files.length ? "Download once, then it works offline" : "—";
   const label = failed ? "Try again" : files.length ? `Download ${Math.round(megabytes(files))} MB` : "Start";
   const narrow = wide - (rough ? 2 : 1) * (small.width + gap);
   return [
     ui.column([
-      ui.ports(picturePanel(picture, note, { fault: damaged ?? (failed || undefined) }), { input: "image", output: "image" }),
+      ui.ports(picturePanel(picture, { note, fault: damaged ?? (failed || undefined) }), { input: "image", output: "image" }),
       ui.ports(ui.row([
-        ...rough ? [picturePanel(rough.value, "—", small)] : [],
+        ...rough ? [picturePanel(rough.value, small)] : [],
         idle ? instruments.springKeys([[ui.again(), label]], { width: narrow, height: small.height })
           : gauge(narrow, running && (report ?? { stage: "Starting" }), !!picture),
-        picturePanel(output("mask"), "—", small),
+        picturePanel(output("mask"), small),
       ], { gap }), { ...rough && { input: "mask" }, output: "mask" }),
     ], { gap }),
     band(context),

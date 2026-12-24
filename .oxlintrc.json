@@ -7,6 +7,6 @@
     "no-unused-vars": ["error", { "vars": "local", "ignoreRestSiblings": true }]
   },
   "overrides": [
-    { "files": ["target/ui.js"], "globals": { "currentMotion": "readonly", "hostLayout": "readonly" } }
+    { "files": ["target/ui.js"], "globals": { "currentMotion": "readonly", "host": "readonly" } }
   ]
 }

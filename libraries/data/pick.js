@@ -31,7 +31,7 @@ function route(path, size, room) {
 
 const brief = value => Array.isArray(value) ? `[${list(value, 4)}]` : isRecord(value) ? measure(value) : instruments.caption(value, { digits: 6, letters: 60 });
 const list = (items, most = 8) => items.slice(0, most).map(brief).join(", ") + (items.length > most ? ", …" : "");
-const values = value => Array.isArray(value) && value.length ? list(value) : Array.isArray(value) ? "Empty" : brief(value);
+const values = value => !Array.isArray(value) ? brief(value) : value.length ? list(value) : measure(value);
 
 function preview(data, path) {
   const found = gather(data, path, 9), first = found.find(value => value !== null && value !== undefined);
@@ -90,9 +90,9 @@ export default {
       p.well(0, bar + 3, width, glass);
       if (deep) p.path("M17 9l-5 5 5 5", amber, 2.2);
       const size = data === null ? "" : measure(whole), taken = Math.min(130, 13 * instruments.measure(size) + 4), room = width - taken - (deep ? 48 : 32);
-      p.text(deep ? 28 : 12, 18.5, deep ? route(seen.place, 13, room) : data === null ? "No data" : "Everything", data === null ? dim : low, 13, "start", room);
-      p.text(width - 12, 18.5, size, data === null ? dim : mint, 13, "end", taken);
-      if (data !== null && !count) p.text(width / 2, bar + 3 + glass / 2 + 5, seen.alone === undefined || seen.alone === null ? "Empty" : "Nothing in here to pick from", dim, 13, "middle", width - 20);
+      if (data !== null) p.text(deep ? 28 : 12, 18.5, deep ? route(seen.place, 13, room) : "Everything", low, 13, "start", room);
+      p.text(width - 12, 18.5, size, mint, 13, "end", taken);
+      p.note(!count && "—", { y: bar + 3 + glass / 2 });
       for (const { step, y, picked, words, inner, nested } of shown) {
         const base = y + 15.5, end = right - (inner ? 16 : 2), name = String(step).slice(0, 80), part = share(name, words, end - 28);
         p.lamp(16, y + 11, picked, 4, amber);

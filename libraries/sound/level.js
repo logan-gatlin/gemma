@@ -29,11 +29,11 @@ function scope(low, high, shown) {
   });
 }
 
-function gauge(level, note) {
+function gauge(level) {
   const { mint, amber, red } = instruments, step = meter.room / meter.steps;
   return instruments.face(meter.width, meter.height, p => {
     p.well(0, 0, meter.width, meter.height);
-    if (level === null) return void p.note(note);
+    if (level === null) return void p.note("—");
     const marks = {}, on = round(tall(level) * meter.steps);
     for (let i = 0; i < meter.steps; i++) {
       const color = i >= on ? "#2b3d41" : i > meter.steps - 3 ? red : i > meter.steps - 7 ? amber : mint;
@@ -84,7 +84,7 @@ export default {
       p.number(value, { x: entry ? 9 : 25, width: rail - (entry ? 18 : 34), size: 14, slots: 1, compact: true, color, entry, digits: 5, unit: "Hz" });
     }), { input: key });
     return [
-      ui.ports(ui.fixed(meter.width, meter.height, gauge(output("level"), instruments.lacking(ports) ?? "—")), { input: "sound", output: "level" }),
+      ui.ports(ui.fixed(meter.width, meter.height, gauge(output("level"))), { input: "sound", output: "level" }),
       ui.row([ui.column(keys.map(field), { gap: "joined" }), ui.fixed(chart.width, chart.height, face)], { gap: "joined" }),
     ];
   },

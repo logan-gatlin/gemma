@@ -1,5 +1,5 @@
 import { gp, input, instruments, number, transform, ui, vector } from "@gemma/core";
-import { board, outline, proof, rescale, squareRule, view } from "./board.js";
+import { board, outline, rescale, squareRule, view } from "./board.js";
 import { path } from "./knots.js";
 import { carriage, practice, inside, neat, pull, rest, stand } from "./rail.js";
 import { tape } from "./tape.js";
@@ -100,12 +100,12 @@ export default {
     const { line, place, length, fault } = path ? survey(path, at) : {};
     const spot = length > 0 && place && stand(line, at, 0, to), shown = spot && inside(spot.place, sheet);
 
-    const face = board({ ...size, keys: "rescale", note: !path && instruments.lacking(ports, ["path"]) }, p => {
+    const face = board({ ...size, keys: "rescale", note: !path && "—" }, p => {
       outline(p, path, to, sheet, accent, { trace: true });
       if (place && line) outline(p, line.slice(0, place.distance), to, sheet, accent);
       const others = output.all("transform").filter((transform, i) => transform && i !== context.item);
       if (others.length) crowd(p, others, to);
-      if (path === practice) proof(p);
+      if (path === practice) p.veil({ ground: instruments.paper });
       if (!shown) return;
       const { place: at, along: [ux, uy] } = spot, ink = carriage(p, at, [ux, uy], wired);
       arrow(p, at, [uy, -ux], 36, axisInk[1]);

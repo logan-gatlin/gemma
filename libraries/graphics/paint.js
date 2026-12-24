@@ -1,12 +1,13 @@
-import { choice, color, gp, input, instruments, number, role, ui, variadic, vector } from "@gemma/core";
+import { choice, color, gp, input, instruments, number, plural, role, ui, variadic, vector } from "@gemma/core";
 import { board, clip, glass, pan, picture, rescale, slats, squareRule, strip, view } from "./board.js";
 import { bounds, drawing, recall } from "./drawing.js";
 import { drop, places, rgba } from "./gradient.js";
 import { path } from "./knots.js";
+import { ellipse } from "./outlines.js";
 
 const { abs, hypot, max, min, round } = Math;
 const sheet = { width: 264, height: 154 }, accent = "#ff9f6b";
-const black = [0, 0, 0, 1];
+const black = [0, 0, 0, 1], example = { contours: [ellipse({ width: 440, height: 440 })] };
 const parts = n => round(1000 * n) / 1000;
 
 const closed = path => path?.contours.some(contour => contour.closed && contour.knots.length > 1) ?? false;
@@ -17,6 +18,18 @@ function rod(config, path) {
   const half = [(right - left) / 2, (top - bottom) / 2];
   const place = (x, y) => [left + half[0] * (1 + x), bottom + half[1] * (1 + y)];
   return { half, from: place(x0, y0), to: place(x1, y1) };
+}
+
+function painted(path, config, values, ink) {
+  const layer = { path }, used = fills(values).filter(name => values[name] !== null), { width, dash, offset } = values;
+  if (used.length > 1 && closed(path)) {
+    const { from, to } = rod(config, path), at = places(config.stops, used);
+    layer.fill = { gradient: config.gradient, from, to, stops: used.map((name, i) => [at[i], ...rgba(values[name])]) };
+  } else if (used.length && closed(path)) layer.fill = rgba(values[used[0]]);
+  if (width > 0 && ![ink, dash, offset].includes(null)) layer.stroke = {
+    paint: rgba(ink), width, offset, dash: dash[1] > 0 ? dash.map(n => max(0, n)) : [], cap: config.cap, join: config.join,
+  };
+  return { layers: [layer] };
 }
 
 function choose(stack, last, forward, aside) {
@@ -56,25 +69,15 @@ export default {
   },
   pixels: false,
   execute({ inputs, config, connected }) {
-    const { path, width, dash, offset } = inputs;
-    if (path === null) return null;
-    const layer = { path }, used = fills(inputs).filter(name => inputs[name] !== null);
-    if (used.length > 1 && closed(path)) {
-      const { from, to } = rod(config, path), at = places(config.stops, used);
-      layer.fill = { gradient: config.gradient, from, to, stops: used.map((name, i) => [at[i], ...rgba(inputs[name])]) };
-    } else if (used.length && closed(path)) layer.fill = rgba(inputs[used[0]]);
-    const ink = connected.includes("stroke") ? inputs.stroke : black;
-    if (width > 0 && ![ink, dash, offset].includes(null)) layer.stroke = {
-      paint: rgba(ink), width, offset, dash: dash[1] > 0 ? dash.map(n => max(0, n)) : [], cap: config.cap, join: config.join,
-    };
-    return { drawing: { layers: [layer] } };
+    const { path } = inputs;
+    return path && { drawing: painted(path, config, inputs, connected.includes("stroke") ? inputs.stroke : black) };
   },
   actions: {
     rescale,
-    grade({ start, inputs, from: hand, dx, dy, shift }) {
-      const used = fills(inputs).filter(name => inputs[name] !== null);
-      if (used.length < 2 || !closed(inputs.path)) return {};
-      const { from, to, half } = rod(start, inputs.path), { at, scale } = view({ ...sheet, square: start.square });
+    grade({ start, inputs, connected, from: hand, dx, dy, shift }) {
+      const used = fills(inputs).filter(name => inputs[name] !== null), path = connected.includes("path") ? inputs.path : example;
+      if (used.length < 2 || !closed(path)) return {};
+      const { from, to, half } = rod(start, path), { at, scale } = view({ ...sheet, square: start.square });
       const [a, b] = [at(from), at(to)], along = [b[0] - a[0], b[1] - a[1]], square = along[0] ** 2 + along[1] ** 2;
       const press = [hand.x * sheet.width, hand.y * sheet.height], stops = places(start.stops, used), last = used.length - 1;
       const travel = [dx * sheet.width, dy * sheet.height].map(n => shift ? n / 10 : n);
@@ -104,10 +107,12 @@ export default {
     },
   },
   display(context) {
-    const { config, ports } = context, path = ports.path.value, names = fills(ports);
-    const result = context.output("drawing"), size = { ...sheet, square: config.square }, { at, scale } = view(size);
+    const { config, ports } = context, preview = !ports.path.connected, path = preview ? example : ports.path.value, names = fills(ports);
+    const size = { ...sheet, square: config.square }, { at, scale } = view(size);
     const colors = names.map(name => ports[name].value && rgba(ports[name].value)), used = names.filter((_, i) => colors[i]);
     const ink = ports.stroke.connected ? ports.stroke.value && rgba(ports.stroke.value) : black;
+    const values = Object.fromEntries([...names, "width", "dash", "offset"].map(key => [key, instruments.sample(context, key)]));
+    const result = preview ? painted(path, config, values, ink) : context.output("drawing");
     const open = !!path && !closed(path), graded = used.length > 1 && closed(path);
     const beads = [];
     let ends;
@@ -121,7 +126,8 @@ export default {
           beads.push({ place: [x, y], color: colors[names.indexOf(used[i])], end: i === 0 || i === used.length - 1 });
       });
     }
-    const face = board({ ...size, keys: "rescale", note: !path && instruments.lacking(ports), sheet: glass, picture: result && picture([result], sheet, { scale }) }, p => {
+    const face = board({ ...size, keys: "rescale", note: !path && "—", sheet: glass, picture: result && picture([result], sheet, { scale }) }, p => {
+      if (preview) p.veil({ ground: instruments.clear });
       if (!graded) return;
       const [a, b] = ends, radius = hypot(b[0] - a[0], b[1] - a[1]);
       if (config.gradient === "radial" && max(abs(a[0]), abs(a[1]), radius) < 1e5) p.draw.circle(...a, radius, { stroke: "#1a202390", strokeWidth: 1 });
@@ -134,7 +140,7 @@ export default {
 
     return [ui.row([
       ui.column([
-        ui.ports(ui.labelValue("", path && (path.contours.length === 1 ? open ? "Open" : "Closed" : path.contours.length + " contours")), { input: "path" }),
+        ui.ports(ui.labelValue("", preview || !path ? null : path.contours.length === 1 ? open ? "Open" : "Closed" : plural(path.contours.length, "contour")), { input: "path" }),
         ...names.map((name, i) => ui.ports(ui.field(open && colors[i] ? slats() : pan(colors[i])), { input: name })),
         instruments.addInput("fill"),
         ui.ports(ui.field(pan(ink)), { input: "stroke" }),

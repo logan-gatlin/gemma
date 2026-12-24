@@ -134,6 +134,7 @@ impl Editor {
         let glimpse = self.look_into(group, troubles);
         let shift = opening.origin * scale;
         let quiet = self.drag.is_none() && self.wire_source.is_none();
+        let nodes = words::count(group.members.len(), "node");
         cards::place(div(), scaled(opening, scale))
             .rounded(u(CONTROL_RADIUS))
             .bg(ramp(0x5e686b, 0xffffff))
@@ -144,44 +145,30 @@ impl Editor {
                     .rounded(u(CONTROL_RADIUS - 1.))
                     .overflow_hidden()
                     .bg(rgb(INSIDE))
-                    .when(group.members.is_empty(), |s| {
-                        s.flex()
-                            .items_center()
-                            .justify_center()
-                            .text_size(u(12.))
-                            .text_color(rgb(0x9fadb2))
-                            .child("Empty")
-                    })
-                    .when(!group.members.is_empty(), |s| {
-                        s.child(
-                            drawing(scale, move |bounds, scale, pen| {
-                                let origin = bounds.origin - shift - point(u(1.), u(1.));
-                                if let Some(glimpse) = &glimpse {
-                                    glimpse.paint(origin, scale, pen);
-                                }
-                            })
-                            .absolute()
-                            .size_full(),
-                        )
-                    }),
+                    .child(
+                        drawing(scale, move |bounds, scale, pen| {
+                            let origin = bounds.origin - shift - point(u(1.), u(1.));
+                            if let Some(glimpse) = &glimpse {
+                                glimpse.paint(origin, scale, pen);
+                            }
+                        })
+                        .absolute()
+                        .size_full(),
+                    ),
             )
             .children(lip(scale))
-            .when(!group.members.is_empty(), |s| {
-                let count = group.members.len();
-                let nodes = words::count(count, "node");
-                s.child(
-                    div()
-                        .absolute()
-                        .left(u(6.))
-                        .bottom(u(5.))
-                        .px(u(4.))
-                        .rounded(u(DETAIL_RADIUS))
-                        .bg(rgba((INSIDE << 8) | 0xd8))
-                        .text_size(u(11.))
-                        .text_color(rgb(0x9fadb2))
-                        .child(format!("Group of {nodes}")),
-                )
-            })
+            .child(
+                div()
+                    .absolute()
+                    .left(u(6.))
+                    .bottom(u(5.))
+                    .px(u(4.))
+                    .rounded(u(DETAIL_RADIUS))
+                    .bg(rgba((INSIDE << 8) | 0xd8))
+                    .text_size(u(11.))
+                    .text_color(rgb(0x9fadb2))
+                    .child(format!("Group of {nodes}")),
+            )
             .when(quiet, |s| {
                 let hint = format!("inside:{}", self.spot(&group.id));
                 let area = div().absolute().inset_0();

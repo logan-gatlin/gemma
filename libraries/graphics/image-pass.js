@@ -78,7 +78,7 @@ export default {
     const reading = ({ name, type, initial, image }) => image ? ui.labelValue("", instruments.extent(ports[name].value, type === "depth"))
       : ports[name].connected ? ui.readout(ui.input(name)) : ui.labelValue("", initial);
     return [
-      ui.ports(instruments.picturePanel(output("result"), instruments.lacking(ports) ?? "—"), { input: "image", output: "result" }),
+      ui.ports(instruments.picturePanel(output("result")), { input: "image", output: "result" }),
       instruments.program(context, "source", validation),
       ...parameters(config.source).map(field => ui.ports(reading(field), { input: field.name })),
     ];

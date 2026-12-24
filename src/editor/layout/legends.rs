@@ -1,4 +1,5 @@
 use super::*;
+use gemma::ui_metrics::LEGEND;
 
 pub(in crate::editor) struct Print {
     pub size: f32,
@@ -15,7 +16,7 @@ pub(in crate::editor) const PRINT: Print = Print {
     size: 11.5,
     line: 13.,
     weight: 500.,
-    ink: 0x424b50,
+    ink: LEGEND,
     lit: 0x105ea2,
     gap: 4.,
     room: 72.,

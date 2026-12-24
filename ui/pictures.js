@@ -17,8 +17,8 @@ function pictures() {
   const extent = (picture, gray = false) => picture && (gray && picture.texture.format.startsWith("rgba") ? "Brightness of " : "") +
     picture.texture.width + " × " + picture.texture.height;
 
-  function picturePanel(picture, note, {
-    width = size.width, height = size.height, name, sized = false, paint, grips = [], fault = picture && globalThis[Symbol.for("gemma.core")].mediaError(picture),
+  function picturePanel(picture, {
+    note = "—", width = size.width, height = size.height, name, sized = false, paint, grips = [], fault = picture && globalThis[Symbol.for("gemma.core")].mediaError(picture),
   } = {}) {
     const { low, mint } = instruments, room = height - (sized ? foot : 0), base = height - 7.5;
     return ui.fixed(width, height, instruments.face(width, height, p => {

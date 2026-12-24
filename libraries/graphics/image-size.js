@@ -16,8 +16,8 @@ export default {
   execute: ({ inputs: { image } }) => image && { size: [image.texture.width, image.texture.height] },
   display({ ports, output }) {
     const image = ports.image.value, size = output("size");
-    return [ui.ports(instruments.picturePanel(null, size ? "" : instruments.lacking(ports) ?? "—", {
-      ...face, fault: image && mediaError(image),
+    return [ui.ports(instruments.picturePanel(null, {
+      ...face, note: size ? "" : "—", fault: image && mediaError(image),
       paint(p) {
         if (!size) return;
         const { draw, path, text } = p, { low, mint } = instruments, scale = min(room.w / size[0], room.h / size[1]);

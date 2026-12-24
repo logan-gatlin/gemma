@@ -1,10 +1,10 @@
-import { array, choice, instruments, mesh, ui, union, vector } from "@gemma/core";
+import { array, choice, instruments, mesh, plural, ui, union, vector } from "@gemma/core";
 import { drawing } from "@gemma/graphics";
 import { boxOf, copied, copiesOf, holds, isMesh } from "./copies.js";
 import { extentOf, lookAround, screen, width } from "./copies-screen.js";
 import { angles, home } from "./orbit.js";
 import { spot } from "./places.js";
-import { plural, reading } from "./rows.js";
+import { reading } from "./rows.js";
 import { previewBox } from "./primitives.js";
 
 const sampleGrid = Array.from({ length: 9 }, (_, i) => [(i % 3 - 1) * 1.6, 0, (Math.floor(i / 3) - 1) * 1.6]);
@@ -33,7 +33,7 @@ export default {
   display(context) {
     const { config: { held, view }, ports } = context, preview = !ports.original.connected && !ports.elements.connected;
     const [original, elements] = preview ? [previewBox(), sampleGrid] : [ports.original.value, ports.elements.value];
-    const fault = !preview && instruments.lacking(ports), { places, ...made } = fault ? { fault } : copied(original, elements, held);
+    const { places, ...made } = original && elements ? copied(original, elements, held) : {};
     const told = (key, text) => ui.ports(reading(ports[key].value ? text(ports[key].value) : "—", !!ports[key].value, width), { input: key });
     return [ui.column([
       told("original", value => isMesh(value) ? "Mesh, " + plural(value.vertices / 3, "triangle") : "Drawing"),

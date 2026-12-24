@@ -26,11 +26,11 @@ export default {
     return heard && count !== null ? { levels: levels(heard, edgesOf(countOf(count))) } : null;
   },
   display(context) {
-    const { ports, output } = context, list = output("levels");
+    const { output } = context, list = output("levels");
     const panel = instruments.face(width, height, p => {
       const { mint, grid } = instruments, foot = rim + room.h;
       p.well(0, 0, width, height);
-      if (!list) return p.note(instruments.lacking(ports) ?? "—");
+      if (!list) return p.note("—");
       const step = room.w / list.length, gap = step > 6 ? 2 : step > 3 ? 1 : 0, x = i => (rim + i * step).toFixed(1);
       const tops = list.map(level => (foot - max(1.2, tall(level) * room.h)).toFixed(1));
       const bars = gap ? tops.map((top, i) => `M${x(i)} ${foot}V${top}h${(step - gap).toFixed(1)}V${foot}Z`).join("")

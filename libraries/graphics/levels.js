@@ -93,7 +93,7 @@ export default {
       p.number(value, { x: entry ? 9 : 28, width: rail - (entry ? 18 : 37), size: 14, slots: 1, compact: true, color, entry });
     }), { input: key });
     return [
-      ui.ports(instruments.picturePanel(output("image"), instruments.lacking(ports) ?? "—"), { input: "image", output: "image" }),
+      ui.ports(instruments.picturePanel(output("image")), { input: "image", output: "image" }),
       ui.row([ui.column(keys.map(field), { gap: "joined" }), ui.fixed(chart.width, chart.height, scope)], { gap: "joined" }),
     ];
   },

@@ -50,7 +50,7 @@ export default {
   display(context) {
     const { ports, output } = context;
     return [
-      ui.ports(instruments.picturePanel(output("result"), instruments.lacking(ports) ?? "—"), { input: "image", output: "result" }),
+      ui.ports(instruments.picturePanel(output("result")), { input: "image", output: "result" }),
       instruments.program(context, "source", { suffix, hint: "Use @compute @workgroup_size(8, 8) fn main" }),
       instruments.scaleField(context, "amount", { width: 264, step: 0.01, pitch: 0.1 }),
       ui.column(extras.map(key => ui.ports(ui.labelValue("", instruments.extent(ports[key].value, levels.includes(key))), { input: key }))),

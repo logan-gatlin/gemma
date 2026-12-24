@@ -183,14 +183,13 @@ function readout(settings) {
   const { eye, target } = settings;
   const distance = eye && target ? Math.hypot(...minus(eye, target)) : null;
   const display = instruments.face(width, 34, p => {
-    const format = n => instruments.formatNumber("default", n, { compact: true, digits: 5 }).text;
-    const size = lensFault(settings) ? "—"
+    const format = n => instruments.formatNumber("default", n, { compact: true, digits: 5 }).text, { dim, low, mint } = instruments;
+    const size = lensFault(settings) ? null
       : settings.lens === "Perspective" ? format(settings.angle) + "°" : "Ortho " + format(settings.height);
     p.well(0, 0, width, 34);
-    p.text(12, 22, size, instruments.mint, 14, "start", 90);
-    if (!settings.oriented) p.text(width - 158, 22, "To target", instruments.low, 12, "start");
-    p.text(width - 12, 22, settings.oriented ? "Free aim" : format(distance),
-      instruments.mint, 14, "end", 82);
+    p.text(12, 22, size ?? "—", size ? mint : dim, 14, "start", 90);
+    if (!settings.oriented) p.text(width - 158, 22, "To target", low, 12, "start");
+    p.text(width - 12, 22, settings.oriented ? "Free aim" : format(distance), settings.oriented || distance !== null ? mint : dim, 14, "end", 82);
   });
   return ui.ports(ui.fixed(width, 34, display), { input: "lens" });
 }
@@ -228,7 +227,7 @@ export default {
     const connected = Object.keys(ports).filter(key => ports[key].connected);
     const inputs = Object.fromEntries(connected.map(key => [key, ports[key].value]));
     const settings = settingsOf(config, inputs, connected);
-    const camera = createCamera(settings), fault = instruments.lacking(ports) ?? cameraFault(settings);
+    const camera = createCamera(settings), fault = Object.values(inputs).includes(null) ? undefined : cameraFault(settings);
 
     const view = instruments.face(width, glass, p => {
       const tools = finder(p, camera, { width, height: glass, fault });

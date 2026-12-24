@@ -39,21 +39,7 @@ export function paper(p, { width, height }) {
   path(`M${width / 2} 1V${height}M1 ${height / 2}H${width - 1}`, "#5c6f7680", 1);
 }
 
-export function checks({ draw }, x, y, width, height, size) {
-  draw.rect(x, y, width, height, { fill: "#d9dedf" });
-  const right = x + width, bottom = y + height;
-  let dark = "";
-  for (let y0 = y + height / 2 % size - size, row = 0; y0 < bottom; y0 += size, row++)
-    for (let x0 = x + width / 2 % size - size + (row % 2) * size; x0 < right; x0 += 2 * size) {
-      const [l, t, r, b] = [Math.max(x, x0), Math.max(y, y0), Math.min(right, x0 + size), Math.min(bottom, y0 + size)];
-      if (r > l && b > t) dark += `M${l} ${t}H${r}V${b}H${l}Z`;
-    }
-  if (dark) draw.path(dark, { fill: "#b9c2c4" });
-}
-
-export function glass(p, { width, height }) {
-  checks(p, 0, 0, width, height, pitch);
-}
+export const glass = ({ draw }, { width, height }) => draw.checks(0, 0, width, height, pitch);
 
 export function picture(drawings, { width, height }, options) {
   const images = drawings.map(drawing => gp.svg(`<svg viewBox="0 0 ${width} ${height}">` +
@@ -164,13 +150,7 @@ export function pan(color) {
     draw.rect(1, 1, width - 2, height - 2, { radius: 4, fill: gp.linear("#fdfefd", "#d3d9da") });
     draw.rect(x, x, w, h, { radius: 3, fill: color ? "#e0e4e5" : gp.linear("#bcc4c6", "#eef1f0") });
     if (!color) return;
-    if (color[3] < 1) {
-      const step = h / 3;
-      let dark = "";
-      for (let row = 0; row < 3; row++)
-        for (let at = row % 2 * step; at < w; at += 2 * step) dark += `M${x + at} ${x + row * step}h${Math.min(step, w - at)}v${step}H${x + at}Z`;
-      draw.path(dark, { fill: "#a4adb0" });
-    }
+    if (color[3] < 1) draw.checks(x + 0.7, x + 0.7, w - 1.4, h - 1.4, h / 4);
     draw.rect(x, x, w, h, { radius: 3, fill: gp.hex(color), stroke: "#1a202340", strokeWidth: 0.8 });
     draw.rect(x + 4, x + 3, w - 8, 2.2, { radius: 1.1, fill: "#ffffff52" });
   });
@@ -184,7 +164,7 @@ export function board({ width, height, square, squares = sizes, keys, sheet = pa
     const { draw, text } = p;
     if (note) {
       const wide = 13 * instruments.measure(note) + 16;
-      draw.rect((width - wide) / 2, height / 2 - 10, wide, 20, { radius: 2, fill: "#f1ecdb" });
+      draw.rect((width - wide) / 2, height / 2 - 10, wide, 20, { radius: 2, fill: instruments.paper });
       p.note(note, { y: height / 2, color: instruments.legend });
     } else paint(p);
     if (!ruled) return p.lip(0, 0, width, height, { ends: 5 });
@@ -217,5 +197,3 @@ export function hairline({ draw }, path, { matrix }, { width, height }, { stroke
   if (knots && knots < 2000) draw.path(data({ contours }), { stroke, strokeWidth: 0.7, round: true, nonzero: true, ...paint });
 }
 
-export const proof = ({ draw, width, height }, ground = "#f1ecdb") =>
-  draw.rect(1, 1, width - 2, height - 2, { radius: 3, fill: gp.fade(ground, 0.6) });

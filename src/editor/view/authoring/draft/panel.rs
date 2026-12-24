@@ -132,7 +132,7 @@ impl Draft {
                     button(answer, false)
                         .border_1()
                         .border_color(rgb(edge))
-                        .when(at == last, |s| s.text_color(rgb(0xff9b94)))
+                        .when(at == last, |s| s.text_color(rgb(RED)))
                         .on_mouse_down(
                             MouseButton::Left,
                             cx.listener(move |this, _, window, cx| this.accept(at, window, cx)),

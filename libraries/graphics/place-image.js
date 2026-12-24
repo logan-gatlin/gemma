@@ -150,13 +150,13 @@ export default {
         ...shown.pins.map((at, i) => grip(at, "grow", 13, { i })),
         grip(shown.knob, "turn", 13),
       ]));
-    const panel = instruments.picturePanel(null, shown ? "" : instruments.lacking(ports) ?? "—", {
-      ...face, fault: result && mediaError(result),
+    const panel = instruments.picturePanel(null, {
+      ...face, note: shown ? "" : "—", fault: result && mediaError(result),
       paint(p) {
         if (!shown) return;
         const { width, height } = image.texture, w = max(1, width * shown.scale), h = max(1, height * shown.scale);
         const frame = [center[0] - w / 2, center[1] - h / 2, w, h];
-        p.checks(...frame, 6);
+        p.draw.checks(...frame, 6);
         if (result) p.draw.image(result, ...frame);
         p.draw.rect(...frame, { stroke: instruments.ivory, strokeWidth: 1.4 });
         const [x, y] = [through.x, through.y].map((axis, i) => (i || !flipped(through) ? 1 : -1) * hypot(...axis)), say = n => instruments.formatNumber("default", n, { compact: true, digits: 6 }).text;

@@ -21,7 +21,7 @@ function edges(x, y = x) {
   return { left: length(x), right: length(x), top: length(y), bottom: length(y) };
 }
 
-function corners(r) {
+function rounding(r) {
   const radius = length(r);
   return { top_left: radius, top_right: radius, bottom_left: radius, bottom_right: radius };
 }
@@ -185,7 +185,7 @@ class Element {
     return this.style({ opacity: n });
   }
   rounded(n) {
-    return this.style({ corner_radii: corners(n) });
+    return this.style({ corner_radii: rounding(n) });
   }
   border(n, color) {
     return this.style({ border_widths: edges(n), border_color: color });
@@ -246,6 +246,18 @@ class Drawing {
   }
   text(x, y, value, options = {}) {
     this.commands.push({ ...options, op: "text", x, y, text: String(value) });
+  }
+  checks(x, y, width, height, size) {
+    if (width <= 0 || height <= 0) return;
+    const [light, dark] = host.checks, first = length => length / 2 % size - size;
+    let squares = "";
+    for (let top = first(height), odd = 0; top < height; top += size, odd ^= 1)
+      for (let left = first(width) + odd * size; left < width; left += 2 * size) {
+        const [from, to] = [Math.max(0, left), Math.min(width, left + size)], [high, low] = [Math.max(0, top), Math.min(height, top + size)];
+        if (from < to && high < low) squares += gp.trail([[from, high], [to, high], [to, low], [from, low]].map(([a, b]) => [x + a, y + b]), true);
+      }
+    this.rect(x, y, width, height, { fill: light });
+    this.path(squares, { fill: dark });
   }
   image(picture, x, y, width, height, { opacity = 1 } = {}) {
     const near = Math.max(1, 64 / Math.max(width, height));

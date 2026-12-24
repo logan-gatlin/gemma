@@ -83,7 +83,7 @@ export default {
     const plan = schedule(inputs, true), { delays, length } = plan, { elapsed } = inputs;
     const progress = preview && delays && elapsed !== null
       ? delays.map(delay => progressAt(elapsed, delay, length)) : context.output("progress");
-    const sheet = runSheet({ ...plan, elapsed, progress, ports });
+    const sheet = runSheet({ ...plan, elapsed, progress, ports, preview });
     const field = key => {
       const count = key === "elements", width = 92, height = 48;
       const paint = (p, { value, color, entry }) => {

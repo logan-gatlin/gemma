@@ -1,11 +1,11 @@
-import { array, color, createMesh, input, instruments, itemOf, lengthOf, members, number, role, struct, transforms, ui, union, vector, vectors } from "@gemma/core";
+import { array, color, createMesh, input, instruments, itemOf, lengthOf, members, number, plural, role, struct, transforms, ui, union, vector, vectors } from "@gemma/core";
 import { assemble, bounds, drawing, pieces, silhouette, specimen, transform } from "@gemma/graphics";
-import { around, blank, board, grip, hairline, pan, picture, pin, proof, settle, view } from "@gemma/graphics/board.js";
+import { around, blank, board, grip, hairline, pan, picture, pin, settle, view } from "@gemma/graphics/board.js";
 import { extentOf, boxAround, lookAround, screen, width, height } from "./copies-screen.js";
 import { boxOf } from "./copies.js";
 import { angles, home } from "./orbit.js";
 import { drawnAt, faultOf, joined, part, placeOf, placesOf, spot, whole } from "./places.js";
-import { fields, glass, letters, plural, reading } from "./rows.js";
+import { fields, glass, letters, reading } from "./rows.js";
 
 const { ceil, floor, hypot, log10, log2, max, min } = Math;
 const wide = 254, sheet = { width, height };
@@ -67,7 +67,7 @@ const bars = (amounts, wide, tall) => glass(draw => {
 });
 
 function flat({ from, by, drawing, fault }, amount, { preview, locked }) {
-  const { boxes, at } = stage(from ?? [], by ?? placeOf({ position: [0, 0] })), last = from?.at(-1), note = fault ?? (last ? null : "Empty");
+  const { boxes, at } = stage(from ?? [], by ?? placeOf({ position: [0, 0] })), last = from?.at(-1), note = fault ?? (!last && "—");
   const rod = last && [last.position, vectors.plus(last.position, by.position)].map(at.at);
   const base = (p, size) => {
     blank(p, size);
@@ -82,7 +82,7 @@ function flat({ from, by, drawing, fault }, amount, { preview, locked }) {
     if (boxes.length) p.draw.path(track(() => 1), { fill: "#6cc9a750" }), p.draw.path(track(i => max(0, min(1, amount[i]))), { fill: "#3fae88" });
   };
   return board({ ...sheet, note, sheet: base, picture: drawing && picture([drawing], sheet, at) }, p => {
-    if (preview) proof(p);
+    if (preview) p.veil({ ground: instruments.paper });
     for (const [i, dx, dy] of [[0, 15, 0], [1, 0, -15]]) p.line(width - 26, height - 14, width - 26 + dx, height - 14 + dy, instruments.axisInk[i], 2);
     hairline(p, silhouette([posed(last, { ...by, opacity: 1 })]), at, sheet, { stroke: "#1a2023a0", fill: "#1a202318" });
     p.rod(...rod[0], ...rod[1], 3);
@@ -97,7 +97,7 @@ function marker() {
   return mark ??= createMesh({ position: vector(3) }, { position: sides.flat(2) });
 }
 function solid({ elements, by, shares, fault }, own, eye) {
-  if (fault) return screen({ fault, view: eye });
+  if (fault || !elements) return screen({ fault, view: eye });
   const gaps = own.slice(1).map(({ position }, i) => hypot(...position.map((n, axis) => n - own[i].position[axis]))).filter(Boolean).sort((a, b) => a - b);
   const size = 0.75 * (gaps[gaps.length >> 1] ?? 1), box = boxOf(marker());
   const placed = ({ position, rotation, scale }) => transforms.from({ position, rotation, scale: scale.map(n => n * size) });
@@ -163,10 +163,10 @@ export default {
   display(context) {
     const { config, ports } = context, preview = !ports.elements.connected, given = preview ? specimen() : ports.elements.value;
     const values = Object.fromEntries(settings.map(key => [key, instruments.sample(context, key)])), { amount, color } = values;
-    const drawn = preview || isDrawn(ports.elements.shape), fault = instruments.lacking(ports, preview ? settings : ["elements", ...settings]);
-    const made = fault ? { fault } : arrange({ ...values, elements: given }, drawn);
+    const drawn = preview || isDrawn(ports.elements.shape), missing = !given || settings.some(key => ports[key].connected && values[key] === null);
+    const made = missing ? {} : arrange({ ...values, elements: given }, drawn);
     const count = (kind, one) => itemsOf(given).every(kind) && plural(itemsOf(given).length, one);
-    const told = preview ? "Text pieces, drawings, places" : !given ? "—" : given.layers ? "Drawing"
+    const told = preview || !given ? "—" : given.layers ? "Drawing"
       : count(item => item?.text !== undefined, "text piece") || count(item => item?.layers || item?.drawing, "drawing") || plural(given.length, "place");
     const row = (key, cells) => ui.ports(ui.row(cells), { input: key }), depth = !preview && drawn ? null : 2;
     return [ui.row([

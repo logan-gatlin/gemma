@@ -169,15 +169,13 @@ export default {
       ...arm ? [{ at: at.at(vectors.plus(middle, arm)), action: "pull", locked: held(layout, connected) }] : [],
     ].filter(({ at: [x, y] }) => x > -6 && x < paper.width + 6 && y > -6 && y < paper.height + 6);
 
-    const face = board({ ...paper, square, squares: scales }, p => {
+    const note = fault ?? (!made.elements ? "—" : guide && !elements.length && values.count >= 1 && "The path has no length");
+    const face = board({ ...paper, square, squares: scales, note }, p => {
       const { text, line, path: stroke } = p, [cx, cy] = [paper.width / 2, paper.height / 2], { axisInk } = instruments;
       const letters = axisLetters[plane];
       text(paper.width - 10, cy - 5, letters[0], axisInk[0], 12);
       text(cx + 9, plane === "Floor" ? paper.height - 7 : 15, letters[1], axisInk[plane === "Floor" ? 2 : 1], 12);
       if (guide) outline(p, guide, at, paper, accent);
-      const note = fault ?? (guide && made.elements && !elements.length && values.count >= 1 ? "The path has no length"
-        : instruments.lacking(ports, ["guide", ...keys]));
-      if (note) return text(cx, cy - 8, note, instruments.ink, 14);
       const inside = ([x, y]) => x > -10 && x < paper.width + 10 && y > -10 && y < paper.height + 10;
       const seen = elements.filter((_, i) => inside(shown[i])), top = plane === "Floor" ? [0, 0, 1] : [0, 1, 0];
       const r = studs(p, shown.filter(inside), i => {

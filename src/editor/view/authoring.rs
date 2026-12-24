@@ -2,7 +2,7 @@ mod draft;
 mod packages;
 mod surface;
 
-use super::files::AMBER;
+use super::files::{AMBER, RED};
 use super::*;
 use crate::editor::{
     buffer,

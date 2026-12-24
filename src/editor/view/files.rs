@@ -16,14 +16,13 @@ use flow::{Code, Failure, Request, Risk, SAVE, SAVE_AS, Trouble};
 use flow::{FOREIGN, Next, Question, Step, Way};
 pub(in crate::editor) use gallery::Gallery;
 use gallery::{GalleryEvent, Stage};
+pub(super) use gemma::ui_metrics::{AMBER, RED};
 use gpui::{Animation, AnimationExt, Entity, EventEmitter, Task};
 use gpui_component::input::{Input, InputState};
 use library::one_line;
 use std::path::{Path, PathBuf};
 
 const GREEN: u32 = 0x70ddbd;
-pub(super) const AMBER: u32 = 0xffbe76;
-pub(super) const RED: u32 = 0xff9b94;
 pub(super) const EDGE: u32 = 0x38404d;
 pub(super) const LIT: u32 = 0x2d333e;
 

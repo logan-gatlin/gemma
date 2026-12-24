@@ -1,4 +1,4 @@
-import { any, array, boolean, instruments, members, number, string, withGaps } from "@gemma/core";
+import { any, array, boolean, instruments, members, number, plural, string, withGaps } from "@gemma/core";
 
 const types = { number: number(), string: string(), boolean: boolean(), any: any() }, words = { number: "a number", string: "a text", boolean: "true or false", object: "a record" };
 const own = Object.hasOwn, known = value => value !== null && value !== undefined;
@@ -90,10 +90,10 @@ function odd(value, type, lists) {
 
 export function trouble(data, { path, type, lists }) {
   const found = gather(data, path, 200);
-  if (found.length && found.every(value => value === undefined)) return "not in the data";
+  if (found.length && found.every(value => value === undefined)) return "Not in the data";
   for (const value of found) {
     const wrong = odd(value, type, lists);
-    if (wrong) return wrong;
+    if (wrong) return wrong[0].toUpperCase() + wrong.slice(1);
   }
   return null;
 }
@@ -101,11 +101,9 @@ export function trouble(data, { path, type, lists }) {
 export function measure(value) {
   if (Array.isArray(value)) {
     const first = value.find(known), count = isRecord(first) ? Object.keys(first).length : 0;
-    return count ? `${value.length} × ${count}` : value.length + (value.length === 1 ? " item" : " items");
+    return count ? `${value.length} × ${count}` : plural(value.length, "item");
   }
-  if (!isRecord(value)) return instruments.caption(value, { digits: 6, letters: 24 });
-  const { length } = Object.keys(value);
-  return length + (length === 1 ? " name" : " names");
+  return isRecord(value) ? plural(Object.keys(value).length, "name") : instruments.caption(value, { digits: 6, letters: 24 });
 }
 
 const holds = value => Array.isArray(value) && value.some(item => isRecord(item) || Array.isArray(item));

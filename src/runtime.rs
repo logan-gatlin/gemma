@@ -50,6 +50,17 @@ pub mod ui_metrics {
     pub const GAP: f32 = 7.;
     pub const TIGHT_GAP: f32 = 4.;
     pub const SECTION_GAP: f32 = 2. * GAP;
+    pub const DISPLAY_RADIUS: f32 = 8.;
+    pub const CONTROL_RADIUS: f32 = 4.;
+    pub const DETAIL_RADIUS: f32 = 2.;
+    pub const INK: u32 = 0x292e32;
+    pub const LEGEND: u32 = 0x424b50;
+    pub const IVORY: u32 = 0xf5f4ec;
+    pub const GLASS: u32 = 0x142326;
+    pub const MINT: u32 = 0x78edcb;
+    pub const AMBER: u32 = 0xffb45c;
+    pub const RED: u32 = 0xff9386;
+    pub const CHECKS: [u32; 2] = [0xe2e6e7, 0xb0b9bc];
 }
 
 enum Pass {

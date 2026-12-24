@@ -191,7 +191,7 @@ export function sheet({ position, rotation, scale, pivot, connected, square: cho
         if (even && Math.abs(y - (hub?.[1] ?? 0)) > 14) text(left - 6, y + 4, mark(i * size), instruments.ink, 11, "end", left - 7);
       }
     }
-    path(ticks, "#424b50", 1);
+    path(ticks, instruments.legend, 1);
     p.screw(left / 2, 11, 4);
     zoomKeys.paint(p, ...plate, steps);
     coordinates(p, height + 6, result, 2);

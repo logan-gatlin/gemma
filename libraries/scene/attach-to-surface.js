@@ -49,7 +49,7 @@ export default {
     return [
       ui.ports(solid({
         mesh, view: config.view, height, placed, preview,
-        held: locked("u") && locked("v"), fixed: locked("angle"), note: instruments.lacking(ports, ["mesh"]) ?? "—",
+        held: locked("u") && locked("v"), fixed: locked("angle"),
       }), { input: "mesh" }),
       ui.ports(spotted(mesh?.faces, spot, fault), { output: "transform" }),
       ui.column([

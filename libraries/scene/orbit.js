@@ -1,4 +1,4 @@
-import { gp, instruments, vectors } from "@gemma/core";
+import { gp, instruments, plural, vectors } from "@gemma/core";
 
 const { abs, cos, hypot, max, min, PI, round, sin } = Math, { dot } = vectors;
 
@@ -26,8 +26,12 @@ export function shade(way) {
   return gp.blend("#1a4742", "#5fb9a2", max(0, round(20 * (0.35 + 0.65 * lit)) / 20));
 }
 
-export function scaleBar({ path, text }, [x, y], scale, { side = 1, color = instruments.low } = {}) {
-  const length = gp.roundUp(20 / scale);
-  path(`M${x} ${y}v5h${gp.round(side * length * scale)}v-5`, color, 1.4);
-  text(x, y - 5, instruments.formatNumber("default", length, { compact: true }).text, color, 11, side > 0 ? "start" : "end");
+export function scaleBar({ path, text, height }, scale, color = instruments.low) {
+  const length = gp.roundUp(20 / scale), y = height - 16;
+  path(`M12 ${y}v5h${gp.round(length * scale)}v-5`, color, 1.4);
+  text(12, y - 5, instruments.formatNumber("default", length, { compact: true }).text, color, 11, "start");
+}
+
+export function counts({ text, width, height }, { vertices, faces }) {
+  text(width - 12, height - 11, `${plural(vertices / 3, "triangle")}, ${plural(faces.length, "face")}`, instruments.low, 11, "end");
 }

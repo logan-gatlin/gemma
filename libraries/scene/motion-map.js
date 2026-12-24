@@ -87,7 +87,7 @@ export default {
   display({ ports, output, error }) {
     const map = key => ui.ports(ui.labelValue("", instruments.extent(ports[key].value, true)), { input: key });
     const { connected, value } = ports.reset, motion = output("motion"), fault = motion ? mediaError(motion) : error;
-    const screen = fault || !motion ? instruments.picturePanel(motion, instruments.lacking(ports) ?? "—", { fault })
+    const screen = fault || !motion ? instruments.picturePanel(motion, { fault })
       : ui.fixed(size.width, size.height, instruments.face(size.width, size.height, p =>
         finder(p, ports.camera.value, { ...size, under: view => p.picture(motion, view.left, view.top, view.w, view.h) })));
     return [

@@ -1,5 +1,5 @@
 import { choice, color, input, instruments, number, role, string, ui, vector } from "@gemma/core";
-import { board, grip, hairline, pan, paper, picture, pin, proof, rescale, settle, squareRule, strip, view } from "./board.js";
+import { board, grip, hairline, pan, paper, picture, pin, rescale, settle, squareRule, strip, view } from "./board.js";
 import { drawing } from "./drawing.js";
 import { weights } from "./font.js";
 import { path } from "./knots.js";
@@ -97,10 +97,9 @@ export default {
     }
     const shown = pins.map(({ place, ...pin }) => ({ ...pin, at: at.at(place) }))
       .filter(({ at: [x, y] }) => x > -6 && x < sheet.width + 6 && y > -6 && y < sheet.height + 6);
-    const note = !layout && instruments.lacking(ports, measures);
-    const face = board({ ...sheet, square, keys: "rescale", note, sheet: ruled(layout, unit, at), picture: result && picture([result], sheet, at) }, p => {
+    const face = board({ ...sheet, square, keys: "rescale", note: !layout && "—", sheet: ruled(layout, unit, at), picture: result && picture([result], sheet, at) }, p => {
       if (result) hairline(p, sample ? silhouette(sample) : context.output("path"), at, sheet);
-      if (preview) proof(p);
+      if (preview) p.veil({ ground: instruments.paper });
       if (layout && layout.missing.length) notice(p, "No shape for " + layout.missing.join(" "));
       for (const { at, ...options } of shown) pin(p, at, options);
     }, shown.filter(pin => !pin.locked).map(({ at, action }) => grip(at, action)));

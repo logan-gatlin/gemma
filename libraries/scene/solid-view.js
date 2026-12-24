@@ -1,12 +1,11 @@
 import { gp, instruments, ui, vectors } from "@gemma/core";
-import { behind, orbit, scaleBar, shade, turned } from "./orbit.js";
-import { plural } from "./rows.js";
+import { behind, counts, orbit, scaleBar, shade, turned } from "./orbit.js";
 import { digits } from "./viewer.js";
-import { grip, proof } from "@gemma/graphics/board.js";
+import { grip } from "@gemma/graphics/board.js";
 
 const { abs, floor, hypot, max, min } = Math, { dot, mix, plus, unit } = vectors;
 export const glassWidth = 322;
-const width = glassWidth, height = 228, center = [126, 112], radius = 94;
+const width = glassWidth, height = 228, center = [width / 2, 106], radius = 94;
 const jacks = { path: 24, mesh: 109 };
 export const grasp = 18;
 export const lookAround = drag => turned(drag, [width, height]);
@@ -240,18 +239,17 @@ function picture(eye, bodies, sorted) {
   return paths;
 }
 
-export function solidGlass({ preview, mesh, scale, fault }, paint, handles = [], measure) {
-  const { amber, low, tint } = instruments, { linear } = gp;
+export function solidGlass({ preview, mesh, scale, note }, paint, handles = [], measure) {
+  const { amber, tint } = instruments, { linear } = gp;
   const panel = instruments.face(width, height, p => {
-    const { draw, text } = p, { mint } = instruments;
+    const { draw } = p;
     p.well(0, 0, width, height);
     paint(p);
-    if (preview && !fault) proof(p, instruments.glass);
-    text(width - 12, jacks.mesh + 4, mesh ? mesh.vertices / 3 + " tris" : "—", mint, 12, "end");
-    if (mesh) text(width - 12, jacks.mesh + 20, plural(mesh.faces.length, "face"), low, 12, "end");
-    if (scale) scaleBar(p, [width - 12, height - 17], scale, { side: -1 });
+    if (preview && !note) p.veil();
+    if (mesh) counts(p, mesh);
+    if (scale) scaleBar(p, scale);
     measure?.(p);
-    p.note(fault, { x: center[0], y: center[1] });
+    p.note(note);
     handles.forEach(({ at: [x, y], way }, i) => {
       if (handles.slice(i + 1).some(({ at }) => hypot(at[0] - x, at[1] - y) < 4)) return;
       if (!way) {

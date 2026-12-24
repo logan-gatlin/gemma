@@ -23,7 +23,6 @@ const SEARCH: f32 = 460.;
 const SIDE: f32 = 200.;
 const RADIUS: f32 = 5.;
 const FRAME: f32 = 6.;
-const FRAME_COLOR: u32 = 0xffb45c;
 const PLATE: u32 = 0x171b21;
 const QUIET: u32 = 0xc3cad6;
 
@@ -875,8 +874,8 @@ fn ring(bounds: Bounds<Pixels>) -> Div {
         .top(bounds.top() - px(FRAME))
         .w(bounds.size.width + px(2. * FRAME))
         .h(bounds.size.height + px(2. * FRAME))
-        .child(line(0., 4., blend(BG, FRAME_COLOR, 0.28)))
-        .child(line(0.8, 2.4, FRAME_COLOR))
+        .child(line(0., 4., blend(BG, AMBER, 0.28)))
+        .child(line(0.8, 2.4, AMBER))
 }
 
 fn dots() -> impl IntoElement {

@@ -1,6 +1,6 @@
 import { gp, instruments, ui, vectors } from "@gemma/core";
 import { dash, markup, polyline } from "@gemma/graphics";
-import { grip, pin as peg, proof } from "@gemma/graphics/board.js";
+import { grip, pin as peg } from "@gemma/graphics/board.js";
 import { along, at, axes, chain, inverse, nearest, plan } from "./attachment.js";
 import { mark, reach, settle, start, turn } from "./surface-view.js";
 import { rhythm, unfold } from "./unfolding.js";
@@ -61,7 +61,7 @@ function ruler({ path, text }, scale, unit) {
   text(end + 7, y + 4, `${long} ${units === 1 ? "unit" : "units"} = ${pixels} px`, ink, 12, "start");
 }
 
-export function mat({ preview, mesh, spot, angle, net, unit, sized, bare, held, fixed, note }) {
+export function mat({ preview, mesh, spot, angle, net, unit, sized, bare, held, fixed }) {
   const { width, height } = table, faces = mesh?.faces, sheet = faces?.length ? arrange(faces) : null, { linear } = gp;
   const layer = paint => instruments.face(width, height, paint).absolute().left(0).top(0).size(width, height);
   const board = gp.div().sizeFull().relative().child(layer(p => {
@@ -72,7 +72,7 @@ export function mat({ preview, mesh, spot, angle, net, unit, sized, bare, held, 
     for (let x = width / 2 % pitch; x < width; x += pitch) grid += `M${x} 1V${height - 1}`;
     for (let y = height / 2 % pitch; y < height; y += pitch) grid += `M1 ${y}H${width - 1}`;
     path(grid, "#d8f0e01e", 0.8);
-    if (!sheet) return p.note(note, { color: "#d8f0e0" });
+    if (!sheet) return p.note("—", { color: "#d8f0e0" });
     if (bare) return;
     const outline = by => sheet.outlines.map(points => gp.trail(points.map(q => plus(sheet.px(q), by)), true)).join("");
     draw.path(outline([0.8, 2]), { fill: "#0b101340", nonzero: true });
@@ -94,7 +94,7 @@ export function mat({ preview, mesh, spot, angle, net, unit, sized, bare, held, 
         const at = mark(sheet.corners[i].map(sheet.px));
         if (at) p.text(at[0], at[1] + 4, String(id), ink + "c0", 11);
       });
-      if (preview) proof(p, "#28594c");
+      if (preview) p.veil({ ground: "#28594c" });
       if (sized) ruler(p, sheet.scale, unit);
       if (tip) {
         p.rod(x, y, ...end, 3.4);

@@ -29,11 +29,11 @@ function goods() {
     if (typeof value === "string") {
       const chars = Array.from(value.slice(0, 2 * (letters + 1)).replace(/\r\n?|\n/gu, "¶").replaceAll("\t", " ")
         .replace(/[\u0000-\u001f\ufffe\uffff]/gu, "�").toWellFormed());
-      return chars.slice(0, letters).join("") + (chars.length > letters ? "…" : "") || "Empty";
+      return chars.slice(0, letters).join("") + (chars.length > letters ? "…" : "") || "“”";
     }
     if (!Array.isArray(value)) return broken(value) ? "Failed" : thing(value, shape);
     if (isVector(value)) return value.map(n => figure(n, digits, bare)).join(", ");
-    return value.length + (value.length === 1 ? " item" : " items");
+    return core().plural(value.length, "item");
   }
 
   const heard = value => value?.sound !== undefined;
@@ -66,14 +66,14 @@ function goods() {
       const { format, ...size } = image.texture, scale = Math.min(width / size.width, height / size.height);
       const [w, h] = [size.width, size.height].map(n => Math.max(1, n * scale));
       const left = x + (width - w) * { start: 0, middle: 0.5, end: 1 }[align], top = y + (height - h) / 2;
-      if (backed && format.startsWith("rgba")) p.checks(left + 1, top + 1, w - 2, h - 2, Math.max(3, Math.min(8, h / 4)));
+      if (backed && format.startsWith("rgba")) draw.checks(left + 1, top + 1, w - 2, h - 2, Math.max(3, Math.min(8, h / 4)));
       draw.image(image, left, top, w, h, { opacity });
     }
 
     function swatch(color, x, y, width, height, { opacity = 1, shadow } = {}) {
       const alpha = Math.max(0, Math.min(1, color[3] ?? 1));
       if (shadow) draw.rect(x, y, width, height, { radius: 3, fill: gp.fade(card, opacity), shadow });
-      if (alpha < 1 && opacity === 1) p.checks(x + 0.5, y + 0.5, width - 1, height - 1, 6);
+      if (alpha < 1 && opacity === 1) draw.checks(x + 0.5, y + 0.5, width - 1, height - 1, 6);
       draw.rect(x, y, width, height, { radius: 3, fill: gp.fade(instruments.colorHex(color), alpha * opacity) });
       draw.rect(x + 0.5, y + 0.5, width - 1, height - 1, { radius: 2.5, stroke: gp.fade("#ffffff", 0.45 * opacity), strokeWidth: 1 });
     }

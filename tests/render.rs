@@ -1102,32 +1102,30 @@ async fn a_missing_input_gives_no_picture_and_says_which_one() {
     let Some(mut desk) = Desk::new(&whole).await else {
         return;
     };
-    let mut look = |scene: &Scene, words: &str| {
+    let mut look = |scene: &Scene, drawn: bool| {
         let (results, card) = desk.show(scene, "render");
         let empty = Values::new();
         let render = results.get("render").unwrap_or(&empty);
         let missing = ["image", "depth"].map(|port| render.get(port).is_none_or(Value::is_null));
-        assert_eq!(missing, [!words.is_empty(); 2], "{words}: {render:?}");
-        assert!(words.is_empty() || says(&card, words), "{words}: {card}");
+        assert_eq!(missing, [!drawn; 2], "{render:?}");
+        assert!(drawn || says(&card, "—"), "{card}");
         results["project"].clone()
     };
-    let pin = look(&whole, "");
+    let pin = look(&whole, true);
     assert_eq!(pin["visible"], true);
-    for (port, from, words) in [
-        ("camera", "camera", "No camera"),
-        ("mesh", "mesh", "No mesh"),
-        ("lights", "light", "No lights"),
-    ] {
-        let port = format!("render:{port}");
-        let lost = look(&whole.clone().cable(&format!("none:{from}"), &port), words);
-        assert_eq!(lost["visible"], Value::Null, "{words}");
-        assert_eq!(lost["position"], pin["position"], "{words}");
-        assert_eq!(look(&whole, ""), pin);
+    for (from, port) in [("camera", "camera"), ("mesh", "mesh"), ("light", "lights")] {
+        let hole = whole
+            .clone()
+            .cable(&format!("none:{from}"), &format!("render:{port}"));
+        let lost = look(&hole, false);
+        assert_eq!(lost["visible"], Value::Null, "{port}");
+        assert_eq!(lost["position"], pin["position"], "{port}");
+        assert_eq!(look(&whole, true), pin);
     }
     let hole = whole.clone().cable("none:mesh", "meshes:in1");
-    look(&hole.cable("meshes:value", "render:mesh"), "No mesh");
-    look(&whole.clone().without("render:camera"), "No camera");
-    look(&whole.clone().without("render:mesh"), "No mesh");
+    look(&hole.cable("meshes:value", "render:mesh"), false);
+    look(&whole.clone().without("render:camera"), false);
+    look(&whole.clone().without("render:mesh"), false);
 }
 
 #[tokio::test]

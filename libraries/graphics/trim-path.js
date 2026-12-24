@@ -1,5 +1,5 @@
 import { choice, gp, input, instruments, number, ui } from "@gemma/core";
-import { board, outline, proof, rescale, squareRule, view } from "./board.js";
+import { board, outline, rescale, squareRule, view } from "./board.js";
 import { path } from "./knots.js";
 import { carriage, practice, chevron, clamp, inside, neat, pull, rest, stand } from "./rail.js";
 import { tape, trim } from "./tape.js";
@@ -70,10 +70,10 @@ export default {
     }
     const shown = parts.filter(({ place }) => inside(place, sheet));
 
-    const face = board({ ...size, keys: "rescale", note: !path && instruments.lacking(ports, ["path"]) }, p => {
+    const face = board({ ...size, keys: "rescale", note: !path && "—" }, p => {
       outline(p, path, at, sheet, accent, { trace: true });
       outline(p, kept, at, sheet, accent);
-      if (path === practice) proof(p);
+      if (path === practice) p.veil({ ground: instruments.paper });
       for (const { key, side, place, along: [ux, uy] } of shown) {
         if (side) clamp(p, place, [side * ux, side * uy], locked(key));
         else {

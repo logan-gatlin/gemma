@@ -32,7 +32,7 @@ export function finder(p, camera, { x = 0, y = 0, width, height, margin = 12, fa
   const { draw, path, line, text } = p;
   p.well(x, y, width, height);
   const inner = [x + 3, y + 3, width - 6, height - 6], edge = box(...inner);
-  if (!camera) return p.note(fault, { x: x + width / 2, y: y + height / 2, room: width - 24 });
+  if (!camera) return p.note(fault ?? "—", { x: x + width / 2, y: y + height / 2, room: width - 24 });
   const view = mount(camera, { x, y, width, height, margin });
   const sight = (a, b) => {
     const seen = projectLine(camera, a, b)?.map(view.at);

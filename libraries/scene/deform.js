@@ -1,4 +1,4 @@
-import { createMesh, input, instruments, number, readBuffer, string, ui } from "@gemma/core";
+import { createMesh, input, instruments, number, plural, readBuffer, string, ui } from "@gemma/core";
 import { geometry } from "./shapes.js";
 import { compute } from "@gemma/graphics/pass.js";
 import { reading } from "./rows.js";
@@ -91,7 +91,7 @@ export default {
   display(context) {
     const { value: mesh } = context.ports.mesh;
     return [
-      ui.ports(reading(mesh ? mesh.vertices + " vertices" : "—", !!mesh), { input: "mesh", output: "result" }),
+      ui.ports(reading(mesh ? plural(mesh.vertices / 3, "triangle") : "—", !!mesh), { input: "mesh", output: "result" }),
       instruments.program(context, "source", { suffix, hint: "Expected fn place(v: Vertex, amount: f32) -> Vertex" }),
       instruments.scaleField(context, "amount", { width: 264, step: 0.01, pitch: 0.1 }),
     ];

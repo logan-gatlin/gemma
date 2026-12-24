@@ -1,6 +1,6 @@
 import { gp, instruments, readBuffer, ui, vectors } from "@gemma/core";
 import { bounds, flatten, markup, transform } from "@gemma/graphics";
-import { grip, pin as peg, proof } from "@gemma/graphics/board.js";
+import { grip, pin as peg } from "@gemma/graphics/board.js";
 import { along, distance, inverse, locate, memo, plan, pose } from "./attachment.js";
 import { cut } from "./clipping.js";
 import { behind, orbit, shade, turned } from "./orbit.js";
@@ -171,12 +171,12 @@ const footing = ({ look, on }, { x, y, z, origin }) => ({
 });
 const upright = tip => hypot(tip[0], tip[1]) > reach;
 
-export function solid({ mesh, view, height, pieces, placed, preview, held, fixed, note }) {
+export function solid({ mesh, view, height, pieces, placed, preview, held, fixed }) {
   const [cx, cy] = [width / 2, height / 2], scene = mesh?.faces.length ? stage(mesh, view, height) : null;
   const layer = paint => instruments.face(width, height, paint).absolute().left(0).top(0).size(width, height);
   const board = gp.div().sizeFull().relative().child(layer(p => {
     p.well(0, 0, width, height);
-    if (!scene) p.note(note);
+    if (!scene) p.note("—");
   }));
   if (scene) board.child(gp.svg(`<svg viewBox="${-cx} ${-cy} ${width} ${height}">${painted(scene, mesh.faces, pieces)}</svg>`, { width, height })
     .absolute().left(0).top(0).size(width, height));
@@ -186,7 +186,7 @@ export function solid({ mesh, view, height, pieces, placed, preview, held, fixed
     const { draw } = p, { linear } = gp;
     if (scene) for (const { id, at: [x, y] } of marks(scene, mesh.faces))
       for (const [by, ink] of [[1, "#0c1517b0"], [0, instruments.ivory]]) p.text(cx + x, cy - y + 4 + by, String(id), ink, 12);
-    if (preview) proof(p, instruments.glass);
+    if (preview) p.veil();
     if (!stand) return;
     const dim = stand.near ? "" : "70";
     for (const [i, tip] of [...stand.tips.entries()].toSorted(([, a], [, b]) => a[2] - b[2])) {

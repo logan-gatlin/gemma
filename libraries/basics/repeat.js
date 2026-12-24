@@ -1,4 +1,5 @@
 import { any, array, gp, input, instruments, itemOf, mapLength, number, ui, withGaps } from "@gemma/core";
+import { example } from "./lists.js";
 
 const maxItems = 16 * 1024 * 1024;
 const bounds = { min: 1, max: 0xffffffff };
@@ -10,7 +11,7 @@ function outputLength(size, copies) {
   return copies === 1 || total <= maxItems ? total : "*";
 }
 
-function printer(list, kind, copies, fault, note) {
+function printer(list, kind, copies, fault, preview) {
   const { tray, chipWidth, mint } = instruments, { linear } = gp, count = list?.length ?? 0;
   const fitted = (room - (count - 1) * apart - count * (copies - 1) * gap) / (count * copies);
   const card = Math.max(18, Math.min(chipWidth(list, kind), fitted)), used = count * (copies * (card + gap) - gap) + (count - 1) * apart;
@@ -21,7 +22,7 @@ function printer(list, kind, copies, fault, note) {
     if (shown < 1) break;
     const last = x + shown * (card + gap) - gap;
     labels.push({ value, x: (x + last) / 2, y: rows.list - 2, width: card, height: 23 });
-    for (let k = 0; k < shown; k++) labels.push({ value, x: x + k * (card + gap) + card / 2, y: rows.tape - 0.5, width: card, height: 26 });
+    for (let k = 0; k < shown; k++) labels.push({ value, x: x + k * (card + gap) + card / 2, y: rows.tape - 0.5, width: card, height: 26, opacity: preview ? 0.4 : 1 });
     brackets += `M${x + 1} 32.5v3H${last - 1}` + (shown < copies ? "" : "v-3");
     x = last + apart;
   }
@@ -33,7 +34,7 @@ function printer(list, kind, copies, fault, note) {
     draw.rect(3, top, slit + 2, 33, { fill: linear("#f3dfa6", "#e6cb84") });
     line(3.5, top + 0.5, 3.5, top + 32.5, "#a98d45", 1);
     p.note(fault, { x: (edge + slit) / 2, y: rows.tape, color: "#852d1d", room });
-    p.note(note, { y: rows.list });
+    p.note(fault ? count + " items" : !count && "—", { y: rows.list });
     if (brackets) p.path(brackets, mint + "90", 1.2);
     if (more && !fault) {
       text(width - 10, rows.list + 3, "…", mint, 12, "end");
@@ -41,6 +42,7 @@ function printer(list, kind, copies, fault, note) {
     }
   }, p => {
     const { draw, line } = p, top = rows.tape - 24, end = top + 48;
+    if (preview) p.veil({ height: 2 * rows.list });
     const blade = (tip, root, back, drop) => {
       let teeth = `M${back} ${top + drop}H${root}`;
       for (let at = top; at < end; at += 4) teeth += `L${tip} ${at + 2}L${root} ${Math.min(at + 4, end - drop)}`;
@@ -76,12 +78,12 @@ export default {
     return { repeated: withGaps(repeated) };
   },
   display(context) {
-    const { ports } = context, samples = ports.samples.value;
+    const { ports } = context, preview = !ports.samples.connected;
+    const samples = preview ? example : ports.samples.value, kind = preview ? number() : itemOf(ports.samples.shape);
     const given = instruments.sample(context, "copies"), copies = given === null ? null : countOf(given);
     const fault = samples && copies && outputLength(samples.length, copies) === "*" ? "Too many copies" : null;
-    const note = instruments.nothing(ports, "samples") ?? instruments.lacking(ports) ?? (fault && samples.length + " items");
     return [
-      instruments.mount(ui.fixed(width, height, printer(copies && samples, itemOf(ports.samples.shape), copies, fault, note)), { samples: rows.list }, { repeated: rows.tape }),
+      instruments.mount(ui.fixed(width, height, printer(copies && samples, kind, copies, fault, preview)), { samples: rows.list }, { repeated: rows.tape }),
       ui.number("copies", { format: "integer", precise: true, ...bounds }),
     ];
   },

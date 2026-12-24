@@ -117,7 +117,7 @@ export function stage({ position, rotation, scale, pivot, connected, square: cho
     const hang = p => {
       const { draw, path, line } = p, { linear } = gp;
       line(...foot, x, y, "#0c1517", 4.5);
-      line(...foot, x, y, "#b1c4c4", 2);
+      line(...foot, x, y, instruments.low, 2);
 
       const hoop = (i, near) => {
         let d = "", open = false;

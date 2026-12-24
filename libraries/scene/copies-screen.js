@@ -1,5 +1,5 @@
 import { gp, instruments, readBuffer, ui, vectors } from "@gemma/core";
-import { checks, picture, proof } from "@gemma/graphics/board.js";
+import { picture } from "@gemma/graphics/board.js";
 import { anchorOf, boxOf, facing, isMesh, painter } from "./copies.js";
 import { light, orbit, scaleBar, turned } from "./orbit.js";
 import { dots } from "./rows.js";
@@ -188,16 +188,16 @@ export function screen({ original, places, extent, fault, view, copies, preview 
   const back = layer(p => {
     if (!flat) return p.well(0, 0, width, height);
     p.opening(0, 0, width, height);
-    checks(p, 1, 1, width - 2, height - 2, 10);
+    p.draw.checks(1, 1, width - 2, height - 2, 10);
   });
   const over = layer(p => {
     const { line } = p, print = flat ? instruments.ink : instruments.low;
     if (ready && !flat) paintMesh(p, original, places, frame, eye);
-    if (preview) proof(p, instruments.glass);
+    if (preview) p.veil();
     if (flat) p.lip(0, 0, width, height, { ends: 5 });
-    const note = !ready ? fault : !places.length && "Empty";
+    const note = fault ?? (!places?.length && "—");
     if (note) return p.note(note, flat ? { color: print } : {});
-    scaleBar(p, [12, height - 16], frame.scale, { color: print });
+    scaleBar(p, frame.scale, print);
     if (!flat) for (const axis of xyz)
       line(width - 26, height - 24, width - 26 + 15 * eye.right[axis], height - 24 - 15 * eye.up[axis], instruments.axisGlow[axis], 2);
   });

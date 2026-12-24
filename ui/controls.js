@@ -1,5 +1,5 @@
 const keyPadding = 2;
-const keyBedRadius = nodeCorners.control + keyPadding;
+const keyBedRadius = corners.control + keyPadding;
 
 function toggle({ binding, label, color }, value, driven) {
   const legend = label ?? (binding === "value" ? undefined : binding);

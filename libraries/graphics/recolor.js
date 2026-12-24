@@ -89,7 +89,7 @@ export default {
       if (!shade) return;
       const { colors, stops } = shade;
       draw.rect(room.x - 1, bar.y - 1, room.w + 2, bar.h + 2, { radius: 2, fill: "#0a0f11" });
-      if (colors.some(color => color[3] < 1)) p.checks(room.x, bar.y, room.w, bar.h, 5);
+      if (colors.some(color => color[3] < 1)) draw.checks(room.x, bar.y, room.w, bar.h, 5);
       const piece = (from, to, a, b) => {
         if (to > from) draw.rect(x(from), bar.y, x(to) - x(from), bar.h, { fill: gp.linear(gp.hex(a), gp.hex(b), 90) });
       };
@@ -100,7 +100,7 @@ export default {
     }).children(beads.map(({ at: [x, y] }) => gp.div().absolute().left(x - reach).top(y - reach).size(2 * reach).cursor("ew-resize")));
     if (beads.length) face.onDrag(ui.action("slide"));
     return [
-      ui.ports(instruments.picturePanel(output("image"), instruments.lacking(ports) ?? "—"), { input: "image", output: "image" }),
+      ui.ports(instruments.picturePanel(output("image")), { input: "image", output: "image" }),
       ui.fixed(strip.width, strip.height, face),
       ui.column([
         ...names.map(name => ui.ports(ui.field(pan(ports[name].value && rgba(ports[name].value))), { input: name })),

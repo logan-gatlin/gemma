@@ -1,6 +1,5 @@
 import { gp, instruments, ui } from "@gemma/core";
 
-export const plural = (n, one) => n.toLocaleString("en") + " " + one + (n === 1 ? "" : "s");
 const print = (text, color) => gp.text(text).fontSize(13).weight(600).color(color);
 export const letters = (axes, cell = 80) => ui.row(axes.map(i => ui.fixed(cell, 14,
   gp.row().sizeFull().justifyCenter().child(print("XYZ"[i], instruments.axisInk[i])))));

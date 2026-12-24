@@ -34,7 +34,7 @@ export default {
   },
   display({ config, output, ports: { send } }) {
     const value = output("value") ?? null, sent = send.value ?? null;
-    const said = value === null && sent === null ? [] : [value === null ? "—" : words(value), sent === null ? undefined : `Sends ${words(sent)}`];
+    const said = [value === null ? "" : words(value), sent === null ? "" : `Sends ${words(sent)}`];
     return [
       ui.ports(plate(said), { input: "send", output: "value" }),
       ui.number("speed", { format: "integer", min: 50, max: 4000000 }),

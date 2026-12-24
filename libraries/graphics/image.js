@@ -18,7 +18,7 @@ export default {
     const { ports, busy, error } = context, path = instruments.sample(context, "path");
     const image = context.output("image"), name = path?.split(/[\\/]/).pop();
     return [
-      instruments.mount(instruments.picturePanel(image, path ? "Reading" : "No image",
+      instruments.mount(instruments.picturePanel(image,
         { width: 212, height, name, sized: true, fault: image || busy ? undefined : error }), {}, { image: height / 2 }),
       ui.textLine("path", { hint: "From the project folder" }),
       instruments.springKeys([

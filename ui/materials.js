@@ -38,12 +38,12 @@ function materials({ draw, path, line }) {
     disc(x, y, r, "steel", { shadow: false });
     line(x - r * 0.6, y + r * 0.4, x + r * 0.6, y - r * 0.4, "#3c484c", r * 0.36);
   }
-  function opening(x, y, width, height, { radius = nodeCorners.control, fill = "#0e1416" } = {}) {
+  function opening(x, y, width, height, { radius = corners.control, fill = "#0e1416" } = {}) {
     draw.rect(x, y, width, height, { radius, fill: linear("#5e686b", "#ffffff") });
     draw.rect(x + 1, y + 1, width - 2, height - 2, { radius: radius - 1, fill });
   }
   function lip(x, y, width, height, { ends = 0 } = {}) {
-    draw.rect(x + 1, y + 1, width - 2, 9, { radius: nodeCorners.detail, fill: linear("#060b0db0", "#060b0d00") });
+    draw.rect(x + 1, y + 1, width - 2, 9, { radius: corners.detail, fill: linear("#060b0db0", "#060b0d00") });
     if (!ends) return;
     draw.rect(x + 1, y + 1, ends, height - 2, { fill: linear("#060b0dc0", "#060b0d00", 90) });
     draw.rect(x + width - 1 - ends, y + 1, ends, height - 2, { fill: linear("#060b0d00", "#060b0dc0", 90) });

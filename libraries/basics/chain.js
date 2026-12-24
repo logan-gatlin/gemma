@@ -56,7 +56,7 @@ function face(lists, kind) {
     }
     for (const [x, y, text, color, align = "middle"] of notes) p.text(x, y, text, color, 12, align);
     lists.forEach((list, i) => p.note(!list && "—", { y: (i + 0.5) * pitch }));
-    p.note(!lists.length ? "No list" : ready && !total && "Empty", { y: lists.length ? end : pitch / 2 });
+    p.note(!total && "—", { y: lists.length ? end : pitch / 2 });
   }, p => p.lip(0, 0, width, height)), height, end];
 }
 

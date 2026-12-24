@@ -1,6 +1,5 @@
 const instruments = (() => {
-  const { on, ...prints } = goods(), ink = "#292e32", legend = "#424b50", ivory = "#f5f4ec";
-  const glass = "#142326", mint = "#78edcb", amber = "#ffb45c", red = "#ff9386";
+  const { on, ...prints } = goods(), { ink, legend, ivory, glass, mint, amber, red } = host, [clear] = host.checks, paper = "#f1ecdb";
   const low = "#b1c4c4", dim = "#597074", grid = "#2c4345";
   const axisInk = ["#a53527", "#17623a", "#19538e"], axisGlow = ["#ff7a66", "#5fdc92", "#6fb4ff"];
   const linear = gp.linear;
@@ -37,13 +36,8 @@ const instruments = (() => {
   const tint = (color, fraction) => gp.blend(color, fraction < 0 ? "#000000" : "#ffffff", Math.abs(fraction));
   const tone = value => value == null ? dim : value === false ? low : mint;
   const sample = ({ config, ports }, key) => ports[key]?.connected ? ports[key].value : config[key];
-  function lacking(ports, keys = Object.keys(ports)) {
-    const key = keys.find(key => ports[key].value === null && (ports[key].connected || ports[key].required));
-    return key && "No " + ports[key].label.replace(/^[A-Z](?=[a-z])/, letter => letter.toLowerCase());
-  }
-  const nothing = (ports, key) => ports[key].value?.length === 0 ? "Empty" : lacking(ports, [key]);
 
-  function well(draw, x, y, w, h, r = nodeCorners.display) {
+  function well(draw, x, y, w, h, r = corners.display) {
     draw.rect(x, y, w, h, { radius: r, fill: linear("#676d6e", "#ffffff") });
     draw.rect(x + 1, y + 1, w - 2, h - 2, { radius: r - 1, fill: linear("#090f10", "#323c3d") });
     draw.rect(x + 3, y + 3, w - 6, h - 6, {
@@ -88,6 +82,8 @@ const instruments = (() => {
     const note = (words, { x = width / 2, y = height / 2, room = width - 16, color = words === "—" ? dim : low } = {}) => {
       if (words) text(x, y + 4.5, words, color, 13, "middle", room);
     };
+    const veil = ({ x = 0, y = 0, width: w = width, height: h = height, ground = glass } = {}) =>
+      draw.rect(x + 1, y + 1, w - 2, h - 2, { radius: corners.display - 1, fill: gp.fade(ground, 0.6) });
     const path = (d, stroke, strokeWidth = 2, fill) => draw.path(d, {
       stroke, strokeWidth, round: true, ...(fill ? { fill } : {}),
     });
@@ -102,17 +98,8 @@ const instruments = (() => {
       for (let i = 0; i <= rows; i++) lines += `M${x1} ${y1 + (y2 - y1) * i / rows}H${x2}`;
       path(lines, grid, 0.8);
     };
-    const checks = (x, y, w, h, size = 8) => {
-      if (w <= 0 || h <= 0) return;
-      let odd = "";
-      for (let top = 0, row = 0; top < h; top += size, row ^= 1)
-        for (let left = row * size; left < w; left += 2 * size)
-          odd += `M${gp.point([x + left, y + top])}h${Math.min(size, w - left)}v${Math.min(size, h - top)}h${-Math.min(size, w - left)}Z`;
-      draw.rect(x, y, w, h, { fill: "#e9ebeb" });
-      if (odd) draw.path(odd, { fill: "#969fa2" });
-    };
     const p = {
-      draw, width, height, text, note, path, line, trace, graticule, checks,
+      draw, width, height, text, note, veil, path, line, trace, graticule,
       number: (value, options) => paintNumber({ width, height, text, line }, value, options),
       lamp: (...args) => lamp(draw, ...args),
       well: (...args) => well(draw, ...args),
@@ -190,7 +177,7 @@ const instruments = (() => {
       rect(10, tip / 2, Math.abs(tip) + 4, 3, linear("#e0e6e5", "#555c5f", 90));
       line(x - 2.5 * scale, y, x - 2.5 * scale, y + tip * scale, "#ffffffaa", 1.8 * scale);
     }
-    const grip = nodeCorners.control;
+    const grip = corners.control;
     rect(24.5, tip - sign * 3, 21, grip + 2, "#575952",
       { y: 4 * scale, blur: 4 * scale, color: "#03090d84" });
     rect(23, tip - sign * 3, 19, grip + 1, linear("#ebe5cd", "#8b887e"));
@@ -285,7 +272,7 @@ const instruments = (() => {
   }
 
   function keycap(color) {
-    const radius = nodeCorners.control, width = 2 * radius;
+    const radius = corners.control, width = 2 * radius;
     return face(width, 30, ({ draw }) => {
       draw.rect(0, 0, width, 30, { radius, fill: "#878c8c" });
       draw.rect(0, 0, width, 27, { radius, fill: linear(color, tint(color, -0.15)), stroke: "#ffffff77", strokeWidth: 0.8 });
@@ -316,7 +303,7 @@ const instruments = (() => {
       else draw.circle(x - h * 0.26, y - h * 0.32, h * 0.1, { fill: "#ffffff", shadow: { blur: 5, color: "#ffffffa0" } });
       if (hex) {
         p.well(0, height - 22, width, 22);
-        text(x, height - 6.5, color ? color.toUpperCase() : "—", !color ? low : live ? mint : ivory, 12.5, "middle", width - 10);
+        text(x, height - 6.5, color ? color.toUpperCase() : "—", !color ? dim : live ? mint : ivory, 12.5, "middle", width - 10);
       }
     });
   }
@@ -438,7 +425,7 @@ const instruments = (() => {
       if (press.type === "action" || !locked) key.onPress(press);
       if (locked) key.cursor("OperationNotAllowed");
       else key.cursor("pointer").hover({ opacity: 0.93 }).active({ inset: { top: "2px", bottom: "-2px" } });
-      bed.child(gp.div().flex1().minWidth(0).height("100%").relative().overflowHidden().rounded(nodeCorners.control).child(key));
+      bed.child(gp.div().flex1().minWidth(0).height("100%").relative().overflowHidden().rounded(corners.control).child(key));
     }
     return ui.fill({ width, height }, bed);
   }
@@ -460,7 +447,7 @@ const instruments = (() => {
     const driven = context.ports[binding]?.connected ?? false, value = sample(context, binding);
     const board = gp.div().sizeFull().relative().child(face(width, height, ({ draw, path }) => {
       groups.forEach(({ options }, g) => {
-        const x = left(g), y = caption, h = height - caption, inner = nodeCorners.control;
+        const x = left(g), y = caption, h = height - caption, inner = corners.control;
         draw.rect(x, y, bed, h, { radius: keyBedRadius, fill: "#202628" });
         draw.rect(x + keyPadding, y + keyPadding, bed - 2 * keyPadding, h - 2 * keyPadding, { radius: inner, fill: "#f7f3e4" });
         draw.rect(x + keyPadding, y + keyPadding, bed - 2 * keyPadding, 8, { radius: inner, fill: linear("#0b101380", "#0b101300") });
@@ -481,7 +468,7 @@ const instruments = (() => {
         const x = left(g) + keyPadding + (i % columns) * cell, y = caption + keyPadding + Math.floor(i / columns) * pitch;
         if (name === value) frame = [x, y];
         board.child(gp.row().absolute().left(x).top(y).size(cell, pitch).justifyCenter()
-          .cursor("pointer").hover({ bg: "#ffb45c33" }).onPress(ui.set(binding, name))
+          .cursor("pointer").hover({ bg: gp.fade(amber, 0.2) }).onPress(ui.set(binding, name))
           .child(gp.text(print).fontSize(13).weight(600).color(ink)));
       });
     });
@@ -493,7 +480,7 @@ const instruments = (() => {
   }
 
   return Object.freeze({
-    ink, legend, ivory, glass, mint, amber, red, low, dim, grid, axisInk, axisGlow, tone, tint, sample, lacking, nothing, travel, glow, magnifier, colorHex: hexColor,
+    ink, legend, ivory, glass, paper, clear, mint, amber, red, low, dim, grid, axisInk, axisGlow, tone, tint, sample, travel, glow, magnifier, colorHex: hexColor,
     face, portCap, plate, screen, knob, mount, switchRow, toggle, number, numberFace, scaleField, readout: numericReadout, formatNumber,
     encoder, incoming, addInput, bank, springKeys, program, sheets, colorFace, channels, unlit, ...pictures(), ...prints,
   });

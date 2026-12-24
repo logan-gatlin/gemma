@@ -1,5 +1,5 @@
 import { gp, input, choice, instruments, number, ui } from "@gemma/core";
-import { around, blank, board, hairline, picture, proof, strip } from "./board.js";
+import { around, blank, board, hairline, picture, strip } from "./board.js";
 import { bounds, drawing } from "./drawing.js";
 import { assemble, pieces, silhouette, specimen } from "./pieces.js";
 
@@ -80,10 +80,9 @@ export default {
       const marked = marker(places.filter((_, i) => picked.has(elements[i])), at);
       if (marked) p.draw.path(marked, { fill: "#ffd84ac0" });
     };
-    const note = !preview && instruments.nothing(ports, "elements");
-    const face = board({ ...sheet, note, sheet: base, picture: picture([assemble(elements)], sheet, at) }, p => {
+    const face = board({ ...sheet, note: !elements.length && "—", sheet: base, picture: picture([assemble(elements)], sheet, at) }, p => {
       hairline(p, silhouette(elements), at, sheet);
-      if (preview) proof(p);
+      if (preview) p.veil({ ground: instruments.paper });
     }, [gp.div().absolute().inset(0).cursor("text").onDrag(ui.action("pick"))]);
     const setting = (key, options) => instruments.scaleField(context, key, { width: sheet.width, format: "integer", min: 0, ...options });
     return [ui.column([

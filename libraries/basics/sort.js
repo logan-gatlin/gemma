@@ -1,5 +1,5 @@
 import { any, array, boolean, choice, instruments, itemOf, lengthOf, literal, mapLength, mustMatch, number, role, string, ui, union, withGaps } from "@gemma/core";
-import { jackets } from "./lists.js";
+import { example, jackets } from "./lists.js";
 
 const ways = ["Rising", "Falling"], ranks = { boolean: 0, number: 1, string: 2 };
 const texts = new Intl.Collator("en", { numeric: true });
@@ -43,7 +43,7 @@ function bars({ draw, line }, { levels, ends }, order, base, color) {
 
 const rows = { list: 21, by: 49, sorted: 113, order: 144 }, height = 158;
 
-function face({ list, kind, by, wired, order, way, note }) {
+function face({ list, kind, by, wired, order, way, preview }) {
   const { mint, low, tray, caption, travel } = instruments, colors = jackets.map(color => instruments.tint(color, 0.18));
   const count = list?.length ?? 0, chips = count <= few, keyed = wired && chips;
   const from = chips ? keyed ? 60 : 38 : 52, to = chips ? 96 : 84;
@@ -57,8 +57,8 @@ function face({ list, kind, by, wired, order, way, note }) {
   ] : [];
   return tray(width, height, labels, kind, p => {
     p.opening(0, 0, width, height, { fill: "#232d31" });
-    p.note(note, count ? { y: 95.5 } : {});
-    if (!count) return;
+    if (!count) return p.note("—");
+    p.note(!order && !wired && "Sort by what?", { y: 95.5 });
     if (keyed && by) by.forEach((key, i) => p.text(place(i), rows.by + 4, caption(key, { bare: true, letters: 4 }), key === null ? low : mint, 11, "middle", pitch - 3));
     if (!order) return;
     if (!chips) {
@@ -82,7 +82,10 @@ function face({ list, kind, by, wired, order, way, note }) {
       for (const name of names.slice(1)) if ((line + name).length < 24) line += "  " + name;
       p.text(edge + 2, rows.order + 4, line + "  …", low, 12, "start", width - 2 * edge);
     }
-  }, p => p.lip(0, 0, width, height));
+  }, p => {
+    if (preview) p.veil();
+    p.lip(0, 0, width, height);
+  });
 }
 
 export default {
@@ -105,9 +108,9 @@ export default {
     return { list: withGaps(order.map(i => list[i])), order };
   },
   display(context) {
-    const { list, by } = context.ports, order = context.output("order");
-    const note = instruments.nothing(context.ports, "list") ?? (by.connected || order ? null : "Sort by what?");
-    const panel = face({ list: list.value, kind: itemOf(list.shape), by: by.connected ? by.value : null, wired: by.connected, order, way: context.config.way, note });
+    const { ports: { list, by }, config: { way } } = context, preview = !list.connected && !by.connected;
+    const shown = preview ? { list: example, kind: number(), order: orderOf(example, way) } : { list: list.value, kind: itemOf(list.shape), order: context.output("order") };
+    const panel = face({ ...shown, by: by.connected ? by.value : null, wired: by.connected, way, preview });
     return [
       instruments.mount(ui.fixed(width, height, panel), { list: rows.list, by: rows.by }, { list: rows.sorted, order: rows.order }, { by: "optional" }),
       instruments.bank("way", ways, { width }),

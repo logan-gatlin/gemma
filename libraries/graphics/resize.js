@@ -64,13 +64,14 @@ export default {
     const [size, fit, align] = ["size", "fit", "align"].map(key => instruments.sample(context, key));
     const whole = image && size && fit && align && stage(pixels(image), pixels(size), fit, align);
     const free = whole && fit !== "stretch" && whole.room.some(Boolean) && !ports.align.connected;
-    const face = instruments.picturePanel(null, whole ? "" : instruments.lacking(ports) ?? "—", {
+    const face = instruments.picturePanel(null, {
+      note: whole ? "" : "—",
       fault: result && mediaError(result),
-      paint({ draw, checks }) {
+      paint({ draw }) {
         if (!whole) return;
         const { frame, picture } = whole;
         draw.image(image, ...picture, { opacity: 0.3 });
-        checks(...frame, 6);
+        draw.checks(...frame, 6);
         if (result) draw.image(result, ...frame);
         for (const [box, color] of [[picture, instruments.amber], [frame, instruments.ivory]]) {
           draw.rect(...box, { stroke: "#0b1013b0", strokeWidth: 3.4 });

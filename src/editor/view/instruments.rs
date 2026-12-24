@@ -1,15 +1,12 @@
 use super::{marks::Pen, *};
 use crate::editor::layout::Seam;
-use gemma::Housing;
+pub(super) use gemma::ui_metrics::{
+    CHECKS, CONTROL_RADIUS, DETAIL_RADIUS, DISPLAY_RADIUS, INK, IVORY, LEGEND, MINT,
+};
+use gemma::{Housing, ui_metrics::AMBER};
 use gpui::{AnyElement, Axis, Background, BoxShadow};
 
 pub(super) mod picker;
-
-pub(super) const INK: u32 = 0x292e32;
-pub(super) const LEGEND: u32 = 0x424b50;
-pub(super) const MINT: u32 = 0x78edcb;
-const AMBER: u32 = 0xffb45c;
-pub(super) const IVORY: u32 = 0xf5f4ec;
 
 pub(super) fn ramp(from: u32, to: u32) -> Background {
     linear_gradient(
@@ -30,9 +27,6 @@ pub(super) fn shadow(scale: f32, depth: f32, blur: f32, color: u32) -> BoxShadow
 }
 
 const CASE_RADIUS: f32 = 16.;
-pub(super) const DISPLAY_RADIUS: f32 = 8.;
-pub(super) const CONTROL_RADIUS: f32 = 4.;
-pub(super) const DETAIL_RADIUS: f32 = 2.;
 
 pub(super) fn shape(el: Div, inset: f32, scale: f32) -> Div {
     el.rounded(px((CASE_RADIUS - inset) * scale))

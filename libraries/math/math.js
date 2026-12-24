@@ -103,7 +103,7 @@ export default {
     const strip = group => Object.entries(group).map(([name, { print }]) => [name, print]);
     return [
       instruments.mount(register({
-        a, b, sign, alone, whole, result: mixed ?? context.output("value"), fault: instruments.lacking(ports, ["op"]) ?? fault,
+        a, b, sign, alone, whole, result: mixed ?? context.output("value"), fault,
       }), { a: first, b: second }, { value: total }, { b: alone ? "optional" : "required" }),
       instruments.sheets(context, "op", [
         { label: "A and B", options: strip(pairs) }, { label: "A only", options: strip(singles) },

@@ -78,7 +78,7 @@ const flat = ({ at }, lines) => thinned(lines.map(points => points.map(({ x, y }
 export function paintSweep(p, look, config, values) {
   const { path, profile, roll, start, end } = values;
   const whole = tracks(path, 16).filter(({ length }) => length).map(({ sides }) => sides.flatMap(({ stops }) => stops));
-  p.path(flat(look, whole), "#b1c4c4a0", 1.2);
+  p.path(flat(look, whole), gp.fade(instruments.low, 0.6), 1.2);
   if ([profile, roll, start, end].includes(null)) return;
   const fewest = tubes(1, config, values, look);
   for (let steps = shown(config); fewest && steps; steps >>= 1) {

@@ -28,9 +28,9 @@ export default {
     return { image: pass({ width, height, images: [image], code,
       settings: { exposure: Math.max(-32, Math.min(32, exposure)), soft: Number(config.mode === "Soft") } }) };
   },
-  display({ ports, output }) {
+  display({ output }) {
     return [
-      ui.ports(instruments.picturePanel(output("image"), instruments.lacking(ports) ?? "—"), { input: "image", output: "image" }),
+      ui.ports(instruments.picturePanel(output("image")), { input: "image", output: "image" }),
       ui.number("exposure", { unit: "EV", step: 0.25, min: -32, max: 32 }),
       instruments.bank("mode", modes),
     ];

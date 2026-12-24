@@ -86,10 +86,10 @@ export default {
     const given = preview ? example : ports.path.value, path = given && fits(given) ? given : null;
     const depth = instruments.sample(context, "depth");
     const drawn = path && sections(path, shown(instruments.sample(context, "divisions")));
-    const fault = instruments.lacking(ports, preview ? ["depth"] : ["path", "depth"]) ?? faultOf(path, drawn);
-    const look = !fault && lookAt(config.view, drawn.box, max(depth, config.depth)), deep = max(0, depth);
+    const note = given && depth !== null ? faultOf(path, drawn) : "—";
+    const look = !note && lookAt(config.view, drawn.box, max(depth, config.depth)), deep = max(0, depth);
     const ruler = look && caliper(look, drawn.box, deep), free = !ports.depth.connected;
-    const glass = solidGlass({ preview, mesh: context.output("mesh"), scale: look?.scale, fault }, p => {
+    const glass = solidGlass({ preview, mesh: context.output("mesh"), scale: look?.scale, note }, p => {
       if (!look) return;
       const { x, y } = drawn;
       paintSolid(p, look, [{

@@ -114,7 +114,7 @@ export default {
       grips: locked ? [] : [grip([x + across, y], "pull", 13)],
     };
     return [
-      ui.ports(instruments.picturePanel(output("image"), instruments.lacking(ports) ?? "—", ring), { input: "image", output: "image" }),
+      ui.ports(instruments.picturePanel(output("image"), ring), { input: "image", output: "image" }),
       radius?.length ? ui.ports(ui.labelValue("", radius.map(n => instruments.formatNumber("default", n, { compact: true }).text).join(" × ") + " px"), { input: "radius" })
         : instruments.number(context, "radius", { min: 0, step: 1, unit: "px" }),
     ];

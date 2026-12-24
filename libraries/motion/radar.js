@@ -185,11 +185,11 @@ radar.height = height;
 
 const knob = 22;
 function mountHandles(root, field, view, section, free) {
-  const { amber, face } = instruments;
+  const { amber, face, glass } = instruments;
   const hub = view.screen(section.center), way = section.way ?? (field.normal ? null : [1, 0]);
   const world = knob / view.scale;
   const mount = ([x, y], action) => root.child(gp.div().absolute().left(plot.x + x - knob / 2).top(plot.y + y - knob / 2)
-    .size(knob).rounded(knob / 2).hover({ bg: "#ffb45c26" }).cursor("grab").onDrag(action));
+    .size(knob).rounded(knob / 2).hover({ bg: gp.fade(amber, 0.2) }).cursor("grab").onDrag(action));
   const distance = section.at(field.reach), shown = Math.abs(distance) * view.scale < 18 ? 18 / view.scale : Math.abs(distance);
   const side = distance < 0 && shown === -distance ? -1 : 1;
   const grip = way && (free.reach || free.angle) && times(way, side * shown);
@@ -214,10 +214,10 @@ function mountHandles(root, field, view, section, free) {
     if (tip) line(...seat, ...tip, amber + "a0", 1.2);
     const [x, y] = free.center ? seat : hub, color = amber + (free.center ? lit(hub, seat) : "");
     for (const [dx, dy] of [[1, 0], [0, 1]]) line(x - 8 * dx, y - 8 * dy, x + 8 * dx, y + 8 * dy, color, 1.3);
-    if (free.center) draw.circle(x, y, 5.2, { fill: "#142326", stroke: color, strokeWidth: 1.6 });
+    if (free.center) draw.circle(x, y, 5.2, { fill: glass, stroke: color, strokeWidth: 1.6 });
     if (tip) {
       const shade = lit(front, tip);
-      draw.circle(...tip, 6, { fill: "#142326" });
+      draw.circle(...tip, 6, { fill: glass });
       draw.circle(...tip, 4.8, { fill: gp.linear("#ffd9a4" + shade, amber + shade) });
     }
   })));

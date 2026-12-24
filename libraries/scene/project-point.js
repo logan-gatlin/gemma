@@ -110,8 +110,8 @@ function register(p, camera, seen, verdict) {
   const { mint, low, dim } = instruments, right = width - 12, left = 12;
   p.well(0, 0, width, 3 * line);
   p.path(`M${left} ${line}H${right}M${left} ${2 * line}H${right}`, instruments.grid, 1);
-  const y = row => (row + 0.5) * line, word = (row, text, color = mint) => p.text(right, y(row) + 5, text, color, 14, "end", right - left);
-  if (!seen) return [0, 1].forEach(row => word(row, "—", dim)), p.lamp(left + 8, y(2), null, 6), word(2, verdict ?? "—", verdict ? low : dim);
+  const y = row => (row + 0.5) * line, word = (row, text, color = text === "—" ? dim : low) => p.text(right, y(row) + 5, text, color, 14, "end", right - left);
+  if (!seen) return [0, 1].forEach(row => word(row, "—")), p.lamp(left + 8, y(2), null, 6), word(2, verdict ?? "—");
   const { position, depth, state } = seen;
   fromMiddle(camera, position).forEach((n, i) => {
     const x = left + i * (right - left) / 2;
@@ -121,7 +121,7 @@ function register(p, camera, seen, verdict) {
   p.number(depth, { x: left, y: y(1), width: right - left, size: 15, digits: 8 });
   const on = state === "visible";
   p.lamp(left + 8, y(2), verdict ? null : on, 6);
-  word(2, verdict ?? states[state], on && !verdict ? mint : low);
+  word(2, verdict ?? states[state], on && !verdict ? mint : undefined);
 }
 
 export default {
@@ -157,11 +157,10 @@ export default {
     };
     const { camera, point, depthMap } = inputs, ready = camera !== null && point !== null;
     const clear = camera !== null && isClear(inputs, mapped), seen = ready ? judged(camera, point, output("visible")) : null;
-    const verdict = !mapped || !camera || clear ? undefined
-      : instruments.lacking(ports, ["depthMap", "tolerance"]) ?? "Wrong map shape";
+    const verdict = !mapped || !camera || clear ? undefined : [depthMap, inputs.tolerance].includes(null) ? "—" : "Wrong map shape";
 
     const view = ui.fixed(width, glass, instruments.face(width, glass, p => {
-      finder(p, camera, { width, height: glass, fault: instruments.lacking(ports, ["camera"]) },
+      finder(p, camera, { width, height: glass },
         view => mapped && clear && relief(p, inputs, view));
       if (!camera) return;
       const visible = output.all("visible");

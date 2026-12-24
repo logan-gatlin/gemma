@@ -12,7 +12,10 @@ use crate::editor::{
     stash::{Saved, nodes::SHELF},
 };
 use flight::Flight;
-use gemma::profiler;
+use gemma::{
+    profiler,
+    ui_metrics::{AMBER, GLASS, INK},
+};
 use gpui::{AnyView, App, Entity, Focusable, ScrollHandle, StyleRefinement, WeakEntity};
 use gpui_component::{
     input::{self, Input, InputEvent, InputState},
@@ -56,8 +59,6 @@ const SCROLL: u64 = 260;
 const SHUFFLE: u64 = 240;
 const TURN: u64 = 240;
 
-const GLASS: u32 = 0x142326;
-const AMBER: u32 = 0xffb45c;
 const WARNING: u32 = 0xffc570;
 const SAID: u32 = 0xc3cbcd;
 pub(super) const FAINT: u32 = 0x5f6460;
@@ -1222,7 +1223,7 @@ impl Editor {
         let groups = &tray.plan.groups;
         let choice = |(i, group): (usize, &shelves::Group)| {
             let (ink, faint) = if group.count > 0 {
-                (0x292e32, 0x5f6460)
+                (INK, FAINT)
             } else {
                 (0xa9a798, 0xa9a798)
             };

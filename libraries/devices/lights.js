@@ -1,4 +1,4 @@
-import { array, input, instruments, number, ui, union } from "@gemma/core";
+import { array, input, instruments, number, plural, ui, union } from "@gemma/core";
 import { host, sender } from "./network.js";
 
 const { amber, low } = instruments;
@@ -59,6 +59,7 @@ export default {
     const levels = ports.levels.value == null ? [] : flat(ports.levels.value);
     const board = instruments.face(width, height, p => {
       p.well(0, 0, width, height);
+      if (!levels.length) return p.note("—");
       const across = width - left - edge, wide = across / Math.max(levels.length, 12), tall = height - edge - foot;
       const columns = Math.min(levels.length, across), each = levels.length / columns;
       for (let i = 0; i < columns; i++) {
@@ -72,9 +73,7 @@ export default {
         p.line(left - 6, y, left - 2, y, low, 1);
         p.text(left - 9, y + 4, String(level), low, 11, "end");
       }
-      const count = levels.length;
-      if (count) p.text(left, height - 6, `${count} ${count === 1 ? "channel" : "channels"}`, low, 11, "start");
-      p.note(!count && "—");
+      p.text(left, height - 6, plural(levels.length, "channel"), low, 11, "start");
     });
     return [
       ui.ports(ui.fixed(width, height, board), { input: "levels" }),

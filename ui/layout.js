@@ -1,5 +1,4 @@
-const fieldSize = Object.freeze({ width: hostLayout.width, height: hostLayout.height });
-const spacing = Object.freeze({ joined: 0, tight: hostLayout.tight, normal: hostLayout.normal, section: hostLayout.section });
+const { fieldSize, spacing, corners } = host;
 
 function slot({ width, height, grow = false, label }, root) {
   dimensionPx(width, "Slot width");

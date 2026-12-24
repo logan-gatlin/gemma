@@ -229,7 +229,7 @@ pub(crate) fn fader(n: f64, i: usize, scale: f32) -> Div {
 
 fn checkerboard(tint: gpui::Rgba, scale: f32) -> impl IntoElement {
     drawing(scale, move |bounds, scale, pen| {
-        let dark = rgb(0x969fa2).blend(tint);
+        let dark = rgb(CHECKS[1]).blend(tint);
         let cell = size(bounds.size.width / 20., bounds.size.height / 4.);
         for y in 0..4 {
             for x in (y % 2..20).step_by(2) {
@@ -274,7 +274,7 @@ pub(crate) fn sample(
                 .flex_1()
                 .h_full()
                 .rounded(u(CONTROL_RADIUS))
-                .bg(rgb(0xe9ebeb).blend(tint))
+                .bg(rgb(CHECKS[0]).blend(tint))
                 .border(u(1.))
                 .border_color(rgb(0x080e10))
                 .when(tint.a < 1., |swatch| {

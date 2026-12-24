@@ -1,4 +1,5 @@
 import { array, boolean, choice, createSound, instruments, itemOf, lengthOf, literal, number, sound, string, struct, texture, ui, union, vector, withGaps } from "@gemma/core";
+import { example } from "./lists.js";
 
 const numeric = [number(), vector(2), vector(3), vector(4)];
 const countable = [string(), boolean(), texture(), sound(), struct({})];
@@ -41,11 +42,11 @@ function mix(list, way) {
 
 const width = 236, height = 104, edge = 9, base = height - 12, tones = ["#ff8f7d", "#7de39a", "#7db8ff", "#d9b3ff"];
 
-function graph(list, running, way, note) {
+function graph(list, running, way, preview) {
   const { mint } = instruments, count = list?.length;
   return instruments.face(width, height, p => {
     p.well(0, 0, width, height);
-    if (note) return p.note(note);
+    if (!count || !running) return p.note(count ? "Numbers only" : "—");
     const columns = Math.min(109, count), step = (width - 2 * edge) / columns, gap = Math.min(1.5, 0.25 * step);
     const parts = Array.isArray(running.find(value => value !== null)) ? running.find(value => value !== null).length : 0;
     const of = (value, part) => value === null ? null : parts ? value[part] : value;
@@ -79,6 +80,7 @@ function graph(list, running, way, note) {
       const level = instruments.travel(`level:${part}`, y(end), 300, way);
       p.line(edge, level, width - 2, level, (parts ? tones[part] : mint) + "90", 1.2);
     }
+    if (preview) p.veil();
   });
 }
 
@@ -121,14 +123,14 @@ export default {
     return { value, running: withGaps(running) };
   },
   display(context) {
-    const list = context.ports.list.value, value = context.output("value"), running = context.output("running"), { way } = context.config;
-    const note = instruments.nothing(context.ports, "list") ?? (running ? null : "Numbers only");
-    const mixed = value !== null && isSound(value), panel = mixed ? lanes(list) : graph(list, running, way, note);
+    const { way } = context.config, preview = !context.ports.list.connected, list = preview ? example : context.ports.list.value;
+    const { value, running } = preview ? add(example, way) : { value: context.output("value"), running: context.output("running") };
+    const mixed = value !== null && isSound(value), panel = mixed ? lanes(list) : graph(list, running, way, preview);
     const result = instruments.plate(44, p => {
       p.well(0, 0, width, 44);
       if (mixed) p.wave(together(list, way), 12, 22, width - 24, 34, instruments.mint, 2);
       else if (Array.isArray(value)) value.forEach((n, i) => p.number(n, { x: 10 + i * (width - 14) / value.length, y: 22, width: (width - 14) / value.length - 6, size: 15, digits: 5, color: tones[i] }));
-      else p.number(value, { x: 12, y: 22, width: width - 24, size: 24, digits: 10, format: way === "Count" ? "integer" : "default" });
+      else p.number(value, { x: 12, y: 22, width: width - 24, size: 24, digits: 10, format: way === "Count" ? "integer" : "default", color: preview ? instruments.dim : undefined });
     }, width);
     return [
       ui.column([

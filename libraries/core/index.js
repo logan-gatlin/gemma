@@ -36,9 +36,12 @@ export function rgba() {
   return { ...components("r", "g", "b", "a"), color: true };
 }
 
+export function plural(count, thing) {
+  return `${count.toLocaleString("en")} ${thing}${count === 1 ? "" : "s"}`;
+}
+
 export function mustMatch(names, a, b) {
-  if (a.length !== b.length)
-    throw `${names[0]} has ${a.length} ${a.length === 1 ? "item" : "items"}, but ${names[1]} has ${b.length}.`;
+  if (a.length !== b.length) throw `${names[0]} has ${plural(a.length, "item")}, but ${names[1]} has ${b.length.toLocaleString("en")}.`;
 }
 
 export function texture(options = {}) {

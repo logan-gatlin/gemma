@@ -33,12 +33,12 @@ function time(seconds) {
   return hours ? `${hours}:${pair(minutes)}:${rest}` : `${minutes}:${rest}`;
 }
 
-function tape(name, note, fault, file, position, loop) {
+function tape(name, fault, file, position, loop) {
   const { mint, amber, low } = instruments, base = height - 8;
   return instruments.face(width, height, p => {
     p.well(0, 0, width, height);
     if (name) p.text(rim, base, name, file ? mint : low, 11, "start", width - (file ? 126 : 20));
-    if (!file) return void (fault ? instruments.complain(p, fault, width, height - foot) : p.note(note, { y: middle }));
+    if (!file) return void (fault ? instruments.complain(p, fault, width, height - foot) : p.note("—", { y: middle }));
     const length = time(file.seconds), end = width - rim - 11 * instruments.measure("/" + length) - 6, at = around(position, file.seconds, loop);
     p.text(width - rim, base, length, low, 11, "end");
     if (at !== null) {
@@ -82,7 +82,7 @@ export default {
   display(context) {
     const { ports, report, error } = context, path = instruments.sample(context, "path"), loop = instruments.sample(context, "loop") === true;
     const name = path?.split(/[\\/]/).pop(), position = ports.position.connected ? ports.position.value : now();
-    const panel = tape(name, path ? "Reading" : "No sound", error, path ? report : null, position, loop);
+    const panel = tape(name, error, path ? report : null, position, loop);
     return [
       instruments.mount(ui.fixed(width, height, panel), { position: middle }, { sound: middle, length: height - 12 }),
       ui.textLine("path", { hint: "From the project folder" }),

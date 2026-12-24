@@ -598,7 +598,7 @@ impl Surface {
                 if line.range.start == buffer.text.line_start_offset(source_row) {
                     let number = (source_row + 1).to_string();
                     let color = if error {
-                        0xff9b94
+                        RED
                     } else if active {
                         BLUE
                     } else {
@@ -669,7 +669,7 @@ impl Surface {
                     let pos = origin + point(line.x(offset), self.height - px(3.));
                     window.paint_quad(fill(
                         Bounds::new(pos, size(self.font_size * 0.6, px(2.))),
-                        rgb(0xff9b94),
+                        rgb(RED),
                     ));
                 }
                 if active && show_cursor {

@@ -25,14 +25,12 @@ function opacitySlider({ alpha, color, opacity }) {
     const tint = alpha ? gp.hex(color) : "#828b8d";
     draw.rect(end - 3, 10, travel + 6, 19, { radius: 4, fill: gp.linear("#6e7678", "#ffffff") });
     draw.rect(end - 2, 11, travel + 4, 16, { radius: 3, fill: "#161c1d" });
-    draw.rect(end, 13, travel, 12, { fill: alpha ? "#e9ebeb" : "#d1d5d5" });
-    for (let i = 0; i < travel / 6; i++) {
-      draw.rect(end + i * 6, 13 + (i % 2) * 6, 6, 6, { fill: alpha ? "#969fa2" : "#a9b0b1" });
-    }
+    draw.checks(end, 13, travel, 12, 6);
+    if (!alpha) draw.rect(end, 13, travel, 12, { fill: "#d1d5d5a0" });
     draw.rect(end, 13, travel, 12, { fill: gp.linear(tint + "00", tint, 90) });
     for (let i = 0; i <= 10; i++) {
       const x = end + travel * i / 10;
-      line(x, 7, x, i % 5 ? 5 : 2, alpha ? "#424b50" : "#828b8d");
+      line(x, 7, x, i % 5 ? 5 : 2, alpha ? instruments.legend : "#828b8d");
     }
 
     const x = end + opacity * travel;

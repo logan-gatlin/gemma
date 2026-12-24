@@ -42,7 +42,7 @@ function linkage(parent, held, reach) {
       line(x, y, ...at(0, 0.86), color, 2);
       draw.circle(...at(0, 0.86), 2.6, { fill: color });
       p.disc(x, y, 5.2, metal);
-      draw.circle(x, y, 1.6, { fill: "#142326" });
+      draw.circle(x, y, 1.6, { fill: instruments.glass });
     };
     plate(parent, a, instruments.amber, "brass");
     if (held) plate(held, b, instruments.mint, "steel");
