@@ -1,0 +1,265 @@
+use super::{
+    Beat, Id, Sample,
+    desk::{Book, Desk, Files, Span},
+    mixer::{Change, Mixer, Shot},
+};
+use rtrb::{Consumer, Producer, RingBuffer};
+use std::{collections::BTreeMap, sync::Arc};
+
+const CHANGES: usize = 4096;
+const FAR: f64 = 0.1;
+const LOOSE: f64 = 0.005;
+const TIGHT: f64 = 0.0005;
+const SETTLE: f64 = 5.;
+const BEND: f64 = 0.002;
+const MARGIN: f64 = 0.003;
+const HUSH: f64 = 1.;
+
+pub struct Timing {
+    rate: f64,
+    per: f64,
+    lead: f64,
+    glide: f64,
+    last: Option<(u64, f64)>,
+    error: f64,
+    bend: f64,
+}
+
+impl Timing {
+    pub fn new(rate: f64, block: f64, per: f64) -> Self {
+        let glide = per.clamp(0.004 * rate, 0.02 * rate);
+        Self {
+            rate,
+            per,
+            lead: glide + block + MARGIN * rate,
+            glide,
+            last: None,
+            error: 0.,
+            bend: 0.,
+        }
+    }
+
+    pub fn place(&mut self, tick: u64, due: f64) -> Span {
+        let goal = (due + self.lead).round();
+        let (mut from, mut to) = match self.last {
+            Some((last, end)) if tick > last => {
+                let per = self.per * (1. - self.bend);
+                (end, end + (tick - last) as f64 * per)
+            }
+            _ => (goal - self.per, goal),
+        };
+        let error = to - goal;
+        if error.abs() > FAR * self.rate {
+            (from, to) = (goal + from - to, goal);
+            (self.error, self.bend) = (0., 0.);
+        } else {
+            self.error += (error - self.error) * 0.02;
+            let off = self.error.abs() / self.rate;
+            if off > LOOSE || (self.bend != 0. && off > TIGHT) {
+                self.bend = (self.error / self.rate / SETTLE).clamp(-BEND, BEND);
+            } else {
+                self.bend = 0.;
+            }
+        }
+        if self.bend == 0. && self.per.fract() == 0. {
+            to = to.round();
+        }
+        self.last = Some((tick, to));
+        Span {
+            from,
+            to,
+            at: (to - self.glide).max(0.) as u64,
+            end: to.max(0.) as u64,
+        }
+    }
+}
+
+type Taps = Vec<(Id, Option<Consumer<Sample>>)>;
+
+pub struct Live {
+    rate: f64,
+    block: f64,
+    desk: Desk,
+    timing: Timing,
+    changes: Producer<Box<Change>>,
+    spent: Consumer<Box<Change>>,
+    playing: bool,
+    open: bool,
+    begun: bool,
+    pub broken: bool,
+    beaten: f64,
+    shots: u8,
+}
+
+impl Live {
+    pub fn new(rate: u32, block: u32, files: Files) -> (Self, Mixer) {
+        let (changes, incoming) = RingBuffer::new(CHANGES);
+        let (outgoing, spent) = RingBuffer::new(CHANGES);
+        let live = Self {
+            rate: f64::from(rate),
+            block: f64::from(block),
+            desk: Desk::new(rate, files),
+            timing: Timing::new(f64::from(rate), f64::from(block), f64::from(rate) / 120.),
+            changes,
+            spent,
+            playing: false,
+            open: false,
+            begun: false,
+            broken: false,
+            beaten: 0.,
+            shots: 0,
+        };
+        (live, Mixer::new(rate, incoming, outgoing))
+    }
+
+    pub fn files(self) -> Files {
+        self.desk.files
+    }
+
+    fn send(&mut self, change: Change) {
+        while self.spent.pop().is_ok() {}
+        self.broken |= self.changes.push(Box::new(change)).is_err();
+    }
+
+    pub fn play(&mut self, ticks_per_second: f64) {
+        self.timing = Timing::new(self.rate, self.block, self.rate / ticks_per_second);
+        self.playing = true;
+    }
+
+    pub fn pause(&mut self, now: f64) {
+        self.playing = false;
+        self.gate(false, now);
+    }
+
+    fn gate(&mut self, open: bool, now: f64) {
+        if self.open != open {
+            self.open = open;
+            self.send(Change {
+                at: now as u64,
+                open: Some(open),
+                ..Change::default()
+            });
+        }
+    }
+
+    pub fn beat(&mut self, beat: &Beat, book: &Book, due: f64, now: f64) -> Taps {
+        let span = if self.playing {
+            if !self.open {
+                self.timing.last = None;
+            }
+            self.timing.place(beat.tick, due)
+        } else {
+            let per = self.timing.per;
+            Span {
+                from: now - per,
+                to: now,
+                at: now as u64,
+                end: now as u64,
+            }
+        };
+        let mut change = Change::default();
+        if std::mem::replace(&mut self.begun, true) {
+            self.desk.beat(beat, span, &mut change);
+        } else {
+            self.desk.beat(&book.whole(beat.tick), span, &mut change);
+        }
+        self.beaten = now;
+        if self.playing && !self.open {
+            change.open = Some(true);
+            self.open = true;
+        }
+        let taps = self.desk.listen(&mut change);
+        self.send(change);
+        taps
+    }
+
+    pub fn tend(&mut self, now: f64) {
+        if self.playing && now - self.beaten > HUSH * self.rate {
+            self.gate(false, now);
+        }
+        let mut change = Change {
+            at: now as u64,
+            ..Change::default()
+        };
+        self.desk.supply(now, &mut change);
+        if !change.chunks.is_empty() {
+            self.send(change);
+        }
+    }
+
+    pub fn shoot(&mut self, sound: Arc<[Sample]>, now: f64) {
+        self.shots = self.shots.wrapping_add(1);
+        let shot = Shot { sound, at: 0 };
+        self.send(Change {
+            at: now as u64,
+            shot: Some((self.shots, Some(shot))),
+            ..Change::default()
+        });
+    }
+}
+
+pub fn drain(tap: &mut Consumer<Sample>) -> Vec<Sample> {
+    let ready = tap.read_chunk(tap.slots());
+    ready
+        .map(|chunk| chunk.into_iter().collect())
+        .unwrap_or_default()
+}
+
+pub struct Offline {
+    live: Live,
+    mixer: Mixer,
+    per: f64,
+    start: Option<u64>,
+    taps: BTreeMap<Id, Consumer<Sample>>,
+    pub sound: Vec<Sample>,
+}
+
+impl Offline {
+    pub fn new(rate: u32, ticks_per_second: u32) -> Self {
+        let mut files = Files::default();
+        files.patient = true;
+        let (live, mut mixer) = Live::new(rate, 0, files);
+        mixer.open();
+        Self {
+            live,
+            mixer,
+            per: f64::from(rate) / f64::from(ticks_per_second),
+            start: None,
+            taps: BTreeMap::new(),
+            sound: vec![],
+        }
+    }
+
+    pub fn listen(&mut self, beat: &Beat) -> Vec<(Id, Vec<Sample>)> {
+        let start = *self.start.get_or_insert(beat.tick);
+        let to = beat.tick.saturating_sub(start) as f64 * self.per;
+        let from = to - self.per;
+        let glide = self
+            .per
+            .clamp(0.004 * self.live.rate, 0.02 * self.live.rate);
+        let span = Span {
+            from,
+            to,
+            at: (to - glide).max(0.) as u64,
+            end: to as u64,
+        };
+        let mut change = Change::default();
+        self.live.desk.beat(beat, span, &mut change);
+        let taps = self.live.desk.listen(&mut change);
+        self.live.send(change);
+        let frames = span.end.saturating_sub(self.mixer.now());
+        for (id, tap) in taps {
+            match tap {
+                Some(tap) => self.taps.insert(id, tap),
+                None => self.taps.remove(&id),
+            };
+        }
+        let old = self.sound.len();
+        self.sound.resize(old + frames as usize, [0.; 2]);
+        self.mixer.render(&mut self.sound[old..]);
+        self.taps
+            .iter_mut()
+            .map(|(id, tap)| (*id, drain(tap)))
+            .collect()
+    }
+}

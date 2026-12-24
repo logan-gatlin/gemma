@@ -617,13 +617,13 @@ fn a_stateful_node_repeats_nothing_until_its_trigger_changes() {
 #[test]
 fn compiled_graphs_and_single_executions_wait_for_the_result() {
     let lab = Lab::new();
-    let job = "export default { inputs: { n: input(number(), 1) }, outputs: { sound: 'any', n: number() },
+    let job = "export default { inputs: { n: input(number(), 1) }, outputs: { depth: 'any', n: number() },
         async execute({ inputs, signal }) {
             log(inputs.n);
             if (inputs.n < 0) throw Error('negative');
             if (inputs.n === 0) await new Promise(() => {});
             await Bun.sleep(5);
-            return { sound: createAudio({ channels: 1, sampleRate: 1 }, [inputs.n, 2]), n: 2 * inputs.n };
+            return { depth: createTexture({ format: 'r32f', width: 2, height: 1 }, [inputs.n, 2]), n: 2 * inputs.n };
         } }";
     let timed = "export default { outputs: { ms: number() },
         async execute() { await 0; return { ms: performance.now() }; } }";
@@ -636,7 +636,7 @@ fn compiled_graphs_and_single_executions_wait_for_the_result() {
     assert!(run(0).unwrap_err().to_string().contains("timed out"));
     assert_eq!(run(4).unwrap()["n"], 8);
     assert_eq!(
-        engine.read_buffer("job", "sound", None).unwrap(),
+        engine.read_buffer("job", "depth", Some("r32f")).unwrap(),
         samples(4.)
     );
     assert_eq!(lab.log(), "3 -1 0 4 ");
@@ -656,7 +656,7 @@ fn compiled_graphs_and_single_executions_wait_for_the_result() {
         assert_eq!(outputs["timed"]["ms"], ms);
     }
     assert_eq!(
-        graph.read_buffer("job", "sound", None).unwrap(),
+        graph.read_buffer("job", "depth", Some("r32f")).unwrap(),
         samples(5.)
     );
     assert_eq!(lab.log(), "3 -1 0 4 5 5 ");
@@ -1109,7 +1109,7 @@ fn native_output_never_reaches_the_responses() {
             const calm = [answer, shout("line\n"), shout("m12\n"), shout("j part ")];
             const child = Bun.spawnSync(["sh", "-c", "printf 'e part of a child '"], {{ stdio: ["ignore", "inherit", "inherit"] }});
             console.log("console");
-            const big = createAudio({{ channels: 1, sampleRate: 1 }}, new Float32Array(300_000).fill(tick));
+            const big = createTexture({{ format: "r32f", width: 600, height: 500 }}, new Float32Array(300_000).fill(tick));
             return {{ n: tick, calm: [...calm, child.success], big }};
         }} }}"#
     );
@@ -1134,7 +1134,7 @@ fn native_output_never_reaches_the_responses() {
         assert_eq!(main["n"], tick);
         assert_eq!(main["calm"], json!([true, true, true, true, true]));
         assert_eq!(
-            live.graph.read_buffer("main", "big", None).unwrap(),
+            live.graph.read_buffer("main", "big", Some("r32f")).unwrap(),
             MediaBuffer::F32(vec![tick as f32; 300_000])
         );
         assert_eq!(

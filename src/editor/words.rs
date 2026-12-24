@@ -135,7 +135,7 @@ impl Noun {
             Shape::Number => Self::thing("number"),
             Shape::Boolean => Self::either(vec![Self::mass("true"), Self::mass("false")]),
             Shape::String => Self::mass("text"),
-            Shape::Audio { .. } => Self::mass("sound"),
+            Shape::Sound => Self::thing("sound"),
             Shape::Mesh { .. } => Self::thing("mesh"),
             Shape::Texture { texture } => {
                 let picture = Self::thing("image");

@@ -527,23 +527,27 @@ async fn isolated_previews_read_committed_values_without_reexecuting_or_sharing_
 #[tokio::test]
 async fn isolated_previews_preserve_media() {
     let mut engine = editor();
-    engine.register("media", r#"
+    engine
+        .register(
+            "media",
+            r#"
         export default {
-            outputs:{image:texture(), sound:audio(), points:mesh({position:vector(3)})},
+            outputs:{image:texture(), points:mesh({position:vector(3)})},
             execute() {
                 const image = createTexture({width:1,height:1}, [255,0,0,255]);
-                return {image,
-                    sound:createAudio({channels:1,sampleRate:48000},[0.25,-1]),
-                    points:createMesh({position:vector(3)},{position:[1,2,3]})};
+                return {image, points:createMesh({position:vector(3)},{position:[1,2,3]})};
             },
             display({output}) {
                 if (glance(output("image")).data[3] !== 255 ||
-                    readBuffer(output("sound"))[1] !== -1 || readBuffer(output("points"),"position")[2] !== 3)
+                    readBuffer(output("points"),"position")[2] !== 3)
                     throw Error("invalid data");
                 return [ui.readout(ui.output("image"),{label:"Image"})];
             }
         }
-    "#).await.unwrap();
+    "#,
+        )
+        .await
+        .unwrap();
     let mut live = engine.live(&single("media")).unwrap();
     live.advance_to(Duration::ZERO, 1).unwrap();
     let preview =
@@ -566,17 +570,16 @@ async fn large_media_reach_a_card_bit_for_bit_also_after_a_crash() {
         const solid = { position: vector(3), shade: number() };
         const outputs = {
             color: texture(size), gray: texture(size), depth: texture(size),
-            sound: audio(), solid: mesh(solid), none: mesh(plain),
+            solid: mesh(solid), none: mesh(plain),
         };
         const make = seed => ({
             color: createTexture(size, bytes(4 * area, seed)),
             gray: createTexture({ ...size, format: "r8" }, bytes(area, seed + 1)),
             depth: createTexture({ ...size, format: "r32f" }, () => floats(area, seed)),
-            sound: createAudio({ channels: 1, sampleRate: 48000 }, floats(70001, seed)),
             solid: createMesh(solid, { position: floats(90000, seed), shade: floats(30000, seed + 1) }),
             none: createMesh(plain, { position: [] }),
         });
-        const digest = (read, look = readBuffer) => [["color"], ["gray", "r8"], ["depth", "r32f"], ["sound"], ["solid", "position"], ["solid", "shade"], ["none", "position"]]
+        const digest = (read, look = readBuffer) => [["color"], ["gray", "r8"], ["depth", "r32f"], ["solid", "position"], ["solid", "shade"], ["none", "position"]]
             .map(([port, attribute]) => Bun.hash(look(read(port), attribute))).join();
         export default {
             config: { seed: 0, stop: "" }, outputs: { ...outputs, digest: string() },

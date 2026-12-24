@@ -22,14 +22,13 @@ const plural = name => name.replace(/([^aeiou])y$/, "$1ie").replace(/(s|x|ch|sh)
 const thing = name => [(/^[aeiou]/.test(name) ? "an " : "a ") + name, plural(name)];
 const set = name => [name, "sets of " + name];
 const series = (names, word) => names.length > 1 ? `${names.slice(0, -1).join(", ")} ${word} ${names.at(-1)}` : names[0] ?? "";
-const names = { any: ["anything", "values"], number: thing("number"), string: ["text", "text"], boolean: ["true or false", "true or false"] };
+const names = { any: ["anything", "values"], number: thing("number"), sound: thing("sound"), string: ["text", "text"], boolean: ["true or false", "true or false"] };
 
 export function describe(shape, many = 0) {
   if (shape.name) return thing(shape.name)[many];
   if (shape.vector && Number.isInteger(shape.length)) return set(shape.length + (shape.length === 1 ? " number" : " numbers"))[many];
   if (shape.items) return (many ? "lists of " : "a list of ") + describe(shape.items, 1);
   if (shape.texture) return thing("image")[many];
-  if (shape.audio) return "sound";
   if (shape.mesh) return thing("mesh")[many];
   if (shape.fields) return set(series(Object.keys(shape.fields), "and"))[many];
   if (shape.tuple) return set(series(shape.tuple.map(item => describe(item)), "and"))[many];

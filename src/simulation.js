@@ -152,7 +152,8 @@
           (step.def.background && (!compiled || step.def.remembers)) ||
           (delay !== undefined && (step.wired.has(delay) || step.locals[delay] !== 0));
       }
-      this.history = this.demand([], false);
+      this.speakers = plan.values().filter(step => step.def.speaker !== undefined).toArray();
+      this.history = this.demand(this.speakers.map(step => step.id), false);
       this.state = initialState();
       if (prior) this.reuse(prior);
     }
@@ -248,7 +249,8 @@
 
     continuous(groups, samples) {
       return groups.some(group => group.some(({ id, def, timeout, media }) => timeout ? timeout.waiting
-        : def.stateful || !!def.connect || media.timed || !!samples.get(id)?.timed || !!samples.get(id)?.passing));
+        : def.stateful || !!def.connect || media.timed || !!samples.get(id)?.timed || !!samples.get(id)?.passing ||
+          def.speaker !== undefined && samples.get(id)?.value?.[def.speaker] != null));
     }
 
     glance(id) {

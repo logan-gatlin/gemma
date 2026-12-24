@@ -50,8 +50,8 @@ export function texture(options = {}) {
   return { texture: { width: "*", height: "*", ...options } };
 }
 
-export function audio(options = {}) {
-  return { audio: { channels: "*", sampleRate: "*", frames: "*", ...options } };
+export function sound() {
+  return "sound";
 }
 
 export function mesh(attributes) {
@@ -302,7 +302,7 @@ fn toScreen(c: vec3f) -> vec3f {
 const media = () => globalThis[Symbol.for("gemma.media")];
 
 export const createTexture = (...args) => media().createTexture(...args);
-export const createAudio = (...args) => media().createAudio(...args);
+export const createSound = (...args) => media().createSound(...args);
 export const createMesh = (...args) => media().createMesh(...args);
 export const readBuffer = (...args) => media().readBuffer(...args);
 export const glance = (...args) => media().glance(...args);

@@ -1,3 +1,4 @@
+use super::speaker::Speaker;
 use gemma::{LiveGraph, Progress};
 use std::time::{Duration, Instant};
 
@@ -73,6 +74,7 @@ pub(super) struct Playback {
     origin: f64,
     measurement: (Instant, f64),
     slow_since: Option<Instant>,
+    speaker: Speaker,
 }
 
 impl Playback {
@@ -98,6 +100,21 @@ impl Playback {
             origin: 0.,
             measurement: (now, 0.),
             slow_since: None,
+            speaker: Speaker::default(),
+        }
+    }
+
+    fn speak(&mut self, live: &mut LiveGraph) {
+        if !self.held {
+            let (anchor, origin, rate) = (self.anchor, self.origin, self.status.rate);
+            self.speaker.follow(live, &self.status, |time| {
+                let after = Duration::from_secs_f64((time - origin).abs() / rate);
+                if time < origin {
+                    anchor.checked_sub(after).unwrap_or(anchor)
+                } else {
+                    anchor + after
+                }
+            });
         }
     }
 
@@ -230,6 +247,7 @@ impl Playback {
 
     pub fn fault(&mut self, error: String) {
         self.status.running = false;
+        self.speaker.rest();
         self.anchor(Instant::now(), self.progress.time);
         let message = error.lines().next().unwrap_or("Simulation stopped");
         self.status.fault = Some(
@@ -300,6 +318,7 @@ impl Playback {
         if self.progress.tick.is_none() {
             self.advance(live, Duration::ZERO)?;
         }
+        self.speak(live);
         Ok(())
     }
 
@@ -310,6 +329,7 @@ impl Playback {
         let dispatch = Instant::now();
         let progress = live.advance_to(target, 1).map_err(|e| e.to_string())?;
         self.observe(dispatch, progress);
+        self.speak(live);
         Ok(progress.steps > 0 || progress.io_changed)
     }
 
@@ -337,6 +357,7 @@ impl Playback {
             .play_to(target, self.slice)
             .map_err(|e| e.to_string())?;
         self.observe(dispatch, progress);
+        self.speak(live);
         Ok(progress.steps > 0 || progress.io_changed)
     }
 }

@@ -1,6 +1,6 @@
 ((api) => {
   "use strict";
-  const { lists: { isPacked, isHoled, gather, at, matches }, sameValue, sizeOf, emptyOutputs, ticksFor, freezeTree, trace, join } = api;
+  const { lists: { isPacked, isHoled, gather, at, matches }, sameValue, sizeOf, emptyOutputs, ticksFor, freezeTree, trace, join, spot } = api;
   let picks = [];
 
   const plural = n => n + (n === 1 ? " item" : " items");
@@ -84,6 +84,7 @@
         const values = { ...base };
         for (const port of ports) values[port] = at(inputs[port], i);
         const last = keeps && place >= 0 ? old.items[place] : null;
+        spot(depth, ids ? ids[i] : i);
         return { inputs: values, last, state: last?.state ?? null, point: undefined, fault: undefined,
           loose: true, fresh: draft.fresh, signal: draft.signal, report: draft.report, waits: draft.waits };
       }

@@ -5,6 +5,7 @@ pub mod project;
 pub use project::Project;
 mod runtime;
 mod scripts;
+pub mod sound;
 pub use bun::{Ahead, Basis, Interrupt, NumberEntry, Presenter, PreviewFrame, bun_command};
 
 use indexmap::IndexMap;
@@ -42,13 +43,10 @@ pub enum Shape {
     Number,
     Boolean,
     String,
+    Sound,
     #[serde(untagged)]
     Texture {
         texture: Texture,
-    },
-    #[serde(untagged)]
-    Audio {
-        audio: Audio,
     },
     #[serde(untagged)]
     Mesh {
@@ -101,14 +99,6 @@ pub enum Literal {
 pub struct Texture {
     pub width: ArrayLength,
     pub height: ArrayLength,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields, rename_all = "camelCase")]
-pub struct Audio {
-    pub channels: ArrayLength,
-    pub sample_rate: ArrayLength,
-    pub frames: ArrayLength,
 }
 
 pub(crate) type Dimensions = std::collections::BTreeMap<u32, u32>;
@@ -204,11 +194,6 @@ impl Shape {
             ) if port => true,
             (Texture { texture: a }, Texture { texture: b }) => {
                 a.width.accepts(b.width, dims) && a.height.accepts(b.height, dims)
-            }
-            (Audio { audio: a }, Audio { audio: b }) => {
-                a.channels.accepts(b.channels, dims)
-                    && a.sample_rate.accepts(b.sample_rate, dims)
-                    && a.frames.accepts(b.frames, dims)
             }
             (Mesh { mesh: a }, Mesh { mesh: b }) => a.iter_mut().all(|(k, v)| {
                 b.get(k)

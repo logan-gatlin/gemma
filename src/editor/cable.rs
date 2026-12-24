@@ -1,6 +1,6 @@
 mod sound;
 use super::*;
-use sound::{Audio, Click};
+use sound::Click;
 use std::time::{Duration, Instant};
 
 pub(super) const RADIUS: f32 = 3.55;
@@ -447,7 +447,6 @@ pub(super) struct Cables {
     lifting: Option<(Instant, Joint)>,
     incoming: HashMap<Endpoint, Landing>,
     pub returning: Vec<Release>,
-    audio: Audio,
 }
 
 impl Default for Cables {
@@ -461,7 +460,6 @@ impl Default for Cables {
             lifting: None,
             incoming: HashMap::new(),
             returning: vec![],
-            audio: Audio::default(),
         }
     }
 }
@@ -472,7 +470,7 @@ impl Cables {
         if let WireSource::Move(wire) = source {
             self.lifting = Some((now, self.joint(&wire.to)));
             self.incoming.remove(&wire.to);
-            self.audio.play(Click::Release);
+            Click::Release.play();
         } else if let WireSource::EmptyInput(to) = source {
             self.input_pickups
                 .insert(to.clone(), Pickup::new(now, false, pointer));
@@ -606,7 +604,7 @@ impl Cables {
             age < INSERT + TURN
         });
         if click {
-            self.audio.play(Click::Seat);
+            Click::Seat.play();
         }
         self.returning.retain_mut(|r| {
             if now >= r.clear_at
@@ -1020,7 +1018,7 @@ impl Editor {
             });
         }
         if detached {
-            self.cables.audio.play(Click::Release);
+            Click::Release.play();
         }
         for (to, _) in destinations {
             let occupied = before().any(|w| &w.to == to);

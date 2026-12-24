@@ -1,0 +1,454 @@
+use super::{
+    Beat, Offline, Pass, Sample, Tone, Voice,
+    desk::{Book, Files},
+    edits::edits,
+    live::Live,
+    mixer::Mixer,
+};
+use std::{
+    f64::consts::TAU,
+    io::Cursor,
+    path::{Path, PathBuf},
+};
+
+const RATE: u32 = 48_000;
+const TICK: u64 = 400;
+const BLOCK: usize = 256;
+
+fn wav(path: &Path, rate: u32, frames: usize, sound: impl Fn(usize) -> Sample) -> PathBuf {
+    let bytes = frames as u32 * 8;
+    let mut file = b"RIFF".to_vec();
+    file.extend((bytes + 36).to_le_bytes());
+    file.extend(b"WAVEfmt ");
+    file.extend(16_u32.to_le_bytes());
+    file.extend(3_u16.to_le_bytes());
+    file.extend(2_u16.to_le_bytes());
+    file.extend(rate.to_le_bytes());
+    file.extend((rate * 8).to_le_bytes());
+    file.extend(8_u16.to_le_bytes());
+    file.extend(32_u16.to_le_bytes());
+    file.extend(b"data");
+    file.extend(bytes.to_le_bytes());
+    for i in 0..frames {
+        file.extend(sound(i).iter().flat_map(|s| s.to_le_bytes()));
+    }
+    std::fs::write(path, file).unwrap();
+    path.to_owned()
+}
+
+fn count(i: usize) -> Sample {
+    [((i % 65_536) as f32 + 1.) / 65_536., -0.25]
+}
+
+fn sine(hz: f64, i: usize) -> f32 {
+    (TAU * hz * i as f64 / f64::from(RATE)).sin() as f32
+}
+
+struct Rig {
+    live: Live,
+    mixer: Mixer,
+    book: Book,
+    out: Vec<Sample>,
+    clock: f64,
+}
+
+impl Rig {
+    fn new() -> Self {
+        let mut files = Files::default();
+        files.patient = true;
+        let (mut live, mixer) = Live::new(RATE, BLOCK as u32, files);
+        live.play(120.);
+        Self {
+            live,
+            mixer,
+            book: Book::default(),
+            out: vec![],
+            clock: 0.,
+        }
+    }
+
+    fn until(&mut self, frame: f64) {
+        while self.out.len() as f64 <= frame {
+            let mut block = [[0.; 2]; BLOCK];
+            allocations::forbid(|| self.mixer.render(&mut block));
+            self.out.extend(block);
+            self.live.tend(self.out.len() as f64);
+        }
+        self.clock = self.clock.max(frame);
+    }
+
+    fn beat(&mut self, beat: Beat, arrives: f64) {
+        self.until(arrives);
+        self.book.note(&beat);
+        let due = (beat.tick * TICK) as f64;
+        self.live.beat(&beat, &self.book, due, self.clock);
+    }
+}
+
+mod allocations {
+    use std::{
+        alloc::{GlobalAlloc, Layout, System},
+        cell::Cell,
+    };
+
+    struct Watched;
+
+    thread_local! {
+        static FORBIDDEN: Cell<bool> = const { Cell::new(false) };
+        static BROKEN: Cell<usize> = const { Cell::new(0) };
+    }
+
+    fn note() {
+        if FORBIDDEN.get() {
+            BROKEN.set(BROKEN.get() + 1);
+        }
+    }
+
+    unsafe impl GlobalAlloc for Watched {
+        unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+            note();
+            unsafe { System.alloc(layout) }
+        }
+        unsafe fn dealloc(&self, at: *mut u8, layout: Layout) {
+            note();
+            unsafe { System.dealloc(at, layout) }
+        }
+    }
+
+    #[global_allocator]
+    static WATCHED: Watched = Watched;
+
+    pub fn forbid(work: impl FnOnce()) {
+        FORBIDDEN.set(true);
+        work();
+        FORBIDDEN.set(false);
+        assert_eq!(BROKEN.replace(0), 0, "the audio thread touched the heap");
+    }
+}
+
+fn clip(file: &Path) -> Voice {
+    Voice::Clip {
+        file: file.to_owned(),
+    }
+}
+
+fn start(tick: u64, voices: Vec<(u32, Voice, Vec<f64>)>, heard: u32) -> Beat {
+    Beat {
+        tick,
+        set: voices
+            .into_iter()
+            .map(|(id, voice, numbers)| (id, voice, numbers.into_iter().map(Some).collect()))
+            .collect(),
+        heard: Some(vec![heard]),
+        ..Beat::default()
+    }
+}
+
+fn turn(tick: u64, turns: &[(u32, usize, f64)]) -> Beat {
+    Beat {
+        tick,
+        turn: turns.iter().map(|&(id, i, v)| (id, i, Some(v))).collect(),
+        ..Beat::default()
+    }
+}
+
+fn late(tick: u64) -> f64 {
+    let noise = (tick.wrapping_mul(2_654_435_761) >> 7) % 1000;
+    (tick * TICK) as f64 + noise as f64 * 0.3
+}
+
+fn bend(sound: &[Sample]) -> f32 {
+    sound
+        .windows(3)
+        .map(|w| (w[2][0] - 2. * w[1][0] + w[0][0]).abs())
+        .fold(0., f32::max)
+}
+
+#[test]
+fn a_clip_plays_every_sample_once_through_uneven_ticks_and_a_stall() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = wav(&dir.path().join("count.wav"), RATE, 200_000, count);
+    let mut rig = Rig::new();
+    for tick in 0..400 {
+        let at = tick as f64 / 120.;
+        let beat = match tick {
+            0 => start(0, vec![(1, clip(&file), vec![at])], 1),
+            _ => turn(tick, &[(1, 0, at)]),
+        };
+        let stalled = (100..136).contains(&tick);
+        let arrives = if stalled {
+            136. * 400. + tick as f64
+        } else {
+            late(tick)
+        };
+        rig.beat(beat, arrives);
+    }
+    let first = rig.out.iter().position(|s| s[1] != 0.).unwrap();
+    assert!((400..1400).contains(&first), "{first}");
+    for (i, sample) in rig.out[first..first + 150_000].iter().enumerate() {
+        assert_eq!(*sample, count(i), "sample {i}");
+    }
+}
+
+#[test]
+fn a_volume_that_ticks_turn_makes_no_steps() {
+    let mut rig = Rig::new();
+    let volume = |tick: u64| 0.5 + 0.5 * (tick as f64 / 120. * TAU * 2.).sin();
+    for tick in 0..600 {
+        let beat = match tick {
+            0 => start(
+                0,
+                vec![
+                    (1, Voice::Tone { tone: Tone::Sine }, vec![440.]),
+                    (2, Voice::Mix { from: vec![1] }, vec![volume(0)]),
+                ],
+                2,
+            ),
+            _ => turn(tick, &[(2, 0, volume(tick))]),
+        };
+        rig.beat(beat, late(tick));
+    }
+    let steady = (TAU * 440. / f64::from(RATE)).powi(2) as f32;
+    let worst = bend(&rig.out[2_000..200_000]);
+    assert!(worst < steady * 1.1, "{worst} against {steady}");
+}
+
+#[test]
+fn a_tone_keeps_its_phase_when_the_piece_around_it_changes() {
+    let tone = |hz| (Voice::Tone { tone: Tone::Sine }, vec![hz]);
+    let play = |edit: bool| {
+        let mut rig = Rig::new();
+        for tick in 0..240 {
+            let mut beat = match tick {
+                0 => {
+                    let (voice, hz) = tone(330.);
+                    let mix = Voice::Mix { from: vec![1] };
+                    start(0, vec![(1, voice, hz), (2, mix, vec![1.])], 2)
+                }
+                _ => turn(tick, &[]),
+            };
+            if edit && tick == 100 {
+                let (voice, hz) = tone(5000.);
+                let mix = Voice::Mix { from: vec![3, 1] };
+                beat = start(tick, vec![(3, voice, hz), (2, mix, vec![0., 1.])], 2);
+            }
+            if edit && tick == 180 {
+                let mix = Voice::Mix { from: vec![1] };
+                beat = start(tick, vec![(2, mix, vec![1.])], 2);
+                beat.drop = vec![3];
+            }
+            rig.beat(beat, late(tick));
+        }
+        rig.out
+    };
+    let (plain, edited) = (play(false), play(true));
+    let gap = plain.iter().zip(&edited).map(|(a, b)| (a[0] - b[0]).abs());
+    assert!(gap.fold(0., f32::max) < 1e-6);
+}
+
+#[test]
+fn an_edit_fades_in_and_out() {
+    let mut rig = Rig::new();
+    let tone = |tone, hz| (Voice::Tone { tone }, vec![hz]);
+    for tick in 0..240 {
+        let low = tone(Tone::Sine, 110.);
+        let beat = match tick {
+            0 => start(0, vec![(1, low.0, low.1)], 1),
+            60 => {
+                let filter = Voice::Filter {
+                    pass: Pass::Low,
+                    from: [1],
+                };
+                start(60, vec![(2, filter, vec![4000., 0.7])], 2)
+            }
+            120 => start(120, vec![], 1),
+            180 => Beat {
+                tick: 180,
+                heard: Some(vec![]),
+                drop: vec![1, 2],
+                ..Beat::default()
+            },
+            _ => turn(tick, &[]),
+        };
+        rig.beat(beat, late(tick));
+    }
+    let worst = bend(&rig.out);
+    assert!(worst < 0.005, "{worst}");
+    assert!(rig.out[182 * 400 + 1400..].iter().all(|s| s[0] == 0.));
+}
+
+#[test]
+fn a_loop_and_a_new_start_are_exact() {
+    let dir = tempfile::tempdir().unwrap();
+    let length = 30_100;
+    let file = wav(&dir.path().join("count.wav"), RATE, length, count);
+    let seconds = length as f64 / f64::from(RATE);
+    let mut rig = Rig::new();
+    let restart = 400;
+    for tick in 0..600_u64 {
+        let at = if tick < restart {
+            tick as f64 / 120. % seconds
+        } else {
+            (tick - restart) as f64 / 120.
+        };
+        let beat = match tick {
+            0 => start(0, vec![(1, clip(&file), vec![at])], 1),
+            _ => turn(tick, &[(1, 0, at)]),
+        };
+        rig.beat(beat, late(tick));
+    }
+    let first = rig.out.iter().position(|s| s[1] != 0.).unwrap();
+    let leap = (restart * TICK) as usize;
+    for i in 0..leap {
+        assert_eq!(rig.out[first + i], count(i % length), "sample {i}");
+    }
+    for i in 300..20_000 {
+        assert_eq!(
+            rig.out[first + leap + i],
+            count(i),
+            "sample {i} of the new start"
+        );
+    }
+}
+
+#[test]
+fn a_film_gets_the_sound_that_was_heard() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = wav(&dir.path().join("tune.wav"), 44_100, 90_000, |i| {
+        [sine(500., i) * 0.5, sine(900., i) * 0.5]
+    });
+    let beats = |tick: u64| {
+        let numbers = [
+            (1, 0, tick as f64 / 120. * 1.3),
+            (2, 0, 800. + 700. * (tick as f64 / 17.).sin()),
+        ];
+        if tick > 0 {
+            return turn(tick, &numbers);
+        }
+        let filter = Voice::Filter {
+            pass: Pass::Low,
+            from: [1],
+        };
+        let echo = Voice::Echo {
+            room: 1.,
+            from: [2],
+        };
+        let mix = Voice::Mix { from: vec![2, 3] };
+        start(
+            0,
+            vec![
+                (1, clip(&file), vec![numbers[0].2]),
+                (2, filter, vec![numbers[1].2, 2.]),
+                (3, echo, vec![0.11, 0.4]),
+                (4, mix, vec![0.6, 0.4]),
+            ],
+            4,
+        )
+    };
+    let mut rig = Rig::new();
+    let mut film = Offline::new(RATE, 120);
+    for tick in 0..240 {
+        rig.beat(
+            beats(tick),
+            (tick * TICK) as f64 + (late(tick) % 400.) * 0.4,
+        );
+        film.listen(&beats(tick));
+    }
+    let sound = film.sound;
+    assert_eq!(sound.len() as u64, 239 * TICK);
+    let first = |sound: &[Sample]| sound.iter().position(|s| s[0].abs() > 1e-3).unwrap();
+    let shift = first(&rig.out) - first(&sound);
+    let gap = sound
+        .iter()
+        .zip(&rig.out[shift..])
+        .map(|(a, b)| (a[0] - b[0]).abs());
+    let worst = gap.fold(0., f32::max);
+    assert!(worst < 1e-4, "{worst}");
+}
+
+#[test]
+fn a_file_that_skips_its_first_frames_says_so() {
+    fn boxed(kind: &[u8; 4], inside: &[u8]) -> Vec<u8> {
+        let size = (inside.len() as u32 + 8).to_be_bytes();
+        [&size, &kind[..], inside].concat()
+    }
+    let words = |words: &[i32]| -> Vec<u8> { words.iter().flat_map(|n| n.to_be_bytes()).collect() };
+    let about = |kind: &[u8; 4]| boxed(b"hdlr", &[&words(&[0, 0]), &kind[..]].concat());
+    let track = |kind: &[u8; 4], list: &[i32]| {
+        let times = boxed(b"mdhd", &words(&[0, 0, 0, 44_100, 0]));
+        let media = boxed(b"mdia", &[times, about(kind)].concat());
+        let edits = boxed(b"edts", &boxed(b"elst", &words(list)));
+        boxed(b"trak", &[edits, media].concat())
+    };
+    let one = 1 << 16;
+    let movie = [
+        boxed(b"mvhd", &words(&[0, 0, 0, 1000, 0])),
+        track(b"vide", &[0, 1, 9000, 0, one]),
+        track(b"soun", &[0, 2, 500, -1, one, 2000, 1024, one]),
+    ];
+    let file = [
+        boxed(b"ftyp", b"M4A "),
+        boxed(b"mdat", &[0; 99]),
+        boxed(b"moov", &movie.concat()),
+    ];
+    let found = edits(&mut Cursor::new(file.concat())).unwrap();
+    assert_eq!(found.length, 2.5);
+    assert_eq!(found.skip, 1024. / 44_100. - 0.5);
+    assert!(edits(&mut Cursor::new(b"RIFF and so on".to_vec())).is_none());
+}
+
+#[test]
+fn another_speed_keeps_the_sound_clean() {
+    let dir = tempfile::tempdir().unwrap();
+    let hz = 1000.;
+    let file = wav(&dir.path().join("sine.wav"), 44_100, 200_000, |i| {
+        [(TAU * hz * i as f64 / 44_100.).sin() as f32; 2]
+    });
+    let mut film = Offline::new(RATE, 120);
+    for tick in 0..240 {
+        let at = tick as f64 / 120.;
+        let beat = match tick {
+            0 => start(0, vec![(1, clip(&file), vec![at])], 1),
+            _ => turn(tick, &[(1, 0, at)]),
+        };
+        film.listen(&beat);
+    }
+    let sound = film.sound;
+    let error = (1_000..90_000)
+        .map(|i| (f64::from(sound[i][0]) - (TAU * hz * i as f64 / f64::from(RATE)).sin()).powi(2))
+        .sum::<f64>()
+        / 89_000.;
+    let noise = 10. * (error / 0.5).log10();
+    assert!(noise < -85., "{noise} dB");
+}
+
+#[test]
+fn a_volume_beyond_all_numbers_is_gone_once_it_is_turned_down() {
+    let mut rig = Rig::new();
+    for tick in 0..240 {
+        let beat = match tick {
+            0 => {
+                let mut voices = vec![(1, Voice::Tone { tone: Tone::Sine }, vec![330.])];
+                for id in 2..8 {
+                    voices.push((id, Voice::Mix { from: vec![id - 1] }, vec![1e300]));
+                }
+                let pass = Pass::Low;
+                voices.push((8, Voice::Filter { pass, from: [7] }, vec![4000., 0.7]));
+                let echo = Voice::Echo {
+                    room: 0.2,
+                    from: [8],
+                };
+                voices.push((9, echo, vec![0.1, 0.]));
+                start(0, voices, 9)
+            }
+            60 => turn(60, &[2, 3, 4, 5, 6, 7].map(|id| (id, 0, 1.))),
+            _ => turn(tick, &[]),
+        };
+        rig.beat(beat, late(tick));
+    }
+    assert!(rig.out.iter().flatten().all(|value| value.is_finite()));
+    let peak = rig.out[60_000..]
+        .iter()
+        .fold(0_f32, |p, s| p.max(s[0].abs()));
+    assert!((0.9..1.1).contains(&peak), "{peak}");
+}

@@ -467,9 +467,9 @@ impl Bun {
         )
     }
 
-    fn call(&mut self, bytes: &[u8]) -> Result<Response, String> {
+    fn call(&mut self, bytes: &[u8], blocks: &[&[u8]]) -> Result<Response, String> {
         loop {
-            let result = self.attempt(bytes);
+            let result = self.attempt(bytes, blocks);
             let Some(("live", plan)) = &self.plan else {
                 return result;
             };
@@ -481,7 +481,7 @@ impl Bun {
         }
     }
 
-    fn attempt(&mut self, bytes: &[u8]) -> Result<Response, String> {
+    fn attempt(&mut self, bytes: &[u8], blocks: &[&[u8]]) -> Result<Response, String> {
         let dead = {
             let mut state = self.interrupt.0.0.lock().unwrap();
             if state.cancelled {
@@ -498,14 +498,23 @@ impl Bun {
             self.stop();
             return Err(error);
         }
-        self.forward(bytes)
+        self.forward_blocks(bytes, blocks)
     }
 
     pub fn request(&mut self, request: &Value) -> Result<Response, String> {
+        self.request_with(request, &[])
+    }
+
+    pub fn request_with(
+        &mut self,
+        request: &Value,
+        blocks: &[Vec<u8>],
+    ) -> Result<Response, String> {
         let op = request[0].as_str().unwrap();
         let mut bytes = serde_json::to_vec(request).map_err(|e| e.to_string())?;
         bytes.push(b'\n');
-        let result = self.call(&bytes)?;
+        let blocks: Vec<_> = blocks.iter().map(Vec::as_slice).collect();
+        let result = self.call(&bytes, &blocks)?;
         match op {
             "init" | "register" => Arc::make_mut(&mut self.setup).push(Arc::new(bytes)),
             "installUi" => {
@@ -538,7 +547,7 @@ impl Bun {
             .filter(|(installed, _)| *installed == operation && operation == "live")
             .map(|(_, plan)| plan.clone());
         let plan = Plan::new(steps, hz, previous.as_deref());
-        self.call(&plan.request(operation, previous.as_deref()))?;
+        self.call(&plan.request(operation, previous.as_deref()), &[])?;
         self.samples.forget(&plan);
         self.stuck.retain(|stuck| plan.has(&stuck.step));
         self.plan = Some((operation, Arc::new(plan)));

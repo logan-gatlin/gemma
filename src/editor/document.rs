@@ -909,7 +909,7 @@ mod tests {
             export default {
                 inputs: () => ({
                     image: texture({width:N}),
-                    sound: audio({channels:N}),
+                    depth: texture({width:N}),
                     points: mesh({position:vector(3)}),
                     samples: vector(N)
                 }),
@@ -924,7 +924,7 @@ mod tests {
         let target = doc.add("inspect").unwrap();
         let samples = &doc.live.interfaces()[&target].inputs["samples"];
         assert_eq!(words::kind(samples), "list of numbers");
-        for name in ["image", "sound", "points"] {
+        for name in ["image", "depth", "points"] {
             doc.connect(port(&source, name), port(&target, name))
                 .unwrap();
         }

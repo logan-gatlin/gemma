@@ -92,6 +92,7 @@
 
   return Object.freeze({
     wall,
+    note: simulated,
     outside: fn => outside.run(true, fn),
     enter(at, rate) {
       tick = at;

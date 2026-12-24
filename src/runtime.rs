@@ -15,7 +15,11 @@ use serde::de::DeserializeOwned;
 use serde_json::json;
 use thiserror::Error;
 
-use crate::{Config, Endpoint, Graph, GraphError, Interface, Node, Values, graph::Step};
+use crate::{
+    Config, Endpoint, Graph, GraphError, Interface, Node, Values,
+    graph::Step,
+    sound::{self, Beat},
+};
 
 #[derive(Debug, Error)]
 pub enum Error {
@@ -607,6 +611,8 @@ impl Engine {
             idle_requests: None,
             simulation_hz: graph.simulation_hz,
             shows_clock: Arc::default(),
+            beats: vec![],
+            ears: Default::default(),
         })
     }
 
@@ -647,6 +653,15 @@ pub struct LiveGraph {
     idle_requests: Option<Vec<String>>,
     simulation_hz: u32,
     shows_clock: Arc<AtomicBool>,
+    beats: Vec<Beat>,
+    ears: (u32, Vec<(sound::Id, Vec<sound::Sample>)>),
+}
+
+#[derive(serde::Deserialize)]
+struct Advance {
+    #[serde(flatten)]
+    progress: Progress,
+    beats: Vec<Beat>,
 }
 
 #[derive(Clone, Copy, Debug, Default, serde::Deserialize)]
@@ -880,22 +895,44 @@ impl LiveGraph {
 
     pub fn play_to(&mut self, target: Duration, slice: Duration) -> Result<Progress, Error> {
         self.idle_requests = None;
-        let result = self
-            .engine
-            .request(json!([
-                "play",
-                target.as_secs_f64(),
-                slice.as_secs_f64() * 1000.,
-                self.shows_clock()
-            ]))
-            .map_err(Error::Execution)?;
-        self.progress(result)
+        let (target, slice) = (target.as_secs_f64(), slice.as_secs_f64() * 1000.);
+        let mut request = json!(["play", target, slice, self.shows_clock()]);
+        let (rate, ears) = std::mem::take(&mut self.ears);
+        let (ids, blocks): (Vec<_>, Vec<_>) = ears.into_iter().unzip();
+        if !ids.is_empty()
+            && let Some(request) = request.as_array_mut()
+        {
+            request.push(json!([rate, ids]));
+        }
+        let blocks: Vec<Vec<u8>> = blocks
+            .iter()
+            .map(|block| {
+                block
+                    .as_flattened()
+                    .iter()
+                    .flat_map(|s| s.to_ne_bytes())
+                    .collect()
+            })
+            .collect();
+        let runtime = &mut self.engine.runtime;
+        let result = runtime.request_with(&request, &blocks);
+        self.progress(result.map_err(Error::Execution)?)
+    }
+
+    pub fn beats(&mut self) -> Vec<Beat> {
+        std::mem::take(&mut self.beats)
+    }
+
+    pub fn hear(&mut self, rate: u32, ears: Vec<(sound::Id, Vec<sound::Sample>)>) {
+        self.ears = (rate, ears);
     }
 
     fn progress(&mut self, result: Response) -> Result<Progress, Error> {
+        let Advance { progress, beats } = decode(result)?;
+        self.beats.extend(beats);
         Ok(Progress {
             restarted: std::mem::take(&mut self.engine.runtime.restarted),
-            ..decode(result)?
+            ..progress
         })
     }
 

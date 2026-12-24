@@ -2,8 +2,8 @@ import { any, array, input, instruments, isList, number, ui } from "@gemma/core"
 import { track } from "./track.js";
 
 const longest = 60, most = 1000;
-const media = shape => shape !== null && typeof shape === "object" &&
-  (["texture", "audio", "mesh"].some(kind => Object.hasOwn(shape, kind)) || Object.values(shape).some(media));
+const media = shape => shape === "sound" || shape !== null && typeof shape === "object" && !Object.hasOwn(shape, "literal") &&
+  (["texture", "mesh"].some(kind => Object.hasOwn(shape, kind)) || Object.values(shape).some(media));
 
 function between(a, b, part) {
   if (typeof a === "number" && typeof b === "number") {

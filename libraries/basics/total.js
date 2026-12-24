@@ -1,7 +1,7 @@
-import { array, audio, boolean, choice, instruments, itemOf, lengthOf, literal, number, string, struct, texture, ui, union, vector, withGaps } from "@gemma/core";
+import { array, boolean, choice, instruments, itemOf, lengthOf, literal, number, sound, string, struct, texture, ui, union, vector, withGaps } from "@gemma/core";
 
 const numeric = [number(), vector(2), vector(3), vector(4)];
-const countable = [string(), boolean(), texture(), audio(), struct({})];
+const countable = [string(), boolean(), texture(), sound(), struct({})];
 
 const ways = {
   Sum: (a, b) => a + b,

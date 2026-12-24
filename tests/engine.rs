@@ -2372,10 +2372,10 @@ async fn wire_samples_preserve_null_and_bound_large_values() {
             "values",
             r#"
         export default {
-          outputs: () => ({ empty: number(), text: string(), list: vector(), sound: audio() }),
+          outputs: () => ({ empty: number(), text: string(), list: vector(), sound: sound() }),
           execute: () => ({
             empty: null, text: "one\ntwo", list: Array.from({length:1000}, (_,i) => i),
-            sound: createAudio({channels:2, sampleRate:48000}, [0,1,0,1])
+            sound: createSound('tone', {tone:'sine', frequency:440})
           })
         }"#,
         )
@@ -2387,7 +2387,7 @@ async fn wire_samples_preserve_null_and_bound_large_values() {
         ("empty", "null"),
         ("text", r#""one\ntwo""#),
         ("list", "[0, 1, 2, 3, 4, 5, … +994]"),
-        ("sound", "2ch · 48000 Hz · 2 frames"),
+        ("sound", "sound"),
     ] {
         let output = gemma::Endpoint {
             node: "n".into(),

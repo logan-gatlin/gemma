@@ -23,6 +23,7 @@ mod project_preview;
 mod projects;
 mod pull;
 mod sources;
+mod speaker;
 mod stash;
 mod surface;
 mod view;
@@ -427,6 +428,7 @@ impl Editor {
         cx.on_app_quit(|this, _| {
             this.drag = None;
             this.cursor = Default::default();
+            gemma::sound::end();
             async {}
         })
         .detach();

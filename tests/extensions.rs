@@ -112,24 +112,23 @@ async fn packed_resources_use_immutable_handles_and_explicit_readback() {
     let mut e = engine(
         include_str!("fixtures/media.js"),
         r#"export default {
-        inputs:()=>({image:texture(),sound:audio({channels:2}),points:mesh({position:vector(3)})}),
-        outputs:({ shapes: {sound, image, points} })=>({sound,image,points}),
-        execute({ inputs: {image,sound,points} }){
+        inputs:()=>({image:texture(),depth:texture(),points:mesh({position:vector(3)})}),
+        outputs:({ shapes: {depth, image, points} })=>({depth,image,points}),
+        execute({ inputs: {image,depth,points} }){
           if(!Object.isFrozen(image.texture)) throw Error("mutable");
           readBuffer(image).fill(0);
-          if(readBuffer(image)[0]!==255 || readBuffer(sound)[3]!==-1 || readBuffer(points,"position")[3]!==1) throw Error("bad media");
-          return {image,sound,points};
+          if(readBuffer(image)[0]!==255 || readBuffer(depth,'r32f')[3]!==-1 || readBuffer(points,"position")[3]!==1) throw Error("bad media");
+          return {image,depth,points};
         }
     }"#,
     ).await;
-    let g = graph(&[("image", "image"), ("sound", "sound"), ("points", "points")]);
+    let g = graph(&[("image", "image"), ("depth", "depth"), ("points", "points")]);
     let mut plan = e.compile(&g).unwrap();
     let results = plan.run().unwrap();
     assert_eq!(results["s"], results["t"]);
     assert_eq!(results["t"]["points"]["vertices"], 2);
-    assert_eq!(results["t"]["sound"]["audio"]["frames"], 2);
     assert_eq!(
-        plan.read_buffer("t", "sound", None).unwrap(),
+        plan.read_buffer("t", "depth", Some("r32f")).unwrap(),
         MediaBuffer::F32(vec![0., 0.25, 0.5, -1.])
     );
     assert_eq!(
@@ -153,7 +152,6 @@ async fn packed_resources_use_immutable_handles_and_explicit_readback() {
 async fn incompatible_or_forged_resources_are_rejected() {
     for (port, spec) in [
         ("points", "mesh({position:vector(2)})"),
-        ("sound", "audio({channels:1})"),
         ("image", "texture({width:3})"),
     ] {
         let mut e = engine(
@@ -183,10 +181,9 @@ async fn incompatible_or_forged_resources_are_rejected() {
             "createTexture({format:'r32f',width:1,height:1},[NaN])",
         ),
         (
-            "audio({channels:2})",
-            "createAudio({channels:1,sampleRate:1},[0])",
+            "texture({width:2})",
+            "createTexture({width:1,height:1},[0,0,0,0])",
         ),
-        ("audio()", "createAudio({channels:2,sampleRate:1},[1])"),
         (
             "mesh({x:number()})",
             "createMesh({x:number(),y:number()},{x:[1,2],y:[0]})",
@@ -259,7 +256,7 @@ async fn a_picture_on_demand_is_drawn_once_and_only_for_a_reader() {
             globalThis.drawn = [];
             const late = (name, draw) => createTexture({ width: 2, height: 1 }, () => { drawn.push(name); return draw(); });
             export default {
-                outputs: { fine: texture(), either: union(audio(), texture()), short: texture(), flaky: texture(), depth: texture(), invalid: texture() },
+                outputs: { fine: texture(), either: union(mesh({ x: number() }), texture()), short: texture(), flaky: texture(), depth: texture(), invalid: texture() },
                 execute() {
                     const fine = late("fine", () => globalThis.source = new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8]));
                     return {
@@ -349,7 +346,7 @@ async fn a_mesh_on_demand_is_built_once_and_only_for_a_reader() {
             globalThis.built = [];
             const late = (name, columns) => createMesh({ x: number(), at: vector(2) }, () => { built.push(name); return columns(); }, 2);
             export default {
-                outputs: { fine: mesh({ x: number() }), either: union(audio(), mesh({ x: number() })), short: mesh({ x: number() }), missing: mesh({ x: number() }), invalid: mesh({ x: number() }) },
+                outputs: { fine: mesh({ x: number() }), either: union(texture(), mesh({ x: number() })), short: mesh({ x: number() }), missing: mesh({ x: number() }), invalid: mesh({ x: number() }) },
                 execute() {
                     const fine = late("fine", () => ({ x: globalThis.source = new Float32Array([1, 2]), at: [3, 4, 5, 6] }));
                     return {
@@ -480,7 +477,7 @@ async fn a_mesh_of_another_mesh_never_has_to_catch_up_and_takes_up_room_in_a_del
 async fn dynamic_refinement_cannot_change_channels_or_discard_equality() {
     for out in [
         "d ? vector() : vector(n)",
-        "audio({channels:d ? 1 : 2})",
+        "texture({width:d ? 1 : 2})",
         "mesh({x:vector(d ? 3 : 2)})",
     ] {
         let mut e = engine(
@@ -588,14 +585,14 @@ async fn failed_runs_and_dropped_plans_release_readback() {
 async fn shared_texture_keeps_independent_union_witnesses() {
     let mut e = engine(
         r#"export default {
-            outputs: () => ({ a: union(texture(), audio()), b: union(audio(), texture()) }),
+            outputs: () => ({ a: union(texture(), mesh({x: number()})), b: union(mesh({x: number()}), texture()) }),
             execute() {
                 const image = createTexture({width: 1, height: 1}, new Uint8Array(4));
                 return { a: image, b: image };
             }
         }"#,
         r#"const N = dimension();
-        const media = union(audio(), texture({width: N}));
+        const media = union(mesh({x: number()}), texture({width: N}));
         export default {
             inputs: () => ({ a: media, b: media }),
             outputs: () => ({ sample: vector(N) }),
@@ -607,49 +604,4 @@ async fn shared_texture_keeps_independent_union_witnesses() {
     let result = plan.run().unwrap();
     assert_eq!(result["s"]["a"], result["s"]["b"]);
     assert_eq!(result["t"]["sample"], json!([0]));
-}
-
-#[tokio::test]
-async fn a_100_hz_graph_filters_full_rate_stereo_audio_in_one_block_per_tick() {
-    let mut e = engine(
-        r#"export default {
-            stateful:true, outputs:{sound:audio()},
-            execute({tick,simulationHz}) {
-                const channels = 2, sampleRate = 48000;
-                const samples = Float32Array.from({length:channels * sampleRate / simulationHz},
-                    (_,i) => (i % 2 ? -1 : 1) * (i + tick) / 1024);
-                return {sound:createAudio({channels,sampleRate},samples)};
-            }
-        }"#,
-        r#"export default {
-            stateful:true,inputs:{sound:audio()},outputs:{filtered:audio(),blocks:number()},
-            execute({inputs:{sound},previous}) {
-                const {channels,sampleRate} = sound.audio;
-                const data = readBuffer(sound).map(x=>x*0.5);
-                return {filtered:createAudio({channels,sampleRate},data),
-                    blocks:(previous?.outputs.blocks ?? 0)+1};
-            }
-        }"#,
-    )
-    .await;
-    let mut g = graph(&[("sound", "sound")]);
-    g.simulation_hz = 100;
-    let mut plan = e.compile(&g).unwrap();
-    for tick in [0, 1, 5, 1] {
-        let r = plan
-            .run_at(std::time::Duration::from_millis(tick * 10))
-            .unwrap();
-        assert_eq!(r["t"]["blocks"], tick + 1);
-        assert_eq!(
-            r["t"]["filtered"]["audio"],
-            json!({"channels":2,"sampleRate":48000,"frames":480})
-        );
-        let expected = (0..960)
-            .map(|i| (if i % 2 == 0 { 1. } else { -1. }) * (i + tick) as f32 / 2048.)
-            .collect();
-        assert_eq!(
-            plan.read_buffer("t", "filtered", None).unwrap(),
-            MediaBuffer::F32(expected)
-        );
-    }
 }

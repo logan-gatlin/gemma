@@ -1,8 +1,8 @@
 (({
   simulation: makeScheduler, io: makeIO, background: makeBackground, items: makeItems, pictures: makePictures,
-  lists, watch, api, defaultHz, probe, clocks, spawn,
+  sound: makeSound, lists, watch, api, defaultHz, probe, clocks, spawn,
 }) => {
-  const { audio, color, isDimension, isList, light, literal, mesh, struct, texture, tuple, ui, vector } = api;
+  const { color, isDimension, isList, light, literal, mesh, struct, texture, tuple, ui, vector } = api;
   const definitions = new Map();
   let lastDefinition;
   let toolkit, editorUi = false;
@@ -173,6 +173,7 @@
     return !timeout.waiting || clocks.wall() < timeout.until;
   }
 
+  const sound = makeSound({ fail }), { isSound } = sound;
   const buffers = new WeakMap();
   let nextResource = 0;
   function resource(spec, data, extra = {}) {
@@ -201,19 +202,14 @@
       if (!Object.keys(mesh).length) fail(path, "expected mesh attributes");
       return { mesh };
     }
-    const key = Object.hasOwn(value, "texture") ? "texture" : "audio";
-    exactKeys(value, [key], path);
-    const options = record(value[key], path);
-    const fields =
-      key === "texture" ? ["width", "height"] : ["channels", "sampleRate", "frames"];
-    exactKeys(options, fields, path);
-    for (const field of fields) {
+    exactKeys(value, ["texture"], path);
+    const options = record(value.texture, path);
+    exactKeys(options, ["width", "height"], path);
+    for (const field of ["width", "height"]) {
       const v = options[field];
-      if (v !== "*" && !isDimension(v)) {
-        extent(v, path + "." + field, field === "frames" ? 0 : 1);
-      }
+      if (v !== "*" && !isDimension(v)) extent(v, path + "." + field, 1);
     }
-    return { [key]: { ...options } };
+    return { texture: { ...options } };
   }
 
   function packed(value, Type, path) {
@@ -265,15 +261,6 @@
     const data = packed(samples, Type, "texture");
     pictures.grow(data.byteLength);
     return resource(spec, data);
-  }
-
-  function createAudio({ channels, sampleRate, ...rest }, samples) {
-    extent(channels, "channels", 1);
-    extent(sampleRate, "sampleRate", 1);
-    const data = packed(samples, Float32Array, "audio");
-    const frames = extent(data.length / channels, "frames");
-    exactKeys(rest, [], "audio");
-    return resource(audio({ channels, sampleRate, frames }), data);
   }
 
   function createMesh(attributes, columns, vertices) {
@@ -343,10 +330,8 @@
     const data = buffers.get(handle);
     if (!data) fail("resource", "expected a live resource handle");
     if (handle.texture) return pictures.read(handle, attribute ?? "rgba8");
-    if (handle.mesh && !Object.hasOwn(handle.mesh, attribute)) fail("mesh", "expected an attribute name");
-    if (!handle.mesh && attribute != null) fail("resource", "sound has no attributes");
-    const samples = data instanceof Undrawn ? data.read() : data;
-    return handle.mesh ? samples[attribute] : samples;
+    if (!Object.hasOwn(handle.mesh, attribute)) fail("mesh", "expected an attribute name");
+    return (data instanceof Undrawn ? data.read() : data)[attribute];
   }
 
   function readBuffer(handle, attribute) {
@@ -391,6 +376,7 @@
     const places = new Map(known.map((item, place) => [item, BigInt(place)])), media = [];
     const copy = item => {
       if (item === null || typeof item !== "object") return item;
+      if (isSound(item)) fail("sound", "a node that runs in the background cannot take a sound");
       if (!places.has(item)) {
         if (Array.isArray(item)) return item.map(copy);
         if (!buffers.has(item) && !lists.isPacked(item))
@@ -418,8 +404,8 @@
 
   Object.defineProperty(globalThis, Symbol.for("gemma.media"), {
     value: Object.freeze({
-      createTexture, createAudio, createMesh, readBuffer, glance: (handle, format) => pictures.glance(handle, format), print: bytes => new Print(bytes), mediaError,
-      equalValues: sameValue, withGaps: lists.mark,
+      createTexture, createMesh, readBuffer, glance: (handle, format) => pictures.glance(handle, format), print: bytes => new Print(bytes), mediaError,
+      equalValues: sameValue, withGaps: lists.mark, createSound: sound.create,
       get card() { return pictures.card; },
     }),
   });
@@ -619,7 +605,7 @@
 
   const definitionKeys = [
     "name", "description", "tags", "icon", "accent", "housing", "config", "inputs", "outputs", "labels",
-    "validate", "display", "actions", "execute", "connect", "stateful", "retainOnDisconnect", "delay", "pixels", "all", "events", "when",
+    "validate", "display", "actions", "execute", "connect", "stateful", "retainOnDisconnect", "delay", "pixels", "all", "events", "speaker", "when",
   ];
 
   function checkKey(key) {
@@ -786,6 +772,7 @@
       pixels = typeof layout === "function" && layout !== defaultDisplay,
       all = [],
       events = [],
+      speaker,
       when = {},
     } = definition;
     if (typeof name !== "string" || !name.trim()) fail("name", "expected a non-empty string");
@@ -805,6 +792,7 @@
       fail("pixels", "expected a boolean or a list of ports");
     if (!Array.isArray(all) || !all.every(port => typeof port === "string")) fail("all", "expected a list of ports");
     if (!Array.isArray(events) || !events.every(port => typeof port === "string")) fail("events", "expected a list of outputs");
+    if (speaker !== undefined && typeof speaker !== "string") fail("speaker", "expected the name of an output with a sound");
     if (events.length && connect === undefined) fail("events", "only a node with connect receives events");
     if (Object.hasOwn(definition, "execute") && typeof definition.execute !== "function")
       fail("execute", "expected a function");
@@ -856,7 +844,7 @@
     }
     const config = validate(saved);
     definitions.set(kind, {
-      config, inputs, outputs, execute, connect, validate, display, actions, accent, delay, pixels, all, events, locals, when: uses,
+      config, inputs, outputs, execute, connect, validate, display, actions, accent, delay, pixels, all, events, speaker, locals, when: uses,
       labels: labelsOf(labels),
       background, request, stateful: stateful && !background, remembers: stateful,
     });
@@ -903,7 +891,7 @@
   }
 
   function shape(value, path, field = false, ancestors) {
-    if (["number", "boolean", "string", "any"].includes(value)) return value;
+    if (["number", "boolean", "string", "sound", "any"].includes(value)) return value;
     if (typeof value === "string") fail(path, `unknown shape "${value}"`);
     if (typeof value === "function") fail(path, "expected a shape. Did you mean " + value.name + "()?");
     record(value, path);
@@ -922,7 +910,7 @@
   }
 
   function compositeShape(value, path, field, ancestors) {
-    if (["texture", "audio", "mesh"].some((k) => Object.hasOwn(value, k)))
+    if (["texture", "mesh"].some((k) => Object.hasOwn(value, k)))
       return mediaShape(value, path, ancestors);
     if (Object.hasOwn(value, "fields")) {
       exactKeys(value, ["fields", ...naming(value, path)], path);
@@ -1128,16 +1116,9 @@
         ),
       };
     }
-    if (spec.texture || spec.audio) {
-      const key = spec.texture ? "texture" : "audio";
-      return {
-        [key]: Object.fromEntries(
-          Object.entries(spec[key]).map(([k, v]) => [
-            k,
-            transform(v, declared?.[key]?.[k]),
-          ]),
-        ),
-      };
+    if (spec.texture) {
+      const { width, height } = spec.texture, known = declared?.texture;
+      return { texture: { width: transform(width, known?.width), height: transform(height, known?.height) } };
     }
     return listShape(spec, transform(spec.length, declared?.length), mapLengths(spec.items, transform, declared?.items));
   }
@@ -1193,7 +1174,7 @@
 
   function hasLength(spec, test) {
     if (typeof spec === "string") return false;
-    if (spec.texture || spec.audio) return Object.values(spec.texture ?? spec.audio).some(test);
+    if (spec.texture) return Object.values(spec.texture).some(test);
     if (spec.optional) return hasLength(spec.optional, test);
     if (spec.items) return test(spec.length) || hasLength(spec.items, test);
     const members = spec.union ?? spec.tuple ?? (spec.fields && Object.values(spec.fields));
@@ -1205,7 +1186,7 @@
   }
 
   function mediaMatches(spec, value, path, dims) {
-    const key = spec.texture ? "texture" : spec.audio ? "audio" : "mesh";
+    const key = spec.texture ? "texture" : "mesh";
     if (!buffers.has(value) || !value[key]) fail(path, "expected a live " + key + " handle");
     for (const [k, expected] of Object.entries(spec[key])) {
       const actual = value[key][k];
@@ -1228,16 +1209,15 @@
     if (!variable(spec)) return spec;
     values = values.filter((value) => value != null);
     if (!values.length) return spec;
-    if (spec.texture || spec.audio) {
-      const key = spec.texture ? "texture" : "audio";
-      const refined = { ...spec[key] };
+    if (spec.texture) {
+      const refined = { ...spec.texture };
       for (const [field, token] of Object.entries(refined)) {
         if (token !== "*" && !isDimension(token)) continue;
-        const sizes = values.map((v) => v[key][field]);
+        const sizes = values.map((v) => v.texture[field]);
         for (const n of sizes) bindLength(token, n, dims, field);
         if (sizes.every((n) => n === sizes[0])) refined[field] = sizes[0];
       }
-      return { [key]: refined };
+      return { texture: refined };
     }
     if (spec.optional) return { optional: specialize(spec.optional, values, dims) };
     if (spec.union) {
@@ -1251,7 +1231,6 @@
               if (buffers.has(value))
                 return (
                   (other.texture && value.texture) ||
-                  (other.audio && value.audio) ||
                   (other.mesh && value.mesh)
                 );
               return typeof value === "object" && other.fields;
@@ -1310,11 +1289,10 @@
     if (Object.hasOwn(expected, "literal") && expected.literal === actual.literal) return;
     if (expected.mesh && actual.mesh) {
       checkRefinement({ fields: expected.mesh }, { fields: actual.mesh }, path, dims);
-    } else if ((expected.texture && actual.texture) || (expected.audio && actual.audio)) {
-      const key = expected.texture ? "texture" : "audio";
-      for (const [k, v] of Object.entries(expected[key]))
-        if (!refinesLength(v, actual[key][k], dims, path))
-          fail(path, "incompatible " + key + "." + k);
+    } else if (expected.texture && actual.texture) {
+      for (const [k, v] of Object.entries(expected.texture))
+        if (!refinesLength(v, actual.texture[k], dims, path))
+          fail(path, "incompatible texture." + k);
     } else if (expected.optional && actual.optional) {
       checkRefinement(expected.optional, actual.optional, path + ".optional", dims);
     } else if ((expected.tuple && actual.tuple) || (expected.union && actual.union)) {
@@ -1366,13 +1344,14 @@
   }
 
   function valueShape(value) {
+    if (isSound(value)) return "sound";
     if (Array.isArray(value)) return tuple(...value.map(valueShape));
     if (value && typeof value === "object") return struct(mapRecord(value, "value", valueShape));
     return literal(value);
   }
 
   function matches(spec, value) {
-    return typeof value === spec && (spec !== "number" || Number.isFinite(value));
+    return spec === "sound" ? isSound(value) : typeof value === spec && (spec !== "number" || Number.isFinite(value));
   }
 
   const types = new Map(), known = new WeakMap(), lasting = Symbol("lasting");
@@ -1399,12 +1378,12 @@
     if (value === 0) value = 0;
     if (matches(spec, value) || spec[lasting] && known.get(value) === spec) return value;
     if (spec === "any") {
-      if (buffers.has(value) || lists.isPacked(value) || lists.isHoled(value) || lists.isNested(value)) return value;
+      if (whole(value) || lists.isHoled(value) || lists.isNested(value)) return value;
       return freezeTree(snapshot(value, path));
     }
     if (typeof spec === "string")
       fail(path, `expected ${spec}, got ${typeof value === "number" ? value : typeof value}`);
-    if (spec.texture || spec.audio || spec.mesh) return mediaMatches(spec, value, path, dims);
+    if (spec.texture || spec.mesh) return mediaMatches(spec, value, path, dims);
     if (Object.hasOwn(spec, "literal")) {
       if (value !== spec.literal) fail(path, "expected literal " + JSON.stringify(spec.literal));
       return value;
@@ -1532,6 +1511,12 @@
     },
     every: {
       get hasOutput() { return name => Object.hasOwn(this[OUTPUTS], name); },
+      get listen() {
+        return value => {
+          clocks.note();
+          return sound.listen(value, this[CLOCK].tick);
+        };
+      },
     },
     background: {
       get signal() { return this[DRAFT].signal; },
@@ -1600,6 +1585,7 @@
 
   function runNode({ id, def, Context }, inputs, outputs, clock, dims, previous = null, draft = {}) {
     let value;
+    sound.begin();
     try {
       value = def.execute(Object.freeze(new Context(inputs, outputs, clock, previous, draft)));
     } catch (error) {
@@ -1840,6 +1826,7 @@
     }
     enter(step, raw, { clock });
     step.media.last = watch.node;
+    if (!step.def.background) sound.enter(step.id);
     clocks.enter(tick, clock.simulationHz);
     try {
       if (delay !== undefined && !spread) delayTicks = ticksFor(inputs[delay], clock.simulationHz);
@@ -1873,12 +1860,13 @@
         error: timeout?.error ?? trace(error), timeout, passing };
     } finally {
       if (probe.on) probe.add("execute", step.id, start);
+      sound.leave();
       leave(null);
     }
   }
 
   const pictures = makePictures({ lists, light, buffers, Undrawn, trace, fail });
-  const items = makeItems({ lists, sameValue, sizeOf: value => sizeOf(value, true), emptyOutputs, ticksFor, freezeTree, trace, join: joinComponents });
+  const items = makeItems({ lists, sameValue, sizeOf: value => sizeOf(value, true), emptyOutputs, ticksFor, freezeTree, trace, join: joinComponents, spot: sound.spot });
   const Simulation = makeScheduler({
     evaluate, resolveValues, sameValue, emptyOutputs, items, each, holds: step => io.holds(step), begin(clock) { moment = clock; }, tidy,
   });
@@ -1920,7 +1908,7 @@
   }
 
   const received = (step, value) => step.spread?.length && !step.def.connect ? items.receive(step, value) : Object.freeze(checkedOutputs(step.id, step.def, step.outputs, value, { ...step.dimensions }));
-  const whole = value => buffers.has(value) || lists.isPacked(value);
+  const whole = value => buffers.has(value) || isSound(value) || lists.isPacked(value);
   const io = makeIO({ lists, sameValue, sizeOf, emptyOutputs, trace, whole, outside: clocks.outside, wall: clocks.wall, outputs: received });
 
   function standalone(kind, config, given, draft) {
@@ -1960,6 +1948,11 @@
     return runNode({ id: kind, def: instance, Context: contextOf(kind, instance, settings, shapes, declared, outputs) }, inputs, outputs, clock, dims, null, draft);
   }
 
+  function sounds({ tick, samples }) {
+    const beat = sound.collect(tick, live.speakers, samples);
+    return beat ? [beat] : [];
+  }
+
   const background = makeBackground({
     io, clocks, probe, sameValue, emptyOutputs, freezeTree, trace, callbackError, pack, unpack, spawn, each, pictures,
     outputs: received,
@@ -1976,14 +1969,11 @@
       return JSON.stringify(text);
     }
     if (value === null || typeof value !== "object") return String(value);
+    if (isSound(value)) return "sound";
     if (buffers.has(value)) {
       if (value.texture) {
         const { width, height } = value.texture;
         return width + " × " + height;
-      }
-      if (value.audio) {
-        const { channels, sampleRate, frames } = value.audio;
-        return channels + "ch · " + sampleRate + " Hz · " + frames + " frames";
       }
       return value.vertices + " vertices";
     }
@@ -2064,7 +2054,7 @@
       const { handle, width, height, format, data, error, note = error } = value;
       return [handle, data ? [width, height, format, bytes(data)] : null, note, !!error];
     }
-    const samples = data => value.mesh ? Object.fromEntries(Object.entries(data).map(([k,v]) => [k,bytes(v)])) : bytes(data);
+    const samples = data => Object.fromEntries(Object.entries(data).map(([k,v]) => [k,bytes(v)]));
     const data = buffers.get(value);
     if (data instanceof Undrawn) {
       if (!read) return [value, null, unread(pixels)];
@@ -2314,7 +2304,7 @@
         const [width, high, format, s] = data ?? [], view = data && { width, height: high, format, data: format === "r32f" ? floats(s) : bytes(s) };
         handle.resourceId = -number;
         buffers.set(handle, new pictures.Seen(view, height, rgba));
-      } else buffers.set(handle, data === null ? new Undrawn(() => fail(handle.mesh ? "mesh" : "audio", height), 0)
+      } else buffers.set(handle, data === null ? new Undrawn(() => fail("mesh", height), 0)
         : handle.mesh ? Object.fromEntries(Object.entries(data).map(([k,v]) => [k,floats(v)])) : floats(data));
       shown.media.set(number, freezeTree(handle));
     }
@@ -2978,28 +2968,33 @@
         }
         live = new Simulation(live.plan, live.hz);
         background.sync(live.plan);
+        sound.reset();
         published.clear();
         exposed.clear();
         return;
       case "advance": {
         exposed.clear();
         const batch = background.advance(live, arg, config);
-        const result = JSON.stringify(batch.progress);
+        const beats = batch.progress.steps ? sounds(batch.state) : [];
+        const result = JSON.stringify({ ...batch.progress, beats });
         live.state = batch.state;
         return result;
       }
       case "play": {
         exposed.clear();
         const end = clocks.wall() + config;
+        if (dimensions) sound.receive(...dimensions, declaredInputs);
         let steps = 0, io_changed = false;
+        const beats = [];
         for (;;) {
           const batch = background.advance(live, arg, { limit: 1, awake: values });
           live.state = batch.state;
           const { progress } = batch;
           steps += progress.steps;
+          if (progress.steps) beats.push(...sounds(batch.state));
           io_changed ||= !!progress.io_changed;
           if (progress.reached || progress.listening || clocks.wall() >= end)
-            return JSON.stringify({ ...progress, steps, io_changed });
+            return JSON.stringify({ ...progress, steps, io_changed, beats });
         }
       }
       case "compile":

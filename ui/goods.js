@@ -19,7 +19,7 @@ function goods() {
 
   function thing(value, shape = "any") {
     const holds = ({ fields }) => fields && Object.keys(fields).every(key => fields[key].optional || Object.hasOwn(value, key));
-    const name = value.texture ? "image" : value.mesh ? "mesh" : value.audio ? "sound" : core().members(shape).find(holds)?.name ?? "value";
+    const name = value.texture ? "image" : value.mesh ? "mesh" : value.sound ? "sound" : core().members(shape).find(holds)?.name ?? "value";
     return name[0].toUpperCase() + name.slice(1);
   }
 
