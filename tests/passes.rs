@@ -100,6 +100,26 @@ const TORN: &str = "
 const EMPTY: &str =
     "export default { outputs: { image: texture() }, execute: () => ({ image: null }) };";
 
+const LINE: &str = "
+    import { blur } from 'ROOT/libraries/graphics/blur.js';
+    export default {
+        outputs: { radii: array(number()) },
+        execute() {
+            const width = 601, height = 32, middle = 300;
+            const line = createTexture({ width, height }, Uint8Array.from({ length: 4 * width * height }, (_, i) => (i >> 2) % width === middle ? 255 : 0));
+            const radii = [2, 6, 40, 130].map(radius => {
+                const soft = readBuffer(blur(line, [radius, radius]), 'rgba16f');
+                let sum = 0, spread = 0;
+                for (let x = 0; x < width; x++) {
+                    sum += soft[4 * x + 3];
+                    spread += soft[4 * x + 3] * (x - middle) ** 2;
+                }
+                return 2 * Math.sqrt(spread / sum);
+            });
+            return { radii };
+        },
+    };";
+
 async fn library() -> Option<Engine> {
     let mut engine = Engine::new().unwrap();
     for (kind, source) in [
@@ -201,6 +221,23 @@ async fn a_pass_keeps_the_depth_of_its_picture_and_reads_gray_as_gray() {
     assert_eq!(read("half"), [102, 102, 102, 255]);
     assert_eq!(read("near"), [102, 102, 102, 255]);
     assert_eq!(read("low"), [51, 51, 51, 255]);
+}
+
+#[tokio::test]
+async fn a_blur_is_as_wide_as_its_radius_however_small_its_copies() {
+    let Some(mut engine) = library().await else {
+        return;
+    };
+    let source = LINE.replace("ROOT", env!("CARGO_MANIFEST_DIR"));
+    engine.register("line", source).await.unwrap();
+    let nodes = graph(json!([{"id": "line", "kind": "line"}]), &[]);
+    let mut live = engine.live(&nodes).unwrap();
+    live.step().unwrap();
+    live.refresh(&["line".into()]).unwrap();
+    let radii: Vec<f64> = serde_json::from_value(live.results()["line"]["radii"].clone()).unwrap();
+    for (radius, wanted) in radii.iter().zip([2., 6., 40., 130.]) {
+        assert!((radius / wanted - 1.).abs() < 0.01, "{radii:?}");
+    }
 }
 
 #[tokio::test]

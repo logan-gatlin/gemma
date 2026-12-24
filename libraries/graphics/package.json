@@ -32,6 +32,8 @@
       "image-pass": "./image-pass.js",
       "frame-pass": "./frame-pass.js",
       "tone-map": "./tone-map.js",
+      "blur": "./blur.js",
+      "levels": "./levels.js",
       "shape": "./shape.js",
       "path": "./path.js",
       "paint": "./paint.js",

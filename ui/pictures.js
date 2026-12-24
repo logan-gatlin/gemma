@@ -18,7 +18,7 @@ function pictures() {
     picture.texture.width + " × " + picture.texture.height;
 
   function picturePanel(picture, note, {
-    width = size.width, height = size.height, name, sized = false, fault = picture && globalThis[Symbol.for("gemma.core")].mediaError(picture),
+    width = size.width, height = size.height, name, sized = false, paint, grips = [], fault = picture && globalThis[Symbol.for("gemma.core")].mediaError(picture),
   } = {}) {
     const { low, mint, dim } = instruments, room = height - (sized ? foot : 0), base = height - 7.5;
     return ui.fixed(width, height, instruments.face(width, height, p => {
@@ -28,7 +28,8 @@ function pictures() {
       else p.text(width / 2, room / 2 + 5, note, note === "—" ? dim : low, 13, "middle", width - 16);
       if (name) p.text(10, base, name, picture ? mint : low, 11, "start", width - (picture ? 90 : 20));
       if (sized && picture) p.text(width - 10, base, extent(picture), low, 11, "end");
-    }));
+      if (!fault) paint?.(p);
+    }).children(fault ? [] : grips));
   }
 
   return { picturePanel, extent };
