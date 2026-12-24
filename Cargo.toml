@@ -20,7 +20,7 @@ naga = { version = "31", features = ["wgsl-in"] }
 regex = "1"
 resvg = { version = "0.51", default-features = false, features = ["memmap-fonts", "system-fonts", "text"] }
 rodio = { version = "0.23", default-features = false, features = ["playback", "hound"] }
-rust-embed = { version = "8", features = ["debug-embed"] }
+rust-embed = { version = "8", features = ["debug-embed", "include-exclude"] }
 semver = "1"
 sha2 = "0.11"
 serde = { version = "1", features = ["derive", "rc"] }

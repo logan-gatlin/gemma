@@ -1,0 +1,16 @@
+[
+  "primitives.js",
+  "layout.js",
+  "numbers.js",
+  "theme.js",
+  "materials.js",
+  "scopes.js",
+  "curves.js",
+  "relays.js",
+  "meters.js",
+  "pictures.js",
+  "goods.js",
+  "instruments.js",
+  "controls.js",
+  "charts.js"
+]

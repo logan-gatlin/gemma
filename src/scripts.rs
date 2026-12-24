@@ -1,0 +1,185 @@
+use crate::project::libraries;
+use std::{
+    borrow::Cow,
+    collections::BTreeMap,
+    path::{Path, PathBuf},
+    sync::LazyLock,
+};
+
+pub type Code = BTreeMap<PathBuf, Vec<u8>>;
+type Texts = BTreeMap<String, String>;
+
+const ORDER: &str = "ui/order.json";
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Scripts {
+    pub engine: Texts,
+    pub libraries: Option<PathBuf>,
+    pub apart: bool,
+}
+
+impl Scripts {
+    pub fn embedded() -> Self {
+        Self {
+            engine: Kit::shipped().engine.clone(),
+            libraries: libraries().map(Path::to_owned),
+            apart: false,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct Kit {
+    pub engine: Texts,
+    pub prelude: String,
+    toolkit: Texts,
+    order: Vec<String>,
+}
+
+fn stem(path: &Path, folder: &str) -> Option<String> {
+    let script = path.parent() == Some(Path::new(folder)) && path.extension()? == "js";
+    script.then(|| path.file_stem().unwrap().to_string_lossy().into_owned())
+}
+
+impl Kit {
+    pub fn shipped() -> &'static Self {
+        static SHIPPED: LazyLock<Kit> = LazyLock::new(|| {
+            Kit::parse(&shipped::code()).unwrap_or_else(|error| panic!("{error}"))
+        });
+        &SHIPPED
+    }
+
+    pub fn of(code: &Code) -> Result<Self, String> {
+        let mut kit = Self::parse(code)?;
+        let shipped = Self::shipped();
+        if !code.contains_key(Path::new(ORDER)) {
+            kit.toolkit.clone_from(&shipped.toolkit);
+            kit.order.clone_from(&shipped.order);
+        }
+        if !kit.engine.contains_key("core") {
+            let core = shipped.engine["core"].clone();
+            kit.engine.insert("core".into(), core);
+        }
+        if !code.contains_key(Path::new("src/prelude.js")) {
+            kit.prelude.clone_from(&shipped.prelude);
+        }
+        Ok(kit)
+    }
+
+    fn parse(code: &Code) -> Result<Self, String> {
+        let mut kit = Self::default();
+        for (path, bytes) in code {
+            let read = || {
+                let text = std::str::from_utf8(bytes);
+                text.map(str::to_owned)
+                    .map_err(|e| format!("{}: {e}", path.display()))
+            };
+            if path == Path::new(ORDER) {
+                kit.order = serde_json::from_slice(bytes).map_err(|e| format!("{ORDER}: {e}"))?;
+            } else if path == Path::new("libraries/core/index.js") {
+                kit.engine.insert("core".into(), read()?);
+            } else if path == Path::new("src/prelude.js") {
+                kit.prelude = read()?;
+            } else if let Some(name) = stem(path, "src") {
+                kit.engine.insert(name, read()?);
+            } else if let Some(name) = stem(path, "ui") {
+                kit.toolkit.insert(format!("{name}.js"), read()?);
+            }
+        }
+        Ok(kit)
+    }
+
+    pub fn ui(&self, mut own: Texts) -> String {
+        use crate::ui_metrics::*;
+        let mut source = format!(
+            "const hostLayout = Object.freeze({{width:{FIELD}, height:{CONTROL_HEIGHT}, \
+             tight:{TIGHT_GAP}, normal:{GAP}, section:{SECTION_GAP}}});\n"
+        );
+        let mut append = |name: &str, body: &str| {
+            source.push_str("// @gemma-ui ");
+            source.push_str(&name.replace(['\r', '\n'], " "));
+            source.push('\n');
+            source.push_str(body);
+            source.push('\n');
+        };
+        let new = self
+            .toolkit
+            .keys()
+            .filter(|name| !self.order.contains(name));
+        for name in self.order.iter().chain(new) {
+            let own = own.remove(name).map(Cow::Owned);
+            let shipped = || self.toolkit.get(name).map(|body| Cow::Borrowed(&**body));
+            if let Some(body) = own.or_else(shipped) {
+                append(name, &body);
+            }
+        }
+        for (name, body) in own {
+            append(&name, &body);
+        }
+        source
+    }
+}
+
+pub fn ui_source(own: Texts) -> String {
+    Kit::shipped().ui(own)
+}
+
+pub fn embedded_prelude() -> &'static str {
+    &Kit::shipped().prelude
+}
+
+pub fn embedded_ui() -> String {
+    ui_source(BTreeMap::new())
+}
+
+#[cfg(debug_assertions)]
+mod shipped {
+    use super::Code;
+    use std::{fs, path::Path};
+
+    pub fn code() -> Code {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let mut code = Code::new();
+        for folder in ["src", "ui", "libraries/core"] {
+            let entries = fs::read_dir(root.join(folder)).into_iter().flatten();
+            for path in entries.flatten().map(|entry| entry.path()) {
+                if path
+                    .extension()
+                    .is_some_and(|kind| kind == "js" || kind == "json")
+                    && let Ok(bytes) = fs::read(&path)
+                {
+                    code.insert(path.strip_prefix(root).unwrap().to_owned(), bytes);
+                }
+            }
+        }
+        code
+    }
+}
+
+#[cfg(not(debug_assertions))]
+mod shipped {
+    use super::{Code, PathBuf};
+    use rust_embed::RustEmbed;
+
+    #[derive(RustEmbed)]
+    #[folder = "src/"]
+    #[prefix = "src/"]
+    #[include = "*.js"]
+    struct Engine;
+
+    #[derive(RustEmbed)]
+    #[folder = "ui/"]
+    #[prefix = "ui/"]
+    struct Toolkit;
+
+    pub fn code() -> Code {
+        let files = (Engine::iter().map(|name| (Engine::get(&name), name)))
+            .chain(Toolkit::iter().map(|name| (Toolkit::get(&name), name)));
+        let files =
+            files.filter_map(|(file, name)| Some((PathBuf::from(&*name), file?.data.into_owned())));
+        let mut code: Code = files.collect();
+        let core = include_bytes!("../libraries/core/index.js");
+        code.insert("libraries/core/index.js".into(), core.into());
+        code
+    }
+}

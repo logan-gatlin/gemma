@@ -774,7 +774,12 @@ impl Editor {
             let reason = self.worker.project_warning.clone()?;
             Some(("Project folder not found", reason))
         };
-        let (title, error) = self.worker.code_trouble().or_else(project)?;
+        let outdated = || {
+            let reason = "Gemma has a new version. It runs after a restart.";
+            (self.worker.snapshot.outdated).then(|| ("Restart Gemma", reason.into()))
+        };
+        let trouble = self.worker.code_trouble().or_else(outdated);
+        let (title, error) = trouble.or_else(project)?;
         let first = error.lines().next().unwrap_or_default();
         Some((title, first.to_owned()))
     }

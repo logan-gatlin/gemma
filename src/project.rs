@@ -25,6 +25,7 @@ pub fn libraries() -> Option<&'static Path> {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Project {
     pub root: PathBuf,
+    pub libraries: Option<PathBuf>,
     pub packages: BTreeMap<String, Package>,
     pub labels: BTreeMap<String, Label>,
     pub workspaces: BTreeMap<String, PathBuf>,
@@ -200,11 +201,13 @@ fn members(root: &Path, manifest: &Value, used: &mut BTreeSet<PathBuf>) -> BTree
 
 impl Project {
     pub fn open(dir: impl AsRef<Path>) -> Result<Self, String> {
-        Self::open_tracked(dir, None, &mut BTreeSet::new())
+        Self::open_tracked(dir, libraries(), false, None, &mut BTreeSet::new())
     }
 
     pub fn open_tracked(
         dir: impl AsRef<Path>,
+        libraries: Option<&Path>,
+        apart: bool,
         last: Option<&Self>,
         used: &mut BTreeSet<PathBuf>,
     ) -> Result<Self, String> {
@@ -215,12 +218,13 @@ impl Project {
         })?;
         let mut project = Self {
             root: root.clone(),
+            libraries: libraries.map(Path::to_owned),
             manifests: last.map(|last| last.manifests.clone()).unwrap_or_default(),
             ..Self::default()
         };
         let file = root.join("package.json");
         used.insert(file.clone());
-        let read = file.exists().then(|| project.manifest(&file, used));
+        let read = (!apart && file.exists()).then(|| project.manifest(&file, used));
         let data = read.flatten().unwrap_or_default();
         project.dependencies = dependencies(&data, &["dependencies"]);
         for path in members(&root, &data, used) {
@@ -356,11 +360,11 @@ impl Project {
     }
 
     fn add_built_in(&mut self, used: &mut BTreeSet<PathBuf>) {
-        let Some(folder) = libraries() else {
+        let Some(folder) = self.libraries.clone() else {
             return;
         };
         let mut found = vec![];
-        let mut files = BTreeSet::from([folder.to_owned()]);
+        let mut files = BTreeSet::from([folder.clone()]);
         for entry in fs::read_dir(folder).into_iter().flatten().flatten() {
             let dir = entry.path();
             let file = dir.join("package.json");

@@ -1,4 +1,7 @@
-((makeScheduler, makeIO, makeBackground, makeItems, lists, makePictures, watch, api, defaultHz, probe, clocks, spawn) => {
+(({
+  simulation: makeScheduler, io: makeIO, background: makeBackground, items: makeItems, pictures: makePictures,
+  lists, watch, api, defaultHz, probe, clocks, spawn,
+}) => {
   const { audio, isDimension, isList, literal, mesh, struct, texture, tuple, ui, vector } = api;
   const definitions = new Map();
   let lastDefinition;

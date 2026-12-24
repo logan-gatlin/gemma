@@ -344,7 +344,7 @@ impl Catalog {
             let dir = package.map_or(&project.root, |p| &p.dir);
             entries.push((path.as_path(), entry.source.as_ref(), dir.as_path()));
         }
-        imports(&project.root, &entries, true)
+        imports(&project.root, &entries, true, project.libraries.as_deref())
     }
 
     fn usage(&self, name: &str) -> Result<String, String> {
@@ -649,6 +649,7 @@ pub(super) fn imports(
     root: &Path,
     entries: &[(&Path, &str, &Path)],
     recursive: bool,
+    libraries: Option<&Path>,
 ) -> Result<Vec<Import>, String> {
     let mut process = bun_command()?
         .current_dir(root)
@@ -660,7 +661,7 @@ pub(super) fn imports(
         .map_err(|e| e.to_string())?;
     let payload = serde_json::to_writer(
         process.stdin.take().unwrap(),
-        &json!({"entries":entries,"recursive":recursive,"libraries":gemma::project::libraries()}),
+        &json!({"entries":entries,"recursive":recursive,"libraries":libraries}),
     );
     let output = process.wait_with_output().map_err(|e| e.to_string())?;
     if !output.status.success() {

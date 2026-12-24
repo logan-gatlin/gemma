@@ -3,10 +3,7 @@ use crate::editor::{
     catalog::{Library, NodeKind},
     packages,
 };
-use gemma::{
-    Project,
-    project::{libraries, module_file},
-};
+use gemma::{Project, project::module_file};
 use regex::Regex;
 use std::{
     collections::{BTreeMap, HashMap},
@@ -92,8 +89,9 @@ impl Own {
     pub fn check(&self, project: &Project) -> Result<(), String> {
         let root = &project.root;
         let entry = (&*self.path, &*self.source, &**root);
-        let mut imports = packages::imports(root, &[entry], false)?.into_iter();
-        let shipped = |path: &Path| libraries().is_some_and(|dir| path.starts_with(dir));
+        let mut imports =
+            packages::imports(root, &[entry], false, project.libraries.as_deref())?.into_iter();
+        let shipped = |path: &Path| (project.libraries.iter()).any(|dir| path.starts_with(dir));
         let bound =
             imports.find(|import| !import.builtin && !import.path.as_deref().is_some_and(shipped));
         bound.map_or(Ok(()), |import| {

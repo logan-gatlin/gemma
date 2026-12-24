@@ -363,7 +363,7 @@ fn a_mistake_in_one_file_leaves_out_only_what_it_concerns() {
 
     put(&root, "package.json", "{");
     let used = &mut Default::default();
-    let same = Project::open_tracked(&root, Some(&project), used).unwrap();
+    let same = Project::open_tracked(&root, None, false, Some(&project), used).unwrap();
     assert_eq!(names(&same), ["good#a", "own"]);
     assert_eq!(wrong(&same), expected);
     expected.truncate(2);

@@ -1,0 +1,206 @@
+use gemma::Code;
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fs, io,
+    path::{Path, PathBuf},
+    sync::{Arc, LazyLock, Mutex, MutexGuard},
+    time::SystemTime,
+};
+use tempfile::TempDir;
+
+#[derive(Default)]
+struct Held {
+    good: Option<Arc<Code>>,
+    bad: Option<Arc<Code>>,
+    folder: Option<TempDir>,
+}
+
+fn held() -> MutexGuard<'static, BTreeMap<PathBuf, Held>> {
+    static HELD: Mutex<BTreeMap<PathBuf, Held>> = Mutex::new(BTreeMap::new());
+    HELD.lock().unwrap()
+}
+
+pub fn release() {
+    held().clear();
+}
+
+struct Program {
+    path: PathBuf,
+    built: SystemTime,
+}
+
+static PROGRAM: LazyLock<Option<Program>> = LazyLock::new(|| {
+    let path = std::env::current_exe().ok()?;
+    let built = modified(&path)?;
+    Some(Program { path, built })
+});
+
+pub fn remember_program() {
+    LazyLock::force(&PROGRAM);
+}
+
+fn modified(path: &Path) -> Option<SystemTime> {
+    fs::metadata(path).ok()?.modified().ok()
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Gemma {
+    pub base: PathBuf,
+    pub code: Arc<Code>,
+    pub kept: Option<PathBuf>,
+    newer: bool,
+}
+
+impl Gemma {
+    pub fn around(root: &Path, used: &mut BTreeSet<PathBuf>) -> Option<Self> {
+        let shipped = gemma::project::libraries().and_then(Path::parent);
+        let base = [Some(root), shipped].into_iter().flatten();
+        let base = base.clone().find(|dir| dir.join("src/bun.js").is_file())?;
+        let mut code = Code::new();
+        for folder in ["src", "ui"] {
+            scripts(base, Path::new(folder), &mut code, used);
+        }
+        library(base, Path::new("libraries"), &mut code, used);
+        let mut gemma = Self {
+            base: base.to_owned(),
+            code: Arc::new(code),
+            kept: None,
+            newer: newer(base, used),
+        };
+        gemma.hold();
+        Some(gemma)
+    }
+
+    fn hold(&mut self) {
+        let mut all = held();
+        let Some(held) = all.get_mut(&self.base) else {
+            return;
+        };
+        if held.bad.as_ref() != Some(&self.code) {
+            return;
+        }
+        let Some(good) = held.good.clone() else {
+            return;
+        };
+        if held.folder.is_none() {
+            held.folder = written(&self.base, &good).ok();
+        }
+        if let Some(folder) = &held.folder {
+            self.kept = Some(folder.path().to_owned());
+            self.code = good;
+        }
+    }
+
+    pub fn libraries(&self) -> Option<PathBuf> {
+        let dir = self.kept.as_ref().unwrap_or(&self.base).join("libraries");
+        dir.join("core/package.json").is_file().then_some(dir)
+    }
+
+    pub fn doubtful(&self) -> bool {
+        self.newer
+            && self.kept.is_none()
+            && (held().get(&self.base))
+                .and_then(|held| held.good.as_ref())
+                .is_some_and(|good| *good != self.code)
+    }
+
+    pub fn fits(&self) {
+        if self.kept.is_none() {
+            let good = Some(self.code.clone());
+            let (bad, folder) = Default::default();
+            held().insert(self.base.clone(), Held { good, bad, folder });
+        }
+    }
+
+    pub fn misfits(&self) -> bool {
+        let doubtful = self.doubtful();
+        if doubtful && let Some(held) = held().get_mut(&self.base) {
+            held.bad = Some(self.code.clone());
+        }
+        doubtful
+    }
+}
+
+fn entries(dir: &Path) -> impl Iterator<Item = fs::DirEntry> + use<> {
+    let entries = fs::read_dir(dir).into_iter().flatten().flatten();
+    entries.filter(|entry| !entry.file_name().to_string_lossy().starts_with('.'))
+}
+
+fn add(base: &Path, file: PathBuf, code: &mut Code, used: &mut BTreeSet<PathBuf>) {
+    if let Ok(bytes) = fs::read(base.join(&file)) {
+        used.insert(base.join(&file));
+        code.insert(file, bytes);
+    }
+}
+
+fn scripts(base: &Path, folder: &Path, code: &mut Code, used: &mut BTreeSet<PathBuf>) {
+    used.insert(base.join(folder));
+    for entry in entries(&base.join(folder)) {
+        let file = folder.join(entry.file_name());
+        if file
+            .extension()
+            .is_some_and(|kind| kind == "js" || kind == "json")
+        {
+            add(base, file, code, used);
+        }
+    }
+}
+
+fn library(base: &Path, folder: &Path, code: &mut Code, used: &mut BTreeSet<PathBuf>) {
+    used.insert(base.join(folder));
+    for entry in entries(&base.join(folder)) {
+        let file = folder.join(entry.file_name());
+        match entry.file_type() {
+            Ok(kind) if kind.is_dir() && entry.file_name() != "node_modules" => {
+                library(base, &file, code, used);
+            }
+            Ok(kind) if kind.is_file() => add(base, file, code, used),
+            _ => {}
+        }
+    }
+}
+
+fn newer(base: &Path, used: &mut BTreeSet<PathBuf>) -> bool {
+    fn rust(dir: &Path, files: &mut Vec<PathBuf>) {
+        for entry in entries(dir) {
+            let path = entry.path();
+            if entry.file_type().is_ok_and(|kind| kind.is_dir()) {
+                rust(&path, files);
+            } else if path.extension().is_some_and(|kind| kind == "rs") {
+                files.push(path);
+            }
+        }
+    }
+    let Some(Program { path, built }) = &*PROGRAM else {
+        return false;
+    };
+    let mut files = vec![path.clone(), base.join("Cargo.lock")];
+    rust(&base.join("src"), &mut files);
+    let newer = |path: &PathBuf| modified(path).is_some_and(|time| time > *built);
+    let found = files.iter().any(newer);
+    used.extend(files);
+    found
+}
+
+fn written(base: &Path, code: &Code) -> io::Result<TempDir> {
+    let folder = tempfile::Builder::new().prefix("gemma-").tempdir()?;
+    for (file, bytes) in code {
+        let path = folder.path().join(file);
+        fs::create_dir_all(path.parent().unwrap())?;
+        fs::write(path, bytes)?;
+    }
+    for entry in entries(&folder.path().join("libraries")) {
+        let modules = base
+            .join("libraries")
+            .join(entry.file_name())
+            .join("node_modules");
+        if modules.is_dir() {
+            #[cfg(unix)]
+            let link = std::os::unix::fs::symlink;
+            #[cfg(windows)]
+            let link = std::os::windows::fs::symlink_dir;
+            let _ = link(modules, entry.path().join("node_modules"));
+        }
+    }
+    Ok(folder)
+}

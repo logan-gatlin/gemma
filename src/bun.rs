@@ -1,4 +1,4 @@
-use crate::profiler;
+use crate::{profiler, scripts::Scripts};
 use serde_json::{Value, json};
 use std::{
     collections::{HashMap, HashSet},
@@ -297,35 +297,6 @@ impl Pipes {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Scripts {
-    pub bun: String,
-    pub clock: String,
-    pub nodes: String,
-    pub simulation: String,
-    pub io: String,
-    pub background: String,
-    pub items: String,
-    pub lists: String,
-    pub pictures: String,
-}
-
-impl Scripts {
-    pub fn embedded() -> Self {
-        Self {
-            bun: script!("src/bun.js").into(),
-            clock: script!("src/clock.js").into(),
-            nodes: script!("src/nodes.js").into(),
-            simulation: script!("src/simulation.js").into(),
-            io: script!("src/io.js").into(),
-            background: script!("src/background.js").into(),
-            items: script!("src/items.js").into(),
-            lists: script!("src/lists.js").into(),
-            pictures: script!("src/pictures.js").into(),
-        }
-    }
-}
-
 pub(crate) struct Bun {
     root: PathBuf,
     scripts: Arc<Scripts>,
@@ -382,18 +353,10 @@ impl Bun {
         };
         bun.request(&json!(["init", {
             "timeout":budget.map(|t| t.as_millis().max(1)),
-            "clock":scripts.clock,
-            "nodes":scripts.nodes,
-            "core":script!("libraries/core/index.js"),
-            "simulation":scripts.simulation,
+            "scripts":scripts.engine,
+            "libraries":scripts.libraries,
+            "apart":scripts.apart,
             "defaultHz":crate::DEFAULT_SIMULATION_HZ,
-            "io":scripts.io,
-            "background":scripts.background,
-            "items":scripts.items,
-            "lists":scripts.lists,
-            "pictures":scripts.pictures,
-            "bun":scripts.bun,
-            "libraries":crate::project::libraries(),
             "prelude":prelude,
             "ui":ui,
             "overlay":overlay,
@@ -420,7 +383,7 @@ impl Bun {
         };
         let mut child = bun_command()?
             .current_dir(&self.root)
-            .args(["--no-install", "--eval", &self.scripts.bun])
+            .args(["--no-install", "--eval", &self.scripts.engine["bun"]])
             .args(beat)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())

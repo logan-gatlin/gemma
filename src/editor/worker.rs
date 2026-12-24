@@ -38,6 +38,7 @@ pub(super) use file::{Arrival, Fate, close};
 #[derive(Default)]
 pub struct Snapshot {
     pub project: Arc<gemma::Project>,
+    pub outdated: bool,
     shared: Arc<Code>,
     pub graph: Graph,
     pub loose: Loose,
@@ -54,6 +55,7 @@ impl Snapshot {
         let interfaces = doc.interfaces(&routes);
         Self {
             project: catalog.sources.project.clone(),
+            outdated: catalog.sources.kept(),
             shared: catalog.sources.shared.clone(),
             graph: doc.graph.clone(),
             loose: doc.loose.clone(),
@@ -204,7 +206,7 @@ enum Job {
     StartAhead(mpsc::Receiver<ahead::Request>),
     Restore(Revision, Option<PathBuf>),
     Reload(Checks),
-    CommitUi(Library, String),
+    CommitUi(Library, Box<Sources>),
     Edit(Instant, Edit),
     Layout(Option<Vec<String>>, Option<NumberDraft>),
     Frame(FrameRequest),
@@ -250,8 +252,9 @@ pub enum Reply {
     RestoreFailed(String),
     SourcesChanged(Checks),
     ReloadStatus(Option<String>),
+    ReloadAgain,
     Ui {
-        source: String,
+        files: Box<Sources>,
         library: Library,
         displays: BTreeMap<String, Arc<Display>>,
     },
@@ -520,10 +523,17 @@ fn run(
     replies: &Replies,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let restored = gemma::Project::restore(&paths.root);
-    let initial = paths.read()?;
+    let mut initial = paths.read()?;
     let restored = restored.or_else(|error| initial.project.trouble().map(drop).ok_or(error));
+    let mut opened = Catalog::open(initial.clone());
+    if opened.is_err() && initial.misfits() {
+        initial = paths.read()?;
+        opened = Catalog::open(initial.clone());
+    }
+    if opened.is_ok() {
+        initial.fits();
+    }
     let mut first = initial.clone();
-    let mut opened = Catalog::open(first.clone());
     let mut broken = None;
     if opened.is_err() && *first.scripts != gemma::Scripts::embedded() {
         first.scripts = Arc::new(gemma::Scripts::embedded());
@@ -631,6 +641,7 @@ impl Restart {
             &Default::default(),
             None,
         );
+        let doubtful = self.files.doubtful();
         let (mut doc, mut catalog) = Catalog::open(self.files)?;
         for (key, entry) in &catalog.entries {
             if let Some(rejected) = &entry.rejected
@@ -644,8 +655,14 @@ impl Restart {
             }
         }
         saved.restore(&mut doc, &mut catalog)?;
+        if doubtful {
+            doc.live.reset()?;
+            Playback::new(Instant::now()).advance(&mut doc.live, Duration::ZERO)?;
+            layouts(&mut doc, None, None)(&mut Painter::default())?;
+        }
         doc.next_id = self.next_id;
         doc.brought = self.brought;
+        catalog.sources.fits();
         self.catalog = catalog;
         let (jobs, requests) = mpsc::channel();
         let replacement = Replacement {
@@ -667,6 +684,14 @@ impl Restart {
             Painter::default(),
         );
         Ok(())
+    }
+}
+
+fn refused(files: &Sources, error: String) -> Reply {
+    if files.misfits() {
+        Reply::ReloadAgain
+    } else {
+        Reply::ReloadStatus(Some(error))
     }
 }
 
@@ -912,7 +937,11 @@ fn serve(
         } else if let Job::Reload(checks) = job {
             match paths.read_again(&catalog.sources) {
                 Err(error) => Reply::ReloadStatus(Some(error)),
-                Ok(files) if files == catalog.sources => Reply::ReloadStatus(None),
+                Ok(files) if files.runs_like(&catalog.sources) => {
+                    files.fits();
+                    catalog.sources = files;
+                    Reply::ReloadStatus(None)
+                }
                 Ok(files) if files.needs_restart(&catalog.sources) => {
                     let restart = Restart {
                         catalog: catalog.clone(),
@@ -925,12 +954,12 @@ fn serve(
                     };
                     let events = replies.clone();
                     let new_paths = paths.clone();
+                    let files = restart.files.clone();
                     match thread::Builder::new()
                         .name("gemma-js".into())
                         .spawn(move || {
                             if let Err(e) = restart.run(new_paths, &events) {
-                                let _ =
-                                    events.unbounded_send(Reply::ReloadStatus(Some(e.to_string())));
+                                let _ = events.unbounded_send(refused(&files, e.to_string()));
                             }
                         }) {
                         Ok(_) => continue,
@@ -938,16 +967,16 @@ fn serve(
                     }
                 }
                 Ok(files) if catalog.ui_only(&files, &checks) => {
-                    let check = catalog.prepare_ui(&mut doc, files, checks);
+                    let check = catalog.prepare_ui(&mut doc, files.clone(), checks);
                     if paint
                         .send(Box::new(move |_| {
                             Some(match check() {
-                                Ok((library, displays, source)) => Reply::Ui {
+                                Ok((library, displays)) => Reply::Ui {
                                     library,
                                     displays,
-                                    source,
+                                    files: Box::new(files),
                                 },
-                                Err(e) => Reply::ReloadStatus(Some(e)),
+                                Err(e) => refused(&files, e),
                             })
                         }))
                         .is_err()
@@ -956,22 +985,24 @@ fn serve(
                     }
                     continue;
                 }
-                Ok(files) => match catalog.reload_checked(&mut doc, files, &checks) {
+                Ok(files) => match catalog.reload_checked(&mut doc, files.clone(), &checks) {
                     Ok(()) => {
+                        files.fits();
                         evaluate_plan = true;
                         refreshed(&doc, &catalog, None)
                     }
-                    Err(e) => Reply::ReloadStatus(Some(e)),
+                    Err(e) => refused(&files, e),
                 },
             }
-        } else if let Job::CommitUi(library, source) = job {
-            match doc.live.install_ui(&source) {
+        } else if let Job::CommitUi(library, files) = job {
+            match doc.live.install_ui(&files.ui) {
                 Ok(()) => {
+                    files.fits();
                     catalog.entries = library;
-                    catalog.sources.ui = source;
+                    catalog.sources = *files;
                     continue;
                 }
-                Err(e) => Reply::ReloadStatus(Some(e.to_string())),
+                Err(e) => refused(&files, e.to_string()),
             }
         } else if let Job::Layout(ids, entry) = job {
             let pending = layouts(&mut doc, ids, entry);
@@ -1853,15 +1884,16 @@ impl Worker {
             }
             Reply::RestoreFailed(error) => self.workspace_error = Some(error),
             Reply::ReloadStatus(error) => self.reload_error = error,
+            Reply::ReloadAgain => self.dirty = Some(Checks::new()),
             Reply::Ui {
                 library,
                 displays,
-                source,
+                files,
             } => {
                 self.scrub.reload();
                 self.lead.end();
                 self.jobs
-                    .send(Job::CommitUi(library.clone(), source))
+                    .send(Job::CommitUi(library.clone(), files))
                     .map_err(|_| "Worker stopped")?;
                 self.library = library;
                 self.previews.displays = displays;
@@ -3420,16 +3452,7 @@ mod tests {
         drain(&mut worker, &mut events, &ids).await;
         let scripts = gemma::Scripts::embedded();
         let engine = root.join("src/simulation.js");
-        for (name, text) in [
-            ("bun", &scripts.bun),
-            ("clock", &scripts.clock),
-            ("nodes", &scripts.nodes),
-            ("io", &scripts.io),
-            ("background", &scripts.background),
-            ("items", &scripts.items),
-            ("lists", &scripts.lists),
-            ("pictures", &scripts.pictures),
-        ] {
+        for (name, text) in &scripts.engine {
             fs::write(root.join(format!("src/{name}.js")), text).unwrap();
         }
         fs::write(&engine, "const broken = ;").unwrap();
@@ -3442,12 +3465,12 @@ mod tests {
                 .contains("simulation.js")
         );
         assert_eq!(worker.previews.displays["mix-3"].output["mean"][0], 0.6);
-        let patched = scripts.simulation.replacen(
+        let patched = scripts.engine["simulation"].replacen(
             "return class Simulation {",
             "sameValue(globalThis.patched = true, true);\n  return class Simulation {",
             1,
         );
-        assert_ne!(patched, scripts.simulation);
+        assert_ne!(patched, scripts.engine["simulation"]);
         fs::write(&engine, patched).unwrap();
         let color = library.join("color.js");
         let source = fs::read_to_string(&color).unwrap();
@@ -3590,21 +3613,115 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_running_editor_takes_new_scripts_and_keeps_its_own_when_they_need_a_newer_program() {
+        use std::fs;
+        let folder = tempfile::tempdir_in("target").unwrap();
+        let root = folder.path().canonicalize().unwrap();
+        let here = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        for part in ["src", "ui"] {
+            fs::create_dir(root.join(part)).unwrap();
+            for entry in fs::read_dir(here.join(part)).unwrap().flatten() {
+                if entry.path().is_file() && entry.path().extension().unwrap() != "rs" {
+                    fs::copy(entry.path(), root.join(part).join(entry.file_name())).unwrap();
+                }
+            }
+        }
+        let copy = crate::editor::packages::copy_package;
+        copy(&here.join("libraries"), &root.join("libraries")).unwrap();
+        fs::copy(here.join("package.json"), root.join("package.json")).unwrap();
+        let graph = r#"{"graph":{"nodes":[{"id":"m","kind":"@gemma/math#math"}]}}"#;
+        fs::write(root.join("workspace.json"), graph).unwrap();
+        let (mut worker, mut events) = Worker::start_at(Paths { root: root.clone() });
+        worker.receive(next(&mut events).await).unwrap();
+        let ids = vec!["m".to_owned()];
+        drain(&mut worker, &mut events, &ids).await;
+        assert_eq!(
+            (&worker.reload_error, &worker.workspace_error),
+            (&None, &None)
+        );
+
+        let nodes = root.join("src/nodes.js");
+        let source = fs::read_to_string(&nodes).unwrap();
+        let bun = root.join("src/bun.js");
+        let start = fs::read_to_string(&bun).unwrap();
+        let wired = start.replace(
+            "dispatch = script(",
+            "script(\"fresh\");\n      dispatch = script(",
+        );
+        assert_ne!(wired, start);
+        fs::create_dir(root.join("nodes")).unwrap();
+        for (path, text) in [
+            ("src/fresh.js", "globalThis.fresh = 1"),
+            ("src/bun.js", &*wired),
+            (
+                "ui/fresh.js",
+                "components.Fresh = () => ui.text(String(fresh))",
+            ),
+            (
+                "nodes/fresh.js",
+                r#"export default {name: "Fresh", display: [ui.component("Fresh")]}"#,
+            ),
+        ] {
+            fs::write(root.join(path), text).unwrap();
+        }
+        until(&mut worker, &mut events, |worker| {
+            let fresh = worker.library.get("fresh");
+            fresh.is_some_and(|node| node.rejected.is_none()) && worker.reload_error.is_none()
+        })
+        .await;
+        assert!(!worker.snapshot.outdated);
+
+        fs::write(&nodes, "const broken = ;").unwrap();
+        until(&mut worker, &mut events, |worker| {
+            let error = worker.reload_error.as_ref();
+            error.is_some_and(|error| error.contains("nodes.js"))
+        })
+        .await;
+        assert!(!worker.snapshot.outdated);
+
+        let filter = root.join("libraries/basics/filter.js");
+        fs::write(root.join("src/newer.rs"), "").unwrap();
+        fs::write(&filter, "export default ???").unwrap();
+        until(&mut worker, &mut events, |worker| worker.snapshot.outdated).await;
+        assert_eq!(worker.reload_error, None);
+        assert!(worker.library.values().all(|node| node.rejected.is_none()));
+        worker.queue(Edit::Add("@gemma/graphics#shape".into(), Pos::default()));
+        drain(&mut worker, &mut events, &ids).await;
+        assert_eq!(worker.snapshot.graph.nodes.len(), 2);
+        let (mut next_worker, mut replies) = Worker::start_at(Paths { root: root.clone() });
+        next_worker.receive(next(&mut replies).await).unwrap();
+        assert_eq!(next_worker.reload_error, None);
+        assert!(next_worker.snapshot.outdated);
+        assert!(
+            next_worker
+                .library
+                .values()
+                .all(|node| node.rejected.is_none())
+        );
+
+        fs::write(&nodes, format!("{source}\n")).unwrap();
+        fs::copy(here.join("libraries/basics/filter.js"), &filter).unwrap();
+        until(&mut worker, &mut events, |worker| !worker.snapshot.outdated).await;
+        assert_eq!(worker.reload_error, None);
+        assert_eq!(worker.snapshot.graph.nodes.len(), 2);
+    }
+
+    async fn until(
+        worker: &mut Worker,
+        events: &mut asynchronous::UnboundedReceiver<Reply>,
+        done: impl Fn(&Worker) -> bool,
+    ) {
+        while !done(worker) {
+            reload(worker, events, &[]).await;
+        }
+    }
+
+    #[tokio::test]
     async fn a_broken_engine_script_on_disk_leaves_the_editor_usable() {
         let (folder, paths) = Paths::fixture();
         let src = folder.path().join("src");
         std::fs::create_dir(&src).unwrap();
-        for name in [
-            "bun",
-            "clock",
-            "nodes",
-            "simulation",
-            "io",
-            "background",
-            "items",
-            "lists",
-            "pictures",
-        ] {
+        for name in ["bun", "nodes"] {
             std::fs::write(src.join(format!("{name}.js")), "const broken = ;").unwrap();
         }
         let (mut worker, mut events) = Worker::start_at(paths);

@@ -21,6 +21,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         shot::Role::Film(scenes) => Some(scenes),
         shot::Role::Exit(code) => std::process::exit(code),
     };
+    editor::remember();
     let app = gpui_platform::application().with_assets(icons::Icons);
     app.run(move |cx: &mut App| {
         if let Err(error) = cx.text_system().add_fonts(fonts::all()) {
@@ -108,6 +109,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .detach();
         cx.activate(true);
     });
+    editor::release();
     Ok(())
 }
 

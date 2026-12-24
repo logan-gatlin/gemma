@@ -160,6 +160,12 @@ impl NodeKind {
         Ok(t)
     }
 
+    fn accepted(&self, files: &Sources) -> Result<(), String> {
+        let rejected = self.rejected.as_ref();
+        let refused = rejected.filter(|_| files.doubts(&self.stem));
+        refused.map_or(Ok(()), |rejected| Err(rejected.trace.to_string()))
+    }
+
     fn inert(spec: &Interface) -> String {
         let config = serde_json::to_string(&spec.config).unwrap();
         let inputs = serde_json::to_string(&spec.inputs).unwrap();
@@ -318,6 +324,7 @@ impl Catalog {
         let mut entries = Library::new();
         for (kind, source) in &sources.nodes {
             let t = NodeKind::stage(&mut stage, &sources, kind, source)?.with_file(kind, &sources);
+            t.accepted(&sources)?;
             entries.insert(kind.clone(), Arc::new(t));
         }
         let catalog = Self {
@@ -541,14 +548,14 @@ impl Catalog {
         doc: &mut Document,
         files: Sources,
         checks: Checks,
-    ) -> impl FnOnce() -> Result<(Library, Displays, String), String> + Send + use<> {
+    ) -> impl FnOnce() -> Result<(Library, Displays), String> + Send + use<> {
         let catalog = self.clone();
         let mut entries = self.entries.clone();
         let check = Self::check_instances(doc, &entries);
         move || {
             catalog.check_templates(&files, &checks, &mut entries)?;
             let displays = check(&files.ui)?;
-            Ok((entries, displays, files.ui))
+            Ok((entries, displays))
         }
     }
 
@@ -692,6 +699,7 @@ impl Catalog {
                     NodeKind::stage(stage.as_mut().unwrap(), &files, stem, source)?
                 }
                 .with_file(stem, &files);
+                t.accepted(&files)?;
                 let key = if let Some(failed) = &t.rejected
                     && let Some(previous) = &old
                 {
@@ -761,7 +769,7 @@ impl Catalog {
             match doc.recode(&graph) {
                 Ok(()) => break,
                 Err(gemma::Error::Resolve { id, kind, message }) => {
-                    if !fresh && self.sources.ui != files.ui {
+                    if !fresh && self.sources.ui != files.ui || files.doubtful() {
                         return Err(format!("{id}: {message}"));
                     }
                     let Some(node) = doc

@@ -1,29 +1,11 @@
-macro_rules! script {
-    ($path:literal) => {{
-        #[cfg(debug_assertions)]
-        {
-            static TEXT: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
-                let path = concat!(env!("CARGO_MANIFEST_DIR"), "/", $path);
-                std::fs::read_to_string(path).unwrap_or_else(|e| panic!("{path}: {e}"))
-            });
-            TEXT.as_str()
-        }
-        #[cfg(not(debug_assertions))]
-        {
-            include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/", $path))
-        }
-    }};
-}
-
 mod bun;
 mod graph;
 pub mod profiler;
 pub mod project;
 pub use project::Project;
 mod runtime;
-pub use bun::{
-    Ahead, Basis, Interrupt, NumberEntry, Presenter, PreviewFrame, Scripts, bun_command,
-};
+mod scripts;
+pub use bun::{Ahead, Basis, Interrupt, NumberEntry, Presenter, PreviewFrame, bun_command};
 
 use indexmap::IndexMap;
 
@@ -33,8 +15,9 @@ pub use graph::{
 };
 pub use runtime::{
     CompiledGraph, DisplayFrame, Engine, Error, Housing, LiveGraph, MediaBuffer, Metadata, Picture,
-    Progress, embedded_prelude, embedded_ui, ui_metrics, ui_source,
+    Progress, ui_metrics,
 };
+pub use scripts::{Code, Kit, Scripts, embedded_prelude, embedded_ui, ui_source};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 

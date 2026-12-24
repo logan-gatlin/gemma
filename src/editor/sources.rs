@@ -6,7 +6,7 @@ use super::{
     stash::{self, nodes},
 };
 use gemma::{
-    Project, Scripts,
+    Kit, Project, Scripts,
     project::{SCRIPTS, module_file},
 };
 use regex::Regex;
@@ -19,7 +19,11 @@ use std::{
     time::Duration,
 };
 
-pub(super) type Code = BTreeMap<PathBuf, Vec<u8>>;
+mod held;
+use held::Gemma;
+pub(super) use held::{release, remember_program};
+
+pub(super) use gemma::Code;
 
 #[derive(Clone, PartialEq, Eq)]
 pub(super) struct Sources {
@@ -31,9 +35,42 @@ pub(super) struct Sources {
     imports: BTreeMap<PathBuf, Option<Vec<u8>>>,
     pub nodes: BTreeMap<String, String>,
     pub read_errors: BTreeMap<String, String>,
+    gemma: Option<Gemma>,
 }
 
 impl Sources {
+    pub fn kept(&self) -> bool {
+        self.gemma
+            .as_ref()
+            .is_some_and(|gemma| gemma.kept.is_some())
+    }
+
+    pub fn fits(&self) {
+        self.gemma.iter().for_each(Gemma::fits);
+    }
+
+    pub fn misfits(&self) -> bool {
+        self.gemma.as_ref().is_some_and(Gemma::misfits)
+    }
+
+    pub fn doubtful(&self) -> bool {
+        self.gemma.as_ref().is_some_and(Gemma::doubtful)
+    }
+
+    pub fn doubts(&self, stem: &str) -> bool {
+        let libraries = self.project.libraries.as_ref();
+        libraries.is_some_and(|dir| self.path(stem).starts_with(dir)) && self.doubtful()
+    }
+
+    pub fn runs_like(&self, other: &Self) -> bool {
+        let gemma = other.gemma.clone();
+        *other
+            == Self {
+                gemma,
+                ..self.clone()
+            }
+    }
+
     pub fn engine(&self) -> Result<gemma::LiveGraph, String> {
         gemma::Engine::in_project_with_scripts(
             &self.project.root,
@@ -306,7 +343,21 @@ impl Paths {
         used: &mut BTreeSet<PathBuf>,
     ) -> Result<Sources, String> {
         let last = last.map(|last| &*last.project);
-        let mut project = Project::open_tracked(&self.root, last, used)?;
+        let root = self.root.canonicalize().unwrap_or(self.root.clone());
+        let mut gemma = Gemma::around(&root, used);
+        let mut kit = gemma.as_ref().map(|gemma| Kit::of(&gemma.code)).transpose();
+        if kit.is_err() && gemma.as_ref().is_some_and(Gemma::misfits) {
+            gemma = Gemma::around(&root, used);
+            kit = gemma.as_ref().map(|gemma| Kit::of(&gemma.code)).transpose();
+        }
+        let kit = kit?;
+        let kit = kit.as_ref().unwrap_or_else(|| Kit::shipped());
+        let libraries = gemma.as_ref().and_then(Gemma::libraries);
+        let held = (gemma.as_ref()).is_some_and(|gemma| gemma.kept.is_some() && gemma.base == root);
+        let apart = held && libraries.is_some();
+        let libraries = libraries.or_else(|| gemma::project::libraries().map(Path::to_owned));
+        let mut project =
+            Project::open_tracked(&self.root, libraries.as_deref(), apart, last, used)?;
         if let Some(folder) = stash::folder(&project.root) {
             used.insert(folder.join(stash::NODES));
             project.nodes.extend(nodes::files(&folder));
@@ -331,7 +382,7 @@ impl Paths {
         let dir = root.join("ui");
         used.insert(dir.clone());
         let mut scripts = BTreeMap::new();
-        if dir.is_dir() {
+        if dir.is_dir() && !held {
             for entry in fs::read_dir(&dir).map_err(|e| e.to_string())? {
                 let path = entry.map_err(|e| e.to_string())?.path();
                 if let Some(name) = path.file_name().and_then(|s| s.to_str())
@@ -346,18 +397,23 @@ impl Paths {
             }
         }
         let mut files = Sources {
-            scripts: Arc::new(engine_scripts(root, used)?),
-            ui: gemma::ui_source(scripts),
-            prelude: if prelude.is_file() {
+            scripts: Arc::new(Scripts {
+                engine: kit.engine.clone(),
+                libraries,
+                apart,
+            }),
+            ui: kit.ui(scripts),
+            prelude: if prelude.is_file() && !held {
                 read(&prelude)?
             } else {
-                gemma::embedded_prelude().into()
+                kit.prelude.clone()
             },
             project: Arc::new(project),
             nodes: BTreeMap::new(),
             read_errors: BTreeMap::new(),
             imports: BTreeMap::new(),
             shared: Arc::new(shared),
+            gemma,
         };
         for (stem, path) in &files.project.nodes {
             let source = read(path).unwrap_or_else(|error| {
@@ -388,47 +444,6 @@ fn unlabeled(manifest: &[u8]) -> Option<String> {
         gemma.shift_remove("description");
     }
     serde_json::to_string(&manifest).ok()
-}
-
-fn engine_scripts(root: &Path, used: &mut BTreeSet<PathBuf>) -> Result<Scripts, String> {
-    let paths = [
-        "bun",
-        "clock",
-        "nodes",
-        "simulation",
-        "io",
-        "background",
-        "items",
-        "lists",
-        "pictures",
-    ]
-    .map(|name| root.join("src").join(name).with_extension("js"));
-    used.extend(paths.iter().cloned());
-    if !paths.iter().all(|path| path.is_file()) {
-        return Ok(Scripts::embedded());
-    }
-    let [
-        bun,
-        clock,
-        nodes,
-        simulation,
-        io,
-        background,
-        items,
-        lists,
-        pictures,
-    ] = &paths;
-    Ok(Scripts {
-        bun: read(bun)?,
-        clock: read(clock)?,
-        nodes: read(nodes)?,
-        simulation: read(simulation)?,
-        io: read(io)?,
-        background: read(background)?,
-        items: read(items)?,
-        lists: read(lists)?,
-        pictures: read(pictures)?,
-    })
 }
 
 fn imported(files: &mut Sources, used: &mut BTreeSet<PathBuf>) {
@@ -575,18 +590,8 @@ mod tests {
         write("packages/one/a.js", "a");
         write("packages/one/deep/helper.js", "helper");
         write("nodes/own.js", "own");
-        for name in [
-            "bun",
-            "clock",
-            "nodes",
-            "simulation",
-            "io",
-            "background",
-            "items",
-            "lists",
-        ] {
-            write(&format!("src/{name}.js"), name);
-        }
+        write("src/bun.js", "bun");
+        write("ui/order.json", r#"["first.js"]"#);
         write("modules/deep/shared.js", "shared");
         fs::create_dir_all(root.join("more/two")).unwrap();
 
@@ -631,8 +636,9 @@ mod tests {
             }),
             ("the toolkit", &|| write("ui/extra.js", "1;")),
             ("the prelude", &|| write("src/prelude.js", "1;")),
-            ("the last engine script", &|| write("src/pictures.js", "1;")),
-            ("an engine script", &|| write("src/simulation.js", "1;")),
+            ("an engine script", &|| write("src/bun.js", "1;")),
+            ("a new engine script", &|| write("src/next.js", "1;")),
+            ("the order of the toolkit", &|| write("ui/order.json", "[]")),
             ("a config", &|| write("tsconfig.json", "{}")),
         ];
         for (name, edit) in edits {

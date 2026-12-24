@@ -1,4 +1,5 @@
-use crate::bun::{Bun, Interrupt, PlanStep, Response, Scripts};
+use crate::bun::{Bun, Interrupt, PlanStep, Response};
+use crate::scripts::{Scripts, embedded_prelude, embedded_ui};
 use std::path::Path;
 use std::{
     collections::{BTreeMap, HashMap, VecDeque},
@@ -44,55 +45,6 @@ pub mod ui_metrics {
     pub const GAP: f32 = 7.;
     pub const TIGHT_GAP: f32 = 4.;
     pub const SECTION_GAP: f32 = 2. * GAP;
-}
-
-fn ui_files() -> [(&'static str, &'static str); 14] {
-    [
-        ("primitives.js", script!("ui/primitives.js")),
-        ("layout.js", script!("ui/layout.js")),
-        ("numbers.js", script!("ui/numbers.js")),
-        ("theme.js", script!("ui/theme.js")),
-        ("materials.js", script!("ui/materials.js")),
-        ("scopes.js", script!("ui/scopes.js")),
-        ("curves.js", script!("ui/curves.js")),
-        ("relays.js", script!("ui/relays.js")),
-        ("meters.js", script!("ui/meters.js")),
-        ("pictures.js", script!("ui/pictures.js")),
-        ("goods.js", script!("ui/goods.js")),
-        ("instruments.js", script!("ui/instruments.js")),
-        ("controls.js", script!("ui/controls.js")),
-        ("charts.js", script!("ui/charts.js")),
-    ]
-}
-
-pub fn ui_source(mut scripts: BTreeMap<String, String>) -> String {
-    use ui_metrics::*;
-    let mut source = format!(
-        "const hostLayout = Object.freeze({{width:{FIELD}, height:{CONTROL_HEIGHT}, \
-         tight:{TIGHT_GAP}, normal:{GAP}, section:{SECTION_GAP}}});\n"
-    );
-    let mut append = |name: &str, body: &str| {
-        source.push_str("// @gemma-ui ");
-        source.push_str(&name.replace(['\r', '\n'], " "));
-        source.push('\n');
-        source.push_str(body);
-        source.push('\n');
-    };
-    for (name, default) in ui_files() {
-        append(name, scripts.remove(name).as_deref().unwrap_or(default));
-    }
-    for (name, body) in scripts {
-        append(&name, &body);
-    }
-    source
-}
-
-pub fn embedded_prelude() -> &'static str {
-    script!("src/prelude.js")
-}
-
-pub fn embedded_ui() -> String {
-    ui_source(BTreeMap::new())
 }
 
 enum Pass {

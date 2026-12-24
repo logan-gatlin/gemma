@@ -314,6 +314,15 @@ impl CardData<'_> {
     }
 }
 
+pub fn remember() {
+    sources::remember_program();
+    gemma::Kit::shipped();
+}
+
+pub fn release() {
+    sources::release();
+}
+
 pub fn project_root() -> std::path::PathBuf {
     sources::Paths::local().root
 }
@@ -587,6 +596,7 @@ impl Editor {
                 | Reply::RestoreFailed(_)
                 | Reply::SourcesChanged(_)
                 | Reply::ReloadStatus(_)
+                | Reply::ReloadAgain
                 | Reply::SimulationDue
                 | Reply::Nudge
                 | Reply::Transport(_)

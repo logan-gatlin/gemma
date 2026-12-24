@@ -61,6 +61,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-changed=bundle");
     println!("cargo:rerun-if-env-changed=GEMMA_BUN_ARCHIVE");
+    if env::var_os("CARGO_CFG_DEBUG_ASSERTIONS").is_none() {
+        println!("cargo:rerun-if-changed=ui");
+    }
     let name = asset();
     let sha = CHECKSUMS
         .lines()

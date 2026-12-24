@@ -42,7 +42,7 @@ function moduleSource(path, source) {
 let sequence = 0;
 
 const LIBRARY = /^(?:@gemma|(?:\.\.\/)+libraries)\/(?!core$)([^/]+)(\/.+)?$/;
-let libraries, resolving = false;
+let libraries, apart = false, resolving = false;
 function builtIn(path) {
   const [, name, file] = path.match(LIBRARY);
   const dir = join(libraries, name);
@@ -62,10 +62,12 @@ Bun.plugin({
       if (!libraries || resolving) return;
       const from = importer.startsWith("gemma:") ? importer.slice(6) : importer;
       const dir = isAbsolute(from) && !from.startsWith("///node-") ? dirname(from) : process.cwd();
+      const ways = [() => Bun.resolveSync(path, dir), () => builtIn(path)];
+      const [first, second] = apart ? ways.reverse() : ways;
       resolving = true;
-      try { return { path: Bun.resolveSync(path, dir) }; }
+      try { return { path: first() }; }
       catch (error) {
-        try { return { path: builtIn(path) }; }
+        try { return { path: second() }; }
         catch { throw error; }
       } finally { resolving = false; }
     });
@@ -177,7 +179,7 @@ function connect({ connect: url, port }) {
 
 const FREE = 0, NATIVE = 1, ENDED = 2;
 function spawn(requests, closed) {
-  thread ??= URL.createObjectURL(new Blob([setup[1].bun], { type: "text/javascript" }));
+  thread ??= URL.createObjectURL(new Blob([setup[1].scripts.bun], { type: "text/javascript" }));
   const worker = new Worker(thread);
   const { port1: port, port2 } = new MessageChannel();
   const flag = new Int32Array(new SharedArrayBuffer(4));
@@ -211,30 +213,31 @@ async function handle(request) {
     case "init": {
       setup = request;
       budget = watch.budget = arg.timeout;
-      libraries = arg.libraries;
+      ({ libraries, apart } = arg);
       if (arg.overlay) {
         const [file, source] = arg.overlay;
         overlay = { path: resolve(file), module: moduleSource(file, source) };
       }
-      clocks = new Script(arg.clock, { filename: "clock.js" }).runInThisContext()(AsyncLocalStorage);
+      const script = name => new Script(arg.scripts[name], { filename: name + ".js" }).runInThisContext();
+      clocks = script("clock")(AsyncLocalStorage);
       for (const name of ["time", "timeLog", "timeEnd"]) {
         const measure = console[name];
         console[name] = (...args) => clocks.outside(() => measure.apply(console, args));
       }
       let core;
-      try { core = Bun.resolveSync("@gemma/core", process.cwd()); }
-      catch { fallbackCore = arg.core; core = "gemma:core"; }
+      try { core = !apart && Bun.resolveSync("@gemma/core", process.cwd()); } catch {}
+      if (!core) {
+        fallbackCore = arg.scripts.core;
+        core = "gemma:core";
+      }
       const api = await import(core);
       Object.defineProperty(globalThis, Symbol.for("gemma.core"), { value: api });
       new Script(arg.prelude, { filename: "prelude.js" }).runInThisContext(budget ? { timeout: budget } : {});
-      const scheduler = new Script(arg.simulation, { filename: "simulation.js" }).runInThisContext();
-      const factory = new Script(arg.nodes, { filename: "nodes.js" }).runInThisContext();
-      const io = new Script(arg.io, { filename: "io.js" }).runInThisContext();
-      const background = new Script(arg.background, { filename: "background.js" }).runInThisContext();
-      const items = new Script(arg.items, { filename: "items.js" }).runInThisContext();
-      const pictures = new Script(arg.pictures, { filename: "pictures.js" }).runInThisContext()(totalmem() / 4);
-      const lists = new Script(arg.lists, { filename: "lists.js" }).runInThisContext();
-      dispatch = factory(scheduler, io, background, items, lists, pictures, watch, api, arg.defaultHz, probe, clocks, Bun.isMainThread && spawn);
+      const parts = ["simulation", "io", "background", "items", "lists"].map(name => [name, script(name)]);
+      dispatch = script("nodes")({
+        ...Object.fromEntries(parts), pictures: script("pictures")(totalmem() / 4),
+        watch, api, probe, clocks, defaultHz: arg.defaultHz, spawn: Bun.isMainThread && spawn,
+      });
       try {
         run(() => dispatch(["installUi", arg.ui, !!budget]));
       } catch (error) {

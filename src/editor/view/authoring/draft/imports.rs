@@ -26,6 +26,7 @@ impl Draft {
                 &origin.root,
                 &[(&origin.path, &source, &origin.root)],
                 false,
+                gemma::project::libraries(),
             )
         });
         cx.spawn(async move |this, cx| {
