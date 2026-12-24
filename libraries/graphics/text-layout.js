@@ -97,7 +97,8 @@ export default {
     }
     const shown = pins.map(({ place, ...pin }) => ({ ...pin, at: at.at(place) }))
       .filter(({ at: [x, y] }) => x > -6 && x < sheet.width + 6 && y > -6 && y < sheet.height + 6);
-    const face = board({ ...sheet, square, keys: "rescale", sheet: ruled(layout, unit, at), picture: result && picture([result], sheet, at) }, p => {
+    const note = !layout && instruments.lacking(ports, measures);
+    const face = board({ ...sheet, square, keys: "rescale", note, sheet: ruled(layout, unit, at), picture: result && picture([result], sheet, at) }, p => {
       if (result) hairline(p, sample ? silhouette(sample) : context.output("path"), at, sheet);
       if (preview) proof(p);
       if (layout && layout.missing.length) notice(p, "No shape for " + layout.missing.join(" "));

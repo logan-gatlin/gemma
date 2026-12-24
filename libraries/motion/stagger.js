@@ -18,14 +18,14 @@ function rangeOf(numbers) {
 const steps = {
   Order(elements, from) {
     const own = elements.filter(element => element?.order !== undefined).length;
-    if (own && !elements.every(element => Number.isFinite(element?.order))) return "Order missing";
+    if (own && !elements.every(element => Number.isFinite(element?.order))) return "No order";
     const order = elements.map(own ? element => element.order : (_, i) => i);
     const range = rangeOf(order), origin = from === "First" ? range[0] : from === "Last" ? range[1] : middle(range);
     return order.map(n => Math.abs(n - origin));
   },
   Distance(elements, from) {
     const places = positionsOf(elements);
-    if (!places) return "Position missing";
+    if (!places) return "No position";
     const [x, y, z] = from === "First" ? places[0] : from === "Last" ? places.at(-1) : boundsOf(places).map(middle);
     return places.map(at => Math.sqrt((at[0] - x) ** 2 + (at[1] - y) ** 2 + (at[2] - z) ** 2));
   },

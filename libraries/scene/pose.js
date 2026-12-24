@@ -81,9 +81,8 @@ function flat({ from, by, drawing, fault }, amount, { preview, locked }) {
     }).join("");
     if (boxes.length) p.draw.path(track(() => 1), { fill: "#6cc9a750" }), p.draw.path(track(i => max(0, min(1, amount[i]))), { fill: "#3fae88" });
   };
-  return board({ ...sheet, sheet: base, picture: drawing && picture([drawing], sheet, at) }, p => {
+  return board({ ...sheet, note, sheet: base, picture: drawing && picture([drawing], sheet, at) }, p => {
     if (preview) proof(p);
-    if (note) return p.text(width / 2, height / 2 + 5, note, instruments.ink, 14, "middle", width - 24);
     hairline(p, silhouette([posed(last, { ...by, opacity: 1 })]), at, sheet, { stroke: "#1a2023a0", fill: "#1a202318" });
     p.rod(...rod[0], ...rod[1], 3);
     pin(p, rod[1], { locked });

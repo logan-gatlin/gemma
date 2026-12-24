@@ -105,7 +105,7 @@ function bodyOf(original) {
 }
 
 const lit = ([r, g, b, a = 1], share) => gp.hex([r * share, g * share, b * share, a]);
-const mostParts = 3600, mostBodies = 1200;
+const mostParts = 3600, mostBodies = 1200, least = 3;
 
 function farFirst(places, toward) {
   const first = places[0]?.at, wide = xyz.map(axis => places.some(({ at }) => abs(at[axis] - first[axis]) > 1e-9 * (1 + abs(first[axis]))));
@@ -129,21 +129,24 @@ function paintMesh({ draw, path }, original, places, frame, eye) {
     .map(line => gp.trail(line.map(px))).join(""), "#3a5a58", 0.8);
 
   if (!original.vertices) return;
-  const paintOf = painter(original);
-  if (places.length > mostBodies) {
-    const [a, b, c] = anchorOf(original, "Middle");
-    return crowd(draw, places.map(place => {
-      const { x, y, z, origin } = place.transform;
-      return { at: px(xyz.map(i => x[i] * a + y[i] * b + z[i] * c + origin[i])), paint: paintOf(place, 0) };
-    }));
-  }
-  const { sides, closed, shell } = bodyOf(original), solid = sides && places.length * sides.length <= mostParts * (closed ? 2 : 1);
-  for (const place of farFirst(places, toward)) {
+  const paintOf = painter(original), wide = scale * hypot(...boxOf(original).map(([low, high]) => high - low));
+  const { specks = [], bodies = [] } = Object.groupBy(places, ({ transform: { x, y, z } }) => {
+    const size = wide * sqrt(max(dot(x, x), dot(y, y), dot(z, z)));
+    return !size ? "gone" : size < least || places.length > mostBodies ? "specks" : "bodies";
+  });
+  const [a, b, c] = anchorOf(original, "Middle");
+  crowd(draw, specks.map(place => {
+    const { x, y, z, origin } = place.transform;
+    return { at: px(xyz.map(i => x[i] * a + y[i] * b + z[i] * c + origin[i])), paint: paintOf(place, 0) };
+  }));
+  if (!bodies.length) return;
+  const { sides, closed, shell } = bodyOf(original), solid = sides && bodies.length * sides.length <= mostParts * (closed ? 2 : 1);
+  for (const place of farFirst(bodies, toward)) {
     const t = place.transform, [x, y, z] = [t.x, t.y, t.z].map(flat), [ox, oy] = px(t.origin);
     const put = p => [ox + p[0] * x[0] + p[1] * y[0] + p[2] * z[0], oy + p[0] * x[1] + p[1] * y[1] + p[2] * z[1]];
     if (!solid) {
       const paint = paintOf(place, 0);
-      if (paint[3]) shadeBall(draw, hull(shell.map(put)), paint, paint[3] < 1 ? 1 : min(7, floor(mostParts / places.length)));
+      if (paint[3]) shadeBall(draw, hull(shell.map(put)), paint, paint[3] < 1 ? 1 : min(7, floor(mostParts / bodies.length)));
       continue;
     }
     const shown = [], outward = normals(t);
@@ -153,7 +156,7 @@ function paintMesh({ draw, path }, original, places, frame, eye) {
       const d = loops.map(loop => gp.trail(loop.map(put), true)).join("");
       shown.push({ near, d, fill: lit(paint, max(0.2, 0.4 + 0.6 * abs(dot(eye.look(out), light))) * (near < 0 ? 0.6 : 1)) });
     }
-    for (const { d, fill } of shown.sort((a, b) => a.near - b.near)) draw.path(d, { fill, ...(places.length < 400 && { stroke: "#0c1517b0", strokeWidth: 0.7 }) });
+    for (const { d, fill } of shown.sort((a, b) => a.near - b.near)) draw.path(d, { fill, ...(bodies.length < 400 && { stroke: "#0c1517b0", strokeWidth: 0.7 }) });
   }
 }
 
@@ -175,7 +178,7 @@ function crowd(draw, copies) {
     if (!groups.has(key)) groups.set(key, { fill: gp.hex(steps.map(n => n / 8)), places: [] });
     groups.get(key).places.push(at);
   }
-  for (const { fill, places } of groups.values()) dots(draw, places, 2, fill);
+  for (const { fill, places } of groups.values()) dots(draw, places, copies.length > 400 ? 2 : 3, fill);
 }
 
 export function screen({ original, places, extent, fault, view, copies, preview }) {
@@ -188,12 +191,12 @@ export function screen({ original, places, extent, fault, view, copies, preview 
     checks(p, 1, 1, width - 2, height - 2, 10);
   });
   const over = layer(p => {
-    const { text, line } = p, print = flat ? instruments.ink : instruments.low;
+    const { line } = p, print = flat ? instruments.ink : instruments.low;
     if (ready && !flat) paintMesh(p, original, places, frame, eye);
     if (preview) proof(p, instruments.glass);
     if (flat) p.lip(0, 0, width, height, { ends: 5 });
     const note = !ready ? fault : !places.length && "Empty";
-    if (note) return text(middle[0], middle[1] + 5, note, print, 14, "middle", width - 24);
+    if (note) return p.note(note, flat ? { color: print } : {});
     scaleBar(p, [12, height - 16], frame.scale, { color: print });
     if (!flat) for (const axis of xyz)
       line(width - 26, height - 24, width - 26 + 15 * eye.right[axis], height - 24 - 15 * eye.up[axis], instruments.axisGlow[axis], 2);

@@ -8,7 +8,7 @@ function find(list, value) {
   return at < 0 ? null : at;
 }
 
-function face(list, kind, value, position) {
+function face(list, kind, value, position, note) {
   const { mint, amber, low, tray, travel } = instruments, count = list?.length ?? 0;
   const wide = instruments.chipWidth(value === null ? list : [value], kind), pitch = Math.max(wide, instruments.chipWidth(list, kind)) + 6;
   const roll = travel("roll", position ?? 0), found = position !== null, reach = 0.5 * width / pitch + 0.6, chips = [], numbers = [];
@@ -29,7 +29,7 @@ function face(list, kind, value, position) {
   }, p => {
     p.lip(0, 0, width, belt, { ends: 16 });
     for (const [x, i] of numbers) if (x > 12 && x < width - 12) p.text(x, 54, String(i), i === position ? mint : low, 10);
-    if (list && !count) p.text(middle, row + 5, "Empty", low, 13);
+    p.note(note, { y: row });
     if (found) p.path(`M${middle - side} ${row - 9}v-6.5h7m${2 * side - 14} 0h7v6.5M${middle - side} ${row + 9}v6.5h7m${2 * side - 14} 0h7v-6.5`, mint, 2);
   });
 }
@@ -44,8 +44,8 @@ export default {
   inputs: { list: array(any()), value: one() },
   outputs: { position: number() },
   execute: ({ inputs: { list, value } }) => ({ position: find(list, value) }),
-  display({ ports: { list, value }, output }) {
-    const panel = face(list.value, itemOf(list.shape), value.value, output("position"));
+  display({ ports, output }) {
+    const { list, value } = ports, panel = face(list.value, itemOf(list.shape), value.value, output("position"), instruments.nothing(ports, "list"));
     return [instruments.mount(ui.fixed(width, height, panel), { list: row, value: slot }, { position: slot })];
   },
 };

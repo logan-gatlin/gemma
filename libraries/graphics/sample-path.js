@@ -100,8 +100,7 @@ export default {
     const { line, place, length, fault } = path ? survey(path, at) : {};
     const spot = length > 0 && place && stand(line, at, 0, to), shown = spot && inside(spot.place, sheet);
 
-    const face = board({ ...size, keys: "rescale" }, p => {
-      if (!path) return p.text(sheet.width / 2, sheet.height / 2 + 5, instruments.lacking(ports, ["path"]), "#6d7b80", 14);
+    const face = board({ ...size, keys: "rescale", note: !path && instruments.lacking(ports, ["path"]) }, p => {
       outline(p, path, to, sheet, accent, { trace: true });
       if (place && line) outline(p, line.slice(0, place.distance), to, sheet, accent);
       const others = output.all("transform").filter((transform, i) => transform && i !== context.item);

@@ -121,7 +121,7 @@ export default {
           beads.push({ place: [x, y], color: colors[names.indexOf(used[i])], end: i === 0 || i === used.length - 1 });
       });
     }
-    const face = board({ ...size, keys: "rescale", sheet: glass, picture: result && picture([result], sheet, { scale }) }, p => {
+    const face = board({ ...size, keys: "rescale", note: !path && instruments.lacking(ports), sheet: glass, picture: result && picture([result], sheet, { scale }) }, p => {
       if (!graded) return;
       const [a, b] = ends, radius = hypot(b[0] - a[0], b[1] - a[1]);
       if (config.gradient === "radial" && max(abs(a[0]), abs(a[1]), radius) < 1e5) p.draw.circle(...a, radius, { stroke: "#1a202390", strokeWidth: 1 });

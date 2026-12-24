@@ -41,13 +41,11 @@ function mix(list, way) {
 
 const width = 236, height = 104, edge = 9, base = height - 12, tones = ["#ff8f7d", "#7de39a", "#7db8ff", "#d9b3ff"];
 
-function graph(list, running, way) {
-  const { mint, low } = instruments, count = list?.length ?? 0;
+function graph(list, running, way, note) {
+  const { mint } = instruments, count = list?.length;
   return instruments.face(width, height, p => {
     p.well(0, 0, width, height);
-    if (!list) return;
-    if (!count) return void p.text(width / 2, height / 2 + 4, "Empty", low, 13);
-    if (!running) return void p.text(width / 2, height / 2 + 4, "Numbers only", low, 13);
+    if (note) return p.note(note);
     const columns = Math.min(109, count), step = (width - 2 * edge) / columns, gap = Math.min(1.5, 0.25 * step);
     const parts = Array.isArray(running.find(value => value !== null)) ? running.find(value => value !== null).length : 0;
     const of = (value, part) => value === null ? null : parts ? value[part] : value;
@@ -123,8 +121,9 @@ export default {
     return { value, running: withGaps(running) };
   },
   display(context) {
-    const list = context.ports.list.value, value = context.output("value"), { way } = context.config;
-    const mixed = value !== null && isSound(value), panel = mixed ? lanes(list) : graph(list, context.output("running"), way);
+    const list = context.ports.list.value, value = context.output("value"), running = context.output("running"), { way } = context.config;
+    const note = instruments.nothing(context.ports, "list") ?? (running ? null : "Numbers only");
+    const mixed = value !== null && isSound(value), panel = mixed ? lanes(list) : graph(list, running, way, note);
     const result = instruments.plate(44, p => {
       p.well(0, 0, width, 44);
       if (mixed) p.wave(together(list, way), 12, 22, width - 24, 34, instruments.mint, 2);

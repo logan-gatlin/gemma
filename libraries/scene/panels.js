@@ -32,11 +32,7 @@ export function finder(p, camera, { x = 0, y = 0, width, height, margin = 12, fa
   const { draw, path, line, text } = p;
   p.well(x, y, width, height);
   const inner = [x + 3, y + 3, width - 6, height - 6], edge = box(...inner);
-  if (!camera) {
-    const [cx, cy] = [x + width / 2, y + height / 2];
-    text(cx, cy + 5, fault, instruments.low, 14, "middle", width - 24);
-    return;
-  }
+  if (!camera) return p.note(fault, { x: x + width / 2, y: y + height / 2, room: width - 24 });
   const view = mount(camera, { x, y, width, height, margin });
   const sight = (a, b) => {
     const seen = projectLine(camera, a, b)?.map(view.at);
@@ -86,5 +82,3 @@ export function finder(p, camera, { x = 0, y = 0, width, height, margin = 12, fa
   path(`M${l} ${t + c}V${t}H${l + c}M${r - c} ${t}H${r}V${t + c}M${r} ${b - c}V${b}H${r - c}M${l + c} ${b}H${l}V${b - c}`, ivory, 1.6);
   return tools;
 }
-
-export const legend = "#424b50";

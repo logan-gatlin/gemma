@@ -34,11 +34,10 @@ export default {
     const { config: { held, view }, ports } = context, preview = !ports.original.connected && !ports.elements.connected;
     const [original, elements] = preview ? [previewBox(), sampleGrid] : [ports.original.value, ports.elements.value];
     const fault = !preview && instruments.lacking(ports), { places, ...made } = fault ? { fault } : copied(original, elements, held);
-    const told = (key, hint, text) => ui.ports(reading(ports[key].connected ? ports[key].value ? text(ports[key].value) : "—" : hint,
-      !!ports[key].value, width), { input: key });
+    const told = (key, text) => ui.ports(reading(ports[key].value ? text(ports[key].value) : "—", !!ports[key].value, width), { input: key });
     return [ui.column([
-      told("original", "Drawing or mesh", value => isMesh(value) ? "Mesh, " + plural(value.vertices / 3, "triangle") : "Drawing"),
-      told("elements", "Points", value => plural(value.length, "place")),
+      told("original", value => isMesh(value) ? "Mesh, " + plural(value.vertices / 3, "triangle") : "Drawing"),
+      told("elements", value => plural(value.length, "place")),
       ui.ports(screen({
         original, places, view, preview, ...made, extent: places && extentOf(boxOf(original), places.map(({ transform }) => transform)),
       }), { output: "copies" }),

@@ -91,8 +91,7 @@ export default {
     }
     const shown = pins.map(({ at: place, ...pin }) => ({ ...pin, at: at.at(place) }))
       .filter(({ at: [x, y] }) => x > -6 && x < size.width + 6 && y > -6 && y < size.height + 6);
-    const face = board({ ...size, square: config.square, keys: "rescale" }, p => {
-      if (!path) return;
+    const face = board({ ...size, square: config.square, keys: "rescale", note: !path && instruments.lacking(ports) }, p => {
       outline(p, path, at, size, accent);
       if (shape === "ellipse" || shape === "polygon") {
         const [x, y] = values.position, w = Math.abs(values.width / 2), h = Math.abs(values.height / 2);

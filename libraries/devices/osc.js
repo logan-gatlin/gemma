@@ -28,7 +28,7 @@ export default {
     const { address, port } = ports, value = output("value") ?? null;
     const wish = { device: `port ${port.value}` };
     return [
-      ui.ports(plate(value === null ? [] : [words(value)], { asked: ["Send or move", "the control to follow"], none: "Nothing yet" }), { output: "value" }),
+      ui.ports(plate(value === null ? [] : [words(value)], { asked: ["Send or move", "the control to follow"] }), { output: "value" }),
       learn("address", { wish, locked: address.connected || !isPort(port.value) }),
       ui.ports(ui.textLine("address"), { input: "address" }),
       ui.number("port", { format: "integer", ...numbers }),

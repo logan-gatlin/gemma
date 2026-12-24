@@ -4,7 +4,7 @@ const width = 212, height = 112, middle = width / 2, row = 76;
 const pitchOf = (list, kind) => instruments.chipWidth(list, kind) + 6;
 const at = (list, position) => list && position !== null ? list[Math.floor(position)] ?? null : null;
 
-function face(list, kind, position, taken, result, driven) {
+function face(list, kind, position, taken, result, driven, note) {
   const { mint, amber, low, tray, travel } = instruments, count = list?.length ?? 0;
   const pitch = pitchOf(list, kind), chip = pitch - 6, reach = 0.5 * width / pitch + 0.6;
   const place = position === null ? null : Math.max(-1, Math.min(count, Math.floor(position)));
@@ -15,10 +15,10 @@ function face(list, kind, position, taken, result, driven) {
     numbers.push([x, i]);
   }
   shown.sort((a, b) => a.width - b.width);
-  const color = driven ? mint : amber, empty = list && !count, side = chip / 2 + 2;
+  const color = driven ? mint : amber, side = chip / 2 + 2;
   return tray(width, height, shown, kind, p => {
     p.opening(0, 50, width, 62, { fill: "#222c30" });
-    if (!empty) p.draw.rect(middle - chip / 2 - 1, row - 14.5, chip + 2, 29, { radius: 4, fill: "#0b1113" });
+    if (!note) p.draw.rect(middle - chip / 2 - 1, row - 14.5, chip + 2, 29, { radius: 4, fill: "#0b1113" });
     if (result !== null) p.trace(`M${middle + 40} 23H${width}`, mint, 2.4);
     else p.draw.rect(middle - 44, 5, 88, 36, { radius: 3, stroke: "#8b969a", strokeWidth: 1.4 });
   }, p => {
@@ -27,7 +27,7 @@ function face(list, kind, position, taken, result, driven) {
       if (x > 12 && x < width - 12) p.text(x, 104, String(i), taken.has(i) ? color : low, 10);
       if (taken.has(i) && i !== place) p.line(x - chip / 2 + 3, 93, x + chip / 2 - 3, 93, color, 2);
     }
-    if (empty) p.text(middle, row + 4, "Empty", low, 13);
+    if (note) p.note(note, { y: row });
     else if (place !== null) p.path(`M${middle - side} ${row - 9}v-6.5h7m${2 * side - 14} 0h7v6.5M${middle - side} ${row + 9}v6.5h7m${2 * side - 14} 0h7v-6.5`, color, 2);
   });
 }
@@ -52,7 +52,7 @@ export default {
   display(context) {
     const { list, position } = context.ports, value = instruments.sample(context, "position"), free = !position.connected;
     const taken = new Set((free ? [value] : position.all).filter(n => n !== null).map(Math.floor));
-    const row = face(list.value, itemOf(list.shape), value, taken, context.output("item"), !free);
+    const row = face(list.value, itemOf(list.shape), value, taken, context.output("item"), !free, instruments.nothing(context.ports, "list"));
     if (free) row.cursor("ew-resize").onDrag(ui.action("roll"));
     return [
       instruments.mount(ui.fixed(width, height, row), { list: 76 }, { item: 23 }),

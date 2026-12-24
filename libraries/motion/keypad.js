@@ -39,26 +39,15 @@ function rocker() {
 
 const labels = { hold: "Hold", linear: "Linear", smooth: "Smooth", settle: "Settle", overshoot: "Overshoot" };
 
-function key(name, label, color, disabled = false) {
-  const cap = gp.row().absolute().inset(0).justifyCenter()
-    .child(instruments.keycap(false, disabled ? "#c3c9c9" : color))
-    .child(gp.text(label).weight(600).fontSize(13).color(disabled ? "#747e82" : "#ffffff"));
-  if (disabled) cap.cursor("OperationNotAllowed");
-  else cap.cursor("pointer").onPress(ui.action(name)).hover({ opacity: 0.9 })
-    .active({ inset: { top: "2px", bottom: "-2px" } });
-  return gp.div().relative().flex1().width("100%").bg("#22292d").rounded(6)
-    .child(gp.div().absolute().inset(1.5).rounded(4).overflowHidden().child(cap));
-}
-
 export function keypad({ keys }, stretch) {
-  const gutter = 12, width = full - size - gutter;
-  const buttons = gp.column().sizeFull().gap(gutter)
-    .child(key("add", "+ Point", "#4e666d"))
-    .child(key("remove", "Delete", "#c74a3d", keys.length <= 2));
+  const gutter = 12, key = { width: full - size - gutter, height: (size - gutter) / 2 };
   return ui.column([
     instruments.bank(ui.action("shape"), forms, {
       value: formOf(keys, stretch), labels: forms.map(form => labels[form]), width: full,
     }),
-    ui.row([ui.fixed(width, size, buttons), rocker()], { gap: gutter }),
+    ui.row([ui.column([
+      instruments.springKeys([["add", "Add point"]], key),
+      instruments.springKeys([["remove", "Remove point", keys.length <= 2]], key),
+    ], { gap: gutter }), rocker()], { gap: gutter }),
   ]);
 }

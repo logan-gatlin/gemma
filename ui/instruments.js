@@ -1,5 +1,5 @@
 const instruments = (() => {
-  const { on, ...prints } = goods(), ink = "#292e32", legendInk = "#424b50", ivory = "#f5f4ec";
+  const { on, ...prints } = goods(), ink = "#292e32", legend = "#424b50", ivory = "#f5f4ec";
   const glass = "#142326", mint = "#78edcb", amber = "#ffb45c", red = "#ff9386";
   const low = "#b1c4c4", dim = "#597074", grid = "#2c4345";
   const axisInk = ["#a53527", "#17623a", "#19538e"], axisGlow = ["#ff7a66", "#5fdc92", "#6fb4ff"];
@@ -41,6 +41,7 @@ const instruments = (() => {
     const key = keys.find(key => ports[key].value === null && (ports[key].connected || ports[key].required));
     return key && "No " + ports[key].label.replace(/^[A-Z](?=[a-z])/, letter => letter.toLowerCase());
   }
+  const nothing = (ports, key) => ports[key].value?.length === 0 ? "Empty" : lacking(ports, [key]);
 
   function well(draw, x, y, w, h, r = nodeCorners.display) {
     draw.rect(x, y, w, h, { radius: r, fill: linear("#676d6e", "#ffffff") });
@@ -84,6 +85,9 @@ const instruments = (() => {
     const text = (x, y, value, color = ivory, size = 14, align = "middle", space, bold = true) => {
       draw.text(x, y, value, { size, color, align, bold, ...(space && { maxWidth: space }) });
     };
+    const note = (words, { x = width / 2, y = height / 2, room = width - 16, color = words === "—" ? dim : low } = {}) => {
+      if (words) text(x, y + 4.5, words, color, 13, "middle", room);
+    };
     const path = (d, stroke, strokeWidth = 2, fill) => draw.path(d, {
       stroke, strokeWidth, round: true, ...(fill ? { fill } : {}),
     });
@@ -108,7 +112,7 @@ const instruments = (() => {
       if (odd) draw.path(odd, { fill: "#969fa2" });
     };
     const p = {
-      draw, width, height, text, path, line, trace, graticule, checks,
+      draw, width, height, text, note, path, line, trace, graticule, checks,
       number: (value, options) => paintNumber({ width, height, text, line }, value, options),
       lamp: (...args) => lamp(draw, ...args),
       well: (...args) => well(draw, ...args),
@@ -280,16 +284,11 @@ const instruments = (() => {
     return ui.fixed(size, size, panel.cursor("ns-resize").onDrag(ui.scrub(binding, { min, max, step, from: Number.isFinite(value) ? value : undefined })));
   }
 
-  function keycap(down, color) {
+  function keycap(color) {
     const radius = nodeCorners.control, width = 2 * radius;
     return face(width, 30, ({ draw }) => {
-      const y = down ? 2 : 0;
-      draw.rect(0, 0, width, 30, { radius, fill: down ? "#171d1e" : "#878c8c" });
-      draw.rect(0, y, width, 27, {
-        radius,
-        fill: down ? linear(tint(color, -0.21), color) : linear(color, tint(color, -0.15)),
-        stroke: down ? "#080d0f66" : "#ffffff77", strokeWidth: 0.8,
-      });
+      draw.rect(0, 0, width, 30, { radius, fill: "#878c8c" });
+      draw.rect(0, 0, width, 27, { radius, fill: linear(color, tint(color, -0.15)), stroke: "#ffffff77", strokeWidth: 0.8 });
     }).absolute().inset(0);
   }
 
@@ -427,14 +426,15 @@ const instruments = (() => {
     return binding?.type === "action" ? select({ ...strip, action: binding, locked }, value, locked) : ui.select(binding, strip);
   }
   function springKeys(keys, { width = fieldSize.width, height = 34 } = {}) {
-    const cap = "#efeee6", bed = gp.row().sizeFull().padding(keyPadding).gap(1).rounded(keyBedRadius).bg("#202628").overflowHidden();
+    const bed = gp.row().sizeFull().padding(keyPadding).gap(1).rounded(keyBedRadius).bg("#202628").overflowHidden();
     for (const [action, label, locked] of keys) {
       const words = gp.text(label).color(locked ? "#6c777b" : ink).weight(600), long = 13 * prints.measure(label) > width / keys.length - 20;
+      const press = typeof action === "string" ? ui.action(action) : action;
       const key = gp.row().absolute().inset(0).justifyCenter()
-        .child(keycap(false, locked ? "#a9b1b2" : cap))
+        .child(keycap(locked ? "#a9b1b2" : "#efeee6"))
+        .children(press.type === "learn" ? [keycap(amber).opacity(0).armed({ opacity: 1 })] : [])
         .child(long ? words.overflowHidden().paddingX(8).fontSize(11).style({ text: { line_clamp: 2, text_align: "Center", line_height: length(13) } })
           : words.truncate().fontSize(13));
-      const press = typeof action === "string" ? ui.action(action) : action;
       if (press.type === "action" || !locked) key.onPress(press);
       if (locked) key.cursor("OperationNotAllowed");
       else key.cursor("pointer").hover({ opacity: 0.93 }).active({ inset: { top: "2px", bottom: "-2px" } });
@@ -476,7 +476,7 @@ const instruments = (() => {
     let frame = null;
     groups.forEach(({ label, options }, g) => {
       board.child(gp.row().absolute().left(left(g)).top(0).size(bed, 16).justifyCenter()
-        .child(gp.text(label).truncate().fontSize(13).weight(600).color(legendInk)));
+        .child(gp.text(label).truncate().fontSize(13).weight(600).color(legend)));
       options.forEach(([name, print], i) => {
         const x = left(g) + keyPadding + (i % columns) * cell, y = caption + keyPadding + Math.floor(i / columns) * pitch;
         if (name === value) frame = [x, y];
@@ -493,8 +493,8 @@ const instruments = (() => {
   }
 
   return Object.freeze({
-    ink, ivory, glass, mint, amber, red, low, dim, grid, axisInk, axisGlow, tone, tint, sample, lacking, travel, glow, magnifier, colorHex: hexColor,
+    ink, legend, ivory, glass, mint, amber, red, low, dim, grid, axisInk, axisGlow, tone, tint, sample, lacking, nothing, travel, glow, magnifier, colorHex: hexColor,
     face, portCap, plate, screen, knob, mount, switchRow, toggle, number, numberFace, scaleField, readout: numericReadout, formatNumber,
-    encoder, incoming, addInput, bank, springKeys, program, sheets, keycap, colorFace, channels, unlit, ...pictures(), ...prints,
+    encoder, incoming, addInput, bank, springKeys, program, sheets, colorFace, channels, unlit, ...pictures(), ...prints,
   });
 })();

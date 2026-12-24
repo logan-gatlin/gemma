@@ -15,10 +15,10 @@ const pair = (p, above, below, color, other) => {
   p.text(width / 2, 39, below, other, 12, "middle", width - 20, false);
 };
 
-export function plate([above, below], { asked, none = "Nothing learned" } = {}) {
+export function plate([above, below], { asked } = {}) {
   const said = screen(p => {
     if (below) pair(p, above, below, mint, low);
-    else p.text(width / 2, name / 2 + 5, above || none, above ? mint : dim, 14, "middle", width - 20);
+    else p.text(width / 2, name / 2 + 5, above || "—", above ? mint : dim, 14, "middle", width - 20);
   });
   if (!asked) return ui.fixed(width, name, said);
   const ask = screen(p => pair(p, ...asked, amber, amber));
@@ -31,12 +31,5 @@ export function parted(control) {
   return at < 0 ? [control] : [control.slice(0, at), control.slice(at + 4)];
 }
 
-export function learn(binding, { wide = width, wish, locked = false } = {}) {
-  const cap = color => instruments.keycap(false, color);
-  const key = gp.row().absolute().inset(0).justifyCenter().child(cap(locked ? "#a9b1b2" : "#efeee6"));
-  if (!locked) key.child(cap(amber).opacity(0).armed({ opacity: 1 }));
-  key.child(gp.text("Learn").weight(600).fontSize(13).color(locked ? "#6c777b" : instruments.ink));
-  if (locked) key.cursor("OperationNotAllowed");
-  else key.cursor("pointer").onPress(ui.learn(binding, wish)).hover({ opacity: 0.93 }).active({ inset: { top: "2px", bottom: "-2px" } });
-  return ui.fixed(wide, tall, gp.div().relative().sizeFull().child(key));
-}
+export const learn = (binding, { wide = width, wish, locked = false } = {}) =>
+  instruments.springKeys([[ui.learn(binding, wish), "Learn", locked]], { width: wide });

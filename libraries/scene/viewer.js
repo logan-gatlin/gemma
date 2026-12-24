@@ -94,10 +94,7 @@ export function viewer(context, { mesh, flat, effective }) {
     const { draw, path, text } = p, { mint } = instruments;
     p.well(0, 0, width, height);
     text(width - 12, jack + 4, mesh ? mesh.vertices / 3 + " tris" : "—", mint, 12, "end");
-    if (!mesh) {
-      text(...center, instruments.lacking(context.ports) ?? "—", low, 14);
-      return;
-    }
+    if (!mesh) return p.note(instruments.lacking(context.ports) ?? "—");
     const { faces } = mesh;
     text(width - 12, jack + 20, plural(faces.length, "face"), low, 12, "end");
     scaleBar(p, [12, height - 16], scale);

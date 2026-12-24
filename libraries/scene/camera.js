@@ -1,5 +1,5 @@
 import { gp, input, instruments, role, transform, ui, union, vector, vectors } from "@gemma/core";
-import { box, crop, finder, finderSize, legend } from "./panels.js";
+import { box, crop, finder, finderSize } from "./panels.js";
 import { aim, cameraFault, cameraShape, createCamera, lenses, lensFault, lensShape, optics } from "./view.js";
 
 const { ink } = instruments, { dot, minus, unit } = vectors;
@@ -141,8 +141,8 @@ function table(settings, camera, config, connected) {
       line(width - 3, y, width - 3 - span, y, "#526763", 1);
     }
     const scaleEnd = plan - 9;
-    path(`M${scaleEnd - step} ${board - 15}v6h${step}v-6`, legend, 1.5);
-    text(scaleEnd - step / 2, board - 19, instruments.formatNumber("default", units, { compact: true }).text, legend, 12);
+    path(`M${scaleEnd - step} ${board - 15}v6h${step}v-6`, instruments.legend, 1.5);
+    text(scaleEnd - step / 2, board - 19, instruments.formatNumber("default", units, { compact: true }).text, instruments.legend, 12);
     for (const at of Object.values(rods)) p.rod(at, 6, at, board - 6, 4);
     for (const [x, w] of [[0, plan], [heights, rail]]) p.lip(x, 0, w, board);
   });

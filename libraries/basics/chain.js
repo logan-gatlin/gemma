@@ -21,12 +21,12 @@ function goodsOn(list, x, y, room, height, wide) {
 
 function face(lists, kind) {
   const chip = instruments.chipWidth(lists.find(list => list?.length), kind) - 2;
-  const { tray, low } = instruments, rows = Math.max(1, lists.length), height = rows * pitch + strip, end = height - strip / 2 + 1;
+  const { tray } = instruments, rows = Math.max(1, lists.length), height = rows * pitch + strip, end = height - strip / 2 + 1;
   const total = lists.reduce((sum, list) => sum + (list?.length ?? 0), 0), ready = lists.some(Boolean);
   const labels = [], notes = [], wagons = [];
   lists.forEach((list, i) => {
     const y = (i + 0.5) * pitch, color = jackets[i % jackets.length];
-    if (!list) return void notes.push([width / 2, y + 4, "—", low]);
+    if (!list) return;
     const count = String(list.length), tail = 12 + 7 * count.length, on = goodsOn(list, 14, y, width - 26 - tail, 22, chip);
     wagons.push([8, y, width - 16, 28, color]);
     labels.push(...on.labels);
@@ -55,7 +55,8 @@ function face(lists, kind) {
       wagon(p, x, y, w, h, color);
     }
     for (const [x, y, text, color, align = "middle"] of notes) p.text(x, y, text, color, 12, align);
-    if (ready && !total) p.text(width / 2, end + 4, "Empty", low, 13);
+    lists.forEach((list, i) => p.note(!list && "—", { y: (i + 0.5) * pitch }));
+    p.note(!lists.length ? "No list" : ready && !total && "Empty", { y: lists.length ? end : pitch / 2 });
   }, p => p.lip(0, 0, width, height)), height, end];
 }
 

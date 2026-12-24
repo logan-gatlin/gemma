@@ -176,13 +176,17 @@ export function pan(color) {
   });
 }
 
-export function board({ width, height, square, squares = sizes, keys, sheet = paper, picture }, paint, parts = []) {
+export function board({ width, height, square, squares = sizes, keys, sheet = paper, picture, note }, paint, parts = []) {
   const { linear } = gp, ruled = square !== undefined, tall = height + (ruled ? scaleHeight : 0);
   const step = by => keys ? ui.action(keys, { by }) : ui.set("square", stepped(squares, square, by));
   const layer = paint => instruments.face(width, tall, paint).absolute().inset(0);
   const front = layer(p => {
     const { draw, text } = p;
-    paint(p);
+    if (note) {
+      const wide = 13 * instruments.measure(note) + 16;
+      draw.rect((width - wide) / 2, height / 2 - 10, wide, 20, { radius: 2, fill: "#f1ecdb" });
+      p.note(note, { y: height / 2, color: instruments.legend });
+    } else paint(p);
     if (!ruled) return p.lip(0, 0, width, height, { ends: 5 });
     p.lip(0, 0, width, height + 1, { ends: 5 });
     draw.rect(0, height, width, scaleHeight, { fill: "#39454a", shadow: { y: -1, blur: 2, color: "#0b101360" } });

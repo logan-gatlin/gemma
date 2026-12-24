@@ -72,7 +72,7 @@ export function mat({ preview, mesh, spot, angle, net, unit, sized, bare, held, 
     for (let x = width / 2 % pitch; x < width; x += pitch) grid += `M${x} 1V${height - 1}`;
     for (let y = height / 2 % pitch; y < height; y += pitch) grid += `M1 ${y}H${width - 1}`;
     path(grid, "#d8f0e01e", 0.8);
-    if (!sheet) return p.text(width / 2, height / 2 + 5, note, "#c9e2d6", 14);
+    if (!sheet) return p.note(note, { color: "#d8f0e0" });
     if (bare) return;
     const outline = by => sheet.outlines.map(points => gp.trail(points.map(q => plus(sheet.px(q), by)), true)).join("");
     draw.path(outline([0.8, 2]), { fill: "#0b101340", nonzero: true });

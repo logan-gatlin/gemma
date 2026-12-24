@@ -176,7 +176,7 @@ export function solid({ mesh, view, height, pieces, placed, preview, held, fixed
   const layer = paint => instruments.face(width, height, paint).absolute().left(0).top(0).size(width, height);
   const board = gp.div().sizeFull().relative().child(layer(p => {
     p.well(0, 0, width, height);
-    if (!scene) p.text(cx, cy + 5, note, instruments.low, 14);
+    if (!scene) p.note(note);
   }));
   if (scene) board.child(gp.svg(`<svg viewBox="${-cx} ${-cy} ${width} ${height}">${painted(scene, mesh.faces, pieces)}</svg>`, { width, height })
     .absolute().left(0).top(0).size(width, height));

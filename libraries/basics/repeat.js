@@ -10,8 +10,8 @@ function outputLength(size, copies) {
   return copies === 1 || total <= maxItems ? total : "*";
 }
 
-function printer(list, kind, copies, fault) {
-  const { tray, chipWidth, mint, low, dim } = instruments, { linear } = gp, count = list?.length ?? 0;
+function printer(list, kind, copies, fault, note) {
+  const { tray, chipWidth, mint } = instruments, { linear } = gp, count = list?.length ?? 0;
   const fitted = (room - (count - 1) * apart - count * (copies - 1) * gap) / (count * copies);
   const card = Math.max(18, Math.min(chipWidth(list, kind), fitted)), used = count * (copies * (card + gap) - gap) + (count - 1) * apart;
   const more = used > room + 0.01, end = edge + room - (more ? 14 : 0), labels = [];
@@ -32,8 +32,8 @@ function printer(list, kind, copies, fault) {
     draw.rect(3, top + 2.5, slit + 1, 33, { fill: "#0b101330" });
     draw.rect(3, top, slit + 2, 33, { fill: linear("#f3dfa6", "#e6cb84") });
     line(3.5, top + 0.5, 3.5, top + 32.5, "#a98d45", 1);
-    if (fault) text((edge + slit) / 2, rows.tape + 4, fault, "#852d1d", 14, "middle", room);
-    if (fault || !count) text(width / 2, rows.list + 5, !list ? "—" : count ? count + " items" : "Empty", list ? low : dim, 13);
+    p.note(fault, { x: (edge + slit) / 2, y: rows.tape, color: "#852d1d", room });
+    p.note(note, { y: rows.list });
     if (brackets) p.path(brackets, mint + "90", 1.2);
     if (more && !fault) {
       text(width - 10, rows.list + 3, "…", mint, 12, "end");
@@ -79,8 +79,9 @@ export default {
     const { ports } = context, samples = ports.samples.value;
     const given = instruments.sample(context, "copies"), copies = given === null ? null : countOf(given);
     const fault = samples && copies && outputLength(samples.length, copies) === "*" ? "Too many copies" : null;
+    const note = instruments.nothing(ports, "samples") ?? instruments.lacking(ports) ?? (fault && samples.length + " items");
     return [
-      instruments.mount(ui.fixed(width, height, printer(copies && samples, itemOf(ports.samples.shape), copies, fault)), { samples: rows.list }, { repeated: rows.tape }),
+      instruments.mount(ui.fixed(width, height, printer(copies && samples, itemOf(ports.samples.shape), copies, fault, note)), { samples: rows.list }, { repeated: rows.tape }),
       ui.number("copies", { format: "integer", precise: true, ...bounds }),
     ];
   },

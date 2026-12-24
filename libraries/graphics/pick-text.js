@@ -74,16 +74,16 @@ export default {
     const { config: { by }, ports } = context, preview = !ports.elements.connected;
     const elements = preview ? specimen() : ports.elements.value ?? [], range = { first: instruments.sample(context, "first"), count: instruments.sample(context, "count") };
     const places = boxes(elements), at = frame(places), known = range.first !== null && range.count !== null;
-    const picked = new Set(known ? split(elements, range, by).picked : []), note = !preview && instruments.lacking(ports);
+    const picked = new Set(known ? split(elements, range, by).picked : []);
     const base = (p, size) => {
       blank(p, size);
       const marked = marker(places.filter((_, i) => picked.has(elements[i])), at);
       if (marked) p.draw.path(marked, { fill: "#ffd84ac0" });
     };
-    const face = board({ ...sheet, sheet: base, picture: picture([assemble(elements)], sheet, at) }, p => {
+    const note = !preview && instruments.nothing(ports, "elements");
+    const face = board({ ...sheet, note, sheet: base, picture: picture([assemble(elements)], sheet, at) }, p => {
       hairline(p, silhouette(elements), at, sheet);
       if (preview) proof(p);
-      if (note) p.text(sheet.width / 2, sheet.height - 14, note, instruments.ink, 14);
     }, [gp.div().absolute().inset(0).cursor("text").onDrag(ui.action("pick"))]);
     const setting = (key, options) => instruments.scaleField(context, key, { width: sheet.width, format: "integer", min: 0, ...options });
     return [ui.column([

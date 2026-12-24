@@ -70,8 +70,7 @@ export default {
     }
     const shown = parts.filter(({ place }) => inside(place, sheet));
 
-    const face = board({ ...size, keys: "rescale" }, p => {
-      if (!path) return p.text(sheet.width / 2, sheet.height / 2 + 5, instruments.lacking(ports, ["path"]), "#6d7b80", 14);
+    const face = board({ ...size, keys: "rescale", note: !path && instruments.lacking(ports, ["path"]) }, p => {
       outline(p, path, at, sheet, accent, { trace: true });
       outline(p, kept, at, sheet, accent);
       if (path === practice) proof(p);

@@ -4,7 +4,7 @@ const width = 212, height = 132, edge = 8, belt = 42, few = 6, rows = { list: 23
 
 const kept = (list, keep) => i => list[i] !== null && (!keep || keep[i] === true);
 
-function face(list, kind, keep, wired) {
+function face(list, kind, keep, wired, note) {
   const { mint, low, tray, travel } = instruments, count = list?.length ?? 0, chips = count <= few;
   const passes = list && (!wired || keep?.length === count) ? kept(list, keep) : null, flags = passes && chips ? list.map((_, i) => passes(i)) : null;
   const pitch = Math.min(66, (width - 2 * edge) / Math.max(1, count)), left = (width - count * pitch) / 2, x = i => left + (i + 0.5) * pitch;
@@ -17,8 +17,7 @@ function face(list, kind, keep, wired) {
     draw.rect(1, belt + 3, width - 2, height - belt - 4, { fill: gp.linear("#161e21", "#0b1012") });
     if (wired && chips) draw.rect(1, rows.keep - 9, width - 2, 18, { fill: "#2a373b" });
     p.rod(4, belt, width - 4, belt, 5);
-    if (!list) return;
-    if (!count) text(width / 2, rows.list + 4, "Empty", low, 13);
+    p.note(note, { y: rows.list });
     if (!passes) return;
     if (chips) flags.forEach((on, i) => {
       const half = pitch / 2 - 2, open = falls[i];
@@ -67,8 +66,8 @@ export default {
     const passes = kept(list, keep);
     return { list: list.filter((_, i) => passes(i)) };
   },
-  display({ ports: { list, keep } }) {
-    const panel = face(list.value, itemOf(list.shape), keep.value, keep.connected);
+  display({ ports }) {
+    const { list, keep } = ports, panel = face(list.value, itemOf(list.shape), keep.value, keep.connected, instruments.nothing(ports, "list"));
     return [instruments.mount(ui.fixed(width, height, panel), { list: rows.list, keep: rows.keep }, { list: rows.list }, { keep: "optional" })];
   },
 };

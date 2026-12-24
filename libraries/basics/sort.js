@@ -57,10 +57,10 @@ function face({ list, kind, by, wired, order, way, note }) {
   ] : [];
   return tray(width, height, labels, kind, p => {
     p.opening(0, 0, width, height, { fill: "#232d31" });
-    if (!list) return;
-    if (!count || note) p.text(width / 2, note ? 100 : height / 2 + 4, note ?? "Empty", low, 13);
+    p.note(note, count ? { y: 95.5 } : {});
+    if (!count) return;
     if (keyed && by) by.forEach((key, i) => p.text(place(i), rows.by + 4, caption(key, { bare: true, letters: 4 }), key === null ? low : mint, 11, "middle", pitch - 3));
-    if (!order || !count) return;
+    if (!order) return;
     if (!chips) {
       const scale = scaleOf(by ?? list, order, way);
       bars(p, scale, null, 50, "#7f9599");
@@ -105,8 +105,8 @@ export default {
     return { list: withGaps(order.map(i => list[i])), order };
   },
   display(context) {
-    const { ports: { list, by } } = context, order = context.output("order");
-    const note = list.value?.length && !by.connected && !order ? "Sort by what?" : null;
+    const { list, by } = context.ports, order = context.output("order");
+    const note = instruments.nothing(context.ports, "list") ?? (by.connected || order ? null : "Sort by what?");
     const panel = face({ list: list.value, kind: itemOf(list.shape), by: by.connected ? by.value : null, wired: by.connected, order, way: context.config.way, note });
     return [
       instruments.mount(ui.fixed(width, height, panel), { list: rows.list, by: rows.by }, { list: rows.sorted, order: rows.order }, { by: "optional" }),

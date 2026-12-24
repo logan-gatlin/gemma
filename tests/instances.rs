@@ -539,7 +539,7 @@ async fn a_copied_mesh_keeps_its_columns_and_takes_a_tint() {
         expect(spread({ original: triangles(3000), elements: Array(100).fill(0) }).vertices === 900_000);
         expect(spread({ original: triangles(3001), elements: Array(100).fill(0) }) === "Too many triangles");
         expect(spread({ original: area(), elements: Array(10_001).fill(0) }) === "At most 10,000");
-        expect(spread({ original: area(), elements: [["A"]] }) === "Position missing");
+        expect(spread({ original: area(), elements: [["A"]] }) === "No position");
         expect(spread({ original: solid(), elements: [{ position: 0, scale: 1e31 }] }) === "Too large");
         "#,
     )

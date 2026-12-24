@@ -14,7 +14,7 @@ export function scope({ width = scopeWidth, frames, mechanism, before = [], afte
   const all = [...frames.flatMap(frame => [frame.origin, ...tips(frame)]), ...before, ...after].map(view);
   const need = all.reduce((n, [x, y]) => Math.max(n, Math.abs(x) * square / half[0], Math.abs(y) * square / half[1]), 0);
   const size = !need ? (editable ? 0.5 : 1) : sizes.find(n => n >= need * (1 - 1e-9) && n >= (editable ? 0.5 : 1e-3)) ?? sizes.at(-1);
-  const scale = square / instruments.travel("size", size), px = v => vectors.plus(middle, view(v), scale);
+  const unit = instruments.travel("size", size), px = v => vectors.plus(middle, view(v), square / unit);
   const window = height + 6, tall = count ? window + windowHeight : height;
 
   const screen = instruments.face(width, tall, p => {
@@ -23,11 +23,11 @@ export function scope({ width = scopeWidth, frames, mechanism, before = [], afte
     if (solid) {
       let floor = "";
       for (let i = -4; i <= 4; i++) {
-        const k = i * size, end = 4 * size;
+        const k = i * unit, end = 4 * unit;
         floor += gp.trail([px([k, 0, -end]), px([k, 0, end])]) + gp.trail([px([-end, 0, k]), px([end, 0, k])]);
       }
       path(floor, "#2c4746", 0.8);
-      line(...px([0, 0, 0]), ...px([0, 3.6 * size, 0]), "#4f7270", 1);
+      line(...px([0, 0, 0]), ...px([0, 3.6 * unit, 0]), "#4f7270", 1);
     } else {
       let grid = "";
       for (let x = middle[0] % square; x < width - 5; x += square) if (x > 5) grid += `M${x} 5V${height - 5}`;

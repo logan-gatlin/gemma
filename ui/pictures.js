@@ -20,12 +20,12 @@ function pictures() {
   function picturePanel(picture, note, {
     width = size.width, height = size.height, name, sized = false, paint, grips = [], fault = picture && globalThis[Symbol.for("gemma.core")].mediaError(picture),
   } = {}) {
-    const { low, mint, dim } = instruments, room = height - (sized ? foot : 0), base = height - 7.5;
+    const { low, mint } = instruments, room = height - (sized ? foot : 0), base = height - 7.5;
     return ui.fixed(width, height, instruments.face(width, height, p => {
       p.well(0, 0, width, height);
       if (fault) complain(p, fault, width, room);
       else if (picture) p.picture(picture, rim, rim, width - 2 * rim, room - 2 * rim, { backed: true });
-      else p.text(width / 2, room / 2 + 5, note, note === "—" ? dim : low, 13, "middle", width - 16);
+      else p.note(note, { y: room / 2 });
       if (name) p.text(10, base, name, picture ? mint : low, 11, "start", width - (picture ? 90 : 20));
       if (sized && picture) p.text(width - 10, base, extent(picture), low, 11, "end");
       if (!fault) paint?.(p);

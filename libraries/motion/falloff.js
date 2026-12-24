@@ -83,7 +83,7 @@ export default {
     const field = fieldOf(values);
     const scope = radar({
       field, places, weights: context.output.all("weight"), chosen: context.item,
-      fault: element !== null && !places[context.item] ? "Position missing" : undefined,
+      fault: element !== null && !places[context.item] ? "No position" : undefined,
       weightAt: at => weightAt(field, at),
       free: { soft: free("soft"), center: free("center"), reach: free("reach"), angle: line && free("angle") && free("tilt") },
     });

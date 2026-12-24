@@ -1,6 +1,6 @@
 import { boolean, instruments, number, ui, vector } from "@gemma/core";
 
-const { amber, dim, mint } = instruments;
+const { dim, mint } = instruments;
 const width = 212, height = 126, edge = 8;
 const clamp = n => Math.max(0, Math.min(1, n));
 
@@ -31,16 +31,16 @@ export default {
       p.graticule(edge, edge, width - edge, height - edge, 8, 4);
       p.line(at[0], edge, at[0], height - edge, dim, 1);
       p.line(edge, at[1], width - edge, at[1], dim, 1);
-      p.draw.circle(...at, 5 + 4 * (pressure ?? 0), { fill: pressed ? amber : mint });
+      p.draw.circle(...at, 5 + 4 * (pressure ?? 0), { fill: mint });
     });
     const row = (output, paint) => ui.ports(ui.fixed(width, 26, instruments.face(width, 26, paint)), { output });
     return [
       ui.ports(ui.fixed(width, height, pad.cursor("crosshair").onDrag(ui.action("move"))), { output: "position" }),
       row("pressure", p => {
         p.well(0, 6, width, 14);
-        if (pressure) p.draw.rect(4, 10, (width - 8) * pressure, 6, { radius: 3, fill: amber });
+        if (pressure) p.draw.rect(4, 10, (width - 8) * pressure, 6, { radius: 3, fill: mint });
       }),
-      row("pressed", p => p.lamp(width - 10, 13, pressed, 7, amber)),
+      row("pressed", p => p.lamp(width - 10, 13, pressed, 7)),
     ];
   },
 };

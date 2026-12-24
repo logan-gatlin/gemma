@@ -38,7 +38,7 @@ function tape(name, note, fault, file, position, loop) {
   return instruments.face(width, height, p => {
     p.well(0, 0, width, height);
     if (name) p.text(rim, base, name, file ? mint : low, 11, "start", width - (file ? 126 : 20));
-    if (!file) return void (fault ? instruments.complain(p, fault, width, height - foot) : p.text(width / 2, middle + 5, note, low, 13));
+    if (!file) return void (fault ? instruments.complain(p, fault, width, height - foot) : p.note(note, { y: middle }));
     const length = time(file.seconds), end = width - rim - 11 * instruments.measure("/" + length) - 6, at = around(position, file.seconds, loop);
     p.text(width - rim, base, length, low, 11, "end");
     if (at !== null) {

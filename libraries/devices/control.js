@@ -1,7 +1,6 @@
 import { boolean, instruments, number, ui } from "@gemma/core";
 import { learn, parted, plate, tall, width } from "./learn.js";
 
-const { amber } = instruments;
 const bothWays = control => /stick (sideways|up and down)|^Pitch bend/.test(control);
 const clamp = value => Math.max(0, Math.min(1, value));
 const answer = value => ({ value, pressed: value > 0.5 });
@@ -30,7 +29,7 @@ export default {
       ]), { output: "value" }),
       ui.ports(ui.row([
         learn("control", { wide: width - 44 }),
-        ui.fixed(36, tall, instruments.face(36, tall, p => p.lamp(24, tall / 2, output("pressed"), 7, amber))),
+        ui.fixed(36, tall, instruments.face(36, tall, p => p.lamp(24, tall / 2, output("pressed"), 7))),
       ]), { output: "pressed" }),
     ];
   },

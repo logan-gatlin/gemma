@@ -13,7 +13,7 @@ export function adjust({ start, dx, shift, data: { key, units } }) {
 }
 
 export function runSheet({ delays, factors, length, total, fault, elapsed, progress, ports }) {
-  const { face, ink, formatNumber } = instruments, { linear } = gp;
+  const { face, ink, legend, formatNumber } = instruments, { linear } = gp;
   const count = delays?.length ?? 0, rows = Math.min(count, rowsMost);
   const at = Array.from({ length: rows }, (_, i) => rows === count ? i : Math.round(i * (count - 1) / (rows - 1)));
   const pitch = rows ? Math.min(25, (bottom - top) / rows) : 0, y0 = (top + bottom) / 2 - pitch * rows / 2;
@@ -52,7 +52,7 @@ export function runSheet({ delays, factors, length, total, fault, elapsed, progr
         }
       }
     }
-    if (fault || !count) text(width / 2, (top + bottom) / 2 + 4, fault ?? (delays ? "Empty" : "—"), "#77796f", 12);
+    p.note(fault ?? (count ? null : delays ? "Empty" : "—"), { y: (top + bottom) / 2, color: legend });
     if (total != null) {
       text(left, scale + 2, "0", ink, 12, "start");
       const { text: end, unit: scaleUnit } = formatNumber("duration", span);
@@ -98,7 +98,7 @@ export function runSheet({ delays, factors, length, total, fault, elapsed, progr
       }
     }
     if (bars.length) p.path(`M${edge - 2} ${bars[0].y - bar / 2}h5V${bars.at(-1).y + bar / 2}h-5M${edge + 3} ${middle}H${gauge - 3}`, low, 1.4);
-    else p.text(gauge / 2, middle + 4, "—", dim, 13);
+    else p.note("—", { y: middle });
     const { text: sum, unit } = total == null ? { text: "—", unit: "" } : formatNumber("duration", total, { digits: 4 });
     p.text(gauge - 8, split + 18.5, (sum + " " + unit).trim(), total == null ? dim : mint, 13, "end", gauge - 14);
   });

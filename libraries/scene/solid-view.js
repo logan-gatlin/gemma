@@ -251,7 +251,7 @@ export function solidGlass({ preview, mesh, scale, fault }, paint, handles = [],
     if (mesh) text(width - 12, jacks.mesh + 20, plural(mesh.faces.length, "face"), low, 12, "end");
     if (scale) scaleBar(p, [width - 12, height - 17], scale, { side: -1 });
     measure?.(p);
-    if (fault) text(...center, fault, low, 14);
+    p.note(fault, { x: center[0], y: center[1] });
     handles.forEach(({ at: [x, y], way }, i) => {
       if (handles.slice(i + 1).some(({ at }) => hypot(at[0] - x, at[1] - y) < 4)) return;
       if (!way) {

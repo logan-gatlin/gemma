@@ -28,7 +28,7 @@ export function placesOf(elements) {
 const within = ([a, b, c], most) => abs(a) < most && abs(b) < most && abs(c) < most;
 export function faultOf(places) {
   if (places.length > limit) return "At most " + limit.toLocaleString("en");
-  if (places.some(({ position }) => !position)) return "Position missing";
+  if (places.some(({ position }) => !position)) return "No position";
   if (!places.every(({ position, scale }) => within(position, 1e30) && within(scale, 1e15))) return "Too large";
 }
 

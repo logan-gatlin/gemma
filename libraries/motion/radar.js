@@ -172,7 +172,7 @@ export function radar({ field, places, weights, chosen, fault, weightAt, free })
     if (section) paintField(p, field, view, section, weightAt);
     paintBlips(p, view, places, weights, chosen);
     paintWeights(p, view, places, weights);
-    if (fault) p.text(plot.w / 2, plot.h / 2 + 4, fault, ivory, 12.5);
+    p.note(fault, { color: ivory });
   });
 
   const root = gp.div().sizeFull().relative().child(glass)

@@ -153,11 +153,8 @@ export default {
     const pins = points.map((point, i) => [at.at(point), i])
       .filter(([place, i]) => inside(place) && (points.length <= maxPins || i === selected));
 
-    const face = board({ ...paper, square: config.square, keys: "rescale" }, p => {
-      if (!points.length) {
-        if (!wired) p.text(paper.width / 2, paper.height / 2 - 6, "Click to add a point", "#6d7b80", 14, "middle", undefined, false);
-        return;
-      }
+    const note = wired ? instruments.nothing(ports, "points") : !points.length && "Click to add a point";
+    const face = board({ ...paper, square: config.square, keys: "rescale", note }, p => {
       if (contour) outline(p, path, at, paper, accent);
       const side = contour && segments(contour)[0];
       if (side) {
@@ -183,18 +180,12 @@ export default {
     ]);
 
     const place = ["X", "Y"].map((label, axis) => chosen ? ui.number("points", { path: [selected, axis], label, step: 10 }) : ui.field(slats(), { label }));
-    const locked = wired || !chosen;
-    const remove = gp.row().sizeFull().padding(2).rounded(6).bg("#202628").child(
-      gp.row().sizeFull().relative().justifyCenter().rounded(4)
-        .child(instruments.keycap(false, locked ? "#b9c0c2" : instruments.ivory))
-        .child(gp.text("Remove").fontSize(13).weight(600).color(locked ? "#7d888c" : instruments.ink)));
-    if (!locked) remove.cursor("pointer").onPress(ui.action("remove"));
     return [
       ui.ports(ui.ports(face, { input: "points" }), { output: "path" }),
       ui.select("bends", {
         options: Object.keys(bends), labels: Object.values(bends), color: instruments.amber, wrap: false, index: selected, missing: "auto",
       }),
-      ui.row([ui.column(place), ui.fixed(82, 34, remove)]),
+      ui.row([ui.column(place), instruments.springKeys([["remove", "Remove", wired || !chosen]], { width: 82 })]),
       instruments.bank("ends", ["open", "closed"], { labels: ["Open", "Closed"] }),
     ];
   },
