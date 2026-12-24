@@ -7,8 +7,8 @@ const megapixels = 100;
 const reasons = {
   ENOENT: "There is no such file",
   EACCES: "Gemma may not read this file",
-  ERR_IMAGE_UNKNOWN_FORMAT: "This file is not a picture that Gemma can read. Use a JPEG or PNG",
-  ERR_IMAGE_FORMAT_UNSUPPORTED: "This kind of picture cannot be read on this computer. Use a JPEG or PNG",
+  ERR_IMAGE_UNKNOWN_FORMAT: "This is not a picture that Gemma can read, such as a JPEG or PNG",
+  ERR_IMAGE_FORMAT_UNSUPPORTED: "This computer cannot read this kind of picture, only others such as JPEG and PNG",
   ERR_IMAGE_DECODE_FAILED: "This picture is damaged",
   ERR_IMAGE_TOO_MANY_PIXELS: `This picture has more than ${megapixels} megapixels`,
 };

@@ -99,6 +99,7 @@ async fn nested_elements_share_the_validation_of_ports_and_actions() {
               case 28: return [ui.slider("bad", {min:0,max:2,standalone:true})];
               case 29: return [instruments.numberFace(context, "bad", {height:48,header:48}, ()=>{})];
               case 30: return [instruments.numberFace(context, "bad", {}, "missing")];
+              case 31: field.onPress(ui.again()); break;
               default: field.ports({input:"a",output:"v"}).onPress(ui.flip("flag"));
             }
             return [ui.field(gp.div().child(field))];
@@ -136,6 +137,7 @@ async fn nested_elements_share_the_validation_of_ports_and_actions() {
         "Standalone registers",
         "below its header",
         "number face painter",
+        "only an async execute",
     ];
     let nodes = (0..reasons.len())
         .map(|i| json!({"id":format!("n{i}"),"kind":"bad","config":{"bad":i}}))

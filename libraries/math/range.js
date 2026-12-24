@@ -1,4 +1,5 @@
 import { input, instruments, number } from "@gemma/core";
+import { rangePanel } from "./range-panel.js";
 
 export default {
   name: "Range", accent: "#6cc9a7",
@@ -19,6 +20,6 @@ export default {
     const [value, low, high] = ["value", "low", "high"].map(key => instruments.sample(context, key));
     const result = context.output("value"), missing = [value, low, high].some(n => n == null);
     const fault = result !== null || missing ? null : low === high ? "The ends are equal" : "Too large";
-    return [instruments.gauge(context, { value, result, part: result, fault })];
+    return [rangePanel(context, { first: "low", last: "high", arrows: -1 }, { value, result, part: result, fault })];
   },
 };

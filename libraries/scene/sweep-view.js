@@ -1,4 +1,4 @@
-import { instruments } from "@gemma/core";
+import { gp, instruments } from "@gemma/core";
 import { measure } from "@gemma/graphics";
 import { paintSolid, rimsOf, sight, thinned } from "./solid-view.js";
 import { stepsOf } from "./surface.js";
@@ -73,8 +73,7 @@ function tubes(steps, { join }, { path, profile, roll, start, end }, look) {
   return strips * found.reduce((sum, { bands }) => sum + bands.length, 0) <= mostCells ? found : null;
 }
 
-const line = points => "M" + points.map(([x, y]) => x.toFixed(2) + " " + y.toFixed(2)).join("L");
-const flat = ({ at }, lines) => thinned(lines.map(points => points.map(({ x, y }) => at([x, y, 0])))).map(line).join("");
+const flat = ({ at }, lines) => thinned(lines.map(points => points.map(({ x, y }) => at([x, y, 0])))).map(gp.trail).join("");
 
 export function paintSweep(p, look, config, values) {
   const { path, profile, roll, start, end } = values;
@@ -97,17 +96,17 @@ export function dieFace(config, profile, roll, locked) {
     const { draw, path, disc } = p;
     const on = (far, degrees) => [middle + far * cos(degrees * PI / 180), middle - far * sin(degrees * PI / 180)];
     disc(middle, middle, 29);
-    path(Array.from({ length: 24 }, (_, i) => line([on(seat + 1, 15 * i), on(i % 6 ? 26 : 28, 15 * i)])).join(""), "#4d585c", 1);
+    path(Array.from({ length: 24 }, (_, i) => gp.trail([on(seat + 1, 15 * i), on(i % 6 ? 26 : 28, 15 * i)])).join(""), "#4d585c", 1);
     draw.circle(middle, middle, seat, { fill: "#20272a" });
     disc(middle, middle, seat - 1, locked ? "steel" : "brass", { shadow: false });
     if (roll === null) return;
     const scale = hole / (reachOf({ x, y }) || 1), [c, s] = [cos, sin].map(f => f(roll * PI / 180) * scale);
     const at = point => [middle + c * x[point] - s * y[point], middle - s * x[point] - c * y[point]];
-    const cut = thinned(caps.flatMap(rimsOf).map(loop => loop.map(at))).map(loop => line(loop) + "Z").join("");
+    const cut = thinned(caps.flatMap(rimsOf).map(loop => loop.map(at))).map(loop => gp.trail(loop, true)).join("");
     if (cut) draw.path(cut, { fill: "#0e1416", stroke: "#fff6dc90", strokeWidth: 0.8 });
-    const slits = thinned(walls.filter(wall => wall.open).map(({ stops }) => stops.map(stop => at(stop.point)))).map(line).join("");
+    const slits = thinned(walls.filter(wall => wall.open).map(({ stops }) => stops.map(stop => at(stop.point)))).map(gp.trail).join("");
     if (slits) path(slits, "#fff6dc90", 4), path(slits, "#0e1416", 2.6);
     if (cut || slits) draw.circle(middle, middle, 1.5, { fill: instruments.mint });
-    path(line([on(seat - 4.2, roll), on(seat - 1.6, roll)]), "#d8402c", 2.4);
+    path(gp.trail([on(seat - 4.2, roll), on(seat - 1.6, roll)]), "#d8402c", 2.4);
   });
 }

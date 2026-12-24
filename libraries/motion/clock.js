@@ -1,4 +1,5 @@
-import { instruments, number, ui } from "@gemma/core";
+import { number } from "@gemma/core";
+import { clockFace } from "./clock-face.js";
 
 const seconds = () => performance.now() / 1000;
 
@@ -7,7 +8,7 @@ export default {
   outputs: { value: number() },
   labels: { outputs: { value: "Elapsed seconds" } },
   execute: () => ({ value: seconds() }),
-  display: () => [ui.ports(instruments.clock(seconds()), { output: "value" })],
+  display: () => [clockFace(seconds())],
 
   description: "Read the simulation time in seconds",
   tags: ["time", "seconds", "timeline"],

@@ -41,7 +41,8 @@ shot *args:
     set -e
     shoot=(cargo run --quiet --locked --profile shot -- shot "$@")
     if [ -z "{{burst}}" ]; then exec "${shoot[@]}"; fi
-    exec burst --remote -- bash -c '
+    exec burst --remote --out shots -- bash -c '
+      mkdir -p shots
       if ! command -v Xvfb || ! ls /usr/share/vulkan/icd.d/lvp_icd*; then
         echo "Installing Xvfb and Mesa on this server" >&2
         apt() { sudo apt-get -o DPkg::Lock::Timeout=120 "$@"; }

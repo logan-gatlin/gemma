@@ -1,4 +1,5 @@
-import { choice, input, instruments, number, ui } from "@gemma/core";
+import { choice, input, instruments, number } from "@gemma/core";
+import { recorder } from "./recorder.js";
 
 const functions = {
   sin: { of: sin => sin, color: "#63dfcd" },
@@ -30,9 +31,9 @@ export default {
     value === null || name === null ? null : { value: sample(name, value) },
   display(context) {
     const name = instruments.sample(context, "function"), { value } = context.ports.value, { color, ...linkage } = functions[name] ?? {};
-    const recorder = instruments.recorder(name && (t => sample(name, t * 360)), {
-      labels: ["0", "90", "180", "270"], color, linkage, phase: value === null ? null : (value / 360 % 1 + 1) % 1, value: context.output("value"),
+    const strip = recorder(name && (t => sample(name, t * 360)), {
+      color, linkage, phase: value === null ? null : (value / 360 % 1 + 1) % 1, value: context.output("value"),
     });
-    return [ui.ports(recorder, { input: "value", output: "value" }), instruments.bank("function", names)];
+    return [strip, instruments.bank("function", names)];
   },
 };

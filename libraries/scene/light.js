@@ -24,20 +24,17 @@ function light({ config, connected, x, y }) {
   return { above, around: Math.round(Math.atan2(toward[0], toward[2]) / radians) + 0 };
 }
 
-const rgb = (color, level) => "#" + color.slice(0, 3).map(n =>
-  Math.round(255 * rules.toScreen(rules.fromLight(rules.linear(Math.max(0, n)) * level))).toString(16).padStart(2, "0")).join("");
-const round = n => Math.round(n * 100) / 100;
+const rgb = (color, level) => gp.hex(color.slice(0, 3).map(n => rules.toScreen(rules.fromLight(rules.linear(Math.max(0, n)) * level))));
 
 function matte({ draw }, [x, y, z], color, intensity) {
   const steps = 40, side = z < 0 ? -1 : 1, flat = Math.max(1e-9, Math.hypot(x, y)), depth = Math.abs(z);
   const [ux, uy] = Math.hypot(x, y) > 1e-9 ? [side * x / flat, -side * y / flat] : [1, 0], turn = Math.atan2(uy, ux) / radians;
-  const at = (along, across) =>
-    `${round(middle + ball * (along * ux - across * uy))} ${round(middle + ball * (along * uy + across * ux))}`;
+  const at = (along, across) => gp.point([middle + ball * (along * ux - across * uy), middle + ball * (along * uy + across * ux)]);
   const level = step => (Math.max(0, step - 1) / (steps - 1)) ** 2, paint = step => ({ fill: rgb(color, intensity * level(step + 0.5)) });
   draw.circle(middle, middle, ball, paint(side > 0 ? 0 : steps - 1));
   for (let i = 1; i < steps; i++) {
     const step = side > 0 ? i : steps - i, out = side * level(step), size = Math.sqrt(1 - out * out);
-    const tone = paint(side > 0 ? step : step - 1), arc = `A${round(ball * size * depth)} ${round(ball * size)} ${round(turn)} `;
+    const tone = paint(side > 0 ? step : step - 1), arc = `A${gp.point([ball * size * depth, ball * size])} ${gp.round(turn)} `;
     const hidden = -out * depth / (size * flat);
     if (hidden >= 1) draw.circle(middle, middle, ball, tone);
     else if (hidden <= -1) {

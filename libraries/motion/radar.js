@@ -1,6 +1,5 @@
 import { gp, instruments, ui } from "@gemma/core";
 import { boundsOf } from "./elements.js";
-import { blend } from "./run-sheet.js";
 
 const width = 234, height = 216;
 const plot = { x: 5, y: 5, w: width - 10, h: height - 32 };
@@ -53,7 +52,7 @@ function sectionOf(field, view) {
 
 function paintField({ draw, trace, path }, field, view, section, weightAt) {
   const { amber } = instruments;
-  const wash = share => amber + Math.round(255 * share).toString(16).padStart(2, "0");
+  const wash = share => gp.fade(amber, share);
   const steps = field.soft > 0 ? levels : 1;
   const bands = Array.from({ length: steps }, (_, i) => ({
     away: field.soft > 0 ? field.soft * (1 - (i + 0.5) / steps) : 0,
@@ -70,17 +69,17 @@ function paintField({ draw, trace, path }, field, view, section, weightAt) {
     const offset = dot(section.way, section.center.map((n, i) => n - view.middle[i]));
     const across = far => {
       const t = far === null ? -long : Math.max(-long, Math.min(long, (offset + section.at(far)) * view.scale)), x = plot.w / 2 + u * t, y = plot.h / 2 + v * t;
-      return [[x - v * long, y + u * long], [x + v * long, y - u * long]].map(point => point.map(n => Math.round(n * 100) / 100).join(" "));
+      return [[x - v * long, y + u * long], [x + v * long, y - u * long]];
     };
     for (const { away, color } of bands) {
       const [a, b] = across(field.reach + away), [c, d] = across(field.edge ? field.reach - away : null);
-      if (away || !field.edge) draw.path(`M${a}L${b}L${d}L${c}Z`, { fill: color });
+      if (away || !field.edge) draw.path(gp.trail([a, b, d, c], true), { fill: color });
     }
     if (field.soft) {
-      path("M" + across(field.reach + field.soft).join("L"), "#b8dfdfaa", 1);
-      if (field.edge) path("M" + across(field.reach - field.soft).join("L"), "#b8dfdfaa", 1);
+      path(gp.trail(across(field.reach + field.soft)), "#b8dfdfaa", 1);
+      if (field.edge) path(gp.trail(across(field.reach - field.soft)), "#b8dfdfaa", 1);
     }
-    trace("M" + across(field.reach).join("L"), amber, 1.6);
+    trace(gp.trail(across(field.reach)), amber, 1.6);
     return;
   }
   const radius = far => near(section.at(far) * view.scale), [x, y] = view.screen(section.center);
@@ -123,12 +122,12 @@ function paintBlips({ draw }, view, places, weights, chosen) {
   });
   for (const [level, d] of [...groups].sort(([a], [b]) => a - b)) {
     const share = Math.max(0, level) / shades;
-    if (share > 0.3 && !crowd) draw.path(d, { stroke: mint + Math.round(90 * share).toString(16).padStart(2, "0"), strokeWidth: 3.5 });
-    draw.path(d, { fill: level < 0 ? "#3a4c4f" : blend("#47605f", "#8ffbdc", share) });
+    if (share > 0.3 && !crowd) draw.path(d, { stroke: gp.fade(mint, 0.35 * share), strokeWidth: 3.5 });
+    draw.path(d, { fill: level < 0 ? "#3a4c4f" : gp.blend("#47605f", "#8ffbdc", share) });
   }
   if (places.length < 2 || !places[chosen]) return;
   const [x, y] = view.screen(view.flatten(places[chosen]));
-  if (crowd) draw.circle(x, y, 3, { fill: blend("#47605f", "#8ffbdc", weights?.[chosen] ?? 0) });
+  if (crowd) draw.circle(x, y, 3, { fill: gp.blend("#47605f", "#8ffbdc", weights?.[chosen] ?? 0) });
   draw.circle(x, y, r + 4, { stroke: "#0c1517", strokeWidth: 3.4 });
   draw.circle(x, y, r + 4, { stroke: instruments.ivory, strokeWidth: 1.4 });
 }
@@ -155,8 +154,7 @@ export function radar({ field, places, weights, chosen, fault, weightAt, free })
     p.text(10, height - 9, view.name, low, 11.5, "start", 30);
     const from = 75, long = 60, bars = 20;
     for (let i = 0; i < bars; i++) {
-      const share = Math.round(255 * haze * (1 - i / (bars - 1))).toString(16).padStart(2, "0");
-      p.draw.rect(from + i * long / bars, height - 18, long / bars, 9, { fill: instruments.amber + share });
+      p.draw.rect(from + i * long / bars, height - 18, long / bars, 9, { fill: gp.fade(instruments.amber, haze * (1 - i / (bars - 1))) });
     }
     p.text(from - 6, height - 9, "1", low, 11.5, "end");
     p.text(from + long + 6, height - 9, "0", low, 11.5, "start");

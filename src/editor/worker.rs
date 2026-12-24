@@ -3501,8 +3501,8 @@ mod tests {
         let color = library.join("color.js");
         let source = fs::read_to_string(&color).unwrap();
         let lit = source.replace(
-            "export default source({",
-            "export default source({ execute: () => ({color:[globalThis.patched ? 1 : 0,1,1]}),",
+            r##"accent: "#ff927d","##,
+            "execute: () => ({color:[globalThis.patched ? 1 : 0,1,1]}),",
         );
         fs::write(&color, lit).unwrap();
         reload(&mut worker, &mut events, &ids).await;
@@ -3529,8 +3529,8 @@ mod tests {
         let color = library.join("color.js");
         let source = fs::read_to_string(&color).unwrap();
         let green = source.replace(
-            "export default source({",
-            "export default source({ execute: () => ({color:[0,1,0]}),",
+            r##"accent: "#ff927d","##,
+            "execute: () => ({color:[0,1,0]}),",
         );
         assert_ne!(green, source);
         let new = library.join("new.js");

@@ -5,7 +5,7 @@ import { coverage, stencil } from "./pixels.js";
 
 const pixels = (image, format = "rgba8") => ({ ...image.texture, format, data: readBuffer(image, format) });
 const crowded = /out of (device |host )?memory|OUT_OF_\w*MEMORY|allocat|insufficient|Invalid Buffer/i;
-const exhausted = "There is not enough free memory for this picture. Close other programs and try again";
+const exhausted = "There is not enough free memory for this picture. Close other programs and try again.";
 
 function opaque({ data }) {
   for (let at = 3; at < data.length; at += 4) if (data[at] < 255) return false;
@@ -36,14 +36,12 @@ async function separate(job, signal, report) {
 
 export const absent = (models, masked, edge) => models.missing([...masked ? [] : ["subject"], ...edge > 0 ? ["edges"] : []]);
 
-export async function cutOut({ inputs: { image, mask, edge }, config, previous, signal, report }, models) {
-  if (!image || mask === null || edge === null) return null;
-  const pressed = previous && previous.config.start !== config.start;
-  if (!pressed && absent(models, !!mask, edge).length) return null;
+export async function cutOut({ inputs: { image, mask, edge }, again, signal, report }, models) {
+  if (!image || mask === null || edge === null || !again && absent(models, !!mask, edge).length) return null;
   const picture = pixels(image), size = { width: picture.width, height: picture.height };
   const rough = mask && coverage(stencil(mask, opaque(pixels(mask)) ? "Luminance" : "Alpha", pixels), size, { feather: 0 });
   const { data, mask: level } = await separate({
-    module: models.module, picture: { ...size, data: picture.data }, rough, edge: Math.min(4, Math.max(0, edge / 100)),
+    module: models.module, picture: { ...size, data: picture.data }, rough, edge: Math.min(4, Math.max(0, edge)),
   }, signal, report);
   return { image: createTexture(size, data), mask: createTexture({ ...size, format: "r8" }, level) };
 }

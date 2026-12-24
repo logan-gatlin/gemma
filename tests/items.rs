@@ -716,12 +716,14 @@ fn a_card_shows_one_item_and_can_read_them_all() {
     let mut lab = Lab::new(
         json!({
             "in": ["numbers", [1, 2, 3]], "face": "face", "shy": "shy", "alone": ["face", {}],
+            "none": ["numbers", null], "bare": "face",
             "rows": ["grid", [[1, 2], [3, 4, 5]]], "deep": "face", "aim": "aim",
             "more": ["numbers", (1..=100).collect::<Vec<_>>()], "wide": "face", "sum": "sum",
         }),
         &[
             "more.out > wide.x",
             "in.out > face.x",
+            "none.out > bare.x",
             "in.out > shy.x",
             "in.out > sum.list",
             "in.out > aim.at.x",
@@ -752,6 +754,7 @@ fn a_card_shows_one_item_and_can_read_them_all() {
             "99 to 198, 99 of 1-2 2-4 3-6",
         ),
         ("alone", vec![0], json!(null), "null to 0, 1 of null-0"),
+        ("bare", vec![0], json!([[0, 0]]), "null to null, 1 of "),
         ("aim", vec![0], json!([[0, 3]]), "[[1,2],[2,2],[3,2]]"),
     ] {
         let card = card(&picks, id);

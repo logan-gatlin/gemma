@@ -100,7 +100,7 @@ function studs({ draw, path: stroke }, places, tipOf) {
   let near = Infinity;
   for (let i = 1; i < places.length; i++) near = min(near, hypot(places[i][0] - places[i - 1][0], places[i][1] - places[i - 1][1]) || near);
   if (places.length > 400) return dots(draw, places, near > 3 ? 2 : 1.4, ink), 1;
-  const r = max(1.4, min(4.6, near * 0.21)), at = (x, y) => x.toFixed(2) + " " + y.toFixed(2);
+  const r = max(1.4, min(4.6, near * 0.21)), at = (x, y) => gp.point([x, y]);
   let bodies = "";
   places.forEach(([x, y], i) => {
     const [u, v] = tipOf(i), length = hypot(u, v), reach = r * (1 + 0.95 * length);
@@ -189,7 +189,7 @@ export default {
         const [u, v] = [(b[0] - a[0]) / gap, (b[1] - a[1]) / gap];
         const spot = (along, across) => [a[0] + u * along - v * across, a[1] + v * along + u * across];
         line(...spot(from, 0), ...spot(to, 0), instruments.ink, 1.3);
-        stroke(`M${spot(to - 4, 3.2).join(" ")}L${spot(to, 0).join(" ")}L${spot(to - 4, -3.2).join(" ")}`, instruments.ink, 1.3);
+        stroke(gp.trail([spot(to - 4, 3.2), spot(to, 0), spot(to - 4, -3.2)]), instruments.ink, 1.3);
       }
       const center = extentOf(shown).map(([low, high]) => (low + high) / 2);
       const label = i => {

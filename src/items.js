@@ -97,7 +97,7 @@
         const last = keeps && place >= 0 ? old.items[place] : null;
         spot(depth, ids ? ids[i] : i);
         return { inputs: values, last, state: last?.state ?? null, point: undefined, fault: undefined, rest: false,
-          loose: true, fresh: draft.fresh, signal: draft.signal, report: draft.report, waits: draft.waits, full: draft.full };
+          loose: true, fresh: draft.fresh, again: draft.again, signal: draft.signal, report: draft.report, waits: draft.waits, full: draft.full };
       }
       const named = (i, text) => `Item ${i}: ${text}`;
       function blame(i, one, text) {
@@ -254,8 +254,8 @@
       ? gather(Array.from({ length: list.length }, (_, i) => mend(step, name, at(list, i)))) : list;
     for (const name of step.def.all) {
       if (Object.hasOwn(inputs, name)) all.inputs[name] = each ? mild(name, gather(each.map(({ values }) => values[name])))
-        : !ports.includes(name) ? gather(new Array(item[0][1]).fill(inputs[name]))
-        : inputs[name] ? mild(name, inputs[name]) : seal(new Array(item[0][1]).fill(null));
+        : ports.includes(name) && inputs[name] ? mild(name, inputs[name])
+        : gather(new Array(item[0][1]).fill(inputs[name]));
       if (value && Object.hasOwn(value, name)) all.outputs[name] = step.def.connect ? [value[name]]
         : each ? gather(each.map(({ path }) => path.reduce(at, value[name]))) : value[name] ?? [];
     }

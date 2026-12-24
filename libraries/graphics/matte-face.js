@@ -2,7 +2,7 @@ import { instruments, mediaError, ui } from "@gemma/core";
 import { absent } from "./matte.js";
 import { megabytes } from "./matte-sources.js";
 
-const { amber, ivory, mint, picturePanel } = instruments, wide = 266, small = { width: 64, height: 48 }, gap = 7;
+const { amber, ivory, mint, picturePanel, travel } = instruments, wide = 266, small = { width: 64, height: 48 }, gap = 7;
 
 function counted({ stage, done, total }) {
   if (stage === "Downloading") return `${Math.floor(done)} of ${Math.round(total)} MB`;
@@ -10,9 +10,10 @@ function counted({ stage, done, total }) {
 }
 
 const gauge = (width, state, done) => ui.fixed(width, small.height, instruments.face(width, small.height, p => {
-  const bar = width - 16, share = done ? 1 : state?.total ? Math.min(1, state.done / state.total) : 0, color = done ? mint : amber;
+  const bar = width - 16, color = state ? amber : mint;
+  const share = travel("share", state ? Math.min(1, state.done / state.total || 0) : done ? 1 : 0);
   p.well(0, 0, width, small.height);
-  p.draw.text(8, 16, done ? "Done" : state ? state.stage : "", { color, size: 11.5, maxWidth: bar });
+  p.draw.text(8, 16, state ? state.stage : done ? "Done" : "", { color, size: 11.5, maxWidth: bar });
   p.draw.rect(8, 22, bar, 6, { fill: "#30464a", radius: 2 });
   if (share > 0) p.draw.rect(8, 22, Math.max(3, bar * share), 6, { fill: color, radius: 2 });
   if (state) p.draw.text(width - 8, 41, counted(state), { color: ivory, size: 11.5, align: "end", maxWidth: bar });
@@ -29,8 +30,10 @@ function hair(from, y, bend, length, reach) {
   return path;
 }
 
-const band = context => instruments.numberFace(context, "edge", { width: wide, height: 54, min: 0, max: 400, step: 1, unit: "%", inlineEntry: true }, (p, { value, color, entry }) => {
-  const left = 5, right = 160, high = p.height - 10, edge = (left + right) / 2, reach = Math.min(4, Math.max(0, value / 100)) * 18;
+const band = context => instruments.numberFace(context, "edge", {
+  width: wide, height: 54, format: "percentage", min: 0, max: 4, inlineEntry: true,
+}, (p, { value, text, unit, color, entry }) => {
+  const left = 5, right = 160, high = p.height - 10, edge = (left + right) / 2, reach = travel("edge", 18 * Math.min(4, Math.max(0, value)));
   p.well(0, 0, p.width, p.height);
   p.draw.rect(left, 5, edge - left, high, { fill: "#d9d2bd" });
   if (reach) {
@@ -38,28 +41,28 @@ const band = context => instruments.numberFace(context, "edge", { width: wide, h
     p.draw.rect(edge - reach, 5, 2 * reach, high, { fill: "#ffb45c40" });
   }
   for (const side of reach ? [-1, 1] : [1]) p.line(edge + side * reach, 6, edge + side * reach, 4 + high, color, 2);
-  p.number(value, { x: right + 12, y: p.height / 2, width: p.width - right - 22, size: 16, slots: 1, compact: true, color, unit: "%", entry });
+  p.number(value, { x: right + 12, y: p.height / 2, width: p.width - right - 22, size: 16, slots: 1, compact: true, color, token: text, unit, entry });
 });
 
 export function face(context, models) {
-  const { ports: { image, mask: rough }, busy, report, error, output } = context;
-  const picture = output("image"), files = picture ? [] : absent(models, !!rough, instruments.sample(context, "edge")), size = `Download ${Math.round(megabytes(files))} MB`;
-  const missing = instruments.lacking(context.ports);
-  let fault = [image, rough].map(port => port?.value && mediaError(port.value)).find(Boolean);
-  const running = busy && !missing && !fault, idle = !missing && !running && !picture;
-  if (idle) fault ??= error;
+  const { ports, busy, report, error, output } = context, { image, mask: rough } = ports;
+  const picture = output("image"), missing = instruments.lacking(ports);
+  const damaged = [image, rough].map(port => port?.value && mediaError(port.value)).find(Boolean);
+  const running = busy && !missing && !damaged, idle = !missing && !damaged && !running && !picture;
+  const files = idle ? absent(models, !!rough, instruments.sample(context, "edge")) : [], failed = idle && error;
   const note = missing ?? (running ? "Working" : files.length ? "Download once, then it works offline" : "Ready");
+  const label = failed ? "Try again" : files.length ? `Download ${Math.round(megabytes(files))} MB` : "Start";
   const narrow = wide - (rough ? 2 : 1) * (small.width + gap);
   return [
     ui.column([
-      ui.ports(picturePanel(picture, note, { fault }), { input: "image", output: "image" }),
+      ui.ports(picturePanel(picture, note, { fault: damaged ?? (failed || undefined) }), { input: "image", output: "image" }),
       ui.ports(ui.row([
         ...rough ? [picturePanel(rough.value, "—", small)] : [],
-        gauge(narrow, running && (report ?? { stage: "Starting" }), !!picture),
+        idle ? instruments.springKeys([[ui.again(), label]], { width: narrow, height: small.height })
+          : gauge(narrow, running && (report ?? { stage: "Starting" }), !!picture),
         picturePanel(output("mask"), "—", small),
       ], { gap }), { ...rough && { input: "mask" }, output: "mask" }),
     ], { gap }),
     band(context),
-    instruments.springKeys([[ui.increment("start"), !running && files.length ? size : fault ? "Try again" : "Start", !idle]], { width: wide }),
   ];
 }

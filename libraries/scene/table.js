@@ -6,7 +6,6 @@ for (let power = -6; power < 10; power++) for (const n of [1, 2, 5]) sizes.push(
 export const tidy = n => Number(n.toPrecision(12)) || 0;
 export const snap = (n, step) => tidy(Math.round(n / step) * step);
 export const clamp = (n, limit) => Math.max(-limit, Math.min(limit, n));
-export const point = ([x, y]) => x.toFixed(2) + " " + y.toFixed(2);
 export const wound = (degrees, near) => degrees + 360 * Math.round((near - degrees) / 360);
 export const free = (connected, key) => !connected.some(name => name === key || name.startsWith(key + "."));
 export const axisFree = (connected, key, i) => !connected.includes(key) && !connected.includes(key + "." + "xyz"[i]);

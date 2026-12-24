@@ -109,7 +109,7 @@ function deformable(g, x, name, side) {
 
 function decode(g, x, name, side) {
   x = g.op("Relu", [g.batchNorm(g.conv(x, name + ".conv_in", { pad: 1 }), name + ".bn_in")]);
-  const joint = g.weight(name + ".dec_att.conv1.weight"), [out, all] = g.shape(name + ".dec_att.conv1.weight"), each = all / 5;
+  const joint = g.weight(name + ".dec_att.conv1.weight"), each = g.shape(name + ".dec_att.conv1.weight")[1] / 5;
   const mix = (part, i) => g.op("Conv", [part, g.slice(joint, 1, i * each, (i + 1) * each)], { kernel_shape: [1, 1] });
   const branches = [name + ".dec_att.aspp1", ...range(3).map(i => `${name}.dec_att.aspp_deforms.${i}`)];
   const pool = name + ".dec_att.global_avg_pool", mean = g.cast(g.op("GlobalAveragePool", [g.float(x)]));

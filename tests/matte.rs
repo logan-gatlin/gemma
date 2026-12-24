@@ -90,8 +90,8 @@ fn the_subject_stays_and_the_rest_turns_clear() {
 
 #[test]
 fn a_download_survives_what_a_network_does() {
-    let unplugged = "The connection failed. The models have to be downloaded once. Check the network and try again";
-    let twice = "The download of model arrived damaged twice. Try again later";
+    let unplugged = "The connection failed. The models have to be downloaded once. Check the network and try again.";
+    let twice = "The download of model arrived damaged twice. Try again later.";
     let done = |asked: Value| json!({"asked": asked, "left": ["model"], "same": true});
     let failed = |asked: u64, error: &str| json!({"asked": asked, "left": [], "error": error});
     assert_eq!(

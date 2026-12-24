@@ -1,0 +1,43 @@
+import { gp, instruments } from "@gemma/core";
+
+const size = 124, center = size / 2, period = 1.2, flip = 0.3, radius = 1.65, pitch = 4.5;
+const chamber = [[-26, -37], [26, -37], [26, -26], [23, -20], [2, -2], [-2, -2], [-23, -20], [-26, -26]];
+const rim = [[-32, -43], [32, -43]], wall = [[-29, -39], [-29, -25], [-25, -18], [-4, 0]];
+
+const holds = (x, y) => chamber.every(([a, b], i) => {
+  const [u, v] = chamber[(i + 1) % chamber.length];
+  return (u - a) * (-y - b) - (v - b) * (x - a) >= radius * Math.hypot(u - a, v - b);
+});
+const seats = Array.from({ length: 9 }, (_, row) => Array.from({ length: 13 }, (_, i) => [(i - 6 + (row % 2) / 2) * pitch, 35.3 - row * 3.9]))
+  .flat().filter(([x, y]) => holds(x, y));
+const count = Math.round(seats.length * 0.72);
+const lowest = slope => ([x, y], [u, v]) => v - y + slope * (Math.abs(x) - Math.abs(u)) || x - u;
+const mound = seats.toSorted(lowest(0.42)).slice(0, count);
+const hopper = seats.map(([x, y]) => [-x, -y]).sort(lowest(0)).slice(0, count);
+const landing = [mound[0][1]];
+for (const [, y] of mound) landing.push(Math.min(landing.at(-1), y - pitch));
+
+export function hourglass(cycle) {
+  const phase = cycle ? (Math.round(cycle.elapsed * 1e6) % (period * 1e6)) / 1e6 : 0;
+  const turn = phase < flip ? phase / flip : 0, angle = Math.PI * turn * turn * (3 - 2 * turn);
+  const c = Math.cos(angle), s = Math.sin(angle), rotate = ([x, y]) => [x * c - y * s, x * s + y * c];
+  const path = (points, closed) => gp.trail(points.map(([x, y]) => [center + x, center + y]), closed);
+  const brightness = cycle ? Math.min(1, cycle.elapsed / 0.12, cycle.remaining / 0.16) : 0;
+  const glass = gp.blend("#729997", "#88f6db", brightness), sand = gp.blend("#bb9460", "#ffb653", brightness);
+  return instruments.screen(size, p => {
+    for (const side of [1, -1]) {
+      const project = points => points.map(([x, y]) => rotate([side * x, side * y]));
+      p.draw.path(path(project(chamber), true), { fill: "#102326" });
+      p.path(path(project(rim)), glass, 5);
+      for (const way of [1, -1]) p.path(path(project(wall.map(([x, y]) => [way * x, y]))), glass, 2.6);
+    }
+    const grain = ([x, y]) => p.draw.circle(center + x, center + y, radius, { fill: sand });
+    if (phase < flip) return seats.map(rotate).sort(lowest(0.42 * Math.max(0, 1 - 3 * turn))).slice(0, count).forEach(grain);
+    const progress = (count - 1 + landing[count - 1] / pitch) * (phase - flip) / (period - flip);
+    let settled = 0;
+    for (let i = 0; i < count; i++) {
+      const y = (progress - i) * pitch;
+      grain(y < 0 ? hopper[count - 1 - i] : y < landing[settled] ? [0, y] : mound[settled++]);
+    }
+  }, size);
+}

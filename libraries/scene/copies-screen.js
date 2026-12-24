@@ -62,8 +62,6 @@ function frameOf({ center, half }, eye) {
   return { center, half, scale: Number.isFinite(scale) ? scale : 1 };
 }
 
-const at = ([x, y]) => x.toFixed(2) + " " + y.toFixed(2);
-const around = points => "M" + points.map(at).join("L") + "Z";
 const ladder = most => {
   const power = 10 ** floor(log10(most));
   return [5, 2, 1].map(n => n * power).find(n => n <= most * (1 + 1e-9));
@@ -142,8 +140,7 @@ function bodyOf(original) {
   return body;
 }
 
-const hex = ([r, g, b, a = 1], light = 1) => "#" + [r * light, g * light, b * light, a]
-  .map(n => round(255 * max(0, min(1, n))).toString(16).padStart(2, "0")).join("");
+const shade = ([r, g, b, a = 1], light = 1) => gp.hex([r * light, g * light, b * light, a]);
 const beam = ["#ff7a66", "#5fdc92", "#6fb4ff"], light = [-0.4, 0.75, 0.53];
 const mostParts = 3600, mostBodies = 1200;
 
@@ -171,7 +168,7 @@ function paintMesh({ draw, path }, { original, color }, places, frame, eye) {
   const step = ladder(26 / scale), [[x0, x1], [z0, z1]] = [0, 2].map(axis => [center[axis] - half[axis], center[axis] + half[axis]]);
   const lines = (from, to) => [from, ...Array.from({ length: max(0, ceil(to / step) - floor(from / step) - 1) }, (_, i) => (floor(from / step) + 1 + i) * step), to];
   path([...lines(x0, x1).map(x => [[x, 0, z0], [x, 0, z1]]), ...lines(z0, z1).map(z => [[x0, 0, z], [x1, 0, z]])]
-    .map(([a, b]) => "M" + at(px(a)) + "L" + at(px(b))).join(""), "#3a5a58", 0.8);
+    .map(line => gp.trail(line.map(px))).join(""), "#3a5a58", 0.8);
 
   if (!original.vertices) return;
   const paintOf = painter(original, color);
@@ -196,12 +193,8 @@ function paintMesh({ draw, path }, { original, color }, places, frame, eye) {
       const out = outward(normal), facing = dot(out, toward), paint = paintOf(place, vertex);
       if (!paint[3] || closed && facing <= 0 && paint[3] === 1) continue;
       const glow = light[0] * dot(out, right) + light[1] * dot(out, up) + light[2] * facing;
-      let d = "";
-      for (const loop of loops) {
-        for (let i = 0; i < loop.length; i++) d += (i ? "L" : "M") + at(put(loop[i]));
-        d += "Z";
-      }
-      shown.push({ facing, d, fill: hex(paint, max(0.2, 0.4 + 0.6 * abs(glow)) * (facing < 0 ? 0.6 : 1)) });
+      const d = loops.map(loop => gp.trail(loop.map(put), true)).join("");
+      shown.push({ facing, d, fill: shade(paint, max(0.2, 0.4 + 0.6 * abs(glow)) * (facing < 0 ? 0.6 : 1)) });
     }
     for (const { d, fill } of shown.sort((a, b) => a.facing - b.facing)) draw.path(d, { fill, stroke: "#0c1517b0", strokeWidth: 0.7 });
   }
@@ -212,8 +205,8 @@ function shadeBall(draw, points, paint, steps) {
   const lit = points.reduce((best, p) => p[0] * light[0] - p[1] * light[1] > best[0] * light[0] - best[1] * light[1] ? p : best);
   const spot = mean.map((n, axis) => n + 0.55 * (lit[axis] - n));
   for (let i = 0; i < steps; i++) {
-    const share = i / steps, outline = around(points.map(p => p.map((n, axis) => n + (spot[axis] - n) * share * 0.95)));
-    draw.path(outline, { fill: hex(paint, steps > 1 ? 0.42 + 0.58 * (i + 1) / steps : 0.8), ...(i ? {} : { stroke: "#0c1517b0", strokeWidth: 0.7 }) });
+    const share = i / steps, outline = gp.trail(points.map(p => p.map((n, axis) => n + (spot[axis] - n) * share * 0.95)), true);
+    draw.path(outline, { fill: shade(paint, steps > 1 ? 0.42 + 0.58 * (i + 1) / steps : 0.8), ...(i ? {} : { stroke: "#0c1517b0", strokeWidth: 0.7 }) });
   }
 }
 
@@ -222,7 +215,7 @@ function crowd(draw, copies) {
   for (const { at, paint } of copies) {
     if (!paint[3] || !at.every((n, axis) => n > 2 && n < 2 * middle[axis] - 2)) continue;
     const steps = paint.map(n => round(8 * max(0, min(1, n)))), key = steps.reduce((sum, n) => 16 * sum + n, 0);
-    if (!groups.has(key)) groups.set(key, { fill: hex(steps.map(n => n / 8)), places: [] });
+    if (!groups.has(key)) groups.set(key, { fill: gp.hex(steps.map(n => n / 8)), places: [] });
     groups.get(key).places.push(at);
   }
   for (const { fill, places } of groups.values()) dots(draw, places, 2, fill);

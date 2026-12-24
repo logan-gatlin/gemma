@@ -1,4 +1,5 @@
 import { gp, instruments, ui } from "@gemma/core";
+import { width as full } from "./curve-board.js";
 import { formOf, forms } from "./keys.js";
 
 const size = 108, center = size / 2, reach = 32;
@@ -13,7 +14,7 @@ function rocker() {
     const cross = (y, fill, thickness) => {
       const outline = directions.flatMap(([dx, dy]) => [[14, -14], [44, -14], [46, -12], [46, 12], [44, 14]]
         .map(([along, side]) => [center + dx * along + dy * side, center + y - dy * along + dx * side]));
-      draw.path("M" + outline.join("L") + "Z", { fill, stroke: fill, strokeWidth: thickness, round: true });
+      draw.path(gp.trail(outline, true), { fill, stroke: fill, strokeWidth: thickness, round: true });
     };
     cross(2.5, "#070b0d", 3);
     cross(-1, "#818b91", 3);
@@ -23,7 +24,7 @@ function rocker() {
     disc(10.5, gp.linear("#272f34", "#505b61"));
     for (const [dx, dy] of directions) {
       const point = (along, side) => [center + dx * (reach + along) + dy * side, center - dy * (reach + along) + dx * side];
-      draw.path("M" + [point(6, 0), point(-4, 7), point(-4, -7)].join("L") + "Z", { fill: "#f4f2df" });
+      draw.path(gp.trail([point(6, 0), point(-4, 7), point(-4, -7)], true), { fill: "#f4f2df" });
     }
   });
   const board = gp.div().relative().sizeFull().child(plate);
@@ -50,13 +51,13 @@ function key(name, label, color, disabled = false) {
 }
 
 export function keypad({ keys }, stretch) {
-  const gutter = 12, width = instruments.paper.width - size - gutter;
+  const gutter = 12, width = full - size - gutter;
   const buttons = gp.column().sizeFull().gap(gutter)
     .child(key("add", "+ Point", "#4e666d"))
     .child(key("remove", "Delete", "#c74a3d", keys.length <= 2));
   return ui.column([
     instruments.bank(ui.action("shape"), forms, {
-      value: formOf(keys, stretch), labels: forms.map(form => labels[form]), width: instruments.paper.width,
+      value: formOf(keys, stretch), labels: forms.map(form => labels[form]), width: full,
     }),
     ui.row([ui.fixed(width, size, buttons), rocker()], { gap: gutter }),
   ]);

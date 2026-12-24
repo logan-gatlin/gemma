@@ -1107,12 +1107,12 @@ mod tests {
         let links = doc.graph.connections.clone();
         let changed = original
             .replace(
-                "holds: color(3),",
-                r#"holds: color => { if (color[0] === 1) throw new Error("too red"); return true; },"#,
+                "color: color(3),",
+                r#"color: color => { if (color[0] === 1) throw new Error("too red"); return true; },"#,
             )
             .replace(
-                "export default source({",
-                "export default source({ execute: () => ({color:[0,1,0]}),",
+                r##"accent: "#ff927d","##,
+                "execute: () => ({color:[0,1,0]}),",
             );
         files.nodes.insert("color".into(), changed);
         let mix = files.nodes["mix"].replace(r#""Mix""#, r#""Blend""#);
@@ -1358,8 +1358,8 @@ mod tests {
         let original = catalog.entries["color"].source.clone();
         let links = doc.graph.connections.clone();
         let updated = original.replace(r#""Color""#, r#""Shared""#).replace(
-            "export default source({",
-            "export default source({ execute: () => ({ color: [0, 1, 0] }),",
+            r##"accent: "#ff927d","##,
+            "execute: () => ({ color: [0, 1, 0] }),",
         );
         catalog
             .apply(&mut doc, file(&catalog, "color"), updated.clone())

@@ -1,13 +1,58 @@
-import { signalUI } from "./display.js";
-import { boolean, input, number } from "@gemma/core";
+import { boolean, gp, input, instruments, number } from "@gemma/core";
 
-export function detector(name, shape, fires, description, icon, edge = "change") {
+const width = 212, height = 116, right = 198, came = 30, went = 72;
+
+function scope(history, input, output, mode) {
+  const { mint, amber, low } = instruments, left = mode === "change" ? 14 : 34;
+  const { now, span, points } = history ?? { now: 0, span: 4, points: [[0, input, output]] }, start = now - span;
+  const x = time => Math.max(left, Math.min(right, left + (time - start) / span * (right - left)));
+  const shown = points.slice(Math.max(0, points.findLastIndex(([time]) => time <= start)));
+  const numbers = shown.map(([, value]) => value).filter(Number.isFinite), min = Math.min(0, ...numbers), max = Math.max(1, ...numbers);
+  return instruments.screen(height, p => {
+    p.graticule(left, 13, right, 89, 8, 4);
+    function channel(index, center, color) {
+      const y = value => {
+        if (typeof value === "boolean") return center + (value ? -12 : 12);
+        if (!Number.isFinite(value)) return center;
+        const scale = Math.max(Math.abs(min), max), level = (value / scale - min / scale) / (max / scale - min / scale);
+        return Math.round((center + 12 - level * 24) * 100) / 100;
+      };
+      let level = y(shown[0][index]), path = `M${left} ${level}`;
+      for (const row of shown.slice(1)) {
+        const next = y(row[index]);
+        if (level !== next) path += `H${x(row[0]).toFixed(2)}V${next}`;
+        else if (index === 1 && row[1] == null && row[2]) path += `H${x(row[0]).toFixed(2)}v-10v10`;
+        level = next;
+      }
+      p.trace(path + "H" + right, color, 2.1);
+      p.draw.circle(right, level, 3, { fill: color });
+    }
+    channel(1, came, mint);
+    channel(2, went, "#ffda50");
+    if (mode === "rise") {
+      const starts = shown.flatMap((row, i) => i && shown[i - 1][1] === false && row[1] === true ? [x(row[0])] : []);
+      const marks = starts.map((at, i) => {
+        const room = Math.min(at - (starts[i - 1] ?? -Infinity), (starts[i + 1] ?? Infinity) - at);
+        const r = Math.min(5, Math.round(45 * room) / 100);
+        return r > 1 ? `M${gp.point([at - r, came + 0.9 * r])}h${2 * r}l${-r} ${-1.8 * r}Z` : "";
+      }).join("");
+      if (marks) p.draw.path(marks, { fill: amber });
+      p.path("M9 53h7v-11h7M12.5 48.5l3.5-3.5 3.5 3.5", amber, 1.7);
+    }
+    const print = (at, label, align) => p.text(at, 106, label, low, 11, align, 38, false);
+    print(left, `−${span}s`, "start");
+    print((left + right) / 2, `−${span / 2}s`, "middle");
+    print(right, "Now", "end");
+  }, width);
+}
+
+export function detector(name, shape, fires, description, icon, mode = "change") {
   return {
-    name, description, icon, accent: signalUI.timing, tags: ["edge", "change", "pulse"],
+    name, description, icon, accent: "#ffbc73", tags: ["edge", "change", "pulse"],
     stateful: true,
     inputs: { value: shape, duration: input(number(), 0.1) },
     outputs: { value: boolean() },
-    labels: { inputs: edge === "change" ? {} : { value: "Signal" }, outputs: { value: "Pulse" } },
+    labels: { inputs: mode === "change" ? {} : { value: "Signal" }, outputs: { value: "Pulse" } },
     execute(context) {
       const { inputs, previous, changed, tick, ticksFor, saveState, recordTrace, rest } = context;
       let until = previous?.state ?? 0;
@@ -20,6 +65,9 @@ export function detector(name, shape, fires, description, icon, edge = "change")
       if (!previous || changed("value") || previous.outputs.value !== high) recordTrace?.(inputs.value, high);
       return { value: high };
     },
-    display: context => signalUI.timingDisplay(context, edge),
+    display: context => [
+      instruments.mount(scope(context.trace, context.ports.value.value, context.output("value"), mode), { value: came }, { value: went }),
+      instruments.number(context, "duration", { format: "duration", min: 0.001 }),
+    ],
   };
 }

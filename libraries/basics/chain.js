@@ -1,5 +1,5 @@
-import { any, array, instruments, inWords, isList, itemOf, lengthOf, ui, variadic, withGaps } from "@gemma/core";
-import { common } from "./lists.js";
+import { any, array, gp, instruments, inWords, isList, itemOf, lengthOf, ui, variadic, withGaps } from "@gemma/core";
+import { common, jackets } from "./lists.js";
 
 const width = 212, pitch = 36, strip = 46;
 const flat = shape => isList(itemOf(shape)) ? itemOf(itemOf(shape)) : itemOf(shape);
@@ -21,7 +21,7 @@ function goodsOn(list, x, y, room, height, wide) {
 
 function face(lists, kind) {
   const chip = instruments.chipWidth(lists.find(list => list?.length), kind) - 2;
-  const { tray, low, jackets } = instruments, rows = Math.max(1, lists.length), height = rows * pitch + strip, end = height - strip / 2 + 1;
+  const { tray, low } = instruments, rows = Math.max(1, lists.length), height = rows * pitch + strip, end = height - strip / 2 + 1;
   const total = lists.reduce((sum, list) => sum + (list?.length ?? 0), 0), ready = lists.some(Boolean);
   const labels = [], notes = [], wagons = [];
   lists.forEach((list, i) => {

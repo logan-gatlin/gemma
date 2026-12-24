@@ -1,4 +1,5 @@
 import { input, instruments, number, ui } from "@gemma/core";
+import { pendulum } from "./pendulum.js";
 
 export default {
   housing: "console",
@@ -15,7 +16,7 @@ export default {
     return { value };
   },
   display(context) {
-    const swing = instruments.pendulum(context.output("value"), instruments.sample(context, "rate"), context.trace?.points.at(-1)[1] ?? 0);
+    const swing = pendulum(context.output("value"), instruments.sample(context, "rate"), context.trace?.points.at(-1)[1] ?? 0);
     return [
       ui.ports(swing, { output: "value" }),
       instruments.encoder(context, "rate", { min: 0, max: 2, step: 0.01, unit: "Hz", output: false }),

@@ -1,5 +1,7 @@
 import { members } from "@gemma/core";
 
+export const jackets = ["#d2584a", "#3f9d68", "#4a86cc", "#9169bd", "#d9a441", "#4fa8ad"];
+
 const isObject = x => x !== null && typeof x === "object";
 const isLength = x => x === "*" || typeof x === "number";
 

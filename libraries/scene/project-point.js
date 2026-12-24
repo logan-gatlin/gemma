@@ -1,4 +1,4 @@
-import { boolean, glance, input, instruments, number, readBuffer, role, texture, ui, vector } from "@gemma/core";
+import { boolean, glance, gp, input, instruments, number, readBuffer, role, texture, ui, vector } from "@gemma/core";
 import { place, positionOf } from "@gemma/motion/elements.js";
 import { finder, finderSize, mount } from "./panels.js";
 import { cameraShape, covered, mapFits, project, scaleAt } from "./view.js";
@@ -63,13 +63,13 @@ function relief({ draw }, { camera, depthMap }, { left, top, w, h }) {
     const light = (0.3 * y - 0.5 * x - 0.8 * z) / Math.sqrt(x * x + y * y + z * z);
     return Math.max(0, Math.min(shades.length - 1, Math.floor(Math.abs(light) * shades.length)));
   };
-  const paths = shades.map(() => ""), round = n => Math.round(n * 100) / 100;
+  const paths = shades.map(() => "");
   for (let row = 0; row < rows; row++) {
-    const y = round(top + row / rows * h), y1 = round(top + (row + 1) / rows * h);
+    const y = gp.round(top + row / rows * h), y1 = gp.round(top + (row + 1) / rows * h);
     for (let from = 0, shade = level(row * columns), to; from < columns; from = to) {
       let next = -1;
       for (to = from + 1; to < columns && (next = level(row * columns + to)) === shade;) to++;
-      const x = round(left + from / columns * w), x1 = round(left + to / columns * w);
+      const x = gp.round(left + from / columns * w), x1 = gp.round(left + to / columns * w);
       if (shade >= 0) paths[shade] += `M${x} ${y}H${x1}V${y1}H${x}Z`;
       shade = next;
     }
@@ -85,8 +85,8 @@ function mark(p, camera, seen, size) {
     const reach = Math.min((width / 2 - 8) / Math.abs(dx), (glass / 2 - 8) / Math.abs(dy));
     if (reach < 1) {
       const length = Math.hypot(dx, dy), [ux, uy] = [dx / length * size, dy / length * size], tip = [cx + dx * reach, cy + dy * reach];
-      const corner = side => `${tip[0] - 7 * ux - side * 4 * uy} ${tip[1] - 7 * uy + side * 4 * ux}`;
-      marks.arrow += `M${tip.join(" ")}L${corner(1)}L${corner(-1)}Z`;
+      const corner = side => [tip[0] - 7 * ux - side * 4 * uy, tip[1] - 7 * uy + side * 4 * ux];
+      marks.arrow += gp.trail([tip, corner(1), corner(-1)], true);
     } else {
       const r = size * (state === "visible" ? 3 : 2.6);
       marks[state === "visible" || state === "hidden" ? state : "away"] += `M${x - r} ${y}a${r} ${r} 0 0 1 ${2 * r} 0a${r} ${r} 0 0 1 ${-2 * r} 0Z`;

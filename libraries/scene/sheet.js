@@ -1,6 +1,6 @@
 import { gp, instruments, ui } from "@gemma/core";
 import {
-  clamp, coordinates, drags, free, hold, mark, neighbors, point, shrink, sizeFor, sizes, snap, tidy, windowHeight, wound, zoomKeys,
+  clamp, coordinates, drags, free, hold, mark, neighbors, shrink, sizeFor, sizes, snap, tidy, windowHeight, wound, zoomKeys,
 } from "./table.js";
 
 const square = 24, width = 270, height = 286, top = 20, left = 32;
@@ -110,14 +110,14 @@ export function sheet({ position, rotation, scale, pivot, connected, square: cho
     let marks = "";
     for (let i = 0; i < 24; i++) {
       const [c, s] = heading(i * 15), from = wheel - 4.5, to = from + (i % 6 ? 3 : 9);
-      marks += `M${point([x + c * from, y + s * from])}L${point([x + c * to, y + s * to])}`;
+      marks += gp.trail([[x + c * from, y + s * from], [x + c * to, y + s * to]]);
     }
     path(marks, "#4d585c", 1);
     p.rod(x, top, x, y, 3.4, "steel");
     p.rod(left, y, x, y, 3.4, "steel");
 
     const corners = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(card);
-    const outline = "M" + corners.map(point).join("L") + "Z";
+    const outline = gp.trail(corners, true);
     draw.path(outline, { fill: "#e79a2a6e", stroke: "#8a5a14", strokeWidth: 1.4, round: true });
     const origin = card([0, 0]);
     [[1, 0], [0, 1]].forEach((axis, i) => {
@@ -126,7 +126,7 @@ export function sheet({ position, rotation, scale, pivot, connected, square: cho
       const [a, b] = [dx / length, dy / length], head = Math.min(7, length);
       line(...origin, tip[0] - a * head * 0.7, tip[1] - b * head * 0.7, axisInk[i], 2.4);
       const base = [tip[0] - a * head, tip[1] - b * head], w = head * 0.55;
-      draw.path(`M${point(tip)}L${point([base[0] - b * w, base[1] + a * w])}L${point([base[0] + b * w, base[1] - a * w])}Z`, { fill: axisInk[i] });
+      draw.path(gp.trail([tip, [base[0] - b * w, base[1] + a * w], [base[0] + b * w, base[1] - a * w]], true), { fill: axisInk[i] });
     });
 
     for (const [i, a, b] of [[0, [-1, -1], [1, -1]], [1, [-1, -1], [-1, 1]]]) {
@@ -162,7 +162,7 @@ export function sheet({ position, rotation, scale, pivot, connected, square: cho
 
   const steps = neighbors(size, next => !present || sizeFor({ position, pivot, square: next }, reach) === next);
   const paper = instruments.face(width, height, p => {
-    const { draw, path, line } = p;
+    const { draw, path } = p;
     p.opening(0, 0, width, height, { fill: "#f7f3e4" });
     draw.rect(left, top, width - left - 1, height - top - 1, { fill: "#f7f3e4" });
     let fine = "", axes = `M${origin[0]} ${top}V${height - 1}M${left} ${origin[1]}H${width - 1}`;

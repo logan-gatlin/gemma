@@ -1,4 +1,5 @@
-import { equalValues, instruments, number, ui } from "@gemma/core";
+import { equalValues, number, ui } from "@gemma/core";
+import * as board from "./curve-board.js";
 import { keypad } from "./keypad.js";
 import * as curve from "./keys.js";
 
@@ -16,16 +17,16 @@ function arms(settings) {
 const stretches = keys => keys.slice(1).map((_, i) => ({ shape: keys[i].shape ?? "bezier", points: curve.points(keys, i) }));
 
 function grip(settings, press) {
-  const { keys } = settings, { point } = instruments.paper;
+  const { keys } = settings;
   let held = null, near = Infinity;
   const reach = (part, place, limit) => {
-    const [x, y] = point(place), distance = Math.hypot(x - press[0], y - press[1]);
+    const [x, y] = board.place(place), distance = Math.hypot(x - press[0], y - press[1]);
     if (distance <= limit && distance < near) [held, near] = [part, distance];
   };
   keys.forEach(({ at, value }, key) => reach({ key }, [at, value], 11));
   for (const { key, side, to } of arms(settings)) reach({ key, side }, to, 10);
   if (held) return held;
-  const { distance, time } = instruments.nearest(stretches(keys), press);
+  const { distance, time } = board.nearest(stretches(keys), press);
   return distance <= 9 ? { time: Math.max(0, Math.min(1, Math.round(time * 1000) / 1000)) } : null;
 }
 
@@ -62,7 +63,7 @@ export default {
   },
   actions: {
     edit({ config, start, from, dx, dy, shift }) {
-      const { width, height, time, unit } = instruments.paper;
+      const { width, height, time, unit } = board;
       const held = grip(start, [from.x * width, from.y * height]);
       if (!held) return {};
       const fine = shift && !held.side ? 0.1 : 1;
@@ -101,11 +102,11 @@ export default {
       return added.index === null ? {} : { keys: added.keys, selected: added.index };
     },
     remove({ config, x, y, data }) {
-      const { keys, selected } = config, { width, height } = instruments.paper;
+      const { keys, selected } = config;
       if (keys.length <= 2) return {};
       let index = selected;
       if (data?.atPointer) {
-        const hit = grip(config, [x * width, y * height]);
+        const hit = grip(config, [x * board.width, y * board.height]);
         if (hit?.key == null || hit.side) return {};
         index = hit.key;
       }
@@ -121,11 +122,11 @@ export default {
     const position = ports.position.value, value = context.output("value");
     return [
       ui.column([
-        instruments.passage(["position", position], ["value", value]),
-        instruments.wireBoard({
+        board.passage(position, value),
+        board.wireBoard({
           keys, selected, stretch, stretches: stretches(keys), arms: arms(config), position, value,
         }, ui.action("edit"), ui.action("remove", { atPointer: true })),
-        instruments.coordinates(context, ["at", from, to], ["value", curve.low, curve.high], ui.action("nextPoint")),
+        board.coordinates(context, ["at", from, to], ["value", curve.low, curve.high], ui.action("nextPoint")),
       ], { gap: "joined" }),
       keypad(config, stretch),
     ];

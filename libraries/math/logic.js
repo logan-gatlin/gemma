@@ -1,6 +1,52 @@
-import { boolean, choice, input, instruments } from "@gemma/core";
+import { boolean, choice, gp, input, instruments, ui } from "@gemma/core";
 
 const ops = ["AND", "OR", "XOR", "NOT"];
+const width = 212, height = 95, y = height / 2, top = 22, bottom = height - top;
+
+const gate = ({ a, b, result, op }) => instruments.face(width, height, p => {
+  const { draw, line, path } = p, { linear } = gp, { mint, low, tint } = instruments, on = result === true;
+  const x = 141.5, r = 42, bend = x - 78, lens = r - 9, weight = 2.4;
+  const unary = op === "NOT", curved = op === "OR" || op === "XOR", pins = unary ? [0] : [-7, 7];
+  const lead = (d, value) => {
+    path(d, "#2a3438", 6);
+    if (value) path(d, mint + "40", 6);
+    path(d, value ? mint : "#5a6a6e", weight);
+  };
+  for (const [i, center] of [top, bottom].entries()) {
+    const active = i < pins.length, end = y + (pins[i] ?? 12);
+    const d = `M0 ${center}H${bend}L${bend + Math.abs(end - center)} ${end}H${active ? x : x - r + 2}`;
+    if (active) lead(d, i ? b : a);
+    else path(d, "#a3adaf", weight);
+    p.well(5, center - 11, 48, 22, 4);
+    p.value(active ? i ? b : a : null, { x: 10, y: center, width: 37, size: 13 });
+  }
+  draw.circle(x, y, r, { fill: "#20272a", shadow: p.cast(1.8) });
+  draw.circle(x, y, r - 0.7, { fill: linear("#fbfcf9", "#7c888c") });
+  draw.circle(x, y, r - 6, { fill: linear("#4d585c", "#e4e9e8") });
+  draw.circle(x, y, r - 7.4, { fill: "#07090a" });
+  lead(`M${x + r - 2} ${y}H${width}`, on);
+  draw.circle(x, y, lens, { fill: on ? linear(tint(mint, 0.6), mint) : linear("#1c2729", "#465757"),
+    ...instruments.glow("gate", on, mint, 10, 0.69) });
+
+  const color = on ? "#12493f" : result == null ? low : "#e4eeeb";
+  const mark = d => path(`M${x} ${y}${d}`, color, 2.6);
+  if (unary) {
+    mark("m-13-14v28l22-14z");
+    draw.circle(x + 13.5, y, 4.5, { stroke: color, strokeWidth: weight });
+  } else if (op === "AND") mark("m-13-13h14a13 13 0 0 1 0 26h-14z");
+  else if (curved) mark("m-13-13q21 0 29 13q-8 13-29 13q10-13 0-26z");
+  if (op === "XOR") mark("m-18-13q10 13 0 26");
+  if (op != null) {
+    for (const dy of pins) {
+      const back = curved ? (op === "XOR" ? -18 : -13) + 5 * (1 - (dy / 13) ** 2) : -13;
+      line(x - Math.sqrt(lens ** 2 - dy ** 2), y + dy, x + back, y + dy, color, weight);
+    }
+    line(x + (unary ? 18 : curved ? 16 : 14), y, x + lens, y, color, weight);
+  }
+  if (result != null) draw.circle(x - 14, y - 21, 3, { fill: on ? "#ffffff" : "#ffffff50" });
+  p.text(x, y + 25.5, instruments.caption(result), color, 11);
+});
+
 export default {
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
     <path d="M1.5 4.5h4v9h-4M5.5 9h3"/><circle cx="12.7" cy="9" r="4.2" fill="currentColor" stroke="none"/>
@@ -19,9 +65,10 @@ export default {
     return { value: { AND: a && b, OR: a || b, XOR: a !== b, NOT: !a }[op] };
   },
   display(context) {
-    const op = instruments.sample(context, "op");
+    const { a, b } = context.ports, op = instruments.sample(context, "op");
+    const lamp = gate({ a: a.value, b: b.value, result: context.output("value"), op });
     return [
-      instruments.pilot({ a: context.ports.a.value, b: context.ports.b.value, result: context.output("value"), op }),
+      instruments.mount(ui.fixed(width, height, lamp), { a: top, b: bottom }, { value: y }),
       instruments.bank("op", ops),
     ];
   },

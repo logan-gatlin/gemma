@@ -1,11 +1,10 @@
 import { boolean, input, instruments, number, role } from "@gemma/core";
-import { signalUI } from "./display.js";
 
 export default {
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
     <path d="M3 4v10M7 4v10M11 4v10M15 4v10M1 13L17 5"/>
   </svg>`,
-  accent: signalUI.memory,
+  accent: "#61e3c2",
   housing: "meter",
   name: "Counter", description: "Count how often a signal turns on, until reset",
   tags: ["add", "rise", "count", "reset"],
@@ -19,7 +18,9 @@ export default {
     return { value: inputs.reset ? 0 : count + (rises("count") ? 1 : 0) };
   },
   display({ output }) {
-    const face = instruments.counter(output("value"));
-    return [instruments.mount(face, { count: 17, reset: 51 }, { value: 34 })];
+    const total = instruments.readout(output("value"), {
+      width: 166, height: 68, inset: 12, size: 38, format: "integer", color: instruments.ivory,
+    });
+    return [instruments.mount(total, { count: 17, reset: 51 }, { value: 34 })];
   },
 };

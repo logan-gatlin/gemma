@@ -33,11 +33,11 @@
   },
   "remove-background": {
     "cutout": {"module": "tests/fixtures/remove-background.js", "inputs": {"image": {"node": "@gemma/graphics#image", "port": "image", "config": {"path": "tests/images/figure.png"}}}, "at": 0.5},
-    "wide": {"module": "tests/fixtures/remove-background.js", "config": {"edge": 400}, "inputs": {"image": {"node": "@gemma/graphics#image", "port": "image", "config": {"path": "tests/images/figure.png"}}}, "at": 0.5},
+    "wide": {"module": "tests/fixtures/remove-background.js", "config": {"edge": 4}, "inputs": {"image": {"node": "@gemma/graphics#image", "port": "image", "config": {"path": "tests/images/figure.png"}}}, "at": 0.5},
     "hard": {"module": "tests/fixtures/remove-background.js", "config": {"edge": 0}, "inputs": {"image": {"node": "@gemma/graphics#image", "port": "image", "config": {"path": "tests/images/figure.png"}}}, "at": 0.5},
     "downloading": {"module": "tests/fixtures/remove-background.js", "inputs": {"image": {"node": "@gemma/graphics#image", "port": "image", "config": {"path": "tests/images/turned-6.jpg"}}}, "at": 0.5},
     "failed": {"module": "tests/fixtures/remove-background.js", "inputs": {"image": {"node": "@gemma/graphics#image", "port": "image", "config": {"path": "tests/images/display-p3.png"}}}, "at": 0.5, "error": "This needs 6.5 GB of free memory"},
-    "long": {"config": {"edge": 123456.789}}
+    "long": {"config": {"edge": 1234.56789}}
   },
   "refine-edge": {
     "cutout": {"module": "tests/fixtures/refine-edge.js", "inputs": {"image": {"node": "@gemma/graphics#image", "port": "image", "config": {"path": "tests/images/figure.png"}}, "mask": {"node": "@gemma/graphics#image", "port": "image", "config": {"path": "tests/images/cutout.png"}}}, "at": 0.5},

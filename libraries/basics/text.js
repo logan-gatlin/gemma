@@ -1,4 +1,4 @@
-import { boolean, instruments, number, role, string, ui, union } from "@gemma/core";
+import { boolean, gp, instruments, number, role, string, ui, union } from "@gemma/core";
 
 const blank = /\{(\p{L}(?: ?[\p{L}\p{M}\p{N}_-]){0,40})(?::(0{1,20})(?:\.(0{1,20}))?)?\}/gu;
 const line = 19, most = 1200;
@@ -40,6 +40,22 @@ function pieces(text, ports) {
   return shown;
 }
 
+const width = 212, height = 30, x = width / 2;
+
+const clip = () => ui.fixed(width, height, instruments.face(width, height, p => {
+  const { draw, line } = p;
+  p.wire(`M${x - 17} 14V7q0-5 5-5h24q5 0 5 5v7`, 4.6);
+  const plate = (left, top, w, h, radius) => {
+    draw.rect(left, top, w, h, { radius, fill: "#39454a", shadow: p.cast(1.4) });
+    draw.rect(left + 0.8, top + 0.8, w - 1.6, h - 1.6, { radius: radius - 0.7, fill: gp.linear("#ffffff", "#8f9b9f") });
+  };
+  plate(1, 17.2, width - 2, 12.6, 3);
+  line(4, 26.4, width - 4, 26.4, "#6b787c", 1);
+  line(4, 27.5, width - 4, 27.5, "#eef2f1", 1);
+  plate(x - 46, 9, 92, 16, 4.5);
+  for (const side of [-1, 1]) p.disc(x + side * 35, 17, 3.6, "steel", { shadow: false });
+}));
+
 export default {
   name: "Text",
   description: "A text that you write. A {name} in it gets a port",
@@ -62,6 +78,6 @@ export default {
     let paper = ui.textEditor("text", { page: {
       sheet: true, rows, hint: "Write text…\n{name} makes a port", ...jacks.length && { shows: pieces(text, ports) } } });
     for (const [i, input] of jacks.entries()) paper = ui.ports(paper, { input, at: line * (2 * i + 1) / height });
-    return [ui.column([instruments.clip(), instruments.source("text", paper)], { gap: "joined" })];
+    return [ui.column([clip(), ui.ports(paper, { output: "text" })], { gap: "joined" })];
   },
 };

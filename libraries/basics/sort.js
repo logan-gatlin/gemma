@@ -1,4 +1,5 @@
 import { any, array, boolean, choice, instruments, itemOf, lengthOf, literal, mapLength, mustMatch, number, role, string, ui, union, withGaps } from "@gemma/core";
+import { jackets } from "./lists.js";
 
 const ways = ["Rising", "Falling"], ranks = { boolean: 0, number: 1, string: 2 };
 const texts = new Intl.Collator("en", { numeric: true });
@@ -43,7 +44,7 @@ function bars({ draw, line }, { levels, ends }, order, base, color) {
 const rows = { list: 21, by: 49, sorted: 113, order: 144 }, height = 158;
 
 function face({ list, kind, by, wired, order, way, note }) {
-  const { mint, low, tray, caption, travel } = instruments, colors = instruments.jackets.map(color => instruments.tint(color, 0.18));
+  const { mint, low, tray, caption, travel } = instruments, colors = jackets.map(color => instruments.tint(color, 0.18));
   const count = list?.length ?? 0, chips = count <= few, keyed = wired && chips;
   const from = chips ? keyed ? 60 : 38 : 52, to = chips ? 96 : 84;
   const room = (width - 2 * edge) / Math.max(count, 1), pitch = chips ? Math.min(66, room) : room;

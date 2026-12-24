@@ -7,7 +7,6 @@ const kinds = { title: "Choose an image", filters: [["Images", ["jpg", "jpeg", "
 export default {
   name: "Image",
   inputs: { path: input(string(), "") },
-  config: { reload: 0 },
   outputs: { image: texture() },
   async execute({ inputs: { path }, signal }) {
     if (!path) return null;
@@ -22,7 +21,7 @@ export default {
         { width: 212, height, name, sized: true, fault: image || busy ? undefined : error }), { path: height - 12 }, { image: height / 2 }),
       instruments.springKeys([
         [ui.file("path", kinds), "Choose…", ports.path.connected],
-        [ui.increment("reload"), "Reload", !path],
+        [ui.again(), "Reload", !path],
       ]),
       ui.details([ui.textEditor("path", { label: "From the project folder" })], { id: "path", label: "Path" }),
     ];

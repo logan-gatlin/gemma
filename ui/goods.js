@@ -1,6 +1,5 @@
 function goods() {
   const card = "#fbfaf4", print = "#23211c", shade = "#0b1013";
-  const see = opacity => Math.round(255 * opacity).toString(16).padStart(2, "0");
   const core = () => globalThis[Symbol.for("gemma.core")];
   const colored = shape => shape !== undefined && core().members(shape).some(({ name }) => name === "color");
   const isColor = (value, shape) => Array.isArray(value) && colored(shape);
@@ -73,10 +72,10 @@ function goods() {
 
     function swatch(color, x, y, width, height, { opacity = 1, shadow } = {}) {
       const alpha = Math.max(0, Math.min(1, color[3] ?? 1));
-      if (shadow) draw.rect(x, y, width, height, { radius: 3, fill: card + see(opacity), shadow });
+      if (shadow) draw.rect(x, y, width, height, { radius: 3, fill: gp.fade(card, opacity), shadow });
       if (alpha < 1 && opacity === 1) p.checks(x + 0.5, y + 0.5, width - 1, height - 1, 6);
-      draw.rect(x, y, width, height, { radius: 3, fill: instruments.colorHex(color) + see(alpha * opacity) });
-      draw.rect(x + 0.5, y + 0.5, width - 1, height - 1, { radius: 2.5, stroke: "#ffffff" + see(0.45 * opacity), strokeWidth: 1 });
+      draw.rect(x, y, width, height, { radius: 3, fill: gp.fade(instruments.colorHex(color), alpha * opacity) });
+      draw.rect(x + 0.5, y + 0.5, width - 1, height - 1, { radius: 2.5, stroke: gp.fade("#ffffff", 0.45 * opacity), strokeWidth: 1 });
     }
 
     function wave(of, x, y, width, height, color, weight = 1.6) {
@@ -111,23 +110,23 @@ function goods() {
     return instruments.face(width, height, p => {
       back(p);
       for (const item of items) {
-        const { value, x, y, width: w, height: h, opacity = 1, lift = 1 } = item, alpha = see(opacity);
-        const box = [x - w / 2, y - h / 2, w, h], shadow = { y: lift, blur: 1 + lift, color: shade + see(0.55 * opacity) };
+        const { value, x, y, width: w, height: h, opacity = 1, lift = 1 } = item, pale = color => gp.fade(color, opacity);
+        const box = [x - w / 2, y - h / 2, w, h], shadow = { y: lift, blur: 1 + lift, color: gp.fade(shade, 0.55 * opacity) };
         if (value == null) {
-          p.draw.rect(...box, { radius: 3, stroke: "#a3b1b5" + alpha, strokeWidth: 1.2 });
-          p.text(x, y + 4, "—", "#a3b1b5" + alpha, 12);
+          p.draw.rect(...box, { radius: 3, stroke: pale("#a3b1b5"), strokeWidth: 1.2 });
+          p.text(x, y + 4, "—", pale("#a3b1b5"), 12);
           continue;
         }
         if (isColor(value, kind)) {
           p.swatch(value, ...box, { opacity, shadow });
           continue;
         }
-        p.draw.rect(...box, { radius: 3, fill: card + alpha, shadow });
+        p.draw.rect(...box, { radius: 3, fill: pale(card), shadow });
         if (pictured(value)) p.picture(value, x - w / 2 + 2, y - h / 2 + 2, w - 4, h - 4, { opacity });
-        else if (heard(value)) p.wave(ripple(value), x - w / 2 + 4, y, w - 8, 0.8 * h, print + alpha, 1.2);
+        else if (heard(value)) p.wave(ripple(value), x - w / 2 + 4, y, w - 8, 0.8 * h, pale(print), 1.2);
         else {
           const [name, size] = written.get(item);
-          p.text(x, y + 0.36 * size, name, print + alpha, size, "middle", w - 2);
+          p.text(x, y + 0.36 * size, name, pale(print), size, "middle", w - 2);
         }
       }
       front?.(p);

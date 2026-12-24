@@ -111,7 +111,7 @@ export default {
     },
   },
   display(context) {
-    const { config, ports } = context, { by, square } = config, at = view({ ...sheet, square }), free = !ports.shift.connected;
+    const { config, ports } = context, { square } = config, at = view({ ...sheet, square }), free = !ports.shift.connected;
     const values = Object.fromEntries(Object.keys(ports).map(key => [key, instruments.sample(context, key)]));
     const preview = !ports.elements.connected;
     if (preview) values.elements = example();

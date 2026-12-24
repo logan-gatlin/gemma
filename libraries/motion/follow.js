@@ -21,7 +21,6 @@ export function follow({ inputs, previous, tick, simulationHz, saveState, record
 }
 
 const width = 212, height = 92, edge = 5, now = width - 13, rate = 24;
-const round = n => Math.round(n * 100) / 100;
 
 export function scaleOf(low, high) {
   const span = high - low;
@@ -36,12 +35,12 @@ export function chase({ trace, ports, output }) {
   const { mint, amber, travel, screen, dim } = instruments;
   const { now: time, span, points } = trace ?? { now: 0, span: 4, points: [] };
   const first = Math.max(0, points.findLastIndex(([at]) => at <= time - span)), tick = (now - edge) / span;
-  const x = at => round(Math.max(edge, now - (time - at) * tick));
+  const x = at => gp.round(Math.max(edge, now - (time - at) * tick));
   const seen = points.slice(first).filter(([, a, b]) => a !== null && b !== null);
   const levels = [...seen.flatMap(([, a, b]) => [a, b]), ...(end ?? [])];
   const range = levels.length ? scaleOf(Math.min(...levels), Math.max(...levels)) : [0, 1];
   const [low, high] = range.map((n, i) => travel("scale" + i, n));
-  const y = n => round(Math.max(8, Math.min(height - 8, height - 14 - (n - low) / (high - low) * (height - 28))));
+  const y = n => gp.round(Math.max(8, Math.min(height - 8, height - 14 - (n - low) / (high - low) * (height - 28))));
 
   return ui.ports(screen(height, p => {
     p.graticule(edge, 14, width - edge, height - 14, 8, 4);
@@ -70,7 +69,5 @@ export function bent(context, key, options, paint) {
 export const stretch = seconds => Math.max(0, seconds) / (Math.max(0, seconds) + 0.5);
 
 export function draw(p, { x, y, w, h, color }, sample) {
-  let d = "";
-  for (let i = 0; i <= 40; i++) d += (i ? "L" : "M") + round(x + w * i / 40) + " " + round(y + h * (1 - sample(i / 40)));
-  p.trace(d, color, 2);
+  p.trace(gp.trail(Array.from({ length: 41 }, (_, i) => [x + w * i / 40, y + h * (1 - sample(i / 40))])), color, 2);
 }

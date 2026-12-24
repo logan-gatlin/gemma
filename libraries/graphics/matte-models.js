@@ -20,7 +20,7 @@ const portable = machine === "linux-arm64" || platform === "linux" && (/lvp|swra
 function roomFor(bytes) {
   if (platform !== "linux") return;
   const free = 1024 * /MemAvailable:\s+(\d+)/.exec(readFileSync("/proc/meminfo", "latin1"))?.[1];
-  if (free < bytes) throw `This needs ${bytes / gigabyte} GB of free memory, and ${(free / gigabyte).toFixed(1)} GB are left. Close other programs and try again`;
+  if (free < bytes) throw `This needs ${bytes / gigabyte} GB of free memory, and ${(free / gigabyte).toFixed(1)} GB are left. Close other programs and try again.`;
 }
 
 async function prepare(needed, report) {

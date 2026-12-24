@@ -1,6 +1,6 @@
 import { gp, instruments, transforms, ui } from "@gemma/core";
 import {
-  axisFree, clamp, coordinates, drags, free, hold, neighbors, point, shrink, sizeFor, sizes, snap, whole, windowHeight, wound, zoomKeys,
+  axisFree, clamp, coordinates, drags, free, hold, neighbors, shrink, sizeFor, sizes, snap, whole, windowHeight, wound, zoomKeys,
 } from "./table.js";
 
 const square = 21, width = 270, height = 190, middle = [width / 2, height / 2 - 6], reach = [4, 3, 4];
@@ -82,7 +82,7 @@ export function stage({ position, rotation, scale, pivot, connected, square: cho
     p.opening(0, 0, width, height, { fill: "#f7f3e4" });
     let floor = "";
     for (let i = -4; i <= 4; i++) {
-      if (i) floor += `M${point(px([i, 0, -4]))}L${point(px([i, 0, 4]))}M${point(px([-4, 0, i]))}L${point(px([4, 0, i]))}`;
+      if (i) floor += gp.trail([px([i, 0, -4]), px([i, 0, 4])]) + gp.trail([px([-4, 0, i]), px([4, 0, i])]);
     }
     path(floor, "#b9d3cf", 0.9);
     [[4, 0, 0], [0, 3.6, 0], [0, 0, 4]].forEach((end, i) => {
@@ -123,14 +123,14 @@ export function stage({ position, rotation, scale, pivot, connected, square: cho
     }
     const hang = p => {
       const { draw, path, line } = p, { linear } = gp;
-      path(`M${point(foot)}L${point([x, y])}`, "#0c1517", 4.5);
-      path(`M${point(foot)}L${point([x, y])}`, "#b1c4c4", 2);
+      line(...foot, x, y, "#0c1517", 4.5);
+      line(...foot, x, y, "#b1c4c4", 2);
 
       const hoop = (i, near) => {
         let d = "", open = false;
         for (let a = 0; a <= 360; a += 6) {
           const v = around(hoops[i], a), shown = dot(toward, v) >= -0.001 === near;
-          if (shown) d += (open ? "L" : "M") + point(add([x, y], project(v), ring));
+          if (shown) d += (open ? "L" : "M") + gp.point(add([x, y], project(v), ring));
           open = shown;
         }
         path(d, colors[i] + (near ? "de" : "55"), near ? 2 : 1.4);
@@ -141,8 +141,8 @@ export function stage({ position, rotation, scale, pivot, connected, square: cho
         const corner = (m, n) => { const v = [0, 0, 0]; v[i] = sign; v[(i + 1) % 3] = m; v[(i + 2) % 3] = n; return v; };
         const normal = transforms.normal(turned, corner(0, 0));
         if (dot(toward, normal) <= 1e-6) continue;
-        const outline = [corner(-1, -1), corner(1, -1), corner(1, 1), corner(-1, 1)].map(v => point(at(v))).join("L");
-        draw.path("M" + outline + "Z", {
+        const outline = [corner(-1, -1), corner(1, -1), corner(1, 1), corner(-1, 1)].map(at);
+        draw.path(gp.trail(outline, true), {
           fill: instruments.tint("#d98d25", 0.35 * normal[1] - 0.3 * (1 - normal[2])), stroke: "#845520", strokeWidth: 1, round: true,
         });
       }

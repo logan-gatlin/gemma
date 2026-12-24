@@ -1,4 +1,4 @@
-import { instruments } from "@gemma/core";
+import { gp, instruments } from "@gemma/core";
 import { projectLine, trim, unproject } from "./view.js";
 
 export const finderSize = { width: 284, height: 158 };
@@ -21,9 +21,6 @@ export function crop(points, planes) {
 }
 export const box = (x, y, width, height) =>
   [([px]) => px - x, ([, py]) => py - y, ([px]) => x + width - px, ([, py]) => y + height - py];
-
-const round = n => Math.round(n * 100) / 100;
-export const polyline = points => "M" + points.map(p => p.map(round).join(" ")).join("L");
 
 export function mount(camera, { x, y, width, height, margin = 12 }) {
   const [fw, fh] = camera.frame;
@@ -56,7 +53,7 @@ export function finder(p, camera, { x = 0, y = 0, width, height, margin = 12, fa
   const rise = at => unproject(camera, at, 1)[1] - unproject(camera, at, 0)[1];
   const corners = [[left, top], [left + w, top], [left + w, top + h], [left, top + h]];
   const floor = side ? crop(corners, [at => side * rise(view.from(at)) - 1e-9]) : [];
-  if (floor.length > 2) draw.path(polyline(floor) + "Z", { fill: ground });
+  if (floor.length > 2) draw.path(gp.trail(floor, true), { fill: ground });
   under?.(view);
 
   const step = nice(camera.height / 8), aim = camera.eye.map((n, i) => n + camera.forward[i] * camera.distance);
@@ -67,7 +64,7 @@ export function finder(p, camera, { x = 0, y = 0, width, height, margin = 12, fa
     [[ox - 12 * step, 0, oz + i * step], [ox + 12 * step, 0, oz + i * step]],
   ]) {
     const seen = sight(a, b);
-    if (seen) grid += polyline(seen);
+    if (seen) grid += gp.trail(seen);
   }
   if (grid) path(grid, lines, 0.8);
 

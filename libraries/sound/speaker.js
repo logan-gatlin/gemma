@@ -1,4 +1,4 @@
-import { array, createSound, instruments, sound, ui, union, variadic } from "@gemma/core";
+import { array, createSound, gp, instruments, sound, ui, union, variadic } from "@gemma/core";
 
 const width = 212, height = 124, pitch = 31, cone = 56, count = 17, columns = [148, 176];
 const quietest = -48;

@@ -114,6 +114,11 @@ impl Live {
     fn update(&mut self, graph: Value) {
         self.graph.update(&plan(graph)).unwrap();
     }
+
+    fn ask_again(&mut self, id: &str) {
+        let edits = self.graph.ui_action(id, "$gemma.again", &json!({}));
+        assert!(edits.unwrap().is_empty());
+    }
 }
 
 fn plan(mut graph: Value) -> Graph {
@@ -1024,6 +1029,47 @@ fn more_nodes_than_threads_take_turns() {
 }
 
 #[test]
+fn a_run_asked_for_again_knows_it_for_every_item_and_so_does_the_run_that_replaces_it() {
+    let lab = Lab::new();
+    let list =
+        "export default { outputs: { all: array(number()) }, execute: () => ({ all: [4, 5] }) }";
+    let job = "export default { config: { ends: true }, inputs: { x: number() }, outputs: { n: number() },
+        async execute({ inputs: { x }, config: { ends }, again }) {
+            log((again ? 'again' : 'first') + x);
+            if (!ends) await Promise.withResolvers().promise;
+            return { n: x };
+        } }";
+    let graph = |ends: bool| {
+        json!({
+            "nodes":[{"id":"list","kind":"list"},{"id":"job","kind":"job","config":{"ends":ends}}],
+            "connections":[wire(["list", "all"], ["job", "x"])],
+        })
+    };
+    let mut live = lab.live(&[("list", list), ("job", job)], graph(true));
+    live.step();
+    live.settle();
+    live.ask_again("job");
+    live.step();
+    live.settle();
+    assert_eq!(lab.log(), "first4 first5 again4 again5 ");
+    live.update(graph(false));
+    live.ask_again("job");
+    live.step();
+    lab.logs(5);
+    live.update(graph(true));
+    let start = Instant::now();
+    while live.step().running > 0 {
+        assert!(start.elapsed() < LONG);
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    assert!(
+        lab.log().ends_with("again4 again4 again5 "),
+        "{}",
+        lab.log()
+    );
+}
+
+#[test]
 fn async_nodes_refresh_on_request_and_save_only_when_triggered() {
     let forecast = include_str!("fixtures/forecast.js");
     let save = include_str!("fixtures/save.js");
@@ -1046,9 +1092,9 @@ fn async_nodes_refresh_on_request_and_save_only_when_triggered() {
     let source = "export default { config: { text: 'one', save: 0 },
         outputs: { text: string(), save: number() }, execute: ({ config }) => config }";
     let nodes = [("forecast", forecast), ("save", save), ("source", source)];
-    let graph = |refresh: i32, text: &str, save: i32| {
+    let graph = |text: &str, save: i32| {
         json!({"nodes":[
-            {"id":"forecast","kind":"forecast","config":{"address":address,"refresh":refresh}},
+            {"id":"forecast","kind":"forecast","config":{"address":address}},
             {"id":"source","kind":"source","config":{"text":text,"save":save}},
             {"id":"save","kind":"save","config":{"file":lab.path("notes.txt")}}],
           "connections":[
@@ -1056,14 +1102,17 @@ fn async_nodes_refresh_on_request_and_save_only_when_triggered() {
             {"from":{"node":"source","port":"save"},"to":{"node":"save","port":"save"}}]})
     };
     let written = || fs::read_to_string(lab.path("notes.txt")).unwrap_or_default();
-    let mut live = lab.live(&nodes, graph(0, "one", 0));
-    for (count, refresh, text, save, file) in [
-        (0, 0, "one", 0, ""),
-        (1, 1, "two", 0, ""),
-        (1, 1, "two", 1, "two"),
-        (2, 2, "three", 1, "two"),
+    let mut live = lab.live(&nodes, graph("one", 0));
+    for (again, count, text, save, file) in [
+        (false, 0, "one", 0, ""),
+        (true, 1, "two", 0, ""),
+        (false, 1, "two", 1, "two"),
+        (true, 2, "three", 1, "two"),
     ] {
-        live.update(graph(refresh, text, save));
+        live.update(graph(text, save));
+        if again {
+            live.ask_again("forecast");
+        }
         live.step();
         live.settle();
         let forecast = json!({"text": format!("{count} /forecast?day=0")});

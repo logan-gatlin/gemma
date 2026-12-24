@@ -1,9 +1,7 @@
-import { boolean, color, gp, instruments, number, ui } from "@gemma/core";
-import { source } from "./source.js";
+import { color, gp, instruments, ui } from "@gemma/core";
 
 const height = 40, switchWidth = 82, gap = 4, sliderWidth = 252 - switchWidth - gap;
 const end = 14, travel = sliderWidth - 2 * end;
-const clamp = n => Math.max(0, Math.min(1, n));
 
 function alphaSwitch(on) {
   const panel = instruments.face(switchWidth, height, ({ draw, text, width }) => {
@@ -24,8 +22,7 @@ function alphaSwitch(on) {
 
 function opacitySlider({ alpha, color, opacity }) {
   const panel = instruments.face(sliderWidth, height, ({ draw, line }) => {
-    const rgb = "#" + color.map(c => Math.round(255 * clamp(c)).toString(16).padStart(2, "0")).join("");
-    const tint = alpha ? rgb : "#828b8d";
+    const tint = alpha ? gp.hex(color) : "#828b8d";
     draw.rect(end - 3, 10, travel + 6, 19, { radius: 4, fill: gp.linear("#6e7678", "#ffffff") });
     draw.rect(end - 2, 11, travel + 4, 16, { radius: 3, fill: "#161c1d" });
     draw.rect(end, 13, travel, 12, { fill: alpha ? "#e9ebeb" : "#d1d5d5" });
@@ -52,21 +49,16 @@ function opacitySlider({ alpha, color, opacity }) {
   return ui.fixed(sliderWidth, height, panel);
 }
 
-export default source({
+export default {
   name: "Color",
-  output: "color",
-  value: [0, 0, 0],
+  config: { color: [0, 0, 0], alpha: false, opacity: 1 },
+  validate: { color: color(3), opacity: n => Number.isFinite(n) && n >= 0 && n <= 1 },
   outputs: ({ config }) => ({ color: color(config.alpha ? 4 : 3) }),
-  holds: color(3),
-  config: { alpha: false, opacity: 1 },
-  validate: { alpha: boolean(), opacity: n => Number.isFinite(n) && n >= 0 && n <= 1 },
-  read({ config }) {
-    return config.alpha ? [...config.color, config.opacity] : config.color;
-  },
+  execute: ({ config: { color, alpha, opacity } }) => ({ color: alpha ? [...color, opacity] : color }),
   actions: {
     slideOpacity({ config, x }) {
       if (!config.alpha) return {};
-      return { opacity: clamp((x * sliderWidth - end) / travel) };
+      return { opacity: Math.max(0, Math.min(1, (x * sliderWidth - end) / travel)) };
     },
   },
   display({ config }) {
@@ -85,4 +77,4 @@ export default source({
     <circle cx="9.5" cy="5.5" r="4.5" fill="#ffca69"/>
   </svg>`,
   accent: "#ff927d",
-});
+};

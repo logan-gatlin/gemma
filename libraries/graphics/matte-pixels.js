@@ -10,7 +10,7 @@ function kernels(size, target) {
   });
 }
 
-export function resample({ data, width, height, step = 1, offset = 0 }, wide, high) {
+function resample({ data, width, height, step = 1, offset = 0 }, wide, high) {
   const across = kernels(width, wide), down = kernels(height, high);
   const ring = new Map(), out = new Float32Array(wide * high);
   const line = y => {
@@ -35,7 +35,7 @@ export function resample({ data, width, height, step = 1, offset = 0 }, wide, hi
   return out;
 }
 
-export function flatten({ width, height, data }) {
+export function flatten({ data }) {
   let i = 3;
   while (i < data.length && data[i] === 255) i += 4;
   if (i >= data.length) return data;

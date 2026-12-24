@@ -240,14 +240,6 @@ class Drawing {
   line(x1, y1, x2, y2, { color = "#ffffff", width = 1, ...options } = {}) {
     this.path("M" + x1 + " " + y1 + "L" + x2 + " " + y2, { stroke: color, strokeWidth: width, ...options });
   }
-  polyline(points, { color = "#ffffff", width = 1, ...options } = {}) {
-    if (points.length > 1)
-      this.path("M" + points.map(p => p.join(" ")).join("L"), {
-        stroke: color,
-        strokeWidth: width,
-        ...options,
-      });
-  }
   text(x, y, value, options = {}) {
     this.commands.push({ ...options, op: "text", x, y, text: String(value) });
   }
@@ -301,11 +293,20 @@ function shrink(image, columns, rows) {
   return small;
 }
 
+const byte = n => Math.round(255 * Math.max(0, Math.min(1, n))).toString(16).padStart(2, "0");
+const channel = (color, i) => parseInt(color.slice(1 + 2 * i, 3 + 2 * i), 16);
+
 const gp = Object.freeze({
   linear(from, to, angle = 180) {
     if (!Number.isFinite(angle)) throw TypeError("Expected a finite gradient angle");
     return { from, to, angle: angle % 360 };
   },
+  round: n => Math.round(n * 100) / 100,
+  point: ([x, y]) => gp.round(x) + " " + gp.round(y),
+  trail: (points, closed) => "M" + points.map(gp.point).join("L") + (closed === true ? "Z" : ""),
+  hex: channels => "#" + channels.map(byte).join(""),
+  fade: (color, share) => color + byte(share),
+  blend: (from, to, share) => gp.hex([0, 1, 2].map(i => (channel(from, i) * (1 - share) + channel(to, i) * share) / 255)),
   div: () => new Element(),
   row: () => new Element().flex().itemsCenter(),
   column: () => new Element().flex().style({ flex_direction: "Column" }),

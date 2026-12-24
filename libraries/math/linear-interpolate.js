@@ -1,4 +1,5 @@
 import { input, instruments, number } from "@gemma/core";
+import { rangePanel } from "./range-panel.js";
 
 function remap({ value, toLow, toHigh }) {
   if (value == null || toLow == null || toHigh == null) return null;
@@ -23,11 +24,9 @@ export default {
     return { value: Number.isFinite(result) ? result : null };
   },
   display(context) {
-    const value = instruments.sample(context, "value"), result = context.output("value");
-    const missing = [value, instruments.sample(context, "toLow"), instruments.sample(context, "toHigh")]
-      .some(n => n == null);
-    return [instruments.slideRule(context, {
-      value, result, part: result == null ? null : value, fault: result == null && !missing ? "Too large" : null,
-    })];
+    const [value, low, high] = ["value", "toLow", "toHigh"].map(key => instruments.sample(context, key));
+    const result = context.output("value"), missing = [value, low, high].some(n => n == null);
+    const fault = result !== null || missing ? null : "Too large", part = result === null ? null : value;
+    return [rangePanel(context, { first: "toLow", last: "toHigh", arrows: 1 }, { value, result, part, fault })];
   },
 };

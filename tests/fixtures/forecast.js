@@ -2,9 +2,9 @@ import { input, instruments, number, string, ui } from "@gemma/core";
 
 export default {
   name: "Forecast",
-  config: { address: "http://localhost:8000/forecast", refresh: 0 },
+  config: { address: "http://localhost:8000/forecast" },
   display: [
-    instruments.springKeys([[ui.increment("refresh"), "Refresh"]]),
+    instruments.springKeys([[ui.again(), "Refresh"]]),
     ui.readout(ui.output("text"), { label: "Forecast" }),
   ],
   inputs: { day: input(number(), 0) },

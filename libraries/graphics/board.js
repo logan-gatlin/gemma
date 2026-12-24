@@ -90,7 +90,6 @@ export function outline({ draw }, path, { matrix }, size, color, { trace = false
     if (closed.contours.length) draw.path(data(closed), fill);
     return draw.path(data(shown), stroke);
   }
-  const text = line => "M" + line.map(([x, y]) => `${x.toFixed(2)} ${y.toFixed(2)}`).join("L");
   const lines = flatten(shown, 0.2).flatMap(({ closed, points }) => {
     const kept = [];
     let last, left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
@@ -106,9 +105,9 @@ export function outline({ draw }, path, { matrix }, size, color, { trace = false
   });
   const cut = ({ whole, points }, closed) => !whole ? clip(points, size, closed) : points.length > 1 ? [points] : [];
   const areas = trace ? [] : lines.filter(line => line.closed).flatMap(({ whole, points }) => cut({ whole, points: points.slice(1) }, true));
-  if (areas.length && areas.reduce((sum, line) => sum + line.length + 1, 0) < 8000) draw.path(areas.map(line => text(line) + "Z").join(""), fill);
+  if (areas.length && areas.reduce((sum, line) => sum + line.length + 1, 0) < 8000) draw.path(areas.map(line => gp.trail(line, true)).join(""), fill);
   for (const shape of lines) for (const line of cut(shape, false))
-    for (let i = 0; i < line.length - 1; i += 4000) draw.path(text(line.slice(i, i + 4001)), stroke);
+    for (let i = 0; i < line.length - 1; i += 4000) draw.path(gp.trail(line.slice(i, i + 4001)), stroke);
 }
 
 export function pin({ draw, line, cast }, [x, y], { r = 6.5, locked = false, cross = false, dot = instruments.ivory } = {}) {
@@ -151,8 +150,6 @@ export function slats() {
   return gp.div().sizeFull().relative().rounded(4).bg("#202628").child(steel);
 }
 
-export const hex = color => "#" + color.map(n => Math.round(255 * n).toString(16).padStart(2, "0")).join("");
-
 export function pan(color) {
   return gp.canvas(({ draw, width, height }) => {
     const x = 3.5, w = width - 2 * x, h = height - 2 * x;
@@ -167,7 +164,7 @@ export function pan(color) {
         for (let at = row % 2 * step; at < w; at += 2 * step) dark += `M${x + at} ${x + row * step}h${Math.min(step, w - at)}v${step}H${x + at}Z`;
       draw.path(dark, { fill: "#a4adb0" });
     }
-    draw.rect(x, x, w, h, { radius: 3, fill: hex(color), stroke: "#1a202340", strokeWidth: 0.8 });
+    draw.rect(x, x, w, h, { radius: 3, fill: gp.hex(color), stroke: "#1a202340", strokeWidth: 0.8 });
     draw.rect(x + 4, x + 3, w - 8, 2.2, { radius: 1.1, fill: "#ffffff52" });
   });
 }

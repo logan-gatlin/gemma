@@ -2,7 +2,7 @@
   simulation: makeScheduler, io: makeIO, background: makeBackground, items: makeItems, pictures: makePictures,
   sound: makeSound, lists, watch, api, defaultHz, probe, clocks, explain, Retold, Refused, seconds, resolve, spawn,
 }) => {
-  const { color, inWords, isList, light, literal, mesh, mustMatch, struct, texture, tuple, ui, vector } = api;
+  const { color, inWords, isList, light, literal, mesh, mustMatch, struct, tuple, ui, vector } = api;
   const definitions = new Map();
   let lastDefinition;
   let toolkit, editorUi = false;
@@ -1313,6 +1313,7 @@
     },
     background: {
       get signal() { return this[DRAFT].signal; },
+      get again() { return !!this[DRAFT].again; },
     },
     remembers: {
       get changed() { return key => this[PAST] !== null && !sameValue(this[PAST].inputs[key], this[RAW][key]); },
@@ -2069,8 +2070,13 @@
     return copy;
   }
 
+  const AGAIN = "$gemma.again";
   function act(step, name, values, tick, inputs) {
     const { id } = step;
+    if (name === AGAIN && step.def.background) {
+      background.again(id);
+      return {};
+    }
     const handler = name === "$gemma.number" && values?.gesture?.kind ? toolkit.editNumber
       : Object.hasOwn(step.def.actions, name) && step.def.actions[name];
     if (!handler) fail("action", "unknown action " + name);
@@ -2424,7 +2430,9 @@
           const action = element.press ?? element.drag;
           if (action) {
             const {type, binding, name} = action;
-            if (type === "action") {
+            if (type === "action" && name === AGAIN) {
+              if (!step.def.background) fail("surface", "only an async execute can run again");
+            } else if (type === "action") {
               if (!Object.hasOwn(step.def.actions, name)) fail("surface", "unknown action " + name);
             } else {
               if (!Object.hasOwn(config,binding)) fail("surface", "unknown setting " + binding);

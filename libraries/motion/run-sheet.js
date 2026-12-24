@@ -4,11 +4,6 @@ const width = 252, height = 192;
 const left = 13, right = width - 13, top = 30, bottom = height - 35, scale = height - 14;
 const rowsMost = 34;
 
-const channel = (color, i) => parseInt(color.slice(1 + 2 * i, 3 + 2 * i), 16);
-export const blend = (from, to, share) => "#" + [0, 1, 2].map(i =>
-  Math.round(channel(from, i) + (channel(to, i) - channel(from, i)) * share).toString(16).padStart(2, "0")).join("");
-const round = n => Math.round(n * 100) / 100;
-
 function division(total) {
   const base = 10 ** Math.floor(Math.log10(total / 10));
   return base * [1, 2, 5, 10].find(n => total / (n * base) <= 10);
@@ -69,7 +64,7 @@ export function runSheet({ delays, factors, length, total, fault, elapsed, progr
       text(right, scale + 2, end + " " + scaleUnit, ink, 12, "end", 175);
     }
     if (elapsed != null && count) {
-      const cursor = round(Math.max(left, Math.min(right, x(elapsed))));
+      const cursor = gp.round(Math.max(left, Math.min(right, x(elapsed))));
       line(cursor, 12, cursor, bottom + 7, "#c9371c", 1.8);
       path(`M${cursor - 4} ${bottom + 9}l4 -6 4 6Z`, "#c9371c", 1, "#c9371c");
       if (ports.elapsed.connected) return p.lip(0, 0, width, height, { ends: 7 });

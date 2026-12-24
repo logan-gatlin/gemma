@@ -184,6 +184,7 @@ const ui = (() => {
       return { type: "scrub", binding, step, ...(min == null ? {} : { min }), ...(max == null ? {} : { max }) };
     },
     action: (name, data) => ({ type: "action", name, ...(data === undefined ? {} : { data }) }),
+    again: () => ({ type: "action", name: "$gemma.again" }),
     bind,
     input: ref("input"),
     output: ref("output"),

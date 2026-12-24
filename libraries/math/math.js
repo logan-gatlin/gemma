@@ -1,4 +1,4 @@
-import { any, choice, createSound, input, instruments, members, number, sound, union } from "@gemma/core";
+import { any, choice, createSound, input, instruments, members, number, sound, ui, union } from "@gemma/core";
 
 function modulo(a, b) {
   const rest = a % b, n = rest && rest < 0 !== b < 0 ? rest + b : rest;
@@ -52,6 +52,28 @@ function calculate(op, a, b) {
   return { value: value === 0 ? 0 : value };
 }
 
+const width = 212, height = 124, right = width - 12, first = 19, second = 54, rule = 74, total = 99;
+
+function register({ a, b, sign = "", alone, result, fault, whole }) {
+  const { amber, mint, low, dim, heard, ripple } = instruments;
+  return ui.fixed(width, height, instruments.face(width, height, p => {
+    p.well(0, 0, width, height);
+    p.line(12, rule, right, rule, dim, 1.4);
+    const figure = { x: 58, width: right - 58, size: 18, digits: 10, color: mint };
+    const from = sign.length > 1 ? 72 : 40, wave = (of, y, height, weight) => p.wave(of, from, y, right - from, height, mint, weight);
+    const show = (value, y) => heard(value) ? wave(ripple(value), y, 25) : p.number(value, { ...figure, y });
+    show(a, first);
+    if (!alone) show(b, second);
+    const caret = sign === "^";
+    p.text(12, (alone ? first : second) + (caret ? 11 : 6), sign, amber, caret ? 25 : sign.length > 1 ? 15 : 20, "start");
+    if (fault) p.text(right, total + 5, fault, low, 14, "end", right - 12);
+    else if (typeof result === "function") wave(result, total, 42, 2);
+    else p.number(result, { x: 12, width: right - 12, y: total, size: 28, digits: 10, format: whole ? "integer" : "default", color: mint });
+    const shut = instruments.travel("shutter", alone ? 32 : 0);
+    if (shut > 0.5) p.shutter(3, second - 16, width - 6, shut);
+  }));
+}
+
 export default {
   name: "Math", accent: "#61e3c2",
   description: "Arithmetic, powers and rounding on one or two numbers. Also mixes sounds and makes them louder",
@@ -75,16 +97,14 @@ export default {
   },
   display(context) {
     const op = instruments.sample(context, "op"), { print, sign = print, whole } = operations[op] ?? {};
-    const { ports } = context, a = ports.a.value, b = ports.b.value;
+    const { ports } = context, a = ports.a.value, b = ports.b.value, alone = unary(op);
     const { kind, fault } = calculate(op, a, b), wave = value => isSound(value) ? instruments.ripple(value) : () => value;
     const mixed = kind && (([x, y]) => t => operations[op].of(x(t), y(t)))([wave(a), wave(b)]);
     const strip = group => Object.entries(group).map(([name, { print }]) => [name, print]);
     return [
-      instruments.calculation({
-        a, b, sign, unary: unary(op), result: mixed ?? context.output("value"),
-        fault: instruments.lacking(ports, ["op"]) ?? fault,
-        format: whole ? "integer" : "default",
-      }),
+      instruments.mount(register({
+        a, b, sign, alone, whole, result: mixed ?? context.output("value"), fault: instruments.lacking(ports, ["op"]) ?? fault,
+      }), { a: first, b: second }, { value: total }, { b: alone ? "optional" : "required" }),
       instruments.sheets(context, "op", [
         { label: "A and B", options: strip(pairs) }, { label: "A only", options: strip(singles) },
       ]),

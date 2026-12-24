@@ -1,5 +1,5 @@
 import { choice, color, gp, input, instruments, number, role, ui, variadic, vector } from "@gemma/core";
-import { board, clip, glass, hex, pan, picture, rescale, slats, squareRule, strip, view } from "./board.js";
+import { board, clip, glass, pan, picture, rescale, slats, squareRule, strip, view } from "./board.js";
 import { bounds, drawing, recall } from "./drawing.js";
 import { path } from "./knots.js";
 
@@ -35,7 +35,7 @@ function places({ stops }, names) {
 function drop({ draw, cast }, [x, y], [r, g, b], radius) {
   draw.circle(x, y, radius, { fill: "#0f1416", shadow: cast(1.4) });
   draw.circle(x, y, radius - 0.9, { fill: gp.linear("#8b979c", "#262e31") });
-  draw.circle(x, y, radius - 2.5, { fill: hex([r, g, b]), stroke: "#ffffffb0", strokeWidth: 0.7 });
+  draw.circle(x, y, radius - 2.5, { fill: gp.hex([r, g, b]), stroke: "#ffffffb0", strokeWidth: 0.7 });
 }
 
 export default {
@@ -116,7 +116,7 @@ export default {
     },
   },
   display(context) {
-    const { config, ports } = context, { sample } = instruments, path = ports.path.value, names = fills(ports);
+    const { config, ports } = context, path = ports.path.value, names = fills(ports);
     const result = context.output("drawing"), size = { ...sheet, square: config.square }, { at, scale } = view(size);
     const colors = names.map(name => ports[name].value && rgba(ports[name].value)), used = names.filter((_, i) => colors[i]);
     const ink = ports.stroke.connected ? ports.stroke.value && rgba(ports.stroke.value) : black;

@@ -1,4 +1,4 @@
-import { choice, input, instruments, number, ui, vector } from "@gemma/core";
+import { choice, gp, input, instruments, number, ui, vector } from "@gemma/core";
 import { board, clip, grip, outline, pin, rescale, settle, squareRule, view } from "./board.js";
 import { ellipse, line, maxSides, polygon, rectangle } from "./outlines.js";
 import { path } from "./knots.js";
@@ -97,7 +97,7 @@ export default {
       if (shape === "ellipse" || shape === "polygon") {
         const [x, y] = values.position, w = Math.abs(values.width / 2), h = Math.abs(values.height / 2);
         for (const box of clip([[x - w, y - h], [x + w, y - h], [x + w, y + h], [x - w, y + h]].map(at.at), size, true))
-          p.path(`M${box.map(point => point.join(" ")).join("L")}Z`, "#5d6a6e70", 0.8);
+          p.path(gp.trail(box, true), "#5d6a6e70", 0.8);
       }
       for (const { at, ...options } of shown) pin(p, at, options);
     }, shown.filter(pin => !pin.locked).map(({ at, action }) => grip(at, action)));

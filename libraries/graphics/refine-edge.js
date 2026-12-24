@@ -11,11 +11,9 @@ export default {
     <path d="M2 15.2C3.2 8.4 6.6 4.6 12 4.2V15.2z" fill="currentColor" stroke="none"/>
     <path d="M12.4 4.4 16 2.4M12.4 7.4l3.6-1M12.4 10.4l3.6.2M12.4 13.2l3.6 1.4" stroke-width="1.4"/>
   </svg>`,
-  config: { start: 0 },
-  inputs: { image: texture(), mask: texture(), edge: input(number(), 100) },
+  inputs: { image: texture(), mask: texture(), edge: input(number(), 1) },
   labels: { inputs: { edge: "Edge width" } },
   outputs: { image: texture(), mask: texture() },
-  stateful: true,
   async execute(context) {
     return cutOut(context, models);
   },

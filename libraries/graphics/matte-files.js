@@ -31,7 +31,7 @@ export const print = (data, width) => [0n, 1n].map(seed => Bun.hash.xxHash3(data
 export const size = file => statSync(file, { throwIfNoEntry: false })?.size ?? 0;
 const megabytes = bytes => Math.max(1, Math.round(bytes / 1e6));
 
-const unplugged = "The connection failed. The models have to be downloaded once. Check the network and try again";
+const unplugged = "The connection failed. The models have to be downloaded once. Check the network and try again.";
 const attempts = 4;
 
 async function receive({ url, size: total, part, patience }, report) {
@@ -90,12 +90,12 @@ export async function download({ url, size: total, sha256, file, patience = 30_0
       }
       if (got.complete) {
         rmSync(part, { force: true });
-        if (damaged) throw `The download of ${basename(file)} arrived damaged twice. Try again later`;
+        if (damaged) throw `The download of ${basename(file)} arrived damaged twice. Try again later.`;
         damaged = true;
       }
     } catch (error) {
       if (typeof error === "string") throw error;
-      if (error.code === "ENOSPC" || error.code === "EDQUOT") throw `${full}. They need ${megabytes(total - size(part))} MB more`;
+      if (error.code === "ENOSPC" || error.code === "EDQUOT") throw `${full}. They need ${megabytes(total - size(part))} MB more.`;
       if (error.code === "EACCES" || error.code === "EROFS") throw locked(dirname(file));
       if (error.status && error.status < 500 && error.status !== 429) throw `The server no longer offers ${basename(file)} (${error.status})`;
       if (attempt >= attempts) throw unplugged;

@@ -1,5 +1,5 @@
-import { any, array, choice, instruments, inWords, number, ui, variadic, vector, withGaps } from "@gemma/core";
-import { common } from "./lists.js";
+import { any, array, choice, gp, instruments, inWords, number, ui, variadic, vector, withGaps } from "@gemma/core";
+import { common, jackets } from "./lists.js";
 
 const kinds = ["List", "Vector"];
 
@@ -9,6 +9,49 @@ function itemShape(shapes, connected) {
     ? `Item ${b.at} can be ${inWords(a.type)} or ${inWords(b.type)}`
     : `Item ${b.at} is ${inWords(b.type)}, but item ${a.first} is ${inWords(a.type)}`);
   return type ?? (connected.length ? any() : number());
+}
+
+const width = 212, pitch = 34;
+
+function loom(live, bound) {
+  const n = live.length, height = Math.max(1, n) * pitch, y = height / 2;
+  return ui.fixed(width, height, instruments.face(width, height, p => {
+    const { draw, path } = p, { linear } = gp;
+    p.opening(0, 0, width, height, { fill: "#2a3439" });
+    if (!n) {
+      for (const [left, right] of [[3.5, width / 2 - 20], [width / 2 + 20, width - 3.5]]) {
+        p.line(left, y + 1, right, y + 1, "#435055", 5);
+        p.line(left, y, right, y, "#131c20", 5);
+      }
+      p.trace(`M${width / 2 - 5} ${y - 8}h-5v16h5m10 0h5v-16h-5`, instruments.mint, 2);
+      p.lip(0, 0, width, height, { ends: 4 });
+      return;
+    }
+    const step = Math.min(4.6, 26 / n), thick = Math.min(4.4, step + 1), half = (n - 1) * step / 2 + thick / 2;
+    let shade = "", light = "";
+    const runs = live.map((_, i) => {
+      const from = (i + 0.5) * pitch, to = y + (i - (n - 1) / 2) * step;
+      const run = drop => `M0 ${from + drop}H14C78 ${from + drop} 62 ${to + drop} 126 ${to + drop}H${width}`;
+      shade += run(1.6);
+      light += run(-0.25 * thick);
+      return run(0);
+    });
+    path(shade, "#000000b0", thick + 1);
+    runs.forEach((run, i) => path(run, live[i] ? jackets[i % jackets.length] : "#59656a", thick));
+    path(light, "#ffffff48", 0.25 * thick);
+    const sleeve = instruments.travel("sleeve", bound ? 118 : width + 8);
+    const band = (x, over, wide, radius, lift) => {
+      draw.rect(x, y - half - over, wide, 2 * (half + over), { radius, fill: "#0a0d0e", shadow: p.cast(lift) });
+      const rim = lift > 1 ? 0.8 : 0.6;
+      draw.rect(x + rim, y - half - over + rim, wide - 2 * rim, 2 * (half + over - rim), { radius: radius - (lift > 1 ? 0.5 : 0.4), fill: linear("#fbfcf9", "#a5afb2") });
+    };
+    for (const x of [136, 176]) if (x <= sleeve) band(x, 1.8, 5.4, 1.6, 1);
+    if (sleeve < width) {
+      p.rod(sleeve + half + 5, y, width + 4, y, 2 * half + 7);
+      band(sleeve, 6, 9, 2.5, 1.4);
+    }
+    p.lip(0, 0, width, height, { ends: 4 });
+  }));
 }
 
 export default {
@@ -27,9 +70,9 @@ export default {
   },
   display({ ports, config }) {
     const wires = Object.entries(ports), add = instruments.addInput("in");
-    const loom = wires.reduce((part, [input], i) => ui.ports(part, { input, at: (i + 0.5) / wires.length }),
-      instruments.loom(wires.map(([, { value }]) => value !== null), config.kind === "Vector"));
-    return [ui.column([ui.ports(loom, { output: "value" }), instruments.bank("kind", kinds), add], { gap: "normal" })];
+    const board = wires.reduce((part, [input], i) => ui.ports(part, { input, at: (i + 0.5) / wires.length }),
+      loom(wires.map(([, { value }]) => value !== null), config.kind === "Vector"));
+    return [ui.column([ui.ports(board, { output: "value" }), instruments.bank("kind", kinds), add], { gap: "normal" })];
   },
 
   description: "Join values of one type into a list",

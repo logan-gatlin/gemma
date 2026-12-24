@@ -3,8 +3,7 @@ import { perlin } from "./perlin.js";
 
 const width = 212, height = 92, middle = width / 2, unit = 48, pitch = 2;
 const top = 16, bottom = height - 16;
-const round = n => Math.round(n * 100) / 100;
-const y = level => round(bottom - (bottom - top) * level);
+const y = level => gp.round(bottom - (bottom - top) * level);
 
 export function terrain(context, { place, detail, seed }) {
   const { face } = instruments, driven = context.ports.place.connected, level = context.output("value");
@@ -12,15 +11,14 @@ export function terrain(context, { place, detail, seed }) {
   const frame = face(width, height, p => p.opening(0, 0, width, height));
   const paper = face(width, height, p => {
     const { path, draw } = p;
-    p.tape(0, 4, width, height - 8, { pitch: unit / 4, origin: round(middle - (at ?? 0) % 1 * unit) });
+    p.tape(0, 4, width, height - 8, { pitch: unit / 4, origin: gp.round(middle - (at ?? 0) % 1 * unit) });
     path(`M1 ${top}H${width - 1}M1 ${bottom}H${width - 1}`, "#5f97a870", 0.9);
     if (level === null) return;
     const step = pitch / unit, first = Math.ceil((at - middle / unit) / step), count = Math.floor(width / pitch);
-    let line = "";
-    for (let i = 0; i <= count; i++) {
+    const line = gp.trail(Array.from({ length: count + 1 }, (_, i) => {
       const spot = (first + i) * step;
-      line += (i ? "L" : "M") + round(middle + (spot - at) * unit) + " " + y(perlin([spot, ...rest], Math.max(0, Math.min(1, detail)), Math.floor(seed)));
-    }
+      return [middle + (spot - at) * unit, y(perlin([spot, ...rest], Math.max(0, Math.min(1, detail)), Math.floor(seed)))];
+    }));
     draw.path(line + `L${width - 1} ${bottom}L1 ${bottom}Z`, { fill: "#1b957926" });
     path(line, "#167863", 2.2);
   });

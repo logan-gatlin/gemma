@@ -1,4 +1,5 @@
 import { input, instruments, number } from "@gemma/core";
+import { rangePanel } from "./range-panel.js";
 
 export default {
   name: "Clamp", accent: "#6cc9a7",
@@ -15,6 +16,9 @@ export default {
     return { value: Math.max(Math.min(min, max), Math.min(value, Math.max(min, max))) };
   },
   display(context) {
-    return [instruments.limiter(context)];
+    const [value, min, max] = ["value", "min", "max"].map(key => instruments.sample(context, key)), result = context.output("value");
+    const k = Number.isFinite(max - min) ? 1 : 0.5;
+    const part = result == null ? null : min === max ? 0.5 : (result * k - min * k) / (max * k - min * k);
+    return [rangePanel(context, { first: "min", last: "max" }, { value, result, part })];
   },
 };

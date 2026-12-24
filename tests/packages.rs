@@ -183,13 +183,13 @@ fn a_shipped_library_can_be_added_without_the_others() {
 #[test]
 fn shipped_nodes_import_their_helpers_and_do_not_inject_them() {
     let project = Project::open(env!("CARGO_MANIFEST_DIR")).unwrap();
-    assert!(!project.nodes.contains_key("display"));
+    assert!(!project.nodes.contains_key("detector"));
     let mut engine = open(&project.root);
     for key in project.nodes.keys() {
         project.register(&mut engine, key).unwrap();
     }
     engine.register_at("probe", r#"
-      if ([typeof source, typeof detector, typeof weightedInputs, typeof signalUI, typeof Deno].some(type=>type !== "undefined")) throw Error("Leaked helper");
+      if ([typeof source, typeof detector, typeof weightedInputs, typeof Deno].some(type=>type !== "undefined")) throw Error("Leaked helper");
       if (global !== globalThis) throw Error("Shadowed Node global");
       export default {};
     "#,None).unwrap();

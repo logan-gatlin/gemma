@@ -1,7 +1,7 @@
-import { boolean, input, instruments, transform, transforms, ui, union, vector } from "@gemma/core";
+import { boolean, gp, input, instruments, transform, transforms, ui, union, vector } from "@gemma/core";
 import { depths, finite, spread } from "./placing.js";
 import { scope } from "./scope.js";
-import { coordinates, point, whole, windowHeight } from "./table.js";
+import { coordinates, whole, windowHeight } from "./table.js";
 
 function hold({ child, parent, position, rotation, scale }) {
   if ([child, parent, position, rotation, scale].includes(null)) return null;
@@ -36,7 +36,7 @@ function linkage(parent, held, coupled) {
       const [x, y] = center, [u, v] = tips(of).map(px).map(t => [t[0] - x, t[1] - y]);
       const at = (s, t) => [x + u[0] * s + v[0] * t, y + u[1] * s + v[1] * t];
       const profile = [[-0.45, -0.4], [0.45, -0.4], [0.45, 0.4], [0.15, 0.4], [0, 0.22], [-0.15, 0.4], [-0.45, 0.4]];
-      draw.path("M" + profile.map(([s, t]) => point(at(s, t))).join("L") + "Z",
+      draw.path(gp.trail(profile.map(([s, t]) => at(s, t)), true),
         { fill: color + "65", stroke: color, strokeWidth: 1.6, round: true });
       line(x, y, ...at(0, 0.86), color, 2);
       draw.circle(...at(0, 0.86), 2.6, { fill: color });

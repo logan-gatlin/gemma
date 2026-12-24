@@ -28,6 +28,7 @@ struct State {
     stopped: bool,
     broken: bool,
     running: bool,
+    starting: bool,
     unwatched: bool,
     validation: Option<Interrupt>,
     stuck: Option<usize>,
@@ -42,6 +43,7 @@ impl State {
 const HALTED: &str = "This was stopped.";
 const ENDLESS: &str = "The code never finished and was stopped.";
 const CRASHED: &str = "The engine crashed.";
+const START: Duration = Duration::from_secs(30);
 
 struct Beat {
     file: NamedTempFile,
@@ -450,7 +452,11 @@ impl Bun {
             output: BufReader::new(child.stdout.take().unwrap()),
             recording: None,
         };
-        self.interrupt.0.0.lock().unwrap().child = Some(child);
+        {
+            let mut state = self.interrupt.0.0.lock().unwrap();
+            state.child = Some(child);
+            state.starting = true;
+        }
         self.pipes = Some(pipes);
         let plan = self
             .plan
@@ -484,7 +490,8 @@ impl Bun {
             }
             state.running = true;
             if budget.is_some() {
-                state.deadline = Some(Instant::now() + state.limit);
+                let start = std::mem::take(&mut state.starting).then_some(START);
+                state.deadline = Some(Instant::now() + state.limit + start.unwrap_or_default());
                 if state.unwatched {
                     wake.notify_one();
                 }

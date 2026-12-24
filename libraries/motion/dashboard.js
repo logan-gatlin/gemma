@@ -1,15 +1,14 @@
 import { gp, instruments, ui } from "@gemma/core";
 
 const width = 212, height = 150, gauge = 100, total = 129, middle = width / 2, pivot = 88, reach = 64, stop = 1.15;
-const round = n => Math.round(n * 100) / 100;
-const dial = (angle, radius) => [round(middle + radius * Math.sin(angle)), round(pivot - radius * Math.cos(angle))];
+const dial = (angle, radius) => [middle + radius * Math.sin(angle), pivot - radius * Math.cos(angle)];
+const tick = (angle, length) => gp.trail([dial(angle, reach - length), dial(angle, reach)]);
 const lean = rate => Math.sign(rate) * stop * Math.min(1, Math.log10(1 + 3 * Math.abs(rate)) / 3.2);
 
 const marks = [1, 10, 100].flatMap(n => [n, -n]);
-const major = [0, ...marks].map(n => `M${dial(lean(n), reach - 9)}L${dial(lean(n), reach)}`).join("");
-const minor = marks.flatMap(n => [0.2, 0.5, 2, 5].map(part => lean(n * part)))
-  .map(angle => `M${dial(angle, reach - 5)}L${dial(angle, reach)}`).join("");
-const rim = `M${dial(-stop, reach)}A${reach} ${reach} 0 0 1 ${dial(stop, reach)}`;
+const major = [0, ...marks].map(n => tick(lean(n), 9)).join("");
+const minor = marks.flatMap(n => [0.2, 0.5, 2, 5].map(part => tick(lean(n * part), 5))).join("");
+const rim = `M${gp.point(dial(-stop, reach))}A${reach} ${reach} 0 0 1 ${gp.point(dial(stop, reach))}`;
 const base = `M1 ${pivot + 2}H${middle - 22}Q${middle - 15} ${pivot + 2} ${middle - 13} ${pivot - 4}Q${middle - 8} ${pivot - 13} ${middle} ${pivot - 13}T${middle + 13} ${pivot - 4}Q${middle + 15} ${pivot + 2} ${middle + 22} ${pivot + 2}H${width - 1}V${gauge - 1}H1Z`;
 
 export function dashboard(rate, sum) {

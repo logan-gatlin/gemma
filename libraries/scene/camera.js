@@ -1,5 +1,5 @@
 import { gp, input, instruments, role, transform, ui, union, vector } from "@gemma/core";
-import { box, crop, finder, finderSize, legend, nice, polyline } from "./panels.js";
+import { box, crop, finder, finderSize, legend, nice } from "./panels.js";
 import { aim, cameraFault, cameraShape, createCamera, lenses, lensFault, lensShape, optics } from "./view.js";
 
 const { ink } = instruments;
@@ -78,7 +78,7 @@ function body(p, x, y, heading, driven) {
   const turn = (ahead, side) => [
     x + heading[0] * ahead - heading[1] * side, y + heading[1] * ahead + heading[0] * side,
   ];
-  const slab = (a, b, w) => polyline([turn(a, -w), turn(b, -w), turn(b, w), turn(a, w)]) + "Z";
+  const slab = (a, b, w) => gp.trail([turn(a, -w), turn(b, -w), turn(b, w), turn(a, w)], true);
   y += 1.6;
   p.draw.path(slab(-7.6, 10, 5) + slab(-7.6, 5, 7), { fill: "#0b101360" });
   y -= 1.6;
@@ -111,7 +111,7 @@ function table(settings, camera, config, connected) {
   const least = fit(settings), reach = Math.max(config.reach, least);
   const scale = throwOf / reach, units = nice(reach / 5), step = units * scale;
   const center = [plan / 2, half];
-  const px = n => Math.round(100 * clamp(n * scale, -throwOf, throwOf)) / 100;
+  const px = n => gp.round(clamp(n * scale, -throwOf, throwOf));
   const sheet = instruments.face(width, board, p => {
     const { draw, path, text, line } = p;
     for (const [x, w, columns] of [[0, plan, true], [heights, rail, false]]) {
@@ -138,7 +138,7 @@ function table(settings, camera, config, connected) {
         center[k] + (eye[i] + forward[i] * depth + right[i] * side) * scale);
       const start = angle ? 0 : wide;
       const field = crop([at(0, -start), at(depth, -wide), at(depth, wide), at(0, start)], box(2, 2, plan - 4, board - 4));
-      if (field.length > 2) draw.path(polyline(field) + "Z", { fill: "#23877330", stroke: "#237a68", strokeWidth: 1.2 });
+      if (field.length > 2) draw.path(gp.trail(field, true), { fill: "#23877330", stroke: "#237a68", strokeWidth: 1.2 });
     }
     for (let i = -4; i <= 4; i++) {
       const y = half + i * throwOf / 4, span = i % 2 ? 2 : 4;

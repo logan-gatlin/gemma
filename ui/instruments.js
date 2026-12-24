@@ -1,9 +1,8 @@
 const instruments = (() => {
-  const { on, ...prints } = goods(), ink = "#292e32", legendInk = "#424b50", alloy = "#d8dbdb", ivory = "#f5f4ec";
+  const { on, ...prints } = goods(), ink = "#292e32", legendInk = "#424b50", ivory = "#f5f4ec";
   const glass = "#142326", mint = "#78edcb", amber = "#ffb45c", red = "#ff9386";
   const low = "#b1c4c4", dim = "#597074", grid = "#2c4345";
   const axisInk = ["#a53527", "#17623a", "#19538e"];
-  const pathPoint = (x, y) => Math.round(x * 1000) / 1000 + " " + Math.round(y * 1000) / 1000;
   const linear = gp.linear;
   const clamp = n => Math.max(0, Math.min(1, n));
   function travel(key, target, ms = 300, state = target) {
@@ -35,13 +34,7 @@ const instruments = (() => {
     return at(part);
   }
 
-  const tint = (color, fraction) => {
-    const target = fraction < 0 ? 0 : 255;
-    return "#" + color.slice(1).match(/../g).map(pair => {
-      const c = parseInt(pair, 16);
-      return Math.round(c + (target - c) * Math.abs(fraction)).toString(16).padStart(2, "0");
-    }).join("");
-  };
+  const tint = (color, fraction) => gp.blend(color, fraction < 0 ? "#000000" : "#ffffff", Math.abs(fraction));
   const tone = value => value == null ? dim : value === false ? low : mint;
   const sample = ({ config, ports }, key) => ports[key]?.connected ? ports[key].value : config[key];
   function lacking(ports, keys = Object.keys(ports)) {
@@ -61,8 +54,8 @@ const instruments = (() => {
   }
 
   function glow(key, on, color, blur, strength) {
-    const alpha = Math.round(travel("glow:" + key, on ? strength : 0, on ? 0 : 260));
-    return alpha ? { shadow: { color: color + alpha.toString(16).padStart(2, "0"), blur } } : {};
+    const share = travel("glow:" + key, on ? strength : 0, on ? 0 : 260);
+    return share ? { shadow: { color: gp.fade(color, share), blur } } : {};
   }
 
   function lamp(draw, x, y, value, radius = 6, color = mint) {
@@ -71,7 +64,7 @@ const instruments = (() => {
     draw.circle(x, y, radius + 0.6, { fill: "#12191b" });
     draw.circle(x, y, radius - 0.8, {
       fill: on ? linear(tint(color, 0.57), color) : linear("#1c2729", "#465757"),
-      ...glow(`lamp:${x},${y}`, on, color, Math.min(radius * 1.6, 10), 0x8c),
+      ...glow(`lamp:${x},${y}`, on, color, Math.min(radius * 1.6, 10), 0.55),
     });
     if (value == null) {
       draw.line(x - radius * 0.42, y, x + radius * 0.42, y, { color: low, width: 1.3, round: true });
@@ -110,7 +103,7 @@ const instruments = (() => {
       let odd = "";
       for (let top = 0, row = 0; top < h; top += size, row ^= 1)
         for (let left = row * size; left < w; left += 2 * size)
-          odd += `M${pathPoint(x + left, y + top)}h${Math.min(size, w - left)}v${Math.min(size, h - top)}h${-Math.min(size, w - left)}Z`;
+          odd += `M${gp.point([x + left, y + top])}h${Math.min(size, w - left)}v${Math.min(size, h - top)}h${-Math.min(size, w - left)}Z`;
       draw.rect(x, y, w, h, { fill: "#e9ebeb" });
       if (odd) draw.path(odd, { fill: "#969fa2" });
     };
@@ -159,6 +152,14 @@ const instruments = (() => {
     }, width);
   }
 
+  function mount(slot, inputs, outputs = {}, roles = {}) {
+    let part = slot;
+    for (const [input, y] of Object.entries(inputs))
+      part = ui.ports(part, { input, at: y / slot.height, ...(roles[input] && { role: roles[input] }) });
+    for (const [output, y] of Object.entries(outputs)) part = ui.ports(part, { output, at: y / slot.height });
+    return part;
+  }
+
   function lever({ draw, line }, x, y, sign, scale, driven, color) {
     const tip = sign * 27;
     const rect = (w, cy, h, r, fill, shadow) => draw.rect(
@@ -171,7 +172,7 @@ const instruments = (() => {
         const a = Math.PI * i / 3;
         return [x + r * scale * Math.cos(a), y + (offset + r * Math.sin(a)) * scale];
       });
-      draw.path("M" + points.join("L") + "Z", { fill: color });
+      draw.path(gp.trail(points, true), { fill: color });
     };
     nut(22, 2.5, "#16191c5e");
     nut(22, 1, "#434b4f");
@@ -196,82 +197,6 @@ const instruments = (() => {
     rect(21, tip - 1, 12, grip, finish);
   }
 
-  function latchingSwitch(binding, on) {
-    const size = 120, c = size / 2, length = 57;
-    const panel = face(size, size, ({ draw, line }) => {
-      draw.circle(c, c, 38, { fill: ink, shadow: { y: 4, blur: 6, color: "#12181b91" } });
-      const octagon = (r, dy, fill) => {
-        const points = Array.from({ length: 8 }, (_, i) => {
-          const angle = (2 * i + 1) * Math.PI / 8;
-          return [c + r * Math.cos(angle), c + dy + r * Math.sin(angle)];
-        });
-        draw.path("M" + points.join("L") + "Z", { fill });
-      };
-      octagon(45, 3, "#444c50");
-      octagon(45, 0, "#828c90");
-      octagon(44, -1, "#fbfcf8");
-      octagon(42, 0, "#b9c1c3");
-      const disc = (radius, fill) => draw.circle(c, c, radius, { fill });
-      disc(30, linear("#737e82", "#f9faf6"));
-      disc(27, "#121a1c");
-      draw.circle(c, c, 25.5, {
-        fill: on ? linear("#16c63c", "#70ff83") : linear("#192a29", "#425754"),
-        ...glow(binding, on, "#32ef50", 6, 0x88),
-      });
-
-      const ball = 17, radius = 10;
-      const tilt = travel(binding, on ? -1 : 1) * Math.PI / 4;
-      const rise = Math.cos(tilt), run = Math.sin(tilt);
-      const joint = Math.sqrt(ball * ball - radius * radius);
-      const axis = s => c + s * run;
-      const root = axis(joint), end = axis(length);
-      const ry = radius * rise, top = Math.min(root, end) - ry;
-      const height = Math.abs(end - root) + 2 * ry;
-
-      const seatHeight = 2;
-      const opening = Math.sqrt(ball * ball - seatHeight * seatHeight);
-      disc(21, linear("#f7faf7", "#4b575b", 135));
-      disc(20, linear("#cbd1d1", "#839093", 135));
-      disc(opening + 1, linear("#596569", "#f3f6f3", 135));
-
-      const dx = 0.16, dy = 0.13;
-      disc(opening, linear("#a8b3b6", "#1c2428", 135));
-      draw.circle(c - ball * dx * 2, c - ball * dy * 2, 6, {
-        shadow: { blur: 4.5, color: "#ffffffef" },
-      });
-      for (const width of [1.6, 1.2, 0.8, 0.4]) {
-        draw.circle(c, c, opening, { stroke: "#10171a2e", strokeWidth: width });
-      }
-      for (let i = 0; i <= 8; i++) {
-        const s = joint + (length - joint) * i / 8, z = s * rise;
-        draw.circle(c + z * dx, axis(s) + z * dy, ry, {
-          shadow: { blur: 1 + z * 0.06, color: "#08101450" },
-        });
-      }
-
-      draw.rect(c - radius, top, 2 * radius, height, {
-        radius: radius - 1, fill: linear("#718186", "#273337", 90),
-      });
-      draw.rect(c - radius + 1, top + 0.5, 2 * radius - 2, height - 1, {
-        radius: radius - 2, fill: linear("#f5f9f9", "#405054", 90),
-      });
-      if (Math.abs(end - root) > 0.01) line(c - 5, root, c - 5, end, "#ffffffcb", 2);
-      draw.rect(c - radius, top, 2 * radius, height, {
-        radius: radius - 1, fill: linear("#14222668", "#14222600", tilt < 0 ? 0 : 180),
-      });
-
-      const rim = (r, y) => {
-        const arc = `a${r} ${r * rise} 0 0 1 `;
-        return `M${c - r} ${y}${arc}${2 * r} 0${arc}${-2 * r} 0Z`;
-      };
-      draw.path(rim(radius, end), { fill: "#566063" });
-      draw.path(rim(radius - 0.8, end - 0.4), { fill: "#fcfffe" });
-      draw.path(rim(radius - 1.2, end + 0.15), { fill: tilt < 0 ? "#ccd4d4" : "#a3afb3" });
-      draw.circle(c - 2, end - 1, 4, { shadow: { blur: 3, color: "#ffffffab" } });
-    });
-    return ui.fixed(size, size, panel.cursor("grab").onDrag(ui.flick(binding)));
-  }
-
   const compactLeverHeight = 66;
   function toggle(binding, value, { compact = false, driven = false, color } = {}) {
     const width = compact ? 40 : 128, height = compact ? compactLeverHeight : 112;
@@ -287,70 +212,8 @@ const instruments = (() => {
     return ui.fixed(width, height, panel);
   }
 
-  function legend(label, width, height = 28) {
-    if (width === undefined) return ui.legend(label);
-    return ui.fixed(width, height, gp.row().sizeFull().justifyCenter()
-      .child(gp.text(label).truncate().fontSize(13).weight(600).color(legendInk)));
-  }
-
   function switchRow(binding, value, label, options = {}) {
     return { ...toggle(binding, value, { ...options, compact: true }), label };
-  }
-
-  const keyMarks = {
-    start: [[[-5, -6], [6, 0], [-5, 6]]],
-    reset: [[[6, -6], [-3, 0], [6, 6]], [[-6, -6], [-3.6, -6], [-3.6, 6], [-6, 6]]],
-  };
-  function momentaryKey(binding, down, mark, { driven = false, red = false, width = 94 } = {}) {
-    const height = 34, r = nodeCorners.control;
-    const panel = face(width, height, ({ draw }) => {
-      const y = travel(binding, down ? 5 : 2, down ? 85 : 215);
-      draw.rect(0, 0, width, height, { radius: r + 3, fill: linear("#727b7e", "#ffffff") });
-      draw.rect(1, 1, width - 2, height - 2, { radius: r + 2, fill: "#24292c" });
-      draw.rect(3, y, width - 6, 30 - y, { radius: r, fill: red ? "#721714" : "#828481" });
-      const fill = red
-        ? (down ? linear("#891a19", "#bd302a") : linear("#da4137", "#ae211e"))
-        : (down ? linear("#b4b7b5", "#dddeda") : linear("#fffef8", "#deded7"));
-      const stroke = red ? (down ? "#771715" : "#ff9283") : (down ? "#888f90" : "#ffffff");
-      draw.rect(3, y, width - 6, 25, { radius: r, fill, stroke, strokeWidth: 0.8 });
-      const print = keyMarks[mark].map(points =>
-        "M" + points.map(([dx, dy]) => pathPoint(width / 2 + dx, y + 12.5 + dy)).join("L") + "Z").join("");
-      draw.path(print, { fill: red ? "#ffffff" : driven ? "#697579" : ink });
-    });
-    if (!driven) panel.cursor("pointer").onPress(ui.hold(binding));
-    return ui.fixed(width, height, panel);
-  }
-
-  function trigger(binding, down) {
-    const size = 124, c = size / 2;
-    const collar = c - 7, cap = collar - 9;
-    const panel = face(size, size, ({ draw, path }) => {
-      const lift = travel(binding, down ? 1 : 7, down ? 85 : 215);
-      const top = c - lift;
-      draw.circle(c, c, collar, { fill: linear("#383a39", "#111210"), shadow: {
-        y: 3, blur: 4, color: "#10141766",
-      } });
-      draw.circle(c, c, collar - 3, { fill: "#0b0c0b", stroke: "#55554a" });
-
-      draw.circle(c, c, cap, { fill: "#810f0b", shadow: {
-        y: lift, blur: lift + 2, color: "#150500b0",
-      } });
-      draw.circle(c, top, cap, { fill: linear("#ff7658", "#bf170c"), stroke: "#b81d0a" });
-      draw.circle(c, top, cap - 2, { fill: linear("#ff4125", "#e71b0d"), stroke: "#ff5d3c" });
-      for (const r of [cap * 0.4, cap * 0.68]) {
-        for (const offset of [1, 0]) {
-          let arcs = "";
-          for (let i = 0; i < 3; i++) {
-            const angle = (i * 2 + 1) * Math.PI / 3;
-            const at = a => pathPoint(c + r * Math.cos(a), top + offset + r * Math.sin(a));
-            arcs += "M" + at(angle - 0.84);
-            for (let j = 1; j <= 12; j++) arcs += "L" + at(angle - 0.84 + j * 0.14);
-          }
-          path(arcs, offset ? "#ffab7d64" : "#b8190d80", 1.3);
-        }
-      }
-    });
-    return ui.fixed(size, size, panel.cursor("pointer").onPress(ui.hold(binding)));
   }
 
   function dialFace(p, angle, { x, y, r, endless = false }) {
@@ -363,7 +226,7 @@ const instruments = (() => {
     let flutes = "";
     for (let i = 0; i < teeth; i++) {
       const a = (angle ?? 0) + (i / teeth) * Math.PI * 2;
-      flutes += "M" + pathPoint(...point(a, r * 0.79)) + "L" + pathPoint(...point(a, r - 1.7));
+      flutes += gp.trail([point(a, r * 0.79), point(a, r - 1.7)]);
     }
     p.path(flutes, "#0a101380", 1.4);
     draw.circle(x, y, r * 0.84, { fill: linear("#171b1f", "#53595b") });
@@ -373,7 +236,7 @@ const instruments = (() => {
     for (let i = 1; i <= 9; i++) {
       const spread = 0.012 * i * i;
       const sector = a => {
-        const begin = pathPoint(...point(a - spread, cap)), end = pathPoint(...point(a + spread, cap));
+        const begin = gp.point(point(a - spread, cap)), end = gp.point(point(a + spread, cap));
         return `M${x} ${y}L${begin}A${cap} ${cap} 0 0 0 ${end}Z`;
       };
       draw.path(sector(Math.PI / 2) + sector(-Math.PI / 2), { fill: "#ffffff1c" });
@@ -395,8 +258,7 @@ const instruments = (() => {
       if (i === n && arc === 2 * Math.PI) break;
       const a = start + arc * i / n;
       const c = Math.cos(a), s = -Math.sin(a), big = i % major === 0;
-      const to = radius => pathPoint(x + c * radius, y + s * radius);
-      const mark = "M" + to(r) + "L" + to(r + (big ? 6 : 3));
+      const mark = gp.trail([r, r + (big ? 6 : 3)].map(radius => [x + c * radius, y + s * radius]));
       if (big) heavy += mark;
       else light += mark;
     }
@@ -433,7 +295,7 @@ const instruments = (() => {
   }
 
   const hexColor = value => Array.isArray(value) && (value.length === 3 || value.length === 4) && value.every(Number.isFinite)
-    ? "#" + value.slice(0, 3).map(c => Math.round(clamp(c) * 255).toString(16).padStart(2, "0")).join("") : null;
+    ? gp.hex(value.slice(0, 3)) : null;
   const captionHeight = 26, lensHeight = width => width > 126 ? 66 : 84;
   function colorLamp(value, hex, width, live = false) {
     const y = lensHeight(width) / 2, height = 2 * y + (hex ? captionHeight : 0);
@@ -475,23 +337,6 @@ const instruments = (() => {
     const at = lens / (2 * (lens + (hex ? captionHeight : 0)));
     const widget = ui.color(ui.output(key), options);
     return ui.ports(widget, { output: key, at });
-  }
-
-  function clip() {
-    const width = fieldSize.width, height = 30, x = width / 2;
-    return ui.fixed(width, height, face(width, height, p => {
-      const { draw, line } = p;
-      p.wire(`M${x - 17} 14V7q0-5 5-5h24q5 0 5 5v7`, 4.6);
-      const plate = (left, top, w, h, radius) => {
-        draw.rect(left, top, w, h, { radius, fill: "#39454a", shadow: p.cast(1.4) });
-        draw.rect(left + 0.8, top + 0.8, w - 1.6, h - 1.6, { radius: radius - 0.7, fill: gp.linear("#ffffff", "#8f9b9f") });
-      };
-      plate(1, 17.2, width - 2, 12.6, 3);
-      line(4, 26.4, width - 4, 26.4, "#6b787c", 1);
-      line(4, 27.5, width - 4, 27.5, "#eef2f1", 1);
-      plate(x - 46, 9, 92, 16, 4.5);
-      for (const side of [-1, 1]) p.disc(x + side * 35, 17, 3.6, "steel", { shadow: false });
-    }));
   }
 
   function reading(key, field, options) {
@@ -548,7 +393,7 @@ const instruments = (() => {
         let marks = "";
         for (let i = Math.ceil((left - origin) / spacing); i <= (right - origin) / spacing + 1e-8; i++) {
           const h = i % 5 ? 5 : 10;
-          marks += `M${pathPoint(origin + i * spacing, 23)}v-${h}`;
+          marks += `M${gp.point([origin + i * spacing, 23])}v-${h}`;
         }
         p.path(marks, live ? "#69695f" : "#b4bbb8", 1);
         if (live) {
@@ -565,9 +410,6 @@ const instruments = (() => {
     };
     return numberFace(context, key, { width, height, inlineEntry: true, ...options }, paint);
   }
-  function source(key, control) {
-    return ui.ports(control, { output: key });
-  }
   function encoder(context, key, { output = key, ...options } = {}) {
     const { min, max, step = 0.025 } = options;
     const controls = ui.row([
@@ -583,7 +425,7 @@ const instruments = (() => {
     const strip = { options, labels, color, wrap: false, ...(label && { label }), ...(width && { width }) };
     return binding?.type === "action" ? select({ ...strip, action: binding, locked }, value, locked) : ui.select(binding, strip);
   }
-  function springKeys(keys, { width = fieldSize.width } = {}) {
+  function springKeys(keys, { width = fieldSize.width, height = 34 } = {}) {
     const cap = "#efeee6", bed = gp.row().sizeFull().padding(keyPadding).gap(1).rounded(keyBedRadius).bg("#202628").overflowHidden();
     for (const [action, label, locked] of keys) {
       const key = gp.row().absolute().inset(0).justifyCenter()
@@ -595,7 +437,7 @@ const instruments = (() => {
       else key.cursor("pointer").hover({ opacity: 0.93 }).active({ inset: { top: "2px", bottom: "-2px" } });
       bed.child(gp.div().flex1().minWidth(0).height("100%").relative().overflowHidden().rounded(nodeCorners.control).child(key));
     }
-    return ui.fill({ width, height: 34 }, bed);
+    return ui.fill({ width, height }, bed);
   }
   function program(context, key, validation) {
     const width = 264, height = 113, { connected, value } = context.ports[key];
@@ -648,11 +490,8 @@ const instruments = (() => {
   }
 
   return Object.freeze({
-    ink, ivory, glass, mint, amber, red, low, dim, grid, axisInk, tone, tint, sample, lacking, travel, magnifier, colorHex: hexColor,
-    face, portCap, plate, screen, switchRow, toggle, latchingSwitch,
-    momentaryKey, trigger, number, numberFace, scaleField, readout: numericReadout, formatNumber,
-    source, encoder, incoming, addInput, bank, springKeys, program, sheets, keycap, colorFace, channels, unlit, clip,
-    ...meters(pathPoint), ...relays(pathPoint, glow), ...scopes(pathPoint), ...curves(pathPoint),
-    ...pictures(), ...prints,
+    ink, ivory, glass, mint, amber, red, low, dim, grid, axisInk, tone, tint, sample, lacking, travel, glow, magnifier, colorHex: hexColor,
+    face, portCap, plate, screen, mount, switchRow, toggle, number, numberFace, scaleField, readout: numericReadout, formatNumber,
+    encoder, incoming, addInput, bank, springKeys, program, sheets, keycap, colorFace, channels, unlit, ...pictures(), ...prints,
   });
 })();

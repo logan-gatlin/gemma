@@ -211,6 +211,7 @@ async function handle(request) {
       probe.nodes.clear();
       return;
     case "init": {
+      watch.beat(0);
       setup = request;
       budget = watch.budget = arg.timeout;
       ({ libraries, apart } = arg);

@@ -66,7 +66,7 @@
 
   function post(thread, run, patience = "thread") {
     const { step, tick, hz, value, media } = run;
-    thread.port.postMessage({ id: step.id, entry: step.entry, call: step.call, tick, hz, value, media, patience });
+    thread.port.postMessage({ id: step.id, entry: step.entry, call: step.call, tick, hz, value, media, patience, again: run.again });
     clearTimeout(thread.timer);
     thread.run = run;
     Object.assign(run, { thread, posted: clocks.wall() });
@@ -106,6 +106,8 @@
       packed = { error: trace(error) };
     }
     clocks.leave();
+    run.again ||= job.again;
+    job.again = false;
     job.run = job.last = Object.assign(run, values, packed);
     jobs.set(job.id, job);
     if (!packed.error) return waiting.add(run);
@@ -119,7 +121,7 @@
       const { value, error, state } = result(run, reply);
       job.run = undefined;
       job.result = { value, error };
-      if (reply.passing) job.last = undefined;
+      if (reply.passing) repeat(job, run.again);
       job.limit = Math.max(HANGS, 4 * (clocks.wall() - (run.posted ?? clocks.wall())));
       if ((step.def.remembers || step.spread.length) && run.posted)
         job.previous = Object.freeze({ inputs, outputs: value, config: step.config, state });
@@ -127,9 +129,19 @@
     pump();
   }
 
+  function repeat(job, asked) {
+    job.last = undefined;
+    job.again ||= asked;
+  }
+
+  function again(id) {
+    if (jobs.has(id)) repeat(jobs.get(id), true);
+  }
+
   function cancel(run) {
     run.cancelled = true;
     run.job.run = undefined;
+    run.job.again ||= run.again;
     if (waiting.delete(run)) return;
     const { thread } = run;
     thread.port.postMessage("abort");
@@ -302,7 +314,7 @@
       try {
         const { value: [inputs, previous], handles } = unpack(task);
         const draft = {
-          signal: run.controller.signal, state: previous?.state ?? null,
+          signal: run.controller.signal, state: previous?.state ?? null, again: task.again, fresh: task.again,
           report(value) {
             if (run !== current) return;
             news = value;
@@ -323,5 +335,5 @@
     };
   }
 
-  return { sync, advance, busy, report, wait, settle, shutdown, serve };
+  return { sync, advance, again, busy, report, wait, settle, shutdown, serve };
 })

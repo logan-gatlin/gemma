@@ -1,6 +1,6 @@
 import { gp, instruments, transforms, ui } from "@gemma/core";
 import { project } from "./stage.js";
-import { coordinates, mark, point, sizes, windowHeight } from "./table.js";
+import { coordinates, mark, sizes, windowHeight } from "./table.js";
 
 export const scopeWidth = 254;
 const height = 150, square = 16;
@@ -24,7 +24,7 @@ export function scope({ width = scopeWidth, frames, mechanism, before = [], afte
       let floor = "";
       for (let i = -4; i <= 4; i++) {
         const k = i * size, end = 4 * size;
-        floor += `M${point(px([k, 0, -end]))}L${point(px([k, 0, end]))}M${point(px([-end, 0, k]))}L${point(px([end, 0, k]))}`;
+        floor += gp.trail([px([k, 0, -end]), px([k, 0, end])]) + gp.trail([px([-end, 0, k]), px([end, 0, k])]);
       }
       path(floor, "#2c4746", 0.8);
       line(...px([0, 0, 0]), ...px([0, 3.6 * size, 0]), "#4f7270", 1);
@@ -41,7 +41,7 @@ export function scope({ width = scopeWidth, frames, mechanism, before = [], afte
       const a = dx / length, b = dy / length, head = Math.min(7, length), w = head * 0.5;
       line(...from, to[0] - a * head * 0.7, to[1] - b * head * 0.7, color, weight);
       const base = [to[0] - a * head, to[1] - b * head];
-      draw.path(`M${point(to)}L${point([base[0] - b * w, base[1] + a * w])}L${point([base[0] + b * w, base[1] - a * w])}Z`, { fill: color });
+      draw.path(gp.trail([to, [base[0] - b * w, base[1] + a * w], [base[0] + b * w, base[1] - a * w]], true), { fill: color });
     };
     if (mechanism) mechanism(p, px, tips);
     else {
