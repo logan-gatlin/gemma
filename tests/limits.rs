@@ -1,3 +1,4 @@
+use crate::common;
 use crate::{patience::until, shown::look};
 use gemma::{Engine, Graph, LiveGraph, Presenter};
 use serde_json::{Value, json};
@@ -170,7 +171,7 @@ fn a_node_that_blocks_the_engine_is_named_and_the_rest_goes_on() {
         }
         let frame = live.prepare_frame(&long, None, false, None)(&mut presenter).unwrap();
         for (id, n) in [("seven", "7"), ("eight", "8")] {
-            let display = frame.displays[id].get();
+            let display = common::face(&frame, id).to_string();
             assert!(display.contains(&format!("\"text\":\"{n}\"")), "{display}");
         }
     }

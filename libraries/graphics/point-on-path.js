@@ -1,14 +1,14 @@
 import { gp, input, instruments, number, output, transform, ui, vector, vectors } from "@gemma/core";
 import { arrow, board, outline, squareRule, view } from "./board.js";
 import { path } from "./knots.js";
+import { measure } from "./measure.js";
 import { carriage, inside, neat, practice, pull, stand } from "./rail.js";
-import { tape } from "./tape.js";
 
 const { abs, atan2, floor } = Math, { axisInk, axisGlow } = instruments, { plus } = vectors;
 const sheet = { width: 264, height: 154 }, accent = "#b18cff", row = instruments.jack;
 
 function survey(path, at) {
-  const line = tape(path), { length } = line;
+  const line = measure(path), { length } = line;
   if (!Number.isFinite(length)) throw "The path is too large";
   return { line, length, place: at === null ? null : line.at(at * length) };
 }

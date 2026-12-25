@@ -1,5 +1,7 @@
-import { array, boolean, choice, literal, mesh, number, optional, points, string, struct, texture, transform, transforms, union, vector } from "@gemma/core";
-import { spots } from "./places.js";
+import { array, boolean, choice, literal, memo, mesh, number, optional, points, string, struct, texture, transform, transforms, union, vector } from "@gemma/core";
+import { namedDots } from "./dots.js";
+import { named, spots } from "./places.js";
+import { cameraShape } from "./view.js";
 
 export const lightShape = struct({
   color: vector(3), intensity: number(), toward: optional(vector(3)),
@@ -25,18 +27,24 @@ export const materialShape = struct({
   roughness: optional(number()), metal: optional(number()), alpha: optional(choice("Cutout", "Blend")), repeat: optional(boolean()),
 }, "material");
 export const objectShape = struct({
-  geometry: union(geometry, spots, linesShape), placement: optional(placement), material: optional(materialShape),
+  geometry: union(geometry, points(named, "place"), linesShape), placement: optional(placement), material: optional(materialShape),
 }, "object");
 
-export const thingsShape = union(array(union(objectShape, geometry, linesShape, literal(null))), spots);
-export const listOf = things => things.points ? [things] : things;
-export function placeIn(rows, index) {
+const things = array(union(objectShape, geometry, linesShape, literal(null)));
+export const thingsShape = union(things, spots);
+export const sceneShape = struct({ camera: cameraShape, objects: things, depthMap: texture(), objectMap: texture() }, "scene");
+
+const none = Object.freeze([]), missing = Object.freeze([null]), alone = memo(dots => Object.freeze([{ geometry: namedDots(dots) }]));
+const joined = memo(first => memo(second => Object.freeze([...first, ...second])));
+const listOf = given => !given ? missing : given.points ? alone(given) : given;
+export const thingsOf = rows => rows.length ? rows.map(listOf).reduce((all, row) => joined(all)(row)) : none;
+export const sizesOf = rows => rows.map(row => listOf(row).length);
+export function placeIn(sizes, index) {
   let row = 0;
-  for (let size; index >= (size = rows[row] ? listOf(rows[row]).length : 1); row++) index -= size;
+  while (index >= sizes[row]) index -= sizes[row++];
   return [row, index];
 }
 export const calledIn = (rows, first) => index => {
-  const [row, item] = placeIn(rows, index), name = rows.length > 1 ? "Object " + (row + first) : "Object";
-  return listOf(rows[row]).length > 1 ? "Item " + item + " of " + name : name;
+  const sizes = sizesOf(rows), [row, item] = placeIn(sizes, index), name = rows.length > 1 ? "Object " + (row + first) : "Object";
+  return sizes[row] > 1 ? "Item " + item + " of " + name : name;
 };
-export const thingsOf = rows => rows.length === 1 ? listOf(rows[0]) : rows.flatMap(row => row ? listOf(row) : [null]);

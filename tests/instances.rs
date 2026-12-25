@@ -43,8 +43,8 @@ async fn probe(kind: &str, code: &str) -> Value {
             [name, items ? row(readBuffer(places, name), i, length) : readBuffer(places, name)[i]])));
         const make = values => items(layouts.arrange({{ ...standard, ...values }}));
         const spread = ({{ original, elements, held = "Origin" }}) => copies.copied(original, elements, held).copies;
-        const area = (...points) => ({{ layers: [{{ path: {{ contours: [g.polyline(points, true)] }}, fill: [0, 0, 0, 1] }}] }});
-        const knots = ({{ path }}) => g.joined(path).contours[0].knots.map(knot => knot.slice(0, 2));
+        const area = (...points) => ({{ layers: [{{ path: g.polyline(points, true), fill: [0, 0, 0, 1] }}] }});
+        const knots = layer => g.layersOf({{ layers: [layer] }})[0].path.contours[0].knots.map(knot => knot.slice(0, 2));
         const solid = ({{ divisions = 1, shape = "Box", width = 1 }} = {{}}) => surfaceOf(shape, [width, 1, 1], divisions);
         const columns = handle => Object.fromEntries(Object.keys(handle.mesh).map(key => [key, readBuffer(handle, key)]));
         const row = (column, i, size = 3) => [...column.subarray(size * i, size * i + size)];
@@ -209,11 +209,10 @@ async fn a_floor_is_the_wall_laid_on_its_back() {
 async fn copies_on_a_path_take_equal_steps_and_face_forward() {
     let result = probe(
         "", r#"
-        const contour = (points, closed) => ({ contours: [g.polyline(points, closed)] });
-        const open = make({ layout: "Path", guide: contour([[0, 0], [300, 0], [300, 100]]), count: 5 });
+        const open = make({ layout: "Path", guide: g.polyline([[0, 0], [300, 0], [300, 100]]), count: 5 });
         expect(near(open.flatMap(e => e.position), [0, 0, 0, 100, 0, 0, 200, 0, 0, 300, 0, 0, 300, 100, 0]), open);
         expect(near(open.map(e => e.rotation[2]).slice(0, 3), [0, 0, 0]) && near(open[4].rotation, [0, 0, 90]), open);
-        const closed = make({ layout: "Path", guide: contour([[0, 0], [100, 0], [100, 100], [0, 100]], true), count: 8 });
+        const closed = make({ layout: "Path", guide: g.polyline([[0, 0], [100, 0], [100, 100], [0, 100]], true), count: 8 });
         expect(near(closed.flatMap(e => e.position.slice(0, 2)), [0, 0, 50, 0, 100, 0, 100, 50, 100, 100, 50, 100, 0, 100, 0, 50]), closed);
 
         const s = { contours: [{ closed: false, knots: [g.knot([-200, -50], [0, 0], [0, 260]), g.knot([200, 50], [0, -260], [0, 0])] }] };
@@ -253,7 +252,7 @@ async fn one_more_copy_never_leaves_another_contour_short() {
         "", r#"
         const line = (y, length) => g.polyline([[0, y], [length, y]]);
         const square = g.polyline([[0, 0], [50, 0], [50, 50], [0, 50]], true);
-        const guide = { contours: [line(0, 300), square, line(9, 100), g.polyline([[7, 7]]), g.polyline([])] };
+        const guide = g.together([line(0, 300), square, line(9, 100), g.polyline([[7, 7]]), g.polyline([])]);
         let before = guide.contours.map(() => 0);
         for (let count = 1; count <= 60; count++) {
             const places = make({ layout: "Path", guide, count }), names = places.map(({ id }) => id);
@@ -359,7 +358,7 @@ async fn scattered_places_cover_a_shape_evenly_and_stand_on_it() {
     probe(
         "", r#"
         const square = (left, size) => g.polyline([[left, 0], [left + size, 0], [left + size, size], [left, size]], true);
-        const guide = { contours: [square(0, 10), square(20, 20), g.polyline([[24, 4], [24, 16], [36, 16], [36, 4]], true)] };
+        const guide = g.together([square(0, 10), square(20, 20), g.polyline([[24, 4], [24, 16], [36, 16], [36, 4]], true)]);
         const flat = make({ layout: "Scatter", guide, count: 4000 }), inside = ([x, y], left, size) => x >= left && x <= left + size && y >= 0 && y <= size;
         const small = flat.filter(({ position }) => inside(position, 0, 10)).length / 4000;
         expect(flat.every(({ position: p }) => inside(p, 0, 10) || inside(p, 20, 20) && !(p[0] > 24.1 && p[0] < 35.9 && p[1] > 4.1 && p[1] < 15.9)));
@@ -511,7 +510,7 @@ async fn color_and_opacity_of_a_place_change_its_copy() {
         "", r#"
         const fade = { gradient: "Linear", from: [0, 0], to: [10, 0], stops: [[0, 0, 0, 0, 1], [1, 1, 1, 1, 0.5]] };
         const stroke = { paint: fade, width: 2, offset: 1, dash: [3], cap: "Round", join: "Sharp" };
-        const original = { layers: [{ path: { contours: [g.polyline([[0, 0], [10, 0], [10, 10]], true)] }, fill: [0.2, 0.4, 0.6, 0.5], stroke }] };
+        const original = { layers: [{ path: g.polyline([[0, 0], [10, 0], [10, 10]], true), fill: [0.2, 0.4, 0.6, 0.5], stroke }] };
         const shown = (...places) => spread({ original, elements: places.map(place => ({ position: 0, ...place })) }).layers;
         expect(JSON.stringify(shown({})) === JSON.stringify(original.layers), shown({}));
         const [half] = shown({ color: [1, 0, 0, 0.5], opacity: 0.6 });
@@ -824,7 +823,7 @@ async fn equal_instances_do_not_share_their_faults() {
         r#"import {{ createMesh, mesh, union, vector }} from "@gemma/core";
         import {{ drawing, polyline }} from "{ROOT}/libraries/graphics/index.js";
         import {{ spots }} from "{ROOT}/libraries/scene/places.js";
-        const path = {{ contours: [polyline([[0, 0], [1, 0], [0, 1]], true)] }}, corners = {{ position: vector(3) }};
+        const path = polyline([[0, 0], [1, 0], [0, 1]], true), corners = {{ position: vector(3) }};
         const triangle = createMesh(corners, {{ position: [0, 0, 0, 1, 0, 0, 0, 1, 0] }});
         const heavy = {{ layers: Array.from({{ length: 500 }}, () => ({{ path, fill: [0, 0, 0, 1] }})) }};
         export default {{
@@ -884,7 +883,7 @@ async fn bodies_fall_exactly_and_go_on_when_another_one_leaves() {
     engine.register("balls", balls).await.unwrap();
     let scene = |at: Value| {
         let nodes = json!([{"id":"balls","kind":"balls","config":{"at":at}}, {"id":"rigid","kind":"rigid-bodies"}]);
-        graph(nodes, &[("balls:balls", "rigid:objects")])
+        graph(nodes, &[("balls:balls", "rigid:object0")])
     };
     let run = |live: &mut LiveGraph, ticks: usize| -> Vec<Value> {
         let step = |_| {
@@ -918,4 +917,19 @@ async fn bodies_fall_exactly_and_go_on_when_another_one_leaves() {
     live.update(&scene(json!([-100, 0, 100]))).unwrap();
     live.reset().unwrap();
     assert_eq!(run(&mut live, 30), falling);
+}
+
+#[tokio::test]
+async fn bodies_wait_for_an_obstacle_but_not_for_each_other() {
+    let mut engine = library("rigid-bodies").await;
+    let ball = json!([{"position":[0, 0, 0],"scale":[8, 8, 8]}]);
+    let mut places = |inputs: Value| {
+        let out = engine.execute("rigid-bodies", &Values::new(), &values(inputs));
+        out.unwrap()["places"].clone()
+    };
+    let both = json!({"object0":ball,"object1":ball,"obstacle0":ball});
+    assert_eq!(each(&places(both), "id"), json!([0, 1]));
+    let gap = json!({"object0":null,"object1":ball});
+    assert_eq!(each(&places(gap), "id"), json!([null, 0]));
+    assert!(places(json!({"object0":ball,"obstacle0":null})).is_null());
 }

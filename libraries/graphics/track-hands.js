@@ -1,6 +1,7 @@
 import { array, createPoints, input, instruments, literal, number, output, points, texture, ui, union, vector } from "@gemma/core";
-import { path, polyline } from "./knots.js";
+import { path } from "./knots.js";
 import { folder } from "./onnx-files.js";
+import { polyline, together } from "./outlines.js";
 import { board, gap, glass, hint, page, picture, rack, wide } from "./tracked-card.js";
 import { modelOf, tracked } from "./tracked.js";
 
@@ -40,7 +41,7 @@ export async function find(context, from = model) {
   const { width, height } = image.texture, flat = ([x, y]) => [x - width / 2, height / 2 - y], hands = seen.map(one => one && placed(one, image.texture));
   report({ sides: seen.map(one => one && sideOf(one)) });
   return {
-    hands, bones: { contours: seen.flatMap(one => one ? bones.map(chain => polyline(chain.map(i => flat(one.places[i])))) : []) },
+    hands, bones: together(seen.flatMap(one => one ? bones.map(chain => polyline(chain.map(i => flat(one.places[i])))) : [])),
     ...Object.fromEntries(picks.map(name => {
       const i = seen.findIndex(one => one && name.startsWith(sideOf(one))), k = joints.indexOf(name.slice(name.indexOf(" ") + 1));
       return [name, i < 0 ? null : k < 0 ? hands[i] : flat(seen[i].places[k])];

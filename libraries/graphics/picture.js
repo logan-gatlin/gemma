@@ -1,5 +1,5 @@
 import { clamp, createTexture } from "@gemma/core";
-import { channel, joined } from "./drawing.js";
+import { channel, layerOf } from "./drawing.js";
 import { flatten } from "./knots.js";
 import { Edges, scan } from "./raster.js";
 import { colorAt } from "./stops.js";
@@ -79,8 +79,8 @@ export function pixels(drawings, options) {
   const view = checked(options), { width, height, scale, center } = view;
   const out = new Uint8Array(4 * width * height), words = new Uint32Array(out.buffer);
   const x = width / 2 - scale * center[0], y = height / 2 + scale * center[1];
-  for (const { path: given, fill, stroke } of drawings.flatMap(drawing => drawing.layers)) {
-    const path = joined(given);
+  for (const layer of drawings.flatMap(drawing => drawing.layers)) {
+    const { path, fill, stroke } = layerOf(layer);
     if (fill) {
       const edges = new Edges(height);
       for (const { closed, points } of flatten(path, tolerance / scale)) if (closed) edges.ring(points, scale, x, y);

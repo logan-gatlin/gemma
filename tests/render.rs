@@ -113,7 +113,7 @@ const SPOTS: &str = "
 
 const OBJECTS: &str = "export default {
     inputs: { a: any(), b: any(), c: any() }, outputs: { objects: any() },
-    execute: ({ inputs }) => ({ objects: Object.values(inputs).map(geometry => ({ geometry })) }),
+    execute: ({ inputs }) => ({ objects: Object.values(inputs).filter(Boolean).map(geometry => ({ geometry })) }),
 }";
 const PICTURED: &str = "export default {
     inputs: { lines: any() }, outputs: { objects: any() },
@@ -951,7 +951,7 @@ async fn a_pick_meets_the_first_thing_on_its_ray_one_tick_later() {
     for (i, [x, y]) in spots.iter().enumerate() {
         let hit = world.look([x + 48.5, 27.5 - y]);
         assert_eq!(found["over"][i], hit.is_some(), "{x} {y}");
-        assert_eq!(found["object"][i].as_f64(), hit.map(|hit| hit.thing as f64));
+        assert_eq!(found["item"][i].as_f64(), hit.map(|hit| hit.thing as f64));
         if let Some(hit) = hit {
             let (from, way) = world.ray([x + 48.5, 27.5 - y]);
             let place = vec3(&found["position"][i]);
@@ -993,8 +993,8 @@ async fn a_pick_meets_the_first_thing_on_its_ray_one_tick_later() {
         .node("all", "objects", json!({}))
         .cable("copies:copies", "all:a")
         .cable("strings:lines", "all:b")
-        .cable("dots:elements", "all:c")
-        .cable("all:objects", "pick:object0");
+        .cable("dots:elements", "pick:object0")
+        .cable("all:objects", "pick:object1");
     live.update(&aimed(scene, &spots).graph()).unwrap();
     live.reset().unwrap();
     let mut paused = || {
@@ -1003,7 +1003,8 @@ async fn a_pick_meets_the_first_thing_on_its_ray_one_tick_later() {
     };
     assert_eq!(paused()["over"], json!(vec![false; 6]));
     let found = paused();
-    assert_eq!(found["object"], json!([0, 0, 1, 2, null, null]));
+    assert_eq!(found["object"], json!([1, 1, 1, 0, null, null]));
+    assert_eq!(found["item"], json!([0, 0, 1, 0, null, null]));
     assert_eq!(found["copy"], json!([0, 2, 1, 1, null, null]));
 }
 
@@ -1299,6 +1300,24 @@ async fn a_picture_with_too_many_pixels_is_refused_in_words() {
     let found = error([7681, 4320]);
     assert!(found.contains("The picture is too large"), "{found}");
     assert_eq!(error([64, 36]), "");
+}
+
+#[tokio::test]
+async fn the_scene_holds_every_row_and_dots_keep_their_numbers() {
+    let Some(mut engine) = library().await else {
+        return;
+    };
+    let sparks = "export default { outputs: { dots: points({ position: vector(3), id: number(), age: number() }) },
+        execute: () => ({ dots: createPoints({ position: vector(3), id: number(), age: number() }, { position: [0, 0, 0, 9, 0, 0], id: [4, 7], age: [1, 2] }) }) }";
+    engine.register("sparks", sparks).await.unwrap();
+    let scene = Scene::new(json!({"frame":[64, 36]}), json!({}), &things())
+        .node("sparks", "sparks", json!({}))
+        .cable("sparks:dots", "render:object1");
+    let results = engine.compile(&scene.graph()).unwrap().run().unwrap();
+    let objects = &results["render"]["scene"]["objects"];
+    assert_eq!(objects.as_array().map(Vec::len), Some(things().len() + 1));
+    let dots = objects[things().len()]["geometry"]["points"].as_object();
+    assert_eq!(dots.unwrap().keys().collect::<Vec<_>>(), ["position", "id"]);
 }
 
 #[tokio::test]

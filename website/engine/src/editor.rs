@@ -31,6 +31,7 @@ use path::{Lane, Look, WirePath};
 use ports::*;
 use pull::{Draw, Flick, Grip, Scrub, Slide};
 use surface::Anchor;
+pub use surface::Parts;
 use tone::{CHOOSE, DEAD, tone};
 use widget::Widget;
 
@@ -122,10 +123,11 @@ struct Shown {
 pub fn card(
     spec: &Interface,
     display: &str,
+    parts: &Parts,
     title: &str,
     measured: Option<Vec<Vec<(Anchor, f32)>>>,
 ) -> Result<Value, String> {
-    let Shown { widgets } = serde_json::from_str(display).map_err(|error| error.to_string())?;
+    let Shown { widgets } = surface::read(display, parts)?;
     let title = spec.title(title);
     let mut layout = CardLayout::measured(spec, &widgets, title, &advance);
     let mut asks = layout.needs_measurement();

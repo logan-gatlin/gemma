@@ -185,8 +185,14 @@ A light is an ordinary object. Records [fit by their fields](types.md#struct-fie
 | lines | `points` | the ends of the lines, a list of places |
 | | `links` | which ends belong together, as points with `from` and `to` |
 | | `width` | how thick the lines are |
+| scene | `camera` | the camera it was drawn through |
+| | `objects` | a list of everything that was drawn |
+| | `depthMap` | how far each pixel is from the camera |
+| | `objectMap` | which object each pixel shows, counted from 1 |
 
-A light has to have `color` and `intensity`, an object `geometry`, a material `tint`, and lines all three. The rest can be missing.
+A light has to have `color` and `intensity`, an object `geometry`, a material `tint`, and lines and a scene everything. The rest can be missing.
+
+Render gives out a scene for the node Motion Map.
 
 ## Cameras
 

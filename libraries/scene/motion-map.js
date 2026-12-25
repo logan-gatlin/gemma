@@ -1,9 +1,9 @@
-import { boolean, createTexture, input, instruments, mediaError, output, texture, ui, variadic, vectors } from "@gemma/core";
+import { boolean, createTexture, input, instruments, mediaError, output, texture, ui, vectors } from "@gemma/core";
 import { alike, compute, levelsOf } from "@gemma/graphics/pass.js";
-import { finder, thingRows } from "./panels.js";
-import { thingsOf, thingsShape } from "./shapes.js";
+import { finder } from "./panels.js";
+import { sceneShape } from "./shapes.js";
 import { shiftsOf } from "./shifts.js";
-import { cameraShape, mapFits, scaleAt } from "./view.js";
+import { scaleAt } from "./view.js";
 
 const code = `struct View {
   last: mat4x4f, previousEye: vec3f, enabled: f32, previousForward: vec3f, perspective: f32,
@@ -54,7 +54,6 @@ const side = 64, wheel = createTexture({ width: side, height: side, format: "rg3
   const [x, y] = [(i >> 1) % side, Math.floor(i / 2 / side)].map(n => 1 - (2 * n + 1) / side);
   return (i % 2 ? y : x) / Math.max(1, Math.hypot(x, y));
 }));
-const known = ({ camera, object, depthMap, objectMap }) => !!(camera && depthMap && objectMap && object.some(Boolean));
 const follows = (a, b) => a.lens === b.lens && vectors.dot(a.forward, b.forward) > 0;
 
 export default {
@@ -68,10 +67,7 @@ export default {
   remembers: true,
   everyTick: true,
   inputs: {
-    camera: input(cameraShape, null, "The camera to look through."),
-    object: variadic(thingsShape, null, "A mesh, dots, lines or a list of objects in the picture."),
-    depthMap: input(texture(), null, "The depth map that Render made with the same camera and objects."),
-    objectMap: input(texture(), null, "The object map that Render made with the same camera and objects."),
+    scene: input(sceneShape, null, "The scene that Render drew."),
     reset: input(boolean(), null, "Forgets what was visible before while this is on.", { role: "optional" }),
   },
   outputs: {
@@ -79,13 +75,12 @@ export default {
     seenBefore: output(texture(), "White where the same point was already visible a moment ago, black where it was hidden."),
   },
   execute({ inputs, connected, previous, changed, rest }) {
-    const { camera, object, depthMap: depth, objectMap: ids, reset } = inputs;
+    const { scene, reset } = inputs;
     if (previous && !Object.keys(inputs).some(changed)) rest();
-    if (!known(inputs) || connected.includes("reset") && reset == null) return null;
-    if (!mapFits(camera, depth.texture) || !alike(depth, ids)) throw "Both maps must be drawn through this camera, in one size";
-    const before = previous?.inputs, reuse = !!before && known(before) && !reset && alike(depth, before.depthMap) && follows(camera, before.camera);
-    const last = reuse ? before : inputs, { width, height } = depth.texture;
-    const { models, shifts } = shiftsOf(camera, { width, height }, thingsOf(object), thingsOf(last.object));
+    if (!scene || connected.includes("reset") && reset == null) return null;
+    const { camera, objects, depthMap: depth, objectMap: ids } = scene, before = previous?.inputs.scene;
+    const reuse = !!before && !reset && alike(depth, before.depthMap) && follows(camera, before.camera), last = reuse ? before : scene, { width, height } = depth.texture;
+    const { models, shifts } = shiftsOf(camera, { width, height }, objects, last.objects);
     const [across, down] = [camera.right, camera.up].map((axis, i) => vectors.times(axis, camera.frame[i] / scaleAt(camera, 1)));
     const data = new Float32Array([...last.camera.matrix, ...last.camera.eye, Number(reuse), ...last.camera.forward, Number(camera.angle > 0),
       ...camera.eye, 0, ...camera.forward, 0, ...across, 0, ...down, 0,
@@ -94,19 +89,16 @@ export default {
       images: [...[depth, ids, last.depthMap, last.objectMap].map(levelsOf), shifts] });
   },
   display({ ports, outputs, error }) {
-    const map = key => ui.ports(ui.readout(instruments.extent(ports[key].value, true)), { input: key });
     const motion = outputs.motionMap, fault = motion ? mediaError(motion) : error;
     const screen = fault || !motion ? instruments.picturePanel(motion, { fault })
       : ui.fixed(size.width, size.height, instruments.face(size.width, size.height, p => {
-        finder(p, ports.camera.value, { ...size, under: view => p.picture(motion, view.left, view.top, view.w, view.h) });
+        finder(p, ports.scene.value?.camera, { ...size, under: view => p.picture(motion, view.left, view.top, view.w, view.h) });
         p.picture(wheel, 9, size.height - 39, 30, 30);
         p.draw.rect(8.5, size.height - 39.5, 31, 31, { radius: 1, stroke: instruments.low, strokeWidth: 1 });
       }));
     return [
-      instruments.mount(screen, { camera: 77 }, { motionMap: 77 }),
-      thingRows(ports.object),
-      ui.column([map("depthMap"), map("objectMap"), ui.readout({ input: "reset" }),
-        ui.ports(ui.readout(instruments.extent(outputs.seenBefore)), { output: "seenBefore" })]),
+      instruments.mount(screen, { scene: 77 }, { motionMap: 77 }),
+      ui.column([ui.readout({ input: "reset" }), ui.ports(ui.readout(instruments.extent(outputs.seenBefore)), { output: "seenBefore" })]),
     ];
   },
 };

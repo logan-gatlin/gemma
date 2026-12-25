@@ -1,11 +1,11 @@
 import { once } from "./drawing.js";
-import { measure, segments, still, tangentAt } from "./knots.js";
+import { ruler, segments, still, tangentAt } from "./knots.js";
 
 const { abs, floor, max, min } = Math;
 
-const rulerOf = once(measure);
+const rulerOf = once(ruler);
 
-export function tape({ contours }) {
+export function measure({ contours }) {
   let length = 0;
   const parts = contours.map(contour => {
     const ruler = rulerOf(contour), from = length;
@@ -54,7 +54,7 @@ export function trim(path, { start = 0, end = 1, offset = 0, together = false } 
   if (together) {
     return { contours: path.contours.flatMap(contour => trim({ contours: [contour] }, { start, end, offset }).contours) };
   }
-  const { length, ring, slice } = tape(path);
+  const { length, ring, slice } = measure(path);
   if (!Number.isFinite(length)) throw "The path is too large";
   let from = min(start, end) + offset, to = max(start, end) + offset;
   if (ring ? abs(end - start) >= 1 : from <= 0 && to >= 1 && to > from) return path;

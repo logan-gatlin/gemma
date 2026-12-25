@@ -24,7 +24,7 @@ export default {
     const { arms, size, depth } = inputs;
     if (arms < 2) throw "A star needs at least two arms";
     const places = corners(Math.round(arms), size, depth);
-    return { path: { contours: [polyline(places, true)] } };
+    return { path: polyline(places, true) };
   },
   display() {
     const arms = ui.number("arms", { min: 2, max: 30, step: 1, format: "integer" });

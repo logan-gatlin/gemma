@@ -1,8 +1,8 @@
 import { color, input, instruments, number, output, ui } from "@gemma/core";
-import { drawing, ellipse, path, rgba, tape } from "@gemma/graphics";
+import { drawing, ellipse, measure, path, together } from "@gemma/graphics";
 
 function row(string, gap, size) {
-  const { length, at } = tape(string);
+  const { length, at } = measure(string);
   const count = Math.min(2000, 1 + Math.floor(length / gap));
   const places = Array.from({ length: count }, (_, i) => at(i * gap));
   return places.filter(Boolean).map(({ position }) =>
@@ -23,8 +23,8 @@ export default {
   execute({ inputs: { path, gap, size, color } }) {
     if (!path || !color || gap === null || size === null) return null;
     if (gap <= 0) throw "The gap must be above 0";
-    const contours = row(path, gap, size);
-    return { drawing: { layers: [{ path: { contours }, fill: rgba(color) }] } };
+    const beads = together(row(path, gap, size));
+    return { drawing: { layers: [{ path: beads, fill: color }] } };
   },
   display(context) {
     const { drawing } = context.outputs;

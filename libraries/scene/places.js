@@ -1,5 +1,5 @@
 import { array, atMost, clamp, color, createPoints, literal, memo, number, optional, points, readBuffer, struct, transforms, union, vector } from "@gemma/core";
-import { transform } from "@gemma/graphics";
+import { lookOf, mapped } from "@gemma/graphics/drawing.js";
 import { columnOf } from "@gemma/graphics/pass.js";
 import { positionOf } from "@gemma/motion/elements.js";
 import { limit } from "./layouts.js";
@@ -11,6 +11,7 @@ export const place = {
   position: point, rotation: optional(union(number(), vector(3))), scale: optional(union(number(), vector(2), vector(3))),
   color: optional(color()), opacity: optional(number()),
 };
+export const named = { ...place, id: optional(number()) };
 export const spot = union(point, struct(place, "place")), spots = points(place, "place"), spotsShape = union(spots, array(union(spot, literal(null))));
 export const whole = { position: vector(3), rotation: vector(3), scale: vector(3), color: color(4), opacity: number() };
 
@@ -192,7 +193,8 @@ export function drawnAt({ layers }, { x, y, origin }, [r, g, b, share], opacity)
   const mix = ([u, v, w, a]) => [u + (r - u) * share, v + (g - v) * share, w + (b - w) * share, a * opacity];
   const paint = value => !share && opacity === 1 ? value : Array.isArray(value) ? mix(value)
     : { ...value, stops: value.stops.map(([at, ...rest]) => [at, ...mix(rest)]) };
-  return transform({ layers }, [x[0], x[1], y[0], y[1], origin[0], origin[1]]).layers.map(({ path, fill, stroke }) => ({
-    path, ...(fill && { fill: paint(fill) }), ...(stroke && { stroke: { ...stroke, paint: paint(stroke.paint) } }),
-  }));
+  return mapped({ layers }, [x[0], x[1], y[0], y[1], origin[0], origin[1]]).layers.map(layer => {
+    const { fill, stroke } = lookOf(layer);
+    return { path: layer.path, ...(fill && { fill: paint(fill) }), ...(stroke && { stroke: { ...stroke, paint: paint(stroke.paint) } }) };
+  });
 }

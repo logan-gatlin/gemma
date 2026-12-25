@@ -12,8 +12,8 @@ import { net, unfold } from "./unfolding.js";
 
 const low = 203, least = 0.001;
 const sticker = { layers: [
-  { path: { contours: [ellipse({ width: 127, height: 127 })] }, fill: [1, 0.42, 0.2, 1] },
-  { path: { contours: [polygon({ width: 77, height: 77, sides: 3 })] }, fill: [1, 0.93, 0.6, 1] },
+  { path: ellipse({ width: 127, height: 127 }), fill: [1, 0.42, 0.2, 1] },
+  { path: polygon({ width: 77, height: 77, sides: 3 }), fill: [1, 0.93, 0.6, 1] },
 ] };
 
 const wrapped = kept((faces, face, u, v, rotation, unit, sheet, ...drawings) => {

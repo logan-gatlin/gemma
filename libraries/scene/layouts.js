@@ -1,5 +1,6 @@
 import { atMost, createPoints, number, string, struct, transforms, vector } from "@gemma/core";
-import { joined, measure } from "@gemma/graphics";
+import { layersOf, together } from "@gemma/graphics";
+import { ruler } from "@gemma/graphics/knots.js";
 import { scatter, solidsOf } from "./scatter.js";
 import { fitting } from "./trace.js";
 
@@ -25,7 +26,7 @@ const planes = { Wall: ([x, y]) => [x, y, 0], Floor: ([x, y]) => [x, 0, -y] };
 export const planeNames = Object.keys(planes);
 export const originOf = (position, plane) => position.length === 2 ? planes[plane](position) : position;
 
-export const lineOf = guide => guide.layers ? { contours: guide.layers.flatMap(({ path }) => joined(path).contours) } : guide;
+export const lineOf = guide => guide.layers ? together(layersOf(guide).map(({ path }) => path)) : guide;
 
 const middle = count => (count - 1) / 2, way = new Float64Array(9);
 
@@ -54,7 +55,7 @@ const stands = {
     } };
   },
   Path({ guide, length: count }) {
-    const rulers = fitting(lineOf(guide)).contours.map(contour => ({ ...measure(contour), open: contour.closed ? 0 : 1 }));
+    const rulers = fitting(lineOf(guide)).contours.map(contour => ({ ...ruler(contour), open: contour.closed ? 0 : 1 }));
     const shares = share(rulers, count);
     const spots = rulers.flatMap(({ length, at, open }, line) => Array.from({ length: shares[line] }, (_, i) =>
       ({ id: line + "," + i, ...at(length * i / max(1, shares[line] - open)) })));

@@ -10,6 +10,7 @@ use std::{
     collections::{BTreeMap, HashMap},
     fmt,
     marker::PhantomData,
+    ops::Deref,
     sync::Arc,
 };
 
@@ -19,7 +20,28 @@ pub trait Part: Send + Sync + Sized + 'static {
     fn decode<'de, D: Deserializer<'de>>(d: D) -> Result<Self, D::Error>;
 }
 
+#[derive(Default)]
 pub struct Shared<T>(pub Arc<T>);
+
+impl<T> Clone for Shared<T> {
+    fn clone(&self) -> Self {
+        Self(self.0.clone())
+    }
+}
+
+impl<T: PartialEq> PartialEq for Shared<T> {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0) || self.0 == other.0
+    }
+}
+
+impl<T> Deref for Shared<T> {
+    type Target = T;
+
+    fn deref(&self) -> &T {
+        &self.0
+    }
+}
 
 impl<'de, T: Part> Deserialize<'de> for Shared<T> {
     fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
@@ -169,16 +191,20 @@ mod tests {
             (1, path("M0 0L9 9")),
             (2, path("M0 0L1 5")),
             (3, raw(json!({"opacity":0.5}))),
+            (
+                5,
+                raw(json!({"canvas":{"width":10,"height":10,"commands":[1]}})),
+            ),
         ]);
         let mut displays = Displays::default();
         let first = canvas(2);
-        let still = display(json!({"canvas":{"width":10,"height":10,"commands":[1]}}));
+        let still = display(json!(5));
         let frame = [("a".to_owned(), first), ("b".into(), still.clone())];
         let one = displays.decode(frame.into(), Arc::new(parts.clone()), Arc::default());
         assert_eq!(drawing(&one["a"]).commands.len(), 2);
         assert!(Arc::ptr_eq(
-            &drawing(&one["a"]).commands[0],
-            &drawing(&one["b"]).commands[0]
+            &drawing(&one["a"]).commands[0].0,
+            &drawing(&one["b"]).commands[0].0
         ));
 
         parts.remove(&2);
@@ -187,7 +213,7 @@ mod tests {
         let two = displays.decode(frame.into(), Arc::new(parts.clone()), Arc::default());
         assert!(Arc::ptr_eq(&one["b"], &two["b"]));
         let (before, after) = (drawing(&one["a"]), drawing(&two["a"]));
-        assert!(Arc::ptr_eq(&before.commands[0], &after.commands[0]));
+        assert!(Arc::ptr_eq(&before.commands[0].0, &after.commands[0].0));
         assert!(before.commands[1] != after.commands[1]);
 
         parts.insert(1, path("M5 5L6 6"));
@@ -207,6 +233,7 @@ mod tests {
                 (|style: Value| json!({"style":style})) as fn(Value) -> Value,
             ),
             (json!({"dipslay":"Flex"}), |style| json!({"hover":style})),
+            (json!({"txet":"a"}), |root| root),
             (json!(5), |style| json!({"style":style})),
             (json!("wide"), |style| json!({"style":style})),
             (

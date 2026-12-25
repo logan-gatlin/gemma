@@ -19,13 +19,13 @@ function level([ix, iy, ox, oy]) {
 const manual = ({ bends, handles }, i) => (bends[i] === "Smooth" || bends[i] === "Free") && handles[i];
 
 function curve(config, points) {
-  const contour = through(points, config.ends === "Closed", points.map((_, i) => {
+  const path = through(points, config.ends === "Closed", points.map((_, i) => {
     if (config.bends[i] === "Sharp") return [[0, 0], [0, 0]];
     const own = manual(config, i);
     if (!own) return null;
     const [ix, iy, ox, oy] = config.bends[i] === "Smooth" ? level(own) : own;
     return [[ix, iy], [ox, oy]];
-  }));
+  })), [contour] = path.contours;
   contour.knots.forEach((knot, i) => {
     if (!["Smooth", "Free"].includes(config.bends[i]) || manual(config, i)) return;
     for (const { side, next } of arms(contour, i)) {
@@ -33,10 +33,10 @@ function curve(config, points) {
       for (const axis of [0, 1]) knot[2 + 2 * side + axis] = (contour.knots[next][axis] - knot[axis]) / 3;
     }
   });
-  return contour;
+  return path;
 }
 
-const draw = (config, points) => ({ contours: points.length ? [curve(config, points)] : [] });
+const draw = (config, points) => points.length ? curve(config, points) : { contours: [] };
 
 function present(list, config) {
   const order = list.flatMap((point, i) => point ? [i] : []), pick = set => order.map(i => set[i]);
@@ -95,7 +95,7 @@ export default {
       const { from, dx, dy, moved, settled } = event, wired = event.connected.includes("points");
       const { order, points, own } = present(event.start.points ?? [], event.start), n = points.length;
       const start = { ...event.start, ...own, selected: order.indexOf(event.start.selected) };
-      const contour = curve(start, points), at = view({ ...paper, square: start.square }), unit = start.square / pitch;
+      const [contour] = curve(start, points).contours, at = view({ ...paper, square: start.square }), unit = start.square / pitch;
       const place = [from.x, from.y], still = !dx && !dy, held = grab(start, contour, place, at);
       const travel = ([x, y]) => [moved(x, dx, unit), moved(y, -dy, unit)];
 

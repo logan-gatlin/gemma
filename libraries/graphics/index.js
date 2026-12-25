@@ -1,8 +1,8 @@
-export { path, knot, polyline, segments, straight, pointAt, tangentAt, split, join, flatten, measure } from "./knots.js";
-export { tape } from "./tape.js";
-export { line, rectangle, ellipse, polygon, through } from "./outlines.js";
+export { path, knot, flatten } from "./knots.js";
+export { polyline, through, line, rectangle, ellipse, polygon, together } from "./outlines.js";
+export { measure } from "./measure.js";
 export { dash, outline } from "./stroke.js";
-export { drawing, transform, joined, joins, bounds, markup } from "./drawing.js";
+export { drawing, layersOf, transformed, bounds, markup } from "./drawing.js";
 export { rgba } from "./stops.js";
 export { pass } from "./shading.js";
 export { picture } from "./picture.js";

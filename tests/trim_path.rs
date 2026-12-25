@@ -6,23 +6,24 @@ async fn library(code: &str) -> Value {
     let mut engine = Engine::new().unwrap();
     let source = format!(
         r#"
-        import * as d from "{0}/libraries/graphics/index.js";
-        import {{ trim }} from "{0}/libraries/graphics/tape.js";
+        import * as index from "{0}/libraries/graphics/index.js";
+        import * as knots from "{0}/libraries/graphics/knots.js";
+        import {{ trim }} from "{0}/libraries/graphics/measure.js";
         const {{ abs, hypot, max, min }} = Math;
-        const path = (...contours) => ({{ contours }});
-        const box = options => d.rectangle({{ width: 100, height: 100, ...options }});
+        const d = {{ ...knots, ...index }}, path = (...contours) => ({{ contours }}), alone = path => path.contours[0];
+        const box = options => alone(d.rectangle({{ width: 100, height: 100, ...options }}));
         const dot = ([ax, ay], [bx, by]) => ax * bx + ay * by, apart = ([ax, ay], [bx, by]) => hypot(ax - bx, ay - by);
-        const lengths = path => path.contours.map(contour => d.measure(contour).length);
+        const lengths = path => path.contours.map(contour => d.ruler(contour).length);
         const ends = path => path.contours.map(({{ knots }}) => [knots[0].slice(0, 2), knots.at(-1).slice(0, 2)]);
         let seed = 7;
         const random = (from, to) => from + (to - from) * ((seed = seed * 48271 % 2147483647) / 2147483647);
         const pick = list => list[Math.floor(random(0, list.length))];
         const place = () => [random(-300, 300), random(-200, 200)], places = () => Array.from({{ length: pick([2, 3, 5, 9]) }}, place);
         const contour = () => pick([
-            () => d.polyline(places(), pick([true, false])), () => d.through(places(), pick([true, false])),
+            () => d.corners(places(), pick([true, false])), () => alone(d.through(places(), pick([true, false]))),
             () => ({{ closed: pick([true, false]), knots: places().map(point => d.knot(point, place(), place())) }}),
-            () => d.ellipse({{ position: place(), width: random(1, 300), height: random(0.1, 9) }}),
-            () => d.polyline([place()]), () => d.polyline([]),
+            () => alone(d.ellipse({{ position: place(), width: random(1, 300), height: random(0.1, 9) }})),
+            () => d.corners([place()]), () => d.corners([]),
         ])();
         export default {{
             outputs: {{ result: any() }},
@@ -60,20 +61,20 @@ fn close(actual: &Value, expected: &Value, tolerance: f64) {
 }
 
 #[tokio::test]
-async fn one_tape_runs_through_every_contour() {
+async fn one_measure_runs_through_every_contour() {
     let result = library(
         r#"
         const read = found => found && [found.position, found.tangent, found.normal, found.distance];
-        const along = (path, ...places) => places.map(n => read(d.tape(path).at(n)));
-        const line = d.polyline([[0, 0], [100, 0]]), speck = d.polyline([[7, 8]]);
-        const word = path(line, speck, d.polyline([]), box()), ring = path(box());
+        const along = (path, ...places) => places.map(n => read(d.measure(path).at(n)));
+        const line = d.corners([[0, 0], [100, 0]]), speck = d.corners([[7, 8]]);
+        const word = path(line, speck, d.corners([]), box()), ring = path(box());
         return {
-            sizes: [d.tape(word).length, d.tape(word).ring, d.tape(ring).length, d.tape(ring).ring, d.tape(path(line)).ring],
+            sizes: [d.measure(word).length, d.measure(word).ring, d.measure(ring).length, d.measure(ring).ring, d.measure(path(line)).ring],
             word: along(word, -20, 0, 50, 100, 150, 200, 500, 900),
             ring: along(ring, 0, 100, 400, 450, -350, 800),
-            none: along(path(), 0, 50).concat(along(path(d.polyline([])), 0)),
+            none: along(path(), 0, 50).concat(along(path(d.corners([])), 0)),
             dots: along(path(speck, speck), 0, 50),
-            still: [d.tape(path({ ...speck, closed: true })).ring, ...along(path({ ...speck, closed: true }), 3)],
+            still: [d.measure(path({ ...speck, closed: true })).ring, ...along(path({ ...speck, closed: true }), 3)],
         };"#,
     )
     .await;
@@ -115,7 +116,7 @@ async fn one_tape_runs_through_every_contour() {
 async fn a_section_keeps_what_lies_between_its_ends() {
     let result = library(
         r#"
-        const line = path(d.polyline([[0, 0], [100, 0]])), ring = path(box()), speck = d.polyline([[7, 8]]);
+        const line = path(d.corners([[0, 0], [100, 0]])), ring = path(box()), speck = d.corners([[7, 8]]);
         const word = path(...line.contours, speck, ...ring.contours);
         const cut = (path, start, end, offset, together) => trim(path, { start, end, offset, together });
         const along = (...section) => ends(cut(line, ...section)).map(([a, b]) => [a[0], b[0]]);
@@ -127,7 +128,7 @@ async fn a_section_keeps_what_lies_between_its_ends() {
             empty: [cut(line, 0.4, 0.4), cut(ring, 0.4, 0.4), cut(path(), 0, 0.5), cut(path(speck), 0.3, 0.3)],
             whole: [keeps(line), keeps(line, -1, 2), keeps(ring, 0, 1, 0.3), keeps(ring, 0.5, 1.5), keeps(word), keeps(path())],
             broken: [keeps(ring, 0, 0.999), keeps(line, 0, 1, 0.1)],
-            round: [round.closed, round.knots.map(knot => knot.slice(0, 2)), d.measure(round).length],
+            round: [round.closed, round.knots.map(knot => knot.slice(0, 2)), d.ruler(round).length],
             turn: [lengths(part), part.contours[0] === line.contours[0], part.contours[1] === speck],
             later: [lengths(cut(word, 0.3, 1)), cut(word, 0.2, 1).contours.includes(speck), cut(word, 0, 0.19).contours.includes(speck)],
             last: cut(word, 0.2, 1).contours.at(-1) === ring.contours[0],
@@ -178,25 +179,25 @@ async fn a_drawn_end_and_the_place_at_the_same_fraction_never_part() {
         const wrong = [], note = (name, off, limit, ...rest) => !(off <= limit) && wrong.push([name, off, ...rest]);
         let checked = 0;
         for (let round = 0; round < 1500; round++) {
-            const whole = path(...Array.from({ length: pick([1, 1, 2, 4]) }, contour)), tape = d.tape(whole);
-            if (!tape.length) continue;
+            const whole = path(...Array.from({ length: pick([1, 1, 2, 4]) }, contour)), ruler = d.measure(whole);
+            if (!ruler.length) continue;
             const [start, end, offset] = [random(-0.3, 1.3), random(-0.3, 1.3), pick([0, 0, random(-1.5, 1.5)])];
-            const low = min(start, end) + offset, high = max(start, end) + offset, held = n => tape.ring ? n : max(0, min(1, n));
-            const lines = trim(whole, { start, end, offset }).contours.filter(contour => d.measure(contour).length > 0);
-            const kept = tape.ring ? min(1, high - low) : held(high) - held(low), drawn = lengths(path(...lines)).reduce((a, b) => a + b, 0);
-            note("length", abs(drawn - kept * tape.length), 0.002 * tape.length, kept, drawn, tape.length);
+            const low = min(start, end) + offset, high = max(start, end) + offset, held = n => ruler.ring ? n : max(0, min(1, n));
+            const lines = trim(whole, { start, end, offset }).contours.filter(contour => d.ruler(contour).length > 0);
+            const kept = ruler.ring ? min(1, high - low) : held(high) - held(low), drawn = lengths(path(...lines)).reduce((a, b) => a + b, 0);
+            note("length", abs(drawn - kept * ruler.length), 0.002 * ruler.length, kept, drawn, ruler.length);
             if (kept < 1e-6) continue;
-            const from = tape.at(low * tape.length), to = tape.at(high * tape.length);
+            const from = ruler.at(low * ruler.length), to = ruler.at(high * ruler.length);
             for (const { tangent, normal } of [from, to]) {
                 note("unit", abs(hypot(...tangent) - 1), 1e-12);
                 note("left", apart(normal, [-tangent[1], tangent[0]]), 0);
             }
-            if (tape.ring && kept === 1) continue;
+            if (ruler.ring && kept === 1) continue;
             const first = lines[0], last = lines.at(-1), sides = d.segments(last).filter(side => side.some((n, i) => n !== side[i % 2]));
             const tip = last.closed ? last.knots[0] : last.knots.at(-1);
-            note("tip", apart(tip, to.position), 1e-9 * tape.length, round, high);
-            note("tail", apart(first.knots[0], from.position), 1e-9 * tape.length, round, low);
-            const side = sides.at(-1), size = d.measure({ closed: false, knots: d.join([side]).knots }).length;
+            note("tip", apart(tip, to.position), 1e-9 * ruler.length, round, high);
+            note("tail", apart(first.knots[0], from.position), 1e-9 * ruler.length, round, low);
+            const side = sides.at(-1), size = d.ruler({ closed: false, knots: d.contourOf([side]).knots }).length;
             if (size > 1e-3) note("way", apart(d.tangentAt(side, 1), to.tangent), 1e-4, round, high, size);
             checked++;
         }
@@ -212,15 +213,15 @@ async fn the_normal_stays_on_the_left_through_bends_and_ends() {
     let result = library(
         r#"
         const steady = (contour, n = 20000) => {
-            const tape = d.tape(path(contour)), places = Array.from({ length: n + 1 }, (_, i) => tape.at(i / n * tape.length));
+            const ruler = d.measure(path(contour)), places = Array.from({ length: n + 1 }, (_, i) => ruler.at(i / n * ruler.length));
             return min(...["tangent", "normal"].map(way => places.slice(1).reduce((least, p, i) => min(least, dot(p[way], places[i][way])), 1)));
         };
         const hairpin = { closed: false, knots: [d.knot([0, 0], [0, 0], [300, 0]), d.knot([0, 40], [300, 0])] };
-        const wave = d.through([[-300, -100], [-100, 100], [100, -100], [300, 100]]);
+        const wave = alone(d.through([[-300, -100], [-100, 100], [100, -100], [300, 100]]));
         const bare = { closed: false, knots: [d.knot([0, 0]), d.knot([100, 50], [-80, 20], [0, 0]), d.knot([200, 0])] };
-        const at = (contour, share) => { const tape = d.tape(path(contour)), { tangent, normal } = tape.at(share * tape.length); return [tangent, normal]; };
+        const at = (contour, share) => { const ruler = d.measure(path(contour)), { tangent, normal } = ruler.at(share * ruler.length); return [tangent, normal]; };
         return {
-            steady: [steady(wave), steady(hairpin), steady(d.ellipse({ width: 400, height: 40 }))],
+            steady: [steady(wave), steady(hairpin), steady(alone(d.ellipse({ width: 400, height: 40 })))],
             hairpin: [at(hairpin, 0), at(hairpin, 1)],
             bare: [at(bare, 0), at(bare, 1e-9)],
         };"#,

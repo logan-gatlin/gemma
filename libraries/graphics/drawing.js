@@ -1,20 +1,20 @@
 import { array, choice, clamp, memo, number, optional, struct, union, vector } from "@gemma/core";
-import { bounds as pathBounds, path, transform as moved } from "./knots.js";
+import { bounds as pathBounds, mapped as mappedPath, path } from "./knots.js";
 import { finer } from "./stops.js";
-import { dash, outline } from "./stroke.js";
+import { dash, outline, penOf } from "./stroke.js";
 
 const { abs, hypot, max, min, round, sqrt } = Math;
 export const caps = ["Flat", "Round", "Square"], joins = ["Sharp", "Round", "Cut"];
-const paint = union(vector(4), struct({
-  gradient: choice("Linear", "Radial"), from: vector(2), to: vector(2), stops: array(vector(5)),
+const paint = union(vector(4), vector(3), struct({
+  gradient: choice("Linear", "Radial"), from: vector(2), to: vector(2), stops: array(union(vector(5), vector(4))),
 }, "gradient"));
 const type = struct({
   layers: array(struct({
     path: union(array(struct({ path: path(), at: vector(6) })), path()),
     fill: optional(paint),
     stroke: optional(struct({
-      paint, width: number(), offset: number(), dash: array(number()),
-      cap: choice(...caps), join: choice(...joins),
+      paint, width: number(), dash: optional(array(number())), offset: optional(number()),
+      cap: optional(choice(...caps)), join: optional(choice(...joins)),
     })),
   })),
 }, "drawing");
@@ -30,7 +30,14 @@ export const once = build => {
   return contour => lasting(contour) ? known(contour) : build(contour);
 };
 
-function repaint(paint, matrix) {
+const opaque = (color, count) => color.length > count ? color : [...color, 1];
+const inked = paint => Array.isArray(paint) ? opaque(paint, 3)
+  : paint.stops.every(stop => stop.length > 4) ? paint : { ...paint, stops: paint.stops.map(stop => opaque(stop, 4)) };
+export const lookOf = ({ fill, stroke }) => ({
+  ...(fill && { fill: inked(fill) }), ...(stroke && { stroke: { ...penOf(stroke), paint: inked(stroke.paint) } }),
+});
+
+export function repaint(paint, matrix) {
   if (Array.isArray(paint)) return paint;
   const [a, b, c, d, e, f] = matrix;
   const at = ([x, y]) => [a * x + c * y + e, b * x + d * y + f];
@@ -59,35 +66,41 @@ function placed({ path, at }) {
   const known = isFrozen(path) ? places(path) : [], last = known.find(place => at.every((n, i) => n === place.at[i]));
   if (!last && known.unshift({ at: [...at], sights: 1, contours: null }) > 3) known.pop();
   if (last?.contours) return last.contours;
-  const { contours } = moved(path, at);
+  const { contours } = mappedPath(path, at);
   return last && ++last.sights > 2 && lasts(path) ? last.contours = frozen(contours) : contours;
 }
 export const stacked = lists => lists.flatMap(list => list ?? []).filter(Boolean);
 export const gathered = path => path.contours ? path : { contours: path.flatMap(placed) };
-export const joined = path => path.contours ? path : { contours: path.flatMap(({ path, at }) => moved(path, at).contours) };
+const onePath = path => path.contours ? path : { contours: path.flatMap(({ path, at }) => mappedPath(path, at).contours) };
+export const layerOf = layer => ({ path: onePath(layer.path), ...lookOf(layer) });
+export const layersOf = ({ layers }) => layers.map(layerOf);
 
-export function transform(value, matrix) {
-  if (value.contours) return moved(value, matrix);
+export function mapped(value, matrix) {
   if (matrix.every((n, i) => n === still[i])) return value;
+  if (value.contours) return mappedPath(value, matrix);
   const scale = sqrt(abs(matrix[0] * matrix[3] - matrix[1] * matrix[2]));
   return {
-    layers: value.layers.map(({ path, fill, stroke }) => ({
-      path: partsOf(path).map(({ path, at }) => ({ path, at: chain(matrix, at) })),
-      ...(fill && { fill: repaint(fill, matrix) }),
-      ...(stroke && { stroke: {
-        ...stroke, paint: repaint(stroke.paint, matrix),
-        width: stroke.width * scale, offset: stroke.offset * scale, dash: stroke.dash.map(n => n * scale),
-      } }),
-    })),
+    layers: value.layers.map(layer => {
+      const { fill, stroke } = lookOf(layer);
+      return {
+        path: partsOf(layer.path).map(({ path, at }) => ({ path, at: chain(matrix, at) })),
+        ...(fill && { fill: repaint(fill, matrix) }),
+        ...(stroke && { stroke: {
+          ...stroke, paint: repaint(stroke.paint, matrix),
+          width: stroke.width * scale, offset: stroke.offset * scale, dash: stroke.dash.map(n => n * scale),
+        } }),
+      };
+    }),
   };
 }
+export const transformed = (value, { x, y, origin }) => mapped(value, [x[0], x[1], y[0], y[1], origin[0], origin[1]]);
 
 const reach = { Flat: 0, Round: 1, Square: Math.SQRT2 };
 
 export function bounds(value) {
   if (value.contours) return pathBounds(value);
-  return value.layers.flatMap(({ path: given, fill, stroke }) => {
-    const path = joined(given), box = pathBounds(path);
+  return value.layers.flatMap(layer => {
+    const { path, fill, stroke } = layerOf(layer), box = pathBounds(path);
     if (!box) return [];
     const shut = path.contours.filter(contour => contour.closed);
     const area = fill && (shut.length === path.contours.length ? box : pathBounds({ contours: shut }));
@@ -207,8 +220,8 @@ export function markup({ layers }, { width, height, scale = 1, center = [0, 0], 
       ? `cx="${x1}" cy="${y1}" r="${r}"` : `x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}"`}>${stops}</${kind}Gradient>`);
     return `${name}="url(#${key})"`;
   };
-  const shapes = layers.map(({ path, fill, stroke }) => {
-    const { width, cap, join, offset } = stroke ?? {}, whole = gathered(path);
+  const shapes = layers.map(layer => {
+    const { fill, stroke } = lookOf(layer), { width, cap, join, offset } = stroke ?? {}, whole = gathered(layer.path);
     const area = ({ contours }) => {
       const closed = { contours: contours.filter(contour => contour.closed) };
       return closed.contours.length ? data(closed, digits) : null;

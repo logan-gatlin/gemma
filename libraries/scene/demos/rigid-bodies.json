@@ -22,7 +22,7 @@
                 "port": "objects",
                 "config": {"floor": -9000, "bounce": 0.45, "friction": 0.3},
                 "inputs": {
-                  "objects": {
+                  "object0": {
                     "node": "list",
                     "inputs": {
                       "in0": {
@@ -265,43 +265,38 @@
                       }
                     }
                   },
-                  "obstacles": {
-                    "node": "list",
+                  "obstacle0": {
+                    "node": "object",
+                    "port": "object",
                     "inputs": {
-                      "in0": {
-                        "node": "object",
-                        "port": "object",
-                        "inputs": {
-                          "geometry": {
-                            "node": "mesh",
-                            "port": "mesh",
-                            "config": {"shape": "Box", "width": 470, "height": 34, "depth": 260, "divisions": 1}
-                          },
-                          "transform": {
-                            "node": "transform-3d",
-                            "port": "transform",
-                            "config": {"position": [-230, 90, 0], "rotation": [0, 0, -20]}
-                          },
-                          "material": {"node": "material", "port": "material", "config": {"tint": [0.247, 0.447, 0.706]}}
-                        }
+                      "geometry": {
+                        "node": "mesh",
+                        "port": "mesh",
+                        "config": {"shape": "Box", "width": 470, "height": 34, "depth": 260, "divisions": 1}
                       },
-                      "in1": {
-                        "node": "object",
-                        "port": "object",
-                        "inputs": {
-                          "geometry": {
-                            "node": "mesh",
-                            "port": "mesh",
-                            "config": {"shape": "Box", "width": 470, "height": 34, "depth": 260, "divisions": 1}
-                          },
-                          "transform": {
-                            "node": "transform-3d",
-                            "port": "transform",
-                            "config": {"position": [240, -110, 0], "rotation": [0, 0, 20]}
-                          },
-                          "material": {"node": "material", "port": "material", "config": {"tint": [0.247, 0.447, 0.706]}}
-                        }
-                      }
+                      "transform": {
+                        "node": "transform-3d",
+                        "port": "transform",
+                        "config": {"position": [-230, 90, 0], "rotation": [0, 0, -20]}
+                      },
+                      "material": {"node": "material", "port": "material", "config": {"tint": [0.247, 0.447, 0.706]}}
+                    }
+                  },
+                  "obstacle1": {
+                    "node": "object",
+                    "port": "object",
+                    "inputs": {
+                      "geometry": {
+                        "node": "mesh",
+                        "port": "mesh",
+                        "config": {"shape": "Box", "width": 470, "height": 34, "depth": 260, "divisions": 1}
+                      },
+                      "transform": {
+                        "node": "transform-3d",
+                        "port": "transform",
+                        "config": {"position": [240, -110, 0], "rotation": [0, 0, 20]}
+                      },
+                      "material": {"node": "material", "port": "material", "config": {"tint": [0.247, 0.447, 0.706]}}
                     }
                   },
                   "reset": {

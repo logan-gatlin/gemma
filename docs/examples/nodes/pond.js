@@ -1,5 +1,5 @@
-import { input, number, output, ui } from "@gemma/core";
-import { bounds, drawing, rectangle, transform } from "@gemma/graphics";
+import { input, number, output, transforms, ui } from "@gemma/core";
+import { bounds, drawing, rectangle, transformed } from "@gemma/graphics";
 
 export default {
   name: "Pond",
@@ -19,11 +19,11 @@ export default {
     const height = 1.1 * depth * (top - bottom);
     const position = [(left + right) / 2, bottom - height / 2];
     const water = {
-      path: { contours: [rectangle({ position, width, height })] },
+      path: rectangle({ position, width, height }),
       fill: [0.1, 0.35, 0.55, 0.6],
     };
-    const turned = [1, 0, 0, -depth, 0, bottom * (1 + depth)];
-    const { layers } = transform(drawing, turned);
+    const mirror = transforms.from({ scale: [1, -depth], pivot: [0, bottom] });
+    const { layers } = transformed(drawing, mirror);
     const all = [...layers, water, ...drawing.layers];
     return { drawing: { layers: all } };
   },

@@ -1,4 +1,5 @@
-import { bounds, measure, pointAt, segments, straight, tangentAt } from "@gemma/graphics";
+import { bounds } from "@gemma/graphics";
+import { pointAt, ruler, segments, straight, tangentAt } from "@gemma/graphics/knots.js";
 
 const { PI, abs, atan2, ceil, hypot, max, sqrt } = Math;
 export const largest = 1e30;
@@ -40,14 +41,14 @@ export function trace(contour, steps, size) {
   const { closed, knots } = contour, sides = [];
   let length = 0;
   segments(contour).forEach((side, knot) => {
-    const ruler = measure({ closed: false, knots: [knots[knot], knots[(knot + 1) % knots.length]] });
-    if (!(ruler.length > 0)) return;
-    const stops = cuts(side, ruler.length, steps, size).map(at => {
-      const { position: [x, y], tangent: [tx, ty] } = ruler.at(at);
+    const way = ruler({ closed: false, knots: [knots[knot], knots[(knot + 1) % knots.length]] });
+    if (!(way.length > 0)) return;
+    const stops = cuts(side, way.length, steps, size).map(at => {
+      const { position: [x, y], tangent: [tx, ty] } = way.at(at);
       return { x, y, tx, ty, at };
     });
-    sides.push({ knot, start: length, ruler, stops, corner: true });
-    length += ruler.length;
+    sides.push({ knot, start: length, ruler: way, stops, corner: true });
+    length += way.length;
   });
   sides.forEach((side, i) => {
     const end = (sides[i - 1] ?? (closed ? sides.at(-1) : null))?.stops.at(-1), start = side.stops[0];

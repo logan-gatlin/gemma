@@ -7,7 +7,7 @@ import { drop, grabbed, places, rgba, stopsRule, tint } from "./stops.js";
 
 const { abs, hypot, max, round } = Math;
 const sheet = { width: 264, height: 154 }, accent = "#ff9f6b";
-const example = { contours: [ellipse({ width: 440, height: 440 })] };
+const example = ellipse({ width: 440, height: 440 });
 const parts = n => round(1000 * n) / 1000;
 
 const closed = path => path?.contours.some(contour => contour.closed && contour.knots.length > 1) ?? false;

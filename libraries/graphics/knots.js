@@ -7,7 +7,7 @@ const { abs, ceil, floor, hypot, max, min, sqrt } = Math;
 const mix = (a, b, t) => t === 1 ? b : a + (b - a) * t;
 
 export const knot = ([x, y], into = [0, 0], out = [0, 0]) => [x, y, ...into, ...out];
-export const polyline = (points, closed = false) => ({ closed, knots: points.map(point => knot(point)) });
+export const corners = (points, closed = false) => ({ closed, knots: points.map(point => knot(point)) });
 
 export function segments({ closed, knots }) {
   const n = knots.length, sides = [];
@@ -64,7 +64,7 @@ export function split(s, t) {
   return [left, right];
 }
 
-export function join(sides, closed = false) {
+export function contourOf(sides, closed = false) {
   const knots = sides.map((s, i) => {
     const before = sides[i - 1] ?? (closed ? sides.at(-1) : null);
     return [s[0], s[1], ...(before ? [before[4] - before[6], before[5] - before[7]] : [0, 0]), s[2] - s[0], s[3] - s[1]];
@@ -99,7 +99,7 @@ export function bounds({ contours }) {
   return left <= right ? [left, bottom, right, top] : null;
 }
 
-export function transform({ contours }, [a, b, c, d, e, f]) {
+export function mapped({ contours }, [a, b, c, d, e, f]) {
   return {
     contours: contours.map(({ closed, knots }) => ({
       closed,
@@ -172,7 +172,7 @@ const rates = Array.from({ length: pieces }, (_, i) => samples.map(([at, weight]
   const t = mix(i / pieces, (i + 1) / pieces, at), u = 1 - t;
   return [3 * u * u, 6 * u * t, 3 * t * t, weight];
 })).flat(2);
-function rulerOf(s) {
+function marksOf(s) {
   const ruler = [0], ax = s[2] - s[0], ay = s[3] - s[1], bx = s[4] - s[2], by = s[5] - s[3], cx = s[6] - s[4], cy = s[7] - s[5];
   for (let i = 0, k = 0; i < pieces; i++) {
     let sum = 0;
@@ -185,11 +185,11 @@ function rulerOf(s) {
   return ruler;
 }
 
-export function measure(contour) {
+export function ruler(contour) {
   const sides = segments(contour), marks = [0];
   const rulers = sides.map(s => {
     if (straight(s)) return [0, hypot(s[6] - s[0], s[7] - s[1])];
-    return rulerOf(s);
+    return marksOf(s);
   });
   for (const ruler of rulers) marks.push(marks.at(-1) + ruler.at(-1));
   const length = marks.at(-1), closed = contour.closed && length > 0;
@@ -233,10 +233,10 @@ export function measure(contour) {
     slice(from, to) {
       if (!closed) from = max(0, from), to = min(length, to);
       if (!sides.length || !(to > from)) return { closed: false, knots: [] };
-      if (!closed) return join(run(from, to));
+      if (!closed) return contourOf(run(from, to));
       const lap = length * floor(from / length);
       from -= lap, to = min(to - lap, from + length);
-      return join(to <= length ? run(from, to) : [...run(from, length), ...run(0, to - length)]);
+      return contourOf(to <= length ? run(from, to) : [...run(from, length), ...run(0, to - length)]);
     },
   };
 }

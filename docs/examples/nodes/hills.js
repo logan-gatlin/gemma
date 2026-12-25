@@ -15,7 +15,7 @@ export default {
     const step = width / (heights.length - 1);
     const left = -width / 2;
     const tops = heights.map((height, i) => [left + i * step, height]);
-    return { path: { contours: [through(tops)] } };
+    return { path: through(tops) };
   },
   display({ ports }) {
     return [

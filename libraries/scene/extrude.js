@@ -8,7 +8,7 @@ import { fits } from "./trace.js";
 
 const { ceil, hypot, log, max, min } = Math;
 
-const example = { contours: [polygon({ width: 255, height: 255, sides: 6, cornerRadius: 18 })] };
+const example = polygon({ width: 255, height: 255, sides: 6, cornerRadius: 18 });
 const solids = kept(extrude, 2);
 const shown = divisions => min(stepsOf(divisions) ?? 16, 16);
 

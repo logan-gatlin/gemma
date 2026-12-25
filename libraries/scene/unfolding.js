@@ -1,5 +1,5 @@
 import { memo } from "@gemma/core";
-import { polyline } from "@gemma/graphics";
+import { polyline, together } from "@gemma/graphics";
 import { chain, still } from "@gemma/graphics/drawing.js";
 import { at, distance, gather, plan } from "./attachment.js";
 import { area, beside, crop, line } from "./clipping.js";
@@ -85,11 +85,11 @@ const blank = memo(faces => {
     if (known.unit === unit) return known;
     const grow = [unit, 0, 0, unit, 0, 0], pen = unit * max(...size) / 400 || 1;
     const large = lines => lines.map(points => points.map(p => at(grow, p)));
-    const stroke = (contours, width, dash = []) => ({ path: { contours }, stroke: { paint: ink, width, offset: 0, dash, cap: "Round", join: "Round" } });
+    const stroke = (paths, width, dash) => ({ path: together(paths), stroke: { paint: ink, width, ...(dash && { dash }), cap: "Round", join: "Round" } });
     const edge = large(outlines).map(points => polyline(points, true)), alike = Map.groupBy(large(folds), fold => rhythm(fold, pen)[0].toPrecision(6));
     return Object.assign(known, {
       unit, places: places.map(place => chain(grow, place)),
-      under: [{ path: { contours: edge }, fill: paper },
+      under: [{ path: together(edge), fill: paper },
         ...Array.from(alike.values(), lines => stroke(lines.map(line => polyline(line)), pen * 2 / 3, rhythm(lines[0], pen)))],
       over: edge.length ? [stroke(edge, pen)] : [],
     });

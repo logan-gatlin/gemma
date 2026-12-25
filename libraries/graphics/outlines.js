@@ -1,10 +1,14 @@
-import { polyline } from "./knots.js";
+import { corners } from "./knots.js";
 
 const { PI, abs, atan2, cos, hypot, max, min, sin, tan } = Math;
 const arm = angle => 4 / 3 * tan(angle / 4);
+const alone = contour => ({ contours: [contour] });
+
+export const together = paths => ({ contours: paths.flatMap(path => path.contours) });
+export const polyline = (points, closed) => alone(corners(points, closed));
 
 function rounded(points, radius = 0) {
-  if (!(radius > 0)) return polyline(points, true);
+  if (!(radius > 0)) return corners(points, true);
   const n = points.length, knots = [];
   points.forEach(([x, y], i) => {
     const toward = ([px, py]) => {
@@ -36,24 +40,24 @@ export const line = ({ position: [x, y] = [0, 0], width, height }) =>
 
 export function rectangle({ position: [x, y] = [0, 0], width, height, cornerRadius = 0 }) {
   const w = abs(width) / 2, h = abs(height) / 2;
-  return rounded([[x + w, y + h], [x - w, y + h], [x - w, y - h], [x + w, y - h]], cornerRadius);
+  return alone(rounded([[x + w, y + h], [x - w, y + h], [x - w, y - h], [x + w, y - h]], cornerRadius));
 }
 
 export function ellipse({ position: [x, y] = [0, 0], width, height }) {
   const w = abs(width) / 2, h = abs(height) / 2, a = w * arm(PI / 2), b = h * arm(PI / 2);
-  return {
+  return alone({
     closed: true,
     knots: [[x + w, y, 0, -b, 0, b], [x, y + h, a, 0, -a, 0], [x - w, y, 0, b, 0, -b], [x, y - h, -a, 0, a, 0]],
-  };
+  });
 }
 
 export const maxSides = 1000;
 export function polygon({ position: [x, y] = [0, 0], width, height, sides, cornerRadius = 0 }) {
   const w = abs(width) / 2, h = abs(height) / 2, n = max(3, min(maxSides, Math.round(sides)));
-  return rounded(Array.from({ length: n }, (_, i) => {
+  return alone(rounded(Array.from({ length: n }, (_, i) => {
     const angle = PI / 2 + 2 * PI * i / n;
     return [x + w * cos(angle), y + h * sin(angle)];
-  }), cornerRadius);
+  }), cornerRadius));
 }
 
 export function through(points, closed = false, handles = []) {
@@ -84,5 +88,5 @@ export function through(points, closed = false, handles = []) {
   };
   end(0, 1, 3, 2);
   end(n - 1, n - 2, 2, 3);
-  return { closed, knots: knots.map(([x, y, into, out]) => [x, y, ...into, ...out]) };
+  return alone({ closed, knots: knots.map(([x, y, into, out]) => [x, y, ...into, ...out]) });
 }

@@ -87,36 +87,35 @@ const TRAIL: &str = "
         },
     };";
 const STAGE: &str = "
-    import { array, transforms } from '@gemma/core';
-    import { objectShape } from 'ROOT/libraries/scene/shapes.js';
-    import { cameraShape, createCamera } from 'ROOT/libraries/scene/view.js';
+    import { transforms } from '@gemma/core';
+    import { sceneShape } from 'ROOT/libraries/scene/shapes.js';
+    import { createCamera } from 'ROOT/libraries/scene/view.js';
     const camera = createCamera({ position: [0, 0, 5], target: [0, 0, 0], up: [0, 1, 0], frame: [8, 1], clip: [1, 9], lens: 'Orthographic', height: 1 });
     let geometry;
     const map = data => createTexture({ width: 8, height: 1, format: 'r32f' }, data);
     export default {
-        everyTick: true, outputs: { camera: cameraShape, objects: array(objectShape), depthMap: texture(), objectMap: texture() },
+        everyTick: true, outputs: { scene: sceneShape },
         execute({ tick }) {
             geometry ??= createMesh({ position: vector(3), normal: vector(3) }, { position: Array(9).fill(0), normal: Array(9).fill(0) });
             const thing = x => ({ geometry, placement: transforms.from({ position: [x, 0, 0] }) });
-            return { camera, objects: [thing(tick), thing(0)],
-                depthMap: map([5, 5, 5, 5, 5, 5, 5, 4 + tick % 2]), objectMap: map([1, 1, 1, 0, 2, 2, 2, 2]) };
+            return { scene: { camera, objects: [thing(tick), thing(0)],
+                depthMap: map([5, 5, 5, 5, 5, 5, 5, 4 + tick % 2]), objectMap: map([1, 1, 1, 0, 2, 2, 2, 2]) } };
         },
     };";
 const CROWD: &str = "
-    import { array } from '@gemma/core';
     import { copied } from 'ROOT/libraries/scene/copies.js';
-    import { objectShape } from 'ROOT/libraries/scene/shapes.js';
-    import { cameraShape, createCamera } from 'ROOT/libraries/scene/view.js';
+    import { sceneShape } from 'ROOT/libraries/scene/shapes.js';
+    import { createCamera } from 'ROOT/libraries/scene/view.js';
     const camera = createCamera({ position: [0, 0, 5], target: [0, 0, 0], up: [0, 1, 0], frame: [8, 1], clip: [1, 9], lens: 'Orthographic', height: 1 });
     const map = data => createTexture({ width: 8, height: 1, format: 'r32f' }, data);
     let square;
     export default {
-        everyTick: true, outputs: { camera: cameraShape, objects: array(objectShape), depthMap: texture(), objectMap: texture() },
+        everyTick: true, outputs: { scene: sceneShape },
         execute({ tick }) {
             square ??= createMesh({ position: vector(3), normal: vector(3) }, { position: [-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, -1, 0, 1, 1, 0, -1, 1, 0].map(n => n / 2), normal: Array(18).fill(1) });
             const [id, across, seen] = tick % 2 ? [[7, 8], [-2.5, 1.5], [0, 1, 0, 0, 0, 1, 0, 0]] : [[8, 9], [0.5, 3.5], [0, 0, 0, 0, 1, 0, 0, 1]];
             const places = createPoints({ position: vector(3), id: number() }, { position: across.flatMap(x => [x, 0, 0]), id }, 2);
-            return { camera, objects: [{ geometry: copied(square, places, 'Origin').copies }], depthMap: map(seen.map(n => n ? 5 : 9)), objectMap: map(seen) };
+            return { scene: { camera, objects: [{ geometry: copied(square, places, 'Origin').copies }], depthMap: map(seen.map(n => n ? 5 : 9)), objectMap: map(seen) } };
         },
     };";
 const VIEW: &str = "
@@ -562,12 +561,7 @@ async fn an_answer_of_the_card_says_whether_a_new_try_can_help() {
 async fn motion_of(stage: &str) -> Option<[MediaBuffer; 2]> {
     let engine = library(&["motion-map"]).await?;
     let nodes = json!([{"id": "stage", "kind": stage}, {"id": "motion", "kind": "motion-map"}]);
-    let ends = [
-        ("stage:camera", "motion:camera"),
-        ("stage:objects", "motion:object0"),
-        ("stage:depthMap", "motion:depthMap"),
-        ("stage:objectMap", "motion:objectMap"),
-    ];
+    let ends = [("stage:scene", "motion:scene")];
     let mut live = engine.live(&graph(nodes, &ends)).unwrap();
     for _ in 0..3 {
         live.step().unwrap();

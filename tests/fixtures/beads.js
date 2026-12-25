@@ -1,5 +1,5 @@
 import { input, number } from "@gemma/core";
-import { path, polyline, tape } from "@gemma/graphics";
+import { measure, path, polyline, together } from "@gemma/graphics";
 
 export default {
   name: "Beads",
@@ -7,8 +7,8 @@ export default {
   outputs: { path: path() },
   execute({ inputs: { path, gap } }) {
     if (path === null || !(gap > 0)) return null;
-    const { length, at } = tape(path), count = length ? Math.floor(length / gap) + 1 : 0;
+    const { length, at } = measure(path), count = length ? Math.floor(length / gap) + 1 : 0;
     const places = Array.from({ length: count }, (_, i) => at(i * gap).position);
-    return { path: { contours: places.map(place => polyline([place])) } };
+    return { path: together(places.map(place => polyline([place]))) };
   },
 };

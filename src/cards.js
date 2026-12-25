@@ -363,6 +363,7 @@ export default (api) => {
       shown.counts.delete(part);
       shown.parts.delete(entry.content);
       shown.dropped.push(part);
+      release(entry.used);
     }
   }
 
@@ -389,7 +390,7 @@ export default (api) => {
   function shareRoot(root, sheet) {
     const was = sheet.before[sheet.roots.push(root) - 1];
     let known = sharedRoots.get(root);
-    if (!known || root !== was && known.pass !== sheet.pass && !known.used.every(number => shown.counts.has(number))) {
+    if (!known || root !== was && known.pass !== sheet.pass && !shown.counts.has(known.number)) {
       const used = [], part = (now, before, number) => {
         const found = before != null && alike(now, before) ? number : sheet.number(now);
         used.push(found);
@@ -403,10 +404,11 @@ export default (api) => {
         if (children) copy.children = children.map((child, i) => element(child, was?.children?.[i], told?.children?.[i]));
         return copy;
       };
-      sharedRoots.set(root, known = { copy: element(root, was, sharedRoots.get(was)?.copy), used, pass: sheet.pass });
+      const copy = element(root, was, sharedRoots.get(was)?.copy);
+      sharedRoots.set(root, known = { copy, number: sheet.number(copy, used), pass: sheet.pass });
     }
-    for (const number of known.used) sheet.used.push(number);
-    return known.copy;
+    sheet.used.push(known.number);
+    return known.number;
   }
 
   function shareParts(widget, sheet) {
@@ -526,6 +528,18 @@ export default (api) => {
     return shown.lists.get(text)[1];
   }
 
+  function stays(now, was) {
+    if (now === was || !now || !was || typeof now !== "object" || typeof was !== "object" || Object.isFrozen(now)) return now;
+    const kind = Object.getPrototypeOf(now), before = Object.keys(was);
+    if (kind !== Object.getPrototypeOf(was) || kind !== Object.prototype && kind !== Array.prototype) return now;
+    let same = true, count = 0;
+    for (const key of Object.keys(now)) {
+      const item = now[key] = stays(now[key], was[key]);
+      if (key !== before[count++] || item !== was[key]) same = false;
+    }
+    return same && count === before.length ? was : now;
+  }
+
   const lentPart = number => shown.media.get(Number(number));
 
   function paintSnapshot({fresh, whole, tick, playhead, visible, rows, media, motion, windows, held, popup, faces, ahead}, blocks) {
@@ -577,8 +591,10 @@ export default (api) => {
         pictures.find(item, part => { comes ||= pictures.comes(part); });
         return comes ? null : item;
       };
+      const last = shown.rows.get(id)?.cache ?? {}, told = { inputs: ports(inputs), value: ports(value), all: all ? read(all) : undefined, report: read(report), preview: whole(read(preview)) };
+      for (const key in told) told[key] = stays(told[key], last[key]);
       shown.rows.set(id, {
-        cache: inputs && freezeTree({inputs:ports(inputs), value:ports(value), tracePoints:tracePoints ?? undefined, delayWindow, busy, item:item ?? undefined, all:all ? read(all) : undefined, report:read(report), preview:whole(read(preview)), error, waits}),
+        cache: inputs && freezeTree({ ...told, tracePoints: tracePoints ?? undefined, delayWindow, busy, item: item ?? undefined, error, waits }),
         media: numbers,
       });
     }
@@ -593,11 +609,11 @@ export default (api) => {
     const staged = new Map(), painted = [];
     const now = clocks.wall();
     let animate = false, transitioning = false, settling = false, waits = false;
-    const asks = [], pass = ++shown.pass, number = data => {
-      const content = data instanceof Print ? data : JSON.stringify(data);
-      let number = shown.parts.get(content) ?? staged.get(content);
-      if (number === undefined) staged.set(content, number = ++shown.serial);
-      return number;
+    const asks = [], pass = ++shown.pass, number = (data, used = []) => {
+      const content = data instanceof Print ? data : JSON.stringify(data), known = shown.parts.get(content) ?? staged.get(content)?.number;
+      if (known !== undefined) return known;
+      staged.set(content, { number: ++shown.serial, used });
+      return shown.serial;
     };
     each(visible, id => {
       const pulled = ahead !== undefined || id === held, opened = popup?.node === id ? popup.key : null;
@@ -640,9 +656,10 @@ export default (api) => {
       }]);
       if (probe.on) probe.add("display", id, start);
     });
-    for (const [content, number] of staged) {
+    for (const [content, { number, used }] of staged) {
       shown.parts.set(content, number);
-      shown.counts.set(number, { content, count: 0 });
+      shown.counts.set(number, { content, used, count: 0 });
+      for (const part of used) shown.counts.get(part).count++;
     }
     const changed = [], replaced = [];
     for (const [id, next] of painted) {
@@ -656,7 +673,7 @@ export default (api) => {
     }
     release(replaced);
     const parts = [], prints = [], contents = [];
-    for (const [content, number] of staged) {
+    for (const [content, { number }] of staged) {
       if (typeof content === "string") parts.push("[" + number + "," + content + "]");
       else {
         prints.push([number, content.number]);

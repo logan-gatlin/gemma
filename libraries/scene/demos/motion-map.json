@@ -624,40 +624,9 @@
         "node": "motion-map",
         "port": "motionMap",
         "inputs": {
-          "camera": {
-            "node": "camera",
-            "port": "camera",
-            "config": {"position": [0, 380, 1000], "target": [0, 20, 0]},
-            "inputs": {"lens": {"node": "lens", "port": "lens", "config": {"viewAngle": 36, "size": [1020, 680]}}}
-          },
-          "object0": {"node": "@spin"},
-          "depthMap": {
+          "scene": {
             "node": "render",
-            "port": "depthMap",
-            "inputs": {
-              "camera": {
-                "node": "camera",
-                "port": "camera",
-                "config": {"position": [0, 380, 1000], "target": [0, 20, 0]},
-                "inputs": {"lens": {"node": "lens", "port": "lens", "config": {"viewAngle": 36, "size": [1020, 680]}}}
-              },
-              "object0": {"node": "@spin"},
-              "light0": {
-                "node": "list",
-                "inputs": {
-                  "in0": {
-                    "node": "sun",
-                    "port": "light",
-                    "config": {"intensity": 1.0, "rotation": -35, "tilt": 48, "shadows": true, "color": [1, 1, 1]}
-                  },
-                  "in1": {"node": "ambient-light", "port": "light", "config": {"intensity": 0.35, "color": [0.8, 0.88, 1]}}
-                }
-              }
-            }
-          },
-          "objectMap": {
-            "node": "render",
-            "port": "objectMap",
+            "port": "scene",
             "inputs": {
               "camera": {
                 "node": "camera",

@@ -1,10 +1,10 @@
 import { input, output, plural, ui, union } from "@gemma/core";
 import { isMesh } from "./copies.js";
-import { onlyDots } from "./dots.js";
+import { namedDots } from "./dots.js";
 import { placesOf, spotsShape, withoutGaps } from "./places.js";
 import { geometry, linesShape, materialShape, objectShape, placement } from "./shapes.js";
 
-const kept = given => isMesh(given) || given.links ? given : onlyDots(given.points ? given : placesOf(given));
+const kept = given => isMesh(given) || given.links ? given : namedDots(given.points ? given : placesOf(given));
 
 export default {
   name: "Object",

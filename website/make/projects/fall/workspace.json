@@ -1003,7 +1003,7 @@
         },
         "to": {
           "node": "rigid-bodies-5",
-          "port": "objects"
+          "port": "object0"
         }
       },
       {
@@ -1073,7 +1073,7 @@
         },
         "to": {
           "node": "rigid-bodies-5",
-          "port": "obstacles"
+          "port": "obstacle0"
         }
       },
       {

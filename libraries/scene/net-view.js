@@ -87,7 +87,7 @@ export function mat({ preview, mesh, spot, rotation, net, unit, bare, held, fixe
     const tip = place && !spot.lost && rotation !== null ? pointer(place.ways, rotation) : null, end = tip && [x + tip[0], y - tip[1]];
     board.child(layer(p => {
       const { draw, path } = p, ink = bare ? "#eaf5ee" : "#263034";
-      const dashes = sheet.folds.map(edge => edge.map(sheet.px)).flatMap(edge => dash({ contours: [polyline(edge)] }, rhythm(edge, 1)).contours);
+      const dashes = sheet.folds.map(edge => edge.map(sheet.px)).flatMap(edge => dash(polyline(edge), rhythm(edge, 1)).contours);
       if (dashes.length) path(dashes.map(({ knots }) => gp.trail(knots)).join(""), ink + "b0", 1.1);
       if (sheet.outlines.length) path(sheet.outlines.map(points => gp.trail(points.map(sheet.px), true)).join(""), ink, 1.4);
       faces.forEach(({ id }, i) => {

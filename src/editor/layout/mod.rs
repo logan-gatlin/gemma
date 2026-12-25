@@ -1,7 +1,6 @@
-use super::surface::{Anchor, Primitive};
+use super::surface::{Anchor, Primitive, Root};
 use super::widget::{Align, Justify, Language, Packing, Widget, single_line};
 use super::*;
-use std::sync::Arc;
 
 mod legends;
 #[cfg(test)]
@@ -51,7 +50,7 @@ pub(super) struct CardLayout {
     pub widgets: Vec<WidgetLayout>,
     pub text_fields: Vec<TextField>,
     pub legends: Vec<Legend>,
-    pending: Vec<(Bounds<Pixels>, Arc<Primitive>)>,
+    pending: Vec<(Bounds<Pixels>, Root)>,
     original: Option<PortLayout>,
 }
 

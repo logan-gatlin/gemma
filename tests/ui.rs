@@ -339,6 +339,33 @@ async fn a_row_of_keys_is_built_once_while_the_rest_of_its_face_changes() {
 }
 
 #[tokio::test]
+async fn a_short_list_and_a_record_stay_the_same_objects_while_nothing_in_them_changes() {
+    let mut engine = editor();
+    let source = r#"import { memo } from "@gemma/core";
+    let made = 0;
+    const known = memo(() => ++made);
+    export default {
+        outputs: {now: number(), spot: struct({x: number()}), few: array(number())},
+        execute: () => ({now: performance.now(), spot: {x: 1}, few: [1, 2]}),
+        display: ({outputs}) => [
+            ui.readout(outputs.now), ui.field(gp.text(known(outputs.spot) + " and " + known(outputs.few))),
+        ],
+    }"#;
+    engine.register("still", source).await.unwrap();
+    let mut live = engine.live(&single("still")).unwrap();
+    let mut presenter = gemma::Presenter::default();
+    for t in [25, 50, 75] {
+        live.advance_to(Duration::from_millis(t), 32).unwrap();
+        let frame = arrived(&mut live, &mut presenter, &["n".into()]);
+        let shown = common::face(&frame, "n").to_string();
+        assert!(
+            shown.contains("1 and 2") && shown.contains(&t.to_string()),
+            "{shown}"
+        );
+    }
+}
+
+#[tokio::test]
 async fn package_imports_in_validation_use_the_last_accepted_toolkit() {
     let source = r#"
         import { gp, ui } from "@gemma/core";
@@ -608,7 +635,7 @@ async fn large_media_reach_a_card_bit_for_bit_also_after_a_crash() {
         let frame = arrived(&mut live, &mut presenter, &ids);
         assert!(frame.errors.is_empty(), "{seed}: {:?}", frame.errors);
         for (id, seed) in [("a", seed), ("b", seed + 50)] {
-            let shown = frame.displays[id].get();
+            let shown = common::face(&frame, id).to_string();
             assert!(
                 shown.contains(&format!("\"Same {seed}\"")),
                 "{id} at {seed}: {shown}"
@@ -672,7 +699,7 @@ async fn waiting_pictures_in_a_list_keep_their_samples_apart() {
         let ids: Vec<_> = visible.chars().map(String::from).collect();
         let frame = arrived(&mut live, &mut presenter, &ids);
         for id in &ids {
-            let shown = frame.displays[id].get();
+            let shown = common::face(&frame, id).to_string();
             let expected = if id == "b" {
                 format!("{seed},0,7,255 | torn | {seed},2,7,255")
             } else {
@@ -712,7 +739,7 @@ async fn a_picture_on_a_card_keeps_its_pixels_or_takes_their_mean_and_numbers_ge
         let mut live = engine.live(&graph).unwrap();
         live.advance_to(Duration::ZERO, 1).unwrap();
         let frame = arrived(&mut live, &mut presenter, &["n".into()]);
-        let shown: Value = serde_json::from_str(frame.displays["n"].get()).unwrap();
+        let shown = common::face(&frame, "n");
         assert_eq!(shown["error"], Value::Null, "{shown}");
         let literal = "10,20,30,255,200,100,50,128,0,0,0,0,0,0,0,255 0,7,128,255";
         assert_eq!(shown.to_string().contains(literal), read, "{shown}");
@@ -768,7 +795,7 @@ async fn a_card_forgets_the_error_of_a_picture_that_was_drawn_after_all() {
     let mut presenter = gemma::Presenter::default();
     let mut card = |live: &mut gemma::LiveGraph| {
         let frame = arrived(live, &mut presenter, &["n".into()]);
-        frame.displays["n"].get().to_owned()
+        common::face(&frame, "n").to_string()
     };
     assert!(card(&mut live).contains("out of ink"));
     live.refresh(&["n".into()]).unwrap();
@@ -808,7 +835,7 @@ async fn a_face_that_read_something_gets_it_at_once_from_then_on() {
             live.update(&graph(n)).unwrap();
             live.step().unwrap();
             let frame = arrived(&mut live, &mut presenter, &["n".into()]);
-            let shown = frame.displays["n"].get();
+            let shown = common::face(&frame, "n").to_string();
             assert!(shown.contains(&format!("\"{n} in run {run}\"")), "{shown}");
         }
     }
@@ -827,7 +854,7 @@ async fn a_mesh_that_no_face_reads_is_not_worked_out() {
     live.step().unwrap();
     let mut presenter = gemma::Presenter::default();
     let frame = arrived(&mut live, &mut presenter, &["n".into()]);
-    let shown = frame.displays["n"].get();
+    let shown = common::face(&frame, "n").to_string();
     assert!(
         shown.contains("7 points") && frame.errors.is_empty(),
         "{shown}"
@@ -1008,7 +1035,7 @@ fn complete(value: &mut Value, frame: &gemma::PreviewFrame) {
             for (key, value) in fields {
                 match (key.as_str(), value) {
                     ("commands", Value::Array(commands)) => commands.iter_mut().for_each(fill),
-                    ("style" | "hover" | "active" | "image", value) if value.is_u64() => {
+                    ("root" | "style" | "hover" | "active" | "image", value) if value.is_u64() => {
                         fill(value);
                         complete(value, frame);
                     }

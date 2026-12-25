@@ -1,5 +1,5 @@
 import { memo, transforms } from "@gemma/core";
-import { bounds, dash, joined, outline } from "@gemma/graphics";
+import { bounds, dash, layersOf, outline } from "@gemma/graphics";
 import { columnOf, computeColumns } from "@gemma/graphics/pass.js";
 import { luck } from "./chance.js";
 import { numbersOf, originOf } from "./moved.js";
@@ -14,8 +14,8 @@ function drawn(path, stroke) {
   const [left, bottom, right, top] = bounds(path) ?? [0, 0, 0, 0];
   return outline(dash(path, stroke.dash, stroke.offset), stroke, 1e-3 * (max(right - left, top - bottom) + stroke.width));
 }
-export const areasOf = memo(guide => !guide.layers ? [closed(guide)] : guide.layers.flatMap(({ path, fill, stroke }) =>
-  fill ? [closed(joined(path))] : stroke?.width > 0 ? [drawn(joined(path), stroke)] : []));
+export const areasOf = memo(guide => !guide.layers ? [closed(guide)] : layersOf(guide).flatMap(({ path, fill, stroke }) =>
+  fill ? [closed(path)] : stroke?.width > 0 ? [drawn(path, stroke)] : []));
 
 const readOf = column => column.desk ? column.read() : column;
 export const solidsOf = memo(guide => guide.layers || guide.contours ? null : [guide].flat()

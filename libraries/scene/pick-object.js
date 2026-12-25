@@ -8,7 +8,7 @@ import { cameraShape, plain } from "./view.js";
 
 const pane = 284, glass = 176, line = instruments.jack, white = [1, 1, 1];
 const lamps = [{ toward: lightFrom(-20, 50), color: white, intensity: 0.8 }, { color: white, intensity: 0.2 }];
-const lit = [0.02, 0.6, 0.35], missed = { object: null, copy: null, position: null, over: false };
+const lit = [0.02, 0.6, 0.35], missed = { object: null, item: null, copy: null, position: null, over: false };
 
 const roomOf = ({ frame }, size) => size ?? frame;
 const spotOf = (camera, position, size) => roomOf(camera, size).map((n, i) => (0.5 + (i ? -1 : 1) * position[i] / n) * camera.frame[i]);
@@ -16,8 +16,8 @@ const viewOf = camera => mount(camera, { x: 0, y: 0, width: pane, height: glass,
 const isWithin = ({ frame }, spot) => spot.every((n, i) => n >= 0 && n <= frame[i]);
 
 function shown(camera, object, hit) {
-  const { w, h } = viewOf(camera), things = thingsOf(object), { image } = paint(camera, sized({ width: w, height: h }), things, lamps, standard, calledIn(object, 0));
-  return hit ? mark(image, camera, things, hit, lit) : image;
+  const { w, h } = viewOf(camera), { image } = paint(camera, sized({ width: w, height: h }), thingsOf(object), lamps, standard, calledIn(object, 0));
+  return hit ? mark(image, camera, object, hit, lit) : image;
 }
 
 export default {
@@ -39,8 +39,9 @@ export default {
   },
   labels: { inputs: { object: (i, count) => count > 1 ? "Object " + i : "Object" } },
   outputs: {
-    object: output(number(), "Which object lies under the point, counted from 0."),
-    copy: output(number(), "Which copy of that object lies under the point, counted from 0."),
+    object: output(number(), "Which object input holds what lies under the point, counted from 0."),
+    item: output(number(), "Which item in the list of that input lies under the point, counted from 0."),
+    copy: output(number(), "Which copy of that item lies under the point, counted from 0."),
     position: output(vector(3), "The place in space that was hit."),
     over: output(boolean(), "Whether there is an object under the point."),
   },
@@ -49,7 +50,7 @@ export default {
     if (!camera || !position || !object.some(Boolean) || connected.includes("windowSize") && !windowSize) return saveState(null), null;
     const before = previous?.state, hit = before?.hit ?? (before?.asked ? hitOf(before.asked) : null);
     const spot = spotOf(camera, position, windowSize), anew = !before || Object.keys(inputs).some(changed);
-    const asked = anew && isWithin(camera, spot) ? pick(camera, thingsOf(object), spot, calledIn(object, 0)) : null;
+    const asked = anew && isWithin(camera, spot) ? pick(camera, object, spot, calledIn(object, 0)) : null;
     saveState(anew ? { asked } : { hit });
     if (!anew) rest();
     return hit ?? missed;
@@ -87,7 +88,7 @@ export default {
     return [
       instruments.mount(ui.fixed(pane, glass, face), Object.fromEntries(["camera", "position", "windowSize"].map((name, i) => [name, glass / 2 + (i - 1) * line])), { position: glass / 2 }),
       thingRows(ports.object),
-      ui.column(["object", "copy", "over"].map(name => ui.ports(ui.readout(outputs[name], { format: "integer" }), { output: name })), { gap: "joined" }),
+      ui.column(["object", "item", "copy", "over"].map(name => ui.ports(ui.readout(outputs[name], { format: "integer" }), { output: name })), { gap: "joined" }),
     ];
   },
 };

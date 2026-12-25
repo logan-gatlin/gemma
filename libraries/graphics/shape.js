@@ -10,7 +10,7 @@ const names = Object.keys(shapes), accent = "#6db8ff";
 const size = { width: 212, height: 110 };
 
 function draw(shape, values) {
-  return Object.values(values).includes(null) ? null : { contours: [shapes[shape](values)] };
+  return Object.values(values).includes(null) ? null : shapes[shape](values);
 }
 
 const pull = side => ({ start, connected, dx, dy, moved }) => {

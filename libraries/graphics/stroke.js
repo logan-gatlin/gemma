@@ -1,7 +1,9 @@
-import { measure, pointAt, polyline, segments, steps, still, straight, tangentAt } from "./knots.js";
+import { corners, pointAt, ruler, segments, steps, still, straight, tangentAt } from "./knots.js";
 
 const { PI, abs, acos, atan2, ceil, cos, hypot, max, min, sin, tan } = Math;
 const miterLimit = 10;
+
+export const penOf = ({ dash = [], offset = 0, cap = "Flat", join = "Sharp", ...rest }) => ({ ...rest, offset, dash, cap, join });
 
 export function dash(path, pattern, offset = 0) {
   const lengths = (pattern.length % 2 ? [...pattern, ...pattern] : pattern).map(n => max(0, n));
@@ -11,7 +13,7 @@ export function dash(path, pattern, offset = 0) {
 }
 
 function cut(contour, lengths, period, offset) {
-  const ruler = measure(contour), { length } = ruler;
+  const { length, slice } = ruler(contour);
   if (!length || length / period > 1e4) return [contour];
   const dot = 1e-4 * min(period, length), found = [];
   for (let start = offset - period * ceil(offset / period); start < length; start += period) {
@@ -26,7 +28,7 @@ function cut(contour, lengths, period, offset) {
     if (found.length === 1) return [contour];
     found.at(-1)[1] += found.shift()[1];
   }
-  return found.map(([from, to]) => ruler.slice(from, to));
+  return found.map(([from, to]) => slice(from, to));
 }
 
 function walk(s, tolerance, step) {
@@ -55,7 +57,7 @@ function walk(s, tolerance, step) {
   return ways.map((stations, i) => ({ stations, plain: false, knot: !i }));
 }
 
-export function rings(contour, { width, cap = "Flat", join = "Sharp" }, tolerance = 0.1) {
+export function rings(contour, { width, cap, join }, tolerance = 0.1) {
   const h = width / 2, { closed } = contour;
   if (!(h > 0)) return [];
   const fine = tolerance / 2, step = max(1e-3, 2 * acos(max(0, 1 - min(fine / h, 1))));
@@ -130,6 +132,7 @@ export function rings(contour, { width, cap = "Flat", join = "Sharp" }, toleranc
   return [...outer, ...pieces.map(({ side, ends, pivots }) => side > 0 ? [...ends, ...pivots.reverse()] : [...pivots, ...ends.reverse()])];
 }
 
-export const outline = (path, style, tolerance = 0.1) => ({
-  contours: path.contours.flatMap(contour => rings(contour, style, tolerance)).map(ring => polyline(ring, true)),
-});
+export function outline(path, stroke, tolerance = 0.1) {
+  const pen = penOf(stroke);
+  return { contours: path.contours.flatMap(contour => rings(contour, pen, tolerance)).map(ring => corners(ring, true)) };
+}

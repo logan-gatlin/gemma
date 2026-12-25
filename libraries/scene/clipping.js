@@ -1,5 +1,5 @@
 import { vectors } from "@gemma/core";
-import { join, polyline, segments, split, straight } from "@gemma/graphics";
+import { contourOf, corners, segments, split, straight } from "@gemma/graphics/knots.js";
 
 const { abs, hypot, max, min, round, sqrt } = Math;
 
@@ -86,7 +86,7 @@ function trim(contour, line, slack) {
   }
   if (!sides.length) return null;
   follow(sides.at(-1), sides[0]);
-  return join(sides, true);
+  return contourOf(sides, true);
 }
 
 export function cut(contours, shape, slack) {
@@ -114,6 +114,6 @@ export function cut(contours, shape, slack) {
     else kept.push(rest);
   }
   const frame = around > 0 ? shape : shape.toReversed();
-  for (let i = 0; i < abs(around); i++) kept.push(polyline(frame, true));
+  for (let i = 0; i < abs(around); i++) kept.push(corners(frame, true));
   return kept;
 }

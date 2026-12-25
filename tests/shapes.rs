@@ -164,7 +164,7 @@ async fn strict_struct_tuple_and_union_values_distinguish_omission_from_null() {
             r#"
         const Note = struct({
           kind:literal("note"), pair:tuple(string(),number()), flag:optional(boolean()),
-          label:optional(union(string(),literal(null))), sample:union(vector(2),literal(null))
+          label:optional(union(string(),literal(null))), mood:optional(choice("Calm","Loud")), sample:union(vector(2),literal(null))
         });
         export default {config:{value:null},inputs:()=>({}),outputs:()=>({data:array(Note)}),
           execute:({ config: {value} })=>({data:value})}
@@ -187,6 +187,11 @@ async fn strict_struct_tuple_and_union_values_distinguish_omission_from_null() {
         ("flag", json!(null), "expected boolean"),
         ("kind", json!("other"), "expected literal"),
         ("label", json!(5), "no union member"),
+        (
+            "mood",
+            json!("loud"),
+            r#"expected "Calm" or "Loud", got "loud""#,
+        ),
         ("pair", json!(["a", false]), "pair[1]"),
         ("pair", json!(["a", 1, 2]), "expected length 2"),
         ("sample", json!([1, null]), "sample[1]"),

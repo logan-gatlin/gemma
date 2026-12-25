@@ -1,6 +1,6 @@
 import { atMost, createPoints, memo, number, vector } from "@gemma/core";
 import { columnOf } from "@gemma/graphics/pass.js";
-import { place, placesOf, whole } from "./places.js";
+import { named, place, placesOf, whole } from "./places.js";
 import { boxAround } from "./moved.js";
 import { boundsOf, sixOf } from "./surface.js";
 import { paintsOnCard, pointsOnCard, sizesOnCard } from "./on-card.js";
@@ -9,11 +9,13 @@ const { abs, max, min, sqrt } = Math;
 const most = 4_000_000;
 export const breadth = 5;
 
-export function onlyDots(places) {
-  if (Object.keys(places.points).every(name => place[name])) return places;
-  const pick = columns => Object.fromEntries(Object.keys(place).filter(name => columns[name]).map(name => [name, columns[name]]));
+function only(kept, places) {
+  if (Object.keys(places.points).every(name => kept[name])) return places;
+  const pick = columns => Object.fromEntries(Object.keys(kept).filter(name => columns[name]).map(name => [name, columns[name]]));
   return createPoints(pick(places.points), pick(places.columns), places.length, places);
 }
+export const onlyDots = places => only(place, places);
+export const namedDots = places => only(places.points.id === "number" ? named : place, places);
 
 export const enough = (count, things) => atMost(count, most, things);
 

@@ -101,6 +101,6 @@ Some packages of Gemma hand out functions too. `createCamera` comes from `@gemma
 
 ```exports
 createCamera pass rgba
-polyline through knot rectangle ellipse polygon line
-markup bounds joined tape flatten outline dash
+polyline through rectangle ellipse polygon line together knot
+markup bounds transformed layersOf measure flatten outline dash
 ```

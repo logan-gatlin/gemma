@@ -21,7 +21,7 @@ pub struct Surface {
     pub unused: bool,
     pub binding: Option<String>,
     pub label: Option<String>,
-    pub root: Arc<Primitive>,
+    pub root: Root,
 }
 
 fn dimension<'de, D: Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
@@ -283,14 +283,8 @@ pub struct Edit {
     pub action: Option<String>,
 }
 
-#[derive(Default, PartialEq)]
-pub struct Style(pub Arc<StyleRefinement>);
-
-impl<'de> Deserialize<'de> for Style {
-    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
-        Shared::deserialize(d).map(|Shared(style)| Self(style))
-    }
-}
+pub type Style = Shared<StyleRefinement>;
+pub type Root = Shared<Primitive>;
 
 impl Part for StyleRefinement {
     const EXPECTED: &'static str = "a map";
@@ -486,7 +480,7 @@ pub struct Drawing {
     #[serde(deserialize_with = "dimension")]
     pub height: f32,
     #[serde(deserialize_with = "commands")]
-    pub commands: Vec<Arc<Command>>,
+    pub commands: Vec<Shared<Command>>,
 }
 
 #[derive(Deserialize, PartialEq)]
@@ -569,6 +563,14 @@ fn one() -> f32 {
     1.
 }
 
+impl Part for Primitive {
+    const EXPECTED: &'static str = "struct Primitive";
+
+    fn decode<'de, D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        Self::deserialize(d)
+    }
+}
+
 impl Part for Command {
     const EXPECTED: &'static str = "internally tagged enum Command";
 
@@ -581,11 +583,8 @@ fn image<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Arc<SvgImage>>, D::Er
     Ok(Option::<Shared<SvgImage>>::deserialize(d)?.map(|Shared(image)| image))
 }
 
-fn commands<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<Arc<Command>>, D::Error> {
-    let commands: Vec<_> = Vec::<Shared<Command>>::deserialize(d)?
-        .into_iter()
-        .map(|Shared(command)| command)
-        .collect();
+fn commands<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<Shared<Command>>, D::Error> {
+    let commands = Vec::<Shared<Command>>::deserialize(d)?;
     if commands.len() > 4096 {
         return Err(D::Error::custom("too many canvas commands"));
     }

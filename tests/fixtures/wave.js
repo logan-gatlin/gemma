@@ -8,6 +8,6 @@ export default {
   execute({ inputs: { height } }) {
     if (height === null) return null;
     const points = Array.from({ length: 9 }, (_, i) => [100 * i - 400, i % 2 ? height : -height]);
-    return { path: { contours: [through(points)] } };
+    return { path: through(points) };
   },
 };

@@ -1,4 +1,4 @@
-use super::{layout, told, tree};
+use super::{Parts, layout, told, tree};
 use controls::Target;
 use fit::Fit;
 use gemma::{Graph, Interfaces};
@@ -122,9 +122,10 @@ impl PanelView {
         interfaces: &Interfaces,
         titles: BTreeMap<String, String>,
         displays: BTreeMap<String, &str>,
+        parts: &Parts,
     ) -> Result<Value, String> {
         let displays = displays.into_iter().map(|(id, display)| {
-            let display = serde_json::from_str(display).map_err(|error| error.to_string())?;
+            let display = super::surface::read(display, parts)?;
             Ok((id, display))
         });
         let displays: BTreeMap<_, _> = displays.collect::<Result<_, String>>()?;

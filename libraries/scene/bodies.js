@@ -1,12 +1,12 @@
 import { atMost, color, createPoints, memo, number, optional, transforms, vector } from "@gemma/core";
 import { columnOf } from "@gemma/graphics/pass.js";
 import { copiesAt, geometryOf, isMesh, recipeOf } from "./copies.js";
-import { breadth, onlyDots } from "./dots.js";
+import { breadth, namedDots } from "./dots.js";
 import { numbersOf } from "./moved.js";
 import { anglesOf, placesOf, rowsAt, seatsOf, whole, withoutGaps } from "./places.js";
 import { row } from "./on-card.js";
 import { product, rowOf, rowsOf, still, transformAt } from "./recipe.js";
-import { listOf } from "./shapes.js";
+import { sizesOf } from "./shapes.js";
 
 const { hypot } = Math, most = 10_000;
 export const wide = 14, asleep = 13;
@@ -27,7 +27,7 @@ function tablesOf(thing) {
   const own = isMesh(base) ? [[base, ["position"]]] : base.links ? [[placesOf(base.points), ["position"]], [base.links, ["from", "to"]]] : [[placesOf(base), Object.keys(whole)]];
   return [...own, ...recipe?.onCard ? [[recipe.laid.table, ["spots"]]] : []];
 }
-const lent = memo(things => listOf(things).filter(Boolean).flatMap(tablesOf).flatMap(([table, names]) => names.map(name => columnOf(table, name))).filter(column => column.desk));
+const lent = memo(things => things.filter(Boolean).flatMap(tablesOf).flatMap(([table, names]) => names.map(name => columnOf(table, name))).filter(column => column.desk));
 export function onCard(things) {
   const columns = lent(things);
   columns.forEach(column => column.fetch());
@@ -60,8 +60,8 @@ function settle(rows, at, start, stretch, i) {
   }));
 }
 
-export const gathered = memo(given => {
-  const things = listOf(given), parts = things.map(thing => thing ? partOf(thing) : empty), count = parts.reduce((sum, part) => sum + part.count, 0);
+export const gathered = memo(things => {
+  const parts = things.map(thing => thing ? partOf(thing) : empty), count = parts.reduce((sum, part) => sum + part.count, 0);
   atMost(count, most, "objects");
   const start = new Float64Array(7 * count), stretch = new Float64Array(9 * count), form = new Float64Array(count), id = new Float64Array(count).fill(-1);
   const scale = new Float64Array(3 * count), color = new Float64Array(4 * count), opacity = new Float64Array(count), forms = new Map(), seats = [];
@@ -150,11 +150,16 @@ export function placed({ things, parts, count, seats, order, asked, looks }, bod
     if (!thing) return null;
     const { dots, copied } = parts[i], from = first, { placement, rig, ...rest } = thing.geometry ? thing : { geometry: thing };
     first += parts[i].count;
-    if (dots) return { ...rest, geometry: onlyDots(seats[i].length === order.length ? places : rowsAt(table, seats[i])) };
+    if (dots) return { ...rest, geometry: namedDots(seats[i].length === order.length ? places : rowsAt(table, seats[i])) };
     const own = all.subarray(row * from, row * first);
     return copied ? { ...rest, geometry: copiesAt(rest.geometry, own) } : { ...rest, placement: transformAt(own, 0) };
   });
   return { objects, places };
 }
 
-export const unmoved = given => listOf(given).map(thing => !thing || thing.geometry ? thing : { geometry: thing });
+export const unmoved = things => things.map(thing => !thing || thing.geometry ? thing : { geometry: thing });
+
+export function tally(rows, { parts }) {
+  let at = 0;
+  return sizesOf(rows).map(size => parts.slice(at, at += size).reduce((sum, { count }) => sum + count, 0));
+}

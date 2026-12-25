@@ -1,6 +1,6 @@
 import { gp, instruments, rangeOf, ui, vectors } from "@gemma/core";
-import { data, markup, once, transform } from "./drawing.js";
-import { flatten } from "./knots.js";
+import { data, markup, once } from "./drawing.js";
+import { flatten, mapped } from "./knots.js";
 
 export const pitch = 22;
 export const scaleHeight = 25;
@@ -62,7 +62,7 @@ export function clip(points, { width, height }, closed = false) {
 
 export function outline({ draw }, path, { matrix }, size, color, { trace = false } = {}) {
   if (!path?.contours.length) return;
-  const shown = transform(path, matrix), knots = shown.contours.flatMap(contour => contour.knots);
+  const shown = mapped(path, matrix), knots = shown.contours.flatMap(contour => contour.knots);
   const fill = { fill: instruments.tint(color, -0.2) + "2e", nonzero: true };
   const stroke = trace ? { stroke: "#8a979b", strokeWidth: 1.3, round: true }
     : { stroke: instruments.tint(color, -0.5), strokeWidth: 2.2, round: true };
@@ -156,5 +156,5 @@ export function hairline({ draw }, path, { matrix }, { width, height }, { stroke
     return [[...x, width], [...y, height]].every(([low, high, size]) => low < size && high > 0 && high - low < 1e5);
   });
   if (!contours.length || contours.reduce((sum, { knots }) => sum + knots.length, 0) >= 2000) return;
-  draw.path(data(transform({ contours }, matrix)), { stroke, strokeWidth: 0.7, round: true, nonzero: true, ...paint });
+  draw.path(data(mapped({ contours }, matrix)), { stroke, strokeWidth: 0.7, round: true, nonzero: true, ...paint });
 }

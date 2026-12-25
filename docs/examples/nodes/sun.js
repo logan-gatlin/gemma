@@ -1,5 +1,5 @@
 import { color, gp, input, instruments, number, output, ui } from "@gemma/core";
-import { drawing, ellipse, markup, polyline, rgba } from "@gemma/graphics";
+import { drawing, ellipse, markup, polyline, together } from "@gemma/graphics";
 
 const width = 264, height = 150;
 
@@ -11,20 +11,16 @@ function rays(count, near, far) {
 }
 
 function sun(size, count, shine) {
-  const [r, g, b, a] = rgba(shine);
   const disc = {
-    path: { contours: [ellipse({ width: size, height: size })] },
+    path: ellipse({ width: size, height: size }),
     fill: {
       gradient: "Radial", from: [0, 0], to: [size / 2, 0],
-      stops: [[0, 1, 1, 0.8, 1], [1, r, g, b, a]],
+      stops: [[0, 1, 1, 0.8], [1, ...shine]],
     },
   };
   const beams = {
-    path: { contours: rays(count, 0.65 * size, 0.95 * size) },
-    stroke: {
-      paint: [r, g, b, a], width: size / 14,
-      dash: [], offset: 0, cap: "Round", join: "Round",
-    },
+    path: together(rays(count, 0.65 * size, 0.95 * size)),
+    stroke: { paint: shine, width: size / 14, cap: "Round" },
   };
   return { layers: [beams, disc] };
 }

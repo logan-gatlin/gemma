@@ -1,6 +1,7 @@
 import { clamp, gp, instruments, memo, rangeOf, readBuffer, ui, vectors } from "@gemma/core";
-import { bounds, flatten, markup, transform } from "@gemma/graphics";
+import { bounds, flatten, markup } from "@gemma/graphics";
 import { pin as peg } from "@gemma/graphics/board.js";
+import { repaint } from "@gemma/graphics/drawing.js";
 import { along, distance, inverse, locate, plan, pose } from "./attachment.js";
 import { cut } from "./clipping.js";
 import { behind, lookAround, orbit, shade } from "./orbit.js";
@@ -98,7 +99,7 @@ function bend(drawing, [w, h], nodes, shown) {
     const middle = [(left + right) / 2, (bottom + top) / 2], o = place(middle);
     const [x, y] = [0, 1].map(k => place(middle.map((n, i) => n + (i === k ? cell[k] / 4 : 0))).map((n, i) => (n - o[i]) / (cell[k] / 4)));
     const map = [...x, ...y, ...plus(plus(o, x, -middle[0]), y, -middle[1])];
-    return [{ path: { contours }, fill: transform({ layers: [{ path: { contours: [] }, fill }] }, map).layers[0].fill }];
+    return [{ path: { contours }, fill: repaint(fill, map) }];
   }) };
 }
 

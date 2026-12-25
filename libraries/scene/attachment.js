@@ -1,6 +1,6 @@
 import { array, clamp, memo, number, struct, transforms, vector, vectors } from "@gemma/core";
-import { bounds, dash, drawing, joined, outline, transform } from "@gemma/graphics";
-import { chain, still } from "@gemma/graphics/drawing.js";
+import { bounds, dash, drawing, layersOf, outline } from "@gemma/graphics";
+import { chain, mapped, repaint, still } from "@gemma/graphics/drawing.js";
 import { area, beside, crop, cut, flipped, line, off } from "./clipping.js";
 import { surfacePoints } from "./surface.js";
 
@@ -170,8 +170,8 @@ export function pose(mesh, spot, angle) {
 const fills = memo(drawing => {
   const known = new Map();
   return fine => {
-    if (!known.has(fine)) known.set(fine, drawing.layers.flatMap(({ path: given, fill, stroke }) => {
-      const path = joined(given), inside = { contours: path.contours.filter(contour => contour.closed) };
+    if (!known.has(fine)) known.set(fine, layersOf(drawing).flatMap(({ path, fill, stroke }) => {
+      const inside = { contours: path.contours.filter(contour => contour.closed) };
       const covered = stroke?.width > 0 ? outline(dash(path, stroke.dash, stroke.offset), stroke, fine) : { contours: [] };
       return [[inside, fill], [covered, stroke?.paint]].flatMap(([path, fill]) => {
         const box = fill && bounds(path);
@@ -256,9 +256,8 @@ export function spread(faces, drawings, spot, { angle, scale }) {
         return !side || corners.some(corner => off(side, corner) > 0);
       }));
       if (!near.length) return [];
-      const { path, fill } = transform({ layers: [layer] }, total).layers[0], whole = joined(path);
-      const contours = near.flatMap(shape => cut(whole.contours, shape, slack));
-      return contours.length ? [{ face, order, fill, contours, map: total }] : [];
+      const whole = mapped(layer.path, total), contours = near.flatMap(shape => cut(whole.contours, shape, slack));
+      return contours.length ? [{ face, order, fill: repaint(layer.fill, total), contours, map: total }] : [];
     });
   });
 }
@@ -267,11 +266,11 @@ export function gather(cuts, places) {
   const layers = [];
   for (const { face, order, fill, contours, map } of cuts.toSorted((a, b) => a.order - b.order)) {
     const place = places?.[face], whole = place ? chain(place, map) : map, size = hypot(...whole.slice(0, 4));
-    const layer = { path: { contours }, fill }, moved = place ? transform({ layers: [layer] }, place).layers[0] : layer;
+    const own = place ? mapped({ contours }, place).contours : contours;
     const same = layers.findLast(other => other.order === order &&
       (Array.isArray(fill) || other.whole.every((n, i) => abs(n - whole[i]) <= 1e-6 * (i < 4 ? size : 1 + abs(n)))));
-    if (same) same.layer.path.contours.push(...joined(moved.path).contours);
-    else layers.push({ order, whole, layer: { ...moved, path: { contours: [...joined(moved.path).contours] } } });
+    if (same) same.layer.path.contours.push(...own);
+    else layers.push({ order, whole, layer: { path: { contours: [...own] }, fill: place ? repaint(fill, place) : fill } });
   }
   return layers.map(({ layer }) => layer);
 }

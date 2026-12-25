@@ -85,7 +85,7 @@
                               },
                               "index": {
                                 "node": "pick-object",
-                                "port": "object",
+                                "port": "item",
                                 "config": {"position": [20, -5]},
                                 "inputs": {
                                   "camera": {

@@ -277,6 +277,13 @@ export default (api) => {
     return spec === "sound" ? isSound(value) : typeof value === spec && (spec !== "number" || Number.isFinite(value));
   }
 
+  function alike(spec, value) {
+    if (typeof spec === "string") return spec === "any";
+    if (spec.union) return spec.union.some(member => alike(member, value));
+    const length = spec.tuple?.length ?? spec.length;
+    return Array.isArray(value) ? !!(spec.items || spec.tuple) && (typeof length !== "number" || length === value.length) : !!spec.fields;
+  }
+
   const types = new Map(), known = new WeakMap(), trimmed = new WeakMap(), lasting = Symbol("lasting");
   const scalars = new WeakMap();
   function common(spec) {
@@ -314,14 +321,20 @@ export default (api) => {
       const last = known.get(value), less = wide && trimmed.get(value);
       if (spec.union.some(member => member === last || matches(member, value) || Object.hasOwn(member, "literal") && member.literal === value)) return value;
       if (less && spec.union.some(member => member.fields === less.fields)) return less.checked;
+      const near = value && typeof value === "object" && !whole(value) ? spec.union.filter(member => alike(member, value)) : [];
+      if (near.length === 1) return checkedValue(near[0], value, path, wide);
       const failures = [];
       for (const member of spec.union) {
         try {
           return checkedValue(member, value, path, wide);
         } catch (error) {
           if (!(error instanceof TypeError)) throw error;
-          failures.push(error.message);
+          failures.push(error.message.replace(path + ": ", ""));
         }
+      }
+      if (spec.union.every(member => Object.hasOwn(member, "literal"))) {
+        const words = spec.union.map(member => JSON.stringify(member.literal)), last = words.pop();
+        fail(path, `expected ${words.length ? words.join(", ") + " or " : ""}${last}, got ${value === null ? "nothing" : typeof value === "object" ? "object" : JSON.stringify(value)}`);
       }
       fail(path, "no union member matched (" + failures.join(" | ") + ")");
     }

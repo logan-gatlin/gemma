@@ -23,7 +23,7 @@ const TOOLS: &str = r#"
     import { surfaceOf } from "ROOT/libraries/scene/primitives.js";
     import pinned from "PINNED";
     import { at, locate, pieces, plan, pose, spread } from "ROOT/libraries/scene/attachment.js";
-    import { chain, still } from "ROOT/libraries/graphics/drawing.js";
+    import { chain, mapped, still } from "ROOT/libraries/graphics/drawing.js";
     import { pixels } from "ROOT/libraries/graphics/picture.js";
     import { net, unfold } from "ROOT/libraries/scene/unfolding.js";
     const { abs, floor, hypot, max, min } = Math;
@@ -36,8 +36,8 @@ const TOOLS: &str = r#"
     const far = (a, b) => hypot(...a.map((n, i) => n - b[i]));
     const dot = (a, b) => a.reduce((sum, n, i) => sum + n * b[i], 0);
     const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
-    const fill = (contours, paint = [1, 0, 0, 1]) => ({ layers: [{ path: { contours }, fill: paint }] });
-    const disc = r => fill([d.ellipse({ width: 2 * r, height: 2 * r })]), mirrored = path => d.transform(path, [-1, 0, 0, 1, 0, 0]);
+    const fill = (path, paint = [1, 0, 0, 1]) => ({ layers: [{ path, fill: paint }] });
+    const disc = r => fill(d.ellipse({ width: 2 * r, height: 2 * r })), mirrored = path => mapped(path, [-1, 0, 0, 1, 0, 0]);
     const rings = ({ drawing }) => d.flatten(drawing.layers[0].path, 1e-6).map(({ points }) => points);
     const area = rings => rings.flatMap(points => points.map(([x, y], i) => {
         const [px, py] = points.at(i - 1);
@@ -143,7 +143,7 @@ async fn of_two_ways_around_a_corner_the_shorter_one_has_the_artwork() {
                     visit(joint.face, chain(joint.map, map), [...seen, joint.face]);
             };
             visit(spot.face, still, [spot.face]);
-            const way = round % 2 ? 1 : -1, art = way > 0 ? disc(r) : fill(mirrored(disc(r).layers[0].path).contours);
+            const way = round % 2 ? 1 : -1, art = way > 0 ? disc(r) : fill(mirrored(disc(r).layers[0].path));
             const parts = attach(faces, art, pin, { angle: random(0, 360) }), known = new Map(parts.map(piece => [piece.face, rings(piece)]));
             pieced = max(pieced, parts.length);
             for (let i = 0; i < 300; i++) {
@@ -165,13 +165,13 @@ async fn of_two_ways_around_a_corner_the_shorter_one_has_the_artwork() {
 async fn paper_shows_the_artwork_as_if_it_was_drawn_there() {
     let result = library(
         r#"
-        const circle = r => d.ellipse({ width: 2 * r, height: 2 * r }), hole = r => mirrored({ contours: [circle(r)] }).contours[0];
+        const circle = r => d.ellipse({ width: 2 * r, height: 2 * r }), hole = r => mirrored(circle(r));
         const gradient = { gradient: "Linear", from: [-40, 0], to: [40, 0], stops: [[0, 1, 0.4, 0.2, 1], [1, 0.1, 0.2, 0.9, 1]] };
         const art = [
-            { layers: [{ path: { contours: [circle(40), hole(16)] }, fill: gradient }] },
-            { layers: [{ path: { contours: [d.polygon({ width: 60, height: 60, sides: 3 })] }, fill: [0, 0.6, 0.3, 0.5],
+            { layers: [{ path: d.together([circle(40), hole(16)]), fill: gradient }] },
+            { layers: [{ path: d.polygon({ width: 60, height: 60, sides: 3 }), fill: [0, 0.6, 0.3, 0.5],
                 stroke: { paint: [0, 0, 0, 1], width: 5, offset: 3, dash: [14, 9], cap: "Round", join: "Round" } },
-                { path: { contours: [d.polyline([[-28, -20], [-28, 26], [20, 26]])] }, fill: [1, 0, 1, 1],
+                { path: d.polyline([[-28, -20], [-28, 26], [20, 26]]), fill: [1, 0, 1, 1],
                 stroke: { paint: [0.2, 0.2, 0.9, 1], width: 4, offset: 0, dash: [], cap: "Flat", join: "Sharp" } }] },
         ];
         const { faces } = solid(), unit = 100, size = { width: 400, height: 300, scale: 1 };
@@ -185,7 +185,7 @@ async fn paper_shows_the_artwork_as_if_it_was_drawn_there() {
         for (const [u, v, angle, scale] of [[0.5, 0.5, 0, 1], [1, 0.5, 33, 1], [1.9, 0.45, 200, 1], [0.05, 0.55, 90, 1], [3, 0.5, 0, 1], [2.8, 0.5, 33, 1], [3.1, 0.52, -80, 0.8], [-1.05, 0.5, 10, 1.1], [1.1, 0.5, 20, -0.9]]) {
             const cuts = spread(faces, art, locate(faces, { face: 0, u, v }), { angle, scale: scale / unit });
             const paper = look([net(faces, cuts, { unit, bare: true })]), { x, y } = transforms.from({ rotation: angle, scale });
-            const direct = look(art.flatMap(one => [-400, 0, 400].map(shift => d.transform(one, [...x, ...y, (u - 1) * unit + shift, (v - 0.5) * unit]))));
+            const direct = look(art.flatMap(one => [-400, 0, 400].map(shift => d.transformed(one, { x, y, origin: [(u - 1) * unit + shift, (v - 0.5) * unit] }))));
             let most = 0, sum = 0;
             for (let i = 0; i < paper.length; i++) {
                 const off = abs(paper[i] - direct[i]);
@@ -233,7 +233,7 @@ async fn a_fold_leaves_a_dot_whole_on_paper_and_a_cut_parts_it() {
             return { size: [right - left, top - bottom].map(n => n / unit), dashes };
         });
         const dot = spread(faces, [disc(0.2)], locate(faces, { face: 0, u: 0.5, v: 0.5 }), { angle: 0, scale: 1 });
-        const order = net(faces, dot, { unit: 100 }).layers.map(({ fill, stroke }) => stroke ? stroke.dash.length ? "fold" : "cut" : fill[1] ? "paper" : "dot");
+        const order = net(faces, dot, { unit: 100 }).layers.map(({ fill, stroke }) => stroke ? stroke.dash ? "fold" : "cut" : fill[1] ? "paper" : "dot");
         return { whole, parted: parted.length, folds: folds.length, outlines: outlines.map(points => [points.length, area([points])]), size, sheets, order, gap, lost };"#,
     )
     .await;

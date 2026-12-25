@@ -11,12 +11,12 @@ async fn library(code: &str) -> Value {
         r#"
         import * as index from "{folder}/index.js";
         import {{ clip }} from "{folder}/board.js";
-        import {{ data }} from "{folder}/drawing.js";
-        import {{ nearest }} from "{folder}/knots.js";
+        import {{ data, mapped }} from "{folder}/drawing.js";
+        import * as knots from "{folder}/knots.js";
         import {{ pixels }} from "{folder}/picture.js";
         import {{ colorAt }} from "{folder}/stops.js";
         import {{ rings }} from "{folder}/stroke.js";
-        const d = {{ ...index, colorAt, data, nearest, pixels, rings }};
+        const d = {{ ...knots, ...index, colorAt, data, pixels, rings }};
         const {{ abs, hypot, max, min, round }} = Math;
         const area = path => d.flatten(path, 1e-4).reduce((sum, {{ points }}) =>
             sum + points.reduce((part, [x, y], i) => {{
@@ -69,19 +69,19 @@ async fn a_path_is_plain_data_with_handles_measured_from_the_knots() {
         r#"
         const arch = { closed: false, knots: [d.knot([0, 0], [9, 9], [0, 100]), d.knot([100, 0], [0, 100], [7, 7])] };
         const drop = { closed: true, knots: [d.knot([0, 0], [0, 40], [60, 0]), d.knot([80, 80])] };
-        const path = { contours: [arch, drop, d.polyline([]), d.polyline([[5, 5]]), d.polyline([[1, 2], [3, 4], [5, 0]], true)] };
+        const path = { contours: [arch, drop, d.corners([]), d.corners([[5, 5]]), d.corners([[1, 2], [3, 4], [5, 0]], true)] };
         const [left, right] = d.split(d.segments(arch)[0], 0.3), at = t => d.pointAt(d.segments(arch)[0], t);
         return {
             sides: path.contours.map(contour => d.segments(contour).length),
             first: d.segments(arch)[0],
-            back: d.join(d.segments(drop), true),
-            open: d.join(d.segments(arch)).knots,
+            back: d.contourOf(d.segments(drop), true),
+            open: d.contourOf(d.segments(arch)).knots,
             box: d.bounds(single(arch)),
-            nothing: [d.bounds(d.path && { contours: [] }), d.bounds(single(d.polyline([]))), d.bounds(single(d.polyline([[5, 5]])))],
+            nothing: [d.bounds(d.path && { contours: [] }), d.bounds(d.polyline([])), d.bounds(d.polyline([[5, 5]]))],
             halves: [d.pointAt(left, 0.5), d.pointAt(right, 0.5)],
             curve: [at(0.15), at(0.65)],
-            straight: d.pointAt(d.segments(d.polyline([[0, 0], [90, 30]]))[0], 1 / 3),
-            turned: d.transform(single(arch), [0, 1, -1, 0, 10, 20]).contours[0].knots[1],
+            straight: d.pointAt(d.segments(d.corners([[0, 0], [90, 30]]))[0], 1 / 3),
+            turned: d.transformed(single(arch), { x: [0, 1], y: [-1, 0], origin: [10, 20] }).contours[0].knots[1],
         };"#,
     )
     .await;
@@ -132,11 +132,11 @@ async fn a_path_is_plain_data_with_handles_measured_from_the_knots() {
 async fn a_measure_finds_places_and_pieces_by_distance() {
     let result = library(
         r#"
-        const line = d.measure(d.polyline([[0, 0], [300, 400]]));
-        const square = d.measure(d.rectangle({ width: 100, height: 100 }));
-        const circle = d.measure(d.ellipse({ width: 200, height: 200 }));
+        const line = d.ruler(d.corners([[0, 0], [300, 400]]));
+        const box = d.rectangle({ width: 100, height: 100 }).contours[0], square = d.ruler(box);
+        const circle = d.ruler(d.ellipse({ width: 200, height: 200 }).contours[0]);
         const uneven = { closed: false, knots: [d.knot([0, 0], [0, 0], [5, 60]), d.knot([200, 0], [-380, 90])] };
-        const ruler = d.measure(uneven), fine = d.flatten(single(uneven), 1e-6)[0].points;
+        const ruler = d.ruler(uneven), fine = d.flatten(single(uneven), 1e-6)[0].points;
         let far = 0, worst = 0;
         const chain = fine.map((p, i) => far += i ? hypot(p[0] - fine[i - 1][0], p[1] - fine[i - 1][1]) : 0);
         for (let i = 1; i < 200; i++) {
@@ -144,7 +144,7 @@ async fn a_measure_finds_places_and_pieces_by_distance() {
             const [x, y] = ruler.at(ruler.length * i / 200).position;
             worst = max(worst, hypot(...[x, y].map((value, axis) => value - fine[n - 1][axis] - t * (fine[n][axis] - fine[n - 1][axis]))));
         }
-        const length = contour => d.measure(contour).length;
+        const length = contour => d.ruler(contour).length;
         return {
             line: [line.length, line.at(250), line.at(-10).position, line.at(1e9).position],
             corner: [square.length, square.at(0), square.at(100), square.at(450), square.at(-350)],
@@ -155,10 +155,10 @@ async fn a_measure_finds_places_and_pieces_by_distance() {
             back: length(square.slice(-50, 50)),
             lap: length(square.slice(30, 1e6)),
             sum: [0, 1, 2, 3].reduce((sum, i) => sum + length(ruler.slice(ruler.length * i / 4, ruler.length * (i + 1) / 4)), 0) - ruler.length,
-            empty: [d.measure(d.polyline([])).at(0), d.measure(d.polyline([[1, 1]])).length],
-            dot: d.measure({ closed: true, knots: [d.knot([3, 4])] }).at(20),
-            near: d.nearest(d.rectangle({ width: 100, height: 100 }), [70, 10]),
-            nowhere: d.nearest(d.polyline([[1, 1]]), [0, 0]),
+            empty: [d.ruler(d.corners([])).at(0), d.ruler(d.corners([[1, 1]])).length],
+            dot: d.ruler({ closed: true, knots: [d.knot([3, 4])] }).at(20),
+            near: d.nearest(box, [70, 10]),
+            nowhere: d.nearest(d.corners([[1, 1]]), [0, 0]),
         };"#,
     )
     .await;
@@ -211,7 +211,7 @@ async fn every_shape_has_its_measures_and_runs_counterclockwise() {
     let result = library(
         r#"
         const shape = (kind, options) => {
-            const path = single(d[kind]({ width: 400, height: 300, position: [10, 20], ...options }));
+            const path = d[kind]({ width: 400, height: 300, position: [10, 20], ...options });
             return { area: area(path), box: d.bounds(path), closed: path.contours[0].closed, first: path.contours[0].knots[0].slice(0, 2) };
         };
         return {
@@ -223,8 +223,8 @@ async fn every_shape_has_its_measures_and_runs_counterclockwise() {
             ellipse: shape("ellipse"),
             hexagon: shape("polygon", { sides: 6 }),
             triangle: shape("polygon", { sides: 2.2 }),
-            many: d.polygon({ width: 10, height: 10, sides: 1e12 }).knots.length,
-            through: area(single(d.through([[100, 0], [0, 100], [-100, 0], [0, -100]], true))),
+            many: d.polygon({ width: 10, height: 10, sides: 1e12 }).contours[0].knots.length,
+            through: area(d.through([[100, 0], [0, 100], [-100, 0], [0, -100]], true)),
         };"#,
     )
     .await;
@@ -272,22 +272,22 @@ async fn a_stroke_covers_what_its_pen_covers() {
     let result = library(
         r#"
         const size = { width: 400, height: 400 };
-        const line = single(d.polyline([[-100, 0], [100, 0]]));
-        const angle = single(d.polyline([[-100, -100], [100, -100], [100, 100]]));
-        const sharp = single(d.polyline([[-100, 0], [100, 0], [-100, 10]]));
+        const line = d.polyline([[-100, 0], [100, 0]]);
+        const angle = d.polyline([[-100, -100], [100, -100], [100, 100]]);
+        const sharp = d.polyline([[-100, 0], [100, 0], [-100, 10]]);
         const area = (path, stroke, options = size) => covered(stroked(path, { width: 40, ...stroke }), options);
-        const square = d.pixels([stroked(single(d.rectangle({ width: 200, height: 200 })), { width: 40 })], size);
-        const eight = single(d.polyline([[-100, -100], [100, 100], [100, -100], [-100, 100]], true));
+        const square = d.pixels([stroked(d.rectangle({ width: 200, height: 200 }), { width: 40 })], size);
+        const eight = d.polyline([[-100, -100], [100, 100], [100, -100], [-100, 100]], true);
         const tones = new Set(d.pixels([stroked(eight, { width: 40, paint: [0, 0, 0, 0.5], join: "Round" })], size).filter((_, i) => i % 4 === 3));
         const edge = d.outline(line, { width: 40, cap: "Square", join: "Sharp" });
         return {
             caps: ["Flat", "Square", "Round"].map(cap => area(line, { cap })),
             joins: ["Sharp", "Cut", "Round"].map(join => area(angle, { join })),
             limit: area(sharp, { join: "Sharp" }) - area(sharp, { join: "Cut" }),
-            ring: [area(single(d.rectangle({ width: 200, height: 200 }))), pixel(square, 400, 200, 200), pixel(square, 400, 100, 200)],
-            circle: area(single(d.ellipse({ width: 200, height: 200 }))),
+            ring: [area(d.rectangle({ width: 200, height: 200 })), pixel(square, 400, 200, 200), pixel(square, 400, 100, 200)],
+            circle: area(d.ellipse({ width: 200, height: 200 })),
             twice: area(line, {}, { width: 800, height: 800, scale: 2 }),
-            dot: ["Flat", "Square", "Round"].map(cap => area(single(d.polyline([[0, 0]])), { cap })),
+            dot: ["Flat", "Square", "Round"].map(cap => area(d.polyline([[0, 0]]), { cap })),
             thin: area(line, { width: 0.1 }),
             none: [area(line, { width: 0 }), area(line, { width: -5 })],
             middle: pixel(d.pixels([stroked(eight, { width: 40, paint: [0, 0, 0, 0.5] })], size), 400, 200, 200),
@@ -336,7 +336,7 @@ async fn an_image_shows_every_place_that_a_pen_passes_and_no_other() {
         const contour = () => pick([
             () => d.polyline(places(), pick([true, false])),
             () => d.through(places(), pick([true, false])),
-            () => ({ closed: pick([true, false]), knots: places().map(point => d.knot(point, place(), place())) }),
+            () => single({ closed: pick([true, false]), knots: places().map(point => d.knot(point, place(), place())) }),
             () => d.ellipse(box()), () => d.rectangle(box()), () => d.polyline([place()]),
         ])();
         const cross = ([ax, ay], [bx, by]) => ax * by - ay * bx, dot = ([ax, ay], [bx, by]) => ax * bx + ay * by;
@@ -365,7 +365,7 @@ async fn an_image_shows_every_place_that_a_pen_passes_and_no_other() {
         const wrong = [];
         let painted = 0;
         for (let round = 0; round < 80; round++) {
-            const path = { contours: Array.from({ length: pick([1, 1, 2]) }, contour) };
+            const path = d.together(Array.from({ length: pick([1, 1, 2]) }, contour));
             const style = { width: pick([1, 4, 16]) * random(0.5, 1.5), cap: pick(["Flat", "Round", "Square"]), join: pick(["Sharp", "Round", "Cut"]),
                 dash: pick([[], [], [5, 3], [0, 4], [2]]), offset: random(-5, 20) };
             const lines = d.dash(path, style.dash, style.offset).contours, pens = lines.map(line => pen(line, style)), h = style.width / 2;
@@ -415,7 +415,7 @@ async fn an_edge_that_crosses_several_others_in_one_row_keeps_its_place() {
         r#"
         const options = { width: 40, height: 3, center: [20, -1.5] };
         const row = (...shapes) => {
-            const bytes = d.pixels([filled({ contours: shapes.map(points => d.polyline(points, true)) })], options);
+            const bytes = d.pixels([filled(d.together(shapes.map(points => d.polyline(points, true))))], options);
             return Array.from({ length: 40 }, (_, x) => bytes[4 * (40 + x) + 3] / 255);
         };
         const box = (left, right) => [[left, 0], [left, -3], [right, -3], [right, 0]];
@@ -460,12 +460,12 @@ async fn the_box_of_a_drawing_has_room_for_all_of_its_paint() {
             return box;
         };
         const paths = {
-            diamond: single(d.polyline([[100, 0], [0, 100], [-100, 0], [0, -100]], true)),
-            line: single(d.polyline([[-80, -80], [70, 70]])),
-            sharp: single(d.polyline([[-100, 0], [30, 0], [-100, 45]])),
-            bend: single(d.through([[-120, -60], [-40, 90], [50, -90], [120, 60]])),
-            circle: single(d.ellipse({ width: 200, height: 140 })),
-            dot: single(d.polyline([[10, 20]])),
+            diamond: d.polyline([[100, 0], [0, 100], [-100, 0], [0, -100]], true),
+            line: d.polyline([[-80, -80], [70, 70]]),
+            sharp: d.polyline([[-100, 0], [30, 0], [-100, 45]]),
+            bend: d.through([[-120, -60], [-40, 90], [50, -90], [120, 60]]),
+            circle: d.ellipse({ width: 200, height: 140 }),
+            dot: d.polyline([[10, 20]]),
         };
         const styles = [20, 90].flatMap(width => ["Flat", "Round", "Square"].flatMap(cap =>
             ["Sharp", "Round", "Cut"].map(join => ({ width, cap, join }))));
@@ -504,7 +504,7 @@ async fn the_box_of_a_drawing_has_room_for_all_of_its_paint() {
 async fn dashes_keep_their_place_and_go_round_the_start_of_an_outline() {
     let result = library(
         r#"
-        const line = single(d.polyline([[0, 0], [100, 0]])), square = single(d.rectangle({ width: 100, height: 100 }));
+        const line = d.polyline([[0, 0], [100, 0]]), square = d.rectangle({ width: 100, height: 100 });
         const along = (pattern, offset) => d.dash(line, pattern, offset).contours.map(({ knots }) => [knots[0][0], knots.at(-1)[0]]);
         const size = { width: 300, height: 100, center: [100, 0] };
         const dots = d.pixels([stroked(line, { width: 20, dash: [0, 40], cap: "Round" })], size);
@@ -516,8 +516,8 @@ async fn dashes_keep_their_place_and_go_round_the_start_of_an_outline() {
             odd: along([30], 0),
             solid: [d.dash(line, [], 5) === line, d.dash(line, [30, 0], 5) === line, d.dash(line, [10, -5], 0) === line, d.dash(line, [30], 0) === line],
             dots: [0, 20, 40, 60, 80].map(x => pixel(dots, 300, 50 + x, 50)[3]),
-            round: d.dash(square, [30, 20], -15).contours.map(({ closed, knots }) => [closed, knots.length, d.measure({ closed, knots }).length]),
-            two: d.dash({ contours: [...line.contours, ...line.contours] }, [60, 60], 0).contours.length,
+            round: d.dash(square, [30, 20], -15).contours.map(({ closed, knots }) => [closed, knots.length, d.ruler({ closed, knots }).length]),
+            two: d.dash(d.together([line, line]), [60, 60], 0).contours.length,
             unending: d.dash(square, [500, 20], 0).contours[0] === square.contours[0],
             fine: d.dash(line, [1e-7, 1e-7], 0).contours[0] === line.contours[0],
             negative: d.dash(line, [10, -5]) === line,
@@ -552,21 +552,21 @@ async fn colors_mix_by_opacity_and_follow_a_moved_drawing() {
     let result = library(
         r#"
         const red = [1, 0, 0, 1], blue = [0, 0, 1, 1], clear = [0, 1, 0, 0];
-        const square = single(d.rectangle({ width: 100, height: 100 })), size = { width: 100, height: 100 };
+        const square = d.rectangle({ width: 100, height: 100 }), size = { width: 100, height: 100 };
         const linear = { gradient: "Linear", from: [-50, 0], to: [50, 0], stops: [[0, ...red], [1, ...blue]] };
         const across = d.pixels([filled(square, linear)], size);
         const short = d.pixels([filled(square, { ...linear, from: [-20, 0], to: [20, 0] })], size);
         const radial = d.pixels([filled(square, { gradient: "Radial", from: [0, 0], to: [0, 40], stops: [[0, ...red], [0.5, ...blue], [1, ...clear]] })], size);
         const fade = d.pixels([filled(square, { ...linear, stops: [[0, ...red], [1, ...clear]] })], size);
-        const path = single(d.ellipse({ width: 60, height: 40 }));
+        const path = d.ellipse({ width: 60, height: 40 });
         const drawing = { layers: [{
             path, fill: { ...linear, from: [-30, -20], to: [10, 20] },
             stroke: { ...plain, width: 6, dash: [9, 5], offset: 2, paint: { gradient: "Radial", from: [0, 5], to: [30, 5], stops: linear.stops } },
         }] };
         const large = { width: 200, height: 200 }, a = d.pixels([drawing], { ...large, scale: 2 });
-        const b = d.pixels([d.transform(drawing, [2, 0, 0, 2, 0, 0])], large), c = d.pixels([d.transform(drawing, [2, 0, 0, 2, 30, -40])], { ...large, center: [30, -40] });
+        const b = d.pixels([mapped(drawing, [2, 0, 0, 2, 0, 0])], large), c = d.pixels([mapped(drawing, [2, 0, 0, 2, 30, -40])], { ...large, center: [30, -40] });
         const worst = other => a.reduce((most, n, i) => max(most, abs(n - other[i])), 0);
-        const slant = [1.2, 0.3, 0.5, 0.8, 0, 0], slanted = d.pixels([d.transform(filled(square, linear), slant)], { width: 200, height: 200 });
+        const slant = [1.2, 0.3, 0.5, 0.8, 0, 0], slanted = d.pixels([mapped(filled(square, linear), slant)], { width: 200, height: 200 });
         const [px, py] = [20, 30], [qx, qy] = [slant[0] * px + slant[2] * py, slant[1] * px + slant[3] * py];
         return {
             across: [0, 49, 99].map(x => pixel(across, 100, x, 50)),
@@ -576,7 +576,7 @@ async fn colors_mix_by_opacity_and_follow_a_moved_drawing() {
             at: [d.colorAt(linear.stops, -1), d.colorAt(linear.stops, 0.25), d.colorAt(linear.stops, 2), d.colorAt([], 0.5), d.colorAt([[0, ...red], [0.5, ...red], [0.5, ...blue], [1, ...blue]], 0.5)],
             moved: [worst(b), worst(c)],
             slanted: [pixel(slanted, 200, 100 + round(qx), 100 - round(qy)), pixel(across, 100, 50 + px, 50 - py)],
-            box: [d.bounds(drawing), d.bounds({ layers: [{ path }] }), d.bounds(d.transform(drawing, [2, 0, 0, 2, 0, 0]))],
+            box: [d.bounds(drawing), d.bounds({ layers: [{ path }] }), d.bounds(mapped(drawing, [2, 0, 0, 2, 0, 0]))],
         };"#,
     )
     .await;
@@ -633,25 +633,25 @@ async fn pictures_agree_with_another_renderer_and_with_the_face_of_a_node() {
         r#"
         const size = { width: 160, height: 120 };
         const curve = single({ closed: false, knots: [d.knot([-60, -30], [0, 0], [20, 90]), d.knot([0, 0], [-10, 40], [10, -40]), d.knot([60, 30], [-20, -90])] });
-        const star = single(d.polyline([[0, 50], [30, -40], [-48, 16], [48, 16], [-30, -40]], true));
-        const donut = { contours: [d.ellipse({ width: 100, height: 100 }), ...d.transform(single(d.ellipse({ width: 50, height: 60 })), [-1, 0, 0, 1, 0, 0]).contours] };
+        const star = d.polyline([[0, 50], [30, -40], [-48, 16], [48, 16], [-30, -40]], true);
+        const donut = d.together([d.ellipse({ width: 100, height: 100 }), mapped(d.ellipse({ width: 50, height: 60 }), [-1, 0, 0, 1, 0, 0])]);
         const fade = { gradient: "Linear", from: [-50, -20], to: [40, 30], stops: [[0, 1, 0.5, 0, 1], [0.4, 0.2, 0.9, 0.4, 0.6], [1, 0.1, 0.2, 1, 0]] };
         const glow = { gradient: "Radial", from: [-10, 10], to: [40, 10], stops: [[0, 1, 1, 1, 1], [1, 0.3, 0, 0.5, 1]] };
         const drawings = {
             star: filled(star, [0.9, 0.2, 0.3, 1]),
             donut: filled(donut, fade),
-            glow: filled(single(d.polygon({ width: 110, height: 100, sides: 5, cornerRadius: 14 })), glow),
+            glow: filled(d.polygon({ width: 110, height: 100, sides: 5, cornerRadius: 14 }), glow),
             curve: stroked(curve, { width: 9, paint: [0.1, 0.3, 0.8, 0.7], cap: "Round" }),
             joins: stroked(star, { width: 6, join: "Sharp" }),
-            bevel: stroked(single(d.rectangle({ width: 90, height: 60 })), { width: 20, join: "Cut", paint: glow }),
-            dashes: stroked(single(d.polyline([[-70, -20], [70, -20], [70, 40]])), { width: 8, dash: [18, 12], offset: 5 }),
-            dots: stroked({ contours: [d.polyline([[-40, 10]]), d.polyline([[30, -20], [30, -20]]), d.polyline([[-60, -40], [60, -40]])] },
+            bevel: stroked(d.rectangle({ width: 90, height: 60 }), { width: 20, join: "Cut", paint: glow }),
+            dashes: stroked(d.polyline([[-70, -20], [70, -20], [70, 40]]), { width: 8, dash: [18, 12], offset: 5 }),
+            dots: stroked(d.together([d.polyline([[-40, 10]]), d.polyline([[30, -20], [30, -20]]), d.polyline([[-60, -40], [60, -40]])]),
                 { width: 24, cap: "Round", dash: [4, 40], offset: 20, paint: [0.2, 0.4, 0.9, 0.5] }),
             square: stroked(single({ closed: true, knots: [d.knot([10, 5])] }), { width: 30, cap: "Square", paint: glow }),
-            tight: stroked({ contours: [d.ellipse({ position: [-40, 0], width: 14, height: 14 }),
-                { closed: false, knots: [d.knot([20, -30], [0, 0], [10, 90]), d.knot([50, -30], [-10, 90])] }] }, { width: 44, paint: fade }),
-            long: stroked(single(d.polyline(Array.from({ length: 700 }, (_, i) => [i / 5 - 70, 40 * Math.sin(i / 50)]))), { width: 7, join: "Round", cap: "Round" }),
-            zigzag: stroked(single(d.polyline(Array.from({ length: 600 }, (_, i) => [i / 5 - 60, i % 40 < 20 ? 2 * (i % 40) - 20 : 60 - 2 * (i % 40)]))), { width: 5, paint: glow }),
+            tight: stroked(d.together([d.ellipse({ position: [-40, 0], width: 14, height: 14 }),
+                single({ closed: false, knots: [d.knot([20, -30], [0, 0], [10, 90]), d.knot([50, -30], [-10, 90])] })]), { width: 44, paint: fade }),
+            long: stroked(d.polyline(Array.from({ length: 700 }, (_, i) => [i / 5 - 70, 40 * Math.sin(i / 50)])), { width: 7, join: "Round", cap: "Round" }),
+            zigzag: stroked(d.polyline(Array.from({ length: 600 }, (_, i) => [i / 5 - 60, i % 40 < 20 ? 2 * (i % 40) - 20 : 60 - 2 * (i % 40)])), { width: 5, paint: glow }),
         };
         return Object.fromEntries(Object.entries(drawings).map(([name, drawing]) => [name, {
             svg: `<svg xmlns="http://www.w3.org/2000/svg" width="160" height="120">${d.markup(drawing, size)}</svg>`,
@@ -706,7 +706,7 @@ async fn a_face_never_shows_the_outline_of_another_path_or_pen() {
 
         const wave = end => ({ contours: [0, 1].map(row => ({ closed: true, knots: Array.from({ length: 260 }, (_, i) =>
             [i + (row && i === 259 ? end : 0), 20 * row + 9 * Math.sin(i), 1, 0, -1, 0]) })) });
-        const paths = [wave(0), wave(1), { contours: wave(0).contours.slice(1) }, { contours: [d.rectangle({ width: 90, height: 60 })] }];
+        const paths = [wave(0), wave(1), { contours: wave(0).contours.slice(1) }, d.rectangle({ width: 90, height: 60 })];
         const pens = [pen, { ...pen, width: 4 }, { ...pen, cap: "Flat" }, { ...pen, join: "Cut" }, { ...pen, dash: [12, 8] },
             { ...pen, offset: 3 }, { ...pen, dash: [] }, { ...pen, paint: fade(50) }];
         const right = Map.groupBy([0.2, 2].flatMap(scale => paths.flatMap(path => pens.slice(scale < 1 ? -4 : 0).map(stroke => ({ scale, path, stroke })))), style => wanted(style.path, style));
@@ -778,19 +778,19 @@ async fn odd_values_still_give_a_picture() {
             wide: d.ellipse({ width: 1e9, height: 1e-9 }),
             tiny: d.ellipse({ width: 1e-300, height: 1e-300 }),
             distant: d.polyline([[far, far], [-far, far], [0, 1]], true),
-            curled: { closed: true, knots: [d.knot([0, 0], [far, -far], [-far, far]), d.knot([1, 1], [5, 5], [1e-300, 0])] },
-            loop: { closed: true, knots: [d.knot([0, 0], [-20, 30], [20, 30])] },
+            curled: single({ closed: true, knots: [d.knot([0, 0], [far, -far], [-far, far]), d.knot([1, 1], [5, 5], [1e-300, 0])] }),
+            loop: single({ closed: true, knots: [d.knot([0, 0], [-20, 30], [20, 30])] }),
             twins: d.polyline([[3, 3], [3, 3], [3, 3]], true),
             back: d.polyline([[0, 0], [10, 0], [0, 0]]),
             point: d.polyline([[0, 0]], true),
             empty: d.polyline([]),
         };
         const tones = {};
-        for (const [name, contour] of Object.entries(paths))
+        for (const [name, path] of Object.entries(paths))
             for (const [i, width] of [1e-300, 1, far, most].entries())
                 for (const [k, [cap, join, dash]] of [["Flat", "Sharp", []], ["Round", "Round", [0, 1e-3]], ["Square", "Cut", [far, far]], ["Flat", "Round", [1e-300, 1e-300]]].entries()) {
                     if (name === "loop" && width > 1) continue;
-                    const drawing = { layers: [{ path: single(contour), fill: [1, 0, 0, 1], stroke: { ...plain, width, cap, join, dash } }] };
+                    const drawing = { layers: [{ path, fill: [1, 0, 0, 1], stroke: { ...plain, width, cap, join, dash } }] };
                     const scale = [1e-9, 1, 1e9][(i + k) % 3], bytes = d.pixels([drawing], { ...size, scale });
                     if (bytes.length !== 16 * 16 * 4) throw Error(name);
                     if (width === 1 && join === "Sharp") tones[name] = pixel(bytes, 16, 8, 8);
@@ -860,7 +860,7 @@ async fn a_cel_stacks_its_drawings_on_a_sheet_of_whole_pixels() {
         let source = format!(
             r#"import {{ drawing, rectangle }} from {index:?};
             export default {{ outputs: {{ drawing: drawing(), none: drawing() }},
-                execute: () => ({{ drawing: {{ layers: [{{ path: {{ contours: [{shape}] }}, fill: {color} }}] }}, none: null }}) }};"#
+                execute: () => ({{ drawing: {{ layers: [{{ path: {shape}, fill: {color} }}] }}, none: null }}) }};"#
         );
         engine.register(kind, source).await.unwrap();
     }
@@ -901,11 +901,29 @@ async fn a_cel_stacks_its_drawings_on_a_sheet_of_whole_pixels() {
     );
 }
 
+#[tokio::test]
+async fn what_a_layer_leaves_out_has_its_usual_value() {
+    let result = library(
+        r#"
+        const size = { width: 40, height: 40 }, turn = { x: [0, 2], y: [-2, 0], origin: [3, 4] };
+        const line = d.polyline([[-10, -10], [10, 10], [10, 0]]), spot = d.ellipse({ width: 9, height: 9 });
+        const fade = { gradient: "Linear", from: [-10, 0], to: [10, 0], stops: [[0, 1, 0, 0], [1, 0, 0, 1]] };
+        const short = { layers: [{ path: line, stroke: { paint: [1, 0, 0], width: 4 } }, { path: spot, fill: fade }] };
+        const long = { layers: [{ path: line, stroke: { ...plain, paint: [1, 0, 0, 1], width: 4 } },
+            { path: spot, fill: { ...fade, stops: fade.stops.map(stop => [...stop, 1]) } }] };
+        const [one, two] = [short, long].map(drawing =>
+            JSON.stringify([d.markup(drawing, size), Array.from(d.pixels([drawing], size)), d.bounds(drawing), d.layersOf(d.transformed(drawing, turn))]));
+        return one === two;"#,
+    )
+    .await;
+    assert_eq!(result, true);
+}
+
 const OUTLINE: &str = "import { path, polyline } from 'ROOT/libraries/graphics/index.js';
     const box = [[-200, -150], [200, -150], [200, 150], [-200, 150]];
     export default {
         config: { open: false }, outputs: { path: path() },
-        execute: ({ config: { open } }) => ({ path: { contours: [polyline(open ? box.slice(0, 2) : box, !open)] } }),
+        execute: ({ config: { open } }) => ({ path: polyline(open ? box.slice(0, 2) : box, !open) }),
     };";
 
 struct Board {
@@ -1072,7 +1090,7 @@ async fn a_curve_is_drawn_bent_and_taken_apart_on_its_paper() {
     assert_eq!(added["bends"], json!(["Free", "Smooth", "Smooth"]));
     let after = hand.output("path");
     let drift = library(&format!(
-        "const [a, b] = [{before}, {after}].map(path => d.measure(path.contours[0]));
+        "const [a, b] = [{before}, {after}].map(path => d.ruler(path.contours[0]));
         return Array.from({{ length: 101 }}, (_, i) => {{
             const [p, q] = [a, b].map(ruler => ruler.at(ruler.length * i / 100).position);
             return hypot(p[0] - q[0], p[1] - q[1]);
@@ -1263,7 +1281,7 @@ fn a_node_of_another_library_shows_a_path_on_the_board() {
         export default {
             config: { square: 50 },
             outputs: { path: path() },
-            execute: () => ({ path: { contours: [ellipse({ width: 100, height: 100 })] } }),
+            execute: () => ({ path: ellipse({ width: 100, height: 100 }) }),
             display({ config, outputs }) {
                 const size = { width: 212, height: 110, square: config.square };
                 const face = board(size, p => outline(p, outputs.path, view(size), size, "#6db8ff"));

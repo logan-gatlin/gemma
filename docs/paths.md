@@ -30,17 +30,17 @@ paint.drawing -> cel.drawing0
 
 A path says where the lines run, and nothing about their color. The node Paint adds the color. The port of the star says `path()`. This is a [kind of value](types.md) like `number()`, but it comes from `@gemma/graphics` too.
 
-A path is a record with one list in it: `{ contours: [...] }`. A contour is one line, drawn without lifting the pen. The star has one. The letter "i" has two.
+A path is made of contours. A contour is one line, drawn without lifting the pen. The star has one. The letter "i" has two.
 
 ### polyline(points, closed)
 
-Makes a contour with straight sides from a list of points.
+Makes a path with straight sides from a list of points.
 
 With `true` the last point is joined to the first. Paint can fill a closed contour, and it can only draw the line of an open one.
 
 ### through(points, closed)
 
-Makes a contour that goes through all points without a corner.
+Makes a path that goes through all points without a corner.
 
 ```graph
 hills: nodes/hills width=1200
@@ -53,7 +53,7 @@ hills.path -> paint.path
 
 ### Ready shapes
 
-| Function | Which contour it makes |
+| Function | Which path it makes |
 | --- | --- |
 | `rectangle({ position, width, height, cornerRadius })` | a rectangle, with round corners when you want them |
 | `ellipse({ position, width, height })` | a circle or an ellipse |
@@ -62,11 +62,19 @@ hills.path -> paint.path
 
 `position` is the middle of the shape. Without it the shape lies at `[0, 0]`. `cornerRadius` can be left out too.
 
+### together(paths)
+
+Makes one path from a list of paths.
+
+So one layer can paint them all at once, like the rays of the sun below.
+
 ### knot(place, into, out)
 
 Makes one point of a contour, with a handle on each side.
 
-A contour is `{ closed, knots }`. A knot is a list of six numbers: the place, the handle of the line that comes in, and the handle of the line that goes out. The handles are counted from the place. A handle of `[0, 0]` makes no bend, and it is what you get when you leave it out.
+With knots you shape a bend by hand. Then you write the path yourself: `{ contours: [{ closed: true, knots: [...] }] }`.
+
+`into` is the handle of the line that comes in, and `out` the one of the line that goes out. Both are counted from the place. Without a handle there is no bend on that side.
 
 A contour inside another one makes a hole when it goes around the other way.
 
@@ -91,18 +99,18 @@ A drawing is a record with a list of layers. The first layer lies at the back. H
 | `fill` | the color inside the closed contours |
 | `stroke` | the look of the line |
 
-A layer has a `fill`, a `stroke` or both. A stroke is a record, and it needs all six of these:
+A layer has a `fill`, a `stroke` or both. A stroke needs a `paint` and a `width`. The rest can be left out.
 
-| In a stroke | What it is |
-| --- | --- |
-| `paint` | the color of the line |
-| `width` | how thick the line is |
-| `dash` | how long the dashes and the gaps are, such as `[30, 20]`, or `[]` for a whole line |
-| `offset` | how far the dashes are pushed along the line |
-| `cap` | the ends: `"Flat"`, `"Round"` or `"Square"` |
-| `join` | the corners: `"Sharp"`, `"Round"` or `"Cut"` |
+| In a stroke | What it is | Without it |
+| --- | --- | --- |
+| `paint` | the color of the line | |
+| `width` | how thick the line is | |
+| `cap` | the ends: `"Flat"`, `"Round"` or `"Square"` | `"Flat"` |
+| `join` | the corners: `"Sharp"`, `"Round"` or `"Cut"` | `"Sharp"` |
+| `dash` | how long the dashes and the gaps are, such as `[30, 20]` | a whole line |
+| `offset` | how far the dashes are pushed along the line | 0 |
 
-A color in a drawing always has four numbers. The last one is the opacity. [`rgba`](shaders.md#rgba-color) makes four numbers from a color that came along a cable.
+A color has three numbers, or four with an opacity. So a color from a cable fits as it is.
 
 In the place of a color there can be a gradient, as in the disc of the sun.
 
@@ -111,7 +119,7 @@ In the place of a color there can be a gradient, as in the disc of the sun.
 | `gradient` | `"Linear"` or `"Radial"` |
 | `from` | the place where it begins, or the middle of a radial one |
 | `to` | the place where it ends, or a point on the rim of a radial one |
-| `stops` | the colors: how far along each one lies, from 0 to 1, and then its four numbers |
+| `stops` | the colors: how far along each one lies, from 0 to 1, and then its numbers |
 
 ## Show it on the face
 
@@ -149,26 +157,24 @@ Gives the box around a drawing or a path: `[left, bottom, right, top]`.
 
 The thickness of the lines counts. When there is nothing to see, it gives `null`.
 
-### Move, turn and mirror
+### transformed(drawing, transform)
 
-`import { transform } from "@gemma/graphics"` brings a function that gives a changed copy. It gets a drawing or a path, and a list of six numbers.
+Gives a copy of a drawing or a path, moved, turned or scaled.
 
-| Numbers | What they do |
+The transform [comes along a cable](types.md#transform-dimensions), or you make one with [`transforms.from`](scene.md#transforms):
+
+| In `transforms.from` | What it does |
 | --- | --- |
-| `[1, 0, 0, 1, 100, 0]` | 100 steps to the right |
-| `[2, 0, 0, 2, 0, 0]` | twice as large |
-| `[1, 0, 0, -1, 0, 0]` | upside down |
-| `[0, 1, -1, 0, 0, 0]` | a quarter turn against the clock |
+| `{ position: [100, 0] }` | 100 steps to the right |
+| `{ rotation: 90 }` | a quarter turn against the clock |
+| `{ scale: 2 }` | twice as large, seen from `[0, 0]` |
+| `{ scale: [1, -1], pivot: [0, 50] }` | upside down, with the mirror at the height 50 |
 
-In `[a, b, c, d, e, f]`, the point x, y goes to `a * x + c * y + e` and `b * x + d * y + f`.
+### layersOf(drawing)
 
-A [transform that came along a cable](types.md#transform-dimensions) has the same six numbers: `[...t.x, ...t.y, ...t.origin]`.
+Gives the layers of a drawing with everything filled in.
 
-### joined(path)
-
-Gives the path of a layer with all its contours in one list.
-
-A layer that was moved can keep its old path and the six numbers beside it: `[{ path, at }]`. So a node that looks at the contours of a layer calls `joined(layer.path)` first. `bounds`, `markup` and a second move take both forms.
+Each stroke has all six fields, each color has four numbers, and the contours are in `layer.path.contours`. Use it when your node looks into a layer. A node that only hands the layers on, like the pond, takes `drawing.layers`.
 
 ## Walk along a path
 
@@ -183,7 +189,7 @@ beads.drawing -> cel.drawing0
 ```js nodes/beads#row
 ```
 
-### tape(path)
+### measure(path)
 
 Measures a path, so that you can find a place on it.
 

@@ -1,7 +1,7 @@
 import { array, choice, glance, gp, input, instruments, literal, mediaError, output, plural, texture, ui, union, variadic } from "@gemma/core";
 import { thingRows } from "./panels.js";
 import { paint } from "./painting.js";
-import { calledIn, isAmbient, lightFrom, lightShape, shaderShape, standard, thingsOf, thingsShape } from "./shapes.js";
+import { calledIn, isAmbient, lightFrom, lightShape, sceneShape, shaderShape, standard, thingsOf, thingsShape } from "./shapes.js";
 import { cameraShape, mapSize, plain } from "./view.js";
 
 const pane = 284, glass = 222, line = 30;
@@ -71,6 +71,7 @@ export default {
     image: output(texture(), "The finished picture."),
     depthMap: output(texture(), "How far each pixel is from the camera."),
     objectMap: output(texture(), "Which object each pixel shows."),
+    scene: output(sceneShape, "The camera, the objects and both maps together, for Motion Map."),
   },
   execute({ inputs, names, config, connected }) {
     const { object } = inputs, light = inputs.light.filter((_, i) => connected.includes(names.light[i])), camera = connected.includes("camera") ? inputs.camera : plain;
@@ -78,8 +79,8 @@ export default {
     const size = mapSize(camera, resolutions[config.resolution]);
     if (size.width * size.height > mostPixels) throw "The picture is too large";
     const lamps = lit(light.length ? light.flat().filter(Boolean) : [sun]);
-    const { image, maps } = paint(camera, size, thingsOf(object), lamps, inputs.surfaceShader ?? standard, calledIn(object, 1));
-    return { image, ...maps() };
+    const objects = thingsOf(object), { image, maps } = paint(camera, size, objects, lamps, inputs.surfaceShader ?? standard, calledIn(object, 1)), made = maps();
+    return { image, ...made, scene: { camera, objects, ...made } };
   },
   display(context) {
     const { ports } = context, camera = ports.camera.connected ? ports.camera.value : plain;
@@ -87,7 +88,7 @@ export default {
     const screen = instruments.picturePanel(context.outputs.image, { width: pane, height: glass, sized: true });
     const level = i => glass / 2 + (i - (jacks.length - 1) / 2) * instruments.jack;
     return [
-      instruments.mount(screen, Object.fromEntries(jacks.map((input, i) => [input, level(i)])), { image: glass / 2 }),
+      instruments.mount(screen, Object.fromEntries(jacks.map((input, i) => [input, level(i)])), { image: level(0), scene: level(1) }),
       ui.ports(panel(line, p => gauge(p, measured, camera)), { output: "depthMap" }),
       ui.ports(thingRows(ports.object), { output: "objectMap" }),
       ui.column([

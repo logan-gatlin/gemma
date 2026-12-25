@@ -1,5 +1,5 @@
 import { gp, instruments } from "@gemma/core";
-import { measure } from "@gemma/graphics";
+import { ruler } from "@gemma/graphics/knots.js";
 import { paintSolid, rimsOf, sight, thinned } from "./solid-view.js";
 import { stepsOf } from "./surface.js";
 import { capId, carry, kept, rails, rolled, sections, tracks, wallId } from "./solids.js";
@@ -8,7 +8,7 @@ const { PI, abs, cos, hypot, max, min, sin } = Math;
 const finest = 8, mostCells = 3000, closest = 3;
 const shown = ({ curveSteps }) => min(stepsOf(curveSteps) ?? finest, finest);
 
-export const guides = kept(path => path.contours.map(measure).find(way => way.length > 0));
+export const guides = kept(path => path.contours.map(ruler).find(way => way.length > 0));
 
 const profiles = (profile, config) => sections(profile, shown(config), true);
 const reachOf = ({ x, y }) => x.reduce((most, x, i) => max(most, hypot(x, y[i])), 0);

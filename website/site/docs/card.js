@@ -220,7 +220,8 @@ export function painter({ measure, cap, parts = {}, prints = {}, stills, stretch
   function blank(widget, item, held) {
     const inner = content(widget), [x, y, width, height] = item.at, style = `left:${x}px;top:${y}px;width:${width}px;height:${height}px`;
     if (inner.children) return el("div", { class: "widget", style }, inner.children.map((child, i) => blank(child, item.children[i], held)));
-    if (inner.type === "surface" && !inner.root.canvas && !inner.root.text && !inner.root.children?.length) return el("div", { class: "widget", style });
+    const { canvas, text, children } = given(inner.root) ?? {};
+    if (inner.type === "surface" && !canvas && !text && !children?.length) return el("div", { class: "widget", style });
     const key = inner.binding, named = key && !held.inputs.has(key);
     return el("div", { class: "widget", style }, el("span", { class: "unused" }, named ? inner.label ?? key[0].toUpperCase() + key.slice(1) : el("i")));
   }
@@ -240,7 +241,7 @@ export function painter({ measure, cap, parts = {}, prints = {}, stills, stretch
     if (item.unused) return blank(shown, item, held);
     const inner = content(shown), [x, y, width, height] = item.at, style = `left:${fine(x)}px;top:${fine(y)}px;width:${fine(width)}px;height:${fine(height)}px`;
     if (inner.children) return el("div", { class: "widget", "data-path": at, style }, inner.children.map((child, i) => widget(child, item.children[i], `${at}/${i}`, held)));
-    if (inner.type === "surface") return el("div", { class: "widget slot", "data-path": at, style }, element(inner.root, [width, height], at + ":", held, true));
+    if (inner.type === "surface") return el("div", { class: "widget slot", "data-path": at, style }, element(given(inner.root), [width, height], at + ":", held, true));
     return el("div", { class: "widget", "data-path": at, "data-field": inner.binding, style }, field(inner, String(held.values[inner.binding] ?? "")));
   }
 

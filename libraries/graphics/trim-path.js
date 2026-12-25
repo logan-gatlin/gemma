@@ -1,8 +1,8 @@
 import { choice, clamp, input, instruments, number, output, ui } from "@gemma/core";
 import { board, outline, squareRule, view } from "./board.js";
 import { path } from "./knots.js";
+import { measure, trim } from "./measure.js";
 import { bracket, carriage, chevron, inside, neat, practice, pull, stand } from "./rail.js";
-import { tape, trim } from "./tape.js";
 
 const { abs, max, min } = Math;
 const sheet = { width: 264, height: 154 }, accent = "#b18cff", keys = ["start", "end", "offset"];
@@ -11,7 +11,7 @@ const cut = (path, { start, end, offset }, contours) => trim(path, { start, end,
 
 function railOf(path, contours) {
   const line = contours === "Together" && path.contours.length > 1
-    ? path.contours.map(contour => tape({ contours: [contour] })).reduce((a, b) => b.length > a.length ? b : a) : tape(path);
+    ? path.contours.map(contour => measure({ contours: [contour] })).reduce((a, b) => b.length > a.length ? b : a) : measure(path);
   return line.length > 0 && Number.isFinite(line.length) ? line : null;
 }
 

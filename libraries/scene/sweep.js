@@ -1,7 +1,8 @@
 import { choice, clamp, input, instruments, number, output, plural, ui, vectors } from "@gemma/core";
 import { stepsOf, Surface } from "./surface.js";
 import { angles, home, lookAround } from "./orbit.js";
-import { joins, knot, path, rectangle } from "@gemma/graphics";
+import { knot, path, rectangle } from "@gemma/graphics";
+import { joins } from "@gemma/graphics/drawing.js";
 import { solidGlass } from "./solid-view.js";
 import { kept, rails, sections, sweep } from "./solids.js";
 import { die, dieFace, guides, lookAt, paintSweep } from "./sweep-view.js";
@@ -12,7 +13,7 @@ const { PI, abs, atan2, hypot, max, min } = Math;
 const bend = { contours: [{ closed: false, knots: [
   knot([-180, -80]), knot([-40, -80], [0, 0], [0, 105]), knot([100, 80], [-95, 0]), knot([180, 80]),
 ] }] };
-const dieShape = { contours: [rectangle({ width: 54, height: 36, cornerRadius: 7 })] };
+const dieShape = rectangle({ width: 54, height: 36, cornerRadius: 7 });
 const empty = connected => !connected.includes("path") && !connected.includes("profile");
 const solids = kept((profile, path, divisions, join, start, end, rotation) =>
   sweep(sections(profile, divisions, true), rails(path, divisions, join, start, end), rotation), 2);

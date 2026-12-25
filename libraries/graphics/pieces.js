@@ -1,5 +1,5 @@
 import { array, number, string, struct, vector } from "@gemma/core";
-import { drawing, frozen, gathered, partsOf, transform } from "./drawing.js";
+import { drawing, frozen, gathered, lookOf, mapped, partsOf } from "./drawing.js";
 import { typeset } from "./typeset.js";
 
 const range = vector(2);
@@ -11,7 +11,7 @@ export const pieces = () => type;
 
 const { round } = Math, { freeze } = Object;
 const tidy = n => round(n * 1e6) / 1e6 || 0;
-const placed = ({ position: [x, y], drawing }) => transform(drawing, [1, 0, 0, 1, x, y]).layers;
+const placed = ({ position: [x, y], drawing }) => mapped(drawing, [1, 0, 0, 1, x, y]).layers;
 
 export const units = { Letters: "character", Words: "word", Lines: "line" };
 
@@ -77,10 +77,10 @@ const flat = ({ fill, stroke }) => Array.isArray(fill) && !stroke;
 export function assemble(elements) {
   const layers = [];
   for (const layer of elements.flatMap(placed)) {
-    if (flat(layer) && !layer.fill[3]) continue;
-    const last = layers.at(-1), path = partsOf(layer.path);
-    if (last && flat(last) && flat(layer) && last.fill.every((n, i) => n === layer.fill[i])) last.path.push(...path);
-    else layers.push({ ...layer, path: [...path] });
+    const last = layers.at(-1), path = partsOf(layer.path), look = lookOf(layer);
+    if (flat(look) && !look.fill[3]) continue;
+    if (last && flat(last) && flat(look) && last.fill.every((n, i) => n === look.fill[i])) last.path.push(...path);
+    else layers.push({ path: [...path], ...look });
   }
   return { layers };
 }

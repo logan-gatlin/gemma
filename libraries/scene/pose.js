@@ -1,7 +1,7 @@
 import { array, clamp, color, createPoints, gp, input, instruments, itemOf, lengthOf, literal, members, memo, mustMatch, number, output, plural, rangeOf, readBuffer, struct, transforms, ui, union, vector, vectors } from "@gemma/core";
-import { assemble, bounds, drawing, pieces, silhouette, specimen, transform } from "@gemma/graphics";
+import { assemble, bounds, drawing, pieces, silhouette, specimen } from "@gemma/graphics";
 import { around, blank, board, hairline, picture, pin } from "@gemma/graphics/board.js";
-import { boxOf, frozen } from "@gemma/graphics/drawing.js";
+import { boxOf, frozen, mapped } from "@gemma/graphics/drawing.js";
 import { solidScreen } from "./copies-screen.js";
 import { copied, reachOf } from "./copies.js";
 import { marker } from "./marker.js";
@@ -29,7 +29,7 @@ const isDrawn = shape => kindsOf(shape).every(({ fields }) => fields?.layers || 
 
 const centered = memo(item => {
   const [left, bottom, right, top] = bounds(item) ?? [0, 0, 0, 0], position = [(left + right) / 2, (bottom + top) / 2];
-  return { position, drawing: transform(item, [1, 0, 0, 1, -position[0], -position[1]]) };
+  return { position, drawing: mapped(item, [1, 0, 0, 1, -position[0], -position[1]]) };
 });
 const piecesOf = memo(given => drawingsOf(given).map(item => item.drawing ? item : centered(item)));
 const turned = change => ({ ...change, transform: transforms.from({ rotation: change.rotation, scale: change.scale }) });

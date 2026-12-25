@@ -1,7 +1,7 @@
 use crate::{
     Code, Endpoint, Engine, Error, Graph, GraphError, Interface, Interfaces, Interrupt, Kit,
     LiveGraph, Node, Presenter, Shape, Values, editor,
-    editor::{Held, PanelView},
+    editor::{Held, PanelView, Parts},
     words, wrapped,
 };
 use serde::{Deserialize, de::DeserializeOwned};
@@ -22,6 +22,7 @@ struct Stage {
     presenter: Presenter,
     shown: BTreeMap<String, Arc<RawValue>>,
     sent: HashSet<u32>,
+    parts: Parts,
     prints: Arc<HashMap<u32, Arc<Vec<u8>>>>,
 }
 
@@ -122,6 +123,7 @@ impl Stage {
             "flowing": frame.flowing.iter().map(|end| (&end.node, &end.port)).collect::<Vec<_>>(),
             "animate": frame.animate, "transitioning": frame.transitioning, "late": frame.late,
         });
+        self.parts = frame.parts;
         self.prints = frame.prints;
         Ok(answer)
     }
@@ -160,6 +162,7 @@ impl Page {
             presenter: Presenter::default(),
             shown: BTreeMap::new(),
             sent: HashSet::new(),
+            parts: Parts::default(),
             prints: Arc::default(),
         };
         self.opened += 1;
@@ -220,7 +223,7 @@ impl Page {
                 let stage = self.stage(given)?;
                 let spec = stage.specs.get(&id).ok_or("no such node")?;
                 let display = stage.shown.get(&id).map_or("{}", |display| display.get());
-                editor::card(spec, display, &title, measured)
+                editor::card(spec, display, &stage.parts, &title, measured)
             }
             "panel" => {
                 let (panel, across): (Value, _) = (read(given, 2)?, read(given, 3)?);
@@ -248,7 +251,13 @@ impl Page {
                     let display = stage.shown.get(id)?;
                     Some((id.clone(), display.get()))
                 });
-                panel.told(&stage.graph, &stage.specs, titles, displays.collect())
+                panel.told(
+                    &stage.graph,
+                    &stage.specs,
+                    titles,
+                    displays.collect(),
+                    &stage.parts,
+                )
             }
             "lead" => Ok(editor::lead(&read(given, 1)?)),
             "terminals" => {

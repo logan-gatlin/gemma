@@ -1,4 +1,5 @@
-use gemma::Project;
+use gemma::{PreviewFrame, Project};
+use serde_json::Value;
 use std::{path::Path, sync::LazyLock};
 
 const SMALL: [(&str, &str); 10] = [
@@ -24,6 +25,29 @@ const SMALL: [(&str, &str); 10] = [
     ("first", "inputs: { a: any(), b: any(), c: any() }, outputs: ({ shapes }) => ({ value: union(...Object.values(shapes)) }),
         execute: ({ inputs: { a, b, c } }) => ({ value: a ?? b ?? c })"),
 ];
+
+pub fn face(frame: &PreviewFrame, id: &str) -> Value {
+    fn rooted(value: &mut Value, frame: &PreviewFrame) {
+        match value {
+            Value::Object(fields) => {
+                for (key, value) in fields {
+                    if key == "root"
+                        && let Some(number) = value.as_u64()
+                    {
+                        let part = &frame.parts[&(number as u32)];
+                        *value = serde_json::from_str(part.get()).unwrap();
+                    }
+                    rooted(value, frame);
+                }
+            }
+            Value::Array(items) => items.iter_mut().for_each(|item| rooted(item, frame)),
+            _ => {}
+        }
+    }
+    let mut face = serde_json::from_str(frame.displays[id].get()).unwrap();
+    rooted(&mut face, frame);
+    face
+}
 
 pub fn shipped() -> &'static Project {
     static SHIPPED: LazyLock<Project> = LazyLock::new(|| {

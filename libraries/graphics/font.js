@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { transform } from "./knots.js";
+import { mapped } from "./knots.js";
 
 const files = { Regular: "NotoSans-Regular.ttf", Medium: "NotoSans-Medium.ttf", Bold: "NotoSans-Bold.ttf" };
 export const weights = Object.keys(files);
@@ -39,7 +39,7 @@ function read(bytes) {
       flags = u16(at);
       if (!(flags & 2) || flags & 0xc8) throw Error("Unsupported way to put a glyph together");
       const wide = flags & 1, dx = wide ? i16(at + 4) : data.getInt8(at + 4), dy = wide ? i16(at + 6) : data.getInt8(at + 5);
-      contours.push(...transform(draw(u16(at + 2)), [1, 0, 0, 1, dx, dy]).contours);
+      contours.push(...mapped(draw(u16(at + 2)), [1, 0, 0, 1, dx, dy]).contours);
       at += wide ? 8 : 6;
     }
     return contours;

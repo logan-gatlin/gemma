@@ -99,19 +99,22 @@ async fn library(kind: &str, code: &str) -> Value {
     };
     let source = format!(
         r#"
-        import * as d from "{ROOT}/libraries/graphics/index.js";
+        import * as index from "{ROOT}/libraries/graphics/index.js";
+        import * as knots from "{ROOT}/libraries/graphics/knots.js";
+        import {{ mapped }} from "{ROOT}/libraries/graphics/drawing.js";
         import {{ pixels }} from "{ROOT}/libraries/graphics/picture.js";
         import {{ surfacePoints }} from "{ROOT}/libraries/scene/surface.js";
         import {{ region }} from "{ROOT}/libraries/scene/region.js";
         {node}
         const {{ abs, hypot, max, min, PI }} = Math;
-        const path = (...contours) => ({{ contours }}), hole = ({{ closed, knots }}) =>
+        const d = {{ ...knots, ...index }};
+        const path = (...parts) => ({{ contours: parts.flatMap(part => part.contours ?? part) }}), hole = ({{ contours: [{{ closed, knots }}] }}) =>
             ({{ closed, knots: knots.map(([x, y, ix, iy, ox, oy]) => [x, y, ox, oy, ix, iy]).reverse() }});
         const box = (width, height, more) => d.rectangle({{ width, height, ...more }});
         const disk = (width, more) => d.ellipse({{ width, height: width, ...more }});
         const outlines = {{
-          square: path(box(300, 200)), clockwise: path(hole(box(300, 200))), disk: path(disk(300)),
-          soft: path(box(300, 200, {{ cornerRadius: 40 }})), hexagon: path(d.polygon({{ width: 300, height: 200, sides: 6 }})),
+          square: box(300, 200), clockwise: path(hole(box(300, 200))), disk: disk(300),
+          soft: box(300, 200, {{ cornerRadius: 40 }}), hexagon: d.polygon({{ width: 300, height: 200, sides: 6 }}),
           drop: path({{ closed: true, knots: [d.knot([0, -120], [180, 200], [-180, 200])] }}),
           ring: path(disk(300), hole(disk(180))), island: path(box(300, 200), hole(box(200, 120)), disk(60)),
           target: path(disk(300), hole(disk(220)), disk(140), hole(disk(60))),
@@ -124,31 +127,31 @@ async fn library(kind: &str, code: &str) -> Value {
           apart: path(box(100, 100, {{ position: [-100, 0] }}), box(100, 60, {{ position: [100, 0] }})),
           corner: path(box(100, 100, {{ position: [-50, -50] }}), box(100, 100, {{ position: [50, 50] }})),
           wall: path(box(100, 100, {{ position: [-50, 0] }}), box(100, 160, {{ position: [50, 0] }})),
-          eight: path(d.polyline([[-150, -80], [150, 80], [150, -80], [-150, 80]], true)),
-          star: path(d.polyline([0, 1, 2, 3, 4].map(i => [150 * Math.sin(i * 0.8 * PI), 150 * Math.cos(i * 0.8 * PI)]), true)),
-          curl: path(d.through([[-150, -60], [120, 90], [0, 140], [-80, -120], [150, -40]], true)),
-          tooth: path(d.polyline([[-100, -100], [100, -100], [100, 100], [100, 40], [-100, 40]], true)),
+          eight: d.polyline([[-150, -80], [150, 80], [150, -80], [-150, 80]], true),
+          star: d.polyline([0, 1, 2, 3, 4].map(i => [150 * Math.sin(i * 0.8 * PI), 150 * Math.cos(i * 0.8 * PI)]), true),
+          curl: d.through([[-150, -60], [120, 90], [0, 140], [-80, -120], [150, -40]], true),
+          tooth: d.polyline([[-100, -100], [100, -100], [100, 100], [100, 40], [-100, 40]], true),
         }};
         const ways = {{
-          straight: path(d.polyline([[-300, 0], [300, 0]])), wave: path(d.through([[-300, -100], [-100, 100], [100, -100], [300, 100]])),
-          circle: path(disk(400)), spiral: path(d.through(Array.from({{ length: 40 }}, (_, i) => [(90 + 6 * i) * Math.cos(i / 4), (90 + 6 * i) * Math.sin(i / 4)]))),
-          bend: path(d.polyline([[-200, -100], [100, -100], [100, 200]])), frame: path(box(400, 300)),
-          zigzag: path(d.polyline([[-300, -60], [-100, 100], [80, -110], [300, 80]])), pair: path(box(400, 300), d.polyline([[-50, 0], [50, 0]])),
+          straight: d.polyline([[-300, 0], [300, 0]]), wave: d.through([[-300, -100], [-100, 100], [100, -100], [300, 100]]),
+          circle: disk(400), spiral: d.through(Array.from({{ length: 40 }}, (_, i) => [(90 + 6 * i) * Math.cos(i / 4), (90 + 6 * i) * Math.sin(i / 4)])),
+          bend: d.polyline([[-200, -100], [100, -100], [100, 200]]), frame: box(400, 300),
+          zigzag: d.polyline([[-300, -60], [-100, 100], [80, -110], [300, 80]]), pair: path(box(400, 300), d.polyline([[-50, 0], [50, 0]])),
         }};
         const uturn = (r, far, k = 0.5522847498 * r) => path({{ closed: false, knots: [d.knot([-far, r]), d.knot([0, r], [0, 0], [k, 0]), d.knot([r, 0], [0, k], [0, -k]), d.knot([0, -r], [k, 0]), d.knot([-far, -r])] }});
         const tight = {{
-          uturn: uturn(10, 200), short: uturn(10, 12), dot: path(disk(20)), oval: path(d.ellipse({{ width: 300, height: 30 }})),
-          soft: path(box(400, 300, {{ cornerRadius: 10 }})), bow: path(d.polyline([[-200, 0], [0, 0], [1, 0.1]])),
-          cramped: path(d.polyline([[0, 0], [8, 0], [8, 8], [16, 8], [16, 0], [200, 0]])), needle: path(d.polyline([[-200, 0], [0, 0], [-200, 1]])),
-          back: path(d.polyline([[-200, 0], [0, 0], [-100, 0]])), slit: path(box(200, 10)), triangle: path(d.polyline([[0, 0], [20, 0], [10, 15]], true)),
+          uturn: uturn(10, 200), short: uturn(10, 12), dot: disk(20), oval: d.ellipse({{ width: 300, height: 30 }}),
+          soft: box(400, 300, {{ cornerRadius: 10 }}), bow: d.polyline([[-200, 0], [0, 0], [1, 0.1]]),
+          cramped: d.polyline([[0, 0], [8, 0], [8, 8], [16, 8], [16, 0], [200, 0]]), needle: d.polyline([[-200, 0], [0, 0], [-200, 1]]),
+          back: d.polyline([[-200, 0], [0, 0], [-100, 0]]), slit: box(200, 10), triangle: d.polyline([[0, 0], [20, 0], [10, 15]], true),
           cusp: path({{ closed: false, knots: [d.knot([-100, 0], [0, 0], [300, 160]), d.knot([100, 0], [-300, 160])] }}),
-          scribble: path(d.polyline(Array.from({{ length: 60 }}, (_, i) => [90 * Math.sin(i * i), 90 * Math.cos(3 * i * i)]))),
-          waves: path(d.through(Array.from({{ length: 30 }}, (_, i) => [12 * i - 180, i % 2 ? 40 : -40]))),
+          scribble: d.polyline(Array.from({{ length: 60 }}, (_, i) => [90 * Math.sin(i * i), 90 * Math.cos(3 * i * i)])),
+          waves: d.through(Array.from({{ length: 30 }}, (_, i) => [12 * i - 180, i % 2 ? 40 : -40])),
         }};
         const profiles = {{
-          round: path(disk(60)), bar: path(box(60, 40)), soft: path(box(60, 40, {{ cornerRadius: 10 }})),
+          round: disk(60), bar: box(60, 40), soft: box(60, 40, {{ cornerRadius: 10 }}),
           pipe: path(disk(60), hole(disk(40))), twin: path(disk(24, {{ position: [-18, 0] }}), disk(24, {{ position: [18, 0] }})),
-          beside: path(disk(30, {{ position: [40, 10] }})), ribbon: path(d.line({{ width: 60, height: 0 }})),
+          beside: disk(30, {{ position: [40, 10] }}), ribbon: d.line({{ width: 60, height: 0 }}),
         }};
         const run = (node, inputs, config) => node.execute({{
           inputs: {{ depth: 100, rotation: 0, start: 0, end: 1, curveSteps: node.inputs.curveSteps.value, ...inputs }}, config: {{ ...node.config, ...config }},
@@ -343,15 +346,15 @@ async fn a_tube_covers_what_paint_strokes() {
         "sweep", r#"
         const black = [0, 0, 0, 1], stroke = { paint: black, width: 40, cap: "Flat", dash: [], offset: 0 };
         const lines = {
-          bend: ways.bend, zigzag: path(d.polyline([[-190, -60], [-60, 90], [50, -90], [190, 60]])), frame: path(box(300, 200)),
-          spike: path(d.polyline([[-150, -60], [120, -60], [-100, 125]])),
+          bend: ways.bend, zigzag: d.polyline([[-190, -60], [-60, 90], [50, -90], [190, 60]]), frame: box(300, 200),
+          spike: d.polyline([[-150, -60], [120, -60], [-100, 125]]),
           leaf: path({ closed: true, knots: [d.knot([-150, 0], [110, 45], [110, -45]), d.knot([150, 0], [-110, -45], [-110, 45])] }),
-          needle: path(d.polyline([[-150, -30], [150, -30], [-145.4, 22]])), wave: path(d.through([[-180, -60], [-60, 60], [60, -60], [180, 60]])),
+          needle: d.polyline([[-150, -30], [150, -30], [-145.4, 22]]), wave: d.through([[-180, -60], [-60, 60], [60, -60], [180, 60]]),
         };
-        const profile = path(d.line({ width: 40, height: 0 }));
+        const profile = d.line({ width: 40, height: 0 });
         return Object.entries(lines).flatMap(([name, path]) => Object.keys({ Sharp: 0, Round: 0, Cut: 0 }).map(join =>
-          [name + " " + join, facing(run(sweep, { path: d.transform(path, [0.9, 0, 0, 0.9, 0, 0]), profile, curveSteps: 32 }, { join })),
-            covered({ path: d.transform(path, [0.9, 0, 0, 0.9, 0, 0]), stroke: { ...stroke, join } })]));
+          [name + " " + join, facing(run(sweep, { path: mapped(path, [0.9, 0, 0, 0.9, 0, 0]), profile, curveSteps: 32 }, { join })),
+            covered({ path: mapped(path, [0.9, 0, 0, 0.9, 0, 0]), stroke: { ...stroke, join } })]));
 "#,
     )
     .await;
@@ -374,7 +377,7 @@ async fn every_point_of_a_tube_lies_where_measure_puts_it() {
         "sweep", r#"
         function sides({ contours: [contour] }) {
           const { knots } = contour, whole = d.segments(contour).every(d.straight);
-          return whole ? knots.map((knot, i) => d.measure({ closed: false, knots: [knot, knots[(i + 1) % knots.length]] })) : [d.measure(contour)];
+          return whole ? knots.map((knot, i) => d.ruler({ closed: false, knots: [knot, knots[(i + 1) % knots.length]] })) : [d.ruler(contour)];
         }
         const found = [], kept = at => {
           const known = new Map();
@@ -385,7 +388,7 @@ async fn every_point_of_a_tube_lies_where_measure_puts_it() {
         };
         for (const name of ["straight", "wave", "circle", "spiral"]) for (const kind of ["round", "bar"]) for (const roll of [0, 90, 37, -400]) {
           const [start, end] = found.length % 5 % 2 ? [0, 1] : [0.21, 0.64];
-          const way = d.measure(ways[name].contours[0]), parts = sides(profiles[kind]), angle = roll * PI / 180;
+          const way = d.ruler(ways[name].contours[0]), parts = sides(profiles[kind]), angle = roll * PI / 180;
           const onWay = kept(way.at), onParts = parts.map(part => kept(part.at));
           const turn = ([x, y]) => [x * Math.cos(angle) - y * Math.sin(angle), x * Math.sin(angle) + y * Math.cos(angle)];
           let off = 0, lean = 0, low = 1, high = 0;
@@ -420,7 +423,7 @@ async fn a_growing_tube_ends_at_its_tip_and_leaves_the_rest_alone() {
         const smooth = { straight: 0, wave: 0, circle: 0, spiral: 0, pair: 0 };
         const found = [], line = ({ id, u }) => id + " " + u, numbers = ({ position, normal, v }) => [...position, ...normal, 1000 * v];
         for (const [name, path] of Object.entries({ ...ways, pair: ways.wave })) for (const join of name in smooth ? ["Sharp"] : ["Sharp", "Round", "Cut"]) {
-          const whole = Map.groupBy(columns(run(sweep, { path, profile: profiles.soft }, { join })), line), way = d.measure(path.contours[0]);
+          const whole = Map.groupBy(columns(run(sweep, { path, profile: profiles.soft }, { join })), line), way = d.ruler(path.contours[0]);
           for (const [key, points] of whole) whole.set(key, points.map(numbers).sort((a, b) => a[6] - b[6]));
           for (const [start, end] of [[0, 0.07], [0, 0.312], [0, 0.65], [0, 0.999], [0.24, 0.8], [0.5, 1]]) {
             const solid = run(sweep, { path, profile: profiles.soft, start, end }, { join }), points = columns(solid);
@@ -582,7 +585,7 @@ async fn tubes_in_tight_bends_cover_the_way_of_their_profile() {
         const random = () => (seed = seed * 48271 % 2147483647) / 2147483647, tubes = [], ribbons = [];
         for (const [name, path] of Object.entries({ ...tight, bend: ways.bend, zigzag: ways.zigzag, wave: ways.wave, frame: ways.frame })) {
           if (["scribble", "back", "waves"].includes(name)) continue;
-          const [contour] = path.contours, way = d.measure(contour), n = 600, line = Array.from({ length: n + 1 }, (_, i) => way.at(i / n * way.length));
+          const [contour] = path.contours, way = d.ruler(contour), n = 600, line = Array.from({ length: n + 1 }, (_, i) => way.at(i / n * way.length));
           const points = columns(run(sweep, { path, profile: profiles.round }, { join: "Round" })).map(({ position }) => position);
           const low = [0, 1, 2].map(k => min(...points.map(at => at[k])) - 6), high = [0, 1, 2].map(k => max(...points.map(at => at[k])) + 6);
           const triangles = Array.from({ length: points.length / 3 }, (_, k) => points.slice(3 * k, 3 * k + 3));
@@ -833,7 +836,7 @@ async fn points_of_a_tube_are_found_again_by_face_and_coordinates() {
     let result = library(
         "sweep", r#"
         const tube = end => surfacePoints(run(sweep, { path: ways.wave, profile: profiles.round, end }).mesh);
-        const [whole, half, less] = [1, 0.5, 0.35].map(tube), way = d.measure(ways.wave.contours[0]);
+        const [whole, half, less] = [1, 0.5, 0.35].map(tube), way = d.ruler(ways.wave.contours[0]);
         const spot = whole(0, 0.25, 0.4), { position, tangent } = way.at(0.4 * way.length), along = (a, b) => a.reduce((sum, n, i) => sum + n * b[i], 0);
         return {
           same: [half(0, 0.25, 0.4), less(0, 0.25, 0.4)].map(found => found && JSON.stringify(found) === JSON.stringify(spot)),
@@ -851,7 +854,7 @@ async fn points_of_a_tube_are_found_again_by_face_and_coordinates() {
 
 async fn keeps_its_shape_at_every_size(kind: &'static str, code: &str, config: Value) {
     let shapes = library("", &format!(
-        "const at = (path, scale, x = 0) => d.transform(path, [scale, 0, 0, scale, x, 0]), make = (scale, x) => ({{ scale, inputs: {code} }});
+        "const at = (path, scale, x = 0) => mapped(path, [scale, 0, 0, scale, x, 0]), make = (scale, x) => ({{ scale, inputs: {code} }});
         return [...[1, 1e-6, 1e6, 1e20].map(scale => make(scale, 0)), make(1, 1e5)];"
     ))
     .await;
@@ -1164,8 +1167,8 @@ fn canvases<'a>(tree: &'a Value, found: &mut Vec<&'a Value>) {
 
 async fn draws_whatever_arrives(kind: &str, code: &str, views: [[f64; 2]; 3]) {
     let shapes = library("", &format!(
-        "const saw = (n, far) => path(d.polyline(Array.from({{ length: n }}, (_, i) => [far * Math.cos(i / n * 2 * PI) * (i % 2 ? 1 : 0.4), far * Math.sin(i / n * 2 * PI) * (i % 2 ? 1 : 0.4)]), true));
-        const far = path(d.polyline([[0, 0], [1e31, 0], [0, 1e31]], true));
+        "const saw = (n, far) => d.polyline(Array.from({{ length: n }}, (_, i) => [far * Math.cos(i / n * 2 * PI) * (i % 2 ? 1 : 0.4), far * Math.sin(i / n * 2 * PI) * (i % 2 ? 1 : 0.4)]), true);
+        const far = d.polyline([[0, 0], [1e31, 0], [0, 1e31]], true);
         return {code};"
     ))
     .await;
@@ -1196,7 +1199,7 @@ async fn draws_whatever_arrives(kind: &str, code: &str, views: [[f64; 2]; 3]) {
 
 #[tokio::test]
 async fn the_face_of_a_plate_draws_whatever_arrives() {
-    let code = "Object.fromEntries(Object.entries({ ...outlines, saw: saw(700, 200), far, none: path(), line: ways.wave, tiny: d.transform(outlines.plate, [1e-9, 0, 0, 1e-9, 0, 0]) }).map(([name, path]) => [name, { path }]))";
+    let code = "Object.fromEntries(Object.entries({ ...outlines, saw: saw(700, 200), far, none: path(), line: ways.wave, tiny: mapped(outlines.plate, [1e-9, 0, 0, 1e-9, 0, 0]) }).map(([name, path]) => [name, { path }]))";
     draws_whatever_arrives("extrude", code, [[32., 24.], [90., 0.], [0., 90.]]).await;
 }
 
@@ -1204,12 +1207,12 @@ async fn the_face_of_a_plate_draws_whatever_arrives() {
 async fn the_face_of_a_tube_draws_whatever_arrives() {
     let code = "{
             ...Object.fromEntries(Object.entries(ways).map(([name, path]) => [name, { path, profile: profiles.pipe }])),
-            back: { path: path(d.polyline([[-200, 0], [200, 0], [-78, 0]])), profile: profiles.ribbon, rotation: 90 },
-            eight: { path: ways.wave, profile: d.transform(outlines.curl, [0.2, 0, 0, 0.2, 0, 0]) },
+            back: { path: d.polyline([[-200, 0], [200, 0], [-78, 0]]), profile: profiles.ribbon, rotation: 90 },
+            eight: { path: ways.wave, profile: mapped(outlines.curl, [0.2, 0, 0, 0.2, 0, 0]) },
             saw: { path: ways.circle, profile: saw(300, 60) }, dense: { path: saw(450, 200), profile: profiles.pipe },
-            comb: { path: ways.circle, profile: path(d.polyline([...Array.from({ length: 80 }, (_, i) => [2 * i - 80, i % 2 ? 100 : -60]), [80, -100], [-80, -100]], true)) },
+            comb: { path: ways.circle, profile: d.polyline([...Array.from({ length: 80 }, (_, i) => [2 * i - 80, i % 2 ? 100 : -60]), [80, -100], [-80, -100]], true) },
             far: { path: far, profile: profiles.round }, wide: { path: ways.wave, profile: far },
-            dot: { path: path(d.polyline([[5, 5]])), profile: profiles.round }, empty: { path: ways.wave, profile: path() },
+            dot: { path: d.polyline([[5, 5]]), profile: profiles.round }, empty: { path: ways.wave, profile: path() },
           }";
     draws_whatever_arrives("sweep", code, [[32., 24.], [0., 0.], [-90., -90.]]).await;
 }
