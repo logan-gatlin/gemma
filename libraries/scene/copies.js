@@ -5,9 +5,9 @@ import { copiedLines, linesOf } from "./lines.js";
 import { numbersOf } from "./moved.js";
 import { drawnAt, isFrames, placesOf, usable, withoutGaps } from "./places.js";
 import { added, merged, product, Recipe, recipeFor, row, rowOf, spanOf, still, transformAt, withCopies } from "./recipe.js";
-import { meshBox, once } from "./surface.js";
+import { around, meshBox, once } from "./surface.js";
 
-const { max, min } = Math, most = 1_000_000, mostDrawings = 10_000;
+const most = 1_000_000, mostDrawings = 10_000;
 
 export const isMesh = value => value?.mesh !== undefined;
 export const geometryOf = thing => thing.geometry ?? thing;
@@ -38,8 +38,7 @@ function boxAt(thing, tight) {
   const { base, rows } = recipe ?? { base: geometry, rows: still };
   return spanOf(boxOf(base), product(rowOf(placement), rows), tight && isMesh(base) && base.vertices ? numbersOf(base, "position") : undefined);
 }
-export const reachOf = (things, tight = false) => things.map(thing => boxAt(thing, tight)).filter(Boolean).reduce((all, box) =>
-  all ? all.map(([low, high], axis) => [min(low, box[axis][0]), max(high, box[axis][1])]) : box, null);
+export const reachOf = (things, tight = false) => around(things.map(thing => boxAt(thing, tight)));
 
 export const holds = ["Origin", "Middle", "Base"];
 function anchorOf(things, held) {

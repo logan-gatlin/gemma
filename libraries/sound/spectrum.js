@@ -1,9 +1,8 @@
-import { array, input, instruments, number, sound, ui } from "@gemma/core";
+import { array, clamp, input, instruments, number, sound, ui } from "@gemma/core";
 import { axis, levels, scale } from "./analysis.js";
 
 const width = 266, height = 124, rim = 9, base = 17, most = 512, room = { w: width - 2 * rim, h: height - rim - base };
-const { floor, max, min } = Math;
-const countOf = count => max(1, min(most, floor(count)));
+const { floor, max } = Math;
 const scales = new Map();
 
 function edgesOf(count) {
@@ -25,7 +24,7 @@ export default {
   outputs: { levels: [array(number()), "How loud each part is, from 0 to 1, low pitches first."] },
   execute({ inputs: { sound, bands }, listen }) {
     const heard = listen(sound);
-    return heard && bands !== null ? { levels: levels(heard, edgesOf(countOf(bands))) } : null;
+    return heard && bands !== null ? { levels: levels(heard, edgesOf(clamp(floor(bands), 1, most))) } : null;
   },
   display(context) {
     const { output } = context, list = output("levels");

@@ -53,8 +53,8 @@ export function card(context, from = model) {
   const mounted = panel => instruments.mount(panel, { image: glass.height / 2 }, { hands: glass.height / 2 - 11, bones: glass.height / 2 + 11 });
   const most = ui.number("most", { format: "integer", min: 1, max: 20, step: 1 });
   if (files.length) {
-    const { panel, keys } = page(tall, from, files, context);
-    return [ui.column([mounted(panel), ...keys], { gap }), most];
+    const [panel, key] = page(tall, context, from, files);
+    return [ui.column([mounted(panel), key], { gap }), most];
   }
   const seen = report?.sides ?? [], hands = output("hands") ?? [];
   const figures = hands.flatMap((list, i) => list && seen[i] ? {

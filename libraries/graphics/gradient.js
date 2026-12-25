@@ -27,13 +27,10 @@ ${shape === "Angular" ? `  let round = 6.2831853 * length(p);
 const wayOf = rotation => [cos(rotation / degrees), sin(rotation / degrees)];
 const spanOf = ([width, height], shape, [x, y]) => shape === "Linear" ? abs(width * x) + abs(height * y) : min(width, height) / 2;
 
-const face = { width: 266, height: 166 }, rim = 16, center = [face.width / 2, face.height / 2], arm = 46;
-const scaleOf = ([width, height]) => min((face.width - 2 * rim) / width, (face.height - 2 * rim) / height);
-const within = spot => spot.map((n, i) => max(9, min([face.width, face.height][i] - 9, n)));
+const face = { width: 266, height: 166 }, arm = 46, frameOf = size => gp.fit(size, face, 16), within = spot => gp.within(spot, face, 9);
 
 function stage(size, shape, { position, rotation, scale }, stops) {
-  const unit = scaleOf(size), way = wayOf(rotation), long = spanOf(size, shape, way) * scale * unit;
-  const middle = [center[0] + position[0] * unit, center[1] - position[1] * unit];
+  const { scale: unit, at: placed } = frameOf(size), way = wayOf(rotation), long = spanOf(size, shape, way) * scale * unit, middle = placed(position);
   const at = (x, y) => [middle[0] + x, middle[1] - y];
   const spot = shape === "Linear" ? t => at((t - 0.5) * long * way[0], (t - 0.5) * long * way[1])
     : shape === "Radial" ? t => at(t * long, 0) : t => at(arm * cos(rotation / degrees + 2 * PI * t), arm * sin(rotation / degrees + 2 * PI * t));
@@ -41,7 +38,7 @@ function stage(size, shape, { position, rotation, scale }, stops) {
 }
 
 const keys = ["position", "rotation", "scale"];
-const shifted = ({ inputs: { position }, dx, dy, moved }, size) => ({ position: [dx, -dy].map((n, i) => moved(position[i], n, 1 / scaleOf(size), { stops: [0] })) });
+const shifted = ({ inputs: { position }, dx, dy, moved }, size) => ({ position: [dx, -dy].map((n, i) => moved(position[i], n, 1 / frameOf(size).scale, { stops: [0] })) });
 
 export default {
   name: "Gradient",
@@ -112,13 +109,9 @@ export default {
     const [placed, turned, scaled] = keys.map(key => ports[key].connected), tied = { Linear: turned && scaled, Radial: scaled, Angular: turned }[shape];
     const locked = i => !(i % last) && (shape === "Radial" && !i ? placed : tied);
     const order = held ? held.spots.map((_, i) => i).sort((a, b) => (a % last ? 0 : 1) - (b % last ? 0 : 1) || b - a) : [];
-    const panel = instruments.picturePanel(null, {
-      ...face, note: shown ? "" : "—", of: image,
+    const panel = instruments.picturePanel(image, {
+      ...face, frame: shown && frameOf(extent),
       paint(p) {
-        if (!shown) return;
-        const [w, h] = extent.map(n => max(1, n * scaleOf(extent)));
-        p.draw.checks(center[0] - w / 2, center[1] - h / 2, w, h, 6);
-        if (image) p.draw.image(image, center[0] - w / 2, center[1] - h / 2, w, h);
         if (!held) return;
         const { middle, long, spots } = held;
         p.guide(shape === "Angular" ? gp.oval(middle, arm) + gp.trail([middle, spots[0]]) : gp.trail([spots[0], spots[last]]) + (shape === "Radial" && long < 1e5 ? gp.oval(middle, long) : ""), tied ? instruments.mint : instruments.ivory);

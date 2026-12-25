@@ -1,6 +1,7 @@
 import { vectors } from "@gemma/core";
 import { draw } from "@gemma/graphics/pass.js";
 import { fitShadows } from "./shadow-fit.js";
+import { sameList } from "./things.js";
 import { aim, createCamera, depthMatrix } from "./view.js";
 import { casting } from "./wgsl.js";
 
@@ -9,7 +10,6 @@ const sides = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -
 export const none = new Float32Array(new SharedArrayBuffer(4 * row));
 const cache = new WeakMap(), radians = PI / 180;
 
-const sameList = (a, b) => a === b || !!a && !!b && a.length === b.length && a.every((n, i) => n === b[i]);
 const samePlace = (a, b) => a === b || !!a && !!b && ["origin", "x", "y", "z"].every(key => sameList(a[key], b[key]));
 const sameThing = (a, b) => a === b || !!a && !!b && (a.geometry ?? a) === (b.geometry ?? b) && samePlace(a.placement, b.placement) &&
   a.material?.image === b.material?.image && a.material?.tint[3] === b.material?.tint[3];
@@ -59,8 +59,8 @@ function viewOf({ soft, spread, far, ...settings }, points) {
   return { camera, near, far, soft, spread, point: (camera.angle ? 2 * tan(camera.angle * PI / 360) : camera.height) / points };
 }
 
-export const sceneView = (matrix, camera, count, { width, height }, far = camera.far) => Float32Array.of(
-  ...matrix, ...camera.eye, Number(camera.angle > 0), ...camera.forward, count, width, height, camera.near, far);
+export const sceneView = (matrix, camera, count, { width, height, least = 0 }, far = camera.far) => Float32Array.of(
+  ...matrix, ...camera.eye, Number(camera.angle > 0), ...camera.forward, count, width, height, camera.near, far, least, 0, 0, 0);
 
 export const drawn = ({ vertex, columns, width, count, instances, first, spots, each, wires, args }) =>
   ({ vertex, columns: Object.values(columns), wide: width === 4, count, instances, first, spots, each, wires, args, copied: !!(spots || each) });

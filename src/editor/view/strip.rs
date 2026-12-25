@@ -156,11 +156,14 @@ impl Editor {
     }
 
     fn fall(&self) -> Option<Lasting> {
-        let status = &self.worker.status;
-        let (at, reason) = status.fell.as_ref().filter(|_| status.fault.is_none())?;
+        let sound = self.worker.status.fault.is_none();
+        let (at, reason) = self.worker.fell().filter(|_| sound)?;
         let title = "The simulation started over";
-        let fall = || Lasting::new(ANEW, title, reason, vec![]);
-        (self.strip.read != Some(*at)).then(fall)
+        let fall = || Lasting {
+            quiet: true,
+            ..Lasting::new(ANEW, title, reason, vec![])
+        };
+        self.strip.read.is_none_or(|read| *at > read).then(fall)
     }
 
     fn code_warning(&self) -> Option<Lasting> {
@@ -173,8 +176,8 @@ impl Editor {
             ))
         };
         let outdated = || {
-            let reason = "Gemma has a new version. It runs after a restart.";
-            let notice = || Notice::new("Restart Gemma", "Restart Gemma", reason);
+            let title = "Gemma has a new version";
+            let notice = || Notice::new("Restart Gemma", title, "It runs after a restart.");
             self.worker.snapshot.outdated.then(notice)
         };
         let notice = self.worker.code_trouble().or_else(outdated);
@@ -200,6 +203,8 @@ impl Editor {
 
     pub(super) fn settle_strip(&mut self, cx: &gpui::App) {
         let lasting = self.lasting(cx);
+        self.remark
+            .take_if(|remark| lasting.iter().any(|it| it.reason == remark.note.text));
         let loud = || lasting.iter().filter(|it| !it.quiet);
         let known = |it: &&Lasting| self.strip.known.contains(&(it.word, it.reason.clone()));
         if let Some(new) = loud().find(|it| !known(it)) {
@@ -224,7 +229,7 @@ impl Editor {
     pub(in crate::editor) fn fold_strip(&mut self) -> bool {
         let open = self.strip.open.take();
         if open == Some(ANEW) {
-            self.strip.read = self.worker.status.fell.as_ref().map(|(at, _)| *at);
+            self.strip.read = Some(Instant::now());
         }
         open.is_some()
     }
@@ -240,6 +245,7 @@ impl Editor {
                 if this.picker.is_some() {
                     this.shut_library(window, cx);
                 }
+                this.fold_strip();
                 this.strip.open = (!open).then_some(it.word);
                 cx.notify();
             };

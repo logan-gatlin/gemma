@@ -1,10 +1,10 @@
 import { array, atMost, createMesh, mesh, number, optional, string, struct, vector } from "@gemma/core";
 import { columnOf, computeColumns } from "@gemma/graphics/pass.js";
 import { moved, numbersOf as readOf } from "./moved.js";
-import { boundsOf, meshBox, once } from "./surface.js";
+import { around, boundsOf, meshBox, once } from "./surface.js";
 import { rowOf, spanOf } from "./recipe.js";
 
-const { acos, ceil, floor, max, min, sin } = Math, mostBones = 1365;
+const { acos, ceil, floor, min, sin } = Math, mostBones = 1365;
 export const paths = { translation: 3, rotation: 4, scale: 3, weights: 0 }, modes = ["LINEAR", "STEP", "CUBICSPLINE"];
 const names = Object.keys(paths), still = { translation: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] };
 const numbers = names => Object.fromEntries(names.map(name => [name, number()]));
@@ -185,7 +185,6 @@ const [touched, held] = [0, 0.05].map(least => once(points => {
   });
   return boxes;
 }));
-const around = boxes => [0, 1, 2].map(axis => [min(...boxes.map(box => box[axis][0])), max(...boxes.map(box => box[axis][1]))]);
 
 const reaches = once(targets => {
   const position = columnOf(targets, "position");
@@ -224,5 +223,5 @@ export const roomOf = ({ geometry, rig }, poses) => around(poses.map(({ placemen
   const { node, points, bones, targets } = rig, swells = weights(node) ?? rig.weights;
   if (bones) return boneBox(held, rig, swells, bend(bones));
   return spanOf(targets ? boundsOf(pushed(points, targets, swells).position) : meshBox(geometry), rowOf(placement(node)));
-}));
+})) ?? boundsOf([]);
 export const posesOf = (rig, animation, seconds) => Array.from({ length: steps }, (_, i) => pose(rig, animation, seconds * i / (steps - 1)));

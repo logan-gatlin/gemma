@@ -19,13 +19,11 @@ export function resized(image, wanted, fit, align) {
 
 export const shownWhole = (image, size) => remoteOf(resized(image, size, "Whole", [0, 0]));
 
-const width = 266, height = 154, rim = 12;
+const width = 266, height = 154;
 function stage(old, size, mode, align) {
   const { size: [w, h], room, start: [x, y] } = placed(old, size, mode, align);
-  const left = min(0, x), top = min(0, y), right = max(size[0], x + w), bottom = max(size[1], y + h);
-  const scale = min((width - 2 * rim) / (right - left), (height - 2 * rim) / (bottom - top));
-  const from = [(width - scale * (left + right)) / 2, (height - scale * (top + bottom)) / 2];
-  const box = (x, y, w, h) => [from[0] + x * scale, from[1] + y * scale, max(1, w * scale), max(1, h * scale)];
+  const left = min(0, x), top = min(0, y), { scale, box: from } = gp.fit([max(size[0], x + w) - left, max(size[1], y + h) - top], { width, height }, 12);
+  const box = (x, y, w, h) => [from[0] + (x - left) * scale, from[1] + (y - top) * scale, max(1, w * scale), max(1, h * scale)];
   return { scale, room, frame: box(0, 0, ...size), picture: box(x, y, w, h) };
 }
 
@@ -62,15 +60,12 @@ export default {
     const [size, align] = ["size", "align"].map(key => instruments.sample(context, key));
     const whole = image && size && align && stage(pixels(image), pixels(size), fit, align);
     const loose = whole && fit !== "Stretch" && whole.room.some(Boolean), driven = ports.align.connected, { amber, ivory, mint } = instruments;
-    const face = instruments.picturePanel(null, {
-      note: whole ? "" : "—",
-      of: result,
+    const face = instruments.picturePanel(result, {
+      frame: whole && { box: whole.frame },
+      under: ({ draw }) => whole && draw.image(image, ...whole.picture, { opacity: 0.3 }),
       paint({ draw }) {
         if (!whole) return;
         const { frame, picture } = whole;
-        draw.image(image, ...picture, { opacity: 0.3 });
-        draw.checks(...frame, 6);
-        if (result) draw.image(result, ...frame);
         for (const [box, color] of [[picture, loose && driven ? mint : amber], [frame, ivory]]) {
           draw.rect(...box, { stroke: "#0b1013b0", strokeWidth: 3.4 });
           draw.rect(...box, { stroke: color, strokeWidth: 1.6 });

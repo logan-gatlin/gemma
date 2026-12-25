@@ -13,7 +13,7 @@ const code = edges => taps(edges) + `fn draw(at: vec2f) -> vec4f {
 }`;
 const nothing = "fn draw(at: vec2f) -> vec4f { return vec4f(0); }";
 const still = transforms.identity(2);
-const { atan2, cos, floor, hypot, log2, max, min, PI, round, sin } = Math, { minus, plus } = vectors;
+const { atan2, cos, floor, hypot, log2, max, PI, round, sin } = Math, { minus, plus } = vectors;
 
 function place(image, through, edges) {
   const { width, height } = image.texture, back = transforms.inverse(through), size = [width, height];
@@ -29,18 +29,16 @@ function place(image, through, edges) {
   return pass({ width, height, images: [copy], code: code(edges), settings: { across, down, reach: halved.map(n => 2 ** (n % 1)) } });
 }
 
-const face = { width: 266, height: 182 }, margin = [36, 30], foot = 16, ring = 34, near = ring + 13;
-const center = [face.width / 2, (face.height - foot) / 2];
-const inside = ([x, y]) => [max(10, min(face.width - 10, x)), max(10, min(face.height - foot - 10, y))];
-const scaleOf = ({ width, height }) => min(...[width, height].map((n, i) => 2 * (center[i] - margin[i]) / n));
+const face = { width: 266, height: 182, foot: 16 }, ring = 34, near = ring + 13, room = { width: face.width, height: face.height - face.foot };
+const inside = spot => gp.within(spot, room, 10), frameOf = ({ texture }) => gp.fit(texture, room, 30);
 const flipped = ({ x, y }) => x[0] * y[1] < x[1] * y[0];
 const angleOf = through => (flipped(through) ? atan2(-through.y[0], through.y[1]) : atan2(through.x[1], through.x[0])) * 180 / PI;
 const tidy = n => Number(n.toFixed(6)) || 0;
 const shaped = (through, by) => ({ ...through, x: by(through.x).map(tidy), y: by(through.y).map(tidy) });
 
-function stage(size, through) {
-  const scale = scaleOf(size), at = point => transforms.point(through, point).map((n, i) => center[i] + (i ? -1 : 1) * n * scale);
-  const middle = inside(at([0, 0])), corners = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([x, y]) => at([x * size.width / 2, y * size.height / 2]));
+function stage(image, through) {
+  const frame = frameOf(image), at = point => frame.at(transforms.point(through, point)), { width, height } = image.texture;
+  const middle = inside(at([0, 0])), corners = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([x, y]) => at([x * width / 2, y * height / 2]));
   const angle = angleOf(through) * PI / 180;
   const pins = corners.map(corner => {
     const away = corner.map((n, i) => n - at([0, 0])[i]), length = hypot(...away) || 1;
@@ -48,7 +46,7 @@ function stage(size, through) {
   });
   const reach = hypot(...corners[0].map((n, i) => n - at([0, 0])[i])), on = away => [middle[0] + away * cos(angle), middle[1] - away * sin(angle)];
   const ends = [1, -1].map(way => inside(on(way * ring))), [ahead, behind] = ends.map(end => hypot(...minus(end, middle))), turned = ahead < 24 && ahead < behind;
-  return { scale, middle, corners, pins, small: reach < near, tiny: reach < 24, spoke: on(reach < 24 ? (turned ? -1 : 1) * (reach + 3) : 0), knob: ends[turned ? 1 : 0] };
+  return { frame, middle, corners, pins, small: reach < near, tiny: reach < 24, spoke: on(reach < 24 ? (turned ? -1 : 1) * (reach + 3) : 0), knob: ends[turned ? 1 : 0] };
 }
 
 export default {
@@ -74,19 +72,19 @@ export default {
   actions: {
     move({ start: { transform }, inputs: { image }, dx, dy, moved }) {
       if (!image) return {};
-      const ways = [dx, -dy], unit = 1 / scaleOf(image.texture);
+      const ways = [dx, -dy], unit = 1 / frameOf(image).scale;
       return { transform: { ...transform, origin: transform.origin.map((n, i) => moved(n, ways[i], unit, { stops: [0] })) } };
     },
     grow({ start: { transform }, inputs: { image }, data: { i }, dx, dy, moved }) {
       const old = hypot(...transform.x);
       if (!image || !old || !dx && !dy) return {};
-      const { middle, pins } = stage(image.texture, transform), arm = pins[i].map((n, k) => n - middle[k]), length = hypot(...arm);
+      const { middle, pins } = stage(image, transform), arm = pins[i].map((n, k) => n - middle[k]), length = hypot(...arm);
       const size = moved(old, (dx * arm[0] + dy * arm[1]) / length, old / length, { stops: [1], min: 0.01 });
       return { transform: shaped(transform, axis => axis.map(n => n * size / old)) };
     },
     turn({ start: { transform }, inputs: { image }, dx, dy, settled }) {
       if (!image || !dx && !dy) return {};
-      const { middle, knob } = stage(image.texture, transform), arm = minus(knob, middle), old = angleOf(transform);
+      const { middle, knob } = stage(image, transform), arm = minus(knob, middle), old = angleOf(transform);
       const [from, to] = [arm, plus(arm, [dx, dy])].map(([x, y]) => atan2(-y, x) * 180 / PI);
       const by = transforms.from({ rotation: settled(old + to - from, 1, 45) - old });
       return { transform: shaped(transform, axis => transforms.direction(by, axis)) };
@@ -94,7 +92,7 @@ export default {
   },
   display(context) {
     const { ports, output } = context, image = ports.image.value, result = output("image"), locked = ports.transform.connected;
-    const through = instruments.sample(context, "transform"), shown = image && through && stage(image.texture, through);
+    const through = instruments.sample(context, "transform"), shown = image && through && stage(image, through);
     const over = shown && gp.div().absolute().inset(4).overflowHidden().child(gp.div().absolute().left(-4).top(-4).size(face.width, face.height)
       .child(instruments.face(face.width, face.height, p => {
         const { corners, pins, middle: [x, y], small, tiny, spoke, knob } = shown, { amber, ivory, mint } = instruments, red = "#ff7658", [ink, rail] = locked ? [mint, mint] : [amber, ivory];
@@ -115,24 +113,20 @@ export default {
         ...shown.pins.map((at, i) => instruments.grip(at, !locked && "grow", { i })),
         instruments.grip(shown.knob, !locked && "turn"),
       ]));
-    const panel = instruments.picturePanel(null, {
-      ...face, note: shown ? "" : "—", of: result,
+    const panel = instruments.picturePanel(result, {
+      ...face, frame: shown?.frame,
       paint(p) {
         if (!shown) return;
-        const { width, height } = image.texture, w = max(1, width * shown.scale), h = max(1, height * shown.scale);
-        const frame = [center[0] - w / 2, center[1] - h / 2, w, h];
-        p.draw.checks(...frame, 6);
-        if (result) p.draw.image(result, ...frame);
-        p.draw.rect(...frame, { stroke: instruments.ivory, strokeWidth: 1.4 });
-        const [x, y] = [through.x, through.y].map((axis, i) => (i || !flipped(through) ? 1 : -1) * hypot(...axis)), say = n => instruments.formatNumber("default", n, { digits: 6 }).text;
+        p.draw.rect(...shown.frame.box, { stroke: instruments.ivory, strokeWidth: 1.4 });
+        const [x, y] = [through.x, through.y].map((axis, i) => (i || !flipped(through) ? 1 : -1) * hypot(...axis)), say = n => instruments.numberText(n, { digits: 6 });
         const percent = n => say(round(1000 * n) / 10), sizes = percent(x) === percent(y) ? percent(x) : percent(x) + " × " + percent(y);
         const facts = [through.origin.map(n => say(round(n))).join(", ") + " px", say(round(10 * angleOf(through)) / 10) + "°", sizes + " %"];
-        facts.forEach((fact, i) => p.text([12, center[0], face.width - 12][i], face.height - 9, fact, locked ? instruments.mint : instruments.amber, 12, ["start", "middle", "end"][i], 100));
+        facts.forEach((fact, i) => p.text([12, face.width / 2, face.width - 12][i], face.height - 9, fact, locked ? instruments.mint : instruments.amber, 12, ["start", "middle", "end"][i], 100));
       },
       grips: over ? [over] : [],
     });
     return [
-      instruments.mount(panel, { image: 50, transform: 120 }, { image: center[1] }),
+      instruments.mount(panel, { image: 50, transform: 120 }, { image: room.height / 2 }),
       ui.select("edges", { options: edgeKinds }),
     ];
   },

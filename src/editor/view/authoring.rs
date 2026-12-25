@@ -523,7 +523,8 @@ impl Editor {
                         }),
                 )
                 .when(page.footer, |s| {
-                    s.child(info.h(u(PREVIEW_FOOTER)).flex_none())
+                    let info = info.h(u(PREVIEW_FOOTER)).flex_none();
+                    s.child(info.when(!sheet, |s| s.pr(u(24.))))
                 })
                 .when(!sheet, |s| {
                     let key = div().absolute().right(u(5.)).bottom(u(5.));

@@ -16,7 +16,7 @@ function scaleOf(from, to) {
 }
 
 function ruler(from, to, count, { locked, hold, fault }) {
-  const { mint, amber, dim, paper, measure, formatNumber, travel } = instruments;
+  const { mint, amber, dim, paper, measure, numberText, travel } = instruments;
   const ready = !fault && [from, to, count].every(Number.isFinite) && Number.isFinite(to - from);
   const scale = ready && hold(scaleOf(from, to), ({ ends: [low, high] }) => [from, to].every(n => n >= low && n <= high));
   const [low, high] = ready ? scale.ends.map((n, i) => travel("end" + i, n)) : [], at = n => edge + room * (n - low) / (high - low);
@@ -32,7 +32,7 @@ function ruler(from, to, count, { locked, hold, fault }) {
       if (within(x, 6)) ticks += `M${x} ${rule}v${i % 5 ? 6 : 12}`;
     }
     p.path(ticks, mark, 1);
-    const write = n => formatNumber("default", n, { digits: 4 }).text, wide = text => 12 * measure(text);
+    const write = n => numberText(n, { digits: 4 }), wide = text => 12 * measure(text);
     const numbers = Array.from({ length: most - least + 1 }, (_, i) => write((least + i) * step));
     const every = Math.ceil((Math.max(...numbers.map(wide)) + 6) * (most - least) / room);
     numbers.forEach((text, i) => {

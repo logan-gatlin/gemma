@@ -129,7 +129,7 @@ function table(settings, camera, config, connected) {
     }
     const scaleEnd = plan - 9;
     path(`M${scaleEnd - step} ${board - 15}v6h${step}v-6`, instruments.legend, 1.5);
-    text(scaleEnd - step / 2, board - 19, instruments.formatNumber("default", units).text, instruments.legend, 12);
+    text(scaleEnd - step / 2, board - 19, instruments.numberText(units), instruments.legend, 12);
     for (const at of Object.values(rods)) p.rod(at, 6, at, board - 6, 4);
     for (const [x, w] of [[0, plan], [heights, rail]]) p.lip(x, 0, w, board);
   });

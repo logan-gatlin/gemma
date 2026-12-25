@@ -1,7 +1,6 @@
-import { instruments, texture, ui, vector } from "@gemma/core";
+import { gp, instruments, texture, ui, vector } from "@gemma/core";
 
-const { max, min } = Math;
-const face = { width: 232, height: 150 }, room = { x: 14, y: 13, w: face.width - 78, h: face.height - 48 };
+const face = { width: 232, height: 150 }, room = { x: 14, y: 13, width: face.width - 78, height: face.height - 48 };
 
 export default {
   name: "Image Size",
@@ -15,15 +14,13 @@ export default {
   outputs: { size: [vector(2), "The width and height of the picture, in pixels."] },
   execute: ({ inputs: { image } }) => image && { size: [image.texture.width, image.texture.height] },
   display({ ports, output }) {
-    const image = ports.image.value, size = output("size");
-    return [ui.ports(instruments.picturePanel(null, {
-      ...face, note: size ? "" : "—", of: image,
+    const size = output("size"), frame = size && gp.fit(size, room);
+    return [ui.ports(instruments.picturePanel(ports.image.value, {
+      ...face, frame,
       paint(p) {
-        if (!size) return;
-        const { draw, path, text } = p, { low, mint } = instruments, scale = min(room.w / size[0], room.h / size[1]);
-        const [w, h] = size.map(n => max(2, n * scale)), x = room.x + (room.w - w) / 2, y = room.y + (room.h - h) / 2;
+        if (!frame) return;
+        const { draw, path, text } = p, { low, mint } = instruments, [x, y, w, h] = frame.box;
         const right = x + w, bottom = y + h, middle = x + w / 2, center = y + h / 2;
-        draw.image(image, x, y, w, h, { opacity: 0.55 });
         draw.rect(x, y, w, h, { stroke: instruments.ivory, strokeWidth: 1.4 });
         path(`M${x} ${bottom + 5}v11M${right} ${bottom + 5}v11M${x} ${bottom + 10.5}H${right}`, low, 1.2);
         path(`M${right + 5} ${y}h11M${right + 5} ${bottom}h11M${right + 10.5} ${y}V${bottom}`, low, 1.2);

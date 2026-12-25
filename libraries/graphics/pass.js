@@ -469,6 +469,7 @@ export function draw({ width, height, targets, images = [], tables, parts, own =
 }
 
 const plain = { r8: "c.r", r32f: "c.r", rg32f: "length(c.xy)" };
+export const alike = (a, b) => a.texture.width === b.texture.width && a.texture.height === b.texture.height;
 export const toneOf = ({ texture: { format } }, colored = "paintedOf(c)") => plain[format] ?? colored;
 const leveling = tone => `${light.wgsl}
 @group(0) @binding(0) var levels: texture_storage_2d<r32float, write>;

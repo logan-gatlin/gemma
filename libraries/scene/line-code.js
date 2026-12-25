@@ -30,7 +30,8 @@ fn gemmaLink(t: GemmaThing, i: u32) -> vec2u {
 fn gemmaKnot(t: GemmaThing, i: u32) -> vec4f {
   let p = vec3f(gemmaKnots[3u * i], gemmaKnots[3u * i + 1u], gemmaKnots[3u * i + 2u]);
   let size = abs(gemmaSizes[min(i, arrayLength(&gemmaSizes) - 1u)]) * sqrt(length(cross(t.x, t.y)));
-  return vec4f(mat3x3f(t.x, t.y, t.z) * p + t.origin, t.line.x * size);
+  let at = mat3x3f(t.x, t.y, t.z) * p + t.origin;
+  return vec4f(at, 0.5 * gemmaBroad(2.0 * t.line.x * size, 0.5, at));
 }
 fn gemmaInk(t: GemmaThing, i: u32) -> vec4f {
   let paint = gemmaPaints[min(i, arrayLength(&gemmaPaints) - 1u)];

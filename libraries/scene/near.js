@@ -1,11 +1,10 @@
 import { computeColumns } from "@gemma/graphics/pass.js";
-import { bindings } from "./on-card.js";
+import { bindings, each, group, settings, threeOf } from "./on-card.js";
 import { once } from "./surface.js";
 
-const { ceil } = Math, group = 256, block = 512, digits = 256, seen = 24;
+const { ceil } = Math, block = 512, digits = 256, seen = 24;
 
 const whole = (tables, columns) => bindings(tables, columns).replaceAll("array<f32>", "array<u32>");
-const threeOf = (name, at) => `vec3f(${name}[${at}], ${name}[${at} + 1u], ${name}[${at} + 2u])`;
 
 const cells = `fn gemmaCell(p: vec3f, wide: f32) -> vec3i { return vec3i(clamp(floor(p / wide), vec3f(-1e9), vec3f(1e9))); }
 fn gemmaKey(cell: vec3i, cells: u32) -> u32 {
@@ -15,14 +14,6 @@ fn gemmaKey(cell: vec3i, cells: u32) -> u32 {
   return (mixed ^ (mixed >> 12u)) & (cells - 1u);
 }`;
 
-const settings = names => `struct Settings { ${names.map(name => `${name}: f32`).join(", ")} }
-@group(0) @binding(0) var<uniform> settings: Settings;`;
-const perPoint = body => `@compute @workgroup_size(${group})
-fn main(@builtin(global_invocation_id) id: vec3u) {
-  let i = id.x;
-  if (i >= u32(settings.count)) { return; }
-${body}
-}`;
 const perBlock = body => `@compute @workgroup_size(1)
 fn main(@builtin(global_invocation_id) id: vec3u) {
   let first = id.x * ${block}u;
@@ -36,7 +27,7 @@ const keying = `${settings(["count", "wide", "cells"])}
 @group(0) @binding(2) var<storage, read_write> keys: array<u32>;
 @group(0) @binding(3) var<storage, read_write> order: array<u32>;
 ${cells}
-${perPoint(`  keys[i] = gemmaKey(gemmaCell(${threeOf("position", "3u * i")}, settings.wide), u32(settings.cells));
+${each(`  keys[i] = gemmaKey(gemmaCell(${threeOf("position", "3u * i")}, settings.wide), u32(settings.cells));
   order[i] = i;`)}`;
 
 const tallying = `${settings(["count", "shift"])}
@@ -92,7 +83,7 @@ const laying = `${settings(["count"])}
 @group(0) @binding(3) var<storage, read> order: array<u32>;
 @group(0) @binding(4) var<storage, read_write> rows: array<vec4f>;
 @group(0) @binding(5) var<storage, read_write> spans: array<vec2u>;
-${perPoint(`  rows[i] = vec4f(${threeOf("position", "3u * order[i]")}, bitcast<f32>(order[i]));
+${each(`  rows[i] = vec4f(${threeOf("position", "3u * order[i]")}, bitcast<f32>(order[i]));
   if (i == 0u || keys[i - 1u] != keys[i]) { spans[keys[i]].x = i; }
   if (i + 1u == u32(settings.count) || keys[i + 1u] != keys[i]) { spans[keys[i]].y = i + 1u; }`)}`;
 
@@ -123,29 +114,29 @@ ${visit}
     }
   }`;
 
-const linking = once(({ each }) => `${settings(["count", "wide", "cells"])}
+const linking = once(({ each: most }) => `${settings(["count", "wide", "cells"])}
 @group(0) @binding(1) var<storage, read> position: array<f32>;
 ${lookup(2)}
 @group(0) @binding(4) var<storage, read_write> one: array<f32>;
 @group(0) @binding(5) var<storage, read_write> two: array<f32>;
 @group(0) @binding(6) var<storage, read_write> opacity: array<f32>;
-${perPoint(`  let at = ${threeOf("position", "3u * i")};
+${each(`  let at = ${threeOf("position", "3u * i")};
   var found = 0u;
-  var who = array<u32, ${each}>();
-  var how = array<f32, ${each}>();
-${visiting({ at: "at", wide: "settings.wide", cells: "settings.cells" }, `      if ((j < i) != (((i + j) & 1u) == 1u) || (found == ${each}u && far >= how[${each - 1}u])) { continue; }
-      var k = min(found, ${each - 1}u);
+  var who = array<u32, ${most}>();
+  var how = array<f32, ${most}>();
+${visiting({ at: "at", wide: "settings.wide", cells: "settings.cells" }, `      if ((j < i) != (((i + j) & 1u) == 1u) || (found == ${most}u && far >= how[${most - 1}u])) { continue; }
+      var k = min(found, ${most - 1}u);
       for (; k > 0u && how[k - 1u] > far; k--) {
         how[k] = how[k - 1u];
         who[k] = who[k - 1u];
       }
       how[k] = far;
       who[k] = j;
-      found = min(found + 1u, ${each}u);`)}
+      found = min(found + 1u, ${most}u);`)}
   for (var k = 0u; k < found; k++) {
-    one[${each}u * i + k] = f32(i);
-    two[${each}u * i + k] = f32(who[k]);
-    opacity[${each}u * i + k] = 1 - how[k] / settings.wide;
+    one[${most}u * i + k] = f32(i);
+    two[${most}u * i + k] = f32(who[k]);
+    opacity[${most}u * i + k] = 1 - how[k] / settings.wide;
   }`)}`);
 
 const kinds = [16, 8, 4].map(each => ({ each })), mostLinks = 2 ** 21;

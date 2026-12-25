@@ -1,10 +1,8 @@
-import { boolean, endings, input, instruments, number, role, string, texture, ui } from "@gemma/core";
+import { boolean, endings, input, instruments, momentOf, number, role, string, texture, ui, wrapped } from "@gemma/core";
 import { develop } from "./develop.js";
 
 const width = 266, height = 172, rim = 10, foot = 22;
 const kinds = { filters: [["Films", endings.Films]] };
-
-const now = () => performance.now() / 1000;
 
 export default {
   name: "Video", accent: "#7fb7e8",
@@ -23,19 +21,20 @@ export default {
     duration: [number(), "How long it lasts, in seconds."],
   },
   lasts: "duration",
-  execute({ inputs: { file: path, time, loop }, connected, openFilm, report }) {
+  execute(context) {
+    const { inputs: { file: path, loop }, openFilm, report } = context;
     if (!path?.trim()) return null;
     const film = openFilm(path);
     if (!film) return null;
-    const { seconds } = film, at = connected.includes("time") ? time : now();
+    const { seconds } = film, at = wrapped(momentOf(context), seconds, loop);
     report({ seconds });
-    const picture = at === null || loop === null ? null : film.show(instruments.around(at, seconds, loop));
+    const picture = at === null ? null : film.show(at);
     return { image: picture && develop(film, picture), duration: seconds };
   },
   display(context) {
-    const { ports, report, error } = context, path = instruments.sample(context, "file"), loop = instruments.sample(context, "loop") === true;
+    const { report, error } = context, path = instruments.sample(context, "file"), loop = instruments.sample(context, "loop") === true;
     const image = context.output("image"), seconds = path && !error ? report?.seconds : undefined;
-    const position = ports.time.connected ? ports.time.value : now(), at = seconds === undefined ? null : instruments.around(position, seconds, loop);
+    const at = seconds === undefined ? null : wrapped(momentOf(context), seconds, loop);
     const panel = instruments.picturePanel(image, { width, height, foot, fault: error, paint(p) {
       instruments.reelFoot(p, { width, base: height - 8, seconds, at });
       if (at === null || !(seconds > 0)) return;

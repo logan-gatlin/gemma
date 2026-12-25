@@ -1,4 +1,4 @@
-import { array, boolean, color, createTexture, input, instruments, light, number, role, texture, ui, vector } from "@gemma/core";
+import { array, boolean, color, createTexture, gp, input, instruments, light, number, role, texture, ui, vector } from "@gemma/core";
 import { check, levelsOf, pack, paintedOf } from "./pass.js";
 
 const gap = "[ \\t]*", word = "([A-Za-z][A-Za-z0-9_]*)", numeral = "[-+]?(?:[0-9]+\\.?[0-9]*|\\.[0-9]+)", whole = "[-+]?[0-9]+";
@@ -65,16 +65,11 @@ const rulesOf = (taken, results) => [
   [`${gapped("output")}[A-Za-z]`, null, "Write it like this: output glow: picture;"],
 ].map(([pattern, adds, fault]) => [new RegExp(pattern), adds, fault]);
 
-const nice = n => {
-  const power = 10 ** Math.floor(Math.log10(n)), digit = n / power;
-  return Number((power * (digit < 1.5 ? 1 : digit < 3.5 ? 2 : digit < 7.5 ? 5 : 10)).toPrecision(1));
-};
-
 export const spoken = (port, words) => words?.trim() ? [port, words] : port;
 
 export function field(input) {
   const { type, limits, unit } = input, span = limits && limits[1] > limits[0] ? limits : null, percent = unit === "%", one = !types[type].parts;
-  const steps = type === "i32" ? { format: "integer", step: 1 } : percent ? {} : span ? { step: nice((span[1] - span[0]) / 200) }
+  const steps = type === "i32" ? { format: "integer", step: 1 } : percent ? {} : span ? { step: gp.roundUp((span[1] - span[0]) / 200) }
     : one && type === "f32" ? { step: 0.01 } : {};
   const options = { ...(limits && { min: limits[0], max: limits[1] }), ...(percent ? { format: "percentage" } : unit && { unit }), ...steps, ...(one && span && { span }) };
   return { ...input, options };

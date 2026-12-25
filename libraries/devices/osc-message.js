@@ -1,7 +1,7 @@
 import { instruments } from "@gemma/core";
 
 export const words = value => Array.isArray(value) ? value.map(words).join("  ")
-  : typeof value === "number" ? instruments.formatNumber("default", value).text : String(value);
+  : typeof value === "number" ? instruments.numberText(value) : String(value);
 
 function text(value) {
   const bytes = Buffer.from(value.replaceAll("\0", ""));

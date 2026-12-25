@@ -13,9 +13,8 @@ function peak({ rate, samples }) {
 }
 
 function strip(level, lit, drag) {
-  const { text, unit } = instruments.formatNumber("percentage", level ?? 1, { places: 0 });
   return instruments.fader({
-    at: level === undefined ? undefined : placeOf(level), text: text + " " + unit, off: !level, mark: whole, drag,
+    at: level === undefined ? undefined : placeOf(level), text: instruments.numberText(level ?? 1, { format: "percentage", places: 0 }), off: !level, mark: whole, drag,
     meter(p, { x, w, meter }) {
       const step = w / steps;
       lamps(p, steps, i => i < lit, i => `M${(x + (i + 0.5) * step).toFixed(1)} ${meter - 2.5}v5`, step - 2);

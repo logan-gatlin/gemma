@@ -85,10 +85,8 @@ function goods() {
   function on(p) {
     const { draw } = p;
     function picture(image, x, y, width, height, { align = "middle", opacity = 1, backed } = {}) {
-      const { format, ...size } = image.texture, scale = Math.min(width / size.width, height / size.height);
-      const [w, h] = [size.width, size.height].map(n => Math.max(1, n * scale));
-      const left = x + (width - w) * { start: 0, middle: 0.5, end: 1 }[align], top = y + (height - h) / 2;
-      if (backed && format.startsWith("rgba")) draw.checks(left + 1, top + 1, w - 2, h - 2, Math.max(3, Math.min(8, h / 4)), opacity);
+      const [, top, w, h] = gp.fit(image.texture, { x, y, width, height }).box, left = x + (width - w) * { start: 0, middle: 0.5, end: 1 }[align];
+      if (backed && image.texture.format.startsWith("rgba")) draw.checks(left + 1, top + 1, w - 2, h - 2, Math.max(3, Math.min(8, h / 4)), opacity);
       draw.image(image, left, top, w, h, { opacity });
     }
 

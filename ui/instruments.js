@@ -411,6 +411,6 @@ const instruments = (() => {
 
   return Object.freeze({
     jack, ink, legend, ivory, glass, paper, mint, amber, red, low, dim, grid, odd, axisInk, axisGlow, tint, sample, travel, glow, magnifier, colorHex: hexColor,
-    face, painted, portCap, screen, pane, inkOf, inlay, ledger, mount, formatNumber, encoder, addInput, crossKey, springKeys, sendLamp, fader, faderTravel: track.w, gauge, grip, colorField: colors.field, colorList: colors.list, colorWheel: colors.wheel, colorDial: colors.dial, smallDial: colors.small, opacityFace: colors.opacity, slider: colors.slider, slide: colors.slide, readHex: colors.read, splitColor: colors.split, joinColor: colors.join, moveColor: colors.moved, turnedColor: colors.turned, colorPicker: colors.picker, ...pictures(), ...reels(), ...pianos(), ...prints,
+    face, painted, portCap, screen, pane, inkOf, inlay, ledger, mount, numberText, clockText, encoder, addInput, crossKey, springKeys, sendLamp, fader, faderTravel: track.w, gauge, grip, colorField: colors.field, colorList: colors.list, colorWheel: colors.wheel, colorDial: colors.dial, smallDial: colors.small, opacityFace: colors.opacity, slider: colors.slider, slide: colors.slide, readHex: colors.read, splitColor: colors.split, joinColor: colors.join, moveColor: colors.moved, turnedColor: colors.turned, colorPicker: colors.picker, ...pictures(), ...reels(), ...pianos(), ...prints,
   });
 })();

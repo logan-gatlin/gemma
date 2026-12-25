@@ -1,8 +1,8 @@
-import { gp, instruments, ui } from "@gemma/core";
+import { gp, instruments, ui, wrapped } from "@gemma/core";
 
 const width = 212, height = 106, middle = 45, amplitude = 29, left = 78, limit = 1.6, unit = amplitude / limit;
 const pen = (width + left) / 2, turn = 0.8 * (width - left), reach = pen - left, cx = 35, rim = 34, steps = 96;
-const labels = ["0", "90", "180", "270"], divisions = labels.length, mod = (i, n) => (i % n + n) % n;
+const labels = ["0", "90", "180", "270"], divisions = labels.length;
 const inside = n => Number.isFinite(n) && Math.abs(n) <= limit;
 
 const point = (t, r, ahead) => {
@@ -29,10 +29,10 @@ const strip = (sample, color, x, from, to) => instruments.face(width, height, ({
   for (let i = -3; i <= 3; i++) grid += `M${left} ${middle + i * unit / 2}H${width}`;
   path(grid, "#5f97a83d", 0.8);
   for (let i = Math.floor(from * divisions); i <= Math.ceil(to * divisions); i++) {
-    const t = mod(i, divisions) / divisions, at = x(i / divisions);
+    const t = wrapped(i, divisions) / divisions, at = x(i / divisions);
     if (!sample || Number.isFinite(sample(t))) ticks += `M${at} ${middle - 2.5}v5`;
     else for (let top = middle - amplitude - 2; top < middle + amplitude + 1; top += 6) poles += `M${at} ${top}v2.6`;
-    const name = labels[mod(i, divisions)], room = Math.min(at - left, width - at) - 3 * name.length;
+    const name = labels[wrapped(i, divisions)], room = Math.min(at - left, width - at) - 3 * name.length;
     if (room > -6) text(at, 91, name, gp.fade(ink, 1 + room / 6), 10.5, "middle", 32, false);
   }
   path(`M${left} ${middle}H${width}` + ticks, "#5c6f76", 1.1);

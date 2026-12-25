@@ -1,5 +1,5 @@
 import { boolean, createTexture, instruments, mediaError, role, texture, transforms, ui, vectors } from "@gemma/core";
-import { compute, levelsOf } from "@gemma/graphics/pass.js";
+import { alike, compute, levelsOf } from "@gemma/graphics/pass.js";
 import { finder } from "./panels.js";
 import { listOf, thingsShape } from "./shapes.js";
 import { cameraShape, mapFits, scaleAt } from "./view.js";
@@ -57,7 +57,6 @@ function mapToLast(object, old) {
 }
 
 const known = ({ camera, objects, depthMap, objectMap }) => !!(camera && objects && depthMap && objectMap);
-const alike = (a, b) => a.texture.width === b.texture.width && a.texture.height === b.texture.height;
 const follows = (a, b) => a.lens === b.lens && vectors.dot(a.forward, b.forward) > 0;
 
 export default {

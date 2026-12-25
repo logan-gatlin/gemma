@@ -1,11 +1,10 @@
 import { array, gp, input, instruments, literal, number, numbered, plural, role, texture, ui, union, variadic } from "@gemma/core";
 import { picture as sketch } from "./board.js";
-import { drawing } from "./drawing.js";
+import { drawing, stacked } from "./drawing.js";
 import { picture } from "./picture.js";
 
-const { ceil, max, min, round } = Math;
+const { ceil, max, round } = Math;
 const table = { width: 264, height: 184 }, field = { x: 11, y: 10, width: 242, height: 138 }, accent = "#7fd6d0", leastScale = 0.01;
-const stacked = lists => lists.flatMap(list => list ?? []).filter(Boolean);
 
 export default {
   name: "Cel",
@@ -36,9 +35,7 @@ export default {
   display(context) {
     const { ports, error } = context, { sample } = instruments, names = numbered(ports, "drawing"), image = context.output("image");
     const sides = ["width", "height"].map(key => sample(context, key));
-    const framed = !sides.includes(null), [width, height] = sides.map(length => max(1, length));
-    const scale = framed ? min(field.width / width, field.height / height) : 0, w = width * scale, h = height * scale;
-    const x = field.x + (field.width - w) / 2, y = field.y + (field.height - h) / 2;
+    const framed = !sides.includes(null), { scale, box: [x, y, w, h] } = gp.fit(sides.map(length => max(1, length)), field);
     const layer = paint => instruments.face(table.width, table.height, paint).absolute().inset(0);
     const parts = [layer(p => {
       p.opening(0, 0, table.width, table.height, { fill: "#39454a" });

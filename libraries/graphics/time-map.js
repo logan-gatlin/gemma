@@ -67,10 +67,7 @@ function sheets(shelf, tick, span) {
 
 const well = { width: 214, height: 172 }, gap = 6, width = 2 * well.width + gap;
 const box = { left: 13, bottom: well.height - 27, width: 122, height: 88 }, way = [64, -50], ahead = way.map(n => n / hypot(...way));
-function time(seconds) {
-  const { text, unit } = instruments.formatNumber("duration", seconds < 60 ? Number(seconds.toPrecision(3)) : seconds);
-  return `${text} ${unit}`.trim();
-}
+const time = seconds => instruments.numberText(seconds < 60 ? Number(seconds.toPrecision(3)) : seconds, { format: "duration" });
 const share = length => min(1, log(1 + 20 * max(0, length)) / log(201));
 
 export default {
@@ -110,8 +107,7 @@ export default {
     const { ports, output, report } = context, image = ports.image.value, map = ports.map.value, result = output("image");
     const duration = instruments.sample(context, "duration"), locked = ports.duration.connected, fault = instruments.faultOf(result);
     const shown = image && map && duration !== null && report, part = shown && share(duration);
-    const scale = shown && min(box.width / image.texture.width, box.height / image.texture.height);
-    const [w, h] = shown ? [image.texture.width, image.texture.height].map(n => max(1, n * scale)) : [0, 0];
+    const [w, h] = shown ? gp.fit(image.texture, box).box.slice(2) : [0, 0];
     const back = age => [box.left + age * part * way[0], box.bottom - h + age * part * way[1]];
     const corner = age => back(age).map((n, i) => n + [w, h][i]), knob = shown && corner(1);
     const face = instruments.face(width, well.height, p => {

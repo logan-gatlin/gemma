@@ -1,13 +1,9 @@
+import { once } from "./drawing.js";
 import { measure, segments, still, tangentAt } from "./knots.js";
 
 const { abs, floor, max, min } = Math;
 
-const rulers = new WeakMap();
-function rulerOf(contour) {
-  if (!Object.isFrozen(contour)) return measure(contour);
-  if (!rulers.has(contour)) rulers.set(contour, measure(contour));
-  return rulers.get(contour);
-}
+const rulerOf = once(measure);
 
 export function tape({ contours }) {
   let length = 0;

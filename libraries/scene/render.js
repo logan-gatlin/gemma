@@ -36,7 +36,7 @@ function gauge(p, depth, camera) {
   if (!depth || !camera) return word("—", dim);
   const range = rangeOf(depth, camera.far);
   if (!range) return;
-  const [near, far] = range, short = n => instruments.formatNumber("default", n, { digits: 4 }).text;
+  const [near, far] = range, short = n => instruments.numberText(n, { digits: 4 });
   if (near > far) return word("Nothing solid in view", low);
   word(short(near) === short(far) ? short(near) : `${short(near)} to ${short(far)}`, mint);
 }

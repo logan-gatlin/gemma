@@ -1,13 +1,12 @@
 import { clamp, createSound, gp, input, instruments, number, sound, ui } from "@gemma/core";
-import { seconds, viewOf } from "./timeline.js";
+import { rough, seconds, viewOf } from "./timeline.js";
 
 const height = 118, plan = { width: 124, middle: height / 2, least: 22, most: 98 }, fade = { width: 164, rim: 13, top: 13, foot: height - 24 };
 const smallest = 1, largest = 80, briefest = 0.05, longest = 60, speed = 343, shades = 10;
 const span = fade.width - 2 * fade.rim, tall = fade.foot - fade.top;
-const { abs, log, max, min, sin } = Math;
+const { log, max, min } = Math;
 const part = size => log(clamp(size, smallest, largest) / smallest) / log(largest / smallest);
 const sizeAt = t => smallest * (largest / smallest) ** clamp(t);
-const rough = i => abs(sin(127.1 * i + 311.7) * 43758.5453) % 1;
 
 function rays(size, decay, side) {
   const paths = Array(shades).fill(""), scale = side / size, reach = speed * decay / 3;

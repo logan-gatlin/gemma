@@ -1,28 +1,34 @@
 import { computeColumns } from "@gemma/graphics/pass.js";
 import { row } from "./recipe.js";
 
-const { ceil } = Math, group = 256, none = new Float32Array(4);
+const { ceil } = Math, none = new Float32Array(4);
 
+export const group = 256;
+export const real = "fn gemmaReal(v: vec3f) -> bool { return all((bitcast<vec3u>(v) & vec3u(0x7f800000u)) != vec3u(0x7f800000u)); }";
+export const look = "fn look(picture: texture_2d<f32>, uv: vec2f) -> vec4f { return textureSampleLevel(picture, smoothly, vec2f(uv.x, 1 - uv.y), 0.0); }";
+export const threeOf = (name, at) => `vec3f(${name}[${at}], ${name}[${at} + 1u], ${name}[${at} + 2u])`;
+export const settings = names => `struct Settings { ${names.map(name => `${name}: f32`).join(", ")} }
+@group(0) @binding(0) var<uniform> settings: Settings;`;
 export const bindings = (tables, columns) => [...tables.map(name => `var<storage, read> ${name}`), ...columns.map(name => `var<storage, read_write> ${name}`)]
   .map((text, i) => `@group(0) @binding(${i + 1}) ${text}: array<f32>;`).join("\n");
 
-const each = (settings, tables, columns, body) => `struct Settings { count: f32, ${settings} }
-@group(0) @binding(0) var<uniform> settings: Settings;
-${bindings(tables, columns)}
-@compute @workgroup_size(${group})
+export const each = body => `@compute @workgroup_size(${group})
 fn main(@builtin(global_invocation_id) id: vec3u) {
   let i = id.x;
   if (i >= u32(settings.count)) { return; }
 ${body}
 }`;
-const run = (code, count, settings, tables, columns) => computeColumns({
-  code, groups: ceil(count / group), numbers: Float32Array.of(count, ...settings), tables: tables.map(data => data ?? none), columns,
+const steps = (names, tables, columns, body) => `${settings(["count", ...names])}
+${bindings(tables, columns)}
+${each(body)}`;
+const run = (code, count, given, tables, columns) => computeColumns({
+  code, groups: ceil(count / group), numbers: Float32Array.of(count, ...given), tables: tables.map(data => data ?? none), columns,
 });
 
-const sizing = each("a: f32, b: f32, c: f32", ["scale"], ["sizes"], "  sizes[i] = sqrt(abs(scale[3u * i] * scale[3u * i + 1u]));");
+const sizing = steps(["a", "b", "c"], ["scale"], ["sizes"], "  sizes[i] = sqrt(abs(scale[3u * i] * scale[3u * i + 1u]));");
 export const sizesOnCard = scale => run(sizing, scale.length / 3, [0, 0, 0], [scale], { sizes: scale.length / 3 }).sizes;
 
-const painting = each("colored: f32, fading: f32, c: f32", ["color", "opacity"], ["paints"], `  for (var k = 0u; k < 3u; k++) { paints[4u * i + k] = 1.0; }
+const painting = steps(["colored", "fading", "c"], ["color", "opacity"], ["paints"], `  for (var k = 0u; k < 3u; k++) { paints[4u * i + k] = 1.0; }
   if (settings.colored > 0) {
     for (var k = 0u; k < 3u; k++) { paints[4u * i + k] = mix(1.0, color[4u * i + k], saturate(color[4u * i + 3u])); }
   }
@@ -31,7 +37,7 @@ const painting = each("colored: f32, fading: f32, c: f32", ["color", "opacity"],
 export const paintsOnCard = (color, opacity, count) => run(painting, count, [Number(!!color), Number(!!opacity), 0], [color, opacity], { paints: 4 * count }).paints;
 
 const spot = at => `spots[s + ${at}u]`, three = at => `vec3f(${[at, at + 1, at + 2].map(spot).join(", ")})`;
-const placing = each("each: f32, sized: f32, painted: f32", ["positions", "sizes", "paints", "spots"], ["position", "scale", "color", "opacity"], `  let own = i % u32(settings.each);
+const placing = steps(["each", "sized", "painted"], ["positions", "sizes", "paints", "spots"], ["position", "scale", "color", "opacity"], `  let own = i % u32(settings.each);
   let s = ${row}u * (i / u32(settings.each));
   let x = ${three(0)};
   let y = ${three(4)};
@@ -49,7 +55,7 @@ const placing = each("each: f32, sized: f32, painted: f32", ["positions", "sizes
 export const pointsOnCard = ({ position, sizes, paints, count: own }, spots, count) => run(placing, count, [own, Number(!!sizes), Number(!!paints)], [position, sizes, paints, spots],
   { position: 3 * count, scale: count, color: 4 * count, opacity: count });
 
-const linking = each("each: f32, points: f32, fading: f32", ["starts", "ends", "fades"], ["one", "two", "three"], `  let own = i % u32(settings.each);
+const linking = steps(["each", "points", "fading"], ["starts", "ends", "fades"], ["one", "two", "three"], `  let own = i % u32(settings.each);
   let link = vec2f(starts[own], ends[own]);
   let there = all(link >= vec2f(0)) && all(link < vec2f(settings.points)) && all(link == floor(link));
   let moved = select(vec2f(-1), link + settings.points * floor(f32(i / u32(settings.each))), there);
@@ -61,8 +67,7 @@ export function linksOnCard([from, to, opacity], points, count) {
   return { from: one, to: two, opacity: three };
 }
 
-const using = (tables, columns, body, also = "") => `struct Settings { count: f32, points: f32, fading: f32, corners: f32 }
-@group(0) @binding(0) var<uniform> settings: Settings;
+const using = (tables, columns, body, also = "") => `${settings(["count", "points", "fading", "corners"])}
 ${bindings(["starts", "ends", "fades", ...tables], columns)}
 ${also}
 var<workgroup> marks: array<atomic<u32>, ${group / 32}>;
@@ -95,7 +100,7 @@ const listing = using(["sums"], ["rows"], `  for (var k = own; k < at.x; k += ${
     args[1] = start + marked(${group}u);
   }`, "@group(0) @binding(6) var<storage, read_write> args: array<u32>;");
 export function usedOnCard([from, to, opacity], points) {
-  const count = from.length, settings = [points, Number(!!opacity), 6], tables = [from, to, opacity];
-  const { sums } = run(tally, count, settings, tables, { sums: ceil(count / group) });
-  return run(listing, count, settings, [...tables, sums], { rows: count, args: 4 });
+  const count = from.length, given = [points, Number(!!opacity), 6], tables = [from, to, opacity];
+  const { sums } = run(tally, count, given, tables, { sums: ceil(count / group) });
+  return run(listing, count, given, [...tables, sums], { rows: count, args: 4 });
 }

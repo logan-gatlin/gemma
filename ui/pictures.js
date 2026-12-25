@@ -39,14 +39,18 @@ function pictures() {
   }
 
   function picturePanel(picture, {
-    note = "—", width = size.width, height = size.height, sized = false, foot = sized ? 14 : 0, paint, grips = [], of = picture, fault = faultOf(of),
+    width = size.width, height = size.height, sized = false, foot = sized ? 14 : 0, note = "—", frame, under, paint, grips = [], fault = faultOf(picture),
   } = {}) {
-    const room = height - foot;
+    const room = height - foot, box = frame?.box ?? [rim, rim, width - 2 * rim, room - 2 * rim];
     return ui.fixed(width, height, instruments.face(width, height, p => {
       p.well(0, 0, width, height);
       if (fault) complain(p, fault, width, room);
-      else if (picture) p.picture(picture, rim, rim, width - 2 * rim, room - 2 * rim, { backed: true });
-      else p.note(note, { y: room / 2 });
+      else {
+        under?.(p);
+        if (picture) p.picture(picture, ...box, { backed: true });
+        else if (frame) p.draw.checks(...box, 8);
+        else p.note(note, { y: room / 2 });
+      }
       if (sized && picture) p.text(width - 10, height - 7.5, extent(picture), instruments.low, 11, "end");
       if (!fault) paint?.(p);
     }).children(fault ? [] : grips));

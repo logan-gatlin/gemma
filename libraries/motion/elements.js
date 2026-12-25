@@ -1,4 +1,4 @@
-import { array, number, struct, union, vector } from "@gemma/core";
+import { array, number, rangeOf, struct, union, vector } from "@gemma/core";
 
 const point = union(number(), array(number()));
 export const placed = array(union(point, struct({ position: point }, "place")));
@@ -24,13 +24,4 @@ export function positionsOf(elements) {
   return places;
 }
 
-export function boundsOf(places) {
-  return [0, 1, 2].map(axis => {
-    let min = Infinity, max = -Infinity;
-    for (const at of places) {
-      min = Math.min(min, at[axis]);
-      max = Math.max(max, at[axis]);
-    }
-    return places.length ? [min, max] : [0, 0];
-  });
-}
+export const boundsOf = places => [0, 1, 2].map(axis => places.length ? rangeOf(places.map(at => at[axis])) : [0, 0]);

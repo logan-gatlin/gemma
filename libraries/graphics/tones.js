@@ -1,4 +1,4 @@
-import { glance, light } from "@gemma/core";
+import { glance, gp, light } from "@gemma/core";
 
 const { ceil, max, min, sqrt } = Math, { bytes } = light;
 export const bars = 64;
@@ -13,4 +13,9 @@ export function histogram(image, channel = "All") {
     counts[min(bars - 1, level(at) * bars / 255 | 0)] += one || part === 3 ? 1 : data[at + 3];
   const most = max(...counts);
   return most ? counts.map(count => sqrt(count / most)) : null;
+}
+
+export function skyline(counts, { x, y, w, h }) {
+  const foot = y + h, tops = Array.from(counts, (level, i) => [x + (i + 0.5) * w / counts.length, foot - level * h]);
+  return gp.trail([[x, foot], ...tops, [x + w, foot]], true);
 }

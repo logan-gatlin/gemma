@@ -1,4 +1,4 @@
-import { any, array, choice, gp, input, instruments, number, plural, points, readBuffer, role, transforms, ui, union, vector, vectors } from "@gemma/core";
+import { any, array, choice, gp, input, instruments, number, plural, points, rangeOf, readBuffer, role, transforms, ui, union, vector, vectors } from "@gemma/core";
 import { bounds, drawing, path } from "@gemma/graphics";
 import { board, outline, pin, pitch, squareRule, view } from "@gemma/graphics/board.js";
 import { copied, reachOf } from "./copies.js";
@@ -9,6 +9,7 @@ import { angles, home, lookAround } from "./orbit.js";
 import { portrait } from "./portrait.js";
 import { areasOf, solidsOf } from "./scatter.js";
 import { geometry, objectShape } from "./shapes.js";
+import { around } from "./surface.js";
 import { sizes } from "./table.js";
 
 const { abs, atan2, floor, hypot, max, min, PI, round, sqrt } = Math;
@@ -26,13 +27,7 @@ function spotsOf(places, plane) {
   return { count, x, y };
 }
 
-function extentOf({ count, x, y }) {
-  return !count ? [[0, 0], [0, 0]] : [x, y].map(list => {
-    let low = Infinity, high = -Infinity;
-    for (let i = 0; i < count; i++) low = min(low, list[i]), high = max(high, list[i]);
-    return [low, high];
-  });
-}
+const extentOf = ({ count, x, y }) => count ? [x, y].map(rangeOf) : [[0, 0], [0, 0]];
 
 const roomFor = spare => [paper.width, paper.height].map(n => (n / 2 - 12 - spare) / pitch), least = spare => (18 + spare) / pitch;
 
@@ -218,9 +213,9 @@ export default {
     const guide = guided ? ports.guide.value : null, solid = scattered && !!guide && !!solidsOf(guide);
     const made = context.output("places");
     Object.assign(values, sized(layout, values));
-    const flat = flatten[plane], places = spotsOf(solid ? null : made, plane), { count } = places, own = extentOf(places);
+    const flat = flatten[plane], places = spotsOf(solid ? null : made, plane), { count } = places, own = count > 0 && extentOf(places);
     const box = guide && !solidsOf(guide) && bounds(guide), sides = box && [[box[0], box[2]], [box[1], box[3]]];
-    const extent = sides && count ? own.map(([low, high], axis) => [min(low, sides[axis][0]), max(high, sides[axis][1])]) : sides ?? (count ? own : null);
+    const extent = around([sides, own]);
     const scales = scalesOf(extent, !guided && connected.some(key => key !== "items"));
     const square = scales.includes(config.square) ? config.square : scales[0];
     const at = view({ ...paper, square }), [wide, , , tall, left, top] = at.matrix;

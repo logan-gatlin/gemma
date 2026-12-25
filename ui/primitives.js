@@ -341,9 +341,25 @@ const gp = Object.freeze({
   hex: channels => "#" + channels.map(byte).join(""),
   fade: (color, share) => color + byte(share),
   blend: (from, to, share) => gp.hex([0, 1, 2].map(i => (channel(from, i) * (1 - share) + channel(to, i) * share) / 255)),
-  roundUp(n) {
+  view({ x = 0, y = 0, width, height }, scale, center = [0, 0]) {
+    const left = x + width / 2 - center[0] * scale, top = y + height / 2 + center[1] * scale;
+    return {
+      scale, center, matrix: [scale, 0, 0, -scale, left, top],
+      at: ([across, up]) => [left + across * scale, top - up * scale],
+      from: ([across, down]) => [(across - left) / scale, (top - down) / scale],
+    };
+  },
+  fit(size, room, rim = 0, center) {
+    const sides = Array.isArray(size) ? size : [size.width, size.height], { x = 0, y = 0, width, height } = room;
+    const tight = Math.min((width - 2 * rim) / sides[0], (height - 2 * rim) / sides[1]), scale = tight < Infinity ? tight : 1;
+    const [w, h] = sides.map(n => Math.max(1, n * scale));
+    return { ...gp.view(room, scale, center), box: [x + (width - w) / 2, y + (height - h) / 2, w, h] };
+  },
+  within: ([across, down], { x = 0, y = 0, width, height }, rim = 0) =>
+    [Math.max(x + rim, Math.min(x + width - rim, across)), Math.max(y + rim, Math.min(y + height - rim, down))],
+  roundUp(n, steps = [1, 2, 5]) {
     const power = 10 ** Math.floor(Math.log10(n) + 1e-9), digit = n / power;
-    return Number((power * [1, 2, 5, 10].find(step => digit <= step * (1 + 1e-9))).toPrecision(1));
+    return Number((power * (steps.find(step => digit <= step * (1 + 1e-9)) ?? 10)).toPrecision(2));
   },
   div: () => new Element(),
   row: () => new Element().flex().itemsCenter(),

@@ -17,10 +17,7 @@ export const box = (x, y, width, height) =>
   [([px]) => px - x, ([, py]) => py - y, ([px]) => x + width - px, ([, py]) => y + height - py];
 
 export function mount(camera, { x, y, width, height, margin = 12 }) {
-  const [fw, fh] = camera.frame;
-  const scale = Math.min((width - 2 * margin) / fw, (height - 2 * margin) / fh);
-  const w = Math.max(1, fw * scale), h = Math.max(1, fh * scale);
-  const left = x + (width - w) / 2, top = y + (height - h) / 2;
+  const { scale, box: [left, top, w, h] } = gp.fit(camera.frame, { x, y, width, height }, margin);
   return {
     left, top, w, h, scale,
     at: ([px, py]) => [left + px * scale, top + py * scale],

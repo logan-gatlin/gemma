@@ -1,9 +1,9 @@
-import { any, array, atMost, gp, input, instruments, itemOf, mapLength, number, ui, withGaps } from "@gemma/core";
+import { any, array, atMost, clamp, gp, input, instruments, itemOf, mapLength, number, ui, withGaps } from "@gemma/core";
 import { example } from "./lists.js";
 
 const maxItems = 16 * 1024 * 1024;
 const bounds = { min: 1, max: 0xffffffff };
-const countOf = copies => Math.max(bounds.min, Math.min(bounds.max, Math.floor(copies)));
+const countOf = copies => clamp(Math.floor(copies), bounds.min, bounds.max);
 const width = 212, height = 94, slit = 201, edge = 6, room = slit - edge - 9, gap = 2, apart = 6, rows = { list: 20, tape: 70 };
 
 function outputLength(size, copies) {

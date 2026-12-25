@@ -1,9 +1,8 @@
-import { gp, input, instruments, number, ui } from "@gemma/core";
+import { gp, input, instruments, now, number, ui, wrapped } from "@gemma/core";
 
 const width = 236, height = 118, left = 13, span = width - 2 * left, crest = 32, foot = 76, shelf = 86, plate = 58;
 const pause = 2, slowest = 20, fastest = 300, longest = 64;
-const now = () => performance.now() / 1000;
-const wrap = (n, size) => (Math.round(n * 1e9) / 1e9 % size + size) % size;
+const wrap = (n, size) => wrapped(Math.round(n * 1e9) / 1e9, size);
 const barOf = beats => Math.max(1, Math.min(longest, Math.round(beats)));
 
 function measure(beat, bar, length, beats) {

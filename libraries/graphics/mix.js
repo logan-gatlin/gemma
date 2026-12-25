@@ -71,11 +71,11 @@ export default {
     const { ports, output, config } = context, names = numbered(ports, "color"), { connected: wired, value: weights } = ports.weights;
     const colors = Object.fromEntries(names.map(name => [name, ports[name].value]));
     const fits = !wired || weights?.length === names.length, shares = fits ? sharesOf(colors, names, wired ? weights : config.weights, wired) : [];
-    const { formatNumber, colorHex } = instruments, known = shares.filter(share => share != null).length;
+    const { numberText, colorHex } = instruments, known = shares.filter(share => share != null).length;
     const rows = names.map((name, i) => {
-      const share = shares[i] ?? undefined, { text, unit } = formatNumber("percentage", share ?? 0, { places: 0 });
+      const share = shares[i] ?? undefined;
       return ui.ports(instruments.fader({
-        at: share, text: text + " " + unit, live: wired, off: !share, mark: known && 1 / known,
+        at: share, text: numberText(share ?? 0, { format: "percentage", places: 0 }), live: wired, off: !share, mark: known && 1 / known,
         meter({ draw }, { x, w, meter }) {
           draw.rect(x, meter - 3, w, 6, { radius: 3, fill: colorHex(colors[name]) ?? "#2b3d41" });
         },

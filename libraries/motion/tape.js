@@ -1,5 +1,5 @@
 import { mkdirSync } from "node:fs";
-import { any, boolean, input, instruments, number, role, string, ui, withGaps } from "@gemma/core";
+import { any, boolean, input, clamp, instruments, number, role, string, ui, withGaps, wrapped } from "@gemma/core";
 import { between, filled, media } from "./past.js";
 import { blank, drawn, open } from "./take.js";
 import { deck, height } from "./tape-face.js";
@@ -31,7 +31,7 @@ function either(a, b) {
 function played({ hz, values, switches }, { start, end }, from, to, loop) {
   const last = Math.max(0, Math.ceil(end * hz - near) - 1);
   const spot = position => {
-    const at = (start + Math.max(0, Math.min(end - start, instruments.around(position, end - start, loop)))) * hz, whole = Math.round(at);
+    const at = (start + clamp(wrapped(position, end - start, loop), 0, end - start)) * hz, whole = Math.round(at);
     return Math.min(last, Math.abs(at - whole) < near ? whole : at);
   };
   const at = spot(to), first = Math.floor(at), value = between(values[first], values[Math.min(last, first + 1)], at - first);
@@ -108,11 +108,11 @@ export default {
     }
     const take = open(file), cut = cutOf(config.trim, take), length = cut.end - cut.start, wired = connected.includes("time");
     const position = wired ? time : (tick - state.began) / simulationHz;
-    const result = position === null || loop === null ? null : played(take, cut, wired ? state.position : position && position - ticks / simulationHz, position, loop);
+    const moment = wrapped(position, length, loop), result = moment === null ? null : played(take, cut, wired ? state.position : position && position - ticks / simulationHz, position, loop);
     saveState({ ...state, position });
     report({
       strip: take.strip, seconds: take.values.length / take.hz, of: take.values.length, cut, full,
-      at: position === null || loop === null ? null : Math.max(0, Math.min(length, instruments.around(position, length, loop))),
+      at: moment && clamp(moment, 0, length),
     });
     return { value: result, duration: length };
   },

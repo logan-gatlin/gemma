@@ -50,7 +50,7 @@ export default {
   execute: ({ inputs: { points, ...inputs }, config: { mode } }) => points && ready(inputs, mode) ? { lines: connected(points, { mode, ...inputs }) } : null,
   preview({ inputs, outputs, config: { mode, view }, connected: wired }) {
     const lines = wired.includes("points") || !ready(inputs, mode) ? outputs.lines : connected(sample, { mode, ...inputs });
-    return lines && portrait([lines], view);
+    return lines && portrait([lines.links.length ? lines : lines.points], view);
   },
   actions: { look: lookAround },
   display(context) {

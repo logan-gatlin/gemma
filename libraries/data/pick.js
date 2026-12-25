@@ -1,10 +1,9 @@
-import { any, gp, instruments, ui } from "@gemma/core";
+import { any, equalValues, gp, instruments, ui } from "@gemma/core";
 import { gather, given, isRecord, look, measure, pickFrom, shapeOf, tintAt, trouble, typeAt, typeNames } from "./records.js";
 
 const width = 280, bar = 28, pitch = 22, rows = 7, strip = 46, lane = 14;
 const glass = 8 + rows * pitch, bed = bar + 3 + glass;
 
-const same = (a, b) => a.length === b.length && a.every((step, i) => step === b[i]);
 const isPath = path => Array.isArray(path) && path.every(step => step === true || typeof step === "string" || Number.isInteger(step) && step >= 0);
 const nameOf = path => path.findLast(step => step !== true);
 const holder = path => path.slice(0, path.lastIndexOf(nameOf(path))).findLast(step => typeof step === "string");
@@ -76,7 +75,7 @@ export default {
   })),
   actions: {
     toggle(event) {
-      const { config: { picks }, inputs: { data }, data: { path, tint } } = event, old = picks.find(pick => same(pick.path, path));
+      const { config: { picks }, inputs: { data }, data: { path, tint } } = event, old = picks.find(pick => equalValues(pick.path, path));
       if (old) return drop(event, old.port);
       return { picks: [...picks, { port: portFor(path, picks.map(({ port }) => port)), path, ...typeAt(data, path, tint) }] };
     },
@@ -94,7 +93,7 @@ export default {
     const shown = Array.from({ length: Math.min(rows, count) }, (_, i) => {
       const step = seen.steps ? seen.steps[top + i] : top + i, path = [...seen.path, step];
       const tint = tintAt(shape, path, data);
-      return { step, path, tint, y: bar + 7 + i * pitch, picked: picks.some(pick => same(pick.path, path)), ...preview(data, path, tint) };
+      return { step, path, tint, y: bar + 7 + i * pitch, picked: picks.some(pick => equalValues(pick.path, path)), ...preview(data, path, tint) };
     });
     const right = width - (most ? lane + 8 : 8), deep = seen.place.length > 0, whole = gather(data, seen.place, 1)[0];
     const paper = instruments.face(width, bed, p => {

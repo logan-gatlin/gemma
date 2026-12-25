@@ -1,13 +1,12 @@
 import { gp, instruments, mediaError, texture, ui } from "@gemma/core";
 import { shownWhole } from "./resize.js";
 
-const width = 252, height = 124, rim = 10, { min, max } = Math;
+const width = 252, height = 124, { min, max } = Math;
 
 function places(monitors) {
   const left = min(...monitors.map(m => m.place[0])), top = min(...monitors.map(m => m.place[1]));
   const wide = max(...monitors.map(m => m.place[0] + m.place[2])) - left, high = max(...monitors.map(m => m.place[1] + m.place[3])) - top;
-  const scale = min((width - 2 * rim) / wide, (height - 2 * rim) / high);
-  const x = (width - wide * scale) / 2, y = (height - high * scale) / 2;
+  const { scale, box: [x, y] } = gp.fit([wide, high], { width, height }, 10);
   return monitors.map(({ place: [at, up, w, h], ...m }) => ({
     ...m, x: x + (at - left) * scale + 2, y: y + (up - top) * scale + 2, w: w * scale - 4, h: h * scale - 4,
   }));

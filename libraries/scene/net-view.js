@@ -58,7 +58,7 @@ function pointer(ways, angle) {
 function ruler({ path, text }, scale) {
   const long = 10 ** ceil(log10(16 / scale)), end = 10 + long * scale, y = table.height - 11, ink = "#d8f0e0";
   path(`M10 ${y - 4}V${y + 4}M10 ${y}H${end}M${end} ${y - 4}V${y + 4}`, ink, 1.4);
-  text(end + 7, y + 4, instruments.formatNumber("default", long).text, ink, 12, "start");
+  text(end + 7, y + 4, instruments.numberText(long), ink, 12, "start");
 }
 
 export function mat({ preview, mesh, spot, rotation, net, unit, bare, held, fixed }) {

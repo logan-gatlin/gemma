@@ -1,4 +1,4 @@
-import { array, input, instruments, number, sound, ui } from "@gemma/core";
+import { array, clamp, input, instruments, number, sound, ui } from "@gemma/core";
 
 const width = 266, lane = 58, rim = 9, longest = 0.1, most = 1000, search = 0.025, calm = 0.0008;
 const { abs, floor, max, min, round } = Math;
@@ -62,7 +62,7 @@ export default {
   execute({ inputs: { sound, duration, count }, listen }) {
     const heard = listen(sound);
     if (!heard || duration === null || count === null) return null;
-    const points = max(1, min(most, floor(count))), frames = heard.rate * max(0.001, min(longest, duration));
+    const points = clamp(floor(count), 1, most), frames = heard.rate * max(0.001, min(longest, duration));
     if (!frames) return { left: Array(points).fill(0), right: Array(points).fill(0) };
     const from = begin(heard, Math.ceil(frames) + 1), step = frames / points;
     return { left: trace(heard.samples, 0, from, step, points), right: trace(heard.samples, 1, from, step, points) };

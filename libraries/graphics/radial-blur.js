@@ -10,12 +10,10 @@ const swirl = smearer(`fn moved(at: vec2f, t: f32) -> vec2f {
   return settings.center + vec2f(p.x * cos(angle) + p.y * sin(angle), p.y * cos(angle) - p.x * sin(angle));
 }
 `);
-const face = { width: 266, height: 166 }, rim = 5, rest = 44;
-const scaleOf = ({ width, height }) => min((face.width - 2 * rim) / width, (face.height - 2 * rim) / height);
+const face = { width: 266, height: 166 }, rest = 44, frameOf = ({ texture }) => gp.fit(texture, face, 5);
 
 function stage(image, center, spin, zoom) {
-  const scale = scaleOf(image.texture), point = [face.width / 2 + center[0] * scale, face.height / 2 - center[1] * scale];
-  const middle = point.map((n, i) => max(9, min([face.width, face.height][i] - 9, n))), side = middle[0] > face.width * 0.62 ? -1 : 1;
+  const middle = gp.within(frameOf(image).at(center), face, 9), side = middle[0] > face.width * 0.62 ? -1 : 1;
   const at = (angle, reach) => [middle[0] + side * reach * cos(angle), middle[1] - side * reach * sin(angle)];
   const long = rest * (1 + max(0, zoom)), angle = spin / degrees;
   return { middle, side, at, long, angle, start: at(0, rest), knob: at(angle, long) };
@@ -46,7 +44,7 @@ export default {
   actions: {
     move({ start, inputs: { image }, dx, dy, moved }) {
       if (!image) return {};
-      const unit = 1 / scaleOf(image.texture);
+      const unit = 1 / frameOf(image).scale;
       return { center: [dx, -dy].map((way, i) => moved(start.center[i], way, unit, { stops: [0] })) };
     },
     pull({ config, inputs: { image, center, spin, zoom }, dx, dy, moved, turned }) {

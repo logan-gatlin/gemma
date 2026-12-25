@@ -48,11 +48,11 @@ export function arrived(objects) {
 export const stageOf = (part, stage) => stage + (part.wires ? "Line" : part.cut ? "Cut" : "");
 export function paint(camera, size, things, lamps, shader) {
   const { eye } = camera, far = min(camera.far, farthest), share = size.height / camera.frame[1];
-  const objects = arrived(things), scene = arrange(objects, looks.last, shader, camera, depth => share * scaleAt(camera, depth));
+  const objects = arrived(things), scene = arrange(objects, looks.last, shader, camera, depth => share * scaleAt(camera, depth), size.least);
   const { sheet, sights, firsts } = shadowsOf(objects, scene, lamps, camera);
   looks.last = objects;
   const views = [{ values: sceneView(matrixOf(camera, scene), camera, lamps.length, size, far) }];
-  const shared = { ...size, tables: [scene.things, lampsOf(lamps, firsts, eye), sights], views };
+  const shared = { width: size.width, height: size.height, tables: [scene.things, lampsOf(lamps, firsts, eye), sights], views };
   const images = [sheet], codes = [], shaders = [], at = (list, item) => list.includes(item) ? list.indexOf(item) : list.push(item) - 1;
   const placed = pictures => pictures.map(picture => picture && at(images, picture));
   const { image } = draw({

@@ -2,10 +2,11 @@ import { boolean, clamp, gp, input, instruments, mediaError, number, role, ui, v
 import { mount } from "./panels.js";
 import { paint } from "./painting.js";
 import { hitOf, mark, pick } from "./picking.js";
+import { sized } from "./portrait.js";
 import { lightFrom, listOf, standard, thingsShape } from "./shapes.js";
 import { cameraShape, plain } from "./view.js";
 
-const pane = 284, glass = 176, line = instruments.jack, sharp = 2, white = [1, 1, 1];
+const pane = 284, glass = 176, line = instruments.jack, white = [1, 1, 1];
 const lamps = [{ toward: lightFrom(-20, 50), color: white, intensity: 0.8 }, { color: white, intensity: 0.2 }];
 const lit = [0.02, 0.6, 0.35], missed = { object: null, copy: null, position: null, over: false };
 
@@ -15,8 +16,7 @@ const viewOf = camera => mount(camera, { x: 0, y: 0, width: pane, height: glass,
 const isWithin = ({ frame }, spot) => spot.every((n, i) => n >= 0 && n <= frame[i]);
 
 function shown(camera, things, hit) {
-  const { w, h } = viewOf(camera), size = { width: Math.round(w * sharp), height: Math.round(h * sharp) };
-  const { image } = paint(camera, size, things, lamps, standard);
+  const { w, h } = viewOf(camera), { image } = paint(camera, sized({ width: w, height: h }), things, lamps, standard);
   return hit ? mark(image, camera, things, hit, lit) : image;
 }
 

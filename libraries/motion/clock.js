@@ -1,13 +1,11 @@
-import { number } from "@gemma/core";
+import { now, number } from "@gemma/core";
 import { clockFace } from "./clock-face.js";
-
-const seconds = () => performance.now() / 1000;
 
 export default {
   name: "Clock",
   outputs: { elapsed: [number(), "The seconds since the project started."] },
-  execute: () => ({ elapsed: seconds() }),
-  display: () => [clockFace(seconds())],
+  execute: () => ({ elapsed: now() }),
+  display: () => [clockFace(now())],
 
   description: "Read the simulation time in seconds",
   tags: ["time", "seconds", "elapsed seconds", "timeline"],

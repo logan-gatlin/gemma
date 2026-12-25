@@ -1,4 +1,4 @@
-import { input, instruments, number, ui } from "@gemma/core";
+import { input, instruments, now, number, ui } from "@gemma/core";
 import { pendulum } from "./pendulum.js";
 
 export default {
@@ -7,9 +7,9 @@ export default {
   outputs: { value: [number(), "The swinging number, from 0 to 1."] },
   stateful: true,
   execute({ inputs: { rate }, previous, saveState, recordTrace }) {
-    const now = performance.now() / 1000, prior = previous?.state ?? { start: 0, since: 0, rate };
-    const phase = (prior.start + prior.rate * (now - prior.since)) % 1;
-    if (!previous || rate !== prior.rate) saveState({ start: phase, since: now, rate });
+    const at = now(), prior = previous?.state ?? { start: 0, since: 0, rate };
+    const phase = (prior.start + prior.rate * (at - prior.since)) % 1;
+    if (!previous || rate !== prior.rate) saveState({ start: phase, since: at, rate });
     const value = rate === null ? null : (1 - Math.cos(2 * Math.PI * phase)) / 2;
     recordTrace(phase, value);
     return { value };

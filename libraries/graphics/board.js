@@ -1,4 +1,4 @@
-import { gp, instruments, ui } from "@gemma/core";
+import { gp, instruments, rangeOf, ui } from "@gemma/core";
 import { data, markup, once, transform } from "./drawing.js";
 import { flatten } from "./knots.js";
 
@@ -9,19 +9,11 @@ const sizes = [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000];
 export const squareRule = value => Number.isFinite(value) && value > 0;
 squareRule.message = "expected a number above zero";
 
-export function view({ width, height, square, scale = pitch / square, center = [0, 0] }) {
-  const x0 = width / 2 - center[0] * scale, y0 = height / 2 + center[1] * scale;
-  return {
-    scale, center, matrix: [scale, 0, 0, -scale, x0, y0],
-    at: ([x, y]) => [x0 + x * scale, y0 - y * scale],
-    from: ([x, y]) => [(x - x0) / scale, (y0 - y) / scale],
-  };
-}
-
+export const view = ({ square, ...size }) => gp.view(size, pitch / square);
 export function around(box, size, rim) {
   if (!box) return view({ ...size, square: 100 });
-  const [left, bottom, right, top] = box, scale = Math.min((size.width - 2 * rim) / (right - left), (size.height - 2 * rim) / (top - bottom));
-  return view({ ...size, center: [(left + right) / 2, (bottom + top) / 2], scale: Number.isFinite(scale) ? scale : 1 });
+  const [left, bottom, right, top] = box;
+  return gp.fit([right - left, top - bottom], size, rim, [(left + right) / 2, (bottom + top) / 2]);
 }
 
 export const blank = ({ draw }, { width, height }) => draw.rect(0, 0, width, height, { fill: gp.linear("#f7f3e4", "#ebe6d2") });
@@ -166,11 +158,7 @@ export function board({ width, height, square, squares = sizes, keys, sheet = pa
     .children(ruled ? [key("−", step(-1)).left(5).top(height + 3), key("+", step(1)).right(5).top(height + 3)] : []));
 }
 
-const reach = once(({ knots }) => [0, 1].map(axis => {
-  let low = Infinity, high = -Infinity;
-  for (const knot of knots) low = Math.min(low, knot[axis]), high = Math.max(high, knot[axis]);
-  return [low, high];
-}));
+const reach = once(({ knots }) => [0, 1].map(axis => rangeOf(knots.map(knot => knot[axis]))));
 
 export function hairline({ draw }, path, { matrix }, { width, height }, { stroke = "#1a202366", ...paint } = {}) {
   const [a, , , d, e, f] = matrix, contours = path.contours.filter(contour => {

@@ -4,7 +4,7 @@ import { front, orbit, scaleBar } from "./orbit.js";
 import { frameOf, height, width } from "./portrait.js";
 import { tag } from "./table.js";
 
-const { abs, ceil, floor, max, sign } = Math, { dot, minus } = vectors;
+const { abs, ceil, floor, max, min, sign } = Math, { dot, minus } = vectors;
 
 const layer = paint => instruments.face(width, height, paint).absolute().inset(0);
 const glass = (...layers) => ui.fixed(width, height, gp.div().sizeFull().relative().children(layers.filter(Boolean)));
@@ -14,8 +14,10 @@ const placing = ({ center, scale }, { right, up }) => point => {
   return [width / 2 + scale * dot(away, right), height / 2 - scale * dot(away, up)];
 };
 
-function ground({ path }, { center, half, scale }, at, level) {
-  const step = gp.roundUp(12 / scale), [[x0, x1], [z0, z1]] = [0, 2].map(axis => [center[axis] - half[axis], center[axis] + half[axis]]);
+function ground({ path }, { center, half, scale }, { toward }, at, level) {
+  const step = gp.roundUp(12 / scale);
+  if (2 * min(half[0], half[2]) < step || abs(toward[1]) < 0.01) return;
+  const [[x0, x1], [z0, z1]] = [0, 2].map(axis => [center[axis] - half[axis], center[axis] + half[axis]]);
   const between = (from, to) => [from, ...Array.from({ length: max(0, ceil(to / step) - floor(from / step) - 1) }, (_, i) => (floor(from / step) + 1 + i) * step), to];
   const lines = [...between(x0, x1).map(x => [[x, level, z0], [x, level, z1]]), ...between(z0, z1).map(z => [[x0, level, z], [x1, level, z]])];
   path(lines.map(line => gp.trail(line.map(at))).join(""), "#3a5a58", 0.8);
@@ -50,7 +52,7 @@ export function solidScreen(told, { veiled, error, floor } = {}) {
     p.well(0, 0, width, height);
     if (fault) return instruments.complain(p, fault);
     if (!eye) return p.note("—");
-    if (near) ground(p, told, at, floor?.level ?? 0);
+    if (near) ground(p, told, eye, at, floor?.level ?? 0);
     if (corner) edge(p, told, at, floor);
     if (told.picture) p.picture(told.picture, 0, 0, width, height);
     if (told.dots) p.draw.path(told.dots.map(at).map(([x, y]) => `M${x - 1.2} ${y}a1.2 1.2 0 1 1 2.4 0a1.2 1.2 0 1 1-2.4 0Z`).join(""), { fill: instruments.ivory });

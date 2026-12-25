@@ -1,9 +1,9 @@
-import { array, boolean, input, instruments, number, ui } from "@gemma/core";
+import { array, boolean, clamp, input, instruments, number, ui } from "@gemma/core";
 import { learn, parted, plate, width } from "./learn.js";
 
 const { amber, dim } = instruments;
 const bounds = { min: 1, max: 64 }, wish = { part: "Notes" };
-const countOf = voices => Math.max(bounds.min, Math.min(bounds.max, Math.floor(voices)));
+const countOf = voices => clamp(Math.floor(voices), bounds.min, bounds.max);
 const still = () => ({ pitch: 60, velocity: 0, pressed: false, since: 0 });
 const lists = voices => Object.fromEntries(["pitch", "velocity", "pressed"].map(key => [key, voices.map(voice => voice[key])]));
 const earlier = (a, b) => (a.pressed - b.pressed || a.since - b.since) <= 0 ? a : b;

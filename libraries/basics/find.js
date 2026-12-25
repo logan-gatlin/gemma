@@ -1,7 +1,8 @@
 import { any, array, equalValues, instruments, itemOf, number, one, ui } from "@gemma/core";
+import { along, bed, cover, middle, row, tall, width } from "./belt.js";
 import { example } from "./lists.js";
 
-const width = 212, height = 116, middle = width / 2, belt = 62, row = 24, slot = 90;
+const height = 116, slot = 90;
 
 function find(list, value) {
   if (!list || value === null) return null;
@@ -10,30 +11,18 @@ function find(list, value) {
 }
 
 function face(list, kind, value, position, preview) {
-  const { mint, amber, low, dim, tray, travel } = instruments, count = list?.length ?? 0;
-  const wide = instruments.chipWidth(value === null ? list : [value], kind), pitch = Math.max(wide, instruments.chipWidth(list, kind)) + 6;
-  const roll = travel("roll", position ?? 0), found = position !== null, reach = 0.5 * width / pitch + 0.6, chips = [], numbers = [];
-  for (let i = Math.max(0, Math.ceil(roll - reach)); i <= Math.min(count - 1, roll + reach); i++) {
-    const x = middle + (i - roll) * pitch;
-    chips.push({ value: list[i], x, y: row, width: pitch - 6, height: 27, opacity: value === null || i === position ? 1 : 0.5 });
-    numbers.push([x, i]);
-  }
+  const { mint, amber, low, dim, tray } = instruments, count = list?.length ?? 0, found = position !== null;
+  const wide = instruments.chipWidth(value === null ? list : [value], kind), pitch = Math.max(wide, instruments.chipWidth(list, kind)) + 6, seats = along(count, pitch, position);
+  const chips = seats.map(({ i, x }) => ({ value: list[i], x, y: row, width: pitch - 6, height: 27, opacity: value === null || i === position ? 1 : 0.5 }));
   if (value !== null) chips.push({ value, x: middle, y: slot, width: 72, height: 30, lift: 2, opacity: preview ? 0.4 : 1 });
-  const side = pitch / 2 + 1;
   return tray(width, height, chips, kind, p => {
-    p.opening(0, 0, width, belt, { fill: "#222c30" });
+    bed(p, 0);
     p.trace(`M0 ${slot}H${middle - 36}`, value === null ? low : preview ? dim : amber, 2.4);
-    if (found) p.path(`M${middle} ${slot - 15}V${belt - 4}`, preview ? dim : mint, 2);
+    if (found) p.path(`M${middle} ${slot - 15}V${tall - 4}`, preview ? dim : mint, 2);
     if (value === null) p.draw.rect(middle - 36, slot - 15, 72, 30, { radius: 3, stroke: "#8b969a", strokeWidth: 1.4 });
     p.well(width - 56, slot - 15, 56, 30);
     p.text(width - 28, slot + 6, found ? String(position) : "—", found && !preview ? mint : dim, 16, "middle", 48);
-  }, p => {
-    if (preview) p.veil({ height: belt });
-    p.lip(0, 0, width, belt, { ends: 16 });
-    for (const [x, i] of numbers) if (x > 12 && x < width - 12) p.text(x, 54, String(i), i === position ? mint : low, 10);
-    p.note(!count && "—", { y: row });
-    if (found) p.path(`M${middle - side} ${row - 9}v-6.5h7m${2 * side - 14} 0h7v6.5M${middle - side} ${row + 9}v6.5h7m${2 * side - 14} 0h7v-6.5`, mint, 2);
-  });
+  }, p => cover(p, 0, seats, { count, pitch, place: position, color: mint, preview }));
 }
 
 export default {

@@ -13,7 +13,7 @@ export const adjust = ({ start, dx, moved, data: { key, unit } }) =>
   ({ [key]: moved(start[key], dx, unit, { min: key === "duration" ? 0 : undefined }) });
 
 export function runSheet({ delays, factors, length, total, fault, elapsed, progress, ports, preview, hold }) {
-  const { face, ink, legend, formatNumber, travel } = instruments, { linear } = gp;
+  const { face, ink, legend, numberText, travel } = instruments, { linear } = gp;
   const count = delays?.length ?? 0, rows = Math.min(count, rowsMost);
   const at = Array.from({ length: rows }, (_, i) => rows === count ? i : Math.round(i * (count - 1) / (rows - 1)));
   const pitch = rows ? Math.min(25, (bottom - top) / rows) : 0, y0 = (top + bottom) / 2 - pitch * rows / 2;
@@ -55,8 +55,7 @@ export function runSheet({ delays, factors, length, total, fault, elapsed, progr
     else p.note(!count && "—", { y: (top + bottom) / 2, color: legend });
     if (total != null) {
       text(left, scale + 2, "0", ink, 12, "start");
-      const end = formatNumber("duration", span);
-      text(right, scale + 2, (end.text + " " + end.unit).trim(), ink, 12, "end", 175);
+      text(right, scale + 2, numberText(span, { format: "duration" }), ink, 12, "end", 175);
     }
     if (elapsed != null && count) {
       const cursor = gp.round(Math.max(left, Math.min(right, x(elapsed))));

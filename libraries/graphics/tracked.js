@@ -1,3 +1,4 @@
+import { now } from "@gemma/core";
 import { missing } from "./onnx-runtime.js";
 import { follow, nothing, visible } from "./tracked-follow.js";
 
@@ -36,10 +37,10 @@ export async function tracked(context, model) {
   if (without && !await fetched(context, model)) return null;
   const steps = await model.open(() => {}), { look } = await import("./tracked-look.js");
   if (!image || most === null) return report(null), null;
-  const now = performance.now() / 1000, { width, height } = image.texture, fresh = !previous?.state || changed("image") || changed("most");
+  const at = now(), { width, height } = image.texture, fresh = !previous?.state || changed("image") || changed("most");
   const last = previous?.inputs.image?.texture, known = last?.width === width && last.height === height ? previous.state : null;
-  const state = follow(known ?? nothing, { view: look(image), fresh, now, most: max(0, round(most)), thorough: exporting }, steps);
+  const state = follow(known ?? nothing, { view: look(image), fresh, now: at, most: max(0, round(most)), thorough: exporting }, steps);
   if (state.open) againIn(0.1);
   saveState(state);
-  return visible(state, now);
+  return visible(state, at);
 }

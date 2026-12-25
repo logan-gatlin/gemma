@@ -9,8 +9,6 @@ const bars = [[0, 0, 16, 0], [16, 0, 16, 16], [16, 16, 16, 32], [0, 32, 16, 32],
   });
 });
 const glyphs = { 0: 0x3f, 1: 0x06, 2: 0x5b, 3: 0x4f, 4: 0x66, 5: 0x6d, 6: 0x7d, 7: 0x07, 8: 0x7f, 9: 0x6f };
-const clock = ms => [ms / 3600000, ms / 60000 % 60, ms / 1000 % 60].map(n => String(Math.floor(n)).padStart(2, "0")).join(":") +
-  "." + String(ms % 1000).padStart(3, "0");
 
 function digits(p, token, color) {
   const cells = [], paths = { [off]: "", [color]: "" };
@@ -43,7 +41,7 @@ export function countdown({ output, report }) {
   const left = output("remaining");
   return instruments.screen(height, p => {
     if (left === null) digits(p, "  :  :  .   ", off);
-    else digits(p, clock(Math.round(left * 1000)), instruments.mint);
+    else digits(p, instruments.clockText(left, 3, true), instruments.mint);
     bell(p, report);
   }, width);
 }

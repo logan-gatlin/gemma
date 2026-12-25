@@ -1,16 +1,15 @@
-import { array, boolean, gp, input, instruments, literal, number, optional, role, string, struct, ui, union } from "@gemma/core";
+import { array, boolean, clamp, gp, input, instruments, literal, momentOf, number, optional, role, string, struct, ui, union, wrapped } from "@gemma/core";
 import { solidScreen } from "./copies-screen.js";
 import { reachOf } from "./copies.js";
 import { angles, home, lookAround } from "./orbit.js";
 import { height, portrait, width } from "./portrait.js";
 import { pose, posed, rigShape } from "./rig.js";
 import { objectShape } from "./shapes.js";
+import { around } from "./surface.js";
 
 const { max, min, round } = Math;
 const rows = 4, pitch = 24, rim = 12, glass = 8 + rows * pitch, lane = 14, bar = [152, 84];
 const thing = struct({ ...objectShape.fields, rig: optional(rigShape) }, "object");
-
-const now = () => performance.now() / 1000;
 
 function animationsOf(objects) {
   const found = new Map();
@@ -25,14 +24,13 @@ function played(objects, name, at, loop) {
     const { rig, ...rest } = object;
     const index = rig ? rig.animations.findIndex(animation => animation.name === name) : -1;
     if (index < 0) return rest;
-    if (!poses.has(rig.tracks)) poses.set(rig.tracks, pose(rig, index, instruments.around(at, rig.animations[index].seconds, loop)));
+    if (!poses.has(rig.tracks)) poses.set(rig.tracks, pose(rig, index, wrapped(at, rig.animations[index].seconds, loop)));
     return { ...rest, ...posed({ ...rest, rig }, poses.get(rig.tracks)) };
   });
 }
 
 const nameOf = (objects, animation) => animation || animationsOf(objects).keys().next().value;
-const boxOf = (objects, name) => objects.filter(Boolean).map(thing => thing.rig?.animations.find(animation => animation.name === name)?.box ?? reachOf([thing]))
-  .filter(Boolean).reduce((all, box) => all ? all.map(([low, high], axis) => [min(low, box[axis][0]), max(high, box[axis][1])]) : box, null);
+const boxOf = (objects, name) => around(objects.filter(Boolean).map(thing => thing.rig?.animations.find(animation => animation.name === name)?.box ?? reachOf([thing])));
 
 export default {
   name: "Animation",
@@ -57,8 +55,8 @@ export default {
     duration: [number(), "How long it lasts, in seconds."],
   }),
   pixels: [],
-  execute({ inputs: { objects, animation, time, loop }, connected }) {
-    const at = connected.includes("time") ? time : now();
+  execute(context) {
+    const { objects, animation, loop } = context.inputs, at = momentOf(context);
     if (!objects || [animation, at, loop].includes(null)) return null;
     const name = nameOf(objects, animation);
     return { objects: played(objects, name, at, loop), duration: animationsOf(objects).get(name) ?? null };
@@ -72,7 +70,7 @@ export default {
   display(context) {
     const { config, ports, preview, error } = context, { mint, low, ivory, amber } = instruments;
     const objects = ports.objects.value, found = [...objects ? animationsOf(objects) : []], wanted = instruments.sample(context, "animation"), wired = ports.animation.connected;
-    const loop = instruments.sample(context, "loop"), time = ports.time.connected ? ports.time.value : now(), longest = max(...found.map(([, seconds]) => seconds));
+    const loop = instruments.sample(context, "loop"), time = momentOf(context), longest = max(...found.map(([, seconds]) => seconds));
     const chosen = wanted || (wanted === null ? undefined : found[0]?.[0]), missing = found.length > 0 && wanted && !found.some(([name]) => name === wanted);
     const all = missing ? [[wanted], ...found] : found, most = max(0, all.length - rows), top = min(config.top, most), seen = all.slice(top, top + rows), right = width - (most ? lane + 8 : 4);
     const paper = instruments.face(width, glass, p => {
@@ -84,7 +82,7 @@ export default {
         if (seconds === undefined) return p.text(rim, y + 16, `There is no “${name}”`, amber, 13, "start", right - rim - 8);
         p.text(rim, y + 16, name, on ? ivory : low, 13, "start", x - rim - 8);
         p.draw.rect(x, y + 9, long, 6, { radius: 2, fill: "#2c4a48" });
-        const share = on && time !== null && seconds > 0 ? max(0, min(1, instruments.around(time, seconds, loop) / seconds)) : 0;
+        const share = on && time !== null && seconds > 0 ? clamp(wrapped(time, seconds, loop) / seconds) : 0;
         if (share) p.draw.rect(x, y + 9, long * share, 6, { radius: 2, fill: loop ? amber : mint });
         p.text(right - 8, y + 16, seconds.toFixed(2) + " s", on ? mint : low, 11, "end");
       });

@@ -55,7 +55,7 @@ export function deck({ report, error, file, ejects, live, down }) {
       if (on) {
         p.line(right, top - 4, right, bottom + 4, red, 1.6);
         p.lamp(left + 5, foot - 5, true, 5, red);
-        p.text(left + 16, foot, instruments.clock(recording), ivory, 13, "start");
+        p.text(left + 16, foot, instruments.clockText(recording, 1), ivory, 13, "start");
         p.text(right, foot, "up to 10 min", low, 11, "end");
       } else if (taken) {
         const [a, b] = [x(cut.start), x(cut.end)];

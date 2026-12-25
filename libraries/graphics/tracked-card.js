@@ -1,14 +1,14 @@
 import { gp, instruments, readBuffer, ui } from "@gemma/core";
-import { megabytes } from "./onnx-files.js";
+import { offer, work, workHeight } from "./model-card.js";
 
-const { amber, dim, ink, ivory, low, mint } = instruments, dark = "#0b1013c0", rim = 5, strip = 46, press = 34;
+const { amber, dim, ink, ivory, low, mint } = instruments, dark = "#0b1013c0", rim = 5, strip = 46;
 const { max, min, round } = Math;
 
 export const wide = 266, gap = 7, glass = { width: wide, height: 154 };
 
-const spots = (list, { width, height }) => {
-  const at = readBuffer(list, "position"), scale = min((glass.width - 2 * rim) / width, (glass.height - 2 * rim) / height);
-  return Array.from({ length: list.length }, (_, i) => [glass.width / 2 + at[3 * i] * scale, glass.height / 2 - at[3 * i + 1] * scale]);
+const spots = (list, size) => {
+  const place = readBuffer(list, "position"), { at } = gp.fit(size, glass, rim);
+  return Array.from({ length: list.length }, (_, i) => at([place[3 * i], place[3 * i + 1]]));
 };
 const line = (chain, at) => "M" + chain.map(i => at[i].map(n => n.toFixed(1)).join(" ")).join("L");
 
@@ -68,25 +68,8 @@ export const rack = (names, output) => names.map(name => {
 
 export const hint = words => ui.fixed(wide, 24, gp.row().sizeFull().justifyCenter().child(gp.text(words).fontSize(13).color(ink)));
 
-function progress(p, { stage, done, total }) {
-  const left = 24, long = p.width - 2 * left, y = p.height / 2 - 14;
-  p.text(p.width / 2, y, stage, amber, 13);
-  p.draw.rect(left, y + 12, long, 6, { fill: "#30464a", radius: 2 });
-  if (!total) return;
-  p.draw.rect(left, y + 12, max(3, long * min(1, done / total)), 6, { fill: amber, radius: 2 });
-  p.text(p.width / 2, y + 38, `${Math.floor(done)} of ${Math.round(total)} MB`, ivory, 12);
-}
-
-export function page(height, { what, by, licence }, files, { busy, report, error }) {
-  const going = busy && report?.stage ? report : null;
-  const room = going ? height : height - press - gap;
-  const face = instruments.face(wide, room, p => {
-    p.well(0, 0, wide, room);
-    if (going) return progress(p, going);
-    if (error) return instruments.complain(p, error);
-    [[what, mint, 14], [`${by}, ${licence}`, low, 12.5], ["Download once, then it works offline", low, 12.5]]
-      .forEach(([line, color, size], i) => p.text(wide / 2, room / 2 - 16 + 21 * i, line, color, size, "middle", wide - 20));
-  });
-  const label = `${error ? "Try again" : "Download"} ${Math.round(megabytes(files))} MB`;
-  return { panel: ui.fixed(wide, room, face), keys: going ? [] : [instruments.springKeys([[ui.again(), label]], { width: wide, height: press })] };
+export function page(height, context, about, files) {
+  const { busy, report, error } = context, running = busy && !!report?.stage;
+  const panel = instruments.picturePanel(null, { width: wide, height: height - gap - workHeight, note: "", fault: !running && error || null, paint: p => offer(p, about) });
+  return [panel, work(context, { files, idle: !running, running, width: wide })];
 }

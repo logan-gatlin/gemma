@@ -1,6 +1,6 @@
 import { gp, input, instruments, mediaError, number, texture, ui } from "@gemma/core";
 import { pass } from "./pass.js";
-import { bars, histogram } from "./tones.js";
+import { histogram, skyline } from "./tones.js";
 
 const code = `fn draw(at: vec2f) -> vec4f {
   let c = textureLoad(image0, vec2i(at), 0);
@@ -64,12 +64,7 @@ export default {
       const { draw } = p, { grid, amber, mint } = instruments;
       p.well(0, 0, chart.width, chart.height);
       p.graticule(room.x, room.y, room.x + room.w, foot, 4, 2);
-      if (counts) {
-        let shape = `M${room.x} ${foot}`;
-        counts.forEach((level, i) => { shape += `L${(room.x + (i + 0.5) * room.w / bars).toFixed(1)} ${(foot - level * room.h).toFixed(1)}`; });
-        shape += `L${room.x + room.w} ${foot}Z`;
-        draw.path(shape, { fill: "#7fcfba" });
-      }
+      if (counts) draw.path(skyline(counts, room), { fill: "#7fcfba" });
       if (known) {
         let line = "";
         for (let i = 0; i <= 60; i++) {

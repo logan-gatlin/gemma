@@ -53,7 +53,24 @@ export function plural(count, thing) {
   return `${count.toLocaleString("en")} ${thing}${count === 1 ? "" : "s"}`;
 }
 
+export const now = () => performance.now() / 1000;
+export function momentOf({ inputs, ports, connected }) {
+  if (ports) return ports.time.connected ? ports.time.value : now();
+  return connected.includes("time") ? inputs.time : now();
+}
+export function wrapped(position, length, loop = true) {
+  if (position === null || loop === null) return null;
+  if (!loop || !(length > 0)) return position;
+  const rest = position % length;
+  return rest < 0 ? rest + length : rest;
+}
+
 export const clamp = (n, low = 0, high = 1) => Math.max(low, Math.min(high, n));
+export function rangeOf(list) {
+  let low = Infinity, high = -Infinity;
+  for (const n of list) low = Math.min(low, n), high = Math.max(high, n);
+  return [low, high];
+}
 
 export function mustMatch(names, a, b) {
   if (a.length !== b.length) throw `${names[0]} has ${plural(a.length, "item")}, but ${names[1]} has ${b.length.toLocaleString("en")}`;

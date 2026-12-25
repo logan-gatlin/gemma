@@ -22,7 +22,7 @@ function barrel(context, settings) {
       if (n <= 0 || (angle && n >= 180) || active == null) continue;
       line(x, 32, x, tick % 5 ? 29 : 25, ink, 1);
       if (!(tick % 5) && Math.abs(a) < 1.05) {
-        const label = instruments.formatNumber("default", n, { digits: 4 }).text;
+        const label = instruments.numberText(n, { digits: 4 });
         text(x, 21, label + (angle ? "°" : ""), ink, 11, "middle", 32);
       }
     }

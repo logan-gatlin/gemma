@@ -1,37 +1,24 @@
 import { any, array, input, instruments, itemOf, number, ui, union, vector } from "@gemma/core";
+import { along, bed, cover, middle, row, tall, width } from "./belt.js";
 import { example } from "./lists.js";
 
-const width = 212, height = 112, middle = width / 2, row = 76;
+const top = 50, height = top + tall, low = top + row, high = 23;
 const pitchOf = (list, kind) => instruments.chipWidth(list, kind) + 6;
 const at = (list, position) => list && position !== null ? list[Math.floor(position)] ?? null : null;
 
 function face(list, kind, position, taken, result, driven, preview) {
-  const { mint, amber, low, dim, tray, travel } = instruments, count = list?.length ?? 0;
-  const pitch = pitchOf(list, kind), chip = pitch - 6, reach = 0.5 * width / pitch + 0.6;
-  const place = position === null ? null : Math.max(-1, Math.min(count, Math.floor(position)));
-  const roll = travel("roll", place ?? 0), shown = [], numbers = [];
-  for (let i = Math.max(0, Math.ceil(roll - reach)); i <= Math.min(count - 1, roll + reach); i++) {
-    const x = middle + (i - roll) * pitch, near = place === null ? 0 : Math.max(0, 1 - Math.abs(i - roll)), up = near * near * (3 - 2 * near);
-    shown.push({ value: list[i], x, y: row - 53 * up, width: chip + (88 - chip) * up, height: 27 + 9 * up, lift: 1 + 2 * up, opacity: preview ? 1 - 0.6 * up : 1 });
-    numbers.push([x, i]);
-  }
-  shown.sort((a, b) => a.width - b.width);
-  const color = driven ? mint : amber, side = chip / 2 + 2;
+  const { mint, amber, dim, tray } = instruments, count = list?.length ?? 0, pitch = pitchOf(list, kind), chip = pitch - 6;
+  const place = position === null ? null : Math.max(-1, Math.min(count, Math.floor(position))), seats = along(count, pitch, place);
+  const shown = seats.map(({ i, x, far }) => {
+    const near = place === null ? 0 : Math.max(0, 1 - far), up = near * near * (3 - 2 * near);
+    return { value: list[i], x, y: low + (high - low) * up, width: chip + (88 - chip) * up, height: 27 + 9 * up, lift: 1 + 2 * up, opacity: preview ? 1 - 0.6 * up : 1 };
+  }).sort((a, b) => a.width - b.width);
   return tray(width, height, shown, kind, p => {
-    p.opening(0, 50, width, 62, { fill: "#222c30" });
-    if (count) p.draw.rect(middle - chip / 2 - 1, row - 14.5, chip + 2, 29, { radius: 4, fill: "#0b1113" });
-    if (result !== null) p.trace(`M${middle + 40} 23H${width}`, preview ? dim : mint, 2.4);
-    else p.draw.rect(middle - 44, 5, 88, 36, { radius: 3, stroke: "#8b969a", strokeWidth: 1.4 });
-  }, p => {
-    if (preview) p.veil({ y: 50, height: 62 });
-    p.lip(0, 50, width, 62, { ends: 16 });
-    for (const [x, i] of numbers) {
-      if (x > 12 && x < width - 12) p.text(x, 104, String(i), taken.has(i) ? color : low, 10);
-      if (taken.has(i) && i !== place) p.line(x - chip / 2 + 3, 93, x + chip / 2 - 3, 93, color, 2);
-    }
-    if (!count) p.note("—", { y: row });
-    else if (place !== null) p.path(`M${middle - side} ${row - 9}v-6.5h7m${2 * side - 14} 0h7v6.5M${middle - side} ${row + 9}v6.5h7m${2 * side - 14} 0h7v-6.5`, color, 2);
-  });
+    bed(p, top);
+    if (count) p.draw.rect(middle - chip / 2 - 1, low - 14.5, chip + 2, 29, { radius: 4, fill: "#0b1113" });
+    if (result !== null) p.trace(`M${middle + 40} ${high}H${width}`, preview ? dim : mint, 2.4);
+    else p.draw.rect(middle - 44, high - 18, 88, 36, { radius: 3, stroke: "#8b969a", strokeWidth: 1.4 });
+  }, p => cover(p, top, seats, { count, pitch, place, color: driven ? mint : amber, taken, preview }));
 }
 
 export default {
@@ -58,10 +45,10 @@ export default {
     const { list, index } = context.ports, value = instruments.sample(context, "index"), free = !index.connected;
     const taken = new Set((free ? [value] : index.all).filter(n => n !== null).map(Math.floor));
     const [values, kind, item] = list.connected ? [list.value, itemOf(list.shape), context.output("item")] : [example, number(), at(example, value)];
-    const row = face(values, kind, value, taken, item, !free, !list.connected);
-    if (values?.length > 1) row.cursor("ew-resize").onDrag(free && ui.action("roll", { pitch: pitchOf(values, kind) }), { follows: true });
+    const belt = face(values, kind, value, taken, item, !free, !list.connected);
+    if (values?.length > 1) belt.cursor("ew-resize").onDrag(free && ui.action("roll", { pitch: pitchOf(values, kind) }), { follows: true });
     return [
-      instruments.mount(ui.fixed(width, height, row), { list: 76 }, { item: 23 }),
+      instruments.mount(ui.fixed(width, height, belt), { list: low }, { item: high }),
       ui.number("index", { format: "integer", step: 1 }),
     ];
   },

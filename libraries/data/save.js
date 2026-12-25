@@ -44,7 +44,6 @@ function begin(context) {
 }
 
 const pitched = 24, rowAt = i => height / 2 + (i - (endings.length - 1) / 2) * pitched;
-const length = seconds => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 
 export default {
   name: "Save",
@@ -87,7 +86,7 @@ export default {
       if (trouble) instruments.complain(p, error, glass, height);
       else if (on) {
         p.lamp(22, middle - 8, true, 5, red);
-        p.text(36, middle - 1, length(seconds), ivory, 22, "start", glass - 46);
+        p.text(36, middle - 1, instruments.clockText(seconds), ivory, 22, "start", glass - 46);
         p.text(16, middle + 22, name, mint, 13, "start", glass - 28);
       } else endings.forEach((ending, i) => {
         const y = rowAt(i), own = ending === chosen, done = own && endingOf(name) === ending && (busy || saved);

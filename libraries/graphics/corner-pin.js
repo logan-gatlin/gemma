@@ -13,7 +13,7 @@ const code = count => scaled("Clear", count) + `fn draw(at: vec2f) -> vec4f {
   let slopes = vec2f(length(settings.across.xy - part.x * settings.depth.xy), length(settings.down.xy - part.y * settings.depth.xy)) / q.z;
   return cover * scaled(saturate(part), slopes);
 }`;
-const { abs, hypot, max, min } = Math;
+const { abs, hypot, max } = Math;
 const signs = [[-1, 1], [1, 1], [1, -1], [-1, -1]];
 const own = ({ width, height }) => signs.map(([x, y]) => [x * width / 2, y * height / 2]);
 const cross = (a, b, c) => (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
@@ -56,8 +56,7 @@ function pinned(image, points) {
   return pass({ width, height, images, code: code(images.length), settings: { middle: [width / 2, height / 2], across, down, depth, edges } });
 }
 
-const face = { width: 266, height: 182 }, margin = 26, near = 26, center = [face.width / 2, face.height / 2];
-const scaleOf = ({ width, height }) => min((face.width - 2 * margin) / width, (face.height - 2 * margin) / height);
+const face = { width: 266, height: 182 }, near = 26, frameOf = ({ texture }) => gp.fit(texture, face, 26);
 
 export default {
   name: "Corner Pin",
@@ -84,12 +83,12 @@ export default {
   actions: {
     pull({ start, inputs: { image }, data: { i }, dx, dy, moved }) {
       if (!image || !dx && !dy) return { selected: i };
-      const points = cornersOf(start.corners, image.texture), home = own(image.texture)[i], unit = 1 / scaleOf(image.texture);
+      const points = cornersOf(start.corners, image.texture), home = own(image.texture)[i], unit = 1 / frameOf(image).scale;
       return { selected: i, corners: points.with(i, [dx, -dy].map((way, k) => moved(points[i][k], way, unit, { stops: [home[k]] }))) };
     },
     move({ start, inputs: { image }, dx, dy, moved }) {
       if (!image || !dx && !dy) return {};
-      const by = [dx, -dy].map(way => moved(0, way, 1 / scaleOf(image.texture)));
+      const by = [dx, -dy].map(way => moved(0, way, 1 / frameOf(image).scale));
       return { corners: cornersOf(start.corners, image.texture).map(point => point.map((n, i) => n + by[i])) };
     },
     place({ config, inputs: { image }, path: [i, axis], value }) {
@@ -99,33 +98,28 @@ export default {
   },
   display(context) {
     const { ports, output, config: { selected } } = context, image = ports.image.value, result = output("image"), locked = ports.corners.connected;
-    const given = instruments.sample(context, "corners"), shown = image && given && (!given.length || given.length > 3);
-    const points = shown && cornersOf(given, image.texture), scale = shown && scaleOf(image.texture), fault = shown && !result && context.error;
-    const spots = shown && points.map(([x, y]) => [center[0] + x * scale, center[1] - y * scale]);
+    const given = instruments.sample(context, "corners"), frame = image && given && (!given.length || given.length > 3) && frameOf(image);
+    const points = frame && cornersOf(given, image.texture), spots = frame && points.map(frame.at), fault = frame && !result && context.error;
     const pins = spots && spots.map(spot => {
       const middle = [0, 1].map(i => spots.reduce((sum, at) => sum + at[i] / 4, 0)), away = spot.map((n, i) => n - middle[i]), length = hypot(...away);
-      const [x, y] = length && length < near ? away.map((n, i) => middle[i] + n * near / length) : spot;
-      return [max(10, min(face.width - 10, x)), max(10, min(face.height - 10, y))];
+      return gp.within(length && length < near ? away.map((n, i) => middle[i] + n * near / length) : spot, face, 10);
     });
-    const panel = instruments.picturePanel(null, {
-      ...face, note: shown ? "" : "—", of: result, ...fault && { fault: null },
+    const panel = instruments.picturePanel(result, {
+      ...face, frame, ...fault && { fault: null },
       paint(p) {
-        if (!shown) return;
-        const [w, h] = [image.texture.width, image.texture.height].map(n => max(1, n * scale)), frame = [center[0] - w / 2, center[1] - h / 2, w, h];
+        if (!frame) return;
         const { amber, ivory, mint, red } = instruments, ink = locked ? mint : amber;
-        p.draw.checks(...frame, 6);
-        if (result) p.draw.image(result, ...frame);
-        p.draw.rect(...frame, { stroke: ivory, strokeWidth: 1.4 });
+        p.draw.rect(...frame.box, { stroke: ivory, strokeWidth: 1.4 });
         for (const line of clip([...spots, spots[0]], face)) p.guide(gp.trail(line), fault ? red : ink);
-        if (fault) p.text(center[0], face.height - 8, fault, red, 12);
+        if (fault) p.text(face.width / 2, face.height - 8, fault, red, 12);
         pins.forEach((at, i) => hypot(at[0] - spots[i][0], at[1] - spots[i][1]) > 1 && p.path(gp.trail([spots[i], at]), ink + "90", 1));
         pins.forEach((at, i) => pin(p, at, { locked, dot: i === selected ? amber : ivory }));
         p.draw.circle(...pins[selected], 9.5, { stroke: ink, strokeWidth: 1.8 });
       },
-      grips: shown ? [gp.div().absolute().inset(0).onDrag(!locked && ui.action("move")), ...pins.map((at, i) => instruments.grip(at, "pull", { i }).cursor(locked ? "pointer" : "grab"))] : [],
+      grips: frame ? [gp.div().absolute().inset(0).onDrag(!locked && ui.action("move")), ...pins.map((at, i) => instruments.grip(at, "pull", { i }).cursor(locked ? "pointer" : "grab"))] : [],
     });
     return [
-      instruments.mount(panel, { image: center[1] }, { image: center[1] }),
+      ui.ports(panel, { input: "image", output: "image" }),
       ui.vector("corners", ["X", "Y"], { path: [selected], from: points?.[selected], action: "place", step: 1, unit: "px" }),
     ];
   },

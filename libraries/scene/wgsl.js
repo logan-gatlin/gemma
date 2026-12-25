@@ -2,13 +2,14 @@ import { light } from "@gemma/core";
 import { lighting, shadowing, stages } from "./lighting.js";
 import { breadth } from "./dots.js";
 import { lining } from "./line-code.js";
+import { real } from "./on-card.js";
 import { finest, marks } from "./things.js";
 
 const tiny = 3, whole = "0.999", taps = "array<vec2f, 4>(vec2f(-0.125, -0.375), vec2f(0.375, -0.125), vec2f(-0.375, 0.125), vec2f(0.125, 0.375))";
 
 const placing = (least, fine) => `
 struct GemmaView {
-  matrix: mat4x4f, eye: vec3f, perspective: f32, forward: vec3f, count: f32, size: vec2f, near: f32, far: f32,
+  matrix: mat4x4f, eye: vec3f, perspective: f32, forward: vec3f, count: f32, size: vec2f, near: f32, far: f32, least: f32,
 }
 struct GemmaThing {
   x: vec3f, id: f32, y: vec3f, roughness: f32, z: vec3f, metal: f32, origin: vec3f, marks: f32, tint: vec4f, middle: vec3f, reach: vec3f, line: vec3f,
@@ -59,17 +60,18 @@ fn gemmaPixel(p: vec3f) -> f32 {
   let m = gemmaView.matrix;
   return 2.0 * (m * vec4f(p, 1)).w / (length(vec3f(m[0].x, m[1].x, m[2].x)) * gemmaView.size.x);
 }
+fn gemmaBroad(wide: f32, share: f32, p: vec3f) -> f32 { return select(0.0, max(wide, share * gemmaView.least * gemmaPixel(p)), wide > 0.0); }
 fn gemmaTurned(v: vec2f) -> vec3f {
   let m = gemmaView.matrix;
   return normalize(vec3f(m[0].x, m[1].x, m[2].x)) * v.x + normalize(vec3f(m[0].y, m[1].y, m[2].y)) * v.y;
 }
 fn gemmaToEye(p: vec3f) -> vec3f { return select(-gemmaView.forward, normalize(-p), gemmaView.perspective > 0.0); }
-fn gemmaReal(v: vec3f) -> bool { return all((bitcast<vec3u>(v) & vec3u(0x7f800000u)) != vec3u(0x7f800000u)); }
+${real}
 @vertex fn gemmaDot(@builtin(vertex_index) index: u32, @builtin(instance_index) copy: u32, @location(0) spot: vec3f, @location(3) scale: f32, @location(4) color: vec4f, @location(5) thing: u32) -> GemmaPoint {
   let t = gemmaThings[thing];
   let middle = mat3x3f(t.x, t.y, t.z) * spot + t.origin;
   let pixel = gemmaPixel(middle);
-  let own = ${breadth} * scale * sqrt(length(cross(t.x, t.y)));
+  let own = gemmaBroad(${breadth} * scale * sqrt(length(cross(t.x, t.y))), 1.0, middle);
   let fine = own < ${fine} * pixel;
   let width = select(max(own, ${least} * pixel), 4.0 * pixel, fine);
   let corner = select(index, 6u - index, index > 2u);

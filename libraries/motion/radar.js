@@ -1,4 +1,4 @@
-import { gp, instruments, ui, vectors } from "@gemma/core";
+import { clamp, gp, instruments, ui, vectors } from "@gemma/core";
 import { boundsOf } from "./elements.js";
 
 const width = 234, height = 216;
@@ -11,11 +11,6 @@ export function directionOf(angle, tilt) {
   return [exact(Math.cos(a) * Math.cos(t)), exact(Math.sin(a) * Math.cos(t)), exact(Math.sin(t))];
 }
 
-const nice = n => {
-  n = Math.max(1e-6, Math.min(1e12, n));
-  const base = 10 ** Math.floor(Math.log10(n));
-  return base * [1, 1.5, 2, 3, 4, 5, 7.5, 10].find(step => step * base >= n * (1 - 1e-9));
-};
 const near = n => Math.max(-1e5, Math.min(1e5, n)) || 0;
 
 const planes = [
@@ -28,7 +23,7 @@ function fitOf(places, field) {
   const plane = planes.reduce((best, plane) => span[plane.through] < span[best.through] ? plane : best), { right, up, through } = plane;
   const flat = ([axis, sign]) => sign * (box[axis][0] + span[axis] / 2);
   const extent = Math.max(span[up[0]], span[right[0]] * plot.h / plot.w) / 2, need = extent || Math.abs(field?.reach ?? 0) + (field?.soft ?? 0);
-  const half = nice(extent ? extent * 1.3 : Math.max(500, need * 1.1)), step = half / 4;
+  const half = gp.roundUp(clamp(extent ? extent * 1.3 : Math.max(500, need * 1.1), 1e-6, 1e12), [1, 1.5, 2, 3, 4, 5, 7.5]), step = half / 4;
   return { plane, need, half, middle: [right, up].map(axis => Math.round(flat(axis) / step) * step), depth: box[through][0] + span[through] / 2 };
 }
 function viewOf({ plane, half, middle: goal, depth }) {
@@ -145,10 +140,9 @@ function paintWeights({ text }, view, places, weights) {
 }
 
 export function radar({ field, places, weights, chosen, weightAt, free, hold }) {
-  const { face, low, grid, formatNumber } = instruments, found = places.filter(Boolean);
+  const { face, low, grid, numberText } = instruments, found = places.filter(Boolean);
   const fit = fitOf(found.length < 2 && field ? [field.center, ...found] : found, field);
   const view = viewOf(hold(fit, old => old.plane === fit.plane && old.half >= fit.need)), section = field && sectionOf(field, view);
-  const short = n => formatNumber("default", n).text;
 
   const glass = face(width, height, p => {
     p.well(0, 0, width, height);
@@ -159,7 +153,7 @@ export function radar({ field, places, weights, chosen, weightAt, free, hold }) 
     }
     p.text(from - 6, height - 9, "1", low, 11.5, "end");
     p.text(from + long + 6, height - 9, "0", low, 11.5, "start");
-    p.text(width - 10, height - 9, "Grid " + short(view.half / 2), low, 11.5, "end", 60, false);
+    p.text(width - 10, height - 9, "Grid " + numberText(view.half / 2), low, 11.5, "end", 60, false);
   });
 
   const picture = face(plot.w, plot.h, p => {

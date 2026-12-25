@@ -14,7 +14,7 @@ const paper = { width: 264, height: 150 }, pitch = 26, columns = 10, rows = 6, c
 const spots = Array.from({ length: count }, (_, i) => [15 + pitch * (i % columns), 10 + pitch * Math.floor(i / columns)]);
 
 function arrows(force, square) {
-  const { from } = view({ ...paper, square, pitch }), reach = reachOf(program(force.source), force.numbers), all = reach === null ? spots : [...spots, middle];
+  const { from } = view({ ...paper, square }), reach = reachOf(program(force.source), force.numbers), all = reach === null ? spots : [...spots, middle];
   const position = Float32Array.from(all.flatMap(spot => [...from(spot), 0])), motions = new Float32Array(5 * all.length);
   if (reach !== null) motions[5 * count] = square;
   const motion = pushed(position, motions, [force], count, 1, true).read();
@@ -25,7 +25,7 @@ function drawn(p, { ways, reach }, square) {
   const { hypot, min, max, sqrt } = Math, most = max(...ways.map(([u, v]) => hypot(u, v)), 1e-9), ink = "#2b6a5e";
   if (reach !== null) {
     const [x, y] = middle;
-    p.draw.circle(x, y, min(1000, max(0, reach) * pitch / square), { stroke: warm + "80", strokeWidth: 1.2 });
+    p.draw.circle(x, y, min(1000, max(0, reach) * view({ ...paper, square }).scale), { stroke: warm + "80", strokeWidth: 1.2 });
     ["", "80", "50", "30", "18"].forEach((share, i) => p.draw.circle(x - 7 * i, y, 4 - 0.5 * i, { fill: warm + share }));
   }
   spots.forEach(([x, y], i) => {

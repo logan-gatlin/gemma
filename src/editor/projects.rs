@@ -9,7 +9,7 @@ use std::{
     collections::{BTreeMap, HashSet},
     ffi::OsStr,
     fs,
-    io::{self, Read, Write as _},
+    io::{self, Read, Seek as _, Write as _},
     path::{Path, PathBuf},
     sync::{Mutex, MutexGuard, PoisonError},
     time::{Duration, Instant},
@@ -26,7 +26,7 @@ const MEMORY: usize = 60;
 const RECENT: usize = 24;
 const USED: usize = 4;
 const PROJECTS: &str = "recent.json";
-const TABS: &str = "tabs.json";
+const TABS: &str = "tabs";
 pub(super) const KIND: &str = "Projects";
 const FOLDERS_USED: &str = "folders.json";
 
@@ -45,13 +45,18 @@ pub(super) struct Bar {
     pub front: Option<PathBuf>,
 }
 
+static OWN: Mutex<Option<fs::File>> = Mutex::new(None);
+
 impl Bar {
     pub fn last() -> Self {
-        memory(TABS).map_or_else(Self::default, |list| Self::read(&list))
-    }
-
-    fn read(list: &Path) -> Self {
-        let Self { open, front } = remembered(list);
+        let Some(folder) = memory(TABS) else {
+            return Self::default();
+        };
+        let Ok((bar, own)) = Self::take_over(&folder) else {
+            return Self::default();
+        };
+        *OWN.lock().unwrap_or_else(PoisonError::into_inner) = Some(own);
+        let Self { open, front } = bar;
         let there = each(open.clone(), PATIENCE, |path| path.is_file(), || true);
         let open = open.into_iter().zip(there);
         let open: Vec<_> = open
@@ -59,6 +64,51 @@ impl Bar {
             .collect();
         let front = front.filter(|front| open.contains(front));
         Self { open, front }
+    }
+
+    fn take_over(folder: &Path) -> io::Result<(Self, fs::File)> {
+        fs::create_dir_all(folder)?;
+        let mut left = vec![];
+        for entry in fs::read_dir(folder)?.flatten() {
+            let file = fs::File::options()
+                .read(true)
+                .write(true)
+                .open(entry.path());
+            let Ok(file) = file.and_then(|file| file.try_lock().map(|()| file).map_err(Into::into))
+            else {
+                continue;
+            };
+            let known: Self = serde_json::from_reader(&file).unwrap_or_default();
+            left.push((file.metadata()?.modified()?, known, file, entry.path()));
+        }
+        left.sort_by_key(|(time, ..)| std::cmp::Reverse(*time));
+        let mut bar = Self::default();
+        for (_, known, ..) in &left {
+            for path in &known.open {
+                if !bar.open.contains(path) {
+                    bar.open.push(path.clone());
+                }
+            }
+            bar.front = bar.front.or_else(|| known.front.clone());
+        }
+        let (own, _) = tempfile::Builder::new()
+            .prefix("window-")
+            .tempfile_in(folder)?
+            .keep()?;
+        own.lock()?;
+        bar.write(&own)?;
+        for (_, _, file, path) in left {
+            file.set_len(0)?;
+            fs::remove_file(path)?;
+        }
+        Ok((bar, own))
+    }
+
+    fn write(&self, mut file: &fs::File) -> io::Result<()> {
+        let text = serde_json::to_vec(self)?;
+        file.rewind()?;
+        file.write_all(&text)?;
+        file.set_len(text.len() as u64)
     }
 
     pub fn keep(mut self, whole: bool) {
@@ -70,10 +120,10 @@ impl Bar {
     }
 
     pub fn settle() {
-        let _alone = KEEPING.lock();
+        let own = OWN.lock().unwrap_or_else(PoisonError::into_inner);
         let bar = due().take();
-        if let Some((bar, list)) = bar.zip(memory(TABS)) {
-            let _ = revise(&list, |known| *known = bar);
+        if let Some((bar, own)) = bar.zip(own.as_ref()) {
+            let _ = bar.write(own);
         }
     }
 }
@@ -366,7 +416,6 @@ pub(super) fn matches(project: &Project, query: &str) -> bool {
 }
 
 static WRITING: Mutex<()> = Mutex::new(());
-static KEEPING: Mutex<()> = Mutex::new(());
 static DUE: Mutex<Option<Bar>> = Mutex::new(None);
 
 fn due() -> MutexGuard<'static, Option<Bar>> {
@@ -511,19 +560,23 @@ mod tests {
     }
 
     #[test]
-    fn a_project_that_is_gone_leaves_the_bar() {
+    fn each_window_keeps_its_tabs_and_the_next_one_gets_those_of_closed_windows() {
         let (_folder, root) = folder();
-        let here = put(&root, "one/workspace.json", WORKSPACE);
-        let gone = root.join("two/workspace.json");
-        let list = root.join(TABS);
-        let kept = Bar {
-            open: vec![gone.clone(), here.clone()],
-            front: Some(gone),
+        let tabs = root.join(TABS);
+        let bar = |name: &str| Bar {
+            open: vec![name.into()],
+            front: Some(name.into()),
         };
-        revise(&list, |bar| *bar = kept).unwrap();
-        let bar = Bar::read(&list);
-        assert_eq!(bar.open, [here]);
-        assert_eq!(bar.front, None);
+        let (_, one) = Bar::take_over(&tabs).unwrap();
+        let (_, two) = Bar::take_over(&tabs).unwrap();
+        bar("one").write(&one).unwrap();
+        bar("two").write(&two).unwrap();
+        assert!(Bar::take_over(&tabs).unwrap().0.open.is_empty());
+        drop(one);
+        let (next, _held) = Bar::take_over(&tabs).unwrap();
+        assert!(next == bar("one"));
+        drop(two);
+        assert!(Bar::take_over(&tabs).unwrap().0 == bar("two"));
     }
 
     #[test]

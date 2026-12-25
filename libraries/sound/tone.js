@@ -1,7 +1,8 @@
 import { choice, createSound, input, instruments, number, sound, ui } from "@gemma/core";
+import { rough } from "./timeline.js";
 
 const width = 304, height = 100, rim = 10, middle = 42, tall = 27, span = width - 2 * rim, bend = 0.45;
-const { abs, log2, max, min, PI, round, sin } = Math;
+const { log2, max, min, PI, round, sin } = Math;
 const waves = {
   Sine(long) {
     const steps = max(12, 4 * Math.ceil(long / 10));
@@ -12,7 +13,7 @@ const waves = {
   Square: () => [[0, 1], [0.5, 1], [0.5, -1], [1, -1]],
 };
 const kinds = [...Object.keys(waves), "Noise"];
-const hiss = Array.from({ length: span / 2 + 1 }, (_, i) => 2 * (abs(sin(127.1 * i + 311.7) * 43758.5453) % 1) - 1);
+const hiss = Array.from({ length: span / 2 + 1 }, (_, i) => 2 * rough(i) - 1);
 
 const lengthOf = hz => span / 5 * (440 / max(1, min(24000, hz))) ** bend;
 

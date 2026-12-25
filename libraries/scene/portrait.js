@@ -14,6 +14,7 @@ export const calmed = (box, last, seconds) => !last ? box : box.map(([low, high]
   return [min(low, least + (low - least) * share), max(high, highest + (high - highest) * share)];
 });
 const pane = { width, height, rim: 14 }, least = 3, sharp = 2;
+export const sized = ({ width, height }) => ({ width: Math.round(width * sharp), height: Math.round(height * sharp), least: 2 * sharp });
 
 export function frameOf(box, eye, { width, height, rim } = pane) {
   if (!box?.every(([low]) => low < Infinity)) return { center: [0, 0, 0], half: [0, 0, 0], scale: 1 };
@@ -58,7 +59,6 @@ export function portrait(things, view, options) {
   });
   const [a, b, c] = light, toward = plus(plus(times(eye.right, a), eye.up, b), eye.toward, c);
   const lamps = [{ toward, color: [1, 1, 1], intensity: 0.75 }, { color: [1, 1, 1], intensity: 0.2 }];
-  const size = { width: room.width * sharp, height: room.height * sharp };
-  const { image } = paint(camera, size, things.map(thing => seen(thing, scale)), lamps, standard);
+  const { image } = paint(camera, sized(room), things.map(thing => seen(thing, scale)), lamps, standard);
   return { picture: image, view, ...frame };
 }

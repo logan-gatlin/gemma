@@ -1,7 +1,7 @@
 import { array, clamp, gp, input, instruments, integer, literal, mediaError, texture, ui, union, vector } from "@gemma/core";
 import { pin } from "./board.js";
 import { pass } from "./pass.js";
-import { bars, histogram } from "./tones.js";
+import { histogram, skyline } from "./tones.js";
 
 const { abs, hypot, max, min } = Math;
 const names = ["All", "Red", "Green", "Blue", "Alpha"], keys = names.map(name => name.toLowerCase());
@@ -132,15 +132,11 @@ export default {
     const { ports, output, config } = context, image = ports.image.value, key = shown(config), locked = ports[key].connected;
     const curves = Object.fromEntries(keys.map(key => [key, instruments.sample(context, key)]).filter(([, points]) => points).map(([key, points]) => [key, pointsOf(points)]));
     const points = curves[key], chosen = points && min(config.selected, points.length - 1), pins = points?.map(held) ?? [];
-    const counts = image && mediaError(image) === null ? histogram(image, config.channel) : null, foot = room.y + room.h;
+    const counts = image && mediaError(image) === null ? histogram(image, config.channel) : null;
     const scope = instruments.face(graph.width, graph.height, p => {
       p.well(0, 0, graph.width, graph.height);
-      if (counts) {
-        let shape = `M${room.x} ${foot}`;
-        counts.forEach((level, i) => { shape += `L${(room.x + (i + 0.5) * room.w / bars).toFixed(1)} ${(foot - level * room.h).toFixed(1)}`; });
-        p.draw.path(shape + `L${room.x + room.w} ${foot}Z`, { fill: instruments.tint(inks[key], -0.35) + "70" });
-      }
-      p.graticule(room.x, room.y, room.x + room.w, foot, 4, 4);
+      if (counts) p.draw.path(skyline(counts, room), { fill: instruments.tint(inks[key], -0.35) + "70" });
+      p.graticule(room.x, room.y, room.x + room.w, room.y + room.h, 4, 4);
       for (const [other, line] of Object.entries(curves)) if (other !== key) p.path(trail(line), inks[other] + "60", 1.2);
       if (!points) return p.note("—");
       p.guide(trail(points), inks[key], 2);

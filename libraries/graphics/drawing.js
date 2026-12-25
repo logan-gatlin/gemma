@@ -70,6 +70,7 @@ function placed({ path, at }) {
   const { contours } = moved(path, at);
   return last && ++last.sights > 2 && lasts(path) ? last.contours = frozen(contours) : contours;
 }
+export const stacked = lists => lists.flatMap(list => list ?? []).filter(Boolean);
 export const gathered = path => path.contours ? path : { contours: path.flatMap(placed) };
 export const joined = path => path.contours ? path : { contours: path.flatMap(({ path, at }) => moved(path, at).contours) };
 
@@ -200,7 +201,7 @@ export function recall(path) {
 }
 
 const svg = { Flat: "butt", Round: "round", Square: "square", Sharp: "miter", Cut: "bevel" };
-const channel = n => round(255 * max(0, min(1, n)));
+export const channel = n => round(255 * max(0, min(1, n)));
 const color = paint => `rgb(${channel(paint[0])},${channel(paint[1])},${channel(paint[2])})`;
 
 export function markup({ layers }, { width, height, scale = 1, center = [0, 0], id = "g" }) {

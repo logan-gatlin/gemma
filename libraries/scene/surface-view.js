@@ -1,4 +1,4 @@
-import { gp, instruments, readBuffer, ui, vectors } from "@gemma/core";
+import { gp, instruments, rangeOf, readBuffer, ui, vectors } from "@gemma/core";
 import { bounds, flatten, markup, transform } from "@gemma/graphics";
 import { pin as peg } from "@gemma/graphics/board.js";
 import { memo } from "@gemma/graphics/drawing.js";
@@ -111,7 +111,7 @@ function stage(mesh, view, height) {
       points: shape.flat ? corners.map(uv => shape.flat(...uv)) : shape.nodes.flat().filter(Boolean) }] : [];
   });
   const all = parts.flatMap(({ points }) => points), middle = [0, 1, 2].map(k => {
-    const [low, high] = all.reduce(([low, high], p) => [min(low, p[k]), max(high, p[k])], [Infinity, -Infinity]);
+    const [low, high] = rangeOf(all.map(p => p[k]));
     return (low + high) / 2 || 0;
   });
   const seen = p => look(minus(p, middle));

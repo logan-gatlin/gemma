@@ -2,6 +2,8 @@ import { instruments } from "@gemma/core";
 
 export const viewOf = (time, least) => least * 2 ** Math.ceil(Math.log2(Math.max(1, time / least)));
 
+export const rough = i => Math.abs(Math.sin(127.1 * i + 311.7) * 43758.5453) % 1;
+
 export function seconds(p, x, foot, width, view) {
   const { grid, low } = instruments;
   p.path(`M${x} ${foot}h${width}`, grid, 1);

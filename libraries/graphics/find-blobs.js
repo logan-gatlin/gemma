@@ -1,4 +1,4 @@
-import { createPoints, createTexture, input, instruments, light, number, points, readBuffer, texture, ui, vector } from "@gemma/core";
+import { createPoints, createTexture, gp, input, instruments, light, number, points, readBuffer, texture, ui, vector } from "@gemma/core";
 import { compute, order, toneOf } from "./pass.js";
 
 const drawings = { rg32f: "rg32float", r32f: "r32float", rgba16f: "rgba16float" };
@@ -139,11 +139,11 @@ export default {
   },
   display(context) {
     const { ports, output, report } = context, image = ports.image.value && report?.picture, blobs = output("blobs");
-    const [width, height] = image ? report.size : [face.width, face.height], scale = min((face.width - 2 * rim) / width, (face.height - 2 * rim) / height);
-    const middle = [face.width / 2, face.height / 2];
+    const { at, scale } = gp.fit(image ? report.size : face, face, rim);
     const rings = image && blobs ? Array.from({ length: blobs.length }, (_, i) => {
       const [position, size, id] = ["position", "size", "id"].map(name => readBuffer(blobs, name));
-      return { size: size[i], x: middle[0] + position[2 * i] * scale, y: middle[1] - position[2 * i + 1] * scale, r: max(3, size[i] * scale / 2), id: id[i] };
+      const [x, y] = at([position[2 * i], position[2 * i + 1]]);
+      return { size: size[i], x, y, r: max(3, size[i] * scale / 2), id: id[i] };
     }) : [];
     const named = [...rings].sort((a, b) => b.size - a.size).slice(0, 30);
     const panel = instruments.picturePanel(image, { ...face, paint({ draw, text }) {

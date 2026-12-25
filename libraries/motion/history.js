@@ -1,4 +1,4 @@
-import { any, array, input, isList, number, ui } from "@gemma/core";
+import { any, array, clamp, input, isList, number, ui } from "@gemma/core";
 import { between, filled, media } from "./past.js";
 import { track } from "./track.js";
 
@@ -36,7 +36,7 @@ export default {
     saveState({ pages, open, same });
     if (same > last) rest();
     const past = tick => pages[Math.floor(tick / page)]?.[tick % page] ?? open[tick - page * pages.length];
-    const parts = Math.max(1, Math.min(most, Math.floor(count))) - 1;
+    const parts = clamp(Math.floor(count), 1, most) - 1;
     return { history: Array.from({ length: parts + 1 }, (_, i) => {
       const at = Math.max(0, last - (parts && span * (parts - i) / parts)), tick = Math.floor(at);
       return at === tick ? past(tick) : between(past(tick), past(tick + 1), at - tick);

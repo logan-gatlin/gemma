@@ -2,7 +2,7 @@ import { createMesh, mesh, number, vector, vectors } from "@gemma/core";
 import { columnOf, goOn } from "@gemma/graphics/pass.js";
 import { boxAround, numbersOf, originOf } from "./moved.js";
 
-const { cross, dot, minus, plus, unit } = vectors;
+const { max, min } = Math, { cross, dot, minus, plus, unit } = vectors;
 const attributes = { position: vector(3), normal: vector(3), uv: vector(2), face: number() };
 
 export const Surface = mesh(attributes);
@@ -53,6 +53,7 @@ export const boundsOf = position => [0, 1, 2].map(axis => {
   }
   return [low, high];
 });
+export const around = boxes => boxes.reduce((all, box) => all && box ? all.map(([low, high], axis) => [min(low, box[axis][0]), max(high, box[axis][1])]) : all || box || null, null);
 export const sixOf = box => [0, 1, 2].map(k => [box[k], box[k + 3]]);
 const boxOnCard = mesh => {
   const position = mesh.box ? null : columnOf(mesh, "position");

@@ -1,11 +1,9 @@
-import { boolean, createSound, endings, input, instruments, number, role, sound, string, ui } from "@gemma/core";
+import { boolean, createSound, endings, input, instruments, momentOf, number, role, sound, string, ui, wrapped } from "@gemma/core";
 
 const width = 264, height = 124, rim = 10, foot = 14, middle = 57, reach = 38, columns = 122;
 const kinds = {
   filters: [["Sounds", endings.Sounds]],
 };
-
-const now = () => performance.now() / 1000;
 
 const outlines = new WeakMap();
 function outline(shape) {
@@ -21,7 +19,7 @@ function outline(shape) {
 }
 
 function tape(fault, file, position, loop) {
-  const { amber, low } = instruments, at = file && instruments.around(position, file.seconds, loop);
+  const { amber, low } = instruments, at = file && wrapped(position, file.seconds, loop);
   return instruments.face(width, height, p => {
     p.well(0, 0, width, height);
     instruments.reelFoot(p, { width, base: height - 8, seconds: file?.seconds, at });
@@ -56,23 +54,21 @@ export default {
     duration: [number(), "How long it lasts, in seconds."],
   },
   lasts: "duration",
-  execute({ inputs: { file: path, time, loop }, connected, openSound, report }) {
+  execute(context) {
+    const { inputs: { file: path, loop }, connected, openSound, report } = context;
     if (!path?.trim()) return null;
     const file = openSound(path);
     if (!file) return null;
     report(file);
-    const driven = connected.includes("time"), at = driven ? time : now();
+    const own = !connected.includes("time") && loop !== null;
     return {
-      sound: createSound("clip", {
-        file: path, position: loop === null ? null : instruments.around(at, file.seconds, loop), ...!driven && loop !== null && { loop },
-      }),
+      sound: createSound("clip", { file: path, position: wrapped(momentOf(context), file.seconds, loop), ...own && { loop } }),
       duration: file.seconds,
     };
   },
   display(context) {
-    const { ports, report, error } = context, path = instruments.sample(context, "file"), loop = instruments.sample(context, "loop") === true;
-    const position = ports.time.connected ? ports.time.value : now();
-    const panel = tape(error, path ? report : null, position, loop);
+    const { report, error } = context, path = instruments.sample(context, "file"), loop = instruments.sample(context, "loop") === true;
+    const panel = tape(error, path ? report : null, momentOf(context), loop);
     return [
       instruments.mount(ui.fixed(width, height, panel), { time: middle }, { sound: middle, duration: height - 12 }),
       ui.textLine("file", { press: ui.file("file", kinds) }),

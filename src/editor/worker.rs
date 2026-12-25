@@ -1623,6 +1623,7 @@ pub struct Worker {
     pub rooms: Rooms,
     dirty: Option<Checks>,
     moved: Option<(PathBuf, PathBuf)>,
+    fell: Option<(Instant, String)>,
     watch: mpsc::Sender<()>,
     pub project_warning: Option<String>,
     pub reload_error: Option<String>,
@@ -1755,6 +1756,7 @@ impl Worker {
                 rooms: None,
                 dirty: None,
                 moved: None,
+                fell: None,
                 watch,
                 project_warning: lost_project,
                 reload_error: None,
@@ -1847,6 +1849,22 @@ impl Worker {
             Some(notice)
         };
         broken.or_else(manifest).or_else(missing)
+    }
+
+    fn unless_fallen<T>(&mut self, result: Result<T, String>) -> Option<T> {
+        result
+            .map_err(|error| {
+                let known = self
+                    .fell
+                    .take_if(|(at, why)| *why == error && at.elapsed() < Duration::from_secs(10));
+                self.fell = known.or_else(|| Some((Instant::now(), error)));
+            })
+            .ok()
+    }
+
+    pub fn fell(&self) -> Option<&(Instant, String)> {
+        let both = [&self.status.fell, &self.fell].into_iter().flatten();
+        both.max_by_key(|(at, _)| *at)
     }
 
     pub fn stopped(&self) -> bool {
@@ -2709,7 +2727,9 @@ impl Worker {
             }
             Reply::Layout { result, sampled } => {
                 if (sampled || self.pending.is_empty()) && !interrupted {
-                    let mut layout = result?;
+                    let Some(mut layout) = self.unless_fallen(result) else {
+                        return Ok(());
+                    };
                     self.refresh.arrive();
                     self.painting = Some(HashSet::new());
                     if let Some(at) = self.unseen.take() {
@@ -2742,7 +2762,9 @@ impl Worker {
             }
             Reply::Frame(result) => {
                 if self.pending.is_empty() && !interrupted {
-                    let (mut previews, status) = result?;
+                    let Some((mut previews, status)) = self.unless_fallen(result) else {
+                        return Ok(());
+                    };
                     self.refresh.arrive();
                     self.keep_ahead(&mut previews.displays);
                     self.previews.basis.update(previews.basis);

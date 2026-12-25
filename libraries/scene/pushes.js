@@ -2,11 +2,10 @@ import { light } from "@gemma/core";
 import { computeColumns, pack } from "@gemma/graphics/pass.js";
 import { language, startsOf } from "@gemma/graphics/program.js";
 import { lookup, sorted, visiting } from "./near.js";
-import { bindings } from "./on-card.js";
+import { bindings, each, group, look, real, settings, threeOf } from "./on-card.js";
 import { once } from "./surface.js";
 
-const { ceil, max, min } = Math, group = 256, wide = 5, none = new Float32Array(8);
-const triple = (name, at) => `vec3f(${name}[${at}], ${name}[${at} + 1u], ${name}[${at} + 2u])`;
+const { ceil, max, min } = Math, wide = 5, none = new Float32Array(8);
 const near = value => `clamp(${value}, vec3f(-1e15), vec3f(1e15))`;
 
 const plainOf = body => body.replace(/\/\/.*|\/\*[^]*?\*\//g, note => note.replace(/[^\n]/g, " "));
@@ -21,7 +20,7 @@ function lacks(body, inputs) {
 export const { program, judge, page } = language({
   lacks, taken: ["smoothly", "push", "meet"], hint: "Expected fn push(p: Particle) -> vec3f", most: { pictures: 12, lists: 4 },
   place: i => `@group(0) @binding(${i + 2})`,
-  tools: `fn look(picture: texture_2d<f32>, uv: vec2f) -> vec4f { return textureSampleLevel(picture, smoothly, vec2f(uv.x, 1 - uv.y), 0.0); }
+  tools: `${look}
 struct Particle { position: vec3f, velocity: vec3f, age: f32 }`,
   words: [["p.position", "Where the particle is"], ["p.velocity", "Its way in one second"], ["p.age", "0 at its start, 1 at its end"],
     ["fn meet(p: Particle, other: Particle)", "The push from each particle nearer than reach. Their average counts"], ["look(image, uv)", "The color of a picture there"]],
@@ -30,7 +29,7 @@ struct Particle { position: vec3f, velocity: vec3f, age: f32 }`,
 const settingsOf = settings => pack({ gemmaCount: 1, gemmaStep: 1, gemmaCells: 1, ...settings });
 const meets = once(({ body }) => !!says(body, "meet"));
 export const reachOf = (made, numbers) => meets(made) ? numbers[4 * made.settings.findIndex(({ name }) => name === "reach")] : null;
-const particle = (at, i) => `Particle(${at}, ${triple("gemmaMotion", `${wide}u * ${i}`)}, gemmaMotion[${wide}u * ${i} + 3u])`;
+const particle = (at, i) => `Particle(${at}, ${threeOf("gemmaMotion", `${wide}u * ${i}`)}, gemmaMotion[${wide}u * ${i} + 3u])`;
 const meeting = `      let gemmaOne = meet(me, ${particle("row.xyz", "j")});
       if (gemmaReal(gemmaOne)) { gemmaMet += f32(stride) * vec4f(gemmaOne, 1); }`;
 export const pushing = once(made => {
@@ -43,12 +42,12 @@ struct GemmaSettings { ${settingsOf(startsOf(made).settings).fields} }
 ${["Motion", "Sum", ...met ? [] : ["Position"]].map((name, i) => `@group(0) @binding(${first + i}) var<storage, read> gemma${name}: array<f32>;`).join("\n")}
 ${met ? lookup(first + 2) : ""}
 @group(0) @binding(${last}) var<storage, read_write> gemmaPushed: array<f32>;
-fn gemmaReal(v: vec3f) -> bool { return all((bitcast<vec3u>(v) & vec3u(0x7f800000u)) != vec3u(0x7f800000u)); }
+${real}
 @compute @workgroup_size(${group})
 fn gemmaPush(@builtin(global_invocation_id) id: vec3u) {
   ${made.initialize}
   if (id.x >= u32(settings.gemmaCount)) { return; }
-  ${met ? "let spot = gemmaRows[id.x];\n  let i = bitcast<u32>(spot.w);\n  let at = spot.xyz;" : `let i = id.x;\n  let at = ${triple("gemmaPosition", "3u * i")};`}
+  ${met ? "let spot = gemmaRows[id.x];\n  let i = bitcast<u32>(spot.w);\n  let at = spot.xyz;" : `let i = id.x;\n  let at = ${threeOf("gemmaPosition", "3u * i")};`}
   let me = ${particle("at", "i")};
   var way = vec3f();
   ${!met || says(made.body, "push") ? "way += push(me);" : ""}
@@ -66,7 +65,7 @@ ${meeting}
   way += gemmaMet.xyz / max(1.0, gemmaMet.w);` : ""}
   let a = ${wide}u * i;
   let more = way * settings.gemmaStep;
-  let velocity = ${near(`${triple("gemmaSum", "a")} + select(vec3f(), more, gemmaReal(more))`)};
+  let velocity = ${near(`${threeOf("gemmaSum", "a")} + select(vec3f(), more, gemmaReal(more))`)};
   for (var k = 0u; k < 3; k++) { gemmaPushed[a + k] = velocity[k]; }
   gemmaPushed[a + 3u] = gemmaMotion[a + 3u];
   gemmaPushed[a + 4u] = gemmaMotion[a + 4u];
@@ -96,14 +95,9 @@ export function pushed(position, motion, forces, count, seconds, alone = false) 
   }, motion);
 }
 
-const moving = `struct Settings { count: f32, kept: f32, gone: f32, step: f32 }
-@group(0) @binding(0) var<uniform> settings: Settings;
+const moving = `${settings(["count", "kept", "gone", "step"])}
 ${bindings(["places", "motions", "shifts", "births"], ["position", "motion"])}
-@compute @workgroup_size(${group})
-fn main(@builtin(global_invocation_id) id: vec3u) {
-  let i = id.x;
-  let kept = u32(settings.kept);
-  if (i >= u32(settings.count)) { return; }
+${each(`  let kept = u32(settings.kept);
   if (i >= kept) {
     let a = 8u * (i - kept);
     for (var k = 0u; k < 3; k++) { position[3u * i + k] = births[a + k]; }
@@ -118,11 +112,10 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   }
   let old = i + low;
   let a = ${wide}u * old;
-  let place = ${near(`${triple("places", "3u * old")} + settings.step * ${triple("motions", "a")}`)};
+  let place = ${near(`${threeOf("places", "3u * old")} + settings.step * ${threeOf("motions", "a")}`)};
   for (var k = 0u; k < 3; k++) { position[3u * i + k] = place[k]; }
   for (var k = 0u; k < ${wide}; k++) { motion[${wide}u * i + k] = motions[a + k]; }
-  motion[${wide}u * i + 3u] += settings.step * motions[a + 4u];
-}`;
+  motion[${wide}u * i + 3u] += settings.step * motions[a + 4u];`)}`;
 
 export function moved(living, gone, births, count, seconds) {
   const born = births.length / 8;
@@ -143,7 +136,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   var low = vec3f(1e30);
   var high = vec3f(-1e30);
   for (var i = first; i < min(count, first + ${group}u); i++) {
-    let next = ${near(`${triple("places", "3u * i")} + settings.y * ${triple("motions", `${wide}u * i`)}`)};
+    let next = ${near(`${threeOf("places", "3u * i")} + settings.y * ${threeOf("motions", `${wide}u * i`)}`)};
     low = min(low, next);
     high = max(high, next);
   }

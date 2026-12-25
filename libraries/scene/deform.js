@@ -2,6 +2,7 @@ import { light, plural, ui } from "@gemma/core";
 import { columnOf, computeColumns, pack } from "@gemma/graphics/pass.js";
 import { feed, language, row, startsOf } from "@gemma/graphics/program.js";
 import { grainOf, moved, originOf, outOf } from "./moved.js";
+import { look, real, threeOf } from "./on-card.js";
 import { geometry } from "./shapes.js";
 import { once } from "./surface.js";
 
@@ -13,7 +14,7 @@ fn place(v: Vertex) -> vec3f {
 const { program, judge, page } = language({
   taken: ["mesh", "smoothly", "place"], hint: "Expected fn place(v: Vertex) -> vec3f", most: { pictures: 14, lists: 2 },
   place: i => `@group(0) @binding(${i + 2})`,
-  tools: `fn look(picture: texture_2d<f32>, uv: vec2f) -> vec4f { return textureSampleLevel(picture, smoothly, vec2f(uv.x, 1 - uv.y), 0.0); }
+  tools: `${look}
 struct Vertex { position: vec3f, normal: vec3f, out: vec3f, uv: vec2f, face: u32 }`,
   words: [["v.position", "A point of the mesh"], ["v.normal", "The way out of the surface"], ["v.out", "One way for all faces that meet there, so that they stay together"],
     ["v.uv", "Its place on a picture, 0 to 1"], ["v.face", "The number of its face"], ["look(image, v.uv)", "The color of a picture there"]],
@@ -22,7 +23,7 @@ const settingsOf = (settings, count) => pack({ ...settings, gemmaCount: count })
 const wants = once(({ body }) => ({ grain: /\.\s*(uv|face)\b/.test(body), out: /\.\s*out\b/.test(body) }));
 const moving = once(made => {
   const { grain, out } = wants(made), names = ["Position", "Normal", ...grain ? ["Grain"] : [], ...out ? ["Out"] : []];
-  const first = 2 + made.pictures.length + made.arrays.length, triple = (name, i) => `vec3f(gemma${name}[${i}], gemma${name}[${i} + 1u], gemma${name}[${i} + 2u])`;
+  const first = 2 + made.pictures.length + made.arrays.length, triple = name => threeOf(`gemma${name}`, "a");
   return `${made.code}
 ${light.wgsl}
 struct GemmaSettings { ${settingsOf(startsOf(made).settings, 1).fields} }
@@ -33,12 +34,12 @@ ${names.map((name, i) => `@group(0) @binding(${first + i}) var<storage, read> ge
 @group(0) @binding(${first + names.length + 1}) var<storage, read_write> gemmaTurned: array<f32>;
 fn gemmaVertex(i: u32) -> Vertex {
   let a = 3u * i;
-  let normal = ${triple("Normal", "a")};
-  let grain = ${grain ? triple("Grain", "a") : "vec3f()"};
-  return Vertex(${triple("Position", "a")}, normal, ${out ? triple("Out", "a") : "normal"}, grain.xy, u32(grain.z));
+  let normal = ${triple("Normal")};
+  let grain = ${grain ? triple("Grain") : "vec3f()"};
+  return Vertex(${triple("Position")}, normal, ${out ? triple("Out") : "normal"}, grain.xy, u32(grain.z));
 }
 fn gemmaUnit(way: vec3f) -> vec3f { return way / max(length(way), 1e-20); }
-fn gemmaReal(v: vec3f) -> bool { return all((bitcast<vec3u>(v) & vec3u(0x7f800000u)) != vec3u(0x7f800000u)); }
+${real}
 fn gemmaWay(v: Vertex, next: Vertex) -> vec3f {
   let way = next.position - v.position;
   return way - v.normal * dot(way, v.normal);

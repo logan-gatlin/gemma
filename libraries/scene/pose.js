@@ -1,6 +1,6 @@
-import { array, color, createPoints, input, instruments, itemOf, lengthOf, literal, members, mustMatch, number, plural, readBuffer, role, struct, transforms, ui, union, vector, vectors } from "@gemma/core";
+import { array, color, createPoints, gp, input, instruments, itemOf, lengthOf, literal, members, mustMatch, number, plural, rangeOf, readBuffer, role, struct, transforms, ui, union, vector, vectors } from "@gemma/core";
 import { assemble, bounds, drawing, pieces, silhouette, specimen, transform } from "@gemma/graphics";
-import { around, blank, board, hairline, picture, pin, view } from "@gemma/graphics/board.js";
+import { around, blank, board, hairline, picture, pin } from "@gemma/graphics/board.js";
 import { boxOf, frozen, memo } from "@gemma/graphics/drawing.js";
 import { solidScreen } from "./copies-screen.js";
 import { copied, reachOf } from "./copies.js";
@@ -50,12 +50,7 @@ function arrange({ items, strength, ...change }, drawn) {
   return { shares, by, from, drawing: assemble(to), items: to.map((piece, i) => list[i].drawing ? piece : assemble([piece])) };
 }
 
-const boxAround = points => [0, 1].map(axis => points.reduce(([low, high], p) => [min(low, p[axis]), max(high, p[axis])], [Infinity, -Infinity]));
-function rangeOf(list) {
-  let low = Infinity, high = -Infinity;
-  for (const n of list) low = min(low, n), high = max(high, n);
-  return [low, high];
-}
+const boxAround = points => [0, 1].map(axis => rangeOf(points.map(p => p[axis])));
 
 const outlineOf = memo(silhouette);
 const boxesOf = memo(from => from.map(({ position: [x, y], drawing }) => ({ x, y, box: boxOf(drawing) })));
@@ -69,7 +64,7 @@ function stage(from, by, still = back => back) {
     return max(...[x + u, y + v].map((n, axis) => Math.abs(n - at.center[axis]) * at.scale / ([width, height][axis] / 2 - 10)));
   }));
   const back = min(64, 2 ** ceil(log2(far.reduce((a, b) => max(a, b), 1))));
-  return { boxes, at: view({ ...sheet, center: at.center, scale: at.scale / still(back) }) };
+  return { boxes, at: gp.view(sheet, at.scale / still(back), at.center) };
 }
 
 const bars = (amounts, wide, tall) => glass(draw => {

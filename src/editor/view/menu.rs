@@ -141,6 +141,7 @@ pub(super) enum Item {
     Group,
     Ungroup,
     Replace,
+    Deselect(String),
     Duplicate,
     Delete,
     Factory(Vec<String>),
@@ -213,6 +214,7 @@ impl Item {
             Self::File(File::New) => (Art::Sheet, RED, 2),
             Self::Replace => (Art::Replace, PINK, 2),
             Self::Name(_) => (Art::Rename, PINK, 2),
+            Self::Deselect(_) => (Art::Off, PINK, 2),
             Self::Leave | Self::Away => (Art::Leave, ROYAL, 3),
             Self::About => (Art::Gem, CREAM, 7),
             Self::Plate => (Art::Panel, ROYAL, 3),
@@ -925,6 +927,9 @@ impl Editor {
             Item::Group => self.group_selection(),
             Item::Ungroup => self.ungroup_selection(),
             Item::Replace => self.toggle_library(true, None, window, cx),
+            Item::Deselect(id) => {
+                self.selected.remove(&id);
+            }
             Item::Duplicate => self.duplicate_cards(),
             Item::Delete => self.delete(),
             Item::Factory(nodes) => self.worker.queue(Edit::Reset(nodes)),

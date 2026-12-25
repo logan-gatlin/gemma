@@ -108,6 +108,13 @@ const inMs = seconds => {
   return Math.abs(whole / 1000 - seconds) <= 1e-12 * Math.abs(seconds) ? whole : seconds * 1000;
 };
 
+function clockText(seconds, places = 0, whole = false) {
+  const unit = 10 ** places, size = Math.round(Math.abs(seconds) * unit), pair = n => String(n).padStart(2, "0");
+  const hours = Math.floor(size / unit / 3600), minutes = Math.floor(size / unit / 60) % 60, long = whole || hours > 0;
+  const rest = (size % (60 * unit) / unit).toFixed(places).padStart(places ? places + 3 : 2, "0");
+  return (seconds < 0 ? "-" : "") + [...long ? [whole ? pair(hours) : hours, pair(minutes)] : [minutes], rest].join(":");
+}
+
 const shortTime = ms => Math.abs(ms) < 1000 ? ["ms", 1] : ["s", 1000];
 numberProfiles.duration = {
   hint: "Enter a time, for example 1.5s or 1:30.",
@@ -115,10 +122,8 @@ numberProfiles.duration = {
     const ms = inMs(value), size = Math.abs(Math.round(ms)), [unit, scale] = shortTime(ms), n = ms / scale, { fixed } = options;
     if (size < 60000 || !Number.isSafeInteger(size))
       return { text: Number.isSafeInteger(ms) && !fixed ? String(n) : decimal(n, options), edit: inSeconds(n, scale) === value ? String(n) : value + "s", unit };
-    const [hours, minutes, seconds] = [size / 3600000, size / 60000 % 60, size / 1000 % 60].map(Math.floor), pair = n => String(n).padStart(2, "0");
-    const clock = (value < 0 ? "-" : "") + (hours ? hours + ":" + pair(minutes) : minutes) + ":" + pair(seconds), rest = size % 1000 / 1000;
-    const text = clock + String(rest).slice(1);
-    return { text: fixed ? clock + rest.toFixed(fixed).slice(1) : text, edit: Math.abs(value) === size / 1000 ? text : value + "s" };
+    const text = clockText(value, decimals(size / 1000));
+    return { text: fixed ? clockText(value, fixed) : text, edit: Math.abs(value) === size / 1000 ? text : value + "s" };
   },
   parse(text, current) {
     const token = text.trim();
@@ -139,6 +144,10 @@ function formatNumber(profile = "default", value, options = {}) {
   if ([text, edit, unit].some(token => typeof token !== "string"))
     throw TypeError("Expected text, edit and unit strings");
   return { text, edit, unit };
+}
+function numberText(value, { format, ...options } = {}) {
+  const { text, unit } = formatNumber(format, value, options);
+  return unit ? text + " " + unit : text;
 }
 
 const unitShare = 0.73, unitGap = 3;

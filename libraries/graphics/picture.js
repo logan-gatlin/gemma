@@ -1,15 +1,14 @@
 import { createTexture } from "@gemma/core";
-import { joined } from "./drawing.js";
+import { channel, joined } from "./drawing.js";
 import { flatten } from "./knots.js";
 import { Edges, scan } from "./raster.js";
 import { colorAt } from "./stops.js";
 import { dash, rings } from "./stroke.js";
 
-const { max, min, round, sqrt } = Math;
+const { max, min, sqrt } = Math;
 const tolerance = 0.05;
 const maxSide = 16384, maxPixels = 8192 ** 2;
 const tones = 1024, last = tones - 1;
-const channel = n => round(255 * max(0, min(1, n)));
 
 function wash(out, o, end, r, g, b, alpha) {
   for (; o < end; o += 4) {

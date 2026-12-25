@@ -1,5 +1,5 @@
 import { glance, gp, instruments, mediaError, texture, ui } from "@gemma/core";
-import { compute, pass, toneOf } from "./pass.js";
+import { alike, compute, pass, toneOf } from "./pass.js";
 
 const shrink = level => `fn level(at: vec2f) -> f32 {
   let c = textureSampleLevel(image0, smoothly, at / vec2f(textureDimensions(image0)), 0.0);
@@ -160,14 +160,12 @@ function motionOf(now, before, { width, height }) {
   return compute({ width, height, code: spread, images: [calm], targets });
 }
 
-const alike = (a, b) => a && a.texture.width === b.texture.width && a.texture.height === b.texture.height;
 const face = { width: 266, height: 154 }, rim = 5, cell = 14;
 
 function arrows(motion) {
   const seen = glance(motion, "rg32f");
   if (!seen) return [];
-  const { width, height, data } = seen, scale = min((face.width - 2 * rim) / width, (face.height - 2 * rim) / height);
-  const [w, h] = [width * scale, height * scale], [left, top] = [(face.width - w) / 2, (face.height - h) / 2];
+  const { width, height, data } = seen, [left, top, w, h] = gp.fit(seen, face, rim).box;
   const columns = max(1, Math.round(w / cell)), rows = max(1, Math.round(h / cell)), found = [];
   for (let row = 0; row < rows; row++) for (let column = 0; column < columns; column++) {
     const sum = [0, 0];
@@ -196,7 +194,7 @@ export default {
   outputs: { motionMap: [texture(), "How far and which way each pixel moved."] },
   execute({ inputs: { image }, tick, simulationHz, previous, saveState, rest }) {
     if (!image) return null;
-    const old = alike(previous?.inputs.image, image) ? previous.state : null;
+    const old = previous?.inputs.image && alike(previous.inputs.image, image) ? previous.state : null;
     if (old && previous.inputs.image === image) {
       saveState(old);
       if (!old.moving) rest();

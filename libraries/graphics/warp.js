@@ -53,9 +53,8 @@ const kinds = {
   rgba8: { code: push("displayRGB(c.rgb / max(c.a, 1e-5)).rg"), read: (data, at, axis) => pushed(2 * data[4 * at + axis] / 255 - 1) * data[4 * at + 3] / 255 },
 };
 const kindOf = ({ texture: { format } }) => format === "r8" ? "r32f" : format in kinds ? format : "rgba8";
-const face = { width: 266, height: 166 }, rim = 12, center = [face.width / 2, face.height / 2];
+const face = { width: 266, height: 166 }, center = [face.width / 2, face.height / 2], frameOf = ({ texture }) => gp.fit(texture, face, 12);
 const both = amount => typeof amount === "number" ? [amount, amount] : amount;
-const scaleOf = ({ width, height }) => min((face.width - 2 * rim) / width, (face.height - 2 * rim) / height);
 export const measured = map => map.texture.format === "rg32f";
 export const reachOf = (map, { width, height }, [x, y]) => measured(map) ? [x * width / map.texture.width, y * height / map.texture.height] : [x, y];
 const pushes = new WeakMap();
@@ -142,22 +141,18 @@ export default {
   actions: {
     push({ start, inputs: { image }, dx, dy, moved }) {
       if (!image) return {};
-      return { amount: [dx, -dy].map((way, i) => moved(start.amount[i], way, 1 / scaleOf(image.texture), { stops: [0] })) };
+      return { amount: [dx, -dy].map((way, i) => moved(start.amount[i], way, 1 / frameOf(image).scale, { stops: [0] })) };
     },
   },
   display(context) {
     const { ports, output } = context, image = ports.image.value, map = ports.map.value, result = output("image");
     const amount = instruments.sample(context, "amount"), shown = image && map && amount && both(amount), locked = ports.amount.connected, ink = locked ? instruments.mint : instruments.amber;
-    const pulled = shown && !measured(map), scale = shown && scaleOf(image.texture), size = shown && [image.texture.width, image.texture.height].map(n => max(1, n * scale));
-    const tip = shown && shown.map((n, i) => max(10, min(2 * center[i] - 10, center[i] + (i ? -1 : 1) * n * scale)));
-    const panel = instruments.picturePanel(null, {
-      ...face, note: shown ? "" : "—", of: result,
+    const pulled = shown && !measured(map), frame = shown && frameOf(image), tip = shown && gp.within(frame.at(shown), face, 10);
+    const panel = instruments.picturePanel(result, {
+      ...face, frame,
       paint(p) {
         if (!shown) return;
-        const frame = [...size.map((n, i) => center[i] - n / 2), ...size];
-        p.draw.checks(...frame, 6);
-        if (result) p.draw.image(result, ...frame);
-        const net = thread(map, image.texture, reachOf(map, image.texture, shown), frame);
+        const net = thread(map, image.texture, reachOf(map, image.texture, shown), frame.box);
         p.path(net, "#0b101370", 2.6);
         p.path(net, instruments.ivory + "d0", 1);
         if (!pulled) return;

@@ -73,7 +73,7 @@ function differenceFrom({ key, order: [i, j, k], full, lean, tinted }) {
   };
 }
 
-const face = { width: 266, height: 154 }, rim = 5, rail = 86, row = instruments.jack, bars = 48;
+const face = { width: 266, height: 154 }, rail = 86, row = instruments.jack, bars = 48;
 const chart = { width: 180, height: 3 * row }, room = { x: 12, y: 11, w: chart.width - 24, h: chart.height - 22 };
 
 function sorted(image, key) {
@@ -122,8 +122,8 @@ export default {
     pick({ inputs: { image }, x, y }) {
       const seen = image && glance(image);
       if (!seen) return {};
-      const { width, height, data } = seen, scale = min((face.width - 2 * rim) / width, (face.height - 2 * rim) / height);
-      const [left, top] = [(x - face.width / 2) / scale + width / 2, (y - face.height / 2) / scale + height / 2].map(Math.floor);
+      const { width, height, data } = seen, [across, up] = gp.fit(seen, face, 5).from([x, y]);
+      const [left, top] = [width / 2 + across, height / 2 - up].map(Math.floor);
       const sum = [0, 0, 0, 0];
       for (let y = max(0, top - 1); y <= min(height - 1, top + 1); y++) for (let x = max(0, left - 1); x <= min(width - 1, left + 1); x++) {
         const at = 4 * (y * width + x), alpha = data[at + 3];

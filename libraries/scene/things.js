@@ -13,9 +13,9 @@ export const lit = n => light.linear(max(0, n));
 
 const middleOf = box => box.map(([low, high]) => (low + high) / 2), reachOf = box => box.map(([low, high]) => (high - low) / 2);
 
-const same = (a, b) => a === b || a.length === b.length && a.every((item, i) => item === b[i]);
-const alike = (a, b) => a === b || a.source === b.source && same(a.numbers, b.numbers)
-  && same(a.images.map(({ picture }) => picture), b.images.map(({ picture }) => picture)) && same(a.lists.map(({ numbers }) => numbers), b.lists.map(({ numbers }) => numbers));
+export const sameList = (a, b) => a === b || !!a && !!b && a.length === b.length && a.every((item, i) => item === b[i]);
+const alike = (a, b) => a === b || a.source === b.source && sameList(a.numbers, b.numbers)
+  && sameList(a.images.map(({ picture }) => picture), b.images.map(({ picture }) => picture)) && sameList(a.lists.map(({ numbers }) => numbers), b.lists.map(({ numbers }) => numbers));
 
 const round = { vertex: "gemmaDot", each: true, count: 6, width: 4 }, stroke = { vertex: "gemmaStroke", each: true, count: 6, width: 4 };
 const baseOf = geometry => recipeOf(geometry)?.base ?? geometry;
@@ -89,7 +89,7 @@ function finish(data, at, { soft, art, around, closed, columns, spots, each, lin
 const spread = ({ x, y }) => sqrt(hypot(...cross([...x, 0].slice(0, 3), [...y, 0].slice(0, 3))));
 
 const geometryAt = item => item?.geometry ?? item;
-export function arrange(objects, last, usual, { eye, forward }, pixels) {
+export function arrange(objects, last, usual, { eye, forward }, pixels, least = 0) {
   const groups = new Map(), low = [Infinity, Infinity, Infinity], high = low.map(n => -n), span = [Infinity, -Infinity];
   objects.forEach((item, index) => {
     const geometry = geometryAt(item);
@@ -107,7 +107,7 @@ export function arrange(objects, last, usual, { eye, forward }, pixels) {
       finish(things, at, part, item.material, index);
       span[0] = min(span[0], depth - deep);
       span[1] = max(span[1], depth + deep);
-      if (part.least) part.faint ||= part.least * spread(item.placement ?? still) * pixels(depth + deep) < finest;
+      if (part.least && least < finest) part.faint ||= part.least * spread(item.placement ?? still) * pixels(depth + deep) < finest;
       for (let k = 0; k < 3; k++) {
         low[k] = min(low[k], middle[k] - reach[k]);
         high[k] = max(high[k], middle[k] + reach[k]);
