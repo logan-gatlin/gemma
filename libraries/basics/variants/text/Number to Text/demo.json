@@ -1,0 +1,50 @@
+{
+  "show": {
+    "node": "@over",
+    "inputs": {
+      "under": {
+        "node": "@over",
+        "inputs": {
+          "under": {"node": "@plain", "inputs": {"tint": [0.976, 0.925, 0.851]}},
+          "image": {
+            "node": "@Bar Chart",
+            "port": "image",
+            "config": {"high": 125, "gap": 0.3, "ink": [0.565, 0.71, 0.878], "size": [1020, 680]},
+            "inputs": {"numbers": {"node": "list", "inputs": {"in0": 38, "in1": 64, "in2": 92, "in3": 51}}}
+          }
+        }
+      },
+      "image": {
+        "node": "cel",
+        "port": "image",
+        "config": {"size": [1020, 680]},
+        "inputs": {
+          "drawing0": {
+            "node": "text-layout",
+            "port": "drawing",
+            "config": {"size": 96, "weight": "Bold", "align": "Center", "color": [0.067, 0.161, 0.282], "position": [-382.5, -75]},
+            "inputs": {"text": {"node": "@Number to Text", "port": "text", "config": {"text": "{number}%"}, "inputs": {"number": 38}}}
+          },
+          "drawing1": {
+            "node": "text-layout",
+            "port": "drawing",
+            "config": {"size": 96, "weight": "Bold", "align": "Center", "color": [0.067, 0.161, 0.282], "position": [-127.5, 66]},
+            "inputs": {"text": {"node": "@Number to Text", "port": "text", "config": {"text": "{number}%"}, "inputs": {"number": 64}}}
+          },
+          "drawing2": {
+            "node": "text-layout",
+            "port": "drawing",
+            "config": {"size": 96, "weight": "Bold", "align": "Center", "color": [0.067, 0.161, 0.282], "position": [127.5, 218]},
+            "inputs": {"text": {"node": "@Number to Text", "port": "text", "config": {"text": "{number}%"}, "inputs": {"number": 92}}}
+          },
+          "drawing3": {
+            "node": "text-layout",
+            "port": "drawing",
+            "config": {"size": 96, "weight": "Bold", "align": "Center", "color": [0.067, 0.161, 0.282], "position": [382.5, -5]},
+            "inputs": {"text": {"node": "@Number to Text", "port": "text", "config": {"text": "{number}%"}, "inputs": {"number": 51}}}
+          }
+        }
+      }
+    }
+  }
+}

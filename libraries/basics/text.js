@@ -40,6 +40,12 @@ function pieces(text, ports) {
   return shown;
 }
 
+const help = [
+  ["{name}", "Makes a port called name. What arrives there stands in its place"],
+  ["{hour:00}", "A number with at least two digits, such as 07"],
+  ["{price:0.00}", "A number with two decimals, such as 12.50"],
+];
+
 const width = 212, height = 30, x = width / 2;
 
 const clip = () => ui.fixed(width, height, instruments.face(width, height, p => {
@@ -76,7 +82,7 @@ export default {
   },
   display({ config: { text }, ports }) {
     const jacks = names(text), { jack } = instruments, rows = Math.max(5, Math.ceil(jack * jacks.length / line)), height = rows * line + 43;
-    let paper = ui.textEditor("text", { page: {
+    let paper = ui.textEditor("text", { help, page: {
       sheet: true, rows, hint: "Write text…\n{name} makes a port", ...jacks.length && { shows: pieces(text, ports) } } });
     for (const [i, input] of jacks.entries()) paper = ui.ports(paper, { input, at: (line + jack * i) / height });
     return [ui.column([clip(), ui.ports(paper, { output: "text" })], { gap: "joined" })];
