@@ -28,11 +28,16 @@ export default {
   config: { op: "Sin" },
   validate: { op: choice(...names) },
   outputs: { result: [number(), "The sine, cosine or tangent of the angle."] },
-  execute: ({ inputs: { angle }, config: { op } }) => ({ result: angle === null ? null : sample(op, angle) }),
+  execute({ inputs: { angle }, config: { op } }) {
+    if (angle === null) return null;
+    const result = sample(op, angle);
+    if (result === null) throw `${op} has no value at ${angle}°`;
+    return { result };
+  },
   display(context) {
     const { op } = context.config, { value: angle } = context.ports.angle, { color, ...linkage } = functions[op];
     const strip = recorder(t => sample(op, t * 360), {
-      color, linkage, phase: angle === null ? null : (angle / 360 % 1 + 1) % 1, value: context.output("result"),
+      color, linkage, phase: angle === null ? null : (angle / 360 % 1 + 1) % 1, value: context.output("result"), fault: context.error,
     });
     return [strip, ui.select("op", { options: names })];
   },

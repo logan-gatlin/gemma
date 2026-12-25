@@ -82,16 +82,6 @@ impl Authoring {
         self.draft.is_some()
     }
 
-    pub(in crate::editor) fn unsaved(&self, cx: &App) -> bool {
-        let mut drafts = self.history.iter().chain(&self.draft);
-        drafts.any(|draft| draft.read(cx).buffer.dirty())
-    }
-
-    pub(in crate::editor) fn leave(&mut self) {
-        self.draft = None;
-        self.history.clear();
-    }
-
     pub(in crate::editor) fn follow_files(&self, cx: &mut Context<Editor>) {
         for draft in self.history.iter().chain(&self.draft) {
             draft.update(cx, |draft, cx| draft.follow(cx));
@@ -639,7 +629,6 @@ impl Editor {
             if !self.library_key(key, cmd, window, cx) {
                 return;
             }
-        } else if self.files.late_key(&e.keystroke) {
         } else if self.controls.entry.is_none()
             && self.selected.len() == 1
             && !self.plated()

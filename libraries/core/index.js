@@ -56,7 +56,10 @@ export function plural(count, thing) {
 export const clamp = (n, low = 0, high = 1) => Math.max(low, Math.min(high, n));
 
 export function mustMatch(names, a, b) {
-  if (a.length !== b.length) throw `${names[0]} has ${plural(a.length, "item")}, but ${names[1]} has ${b.length.toLocaleString("en")}.`;
+  if (a.length !== b.length) throw `${names[0]} has ${plural(a.length, "item")}, but ${names[1]} has ${b.length.toLocaleString("en")}`;
+}
+export function atMost(count, most, things) {
+  if (count > most) throw `At most ${most.toLocaleString("en")} ${things} work, not ${count.toLocaleString("en")}`;
 }
 
 export function texture(options = {}) {
@@ -99,8 +102,8 @@ export const numbered = (ports, name) => Object.keys(ports).filter(key => new Re
 export function struct(fields, name) {
   return name === undefined ? { fields } : { fields, name };
 }
-export function points(columns, name) {
-  return { ...array(struct(columns, name)), points: true };
+export function points(columns, name, length) {
+  return { ...array(struct(columns, name), length), points: true };
 }
 export function tuple(...items) {
   return { tuple: items };
@@ -298,7 +301,7 @@ export const light = (() => {
   const linear = c => c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
   const display = c => c <= 0.0031308 ? c * 12.92 : 1.055 * c ** (1 / 2.4) - 0.055;
   return Object.freeze({
-    linear, display,
+    linear, display, bytes: Float32Array.from({ length: 256 }, (_, n) => linear(n / 255)),
     brightness: (r, g, b) => (2126 * r + 7152 * g + 722 * b) / 10000,
     wgsl: `fn linearRGB(c: vec3f) -> vec3f {
   return select(pow(max(vec3f(0), (c + 0.055) / 1.055), vec3f(2.4)), c / 12.92, c <= vec3f(0.04045));
@@ -308,6 +311,9 @@ fn displayRGB(c: vec3f) -> vec3f {
 }
 fn brightnessOf(picture: vec4f) -> f32 {
   return dot(picture.rgb, vec3f(0.2126, 0.7152, 0.0722));
+}
+fn paintedOf(picture: vec4f) -> f32 {
+  return displayRGB(vec3f(brightnessOf(picture) / max(picture.a, 1e-5))).r * picture.a;
 }`,
   });
 })();

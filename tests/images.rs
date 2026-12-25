@@ -194,6 +194,14 @@ fn light(level: u8) -> f64 {
     }
 }
 
+fn painted(light: f64) -> f64 {
+    if light <= 0.0031308 {
+        light * 12.92
+    } else {
+        1.055 * light.powf(1. / 2.4) - 0.055
+    }
+}
+
 fn blended(mode: &str, opacity: f64, front: [u8; 4], back: [u8; 4]) -> [f64; 4] {
     let part = |p: [u8; 4], share: f64| {
         let alpha = f64::from(p[3]) / 255. * share;
@@ -301,7 +309,7 @@ async fn composite_says_what_an_empty_input_means() {
 }
 
 #[tokio::test]
-async fn a_mask_scales_light_by_its_alpha_or_brightness() {
+async fn a_mask_scales_light_by_its_alpha_or_painted_brightness() {
     let mut bench = Bench::new(MASK).await;
     let (image, matte) = (Picture::noise(40, 30, 8), Picture::noise(20, 36, 9));
     let gray = Picture::gray(20, 36, |x, y| matte.at(x, y)[0]);
@@ -315,11 +323,11 @@ async fn a_mask_scales_light_by_its_alpha_or_brightness() {
             for (x, y) in (0..30).flat_map(|y| (0..40).map(move |x| (x, y))) {
                 let level = if (10..30).contains(&x) {
                     let [r, g, b, a] = matte.at(x - 10, y + 3);
-                    let shown = 0.2126 * light(r) + 0.7152 * light(g) + 0.0722 * light(b);
+                    let bright = 0.2126 * light(r) + 0.7152 * light(g) + 0.0722 * light(b);
                     match (mask.format, channel) {
                         ("r8", _) => f64::from(r) / 255.,
                         (_, "Alpha") => f64::from(a) / 255.,
-                        _ => shown * f64::from(a) / 255.,
+                        _ => painted(bright) * f64::from(a) / 255.,
                     }
                 } else {
                     0.

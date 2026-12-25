@@ -105,13 +105,15 @@ impl Field {
 pub enum Input {
     Field(Field),
     Name(Target),
+    Print(Target),
+    Heading(Target),
 }
 
 impl Input {
     pub fn target(&self) -> &Target {
         match self {
             Self::Field(field) => &field.target,
-            Self::Name(target) => target,
+            Self::Name(target) | Self::Print(target) | Self::Heading(target) => target,
         }
     }
 
@@ -121,9 +123,9 @@ impl Input {
 
     fn room(&self) -> usize {
         match self {
-            Self::Name(_) => LONGEST_NAME,
             Self::Field(field) if field.rules.is_none() => LONGEST_TEXT,
-            _ => 256,
+            Self::Field(_) => 256,
+            _ => LONGEST_NAME,
         }
     }
 }
@@ -318,7 +320,7 @@ impl Entry {
     fn settle(&mut self, field: Field, text: &str) {
         let units = match &mut self.target {
             Input::Field(held) => [&held.unit, &field.unit].map(|unit| unit.clone()),
-            Input::Name(_) => return,
+            _ => return,
         };
         let shift = match units.each_ref().map(Option::as_deref) {
             [Some("ms"), Some("s")] => -3,
@@ -478,6 +480,7 @@ impl Entry {
                 };
                 worker.hand_over(field, "type", &text);
             }
+            Input::Print(_) | Input::Heading(_) => return None,
         }
         Some(Ok(()))
     }
@@ -485,7 +488,7 @@ impl Entry {
     fn answered(&self, worker: &Worker) -> bool {
         match &self.target {
             Input::Field(field) => worker.shows_edits(&field.target.node),
-            Input::Name(_) => worker.shows_every_edit(),
+            _ => worker.shows_every_edit(),
         }
     }
 }
@@ -971,14 +974,18 @@ impl Editor {
         let Some(entry) = self.controls.entry.take() else {
             return;
         };
+        if let Input::Print(target) | Input::Heading(target) = &entry.target {
+            if entry.buffer.dirty() {
+                let heading = matches!(entry.target, Input::Heading(_));
+                self.name_piece(target, heading, &entry.buffer.text.to_string());
+            }
+            return;
+        }
         self.begin_step();
         let result = entry.commit(&mut self.worker);
         self.begin_step();
         match result {
-            Some(Err(error)) => {
-                self.files.refuse(error);
-                self.refuse(error);
-            }
+            Some(Err(error)) => self.refuse(error),
             Some(Ok(())) if !entry.answered(&self.worker) => {
                 let handed = &mut self.controls.handed;
                 handed.retain(|before| before.target != entry.target);

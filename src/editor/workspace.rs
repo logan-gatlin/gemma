@@ -12,7 +12,7 @@ use super::{
     surface::Press,
     view::clear_area,
 };
-use gemma::{Graph, Node, NodeGroup, project, words::misread};
+use gemma::{Graph, Node, NodeGroup, Project, project, words::misread};
 use gpui::{Bounds, Context, Pixels, Size};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -368,14 +368,19 @@ impl Workspace {
         }
     }
 
-    pub fn carry_files(&mut self, carry: &mut home::Carry) -> io::Result<()> {
+    pub fn carry_files(&mut self, carry: &mut home::Carry) -> io::Result<Vec<Carried>> {
+        let mut carried = vec![];
         for ((node, key), wanted) in &self.files {
-            let setting = self.graph.nodes[*node].config.get_mut(key);
-            if let Some(Value::String(path)) = setting {
-                *path = carry(path, *wanted)?;
+            let node = &mut self.graph.nodes[*node];
+            if let Some(Value::String(path)) = node.config.get_mut(key) {
+                let now = carry(path, *wanted)?;
+                if now != *path {
+                    carried.push((node.id.clone(), key.clone(), now.clone()));
+                    *path = now;
+                }
             }
         }
-        Ok(())
+        Ok(carried)
     }
 
     pub fn each_file(&mut self, catalog: &Catalog, mut name: impl FnMut(&str, bool) -> String) {
@@ -781,8 +786,12 @@ impl Revision {
 pub(super) struct Created {
     pub path: PathBuf,
     pub revision: Revision,
-    pub apart: bool,
+    pub moves: Option<(PathBuf, PathBuf)>,
+    pub carried: Vec<Carried>,
+    pub packages: Option<String>,
 }
+
+pub(super) type Carried = (String, String, String);
 
 pub(super) enum Event {
     Created(Result<Created, Failure>),
@@ -909,10 +918,6 @@ impl Store {
             due: Instant::now(),
             pause: RETRY[0],
         });
-    }
-
-    pub fn leave(&self) {
-        self.shared.leave();
     }
 }
 
@@ -1077,19 +1082,26 @@ pub(super) fn place(path: &Path) -> io::Result<PathBuf> {
     }
 }
 
+fn folder(path: &Path) -> Option<PathBuf> {
+    path.parent().map(Path::to_owned)
+}
+
 fn rename(from: &Path, name: &str, present: &Shared) -> Result<Created, Failure> {
     let turn = present.replacing.lock().unwrap();
     let path = home::rename(from, name).map_err(|refusal| Failure::Other(refusal.text()))?;
     present.leave();
     drop(turn);
     let contents = read(&path).map_err(|e| Failure::Other(e.to_string()))?;
+    let folders = folder(from).zip(folder(&path));
     Ok(Created {
+        moves: folders.filter(|_| path.ends_with("workspace.json")),
+        carried: vec![],
+        packages: None,
         path,
         revision: Revision {
             contents,
             ..Revision::first()
         },
-        apart: false,
     })
 }
 
@@ -1113,23 +1125,29 @@ fn create(
     };
     if let Some(root) = &workspace.project
         && home::portable(root)
-        && let Some((folder, file)) = home::claimed(chosen).map_err(broken)?
+        && let Some((place, file)) = home::claimed(chosen).map_err(broken)?
     {
         let root = root.clone();
         workspace.project = None;
         let code = std::mem::take(&mut workspace.code);
-        let copied = home::copy(&root, (&folder, &file), &code, |carry| {
-            workspace.carry_files(carry)?;
+        let mut carried = vec![];
+        let copied = home::copy(&root, (&place, &file), &code, |carry| {
+            carried = workspace.carry_files(carry)?;
             encode(&workspace)
         });
         let (path, json) = copied.map_err(broken)?;
+        let moves = Some(root).zip(folder(&path));
         present.leave();
         present.settle();
         home::sweep(active);
         return Ok(Created {
+            packages: moves
+                .as_ref()
+                .and_then(|(_, to)| Project::restore(to).err()),
+            moves,
+            carried,
             path,
             revision: revision(json),
-            apart: true,
         });
     }
     let mut path = place(chosen).map_err(broken)?;
@@ -1191,7 +1209,9 @@ fn create(
     Ok(Created {
         path,
         revision: revision(json),
-        apart: false,
+        moves: None,
+        carried: vec![],
+        packages: None,
     })
 }
 
@@ -1720,7 +1740,7 @@ mod tests {
             shelf.save(2);
             assert!(shelf.answer().1.is_some());
             if left {
-                shelf.store.leave();
+                shelf.store.shared.leave();
             }
             protect(&shelf.path, false);
             let start = Instant::now();

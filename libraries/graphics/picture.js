@@ -1,7 +1,8 @@
 import { createTexture } from "@gemma/core";
-import { colorAt, joined } from "./drawing.js";
+import { joined } from "./drawing.js";
 import { flatten } from "./knots.js";
 import { Edges, scan } from "./raster.js";
+import { colorAt } from "./stops.js";
 import { dash, rings } from "./stroke.js";
 
 const { max, min, round, sqrt } = Math;

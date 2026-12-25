@@ -1,0 +1,47 @@
+import installer from "./install.sh";
+
+const system = "linux-x86_64", soon = "public, max-age=60", forever = "public, max-age=31536000, immutable";
+const missing = () => new Response("There is nothing here.\n", { status: 404 });
+
+async function send(request, bucket, key, life) {
+  const { headers, method } = request, wanted = { range: headers, onlyIf: headers };
+  const found = method === "HEAD" ? await bucket.head(key) : await bucket.get(key, wanted);
+  if (!found) return missing();
+  const answer = new Headers({ "Accept-Ranges": "bytes", "Cache-Control": life, "Content-Encoding": "identity", ETag: found.httpEtag });
+  answer.set("Content-Type", key.endsWith(".json") ? "application/json" : "application/x-xz");
+  if (method === "HEAD") {
+    answer.set("Content-Length", found.size);
+    return new Response(null, { headers: answer });
+  }
+  if (!found.body) return new Response(null, { status: 304, headers: answer });
+  if (!headers.has("Range")) {
+    answer.set("Content-Length", found.size);
+    return new Response(found.body, { headers: answer });
+  }
+  const { offset = found.size - found.range.suffix, length = found.size - offset } = found.range;
+  answer.set("Content-Range", `bytes ${offset}-${offset + length - 1}/${found.size}`);
+  answer.set("Content-Length", length);
+  return new Response(found.body, { status: 206, headers: answer });
+}
+
+async function newest(bucket) {
+  const found = await bucket.get("latest.json");
+  return found && await found.json();
+}
+
+export default {
+  async fetch(request, { SITE, RELEASES }) {
+    if (!["GET", "HEAD"].includes(request.method)) return new Response(null, { status: 405, headers: { Allow: "GET, HEAD" } });
+    const { origin, pathname } = new URL(request.url);
+    if (pathname === "/latest.json") return send(request, RELEASES, "latest.json", soon);
+    if (pathname.startsWith("/releases/")) return send(request, RELEASES, pathname.slice(1), forever);
+    if (pathname !== "/download" && pathname !== "/install.sh") return SITE.fetch(request);
+    const latest = await newest(RELEASES);
+    if (!latest) return missing();
+    const { file, sha256, size } = latest.files[system];
+    if (pathname === "/download") return new Response(null, { status: 302, headers: { Location: file, "Cache-Control": soon } });
+    const known = { url: origin + file, sha256, name: latest.name, size: Math.round(size / 1e6) };
+    const script = installer.replace(/@(\w+)@/g, (_, word) => known[word]);
+    return new Response(script, { headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": soon } });
+  },
+};

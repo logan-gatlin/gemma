@@ -1,4 +1,4 @@
-import { instruments, ui } from "@gemma/core";
+import { ui } from "@gemma/core";
 import { board, squareRule, view } from "@gemma/graphics/board.js";
 import { pack } from "@gemma/graphics/pass.js";
 import { feed, row } from "@gemma/graphics/program.js";
@@ -65,9 +65,9 @@ export default {
     return { force };
   },
   display(context) {
-    const { config: { source, square }, report, error } = context, fault = p => instruments.complain(p, error, paper.width, paper.height);
+    const { config: { source, square }, report, error } = context;
     return [
-      ui.ports(board({ ...paper, square, note: report || error ? null : "—" }, p => error ? fault(p) : drawn(p, report, square)), { output: "force" }),
+      ui.ports(board({ ...paper, square, note: report && !error ? null : "—" }, p => drawn(p, report, square)), { output: "force" }),
       page(),
       ...program(source).inputs.map(field => ui.ports(row(context, field), { input: field.name })),
     ];

@@ -17,8 +17,10 @@ const sticker = { layers: [
 ] };
 
 const wrapped = kept((faces, face, u, v, rotation, unit, sheet, ...drawings) => {
-  const spot = locate(faces, { face, u, v }), cuts = spot && spread(faces, drawings, spot, { angle: rotation, scale: 1 / unit });
-  return spot && { drawingPieces: pieces(faces, cuts), flatNet: net(faces, cuts, { unit, bare: sheet === "Clear" }) };
+  const spot = locate(faces, { face, u, v });
+  if (!spot) throw `This mesh has no face ${face}`;
+  const cuts = spread(faces, drawings, spot, { angle: rotation, scale: 1 / unit });
+  return { drawingPieces: pieces(faces, cuts), flatNet: net(faces, cuts, { unit, bare: sheet === "Clear" }) };
 });
 
 const words = (text, color) => instruments.screen(28, p =>
@@ -66,14 +68,14 @@ export default {
   },
   actions: { ...actions, look: sights(low).look },
   display(context) {
-    const { config, ports } = context, read = key => instruments.sample(context, key), locked = key => ports[key].connected;
+    const { config, ports, error } = context, read = key => instruments.sample(context, key), locked = key => ports[key].connected;
     const preview = !locked("mesh"), mesh = preview ? previewBox() : ports.mesh.value, names = numbered(ports, "drawing");
     const [face, u, v, rotation] = ["face", "across", "up", "rotation"].map(read), scale = read("scale"), unit = 1 / Math.max(least, scale ?? 1);
     const spot = mesh && ![face, u, v].includes(null) ? locate(mesh.faces, { face, u, v }) : null, cut = context.output("drawingPieces");
     const given = stacked(names.map(name => ports[name].value)), shown = !preview ? { drawingPieces: cut, flatNet: context.output("flatNet") }
-      : spot && rotation !== null && scale !== null && wrapped(mesh.faces, face, u, v, rotation, unit, config.sheet, ...given.length ? given : [sticker]);
+      : ![face, u, v, rotation, scale].includes(null) && instruments.attempt(() => wrapped(mesh.faces, face, u, v, rotation, unit, config.sheet, ...given.length ? given : [sticker]));
     const jacks = ["mesh", ...names, "drawing"], { jack } = instruments;
-    const missing = mesh && !spot && ![face, u, v].includes(null) && "No face " + face;
+    const fault = error ?? shown?.fault;
     return [ui.row([
       ui.column([
         instruments.mount(solid({ preview, mesh, chosen: spot?.face, view: config.view, height: Math.max(low, jack * jacks.length - 7), pieces: shown?.drawingPieces }),
@@ -92,7 +94,7 @@ export default {
           held: locked("across") && locked("up"), fixed: locked("rotation"),
         }),
         ui.column([
-          ui.ports(missing ? words(missing, instruments.amber) : covered(mesh?.faces, cut), { output: "drawingPieces" }),
+          ui.ports(fault ? words(fault, instruments.red) : covered(mesh?.faces, cut), { output: "drawingPieces" }),
           ui.ports(sized(context.output("flatNet") && mesh.faces, unit), { output: "flatNet" }),
           ui.select("sheet", { options: ["Paper", "Clear"], label: "Backing" }),
         ]),

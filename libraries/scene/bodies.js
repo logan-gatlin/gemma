@@ -1,4 +1,4 @@
-import { color, createPoints, number, optional, plural, transforms, vector } from "@gemma/core";
+import { atMost, color, createPoints, number, optional, transforms, vector } from "@gemma/core";
 import { columnOf } from "@gemma/graphics/pass.js";
 import { copiesAt, geometryOf, isMesh, recipeOf } from "./copies.js";
 import { breadth } from "./dots.js";
@@ -61,7 +61,7 @@ function settle(rows, at, start, stretch, i) {
 
 export const gathered = once(given => {
   const things = listOf(given), parts = things.map(thing => thing && partOf(thing)), count = parts.reduce((sum, part) => sum + (part?.count ?? 0), 0);
-  if (count > most) throw `These are ${plural(count, "object")}. At most ${most.toLocaleString("en")} work.`;
+  atMost(count, most, "objects");
   const start = new Float64Array(7 * count), stretch = new Float64Array(9 * count), form = new Float64Array(count), id = new Float64Array(count).fill(-1);
   const scale = new Float64Array(3 * count), color = new Float64Array(4 * count), opacity = new Float64Array(count), forms = new Map();
   let i = 0, tinted = false, faded = false;

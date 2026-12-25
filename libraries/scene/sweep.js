@@ -17,12 +17,6 @@ const empty = connected => !connected.includes("path") && !connected.includes("p
 const solids = kept((profile, path, divisions, join, start, end, rotation) =>
   sweep(sections(profile, divisions, true), rails(path, divisions, join, start, end), rotation), 2);
 
-function faultOf(path, profile) {
-  if (!path) return "Too large";
-  if (!guides(path)) return "The path has no length";
-  return profile && !sections(profile, 1, true).walls.length ? "The profile is empty" : null;
-}
-
 const slide = name => ({ start, config, connected, inputs, dx, dy, settled }) => {
   const { path, profile } = empty(connected) ? { path: bend, profile: dieShape } : inputs;
   const way = path && guides(path);
@@ -91,7 +85,7 @@ export default {
     const [path, profile] = preview ? [bend, dieShape] : ["path", "profile"].map(key => ports[key].value).map(path => path && fits(path) ? path : null);
     const [rotation, start, end] = ["rotation", "start", "end"].map(key => instruments.sample(context, key)), share = n => n === null ? null : clamp(n);
     const values = { path, profile, rotation, start: share(start), end: share(end) };
-    const note = preview || ports.path.value ? faultOf(path, profile) : "—";
+    const note = !path ? "—" : !guides(path) ? "The path has no length" : profile && !sections(profile, 1, true).walls.length ? "The profile is empty" : null;
     const look = note ? null : lookAt(config, path, profile), handles = [];
     if (look && !Object.values(values).includes(null)) for (const [key, action] of [["start", "pullStart"], ["end", "pullEnd"]]) {
       const guide = guides(path), { position: [x, y], tangent: [tx, ty] } = guide.at(values[key] * guide.length);

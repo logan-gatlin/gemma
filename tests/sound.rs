@@ -361,7 +361,7 @@ fn a_file_opens_beside_the_ticks_and_again_when_it_changes() {
         lab.step();
         result(lab, "length") == "1"
     });
-    let feeds = lab.live.reel("ramp").unwrap();
+    let feeds = lab.live.feeds("ramp").unwrap();
     assert_eq!((feeds.seconds, feeds.sound), (Some(1.), true));
     assert!(feeds.nodes.contains("clip"));
 }

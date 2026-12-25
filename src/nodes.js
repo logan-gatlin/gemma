@@ -397,9 +397,9 @@ export default ({
 
   const rests = ({ def, config, outputs }) => def.answers && Object.keys(outputs).some(name => Object.hasOwn(config, name));
 
-  function reel(id) {
+  function feeds(id) {
     const { samples, observed = samples } = live.state;
-    if (!live.plan.has(id)) fail("reel", "unknown node " + id);
+    if (!live.plan.has(id)) fail("feeds", "unknown node " + id);
     const needed = feeders(live, id, true);
     let seconds = null;
     for (const id of needed) {
@@ -2464,7 +2464,7 @@ export default ({
   const slippedOf = told => told instanceof Undrawn && told.failed || null;
   const reportOf = told => slipOf(told) ? null : told instanceof Undrawn ? told.read().told : told;
 
-  function wantedIn(id, step, { inputs, value, all }, report) {
+  function wantedIn(id, step, { inputs, value, all }, report, room) {
     const wanted = [], seen = new Set(), { pixels } = step.def;
     const add = (path, room) => handle => {
       if (!handle.texture || seen.has(handle)) return;
@@ -2472,16 +2472,16 @@ export default ({
       wanted.push([path + wanted.length, handle, room]);
     };
     for (const ports of [inputs, value]) for (const port in ports) if (reads(pixels, port))
-      pictures.find(ports === value ? cardTexture(id, ports[port]) : ports[port], add(port + ".", pictures.ROOM));
+      pictures.find(ports === value ? cardTexture(id, ports[port]) : ports[port], add(port + ".", room));
     for (const ports of [all?.inputs, all?.outputs]) for (const port in ports) if (reads(pixels, port))
-      pictures.find(ports[port], add("all " + port + ".", pictures.roomFor(ports[port].length)));
+      pictures.find(ports[port], add("all " + port + ".", pictures.roomFor(ports[port].length, room)));
     let count = 0;
     pictures.find(report, ({ texture }) => { if (texture) count++; });
-    pictures.find(report, add("report ", pictures.roomFor(count)));
+    pictures.find(report, add("report ", pictures.roomFor(count, room)));
     return wanted;
   }
 
-  function drawPictures(visible, picks, wait) {
+  function drawPictures(visible, picks, wait, rooms) {
     const { samples, previews = samples, observed = previews } = live.state;
     items.pick(picks);
     pictures.sweep();
@@ -2490,8 +2490,9 @@ export default ({
       const sample = seen(step, observed.get(id)), old = sent.rows.get(id);
       if (!sample || !pixels) return;
       const known = old?.pixels === pixels ? old : null, report = reportOf(toldOf(step, sample));
-      if (known && !pictures.late(id) && known.inputs === sample.inputs && known.value === sample.value && known.report === report) return;
-      pictures.follow(id, wantedIn(id, step, sample, report), wait);
+      const room = rooms ? rooms[id] ?? pictures.TINY : pictures.ROOM;
+      if (known && pictures.fits(id, room) && !pictures.late(id) && known.inputs === sample.inputs && known.value === sample.value && known.report === report) return;
+      pictures.follow(id, wantedIn(id, step, sample, report, room), wait, room);
       for (const [ports, before] of [[sample.inputs, known?.inputs], [sample.value, known?.value]])
         for (const port in ports) if (ports[port] !== before?.[port] && reads(pixels, port)) pictures.find(ports[port], mold);
     });
@@ -3175,7 +3176,8 @@ export default ({
         const rest = expanded(groups.filter(lines => lines.length).map(lines => ui.column(lines)));
         widgets.push(...toolkit.compose(rest, context, widgets));
         grown.push(...rest);
-        const parts = editorUi ? toolkit.partsOf(widgets, { config, labels: step.labels, groups: step.variadic, words: sentence }) : undefined;
+        const parts = editorUi ? toolkit.partsOf(widgets, { config, labels: step.labels, groups: step.variadic, words: sentence, several: Object.keys(outputs).length > 1,
+          out: key => printLabels(step.def.labels({ config, connected: step.def.connected }).outputs, outputs)[key] }) : undefined;
         const openEdits = element => {
           if (element.edit) element.edit = toolkit.openEdit(element.edit, config);
           element.children?.forEach(openEdits);
@@ -3268,7 +3270,7 @@ export default ({
       }
       case "picture": return picture(arg, config);
       case "photo": return photo(arg, config);
-      case "reel": return reel(arg);
+      case "feeds": return feeds(arg);
       case "check": return JSON.stringify(checked(arg, config, values));
       case "clearDefinition":
         lastDefinition = null;
@@ -3301,7 +3303,7 @@ export default ({
         live.plan = new Map();
         forgetRows(live.plan);
         return;
-      case "draw": return drawPictures(arg, config, values);
+      case "draw": return drawPictures(arg, config, values, extra);
       case "snapshot": return previewSnapshot(arg);
       case "paintSnapshot": case "paintAhead": return paintSnapshot(arg, config);
       case "live": {

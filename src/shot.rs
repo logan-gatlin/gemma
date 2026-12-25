@@ -175,9 +175,9 @@ fn run(args: Vec<String>) -> Result<bool, String> {
         return Ok(true);
     }
     let root = crate::editor::project_root();
-    let gallery = scene::Gallery::open(&root)?;
+    let showcase = scene::Showcase::open(&root)?;
     if options.list {
-        print!("{gallery}");
+        print!("{showcase}");
         return Ok(true);
     }
     if cfg!(not(target_os = "linux")) {
@@ -192,7 +192,7 @@ fn run(args: Vec<String>) -> Result<bool, String> {
     let room =
         tempfile::tempdir_in("/var/tmp").map_err(|e| format!("Cannot make a folder: {e}"))?;
     let folder = if whole { room.path() } else { &out };
-    let scenes = gallery.scenes(&options, folder)?;
+    let scenes = showcase.scenes(&options, folder)?;
     let driver = &software_vulkan().ok_or(
         "No software Vulkan driver. Install mesa-vulkan-drivers (vulkan-swrast on Arch Linux).",
     )?;

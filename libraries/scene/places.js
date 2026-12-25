@@ -1,4 +1,4 @@
-import { array, clamp, color, createPoints, number, optional, points, readBuffer, struct, transforms, union, vector } from "@gemma/core";
+import { array, atMost, clamp, color, createPoints, number, optional, points, readBuffer, struct, transforms, union, vector } from "@gemma/core";
 import { transform } from "@gemma/graphics";
 import { columnOf } from "@gemma/graphics/pass.js";
 import { positionOf } from "@gemma/motion/elements.js";
@@ -79,18 +79,22 @@ function within(list, most) {
   for (let i = 0; i < list.length; i++) if (!(abs(list[i]) < most)) return false;
   return true;
 }
-export const outsize = ({ position, scale }) => within(position, reach.position) && within(scale, reach.scale) ? undefined : "Too large";
-const checked = new WeakMap(), reach = { position: 1e30, scale: 1e15 };
-function columnFault(places, name) {
-  const own = places.columns[name];
-  if (!checked.has(own)) {
-    const data = columnOf(places, name);
-    checked.set(own, data.desk || within(data, reach[name]) ? undefined : data.includes(NaN) ? "No position" : "Too large");
-  }
-  return checked.get(own);
+const checked = new WeakSet(), reach = { position: 1e30, scale: 1e15 };
+export function bounded(columns) {
+  for (const name in reach) if (columns[name] && !within(columns[name], reach[name])) throw "The numbers are too large";
+  return columns;
 }
-export const crowd = ({ length }, most = limit) => length > most ? "At most " + most.toLocaleString("en") : undefined;
-export const faultOf = places => columnFault(places, "position") ?? (places.columns.scale && columnFault(places, "scale"));
+export function usable(places) {
+  for (const name in reach) {
+    const own = places.columns[name];
+    if (!own || checked.has(own)) continue;
+    const data = columnOf(places, name);
+    if (!data.desk && data.includes(NaN)) throw "Some places have no position";
+    if (!data.desk) bounded({ [name]: data });
+    checked.add(own);
+  }
+  return places;
+}
 
 const toward = (n, rest, share) => rest + (n - rest) * share;
 const sized = (n, share) => n < 0 ? toward(n, 1, share) : max(0, toward(n, 1, share));
@@ -151,18 +155,17 @@ const changes = {
 };
 
 export function moved(places, by, shares) {
-  const fault = outsize(by) ?? crowd(places) ?? faultOf(places);
-  if (fault) return { fault };
+  atMost(places.length, limit, "places");
+  usable(places);
   const active = {
     position: !still(by.position), rotation: !still(by.rotation), scale: by.scale.some(n => n !== 1), color: by.color[3] > 0, opacity: by.opacity < 1,
   };
   const columns = Object.fromEntries(names.filter(name => active[name]).map(name => [name, readBuffer(places, name)]));
   for (const name in columns) changes[name](columns[name], by, shares, active.position && readBuffer(places, "rotation"));
-  const large = outsize({ position: [], scale: [], ...columns });
-  if (large) return { fault: large };
+  bounded(columns);
   const made = createPoints(places.points, { ...places.columns, ...columns }, places.length, columns.position ? undefined : places);
-  for (const name in reach) checked.set(made.columns[name], undefined);
-  return { places: made };
+  for (const name in reach) checked.add(made.columns[name]);
+  return made;
 }
 
 export function drawnAt({ layers }, { x, y, origin }, [r, g, b, share], opacity) {

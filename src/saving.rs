@@ -138,7 +138,7 @@ fn element(id: &[u8], body: &[u8]) -> Vec<u8> {
     [id, &size, body].concat()
 }
 
-fn leader((width, height): (u32, u32), film: &Film) -> Vec<u8> {
+fn leader((width, height): (u32, u32), film: &FilmFormat) -> Vec<u8> {
     let fps = film.fps;
     let whole = |id: &[u8], value: u32| element(id, &value.to_be_bytes());
     let tick = (1_000_000_000 + fps / 2) / fps;
@@ -260,7 +260,7 @@ pub fn filmed(mut taken: Picture) -> Picture {
 }
 
 #[derive(Clone, Copy)]
-pub struct Film {
+pub struct FilmFormat {
     pub paint: Paint,
     pub fps: u32,
     pub size: Option<(u32, u32)>,
@@ -268,8 +268,8 @@ pub struct Film {
     pub effort: &'static str,
 }
 
-pub struct Reel {
-    pub film: Film,
+pub struct Recorder {
+    pub film: FilmFormat,
     stop: Interrupt,
     camera: Option<(Maker, (u32, u32))>,
     ticks: u32,
@@ -282,8 +282,8 @@ pub struct Reel {
     folder: PathBuf,
 }
 
-impl Reel {
-    pub fn new(film: Film, stop: &Interrupt, folder: &Path, start: Duration) -> Self {
+impl Recorder {
+    pub fn new(film: FilmFormat, stop: &Interrupt, folder: &Path, start: Duration) -> Self {
         Self {
             film,
             stop: stop.clone(),

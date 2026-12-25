@@ -51,7 +51,8 @@ export function runSheet({ delays, factors, length, total, fault, elapsed, progr
       }
     }
     if (preview) p.veil({ ground: instruments.paper });
-    p.note(fault ?? (!count && "—"), { y: (top + bottom) / 2, color: legend });
+    if (fault) instruments.complain(p, fault);
+    else p.note(!count && "—", { y: (top + bottom) / 2, color: legend });
     if (total != null) {
       text(left, scale + 2, "0", ink, 12, "start");
       const end = formatNumber("duration", span);

@@ -329,19 +329,22 @@ const instruments = (() => {
     if (share !== null) draw.line(at(share * parts), middle - 7, at(share * parts), middle + 8, { color: needle, width: 2, round: true });
   }
   function pane(value, field, look) {
-    const { width = fieldSize.width, height = fieldSize.height, size = 15, label = "", sign, span, note, hint, press } = look;
-    const typed = hint !== undefined, shown = value ?? note, words = !typed && shown != null && !Number.isFinite(shown), middle = height / 2, live = !field;
-    const ground = grounds[live ? "glass" : "paper"], color = value == null && note ? low : inkOf(value, live);
+    const { width = fieldSize.width, height = fieldSize.height, size = 15, label = "", sign, span, note, fault, hint, press } = look;
+    const typed = hint !== undefined, shown = value ?? fault ?? note, words = !typed && shown != null && !Number.isFinite(shown), middle = height / 2, live = !field;
+    const ground = grounds[live ? "glass" : "paper"], color = value != null || !shown ? inkOf(value, live) : low;
     const tag = Math.min(labelWidth(label), labelRoom(width));
     const left = look.inset ?? (tag ? edge + tag + labelGap : edge), end = width - 80, right = width - (press && field ? 34 : edge);
     const from = left + 2, to = end - 8, ruled = span && to - from >= 40, room = ruled ? right - end : right - left;
-    const { children: layers = [], ...face } = gp.canvas(({ draw }) => {
+    const { children: layers = [], ...back } = face(width, height, p => {
+      const { draw } = p;
       ground.cut(draw, 0, 0, width, height);
       if (tag) paintLabel(draw, edge, middle + 0.364 * size, label, { ...ground, space: tag + 4 });
       if (sign) draw.commands.push(...sign);
       if (ruled) ruler(draw, from, to, middle, Number.isFinite(value) ? clamp((value - span[0]) / (span[1] - span[0])) : null, ground);
-      if (words) tools({ draw, width, height }).value(shown, { ...look, x: right - room, y: middle, width: room, height: 1.3 * size, size, color });
-    }, { width, height }).build(width, height);
+      if (!words) return;
+      if (value == null && fault) p.text(right, middle + 5, fault, red, 13, "end", room);
+      else p.value(shown, { ...look, x: right - room, y: middle, width: room, height: 1.3 * size, size, color });
+    }).build(width, height);
     const print = { ...look, width, height, size, left, right, room, color, quiet: ground.quiet, live, field };
     const { children = [], ...text } = words ? {} : typed ? line(value, print) : figure(value, print);
     children.unshift(...layers);
@@ -356,7 +359,7 @@ const instruments = (() => {
         drag: { ...ui.slide(field.binding, { min, max, step: field.rules.step ?? (whole ? 1 : (max - min) / 100), ...whole && { format: "integer" } }), path: field.path },
       });
     }
-    return { type: "surface", width, height, grow: true, ...(look.unused && { unused: true }), root: { ...face, ...text, children, ...(field === null && { locked: true }) } };
+    return { type: "surface", width, height, grow: true, ...(look.unused && { unused: true }), root: { ...back, ...text, children, ...(field === null && { locked: true }) } };
   }
   function ledger(edits, width, height, { strip, rules, paint }) {
     const touched = "#292e3212", sheet = face(width, height, p => {
@@ -399,7 +402,8 @@ const instruments = (() => {
         .children(press.type === "learn" ? [keycap(amber).opacity(0).armed({ opacity: 1 })] : [])
         .child(long ? words.overflowHidden().paddingX(8).fontSize(11).style({ text: { line_clamp: 2, text_align: "Center", line_height: length(13) } })
           : words.truncate().fontSize(13));
-      key.hover({ opacity: 0.93 }).active({ inset: { top: "2px", bottom: "-2px" } }).onPress(!locked && press);
+      key.hover({ opacity: 0.93 }).active({ inset: { top: "2px", bottom: "-2px" } }).onPress(press);
+      if (locked) key.locked();
       bed.child(gp.div().flex1().minWidth(0).height("100%").relative().overflowHidden().rounded(corners.control).child(key));
     }
     return ui.fill({ width, height }, bed);

@@ -1,12 +1,8 @@
 import { createPoints, createTexture, input, instruments, light, number, points, readBuffer, texture, ui, vector } from "@gemma/core";
-import { compute, order } from "./pass.js";
+import { compute, order, toneOf } from "./pass.js";
 
-const brightness = {
-  rg32f: "length(c.xy)", r32f: "c.r", r8: "c.r",
-  colored: "c.a * brightnessOf(vec4f(displayRGB(c.rgb / max(c.a, 1e-5)), 1))",
-};
 const drawings = { rg32f: "rg32float", r32f: "r32float", rgba16f: "rgba16float" };
-const code = (kind, ratio, drawing) => `@group(0) @binding(0) var cells: texture_storage_2d<r32float, write>;
+const code = (level, ratio, drawing) => `@group(0) @binding(0) var cells: texture_storage_2d<r32float, write>;
 @group(0) @binding(1) var small: texture_storage_2d<${drawings[drawing]}, write>;
 @group(0) @binding(2) var picture: texture_2d<f32>;
 ${light.wgsl}
@@ -22,7 +18,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
       let c = textureLoad(picture, vec2u(x, y), 0);
       sum += c;
       count += 1.0;
-      if (${kind} >= 0.5) { lit += ${max(1, ratio >> 3) ** 2 / ratio ** 2}; }
+      if (${level} >= 0.5) { lit += ${max(1, ratio >> 3) ** 2 / ratio ** 2}; }
     }
   }
   textureStore(cells, id.xy, vec4f(lit));
@@ -35,9 +31,9 @@ const blob = { position: vector(2), size: number(), id: number() };
 
 function look(image, tick) {
   const { width, height, format } = image.texture, ratio = ceil(max(width, height) / finest);
-  const drawing = format === "r8" ? "r32f" : format in brightness ? format : "rgba16f", shown = drawing === "rgba16f" ? "rgba8" : drawing;
+  const drawing = format === "r8" ? "r32f" : format in drawings ? format : "rgba16f", shown = drawing === "rgba16f" ? "rgba8" : drawing;
   const { cells, small } = compute({ width: ceil(width / ratio), height: ceil(height / ratio), images: [image],
-    code: code(brightness[format] ?? brightness.colored, ratio, drawing), targets: { cells: "r32f", small: drawing } });
+    code: code(toneOf(image), ratio, drawing), targets: { cells: "r32f", small: drawing } });
   order(cells);
   order(small, shown);
   return { cells, small, shown, tick, ratio, size: [width, height] };

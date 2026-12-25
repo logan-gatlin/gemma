@@ -1,0 +1,180 @@
+{
+  "graph": {
+    "nodes": [
+      {
+        "id": "cel-1",
+        "kind": "@gemma/graphics#cel",
+        "config": {
+          "width": 1000,
+          "height": 760
+        }
+      },
+      {
+        "id": "instance-2",
+        "kind": "@gemma/scene#instance",
+        "config": {}
+      },
+      {
+        "id": "paint-3",
+        "kind": "@gemma/graphics#paint",
+        "config": {
+          "fill": [
+            [
+              1.0,
+              0.7725,
+              0.1804
+            ]
+          ],
+          "stroke": [
+            0.0784,
+            0.0863,
+            0.1059
+          ],
+          "width": 10
+        }
+      },
+      {
+        "id": "shape-4",
+        "kind": "@gemma/graphics#shape",
+        "config": {
+          "shape": "Ellipse",
+          "width": 150,
+          "height": 310
+        }
+      },
+      {
+        "id": "distribute-5",
+        "kind": "@gemma/scene#distribute",
+        "config": {
+          "layout": "Ring",
+          "plane": "Wall",
+          "radius": 205
+        }
+      },
+      {
+        "id": "number-6",
+        "kind": "@gemma/basics#number",
+        "config": {
+          "value": 8
+        }
+      },
+      {
+        "id": "accumulate-7",
+        "kind": "@gemma/motion#accumulate",
+        "config": {
+          "rate": 6
+        }
+      }
+    ],
+    "connections": [
+      {
+        "from": {
+          "node": "shape-4",
+          "port": "path"
+        },
+        "to": {
+          "node": "paint-3",
+          "port": "path"
+        }
+      },
+      {
+        "from": {
+          "node": "paint-3",
+          "port": "drawing"
+        },
+        "to": {
+          "node": "instance-2",
+          "port": "original"
+        }
+      },
+      {
+        "from": {
+          "node": "number-6",
+          "port": "value"
+        },
+        "to": {
+          "node": "distribute-5",
+          "port": "count"
+        }
+      },
+      {
+        "from": {
+          "node": "accumulate-7",
+          "port": "total"
+        },
+        "to": {
+          "node": "distribute-5",
+          "port": "rotation"
+        }
+      },
+      {
+        "from": {
+          "node": "distribute-5",
+          "port": "places"
+        },
+        "to": {
+          "node": "instance-2",
+          "port": "places"
+        }
+      },
+      {
+        "from": {
+          "node": "instance-2",
+          "port": "copies"
+        },
+        "to": {
+          "node": "cel-1",
+          "port": "drawing0"
+        }
+      }
+    ]
+  },
+  "layout": {
+    "positions": {
+      "accumulate-7": [
+        -462.0,
+        -72.0
+      ],
+      "cel-1": [
+        738.0,
+        258.0
+      ],
+      "distribute-5": [
+        -42.0,
+        -242.0
+      ],
+      "instance-2": [
+        698.0,
+        -242.0
+      ],
+      "number-6": [
+        -462.0,
+        -242.0
+      ],
+      "paint-3": [
+        -42.0,
+        318.0
+      ],
+      "shape-4": [
+        -462.0,
+        220.0
+      ]
+    },
+    "order": [
+      "cel-1",
+      "instance-2",
+      "paint-3",
+      "shape-4",
+      "distribute-5",
+      "accumulate-7",
+      "number-6"
+    ],
+    "camera": {
+      "zoom": 0.74338084,
+      "center": [
+        353.0,
+        199.0
+      ]
+    }
+  }
+}

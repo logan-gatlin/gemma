@@ -18,7 +18,8 @@ mod scripts;
 pub mod sound;
 pub mod words;
 pub use bun::{
-    Ahead, Basis, Interrupt, Presenter, PreviewFrame, SHIPPED_CORE, Starved, bun_command, program,
+    Ahead, Basis, Interrupt, Presenter, PreviewFrame, Rooms, SHIPPED_CORE, Starved, bun_command,
+    program,
 };
 
 use indexmap::IndexMap;
@@ -29,8 +30,8 @@ pub use graph::{
     on_air,
 };
 pub use runtime::{
-    CompiledGraph, DisplayFrame, Engine, Error, LiveGraph, MediaBuffer, Metadata, Picture,
-    Prepared, Progress, Reel, Rehearsal, Verdict, ui_metrics,
+    CompiledGraph, DisplayFrame, Engine, Error, Feeds, LiveGraph, MediaBuffer, Metadata, Picture,
+    Prepared, Progress, Rehearsal, Verdict, ui_metrics,
 };
 pub use scripts::{Code, Kit, Scripts, embedded_prelude, embedded_ui, ui_source};
 use serde::{Deserialize, Serialize};

@@ -1,6 +1,6 @@
 use crate::{
     editor,
-    saving::{self, Failure, Film, Paint, Reel, Taken, folder},
+    saving::{self, Failure, FilmFormat, Paint, Recorder, Taken, folder},
 };
 use gemma::{
     Endpoint, Engine, Graph, Interrupt, MediaBuffer, Picture, Project, Values, sound::FILM,
@@ -318,15 +318,15 @@ impl Export {
             Duration::from_nanos(u64::from(frame) * 1_000_000_000 / u64::from(self.fps) + 1000)
         };
         let start = time(self.frames.start);
-        let mut reel = stage.map(|stage| {
-            let film = Film {
+        let mut recorder = stage.map(|stage| {
+            let film = FilmFormat {
                 paint: Paint::Rgba8,
                 fps: self.fps,
                 size: self.size,
                 rate: FILM,
                 effort: "medium",
             };
-            Reel::new(film, stop, stage.path(), start)
+            Recorder::new(film, stop, stage.path(), start)
         });
         let mut told = -1.;
         for (done, frame) in self.frames.clone().enumerate() {
@@ -356,21 +356,21 @@ impl Export {
                 },
                 None => None,
             };
-            if let Some(reel) = &mut reel {
-                reel.record(&plan.sound())?;
-                reel.expose(taken, at)?;
+            if let Some(recorder) = &mut recorder {
+                recorder.record(&plan.sound())?;
+                recorder.expose(taken, at)?;
             } else {
                 let taken = taken.ok_or_else(|| format!("There is no picture at {at:.2} s."))?;
                 self.still(taken, frame)?;
             }
         }
-        let Some(mut reel) = reel else {
+        let Some(mut recorder) = recorder else {
             return Ok((false, plan.warned()));
         };
         tell(1.);
-        reel.record(&plan.sound_until(time(self.frames.end))?)?;
+        recorder.record(&plan.sound_until(time(self.frames.end))?)?;
         let warned = plan.warned();
-        let (_, sound) = reel.develop(&self.file, Taken::replaced(self.replace))?;
+        let (_, sound) = recorder.develop(&self.file, Taken::replaced(self.replace))?;
         Ok((sound, warned))
     }
 

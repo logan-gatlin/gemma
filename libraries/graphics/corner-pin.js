@@ -13,22 +13,22 @@ const code = count => scaled("Clear", count) + `fn draw(at: vec2f) -> vec4f {
   let slopes = vec2f(length(settings.across.xy - part.x * settings.depth.xy), length(settings.down.xy - part.y * settings.depth.xy)) / q.z;
   return cover * scaled(saturate(part), slopes);
 }`;
-const { hypot, max, min } = Math;
+const { abs, hypot, max, min } = Math;
 const signs = [[-1, 1], [1, 1], [1, -1], [-1, -1]];
 const own = ({ width, height }) => signs.map(([x, y]) => [x * width / 2, y * height / 2]);
 const cross = (a, b, c) => (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
 
 function cornersOf(points, size) {
   if (!points.length) return own(size);
-  if (points.length < 4) throw `Corner Pin needs four corners, not ${points.length}.`;
+  if (points.length < 4) throw `Corner Pin needs four corners, not ${points.length}`;
   return points.slice(0, 4);
 }
 
-const turns = points => points.map((p, i) => cross(p, points[(i + 1) % 4], points[(i + 2) % 4]));
-const side = points => turns(points).every(turn => turn > 0.01) ? 1 : turns(points).every(turn => turn < -0.01) ? -1 : 0;
-function trouble(points) {
-  const left = turns(points).filter(turn => turn > 0.01).length, right = turns(points).filter(turn => turn < -0.01).length;
-  return left + right < 4 ? "Three corners lie on one line" : left === 2 ? "The sides cross" : "One corner points inward";
+function sideOf(points) {
+  const turns = points.map((p, i) => cross(p, points[(i + 1) % 4], points[(i + 2) % 4])).filter(turn => abs(turn) > 0.01), left = turns.filter(turn => turn > 0).length;
+  if (turns.length % 4) throw "Three corners lie on one line";
+  if (left % 4) throw left === 2 ? "The sides cross" : "One corner points inward";
+  return turns.length && (left ? 1 : -1);
 }
 
 function through([a, b, c, d]) {
@@ -41,7 +41,7 @@ function through([a, b, c, d]) {
 }
 
 function pinned(image, points) {
-  const { width, height } = image.texture, way = side(points);
+  const { width, height } = image.texture, way = sideOf(points);
   if (!way) return pass({ width, height, images: [image], code: "fn draw(at: vec2f) -> vec4f { return vec4f(0); }" });
   const corners = points.map(([x, y]) => [x, -y]), [across, down, depth] = through(corners);
   const edges = corners.map((p, i) => {
@@ -100,7 +100,7 @@ export default {
   display(context) {
     const { ports, output, config: { selected } } = context, image = ports.image.value, result = output("image"), locked = ports.corners.connected;
     const given = instruments.sample(context, "corners"), shown = image && given && (!given.length || given.length > 3);
-    const points = shown && cornersOf(given, image.texture), scale = shown && scaleOf(image.texture), whole = shown && side(points);
+    const points = shown && cornersOf(given, image.texture), scale = shown && scaleOf(image.texture), fault = shown && !result && context.error;
     const spots = shown && points.map(([x, y]) => [center[0] + x * scale, center[1] - y * scale]);
     const pins = spots && spots.map(spot => {
       const middle = [0, 1].map(i => spots.reduce((sum, at) => sum + at[i] / 4, 0)), away = spot.map((n, i) => n - middle[i]), length = hypot(...away);
@@ -108,7 +108,7 @@ export default {
       return [max(10, min(face.width - 10, x)), max(10, min(face.height - 10, y))];
     });
     const panel = instruments.picturePanel(null, {
-      ...face, note: shown ? "" : "—", of: result,
+      ...face, note: shown ? "" : "—", of: result, ...fault && { fault: null },
       paint(p) {
         if (!shown) return;
         const [w, h] = [image.texture.width, image.texture.height].map(n => max(1, n * scale)), frame = [center[0] - w / 2, center[1] - h / 2, w, h];
@@ -116,8 +116,8 @@ export default {
         p.draw.checks(...frame, 6);
         if (result) p.draw.image(result, ...frame);
         p.draw.rect(...frame, { stroke: ivory, strokeWidth: 1.4 });
-        for (const line of clip([...spots, spots[0]], face)) p.guide(gp.trail(line), whole ? ink : red);
-        if (!whole) p.text(center[0], face.height - 8, trouble(points), red, 12);
+        for (const line of clip([...spots, spots[0]], face)) p.guide(gp.trail(line), fault ? red : ink);
+        if (fault) p.text(center[0], face.height - 8, fault, red, 12);
         pins.forEach((at, i) => hypot(at[0] - spots[i][0], at[1] - spots[i][1]) > 1 && p.path(gp.trail([spots[i], at]), ink + "90", 1));
         pins.forEach((at, i) => pin(p, at, { locked, dot: i === selected ? amber : ivory }));
         p.draw.circle(...pins[selected], 9.5, { stroke: ink, strokeWidth: 1.8 });

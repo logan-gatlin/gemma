@@ -15,7 +15,7 @@ export default {
   inputs: {
     image: [texture(), "The picture to cut the subject out of."],
     mask: [role("optional", texture()), "A rough picture of what to keep, white on black, instead of finding it by itself."],
-    edgeWidth: input(number(), 1, "How wide a band along the edge is searched for hair and fine detail, in percent."),
+    edgeWidth: input(number(), 0.015, "How wide a band along the edge is searched for fine detail, as a share of the longer side."),
   },
   outputs: {
     image: [texture(), "The subject on a clear background."],

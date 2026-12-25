@@ -63,13 +63,13 @@ const rail = (context, { first, last, stops }, part, given) => instruments.face(
   if (Number.isFinite(part)) needle(part, "#d83a26");
 });
 
-export function rangePanel(context, { given: input = "value", first, last, found: output = "result", stops = false }, { value, result, part, given, fault }) {
+export function rangePanel(context, { given: input = "value", first, last, found: output = "result", stops = false }, { value, result, part, given }) {
   return ui.column([
     ui.ports(ui.readout(value), { input }),
     ui.row([
       ui.column([ui.number(first), ui.number(last)], { gap: total - 2 * band }),
       ui.fixed(width, total, rail(context, { first, last, stops }, part, given)),
     ], { gap: "tight" }),
-    ui.ports(ui.readout(result, fault ? { note: fault } : {}), { output }),
+    ui.ports(ui.readout(result, { fault: context.error }), { output }),
   ]);
 }

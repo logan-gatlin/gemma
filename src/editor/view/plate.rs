@@ -5,11 +5,11 @@ use super::{
     *,
 };
 use crate::editor::{
-    controls::Target,
-    display::Face as Alone,
+    controls::{Entry, Input, Target},
+    display::{Face as Alone, Widget},
     layout::{self, WidgetLayout},
     motion::{self, Slide},
-    plate::{Cell, Control, Plate, Stroke},
+    plate::{Cell, Control, Landing, Plate, Stroke, UNIT, Zone},
 };
 use gpui::{Hsla, LineCap, LineJoin, RenderImage, StrokeOptions, WeakEntity};
 use serde_json::json;
@@ -26,6 +26,7 @@ const LEGEND: f32 = 17.;
 const WORD: f32 = 12.5;
 const LOOSE: f32 = 0.88;
 const GROWTH: f32 = 2.;
+const LANDING: u32 = 0x6f777a;
 
 struct Coming {
     target: Target,
@@ -42,6 +43,14 @@ pub(in crate::editor) struct Slab {
     case: Option<Slot<Case>>,
     pieces: HashMap<Target, Slot<Piece>>,
     coming: Vec<Coming>,
+    lifted: Option<Target>,
+    named: bool,
+}
+
+pub(in crate::editor) enum Spot {
+    Ground,
+    Piece(Target),
+    Title(Target),
 }
 
 impl Default for Slab {
@@ -56,6 +65,8 @@ impl Default for Slab {
             case: None,
             pieces: HashMap::new(),
             coming: vec![],
+            lifted: None,
+            named: false,
         }
     }
 }
@@ -206,16 +217,34 @@ struct Piece {
     cell: Cell,
     scale: f32,
     name: String,
+    sight: Option<[u32; 2]>,
 }
 
 impl Render for Piece {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let piece = self
-            .editor
-            .update(cx, |editor, cx| editor.piece(self, cx))
-            .ok();
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let editor = self.editor.clone();
+        let (piece, sight) = editor
+            .update(cx, |editor, cx| editor.piece(self, window, cx))
+            .unwrap_or_default();
+        self.sight = sight;
         div().size_full().children(piece)
     }
+}
+
+fn sight(widget: &Widget, scale: f32) -> Option<[u32; 2]> {
+    const MOST: f32 = 2048.;
+    let mut sight = None;
+    widget.visit_surfaces(&mut |part| {
+        if let Some(image) = &part.image {
+            let [width, height] = sight.unwrap_or_default();
+            let shown = |side: u32| (side as f32 * scale).ceil().min(MOST) as u32;
+            sight = Some([
+                shown(image.width).max(width),
+                shown(image.height).max(height),
+            ]);
+        }
+    });
+    sight
 }
 
 fn room(wide: u16) -> f32 {
@@ -253,9 +282,9 @@ impl Fit {
         self.full(cell).min(high).max(0.1)
     }
 
-    fn rows(&self, wide: u16) -> u16 {
+    fn rows(&self, wide: u16, bare: bool) -> u16 {
         if self.print == 0. && self.high <= FLAT && wide <= 2 {
-            return 1;
+            return if bare && wide == 1 { 2 } else { 1 };
         }
         let cell = |h| Cell {
             x: 0,
@@ -277,6 +306,18 @@ fn part_bounds(widgets: &[WidgetLayout], path: &[usize]) -> Option<Bounds<Pixels
         corner += part.bounds.origin;
     }
     Some(Bounds::new(corner, part.bounds.size))
+}
+
+fn part_of<'a>(widgets: &'a [Widget], path: &[usize]) -> Option<&'a Widget> {
+    let (first, rest) = path.split_first()?;
+    let widget = widgets.get(*first)?.content();
+    if rest.is_empty() {
+        return Some(widget);
+    }
+    match widget {
+        Widget::Row { children, .. } | Widget::Column { children, .. } => part_of(children, rest),
+        _ => None,
+    }
 }
 
 fn corners(bounds: Bounds<Pixels>, scale: f32, pen: &mut Pen) {
@@ -327,6 +368,8 @@ impl Editor {
     pub(in crate::editor) fn turn_plate(&mut self, cx: &mut Context<Self>) {
         self.drop_all();
         self.end_drag();
+        self.commit_entry();
+        self.slab.lifted = None;
         self.slab.up = !self.slab.up;
         self.slab.since = Instant::now();
         self.update_hover();
@@ -353,35 +396,50 @@ impl Editor {
         self.turn_plate(cx);
     }
 
-    fn plate_title(&self, node: &str) -> Option<String> {
-        let zone = self.plate.zones.iter().find(|zone| {
-            let mut controls = zone.controls.iter();
-            controls.any(|control| control.node == node)
-        });
-        let first = zone.and_then(|zone| zone.controls.first());
-        self.node_title(first.map_or(node, |first| &first.node))
+    fn plate_title(&self, zone: &Zone) -> String {
+        let own = || self.node_title(&zone.controls.first()?.node);
+        zone.name.clone().or_else(own).unwrap_or_default()
+    }
+
+    fn part_name(&self, node: &str, key: &str) -> Option<String> {
+        let display = self.worker.previews.displays.get(node);
+        let name = display?.control(key)?.name.clone();
+        name.filter(|name| !name.is_empty())
     }
 
     fn plate_name(&self, node: &str, key: &str) -> String {
-        let display = self.worker.previews.displays.get(node);
-        let part = display.and_then(|display| display.control(key));
-        let name = part.and_then(|part| part.name.clone());
+        let own = self.plate.get(node, key);
+        let own = own.and_then(|(_, control)| control.name.clone());
+        let name = own.or_else(|| self.part_name(node, key));
         name.or_else(|| self.node_title(node)).unwrap_or_default()
+    }
+
+    fn told_above(&self, node: &str, key: &str) -> bool {
+        let own = self.plate.get(node, key);
+        if own.is_some_and(|(_, control)| control.name.is_some()) {
+            return false;
+        }
+        let zone = own.map(|(zone, _)| zone).or_else(|| self.plate.home(node));
+        match (self.part_name(node, key), zone) {
+            (Some(name), Some(zone)) => name == self.plate_title(zone),
+            (Some(name), None) => self.node_title(node) == Some(name),
+            (None, zone) => zone.is_none_or(|zone| zone.controls[0].node == node),
+        }
     }
 
     pub(super) fn ask_faces(&mut self, shown: bool) -> Vec<String> {
         let mut asks = BTreeMap::<&str, Vec<_>>::new();
         let mut ask = |node, key, wide| {
-            let name = self.plate_name(node, key);
-            let beside = self.plate_title(node).is_some_and(|title| title == name);
-            let label = if beside { "" } else { &*name };
-            let asked = json!({"key": key, "label": label, "room": room(wide)});
+            let name = if self.told_above(node, key) {
+                String::new()
+            } else {
+                self.plate_name(node, key)
+            };
+            let asked = json!({"key": key, "label": name, "room": room(wide)});
             asks.entry(node).or_default().push(asked);
         };
-        if shown {
-            for control in self.plate.controls() {
-                ask(&control.node, &control.key, control.cell.w);
-            }
+        for control in self.plate.controls().filter(|_| shown) {
+            ask(&control.node, &control.key, control.cell.w);
         }
         for Coming { target, wide } in &self.slab.coming {
             ask(&target.node, &target.key, *wide);
@@ -424,10 +482,30 @@ impl Editor {
         if !*up || ready || now.saturating_duration_since(*since) >= WAIT {
             open.go(shown, motion::span(FADE), now);
         }
-        if open.moving(now) || open.end() != shown {
+        let shown = if open.moving(now) || open.end() != shown {
             cx.on_next_frame(window, |this, _, cx| this.redraw(cx));
+            open.at(now)
+        } else {
+            shown
+        };
+        let rooms = (shown >= 1.).then(|| {
+            let pieces = self.slab.pieces.iter();
+            let mut rooms = BTreeMap::<String, [u32; 2]>::new();
+            for (target, slot) in pieces {
+                if let Some([width, height]) = slot.view.read(cx).sight {
+                    let room = rooms.entry(target.node.clone()).or_default();
+                    *room = [room[0].max(width), room[1].max(height)];
+                }
+            }
+            rooms
+        });
+        if self.worker.rooms.as_deref() != rooms.as_ref() {
+            self.worker.rooms = rooms.map(Arc::new);
         }
-        open.at(now)
+        if std::mem::take(&mut self.slab.named) {
+            self.save_workspace(cx);
+        }
+        shown
     }
 
     pub(super) fn mount(&mut self, target: Target, cx: &mut Context<Self>) {
@@ -449,11 +527,110 @@ impl Editor {
         cx.notify();
     }
 
+    fn change_plate(
+        &mut self,
+        step: &'static str,
+        target: &Target,
+        change: impl FnOnce(&mut Plate),
+        cx: &mut Context<Self>,
+    ) {
+        self.record_step(step, None);
+        change(&mut self.plate);
+        self.canvas.owe([target.node.clone()]);
+        self.save_workspace(cx);
+        cx.notify();
+    }
+
+    pub(super) fn clear_zone(&mut self, target: &Target, cx: &mut Context<Self>) {
+        if let Some((zone, _)) = self.plate.find(&target.node, &target.key) {
+            let controls = self.plate.zones[zone].controls.iter();
+            let nodes: Vec<_> = controls.map(|control| control.node.clone()).collect();
+            self.canvas.owe(nodes);
+            self.change_plate("off panel", target, |plate| plate.clear(zone), cx);
+        }
+    }
+
+    pub(super) fn tidy_plate(&mut self, cx: &mut Context<Self>) {
+        self.record_step("tidy panel", None);
+        self.plate.tidy();
+        self.save_workspace(cx);
+        cx.notify();
+    }
+
+    pub(super) fn resize_piece(&mut self, target: Target, wide: u16, cx: &mut Context<Self>) {
+        self.slab.coming.push(Coming { target, wide });
+        cx.notify();
+    }
+
+    pub(super) fn lift(&mut self, target: Target, cx: &mut Context<Self>) {
+        self.slab.lifted = Some(target);
+        cx.notify();
+    }
+
+    pub(in crate::editor) fn lower(&mut self) -> bool {
+        self.slab.lifted.take().is_some()
+    }
+
+    fn on_plate(&self, at: Pos) -> [f32; 2] {
+        let at = (at - self.slab.corner) / self.slab.scale;
+        [at.x, at.y].map(f32::from)
+    }
+
+    fn landing(&self, at: Pos) -> Option<Landing> {
+        let Target { node, key } = self.slab.lifted.as_ref()?;
+        self.plate.landing(node, key, self.on_plate(at))
+    }
+
+    fn set_piece(&mut self, at: Pos, cx: &mut Context<Self>) {
+        let [x, y] = self.on_plate(at);
+        let [width, height] = self.plate.size();
+        let inside = (0. ..width).contains(&x) && (0. ..height).contains(&y);
+        if let Some(landing) = self.landing(at) {
+            let target = self.slab.lifted.take().unwrap();
+            let move_it = |plate: &mut Plate| plate.land(&target.node, &target.key, landing);
+            self.change_plate("move control", &target, move_it, cx);
+        } else if !inside {
+            self.slab.lifted = None;
+        }
+        cx.notify();
+    }
+
+    pub(super) fn begin_print(&mut self, target: Target, heading: bool) {
+        self.commit_entry();
+        let Some((zone, _)) = self.plate.get(&target.node, &target.key) else {
+            return;
+        };
+        let (input, text) = if heading {
+            let title = self.plate_title(zone);
+            (Input::Heading(target), title)
+        } else {
+            let name = self.plate_name(&target.node, &target.key);
+            (Input::Print(target), name)
+        };
+        self.controls.entry = Some(Entry::new(input, text));
+    }
+
+    pub(in crate::editor) fn name_piece(&mut self, target: &Target, heading: bool, text: &str) {
+        let Some((zone, at)) = self.plate.find(&target.node, &target.key) else {
+            return;
+        };
+        let name = Some(text.trim().to_owned()).filter(|name| !name.is_empty());
+        self.record_step("name control", None);
+        let zone = &mut self.plate.zones[zone];
+        *(if heading {
+            &mut zone.name
+        } else {
+            &mut zone.controls[at].name
+        }) = name;
+        self.slab.named = true;
+    }
+
     fn seat_coming(&mut self, cx: &mut Context<Self>) {
         for coming in std::mem::take(&mut self.slab.coming) {
             let Target { node, key } = &coming.target;
             let spec = self.worker.snapshot.interfaces.get(node);
-            let Some(spec) = spec.filter(|_| !self.plate.has(node, key)) else {
+            let own = self.plate.get(node, key).map(|(_, control)| control.cell.w);
+            let Some(spec) = spec.filter(|_| own != Some(coming.wide)) else {
                 continue;
             };
             let display = self.worker.previews.displays.get(node);
@@ -466,11 +643,17 @@ impl Editor {
                 continue;
             };
             let layout = layout::piece(spec, &face.widget, room - face.left);
-            let rows = Fit::of(face, &layout).rows(coming.wide);
-            self.record_step("to panel", None);
-            self.plate.put(node, key, [coming.wide, rows]);
-            self.canvas.owe([node.clone()]);
-            self.save_workspace(cx);
+            let bare = self.told_above(node, key);
+            let rows = Fit::of(face, &layout).rows(coming.wide, bare);
+            let size = [coming.wide, rows];
+            let (node, key) = (node.clone(), key.clone());
+            if own.is_some() {
+                let resize = |plate: &mut Plate| plate.resize(&node, &key, size);
+                self.change_plate("size control", &coming.target, resize, cx);
+            } else {
+                let put = |plate: &mut Plate| plate.put(&node, &key, size);
+                self.change_plate("to panel", &coming.target, put, cx);
+            }
         }
     }
 
@@ -500,7 +683,7 @@ impl Editor {
         (self.slab.corner, self.slab.scale) = (corner, scale);
         let titles = self.plate.zones.iter().flat_map(|zone| {
             let first = &zone.controls[0].node;
-            let name = self.node_title(first).unwrap_or_default();
+            let name = self.plate_title(zone);
             let icon = self.node_definition(first).map(|kind| kind.icon.clone());
             zone.titles.iter().map(move |cell| Title {
                 cell: *cell,
@@ -534,7 +717,12 @@ impl Editor {
         self.slab.case = Some(case);
         let mut old = std::mem::take(&mut self.slab.pieces);
         let mut pieces = Vec::with_capacity(old.len());
-        for Control { node, key, cell } in self.plate.controls() {
+        let mut hanging = None;
+        let landing = self.landing(self.pointer);
+        for control in self.plate.controls() {
+            let Control {
+                node, key, cell, ..
+            } = control;
             let target = Target::new(node, key);
             let name = self.plate_name(node, key);
             let kept = old.remove(&target);
@@ -547,17 +735,67 @@ impl Editor {
                     cell: *cell,
                     scale,
                     name: name.clone(),
+                    sight: None,
                 }))
             });
             slot.view.update(cx, |piece, _| {
                 same &= piece.cell == *cell && piece.scale == scale && piece.name == name;
                 (piece.cell, piece.scale, piece.name) = (*cell, scale, name);
             });
-            let bounds = self.piece_bounds(*cell);
+            let mut bounds = self.piece_bounds(*cell);
+            let hangs = self.slab.lifted.as_ref() == Some(&target);
+            if hangs {
+                let grip = point(bounds.size.width * 0.5, px(UNIT * 0.5 * scale));
+                bounds.origin = self.pointer - grip;
+            }
             let bounds = Bounds::new(whole(bounds.origin, window), bounds.size);
-            pieces.push(place(div(), bounds).child(slot.show(same, true)));
+            let piece = place(div(), bounds).child(slot.show(same, true));
+            if hangs {
+                hanging = Some(piece);
+            } else {
+                pieces.push(piece);
+            }
             self.slab.pieces.insert(target, slot);
         }
+        let held = hanging.map(|piece| {
+            let outline = landing.map(|landing| {
+                let rounded = px(9. * scale);
+                place(
+                    div(),
+                    self.piece_bounds(landing.cell).dilate(px(3. * scale)),
+                )
+                .rounded(rounded)
+                .border(px(1.5 * scale))
+                .border_color(rgb(LANDING))
+            });
+            let hand = div()
+                .absolute()
+                .inset_0()
+                .occlude()
+                .cursor(CursorStyle::ClosedHand)
+                .on_mouse_move(cx.listener(|this, e: &MouseMoveEvent, _, cx| {
+                    this.pointer = e.position;
+                    cx.notify();
+                }))
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(|this, e: &MouseDownEvent, _, cx| {
+                        cx.stop_propagation();
+                        this.set_piece(e.position, cx);
+                    }),
+                )
+                .on_mouse_down(
+                    MouseButton::Right,
+                    cx.listener(|this, _, _, cx| {
+                        cx.stop_propagation();
+                        this.lower();
+                        cx.notify();
+                    }),
+                );
+            let area = div().absolute().inset_0();
+            area.children(outline).child(piece).child(hand)
+        });
+        let naming = self.name_strip(cx);
         let layer = div()
             .absolute()
             .inset_0()
@@ -572,8 +810,41 @@ impl Editor {
                     }))
             })
             .child(metal)
-            .children(pieces);
+            .children(pieces)
+            .children(naming)
+            .children(held);
         Some(layer)
+    }
+
+    fn name_strip(&self, cx: &mut Context<Self>) -> Option<Div> {
+        const STRIP: f32 = 22.;
+        const WIDEST: f32 = 200.;
+        const TILE: f32 = 31.;
+        let input = &self.controls.entry.as_ref()?.target;
+        let (Input::Print(target) | Input::Heading(target)) = input else {
+            return None;
+        };
+        let (zone, control) = self.plate.get(&target.node, &target.key)?;
+        let bounds = if matches!(input, Input::Heading(_)) {
+            let mut bounds = area(*zone.titles.first()?);
+            bounds.origin.x += px(TILE);
+            bounds.size.width -= px(TILE);
+            bounds
+        } else {
+            let whole = area(control.cell);
+            if control.cell.h == 1 {
+                whole
+            } else {
+                let width = whole.size.width.min(px(WIDEST));
+                let side = (whole.size.width - width) * 0.5;
+                let corner = point(whole.left() + side, whole.bottom() - px(STRIP));
+                Bounds::new(corner, size(width, px(STRIP)))
+            }
+        };
+        let Slab { corner, scale, .. } = self.slab;
+        let field = self.name_field(input, WORD + 1., scale, cx)?;
+        let bounds = scaled(bounds, scale) + corner;
+        Some(place(div(), bounds).child(field.size_full()))
     }
 
     fn piece_bounds(&self, cell: Cell) -> Bounds<Pixels> {
@@ -581,7 +852,12 @@ impl Editor {
         scaled(area(cell), scale) + corner
     }
 
-    fn piece(&self, piece: &Piece, cx: &mut Context<Self>) -> Div {
+    fn piece(
+        &self,
+        piece: &Piece,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> (Option<Div>, Option<[u32; 2]>) {
         let Piece {
             target,
             cell,
@@ -591,14 +867,15 @@ impl Editor {
         } = piece;
         let area = div().relative().size_full();
         if !self.worker.snapshot.interfaces.contains_key(&target.node) {
-            return area;
+            return (None, None);
         }
         let data = self.card_data(&target.node);
         let display = data.display;
         let face = display.and_then(|display| display.face(&target.key, room(cell.w)));
         let Some(face) = face else {
             let name = Some(name.clone()).filter(|name| !name.is_empty());
-            return area.child(written(instruments::blank(name, *scale), *scale));
+            let blank = area.child(written(instruments::blank(name, *scale), *scale));
+            return (Some(blank), None);
         };
         let layout = layout::piece(data.spec, &face.widget, face.room - face.left);
         let fit = Fit::of(face, &layout);
@@ -607,6 +884,7 @@ impl Editor {
         let [width, _] = cell.extent();
         let side = (width / grown - fit.whole) * 0.5;
         let at = |x, y, w, h| scaled(Bounds::new(pos(x, y), size(px(w), px(h))), scale);
+        let sight = sight(&face.widget, scale * window.scale_factor());
         let own = CardData { scale, ..data };
         let widget = self.widget(own, &face.widget, &layout, "0", cx);
         let print = |bounds| {
@@ -629,9 +907,26 @@ impl Editor {
             print.text_size(px(WORD * piece.scale))
         });
         let bounds = at(side + face.left, 0., fit.whole - face.left, fit.high);
-        area.child(place(written(widget, scale), bounds))
+        let whole = area
+            .child(place(written(widget, scale), bounds))
             .children(beside)
-            .children(below)
+            .children(below);
+        (Some(whole), sight)
+    }
+
+    pub(in crate::editor) fn spot_at(&self, at: Pos) -> Spot {
+        if let Some(control) = self.piece_at(at) {
+            return Spot::Piece(Target::new(&control.node, &control.key));
+        }
+        let mut zones = self.plate.zones.iter();
+        let titled = |zone: &&Zone| {
+            let mut titles = zone.titles.iter();
+            titles.any(|title| self.piece_bounds(*title).contains(&at))
+        };
+        zones.find(titled).map_or(Spot::Ground, |zone| {
+            let first = &zone.controls[0];
+            Spot::Title(Target::new(&first.node, &first.key))
+        })
     }
 
     fn piece_at(&self, at: Pos) -> Option<&Control> {
@@ -643,6 +938,19 @@ impl Editor {
         let display = self.worker.previews.displays.get(&target.node)?;
         let part = display.control(&target.key)?;
         part_bounds(&self.layouts.get(&target.node)?.widgets, &part.path)
+    }
+
+    pub(super) fn closed_part(&self, id: &str) -> Option<Target> {
+        let display = self.worker.previews.displays.get(id)?;
+        let mut parts = display.parts.iter();
+        let part = parts.find(|part| {
+            let mut closed = false;
+            if let Some(widget) = part_of(&display.widgets, &part.path) {
+                widget.visit_surfaces(&mut |part| closed |= part.right_press.is_some());
+            }
+            closed
+        })?;
+        Some(Target::new(id, &part.key))
     }
 
     pub(in crate::editor) fn control_at(&self, at: Pos) -> Option<Target> {
@@ -704,11 +1012,56 @@ impl Editor {
         }
     }
 
-    pub(super) fn slab_choices(&self, target: Option<&Target>) -> Vec<Choice> {
-        if let Some(target) = target {
-            return vec![self.mount_choice(target)];
+    fn piece_choices(&self, target: &Target, title: bool) -> Vec<Choice> {
+        let Some((zone, control)) = self.plate.get(&target.node, &target.key) else {
+            return vec![];
+        };
+        let single = zone.controls.len() == 1;
+        let named = title || single && self.told_above(&target.node, &target.key);
+        let rename = Choice::new(Item::Print(target.clone(), named), "Rename");
+        if title && !single {
+            let clear = Choice::new(Item::Clear(target.clone()), "Off panel");
+            return vec![
+                rename.placed(art::Art::Rename, palette::PINK, flower::HUB),
+                clear,
+            ];
+        }
+        let wide = control.cell.w;
+        let slim = |face: &Alone| {
+            let spec = self.worker.snapshot.interfaces.get(&target.node);
+            let layout = spec.map(|spec| layout::piece(spec, &face.widget, face.room - face.left));
+            layout.is_some_and(|layout| Fit::of(face, &layout).whole <= HALF)
+        };
+        let display = self.worker.previews.displays.get(&target.node);
+        let face = display.and_then(|display| display.face(&target.key, room(wide)));
+        let less = wide == 4 || wide == 2 && face.is_some_and(slim);
+        let sized = |wide, name| Choice::new(Item::Size(target.clone(), wide), name);
+        let mut list = vec![
+            self.mount_choice(target),
+            rename,
+            Choice::new(Item::Lift(target.clone()), "Move"),
+            Choice::new(Item::Card(target.node.clone()), "Card"),
+        ];
+        list.extend((wide < 4).then(|| {
+            let bigger = sized(wide * 2, "Bigger");
+            bigger.placed(art::Art::Bigger, palette::GREEN, 5)
+        }));
+        list.extend(less.then(|| {
+            let smaller = sized(wide / 2, "Smaller");
+            smaller.placed(art::Art::Smaller, palette::ORANGE, 8)
+        }));
+        list
+    }
+
+    pub(super) fn slab_choices(&self, spot: &Spot) -> Vec<Choice> {
+        match spot {
+            Spot::Piece(target) => return self.piece_choices(target, false),
+            Spot::Title(target) => return self.piece_choices(target, true),
+            Spot::Ground => {}
         }
         let mut list = self.way_choices();
+        let several = self.plate.controls().nth(1).is_some();
+        list.extend(several.then(|| Choice::new(Item::Tidy, "Tidy")));
         list.extend([
             Choice::new(Item::Plate, "Canvas").placed(
                 art::Art::Canvas,

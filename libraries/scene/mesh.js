@@ -30,7 +30,7 @@ export default {
   outputs: { mesh: [Surface, "The finished mesh."] },
   execute({ inputs, config }) {
     const { shape } = config, size = sizesOf(shape, key => inputs[key]);
-    if (Math.max(...size) > largest) throw "The mesh is too large.";
+    if (Math.max(...size) > largest) throw "The mesh is too large";
     return { mesh: surfaceOf(shape, size, stepsOf(inputs.divisions, finest)) };
   },
   actions: { look: lookAround, resize },

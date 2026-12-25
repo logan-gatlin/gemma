@@ -23,6 +23,7 @@ struct Medium {
 }
 
 type Rows = HashMap<String, Arc<Row>>;
+pub type Rooms = Option<Arc<BTreeMap<String, [u32; 2]>>>;
 
 const HIDDEN: usize = 256 << 20;
 
@@ -135,7 +136,7 @@ impl Bun {
         wait: bool,
     ) -> Result<Snapshot, String> {
         let fresh = std::mem::replace(&mut self.samples.lost, true);
-        self.request(&json!(["draw", visible, self.picks, wait]))?;
+        self.request(&json!(["draw", visible, self.picks, wait, self.rooms]))?;
         let response = self.request(&json!(["snapshot", {
             "visible": visible, "inspect": inspect, "layout": layout, "picks": self.picks,
             "fresh": fresh, "last": self.samples.last,
@@ -445,6 +446,7 @@ impl Presenter {
                 plan: None,
                 samples: Samples::default(),
                 picks: Vec::new(),
+                rooms: None,
                 disabled: Disabled::default(),
                 restarted: false,
                 starts: 0,

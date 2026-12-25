@@ -83,7 +83,7 @@ export function page(height, { what, by, licence }, files, { busy, report, error
   const face = instruments.face(wide, room, p => {
     p.well(0, 0, wide, room);
     if (going) return progress(p, going);
-    if (error) return instruments.complain(p, error, wide, room);
+    if (error) return instruments.complain(p, error);
     [[what, mint, 14], [`${by}, ${licence}`, low, 12.5], ["Download once, then it works offline", low, 12.5]]
       .forEach(([line, color, size], i) => p.text(wide / 2, room / 2 - 16 + 21 * i, line, color, size, "middle", wide - 20));
   });

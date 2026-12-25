@@ -1,9 +1,11 @@
-import { createPoints, number, string, struct, transforms, vector } from "@gemma/core";
+import { atMost, createPoints, number, string, struct, transforms, vector } from "@gemma/core";
 import { joined, measure } from "@gemma/graphics";
 import { scatter, solidsOf } from "./scatter.js";
+import { fitting } from "./trace.js";
 
 const { abs, atan2, floor, max, PI } = Math;
 export const limit = 1_000_000;
+const faraway = "The numbers are too large";
 
 export const element = struct({
   id: string(), order: number(), index: number(), position: vector(3), rotation: vector(3),
@@ -52,7 +54,7 @@ const stands = {
     } };
   },
   Path({ guide, length: count }) {
-    const rulers = lineOf(guide).contours.map(contour => ({ ...measure(contour), open: contour.closed ? 0 : 1 }));
+    const rulers = fitting(lineOf(guide)).contours.map(contour => ({ ...measure(contour), open: contour.closed ? 0 : 1 }));
     const shares = share(rulers, count);
     const spots = rulers.flatMap(({ length, at, open }, line) => Array.from({ length: shares[line] }, (_, i) =>
       ({ id: line + "," + i, ...at(length * i / max(1, shares[line] - open)) })));
@@ -63,12 +65,16 @@ const stands = {
   },
 };
 
+const sum = numbers => numbers.reduce((all, n) => all + n, 0);
 function share(rulers, count) {
-  const shares = rulers.map(() => 0);
-  if (!rulers.some(({ length }) => length > 0)) return shares;
-  if (rulers.length === 1) return [count];
-  const step = ({ length, open }, n) => length / (max(0, n - open) + 0.5), steps = rulers.map(ruler => step(ruler, 0));
-  for (let left = count; left; left--) {
+  const long = sum(rulers.map(({ length }) => length)), sure = count - sum(rulers.map(({ open }) => open + 0.5));
+  if (!long) return rulers.map(() => 0);
+  const shares = rulers.map(({ length, open }) => {
+    const n = sure > 0 ? floor(length / long * sure + 0.5) : 0;
+    return n && n + open;
+  });
+  const step = ({ length, open }, n) => length / (max(0, n - open) + 0.5), steps = rulers.map((ruler, i) => step(ruler, shares[i]));
+  for (let left = count - sum(shares); left; left--) {
     let next = 0;
     for (let i = 1; i < steps.length; i++) if (steps[i] > steps[next]) next = i;
     steps[next] = step(rulers[next], ++shares[next]);
@@ -88,13 +94,13 @@ function numbered(length, id) {
 
 export function arrange({ layout, guide, ...settings }) {
   const { plane, turn, position } = settings, laid = plane === "Floor";
-  if (Object.values(settings).includes(null) || ["Path", "Scatter"].includes(layout) && !guide) return {};
-  if (layout === "Path" && solidsOf(guide)) return { fault: "A mesh has no path" };
+  if (Object.values(settings).includes(null) || ["Path", "Scatter"].includes(layout) && !guide) return null;
+  if (layout === "Path" && solidsOf(guide)) throw "A mesh has no path";
   const wanted = total(layout, settings);
-  if (wanted > limit) return { fault: "At most " + limit.toLocaleString("en") };
+  atMost(wanted, limit, "places");
   if (layout === "Scatter") {
-    const { fault, length, ...columns } = scatter(guide, { count: wanted, seed: settings.seed, laid, follow: turn !== "Upright" });
-    return fault ? { fault } : { places: createPoints(element.fields, { ...numbered(length, String), ...columns }) };
+    const { length, ...columns } = scatter(guide, { count: wanted, seed: settings.seed, laid, follow: turn !== "Upright" });
+    return createPoints(element.fields, { ...numbered(length, String), ...columns });
   }
   const [ox, oy, oz] = layout === "Path" ? [0, 0, 0] : originOf(position, plane);
   const { length, id, stand } = stands[layout]({ ...settings, guide, length: wanted });
@@ -102,9 +108,10 @@ export function arrange({ layout, guide, ...settings }) {
   const { position: at, rotation } = columns, spot = { x: 0, y: 0, lean: 0 };
   for (let i = 0, k = 0; i < length; i++, k += 3) {
     stand(i, spot);
-    if (!(abs(spot.x) + abs(spot.y) < 1e30)) return { fault: "Too large" };
+    if (!(abs(spot.x) + abs(spot.y) < 1e30)) throw faraway;
     at[k] = spot.x + ox, at[k + 1] = laid ? oy : spot.y + oy, at[k + 2] = laid ? oz - spot.y : oz;
     if (turn !== "Upright") rotation[k + (laid ? 1 : 2)] = spot.lean;
   }
-  return max(abs(ox), abs(oy), abs(oz)) < 1e30 ? { places: createPoints(element.fields, columns) } : { fault: "Too large" };
+  if (!(max(abs(ox), abs(oy), abs(oz)) < 1e30)) throw faraway;
+  return createPoints(element.fields, columns);
 }

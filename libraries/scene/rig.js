@@ -1,4 +1,4 @@
-import { array, createMesh, mesh, number, optional, string, struct, vector } from "@gemma/core";
+import { array, atMost, createMesh, mesh, number, optional, string, struct, vector } from "@gemma/core";
 import { columnOf, computeColumns } from "@gemma/graphics/pass.js";
 import { moved, numbersOf as readOf } from "./moved.js";
 import { boundsOf, meshBox, once } from "./surface.js";
@@ -202,7 +202,7 @@ const boneBox = (reach, rig, weights, matrices) =>
 export function posed({ geometry, rig }, { placement, weights, bones: bend }) {
   const { node, points, bones, targets } = rig;
   if (!points) return { geometry, placement: placement(node) };
-  if (bones?.vertices > mostBones) throw `A figure can have at most ${mostBones.toLocaleString("en")} bones`;
+  if (bones) atMost(bones.vertices, mostBones, "bones");
   const swells = weights(node) ?? rig.weights, matrices = bones && bend(bones);
   const body = targets ? pushed(points, targets, swells) : { position: columnOf(points, "position"), normal: columnOf(points, "normal") };
   const box = bones ? boneBox(touched, rig, swells, matrices) : boundsOf(body.position);

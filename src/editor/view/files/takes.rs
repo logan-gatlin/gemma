@@ -3,7 +3,7 @@ use crate::editor::{
     disk::{PATIENCE, is_folder},
     layout::PORT_STEP,
     projects,
-    reel::Order,
+    shoot::Order,
 };
 use gemma::{Endpoint, Shape};
 use std::sync::{Arc, LazyLock};
@@ -58,7 +58,8 @@ impl Editor {
             endings: vec![errand.ending().into()],
         };
         let node = from.node.clone();
-        let feeds = (errand == Errand::Film).then(|| self.worker.ask(move |live| live.reel(&node)));
+        let feeds =
+            (errand == Errand::Film).then(|| self.worker.ask(move |live| live.feeds(&node)));
         let photo = (errand == Errand::Picture).then(|| {
             let from = from.clone();
             let photo = self

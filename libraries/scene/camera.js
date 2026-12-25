@@ -1,6 +1,6 @@
 import { clamp, gp, input, instruments, role, transform, ui, union, vector, vectors } from "@gemma/core";
 import { box, crop, finder, finderSize } from "./panels.js";
-import { aim, cameraFault, cameraShape, createCamera, lenses, lensFault, lensShape, optics, stand } from "./view.js";
+import { aim, cameraShape, createCamera, lenses, lensFault, lensShape, optics, stand } from "./view.js";
 
 const { ink } = instruments, { dot, minus, unit } = vectors;
 const places = ["position", "target"], plain = { projection: lenses[0], ...optics };
@@ -194,8 +194,8 @@ export default {
   validate: { position: vector(3), target: vector(3), reach: n => Number.isFinite(n) && n > 0 },
   outputs: { camera: [cameraShape, "The camera, for Render."] },
   execute({ inputs, connected }) {
-    const camera = createCamera(settingsOf(inputs, connected));
-    return camera && { camera };
+    const settings = settingsOf(inputs, connected), { position, target, lens } = settings;
+    return position && target && lens ? { camera: createCamera(settings) } : null;
   },
   actions: {
     orbit,
@@ -204,13 +204,13 @@ export default {
     wider: zoom(1.5), closer: zoom(1 / 3),
   },
   display(context) {
-    const { config, ports } = context, connected = Object.keys(ports).filter(key => ports[key].connected);
+    const { config, ports, error } = context, connected = Object.keys(ports).filter(key => ports[key].connected);
     const inputs = Object.fromEntries(Object.keys(ports).map(key => [key, instruments.sample(context, key)])), settings = settingsOf(inputs, connected);
-    const camera = createCamera(settings), fault = Object.values(inputs).includes(null) ? undefined : cameraFault(settings), driven = connected.includes("position");
+    const camera = context.output("camera"), driven = connected.includes("position");
 
     const view = instruments.face(width, glass, p => {
-      const tools = finder(p, camera, { width, height: glass, fault });
-      if (!tools) return;
+      const tools = finder(p, camera, { width, height: glass });
+      if (!tools) return error && instruments.complain(p, error);
       const [x, y] = [width / 2, glass / 2], { target } = settings, ink = driven ? instruments.mint : instruments.amber;
       const plumb = !settings.oriented && target[1] && tools.sight(target, [target[0], 0, target[2]]);
       if (plumb) p.line(...plumb[0], ...plumb[1], ink + "90", 1.2);

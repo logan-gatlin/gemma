@@ -71,7 +71,7 @@ function select(w, value, driven) {
     }
     if (rules) draw.path(rules, { stroke: driven ? dim : "#8c8977a0" });
   }, { width, height }).absolute().inset(0));
-  if (inset) board.child(put(gp.row().child(word(label, legend)), 0, 0, inset - keyGap, height));
+  if (inset) board.child(put(gp.row().child(word(label, legend)), 0, 0, inset - keyGap / 2, height));
   for (const { label, x } of beds) if (label) board.child(put(gp.row().justifyCenter().child(word(label, legend)), x, 0, bed, 16));
   const seats = beds.flatMap(({ seats }) => seats), chosen = seats.find(({ option }) => option === value);
   for (const seat of seats) {

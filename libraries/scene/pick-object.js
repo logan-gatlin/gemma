@@ -66,7 +66,7 @@ export default {
     const picture = camera && report?.picture, fault = error ?? (picture && mediaError(picture));
     const face = instruments.face(pane, glass, p => {
       p.well(0, 0, pane, glass);
-      if (fault) return instruments.complain(p, fault, pane, glass);
+      if (fault) return instruments.complain(p, fault);
       if (!picture) return p.note("—");
       const { left, top, w, h, at } = viewOf(camera);
       p.picture(picture, left, top, w, h, { backed: true });

@@ -7,10 +7,16 @@ import { actions, solid, width } from "./surface-view.js";
 
 const height = 230;
 
+function standing(mesh, spot, face, rotation) {
+  const transform = spot && pose(mesh, spot, rotation);
+  if (!transform) throw spot ? "This place is off the surface" : `This mesh has no face ${face}`;
+  return { transform };
+}
+
 function spotted(faces, spot, fault) {
   const name = faces?.find(({ id }) => id === spot?.face)?.name;
   return instruments.screen(28, p => {
-    if (fault || !spot) return p.text(10, 18.6, fault ?? "—", fault ? instruments.amber : instruments.dim, 13, "start", width - 20);
+    if (fault || !spot) return p.text(10, 18.6, fault ?? "—", fault ? instruments.red : instruments.dim, 13, "start", width - 20);
     p.text(10, 18.6, name, instruments.mint, 13, "start", 66);
     [["Across", spot.u, 100], ["Up", spot.v, 200]].forEach(([letter, value, x]) => {
       p.number(value, { x, y: 14, width: 88, label: letter, format: "percentage", size: 15, digits: 4 });
@@ -40,16 +46,16 @@ export default {
   execute({ inputs }) {
     if (Object.values(inputs).includes(null)) return null;
     const { mesh, face, across, up, rotation } = inputs, spot = locate(mesh.faces, { face, u: across, v: up });
-    return { transform: spot && pose(mesh, spot, rotation) };
+    return standing(mesh, spot, face, rotation);
   },
   actions: actions(height),
   display(context) {
-    const { config, ports } = context, read = key => instruments.sample(context, key), locked = key => ports[key].connected;
+    const { config, ports, error } = context, read = key => instruments.sample(context, key), locked = key => ports[key].connected;
     const preview = !locked("mesh"), mesh = preview ? previewBox() : ports.mesh.value;
     const [face, u, v, rotation] = ["face", "across", "up", "rotation"].map(read), known = mesh && ![face, u, v].includes(null);
     const spot = known ? locate(mesh.faces, { face, u, v }) : null;
-    const placed = !preview ? context.output("transform") : spot && rotation !== null ? pose(mesh, spot, rotation) : null;
-    const fault = !known ? undefined : !spot ? "No face " + face : spot.lost ? "Off the surface" : placed || rotation === null ? undefined : "Not on the mesh";
+    const { transform: placed, fault } = !preview ? { transform: context.output("transform"), fault: error }
+      : known && rotation !== null ? instruments.attempt(() => standing(mesh, spot, face, rotation)) : {};
     return [
       ui.ports(solid({
         mesh, view: config.view, height, placed, preview, chosen: spot?.face,

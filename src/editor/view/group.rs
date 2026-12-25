@@ -169,12 +169,12 @@ impl Editor {
 
     pub(super) fn name_field(
         &self,
-        target: &Target,
+        input: &Input,
         text: f32,
         scale: f32,
         cx: &mut Context<Self>,
     ) -> Option<Div> {
-        let written = self.controls.written(&Input::Name(target.clone()))?;
+        let written = self.controls.written(input)?;
         let u = |n| px(n * scale);
         let register = instruments::readout(scale)
             .overflow_hidden()
@@ -194,7 +194,7 @@ impl Editor {
         let u = |n| px(n * scale);
         let troubles = self.troubles(group);
         let title = data.layout.short_title.as_ref();
-        let named = self.name_field(&Target::new(&group.id, ""), 16., scale, cx);
+        let named = self.name_field(&Input::Name(Target::new(&group.id, "")), 16., scale, cx);
         let typing = named.is_some();
         let name = named.map(|field| field.flex_1().h(u(23.)));
         let header = instruments::header(
@@ -335,7 +335,7 @@ impl Editor {
             crumb.style().flex_shrink = Some(if depth == 0 { 0. } else { 20. });
             trail = trail.child(crumb).child(slash());
         }
-        let field = self.name_field(&Target::new(current, ""), 13., 1., cx);
+        let field = self.name_field(&Input::Name(Target::new(current, "")), 13., 1., cx);
         let rename = current.clone();
         let field = field.map(|field| {
             field

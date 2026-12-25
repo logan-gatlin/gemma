@@ -1,4 +1,4 @@
-import { any, array, choice, gp, input, instruments, number, plural, readBuffer, role, transforms, ui, union, vector, vectors } from "@gemma/core";
+import { any, array, choice, gp, input, instruments, number, plural, points, readBuffer, role, transforms, ui, union, vector, vectors } from "@gemma/core";
 import { bounds, drawing, path } from "@gemma/graphics";
 import { board, outline, pin, pitch, squareRule, view } from "@gemma/graphics/board.js";
 import { copied, reachOf } from "./copies.js";
@@ -58,7 +58,7 @@ function drag({ start, inputs: { items, ...inputs }, connected, dx, dy, data: { 
   if (!dx && !dy || [...keys, "items"].some(key => now[key] === null)) return null;
   Object.assign(now, sized(start.layout, now));
   const unit = square / pitch, at = position => flatten[start.plane](originOf(position, start.plane));
-  const boxOf = settings => extentOf(spotsOf(arrange({ ...settings, position: [0, 0, 0] }).places, start.plane));
+  const boxOf = settings => extentOf(spotsOf(arrange({ ...settings, position: [0, 0, 0] }), start.plane));
   const [full, room] = [0, 1].map(spare => roomFor(spare).map(n => n * square));
   return { now, unit, by: [dx * unit, -dy * unit], middle: at(now.position), boxOf, room, full };
 }
@@ -163,7 +163,7 @@ function covered(solids, places, view) {
   if (!places || !box) return null;
   const size = min(0.08, 1.6 / sqrt(max(1, places.length))) * max(...box.map(([low, high]) => high - low));
   const marks = places.length ? [{ ...copied(marker(size), places, "Origin").copies, material: { tint: [0.6, 1, 0.85, 1] } }] : [];
-  return { ...portrait([...things, ...marks], view), length: places.length };
+  return portrait([...things, ...marks], view);
 }
 
 export default {
@@ -199,13 +199,14 @@ export default {
   labels: ({ config }) => ({ inputs: { count: config.layout === "Grid" ? "Columns" : "Count" } }),
   outputs({ config, connected }) {
     const known = !guidedBy.includes(config.layout) && !connected.some(key => ["items", "count", "rows"].includes(key));
-    return { places: [array(element, known && total(config.layout, config) <= limit ? total(config.layout, config) : "*"), "The places in order."] };
+    const count = known && total(config.layout, config) <= limit ? total(config.layout, config) : "*";
+    return { places: [points(element.fields, element.name, count), "The places in order."] };
   },
   pixels: [],
   execute({ inputs: { items, ...inputs }, config: { view, ...config }, connected, report }) {
-    const { guide } = inputs, { places, fault } = arrange({ ...config, ...inputs, ...connected.includes("items") && { items } });
-    if (config.layout === "Scatter" && guide && solidsOf(guide)) report(() => fault ? { fault } : covered(solidsOf(guide), places, view));
-    return places ? { places } : null;
+    const { guide } = inputs, places = arrange({ ...config, ...inputs, ...connected.includes("items") && { items } });
+    if (config.layout === "Scatter" && guide && solidsOf(guide)) report(() => covered(solidsOf(guide), places, view));
+    return { places };
   },
   actions,
   display(context) {
@@ -215,7 +216,7 @@ export default {
     const { items } = ports;
     if (items.connected) values.items = items.value;
     const guide = guided ? ports.guide.value : null, solid = scattered && !!guide && !!solidsOf(guide);
-    const { fault, places: made } = solid ? { places: report?.length >= 0 ? report : null } : arrange({ ...config, ...values, guide });
+    const made = context.output("places");
     Object.assign(values, sized(layout, values));
     const flat = flatten[plane], places = spotsOf(solid ? null : made, plane), { count } = places, own = extentOf(places);
     const box = guide && !solidsOf(guide) && bounds(guide), sides = box && [[box[0], box[2]], [box[1], box[3]]];
@@ -232,7 +233,7 @@ export default {
       ...arm ? [{ at: at.at(vectors.plus(middle, arm)), action: "pull", locked: held(layout, connected) }] : [],
     ].filter(({ at: [x, y] }) => x > -6 && x < paper.width + 6 && y > -6 && y < paper.height + 6);
 
-    const note = fault ?? (!made ? "—" : guide && !count && values.count >= 1 && (scattered ? "The area is 0" : "The path has no length"));
+    const note = !made ? "—" : guide && !count && values.count >= 1 && (scattered ? "The area is 0" : "The path has no length");
     const face = solid ? solidScreen(report, { error }) : board({ ...paper, square, squares: scales, note }, p => {
       const { text, line, path: stroke } = p, [cx, cy] = [paper.width / 2, paper.height / 2], { axisInk } = instruments;
       const letters = axisLetters[plane];

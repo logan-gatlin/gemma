@@ -1,15 +1,11 @@
-import { glance, gp, input, instruments, light, number, texture, ui } from "@gemma/core";
+import { glance, gp, input, instruments, number, texture, ui } from "@gemma/core";
 import { pin } from "./board.js";
-import { budget, pass } from "./pass.js";
+import { budget, paintedOf, pass } from "./pass.js";
 
 const { ceil, floor, hypot, log, max, min } = Math;
 const most = 120, group = 14;
 const strides = { rgba16f: 8, r8: 1 };
 
-const deep = `fn draw(at: vec2f) -> vec4f {
-  let c = textureLoad(image0, vec2i(at), 0);
-  return vec4f(c.a * saturate(brightnessOf(vec4f(displayRGB(c.rgb / max(c.a, 1e-5)), 1))), 0, 0, 1);
-}`;
 const codes = new Map();
 function codeOf(count, first, last) {
   const key = [count, first, last].join();
@@ -20,7 +16,7 @@ function codeOf(count, first, last) {
   if (ago < settings.ages[${i + 1}].x) { return mix(${seen(i)}, ${seen(i + 1)}, (ago - settings.ages[${i}].y) / (settings.ages[${i + 1}].x - settings.ages[${i}].y)); }`);
     codes.set(key, `fn draw(at: vec2f) -> vec4f {
   let uv = at / settings.size;
-  let ago = settings.span * textureSampleLevel(image1, smoothly, uv, 0.0).r;
+  let ago = settings.span * saturate(textureSampleLevel(image1, smoothly, uv, 0.0).r);
   ${first ? "" : "if (ago <= settings.ages[0].y) { return textureLoad(image0, vec2i(at), 0); }"}
   ${last ? "" : `if (ago > settings.ages[${count - 1}].y) { return vec4f(0); }`}${steps.join("")}
   return ${seen(count - 1)};
@@ -29,19 +25,12 @@ function codeOf(count, first, last) {
   return codes.get(key);
 }
 
-const depths = new WeakMap();
-function depthOf(map) {
-  const { width, height } = map.texture;
-  if (!depths.has(map)) depths.set(map, pass({ width, height, images: [map], code: deep }));
-  return depths.get(map);
-}
-
 function cut(shelf, map, span, tick) {
   const { width, height } = shelf[0].image.texture, ages = shelf.map(({ from, until }) => [tick - (until ?? tick), tick - from]);
   let image = null;
   for (let i = 0; i === 0 || i < shelf.length - 1; i += group - 1) {
     const part = shelf.slice(i, i + group), last = i + group >= shelf.length;
-    image = pass({ width, height, images: [image, depthOf(map), ...part.map(({ image }) => image)], code: codeOf(part.length, i === 0, last),
+    image = pass({ width, height, images: [image, paintedOf(map), ...part.map(({ image }) => image)], code: codeOf(part.length, i === 0, last),
       settings: { size: [width, height], span, ages: ages.slice(i, i + group) } });
   }
   return image;
@@ -155,12 +144,9 @@ export default {
 };
 
 function lines(map, place) {
-  const seen = glance(map);
+  const seen = glance(map, "r8");
   if (!seen) return "M0 0";
-  const level = (x, y) => {
-    const at = 4 * (min(seen.height - 1, floor(y * seen.height)) * seen.width + min(seen.width - 1, floor(x * seen.width)));
-    return light.brightness(seen.data[at], seen.data[at + 1], seen.data[at + 2]) / 255 * seen.data[at + 3] / 255;
-  };
+  const level = (x, y) => seen.data[min(seen.height - 1, floor(y * seen.height)) * seen.width + min(seen.width - 1, floor(x * seen.width))] / 255;
   const line = spot => gp.trail(Array.from({ length: 33 }, (_, i) => {
     const at = spot(i / 32);
     return place(at, level(...at));

@@ -136,13 +136,14 @@ export function slats() {
   return gp.div().sizeFull().relative().rounded(4).bg("#202628").child(steel);
 }
 
-export function board({ width, height, square, squares = sizes, keys, sheet = paper, picture, note }, paint, parts = []) {
+export function board({ width, height, square, squares = sizes, keys, sheet = paper, picture, note, fault = note ? instruments.faultOf() : null }, paint, parts = []) {
   const { linear } = gp, ruled = square !== undefined, tall = height + (ruled ? scaleHeight : 0);
   const step = by => keys ? ui.action(keys, { by }) : ui.set("square", stepped(squares, square, by));
   const layer = paint => instruments.face(width, tall, paint).absolute().inset(0);
   const front = layer(p => {
     const { draw, path, text } = p;
-    if (note) {
+    if (fault) instruments.complain(p, fault, width, height);
+    else if (note) {
       const wide = 13 * instruments.measure(note) + 16;
       draw.rect((width - wide) / 2, height / 2 - 10, wide, 20, { radius: 2, fill: instruments.paper });
       p.note(note, { y: height / 2, color: instruments.legend });
@@ -160,7 +161,7 @@ export function board({ width, height, square, squares = sizes, keys, sheet = pa
   return ui.fixed(width, tall, gp.div().sizeFull().relative()
     .child(interior)
     .child(layer(({ draw }) => draw.rect(0, 0, width, tall, { radius: 3, stroke: "#39454a", strokeWidth: 1.4 })))
-    .children(parts)
+    .children(fault ? [] : parts)
     .children(ruled ? [key("−", step(-1)).left(5).top(height + 3), key("+", step(1)).right(5).top(height + 3)] : []));
 }
 

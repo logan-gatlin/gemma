@@ -87,7 +87,7 @@ async function open() {
     gpu ??= create([]);
     flags = globals;
     const adapter = await gpu.requestAdapter({ powerPreference: "high-performance" });
-    if (!adapter) throw "Gemma found no graphics card.";
+    if (!adapter) throw "Gemma found no graphics card";
     const opened = await adapter.requestDevice({ requiredFeatures: features });
     device = opened;
     kind = adapter.info?.isFallbackAdapter ? 2 : 1;

@@ -61,7 +61,7 @@ export default {
     },
   },
   display(context) {
-    const { config, ports } = context, path = ports.path.connected ? ports.path.value : practice, size = { ...sheet, square: config.square }, at = view(size);
+    const { config, ports, error } = context, path = ports.path.connected ? ports.path.value : practice, size = { ...sheet, square: config.square }, at = view(size);
     const values = Object.fromEntries(keys.map(key => [key, instruments.sample(context, key)]));
     const { start, end } = values, kept = path === practice && !Object.values(values).includes(null) ? cut(path, values, config.contours) : context.output("path"), locked = key => ports[key].connected;
     const line = path && !Object.values(values).includes(null) ? railOf(path, config.contours) : null;
@@ -73,7 +73,7 @@ export default {
     }
     const shown = parts.filter(({ place }) => inside(place, sheet));
 
-    const face = board({ ...size, keys: "rescale", note: !path && "—" }, p => {
+    const face = board({ ...size, keys: "rescale", note: !path && "—", fault: error }, p => {
       outline(p, path, at, sheet, accent, { trace: true });
       outline(p, kept, at, sheet, accent);
       if (path === practice) p.veil({ ground: instruments.paper });

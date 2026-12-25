@@ -1,5 +1,6 @@
 import { array, choice, number, optional, struct, union, vector } from "@gemma/core";
 import { bounds as pathBounds, path, transform as moved } from "./knots.js";
+import { finer } from "./stops.js";
 import { dash, outline } from "./stroke.js";
 
 const { abs, hypot, max, min, round, sqrt } = Math;
@@ -36,16 +37,6 @@ export const once = build => {
   const known = memo(build);
   return contour => lasting(contour) ? known(contour) : build(contour);
 };
-
-export function colorAt(stops, at) {
-  const next = stops.findIndex(stop => stop[0] > at);
-  if (next === 0) return stops[0].slice(1);
-  if (next < 0) return stops.at(-1)?.slice(1) ?? [0, 0, 0, 0];
-  const a = stops[next - 1], b = stops[next], t = (at - a[0]) / (b[0] - a[0]);
-  const alpha = a[4] + (b[4] - a[4]) * t;
-  if (!alpha) return [0, 0, 0, 0];
-  return [...[1, 2, 3].map(i => (a[i] * a[4] * (1 - t) + b[i] * b[4] * t) / alpha), alpha];
-}
 
 function repaint(paint, matrix) {
   if (Array.isArray(paint)) return paint;
@@ -217,14 +208,7 @@ export function markup({ layers }, { width, height, scale = 1, center = [0, 0], 
   const use = (paint, name) => {
     if (Array.isArray(paint)) return `${name}="${color(paint)}" ${name}-opacity="${paint[3]}"`;
     const key = `${id}${defs.length}`, [x1, y1] = paint.from, [x2, y2] = paint.to;
-    const stops = paint.stops.flatMap((stop, i) => {
-      const next = paint.stops[i + 1], fades = next && stop[4] !== next[4] && [1, 2, 3].some(c => stop[c] !== next[c]);
-      const n = fades && next[0] > stop[0] ? 12 : 1;
-      return Array.from({ length: n }, (_, k) => {
-        const at = stop[0] + k / n * (n > 1 ? next[0] - stop[0] : 0);
-        return [at, ...(k ? colorAt(paint.stops, at) : fades && !stop[4] ? [...next.slice(1, 4), 0] : stop.slice(1))];
-      });
-    }).map(([at, ...c]) => `<stop offset="${at}" stop-color="${color(c)}" stop-opacity="${c[3]}"/>`).join("");
+    const stops = finer(paint.stops).map(([at, ...c]) => `<stop offset="${at}" stop-color="${color(c)}" stop-opacity="${c[3]}"/>`).join("");
     const kind = paint.gradient.toLowerCase(), r = hypot(x2 - x1, y2 - y1);
     defs.push(`<${kind}Gradient id="${key}" gradientUnits="userSpaceOnUse" ${kind === "radial"
       ? `cx="${x1}" cy="${y1}" r="${r}"` : `x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}"`}>${stops}</${kind}Gradient>`);

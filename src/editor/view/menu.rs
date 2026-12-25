@@ -5,6 +5,7 @@ use super::{
     flower::{Bloom, HUB, Nine},
     palette::{CREAM, GREEN, INK, ORANGE, PINK, RED, ROYAL, SKY, VIOLET, YELLOW},
     plant::Level,
+    plate::Spot,
     popup::Face,
     radio::Ask,
     stash::Thing,
@@ -23,6 +24,7 @@ use crate::editor::{
     surface::Outlet,
     tabs,
 };
+use crate::release;
 use gpui::Keystroke;
 use std::{path::PathBuf, sync::Arc};
 
@@ -35,6 +37,7 @@ const RATES: [(u32, u8, u32, usize); 4] = [
 ];
 
 pub(super) enum Whose {
+    Start,
     Library,
     Canvas,
     Cards(Vec<String>),
@@ -47,7 +50,7 @@ pub(super) enum Whose {
     Between(WireSource, Endpoint, Vec<String>),
     Text(Writing),
     Channel(String),
-    Slab(Option<Target>),
+    Slab(Spot),
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -121,6 +124,7 @@ pub(super) enum Item {
     NewNode(Destination),
     Packages,
     Away,
+    About,
     Package(Action),
     Sure(Action),
     Ask(Want, String),
@@ -164,6 +168,12 @@ pub(super) enum Item {
     Plate,
     Mount(Target),
     Unmount(Target),
+    Print(Target, bool),
+    Lift(Target),
+    Size(Target, u16),
+    Card(String),
+    Clear(Target),
+    Tidy,
 }
 
 impl Item {
@@ -204,6 +214,7 @@ impl Item {
             Self::Replace => (Art::Replace, PINK, 2),
             Self::Name(_) => (Art::Rename, PINK, 2),
             Self::Leave | Self::Away => (Art::Leave, ROYAL, 3),
+            Self::About => (Art::Gem, CREAM, 7),
             Self::Plate => (Art::Panel, ROYAL, 3),
             Self::File(File::Open) => (Art::Open, YELLOW, 3),
             Self::Open(_) => (Art::Enter, ROYAL, 3),
@@ -216,6 +227,11 @@ impl Item {
             Self::Place(_) => (Art::Plus, VIOLET, HUB),
             Self::Mount(_) => (Art::Panel, CREAM, HUB),
             Self::Unmount(_) => (Art::Off, CREAM, HUB),
+            Self::Print(..) => (Art::Rename, PINK, 1),
+            Self::Lift(_) => (Art::Move, YELLOW, 3),
+            Self::Card(_) => (Art::Card, SKY, 7),
+            Self::Clear(_) => (Art::Off, CREAM, 7),
+            Self::Tidy => (Art::Tidy, GREEN, 5),
             Self::Duplicate | Self::Copy(_) => (Art::Duplicate, VIOLET, HUB),
             Self::Frame(_) => (Art::Frame, GREEN, 5),
             Self::Folder(_) => (Art::Folder, YELLOW, 5),
@@ -430,7 +446,7 @@ impl Editor {
     pub(in crate::editor) fn shows_clock(&self) -> bool {
         self.choices()
             .is_some_and(|choices| match choices.now.page {
-                Page::First => matches!(choices.whose, Whose::Canvas | Whose::Slab(None)),
+                Page::First => matches!(choices.whose, Whose::Canvas | Whose::Slab(Spot::Ground)),
                 page => page == Page::Playback,
             })
     }
@@ -448,12 +464,12 @@ impl Editor {
 
     pub(in crate::editor) fn open_slab_menu(
         &mut self,
-        target: Option<Target>,
+        spot: Spot,
         at: Pos,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.open_choices(Whose::Slab(target), at, window, cx);
+        self.open_choices(Whose::Slab(spot), at, window, cx);
     }
 
     pub(in crate::editor) fn open_card_menu(
@@ -668,6 +684,11 @@ impl Editor {
             (_, Page::Playback) => self.playback_choices(),
             (_, Page::Rate) => self.rate_choices(),
             (_, Page::Project) => self.project_choices(choices.own, cx),
+            (Whose::Start, _) => vec![
+                Choice::new(Item::File(File::New), "New project").placed(Art::Sheet, RED, HUB),
+                Choice::new(Item::File(File::Open), "Browse"),
+                Choice::new(Item::About, format!("Gemma {}", release::name())),
+            ],
             (Whose::Library, _) => vec![
                 Choice::new(Item::NewNode(Destination::New), "New node"),
                 Choice::new(Item::Packages, "Packages"),
@@ -685,7 +706,7 @@ impl Editor {
             ],
             (Whose::Port(socket), _) => self.port_choices(socket, at),
             (Whose::Text(writing), _) => self.text_choices(writing, choices.control.as_ref(), cx),
-            (Whose::Slab(target), _) => self.slab_choices(target.as_ref()),
+            (Whose::Slab(spot), _) => self.slab_choices(spot),
             (Whose::Cable(wire), page) => self.cable_choices(wire, page),
             (Whose::Between(wire, end, steps), _) => self.step_choices(wire, end, steps),
             (Whose::Channel(id), _) => self.channel_choices(id),
@@ -888,6 +909,7 @@ impl Editor {
             Item::NewNode(home) => self.new_node(home, window, cx),
             Item::Packages => self.open_packages(window, cx),
             Item::Away => self.shut_library(window, cx),
+            Item::About => super::offer::look(cx),
             Item::Package(action) => self.manage(action),
             Item::Sure(action) => self.ask_package(action, at),
             Item::Ask(want, owner) => self.name_package(want, owner, at, window, cx),
@@ -940,6 +962,15 @@ impl Editor {
             Item::Plate => self.turn_plate(cx),
             Item::Mount(target) => self.mount(target, cx),
             Item::Unmount(target) => self.unmount(&target, cx),
+            Item::Print(target, heading) => self.begin_print(target, heading),
+            Item::Lift(target) => self.lift(target, cx),
+            Item::Size(target, wide) => self.resize_piece(target, wide, cx),
+            Item::Card(node) => {
+                self.turn_plate(cx);
+                self.visit(&node, window.viewport_size());
+            }
+            Item::Clear(target) => self.clear_zone(&target, cx),
+            Item::Tidy => self.tidy_plate(cx),
         }
         cx.notify();
     }

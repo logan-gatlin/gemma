@@ -144,11 +144,74 @@ pub fn package_name(name: &str) -> bool {
 pub fn complaints(said: &str) -> String {
     let errors = said.lines().filter_map(|line| line.strip_prefix("error: "));
     let errors: Vec<_> = errors.collect();
-    if errors.is_empty() {
-        said.trim().into()
-    } else {
-        errors.join("\n")
+    let (mut away, mut told) = (BTreeSet::new(), vec![]);
+    for error in &errors {
+        if let Some((_, what)) = error.split_once(" downloading ") {
+            away.extend(what.split(' ').next_back());
+        } else if let Some(name) = unknown_package(error) {
+            told.push(format!("There is no package {name}."));
+        } else if let Some((version, name)) = unknown_version(error) {
+            told.push(format!("There is no version {version} of {name}."));
+        } else if !error.ends_with(" failed to resolve") {
+            told.push((*error).into());
+        }
     }
+    if !away.is_empty() {
+        let mut names: Vec<_> = away.iter().take(3).copied().collect();
+        let more = format!("{} more", away.len() - names.len());
+        if away.len() > names.len() {
+            names.push(&more);
+        }
+        let last = names.pop().unwrap_or_default();
+        let names = match names.is_empty() {
+            true => last.to_owned(),
+            false => format!("{} and {last}", names.join(", ")),
+        };
+        told.push(format!(
+            "The download of {names} failed. Check the internet connection."
+        ));
+    }
+    match (errors.is_empty(), told.is_empty()) {
+        (true, _) => said.trim().into(),
+        (_, true) => errors.join("\n"),
+        _ => told.join("\n"),
+    }
+}
+
+fn unknown_package(error: &str) -> Option<String> {
+    let address = error.strip_prefix("GET ")?.strip_suffix(" - 404")?;
+    let name = address.splitn(4, '/').nth(3)?;
+    Some(name.replace("%2f", "/"))
+}
+
+fn unknown_version(error: &str) -> Option<(&str, &str)> {
+    let rest = error.strip_prefix("No version matching \"")?;
+    let (version, rest) = rest.split_once("\" found for specifier \"")?;
+    Some((version, rest.split_once('"')?.0))
+}
+
+#[test]
+fn package_errors_are_told_in_plain_sentences() {
+    let said = |errors: &str| complaints(&format!("bun install v1\n{errors}"));
+    assert_eq!(
+        said(
+            "error: ConnectionRefused downloading package manifest a\n\n\
+            error: DNSResolveFailed downloading tarball b@1.0.0\nerror: a@^1 failed to resolve"
+        ),
+        "The download of a and b@1.0.0 failed. Check the internet connection."
+    );
+    assert_eq!(
+        said("error: GET https://registry.npmjs.org/@a%2fb - 404"),
+        "There is no package @a/b."
+    );
+    assert_eq!(
+        said("error: No version matching \"99\" found for specifier \"a\" (but package exists)"),
+        "There is no version 99 of a."
+    );
+    assert_eq!(
+        said("error: a@99 failed to resolve"),
+        "a@99 failed to resolve"
+    );
 }
 
 pub fn no_folder(dir: &Path) -> String {

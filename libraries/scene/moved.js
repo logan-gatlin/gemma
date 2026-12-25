@@ -1,8 +1,8 @@
-import { createMesh } from "@gemma/core";
+import { atMost, createMesh } from "@gemma/core";
 import { columnOf, computeColumns } from "@gemma/graphics/pass.js";
 
 const { ceil, log2, max } = Math, origins = new WeakMap(), shared = new WeakMap(), grains = new WeakMap(), span = 256;
-const mostCorners = 11_000_000;
+const most = 3_600_000;
 
 export const numbersOf = (mesh, name) => {
   const column = columnOf(mesh, name);
@@ -11,7 +11,7 @@ export const numbersOf = (mesh, name) => {
 export const originOf = mesh => origins.get(mesh) ?? mesh;
 
 export function moved(mesh, move, options) {
-  if (mesh.vertices > mostCorners) throw `The mesh has too many triangles. The limit is ${(mostCorners / 3e6).toFixed(1)} million.`;
+  atMost(mesh.vertices / 3, most, "triangles");
   const result = createMesh(mesh.mesh, () => {
     const columns = move();
     return Object.fromEntries(Object.keys(mesh.mesh).map(name => [name, columns[name] ?? columnOf(mesh, name)]));

@@ -59,8 +59,8 @@ function writer(vertices) {
 }
 
 function check(section, vertices, tubes = 1) {
-  if (section.stride * section.contours * tubes > lastFace) throw "The path has too many parts.";
-  if (vertices > mostVertices) throw "The surface has too many triangles.";
+  if (section.stride * section.contours * tubes > lastFace) throw "The path has too many parts";
+  if (vertices > mostVertices) throw "The surface has too many triangles";
 }
 const cells = ({ walls }) => walls.reduce((sum, { stops }) => sum + stops.length - 1, 0);
 const capVertices = ({ caps }) => 2 * caps.reduce((sum, { triangles }) => sum + triangles.length, 0);
@@ -129,7 +129,7 @@ function prism(section) {
 }
 
 export function extrude(section, depth) {
-  if (depth > largest) throw "The surface is too large.";
+  if (depth > largest) throw "The surface is too large";
   const { position: whole, normal, uv, face, rim } = prism(section), position = whole.slice(), { walls, caps } = section;
   for (let i = 2; i < position.length; i += 3) position[i] = whole[i] * depth;
   const way = { length: depth, from: 0, to: 1 };

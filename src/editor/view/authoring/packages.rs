@@ -193,6 +193,7 @@ impl Editor {
         };
         let run = |action, text: &str| Choice::new(Item::Package(action), text).able(free);
         let sure = |action, text: &str| Choice::new(Item::Sure(action), text).able(free);
+        let begun = (project.manifests).contains_key(&project.root.join("package.json"));
         let (mut new, mut ways, mut last) = (vec![], vec![], vec![]);
         if own {
             let home = match root {
@@ -205,8 +206,10 @@ impl Editor {
         }
         if root {
             new.push(ask(Want::Package, "New package"));
-            ways.push(run(Action::Tree, "Show all uses"));
-            ways.push(run(Action::Restore, "Restore packages"));
+            if begun {
+                ways.push(run(Action::Tree, "Show all uses"));
+                ways.push(run(Action::Restore, "Restore packages"));
+            }
         } else if let Some(package) = package {
             if own {
                 let version = ask(Want::Version, "Version").side(Some(package.version.clone()));
@@ -216,7 +219,9 @@ impl Editor {
             } else {
                 ways.push(ask(Want::Copy, "Make a copy to edit"));
             }
-            ways.push(run(Action::Why(name.to_owned()), "Show uses"));
+            if begun {
+                ways.push(run(Action::Why(name.to_owned()), "Show uses"));
+            }
         } else {
             ways.push(run(Action::Restore, "Restore"));
         }

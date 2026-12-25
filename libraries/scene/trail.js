@@ -48,11 +48,11 @@ export default {
       return null;
     }
     const span = max(0, min(longest, duration)) * simulationHz, state = previous?.state ?? bare;
-    const { lines, fault, state: next } = trailed(span ? points ?? nobody : nobody, state, { span, width: max(0, width), ticks: Math.round(delta * simulationHz) });
+    const { lines, state: next } = trailed(span ? points ?? nobody : nobody, state, { span, width: max(0, width), ticks: Math.round(delta * simulationHz) });
     saveState(next);
-    report(() => fault ? { fault } : portrait([lines], view));
-    if (!points && !lines?.points.length) rest();
-    return lines ? { lines } : null;
+    report(() => portrait([lines], view));
+    if (!points && !lines.points.length) rest();
+    return { lines };
   },
   actions: { look: lookAround },
   display(context) {

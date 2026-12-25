@@ -236,10 +236,11 @@ function picture(eye, bodies, sorted) {
 }
 
 export function solidGlass({ preview, mesh, scale, note }, paint, handles = [], measure) {
-  const { amber, tint } = instruments;
+  const { amber, tint } = instruments, fault = instruments.faultOf();
   const panel = instruments.face(width, height, p => {
     const { draw } = p;
     p.well(0, 0, width, height);
+    if (fault) return instruments.complain(p, fault);
     paint(p);
     if (preview && !note) p.veil();
     if (mesh) counts(p, mesh);
@@ -258,6 +259,6 @@ export function solidGlass({ preview, mesh, scale, note }, paint, handles = [], 
   });
   const glass = gp.div().sizeFull().relative()
     .child(gp.div().absolute().inset(0).child(panel).onDrag(ui.action("look"), { follows: true }))
-    .children(handles.map(({ at, action }) => instruments.grip(at, action, undefined, 18)));
+    .children(fault ? [] : handles.map(({ at, action }) => instruments.grip(at, action, undefined, 18)));
   return instruments.mount(ui.fixed(width, height, glass), { path: jacks.path }, { mesh: jacks.mesh });
 }

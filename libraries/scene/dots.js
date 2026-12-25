@@ -1,4 +1,4 @@
-import { createPoints, number, vector } from "@gemma/core";
+import { atMost, createPoints, number, vector } from "@gemma/core";
 import { columnOf } from "@gemma/graphics/pass.js";
 import { place, placesOf, whole } from "./places.js";
 import { boxAround } from "./moved.js";
@@ -15,9 +15,7 @@ export function onlyDots(places) {
   return createPoints(pick(places.points), pick(places.columns), places.length, places);
 }
 
-export function enough(count, word) {
-  if (count > most) throw `At most ${most.toLocaleString("en")} ${word} work.`;
-}
+export const enough = (count, things) => atMost(count, most, things);
 
 const alike = (a, b) => a === b || a !== "any" && a.items === b.items && a.length === b.length && !!a.items;
 function columnIn(elements, name) {

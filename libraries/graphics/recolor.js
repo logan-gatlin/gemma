@@ -1,30 +1,15 @@
 import { array, color, gp, instruments, literal, mediaError, role, texture, ui, union, variadic } from "@gemma/core";
-import { drop, ramp } from "./stops.js";
-import { pass } from "./pass.js";
+import { colorAt, drop, inked, ramp, ramped, finer } from "./stops.js";
+import { pass, toneOf } from "./pass.js";
 import { bars, histogram } from "./tones.js";
 
-const code = count => `fn draw(at: vec2f) -> vec4f {
+const code = (level, count) => ramped(count) + `fn draw(at: vec2f) -> vec4f {
   let c = textureLoad(image0, vec2i(at), 0);
-  let level = brightnessOf(vec4f(displayRGB(c.rgb / max(c.a, 1e-5)), 1));
-  var color = settings.colors[0];
-  for (var i = 1; i < ${count}; i++) {
-    let start = settings.stops[i - 1].x;
-    if (level > start) {
-      color = mix(settings.colors[i - 1], settings.colors[i], saturate((level - start) / max(settings.stops[i].x - start, 1e-6)));
-    }
-  }
-  return c.a * color.a * vec4f(linearRGB(color.rgb), 1);
+  return c.a * ink(ramp(${level}, 0.0));
 }`;
 const strip = { width: 266, height: 76 }, room = { x: 14, y: 8, w: strip.width - 28, h: 38 }, bar = { y: 50, h: 15 };
 
 const shaded = (values, connected, stops) => ramp(values, connected, stops, { ends: true });
-
-function colorAt({ colors, stops }, level) {
-  const next = stops.findIndex(stop => stop >= level);
-  if (next < 1) return colors.at(next);
-  const t = (level - stops[next - 1]) / (stops[next] - stops[next - 1]);
-  return colors[next].map((n, i) => colors[next - 1][i] * (1 - t) + n * t);
-}
 
 export default {
   name: "Recolor",
@@ -46,8 +31,8 @@ export default {
     const { image } = inputs, shade = shaded(inputs, connected, config.stops);
     if (!image || !shade) return null;
     const { width, height } = image.texture, { colors, stops } = shade;
-    return { image: pass({ width, height, images: [image], code: code(colors.length),
-      settings: { colors, stops: stops.map(stop => [stop]) } }) };
+    return { image: pass({ width, height, images: [image], code: code(toneOf(image, "paintedOf(vec4f(c.rgb / max(c.a, 1e-5), 1))"), colors.length),
+      settings: { colors: inked(colors), stops: stops.map(stop => [stop]) } }) };
   },
   actions: {
     slide({ start, inputs, connected, data: { i }, dx, moved }) {
@@ -61,30 +46,29 @@ export default {
   display(context) {
     const { ports, output, config } = context, image = ports.image.value, values = Object.fromEntries(Object.keys(ports).map(name => [name, ports[name].value]));
     const connected = Object.keys(ports).filter(name => ports[name].connected), shade = shaded(values, connected, config.stops);
-    const counts = image && mediaError(image) === null ? histogram(image) : null, x = level => room.x + room.w * level;
+    const counts = image && mediaError(image) === null ? histogram(image, "Level") : null, x = level => room.x + room.w * level;
     const beads = shade?.used.length > 1 ? shade.used.map((name, i) => ({ at: [x(shade.stops[i]), bar.y + bar.h / 2], color: shade.colors[i] })) : [];
     const face = instruments.face(strip.width, strip.height, p => {
       const { draw } = p, foot = room.y + room.h;
       p.well(0, 0, strip.width, strip.height);
-      if (counts && shade) {
+      if (!shade) return;
+      const stops = shade.stops.map((at, i) => [at, ...shade.colors[i]]);
+      if (counts) {
         let top = "";
         counts.forEach((level, i) => {
-          const left = x(i / bars), high = level * room.h, [r, g, b] = colorAt(shade, (i + 0.5) / bars);
-          if (high) draw.rect(left, foot - high, room.w / bars + 0.3, high, { fill: gp.hex([r, g, b]) });
+          const left = x(i / bars), high = level * room.h;
+          if (high) draw.rect(left, foot - high, room.w / bars + 0.3, high, { fill: gp.hex(colorAt(stops, (i + 0.5) / bars).slice(0, 3)) });
           top += `${i ? "L" : "M"}${(left + room.w / bars / 2).toFixed(1)} ${(foot - high).toFixed(1)}`;
         });
         p.path(top, "#9fb0b1a0", 1);
       }
-      if (!shade) return;
-      const { colors, stops } = shade;
       draw.rect(room.x - 1, bar.y - 1, room.w + 2, bar.h + 2, { radius: 2, fill: "#0a0f11" });
-      if (colors.some(color => color[3] < 1)) draw.checks(room.x, bar.y, room.w, bar.h, 5);
-      const piece = (from, to, a, b) => {
-        if (to > from) draw.rect(x(from), bar.y, x(to) - x(from), bar.h, { fill: gp.linear(gp.hex(a), gp.hex(b), 90) });
-      };
-      piece(0, stops[0], colors[0], colors[0]);
-      stops.slice(1).forEach((stop, i) => piece(stops[i], stop, colors[i], colors[i + 1]));
-      piece(stops.at(-1), 1, colors.at(-1), colors.at(-1));
+      if (stops.some(stop => stop[4] < 1)) draw.checks(room.x, bar.y, room.w, bar.h, 5);
+      const steps = finer([[0, ...shade.colors[0]], ...stops, [1, ...shade.colors.at(-1)]]);
+      steps.slice(1).forEach(([to, ...next], i) => {
+        const [from, ...last] = steps[i];
+        if (to > from) draw.rect(x(from), bar.y, x(to) - x(from), bar.h, { fill: gp.linear(gp.hex(last), gp.hex(next), 90) });
+      });
       for (const { at, color } of beads) drop(p, at, color, 8.5);
     }).children(beads.map(({ at }, i) => instruments.grip(at, "slide", { i }).cursor("ew-resize")));
     return [

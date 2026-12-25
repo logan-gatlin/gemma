@@ -37,6 +37,7 @@ mod surface;
 mod wall;
 mod writing;
 use super::{
+    controls::{Input, Target},
     display::single_line,
     typing::Typing,
     wires::{Flow, Look, Trail},
@@ -561,7 +562,7 @@ impl Editor {
                 .map_or(NEW_PORT, String::as_str);
             let bounds = data.layout.legend_bounds(legend);
             if let Some(name) = name.filter(|_| editable)
-                && let target = super::controls::Target::new(data.id, name)
+                && let target = Input::Name(Target::new(data.id, name))
                 && let Some(field) = self.name_field(&target, print.size, scale, cx)
             {
                 let [left, right] =
@@ -792,7 +793,6 @@ impl Editor {
                     if phase.capture() {
                         let _ = pressed.update(cx, |this, cx| {
                             this.act_at(e.position);
-                            this.files.pressed();
                             this.begin_step();
                             this.dismiss_remark(cx);
                         });
@@ -1130,7 +1130,7 @@ impl Render for Editor {
                     }
                     "backspace" | "delete" if cards => this.delete(),
                     "f10" | "menu" if !cards && !this.held_key.repeats => {
-                        let whose = this.control_at(this.pointer);
+                        let whose = this.spot_at(this.pointer);
                         this.open_slab_menu(whose, this.pointer, window, cx);
                     }
                     "escape" => this.escape(cx),

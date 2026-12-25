@@ -1,0 +1,17 @@
+{
+  "$schema": "https://unpkg.com/wrangler/config-schema.json",
+  "name": "gemma-site",
+  "main": "worker.js",
+  "compatibility_date": "2026-10-30",
+  "workers_dev": false,
+  "preview_urls": false,
+  "observability": { "enabled": false },
+  "routes": [{ "pattern": "gemma.logan.md", "custom_domain": true }],
+  "assets": {
+    "directory": "../../target/website",
+    "binding": "SITE",
+    "run_worker_first": ["/latest.json", "/download", "/install.sh", "/releases/*"]
+  },
+  "r2_buckets": [{ "binding": "RELEASES", "bucket_name": "gemma-releases" }],
+  "rules": [{ "type": "Text", "globs": ["**/*.sh"], "fallthrough": false }]
+}

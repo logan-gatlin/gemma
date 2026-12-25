@@ -44,11 +44,11 @@ const gripsAt = ([x, y], unit, locked) => [[[x, y]], [[beside(x), y + 5], plate]
 export const lifted = ({ start, dy, data: { unit }, moved }) => ({ floor: moved(start.floor, -dy, unit, { stops: [0] }) });
 
 export function solidScreen(told, { preview, error, floor } = {}) {
-  const eye = told?.view && orbit(told.view), fault = error ?? told?.fault ?? (told?.picture && mediaError(told.picture)), at = eye && placing(told, eye);
+  const eye = told?.view && orbit(told.view), fault = error ?? (told?.picture && mediaError(told.picture)), at = eye && placing(told, eye);
   const near = !floor || eye && abs(floor.level - told.center[1]) <= told.half[1] * (1 + 1e-9), corner = floor && near && !fault && eye ? cornerOf(told, eye, at, floor.level) : null;
   const face = instruments.face(width, height, p => {
     p.well(0, 0, width, height);
-    if (fault) return instruments.complain(p, fault, width, height);
+    if (fault) return instruments.complain(p, fault);
     if (!eye) return p.note("—");
     if (near) ground(p, told, at, floor?.level ?? 0);
     if (corner) edge(p, told, at, floor);
@@ -65,13 +65,14 @@ export function solidScreen(told, { preview, error, floor } = {}) {
 }
 
 export function flatScreen({ copies, extent, fault }) {
-  const { center, scale } = frameOf(extent, front), note = fault ?? (!copies?.layers.length && "—");
+  const { center, scale } = frameOf(extent, front);
   return glass(layer(p => {
     p.opening(0, 0, width, height);
     p.draw.checks(1, 1, width - 2, height - 2, 10);
   }), copies && picture([copies], { width, height }, { scale, center }), layer(p => {
     p.lip(0, 0, width, height, { ends: 5 });
-    if (note) return p.note(note, { color: instruments.ink });
+    if (fault) return instruments.complain(p, fault);
+    if (!copies?.layers.length) return p.note("—", { color: instruments.ink });
     scaleBar(p, scale, instruments.ink);
   }));
 }

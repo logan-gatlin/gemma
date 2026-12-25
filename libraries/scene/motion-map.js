@@ -85,7 +85,7 @@ export default {
     const { camera, objects, depthMap: depth, objectMap: ids, reset } = inputs;
     if (previous && !Object.keys(inputs).some(changed)) rest();
     if (!known(inputs) || connected.includes("reset") && reset == null) return null;
-    if (!mapFits(camera, depth.texture) || !alike(depth, ids)) throw "Both maps must be drawn through this camera, in one size.";
+    if (!mapFits(camera, depth.texture) || !alike(depth, ids)) throw "Both maps must be drawn through this camera, in one size";
     const before = previous?.inputs, reuse = !!before && known(before) && !reset && alike(depth, before.depthMap) && follows(camera, before.camera);
     const last = reuse ? before : inputs, things = listOf(objects), old = listOf(last.objects);
     const [across, down] = [camera.right, camera.up].map((axis, i) => vectors.times(axis, camera.frame[i] / scaleAt(camera, 1)));

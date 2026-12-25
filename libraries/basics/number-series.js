@@ -1,4 +1,4 @@
-import { array, gp, input, instruments, number, ui } from "@gemma/core";
+import { array, atMost, gp, input, instruments, number, ui } from "@gemma/core";
 
 const width = 236, height = 96, edge = 16, room = width - 2 * edge, row = 46, rule = 60, limit = 1_000_000;
 const ends = ["from", "to"];
@@ -15,14 +15,15 @@ function scaleOf(from, to) {
   return { step, least, most, ends: [least * step, most * step] };
 }
 
-function ruler(from, to, count, locked, hold) {
+function ruler(from, to, count, { locked, hold, fault }) {
   const { mint, amber, dim, paper, measure, formatNumber, travel } = instruments;
-  const ready = [from, to, count].every(Number.isFinite) && Number.isFinite(to - from);
+  const ready = !fault && [from, to, count].every(Number.isFinite) && Number.isFinite(to - from);
   const scale = ready && hold(scaleOf(from, to), ({ ends: [low, high] }) => [from, to].every(n => n >= low && n <= high));
   const [low, high] = ready ? scale.ends.map((n, i) => travel("end" + i, n)) : [], at = n => edge + room * (n - low) / (high - low);
   const face = instruments.face(width, height, p => {
     p.well(0, 0, width, height);
     p.draw.rect(4, rule, width - 8, height - rule - 4, { radius: 2, fill: paper });
+    if (fault) return instruments.complain(p, fault, width, rule);
     if (!ready) return p.note("—", { y: row - 12 });
     const { step, least, most } = scale, mark = "#47463c", within = (x, reach) => x > reach && x < width - reach;
     let ticks = "";
@@ -75,8 +76,8 @@ export default {
   }),
   execute({ inputs: { from, to, count } }) {
     if ([from, to, count].includes(null)) return null;
-    if (count > limit) throw `This makes at most ${limit.toLocaleString("en")} numbers`;
-    if (!Number.isFinite(to - from)) throw "Too large";
+    atMost(whole(count), limit, "numbers");
+    if (!Number.isFinite(to - from)) throw "The numbers are too large";
     return { numbers: spread(from, to, count) };
   },
   actions: {
@@ -88,7 +89,7 @@ export default {
   display(context) {
     const [from, to, count] = [...ends, "count"].map(key => instruments.sample(context, key));
     return [
-      ui.ports(ruler(from, to, count, ends.map(key => context.ports[key].connected), context.hold), { output: "numbers" }),
+      ui.ports(ruler(from, to, count, { locked: ends.map(key => context.ports[key].connected), hold: context.hold, fault: context.error }), { output: "numbers" }),
       ui.number("from"), ui.number("to"),
       ui.number("count", { format: "integer", min: 0, max: limit, step: 1 }),
     ];

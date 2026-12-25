@@ -1,4 +1,4 @@
-import { array, color, createPoints, input, instruments, itemOf, lengthOf, literal, members, number, plural, readBuffer, role, struct, transforms, ui, union, vector, vectors } from "@gemma/core";
+import { array, color, createPoints, input, instruments, itemOf, lengthOf, literal, members, mustMatch, number, plural, readBuffer, role, struct, transforms, ui, union, vector, vectors } from "@gemma/core";
 import { assemble, bounds, drawing, pieces, silhouette, specimen, transform } from "@gemma/graphics";
 import { around, blank, board, hairline, picture, pin, view } from "@gemma/graphics/board.js";
 import { boxOf, frozen, memo } from "@gemma/graphics/drawing.js";
@@ -6,7 +6,7 @@ import { solidScreen } from "./copies-screen.js";
 import { copied, reachOf } from "./copies.js";
 import { marker } from "./marker.js";
 import { angles, home, lookAround } from "./orbit.js";
-import { drawnAt, moved, outsize, part, placeOf, placesOf, point, spots, whole } from "./places.js";
+import { bounded, drawnAt, moved, part, placeOf, placesOf, point, spots, whole } from "./places.js";
 import { height, portrait, width } from "./portrait.js";
 import { rowsOf, spanOf } from "./recipe.js";
 import { glass } from "./rows.js";
@@ -39,11 +39,10 @@ function poseOf(piece, change) {
 }
 
 function arrange({ items, strength, ...change }, drawn) {
-  const list = drawn ? drawingsOf(items) : placesOf(items), { length } = list, by = changeOf(change);
-  const shares = Array.isArray(strength) ? Float64Array.from(strength) : new Array(length).fill(strength);
-  if (shares.length !== length) return { fault: plural(shares.length, "strength") + " for " + plural(length, "item") };
-  if (!drawn) return { shares, by, ...moved(list, by, shares) };
-  if (outsize(by)) return { fault: outsize(by) };
+  const list = drawn ? drawingsOf(items) : placesOf(items), by = bounded(changeOf(change));
+  const shares = Array.isArray(strength) ? Float64Array.from(strength) : new Array(list.length).fill(strength);
+  mustMatch(["Strength", "Items"], shares, list);
+  if (!drawn) return { shares, by, places: moved(list, by, shares) };
   const parts = new Map(), all = JSON.stringify(by);
   const partAt = share => parts.get(share) ?? parts.set(share, { ...turned(part(by, share)), key: all + share }).get(share);
   const from = piecesOf(items), to = from.map((piece, i) => shares[i] ? poseOf(piece, partAt(shares[i])) : piece);
@@ -84,7 +83,7 @@ const bars = (amounts, wide, tall) => glass(draw => {
 
 function flat({ from, by, drawing, fault }, strength, { preview, locked, hold }) {
   const still = back => instruments.travel("back", hold(back, old => old >= back));
-  const { boxes, at } = stage(from ?? [], by ?? placeOf({ position: [0, 0] }), still), last = from?.at(-1), note = fault ?? (!last && "—");
+  const { boxes, at } = stage(from ?? [], by ?? placeOf({ position: [0, 0] }), still), last = from?.at(-1), note = !last && "—";
   const rod = last && [last.position, vectors.plus(last.position, by.position)].map(at.at);
   const base = (p, size) => {
     blank(p, size);
@@ -98,7 +97,7 @@ function flat({ from, by, drawing, fault }, strength, { preview, locked, hold })
     }).join("");
     if (boxes.length) p.draw.path(track(() => 1), { fill: "#6cc9a750" }), p.draw.path(track(i => max(0, min(1, strength[i]))), { fill: "#3fae88" });
   };
-  return board({ ...sheet, note, sheet: base, picture: drawing && picture([drawing], sheet, at) }, p => {
+  return board({ ...sheet, note, fault, sheet: base, picture: drawing && picture([drawing], sheet, at) }, p => {
     if (preview) p.veil({ ground: instruments.paper });
     for (const [i, dx, dy] of [[0, 15, 0], [1, 0, -15]]) p.line(width - 26, height - 14, width - 26 + dx, height - 14 + dy, instruments.axisInk[i], 2);
     hairline(p, silhouette([posed(last, turned({ ...by, opacity: 1 }))]), at, sheet, { stroke: "#1a2023a0", fill: "#1a202318" });
@@ -115,8 +114,7 @@ function gapOf(position) {
   }
   return gaps.sort((a, b) => a - b)[gaps.length >> 1] ?? 100;
 }
-function solid({ places, by, shares, fault }, given, view) {
-  if (fault) return { fault };
+function solid({ places, by, shares }, given, view) {
   const own = placesOf(given), position = readBuffer(own, "position"), size = 0.75 * gapOf(position);
   const thing = marker(size);
   const far = n => n > 1.25 ? 2 ** ceil(log2(n)) : 1, [low, high] = rangeOf(shares), top = far(high), lowest = 1 - far(1 - low);
@@ -167,9 +165,9 @@ export default {
   execute({ inputs, shapes, connected, config, report }) {
     if (inputs.items === null || lacks(inputs, connected)) return null;
     const color = connected.includes("color") ? inputs.color : config.color, drawn = isDrawn(shapes.items);
-    const made = arrange({ ...inputs, color }, drawn), { fault, places, items, drawing } = made;
+    const made = arrange({ ...inputs, color }, drawn), { places, items, drawing } = made;
     if (!drawn) report(() => solid(made, inputs.items, config.view));
-    return fault ? null : places ? { items: places } : inputs.items.layers ? { drawing } : { drawing, items };
+    return places ? { items: places } : inputs.items.layers ? { drawing } : { drawing, items };
   },
   actions: {
     look: lookAround,
@@ -188,7 +186,7 @@ export default {
     const { ports, report, error } = context, preview = !ports.items.connected, given = preview ? specimen() : ports.items.value;
     const values = Object.fromEntries(settings.map(key => [key, instruments.sample(context, key)])), { strength } = values;
     const drawn = preview || isDrawn(ports.items.shape), missing = !given || lacks(values, settings.filter(key => ports[key].connected));
-    const made = missing || !drawn ? {} : arrange({ ...values, items: given }, drawn);
+    const made = missing || !drawn ? {} : instruments.attempt(() => arrange({ ...values, items: given }, drawn));
     const count = (kind, one) => drawn && given.every(kind) && plural(given.length, one);
     const told = preview || !given ? null : given.layers ? "Drawing"
       : count(item => item?.text !== undefined, "text piece") || count(item => item?.layers || item?.drawing, "drawing") || plural(given.length, "place");

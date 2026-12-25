@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gemma</title>
+<meta name="description" content="Make pictures, film, 3D and sound by plugging cards together. For Linux.">
+<meta property="og:title" content="Gemma">
+<meta property="og:description" content="Plug cards together. Get pictures, film, 3D and sound.">
+<meta property="og:image" content="https://gemma.logan.md/art/share.jpg">
+<meta property="og:url" content="https://gemma.logan.md/">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="icon.svg">
+<link rel="preload" as="image" href="art/fall-first.avif" type="image/avif">
+<link rel="preload" as="font" href="fonts/besley.woff2" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="bar">
+  <a class="tab open" href="#top"><img src="icon.svg" alt="" width="18" height="18">Gemma</a>
+  <nav aria-label="Page">
+    <a class="tab" href="#cards"><svg class="bud" viewBox="-19 -19 38 38" width="20" height="20" aria-hidden="true"></svg>Cards</a>
+    <a class="tab" href="#file">JavaScript</a>
+    <a class="tab" href="#versions">Versions</a>
+    <a class="tab" href="https://github.com/logan-gatlin/gemma">Source</a>
+  </nav>
+</header>
+
+<main id="top">
+  <section class="fall" aria-labelledby="says">
+    <div class="film" role="img" aria-label="The word Gemma in large letters. Colored balls and boxes fall on it, bounce and come to rest.">
+      <video muted playsinline preload="none" poster="art/fall-first.avif" data-once data-still="art/fall.avif">
+        <source src="art/fall.webm" type="video/webm"><source src="art/fall.mp4" type="video/mp4">
+      </video>
+    </div>
+    <div class="sky">
+      <h1 id="says"><span class="hidden">Gemma. </span>Plug cards together. Get pictures, film, 3D and sound.</h1>
+      <div class="install" id="install" data-install>
+        <button type="button">Install Gemma</button>
+        <code>curl -fsSL https://gemma.logan.md/install.sh | sh</code>
+        <p data-said role="status">For Linux, for now: Ubuntu&nbsp;22.04, Debian&nbsp;12, Fedora&nbsp;36 or newer, on a 64-bit Intel or AMD processor.</p>
+      </div>
+    </div>
+    <button class="again" type="button" hidden>Drop them again</button>
+  </section>
+
+  <section class="made" aria-labelledby="made">
+    <div class="sheet" data-loupe="art/fall-cards-large.avif">
+      <img src="art/fall-cards.avif" width="1700" height="1164" alt="The whole project in Gemma: 61 cards joined by cables, from six Mesh cards on the left to one Render card on the right." fetchpriority="low">
+      <svg class="lead" viewBox="0 0 1440 986" aria-hidden="true"><g fill="none" stroke-linecap="round"><path d="M1266 444H1300C1362 444 1384 418 1384 366V196C1384 130 1390 100 1390 54" stroke="#04101f" stroke-opacity=".45" stroke-width="7" transform="translate(4 7)"/><path d="M1266 444H1300C1362 444 1384 418 1384 366V196C1384 130 1390 100 1390 54" stroke="#22282c" stroke-width="6.4"/><path d="M1266 444H1300C1362 444 1384 418 1384 366V196C1384 130 1390 100 1390 54" stroke="#747d82" stroke-width="4.6"/><path d="M1266 444H1300C1362 444 1384 418 1384 366V196C1384 130 1390 100 1390 54" stroke="#b9c0c2" stroke-width="1.5"/></g><g transform="translate(0 6)"><path d="M1386 40h8l1.4 34h-10.8z" fill="#171b1e"/><path d="M1385 50h10M1384.800 57h10.400M1384.600 64h10.800" stroke="#3b4246" stroke-width="1.6"/><circle cx="1390" cy="34" r="17" fill="#14958a"/><circle cx="1390" cy="34" r="14.500" fill="#c9cfcf"/><circle cx="1390" cy="34" r="10" fill="#1b2023"/><circle cx="1390" cy="34" r="5.500" fill="#6f7a80"/></g></svg>
+      <div class="told">
+        <h2 id="made">These <span data-fill="fall"></span> cards make that film.</h2>
+        <p>Six rows scatter balls and boxes. Rigid Bodies lets them fall on the letters, and Render draws what the camera sees.</p>
+        <p class="hint"><span class="mouse">Point at a card to look closer.</span><span class="touch">Tap a card to look closer.</span></p>
+      </div>
+      <div class="loupe" aria-hidden="true"></div>
+    </div>
+  </section>
+
+  <section class="what" id="cards" aria-labelledby="what-says">
+    <div class="way">
+      <div class="bed" id="bed"><noscript>The flower needs JavaScript.</noscript></div>
+      <p class="how"><span class="mouse">Point at a card to see what it does. Click it to see it large.</span><span class="touch">Tap a card to see what it does.</span></p>
+    </div>
+    <div class="told asks">
+      <h2 id="what-says">What else is there?</h2>
+      <p><span data-fill="cards"></span> cards come with Gemma, on nine shelves. Pick a petal to open its shelf.</p>
+      <p class="hint mouse">A right click anywhere on this page opens the flower too, as it does in the program.</p>
+    </div>
+    <div class="shelves" id="shelves"></div>
+  </section>
+
+  <section class="copies" id="copies" aria-labelledby="copies-says">
+    <div class="told">
+      <h2 id="copies-says">One box, 416 copies.</h2>
+      <p>Falloff weighs each copy by its distance from a circle. An Oscillator makes the circle grow and shrink. Pose lifts, stretches and tints what it touches.</p>
+    </div>
+    <div class="sheet" data-loupe="art/tide-cards-large.avif">
+      <img src="art/tide-cards.avif" width="1700" height="1232" loading="lazy" alt="The project of the wave in Gemma: an Oscillator, a Falloff, a Pose and a Render card among others.">
+      <div class="loupe" aria-hidden="true"></div>
+    </div>
+    <figure>
+      <video muted playsinline loop preload="none" poster="art/tide.avif" data-play aria-label="A wave runs through 416 boxes. They grow and turn red where it passes.">
+        <source src="art/tide.webm#t=4" type="video/webm"><source src="art/tide.mp4#t=4" type="video/mp4">
+      </video>
+    </figure>
+  </section>
+
+  <section class="run" id="run" aria-labelledby="run-says">
+    <div class="told">
+      <h2 id="run-says">It runs while you build it.</h2>
+      <p>There is no play button to press first. Turn a knob, and the drawing grows petals. New cards come from the flower under a right click, so one hand on a mouse is enough to work the whole program.</p>
+    </div>
+    <video class="window" muted playsinline loop preload="none" poster="art/run.avif" data-play width="1440" height="900" aria-label="The window of Gemma. A knob is turned, and a yellow flower gets more petals, then fewer. Then a right click opens the round menu.">
+      <source src="art/run.webm" type="video/webm"><source src="art/run.mp4" type="video/mp4">
+    </video>
+  </section>
+
+  <section class="file" id="file" aria-labelledby="file-says">
+    <div class="told">
+      <h2 id="file-says">Every card is a JavaScript file.</h2>
+      <p>All <span data-fill="cards"></span> that come with Gemma are written this way, and you can open and change them. Save the file, and the card changes in the running project. This is the Oscillator.</p>
+      <img src="cards/oscillator.avif" width="359" height="333" loading="lazy" alt="The Oscillator card: a pendulum over a scale, a knob and a number.">
+    </div>
+    <pre tabindex="0"><code data-fill="code"></code></pre>
+  </section>
+
+  <section class="versions" id="versions" aria-labelledby="versions-says">
+    <div class="stone" data-mineral></div>
+    <div class="told">
+      <h2 id="versions-says"><span data-name>Barium</span> is out now.</h2>
+      <p>Every version is named after a mineral. This one is <span data-version>0.0.1</span>. Gemma looks here for the next one and updates itself when you say so.</p>
+      <p>While the numbers begin with 0.0, a project made with one version may not open in the next.</p>
+      <div class="install" data-install>
+        <button type="button">Install Gemma</button>
+        <code>curl -fsSL https://gemma.logan.md/install.sh | sh</code>
+        <p data-said role="status">For Linux, for now: Ubuntu&nbsp;22.04, Debian&nbsp;12, Fedora&nbsp;36 or newer, on a 64-bit Intel or AMD processor.</p>
+      </div>
+    </div>
+    <ol class="row" id="row"></ol>
+  </section>
+</main>
+
+<footer>
+  <p>Gemma is free under the MIT license. <a href="https://github.com/logan-gatlin/gemma">Read the source on GitHub.</a></p>
+  <p>Every film here was made with Gemma.</p>
+</footer>
+<dialog id="large" aria-labelledby="large-name"></dialog>
+<script type="module" src="page.js"></script>
+<script type="module" src="install.js"></script>
+<script type="module" src="shelves.js"></script>
+</body>
+</html>

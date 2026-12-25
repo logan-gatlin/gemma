@@ -1,9 +1,9 @@
 import { glance, gp, instruments, mediaError, texture, ui } from "@gemma/core";
-import { compute, pass } from "./pass.js";
+import { compute, pass, toneOf } from "./pass.js";
 
-const shrink = first => `fn level(at: vec2f) -> f32 {
+const shrink = level => `fn level(at: vec2f) -> f32 {
   let c = textureSampleLevel(image0, smoothly, at / vec2f(textureDimensions(image0)), 0.0);
-  return ${first ? "c.a * brightnessOf(vec4f(displayRGB(c.rgb / max(c.a, 1e-5)), 1))" : "c.r"};
+  return ${level};
 }
 fn draw(at: vec2f) -> vec4f {
   let far = settings.step;
@@ -143,7 +143,7 @@ function levelsOf(image) {
   let from = image, { width, height } = image.texture;
   for (let first = true; first || min(width, height) > least; first = false) {
     const size = first && max(width, height) <= most / 2 ? [width, height] : [ceil(width / 2), ceil(height / 2)];
-    from = pass({ width: size[0], height: size[1], images: [from], code: shrink(first), settings: { step: [width / size[0], height / size[1]] } });
+    from = pass({ width: size[0], height: size[1], images: [from], code: shrink(first ? toneOf(image) : "c.r"), settings: { step: [width / size[0], height / size[1]] } });
     [width, height] = size;
     if (max(width, height) <= most) levels.push(from);
   }

@@ -27,6 +27,7 @@ const SHAPE: Shape = Shape {
 pub(in crate::editor) enum GalleryEvent {
     Pick(PathBuf),
     Menu(PathBuf, Pos),
+    Ground(Pos),
     New,
 }
 
@@ -327,7 +328,15 @@ impl Gallery {
             .on_scroll(cx.listener(Self::wheel))
             .on_mouse_down(MouseButton::Left, |_, window, _| {
                 window.prevent_default();
-            });
+            })
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(|this, e: &MouseDownEvent, _, cx| {
+                    if this.dim.end() == 0. {
+                        cx.emit(GalleryEvent::Ground(e.position));
+                    }
+                }),
+            );
         let free = self.search.read(cx).value().is_empty();
         Some(if stage.browsing {
             wall::keys(gallery, free, Self::go, cx)

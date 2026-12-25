@@ -21,13 +21,13 @@ const orderOf = elements => elements.some(element => element?.order !== undefine
 
 const steps = {
   Order(elements, from, order = orderOf(elements)) {
-    if (!order.every(Number.isFinite)) return "No order";
+    if (!order.every(Number.isFinite)) throw "Some items have no order";
     const range = rangeOf(order), origin = from === "First" ? range[0] : from === "Last" ? range[1] : middle(range);
     return order.map(n => Math.abs(n - origin));
   },
   Distance(elements, from) {
     const places = positionsOf(elements);
-    if (!places) return "No position";
+    if (!places) throw "Some items have no position";
     const [x, y, z] = from === "First" ? places[0] : from === "Last" ? places.at(-1) : boundsOf(places).map(middle);
     return places.map(at => Math.sqrt((at[0] - x) ** 2 + (at[1] - y) ** 2 + (at[2] - z) ** 2));
   },
@@ -36,12 +36,11 @@ const steps = {
 function schedule({ elements, order, delay, duration, by, from }, editing = false) {
   if ([elements, delay, duration].includes(null)) return {};
   if (!elements.length) return { delays: [], length: 0, total: 0 };
-  const away = steps[by](elements, from, order), count = elements.length;
-  if (typeof away === "string") return { count, fault: away };
+  const away = steps[by](elements, from, order);
   const far = from === "Edges" ? rangeOf(away)[1] : 0;
   const starts = away.map(n => delay * (from === "Edges" ? far - n : n)), [first, last] = rangeOf(starts);
   const length = Math.max(0, duration), total = last - first + length;
-  if (!Number.isFinite(total)) return { count, fault: "Too large" };
+  if (!Number.isFinite(total)) throw "The numbers are too large";
   const delays = starts.map(n => n - first);
   if (!editing) return { delays, length, total };
   const [low, high] = rangeOf(away);
@@ -85,7 +84,7 @@ export default {
   display(context) {
     const { ports, config: { by, from } } = context, preview = !ports.list.connected;
     const [delay, duration] = ["delay", "duration"].map(key => instruments.sample(context, key)), elements = preview ? example : ports.list.value;
-    const plan = schedule({ elements, delay, duration, by, from }, true), { delays, length, total } = plan;
+    const plan = instruments.attempt(() => schedule({ elements, delay, duration, by, from }, true)), { delays, length, total } = plan;
     const elapsed = ports.time.connected ? ports.time.value : delays ? now(total) : null;
     const progress = preview && delays && elapsed !== null
       ? delays.map(start => progressAt(elapsed, start, length)) : context.output("progress");

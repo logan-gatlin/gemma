@@ -1,20 +1,21 @@
-import { any, createSound, input, instruments, members, number, sound, union } from "@gemma/core";
+import { any, createSound, input, members, number, sound, union } from "@gemma/core";
 import { rangePanel } from "./range-panel.js";
 
 const either = union(number(), sound()), heard = value => value?.sound !== undefined, ends = { toLow: "At 0", toHigh: "At 1" };
 
 function remap({ progress, toLow, toHigh }) {
-  if (progress == null || toLow == null || toHigh == null) return {};
+  if (progress === null || toLow === null || toHigh === null) return null;
   if (heard(toLow) || heard(toHigh)) {
     const parts = [[toLow, 1 - progress, ends.toLow], [toHigh, progress, ends.toHigh]], odd = parts.find(([end]) => !heard(end) && end !== 0);
-    if (odd) return { fault: `${odd[2]} must be a sound` };
+    if (odd) throw `${odd[2]} must be a sound`;
     const sounds = parts.filter(([end]) => heard(end));
-    return { from: sounds.map(([end]) => end), levels: sounds.map(([, level]) => level) };
+    return createSound("mix", { from: sounds.map(([end]) => end), levels: sounds.map(([, level]) => level) });
   }
-  if (progress === 0) return { result: toLow };
-  if (progress === 1) return { result: toHigh };
+  if (progress === 0) return toLow;
+  if (progress === 1) return toHigh;
   const result = toLow + (toHigh - toLow) * progress;
-  return Number.isFinite(result) ? { result } : { fault: "Too large" };
+  if (!Number.isFinite(result)) throw "The result is too large";
+  return result;
 }
 
 export default {
@@ -36,13 +37,9 @@ export default {
     return { result: [result, "The value between the two ends."] };
   },
   labels: { inputs: ends },
-  execute({ inputs }) {
-    const { result = null, from, levels } = remap(inputs);
-    return { result: from ? createSound("mix", { from, levels }) : result };
-  },
+  execute: ({ inputs }) => ({ result: remap(inputs) }),
   display(context) {
-    const [progress, low, high] = ["progress", "toLow", "toHigh"].map(key => instruments.sample(context, key));
-    const result = context.output("result"), { fault } = remap({ progress, toLow: low, toHigh: high }), part = result === null ? null : progress;
-    return [rangePanel(context, { given: "progress", first: "toLow", last: "toHigh" }, { value: progress, result, part, fault })];
+    const progress = context.ports.progress.value, result = context.output("result");
+    return [rangePanel(context, { given: "progress", first: "toLow", last: "toHigh" }, { value: progress, result, part: result === null ? null : progress })];
   },
 };

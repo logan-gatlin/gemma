@@ -143,7 +143,7 @@ function sharp(matte, width, height) {
 }
 
 export function trimap(matte, { width, height }, edge, first) {
-  const long = Math.max(width, height), widest = Math.max(4, Math.min(1024, Math.round(long * 0.015 * edge))), narrow = Math.max(2, widest / 10);
+  const long = Math.max(width, height), widest = Math.max(4, Math.min(1024, Math.round(long * edge))), narrow = Math.max(2, widest / 10);
   const outside = distance(i => matte[i] > 12, width, height, widest), inside = distance(i => matte[i] < 243, width, height, widest);
   const marks = first ? sharp(matte, width, height) : null, hard = marks && distance(i => marks[i], width, height, widest);
   const soft = around(width, height, widest, i => matte[i] * (255 - matte[i]) / 16256.25), usual = long * 0.0012, out = new Uint8Array(matte.length);

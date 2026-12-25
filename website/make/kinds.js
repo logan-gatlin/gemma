@@ -1,0 +1,11 @@
+import { readFileSync } from "node:fs";
+import { join, resolve } from "node:path";
+
+export const root = resolve(import.meta.dir, "../..");
+export const at = (...path) => join(root, ...path);
+export const text = path => readFileSync(path, "utf8");
+export const read = path => JSON.parse(text(path));
+export const families = ["graphics", "scene", "motion", "sound", "devices", "basics", "data", "math", "signals"]
+  .map(id => ({ id, ...read(at("libraries", id, "package.json")).gemma }));
+export const homes = new Map(families.flatMap(({ id, nodes }) => Object.entries(nodes).map(([node, file]) => [node, { family: id, file: at("libraries", id, file) }])));
+export const store = at("target/website-cards");

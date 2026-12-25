@@ -54,7 +54,7 @@ export default {
       p.well(0, 0, width, height);
       if (!shown.length) p.note("—");
       for (const m of shown) monitor(p, m, { open: m.id === open, chosen: m.id === config.monitor, image: fault ? null : image });
-      if (fault) instruments.complain(p, fault, width, height);
+      if (fault) instruments.complain(p, fault);
     });
     const presses = shown.map(m => gp.div().absolute().left(m.x).top(m.y).size(m.w, m.h)
       .onPress(ui.window("monitor", m.id)));

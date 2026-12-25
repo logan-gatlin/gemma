@@ -429,7 +429,7 @@ function recipeOf(job, images, tables, targets) {
 
 function outputs(width, height, job, images, tables, formats, previews = {}) {
   if (![width, height].every(n => Number.isInteger(n) && n > 0 && n <= 8192))
-    throw `A picture can have 1 to 8192 pixels a side, not ${width} × ${height}.`;
+    throw `A picture can have 1 to 8192 pixels a side, not ${width} × ${height}`;
   const targets = Object.entries(formats).map(([name, format]) => {
     if (!["rgba16f", "r32f", "rg32f", "depth32f"].includes(format)) throw TypeError("Unexpected target format " + format);
     return { id: ++serial, name, format };
@@ -468,26 +468,28 @@ export function draw({ width, height, targets, images = [], tables, parts, own =
   }, images, [...new Set([...tables, ...columns])], targets, previews);
 }
 
-const leveling = level => `${light.wgsl}
+const plain = { r8: "c.r", r32f: "c.r", rg32f: "length(c.xy)" };
+export const toneOf = ({ texture: { format } }, colored = "paintedOf(c)") => plain[format] ?? colored;
+const leveling = tone => `${light.wgsl}
 @group(0) @binding(0) var levels: texture_storage_2d<r32float, write>;
 @group(0) @binding(1) var picture: texture_2d<f32>;
 @compute @workgroup_size(8, 8)
 fn main(@builtin(global_invocation_id) id: vec3u) {
   if (any(id.xy >= textureDimensions(levels))) { return; }
   let c = textureLoad(picture, id.xy, 0);
-  textureStore(levels, id.xy, vec4f(${level}));
+  textureStore(levels, id.xy, vec4f(${tone}));
 }`;
-function leveled(level) {
-  const levels = new WeakMap(), code = leveling(level);
+function leveled(colored) {
+  const levels = new WeakMap();
   return picture => {
     if (!picture || gray(picture.texture.format)) return picture;
     const { width, height } = picture.texture;
-    if (!levels.has(picture)) levels.set(picture, compute({ width, height, code, images: [picture], targets: { levels: "r32f" } }).levels);
+    if (!levels.has(picture)) levels.set(picture, compute({ width, height, code: leveling(toneOf(picture, colored)), images: [picture], targets: { levels: "r32f" } }).levels);
     return levels.get(picture);
   };
 }
 export const levelsOf = leveled("brightnessOf(c)");
-export const paintedOf = leveled("displayRGB(vec3f(brightnessOf(c) / max(c.a, 1e-5))).r * c.a");
+export const paintedOf = leveled("paintedOf(c)");
 
 export function shaderOf({ code, settings = {}, images = [], initialize = "", implicitImages = images.length, also = {}, net }) {
   const { fields, numbers } = pack(settings);

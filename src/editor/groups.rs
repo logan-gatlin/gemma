@@ -682,6 +682,7 @@ impl Editor {
             }
             self.end_drag();
             self.save_workspace(cx);
+        } else if self.lower() {
         } else if self.plated() {
             if !told && !self.held_key.repeats {
                 self.turn_plate(cx);

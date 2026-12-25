@@ -1,0 +1,1473 @@
+{
+  "graph": {
+    "nodes": [
+      {
+        "id": "render-1",
+        "kind": "@gemma/scene#render",
+        "config": {}
+      },
+      {
+        "id": "camera-2",
+        "kind": "@gemma/scene#camera",
+        "config": {
+          "position": [
+            0,
+            190,
+            2150
+          ],
+          "target": [
+            0,
+            40,
+            0
+          ]
+        }
+      },
+      {
+        "id": "lens-3",
+        "kind": "@gemma/scene#lens",
+        "config": {
+          "viewAngle": 27,
+          "size": [
+            1440,
+            900
+          ]
+        }
+      },
+      {
+        "id": "chain-4",
+        "kind": "@gemma/basics#chain",
+        "config": {}
+      },
+      {
+        "id": "rigid-bodies-5",
+        "kind": "@gemma/scene#rigid-bodies",
+        "config": {
+          "floor": -330,
+          "bounce": 0.45,
+          "friction": 0.5,
+          "gravity": [
+            0,
+            -1500,
+            0
+          ]
+        }
+      },
+      {
+        "id": "chain-6",
+        "kind": "@gemma/basics#chain",
+        "config": {}
+      },
+      {
+        "id": "instance-7",
+        "kind": "@gemma/scene#instance",
+        "config": {}
+      },
+      {
+        "id": "object-8",
+        "kind": "@gemma/scene#object",
+        "config": {}
+      },
+      {
+        "id": "mesh-9",
+        "kind": "@gemma/scene#mesh",
+        "config": {
+          "shape": "Sphere",
+          "width": 84,
+          "height": 84,
+          "depth": 84,
+          "divisions": 20
+        }
+      },
+      {
+        "id": "material-10",
+        "kind": "@gemma/scene#material",
+        "config": {
+          "tint": [
+            1.0,
+            0.7725,
+            0.1804
+          ],
+          "roughness": 0.35
+        }
+      },
+      {
+        "id": "pose-11",
+        "kind": "@gemma/scene#pose",
+        "config": {
+          "move": [
+            0,
+            1190,
+            45
+          ]
+        }
+      },
+      {
+        "id": "distribute-12",
+        "kind": "@gemma/scene#distribute",
+        "config": {
+          "layout": "Scatter",
+          "count": 30,
+          "seed": 21
+        }
+      },
+      {
+        "id": "mesh-13",
+        "kind": "@gemma/scene#mesh",
+        "config": {
+          "shape": "Box",
+          "width": 1700,
+          "height": 1500,
+          "depth": 330,
+          "divisions": 1
+        }
+      },
+      {
+        "id": "instance-14",
+        "kind": "@gemma/scene#instance",
+        "config": {}
+      },
+      {
+        "id": "object-15",
+        "kind": "@gemma/scene#object",
+        "config": {}
+      },
+      {
+        "id": "mesh-16",
+        "kind": "@gemma/scene#mesh",
+        "config": {
+          "shape": "Sphere",
+          "width": 118,
+          "height": 118,
+          "depth": 118,
+          "divisions": 20
+        }
+      },
+      {
+        "id": "material-17",
+        "kind": "@gemma/scene#material",
+        "config": {
+          "tint": [
+            1.0,
+            0.3373,
+            0.2196
+          ],
+          "roughness": 0.35
+        }
+      },
+      {
+        "id": "pose-18",
+        "kind": "@gemma/scene#pose",
+        "config": {
+          "move": [
+            0,
+            1190,
+            45
+          ]
+        }
+      },
+      {
+        "id": "distribute-19",
+        "kind": "@gemma/scene#distribute",
+        "config": {
+          "layout": "Scatter",
+          "count": 17,
+          "seed": 32
+        }
+      },
+      {
+        "id": "instance-20",
+        "kind": "@gemma/scene#instance",
+        "config": {}
+      },
+      {
+        "id": "object-21",
+        "kind": "@gemma/scene#object",
+        "config": {}
+      },
+      {
+        "id": "mesh-22",
+        "kind": "@gemma/scene#mesh",
+        "config": {
+          "shape": "Sphere",
+          "width": 66,
+          "height": 66,
+          "depth": 66,
+          "divisions": 20
+        }
+      },
+      {
+        "id": "material-23",
+        "kind": "@gemma/scene#material",
+        "config": {
+          "tint": [
+            1.0,
+            0.5765,
+            0.1804
+          ],
+          "roughness": 0.35
+        }
+      },
+      {
+        "id": "pose-24",
+        "kind": "@gemma/scene#pose",
+        "config": {
+          "move": [
+            0,
+            1190,
+            45
+          ]
+        }
+      },
+      {
+        "id": "distribute-25",
+        "kind": "@gemma/scene#distribute",
+        "config": {
+          "layout": "Scatter",
+          "count": 24,
+          "seed": 23
+        }
+      },
+      {
+        "id": "instance-26",
+        "kind": "@gemma/scene#instance",
+        "config": {}
+      },
+      {
+        "id": "object-27",
+        "kind": "@gemma/scene#object",
+        "config": {}
+      },
+      {
+        "id": "mesh-28",
+        "kind": "@gemma/scene#mesh",
+        "config": {
+          "shape": "Box",
+          "width": 96,
+          "height": 96,
+          "depth": 96,
+          "divisions": 1
+        }
+      },
+      {
+        "id": "material-29",
+        "kind": "@gemma/scene#material",
+        "config": {
+          "tint": [
+            0.5451,
+            0.8431,
+            0.9529
+          ],
+          "roughness": 0.35
+        }
+      },
+      {
+        "id": "pose-30",
+        "kind": "@gemma/scene#pose",
+        "config": {
+          "move": [
+            0,
+            1190,
+            45
+          ]
+        }
+      },
+      {
+        "id": "distribute-31",
+        "kind": "@gemma/scene#distribute",
+        "config": {
+          "layout": "Scatter",
+          "count": 18,
+          "seed": 24
+        }
+      },
+      {
+        "id": "instance-32",
+        "kind": "@gemma/scene#instance",
+        "config": {}
+      },
+      {
+        "id": "object-33",
+        "kind": "@gemma/scene#object",
+        "config": {}
+      },
+      {
+        "id": "mesh-34",
+        "kind": "@gemma/scene#mesh",
+        "config": {
+          "shape": "Sphere",
+          "width": 104,
+          "height": 104,
+          "depth": 104,
+          "divisions": 20
+        }
+      },
+      {
+        "id": "material-35",
+        "kind": "@gemma/scene#material",
+        "config": {
+          "tint": [
+            0.0706,
+            0.6275,
+            0.4196
+          ],
+          "roughness": 0.35
+        }
+      },
+      {
+        "id": "pose-36",
+        "kind": "@gemma/scene#pose",
+        "config": {
+          "move": [
+            0,
+            1190,
+            45
+          ]
+        }
+      },
+      {
+        "id": "distribute-37",
+        "kind": "@gemma/scene#distribute",
+        "config": {
+          "layout": "Scatter",
+          "count": 17,
+          "seed": 25
+        }
+      },
+      {
+        "id": "instance-38",
+        "kind": "@gemma/scene#instance",
+        "config": {}
+      },
+      {
+        "id": "object-39",
+        "kind": "@gemma/scene#object",
+        "config": {}
+      },
+      {
+        "id": "mesh-40",
+        "kind": "@gemma/scene#mesh",
+        "config": {
+          "shape": "Box",
+          "width": 78,
+          "height": 78,
+          "depth": 78,
+          "divisions": 1
+        }
+      },
+      {
+        "id": "material-41",
+        "kind": "@gemma/scene#material",
+        "config": {
+          "tint": [
+            1.0,
+            0.6902,
+            0.7765
+          ],
+          "roughness": 0.35
+        }
+      },
+      {
+        "id": "pose-42",
+        "kind": "@gemma/scene#pose",
+        "config": {
+          "move": [
+            0,
+            1190,
+            45
+          ]
+        }
+      },
+      {
+        "id": "distribute-43",
+        "kind": "@gemma/scene#distribute",
+        "config": {
+          "layout": "Scatter",
+          "count": 18,
+          "seed": 26
+        }
+      },
+      {
+        "id": "list-44",
+        "kind": "@gemma/basics#list",
+        "config": {}
+      },
+      {
+        "id": "object-45",
+        "kind": "@gemma/scene#object",
+        "config": {}
+      },
+      {
+        "id": "extrude-46",
+        "kind": "@gemma/scene#extrude",
+        "config": {
+          "depth": 150
+        }
+      },
+      {
+        "id": "text-layout-47",
+        "kind": "@gemma/graphics#text-layout",
+        "config": {
+          "weight": "Bold",
+          "size": 420,
+          "position": [
+            0,
+            -60
+          ]
+        }
+      },
+      {
+        "id": "text-48",
+        "kind": "@gemma/basics#text",
+        "config": {
+          "text": "Gemma"
+        }
+      },
+      {
+        "id": "material-49",
+        "kind": "@gemma/scene#material",
+        "config": {
+          "tint": [
+            0.9686,
+            0.9294,
+            0.8471
+          ],
+          "roughness": 0.45
+        }
+      },
+      {
+        "id": "transform-3d-50",
+        "kind": "@gemma/scene#transform-3d",
+        "config": {
+          "position": [
+            0,
+            -120,
+            -75
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        }
+      },
+      {
+        "id": "list-51",
+        "kind": "@gemma/basics#list",
+        "config": {}
+      },
+      {
+        "id": "object-52",
+        "kind": "@gemma/scene#object",
+        "config": {}
+      },
+      {
+        "id": "mesh-53",
+        "kind": "@gemma/scene#mesh",
+        "config": {
+          "shape": "Box",
+          "width": 9000,
+          "height": 2,
+          "depth": 9000,
+          "divisions": 1
+        }
+      },
+      {
+        "id": "material-54",
+        "kind": "@gemma/scene#material",
+        "config": {
+          "tint": [
+            0.0824,
+            0.251,
+            0.4353
+          ],
+          "roughness": 0.85
+        }
+      },
+      {
+        "id": "transform-3d-55",
+        "kind": "@gemma/scene#transform-3d",
+        "config": {
+          "position": [
+            0,
+            -331,
+            0
+          ]
+        }
+      },
+      {
+        "id": "object-56",
+        "kind": "@gemma/scene#object",
+        "config": {}
+      },
+      {
+        "id": "mesh-57",
+        "kind": "@gemma/scene#mesh",
+        "config": {
+          "shape": "Plane",
+          "width": 9000,
+          "height": 5000,
+          "depth": 9000,
+          "divisions": 1
+        }
+      },
+      {
+        "id": "transform-3d-58",
+        "kind": "@gemma/scene#transform-3d",
+        "config": {
+          "position": [
+            0,
+            0,
+            -900
+          ]
+        }
+      },
+      {
+        "id": "list-59",
+        "kind": "@gemma/basics#list",
+        "config": {}
+      },
+      {
+        "id": "sun-60",
+        "kind": "@gemma/scene#sun",
+        "config": {
+          "rotation": -32,
+          "tilt": 46,
+          "intensity": 1.0,
+          "shadows": true
+        }
+      },
+      {
+        "id": "ambient-light-61",
+        "kind": "@gemma/scene#ambient-light",
+        "config": {
+          "intensity": 0.6
+        }
+      }
+    ],
+    "connections": [
+      {
+        "from": {
+          "node": "lens-3",
+          "port": "lens"
+        },
+        "to": {
+          "node": "camera-2",
+          "port": "lens"
+        }
+      },
+      {
+        "from": {
+          "node": "camera-2",
+          "port": "camera"
+        },
+        "to": {
+          "node": "render-1",
+          "port": "camera"
+        }
+      },
+      {
+        "from": {
+          "node": "mesh-9",
+          "port": "mesh"
+        },
+        "to": {
+          "node": "object-8",
+          "port": "geometry"
+        }
+      },
+      {
+        "from": {
+          "node": "material-10",
+          "port": "material"
+        },
+        "to": {
+          "node": "object-8",
+          "port": "material"
+        }
+      },
+      {
+        "from": {
+          "node": "object-8",
+          "port": "object"
+        },
+        "to": {
+          "node": "instance-7",
+          "port": "original"
+        }
+      },
+      {
+        "from": {
+          "node": "mesh-13",
+          "port": "mesh"
+        },
+        "to": {
+          "node": "distribute-12",
+          "port": "guide"
+        }
+      },
+      {
+        "from": {
+          "node": "distribute-12",
+          "port": "places"
+        },
+        "to": {
+          "node": "pose-11",
+          "port": "items"
+        }
+      },
+      {
+        "from": {
+          "node": "pose-11",
+          "port": "items"
+        },
+        "to": {
+          "node": "instance-7",
+          "port": "places"
+        }
+      },
+      {
+        "from": {
+          "node": "instance-7",
+          "port": "copies"
+        },
+        "to": {
+          "node": "chain-6",
+          "port": "list0"
+        }
+      },
+      {
+        "from": {
+          "node": "mesh-16",
+          "port": "mesh"
+        },
+        "to": {
+          "node": "object-15",
+          "port": "geometry"
+        }
+      },
+      {
+        "from": {
+          "node": "material-17",
+          "port": "material"
+        },
+        "to": {
+          "node": "object-15",
+          "port": "material"
+        }
+      },
+      {
+        "from": {
+          "node": "object-15",
+          "port": "object"
+        },
+        "to": {
+          "node": "instance-14",
+          "port": "original"
+        }
+      },
+      {
+        "from": {
+          "node": "mesh-13",
+          "port": "mesh"
+        },
+        "to": {
+          "node": "distribute-19",
+          "port": "guide"
+        }
+      },
+      {
+        "from": {
+          "node": "distribute-19",
+          "port": "places"
+        },
+        "to": {
+          "node": "pose-18",
+          "port": "items"
+        }
+      },
+      {
+        "from": {
+          "node": "pose-18",
+          "port": "items"
+        },
+        "to": {
+          "node": "instance-14",
+          "port": "places"
+        }
+      },
+      {
+        "from": {
+          "node": "instance-14",
+          "port": "copies"
+        },
+        "to": {
+          "node": "chain-6",
+          "port": "list1"
+        }
+      },
+      {
+        "from": {
+          "node": "mesh-22",
+          "port": "mesh"
+        },
+        "to": {
+          "node": "object-21",
+          "port": "geometry"
+        }
+      },
+      {
+        "from": {
+          "node": "material-23",
+          "port": "material"
+        },
+        "to": {
+          "node": "object-21",
+          "port": "material"
+        }
+      },
+      {
+        "from": {
+          "node": "object-21",
+          "port": "object"
+        },
+        "to": {
+          "node": "instance-20",
+          "port": "original"
+        }
+      },
+      {
+        "from": {
+          "node": "mesh-13",
+          "port": "mesh"
+        },
+        "to": {
+          "node": "distribute-25",
+          "port": "guide"
+        }
+      },
+      {
+        "from": {
+          "node": "distribute-25",
+          "port": "places"
+        },
+        "to": {
+          "node": "pose-24",
+          "port": "items"
+        }
+      },
+      {
+        "from": {
+          "node": "pose-24",
+          "port": "items"
+        },
+        "to": {
+          "node": "instance-20",
+          "port": "places"
+        }
+      },
+      {
+        "from": {
+          "node": "instance-20",
+          "port": "copies"
+        },
+        "to": {
+          "node": "chain-6",
+          "port": "list2"
+        }
+      },
+      {
+        "from": {
+          "node": "mesh-28",
+          "port": "mesh"
+        },
+        "to": {
+          "node": "object-27",
+          "port": "geometry"
+        }
+      },
+      {
+        "from": {
+          "node": "material-29",
+          "port": "material"
+        },
+        "to": {
+          "node": "object-27",
+          "port": "material"
+        }
+      },
+      {
+        "from": {
+          "node": "object-27",
+          "port": "object"
+        },
+        "to": {
+          "node": "instance-26",
+          "port": "original"
+        }
+      },
+      {
+        "from": {
+          "node": "mesh-13",
+          "port": "mesh"
+        },
+        "to": {
+          "node": "distribute-31",
+          "port": "guide"
+        }
+      },
+      {
+        "from": {
+          "node": "distribute-31",
+          "port": "places"
+        },
+        "to": {
+          "node": "pose-30",
+          "port": "items"
+        }
+      },
+      {
+        "from": {
+          "node": "pose-30",
+          "port": "items"
+        },
+        "to": {
+          "node": "instance-26",
+          "port": "places"
+        }
+      },
+      {
+        "from": {
+          "node": "instance-26",
+          "port": "copies"
+        },
+        "to": {
+          "node": "chain-6",
+          "port": "list3"
+        }
+      },
+      {
+        "from": {
+          "node": "mesh-34",
+          "port": "mesh"
+        },
+        "to": {
+          "node": "object-33",
+          "port": "geometry"
+        }
+      },
+      {
+        "from": {
+          "node": "material-35",
+          "port": "material"
+        },
+        "to": {
+          "node": "object-33",
+          "port": "material"
+        }
+      },
+      {
+        "from": {
+          "node": "object-33",
+          "port": "object"
+        },
+        "to": {
+          "node": "instance-32",
+          "port": "original"
+        }
+      },
+      {
+        "from": {
+          "node": "mesh-13",
+          "port": "mesh"
+        },
+        "to": {
+          "node": "distribute-37",
+          "port": "guide"
+        }
+      },
+      {
+        "from": {
+          "node": "distribute-37",
+          "port": "places"
+        },
+        "to": {
+          "node": "pose-36",
+          "port": "items"
+        }
+      },
+      {
+        "from": {
+          "node": "pose-36",
+          "port": "items"
+        },
+        "to": {
+          "node": "instance-32",
+          "port": "places"
+        }
+      },
+      {
+        "from": {
+          "node": "instance-32",
+          "port": "copies"
+        },
+        "to": {
+          "node": "chain-6",
+          "port": "list4"
+        }
+      },
+      {
+        "from": {
+          "node": "mesh-40",
+          "port": "mesh"
+        },
+        "to": {
+          "node": "object-39",
+          "port": "geometry"
+        }
+      },
+      {
+        "from": {
+          "node": "material-41",
+          "port": "material"
+        },
+        "to": {
+          "node": "object-39",
+          "port": "material"
+        }
+      },
+      {
+        "from": {
+          "node": "object-39",
+          "port": "object"
+        },
+        "to": {
+          "node": "instance-38",
+          "port": "original"
+        }
+      },
+      {
+        "from": {
+          "node": "mesh-13",
+          "port": "mesh"
+        },
+        "to": {
+          "node": "distribute-43",
+          "port": "guide"
+        }
+      },
+      {
+        "from": {
+          "node": "distribute-43",
+          "port": "places"
+        },
+        "to": {
+          "node": "pose-42",
+          "port": "items"
+        }
+      },
+      {
+        "from": {
+          "node": "pose-42",
+          "port": "items"
+        },
+        "to": {
+          "node": "instance-38",
+          "port": "places"
+        }
+      },
+      {
+        "from": {
+          "node": "instance-38",
+          "port": "copies"
+        },
+        "to": {
+          "node": "chain-6",
+          "port": "list5"
+        }
+      },
+      {
+        "from": {
+          "node": "chain-6",
+          "port": "chain"
+        },
+        "to": {
+          "node": "rigid-bodies-5",
+          "port": "objects"
+        }
+      },
+      {
+        "from": {
+          "node": "text-48",
+          "port": "text"
+        },
+        "to": {
+          "node": "text-layout-47",
+          "port": "text"
+        }
+      },
+      {
+        "from": {
+          "node": "text-layout-47",
+          "port": "path"
+        },
+        "to": {
+          "node": "extrude-46",
+          "port": "path"
+        }
+      },
+      {
+        "from": {
+          "node": "extrude-46",
+          "port": "mesh"
+        },
+        "to": {
+          "node": "object-45",
+          "port": "geometry"
+        }
+      },
+      {
+        "from": {
+          "node": "material-49",
+          "port": "material"
+        },
+        "to": {
+          "node": "object-45",
+          "port": "material"
+        }
+      },
+      {
+        "from": {
+          "node": "transform-3d-50",
+          "port": "transform"
+        },
+        "to": {
+          "node": "object-45",
+          "port": "transform"
+        }
+      },
+      {
+        "from": {
+          "node": "object-45",
+          "port": "object"
+        },
+        "to": {
+          "node": "list-44",
+          "port": "in0"
+        }
+      },
+      {
+        "from": {
+          "node": "list-44",
+          "port": "value"
+        },
+        "to": {
+          "node": "rigid-bodies-5",
+          "port": "obstacles"
+        }
+      },
+      {
+        "from": {
+          "node": "rigid-bodies-5",
+          "port": "objects"
+        },
+        "to": {
+          "node": "chain-4",
+          "port": "list0"
+        }
+      },
+      {
+        "from": {
+          "node": "object-45",
+          "port": "object"
+        },
+        "to": {
+          "node": "list-51",
+          "port": "in0"
+        }
+      },
+      {
+        "from": {
+          "node": "mesh-53",
+          "port": "mesh"
+        },
+        "to": {
+          "node": "object-52",
+          "port": "geometry"
+        }
+      },
+      {
+        "from": {
+          "node": "material-54",
+          "port": "material"
+        },
+        "to": {
+          "node": "object-52",
+          "port": "material"
+        }
+      },
+      {
+        "from": {
+          "node": "transform-3d-55",
+          "port": "transform"
+        },
+        "to": {
+          "node": "object-52",
+          "port": "transform"
+        }
+      },
+      {
+        "from": {
+          "node": "object-52",
+          "port": "object"
+        },
+        "to": {
+          "node": "list-51",
+          "port": "in1"
+        }
+      },
+      {
+        "from": {
+          "node": "mesh-57",
+          "port": "mesh"
+        },
+        "to": {
+          "node": "object-56",
+          "port": "geometry"
+        }
+      },
+      {
+        "from": {
+          "node": "material-54",
+          "port": "material"
+        },
+        "to": {
+          "node": "object-56",
+          "port": "material"
+        }
+      },
+      {
+        "from": {
+          "node": "transform-3d-58",
+          "port": "transform"
+        },
+        "to": {
+          "node": "object-56",
+          "port": "transform"
+        }
+      },
+      {
+        "from": {
+          "node": "object-56",
+          "port": "object"
+        },
+        "to": {
+          "node": "list-51",
+          "port": "in2"
+        }
+      },
+      {
+        "from": {
+          "node": "list-51",
+          "port": "value"
+        },
+        "to": {
+          "node": "chain-4",
+          "port": "list1"
+        }
+      },
+      {
+        "from": {
+          "node": "chain-4",
+          "port": "chain"
+        },
+        "to": {
+          "node": "render-1",
+          "port": "objects"
+        }
+      },
+      {
+        "from": {
+          "node": "sun-60",
+          "port": "light"
+        },
+        "to": {
+          "node": "list-59",
+          "port": "in0"
+        }
+      },
+      {
+        "from": {
+          "node": "ambient-light-61",
+          "port": "light"
+        },
+        "to": {
+          "node": "list-59",
+          "port": "in1"
+        }
+      },
+      {
+        "from": {
+          "node": "list-59",
+          "port": "value"
+        },
+        "to": {
+          "node": "render-1",
+          "port": "lights"
+        }
+      }
+    ]
+  },
+  "layout": {
+    "positions": {
+      "mesh-9": [
+        0,
+        0
+      ],
+      "material-10": [
+        484,
+        22
+      ],
+      "object-8": [
+        880,
+        22
+      ],
+      "distribute-12": [
+        1298,
+        0
+      ],
+      "pose-11": [
+        2002,
+        22
+      ],
+      "instance-7": [
+        2772,
+        22
+      ],
+      "mesh-16": [
+        0,
+        616
+      ],
+      "material-17": [
+        484,
+        638
+      ],
+      "object-15": [
+        880,
+        660
+      ],
+      "distribute-19": [
+        1298,
+        616
+      ],
+      "pose-18": [
+        2002,
+        638
+      ],
+      "instance-14": [
+        2772,
+        638
+      ],
+      "mesh-22": [
+        0,
+        1232
+      ],
+      "material-23": [
+        484,
+        1254
+      ],
+      "object-21": [
+        880,
+        1276
+      ],
+      "distribute-25": [
+        1298,
+        1232
+      ],
+      "pose-24": [
+        2002,
+        1254
+      ],
+      "instance-20": [
+        2772,
+        1254
+      ],
+      "mesh-28": [
+        0,
+        1870
+      ],
+      "material-29": [
+        484,
+        1870
+      ],
+      "object-27": [
+        880,
+        1892
+      ],
+      "distribute-31": [
+        1298,
+        1870
+      ],
+      "pose-30": [
+        2002,
+        1870
+      ],
+      "instance-26": [
+        2772,
+        1870
+      ],
+      "mesh-34": [
+        0,
+        2486
+      ],
+      "material-35": [
+        484,
+        2508
+      ],
+      "object-33": [
+        880,
+        2508
+      ],
+      "distribute-37": [
+        1298,
+        2486
+      ],
+      "pose-36": [
+        2002,
+        2508
+      ],
+      "instance-32": [
+        2772,
+        2508
+      ],
+      "mesh-40": [
+        0,
+        3102
+      ],
+      "material-41": [
+        484,
+        3124
+      ],
+      "object-39": [
+        880,
+        3124
+      ],
+      "distribute-43": [
+        1298,
+        3102
+      ],
+      "pose-42": [
+        2002,
+        3124
+      ],
+      "instance-38": [
+        2772,
+        3124
+      ],
+      "mesh-13": [
+        484,
+        -616
+      ],
+      "chain-6": [
+        3388,
+        1188
+      ],
+      "rigid-bodies-5": [
+        3828,
+        990
+      ],
+      "chain-4": [
+        4664,
+        1210
+      ],
+      "render-1": [
+        5148,
+        1100
+      ],
+      "camera-2": [
+        4642,
+        638
+      ],
+      "lens-3": [
+        4136,
+        638
+      ],
+      "list-59": [
+        4356,
+        1650
+      ],
+      "sun-60": [
+        3872,
+        1518
+      ],
+      "ambient-light-61": [
+        3872,
+        1848
+      ],
+      "list-51": [
+        4356,
+        1958
+      ],
+      "list-44": [
+        3388,
+        1496
+      ],
+      "object-45": [
+        3872,
+        2244
+      ],
+      "text-48": [
+        3366,
+        2068
+      ],
+      "text-layout-47": [
+        3080,
+        2354
+      ],
+      "extrude-46": [
+        3322,
+        2794
+      ],
+      "material-49": [
+        3850,
+        2530
+      ],
+      "transform-3d-50": [
+        3850,
+        2948
+      ],
+      "object-52": [
+        4862,
+        2244
+      ],
+      "object-56": [
+        4862,
+        2552
+      ],
+      "mesh-53": [
+        4356,
+        2244
+      ],
+      "mesh-57": [
+        4422,
+        2816
+      ],
+      "material-54": [
+        5346,
+        2178
+      ],
+      "transform-3d-55": [
+        5346,
+        2596
+      ],
+      "transform-3d-58": [
+        4906,
+        2816
+      ]
+    }
+  }
+}

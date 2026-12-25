@@ -1,4 +1,4 @@
-import { array, createPoints, input, instruments, literal, number, optional, plural, points, role, transforms, ui, union, vector } from "@gemma/core";
+import { array, atMost, createPoints, input, instruments, literal, number, optional, plural, points, role, transforms, ui, union, vector } from "@gemma/core";
 import { columnOf } from "@gemma/graphics/pass.js";
 import { luck } from "./chance.js";
 import { solidScreen } from "./copies-screen.js";
@@ -20,11 +20,11 @@ function aim(velocity) {
   return { speed, way: [a, b, c], side, up: [b * side[2] - c * side[1], c * side[0] - a * side[2], a * side[1] - b * side[0]] };
 }
 
-function births({ places, rate, duration, velocity, spread, variation, seed }, { serial, owed, time }, room) {
-  const count = min(floor(owed), room), rows = [], at = [], own = { id: [], born: [], duration: [] };
+function births({ places, rate, duration, velocity, spread, variation, seed }, { serial, owed, time, first = 0 }) {
+  const rows = [], at = [], own = { id: [], born: [], duration: [] };
   const position = numbersOf(places, "position"), rotation = numbersOf(places, "rotation"), axes = new Float64Array(9);
   const { speed, way, side, up } = aim(velocity), least = cos(max(0, min(180, spread)) * PI / 180), varied = max(0, min(1, variation));
-  for (let i = 0; i < count; i++) {
+  for (let i = first; i < floor(owed); i++) {
     const id = serial + i, chance = k => luck(id, k, seed), age = (owed - i - 1) / rate, span = duration * (1 - varied * chance(4));
     if (!(age < span)) continue;
     const from = floor(chance(0) * places.length), c = 1 - chance(1) * (1 - least), s = sqrt(max(0, 1 - c * c)), turn = 2 * PI * chance(2), fast = speed * (1 - varied * chance(3));
@@ -37,7 +37,7 @@ function births({ places, rate, duration, velocity, spread, variation, seed }, {
     own.born.push(time - age);
     own.duration.push(span);
   }
-  return { count, at, own, rows: Float32Array.from(rows) };
+  return { at, own, rows: Float32Array.from(rows) };
 }
 
 function without(data, width, gone, count) {
@@ -87,11 +87,13 @@ function looksOf(living, gone, at, places, count) {
 
 function advance({ living, reach, frame, step, ...old }, { places, forces, ...inputs }, seconds) {
   const time = old.time + seconds, able = places?.length && Object.values(inputs).every(value => value !== null);
-  const owed = able ? old.owed + max(0, inputs.rate) * seconds : old.owed, { gone, age, own, kept } = aged({ living, time }, min(floor(owed), most));
-  const fresh = able ? births({ places, ...inputs }, { serial: old.serial, time, owed }, most - kept) : { count: 0, at: [], rows: [] };
+  const rate = able ? max(0, inputs.rate) : 0, owed = old.owed + rate * seconds, due = floor(owed);
+  const first = max(0, floor(owed - rate * max(0, inputs.duration)) - 1), { gone, age, own, kept } = aged({ living, time }, min(due - first, most));
+  atMost(kept + due - first, most, "particles");
+  const fresh = able ? births({ places, ...inputs }, { serial: old.serial, time, owed, first }) : { at: [], rows: [] };
   for (const name in fresh.own) own[name].set(fresh.own[name], kept);
   for (let i = 0; i < fresh.at.length; i++) age[kept + i] = fresh.rows[8 * i + 6];
-  const count = kept + fresh.at.length, now = { time, serial: old.serial + fresh.count, owed: owed % 1, step: seconds };
+  const count = kept + fresh.at.length, now = { time, serial: old.serial + due, owed: owed % 1, step: seconds };
   if (!count) return { state: { ...now, living: null, reach: null, frame: null }, places: createPoints(types, Object.fromEntries(Object.keys(types).map(name => [name, []])), 0), age: [] };
   const { position, motion } = moved(living && { position: columnOf(living, "position"), motion: columnOf(living, "motion") }, gone, fresh.rows, count, seconds);
   const pushes = pushed(position, motion, forces, count, seconds), next = reached(position, pushes, count, seconds);
@@ -110,7 +112,7 @@ function cloud(context, view) {
   const inputs = Object.fromEntries(flow.map(key => [key, instruments.sample(context, key)]));
   if (flow.some(key => inputs[key] === null)) return null;
   const duration = max(0, inputs.duration), rate = min(max(0, inputs.rate), sparse / duration);
-  const { rows } = births({ places: origin, ...inputs, duration, rate }, { serial: 0, owed: rate * duration, time: 0 }, sparse);
+  const { rows } = births({ places: origin, ...inputs, duration, rate }, { serial: 0, owed: rate * duration, time: 0 });
   if (!rows.length) return null;
   const dots = Array.from({ length: rows.length / 8 }, (_, i) => rows.subarray(8 * i, 8 * i + 3));
   return { view, dots, ...frameOf(boxFrom([], rows), orbit(view)) };
@@ -149,10 +151,7 @@ export default {
     const from = given ? placesOf(given) : connected.includes("places") ? null : origin;
     const next = advance(previous?.state ?? start, { places: from, forces: forces?.filter(Boolean) ?? [], ...inputs }, delta), { places, age } = next, count = age.length;
     saveState(next.state);
-    report(() => ({
-      ...(count && portrait([places], view, next.state.frame && { box: next.state.frame })), count, begun: next.state.time > 0,
-      ...(count === most && { fault: `At most ${most.toLocaleString("en")} particles at once` }),
-    }));
+    report(() => ({ ...(count && portrait([places], view, next.state.frame && { box: next.state.frame })), count, begun: next.state.time > 0 }));
     return { places, age };
   },
   actions: { look: lookAround },

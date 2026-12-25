@@ -1,7 +1,7 @@
 export default (memory) => (api) => {
   "use strict";
   const { lists, light, buffers, sheet, watch, Undrawn, Retold, trace, fail, goOn, drawn } = api;
-  const ROOM = [512, 300], LEAST = 128, SLACK = 64 * 1024 * 1024, TAPS = 3;
+  const ROOM = [512, 300], LEAST = 128, TINY = [LEAST, LEAST], SLACK = 64 * 1024 * 1024, TAPS = 3;
   const [DONE, CROWDED, LOST] = [1, -3, -4];
   const troubles = {
     full: "There is no memory left for this picture. Use smaller pictures or a shorter delay.",
@@ -17,7 +17,7 @@ export default (memory) => (api) => {
     rg32f: { channels: 2, Type: Float32Array, most: 1 },
   };
   const holdsNumbers = format => formats[format].Type === Float32Array;
-  const lights = Float32Array.from({ length: 256 }, (_, n) => light.linear(n / 255)), steps = 65535;
+  const steps = 65535;
   const part = n => n > 0 ? n < 1 ? n : 1 : 0;
   const patiences = { tick: 1500, thread: 10_000, export: 90_000 }, SOON = 100, TRIFLE = 10;
   const missing = [];
@@ -191,7 +191,7 @@ export default (memory) => (api) => {
     return data instanceof Type ? data : new Type(data.buffer, data.byteOffset, data.byteLength / Type.BYTES_PER_ELEMENT);
   }
 
-  const entry = format => format === "rgba8" ? c => lights[c] : formats[format].most === 1 ? c => c : c => c / 255;
+  const entry = format => format === "rgba8" ? c => light.bytes[c] : formats[format].most === 1 ? c => c : c => c / 255;
 
   function filled(pairs) {
     const out = new Float32Array(2 * pairs.length);
@@ -214,18 +214,17 @@ export default (memory) => (api) => {
     const { most, channels: step } = formats[from], { Type, most: full, channels } = formats[to], bytes = Type === Uint8Array;
     const colored = step === 4, count = data.length / step;
     const enter = entry(from), leave = bytes ? shade : n => n, level = bytes ? n => 255 * part(n) + 0.5 : n => n;
-    if (step === 2) return turn(filled(data), "rgba16f", to);
+    if (step === 2 && channels > 1) return turn(filled(data), "rgba16f", to);
     if (channels === 2) {
       const out = new Type(2 * count);
       for (let i = 0; i < count; i++) for (let k = 0; k < 2; k++) out[2 * i + k] = enter(data[step * i + (colored ? k : 0)]);
       return out;
     }
     if (channels === 1) {
-      const out = new Type(count);
-      for (let i = 0, at = 0; i < count; i++, at += step) {
-        const one = enter(data[at]);
-        out[i] = level(colored ? light.brightness(one, enter(data[at + 1]), enter(data[at + 2])) * data[at + 3] / most : one);
-      }
+      const out = new Type(count), painted = bytes ? n => shade(n) / 255 : light.display;
+      const tone = step === 1 ? at => enter(data[at]) : step === 2 ? at => Math.hypot(data[at], data[at + 1])
+        : at => painted(light.brightness(enter(data[at]), enter(data[at + 1]), enter(data[at + 2]))) * data[at + 3] / most;
+      for (let i = 0; i < count; i++) out[i] = level(tone(step * i));
       return out;
     }
     const out = new Type(4 * count);
@@ -346,6 +345,7 @@ export default (memory) => (api) => {
     known.set(key, item);
     item.round = round;
     item.view.handle = handle;
+    item.view.room = key;
     return item.view;
   }
 
@@ -360,14 +360,18 @@ export default (memory) => (api) => {
     if (view) place.shown = view;
   }
 
-  const current = ({ handle, shown }) => shown?.handle === handle;
+  const current = ({ handle, room, shown }) => shown?.handle === handle && shown.room === room;
 
-  function follow(id, wanted, wait) {
+  const fits = (id, room) => rows.get(id)?.room === room.join();
+
+  function follow(id, wanted, wait, room) {
     const old = rows.get(id), next = new Map();
+    next.room = room.join();
     for (const [path, handle, room] of wanted) {
       const place = old?.get(path) ?? {};
       next.set(path, place);
       place.handle = handle;
+      place.room = room.join();
       collect(place);
       if (current(place) && !stale(place.shown) || place.asked && !wait) continue;
       const view = look(handle, room, wait, true);
@@ -376,7 +380,7 @@ export default (memory) => (api) => {
     }
     for (const [path, { shown }] of old ?? []) if (shown?.data && !next.has(path)) {
       const handle = { texture: shown.handle.texture };
-      next.set(path, { handle, shown: { ...shown, handle } });
+      next.set(path, { handle, room: shown.room, shown: { ...shown, handle } });
     }
     rows.set(id, next);
   }
@@ -413,9 +417,9 @@ export default (memory) => (api) => {
 
   const late = id => !!rows.get(id)?.values().some(place => !current(place) || stale(place.shown));
 
-  function roomFor(count) {
+  function roomFor(count, room) {
     const share = Math.ceil(Math.sqrt(count));
-    return ROOM.map(n => Math.max(LEAST, Math.floor(n / share)));
+    return room.map(n => Math.max(Math.min(LEAST, n), Math.floor(n / share)));
   }
 
   function viewOf(handle) {
@@ -455,7 +459,7 @@ export default (memory) => (api) => {
   }
 
   return {
-    Seen, ROOM, card: Object.freeze({ wait, answer, trouble, words, goOn: quietly => patience === patiences.tick && goOn(quietly), drawn }), patient(kind) { patience = patiences[kind]; }, isCarrier, bytesOf, formatOf, read, swapped, samplesOf, receive, find: weigh, isPlain, isLight, isHeavy, isSolid, know, hold, land, tidy, flush, rest, sweep, follow, shownIn, late, blank, roomFor, viewOf, glance, missing, shrink, faultOf, portrait,
+    Seen, ROOM, TINY, fits, card: Object.freeze({ wait, answer, trouble, words, goOn: quietly => patience === patiences.tick && goOn(quietly), drawn }), patient(kind) { patience = patiences[kind]; }, isCarrier, bytesOf, formatOf, read, swapped, samplesOf, receive, find: weigh, isPlain, isLight, isHeavy, isSolid, know, hold, land, tidy, flush, rest, sweep, follow, shownIn, late, blank, roomFor, viewOf, glance, missing, shrink, faultOf, portrait,
     enlist: desk => desks.add(desk), grow(bytes) { fresh += bytes; }, leave: id => rows.delete(id), rows,
   };
 };

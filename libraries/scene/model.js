@@ -60,7 +60,7 @@ export default {
     const panel = instruments.face(width, height, p => {
       const { mint, low } = instruments;
       p.well(0, 0, width, height);
-      if (fault) return instruments.complain(p, fault, width, height);
+      if (fault) return instruments.complain(p, fault);
       if (!seen?.picture) return p.note("—");
       const { center, half, scale, view, parts, moves, triangles, lacks } = seen, eye = orbit(view);
       const px = point => { const [x, y] = eye.look(minus(point, center)); return [width / 2 + scale * x, height / 2 - scale * y]; };

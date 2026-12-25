@@ -29,7 +29,7 @@ pub(super) struct Order {
     pub photo: Option<Photo>,
 }
 
-pub(super) struct Reel {
+pub(super) struct Shoot {
     root: PathBuf,
     node: String,
     file: PathBuf,
@@ -64,7 +64,7 @@ fn make(
     maker.wait().map(drop)
 }
 
-impl Reel {
+impl Shoot {
     fn start(export: Export, cx: &mut Context<Editor>) -> io::Result<Self> {
         let (orders, going) = io::pipe()?;
         let (tell, mut news) = mpsc::unbounded();
@@ -115,7 +115,7 @@ impl Editor {
         let (from, photo) = (order.from.clone(), order.photo.clone());
         let feeds = photo.is_none().then(|| {
             let node = from.node.clone();
-            let feeds = self.worker.ask(move |live| live.reel(&node));
+            let feeds = self.worker.ask(move |live| live.feeds(&node));
             (feeds, self.capture(&self.worker.snapshot.graph).graph)
         });
         let root = self.worker.snapshot.project.root.clone();
@@ -174,22 +174,22 @@ impl Editor {
     }
 
     fn start_film(&mut self, export: Export, cx: &mut Context<Self>) -> io::Result<()> {
-        self.reel = Some(Reel::start(export, cx)?);
+        self.shoot = Some(Shoot::start(export, cx)?);
         self.show_film(cx);
         Ok(())
     }
 
     fn hear_of_film(&mut self, news: News, cx: &mut Context<Self>) {
-        let Some(reel) = &mut self.reel else { return };
-        let name = reel.name();
+        let Some(shoot) = &mut self.shoot else { return };
+        let name = shoot.name();
         match news {
             News::Share(share) => {
-                reel.share = share;
+                shoot.share = share;
                 self.show_film(cx);
             }
             News::Done(done) => {
-                let here = reel.root == self.worker.snapshot.project.root;
-                let text = done.said(&reel.file);
+                let here = shoot.root == self.worker.snapshot.project.root;
+                let text = done.said(&shoot.file);
                 self.stop_film(cx);
                 if done.warnings.is_empty() {
                     self.say(None, text, cx);
@@ -200,7 +200,7 @@ impl Editor {
                 }
             }
             News::Failed(Trouble { card, text }) => {
-                let here = reel.root == self.worker.snapshot.project.root;
+                let here = shoot.root == self.worker.snapshot.project.root;
                 let refusal = Refusal {
                     text: format!("Could not save {name}. {}", trace::message(&text)),
                     cards: card.filter(|_| here).into_iter().collect(),
@@ -214,19 +214,19 @@ impl Editor {
 
     pub(super) fn stop_film(&mut self, cx: &mut Context<Self>) {
         self.show_film(cx);
-        self.reel = None;
+        self.shoot = None;
         self.file_bar.update(cx, |bar, cx| bar.film_over(cx));
     }
 
     pub(super) fn films_afar(&self) -> bool {
-        self.reel.is_some() && self.filmed().next().is_none()
+        self.shoot.is_some() && self.filmed().next().is_none()
     }
 
     fn filmed(&self) -> impl Iterator<Item = &str> {
         let now = &self.worker.snapshot;
-        let reel = self.reel.as_ref();
-        let reel = reel.filter(|reel| reel.root == now.project.root);
-        let node = reel.map(|reel| &*reel.node);
+        let shoot = self.shoot.as_ref();
+        let shoot = shoot.filter(|shoot| shoot.root == now.project.root);
+        let node = shoot.map(|shoot| &*shoot.node);
         let node = node.filter(|node| now.interfaces.contains_key(*node));
         std::iter::successors(node, |id| now.routes.home(id))
     }
@@ -234,7 +234,7 @@ impl Editor {
     pub(super) fn film_share(&self, id: &str) -> Option<f32> {
         let mut filmed = self.filmed();
         filmed.find(|at| *at == id)?;
-        self.reel.as_ref().map(|reel| reel.share)
+        self.shoot.as_ref().map(|shoot| shoot.share)
     }
 
     fn show_film(&mut self, cx: &mut Context<Self>) {

@@ -19,7 +19,7 @@ use tempfile::NamedTempFile;
 mod preview;
 mod program;
 mod starved;
-pub use preview::{Ahead, Basis, Presenter, PreviewFrame};
+pub use preview::{Ahead, Basis, Presenter, PreviewFrame, Rooms};
 pub use starved::Starved;
 
 #[derive(Default)]
@@ -466,6 +466,7 @@ pub(crate) struct Bun {
     plan: Option<(&'static str, Arc<Plan>)>,
     samples: preview::Samples,
     pub picks: Vec<usize>,
+    pub rooms: Rooms,
     disabled: Disabled,
     pub restarted: bool,
     pub starts: u64,
@@ -521,6 +522,7 @@ impl Bun {
             plan: None,
             samples: Default::default(),
             picks: Vec::new(),
+            rooms: None,
             disabled: Disabled::default(),
             restarted: false,
             starts: 0,
@@ -585,7 +587,12 @@ impl Bun {
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .spawn()
-            .map_err(|e| format!("Cannot start Bun in {}: {e}.", self.root.display()))?;
+            .map_err(|e| match e.kind() {
+                std::io::ErrorKind::NotFound if self.root.is_dir() => {
+                    "Gemma's engine is missing. Install Gemma again.".into()
+                }
+                _ => format!("Cannot start Bun in {}: {e}.", self.root.display()),
+            })?;
         let pipes = Pipes {
             input: child.stdin.take().unwrap(),
             output: BufReader::new(child.stdout.take().unwrap()),

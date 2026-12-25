@@ -57,7 +57,7 @@ const strip = (sample, color, x, from, to) => instruments.face(width, height, ({
   if (d) path(d, tint(color, -0.4), 2.4);
 });
 
-const works = (now, reading, down, { ahead, gate: geared }) => instruments.face(width, height, p => {
+const works = (now, reading, down, { ahead, gate: geared }, fault) => instruments.face(width, height, p => {
   const { draw, line } = p, { linear } = gp, stop = amplitude + 4;
   p.lip(left, 0, width - left, height, { ends: 7 });
   const y = middle - (Number.isFinite(reading) ? Math.max(-stop, Math.min(stop, reading * unit)) : stop), corner = point(now, unit, ahead);
@@ -87,15 +87,16 @@ const works = (now, reading, down, { ahead, gate: geared }) => instruments.face(
     draw.circle(pen, y, 4, { fill: linear("#ff8d75", "#d3260f") });
     draw.circle(pen - 1, y - 1.4, 1.1, { fill: "#ffffffc0" });
   }
+  if (fault) instruments.complain(p, fault, width - left, height, left);
 });
 
-export function recorder(sample, { color, phase, value, linkage }) {
+export function recorder(sample, { color, phase, value, linkage, fault }) {
   const valid = Number.isFinite(phase), now = valid ? phase : 0.5, down = valid && Number.isFinite(value);
   const x = t => Math.round(100 * (pen + (t - now) * turn)) / 100;
   const paper = strip(sample, color, x, now - reach / turn, now + reach / turn);
   const slot = ui.fixed(width, height, gp.div().sizeFull().relative().child(dial(linkage.ahead))
     .child(gp.div().absolute().left(left + 1).top(1).size(width - 2 - left, height - 2).overflowHidden()
       .child(gp.div().absolute().left(-left - 1).top(-1).size(width, height).child(paper)))
-    .child(gp.div().absolute().inset(0).child(works(now, down ? value : valid || !sample ? null : sample(now), down, linkage))));
+    .child(gp.div().absolute().inset(0).child(works(now, down ? value : valid || !sample ? null : sample(now), down, linkage, fault))));
   return instruments.mount(slot, { angle: middle }, { result: middle });
 }

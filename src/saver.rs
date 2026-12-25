@@ -1,5 +1,7 @@
 use crate::editor::{FULL, blank, stage};
-use crate::saving::{Failure, Film, Paint, Reel, Taken, Wave, develop, filmed, folder, keep, put};
+use crate::saving::{
+    Failure, FilmFormat, Paint, Recorder, Taken, Wave, develop, filmed, folder, keep, put,
+};
 use gemma::{Interrupt, Picture, sound::Sample};
 use image::{
     GrayImage, Luma,
@@ -172,9 +174,9 @@ fn save(
                         film.see(taken.map(shot).transpose()?, time)?;
                     }
                     Piece::Sound(sound, rate, time) => {
-                        film.reel.film.rate = film.ear.rate.unwrap_or(rate);
+                        film.recorder.film.rate = film.ear.rate.unwrap_or(rate);
                         film.ear
-                            .hear(&sound, rate, time, |sound| film.reel.record(sound))?;
+                            .hear(&sound, rate, time, |sound| film.recorder.record(sound))?;
                     }
                     Piece::Order(Order::Finish(time)) => {
                         film.wait(time.max(1. / f64::from(FPS)))?
@@ -182,7 +184,7 @@ fn save(
                     _ => {}
                 }
             }
-            let (path, _) = film.reel.develop(file, Taken::Next)?;
+            let (path, _) = film.recorder.develop(file, Taken::Next)?;
             Ok(Some(path))
         }
         Some("wav") => {
@@ -227,7 +229,7 @@ fn save(
 }
 
 struct Shoot {
-    reel: Reel,
+    recorder: Recorder,
     ear: Ear,
     made: u32,
     _stage: TempDir,
@@ -235,16 +237,16 @@ struct Shoot {
 
 impl Shoot {
     fn new(stage: TempDir) -> Result<Self, Failure> {
-        let film = Film {
+        let film = FilmFormat {
             paint: Paint::Nv12,
             fps: FPS,
             size: None,
             rate: USUAL,
             effort: "veryfast -bf 0",
         };
-        let reel = Reel::new(film, &Interrupt::default(), stage.path(), Duration::ZERO);
+        let recorder = Recorder::new(film, &Interrupt::default(), stage.path(), Duration::ZERO);
         Ok(Self {
-            reel,
+            recorder,
             ear: Ear::default(),
             made: 0,
             _stage: stage,
@@ -253,14 +255,14 @@ impl Shoot {
 
     fn wait(&mut self, time: f64) -> Result<(), Failure> {
         while f64::from(self.made) < (time * f64::from(FPS)).round() {
-            self.reel.hold()?;
+            self.recorder.hold()?;
             self.made += 1;
         }
         Ok(())
     }
 
     fn see(&mut self, taken: Option<Picture>, time: f64) -> Result<(), Failure> {
-        let taken = match (taken, self.reel.size()) {
+        let taken = match (taken, self.recorder.size()) {
             (Some(taken), Some(size)) if size != (taken.width, taken.height) => {
                 Some(fitted(taken, size)?)
             }
@@ -269,13 +271,13 @@ impl Shoot {
         let time = if self.made == 0 { 0. } else { time };
         let ahead = f64::from(self.made) - time * f64::from(FPS);
         if ahead > NEAR {
-            return self.reel.change(taken, time);
+            return self.recorder.change(taken, time);
         }
         if ahead < -NEAR {
             self.wait(time)?;
         }
         self.made += 1;
-        self.reel.expose(taken, time)
+        self.recorder.expose(taken, time)
     }
 }
 

@@ -1,7 +1,7 @@
 import { clamp, gp, instruments, ui, vectors } from "@gemma/core";
 import { coordinates, free, mark, neighbors, shrink, sizeFor, snap, tag, windowHeight, zoomKeys } from "./table.js";
 
-const square = 24, width = 270, height = 254 + instruments.jack, top = 20, left = 32;
+const square = 24, width = 270, height = 254 + instruments.jack, top = 20, left = 38;
 const middle = [(left + width) / 2, (top + height) / 2], reach = [4, 3.5], { minus, plus } = vectors;
 const wheel = 63, plate = [width - 58, height - 32], largest = 2.5;
 
@@ -154,7 +154,8 @@ export function sheet({ position, rotation, scale, pivot, connected, square: cho
       }
       if (y > top + 6 && y < height - 6) {
         ticks += `M${left} ${y}h${even ? -4 : -3}`;
-        if (even && Math.abs(y - (hub?.[1] ?? 0)) > 14) text(left - 6, y + 4, mark(i * size), instruments.ink, 11, "end", left - 7);
+        const name = mark(i * size), room = left - 8;
+        if (even && Math.abs(y - (hub?.[1] ?? 0)) > 14) text(left - 6, y + 4, name, instruments.ink, Math.min(11, room / instruments.measure(name)), "end");
       }
     }
     path(ticks, instruments.legend, 1);

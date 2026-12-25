@@ -1,4 +1,4 @@
-import { input, instruments, number } from "@gemma/core";
+import { input, number } from "@gemma/core";
 import { rangePanel } from "./range-panel.js";
 
 export default {
@@ -17,12 +17,11 @@ export default {
   execute({ inputs: { value, low, high } }) {
     if (value === null || low === null || high === null) return null;
     const progress = low === high ? 0 : (value / 2 - low / 2) / (high / 2 - low / 2);
-    return { progress: Number.isFinite(progress) ? progress : null };
+    if (!Number.isFinite(progress)) throw "The result is too large";
+    return { progress };
   },
   display(context) {
-    const [value, low, high] = ["value", "low", "high"].map(key => instruments.sample(context, key));
-    const result = context.output("progress"), missing = [value, low, high].some(n => n == null);
-    const fault = result !== null || missing ? null : "Too large";
-    return [rangePanel(context, { first: "low", last: "high", found: "progress" }, { value, result, part: result, fault })];
+    const result = context.output("progress");
+    return [rangePanel(context, { first: "low", last: "high", found: "progress" }, { value: context.ports.value.value, result, part: result })];
   },
 };

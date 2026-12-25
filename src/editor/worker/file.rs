@@ -1,12 +1,12 @@
-use super::{Job, Origin, Replies, Reply, State, Worker};
+use super::{Edit, Job, Origin, Replies, Reply, State, Worker};
 use crate::editor::{
     catalog::Kinds,
     files::Failure,
     projects::home,
     sources::{Code, Paths},
-    workspace::{Event, Layout, MISSING, Revision, Store, Workspace},
+    workspace::{Event, Layout, Revision, Store, Workspace},
 };
-use futures::{StreamExt as _, channel::mpsc as asynchronous, executor::block_on};
+use futures::channel::mpsc as asynchronous;
 use gemma::{Graph, Project, project::moved};
 use std::{
     path::{Path, PathBuf},
@@ -26,7 +26,7 @@ pub(super) struct File {
     answered: u64,
     overtaken: u64,
     next: Option<Next>,
-    moved: Option<Result<bool, Failure>>,
+    moved: Option<Result<(), Failure>>,
     away: bool,
 }
 
@@ -59,6 +59,10 @@ impl File {
         (file, revision)
     }
 
+    pub fn root(&self) -> &Path {
+        &self.root
+    }
+
     pub fn find_project(&mut self, revision: &Revision, paths: &mut Paths) -> Option<String> {
         let named = revision.project()?;
         if let Some(root) = Paths::named(&self.path, &named) {
@@ -86,59 +90,9 @@ pub enum Fate {
     Overtaken,
 }
 
-pub enum Arrival {
-    Here(Paths, PathBuf),
-    Apart(Box<Apart>),
-}
-
-pub struct Apart {
-    worker: Worker,
-    events: asynchronous::UnboundedReceiver<Reply>,
-    ready: Reply,
-    start: mpsc::Sender<Option<bool>>,
-    plays: Option<bool>,
-}
-
-impl Arrival {
-    pub fn file(&self) -> Option<&Path> {
-        match self {
-            Self::Here(_, file) => Some(file),
-            Self::Apart(apart) => apart.worker.file(),
-        }
-    }
-
-    pub fn play(&mut self, plays: bool) {
-        if let Self::Apart(apart) = self {
-            apart.plays = Some(plays);
-        }
-    }
-
-    pub fn relieve(self, worker: &mut Worker) -> (asynchronous::UnboundedReceiver<Reply>, Reply) {
-        match self {
-            Self::Here(paths, file) => worker.take(paths, file),
-            Self::Apart(apart) => apart.relieve(worker),
-        }
-    }
-}
-
-impl Apart {
-    fn relieve(self, worker: &mut Worker) -> (asynchronous::UnboundedReceiver<Reply>, Reply) {
-        let mut old = std::mem::replace(worker, self.worker);
-        if let Some(file) = &old.file {
-            file.store.leave();
-        }
-        let (start, plays) = (self.start, self.plays);
-        let goes = old.file() != worker.file();
-        let left = old.leave(goes);
-        thread::Builder::new()
-            .name("gemma-close".into())
-            .spawn(move || {
-                left();
-                let _ = start.send(plays);
-            })
-            .expect("close a workspace");
-        (self.events, self.ready)
-    }
+pub struct Arrival {
+    pub file: PathBuf,
+    pub(super) paths: Paths,
 }
 
 pub fn close<T: Send + 'static>(old: T) {
@@ -148,11 +102,8 @@ pub fn close<T: Send + 'static>(old: T) {
 }
 
 impl Worker {
-    pub(super) fn take(
-        &mut self,
-        paths: Paths,
-        file: PathBuf,
-    ) -> (asynchronous::UnboundedReceiver<Reply>, Reply) {
+    pub fn take(&mut self, arrival: Arrival) -> (asynchronous::UnboundedReceiver<Reply>, Reply) {
+        let Arrival { file, paths } = arrival;
         self.interrupt = None;
         let old = &mut self.snapshot.project;
         let project = if old.root.as_os_str().is_empty() {
@@ -168,10 +119,15 @@ impl Worker {
             port_cap: self.snapshot.port_cap.clone(),
             project: project.into(),
         };
-        let origin = Origin::File(file, None);
-        let (worker, turn, events) =
-            Self::with(paths, origin, self.jobs.clone(), self.devices.clone());
-        let _ = self.jobs.send(Job::Take(Box::new(turn)));
+        let origin = Origin::File(file);
+        let (worker, events) = if self.stopped() {
+            Self::start_with(paths, origin)
+        } else {
+            let (worker, turn, events) =
+                Self::with(paths, origin, self.jobs.clone(), self.devices.clone());
+            let _ = self.jobs.send(Job::Take(Box::new(turn)));
+            (worker, events)
+        };
         *self = worker;
         (events, Reply::Kinds(Box::new(kinds)))
     }
@@ -377,7 +333,7 @@ impl Worker {
         self.file.as_ref().is_some_and(|file| file.away)
     }
 
-    pub fn moved(&mut self) -> Option<Result<bool, Failure>> {
+    pub fn moved(&mut self) -> Option<Result<(), Failure>> {
         self.file.as_mut()?.moved.take()
     }
 
@@ -388,13 +344,11 @@ impl Worker {
                 let Some(next) = file.next.take_if(|next| next.number == number) else {
                     return;
                 };
-                let renamed = std::mem::take(&mut file.away);
+                file.away = false;
+                let mut carried = vec![];
                 file.moved = Some(result.map(|made| {
                     close(std::mem::replace(&mut file.store, next.store));
-                    let folder = |path: &Path| path.parent().map(Path::to_owned);
-                    let step = folder(&file.path).zip(folder(&made.path));
-                    let step = step.filter(|_| renamed && made.path.ends_with("workspace.json"));
-                    if let Some((from, to)) = step {
+                    if let Some((from, to)) = made.moves {
                         file.root = moved(&file.root, &from, &to);
                         let from = self.moved.take().map_or(from, |(first, _)| first);
                         self.moved = Some((from, to));
@@ -408,8 +362,18 @@ impl Worker {
                     self.restore = false;
                     self.workspace_error = None;
                     self.save_error = None;
-                    made.apart
+                    if made.packages.is_some() {
+                        self.package_message = made.packages.map(Err);
+                    }
+                    carried = made.carried;
                 }));
+                for (id, key, path) in carried {
+                    self.queue(Edit::Set {
+                        id,
+                        values: [(key, path.into())].into(),
+                        scrub: None,
+                    });
+                }
             }
             _ if number != file.number => {}
             Event::Changed(revision) => {
@@ -429,58 +393,21 @@ impl Worker {
         }
     }
 
-    pub fn nudge(&self) {
-        let _ = self.replies.unbounded_send(Reply::Nudge);
-    }
-
-    pub fn open(&self, number: u64, path: PathBuf, anew: bool) {
+    pub fn open(&self, number: u64, path: PathBuf) {
         let replies = self.replies.clone();
-        let active = self.file().filter(|_| self.sound() && !anew);
-        let active = active.map(Path::to_owned);
-        let here = self.file.is_none() && !self.stopped();
         thread::Builder::new()
             .name("gemma-open".into())
             .spawn(move || {
-                let result = load(&path, active.as_deref(), here);
-                let _ = replies.unbounded_send(Reply::Opened(number, result));
+                let _ = replies.unbounded_send(Reply::Opened(number, load(&path)));
             })
             .expect("start loading a workspace");
     }
 }
 
-fn load(path: &Path, active: Option<&Path>, here: bool) -> Result<Option<Arrival>, String> {
+fn load(path: &Path) -> Result<Arrival, String> {
     let workspace = Workspace::read(path)?;
     workspace.graph.routes().map_err(|e| e.to_string())?;
-    let path = path.canonicalize().map_err(|e| e.to_string())?;
-    if active == Some(&*path) {
-        return Ok(None);
-    }
-    let paths = Paths::of(&path, workspace.project.as_deref());
-    if here {
-        return Ok(Some(Arrival::Here(paths, path)));
-    }
-    let (start, hold) = mpsc::channel();
-    let (mut worker, mut events) = Worker::start_with(paths, Origin::File(path, Some(hold)));
-    let ready = loop {
-        match block_on(events.next()).ok_or("JavaScript worker stopped.")? {
-            Reply::Failed(error) => return Err(error),
-            kinds @ Reply::Kinds(_) => break kinds,
-            Reply::Ready {
-                first_run: true, ..
-            } => return Err(MISSING.into()),
-            Reply::Ready {
-                workspace: Err(error),
-                ..
-            } => return Err(error),
-            ready @ Reply::Ready { .. } => break ready,
-            other => worker.receive(other)?,
-        }
-    };
-    Ok(Some(Arrival::Apart(Box::new(Apart {
-        worker,
-        events,
-        ready,
-        start,
-        plays: None,
-    }))))
+    let file = path.canonicalize().map_err(|e| e.to_string())?;
+    let paths = Paths::of(&file, workspace.project.as_deref());
+    Ok(Arrival { file, paths })
 }

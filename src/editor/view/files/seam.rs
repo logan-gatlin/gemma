@@ -224,6 +224,7 @@ impl Editor {
                     let whose = Whose::Thing(Thing::Project(path.clone()));
                     this.open_choices(whose, *at, window, cx);
                 }
+                GalleryEvent::Ground(at) => this.open_choices(Whose::Start, *at, window, cx),
             }
         })
         .detach();
@@ -538,7 +539,7 @@ impl Editor {
             unsaved: self.unsaved(),
             blocked: None,
             refused: refused.map(str::to_owned),
-            film: self.reel.as_ref().map(|reel| reel.name()),
+            film: self.shoot.as_ref().map(|shoot| shoot.name()),
         };
         let status = self.file_status();
         let verdict = self.file_bar.update(cx, |bar, cx| {
@@ -629,7 +630,7 @@ fn trouble(worker: &Worker, name: &str) -> Option<Trouble> {
 mod tests {
     use super::{flow::Code, *};
     use crate::editor::{
-        files::{Files, Hands},
+        files::Files,
         sources::Paths,
         worker::{Edit, Edited, Reply, Worker},
         workspace::Layout,
@@ -716,14 +717,7 @@ mod tests {
         }
 
         fn advance(&mut self) {
-            let hands = Hands {
-                busy: false,
-                entry: &mut None,
-            };
-            let arrival = self
-                .files
-                .advance(&mut self.worker, false, hands, Layout::default);
-            assert!(arrival.is_none());
+            self.files.advance(&mut self.worker, Layout::default);
             self.sync();
             if let Some(outcome) = self.files.outcome.take() {
                 let next = self.bar.answered(outcome.result.map(drop));

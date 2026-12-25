@@ -24,8 +24,8 @@ export default {
   name: "Record",
   config: { fields: [{ id: 0, name: "Name", text: "" }, { id: 1, name: "Value", text: "" }] },
   validate({ config: { fields } }) {
-    if (!Array.isArray(fields) || !fields.every(({ id, name, text }) => Number.isInteger(id) && id >= 0 && typeof name === "string" && typeof text === "string")) throw "A record needs names with texts.";
-    if (new Set(fields.map(key)).size < fields.length) throw "Two values of the record have the same port.";
+    if (!Array.isArray(fields) || !fields.every(({ id, name, text }) => Number.isInteger(id) && id >= 0 && typeof name === "string" && typeof text === "string")) throw "A record needs names with texts";
+    if (new Set(fields.map(key)).size < fields.length) throw "Two values of the record have the same port";
   },
   inputs: ({ config }) => Object.fromEntries(config.fields.map(field => [key(field), [role("optional", one()), "The value to keep under this name."]])),
   outputs({ config: { fields }, shapes, connected }) {

@@ -15,7 +15,6 @@ pub(in crate::editor) struct Restart(pub Next);
 
 impl EventEmitter<Restart> for Offer {}
 
-#[allow(dead_code)]
 struct Seat(WeakEntity<Offer>);
 
 impl Global for Seat {}
@@ -30,8 +29,7 @@ pub(in crate::editor) struct Offer {
     alone: bool,
 }
 
-#[allow(dead_code)]
-pub fn look(cx: &mut gpui::App) {
+pub(super) fn look(cx: &mut gpui::App) {
     let offer = cx.try_global::<Seat>().and_then(|seat| seat.0.upgrade());
     if let Some(offer) = offer {
         offer.update(cx, |offer, cx| {

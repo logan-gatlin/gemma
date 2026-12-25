@@ -144,8 +144,8 @@ function paintWeights({ text }, view, places, weights) {
   });
 }
 
-export function radar({ field, places, weights, chosen, fault, weightAt, free, hold }) {
-  const { face, ivory, low, grid, formatNumber } = instruments, found = places.filter(Boolean);
+export function radar({ field, places, weights, chosen, weightAt, free, hold }) {
+  const { face, low, grid, formatNumber } = instruments, found = places.filter(Boolean);
   const fit = fitOf(found.length < 2 && field ? [field.center, ...found] : found, field);
   const view = viewOf(hold(fit, old => old.plane === fit.plane && old.half >= fit.need)), section = field && sectionOf(field, view);
   const short = n => formatNumber("default", n).text;
@@ -174,7 +174,6 @@ export function radar({ field, places, weights, chosen, fault, weightAt, free, h
     if (section) paintField(p, field, view, section, weightAt);
     paintBlips(p, view, places, weights, chosen);
     paintWeights(p, view, places, weights);
-    p.note(fault, { color: ivory });
   });
 
   const root = gp.div().sizeFull().relative().child(glass)

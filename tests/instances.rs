@@ -39,11 +39,8 @@ async fn probe(kind: &str, code: &str) -> Value {
         const standard = {{ layout: "Grid", plane: "Wall", turn: "Follow", count: 5, rows: 5, radius: 200, rotation: 0, spacing: [120, 120], position: [0, 0, 0], seed: 0 }};
         const items = places => Array.from({{ length: places.length }}, (_, i) => Object.fromEntries(Object.entries(places.points).map(([name, {{ length, items }}]) =>
             [name, items ? row(readBuffer(places, name), i, length) : readBuffer(places, name)[i]])));
-        const make = values => items(layouts.arrange({{ ...standard, ...values }}).places);
-        const spread = ({{ original, elements, held = "Origin" }}) => {{
-            const made = copies.copied(original, elements, held);
-            return made.fault ?? made.copies;
-        }};
+        const make = values => items(layouts.arrange({{ ...standard, ...values }}));
+        const spread = ({{ original, elements, held = "Origin" }}) => copies.copied(original, elements, held).copies;
         const area = (...points) => ({{ layers: [{{ path: {{ contours: [g.polyline(points, true)] }}, fill: [0, 0, 0, 1] }}] }});
         const knots = ({{ path }}) => g.joined(path).contours[0].knots.map(knot => knot.slice(0, 2));
         const solid = ({{ divisions = 1, shape = "Box", width = 1 }} = {{}}) => surfaceOf(shape, [width, 1, 1], divisions);
@@ -325,9 +322,17 @@ async fn a_layout_without_an_answer_says_why() {
         json!([{"id":"0,0","order":0,"index":0,"position":[0, 0, 0],"rotation":[0, 0, 0]}]);
     assert_eq!(one, expected);
 
+    for (config, told) in [
+        (
+            json!({"count":1001,"rows":1000}),
+            "At most 1,000,000 places",
+        ),
+        (json!({"layout":"Line","spacing":[1e40, 0]}), "too large"),
+    ] {
+        let refused = engine.execute("distribute", &values(config), &Values::new());
+        assert!(refused.unwrap_err().to_string().contains(told), "{told}");
+    }
     for (config, inputs) in [
-        (json!({"count":1001,"rows":1000}), json!({})),
-        (json!({"layout":"Line","spacing":[1e40, 0]}), json!({})),
         (json!({"layout":"Path"}), json!({"guide":null})),
         (json!({}), json!({"count":null})),
         (json!({}), json!({"items":null})),
@@ -377,7 +382,7 @@ async fn scattered_places_cover_a_shape_evenly_and_stand_on_it() {
 async fn near_points_are_joined_once_and_only_within_the_distance() {
     probe("connect", r#"
         const points = make({ layout: "Scatter", guide: solid(), count: 900 }).map(({ position }) => position.map(n => 100 * n)), distance = 7;
-        const { links } = used.connected(points, { mode: "Near", distance, width: 1 }).lines, [one, two, opacity] = ["from", "to", "opacity"].map(name => readBuffer(links, name));
+        const { links } = used.connected(points, { mode: "Near", distance, width: 1 }), [one, two, opacity] = ["from", "to", "opacity"].map(name => readBuffer(links, name));
         const found = new Map();
         for (let i = 0; i < links.length; i++) if (one[i] !== two[i]) {
             const key = min(one[i], two[i]) + "," + max(one[i], two[i]);
@@ -636,13 +641,17 @@ async fn a_copied_mesh_keeps_its_columns_and_takes_a_tint() {
         expect(none.vertices === 0 && Object.keys(none.mesh).length === 6);
         const triangles = n => createMesh({ position: vector(3) }, { position: new Float32Array(9 * n) });
         const many = spread({ original: triangles(200_000), elements: Array(10_000).fill(0) });
-        let trouble = "";
-        try { readBuffer(many, "copy"); } catch (error) { trouble = error; }
-        expect(many.vertices === 6e9 && trouble.includes("2,000,000,000"), trouble);
-        expect(spread({ original: solid(), elements: Array(1_000_001).fill(0) }) === "At most 1,000,000");
-        expect(spread({ original: area(), elements: Array(10_001).fill(0) }) === "At most 10,000");
-        expect(spread({ original: area(), elements: [["A"]] }) === "No position");
-        expect(spread({ original: solid(), elements: [{ position: 0, scale: 1e31 }] }) === "Too large");
+        const refuses = (make, told) => {
+            let trouble = "";
+            try { make(); } catch (error) { trouble = error; }
+            expect(trouble.includes(told), told, trouble);
+        };
+        expect(many.vertices === 6e9);
+        refuses(() => readBuffer(many, "copy"), "2,000,000,000");
+        for (const [original, elements, told] of [
+            [solid(), Array(1_000_001).fill(0), "At most 1,000,000 copies"], [area(), Array(10_001).fill(0), "At most 10,000 copies of a drawing"],
+            [area(), [["A"]], "Some places have no position"], [solid(), [{ position: 0, scale: 1e31 }], "The numbers are too large"],
+        ]) refuses(() => spread({ original, elements }), told);
         "#,
     )
     .await;

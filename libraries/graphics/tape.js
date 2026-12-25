@@ -56,11 +56,10 @@ export function tape({ contours }) {
 
 export function trim(path, { start = 0, end = 1, offset = 0, together = false } = {}) {
   if (together) {
-    const each = path.contours.map(contour => trim({ contours: [contour] }, { start, end, offset }));
-    return each.includes(null) ? null : { contours: each.flatMap(({ contours }) => contours) };
+    return { contours: path.contours.flatMap(contour => trim({ contours: [contour] }, { start, end, offset }).contours) };
   }
   const { length, ring, slice } = tape(path);
-  if (!Number.isFinite(length)) return null;
+  if (!Number.isFinite(length)) throw "The path is too large";
   let from = min(start, end) + offset, to = max(start, end) + offset;
   if (ring ? abs(end - start) >= 1 : from <= 0 && to >= 1 && to > from) return path;
   if (!ring) from = max(0, from), to = min(1, to);

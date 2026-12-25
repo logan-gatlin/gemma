@@ -98,7 +98,7 @@ export default {
   actions: {
     toggle({ config: { picks }, used, data: name }) {
       if (!picks.includes(name)) return { picks: [...picks, name] };
-      if (used.includes(name)) throw `Unplug ${name} first.`;
+      if (used.includes(name)) throw `Unplug ${name} first`;
       return { picks: picks.filter(other => other !== name) };
     },
   },

@@ -34,33 +34,38 @@ const unary = op => Object.hasOwn(singles, op);
 
 const isSound = value => value?.sound !== undefined;
 const both = levels => (...parts) => {
-  const odd = parts.findIndex(part => !isSound(part) && part !== 0), heard = part => isSound(part);
-  if (odd >= 0) return { fault: `${"AB"[odd]} must be a sound` };
-  return { kind: "mix", from: parts.filter(heard), levels: levels.filter((_, i) => heard(parts[i])) };
+  const odd = parts.findIndex(part => !isSound(part) && part !== 0), heard = parts.map(isSound);
+  if (odd >= 0) throw `${"AB"[odd]} must be a sound`;
+  return createSound("mix", { from: parts.filter((_, i) => heard[i]), levels: levels.filter((_, i) => heard[i]) });
 };
-const louder = (a, level) => ({ kind: "mix", from: [a], levels: [level] });
+const louder = (a, level) => createSound("mix", { from: [a], levels: [level] });
 const sounding = {
   Add: both([1, 1]),
   Subtract: both([1, -1]),
-  Multiply: (a, b) => isSound(a) && isSound(b) ? { kind: "product", from: [a, b] } : isSound(a) ? louder(a, b) : louder(b, a),
-  Divide: (a, b) => isSound(b) ? { fault: "B must be a number" } : b === 0 ? { fault: "B must not be 0" } : louder(a, 1 / b),
+  Multiply: (a, b) => isSound(a) && isSound(b) ? createSound("product", { from: [a, b] }) : isSound(a) ? louder(a, b) : louder(b, a),
+  Divide(a, b) {
+    if (isSound(b)) throw "B must be a number";
+    return louder(a, 1 / b);
+  },
   Negate: a => louder(a, -1),
 };
 
 function calculate(op, a, b) {
-  if (a == null || (!unary(op) && b == null)) return { value: null };
-  if (isSound(a) || !unary(op) && isSound(b)) return { value: null, ...sounding[op]?.(a, b) ?? { fault: "Not for a sound" } };
-  const { of, fault } = operations[op], reason = fault?.(a, b);
-  if (reason) return { value: null, fault: reason };
+  if (a === null || !unary(op) && b === null) return null;
+  const { of, fault } = operations[op], heard = isSound(a) || !unary(op) && isSound(b);
+  if (heard && !sounding[op]) throw `${op} needs ${unary(op) ? "a number" : "numbers"}`;
+  const reason = fault?.(a, b);
+  if (reason) throw reason;
+  if (heard) return sounding[op](a, b);
   const value = of(a, b);
-  if (!Number.isFinite(value)) return { value: null, fault: "Too large" };
-  return { value: value === 0 ? 0 : value };
+  if (!Number.isFinite(value)) throw "The result is too large";
+  return value === 0 ? 0 : value;
 }
 
 const width = 212, height = 133, right = width - 12, first = 19, second = first + instruments.jack, rule = 83, total = 108;
 
 function register({ a, b, sign = "", alone, typed, result, fault }) {
-  const { amber, mint, low, dim, heard, ripple } = instruments;
+  const { amber, mint, red, dim, heard, ripple } = instruments;
   const glass = instruments.face(width, height, p => {
     p.well(0, 0, width, height);
     p.line(12, rule, right, rule, dim, 1.4);
@@ -71,7 +76,7 @@ function register({ a, b, sign = "", alone, typed, result, fault }) {
     if (!alone && !typed) show(b, second);
     const caret = sign === "^";
     p.text(12, (alone ? first : second) + (caret ? 11 : 6), sign, amber, caret ? 25 : sign.length > 1 ? 15 : 20, "start");
-    if (fault) p.text(right, total + 5, fault, low, 14, "end", right - 12);
+    if (fault) p.text(right, total + 5, fault, red, 14, "end", right - 12);
     else if (typeof result === "function") wave(result, total, 38, 2);
     else p.number(result, { x: 12, width: right - 12, y: total, size: 28, digits: 10, color: mint });
     const shut = instruments.travel("shutter", alone ? 32 : 0);
@@ -104,18 +109,15 @@ export default {
     const result = kinds.some(kind => kind.every(shape => shape === sound())) ? sound() : may(any()) ? any() : may(sound()) ? union(number(), sound()) : number();
     return { result: [result, "What comes out of the calculation."] };
   },
-  execute({ inputs: { a, b }, config: { op } }) {
-    const { value, kind, from, levels } = calculate(op, a, b);
-    return { result: kind ? createSound(kind, { from, levels }) : value };
-  },
+  execute: ({ inputs: { a, b }, config: { op } }) => ({ result: calculate(op, a, b) }),
   display(context) {
     const { ports, config: { op } } = context, { print, sign = print } = operations[op], a = ports.a.value, b = instruments.sample(context, "b"), alone = unary(op);
-    const { kind, fault } = calculate(op, a, b), wave = value => isSound(value) ? instruments.ripple(value) : () => value;
-    const mixed = kind && (([x, y]) => t => operations[op].of(x(t), y(t)))([wave(a), wave(b)]);
+    const result = context.output("result"), wave = value => isSound(value) ? instruments.ripple(value) : () => value;
+    const mixed = isSound(result) && (([x, y]) => t => operations[op].of(x(t), y(t)))([wave(a), wave(b)]);
     const keys = (label, group) => ({ label, options: Object.keys(group), labels: Object.values(group).map(({ print }) => print) });
     return [
       instruments.mount(register({
-        a, b, sign, alone, typed: !ports.b.connected, result: mixed ?? context.output("result"), fault,
+        a, b, sign, alone, typed: !ports.b.connected, result: mixed || result, fault: result === null && context.error,
       }), { a: first, b: second }, { result: total }),
       ui.select("op", { groups: [keys("A and B", pairs), keys("A only", singles)] }),
     ];

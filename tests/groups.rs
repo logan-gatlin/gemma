@@ -206,7 +206,7 @@ async fn cables_run_through_groups_as_if_they_were_not_there() {
     inside.sort_unstable();
     assert_eq!(inside, ["h", "sum", "twice"]);
 
-    let feeds = running(&grouped).reel("sum").unwrap();
+    let feeds = running(&grouped).feeds("sum").unwrap();
     assert_eq!((feeds.seconds, feeds.sound), (None, false));
     let part = grouped.only(&feeds.nodes);
     let results = engine.compile(&part).unwrap().run().unwrap();

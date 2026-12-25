@@ -20,7 +20,7 @@ use std::{
 
 use futures::channel::mpsc as asynchronous;
 use gemma::{
-    Endpoint, Graph, GraphError, Interfaces, LiveGraph, Node, Routes, Values, Verdict,
+    Endpoint, Graph, GraphError, Interfaces, LiveGraph, Node, Rooms, Routes, Values, Verdict,
     devices::{Devices, POINTER, Wish},
     project::moved,
 };
@@ -48,7 +48,7 @@ use super::{
     windows::Windows,
     workspace::{self, EMPTY, Layout, Revision, Workspace},
 };
-pub(super) use file::{Arrival, Fate, close};
+pub(super) use file::{Arrival, Fate};
 
 #[derive(Default)]
 pub struct Snapshot {
@@ -292,6 +292,7 @@ struct FrameRequest {
     picks: Vec<usize>,
     inspect: Option<Endpoint>,
     faces: Arc<Value>,
+    rooms: Rooms,
 }
 
 enum Job {
@@ -371,7 +372,7 @@ pub struct Edited {
 pub enum Reply {
     Ahead(ahead::Face),
     Disk(u64, workspace::Event),
-    Opened(u64, Result<Option<Arrival>, String>),
+    Opened(u64, Result<Arrival, String>),
     Kinds(Box<Kinds>),
     Canvas(Layout),
     RestoreFailed(String),
@@ -676,7 +677,7 @@ const MAX_PENDING: usize = 4096;
 
 enum Origin {
     Scene(String),
-    File(PathBuf, Option<mpsc::Receiver<Option<bool>>>),
+    File(PathBuf),
 }
 
 type Stage = (Document, Catalog);
@@ -686,7 +687,6 @@ struct Turn {
     paths: Paths,
     revision: Revision,
     clock: Playback,
-    hold: Option<mpsc::Receiver<Option<bool>>>,
     stop: mpsc::Receiver<()>,
     replies: Replies,
 }
@@ -805,7 +805,6 @@ fn run(
     let Turn {
         paths,
         mut clock,
-        hold,
         stop,
         replies,
         ..
@@ -824,16 +823,6 @@ fn run(
         interrupt: doc.live.interrupt_handle(),
     })?;
     watch(&paths, files, stop, &clock.visits, &replies)?;
-    if let Some(hold) = hold {
-        let Ok(plays) = hold.recv() else {
-            return Ok(None);
-        };
-        let (devices, visits) = (clock.devices.take(), clock.visits.clone());
-        let now = Instant::now();
-        clock = plays.map_or_else(|| Playback::opening(now), |_| Playback::new(now));
-        clock.status.running = plays.unwrap_or(true);
-        (clock.devices, clock.visits) = (devices, visits);
-    }
     Ok(serve(doc, catalog, paths, jobs, &replies, clock, painter))
 }
 
@@ -1308,6 +1297,7 @@ fn serve(
             structural_layout = false;
             let playhead = clock.presentation_time(Instant::now());
             doc.live.pick(request.picks);
+            doc.live.show_in(request.rooms);
             doc.faces = request.faces;
             let pending = preview(&mut doc, &request.visible, request.inspect, Some(playhead));
             let status = clock.status.clone();
@@ -1622,6 +1612,7 @@ pub struct Worker {
     pub holds: bool,
     pub picks: Vec<usize>,
     pub faces: Arc<Value>,
+    pub rooms: Rooms,
     dirty: Option<Checks>,
     moved: Option<(PathBuf, PathBuf)>,
     watch: mpsc::Sender<()>,
@@ -1673,7 +1664,7 @@ impl Worker {
         file: PathBuf,
     ) -> (Self, asynchronous::UnboundedReceiver<Reply>) {
         let file = workspace::place(&file).unwrap_or(file);
-        Self::start_with(paths, Origin::File(file, None))
+        Self::start_with(paths, Origin::File(file))
     }
 
     fn start_with(paths: Paths, origin: Origin) -> (Self, asynchronous::UnboundedReceiver<Reply>) {
@@ -1697,14 +1688,13 @@ impl Worker {
         let (replies, events) = asynchronous::unbounded();
         let now = Instant::now();
         let mut lost_project = None;
-        let (mut clock, file, revision, hold) = match origin {
-            Origin::Scene(text) => (Playback::held(now), None, Revision::scene(text), None),
-            Origin::File(path, hold) => {
+        let (mut clock, file, revision) = match origin {
+            Origin::Scene(text) => (Playback::held(now), None, Revision::scene(text)),
+            Origin::File(path) => {
                 let (mut file, revision) = file::File::start(path, paths.root.clone(), &replies);
-                if hold.is_none() {
-                    lost_project = file.find_project(&revision, &mut paths);
-                }
-                (Playback::opening(now), Some(file), revision, hold)
+                lost_project = file.find_project(&revision, &mut paths);
+                paths.root = file.root().to_owned();
+                (Playback::opening(now), Some(file), revision)
             }
         };
         let windows = Windows::new(!cfg!(test) && file.is_some());
@@ -1717,7 +1707,6 @@ impl Worker {
             paths,
             revision: revision.clone(),
             clock,
-            hold,
             stop,
             replies: replies.clone(),
         };
@@ -1755,6 +1744,7 @@ impl Worker {
                 holds: false,
                 picks: Vec::new(),
                 faces: Arc::default(),
+                rooms: None,
                 dirty: None,
                 moved: None,
                 watch,
@@ -2330,6 +2320,7 @@ impl Worker {
             picks: self.picks.clone(),
             inspect,
             faces: self.faces.clone(),
+            rooms: self.rooms.clone(),
         });
         !idle
             || matches!(
@@ -2344,6 +2335,7 @@ impl Worker {
             picks: self.picks.clone(),
             inspect,
             faces: self.faces.clone(),
+            rooms: self.rooms.clone(),
         });
     }
 
@@ -3683,7 +3675,10 @@ mod tests {
         let (mut worker, _early) = Worker::start_with(Paths { root }, Origin::Scene(EMPTY.into()));
         let (folder, paths) = Paths::fixture();
         let file = folder.path().join("workspace.json");
-        let (mut events, kinds) = worker.take(paths, file.clone());
+        let (mut events, kinds) = worker.take(Arrival {
+            file: file.clone(),
+            paths,
+        });
         worker.receive(kinds).unwrap();
         let known = worker.snapshot.graph.nodes.len();
         assert!(worker.starting() && known > 0 && !worker.unsaved());

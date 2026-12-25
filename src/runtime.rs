@@ -1,4 +1,4 @@
-use crate::bun::{Bun, Interrupt, PlanStep, Response};
+use crate::bun::{Bun, Interrupt, PlanStep, Response, Rooms};
 use crate::scripts::{Scripts, embedded_prelude, embedded_ui};
 use std::path::{Path, PathBuf};
 use std::{
@@ -130,7 +130,7 @@ fn taken(answer: Response) -> Result<Option<Picture>, Error> {
 }
 
 #[derive(Debug, Deserialize)]
-pub struct Reel {
+pub struct Feeds {
     pub seconds: Option<f64>,
     pub sound: bool,
     pub nodes: HashSet<String>,
@@ -1152,8 +1152,8 @@ impl LiveGraph {
         taken(found.map_err(Error::Execution)?)
     }
 
-    pub fn reel(&mut self, id: &str) -> Result<Reel, Error> {
-        let found = self.engine.request(json!(["reel", id]));
+    pub fn feeds(&mut self, id: &str) -> Result<Feeds, Error> {
+        let found = self.engine.request(json!(["feeds", id]));
         decode(found.map_err(Error::Execution)?)
     }
 
@@ -1575,6 +1575,10 @@ impl LiveGraph {
 
     pub fn pick(&mut self, items: Vec<usize>) {
         self.engine.runtime.picks = items;
+    }
+
+    pub fn show_in(&mut self, rooms: Rooms) {
+        self.engine.runtime.rooms = rooms;
     }
 
     pub fn prepare_preview(

@@ -1,4 +1,4 @@
-import { array, choice, literal, mesh, plural, ui, union, vector } from "@gemma/core";
+import { array, choice, instruments, literal, mesh, plural, ui, union, vector } from "@gemma/core";
 import { drawing } from "@gemma/graphics";
 import { copied, copiesOf, geometryOf, holds, isMesh } from "./copies.js";
 import { flatScreen, solidScreen } from "./copies-screen.js";
@@ -37,19 +37,19 @@ export default {
   execute({ inputs: { original, places }, config: { held, view }, connected, report }) {
     if (!connected.length) return report(() => portrait([copied(previewBox(), sampleGrid, held).copies], view)), null;
     if (!original || !places) return null;
-    const { copies, fault } = copied(original, places, held);
-    report(() => fault ? { fault } : original.layers ? { original } : portrait([copies].flat().filter(Boolean), view));
-    return { copies: copies ?? null };
+    const { copies } = copied(original, places, held);
+    if (!original.layers) report(() => portrait([copies].flat().filter(Boolean), view));
+    return { copies };
   },
   actions: { look: lookAround },
   display(context) {
     const { config: { held }, ports, report, error } = context, preview = !ports.original.connected && !ports.places.connected;
-    const flat = !!ports.original.shape?.fields?.layers;
+    const flat = !!ports.original.shape?.fields?.layers, [original, places] = [ports.original.value, ports.places.value];
     const told = (key, text) => ui.ports(ui.readout(ports[key].value && text(ports[key].value)), { input: key });
     return [ui.column([
       told("original", kindOf),
       told("places", list => plural(withoutGaps(list).length, isFrames(list) ? "transform" : "place")),
-      ui.ports(flat ? flatScreen(report?.original ? copied(report.original, ports.places.value, held) : report ?? {})
+      ui.ports(flat ? flatScreen(original && places ? instruments.attempt(() => copied(original, places, held)) : {})
         : solidScreen(report, { preview, error }), { output: "copies" }),
       ui.select("held", { options: holds, label: "Held at" }),
     ])];

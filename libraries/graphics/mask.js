@@ -1,11 +1,11 @@
 import { boolean, choice, input, instruments, mediaError, texture, ui } from "@gemma/core";
 import { levels, monitors } from "./monitor.js";
-import { pass } from "./pass.js";
+import { pass, toneOf } from "./pass.js";
 import { channels, laid } from "./pixels.js";
 
 const code = (level, invert) => `${laid}
 fn draw(at: vec2f) -> vec4f {
-  let mask = laid(image1, at);
+  let c = laid(image1, at);
   let level = saturate(${level});
   return textureLoad(image0, vec2i(at), 0) * ${invert ? "(1 - level)" : "level"};
 }`;
@@ -29,8 +29,7 @@ export default {
   execute({ inputs: { image, mask, invert }, config: { channel }, connected }) {
     if (image === null || !connected.includes("mask")) return { image };
     if (mask === null || invert === null) return null;
-    const { width, height } = image.texture, colors = mask.texture.format.startsWith("rgba");
-    const level = colors ? channel === "Alpha" ? "mask.a" : "brightnessOf(mask)" : "mask.x";
+    const { width, height } = image.texture, level = toneOf(mask, channel === "Alpha" ? "c.a" : undefined);
     return { image: pass({ width, height, images: [image, mask], code: code(level, invert), settings: { size: [width, height] } }) };
   },
   display(context) {

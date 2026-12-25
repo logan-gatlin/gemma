@@ -12,12 +12,6 @@ const example = { contours: [polygon({ width: 255, height: 255, sides: 6, corner
 const solids = kept(extrude, 2);
 const shown = divisions => min(stepsOf(divisions) ?? 16, 16);
 
-function faultOf(path, section) {
-  if (!path) return "Too large";
-  if (section.box) return null;
-  return path.contours.some(contour => contour.closed) ? "The area is 0" : "The path is open";
-}
-
 function reachOf([, , width, height], depth) {
   const flat = 0.55 * hypot(width, height), whole = hypot(width, height, depth) / 2;
   return flat * 1.5 ** max(0, ceil(log(whole / flat) / log(1.5) - 1e-9));
@@ -76,7 +70,8 @@ export default {
   validate: { view: angles },
   execute({ inputs }) {
     if (Object.values(inputs).includes(null)) return null;
-    const { path, depth, curveSteps } = inputs;
+    const { path, depth, curveSteps } = inputs, { contours } = path;
+    if (contours.length && !contours.some(contour => contour.closed)) throw "The path is open";
     return { mesh: solids(sections(path, stepsOf(curveSteps)), max(0, depth)) };
   },
   actions: { look: lookAround, pullBack: pull(-1), pullFront: pull(1) },
@@ -85,7 +80,7 @@ export default {
     const given = preview ? example : ports.path.value, path = given && fits(given) ? given : null;
     const depth = instruments.sample(context, "depth");
     const drawn = path && sections(path, shown(instruments.sample(context, "curveSteps")));
-    const note = given && depth !== null ? faultOf(path, drawn) : "—";
+    const note = !path || depth === null ? "—" : drawn.box ? null : "The area is 0";
     const need = !note && reachOf(drawn.box, max(depth, config.depth)), deep = max(0, depth);
     const look = need && lookAt(config.view, drawn.box, instruments.travel("reach", context.hold(need, reach => reach >= need)));
     const ruler = look && caliper(look, drawn.box, deep);

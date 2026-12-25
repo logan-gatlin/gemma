@@ -888,16 +888,16 @@ async fn every_picture_fits_every_picture_port_and_reads_in_every_format() {
     assert_eq!(
         live.results()["read"]["text"],
         json!([
-            "255,128,0,51 1,0.216,0,0.2 19 0.073 1,0.216",
-            "255,137,0,255 2,0.25,-1,1 136 0.532 2,0.25",
+            "255,128,0,51 1,0.216,0,0.2 33 0.128 1,0.216",
+            "255,137,0,255 2,0.25,-1,1 193 0.756 2,0.25",
             "124,124,124,255 0.2,0.2,0.2,1 51 0.2 0.2,0.2",
             "137,137,137,255 0.25,0.25,0.25,1 64 0.25 0.25,0.25",
-            "137,0,0,255 0.25,-3,0,1 0 -2.092 0.25,-3",
+            "137,0,0,255 0.25,-3,0,1 255 3.01 0.25,-3",
         ])
     );
     let frame = look(&mut live, &["read".into()], None);
     let card = frame.displays["read"].to_string();
-    assert!(card.contains("255,128,0,51 19"), "{card}");
+    assert!(card.contains("255,128,0,51 33"), "{card}");
 }
 
 #[tokio::test]
@@ -2382,7 +2382,7 @@ async fn a_text_can_have_any_line_break() {
 }
 
 #[tokio::test]
-async fn trig_is_exact_at_quarter_turns_and_empty_at_poles() {
+async fn trig_is_exact_at_quarter_turns_and_tells_that_a_pole_has_no_value() {
     let mut engine = Engine::new().unwrap();
     engine.register("trig", library_node("trig")).await.unwrap();
     let root = 3_f64.sqrt();
@@ -2394,95 +2394,102 @@ async fn trig_is_exact_at_quarter_turns_and_empty_at_poles() {
         let config = Values::from([("op".into(), json!(name))]);
         let mut sample = |value: f64| {
             let inputs = Values::from([("angle".into(), json!(value))]);
-            engine.execute("trig", &config, &inputs).unwrap()["result"].as_f64()
+            let outputs = engine.execute("trig", &config, &inputs);
+            let result = outputs.map(|outputs| outputs["result"].as_f64().unwrap());
+            result.map_err(|error| error.to_string())
         };
         assert!((sample(30.).unwrap() - at_thirty).abs() < 1e-12, "{name}");
         for n in -4_i32..=5 {
-            let expected = quadrants[n.rem_euclid(4) as usize];
+            let pole = format!("{name} has no value at {}°", 90 * n);
+            let expected = quadrants[n.rem_euclid(4) as usize].ok_or(pole);
             assert_eq!(sample(90. * n as f64), expected, "{name} at {n}");
         }
     }
 }
 
 #[tokio::test]
-async fn math_takes_one_or_two_operands_and_has_no_result_outside_its_domain() {
+async fn math_takes_one_or_two_operands_and_tells_why_there_is_no_result() {
     let mut engine = Engine::new().unwrap();
     engine.register("math", library_node("math")).await.unwrap();
     let mut run = |op: Option<&str>, a: Value, b: Value| {
         let config = Values::from_iter(op.map(|op| ("op".into(), json!(op))));
         let mut inputs = Values::from([("a".into(), a), ("b".into(), b)]);
         inputs.retain(|_, value| !value.is_null());
-        let value = engine.execute("math", &config, &inputs).unwrap()["result"].clone();
-        assert!(value.as_f64() != Some(0.) || value.as_f64().unwrap().is_sign_positive());
-        value.as_f64()
+        let outputs = engine.execute("math", &config, &inputs);
+        let value = outputs.map_err(|error| error.to_string())?["result"].as_f64();
+        assert!(value != Some(0.) || value.unwrap().is_sign_positive());
+        Ok(value)
     };
-    assert_eq!(run(None, json!(2), json!(3)), Some(5.));
+    let outcome = |expected: Result<f64, &str>| expected.map(Some).map_err(String::from);
+    let (huge, zero) = ("The result is too large", "B must not be 0");
+    assert_eq!(run(None, json!(2), json!(3)), Ok(Some(5.)));
     for (op, a, b, expected) in [
-        ("Add", 1e308, 1e308, None),
-        ("Subtract", 2., 5., Some(-3.)),
-        ("Subtract", 5., 2., Some(3.)),
-        ("Multiply", -0.5, 4., Some(-2.)),
-        ("Multiply", -1., 0., Some(0.)),
-        ("Divide", 1., 4., Some(0.25)),
-        ("Divide", 4., 1., Some(4.)),
-        ("Divide", 0., 5., Some(0.)),
-        ("Divide", 5., 0., None),
-        ("Divide", 0., 0., None),
-        ("Divide", 1e200, 1e-200, None),
-        ("Power", 2., 10., Some(1024.)),
-        ("Power", 10., 2., Some(100.)),
-        ("Power", 0., 0., Some(1.)),
-        ("Power", 0., -1., None),
-        ("Power", 4., 0.5, Some(2.)),
-        ("Power", -2., 3., Some(-8.)),
-        ("Power", -8., 1. / 3., None),
-        ("Power", 10., 400., None),
-        ("Power", 10., -400., Some(0.)),
-        ("Min", -2., 3., Some(-2.)),
-        ("Max", -2., 3., Some(3.)),
-        ("Mod", 0., 8., Some(0.)),
-        ("Mod", 8., 8., Some(0.)),
-        ("Mod", 9., 8., Some(1.)),
-        ("Mod", -1., 3., Some(2.)),
-        ("Mod", 50., 1., Some(0.)),
-        ("Mod", -0.25, 3., Some(2.75)),
-        ("Mod", 9007199254740991., 9007199254740990., Some(1.)),
-        ("Mod", 1e200, 2e200, Some(1e200)),
-        ("Mod", 1e-200, 2., Some(1e-200)),
-        ("Mod", -1e-200, 2., Some(0.)),
-        ("Mod", 5.5, 2.5, Some(0.5)),
-        ("Mod", 1., -3., Some(-2.)),
-        ("Mod", -1., -3., Some(-1.)),
-        ("Mod", 6., -3., Some(0.)),
-        ("Mod", 1., 0., None),
+        ("Add", 1e308, 1e308, Err(huge)),
+        ("Subtract", 2., 5., Ok(-3.)),
+        ("Subtract", 5., 2., Ok(3.)),
+        ("Multiply", -0.5, 4., Ok(-2.)),
+        ("Multiply", -1., 0., Ok(0.)),
+        ("Divide", 1., 4., Ok(0.25)),
+        ("Divide", 4., 1., Ok(4.)),
+        ("Divide", 0., 5., Ok(0.)),
+        ("Divide", 5., 0., Err(zero)),
+        ("Divide", 0., 0., Err(zero)),
+        ("Divide", 1e200, 1e-200, Err(huge)),
+        ("Power", 2., 10., Ok(1024.)),
+        ("Power", 10., 2., Ok(100.)),
+        ("Power", 0., 0., Ok(1.)),
+        ("Power", 0., -1., Err("A must not be 0")),
+        ("Power", 4., 0.5, Ok(2.)),
+        ("Power", -2., 3., Ok(-8.)),
+        ("Power", -8., 1. / 3., Err("B must be whole")),
+        ("Power", 10., 400., Err(huge)),
+        ("Power", 10., -400., Ok(0.)),
+        ("Min", -2., 3., Ok(-2.)),
+        ("Max", -2., 3., Ok(3.)),
+        ("Mod", 0., 8., Ok(0.)),
+        ("Mod", 8., 8., Ok(0.)),
+        ("Mod", 9., 8., Ok(1.)),
+        ("Mod", -1., 3., Ok(2.)),
+        ("Mod", 50., 1., Ok(0.)),
+        ("Mod", -0.25, 3., Ok(2.75)),
+        ("Mod", 9007199254740991., 9007199254740990., Ok(1.)),
+        ("Mod", 1e200, 2e200, Ok(1e200)),
+        ("Mod", 1e-200, 2., Ok(1e-200)),
+        ("Mod", -1e-200, 2., Ok(0.)),
+        ("Mod", 5.5, 2.5, Ok(0.5)),
+        ("Mod", 1., -3., Ok(-2.)),
+        ("Mod", -1., -3., Ok(-1.)),
+        ("Mod", 6., -3., Ok(0.)),
+        ("Mod", 1., 0., Err(zero)),
     ] {
-        assert_eq!(run(Some(op), json!(a), json!(b)), expected, "{a} {op} {b}");
-        assert_eq!(run(Some(op), Value::Null, json!(b)), None, "null {op} {b}");
+        let found = run(Some(op), json!(a), json!(b));
+        assert_eq!(found, outcome(expected), "{a} {op} {b}");
+        assert_eq!(run(Some(op), Value::Null, json!(b)), Ok(None), "{op} {b}");
     }
     for (op, a, expected) in [
-        ("Negate", 3., Some(-3.)),
-        ("Negate", 0., Some(0.)),
-        ("Abs", -3.5, Some(3.5)),
-        ("Floor", -2.5, Some(-3.)),
-        ("Ceil", 2.1, Some(3.)),
-        ("Ceil", -0.5, Some(0.)),
-        ("Round", 2.5, Some(3.)),
-        ("Round", -2.5, Some(-2.)),
-        ("Round", -0.4, Some(0.)),
-        ("Round", 0.49999999999999994, Some(0.)),
-        ("Root", 2.25, Some(1.5)),
-        ("Root", 0., Some(0.)),
-        ("Root", -1., None),
-        ("Exp", 0., Some(1.)),
-        ("Exp", 1000., None),
-        ("Ln", 1., Some(0.)),
-        ("Ln", 0., None),
-        ("Ln", -1., None),
+        ("Negate", 3., Ok(-3.)),
+        ("Negate", 0., Ok(0.)),
+        ("Abs", -3.5, Ok(3.5)),
+        ("Floor", -2.5, Ok(-3.)),
+        ("Ceil", 2.1, Ok(3.)),
+        ("Ceil", -0.5, Ok(0.)),
+        ("Round", 2.5, Ok(3.)),
+        ("Round", -2.5, Ok(-2.)),
+        ("Round", -0.4, Ok(0.)),
+        ("Round", 0.49999999999999994, Ok(0.)),
+        ("Root", 2.25, Ok(1.5)),
+        ("Root", 0., Ok(0.)),
+        ("Root", -1., Err("A must be 0 or more")),
+        ("Exp", 0., Ok(1.)),
+        ("Exp", 1000., Err(huge)),
+        ("Ln", 1., Ok(0.)),
+        ("Ln", 0., Err("A must be above 0")),
+        ("Ln", -1., Err("A must be above 0")),
     ] {
         for b in [Value::Null, json!(0), json!(7)] {
-            assert_eq!(run(Some(op), json!(a), b), expected, "{op} {a}");
+            assert_eq!(run(Some(op), json!(a), b), outcome(expected), "{op} {a}");
         }
-        assert_eq!(run(Some(op), Value::Null, json!(7)), None, "{op} null");
+        assert_eq!(run(Some(op), Value::Null, json!(7)), Ok(None), "{op} null");
     }
     for op in [json!("cosh"), json!("toString"), Value::Null] {
         let config = Values::from([("op".into(), op)]);

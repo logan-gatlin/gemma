@@ -27,9 +27,9 @@ mod plugs;
 mod profiling;
 mod project_preview;
 mod projects;
-mod reel;
 #[cfg(test)]
 mod samples;
+mod shoot;
 mod sources;
 mod speaker;
 mod stash;
@@ -65,8 +65,6 @@ use std::{
     sync::Arc,
 };
 pub use tabs::Tabs;
-#[allow(unused_imports)]
-pub use view::offer::look;
 pub use worker::play;
 use worker::{Edit, Edited, Reply, Snapshot, Worker};
 
@@ -426,8 +424,8 @@ pub struct Editor {
     haul: Option<view::Haul>,
     inspector: Option<String>,
     film: Option<film::Film>,
-    wanted: Option<reel::Order>,
-    reel: Option<reel::Reel>,
+    wanted: Option<shoot::Order>,
+    shoot: Option<shoot::Shoot>,
     album: project_preview::Camera,
     faces: Arc<view::Faces>,
     hidden: bool,
@@ -519,6 +517,14 @@ impl Editor {
             while let Some(reply) = events.next().await {
                 match this
                     .update_in(cx, |editor, window, cx| {
+                        let reply = match reply {
+                            Reply::Opened(number, result) => {
+                                cx.notify();
+                                let arrival = editor.files.arrive(number, result)?;
+                                return Some((editor.turn_to(arrival, window, cx), editor.worker.forward()));
+                            }
+                            reply => reply,
+                        };
                         let _span = gemma::profiler::span("main thread: reply");
                         let setting = matches!(&reply,
                             Reply::Edited(Edited { checked, error: None, layout: None, .. }) if !checked.is_empty()
@@ -530,10 +536,9 @@ impl Editor {
                         if editor.files.running.is_none() {
                             editor.worker.sleep();
                         }
-                        let arrival = editor.advance_files(cx);
+                        editor.advance_files(cx);
                         editor.answer_rename(cx);
-                        arrival
-                            .map(|arrival| (editor.turn_to(arrival, window, cx), editor.worker.forward()))
+                        None
                     }) {
                     Ok(None) => (),
                     Ok(Some((next, forward))) => {
@@ -615,7 +620,7 @@ impl Editor {
             inspector: None,
             film: None,
             wanted: None,
-            reel: None,
+            shoot: None,
             album: Default::default(),
             faces: Default::default(),
             hidden: false,
@@ -699,11 +704,6 @@ impl Editor {
             let _ = self.worker.receive(reply);
             return Change::Nothing;
         }
-        if let Reply::Opened(number, result) = reply {
-            self.files.arrive(&self.worker, number, result);
-            cx.notify();
-            return Change::Nothing;
-        }
         if let Reply::Kinds(kinds) = reply {
             return self.sketch(*kinds, cx);
         }
@@ -719,7 +719,6 @@ impl Editor {
         if let Reply::Sent(controls) = reply {
             return self.flash(controls, cx);
         }
-        self.files.hear(&reply);
         if matches!(reply, Reply::SourcesChanged(_)) {
             self.authoring.follow_files(cx);
         }
@@ -1829,7 +1828,7 @@ impl Editor {
         } else if self.drag.is_some() {
             self.escape(cx);
         } else if self.plated() {
-            let whose = self.control_at(e.position);
+            let whose = self.spot_at(e.position);
             self.open_slab_menu(whose, e.position, window, cx);
         } else {
             let end = match self.node_at(self.camera.unproject(e.position)) {

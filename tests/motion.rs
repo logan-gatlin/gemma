@@ -177,7 +177,6 @@ async fn a_stagger_handles_empty_and_unusual_settings() {
         inputs[key] = Value::Null;
         assert_eq!(run(json!({}), inputs), json!([null, total]), "{key}");
     }
-    assert_eq!(run(json!({"delay":1e308}), row(5)), json!([null, null]));
     for delay in [0.1, 0.7, 33.3, 1e-9] {
         for duration in [0.1, 0.3, 16.7] {
             let settings = json!({"delay":delay,"duration":duration});
@@ -185,6 +184,32 @@ async fn a_stagger_handles_empty_and_unusual_settings() {
             inputs["time"] = run(settings.clone(), inputs.clone())[1].clone();
             assert_eq!(run(settings, inputs)[0], json!([1, 1, 1, 1, 1, 1, 1]));
         }
+    }
+    for (config, list, told) in [
+        (json!({"delay":1e308}), json!([1, 1, 1]), "too large"),
+        (
+            json!({"by":"Distance"}),
+            json!([[1, 2], "A"]),
+            "no position",
+        ),
+        (
+            json!({"by":"Distance"}),
+            json!([[1, 2, 3, 4]]),
+            "no position",
+        ),
+        (
+            json!({"by":"Distance"}),
+            json!([{"position":null}]),
+            "no position",
+        ),
+        (
+            json!({"by":"Order"}),
+            json!([{"order":1}, {"size":1}]),
+            "no order",
+        ),
+    ] {
+        let refused = engine.execute("stagger", &values(config), &values(json!({"list":list})));
+        assert!(refused.unwrap_err().to_string().contains(told), "{list}");
     }
 }
 
@@ -249,14 +274,6 @@ async fn distance_uses_points_numbers_and_records_and_order_can_group() {
     let by_order = |elapsed: u32| json!({"by":"Order","time":elapsed});
     assert_eq!(run(by_order(150), words).0, json!([1, 1, 0.5, 0.5, 0]));
     assert_eq!(run(by_order(150), json!([9, 9, 9])).0, json!([1, 0.5, 0]));
-    for (config, elements) in [
-        (json!({}), json!([[1, 2], "A"])),
-        (json!({}), json!([[1, 2, 3, 4]])),
-        (json!({}), json!([{"position":null}])),
-        (json!({"by":"Order"}), json!([{"order":1}, {"size":1}])),
-    ] {
-        assert_eq!(run(config, elements), (Value::Null, Value::Null));
-    }
 }
 
 #[tokio::test]

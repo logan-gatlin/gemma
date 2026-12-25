@@ -1511,7 +1511,7 @@ async fn a_picture_with_too_many_pixels_is_refused_in_words() {
     };
     assert_eq!(error([64, 36]), "");
     let found = error([7681, 4320]);
-    assert!(found.contains("The picture is too large."), "{found}");
+    assert!(found.contains("The picture is too large"), "{found}");
     assert_eq!(error([64, 36]), "");
 }
 

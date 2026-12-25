@@ -81,7 +81,7 @@ async fn parse_reads_each_form_and_names_the_line_that_is_wrong() {
             "Line 2: the quote \" that opens here is never closed.",
         ),
         ("<a>\n<b></a>", "Line 2: </a> closes the <b> of line 2."),
-        ("Hello", "This text is neither JSON nor CSV nor XML."),
+        ("Hello", "This text is neither JSON nor CSV nor XML"),
     ] {
         let error = read(&mut engine, "parse", "text", json!(text), json!({})).unwrap_err();
         assert!(error.contains(sentence), "{text}: {error}");

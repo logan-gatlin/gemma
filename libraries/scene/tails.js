@@ -1,9 +1,9 @@
-import { createPoints, number, vector } from "@gemma/core";
+import { atMost, createPoints, number, vector } from "@gemma/core";
 import { columnOf, computeColumns } from "@gemma/graphics/pass.js";
 import { onlyDots, tableOf, told } from "./dots.js";
 import { numbersOf } from "./moved.js";
 import { bindings } from "./on-card.js";
-import { faultOf, placesOf } from "./places.js";
+import { placesOf, usable } from "./places.js";
 
 const { ceil, log2, max, min } = Math, group = 256, most = 500_000, none = new Float32Array(8), wide = 5;
 const copy = { position: vector(3), scale: number(), color: vector(4), opacity: number() };
@@ -145,9 +145,8 @@ function boxesOf(old, given, table, tick, span) {
 }
 
 export function trailed(elements, state, { span, width, ticks }) {
-  const given = Array.isArray(elements) ? placesOf(elements) : onlyDots(elements), { length: live } = given;
-  const fault = faultOf(given) ?? (live > most ? `At most ${most.toLocaleString("en")} points` : undefined);
-  if (fault) return { fault, state: bare };
+  const given = usable(Array.isArray(elements) ? placesOf(elements) : onlyDots(elements)), { length: live } = given;
+  atMost(live, most, "points");
   const table = tableOf(given), tick = state.tick + ticks, { count, rows, names } = follow(state, namesOf(elements.points ? elements : given), tick, span);
   if (!count) return { state: { ...bare, tick }, lines: { points: createPoints(copy, { position: [], scale: [], color: [], opacity: [] }, 0), links: createPoints({ from: number(), to: number() }, { from: [], to: [] }, 0), width } };
   const { each, step } = layout(count, span), phase = (tick + step - 1) % step + 1, { past, looks } = state, groups = ceil(count / group);

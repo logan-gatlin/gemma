@@ -218,24 +218,25 @@ function tallOf(widget) {
   return type === "row" ? Math.max(0, ...children.map(tallOf)) : type === "textEditor" ? Infinity : height ?? fieldSize.height;
 }
 function alone(widget, { label, room }, narrow, context) {
-  const { width, ...own } = bare(widget), inside = panes.has(own.type);
+  const { width, ...own } = bare(widget), inside = panes.has(own.type) && !own.sign;
   if (inside || own.type === "textEditor") return { widget: inside ? fit({ ...own, label }, room, context) : { ...own, label }, left: 0, named: true };
   const left = label && room >= fieldSize.width && tallOf(own) <= 34 ? Math.max(84, Math.ceil(wordWidth(label)) + 12) : 0, rest = room - left;
+  const free = widget => widget.sign ? { ...widget, label: "" } : widget;
   const slim = left && narrower(rest, () => {
     const slim = narrow();
-    return slim && fit(bare(slim), rest, context);
+    return slim && fit(free(bare(slim)), rest, context);
   });
   if (slim && spanOf(slim) <= rest) return { widget: slim, left, named: true };
-  return { widget: fit(bare(widget), room, context), left: 0, named: !label };
+  return { widget: fit(free(bare(widget)), room, context), left: 0, named: !label };
 }
 
-function partsOf(widgets, { config, labels, groups, words }) {
+function partsOf(widgets, { config, labels, groups, words, several, out }) {
   const parts = [], known = new Map();
   const add = (widget, path, ends) => {
     const found = { input: new Set(), binding: new Set(), action: new Set(), output: new Set() };
     const mark = (kind, key) => typeof key === "string" && key && found[kind].add(key);
     const end = ({ input, output }) => { mark("input", input); mark("output", output); };
-    const act = action => { mark("binding", action?.binding ?? action?.data?.binding); if (action?.type === "action") mark("action", action.name); };
+    const act = action => { if (action?.type === "learn") return mark("action", "learn"); mark("binding", action?.binding ?? action?.data?.binding); if (action?.type === "action") mark("action", action.name); };
     const element = ({ anchors = [], press, drag, edit, children = [] }) => {
       anchors.forEach(end);
       [press, drag, edit].forEach(act);
@@ -258,16 +259,23 @@ function partsOf(widgets, { config, labels, groups, words }) {
     const times = (known.get(key) ?? 0) + 1;
     known.set(key, times);
     const print = () => {
-      if (settings.size > 1 || !settings.size && found.input.size > 1) return;
+      if (settings.size > 1) return;
       if (own.label) return own.label;
+      if (found.action.has("learn")) return "";
+      if (pane && input === undefined && binding !== undefined && !Object.hasOwn(labels, binding)) return "";
+      if (output !== undefined && !(settings.size && (pane || input !== undefined))) return found.output.size === 1 && (pane || several) ? out(output) : undefined;
+      if (!settings.size && found.input.size > 1) return;
       if (about !== undefined) return labels[about] ?? words(about);
-      return pane && output !== undefined ? words(output) : action === undefined ? undefined : "";
+      return action === undefined ? undefined : "";
     };
     parts.push(given({ key: times > 1 ? key + "#" + times : key, path, name: print() }));
   };
+  const fed = ends => ends.some(({ input }) => input), strip = child => child.type === "ports" && fed(child.ends);
   const split = (widget, path, ends) => {
-    if (widget.type === "ports") split(widget.widget, path, [...ends, ...widget.ends]);
-    else if (widget.type === "column" && !ends.some(({ input }) => input)) widget.children.forEach((child, i) => split(child, [...path, i], []));
+    const { type, gap, children } = widget;
+    const apart = type === "column" ? gap !== spacing.joined || children.every(strip) : type === "row" && gap === spacing.section;
+    if (type === "ports") split(widget.widget, path, [...ends, ...widget.ends]);
+    else if (apart && !fed(ends)) children.forEach((child, i) => split(child, [...path, i], []));
     else add(widget, path, ends);
   };
   widgets.forEach((widget, i) => split(widget, [i], []));

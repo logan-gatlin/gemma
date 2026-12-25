@@ -298,11 +298,10 @@ fn a_node_of_a_project_uses_the_layouts_of_the_scene_library() {
         const ring = { layout: "Ring", count: 4, radius: 2, rotation: 90, position: [0, 0, 0], plane: "Wall", turn: "Follow" };
         export default {
             inputs: { elements: array(element) },
-            outputs: { names: array(string()), first: array(number()), fault: string() },
+            outputs: { names: array(string()), first: array(number()) },
             execute: ({ inputs }) => ({
                 names: inputs.elements.map(({ id }) => id),
-                first: vectorsOf(arrange(ring).places, "position")[0],
-                fault: arrange({ ...ring, count: 2e6 }).fault,
+                first: vectorsOf(arrange(ring), "position")[0],
             }),
         };"#,
     );
@@ -321,7 +320,6 @@ fn a_node_of_a_project_uses_the_layouts_of_the_scene_library() {
         json!(["0,0", "1,0", "0,1", "1,1"])
     );
     assert_eq!(values["names"]["first"], json!([0, 2, 0]));
-    assert_eq!(values["names"]["fault"], "At most 1,000,000");
 }
 
 #[test]

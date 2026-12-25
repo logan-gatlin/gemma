@@ -6,7 +6,7 @@ import { numbersOf, originOf } from "./moved.js";
 import { facing } from "./recipe.js";
 import { sections } from "./solids.js";
 import { once } from "./surface.js";
-import { fits } from "./trace.js";
+import { fitting } from "./trace.js";
 
 const { ceil, hypot, max, sqrt } = Math, curved = 16;
 
@@ -103,7 +103,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
 
 export function scatter(guide, { count, seed, laid, follow }) {
   const solids = solidsOf(guide);
-  if (!solids && !areasOf(guide).every(fits)) return { fault: "Too large" };
+  if (!solids) areasOf(guide).forEach(fitting);
   const corners = cornersOf(guide.mesh ? originOf(guide) : guide), { length, spots } = picked(corners, count, seed);
   if (solids && length) return { length, ...computeColumns({
     code: standing, groups: ceil(length / group), numbers: Float32Array.of(length, follow, laid, 0),

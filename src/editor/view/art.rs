@@ -1,7 +1,7 @@
 use super::{
     palette::{
-        CARDBOARD, CREAM, DUSK, GREEN, INK, PINK, RED, ROYAL, SHADE, SKY, VIOLET, YELLOW, blend,
-        ink,
+        CARDBOARD, CREAM, DUSK, GREEN, INK, ORANGE, PINK, RED, ROYAL, SHADE, SKY, VIOLET, YELLOW,
+        blend, ink,
     },
     *,
 };
@@ -258,6 +258,12 @@ pub(super) enum Art {
     Panel,
     Off,
     Canvas,
+    Gem,
+    Card,
+    Move,
+    Bigger,
+    Smaller,
+    Tidy,
 }
 
 impl Art {
@@ -283,6 +289,23 @@ impl Art {
                 );
                 on.disc(INK, (50., 38.), 7.);
             }
+            Self::Gem => on.turned(-6. * h, (50., 78.), |on| {
+                let rim = [12., 37., 63., 88.].map(|x| (x, 40.));
+                let [left, middle, right] = [31., 50., 69.].map(|x| (x, 18.));
+                let tip = (50., 80.);
+                for (color, cut) in [
+                    (VIOLET, [left, rim[0], rim[1]]),
+                    (SKY, [left, middle, rim[1]]),
+                    (PINK, [middle, rim[1], rim[2]]),
+                    (YELLOW, [middle, right, rim[2]]),
+                    (ORANGE, [right, rim[2], rim[3]]),
+                    (ROYAL, [rim[0], rim[1], tip]),
+                    (GREEN, [rim[1], rim[2], tip]),
+                    (RED, [rim[2], rim[3], tip]),
+                ] {
+                    on.shape(color, cut);
+                }
+            }),
             Self::Insert => {
                 on.bar(INK, [12., 42., 76., 8.], 0.);
                 on.bar(ROYAL, [31. - h, 27. - h, 38. + 2. * h, 38. + 2. * h], 6.);
@@ -754,6 +777,57 @@ impl Art {
                 on.moved(3. * h, 2. * h, |on| {
                     on.bar(RED, [53., 48., 34., 30.], 5.);
                     on.disc(CREAM, (70., 63.), 8.);
+                });
+            }
+            Self::Card => {
+                let y = -3. * h;
+                on.bar(INK, [16., 14. + y, 68., 62.], 9.);
+                on.bar(CREAM, [22., 30. + y, 56., 40.], 4.);
+                on.disc(RED, (28., 22. + y), 5.);
+                on.disc(ROYAL, (40., 50. + y), 10.);
+                on.bar(ORANGE, [56., 43. + y, 16., 14.], 2.);
+            }
+            Self::Move => {
+                for (color, turn) in [(RED, 0.), (ROYAL, 90.), (RED, 180.), (ROYAL, 270.)] {
+                    on.turned(turn, (50., 46.), |on| {
+                        let y = -5. * h;
+                        on.shape(color, [(50., 6. + y), (65., 24. + y), (35., 24. + y)]);
+                    });
+                }
+                on.disc(INK, (50., 46.), 13.);
+            }
+            Self::Bigger => {
+                on.disc(CREAM, (50., 46.), 25. + 8. * h);
+                let far = 4. * h;
+                on.shape(
+                    RED,
+                    [(78., 14.), (84., 42.), (56., 14.)].map(|(x, y)| (x + far, y - far)),
+                );
+                on.shape(
+                    RED,
+                    [(22., 78.), (16., 50.), (44., 78.)].map(|(x, y)| (x - far, y + far)),
+                );
+            }
+            Self::Smaller => {
+                on.disc(CREAM, (50., 46.), 16. - 4. * h);
+                let near = 4. * h;
+                let shapes = [
+                    [(60., 36.), (60., 12.), (84., 36.)].map(|(x, y)| (x - near, y + near)),
+                    [(40., 56.), (40., 80.), (16., 56.)].map(|(x, y)| (x + near, y - near)),
+                ];
+                for shape in shapes {
+                    on.shape(ROYAL, shape);
+                }
+            }
+            Self::Tidy => {
+                on.bar(ROYAL, [18., 14., 29., 29.], 4.);
+                on.bar(CREAM, [53., 14., 29., 29.], 4.);
+                on.bar(YELLOW, [18., 49., 29., 29.], 4.);
+                let off = 1. - h;
+                on.moved(5. * off, 5. * off, |on| {
+                    on.turned(18. * off, (67.5, 63.5), |on| {
+                        on.bar(RED, [53., 49., 29., 29.], 4.)
+                    });
                 });
             }
             Self::Screen => {

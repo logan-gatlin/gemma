@@ -2,7 +2,7 @@ import { array, choice, color, gp, input, instruments, literal, number, role, te
 import { pin } from "./board.js";
 import { pass } from "./pass.js";
 import { pixels, widest } from "./resample.js";
-import { drop, grabbed, ramp } from "./stops.js";
+import { drop, grabbed, ink, inked, ramp, ramped } from "./stops.js";
 
 const { abs, atan2, cos, max, min, PI, sin } = Math, { minus } = vectors, degrees = 180 / PI;
 const shapes = ["Linear", "Radial", "Angular", "Corners"], corners = ["Top left", "Top right", "Bottom right", "Bottom left"];
@@ -12,26 +12,16 @@ const along = {
   Radial: "length(p) / settings.long",
   Angular: "fract(atan2(dot(p, vec2f(-settings.way.y, settings.way.x)), dot(p, settings.way)) / 6.2831853)",
 };
-const ink = "fn ink(c: vec4f) -> vec4f { return c.a * vec4f(linearRGB(c.rgb / max(c.a, 1e-5)), 1); }\n";
 const code = (shape, count) => shape === "Corners" ? ink + `fn draw(at: vec2f) -> vec4f {
   let part = at / settings.size;
   return ink(mix(mix(settings.colors[0], settings.colors[1], part.x), mix(settings.colors[3], settings.colors[2], part.x), part.y));
-}` : ink + `fn ramp(t: f32, pixel: f32) -> vec4f {
-  var color = settings.colors[0];
-  for (var i = 1; i < ${count}; i++) {
-    let ends = vec2f(settings.stops[i - 1].x, settings.stops[i].x);
-    let gap = max(ends.y - ends.x, pixel);
-    color = mix(color, settings.colors[i], saturate((t - 0.5 * (ends.x + ends.y - gap)) / gap));
-  }
-  return color;
-}
-fn draw(at: vec2f) -> vec4f {
+}` : ramped(count) + `fn draw(at: vec2f) -> vec4f {
   let p = vec2f(1, -1) * (at - 0.5 * settings.size) - settings.position;
   let t = ${along[shape]};
 ${shape === "Angular" ? `  let round = 6.2831853 * length(p);
   let seam = 0.5 + round * select(1.0 - t, t, t < 0.5);
   let color = ramp(t, 1.0 / max(round, 1e-6));
-  return ink(select(mix(ramp(0.0, 1e-6), color, saturate(seam)), mix(ramp(1.0, 1e-6), color, saturate(seam)), t < 0.5));` : "  return ink(ramp(t, 1.0 / settings.long));"}
+  return ink(select(mix(ramp(0.0, 0.0), color, saturate(seam)), mix(ramp(1.0, 0.0), color, saturate(seam)), t < 0.5));` : "  return ink(ramp(t, 1.0 / settings.long));"}
 }`;
 
 const wayOf = rotation => [cos(rotation / degrees), sin(rotation / degrees)];
@@ -80,7 +70,7 @@ export default {
   execute({ inputs, config: { shape, stops }, connected }) {
     const shade = ramp(inputs, connected, stops), size = pixels(inputs.size), { position, rotation, scale } = inputs;
     if (!shade || !size || shape !== "Corners" && [position, rotation, scale].includes(null)) return null;
-    const colors = shade.colors.map(([r, g, b, a]) => [r * a, g * a, b * a, a]), count = colors.length, way = wayOf(rotation ?? 0);
+    const colors = inked(shade.colors), count = colors.length, way = wayOf(rotation ?? 0);
     const settings = shape === "Corners" ? { size, colors: corners.map((_, i) => colors[i % count]) }
       : { size, colors, stops: shade.stops.map(stop => [stop]), position, way, long: max(1e-6, spanOf(size, shape, way) * scale) };
     return { image: pass({ width: size[0], height: size[1], code: code(shape, count), settings }) };

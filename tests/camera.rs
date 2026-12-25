@@ -214,7 +214,8 @@ async fn a_view_without_a_roll_or_a_direction_is_still_defined() {
         assert!(close(&axes(&view), &expected), "{config}: {}", axes(&view));
     }
     let on_target = json!({"position":[1,2,3],"target":[1,2,3]});
-    assert!(camera(&mut engine, "camera", on_target, json!({})).is_null());
+    let refused = engine.execute("camera", &values(on_target), &Values::new());
+    assert!(refused.unwrap_err().to_string().contains("the same point"));
     let reach = engine.resolve("camera", &values(json!({"reach":0})));
     assert!(reach.is_err());
 }

@@ -1,10 +1,10 @@
-import { array, choice, createPoints, input, number, ui, union } from "@gemma/core";
+import { array, atMost, choice, createPoints, input, number, ui, union } from "@gemma/core";
 import { luck } from "./chance.js";
 import { solidScreen } from "./copies-screen.js";
 import { onlyDots, tableOf } from "./dots.js";
 import { pairs } from "./near.js";
 import { angles, home, lookAround } from "./orbit.js";
-import { faultOf, placesOf, spot, spots } from "./places.js";
+import { placesOf, spot, spots, usable } from "./places.js";
 import { portrait } from "./portrait.js";
 import { linesShape } from "./shapes.js";
 
@@ -19,12 +19,11 @@ function chain(length) {
 }
 
 export function connected(elements, { mode, distance, width }) {
-  const places = Array.isArray(elements) ? placesOf(elements) : onlyDots(elements), fault = faultOf(places), { length } = places;
-  if (fault) return { fault };
+  const places = usable(Array.isArray(elements) ? placesOf(elements) : onlyDots(elements)), { length } = places;
   const near = mode === "Near" && distance > 0 && length > 1;
-  if (near && length > most) return { fault: `At most ${most.toLocaleString("en")} points` };
+  if (near) atMost(length, most, "points");
   const links = near ? createPoints({ ...link, opacity: number() }, pairs(tableOf(places).position, distance)) : chain(mode === "Near" ? 0 : max(0, length - 1));
-  return { lines: { points: places, links, width: max(0, width) } };
+  return { points: places, links, width: max(0, width) };
 }
 
 export default {
@@ -50,9 +49,9 @@ export default {
     if (width === null || mode === "Near" && distance === null) return null;
     const given = points ?? (wired.includes("points") ? null : sample);
     if (!given) return null;
-    const { lines, fault } = connected(given, { mode, distance, width });
-    report(() => fault ? { fault } : portrait([lines], view));
-    return lines && points ? { lines } : null;
+    const lines = connected(given, { mode, distance, width });
+    report(() => portrait([lines], view));
+    return points ? { lines } : null;
   },
   actions: { look: lookAround },
   display(context) {

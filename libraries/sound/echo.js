@@ -48,7 +48,7 @@ export default {
   actions: {
     move({ start, dx, dy, moved }) {
       const view = viewOf(start.delay, 2);
-      return { delay: moved(start.delay, dx, view / span, { min: 0.01, max: view }), feedback: moved(start.feedback, -dy, 1 / tall, { min: 0, max: most }) };
+      return { delay: moved(start.delay, dx, view / span, { min: shortest, max: view }), feedback: moved(start.feedback, -dy, 1 / tall, { min: 0, max: most }) };
     },
   },
   display(context) {

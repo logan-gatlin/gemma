@@ -8,11 +8,12 @@ const kinds = ["Point", "Direction", "Normal"], ways = ["To world", "To local"];
 const lengths = shape => shape.union ? shape.union.flatMap(lengths) : [shape.length];
 
 function convert({ through, point, kind, to }) {
-  if (!through || point === null) return { value: null };
+  if (!through || point === null) return null;
   const by = to === ways[0] ? through : transforms.inverse(through);
-  if (!by) return { value: null, fault: "A scale is 0" };
+  if (!by) return null;
   const value = { Point: transforms.point, Direction: transforms.direction, Normal: transforms.normal }[kind](by, point);
-  return value.every(Number.isFinite) ? { value } : { value: null, fault: "Too large" };
+  if (!value.every(Number.isFinite)) throw "The result is too large";
+  return value;
 }
 
 const operand = ({ point, through, wired }) => wired || !through || through.z ? point : point.slice(0, 2);
@@ -39,7 +40,7 @@ export default {
   all: ["point", "result"],
   execute({ inputs: { transform: through, point }, config: { kind, to }, connected }) {
     point = operand({ point, through, wired: connected.includes("point") });
-    return { result: convert({ through, point, kind, to }).value };
+    return { result: convert({ through, point, kind, to }) };
   },
   actions: {
     move({ start: { point }, dx, dy, moved, data: { unit, solid } }) {
@@ -48,18 +49,17 @@ export default {
     },
   },
   display(context) {
-    const { config, ports } = context;
+    const { config, ports, error } = context;
     const { kind, to } = config, through = ports.transform.value, wired = ports.point.connected;
-    const point = operand({ point: ports.point.value, through, wired });
-    const { value, fault } = convert({ through, point, kind, to });
+    const point = operand({ point: ports.point.value, through, wired }), value = context.output("result");
     const solid = ports.transform.connected && depths(ports.transform.shape).includes(3) || wired && point?.length === 3;
-    const results = context.output.all("result");
+    const results = context.output.all("result"), flat = to === ways[1] && through && !transforms.inverse(through);
     const others = ports.point.all.map((point, i) => i !== context.item && point && results[i] ? [operand({ point, through, wired }), results[i]] : null)
       .filter(Boolean).slice(0, 128);
     const screen = scope({
       frames: [], solid, kind, editable: !wired, faint: others.length,
       before: [...others.map(([before]) => before), ...point ? [point] : []], after: [...others.map(([, after]) => after), ...value ? [value] : []],
-      result: value ?? undefined, count: solid ? 3 : 2, fault,
+      result: value ?? undefined, count: solid ? 3 : 2, fault: error, note: flat && "The scale is 0",
     });
     return [
       ui.column([

@@ -30,9 +30,9 @@ function cells(p, left, y, parts, options) {
     p.number(value, { x, y: y + windowHeight / 2, width: cell - 12, label: letter, unit, ...options });
   });
 }
-export function coordinates(p, y, values, count, fault) {
+export function coordinates(p, y, values, count, { fault, note } = {}) {
   p.well(0, y, p.width, windowHeight);
-  if (fault) return p.text(p.width - 10, y + 18.5, fault, instruments.amber, 12, "end", p.width - 21);
+  if (fault || note) return p.text(p.width - 10, y + 18.5, fault || note, fault ? instruments.red : instruments.low, 13, "end", p.width - 21);
   cells(p, 11, y, Array.from({ length: count }, (_, i) => ["XYZ"[i], values?.[i]]), { size: 16, digits: 6 });
 }
 

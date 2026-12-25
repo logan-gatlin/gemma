@@ -80,7 +80,7 @@ test:
       cargo fmt --all --check
       mkdir -p target
       (cd ui && cat $(grep -o "[a-z]*\.js" order.json)) > target/ui.js
-      bunx --bun oxlint@1.99.0 src libraries
+      bunx --bun oxlint@1.99.0 src libraries release website
       bunx --bun oxlint@1.99.0 --no-ignore target/ui.js
       cargo clippy --locked --workspace --all-targets -- -D warnings
       cargo test --locked --workspace --all-targets'
@@ -107,3 +107,25 @@ release:
 publish:
     #!/usr/bin/env bash
     exec bun release/publish.js
+
+website port="8318":
+    @exec bun website/make/serve.js {{port}}
+
+website-cards *nodes:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    wanted=$(bun website/make/cards.js wanted "$@")
+    if [ -z "$wanted" ]; then echo "Every card is up to date"; exit; fi
+    echo "Drawing $(wc -w <<< "$wanted") cards"
+    out=target/website-drawn
+    {{ if burst == "" { "" } else { "burst --remote --out target/website-drawn --" } }} bash website/make/draw.sh $out cards $wanted
+    bun website/make/cards.js keep $out
+    rm -rf $out
+
+website-art *stages="films windows run":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    out=target/website-drawn
+    {{ if burst == "" { "" } else { "burst --remote --out target/website-drawn --" } }} bash website/make/draw.sh $out {{stages}}
+    cp $out/* website/site/art/
+    rm -rf $out

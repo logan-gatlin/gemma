@@ -2,7 +2,7 @@ import { clamp, gp, numbered } from "@gemma/core";
 
 const { abs, hypot, max } = Math;
 
-export const rgba = ([r, g, b, a = 1]) => [r, g, b, a].map(n => clamp(n));
+export const rgba = ([r, g, b, a = 1]) => [r, g, b, clamp(a)];
 
 export function places(stops, names, { ends = false } = {}) {
   const last = names.length - 1;
@@ -16,6 +16,38 @@ export function ramp(values, connected, stops, options) {
   if (names.length && !used.length) return null;
   return { used, colors: used.length ? used.map(name => rgba(values[name])) : plain, stops: places(stops, used.length ? used : ["", " "], options) };
 }
+
+export const inked = colors => colors.map(([r, g, b, a]) => [r * a, g * a, b * a, a]);
+export const ink = "fn ink(c: vec4f) -> vec4f { return c.a * vec4f(linearRGB(c.rgb / max(c.a, 1e-5)), 1); }\n";
+export const ramped = count => ink + `fn ramp(t: f32, soft: f32) -> vec4f {
+  var color = settings.colors[0];
+  for (var i = 1; i < ${count}; i++) {
+    let ends = vec2f(settings.stops[i - 1].x, settings.stops[i].x);
+    let gap = max(ends.y - ends.x, soft);
+    color = mix(color, settings.colors[i], select(step(ends.y, t), saturate((t - 0.5 * (ends.x + ends.y - gap)) / gap), gap > 0.0));
+  }
+  return color;
+}
+`;
+
+export function colorAt(stops, at) {
+  const next = stops.findIndex(stop => stop[0] > at);
+  if (next === 0) return stops[0].slice(1);
+  if (next < 0) return stops.at(-1)?.slice(1) ?? [0, 0, 0, 0];
+  const a = stops[next - 1], b = stops[next], t = (at - a[0]) / (b[0] - a[0]);
+  const alpha = a[4] + (b[4] - a[4]) * t;
+  if (!alpha) return [0, 0, 0, 0];
+  return [...[1, 2, 3].map(i => (a[i] * a[4] * (1 - t) + b[i] * b[4] * t) / alpha), alpha];
+}
+
+export const finer = stops => stops.flatMap((stop, i) => {
+  const next = stops[i + 1], fades = next && stop[4] !== next[4] && [1, 2, 3].some(c => stop[c] !== next[c]);
+  const n = fades && next[0] > stop[0] ? 12 : 1;
+  return Array.from({ length: n }, (_, k) => {
+    const at = stop[0] + k / n * (n > 1 ? next[0] - stop[0] : 0);
+    return [at, ...(k ? colorAt(stops, at) : fades && !stop[4] ? [...next.slice(1, 4), 0] : stop.slice(1))];
+  });
+});
 
 export function grabbed(spots, stops, held, forward, aside) {
   const [x, y] = spots[held], stack = spots.flatMap((spot, i) => hypot(spot[0] - x, spot[1] - y) < 0.5 ? i : []);

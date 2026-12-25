@@ -1,7 +1,7 @@
 function pictures() {
   const rim = 5, size = { width: 266, height: 154 };
 
-  function complain(p, text, width, height) {
+  function complain(p, text, width = p.width, height = p.height, x = 0) {
     const type = 13, leading = 17, most = Math.max(1, Math.min(5, Math.floor((height - 8) / leading)));
     const broken = room => text.split("\n")[0].split(" ").reduce((lines, word) => {
       const line = lines.at(-1) && lines.at(-1) + " " + word;
@@ -17,8 +17,8 @@ function pictures() {
     if (shown.length < lines.length) shown[most - 1] += " …";
     const wide = Math.min(width - 12, type * Math.max(...shown.map(line => instruments.measure(line))) + 18), tall = leading * shown.length + 10;
     const glass = y => gp.blend("#101c20", "#1b3031", y / height), top = (height - tall) / 2;
-    p.draw.rect((width - wide) / 2, top, wide, tall, { radius: 4, fill: gp.linear(glass(top), glass(top + tall)) });
-    shown.forEach((line, i) => p.text(width / 2, height / 2 + 5 + leading * (i - (shown.length - 1) / 2), line, instruments.red, type, "middle", width - 16));
+    p.draw.rect(x + (width - wide) / 2, top, wide, tall, { radius: 4, fill: gp.linear(glass(top), glass(top + tall)) });
+    shown.forEach((line, i) => p.text(x + width / 2, height / 2 + 5 + leading * (i - (shown.length - 1) / 2), line, instruments.red, type, "middle", width - 16));
   }
 
   const extent = (picture, gray = false) => picture && (gray && picture.texture.format.startsWith("rgba") ? "Brightness of " : "") +
@@ -27,6 +27,15 @@ function pictures() {
   function faultOf(picture) {
     const media = globalThis[Symbol.for("gemma.media")];
     return picture ? media.mediaError(picture) : media.nodeError();
+  }
+
+  function attempt(make) {
+    try {
+      return make();
+    } catch (fault) {
+      if (typeof fault !== "string") throw fault;
+      return { fault };
+    }
   }
 
   function picturePanel(picture, {
@@ -43,5 +52,5 @@ function pictures() {
     }).children(fault ? [] : grips));
   }
 
-  return { picturePanel, complain, faultOf, extent };
+  return { picturePanel, complain, faultOf, attempt, extent };
 }

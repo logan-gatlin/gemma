@@ -2,7 +2,7 @@ import { any, array, input, isList, number, ui } from "@gemma/core";
 import { between, filled, media } from "./past.js";
 import { track } from "./track.js";
 
-const longest = 60, most = 1000;
+const longest = 60, most = 1000, page = 64;
 
 export default {
   name: "History", accent: "#7bbcff",
@@ -18,7 +18,7 @@ export default {
     count: input(number(), 10, "How many values the list has, spread evenly over Duration."),
   },
   outputs({ shapes, connected }) {
-    if (media(shapes.value)) throw "History keeps numbers, points and texts, not pictures, sounds or meshes.";
+    if (media(shapes.value)) throw "History keeps numbers, points and texts, not pictures, sounds or meshes";
     return { history: [array(connected.includes("value") ? shapes.value : number()), "The remembered values, from the oldest to the present one."] };
   },
   execute({ inputs: { value, duration, count }, previous, delta, simulationHz, saveState, rest }) {
@@ -28,13 +28,18 @@ export default {
       return null;
     }
     const span = Math.max(0, Math.min(longest, duration)) * simulationHz;
-    const room = Math.ceil(span) + 1, ticks = Math.round(delta * simulationHz), old = previous?.state ?? [];
-    const past = [...old, ...old.length ? filled(old.at(-1), value, ticks, room) : [], value].slice(-room), last = past.length - 1;
-    saveState(past);
+    const room = Math.ceil(span) + 1, ticks = Math.round(delta * simulationHz), old = previous?.state ?? { pages: [], open: [], same: 0 };
+    const pages = [...old.pages], before = old.open.at(-1), open = [...old.open, ...old.open.length ? filled(before, value, ticks, room) : [], value];
+    while (open.length > page) pages.push(open.splice(0, page));
+    while (page * (pages.length - 1) + open.length >= room) pages.shift();
+    const last = page * pages.length + open.length - 1, same = value === before ? old.same + Math.max(1, ticks) : 1;
+    saveState({ pages, open, same });
+    if (same > last) rest();
+    const past = tick => pages[Math.floor(tick / page)]?.[tick % page] ?? open[tick - page * pages.length];
     const parts = Math.max(1, Math.min(most, Math.floor(count))) - 1;
     return { history: Array.from({ length: parts + 1 }, (_, i) => {
       const at = Math.max(0, last - (parts && span * (parts - i) / parts)), tick = Math.floor(at);
-      return at === tick ? past[tick] : between(past[tick], past[tick + 1], at - tick);
+      return at === tick ? past(tick) : between(past(tick), past(tick + 1), at - tick);
     }) };
   },
   display: context => [

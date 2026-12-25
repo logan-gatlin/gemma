@@ -96,7 +96,7 @@ struct Entry {
     states: States,
 }
 
-pub struct Gallery {
+pub struct Showcase {
     root: PathBuf,
     entries: Vec<Entry>,
 }
@@ -114,7 +114,7 @@ pub fn library(scenes: &[Scene]) -> io::Result<TempDir> {
     Ok(library)
 }
 
-impl fmt::Display for Gallery {
+impl fmt::Display for Showcase {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         for entry in &self.entries {
             let states: Vec<_> = entry.states.keys().map(String::as_str).collect();
@@ -143,7 +143,7 @@ fn title(path: &Path) -> Option<String> {
     Some(pattern.captures(&source)?[1].to_owned())
 }
 
-impl Gallery {
+impl Showcase {
     pub fn open(root: &Path) -> Result<Self, String> {
         let project = Project::open(root)?;
         let mut entries: Vec<Entry> = vec![];
@@ -390,7 +390,7 @@ fn color([r, g, b]: [f64; 3]) -> Values {
 }
 
 struct Plan<'a> {
-    gallery: &'a Gallery,
+    showcase: &'a Showcase,
     graph: Graph,
     positions: BTreeMap<String, [f64; 2]>,
     known: Option<Vec<(Feed, String)>>,
@@ -400,9 +400,9 @@ impl<'a> Plan<'a> {
     const COLUMN: f64 = 900.;
     const ROW: f64 = 60.;
 
-    fn new(gallery: &'a Gallery) -> Self {
+    fn new(showcase: &'a Showcase) -> Self {
         Self {
-            gallery,
+            showcase,
             graph: Graph::default(),
             positions: BTreeMap::new(),
             known: None,
@@ -421,7 +421,7 @@ impl<'a> Plan<'a> {
         let node = format!("source{}", self.graph.nodes.len());
         self.graph.nodes.push(Node {
             id: node.clone(),
-            kind: self.gallery.find(&feed.node)?.kind.clone(),
+            kind: self.showcase.find(&feed.node)?.kind.clone(),
             config: feed.config.clone().into(),
             pinned_inputs: Default::default(),
             input_groups: Default::default(),
@@ -489,18 +489,18 @@ impl<'a> Plan<'a> {
 mod tests {
     use super::*;
 
-    fn gallery() -> Gallery {
-        Gallery::open(Path::new(env!("CARGO_MANIFEST_DIR"))).unwrap()
+    fn showcase() -> Showcase {
+        Showcase::open(Path::new(env!("CARGO_MANIFEST_DIR"))).unwrap()
     }
 
     #[test]
     fn every_saved_state_and_shipped_variant_is_a_valid_graph() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR"));
-        let gallery = gallery();
-        let scenes = gallery
+        let showcase = showcase();
+        let scenes = showcase
             .scenes(&Options::default(), Path::new("out"))
             .unwrap();
-        assert!(scenes.len() > gallery.entries.len());
+        assert!(scenes.len() > showcase.entries.len());
         let read = |mut workspace: Value| -> Graph {
             serde_json::from_value(workspace["graph"].take()).unwrap()
         };
@@ -561,13 +561,13 @@ mod tests {
 
     #[test]
     fn nodes_are_found_by_file_id_and_unique_title() {
-        let gallery = gallery();
+        let showcase = showcase();
         for name in ["trim-path", "@gemma/graphics#trim-path", "Trim Path"] {
-            assert_eq!(gallery.find(name).unwrap().label, "trim-path");
+            assert_eq!(showcase.find(name).unwrap().label, "trim-path");
         }
-        assert!(gallery.find("dial").err().unwrap().contains("no node"));
+        assert!(showcase.find("dial").err().unwrap().contains("no node"));
         for name in ["group", "Group"] {
-            assert_eq!(gallery.find(name).unwrap().states.len(), GROUP_CARDS.len());
+            assert_eq!(showcase.find(name).unwrap().states.len(), GROUP_CARDS.len());
         }
     }
 
@@ -579,7 +579,7 @@ mod tests {
             "reset": false,
         }}))
         .unwrap();
-        let text = gallery()
+        let text = showcase()
             .workspace("@gemma/signals#counter", &state)
             .unwrap();
         let graph: Value = serde_json::from_str::<Value>(&text).unwrap()["graph"].clone();

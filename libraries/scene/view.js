@@ -34,21 +34,16 @@ export function aim(eye, target, up) {
 }
 
 export function lensFault({ lens, angle, height, frame, clip }) {
-  if (!positivePair(frame)) return "Invalid frame";
-  if (!positivePair(clip) || clip[0] >= clip[1]) return "Invalid clipping planes";
-  if (lens === "Perspective") return angle > 0 && angle < 180 ? undefined : "Angle must be 0 to 180°";
-  return height > 0 ? undefined : "Height must be above 0";
-}
-
-export function cameraFault(settings) {
-  const { position, target, up } = settings;
-  return position && target && aim(position, target, up) ? lensFault(settings) : "Position is on target";
+  if (!positivePair(frame)) return "The picture size must be above 0";
+  if (!positivePair(clip) || clip[0] >= clip[1]) return "Near must be above 0 and below Far";
+  if (lens === "Perspective") return angle > 0 && angle < 180 ? null : "The view angle must be above 0 and below 180";
+  return height > 0 ? null : "The view height must be above 0";
 }
 
 export function createCamera(settings) {
-  if (cameraFault(settings)) return null;
   const { position, target, up, lens, frame, clip: [near, far] } = settings;
-  const pose = aim(position, target, up), perspective = lens === "Perspective";
+  const pose = aim(position, target, up), perspective = lens === "Perspective", fault = pose ? lensFault(settings) : "Position and Target are the same point";
+  if (fault) throw fault;
   const angle = perspective ? settings.angle : 0;
   const height = perspective ? 2 * pose.distance * tangent(angle) : settings.height;
   const camera = { lens, eye: position, ...pose, angle, height, frame, near, far };

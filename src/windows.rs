@@ -135,7 +135,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         }
         leave(0);
     });
-    events.run_app(Box::new(Windows {
+    events.run_app(Box::new(Screens {
         orders: wanted,
         wanted: Wanted::new(),
         seen: vec![],
@@ -248,7 +248,7 @@ impl Drop for Shown {
 
 type Seen = (String, Option<(i32, i32)>, (u32, u32), f64);
 
-struct Windows {
+struct Screens {
     orders: mpsc::Receiver<Wanted>,
     wanted: Wanted,
     seen: Vec<Seen>,
@@ -325,7 +325,7 @@ fn describe(events: &dyn ActiveEventLoop, seen: &[Seen]) -> Vec<Monitor> {
     named(monitors.collect())
 }
 
-impl Windows {
+impl Screens {
     fn look(&mut self, events: &dyn ActiveEventLoop) {
         let seen: Vec<_> = known(events).map(|m| seen(&m)).collect();
         if seen == self.seen {
@@ -426,7 +426,7 @@ impl Windows {
     }
 }
 
-impl ApplicationHandler for Windows {
+impl ApplicationHandler for Screens {
     fn can_create_surfaces(&mut self, events: &dyn ActiveEventLoop) {
         self.look(events);
     }

@@ -44,7 +44,7 @@ const types = {
   }])),
 };
 const gapped = kind => `^${gap}${kind}[ \\t]+`, wanted = Object.keys(types).filter(type => !type.startsWith("array")).join(", ");
-const letter = "[^\\t -/:-@\\[-`{-~]", common = `source settings look toScreen toLight linearRGB displayRGB brightnessOf abs acos all any asin atan atan2 ceil clamp cos cosh cross
+const letter = "[^\\t -/:-@\\[-`{-~]", common = `source settings look toScreen toLight linearRGB displayRGB brightnessOf paintedOf abs acos all any asin atan atan2 ceil clamp cos cosh cross
   degrees determinant distance dot dpdx dpdy exp exp2 floor fract fwidth length log log2 max min mix modf normalize pow radians reflect refract round saturate select
   sign sin sinh smoothstep sqrt step tan tanh transpose trunc`.split(/\s+/);
 const rulesOf = (taken, results) => [

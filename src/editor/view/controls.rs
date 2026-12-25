@@ -391,7 +391,8 @@ impl Editor {
             MouseButton::Right,
             cx.listener(move |this, e: &MouseDownEvent, window, cx| {
                 let busy = this.wire_source.is_some() || this.drag.is_some();
-                if busy || this.authoring.editing() || window.default_prevented() {
+                let plain = busy || this.authoring.editing() || this.plated();
+                if plain || window.default_prevented() {
                     return;
                 }
                 cx.stop_propagation();

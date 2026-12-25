@@ -196,7 +196,12 @@ fn silent(_: io::Error) -> Trouble {
 }
 
 fn local(error: io::Error) -> Trouble {
-    let said = crate::editor::plain(error).to_string();
+    let said = match error.kind() {
+        io::ErrorKind::PermissionDenied | io::ErrorKind::ReadOnlyFilesystem => {
+            "Gemma may not write into its own folder".into()
+        }
+        _ => crate::editor::plain(error).to_string(),
+    };
     let again = if said == FULL { OFTEN } else { AGAIN };
     Trouble {
         said: format!("{}.", said.trim_end_matches('.')),

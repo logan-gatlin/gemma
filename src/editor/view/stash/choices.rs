@@ -102,12 +102,12 @@ impl Editor {
             let (from, name) = given.clone()?;
             Some(Choice::new(Item::Order(errand, from), text).side(name))
         };
-        let film = match &self.reel {
+        let film = match &self.shoot {
             None => order(Errand::Film, "Save film"),
-            Some(reel) => {
+            Some(shoot) => {
                 let here = self.film_share(card).is_some() || given.is_some() && self.films_afar();
                 let stop =
-                    Choice::new(Item::StopFilm, "Stop saving").under(reel.name().to_string());
+                    Choice::new(Item::StopFilm, "Stop saving").under(shoot.name().to_string());
                 let wait = || {
                     order(Errand::Film, "Save film")
                         .map(|film| film.unless(Some("One at a time".into())))
@@ -196,6 +196,13 @@ impl Editor {
         let Some((id, kind)) = node else {
             return list;
         };
+        list.extend(self.closed_part(id).map(|control| {
+            let choice = self.mount_choice(&control);
+            Choice {
+                seat: Some(3),
+                ..choice
+            }
+        }));
         list.extend(self.bond_choices(kind));
         let kinds = self.kinds();
         let saved = self.stash.list.iter();

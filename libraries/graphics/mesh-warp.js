@@ -67,7 +67,7 @@ const own = ({ width, height }, [columns, rows]) => Array.from({ length: columns
 function pointsOf(points, size, grid) {
   if (!points.length) return own(size, grid);
   const [columns, rows] = grid, count = columns * rows;
-  if (points.length !== count) throw `A grid of ${columns} × ${rows} takes ${count} points, not ${points.length}.`;
+  if (points.length !== count) throw `A grid of ${columns} × ${rows} takes ${count} points, not ${points.length}`;
   return points.map(point => (point.position ?? point).slice(0, 2));
 }
 

@@ -9,7 +9,7 @@ const sheet = { width: 264, height: 154 }, accent = "#b18cff", row = instruments
 
 function survey(path, at) {
   const line = tape(path), { length } = line;
-  if (!Number.isFinite(length)) return { place: null, length: null, fault: "Too large" };
+  if (!Number.isFinite(length)) throw "The path is too large";
   return { line, length, place: at === null ? null : line.at(at * length) };
 }
 
@@ -34,16 +34,15 @@ function crowd(p, transforms, to) {
 
 const lines = ["transform", "position", "tangent", "normal", "distance", "length"];
 const inks = { tangent: axisGlow[0], normal: axisGlow[1] };
-function register(results, fault) {
-  const { dim, mint } = instruments, width = sheet.width, names = lines, right = width - 12;
+function register(results) {
+  const { dim } = instruments, width = sheet.width, names = lines, right = width - 12;
   const panel = instruments.face(width, names.length * row, p => {
     p.well(0, 0, width, p.height);
     p.path(names.slice(1).map((_, i) => `M10 ${(i + 1) * row}H${width - 10}`).join(""), instruments.grid, 1);
     names.forEach((name, i) => {
       const y = (i + 0.5) * row, value = results[name];
       if (inks[name]) arrow(p, [12, y], [1, 0], 18, inks[name]);
-      const say = (text, color = mint) => p.text(right, y + 5, text, color, 14, "end", width - 60);
-      if (value === null) return say(fault && !i ? fault : "—", fault && !i ? instruments.amber : dim);
+      if (value === null) return p.text(right, y + 5, "—", dim, 14, "end");
       if (typeof value === "number") return p.number(value, { x: 12, y, width: right - 12, size: 15, digits: 9 });
       if (value.origin) return [...value.origin, atan2(value.x[1], value.x[0]) * 180 / Math.PI].forEach((n, i) =>
         p.number(abs(n) < 1e-9 ? 0 : n, { x: 12 + i * 82, y, width: i < 2 ? 70 : right - 176, label: "XY∠"[i], size: 13, digits: 4, unit: i < 2 ? "" : "°" }));
@@ -100,10 +99,10 @@ export default {
   display(context) {
     const { config, ports, output } = context, path = ports.path.connected ? ports.path.value : practice, at = instruments.sample(context, "progress");
     const size = { ...sheet, square: config.square }, to = view(size), wired = ports.progress.connected;
-    const { line, place, length, fault } = path ? survey(path, at) : {};
+    const { line, place, length, fault } = path ? instruments.attempt(() => survey(path, at)) : {};
     const spot = length > 0 && place && stand(line, at, 0, to), shown = spot && inside(spot.place, sheet);
 
-    const face = board({ ...size, keys: "rescale", note: !path && "—" }, p => {
+    const face = board({ ...size, keys: "rescale", note: !path && "—", fault }, p => {
       outline(p, path, to, sheet, accent, { trace: true });
       if (place && line) outline(p, line.slice(0, place.distance), to, sheet, accent);
       const others = output.all("transform").filter((transform, i) => transform && i !== context.item);
@@ -122,7 +121,7 @@ export default {
     return [
       ui.ports(face, { input: "path" }),
       ui.number("progress", { format: "percentage", min: 0, max: 1, span: [0, 1] }),
-      register(results, fault),
+      register(results),
     ];
   },
 };

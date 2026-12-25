@@ -1,4 +1,4 @@
-use super::scene::Gallery;
+use super::scene::Showcase;
 use crate::{
     editor,
     saving::{Failure, Maker},
@@ -71,7 +71,7 @@ fn run(mut args: impl Iterator<Item = String>) -> Result<bool, Failure> {
         }
     }
     let root = editor::project_root();
-    let gallery = Gallery::open(&root)?;
+    let showcase = Showcase::open(&root)?;
     let mut variants = BTreeMap::new();
     for folder in glob::glob(&root.join("libraries/*/variants/*/*").to_string_lossy())? {
         let folder = folder?;
@@ -90,7 +90,7 @@ fn run(mut args: impl Iterator<Item = String>) -> Result<bool, Failure> {
     for name in &names {
         files.push(match variants.get(name) {
             Some(folder) => folder.join("demo.json"),
-            None => gallery.demo(name)?,
+            None => showcase.demo(name)?,
         });
     }
     let next = Mutex::new(files.into_iter());
@@ -104,7 +104,7 @@ fn run(mut args: impl Iterator<Item = String>) -> Result<bool, Failure> {
                     };
                     let start = Instant::now();
                     let name = file.strip_prefix(&root).unwrap_or(&file).display();
-                    match render(&root, &gallery, &variants, &file) {
+                    match render(&root, &showcase, &variants, &file) {
                         Ok((frames, size, said)) => {
                             let (took, size) = (start.elapsed().as_secs_f64(), size.div_ceil(1024));
                             println!("{name}  {frames} frames  {size} KB  {took:.1} s");
@@ -228,7 +228,7 @@ fn maker(look: &str, file: &Path) -> Result<Maker, Failure> {
 
 fn render(
     root: &Path,
-    gallery: &Gallery,
+    showcase: &Showcase,
     variants: &BTreeMap<String, PathBuf>,
     file: &Path,
 ) -> Result<(u32, u64, Vec<String>), Failure> {
@@ -239,7 +239,7 @@ fn render(
         folders: [file.with_file_name(""), root.join(SHARED)],
     };
     kit.fill(&mut demo.show)?;
-    let (graph, from) = gallery.graph(&serde_json::from_value(demo.show)?)?;
+    let (graph, from) = showcase.graph(&serde_json::from_value(demo.show)?)?;
     let project = Project::open(root)?;
     let mut engine = project.engine(&graph)?;
     let mut plan = engine.compile(&graph)?;

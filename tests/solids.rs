@@ -1087,14 +1087,7 @@ async fn a_path_without_an_area_leaves_an_empty_plate() {
             "{what}"
         );
     };
-    for contours in [
-        vec![],
-        vec![&line],
-        vec![&dot],
-        vec![&still],
-        vec![&shut],
-        vec![&line, &still, &dot],
-    ] {
+    for contours in [vec![], vec![&still], vec![&shut], vec![&line, &still, &dot]] {
         let outline = json!({ "contours": contours });
         empty(json!({ "path": outline }));
     }
@@ -1110,6 +1103,7 @@ async fn a_path_without_an_area_leaves_an_empty_plate() {
         ],
         true,
     );
+    let open = path(&[line.clone(), dot.clone()]);
     let mixed = path(&[dot.clone(), doubled, line, still]);
     let solid = bench.make(json!({"path":mixed}), json!({"depth":4}));
     solid.check("mixed", true, false);
@@ -1128,11 +1122,12 @@ async fn a_path_without_an_area_leaves_an_empty_plate() {
         &mut bench,
         &json!({"path":square,"depth":10}),
         &[
-            (json!({"path":path(&many)}), "The path has too many parts."),
-            (json!({"path":far}), "The path is too large."),
+            (json!({"path":open}), "The path is open"),
+            (json!({"path":path(&many)}), "The path has too many parts"),
+            (json!({"path":far}), "The path is too large"),
             (
                 json!({"path":square,"depth":1e31}),
-                "The surface is too large.",
+                "The surface is too large",
             ),
         ],
         &[json!({"view":[0, 91]})],
@@ -1202,13 +1197,10 @@ async fn a_path_without_a_length_leaves_an_empty_tube() {
         &[
             (
                 json!({"path":stairs,"profile":round}),
-                "The surface has too many triangles.",
+                "The surface has too many triangles",
             ),
-            (
-                json!({"path":far,"profile":round}),
-                "The path is too large.",
-            ),
-            (json!({"path":wave,"profile":far}), "The path is too large."),
+            (json!({"path":far,"profile":round}), "The path is too large"),
+            (json!({"path":wave,"profile":far}), "The path is too large"),
         ],
         &[json!({"join":"Bevel"}), json!({"rotation":null})],
     );

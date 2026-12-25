@@ -3,12 +3,11 @@ import { hub, pin } from "./board.js";
 import { pass } from "./pass.js";
 import { edgeKinds, taps } from "./resample.js";
 
-const push = `fn draw(at: vec2f) -> vec4f {
+const push = seen => `fn draw(at: vec2f) -> vec4f {
   let c = textureLoad(image0, vec2i(at), 0);
-  let far = 2.0 * displayRGB(c.rgb / max(c.a, 1e-5)).rg - 1.0;
+  let far = 2.0 * ${seen} - 1.0;
   return vec4f(c.a * sign(far) * max(vec2f(0), abs(far) - 0.006) / 0.994, 0, 1);
 }`;
-const along = `fn draw(at: vec2f) -> vec4f { return vec4f(vec2f(-1, 1) * textureLoad(image0, vec2i(at), 0).rg, 0, 1); }`;
 const place = `fn place(at: vec2f) -> vec2f {
   return at - settings.amount * textureSampleLevel(image1, smoothly, at / vec2f(textureDimensions(image0)), 0.0).rg;
 }
@@ -44,6 +43,16 @@ fn draw(at: vec2f) -> vec4f {
 }`;
 
 const { abs, ceil, floor, max, min, round, sign } = Math;
+const pushed = far => sign(far) * max(0, abs(far) - 0.006) / 0.994;
+const kinds = {
+  rg32f: {
+    code: "fn draw(at: vec2f) -> vec4f { return vec4f(vec2f(-1, 1) * textureLoad(image0, vec2i(at), 0).rg, 0, 1); }",
+    read: (data, at, axis) => (axis ? 1 : -1) * data[2 * at + axis],
+  },
+  r32f: { code: push("c.rg"), read: (data, at) => pushed(2 * data[at] - 1) },
+  rgba8: { code: push("displayRGB(c.rgb / max(c.a, 1e-5)).rg"), read: (data, at, axis) => pushed(2 * data[4 * at + axis] / 255 - 1) * data[4 * at + 3] / 255 },
+};
+const kindOf = ({ texture: { format } }) => format === "r8" ? "r32f" : format in kinds ? format : "rgba8";
 const face = { width: 266, height: 166 }, rim = 12, center = [face.width / 2, face.height / 2];
 const both = amount => typeof amount === "number" ? [amount, amount] : amount;
 const scaleOf = ({ width, height }) => min((face.width - 2 * rim) / width, (face.height - 2 * rim) / height);
@@ -52,7 +61,7 @@ export const reachOf = (map, { width, height }, [x, y]) => measured(map) ? [x * 
 const pushes = new WeakMap();
 export function pushOf(map) {
   const { width, height } = map.texture;
-  if (!pushes.has(map)) pushes.set(map, pass({ width, height, images: [map], code: measured(map) ? along : push }));
+  if (!pushes.has(map)) pushes.set(map, pass({ width, height, images: [map], code: kinds[kindOf(map)].code }));
   return pushes.get(map);
 }
 
@@ -72,18 +81,17 @@ function joined(links, spot) {
 }
 
 function thread(map, { width, height }, amount, [left, top, w, h]) {
-  const numbers = measured(map), seen = glance(map, numbers ? "rg32f" : "rgba8");
+  const kind = kindOf(map), seen = glance(map, kind);
   if (!seen) return "M0 0";
-  const key = [width, height, ...amount].join(), known = threads.get(seen.data);
+  const key = [width, height, ...amount].join(), known = threads.get(map);
   if (known?.key === key) return known.path;
   const sizes = [width, height], cells = sizes.map(n => max(1, round(12 * n / max(...sizes))));
   const columns = max(2, round(w / 5)), rows = max(2, round(h / 5)), wide = columns + 1;
   const path = cells.map((count, axis) => {
     const field = new Float64Array(wide * (rows + 1)), lines = Array.from({ length: count + 1 }, () => new Map());
     for (let y = 0, i = 0; y <= rows; y++) for (let x = 0; x <= columns; x++, i++) {
-      const at = (numbers ? 2 : 4) * (min(seen.height - 1, floor(y / rows * seen.height)) * seen.width + min(seen.width - 1, floor(x / columns * seen.width)));
-      const far = 2 * seen.data[at + axis] / 255 - 1;
-      const push = numbers ? (axis ? 1 : -1) * seen.data[at + axis] : sign(far) * max(0, abs(far) - 0.006) / 0.994 * seen.data[at + 3] / 255;
+      const at = min(seen.height - 1, floor(y / rows * seen.height)) * seen.width + min(seen.width - 1, floor(x / columns * seen.width));
+      const push = kinds[kind].read(seen.data, at, axis);
       field[i] = count * (axis ? y / rows + amount[1] * push / height : x / columns - amount[0] * push / width);
     }
     const value = k => max(0.02, min(count - 0.02, k));
@@ -105,7 +113,7 @@ function thread(map, { width, height }, amount, [left, top, w, h]) {
       return gp.point([left + (x + (down ? 0 : part)) * w / columns, top + (y + (down ? part : 0)) * h / rows]);
     })).join("");
   }).join("") || "M0 0";
-  threads.set(seen.data, { key, path });
+  threads.set(map, { key, path });
   return path;
 }
 

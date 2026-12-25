@@ -1,9 +1,9 @@
-import { createMesh, union } from "@gemma/core";
+import { atMost, createMesh, union } from "@gemma/core";
 import { bounds, drawing } from "@gemma/graphics";
 import { copiedDots, dotsOf, enough } from "./dots.js";
 import { copiedLines, linesOf } from "./lines.js";
 import { numbersOf } from "./moved.js";
-import { crowd, drawnAt, faultOf, isFrames, placesOf, withoutGaps } from "./places.js";
+import { drawnAt, isFrames, placesOf, usable, withoutGaps } from "./places.js";
 import { added, merged, product, Recipe, recipeFor, row, rowOf, spanOf, still, transformAt, withCopies } from "./recipe.js";
 import { meshBox, once } from "./surface.js";
 
@@ -85,7 +85,7 @@ function solidCopies(original, places, held) {
   const things = (Array.isArray(original) ? original : [original]).filter(Boolean), made = {}, times = places.length;
   const [meshes, tables] = [true, false].map(solid => things.map(geometryOf).filter(geometry => isMesh(geometry) === solid));
   const count = times * meshes.reduce((sum, mesh) => sum + (recipeOf(mesh)?.count ?? 1), 0);
-  if (count > most) throw `This makes ${count.toLocaleString("en")} copies. At most ${most.toLocaleString("en")} work.`;
+  atMost(count, most, "copies");
   for (const { length, points, links } of tables) {
     enough(times * (links ? points.length : length), links ? "points" : "dots");
     if (links) enough(times * links.length, "lines");
@@ -103,10 +103,9 @@ const known = new WeakMap();
 export function copied(original, elements, held) {
   const own = known.get(original) ?? known.set(original, new WeakMap()).get(original), last = own.get(elements);
   if (last?.held === held && !last.broken) return last;
-  const list = withoutGaps(elements), frames = isFrames(list), flat = !!original.layers, crowded = crowd(list, flat ? mostDrawings : most);
-  if (crowded) return { fault: crowded };
-  const places = frames ? list : placesOf(list), fault = !frames && faultOf(places);
-  if (fault) return { fault };
+  const list = withoutGaps(elements), flat = !!original.layers;
+  atMost(list.length, flat ? mostDrawings : most, flat ? "copies of a drawing" : "copies");
+  const places = isFrames(list) ? list : usable(placesOf(list));
   const made = Object.assign((flat ? flatCopies : solidCopies)(original, places, held), { held });
   own.set(elements, made);
   return made;

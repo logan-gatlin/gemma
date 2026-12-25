@@ -1,4 +1,4 @@
-import { createMesh, number, vector } from "@gemma/core";
+import { atMost, createMesh, number, vector } from "@gemma/core";
 import { boundsOf, sealed } from "./surface.js";
 
 const { sqrt } = Math;
@@ -59,7 +59,7 @@ function finish(normal, sides) {
 export function triangles(count, given, { smooth, groups, unit = metre } = {}) {
   count -= count % 3;
   if (!count) return null;
-  if (count > 3 * most) throw `This holds more than ${most.toLocaleString("en")} triangles`;
+  atMost(count / 3, most, "triangles");
   const columns = {};
   for (const [name, column] of Object.entries(given)) if (column) columns[name] = spread(column, count);
   if (unit !== 1) columns.position = columns.position.map(n => unit * n);

@@ -131,7 +131,6 @@ async fn a_section_keeps_what_lies_between_its_ends() {
             later: [lengths(cut(word, 0.3, 1)), cut(word, 0.2, 1).contours.includes(speck), cut(word, 0, 0.19).contours.includes(speck)],
             last: cut(word, 0.2, 1).contours.at(-1) === ring.contours[0],
             together: [lengths(cut(word, 0, 0.5, 0, true)), ends(cut(word, 0.5, 1, 0.25, true))],
-            huge: cut(path(d.polyline([[-1e308, 0], [1e308, 0]])), 0, 0.5) ?? null,
         };"#,
     )
     .await;
@@ -169,7 +168,6 @@ async fn a_section_keeps_what_lies_between_its_ends() {
         ]),
         1e-9,
     );
-    assert_eq!(result["huge"], Value::Null);
 }
 
 #[tokio::test]
@@ -255,7 +253,7 @@ async fn node(kind: &str) -> impl FnMut(Value, Value) -> Value {
     engine.register("node", library_node(kind)).await.unwrap();
     move |config, inputs| {
         let results = engine.execute("node", &values(config), &values(inputs));
-        serde_json::to_value(results.unwrap()).unwrap()
+        results.map_or_else(|error| json!(error.to_string()), |results| json!(results))
     }
 }
 
@@ -293,7 +291,6 @@ async fn a_point_on_a_path_is_found_and_never_made_up() {
         ),
         (json!({"path":empty}), Value::Null, Value::Null, json!(0)),
         (json!({"path":speck}), json!([7, 8]), json!(0), json!(0)),
-        (json!({"path":huge}), Value::Null, Value::Null, Value::Null),
     ] {
         let found = run(json!({}), inputs.clone());
         assert_eq!(
@@ -302,6 +299,8 @@ async fn a_point_on_a_path_is_found_and_never_made_up() {
             "{inputs}"
         );
     }
+    let found = run(json!({}), json!({"path":huge}));
+    assert_eq!(found, "The path is too large");
 }
 
 #[tokio::test]
@@ -327,10 +326,13 @@ async fn a_path_is_trimmed_and_never_made_up() {
         (json!({}), json!({"path":null}), Value::Null),
         (json!({}), json!({"path":slope,"start":null}), Value::Null),
         (json!({}), json!({"path":slope,"offset":null}), Value::Null),
-        (json!({}), json!({"path":huge}), Value::Null),
     ] {
         let kept = run(config.clone(), inputs.clone());
         close(&kept["path"], &expected, 1e-9);
+    }
+    for contours in ["In turn", "Together"] {
+        let kept = run(json!({"contours":contours}), json!({"path":huge}));
+        assert_eq!(kept, "The path is too large", "{contours}");
     }
     let mut two = line(&[[0., 0.], [100., 0.]]);
     let below = line(&[[0., -50.], [100., -50.]]);

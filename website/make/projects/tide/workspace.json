@@ -1,0 +1,512 @@
+{
+  "graph": {
+    "nodes": [
+      {
+        "id": "render-1",
+        "kind": "@gemma/scene#render",
+        "config": {}
+      },
+      {
+        "id": "camera-2",
+        "kind": "@gemma/scene#camera",
+        "config": {
+          "position": [
+            980,
+            900,
+            1250
+          ],
+          "target": [
+            60,
+            10,
+            40
+          ]
+        }
+      },
+      {
+        "id": "lens-3",
+        "kind": "@gemma/scene#lens",
+        "config": {
+          "viewAngle": 32,
+          "size": [
+            1440,
+            900
+          ]
+        }
+      },
+      {
+        "id": "list-4",
+        "kind": "@gemma/basics#list",
+        "config": {}
+      },
+      {
+        "id": "instance-5",
+        "kind": "@gemma/scene#instance",
+        "config": {
+          "held": "Base"
+        }
+      },
+      {
+        "id": "object-6",
+        "kind": "@gemma/scene#object",
+        "config": {}
+      },
+      {
+        "id": "mesh-7",
+        "kind": "@gemma/scene#mesh",
+        "config": {
+          "shape": "Box",
+          "width": 66,
+          "height": 66,
+          "depth": 66,
+          "divisions": 1
+        }
+      },
+      {
+        "id": "material-8",
+        "kind": "@gemma/scene#material",
+        "config": {
+          "tint": [
+            0.9686,
+            0.9294,
+            0.8471
+          ],
+          "roughness": 0.7
+        }
+      },
+      {
+        "id": "pose-9",
+        "kind": "@gemma/scene#pose",
+        "config": {
+          "move": [
+            0,
+            40,
+            0
+          ],
+          "scale": [
+            1,
+            5.6,
+            1
+          ]
+        }
+      },
+      {
+        "id": "distribute-10",
+        "kind": "@gemma/scene#distribute",
+        "config": {
+          "layout": "Grid",
+          "plane": "Floor",
+          "count": 26,
+          "rows": 16,
+          "spacing": [
+            78,
+            78
+          ],
+          "position": [
+            0,
+            0,
+            0
+          ]
+        }
+      },
+      {
+        "id": "falloff-11",
+        "kind": "@gemma/motion#falloff",
+        "config": {
+          "shape": "Circle",
+          "mode": "Edge",
+          "softness": 430,
+          "center": [
+            -700,
+            0,
+            400
+          ]
+        }
+      },
+      {
+        "id": "linear-interpolate-12",
+        "kind": "@gemma/math#linear-interpolate",
+        "config": {
+          "toLow": 0,
+          "toHigh": 1300
+        }
+      },
+      {
+        "id": "oscillator-13",
+        "kind": "@gemma/motion#oscillator",
+        "config": {
+          "rate": 0.125
+        }
+      },
+      {
+        "id": "color-14",
+        "kind": "@gemma/graphics#color",
+        "config": {
+          "hue": 9.0,
+          "saturation": 0.78,
+          "brightness": 1.0
+        }
+      },
+      {
+        "id": "object-15",
+        "kind": "@gemma/scene#object",
+        "config": {}
+      },
+      {
+        "id": "mesh-16",
+        "kind": "@gemma/scene#mesh",
+        "config": {
+          "shape": "Box",
+          "width": 9000,
+          "height": 2,
+          "depth": 9000,
+          "divisions": 1
+        }
+      },
+      {
+        "id": "material-17",
+        "kind": "@gemma/scene#material",
+        "config": {
+          "tint": [
+            0.0824,
+            0.251,
+            0.4353
+          ],
+          "roughness": 0.9
+        }
+      },
+      {
+        "id": "transform-3d-18",
+        "kind": "@gemma/scene#transform-3d",
+        "config": {
+          "position": [
+            0,
+            -1,
+            0
+          ]
+        }
+      },
+      {
+        "id": "list-19",
+        "kind": "@gemma/basics#list",
+        "config": {}
+      },
+      {
+        "id": "sun-20",
+        "kind": "@gemma/scene#sun",
+        "config": {
+          "rotation": -52,
+          "tilt": 38,
+          "intensity": 1.0,
+          "shadows": true
+        }
+      },
+      {
+        "id": "ambient-light-21",
+        "kind": "@gemma/scene#ambient-light",
+        "config": {
+          "intensity": 0.55
+        }
+      }
+    ],
+    "connections": [
+      {
+        "from": {
+          "node": "lens-3",
+          "port": "lens"
+        },
+        "to": {
+          "node": "camera-2",
+          "port": "lens"
+        }
+      },
+      {
+        "from": {
+          "node": "camera-2",
+          "port": "camera"
+        },
+        "to": {
+          "node": "render-1",
+          "port": "camera"
+        }
+      },
+      {
+        "from": {
+          "node": "mesh-7",
+          "port": "mesh"
+        },
+        "to": {
+          "node": "object-6",
+          "port": "geometry"
+        }
+      },
+      {
+        "from": {
+          "node": "material-8",
+          "port": "material"
+        },
+        "to": {
+          "node": "object-6",
+          "port": "material"
+        }
+      },
+      {
+        "from": {
+          "node": "object-6",
+          "port": "object"
+        },
+        "to": {
+          "node": "instance-5",
+          "port": "original"
+        }
+      },
+      {
+        "from": {
+          "node": "distribute-10",
+          "port": "places"
+        },
+        "to": {
+          "node": "pose-9",
+          "port": "items"
+        }
+      },
+      {
+        "from": {
+          "node": "oscillator-13",
+          "port": "value"
+        },
+        "to": {
+          "node": "linear-interpolate-12",
+          "port": "progress"
+        }
+      },
+      {
+        "from": {
+          "node": "linear-interpolate-12",
+          "port": "result"
+        },
+        "to": {
+          "node": "falloff-11",
+          "port": "reach"
+        }
+      },
+      {
+        "from": {
+          "node": "distribute-10",
+          "port": "places"
+        },
+        "to": {
+          "node": "falloff-11",
+          "port": "place"
+        }
+      },
+      {
+        "from": {
+          "node": "falloff-11",
+          "port": "weight"
+        },
+        "to": {
+          "node": "pose-9",
+          "port": "strength"
+        }
+      },
+      {
+        "from": {
+          "node": "color-14",
+          "port": "color"
+        },
+        "to": {
+          "node": "pose-9",
+          "port": "color"
+        }
+      },
+      {
+        "from": {
+          "node": "pose-9",
+          "port": "items"
+        },
+        "to": {
+          "node": "instance-5",
+          "port": "places"
+        }
+      },
+      {
+        "from": {
+          "node": "instance-5",
+          "port": "copies"
+        },
+        "to": {
+          "node": "list-4",
+          "port": "in0"
+        }
+      },
+      {
+        "from": {
+          "node": "mesh-16",
+          "port": "mesh"
+        },
+        "to": {
+          "node": "object-15",
+          "port": "geometry"
+        }
+      },
+      {
+        "from": {
+          "node": "material-17",
+          "port": "material"
+        },
+        "to": {
+          "node": "object-15",
+          "port": "material"
+        }
+      },
+      {
+        "from": {
+          "node": "transform-3d-18",
+          "port": "transform"
+        },
+        "to": {
+          "node": "object-15",
+          "port": "transform"
+        }
+      },
+      {
+        "from": {
+          "node": "object-15",
+          "port": "object"
+        },
+        "to": {
+          "node": "list-4",
+          "port": "in1"
+        }
+      },
+      {
+        "from": {
+          "node": "list-4",
+          "port": "value"
+        },
+        "to": {
+          "node": "render-1",
+          "port": "objects"
+        }
+      },
+      {
+        "from": {
+          "node": "sun-20",
+          "port": "light"
+        },
+        "to": {
+          "node": "list-19",
+          "port": "in0"
+        }
+      },
+      {
+        "from": {
+          "node": "ambient-light-21",
+          "port": "light"
+        },
+        "to": {
+          "node": "list-19",
+          "port": "in1"
+        }
+      },
+      {
+        "from": {
+          "node": "list-19",
+          "port": "value"
+        },
+        "to": {
+          "node": "render-1",
+          "port": "lights"
+        }
+      }
+    ]
+  },
+  "layout": {
+    "positions": {
+      "render-1": [
+        -528,
+        1232
+      ],
+      "camera-2": [
+        -1056,
+        0
+      ],
+      "lens-3": [
+        -1606,
+        0
+      ],
+      "list-4": [
+        -1056,
+        1562
+      ],
+      "instance-5": [
+        -1606,
+        770
+      ],
+      "object-6": [
+        -2442,
+        396
+      ],
+      "mesh-7": [
+        -3014,
+        0
+      ],
+      "material-8": [
+        -3014,
+        594
+      ],
+      "pose-9": [
+        -2442,
+        1232
+      ],
+      "distribute-10": [
+        -3784,
+        594
+      ],
+      "falloff-11": [
+        -3014,
+        1012
+      ],
+      "linear-interpolate-12": [
+        -3784,
+        1144
+      ],
+      "oscillator-13": [
+        -4246,
+        594
+      ],
+      "color-14": [
+        -3014,
+        1474
+      ],
+      "object-15": [
+        -1606,
+        2332
+      ],
+      "mesh-16": [
+        -2442,
+        1650
+      ],
+      "material-17": [
+        -2442,
+        2244
+      ],
+      "transform-3d-18": [
+        -2442,
+        2662
+      ],
+      "list-19": [
+        -1056,
+        2728
+      ],
+      "sun-20": [
+        -1606,
+        2552
+      ],
+      "ambient-light-21": [
+        -1606,
+        2882
+      ]
+    }
+  }
+}

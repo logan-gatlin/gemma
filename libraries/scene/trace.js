@@ -6,9 +6,12 @@ const smooth = 0.9995;
 const probes = 24;
 
 export const fits = path => !bounds(path)?.some(n => abs(n) > largest);
+export function fitting(path) {
+  if (!fits(path)) throw "The path is too large";
+  return path;
+}
 export function extent(path) {
-  if (!fits(path)) throw "The path is too large.";
-  const box = bounds(path);
+  const box = bounds(fitting(path));
   return box ? max(box[2] - box[0], box[3] - box[1]) : 0;
 }
 

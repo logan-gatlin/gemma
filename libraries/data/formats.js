@@ -378,7 +378,7 @@ export function read(text, form, names) {
   if (known === "JSON") return json(text);
   if (known === "XML") return valuesOf([tree(text)])[0];
   if (known === "CSV") return csv(text, names);
-  throw "This text is neither JSON nor CSV nor XML.";
+  throw "This text is neither JSON nor CSV nor XML";
 }
 
 export function mediaIn(value) {
