@@ -235,13 +235,14 @@ const colors = (() => {
     return ui.fixed(width, height, box(context, key, { width, height, alpha, opens: true }));
   }
 
-  function list(context, group, { width = fieldSize.width, cover = () => null } = {}) {
-    const { height } = fieldSize, cross = 24, span = width - cross;
-    return ui.column([...context.ports[group].map(({ name, value, shape }) => {
+  function list(context, group, { width = fieldSize.width, min = 0, cover = () => null } = {}) {
+    const rows = context.ports[group], { height } = fieldSize, cross = rows.length > min ? 24 : 0, span = width - cross;
+    return ui.column([...rows.map(({ name, value, shape }) => {
       const row = gp.div().relative().size(width, height), covered = cover(value);
       row.child(covered ? covered.absolute().left(0).top(0).size(span, height)
         : box(context, name, { width: span, height, alpha: seeThrough(shape), opens: true }));
-      return ui.ports(ui.fixed(width, height, row.child(place(instruments.crossKey(ui.remove(name), cross, height), span, 0))), { input: name });
+      if (cross) row.child(place(instruments.crossKey(ui.remove(name), cross, height), span, 0));
+      return ui.ports(ui.fixed(width, height, row), { input: name });
     }), instruments.addInput(group)]);
   }
 

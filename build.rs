@@ -106,6 +106,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let runs = fs::Permissions::from_mode(0o755);
         file.as_file().set_permissions(runs)?;
     }
+    let before = fs::metadata("build.rs")?.modified()?;
+    file.as_file().set_modified(before)?;
     file.persist(engine)?;
     println!("cargo:rustc-env=BUN_SHA256={sha}");
     Ok(())

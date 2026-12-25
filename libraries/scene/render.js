@@ -1,4 +1,4 @@
-import { array, choice, glance, input, instruments, literal, mediaError, output, plural, texture, ui, union, variadic } from "@gemma/core";
+import { array, choice, glance, gp, input, instruments, literal, mediaError, output, plural, texture, ui, union, variadic } from "@gemma/core";
 import { thingRows } from "./panels.js";
 import { paint } from "./painting.js";
 import { isAmbient, lightFrom, lightShape, numbered, shaderShape, standard, thingsOf, thingsShape } from "./shapes.js";
@@ -33,13 +33,19 @@ function rangeOf(depth, far) {
 
 function gauge(p, depth, camera) {
   p.well(0, 0, pane, line);
-  const { mint, low, dim } = instruments, word = (text, color) => p.text(text, pane - 12, line / 2 + 5, color, 14, "end", pane - 24);
+  const { mint, low, dim } = instruments, y = line / 2, word = (text, color) => p.text(text, pane - 12, y + 5, color, 14, "end", pane - 24);
   if (!depth || !camera) return word("—", dim);
   const range = rangeOf(depth, camera.far);
   if (!range) return;
-  const [near, far] = range, short = n => instruments.numberText(n, { digits: 4 });
-  if (near > far) return word("Nothing solid in view", low);
-  word(short(near) === short(far) ? short(near) : `${short(near)} to ${short(far)}`, mint);
+  if (range[0] > range[1]) return word("Nothing solid in view", low);
+  const from = 100, to = 206, look = { y, width: 56, size: 14, digits: 4 };
+  const walls = (...parts) => parts.map(t => `M${from + (to - from) * t} ${y - 3.5 - 6.5 * t}v${7 + 13 * t}`).join("");
+  p.path(`M11 ${y - 4.5}h9.5v9h-9.5zM20.5 ${y - 1.5}l5.5-3v9l-5.5-3`, low, 1.4);
+  p.draw.path(gp.trail([[from, y - 3.5], [to, y - 10], [to, y + 10], [from, y + 3.5]], true), { fill: mint + "30" });
+  p.path(walls(0.25, 0.5, 0.75), mint + "70", 1);
+  p.path(walls(0, 1), mint, 1.8);
+  p.number(range[0], { ...look, x: from - 8 - look.width });
+  p.number(range[1], { ...look, x: to + 8, align: "start" });
 }
 
 const panel = (height, paint) => ui.fixed(pane, height, instruments.face(pane, height, paint));

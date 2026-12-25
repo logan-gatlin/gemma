@@ -157,3 +157,19 @@ Tells whether two values are the same. Lists and objects are compared by what is
 ### memo(build)
 
 Gives a function that runs `build` once for each object and afterwards gives the same result again.
+
+```graph
+numbers: nodes/numbers
+rank: nodes/rank
+numbers.numbers -> rank.numbers
+```
+
+```js nodes/rank#sorted
+```
+
+```js nodes/rank#execute
+```
+
+Change the place, and `execute` runs again. The list is sorted only once, because it stays the same object until the node that gives it runs again. `memo` is worth it for a long list or a large mesh, in `execute` as well as in `display`.
+
+A result is kept as long as its object is there. A number or a text is not an object, so `memo` can't take one.

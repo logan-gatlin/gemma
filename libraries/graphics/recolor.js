@@ -24,15 +24,15 @@ export default {
   inputs: {
     image: input(texture(), null, "The picture to recolor.", { role: "optional" }),
     place: input(number(), 0.5, "Where to pick a color: 0 is the first, 1 the last."),
-    color: variadic(color(), [0.62, 0.48, 1], "A new color; the first replaces the dark parts, the last the bright ones.", { role: "optional" }),
+    color: variadic(color(), [1, 0.62, 0.48], "A new color; the first replaces the dark parts, the last the bright ones.", { min: 2, role: "optional" }),
   },
   outputs: context => ({
     image: output(texture(), "The recolored picture."),
     color: output(color(seeThrough(context) ? 4 : 3), "The color at the place."),
   }),
-  labels: { inputs: { color: (i, count) => count === 1 ? "Color" : i === 0 ? "Dark" : i === count - 1 ? "Bright" : "Color " + i } },
-  config: { stops: {} },
-  validate: { stops: stopsRule },
+  labels: { inputs: { color: (i, count) => i === 0 ? "Dark" : i === count - 1 ? "Bright" : "Color " + i } },
+  config: { stops: {}, color0: [0, 0, 0], color1: [1, 1, 1] },
+  validate: { stops: stopsRule, color0: color(), color1: color() },
   execute(context) {
     const { inputs, names, config } = context, { image, place } = inputs, shade = shaded(inputs.color, names.color, config.stops);
     if (!shade) return null;
@@ -53,7 +53,7 @@ export default {
     const { ports, outputs, config } = context, image = ports.image.value, place = ports.place.connected ? ports.place.value : null;
     const shade = shaded(ports.color.map(({ value }) => value), ports.color.map(({ name }) => name), config.stops);
     const counts = image && mediaError(image) === null ? histogram(image, "Level") : null, x = level => room.x + room.w * level;
-    const beads = shade?.used.length > 1 ? shade.used.map((name, i) => ({ at: [x(shade.stops[i]), bar.y + bar.h / 2], color: shade.colors[i] })) : [];
+    const beads = shade ? shade.used.map((name, i) => ({ at: [x(shade.stops[i]), bar.y + bar.h / 2], color: shade.colors[i] })) : [];
     const face = instruments.face(strip.width, strip.height, p => {
       const { draw } = p, foot = room.y + room.h;
       p.well(0, 0, strip.width, strip.height);
@@ -86,7 +86,7 @@ export default {
     return [
       ui.ports(ports.place.connected && !ports.image.connected ? ui.fixed(strip.width, 48, lamp) : instruments.picturePanel(outputs.image), { input: "image", output: "image" }),
       ui.ports(ui.fixed(strip.width, strip.height, face), { input: "place", output: "color" }),
-      instruments.colorList(context, "color", { width: strip.width }),
+      instruments.colorList(context, "color", { width: strip.width, min: 2 }),
     ];
   },
 };

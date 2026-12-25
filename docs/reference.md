@@ -97,7 +97,7 @@ A screen is painted with these.
 
 ## From other packages
 
-Three things come with packages of Gemma: `createCamera` from `@gemma/scene`, and `pass` and `rgba` from `@gemma/graphics`.
+Some packages of Gemma hand out functions too. These pages explain three of them: `createCamera` from `@gemma/scene`, and `pass` and `rgba` from `@gemma/graphics`.
 
 ```exports
 createCamera pass rgba

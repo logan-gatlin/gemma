@@ -104,7 +104,7 @@ A knob with a number beside it, for an input or a setting.
 
 With `min` and `max` the knob has a scale and turns from one end to the other. Without them it turns round and round, once for every 10. `step` is what a pull of one pixel changes, 0.02 when you say nothing.
 
-`span` gives two ends to the knob alone, such as `[0, 2]`. One can still type a larger number into the field.
+`span` gives these two ends to the knob alone, such as `[0, 2]`. One can still type a larger number into the field.
 
 ```js
 ui.ports(instruments.encoder(context, "angle", { unit: "°", min: 0, max: 90, step: 1 }), {

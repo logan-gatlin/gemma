@@ -49,7 +49,7 @@ export default {
     <path d="M2 3.500h2.800v11H2z" fill="#5b6cff"/><path d="M4.8 3.500h2.800v11H4.800z" fill="#9468f0"/><path d="M7.6 3.500h2.800v11H7.600z" fill="#cf6bd6"/><path d="M10.4 3.500h2.800v11h-2.800z" fill="#ff86a8"/><path d="M13.2 3.500H16v11h-2.800z" fill="#ffc27a"/>
   </svg>`,
   inputs: {
-    color: variadic(color(), [0.36, 0.42, 1], "One color of the gradient."),
+    color: variadic(color(), [1, 0.36, 0.42], "One color of the gradient.", { min: 2 }),
     position: input(vector(2), [0, 0], "Where the middle lies."),
     rotation: input(number(), 0, "How far the gradient is turned, in degrees."),
     scale: input(number(), 1, "How large the gradient is, where 1 fills the picture."),
@@ -61,8 +61,8 @@ export default {
     scale: ({ config }) => ["Linear", "Radial"].includes(config.shape),
   },
   outputs: { image: output(texture(), "The picture of the gradient.") },
-  config: { shape: "Linear", stops: {} },
-  validate: { shape: choice(...shapes), stops: stopsRule },
+  config: { shape: "Linear", stops: {}, color0: [0, 0, 0], color1: [1, 1, 1] },
+  validate: { shape: choice(...shapes), stops: stopsRule, color0: color(), color1: color() },
   labels: ({ config }) => ({ inputs: { color: config.shape === "Corners" ? i => corners[i] ?? "Not used" : "Color" } }),
   execute({ inputs, names, config: { shape, stops } }) {
     const shade = ramp(inputs.color, names.color, stops), size = pixels(inputs.size), { position, rotation, scale } = inputs;
@@ -104,7 +104,7 @@ export default {
     const { ports, outputs, config: { shape, stops } } = context, image = outputs.image, extent = pixels(instruments.sample(context, "size"));
     const now = Object.fromEntries(keys.map(key => [key, instruments.sample(context, key)])), shade = ramp(ports.color.map(({ value }) => value), ports.color.map(({ name }) => name), stops);
     const shown = extent && shade && (shape === "Corners" || !keys.some(key => now[key] === null));
-    const held = shown && shape !== "Corners" && shade.stops.length > 1 && stage(extent, shape, now, shade.stops), last = held && held.spots.length - 1;
+    const held = shown && shape !== "Corners" && stage(extent, shape, now, shade.stops), last = held && held.spots.length - 1;
     const [placed, turned, scaled] = keys.map(key => ports[key].connected), tied = { Linear: turned && scaled, Radial: scaled, Angular: turned }[shape];
     const locked = i => !(i % last) && (shape === "Radial" && !i ? placed : tied);
     const order = held ? held.spots.map((_, i) => i).sort((a, b) => (a % last ? 0 : 1) - (b % last ? 0 : 1) || b - a) : [];
@@ -124,7 +124,7 @@ export default {
     });
     return [
       ui.ports(panel, { output: "image" }),
-      instruments.colorList(context, "color", { width: face.width }),
+      instruments.colorList(context, "color", { width: face.width, min: 2 }),
       ui.select("shape", { options: shapes }),
       ui.vector("position", ["X", "Y"], { unit: "px", step: 1 }),
       ui.number("rotation", { unit: "°", step: 1 }),

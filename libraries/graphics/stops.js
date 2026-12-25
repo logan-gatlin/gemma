@@ -10,18 +10,16 @@ export const rgba = ([r, g, b, a = 1]) => [r, g, b, clamp(a)];
 export function places(stops, names, { ends = false } = {}) {
   const last = names.length - 1;
   let reached = 0;
-  return names.map((name, i) => reached = i && i < last || ends ? max(reached, stops[name] ?? (last && i / last)) : i ? 1 : 0);
+  return names.map((name, i) => reached = i && i < last || ends ? max(reached, stops[name] ?? i / last) : i ? 1 : 0);
 }
 
 export function stopsRule(stops) {
   if (!stops || !Object.values(stops).every(n => n >= 0 && n <= 1)) throw "Every stop lies between 0 and 1";
 }
 
-const plain = [[0, 0, 0, 1], [1, 1, 1, 1]];
 export function ramp(values, names, stops, options) {
   const colors = values.filter(color => color !== null), used = names.filter((_, i) => values[i] !== null);
-  if (names.length && !used.length) return null;
-  return { used, colors: used.length ? colors.map(rgba) : plain, stops: places(stops, used.length ? used : ["", " "], options) };
+  return used.length > 1 ? { used, colors: colors.map(rgba), stops: places(stops, used, options) } : null;
 }
 
 export const inked = colors => colors.map(([r, g, b, a]) => [r * a, g * a, b * a, a]);
