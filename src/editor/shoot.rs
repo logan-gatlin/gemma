@@ -38,6 +38,12 @@ pub(super) struct Shoot {
     _task: Task<()>,
 }
 
+pub(super) struct Made {
+    root: PathBuf,
+    node: String,
+    file: PathBuf,
+}
+
 fn failed(error: impl std::fmt::Display) -> Failure {
     Failure::Other(error.to_string())
 }
@@ -119,7 +125,11 @@ impl Editor {
             (feeds, self.capture(&self.worker.snapshot.graph).graph)
         });
         let root = self.worker.snapshot.project.root.clone();
-        let file = path.clone();
+        let picture = Made {
+            root: root.clone(),
+            node: from.node.clone(),
+            file: path.clone(),
+        };
         let made = apart(move || {
             if !replace && path.exists() {
                 return Err(Failure::Exists(path));
@@ -162,7 +172,7 @@ impl Editor {
                         Ok(())
                     }
                     None => {
-                        this.say(None, saved(&file), cx);
+                        this.made(picture, cx);
                         Ok(())
                     }
                 });
@@ -190,10 +200,14 @@ impl Editor {
             News::Done(done) => {
                 let here = shoot.root == self.worker.snapshot.project.root;
                 let text = done.said(&shoot.file);
+                let film = Made {
+                    root: shoot.root.clone(),
+                    node: shoot.node.clone(),
+                    file: shoot.file.clone(),
+                };
                 self.stop_film(cx);
-                if done.warnings.is_empty() {
-                    self.say(None, text, cx);
-                } else {
+                self.made(film, cx);
+                if !done.warnings.is_empty() {
                     let cards = done.warnings.into_iter().filter_map(|told| told.card);
                     let cards = cards.filter(|_| here).collect();
                     self.warn(Refusal { text, cards });
@@ -222,13 +236,36 @@ impl Editor {
         self.shoot.is_some() && self.filmed().next().is_none()
     }
 
-    fn filmed(&self) -> impl Iterator<Item = &str> {
+    fn made(&mut self, made: Made, cx: &mut Context<Self>) {
+        if self.cards_of(&made.root, &made.node).next().is_none() {
+            self.say(None, saved(&made.file), cx);
+        }
+        let same = |old: &Made| old.root == made.root && old.node == made.node;
+        self.made.retain(|old| !same(old));
+        self.made.push(made);
+        cx.notify();
+    }
+
+    pub(super) fn made_by(&self, id: &str) -> Option<&Path> {
+        let mut made = self.made.iter().rev();
+        let made = made.find(|made| self.cards_of(&made.root, &made.node).any(|at| at == id))?;
+        Some(&made.file)
+    }
+
+    fn cards_of<'a>(
+        &'a self,
+        root: &Path,
+        node: &'a str,
+    ) -> impl Iterator<Item = &'a str> + use<'a> {
         let now = &self.worker.snapshot;
-        let shoot = self.shoot.as_ref();
-        let shoot = shoot.filter(|shoot| shoot.root == now.project.root);
-        let node = shoot.map(|shoot| &*shoot.node);
-        let node = node.filter(|node| now.interfaces.contains_key(*node));
+        let here = *root == *now.project.root && now.interfaces.contains_key(node);
+        let node = here.then_some(node);
         std::iter::successors(node, |id| now.routes.home(id))
+    }
+
+    fn filmed(&self) -> impl Iterator<Item = &str> {
+        let shoot = self.shoot.iter();
+        shoot.flat_map(|shoot| self.cards_of(&shoot.root, &shoot.node))
     }
 
     pub(super) fn film_share(&self, id: &str) -> Option<f32> {

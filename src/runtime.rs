@@ -410,13 +410,17 @@ impl Engine {
         connected: &[&str],
         feedback: bool,
     ) -> Result<(), Error> {
+        let groups = interface.variadic.iter();
+        let names: std::collections::BTreeMap<_, _> =
+            groups.map(|(k, g)| (k, &g.members)).collect();
         let payload = json!([
             "outputs",
             kind,
             interface.config,
             shapes.actual,
             connected,
-            feedback
+            feedback,
+            names
         ]);
         (
             interface.outputs,

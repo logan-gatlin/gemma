@@ -1,7 +1,7 @@
 mod check;
 mod imports;
 pub(super) use imports::Origin;
-mod panel;
+mod render;
 mod search;
 
 use super::{

@@ -1596,7 +1596,7 @@ async fn a_tick_takes_over_no_preview_of_another_time_input_or_failure() {
         for id in &ids {
             let port = serde_json::from_value(json!({"node":id,"port":"value"})).unwrap();
             let frame = look(&mut live, &ids, Some(&port));
-            values.push(serde_json::from_str::<Value>(&frame.sample.unwrap()).unwrap());
+            values.push(serde_json::from_str(&frame.sample.unwrap()).unwrap_or(Value::Null));
             let failed = values[0].is_null();
             assert_eq!(frame.errors.contains_key("check"), failed, "at {at} ms");
         }

@@ -797,7 +797,7 @@ mod tests {
                 Next::Close => self.closed = true,
                 Next::Failed(trouble) => self.trouble = Some(trouble),
                 Next::AskCode => {
-                    assert_eq!(self.flow.step, Step::Rest, "a panel hides the question");
+                    assert_eq!(self.flow.step, Step::Rest, "a slip hides the question");
                     self.asks_code = true;
                 }
                 Next::Send(Request::Save) => {

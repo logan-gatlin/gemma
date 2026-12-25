@@ -21,11 +21,11 @@ mod lists;
 pub mod motion;
 mod names;
 mod packages;
+mod panel;
 mod parcel;
 mod parts;
 mod placement;
 mod plan;
-mod plate;
 mod playback;
 mod plugs;
 mod ports;
@@ -400,8 +400,8 @@ pub struct Editor {
     camera: Camera,
     viewport: workspace::Viewport,
     look: workspace::Look,
-    plate: plate::Plate,
-    slab: view::Slab,
+    panel: panel::Panel,
+    panel_view: view::PanelView,
     levels: groups::Levels,
     held_key: held_key::HeldKey,
     history: history::History,
@@ -417,7 +417,7 @@ pub struct Editor {
     unnamed: Option<String>,
     showroom: view::Showroom,
     popup: Option<view::Popup>,
-    near_panel: Option<controls::Target>,
+    near_popup: Option<controls::Target>,
     flowers: view::Flowers,
     stash: view::Stash,
     strip: view::Strip,
@@ -434,6 +434,7 @@ pub struct Editor {
     film: Option<film::Film>,
     wanted: Option<shoot::Order>,
     shoot: Option<shoot::Shoot>,
+    made: Vec<shoot::Made>,
     ship: Option<ship::Ship>,
     album: project_preview::Camera,
     faces: Arc<view::Faces>,
@@ -493,11 +494,11 @@ impl Editor {
 
     fn standing(act: Act, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let Act {
-            paths, text, plate, ..
+            paths, text, panel, ..
         } = act;
         let mut editor = Self::with_worker(Worker::start_show(paths, text), window, cx);
-        (editor.alone, editor.plate) = (true, plate);
-        editor.slab.put_up();
+        (editor.alone, editor.panel) = (true, panel);
+        editor.panel_view.put_up();
         editor.focus.focus(window, cx);
         editor
     }
@@ -608,8 +609,8 @@ impl Editor {
             camera: Camera::default(),
             viewport: Default::default(),
             look: Default::default(),
-            plate: Default::default(),
-            slab: Default::default(),
+            panel: Default::default(),
+            panel_view: Default::default(),
             levels: Default::default(),
             held_key: Default::default(),
             history: Default::default(),
@@ -625,7 +626,7 @@ impl Editor {
             unnamed: None,
             showroom: view::Showroom::new(window, cx),
             popup: None,
-            near_panel: None,
+            near_popup: None,
             flowers: view::Flowers::default(),
             stash: Default::default(),
             strip: view::Strip::default(),
@@ -642,6 +643,7 @@ impl Editor {
             film: None,
             wanted: None,
             shoot: None,
+            made: vec![],
             ship: None,
             album: Default::default(),
             faces: Default::default(),
@@ -710,7 +712,7 @@ impl Editor {
             || !self.worker.status.looks_like(status)
             || self.shows_clock() && self.worker.status.position != status.position
         {
-            Change::Panels
+            Change::Bars
         } else {
             Change::Nothing
         }
@@ -753,7 +755,7 @@ impl Editor {
             return if state(self) == before {
                 Change::Nothing
             } else {
-                Change::Panels
+                Change::Bars
             };
         }
         if matches!(
@@ -769,7 +771,7 @@ impl Editor {
         ) {
             let change = match reply {
                 Reply::SimulationDue | Reply::SourcesChanged(_) | Reply::Nudge => Change::Nothing,
-                Reply::Transport(_) => Change::Panels,
+                Reply::Transport(_) => Change::Bars,
                 _ => Change::All,
             };
             let disk = matches!(reply, Reply::Disk(..));
@@ -983,7 +985,7 @@ impl Editor {
                 self.leave_picker();
             }
             self.order.retain(|id| snapshot.interfaces.contains_key(id));
-            self.plate.keep(|id| snapshot.interfaces.contains_key(id));
+            self.panel.keep(|id| snapshot.interfaces.contains_key(id));
             for places in [&mut *self.positions, &mut self.placed] {
                 places.retain(|id, _| snapshot.interfaces.contains_key(id));
             }
@@ -1509,7 +1511,7 @@ impl Editor {
         }
         self.settle_view();
         self.pointer = e.position;
-        if self.plated() {
+        if self.panel_up() {
             return;
         }
         if self.laid.is_some() {
@@ -1626,7 +1628,7 @@ impl Editor {
             && self.picker.is_none()
             && !self.shows_choices()
             && !self.authoring.editing()
-            && !self.plated()
+            && !self.panel_up()
         {
             if let Some((_, socket)) = self.node_at(self.camera.unproject(self.pointer)) {
                 port = socket;
@@ -1735,7 +1737,7 @@ impl Editor {
                 return;
             }
             &Some(Drag::Tow(tow)) => {
-                self.drag = Some(Drag::Tow(self.tow_plate(tow, e.position)));
+                self.drag = Some(Drag::Tow(self.tow_panel(tow, e.position)));
             }
             _ => (),
         }
@@ -1832,7 +1834,7 @@ impl Editor {
                         self.worker.queue(edit);
                     }
                 }
-                Drag::Tow(tow) => self.slab.let_go(&tow),
+                Drag::Tow(tow) => self.panel_view.let_go(&tow),
                 _ => (),
             }
         } else if self.laid.is_some() {
@@ -1872,9 +1874,9 @@ impl Editor {
             self.escape(cx);
         } else if self.alone {
             return;
-        } else if self.plated() {
+        } else if self.panel_up() {
             let whose = self.spot_at(e.position);
-            self.open_slab_menu(whose, e.position, window, cx);
+            self.open_panel_menu(whose, e.position, window, cx);
         } else {
             let end = match self.node_at(self.camera.unproject(e.position)) {
                 Some((_, Some(socket))) if socket.endpoint.port == NEW_PORT => return,
@@ -1939,7 +1941,7 @@ impl Editor {
                 endpoint: wire.to,
             }));
         } else if !self.selected.is_empty() {
-            let cards = self.selected.iter().filter(|id| !self.is_panel(id));
+            let cards = self.selected.iter().filter(|id| !self.is_end(id));
             let cards: HashSet<_> = cards.cloned().collect();
             if cards.is_empty() {
                 self.refuse("Inputs and Outputs stay with their group.");

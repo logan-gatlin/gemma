@@ -1,6 +1,6 @@
 export default (api) => {
   "use strict";
-  const { lists, extent, fail, record, exactKeys, mapRecord, snapshot, sentenceOf, sentence, checkedValue } = api;
+  const { lists, extent, fail, record, exactKeys, mapRecord, snapshot, sentenceOf, sentence, checkedValue, memberOf, bundler } = api;
   const { freezeTree } = lists;
   const definitions = new Map();
   let lastDefinition;
@@ -120,7 +120,6 @@ export default (api) => {
 
   const isColor = kind => kind.name === "color" || !!kind.union?.some(isColor);
   const numbered = ({ kind, value }, i) => Array.isArray(value) && isColor(kind) ? [...value.slice(0, 3).map((_, k) => value[(k + 2 * i) % 3]), ...value.slice(3)] : value;
-  const memberOf = key => name => name.startsWith(key) && /^(0|[1-9][0-9]*)$/.test(name.slice(key.length)) && Number(name.slice(key.length)) <= 0xffffffff;
 
   function inputRoles(ports, locals, stated, owners, unused) {
     const roles = Object.create(null);
@@ -308,17 +307,18 @@ export default (api) => {
 
   function recoverPorts() {
     const def = lastDefinition, lenient = (...args) => { try { return shape(...args); } catch {} };
-    let config = {}, inputs = {}, outputs = {};
-    try { config = mapRecord(def.config ?? {}, "config", snapshot); } catch {}
+    const config = {}, inputs = {}, outputs = {}, names = {};
+    try { Object.assign(config, mapRecord(def.config ?? {}, "config", snapshot)); } catch {}
     try {
       const declared = typeof def.inputs === "function" ? def.inputs({ config }) : def.inputs;
-      for (const [key, { kind, value, held }] of Object.entries(splitPorts(declared, "inputs", lenient).ports)) {
+      for (const [key, { kind, value, held, many }] of Object.entries(splitPorts(declared, "inputs", lenient).ports)) {
+        if (many) names[key] = [];
         if (kind) inputs[key] = kind;
         if (held) try { config[key] = snapshot(value, key); } catch {}
       }
     } catch {}
     try {
-      const declared = typeof def.outputs === "function" ? def.outputs({ config, shapes: inputs, connected: [] }) : def.outputs;
+      const declared = typeof def.outputs === "function" ? def.outputs({ config, shapes: bundler(names)(inputs), names, connected: [] }) : def.outputs;
       for (const [key, { kind }] of Object.entries(splitPorts(declared, "outputs", lenient).ports)) if (kind) outputs[key] = kind;
     } catch {}
     return JSON.stringify({config, inputs, outputs});
@@ -463,7 +463,7 @@ export default (api) => {
         continue;
       }
       const path = "inputs." + key, member = memberOf(key), { kind, min, stays } = port;
-      if (!key.trim() || /[0-9]$/.test(key)) fail(path, "group name must end in a non-digit");
+      if (!key.trim()) fail(path, "expected a name for the group");
       if (Object.keys(declared).some(member)) fail(path, "numbered port name is reserved");
       const place = name => Number(name.slice(key.length)), saved = stays && Object.hasOwn(savedGroups, key) ? savedGroups[key] : null;
       const known = saved?.members.map(id => key + id) ?? [...Array.from({ length: min }, (_, i) => key + i), ...names, ...stays ? Object.keys(others) : []].filter(member);
@@ -526,10 +526,10 @@ export default (api) => {
     return { union: Array.from(unique.values()) };
   }
 
-  function resolveOutputs({ outputs, hidden }, config, shapes, connected, feedback = false) {
+  function resolveOutputs({ outputs, hidden }, config, shapes, connected, names, feedback = false) {
     const { ports, words } = splitPorts(outputs(Object.freeze({
-      config: shut(config, hidden), shapes: freezeTree(shapes),
-      connected: Object.freeze(connected),
+      config: shut(config, hidden), shapes: freezeTree(bundler(names)(shapes)),
+      connected: Object.freeze(connected), names: freezeTree(names),
     })), "outputs");
     const declared = Object.fromEntries(Object.entries(ports).map(([key, { kind }]) => [key, feedback ? feedbackShape(kind) : kind]));
     return [declared, words];

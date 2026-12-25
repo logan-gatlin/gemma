@@ -9,11 +9,11 @@ export default {
   labels: { inputs: { place: i => places[i] ?? `Place ${i + 1}` } },
   outputs: { names: output(array(string()), "All names, the first one at the front.") },
   execute({ inputs }) {
-    return { names: Object.values(inputs).filter(name => name !== null) };
+    return { names: inputs.place.filter(name => name !== null) };
   },
   display({ ports, outputs }) {
-    const rows = Object.entries(ports).map(([input, { value }]) =>
-      ui.ports(ui.readout(value), { input }));
+    const rows = ports.place.map(({ name, value }) =>
+      ui.ports(ui.readout(value), { input: name }));
     const all = ui.readout(outputs.names?.join(", ") || null);
     return [...rows, instruments.addInput("place"), ui.ports(all, { output: "names" })];
   },

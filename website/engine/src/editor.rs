@@ -26,7 +26,7 @@ mod tone;
 mod widget;
 
 use layout::{CardLayout, Type, WidgetLayout};
-pub use panel::Panel;
+pub use panel::PanelView;
 use path::{Lane, Look, WirePath};
 use ports::*;
 use pull::{Draw, Flick, Grip, Scrub, Slide};

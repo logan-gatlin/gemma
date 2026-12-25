@@ -255,11 +255,11 @@ async fn a_table_names_what_every_column_holds_and_mixes_a_color_in_its_cell() {
 
     let mut presenter = gemma::Presenter::default();
     for key in [None, Some("color 0 0"), None] {
-        presenter.panel = key.map_or(Value::Null, |key| json!({"node": "t", "key": key}));
+        presenter.popup = key.map_or(Value::Null, |key| json!({"node": "t", "key": key}));
         let draw = live.prepare_preview(&["t".into()], None, false, None);
         let card = &draw(&mut presenter).unwrap().displays["t"];
         assert_eq!(card["error"], Value::Null);
-        assert_eq!(card["panel"]["surface"].is_object(), key.is_some());
+        assert_eq!(card["popup"]["surface"].is_object(), key.is_some());
     }
 }
 

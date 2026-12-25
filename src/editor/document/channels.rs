@@ -301,12 +301,12 @@ fn lead(
     };
     let start = lead(graph, known, from, before)?;
     let group = graph.group(wall).ok_or(GROUP_GONE)?;
-    let panel = if inward {
+    let end = if inward {
         group.inlet()
     } else {
         group.outlet()
     };
-    let end = new_port(graph, &panel, Some(&start.port))?;
+    let end = new_port(graph, &end, Some(&start.port))?;
     let outside = port(wall, &end.port);
     let (into, here) = if inward {
         (outside, end)

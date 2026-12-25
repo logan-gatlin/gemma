@@ -1,7 +1,7 @@
 use crate::{
     Code, Endpoint, Engine, Error, Graph, GraphError, Interface, Interfaces, Interrupt, Kit,
     LiveGraph, Node, Presenter, Shape, Values, editor,
-    editor::{Held, Panel},
+    editor::{Held, PanelView},
     words, wrapped,
 };
 use serde::{Deserialize, de::DeserializeOwned};
@@ -18,7 +18,7 @@ struct Stage {
     live: LiveGraph,
     graph: Graph,
     specs: Interfaces,
-    panel: Option<Panel>,
+    panel: Option<PanelView>,
     presenter: Presenter,
     shown: BTreeMap<String, Arc<RawValue>>,
     sent: HashSet<u32>,
@@ -223,12 +223,12 @@ impl Page {
                 editor::card(spec, display, &title, measured)
             }
             "panel" => {
-                let (plate, across): (Value, _) = (read(given, 2)?, read(given, 3)?);
+                let (panel, across): (Value, _) = (read(given, 2)?, read(given, 3)?);
                 let stage = self.stage(given)?;
-                stage.panel = (!plate.is_null())
-                    .then(|| Panel::of(plate, across, &stage.graph))
+                stage.panel = (!panel.is_null())
+                    .then(|| PanelView::of(panel, across, &stage.graph))
                     .transpose()?;
-                let asks = stage.panel.as_ref().map_or(Value::Null, Panel::asks);
+                let asks = stage.panel.as_ref().map_or(Value::Null, PanelView::asks);
                 if *stage.presenter.faces != asks {
                     stage.presenter.faces = Arc::new(asks);
                 }

@@ -5,6 +5,7 @@ import { boundTo, html, make, painter, patch } from "./card.js";
 import { fresh } from "./code.js";
 import { arranged, cabled, frame, NARROW, nested, stacked } from "./floor.js";
 import { mapped } from "./json.js";
+import { groupOf } from "./engine/desk.js";
 import { call } from "./live.js";
 import { Pane, saved, slim, still, thumb } from "./pane.js";
 import { running } from "./runs.js";
@@ -460,8 +461,8 @@ export class Floor extends Bench {
   }
 
   shape({ node, port }, side) {
-    const spec = this.desk.interfaces[node], group = port.replace(/\d+$/, "");
-    return side === "output" ? spec.outputs[port] : spec.inputs[port] ?? spec.variadic?.[group]?.shape;
+    const spec = this.desk.interfaces[node];
+    return side === "output" ? spec.outputs[port] : spec.inputs[port] ?? groupOf(spec.variadic, port)?.shape;
   }
 
   cabling() {
@@ -550,8 +551,8 @@ export class Floor extends Bench {
   }
 }
 
-const LARGEST = 1.15, PLATE = "layout.plate";
-export class Board extends Bench {
+const LARGEST = 1.15, PANEL = "layout.panel";
+export class PanelFloor extends Bench {
   stand() {
     const { root } = this;
     [this.bed, this.fit] = [root.querySelector(".bed"), root.querySelector(".fit")];
@@ -568,7 +569,7 @@ export class Board extends Bench {
 
   given() {
     const { project } = projected({ ...this.example.shelf });
-    return { ...project, plate: mapped(this.code).value, across: this.across };
+    return { ...project, panel: mapped(this.code).value, across: this.across };
   }
   async blamed({ line }) { return { line }; }
 
@@ -579,12 +580,12 @@ export class Board extends Bench {
   get pieces() { return [...this.fit.querySelectorAll(".piece")]; }
 
   written() {
-    this.pane.write(this.code, { title: PLATE, faults: this.lines, changed: this.edits.has(this.example.id), plain: true });
+    this.pane.write(this.code, { title: PANEL, faults: this.lines, changed: this.edits.has(this.example.id), plain: true });
   }
   broken(fault, { line } = {}) {
     this.stale = String(fault);
     this.lines = line ? { [line]: this.stale } : {};
-    this.complain(this.stale, line && PLATE, line, this.pane);
+    this.complain(this.stale, line && PANEL, line, this.pane);
     this.written();
   }
 
@@ -608,16 +609,16 @@ export class Board extends Bench {
 
   paint() {
     const { desk } = this;
-    if (!desk?.board) return;
+    if (!desk?.panelView) return;
     const paint = painter({ measure, parts: desk.parts, prints: desk.prints, stretched: this.stretched }), card = this.cards.get("") ?? this.cards.set("", {}).get("");
     const draw = () => {
-      const now = paint.board(desk.board, desk);
+      const now = paint.panel(desk.panelView, desk);
       if (card.dom?.isConnected) card.dom = patch(card.dom, card.tree, now);
       else this.fit.replaceChildren(card.dom = make(now));
       card.tree = now;
     };
     draw();
-    const shape = JSON.stringify([desk.board.size, desk.board.pieces.map(({ node, key, made }) => [node, key, made?.size])]);
+    const shape = JSON.stringify([desk.panelView.size, desk.panelView.pieces.map(({ node, key, made }) => [node, key, made?.size])]);
     if (card.shape !== shape) {
       card.shape = shape;
       if (this.pieces.map(dom => this.spread(dom.dataset.node, { dom })).some(Boolean)) draw();
@@ -627,13 +628,13 @@ export class Board extends Bench {
   }
 
   fitted() {
-    const slab = this.fit.querySelector(".slab");
-    if (!slab || !this.desk) return;
+    const panel = this.fit.querySelector(".panel");
+    if (!panel || !this.desk) return;
     if (this.desk.across !== this.across && this.across > 0) {
       this.desk.across = this.across;
       this.mounted();
     }
-    this.scale = Math.min(LARGEST, this.across / slab.offsetWidth);
+    this.scale = Math.min(LARGEST, this.across / panel.offsetWidth);
     this.fit.style.zoom = this.scale;
   }
 
@@ -689,7 +690,7 @@ export class Board extends Bench {
   taken() {
     const { shelf, title } = this.example, { value } = mapped(shelf[MAP]);
     for (const node of value.graph.nodes) node.config = this.desk?.node(node.id)?.config ?? node.config;
-    try { value.layout.plate = mapped(this.code).value; } catch {}
+    try { value.layout.panel = mapped(this.code).value; } catch {}
     kept(title, { ...shelf, [MAP]: written(value) });
   }
 }
@@ -698,7 +699,7 @@ export function floors(byId) {
   const live = new Map(), near = new IntersectionObserver(seen => {
     for (const { target, isIntersecting } of seen) {
       if (isIntersecting && !live.has(target)) {
-        const floor = new (target.dataset.role === "panel" ? Board : Floor)(target);
+        const floor = new (target.dataset.role === "panel" ? PanelFloor : Floor)(target);
         live.set(target, floor);
         floor.load(byId.get(target.id));
       }

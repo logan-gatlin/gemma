@@ -1,4 +1,4 @@
-import { clamp, gp, numbered } from "@gemma/core";
+import { clamp, gp } from "@gemma/core";
 
 const { abs, hypot, max } = Math;
 
@@ -15,10 +15,10 @@ export function stopsRule(stops) {
 }
 
 const plain = [[0, 0, 0, 1], [1, 1, 1, 1]];
-export function ramp(values, stops, options) {
-  const names = numbered(values, "color"), used = names.filter(name => values[name] !== null);
+export function ramp(values, names, stops, options) {
+  const colors = values.filter(color => color !== null), used = names.filter((_, i) => values[i] !== null);
   if (names.length && !used.length) return null;
-  return { used, colors: used.length ? used.map(name => rgba(values[name])) : plain, stops: places(stops, used.length ? used : ["", " "], options) };
+  return { used, colors: used.length ? colors.map(rgba) : plain, stops: places(stops, used.length ? used : ["", " "], options) };
 }
 
 export const inked = colors => colors.map(([r, g, b, a]) => [r * a, g * a, b * a, a]);

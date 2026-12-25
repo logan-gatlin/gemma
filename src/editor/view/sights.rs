@@ -70,7 +70,7 @@ impl Sights {
 impl Editor {
     fn sighted(&self, window: &Window, cx: &gpui::App) -> Option<String> {
         let aim = || self.canvas.sights.aim().map(str::to_owned);
-        if self.plated()
+        if self.panel_up()
             || !self.canvas_focused(cx)
             || (self.drag.is_none() && !window.is_window_hovered())
         {

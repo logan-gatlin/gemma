@@ -113,7 +113,6 @@ export function variadic(kind, value = null, words = "", options) {
   return { variadic: kind, value, words, ...options };
 }
 
-export const numbered = (ports, name) => Object.keys(ports).filter(key => new RegExp(`^${name}\\d+$`).test(key));
 
 export function struct(fields, name) {
   return name === undefined ? { fields } : { fields, name };

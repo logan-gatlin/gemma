@@ -1,6 +1,6 @@
 use super::{
     super::super::palette::CREASE,
-    panel::{MORE, START},
+    render::{MORE, START},
     *,
 };
 

@@ -76,7 +76,7 @@ impl Editor {
         }
     }
 
-    pub(in crate::editor::view) fn icons_panel(
+    pub(in crate::editor::view) fn icons_slip(
         &self,
         icons: &Icons,
         cx: &mut Context<Self>,
@@ -122,7 +122,7 @@ impl Editor {
             .overflow_y_scroll()
             .track_scroll(&icons.scroll)
             .children(cells);
-        let panel = slip().p(px(12.)).child(grid);
-        Some(panel.into_any_element())
+        let slip = slip().p(px(12.)).child(grid);
+        Some(slip.into_any_element())
     }
 }

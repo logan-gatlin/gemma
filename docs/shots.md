@@ -52,7 +52,7 @@ Now `gemma shot breath` draws four pictures: `breath.png`, which nobody has to w
 | `item` | which item of a [list](lists.md) the node shows, counted from 0 |
 | `busy` | `true` takes the picture while a [slow node](background.md) is still working |
 | `lit` | `true` lights the lamps of the node, as when it has just sent something |
-| `open` | the name of the [panel](hands.md#open-a-panel) that stands open |
+| `open` | the name of the [popup](hands.md#open-a-popup) that stands open |
 | `monitors` | screens that a node can find, for nodes with a [window](files.md) |
 | `module` | another script to draw instead of the node |
 

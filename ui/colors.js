@@ -216,9 +216,9 @@ const colors = (() => {
     return picker(held, part => ui.action("$gemma.color", { binding: key, part }), { alpha, code: coded && box(context, key, { width, height: bar, alpha }) });
   }
 
-  function box(context, key, { width, height, color, action, alpha, opens, connected = context.ports[key]?.connected ?? false }) {
-    const { config, ports } = context, free = Object.hasOwn(config, key) && !connected;
-    const held = action ? color : connected ? ports[key].value : color ?? config[key] ?? null, shown = held && held.slice(0, alpha ? 4 : 3).map(unit), text = hex(shown);
+  function box(context, key, { width, height, color, action, alpha, opens, connected = portNamed(context, key)?.connected ?? false }) {
+    const { config } = context, free = Object.hasOwn(config, key) && !connected;
+    const held = action ? color : connected ? portNamed(context, key).value : color ?? config[key] ?? null, shown = held && held.slice(0, alpha ? 4 : 3).map(unit), text = hex(shown);
     const code = width < 130 ? 0 : text.length > 7 ? 106 : 79;
     const box = gp.div().relative().size(width, height).child(sample(shown, { width, height, code, free }));
     if (free && opens) box.child(place(gp.div(), 0, 0).size(width - code, height)
@@ -231,16 +231,16 @@ const colors = (() => {
     return connected ? box.locked() : box;
   }
 
-  function field(context, key, { width = fieldSize.width, height = fieldSize.height, color, alpha = seeThrough(context.ports[key]?.shape) } = {}) {
+  function field(context, key, { width = fieldSize.width, height = fieldSize.height, color, alpha = seeThrough(portNamed(context, key)?.shape) } = {}) {
     return ui.fixed(width, height, box(context, key, { width, height, color, alpha, opens: true }));
   }
 
   function list(context, group, { width = fieldSize.width, cover = () => null } = {}) {
-    const { ports } = context, { height } = fieldSize, cross = 24, span = width - cross;
-    return ui.column([...rowsOf(ports, group).map(name => {
-      const row = gp.div().relative().size(width, height), covered = cover(ports[name].value);
+    const { height } = fieldSize, cross = 24, span = width - cross;
+    return ui.column([...context.ports[group].map(({ name, value, shape }) => {
+      const row = gp.div().relative().size(width, height), covered = cover(value);
       row.child(covered ? covered.absolute().left(0).top(0).size(span, height)
-        : box(context, name, { width: span, height, alpha: seeThrough(ports[name].shape), opens: true }));
+        : box(context, name, { width: span, height, alpha: seeThrough(shape), opens: true }));
       return ui.ports(ui.fixed(width, height, row.child(place(instruments.crossKey(ui.remove(name), cross, height), span, 0))), { input: name });
     }), instruments.addInput(group)]);
   }

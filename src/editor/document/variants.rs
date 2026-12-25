@@ -41,8 +41,8 @@ impl Unit {
         let groups = graph.groups.iter();
         let groups = groups.filter(|group| ids.contains(&*group.id)).cloned();
         let groups: Vec<_> = groups.collect();
-        let panels = groups.iter().flat_map(|g| [g.inlet(), g.outlet()]);
-        let ends = ids.iter().map(|id| (*id).to_owned()).chain(panels);
+        let edges = groups.iter().flat_map(|g| [g.inlet(), g.outlet()]);
+        let ends = ids.iter().map(|id| (*id).to_owned()).chain(edges);
         let ends: HashSet<_> = ends.collect();
         let wires = graph.connections.iter();
         let mut fed: Vec<_> = wires

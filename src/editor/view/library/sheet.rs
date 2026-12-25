@@ -838,11 +838,19 @@ impl Editor {
         let query = self.showroom.search.read(cx).value();
         let near = self.showroom.plan.tiles.iter();
         let near = near.map(|tile| tile.item.name.clone()).collect::<Vec<_>>();
+        let matches = if near.len() == 1 { "matches" } else { "match" };
         let help = match gemma::words::all(near, 3) {
+            Some(names) if self.showroom.misfits => {
+                format!("{names} {matches} the word, but not the cable.")
+            }
             Some(names) => format!("Close by name: {names}. They are on the wall."),
             None => "Try a word for what it should do, like glow or random.".into(),
         };
-        let title = format!("No node called “{}”", query.trim());
+        let title = if self.showroom.misfits {
+            format!("No “{}” fits here", query.trim())
+        } else {
+            format!("No node called “{}”", query.trim())
+        };
         let write_one = outlined(cx, |this, window, cx| {
             this.new_node(Destination::New, window, cx);
         });

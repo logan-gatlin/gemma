@@ -365,10 +365,14 @@ impl Editor {
             moving.insert(pushed);
         }
         let moving: Vec<_> = moving.into_iter().map(str::to_owned).collect();
+        let seen = self.cards_seen();
         for id in &moving {
             if let Some(at) = self.positions.get_mut(id) {
                 *at += way;
             }
+        }
+        if moving.iter().any(|id| seen.contains(id)) {
+            self.keep_seeing(seen.iter().map(String::as_str).chain([id]));
         }
     }
 

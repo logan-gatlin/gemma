@@ -1,13 +1,13 @@
-import { array, color, gp, input, instruments, mustMatch, number, numbered, output, ui, variadic } from "@gemma/core";
+import { array, color, gp, input, instruments, mustMatch, number, output, ui, variadic } from "@gemma/core";
 
 const { max, min } = Math;
 const width = 264, height = 66, x = width / 2, y = height / 2, h = y - 3, w = x - 2, ear = 17;
 const carriesAlpha = shape => (shape.tuple ?? shape).length === 4 || !!shape.union?.some(carriesAlpha);
-const seeThrough = ({ shapes, connected }) => numbered(shapes, "color").some(name => connected.includes(name) && carriesAlpha(shapes[name]));
+const seeThrough = ({ shapes, names, connected }) => shapes.color.some((shape, i) => connected.includes(names.color[i]) && carriesAlpha(shape));
 
-function sharesOf(values, names, weights, wired) {
-  if (wired) mustMatch(["Weights", "Color"], weights, names);
-  const given = names.map((name, i) => values[name] === null ? null : wired ? weights[i] : weights[name] ?? 1);
+function sharesOf(colors, names, weights, wired) {
+  if (wired) mustMatch(["Weights", "Color"], weights, colors);
+  const given = colors.map((color, i) => color === null ? null : wired ? weights[i] : weights[names[i]] ?? 1);
   const known = given.map(n => n === null ? null : max(0, min(1e300, n))), total = known.reduce((sum, n) => sum + n, 0);
   const even = 1 / known.filter(n => n !== null).length;
   return known.map(n => n === null ? null : total ? n / total : even);
@@ -40,17 +40,17 @@ export default {
     color: variadic(color(), null, "A color to mix in."),
     weights: input(array(number()), null, "How much of each color goes in, instead of the faders.", { role: "optional" }),
   },
-  outputs: context => numbered(context.shapes, "color").length ? { mixed: output(color(seeThrough(context) ? 4 : 3), "The mixed color.") } : {},
+  outputs: context => context.shapes.color.length ? { mixed: output(color(seeThrough(context) ? 4 : 3), "The mixed color.") } : {},
   labels: { inputs: { color: "Color" } },
   execute(context) {
-    const { inputs, config } = context, names = numbered(inputs, "color"), wired = context.connected.includes("weights");
+    const { inputs, names, config } = context, wired = context.connected.includes("weights");
     if (wired && inputs.weights === null) return null;
-    const shares = sharesOf(inputs, names, wired ? inputs.weights : config.weights, wired);
+    const shares = sharesOf(inputs.color, names.color, wired ? inputs.weights : config.weights, wired);
     if (shares.every(share => share === null)) return null;
     const sum = [0, 0, 0, 0];
     shares.forEach((share, i) => {
       if (!share) return;
-      const value = inputs[names[i]], part = share * (value[3] ?? 1);
+      const value = inputs.color[i], part = share * (value[3] ?? 1);
       for (let k = 0; k < 3; k++) sum[k] += value[k] * part;
       sum[3] += part;
     });
@@ -59,8 +59,8 @@ export default {
     return { mixed: [...[r, g, b].map(n => alpha && n / alpha), alpha] };
   },
   actions: {
-    fade({ start: { weights }, inputs, data: name, dx, moved }) {
-      const names = numbered(inputs, "color"), shares = sharesOf(inputs, names, weights), at = names.indexOf(name);
+    fade({ start: { weights }, inputs, names: { color: names }, data: at, dx, moved }) {
+      const shares = sharesOf(inputs.color, names, weights);
       if (!dx || shares[at] === null) return {};
       const share = moved(shares[at], dx, 1 / instruments.faderTravel, { min: 0, max: 1 }), rest = 1 - shares[at], others = shares.filter(n => n !== null).length - 1;
       return { weights: Object.fromEntries(names.map((other, i) => [other, shares[i] === null ? weights[other] ?? 1
@@ -68,8 +68,8 @@ export default {
     },
   },
   display(context) {
-    const { ports, outputs, config } = context, names = numbered(ports, "color"), { connected: wired, value: weights } = ports.weights;
-    const colors = Object.fromEntries(names.map(name => [name, ports[name].value]));
+    const { ports, outputs, config } = context, names = ports.color.map(({ name }) => name), { connected: wired, value: weights } = ports.weights;
+    const colors = ports.color.map(({ value }) => value);
     const fits = !wired || weights?.length === names.length, shares = fits ? sharesOf(colors, names, wired ? weights : config.weights, wired) : [];
     const { numberText, colorHex } = instruments, known = shares.filter(share => share != null).length;
     const rows = names.map((name, i) => {
@@ -77,9 +77,9 @@ export default {
       return ui.ports(instruments.fader({
         at: share, text: numberText(share ?? 0, { format: "percentage", places: 0 }), live: wired, off: !share, mark: known && 1 / known,
         meter({ draw }, { x, w, meter }) {
-          draw.rect(x, meter - 3, w, 6, { radius: 3, fill: colorHex(colors[name]) ?? "#2b3d41" });
+          draw.rect(x, meter - 3, w, 6, { radius: 3, fill: colorHex(colors[i]) ?? "#2b3d41" });
         },
-        drag: known > 1 && share !== undefined ? ui.action("fade", name) : undefined,
+        drag: known > 1 && share !== undefined ? ui.action("fade", i) : undefined,
       }), { input: name });
     });
     return [

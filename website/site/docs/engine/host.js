@@ -356,7 +356,7 @@ export function host({ get, width, memory, webgpu = () => { throw new Error("Thi
     return frame;
   }
 
-  const homesOf = new Map(), layouts = new Map(), told = new Map(), boards = new Map();
+  const homesOf = new Map(), layouts = new Map(), told = new Map(), panelViews = new Map();
 
   function laid(stage, ids, titles, sizes) {
     const fresh = {};
@@ -371,10 +371,10 @@ export function host({ get, width, memory, webgpu = () => { throw new Error("Thi
   }
 
   function boarded(stage, titles) {
-    const board = ask("pieces", stage, titles), text = JSON.stringify(board), key = stage + ":";
-    if (!board || boards.get(key) === text) return undefined;
-    boards.set(key, text);
-    return board;
+    const panelView = ask("pieces", stage, titles), text = JSON.stringify(panelView), key = stage + ":";
+    if (!panelView || panelViews.get(key) === text) return undefined;
+    panelViews.set(key, text);
+    return panelView;
   }
 
   function windowed({ windows }) {
@@ -413,7 +413,7 @@ export function host({ get, width, memory, webgpu = () => { throw new Error("Thi
       return { stage, faults: wrong, facts: Object.fromEntries(home.facts), ...ask("graph", stage, graph) };
     },
     async play(stage, time, ids, titles, { limit = 8, whole = false, sizes, patience = 2000 } = {}) {
-      if (whole) for (const known of [layouts, told, boards]) for (const key of known.keys()) if (key.startsWith(stage + ":")) known.delete(key);
+      if (whole) for (const known of [layouts, told, panelViews]) for (const key of known.keys()) if (key.startsWith(stage + ":")) known.delete(key);
       const known = instances.length, until = wall() + patience;
       let went = ask("advance", stage, time, limit), frame = framed(stage, ids, whole);
       for (let rest = 0; frame.late && wall() < until; rest = 50) {
@@ -423,7 +423,7 @@ export function host({ get, width, memory, webgpu = () => { throw new Error("Thi
         frame = { ...more, ...Object.fromEntries(["displays", "parts", "prints"].map(part => [part, { ...frame[part], ...more[part] }])) };
       }
       homesOf.get(stage).push(...instances.slice(known));
-      return { went, ...frame, notes: noticed(stage), outside: homesOf.get(stage)[0].around.told(), layouts: laid(stage, Object.keys(frame.displays), titles, sizes), board: boarded(stage, titles), windows: windowed(homesOf.get(stage)[0]) };
+      return { went, ...frame, notes: noticed(stage), outside: homesOf.get(stage)[0].around.told(), layouts: laid(stage, Object.keys(frame.displays), titles, sizes), panelView: boarded(stage, titles), windows: windowed(homesOf.get(stage)[0]) };
     },
     async knock(stage, page) { return homesOf.get(stage)[0].around.pages.get(page)?.(); },
     turn(stage, control, value) { homesOf.get(stage)[0].handle(["touch", [[control, value, null]]]); },

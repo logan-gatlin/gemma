@@ -704,10 +704,13 @@ pub(super) fn imports(
 mod tests {
     use super::*;
     use crate::editor::{
+        Worker,
         catalog::{Destination, node_at},
         sources::Paths,
         workspace::{Layout, Workspace},
     };
+    use crate::patience::soon;
+    use futures::StreamExt as _;
 
     fn project() -> (tempfile::TempDir, Paths) {
         let folder = tempfile::tempdir_in("target").unwrap();
@@ -856,6 +859,48 @@ mod tests {
         let reopened = Project::open(&other.root).unwrap();
         assert!(!reopened.packages.contains_key(package));
         assert!(reopened.nodes.contains_key("local-copy#scale"));
+    }
+
+    #[tokio::test]
+    async fn a_project_opens_before_its_packages_are_there() {
+        let (_dir, paths) = project();
+        let (root, package) = (&paths.root, "@me/filters");
+        let create = Action::Create(package.into());
+        catalog(&paths).manage(&create).unwrap();
+        let (mut doc, mut library) = Catalog::open(paths.read().unwrap()).unwrap();
+        let four = "export default {name:'Four',outputs:{n:number()},execute:()=>({n:4})};";
+        let dest = Destination::NewIn(package.into());
+        library.apply(&mut doc, dest, four.into()).unwrap();
+        library.manage(&Action::Pack(package.into())).unwrap();
+        let archive = root.join("exports/me-filters-0.1.0.tgz");
+        let (_other, other) = project();
+        let install = Action::Install {
+            owner: String::new(),
+            spec: archive.display().to_string(),
+        };
+        catalog(&other).manage(&install).unwrap();
+        let folder = other.root.join("node_modules");
+        fs::remove_dir_all(&folder).unwrap();
+        fs::create_dir(&folder).unwrap();
+        let mark = fs::File::create_new(folder.join(".gemma")).unwrap();
+        mark.lock().unwrap();
+        let kind = "@me/filters#four";
+        let graph = json!({"graph":{"nodes":[{"id":"late","kind":kind}]}});
+        fs::write(other.root.join("workspace.json"), graph.to_string()).unwrap();
+        let (mut worker, mut events) = Worker::start_at(other);
+        let found = |worker: &Worker| {
+            let node = worker.snapshot.graph.nodes.first();
+            node.is_some_and(|node| worker.library[&node.kind].rejected.is_none())
+        };
+        while !worker.can_save() {
+            worker.receive(soon(events.next()).await.unwrap()).unwrap();
+        }
+        assert!(!found(&worker));
+        drop(mark);
+        while !found(&worker) {
+            worker.request_view(vec![], None, None);
+            worker.receive(soon(events.next()).await.unwrap()).unwrap();
+        }
     }
 
     #[test]

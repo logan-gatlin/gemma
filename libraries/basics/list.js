@@ -3,8 +3,8 @@ import { common, jackets } from "./lists.js";
 
 const kinds = ["List", "Vector"];
 
-function itemShape(shapes, connected) {
-  const wired = Object.entries(shapes).map(([name, shape]) => connected.includes(name) ? shape : undefined);
+function itemShape(shapes, names, connected) {
+  const wired = shapes.map((shape, i) => connected.includes(names[i]) ? shape : undefined);
   const type = common(wired, (a, b) => a.first === b.at
     ? `Item ${b.at} can be ${inWords(a.type)} or ${inWords(b.type)}`
     : `Item ${b.at} is ${inWords(b.type)}, but item ${a.first} is ${inWords(a.type)}`);
@@ -13,7 +13,7 @@ function itemShape(shapes, connected) {
 
 const width = 212, pitch = instruments.jack;
 
-function loom(live, bound) {
+function loom(live) {
   const n = live.length, height = Math.max(1, n) * pitch, y = height / 2;
   return ui.fixed(width, height, instruments.face(width, height, p => {
     const { draw, path } = p, { linear } = gp;
@@ -39,40 +39,41 @@ function loom(live, bound) {
     path(shade, "#000000b0", thick + 1);
     runs.forEach((run, i) => path(run, live[i] ? jackets[i % jackets.length] : "#59656a", thick));
     path(light, "#ffffff48", 0.25 * thick);
-    const sleeve = instruments.travel("sleeve", bound ? 118 : width + 8);
-    const band = (x, over, wide, radius, lift) => {
-      draw.rect(x, y - half - over, wide, 2 * (half + over), { radius, fill: "#0a0d0e", shadow: p.cast(lift) });
-      const rim = lift > 1 ? 0.8 : 0.6;
-      draw.rect(x + rim, y - half - over + rim, wide - 2 * rim, 2 * (half + over - rim), { radius: radius - (lift > 1 ? 0.5 : 0.4), fill: linear("#fbfcf9", "#a5afb2") });
-    };
-    for (const x of [136, 176]) if (x <= sleeve) band(x, 1.8, 5.4, 1.6, 1);
-    if (sleeve < width) {
-      p.rod(sleeve + half + 5, y, width + 4, y, 2 * half + 7);
-      band(sleeve, 6, 9, 2.5, 1.4);
+    for (const x of [136, 176]) {
+      draw.rect(x, y - half - 1.8, 5.4, 2 * half + 3.6, { radius: 1.6, fill: "#0a0d0e", shadow: p.cast(1) });
+      draw.rect(x + 0.6, y - half - 1.2, 4.2, 2 * half + 2.4, { radius: 1.2, fill: linear("#fbfcf9", "#a5afb2") });
     }
     p.lip(0, 0, width, height, { ends: 4 });
   }));
+}
+
+const axisOf = (i, count) => count > 4 ? "Item " + i : "XYZW"[i];
+
+function axes(ports) {
+  return ui.column(ports.map(({ name }) => ui.ports(ports.length > 2 ? ui.row([
+    ui.number(name, { step: 1 }), ui.fixed(20, 24, instruments.crossKey(ui.remove(name), 20, 24)),
+  ]) : ui.number(name, { step: 1 }), { input: name })));
 }
 
 export default {
   name: "List",
   config: { kind: "List" },
   validate: { kind: choice(...kinds) },
-  inputs: ({ config }) => ({ in: variadic(config.kind === "Vector" ? number() : any(), null, "One item of the list.") }),
-  labels: ({ config }) => ({ inputs: { in: "Item" }, outputs: { value: config.kind } }),
-  outputs({ shapes, connected, config }) {
-    const count = Object.keys(shapes).length;
-    const value = config.kind === "Vector" ? vector(count) : array(itemShape(shapes, connected), count);
+  inputs: ({ config }) => ({ in: config.kind === "Vector" ? variadic(number(), 0, "One number of the vector.", { min: 2 })
+    : variadic(any(), null, "One item of the list.") }),
+  labels: ({ config }) => ({ title: config.kind, inputs: { in: config.kind === "Vector" ? axisOf : "Item" }, outputs: { value: config.kind } }),
+  outputs({ shapes, names, connected, config }) {
+    const count = shapes.in.length;
+    const value = config.kind === "Vector" ? vector(count) : array(itemShape(shapes.in, names.in, connected), count);
     return { value: output(value, "All items as one list, from top to bottom.") };
   },
   execute({ inputs, config }) {
-    const value = Object.values(inputs);
-    return config.kind === "Vector" && value.includes(null) ? null : { value: withGaps(value) };
+    return config.kind === "Vector" && inputs.in.includes(null) ? null : { value: withGaps(inputs.in) };
   },
   display({ ports, config }) {
-    const wires = Object.entries(ports), add = instruments.addInput("in");
-    const board = wires.reduce((part, [input], i) => ui.ports(part, { input, at: (i + 0.5) / wires.length }),
-      loom(wires.map(([, { value }]) => value !== null), config.kind === "Vector"));
+    const wires = ports.in, add = instruments.addInput("in");
+    const board = config.kind === "Vector" ? axes(wires) : wires.reduce((part, { name }, i) => ui.ports(part, { input: name, at: (i + 0.5) / wires.length }),
+      loom(wires.map(({ value }) => value !== null)));
     return [ui.column([ui.ports(board, { output: "value" }), ui.select("kind", { options: kinds }), add], { gap: "normal" })];
   },
 

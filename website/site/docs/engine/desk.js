@@ -11,6 +11,8 @@ export default {
 };
 `;
 
+export const groupOf = (groups = {}, name) => groups[Object.keys(groups).find(key => name.startsWith(key) && /^\d+$/.test(name.slice(key.length)))];
+
 const deep = shape => shape?.items ? 1 + deep(shape.items) : 0;
 const levels = value => Array.isArray(value) ? 1 + Math.max(0, ...value.map(levels)) : 0;
 const leaf = value => Array.isArray(value) ? leaf(value.find(item => item !== null)) : value;
@@ -28,8 +30,8 @@ export function shaped(value, port) {
 }
 
 export class Desk {
-  constructor(call, { nodes, cables = [], files = {}, groups = [], channels = [], plate, across }) {
-    Object.assign(this, { call, nodes: nodes.map(node => ({ config: {}, given: {}, ...node })), cables, files, groups, channels, plate, across, time: 0, sizes: {}, strange: [] });
+  constructor(call, { nodes, cables = [], files = {}, groups = [], channels = [], panel, across }) {
+    Object.assign(this, { call, nodes: nodes.map(node => ({ config: {}, given: {}, ...node })), cables, files, groups, channels, panel, across, time: 0, sizes: {}, strange: [] });
     this.clear();
   }
 
@@ -44,8 +46,8 @@ export class Desk {
   graph() {
     const nodes = this.nodes.map(({ id, kind, config }) => ({ id, kind, config })), connections = [...this.cables];
     for (const { id, given } of this.nodes) for (const [port, value] of Object.entries(given)) {
-      const from = id + ">" + port, spec = this.interfaces?.[id], group = port.replace(/\d+$/, "");
-      nodes.push({ id: from, kind: "given", config: { value, shape: shaped(value, spec?.inputs?.[port] ?? spec?.variadic?.[group]?.shape ?? "any") } });
+      const from = id + ">" + port, spec = this.interfaces?.[id];
+      nodes.push({ id: from, kind: "given", config: { value, shape: shaped(value, spec?.inputs?.[port] ?? groupOf(spec?.variadic, port)?.shape ?? "any") } });
       connections.push({ from: { node: from, port: "value" }, to: { node: id, port } });
     }
     return { nodes, connections, groups: this.groups, channels: this.channels };
@@ -58,7 +60,7 @@ export class Desk {
     Object.assign(this, { stage, faults, facts });
     if (Object.keys(faults).length) return false;
     this.taken(ports);
-    if (this.plate) await this.mount(this.plate, this.across);
+    if (this.panel) await this.mount(this.panel, this.across);
     await this.arrange({}, {});
     const left = this.nodes.flatMap(({ id, values = {} }) => Object.entries(values).map(([name, value]) => ({ id, name, value })));
     for (const node of this.nodes) delete node.values;
@@ -67,7 +69,7 @@ export class Desk {
       for (const { id, name, value } of left.splice(0)) {
         const { config, given } = this.node(id), { config: own, inputs, variadic = {} } = this.interfaces[id];
         if (name in own && (!(name in inputs) || value !== null && fits(value, inputs[name]))) config[name] = value;
-        else if (name in inputs || variadic[name.replace(/\d+$/, "")]) given[name] = value;
+        else if (name in inputs || groupOf(variadic, name)) given[name] = value;
         else {
           left.push({ id, name, value });
           continue;
@@ -96,9 +98,9 @@ export class Desk {
     if (whole) this.whole = true;
   }
 
-  async mount(plate, across) {
-    await this.call("panel", this.stage, plate, across ?? null);
-    Object.assign(this, { plate, across, whole: true });
+  async mount(panel, across) {
+    await this.call("panel", this.stage, panel, across ?? null);
+    Object.assign(this, { panel, across, whole: true });
   }
 
   async arrange(open, sizes) {
@@ -112,11 +114,11 @@ export class Desk {
   }
 
   async play(limit = 8) {
-    const whole = this.whole || this.played++ % 600 === 599, { went, displays, layouts, notes, outside, parts, prints, errors, animate, transitioning, board, windows } = await this.call("play", this.stage, this.time, this.ids, this.titles, { limit, whole, sizes: this.sizes });
+    const whole = this.whole || this.played++ % 600 === 599, { went, displays, layouts, notes, outside, parts, prints, errors, animate, transitioning, panelView, windows } = await this.call("play", this.stage, this.time, this.ids, this.titles, { limit, whole, sizes: this.sizes });
     if (whole) Object.assign(this, { displays: {}, parts: {}, prints: {}, whole: false });
     Object.assign(this.displays, displays);
     Object.assign(this.layouts, layouts);
-    if (board) this.board = board;
+    if (panelView) this.panelView = panelView;
     Object.assign(this.windows, windows);
     this.laid ||= Object.keys(layouts).length > 0;
     Object.assign(this.notes, notes);

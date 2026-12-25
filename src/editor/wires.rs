@@ -5,6 +5,8 @@ use std::{cell::RefCell, rc::Rc};
 mod path;
 pub(super) use path::{Lane, Look, WirePath};
 
+const GRASP: f32 = 6.;
+
 impl WirePath {
     pub fn paint(&self, look: Look, origin: Pos, pen: &mut Pen) {
         if self.points.len() < 2 {
@@ -428,7 +430,9 @@ impl Editor {
     }
 
     pub(super) fn wire_at(&self, pointer: Pos) -> Option<&gemma::Connection> {
-        let radius = 4. + cable::RADIUS * self.camera.scale();
+        let scale = self.camera.scale();
+        let radius = GRASP + cable::RADIUS * scale;
+        let margin = Plan::MARGIN.max(px(radius / scale));
         let at = self.camera.unproject(pointer);
         let pointer = pointer - self.camera.pan;
         let connections = &self.worker.snapshot.graph.connections;
@@ -436,7 +440,7 @@ impl Editor {
             .cables
             .iter()
             .rev()
-            .filter(|cable| cable.reach.dilate(Plan::MARGIN).contains(&at))
+            .filter(|cable| cable.reach.dilate(margin).contains(&at))
             .map(|cable| &connections[cable.wire])
             .filter(|wire| !self.lifted(wire))
             .filter_map(|wire| {

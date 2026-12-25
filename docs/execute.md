@@ -19,7 +19,7 @@ Some fields come only when the node asks for them in its definition.
 
 | The node says | `execute` also gets | Page |
 | --- | --- | --- |
-| nothing | `inputs`, `config`, `shapes`, `connected`, `column`, `report`, `realTime`, `forward` | this one |
+| nothing | `inputs`, `config`, `shapes`, `connected`, `names`, `column`, `report`, `realTime`, `forward` | this one |
 | nothing | `listen`, `openSound` | [Sound](sound.md) |
 | nothing | `openFilm`, `openLive` | [Pictures](pictures.md) |
 | `remembers: true` | `previous`, `saveState`, `changed`, `rises` | [Memory](memory.md) |

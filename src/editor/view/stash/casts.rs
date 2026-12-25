@@ -1,5 +1,5 @@
 use super::*;
-use crate::editor::stash::{Cast, Stamps};
+use crate::editor::stash::Cast;
 
 pub(super) struct Known {
     stamps: Stamps,
@@ -50,6 +50,43 @@ impl Editor {
         self.stash.casts.insert(saved.path.clone(), known);
     }
 
+    pub(in crate::editor::view) fn ends(&self, saved: &Saved) -> Option<Arc<Interface>> {
+        let (stamps, ends) = self.stash.ends.get(&saved.path)?;
+        ends.clone().filter(|_| *stamps == saved.stamps)
+    }
+
+    pub(in crate::editor::view) fn foresee_ends(&mut self, cx: &mut Context<Self>) {
+        let near = self.hovered_port.is_some() || self.wire_source.is_some();
+        if self.stash.seeing.is_some() || !near && self.picker.is_none() {
+            return;
+        }
+        let known = |saved: &Saved| {
+            let known = self.stash.ends.get(&saved.path);
+            known.is_some_and(|(stamps, _)| *stamps == saved.stamps)
+        };
+        let new = self.stash.list.iter();
+        let new = new.filter(|saved| !saved.is_group() && !known(saved));
+        let new: Vec<_> = new.cloned().collect();
+        if new.is_empty() {
+            return;
+        }
+        let answer = self.worker.ends(new.clone());
+        let answer = cx.background_spawn(async move { answer.recv().ok() });
+        self.stash.seeing = Some(cx.spawn(async move |this, cx| {
+            let ends = answer.await;
+            let _ = this.update(cx, |this, cx| {
+                this.stash.seeing = None;
+                let ends = ends.into_iter().flatten().map(|ends| ends.map(Arc::new));
+                let told = new.iter().zip(ends);
+                let told =
+                    told.map(|(saved, ends)| (saved.path.clone(), (saved.stamps.clone(), ends)));
+                this.stash.ends.extend(told);
+                this.showroom.restale();
+                this.redraw(cx);
+            });
+        }));
+    }
+
     pub(in crate::editor::view) fn among<T>(
         &mut self,
         saved: &Saved,
@@ -67,6 +104,8 @@ impl Editor {
 impl Stash {
     pub(in crate::editor) fn melt(&mut self) {
         self.casts.clear();
+        self.ends.clear();
+        self.seeing = None;
     }
 
     pub(in crate::editor::view) fn casts(&mut self) -> impl Iterator<Item = &mut Cast> {

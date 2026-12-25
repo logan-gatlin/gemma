@@ -18,7 +18,7 @@ Names that a node gets without importing them stand on pages of their own: the [
 ## Ports
 
 ```exports
-input output variadic numbered integer
+input output variadic integer
 ```
 
 ## Time

@@ -355,7 +355,7 @@ impl Render for Draft {
             page.justify_center().child(text)
         };
         let imports = self.imports.as_ref().map(|imports| {
-            let imports = self.import_panel(imports, cx);
+            let imports = self.import_slip(imports, cx);
             let place = div().absolute().right(px(ADD_INSET));
             place.top(px(below + 12.)).child(imports)
         });

@@ -2,6 +2,7 @@ import { plugin } from "bun";
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { called, families } from "../website/make/kinds.js";
+import { groupOf } from "../website/site/docs/engine/desk.js";
 import { cut } from "../website/site/docs/engine/script.js";
 import { words as said } from "./markdown.js";
 import { aim, contents, fileOf, folder, keyOf, pages as gathered, projectAt } from "./pages.js";
@@ -113,6 +114,10 @@ const nodeOf = words => {
   return existsSync(path) ? { kind: words.replace(/^nodes\//, ""), path, own: true } : found && { kind: found.kind, path: found.file };
 };
 
+const groups = specs => Object.fromEntries(Object.entries(specs).filter(([, spec]) => Object(spec).variadic));
+const grouped = inputs => Object.fromEntries(Object.keys(groups(inputs)).map(key => [key, [key + "0"]]));
+const has = (specs, key) => key in specs || !!groupOf(groups(specs), key);
+
 async function portsOf(page, line, words, options) {
   const node = nodeOf(words);
   if (!node) return void fault(page, line, "an unknown node: " + words);
@@ -124,22 +129,21 @@ async function portsOf(page, line, words, options) {
     if (file) used.add(file);
     if (key in settings) settings[key] = set.config[key] = file ? readFileSync(join(examples, file), "utf8").trimEnd() : value;
   }
-  const shapes = {}, make = spec => typeof spec === "function" ? spec({ config: settings, connected: [], shapes }) : spec ?? {};
+  const shapes = {}, make = (spec, more) => typeof spec === "function" ? spec({ config: settings, ...more }) : spec ?? {};
   const inputs = make(def.inputs);
   for (const [key, spec] of Object.entries(inputs)) {
     const { input, variadic, value = null } = Object(spec);
-    shapes[key] = input ?? spec;
+    shapes[key] = variadic ? [variadic] : input ?? spec;
     if (value !== null && !variadic && !(key in settings)) settings[key] = value;
   }
   Object.assign(settings, options);
-  const outputs = make(def.outputs);
-  const member = (specs, key) => key in specs || /\d$/.test(key) && specs[key.replace(/\d+$/, "")]?.variadic;
+  const outputs = make(def.outputs, { connected: [], shapes, names: grouped(inputs) });
   for (const [key, value] of Object.entries(options)) {
     if (key in (def.config ?? {})) continue;
-    if (member(inputs, key)) set.inputs[key] = value;
+    if (has(inputs, key)) set.inputs[key] = value;
     else fault(page, line, `${words} has neither an input nor a setting ${key}`);
   }
-  return { ...node, ...set, port: def.config?.port, takes: key => member(inputs, key), gives: key => member(outputs, key), outputs: Object.keys(outputs) };
+  return { ...node, ...set, port: def.config?.port, takes: key => has(inputs, key), gives: key => has(outputs, key), outputs: Object.keys(outputs) };
 }
 
 const shots = {}, troubles = JSON.parse(readFileSync(join(examples, "faults.json"), "utf8")), met = new Set();
@@ -230,7 +234,7 @@ const kinds = {
   },
   panel(page, block) {
     const file = join(examples, block.path, "workspace.json");
-    if (!existsSync(file) || !JSON.parse(readFileSync(file, "utf8")).layout?.plate) fault(page, block.line, "a project without a panel: " + block.path);
+    if (!existsSync(file) || !JSON.parse(readFileSync(file, "utf8")).layout?.panel) fault(page, block.line, "a project without a panel: " + block.path);
   },
   js(page, block) { if (block.path) return part(page, block); },
   shader, wgsl: (page, block) => block.path ? shader(page, block) : undefined,
@@ -276,10 +280,10 @@ async function saved(file, home) {
     if (kind.startsWith("@") && !kind.includes("#")) return;
     const path = pathOf(kind);
     if (!path || !existsSync(path)) return void fault(page, 0, "an unknown node: " + kind);
-    const def = await load(path), own = { ...def.config, ...def.channel && { [def.channel]: null } }, settings = { ...own, ...config }, shapes = new Proxy({}, { get: () => core.any() });
-    const make = spec => typeof spec === "function" ? spec({ config: settings, connected: Object.keys(inputs), shapes }) : spec ?? {};
-    const [into, out] = [def.inputs, def.outputs].map(make), group = (ports, key) => ports[key.replace(/\d+$/, "")]?.variadic;
-    const has = (ports, key) => key in ports || group(ports, key);
+    const def = await load(path), own = { ...def.config, ...def.channel && { [def.channel]: null } }, settings = { ...own, ...config };
+    const make = (spec, more) => typeof spec === "function" ? spec({ config: settings, ...more }) : spec ?? {};
+    const into = make(def.inputs), names = grouped(into), shapes = new Proxy({}, { get: (_, key) => names[key]?.map(() => core.any()) ?? core.any() });
+    const out = make(def.outputs, { connected: Object.keys(inputs), shapes, names });
     for (const key of Object.keys(config)) if (!(key in own) && !has(into, key)) fault(page, 0, `${kind} has no setting ${key}`);
     for (const key of [...Object.keys(inputs), ...ways.into]) if (!has(into, key)) fault(page, 0, `${kind} has no input ${key}`);
     for (const key of ways.out) if (!has(out, key)) fault(page, 0, `${kind} has no output ${key}`);

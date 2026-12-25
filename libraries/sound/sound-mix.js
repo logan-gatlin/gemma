@@ -34,9 +34,9 @@ export default {
   inputs: { sound: variadic(array(union(sound(), literal(null))), null, "A sound to mix in.") },
   labels: { inputs: { sound: "Sound" } },
   outputs: { sound: output(sound(), "All sounds together.") },
-  execute({ inputs, config: { levels }, listen, report }) {
-    const channels = Object.entries(inputs).map(([name, value]) => {
-      const from = (value ?? []).filter(Boolean);
+  execute({ inputs, names, config: { levels }, listen, report }) {
+    const channels = inputs.sound.map((value, i) => {
+      const name = names.sound[i], from = (value ?? []).filter(Boolean);
       return { name, played: from.length > 0, sound: createSound("mix", { from, levels: from.map(() => levels[name] ?? 1) }) };
     });
     report(Object.fromEntries(channels.filter(({ played }) => played).map(({ name, sound }) => [name, peak(listen(sound))])));
@@ -51,7 +51,7 @@ export default {
     },
   },
   display({ ports, report, config: { levels } }) {
-    const rows = Object.keys(ports).map(name =>
+    const rows = ports.sound.map(({ name }) =>
       ui.ports(strip(levels[name] ?? 1, report?.[name] ?? 0, ui.action("fade", name)), { input: name }));
     return [ui.ports(ui.column([...rows, ui.ports(strip(undefined, 0), { input: "sound" })], { gap: "joined" }), { output: "sound" })];
   },

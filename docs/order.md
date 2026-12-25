@@ -40,9 +40,9 @@ A group brings order and nothing else. Its nodes run as if they lay outside.
 
 ### Cables at the edge of a group
 
-Inside a group there are two panels at the edges. One has the inputs of the group, the other its outputs. In the file they are called like the group, with `/in` and `/out` after it.
+Inside a group there are two ends, one at each edge. One has the inputs of the group, the other its outputs. In the file they are called like the group, with `/in` and `/out` after it.
 
-So a cable into a group is two cables. The first runs to the group, and the second begins at the panel inside:
+So a cable into a group is two cables. The first runs to the group, and the second begins inside, at `lantern/in`:
 
 ```json
 {
@@ -80,7 +80,7 @@ The file does not say which [kind](types.md) a port of a group has. Gemma finds 
 
 ### Places in a group
 
-`layout.positions` has the places of all nodes, no matter how deep they lie. The group and its two panels have places as well.
+`layout.positions` has the places of all nodes, no matter how deep they lie. The group and its two ends have places as well.
 
 `layout.placed` remembers where the group stood when it was made. When you ungroup it, its nodes go back to their old places, moved by as much as the group was moved.
 
@@ -205,7 +205,7 @@ Only nodes that nobody has touched are taken away.
 
 ## The control panel
 
-The control panel is a plate on which controls of many nodes lie side by side. The round key in the upper right corner of the window turns to it and back.
+On the control panel, controls of many nodes lie side by side. The round key in the upper right corner of the window turns to it and back.
 
 Click a control on a node with the right mouse button, and click "Panel" in the middle of the menu. A control is one part of a face. That can be a knob or a row of keys, and also a screen. It stays on its node as well.
 
@@ -224,7 +224,7 @@ Click a name twice to write another one. Delete all of it, and the name that Gem
 
 ### How it is saved
 
-Which controls there are, and where they stand, is in `layout.plate`. The project from the beginning of this page has the wheel of the Color on the left, and three parts of the Breath on the right.
+Which controls there are, and where they stand, is in `layout.panel`. The project from the beginning of this page has the wheel of the Color on the left, and three parts of the Breath on the right.
 
 ```panel projects/lantern
 ```
@@ -252,4 +252,4 @@ A place is counted in half columns and in rows. So `[2, 1, 2, 5]` begins at the 
 
 `key` is the input or the setting that the part changes. A part that changes several, like the wheel, is called after one of them. When it changes nothing, it is the output that it shows, with a `>` before it. A part without any of them is called `screen`. The second one with the same name has `#2` at its end.
 
-The plate has no size of its own. It is as large as what lies on it, and at most 8 columns wide. Two controls must not lie on each other. Gemma does not open such a project, and says "Controls on the panel must fit its size and lie apart".
+The panel has no size of its own. It is as large as what lies on it, and at most 8 columns wide. Two controls must not lie on each other. Gemma does not open such a project, and says "Controls on the panel must fit its size and lie apart".

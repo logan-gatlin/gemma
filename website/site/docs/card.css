@@ -21,13 +21,13 @@
 .node .badge.late { color: #ffc52e; }
 .node[data-fault]::after { content: ""; position: absolute; inset: -1.5px; border: 2.5px solid #ff6f63; border-radius: 17.5px; pointer-events: none; }
 
-.slab .scores { position: absolute; inset: 0; width: 100%; height: 100%; fill: none; stroke: #999f9f; stroke-width: 1.5; }
-.slab .scores path:first-child { stroke: #ffffffcf; transform: translate(1px, 1px); }
-.slab strong { position: absolute; overflow: clip; text-overflow: ellipsis; white-space: nowrap; font: 700 15px/1.3 "Noto Sans", sans-serif; }
-.slab .zone { display: flex; align-items: center; }
-.slab .piece { position: absolute; }
-.slab .piece > strong { left: 0; right: 0; }
-.slab .made { position: absolute; left: 0; right: 0; bottom: 0; }
+.panel .scores { position: absolute; inset: 0; width: 100%; height: 100%; fill: none; stroke: #999f9f; stroke-width: 1.5; }
+.panel .scores path:first-child { stroke: #ffffffcf; transform: translate(1px, 1px); }
+.panel strong { position: absolute; overflow: clip; text-overflow: ellipsis; white-space: nowrap; font: 700 15px/1.3 "Noto Sans", sans-serif; }
+.panel .zone { display: flex; align-items: center; }
+.panel .piece { position: absolute; }
+.panel .piece > strong { left: 0; right: 0; }
+.panel .made { position: absolute; left: 0; right: 0; bottom: 0; }
 
 .node .widget { position: absolute; }
 .node .slot { overflow: clip; display: flex; flex-direction: column; }

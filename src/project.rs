@@ -559,17 +559,17 @@ impl Project {
         );
     }
 
-    pub fn restore(root: &Path) -> Result<(), String> {
+    pub fn restore(root: &Path) -> Result<bool, String> {
         Self::install(root, false)
     }
 
-    pub fn reinstall(root: &Path) -> Result<(), String> {
+    pub fn reinstall(root: &Path) -> Result<bool, String> {
         Self::install(root, true)
     }
 
-    fn install(root: &Path, again: bool) -> Result<(), String> {
+    fn install(root: &Path, again: bool) -> Result<bool, String> {
         let Ok(wanted) = fs::read(root.join("bun.lock")) else {
-            return Ok(());
+            return Ok(false);
         };
         let folder = root.join("node_modules");
         let mut mark = fs::create_dir_all(&folder).and_then(|()| {
@@ -586,7 +586,7 @@ impl Project {
         let manifest = fs::read(root.join("package.json")).unwrap_or_default();
         let wanted = Sha256::digest([wanted, manifest].concat());
         if !again && present == wanted[..] {
-            return Ok(());
+            return Ok(false);
         }
         let output = bun_command()
             .current_dir(root)
@@ -608,7 +608,7 @@ impl Project {
                 file.write_all(&wanted)
             });
         }
-        Ok(())
+        Ok(true)
     }
 
     fn absent(&self, kind: &str) -> String {

@@ -1,4 +1,4 @@
-import { array, choice, input, instruments, literal, number, numbered, output, plural, ui, union, variadic } from "@gemma/core";
+import { array, choice, input, instruments, literal, number, output, plural, ui, union, variadic } from "@gemma/core";
 import { drawing, ellipse, polygon } from "@gemma/graphics";
 import { stacked } from "@gemma/graphics/drawing.js";
 import { locate, Pieces, pieces, spread } from "./attachment.js";
@@ -64,17 +64,17 @@ export default {
   execute({ inputs, config }) {
     const { mesh, face, across, up, rotation, scale } = inputs;
     if ([mesh, face, across, up, rotation, scale].includes(null)) return null;
-    return wrapped(mesh.faces, face, across, up, rotation, 1 / Math.max(least, scale), config.sheet, ...stacked(numbered(inputs, "drawing").map(name => inputs[name])));
+    return wrapped(mesh.faces, face, across, up, rotation, 1 / Math.max(least, scale), config.sheet, ...stacked(inputs.drawing));
   },
   actions: { ...actions, look: sights(low).look },
   display(context) {
     const { config, ports, error } = context, read = key => instruments.sample(context, key), locked = key => ports[key].connected;
-    const preview = !locked("mesh"), mesh = preview ? previewBox() : ports.mesh.value, names = numbered(ports, "drawing");
+    const preview = !locked("mesh"), mesh = preview ? previewBox() : ports.mesh.value;
     const [face, u, v, rotation] = ["face", "across", "up", "rotation"].map(read), scale = read("scale"), unit = 1 / Math.max(least, scale ?? 1);
     const spot = mesh && ![face, u, v].includes(null) ? locate(mesh.faces, { face, u, v }) : null, cut = context.outputs.drawingPieces;
-    const given = stacked(names.map(name => ports[name].value)), shown = !preview ? { drawingPieces: cut, flatNet: context.outputs.flatNet }
+    const given = stacked(ports.drawing.map(({ value }) => value)), shown = !preview ? { drawingPieces: cut, flatNet: context.outputs.flatNet }
       : ![face, u, v, rotation, scale].includes(null) && instruments.attempt(() => wrapped(mesh.faces, face, u, v, rotation, unit, config.sheet, ...given.length ? given : [sticker]));
-    const jacks = ["mesh", ...names, "drawing"], { jack } = instruments;
+    const jacks = ["mesh", ...ports.drawing.map(({ name }) => name), "drawing"], { jack } = instruments;
     const fault = error ?? shown?.fault;
     return [ui.row([
       ui.column([

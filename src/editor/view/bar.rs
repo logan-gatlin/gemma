@@ -178,15 +178,15 @@ impl Tabs {
             )
     }
 
-    fn plate_key(&self, cx: &mut Context<Self>) -> Option<Div> {
+    fn panel_key(&self, cx: &mut Context<Self>) -> Option<Div> {
         let front = self.front.read(cx);
         if front.file().is_none() || front.authoring.editing() || front.film.is_some() {
             return None;
         }
-        let up = front.plated();
+        let up = front.panel_up();
         let hint = if up { "Canvas" } else { "Panel" };
-        let hint = tipped(div().absolute().inset_0(), "plate".into(), hint);
-        let key = piece("plate", if up { Lies::Front } else { Lies::Under })
+        let hint = tipped(div().absolute().inset_0(), "panel".into(), hint);
+        let key = piece("panel", if up { Lies::Front } else { Lies::Under })
             .justify_center()
             .child(picture(Art::Panel, 27.));
         let key = cell()
@@ -200,7 +200,7 @@ impl Tabs {
             MouseButton::Left,
             cx.listener(|this, _, window, cx| {
                 let front = this.front.clone();
-                front.update(cx, |front, cx| front.press_plate(window, cx));
+                front.update(cx, |front, cx| front.press_panel(window, cx));
             }),
         ))
     }
@@ -307,7 +307,7 @@ impl Tabs {
             .child(grip(name, window, cx))
             .child(notes.flex_none().max_w(gpui::relative(0.5)))
             .child(self.offer(false, cx))
-            .children(self.plate_key(cx))
+            .children(self.panel_key(cx))
             .children(window_keys(window, cx, Self::quit));
         Some(bar)
     }

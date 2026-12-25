@@ -18,8 +18,7 @@ fn wire(a: &str, out: &str, b: &str, input: &str) -> Value {
 
 const BLEND: &str = "export default {
     inputs: { color: variadic(color(3)), weights: array(number()) }, outputs: { mixed: color(3) },
-    execute({ inputs: { weights, ...colors } }) {
-        const all = Object.values(colors);
+    execute({ inputs: { color: all } }) {
         return { mixed: [0, 1, 2].map(i => all.reduce((sum, color) => sum + color[i], 0) / all.length) };
     },
 }";
@@ -141,8 +140,8 @@ async fn variadic_groups_expand_only_real_wires_and_share_dimension_constraints(
     engine.register("join", r#"
         export default {
           inputs: () => ({ point: variadic(vector()), bias: number(), label: variadic(string()) }),
-          outputs: ({ shapes }) => ({ first: shapes.point2 ?? vector(), keys: array(string(), Object.keys(shapes).length) }),
-          execute: ({ inputs }) => ({ first: inputs.point2 ?? null, keys: Object.keys(inputs) })
+          outputs: ({ shapes }) => ({ first: shapes.point[0] ?? vector(), keys: array(string()) }),
+          execute: ({ inputs, names }) => ({ first: inputs.point[0], keys: [...names.point, ...names.label, ...Object.keys(inputs)] })
         }"#).await.unwrap();
     let mut g = graph(json!({
         "nodes":[{"id":"s","kind":"source"},{"id":"j","kind":"join"}],
@@ -159,7 +158,7 @@ async fn variadic_groups_expand_only_real_wires_and_share_dimension_constraints(
         let result = compiled.run().unwrap();
         assert_eq!(
             result["j"]["keys"],
-            json!(["point2", "point11", "bias", "label0"])
+            json!(["point2", "point11", "label0", "bias", "point", "label"])
         );
         assert_eq!(result["j"]["first"], json!([1, 2, 3]));
     }
@@ -182,7 +181,7 @@ async fn pinned_inputs_round_trip_per_group_and_supply_null_until_connected() {
         export default {
           inputs: () => ({ left: variadic(number()), right: variadic(number()), right01: number() }),
           outputs: () => ({ out: number() }),
-          execute: ({ inputs }) => ({ out: Object.values(inputs).filter(x => x === null).length })
+          execute: ({ inputs }) => ({ out: Object.values(inputs).flat().filter(x => x === null).length })
         }"#,
         )
         .await
@@ -211,29 +210,12 @@ async fn pinned_inputs_round_trip_per_group_and_supply_null_until_connected() {
 }
 
 #[tokio::test]
-async fn variadic_declarations_reject_ambiguous_ports_and_settings() {
+async fn a_port_with_the_name_of_an_input_of_a_group_is_refused() {
     let mut engine = Engine::new().unwrap();
-    for (index, inputs) in [
-        "x: variadic(number()), x0: string()",
-        "x1: variadic(number())",
-    ]
-    .iter()
-    .enumerate()
-    {
-        let kind = format!("ambiguous{index}");
-        engine
-            .register(
-                &kind,
-                format!("export default {{ config: {{w:{{}}}}, inputs: () => ({{ {inputs} }}) }}"),
-            )
-            .await
-            .unwrap();
-        let err = engine
-            .resolve(&kind, &Values::new())
-            .unwrap_err()
-            .to_string();
-        assert!(err.contains("inputs."), "{err}");
-    }
+    let source = "export default { inputs: { x: variadic(number()), x0: string() } }";
+    engine.register("n", source).await.unwrap();
+    let error = engine.resolve("n", &Values::new()).unwrap_err().to_string();
+    assert!(error.contains("numbered port name is reserved"), "{error}");
 }
 
 #[tokio::test]
@@ -1352,7 +1334,7 @@ async fn edits_of_a_sleeping_graph_run_only_what_they_change() {
         now = std::time::Duration::from_secs_f64(progress.time);
         assert_eq!(progress.steps, usize::from(tick));
         let frame = look(&mut live, &ids, Some(&report));
-        assert_eq!(frame.sample.unwrap(), format!("{expected:?}"));
+        assert_eq!(frame.sample.unwrap(), format!("“{expected}”"));
         assert!(frame.errors.is_empty());
     };
     edit(&[], false, "2 after 1");
@@ -1593,10 +1575,14 @@ async fn a_list_keeps_a_gap_and_a_vector_waits_for_all_of_its_numbers() {
             json!([4, -1.5]),
         ),
         ("List", gap(), json!([-1.5, null])),
-        ("Vector", vec![wire("a", "v", "in0")], json!([-1.5])),
+        ("Vector", vec![wire("a", "v", "in0")], json!([-1.5, 0])),
         ("Vector", gap(), json!(null)),
     ] {
-        let length = wires.len() as u32;
+        let length = if kind == "Vector" {
+            2
+        } else {
+            wires.len() as u32
+        };
         let g = serde_json::from_value(json!({"nodes":[
             {"id":"a","kind":"n","config":{"v":-1.5}},{"id":"b","kind":"n","config":{"v":4}},
             {"id":"v","kind":"list","config":{"kind":kind}}
@@ -2151,7 +2137,7 @@ async fn wire_flow_tracks_null_per_output_even_without_preview_bindings() {
 }
 
 #[tokio::test]
-async fn wire_samples_preserve_null_and_bound_large_values() {
+async fn wire_samples_count_what_is_large() {
     let mut engine = Engine::new().unwrap();
     engine
         .register(
@@ -2170,10 +2156,10 @@ async fn wire_samples_preserve_null_and_bound_large_values() {
     let mut live = engine.live(&single("values")).unwrap();
     live.refresh(&["n".into()]).unwrap();
     for (port, expected) in [
-        ("empty", "null"),
-        ("text", r#""one\ntwo""#),
-        ("list", "[0, 1, 2, 3, 4, 5, … +994]"),
-        ("sound", "sound"),
+        ("empty", "Nothing"),
+        ("text", "“one\ntwo”"),
+        ("list", "1,000 items"),
+        ("sound", "Sound"),
     ] {
         let output = gemma::Endpoint {
             node: "n".into(),
@@ -2564,7 +2550,7 @@ async fn live_exceptions_publish_null_on_every_port_and_keep_the_original_stack(
         json!({"a":null,"b":null})
     );
     let frame = look(&mut live, &ids, Some(&g.connections[0].from));
-    assert_eq!(frame.sample.as_deref(), Some("null"));
+    assert_eq!(frame.sample.as_deref(), Some("Nothing"));
     assert!(!frame.flowing.contains(&g.connections[0].from));
     assert_eq!(frame.errors.len(), 1);
     let trace = &frame.errors["bad"];

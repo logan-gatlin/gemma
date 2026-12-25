@@ -392,8 +392,8 @@ impl FileBar {
         Some(state.children(cancel))
     }
 
-    pub(super) fn panel(&self, cx: &Context<Self>) -> Option<Div> {
-        let panel = match &self.flow.step {
+    pub(super) fn slip(&self, cx: &Context<Self>) -> Option<Div> {
+        let slip = match &self.flow.step {
             Step::Asking(question, at) => self.question(question, *at, cx),
             Step::Running(request) if self.covers() => {
                 let (verb, path) = match request {
@@ -421,10 +421,10 @@ impl FileBar {
             .on_mouse_down(MouseButton::Right, shut());
         let layer = div().absolute().inset_0().child(beside);
         Some(if covering {
-            layer.child(row().absolute().inset_0().justify_center().child(panel))
+            layer.child(row().absolute().inset_0().justify_center().child(slip))
         } else {
             let place = gpui::anchored().position(point(self.hangs, px(BAR + APART)));
-            layer.child(place.snap_to_window_with_margin(px(APART)).child(panel))
+            layer.child(place.snap_to_window_with_margin(px(APART)).child(slip))
         })
     }
 
@@ -514,9 +514,9 @@ impl FileBar {
     }
 
     fn wait(&self, message: String, cx: &Context<Self>) -> Div {
-        let panel = kit::question(message, [], [button("Cancel", CREASE, cx, Self::cancel)]);
-        let late = |panel: Div, time| panel.opacity(if time < 1. { 0. } else { 1. });
-        div().child(panel.with_animation("wait", Animation::new(PATIENCE), late))
+        let slip = kit::question(message, [], [button("Cancel", CREASE, cx, Self::cancel)]);
+        let late = |slip: Div, time| slip.opacity(if time < 1. { 0. } else { 1. });
+        div().child(slip.with_animation("wait", Animation::new(PATIENCE), late))
     }
 
     fn aside(&self, new: Option<u32>, cx: &Context<Self>) -> Div {

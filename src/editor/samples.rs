@@ -112,11 +112,11 @@ pub const NODES: &[(&str, &str)] = &[
     config: { kind: "List" }, validate: { kind: choice("List", "Vector") },
     inputs: ({ config }) => ({ in: variadic(config.kind === "Vector" ? number() : any()) }),
     labels: ({ config }) => ({ inputs: { in: "Item" }, outputs: { value: config.kind } }),
-    outputs({ shapes, connected, config }) {
-        const count = Object.keys(shapes).length, wired = connected.map(key => shapes[key]);
+    outputs({ shapes, names, connected, config }) {
+        const count = shapes.in.length, wired = shapes.in.filter((_, i) => connected.includes(names.in[i]));
         return { value: config.kind === "Vector" ? vector(count) : array(wired.length ? union(...wired) : number(), count) };
     },
-    execute: ({ inputs }) => ({ value: withGaps(Object.values(inputs)) }),
+    execute: ({ inputs }) => ({ value: withGaps(inputs.in) }),
 };"#,
     ),
     (
@@ -134,15 +134,14 @@ pub const NODES: &[(&str, &str)] = &[
     name: "Mix",
     config: { weights: {} }, validate: { weights(weights) { if (!Object.values(weights).every(n => n >= 0)) throw "Every weight is at least 0"; } },
     inputs: { color: variadic(color()) },
-    outputs: ({ shapes }) => Object.keys(shapes).length ? { mixed: color(3) } : {},
+    outputs: ({ shapes }) => shapes.color.length ? { mixed: color(3) } : {},
     labels: { inputs: { color: "Color" } },
-    execute({ inputs, config }) {
-        const colors = Object.entries(inputs).filter(([, color]) => color);
-        const weights = colors.map(([name]) => config.weights[name] ?? 1), total = weights.reduce((sum, n) => sum + n, 0);
-        return colors.length ? { mixed: [0, 1, 2].map(i => colors.reduce((sum, [, color], k) => sum + color[i] * (weights[k] / total), 0)) } : null;
+    execute({ inputs, names, config }) {
+        const weights = names.color.map((name, i) => inputs.color[i] ? config.weights[name] ?? 1 : 0), total = weights.reduce((sum, n) => sum + n, 0);
+        return total ? { mixed: [0, 1, 2].map(i => inputs.color.reduce((sum, color, k) => sum + (color?.[i] ?? 0) * (weights[k] / total), 0)) } : null;
     },
     display({ ports, outputs }) {
-        const color = instruments.colorHex("color0" in ports ? outputs.mixed : null);
+        const color = instruments.colorHex(ports.color.length ? outputs.mixed : null);
         return [ui.fixed(20, 20, instruments.face(20, 20, ({ draw }) => color && draw.rect(0, 0, 20, 20, { fill: color })))];
     },
 };"#,
@@ -172,13 +171,12 @@ pub const NODES: &[(&str, &str)] = &[
     config: { index: null },
     inputs: { index: input(union(boolean(), number()), null, "", { role: "override" }), case: variadic(any(), null, "", { min: 2 }) },
     labels: { inputs: { case: i => String(i) } },
-    outputs({ shapes, connected }) {
-        const cases = Object.keys(shapes).filter(key => key !== "index" && connected.includes(key)).map(key => shapes[key]);
+    outputs({ shapes, names, connected }) {
+        const cases = shapes.case.filter((_, i) => connected.includes(names.case[i]));
         return { selected: cases.length > 1 ? union(...cases) : cases[0] ?? literal(null) };
     },
-    execute({ config, inputs, connected, forward }) {
-        const names = Object.keys(inputs).filter(key => key !== "index");
-        const name = connected.includes("index") ? names[Number(inputs.index)] : names.includes(config.index) ? config.index : names.find(key => inputs[key] !== null);
+    execute({ config, inputs, names: { case: names }, connected, forward }) {
+        const name = connected.includes("index") ? names[Number(inputs.index)] : names.includes(config.index) ? config.index : names.find((_, i) => inputs.case[i] !== null);
         return name ? { selected: forward(name) } : null;
     },
 };"#,

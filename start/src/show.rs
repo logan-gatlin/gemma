@@ -11,10 +11,12 @@ use std::{
     process,
     sync::atomic::{AtomicUsize, Ordering},
     thread,
+    time::{Duration, SystemTime},
 };
 
 const STAGE: &str = ".new-";
 const LOCK: &str = ".lock";
+const UNUSED: Duration = Duration::from_hours(30 * 24);
 
 #[derive(Serialize, Deserialize)]
 pub struct Show {
@@ -42,6 +44,24 @@ fn broken() -> Error {
 
 fn unlocked(program: &Path) -> bool {
     File::open(program).is_ok_and(|file| !matches!(file.try_lock(), Err(TryLockError::WouldBlock)))
+}
+
+fn forgotten(lock: &File) -> bool {
+    let started = lock.metadata().and_then(|lock| lock.modified());
+    started.is_ok_and(|at| at.elapsed().is_ok_and(|age| age > UNUSED))
+}
+
+fn tidy(shelf: &Path, goes: impl Fn(u64) -> bool) {
+    for entry in fs::read_dir(shelf).into_iter().flatten().flatten() {
+        let (path, name) = (entry.path(), entry.file_name());
+        let name = name.to_string_lossy();
+        if name.parse().is_ok_and(&goes) && unlocked(&path.join(PROGRAM)) {
+            let gone = shelf.join(format!("{STAGE}{name}"));
+            let _ = fs::rename(&path, &gone).and_then(|()| fs::remove_dir_all(gone));
+        } else if name.starts_with(STAGE) {
+            let _ = fs::remove_dir_all(path);
+        }
+    }
 }
 
 fn share(from: &Path, to: &Path) -> io::Result<()> {
@@ -145,6 +165,7 @@ impl Show {
         fs::create_dir_all(&shelf)?;
         let lock = File::create(shelf.join(LOCK))?;
         lock.lock()?;
+        lock.set_modified(SystemTime::now())?;
         let place = shelf.join(self.made.to_string());
         if !place.exists() {
             let fresh = shelf.join(format!("{STAGE}{}", process::id()));
@@ -158,7 +179,8 @@ impl Show {
         program.lock_shared()?;
         unsafe { libc::fcntl(program.as_raw_fd(), libc::F_SETFD, 0) };
         std::mem::forget(program);
-        self.tidy(&shelf);
+        tidy(&shelf, |made| made < self.made);
+        self.sweep(shows);
         Ok(place)
     }
 
@@ -182,16 +204,15 @@ impl Show {
         Ok(())
     }
 
-    fn tidy(&self, shelf: &Path) {
-        for entry in fs::read_dir(shelf).into_iter().flatten().flatten() {
-            let (path, name) = (entry.path(), entry.file_name());
-            let name = name.to_string_lossy();
-            let old = name.parse().is_ok_and(|made: u64| made < self.made);
-            if old && unlocked(&path.join(PROGRAM)) {
-                let gone = shelf.join(format!("{STAGE}{name}"));
-                let _ = fs::rename(&path, &gone).and_then(|()| fs::remove_dir_all(gone));
-            } else if name.starts_with(STAGE) {
-                let _ = fs::remove_dir_all(path);
+    fn sweep(&self, shows: &Path) {
+        for entry in fs::read_dir(shows).into_iter().flatten().flatten() {
+            let lock = OpenOptions::new().write(true).open(entry.path().join(LOCK));
+            if *entry.file_name() != *self.place
+                && let Ok(lock) = lock
+                && forgotten(&lock)
+                && lock.try_lock().is_ok()
+            {
+                tidy(&entry.path(), |_| true);
             }
         }
     }
@@ -277,5 +298,41 @@ mod tests {
         let whole = fs::read(&new).unwrap();
         fs::write(&new, &whole[..whole.len() - 1]).unwrap();
         assert!(Show::read(&File::open(&new).unwrap()).is_err());
+    }
+
+    #[test]
+    fn a_show_that_was_not_started_for_a_month_makes_room_unless_it_runs() {
+        let folder = tempfile::tempdir().unwrap();
+        let top = folder.path();
+        let starter = top.join("starter");
+        fs::write(&starter, "start").unwrap();
+        let program = Piece::new(PROGRAM.into(), Cargo::Text(b"run".into()), true);
+        let pieces = [program.unwrap()];
+        let start = |place: &str| {
+            let path = top.join(format!("{place} file"));
+            let mut out = File::create(&path).unwrap();
+            pack(&starter, [place; 2], 1, &pieces, &[], &mut out, |_| true).unwrap();
+            let file = File::open(path).unwrap();
+            Show::read(&file).unwrap().settle(&file, top).unwrap()
+        };
+        let runs = start("runs");
+        let [rests, fresh] = ["rests", "fresh"].map(|place| top.join(place).join("1"));
+        for place in [&rests, &fresh] {
+            fs::create_dir_all(place).unwrap();
+            fs::write(place.join(PROGRAM), "run").unwrap();
+            File::create(place.with_file_name(LOCK)).unwrap();
+        }
+        for place in [&runs, &rests] {
+            let lock = OpenOptions::new()
+                .write(true)
+                .open(place.with_file_name(LOCK));
+            let old = SystemTime::now() - UNUSED - Duration::from_hours(1);
+            lock.unwrap().set_modified(old).unwrap();
+        }
+        let night = start("night");
+        assert_eq!(
+            [night, runs, fresh, rests].map(|place| place.exists()),
+            [true, true, true, false]
+        );
     }
 }

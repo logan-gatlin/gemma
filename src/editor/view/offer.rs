@@ -239,7 +239,7 @@ impl Offer {
 impl Render for Offer {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let hint = self.ready.as_ref().filter(|_| self.over).map(|next| {
-            panel(220.)
+            wide_slip(220.)
                 .child(headline(format!("{} {}", next.name, next.version)))
                 .child(said(WARNING))
         });

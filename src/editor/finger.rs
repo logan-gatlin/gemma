@@ -230,7 +230,7 @@ impl Editor {
         let held = &self.controls;
         let operates = held.pressed.is_some()
             || held.sliding.is_some()
-            || self.slab.carries()
+            || self.panel_view.carries()
             || match &self.drag {
                 Some(Drag::Control(drag)) => {
                     !matches!(&drag.gesture, Gesture::Draw { draw, .. } if draw.clicks())

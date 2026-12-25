@@ -71,7 +71,7 @@ export default {
 
 #[derive(Default)]
 pub(in crate::editor) struct Authoring {
-    packages: packages::Panel,
+    packages: packages::State,
     draft: Option<Entity<Draft>>,
     history: Vec<Entity<Draft>>,
     restore: bool,
@@ -663,7 +663,7 @@ impl Editor {
             }
         } else if self.controls.entry.is_none()
             && self.selected.len() == 1
-            && !self.plated()
+            && !self.panel_up()
             && !cmd
             && matches!(key, "enter" | "return")
         {
@@ -741,7 +741,7 @@ impl Editor {
         }
     }
 
-    pub(super) fn draft_panel(&self) -> Option<gpui::AnyView> {
+    pub(super) fn draft_view(&self) -> Option<gpui::AnyView> {
         self.authoring.draft.clone().map(Into::into)
     }
 }

@@ -103,6 +103,11 @@ impl Document {
         self.live.rehearse(graph)
     }
 
+    pub fn foresee(&mut self, node: &mut Node) -> Result<gemma::Interface, Error> {
+        trim(&mut self.live, node)?;
+        self.live.preview_node(node, Default::default())
+    }
+
     pub fn fit(&mut self, graph: &Graph) -> Result<Loose, Refusal> {
         self.try_fit(graph)
             .map_err(|error| self.refuse(error, graph))

@@ -2,7 +2,7 @@ use super::{
     catalog::{Catalog, Library, Rewrite},
     display::Display,
     document::Document,
-    plate::Plate,
+    panel::Panel,
     worker::{Edited, Snapshot, Worker},
     workspace, *,
 };
@@ -303,7 +303,7 @@ struct State {
     closed: Arc<Vec<Socket>>,
     worn: Arc<HashMap<String, String>>,
     film: Option<f64>,
-    plate: Arc<Plate>,
+    panel: Arc<Panel>,
 }
 
 impl State {
@@ -311,7 +311,7 @@ impl State {
         let shift = other.origin - self.origin;
         self.parts == other.parts
             && self.film == other.film
-            && same(&self.plate, &other.plate)
+            && same(&self.panel, &other.panel)
             && self.positions.len() == other.positions.len()
             && self
                 .positions
@@ -362,7 +362,7 @@ impl State {
             + part(&self.placed, &next.placed, 80 * self.placed.len())
             + part(&self.order, &next.order, 48 * ids)
             + part(&self.closed, &next.closed, 96 * self.closed.len())
-            + part(&self.plate, &next.plate, self.plate.weight())
+            + part(&self.panel, &next.panel, self.panel.weight())
     }
 }
 
@@ -374,7 +374,7 @@ struct View<'a> {
     closed: &'a Vec<Socket>,
     worn: &'a HashMap<String, String>,
     film: Option<f64>,
-    plate: &'a Plate,
+    panel: &'a Panel,
     moving: Option<&'a GroupMove>,
 }
 
@@ -385,7 +385,7 @@ struct Cards<'a> {
     closed: &'a mut Vec<Socket>,
     worn: &'a mut HashMap<String, String>,
     film: &'a mut Option<f64>,
-    plate: &'a mut Plate,
+    panel: &'a mut Panel,
 }
 
 struct Step {
@@ -420,9 +420,9 @@ impl Trip {
         if from.film != to.film {
             *cards.film = to.film;
         }
-        if !same(&from.plate, &to.plate) {
-            cards.plate.clone_from(&to.plate);
-            cards.plate.keep(|id| known.contains_key(id));
+        if !same(&from.panel, &to.panel) {
+            cards.panel.clone_from(&to.panel);
+            cards.panel.keep(|id| known.contains_key(id));
         }
         for id in from.worn.keys().chain(to.worn.keys()) {
             let worn = to.worn.get(id);
@@ -475,7 +475,7 @@ impl Trip {
         let nodes: HashMap<_, _> = nodes.map(|node| (&node.id, node)).collect();
         let mut kept = (to.parts.nodes.iter())
             .filter_map(|node| Some((node, nodes.get(&node.id).filter(|old| !same(old, node))?)));
-        !same(&from.plate, &to.plate)
+        !same(&from.panel, &to.panel)
             || from.film != to.film
             || kept.any(|(new, old)| {
                 let mut keys = new.config.keys().chain(old.config.keys());
@@ -485,7 +485,7 @@ impl Trip {
 
     fn planted(&self) -> HashSet<String> {
         let [from, to] = [&self.from, &self.to].map(|state| -> HashSet<_> {
-            let controls = state.plate.controls();
+            let controls = state.panel.controls();
             controls
                 .map(|control| (&control.node, &control.key))
                 .collect()
@@ -496,7 +496,7 @@ impl Trip {
 
     fn rearranged(&self) -> bool {
         let (from, to) = (&self.from, &self.to);
-        !same(&from.plate, &to.plate) && from.parts == to.parts && self.planted().is_empty()
+        !same(&from.panel, &to.panel) && from.parts == to.parts && self.planted().is_empty()
     }
 
     fn changes(&self) -> Changes {
@@ -629,7 +629,7 @@ impl History {
             closed: share(like.map(|like| &like.closed), view.closed),
             worn: share(like.map(|like| &like.worn), view.worn),
             film: view.film,
-            plate: share(like.map(|like| &like.plate), view.plate),
+            panel: share(like.map(|like| &like.panel), view.panel),
         }
     }
 

@@ -67,7 +67,7 @@ impl Editor {
                 .get(kind)
                 .is_some_and(|kind| kind.metadata.window.is_some())
         };
-        self.plate.controls().next().is_some() || nodes.any(|node| screen(&node.kind))
+        self.panel.controls().next().is_some() || nodes.any(|node| screen(&node.kind))
     }
 
     pub(super) fn plan_parcel(

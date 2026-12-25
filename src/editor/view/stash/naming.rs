@@ -642,7 +642,7 @@ impl Editor {
         notes
     }
 
-    pub(in crate::editor::view) fn naming_panel(
+    pub(in crate::editor::view) fn naming_slip(
         &self,
         naming: &Naming,
         cx: &mut Context<Self>,
@@ -729,7 +729,7 @@ impl Editor {
         };
         let field = field(&naming.field, naming.hint, true, cx);
         let submit = submit.h(px(FIELD));
-        panel(320.)
+        wide_slip(320.)
             .p(px(12.))
             .children(heading.map(|heading: String| headline(heading).px(px(6.))))
             .children(choice)

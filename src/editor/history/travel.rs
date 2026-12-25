@@ -32,7 +32,7 @@ impl Editor {
             closed: &self.controls.closed,
             worn: &self.stash.worn,
             film: self.lasting,
-            plate: &self.plate,
+            panel: &self.panel,
             moving: moving.or(held),
         };
         let result = act(&mut history, &view);
@@ -205,7 +205,7 @@ impl Editor {
             closed: &mut self.controls.closed,
             worn: &mut self.stash.worn,
             film: &mut self.lasting,
-            plate: &mut self.plate,
+            panel: &mut self.panel,
         };
         landing.trip.place(known, self.history.origin, cards);
         let changes = &landing.changes;
@@ -233,9 +233,9 @@ impl Editor {
                 cx,
             );
         }
-        if self.plated() {
+        if self.panel_up() {
             let shows = |id: &str, key: &str| {
-                let mut controls = self.plate.controls().filter(|control| control.node == id);
+                let mut controls = self.panel.controls().filter(|control| control.node == id);
                 let display = self.worker.previews.displays.get(id);
                 let part = |of: &str| display.and_then(|display| display.control(of));
                 controls.any(|control| {
@@ -246,9 +246,9 @@ impl Editor {
             if landing.trip.shown_on(shows) {
                 return;
             }
-            self.turn_plate(cx);
+            self.turn_panel(cx);
         } else if landing.trip.rearranged() {
-            return self.turn_plate(cx);
+            return self.turn_panel(cx);
         }
         let Changes {
             cards,

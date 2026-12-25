@@ -224,13 +224,13 @@ pre { font: 400 13.5px/21px "Cascadia Mono", monospace; font-variant-ligatures: 
 .take { flex: none; height: 30px; white-space: nowrap; padding: 0 14px; border: 0; border-radius: 5px; background: var(--yellow); color: var(--ink); }
 .take:hover { background: #ffd464; }
 .floor > .fault { width: calc(100% - 48px); margin: 0 24px 16px; }
-.plated { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, min(52%, 760px)); }
-.plated > .roof { grid-column: 1 / -1; }
-.plated > .bed { padding: 24px 24px 32px; }
-.plated > .glass { display: flex; flex-direction: column; min-width: 0; min-height: 300px; margin: 24px 24px 28px 0; }
-.plated > .glass .code { flex: 1; height: 0; min-height: 0; }
-.plated > :is(.fault, .wrong) { grid-column: 1 / -1; }
-.plated .close { display: none; }
+.paneled { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, min(52%, 760px)); }
+.paneled > .roof { grid-column: 1 / -1; }
+.paneled > .bed { padding: 24px 24px 32px; }
+.paneled > .glass { display: flex; flex-direction: column; min-width: 0; min-height: 300px; margin: 24px 24px 28px 0; }
+.paneled > .glass .code { flex: 1; height: 0; min-height: 0; }
+.paneled > :is(.fault, .wrong) { grid-column: 1 / -1; }
+.paneled .close { display: none; }
 .shelf { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr)); gap: 14px; padding: 0 24px 26px; }
 .shelf .glass { display: flex; flex-direction: column; min-width: 0; height: 330px; }
 .shelf .code { flex: 1; min-height: 0; }
@@ -494,14 +494,14 @@ code.wired, .wired code { box-shadow: inset 0 -1.5px #17508c; }
 .view > h3 + *, .view > * + h3 { margin-top: 14px !important; }
 .sheet :target { box-shadow: inset 6px 0 var(--yellow); }
 @media (max-width: 1000px) {
-  .plated { grid-template-columns: minmax(0, 1fr); }
-  .plated > .bed { padding: 20px 12px 24px; }
-  .plated > .glass { min-height: 0; margin: 0 12px 24px; }
-  .plated > .glass .code { flex: none; height: auto; }
+  .paneled { grid-template-columns: minmax(0, 1fr); }
+  .paneled > .bed { padding: 20px 12px 24px; }
+  .paneled > .glass { min-height: 0; margin: 0 12px 24px; }
+  .paneled > .glass .code { flex: none; height: auto; }
 }
 @media (max-width: 700px) {
-  .plated .far { display: none; }
-  .plated .close { display: block; }
+  .paneled .far { display: none; }
+  .paneled .close { display: block; }
 }
 @media (max-width: 860px) {
   .finder { width: 100vw; height: calc(100dvh - var(--bar)); margin-top: var(--bar); border-radius: 0; }

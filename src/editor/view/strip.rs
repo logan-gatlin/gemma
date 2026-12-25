@@ -52,7 +52,7 @@ impl Editor {
     pub(super) fn top_bar(&self, cx: &mut Context<Self>) -> Div {
         let bar = self.file_bar.read(cx);
         let clear = !bar.asks();
-        let trouble = self.trouble_panel(cx).filter(|_| clear);
+        let trouble = self.trouble_slip(cx).filter(|_| clear);
         div()
             .absolute()
             .right(px(ADD_INSET))
@@ -270,7 +270,7 @@ impl Editor {
         ships.into_iter().chain(busy).chain(words).collect()
     }
 
-    fn trouble_panel(&self, cx: &mut Context<Self>) -> Option<Div> {
+    fn trouble_slip(&self, cx: &mut Context<Self>) -> Option<Div> {
         let mut lasting = self.lasting(cx).into_iter();
         let it = lasting.find(|it| self.strip.open == Some(it.word))?;
         let cures = it.cures.iter().enumerate().map(|(at, &cure)| {
@@ -295,8 +295,8 @@ impl Editor {
         let close = cross(INK, cx, |this: &mut Self, _, _| {
             this.fold_strip();
         });
-        let panel = notice(it.title, it.reason, close);
-        Some(panel.when(!cures.is_empty(), |s| s.child(buttons().children(cures))))
+        let slip = notice(it.title, it.reason, close);
+        Some(slip.when(!cures.is_empty(), |s| s.child(buttons().children(cures))))
     }
 }
 

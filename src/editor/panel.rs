@@ -151,7 +151,7 @@ struct Block {
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
-pub(super) struct Plate {
+pub(super) struct Panel {
     pub zones: Vec<Zone>,
     #[serde(skip)]
     spare: [u16; 2],
@@ -245,7 +245,7 @@ fn evened(shares: &mut [Vec<usize>], base: &[u16], blocks: &[Block]) {
     }
 }
 
-impl Plate {
+impl Panel {
     fn reach(&self) -> [u16; 2] {
         self.blocks().fold([0, 0], |[columns, rows], (_, cell)| {
             let right = cell.right().div_ceil(2) as u16;
@@ -262,15 +262,15 @@ impl Plate {
     }
 
     pub fn flowed(&self, columns: u16, tall: &[u16]) -> Self {
-        let mut plate = self.clone();
+        let mut panel = self.clone();
         if columns < 2 {
-            let controls = plate.zones.iter_mut().flat_map(|zone| &mut zone.controls);
+            let controls = panel.zones.iter_mut().flat_map(|zone| &mut zone.controls);
             let wide = controls.filter(|control| control.cell.w > 2);
             for (control, tall) in wide.zip(tall) {
                 (control.cell.w, control.cell.h) = (2, *tall);
             }
         }
-        plate.arranged(columns).unwrap_or(plate)
+        panel.arranged(columns).unwrap_or(panel)
     }
 
     pub fn is_empty(&self) -> bool {
@@ -509,8 +509,8 @@ impl Plate {
 
     pub fn resized(&self, node: &str, key: &str, [w, h]: [u16; 2], most: [u16; 2]) -> Option<Self> {
         let (own, at) = self.find(node, key)?;
-        let mut plate = self.clone();
-        let mut control = plate.zones[own].controls.remove(at);
+        let mut panel = self.clone();
+        let mut control = panel.zones[own].controls.remove(at);
         let old = control.cell;
         let last = 2 * most[0].checked_sub(w.div_ceil(2))?;
         let x = if w == 1 {
@@ -519,9 +519,9 @@ impl Plate {
             last.min(old.x - old.x % 2)
         };
         control.cell = Cell { x, y: old.y, w, h };
-        plate.push(control.cell);
+        panel.push(control.cell);
         let mut fallen = vec![];
-        for (at, zone) in plate.zones.iter_mut().enumerate() {
+        for (at, zone) in panel.zones.iter_mut().enumerate() {
             let low = |cell: Cell| cell.end() > u32::from(most[1]);
             if zone.controls.iter().any(|control| low(control.cell)) {
                 let falls = zone
@@ -533,17 +533,17 @@ impl Plate {
                 }
             }
         }
-        plate.zones[own].controls.push(control);
+        panel.zones[own].controls.push(control);
         let wide = w.max(2);
         if old.w > wide {
-            plate.pull(Cell {
+            panel.pull(Cell {
                 x: x + wide,
                 w: old.w - wide,
                 ..old
             });
         }
         if old.h > h {
-            plate.pull(Cell {
+            panel.pull(Cell {
                 x,
                 y: old.y + h,
                 w: wide,
@@ -552,18 +552,18 @@ impl Plate {
         }
         fallen.sort_by_key(|(_, Control { cell, .. })| (cell.x / 2, cell.y, cell.x));
         for (zone, mut control) in fallen {
-            control.cell = plate.place(zone, control.cell.w, control.cell.h, most, 0)?;
-            plate.zones[zone].controls.push(control);
+            control.cell = panel.place(zone, control.cell.w, control.cell.h, most, 0)?;
+            panel.zones[zone].controls.push(control);
         }
-        for (zone, old) in plate.zones.iter_mut().zip(&self.zones) {
+        for (zone, old) in panel.zones.iter_mut().zip(&self.zones) {
             zone.controls.sort_by_key(|control| {
                 let mut old = old.controls.iter();
                 old.position(|old| old.node == control.node && old.key == control.key)
             });
         }
-        plate.settle();
-        let [columns, rows] = plate.reach();
-        (columns <= most[0] && rows <= most[1]).then_some(plate)
+        panel.settle();
+        let [columns, rows] = panel.reach();
+        (columns <= most[0] && rows <= most[1]).then_some(panel)
     }
 
     fn berth(&self, cell: Cell, most: [u16; 2]) -> [u16; 2] {
@@ -692,16 +692,16 @@ impl Plate {
     }
 
     pub fn tidy(&mut self) {
-        let cost = |plate: &Self| {
-            let ([columns, rows], [width, height]) = (plate.frame(), plate.size());
+        let cost = |panel: &Self| {
+            let ([columns, rows], [width, height]) = (panel.frame(), panel.size());
             let whole = 2 * u32::from(columns) * u32::from(rows);
-            let empty = 1. - plate.halves() as f32 / whole as f32;
+            let empty = 1. - panel.halves() as f32 / whole as f32;
             (width / height / SHAPE).ln().abs() + empty
         };
-        let plates = (1..=WIDEST).filter_map(|columns| self.arranged(columns));
-        let plates = plates.map(|plate| (cost(&plate), plate));
-        if let Some((_, plate)) = plates.min_by(|(a, _), (b, _)| a.total_cmp(b)) {
-            *self = plate;
+        let panels = (1..=WIDEST).filter_map(|columns| self.arranged(columns));
+        let panels = panels.map(|panel| (cost(&panel), panel));
+        if let Some((_, panel)) = panels.min_by(|(a, _), (b, _)| a.total_cmp(b)) {
+            *self = panel;
         }
     }
 
@@ -754,7 +754,7 @@ impl Plate {
         });
         let blocks: Vec<_> = blocks.collect::<Option<_>>()?;
         let (wide, narrow): (Vec<_>, Vec<_>) = blocks.into_iter().partition(|block| block.wide > 1);
-        let mut plate = self.clone();
+        let mut panel = self.clone();
         let mut ends = vec![0; usize::from(columns)];
         for block in &wide {
             let span = usize::from(block.wide);
@@ -763,18 +763,18 @@ impl Plate {
             let start = start.unwrap_or(0);
             let y = low(start);
             ends[start..start + span].fill(y + block.high);
-            plate.set(block, start as u16, y);
+            panel.set(block, start as u16, y);
         }
         let mut shares = shared(&ends, &narrow);
         evened(&mut shares, &ends, &narrow);
         for (column, (mut share, end)) in shares.into_iter().zip(&mut ends).enumerate() {
             share.sort_unstable();
             for block in share.into_iter().map(|at| &narrow[at]) {
-                plate.set(block, column as u16, *end);
+                panel.set(block, column as u16, *end);
                 *end += block.high;
             }
         }
-        Some(plate)
+        Some(panel)
     }
 
     fn set(&mut self, block: &Block, column: u16, row: u16) {
@@ -968,48 +968,48 @@ mod tests {
     #[test]
     fn moved_sized_and_tidied_controls_stay_whole() {
         const MOST: [u16; 2] = [8, 40];
-        let mut plate = Plate::default();
+        let mut panel = Panel::default();
         for i in 0..14_u16 {
             let size = [[1, 3], [2, 1], [4, 5], [1, 3]][usize::from(i) % 4];
-            plate.put(&format!("n{}", i / 3), &i.to_string(), size);
+            panel.put(&format!("n{}", i / 3), &i.to_string(), size);
         }
         let (mut moved, mut sized) = (0, 0);
         for i in 0..400_u16 {
             let (node, key) = (format!("n{}", i % 14 / 3), (i % 14).to_string());
             if i % 7 == 0 {
                 let name = (i % 3 > 0).then(|| "Wobble".to_owned());
-                plate.entitle(usize::from(i) % plate.zones.len(), name);
+                panel.entitle(usize::from(i) % panel.zones.len(), name);
             }
             let titled = |zone: &Zone| zone.name.is_some() != zone.titles.is_empty();
-            assert!(plate.zones.iter().all(titled));
-            let cell = plate.get(&node, &key).unwrap().1.cell;
+            assert!(panel.zones.iter().all(titled));
+            let cell = panel.get(&node, &key).unwrap().1.cell;
             if i % 11 == 0 {
-                plate.raise(&node, &key, cell.h + 1 + i % 2);
+                panel.raise(&node, &key, cell.h + 1 + i % 2);
             }
             match i % 5 {
                 0 => {
                     let size = [[1, 3], [2, 2], [4, 4]][usize::from(i) % 3];
-                    if let Some(next) = plate.resized(&node, &key, size, MOST) {
+                    if let Some(next) = panel.resized(&node, &key, size, MOST) {
                         let now = next.get(&node, &key).unwrap().1.cell;
                         assert_eq!((now.x / 2, now.y), (cell.x.min(16 - size[0]) / 2, cell.y));
-                        plate = next;
+                        panel = next;
                         sized += 1;
                     }
                 }
-                1 if i % 9 == 0 => plate.tidy(),
+                1 if i % 9 == 0 => panel.tidy(),
                 _ => {
-                    let [width, height] = plate.size();
+                    let [width, height] = panel.size();
                     let at = [f32::from(i * 97) % width, f32::from(i * 61) % height];
-                    if let Some(landing) = plate.landing(&node, &key, at, MOST) {
-                        plate.land(&node, &key, landing);
-                        assert_eq!(plate.get(&node, &key).unwrap().1.cell, landing.cell);
+                    if let Some(landing) = panel.landing(&node, &key, at, MOST) {
+                        panel.land(&node, &key, landing);
+                        assert_eq!(panel.get(&node, &key).unwrap().1.cell, landing.cell);
                         moved += 1;
                     }
                 }
             }
-            plate.validate().unwrap();
-            assert_eq!(plate.controls().count(), 14);
-            let flowed = plate.flowed(1 + i % 3, &[3; 14]);
+            panel.validate().unwrap();
+            assert_eq!(panel.controls().count(), 14);
+            let flowed = panel.flowed(1 + i % 3, &[3; 14]);
             flowed.validate().unwrap();
             assert_eq!(flowed.controls().count(), 14);
         }
@@ -1018,56 +1018,56 @@ mod tests {
 
     #[test]
     fn smaller_takes_back_what_bigger_did_and_tidy_ends_evenly() {
-        let mut plate = Plate::default();
+        let mut panel = Panel::default();
         for (node, high) in [8, 3, 3, 4, 3, 5, 3, 8, 4, 5].into_iter().enumerate() {
-            plate.put(&node.to_string(), "a", [2, high]);
+            panel.put(&node.to_string(), "a", [2, high]);
         }
         for (key, high) in [("a", 2), ("b", 2), ("c", 2)] {
-            plate.put("n", key, [2, high]);
+            panel.put("n", key, [2, high]);
         }
         for node in ["0", "1", "4", "7"] {
-            let large = plate.resized(node, "a", [4, 9], [8, 40]).unwrap();
-            let high = plate.get(node, "a").unwrap().1.cell.h;
+            let large = panel.resized(node, "a", [4, 9], [8, 40]).unwrap();
+            let high = panel.get(node, "a").unwrap().1.cell.h;
             let small = large.resized(node, "a", [2, high], [8, 40]).unwrap();
-            assert_eq!(small, plate);
+            assert_eq!(small, panel);
         }
-        plate.tidy();
-        let [columns, rows] = plate.reach();
-        let ends = (0..columns).map(|column| plate.column(column).map(|(_, cell)| cell.end()));
+        panel.tidy();
+        let [columns, rows] = panel.reach();
+        let ends = (0..columns).map(|column| panel.column(column).map(|(_, cell)| cell.end()));
         let ends: Vec<_> = ends.map(|ends| ends.max().unwrap()).collect();
         assert!(
             ends.iter().all(|end| end + EVEN >= u32::from(rows)),
             "{ends:?}"
         );
-        assert_eq!(plate.tops(plate.find("n", "a").unwrap().0).len(), 1);
-        let again = plate.clone();
-        plate.tidy();
-        assert_eq!(again, plate);
+        assert_eq!(panel.tops(panel.find("n", "a").unwrap().0).len(), 1);
+        let again = panel.clone();
+        panel.tidy();
+        assert_eq!(again, panel);
     }
 
     #[test]
     fn controls_never_move_and_never_overlap() {
-        let mut plate = Plate::default();
+        let mut panel = Panel::default();
         let mut placed: Vec<Control> = vec![];
         for i in 0..60_u16 {
             let node = format!("n{}", i * 7 % 11);
-            plate.put(
+            panel.put(
                 &node,
                 &i.to_string(),
                 [[1, 2, 4, 2][i as usize % 4], 1 + i % 5],
             );
-            plate.validate().unwrap();
+            panel.validate().unwrap();
             for control in &placed {
-                assert!(plate.controls().any(|other| other == control));
+                assert!(panel.controls().any(|other| other == control));
             }
-            placed = plate.controls().cloned().collect();
+            placed = panel.controls().cloned().collect();
         }
-        plate.keep(|node| node != "n3");
-        assert!(plate.controls().all(|control| placed.contains(control)));
-        assert!(!plate.controls().any(|control| control.node == "n3"));
+        panel.keep(|node| node != "n3");
+        assert!(panel.controls().all(|control| placed.contains(control)));
+        assert!(!panel.controls().any(|control| control.node == "n3"));
         for control in placed {
-            plate.take(&control.node, &control.key);
+            panel.take(&control.node, &control.key);
         }
-        assert_eq!(plate, Plate::default());
+        assert_eq!(panel, Panel::default());
     }
 }

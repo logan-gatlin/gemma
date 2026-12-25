@@ -4,7 +4,7 @@ export default (api) => {
     core: { isList, plural, ui }, toolkit: shippedToolkit, toolkitText, lists, watch, serialize, deserialize, probe, clocks, Retold, graph, enter,
     leave, Undrawn, each, retry, buffers, cardTexture, columnsOf, PIECE, written, spelled, spell, posted, unposted, settleAll, settle, fail, trace,
     reason, plain, mapRecord, Print, snapshot, parted, sentence, printLabels, ruleFor, resolveInputs, tabled, hand, spoiled, localValues, regard, buildPlan,
-    pictures, items, Simulation, tidy, sameValue, bulk, definitions, faultOf, background, wireValue, works, seen, TRACE_SECONDS, excuse, keepLook, mold,
+    pictures, items, Simulation, tidy, sameValue, bulk, definitions, bundler, faultOf, background, wireValue, works, seen, TRACE_SECONDS, excuse, keepLook, mold,
   } = api;
   const { freezeTree } = lists;
   let toolkit, editorUi = false, motionFrame, mediaErrors, cardError, cardWaits, grabbed;
@@ -160,7 +160,7 @@ export default (api) => {
   const SHARE = 1 / 8, PAUSE = 500;
 
   function lookAt(step, { raw, inputs, value }, report, { wait, count }) {
-    const { id, def, settings: config, shapes, media: { look: old } } = step, { preview, connected } = def;
+    const { id, def, settings: config, shapes, media: { look: old } } = step, { preview, connected, names } = def, bundle = bundler(names);
     const basis = [config, shapes, connected, inputs, value, report];
     if (old && !old.late && sameValue(old.basis, basis) || old?.come?.() === false) return;
     const rest = old && !wait ? old.fault && old.late ? PAUSE : old.cost * (sameValue(old.basis[0], config) ? count / SHARE : 1) : 0;
@@ -171,7 +171,7 @@ export default (api) => {
     enter(step, raw, { clock: watch.moment, draft, look });
     try {
       const made = clocks.within(watch.moment, () => snapshot(preview(Object.freeze({
-        inputs: open(step.wants, inputs), outputs: open(step.outputs, value), config, shapes, connected, report,
+        inputs: bundle(open(step.wants, inputs)), outputs: open(step.outputs, value), config, shapes: bundle(shapes), connected, names, report,
       })) ?? null, "preview", true), () => {});
       if (!lists.settle(def)) spoiled();
       look.made = made;
@@ -435,9 +435,8 @@ export default (api) => {
       if (event.path !== undefined) event.path = toolkit.readPath(event.path).map(part => /^(0|[1-9]\d*)$/.test(part) ? Number(part) : part);
       Object.assign(event, { from: grabbed.from, dx: dx - grabbed.dx, dy: dy - grabbed.dy });
       Object.assign(event, toolkit.hand(event));
-      event.inputNames = step.bindings.map(([name]) => name);
-      event.connected = step.def.connected;
-      event.inputs = grabbed.inputs ??= lists.view(localValues(inputs(), step.locals, step.wired), (value, key) => tabled(step.wants[key]) ? hand(step.wants[key], value) : lists.open(value));
+      Object.assign(event, { connected: step.def.connected, names: step.def.names });
+      event.inputs = grabbed.inputs ??= bundler(event.names)(lists.view(localValues(inputs(), step.locals, step.wired), (value, key) => tabled(step.wants[key]) ? hand(step.wants[key], value) : lists.open(value)));
     }
     const updates = mapRecord(handler(freezeTree(event)), "action", snapshot);
     if (!edit && (Object.keys(updates).length || !event.dx && !event.dy)) for (const key of touched) if (!Object.hasOwn(updates, key)) updates[key] = start[key];
@@ -511,7 +510,7 @@ export default (api) => {
 
   const lentPart = number => shown.media.get(Number(number));
 
-  function paintSnapshot({fresh, whole, tick, playhead, visible, rows, media, motion, windows, held, panel, faces, ahead}, blocks) {
+  function paintSnapshot({fresh, whole, tick, playhead, visible, rows, media, motion, windows, held, popup, faces, ahead}, blocks) {
     if (fresh) {
       for (const key of ["rows", "media", "lists", "displays", "parts", "counts"]) shown[key].clear();
       shown.dropped = [];
@@ -577,7 +576,7 @@ export default (api) => {
       return number;
     };
     each(visible, id => {
-      const pulled = ahead !== undefined || id === held, opened = panel?.node === id ? panel.key : null;
+      const pulled = ahead !== undefined || id === held, opened = popup?.node === id ? popup.key : null;
       const { step, cache } = steered ?? { step: graph.live.plan.get(id), cache: shown.rows.get(id)?.cache };
       const old = shown.displays.get(id), asked = faces?.[id];
       const points = cache?.tracePoints;
@@ -607,7 +606,7 @@ export default (api) => {
       const text = JSON.stringify(editorUi && !whole
         ? {
           ...display, widgets: display.widgets.map(widget => shareParts(widget, sheet)),
-          panel: display.panel?.surface ? { ...display.panel, surface: shareParts(display.panel.surface, sheet) } : display.panel,
+          popup: display.popup?.surface ? { ...display.popup, surface: shareParts(display.popup.surface, sheet) } : display.popup,
           faces: display.faces?.map(face => ({ ...face, widget: shareParts(face.widget, sheet) })),
         } : display);
       painted.push([id, {
@@ -686,7 +685,7 @@ export default (api) => {
       busy, item: cache?.all?.at ?? cache?.item?.[0]?.[0] ?? 0, report: cache?.report ?? reportOf(step, cache), preview: cache?.preview ?? null, error: reason(cache?.error ?? faultOf(step.id)), waits: cache?.waits ?? !!cache?.passing?.trouble,
       windows: { monitors: windows?.monitors ?? [], open: windows?.open[step.id] ?? null }, pulled, opened,
     };
-    const panel = opened === null ? undefined : { name: opened };
+    const popup = opened === null ? undefined : { name: opened };
     const input = name => cache?.inputs[name] ?? null;
     const result = (name) => cache?.value?.[name] ?? null;
     const whole = (side, name) => cache?.all?.[side][name] ?? (cache?.item ? [] : [side === "inputs" ? input(name) : result(name)]);
@@ -696,7 +695,7 @@ export default (api) => {
       displayTimeout.waiting = displayTimeout.cache !== cache && displayTimeout.wait < Infinity;
       if (!displayTimeout.waiting || clocks.wall() < displayTimeout.until) {
         step.clockTick = undefined;
-        return { widgets: [], panel, error: displayTimeout.error, busy: busy || undefined };
+        return { widgets: [], popup, error: displayTimeout.error, busy: busy || undefined };
       }
       retry(step, "displayTimeout");
     }
@@ -730,6 +729,7 @@ export default (api) => {
           bindings.map(([key, source]) => [
             key,
             Object.freeze({
+              name: key,
               connected: !!source,
               required: !step.roles[key],
               label: step.labels[key],
@@ -748,7 +748,7 @@ export default (api) => {
         let tracksDelay = false, animation, surface;
         const told = {};
         const context = Object.freeze({
-          config, ports: Object.freeze(ports), outputs: given(outputs, one), allOutputs: given(outputs, key => everyItem("outputs", key)), accent: step.def.accent,
+          config, ports: bundler(step.def.names)(Object.freeze(ports)), outputs: given(outputs, one), allOutputs: given(outputs, key => everyItem("outputs", key)), accent: step.def.accent,
           get busy() { return told.busy = facts.busy; },
           get item() { return told.item = facts.item; },
           get report() { return told.report = facts.report; },
@@ -976,15 +976,15 @@ export default (api) => {
       const shape = ({ kind, key }) => (kind === "input" ? shapes : outputs)[key];
       const env = { config, read, shape, ...data };
       const widgets = editorUi ? step.layout.widgets.map((widget, i) => toolkit.lower(widget, env, String(i))) : step.layout.widgets;
-      if (panel) panel.surface = step.layout.surface;
+      if (popup) popup.surface = step.layout.surface;
       const { parts, faces } = step.layout;
       const lowered = faces && apart(frame, () => faces.map(face => ({ ...face, widget: toolkit.lower(face.widget, env, "~" + face.key) })));
-      return { widgets, panel, parts, faces: lowered, ...data, item: cache?.item, media_error: [...mediaErrors].join("\n\n") || undefined, busy: busy || undefined };
+      return { widgets, popup, parts, faces: lowered, ...data, item: cache?.item, media_error: [...mediaErrors].join("\n\n") || undefined, busy: busy || undefined };
     } catch (error) {
       lists.settle();
       const late = error?.passing === "late";
       if (frame) frame.late = late;
-      return { widgets: [], panel, item: cache?.item, error: late ? undefined : trace(error),
+      return { widgets: [], popup, item: cache?.item, error: late ? undefined : trace(error),
         media_error: [...mediaErrors].join("\n\n") || undefined, busy: busy || undefined };
     } finally {
       motionFrame = mediaErrors = cardError = cardWaits = undefined;

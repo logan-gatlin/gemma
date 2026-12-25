@@ -1,6 +1,6 @@
 use super::{Catalog, Document, Opened, Painter, heed, line, open, serve};
 use crate::editor::{
-    plate::Plate,
+    panel::Panel,
     playback::Playback,
     projects::title,
     release, remember,
@@ -16,7 +16,7 @@ pub struct Act {
     pub name: String,
     pub(in crate::editor) paths: Paths,
     pub(in crate::editor) text: String,
-    pub(in crate::editor) plate: Plate,
+    pub(in crate::editor) panel: Panel,
     pub(in crate::editor) stage: Option<File>,
 }
 
@@ -42,7 +42,7 @@ impl Act {
             name: title(&file),
             paths: Paths::of(&file, workspace.project.as_deref()),
             text: workspace.text()?,
-            plate: workspace.layout.plate,
+            panel: workspace.layout.panel,
             stage: gemma_shared::perform(),
         })
     }
@@ -50,12 +50,12 @@ impl Act {
 
 impl Show {
     fn open(act: Act) -> Result<Self, Box<dyn Error>> {
+        let packages = gemma::Project::restore(&act.paths.root).err();
         let Opened {
             mut doc,
             catalog,
             workspace,
             warning,
-            packages,
             ..
         } = open(&act.paths, &Revision::scene(act.text), None, |_| {})?;
         workspace?;
@@ -134,7 +134,7 @@ pub fn command(mut words: impl Iterator<Item = String>) -> Result<Act, Ended> {
     let name = title(&file);
     let act = Act::read(file).map_err(|error| (2, error.to_string()));
     let ended = match act {
-        Ok(act) if act.plate.controls().next().is_some() => return Ok(act),
+        Ok(act) if act.panel.controls().next().is_some() => return Ok(act),
         Ok(mut act) => {
             let _stage = act.stage.take();
             let show = Show::open(act).map_err(|error| (2, error.to_string()));

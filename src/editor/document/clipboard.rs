@@ -11,9 +11,9 @@ pub fn excerpt(graph: &Graph, cards: &[String], fed: bool) -> (Graph, Vec<Connec
     let nodes: Vec<_> = nodes.filter(|node| ids.contains(&*node.id)).collect();
     let groups = graph.groups.iter();
     let groups: Vec<_> = groups.filter(|group| ids.contains(&*group.id)).collect();
-    let panels = groups.iter().flat_map(|g| [g.inlet(), g.outlet()]);
-    let panels: HashSet<_> = panels.collect();
-    let copied = |end: &Endpoint| ids.contains(&*end.node) || panels.contains(&end.node);
+    let ends = groups.iter().flat_map(|g| [g.inlet(), g.outlet()]);
+    let ends: HashSet<_> = ends.collect();
+    let copied = |end: &Endpoint| ids.contains(&*end.node) || ends.contains(&end.node);
     let wires = graph.connections.iter();
     let wires = wires.filter(|wire| copied(&wire.to) && (fed || copied(&wire.from)));
     let used: HashSet<_> = nodes.iter().filter_map(|node| node.channel()).collect();
@@ -84,7 +84,7 @@ impl Document {
             graph.nodes.push(node);
         }
         for mut group in clip.groups {
-            let panels = [group.inlet(), group.outlet()];
+            let ends = [group.inlet(), group.outlet()];
             let id = fresh("group");
             let old = std::mem::replace(&mut group.id, id.clone());
             if within.home(&old).is_none() {
@@ -92,7 +92,7 @@ impl Document {
                 group.name = free_name(&group.name, &taken);
                 top.push(id.clone());
             }
-            ids.extend(panels.into_iter().zip([group.inlet(), group.outlet()]));
+            ids.extend(ends.into_iter().zip([group.inlet(), group.outlet()]));
             ids.insert(old, id);
             graph.groups.push(group);
         }

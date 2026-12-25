@@ -9,10 +9,11 @@ use crate::editor::{
     clipboard::Transfer,
     projects::{self, home},
     sources::{editable, split},
-    stash::{Kinds, Note, Refusal, Saved, Trashed, folder, list, remove},
+    stash::{Kinds, Note, Refusal, Saved, Stamps, Trashed, folder, list, remove},
     tabs,
 };
 use casts::Known;
+use gemma::Interface;
 use gpui::{ScrollHandle, Task};
 pub(super) use naming::Naming;
 use photos::Photos;
@@ -29,6 +30,8 @@ pub(in crate::editor) struct Stash {
     pub(in crate::editor) worn: HashMap<String, String>,
     photos: Photos,
     casts: HashMap<PathBuf, Known>,
+    ends: HashMap<PathBuf, (Stamps, Option<Arc<Interface>>)>,
+    seeing: Option<Task<()>>,
 }
 
 #[derive(Clone)]

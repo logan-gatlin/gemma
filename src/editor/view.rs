@@ -25,10 +25,10 @@ mod nine;
 mod note;
 pub(super) mod offer;
 mod palette;
+mod panel;
 pub(super) mod paper;
 mod pictures;
 mod plant;
-mod plate;
 mod popup;
 mod print;
 mod radio;
@@ -49,7 +49,7 @@ use super::{
     wires::{Flow, Look, Trail},
     *,
 };
-use crate::fonts;
+use crate::{export, fonts};
 pub(super) use authoring::Authoring;
 use cables::{Connections, Face, Jack, Ports, Ring};
 use cards::Wire;
@@ -72,7 +72,7 @@ pub(super) use library::{Showroom, facts};
 use marks::Dim;
 pub(super) use marks::Pen;
 pub(super) use nine::Flowers;
-pub(super) use plate::{Slab, Tow};
+pub(super) use panel::{PanelView, Tow};
 pub(super) use popup::Popup;
 use print::{Div, Part, div, drawing, image, printing, scene, symbol};
 use radio::Ask;
@@ -142,7 +142,7 @@ impl Editor {
             (Place::Node(_), Cut::Face) => self.face(data, cx),
             (_, Cut::Face) => div(),
             (Place::Group(group), _) => self.group_card(data, group, cx),
-            (Place::Inlet(_) | Place::Outlet(_), _) => self.panel_card(data, cx),
+            (Place::Inlet(_) | Place::Outlet(_), _) => self.end_card(data, cx),
         }
     }
 
@@ -173,7 +173,12 @@ impl Editor {
         } else {
             self.issues(id, definition)
         };
-        let rolls = self.film_share(id).filter(|_| !preview);
+        let film = if preview {
+            None
+        } else {
+            self.film_lamp(id, cx)
+        };
+        let filmed = film.is_some();
         let name = spec.title(&definition.metadata.name);
         let title = data.layout.short_title.as_deref();
         let header = instruments::header(
@@ -186,8 +191,8 @@ impl Editor {
             s.relative().children(self.full_title(id, name))
         })
         .children(self.item_counters(data, preview, cx))
-        .children(rolls.map(|share| self.film_ring(id, share, cx)))
-        .when(issues.is_empty() && rolls.is_none(), |s| {
+        .children(film)
+        .when(issues.is_empty() && !filmed, |s| {
             let busy = data.display.is_some_and(|display| display.busy);
             s.child(if busy {
                 instruments::busy_lamp(scale)
@@ -291,6 +296,26 @@ impl Editor {
             ghosts.extend(card.map(|card| cards::place(card, bounds)));
         }
         ghosts
+    }
+
+    fn film_lamp(&self, id: &str, cx: &mut Context<Self>) -> Option<Div> {
+        if let Some(share) = self.film_share(id) {
+            return Some(self.film_ring(id, share, cx));
+        }
+        let file = self.made_by(id)?.to_owned();
+        let area = div().absolute().inset_0();
+        let hint = tipped(
+            area,
+            format!("made:{}", self.spot(id)),
+            &export::name(&file),
+        );
+        let show = move |_: &MouseDownEvent, _: &mut Window, cx: &mut gpui::App| {
+            cx.stop_propagation();
+            cx.reveal_path(&file);
+        };
+        let tick = instruments::tick(self.camera.scale()).relative();
+        let tick = tick.cursor_pointer().child(hint);
+        Some(tick.on_mouse_down(MouseButton::Left, show))
     }
 
     fn film_ring(&self, id: &str, share: f32, cx: &mut Context<Self>) -> Div {
@@ -683,7 +708,7 @@ impl Editor {
         } else if socket.input
             && fits
             && !socket.wired(snapshot)
-            && !self.is_panel(&port.node)
+            && !self.is_end(&port.node)
             && !self.controls.closed.contains(socket)
             && required()
         {
@@ -932,15 +957,16 @@ impl Render for Editor {
             self.name_channel(Ask::Name, &channel, at, window, cx);
         }
         let view = window.viewport_size();
+        self.foresee_ends(cx);
         self.advance_library(view, now, window, cx);
         let gallery = self.gallery_layer(view, now, window, cx);
         let browser = self.browser_layer(view, now, window, cx);
         let files = self.browser.read(cx).travel(now) > 0.;
         let raised = self.raised(now, cx);
-        let plate = self.advance_plate(now, window, cx);
-        let faced = self.ask_faces(plate > 0. || self.plated());
+        let panel = self.advance_panel(now, window, cx);
+        let faced = self.ask_faces(panel > 0. || self.panel_up());
         let hidden = raised >= 1. || self.library_travel(now) >= 1.;
-        let covered = hidden || plate >= 1.;
+        let covered = hidden || panel >= 1.;
         let diving = self.advance_dive(view, now);
         let opened = self.viewport.size().is_none();
         let opening = if opened {
@@ -1047,8 +1073,8 @@ impl Render for Editor {
         self.await_label(waits.into_iter().flatten().min(), cx);
         let backdrop = self.backdrop(&wires, (sights, beams), window, cx);
         let lights = self.painted(&wires);
-        let slab = (!hidden).then(|| self.slab_layer(view, now, window, cx));
-        let cards = if plate >= 1. {
+        let layer = (!hidden).then(|| self.panel_layer(view, now, window, cx));
+        let cards = if panel >= 1. {
             self.rest_cards();
             vec![]
         } else {
@@ -1067,14 +1093,14 @@ impl Render for Editor {
         let library = self.library(now, window, cx);
         let flying = self.flying(now, cx);
         let shut = 1. - self.library_travel(now).max(raised);
-        let file_panel = self.file_bar.update(cx, |bar, cx| bar.panel(cx));
+        let file_slip = self.file_bar.update(cx, |bar, cx| bar.slip(cx));
         let folding = self.folding(window, cx);
         let popup = self.popup(view, window, cx);
         let above = self.authoring.editing() || raised > 0.;
-        let (cover, file_panel) = if above {
-            (file_panel, None)
+        let (cover, file_slip) = if above {
+            (file_slip, None)
         } else {
-            (None, file_panel)
+            (None, file_slip)
         };
         let (first, last) = phases.elements().unzip();
         row()
@@ -1124,7 +1150,7 @@ impl Render for Editor {
             }))
             .capture_key_down(cx.listener(Self::authoring_key))
             .on_key_down(cx.listener(|this, e: &KeyDownEvent, window, cx| {
-                if !this.canvas_focused(cx) && !this.panel_open() {
+                if !this.canvas_focused(cx) && !this.has_opened() {
                     return;
                 }
                 if this.alone {
@@ -1133,7 +1159,7 @@ impl Render for Editor {
                     }
                     return cx.notify();
                 }
-                let cards = !this.plated();
+                let cards = !this.panel_up();
                 if this.edit_key(e, cx)
                     || this.history_key(&e.keystroke, cx)
                     || cards && this.canvas_key(&e.keystroke, window, cx)
@@ -1157,7 +1183,7 @@ impl Render for Editor {
                     "backspace" | "delete" if cards => this.delete(),
                     "f10" | "menu" if !cards && !this.held_key.repeats => {
                         let whose = this.spot_at(this.pointer);
-                        this.open_slab_menu(whose, this.pointer, window, cx);
+                        this.open_panel_menu(whose, this.pointer, window, cx);
                     }
                     "escape" => this.escape(cx),
                     _ => return,
@@ -1166,7 +1192,7 @@ impl Render for Editor {
             }))
             .children(first)
             .child(workspace)
-            .children(slab.flatten())
+            .children(layer.flatten())
             .children((!self.alone).then(under_bar))
             .when(!self.refused(), |s| {
                 let due = label_due.is_none();
@@ -1175,12 +1201,12 @@ impl Render for Editor {
                 s.children(port.then(|| self.port_tooltip(view)).flatten())
                     .children(wire.map(|wire| self.wire_tooltip(wire, view)))
             })
-            .when_some(self.issue_panel(view, cx), |s, panel| s.child(panel))
+            .when_some(self.issue_slip(view, cx), |s, slip| s.child(slip))
             .when(
                 shut > 0. && !self.authoring.editing() && self.film.is_none() && !self.alone,
                 |s| {
                     s.child(self.top_bar(cx).opacity(shut))
-                        .children(file_panel.map(|panel| panel.opacity(shut)))
+                        .children(file_slip.map(|slip| slip.opacity(shut)))
                 },
             )
             .children(library)
@@ -1192,8 +1218,8 @@ impl Render for Editor {
             .children(flying)
             .children(self.remark(view, cx))
             .child(Self::haulage(cx))
-            .when_some(self.draft_panel().filter(|_| !files), |s, panel| {
-                s.child(panel)
+            .when_some(self.draft_view().filter(|_| !files), |s, draft| {
+                s.child(draft)
             })
             .children(folding)
             .children(popup)

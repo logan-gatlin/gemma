@@ -4,7 +4,7 @@ use crate::editor::{
     sources::split,
     stash::{Kinds, Saved, nodes::SHELF},
 };
-use gemma::project::Label;
+use gemma::{Interface, project::Label};
 use std::{
     collections::{BTreeMap, HashMap, HashSet},
     sync::Arc,
@@ -44,6 +44,7 @@ pub struct Sign {
 pub struct Ware {
     pub saved: Arc<Saved>,
     pub trouble: Option<String>,
+    pub ends: Option<Arc<Interface>>,
 }
 
 #[derive(Default)]
@@ -153,33 +154,45 @@ pub enum Wish<'a> {
 }
 
 impl Wish<'_> {
-    fn seat(&self, node: &NodeKind) -> Option<Seat> {
+    fn seat(&self, ends: &Interface) -> Option<Seat> {
         match self {
-            Self::Seat(want) => want.seats(&node.interface).first().map(|(seat, _)| *seat),
+            Self::Seat(want) => want.seats(ends).first().map(|(seat, _)| *seat),
             Self::Any => Some((Grade::Any, 0, 0)),
         }
     }
 
-    fn likely<'a>(
+    fn likely(
         &self,
-        library: &'a Library,
+        library: &Library,
         labels: &Labels,
+        rack: &Rack,
         listed: impl Fn(&str) -> bool,
-    ) -> Vec<&'a str> {
-        let ends = |node: &NodeKind| {
+    ) -> Vec<String> {
+        let ends = |node: &Interface| {
             let media = matches!(self, Self::Seat(want) if want.is_media());
-            media && node.interface.outputs.is_empty()
+            media && node.outputs.is_empty()
         };
-        let again = |node: &NodeKind| match self {
-            Self::Seat(want) => want.is_remade_by(&node.interface),
+        let again = |node: &Interface| match self {
+            Self::Seat(want) => want.is_remade_by(node),
             Self::Any => false,
         };
-        let bare = |node: &NodeKind| match self {
-            Self::Seat(want) => want.is_bare_beside(&node.interface),
+        let bare = |node: &Interface| match self {
+            Self::Seat(want) => want.is_bare_beside(node),
             Self::Any => false,
+        };
+        let better = |ends: &Interface, node: &Interface| {
+            let grade = |ends| self.seat(ends).map(|(grade, ..)| grade);
+            grade(ends).is_some_and(|new| grade(node).is_none_or(|old| new < old))
         };
         let nodes = shelved(library, labels).into_iter();
         let nodes = nodes.filter(|(key, _)| listed(key));
+        let nodes = nodes.flat_map(|(key, node)| {
+            let wares = rack.kinds.get(key).into_iter().flatten();
+            let wares = wares.filter_map(|ware| Some((&ware.saved, ware.ends.as_deref()?)));
+            let wares = wares.filter(|(_, ends)| better(ends, &node.interface));
+            let wares = wares.map(|(saved, ends)| (Item::key(key, saved), ends));
+            [(key.to_owned(), &node.interface)].into_iter().chain(wares)
+        });
         let mut nodes: Vec<_> = nodes
             .filter_map(|(key, node)| {
                 let (grade, _, breadth) = self.seat(node).filter(|(grade, ..)| grade.likely())?;
@@ -190,16 +203,16 @@ impl Wish<'_> {
         nodes.sort_by_key(|(place, ..)| *place);
         let sure = nodes.partition_point(|((_, grade, ..), ..)| grade.sure());
         nodes.truncate(sure.max(FEW));
-        nodes.sort_by_key(|((last, ..), bare, _)| (*last, *bare));
+        nodes.sort_by_key(|((last, ..), bare, key)| (*last, *bare, !key.contains('\n')));
         let radio = library.iter().filter(|(key, node)| {
             node.interface.wave().is_some()
                 && listed(key)
                 && matches!(self, Self::Seat(_))
-                && self.seat(node).is_some()
+                && self.seat(&node.interface).is_some()
         });
         let mut nodes: Vec<_> = nodes.into_iter().map(|(.., key)| key).collect();
         let second = nodes.len().min(1);
-        nodes.splice(second..second, radio.map(|(key, _)| &**key));
+        nodes.splice(second..second, radio.map(|(key, _)| key.clone()));
         nodes
     }
 }
@@ -213,7 +226,9 @@ pub fn fitting(library: &Library, wish: Wish) -> usize {
     let nodes = library
         .iter()
         .filter(|(key, _)| listed(library, &kinds, key));
-    nodes.filter(|(_, node)| wish.seat(node).is_some()).count()
+    nodes
+        .filter(|(_, node)| wish.seat(&node.interface).is_some())
+        .count()
 }
 
 type Place = (SearchRank, usize, usize, String, String, usize);
@@ -252,7 +267,7 @@ pub fn stock(
     let kinds = Kinds::of(library);
     let listed = |key: &str| listed(library, &kinds, key);
     let likely = match query.blank() {
-        true => wish.likely(library, labels, listed),
+        true => wish.likely(library, labels, rack, listed),
         false => vec![],
     };
     let plain = query.blank() && matches!(wish, Wish::Any);
@@ -262,8 +277,23 @@ pub fn stock(
     };
     let mut heaps: BTreeMap<&str, Heap> = BTreeMap::new();
     for (key, node) in library {
-        if kinds.tile(key) != key || wish.seat(node).is_none() {
+        if kinds.tile(key) != key {
             continue;
+        }
+        let name = node.metadata.name.to_lowercase();
+        let fits = wish.seat(&node.interface).is_some();
+        let kept = rack.kinds.get(key).into_iter().flatten();
+        let kept = kept.filter(|ware| match &ware.ends {
+            Some(ends) => wish.seat(ends).is_some(),
+            None => fits,
+        });
+        for ware in kept.clone() {
+            let item = Item::saved(ware, key);
+            if let Some(at) = likely.iter().position(|likely| *likely == item.key) {
+                let place = ([false; 10], 0, at, name.clone(), node.stem.clone(), 0);
+                let heap = heaps.entry(LIKELY).or_insert_with(|| heap(LIKELY));
+                heap.items.push((place, item));
+            }
         }
         let (home, id) = split(&node.stem);
         let first = likely.iter().position(|likely| likely == key);
@@ -271,13 +301,11 @@ pub fn stock(
         let heap = heaps.entry(package).or_insert_with(|| heap(package));
         let groups = labels.get(home).map_or(&[][..], |label| &label.groups);
         let (row, at) = first.map_or_else(|| seat_in(groups, id), |at| (0, at));
-        let name = node.metadata.name.to_lowercase();
         let place = |rank, i| (rank, row, at, name.clone(), node.stem.clone(), i);
         let rank = query.rank(node, &heap.sign.name).filter(|_| listed(key));
-        if let Some(rank) = rank {
+        if let Some(rank) = rank.filter(|_| fits) {
             heap.items.push((place(rank, 0), Item::node(key, node)));
         }
-        let kept = rack.kinds.get(key).into_iter().flatten();
         let kept = kept.enumerate().filter_map(|(i, ware)| {
             let rank = if query.blank() {
                 let tuned = ware.saved.channel.is_some() && matches!(wish, Wish::Seat(_));
@@ -395,7 +423,7 @@ pub fn near(library: &Library, wish: Wish, query: &str) -> Vec<Item> {
     let asked = pairs(query);
     let nodes = library
         .iter()
-        .filter(|(key, node)| listed(library, &kinds, key) && wish.seat(node).is_some());
+        .filter(|(key, node)| listed(library, &kinds, key) && wish.seat(&node.interface).is_some());
     let mut nodes: Vec<_> = nodes
         .filter_map(|(key, node)| {
             let name = pairs(&node.metadata.name);
@@ -430,7 +458,7 @@ pub fn kin(library: &Library, labels: &Labels, wish: Wish, key: &str) -> Vec<Ite
     let mut nodes: Vec<_> = library
         .iter()
         .filter(|(other, node)| {
-            *other != key && listed(library, &kinds, other) && wish.seat(node).is_some()
+            *other != key && listed(library, &kinds, other) && wish.seat(&node.interface).is_some()
         })
         .filter_map(|(other, node)| {
             let (home, id) = split(&node.stem);

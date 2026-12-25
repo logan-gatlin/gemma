@@ -1,6 +1,6 @@
 export default (api) => {
   "use strict";
-  const { sameValue, sizeOf, emptyOutputs, outputs, trace, whole, crowded, outside, wall, lists: { seal, bare } } = api;
+  const { sameValue, sizeOf, emptyOutputs, outputs, trace, whole, crowded, outside, wall, bundler, lists: { seal, bare } } = api;
   const sessions = new Map();
   const STILL = 500, SLOWEST = 8_000;
   let pending = 0, writing = 0, changed = false, ticked = 0, still = STILL;
@@ -113,7 +113,7 @@ export default (api) => {
     const sequence = session.serial++;
     session.ready = session.ready.then(async receive => {
       if (receive && !session.signal.aborted)
-        await outside(() => receive(Object.freeze({ inputs: bare(inputs), time, sequence })));
+        await outside(() => receive(Object.freeze({ inputs: bundler(step.def.names)(bare(inputs)), time, sequence })));
       return receive;
     }).catch(cause => error(session, cause)).finally(() => {
       pending--;

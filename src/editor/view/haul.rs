@@ -191,9 +191,9 @@ impl Editor {
             return Err(MISSING.into());
         }
         let card = self.node_under(at);
-        match card.filter(|id| !self.is_panel(id)) {
+        match card.filter(|id| !self.is_end(id)) {
             Some(id) => self.slot(id, &haul.files).map(Some),
-            None if self.plated() => Ok(None),
+            None if self.panel_up() => Ok(None),
             None => {
                 let library = &self.worker.library;
                 let mut files = haul.files.iter();
@@ -260,7 +260,7 @@ impl Editor {
         match found {
             Err(refusal) => self.refuse(refusal),
             Ok(Some(target)) => self.set_path(target, haul.files.remove(0).path, cx),
-            Ok(None) if self.plated() => {}
+            Ok(None) if self.panel_up() => {}
             Ok(None) => self.add_files(haul, Some(at), window.viewport_size()),
         }
     }

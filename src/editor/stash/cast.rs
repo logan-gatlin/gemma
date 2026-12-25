@@ -33,6 +33,16 @@ fn set_apart(graph: &mut Graph) {
     }
 }
 
+pub fn ends(saved: &Saved, doc: &mut Document, catalog: &Catalog) -> Option<gemma::Interface> {
+    let (clip, main) = saved.open().ok()?;
+    let mut nodes = clip.graph.nodes.into_iter();
+    let mut node = nodes.find(|node| node.id == main)?;
+    let kinds = Kinds::of(&catalog.entries);
+    node.kind = kinds.key(&node.kind)?.to_owned();
+    catalog.ensure(doc, &node.kind).ok()?;
+    doc.foresee(&mut node).ok()
+}
+
 impl Cast {
     pub fn of(saved: &Saved, doc: &mut Document, catalog: &Catalog) -> Result<Self, String> {
         let (mut clip, main) = saved.open()?;

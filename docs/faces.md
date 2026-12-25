@@ -184,7 +184,7 @@ A function that makes what only the face needs.
 
 It runs only while the node is in view, and only when something that it uses has changed. When it takes long, it runs less often, so that the project goes on without a jerk.
 
-It gets `inputs`, `outputs`, `config`, `shapes`, `connected` and `report`. What it gives back comes to `display` as `preview`. That can be numbers, texts, lists, objects and pictures.
+It gets `inputs`, `outputs`, `config`, `shapes`, `connected`, `names` and `report`. What it gives back comes to `display` as `preview`. That can be numbers, texts, lists, objects and pictures.
 
 ```js nodes/spread#display
 ```

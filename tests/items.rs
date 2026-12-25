@@ -32,6 +32,8 @@ const NODES: &[(&str, &str)] = &[
         execute({ inputs: { x }, rest }) { appendFileSync('log', x + ' '); if (x !== 5) rest(); return { y: x }; }"),
     ("runs", "remembers: true, inputs: { x: number() }, outputs: { y: number() },
         execute: ({ previous }) => ({ y: (previous?.outputs.y ?? 0) + 1 })"),
+    ("terms", "remembers: true, inputs: { term: variadic(number()) }, outputs: { y: string() },
+        execute: ({ inputs: { term }, previous, changed, names }) => ({ y: JSON.stringify([term, previous?.inputs.term, changed('term'), names.term]) })"),
     ("age", "everyTick: true, inputs: { x: number() }, outputs: { y: number() },
         execute: ({ inputs: { x }, tick }) => ({ y: x + 100 * tick })"),
     ("strict", "inputs: { x: number() }, outputs: { y: number() },
@@ -580,6 +582,27 @@ fn a_node_that_only_remembers_runs_when_its_input_changes() {
         &["in.out > runs.x"],
     );
     assert_eq!(lab.ticks(4, "runs", "y"), [1, 1, 2, 2]);
+}
+
+#[test]
+fn the_inputs_of_a_group_arrive_as_a_list() {
+    let mut lab = Lab::new(
+        json!({
+            "one": ["number", 1, 5], "two": ["number", 2], "many": ["numbers", [3, 4]],
+            "whole": "terms", "items": "terms",
+        }),
+        &[
+            "one.out > whole.term0",
+            "two.out > whole.term2",
+            "many.out > items.term0",
+            "two.out > items.term2",
+        ],
+    );
+    let first = r#"[[1,2],null,false,["term0","term2"]]"#;
+    let next = r#"[[5,2],[1,2],true,["term0","term2"]]"#;
+    assert_eq!(lab.ticks(3, "whole", "y"), [first, next, next]);
+    let items = [3, 4].map(|n| format!(r#"[[{n},2],null,false,["term0","term2"]]"#));
+    assert_eq!(lab.see("items", "y"), json!(items));
 }
 
 #[test]

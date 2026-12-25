@@ -152,7 +152,7 @@ impl Editor {
         row().child(link)
     }
 
-    pub(super) fn issue_panel(
+    pub(super) fn issue_slip(
         &self,
         view: gpui::Size<Pixels>,
         cx: &mut Context<Self>,

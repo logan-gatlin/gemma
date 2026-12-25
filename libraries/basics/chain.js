@@ -70,8 +70,8 @@ export default {
   </svg>`,
   inputs: { list: variadic(array(any()), null, "A list to join on, in order from the top.") },
   labels: { inputs: { list: "List" } },
-  outputs({ shapes, connected }) {
-    const wired = Object.entries(shapes).map(([name, shape]) => connected.includes(name) ? shape : undefined);
+  outputs({ shapes, names, connected }) {
+    const wired = shapes.list.map((shape, i) => connected.includes(names.list[i]) ? shape : undefined);
     const type = common(wired.map(shape => shape && flat(shape)), (a, b) =>
       `List ${b.at} holds ${inWords(b.type, "many")}, but list ${a.first} holds ${inWords(a.type, "many")}`);
     const lengths = wired.filter(Boolean).map(reach);
@@ -79,14 +79,14 @@ export default {
     return { chain: output(array(type ?? any(), total), "The items of all lists in one list.") };
   },
   execute({ inputs, shapes }) {
-    const lists = Object.keys(inputs).map(name => laid(inputs[name], shapes[name])).filter(Boolean);
+    const lists = inputs.list.map((list, i) => laid(list, shapes.list[i])).filter(Boolean);
     return lists.length ? { chain: withGaps(lists.flat()) } : null;
   },
   display({ ports }) {
-    const names = Object.keys(ports), first = Object.values(ports).find(({ connected }) => connected);
-    const [panel, height, end] = face(names.map(name => laid(ports[name].value, ports[name].shape)), first && flat(first.shape));
+    const first = ports.list.find(({ connected }) => connected);
+    const [panel, height, end] = face(ports.list.map(({ value, shape }) => laid(value, shape)), first && flat(first.shape));
     return [ui.column([
-      instruments.mount(ui.fixed(width, height, panel), Object.fromEntries(names.map((name, i) => [name, (i + 0.5) * pitch])), { chain: end }),
+      instruments.mount(ui.fixed(width, height, panel), Object.fromEntries(ports.list.map(({ name }, i) => [name, (i + 0.5) * pitch])), { chain: end }),
       instruments.addInput("list"),
     ])];
   },

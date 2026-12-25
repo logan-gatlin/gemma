@@ -15,11 +15,11 @@ export default (given) => {
   const kinds = make.kinds({ ...shared, ...values });
   const media = make.media({ ...shared, ...values, ...kinds });
   const steps = make.steps({ ...shared, ...values, ...kinds, ...media });
-  const { buffers, fail, trace, strictly, emptyOutputs, portioned, Print, valueShape, checkedOutputs, kept, sameValue, whole } = values;
+  const { buffers, fail, trace, strictly, emptyOutputs, portioned, Print, valueShape, checkedOutputs, kept, sameValue, whole, bundler } = values;
   const { definitions, clearDefinition, printLabels, register, recoverPorts, resolveInputs, misfits, resolveOutputs } = kinds;
   const { createTexture, createMesh, lateMesh, createPoints, columnOf, bufferFor, readBuffer, pack, opening, unpack, sizeOf, pictures } = media;
   const {
-    each, disable, LIVE, warned, devices, sound, reels, viewer, film, eyes, savers, contextOf, runNode, localValues, resolveValues, regard, buildPlan,
+    each, disable, LIVE, warned, devices, sound, reels, viewer, film, eyes, savers, namesOf, contextOf, runNode, localValues, resolveValues, regard, buildPlan,
     evaluate, items,
   } = steps;
 
@@ -154,10 +154,10 @@ export default (given) => {
   }
 
   const received = (step, value) => step.spread?.length && !step.def.connect ? items.receive(step, value) : Object.freeze(checkedOutputs(step.def, step.outputs, value));
-  const io = make.io({ lists, sameValue, sizeOf, emptyOutputs, trace, whole, crowded, outside: clocks.outside, wall: clocks.wall, outputs: received });
+  const io = make.io({ lists, sameValue, sizeOf, emptyOutputs, trace, whole, crowded, bundler, outside: clocks.outside, wall: clocks.wall, outputs: received });
 
   function standalone(kind, config, given, draft) {
-    const { config: settings, inputs: declared, locals, unused } =
+    const { config: settings, inputs: declared, variadic, locals, unused } =
       resolveInputs(kind, config, Object.keys(given));
     const values = Object.fromEntries(Object.entries(given).filter(([key]) => !unused.includes(key)));
     const raw = freezeTree(
@@ -182,8 +182,8 @@ export default (given) => {
         }
       }
     }
-    const [outputs] = resolveOutputs(def, settings, declared, Object.keys(values));
-    const instance = { ...def, connected: Object.freeze(Object.keys(values)) };
+    const names = namesOf(variadic), [outputs] = resolveOutputs(def, settings, declared, Object.keys(values), names);
+    const instance = { ...def, names, connected: Object.freeze(Object.keys(values)) };
     const clock = { tick: 0, delta: 0, simulationHz: defaultHz };
     if (def.background && spawn)
       return background.wait({ id: kind, def: instance, outputs, call: [kind, config, values] }, null, clock, {});
@@ -385,7 +385,7 @@ export default (given) => {
   });
 
   return (payload, module) => {
-    const [operation, arg, config, values, extra, more] = payload;
+    const [operation, arg, config, values, extra, more, names] = payload;
     switch (operation) {
       case "installUi": return installUi(arg, config);
       case "uiAction": {
@@ -424,7 +424,7 @@ export default (given) => {
       case "inputs":
         return JSON.stringify(resolveInputs(arg, config, values, extra));
       case "outputs": {
-        const def = definitions.get(arg), [ports, words] = resolveOutputs(def, config, values, extra, more);
+        const def = definitions.get(arg), [ports, words] = resolveOutputs(def, config, values, extra, names, more);
         return JSON.stringify([ports, printLabels(def.labels({ config, connected: extra }).outputs, ports), words]);
       }
       case "execute":

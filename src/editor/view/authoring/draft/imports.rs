@@ -67,7 +67,7 @@ impl Draft {
         }
     }
 
-    pub(super) fn import_panel(
+    pub(super) fn import_slip(
         &self,
         result: &Result<Vec<Import>, String>,
         cx: &Context<Self>,

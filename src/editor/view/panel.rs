@@ -13,7 +13,7 @@ use crate::editor::{
     layout::{self, WidgetLayout},
     motion::{self, Slide},
     names::{Name, told_apart},
-    plate::{Cell, Control, Landing, Plate, Stroke, UNIT, Zone},
+    panel::{Cell, Control, Landing, Panel, Stroke, UNIT, Zone},
 };
 use gpui::{Hsla, LineCap, LineJoin, StrokeOptions, WeakEntity};
 use serde_json::json;
@@ -52,8 +52,8 @@ struct Names {
 struct Flow {
     columns: u16,
     tall: Vec<u16>,
-    source: Plate,
-    plate: Plate,
+    source: Panel,
+    panel: Panel,
 }
 
 struct Hold {
@@ -69,7 +69,7 @@ pub(in crate::editor) struct Tow {
     speed: f32,
 }
 
-pub(in crate::editor) struct Slab {
+pub(in crate::editor) struct PanelView {
     up: bool,
     since: Instant,
     open: Slide,
@@ -85,13 +85,13 @@ pub(in crate::editor) struct Slab {
     pressed: bool,
     changed: bool,
     flow: Option<Flow>,
-    draft: Option<Plate>,
+    draft: Option<Panel>,
     scroll: Scroll,
     most: f32,
     head: f32,
 }
 
-impl Slab {
+impl PanelView {
     pub fn put_up(&mut self) {
         self.up = true;
         self.since = Instant::now();
@@ -118,7 +118,7 @@ pub(in crate::editor) enum Spot {
     Title(Target),
 }
 
-impl Default for Slab {
+impl Default for PanelView {
     fn default() -> Self {
         Self {
             up: false,
@@ -151,8 +151,8 @@ struct Frame {
     least: f32,
 }
 
-pub(super) fn window(plate: &Plate, head: f32) -> gpui::Size<Pixels> {
-    let [width, height] = plate.size();
+pub(super) fn window(panel: &Panel, head: f32) -> gpui::Size<Pixels> {
+    let [width, height] = panel.size();
     let edge = if width + 2. * SLIM < SMALL {
         SLIM
     } else {
@@ -181,11 +181,11 @@ impl Frame {
         (self.across / width).min(self.down / height)
     }
 
-    fn scale(&self, plate: &Plate) -> f32 {
-        let sizes = Plate::sizes().map(|size| self.fits(size));
+    fn scale(&self, panel: &Panel) -> f32 {
+        let sizes = Panel::sizes().map(|size| self.fits(size));
         let ample = sizes.filter(|scale| *scale >= AMPLE);
         let most = ample.fold(LARGEST, f32::min);
-        self.fits(plate.size()).min(most)
+        self.fits(panel.size()).min(most)
     }
 }
 
@@ -218,7 +218,7 @@ struct Scene {
 
 struct Case {
     scene: Scene,
-    plate: Plate,
+    panel: Panel,
 }
 
 fn cut(lines: &[Stroke]) -> Vec<Segment> {
@@ -306,13 +306,13 @@ impl Render for Case {
             scale,
             ref titles,
         } = self.scene;
-        let lines: Arc<[Segment]> = cut(&self.plate.lines()).into();
+        let lines: Arc<[Segment]> = cut(&self.panel.lines()).into();
         let engraved = drawing(scale, move |bounds, scale, pen| {
             engrave(&lines, bounds.origin, scale, pen);
         });
-        let [width, height] = self.plate.size().map(|v| px(v * scale));
+        let [width, height] = self.panel.size().map(|v| px(v * scale));
         let bounds = Bounds::new(corner, size(width, height));
-        let empty = self.plate.zones.is_empty();
+        let empty = self.panel.zones.is_empty();
         let case = place(instruments::chassis(scale), bounds);
         let case = case
             .child(engraved.absolute().size_full())
@@ -426,29 +426,29 @@ fn corners(bounds: Bounds<Pixels>, scale: f32, pen: &mut Pen) {
 }
 
 impl Editor {
-    pub(in crate::editor) fn plated(&self) -> bool {
-        self.slab.up
+    pub(in crate::editor) fn panel_up(&self) -> bool {
+        self.panel_view.up
     }
 
-    pub(in crate::editor) fn turn_plate(&mut self, cx: &mut Context<Self>) {
+    pub(in crate::editor) fn turn_panel(&mut self, cx: &mut Context<Self>) {
         self.drop_all();
         self.end_drag();
         self.commit_entry();
-        self.slab.lifted = None;
-        self.slab.up = !self.slab.up;
-        self.slab.since = Instant::now();
+        self.panel_view.lifted = None;
+        self.panel_view.up = !self.panel_view.up;
+        self.panel_view.since = Instant::now();
         self.update_hover();
         cx.notify();
     }
 
-    pub(super) fn leave_plate(&mut self) {
-        if std::mem::take(&mut self.slab.up) {
-            self.slab.since = Instant::now();
+    pub(super) fn leave_panel(&mut self) {
+        if std::mem::take(&mut self.panel_view.up) {
+            self.panel_view.since = Instant::now();
             self.update_hover();
         }
     }
 
-    pub(super) fn press_plate(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn press_panel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let bar = self.file_bar.read(cx);
         if bar.gallery() || bar.filing() {
             self.file_bar
@@ -458,17 +458,17 @@ impl Editor {
             self.leave_picker();
             self.focus.focus(window, cx);
         }
-        self.turn_plate(cx);
+        self.turn_panel(cx);
     }
 
     fn name_controls(&mut self) {
-        let controls = self.plate.controls();
+        let controls = self.panel.controls();
         let controls = controls.map(
             |Control {
                  node, key, name, ..
              }| (node, key, name),
         );
-        let coming = self.slab.coming.iter();
+        let coming = self.panel_view.coming.iter();
         let coming = coming.map(|Coming { target, .. }| (&target.node, &target.key, &None));
         let all: Vec<_> = controls.chain(coming).collect();
         let mut from = DefaultHasher::new();
@@ -485,7 +485,7 @@ impl Editor {
                 .hash(&mut from);
         }
         let from = from.finish();
-        if self.slab.names.from == from {
+        if self.panel_view.names.from == from {
             return;
         }
         let targets = all.iter().map(|(node, key, _)| Target::new(node, key));
@@ -501,11 +501,11 @@ impl Editor {
         });
         let names = told_apart(names.collect());
         let names = targets.into_iter().zip(names).collect();
-        self.slab.names = Names { from, names };
+        self.panel_view.names = Names { from, names };
     }
 
-    fn plate_name(&self, target: &Target) -> &str {
-        let name = self.slab.names.names.get(target);
+    fn panel_name(&self, target: &Target) -> &str {
+        let name = self.panel_view.names.names.get(target);
         name.map_or("", String::as_str)
     }
 
@@ -515,10 +515,10 @@ impl Editor {
             let asked = json!({"key": key, "room": room(wide)});
             asks.entry(node).or_default().push(asked);
         };
-        for control in self.plate.controls().filter(|_| shown) {
+        for control in self.panel.controls().filter(|_| shown) {
             ask(&control.node, &control.key, control.cell.w);
         }
-        for Coming { target, wide } in &self.slab.coming {
+        for Coming { target, wide } in &self.panel_view.coming {
             ask(&target.node, &target.key, *wide);
         }
         let nodes = asks.keys().map(|node| (*node).to_owned()).collect();
@@ -533,8 +533,8 @@ impl Editor {
         nodes
     }
 
-    fn plate_ready(&self) -> bool {
-        self.plate.controls().all(|control| {
+    fn panel_ready(&self) -> bool {
+        self.panel.controls().all(|control| {
             let display = self.worker.previews.displays.get(&control.node);
             display.is_some_and(|display| {
                 display.error.is_some()
@@ -544,7 +544,7 @@ impl Editor {
         })
     }
 
-    pub(super) fn advance_plate(
+    pub(super) fn advance_panel(
         &mut self,
         now: Instant,
         window: &mut Window,
@@ -553,10 +553,10 @@ impl Editor {
         self.seat_coming(cx);
         self.raise_low(cx);
         self.name_controls();
-        let ready = self.plate_ready();
-        let Slab {
+        let ready = self.panel_ready();
+        let PanelView {
             up, since, open, ..
-        } = &mut self.slab;
+        } = &mut self.panel_view;
         let shown = f32::from(u8::from(*up));
         if !*up || ready || now.saturating_duration_since(*since) >= WAIT {
             open.go(shown, motion::span(FADE), now);
@@ -568,7 +568,7 @@ impl Editor {
             shown
         };
         let rooms = (shown >= 1.).then(|| {
-            let pieces = self.slab.pieces.iter();
+            let pieces = self.panel_view.pieces.iter();
             let mut rooms = BTreeMap::<String, [u32; 2]>::new();
             for (target, slot) in pieces {
                 if let Some([width, height]) = slot.view.read(cx).sight {
@@ -581,108 +581,108 @@ impl Editor {
         if self.worker.rooms.as_deref() != rooms.as_ref() {
             self.worker.rooms = rooms.map(Arc::new);
         }
-        if std::mem::take(&mut self.slab.changed) {
+        if std::mem::take(&mut self.panel_view.changed) {
             self.save_workspace(cx);
         }
         shown
     }
 
     pub(super) fn mount(&mut self, target: Target, cx: &mut Context<Self>) {
-        if self.plate.has(&target.node, &target.key) {
+        if self.panel.has(&target.node, &target.key) {
             return;
         }
         self.commit_entry();
         let part = self.part_of(&target);
         let half = part.is_some_and(|part| part.size.width <= px(HALF));
         let wide = if half { 1 } else { 2 };
-        self.slab.coming.push(Coming { target, wide });
+        self.panel_view.coming.push(Coming { target, wide });
         cx.notify();
     }
 
     pub(super) fn unmount(&mut self, target: &Target, cx: &mut Context<Self>) {
         self.commit_entry();
         self.record_step("off panel", None);
-        self.plate.take(&target.node, &target.key);
+        self.panel.take(&target.node, &target.key);
         self.canvas.owe([target.node.clone()]);
         self.save_workspace(cx);
         cx.notify();
     }
 
-    fn change_plate(
+    fn change_panel(
         &mut self,
         step: &'static str,
         target: &Target,
-        change: impl FnOnce(&mut Plate),
+        change: impl FnOnce(&mut Panel),
         cx: &mut Context<Self>,
     ) {
         self.record_step(step, None);
-        change(&mut self.plate);
+        change(&mut self.panel);
         self.canvas.owe([target.node.clone()]);
         self.save_workspace(cx);
         cx.notify();
     }
 
     pub(super) fn clear_zone(&mut self, target: &Target, cx: &mut Context<Self>) {
-        if let Some((zone, _)) = self.plate.find(&target.node, &target.key) {
-            let controls = self.plate.zones[zone].controls.iter();
+        if let Some((zone, _)) = self.panel.find(&target.node, &target.key) {
+            let controls = self.panel.zones[zone].controls.iter();
             let nodes: Vec<_> = controls.map(|control| control.node.clone()).collect();
             self.canvas.owe(nodes);
-            self.change_plate("off panel", target, |plate| plate.clear(zone), cx);
+            self.change_panel("off panel", target, |panel| panel.clear(zone), cx);
         }
     }
 
-    pub(super) fn tidy_plate(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn tidy_panel(&mut self, cx: &mut Context<Self>) {
         self.record_step("tidy panel", None);
-        let controls = self.plate.controls();
+        let controls = self.panel.controls();
         let rows = controls.map(|control| self.piece_rows(control, control.cell.w));
         let rows: Vec<_> = rows.collect();
         let controls = self
-            .plate
+            .panel
             .zones
             .iter_mut()
             .flat_map(|zone| &mut zone.controls);
         for (control, rows) in controls.zip(rows) {
             control.cell.h = rows.unwrap_or(control.cell.h);
         }
-        self.plate.tidy();
-        self.slab.hold = None;
+        self.panel.tidy();
+        self.panel_view.hold = None;
         self.save_workspace(cx);
         cx.notify();
     }
 
     pub(super) fn resize_piece(&mut self, target: Target, wide: u16, cx: &mut Context<Self>) {
-        self.slab.coming.push(Coming { target, wide });
+        self.panel_view.coming.push(Coming { target, wide });
         cx.notify();
     }
 
     pub(super) fn lift(&mut self, target: Target, cx: &mut Context<Self>) {
-        self.slab.lifted = Some(target);
-        self.slab.pressed = false;
+        self.panel_view.lifted = Some(target);
+        self.panel_view.pressed = false;
         cx.notify();
     }
 
     pub(in crate::editor) fn lower(&mut self) -> bool {
-        self.slab.lifted.take().is_some()
+        self.panel_view.lifted.take().is_some()
     }
 
-    fn on_plate(&self, at: Pos) -> [f32; 2] {
-        let at = (at - self.slab.corner) / self.slab.scale;
+    fn on_panel(&self, at: Pos) -> [f32; 2] {
+        let at = (at - self.panel_view.corner) / self.panel_view.scale;
         [at.x, at.y].map(f32::from)
     }
 
     fn landing(&self, at: Pos) -> Option<Landing> {
-        let Target { node, key } = self.slab.lifted.as_ref()?;
-        let most = self.plate_most();
-        self.plate.landing(node, key, self.on_plate(at), most)
+        let Target { node, key } = self.panel_view.lifted.as_ref()?;
+        let most = self.panel_most();
+        self.panel.landing(node, key, self.on_panel(at), most)
     }
 
-    fn shown_plate(&self) -> &Plate {
+    fn shown_panel(&self) -> &Panel {
         let entry = self.controls.entry.as_ref();
         let heads = entry.is_some_and(|entry| matches!(entry.target, Input::Heading(_)));
-        let draft = self.slab.draft.as_ref();
-        let draft = draft.filter(|_| heads || self.slab.lifted.is_some());
-        let flow = self.slab.flow.as_ref().map(|flow| &flow.plate);
-        flow.or(draft).unwrap_or(&self.plate)
+        let draft = self.panel_view.draft.as_ref();
+        let draft = draft.filter(|_| heads || self.panel_view.lifted.is_some());
+        let flow = self.panel_view.flow.as_ref().map(|flow| &flow.panel);
+        flow.or(draft).unwrap_or(&self.panel)
     }
 
     fn piece_rows(&self, control: &Control, wide: u16) -> Option<u16> {
@@ -696,68 +696,71 @@ impl Editor {
         Some(Fit::of(&layout).rows(wide))
     }
 
-    fn plate_most(&self) -> [u16; 2] {
-        let view = self.viewport.size().filter(|_| self.slab.flow.is_none());
-        Plate::most(view.map_or([f32::INFINITY; 2], |view| {
-            let frame = Frame::of(view, self.slab.head);
-            let scale = frame.scale(&self.plate);
+    fn panel_most(&self) -> [u16; 2] {
+        let view = self
+            .viewport
+            .size()
+            .filter(|_| self.panel_view.flow.is_none());
+        Panel::most(view.map_or([f32::INFINITY; 2], |view| {
+            let frame = Frame::of(view, self.panel_view.head);
+            let scale = frame.scale(&self.panel);
             [frame.across, frame.down].map(|v| v / scale)
         }))
     }
 
-    fn lay_plate(&mut self, view: gpui::Size<Pixels>, now: Instant) -> (f32, Pos) {
-        let frame = Frame::of(view, self.slab.head);
+    fn lay_panel(&mut self, view: gpui::Size<Pixels>, now: Instant) -> (f32, Pos) {
+        let frame = Frame::of(view, self.panel_view.head);
         let Frame {
             across,
             down,
             edge,
             least,
         } = frame;
-        if frame.scale(&self.plate) < least {
+        if frame.scale(&self.panel) < least {
             let columns = columns(across);
-            let wide = self.plate.controls().filter(|control| control.cell.w > 2);
+            let wide = self.panel.controls().filter(|control| control.cell.w > 2);
             let half = |control: &Control| control.cell.h.div_ceil(2);
             let tall =
                 wide.map(|control| self.piece_rows(control, 2).unwrap_or_else(|| half(control)));
             let tall: Vec<_> = tall.take_while(|_| columns < 2).collect();
-            let flow = self.slab.flow.take().filter(|flow| {
-                (flow.columns, &flow.tall, &flow.source) == (columns, &tall, &self.plate)
+            let flow = self.panel_view.flow.take().filter(|flow| {
+                (flow.columns, &flow.tall, &flow.source) == (columns, &tall, &self.panel)
             });
-            self.slab.lifted = None;
-            self.slab.flow = Some(flow.unwrap_or_else(|| Flow {
+            self.panel_view.lifted = None;
+            self.panel_view.flow = Some(flow.unwrap_or_else(|| Flow {
                 columns,
-                source: self.plate.clone(),
-                plate: self.plate.flowed(columns, &tall),
+                source: self.panel.clone(),
+                panel: self.panel.flowed(columns, &tall),
                 tall,
             }));
         } else {
-            self.slab.flow = None;
-            if let Some(Target { node, key }) = &self.slab.lifted {
-                self.slab.draft = Some(self.plate.roomy(node, key, self.plate_most()));
+            self.panel_view.flow = None;
+            if let Some(Target { node, key }) = &self.panel_view.lifted {
+                self.panel_view.draft = Some(self.panel.roomy(node, key, self.panel_most()));
             }
         }
-        let laid = self.shown_plate();
+        let laid = self.shown_panel();
         let [width, height] = laid.size();
         let mut scale = frame.scale(laid);
-        if self.slab.flow.is_some() && scale < least {
+        if self.panel_view.flow.is_some() && scale < least {
             scale = LARGEST.min(across / width);
         }
         let scale = scale.max(0.1);
         let most = (height * scale - down).max(0.);
-        self.slab.scroll.turn(most, down + 2. * edge, now);
-        self.slab.most = most;
+        self.panel_view.scroll.turn(most, down + 2. * edge, now);
+        self.panel_view.most = most;
         let room = point(across - width * scale, down - height * scale);
-        let first = pos(edge, self.slab.head + edge);
+        let first = pos(edge, self.panel_view.head + edge);
         let same = |hold: &Hold| hold.view == view && hold.scale == scale && most <= 0.;
-        let hold = self.slab.hold.take().filter(same);
+        let hold = self.panel_view.hold.take().filter(same);
         let corner = if most > 0. {
-            first + pos(room.x * 0.5, -self.slab.scroll.at(now))
+            first + pos(room.x * 0.5, -self.panel_view.scroll.at(now))
         } else {
             let far = hold.map_or(pos(room.x, room.y) * 0.5, |hold| hold.corner - first);
             let within = |v: Pixels, most: f32| px(f32::from(v).clamp(0., most.max(0.)));
             first + point(within(far.x, room.x), within(far.y, room.y))
         };
-        self.slab.hold = Some(Hold {
+        self.panel_view.hold = Some(Hold {
             corner,
             view,
             scale,
@@ -766,9 +769,9 @@ impl Editor {
     }
 
     fn take_metal(&mut self, at: Pos) {
-        if self.slab.most > 0. && self.drag.is_none() {
-            let rest = self.slab.scroll.at(Instant::now());
-            self.slab.scroll.rest(rest);
+        if self.panel_view.most > 0. && self.drag.is_none() {
+            let rest = self.panel_view.scroll.at(Instant::now());
+            self.panel_view.scroll.rest(rest);
             self.drag = Some(Drag::Tow(Tow {
                 at: at.y,
                 since: Instant::now(),
@@ -777,11 +780,11 @@ impl Editor {
         }
     }
 
-    pub(in crate::editor) fn tow_plate(&mut self, tow: Tow, at: Pos) -> Tow {
+    pub(in crate::editor) fn tow_panel(&mut self, tow: Tow, at: Pos) -> Tow {
         let now = Instant::now();
         let way = f32::from(tow.at - at.y);
         let passed = now.saturating_duration_since(tow.since).as_secs_f32();
-        let Slab { scroll, most, .. } = &mut self.slab;
+        let PanelView { scroll, most, .. } = &mut self.panel_view;
         scroll.rest((scroll.end() + way).clamp(0., *most));
         let speed = way / passed.max(0.004);
         Tow {
@@ -792,56 +795,56 @@ impl Editor {
     }
 
     fn set_piece(&mut self, at: Pos, cx: &mut Context<Self>) {
-        let [x, y] = self.on_plate(at);
-        let [width, height] = self.shown_plate().size();
+        let [x, y] = self.on_panel(at);
+        let [width, height] = self.shown_panel().size();
         let inside = (0. ..width).contains(&x) && (0. ..height).contains(&y);
         if let Some(landing) = self.landing(at) {
-            let target = self.slab.lifted.take().unwrap();
-            let move_it = |plate: &mut Plate| plate.land(&target.node, &target.key, landing);
-            self.change_plate("move control", &target, move_it, cx);
+            let target = self.panel_view.lifted.take().unwrap();
+            let move_it = |panel: &mut Panel| panel.land(&target.node, &target.key, landing);
+            self.change_panel("move control", &target, move_it, cx);
         } else if !inside {
-            self.slab.lifted = None;
+            self.panel_view.lifted = None;
         }
         cx.notify();
     }
 
     pub(super) fn begin_print(&mut self, target: Target, heading: bool) {
         self.commit_entry();
-        let Some((at, _)) = self.plate.find(&target.node, &target.key) else {
+        let Some((at, _)) = self.panel.find(&target.node, &target.key) else {
             return;
         };
         let (input, text) = if heading {
-            let title = self.plate.zones[at].name.clone().unwrap_or_default();
-            let mut draft = self.plate.clone();
+            let title = self.panel.zones[at].name.clone().unwrap_or_default();
+            let mut draft = self.panel.clone();
             draft.entitle(at, Some(title.clone()));
-            self.slab.draft = Some(draft);
+            self.panel_view.draft = Some(draft);
             (Input::Heading(target), title)
         } else {
-            let name = self.plate_name(&target).to_owned();
+            let name = self.panel_name(&target).to_owned();
             (Input::Print(target), name)
         };
         self.controls.entry = Some(Entry::new(input, text));
     }
 
     pub(in crate::editor) fn name_piece(&mut self, target: &Target, heading: bool, text: &str) {
-        let Some((zone, at)) = self.plate.find(&target.node, &target.key) else {
+        let Some((zone, at)) = self.panel.find(&target.node, &target.key) else {
             return;
         };
         let name = Some(text.trim().to_owned()).filter(|name| !name.is_empty());
         self.record_step("rename", None);
         if heading {
-            self.plate.entitle(zone, name);
+            self.panel.entitle(zone, name);
         } else {
-            self.plate.zones[zone].controls[at].name = name;
+            self.panel.zones[zone].controls[at].name = name;
         }
-        self.slab.changed = true;
+        self.panel_view.changed = true;
     }
 
     fn seat_coming(&mut self, cx: &mut Context<Self>) {
-        for coming in std::mem::take(&mut self.slab.coming) {
+        for coming in std::mem::take(&mut self.panel_view.coming) {
             let Target { node, key } = &coming.target;
             let spec = self.worker.snapshot.interfaces.get(node);
-            let own = self.plate.get(node, key).map(|(_, control)| control.cell.w);
+            let own = self.panel.get(node, key).map(|(_, control)| control.cell.w);
             let Some(spec) = spec.filter(|_| own != Some(coming.wide)) else {
                 continue;
             };
@@ -861,7 +864,7 @@ impl Editor {
                     let title = title.unwrap_or_default().to_owned();
                     self.refuse(format!("{title} has a mistake"));
                 } else if known {
-                    self.slab.coming.push(coming);
+                    self.panel_view.coming.push(coming);
                 }
                 continue;
             };
@@ -869,59 +872,59 @@ impl Editor {
             let size = [coming.wide, Fit::of(&layout).rows(coming.wide)];
             let (node, key) = (node.clone(), key.clone());
             if own.is_some() {
-                match self.plate.resized(&node, &key, size, self.plate_most()) {
+                match self.panel.resized(&node, &key, size, self.panel_most()) {
                     Some(next) => {
-                        let resize = |plate: &mut Plate| *plate = next;
-                        self.change_plate("resize", &coming.target, resize, cx);
+                        let resize = |panel: &mut Panel| *panel = next;
+                        self.change_panel("resize", &coming.target, resize, cx);
                     }
                     None => self.refuse(FULL),
                 }
             } else {
-                let put = |plate: &mut Plate| plate.put(&node, &key, size);
-                self.change_plate("add to panel", &coming.target, put, cx);
+                let put = |panel: &mut Panel| panel.put(&node, &key, size);
+                self.change_panel("add to panel", &coming.target, put, cx);
             }
         }
     }
 
     fn raise_low(&mut self, cx: &mut Context<Self>) {
-        let pieces = self.slab.pieces.iter();
+        let pieces = self.panel_view.pieces.iter();
         let low = pieces.filter(|(_, slot)| slot.view.read(cx).low);
         let low: Vec<_> = low.map(|(target, _)| target.clone()).collect();
         for Target { node, key } in low {
-            let Some((_, control)) = self.plate.get(&node, &key) else {
+            let Some((_, control)) = self.panel.get(&node, &key) else {
                 continue;
             };
             let Cell { w, h, .. } = control.cell;
             if let Some(rows) = self.piece_rows(control, w).filter(|rows| *rows > h) {
-                self.plate.raise(&node, &key, rows);
-                self.slab.changed = true;
+                self.panel.raise(&node, &key, rows);
+                self.panel_view.changed = true;
             }
         }
     }
 
-    pub(super) fn slab_layer(
+    pub(super) fn panel_layer(
         &mut self,
         view: gpui::Size<Pixels>,
         now: Instant,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<Div> {
-        let shown = self.slab.open.at(now);
+        let shown = self.panel_view.open.at(now);
         if shown <= 0. {
-            self.slab.seen = 0.;
-            self.slab.hold = None;
-            self.slab.case = None;
-            self.slab.pieces.clear();
+            self.panel_view.seen = 0.;
+            self.panel_view.hold = None;
+            self.panel_view.case = None;
+            self.panel_view.pieces.clear();
             return None;
         }
-        let (scale, corner) = self.lay_plate(view, now);
+        let (scale, corner) = self.lay_panel(view, now);
         let corner = whole(corner, window);
-        if self.slab.scroll.moving(now) {
+        if self.panel_view.scroll.moving(now) {
             cx.on_next_frame(window, |this, _, cx| this.redraw(cx));
         }
-        let steady = std::mem::replace(&mut self.slab.seen, shown) == shown;
-        (self.slab.corner, self.slab.scale) = (corner, scale);
-        let titles = self.shown_plate().zones.iter().flat_map(|zone| {
+        let steady = std::mem::replace(&mut self.panel_view.seen, shown) == shown;
+        (self.panel_view.corner, self.panel_view.scale) = (corner, scale);
+        let titles = self.shown_panel().zones.iter().flat_map(|zone| {
             zone.titles.iter().map(|cell| Title {
                 cell: *cell,
                 name: zone.name.clone().unwrap_or_default(),
@@ -937,28 +940,31 @@ impl Editor {
             scale,
             titles: titles.collect(),
         };
-        let mut case = self.slab.case.take().unwrap_or_else(|| {
-            let (scene, plate) = (scene.clone(), self.shown_plate().clone());
-            Slot::new(cx.new(|_| Case { scene, plate }))
+        let mut case = self.panel_view.case.take().unwrap_or_else(|| {
+            let (scene, panel) = (scene.clone(), self.shown_panel().clone());
+            Slot::new(cx.new(|_| Case { scene, panel }))
         });
-        let laid = self.shown_plate();
+        let laid = self.shown_panel();
         let same = case.view.update(cx, |case, _| {
-            let same = case.scene == scene && case.plate == *laid;
+            let same = case.scene == scene && case.panel == *laid;
             if !same {
-                case.plate.clone_from(laid);
+                case.panel.clone_from(laid);
                 case.scene = scene;
             }
             same
         });
         let metal = case.show(same && steady, false);
-        self.slab.case = Some(case);
-        let mut old = std::mem::take(&mut self.slab.pieces);
+        self.panel_view.case = Some(case);
+        let mut old = std::mem::take(&mut self.panel_view.pieces);
         let mut pieces = Vec::with_capacity(old.len());
         let mut slots = HashMap::with_capacity(old.len());
         let mut hanging = None;
         let landing = self.landing(self.pointer);
-        let seen = Bounds::from_corners(pos(0., self.slab.head), point(view.width, view.height));
-        for control in self.shown_plate().controls() {
+        let seen = Bounds::from_corners(
+            pos(0., self.panel_view.head),
+            point(view.width, view.height),
+        );
+        for control in self.shown_panel().controls() {
             let Control {
                 node, key, cell, ..
             } = control;
@@ -966,7 +972,7 @@ impl Editor {
                 continue;
             }
             let target = Target::new(node, key);
-            let name = self.plate_name(&target).to_owned();
+            let name = self.panel_name(&target).to_owned();
             let kept = old.remove(&target);
             let mut same = kept.is_some() && steady && !self.canvas.worn(node);
             let mut slot = kept.unwrap_or_else(|| {
@@ -986,7 +992,7 @@ impl Editor {
                 (piece.cell, piece.scale, piece.name) = (*cell, scale, name);
             });
             let mut bounds = self.piece_bounds(*cell);
-            let hangs = self.slab.lifted.as_ref() == Some(&target);
+            let hangs = self.panel_view.lifted.as_ref() == Some(&target);
             if hangs {
                 let grip = point(bounds.size.width * 0.5, px(UNIT * 0.5 * scale));
                 bounds.origin = self.pointer - grip;
@@ -1000,7 +1006,7 @@ impl Editor {
             }
             slots.insert(target, slot);
         }
-        self.slab.pieces = slots;
+        self.panel_view.pieces = slots;
         let held = hanging.map(|piece| {
             let outline = landing.map(|landing| {
                 let rounded = px(9. * scale);
@@ -1025,13 +1031,13 @@ impl Editor {
                     MouseButton::Left,
                     cx.listener(|this, _, _, cx| {
                         cx.stop_propagation();
-                        this.slab.pressed = true;
+                        this.panel_view.pressed = true;
                     }),
                 )
                 .on_mouse_up(
                     MouseButton::Left,
                     cx.listener(|this, e: &MouseUpEvent, _, cx| {
-                        if std::mem::take(&mut this.slab.pressed) {
+                        if std::mem::take(&mut this.panel_view.pressed) {
                             this.set_piece(e.position, cx);
                         }
                     }),
@@ -1050,13 +1056,13 @@ impl Editor {
                 .child(hand.child(touchable()))
         });
         let naming = self.name_strip(cx);
-        let bar = self.slab.scroll.bar(self.slab.most);
+        let bar = self.panel_view.scroll.bar(self.panel_view.most);
         let bar = bar.map(|bar| place(div(), seen).child(bar));
         let layer = div()
             .absolute()
             .inset_0()
             .opacity(shown)
-            .when(self.slab.up, |s| {
+            .when(self.panel_view.up, |s| {
                 s.occlude()
                     .on_mouse_down(
                         MouseButton::Left,
@@ -1073,7 +1079,7 @@ impl Editor {
                     .on_mouse_move(cx.listener(Self::hover))
                     .on_scroll(cx.listener(|this, e: &ScrollEvent, _, cx| {
                         if !this.turn_wheel(e) && this.popup.is_none() {
-                            this.slab.scroll.wheel(e, this.slab.most);
+                            this.panel_view.scroll.wheel(e, this.panel_view.most);
                             cx.notify();
                         }
                     }))
@@ -1092,7 +1098,7 @@ impl Editor {
         let (Input::Print(target) | Input::Heading(target)) = input else {
             return None;
         };
-        let (zone, control) = self.shown_plate().get(&target.node, &target.key)?;
+        let (zone, control) = self.shown_panel().get(&target.node, &target.key)?;
         let heads = matches!(input, Input::Heading(_));
         let title = zone.titles.first().filter(|_| heads);
         let mut bounds = area(*title.unwrap_or(&control.cell));
@@ -1101,7 +1107,7 @@ impl Editor {
             bounds.origin.y += px(NAME_TOP - 1.);
             bounds.size.height = px(NAME_HIGH + 2.);
         }
-        let Slab { corner, scale, .. } = self.slab;
+        let PanelView { corner, scale, .. } = self.panel_view;
         let field = self.name_field(
             input,
             if title.is_some() { HEADING } else { NAME },
@@ -1113,7 +1119,7 @@ impl Editor {
     }
 
     fn piece_bounds(&self, cell: Cell) -> Bounds<Pixels> {
-        let Slab { corner, scale, .. } = self.slab;
+        let PanelView { corner, scale, .. } = self.panel_view;
         scaled(area(cell), scale) + corner
     }
 
@@ -1177,10 +1183,10 @@ impl Editor {
         let (Spot::Title(target) | Spot::Piece(target)) = self.spot_at(at) else {
             return false;
         };
-        let cell = self.shown_plate().get(&target.node, &target.key);
+        let cell = self.shown_panel().get(&target.node, &target.key);
         let named = cell.is_some_and(|(_, control)| {
             let down = at.y - self.piece_bounds(control.cell).top();
-            down < px(HEAD * self.slab.scale)
+            down < px(HEAD * self.panel_view.scale)
         });
         if heading || named {
             self.begin_print(target, heading);
@@ -1192,7 +1198,7 @@ impl Editor {
         if let Some(control) = self.piece_at(at) {
             return Spot::Piece(Target::new(&control.node, &control.key));
         }
-        let mut zones = self.shown_plate().zones.iter();
+        let mut zones = self.shown_panel().zones.iter();
         let titled = |zone: &&Zone| {
             let mut titles = zone.titles.iter();
             titles.any(|title| self.piece_bounds(*title).contains(&at))
@@ -1204,7 +1210,7 @@ impl Editor {
     }
 
     fn piece_at(&self, at: Pos) -> Option<&Control> {
-        let mut controls = self.shown_plate().controls();
+        let mut controls = self.shown_panel().controls();
         controls.find(|control| self.piece_bounds(control.cell).contains(&at))
     }
 
@@ -1228,7 +1234,7 @@ impl Editor {
     }
 
     pub(in crate::editor) fn control_at(&self, at: Pos) -> Option<Target> {
-        if self.plated() {
+        if self.panel_up() {
             let control = self.piece_at(at)?;
             return Some(Target::new(&control.node, &control.key));
         }
@@ -1248,14 +1254,14 @@ impl Editor {
     }
 
     pub(super) fn node_under(&self, at: Pos) -> Option<&str> {
-        if self.plated() {
+        if self.panel_up() {
             return self.piece_at(at).map(|control| &*control.node);
         }
         self.node_at(self.camera.unproject(at)).map(|(id, _)| id)
     }
 
     pub(super) fn pointed_piece(&self) -> Option<String> {
-        self.plated()
+        self.panel_up()
             .then(|| self.node_under(self.pointer))?
             .map(str::to_owned)
     }
@@ -1264,7 +1270,7 @@ impl Editor {
         let Some(display) = card.display else {
             return vec![];
         };
-        let controls = self.plate.controls();
+        let controls = self.panel.controls();
         let chosen = controls.filter(|control| control.node == card.id);
         let bounds = chosen.filter_map(|control| {
             let part = display.control(&control.key)?;
@@ -1279,7 +1285,7 @@ impl Editor {
     }
 
     pub(super) fn mount_choice(&self, target: &Target) -> Choice {
-        if self.plate.has(&target.node, &target.key) {
+        if self.panel.has(&target.node, &target.key) {
             Choice::new(Item::Unmount(target.clone()), "Off panel")
         } else {
             Choice::new(Item::Mount(target.clone()), "Panel")
@@ -1288,19 +1294,19 @@ impl Editor {
 
     fn has_room(&self, target: &Target, wide: u16) -> bool {
         let Target { node, key } = target;
-        let Some((_, control)) = self.plate.get(node, key) else {
+        let Some((_, control)) = self.panel.get(node, key) else {
             return false;
         };
         let high = self.piece_rows(control, wide);
         let next = high.and_then(|high| {
-            let most = self.plate_most();
-            self.plate.resized(node, key, [wide, high], most)
+            let most = self.panel_most();
+            self.panel.resized(node, key, [wide, high], most)
         });
         next.is_some()
     }
 
     fn piece_choices(&self, target: &Target, title: bool) -> Vec<Choice> {
-        let Some((zone, control)) = self.plate.get(&target.node, &target.key) else {
+        let Some((zone, control)) = self.panel.get(&target.node, &target.key) else {
             return vec![];
         };
         let rename = Choice::new(Item::Print(target.clone(), title), "Rename");
@@ -1315,7 +1321,7 @@ impl Editor {
         let slim = |face: &Alone| face.least > 0. && face.least <= room(1);
         let display = self.worker.previews.displays.get(&target.node);
         let face = display.and_then(|display| display.face(&target.key, room(wide)));
-        let flow = self.slab.flow.as_ref();
+        let flow = self.panel_view.flow.as_ref();
         let most = if flow.is_some_and(|flow| flow.columns < 2) {
             2
         } else {
@@ -1344,17 +1350,17 @@ impl Editor {
         list
     }
 
-    pub(super) fn slab_choices(&self, spot: &Spot) -> Vec<Choice> {
+    pub(super) fn panel_choices(&self, spot: &Spot) -> Vec<Choice> {
         match spot {
             Spot::Piece(target) => return self.piece_choices(target, false),
             Spot::Title(target) => return self.piece_choices(target, true),
             Spot::Ground => {}
         }
         let mut list = self.way_choices();
-        let several = self.slab.flow.is_none() && self.plate.controls().nth(1).is_some();
+        let several = self.panel_view.flow.is_none() && self.panel.controls().nth(1).is_some();
         list.extend(several.then(|| Choice::new(Item::Tidy, "Tidy")));
         list.extend([
-            Choice::new(Item::Plate, "Canvas").placed(
+            Choice::new(Item::Panel, "Canvas").placed(
                 art::Art::Canvas,
                 palette::CREAM,
                 flower::HUB,

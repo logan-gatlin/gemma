@@ -51,7 +51,13 @@ function writePath(path) {
     throw TypeError("Expected a path of keys and indexes");
   return path.map(step => "/" + String(step).replaceAll("~", "~0").replaceAll("/", "~1")).join("");
 }
-const rowsOf = (ports, group) => Object.keys(ports).filter(name => name.startsWith(group) && /^\d+$/.test(name.slice(group.length)));
+function portNamed({ ports }, name) {
+  if (Object.hasOwn(ports, name)) return ports[name];
+  for (const group of Object.values(ports)) if (Array.isArray(group)) {
+    const port = group.find(port => port.name === name);
+    if (port) return port;
+  }
+}
 const portOf = of => {
   const kind = ["input", "output"].find(kind => typeof Object(of)[kind] === "string");
   return kind && Object.keys(of).length === 1 ? { kind, key: of[kind] } : null;
@@ -139,10 +145,10 @@ const ui = (() => {
 
 const isColor = shape => shape.name === "color" || !!shape.union?.every(isColor);
 function defaultDisplay(context, kindOf, words) {
-  const { config, ports } = context;
+  const { config } = context;
   return Object.entries(config).flatMap(([key, value]) => {
-    const kind = kindOf(key), label = words(key), at = widget => Object.hasOwn(ports, key) ? ui.ports(widget, { input: key }) : widget;
-    if (kind && isColor(kind)) return [at(colors.field(context, key, { alpha: colors.seeThrough(ports[key]?.shape ?? kind) }))];
+    const kind = kindOf(key), label = words(key), port = portNamed(context, key), at = widget => port ? ui.ports(widget, { input: key }) : widget;
+    if (kind && isColor(kind)) return [at(colors.field(context, key, { alpha: colors.seeThrough(port?.shape ?? kind) }))];
     if (Number.isInteger(kind?.length) && kind.items === "number") return [at(bare(ui.vector(key, value.map((_, i) => "XYZW"[i] ?? String(i)))))];
     const options = kind?.union?.map(member => member.literal);
     if (options?.every(option => typeof option === "string")) return [ui.select(key, { options, label })];
@@ -158,8 +164,8 @@ function expand(widget, context, words, depth = 0) {
   const next = child => expand(child, context, words, depth + 1);
   if (widget?.type === "ports") return { ...widget, widget: next(widget.widget) };
   if (Array.isArray(widget?.children)) return { ...widget, children: widget.children.map(next) };
-  if (widget?.type === "select" && context.ports[widget.binding]) return { ...widget, label: "" };
-  if (["number", "textLine"].includes(widget?.type) && widget.label === undefined) return { ...widget, label: context.ports[widget.binding] ? "" : words(widget.binding) };
+  if (widget?.type === "select" && portNamed(context, widget.binding)) return { ...widget, label: "" };
+  if (["number", "textLine"].includes(widget?.type) && widget.label === undefined) return { ...widget, label: portNamed(context, widget.binding) ? "" : words(widget.binding) };
   return widget;
 }
 
@@ -175,7 +181,7 @@ function spanOf(widget, open = 0) {
 }
 function signOf({ binding, path, rules, width, height = fieldSize.height, sign }, context) {
   const held = instruments.sample(context, binding), value = rules.from ?? (Number.isFinite(held) ? held : valueAt(held, path));
-  const color = inkOf(value, context.ports[binding]?.connected);
+  const color = inkOf(value, portNamed(context, binding)?.connected);
   return instruments.face(width, height, p => sign(p, { value, color })).build(width, height).canvas.commands;
 }
 const stacked = widget => widget?.type === "ports" ? stacked(widget.widget) : widget?.type === "column" ? widget.children.flatMap(stacked) : [widget];

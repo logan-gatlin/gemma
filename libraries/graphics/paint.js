@@ -1,4 +1,4 @@
-import { choice, color, gp, input, instruments, number, numbered, output, plural, ui, variadic, vector } from "@gemma/core";
+import { choice, color, gp, input, instruments, number, output, plural, ui, variadic, vector } from "@gemma/core";
 import { board, clip, glass, picture, slats, squareRule, view } from "./board.js";
 import { bounds, caps, drawing, joins, recall } from "./drawing.js";
 import { path } from "./knots.js";
@@ -19,12 +19,14 @@ function rod(config, path) {
   return { half, from: place(x0, y0), to: place(x1, y1) };
 }
 
-function painted(path, config, values) {
-  const layer = { path }, used = numbered(values, "fill").filter(name => values[name] !== null), { stroke, thickness, dash, dashOffset: offset } = values;
-  if (used.length > 1 && closed(path)) {
-    const { from, to } = rod(config, path), at = places(config.stops, used);
-    layer.fill = { gradient: config.gradient, from, to, stops: used.map((name, i) => [at[i], ...rgba(values[name])]) };
-  } else if (used.length && closed(path)) layer.fill = rgba(values[used[0]]);
+const usedOf = (names, fills) => names.filter((_, i) => fills[i] !== null);
+
+function painted(path, config, { fill, stroke, thickness, dash, dashOffset: offset }, names) {
+  const layer = { path }, colors = fill.filter(color => color !== null).map(rgba);
+  if (colors.length > 1 && closed(path)) {
+    const { from, to } = rod(config, path), at = places(config.stops, usedOf(names, fill));
+    layer.fill = { gradient: config.gradient, from, to, stops: colors.map((color, i) => [at[i], ...color]) };
+  } else if (colors.length && closed(path)) layer.fill = colors[0];
   if (thickness > 0 && ![stroke, dash, offset].includes(null)) layer.stroke = {
     paint: rgba(stroke), width: thickness, offset, dash: dash[1] > 0 ? dash.map(n => max(0, n)) : [], cap: config.cap, join: config.join,
   };
@@ -59,13 +61,13 @@ export default {
     stops: stopsRule,
     cap: choice(...caps), join: choice(...joins), square: squareRule,
   },
-  execute({ inputs, config }) {
+  execute({ inputs, names, config }) {
     const { path } = inputs;
-    return path && { drawing: painted(path, config, inputs) };
+    return path && { drawing: painted(path, config, inputs, names.fill) };
   },
   actions: {
-    grade({ start, inputs, connected, data: { i }, dx, dy, moved }) {
-      const used = numbered(inputs, "fill").filter(name => inputs[name] !== null), path = connected.includes("path") ? inputs.path : example;
+    grade({ start, inputs, names, connected, data: { i }, dx, dy, moved }) {
+      const used = usedOf(names.fill, inputs.fill), path = connected.includes("path") ? inputs.path : example;
       if (used.length < 2 || i >= used.length || !closed(path) || !dx && !dy) return {};
       const { from, to, half } = rod(start, path), { at, scale } = view({ ...sheet, square: start.square });
       const [a, b] = [at(from), at(to)], along = [b[0] - a[0], b[1] - a[1]], long = hypot(...along);
@@ -87,11 +89,11 @@ export default {
     },
   },
   display(context) {
-    const { config, ports } = context, preview = !ports.path.connected, path = preview ? example : ports.path.value, names = numbered(ports, "fill");
+    const { config, ports } = context, preview = !ports.path.connected, path = preview ? example : ports.path.value;
     const size = { ...sheet, square: config.square }, { at, scale } = view(size);
-    const colors = names.map(name => ports[name].value && rgba(ports[name].value)), used = names.filter((_, i) => colors[i]);
-    const values = Object.fromEntries([...names, "stroke", "thickness", "dash", "dashOffset"].map(key => [key, ports[key].value]));
-    const result = preview ? painted(path, config, values) : context.outputs.drawing;
+    const names = ports.fill.map(({ name }) => name), fill = ports.fill.map(({ value }) => value), used = usedOf(names, fill), colors = fill.filter(color => color !== null).map(rgba);
+    const values = Object.fromEntries(["stroke", "thickness", "dash", "dashOffset"].map(key => [key, ports[key].value]));
+    const result = preview ? painted(path, config, { ...values, fill }, names) : context.outputs.drawing;
     const open = !!path && !closed(path), graded = used.length > 1 && closed(path);
     const beads = [];
     let ends;
@@ -102,7 +104,7 @@ export default {
       places(config.stops, used).forEach((t, i) => {
         const [x, y] = [x0 + (x1 - x0) * t, y0 + (y1 - y0) * t];
         if (x > -10 && x < sheet.width + 10 && y > -10 && y < sheet.height + 10)
-          beads.push({ i, place: [x, y], color: colors[names.indexOf(used[i])], end: i === 0 || i === used.length - 1 });
+          beads.push({ i, place: [x, y], color: colors[i], end: i === 0 || i === used.length - 1 });
       });
       beads.sort((a, b) => a.end - b.end);
     }

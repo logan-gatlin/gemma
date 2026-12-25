@@ -107,7 +107,7 @@ This is the camera of the project from the beginning of this page. The fields of
 | `closed` | the ports that somebody closed with the right mouse button. Each is written as `{ "endpoint": { "node": "breath", "port": "pace" }, "input": true }`, with `false` for an output. |
 | `film` | how many seconds the last exported film lasted |
 | `placed` | see [groups](order.md#groups) |
-| `plate` | see [the control panel](order.md#the-control-panel) |
+| `panel` | see [the control panel](order.md#the-control-panel) |
 
 A node without a place gets one: Gemma puts such nodes in rows of three. So a script can write only the nodes and the cables.
 

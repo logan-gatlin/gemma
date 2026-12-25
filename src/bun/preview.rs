@@ -357,7 +357,7 @@ struct Paint<'a> {
     #[serde(skip_serializing_if = "Option::is_none")]
     held: Option<&'a str>,
     #[serde(skip_serializing_if = "Value::is_null")]
-    panel: &'a Value,
+    popup: &'a Value,
     faces: &'a Value,
     visible: Vec<&'a str>,
     rows: Vec<PaintedRow<'a>>,
@@ -386,7 +386,7 @@ pub struct Presenter {
     pub motion: bool,
     pub windows: Value,
     pub held: Option<String>,
-    pub panel: Value,
+    pub popup: Value,
     pub faces: Arc<Value>,
     runtime: Option<Bun>,
     plan: Option<Arc<Plan>>,
@@ -560,7 +560,7 @@ impl Presenter {
             motion: self.motion,
             windows: &self.windows,
             held: self.held.as_deref(),
-            panel: &self.panel,
+            popup: &self.popup,
             faces: &self.faces,
             visible: now.map(|(id, _)| id.as_str()).collect(),
             rows: changed

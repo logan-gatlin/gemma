@@ -280,7 +280,7 @@ pub(super) fn slip() -> Div {
         .occlude()
 }
 
-pub(super) fn panel(width: f32) -> Div {
+pub(super) fn wide_slip(width: f32) -> Div {
     slip().w(px(width)).gap(px(6.)).px(px(18.)).py(px(16.))
 }
 
@@ -290,7 +290,7 @@ pub(super) fn notice(title: impl Into<String>, reason: impl Into<String>, close:
         .gap(px(8.))
         .child(headline(title).flex_1().min_w_0())
         .child(close.mr(px(-6.)));
-    panel(308.).child(head).child(said(reason))
+    wide_slip(308.).child(head).child(said(reason))
 }
 
 pub(super) fn warning(text: impl Into<String>) -> Div {
@@ -307,7 +307,7 @@ pub(super) fn question(
     notes: impl IntoIterator<Item = String>,
     answers: impl IntoIterator<Item = Div>,
 ) -> Div {
-    panel(QUESTION)
+    wide_slip(QUESTION)
         .child(headline(head))
         .children(notes.into_iter().map(said))
         .child(buttons().children(answers))

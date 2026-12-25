@@ -221,7 +221,7 @@ impl Tree<'_> {
                         .absolute()
                         .inset_0()
                         .on_hover(cx.listener(move |this, over: &bool, _, cx| {
-                            this.near_panel(&near, *over, cx);
+                            this.near_popup(&near, *over, cx);
                         })),
                 )
                 .child(
@@ -234,7 +234,7 @@ impl Tree<'_> {
                     cx.listener(move |this, e: &MouseDownEvent, window, cx| {
                         window.prevent_default();
                         this.commit_entry();
-                        let face = super::popup::Face::Panel(target.clone(), swatch.get());
+                        let face = super::popup::Face::Opened(target.clone(), swatch.get());
                         this.open_popup(e.position, face);
                         this.request_samples(cx);
                         cx.notify();

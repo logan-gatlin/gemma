@@ -93,6 +93,7 @@ pub(in crate::editor) struct Showroom {
     plan: Plan,
     rack: Rack,
     count: usize,
+    misfits: bool,
     order: Option<Order>,
     stale: bool,
     version: usize,
@@ -143,6 +144,7 @@ impl Showroom {
             plan: Plan::default(),
             rack: Rack::default(),
             count: 0,
+            misfits: false,
             order: None,
             stale: true,
             version: 1,
@@ -453,6 +455,7 @@ impl Editor {
             let ware = Ware {
                 saved: saved.clone(),
                 trouble: kinds.trouble(saved),
+                ends: self.ends(saved),
             };
             match kinds.home(saved) {
                 _ if saved.is_group() => rack.groups.push(ware),
@@ -467,6 +470,7 @@ impl Editor {
             let tuned = self.receivers().into_iter().map(|saved| Ware {
                 saved,
                 trouble: None,
+                ends: None,
             });
             rack.kinds.entry(key.to_owned()).or_default().extend(tuned);
         }
@@ -505,9 +509,16 @@ impl Editor {
             }],
         };
         let columns = order.space.wall_grid().columns;
+        let mut misfits = false;
         if lost {
+            let elsewhere = stock::stock(library, labels, &rack, Wish::Any, &order.query);
+            let rows = elsewhere.into_iter().flat_map(|shelf| shelf.rows);
+            let others: Vec<_> = rows.flat_map(|row| row.items).take(2 * columns).collect();
             let near = stock::near(library, wish, &order.query);
-            if !near.is_empty() {
+            misfits = !others.is_empty();
+            if misfits {
+                shelves.push(more("Without this cable".into(), others));
+            } else if !near.is_empty() {
                 shelves.push(more("Close by name".into(), near));
             }
         } else if !order.blank() {
@@ -544,6 +555,7 @@ impl Editor {
         room.plan = plan;
         room.rack = rack;
         room.count = count;
+        room.misfits = misfits;
         room.stale = false;
         room.kin = None;
         if !kept {
@@ -834,7 +846,7 @@ impl Editor {
                 cx.notify();
             }))
             .on_action(cx.listener(|this, _: &ReplaceNode, window, cx| {
-                if !this.next_answer(true, cx) && !this.plated() {
+                if !this.next_answer(true, cx) && !this.panel_up() {
                     this.toggle_library(true, Some(this.pointer), window, cx);
                 }
                 cx.notify();
@@ -870,7 +882,7 @@ impl Editor {
                 return self.refuse_at(aim.or(self.place), error);
             }
             None => Picker::Add {
-                aim: aim.filter(|_| !self.plated()),
+                aim: aim.filter(|_| !self.panel_up()),
             },
         };
         self.show_library(picker, window, cx);
@@ -1013,7 +1025,7 @@ impl Editor {
             return;
         }
         let saved = item.ware.as_ref().map(|ware| ware.saved.clone());
-        self.leave_plate();
+        self.leave_panel();
         self.focus.focus(window, cx);
         if let Some(saved) = &saved {
             self.ask_cast(saved, cx);
@@ -1108,7 +1120,7 @@ impl Editor {
             return;
         };
         self.ask_cast(&saved, cx);
-        self.leave_plate();
+        self.leave_panel();
         self.focus.focus(window, cx);
         let view = window.viewport_size();
         let initial = self.block_position(&saved, &kind, self.aim(Some(press), view), view);

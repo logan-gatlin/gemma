@@ -1,6 +1,6 @@
 use super::{
     layout::WidgetLayout,
-    plate::{Cell, PITCH},
+    panel::{Cell, PITCH},
 };
 
 pub(super) const LEAST_SMALL: f32 = 0.72;

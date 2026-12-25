@@ -838,7 +838,7 @@ impl Editor {
             spec,
             found: vec![],
         };
-        if self.plated() {
+        if self.panel_up() {
             let faces = display.faces.iter();
             faces.for_each(|face| fields.collect(&face.widget));
         } else {

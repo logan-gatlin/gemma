@@ -95,7 +95,7 @@ impl Editor {
             let accent = kind.map_or(IVORY, |kind| kind.metadata.accent);
             plate(id, Some(accent), kind.map(|kind| kind.icon.clone()))
         });
-        let panels = [group.inlet(), group.outlet()];
+        let ends = [group.inlet(), group.outlet()];
         let wires = snapshot.insides[&group.id].wires.iter();
         let threads = wires.filter_map(|&number| {
             let wire = &snapshot.graph.connections[number];
@@ -112,9 +112,9 @@ impl Editor {
                 strands: self.worker.snapshot.lists.carried(&wire.to),
             })
         });
-        let panels = panels.iter().filter_map(|id| plate(id, None, None));
+        let ends = ends.iter().filter_map(|id| plate(id, None, None));
         Some(Glimpse {
-            plates: panels.chain(members).collect(),
+            plates: ends.chain(members).collect(),
             threads: threads.collect(),
         })
     }
@@ -209,8 +209,9 @@ impl Editor {
         });
         let issues = troubles.iter().flat_map(|trouble| &trouble.issues);
         let issues: Vec<_> = issues.copied().collect();
-        let rolls = self.film_share(&group.id);
-        let header = header.children(rolls.map(|share| self.film_ring(&group.id, share, cx)));
+        let film = self.film_lamp(&group.id, cx);
+        let filmed = film.is_some();
+        let header = header.children(film);
         let header = if let Some(trouble) = troubles.first() {
             let node = trouble.id.to_owned();
             header.child(
@@ -228,7 +229,7 @@ impl Editor {
                     ),
             )
         } else {
-            header.when(rolls.is_none(), |s| s.child(instruments::grip(scale)))
+            header.when(!filmed, |s| s.child(instruments::grip(scale)))
         };
         let lines = [
             self.trouble(&group.id, &issues),
@@ -242,7 +243,7 @@ impl Editor {
             .children(outlines(scale, lines))
     }
 
-    pub(super) fn panel_card(&self, data: CardData<'_>, cx: &mut Context<Self>) -> Div {
+    pub(super) fn end_card(&self, data: CardData<'_>, cx: &mut Context<Self>) -> Div {
         let scale = self.camera.scale();
         let (icon, title, input) = match self.place_of(data.id) {
             Some(Place::Inlet(_)) => ("inlet.svg", "Inputs", false),

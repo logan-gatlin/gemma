@@ -318,7 +318,7 @@ impl Table<'_> {
         self.placed.insert(id, at);
     }
 
-    fn panels(&self, group: &NodeGroup) -> Option<[(String, Pos); 2]> {
+    fn ends(&self, group: &NodeGroup) -> Option<[(String, Pos); 2]> {
         let inside = self.extent(group)?;
         let (inlet, outlet) = (group.inlet(), group.outlet());
         let level = |id: &str| inside.center().y - self.layouts[id].bounds.center().y;
@@ -332,7 +332,7 @@ impl Table<'_> {
         let card = Stand::of(&self.layouts[&group.id]);
         let at = card.place(center, &self.rooms(&group.id));
         self.put(group.id.clone(), at);
-        for (id, at) in self.panels(group).into_iter().flatten() {
+        for (id, at) in self.ends(group).into_iter().flatten() {
             self.put(id, at);
         }
     }
@@ -340,9 +340,9 @@ impl Table<'_> {
     fn loose(&self, canvas: Option<&str>) -> Vec<String> {
         let groups = self.graph.groups.iter().map(|group| group.id.clone());
         let groups = groups.filter(|id| self.routes.home(id) == canvas);
-        let panels = canvas.and_then(|id| self.graph.group(id));
-        let panels = panels.map(|group| [group.inlet(), group.outlet()]);
-        let cards = groups.chain(panels.into_iter().flatten());
+        let ends = canvas.and_then(|id| self.graph.group(id));
+        let ends = ends.map(|group| [group.inlet(), group.outlet()]);
+        let cards = groups.chain(ends.into_iter().flatten());
         cards
             .filter(|id| {
                 let placed = self.placed.get(id);
@@ -391,9 +391,9 @@ impl Table<'_> {
         if way == Pos::default() {
             return;
         }
-        let panels = canvas.and_then(|canvas| self.panels(self.graph.group(canvas)?));
-        let mut panels = panels.into_iter().flatten();
-        if let Some((_, at)) = panels.find(|(panel, _)| panel == id) {
+        let ends = canvas.and_then(|canvas| self.ends(self.graph.group(canvas)?));
+        let mut ends = ends.into_iter().flatten();
+        if let Some((_, at)) = ends.find(|(end, _)| end == id) {
             way = free_position(&[card.footprint], &beside, at - self.positions[id]);
         }
         for places in [&mut *self.positions, &mut *self.placed] {
@@ -419,7 +419,7 @@ impl Editor {
         node.or_else(|| snapshot.graph.place(id))
     }
 
-    pub(super) fn is_panel(&self, id: &str) -> bool {
+    pub(super) fn is_end(&self, id: &str) -> bool {
         matches!(self.place_of(id), Some(Place::Inlet(_) | Place::Outlet(_)))
     }
 
@@ -429,7 +429,7 @@ impl Editor {
             let end = if socket.input { &wire.to } else { &wire.from };
             *end == socket.endpoint
         };
-        self.is_panel(&socket.endpoint.node) && !wires.any(used)
+        self.is_end(&socket.endpoint.node) && !wires.any(used)
     }
 
     pub(super) fn canvas_cards(&self) -> impl Iterator<Item = &str> {
@@ -457,9 +457,9 @@ impl Editor {
     }
 
     pub(super) fn inside(&self, group: &NodeGroup) -> Option<Bounds<Pixels>> {
-        let panels = [group.inlet(), group.outlet()];
-        let panels = panels.iter().map(String::as_str);
-        self.extent(group.members.iter().map(String::as_str).chain(panels))
+        let ends = [group.inlet(), group.outlet()];
+        let ends = ends.iter().map(String::as_str);
+        self.extent(group.members.iter().map(String::as_str).chain(ends))
     }
 
     pub(super) fn glimpse(&self, group: &NodeGroup) -> Option<Camera> {
@@ -603,7 +603,7 @@ impl Editor {
         self.selected_wire = None;
         self.selected = self
             .canvas_cards()
-            .filter(|id| !self.is_panel(id))
+            .filter(|id| !self.is_end(id))
             .map(str::to_owned)
             .collect();
     }
@@ -635,6 +635,29 @@ impl Editor {
         let cards = ids.iter().filter_map(|id| self.extent([id.as_str()]));
         let cards: Vec<_> = cards.collect();
         if !camera.sees_enough(&cards, view) {
+            self.reveal(all, view);
+        }
+    }
+
+    pub(super) fn cards_seen(&self) -> Vec<String> {
+        let Some(view) = self.viewport.size() else {
+            return vec![];
+        };
+        let (camera, window) = (self.destination(), placement::window(view));
+        let seen = |id: &&str| {
+            self.card_extent(id).is_some_and(|card| {
+                Bounds::new(camera.project(card.origin), camera.project_size(card.size))
+                    .is_contained_within(&window)
+            })
+        };
+        self.canvas_cards()
+            .filter(seen)
+            .map(str::to_owned)
+            .collect()
+    }
+
+    pub(super) fn keep_seeing<'a>(&mut self, ids: impl IntoIterator<Item = &'a str>) {
+        if let (Some(view), Some(all)) = (self.viewport.size(), self.extent(ids)) {
             self.reveal(all, view);
         }
     }
@@ -690,9 +713,9 @@ impl Editor {
             self.end_drag();
             self.save_workspace(cx);
         } else if self.lower() {
-        } else if self.plated() {
+        } else if self.panel_up() {
             if !told && !self.held_key.repeats && !self.alone {
-                self.turn_plate(cx);
+                self.turn_panel(cx);
             }
         } else if self.selected_wire.take().is_some() || !self.selected.is_empty() {
             self.selected.clear();
@@ -717,7 +740,7 @@ impl Editor {
     }
 
     pub(super) fn groupable(&self) -> Vec<String> {
-        let cards = self.selected.iter().filter(|id| !self.is_panel(id));
+        let cards = self.selected.iter().filter(|id| !self.is_end(id));
         let mut cards: Vec<_> = cards.cloned().collect();
         cards.sort_by_key(|id| self.positions.get(id).map(|at| (at.y, at.x)));
         cards

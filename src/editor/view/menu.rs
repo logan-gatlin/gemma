@@ -4,8 +4,8 @@ use super::{
     files::{Command as File, Errand, TOP},
     flower::{Bloom, HUB, Nine},
     palette::{CREAM, GREEN, INK, ORANGE, PINK, RED, ROYAL, SKY, VIOLET, YELLOW},
+    panel::Spot,
     plant::Level,
-    plate::Spot,
     popup::Face,
     radio::Ask,
     stash::Thing,
@@ -51,7 +51,7 @@ pub(super) enum Whose {
     Between(WireSource, Endpoint, Vec<String>),
     Text(Writing),
     Channel(String),
-    Slab(Spot),
+    Panel(Spot),
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -70,6 +70,7 @@ pub(super) enum Page {
 pub(super) struct Choices {
     pub whose: Whose,
     pub control: Option<Target>,
+    pub aside: bool,
     pub stem: Vec<Level>,
     pub now: Level,
     pub gone: Vec<(usize, Level)>,
@@ -91,6 +92,7 @@ impl Choices {
     pub fn new(whose: Whose, at: Pos) -> Self {
         let now = Instant::now();
         Self {
+            aside: matches!(whose, Whose::Text(_)),
             whose,
             control: None,
             stem: vec![],
@@ -171,7 +173,7 @@ pub(super) enum Item {
     Line(LineEdit),
     Letters(i32),
     Screen(Target),
-    Plate,
+    Panel,
     Mount(Target),
     Unmount(Target),
     Print(Target, bool),
@@ -224,7 +226,7 @@ impl Item {
             Self::Deselect(_) => (Art::Off, PINK, 2),
             Self::Leave | Self::Away => (Art::Leave, ROYAL, 3),
             Self::About => (Art::Gem, CREAM, 7),
-            Self::Plate => (Art::Panel, ROYAL, 3),
+            Self::Panel => (Art::Panel, ROYAL, 3),
             Self::File(File::Open) => (Art::Open, YELLOW, 3),
             Self::Open(_) => (Art::Enter, ROYAL, 3),
             Self::Group => (Art::Group, ROYAL, 3),
@@ -455,7 +457,7 @@ impl Editor {
     pub(in crate::editor) fn shows_clock(&self) -> bool {
         self.choices()
             .is_some_and(|choices| match choices.now.page {
-                Page::First => matches!(choices.whose, Whose::Canvas | Whose::Slab(Spot::Ground)),
+                Page::First => matches!(choices.whose, Whose::Canvas | Whose::Panel(Spot::Ground)),
                 page => page == Page::Playback,
             })
     }
@@ -471,14 +473,14 @@ impl Editor {
         }
     }
 
-    pub(in crate::editor) fn open_slab_menu(
+    pub(in crate::editor) fn open_panel_menu(
         &mut self,
         spot: Spot,
         at: Pos,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.open_choices(Whose::Slab(spot), at, window, cx);
+        self.open_choices(Whose::Panel(spot), at, window, cx);
     }
 
     pub(in crate::editor) fn open_card_menu(
@@ -488,7 +490,7 @@ impl Editor {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.is_panel(id) || self.film.is_some() {
+        if self.is_end(id) || self.film.is_some() {
             return;
         }
         if !self.selected.contains(id) {
@@ -631,6 +633,11 @@ impl Editor {
             }
             _ => None,
         };
+        if let Some(entry) = &self.controls.entry
+            && choices.control.is_some()
+        {
+            choices.aside &= entry.buffer.selected().len() < entry.buffer.text.len();
+        }
         let canvas = matches!(choices.whose, Whose::Canvas);
         choices.pastes = canvas && (self.clipped(cx).is_some() || self.clipped_files(cx).is_some());
         self.open_popup(at, Face::Choices(Box::new(choices)));
@@ -730,7 +737,7 @@ impl Editor {
             (Whose::Text(_), Page::Line) => self.line_choices(cx),
             (Whose::Text(_), Page::Letters) => Self::letter_choices(),
             (Whose::Text(writing), _) => self.text_choices(writing, choices.control.as_ref(), cx),
-            (Whose::Slab(spot), _) => self.slab_choices(spot),
+            (Whose::Panel(spot), _) => self.panel_choices(spot),
             (Whose::Cable(wire), page) => self.cable_choices(wire, page),
             (Whose::Between(wire, end, steps), _) => self.step_choices(wire, end, steps),
             (Whose::Channel(id), _) => self.channel_choices(id),
@@ -756,7 +763,7 @@ impl Editor {
     }
 
     fn canvas_choices(&self, pastes: bool) -> Vec<Choice> {
-        let cards = self.canvas_cards().any(|id| !self.is_panel(id));
+        let cards = self.canvas_cards().any(|id| !self.is_end(id));
         let rest = [
             Choice::new(Item::AddNode, "New node").keys("Tab"),
             Choice::new(Item::Transfer(Transfer::Paste), "Paste")
@@ -764,7 +771,7 @@ impl Editor {
                 .able(pastes),
             match self.open_group() {
                 Some(_) => Choice::new(Item::Leave, "Leave group").keys("Esc"),
-                None => Choice::new(Item::Plate, "Panel"),
+                None => Choice::new(Item::Panel, "Panel"),
             },
             Choice::new(Item::Frame(false), "Frame all")
                 .keys("Home")
@@ -992,18 +999,18 @@ impl Editor {
             Item::Letters(delta) => self.change_letters(delta, window, cx),
             Item::See(id) => self.look_at(&HashSet::from([id])),
             Item::Screen(target) => self.choose_screen(target, at, window, cx),
-            Item::Plate => self.turn_plate(cx),
+            Item::Panel => self.turn_panel(cx),
             Item::Mount(target) => self.mount(target, cx),
             Item::Unmount(target) => self.unmount(&target, cx),
             Item::Print(target, heading) => self.begin_print(target, heading),
             Item::Lift(target) => self.lift(target, cx),
             Item::Size(target, wide) => self.resize_piece(target, wide, cx),
             Item::Card(node) => {
-                self.turn_plate(cx);
+                self.turn_panel(cx);
                 self.visit(&node, window.viewport_size());
             }
             Item::Clear(target) => self.clear_zone(&target, cx),
-            Item::Tidy => self.tidy_plate(cx),
+            Item::Tidy => self.tidy_panel(cx),
         }
         cx.notify();
     }

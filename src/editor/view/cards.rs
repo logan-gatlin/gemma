@@ -408,7 +408,7 @@ impl Clock {
 pub(in crate::editor) enum Change {
     Still,
     Nothing,
-    Panels,
+    Bars,
     Cards(HashSet<String>),
     Values {
         faces: HashSet<String>,
@@ -445,7 +445,7 @@ impl Editor {
                 self.canvas.owe_all();
                 cx.notify();
             }
-            Change::Panels => self.redraw(cx),
+            Change::Bars => self.redraw(cx),
             Change::Values { faces, cards } => {
                 let now = Instant::now();
                 for id in faces {
@@ -524,8 +524,8 @@ impl Editor {
         if controls.is_empty() {
             return HashSet::new();
         }
-        let plated = self.plate.controls().map(|control| &control.node);
-        let shown = self.canvas.cards.keys().chain(plated).filter(|id| {
+        let mounted = self.panel.controls().map(|control| &control.node);
+        let shown = self.canvas.cards.keys().chain(mounted).filter(|id| {
             let display = self.worker.previews.displays.get(*id);
             let lamps = display.map(|display| display.lamps(id));
             lamps.is_some_and(|lamps| lamps.iter().any(|lamp| controls.contains(lamp)))
@@ -550,16 +550,16 @@ impl Editor {
             Some(Drag::Control(drag)) => Some(drag.gesture.target().node.as_str()),
             _ => None,
         };
-        let panel = self.plain_popup().and_then(Popup::panel);
-        let panel = panel.or(self.near_panel.as_ref()).cloned();
+        let popup = self.plain_popup().and_then(Popup::opened);
+        let popup = popup.or(self.near_popup.as_ref()).cloned();
         let seen = |id: &String| {
-            panel.as_ref().is_some_and(|panel| panel.node == *id)
+            popup.as_ref().is_some_and(|popup| popup.node == *id)
                 || self.worker.faces.get(id).is_some()
         };
         let later = self.canvas.stale.keys().filter(|id| !seen(id));
         self.worker.later = later.cloned().collect();
         self.worker.later.sort();
-        self.worker.unfold(panel);
+        self.worker.unfold(popup);
         self.worker
             .request_view(self.canvas.sampled.clone(), source, hand)
     }
@@ -623,7 +623,7 @@ impl Editor {
 
     pub(super) fn rest_cards(&mut self) {
         self.canvas.put_off();
-        let nodes = self.plate.controls().map(|control| &control.node);
+        let nodes = self.panel.controls().map(|control| &control.node);
         let used: HashSet<_> = nodes.filter(|id| self.in_use(id)).cloned().collect();
         self.canvas.touched = used.into_iter().collect();
     }
@@ -795,7 +795,7 @@ impl Editor {
     }
 
     pub(in crate::editor) fn touches_others(&self) -> bool {
-        if self.plated() {
+        if self.panel_up() {
             return false;
         }
         let old = &self.canvas.touched;

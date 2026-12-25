@@ -303,15 +303,15 @@ impl Graph {
             for id in &group.members {
                 match places.get(id) {
                     Some(Place::Node(_) | Place::Group(_)) => {}
-                    Some(_) => return broken(format!("cannot hold the panel {id:?}")),
+                    Some(_) => return broken(format!("cannot hold {id:?}, an end of a group")),
                     None => return Err(GraphError::UnknownNode(id.clone())),
                 }
                 if homes.insert(id.clone(), group.id.clone()).is_some() {
                     return broken(format!("holds {id:?}, which is in a group already"));
                 }
             }
-            for panel in [group.inlet(), group.outlet()] {
-                homes.insert(panel, group.id.clone());
+            for end in [group.inlet(), group.outlet()] {
+                homes.insert(end, group.id.clone());
             }
         }
         for group in &self.groups {

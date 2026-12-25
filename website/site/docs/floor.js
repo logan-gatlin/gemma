@@ -102,7 +102,7 @@ export function nested(lay, ids, cables, sizes, groups = [], terminals) {
 
 const paint = painter({});
 export function frame({ id }, layouts, wires) {
-  const layout = layouts[id], inside = [["/in", "<", ">"], ["/out", ">", "<"]].flatMap(([panel, own, other]) => Object.entries(wires[id + panel] ?? {}).filter(([port]) => port[0] === own).map(([port, joints]) => [other + port.slice(1), joints]));
+  const layout = layouts[id], inside = [["/in", "<", ">"], ["/out", ">", "<"]].flatMap(([end, own, other]) => Object.entries(wires[id + end] ?? {}).filter(([port]) => port[0] === own).map(([port, joints]) => [other + port.slice(1), joints]));
   return paint({ layout, facts: layout.facts, wires: wires[id], inside: Object.fromEntries(inside) });
 }
 

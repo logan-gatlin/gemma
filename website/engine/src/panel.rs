@@ -3,7 +3,7 @@ use controls::Target;
 use fit::Fit;
 use gemma::{Graph, Interfaces};
 use names::Name;
-use plate::{Plate, Stroke};
+use panel::{Panel, Stroke};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, HashMap};
@@ -13,8 +13,8 @@ use worker::{Previews, Snapshot, Worker};
 mod fit;
 #[path = "../../../src/editor/names.rs"]
 mod names;
-#[path = "../../../src/editor/plate.rs"]
-mod plate;
+#[path = "../../../src/editor/panel.rs"]
+mod panel;
 
 mod controls {
     pub struct Target {
@@ -90,22 +90,22 @@ mod worker {
     }
 }
 
-pub struct Panel {
-    plate: Plate,
+pub struct PanelView {
+    panel: Panel,
     across: Option<f32>,
 }
 
-impl Panel {
-    pub fn of(plate: Value, across: Option<f32>, graph: &Graph) -> Result<Self, String> {
-        let mut plate: Plate = serde_json::from_value(plate).map_err(|error| error.to_string())?;
-        plate.validate()?;
-        plate.keep(|id| graph.nodes.iter().any(|node| node.id == id));
-        Ok(Self { plate, across })
+impl PanelView {
+    pub fn of(panel: Value, across: Option<f32>, graph: &Graph) -> Result<Self, String> {
+        let mut panel: Panel = serde_json::from_value(panel).map_err(|error| error.to_string())?;
+        panel.validate()?;
+        panel.keep(|id| graph.nodes.iter().any(|node| node.id == id));
+        Ok(Self { panel, across })
     }
 
     pub fn asks(&self) -> Value {
         let mut asks = BTreeMap::<&str, Vec<_>>::new();
-        for control in self.plate.controls() {
+        for control in self.panel.controls() {
             let ask = json!({"key": control.key, "room": fit::room(control.cell.w)});
             asks.entry(&control.node).or_default().push(ask);
         }
@@ -113,7 +113,7 @@ impl Panel {
     }
 
     pub fn seen(&self) -> impl Iterator<Item = &String> {
-        self.plate.controls().map(|control| &control.node)
+        self.panel.controls().map(|control| &control.node)
     }
 
     pub fn told(
@@ -139,14 +139,14 @@ impl Panel {
             let layout = layout::piece(spec, &faces[at].widget, room);
             Some((at, spec, &faces[at].widget, layout))
         };
-        let [width, _] = self.plate.size();
+        let [width, _] = self.panel.size();
         let flow = self
             .across
             .filter(|across| across / width < fit::LEAST_SMALL);
-        let plate = match flow.map(fit::columns) {
-            None => self.plate.clone(),
+        let panel = match flow.map(fit::columns) {
+            None => self.panel.clone(),
             Some(columns) => {
-                let wide = self.plate.controls().filter(|control| control.cell.w > 2);
+                let wide = self.panel.controls().filter(|control| control.cell.w > 2);
                 let tall = wide.map(|control| {
                     let laid = laid(&control.node, &control.key, control.cell.w);
                     laid.map_or(control.cell.h.div_ceil(2), |(.., layout)| {
@@ -154,19 +154,19 @@ impl Panel {
                     })
                 });
                 let tall: Vec<_> = tall.take_while(|_| columns < 2).collect();
-                self.plate.flowed(columns, &tall)
+                self.panel.flowed(columns, &tall)
             }
         };
-        let targets = plate.controls().map(|control| Target {
+        let targets = panel.controls().map(|control| Target {
             node: control.node.clone(),
             key: control.key.clone(),
         });
         let targets: Vec<_> = targets.collect();
-        let given: Vec<_> = plate
+        let given: Vec<_> = panel
             .controls()
             .map(|control| control.name.clone())
             .collect();
-        let pieces = plate.controls().map(|control| {
+        let pieces = panel.controls().map(|control| {
             let ([x, y], [wide, high]) = (control.cell.spot(), control.cell.extent());
             let made = laid(&control.node, &control.key, control.cell.w);
             let made = made.map(|(at, spec, widget, layout)| {
@@ -182,7 +182,7 @@ impl Panel {
             })
         });
         let pieces: Vec<_> = pieces.collect();
-        let titled = plate.zones.iter().enumerate().flat_map(|(zone, own)| {
+        let titled = panel.zones.iter().enumerate().flat_map(|(zone, own)| {
             let name = own.name.as_deref().unwrap_or_default();
             own.titles.iter().map(move |cell| {
                 let ([x, y], [wide, high]) = (cell.spot(), cell.extent());
@@ -191,7 +191,7 @@ impl Panel {
         });
         let titled: Vec<_> = titled.collect();
         let mut lines = String::new();
-        for line in plate.lines() {
+        for line in panel.lines() {
             let points: &[[f32; 2]] = match &line {
                 Stroke::Line(from, to) => &[*from, *to],
                 Stroke::Bend(from, bend, to) => &[*from, *bend, *to],
@@ -221,7 +221,7 @@ impl Panel {
             });
         let names = names::told_apart(names.collect());
         Ok(json!({
-            "size": plate.size(), "lines": lines, "titles": titled,
+            "size": panel.size(), "lines": lines, "titles": titled,
             "pieces": pieces, "names": names,
             "print": [fit::NAME_TOP, fit::NAME_HIGH, fit::NAME],
         }))

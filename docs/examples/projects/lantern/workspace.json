@@ -56,7 +56,7 @@
       "lantern/out": [2020, 0]
     },
     "placed": { "lantern": [460, 420] },
-    "plate": {
+    "panel": {
       "zones": [
         {
           "titles": [],

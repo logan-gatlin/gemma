@@ -9,7 +9,7 @@ fn ms(n: u64) -> Duration {
 
 const SUM: &str = "export default {
     inputs: { in: variadic(number()) }, outputs: { total: number() },
-    execute: ({ inputs }) => ({ total: Object.values(inputs).reduce((a, b) => a + (b ?? 0), 0) }),
+    execute: ({ inputs }) => ({ total: inputs.in.reduce((a, b) => a + (b ?? 0), 0) }),
 }";
 const LOUD: &str = "export default {
     inputs: { text: string() }, outputs: { text: string() },

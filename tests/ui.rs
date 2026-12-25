@@ -2040,7 +2040,7 @@ async fn a_card_holds_any_number_of_jacks_on_one_widget() {
             r#"
         export default {
           inputs: { list: variadic(number()) },
-          display: ({ ports }) => [Object.keys(ports).reduce((part, input) => ui.ports(part, { input }), ui.field(gp.text("Bank")))],
+          display: ({ ports }) => [ports.list.reduce((part, { name }) => ui.ports(part, { input: name }), ui.field(gp.text("Bank")))],
         }
     "#,
         )

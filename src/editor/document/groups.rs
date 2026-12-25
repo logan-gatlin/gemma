@@ -50,10 +50,10 @@ fn is_row(spec: &Interface, input: &str) -> bool {
 
 pub(super) fn new_port(
     graph: &mut Graph,
-    panel: &str,
+    end: &str,
     wish: Option<&str>,
 ) -> Result<Endpoint, String> {
-    let (group, inlet) = panel_of(graph, panel).ok_or(GROUP_GONE)?;
+    let (group, inlet) = end_of(graph, end).ok_or(GROUP_GONE)?;
     let (names, usual) = if inlet {
         (&mut group.inputs, "Input")
     } else {
@@ -62,13 +62,13 @@ pub(super) fn new_port(
     let mut taken = Names(std::mem::take(names));
     let name = taken.add(wish.unwrap_or(usual));
     *names = taken.0;
-    Ok(port(panel, &name))
+    Ok(port(end, &name))
 }
 
-fn panel_of<'a>(graph: &'a mut Graph, panel: &str) -> Option<(&'a mut NodeGroup, bool)> {
+fn end_of<'a>(graph: &'a mut Graph, end: &str) -> Option<(&'a mut NodeGroup, bool)> {
     graph.groups.iter_mut().find_map(|group| {
-        let inlet = group.inlet() == panel;
-        (inlet || group.outlet() == panel).then_some((group, inlet))
+        let inlet = group.inlet() == end;
+        (inlet || group.outlet() == end).then_some((group, inlet))
     })
 }
 
@@ -240,9 +240,9 @@ impl Document {
         self.commit(graph)
     }
 
-    pub fn add_port(&mut self, panel: &str) -> Result<Endpoint, Refusal> {
+    pub fn add_port(&mut self, end: &str) -> Result<Endpoint, Refusal> {
         let mut graph = self.graph.clone();
-        let port = new_port(&mut graph, panel, None)?;
+        let port = new_port(&mut graph, end, None)?;
         self.commit(graph)?;
         Ok(port)
     }
@@ -280,7 +280,7 @@ impl Document {
 
     pub fn rename_port(&mut self, old: &Endpoint, name: &str) -> Result<(), Refusal> {
         let mut graph = self.graph.clone();
-        let (group, inlet) = panel_of(&mut graph, &old.node).ok_or(GROUP_GONE)?;
+        let (group, inlet) = end_of(&mut graph, &old.node).ok_or(GROUP_GONE)?;
         let id = group.id.clone();
         let names = if inlet {
             &mut group.inputs
@@ -317,7 +317,7 @@ impl Document {
 
     pub fn remove_port(&mut self, port: &Endpoint) -> Result<(), Refusal> {
         let mut graph = self.graph.clone();
-        let (group, inlet) = panel_of(&mut graph, &port.node).ok_or(GROUP_GONE)?;
+        let (group, inlet) = end_of(&mut graph, &port.node).ok_or(GROUP_GONE)?;
         let id = group.id.clone();
         let names = if inlet {
             &mut group.inputs
@@ -568,7 +568,7 @@ mod tests {
         doc.add_port(&outlet).unwrap();
         assert_eq!(names(&doc), ["Color, Color 2, Input", "Mixed, Output"]);
 
-        let free = |panel: &str| port(panel, NEW_PORT);
+        let free = |end: &str| port(end, NEW_PORT);
         doc.connect(free(&inlet), port("mix-3", "color")).unwrap();
         doc.connect(port("mix-3", "mixed"), free(&outlet)).unwrap();
         doc.connect(free(&inlet), free(&outlet)).unwrap();

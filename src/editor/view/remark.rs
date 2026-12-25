@@ -210,7 +210,7 @@ impl Editor {
     }
 
     pub(super) fn popup_note(&self, cx: &mut Context<Self>) -> Option<Div> {
-        self.note(cx).filter(|_| !self.panel_open())
+        self.note(cx).filter(|_| !self.has_opened())
     }
 
     pub(super) fn remark(
@@ -219,7 +219,7 @@ impl Editor {
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         let remark = self.remark.as_ref()?;
-        if self.popup.is_some() && !self.panel_open() {
+        if self.popup.is_some() && !self.has_opened() {
             return None;
         }
         let text = self.note(cx)?;
@@ -235,7 +235,7 @@ impl Editor {
             let below = (at.y + px(16.)).max(px(BAR + 8.));
             (point(at.x + px(12.), below), gpui::Anchor::TopLeft)
         });
-        let place = self.panel_place(view).map(beside).or(free);
+        let place = self.popup_place(view).map(beside).or(free);
         let lasts = remark.note.trashed.is_some();
         Some(match place.filter(|_| !lasts) {
             Some((at, corner)) => gpui::anchored()

@@ -40,14 +40,14 @@ async function draws() {
 }
 
 const call = async (name, ...given) => calls[name](...given);
-async function draw({ nodes, cables = [], files, time = 0, pairs, tries, rows, leads, positions, groups = [], channels, plate, across }) {
+async function draw({ nodes, cables = [], files, time = 0, pairs, tries, rows, leads, positions, groups = [], channels, panel, across }) {
   if (leads) return leads.map(given => calls.lead(given));
   if (tries) return tried(call, tries.kind, tries.source, tries.given);
   if (pairs) {
     const found = await shapes(call, pairs.flat());
     return Promise.all(pairs.map((_, i) => matched(call, found[2 * i], found[2 * i + 1])));
   }
-  const desk = new Desk(call, { nodes, cables, files, groups, channels, plate });
+  const desk = new Desk(call, { nodes, cables, files, groups, channels, panel });
   if (!await desk.open()) return { faults: desk.faults };
   desk.time = time;
   const notes = rows && await walked(call, desk, rows);
@@ -63,13 +63,13 @@ async function draw({ nodes, cables = [], files, time = 0, pairs, tries, rows, l
     pictures[name] ??= png(print).toString("base64");
     return "prints/" + name;
   };
-  if (plate) {
+  if (panel) {
     const drawn = async () => {
       const paint = painter({ measure, cap, parts: desk.parts, prints: desk.prints, stills });
-      return html(paint.board(desk.board, desk));
+      return html(paint.panel(desk.panelView, desk));
     };
     const far = await drawn();
-    await desk.mount(plate, across);
+    await desk.mount(panel, across);
     await desk.play();
     const told = { far, close: await drawn(), pictures, strange: desk.strange };
     await desk.close();

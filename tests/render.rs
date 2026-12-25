@@ -85,7 +85,7 @@ const STAGE: &str = "
         inputs: { mesh: variadic(Surface), place: variadic(transform(3)) },
         outputs: { objects: array(objectShape) },
         execute: ({ inputs, config: { colors } }) => ({ objects: colors.map((color, i) =>
-            ({ geometry: painted(inputs['mesh' + i], color), placement: inputs['place' + i] })) }),
+            ({ geometry: painted(inputs.mesh[i], color), placement: inputs.place[i] })) }),
     };";
 const LIGHTS: &str = "
     import { lightFrom, lightShape } from 'ROOT/libraries/scene/shapes.js';

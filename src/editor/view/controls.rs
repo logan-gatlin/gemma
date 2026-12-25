@@ -391,7 +391,7 @@ impl Editor {
             MouseButton::Right,
             cx.listener(move |this, e: &MouseDownEvent, window, cx| {
                 let busy = this.wire_source.is_some() || this.drag.is_some();
-                let plain = busy || this.authoring.editing() || this.plated();
+                let plain = busy || this.authoring.editing() || this.panel_up();
                 if plain || window.default_prevented() {
                     return;
                 }
@@ -562,7 +562,7 @@ impl Editor {
             MouseButton::Left,
             cx.listener(move |this, e: &MouseDownEvent, _, cx| {
                 cx.stop_propagation();
-                if !this.plated() {
+                if !this.panel_up() {
                     this.selected_wire = None;
                     this.select_card(&id, e.modifiers.shift);
                     cx.notify();

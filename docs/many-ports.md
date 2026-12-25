@@ -22,29 +22,27 @@ A group of inputs that all take the same kind and grow when somebody plugs a cab
 
 `value`, `words` and `role` are the same as for [`input`](ports.md#input-kind-value-words-role), and they count for every input of the group.
 
-The group is called `term`. Its inputs are called `term0`, `term1`, `term2` and so on. `execute` finds them in `inputs` under these names, from top to bottom.
+The group is called `term`. Its inputs are called `term0`, `term1`, `term2` and so on. `execute` finds their values in `inputs.term`, as a list from top to bottom.
 
 ```js nodes/sum#execute
 ```
 
-A click on the "+" adds an input without a cable, and a click on its port takes it away again. When a cable is pulled out, its input goes away, unless it was added with a click. The other inputs keep their names, so after a while there can be a `term0` and a `term2` without a `term1`. For this reason the node goes through `Object.values(inputs)` and does not count.
-
-The name of a group must not end with a digit.
+A click on the "+" adds an input without a cable, and a click on its port takes it away again. When a cable is pulled out, its input goes away, unless it was added with a click. The other inputs keep their names, so after a while there can be a `term0` and a `term2` without a `term1`. The list has no gap there. It is simply shorter.
 
 ```js nodes/sum#display
 ```
 
-`display` gets the inputs in `ports`, also from top to bottom. `instruments.addInput("term")` is the place with the "+". Without a `display`, Gemma puts all of this on the face by itself.
+`display` gets the inputs in `ports.term`, also as a list from top to bottom. Each of them has a `name`, and `ui.ports` needs it to put the port in its place. `instruments.addInput("term")` is the place with the "+". Without a `display`, Gemma puts all of this on the face by itself.
 
-### numbered(ports, name)
+### names
 
-The names of all inputs of a group, from top to bottom.
+The names of the inputs of every group. `names.term` is `["term0", "term2"]` when these two are there, in the same order as `inputs.term`.
 
 ```js
-const terms = numbered(inputs, "term");
+const wired = inputs.term.filter((_, i) => connected.includes(names.term[i]));
 ```
 
-It helps when a node has a group and other inputs beside it.
+`execute`, `preview`, `outputs` and the `actions` get it. [`connected`](execute.md) and [`forward`](execute.md) go by such a name, and so do settings that belong to one input.
 
 ## Values that are typed on the face
 
@@ -90,11 +88,12 @@ This node takes a list of anything and gives the first item. What kind does the 
 ```js nodes/first#outputs
 ```
 
-The function gets three things.
+The function gets four things.
 
 - `config`, the settings.
 - `connected`, the names of the inputs that have a cable.
-- `shapes`, the kind of every input. For an input with a cable it is the kind that really comes. For an input without a cable it is the kind from `inputs`.
+- `shapes`, the kind of every input. For an input with a cable it is the kind that really comes. For an input without a cable it is the kind from `inputs`. A group has a list of kinds.
+- [`names`](#names), the names of the inputs in every group.
 
 `itemOf(shapes.list)` is the kind of one item. So a list of texts gives a text, and a list of colors gives a color. The next node knows what it gets, and Gemma can refuse a cable that does not fit.
 

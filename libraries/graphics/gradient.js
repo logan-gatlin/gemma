@@ -64,8 +64,8 @@ export default {
   config: { shape: "Linear", stops: {} },
   validate: { shape: choice(...shapes), stops: stopsRule },
   labels: ({ config }) => ({ inputs: { color: config.shape === "Corners" ? i => corners[i] ?? "Not used" : "Color" } }),
-  execute({ inputs, config: { shape, stops } }) {
-    const shade = ramp(inputs, stops), size = pixels(inputs.size), { position, rotation, scale } = inputs;
+  execute({ inputs, names, config: { shape, stops } }) {
+    const shade = ramp(inputs.color, names.color, stops), size = pixels(inputs.size), { position, rotation, scale } = inputs;
     if (!shade || !size || shape !== "Corners" && [position, rotation, scale].includes(null)) return null;
     const colors = inked(shade.colors), way = wayOf(rotation ?? 0);
     const given = shape === "Corners" ? { colors: corners.map((_, i) => colors[i % colors.length]) }
@@ -78,8 +78,8 @@ export default {
       return position && extent ? shifted(event, extent) : {};
     },
     pull(event) {
-      const { config, start: { shape, stops: kept }, inputs, connected, data: { i }, dx, dy, moved, settled, turned } = event, { position, rotation, scale } = inputs;
-      const size = pixels(inputs.size), shade = ramp(inputs, kept);
+      const { config, start: { shape, stops: kept }, inputs, names, connected, data: { i }, dx, dy, moved, settled, turned } = event, { position, rotation, scale } = inputs;
+      const size = pixels(inputs.size), shade = ramp(inputs.color, names.color, kept);
       if (!size || !(i < shade?.stops.length) || !dx && !dy || [position, rotation, scale].includes(null)) return {};
       const { used, stops } = shade, last = stops.length - 1, { unit, way, long, middle, spots } = stage(size, shape, inputs, stops), round = shape === "Angular";
       const [x, y] = minus(within(spots[i]), middle), angle = round && atan2(x + dx, y + dy) - atan2(x, y), spin = (angle - 2 * PI * Math.round(angle / 2 / PI)) * arm;
@@ -102,8 +102,7 @@ export default {
   },
   display(context) {
     const { ports, outputs, config: { shape, stops } } = context, image = outputs.image, extent = pixels(instruments.sample(context, "size"));
-    const values = Object.fromEntries(Object.keys(ports).map(name => [name, ports[name].value]));
-    const now = Object.fromEntries(keys.map(key => [key, instruments.sample(context, key)])), shade = ramp(values, stops);
+    const now = Object.fromEntries(keys.map(key => [key, instruments.sample(context, key)])), shade = ramp(ports.color.map(({ value }) => value), ports.color.map(({ name }) => name), stops);
     const shown = extent && shade && (shape === "Corners" || !keys.some(key => now[key] === null));
     const held = shown && shape !== "Corners" && shade.stops.length > 1 && stage(extent, shape, now, shade.stops), last = held && held.spots.length - 1;
     const [placed, turned, scaled] = keys.map(key => ports[key].connected), tied = { Linear: turned && scaled, Radial: scaled, Angular: turned }[shape];

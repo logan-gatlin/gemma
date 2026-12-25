@@ -1,13 +1,9 @@
 import { any, boolean, gp, input, instruments, literal, number, output, ui, union, variadic } from "@gemma/core";
 
-const isCase = name => name.startsWith("case");
-const rows = ports => Object.keys(ports).filter(isCase);
-
-function selected(names, latched, wired, read) {
-  if (!wired) return names.includes(latched) ? latched : names.find(name => read(name) != null);
-  const index = read("index");
+function selected(cases, names, latched, wired, index) {
+  if (!wired) return names.includes(latched) ? names.indexOf(latched) : cases.findIndex(value => value !== null);
   const n = typeof index === "boolean" ? Number(index) : index;
-  return Number.isSafeInteger(n) && n >= 0 ? names[n] : undefined;
+  return Number.isSafeInteger(n) && n >= 0 && n < names.length ? n : -1;
 }
 
 const pitch = instruments.jack, window = 96, track = 52, rod = 32, row = i => (i + 1.5) * pitch;
@@ -39,18 +35,18 @@ const header = ({ connected, value }, position) => ui.fixed(window, pitch, instr
   p.number(number, { x: 8, width: window - 16, size: 15 });
 }));
 
-const rail = (names, position, locked, latched) => instruments.face(track, (names.length + 1) * pitch, p => {
-  const bottom = row(names.length - 1), tap = row((names.length - 1) / 2), paint = "#626c6f", auto = !locked && !latched;
+const rail = (count, position, locked, latched) => instruments.face(track, (count + 1) * pitch, p => {
+  const bottom = row(count - 1), tap = row((count - 1) / 2), paint = "#626c6f", auto = !locked && !latched;
   (locked ? ["By", "Index"] : ["First", "filled"]).forEach((word, i) => p.text(word, rod, 9 + 11 * i, locked ? "#167863" : auto ? instruments.ink : paint, 11));
   if (auto) p.line(rod - 13, 24, rod + 13, 24, instruments.amber, 2);
   p.line(rod, tap, track, tap, paint, 3);
   p.line(rod, pitch, rod, bottom, "#edf0ed", 8);
   p.line(rod, pitch - 1, rod, bottom - 1, "#515a5e", 7);
   p.line(rod, pitch, rod, bottom, "#252d2e", 4);
-  names.forEach((_, i) => {
+  for (let i = 0; i < count; i++) {
     p.line(0, row(i), 10, row(i), paint, 2.6);
     post(p, 10, row(i), 4);
-  });
+  }
   const y = Math.min(bottom, instruments.travel("contact", position < 0 ? pitch : row(position)));
   if (y > pitch) blade(p, y);
   if (locked) p.handle(rod - 11, y - 9, 22, 18, 5, true);
@@ -80,32 +76,31 @@ export default {
     case: variadic(any(), null, "A picture, number or anything else that the switch can let through.", { min: 2 }),
   },
   labels: { inputs: { case: i => String(i) } },
-  outputs({ shapes, connected }) {
-    const cases = rows(shapes).filter(key => connected.includes(key)).map(key => shapes[key]);
+  outputs({ shapes, names, connected }) {
+    const cases = shapes.case.filter((_, i) => connected.includes(names.case[i]));
     return { selected: output(cases.length > 1 ? union(...cases) : cases[0] ?? literal(null), "The value that was chosen.") };
   },
-  execute({ config, inputs, connected, forward }) {
-    const name = selected(rows(inputs), config.index, connected.includes("index"), key => inputs[key]);
-    return name == null ? null : { selected: forward(name) };
+  execute({ config, inputs, names, connected, forward }) {
+    const at = selected(inputs.case, names.case, config.index, connected.includes("index"), inputs.index);
+    return at < 0 ? null : { selected: forward(names.case[at]) };
   },
   actions: {
-    slide({ inputNames, y }) {
-      const names = inputNames.filter(isCase);
-      return { index: names[Math.min(names.length, Math.floor(y / pitch)) - 1] ?? null };
+    slide({ names, y }) {
+      return { index: names.case[Math.min(names.case.length, Math.floor(y / pitch)) - 1] ?? null };
     },
   },
   display(context) {
-    const { config, ports } = context, names = rows(ports), locked = ports.index.connected;
-    const active = selected(names, config.index, locked, name => ports[name].value), position = names.indexOf(active);
-    const slider = rail(names, position, locked, names.includes(config.index));
+    const { config, ports } = context, cases = ports.case, names = cases.map(({ name }) => name), locked = ports.index.connected;
+    const position = selected(cases.map(({ value }) => value), names, config.index, locked, ports.index.value);
+    const slider = rail(cases.length, position, locked, names.includes(config.index));
     return [
       ui.row([
         ui.column([
           ui.ports(header(ports.index, position), { input: "index" }),
-          ...names.map(name => ui.ports(pane(pitch, pitch / 2, ports[name].value, ports[name].shape, name === active), { input: name })),
+          ...cases.map(({ name, value, shape }, i) => ui.ports(pane(pitch, pitch / 2, value, shape, i === position), { input: name })),
         ], { gap: "joined" }),
-        ui.fixed(track, (names.length + 1) * pitch, slider.cursor("ns-resize").onDrag(!locked && ui.action("slide"))),
-        ui.ports(pane(2 * pitch, 1.5 * pitch, context.outputs.selected, ports[active]?.shape), { output: "selected", at: 0.75 }),
+        ui.fixed(track, (cases.length + 1) * pitch, slider.cursor("ns-resize").onDrag(!locked && ui.action("slide"))),
+        ui.ports(pane(2 * pitch, 1.5 * pitch, context.outputs.selected, cases[position]?.shape), { output: "selected", at: 0.75 }),
       ], { gap: "joined", align: "center" }),
       instruments.addInput("case"),
     ];

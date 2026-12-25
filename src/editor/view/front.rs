@@ -29,7 +29,7 @@ pub struct Front {
 
 impl Act {
     pub fn window(&self) -> gpui::Size<Pixels> {
-        plate::window(&self.plate, 0.)
+        panel::window(&self.panel, 0.)
     }
 }
 
@@ -205,7 +205,8 @@ impl Render for Front {
         }
         let head = if bar { BAR } else { 0. };
         headed(bar, cx);
-        self.editor.update(cx, |editor, _| editor.slab.below(head));
+        self.editor
+            .update(cx, |editor, _| editor.panel_view.below(head));
         front
             .child(Self::fingers(cx))
             .child(self.editor.clone())

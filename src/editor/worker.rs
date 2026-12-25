@@ -44,7 +44,7 @@ use super::{
     plan::Tracked,
     playback::{Command, Playback, Status},
     sources::{Code, Paths, Sources},
-    stash::{Cast, Fit, Fitted, Goal, Note, Saved},
+    stash::{Cast, Fit, Fitted, Goal, Note, Saved, ends},
     surface::Drawing,
     trace,
     windows::Windows,
@@ -300,6 +300,8 @@ struct FrameRequest {
     later: Vec<String>,
 }
 
+type Ends = Vec<Option<gemma::Interface>>;
+
 enum Job {
     Take(Box<Turn>),
     StartAhead(mpsc::Receiver<ahead::Request>),
@@ -313,6 +315,7 @@ enum Job {
     Picture(Vec<String>, mpsc::Sender<Option<gemma::Picture>>),
     Ask(Box<dyn FnOnce(&mut LiveGraph) + Send>),
     Cast(Arc<Saved>, mpsc::Sender<Box<Cast>>),
+    Ends(Vec<Arc<Saved>>, mpsc::Sender<Ends>),
     Check(Target, String, mpsc::Sender<Verdict>),
     News,
     Windows,
@@ -405,7 +408,6 @@ pub enum Reply {
         first_run: bool,
         note: Option<Note>,
         warning: Option<String>,
-        packages: Option<String>,
         library: Library,
         snapshot: Snapshot,
         interrupt: gemma::Interrupt,
@@ -431,10 +433,10 @@ fn preview(
     inspect: Option<Endpoint>,
     playhead: Option<Duration>,
 ) -> impl FnOnce(&mut Painter) -> Result<Previews, String> + Send + use<> {
-    let (windows, held, panel) = (
+    let (windows, held, popup) = (
         doc.windows.shown(),
         doc.held.clone(),
-        serde_json::json!(doc.panel),
+        serde_json::json!(doc.popup),
     );
     let faces = doc.faces.clone();
     let pending = doc
@@ -444,7 +446,7 @@ fn preview(
         painter.presenter.motion = super::motion::enabled();
         painter.presenter.windows = windows;
         painter.presenter.held = held;
-        painter.presenter.panel = panel;
+        painter.presenter.popup = popup;
         painter.presenter.faces = faces;
         let frame = pending(&mut painter.presenter).map_err(|e| e.to_string())?;
         Ok(Previews {
@@ -605,8 +607,8 @@ fn evaluate(doc: &mut Document, catalog: &mut Catalog, edit: Edit) -> Reply {
             .map(|id| edited.added = Some((id, p))),
         Edit::Ungroup(id) => doc.ungroup(&id),
         Edit::RenameGroup(id, name) => doc.rename_group(&id, &name),
-        Edit::AddPort(panel) => doc
-            .add_port(&panel)
+        Edit::AddPort(end) => doc
+            .add_port(&end)
             .map(|new| edited.port = Some(Box::new(new))),
         Edit::RenamePort(port, name) => doc.rename_port(&port, &name),
         Edit::RemovePort(port) => doc.remove_port(&port),
@@ -723,7 +725,6 @@ struct Opened {
     workspace: Result<Layout, String>,
     first_run: bool,
     warning: Option<String>,
-    packages: Option<String>,
 }
 
 fn fresh(
@@ -752,7 +753,6 @@ fn open(
     stage: Option<Stage>,
     show: impl Fn(Kinds),
 ) -> Result<Opened, Box<dyn std::error::Error>> {
-    let restored = gemma::Project::restore(&paths.root);
     let ((mut doc, mut catalog), files, warning) = match stage {
         Some((doc, catalog)) => {
             let files = catalog.sources.clone();
@@ -760,7 +760,6 @@ fn open(
         }
         None => fresh(paths, show)?,
     };
-    let restored = restored.or_else(|error| files.project.trouble().map(drop).ok_or(error));
     let saved = revision.parse();
     let first_run = matches!(saved, Ok(None));
     let workspace = saved.and_then(|saved| {
@@ -778,7 +777,6 @@ fn open(
         workspace,
         first_run,
         warning,
-        packages: restored.err(),
     })
 }
 
@@ -811,7 +809,6 @@ fn run(
         workspace,
         first_run,
         warning,
-        packages,
     } = open(&turn.paths, &turn.revision, stage, show)?;
     let Turn {
         paths,
@@ -828,7 +825,6 @@ fn run(
         workspace,
         note: doc.note.take(),
         warning,
-        packages,
         library: catalog.entries.clone(),
         snapshot: Snapshot::new(&doc, &catalog),
         interrupt: doc.live.interrupt_handle(),
@@ -1217,6 +1213,7 @@ fn serve(
             | Job::Picture(..)
             | Job::Ask(_)
             | Job::Cast(..)
+            | Job::Ends(..)
             | Job::Check(..)
             | Job::News
             | Job::Windows
@@ -1262,11 +1259,15 @@ fn serve(
                 let _ = cast.send(Box::new(found));
             }
             continue;
+        } else if let Job::Ends(all, told) = job {
+            let ends = all.iter().map(|saved| ends(saved, &mut doc, &catalog));
+            let _ = told.send(ends.collect());
+            continue;
         } else if let Job::Hold(node) = job {
             doc.held = node;
             continue;
-        } else if let Job::Unfold(panel) = job {
-            doc.panel = panel;
+        } else if let Job::Unfold(popup) = job {
+            doc.popup = popup;
             continue;
         } else if let Job::Sleep = job {
             tired = true;
@@ -1372,12 +1373,12 @@ fn serve(
         } else if let Job::Reload(checks) = job {
             match paths.read_again(&catalog.sources) {
                 Err(error) => Reply::ReloadStatus(Some(error)),
-                Ok(files) if files.runs_like(&catalog.sources) => {
+                Ok(files) if !checks.anew && files.runs_like(&catalog.sources) => {
                     files.fits();
                     catalog.sources = files;
                     Reply::ReloadStatus(None)
                 }
-                Ok(files) if files.needs_restart(&catalog.sources) => {
+                Ok(files) if checks.anew || files.needs_restart(&catalog.sources) => {
                     let restart = Restart {
                         catalog: catalog.clone(),
                         graph: doc.loose.whole(&doc.graph).into_owned(),
@@ -1618,7 +1619,7 @@ pub struct Worker {
     stale_preview: bool,
     passing: bool,
     hand: Option<String>,
-    panel: Option<Target>,
+    popup: Option<Target>,
     needs_layout: bool,
     commanded: Option<bool>,
     touched: Option<HashSet<String>>,
@@ -1635,6 +1636,7 @@ pub struct Worker {
     pub rooms: Rooms,
     pub later: Vec<String>,
     dirty: Option<Checks>,
+    installing: bool,
     moved: Option<(PathBuf, PathBuf)>,
     fell: Option<(Instant, String)>,
     watch: mpsc::Sender<()>,
@@ -1759,7 +1761,7 @@ impl Worker {
                 stale_preview: false,
                 passing: false,
                 hand: None,
-                panel: None,
+                popup: None,
                 needs_layout: true,
                 commanded: None,
                 touched: None,
@@ -1782,6 +1784,7 @@ impl Worker {
                 rooms: None,
                 later: vec![],
                 dirty: None,
+                installing: false,
                 moved: None,
                 fell: None,
                 watch,
@@ -1866,6 +1869,9 @@ impl Worker {
             ))
         };
         let missing = || {
+            if self.installing {
+                return None;
+            }
             let names = gemma::words::list(project.missing.iter().cloned(), 5)?;
             let mut notice = Notice::new(
                 "Packages missing",
@@ -2350,14 +2356,14 @@ impl Worker {
         });
     }
 
-    pub fn unfold(&mut self, panel: Option<Target>) {
-        if self.panel == panel {
+    pub fn unfold(&mut self, popup: Option<Target>) {
+        if self.popup == popup {
             return;
         }
-        self.panel.clone_from(&panel);
+        self.popup.clone_from(&popup);
         self.idle_frame = None;
-        let _ = self.jobs.send(Job::Unfold(panel.clone()));
-        if let Some(Target { node, .. }) = panel {
+        let _ = self.jobs.send(Job::Unfold(popup.clone()));
+        if let Some(Target { node, .. }) = popup {
             self.lead_settings(&node, &gemma::Values::default(), true);
         }
     }
@@ -2525,6 +2531,12 @@ impl Worker {
         answer
     }
 
+    pub fn ends(&self, all: Vec<Arc<Saved>>) -> mpsc::Receiver<Ends> {
+        let (told, answer) = mpsc::channel();
+        let _ = self.jobs.send(Job::Ends(all, told));
+        answer
+    }
+
     pub fn checker(&self, target: Target) -> impl Fn(String) -> mpsc::Receiver<Verdict> + 'static {
         let jobs = Arc::downgrade(&self.jobs);
         move |text| {
@@ -2578,7 +2590,8 @@ impl Worker {
         if matches!(reply, Reply::Nudge) {
             return Ok(());
         }
-        if let Reply::SourcesChanged(checks) = reply {
+        if let Reply::SourcesChanged(mut checks) = reply {
+            checks.anew |= self.dirty.as_ref().is_some_and(|dirty| dirty.anew);
             self.dirty = (!self.away()).then_some(checks);
             return Ok(());
         }
@@ -2640,7 +2653,6 @@ impl Worker {
                 controls,
                 workspace,
                 warning,
-                packages,
                 library,
                 snapshot,
                 interrupt,
@@ -2663,12 +2675,12 @@ impl Worker {
                 }
                 self.library = library;
                 self.reload_error = warning;
-                self.package_message = packages.map(Err);
                 if workspace.is_ok() {
                     self.file.iter_mut().for_each(file::File::restored);
                 }
                 self.workspace_error = workspace.err();
                 self.reconcile_config();
+                self.install();
             }
             Reply::Edited(Edited {
                 package,
@@ -2709,7 +2721,7 @@ impl Worker {
                 if let Some(next) = replacement {
                     self.jobs = next.jobs;
                     self.interrupt = Some(next.interrupt);
-                    self.panel = None;
+                    self.popup = None;
                 }
                 if let Some(library) = library {
                     self.library = library;
@@ -4127,11 +4139,8 @@ mod tests {
         worker.receive(next(&mut events).await).unwrap();
         let wires = worker.snapshot.graph.connections.clone();
         for (source, value) in [
-            (Some(wires[0].from.clone()), Some("[1, 0.35, 0.25]")),
-            (
-                Some(wires[1].from.clone()),
-                Some("[0.19999999999999996, 0.6, 1]"),
-            ),
+            (Some(wires[0].from.clone()), Some("1, 0.35, 0.25")),
+            (Some(wires[1].from.clone()), Some("0.2, 0.6, 1")),
             (None, None),
         ] {
             loop {

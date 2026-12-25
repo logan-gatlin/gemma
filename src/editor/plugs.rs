@@ -186,12 +186,13 @@ impl Want {
             return false;
         };
         let bare = |shape: &Shape| matches!(core(shape), Shape::Number);
+        let more = |shape: &Shape| !bare(shape) && *core(shape) != Shape::Sound;
         let rich = |given: &Shape| {
             let kinds = members(given);
             kinds.into_iter().any(|kind| !bare(kind))
                 && !matches!(fit(wanted, given), None | Some(Fit::Bends | Fit::Each))
         };
-        members(wanted).into_iter().any(|shape| !bare(shape)) && !spec.outputs.values().any(rich)
+        members(wanted).into_iter().any(more) && !spec.outputs.values().any(rich)
     }
 
     pub fn takes(&self, given: &Shape) -> bool {

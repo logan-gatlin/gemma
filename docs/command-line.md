@@ -54,6 +54,8 @@ The files in the folder of the project go along, and so do pictures, films and s
 
 Some nodes download something large once, such as Track Hands. What this computer already has goes along. The command names the rest with its size, and the new program loads it at its first start.
 
+The new program unpacks itself into `~/.cache/gemma/shows` when it starts for the first time. There it takes about two and a half times its size. A copy that nobody has started for 30 days is deleted when another such program starts. If you want to see it again after that, start its file, and it unpacks itself again.
+
 ## Save a picture
 
 ```project projects/first

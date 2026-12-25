@@ -131,7 +131,9 @@ export default (api) => {
 
   const readerOf = list => isPacked(list) ? { columns: list.columns, read: list.layout.read } : { columns: list, read: at };
 
-  function sweeperOf(ports, shared, names, keeps, turns) {
+  function sweeperOf(ports, shared, names, groups, keeps, turns) {
+    const owned = new Set(Object.values(groups).flat()), own = name => `inputs[${JSON.stringify(name)}]`, row = (key, of) => `${JSON.stringify(key)}: ${of},`;
+    const whole = !owned.size ? "inputs" : `{ ${[...ports, ...shared].filter(name => !owned.has(name)).map(name => row(name, own(name))).join(" ")} ${Object.entries(groups).map(([key, members]) => row(key, `[${members.map(own)}]`)).join(" ")} }`;
     return new Function("execute", "context", "draft", "lists", "shared", "outs", "from", "count", "before", "placeOf", "again", "trail", "depth", "ids", "fault", "told", "recall", "keep", "chosen", "past", "carry", "rested", `
       ${all(ports, k => `const { columns: c${k}, layout: { read: read${k}, same: same${k} } } = lists[${k}], p${k} = before?.[${k}].columns;`)}
       ${all(shared, (k, name) => `const s${k} = shared[${name}];`)}
@@ -151,7 +153,8 @@ export default (api) => {
         if (value === undefined) {
           trail[depth] = ids === null ? i : ids[i];
           const inputs = { ${all(ports, (k, name) => `${name}: read${k}(c${k}, i),`)} ${all(shared, (k, name) => `${name}: s${k},`)} };
-          context.inputs = draft.inputs = inputs;
+          draft.inputs = inputs;
+          context.inputs = ${whole};
           ${keeps ? "const last = context.previous = draft.last = recall(place); draft.state = last === null ? null : last.state;" : ""}
           ${turns ? "draft.rest = false; draft.quiet = i !== chosen;" : ""}
           try {
@@ -328,7 +331,7 @@ export default (api) => {
           only.told = undefined;
         };
         const given = Object.fromEntries(shared.map(name => [name, hand(step.wants[name], inputs[name])]));
-        sweeper ??= sweeperOf(ports, shared, names, keeps, def.everyTick);
+        sweeper ??= sweeperOf(ports, shared, names, def.names, keeps, def.everyTick);
         const to = sweeper(def.execute, step.swift(clock, only), only, lists, given, outs, from, count, alike, placeOf, again, spot(depth, null), depth, ids, fault, tell, recall, keep, chosen, easy ? past : null, carry, old?.rests);
         if (!settle(def)) spoiled();
         if (only.point) draft.point = only.point;

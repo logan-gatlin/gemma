@@ -1,7 +1,7 @@
 use super::{
     art::Art,
     flower::{Drawn, Form, HUB, Nine, Pose, Stem, toward},
-    menu::{Choice, Choices, Item, Whose, printed},
+    menu::{Choice, Choices, Item, printed},
     palette::{
         CREAM, DROP_DARK, GREEN, HEART, INK, ORANGE, PINK, ROYAL, SIDE_WORD, SKY, SMALL_WORD,
         VIOLET, WORD, YELLOW,
@@ -298,9 +298,10 @@ impl Editor {
         for (level, form) in choices.levels_mut().zip(forms) {
             level.bloom.form = form;
         }
-        let wish = match choices.whose {
-            Whose::Text(_) => beside(&nine, choices.wish, view),
-            _ => choices.wish,
+        let wish = if choices.aside {
+            beside(&nine, choices.wish, view)
+        } else {
+            choices.wish
         };
         choices.center = settled(&nine, wish, view);
         let (mark, center, moved) = (choices.mark, choices.center, choices.moved);

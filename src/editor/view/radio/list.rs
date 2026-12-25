@@ -487,7 +487,7 @@ impl Editor {
             .into_any_element()
     }
 
-    pub(in crate::editor::view) fn channels_panel(
+    pub(in crate::editor::view) fn channels_slip(
         &self,
         list: &Channels,
         cx: &mut Context<Self>,

@@ -211,9 +211,8 @@ pub(super) fn busy_lamp(scale: f32) -> Div {
         )
 }
 
-pub(super) fn ring(share: f32, scale: f32) -> Div {
+fn dial(scale: f32, draw: impl Fn(Pos, f32, &mut Pen) + 'static) -> Div {
     let u = |n| px(n * scale);
-    let (width, height) = (2. * PORT_RADIUS, 20.);
     let dial = drawing(scale, move |bounds, scale, pen| {
         let middle = bounds.center();
         let disc = |radius: f32, color: Background| {
@@ -226,6 +225,17 @@ pub(super) fn ring(share: f32, scale: f32) -> Div {
         };
         pen.quad(disc(10., ramp(0x5f6567, 0xf4f5f3)));
         pen.quad(disc(8.9, rgb(0x12191b).into()));
+        draw(middle, scale, pen);
+    });
+    div()
+        .w(u(2. * PORT_RADIUS))
+        .h(u(20.))
+        .flex_none()
+        .child(dial.size_full())
+}
+
+pub(super) fn ring(share: f32, scale: f32) -> Div {
+    dial(scale, move |middle, scale, pen| {
         let steps = (share * 60.).ceil() as usize;
         let edge = |radius: f32| {
             let at = move |step: usize| {
@@ -243,12 +253,19 @@ pub(super) fn ring(share: f32, scale: f32) -> Div {
             Bounds::new(corner, size(px(2. * half), px(2. * half))),
             rgb(IVORY),
         ));
-    });
-    div()
-        .w(u(width))
-        .h(u(height))
-        .flex_none()
-        .child(dial.size_full())
+    })
+}
+
+pub(super) fn tick(scale: f32) -> Div {
+    dial(scale, |middle, scale, pen| {
+        let edge = |points: [(f32, f32); 3]| {
+            let points = points.map(|(x, y)| middle + pos(x, y) * scale);
+            points.into_iter().collect()
+        };
+        let upper = edge([(-4.7, -0.4), (-1.1, 1.7), (4.1, -4.1)]);
+        let lower = edge([(-3.7, 1.0), (-1.1, 4.2), (5.4, -2.9)]);
+        pen.ribbon([upper, lower], rgb(MINT));
+    })
 }
 
 pub(super) fn readout(scale: f32) -> Div {
@@ -343,8 +360,8 @@ mod tests {
         let (_, display) = live.template("corners").unwrap();
         assert!(display["error"].is_null(), "{display}");
         let number = |v: &Value| v.as_f64().unwrap() as f32;
-        let panel = &display["widgets"][0]["root"]["canvas"];
-        for layer in panel["commands"].as_array().unwrap() {
+        let canvas = &display["widgets"][0]["root"]["canvas"];
+        for layer in canvas["commands"].as_array().unwrap() {
             for axis in ["x", "y"] {
                 assert_eq!(
                     number(&layer[axis]) + number(&layer["radius"]),

@@ -41,7 +41,7 @@ pub struct Document {
     pub(super) looked: bool,
     pub(super) windows: Windows,
     pub(super) held: Option<String>,
-    pub(super) panel: Option<Target>,
+    pub(super) popup: Option<Target>,
     pub(super) faces: Arc<Value>,
 }
 
@@ -135,7 +135,7 @@ impl Document {
             looked: false,
             windows: Windows::default(),
             held: None,
-            panel: None,
+            popup: None,
             faces: Arc::default(),
         }
     }

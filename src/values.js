@@ -1,6 +1,6 @@
 export default (api) => {
   "use strict";
-  const { core: { inWords, literal, struct, tuple }, lists, explain, Retold, Refused, make, isSound, locate } = api;
+  const { core: { inWords, literal, plural, struct, tuple }, lists, explain, Retold, Refused, make, isSound, locate } = api;
   const { LONG } = lists;
 
   function fail(path, message) {
@@ -167,40 +167,31 @@ export default (api) => {
     return copy ?? value;
   }
 
-  function wireValue(value, depth = 0) {
+  const TOLD = 6;
+  function countOf(value) {
+    if (lists.isTable(value)) return lists.tableOf(value).length;
+    if (!Array.isArray(value) && !lists.isPacked(value)) return null;
+    for (let i = 0; i < value.length; i++) if (i === TOLD || !isScalar(lists.at(value, i))) return value.length;
+    return value.length ? null : 0;
+  }
+
+  function wireValue(value, inside = false) {
     if (value === undefined) return "Unavailable";
-    if (typeof value === "string") {
-      const text = value.length > 120 ? value.slice(0, 120).toWellFormed() + "…" : value;
-      return JSON.stringify(text);
-    }
-    if (value === null || typeof value !== "object") return String(value);
-    if (isSound(value)) return "sound";
-    if (lists.isTable(value)) value = lists.tableOf(value);
-    if (buffers.has(value)) {
-      if (value.texture) {
-        const { width, height } = value.texture;
-        return width + " × " + height;
-      }
-      return value.vertices + " vertices";
-    }
-    if (depth >= 3) return "…";
-    const limit = depth ? 3 : 6;
-    const child = (v) => wireValue(v, depth + 1);
-    if (Array.isArray(value) || lists.isPacked(value)) {
-      const items = Array.from({ length: Math.min(limit, value.length) }, (_, i) => child(lists.at(value, i)));
-      if (value.length > limit) items.push("… +" + (value.length - limit));
-      return "[" + items.join(", ") + "]";
-    }
-    const fields = [];
-    for (const key in value) {
-      if (!Object.hasOwn(value, key)) continue;
-      if (fields.length === limit) {
-        fields.push("…");
-        break;
-      }
-      fields.push(key.slice(0, 40) + ": " + child(value[key]));
-    }
-    return "{" + fields.join(", ") + "}";
+    if (value === null) return "Nothing";
+    if (typeof value === "string") return `“${value.length > 120 ? value.slice(0, 120).toWellFormed() + "…" : value}”`;
+    if (typeof value === "number") return value.toLocaleString("en", { maximumSignificantDigits: 6, useGrouping: false });
+    if (typeof value !== "object") return String(value);
+    if (isSound(value)) return "Sound";
+    if (buffers.has(value)) return value.texture ? value.texture.width + " × " + value.texture.height : plural(value.vertices, "point");
+    const count = countOf(value);
+    if (count !== null) return plural(count, "item");
+    if (Array.isArray(value) || lists.isPacked(value)) return Array.from({ length: value.length }, (_, i) => wireValue(lists.at(value, i))).join(", ");
+    const names = Object.keys(value), part = name => {
+      const item = value[name], called = sentence(name.slice(0, 40)).toLowerCase(), count = countOf(item);
+      if (count !== null) return plural(count, called.replace(/s$/, ""));
+      return item === null || inside && typeof item === "object" ? called : called + " " + wireValue(item, true);
+    };
+    return names.slice(0, TOLD).map(part).join(", ") + (names.length > TOLD ? " …" : "");
   }
 
   const bulk = value => buffers.has(value) || lists.isPacked(value) || lists.isTable(value);
@@ -458,6 +449,22 @@ export default (api) => {
 
   const longPorts = specs => Object.keys(specs).filter(name => mayBeLong(specs[name]));
 
+  const memberOf = key => name => name.startsWith(key) && /^(0|[1-9][0-9]*)$/.test(name.slice(key.length)) && Number(name.slice(key.length)) <= 0xffffffff;
+
+  function bundler(names) {
+    const groups = Object.keys(names), members = Object.values(names), owned = new Set(members.flat());
+    if (!groups.length) return values => values;
+    return values => {
+      const whole = {};
+      if (owned.size < Object.keys(values).length) for (const name in values) if (!owned.has(name)) whole[name] = values[name];
+      for (let i = 0; i < groups.length; i++) {
+        const from = members[i], list = whole[groups[i]] = [];
+        for (let k = 0; k < from.length; k++) list.push(values[from[k]]);
+      }
+      return Object.freeze(whole);
+    };
+  }
+
   function passed(spec, value) {
     if (spec[lasting]) known.set(value, spec);
     return value;
@@ -568,7 +575,7 @@ export default (api) => {
 
   return {
     sameValues, buffers, extent, fail, trace, reason, strictly, emptyOutputs, portioned, plain, record, exactKeys, mapRecord, Print, settled,
-    snapshot, sentenceOf, sentence, valueShape, common, checkedValue, valued, rowsOf, empties, tabled, flat, widthOf, roomOf, hand, longPorts,
+    snapshot, sentenceOf, sentence, valueShape, common, checkedValue, valued, rowsOf, empties, tabled, flat, widthOf, roomOf, hand, longPorts, memberOf, bundler,
     checkedOutputs, admit, kept, sameValue, bulk, whole, wireValue,
   };
 };

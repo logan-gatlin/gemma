@@ -10,7 +10,7 @@ const code = (level, count) => ramped(count) + `fn draw(at: vec2f) -> vec4f {
 }`;
 const strip = { width: 266, height: 76 }, room = { x: 14, y: 8, w: strip.width - 28, h: 38 }, bar = { y: 50, h: 15 };
 
-const shaded = (values, stops) => ramp(values, stops, { ends: true });
+const shaded = (values, names, stops) => ramp(values, names, stops, { ends: true });
 
 export default {
   name: "Recolor",
@@ -28,15 +28,15 @@ export default {
   labels: { inputs: { color: (i, count) => count === 1 ? "Color" : i === 0 ? "Dark" : i === count - 1 ? "Bright" : "Color " + i } },
   config: { stops: {} },
   validate: { stops: stopsRule },
-  execute({ inputs, config }) {
-    const { image } = inputs, shade = shaded(inputs, config.stops);
+  execute({ inputs, names, config }) {
+    const { image, color } = inputs, shade = shaded(color, names.color, config.stops);
     if (!image || !shade) return null;
     return { image: pass({ size: image, inputs: { image, colors: inked(shade.colors), stops: Float32Array.from(shade.stops) },
       code: code(toneOf(image, "paintedOf(vec4f(c.rgb / max(c.a, 1e-5), 1))"), shade.colors.length) }) };
   },
   actions: {
-    slide({ start, inputs, data: { i }, dx, moved }) {
-      const shade = shaded(inputs, start.stops);
+    slide({ start, inputs, names, data: { i }, dx, moved }) {
+      const shade = shaded(inputs.color, names.color, start.stops);
       if (!dx || !(i < shade?.used.length)) return {};
       const { used, stops } = shade, held = dx > 0 ? stops.lastIndexOf(stops[i]) : stops.indexOf(stops[i]);
       const next = moved(stops[held], dx, 1 / room.w, { min: stops[held - 1] ?? 0, max: stops[held + 1] ?? 1 });
@@ -44,8 +44,8 @@ export default {
     },
   },
   display(context) {
-    const { ports, outputs, config } = context, image = ports.image.value, values = Object.fromEntries(Object.keys(ports).map(name => [name, ports[name].value]));
-    const shade = shaded(values, config.stops);
+    const { ports, outputs, config } = context, image = ports.image.value;
+    const shade = shaded(ports.color.map(({ value }) => value), ports.color.map(({ name }) => name), config.stops);
     const counts = image && mediaError(image) === null ? histogram(image, "Level") : null, x = level => room.x + room.w * level;
     const beads = shade?.used.length > 1 ? shade.used.map((name, i) => ({ at: [x(shade.stops[i]), bar.y + bar.h / 2], color: shade.colors[i] })) : [];
     const face = instruments.face(strip.width, strip.height, p => {

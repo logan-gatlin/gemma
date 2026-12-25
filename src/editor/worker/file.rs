@@ -337,7 +337,39 @@ impl Worker {
         self.file.as_mut()?.moved.take()
     }
 
+    pub(super) fn install(&mut self) {
+        let project = &self.snapshot.project;
+        if self
+            .snapshot
+            .shared
+            .contains_key(&project.root.join("bun.lock"))
+        {
+            let number = self.file.as_ref().map_or(0, |file| file.number);
+            self.installing = install(&project.root, number, self.replies.clone());
+        }
+    }
+
+    fn installed(&mut self, result: Result<bool, String>) {
+        self.installing = false;
+        let project = &self.snapshot.project;
+        let lacks = !project.missing.is_empty()
+            || self.reload_error.is_some()
+            || self.library.values().any(|node| node.rejected.is_some());
+        match result {
+            Ok(true) if lacks => self.dirty = Some(Checks::anew()),
+            Ok(_) => {}
+            Err(_) if project.trouble().is_some() => {}
+            Err(error) => self.package_message = Some(Err(error)),
+        }
+    }
+
     pub(super) fn receive_event(&mut self, number: u64, event: Event) {
+        if let Event::Installed(result) = event {
+            if self.file.as_ref().is_none_or(|file| file.number == number) {
+                self.installed(result);
+            }
+            return;
+        }
         let Some(file) = &mut self.file else { return };
         match event {
             Event::Created(result) => {
@@ -348,7 +380,7 @@ impl Worker {
                 file.moved = Some(result.map(|made| {
                     close(std::mem::replace(&mut file.store, next.store));
                     if let Some((from, to)) = made.moves {
-                        install(&to, number, self.replies.clone());
+                        self.installing = install(&to, number, self.replies.clone());
                         file.root = moved(&file.root, &from, &to);
                         let from = self.moved.take().map_or(from, |(first, _)| first);
                         self.moved = Some((from, to));
@@ -365,12 +397,7 @@ impl Worker {
                 }));
             }
             _ if number != file.number => {}
-            Event::Installed(Err(error)) => self.package_message = Some(Err(error)),
-            Event::Installed(Ok(())) => {
-                if self.reload_error.is_some() {
-                    self.dirty.get_or_insert_with(Checks::new);
-                }
-            }
+            Event::Installed(_) => {}
             Event::Changed(revision) => {
                 self.project_warning = None;
                 file.overtaken = file.changes;
@@ -399,14 +426,15 @@ impl Worker {
     }
 }
 
-fn install(root: &Path, number: u64, replies: Replies) {
+fn install(root: &Path, number: u64, replies: Replies) -> bool {
     let root = root.to_owned();
-    let _ = thread::Builder::new()
+    let work = thread::Builder::new()
         .name("gemma-install".into())
         .spawn(move || {
             let installed = Event::Installed(Project::restore(&root));
             let _ = replies.unbounded_send(Reply::Disk(number, installed));
         });
+    work.is_ok()
 }
 
 fn load(path: &Path) -> Result<Arrival, String> {

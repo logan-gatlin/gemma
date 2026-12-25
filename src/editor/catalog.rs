@@ -123,11 +123,19 @@ pub(super) struct Checks {
     files: Option<Arc<Sources>>,
     entries: BTreeMap<String, NodeKind>,
     error: Option<String>,
+    pub anew: bool,
 }
 
 impl Checks {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    pub fn anew() -> Self {
+        Self {
+            anew: true,
+            ..Self::default()
+        }
     }
 
     fn matches(&self, files: &Sources) -> bool {
@@ -616,7 +624,7 @@ impl Catalog {
         let checks = Checks {
             files: Some(Arc::new(sources.clone())),
             entries: [(id.to_owned(), (*own).clone())].into(),
-            error: None,
+            ..Checks::new()
         };
         self.reload_checked(doc, sources, &checks)?;
         let mut entries = self.entries.iter();

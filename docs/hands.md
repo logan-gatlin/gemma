@@ -4,7 +4,7 @@ after: faces, drawing
 
 # Hands
 
-After this page you can make faces that answer a hand: keys to press, handles to pull, words to type, and small panels that open.
+After this page you can make faces that answer a hand: keys to press, handles to pull, words to type, and small popups that open.
 
 The ready [parts](parts.md) and the [instruments](instruments.md) do all this by themselves. This page is for your own drawings, and for the places where a part should do more than it does.
 
@@ -74,6 +74,7 @@ One pull is one step for "Undo", however long it is.
 | `start` | the settings as they were when the pull began |
 | `inputs` | the values on the inputs, also those that come over a cable |
 | `connected` | the names of the inputs with a cable |
+| `names` | the names of the inputs in every [group](many-ports.md#names) |
 | `data` | what [`ui.action`](#ui-action-name-data) was given |
 | `text` | what was typed |
 | `value` | the number that was typed or pulled in a [number field](#give-a-field-an-action-of-its-own) |
@@ -241,21 +242,21 @@ The wheel has one setting, its radius. The second field shows the diameter, and 
 
 `from` is the number that the field shows in place of the setting. `action` is the function that gets the new number as `value`. `ui.vector` and `ui.select` take `from` and `action` too.
 
-## Open a panel
+## Open a popup
 
 ```bench nodes/crayon
 ```
 
-Press the color. A panel with eight crayons opens, and it stays open until you press somewhere else or press Escape.
+Press the color. A popup with eight crayons opens, and it stays open until you press somewhere else or press Escape.
 
 ```js nodes/crayon#display
 ```
 
 ### open(name, build)
 
-Gives an action that opens a small panel beside the thing that was pressed.
+Gives an action that opens a small popup beside the thing that was pressed.
 
-`open` is one of the things that `display` gets. `build` is a function that gives back the panel, a part such as `ui.fixed`. It runs only while the panel is open. A node can have several panels, each with its own name.
+`open` is one of the things that `display` gets. `build` is a function that gives back the popup, a part such as `ui.fixed`. It runs only while the popup is open. A node can have several popups, each with its own name.
 
 ```js nodes/crayon#choice
 ```
@@ -295,7 +296,7 @@ A look is a function that gets an empty box and gives it the [methods](drawing.m
 .hover(look => look.border(2, "#ffffff"))
 ```
 
-With this, the crayons [in the panel](#open-a-panel) get a white edge while the pointer is over them. A look can change how the box looks, how large it is and where it stands. It can't have a `.child` or an action.
+With this, the crayons [in the popup](#open-a-popup) get a white edge while the pointer is over them. A look can change how the box looks, how large it is and where it stands. It can't have a `.child` or an action.
 
 ## Files, devices and windows
 

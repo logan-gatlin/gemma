@@ -289,15 +289,15 @@ class Page {
   }
 
   async panel(block) {
-    const { problem, example, files, layout } = this.projected(block, "panel"), title = "layout.plate";
+    const { problem, example, files, layout } = this.projected(block, "panel"), title = "layout.panel";
     if (problem) return problem;
-    if (!layout?.plate) return this.wrong(block.line, `the project ${example.path} has no ${title}.`);
-    const { from, to } = mapped(files["workspace.json"]).span("layout", "plate"), rows = files["workspace.json"].split("\n").slice(from - 1, to), least = /^ */.exec(rows[0])[0].length;
-    const source = rows.map(row => row.slice(least)).join("\n").replace(/^"plate": /, "").replace(/,$/, "") + "\n";
+    if (!layout?.panel) return this.wrong(block.line, `the project ${example.path} has no ${title}.`);
+    const { from, to } = mapped(files["workspace.json"]).span("layout", "panel"), rows = files["workspace.json"].split("\n").slice(from - 1, to), least = /^ */.exec(rows[0])[0].length;
+    const source = rows.map(row => row.slice(least)).join("\n").replace(/^"panel": /, "").replace(/,$/, "") + "\n";
     Object.assign(example, { id: this.next(), source, own: true, language: "json" });
     this.examples.push(example);
-    const { nodes, cables, groups, channels, files: own, time } = example, drawn = await face({ nodes, cables, groups, channels, files: own, time, plate: layout.plate, across: 366 });
-    return { floor: el("figure", { class: "floor plated", id: example.id, "data-role": "panel" }, this.troubled(block.line, drawn),
+    const { nodes, cables, groups, channels, files: own, time } = example, drawn = await face({ nodes, cables, groups, channels, files: own, time, panel: layout.panel, across: 366 });
+    return { floor: el("figure", { class: "floor paneled", id: example.id, "data-role": "panel" }, this.troubled(block.line, drawn),
       el("div", { class: "bed" }, el("div", { class: "fit" }, ["far", "close"].map(look => el("div", { class: look }, raw(drawn[look] ?? ""))))), this.glass(title, source)) };
   }
 

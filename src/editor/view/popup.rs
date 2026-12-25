@@ -32,9 +32,9 @@ impl Popup {
         }
     }
 
-    pub(super) fn panel(&self) -> Option<&Target> {
+    pub(super) fn opened(&self) -> Option<&Target> {
         match &self.face {
-            Face::Panel(target, _) => Some(target),
+            Face::Opened(target, _) => Some(target),
             _ => None,
         }
     }
@@ -44,7 +44,7 @@ pub(super) enum Face {
     Choices(Box<Choices>),
     Naming(Naming),
     Question(Action, usize),
-    Panel(Target, Bounds<Pixels>),
+    Opened(Target, Bounds<Pixels>),
     Channels(Box<Channels>),
     Icons(Icons),
 }
@@ -109,7 +109,7 @@ impl Editor {
             Some(Face::Choices(_)) => self.choices_key(&e.keystroke, window, cx),
             Some(Face::Naming(_)) => self.naming_key(&e.keystroke.key, window, cx),
             Some(Face::Question(..)) => self.question_key(&e.keystroke.key, window, cx),
-            Some(Face::Panel(..)) => self.panel_key(&e.keystroke, window, cx),
+            Some(Face::Opened(..)) => self.opened_key(&e.keystroke, window, cx),
             Some(Face::Channels(_)) => self.list_key(&e.keystroke.key, window, cx),
             Some(Face::Icons(_)) => {
                 self.shut_popup(window, cx);
@@ -163,19 +163,19 @@ impl Editor {
             Some(Face::Naming(_)) => _ = self.naming_key(way, window, cx),
             Some(Face::Channels(_)) => _ = self.list_key(way, window, cx),
             Some(Face::Question(..)) => _ = self.question_key(way, window, cx),
-            Some(Face::Panel(..)) => self.commit_entry(),
+            Some(Face::Opened(..)) => self.commit_entry(),
             _ => {}
         }
         cx.notify();
     }
 
-    pub(super) fn panel_open(&self) -> bool {
-        self.popup.as_ref().and_then(Popup::panel).is_some()
+    pub(super) fn has_opened(&self) -> bool {
+        self.popup.as_ref().and_then(Popup::opened).is_some()
     }
 
-    pub(super) fn near_panel(&mut self, target: &Target, over: bool, cx: &mut Context<Self>) {
-        if over || self.near_panel.as_ref() == Some(target) {
-            self.near_panel = (over && self.drag.is_none()).then(|| target.clone());
+    pub(super) fn near_popup(&mut self, target: &Target, over: bool, cx: &mut Context<Self>) {
+        if over || self.near_popup.as_ref() == Some(target) {
+            self.near_popup = (over && self.drag.is_none()).then(|| target.clone());
             self.request_samples(cx);
         }
     }
@@ -196,26 +196,26 @@ impl Editor {
         }
     }
 
-    fn held_panel(&self, target: &Target) -> Option<&Surface> {
-        let panel = self.worker.previews.displays.get(&target.node)?;
-        let panel = panel.panel.as_ref().filter(|it| it.name == target.key);
-        panel?.surface.as_ref()
+    fn held_popup(&self, target: &Target) -> Option<&Surface> {
+        let display = self.worker.previews.displays.get(&target.node)?;
+        let popup = display.popup.as_ref().filter(|it| it.name == target.key);
+        popup?.surface.as_ref()
     }
 
     fn unfolding(&self, target: &Target) -> bool {
         let display = self.worker.previews.displays.get(&target.node);
         display.is_some_and(|display| {
-            let panel = display.panel.as_ref();
-            display.error.is_none() && panel.is_none_or(|it| it.name != target.key)
+            let popup = display.popup.as_ref();
+            display.error.is_none() && popup.is_none_or(|it| it.name != target.key)
         })
     }
 
-    pub(super) fn panel_place(&self, view: gpui::Size<Pixels>) -> Option<Bounds<Pixels>> {
-        let Some(Face::Panel(target, swatch)) = self.plain_popup().map(|popup| &popup.face) else {
+    pub(super) fn popup_place(&self, view: gpui::Size<Pixels>) -> Option<Bounds<Pixels>> {
+        let Some(Face::Opened(target, swatch)) = self.plain_popup().map(|popup| &popup.face) else {
             return None;
         };
-        let (panel, margin) = (self.held_panel(target)?, px(MARGIN));
-        let size = size(px(panel.width + 2.), px(panel.height + 2.));
+        let (popup, margin) = (self.held_popup(target)?, px(MARGIN));
+        let size = size(px(popup.width + 2.), px(popup.height + 2.));
         let below = swatch.bottom() + px(APART);
         let above = swatch.top() - px(APART) - size.height;
         let fits = below + size.height <= view.height - margin || above < margin + px(BAR);
@@ -228,8 +228,8 @@ impl Editor {
         ))
     }
 
-    fn panel(&self, target: &Target, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
-        let panel = self.held_panel(target)?;
+    fn opened(&self, target: &Target, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
+        let popup = self.held_popup(target)?;
         let tree = Tree {
             node: &target.node,
             display: &self.worker.previews.displays[&target.node],
@@ -241,7 +241,7 @@ impl Editor {
             sign: None,
             frame: Default::default(),
         };
-        let plate = div()
+        let slip = div()
             .occlude()
             .rounded(px(instruments::CONTROL_RADIUS + 5.))
             .border_1()
@@ -253,14 +253,14 @@ impl Editor {
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .child(touchable())
             .child(
-                tree.root(&panel.root, "panel", cx)
-                    .w(px(panel.width))
-                    .h(px(panel.height)),
+                tree.root(&popup.root, "popup", cx)
+                    .w(px(popup.width))
+                    .h(px(popup.height)),
             );
-        Some(plate.into_any_element())
+        Some(slip.into_any_element())
     }
 
-    fn panel_key(
+    fn opened_key(
         &mut self,
         stroke: &gpui::Keystroke,
         window: &mut Window,
@@ -272,13 +272,13 @@ impl Editor {
         if matches!(stroke.key.as_str(), "escape" | "enter" | "return") {
             self.shut_popup(window, cx);
         } else if Transfer::of(stroke) == Some(Transfer::Paste) {
-            self.paste_into_panel(cx);
+            self.paste_into_popup(cx);
         }
         true
     }
 
-    fn paste_into_panel(&mut self, cx: &mut Context<Self>) {
-        let Some(target) = self.popup.as_ref().and_then(Popup::panel) else {
+    fn paste_into_popup(&mut self, cx: &mut Context<Self>) {
+        let Some(target) = self.popup.as_ref().and_then(Popup::opened) else {
             return;
         };
         let (mut field, text) = (None, cx.read_from_clipboard().and_then(|item| item.text()));
@@ -291,8 +291,8 @@ impl Editor {
             let widgets = display.widgets.iter();
             widgets.for_each(|widget| widget.visit_surfaces(&mut find));
         }
-        if let Some(panel) = self.held_panel(target) {
-            panel.root.visit(&mut find);
+        if let Some(popup) = self.held_popup(target) {
+            popup.root.visit(&mut find);
         }
         if let Some((field, text)) = field.zip(text) {
             self.begin_step();
@@ -307,7 +307,7 @@ impl Editor {
         };
         let anchored = gpui::anchored().position(popup.at);
         let anchored = anchored.snap_to_window_with_margin(px(MARGIN));
-        Some(anchored.child(self.channels_panel(list, cx)))
+        Some(anchored.child(self.channels_slip(list, cx)))
     }
 
     pub(super) fn popup(
@@ -337,21 +337,21 @@ impl Editor {
     ) -> Option<Div> {
         let popup = self.plain_popup()?;
         let at = self
-            .panel_place(view)
+            .popup_place(view)
             .map_or(popup.at, |place| place.origin);
-        let (ring, panel) = match &popup.face {
+        let (ring, slip) = match &popup.face {
             Face::Choices(_) => return None,
-            Face::Naming(naming) => (self.ring(naming), Some(self.naming_panel(naming, cx))),
+            Face::Naming(naming) => (self.ring(naming), Some(self.naming_slip(naming, cx))),
             Face::Question(action, at) => {
                 let question = self.package_question(action, *at, cx);
                 (None, Some(question.into_any_element()))
             }
-            Face::Panel(target, _) => (None, self.panel(target, cx)),
-            Face::Channels(list) => (None, Some(self.channels_panel(list, cx))),
-            Face::Icons(icons) => (None, self.icons_panel(icons, cx)),
+            Face::Opened(target, _) => (None, self.opened(target, cx)),
+            Face::Channels(list) => (None, Some(self.channels_slip(list, cx))),
+            Face::Icons(icons) => (None, self.icons_slip(icons, cx)),
         };
-        let opens = popup.panel().is_some_and(|target| self.unfolding(target));
-        if panel.is_none() && !opens {
+        let opens = popup.opened().is_some_and(|target| self.unfolding(target));
+        if slip.is_none() && !opens {
             return None;
         }
         let note = front.then(|| self.popup_note(cx)).flatten();
@@ -380,7 +380,7 @@ impl Editor {
                 column()
                     .items_start()
                     .gap(px(APART))
-                    .children(panel)
+                    .children(slip)
                     .children(note),
             );
         Some(

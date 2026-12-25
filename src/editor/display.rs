@@ -29,7 +29,7 @@ pub(super) fn legible(text: &str) -> (String, Rc<[usize]>) {
 }
 
 #[derive(Clone, Deserialize)]
-pub struct Panel {
+pub struct Popup {
     pub name: String,
     pub surface: Option<Surface>,
 }
@@ -38,7 +38,7 @@ pub struct Panel {
 #[serde(default)]
 pub struct Display {
     pub widgets: Vec<Widget>,
-    pub panel: Option<Panel>,
+    pub popup: Option<Popup>,
     pub parts: Vec<Control>,
     pub faces: Vec<Face>,
     pub driven: Values,

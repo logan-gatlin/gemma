@@ -1,4 +1,4 @@
-import { array, gp, instruments, literal, numbered, output, plural, texture, ui, union, variadic } from "@gemma/core";
+import { array, gp, instruments, literal, output, plural, texture, ui, union, variadic } from "@gemma/core";
 import { picture as sketch } from "./board.js";
 import { drawing, stacked } from "./drawing.js";
 import { picture } from "./picture.js";
@@ -26,11 +26,11 @@ export default {
   execute({ inputs }) {
     const size = pixels(inputs.size);
     if (!size) return null;
-    const [width, height] = size, drawings = stacked(numbered(inputs, "drawing").map(name => inputs[name]));
+    const [width, height] = size, drawings = stacked(inputs.drawing);
     return { image: picture(drawings, { width, height }) };
   },
   display(context) {
-    const { ports } = context, names = numbered(ports, "drawing"), image = context.outputs.image;
+    const { ports } = context, image = context.outputs.image;
     const sheet = pixels(instruments.sample(context, "size")), { scale, box: [x, y, w, h] } = gp.fit(sheet ?? [1, 1], field);
     const layer = paint => instruments.face(table.width, table.height, paint).absolute().inset(0);
     const parts = [layer(p => {
@@ -41,7 +41,7 @@ export default {
     })];
     if (sheet && image) {
       const size = { width: max(1, ceil(w)), height: max(1, ceil(h)) };
-      const drawings = stacked(names.map(name => ports[name].value));
+      const drawings = stacked(ports.drawing.map(({ value }) => value));
       parts.push(gp.div().absolute().left(x).top(y).size(w, h).overflowHidden()
         .child(sketch(drawings, size, { scale }).left((w - size.width) / 2).top((h - size.height) / 2)));
     }
@@ -64,7 +64,7 @@ export default {
     return [
       ui.ports(ui.fixed(table.width, table.height, gp.div().sizeFull().relative().children(parts)), { output: "image" }),
       ui.column([
-        ...names.map(name => ui.ports(ui.readout(count(ports[name].value)), { input: name })),
+        ...ports.drawing.map(({ name, value }) => ui.ports(ui.readout(count(value)), { input: name })),
         instruments.addInput("drawing"),
       ]),
       ui.ports(sizeField(context), { input: "size" }),

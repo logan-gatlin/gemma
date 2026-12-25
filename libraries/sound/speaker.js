@@ -36,7 +36,7 @@ export default {
   labels: { inputs: { sound: "Sound" } },
   outputs: {},
   execute({ inputs, config: { device }, play, listen, report }) {
-    const sounds = Object.values(inputs).flat().filter(Boolean);
+    const sounds = inputs.sound.flat().filter(Boolean);
     if (!sounds.length) return {};
     const mixed = createSound("mix", { from: sounds });
     play(mixed, device);
@@ -44,7 +44,7 @@ export default {
     return {};
   },
   display({ ports, report, config: { device } }) {
-    const levels = report ?? [0, 0, 0, 0, 0], names = [...Object.keys(ports), "sound"], tall = Math.max(height, names.length * pitch);
+    const levels = report ?? [0, 0, 0, 0, 0], names = [...ports.sound.map(({ name }) => name), "sound"], tall = Math.max(height, names.length * pitch);
     const panel = instruments.face(width, tall, p => {
       driver(p, tall / 2, levels[4]);
       meter(p, tall, levels);

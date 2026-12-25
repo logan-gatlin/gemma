@@ -244,9 +244,9 @@ export function painter({ measure, cap, parts = {}, prints = {}, stills, stretch
     return el("div", { class: "widget", "data-path": at, "data-field": inner.binding, style }, field(inner, String(held.values[inner.binding] ?? "")));
   }
 
-  function board({ size: [width, height], lines, titles, pieces, names, print: [top, high, font] }, desk) {
+  function panel({ size: [width, height], lines, titles, pieces, names, print: [top, high, font] }, desk) {
     const at = ([x, y, wide, high]) => `left:${fine(x)}px;top:${fine(y)}px;width:${fine(wide)}px;height:${fine(high)}px`;
-    return el("div", { class: "node slab", style: `width:${width}px;height:${height}px` },
+    return el("div", { class: "node panel", style: `width:${width}px;height:${height}px` },
       el("i", { class: "plate" }), el("i", { class: "plate" }), el("i", { class: "plate" }),
       el("svg", { class: "scores", viewBox: `0 0 ${width} ${height}`, "aria-hidden": "true" }, el("path", { d: lines }), el("path", { d: lines })),
       titles.map(({ zone, name, at: place, size }) => el("strong", { class: "zone", "data-zone": zone, style: `${at(place)};font-size:${size}px` }, name)),
@@ -263,7 +263,7 @@ export function painter({ measure, cap, parts = {}, prints = {}, stills, stretch
     return { ...more, id, values: { ...config, ...driven }, inputs: new Set(inputs), locked: part => !!part.locked || boundTo(part).some(key => key in driven) };
   }
 
-  return Object.assign(card, { board });
+  return Object.assign(card, { panel });
 
   function card({ id = "", layout, display, facts, wires = {}, inside = {}, fault, stale, sign, held: more = {} }) {
     const [width, height] = layout.size, held = holding(id, layout.inputs.map(({ name }) => name), display, more.config, { ...more, sign });

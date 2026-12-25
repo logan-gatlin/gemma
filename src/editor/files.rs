@@ -251,7 +251,7 @@ impl Editor {
                 viewport,
             );
             layout.film = self.lasting;
-            layout.plate.clone_from(&self.plate);
+            layout.panel.clone_from(&self.panel);
             layout
         });
         if self.files.running.is_none() {

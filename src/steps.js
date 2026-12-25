@@ -3,7 +3,7 @@ export default (api) => {
   const {
     core: { mustMatch }, programs, lists, watch, probe, clocks, sharing, graphics, Retold, seconds, resolve, disk, make, graph, wait, definitions, barred,
     sameValues, copy, resource, fail, trace, strictly, emptyOutputs, mapRecord, snapshot, shut, wanted, common, valued, rowsOf, empties, tabled, hand,
-    longPorts, checkedOutputs, admit, sizeOf, kept, pictures, sameValue,
+    longPorts, checkedOutputs, admit, sizeOf, kept, pictures, sameValue, memberOf, bundler,
   } = api;
   const { freezeTree } = lists;
   let now = 0;
@@ -136,12 +136,12 @@ export default (api) => {
 
   const [RAW, PAST, DRAFT] = ["inputs", "previous", "draft"].map(Symbol);
   const unseen = () => {};
+  const namesOf = variadic => freezeTree(Object.fromEntries(Object.entries(variadic).map(([key, { members }]) => [key, [...members]])));
+  const under = (values, key, names) => Object.hasOwn(names, key) ? Object.entries(values).filter(([name]) => memberOf(key)(name)) : values[key];
   const abilities = {
-    short: {
-      get [RAW]() { return this.inputs; },
-      get [PAST]() { return this.previous; },
-    },
     every: {
+      get [RAW]() { return this[DRAFT].inputs; },
+      get [PAST]() { return this[DRAFT].last; },
       get forward() {
         return input => {
           if (!Object.hasOwn(this[RAW], input)) fail("forward", "unknown input " + input);
@@ -218,7 +218,7 @@ export default (api) => {
       },
     },
     remembers: {
-      get changed() { return key => this[PAST] !== null && !sameValue(this[PAST].inputs[key], this[RAW][key]); },
+      get changed() { return key => this[PAST] !== null && !sameValue(under(this[PAST].inputs, key, this.names), under(this[RAW], key, this.names)); },
       get rises() { return key => this[PAST]?.inputs[key] === false && this[RAW][key] === true; },
       get saveState() {
         return value => {
@@ -271,37 +271,38 @@ export default (api) => {
     return lacks.get(key);
   }
 
-  function able(base, { remembers, background, speaker, drives, saves, everyTick, answers }, long) {
-    const able = { every: true, background, speaker, drives, saves, everyTick, answers, remembers, short: !long };
+  function able(base, { remembers, background, speaker, drives, saves, everyTick, answers }) {
+    const able = { every: true, background, speaker, drives, saves, everyTick, answers, remembers };
     for (const [name, members] of Object.entries(abilities))
       if (able[name]) Object.defineProperties(base, Object.getOwnPropertyDescriptors(members));
     return base;
   }
 
+  function opener(specs, names) {
+    const long = new Set(longPorts(specs)), groups = Object.keys(names).filter(key => !names[key].length || names[key].some(name => long.has(name)));
+    const keys = [...long.difference(new Set(Object.values(names).flat())), ...groups], kindOf = key => specs[names[key][0]] ?? "any";
+    if (!keys.length) return values => values;
+    return values => lists.view(values, (value, key) => groups.includes(key) ? value.map(item => hand(kindOf(key), item)) : hand(specs[key], value), keys, key => !tabled(specs[key]));
+  }
+
   function contextOf(def, config, shapes, wants, gives) {
-    const { remembers } = def, taken = longPorts(wants), given = longPorts(gives);
-    const long = taken.length > 0 || remembers && given.length > 0;
-    const [take, give] = [[wants, taken], [gives, given]].map(([specs, names]) => values =>
-      lists.view(values, (value, name) => hand(specs[name], value), names, name => !tabled(specs[name])));
+    const { remembers, names } = def, groups = Object.keys(names), long = longPorts(wants).length > 0 || groups.length > 0 || remembers && longPorts(gives).length > 0;
+    const bundle = bundler(names), open = opener(wants, names), give = opener(gives, {}), take = values => open(bundle(values));
+    const taught = values => open(bundler(Object.fromEntries(groups.map(key => [key, Object.keys(values).filter(memberOf(key))])))(values));
     function Context(inputs, clock, previous, draft) {
       this.inputs = long ? take(inputs) : inputs;
-      if (remembers) this.previous = long && previous ? new Past(previous, take, give) : previous;
-      if (long) {
-        this[RAW] = inputs;
-        this[PAST] = previous;
-      }
+      if (remembers) this.previous = long && previous ? new Past(previous, taught, give) : previous;
       this[DRAFT] = draft;
       draft.clock = clock;
+      draft.inputs = inputs;
+      draft.last = previous;
     }
-    Context.prototype = able(Object.create(lacking(def), Object.getOwnPropertyDescriptors({ config, shapes, connected: def.connected })), def, long);
+    Context.prototype = able(Object.create(lacking(def), Object.getOwnPropertyDescriptors({ config, names, shapes: freezeTree(bundle(shapes)), connected: def.connected })), def);
     return Context;
   }
 
   function swiftOf(def, config, shapes) {
-    const less = lacking(def), base = able(Object.create(less, Object.getOwnPropertyDescriptors({ config, shapes, connected: def.connected,
-      get [RAW]() { return this[DRAFT].inputs; },
-      get [PAST]() { return this[DRAFT].last; },
-    })), def, true);
+    const { names } = def, less = lacking(def), base = able(Object.create(less, Object.getOwnPropertyDescriptors({ config, names, shapes: freezeTree(bundler(names)(shapes)), connected: def.connected })), def);
     return (clock, draft) => {
       const context = Object.create(base, { [DRAFT]: { value: draft } }), given = Object.create(less);
       given.inputs = null;
@@ -385,7 +386,7 @@ export default (api) => {
       }
       const { kind, sources, actual: shapes, feedback, unsure = [], single = [], flat = [], spread = [], interface: spec } = entry;
       const { config, variadic } = spec, inputs = mapRecord(spec.inputs, "inputs", wanted), outputs = mapRecord(spec.outputs, "outputs", common);
-      const def = { ...definitions.get(kind), connected: Object.freeze(Object.keys(sources)) };
+      const def = { ...definitions.get(kind), names: namesOf(variadic), connected: Object.freeze(Object.keys(sources)) };
       const bindings = Object.keys(inputs).map((name) => [
         name,
         Object.hasOwn(sources, name) ? sources[name] : null,
@@ -420,7 +421,7 @@ export default (api) => {
         fixed: localValues(Object.fromEntries(bindings.map(([name]) => [name, null])), locals, wired),
         def,
         swift: calm && def.delay === undefined && spread.length === 1 &&
-          !(def.remembers && longPorts(inputs).some(name => !spread[0].includes(name))) && swiftOf(def, config, shapes),
+          !(def.remembers && (Object.keys(variadic).length || longPorts(inputs).some(name => !spread[0].includes(name)))) && swiftOf(def, config, shapes),
         alone: stateless ? run : undefined,
         locals,
         wired,
@@ -543,7 +544,7 @@ export default (api) => {
   }
 
   return {
-    enter, leave, each, disable, retry, LIVE, warned, devices, sound, reels, viewer, film, eyes, savers, contextOf, runNode, spoiled, localValues,
+    enter, leave, each, disable, retry, LIVE, warned, devices, sound, reels, viewer, film, eyes, savers, namesOf, contextOf, runNode, spoiled, localValues,
     resolveValues, regard, buildPlan, excuse, evaluate, items, TRACE_SECONDS, keepLook,
   };
 };

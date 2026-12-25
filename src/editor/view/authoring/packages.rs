@@ -61,7 +61,7 @@ struct Heir {
 }
 
 #[derive(Default)]
-pub(super) struct Panel {
+pub(super) struct State {
     running: Option<Action>,
     heir: Option<Heir>,
     review: Option<String>,
@@ -142,7 +142,7 @@ impl Editor {
             _ => (!ready).then(|| "Collecting the files".into()),
         };
         let answers = std::iter::once(cancel).chain(ready.then_some(agree));
-        panel(QUESTION)
+        wide_slip(QUESTION)
             .child(headline(title))
             .child(said(note))
             .children(review.map(|text| {
