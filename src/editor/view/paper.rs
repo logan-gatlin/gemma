@@ -227,27 +227,6 @@ pub(super) fn sheet(pan: Pos, scale: f32, inside: bool) -> Div {
         .child(ruled(pan, scale))
 }
 
-pub(super) fn window_onto(ground: Div) -> impl IntoElement {
-    canvas(
-        move |bounds, window, cx| {
-            let mut ground = ground.into_any_element();
-            let mask = Some(gpui::ContentMask { bounds });
-            window.with_content_mask(mask, |window| {
-                let room = window.viewport_size().into();
-                ground.prepaint_as_root(Pos::default(), room, window, cx);
-            });
-            ground
-        },
-        |bounds, mut ground, window, cx| {
-            let mask = Some(gpui::ContentMask { bounds });
-            window.with_content_mask(mask, |window| ground.paint(window, cx));
-        },
-    )
-    .absolute()
-    .inset_0()
-    .size_full()
-}
-
 pub(super) fn plain() -> Div {
     blank(Pos::default(), 1.)
 }

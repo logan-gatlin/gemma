@@ -155,9 +155,9 @@ export default (api) => {
           }
           return true;
         },
-        holds(c, list) {
+        holds(c, list, from = 0, to = list.length) {
           const rows = c[0];
-          for (let i = 0; i < list.length; i++) { const a = rows[i], b = list[i]; if (a === null || b === null ? a !== b : !(${row.same("a", "b")})) return false; }
+          for (let i = from; i < to; i++) { const a = rows[i], b = list[i]; if (a === null || b === null ? a !== b : !(${row.same("a", "b")})) return false; }
           return true;
         },
       };`)(walk, plain);

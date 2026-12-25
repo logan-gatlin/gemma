@@ -87,7 +87,7 @@ impl Draft {
                     })
                     .flex_1(),
                 )
-                .child(cross(cx, |this: &mut Self, _, _| this.imports = None)),
+                .child(cross(TEXT, cx, |this: &mut Self, _, _| this.imports = None)),
         );
         match result {
             Err(e) => list = list.child(muted(e)),

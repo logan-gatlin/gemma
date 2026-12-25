@@ -59,18 +59,23 @@ pub(super) fn button<T: 'static>(
         .on_mouse_down(MouseButton::Left, pressed(cx, press))
 }
 
+pub(super) fn dot(color: u32) -> Div {
+    div().flex_none().size(px(9.)).rounded_full().bg(rgb(color))
+}
+
 pub(super) fn cross<T: 'static>(
+    ink: u32,
     cx: &Context<T>,
     press: impl Fn(&mut T, &mut Window, &mut Context<T>) + 'static,
 ) -> Div {
     row()
         .flex_none()
         .justify_center()
-        .size(px(24.))
-        .rounded(px(6.))
-        .hover(|s| s.bg(paper::lit()))
+        .size(px(20.))
+        .rounded_full()
+        .hover(move |s| s.bg(gpui::Hsla::from(rgb(ink)).opacity(0.18)))
         .cursor_pointer()
-        .child(symbol("close.svg", px(10.), TEXT))
+        .child(symbol("close.svg", px(9.), ink))
         .on_mouse_down(MouseButton::Left, pressed(cx, press))
 }
 

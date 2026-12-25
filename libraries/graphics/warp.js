@@ -162,7 +162,7 @@ export default {
     });
     return [
       instruments.mount(panel, { image: center[1] - 30, map: center[1] + 30 }, { image: center[1] }),
-      ui.vector("amount", ["X", "Y"], map && measured(map) ? { unit: "×", step: 0.01 } : { unit: "px", step: 1 }),
+      ui.vector("amount", ["Across", "Up"], map && measured(map) ? { unit: "×", step: 0.01 } : { unit: "px", step: 1 }),
       ui.select("edges", { options: edgeKinds }),
     ];
   },

@@ -380,7 +380,8 @@ pub fn search<T: 'static>(
     clear: fn(&mut T, &mut Window, &mut Context<T>),
     cx: &Context<T>,
 ) -> Div {
-    let clear = (live && !input.read(cx).value().is_empty()).then(|| cross(cx, clear).mr(px(5.)));
+    let clear =
+        (live && !input.read(cx).value().is_empty()).then(|| cross(TEXT, cx, clear).mr(px(5.)));
     frame()
         .child(symbol("search.svg", px(17.), MUTED))
         .when_some(aim, |s, aim| {

@@ -1717,7 +1717,7 @@ export default ({
   const spoiled = () => fail("inputs", "a node must not change a list that it gets. Change a copy, such as [...list]");
 
   function endRun(def, outputs, value, loose) {
-    if (!lists.settle()) spoiled();
+    if (!lists.settle(def)) spoiled();
     return checkedOutputs(def, outputs, value, loose);
   }
 
@@ -2045,7 +2045,7 @@ export default ({
   }
 
   const pictures = makePictures({ lists, light, buffers, sheet, watch, Undrawn, Retold, trace, fail, goOn, drawn });
-  const items = makeItems({ lists, mustMatch, sameValue, sizeOf: value => sizeOf(value, true), emptyOutputs, ticksFor, freezeTree, excuse, admit, valued, hand, spoiled, hold: pictures.hold, spot: sound.spot, disk, clocks });
+  const items = makeItems({ lists, rowsOf, mustMatch, sameValue, sizeOf: value => sizeOf(value, true), emptyOutputs, ticksFor, freezeTree, excuse, admit, valued, hand, spoiled, hold: pictures.hold, spot: sound.spot, disk, clocks });
   const crowded = (count, bytes) => count >= 65536 || bytes >= 128 * 1024 * 1024;
   const Simulation = makeScheduler({
     evaluate, resolveValues, sameValue, emptyOutputs, items, each, holds: step => io.holds(step), awake: id => io.awake(id), begin(clock) { moment = clock; }, tidy, crowded,
@@ -2955,7 +2955,7 @@ export default ({
         const raw = display(context);
         if (!Array.isArray(raw)) fail("display", "expected an array of widgets");
         const widgets = snapshot(toolkit.compose(raw, context, sentence), "display");
-        if (!lists.settle()) fail("display", "a card must not change a list that it shows. Change a copy, such as [...list]");
+        if (!lists.settle(step)) fail("display", "a card must not change a list that it shows. Change a copy, such as [...list]");
         const anchors = { input: new Set(), output: new Set() };
         const sides = { input: { ...shapes, ...step.variadic }, output: outputs };
         function anchor(side, key) {

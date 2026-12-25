@@ -373,40 +373,29 @@ impl FileBar {
         true
     }
 
-    pub(super) fn state(&self, cx: &Context<Self>) -> Option<Div> {
-        let opening = |path: &Path| (format!("Opening {}", names::known(path)), MUTED);
-        let (text, color) = match &self.flow.step {
+    pub(super) fn state(&self, ink: u32, cx: &Context<Self>) -> Option<Div> {
+        let opening = |path: &Path| (format!("Opening {}", names::known(path)), None);
+        let (text, sign) = match &self.flow.step {
             Step::Making | Step::Running(Request::Open(_)) if !self.long => return None,
-            Step::Making => ("Making a project".into(), MUTED),
+            Step::Making => ("Making a project".into(), None),
             Step::Running(Request::Open(path)) => opening(path),
-            Step::Running(_) => ("Saving".into(), MUTED),
-            _ if self.said.is_some() => ("Saved".into(), MINT),
+            Step::Running(_) => ("Saving".into(), None),
+            _ if self.said.is_some() => ("Saved".into(), Some(palette::GREEN)),
             _ if self.status.loading && self.long => opening(&self.status.path),
             _ => return None,
         };
         let text = one_line(div())
             .max_w(px(220.))
             .text_size(px(13.))
-            .text_color(rgb(color))
             .child(text);
-        let cancel = self.flow.opening().then(|| {
-            row()
-                .size(px(28.))
-                .flex_none()
-                .justify_center()
-                .rounded_full()
-                .cursor_pointer()
-                .hover(|s| s.bg(rgb(LIT)))
-                .child(symbol("close.svg", px(10.), TEXT))
-                .on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(|this, _, window, cx| {
-                        cx.stop_propagation();
-                        this.cancel(window, cx);
-                    }),
-                )
-        });
-        let state = row().min_w_0().flex_none().gap(px(6.)).child(text);
+        let cancel = self.flow.opening().then(|| cross(ink, cx, Self::cancel));
+        let state = row()
+            .min_w_0()
+            .flex_none()
+            .px(px(9.))
+            .gap(px(6.))
+            .text_color(rgb(ink));
+        let state = state.children(sign.map(dot)).child(text);
         Some(state.children(cancel))
     }
 
@@ -538,7 +527,7 @@ impl FileBar {
 
     fn aside(&self, cx: &Context<Self>) -> Div {
         if self.flow.busy()
-            && let Some(state) = self.state(cx)
+            && let Some(state) = self.state(TEXT, cx)
         {
             return state;
         }

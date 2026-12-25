@@ -1,8 +1,8 @@
 export default () => {
   "use strict";
-  const LONG = 64, WIDE = 16, SHARED = 1024, KINDS = { string: -1, boolean: -2 }, MIXED = -3;
+  const LONG = 64, WIDE = 16, SHARED = 1024, TURNS = 16, GLANCE = 256, KINDS = { string: -1, boolean: -2 }, MIXED = -3;
   const layouts = new Map(), plain = new Set([Object.prototype, null]);
-  const holes = new WeakSet(), nests = new WeakSet(), views = new WeakMap(), owners = new WeakMap(), lent = new Map();
+  const holes = new WeakSet(), nests = new WeakSet(), views = new WeakMap(), owners = new WeakMap(), lent = new Map(), proven = new WeakMap();
   const tables = new WeakMap(), values = new WeakMap(), columns = new WeakMap(), tokens = new WeakMap(), gaps = new WeakSet(), alone = new WeakMap();
 
   const sizeOf = width => width > 0 ? width : 1;
@@ -61,7 +61,7 @@ export default () => {
       write(c, i, x) { ${own("c")} ${store} return true; },
       open(c, length) { ${own("c")} const list = new Array(length); for (let i = 0; i < length; i++) list[i] = ${there} ? ${read} : null; return list; },
       fill(c, list, skip) { ${own("c")} for (let i = 0; i < list.length; i++) { const x = list[i]; if (x === null && skip(i)) continue; ${store} } return true; },
-      holds(c, list) { ${own("c")} for (let i = 0; i < list.length; i++) { const x = list[i]; if (x === null) { if (${there}) return false; continue; } ${equal} } return true; },
+      holds(c, list, from = 0, to = list.length) { ${own("c")} for (let i = from; i < to; i++) { const x = list[i]; if (x === null) { if (${there}) return false; continue; } ${equal} } return true; },
     }`)(plain);
   }
 
@@ -149,8 +149,8 @@ export default () => {
       if (holes.has(this)) holes.add(list);
       return list;
     }
-    holds(list) {
-      return list.length === this.length && this.layout.holds(this.columns, list);
+    holds(list, from, to) {
+      return list.length === this.length && this.layout.holds(this.columns, list, from, to);
     }
     equals(other) {
       if (!this.rows && other.rows) return other.equals(this);
@@ -197,7 +197,7 @@ export default () => {
     };
     return {
       columns, layout, skip,
-      done: () => holed && !loose && columns[0].every(none) ? nulls(length) : new Packed(columns, layout, length, holed),
+      done: () => holed && (!loose || layout.rows) && columns[0].every(x => none(x) || x === null) ? nulls(length) : new Packed(columns, layout, length, holed),
     };
   }
 
@@ -421,11 +421,22 @@ export default () => {
     return list;
   }
 
-  function settle() {
+  function intact(packed, list, reader) {
+    const { length } = packed;
+    if (length <= GLANCE || !reader) return packed.holds(list);
+    if (!proven.has(list)) proven.set(list, { from: 0, readers: new WeakSet() });
+    const known = proven.get(list), { from, readers } = known;
+    if (!readers.has(reader)) return !!readers.add(reader) && packed.holds(list);
+    const to = Math.min(length, from + Math.max(GLANCE, Math.ceil(length / TURNS)));
+    known.from = to % length;
+    return packed.holds(list, from, to);
+  }
+
+  function settle(reader) {
     if (!lent.size) return true;
     let whole = true;
     for (const [packed, list] of lent) {
-      if (packed.holds(list)) continue;
+      if (intact(packed, list, reader)) continue;
       views.delete(packed);
       whole = false;
     }

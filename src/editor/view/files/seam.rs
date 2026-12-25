@@ -296,7 +296,7 @@ impl Editor {
             return None;
         }
         let state = self.file_bar.update(cx, |bar, cx| {
-            bar.flow.busy().then(|| bar.state(cx)).flatten()
+            bar.flow.busy().then(|| bar.state(TEXT, cx)).flatten()
         });
         let pixels = window.scale_factor();
         let browser = self.browser.clone();

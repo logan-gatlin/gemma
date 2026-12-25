@@ -1047,6 +1047,31 @@ async fn a_long_list_of_scalars_is_checked_once_and_still_has_to_fit() {
         let error = run(edit, length).unwrap_err().to_string();
         assert!(error.contains(message), "{error}");
     }
+    let late = "export default {
+        stateful: true, inputs: { list: vector() }, outputs: { last: number() },
+        execute({ inputs: { list }, tick }) {
+            if (tick === 5) list[900] = -1;
+            return { last: list[900] };
+        },
+    }";
+    engine.register("late", late).await.unwrap();
+    let g = graph(
+        json!({"nodes": [{"id":"s","kind":"source"}, {"id":"l","kind":"late"}],
+        "connections": [wire("s","list","l","list")]}),
+    );
+    let mut live = engine.live(&g).unwrap();
+    let found: Vec<bool> = (0..30)
+        .map(|tick| {
+            let time = std::time::Duration::from_secs_f64(f64::from(tick) / 120. + 1e-6);
+            live.advance_to(time, 1).unwrap();
+            live.refresh_at(&["l".into()], time).unwrap();
+            let error = live.errors().get("l");
+            error.is_some_and(|error| error.contains("must not change a list"))
+        })
+        .collect();
+    let caught = found.iter().position(|&found| found);
+    assert!(matches!(caught, Some(5..=21)), "{found:?}");
+    assert_eq!(found.iter().filter(|&&found| found).count(), 1);
 }
 
 #[tokio::test]
@@ -1171,27 +1196,51 @@ async fn a_wrong_item_is_named_in_a_list_of_any_length() {
                 return { list };
             },
         }";
+    let kinds = source.split_once("export default").unwrap().0;
+    let each = format!(
+        "{kinds} export default {{
+            config: {{ kind: 'gappy', wrong: 0 }}, inputs: {{ i: number() }},
+            outputs: ({{ config: {{ kind }} }}) => ({{ item: kinds[kind][0] }}),
+            execute({{ config: {{ kind, wrong }}, inputs: {{ i }} }}) {{
+                const [, item, ...others] = kinds[kind];
+                return {{ item: wrong && i === 5 ? others[wrong - 1] : item(i) }};
+            }},
+        }}"
+    );
+    engine.register("each", each).await.unwrap();
+    let count = "export default { config: { count: 0 }, outputs: { list: array(number()) },
+        execute: ({ config: { count } }) => ({ list: Array.from({ length: count }, (_, i) => i) }) }";
+    engine.register("count", count).await.unwrap();
     engine.register("kinds", source).await.unwrap();
     for (kind, faults) in [("gappy", 6), ("nullable", 3), ("nested", 3), ("loose", 4)] {
-        for wrong in 0..=faults {
+        for (wrong, each) in (0..=faults).flat_map(|wrong| [(wrong, false), (wrong, true)]) {
             let mut run = |count: usize| {
                 let config = json!({"kind": kind, "count": count, "wrong": wrong});
-                let g = graph(json!({"nodes": [{"id":"s","kind":"kinds","config":config}]}));
-                engine.compile(&g).unwrap().run()
+                let g = if each {
+                    json!({"nodes": [{"id":"c","kind":"count","config":{"count": count}}, {"id":"s","kind":"each","config":{"kind": kind, "wrong": wrong}}],
+                        "connections": [wire("c", "list", "s", "i")]})
+                } else {
+                    json!({"nodes": [{"id":"s","kind":"kinds","config":config}]})
+                };
+                let found = engine.compile(&graph(g)).unwrap().run();
+                let port = ["list", "item"][usize::from(each)];
+                found
+                    .map(|found| json!(found)["s"][port].as_array().unwrap()[..10].to_vec())
+                    .map_err(|error| error.to_string())
             };
-            let (short, longer) = (run(10), [run(80), run(1000)]);
-            if wrong == 0 {
-                let list = |found: Value| found["s"]["list"].as_array().unwrap()[..10].to_vec();
-                let short = list(json!(short.unwrap()));
-                for long in longer {
-                    assert_eq!(list(json!(long.unwrap())), short);
+            let short = run(10);
+            match &short {
+                Ok(list) => assert!(wrong == 0 || each && list[5].is_null(), "{kind} {wrong}"),
+                Err(error) => {
+                    let place = ["list[5]", "Item 5: "][usize::from(each)];
+                    assert!(
+                        wrong > 0 && error.contains(place),
+                        "{kind} {wrong}: {error}"
+                    );
                 }
-                continue;
             }
-            let short = short.unwrap_err().to_string();
-            assert!(short.contains("list[5]"), "{kind} {wrong}: {short}");
-            for long in longer {
-                assert_eq!(long.unwrap_err().to_string(), short);
+            for count in [80, 1000] {
+                assert_eq!(run(count), short, "{count} times {kind} {wrong}");
             }
         }
     }

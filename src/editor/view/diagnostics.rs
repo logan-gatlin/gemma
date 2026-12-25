@@ -177,7 +177,9 @@ impl Editor {
                         cx.write_to_clipboard(gpui::ClipboardItem::new_string(copy.clone()))
                     }),
             )
-            .child(cross(cx, |this: &mut Self, _, _| this.inspector = None));
+            .child(cross(TEXT, cx, |this: &mut Self, _, _| {
+                this.inspector = None
+            }));
         let body = column()
             .id(gpui::SharedString::from(format!("trace-{id}")))
             .max_h(px(355.).min(view.height - px(70.)))

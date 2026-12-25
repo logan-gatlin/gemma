@@ -93,6 +93,18 @@ const NODES: &[(&str, &str)] = &[
     ("trim", "inputs: { list: array(struct({ id: number(), at: union(vector(2), literal(null)) })) }, outputs: { list: any() }, execute: ({ inputs: { list } }) => ({ list })"),
     ("away", "inputs: { list: array(any()) }, outputs: { list: array(any()) }, async execute({ inputs: { list } }) { return { list: [...list] }; }"),
     ("pass", "inputs: { x: any() }, outputs: ({ shapes }) => ({ y: shapes.x }), execute: ({ forward }) => forward('x', 'y')"),
+    ("kind", "inputs: { x: number() }, outputs: { y: struct({ kind: union(literal('dot'), literal('line')), x: number() }) },
+        execute: ({ inputs: { x } }) => ({ y: x === 0 ? null : { kind: x < 0 ? 'box' : 'dot', x } })"),
+    ("peek", "inputs: { x: struct({ id: number(), at: union(vector(2), literal(null)) }) }, outputs: { y: string() },
+        execute: ({ inputs: { x } }) => ({ y: JSON.stringify(x) })"),
+    ("fussy", "stateful: true, inputs: { x: struct({ at: vector(2), id: number() }) }, outputs: { y: any() },
+        execute: ({ inputs: { x }, previous }) => ({ y: [x, previous?.inputs.x ?? null] })"),
+    ("wrap", "stateful: true, inputs: { x: number() },
+        outputs: { y: struct({ at: union(vector(2), literal(null)), more: optional(struct({ tags: array(string()) })) }), any: any() },
+        execute({ inputs: { x }, previous }) {
+            const tags = [...previous?.outputs.y?.more?.tags ?? [], 't' + x];
+            return { y: x === 0 ? { at: null } : { at: x < 0 ? [x] : [x, 1], more: { tags } }, any: x === 1 ? null : [{ x }, tags.length] };
+        }"),
 ];
 
 const TYPES: &[(&str, &str)] = &[
@@ -919,6 +931,10 @@ fn a_long_list_gives_what_a_short_one_gives() {
         let numbers = |tick: i64| -> Vec<i64> { (0..count as i64).map(|i| i % 3 - tick).collect() };
         let points =
             |tick: i64| -> Vec<[i64; 3]> { numbers(tick).iter().map(|n| [*n, 0, 2]).collect() };
+        let late = |tick: i64| -> Vec<i64> {
+            let item = |i: i64| if tick > 0 { i % 3 - 1 } else { i / 70 };
+            (0..count as i64).map(item).collect()
+        };
         let rows = |tick: i64| -> Vec<Value> {
             let cell = |i: i64, value: Value| if i % 3 == 1 { Value::Null } else { value };
             (0..count as i64).map(|i| json!({"name": cell(i, json!("a")), "n": cell(i + tick, json!(i % 3)), "ok": i % 3 == 0})).collect()
@@ -956,7 +972,7 @@ fn a_long_list_gives_what_a_short_one_gives() {
                 "at": ["points", points(0), points(1), points(1)],
                 "strict": "strict", "double": "double", "flip": "flip", "norm": "norm", "later": "later",
                 "slow": "slow", "before": "before", "back": "before", "pass": "pass", "spoil": "spoil",
-                "tag": "tag", "recall": "recall",
+                "tag": "tag", "recall": "recall", "kind": "kind", "wrap": "wrap", "peek": "peek", "fussy": "fussy", "late": ["numbers", late(0), late(1), late(2)],
             }),
             &[
                 "in.out > strict.x",
@@ -971,6 +987,8 @@ fn a_long_list_gives_what_a_short_one_gives() {
                 "at.out > spoil.list",
                 "in.out > tag.x",
                 "in.out > recall.x",
+                "late.out > kind.x",
+                "in.out > wrap.x",
                 "rows.out > cells.rows",
                 "rows.out > same.x",
                 "parts.out > some.x",
@@ -980,6 +998,8 @@ fn a_long_list_gives_what_a_short_one_gives() {
                 "loose.y > trim.list",
                 "loose.y > away.list",
                 "deep.out > break.list",
+                "away.list > peek.x",
+                "away.list > fussy.x",
             ],
         );
         let mut seen = Vec::new();
@@ -1008,6 +1028,11 @@ fn a_long_list_gives_what_a_short_one_gives() {
                 ("deep", "out"),
                 ("trim", "list"),
                 ("away", "list"),
+                ("kind", "y"),
+                ("wrap", "y"),
+                ("wrap", "any"),
+                ("peek", "y"),
+                ("fussy", "y"),
             ] {
                 let mut value = lab.see(node, port);
                 if let Value::Array(items) = &mut value {
@@ -1016,6 +1041,7 @@ fn a_long_list_gives_what_a_short_one_gives() {
                 }
                 seen.push(value);
             }
+            seen.push(json!(lab.error("fussy")));
         }
         for node in ["spoil", "break"] {
             let said = ["readonly", "must not change a list"][usize::from(count > 64)];

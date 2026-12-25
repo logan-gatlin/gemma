@@ -141,7 +141,7 @@ export default {
       for (const along of [0, far]) p.line(...aside(along, 3), ...aside(along, 10.5), color, 1.2);
       p.span(aside(0, 8), aside(far, 8), color);
       pin(p, knob, { locked, dot: amber });
-      p.text(12, well.height - 9, `${report.kept} ${report.kept === 1 ? "picture" : "pictures"}, ${time(report.every)} apart`, low, 11, "start", well.width - 24);
+      p.text(12, well.height - 9, `${report.kept} ${report.kept === 1 ? "picture" : "pictures"}, every ${time(report.every)}`, low, 11, "start", well.width - 24);
     });
     return [
       instruments.mount(fault ? instruments.picturePanel(null, { width, height: well.height, fault })

@@ -48,16 +48,6 @@ pub(in crate::editor) struct Cable {
 }
 
 impl Editor {
-    pub(super) fn ground(&self, cx: &gpui::App) -> Div {
-        let raised = self.raised(Instant::now(), cx);
-        paper::sheet(
-            self.camera.pan,
-            self.camera.scale(),
-            self.open_group().is_some(),
-        )
-        .when(raised > 0., |s| s.child(paper::plain().opacity(raised)))
-    }
-
     pub(super) fn backdrop(
         &mut self,
         wires: &[Wire],

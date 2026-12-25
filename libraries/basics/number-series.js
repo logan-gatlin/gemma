@@ -51,6 +51,7 @@ function ruler(from, to, count, locked, hold) {
     [first, last].forEach((x, i) => {
       p.draw.circle(x, row, 6.5, { fill: "#0b1013" });
       p.draw.circle(x, row, 5, { fill: locked[i] ? ivory : amber });
+      if (!locked[i]) p.ways([x, row], 6.5, amber);
     });
   });
   const board = gp.div().sizeFull().relative().child(face);

@@ -12,6 +12,8 @@ pub(super) const PINK: u32 = 0xffb0c6;
 pub(super) const CREAM: u32 = 0xf7edd8;
 pub(super) const INK: u32 = 0x14161b;
 pub(super) const SHADE: u32 = 0x20242c;
+pub(super) const CREASE: u32 = 0xe4d5b8;
+pub(super) const FADED: u32 = 0x67635a;
 
 pub(super) const WORD: f32 = 12.;
 pub(super) const SMALL_WORD: f32 = 11.;

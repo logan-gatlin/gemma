@@ -3,7 +3,7 @@ import { grip, pin } from "./board.js";
 import { middle, slack } from "./ring.js";
 import { spread } from "./spread.js";
 
-const { abs, max, min, sign, sqrt } = Math;
+const { abs, cos, max, min, PI, sign, sin, sqrt } = Math;
 const still = 38, room = { wider: 26, thinner: 32 }, [x, y] = middle;
 const largest = image => max(image.texture.width, image.texture.height) / 2;
 const reachOf = (amount, image) => still + sign(amount) * (amount > 0 ? room.wider : room.thinner) * sqrt(min(1, abs(amount) / largest(image)));
@@ -11,8 +11,10 @@ const amountOf = (reach, image) => {
   const way = max(-1, min(1, (reach - still) / (reach > still ? room.wider : room.thinner)));
   return sign(way) * way * way * largest(image);
 };
-const circle = r => `M${x - r} ${y}a${r} ${r} 0 0 1 ${2 * r} 0a${r} ${r} 0 0 1 ${-2 * r} 0Z`;
-const dashes = Array.from({ length: 24 }, (_, i) => [i, i + 0.5].map(n => [x + still * Math.cos(n * Math.PI / 12), y + still * Math.sin(n * Math.PI / 12)]));
+const open = PI / 4;
+const at = (r, turn) => [x + r * cos(turn), y + r * sin(turn)];
+const arc = (r, sweep) => `${r} ${r} 0 0 ${sweep} ${at(r, sweep ? open : -open).join(" ")}`;
+const dashes = Array.from({ length: 6 }, (_, i) => [i, i + 0.55].map(n => at(still, (2 * n / 5.55 - 1) * open)));
 
 function edges(ports, amount) {
   const image = ports.image.value, locked = ports.amount.connected, { amber, ivory, mint } = instruments;
@@ -20,13 +22,14 @@ function edges(ports, amount) {
   const reach = reachOf(amount, image), color = locked ? mint : amber;
   return {
     paint(p) {
-      if (amount) p.draw.path(circle(max(still, reach)) + circle(min(still, reach)), { fill: color + "38" });
+      if (amount) p.draw.path(`M${at(still, -open).join(" ")}A${arc(still, 1)}L${at(reach, open).join(" ")}A${arc(reach, 0)}Z`, { fill: color + "60" });
       for (const line of dashes) {
         p.line(...line.flat(), slack, 3.4);
         p.line(...line.flat(), ivory, 1.6);
       }
-      p.path(circle(reach), slack, 4);
-      p.path(circle(reach), color, 1.8);
+      const edge = `M${at(reach, -open).join(" ")}A${arc(reach, 1)}`;
+      p.path(edge, slack, 4);
+      p.path(edge, color, 1.8);
       if (locked) return;
       p.ways([x + reach, y], 6.5, color);
       pin(p, [x + reach, y], { dot: amber });

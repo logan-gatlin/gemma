@@ -1,4 +1,7 @@
-use super::*;
+use super::{
+    palette::{CREAM, CREASE, FADED, INK, ORANGE, RED, YELLOW},
+    *,
+};
 use crate::editor::{packages::Action, playback::Command, worker::Notice};
 
 #[derive(Default)]
@@ -59,23 +62,23 @@ impl Editor {
         }
         let status = &self.worker.status;
         let paused = !status.running && status.fault.is_none();
-        let time = paused.then(|| word(format!("Paused at {}", self.time()), MUTED));
+        let time = paused.then(|| word(None, format!("Paused at {}", self.time())));
         let words = self.words(cx);
         let trail = self.trail(cx);
-        let file = self.file_bar.update(cx, |bar, cx| bar.state(cx));
+        let file = self.file_bar.update(cx, |bar, cx| bar.state(INK, cx));
         row()
             .min_w_0()
             .pl(px(12.))
-            .pr(px(if paused { 4. } else { 14. }))
-            .gap(px(14.))
+            .pr(px(if paused { 4. } else { 8. }))
+            .gap(px(4.))
             .children(trail)
             .children(file)
             .children(words)
             .children(time.map(|time| {
-                let time = time.cursor_default();
+                let time = time.cursor_default().pr_0().text_color(rgb(FADED));
                 row()
                     .flex_none()
-                    .gap(px(4.))
+                    .gap(px(3.))
                     .child(time)
                     .child(self.resume(cx))
             }))
@@ -84,13 +87,20 @@ impl Editor {
     fn resume(&self, cx: &mut Context<Self>) -> Div {
         row()
             .relative()
-            .size(px(28.))
+            .size(px(26.))
             .flex_none()
             .justify_center()
             .rounded_full()
             .cursor_pointer()
-            .hover(|s| s.bg(paper::lit()))
-            .child(symbol("play.svg", px(13.), TEXT))
+            .hover(|s| s.bg(rgb(CREASE)))
+            .child(
+                row()
+                    .size(px(20.))
+                    .justify_center()
+                    .rounded_full()
+                    .bg(rgb(YELLOW))
+                    .child(symbol("play.svg", px(9.), INK)),
+            )
             .child(tipped(
                 div().absolute().inset_0(),
                 "resume".into(),
@@ -213,11 +223,17 @@ impl Editor {
                 this.strip.open = (!open).then_some(it.word);
                 cx.notify();
             };
-            word(format!("{}{}", it.word, it.side), AMBER)
+            let open = self.picker.is_none() && self.strip.open == Some(it.word);
+            let sign = if it.quiet { ORANGE } else { RED };
+            word(Some(sign), format!("{}{}", it.word, it.side))
+                .cursor_pointer()
+                .font_weight(FontWeight::MEDIUM)
+                .when(open, |s| s.bg(rgb(INK)).text_color(rgb(CREAM)))
+                .when(!open, |s| s.hover(|s| s.bg(rgb(CREASE))))
                 .on_mouse_down(MouseButton::Left, cx.listener(press))
         });
         let busy = self.worker.managing();
-        let busy = busy.then(|| word("Working on packages".into(), MUTED).cursor_default());
+        let busy = busy.then(|| word(None, "Working on packages".into()).cursor_default());
         busy.into_iter().chain(words).collect()
     }
 
@@ -242,7 +258,7 @@ impl Editor {
             })
         });
         let cures: Vec<_> = cures.collect();
-        let close = cross(cx, |this: &mut Self, _, _| {
+        let close = cross(TEXT, cx, |this: &mut Self, _, _| {
             this.fold_strip();
         });
         let panel = panel(340.)
@@ -254,11 +270,14 @@ impl Editor {
     }
 }
 
-fn word(text: String, color: u32) -> Div {
-    div()
+fn word(sign: Option<u32>, text: String) -> Div {
+    row()
         .flex_none()
-        .cursor_pointer()
+        .h(px(26.))
+        .px(px(9.))
+        .gap(px(6.))
+        .rounded_full()
         .text_size(px(13.))
-        .text_color(rgb(color))
+        .children(sign.map(dot))
         .child(text)
 }

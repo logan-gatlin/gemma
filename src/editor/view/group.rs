@@ -2,6 +2,7 @@ use super::{
     diagnostics::{Issue, badges},
     glimpse::{Glimpse, Plate, Thread},
     instruments::{CONTROL_RADIUS, IVORY, ramp},
+    palette::{CREASE, FADED, INK},
     *,
 };
 use crate::editor::{
@@ -276,17 +277,17 @@ impl Editor {
         let current = open.last()?;
         let graph = &self.worker.snapshot.graph;
         let name = |id: &str| graph.group(id).map_or("", |group| group.name.as_str());
-        let slash = || div().flex_none().text_color(paper::line()).child("/");
+        let slash = || div().flex_none().text_color(rgb(FADED)).child("/");
         let mut trail = row().min_w_0().gap(px(2.)).text_size(px(13.)).child(
             row()
                 .relative()
-                .size(px(28.))
+                .size(px(26.))
                 .flex_none()
                 .justify_center()
                 .rounded_full()
                 .cursor_pointer()
-                .hover(|s| s.bg(paper::lit()))
-                .child(symbol("back.svg", px(13.), TEXT))
+                .hover(|s| s.bg(rgb(CREASE)))
+                .child(symbol("back.svg", px(13.), INK))
                 .child(tipped(
                     div().absolute().inset_0(),
                     "back".into(),
@@ -304,13 +305,14 @@ impl Editor {
         let around = std::iter::once("Canvas").chain(open.iter().map(|id| name(id)));
         for (depth, text) in around.take(open.len()).enumerate() {
             let mut crumb = row()
+                .id(("crumb", depth))
                 .min_w_0()
-                .h(px(28.))
-                .px(px(6.))
-                .rounded(px(6.))
+                .h(px(26.))
+                .px(px(8.))
+                .rounded_full()
                 .cursor_pointer()
-                .text_color(rgb(MUTED))
-                .hover(|s| s.bg(paper::lit()).text_color(rgb(TEXT)))
+                .text_color(rgb(FADED))
+                .hover(|s| s.bg(rgb(CREASE)).text_color(rgb(INK)))
                 .child(
                     library::one_line(div())
                         .max_w(px(140.))
@@ -329,15 +331,24 @@ impl Editor {
         }
         let field = self.name_field(&Target::new(current, ""), 13., 1., cx);
         let rename = current.clone();
-        let here = field.map(|field| field.w(px(180.))).unwrap_or_else(|| {
+        let field = field.map(|field| {
+            field
+                .w(px(180.))
+                .h(px(26.))
+                .px(px(9.))
+                .bg(rgb(INK))
+                .border_color(rgb(INK))
+                .rounded_full()
+        });
+        let here = field.unwrap_or_else(|| {
             row()
                 .min_w_0()
-                .h(px(28.))
-                .px(px(6.))
-                .rounded(px(6.))
+                .h(px(26.))
+                .px(px(8.))
+                .rounded_full()
                 .cursor(CursorStyle::IBeam)
                 .font_weight(FontWeight::MEDIUM)
-                .hover(|s| s.bg(paper::lit()))
+                .hover(|s| s.bg(rgb(CREASE)))
                 .child(
                     library::one_line(div())
                         .max_w(px(180.))

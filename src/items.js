@@ -1,6 +1,6 @@
 export default (api) => {
   "use strict";
-  const { lists: { isPacked, isHoled, pack, gather, open, adopt, grow, layoutFor, settle, at, matches }, mustMatch, sameValue, sizeOf, emptyOutputs, ticksFor, freezeTree, excuse, admit, valued, hand, spoiled, hold, spot, disk, clocks } = api;
+  const { lists: { isPacked, isHoled, pack, again, gather, open, adopt, grow, layoutFor, settle, at, matches }, mustMatch, rowsOf, sameValue, sizeOf, emptyOutputs, ticksFor, freezeTree, excuse, admit, valued, hand, spoiled, hold, spot, disk, clocks } = api;
   const crowded = { message: "There is no memory left for this delay. Use a shorter delay or smaller values.", passing: true };
   const scalars = { number: layoutFor(0), string: layoutFor(""), boolean: layoutFor(false) };
   let picks = [];
@@ -174,7 +174,15 @@ export default (api) => {
     const { def, outputs: contract, config, signature } = step;
     const shared = Object.keys(step.fixed).filter(name => !ports.includes(name));
     const names = Object.keys(contract);
-    const plain = step.swift && !names.some(name => valued(contract[name]));
+    const rows = names.map(name => rowsOf(contract[name])), exact = names.map(name => valued(contract[name]));
+    const plain = step.swift && rows.every((kind, k) => kind || !exact[k]);
+    const fitFor = (k, item, deep) => item === null ? null : exact[k] && typeof item !== "object" ? undefined : (deep || exact[k] ? null : layoutFor(item)) ?? rows[k] ?? undefined;
+    const wanted = ports.map(port => plain && step.unsure.has(port) && step.parts.has(port) ? rowsOf(step.wants[port]) : null), whole = ports.map(() => new WeakMap());
+    function wholeOf(k, list) {
+      if (!wanted[k] || !isPacked(list) || !list.layout.loose) return null;
+      if (!whole[k].has(list)) whole[k].set(list, again(list, wanted[k], true) ?? null);
+      return whole[k].get(list);
+    }
     let sweeper, recaller;
     const lasts = def.remembers || def.delay !== undefined, keeps = lasts || depth + 1 < step.spread.length;
     return (inputs, clock, previous, draft) => {
@@ -187,7 +195,8 @@ export default (api) => {
         return emptyOutputs(contract);
       }
       const ids = arrived === undefined ? old.ids : idsOf(ports, inputs, old?.ids);
-      const lists = ports.map(port => inputs[port]), before = ports.map(port => previous?.inputs[port] ?? null);
+      const fit = ports.map((port, k) => wholeOf(k, inputs[port])), lists = ports.map((port, k) => fit[k] ?? inputs[port]);
+      const before = ports.map((port, k) => wholeOf(k, previous?.inputs[port]) ?? previous?.inputs[port] ?? null);
       const places = placesOf(ids, old) ?? (def.background && !keeps && !ids && old ? movesOf(lists, before) : null);
       const reusable = !def.speaker && !def.drives && !def.saves && !draft.fresh && old?.by === signature &&
         shared.every(name => sameValue(inputs[name], previous.inputs[name]));
@@ -196,7 +205,7 @@ export default (api) => {
       const chosen = Math.min(picks[depth] ?? 0, count - 1);
       const faults = new Map(), passing = [], earlier = new Map(old?.faults), base = { ...inputs };
       const told = new Map(), spoken = new Map(old?.told), untils = new Map(), waited = new Map(old?.untils), loose = {};
-      let direct = plain && lists.every(isPacked), made, states = null, recall = () => null;
+      let direct = plain && lists.every(isPacked), deep = false, since = 0, made, states = null, recall = () => null;
       if (keeps && old?.items) recall = place => place < 0 ? null : old.items[place];
       else if (keeps && old) {
         recaller ??= recallerOf(ports, shared, names);
@@ -276,10 +285,10 @@ export default (api) => {
       }
       const placeOf = i => places ? places[i] : i < known ? i : -1;
       function sweep(from) {
-        const kinds = names.map((name, k) => scalars[contract[name]] ?? (from ? columns[k][from - 1] === null ? null : layoutFor(columns[k][from - 1])
-          : old?.by === signature && isPacked(past[k]) ? past[k].layout : null));
-        if (kinds.includes(undefined) || from === 64) direct = false;
-        if (!direct || kinds.includes(null) || ports.some((port, k) => step.unsure.has(port) && fits[port]?.key !== lists[k].layout.key)) return from;
+        const kinds = names.map((name, k) => scalars[contract[name]] ?? (from ? fitFor(k, columns[k][from - 1], deep)
+          : old?.by === signature && isPacked(past[k]) && (!exact[k] || past[k].rows) ? past[k].layout : null));
+        if (kinds.includes(undefined) || from === since + 64) direct = false;
+        if (!direct || kinds.includes(null) || ports.some((port, k) => step.unsure.has(port) && !fit[k] && fits[port]?.key !== lists[k].layout.key)) return from;
         direct = false;
         const outs = kinds.map(kind => grow(kind, count));
         if (outs.some(({ columns: own, layout, skip }, k) => !layout.fill(own, columns[k].slice(0, from), skip))) return from;
@@ -314,7 +323,7 @@ export default (api) => {
         const given = Object.fromEntries(shared.map(name => [name, hand(step.wants[name], inputs[name])]));
         sweeper ??= sweeperOf(ports, shared, names, keeps);
         const to = sweeper(def.execute, step.swift(clock, only), only, lists, given, outs, from, count, alike, placeOf, again, i => spot(depth, ids ? ids[i] : i), fault, tell, recall, keep, chosen, easy ? past : null, carry, old?.rests);
-        if (!settle()) spoiled();
+        if (!settle(def)) spoiled();
         if (only.point) draft.point = only.point;
         if (to === count) {
           made = outs.map(out => out.done());
@@ -326,6 +335,9 @@ export default (api) => {
           inputs: { ...base, ...Object.fromEntries(ports.map((port, k) => [port, at(lists[k], i)])) },
           outputs: Object.fromEntries(names.map((name, k) => [name, columns[k][i]])), config, state: own[i],
         };
+        direct = !deep;
+        deep = true;
+        since = to + 1;
         return to;
       }
       function collect() {

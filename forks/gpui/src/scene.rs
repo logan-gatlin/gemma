@@ -342,22 +342,32 @@ impl Scene {
         else {
             return self.replay_moved(0..scene.len(), scene, Some((by, content_mask)));
         };
-        let bounds = (bounds + by).intersect(&content_mask.bounds);
+        let full = bounds + by;
+        let bounds = full.intersect(&content_mask.bounds);
         if bounds.is_empty() {
             return;
         }
         let order = self
             .primitive_bounds
             .insert(bounds, max_kind, max_shared_kind);
+        let whole = full.is_contained_within(&content_mask.bounds);
         macro_rules! insert {
             ($($list:ident: $kind:ident),*) => {
                 $(
-                    self.$list.reserve(scene.$list.len());
-                    for primitive in &scene.$list {
-                        let mut primitive = Primitive::$kind(primitive.clone());
-                        primitive.translate(by, &content_mask);
-                        if !primitive.clipped_bounds().is_empty() {
-                            self.push_primitive(primitive, order);
+                    if whole {
+                        self.$list.extend(scene.$list.iter().map(|shape| {
+                            let mut shape = shape.clone();
+                            shape.shift(by);
+                            shape.order = order;
+                            shape
+                        }));
+                    } else {
+                        for shape in &scene.$list {
+                            let mut primitive = Primitive::$kind(shape.clone());
+                            primitive.translate(by, &content_mask);
+                            if !primitive.clipped_bounds().is_empty() {
+                                self.push_primitive(primitive, order);
+                            }
                         }
                     }
                 )*
@@ -381,18 +391,18 @@ impl Scene {
 
     pub fn finish(&mut self) {
         debug_assert!(self.layer_stack.is_empty(), "unbalanced scene layers");
-        let keys = &mut Vec::new();
-        sort_in_place(&mut self.shadows, keys, |shadow| (shadow.order, 0));
-        sort_in_place(&mut self.quads, keys, |quad| (quad.order, 0));
+        sort_in_runs(&mut self.shadows, |shadow| (shadow.order, 0));
+        sort_in_runs(&mut self.quads, |quad| (quad.order, 0));
         self.paths.sort_by_key(|path| path.order);
-        sort_in_place(&mut self.underlines, keys, |underline| (underline.order, 0));
-        sort_in_place(&mut self.monochrome_sprites, keys, |sprite| {
+        self.make_room_for_paths();
+        sort_in_runs(&mut self.underlines, |underline| (underline.order, 0));
+        sort_in_runs(&mut self.monochrome_sprites, |sprite| {
             (sprite.order, sprite.tile.texture_id.index)
         });
-        sort_in_place(&mut self.subpixel_sprites, keys, |sprite| {
+        sort_in_runs(&mut self.subpixel_sprites, |sprite| {
             (sprite.order, sprite.tile.texture_id.index)
         });
-        sort_in_place(&mut self.polychrome_sprites, keys, |sprite| {
+        sort_in_runs(&mut self.polychrome_sprites, |sprite| {
             (sprite.order, sprite.tile.texture_id.index)
         });
         self.surfaces.sort_by_key(|surface| surface.order);
@@ -407,6 +417,17 @@ impl Scene {
                     animation.sprite_index = index;
                 }
             }
+        }
+    }
+
+    fn make_room_for_paths(&mut self) {
+        let sizes = self
+            .paths
+            .iter()
+            .map(|path| [path.tiles.curves().len(), path.tiles.tiles().len()]);
+        let room = sizes.fold([0; 2], |sum, size| [sum[0] + size[0], sum[1] + size[1]]);
+        if let Some(first) = self.paths.first_mut() {
+            first.room = room;
         }
     }
 
@@ -450,9 +471,9 @@ impl Scene {
             shadows_start: 0,
             shadows_iter: self.shadows.iter().peekable(),
             quads_start: 0,
-            quads_iter: self.quads.iter().peekable(),
+            quads: &self.quads,
             paths_start: 0,
-            paths_iter: self.paths.iter().peekable(),
+            paths: &self.paths,
             underlines_start: 0,
             underlines_iter: self.underlines.iter().peekable(),
             monochrome_sprites_start: 0,
@@ -469,44 +490,24 @@ impl Scene {
     }
 }
 
-/// Sorts small `(key, index)` pairs instead of the primitives themselves, then moves each
-/// primitive into place once. Primitives are large, so a comparison sort that shuffles them
-/// directly spends most of its time copying. Ties keep insertion order, as `sort_by_key`
-/// does, because the index is part of what is sorted.
-fn sort_in_place<T: Copy>(
-    primitives: &mut [T],
-    keys: &mut Vec<(u64, u32)>,
-    key: impl Fn(&T) -> (u32, u32),
-) {
+fn sort_in_runs<T: Copy>(primitives: &mut Vec<T>, key: impl Fn(&T) -> (u32, u32)) {
     if primitives.is_sorted_by_key(&key) {
         return;
     }
-    keys.clear();
-    keys.extend(primitives.iter().enumerate().map(|(index, primitive)| {
-        let (major, minor) = key(primitive);
-        ((major as u64) << 32 | minor as u64, index as u32)
-    }));
-    keys.sort_unstable();
-
-    // `keys[target].1` is the source index for `target`. Follow each cycle of that
-    // permutation, marking visited slots by pointing them at themselves.
-    for start in 0..primitives.len() {
-        if keys[start].1 as usize == start {
-            continue;
-        }
-        let displaced = primitives[start];
-        let mut target = start;
-        loop {
-            let source = keys[target].1 as usize;
-            keys[target].1 = target as u32;
-            if source == start {
-                primitives[target] = displaced;
-                break;
-            }
-            primitives[target] = primitives[source];
-            target = source;
+    let mut runs: Vec<((u32, u32), Range<usize>)> = Vec::new();
+    for (index, primitive) in primitives.iter().enumerate() {
+        let key = key(primitive);
+        match runs.last_mut() {
+            Some((last, run)) if *last == key => run.end = index + 1,
+            _ => runs.push((key, index..index + 1)),
         }
     }
+    runs.sort_by_key(|(key, _)| *key);
+    let mut sorted = Vec::with_capacity(primitives.capacity());
+    for (_, run) in runs {
+        sorted.extend_from_slice(&primitives[run]);
+    }
+    *primitives = sorted;
 }
 
 /// The depth step between consecutive quads in a frame with `quad_count` quads.
@@ -565,8 +566,6 @@ pub struct Recording {
 
 pub(crate) struct RecordedScene {
     scene: Scene,
-    /// The bounds and kinds of the recording if it is a single layer, which
-    /// then goes into another scene as a whole.
     layer: Option<(Bounds<ScaledPixels>, PrimitiveKind, PrimitiveKind)>,
 }
 
@@ -644,38 +643,17 @@ impl Primitive {
     }
 
     fn translate(&mut self, by: Point<ScaledPixels>, content_mask: &ContentMask<ScaledPixels>) {
-        let turned = |transformation: &mut TransformationMatrix| {
-            let [[a, b], [c, d]] = transformation.rotation_scale;
-            let [x, y] = [by.x.0, by.y.0];
-            transformation.translation[0] += x - a * x - b * y;
-            transformation.translation[1] += y - c * x - d * y;
+        let mask = match self {
+            Primitive::Shadow(shadow) => shadow.shift(by),
+            Primitive::Quad(quad) => quad.shift(by),
+            Primitive::Path(path) => path.shift(by),
+            Primitive::Underline(underline) => underline.shift(by),
+            Primitive::MonochromeSprite(sprite) => sprite.shift(by),
+            Primitive::SubpixelSprite(sprite) => sprite.shift(by),
+            Primitive::PolychromeSprite(sprite) => sprite.shift(by),
+            Primitive::Surface(surface) => surface.shift(by),
+            Primitive::NativeView(view) => view.shift(by),
         };
-        let (bounds, mask) = match self {
-            Primitive::Shadow(shadow) => {
-                shadow.shape_bounds.origin += by;
-                (&mut shadow.bounds, &mut shadow.content_mask)
-            }
-            Primitive::Quad(quad) => (&mut quad.bounds, &mut quad.content_mask),
-            Primitive::Path(path) => {
-                path.offset += crate::point(by.x.0, by.y.0);
-                path.paint.bounds.origin += by;
-                (&mut path.bounds, &mut path.paint.content_mask)
-            }
-            Primitive::Underline(underline) => (&mut underline.bounds, &mut underline.content_mask),
-            Primitive::MonochromeSprite(sprite) => {
-                turned(&mut sprite.transformation);
-                (&mut sprite.bounds, &mut sprite.content_mask)
-            }
-            Primitive::SubpixelSprite(sprite) => {
-                turned(&mut sprite.transformation);
-                (&mut sprite.bounds, &mut sprite.content_mask)
-            }
-            Primitive::PolychromeSprite(sprite) => (&mut sprite.bounds, &mut sprite.content_mask),
-            Primitive::Surface(surface) => (&mut surface.bounds, &mut surface.content_mask),
-            Primitive::NativeView(view) => (&mut view.bounds, &mut view.content_mask),
-        };
-        bounds.origin += by;
-        mask.bounds.origin += by;
         mask.bounds = mask.bounds.intersect(&content_mask.bounds);
     }
 
@@ -722,6 +700,33 @@ impl Primitive {
     }
 }
 
+macro_rules! shift {
+    ($($shape:ident: |$this:ident, $by:ident| $further:expr;)*) => {
+        $(
+            impl $shape {
+                fn shift(&mut self, $by: Point<ScaledPixels>) -> &mut ContentMask<ScaledPixels> {
+                    let $this = &mut *self;
+                    $further;
+                    self.bounds.origin += $by;
+                    self.content_mask.bounds.origin += $by;
+                    &mut self.content_mask
+                }
+            }
+        )*
+    };
+}
+
+shift! {
+    Shadow: |shadow, by| shadow.shape_bounds.origin += by;
+    Quad: |_quad, by| ();
+    Underline: |_underline, by| ();
+    MonochromeSprite: |sprite, by| sprite.transformation.shift(by);
+    SubpixelSprite: |sprite, by| sprite.transformation.shift(by);
+    PolychromeSprite: |_sprite, by| ();
+    PaintSurface: |_surface, by| ();
+    PaintNativeView: |_view, by| ();
+}
+
 #[cfg_attr(
     all(
         any(target_os = "linux", target_os = "freebsd"),
@@ -733,9 +738,9 @@ struct BatchIterator<'a> {
     shadows_start: usize,
     shadows_iter: Peekable<slice::Iter<'a, Shadow>>,
     quads_start: usize,
-    quads_iter: Peekable<slice::Iter<'a, Quad>>,
+    quads: &'a [Quad],
     paths_start: usize,
-    paths_iter: Peekable<slice::Iter<'a, PaintedPath>>,
+    paths: &'a [PaintedPath],
     underlines_start: usize,
     underlines_iter: Peekable<slice::Iter<'a, Underline>>,
     monochrome_sprites_start: usize,
@@ -750,6 +755,15 @@ struct BatchIterator<'a> {
     native_views_iter: Peekable<slice::Iter<'a, PaintNativeView>>,
 }
 
+fn leading<T>(items: &[T], fits: impl Fn(&T) -> bool) -> usize {
+    let mut reach = 1;
+    while items.get(reach).is_some_and(&fits) {
+        reach *= 2;
+    }
+    let known = reach / 2;
+    known + items[known..reach.min(items.len())].partition_point(fits)
+}
+
 impl<'a> Iterator for BatchIterator<'a> {
     type Item = PrimitiveBatch;
 
@@ -759,9 +773,12 @@ impl<'a> Iterator for BatchIterator<'a> {
                 self.shadows_iter.peek().map(|s| s.order),
                 PrimitiveKind::Shadow,
             ),
-            (self.quads_iter.peek().map(|q| q.order), PrimitiveKind::Quad),
             (
-                self.paths_iter.peek().map(|path| path.order),
+                self.quads.get(self.quads_start).map(|q| q.order),
+                PrimitiveKind::Quad,
+            ),
+            (
+                self.paths.get(self.paths_start).map(|path| path.order),
                 PrimitiveKind::Path,
             ),
             (
@@ -818,29 +835,21 @@ impl<'a> Iterator for BatchIterator<'a> {
             }
             PrimitiveKind::Quad => {
                 let quads_start = self.quads_start;
-                let mut quads_end = quads_start + 1;
-                self.quads_iter.next();
-                while self
-                    .quads_iter
-                    .next_if(|quad| (quad.order, batch_kind) < max_order_and_kind)
-                    .is_some()
-                {
-                    quads_end += 1;
-                }
+                let quads_end = quads_start
+                    + 1
+                    + leading(&self.quads[quads_start + 1..], |quad| {
+                        (quad.order, batch_kind) < max_order_and_kind
+                    });
                 self.quads_start = quads_end;
                 Some(PrimitiveBatch::Quads(quads_start..quads_end))
             }
             PrimitiveKind::Path => {
                 let paths_start = self.paths_start;
-                let mut paths_end = paths_start + 1;
-                self.paths_iter.next();
-                while self
-                    .paths_iter
-                    .next_if(|path| (path.order, batch_kind) < max_order_and_kind)
-                    .is_some()
-                {
-                    paths_end += 1;
-                }
+                let paths_end = paths_start
+                    + 1
+                    + leading(&self.paths[paths_start + 1..], |path| {
+                        (path.order, batch_kind) < max_order_and_kind
+                    });
                 self.paths_start = paths_end;
                 Some(PrimitiveBatch::Paths(paths_start..paths_end))
             }
@@ -1177,6 +1186,13 @@ impl TransformationMatrix {
         }
     }
 
+    fn shift(&mut self, by: Point<ScaledPixels>) {
+        let [[a, b], [c, d]] = self.rotation_scale;
+        let [x, y] = [by.x.0, by.y.0];
+        self.translation[0] += x - a * x - b * y;
+        self.translation[1] += y - c * x - d * y;
+    }
+
     /// The smallest bounds that contain `bounds` once it is transformed.
     pub(crate) fn transform_bounds(&self, bounds: Bounds<ScaledPixels>) -> Bounds<ScaledPixels> {
         if *self == Self::unit() {
@@ -1416,6 +1432,7 @@ pub struct PaintedPath {
     tiles: Rc<PathTiles>,
     paint: PathPaint,
     offset: Point<f32>,
+    room: [usize; 2],
 }
 
 #[expect(missing_docs)]
@@ -1443,7 +1460,16 @@ impl PaintedPath {
             tiles: Rc::new(tiles),
             paint,
             offset: Point::default(),
+            room: [0; 2],
         }
+    }
+
+    fn shift(&mut self, by: Point<ScaledPixels>) -> &mut ContentMask<ScaledPixels> {
+        self.offset += crate::point(by.x.0, by.y.0);
+        self.bounds.origin += by;
+        self.paint.bounds.origin += by;
+        self.paint.content_mask.bounds.origin += by;
+        &mut self.paint.content_mask
     }
 
     pub fn tile_count(&self) -> usize {
@@ -1459,6 +1485,8 @@ impl PaintedPath {
         let paint_index = paints.len() as u32;
         let curve_start = curves.len() as u32;
         paints.push(self.paint);
+        curves.reserve(self.room[0]);
+        tiles.reserve(self.room[1]);
         let offset = self.offset;
         curves.extend(self.tiles.curves().iter().map(|curve| PathCurve {
             p0: curve.p0 + offset,

@@ -1,36 +1,89 @@
 use super::{
     super::{Tabs, tabs::Tab},
+    art::{Art, picture},
     library::one_line,
+    palette::{CREAM, CREASE, DROP_DARK, FADED, INK, SKY, WORD},
     *,
 };
 
 const TAB: f32 = 190.;
+const INSET: f32 = 4.;
+const NARROW: f32 = 72.;
+const LOOSE: f32 = 14.;
+const TIGHT: f32 = 8.;
 const NAME: &str = "tab";
 
-fn cell(ground: Option<Div>) -> Div {
-    let under = ground.is_none();
-    row()
-        .when(under, |s| s.border_b_1().border_color(paper::line()))
-        .children(ground.map(paper::window_onto))
+#[derive(Clone, Copy, PartialEq)]
+enum Lies {
+    Under,
+    Front,
+    Takes,
 }
 
-fn tab(name: String, width: f32, ground: Option<Div>) -> Div {
-    let front = ground.is_some();
-    cell(ground)
+fn piece(id: impl Into<gpui::ElementId>, lies: Lies) -> Part<gpui::Stateful<gpui::Div>> {
+    let (face, ink) = match lies {
+        Lies::Under => (None, FADED),
+        Lies::Front => (Some(INK), CREAM),
+        Lies::Takes => (Some(SKY), INK),
+    };
+    row()
+        .id(id)
+        .size_full()
+        .min_w_0()
+        .rounded_full()
+        .text_color(rgb(ink))
+        .when_some(face, |s, face| s.bg(rgb(face)))
+        .when(lies == Lies::Under, |s| {
+            s.group_hover(NAME, |s| s.bg(rgb(CREASE)).text_color(rgb(INK)))
+        })
+}
+
+fn cell() -> Div {
+    row()
         .group(NAME)
         .relative()
         .h_full()
-        .w(px(TAB * width))
         .min_w_0()
+        .px(px(INSET / 2.))
+        .py(px(INSET))
+}
+
+fn tab(
+    id: impl Into<gpui::ElementId>,
+    name: String,
+    width: f32,
+    narrow: bool,
+    lies: Lies,
+    close: Option<Div>,
+) -> Div {
+    let name = if narrow {
+        div()
+            .min_w_0()
+            .overflow_hidden()
+            .whitespace_nowrap()
+            .child(name)
+    } else {
+        one_line(div()).child(name)
+    };
+    let edge = px(if narrow { TIGHT } else { LOOSE });
+    let piece = piece(id, lies)
         .overflow_hidden()
-        .pl(px(14.))
-        .pr(px(6.))
-        .gap(px(6.))
-        .text_color(rgb(if front { TEXT } else { MUTED }))
-        .child(one_line(div()).flex_1().child(name))
+        .pl(edge)
+        .when(lies != Lies::Front || narrow, |s| s.pr(edge))
+        .font_family(fonts::TITLE)
+        .font_weight(FontWeight::BOLD)
+        .text_size(px(WORD))
+        .child(name.flex_1())
+        .children(close);
+    cell().w(px(TAB * width)).child(piece)
 }
 
 impl Tabs {
+    fn narrow(&self) -> bool {
+        let room = self.room.get();
+        room > px(0.) && room < px(NARROW)
+    }
+
     fn tab(
         &self,
         Tab {
@@ -45,21 +98,67 @@ impl Tabs {
         cx: &mut Context<Self>,
     ) -> Part<gpui::Stateful<gpui::Div>> {
         let id = *id;
-        let close = cross(cx, move |this: &mut Self, window, cx| {
+        let room = self.room.get();
+        let narrow = self.narrow();
+        let lies = match front {
+            true => Lies::Front,
+            false if self.takes(id) => Lies::Takes,
+            false => Lies::Under,
+        };
+        let (face, ink) = match lies {
+            Lies::Under => (CREASE, INK),
+            Lies::Front => (INK, CREAM),
+            Lies::Takes => (SKY, INK),
+        };
+        let close = cross(ink, cx, move |this: &mut Self, window, cx| {
             this.close_tab(id, window, cx);
         });
-        let close = close.when(!front, |s| {
-            s.opacity(0.).group_hover(NAME, |s| s.opacity(1.))
+        let stays = front && !narrow;
+        let close = row()
+            .flex_none()
+            .h_full()
+            .pr(px(3.))
+            .rounded_r_full()
+            .when(!stays, |s| {
+                s.absolute()
+                    .right_0()
+                    .when(narrow, |s| s.left_0().justify_end().rounded_full())
+                    .bg(rgb(face))
+                    .opacity(0.)
+                    .group_hover(NAME, |s| s.opacity(1.))
+            })
+            .child(close);
+        let close = (lies != Lies::Takes && (front || !narrow)).then_some(close);
+        let name = files::known(path);
+        let font = gpui::Font {
+            weight: FontWeight::BOLD,
+            ..gpui::font(fonts::TITLE)
+        };
+        let taken = INSET
+            + match narrow {
+                true => 2. * TIGHT,
+                false if front => LOOSE + 23.,
+                false => 2. * LOOSE,
+            };
+        let typography = &self.front().read(cx).typography;
+        let wide = |name: &str| typography.line(name, WORD, font.clone()) + px(taken) > room;
+        let cut = room > px(0.) && wide(&name);
+        let mut short = name.clone();
+        while narrow && short.chars().count() > 1 && wide(&short) {
+            short.pop();
+        }
+        let hint = cut.then(|| {
+            let area = div().absolute().inset_0();
+            tipped(area, format!("tab:{id}"), &name)
         });
-        let ground = front.then(|| self.front().read(cx).ground(cx));
-        tab(files::known(path), width.at(now), ground)
+        tab(("piece", id), short, width.at(now), narrow, lies, close)
+            .children(hint)
             .id((NAME, id))
-            .left(self.room.get() * shift.at(now))
+            .left(room * shift.at(now))
             .on_hover(cx.listener(move |this, enters, window, cx| {
                 this.hover(id, *enters, window, cx);
             }))
             .cursor_pointer()
-            .when(!front, |s| s.hover(|s| s.bg(paper::lit())))
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |this, e: &MouseDownEvent, window, cx| {
@@ -70,7 +169,6 @@ impl Tabs {
                 MouseButton::Middle,
                 cx.listener(move |this, _, window, cx| this.close_tab(id, window, cx)),
             )
-            .child(close)
     }
 
     pub(in crate::editor) fn bar(
@@ -88,25 +186,26 @@ impl Tabs {
         if self.open.is_empty() && self.ghosts.is_empty() {
             return None;
         }
-        let ground = self.at_home().then(|| self.front().read(cx).ground(cx));
-        let home = cell(ground)
-            .relative()
-            .flex_none()
-            .h_full()
-            .w(px(BAR + 8.))
+        let lies = if self.at_home() {
+            Lies::Front
+        } else {
+            Lies::Under
+        };
+        let hint = tipped(
+            div().absolute().inset_0(),
+            "home".into(),
+            "Start page (Ctrl+T)",
+        );
+        let home = piece("home", lies)
             .justify_center()
+            .child(picture(Art::Home, 27.));
+        let home = cell()
+            .flex_none()
+            .w(px(BAR + 8.))
+            .pl(px(INSET))
             .cursor_pointer()
-            .when(!self.at_home(), |s| s.hover(|s| s.bg(paper::lit())))
-            .child(symbol(
-                "home.svg",
-                px(13.),
-                if self.at_home() { TEXT } else { MUTED },
-            ))
-            .child(tipped(
-                div().absolute().inset_0(),
-                "home".into(),
-                "Start page (Ctrl+T)",
-            ))
+            .child(home)
+            .child(hint)
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|this, _, window, cx| this.show_home(window, cx)),
@@ -119,30 +218,45 @@ impl Tabs {
                 let (room, shift) = (self.room.get(), open.shift.at(now));
                 let shape = shape.absolute().w(room).left(room * (at as f32 + shift));
                 lifted = Some(shape);
-                tabs.push(tab(String::new(), 1., None).into_any_element());
+                tabs.push(cell().w(px(TAB)).into_any_element());
             } else {
                 tabs.push(shape.into_any_element());
             }
         }
         for ghost in self.ghosts.iter().rev() {
             let name = ghost.name.clone();
-            let shape = tab(name, ghost.width.at(now), None);
+            let shape = tab(
+                ("ghost", ghost.at),
+                name,
+                ghost.width.at(now),
+                self.narrow(),
+                Lies::Under,
+                None,
+            );
             tabs.insert(ghost.at.min(tabs.len()), shape.into_any_element());
         }
         let room = self.room.clone();
         let front = self.front().clone();
         let notes = front.update(cx, |front, cx| front.state_of_things(cx));
+        let shade = div()
+            .absolute()
+            .top(px(BAR))
+            .left_0()
+            .right_0()
+            .h(px(INSET))
+            .bg(gpui::Hsla::from(rgb(INK)).opacity(DROP_DARK));
         let bar = row()
             .absolute()
             .top_0()
             .left_0()
             .right_0()
             .h(px(BAR))
-            .bg(rgb(paper::PATCH))
-            .text_color(rgb(TEXT))
+            .bg(rgb(CREAM))
+            .text_color(rgb(INK))
             .text_size(px(13.))
             .occlude()
             .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
+            .child(shade)
             .child(home)
             .child(
                 gpui::div()
@@ -157,8 +271,8 @@ impl Tabs {
                     .children(tabs)
                     .children(lifted),
             )
-            .child(cell(None).h_full().flex_1())
-            .child(cell(None).h_full().child(notes));
+            .child(div().flex_1())
+            .child(notes.flex_none().max_w(gpui::relative(0.5)));
         Some(bar)
     }
 }

@@ -1,6 +1,6 @@
 use super::{
     library::blend,
-    palette::{CREAM, GREEN, INK, PINK, RED, ROYAL, SHADE, SKY, YELLOW, ink},
+    palette::{CREAM, GREEN, INK, PINK, RED, ROYAL, SHADE, SKY, VIOLET, YELLOW, ink},
     *,
 };
 use gpui::PathBuilder;
@@ -160,6 +160,16 @@ impl Sheet {
         self.bar(color, [x - wide / 2., y - long / 2., wide, long], 0.);
         self.bar(color, [x - long / 2., y - wide / 2., long, wide], 0.);
     }
+}
+
+pub(super) fn picture(art: Art, size: f32) -> impl IntoElement {
+    let paint = move |bounds: Bounds<Pixels>, (), window: &mut Window, _: &mut gpui::App| {
+        let mut sheet = Sheet::default();
+        let middle = bounds.center();
+        sheet.picture(art, middle, size / 100., 0., (CREAM, false));
+        sheet.paint(1., window);
+    };
+    canvas(|_, _, _| (), paint).flex_none().size(px(size))
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -420,12 +430,12 @@ impl Art {
                 on.bar(ROYAL, [15., 39., 70., 14.], 0.);
             }),
             Self::Home => {
-                on.bar(CREAM, [27., 42., 46., 32.], 0.);
-                on.slice(ROYAL, (59., 56.), 9., 180., 360.);
-                on.bar(ROYAL, [50., 56., 18., 18.], 0.);
-                on.moved(0., -6. * h, |on| {
-                    on.shape(RED, [(50., 10.), (86., 44.), (14., 44.)]);
-                });
+                for (n, color) in [ROYAL, RED, YELLOW, VIOLET].into_iter().enumerate() {
+                    let [x, y] = [n % 2, n / 2].map(|n| 2. * n as f32 - 1.);
+                    let far = 16.5 + 3. * h;
+                    let at = [50. + far * x - 13.5, 46. + far * y - 13.5, 27., 27.];
+                    on.bar(color, at, 5.);
+                }
             }
             Self::Tabs => {
                 on.bar(INK, [16., 16., 38., 56.], 8.);

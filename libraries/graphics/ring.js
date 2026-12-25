@@ -35,7 +35,7 @@ export function ring(ports, radii) {
       p.path(oval + spokes, color, 1.8);
       p.draw.circle(x, y, 3.4, { fill: slack });
       p.draw.circle(x, y, 2.4, { fill: color });
-      if (!locked) p.ways([x + across, y], 6.5, color);
+      if (!locked) across < 26 ? p.head([x + across + 9, y], 0, color) : p.ways([x + across, y], 6.5, color);
       pin(p, [x + across, y], { locked, dot: instruments.amber });
     },
     grips: locked ? [] : [grip([x + across, y], "pull", 13)],

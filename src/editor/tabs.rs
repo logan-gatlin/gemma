@@ -293,7 +293,9 @@ impl Tabs {
         cx: &mut Context<Self>,
     ) {
         if !enters {
-            self.over.take_if(|(over, _)| *over == id);
+            if self.over.take_if(|(over, _)| *over == id).is_some() {
+                cx.notify();
+            }
         } else if self.front.read(cx).carries() {
             let task = cx.spawn_in(window, async move |this, cx| {
                 cx.background_executor().timer(LINGER).await;
@@ -302,7 +304,12 @@ impl Tabs {
                 });
             });
             self.over = Some((id, task));
+            cx.notify();
         }
+    }
+
+    pub(super) fn takes(&self, id: usize) -> bool {
+        self.over.as_ref().is_some_and(|(over, _)| *over == id)
     }
 
     fn pass_cards(&mut self, id: usize, window: &mut Window, cx: &mut Context<Self>) {
