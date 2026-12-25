@@ -1,4 +1,4 @@
-import { glance, gp, instruments, mediaError, texture, ui } from "@gemma/core";
+import { glance, gp, input, instruments, mediaError, output, texture, ui } from "@gemma/core";
 import { alike, compute, pass, toneOf } from "./pass.js";
 
 const shrink = level => `fn level(at: vec2f) -> f32 {
@@ -190,8 +190,8 @@ export default {
     <path d="M2 5h5m-1.8-1.8L7 5 5.2 6.8M2 13h5m-1.8-1.8L7 13l-1.8 1.8M10.5 5H16m-1.8-1.8L16 5l-1.8 1.8M10.5 13H16m-1.8-1.8L16 13l-1.8 1.8M6 9h6m-1.8-1.8L12 9l-1.8 1.8"/>
   </svg>`,
   stateful: true,
-  inputs: { image: [texture(), "The moving picture to watch."] },
-  outputs: { motionMap: [texture(), "How far and which way each pixel moved."] },
+  inputs: { image: input(texture(), null, "The moving picture to watch.") },
+  outputs: { motionMap: output(texture(), "How far and which way each pixel moved.") },
   execute({ inputs: { image }, tick, simulationHz, previous, saveState, rest }) {
     if (!image) return null;
     const old = previous?.inputs.image && alike(previous.inputs.image, image) ? previous.state : null;

@@ -11,7 +11,7 @@ export default (api) => {
   }
 
   function clockAt(tick, hz, began, ticks = 1) {
-    return { tick, frame: tick, delta: tick === 0 ? 0 : ticks / hz, simulationHz: hz, began };
+    return { tick, delta: tick === 0 ? 0 : ticks / hz, simulationHz: hz, began };
   }
 
   const newer = entries => entries.filter(({ serial }, i) => entries.every((other, k) => k >= i || other.serial < serial));

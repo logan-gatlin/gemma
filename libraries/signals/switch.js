@@ -1,4 +1,4 @@
-import { any, boolean, gp, instruments, literal, number, role, ui, union, variadic } from "@gemma/core";
+import { any, boolean, gp, input, instruments, literal, number, output, ui, union, variadic } from "@gemma/core";
 
 const isCase = name => name.startsWith("case");
 const rows = ports => Object.keys(ports).filter(isCase);
@@ -71,23 +71,22 @@ export default {
   accent: "#c5acff",
   name: "Switch", description: "Pass on one of several values, by its number or the first that is not empty",
   tags: ["select", "if", "condition", "branch", "choice", "index", "coalesce", "fallback", "seed"],
-  config: { index: null, choices: [null, null] },
+  config: { index: null },
   validate: {
-    index: value => value === null || (typeof value === "string" && /^case(0|[1-9][0-9]*)$/.test(value)),
-    choices: values => Array.isArray(values) && values.length >= 2 && values.every(v => v === null),
+    index(name) { if (name !== null && !/^case(0|[1-9][0-9]*)$/.test(name)) throw "This is not a row of the switch"; },
   },
   inputs: {
-    index: [role("override", union(boolean(), number())), "Which value passes, counted from 0 at the top."],
-    case: [variadic(any(), { items: "choices", min: 2 }), "A picture, number or anything else that the switch can let through."],
+    index: input(union(boolean(), number()), null, "Which value passes, counted from 0 at the top.", { role: "override" }),
+    case: variadic(any(), null, "A picture, number or anything else that the switch can let through.", { min: 2 }),
   },
   labels: { inputs: { case: i => String(i) } },
   outputs({ shapes, connected }) {
     const cases = rows(shapes).filter(key => connected.includes(key)).map(key => shapes[key]);
-    return { selected: [cases.length > 1 ? union(...cases) : cases[0] ?? literal(null), "The value that was chosen."] };
+    return { selected: output(cases.length > 1 ? union(...cases) : cases[0] ?? literal(null), "The value that was chosen.") };
   },
   execute({ config, inputs, connected, forward }) {
     const name = selected(rows(inputs), config.index, connected.includes("index"), key => inputs[key]);
-    return name == null ? null : forward(name, "selected");
+    return name == null ? null : { selected: forward(name) };
   },
   actions: {
     slide({ inputNames, y }) {

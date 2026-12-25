@@ -1,4 +1,4 @@
-import { choice, input, number, ui } from "@gemma/core";
+import { choice, input, number, output, ui } from "@gemma/core";
 import { angles, home, lookAround } from "./orbit.js";
 import { largest, surfaceOf } from "./primitives.js";
 import { stepsOf, Surface } from "./surface.js";
@@ -25,9 +25,9 @@ export default {
     depth: input(number(), 100, "How deep it is."),
     divisions: input(number(), 16, "How many pieces each side is cut into; more look smoother and bend better."),
   },
-  when: { depth: { shape: ["Box", "Sphere"] } },
+  when: { depth: ({ config }) => ["Box", "Sphere"].includes(config.shape) },
   validate: { shape: choice(...shapes), view: angles },
-  outputs: { mesh: [Surface, "The finished mesh."] },
+  outputs: { mesh: output(Surface, "The finished mesh.") },
   execute({ inputs, config }) {
     const { shape } = config, size = sizesOf(shape, key => inputs[key]);
     if (Math.max(...size) > largest) throw "The mesh is too large";

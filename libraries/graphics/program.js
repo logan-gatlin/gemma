@@ -1,4 +1,4 @@
-import { array, boolean, color, createTexture, gp, input, instruments, light, number, role, texture, ui, vector } from "@gemma/core";
+import { array, boolean, color, createTexture, gp, input, instruments, light, number, texture, ui, vector } from "@gemma/core";
 import { check, levelsOf, pack, paintedOf } from "./pass.js";
 
 const gap = "[ \\t]*", word = "([A-Za-z][A-Za-z0-9_]*)", numeral = "[-+]?(?:[0-9]+\\.?[0-9]*|\\.[0-9]+)", whole = "[-+]?[0-9]+";
@@ -19,21 +19,21 @@ const lists = {
 
 const vec = count => ({
   start: several(count), range: range(numeral), example: `vec${count}f = ${join(Array(count).fill(0))}, -1 to 1`, adds: `var<private> NAME: vec${count}f;`,
-  port: input(vector(count)), read: numbers, none: Array(count).fill(0), parts: ["X", "Y", "Z", "W"].slice(0, count),
+  port: vector(count), read: numbers, none: Array(count).fill(0), parts: ["X", "Y", "Z", "W"].slice(0, count),
 });
 const types = {
-  f32: { start: numeral, range: range(numeral), example: "f32 = 1, 0 to 2", adds: "var<private> NAME: f32;", port: input(number()), read: Number, none: 0 },
+  f32: { start: numeral, range: range(numeral), example: "f32 = 1, 0 to 2", adds: "var<private> NAME: f32;", port: number(), read: Number, none: 0 },
   i32: {
-    start: whole, range: range(whole), example: "i32 = 4, 1 to 12", adds: "var<private> NAME: i32;", port: input(number()), read: Number, none: 0,
+    start: whole, range: range(whole), example: "i32 = 4, 1 to 12", adds: "var<private> NAME: i32;", port: number(), read: Number, none: 0,
     set: name => `i32(settings.${name})`,
   },
   bool: {
-    start: "true|false", example: "bool = true", adds: "var<private> NAME: bool;", port: input(boolean()), read: text => text === "true", none: false,
+    start: "true|false", example: "bool = true", adds: "var<private> NAME: bool;", port: boolean(), read: text => text === "true", none: false,
     give: Number, set: name => `settings.${name} != 0`,
   },
   vec2f: vec(2), vec3f: vec(3), vec4f: vec(4),
   color: {
-    start: "#[0-9A-Fa-f]{6}(?:[0-9A-Fa-f]{2})?", example: "color = #ff8800", adds: "var<private> NAME: vec4f;", port: input(color()),
+    start: "#[0-9A-Fa-f]{6}(?:[0-9A-Fa-f]{2})?", example: "color = #ff8800", adds: "var<private> NAME: vec4f;", port: color(),
     read: inks, none: [1, 1, 1], give: drawn,
   },
   picture: { example: "picture", adds: "var NAME: texture_2d<f32>;", port: texture() },
@@ -64,8 +64,6 @@ const rulesOf = (taken, results) => [
   [`${gapped("input")}[A-Za-z]`, null, "Write it like this: input gain: f32 = 1, 0 to 2;"],
   [`${gapped("output")}[A-Za-z]`, null, "Write it like this: output glow: picture;"],
 ].map(([pattern, adds, fault]) => [new RegExp(pattern), adds, fault]);
-
-export const spoken = (port, words) => words?.trim() ? [port, words] : port;
 
 export function field(input) {
   const { type, limits, unit } = input, span = limits && limits[1] > limits[0] ? limits : null, percent = unit === "%", one = !types[type].parts;
@@ -119,8 +117,8 @@ function read(code, { rules, tools, results, place, most, lacks }) {
     ...arrays.map(({ name }) => `${name}Count = i32(settings.${name}Count);`)].join(" ") + " ";
   return {
     title, inputs, outputs, pictures, arrays, settings, fault, spot, starts, initialize, body, code: body + "\n" + tools,
-    ports: Object.fromEntries(inputs.map(({ name, type, value, words }) =>
-      [name, spoken("input" in types[type].port ? input(types[type].port.input, value) : role("optional", types[type].port), words)])),
+    ports: Object.fromEntries(inputs.map(one =>
+      [one.name, bound.includes(one) ? input(types[one.type].port, null, one.words, { role: "optional" }) : input(types[one.type].port, one.value, one.words)])),
     also: Object.fromEntries(outputs.map(({ name, type }) => [name, { format: results[type].format, value: results[type].value(name) }])),
   };
 }
@@ -143,11 +141,15 @@ export function language({ taken, tools, results, hint, words, place, most = { p
   }
   return {
     program,
-    judge(text, shader) {
+    async judge(text, shader) {
       const made = program(text);
-      if (made.fault) return { message: made.fault.split("\n")[0], place: made.spot };
-      const verdict = check(shader(made), made.body, hint), line = verdict?.place?.[0];
-      return made.starts.has(line) ? { ...verdict, place: [line, made.starts.get(line)] } : verdict;
+      if (made.fault) throw { message: made.fault.split("\n")[0], place: made.spot };
+      try {
+        await check(shader(made), made.body, hint);
+      } catch (error) {
+        const line = error.place?.[0];
+        throw made.starts.has(line) ? { ...error, place: [line, made.starts.get(line)] } : error;
+      }
     },
     page: () => ui.textEditor("source", { language: "wgsl", help,
       page: { width: 264, size: 12, monospace: true, wrap: false, footer: false, rows: 4, hint: "Edit code…" } }),

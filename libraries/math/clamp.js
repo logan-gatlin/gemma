@@ -1,4 +1,4 @@
-import { input, instruments, number } from "@gemma/core";
+import { input, instruments, number, output } from "@gemma/core";
 import { rangePanel } from "./range-panel.js";
 
 export default {
@@ -9,11 +9,11 @@ export default {
     <path d="M2 4v10m14-10v10M2 9h14M6 6l-3 3 3 3m6-6 3 3-3 3"/>
   </svg>`,
   inputs: {
-    value: [number(), "The number to limit."],
+    value: input(number(), null, "The number to limit."),
     min: input(number(), 0, "The lowest number that comes out."),
     max: input(number(), 1, "The highest number that comes out."),
   },
-  outputs: { result: [number(), "The number, kept between the limits."] },
+  outputs: { result: output(number(), "The number, kept between the limits.") },
   execute({ inputs: { value, min, max } }) {
     if (value == null || min == null || max == null) return { result: null };
     return { result: Math.max(Math.min(min, max), Math.min(value, Math.max(min, max))) };

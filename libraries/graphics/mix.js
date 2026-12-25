@@ -1,4 +1,4 @@
-import { array, color, gp, instruments, mustMatch, number, numbered, role, ui, variadic } from "@gemma/core";
+import { array, color, gp, input, instruments, mustMatch, number, numbered, output, ui, variadic } from "@gemma/core";
 
 const { max, min } = Math;
 const width = 264, height = 66, x = width / 2, y = height / 2, h = y - 3, w = x - 2, ear = 17;
@@ -35,12 +35,12 @@ function lamp(value) {
 export default {
   name: "Mix",
   config: { weights: {} },
-  validate: { weights: weights => Object.values(weights).every(n => Number.isFinite(n) && n >= 0) },
+  validate: { weights(weights) { if (!Object.values(weights).every(n => n >= 0 && n < Infinity)) throw "Every weight is at least 0"; } },
   inputs: {
-    color: [variadic(color()), "A color to mix in."],
-    weights: [role("optional", array(number())), "How much of each color goes in, instead of the faders."],
+    color: variadic(color(), null, "A color to mix in."),
+    weights: input(array(number()), null, "How much of each color goes in, instead of the faders.", { role: "optional" }),
   },
-  outputs: context => numbered(context.shapes, "color").length ? { mixed: [color(seeThrough(context) ? 4 : 3), "The mixed color."] } : {},
+  outputs: context => numbered(context.shapes, "color").length ? { mixed: output(color(seeThrough(context) ? 4 : 3), "The mixed color.") } : {},
   labels: { inputs: { color: "Color" } },
   execute(context) {
     const { inputs, config } = context, names = numbered(inputs, "color"), wired = context.connected.includes("weights");

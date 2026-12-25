@@ -2,9 +2,9 @@ use gemma::Project;
 use std::{path::Path, sync::LazyLock};
 
 const SMALL: [(&str, &str); 10] = [
-    ("relay", "inputs: { value: input(number(), 0) }, outputs: { value: number() }, execute: ({ forward }) => forward('value')"),
-    ("tint", "inputs: { color: input(vector(3), [0, 0, 0]) }, outputs: { color: color(3) }, execute: ({ forward }) => forward('color')"),
-    ("fixed", "config: { value: 0, shape: 0 }, validate: { value: () => true, shape: () => true },
+    ("relay", "inputs: { value: input(number(), 0) }, outputs: { value: number() }, execute: ({ forward }) => ({ value: forward('value') })"),
+    ("tint", "inputs: { color: input(vector(3), [0, 0, 0]) }, outputs: { color: color(3) }, execute: ({ forward }) => ({ color: forward('color') })"),
+    ("fixed", "config: { value: 0, shape: 0 }, validate: { value: () => {}, shape: () => {} },
         outputs: ({ config: { value, shape } }) => ({ value: shape || ({ boolean, number, string }[typeof value] ?? any)() }),
         execute: ({ config }) => ({ value: config.value })"),
     ("window", "config: { start: 0, width: 1 }, outputs: { value: boolean() },

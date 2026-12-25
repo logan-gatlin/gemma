@@ -1,4 +1,4 @@
-import { gp, input, instruments, number, sound, ui } from "@gemma/core";
+import { gp, input, instruments, number, output, sound, ui } from "@gemma/core";
 import { axis, highest, levels, lowest, pitch, place, scale } from "./analysis.js";
 import { lamps } from "./meter.js";
 
@@ -50,11 +50,11 @@ export default {
     <path d="M3 15v-2.5M7 15V9M11 15V5.5M15 15V3"/>
   </svg>`,
   inputs: {
-    sound: [sound(), "The sound to measure."],
+    sound: input(sound(), null, "The sound to measure."),
     low: input(number(), lowest, "The lowest pitch that counts, in hertz."),
     high: input(number(), highest, "The highest pitch that counts, in hertz."),
   },
-  outputs: { level: [number(), "How loud it is at this moment, from 0 to 1."] },
+  outputs: { level: output(number(), "How loud it is at this moment, from 0 to 1.") },
   execute({ inputs: { sound, low, high }, listen, report }) {
     const heard = listen(sound);
     report(heard && levels(heard, edges).map(level => round(level * (room.h - 2))));

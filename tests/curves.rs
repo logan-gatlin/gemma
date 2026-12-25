@@ -163,44 +163,31 @@ async fn a_curve_passes_through_its_keys_and_holds_its_ends() {
 #[tokio::test]
 async fn keyframes_reject_broken_settings_with_a_reason() {
     let mut engine = engine("curve").await;
-    for (keys, selected, reason) in [
-        (json!([]), 0, "two keys"),
-        (json!([{"at":0,"value":0}]), 0, "two keys"),
+    for (keys, reason) in [
+        (json!([]), "two keys"),
+        (json!([{"at":0,"value":0}]), "two keys"),
         (
             json!([{"at":0.5,"value":0},{"at":0.5,"value":1}]),
-            0,
             "in order",
         ),
         (
             json!([{"at":0,"value":0},{"at":1.5,"value":1}]),
-            0,
             "between 0 and 1",
         ),
         (
             json!([{"at":0,"value":0},{"at":1,"value":4}]),
-            0,
             "between -0.5 and 1.5",
         ),
         (
             json!([{"at":0,"value":0,"out":[-0.1,0]},{"at":1,"value":1}]),
-            0,
-            "arms",
+            "Arms must not",
         ),
         (
             json!([{"at":0,"value":0,"shape":"wavy"},{"at":1,"value":1}]),
-            0,
             "shape",
         ),
-        (
-            json!([{"at":0,"value":0},{"at":1,"value":1}]),
-            2,
-            "one of the keys",
-        ),
     ] {
-        let config = Values::from([
-            ("keys".into(), keys.clone()),
-            ("selected".into(), json!(selected)),
-        ]);
+        let config = Values::from([("keys".into(), keys.clone())]);
         let error = engine.resolve("curve", &config).unwrap_err().to_string();
         assert!(error.contains(reason), "{keys}: {error}");
     }

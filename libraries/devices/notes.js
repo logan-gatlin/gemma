@@ -1,4 +1,4 @@
-import { array, boolean, clamp, input, instruments, number, ui } from "@gemma/core";
+import { array, boolean, clamp, input, instruments, number, output, ui } from "@gemma/core";
 import { learn, parted, plate, width } from "./learn.js";
 
 const { amber, dim } = instruments;
@@ -49,14 +49,13 @@ export default {
   name: "Notes", description: "Follow the notes played on a keyboard",
   tags: ["midi", "piano", "synth", "pitch", "velocity", "chord", "voice", "polyphony", "music", "drum", "pad", "learn", "input"],
   config: { keyboard: "" },
-  validate: { keyboard: value => typeof value === "string" },
   inputs: { voices: input(number(), 8, "How many notes can sound at the same time.") },
   outputs: ({ config, connected }) => {
     const count = connected.includes("voices") ? "*" : countOf(config.voices);
     return {
-      pitch: [array(number(), count), "The pitch of each note, where 60 is middle C."],
-      velocity: [array(number(), count), "How hard each note was struck, from 0 to 1."],
-      pressed: [array(boolean(), count), "Whether each note is still held."],
+      pitch: output(array(number(), count), "The pitch of each note, where 60 is middle C."),
+      velocity: output(array(number(), count), "How hard each note was struck, from 0 to 1."),
+      pressed: output(array(boolean(), count), "Whether each note is still held."),
     };
   },
   connect({ config, watch, emit }) {

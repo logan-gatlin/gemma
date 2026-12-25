@@ -14,13 +14,13 @@ export default {
   tags: ["midi", "cc", "controller", "fader", "automation", "pitch bend", "aftertouch", "synth", "send", "output"],
   drives: true,
   config: { device: "", kind: "Knob" },
-  validate: { device: value => typeof value === "string", kind: choice(...kinds) },
+  validate: { kind: choice(...kinds) },
   inputs: {
     value: input(number(), 0, "How far to turn it, from 0 to 1, or from -1 to 1 for pitch bend."),
     number: input(number(), 1, "Which knob to turn, by its MIDI number."),
     channel: input(number(), 1, "The MIDI channel, from 1 to 16."),
   },
-  when: { number: { kind: "Knob" } },
+  when: { number: ({ config }) => config.kind === "Knob" },
   outputs: {},
   execute({ inputs: { value, number: knob, channel }, config: { device, kind }, drive }) {
     if (!device || [value, knob, channel].includes(null)) return {};

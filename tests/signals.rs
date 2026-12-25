@@ -121,7 +121,7 @@ async fn wired_switch_index_uses_visible_positions_after_removal() {
     let mut g = graph(
         json!([
             {"id":"flag","kind":"fixed","config":{"value":true}},
-            {"id":"s","kind":"switch","config":{"index":"case1","choices":[null,null,null]},
+            {"id":"s","kind":"switch","config":{"index":"case1"},
              "input_groups":{"case":{"members":[1,2],"next":3}}}
         ]),
         &[("flag", "value", "s", "index")],
@@ -141,7 +141,6 @@ async fn wired_switch_index_uses_visible_positions_after_removal() {
 #[tokio::test]
 async fn switch_takes_true_false_and_whole_numbers_as_an_index() {
     let mut engine = library(&["switch"]).await;
-    let options = Values::from([("choices".into(), json!([null, null, null]))]);
     for (index, value) in [
         (json!(false), json!("ms")),
         (json!(true), json!("s")),
@@ -158,7 +157,7 @@ async fn switch_takes_true_false_and_whole_numbers_as_an_index() {
             ("case2".into(), json!("min")),
         ]);
         assert_eq!(
-            engine.execute("switch", &options, &inputs).unwrap()["selected"],
+            engine.execute("switch", &Values::new(), &inputs).unwrap()["selected"],
             value
         );
     }

@@ -3,7 +3,9 @@
     "node": "recolor",
     "port": "image",
     "config": {
-      "color": [[0.247, 0.447, 0.706], [0.565, 0.718, 0.878], [1, 0.98, 0.95]],
+      "color0": [0.247, 0.447, 0.706],
+      "color1": [0.565, 0.718, 0.878],
+      "color2": [1, 0.98, 0.95],
       "stops": {"color0": 0, "color1": 0.45, "color2": 0.8}
     },
     "inputs": {"image": {"node": "@Billows", "port": "image", "config": {"scale": 520, "detail": 5, "size": [1020, 680]}}}

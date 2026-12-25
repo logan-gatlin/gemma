@@ -92,7 +92,7 @@ const NODES: &[(&str, &str)] = &[
     ("spots", "inputs: { list: array(vector(2)) }, outputs: { list: array(vector(2)) }, execute: ({ inputs: { list } }) => ({ list })"),
     ("trim", "inputs: { list: array(struct({ id: number(), at: union(vector(2), literal(null)) })) }, outputs: { list: any() }, execute: ({ inputs: { list } }) => ({ list })"),
     ("away", "inputs: { list: array(any()) }, outputs: { list: array(any()) }, async execute({ inputs: { list } }) { return { list: [...list] }; }"),
-    ("pass", "inputs: { x: any() }, outputs: ({ shapes }) => ({ y: shapes.x }), execute: ({ forward }) => forward('x', 'y')"),
+    ("pass", "inputs: { x: any() }, outputs: ({ shapes }) => ({ y: shapes.x }), execute: ({ forward }) => ({ y: forward('x') })"),
     ("kind", "inputs: { x: number() }, outputs: { y: struct({ kind: union(literal('dot'), literal('line')), x: number() }) },
         execute: ({ inputs: { x } }) => ({ y: x === 0 ? null : { kind: x < 0 ? 'box' : 'dot', x } })"),
     ("peek", "inputs: { x: struct({ id: number(), at: union(vector(2), literal(null)) }) }, outputs: { y: string() },

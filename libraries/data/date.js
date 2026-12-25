@@ -1,4 +1,4 @@
-import { gp, instruments, number, role, string, ui, union } from "@gemma/core";
+import { gp, input, instruments, number, output, string, ui, union } from "@gemma/core";
 
 const months = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 const days = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
@@ -46,17 +46,17 @@ const calendar = known => instruments.face(width, height, p => {
 
 export default {
   name: "Date",
-  inputs: { date: [role("override", union(string(), number())), "The date to read, as text or seconds since 1970, instead of now."] },
+  inputs: { date: input(union(string(), number()), null, "The date to read, as text or seconds since 1970, instead of now.", { role: "override" }) },
   outputs: {
-    weekday: [string(), "The name of the day, such as Monday."],
-    day: [number(), "The day of the month, from 1 to 31."],
-    month: [number(), "The month, from 1 to 12."],
-    monthName: [string(), "The name of the month, such as March."],
-    year: [number(), "The year."],
-    hour: [number(), "The hour, from 0 to 23."],
-    minute: [number(), "The minute, from 0 to 59."],
-    second: [number(), "The second, from 0 to 59."],
-    time: [number(), "The whole date as one number, to add to and compare."],
+    weekday: output(string(), "The name of the day, such as Monday."),
+    day: output(number(), "The day of the month, from 1 to 31."),
+    month: output(number(), "The month, from 1 to 12."),
+    monthName: output(string(), "The name of the month, such as March."),
+    year: output(number(), "The year."),
+    hour: output(number(), "The hour, from 0 to 23."),
+    minute: output(number(), "The minute, from 0 to 59."),
+    second: output(number(), "The second, from 0 to 59."),
+    time: output(number(), "The whole date as one number, to add to and compare."),
   },
   labels: { outputs: { time: "Seconds since 1970" } },
   execute({ inputs: { date }, connected, realTime }) {

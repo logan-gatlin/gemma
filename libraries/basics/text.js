@@ -1,4 +1,4 @@
-import { boolean, gp, instruments, number, role, string, ui, union } from "@gemma/core";
+import { boolean, gp, input, instruments, number, output, string, ui, union } from "@gemma/core";
 import { words } from "./slips.js";
 
 const blank = /\{(\p{L}(?: ?[\p{L}\p{M}\p{N}_-]){0,40})(?::(0{1,20})(?:\.(0{1,20}))?)?\}/gu;
@@ -65,8 +65,8 @@ export default {
   </svg>`,
   config: { text: "" },
   inputs: ({ config }) => Object.fromEntries(names(config.text).map(name =>
-    [name, [role("optional", union(number(), string(), boolean())), "What goes in the place of this name."]])),
-  outputs: { text: [string(), "The text with every name filled in."] },
+    [name, input(union(number(), string(), boolean()), null, "What goes in the place of this name.", { role: "optional" })])),
+  outputs: { text: output(string(), "The text with every name filled in.") },
   labels: ({ config }) => ({ inputs: Object.fromEntries(names(config.text).map(name => [name, name])) }),
   execute({ config, inputs, connected }) {
     if (connected.some(name => inputs[name] === null)) return null;

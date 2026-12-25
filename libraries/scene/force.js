@@ -1,4 +1,4 @@
-import { ui } from "@gemma/core";
+import { output, ui } from "@gemma/core";
 import { board, squareRule, view } from "@gemma/graphics/board.js";
 import { pack } from "@gemma/graphics/pass.js";
 import { feed, row } from "@gemma/graphics/program.js";
@@ -47,12 +47,11 @@ export default {
   </svg>`,
   config: { source: initial, square: 100 },
   view: ["square"],
-  validate: { square: squareRule },
+  validate: { source: async text => judge(text, pushing), square: squareRule },
   inputs: ({ config }) => program(config.source).ports,
-  outputs: { force: [forceShape, "The push, for Particles or Rigid Bodies."] },
+  outputs: { force: output(forceShape, "The push, for Particles or Rigid Bodies.") },
   labels: ({ config }) => ({ title: program(config.source).title }),
   pixels: false,
-  check: { source: text => judge(text, pushing) },
   execute({ config: { source }, inputs }) {
     const made = program(source);
     if (made.fault) throw made.fault;

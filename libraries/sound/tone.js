@@ -1,4 +1,4 @@
-import { choice, createSound, input, instruments, number, sound, ui } from "@gemma/core";
+import { choice, createSound, input, instruments, number, output, sound, ui } from "@gemma/core";
 import { rough } from "./timeline.js";
 
 const width = 304, height = 100, rim = 10, middle = 42, tall = 27, span = width - 2 * rim, bend = 0.45;
@@ -57,8 +57,8 @@ export default {
   inputs: { frequency: input(number(), 440, "How high the tone is, in hertz.") },
   config: { wave: "Sine" },
   validate: { wave: choice(...kinds) },
-  when: { frequency: { wave: Object.keys(waves) } },
-  outputs: { sound: [sound(), "The tone."] },
+  when: { frequency: ({ config }) => config.wave !== "Noise" },
+  outputs: { sound: output(sound(), "The tone.") },
   execute({ inputs: { frequency }, config: { wave } }) {
     if (wave === "Noise") return { sound: createSound("noise") };
     return frequency === null ? null : { sound: createSound("tone", { tone: wave.toLowerCase(), frequency }) };

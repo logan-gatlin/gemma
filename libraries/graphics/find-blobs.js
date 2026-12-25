@@ -1,4 +1,4 @@
-import { createPoints, createTexture, gp, input, instruments, light, number, points, readBuffer, texture, ui, vector } from "@gemma/core";
+import { createPoints, createTexture, gp, input, instruments, light, number, output, points, readBuffer, texture, ui, vector } from "@gemma/core";
 import { compute, order, toneOf } from "./pass.js";
 
 const drawings = { rg32f: "rg32float", r32f: "r32float", rgba16f: "rgba16float" };
@@ -116,10 +116,10 @@ export default {
   </svg>`,
   stateful: true,
   inputs: {
-    image: [texture(), "The picture to search for bright areas."],
+    image: input(texture(), null, "The picture to search for bright areas."),
     smallest: input(number(), 20, "How wide an area must be to count, in pixels."),
   },
-  outputs: { blobs: [points(blob, "blob"), "The place, size and number of each area."] },
+  outputs: { blobs: output(points(blob, "blob"), "The place, size and number of each area.") },
   execute({ inputs: { image, smallest }, changed, tick, simulationHz, previous, saveState, report, rest }) {
     if (!image || smallest === null) return null;
     let { looks = [], known = [], size, seen = null } = previous?.state ?? {}, { blobs } = previous?.outputs ?? {};

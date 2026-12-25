@@ -1,4 +1,4 @@
-import { gp, input, instruments, mediaError, number, texture, ui } from "@gemma/core";
+import { gp, input, instruments, mediaError, number, output, texture, ui } from "@gemma/core";
 import { pass } from "./pass.js";
 import { histogram, skyline } from "./tones.js";
 
@@ -26,12 +26,12 @@ export default {
     <path d="M1.8 11.5C4 11.5 4.6 3 7.4 3s2.8 5 4.6 5 2.4 3.5 4.2 3.5Z" fill="currentColor" fill-opacity=".35"/><path d="m3.4 13.6 1.7 2.6H1.7ZM14.6 13.6l1.7 2.6h-3.4Z" fill="currentColor" stroke="none"/>
   </svg>`,
   inputs: {
-    image: [texture(), "The picture to change."],
+    image: input(texture(), null, "The picture to change."),
     black: input(number(), 0, "What becomes black: everything this dark or darker, from 0 to 1."),
     gamma: input(number(), 1, "How bright the middle tones are; above 1 is brighter."),
     white: input(number(), 1, "What becomes white: everything this bright or brighter, from 0 to 1."),
   },
-  outputs: { image: [texture(), "The changed picture."] },
+  outputs: { image: output(texture(), "The changed picture.") },
   execute({ inputs: { image, black, gamma, white } }) {
     if ([image, black, gamma, white].includes(null)) return null;
     const { width, height } = image.texture;

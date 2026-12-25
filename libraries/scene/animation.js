@@ -1,4 +1,4 @@
-import { array, boolean, clamp, gp, input, instruments, literal, momentOf, number, optional, role, string, struct, ui, union, wrapped } from "@gemma/core";
+import { array, boolean, clamp, gp, input, instruments, integer, literal, momentOf, number, optional, output, string, struct, ui, union, wrapped } from "@gemma/core";
 import { solidScreen } from "./copies-screen.js";
 import { reachOf } from "./copies.js";
 import { angles, home, lookAround } from "./orbit.js";
@@ -42,17 +42,17 @@ export default {
     <circle cx="10.4" cy="3.4" r="1.7"/><path d="M9.6 6.6 7.4 10.4l3 2 .4 3.6M7.6 10.8 5 13.4 2.6 13M9.4 6.8 6 7 4.4 9M9.8 7l2 2.4 2.8-.2"/>
   </svg>`,
   inputs: {
-    objects: [array(union(thing, literal(null))), "The objects of a 3D file, from Model."],
+    objects: input(array(union(thing, literal(null))), null, "The objects of a 3D file, from Model."),
     animation: input(string(), "", "The name of the animation to play."),
-    time: [role("optional", number()), "The moment to play, in seconds, instead of running by itself."],
+    time: input(number(), null, "The moment to play, in seconds, instead of running by itself.", { role: "optional" }),
     loop: input(boolean(), true, "Whether it starts again after the end."),
   },
   config: { view: home, top: 0 },
   view: ["view", "top"],
-  validate: { view: angles, top: value => Number.isInteger(value) && value >= 0 },
+  validate: { view: angles, top: integer({ min: 0 }) },
   outputs: ({ shapes }) => ({
-    objects: [shapes.objects, "The objects as they stand at this moment."],
-    duration: [number(), "How long it lasts, in seconds."],
+    objects: output(shapes.objects, "The objects as they stand at this moment."),
+    duration: output(number(), "How long it lasts, in seconds."),
   }),
   pixels: [],
   execute(context) {

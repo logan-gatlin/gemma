@@ -1,4 +1,4 @@
-import { any, instruments, ui } from "@gemma/core";
+import { any, input, instruments, ui } from "@gemma/core";
 
 const width = 168, height = 76, display = 34, y = display / 2;
 
@@ -15,7 +15,7 @@ export default {
   name: "Transmitter", description: "Send a value on a channel, to every receiver tuned to it",
   tags: ["wireless", "radio", "send", "channel", "broadcast", "variable", "global", "share", "remote", "named"],
   config: { transmits: null },
-  inputs: { value: [any(), "The value to send."] },
+  inputs: { value: input(any(), null, "The value to send.") },
   outputs: {},
   execute: () => ({}),
   display: context => [instruments.mount(ui.fixed(width, height, face(context)), { value: y })],

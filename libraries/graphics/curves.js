@@ -1,4 +1,4 @@
-import { array, clamp, gp, input, instruments, integer, literal, mediaError, texture, ui, union, vector } from "@gemma/core";
+import { array, choice, clamp, gp, input, instruments, integer, mediaError, output, texture, ui, vector } from "@gemma/core";
 import { pin } from "./board.js";
 import { pass } from "./pass.js";
 import { histogram, skyline } from "./tones.js";
@@ -91,14 +91,14 @@ export default {
     <path d="M2.5 2.5v13h13" stroke-width="1.3" stroke-opacity=".6"/><path d="M4.5 13.5C9 13.5 8.6 4 15 4" stroke-width="1.8"/><circle cx="9.3" cy="8.7" r="1.9" fill="currentColor" stroke="none"/>
   </svg>`,
   inputs: {
-    image: [texture(), "The picture to change."],
+    image: input(texture(), null, "The picture to change."),
     ...Object.fromEntries(keys.map(key =>
       [key, input(array(vector(2)), straight, `The curve for ${key === "all" ? "all colors together" : key}, as points from 0 to 1.`)])),
   },
-  outputs: { image: [texture(), "The changed picture."] },
+  outputs: { image: output(texture(), "The changed picture.") },
   config: { channel: "All", selected: 1 },
   view: ["channel", "selected"],
-  validate: { channel: union(...names.map(name => literal(name))), selected: integer({ min: 0 }) },
+  validate: { channel: choice(...names), selected: integer({ min: 0 }) },
   execute({ inputs: { image, ...lines } }) {
     if (!image || keys.some(key => !lines[key])) return null;
     const curves = keys.map(key => pointsOf(lines[key]));

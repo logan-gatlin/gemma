@@ -3,7 +3,7 @@ use gemma::{Engine, Graph, Values};
 use serde_json::{Value, json};
 
 const POINTS: &str = "export default {
-    config: { value: [0, 0] }, validate: { value: Array.isArray },
+    config: { value: [0, 0] },
     outputs: ({ config: { value } }) => ({ value: !value.length ? array(vector(2), 0)
         : value[0].length ? array(vector(value[0].length), value.length) : vector(value.length) }),
     execute: ({ config }) => ({ value: config.value }),
@@ -11,7 +11,7 @@ const POINTS: &str = "export default {
 
 const TURNED: &str = "import { transform, transforms } from '@gemma/core';
 export default {
-    config: { by: {} }, validate: { by: () => true },
+    config: { by: {} },
     outputs: ({ config: { by } }) => ({ transform: transform(Array.isArray(by.rotation) ? 3 : 2) }),
     execute: ({ config: { by } }) => ({ transform: transforms.from(by) }),
 }";

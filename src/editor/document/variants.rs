@@ -89,7 +89,7 @@ impl Document {
         let old = self.graph.nodes.iter().find(|old| old.id == id);
         let old = old.ok_or(NODE_GONE)?;
         for (prefix, group) in &spec.variadic {
-            if group.items.is_none() {
+            if !group.stays {
                 continue;
             }
             let ends = wires.iter().filter(|wire| wire.to.node == id);
@@ -103,7 +103,7 @@ impl Document {
             let known: Option<&InputGroup> = old.input_groups.get(prefix);
             let order = known.map_or(&[][..], |known| &known.members);
             extra.sort_by_key(|id| order.iter().position(|other| other == id));
-            let sockets = node.input_group(prefix, group.members.len());
+            let sockets = node.input_group(prefix, &group.members);
             sockets.members.extend(extra);
             let next = known.map_or(0, |known| known.next);
             sockets.next = sockets.next.max(next).max(u64::from(last) + 1);

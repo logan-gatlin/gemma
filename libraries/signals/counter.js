@@ -1,4 +1,4 @@
-import { boolean, input, instruments, number, role, ui } from "@gemma/core";
+import { boolean, input, instruments, number, output, ui } from "@gemma/core";
 
 export default {
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
@@ -9,10 +9,10 @@ export default {
   tags: ["add", "rise", "count", "reset"],
   stateful: true,
   inputs: {
-    signal: [boolean(), "Adds one each time this turns on."],
-    reset: role("optional", input(boolean(), false, "Goes back to 0 and stays there while this is on.")),
+    signal: input(boolean(), null, "Adds one each time this turns on."),
+    reset: input(boolean(), false, "Goes back to 0 and stays there while this is on.", { role: "optional" }),
   },
-  outputs: { total: [number(), "The count so far."] },
+  outputs: { total: output(number(), "The count so far.") },
   execute({ inputs, previous, rises, rest }) {
     rest();
     const count = previous?.outputs.total ?? 0;

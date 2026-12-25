@@ -1,4 +1,4 @@
-import { choice, number, ui } from "@gemma/core";
+import { choice, input, number, output, ui } from "@gemma/core";
 import { recorder } from "./recorder.js";
 
 const functions = {
@@ -24,10 +24,10 @@ export default {
     stroke-linecap="round" stroke-linejoin="round">
     <path d="M1 9L1.5 7.9L2 6.9L2.5 5.9L3 5L3.5 4.3L4 3.8L4.5 3.5L5 3.4L5.5 3.5L6 3.8L6.5 4.3L7 5L7.5 5.9L8 6.9L8.5 7.9L9 9L9.5 10.1L10 11.1L10.5 12.1L11 13L11.5 13.7L12 14.2L12.5 14.5L13 14.6L13.5 14.5L14 14.2L14.5 13.7L15 13L15.5 12.1L16 11.1L16.5 10.1L17 9"/>
   </svg>`,
-  inputs: { angle: [number(), "The angle, in degrees."] },
+  inputs: { angle: input(number(), null, "The angle, in degrees.") },
   config: { op: "Sin" },
   validate: { op: choice(...names) },
-  outputs: { result: [number(), "The sine, cosine or tangent of the angle."] },
+  outputs: { result: output(number(), "The sine, cosine or tangent of the angle.") },
   execute({ inputs: { angle }, config: { op } }) {
     if (angle === null) return null;
     const result = sample(op, angle);

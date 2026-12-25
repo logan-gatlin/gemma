@@ -5,13 +5,13 @@
       "before": {
         "node": "recolor",
         "port": "image",
-        "config": {"color": [[0.067, 0.161, 0.282], [1, 0.337, 0.22]], "stops": {"color0": 0, "color1": 1}},
+        "config": {"color0": [0.067, 0.161, 0.282], "color1": [1, 0.337, 0.22], "stops": {"color0": 0, "color1": 1}},
         "inputs": {"image": {"node": "@spots"}}
       },
       "after": {
         "node": "recolor",
         "port": "image",
-        "config": {"color": [[0.067, 0.161, 0.282], [1, 0.337, 0.22]], "stops": {"color0": 0, "color1": 1}},
+        "config": {"color0": [0.067, 0.161, 0.282], "color1": [1, 0.337, 0.22], "stops": {"color0": 0, "color1": 1}},
         "inputs": {
           "image": {
             "node": "@Fill Holes",

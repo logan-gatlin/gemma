@@ -1269,7 +1269,7 @@ mod tests {
             "broken".into(),
             r#"
             export default {
-                validate() { throw new Error("missing data"); },
+                config: { size: 1 }, validate: { size() { throw new Error("missing data"); } },
                 outputs: () => ({foo: number(), bar: string()}),
                 execute: () => ({foo: 8, bar: "wrong"})
             }
@@ -1284,7 +1284,7 @@ mod tests {
             .unwrap();
         let rejected = entry.rejected.as_ref().unwrap();
         assert!(rejected.placeholder);
-        assert!(rejected.trace.contains("missing data") && rejected.trace.contains("validate"));
+        assert!(rejected.trace.contains("missing data") && rejected.trace.contains("at size"));
         assert!(doc.live.metadata(key).is_none());
         catalog.ensure(&mut doc, key).unwrap();
         let id = doc.add(key).unwrap();
@@ -1316,7 +1316,7 @@ mod tests {
         let changed = original.replace(
             r##"accent: "#ff927d","##,
             r#"execute: () => ({color:[0,1,0]}),
-            validate: { hue: hue => { if (hue === 8) throw new Error("too red"); return true; } },"#,
+            validate: { hue(hue) { if (hue === 8) throw "too red"; } },"#,
         );
         files.nodes.insert("color".into(), changed);
         let mix = files.nodes["mix"].replace(r#""Mix""#, r#""Blend""#);

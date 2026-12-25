@@ -1,4 +1,4 @@
-import { input, instruments, number, ui } from "@gemma/core";
+import { input, instruments, number, output, ui } from "@gemma/core";
 import { stepsOf, Surface } from "./surface.js";
 import { angles, home, lookAround } from "./orbit.js";
 import { path, polygon } from "@gemma/graphics";
@@ -60,11 +60,11 @@ export default {
     <path d="M1.8 7.2H10V15.6H1.8ZM1.8 7.2 6.6 2.4H15.6V10.8L10 15.6M10 7.2 15.6 2.4"/>
   </svg>`,
   inputs: {
-    path: [path(), "The outline to give a depth."],
+    path: input(path(), null, "The outline to give a depth."),
     depth: input(number(), 100, "How thick it gets."),
     curveSteps: input(number(), 16, "How many pieces each curve is cut into; more look smoother."),
   },
-  outputs: { mesh: [Surface, "The finished mesh."] },
+  outputs: { mesh: output(Surface, "The finished mesh.") },
   config: { view: home },
   view: ["view"],
   validate: { view: angles },

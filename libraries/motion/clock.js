@@ -1,9 +1,9 @@
-import { now, number } from "@gemma/core";
+import { now, number, output } from "@gemma/core";
 import { clockFace } from "./clock-face.js";
 
 export default {
   name: "Clock",
-  outputs: { elapsed: [number(), "The seconds since the project started."] },
+  outputs: { elapsed: output(number(), "The seconds since the project started.") },
   execute: () => ({ elapsed: now() }),
   display: () => [clockFace(now())],
 

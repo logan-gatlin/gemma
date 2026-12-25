@@ -1,4 +1,4 @@
-import { input, instruments, literal, number, role, ui, union } from "@gemma/core";
+import { input, instruments, literal, number, output, ui, union } from "@gemma/core";
 import { place, positionOf } from "./elements.js";
 import { bent, draw } from "./follow.js";
 import { level, smallest, startOf, terrain } from "./terrain.js";
@@ -13,12 +13,12 @@ export default {
   </svg>`,
   inputs: {
     place: input(union(number(), place), 0, "Where in the pattern to read; move it for a value that wanders."),
-    size: role("override", input(union(number(), literal(null)), null, "How far apart the hills of the pattern lie.")),
+    size: input(union(number(), literal(null)), null, "How far apart the hills of the pattern lie.", { role: "override" }),
     detail: input(number(), 0, "How much fine roughness is added."),
     seed: input(number(), 0, "Each number gives a different random pattern."),
   },
   validate: { place: number() },
-  outputs: { value: [number(), "The random value at that place, from 0 to 1."] },
+  outputs: { value: output(number(), "The random value at that place, from 0 to 1.") },
   execute({ inputs, connected }) {
     const { place, detail, seed } = inputs, size = connected.includes("size") ? inputs.size : inputs.size ?? startOf(place);
     return [place, size, detail, seed].includes(null) ? null : { value: level(positionOf(place), { size, detail, seed }) };

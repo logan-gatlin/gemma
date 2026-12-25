@@ -1,4 +1,4 @@
-import { boolean, input, instruments, number, ui } from "@gemma/core";
+import { boolean, input, instruments, number, output, ui } from "@gemma/core";
 import { countdown } from "./alarm-face.js";
 import { keys } from "./transport.js";
 
@@ -15,8 +15,8 @@ export default {
     ...keys.inputs,
   },
   outputs: {
-    ringing: [boolean(), "On from the end until it starts again or is reset."],
-    remaining: [number(), "The seconds left until it rings."],
+    ringing: output(boolean(), "On from the end until it starts again or is reset."),
+    remaining: output(number(), "The seconds left until it rings."),
   },
   execute(context) {
     const { inputs: { duration }, previous, tick, simulationHz, ticksFor, saveState, report, rest } = context;

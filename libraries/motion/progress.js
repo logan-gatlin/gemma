@@ -1,4 +1,4 @@
-import { input, instruments, number, ui } from "@gemma/core";
+import { input, instruments, number, output, ui } from "@gemma/core";
 import { keys } from "./transport.js";
 
 const panelWidth = 228;
@@ -33,7 +33,7 @@ export default {
     duration: input(number(), 1, "How long a run takes, in seconds."),
     ...keys.inputs,
   },
-  outputs: { progress: [number(), "How far the run has come, from 0 to 1."] },
+  outputs: { progress: output(number(), "How far the run has come, from 0 to 1.") },
   lasts: "duration",
   execute(context) {
     const { inputs: { duration }, previous, tick, simulationHz, saveState, rest } = context;

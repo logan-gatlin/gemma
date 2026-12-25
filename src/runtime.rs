@@ -832,11 +832,7 @@ impl Engine {
         }
         if !node.pinned_inputs.is_empty() {
             let mut pins = node.pinned_inputs.clone();
-            for group in interface
-                .variadic
-                .values_mut()
-                .filter(|g| g.items.is_none())
-            {
+            for group in interface.variadic.values_mut().filter(|g| !g.stays) {
                 group.pinned = group
                     .members
                     .iter()

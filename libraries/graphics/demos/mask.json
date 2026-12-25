@@ -16,7 +16,7 @@
               "drawing0": {
                 "node": "paint",
                 "port": "drawing",
-                "config": {"fill": [[1, 1, 1]], "width": 0},
+                "config": {"fill0": [1, 1, 1], "width": 0},
                 "inputs": {"path": {"node": "shape", "port": "path", "config": {"shape": "Ellipse", "width": 560, "height": 560}}}
               }
             }

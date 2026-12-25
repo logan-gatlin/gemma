@@ -11,7 +11,7 @@ async fn library(names: &[&str]) -> Engine {
     engine
         .register(
             "list",
-            "export default { config: { value: [] }, validate: { value: () => true },
+            "export default { config: { value: [] },
                 outputs: { value: array(vector(2)) }, execute: ({ config }) => ({ value: config.value }) }",
         )
         .await
@@ -19,7 +19,7 @@ async fn library(names: &[&str]) -> Engine {
     engine
         .register(
             "points",
-            "export default { config: { value: [] }, validate: { value: () => true },
+            "export default { config: { value: [] },
                 outputs: ({ config: { value } }) => ({ value: array(
                     Array.isArray(value[0]) ? vector(value[0].length) : number(), value.length) }),
                 execute: ({ config }) => ({ value: config.value }) }",

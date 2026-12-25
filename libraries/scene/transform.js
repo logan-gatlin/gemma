@@ -1,4 +1,4 @@
-import { input, instruments, number, transform, ui, union, vector } from "@gemma/core";
+import { choice, input, instruments, number, output, transform, ui, union, vector } from "@gemma/core";
 import { finite, place } from "./placing.js";
 import { actions, sheet } from "./sheet.js";
 import { rail, sizes } from "./table.js";
@@ -19,10 +19,10 @@ export default {
   },
   config: { square: 100 },
   view: ["square"],
-  validate: { square: n => sizes.includes(n), scale: Array.isArray },
+  validate: { square: choice(...sizes), scale: vector(2) },
   outputs: {
-    transform: [transform(2), "Position, rotation and scale together."],
-    position: [vector(2), "Where the pivot ends up."],
+    transform: output(transform(2), "Position, rotation and scale together."),
+    position: output(vector(2), "Where the pivot ends up."),
   },
   execute({ inputs }) {
     if (Object.values(inputs).includes(null)) return null;

@@ -1490,8 +1490,7 @@ async fn only_the_card_and_its_actions_see_a_view_setting_and_it_runs_nothing() 
         "inputs: ({ config }) => ({ b: input(number(), config.angle) })",
         "outputs: ({ config }) => ({ a: config.angle ? number() : string() })",
         "labels: ({ config }) => ({ title: String(config.angle) })",
-        "inputs: { b: input(number(), 0) }, when: { b: { angle: [1] } }",
-        "validate: ({ config }) => config.angle > 0",
+        "inputs: { b: input(number(), 0) }, when: { b: ({ config }) => config.angle > 0 }",
     ]
     .into_iter()
     .enumerate()
@@ -1511,7 +1510,7 @@ async fn only_the_card_and_its_actions_see_a_view_setting_and_it_runs_nothing() 
         let runs = 0;
         const sees = ({ config }) => String(Object.keys({ ...config }).includes("angle"));
         export default {
-            config: { size: 2, angle: 10 }, view: ["angle"], validate: { angle: n => n < 100 },
+            config: { size: 2, angle: 10 }, view: ["angle"], validate: { angle(n) { if (n >= 100) throw "Too far"; } },
             inputs: context => ({ [sees(context)]: input(number(), 0) }),
             outputs: context => ({ runs: number(), [sees(context)]: string() }),
             labels: context => ({ title: sees(context) }),

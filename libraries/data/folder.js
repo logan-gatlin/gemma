@@ -1,6 +1,6 @@
 import { readdir, stat } from "node:fs/promises";
 import { join } from "node:path";
-import { array, choice, endings, fileFault, gp, input, instruments, plural, string, ui } from "@gemma/core";
+import { array, choice, endings, fileFault, gp, input, instruments, output, plural, string, ui } from "@gemma/core";
 
 const width = 264, rows = 6, pitch = 18, glass = 12 + rows * pitch, height = glass + 32, kinds = ["All", ...Object.keys(endings)];
 const { compare } = new Intl.Collator("en", { numeric: true, sensitivity: "base" });
@@ -14,8 +14,8 @@ export default {
   inputs: { folder: input(string(), "", "The path of the folder.") },
   restart: ["folder"],
   outputs: {
-    files: [array(string()), "The paths of the files in the folder."],
-    folders: [array(string()), "The paths of the folders in it."],
+    files: output(array(string()), "The paths of the files in the folder."),
+    folders: output(array(string()), "The paths of the folders in it."),
   },
   async execute({ config: { kind }, inputs: { folder: path }, watchFile }) {
     if (!path?.trim()) return null;

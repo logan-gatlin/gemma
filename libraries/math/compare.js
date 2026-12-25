@@ -1,4 +1,4 @@
-import { boolean, choice, gp, input, instruments, number, ui } from "@gemma/core";
+import { boolean, choice, gp, input, instruments, number, output, ui } from "@gemma/core";
 
 const tests = ["<", "≤", "≥", ">"], passing = { "<": "<", "≤": "<=", "≥": "=>", ">": ">" };
 const width = 212, height = 98, x = 84, y = 88.5, stop = 0.98, split = 0.1575;
@@ -56,12 +56,12 @@ export default {
   name: "Compare", description: "Compare numbers or test a threshold",
   tags: ["condition", "less", "greater"],
   inputs: {
-    a: [number(), "The number to test."],
+    a: input(number(), null, "The number to test."),
     b: input(number(), 0, "The number to compare it with."),
   },
   config: { op: ">" },
   validate: { op: choice(...tests) },
-  outputs: { result: [boolean(), "Whether the comparison is true."] },
+  outputs: { result: output(boolean(), "Whether the comparison is true.") },
   execute({ inputs: { a, b }, config: { op } }) {
     if (a === null || b === null) return null;
     return { result: [a < b, a <= b, a >= b, a > b][tests.indexOf(op)] };

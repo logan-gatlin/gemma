@@ -1,10 +1,10 @@
-import { input, instruments, now, number, ui } from "@gemma/core";
+import { input, instruments, now, number, output, ui } from "@gemma/core";
 import { pendulum } from "./pendulum.js";
 
 export default {
   name: "Oscillator",
   inputs: { rate: input(number(), 0.5, "How many swings there are in a second.") },
-  outputs: { value: [number(), "The swinging number, from 0 to 1."] },
+  outputs: { value: output(number(), "The swinging number, from 0 to 1.") },
   stateful: true,
   execute({ inputs: { rate }, previous, saveState, recordTrace }) {
     const at = now(), prior = previous?.state ?? { start: 0, since: 0, rate };

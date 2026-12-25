@@ -1,4 +1,4 @@
-import { boolean, gp, instruments, role, ui } from "@gemma/core";
+import { boolean, gp, input, instruments, ui } from "@gemma/core";
 
 const ports = ["start", "reset"], height = 34;
 const looks = {
@@ -28,8 +28,8 @@ export function key(port, down, width) {
 export const keys = {
   config: { startPressed: false, resetPressed: false },
   inputs: {
-    start: [role("optional", boolean()), "Starts a run when this turns on, and repeats it while it stays on."],
-    reset: [role("optional", boolean()), "Stops the run and sets it back while this is on."],
+    start: input(boolean(), null, "Starts a run when this turns on, and repeats it while it stays on.", { role: "optional" }),
+    reset: input(boolean(), null, "Stops the run and sets it back while this is on.", { role: "optional" }),
   },
   read: ({ inputs, config, previous, rises }) => ({
     held: inputs.start || config.startPressed,

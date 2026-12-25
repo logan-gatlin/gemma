@@ -1,4 +1,4 @@
-import { array, choice, glance, instruments, literal, mediaError, plural, role, texture, ui, union } from "@gemma/core";
+import { array, choice, glance, input, instruments, literal, mediaError, output, plural, texture, ui, union } from "@gemma/core";
 import { paint } from "./painting.js";
 import { isAmbient, lightFrom, lightShape, listOf, shaderShape, standard, thingsShape } from "./shapes.js";
 import { cameraShape, mapSize, plain } from "./view.js";
@@ -53,17 +53,17 @@ export default {
     <rect x="1.6" y="2.8" width="14.8" height="12.4" rx="1"/><circle cx="9" cy="9" r="3.5"/><path d="M9 5.5a3.5 3.5 0 0 1 0 7z" fill="currentColor"/>
   </svg>`,
   inputs: {
-    camera: [role("override", cameraShape), "The camera to look through."],
-    objects: [thingsShape, "The objects, meshes, dots and lines to draw."],
-    lights: [role("override", array(union(lightShape, literal(null)))), "The lights that shine on them."],
-    surfaceShader: [role("override", shaderShape), "Your own code for how every surface looks."],
+    camera: input(cameraShape, null, "The camera to look through.", { role: "override" }),
+    objects: input(thingsShape, null, "The objects, meshes, dots and lines to draw."),
+    lights: input(array(union(lightShape, literal(null))), null, "The lights that shine on them.", { role: "override" }),
+    surfaceShader: input(shaderShape, null, "Your own code for how every surface looks.", { role: "override" }),
   },
   config: { resolution: "Full" },
   validate: { resolution: choice(...Object.keys(resolutions)) },
   outputs: {
-    image: [texture(), "The finished picture."],
-    depthMap: [texture(), "How far each pixel is from the camera."],
-    objectMap: [texture(), "Which object each pixel shows."],
+    image: output(texture(), "The finished picture."),
+    depthMap: output(texture(), "How far each pixel is from the camera."),
+    objectMap: output(texture(), "Which object each pixel shows."),
   },
   pixels: ["image", "depthMap"],
   execute({ inputs, config, connected }) {

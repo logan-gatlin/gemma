@@ -239,17 +239,17 @@ async fn input_roles_follow_the_declaration_unless_a_node_states_them() {
     engine
         .register(
             "roles",
-            r#"import { role } from "@gemma/core";
-            export default {
-              config: { row: 0, choices: [null, 2] },
+            r#"export default {
+              config: { row: 0 },
               inputs: {
                 plain: number(), gain: input(number(), 1),
-                index: role("override", number()),
-                trigger: role("required", input(boolean(), false)),
-                reset: role("optional", input(boolean(), false)),
+                index: input(number(), null, "", { role: "override" }),
+                trigger: input(boolean(), false, "", { role: "required" }),
+                reset: input(boolean(), false, "", { role: "optional" }),
                 in: variadic(number()),
-                case: variadic(any(), { items: "choices", min: 2 }),
-                extra: role("optional", variadic(number())),
+                case: variadic(any(), null, "", { min: 1 }),
+                cost: variadic(number(), 1, "", { min: 1 }),
+                extra: variadic(number(), null, "", { role: "optional" }),
               },
             }"#,
         )
@@ -276,7 +276,7 @@ async fn input_roles_follow_the_declaration_unless_a_node_states_them() {
         ("reset", Optional),
         ("in0", Required),
         ("case0", Required),
-        ("case1", Override),
+        ("cost0", Override),
         ("extra0", Optional),
     ] {
         assert!(interface.inputs.contains_key(name), "{name}");
@@ -287,7 +287,7 @@ async fn input_roles_follow_the_declaration_unless_a_node_states_them() {
     let error = engine
         .register(
             "typo",
-            r#"export default { inputs: { a: { role: "needed", port: "number" } } }"#,
+            r#"export default { inputs: { a: input(number(), 1, "", { role: "needed" }) } }"#,
         )
         .await
         .unwrap_err();

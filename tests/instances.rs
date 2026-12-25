@@ -35,7 +35,7 @@ async fn probe(kind: &str, code: &str) -> Value {
         import {{ bare, trailed }} from "{ROOT}/libraries/scene/tails.js";
         import {{ pushed }} from "{ROOT}/libraries/scene/pushes.js";
         const {{ createMesh, readBuffer, transforms }} = types, {{ abs, hypot, max, min, round }} = Math;
-        const fresh = node => ({{ ...node.config, ...Object.fromEntries(Object.entries(node.inputs).map(([key, port]) => [key, [port].flat()[0].value])) }});
+        const fresh = node => ({{ ...node.config, ...Object.fromEntries(Object.entries(node.inputs).map(([key, port]) => [key, port.value])) }});
         const standard = {{ layout: "Grid", plane: "Wall", turn: "Follow", count: 5, rows: 5, radius: 200, rotation: 0, spacing: [120, 120], position: [0, 0, 0], seed: 0 }};
         const items = places => Array.from({{ length: places.length }}, (_, i) => Object.fromEntries(Object.entries(places.points).map(([name, {{ length, items }}]) =>
             [name, items ? row(readBuffer(places, name), i, length) : readBuffer(places, name)[i]])));
@@ -829,7 +829,7 @@ async fn equal_instances_do_not_share_their_faults() {
 async fn bodies_fall_exactly_and_go_on_when_another_one_leaves() {
     let mut engine = library("rigid-bodies").await;
     let balls = r#"import { vector } from "@gemma/core";
-        export default { config: { at: [] }, validate: { at: () => true }, outputs: { balls: points({ position: vector(3), scale: vector(3) }) },
+        export default { config: { at: [] }, outputs: { balls: points({ position: vector(3), scale: vector(3) }) },
         execute: ({ config: { at } }) => ({ balls: at.map(x => ({ position: [x, 0, 0], scale: [8, 8, 8] })) }) }"#;
     engine.register("balls", balls).await.unwrap();
     let scene = |at: &[i32]| {

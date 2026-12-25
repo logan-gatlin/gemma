@@ -1,4 +1,4 @@
-import { any, array, boolean, input, number, role, string, ui, union } from "@gemma/core";
+import { any, array, boolean, input, number, output, string, ui, union } from "@gemma/core";
 import { chosen, plate, towards } from "./learn.js";
 import { words } from "./osc-message.js";
 
@@ -15,12 +15,11 @@ export default {
   tags: ["arduino", "usb", "sensor", "microcontroller", "esp32", "uart", "com port", "baud", "read", "send", "input", "output"],
   drives: true,
   config: { device: "" },
-  validate: { device: value => typeof value === "string" },
   inputs: {
-    value: [role("optional", array(union(one, array(one)))), "What to send to the board."],
+    value: input(array(union(one, array(one))), null, "What to send to the board.", { role: "optional" }),
     speed: input(number(), 9600, "How fast the two talk, in baud; the board needs the same number."),
   },
-  outputs: { value: [any(), "The last line that the board sent."] },
+  outputs: { value: output(any(), "The last line that the board sent.") },
   connect({ config, watch, emit }) {
     const { device } = config;
     let stop, now;

@@ -1,4 +1,4 @@
-import { array, boolean, choice, instruments, itemOf, lengthOf, literal, number, sound, string, struct, texture, ui, union, vector, withGaps } from "@gemma/core";
+import { array, boolean, choice, input, instruments, itemOf, lengthOf, literal, number, output, sound, string, struct, texture, ui, union, vector, withGaps } from "@gemma/core";
 import { example } from "./lists.js";
 
 const numeric = [number(), vector(2), vector(3), vector(4)];
@@ -90,13 +90,13 @@ export default {
   </svg>`,
   config: { way: "Sum" },
   validate: { way: choice(...Object.keys(ways)) },
-  inputs: { list: [array(union(...numeric, ...countable, literal(null))), "The numbers to combine, or any items to count."] },
+  inputs: { list: input(array(union(...numeric, ...countable, literal(null))), null, "The numbers to combine, or any items to count.") },
   outputs({ shapes: { list }, config, connected }) {
     const item = connected.includes("list") && config.way !== "Count" ? itemOf(list) : number();
     const value = (item.union ?? [item]).every(shape => shape === "number" || shape.items === "number") ? item : number();
     return {
-      value: [value, "The result for the whole list."],
-      soFar: [array(value, lengthOf(list)), "The result up to each item, as a list."],
+      value: output(value, "The result for the whole list."),
+      soFar: output(array(value, lengthOf(list)), "The result up to each item, as a list."),
     };
   },
   labels: ({ config }) => ({ outputs: { value: config.way } }),

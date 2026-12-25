@@ -28,8 +28,8 @@ export default {
   name: "Lights", description: "Set stage lights and lamps over the network",
   tags: ["art-net", "artnet", "dmx", "stage", "lamp", "led", "strip", "dimmer", "fixture", "universe", "lighting", "output"],
   inputs: {
-    levels: [array(union(number(), array(number()))), "How bright each channel is, from 0 to 1."],
-    sendTo: [host, "The network address of the lamp or its control box."],
+    levels: input(array(union(number(), array(number()))), null, "How bright each channel is, from 0 to 1."),
+    sendTo: host("The network address of the lamp or its control box."),
     universe: input(number(), 0, "Which group of 512 channels to set, counted from 0."),
   },
   outputs: {},

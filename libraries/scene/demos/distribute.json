@@ -15,7 +15,7 @@
               "original": {
                 "node": "paint",
                 "port": "drawing",
-                "config": {"fill": [[1, 0.337, 0.22]], "width": 0},
+                "config": {"fill0": [1, 0.337, 0.22], "width": 0},
                 "inputs": {"path": {"node": "shape", "port": "path", "config": {"shape": "Ellipse", "width": 52, "height": 52}}}
               },
               "places": {
@@ -32,7 +32,7 @@
               "original": {
                 "node": "paint",
                 "port": "drawing",
-                "config": {"fill": [[1, 0.773, 0.18]], "width": 0},
+                "config": {"fill0": [1, 0.773, 0.18], "width": 0},
                 "inputs": {"path": {"node": "shape", "port": "path", "config": {"shape": "Ellipse", "width": 52, "height": 52}}}
               },
               "places": {
@@ -49,7 +49,7 @@
               "original": {
                 "node": "paint",
                 "port": "drawing",
-                "config": {"fill": [[0.565, 0.718, 0.878]], "width": 0},
+                "config": {"fill0": [0.565, 0.718, 0.878], "width": 0},
                 "inputs": {"path": {"node": "shape", "port": "path", "config": {"shape": "Ellipse", "width": 30, "height": 30}}}
               },
               "places": {

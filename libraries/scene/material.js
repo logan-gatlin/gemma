@@ -1,4 +1,4 @@
-import { choice, color, gp, input, instruments, mediaError, number, role, texture, ui } from "@gemma/core";
+import { choice, color, gp, input, instruments, mediaError, number, output, texture, ui } from "@gemma/core";
 import { glass } from "./rows.js";
 import { program } from "./shades.js";
 import { materialShape, shaderShape } from "./shapes.js";
@@ -30,12 +30,12 @@ export default {
   inputs: {
     roughness: input(number(), 1, "How dull the surface is, from 0 for a mirror to 1."),
     metalness: input(number(), 0, "How much it shines like metal, from 0 to 1."),
-    environment: [role("optional", texture()), "The surroundings that the surface mirrors, as a picture all around."],
+    environment: input(texture(), null, "The surroundings that the surface mirrors, as a picture all around.", { role: "optional" }),
     tint: input(color(), [1, 1, 1], "The color of the surface."),
-    image: [role("optional", texture()), "The picture to wrap around the object."],
-    surfaceShader: [role("optional", shaderShape), "Your own code for how the surface looks."],
+    image: input(texture(), null, "The picture to wrap around the object.", { role: "optional" }),
+    surfaceShader: input(shaderShape, null, "Your own code for how the surface looks.", { role: "optional" }),
   },
-  outputs: { material: [materialShape, "The look, for Object."] },
+  outputs: { material: output(materialShape, "The look, for Object.") },
   pixels: ["environment"],
   execute({ config, inputs, connected }) {
     const { tint, image, surfaceShader: shader, roughness, metalness: metal, environment } = inputs;

@@ -1,4 +1,4 @@
-import { gp, input, instruments, now, number, ui, wrapped } from "@gemma/core";
+import { gp, input, instruments, now, number, output, ui, wrapped } from "@gemma/core";
 
 const width = 236, height = 118, left = 13, span = width - 2 * left, crest = 32, foot = 76, shelf = 86, plate = 58;
 const pause = 2, slowest = 20, fastest = 300, longest = 64;
@@ -65,9 +65,9 @@ export default {
     beatsPerBar: input(number(), 4, "How many beats make a bar."),
   },
   outputs: {
-    beatPhase: [number(), "How far the present beat has come, from 0 to 1."],
-    barPosition: [number(), "How far the present bar has come, counted in beats."],
-    beatDuration: [number(), "How long a beat lasts, in seconds."],
+    beatPhase: output(number(), "How far the present beat has come, from 0 to 1."),
+    barPosition: output(number(), "How far the present bar has come, counted in beats."),
+    beatDuration: output(number(), "How long a beat lasts, in seconds."),
   },
   execute({ inputs: { tempo, beatsPerBar }, config: { first }, previous, saveState }) {
     if (tempo === null || beatsPerBar === null) return null;

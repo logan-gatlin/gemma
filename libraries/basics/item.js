@@ -1,4 +1,4 @@
-import { any, array, input, instruments, itemOf, number, ui, union, vector } from "@gemma/core";
+import { any, array, input, instruments, itemOf, number, output, ui, union, vector } from "@gemma/core";
 import { along, bed, cover, middle, row, tall, width } from "./belt.js";
 import { example } from "./lists.js";
 
@@ -29,11 +29,11 @@ export default {
     <path d="M1.8 11h3.6v4.6H1.8zM12.6 11h3.6v4.6h-3.6z"/><path d="M6.6 2.4h4.8v5.4H6.6z" fill="currentColor"/>
   </svg>`,
   inputs: {
-    list: [union(vector(), array(any())), "The list to take from."],
+    list: input(union(vector(), array(any())), null, "The list to take from."),
     index: input(number(), 0, "Which item to take, counted from 0."),
   },
   all: ["index"],
-  outputs: ({ shapes }) => ({ item: [itemOf(shapes.list), "The item at that index."] }),
+  outputs: ({ shapes }) => ({ item: output(itemOf(shapes.list), "The item at that index.") }),
   execute: ({ inputs: { list, index } }) => ({ item: at(list, index) }),
   actions: {
     roll({ start, inputs, connected, data: { pitch }, dx }) {

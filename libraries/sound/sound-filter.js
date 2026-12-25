@@ -1,4 +1,4 @@
-import { choice, clamp, createSound, input, instruments, number, sound, ui } from "@gemma/core";
+import { choice, clamp, createSound, input, instruments, number, output, sound, ui } from "@gemma/core";
 import { axis, pitch, place } from "./analysis.js";
 
 const width = 288, height = 128, rim = 10, top = 9, foot = height - 22, span = width - 2 * rim;
@@ -46,13 +46,13 @@ export default {
     <path d="M1.8 8.5h4.4c2 0 2.6-4.5 4-4.5 2 0 2.4 7 6 11"/>
   </svg>`,
   inputs: {
-    sound: [sound(), "The sound to filter."],
+    sound: input(sound(), null, "The sound to filter."),
     frequency: input(number(), 1000, "The pitch where the filter takes hold, in hertz."),
     resonance: input(number(), 0.7, "How strongly the pitches around Frequency stand out."),
   },
   config: { pass: "Low" },
   validate: { pass: choice(...names) },
-  outputs: { sound: [sound(), "The filtered sound."] },
+  outputs: { sound: output(sound(), "The filtered sound.") },
   execute({ inputs: { sound, frequency, resonance }, config: { pass } }) {
     if (sound === null || frequency === null || resonance === null) return null;
     return { sound: createSound("filter", { pass: pass.toLowerCase(), from: sound, frequency, resonance: clamp(resonance, least, most) }) };

@@ -1,4 +1,4 @@
-import { any, array, equalValues, instruments, itemOf, number, one, ui } from "@gemma/core";
+import { any, array, equalValues, input, instruments, itemOf, number, one, output, ui } from "@gemma/core";
 import { along, bed, cover, middle, row, tall, width } from "./belt.js";
 import { example } from "./lists.js";
 
@@ -33,10 +33,10 @@ export default {
     <circle cx="7.6" cy="7.6" r="5.2"/><path d="M11.6 11.6l4.4 4.4M7.6 5.4v4.4M6.4 6.2l1.2-.8"/>
   </svg>`,
   inputs: {
-    list: [array(any()), "The list to search."],
-    value: [one(), "The value to look for."],
+    list: input(array(any()), null, "The list to search."),
+    value: input(one(), null, "The value to look for."),
   },
-  outputs: { index: [number(), "Where the value first appears, counted from 0."] },
+  outputs: { index: output(number(), "Where the value first appears, counted from 0.") },
   execute: ({ inputs: { list, value } }) => ({ index: find(list, value) }),
   display({ ports, output }) {
     const { list, value } = ports, preview = !list.connected && !value.connected;

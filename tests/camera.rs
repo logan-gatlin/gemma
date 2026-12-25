@@ -17,10 +17,9 @@ async fn prepare(mut engine: Engine, kind: &str) -> Engine {
     let balls = format!("export {{ default }} from '{ROOT}/tests/fixtures/balls.js';");
     engine.register("balls", balls).await.unwrap();
     let view = format!(
-        "import {{ role }} from '@gemma/core';
-        import {{ cameraShape, createCamera, lensShape, optics, stand }} from '{ROOT}/libraries/scene/view.js';
+        "import {{ cameraShape, createCamera, lensShape, optics, stand }} from '{ROOT}/libraries/scene/view.js';
         export default {{
-            inputs: {{ lens: role('optional', lensShape) }},
+            inputs: {{ lens: input(lensShape, null, '', {{ role: 'optional' }}) }},
             config: {{ ...stand, ...optics, projection: 'Perspective' }}, outputs: {{ camera: cameraShape }},
             execute({{ inputs, connected, config }}) {{
                 const lens = connected.includes('lens') ? inputs.lens : config;

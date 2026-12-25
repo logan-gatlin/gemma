@@ -25,7 +25,7 @@ export default {
   </svg>`,
   stateful: true,
   inputs: {
-    value: [followed, "The value to follow."],
+    value: input(followed, null, "The value to follow."),
     duration: input(number(), 0.5, "How long it takes to get there, in seconds."),
     bounce: input(number(), 0.3, "How far it swings past the value, from 0 to 1."),
   },

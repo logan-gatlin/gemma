@@ -31,7 +31,7 @@
           }
         }
       },
-      "map": {"node": "gradient", "port": "image", "config": {"shape": "Radial", "color": [[0, 0, 0], [1, 1, 1]], "size": [1020, 680]}}
+      "map": {"node": "gradient", "port": "image", "config": {"shape": "Radial", "color0": [0, 0, 0], "color1": [1, 1, 1], "size": [1020, 680]}}
     }
   },
   "from": 2,

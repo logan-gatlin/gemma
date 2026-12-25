@@ -599,6 +599,6 @@ async fn settings_outside_their_choices_are_refused() {
             .execute("text-layout", &config, &values(json!({"text":"Hi"})))
             .unwrap_err()
             .to_string();
-        assert!(error.contains(key), "{key}: {error}");
+        assert!(error.to_lowercase().contains(key), "{key}: {error}");
     }
 }

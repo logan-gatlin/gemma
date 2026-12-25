@@ -1,4 +1,4 @@
-import { array, createPoints, input, number, ui, union, vector } from "@gemma/core";
+import { array, createPoints, input, number, output, ui, union, vector } from "@gemma/core";
 import { solidScreen } from "./copies-screen.js";
 import { angles, home, lookAround } from "./orbit.js";
 import { spot, spots } from "./places.js";
@@ -33,14 +33,14 @@ export default {
   stateful: true,
   pixels: [],
   inputs: {
-    points: [union(spots, array(spot)), "The moving points to follow."],
+    points: input(union(spots, array(spot)), null, "The moving points to follow."),
     duration: input(number(), 0.5, "How long each piece of the line stays, in seconds."),
     width: input(number(), 5, "How thick the lines are."),
   },
   config: { view: home },
   view: ["view"],
   validate: { view: angles },
-  outputs: { lines: [linesShape, "The lines, for Render or Object."] },
+  outputs: { lines: output(linesShape, "The lines, for Render or Object.") },
   execute({ inputs: { points, duration, width }, connected, previous, saveState, delta, simulationHz, rest }) {
     if (duration === null || width === null || !connected.includes("points")) {
       saveState(null);

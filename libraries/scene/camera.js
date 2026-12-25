@@ -1,4 +1,4 @@
-import { clamp, gp, input, instruments, role, transform, ui, union, vector, vectors } from "@gemma/core";
+import { clamp, gp, input, instruments, output, transform, ui, union, vector, vectors } from "@gemma/core";
 import { box, crop, finder, finderSize } from "./panels.js";
 import { aim, cameraShape, createCamera, lenses, lensFault, lensShape, optics, stand } from "./view.js";
 
@@ -187,12 +187,12 @@ export default {
   inputs: ({ config }) => ({
     position: input(union(vector(3), transform(3)), config.position, "Where the camera stands, or a transform for it to follow."),
     target: input(vector(3), config.target, "The point it looks at."),
-    lens: [role("override", lensShape), "How the camera sees, from Lens, instead of a plain view."],
+    lens: input(lensShape, null, "How the camera sees, from Lens, instead of a plain view.", { role: "override" }),
   }),
   config: { ...stand, reach: 1000 },
   view: ["reach"],
-  validate: { position: vector(3), target: vector(3), reach: n => Number.isFinite(n) && n > 0 },
-  outputs: { camera: [cameraShape, "The camera, for Render."] },
+  validate: { position: vector(3), target: vector(3), reach(n) { if (!(n > 0 && n < Infinity)) throw "The view needs a size above 0"; } },
+  outputs: { camera: output(cameraShape, "The camera, for Render.") },
   execute({ inputs, connected }) {
     const settings = settingsOf(inputs, connected), { position, target, lens } = settings;
     return position && target && lens ? { camera: createCamera(settings) } : null;

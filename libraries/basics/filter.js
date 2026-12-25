@@ -1,4 +1,4 @@
-import { any, array, boolean, gp, instruments, itemOf, literal, mustMatch, number, role, ui, union } from "@gemma/core";
+import { any, array, boolean, gp, input, instruments, itemOf, literal, mustMatch, number, output, ui, union } from "@gemma/core";
 
 const width = 212, height = 132, edge = 8, belt = 42, few = 6, rows = { list: 23, keep: 23 + instruments.jack, pit: 101 };
 
@@ -60,10 +60,10 @@ export default {
     <path d="M2 3h14l-5.4 6.4v5.2l-3.2-1.8V9.4z"/>
   </svg>`,
   inputs: {
-    list: [array(any()), "The list to choose from."],
-    keep: [role("optional", array(union(boolean(), literal(null)))), "For each item, whether it stays."],
+    list: input(array(any()), null, "The list to choose from."),
+    keep: input(array(union(boolean(), literal(null))), null, "For each item, whether it stays.", { role: "optional" }),
   },
-  outputs: ({ shapes }) => ({ kept: [array(itemOf(shapes.list)), "The items that stay."] }),
+  outputs: ({ shapes }) => ({ kept: output(array(itemOf(shapes.list)), "The items that stay.") }),
   execute({ inputs: { list, keep }, connected }) {
     const wired = connected.includes("keep");
     if (!list || wired && !keep) return null;

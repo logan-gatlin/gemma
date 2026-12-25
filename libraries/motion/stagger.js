@@ -1,4 +1,4 @@
-import { any, array, choice, input, instruments, lengthOf, momentOf, number, rangeOf, role, ui, wrapped } from "@gemma/core";
+import { any, array, choice, input, instruments, lengthOf, momentOf, number, output, rangeOf, ui, wrapped } from "@gemma/core";
 import { boundsOf, positionsOf } from "./elements.js";
 import { adjust, runSheet } from "./run-sheet.js";
 
@@ -54,16 +54,16 @@ export default {
     <path d="M2.6 3.4h6.2M5.9 9h6.2M9.2 14.6h6.2"/>
   </svg>`,
   inputs: {
-    time: [role("optional", number()), "The moment of the whole run, in seconds, instead of running by itself."],
-    list: [array(any()), "The items to start one after another."],
+    time: input(number(), null, "The moment of the whole run, in seconds, instead of running by itself.", { role: "optional" }),
+    list: input(array(any()), null, "The items to start one after another."),
     delay: input(number(), 0.04, "How much later each item starts than the one before, in seconds."),
     duration: input(number(), 0.3, "How long each item takes, in seconds."),
   },
   config: { by: "Order", from: "First" },
   validate: { by: choice(...measures), from: choice(...origins) },
   outputs: ({ shapes }) => ({
-    progress: [array(number(), lengthOf(shapes.list)), "How far each item has come, from 0 to 1."],
-    totalDuration: [number(), "How long it takes until the last item is done, in seconds."],
+    progress: output(array(number(), lengthOf(shapes.list)), "How far each item has come, from 0 to 1."),
+    totalDuration: output(number(), "How long it takes until the last item is done, in seconds."),
   }),
   execute(context) {
     const { inputs, config: { by, from }, connected, column } = context, { delay, duration } = inputs, order = by === "Order" && column("list", "order", "number") || undefined;

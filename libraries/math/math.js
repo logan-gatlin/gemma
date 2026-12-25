@@ -1,4 +1,4 @@
-import { choice, createSound, gp, input, instruments, ui } from "@gemma/core";
+import { choice, createSound, gp, input, instruments, output, ui } from "@gemma/core";
 import { either, isSound, kindOf, mix } from "./sounds.js";
 
 function modulo(a, b) {
@@ -102,13 +102,13 @@ export default {
     <path d="M5 2.2v5.6M2.2 5h5.6M10.6 5h5.2M3 11l4 4M7 11l-4 4M10.6 13h5.2M13.2 10.2v.1M13.2 15.7v.1"/>
   </svg>`,
   inputs: {
-    a: [either, "The first number or sound."],
+    a: input(either, null, "The first number or sound."),
     b: input(either, 0, "The second number or sound."),
   },
   config: { op: "Add" },
   validate: { op: choice(...names) },
-  when: { b: { op: Object.keys(pairs) } },
-  outputs: facts => ({ result: [kindOf(facts, ["a", "b"]), "What comes out of the calculation."] }),
+  when: { b: ({ config }) => !unary(config.op) },
+  outputs: facts => ({ result: output(kindOf(facts, ["a", "b"]), "What comes out of the calculation.") }),
   execute: ({ inputs: { a, b }, config: { op } }) => ({ result: calculate(op, a, b) }),
   display(context) {
     const { ports, config: { op } } = context, { print, sign = print } = operations[op], a = ports.a.value, b = instruments.sample(context, "b"), alone = unary(op);

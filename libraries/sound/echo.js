@@ -1,4 +1,4 @@
-import { clamp, createSound, input, instruments, number, sound, ui } from "@gemma/core";
+import { clamp, createSound, input, instruments, number, output, sound, ui } from "@gemma/core";
 import { seconds, viewOf } from "./timeline.js";
 
 const width = 288, height = 112, rim = 14, top = 14, foot = height - 24, span = width - 2 * rim, tall = foot - top;
@@ -34,11 +34,11 @@ export default {
     <path d="M2.5 15V3M7 15V6.5M11.5 15V9.8M16 15v-2.4"/>
   </svg>`,
   inputs: {
-    sound: [sound(), "The sound to repeat."],
+    sound: input(sound(), null, "The sound to repeat."),
     delay: input(number(), 0.3, "How long until the next repeat, in seconds."),
     feedback: input(number(), 0.5, "How loud each repeat is next to the one before, from 0 to 1."),
   },
-  outputs: { sound: [sound(), "The sound with its repeats."] },
+  outputs: { sound: output(sound(), "The sound with its repeats.") },
   execute({ inputs: { sound, delay, feedback }, connected }) {
     if (!connected.includes("sound") || delay === null || feedback === null) return null;
     return { sound: createSound("echo", {

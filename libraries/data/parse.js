@@ -1,4 +1,4 @@
-import { any, choice, gp, instruments, string, ui } from "@gemma/core";
+import { any, choice, gp, input, instruments, output, string, ui } from "@gemma/core";
 import { firstRow, formOf, forms, placeOf, read } from "./formats.js";
 import { heightOf, linesOf, print, sheet, width } from "./page.js";
 import { measure } from "./records.js";
@@ -34,8 +34,8 @@ export default {
   name: "Parse",
   config: { form: "Auto", names: "Auto" },
   validate: { form: choice("Auto", ...forms), names: choice(...titles) },
-  inputs: { text: [string(), "The JSON, CSV or XML text to read."] },
-  outputs: { data: [any(), "The values found in the text."] },
+  inputs: { text: input(string(), null, "The JSON, CSV or XML text to read.") },
+  outputs: { data: output(any(), "The values found in the text.") },
   heavy: 200_000,
   execute({ config, inputs: { text } }) {
     return text?.trim() ? { data: read(text, config.form, config.names) } : null;

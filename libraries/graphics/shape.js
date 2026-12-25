@@ -1,4 +1,4 @@
-import { choice, gp, input, instruments, number, ui, vector } from "@gemma/core";
+import { choice, gp, input, instruments, number, output, ui, vector } from "@gemma/core";
 import { board, clip, outline, pin, pitch, rescale, squareRule, view } from "./board.js";
 import { ellipse, line, maxSides, polygon, rectangle } from "./outlines.js";
 import { path } from "./knots.js";
@@ -42,8 +42,8 @@ export default {
     cornerRadius: input(number(), 0, "How round the corners are."),
     sides: input(number(), 6, "How many sides the polygon has."),
   },
-  when: { cornerRadius: { shape: ["Rectangle", "Polygon"] }, sides: { shape: "Polygon" } },
-  outputs: { path: [path(), "The outline of the shape."] },
+  when: { cornerRadius: ({ config }) => ["Rectangle", "Polygon"].includes(config.shape), sides: ({ config }) => config.shape === "Polygon" },
+  outputs: { path: output(path(), "The outline of the shape.") },
   config: { shape: "Rectangle", square: 100 },
   view: ["square"],
   validate: { shape: choice(...names), square: squareRule },

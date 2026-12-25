@@ -1,4 +1,4 @@
-import { boolean, choice, input, instruments, mediaError, texture, ui } from "@gemma/core";
+import { boolean, choice, input, instruments, mediaError, output, texture, ui } from "@gemma/core";
 import { levels, monitors } from "./monitor.js";
 import { pass, toneOf } from "./pass.js";
 import { channels, laid } from "./pixels.js";
@@ -21,11 +21,11 @@ export default {
   config: { channel: "Alpha" },
   validate: { channel: choice(...channels) },
   inputs: {
-    image: [texture(), "The picture to cut out."],
-    mask: [texture(), "The picture whose solid or bright parts are kept."],
+    image: input(texture(), null, "The picture to cut out."),
+    mask: input(texture(), null, "The picture whose solid or bright parts are kept."),
     invert: input(boolean(), false, "Cuts out what the mask covers instead of keeping it."),
   },
-  outputs: { image: [texture(), "The cut-out picture."] },
+  outputs: { image: output(texture(), "The cut-out picture.") },
   execute({ inputs: { image, mask, invert }, config: { channel }, connected }) {
     if (image === null || !connected.includes("mask")) return { image };
     if (mask === null || invert === null) return null;

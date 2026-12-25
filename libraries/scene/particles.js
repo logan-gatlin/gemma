@@ -1,4 +1,4 @@
-import { array, atMost, createPoints, input, instruments, literal, number, optional, plural, points, role, transforms, ui, union, vector } from "@gemma/core";
+import { array, atMost, createPoints, input, instruments, literal, number, optional, output, plural, points, transforms, ui, union, vector } from "@gemma/core";
 import { columnOf } from "@gemma/graphics/pass.js";
 import { luck } from "./chance.js";
 import { solidScreen } from "./copies-screen.js";
@@ -135,8 +135,8 @@ export default {
   view: ["view"],
   validate: { view: angles },
   inputs: {
-    places: [role("optional", union(spots, array(spot))), "Where the particles start."],
-    forces: [role("optional", array(union(forceShape, literal(null)))), "What pushes the particles, from Force."],
+    places: input(union(spots, array(spot)), null, "Where the particles start.", { role: "optional" }),
+    forces: input(array(union(forceShape, literal(null))), null, "What pushes the particles, from Force.", { role: "optional" }),
     rate: input(number(), 100, "How many start in a second."),
     duration: input(number(), 2, "How long each one lives, in seconds."),
     velocity: input(vector(3), [0, 200, 0], "How fast and which way they start."),
@@ -145,8 +145,8 @@ export default {
     seed: input(number(), 0, "Each number gives a different random pattern."),
   },
   outputs: {
-    places: [points({ ...types, ...Object.fromEntries(Object.keys(looks).map(name => [name, optional(types[name])])) }, "place"), "Where each particle is now."],
-    age: [array(number()), "How much of its life each one has behind it, from 0 to 1."],
+    places: output(points({ ...types, ...Object.fromEntries(Object.keys(looks).map(name => [name, optional(types[name])])) }, "place"), "Where each particle is now."),
+    age: output(array(number()), "How much of its life each one has behind it, from 0 to 1."),
   },
   execute({ inputs: { places: given, forces, ...inputs }, connected, previous, saveState, delta, report }) {
     const from = given ? placesOf(given) : connected.includes("places") ? null : origin;

@@ -859,7 +859,7 @@ fn a_mesh_takes_up_room_in_a_delay_once_a_run_has_made_it() {
         ("source", "{ outputs: port, execute: big }"),
         ("job", "{ inputs: port, outputs: port, execute: async () => big() }"),
         ("blink", "{ stateful: true, inputs: port, outputs: port, execute: ({ inputs, tick }) => tick % 2 ? inputs : null }"),
-        ("wait", "{ delay: 'wait', inputs: { ...port, wait: input(number(), 0.9) }, outputs: port, execute: ({ forward }) => forward('mesh') }"),
+        ("wait", "{ delay: 'wait', inputs: { ...port, wait: input(number(), 0.9) }, outputs: port, execute: ({ forward }) => ({ mesh: forward('mesh') }) }"),
     ]
     .map(|(kind, node)| (kind, format!("{big} {node}")));
     let nodes = nodes.each_ref().map(|(kind, node)| (*kind, node.as_str()));

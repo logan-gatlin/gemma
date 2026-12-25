@@ -1,4 +1,4 @@
-import { color, input, instruments, number, ui } from "@gemma/core";
+import { color, input, instruments, number, output, ui } from "@gemma/core";
 import { lightShape } from "./shapes.js";
 
 export default {
@@ -13,7 +13,7 @@ export default {
     intensity: input(number(), 0.3, "How bright the light is, where 1 is normal."),
     color: input(color(), [1, 1, 1], "The color of the light."),
   },
-  outputs: { light: [lightShape, "The light, for Render."] },
+  outputs: { light: output(lightShape, "The light, for Render.") },
   execute({ inputs: { intensity, color } }) {
     return intensity === null || !color ? null : { light: { color: color.slice(0, 3), intensity: Math.max(0, intensity) } };
   },

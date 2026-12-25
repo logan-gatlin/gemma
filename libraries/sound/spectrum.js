@@ -1,4 +1,4 @@
-import { array, clamp, input, instruments, number, sound, ui } from "@gemma/core";
+import { array, clamp, input, instruments, number, output, sound, ui } from "@gemma/core";
 import { axis, levels, scale } from "./analysis.js";
 
 const width = 266, height = 124, rim = 9, base = 17, most = 512, room = { w: width - 2 * rim, h: height - rim - base };
@@ -18,10 +18,10 @@ export default {
     <path d="M2 15V8M5.5 15V3M9 15V6.5M12.5 15v-4.5M16 15v-2"/>
   </svg>`,
   inputs: {
-    sound: [sound(), "The sound to measure."],
+    sound: input(sound(), null, "The sound to measure."),
     bands: input(number(), 32, "How many parts to split the pitches into."),
   },
-  outputs: { levels: [array(number()), "How loud each part is, from 0 to 1, low pitches first."] },
+  outputs: { levels: output(array(number()), "How loud each part is, from 0 to 1, low pitches first.") },
   execute({ inputs: { sound, bands }, listen }) {
     const heard = listen(sound);
     return heard && bands !== null ? { levels: levels(heard, edgesOf(clamp(floor(bands), 1, most))) } : null;

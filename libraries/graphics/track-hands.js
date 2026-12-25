@@ -1,4 +1,4 @@
-import { array, createPoints, input, instruments, literal, number, points, texture, ui, union, vector } from "@gemma/core";
+import { array, createPoints, input, instruments, literal, number, output, points, texture, ui, union, vector } from "@gemma/core";
 import { path, polyline } from "./knots.js";
 import { folder } from "./onnx-files.js";
 import { board, gap, glass, hint, page, picture, rack, wide } from "./tracked-card.js";
@@ -83,13 +83,13 @@ export default {
   </svg>`,
   stateful: true,
   config: { picks: [] },
-  validate: { picks: list => Array.isArray(list) && list.every(name => picks.includes(name)) && new Set(list).size === list.length },
-  inputs: { image: [texture(), "The picture to look for hands in."], most: input(number(), 2, "How many hands to follow at the same time.") },
+  validate: { picks(list) { if (!Array.isArray(list) || !list.every(name => picks.includes(name)) || new Set(list).size < list.length) throw "Every joint is picked once"; } },
+  inputs: { image: input(texture(), null, "The picture to look for hands in."), most: input(number(), 2, "How many hands to follow at the same time.") },
   outputs: ({ config }) => ({
-    hands: [array(union(points(joint, "joint"), literal(null))), "The 21 joints of every hand; a hand that is gone leaves its place empty."],
-    bones: [path(), "The lines between the joints, ready to paint."],
+    hands: output(array(union(points(joint, "joint"), literal(null))), "The 21 joints of every hand; a hand that is gone leaves its place empty."),
+    bones: output(path(), "The lines between the joints, ready to paint."),
     ...Object.fromEntries(config.picks.map(name => [name, name.endsWith(" hand")
-      ? [points(joint, "joint"), "The 21 joints of this hand."] : [vector(2), "Where this joint is in the picture."]])),
+      ? output(points(joint, "joint"), "The 21 joints of this hand.") : output(vector(2), "Where this joint is in the picture.")])),
   }),
   labels: ({ config }) => ({ inputs: { most: "Most hands" }, outputs: Object.fromEntries(config.picks.map(name => [name, name])) }),
   async execute(context) {

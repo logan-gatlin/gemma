@@ -1,12 +1,12 @@
-import { number, ui } from "@gemma/core";
+import { input, integer, number, output, ui } from "@gemma/core";
 import * as board from "./curve-board.js";
 import { keypad } from "./keypad.js";
 import * as curve from "./keys.js";
 
-const stretchOf = ({ keys, selected }) => Math.min(selected, keys.length - 2);
+const chosen = ({ keys, selected }) => Math.min(selected, keys.length - 1), stretchOf = ({ keys, selected }) => Math.min(selected, keys.length - 2);
 
 function arms(settings) {
-  const { keys, selected } = settings, stretch = stretchOf(settings);
+  const { keys } = settings, selected = chosen(settings), stretch = stretchOf(settings);
   return [[selected, "in"], [selected, "out"], [stretch, "out"], [stretch + 1, "in"]]
     .filter(([key, side], i, all) => curve.active(keys, key, side) && all.findIndex(([k, s]) => k === key && s === side) === i)
     .map(([key, side]) => {
@@ -49,12 +49,14 @@ export default {
     ],
     selected: 1,
   },
-  inputs: { progress: [number(), "Where along the curve to read, from 0 to 1."] },
-  outputs: { value: [number(), "How high the curve is there."] },
-  validate({ config: { keys, selected } }) {
-    const reason = curve.flaw(keys);
-    if (reason) throw RangeError(reason);
-    if (!Number.isInteger(selected) || selected < 0 || selected >= keys.length) throw RangeError("selected must be one of the keys");
+  inputs: { progress: input(number(), null, "Where along the curve to read, from 0 to 1.") },
+  outputs: { value: output(number(), "How high the curve is there.") },
+  validate: {
+    keys(keys) {
+      const reason = curve.flaw(keys);
+      if (reason) throw reason;
+    },
+    selected: integer({ min: 0 }),
   },
   execute({ inputs: { progress }, config: { keys } }) {
     return { value: progress === null ? null : curve.sample(keys, progress) };
@@ -74,8 +76,8 @@ export default {
       const { at, value } = keys[index];
       return { keys: curve.move(keys, index, pull([at, value], [0, 1])), selected: index };
     },
-    nudge({ config: { keys, selected }, data: { dx, dy }, shift }) {
-      const { at, value } = keys[selected], by = (n, way) => way ? curve.tidy(n + way * (shift ? 0.001 : 0.01)) : n;
+    nudge({ config, data: { dx, dy }, shift }) {
+      const { keys } = config, selected = chosen(config), { at, value } = keys[selected], by = (n, way) => way ? curve.tidy(n + way * (shift ? 0.001 : 0.01)) : n;
       return { keys: curve.move(keys, selected, [by(at, dx), by(value, dy)]) };
     },
     shape: ({ config, data }) => ({ keys: curve.reshape(config.keys, stretchOf(config), data) }),
@@ -84,7 +86,7 @@ export default {
       const added = curve.insert(keys, time);
       return added.index === null ? {} : { keys: added.keys, selected: added.index };
     },
-    remove: ({ config }) => without(config, config.selected),
+    remove: ({ config }) => without(config, chosen(config)),
     tap({ config, x, y }) {
       const { key, side } = grip(config, [x, y]) ?? {};
       if (side) return { keys: curve.align(config.keys, key, side, board.time / board.unit) };
@@ -92,7 +94,7 @@ export default {
     },
   },
   display(context) {
-    const { config, ports } = context, { keys, selected } = config, stretch = stretchOf(config);
+    const { config, ports } = context, { keys } = config, selected = chosen(config), stretch = stretchOf(config);
     const [from, to] = curve.span(keys, selected);
     const progress = ports.progress.value, value = context.output("value");
     return [

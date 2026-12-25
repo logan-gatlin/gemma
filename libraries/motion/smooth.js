@@ -13,7 +13,7 @@ export default {
   </svg>`,
   stateful: true,
   inputs: {
-    value: [followed, "The value to follow."],
+    value: input(followed, null, "The value to follow."),
     rise: input(number(), 0.3, "How long it takes to climb to a higher value, in seconds."),
     fall: input(number(), 0.3, "How long it takes to drop to a lower value, in seconds."),
   },

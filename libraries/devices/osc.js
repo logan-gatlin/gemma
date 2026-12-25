@@ -1,4 +1,4 @@
-import { any, input, string, ui } from "@gemma/core";
+import { any, input, output, string, ui } from "@gemma/core";
 import { learn, plate } from "./learn.js";
 import { isPort, noPort, portInput, ports as numbers, slashed } from "./network.js";
 import { words } from "./osc-message.js";
@@ -12,9 +12,9 @@ export default {
   tags: ["osc", "network", "udp", "touchosc", "message", "receive", "remote", "phone", "tablet", "learn", "input"],
   inputs: {
     address: input(string(), "/value", "The name of the messages to listen for, such as /value."),
-    port: [portInput(8000), "The network port to listen on."],
+    port: portInput(8000, "The network port to listen on."),
   },
-  outputs: { value: [any(), "What the last message said."] },
+  outputs: { value: output(any(), "What the last message said.") },
   connect({ watch, emit, complain }) {
     let stop, now;
     return ({ inputs: { address, port } }) => {

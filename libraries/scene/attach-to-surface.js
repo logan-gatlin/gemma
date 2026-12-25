@@ -1,4 +1,4 @@
-import { input, instruments, number, transform, ui } from "@gemma/core";
+import { input, instruments, number, output, transform, ui } from "@gemma/core";
 import { locate, pose } from "./attachment.js";
 import { angles, home } from "./orbit.js";
 import { previewBox } from "./primitives.js";
@@ -33,13 +33,13 @@ export default {
     <path d="M5.6 9.6 1.8 11.7 9 15.8l7.2-4.1-3.8-2.1"/><path d="M9 11.8C6.6 9 5.4 7.4 5.4 5.6a3.6 3.6 0 0 1 7.2 0C12.6 7.4 11.4 9 9 11.8Z"/><circle cx="9" cy="5.5" r=".9" fill="currentColor"/>
   </svg>`,
   inputs: {
-    mesh: [Surface, "The mesh to sit on."],
+    mesh: input(Surface, null, "The mesh to sit on."),
     face: input(number(), 0, "Which face to sit on, by its number."),
     across: input(number(), 0.5, "How far across the face it sits, from 0 to 1."),
     up: input(number(), 0.5, "How far up the face it sits, from 0 to 1."),
     rotation: input(number(), 0, "How far it is turned on the face, in degrees."),
   },
-  outputs: { transform: [transform(3), "The place and direction on the face, to put something there."] },
+  outputs: { transform: output(transform(3), "The place and direction on the face, to put something there.") },
   config: { view: home },
   view: ["view"],
   validate: { view: angles },

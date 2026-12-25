@@ -1,4 +1,4 @@
-import { createSound, gp, instruments, sound, ui } from "@gemma/core";
+import { createSound, gp, instruments, output, sound, ui } from "@gemma/core";
 import { measure, meter, width } from "./meter.js";
 
 const height = 124, middle = height / 2;
@@ -31,7 +31,7 @@ export default {
     <rect x="6.4" y="1.8" width="5.2" height="8.6" rx="2.6"/><path d="M3.6 8.4a5.4 5.4 0 0 0 10.8 0M9 13.8v2.6M6.4 16.4h5.2"/>
   </svg>`,
   config: { device: "" },
-  outputs: { sound: [sound(), "The live sound of the input."] },
+  outputs: { sound: output(sound(), "The live sound of the input.") },
   execute({ config: { device }, listen, report }) {
     const heard = createSound("input", { device });
     report(measure(listen(heard)));

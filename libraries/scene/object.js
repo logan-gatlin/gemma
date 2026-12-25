@@ -1,4 +1,4 @@
-import { plural, role, ui } from "@gemma/core";
+import { input, output, plural, ui } from "@gemma/core";
 import { onlyDots } from "./dots.js";
 import { materialShape, objectShape, placement, solid } from "./shapes.js";
 
@@ -11,11 +11,11 @@ export default {
     <path d="M9 1 16 5V13L9 17 2 13V5ZM2 5 9 9 16 5M9 9V17"/>
   </svg>`,
   inputs: {
-    geometry: [solid, "The mesh, dots or lines to show."],
-    transform: [role("optional", placement), "Where it stands, how it is turned and how large it is."],
-    material: [role("optional", materialShape), "How its surface looks."],
+    geometry: input(solid, null, "The mesh, dots or lines to show."),
+    transform: input(placement, null, "Where it stands, how it is turned and how large it is.", { role: "optional" }),
+    material: input(materialShape, null, "How its surface looks.", { role: "optional" }),
   },
-  outputs: { object: [objectShape, "The object, for Render."] },
+  outputs: { object: output(objectShape, "The object, for Render.") },
   pixels: false,
   execute({ inputs, connected }) {
     const { geometry: mesh, transform, material } = inputs;

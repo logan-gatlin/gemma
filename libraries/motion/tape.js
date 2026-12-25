@@ -1,5 +1,5 @@
 import { mkdirSync } from "node:fs";
-import { any, boolean, input, clamp, instruments, number, role, string, ui, withGaps, wrapped } from "@gemma/core";
+import { any, boolean, clamp, input, instruments, number, output, string, ui, withGaps, wrapped } from "@gemma/core";
 import { between, filled, media } from "./past.js";
 import { blank, drawn, open } from "./take.js";
 import { deck, height } from "./tape-face.js";
@@ -53,17 +53,17 @@ export default {
   saves: true,
   config: { recordPressed: false, trim: { start: 0, end: 0, of: 0 } },
   inputs: {
-    value: [role("optional", any()), "The value to record."],
-    record: [role("optional", boolean()), "Records while this is on."],
-    time: [role("optional", number()), "The moment to play, in seconds, instead of running by itself."],
+    value: input(any(), null, "The value to record.", { role: "optional" }),
+    record: input(boolean(), null, "Records while this is on.", { role: "optional" }),
+    time: input(number(), null, "The moment to play, in seconds, instead of running by itself.", { role: "optional" }),
     loop: input(boolean(), true, "Whether it starts again after the end."),
     file: input(string(), "", "The path of the file that keeps the recording."),
   },
   outputs({ shapes, connected }) {
     if (media(shapes.value)) throw others;
     return {
-      value: [connected.includes("value") ? shapes.value : any(), "The recorded value at this moment."],
-      duration: [number(), "How long it lasts, in seconds."],
+      value: output(connected.includes("value") ? shapes.value : any(), "The recorded value at this moment."),
+      duration: output(number(), "How long it lasts, in seconds."),
     };
   },
   lasts: "duration",

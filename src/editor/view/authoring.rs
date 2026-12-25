@@ -405,10 +405,7 @@ impl Editor {
             let ask = self.worker.checker(Target::new(id, &field.key));
             let mut draft = Draft::new(dest, title, field.language, text, window, cx);
             draft.teach(field.help.clone(), window);
-            match field.language {
-                Language::Wgsl => draft.with_checker(ask, cx),
-                _ => draft,
-            }
+            draft.with_checker(ask, cx)
         });
         self.begin_edit(draft, window, cx);
     }

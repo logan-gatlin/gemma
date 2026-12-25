@@ -1,4 +1,4 @@
-import { any, array, choice, gp, input, instruments, number, plural, points, rangeOf, readBuffer, role, transforms, ui, union, vector, vectors } from "@gemma/core";
+import { any, array, choice, gp, input, instruments, number, output, plural, points, rangeOf, readBuffer, transforms, ui, union, vector, vectors } from "@gemma/core";
 import { bounds, drawing, path } from "@gemma/graphics";
 import { board, outline, pin, pitch, squareRule, view } from "@gemma/graphics/board.js";
 import { copied, reachOf } from "./copies.js";
@@ -151,6 +151,7 @@ function studs({ draw, path: stroke }, spots, tipOf, gap) {
 }
 
 const guidedBy = ["Path", "Scatter"];
+const isFree = ({ config }) => !guidedBy.includes(config.layout);
 const nameOf = guide => guide.mesh ? "Mesh" : solidsOf(guide) ? plural([guide].flat().length, "object") : guide.layers ? "Drawing" : "Path";
 
 function covered(solids, places, view) {
@@ -171,8 +172,8 @@ export default {
     <circle cx="9" cy="9" r="6" stroke-opacity=".45"/><g fill="currentColor" stroke="none"><circle cx="15" cy="9" r="2.1"/><circle cx="9" cy="3" r="2.1"/><circle cx="3" cy="9" r="2.1"/><circle cx="9" cy="15" r="2.1"/></g>
   </svg>`,
   inputs: {
-    guide: [union(path(), drawing(), geometry, objectShape, array(objectShape)), "The path to follow, or the shape to fill."],
-    items: [role("override", array(any())), "Makes one place for each item of this list, instead of a set number."],
+    guide: input(union(path(), drawing(), geometry, objectShape, array(objectShape)), null, "The path to follow, or the shape to fill."),
+    items: input(array(any()), null, "Makes one place for each item of this list, instead of a set number.", { role: "override" }),
     count: input(number(), 5, "How many places there are, or how many in each row of a grid."),
     rows: input(number(), 5, "How many rows the grid has."),
     radius: input(number(), 200, "How large the ring is."),
@@ -182,20 +183,25 @@ export default {
     seed: input(number(), 0, "Each number gives a different random pattern."),
   },
   when: {
-    guide: { layout: guidedBy }, count: [{ layout: "Grid" }, { items: false }], rows: { layout: "Grid", items: false }, radius: { layout: "Ring" }, spacing: { layout: ["Line", "Grid"] },
-    rotation: { layout: ["Line", "Ring", "Grid"] }, position: { layout: ["Line", "Ring", "Grid"] }, seed: { layout: "Scatter" },
+    guide: ({ config }) => guidedBy.includes(config.layout),
+    count: ({ config, connected }) => config.layout === "Grid" || !connected.includes("items"),
+    rows: ({ config, connected }) => config.layout === "Grid" && !connected.includes("items"),
+    radius: ({ config }) => config.layout === "Ring",
+    spacing: ({ config }) => ["Line", "Grid"].includes(config.layout),
+    rotation: isFree, position: isFree,
+    seed: ({ config }) => config.layout === "Scatter",
   },
   config: { layout: "Grid", plane: "Wall", turn: "Follow", square: 100, view: home },
   view: ["square", "view"],
   validate: {
     layout: choice(...layouts), plane: choice(...planeNames), turn: choice("Follow", "Upright"), square: squareRule, view: angles,
-    spacing: Array.isArray, position: value => value.length === 3,
+    spacing: vector(2), position: vector(3),
   },
   labels: ({ config }) => ({ inputs: { count: config.layout === "Grid" ? "Columns" : "Count" } }),
   outputs({ config, connected }) {
     const known = !guidedBy.includes(config.layout) && !connected.some(key => ["items", "count", "rows"].includes(key));
     const count = known && total(config.layout, config) <= limit ? total(config.layout, config) : "*";
-    return { places: [points(element.fields, element.name, count), "The places in order."] };
+    return { places: output(points(element.fields, element.name, count), "The places in order.") };
   },
   pixels: [],
   execute: ({ inputs: { items, ...inputs }, config, connected }) => ({ places: arrange({ ...config, ...inputs, ...connected.includes("items") && { items } }) }),

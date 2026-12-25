@@ -1,4 +1,4 @@
-import { any, boolean, gp, input, instruments, role, ui } from "@gemma/core";
+import { any, boolean, gp, input, instruments, output, ui } from "@gemma/core";
 
 const width = 176, height = 118, live = 19, slip = 88, left = 30;
 const from = left + 9, to = width - 9, column = to - 8, top = 62, out = 112, tooth = (to - from) / 30;
@@ -34,10 +34,10 @@ export default {
   tags: ["capture", "store", "sample and hold", "edge", "memory", "state", "timestamp", "time"],
   stateful: true,
   inputs: {
-    value: [any(), "The value to take over."],
-    trigger: role("required", input(boolean(), false, "Takes over the value each time this turns on.")),
+    value: input(any(), null, "The value to take over."),
+    trigger: input(boolean(), false, "Takes over the value each time this turns on.", { role: "required" }),
   },
-  outputs: ({ shapes }) => ({ stored: [shapes.value, "The value taken over last."] }),
+  outputs: ({ shapes }) => ({ stored: output(shapes.value, "The value taken over last.") }),
   execute({ inputs, previous, rises, rest }) {
     rest();
     return { stored: rises("trigger") ? inputs.value : previous?.outputs.stored ?? null };

@@ -1,4 +1,4 @@
-import { array, choice, gp, input, instruments, integer, literal, ui, union, vector } from "@gemma/core";
+import { array, choice, gp, input, instruments, integer, literal, output, ui, union, vector } from "@gemma/core";
 import { board, clip, outline, pin, pitch, rescale, squareRule, view } from "./board.js";
 import { through } from "./outlines.js";
 import { nearest, path, pointAt, segments, split, still, straight, tangentAt } from "./knots.js";
@@ -78,7 +78,7 @@ export default {
     <circle cx="3" cy="14" r="1.6" fill="#ffd27a"/><circle cx="15" cy="4" r="1.6" fill="#ffd27a"/>
   </svg>`,
   inputs: { points: input(array(union(vector(2), literal(null))), [[-300, -100], [-100, 100], [100, -100], [300, 100]], "The points the curve runs through.") },
-  outputs: { path: [path(), "The curve."] },
+  outputs: { path: output(path(), "The curve.") },
   config: { bends: [], handles: [], selected: 3, ends: "Open", square: 100 },
   view: ["selected", "square"],
   validate: {

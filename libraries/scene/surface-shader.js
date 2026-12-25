@@ -1,4 +1,4 @@
-import { ui } from "@gemma/core";
+import { output, ui } from "@gemma/core";
 import { pack } from "@gemma/graphics/pass.js";
 import { feed, row } from "@gemma/graphics/program.js";
 import { judge, page, program, shaded } from "./shades.js";
@@ -14,9 +14,9 @@ export default {
   </svg>`,
   config: { source: standard.source },
   inputs: ({ config }) => program(config.source).ports,
-  outputs: { surfaceShader: [shaderShape, "The code, for Material or Render."] },
+  outputs: { surfaceShader: output(shaderShape, "The code, for Material or Render.") },
   labels: ({ config }) => ({ title: program(config.source).title }),
-  check: { source: text => judge(text, shaded) },
+  validate: { source: async text => judge(text, shaded) },
   execute({ config, inputs }) {
     const { source } = config, made = program(source);
     if (made.fault) throw made.fault;

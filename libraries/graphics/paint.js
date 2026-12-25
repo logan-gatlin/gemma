@@ -1,9 +1,9 @@
-import { array, choice, color, gp, input, instruments, literal, number, numbered, plural, role, ui, union, variadic, vector } from "@gemma/core";
+import { choice, color, gp, input, instruments, number, numbered, output, plural, ui, variadic, vector } from "@gemma/core";
 import { board, clip, glass, picture, rescale, slats, squareRule, view } from "./board.js";
 import { bounds, caps, drawing, joins, recall } from "./drawing.js";
 import { path } from "./knots.js";
 import { ellipse } from "./outlines.js";
-import { drop, grabbed, places, rgba } from "./stops.js";
+import { drop, grabbed, places, rgba, stopsRule } from "./stops.js";
 
 const { abs, hypot, max, round } = Math;
 const sheet = { width: 264, height: 154 }, accent = "#ff9f6b";
@@ -41,22 +41,22 @@ export default {
     <path d="M9.8 8.2C11.8 9.8 11 13 8.2 14.4C6 15.5 3.6 15.3 2 14.6C3.4 13.9 3.6 12.8 4 11.4C4.7 8.6 7.6 6.6 9.8 8.2Z" fill="#ff9f6b"/>
   </svg>`,
   inputs: {
-    path: [path(), "The path to paint."],
-    fill: [role("optional", variadic(color(), { items: "fill", min: 0 })), "A color for the inside; two or more make a gradient."],
+    path: input(path(), null, "The path to paint."),
+    fill: variadic(color(), [1, 0.62, 0.42], "A color for the inside; two or more make a gradient."),
     stroke: input(color(), [0, 0, 0], "The color of the outline."),
     width: input(number(), 8, "How thick the outline is."),
     dash: input(vector(2), [0, 0], "How long the dashes and the gaps between them are."),
     dashOffset: input(number(), 0, "How far the dashes are pushed along the outline."),
   },
-  outputs: { drawing: [drawing(), "The painted path."] },
+  outputs: { drawing: output(drawing(), "The painted path.") },
   config: {
-    fill: [], gradient: "Linear", linear: [-1, 0, 1, 0], radial: [0, 0, 1, 0], stops: {},
+    gradient: "Linear", linear: [-1, 0, 1, 0], radial: [0, 0, 1, 0], stops: {},
     cap: "Flat", join: "Sharp", square: 100,
   },
   view: ["square"],
   validate: {
-    fill: array(union(color(), literal(null))), gradient: choice("Linear", "Radial"), linear: vector(4), radial: vector(4),
-    stops: stops => !!stops && Object.values(stops).every(n => n >= 0 && n <= 1),
+    gradient: choice("Linear", "Radial"), linear: vector(4), radial: vector(4),
+    stops: stopsRule,
     cap: choice(...caps), join: choice(...joins), square: squareRule,
   },
   pixels: false,

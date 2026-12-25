@@ -53,7 +53,7 @@ const COPIES: &str = "
     import { Surface } from 'ROOT/libraries/scene/surface.js';
     import { copied } from 'ROOT/libraries/scene/copies.js';
     export default {
-        inputs: { original: Surface }, config: { places: [] }, validate: { places: Array.isArray },
+        inputs: { original: Surface }, config: { places: [] },
         outputs: { copies: 'any' },
         execute: ({ inputs: { original }, config: { places } }) => ({ copies: copied(original, places, 'Origin').copies }),
     };";
@@ -81,7 +81,7 @@ const STAGE: &str = "
             color: Array.from({ length: 3 * mesh.vertices }, (_, i) => color[i % 3]) });
     };
     export default {
-        config: { colors: [] }, validate: { colors: Array.isArray },
+        config: { colors: [] },
         inputs: { mesh: variadic(Surface), place: variadic(transform(3)) },
         outputs: { objects: array(objectShape) },
         execute: ({ inputs, config: { colors } }) => ({ objects: colors.map((color, i) =>
@@ -100,7 +100,7 @@ const SPOTS: &str = "
     import { transform, transforms } from '@gemma/core';
     import { Surface, surfacePoints } from 'ROOT/libraries/scene/surface.js';
     export default {
-        inputs: { mesh: Surface, place: transform(3) }, config: { spots: [] }, validate: { spots: Array.isArray },
+        inputs: { mesh: Surface, place: transform(3) }, config: { spots: [] },
         outputs: { points: array(vector(3)) },
         execute({ inputs, config }) {
             const find = surfacePoints(inputs.mesh);
@@ -113,7 +113,7 @@ const OBJECTS: &str = "export default {
     execute: ({ inputs }) => ({ objects: Object.values(inputs).map(geometry => ({ geometry })) }),
 }";
 const STANDS: &str = "export default {
-    config: { stands: [] }, validate: { stands: Array.isArray },
+    config: { stands: [] },
     outputs: { elements: array(struct({ position: vector(3), rotation: vector(3), scale: number() })), positions: array(vector(3)) },
     execute: ({ config: { stands } }) => ({
         elements: stands.map(([position, turn, scale = 1]) => ({ position, rotation: [0, turn, 0], scale })),
@@ -123,7 +123,7 @@ const STANDS: &str = "export default {
 const STRINGS: &str = "
     import { linesShape } from 'ROOT/libraries/scene/shapes.js';
     export default {
-        config: { points: [], links: [], width: 1, opacity: 1 }, validate: { points: Array.isArray, links: Array.isArray },
+        config: { points: [], links: [], width: 1, opacity: 1 },
         outputs: { lines: linesShape },
         execute: ({ config: { points, links, width, opacity } }) => ({ lines: {
             points: createPoints({ position: vector(3) }, { position: points.flat() }), width,
@@ -132,13 +132,13 @@ const STRINGS: &str = "
         } }),
     };";
 const AIMS: &str = "export default {
-    config: { spots: [] }, validate: { spots: Array.isArray },
+    config: { spots: [] },
     outputs: { spots: array(vector(2)) }, execute: ({ config: { spots } }) => ({ spots }),
 }";
 const SQUARES: &str = "
 import { objectShape } from 'ROOT/libraries/scene/shapes.js';
 export default {
-    config: { squares: [], wall: [], tint: [1, 1, 1, 1] }, validate: { squares: Array.isArray, wall: Array.isArray },
+    config: { squares: [], wall: [], tint: [1, 1, 1, 1] },
     outputs: ({ config: { wall } }) => ({
         mesh: mesh({ position: vector(3), normal: vector(3), color: wall.length > 1 ? vector(wall.length) : number() }), object: objectShape,
     }),

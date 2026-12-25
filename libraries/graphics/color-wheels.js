@@ -1,4 +1,4 @@
-import { color, gp, input, instruments, number, texture, ui } from "@gemma/core";
+import { color, gp, input, instruments, number, output, texture, ui } from "@gemma/core";
 import { pass } from "./pass.js";
 
 const code = `const light = vec3f(0.2126, 0.7152, 0.0722);
@@ -31,13 +31,13 @@ export default {
     <circle cx="9" cy="5.3" r="3.5" stroke="#ffd27a"/><circle cx="4.8" cy="12.5" r="3.5" stroke="#6fb4ff"/><circle cx="13.2" cy="12.5" r="3.5" stroke="#ff8f6b"/>
   </svg>`,
   inputs: {
-    image: [texture(), "The picture to change."],
+    image: input(texture(), null, "The picture to change."),
     ...Object.fromEntries(Object.entries({ shadows: "dark", middle: "middle", highlights: "bright" }).flatMap(([key, tone]) => [
       [key, input(color(), neutral, `The color to tint the ${tone} parts with.`)],
       [levelOf(key), input(number(), 0, `How much brighter the ${tone} parts get, from -1 to 1.`)],
     ])),
   },
-  outputs: { image: [texture(), "The changed picture."] },
+  outputs: { image: output(texture(), "The changed picture.") },
   labels: { inputs: Object.fromEntries(levels.map(key => [key, "Brightness"])) },
   execute({ inputs: { image, ...given } }) {
     if (!image || Object.values(given).includes(null)) return null;

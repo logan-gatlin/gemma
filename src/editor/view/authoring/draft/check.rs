@@ -11,6 +11,7 @@ pub(super) struct Checker {
     ask: Option<Ask>,
     waiting: Option<gpui::Task<()>>,
     asked: bool,
+    known: bool,
     sound: bool,
 }
 
@@ -18,7 +19,9 @@ impl Checker {
     pub fn says(&self) -> Option<bool> {
         match self {
             Self {
-                waiting: Some(_), ..
+                waiting: Some(_),
+                known: true,
+                ..
             } => Some(false),
             Self { sound: true, .. } => Some(true),
             _ => None,
@@ -88,6 +91,8 @@ impl Draft {
 
     fn judge(&mut self, verdict: Verdict, cx: &mut Context<Self>) {
         self.checker.sound = matches!(verdict, Verdict::Sound(true));
+        self.checker.known = verdict != Verdict::Unknown;
+        self.checker.ask.take_if(|_| verdict == Verdict::Unknown);
         self.error = match verdict {
             Verdict::Fault { message, place } => Some(Diagnostic {
                 offset: place.map(|place| self.offset(place)),

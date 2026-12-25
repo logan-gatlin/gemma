@@ -1,4 +1,4 @@
-import { array, choice, input, instruments, literal, number, numbered, plural, role, ui, union, variadic } from "@gemma/core";
+import { array, choice, input, instruments, literal, number, numbered, output, plural, ui, union, variadic } from "@gemma/core";
 import { drawing, ellipse, polygon } from "@gemma/graphics";
 import { stacked } from "@gemma/graphics/drawing.js";
 import { locate, Pieces, pieces, spread } from "./attachment.js";
@@ -43,8 +43,8 @@ export default {
     <path d="M9 1.8 15.4 5.3V12.7L9 16.2 2.6 12.7V5.3ZM2.6 5.3 9 8.8l6.4-3.5M9 8.8v7.4"/><path d="M5.6 7v4.4L9 13.3l3.4-1.9V7L9 8.8Z" fill="currentColor" stroke="none"/>
   </svg>`,
   inputs: {
-    mesh: [Surface, "The mesh to wrap."],
-    drawing: [role("optional", variadic(array(union(drawing(), literal(null))))), "A drawing to stick on, from back to front."],
+    mesh: input(Surface, null, "The mesh to wrap."),
+    drawing: variadic(array(union(drawing(), literal(null))), null, "A drawing to stick on, from back to front.", { role: "optional" }),
     face: input(number(), 0, "Which face the drawing is centered on, by its number."),
     across: input(number(), 0.5, "How far across the face its middle lies, from 0 to 1."),
     up: input(number(), 0.5, "How far up the face its middle lies, from 0 to 1."),
@@ -52,8 +52,8 @@ export default {
     scale: input(number(), 1, "How large the drawing is, where 1 is unchanged."),
   },
   outputs: {
-    drawingPieces: [Pieces, "The part of the drawing on each face."],
-    flatNet: [drawing(), "The mesh unfolded flat with the drawing on it."],
+    drawingPieces: output(Pieces, "The part of the drawing on each face."),
+    flatNet: output(drawing(), "The mesh unfolded flat with the drawing on it."),
   },
   config: { sheet: "Paper", view: home },
   view: ["view"],

@@ -1,4 +1,4 @@
-import { instruments, literal, one, role, struct, ui, union } from "@gemma/core";
+import { input, instruments, literal, one, output, struct, ui, union } from "@gemma/core";
 import { blockOf, columnsOf, entryOf } from "./formats.js";
 
 const width = 280, gutter = 26, names = 104, pitch = instruments.jack, last = 28, most = 32;
@@ -23,14 +23,16 @@ function typed(fields) {
 export default {
   name: "Record",
   config: { fields: [{ id: 0, name: "Name", text: "" }, { id: 1, name: "Value", text: "" }] },
-  validate({ config: { fields } }) {
-    if (!Array.isArray(fields) || !fields.every(({ id, name, text }) => Number.isInteger(id) && id >= 0 && typeof name === "string" && typeof text === "string")) throw "A record needs names with texts";
-    if (new Set(fields.map(key)).size < fields.length) throw "Two values of the record have the same port";
+  validate: {
+    fields(fields) {
+      if (!Array.isArray(fields) || !fields.every(({ id, name, text }) => Number.isInteger(id) && id >= 0 && typeof name === "string" && typeof text === "string")) throw "A record needs names with texts";
+      if (new Set(fields.map(key)).size < fields.length) throw "Two values of the record have the same port";
+    },
   },
-  inputs: ({ config }) => Object.fromEntries(config.fields.map(field => [key(field), [role("optional", one()), "The value to keep under this name."]])),
+  inputs: ({ config }) => Object.fromEntries(config.fields.map(field => [key(field), input(one(), null, "The value to keep under this name.", { role: "optional" })])),
   outputs({ config: { fields }, shapes, connected }) {
     const typeOf = ({ port, title, type }) => [title, connected.includes(port) ? union(shapes[port], literal(null)) : type];
-    return { record: [struct(Object.fromEntries(typed(fields).map(typeOf))), "All names and values together."] };
+    return { record: output(struct(Object.fromEntries(typed(fields).map(typeOf))), "All names and values together.") };
   },
   labels({ config: { fields } }) {
     const titles = titlesOf(fields);

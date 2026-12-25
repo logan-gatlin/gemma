@@ -1,4 +1,4 @@
-import { boolean, createSound, describeSound, gp, instruments, role, sound, ui } from "@gemma/core";
+import { boolean, createSound, describeSound, gp, input, instruments, output, sound, ui } from "@gemma/core";
 
 const width = 236, height = 112, plate = 84, rim = 6, middle = width / 2;
 const most = 16, lanes = 6, fade = 0.025, faint = 0.001, window = 1.5, pace = (middle - rim) / window;
@@ -85,10 +85,10 @@ export default {
   stateful: true,
   config: { startPressed: false },
   inputs: {
-    sound: [sound(), "The sound to start."],
-    start: [role("optional", boolean()), "Starts the sound anew each time this turns on."],
+    sound: input(sound(), null, "The sound to start."),
+    start: input(boolean(), null, "Starts the sound anew each time this turns on.", { role: "optional" }),
   },
-  outputs: { sound: [sound(), "All starts that still ring, together."] },
+  outputs: { sound: output(sound(), "All starts that still ring, together.") },
   execute({ inputs, config, connected, previous, tick, simulationHz, saveState, report, rest }) {
     const step = 1 / simulationHz, held = inputs.start || config.startPressed, after = at => at === null ? null : (tick - at) * step;
     let { starts, last, due } = previous?.state ?? { starts: [], last: null, due: false };

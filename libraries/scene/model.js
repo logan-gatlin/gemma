@@ -1,4 +1,4 @@
-import { array, endings, gp, input, instruments, mediaError, mesh, optional, plural, string, struct, ui, vector, vectors } from "@gemma/core";
+import { array, endings, gp, input, instruments, mediaError, mesh, optional, output, plural, string, struct, ui, vector, vectors } from "@gemma/core";
 import { readModel, stampOf } from "./model-file.js";
 import { angles, home, lookAround, orbit, scaleBar } from "./orbit.js";
 import { portrait } from "./portrait.js";
@@ -23,7 +23,7 @@ export default {
   view: ["view"],
   validate: { view: angles },
   inputs: { file: input(string(), "", "The path of the 3D file.") },
-  outputs: { objects: [array(part), "The parts of the file, each with its place and material."] },
+  outputs: { objects: output(array(part), "The parts of the file, each with its place and material.") },
   pixels: [],
   async execute({ inputs: { file }, previous, again, changed, signal, watchFile, saveState, report }) {
     if (!file?.trim()) return null;

@@ -1,4 +1,4 @@
-import { any, array, boolean, choice, instruments, itemOf, lengthOf, literal, mapLength, mustMatch, number, role, string, ui, union, withGaps } from "@gemma/core";
+import { any, array, boolean, choice, input, instruments, itemOf, lengthOf, literal, mapLength, mustMatch, number, output, string, ui, union, withGaps } from "@gemma/core";
 import { cord, cordColors, example } from "./lists.js";
 
 const ways = ["Rising", "Falling"], ranks = { boolean: 0, number: 1, string: 2 };
@@ -98,12 +98,12 @@ export default {
   config: { way: "Rising" },
   validate: { way: choice(...ways) },
   inputs: {
-    list: [array(any()), "The list to put in order."],
-    by: [role("optional", array(union(number(), string(), boolean(), literal(null)))), "A number or text for each item to sort by, instead of the items themselves."],
+    list: input(array(any()), null, "The list to put in order."),
+    by: input(array(union(number(), string(), boolean(), literal(null))), null, "A number or text for each item to sort by, instead of the items themselves.", { role: "optional" }),
   },
   outputs: ({ shapes }) => ({
-    sorted: [mapLength(shapes.list, n => n), "The list in its new order."],
-    order: [array(number(), lengthOf(shapes.list)), "The old index of each item, in the new order."],
+    sorted: output(mapLength(shapes.list, n => n), "The list in its new order."),
+    order: output(array(number(), lengthOf(shapes.list)), "The old index of each item, in the new order."),
   }),
   execute({ inputs: { list, by }, config, connected }) {
     const keys = connected.includes("by") ? by : list;

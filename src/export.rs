@@ -20,7 +20,7 @@ use std::{
 };
 use tempfile::TempDir;
 
-const USAGE: &str = "just export WORKSPACE NODE PORT FILE.png|FILE.mp4 [--start N] [--frames N] [--fps N] [--size WxH] [--set NODE.KEY=JSON] [--force]";
+const USAGE: &str = "gemma export WORKSPACE NODE PORT FILE.png|FILE.mp4 [--start N] [--frames N] [--fps N] [--size WxH] [--set NODE.KEY=JSON] [--force]";
 const FRAME: &str = "\n    at ";
 const STEPS: f32 = 120.;
 const TOLD: usize = 3;

@@ -1,4 +1,4 @@
-import { glance, gp, input, instruments, number, texture, ui } from "@gemma/core";
+import { glance, gp, input, instruments, number, output, texture, ui } from "@gemma/core";
 import { pin } from "./board.js";
 import { budget, paintedOf, pass } from "./pass.js";
 
@@ -80,11 +80,11 @@ export default {
   </svg>`,
   stateful: true,
   inputs: {
-    image: [texture(), "The moving picture whose past is shown."],
-    map: [texture(), "How long ago each pixel is shown: black is now, white the longest ago."],
+    image: input(texture(), null, "The moving picture whose past is shown."),
+    map: input(texture(), null, "How long ago each pixel is shown: black is now, white the longest ago."),
     duration: input(number(), 1, "How long ago the white parts are shown, in seconds."),
   },
-  outputs: { image: [texture(), "The picture put together from different moments."] },
+  outputs: { image: output(texture(), "The picture put together from different moments.") },
   execute({ inputs: { image, map, duration }, tick, simulationHz, previous, saveState, report, rest }) {
     if (!image) return null;
     const span = max(0, duration ?? 0) * simulationHz, room = roomFor(image, span, tick), every = max(1, ceil(span / (room - 2)));

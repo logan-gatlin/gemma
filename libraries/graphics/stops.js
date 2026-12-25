@@ -10,9 +10,13 @@ export function places(stops, names, { ends = false } = {}) {
   return names.map((name, i) => reached = i && i < last || ends ? max(reached, stops[name] ?? (last && i / last)) : i ? 1 : 0);
 }
 
+export function stopsRule(stops) {
+  if (!stops || !Object.values(stops).every(n => n >= 0 && n <= 1)) throw "Every stop lies between 0 and 1";
+}
+
 const plain = [[0, 0, 0, 1], [1, 1, 1, 1]];
-export function ramp(values, connected, stops, options) {
-  const names = numbered(values, "color").filter(name => values[name] !== null || connected.includes(name)), used = names.filter(name => values[name] !== null);
+export function ramp(values, stops, options) {
+  const names = numbered(values, "color"), used = names.filter(name => values[name] !== null);
   if (names.length && !used.length) return null;
   return { used, colors: used.length ? used.map(name => rgba(values[name])) : plain, stops: places(stops, used.length ? used : ["", " "], options) };
 }

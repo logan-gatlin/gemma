@@ -1,4 +1,4 @@
-import { boolean, endings, input, instruments, momentOf, number, role, string, texture, ui, wrapped } from "@gemma/core";
+import { boolean, endings, input, instruments, momentOf, number, output, string, texture, ui, wrapped } from "@gemma/core";
 import { develop } from "./develop.js";
 
 const width = 266, height = 172, rim = 10, foot = 22;
@@ -13,12 +13,12 @@ export default {
   </svg>`,
   inputs: {
     file: input(string(), "", "The path of the film."),
-    time: [role("optional", number()), "The moment to play, in seconds, instead of running by itself."],
+    time: input(number(), null, "The moment to play, in seconds, instead of running by itself.", { role: "optional" }),
     loop: input(boolean(), true, "Whether it starts again after the end."),
   },
   outputs: {
-    image: [texture(), "The picture of the film at this moment."],
-    duration: [number(), "How long it lasts, in seconds."],
+    image: output(texture(), "The picture of the film at this moment."),
+    duration: output(number(), "How long it lasts, in seconds."),
   },
   lasts: "duration",
   execute(context) {

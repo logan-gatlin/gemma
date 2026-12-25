@@ -1,4 +1,4 @@
-import { array, boolean, input, instruments, literal, number, plural, points, role, ui, union } from "@gemma/core";
+import { array, boolean, input, instruments, literal, number, output, plural, points, ui, union } from "@gemma/core";
 import { asleep, gathered, onCard, placed, places, unmoved, wide } from "./bodies.js";
 import { advance, drop, open, stood, unborn } from "./bodies-steps.js";
 import { copied, reachOf } from "./copies.js";
@@ -35,17 +35,17 @@ export default {
   view: ["view"],
   validate: { view: angles },
   inputs: {
-    objects: [thingsShape, "The objects that fall and bump."],
-    obstacles: [role("optional", thingsShape), "The objects they bump into, which don't move by themselves."],
-    forces: [role("optional", array(union(forceShape, literal(null)))), "What pushes them, from Force; with nothing connected, they fall as on earth."],
+    objects: input(thingsShape, null, "The objects that fall and bump."),
+    obstacles: input(thingsShape, null, "The objects they bump into, which don't move by themselves.", { role: "optional" }),
+    forces: input(array(union(forceShape, literal(null))), null, "What pushes them, from Force; with nothing connected, they fall as on earth.", { role: "optional" }),
     floor: input(number(), -200, "How high the floor lies."),
     bounce: input(number(), 0.3, "How high they jump back after a hit, from 0 to 1."),
     friction: input(number(), 0.5, "How much they grip when they slide, from 0 to 1."),
-    reset: [role("optional", boolean()), "Puts the objects back to where they started while this is on."],
+    reset: input(boolean(), null, "Puts the objects back to where they started while this is on.", { role: "optional" }),
   },
   outputs: {
-    objects: [array(union(objectShape, literal(null))), "The objects where they are now."],
-    places: [points(places, "place"), "Where each object is now."],
+    objects: output(array(union(objectShape, literal(null))), "The objects where they are now."),
+    places: output(points(places, "place"), "Where each object is now."),
   },
   execute({ inputs, connected, previous, changed, saveState, simulationHz, report, rest }) {
     const { objects, obstacles = nothing, forces, floor, bounce, friction, reset } = inputs, state = previous?.state ?? unborn;

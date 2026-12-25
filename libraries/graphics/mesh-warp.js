@@ -1,4 +1,4 @@
-import { array, choice, gp, input, instruments, integer, struct, texture, ui, union, vector } from "@gemma/core";
+import { array, choice, gp, input, instruments, integer, output, struct, texture, ui, union, vector } from "@gemma/core";
 import { pin } from "./board.js";
 import { pass } from "./pass.js";
 import { copies, edgeKinds, scaled } from "./resample.js";
@@ -132,13 +132,16 @@ export default {
     <path d="M2.5 3.5C6 1.8 11 5 15.5 2.8V14.5C11 16.8 6.5 13 2.5 15Z" fill="currentColor" fill-opacity=".25"/><path d="M2.5 9.2C7 7 9 12 15.5 8.7M9 3.4C7.5 7 11.5 10 9 14.7"/><circle cx="9.4" cy="9.6" r="2" fill="currentColor" stroke="none"/>
   </svg>`,
   inputs: {
-    image: [texture(), "The picture to bend."],
+    image: input(texture(), null, "The picture to bend."),
     points: input(array(union(vector(2), vector(3), struct({ position: union(vector(2), vector(3)) }, "place"))), [], "Where each point of the grid goes, row by row."),
   },
-  outputs: { image: [texture(), "The bent picture."] },
+  outputs: { image: output(texture(), "The bent picture.") },
   config: { grid: [4, 4], edges: "Clear", selected: 5 },
   view: ["selected"],
-  validate: { grid: grid => grid?.length === 2 && grid.every(n => Number.isInteger(n) && n >= 2 && n <= most), edges: choice(...edgeKinds), selected: integer({ min: 0 }) },
+  validate: {
+    grid(grid) { if (grid?.length !== 2 || !grid.every(n => Number.isInteger(n) && n >= 2 && n <= most)) throw `A grid has 2 to ${most} points each way`; },
+    edges: choice(...edgeKinds), selected: integer({ min: 0 }),
+  },
   execute({ inputs: { image, points }, config: { grid, edges } }) {
     if (!image || !points) return null;
     const at = pointsOf(points, image.texture, grid);

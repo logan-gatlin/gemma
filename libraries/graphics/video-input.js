@@ -1,4 +1,4 @@
-import { instruments, texture, ui } from "@gemma/core";
+import { instruments, output, texture, ui } from "@gemma/core";
 import { develop } from "./develop.js";
 
 const width = 266, height = 172, foot = 22, base = height - foot / 2;
@@ -12,7 +12,7 @@ export default {
     <rect x="1.6" y="5" width="10" height="8.6" rx="1.6"/><path d="m11.6 8.2 4.8-2.6v7.4l-4.8-2.6"/>
   </svg>`,
   config: { device: "" },
-  outputs: { image: [texture(), "The live picture."] },
+  outputs: { image: output(texture(), "The live picture.") },
   execute({ config: { device }, openLive }) {
     const live = device && openLive(device);
     return live ? { image: develop(live, live.picture) } : null;

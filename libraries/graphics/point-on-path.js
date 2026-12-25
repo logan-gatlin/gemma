@@ -1,4 +1,4 @@
-import { gp, input, instruments, number, transform, ui, vector } from "@gemma/core";
+import { gp, input, instruments, number, output, transform, ui, vector } from "@gemma/core";
 import { board, outline, rescale, squareRule, view } from "./board.js";
 import { path } from "./knots.js";
 import { carriage, practice, inside, neat, pull, stand } from "./rail.js";
@@ -63,16 +63,16 @@ export default {
     <path d="M8 9.5V3.4M6.2 5.2L8 3.4l1.8 1.8" stroke="#ffd27a"/><circle cx="8" cy="9.5" r="2" fill="#ffd27a"/>
   </svg>`,
   inputs: {
-    path: [path(), "The path to follow."],
+    path: input(path(), null, "The path to follow."),
     progress: input(number(), 0.5, "How far along the path to go, from 0 to 1."),
   },
   outputs: {
-    position: [vector(2), "The place reached on the path."],
-    tangent: [vector(2), "The direction the path runs there."],
-    normal: [vector(2), "The direction straight away from the path there."],
-    transform: [transform(2), "The place and direction together, to put something on the path."],
-    distance: [number(), "How far that is from the start, along the path."],
-    length: [number(), "How long the whole path is."],
+    position: output(vector(2), "The place reached on the path."),
+    tangent: output(vector(2), "The direction the path runs there."),
+    normal: output(vector(2), "The direction straight away from the path there."),
+    transform: output(transform(2), "The place and direction together, to put something on the path."),
+    distance: output(number(), "How far that is from the start, along the path."),
+    length: output(number(), "How long the whole path is."),
   },
   config: { square: 100 },
   view: ["square"],

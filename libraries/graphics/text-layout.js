@@ -1,4 +1,4 @@
-import { choice, color, input, instruments, number, string, ui, vector } from "@gemma/core";
+import { choice, color, input, instruments, number, output, string, ui, vector } from "@gemma/core";
 import { board, hairline, paper, picture, pin, pitch, rescale, squareRule, view } from "./board.js";
 import { drawing, memo } from "./drawing.js";
 import { weights } from "./font.js";
@@ -43,7 +43,7 @@ export default {
     <path d="M4 12 8.9 2.4 13.9 12M5.6 9H12.3" stroke="#a5d86e"/><path d="M2 15.6H16" stroke="#ffd27a"/>
   </svg>`,
   inputs: {
-    text: [string(), "The text to set."],
+    text: input(string(), null, "The text to set."),
     position: input(vector(2), [0, 0], "Where the text stands."),
     size: input(number(), 160, "How large the letters are."),
     leading: input(number(), 1.2, "The step from one line to the next, where 1 is the size of the letters."),
@@ -51,9 +51,9 @@ export default {
     color: input(color(), [0, 0, 0], "The color of the letters."),
   },
   outputs: {
-    drawing: [drawing(), "The finished text."],
-    path: [path(), "The outlines of the letters."],
-    textPieces: [pieces(), "The letters, words or lines, one by one."],
+    drawing: output(drawing(), "The finished text."),
+    path: output(path(), "The outlines of the letters."),
+    textPieces: output(pieces(), "The letters, words or lines, one by one."),
   },
   config: { weight: "Regular", align: "Center", unit: "Letters", square: 100 },
   view: ["square"],

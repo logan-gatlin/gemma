@@ -502,27 +502,20 @@ export function passes({ width, height, lists = [], corners = 3, ...options }) {
   return outputs(width, height, { ...shaderOf(options), corners, buffers: lists }, images.slice(), [], { image: "rgba16f", ...Object.fromEntries(formats) });
 }
 
-let asked;
-export function check(code, text, hint) {
-  if (asked?.code !== code) {
-    start();
-    asked = { code, slot: slotOf(0) };
-    worker?.postMessage({ check: code, slot: asked.slot });
-  }
-  if (Atomics.load(signals, KIND) < 0) return null;
-  const { cells, note } = asked.slot, status = Atomics.load(cells, 0);
-  if (status === 1) return true;
-  if (status !== -1) {
-    if (status) asked = undefined;
-    return;
-  }
+export async function check(code, text, hint) {
+  start();
+  if (Atomics.load(signals, KIND) < 0) return;
+  const slot = slotOf(0), { cells, note } = slot;
+  worker.postMessage({ check: code, slot });
+  await Atomics.waitAsync(cells, 0, 0).value;
+  if (Atomics.load(cells, 0) !== -1) return;
   const words = card.words(note), message = /\berror: ([^\n]+)/.exec(words)?.[1] ?? words;
   const before = code.slice(0, code.indexOf(text)).split("\n").length - 1, lines = text.split("\n");
   const places = [...words.matchAll(/:(\d+):(\d+) (?:error|note): /g)].map(([, line, column]) => [line - before, Number(column)]);
   const place = places.find(([line]) => line > 0 && line <= lines.length);
-  if (place) return { message, place };
-  if (places[0]?.[0] !== lines.length + 1) return { message: hint + " — " + message };
-  return { message, place: [lines.length, new TextEncoder().encode(lines.at(-1)).length + 1] };
+  if (place) throw { message, place };
+  if (places[0]?.[0] !== lines.length + 1) throw { message: hint + " — " + message };
+  throw { message, place: [lines.length, new TextEncoder().encode(lines.at(-1)).length + 1] };
 }
 
 export const pass = options => passes(options).image;

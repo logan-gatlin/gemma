@@ -214,7 +214,7 @@ async fn prepare(mut engine: Engine, kind: &str) -> Engine {
     let source = format!(
         r#"import {{ path }} from "{ROOT}/libraries/graphics/index.js";
         export default {{
-            config: {{ value: null }}, validate: {{ value: () => true }}, outputs: {{ value: path() }},
+            config: {{ value: null }}, outputs: {{ value: path() }},
             execute: ({{ config: {{ value }} }}) => ({{ value }}),
         }};"#
     );
@@ -339,7 +339,7 @@ async fn library(kind: &str, code: &str) -> Value {
           beside: path(disk(30, {{ position: [40, 10] }})), ribbon: path(d.line({{ width: 60, height: 0 }})),
         }};
         const run = (node, inputs, config) => node.execute({{
-          inputs: {{ depth: 100, rotation: 0, start: 0, end: 1, curveSteps: node.inputs.curveSteps[0].value, ...inputs }}, config: {{ ...node.config, ...config }},
+          inputs: {{ depth: 100, rotation: 0, start: 0, end: 1, curveSteps: node.inputs.curveSteps.value, ...inputs }}, config: {{ ...node.config, ...config }},
         }});
         const vector = (data, i) => [data[3 * i], data[3 * i + 1], data[3 * i + 2]];
         function columns({{ mesh }}) {{

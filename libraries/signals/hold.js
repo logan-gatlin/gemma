@@ -1,4 +1,4 @@
-import { any, boolean, gp, input, instruments, ui } from "@gemma/core";
+import { any, boolean, gp, input, instruments, output, ui } from "@gemma/core";
 
 const width = 212, height = 128, feed = 17, valve = feed + instruments.jack, kept = 108, middle = width / 2, bore = 25;
 
@@ -34,10 +34,10 @@ export default {
   tags: ["capture", "latch", "sample"],
   stateful: true,
   inputs: {
-    value: [any(), "The value to follow and keep."],
+    value: input(any(), null, "The value to follow and keep."),
     open: input(boolean(), false, "Follows the value while this is on, and keeps the last one while it is off."),
   },
-  outputs: ({ shapes }) => ({ value: [shapes.value, "The live value while open, else the last one."] }),
+  outputs: ({ shapes }) => ({ value: output(shapes.value, "The live value while open, else the last one.") }),
   execute({ inputs, connected, previous, rest }) {
     rest();
     const wasOpen = connected.includes("open") ? previous?.inputs.open : previous?.config.open;

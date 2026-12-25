@@ -1,4 +1,4 @@
-import { boolean, createTexture, instruments, mediaError, role, texture, transforms, ui, vectors } from "@gemma/core";
+import { boolean, createTexture, input, instruments, mediaError, output, texture, transforms, ui, vectors } from "@gemma/core";
 import { alike, compute, levelsOf } from "@gemma/graphics/pass.js";
 import { finder } from "./panels.js";
 import { listOf, thingsShape } from "./shapes.js";
@@ -70,15 +70,15 @@ export default {
   stateful: true,
   pixels: ["motionMap"],
   inputs: {
-    camera: [cameraShape, "The camera to look through."],
-    objects: [thingsShape, "The objects in the picture."],
-    depthMap: [texture(), "The depth map that Render made with the same camera and objects."],
-    objectMap: [texture(), "The object map that Render made with the same camera and objects."],
-    reset: [role("optional", boolean()), "Forgets what was visible before while this is on."],
+    camera: input(cameraShape, null, "The camera to look through."),
+    objects: input(thingsShape, null, "The objects in the picture."),
+    depthMap: input(texture(), null, "The depth map that Render made with the same camera and objects."),
+    objectMap: input(texture(), null, "The object map that Render made with the same camera and objects."),
+    reset: input(boolean(), null, "Forgets what was visible before while this is on.", { role: "optional" }),
   },
   outputs: {
-    motionMap: [texture(), "How far and which way each pixel moved."],
-    seenBefore: [texture(), "White where the same point was already visible a moment ago, black where it was hidden."],
+    motionMap: output(texture(), "How far and which way each pixel moved."),
+    seenBefore: output(texture(), "White where the same point was already visible a moment ago, black where it was hidden."),
   },
   execute({ inputs, connected, previous, changed, rest }) {
     const { camera, objects, depthMap: depth, objectMap: ids, reset } = inputs;

@@ -52,8 +52,8 @@ const colors = (() => {
     return next && [...join({ ...next, value: max(faint, next.value) }), ...color.slice(3)];
   }
   function turn(event) {
-    const { config, start, data: { binding, path, part } } = event, color = turned(valueAt(start[binding], path), event, part);
-    return color ? { [binding]: replaceAt(config[binding], path, color) } : {};
+    const { start, data: { binding, part } } = event, color = turned(start[binding], event, part);
+    return color ? { [binding]: color } : {};
   }
 
   const dials = new Map();
@@ -211,22 +211,22 @@ const colors = (() => {
     }
     return ui.fixed(width + 2 * margin, high + margin, face.size(width + 2 * margin, high + margin));
   }
-  function popup(context, key, { alpha, coded, binding, path }) {
-    const where = path && writePath(path), held = valueAt(context.config[binding], where)?.map(unit) ?? null;
-    return picker(held, part => ui.action("$gemma.color", given({ binding, path: where, part })), { alpha, code: coded && box(context, key, { width, height: bar, alpha, binding, path }) });
+  function popup(context, key, { alpha, coded }) {
+    const held = context.config[key]?.map(unit) ?? null;
+    return picker(held, part => ui.action("$gemma.color", { binding: key, part }), { alpha, code: coded && box(context, key, { width, height: bar, alpha }) });
   }
 
-  function box(context, key, { width, height, color, action, alpha, opens, binding = key, path, connected = context.ports[key]?.connected ?? false }) {
-    const { config, ports } = context, free = Object.hasOwn(config, binding) && !connected;
-    const held = action ? color : connected ? ports[key].value : color ?? valueAt(config[binding], path && writePath(path)) ?? null, shown = held && held.slice(0, alpha ? 4 : 3).map(unit), text = hex(shown);
+  function box(context, key, { width, height, color, action, alpha, opens, connected = context.ports[key]?.connected ?? false }) {
+    const { config, ports } = context, free = Object.hasOwn(config, key) && !connected;
+    const held = action ? color : connected ? ports[key].value : color ?? config[key] ?? null, shown = held && held.slice(0, alpha ? 4 : 3).map(unit), text = hex(shown);
     const code = width < 130 ? 0 : text.length > 7 ? 106 : 79;
     const box = gp.div().relative().size(width, height).child(sample(shown, { width, height, code, free }));
     if (free && opens) box.child(place(gp.div(), 0, 0).size(width - code, height)
-      .onPress(context.open(key, () => popup(context, key, { alpha, coded: !code, binding, path }))));
+      .onPress(context.open(key, () => popup(context, key, { alpha, coded: !code }))));
     if (code) {
       const print = gp.text(text).absolute().right(3).top(3).size(code, height - 6).center()
         .fontSize(14).weight(600).color(connected ? instruments.mint : free ? instruments.ink : instruments.low);
-      box.child(free ? print.edit(binding, { path, text: held ? text : "", action }) : print);
+      box.child(free ? print.edit(key, { text: held ? text : "", action }) : print);
     }
     return connected ? box.locked() : box;
   }
@@ -240,7 +240,7 @@ const colors = (() => {
     return ui.column([...rowsOf(ports, group).map(name => {
       const row = gp.div().relative().size(width, height), covered = cover(ports[name].value);
       row.child(covered ? covered.absolute().left(0).top(0).size(span, height)
-        : box(context, name, { width: span, height, binding: group, path: [Number(name.slice(group.length))], alpha: seeThrough(ports[name].shape), opens: true }));
+        : box(context, name, { width: span, height, alpha: seeThrough(ports[name].shape), opens: true }));
       return ui.ports(ui.fixed(width, height, row.child(place(instruments.crossKey(ui.remove(name), cross, height), span, 0))), { input: name });
     }), instruments.addInput(group)]);
   }
@@ -251,5 +251,5 @@ const colors = (() => {
       .child(place(box(context, key, { width, height: bar, alpha: true, color: code, action: type, connected: Object.values(wired).some(Boolean) }), 0, side + gap));
   }
 
-  return { read, split, join, moved, typed, turn, turned, picker, field, list, wheel, dial: dialFace, small, opacity, slider, slide };
+  return { seeThrough, read, split, join, moved, typed, turn, turned, picker, field, list, wheel, dial: dialFace, small, opacity, slider, slide };
 })();

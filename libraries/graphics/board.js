@@ -6,8 +6,9 @@ export const pitch = 22;
 const scaleHeight = 25;
 const sizes = [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000];
 
-export const squareRule = value => Number.isFinite(value) && value > 0;
-squareRule.message = "expected a number above zero";
+export function squareRule(square) {
+  if (!(square > 0 && square < Infinity)) throw "A square needs a size above 0";
+}
 
 export const view = ({ square, ...size }) => gp.view(size, pitch / square);
 export function around(box, size, rim) {

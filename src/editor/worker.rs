@@ -2940,7 +2940,7 @@ mod tests {
         let color = folder.path().join("nodes/color.js");
         let source = std::fs::read_to_string(&color).unwrap().replace(
             "  when: {",
-            "  validate: { hue: hue => { if (hue === 8) throw Error('no red'); return true; } },\n  when: {",
+            "  validate: { hue(hue) { if (hue === 8) throw 'no red'; } },\n  when: {",
         );
         std::fs::write(&color, source).unwrap();
         {
@@ -4312,7 +4312,7 @@ mod tests {
         assert_eq!(error.text, "Enter a time, for example 1.5s or 1:30.");
         worker.action("n", "invalid", serde_json::json!({}));
         let error = refused(&mut worker, &mut events).await;
-        assert!(error.text.contains("count"), "{error:?}");
+        assert!(error.text.contains("whole number"), "{error:?}");
         drain(&mut worker, &mut events, &ids).await;
         assert_eq!(worker.snapshot.interfaces["n"].config["count"], 3);
     }
@@ -4782,7 +4782,7 @@ mod tests {
         std::fs::write(
             folder.path().join("workspace.json"),
             r#"{"graph":{
-            "nodes":[{"id":"s","kind":"switch","config":{"choices":[null,null,null]}}]
+            "nodes":[{"id":"s","kind":"switch","input_groups":{"case":{"members":[0,1,2],"next":3}}}]
         }}"#,
         )
         .unwrap();
@@ -5240,7 +5240,7 @@ mod tests {
         let refused = next_from_graph(&mut worker, &mut events).await;
         worker.scrub_field("mix-3", "weights", share(0.2), press);
         let error = worker.receive(refused).unwrap_err();
-        assert!(error.text.contains("config.weights"), "{error:?}");
+        assert!(error.text.contains("Every weight"), "{error:?}");
         for _ in 0..2 {
             assert_eq!(
                 worker.snapshot.interfaces["mix-3"].config["weights"],
@@ -5259,7 +5259,7 @@ mod tests {
         worker.request(vec![], None);
         worker.set_field("color-1", "brightness", serde_json::json!(0.95));
         let error = refused(&mut worker, &mut events).await;
-        assert!(error.text.contains("config.weights"), "{error:?}");
+        assert!(error.text.contains("Every weight"), "{error:?}");
         assert_eq!(
             worker.snapshot.interfaces["mix-3"].config["weights"],
             serde_json::json!({})

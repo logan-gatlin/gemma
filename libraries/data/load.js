@@ -1,4 +1,4 @@
-import { endings, fileFault, gp, input, instruments, number, string, ui } from "@gemma/core";
+import { endings, fileFault, gp, input, instruments, number, output, string, ui } from "@gemma/core";
 import { heightOf, linesOf, print, sheet, width } from "./page.js";
 import { holdsKey, isAddress, shortAddress } from "./texts.js";
 
@@ -41,9 +41,9 @@ export default {
     from: input(string(), "", "The path of a file or a web address."),
     every: input(number(), 600, "How long until a web address is asked again, in seconds."),
   },
-  outputs: { text: [string(), "The whole text found there."] },
+  outputs: { text: output(string(), "The whole text found there.") },
   restart: ["from"],
-  when: { every: { from: from => isAddress(from.trim()) } },
+  when: { every: ({ config, connected }) => connected.includes("from") || isAddress(config.from.trim()) },
   async execute({ inputs: { from, every }, again, exporting, watchFile, againIn, report, warn }) {
     if (!from?.trim()) return null;
     const path = from.trim(), web = isAddress(path), source = web ? new URL(path).href : watchFile(path);

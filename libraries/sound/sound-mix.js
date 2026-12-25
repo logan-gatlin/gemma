@@ -1,4 +1,4 @@
-import { array, createSound, instruments, literal, sound, ui, union, variadic } from "@gemma/core";
+import { array, createSound, instruments, literal, output, sound, ui, union, variadic } from "@gemma/core";
 import { loudness } from "./analysis.js";
 import { lamps } from "./meter.js";
 
@@ -30,10 +30,10 @@ export default {
     <path d="M4 2v14M9 2v14M14 2v14"/><path d="M2.4 11h3.2M7.4 5.5h3.2M12.4 9h3.2" stroke-width="3"/>
   </svg>`,
   config: { levels: {} },
-  validate: { levels: levels => Object.values(levels).every(level => Number.isFinite(level) && level >= 0) },
-  inputs: { sound: [variadic(array(union(sound(), literal(null)))), "A sound to mix in."] },
+  validate: { levels(levels) { if (!Object.values(levels).every(level => level >= 0 && level < Infinity)) throw "Every level is at least 0"; } },
+  inputs: { sound: variadic(array(union(sound(), literal(null))), null, "A sound to mix in.") },
   labels: { inputs: { sound: "Sound" } },
-  outputs: { sound: [sound(), "All sounds together."] },
+  outputs: { sound: output(sound(), "All sounds together.") },
   execute({ inputs, config: { levels }, listen, report }) {
     const channels = Object.entries(inputs).map(([name, value]) => {
       const from = (value ?? []).filter(Boolean);

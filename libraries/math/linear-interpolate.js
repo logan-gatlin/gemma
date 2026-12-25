@@ -1,4 +1,4 @@
-import { input, number } from "@gemma/core";
+import { input, number, output } from "@gemma/core";
 import { rangePanel } from "./range-panel.js";
 import { either, isSound, kindOf, mix } from "./sounds.js";
 
@@ -23,11 +23,11 @@ export default {
     <path d="M5.5 3.5h7M2.5 14.5h13M5.5 3.5L2.5 14.5M12.5 3.5l3 11"/>
   </svg>`,
   inputs: {
-    progress: [number(), "Where to go between the two ends, from 0 to 1."],
+    progress: input(number(), null, "Where to go between the two ends, from 0 to 1."),
     toLow: input(either, 0, "What comes out when Progress is 0."),
     toHigh: input(either, 1, "What comes out when Progress is 1."),
   },
-  outputs: facts => ({ result: [kindOf(facts, Object.keys(ends)), "The value between the two ends."] }),
+  outputs: facts => ({ result: output(kindOf(facts, Object.keys(ends)), "The value between the two ends.") }),
   labels: { inputs: ends },
   execute: ({ inputs }) => ({ result: remap(inputs) }),
   display(context) {

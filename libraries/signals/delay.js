@@ -1,4 +1,4 @@
-import { any, input, number, ui } from "@gemma/core";
+import { any, input, number, output, ui } from "@gemma/core";
 import { hourglass } from "./hourglass.js";
 
 export default {
@@ -7,11 +7,11 @@ export default {
   tags: ["wait", "feedback", "later", "lag", "transport"],
   delay: "delay",
   inputs: {
-    value: [any(), "The value to delay."],
+    value: input(any(), null, "The value to delay."),
     delay: input(number(), 0.1, "How much later it comes out, in seconds."),
   },
-  outputs: ({ shapes }) => ({ value: [shapes.value, "The value as it was that long ago."] }),
-  execute: ({ forward }) => forward("value"),
+  outputs: ({ shapes }) => ({ value: output(shapes.value, "The value as it was that long ago.") }),
+  execute: ({ forward }) => ({ value: forward("value") }),
   display: context => [
     ui.ports(hourglass(context.delayCycle(1.2)), { input: "value", output: "value" }),
     ui.number("delay", { format: "duration", min: 0, width: 148 }),

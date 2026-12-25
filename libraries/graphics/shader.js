@@ -1,6 +1,6 @@
-import { input, instruments, texture, ui, union, vector } from "@gemma/core";
+import { input, instruments, output, texture, ui, union, vector } from "@gemma/core";
 import { passes, shaderOf, whole } from "./pass.js";
-import { feed, language, row, spoken, startsOf } from "./program.js";
+import { feed, language, row, startsOf } from "./program.js";
 import { pixels, widest } from "./resample.js";
 
 const results = {
@@ -42,12 +42,12 @@ export default {
     size: input(union(vector(2), texture()), [1920, 1080], "The width and height of the new picture, in pixels, or a picture to take them from."),
   }),
   outputs: ({ config }) => ({
-    image: [texture(), "The picture that the code makes."],
-    ...Object.fromEntries(program(config.source).outputs.map(({ name, words }) => [name, spoken(texture(), words)])),
+    image: output(texture(), "The picture that the code makes."),
+    ...Object.fromEntries(program(config.source).outputs.map(({ name, words }) => [name, output(texture(), words)])),
   }),
   labels: ({ config }) => ({ title: program(config.source).title }),
   pixels: ["image"],
-  check: { source: text => judge(text, made => shaderOf(recipe(made, startsOf(made), [1, 1])).code) },
+  validate: { source: async text => judge(text, made => shaderOf(recipe(made, startsOf(made), [1, 1])).code) },
   execute({ config, inputs, connected }) {
     const made = program(config.source), { pictures, fault } = made;
     if (fault) throw fault;

@@ -1,4 +1,4 @@
-import { array, atMost, gp, input, instruments, number, ui } from "@gemma/core";
+import { array, atMost, gp, input, instruments, number, output, ui } from "@gemma/core";
 
 const width = 236, height = 96, edge = 16, room = width - 2 * edge, row = 46, rule = 60, limit = 1_000_000;
 const ends = ["from", "to"];
@@ -72,7 +72,7 @@ export default {
     count: input(number(), 5, "How many numbers there are, with both ends."),
   },
   outputs: ({ config, connected }) => ({
-    numbers: [array(number(), connected.includes("count") ? "*" : whole(config.count)), "The numbers in order, evenly spaced."],
+    numbers: output(array(number(), connected.includes("count") ? "*" : whole(config.count)), "The numbers in order, evenly spaced."),
   }),
   execute({ inputs: { from, to, count } }) {
     if ([from, to, count].includes(null)) return null;

@@ -1,4 +1,4 @@
-import { array, gp, input, instruments, integer, texture, ui, vector } from "@gemma/core";
+import { array, gp, input, instruments, integer, output, texture, ui, vector } from "@gemma/core";
 import { clip, pin } from "./board.js";
 import { pass } from "./pass.js";
 import { copies, scaled } from "./resample.js";
@@ -68,10 +68,10 @@ export default {
     <circle cx="3" cy="5" r="1.7" fill="currentColor" stroke="none"/><circle cx="15" cy="2.8" r="1.7" fill="currentColor" stroke="none"/><circle cx="15" cy="15.2" r="1.7" fill="currentColor" stroke="none"/><circle cx="3" cy="12" r="1.7" fill="currentColor" stroke="none"/>
   </svg>`,
   inputs: {
-    image: [texture(), "The picture to pull into place."],
+    image: input(texture(), null, "The picture to pull into place."),
     corners: input(array(vector(2)), [], "Where the four corners go."),
   },
-  outputs: { image: [texture(), "The pulled picture."] },
+  outputs: { image: output(texture(), "The pulled picture.") },
   config: { selected: 0 },
   view: ["selected"],
   validate: { selected: integer({ min: 0, max: 3 }) },

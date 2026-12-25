@@ -1,4 +1,4 @@
-import { boolean, clamp, gp, input, instruments, mediaError, number, role, ui, vector } from "@gemma/core";
+import { boolean, clamp, gp, input, instruments, mediaError, number, output, ui, vector } from "@gemma/core";
 import { mount } from "./panels.js";
 import { paint } from "./painting.js";
 import { hitOf, mark, pick } from "./picking.js";
@@ -31,16 +31,16 @@ export default {
   </svg>`,
   stateful: true,
   inputs: {
-    camera: [role("override", cameraShape), "The camera to look through."],
-    objects: [thingsShape, "The objects to choose among."],
+    camera: input(cameraShape, null, "The camera to look through.", { role: "override" }),
+    objects: input(thingsShape, null, "The objects to choose among."),
     position: input(vector(2), [0, 0], "The point in the picture to look under, such as the mouse."),
-    windowSize: [role("optional", vector(2)), "The size of the window that the position belongs to."],
+    windowSize: input(vector(2), null, "The size of the window that the position belongs to.", { role: "optional" }),
   },
   outputs: {
-    object: [number(), "Which object lies under the point, counted from 0."],
-    copy: [number(), "Which copy of that object lies under the point, counted from 0."],
-    position: [vector(3), "The place in space that was hit."],
-    over: [boolean(), "Whether there is an object under the point."],
+    object: output(number(), "Which object lies under the point, counted from 0."),
+    copy: output(number(), "Which copy of that object lies under the point, counted from 0."),
+    position: output(vector(3), "The place in space that was hit."),
+    over: output(boolean(), "Whether there is an object under the point."),
   },
   execute({ inputs, connected, changed, previous, saveState, rest }) {
     const { objects, position, windowSize } = inputs, camera = connected.includes("camera") ? inputs.camera : plain;

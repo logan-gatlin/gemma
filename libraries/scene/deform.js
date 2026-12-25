@@ -1,4 +1,4 @@
-import { light, plural, ui } from "@gemma/core";
+import { input, light, output, plural, ui } from "@gemma/core";
 import { columnOf, computeColumns, pack } from "@gemma/graphics/pass.js";
 import { feed, language, row, startsOf } from "@gemma/graphics/program.js";
 import { grainOf, moved, originOf, outOf } from "./moved.js";
@@ -87,13 +87,13 @@ export default {
   </svg>`,
   config: { source: initial },
   inputs: ({ config }) => ({
-    mesh: [geometry, "The mesh to bend."],
+    mesh: input(geometry, null, "The mesh to bend."),
     ...program(config.source).ports,
   }),
-  outputs: ({ shapes }) => ({ result: [shapes.mesh, "The bent mesh."] }),
+  outputs: ({ shapes }) => ({ result: output(shapes.mesh, "The bent mesh.") }),
   labels: ({ config }) => ({ title: program(config.source).title }),
   pixels: false,
-  check: { source: text => judge(text, moving) },
+  validate: { source: async text => judge(text, moving) },
   execute({ config, inputs }) {
     const made = program(config.source), { mesh } = inputs;
     if (made.fault) throw made.fault;

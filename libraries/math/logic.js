@@ -1,4 +1,4 @@
-import { boolean, choice, gp, instruments, ui } from "@gemma/core";
+import { boolean, choice, gp, input, instruments, output, ui } from "@gemma/core";
 
 const ops = ["AND", "OR", "XOR", "NOT"];
 const width = 212, height = 95, y = height / 2, top = 22, bottom = height - top;
@@ -53,13 +53,13 @@ export default {
   name: "Logic", description: "Combine true and false signals, or invert one",
   tags: ["boolean", "and", "or", "xor", "not"],
   inputs: {
-    a: [boolean(), "The first signal."],
-    b: [boolean(), "The second signal."],
+    a: input(boolean(), null, "The first signal."),
+    b: input(boolean(), null, "The second signal."),
   },
   config: { op: "AND" },
   validate: { op: choice(...ops) },
-  when: { b: { op: ["AND", "OR", "XOR"] } },
-  outputs: { result: [boolean(), "Whether the rule holds for the signals."] },
+  when: { b: ({ config }) => config.op !== "NOT" },
+  outputs: { result: output(boolean(), "Whether the rule holds for the signals.") },
   execute({ inputs: { a, b }, config: { op } }) {
     if (a === null || (op !== "NOT" && b === null)) return null;
     return { result: { AND: a && b, OR: a || b, XOR: a !== b, NOT: !a }[op] };

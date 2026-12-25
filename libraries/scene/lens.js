@@ -1,4 +1,4 @@
-import { choice, clamp, gp, input, instruments, number, ui, vector } from "@gemma/core";
+import { choice, clamp, gp, input, instruments, number, output, ui, vector } from "@gemma/core";
 import { lenses, lensShape, optics } from "./view.js";
 
 const least = 1e-4, width = 284, fields = 100, ringWidth = width - fields - 7;
@@ -51,8 +51,8 @@ export default {
   },
   config: { projection: lenses[0] },
   validate: { projection: choice(...lenses) },
-  when: { viewAngle: { projection: "Perspective" }, viewHeight: { projection: "Orthographic" } },
-  outputs: { lens: [lensShape, "The lens, for Camera."] },
+  when: { viewAngle: ({ config }) => config.projection === "Perspective", viewHeight: ({ config }) => config.projection === "Orthographic" },
+  outputs: { lens: output(lensShape, "The lens, for Camera.") },
   execute({ inputs, config }) {
     const { size, clipping } = inputs, { projection } = config, flat = projection === "Orthographic";
     const angle = flat ? config.viewAngle : inputs.viewAngle, height = flat ? inputs.viewHeight : config.viewHeight;

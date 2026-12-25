@@ -1,4 +1,4 @@
-import { any, instruments, ui } from "@gemma/core";
+import { any, input, instruments, output, ui } from "@gemma/core";
 
 const width = 168, height = 76, display = 34, y = display / 2;
 
@@ -15,8 +15,8 @@ export default {
   name: "Receiver", description: "The value of a channel, wherever it is sent from",
   tags: ["wireless", "radio", "receive", "channel", "listen", "variable", "global", "share", "remote", "named"],
   config: { receives: null },
-  inputs: ({ config }) => config.receives ? { value: [any(), "The value on the channel."] } : {},
-  outputs: ({ shapes }) => ({ value: [shapes.value ?? any(), "What the transmitter of the channel sends now."] }),
-  execute: ({ config, forward }) => config.receives ? forward("value") : { value: null },
+  inputs: ({ config }) => config.receives ? { value: input(any(), null, "The value on the channel.") } : {},
+  outputs: ({ shapes }) => ({ value: output(shapes.value ?? any(), "What the transmitter of the channel sends now.") }),
+  execute: ({ config, forward }) => ({ value: config.receives ? forward("value") : null }),
   display: context => [instruments.mount(ui.fixed(width, height, face(context)), {}, { value: y })],
 };

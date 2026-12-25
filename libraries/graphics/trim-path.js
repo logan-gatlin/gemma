@@ -1,4 +1,4 @@
-import { choice, input, instruments, number, ui } from "@gemma/core";
+import { choice, input, instruments, number, output, ui } from "@gemma/core";
 import { board, outline, rescale, squareRule, view } from "./board.js";
 import { path } from "./knots.js";
 import { carriage, practice, chevron, clamp, inside, neat, pull, stand } from "./rail.js";
@@ -31,12 +31,12 @@ export default {
     <path d="M5.8 3.6H3.6v10.8h2.2M12.2 3.6h2.2v10.8h-2.2" stroke="#ffd27a" stroke-linejoin="round"/>
   </svg>`,
   inputs: {
-    path: [path(), "The path to cut."],
+    path: input(path(), null, "The path to cut."),
     start: input(number(), 0, "Where the kept part begins, from 0 to 1 along the path."),
     end: input(number(), 1, "Where the kept part ends, from 0 to 1 along the path."),
     offset: input(number(), 0, "How far the kept part slides along the path, where 1 is once around."),
   },
-  outputs: { path: [path(), "The part that is kept."] },
+  outputs: { path: output(path(), "The part that is kept.") },
   config: { contours: "In turn", square: 100 },
   view: ["square"],
   validate: { contours: choice(...orders), square: squareRule },

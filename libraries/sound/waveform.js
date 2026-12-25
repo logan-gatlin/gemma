@@ -1,4 +1,4 @@
-import { array, clamp, input, instruments, number, sound, ui } from "@gemma/core";
+import { array, clamp, input, instruments, number, output, sound, ui } from "@gemma/core";
 
 const width = 266, lane = 58, rim = 9, longest = 0.1, most = 1000, search = 0.025, calm = 0.0008;
 const { abs, floor, max, min, round } = Math;
@@ -51,13 +51,13 @@ export default {
     <path d="M1.5 9C3 3 5 3 6.5 9s3 6 4.5 0 3.5-6 5.5 0"/>
   </svg>`,
   inputs: {
-    sound: [sound(), "The sound to look at."],
+    sound: input(sound(), null, "The sound to look at."),
     duration: input(number(), 0.02, "How much of the sound the lists hold, in seconds."),
     count: input(number(), 128, "How many values each list has."),
   },
   outputs: {
-    left: [array(number()), "The shape of the left side, as values from -1 to 1."],
-    right: [array(number()), "The shape of the right side, as values from -1 to 1."],
+    left: output(array(number()), "The shape of the left side, as values from -1 to 1."),
+    right: output(array(number()), "The shape of the right side, as values from -1 to 1."),
   },
   execute({ inputs: { sound, duration, count }, listen }) {
     const heard = listen(sound);

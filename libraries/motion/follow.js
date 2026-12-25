@@ -1,11 +1,11 @@
-import { any, boolean, clamp, color, gp, instruments, members, number, ui, union, vector } from "@gemma/core";
+import { any, boolean, clamp, color, gp, instruments, members, number, output, ui, union, vector } from "@gemma/core";
 
 export const followed = union(number(), boolean(), vector(2), vector(3), vector(4), color(3), color(4));
 
 export function followedOf({ shapes, connected }) {
   const kinds = connected.includes("value") ? members(shapes.value).map(kind => kind === boolean() ? number() : kind) : [number()];
   const unlike = kinds.filter((kind, i) => kinds.findIndex(other => JSON.stringify(other) === JSON.stringify(kind)) === i);
-  return { result: [kinds.includes(any()) ? any() : unlike.length > 1 ? union(...unlike) : unlike[0] ?? number(), "The value on its way to the one it follows."] };
+  return { result: output(kinds.includes(any()) ? any() : unlike.length > 1 ? union(...unlike) : unlike[0] ?? number(), "The value on its way to the one it follows.") };
 }
 
 const colors = new WeakMap();

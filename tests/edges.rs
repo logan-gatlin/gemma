@@ -33,7 +33,7 @@ fn half_an_emoji_harms_neither_the_frame_nor_the_engine() {
         execute: ({ inputs }) => ({ value: JSON.parse(inputs.text) }) };"#;
     let half = r#"export default {
         config: { on: true }, outputs: { half: string(), text: string() },
-        validate: { on: on => { if (!on) JSON.parse("😀"); return true; } },
+        validate: { on(on) { if (!on) JSON.parse("😀"); } },
         execute: () => ({ half: "😀"[0], text: "C:\\ud83d" }),
         display: ({ output }) => [ui.field(gp.text(output("half"))), ui.field(gp.text(output("text")))],
     };"#;

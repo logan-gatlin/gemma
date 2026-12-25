@@ -1,4 +1,4 @@
-import { array, boolean, choice, input, instruments, literal, number, string, ui, union } from "@gemma/core";
+import { array, boolean, choice, input, instruments, literal, number, output, string, ui, union } from "@gemma/core";
 import { bar, line, slips, tray, width, words } from "./slips.js";
 
 const marks = { Lines: "\n", Spaces: " " }, example = ["A", "text", "from", "parts"];
@@ -13,13 +13,13 @@ export default {
     <path d="M1.8 6h4.6v6H1.8zM11.6 6h4.6v6h-4.6z"/><path d="M6.4 9h5.2" stroke-width="3"/>
   </svg>`,
   inputs: {
-    parts: [array(union(number(), string(), boolean(), literal(null))), "The texts to put together, in order."],
+    parts: input(array(union(number(), string(), boolean(), literal(null))), null, "The texts to put together, in order."),
     mark: input(string(), ", ", "What goes between two parts."),
   },
   config: { with: "Mark" },
   validate: { with: choice(...Object.keys(marks), "Mark") },
-  when: { mark: { with: "Mark" } },
-  outputs: { text: [string(), "All parts as one text."] },
+  when: { mark: ({ config }) => config.with === "Mark" },
+  outputs: { text: output(string(), "All parts as one text.") },
   execute({ inputs: { parts, mark }, config }) {
     const between = marks[config.with] ?? mark;
     return parts === null || between === null ? null : { text: joined(parts, between) };

@@ -249,8 +249,8 @@ pub struct Variadic {
     pub members: Vec<String>,
     #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
     pub pinned: std::collections::BTreeSet<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub items: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub stays: bool,
     #[serde(default, skip_serializing_if = "is_zero")]
     pub min: usize,
 }
@@ -323,7 +323,7 @@ impl Interface {
     pub fn removable(&self, name: &str) -> bool {
         self.variadic.values().any(|group| {
             group.pinned.contains(name)
-                || group.items.is_some()
+                || group.stays
                     && group.members.len() > group.min
                     && group.members.iter().any(|n| n == name)
         })

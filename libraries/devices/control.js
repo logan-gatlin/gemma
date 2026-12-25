@@ -1,4 +1,4 @@
-import { boolean, clamp, instruments, number, ui } from "@gemma/core";
+import { boolean, clamp, instruments, number, output, ui } from "@gemma/core";
 import { learn, parted, plate, tall, width } from "./learn.js";
 
 const bothWays = control => /stick (sideways|up and down)|^Pitch bend/.test(control);
@@ -12,10 +12,9 @@ export default {
   name: "Control", description: "Follow a knob, fader, stick, button or key",
   tags: ["midi", "gamepad", "joystick", "controller", "keyboard", "key", "mouse", "button", "wheel", "fader", "slider", "learn", "input"],
   config: { control: "", value: 0 },
-  validate: { control: value => typeof value === "string", value: value => Number.isFinite(value) },
   outputs: {
-    value: [number(), "How far the control is turned, from 0 to 1, or from -1 to 1 for a stick."],
-    pressed: [boolean(), "On while the button is held or the value is above one half."],
+    value: output(number(), "How far the control is turned, from 0 to 1, or from -1 to 1 for a stick."),
+    pressed: output(boolean(), "On while the button is held or the value is above one half."),
   },
   connect({ config, watch, emit }) {
     watch(config.control, (value, shown) => emit(answer(Number.isFinite(value.by) ? clamp(shown.value + value.by) : value)));

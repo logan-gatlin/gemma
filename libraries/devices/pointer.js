@@ -1,4 +1,4 @@
-import { boolean, clamp, instruments, ui, vector } from "@gemma/core";
+import { boolean, clamp, instruments, output, ui, vector } from "@gemma/core";
 
 const { dim, low, mint } = instruments;
 const width = 212, height = 126, foot = 20, edge = 8, field = [width - 2 * edge, height - 2 * edge], screen = [1920, 1080];
@@ -11,11 +11,11 @@ export default {
   name: "Pointer", description: "Follow the mouse across the window",
   tags: ["mouse", "cursor", "position", "click", "hover", "input"],
   config: { position: [0, 0] },
-  validate: { position: value => Array.isArray(value) && value.length === 2 && value.every(Number.isFinite) },
+  validate: { position: vector(2) },
   outputs: {
-    position: [vector(2), "Where the mouse is, in pixels from the middle of the window."],
-    windowSize: [vector(2), "The width and height of the window, in pixels."],
-    pressed: [boolean(), "On while the mouse button is held."],
+    position: output(vector(2), "Where the mouse is, in pixels from the middle of the window."),
+    windowSize: output(vector(2), "The width and height of the window, in pixels."),
+    pressed: output(boolean(), "On while the mouse button is held."),
   },
   connect({ watch, emit }) {
     watch("Pointer", ([x, y, pressed, ...windowSize]) => emit({ position: [x, y], windowSize, pressed }));

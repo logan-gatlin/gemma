@@ -11,13 +11,12 @@ export function string() {
   return "string";
 }
 
-export function input(shape, value, words) {
-  const port = { input: shape, value };
-  return words === undefined ? port : [port, words];
+export function input(kind, value = null, words = "", options) {
+  return { input: kind, value, words, ...options };
 }
 
-export function role(name, port) {
-  return { role: name, port };
+export function output(kind, words = "") {
+  return { output: kind, words };
 }
 
 export function any() {
@@ -110,8 +109,8 @@ export function color(channels) {
   return channels === undefined ? union(color(3), color(4)) : { ...vector(channels), name: "color" };
 }
 
-export function variadic(shape, options = {}) {
-  return { variadic: shape, ...options };
+export function variadic(kind, value = null, words = "", options) {
+  return { variadic: kind, value, words, ...options };
 }
 
 export const numbered = (ports, name) => Object.keys(ports).filter(key => new RegExp(`^${name}\\d+$`).test(key));
@@ -163,9 +162,11 @@ export function choice(...values) {
 export function integer({ min = Number.MIN_SAFE_INTEGER, max = Number.MAX_SAFE_INTEGER } = {}) {
   if (!Number.isSafeInteger(min) || !Number.isSafeInteger(max) || min > max)
     throw RangeError("Invalid integer bounds");
-  const check = (n) => Number.isSafeInteger(n) && min <= n && n <= max;
-  check.message = `expected an integer from ${min} to ${max}`;
-  return check;
+  const low = min > Number.MIN_SAFE_INTEGER, high = max < Number.MAX_SAFE_INTEGER;
+  const range = low && high ? ` from ${min} to ${max}` : low ? ` of at least ${min}` : high ? ` of at most ${max}` : "";
+  return value => {
+    if (!Number.isSafeInteger(value) || value < min || value > max) throw `This needs a whole number${range}`;
+  };
 }
 
 export function mapLength(shape, transform) {

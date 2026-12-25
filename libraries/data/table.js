@@ -1,10 +1,9 @@
-import { any, array, clamp, gp, instruments, struct, ui } from "@gemma/core";
+import { any, array, clamp, gp, instruments, integer, output, struct, ui } from "@gemma/core";
 import { blockOf, clear, columnsOf, kindOf, recordsOf, typeOf } from "./formats.js";
 
 const width = 440, gutter = 48, side = 26, head = 28, pitch = 24, rows = 8, most = 4, bar = 14, room = 10_000;
 const page = rows * pitch, inner = width - gutter - side;
 
-const isPlace = n => Number.isInteger(n) && n >= 0;
 const isTexts = list => Array.isArray(list) && list.every(text => typeof text === "string");
 const sides = { number: "Right", comma: "Right", truth: "Center" };
 
@@ -43,13 +42,15 @@ export default {
   config: { table: { names: ["Name", "Value"], rows: [] }, top: 0, left: 0 },
   view: ["top", "left"],
   validate: {
-    table: table => isTexts(table?.names) && table.names.length > 0 && Array.isArray(table.rows) && table.rows.every(isTexts),
-    top: isPlace, left: isPlace,
+    table(table) {
+      if (!isTexts(table?.names) || !table.names.length || !Array.isArray(table.rows) || !table.rows.every(isTexts)) throw "A table needs names for its columns and rows of texts";
+    },
+    top: integer({ min: 0 }), left: integer({ min: 0 }),
   },
   outputs({ config: { table } }) {
     const titles = columnsOf(table.names);
     const record = struct(Object.fromEntries(columnsIn(table).map(({ kind, gaps, loose }, k) => [titles[k], loose ? any() : typeOf(kind, gaps)])));
-    return { data: [array(record), "One record for each row, with the columns as names."] };
+    return { data: output(array(record), "One record for each row, with the columns as names.") };
   },
   execute: ({ config: { table } }) => ({ data: recordsOf(table.names, table.rows, columnsIn(table).map(({ kind }) => kind)) }),
   actions: {

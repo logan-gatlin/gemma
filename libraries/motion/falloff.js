@@ -1,4 +1,4 @@
-import { choice, input, instruments, number, ui, union, vector } from "@gemma/core";
+import { choice, input, instruments, number, output, ui, union, vector } from "@gemma/core";
 import { place, positionOf } from "./elements.js";
 import { directionOf, pullCenter, pullFront, pullSoft, radar } from "./radar.js";
 
@@ -71,7 +71,7 @@ export default {
     <circle cx="9" cy="9" r="7.5" stroke-opacity=".4"/>
   </svg>`,
   inputs: {
-    place: [place, "The place to weigh, or a list of places."],
+    place: input(place, null, "The place to weigh, or a list of places."),
     center: input(union(vector(2), vector(3)), [0, 0, 0], "Where the effect starts from."),
     reach: input(number(), 200, "How far from the center the effect stays full."),
     softness: input(number(), 200, "How far it takes to fade from full to nothing."),
@@ -80,8 +80,8 @@ export default {
   },
   config: { shape: "Line", mode: "Fill" },
   validate: { shape: choice(...shapes), mode: choice(...modes) },
-  when: { rotation: { shape: "Line" }, tilt: { shape: "Line" } },
-  outputs: { weight: [number(), "How strong the effect is at each place, from 0 to 1."] },
+  when: { rotation: ({ config }) => config.shape === "Line", tilt: ({ config }) => config.shape === "Line" },
+  outputs: { weight: output(number(), "How strong the effect is at each place, from 0 to 1.") },
   execute({ inputs, config }) {
     const field = sameField(inputs, config), { place } = inputs;
     return { weight: field && place && weightAt(field, place.position ?? place) };

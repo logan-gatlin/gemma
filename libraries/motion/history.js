@@ -1,4 +1,4 @@
-import { any, array, clamp, input, isList, number, ui } from "@gemma/core";
+import { any, array, clamp, input, isList, number, output, ui } from "@gemma/core";
 import { between, filled, media } from "./past.js";
 import { track } from "./track.js";
 
@@ -13,13 +13,13 @@ export default {
   </svg>`,
   stateful: true,
   inputs: {
-    value: [any(), "The value to remember."],
+    value: input(any(), null, "The value to remember."),
     duration: input(number(), 1, "How far back the list goes, in seconds."),
     count: input(number(), 10, "How many values the list has, spread evenly over Duration."),
   },
   outputs({ shapes, connected }) {
     if (media(shapes.value)) throw "History keeps numbers, points and texts, not pictures, sounds or meshes";
-    return { history: [array(connected.includes("value") ? shapes.value : number()), "The remembered values, from the oldest to the present one."] };
+    return { history: output(array(connected.includes("value") ? shapes.value : number()), "The remembered values, from the oldest to the present one.") };
   },
   execute({ inputs: { value, duration, count }, previous, delta, simulationHz, saveState, rest }) {
     if (value === null || duration === null || count === null) {

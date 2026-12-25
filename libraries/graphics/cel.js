@@ -1,4 +1,4 @@
-import { array, gp, input, instruments, literal, number, numbered, plural, role, texture, ui, union, variadic } from "@gemma/core";
+import { array, gp, input, instruments, literal, number, numbered, output, plural, texture, ui, union, variadic } from "@gemma/core";
 import { picture as sketch } from "./board.js";
 import { drawing, stacked } from "./drawing.js";
 import { picture } from "./picture.js";
@@ -15,12 +15,12 @@ export default {
     <path d="M5.5 2H16V11H5.5Z" stroke="#ffd27a"/><path d="M2 6V16H13" stroke="#7fd6d0"/>
   </svg>`,
   inputs: {
-    drawing: [role("optional", variadic(array(union(drawing(), literal(null))))), "A drawing to lay on the sheet, from back to front."],
+    drawing: variadic(array(union(drawing(), literal(null))), null, "A drawing to lay on the sheet, from back to front.", { role: "optional" }),
     width: input(number(), 1920, "How wide the sheet is."),
     height: input(number(), 1080, "How high the sheet is."),
     resolution: input(number(), 1, "How sharp the picture is, where 2 gives twice as many pixels each way."),
   },
-  outputs: { image: [texture(), "The sheet as a picture."] },
+  outputs: { image: output(texture(), "The sheet as a picture.") },
   labels: { inputs: {
     drawing: (i, count) => count === 1 ? "Drawing" : i === 0 ? "Back" : i === count - 1 ? "Front" : "Layer " + i,
   } },

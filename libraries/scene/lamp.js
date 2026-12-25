@@ -1,4 +1,4 @@
-import { input, number, ui, vector } from "@gemma/core";
+import { input, number, output, ui, vector } from "@gemma/core";
 import { actions, aimed, beam, panel } from "./light-dial.js";
 import { lightShape } from "./shapes.js";
 
@@ -16,7 +16,7 @@ export default {
     ...aimed,
     size: input(number(), 40, "How large the lamp itself is; a larger one makes softer shadow edges."),
   },
-  outputs: { light: [lightShape, "The light, for Render."] },
+  outputs: { light: output(lightShape, "The light, for Render.") },
   execute({ inputs }) {
     if (Object.values(inputs).includes(null)) return null;
     const { position, cone } = inputs;

@@ -318,7 +318,7 @@ impl Document {
             .filter(|c| c.to.node == id)
             .collect();
         for (prefix, group) in &defaults.variadic {
-            let first = group.items.as_ref().map_or(0, |_| group.members.len());
+            let first = if group.stays { group.members.len() } else { 0 };
             for index in first..first + incoming.len() {
                 defaults
                     .inputs
@@ -371,11 +371,11 @@ impl Document {
             let row = |c: &Connection| c.to.port.strip_prefix(prefix)?.parse::<u32>().ok();
             let taken = candidate.connections.iter().filter(|c| c.to.node == new_id);
             let first = group.members.len();
-            if group.items.is_some()
+            if group.stays
                 && let Some(last) = taken.filter_map(row).max()
                 && last >= first as u32
             {
-                let rows = node.input_group(prefix, first);
+                let rows = node.input_group(prefix, &group.members);
                 rows.members.extend(first as u32..=last);
                 rows.next = u64::from(last) + 1;
             }
@@ -472,13 +472,13 @@ impl Document {
             .get(&to.node)
             .and_then(|spec| spec.variadic.get(&to.port))
         {
-            if group.items.is_some() {
+            if group.stays {
                 let node = graph
                     .nodes
                     .iter_mut()
                     .find(|n| n.id == to.node)
                     .ok_or("Unknown node")?;
-                let sockets = node.input_group(&to.port, group.members.len());
+                let sockets = node.input_group(&to.port, &group.members);
                 let id = u32::try_from(sockets.next).map_err(|_| "Input ID limit reached")?;
                 sockets.members.push(id);
                 sockets.next += 1;
@@ -504,10 +504,7 @@ impl Document {
         if input == group {
             return Err("That input group is no longer available.".into());
         }
-        if self.live.interfaces()[&group.node].variadic[&group.port]
-            .items
-            .is_some()
-        {
+        if self.live.interfaces()[&group.node].variadic[&group.port].stays {
             return self.commit(graph);
         }
         let node = graph
@@ -528,16 +525,16 @@ impl Document {
             .ok_or(NODE_GONE)?;
         let spec = &self.live.interfaces()[&input.node];
         if let Some((prefix, group, index)) = spec.variadic.iter().find_map(|(prefix, group)| {
-            group.items.as_ref()?;
+            group.stays.then_some(())?;
             let index = group.members.iter().position(|p| p == &input.port)?;
             Some((prefix, group, index))
         }) {
             if group.members.len() <= group.min {
                 return Err(format!("Keep at least {} inputs.", group.min).into());
             }
-            node.input_group(prefix, group.members.len())
-                .members
-                .remove(index);
+            let rows = node.input_group(prefix, &group.members);
+            rows.members.remove(index);
+            node.config.shift_remove(&input.port);
         } else if !node.pinned_inputs.remove(&input.port) {
             return Err("That pinned input is no longer available.".into());
         }
@@ -822,14 +819,8 @@ mod tests {
             doc.live.interfaces()[&id].variadic["case"].members,
             ["case0", "case1", "case2"]
         );
-        doc.set(
-            &id,
-            Values::from([
-                ("choices".into(), json!([null, null, null])),
-                ("index".into(), json!("case2")),
-            ]),
-        )
-        .unwrap();
+        doc.set(&id, Values::from([("index".into(), json!("case2"))]))
+            .unwrap();
         let kept = doc.add("number").unwrap();
         doc.set(&kept, Values::from([("value".into(), json!(1))]))
             .unwrap();
@@ -881,14 +872,11 @@ mod tests {
     async fn deleting_a_latched_socket_survives_reload_and_a_new_last_row() {
         let mut doc = Document::demo().await.unwrap();
         let id = doc.add("switch").unwrap();
-        doc.set(
-            &id,
-            Values::from([
-                ("choices".into(), json!([null, null, null, null])),
-                ("index".into(), json!("case3")),
-            ]),
-        )
-        .unwrap();
+        for _ in 0..2 {
+            doc.open_input(port(&id, "case")).unwrap();
+        }
+        doc.set(&id, Values::from([("index".into(), json!("case3"))]))
+            .unwrap();
         for (i, value) in [10, 20, 30, 40].into_iter().enumerate() {
             let number = doc.add("number").unwrap();
             doc.set(&number, Values::from([("value".into(), json!(value))]))

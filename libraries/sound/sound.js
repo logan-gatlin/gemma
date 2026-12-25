@@ -1,4 +1,4 @@
-import { boolean, createSound, endings, input, instruments, momentOf, number, role, sound, string, ui, wrapped } from "@gemma/core";
+import { boolean, createSound, endings, input, instruments, momentOf, number, output, sound, string, ui, wrapped } from "@gemma/core";
 
 const width = 264, height = 124, rim = 10, foot = 14, middle = 57, reach = 38, columns = 122;
 const kinds = {
@@ -46,12 +46,12 @@ export default {
   </svg>`,
   inputs: {
     file: input(string(), "", "The path of the sound file."),
-    time: [role("optional", number()), "The moment to play, in seconds, instead of running by itself."],
+    time: input(number(), null, "The moment to play, in seconds, instead of running by itself.", { role: "optional" }),
     loop: input(boolean(), true, "Whether it starts again after the end."),
   },
   outputs: {
-    sound: [sound(), "The sound of the file."],
-    duration: [number(), "How long it lasts, in seconds."],
+    sound: output(sound(), "The sound of the file."),
+    duration: output(number(), "How long it lasts, in seconds."),
   },
   lasts: "duration",
   execute(context) {

@@ -1,4 +1,4 @@
-import { createTexture, endings, input, instruments, string, texture, ui } from "@gemma/core";
+import { createTexture, endings, input, instruments, output, string, texture, ui } from "@gemma/core";
 import { readImage } from "./image-file.js";
 
 const height = 148;
@@ -8,7 +8,7 @@ export default {
   name: "Image",
   inputs: { file: input(string(), "", "The path of the picture.") },
   restart: ["file"],
-  outputs: { image: [texture(), "The picture in the file."] },
+  outputs: { image: output(texture(), "The picture in the file.") },
   async execute({ inputs: { file }, signal, watchFile, report }) {
     if (!file?.trim()) return null;
     const { data, brightest = 1, ...size } = await readImage(watchFile(file), signal, file.trim());

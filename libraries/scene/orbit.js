@@ -3,7 +3,9 @@ import { gp, instruments, plural, vectors } from "@gemma/core";
 const { abs, cos, hypot, max, min, PI, round, sin } = Math, { dot } = vectors;
 
 export const home = [32, 24];
-export const angles = view => Array.isArray(view) && view.length === 2 && view.every(Number.isFinite) && abs(view[1]) <= 90;
+export function angles(view) {
+  if (!Array.isArray(view) || view.length !== 2 || !view.every(Number.isFinite) || abs(view[1]) > 90) throw "A view has two angles, the second from -90 to 90";
+}
 
 export function orbit(view) {
   const [a, b] = view.map(n => n * PI / 180);

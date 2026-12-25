@@ -15,7 +15,7 @@ const CUT: &str = "
     };";
 const WAIT: &str = "export default {
     delay: 'delay', inputs: { value: texture(), delay: input(number(), 0.001) }, outputs: { value: texture() },
-    execute: ({ forward }) => forward('value'),
+    execute: ({ forward }) => ({ value: forward('value') }),
 };";
 
 const INK: &str = r#"globalThis.painted = 0;

@@ -1,4 +1,4 @@
-import { any, instruments, ui } from "@gemma/core";
+import { any, input, instruments, output, ui } from "@gemma/core";
 
 const width = 212, height = 54, y = height / 2;
 
@@ -22,8 +22,8 @@ export default {
   name: "Previous", description: "The value from before the last change",
   tags: ["last", "before", "earlier", "old", "past", "history", "memory", "change", "difference", "delta"],
   stateful: true,
-  inputs: { value: [any(), "The value to watch."] },
-  outputs: ({ shapes }) => ({ previous: [shapes.value, "What the value was before its last change."] }),
+  inputs: { value: input(any(), null, "The value to watch.") },
+  outputs: ({ shapes }) => ({ previous: output(shapes.value, "What the value was before its last change.") }),
   execute({ previous, changed, rest }) {
     rest();
     return { previous: changed("value") ? previous.inputs.value : previous?.outputs.previous ?? null };

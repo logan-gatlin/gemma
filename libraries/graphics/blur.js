@@ -1,4 +1,4 @@
-import { input, instruments, number, texture, ui, union, vector } from "@gemma/core";
+import { input, instruments, number, output, texture, ui, union, vector } from "@gemma/core";
 import { pass } from "./pass.js";
 import { pull, ring } from "./ring.js";
 
@@ -79,11 +79,11 @@ export default {
     <circle cx="9" cy="9" r="2.4" fill="currentColor" stroke="none"/><circle cx="9" cy="9" r="4.8" stroke-opacity=".6"/><circle cx="9" cy="9" r="7.6" stroke-opacity=".28"/>
   </svg>`,
   inputs: {
-    image: [texture(), "The picture to soften."],
+    image: input(texture(), null, "The picture to soften."),
     radius: input(union(number(), vector(2)), 20, "How far each pixel spreads, in pixels."),
   },
   validate: { radius: number() },
-  outputs: { image: [texture(), "The softened picture."] },
+  outputs: { image: output(texture(), "The softened picture.") },
   pixels: ["image"],
   execute({ inputs: { image, radius } }) {
     if (!image || radius === null) return null;

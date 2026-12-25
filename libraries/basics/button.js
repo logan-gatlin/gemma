@@ -1,4 +1,4 @@
-import { boolean, gp, instruments, ui } from "@gemma/core";
+import { boolean, gp, instruments, output, ui } from "@gemma/core";
 
 const size = 124, c = size / 2, collar = c - 7, cap = collar - 9;
 
@@ -29,7 +29,7 @@ export default {
   name: "Button", description: "True while the button is pressed",
   tags: ["gate", "trigger", "manual"],
   config: { pressed: false },
-  outputs: { pressed: [boolean(), "On while the button is held down."] },
+  outputs: { pressed: output(boolean(), "On while the button is held down.") },
   execute: ({ config }) => ({ pressed: config.pressed }),
   display({ config }) {
     return [ui.ports(ui.fixed(size, size, plunger(config.pressed).onPress(ui.hold("pressed"))), { output: "pressed" })];

@@ -13,7 +13,6 @@ export default {
   tags: ["midi", "piano", "synth", "keyboard", "pitch", "velocity", "chord", "music", "drum", "instrument", "send", "output"],
   drives: true,
   config: { device: "" },
-  validate: { device: value => typeof value === "string" },
   inputs: {
     pitch: input(number(), 60, "The pitch of the note, where 60 is middle C."),
     velocity: input(number(), 0.8, "How hard the note is struck, from 0 to 1."),

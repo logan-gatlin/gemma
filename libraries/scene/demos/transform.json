@@ -15,7 +15,7 @@
               "original": {
                 "node": "paint",
                 "port": "drawing",
-                "config": {"fill": [[0.565, 0.718, 0.878]], "width": 0},
+                "config": {"fill0": [0.565, 0.718, 0.878], "width": 0},
                 "inputs": {
                   "path": {
                     "node": "shape",
@@ -43,7 +43,7 @@
               "original": {
                 "node": "paint",
                 "port": "drawing",
-                "config": {"fill": [[0.247, 0.447, 0.706]], "width": 0},
+                "config": {"fill0": [0.247, 0.447, 0.706], "width": 0},
                 "inputs": {
                   "path": {
                     "node": "shape",
@@ -71,7 +71,7 @@
               "original": {
                 "node": "paint",
                 "port": "drawing",
-                "config": {"fill": [[0.11, 0.294, 0.49]], "width": 0},
+                "config": {"fill0": [0.11, 0.294, 0.49], "width": 0},
                 "inputs": {
                   "path": {
                     "node": "shape",
@@ -99,7 +99,7 @@
               "original": {
                 "node": "paint",
                 "port": "drawing",
-                "config": {"fill": [[1, 0.773, 0.18]], "width": 0},
+                "config": {"fill0": [1, 0.773, 0.18], "width": 0},
                 "inputs": {
                   "path": {
                     "node": "shape",
@@ -127,7 +127,7 @@
               "original": {
                 "node": "paint",
                 "port": "drawing",
-                "config": {"fill": [[0.984, 0.863, 0.769]], "width": 0},
+                "config": {"fill0": [0.984, 0.863, 0.769], "width": 0},
                 "inputs": {
                   "path": {
                     "node": "shape",
@@ -155,7 +155,7 @@
               "original": {
                 "node": "paint",
                 "port": "drawing",
-                "config": {"fill": [[1, 0.337, 0.22]], "width": 0},
+                "config": {"fill0": [1, 0.337, 0.22], "width": 0},
                 "inputs": {
                   "path": {
                     "node": "shape",

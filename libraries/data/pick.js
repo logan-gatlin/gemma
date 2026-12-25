@@ -1,4 +1,4 @@
-import { any, equalValues, gp, instruments, ui } from "@gemma/core";
+import { any, equalValues, gp, input, instruments, integer, output, ui } from "@gemma/core";
 import { gather, given, isRecord, look, measure, pickFrom, shapeOf, tintAt, trouble, typeAt, typeNames } from "./records.js";
 
 const width = 280, bar = 28, pitch = 22, rows = 7, strip = 46, lane = 14;
@@ -61,17 +61,21 @@ export default {
   config: { picks: [], place: [], top: 0 },
   view: ["place", "top"],
   validate: {
-    picks: picks => Array.isArray(picks) && picks.every(({ port, path, type, lists }) => typeof port === "string" && port && !port.includes(".") &&
-      isPath(path) && typeNames.includes(type) && Number.isInteger(lists) && lists >= 0 && lists < 16) && new Set(picks.map(({ port }) => port)).size === picks.length,
-    place: isPath, top: top => Number.isInteger(top) && top >= 0,
+    picks(picks) {
+      const known = Array.isArray(picks) && picks.every(({ port, path, type, lists }) => typeof port === "string" && port && !port.includes(".") &&
+        isPath(path) && typeNames.includes(type) && Number.isInteger(lists) && lists >= 0 && lists < 16);
+      if (!known || new Set(picks.map(({ port }) => port)).size < picks.length) throw "Every value that is picked needs a path, a type and a name of its own";
+    },
+    place(path) { if (!isPath(path)) throw "A path is a list of names and places"; },
+    top: integer({ min: 0 }),
   },
-  inputs: { data: [any(), "The record, or list of records, to take values from."] },
-  outputs: ({ config, shapes }) => Object.fromEntries(config.picks.map(pick => [pick.port, [shapeOf(shapes.data, pick), "The value under this name."]])),
+  inputs: { data: input(any(), null, "The record, or list of records, to take values from.") },
+  outputs: ({ config, shapes }) => Object.fromEntries(config.picks.map(pick => [pick.port, output(shapeOf(shapes.data, pick), "The value under this name.")])),
   labels: ({ config }) => ({ outputs: Object.fromEntries(config.picks.map(({ port }) => [port, port])) }),
-  execute: ({ config, inputs, shapes, forward }) => Object.assign({}, ...config.picks.map(pick => {
+  execute: ({ config, inputs, shapes, column }) => Object.assign({}, ...config.picks.map(pick => {
     const { port, path: [every, name, ...rest], type, lists } = pick = given(shapes.data, pick);
-    const column = every === true && typeof name === "string" && !rest.length && !lists && type !== "color" ? forward("data", port, name, type) : {};
-    return column[port] ? column : { [port]: pickFrom(inputs.data, pick) };
+    const whole = every === true && typeof name === "string" && !rest.length && !lists && type !== "color" ? column("data", name, type) : null;
+    return { [port]: whole ?? pickFrom(inputs.data, pick) };
   })),
   actions: {
     toggle(event) {

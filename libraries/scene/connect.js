@@ -1,4 +1,4 @@
-import { array, atMost, choice, createPoints, input, number, ui, union } from "@gemma/core";
+import { array, atMost, choice, createPoints, input, number, output, ui, union } from "@gemma/core";
 import { luck } from "./chance.js";
 import { solidScreen } from "./copies-screen.js";
 import { onlyDots, tableOf } from "./dots.js";
@@ -37,15 +37,15 @@ export default {
     <g fill="currentColor" stroke="none"><circle cx="4" cy="5" r="1.9"/><circle cx="13.5" cy="3.5" r="1.9"/><circle cx="10.5" cy="10" r="1.9"/><circle cx="4.5" cy="14.5" r="1.9"/><circle cx="15" cy="14.5" r="1.9"/></g>
   </svg>`,
   inputs: {
-    points: [union(spots, array(spot)), "The points to join."],
+    points: input(union(spots, array(spot)), null, "The points to join."),
     distance: input(number(), 100, "How far apart two points may be and still be joined."),
     width: input(number(), 2, "How thick the lines are."),
   },
-  when: { distance: { mode: "Near" } },
+  when: { distance: ({ config }) => config.mode === "Near" },
   config: { mode: "Near", view: home },
   view: ["view"],
   validate: { mode: choice(...modes), view: angles },
-  outputs: { lines: [linesShape, "The lines, for Render or Object."] },
+  outputs: { lines: output(linesShape, "The lines, for Render or Object.") },
   pixels: [],
   execute: ({ inputs: { points, ...inputs }, config: { mode } }) => points && ready(inputs, mode) ? { lines: connected(points, { mode, ...inputs }) } : null,
   preview({ inputs, outputs, config: { mode, view }, connected: wired }) {

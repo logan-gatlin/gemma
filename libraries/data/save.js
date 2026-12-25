@@ -1,4 +1,4 @@
-import { any, boolean, gp, input, instruments, role, sound, string, texture, ui } from "@gemma/core";
+import { any, boolean, gp, input, instruments, output, sound, string, texture, ui } from "@gemma/core";
 import { mediaIn, written } from "./formats.js";
 
 const uses = { png: ["image"], exr: ["image"], mp4: ["image", "sound"], wav: ["sound"], csv: ["data"], json: ["data"] }, things = ["image", "sound", "data"];
@@ -8,7 +8,6 @@ const endings = Object.keys(uses), rows = [...things, "save"];
 const endingOf = file => /\.(\w+)$/.exec(file?.trim() ?? "")?.[1].toLowerCase();
 const lasts = ending => ending === "mp4" || ending === "wav";
 const named = thing => thing[0].toUpperCase() + thing.slice(1);
-const isUsed = thing => file => uses[endingOf(file)]?.includes(thing) ?? true;
 
 const stemOf = file => file?.trim().replace(/\.\w+$/, "") || "take";
 
@@ -50,14 +49,14 @@ export default {
   saves: true,
   config: { savePressed: false },
   inputs: {
-    image: [role("optional", texture()), "The picture to save, or to film."],
-    sound: [role("optional", sound()), "The sound to save, or to put in the film."],
-    data: [role("optional", any()), "The rows or values to save."],
-    save: [role("optional", boolean()), "Saves when this turns on; a film or a sound records until it turns off."],
+    image: input(texture(), null, "The picture to save, or to film.", { role: "optional" }),
+    sound: input(sound(), null, "The sound to save, or to put in the film.", { role: "optional" }),
+    data: input(any(), null, "The rows or values to save.", { role: "optional" }),
+    save: input(boolean(), null, "Saves when this turns on; a film or a sound records until it turns off.", { role: "optional" }),
     file: input(string(), "", "The path of the file to write; its ending decides what is saved."),
   },
-  when: Object.fromEntries(things.map(thing => [thing, { file: isUsed(thing) }])),
-  outputs: { savedFile: [string(), "The path of the file, once it is written."] },
+  when: Object.fromEntries(things.map(thing => [thing, ({ config, connected }) => connected.includes("file") || (uses[endingOf(config.file)]?.includes(thing) ?? true)])),
+  outputs: { savedFile: output(string(), "The path of the file, once it is written.") },
   execute(context) {
     const { inputs, config: { savePressed }, saver, report } = context;
     const key = saver.turned("key", savePressed), cable = saver.turned("save", inputs.save === true);

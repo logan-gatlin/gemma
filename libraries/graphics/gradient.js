@@ -1,8 +1,8 @@
-import { array, choice, color, gp, input, instruments, literal, number, role, texture, ui, union, variadic, vector, vectors } from "@gemma/core";
+import { choice, color, gp, input, instruments, number, output, texture, ui, union, variadic, vector, vectors } from "@gemma/core";
 import { pin } from "./board.js";
 import { pass } from "./pass.js";
 import { pixels, widest } from "./resample.js";
-import { drop, grabbed, ink, inked, ramp, ramped } from "./stops.js";
+import { drop, grabbed, ink, inked, ramp, ramped, stopsRule } from "./stops.js";
 
 const { abs, atan2, cos, max, min, PI, sin } = Math, { minus } = vectors, degrees = 180 / PI;
 const shapes = ["Linear", "Radial", "Angular", "Corners"], corners = ["Top left", "Top right", "Bottom right", "Bottom left"];
@@ -49,23 +49,24 @@ export default {
     <path d="M2 3.500h2.800v11H2z" fill="#5b6cff"/><path d="M4.8 3.500h2.800v11H4.800z" fill="#9468f0"/><path d="M7.6 3.500h2.800v11H7.600z" fill="#cf6bd6"/><path d="M10.4 3.500h2.800v11h-2.800z" fill="#ff86a8"/><path d="M13.2 3.500H16v11h-2.800z" fill="#ffc27a"/>
   </svg>`,
   inputs: {
-    color: [role("optional", variadic(color(), { items: "color", min: 0 })), "One color of the gradient."],
+    color: variadic(color(), [0.36, 0.42, 1], "One color of the gradient."),
     position: input(vector(2), [0, 0], "Where the middle lies."),
     rotation: input(number(), 0, "How far the gradient is turned, in degrees."),
     scale: input(number(), 1, "How large the gradient is, where 1 fills the picture."),
     size: input(union(vector(2), texture()), [1920, 1080], "The width and height of the new picture, in pixels, or a picture to take them from."),
   },
-  when: { position: { shape: shapes.slice(0, 3) }, rotation: { shape: ["Linear", "Angular"] }, scale: { shape: ["Linear", "Radial"] } },
-  outputs: { image: [texture(), "The picture of the gradient."] },
-  config: { color: [], shape: "Linear", stops: {} },
-  validate: {
-    color: array(union(color(), literal(null))), shape: choice(...shapes),
-    stops: stops => !!stops && Object.values(stops).every(n => n >= 0 && n <= 1),
+  when: {
+    position: ({ config }) => config.shape !== "Corners",
+    rotation: ({ config }) => ["Linear", "Angular"].includes(config.shape),
+    scale: ({ config }) => ["Linear", "Radial"].includes(config.shape),
   },
+  outputs: { image: output(texture(), "The picture of the gradient.") },
+  config: { shape: "Linear", stops: {} },
+  validate: { shape: choice(...shapes), stops: stopsRule },
   labels: ({ config }) => ({ inputs: { color: i => config.shape === "Corners" ? corners[i] ?? "Not used" : "Color" } }),
   pixels: ["image"],
-  execute({ inputs, config: { shape, stops }, connected }) {
-    const shade = ramp(inputs, connected, stops), size = pixels(inputs.size), { position, rotation, scale } = inputs;
+  execute({ inputs, config: { shape, stops } }) {
+    const shade = ramp(inputs, stops), size = pixels(inputs.size), { position, rotation, scale } = inputs;
     if (!shade || !size || shape !== "Corners" && [position, rotation, scale].includes(null)) return null;
     const colors = inked(shade.colors), count = colors.length, way = wayOf(rotation ?? 0);
     const settings = shape === "Corners" ? { size, colors: corners.map((_, i) => colors[i % count]) }
@@ -79,7 +80,7 @@ export default {
     },
     pull(event) {
       const { config, start: { shape, stops: kept }, inputs, connected, data: { i }, dx, dy, moved, settled, turned } = event, { position, rotation, scale } = inputs;
-      const size = pixels(inputs.size), shade = ramp(inputs, connected, kept);
+      const size = pixels(inputs.size), shade = ramp(inputs, kept);
       if (!size || !(i < shade?.stops.length) || !dx && !dy || [position, rotation, scale].includes(null)) return {};
       const { used, stops } = shade, last = stops.length - 1, { unit, way, long, middle, spots } = stage(size, shape, inputs, stops), round = shape === "Angular";
       const [x, y] = minus(within(spots[i]), middle), angle = round && atan2(x + dx, y + dy) - atan2(x, y), spin = (angle - 2 * PI * Math.round(angle / 2 / PI)) * arm;
@@ -102,8 +103,8 @@ export default {
   },
   display(context) {
     const { ports, output, config: { shape, stops } } = context, image = output("image"), size = instruments.sample(context, "size"), extent = pixels(size);
-    const values = Object.fromEntries(Object.keys(ports).map(name => [name, ports[name].value])), connected = Object.keys(ports).filter(name => ports[name].connected);
-    const now = Object.fromEntries(keys.map(key => [key, instruments.sample(context, key)])), shade = ramp(values, connected, stops);
+    const values = Object.fromEntries(Object.keys(ports).map(name => [name, ports[name].value]));
+    const now = Object.fromEntries(keys.map(key => [key, instruments.sample(context, key)])), shade = ramp(values, stops);
     const shown = extent && shade && (shape === "Corners" || !keys.some(key => now[key] === null));
     const held = shown && shape !== "Corners" && shade.stops.length > 1 && stage(extent, shape, now, shade.stops), last = held && held.spots.length - 1;
     const [placed, turned, scaled] = keys.map(key => ports[key].connected), tied = { Linear: turned && scaled, Radial: scaled, Angular: turned }[shape];

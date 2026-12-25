@@ -143,14 +143,13 @@ const ui = (() => {
 })();
 
 const isColor = shape => shape.name === "color" || !!shape.union?.every(isColor);
-function defaultDisplay(context, locals, words) {
-  const { config } = context;
+function defaultDisplay(context, kindOf, words) {
+  const { config, ports } = context;
   return Object.entries(config).flatMap(([key, value]) => {
-    const local = locals.get(key), label = words(key);
-    if (local && isColor(local.shape)) return [ui.ports(colors.field(context, key), { input: key })];
-    if (Number.isInteger(local?.shape.length) && local.shape.items === "number")
-      return [ui.vector(key, value.map((_, i) => "XYZW"[i] ?? String(i)))];
-    const options = local?.shape.union?.map(member => member.literal);
+    const kind = kindOf(key), label = words(key), at = widget => Object.hasOwn(ports, key) ? ui.ports(widget, { input: key }) : widget;
+    if (kind && isColor(kind)) return [at(colors.field(context, key, { alpha: colors.seeThrough(ports[key]?.shape ?? kind) }))];
+    if (Number.isInteger(kind?.length) && kind.items === "number") return [at(bare(ui.vector(key, value.map((_, i) => "XYZW"[i] ?? String(i)))))];
+    const options = kind?.union?.map(member => member.literal);
     if (options?.every(option => typeof option === "string")) return [ui.select(key, { options, label })];
     if (typeof value === "string") return [ui.textLine(key)];
     if (typeof value === "number") return [ui.number(key)];

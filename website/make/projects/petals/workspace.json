@@ -18,12 +18,10 @@
         "id": "paint-3",
         "kind": "@gemma/graphics#paint",
         "config": {
-          "fill": [
-            [
-              1.0,
-              0.7725,
-              0.1804
-            ]
+          "fill0": [
+            1.0,
+            0.7725,
+            0.1804
           ],
           "stroke": [
             0.0784,

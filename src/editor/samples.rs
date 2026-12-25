@@ -59,10 +59,9 @@ pub const NODES: &[(&str, &str)] = &[
     ),
     (
         "counter",
-        r#"import { role } from "@gemma/core";
-export default {
+        r#"export default {
     name: "Counter", stateful: true,
-    inputs: { signal: boolean(), reset: role("optional", input(boolean(), false)) }, outputs: { total: number() },
+    inputs: { signal: boolean(), reset: input(boolean(), false, "", { role: "optional" }) }, outputs: { total: number() },
     execute: ({ inputs: { reset }, previous, rises }) => ({ total: reset ? 0 : (previous?.outputs.total ?? 0) + (rises("signal") ? 1 : 0) }),
     display: ({ output }) => [ui.readout(output("total"))],
 };"#,
@@ -72,7 +71,7 @@ export default {
         r#"export default {
     name: "Delay", delay: "delay",
     inputs: { value: any(), delay: input(number(), 0.1) }, outputs: ({ shapes }) => ({ value: shapes.value }),
-    execute: ({ forward }) => forward("value"),
+    execute: ({ forward }) => ({ value: forward("value") }),
     display: context => [ui.field(gp.text(JSON.stringify(context.delayCycle(1)))), ui.number("delay", { min: 0 })],
 };"#,
     ),
@@ -133,7 +132,7 @@ export default {
         "mix",
         r#"export default {
     name: "Mix",
-    config: { weights: {} }, validate: { weights: weights => Object.values(weights).every(n => n >= 0) },
+    config: { weights: {} }, validate: { weights(weights) { if (!Object.values(weights).every(n => n >= 0)) throw "Every weight is at least 0"; } },
     inputs: { color: variadic(color()) },
     outputs: ({ shapes }) => Object.keys(shapes).length ? { mixed: color(3) } : {},
     labels: { inputs: { color: "Color" } },
@@ -168,15 +167,10 @@ export default {
     ),
     (
         "switch",
-        r#"import { role } from "@gemma/core";
-export default {
+        r#"export default {
     name: "Switch",
-    config: { index: null, choices: [null, null] },
-    validate: {
-        index: value => value === null || (typeof value === "string" && /^case(0|[1-9][0-9]*)$/.test(value)),
-        choices: values => Array.isArray(values) && values.length >= 2 && values.every(value => value === null),
-    },
-    inputs: { index: role("override", union(boolean(), number())), case: variadic(any(), { items: "choices", min: 2 }) },
+    config: { index: null },
+    inputs: { index: input(union(boolean(), number()), null, "", { role: "override" }), case: variadic(any(), null, "", { min: 2 }) },
     labels: { inputs: { case: i => String(i) } },
     outputs({ shapes, connected }) {
         const cases = Object.keys(shapes).filter(key => key !== "index" && connected.includes(key)).map(key => shapes[key]);
@@ -185,7 +179,7 @@ export default {
     execute({ config, inputs, connected, forward }) {
         const names = Object.keys(inputs).filter(key => key !== "index");
         const name = connected.includes("index") ? names[Number(inputs.index)] : names.includes(config.index) ? config.index : names.find(key => inputs[key] !== null);
-        return name ? forward(name, "selected") : null;
+        return name ? { selected: forward(name) } : null;
     },
 };"#,
     ),
@@ -199,12 +193,11 @@ export default {
     ),
     (
         "text",
-        r#"import { role } from "@gemma/core";
-const names = text => [...new Set([...text.matchAll(/\{([^{}]+)\}/g)].map(found => found[1]))];
+        r#"const names = text => [...new Set([...text.matchAll(/\{([^{}]+)\}/g)].map(found => found[1]))];
 export default {
     name: "Text",
     config: { text: "" },
-    inputs: ({ config }) => Object.fromEntries(names(config.text).map(name => [name, role("optional", union(number(), string(), boolean()))])),
+    inputs: ({ config }) => Object.fromEntries(names(config.text).map(name => [name, input(union(number(), string(), boolean()), null, "", { role: "optional" })])),
     labels: ({ config }) => ({ inputs: Object.fromEntries(names(config.text).map(name => [name, name])) }),
     outputs: { text: string() },
     execute: ({ config, inputs }) => ({ text: config.text.replace(/\{([^{}]+)\}/g, (whole, name) => inputs[name] ?? whole) }),

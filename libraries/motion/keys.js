@@ -15,15 +15,15 @@ const shapeOf = key => key.shape ?? "Bezier";
 export const tidy = n => Math.round(n * 1000) / 1000 || 0;
 
 export function flaw(keys) {
-  if (keys.length < 2) return "a curve needs two keys";
+  if (keys.length < 2) return "A curve needs two keys";
   for (const [i, { at, value, in: before, out, shape = "Bezier" }] of keys.entries()) {
-    if (!(at >= 0 && at <= 1)) return "keys lie between 0 and 1";
-    if (i && !(at > keys[i - 1].at)) return "keys must be in order, each at its own time";
-    if (!(value >= low && value <= high)) return `values lie between ${low} and ${high}`;
-    if (!shapes.includes(shape)) return "a shape is one of " + shapes.join(", ");
+    if (!(at >= 0 && at <= 1)) return "Keys lie between 0 and 1";
+    if (i && !(at > keys[i - 1].at)) return "Keys must be in order, each at its own time";
+    if (!(value >= low && value <= high)) return `Values lie between ${low} and ${high}`;
+    if (!shapes.includes(shape)) return "A shape is one of " + shapes.join(", ");
     if (![before, out].every(arm => arm === undefined || (arm.length === 2 && arm.every(Number.isFinite))))
-      return "an arm is a time and a value";
-    if (before?.[0] > 0 || out?.[0] < 0) return "arms must not cross their key";
+      return "An arm is a time and a value";
+    if (before?.[0] > 0 || out?.[0] < 0) return "Arms must not cross their key";
   }
 }
 

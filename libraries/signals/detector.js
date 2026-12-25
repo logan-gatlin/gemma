@@ -1,4 +1,4 @@
-import { boolean, gp, input, instruments, number, ui } from "@gemma/core";
+import { boolean, gp, input, instruments, number, output, ui } from "@gemma/core";
 
 const width = 212, height = 116, right = 198, came = 30, went = 72;
 
@@ -52,10 +52,10 @@ export function detector(name, shape, fires, description, icon, mode = "change")
     name, description, icon, accent: "#ffbc73", tags: ["edge", "change", "pulse"],
     stateful: true,
     inputs: {
-      [port]: [shape, `The ${port} to watch.`],
+      [port]: input(shape, null, `The ${port} to watch.`),
       duration: input(number(), 0.1, "How long the pulse stays on, in seconds."),
     },
-    outputs: { pulse: [boolean(), `On for a moment each time the ${port} ${mode === "change" ? "changes" : "turns on"}.`] },
+    outputs: { pulse: output(boolean(), `On for a moment each time the ${port} ${mode === "change" ? "changes" : "turns on"}.`) },
     execute(context) {
       const { inputs, previous, changed, tick, ticksFor, saveState, recordTrace, rest } = context;
       let until = previous?.state ?? 0;

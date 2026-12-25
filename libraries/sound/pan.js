@@ -1,4 +1,4 @@
-import { clamp, createSound, gp, input, instruments, number, sound, ui } from "@gemma/core";
+import { clamp, createSound, gp, input, instruments, number, output, sound, ui } from "@gemma/core";
 
 const width = 264, height = 124, ear = { x: width / 2, y: height - 26, r: 19 }, reach = 82;
 const { asin, cos, PI, sin, SQRT2 } = Math;
@@ -39,10 +39,10 @@ export default {
     <path d="M1.5 9h15M4.5 6l-3 3 3 3M13.5 6l3 3-3 3"/><circle cx="9" cy="9" r="2.2" fill="currentColor" stroke="none"/>
   </svg>`,
   inputs: {
-    sound: [sound(), "The sound to move."],
+    sound: input(sound(), null, "The sound to move."),
     pan: input(number(), 0, "Where it is heard, from -1 for left to 1 for right."),
   },
-  outputs: { sound: [sound(), "The sound at its new place."] },
+  outputs: { sound: output(sound(), "The sound at its new place.") },
   execute: ({ inputs: { sound, pan } }) =>
     sound === null || pan === null ? null : { sound: createSound("pan", { from: sound, position: clamp(pan, -1, 1) }) },
   actions: {

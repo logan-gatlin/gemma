@@ -1,4 +1,4 @@
-import { array, choice, instruments, literal, mesh, plural, ui, union, vector } from "@gemma/core";
+import { array, choice, input, instruments, literal, mesh, output, plural, ui, union, vector } from "@gemma/core";
 import { drawing } from "@gemma/graphics";
 import { copied, copiesOf, geometryOf, holds, isMesh } from "./copies.js";
 import { flatScreen, solidScreen } from "./copies-screen.js";
@@ -27,13 +27,13 @@ export default {
     <rect x="2" y="9.5" width="4" height="6" fill="currentColor"/><rect x="7" y="6" width="4" height="9.5"/><rect x="12" y="2.5" width="4" height="13"/>
   </svg>`,
   inputs: {
-    original: [union(drawing(), mesh({ position: vector(3) }), linesShape, objectShape, array(union(objectShape, literal(null)))), "The thing to copy."],
-    places: [union(spots, array(union(spot, literal(null))), array(union(placement, literal(null)))), "Where the copies go, one at each place."],
+    original: input(union(drawing(), mesh({ position: vector(3) }), linesShape, objectShape, array(union(objectShape, literal(null)))), null, "The thing to copy."),
+    places: input(union(spots, array(union(spot, literal(null))), array(union(placement, literal(null)))), null, "Where the copies go, one at each place."),
   },
   config: { held: "Origin", view: home },
   view: ["view"],
   validate: { held: choice(...holds), view: angles },
-  outputs: ({ shapes, connected }) => ({ copies: [connected.includes("original") ? copiesOf(shapes.original) : drawing(), "All copies together."] }),
+  outputs: ({ shapes, connected }) => ({ copies: output(connected.includes("original") ? copiesOf(shapes.original) : drawing(), "All copies together.") }),
   pixels: ["places"],
   execute: ({ inputs: { original, places }, config: { held } }) => original && places ? { copies: copied(original, places, held).copies } : null,
   preview({ outputs, config: { held, view }, connected }) {

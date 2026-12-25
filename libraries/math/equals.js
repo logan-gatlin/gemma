@@ -1,4 +1,4 @@
-import { boolean, equalValues, gp, instruments, one, ui } from "@gemma/core";
+import { boolean, equalValues, gp, input, instruments, one, output, ui } from "@gemma/core";
 
 const width = 100, height = 72, y = height / 2, a = y - instruments.jack / 2, b = y + instruments.jack / 2;
 const bars = [[-6.6, -3.6, 6.6, -3.6], [-6.6, 3.6, 6.6, 3.6]], struck = [...bars, [-3.8, 7.8, 3.8, -7.8]];
@@ -33,10 +33,10 @@ export default {
   name: "Equals", description: "Test whether two values match",
   tags: ["equal", "compare", "choice", "condition", "empty", "has value"],
   inputs: {
-    a: [one(), "The first value."],
-    b: [one(), "The value that should match it."],
+    a: input(one(), null, "The first value."),
+    b: input(one(), null, "The value that should match it."),
   },
-  outputs: { result: [boolean(), "Whether both are the same."] },
+  outputs: { result: output(boolean(), "Whether both are the same.") },
   execute: ({ inputs: { a, b } }) => ({ result: equalValues(a, b) }),
   display: context => [instruments.mount(ui.fixed(width, height, lamps(context.output("result"))), { a, b }, { result: y })],
 };

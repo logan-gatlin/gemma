@@ -1,4 +1,4 @@
-import { clamp, createSound, gp, input, instruments, number, sound, ui } from "@gemma/core";
+import { clamp, createSound, gp, input, instruments, number, output, sound, ui } from "@gemma/core";
 import { rough, seconds, viewOf } from "./timeline.js";
 
 const height = 118, plan = { width: 124, middle: height / 2, least: 22, most: 98 }, fade = { width: 164, rim: 13, top: 13, foot: height - 24 };
@@ -63,11 +63,11 @@ export default {
     <path d="M2 2h14v14H2ZM5 12l5.5-10L16 9l-6 7L2 8"/>
   </svg>`,
   inputs: {
-    sound: [sound(), "The sound to put in the room."],
+    sound: input(sound(), null, "The sound to put in the room."),
     size: input(number(), 12, "How large the room is, in meters."),
     decay: input(number(), 1.5, "How long the sound lingers, in seconds."),
   },
-  outputs: { sound: [sound(), "The sound as heard in the room."] },
+  outputs: { sound: output(sound(), "The sound as heard in the room.") },
   execute({ inputs: { sound, size, decay }, connected }) {
     if (!connected.includes("sound") || size === null || decay === null) return null;
     return { sound: createSound("room", {

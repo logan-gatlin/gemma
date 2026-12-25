@@ -1,4 +1,4 @@
-import { gp, input, instruments, number, texture, ui, union, vector, vectors } from "@gemma/core";
+import { gp, input, instruments, number, output, texture, ui, union, vector, vectors } from "@gemma/core";
 import { hub, pin } from "./board.js";
 import { lever, middle } from "./ring.js";
 import { smearer } from "./smear.js";
@@ -21,12 +21,12 @@ export default {
     <circle cx="12.4" cy="9" r="3.6" fill="currentColor" stroke="none"/><path d="M1.6 9H6.6" stroke-opacity=".7"/><path d="M4 5.6H8.6M4 12.4H8.6" stroke-opacity=".45"/>
   </svg>`,
   inputs: {
-    image: [texture(), "The picture to smear."],
+    image: input(texture(), null, "The picture to smear."),
     motion: input(union(vector(2), texture()), [120, 0], "How far and which way it smears, in pixels, or a motion map for every pixel."),
     amount: input(number(), 1, "How much of the motion counts, where 1 is all of it."),
   },
   validate: { motion: vector(2) },
-  outputs: { image: [texture(), "The smeared picture."] },
+  outputs: { image: output(texture(), "The smeared picture.") },
   pixels: ["image"],
   execute({ inputs: { image, motion, amount } }) {
     if ([image, motion, amount].includes(null)) return null;

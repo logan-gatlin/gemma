@@ -1,4 +1,4 @@
-import { gp, instruments, mediaError, texture, ui } from "@gemma/core";
+import { gp, input, instruments, mediaError, texture, ui } from "@gemma/core";
 import { shownWhole } from "./resize.js";
 
 const width = 252, height = 124, { min, max } = Math;
@@ -45,7 +45,7 @@ export default {
   config: { monitor: "" },
   view: ["monitor"],
   window: { monitor: "monitor", fit: shownWhole },
-  inputs: { image: [texture(), "The picture to show."] },
+  inputs: { image: input(texture(), null, "The picture to show.") },
   outputs: {},
   display({ config, error, ports, windows: { monitors, open } }) {
     const image = ports.image.value, fault = error ?? (open && image && mediaError(image)), near = monitors.filter(m => !m.gone || m.id === open), shown = near.length ? places(near) : [];

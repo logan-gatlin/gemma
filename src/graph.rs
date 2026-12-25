@@ -101,12 +101,17 @@ pub struct InputGroup {
 }
 
 impl Node {
-    pub fn input_group(&mut self, prefix: &str, initial: usize) -> &mut InputGroup {
+    pub fn input_group(&mut self, prefix: &str, ports: &[String]) -> &mut InputGroup {
+        let numbers = || {
+            ports
+                .iter()
+                .filter_map(|port| port[prefix.len()..].parse().ok())
+        };
         self.input_groups
             .entry(prefix.to_owned())
             .or_insert_with(|| InputGroup {
-                members: (0..initial as u32).collect(),
-                next: initial as u64,
+                members: numbers().collect(),
+                next: numbers().max().map_or(0, |last: u32| u64::from(last) + 1),
             })
     }
 }

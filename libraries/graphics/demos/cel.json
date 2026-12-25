@@ -10,7 +10,7 @@
           "drawing0": {
             "node": "paint",
             "port": "drawing",
-            "config": {"fill": [[1, 0.337, 0.22]], "width": 0},
+            "config": {"fill0": [1, 0.337, 0.22], "width": 0},
             "inputs": {
               "path": {
                 "node": "shape",
@@ -29,7 +29,7 @@
           "drawing0": {
             "node": "paint",
             "port": "drawing",
-            "config": {"fill": [[0.247, 0.447, 0.706]], "width": 0},
+            "config": {"fill0": [0.247, 0.447, 0.706], "width": 0},
             "inputs": {
               "path": {
                 "node": "path",
@@ -48,7 +48,7 @@
           "drawing0": {
             "node": "paint",
             "port": "drawing",
-            "config": {"fill": [[0.067, 0.161, 0.282]], "width": 0},
+            "config": {"fill0": [0.067, 0.161, 0.282], "width": 0},
             "inputs": {
               "path": {
                 "node": "path",
@@ -67,7 +67,7 @@
           "drawing0": {
             "node": "paint",
             "port": "drawing",
-            "config": {"fill": [[1, 0.337, 0.22]], "width": 0},
+            "config": {"fill0": [1, 0.337, 0.22], "width": 0},
             "inputs": {
               "path": {
                 "node": "shape",
@@ -79,7 +79,7 @@
           "drawing1": {
             "node": "paint",
             "port": "drawing",
-            "config": {"fill": [[0.247, 0.447, 0.706]], "width": 0},
+            "config": {"fill0": [0.247, 0.447, 0.706], "width": 0},
             "inputs": {
               "path": {
                 "node": "path",
@@ -91,7 +91,7 @@
           "drawing2": {
             "node": "paint",
             "port": "drawing",
-            "config": {"fill": [[0.067, 0.161, 0.282]], "width": 0},
+            "config": {"fill0": [0.067, 0.161, 0.282], "width": 0},
             "inputs": {
               "path": {
                 "node": "path",

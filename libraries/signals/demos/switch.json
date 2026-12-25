@@ -6,7 +6,6 @@
       "chosen": {
         "node": "switch",
         "port": "selected",
-        "config": {"choices": [null, null, null]},
         "inputs": {"index": 0, "case0": [1, 0.337, 0.22], "case1": [1, 0.773, 0.18], "case2": [0.247, 0.447, 0.706]}
       },
       "index": 0

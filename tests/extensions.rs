@@ -393,7 +393,7 @@ async fn a_mesh_of_another_mesh_never_has_to_catch_up_and_takes_up_room_in_a_del
         }";
     let wait = "export default {
         delay: 'wait', inputs: { value: any(), wait: input(number(), 0.001) },
-        outputs: ({ shapes }) => ({ value: shapes.value }), execute: ({ forward }) => forward('value'),
+        outputs: ({ shapes }) => ({ value: shapes.value }), execute: ({ forward }) => ({ value: forward('value') }),
     }";
     let mut engine = Engine::new().unwrap();
     engine.register("step", step).await.unwrap();

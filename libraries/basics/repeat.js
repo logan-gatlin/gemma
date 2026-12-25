@@ -1,4 +1,4 @@
-import { any, array, atMost, clamp, gp, input, instruments, itemOf, mapLength, number, ui, withGaps } from "@gemma/core";
+import { any, array, atMost, clamp, gp, input, instruments, itemOf, mapLength, number, output, ui, withGaps } from "@gemma/core";
 import { example } from "./lists.js";
 
 const maxItems = 16 * 1024 * 1024;
@@ -60,14 +60,11 @@ function printer(list, kind, copies, preview) {
 export default {
   name: "Repeat",
   inputs: {
-    list: [array(any()), "The list whose items are repeated."],
+    list: input(array(any()), null, "The list whose items are repeated."),
     copies: input(number(), 2, "How many times each item appears."),
   },
   outputs: ({ shapes, config, connected }) => ({
-    repeated: [
-      connected.includes("list") ? mapLength(shapes.list, n => connected.includes("copies") ? "*" : outputLength(n, countOf(config.copies))) : array(number()),
-      "The list with every item repeated.",
-    ],
+    repeated: output(connected.includes("list") ? mapLength(shapes.list, n => connected.includes("copies") ? "*" : outputLength(n, countOf(config.copies))) : array(number()), "The list with every item repeated."),
   }),
   execute({ inputs: { list, copies: given } }) {
     if (list === null || given === null) return null;

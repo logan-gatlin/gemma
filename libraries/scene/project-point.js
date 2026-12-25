@@ -1,4 +1,4 @@
-import { boolean, glance, gp, input, instruments, number, readBuffer, role, texture, ui, vector } from "@gemma/core";
+import { boolean, glance, gp, input, instruments, number, output, readBuffer, texture, ui, vector } from "@gemma/core";
 import { place, positionOf } from "@gemma/motion/elements.js";
 import { finder, finderSize, mount } from "./panels.js";
 import { cameraShape, covered, mapFits, project, scaleAt } from "./view.js";
@@ -133,16 +133,16 @@ export default {
     <rect x="1.8" y="6.2" width="10" height="10" rx="1"/><path d="M14.4 3.6L8 9.9"/><circle cx="15.2" cy="2.9" r="1.1" fill="currentColor"/><circle cx="6.9" cy="10.9" r="1.1" fill="currentColor"/>
   </svg>`,
   inputs: {
-    camera: [cameraShape, "The camera to look through."],
-    place: [place, "The point in space to look for."],
-    depthMap: [role("optional", texture()), "The depth map from Render, to notice things standing in front."],
+    camera: input(cameraShape, null, "The camera to look through."),
+    place: input(place, null, "The point in space to look for."),
+    depthMap: input(texture(), null, "The depth map from Render, to notice things standing in front.", { role: "optional" }),
     tolerance: input(number(), 0, "How far a point may lie behind a surface and still count as seen."),
   },
-  when: { tolerance: { depthMap: true } },
+  when: { tolerance: ({ connected }) => connected.includes("depthMap") },
   outputs: {
-    position: [vector(2), "Where the point falls in the picture, in pixels right of and above the middle."],
-    depth: [number(), "How far it is from the camera."],
-    visible: [boolean(), "Whether the camera sees it."],
+    position: output(vector(2), "Where the point falls in the picture, in pixels right of and above the middle."),
+    depth: output(number(), "How far it is from the camera."),
+    visible: output(boolean(), "Whether the camera sees it."),
   },
   all: ["place", "visible"],
   execute({ inputs, connected }) {

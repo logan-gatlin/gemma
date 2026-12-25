@@ -23,7 +23,7 @@
                   "drawing0": {
                     "node": "paint",
                     "port": "drawing",
-                    "config": {"fill": [[1, 0.8, 0.2]], "width": 0},
+                    "config": {"fill0": [1, 0.8, 0.2], "width": 0},
                     "inputs": {
                       "path": {
                         "node": "shape",
@@ -44,7 +44,7 @@
               "drawing0": {
                 "node": "paint",
                 "port": "drawing",
-                "config": {"fill": [[1, 0.45, 0.35]], "width": 0},
+                "config": {"fill0": [1, 0.45, 0.35], "width": 0},
                 "inputs": {
                   "path": {
                     "node": "shape",
@@ -65,7 +65,7 @@
           "drawing0": {
             "node": "paint",
             "port": "drawing",
-            "config": {"fill": [[0.45, 0.68, 0.95]], "width": 0},
+            "config": {"fill0": [0.45, 0.68, 0.95], "width": 0},
             "inputs": {
               "path": {
                 "node": "shape",

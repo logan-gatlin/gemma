@@ -1,4 +1,4 @@
-import { gp, instruments, texture, ui, vector } from "@gemma/core";
+import { gp, input, instruments, output, texture, ui, vector } from "@gemma/core";
 
 const face = { width: 232, height: 150 }, room = { x: 14, y: 13, width: face.width - 78, height: face.height - 48 };
 
@@ -10,8 +10,8 @@ export default {
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
     <path d="M2 2H11.5V9.5H2Z" fill="currentColor" fill-opacity=".35"/><path d="M2 14.8H11.5M2 13v3.6M11.5 13v3.6M15.6 2V9.5M13.8 2h3.6M13.8 9.5h3.6"/>
   </svg>`,
-  inputs: { image: [texture(), "The picture to measure."] },
-  outputs: { size: [vector(2), "The width and height of the picture, in pixels."] },
+  inputs: { image: input(texture(), null, "The picture to measure.") },
+  outputs: { size: output(vector(2), "The width and height of the picture, in pixels.") },
   execute: ({ inputs: { image } }) => image && { size: [image.texture.width, image.texture.height] },
   display({ ports, output }) {
     const size = output("size"), frame = size && gp.fit(size, room);

@@ -12,7 +12,7 @@
               "image": {
                 "node": "recolor",
                 "port": "image",
-                "config": {"color": [[1, 0.773, 0.18], [1, 0.773, 0.18]]},
+                "config": {"color0": [1, 0.773, 0.18], "color1": [1, 0.773, 0.18]},
                 "inputs": {
                   "image": {
                     "node": "thicken",
@@ -27,7 +27,7 @@
           "image": {
             "node": "recolor",
             "port": "image",
-            "config": {"color": [[1, 0.98, 0.95], [1, 0.98, 0.95]]},
+            "config": {"color0": [1, 0.98, 0.95], "color1": [1, 0.98, 0.95]},
             "inputs": {
               "image": {
                 "node": "thicken",

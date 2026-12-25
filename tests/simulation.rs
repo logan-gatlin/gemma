@@ -1173,10 +1173,10 @@ async fn live_sampling_and_edits_cannot_inject_clock_ticks() {
             "probe",
             r#"export default {
         stateful:true,
-        outputs:{time:number(), frame:number(), delta:number(), samples:number()},
-        execute({previous,frame,delta}) {
+        outputs:{time:number(), tick:number(), delta:number(), samples:number()},
+        execute({previous,tick,delta}) {
             const time = performance.now() / 1000;
-            return {time,frame,delta,samples:(previous?.outputs.samples ?? 0)+1};
+            return {time,tick,delta,samples:(previous?.outputs.samples ?? 0)+1};
         },
         display:({output}) => [ui.field(gp.text(output("time")))]
     }"#,
@@ -1195,7 +1195,7 @@ async fn live_sampling_and_edits_cannot_inject_clock_ticks() {
     assert_eq!(
         shown["probe"],
         serde_json::from_value::<gemma::Values>(
-            json!({"time":0.04,"frame":40,"delta":0.001,"samples":41})
+            json!({"time":0.04,"tick":40,"delta":0.001,"samples":41})
         )
         .unwrap()
     );
@@ -1217,7 +1217,7 @@ async fn live_sampling_and_edits_cannot_inject_clock_ticks() {
     assert!(live.errors().is_empty());
     assert_eq!(live.results(), &reference);
     assert_eq!(live.results()["probe"]["samples"], 1001);
-    assert_eq!(live.results()["probe"]["frame"], 1000);
+    assert_eq!(live.results()["probe"]["tick"], 1000);
 }
 
 #[tokio::test]
@@ -1383,11 +1383,14 @@ async fn the_rate_round_trips_and_only_a_successful_rate_change_resets_history()
 #[tokio::test]
 async fn state_is_private_frozen_and_committed_once_per_tick_including_on_constant_inputs() {
     let mut engine = Engine::new().unwrap();
-    engine.register("memory",r#"export default {
+    engine
+        .register(
+            "memory",
+            r#"export default {
         stateful:true, config:{amount:1}, outputs:{sum:number(), n:number(), at:number()},
-        execute({config, tick, frame, delta, simulationHz, previous, saveState, changed}) {
+        execute({config, tick, delta, simulationHz, previous, saveState, changed}) {
             const time = performance.now();
-            if (tick !== frame || time !== tick * 1000 / simulationHz || delta !== (tick ? 1 / simulationHz : 0))
+            if (time !== tick * 1000 / simulationHz || delta !== (tick ? 1 / simulationHz : 0))
                 throw Error("wrong clock");
             if (previous && (!Object.isFrozen(previous) || !Object.isFrozen(previous.state.values)))
                 throw Error("mutable state");
@@ -1398,7 +1401,10 @@ async fn state_is_private_frozen_and_committed_once_per_tick_including_on_consta
             values[0] = -1;
             return {sum, n:tick, at:time};
         }
-    }"#).await.unwrap();
+    }"#,
+        )
+        .await
+        .unwrap();
     let mut g = graph(
         json!([
             {"id":"a","kind":"memory"},{"id":"b","kind":"memory","config":{"amount":3}}

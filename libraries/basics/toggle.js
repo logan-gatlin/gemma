@@ -1,4 +1,4 @@
-import { boolean, gp, instruments, ui } from "@gemma/core";
+import { boolean, gp, instruments, output, ui } from "@gemma/core";
 
 const size = 120, c = size / 2, length = 57, ball = 17, radius = 10, seat = 2;
 const joint = Math.sqrt(ball * ball - radius * radius), opening = Math.sqrt(ball * ball - seat * seat);
@@ -65,7 +65,7 @@ export default {
   accent: "#82bfff",
   name: "Toggle",
   config: { on: false },
-  outputs: { on: [boolean(), "Whether the switch is on."] },
+  outputs: { on: output(boolean(), "Whether the switch is on.") },
   execute: ({ config }) => ({ on: config.on }),
   display({ config }) {
     return [ui.ports(ui.fixed(size, size, lever(config.on).onDrag(ui.flick("on"))), { output: "on" })];

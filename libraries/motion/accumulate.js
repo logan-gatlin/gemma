@@ -1,4 +1,4 @@
-import { boolean, input, instruments, number, role, ui } from "@gemma/core";
+import { boolean, input, instruments, number, output, ui } from "@gemma/core";
 import { dashboard } from "./dashboard.js";
 
 function add({ sum, rest }, rate) {
@@ -18,9 +18,9 @@ export default {
   stateful: true,
   inputs: {
     rate: input(number(), 1, "How much is added in a second."),
-    reset: [role("optional", boolean()), "Goes back to 0 and stays there while this is on."],
+    reset: input(boolean(), null, "Goes back to 0 and stays there while this is on.", { role: "optional" }),
   },
-  outputs: { total: [number(), "Everything added so far."] },
+  outputs: { total: output(number(), "Everything added so far.") },
   execute({ inputs: { rate, reset }, previous, delta, simulationHz, saveState, rest }) {
     if (reset || !rate) rest();
     let { rate: before = 0, ...state } = previous?.state ?? { sum: 0, rest: 0 };

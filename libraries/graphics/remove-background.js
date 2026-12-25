@@ -1,4 +1,4 @@
-import { input, number, role, texture } from "@gemma/core";
+import { input, number, output, texture } from "@gemma/core";
 import { cutOut } from "./matte.js";
 import { face } from "./matte-face.js";
 import { models } from "./matte-sources.js";
@@ -13,13 +13,13 @@ export default {
     <circle cx="9" cy="6.9" r="2.3" fill="currentColor"/><path d="M4.9 13.6c.4-2.4 2-3.6 4.1-3.6s3.7 1.2 4.1 3.6z" fill="currentColor"/>
   </svg>`,
   inputs: {
-    image: [texture(), "The picture to cut the subject out of."],
-    mask: [role("optional", texture()), "A rough picture of what to keep, white on black, instead of finding it by itself."],
+    image: input(texture(), null, "The picture to cut the subject out of."),
+    mask: input(texture(), null, "A rough picture of what to keep, white on black, instead of finding it by itself.", { role: "optional" }),
     edgeWidth: input(number(), 0.015, "How wide a band along the edge is searched for fine detail, as a share of the longer side."),
   },
   outputs: {
-    image: [texture(), "The subject on a clear background."],
-    mask: [texture(), "White where the subject is, black elsewhere."],
+    image: output(texture(), "The subject on a clear background."),
+    mask: output(texture(), "White where the subject is, black elsewhere."),
   },
   async execute(context) {
     return cutOut(context, models);
